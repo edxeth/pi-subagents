@@ -10,29 +10,12 @@ import {
 } from "../../src/session/session-json.ts";
 import { createTestDir } from "./fixture-kit.ts";
 
-/**
- * A real `pi -p` parent process for the durable turn of ticket 15 (ADR 0006,
- * "Delivery by receiver state"): Pi's own CLI in print mode with this
- * checkout's extension (`src/index.ts`) and an offline provider that scripts
- * the parent's model. The parent launches one background child, `scout`,
- * which is a real `pi -p` child process of the parent's own Pi (the child
- * extension of this checkout and a second offline provider, named by the
- * agent's `extensions:` list). No model runs anywhere.
- *
- * The parent's model: the first request calls `subagent` for `scout`; a
- * request whose newest message carries a child's question answers it with
- * `subagent_message` (`reply_to` the question) after `ANSWER_DELAY_MS`; every other request ends the
- * turn with a text. With `streamPastReport` it follows `streamingParentProviderSource` instead. The child's
- * model follows its `ChildScript`.
- */
-
 const repoRoot = resolve(import.meta.dirname, "..", "..");
 
 const PI_CLI = join(repoRoot, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli.js");
 
 const PARENT_EXTENSION = join(repoRoot, "src", "index.ts");
 
-/** A launch loads the child extension first (`getExtensionLaunchArgs`); a watched parent is such a child. */
 const CHILD_EXTENSION = join(repoRoot, "src", "tools", "subagent-done.ts");
 
 const EVENT_STREAM = join(repoRoot, "node_modules", "@earendil-works", "pi-ai", "dist", "utils", "event-stream.js");
@@ -43,42 +26,22 @@ export const CHILD_QUESTION = "Which schema version does the import use: v1 or v
 
 export const PARENT_ANSWER = "Use schema v2.";
 
-/** The parent's model takes this long to answer a question, so the child is in its wait when the answer comes. */
 const ANSWER_DELAY_MS = 1500;
 
-/** The parent's text when it ends a turn; the request number follows. */
 export const PARENT_TURN_END = "Parent turn ends";
 
-/** The text of the turn during which the child's report arrives (`streamPastReport`). */
 export const PARENT_INTERIM = "Interim: scout is still mapping.";
 
-/** The parent's answer to that report. */
 export const PARENT_FINAL = "Final: scout mapped the import tables.";
 
-/** How long the parent's model takes to answer the report: several caller-watcher polls past the 1 s terminal-summary grace. */
 const SLOW_ANSWER_MS = 4000;
 
-/** The parent's watcher routes the report in the task of the child's exit event; this covers a slow event loop. */
 const REPORT_QUEUE_MARGIN_MS = 500;
 
-/**
- * How a parent goes on after an async launch (issue 17), so its model ends the next turn while the child works:
- * - `mixed-batch`: the launch shares its batch with a `read` call, so no coordinator-only stop ends the turn;
- * - `opt-out`: the launch is alone in its batch, under `PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN=1`.
- */
 export type StreamPastReport = "mixed-batch" | "opt-out";
 
-/**
- * What the child's model does:
- * - `report`: waits `CHILD_REPORT_DELAY_MS`, then ends with `CHILD_REPORT`;
- * - `stall`: never answers its first request (until its run is aborted);
- * - `ask`: asks its parent `CHILD_QUESTION`, waits with
- *   `subagent_wait_answer` when the question is open, and ends with
- *   `CHILD_REPORT` plus the newest message it got.
- */
 export type ChildScript = "report" | "stall" | "ask";
 
-/** Long enough that the parent reaches its durable turn before the child reports. */
 const CHILD_REPORT_DELAY_MS = 1500;
 
 const MODEL_SOURCE = `const MODEL = {
@@ -110,7 +73,7 @@ function textOf(message) {
 }
 `;
 
-function header(requestLog: string): string {
+function header(requestLog: string) {
 	return `import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { AssistantMessageEventStream } from ${JSON.stringify(EVENT_STREAM)};
 ${MODEL_SOURCE}
@@ -119,7 +82,7 @@ let requests = 0;
 `;
 }
 
-function parentProviderSource(requestLog: string): string {
+function parentProviderSource(requestLog: string) {
 	return `${header(requestLog)}
 export default function (pi) {
 	pi.registerProvider("offline", {
@@ -141,18 +104,12 @@ export default function (pi) {
 `;
 }
 
-/**
- * The parent's model for issue 17: the first request launches `scout` (with a `read` call in the same batch for
- * `mixed-batch`); the next ends the turn with `PARENT_INTERIM` only once the child process has exited, so the child's
- * report is queued while that turn streams and Pi starts another turn with it; that request, whose newest message is the
- * report, answers `PARENT_FINAL` after `SLOW_ANSWER_MS`.
- */
 function streamingParentProviderSource(
 	requestLog: string,
 	childPidFile: string,
 	notesFile: string,
 	streamPastReport: StreamPastReport,
-): string {
+) {
 	const launch = {
 		type: "toolCall",
 		id: "launch",
@@ -206,7 +163,7 @@ export default function (pi) {
 `;
 }
 
-function childProviderSource(requestLog: string, pidFile: string, script: ChildScript): string {
+function childProviderSource(requestLog: string, pidFile: string, script: ChildScript) {
 	return `${header(requestLog)}
 writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
 
@@ -248,49 +205,34 @@ export default function (pi) {
 
 export interface ParentRunOptions {
 	child: ChildScript;
-	/** False sets `PI_SUBAGENT_DISABLE_DURABLE_TURN=1` for the parent (and so for its child). */
 	durableTurn: boolean;
-	/** The child's `timeout:` in whole seconds; unset for none. */
 	childTimeoutSeconds?: number;
-	/** The child's `parent-close-policy:`; unset keeps the default, `terminate`. */
 	childClosePolicy?: "continue";
-	/**
-	 * Run the parent as a watched background child of the test: its session file is `PI_SUBAGENT_SESSION`, as
-	 * a launch sets it, so the test can watch it with the caller's watcher (`ParentRun.sessionFile`).
-	 */
 	watched?: boolean;
-	/**
-	 * Issue 17: the parent goes on after its launch and the child reports while the parent streams the text that ends
-	 * its turn (`streamingParentProviderSource`). The parent runs with `PI_SUBAGENT_AUTO_EXIT=1`, as a background
-	 * launch of an auto-exit agent sets it. Unset: the parent's model of ticket 15.
-	 */
 	streamPastReport?: StreamPastReport;
 }
 
-/** The fields of one session entry that the tests read, decoded from Pi's JSONL line. */
 export interface SessionEntry {
 	type?: string;
 	customType?: string;
 	timestamp?: string;
-	/** The message role of a `message` entry. */
 	role?: string;
 	toolName?: string;
-	/** The text of the entry's content: the string, or the text parts joined. */
 	text: string;
 }
 
-function contentText(content: JsonValue | undefined): string {
+function contentText(content: JsonValue | undefined) {
 	if (Array.isArray(content))
 		return content.map((part) => (isJsonObject(part) ? (readJsonString(part.text) ?? "") : "")).join("");
 
 	return readJsonString(content) ?? "";
 }
 
-function readEntry(line: JsonValue): SessionEntry {
+function readEntry(line: JsonValue) {
 	const entry = readJsonObject(line);
 	const message = readJsonObject(entry.message);
 
-	return {
+	const read: SessionEntry = {
 		type: readJsonString(entry.type),
 		customType: readJsonString(entry.customType),
 		timestamp: readJsonString(entry.timestamp),
@@ -298,33 +240,28 @@ function readEntry(line: JsonValue): SessionEntry {
 		toolName: readJsonString(message.toolName),
 		text: contentText(entry.message === undefined ? entry.content : message.content),
 	};
+
+	return read;
 }
 
 export interface ParentRun {
 	process: ChildProcess;
-	/** Resolves with the exit code and signal, and when it came. */
 	exited: Promise<{ code: number | null; signal: NodeJS.Signals | null; at: number }>;
-	/** The parent's model requests so far (the JSON text of each request's messages). */
 	parentRequests(): string[];
-	/** The child's model requests so far. */
 	childRequests(): string[];
-	/** The child's process id once its provider loaded. */
 	childPid(): number | undefined;
-	/** The parent's session file when it runs `watched`. */
 	sessionFile: string | undefined;
-	/** The child's session file once the parent launched it, when the parent runs `watched`. */
 	childSessionFile(): string | undefined;
-	/** The parent's session entries. */
 	parentEntries(): SessionEntry[];
 	stdout(): string;
 	stderr(): string;
 }
 
-function readLines(path: string): string[] {
+function readLines(path: string) {
 	return existsSync(path) ? readFileSync(path, "utf8").trim().split("\n").filter(Boolean) : [];
 }
 
-function sessionFiles(dir: string): string[] {
+function sessionFiles(dir: string) {
 	return existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith(".jsonl")) : [];
 }
 
@@ -333,7 +270,7 @@ function writeScoutAgent(
 	childProvider: string,
 	timeoutSeconds: number | undefined,
 	closePolicy: ParentRunOptions["childClosePolicy"],
-): void {
+) {
 	const lines = [
 		"---",
 		"name: scout",
@@ -353,8 +290,7 @@ function writeScoutAgent(
 	writeFileSync(join(agentsDir, "scout.md"), lines.join("\n"));
 }
 
-/** Start the parent: `pi -p` with one prompt, which launches `scout`. */
-export function startBackgroundParent(options: ParentRunOptions): ParentRun {
+export function startBackgroundParent(options: ParentRunOptions) {
 	const dir = createTestDir();
 	const agentDir = join(dir, "agent");
 	const parentLog = join(dir, "parent-requests.jsonl");
@@ -378,7 +314,6 @@ export function startBackgroundParent(options: ParentRunOptions): ParentRun {
 
 	const env: NodeJS.ProcessEnv = { ...process.env };
 
-	// Nothing of an enclosing subagent may leak into the fixture parent.
 	for (const key of Object.keys(env)) if (key.startsWith("PI_SUBAGENT_")) delete env[key];
 
 	Object.assign(env, {
@@ -448,7 +383,6 @@ export function startBackgroundParent(options: ParentRunOptions): ParentRun {
 				: undefined;
 		},
 		parentEntries() {
-			// The parent's timestamped session file sorts before its child's, which it creates later.
 			const file = sessionFile ?? sessionFiles(sessionDir).map((name) => join(sessionDir, name))[0];
 
 			if (!file) return [];

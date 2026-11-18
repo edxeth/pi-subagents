@@ -5,23 +5,6 @@ import { inboxPathForSession } from "../../src/session/inbox.ts";
 import { isJsonObject, type JsonObject, parseJson } from "../../src/session/session-json.ts";
 import { createTestDir } from "./fixture-kit.ts";
 
-/**
- * A real `pi -p` child process for the reply wait of ticket 14 (ADR 0006,
- * "Questions"): Pi's own CLI in print mode, with the child extension of this
- * checkout and an offline provider that scripts the model. The model asks its
- * parent a question, calls `subagent_wait_answer` (`waits` times: once by
- * default; twice when a wait that a parent's request ended is to be repeated),
- * and ends with `FINAL_REPORT` once the last wait returns. With
- * `askAgainAfterCutoff` the model instead ends its turn after the first
- * answer; a fixture extension loaded before the child extension writes a note
- * into the child's inbox in its own `agent_before_settle` handler, so the
- * closing cutoff drains it and adds one more request, in which the model asks
- * a second question and waits again. The test acts as the parent: it answers
- * the receipts in the parent inbox and writes the reply letters. `parentPid`
- * names the process the child takes for its parent's
- * (`PI_SUBAGENT_PARENT_PID`); the test process by default.
- */
-
 const repoRoot = resolve(import.meta.dirname, "..", "..");
 
 const PI_CLI = join(repoRoot, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli.js");
@@ -38,11 +21,9 @@ const SECOND_QUESTION = "Which table do I import first: users or orders?";
 
 export const INTERIM_REPORT = "The schema version is settled; the import order comes next.";
 
-/** The note the cutoff fixture writes at the first settle boundary, for the closing cutoff to drain. */
 export const CUTOFF_NOTE = "Reminder: the orders table has a foreign key to users.";
 
-/** A fixture extension: at the run's first settle boundary, a note from the parent lands in the child's inbox. */
-function cutoffLetterSource(): string {
+function cutoffLetterSource() {
 	return `import { createLetterId, inboxPathForSession, writeLetter } from ${JSON.stringify(join(repoRoot, "src", "session", "inbox.ts"))};
 
 export default function (pi) {
@@ -65,8 +46,7 @@ export default function (pi) {
 `;
 }
 
-/** The scripted model: the question, then `waits` wait calls, then the final report; the request log names each call. */
-function providerSource(requestLog: string, waits: number, askAgainAfterCutoff: boolean): string {
+function providerSource(requestLog: string, waits: number, askAgainAfterCutoff: boolean) {
 	return `import { appendFileSync } from "node:fs";
 import { AssistantMessageEventStream } from ${JSON.stringify(EVENT_STREAM)};
 
@@ -126,37 +106,25 @@ export interface WaitChild {
 	process: ChildProcess;
 	sessionFile: string;
 	parentInbox: string;
-	/** Epoch ms the parent's budget clock started: `PI_SUBAGENT_TIMEOUT_STARTED_AT` of the child. */
 	startedAt: number;
-	/** Resolves with the exit code and signal, and when it came. */
 	exited: Promise<{ code: number | null; signal: NodeJS.Signals | null; at: number }>;
-	/** The model requests so far, as the provider saw their messages (JSON text per request). */
 	requests(): string[];
-	/** The `.exit` sidecar, or undefined before the child writes it. */
 	sidecar(): JsonObject | undefined;
 	stdout(): string;
 	stderr(): string;
 }
 
 export interface WaitChildOptions {
-	/** Enable the child auto-exit lifecycle. */
 	autoExit?: boolean;
-	/** How many times the model calls `subagent_wait_answer` before its final report; 1 by default. */
 	waits?: number;
-	/** The pid the child takes for its parent's process; the test process by default. */
 	parentPid?: number;
-	/** Pi's `steeringMode` setting for the child: how many queued steers one model request takes; Pi's default (one) when unset. */
 	steeringMode?: "all" | "one-at-a-time";
-	/** The model ends its turn after the first answer, then asks and waits again in the request the closing cutoff adds. */
 	askAgainAfterCutoff?: boolean;
-	/** The child's `PI_SUBAGENT_IDLE_TIMEOUT`: with it, the child stamps its progress and declares its wait. */
 	idleTimeoutSeconds?: number;
-	/** Spawn the child as its own process group, as the real launch does, so the parent's watcher can probe it. */
 	detached?: boolean;
 }
 
-/** Start the child; `replyDeadlineSeconds` is its `PI_SUBAGENT_REPLY_DEADLINE`. */
-export function startWaitChild(replyDeadlineSeconds: number, options: WaitChildOptions = {}): WaitChild {
+export function startWaitChild(replyDeadlineSeconds: number, options: WaitChildOptions = {}) {
 	const dir = createTestDir();
 	const agentDir = join(dir, "agent");
 	mkdirSync(agentDir, { recursive: true });
@@ -175,13 +143,11 @@ export function startWaitChild(replyDeadlineSeconds: number, options: WaitChildO
 
 	const env: NodeJS.ProcessEnv = { ...process.env };
 
-	// Nothing of an enclosing subagent may leak into the fixture child.
 	for (const key of Object.keys(env)) if (key.startsWith("PI_SUBAGENT_")) delete env[key];
 
 	const startedAt = Date.now();
 
 	if (options.idleTimeoutSeconds !== undefined) {
-		// The parent sets the run's start instant with every budget.
 		env.PI_SUBAGENT_IDLE_TIMEOUT = String(options.idleTimeoutSeconds);
 		env.PI_SUBAGENT_TIMEOUT_STARTED_AT = String(startedAt);
 	}
@@ -208,7 +174,6 @@ export function startWaitChild(replyDeadlineSeconds: number, options: WaitChildO
 			"--no-extensions",
 			"--no-skills",
 			"--no-context-files",
-			// Before the child extension: its settle handler runs first.
 			...(options.askAgainAfterCutoff ? ["-e", cutoffLetter] : []),
 			"-e",
 			CHILD_EXTENSION,
@@ -216,7 +181,6 @@ export function startWaitChild(replyDeadlineSeconds: number, options: WaitChildO
 			provider,
 			"--model",
 			"offline/offline",
-			// As a real launch starts a child (`src/launch/prep.ts`): the transcript is the file the parent named.
 			"--session",
 			sessionFile,
 			"Import the tables.",

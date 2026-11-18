@@ -8,27 +8,11 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, it } from "node:test";
 
-// The root teardown of scripts/live-test-teardown.mjs must run once on SIGINT, SIGTERM and SIGHUP: a worktree live
-// script whose terminal closes (SIGHUP) must still stop its processes and remove its temp root with the credential
-// copies. Each case runs createRootTeardown in its own Node process; no Pi process, model or live app is involved.
-
 const teardownUrl = pathToFileURL(resolve(import.meta.dirname, "..", "scripts", "live-test-teardown.mjs")).href;
 
 const RUN_TIMEOUT_MS = 60_000;
 
-interface TeardownRun {
-	status: number | null;
-	signal: NodeJS.Signals | null;
-	output: string;
-	removals: number;
-	rootLeft: boolean;
-}
-
-/**
- * Start a driver that registers a root teardown, starts one owned process and waits forever, send it `signal` once it
- * is ready, and report how it ended. With `hangUp`, the driver's stdout and stderr are closed first, as a closed terminal leaves them.
- */
-async function signalTeardown(signal: NodeJS.Signals, { hangUp }: { hangUp: boolean }): Promise<TeardownRun> {
+async function signalTeardown(signal: NodeJS.Signals, { hangUp }: { hangUp: boolean }) {
 	const scratch = mkdtempSync(join(tmpdir(), "live-teardown-signal-"));
 	const tmpRoot = join(scratch, "root");
 	const removals = join(scratch, "removals.log");
@@ -81,7 +65,6 @@ setInterval(() => console.error("progress"), 20);
 				return;
 			}
 
-			// Signal only once both pipes are closed, so the driver's next write fails as on a closed terminal.
 			let open = 2;
 
 			for (const stream of [child.stdout, child.stderr]) {
@@ -109,7 +92,6 @@ setInterval(() => console.error("progress"), 20);
 }
 
 void describe("live-test root teardown on signals", { concurrency: true }, () => {
-	// A closed terminal sends SIGHUP and leaves stdout and stderr unwritable; the teardown must still finish.
 	void it("runs the root teardown once on SIGHUP after the terminal is gone and still dies of SIGHUP", async () => {
 		const run = await signalTeardown("SIGHUP", { hangUp: true });
 

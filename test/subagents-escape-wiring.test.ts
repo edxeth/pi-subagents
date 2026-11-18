@@ -10,13 +10,6 @@ import { resetSubagentStateForTest } from "./support/project.ts";
 import { SubagentsExtensionHost } from "./support/subagents-extension-host.ts";
 import { ADOPTION_SESSION_ID, adoptionManifest, seedSettledRun } from "./support/verified-run-adoption.ts";
 
-/**
- * pi-subagents routes every child result through the Escape-safe steer
- * (`src/runtime/steer-survives-escape.ts`): a result Pi queued while the TUI
- * parent ran, and that Escape then cleared, is recorded again without a turn
- * when the stopped run settles. The real extension is driven through its events.
- */
-
 function startHost(dir: string) {
 	const agentsDir = join(dir, "agent-root", "agents");
 	mkdirSync(agentsDir, { recursive: true });
@@ -27,7 +20,6 @@ function startHost(dir: string) {
 	Object.defineProperty(sessionManager, "getSessionId", { value: () => ADOPTION_SESSION_ID });
 	const run = new AbortController();
 
-	// A TUI parent in the middle of an agent loop.
 	const ctx = extensionContext({ cwd: dir, hasUI: false, sessionManager, isIdle: () => false, signal: run.signal });
 
 	const host = new SubagentsExtensionHost();
@@ -36,15 +28,14 @@ function startHost(dir: string) {
 	return { host, ctx };
 }
 
-/** Send options of every message the host sent with `customType`, in order. */
 function sendsOf(host: SubagentsExtensionHost, customType: string) {
 	return host.sentMessages.filter(({ message }) => message.customType === customType).map(({ options }) => options);
 }
 
-async function until(condition: () => boolean, timeoutMs = 6000): Promise<boolean> {
+async function until(condition: () => boolean, timeoutMs = 6000) {
 	const deadline = Date.now() + timeoutMs;
 
-	const probe = async (): Promise<boolean> => {
+	const probe = async () => {
 		if (condition() || Date.now() >= deadline) return condition();
 
 		await new Promise((done) => setTimeout(done, 50));
@@ -83,7 +74,6 @@ void describe("Escape keeps child results in the real extension", () => {
 	void it("records a verified run's result that Escape cleared from the running parent's queue once the run settles", async () => {
 		const dir = createTestDir();
 		const { host, ctx } = startHost(dir);
-		// A run still in progress at session start, owned by a live supervisor: the parent adopts and watches it.
 		const runDir = seedSettledRun("run-escape-1", dir);
 		const settled = adoptionManifest("run-escape-1", dir);
 		const lease = { pid: process.pid, label: "fixture", startedAt: settled.createdAt, heartbeatAt: settled.createdAt };

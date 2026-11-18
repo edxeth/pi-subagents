@@ -23,7 +23,7 @@ function resolvePolicy(overrides: Partial<SpawnPolicyInput> = {}) {
 	});
 }
 
-function preparedEnv(agentDefs: AgentDefaults | null): Record<string, string> {
+function preparedEnv(agentDefs: AgentDefaults | null) {
 	return getBaseSubagentEnvVars(
 		buildPreparedLaunch({
 			agentDefs,
@@ -93,7 +93,6 @@ void describe("spawn policy", () => {
 	void it("clamps width and represents an unlimited width as null", () => {
 		assert.equal(resolvePolicy({ targetSpawnWidth: 5, envWidthCeiling: 3 }).effectiveWidth, 3);
 		assert.equal(resolvePolicy({ targetSpawnWidth: 3, envWidthCeiling: 5 }).effectiveWidth, 3);
-		// Above the compiled ceiling it clamps to MAX_SPAWN_WIDTH (16).
 		assert.equal(resolvePolicy({ targetSpawnWidth: 20 }).effectiveWidth, 16);
 		assert.equal(resolvePolicy().effectiveWidth, 16);
 	});

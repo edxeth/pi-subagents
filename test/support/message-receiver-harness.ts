@@ -7,14 +7,7 @@ import { extensionContext } from "./extension-context.ts";
 import { ExtensionRecorder } from "./extension-recorder.ts";
 import { createTestDir, sleep } from "./fixture-kit.ts";
 
-/**
- * A child's message receiver (`installMessageReceiver`) on an
- * `ExtensionRecorder`, launched the way a launch, resume or wrap-up launches
- * it: with its parent's inbox and its parent's agent in the environment.
- */
-
-/** The text of a custom message's content, which Pi allows as a string or text blocks. */
-export function textOf(content: string | Array<{ type: string; text?: string }>): string {
+export function textOf(content: string | Array<{ type: string; text?: string }>) {
 	return Array.isArray(content) ? content.map((block) => block.text ?? "").join("") : content;
 }
 
@@ -22,25 +15,22 @@ export const PARENT_INBOX = "/sessions/parent.jsonl.inbox";
 
 export const FAST_POLL_MS = 20;
 
-/** Long enough that only the file watcher can claim a letter within a test. */
 export const NO_POLL_MS = 60_000;
 
 const WAIT_LIMIT_MS = 3000;
 
-export async function waitFor(condition: () => boolean, what: string): Promise<void> {
+export async function waitFor(condition: () => boolean, what: string) {
 	const deadline = Date.now() + WAIT_LIMIT_MS;
 
 	while (!condition()) {
 		if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
-		// Polling is sequential by nature.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- polling: each attempt must follow the previous delay
 		await sleep(5);
 	}
 }
 
-/** A letter from the top-level parent at `PARENT_INBOX`. */
-export function letter(overrides: Partial<Letter> = {}): Letter {
-	return {
+export function letter(overrides: Partial<Letter> = {}) {
+	const sent: Letter = {
 		id: createLetterId(),
 		kind: "note",
 		body: "Switch to the v2 schema.",
@@ -49,12 +39,13 @@ export function letter(overrides: Partial<Letter> = {}): Letter {
 		from: { inbox: PARENT_INBOX, name: "root", agent: "", cwd: "/repo" },
 		...overrides,
 	};
+
+	return sent;
 }
 
-export interface ReceiverHarness {
+interface ReceiverHarness {
 	recorder: ExtensionRecorder;
 	ctx: ExtensionContext;
-	/** The session the context reads; a test appends to it what Pi would record. */
 	sessionManager: SessionManager;
 	sessionFile: string;
 	inbox: string;
@@ -68,17 +59,11 @@ export function receiverHarness(
 		mode?: ExtensionContext["mode"];
 		pollIntervalMs?: number;
 		env?: NodeJS.ProcessEnv;
-		/** The `message-from` rule the launch passed; unset means the variable is absent. */
 		messageFrom?: string;
-		/**
-		 * The parent's agent the launch passed in `PI_SUBAGENT_PARENT_AGENT`: "" (the default) is the top-level
-		 * session, null a launch from before the variable existed.
-		 */
 		parentAgent?: string | null;
-		/** Pi reports the session file it was launched with; otherwise the session has no file, as a `no-session` child. */
 		persisted?: boolean;
 	} = {},
-): ReceiverHarness {
+) {
 	const sessionFile = join(createTestDir(), "child.jsonl");
 	const recorder = new ExtensionRecorder();
 	let idle = true;
@@ -97,11 +82,10 @@ export function receiverHarness(
 
 	if (options.persisted) sessionManager.getSessionFile = () => sessionFile;
 	const ctx = extensionContext({ mode, hasUI: mode === "tui", cwd: "/repo", isIdle: () => idle, sessionManager });
-	// Pi's agent loop has a live abort signal while the session is busy with a run (`ctx.signal` is a getter in Pi).
 	const loop = new AbortController();
 	Object.defineProperty(ctx, "signal", { get: () => (idle ? undefined : loop.signal) });
 
-	return {
+	const harness: ReceiverHarness = {
 		recorder,
 		ctx,
 		sessionManager,
@@ -113,9 +97,10 @@ export function receiverHarness(
 		start: () => recorder.emit(sessionStartEvent(), ctx),
 		stop: () => recorder.emit(sessionShutdownEvent(), ctx),
 	};
+
+	return harness;
 }
 
-/** The entry Pi persists for a delivered letter. */
 export function recordedEntry(letterId: string) {
 	return {
 		type: "custom_message",

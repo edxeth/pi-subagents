@@ -6,10 +6,9 @@ const TIMER_MODULES = new Set(["node:timers/promises", "timers/promises"]);
 
 type FunctionNode = ESTree.Function | ESTree.ArrowFunctionExpression;
 
-/** Local names that `node:timers/promises` binds in this file. */
 type TimerImports = { setTimeout: Set<string>; scheduler: Set<string>; namespace: Set<string> };
 
-function timerImports(program: ESTree.Program): TimerImports {
+function timerImports(program: ESTree.Program) {
 	const imports: TimerImports = { setTimeout: new Set(), scheduler: new Set(), namespace: new Set() };
 
 	for (const statement of program.body) {
@@ -39,8 +38,7 @@ function isFunction(node: ESTree.Node | null | undefined): node is FunctionNode 
 	);
 }
 
-/** The one expression a function body evaluates: `=> x`, `{ return x; }` or `{ x; }`. */
-function soleExpression(body: FunctionNode["body"]): ESTree.Node | null {
+function soleExpression(body: FunctionNode["body"]) {
 	if (body === null) return null;
 
 	if (body.type !== "BlockStatement") return body;
@@ -64,8 +62,7 @@ function isTimerCall(node: ESTree.Node | null): node is ESTree.CallExpression {
 	return isMemberOf(callee, "globalThis", "setTimeout") || isMemberOf(callee, "global", "setTimeout");
 }
 
-/** `new Promise((resolve) => setTimeout(resolve, n))`, with `() => resolve()` as the handler or a block body. */
-function resolvesAfterTimeout(node: ESTree.NewExpression): boolean {
+function resolvesAfterTimeout(node: ESTree.NewExpression) {
 	const executor = node.arguments[0];
 
 	if (!isFunction(executor)) return false;
@@ -87,8 +84,7 @@ function resolvesAfterTimeout(node: ESTree.NewExpression): boolean {
 	return call?.type === "CallExpression" && call.callee.type === "Identifier" && call.callee.name === resolve.name;
 }
 
-/** Top-level functions of the file by name: `function f`, `const f = () =>`, exported or not. */
-function topLevelFunctions(program: ESTree.Program): Map<string, FunctionNode> {
+function topLevelFunctions(program: ESTree.Program) {
 	const functions = new Map<string, FunctionNode>();
 
 	for (const item of program.body) {
@@ -107,13 +103,6 @@ function topLevelFunctions(program: ESTree.Program): Map<string, FunctionNode> {
 	return functions;
 }
 
-/**
- * No fixed sleep may set event order anywhere in test code: an awaited timer promise, a `new Promise` that only
- * resolves from `setTimeout`, `scheduler.wait`, `Bun.sleep`, or a call to a top-level function of the same file whose
- * body only performs one of these. A sleep inside a `while`, `do` or `for` loop of its own function is a bounded
- * poll of a condition without an event and stays allowed. A sleep helper that another file imports would be out of
- * reach, so exporting one is reported where it is exported.
- */
 export const noFixedSleepAnywhereRule = defineRule({
 	meta: {
 		type: "problem",
@@ -136,7 +125,7 @@ export const noFixedSleepAnywhereRule = defineRule({
 
 		const helperNames = new Set<string>();
 
-		function isSleep(expression: ESTree.Node | null): boolean {
+		function isSleep(expression: ESTree.Node | null) {
 			if (expression === null) return false;
 
 			const node = unwrap(expression.type === "AwaitExpression" ? expression.argument : expression);
@@ -171,7 +160,6 @@ export const noFixedSleepAnywhereRule = defineRule({
 			return isMemberOf(callee, "Bun", "sleep");
 		}
 
-		// A helper may wrap another helper, so repeat until no new one appears.
 		const functions = topLevelFunctions(program);
 
 		for (let grew = true; grew;) {
@@ -186,8 +174,7 @@ export const noFixedSleepAnywhereRule = defineRule({
 			}
 		}
 
-		/** Judge a sleep where it is used: a helper's own body is skipped, a sleep in a loop of its function is a poll. */
-		function isAllowed(node: ESTree.AwaitExpression): boolean {
+		function isAllowed(node: ESTree.AwaitExpression) {
 			for (let current: ESTree.Node | null = node.parent; current !== null; current = current.parent) {
 				if (isFunction(current)) return helpers.has(current);
 

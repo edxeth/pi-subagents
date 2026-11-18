@@ -24,20 +24,6 @@ import subagentDoneExtension from "../../src/tools/subagent-done.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { createDeferred } from "./fixture-kit.ts";
 
-/**
- * An auto-exit coordinator child as Pi runs it in a mux pane: a real `AgentSession` bound in TUI mode that loads the
- * mandatory child extension (`src/tools/subagent-done.ts`) first and the pi-subagents main extension
- * (`src/index.ts`) second, as a launch's `--extension` list does. The main extension supplies the real running
- * registry, the published running-child count, the result router and the Escape-safe delivery adapter. A third
- * extension stands for any other extension with an asynchronous `agent_before_settle` handler: it holds the
- * boundary of the first run until the test releases it.
- *
- * The coordinator's own child is tracked without a process: a `RunningSubagent` record in the real registry whose
- * outcome reaches the router through the production steer-back wiring (`wireSubagentSteerBack`) when the test
- * resolves the watcher's promise. Each model reply reports one output token, so the `done` sidecar's
- * `outputTokens` counts the replies the verdict saw.
- */
-
 const OFFLINE_MODEL: Model<Api> = {
 	id: "offline",
 	name: "Offline fixture",
@@ -51,7 +37,6 @@ const OFFLINE_MODEL: Model<Api> = {
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 };
 
-/** Output tokens each offline reply reports. */
 export const OUTPUT_TOKENS_PER_REPLY = 1;
 
 const ONE_TOKEN_USAGE: AssistantMessage["usage"] = {
@@ -63,7 +48,6 @@ const ONE_TOKEN_USAGE: AssistantMessage["usage"] = {
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
-/** The launch facts a pane coordinator child reads from its environment (an interactive launch sets them). */
 const CHILD_ENV_KEYS = [
 	"PI_CODING_AGENT_DIR",
 	"PI_ARTIFACT_PROJECT_ROOT",
@@ -74,33 +58,23 @@ const CHILD_ENV_KEYS = [
 	"PI_SUBAGENT_AGENT",
 ] as const;
 
-/** A model request, with what the coordinator had published when it started. */
-export interface CoordinatorRequest {
-	/** The request's messages, as JSON. */
+interface CoordinatorRequest {
 	messages: string;
-	/** The exit sidecar the coordinator had written when the request started, if any. */
 	sidecarAtStart: JsonObject | undefined;
 }
 
-export interface CoordinatorChild {
+interface CoordinatorChild {
 	session: AgentSession;
-	/** Model requests, in order. */
 	requests: CoordinatorRequest[];
-	/** `agent_start` events: one per agent loop. */
 	readonly agentStarts: number;
-	/** Shutdown requests the coordinator made through Pi's shutdown handler. */
 	readonly shutdowns: number;
-	/** Extension errors Pi reported. */
 	errors: string[];
-	/** The `agent_before_settle` boundary of the first run: started, and its release. */
 	settleBoundary: { started: Promise<void>; release(): void };
-	/** Track a child of this coordinator in the real registry; `finish` resolves its watcher with `summary`. */
 	trackChild(id: string): { finish(summary: string): void };
-	/** The coordinator's exit sidecar, or undefined before it writes one. */
 	sidecar(): JsonObject | undefined;
 }
 
-export async function coordinatorChild(t: TestContext): Promise<CoordinatorChild> {
+export async function coordinatorChild(t: TestContext) {
 	t.mock.method(globalThis, "fetch", () => {
 		throw new Error("Network forbidden in coordinator child tests");
 	});
@@ -109,7 +83,6 @@ export async function coordinatorChild(t: TestContext): Promise<CoordinatorChild
 	const savedEnv = new Map(CHILD_ENV_KEYS.map((key) => [key, process.env[key]]));
 	let stopSession: (() => Promise<void>) | undefined;
 
-	// One hook, in this order: the session stops before its environment and folder go.
 	t.after(async () => {
 		await stopSession?.();
 
@@ -121,7 +94,6 @@ export async function coordinatorChild(t: TestContext): Promise<CoordinatorChild
 		await rm(dir, { recursive: true, force: true });
 	});
 
-	// The main extension registers only when a named agent exists.
 	await mkdir(join(dir, "agents"));
 	await writeFile(
 		join(dir, "agents", "worker.md"),
@@ -141,7 +113,7 @@ export async function coordinatorChild(t: TestContext): Promise<CoordinatorChild
 
 	const sidecarPath = getSubagentExitSidecarPath(sessionFile);
 
-	const sidecar = (): JsonObject | undefined => {
+	const sidecar = () => {
 		if (!existsSync(sidecarPath)) return undefined;
 
 		const parsed = parseJson(readFileSync(sidecarPath, "utf8"));
@@ -255,7 +227,6 @@ export async function coordinatorChild(t: TestContext): Promise<CoordinatorChild
 		resetRuntimeStateForTest(() => {});
 	};
 
-	// A pane child runs Pi's TUI, which binds a UI context and the shutdown handler; binding emits `session_start`.
 	await session.bindExtensions({
 		mode: "tui",
 		uiContext: { ...session.extensionRunner.createContext().ui },
@@ -267,7 +238,7 @@ export async function coordinatorChild(t: TestContext): Promise<CoordinatorChild
 	const api = mainApi;
 	assert.ok(api, "the main extension loaded");
 
-	return {
+	const coordinator: CoordinatorChild = {
 		session,
 		requests,
 		errors,
@@ -295,7 +266,6 @@ export async function coordinatorChild(t: TestContext): Promise<CoordinatorChild
 			};
 
 			const watch = createDeferred<SubagentResult>();
-			// What a launch does: record the child, then wire its watcher's outcome back to this session.
 			runningSubagents.set(id, running);
 			wireSubagentSteerBack(api, running, watch.promise);
 
@@ -313,4 +283,6 @@ export async function coordinatorChild(t: TestContext): Promise<CoordinatorChild
 		},
 		sidecar,
 	};
+
+	return coordinator;
 }

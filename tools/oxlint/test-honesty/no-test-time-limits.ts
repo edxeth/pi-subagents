@@ -8,11 +8,7 @@ const HOOKS = new Set(["before", "after", "beforeEach", "afterEach"]);
 
 const MODIFIERS = new Set(["only", "skip", "todo"]);
 
-/**
- * A node:test registration: `it`/`test`/`describe`/`suite` and the hooks by name, their `.only`/`.skip`/`.todo`
- * forms, and `<context>.test` or `<context>.<hook>` on any receiver (a subtest or hook of a test context).
- */
-function isRegistration(node: ESTree.Node): boolean {
+function isRegistration(node: ESTree.Node) {
 	const callee = unwrap(node);
 
 	if (callee.type === "Identifier") return TEST_FUNCTIONS.has(callee.name) || HOOKS.has(callee.name);
@@ -30,7 +26,6 @@ function isRegistration(node: ESTree.Node): boolean {
 	return MODIFIERS.has(name) && object.type === "Identifier" && TEST_FUNCTIONS.has(object.name);
 }
 
-/** One global `--test-timeout` on the command line is the only time limit; tests, suites, hooks and subtests set none. */
 export const noTestTimeLimitsRule = defineRule({
 	meta: {
 		type: "problem",

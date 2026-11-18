@@ -13,19 +13,6 @@ import { type MockVerifierConfig, VerifierBridgeError } from "../../src/vf/verif
 import { ensureVerifierRuntime } from "../../src/vf/verifier/venv.ts";
 import { assert, createTestDir, removeCreatedTestDir } from "./index.ts";
 
-/**
- * The runner contract of the verifier runtime, as the bridge sees it: one set
- * of cases that the unit suites run against the fake runtime
- * (`fake-verifier-runtime.ts`) and `npm run test:live-verifier-runtime` runs
- * against the real managed venv with the pinned llm-verifier library. The
- * cases pin what the code depends on (response mapping, error kinds, the mock
- * backend's grading, cache reuse, deadlines, cancellation); passing on both
- * runtimes is what keeps the fake faithful.
- *
- * `runtimeRoot` returns the `PI_SUBAGENT_LLM_VERIFIER_VENV` root to use; it is
- * called once, in the suite's `before`.
- */
-
 export const CONTRACT_CRITERIA = `# Test rubric
 
 ## Ground Truth Note
@@ -49,7 +36,7 @@ const TRACES = [
 	"[Command] false\n[Output] crashed",
 ];
 
-export function minimalVerifierEnv(): NodeJS.ProcessEnv {
+export function minimalVerifierEnv() {
 	return {
 		PATH: process.env.PATH,
 		HOME: process.env.HOME,
@@ -57,12 +44,11 @@ export function minimalVerifierEnv(): NodeJS.ProcessEnv {
 	};
 }
 
-function mockConfig(extra: MockVerifierConfig = {}): MockVerifierConfig {
+function mockConfig(extra: MockVerifierConfig = {}) {
 	return { goodMarker: "done-marker-good", midMarker: "mid-marker", ...extra };
 }
 
-/** Provision (or reuse) the runtime at `root` and return its interpreter, leaving the process env as it was. */
-export function runtimePython(root: string): string {
+export function runtimePython(root: string) {
 	const saved = process.env.PI_SUBAGENT_LLM_VERIFIER_VENV;
 	process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = root;
 
@@ -74,7 +60,7 @@ export function runtimePython(root: string): string {
 	}
 }
 
-export function describeVerifierBridgeContract(label: string, runtimeRoot: () => string): void {
+export function describeVerifierBridgeContract(label: string, runtimeRoot: () => string) {
 	void describe(`verifier bridge (NDJSON one-shot) on the ${label}`, () => {
 		const dir = createTestDir();
 		let python: string;
@@ -85,11 +71,11 @@ export function describeVerifierBridgeContract(label: string, runtimeRoot: () =>
 			python = runtimePython(runtimeRoot());
 		});
 
-		function options(extra: RunBridgeOptions = {}): RunBridgeOptions {
+		function options(extra: RunBridgeOptions = {}) {
 			return { python, cwd: dir, baseEnv: minimalVerifierEnv(), ...extra };
 		}
 
-		function cachePath(name: string): string {
+		function cachePath(name: string) {
 			return join(dir, `cache-${name}.json`);
 		}
 
@@ -114,12 +100,10 @@ export function describeVerifierBridgeContract(label: string, runtimeRoot: () =>
 			assert.strictEqual(response.ranking[0], 0);
 			assert.strictEqual(response.ranking.length, 3);
 			assert.deepStrictEqual(response.criteria, ["correctness", "verification"]);
-			// SPEC cost formula: N + k(N-k) + C(k,2) = 3 + 2·1 + 1 = 6.
 			assert.strictEqual(response.nComparisons, 6);
 			assert.strictEqual(response.expectedComparisons, 6);
 			assert.ok(response.usage.calls > 0);
 			assert.ok(response.cache && response.cache.bytes > 0);
-			// The trace with the failure marker must rank last.
 			assert.strictEqual(response.ranking[response.ranking.length - 1], 2);
 			assert.ok(response.scores[0] > response.scores[2]);
 		});
@@ -150,9 +134,6 @@ export function describeVerifierBridgeContract(label: string, runtimeRoot: () =>
 					return { model };
 				});
 
-			// n=2: ring = 2 directed pairs; the pivot-round pair (0,1) is already
-			// a ring cache key, so only the ring pair (1,0) spends calls — plus
-			// its swapped reps. Cached directed pairs never re-call.
 			assert.strictEqual(callsK4.length, 16);
 
 			for (const call of callsK4) assert.strictEqual(call.model, "test-model-x");
@@ -192,7 +173,6 @@ export function describeVerifierBridgeContract(label: string, runtimeRoot: () =>
 			const sizeAfterFirst = first.cache.bytes;
 			const second = await runVerifierSelect({ ...request }, options());
 			assert.strictEqual(second.cache?.bytes, sizeAfterFirst);
-			// No new backend calls: the log still holds only the first run's lines.
 			const calls = readFileSync(log, "utf8").trim().split("\n");
 			assert.strictEqual(calls.length, 16);
 			assert.deepStrictEqual(second.ranking, first.ranking);
@@ -221,9 +201,6 @@ export function describeVerifierBridgeContract(label: string, runtimeRoot: () =>
 		});
 
 		void it("probe fails with the same typed credentials error before any client is built", async () => {
-			// Found live: the probe built the library client before the backend
-			// check, so a missing key surfaced as a raw Python traceback
-			// (verifier-failed) instead of the clean credentials failure.
 			await assert.rejects(
 				runVerifierProbe(
 					{
@@ -331,9 +308,6 @@ export function describeVerifierBridgeContract(label: string, runtimeRoot: () =>
 		});
 
 		void it("halts without a winner on comparison-count or cache assertions", async () => {
-			// A single candidate never writes a cache file and reports zero
-			// comparisons against a nonzero expectation — the runner must halt
-			// (exit 5) instead of fabricating a winner.
 			await assert.rejects(
 				runVerifierSelect(
 					{
@@ -421,7 +395,6 @@ export function describeVerifierBridgeContract(label: string, runtimeRoot: () =>
 		});
 
 		void it("packaged rubrics pass the criteria preview (no API key)", async () => {
-			// A clean cwd: no project criteria file may shadow a built-in name here.
 			const cleanCwd = join(dir, "no-project-files");
 			mkdirSync(cleanCwd, { recursive: true });
 
@@ -451,8 +424,7 @@ export function describeVerifierBridgeContract(label: string, runtimeRoot: () =>
 	});
 }
 
-/** Capability probe and degenerate-score halt through the managed runtime (no interpreter override). */
-export function describeVerifierCapabilityContract(label: string, runtimeRoot: () => string): void {
+export function describeVerifierCapabilityContract(label: string, runtimeRoot: () => string) {
 	void describe(`verifier capability probe (bridge) on the ${label}`, () => {
 		const criteriaPath = join(getPackagedCriteriaDir(), "generic.md");
 		let root = "";
@@ -461,7 +433,6 @@ export function describeVerifierCapabilityContract(label: string, runtimeRoot: (
 			root = runtimeRoot();
 		});
 
-		// test/support/env.ts restores the variable after every test.
 		beforeEach(() => {
 			process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = root;
 		});

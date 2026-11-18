@@ -8,12 +8,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import type { JsonObject } from "../src/session/session-json.ts";
 
-/**
- * The measurements of the busy-parent benchmark (scripts/live-busy-parent-measure.mjs) on synthetic session
- * JSONL, and its fixture (scripts/live-slow-check.fixture.mjs) as a process. Expected values come from the
- * benchmark brief (question-to-answer time, tick lines, exit 3 on SLOW_CHECK_FAIL=1) and the background_command
- * design's exit message text.
- */
 type Classification = { kind: string; detail: string };
 
 type Measured = {
@@ -125,8 +119,7 @@ const prompt = {
 	message: { role: "user", content: [{ type: "text", text: "go" }] },
 };
 
-/** Written as JSONL and read back with the parser the live script uses. */
-function session(name: string, entries: readonly unknown[]): unknown[] {
+function session(name: string, entries: readonly unknown[]) {
 	const file = join(dir, `${name}.jsonl`);
 	writeFileSync(file, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
 
@@ -151,7 +144,6 @@ const reply = (ms: number) => [
 	result(ms + 200, "r1", "subagent_message", "Accepted by label-asker."),
 ];
 
-/** The asker: asks at 10 s (its call returns at 12 s), waits, and reports. */
 function askerEntries(waitEndsAt: number, steerAt: number, report = "ANSWER B") {
 	return [
 		prompt,
@@ -193,7 +185,6 @@ void describe("measureBusyParent", () => {
 		assert.equal(row.askerLaunched, true);
 		assert.equal(row.questionAsked, true);
 		assert.equal(row.questionVerdict, "accepted");
-		// From the end of the question call (12 s) to the wait's answered result (62.5 s), the earlier of the two signs.
 		assert.equal(row.questionToAnswerMs, 50_500);
 		assert.equal(row.questionToParentMs, 49_100);
 		assert.equal(row.parentReplied, true);
@@ -209,7 +200,6 @@ void describe("measureBusyParent", () => {
 		assert.equal(row.answerIsB, true);
 		assert.equal(row.parentSurfacedAnswer, true);
 		assert.deepEqual(row.classification, { kind: "clean_yield", detail: "" });
-		// Parent: three calls and a final answer; asker: two calls and a final answer.
 		assert.ok(Math.abs(row.costUsd - 0.09) < 1e-9, String(row.costUsd));
 	});
 
@@ -230,7 +220,6 @@ void describe("measureBusyParent", () => {
 			final(63_000, "CHECK EXIT 3; LAST LINE tick 12; ASKER ANSWER B"),
 		]);
 
-		// The steered reply (16.5 s) comes before the wait's result (17 s): the earlier one counts.
 		const child = session("child", askerEntries(17_000, 16_500));
 		const row = measure.measureBusyParent({ parent, child, fixture: FIXTURE, lastLine });
 
@@ -258,7 +247,6 @@ void describe("measureBusyParent", () => {
 			prompt,
 			call(1200, "b1", "bash", { command: `node ${FIXTURE}`, timeout: 30 }),
 			result(31_000, "b1", "bash", `${ticks(6)}\n\nCommand timed out after 30 seconds`, {}, true),
-			// Another command that prints the last line is not the fixture.
 			call(32_000, "b2", "bash", { command: "echo tick 12" }),
 			result(32_100, "b2", "bash", "tick 12"),
 		]);

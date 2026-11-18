@@ -13,25 +13,16 @@ import type { Claim } from "../../src/worktree/record.ts";
 import { createCommittedRepository } from "./git-repository.ts";
 import { createTestDir } from "./fixture-kit.ts";
 
-/**
- * Real VF attempts without a supervisor: a committed repository, the run's
- * launch snapshot, and attempt worktrees created and claimed by this process
- * through `src/vf/run/attempt-provision.ts`, as the launch does, plus a
- * version-4 run record for them. Tests drive the supervisor's attempt
- * functions (`src/vf/supervisor/attempt-worktrees.ts`) on it directly.
- */
-
-export interface AttemptRunFixture {
+interface AttemptRunFixture {
 	outer: string;
 	repo: string;
 	runDir: string;
 	manifest: VerifiedRunManifest;
 	attempts: ProvisionedAttempt[];
-	/** The claims this process holds, by attempt index. */
 	claims: Map<number, Claim>;
 }
 
-export async function provisionAttemptRun(runId: string, count: number): Promise<AttemptRunFixture> {
+export async function provisionAttemptRun(runId: string, count: number) {
 	const outer = realpathSync(createTestDir());
 	const repo = createCommittedRepository(join(outer, "repo"), { "a.txt": "alpha\n" });
 	const runDir = verifiedRunDirFor(join(outer, "artifacts"), runId);
@@ -101,7 +92,7 @@ export async function provisionAttemptRun(runId: string, count: number): Promise
 
 	writeVerifiedRunManifest(runDir, manifest);
 
-	return {
+	const fixture: AttemptRunFixture = {
 		outer,
 		repo,
 		runDir,
@@ -109,11 +100,12 @@ export async function provisionAttemptRun(runId: string, count: number): Promise
 		attempts,
 		claims: new Map(attempts.map((attempt) => [attempt.plan.index, attempt.claim])),
 	};
+
+	return fixture;
 }
 
-/** A settled runtime entry for attempt `index` whose process had identity `pid` (it led its own group). */
-export function settledRuntime(index: number, pid: number): VerifiedRunManifest["candidates"][number] {
-	return {
+export function settledRuntime(index: number, pid: number) {
+	const runtime: VerifiedRunManifest["candidates"][number] = {
 		index,
 		pid,
 		pgid: pid,
@@ -122,4 +114,6 @@ export function settledRuntime(index: number, pid: number): VerifiedRunManifest[
 		exitSignal: null,
 		settled: true,
 	};
+
+	return runtime;
 }

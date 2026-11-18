@@ -6,8 +6,6 @@ import { assert, createTestDir, describe, it, join } from "../support/index.ts";
 const REPORTER = fileURLToPath(new URL("../../scripts/test-durations-reporter.mjs", import.meta.url));
 
 void describe("test durations reporter", () => {
-	// The fast tier trusts this record: a test declared in a helper module, or nested or concurrent tests, must
-	// still be billed once, to the test file that ran them.
 	void it("records one elapsed time per test file, also for tests a helper module declares", () => {
 		const dir = createTestDir();
 		const out = join(dir, "durations.json");
@@ -38,7 +36,6 @@ void describe("test durations reporter", () => {
 		const durations = JSON.parse(readFileSync(out, "utf8"));
 
 		assert.deepEqual(Object.keys(durations), ["a.test.mjs"]);
-		// Two overlapping 150 ms tests inside one parent: at least 150 ms, and not the 450 ms their sum would give.
 		assert.ok(durations["a.test.mjs"] >= 150, `recorded ${durations["a.test.mjs"]} ms`);
 	});
 });

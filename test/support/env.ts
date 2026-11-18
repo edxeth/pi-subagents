@@ -3,19 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach } from "node:test";
 
-/**
- * Prefixes of the variables that Pi, this extension, and herdr-core read. The shell that starts the suite (a
- * developer's, or a subagent's with its whole launch environment) must not decide what a test sees, so this
- * module drops every inherited one before any test runs. A suite that needs a value sets it itself.
- */
 const INHERITED_ENV_PREFIXES = ["PI_", "HC_"] as const;
 
 for (const key of Object.keys(process.env)) {
 	if (INHERITED_ENV_PREFIXES.some((prefix) => key.startsWith(prefix))) delete process.env[key];
 }
 
-// Artifacts (launch prompt files, job records, transcript exports) default to `~/.pi/history`; the baseline
-// files them in a private root removed when the process exits. The afterEach restore below returns every test to it.
 const artifactRoot = mkdtempSync(join(tmpdir(), "pi-subagents-test-artifacts-"));
 
 process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
@@ -81,7 +74,7 @@ const TRACKED_ENV_KEYS = [
 
 type TrackedEnvKey = (typeof TRACKED_ENV_KEYS)[number];
 
-function snapshotTrackedEnv(): Partial<Record<TrackedEnvKey, string | undefined>> {
+function snapshotTrackedEnv() {
 	const snapshot: Partial<Record<TrackedEnvKey, string | undefined>> = {};
 
 	for (const key of TRACKED_ENV_KEYS) snapshot[key] = process.env[key];
@@ -92,7 +85,6 @@ function snapshotTrackedEnv(): Partial<Record<TrackedEnvKey, string | undefined>
 const ORIGINAL_ENV = snapshotTrackedEnv();
 
 const ISOLATED_SUBAGENT_ENV_KEYS = [
-	// A test run inside a herdr-core terminal must not start children in it; useOnlyFakeHerdrCore sets a fake one.
 	"HC_TERMINAL_ID",
 	"PI_DENY_TOOLS",
 	"PI_SUBAGENT_AUTO_EXIT",
@@ -100,7 +92,6 @@ const ISOLATED_SUBAGENT_ENV_KEYS = [
 	"PI_SUBAGENT_NAME",
 	"PI_SUBAGENT_SESSION",
 	"PI_SUBAGENT_SURFACE",
-	// A test run inside a worktree child must not launch as one, nor create worktrees by default.
 	"PI_SUBAGENT_WORKTREE",
 	"PI_SUBAGENT_WORKTREE_DIR",
 	"PI_SUBAGENT_WORKTREE_ROOT",
@@ -111,11 +102,11 @@ const ISOLATED_SUBAGENT_ENV_KEYS = [
 	"PI_SUBAGENT_REPOSITORY_ROOT",
 ] as const;
 
-export function clearIsolatedSubagentEnv(): void {
+export function clearIsolatedSubagentEnv() {
 	for (const key of ISOLATED_SUBAGENT_ENV_KEYS) delete process.env[key];
 }
 
-function restoreTrackedEnv(): void {
+function restoreTrackedEnv() {
 	for (const key of TRACKED_ENV_KEYS) {
 		const value = ORIGINAL_ENV[key];
 
@@ -126,9 +117,6 @@ function restoreTrackedEnv(): void {
 
 beforeEach(() => {
 	clearIsolatedSubagentEnv();
-	// A suite's own top-level afterEach runs after the restore below and can delete the root for every later
-	// test of the process; without a root, launches file artifacts under ~/.pi/history. A test that wants
-	// the default deletes the variable in its own beforeEach, which runs after this one.
 	process.env.PI_ARTIFACT_PROJECT_ROOT ??= artifactRoot;
 });
 

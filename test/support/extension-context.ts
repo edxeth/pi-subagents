@@ -32,41 +32,27 @@ type CustomOptions = Parameters<ExtensionUIContext["custom"]>[1];
 
 type CustomWidgetFactory = (tui: TUI, theme: Theme) => Component & { dispose?(): void };
 
-/** What the recording UI captured, per method the code under test drives. */
 export interface RecordingUi extends ExtensionUIContext {
-	/** Notifications shown via `notify`, in order. */
 	notifications: Array<{ message: string; type?: NotifyType }>;
 
-	/** Footer status lines set via `setStatus`, in order. */
 	statuses: Array<{ key: string; text: string | undefined }>;
 
-	/** Widgets set via `setWidget`, in order. */
 	widgets: Array<{ key: string; content: WidgetContent; options?: WidgetOptions }>;
 
-	/** Custom-component requests: the factory plus the options it was given. */
 	customRequests: Array<{ factory: CustomFactory; options?: CustomOptions }>;
 
-	/** Terminal titles set via `setTitle`, in order. */
 	titles: string[];
 }
 
-/** Method overrides for the recording UI; every other member keeps its neutral behavior. */
 export type RecordingUiOverrides = Partial<
 	Pick<
 		ExtensionUIContext,
 		"select" | "confirm" | "input" | "editor" | "custom" | "notify" | "setStatus" | "onTerminalInput"
 	>
 > & {
-	/** Theme handed back from `get theme()`. Without it the theme access throws, as before. */
 	theme?: Theme;
 };
 
-/**
- * A typed `ExtensionUIContext` that records notifications, status lines,
- * widgets, and custom-component requests. Unused dialog methods return their
- * neutral answer; unused editor and theme facilities throw so accidental
- * dependence fails the test loudly.
- */
 class RecordingUiController implements RecordingUi {
 	readonly notifications: Array<{ message: string; type?: NotifyType }> = [];
 
@@ -84,27 +70,19 @@ class RecordingUiController implements RecordingUi {
 		this.overrides = overrides;
 	}
 
-	select(
-		title: string,
-		options: string[],
-		opts?: Parameters<ExtensionUIContext["select"]>[2],
-	): Promise<string | undefined> {
+	select(title: string, options: string[], opts?: Parameters<ExtensionUIContext["select"]>[2]) {
 		return this.overrides.select ? this.overrides.select(title, options, opts) : Promise.resolve(undefined);
 	}
 
-	confirm(title: string, message: string, opts?: Parameters<ExtensionUIContext["confirm"]>[2]): Promise<boolean> {
+	confirm(title: string, message: string, opts?: Parameters<ExtensionUIContext["confirm"]>[2]) {
 		return this.overrides.confirm ? this.overrides.confirm(title, message, opts) : Promise.resolve(true);
 	}
 
-	input(
-		title: string,
-		placeholder?: string,
-		opts?: Parameters<ExtensionUIContext["input"]>[2],
-	): Promise<string | undefined> {
+	input(title: string, placeholder?: string, opts?: Parameters<ExtensionUIContext["input"]>[2]) {
 		return this.overrides.input ? this.overrides.input(title, placeholder, opts) : Promise.resolve("test message");
 	}
 
-	notify(message: string, type?: NotifyType): void {
+	notify(message: string, type?: NotifyType) {
 		if (this.overrides.notify) {
 			this.overrides.notify(message, type);
 
@@ -114,11 +92,11 @@ class RecordingUiController implements RecordingUi {
 		this.notifications.push({ message, type });
 	}
 
-	onTerminalInput(handler: Parameters<ExtensionUIContext["onTerminalInput"]>[0]): () => void {
+	onTerminalInput(handler: Parameters<ExtensionUIContext["onTerminalInput"]>[0]) {
 		return this.overrides.onTerminalInput ? this.overrides.onTerminalInput(handler) : () => {};
 	}
 
-	setStatus(key: string, text: string | undefined): void {
+	setStatus(key: string, text: string | undefined) {
 		if (this.overrides.setStatus) {
 			this.overrides.setStatus(key, text);
 
@@ -128,30 +106,30 @@ class RecordingUiController implements RecordingUi {
 		this.statuses.push({ key, text });
 	}
 
-	setWorkingMessage(_message?: string): void {}
+	setWorkingMessage(_message?: string) {}
 
-	setWorkingVisible(_visible: boolean): void {}
+	setWorkingVisible(_visible: boolean) {}
 
-	setWorkingIndicator(_options?: Parameters<ExtensionUIContext["setWorkingIndicator"]>[0]): void {}
+	setWorkingIndicator(_options?: Parameters<ExtensionUIContext["setWorkingIndicator"]>[0]) {}
 
-	setHiddenThinkingLabel(_label?: string): void {}
+	setHiddenThinkingLabel(_label?: string) {}
 
 	setWidget(key: string, content: string[] | undefined, options?: WidgetOptions): void;
 	setWidget(key: string, content: CustomWidgetFactory | undefined, options?: WidgetOptions): void;
-	setWidget(key: string, content: never, options?: WidgetOptions): void {
+	setWidget(key: string, content: never, options?: WidgetOptions) {
 		const value: WidgetContent = content;
 		this.widgets.push({ key, content: value, options });
 	}
 
-	setFooter(_factory: Parameters<ExtensionUIContext["setFooter"]>[0]): void {}
+	setFooter(_factory: Parameters<ExtensionUIContext["setFooter"]>[0]) {}
 
-	setHeader(_factory: Parameters<ExtensionUIContext["setHeader"]>[0]): void {}
+	setHeader(_factory: Parameters<ExtensionUIContext["setHeader"]>[0]) {}
 
-	setTitle(title: string): void {
+	setTitle(title: string) {
 		this.titles.push(title);
 	}
 
-	custom<T>(factory: CustomFactoryOf<T>, options?: CustomOptions): Promise<T> {
+	custom<T>(factory: CustomFactoryOf<T>, options?: CustomOptions) {
 		this.customRequests.push({ factory, options });
 
 		if (this.overrides.custom) return this.overrides.custom<T>(factory, options);
@@ -159,69 +137,60 @@ class RecordingUiController implements RecordingUi {
 		return new Promise<T>(() => {});
 	}
 
-	pasteToEditor(_text: string): void {}
+	pasteToEditor(_text: string) {}
 
-	setEditorText(_text: string): void {}
+	setEditorText(_text: string) {}
 
-	getEditorText(): string {
+	getEditorText() {
 		return "";
 	}
 
-	editor(title: string, prefill?: string): Promise<string | undefined> {
+	editor(title: string, prefill?: string) {
 		return this.overrides.editor ? this.overrides.editor(title, prefill) : Promise.resolve(undefined);
 	}
 
-	addAutocompleteProvider(_factory: Parameters<ExtensionUIContext["addAutocompleteProvider"]>[0]): void {}
+	addAutocompleteProvider(_factory: Parameters<ExtensionUIContext["addAutocompleteProvider"]>[0]) {}
 
-	setEditorComponent(_factory: Parameters<ExtensionUIContext["setEditorComponent"]>[0]): void {}
+	setEditorComponent(_factory: Parameters<ExtensionUIContext["setEditorComponent"]>[0]) {}
 
-	getEditorComponent(): ReturnType<ExtensionUIContext["getEditorComponent"]> {
+	getEditorComponent() {
 		return undefined;
 	}
 
-	get theme(): Theme {
+	get theme() {
 		if (this.overrides.theme) return this.overrides.theme;
 
 		throw new Error("theme is not available on the recording UI");
 	}
 
-	getAllThemes(): Array<{ name: string; path: string | undefined }> {
+	getAllThemes() {
 		return [];
 	}
 
-	getTheme(_name: string): ReturnType<ExtensionUIContext["getTheme"]> {
+	getTheme(_name: string) {
 		return undefined;
 	}
 
-	setTheme(_theme: string | Theme): ReturnType<ExtensionUIContext["setTheme"]> {
+	setTheme(_theme: string | Theme) {
 		return { success: false };
 	}
 
-	getToolsExpanded(): boolean {
+	getToolsExpanded() {
 		return false;
 	}
 
-	setToolsExpanded(_expanded: boolean): void {}
+	setToolsExpanded(_expanded: boolean) {}
 }
 
-export function recordingUi(overrides: RecordingUiOverrides = {}): RecordingUi {
+export function recordingUi(overrides: RecordingUiOverrides = {}) {
 	return new RecordingUiController(overrides);
 }
 
-// A real registry keeps the context fixtures cast-free: the SDK ModelRegistry
-// class is nominal, so no structural fixture can stand in for it. Creation is
-// offline, isolated from the developer's auth and models, and happens once per test process.
 const sharedModelRegistry = new ModelRegistry(await createIsolatedModelRuntime());
 
-/** Neutral `ExtensionContext` members a test can override wholesale. */
 export type ExtensionContextOverrides = Partial<Omit<ExtensionContext, "ui">> & { ui?: RecordingUi };
 
-/**
- * An `ExtensionContext` fixture: a real in-memory session manager, a real
- * model registry, and a recording UI, with neutral runtime answers everywhere
- * else. Members a test does not care about stay inert.
- */
-export function extensionContext(overrides: ExtensionContextOverrides = {}): ExtensionContext & { ui: RecordingUi } {
+export function extensionContext(overrides: ExtensionContextOverrides = {}) {
 	return {
 		ui: overrides.ui ?? recordingUi(),
 		mode: overrides.mode ?? "tui",
@@ -243,12 +212,10 @@ export function extensionContext(overrides: ExtensionContextOverrides = {}): Ext
 	};
 }
 
-/** Neutral `ExtensionCommandContext` members a test can override wholesale. */
 export type CommandContextOverrides = ExtensionContextOverrides &
 	Partial<Omit<ExtensionCommandContext, keyof ExtensionContext>>;
 
-/** An `ExtensionCommandContext` fixture: the context fixture plus command controls. */
-export function commandContext(overrides: CommandContextOverrides = {}): ExtensionCommandContext & { ui: RecordingUi } {
+export function commandContext(overrides: CommandContextOverrides = {}) {
 	return {
 		...extensionContext(overrides),
 		getSystemPromptOptions: overrides.getSystemPromptOptions ?? (() => ({ cwd: "/parent" })),
@@ -261,12 +228,10 @@ export function commandContext(overrides: CommandContextOverrides = {}): Extensi
 	};
 }
 
-/** Neutral `ExtensionToolContext` members a test can override wholesale. */
 export type ToolContextOverrides = ExtensionContextOverrides &
 	Partial<Pick<ExtensionToolContext, "executeTool">> & { tools?: ExtensionToolContext["tools"] };
 
-/** An `ExtensionToolContext` fixture: the context fixture plus the tool surface. */
-export function toolContext(overrides: ToolContextOverrides = {}): ExtensionToolContext & { ui: RecordingUi } {
+export function toolContext(overrides: ToolContextOverrides = {}) {
 	return {
 		...extensionContext(overrides),
 		tools: overrides.tools ?? [],
@@ -278,12 +243,7 @@ export function toolContext(overrides: ToolContextOverrides = {}): ExtensionTool
 	};
 }
 
-/**
- * A `ui.custom` override that skips the component factory and resolves with the
- * given result, for tests that drive the code around a custom component.
- */
-/** The `before_agent_start` event of a run a prompt starts, as Pi emits it, with an empty prompt and system prompt. */
-export function runStartEvent(cwd: string): BeforeAgentStartEvent {
+export function runStartEvent(cwd: string) {
 	return {
 		type: "before_agent_start",
 		messageType: "user",
@@ -301,32 +261,23 @@ export function runStartEvent(cwd: string): BeforeAgentStartEvent {
 			skills: [],
 			appendSystemPrompt: "",
 		},
-	};
+	} satisfies BeforeAgentStartEvent;
 }
 
-export function customResolving(result: SubagentsOverlayResult): ExtensionUIContext["custom"] {
-	// SAFETY: The custom contract binds its resolution type T through the factory's done callback, which this override never runs, so Promise<SubagentsOverlayResult> cannot satisfy the generic Promise<T> return; the value is sound for every caller whose T is SubagentsOverlayResult or a supertype, which is the only way tests use this fixture. `never` carries no claim about T and is the narrowest type the return position accepts.
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above; cast-free is impossible against the generic contract
-	return async () => result as never;
+export function customResolving(result: SubagentsOverlayResult) {
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: the override never runs the factory's done callback that binds T, so no value fits the generic Promise<T>; tests use it only where T is SubagentsOverlayResult
+	return (async () => result as never) satisfies ExtensionUIContext["custom"];
 }
 
-/**
- * A `ui.custom` override that mounts the component through its factory like the
- * real UI does and settles through the factory's done callback, unlike
- * `customResolving` which skips the factory. Delivered results land in `results`
- * in completion order, so tests can assert exactly what done delivered and in
- * which order. The mounted component is disposed with the returned handle.
- */
-export function customMounted(results: unknown[]): ExtensionUIContext["custom"] & { dispose(): void } {
+export function customMounted(results: unknown[]) {
 	const tui = new FixtureTui(80, 24);
 	const theme = rendererTheme();
 	const keybindings = new TuiKeybindingsManager({});
 	let mounted: (Component & { dispose?(): void }) | Promise<Component & { dispose?(): void }> | undefined;
 
-	const custom = <T>(factory: CustomFactoryOf<T>): Promise<T> =>
+	const custom = <T>(factory: CustomFactoryOf<T>) =>
 		new Promise<T>((resolve) => {
-			// SAFETY: The SDK types the factory's keybindings handle as its own manager subclass, whose distinguishing members are private and which has no constructible value export; function-parameter contravariance admits no constructible substitute and Reflect construction is lint-banned, so the fixture mounts with the pi-tui base manager. The factories mounted in this package (the subagents view) ignore the handle entirely.
-			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above; the SDK manager class is nominal and unconstructible in tests
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: the SDK keybindings manager class is nominal and unconstructible in tests; the mounted subagents view ignores the handle
 			mounted = factory(tui, theme, keybindings as Parameters<typeof factory>[2], (result) => {
 				results.push(result);
 				resolve(result);
@@ -334,8 +285,8 @@ export function customMounted(results: unknown[]): ExtensionUIContext["custom"] 
 		});
 
 	return Object.assign(custom, {
-		dispose(): void {
+		dispose() {
 			void Promise.resolve(mounted).then((component) => component?.dispose?.());
 		},
-	});
+	}) satisfies ExtensionUIContext["custom"] & { dispose(): void };
 }

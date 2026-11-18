@@ -82,7 +82,7 @@ afterEach(() => {
 	dir = "";
 });
 
-function sessionFile(lines: readonly unknown[], name = "child.jsonl"): string {
+function sessionFile(lines: readonly unknown[], name = "child.jsonl") {
 	const path = join(dir, name);
 
 	writeFileSync(path, `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`);
@@ -105,7 +105,7 @@ type LaunchMetadata = {
 	denyTools: string[] | string;
 };
 
-function launchMetadata(scenario: Scenario, overrides: MetadataOverrides = {}): LaunchMetadata {
+function launchMetadata(scenario: Scenario, overrides: MetadataOverrides = {}) {
 	const workDir = join(dir, "work");
 
 	return {
@@ -123,7 +123,7 @@ function launchMetadata(scenario: Scenario, overrides: MetadataOverrides = {}): 
 	};
 }
 
-function childSession(scenario: Scenario, overrides: MetadataOverrides = {}): string {
+function childSession(scenario: Scenario, overrides: MetadataOverrides = {}) {
 	return sessionFile([
 		{ type: "session", cwd: launchMetadata(scenario, overrides).cwd },
 		{ type: "custom", customType: "pi-subagents_launch_metadata", data: launchMetadata(scenario, overrides) },
@@ -153,7 +153,7 @@ function parentResult(scenario: Scenario, overrides: ResultOverrides = {}) {
 	} satisfies ParentResult;
 }
 
-function violation(scenario: Scenario, broken: () => void, message: string): void {
+function violation(scenario: Scenario, broken: () => void, message: string) {
 	assert.throws(broken, (error: Error) => error.message === message);
 }
 
@@ -201,8 +201,6 @@ void describe("live-test-herdr parent outcome contract", () => {
 	});
 
 	void it("requires blocking delivery with the scenario auto-exit rule applied", () => {
-		// Interactive children report the agent file's autoExit setting;
-		// background children always report the headless override (true).
 		violation(
 			interactiveScenario,
 			() =>
@@ -509,7 +507,6 @@ void describe("live-test-herdr strict session reader", () => {
 			"mixed.jsonl",
 		);
 
-		// Prepend malformed lines: they are skipped, the valid payload still classifies.
 		writeFileSync(valid, `not-json\n\n${readFileSync(valid, "utf8")}`);
 
 		assert.doesNotThrow(() => validators.validateChildSession({ workDir }, interactiveScenario, valid));

@@ -1,6 +1,5 @@
 import type {
 	Component,
-	OverlayHandle,
 	ProgramStatus,
 	Terminal,
 	TerminalColorScheme,
@@ -10,7 +9,10 @@ import type {
 	TuiStopOptions,
 } from "@earendil-works/pi-tui";
 
-/** A `Terminal` fixture: configurable dimensions, every real I/O call throws. */
+function unavailable(message: string): never {
+	throw new Error(message);
+}
+
 class FixtureTerminal implements Terminal {
 	columns: number;
 
@@ -21,68 +23,63 @@ class FixtureTerminal implements Terminal {
 		this.rows = rows;
 	}
 
-	start(): void {
+	start() {
 		throw new Error("terminal start is not available on FixtureTerminal");
 	}
 
-	stop(): void {
+	stop() {
 		throw new Error("terminal stop is not available on FixtureTerminal");
 	}
 
-	drainInput(): Promise<void> {
-		throw new Error("terminal drainInput is not available on FixtureTerminal");
+	drainInput() {
+		return unavailable("terminal drainInput is not available on FixtureTerminal");
 	}
 
-	write(_data: string): void {
+	write(_data: string) {
 		throw new Error("terminal write is not available on FixtureTerminal");
 	}
 
-	get kittyProtocolActive(): boolean {
+	get kittyProtocolActive() {
 		return false;
 	}
 
-	moveBy(_lines: number): void {
+	moveBy(_lines: number) {
 		throw new Error("terminal moveBy is not available on FixtureTerminal");
 	}
 
-	hideCursor(): void {
+	hideCursor() {
 		throw new Error("terminal hideCursor is not available on FixtureTerminal");
 	}
 
-	showCursor(): void {
+	showCursor() {
 		throw new Error("terminal showCursor is not available on FixtureTerminal");
 	}
 
-	clearLine(): void {
+	clearLine() {
 		throw new Error("terminal clearLine is not available on FixtureTerminal");
 	}
 
-	clearFromCursor(): void {
+	clearFromCursor() {
 		throw new Error("terminal clearFromCursor is not available on FixtureTerminal");
 	}
 
-	clearScreen(): void {
+	clearScreen() {
 		throw new Error("terminal clearScreen is not available on FixtureTerminal");
 	}
 
-	setTitle(_title: string): void {
+	setTitle(_title: string) {
 		throw new Error("terminal setTitle is not available on FixtureTerminal");
 	}
 
-	setProgress(_active: boolean): void {
+	setProgress(_active: boolean) {
 		throw new Error("terminal setProgress is not available on FixtureTerminal");
 	}
 
-	setProgramStatus(_status: ProgramStatus): void {
+	setProgramStatus(_status: ProgramStatus) {
 		throw new Error("terminal setProgramStatus is not available on FixtureTerminal");
 	}
 }
 
-/**
- * A `TUI` fixture for components under test. Rendering requests are counted;
- * everything that would drive a real terminal throws so accidental dependence
- * fails the test loudly.
- */
 export class FixtureTui implements TUI {
 	readonly mode = "regular" as const;
 
@@ -98,68 +95,65 @@ export class FixtureTui implements TUI {
 		this.terminal = new FixtureTerminal(columns, rows);
 	}
 
-	addChild(_component: Component): void {}
+	addChild(_component: Component) {}
 
-	removeChild(_component: Component): void {}
+	removeChild(_component: Component) {}
 
-	clear(): void {}
+	clear() {}
 
-	getShowHardwareCursor(): boolean {
+	getShowHardwareCursor() {
 		return false;
 	}
 
-	setShowHardwareCursor(_enabled: boolean): void {}
+	setShowHardwareCursor(_enabled: boolean) {}
 
-	getClearOnShrink(): boolean {
+	getClearOnShrink() {
 		return false;
 	}
 
-	setClearOnShrink(_enabled: boolean): void {}
+	setClearOnShrink(_enabled: boolean) {}
 
-	setFocus(_component: Component | null): void {}
+	setFocus(_component: Component | null) {}
 
-	showOverlay(_component: Component, _options?: Parameters<TUI["showOverlay"]>[1]): OverlayHandle {
-		throw new Error("showOverlay is not available on FixtureTui");
+	showOverlay(_component: Component, _options?: Parameters<TUI["showOverlay"]>[1]) {
+		return unavailable("showOverlay is not available on FixtureTui");
 	}
 
-	hideOverlay(): void {}
+	hideOverlay() {}
 
-	hasOverlay(): boolean {
+	hasOverlay() {
 		return false;
 	}
 
-	start(): void {}
+	start() {}
 
-	stop(_options?: TuiStopOptions): void {}
+	stop(_options?: TuiStopOptions) {}
 
-	render(_width: number): string[] {
-		throw new Error("render is not available on FixtureTui");
+	render(_width: number) {
+		return unavailable("render is not available on FixtureTui");
 	}
 
-	invalidate(): void {}
+	invalidate() {}
 
-	renderNow(_force?: boolean): void {}
+	renderNow(_force?: boolean) {}
 
-	requestRender(_force?: boolean): void {
+	requestRender(_force?: boolean) {
 		this.renderRequests++;
 	}
 
-	addInputListener(_listener: TuiInputListener): () => void {
+	addInputListener(_listener: TuiInputListener) {
 		return () => {};
 	}
 
-	removeInputListener(_listener: TuiInputListener): void {}
+	removeInputListener(_listener: TuiInputListener) {}
 
-	onTerminalColorSchemeChange(_listener: (scheme: TerminalColorScheme) => void): () => void {
+	onTerminalColorSchemeChange(_listener: (scheme: TerminalColorScheme) => void) {
 		return () => {};
 	}
 
-	setTerminalColorSchemeNotifications(_enabled: boolean): void {}
+	setTerminalColorSchemeNotifications(_enabled: boolean) {}
 
-	queryTerminalColors(_options: {
-		timeoutMs: number;
-		onLateReply?: (colors: TerminalColors) => void;
-	}): Promise<TerminalColors> {
-		throw new Error("queryTerminalColors is not available on FixtureTui");
+	queryTerminalColors(_options: { timeoutMs: number; onLateReply?: (colors: TerminalColors) => void }) {
+		return unavailable("queryTerminalColors is not available on FixtureTui");
 	}
 }

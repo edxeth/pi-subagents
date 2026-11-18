@@ -8,36 +8,22 @@ import { createTestDir } from "./fixture-kit.ts";
 import { createCommittedRepository, gitOut } from "./git-repository.ts";
 import { liveClaimant } from "./worktree-records.ts";
 
-/** A worktree child's checkouts and env, for the child-side suites (`test/tools/worktree-child*.test.ts`). Call inside a suite that runs `isolateGitForSuite`. */
-
 const CHILD_ID = "0123456789ab";
 
 const AGENT = "writer";
 
 export interface WorktreeChildFixture {
-	/** A fresh real-path folder that holds everything below. */
 	outer: string;
-	/** The main checkout of the repository. */
 	main: string;
-	/** The parent checkout: a linked worktree of `main`, the checkout the child hands back to. */
 	parent: string;
-	/** The folder of all child worktrees. */
 	root: string;
-	/** The child's own worktree (real path). */
 	worktree: string;
 	records: string;
 	branch: string;
-	/** The internal env the launch gives this child. */
 	env: Record<string, string>;
 }
 
-/**
- * A child worktree made the way the launch makes one: a snapshot of a linked
- * parent checkout that holds an untracked nested repository with a commit
- * (it arrives as an empty gitlink folder), `createChildWorktree`, and a
- * claim held by the parent.
- */
-export async function startWorktreeChild(): Promise<WorktreeChildFixture> {
+export async function startWorktreeChild() {
 	const outer = realpathSync(createTestDir());
 	const main = createCommittedRepository(join(outer, "main"), { "src/app.ts": "base\n" });
 	const parent = join(outer, "parent");

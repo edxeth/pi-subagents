@@ -1,29 +1,16 @@
 import { defineRule, type ESTree, eslintCompatPlugin } from "@oxlint/plugins";
 
-/**
- * Rules for the pi-free zone (`boundaries` in `.fallowrc.json`): the files the detached verifier supervisors load
- * outside Pi. Fallow confines the zone's value imports to the zone and oxlint's `no-restricted-imports` bans Pi
- * specifiers; these rules close the loads neither of them sees. `.oxlintrc.json` enables them for the zone files only.
- *
- * This is a static regression guard over the module syntax the repository uses, not a sandbox: code built at
- * runtime (`new Function`, `eval`), a loader passed around under another name, and loads in a spawned process are
- * out of its reach.
- */
-
 const PI_PACKAGE_SCOPE = "@earendil-works/";
 
 const NODE_MODULE_SPECIFIERS = new Set(["node:module", "module"]);
 
-/** The string a quoted-literal argument names, or null for anything else (templates included: Fallow and no-restricted-imports read quoted strings only). */
-function quotedSpecifier(argument: ESTree.Argument | undefined): string | null {
+function quotedSpecifier(argument: ESTree.Argument | undefined) {
 	if (argument === undefined || argument.type !== "Literal") return null;
 
-	// A string literal is the only Literal whose source text starts with a quote.
 	return /^["']/.test(argument.raw ?? "") ? String(argument.value) : null;
 }
 
-/** The name a call goes through: `name()`, `object.name()`, or `object["name"]()`. */
-function calleeName(callee: ESTree.Expression): string | null {
+function calleeName(callee: ESTree.Expression) {
 	if (callee.type === "Identifier") return callee.name;
 
 	if (callee.type !== "MemberExpression") return null;
@@ -33,7 +20,7 @@ function calleeName(callee: ESTree.Expression): string | null {
 	return callee.property.type === "Identifier" ? callee.property.name : null;
 }
 
-function isImportMetaUrl(node: ESTree.Argument | undefined): boolean {
+function isImportMetaUrl(node: ESTree.Argument | undefined) {
 	return (
 		node !== undefined &&
 		node.type === "MemberExpression" &&
@@ -46,7 +33,6 @@ function isImportMetaUrl(node: ESTree.Argument | undefined): boolean {
 	);
 }
 
-/** `export { type A } from "x"` keeps `export {} from "x"` at runtime, which loads x; `export type { A } from "x"` is erased. */
 const noExportTypeSideEffectsRule = defineRule({
 	meta: {
 		type: "problem",
@@ -72,13 +58,6 @@ const noExportTypeSideEffectsRule = defineRule({
 	},
 });
 
-/**
- * Loads that the import graph cannot see. Allowed: `require("x")` and `import("x")` with a quoted string, and one
- * loader form, `const require = createRequire(import.meta.url)` at module level with `createRequire` imported by
- * that name from node:module. Rejected: any other argument (a template literal included, since Fallow and
- * no-restricted-imports do not read it), a `require()` of a Pi package, every other way to reach `createRequire`
- * (another base, another name, node:module through `require()` or `import()`), and `process.getBuiltinModule`.
- */
 const noUnseenLoadRule = defineRule({
 	meta: {
 		type: "problem",
@@ -95,11 +74,7 @@ const noUnseenLoadRule = defineRule({
 		},
 	},
 	createOnce(context) {
-		function checkLoad(
-			node: ESTree.ImportExpression | ESTree.CallExpression,
-			call: string,
-			specifier: string | null,
-		): void {
+		function checkLoad(node: ESTree.ImportExpression | ESTree.CallExpression, call: string, specifier: string | null) {
 			if (specifier === null) {
 				context.report({ node, messageId: "dynamicArgument", data: { call } });
 			} else if (NODE_MODULE_SPECIFIERS.has(specifier)) {

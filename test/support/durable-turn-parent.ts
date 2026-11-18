@@ -13,67 +13,29 @@ import { assert } from "./index.ts";
 import { watchBackgroundSubagentWithRuntime } from "../../src/runtime/background-watch.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 
-/**
- * The durable turn in a real `pi -p` parent process (ticket 15; ADR 0006,
- * "Delivery by receiver state", "Questions" and "Terminal outcome
- * precedence"). The parent is Pi's own CLI in print mode with this checkout's
- * extension and a scripted offline model; its child `scout` is a real
- * `pi -p` child process (`test/support/background-parent-process.ts`). Each
- * case runs with the durable turn and without it
- * (`PI_SUBAGENT_DISABLE_DURABLE_TURN=1`, the sync wait of a print-mode
- * parent before ticket 15):
- *
- * - with it, the launch returns at once, the child's report reaches the
- *   parent as a steer during the held run, and the parent exits once no
- *   child is left;
- * - without it, the launch waits in its tool call and the tool result holds
- *   the child's outcome.
- *
- * Both ways the parent process ends by itself, a SIGTERM ends it at once and
- * its close policy (`terminate`, the default) stops the child, and a child's
- * time limit reaches the parent as the time-limit result.
- *
- * A watched parent (a background child that is itself a parent) is also
- * watched the way its caller watches it, and its caller's watcher must not
- * take the last text of a run that is still open for a finished answer: not
- * while the run holds for its child (ticket 15), and not while it answers a
- * report that came in as it ended a turn (issue 17).
- */
-
 export const SIGTERM_EXIT_CODE = 143;
 
-/** A whole parent run: two Pi CLI startups (parent and child) and the child's work, generous for a loaded machine. */
 export const RUN_MS = 60_000;
 
-/** How soon the parent must exit once its last result is in its session, or after SIGTERM: a print-mode dispose, plus slack. */
 const PROMPT_EXIT_MS = 5_000;
 
-/** How soon the terminate close policy must have stopped the child after the parent's exit. */
 const CHILD_STOP_MS = 5_000;
 
-/** The child's `timeout:`: whole seconds, short, and after the child's startup. */
 const CHILD_TIMEOUT_SECONDS = 3;
 
-/** How long a watched parent holds before the test stops it: several watcher polls past the 1 s terminal-summary grace. */
 export const WATCHED_HOLD_MS = 4_000;
 
-export async function waitUntil(done: () => boolean, ms: number, what: string): Promise<void> {
+export async function waitUntil(done: () => boolean, ms: number, what: string) {
 	const deadline = Date.now() + ms;
 
 	while (!done()) {
 		if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
-		// Polling is sequential by nature.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- polling: each attempt must follow the previous delay
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	}
 }
 
-/**
- * Whether a process runs: `ps` lists it and it is no zombie. A runner that reaps orphans late (the quality gate's
- * supervisor) keeps a stopped child of the parent as a zombie, for which `kill(pid, 0)` still succeeds (test/AGENTS.md).
- */
-export function isLive(pid: number): boolean {
-	// `ps` exits 1 for a pid that is gone, with no output.
+export function isLive(pid: number) {
 	const stat = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim();
 
 	return stat !== "" && !stat.startsWith("Z");
@@ -87,7 +49,7 @@ export function start(
 	watched = false,
 	streamPastReport?: StreamPastReport,
 	childClosePolicy?: "continue",
-): ParentRun {
+) {
 	const run = startBackgroundParent({
 		child,
 		durableTurn,
@@ -107,14 +69,12 @@ export function start(
 	return run;
 }
 
-/** A watched parent under its caller's real watcher, and the signals that watcher sent it. */
-export interface CallerWatch {
+interface CallerWatch {
 	signals: { signal: NodeJS.Signals; at: number }[];
 	watching: Promise<SubagentResult>;
 }
 
-/** Watch a watched parent as its caller does: the real background watcher, which reaps a stable last text of an auto-exit child. */
-export function watchAsCaller(run: ParentRun): CallerWatch {
+export function watchAsCaller(run: ParentRun) {
 	const sessionFile = run.sessionFile;
 	assert.ok(sessionFile, "the watched parent has a session file");
 	const signals: CallerWatch["signals"] = [];
@@ -130,7 +90,6 @@ export function watchAsCaller(run: ParentRun): CallerWatch {
 		startTime: Date.now(),
 		sessionFile,
 		childProcess: run.process,
-		// Every background launch sets it: the watcher reaps a stable final text of an auto-exit child.
 		autoExit: true,
 	};
 
@@ -144,22 +103,17 @@ export function watchAsCaller(run: ParentRun): CallerWatch {
 			},
 		},
 		new AbortController().signal,
-		// The fixture parent is not a group leader: probe its own pid where the watcher probes the group.
 		{ processProbe: { platform: process.platform, kill: (pid, signal) => process.kill(Math.abs(pid), signal) } },
 	);
 
 	return { signals, watching };
 }
 
-/** The index of the parent's assistant entry with exactly this text, or -1. */
-export function assistantEntry(entries: SessionEntry[], text: string): number {
+export function assistantEntry(entries: SessionEntry[], text: string) {
 	return entries.findIndex((entry) => entry.role === "assistant" && entry.text === text);
 }
 
-/** The parent's exit, or a failure naming a hung process. */
-export async function exitOf(
-	run: ParentRun,
-): Promise<{ code: number | null; signal: NodeJS.Signals | null; at: number }> {
+export async function exitOf(run: ParentRun) {
 	let timer: NodeJS.Timeout | undefined;
 
 	const hung = new Promise<never>((_resolve, reject) => {
@@ -176,20 +130,18 @@ export async function exitOf(
 	}
 }
 
-function launchResult(entries: SessionEntry[]): SessionEntry {
+function launchResult(entries: SessionEntry[]) {
 	const result = entries.find((entry) => entry.role === "toolResult" && entry.toolName === "subagent");
 	assert.ok(result, "the parent's session holds the subagent tool result");
 
 	return result;
 }
 
-/** The child results steered into the parent's session (the durable turn's delivery). */
-function steeredResults(entries: SessionEntry[]): SessionEntry[] {
+function steeredResults(entries: SessionEntry[]) {
 	return entries.filter((entry) => entry.type === "custom_message" && entry.customType === "subagent_result");
 }
 
-/** The entry that brought the child's outcome to the parent: the steered result with the durable turn, the tool result without it. */
-export function outcomeEntry(entries: SessionEntry[], durableTurn: boolean): SessionEntry {
+export function outcomeEntry(entries: SessionEntry[], durableTurn: boolean) {
 	if (!durableTurn) {
 		assert.equal(steeredResults(entries).length, 0, "without the durable turn nothing is steered");
 
@@ -203,13 +155,12 @@ export function outcomeEntry(entries: SessionEntry[], durableTurn: boolean): Ses
 	return results[0];
 }
 
-/** The parent ended a turn after the outcome, and its process exited by itself soon after the outcome was recorded. */
 export function assertExitAfter(
 	run: ParentRun,
 	entries: SessionEntry[],
 	outcome: SessionEntry,
 	exit: { code: number | null; at: number },
-): void {
+) {
 	assert.equal(exit.code, 0, run.stderr());
 	const last = entries.at(-1);
 	assert.ok(last && entries.indexOf(outcome) < entries.indexOf(last), "the parent answered after the outcome");
@@ -220,11 +171,7 @@ export function assertExitAfter(
 	assert.equal(run.stdout().trim(), last.text, "print mode printed the parent's last text");
 }
 
-/**
- * The cases every parent passes with the durable turn and without it. Each mode registers them from its own test
- * file, so the two modes run in separate processes at the same time.
- */
-export function registerParentLifecycleCases(label: string, durableTurn: boolean): void {
+export function registerParentLifecycleCases(label: string, durableTurn: boolean) {
 	void it(`exits once its last child reported, with the report in its session (${label})`, async (t) => {
 		const run = start(t, "report", durableTurn);
 		const exit = await exitOf(run);
@@ -238,7 +185,6 @@ export function registerParentLifecycleCases(label: string, durableTurn: boolean
 
 	void it(`exits promptly on SIGTERM while it waits, and its close policy stops the child (${label})`, async (t) => {
 		const run = start(t, "stall", durableTurn);
-		// The child is in its model call; the parent waits for it, in the held run or in the tool call.
 		await waitUntil(() => run.childRequests().length > 0, RUN_MS, "the child's model request");
 
 		if (durableTurn)
@@ -291,7 +237,6 @@ export function registerParentLifecycleCases(label: string, durableTurn: boolean
 		const entries = run.parentEntries();
 		const outcome = outcomeEntry(entries, durableTurn);
 
-		// The elapsed time in the text is measured, so a busy machine adds to it: the limit is its lower bound only.
 		const stopped = new RegExp(
 			`ran out of time, so the system stopped it after (\\d+)s\\. Its agent file sets a limit of ${CHILD_TIMEOUT_SECONDS}s for the whole run`,
 		).exec(outcome.text);

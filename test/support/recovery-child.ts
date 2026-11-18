@@ -10,7 +10,6 @@ import {
 	subagentDoneExtension,
 } from "./project.ts";
 
-/** The real auto-exit child extension with short provider-recovery windows, a recording UI and counted shutdowns. */
 export function loadRecoveryChild(options: { interactive?: boolean } = {}) {
 	const statusUpdates: Array<{ key: string; text: string | undefined }> = [];
 	const shutdowns = { count: 0 };

@@ -31,13 +31,10 @@ const model: Model<Api> = {
 	cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
 };
 
-/** cacheWrite high enough that the horizon, not one missCost, ends the run. */
 const wideBudgetModel: Model<Api> = { ...model, cost: { ...model.cost, cacheWrite: 10 } };
 
-/** cacheWrite low enough that one warm spends over half the wait's missCost budget. */
 const tightBudgetModel: Model<Api> = { ...model, cost: { ...model.cost, cacheWrite: 1.3 } };
 
-/** cacheWrite low enough that one warm plus one known $0.20 charge exceeds the budget. */
 const midBudgetModel: Model<Api> = { ...model, cost: { ...model.cost, cacheWrite: 1.75 } };
 
 const shortPlan = (costModel: Model<Api>) =>
@@ -67,7 +64,7 @@ const usage: Usage = {
 	},
 };
 
-function child(id: string): RunningSubagent {
+function child(id: string) {
 	return {
 		id,
 		name: id,
@@ -80,17 +77,16 @@ function child(id: string): RunningSubagent {
 		sessionFile: "child.jsonl",
 		startTime: 0,
 		abortController: new AbortController(),
-	};
+	} satisfies RunningSubagent;
 }
 
-async function pump(): Promise<void> {
+async function pump() {
 	for (let i = 0; i < 4; i++) {
 		// oxlint-disable-next-line no-await-in-loop -- settle: each immediate must drain before the next so queued timers observe the flush.
 		await new Promise<void>((resolve) => setImmediate(resolve));
 	}
 }
 
-/** The warmer's mutable control knobs for one harness. */
 interface WarmerControl {
 	mode: "off" | "streaming" | "idle";
 	idle: boolean;
@@ -162,7 +158,6 @@ function harness(t: TestContext) {
 	};
 }
 
-/** One settled parent's warmer harness shared by the scheduling and budget suites. */
 export {
 	child,
 	harness,

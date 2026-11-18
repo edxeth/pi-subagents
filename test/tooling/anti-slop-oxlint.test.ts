@@ -6,14 +6,12 @@ const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 const OXLINT_BIN = join(REPO_ROOT, "node_modules", ".bin", "oxlint");
 
-/** Rules whose classification lives in the vendored `shared/dictionary-types.ts`. */
 const DICTIONARY_TYPE_RULES = ["anti-slop(no-unsafe-dictionary-type)", "anti-slop(no-known-value-widening)"];
 
-function lintCodes(source: string, extension: "ts" | "mjs" = "ts"): string[] {
+function lintCodes(source: string, extension: "ts" | "mjs" = "ts") {
 	const file = join(createTestDir(), `sample.${extension}`);
 	writeFileSync(file, source);
 
-	// Oxlint exits non-zero when it reports errors, so read the JSON instead of the status.
 	const run = spawnSync(OXLINT_BIN, ["-c", join(REPO_ROOT, ".oxlintrc.json"), "--format", "json", file], {
 		encoding: "utf8",
 	});
@@ -64,7 +62,6 @@ void it("rejects undeclared JavaScript helpers while accepting Node globals", ()
 void describe("vendored anti-slop require-readable-spacing (installed Oxlint, repository config)", () => {
 	const SPACING_RULE = "anti-slop(require-readable-spacing)";
 
-	// 2026-10-14 bundle: consecutive single-line bindings form one group, also at module scope.
 	void it("accepts a module-scope group of single-line bindings without blank lines", () => {
 		const codes = lintCodes(
 			[
@@ -80,7 +77,6 @@ void describe("vendored anti-slop require-readable-spacing (installed Oxlint, re
 		assert.ok(!codes.includes(SPACING_RULE), `unexpected ${SPACING_RULE}`);
 	});
 
-	// A binding with its own leading comment starts a new group and needs a blank line before it.
 	void it("rejects a documented single-line binding glued to the previous binding", () => {
 		const codes = lintCodes(
 			["export const first = 1;", "// The second value.", "export const second = 2;", ""].join("\n"),

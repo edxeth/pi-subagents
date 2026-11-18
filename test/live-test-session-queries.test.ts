@@ -25,7 +25,7 @@ afterEach(() => {
 	sessions = "";
 });
 
-function writeSession(name: string, lines: readonly string[]): string {
+function writeSession(name: string, lines: readonly string[]) {
 	const path = join(sessions, name);
 
 	writeFileSync(path, `${lines.join("\n")}\n`);
@@ -33,7 +33,7 @@ function writeSession(name: string, lines: readonly string[]): string {
 	return path;
 }
 
-const rosterEvent = (content: string, wrapped: boolean): string =>
+const rosterEvent = (content: string, wrapped: boolean) =>
 	JSON.stringify(
 		wrapped
 			? { type: "message", message: { role: "user", customType: "subagent_roster", content } }
@@ -49,7 +49,6 @@ void describe("findRosterContent", () => {
 
 		assert.equal(queries.findRosterContent(sessions), '{"agents":["alpha"]}');
 
-		// The flat event alone in the directory, so only the flat form can supply the payload.
 		rmSync(wrapped);
 		writeSession("b.jsonl", [rosterEvent('{"agents":["beta"]}', false)]);
 

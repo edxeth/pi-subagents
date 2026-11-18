@@ -9,17 +9,11 @@ import { pathToFileURL } from "node:url";
 import { describe, it } from "node:test";
 import { writeExecutable } from "./support/fixture-kit.ts";
 
-// withHerdrAppSpace (scripts/live-test-herdr-app.mjs) must close the test space it opened in the user's Herdr app and
-// release the live window lock on every path out of a scenario. Each case runs the harness in its own Node process
-// against fake herdr-core and herdr-app binaries: PATH holds only the fakes (and a link to `ps`, which the root
-// teardown reads the process table with), so no real herdr binary is reachable.
-
 const harnessUrl = pathToFileURL(resolve(import.meta.dirname, "..", "scripts", "live-test-herdr-app.mjs")).href;
 
 const teardownUrl = pathToFileURL(resolve(import.meta.dirname, "..", "scripts", "live-test-teardown.mjs")).href;
 
-/** The real `ps` from the test's own PATH. */
-function findPs(): string {
+function findPs() {
 	const dir = (process.env.PATH ?? "").split(delimiter).find((entry) => entry && existsSync(join(entry, "ps")));
 
 	if (!dir) throw new Error(`no ps on PATH ${process.env.PATH}`);
@@ -29,13 +23,7 @@ function findPs(): string {
 
 const RUN_TIMEOUT_MS = 60_000;
 
-/**
- * One fake for both CLIs, keeping the app's spaces and herdr-core's terminals in a state file. `space.new` opens
- * space spa9 with shell terminal t1; `space.close` closes the space and leaves terminals to herdr-core. herdr-core's
- * `ls`, `kill` and `rm` fail (exit 1, hc's error object on stderr) under FAKE_HC_LS_FAIL, FAKE_HC_KILL_FAIL and
- * FAKE_HC_RM_FAIL. Every call is logged as `<cli> <args>`.
- */
-function fakeCli(cli: string, stateFile: string, logFile: string): string {
+function fakeCli(cli: string, stateFile: string, logFile: string) {
 	return `#!${process.execPath}
 const { appendFileSync, readFileSync, writeFileSync } = require("node:fs");
 const cli = ${JSON.stringify(cli)};
@@ -86,22 +74,6 @@ const scenarios = {
 	rejection: `void Promise.reject(new Error("unhandled boom")); await new Promise(() => setInterval(() => {}, 1000));`,
 };
 
-interface SpaceRun {
-	status: number | null;
-	signal: NodeJS.Signals | null;
-	output: string;
-	calls: string[];
-	lockLeft: boolean;
-	ctxCleanups: number;
-	rootRemovals: number;
-	rootLeft: boolean;
-}
-
-/**
- * Run withHerdrAppSpace with one scenario body in a fresh Node process on the fakes; `env` sets the fake failures.
- * With `rootTeardown`, the driver first creates a root teardown (createRootTeardown) for a temp root, as the worktree
- * live scripts do before they open the space.
- */
 async function runSpace(
 	scenario: keyof typeof scenarios,
 	env: Record<string, string> = {},
@@ -110,7 +82,7 @@ async function runSpace(
 		missing,
 		heldLock = false,
 	}: { rootTeardown?: boolean; missing?: "herdr-core" | "herdr-app"; heldLock?: boolean } = {},
-): Promise<SpaceRun> {
+) {
 	const scratch = mkdtempSync(join(tmpdir(), "herdr-app-cleanup-"));
 	const bin = join(scratch, "bin");
 	mkdirSync(bin);
@@ -129,7 +101,6 @@ async function runSpace(
 		if (cli !== missing) writeExecutable(bin, cli, fakeCli(cli, stateFile, logFile));
 	}
 
-	// A live holder (this test process) keeps the window lock, so a run that reaches the lock fails on it instead.
 	if (heldLock) writeFileSync(lockFile, JSON.stringify({ pid: process.pid, script: "other-live-script" }));
 	symlinkSync(findPs(), join(bin, "ps"));
 	const driver = join(scratch, "driver.mjs");
@@ -198,7 +169,7 @@ try {
 	}
 }
 
-const lineCount = (file: string): number => readFileSync(file, "utf8").split("\n").filter(Boolean).length;
+const lineCount = (file: string) => readFileSync(file, "utf8").split("\n").filter(Boolean).length;
 
 const CLOSE_CALL = "herdr-app do space.close --id spa9 --confirmed true";
 
@@ -235,7 +206,6 @@ void describe("live Herdr app space cleanup", { concurrency: true }, () => {
 		assert.equal(run.ctxCleanups, 1, "the run's temp root was not cleaned up exactly once");
 	});
 
-	// A worktree live script holds a root teardown and a space; one hangup must run each cleanup once and still kill it.
 	void it("runs the space cleanup and the root teardown once each on one SIGHUP and still dies of SIGHUP", async () => {
 		const run = await runSpace("hangup", {}, { rootTeardown: true });
 
@@ -247,8 +217,6 @@ void describe("live Herdr app space cleanup", { concurrency: true }, () => {
 		assert.equal(run.rootLeft, false, "the temp root with its credential copies was left behind");
 	});
 
-	// Requirement: without the Herdr app the harness stops with a clear message before it takes the lock or creates
-	// anything, even while another live script holds the lock.
 	for (const missing of ["herdr-core", "herdr-app"] as const) {
 		void it(`stops before the lock and any Herdr call when ${missing} is not on PATH`, async () => {
 			const run = await runSpace("succeed", {}, { missing, heldLock: true });

@@ -6,16 +6,6 @@ import { createTestDir } from "./fixture-kit.ts";
 
 const run = promisify(execFile);
 
-/**
- * Blocks every first-party resolution of `typebox` in a child process through
- * the real native module loaders (CJS require and ESM import) — no Pi import
- * aliases involved. Resolutions whose importing module is outside this
- * package's own source (SDK dependencies such as pi-ai, which ships its own
- * typebox dependency) still resolve, so the probe exercises exactly the
- * documented boundary: this package's own graph must not require typebox
- * before the optional loader falls back. The failure shape matches what Node
- * itself throws, so the optional loader must classify it as a missing package.
- */
 const BLOCK_TYPEBOX_PRELOAD = `
 import { registerHooks } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -37,12 +27,7 @@ registerHooks({
 });
 `;
 
-/**
- * Runs one probe script in a child process whose first-party `typebox`
- * resolutions fail like a missing package. The probe receives the repo root
- * URL as its last argument so it can import first-party sources by URL.
- */
-export async function runTypeboxBlockedProbe(probe: string, env: NodeJS.ProcessEnv = {}): Promise<string> {
+export async function runTypeboxBlockedProbe(probe: string, env: NodeJS.ProcessEnv = {}) {
 	const dir = createTestDir();
 	const preloadPath = join(dir, "preload.mjs");
 	const probePath = join(dir, "probe.mjs");

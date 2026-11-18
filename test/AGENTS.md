@@ -16,3 +16,6 @@
 - A session-file fixture that `SessionManager.open` reads starts with the session header entry; Pi rejects a headerless file.
 - A test that depends on which agent definitions exist points `PI_CODING_AGENT_DIR` at a temp dir it fills; the default reads the developer's `~/.pi/agent` and makes the test pass or skip by machine.
 - A fixture that resolves a module by its `import.meta.url` (the packaged launcher of `buildInteractiveShellCommand`) imports the real module at runtime from the fixture process, never a copy.
+- Close a `SubagentsExtensionHost` (`test/support/subagents-extension-host.ts`) with `shutdownSession` when the test is done: registering the real factory leases process-wide state (the cache-runtime bridge), and an unclosed lease leaks into later suites.
+- Build an SDK model runtime in a test with `createIsolatedModelRuntime` (`test/support/model-runtime.ts`): Pi's defaults read and create `~/.pi/agent/auth.json` and read the developer's `models.json`.
+- `test/support/capsule-root.ts` points `PI_SUBAGENT_ENV_CAPSULE_DIR` at a private temp folder: an interactive launch snapshots the environment, credentials included, into a capsule, which otherwise lands in the shared tmpdir.

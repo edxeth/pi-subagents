@@ -7,14 +7,10 @@ import {
 	SUBAGENT_RESUME_TOOL_NAME,
 	SUBAGENT_TOOL_NAME,
 } from "../../src/tools/tool-names.ts";
-import { createWorktreeGuard, type GuardBlock, type WorktreeGuard } from "../../src/worktree/guard.ts";
+import { createWorktreeGuard, type GuardBlock } from "../../src/worktree/guard.ts";
 import { listProtectedRoots, pathForms } from "../../src/worktree/paths.ts";
 import { createCommittedRepository, gitOut, isolateGitForSuite } from "../support/git-repository.ts";
 import { assert, createTestDir, join } from "../support/index.ts";
-
-/**
- * Expected results come from README "The guard".
- */
 
 const EXEMPT_TOOLS = [
 	SUBAGENT_TOOL_NAME,
@@ -24,10 +20,8 @@ const EXEMPT_TOOLS = [
 	SUBAGENT_DONE_TOOL_NAME,
 ];
 
-/** The parent checkout: a linked worktree whose main checkout is MAIN. */
 const PARENT = "/home/me/repo";
 
-/** The parent checkout's real path, as Git records it when /home/me is a link. */
 const PARENT_REAL = "/data/me/repo";
 
 const MAIN = "/home/me/main";
@@ -38,14 +32,13 @@ const OWN = `${WORKTREE_ROOT}/repo-0123456789ab/abcdef012345`;
 
 const SIBLING = `${WORKTREE_ROOT}/repo-0123456789ab/fedcba987654`;
 
-/** The own worktree's `~/` spelling, which listProtectedRoots also lists (home is /home/me). */
 const OWN_HOME_FORM = "~/.pi/agent/worktrees/repo-0123456789ab/abcdef012345";
 
 const OWN_FORMS = [OWN, OWN_HOME_FORM];
 
 const PROTECTED_ROOTS = [MAIN, "~/main", PARENT, PARENT_REAL, "~/repo", OWN, SIBLING, WORKTREE_ROOT];
 
-function literalGuard(): WorktreeGuard {
+function literalGuard() {
 	return createWorktreeGuard({
 		protectedRoots: PROTECTED_ROOTS,
 		ownWorktree: OWN,
@@ -54,7 +47,7 @@ function literalGuard(): WorktreeGuard {
 	});
 }
 
-function assertBlocked(block: GuardBlock | null, tool: string, path: string): GuardBlock {
+function assertBlocked(block: GuardBlock | null, tool: string, path: string) {
 	assert.ok(block, `expected ${tool} to be blocked for ${path}`);
 	assert.equal(block.tool, tool);
 	assert.equal(block.path, path);
@@ -76,7 +69,6 @@ void describe("worktree guard: per-tool rules", () => {
 		const guard = literalGuard();
 
 		assertBlocked(guard.check("write", { path: `${PARENT}/src/a.ts`, content: "x" }), "write", `${PARENT}/src/a.ts`);
-		// A codemode script's nested edit reaches the handler as its own edit call.
 		assertBlocked(
 			guard.check("edit", { path: `${PARENT}/src/a.ts`, edits: [{ oldText: "a", newText: "b" }] }),
 			"edit",
@@ -153,7 +145,6 @@ void describe("worktree guard: per-tool rules", () => {
 	});
 
 	void it("checks every string of a file-tool or bash input that is not an object", () => {
-		// Pi validates arguments before tool_call, so this input cannot arrive; the guard fails closed if it does.
 		const guard = literalGuard();
 
 		assertBlocked(guard.check("bash", `rm -rf ${PARENT}/src`), "bash", `${PARENT}/src`);
@@ -237,7 +228,6 @@ void describe("worktree guard: path boundaries", () => {
 	});
 
 	void it("treats shell separators after the root as a boundary", () => {
-		// Interpretation of "path boundary": a folder name never ends in a shell separator.
 		for (const command of [
 			"cd /home/me/repo;ls",
 			"cd /home/me/repo&&ls",
@@ -412,7 +402,6 @@ void describe("worktree guard: closing brackets and file-tool paths (fix round 2
 	void it("counts a root after a closing bracket as a path start, as in a case pattern", () => {
 		const guard = literalGuard();
 
-		// `case x in x)/home/me/repo/run;; esac` runs the literal path; ] and } match the opening brackets.
 		assertBlocked(
 			guard.check("bash", { command: "case x in x)/home/me/repo/run;; esac" }),
 			"bash",
@@ -446,7 +435,6 @@ void describe("worktree guard: closing brackets and file-tool paths (fix round 2
 
 		assert.equal(spaced.worktreeEquivalent, `${OWN}/some name, v2.ts`);
 
-		// In one path, "." followed by a space is a folder name (". name"), not a "." segment.
 		const dotted = assertBlocked(
 			guard.check("read", { path: "/home/me/repo/. name/a.ts" }),
 			"read",
@@ -459,7 +447,6 @@ void describe("worktree guard: closing brackets and file-tool paths (fix round 2
 	});
 
 	void it("translates a file tool's path from the innermost protected root, in any root order", () => {
-		// A linked checkout inside the main checkout: the path lies in both roots, and the inner one is its checkout.
 		const nested = `${MAIN}/.worktrees/feature`;
 
 		for (const protectedRoots of [
@@ -484,11 +471,6 @@ void describe("worktree guard: closing brackets and file-tool paths (fix round 2
 	});
 });
 
-/**
- * Pi resolves a file tool's path through resolveToCwd (dist/core/tools/path-utils.js) → normalizePath and
- * resolvePath (dist/utils/paths.js, Pi 1.4.0): Unicode spaces become spaces, one leading "@" is dropped, a
- * file:// URL becomes its path (fileURLToPath), and path.resolve folds ".", "..", and repeated "/".
- */
 void describe("worktree guard: Pi's file-tool path aliases (fix round 3)", () => {
 	void it("blocks @ and file:// spellings of a parent path and quotes them as written", () => {
 		const guard = literalGuard();
@@ -568,7 +550,6 @@ void describe("worktree guard: Pi's file-tool path aliases (fix round 3)", () =>
 	});
 
 	void it("does not throw for a file URL that Pi rejects, so the call fails in Pi instead", () => {
-		// fileURLToPath throws for another host or an encoded "/"; Pi's write then fails before touching a file.
 		const guard = literalGuard();
 
 		assert.equal(guard.check("write", { path: "file://example.com/home/me/repo/a.ts", content: "" }), null);
@@ -636,7 +617,6 @@ void describe("worktree guard: roots of a real repository", () => {
 			exemptTools: EXEMPT_TOOLS,
 		});
 
-		// New (fix round 1): every spelling of the own worktree is spared, also the ~/ form listProtectedRoots lists.
 		assert.ok(ownForms.includes("~/.pi/agent/worktrees/main-0123456789ab/abcdef012345"), ownForms.join(", "));
 
 		for (const form of ownForms) {

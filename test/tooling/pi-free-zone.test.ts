@@ -26,16 +26,15 @@ type FallowReport = { boundary_violations: { from_path: string; to_path: string 
 
 type OxlintReport = { diagnostics: { code: string; filename: string }[] };
 
-/** The repo configs are JSONC with full-line comments only; strip those before parsing. */
-function readJsonc(path: string): string {
+function readJsonWithFullLineComments(path: string) {
 	return readFileSync(path, "utf8").replace(/^\s*\/\/.*$/gm, "");
 }
 
-const fallowConfig: FallowConfig = JSON.parse(readJsonc(join(REPO_ROOT, ".fallowrc.json")));
+const fallowConfig: FallowConfig = JSON.parse(readJsonWithFullLineComments(join(REPO_ROOT, ".fallowrc.json")));
 
-const oxlintConfig: OxlintConfig = JSON.parse(readJsonc(join(REPO_ROOT, ".oxlintrc.json")));
+const oxlintConfig: OxlintConfig = JSON.parse(readJsonWithFullLineComments(join(REPO_ROOT, ".oxlintrc.json")));
 
-function piFreeZonePatterns(): string[] {
+function piFreeZonePatterns() {
 	const zone = fallowConfig.boundaries.zones.find((candidate) => candidate.name === "pi-free");
 
 	assert.ok(zone, ".fallowrc.json declares no pi-free zone");
@@ -43,7 +42,7 @@ function piFreeZonePatterns(): string[] {
 	return zone.patterns;
 }
 
-function writeFiles(root: string, files: Record<string, string>): void {
+function writeFiles(root: string, files: Record<string, string>) {
 	for (const [relativePath, content] of Object.entries(files)) {
 		const file = join(root, relativePath);
 
@@ -52,8 +51,7 @@ function writeFiles(root: string, files: Record<string, string>): void {
 	}
 }
 
-/** A disposable project that carries the real zone and severities, with every fixture file reachable from the entry. */
-function boundaryViolations(files: Record<string, string>): string[] {
+function boundaryViolations(files: Record<string, string>) {
 	const root = createTestDir();
 
 	const config = {
@@ -72,7 +70,6 @@ function boundaryViolations(files: Record<string, string>): string[] {
 		...files,
 	});
 
-	// Fallow exits non-zero when it reports issues, so read the JSON instead of the status.
 	const run = spawnSync(
 		FALLOW_BIN,
 		["dead-code", "--root", root, "-c", join(root, ".fallowrc.json"), "--format", "json"],
@@ -86,7 +83,6 @@ function boundaryViolations(files: Record<string, string>): string[] {
 	return report.boundary_violations.map((violation) => `${violation.from_path} -> ${violation.to_path}`).toSorted();
 }
 
-/** Lint fixture files with the real overrides and the real pi-free plugin; nothing else is enabled. */
 function zoneLintCodes(files: Record<string, string>) {
 	const root = createTestDir();
 

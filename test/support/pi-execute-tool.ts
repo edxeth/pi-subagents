@@ -5,28 +5,17 @@ import type { ExtensionRecorder } from "./extension-recorder.ts";
 
 type ToolCallOutcome = Awaited<ReturnType<ExtensionToolContext["executeTool"]>>;
 
-/** Tool arguments as Pi validates them: a JSON object. */
 const ToolArguments = Type.Record(Type.String(), Type.Unknown());
 
-/** An outcome with a text result. The fake keeps no arguments on the outcome: no test reads them. */
-function outcome(id: string, name: string, text: string, isError: boolean): ToolCallOutcome {
+function outcome(id: string, name: string, text: string, isError: boolean) {
 	return {
 		toolCall: { type: "toolCall", id, name, arguments: {} },
 		result: { content: [{ type: "text", text }], details: {} },
 		isError,
-	};
+	} satisfies ToolCallOutcome;
 }
 
-/**
- * `ctx.executeTool` as Pi runs it for one calling tool call: the recorder's tool_call handlers first (a
- * block ends the call with its reason as an error result), then the tool's execute under the id
- * `<caller>/<n>`. A thrown error becomes an error result, as in Pi. `caller` names the calling tool call.
- */
-export function piExecuteTool(
-	recorder: ExtensionRecorder,
-	caller: () => string,
-	context: () => ExtensionToolContext,
-): ExtensionToolContext["executeTool"] {
+export function piExecuteTool(recorder: ExtensionRecorder, caller: () => string, context: () => ExtensionToolContext) {
 	let count = 0;
 
 	const execute: ExtensionToolContext["executeTool"] = async (name, args, options) => {
@@ -60,8 +49,7 @@ export function piExecuteTool(
 	return execute;
 }
 
-/** The tools a `ctx.executeTool` can call, by name: background_command reads only their names. */
-export function callableTools(names: readonly string[]): ExtensionToolContext["tools"] {
+export function callableTools(names: readonly string[]) {
 	return names.map((name) => ({
 		name,
 		label: name,

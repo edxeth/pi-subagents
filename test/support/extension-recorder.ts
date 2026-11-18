@@ -18,7 +18,6 @@ import {
 	type ContextWithSystemEvent,
 	type EventBus,
 	type ExecOptions,
-	type ExecResult,
 	type ExtensionAPI,
 	type ExtensionContext,
 	type ExtensionEvent,
@@ -54,7 +53,6 @@ import {
 	type SessionShutdownEvent,
 	type SessionStartEvent,
 	type SessionTreeEvent,
-	type SlashCommandInfo,
 	type SourceInfo,
 	type ThinkingLevelSelectEvent,
 	type ToolCallEvent,
@@ -64,7 +62,6 @@ import {
 	type ToolExecutionStartEvent,
 	type ToolExecutionUpdateEvent,
 	type ToolExposure,
-	type ToolInfo,
 	type ToolResultEvent,
 	type ToolResultEventResult,
 	type TurnEndEvent,
@@ -84,29 +81,18 @@ import { SettingsManager } from "@earendil-works/pi-coding-agent";
 import type { ToolRenderResultOptions, Theme } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
 
-/** The event union `ExtensionAPI["on"]` draws its per-event contracts from. */
 type EventName = ExtensionEvent["type"];
 
-/** The render context SDK tool renderers receive, read off the shared tool definition contract. */
 type ToolRenderContextLike = Parameters<NonNullable<ToolDefinition["renderCall"]>>[2];
 
-/**
- * The execute surface tests drive on a recorded tool. The parameters stay the
- * tool's own schema static so any registered tool records without a cast.
- */
 export interface RecordedTool<TParams extends TSchema = TSchema> {
 	name: string;
 	label: string;
 	description: string;
-	/** Optional one-line system-prompt snippet registered with the tool. */
 	promptSnippet?: string;
-	/** Optional guideline bullets registered with the tool. */
 	promptGuidelines?: string[];
-	/** How the model reaches the tool; Pi treats an omitted value as `direct`. */
 	exposure?: ToolExposure;
-	/** The parameter schema the model sees. */
 	parameters: TParams;
-	/** The schema of the structured result programmatic callers (codemode scripts) receive, when the tool has one. */
 	outputSchema?: TSchema;
 	execute(
 		toolCallId: string,
@@ -115,9 +101,7 @@ export interface RecordedTool<TParams extends TSchema = TSchema> {
 		onUpdate: AgentToolUpdateCallback | undefined,
 		ctx: ExtensionToolContext,
 	): Promise<AgentToolResult<unknown>>;
-	/** Optional custom call renderer the tool registered. */
 	renderCall?(this: void, args: Static<TParams>, theme: Theme, context: ToolRenderContextLike): Component;
-	/** Optional custom result renderer the tool registered. */
 	renderResult?(
 		this: void,
 		result: AgentToolResult<unknown>,
@@ -127,10 +111,8 @@ export interface RecordedTool<TParams extends TSchema = TSchema> {
 	): Component;
 }
 
-/** The custom-message shape the SDK hands to renderers and `sendMessage`. */
 export type CustomMessageLike = Parameters<MessageRenderer>[0];
 
-/** Result union across every `ExtensionAPI` event that lets handlers answer. */
 export type ExtensionEventHandlerResult =
 	| ProjectTrustEventResult
 	| ResourcesDiscoverResult
@@ -164,11 +146,9 @@ type ExtensionCommandContextAlias = Parameters<ExtensionAPI["registerCommand"]>[
 
 type ProviderConfigAlias = Parameters<ExtensionAPI["registerProvider"]>[1];
 
-/** Data the child extension persists through `appendEntry` under test. */
 export type RecordedEntryData = { sentThresholds: number[] } | { reason: string };
 
-/** The event name of any `ExtensionAPI` event, as registered on the recorder. */
-function eventKey(event: ExtensionEvent): EventName {
+function eventKey(event: ExtensionEvent) {
 	return event.type;
 }
 
@@ -179,52 +159,27 @@ const RECORDER_SOURCE_INFO: SourceInfo = {
 	origin: "top-level",
 };
 
-/**
- * A recording stand-in for the `ExtensionAPI` a Pi session hands an extension
- * factory. Event handlers are stored per event in registration order, so
- * `emit` fires every handler an extension installed, not just the last one.
- *
- * Members backed by live-session state (`exec`, `getSettings`, provider and
- * MCP registration, ...) throw: an extension that reaches for them under test
- * fails loudly instead of silently depending on a stub.
- *
- * Every member mirrors its `ExtensionAPI` signature, so `api` hands the
- * recorder to extension factories without a cast and the class keeps the
- * `implements ExtensionAPI` contract the fixture exists to satisfy. `on`,
- * `emit`, and `emitAndCollect` declare the per-event contracts as listed
- * overloads; their shared implementation signatures widen the event to
- * `never`, which keeps one body per contract while runtime events pass
- * through unchanged.
- */
 export class ExtensionRecorder implements ExtensionAPI {
-	/** Event handlers keyed by event name, in registration order. */
 	readonly handlers = new Map<string, HandlerBody[]>();
 
-	/** Tools keyed by the name they were registered under. */
 	readonly tools = new Map<string, RecordedTool>();
 
-	/** Pi's built-in tools this session has: `getAllTools` reports one until an extension registers its name, as Pi does. */
 	readonly builtinToolNames = new Set<string>();
 
-	/** Commands keyed by the name they were registered under. */
 	readonly commands = new Map<
 		string,
 		{ description?: string; handler: (args: string, ctx: ExtensionCommandContextAlias) => Promise<void> | void }
 	>();
 
-	/** Keyboard shortcuts keyed by the shortcut id they were registered under. */
 	readonly shortcuts = new Map<
 		Parameters<ExtensionAPI["registerShortcut"]>[0],
 		{ description?: string; handler: (ctx: ExtensionContext) => Promise<void> | void }
 	>();
 
-	/** Custom-message renderers keyed by custom type. */
 	readonly messageRenderers = new Map<string, MessageRenderer<never>>();
 
-	/** Custom-entry renderers keyed by custom type. */
 	readonly entryRenderers = new Map<string, Parameters<ExtensionAPI["registerEntryRenderer"]>[1]>();
 
-	/** Custom messages the extension sent via `sendMessage`. */
 	readonly sentMessages: Array<{
 		message: {
 			customType: string;
@@ -235,26 +190,19 @@ export class ExtensionRecorder implements ExtensionAPI {
 		options?: { triggerTurn?: boolean; deliverAs?: "steer" | "followUp" | "nextTurn" };
 	}> = [];
 
-	/** User messages the extension sent via `sendUserMessage`. */
 	readonly sentUserMessages: Array<{
 		content: Parameters<ExtensionAPI["sendUserMessage"]>[0];
 		options?: Parameters<ExtensionAPI["sendUserMessage"]>[1];
 	}> = [];
 
-	/** Custom entries the extension appended for persistence. */
 	readonly appendedEntries: Array<{ customType: string; data?: RecordedEntryData }> = [];
 
-	/** Session display names set via `setSessionName`, in order. */
 	readonly sessionNames: string[] = [];
 
-	/** Labels set via `setLabel`, keyed by entry id. */
 	readonly labels = new Map<string, string | undefined>();
 
 	readonly events: EventBus = createEventBus();
 
-	// Real neutral settings keep honest defaults flows (feature defaults read from
-	// settings) alive without a live session; tests that assert on settings values
-	// pass their own managers at the boundary under test.
 	private readonly settingsManager = SettingsManager.inMemory();
 
 	private activeToolNames: string[] = [];
@@ -328,7 +276,7 @@ export class ExtensionRecorder implements ExtensionAPI {
 	on(event: "user_bash", handler: ExtensionHandler<UserBashEvent, UserBashEventResult>): () => void;
 	on(event: "input", handler: ExtensionHandler<InputEvent, InputEventResult>): () => void;
 	on(event: EventName, handler: HandlerBody): () => void;
-	on(event: EventName, handler: HandlerBody): () => void {
+	on(event: EventName, handler: HandlerBody) {
 		const list = this.handlers.get(event) ?? [];
 		list.push(handler);
 		this.handlers.set(event, list);
@@ -336,18 +284,12 @@ export class ExtensionRecorder implements ExtensionAPI {
 		return () => {};
 	}
 
-	/**
-	 * Fire only the first `count` handlers for the event, in registration order.
-	 * Tests for registration-order contracts (cache lifecycle before main
-	 * shutdown) need a partial slice, not the full `emit`.
-	 */
 	emitFirst(event: SessionShutdownEvent, ctx: ExtensionContext, count: number): void;
 	emitFirst(event: never, ctx: ExtensionContext, count: number): void;
-	emitFirst(event: never, ctx: ExtensionContext, count: number): void {
+	emitFirst(event: never, ctx: ExtensionContext, count: number) {
 		for (const handler of (this.handlers.get(eventKey(event)) ?? []).slice(0, count)) void handler(event, ctx);
 	}
 
-	/** Fire every handler registered for the event, in registration order. */
 	emit(event: ProjectTrustEvent & { type: "project_trust" }, ctx: ProjectTrustContext): void;
 	emit(event: SessionStartEvent, ctx: ExtensionContext): void;
 	emit(event: SessionShutdownEvent, ctx: ExtensionContext): void;
@@ -372,11 +314,10 @@ export class ExtensionRecorder implements ExtensionAPI {
 	emit(event: SessionCompactEvent, ctx: ExtensionContext): void;
 	emit(event: SessionTreeEvent, ctx: ExtensionContext): void;
 	emit(event: never, ctx: ExtensionContext): void;
-	emit(event: never, ctx: ExtensionContext): void {
+	emit(event: never, ctx: ExtensionContext) {
 		for (const handler of this.handlers.get(eventKey(event)) ?? []) void handler(event, ctx);
 	}
 
-	/** Fire every handler for the event and settle their results. */
 	emitAndCollect(
 		event: BeforeAgentStartEvent,
 		ctx: ExtensionContext,
@@ -385,7 +326,6 @@ export class ExtensionRecorder implements ExtensionAPI {
 	emitAndCollect(event: SessionStartEvent, ctx: ExtensionContext): Promise<Array<undefined>>;
 	emitAndCollect(event: AgentStartEvent, ctx: ExtensionContext): Promise<Array<undefined>>;
 	emitAndCollect(event: AgentEndEvent, ctx: ExtensionContext): Promise<Array<undefined>>;
-	/** Settling `agent_settled` handlers matters when a test asserts on their flush side effects. */
 	emitAndCollect(event: AgentSettledEvent, ctx: ExtensionContext): Promise<Array<undefined>>;
 	emitAndCollect(event: ToolCallEvent, ctx: ExtensionContext): Promise<Array<ToolCallEventResult | undefined>>;
 	emitAndCollect(event: ToolResultEvent, ctx: ExtensionContext): Promise<Array<ToolResultEventResult | undefined>>;
@@ -393,15 +333,13 @@ export class ExtensionRecorder implements ExtensionAPI {
 	emitAndCollect(event: TurnStartEvent, ctx: ExtensionContext): Promise<Array<undefined>>;
 	emitAndCollect(event: TurnEndEvent, ctx: ExtensionContext): Promise<Array<TurnEndEventResult | undefined>>;
 	emitAndCollect(event: MessageEndEvent, ctx: ExtensionContext): Promise<Array<MessageEndEventResult | undefined>>;
-	/** Boundary handlers return entries and `continue`; tests collect the answers. */
 	emitAndCollect(
 		event: AgentBeforeSettleEvent,
 		ctx: ExtensionContext,
 	): Promise<Array<AgentBeforeSettleEventResult | undefined>>;
-	/** Context handlers may rewrite the transcript; tests collect the answers. */
 	emitAndCollect(event: ContextEvent, ctx: ExtensionContext): Promise<Array<ContextEventResult | undefined>>;
 	emitAndCollect(event: never, ctx: ExtensionContext): Promise<Array<ExtensionEventHandlerResult>>;
-	emitAndCollect(event: never, ctx: ExtensionContext): Promise<Array<ExtensionEventHandlerResult>> {
+	emitAndCollect(event: never, ctx: ExtensionContext) {
 		const results = (this.handlers.get(eventKey(event)) ?? []).map((handler) => Promise.resolve(handler(event, ctx)));
 
 		return Promise.all(results);
@@ -409,7 +347,7 @@ export class ExtensionRecorder implements ExtensionAPI {
 
 	registerTool<TParams extends TSchema, TDetails = unknown, TState = unknown>(
 		tool: ToolDefinition<TParams, TDetails, TState>,
-	): void {
+	) {
 		this.tools.set(tool.name, tool);
 	}
 
@@ -419,30 +357,29 @@ export class ExtensionRecorder implements ExtensionAPI {
 			description?: string;
 			handler: (args: string, ctx: ExtensionCommandContextAlias) => Promise<void> | void;
 		},
-	): void {
+	) {
 		this.commands.set(name, options);
 	}
 
 	registerShortcut(
 		shortcut: Parameters<ExtensionAPI["registerShortcut"]>[0],
 		options: { description?: string; handler: (ctx: ExtensionContext) => Promise<void> | void },
-	): void {
+	) {
 		this.shortcuts.set(shortcut, options);
 	}
 
-	registerFlag(): void {
+	registerFlag() {
 		throw new Error("registerFlag is not available on ExtensionRecorder");
 	}
 
-	getFlag(): boolean | string | undefined {
+	getFlag() {
 		return undefined;
 	}
 
-	registerMessageRenderer<T = unknown>(customType: string, renderer: MessageRenderer<T>): void {
+	registerMessageRenderer<T = unknown>(customType: string, renderer: MessageRenderer<T>) {
 		this.messageRenderers.set(customType, renderer);
 	}
 
-	/** Render a recorded custom message through the renderer registered for it. */
 	renderCustomMessage(
 		customType: string,
 		message: Parameters<MessageRenderer>[0],
@@ -454,25 +391,24 @@ export class ExtensionRecorder implements ExtensionAPI {
 		message: never,
 		options: Parameters<MessageRenderer<never>>[1],
 		theme: Parameters<MessageRenderer<never>>[2],
-	): ReturnType<MessageRenderer<never>> {
+	) {
 		return this.messageRenderers.get(customType)?.(message, options, theme);
 	}
 
-	registerMarkdownTransformer(_transformer: MarkdownTransformer): void {
+	registerMarkdownTransformer(_transformer: MarkdownTransformer) {
 		throw new Error("registerMarkdownTransformer is not available on ExtensionRecorder");
 	}
 
 	registerEntryRenderer<T = unknown>(
 		customType: string,
 		renderer: Parameters<ExtensionAPI["registerEntryRenderer"]>[1] & MessageRenderer<T>,
-	): void {
+	) {
 		this.entryRenderers.set(customType, renderer);
 	}
 
-	/** Tool renderer resolvers the extension registered, in registration order. */
 	readonly toolRendererResolvers: Parameters<ExtensionAPI["registerToolRenderer"]>[0][] = [];
 
-	registerToolRenderer(resolver: Parameters<ExtensionAPI["registerToolRenderer"]>[0]): void {
+	registerToolRenderer(resolver: Parameters<ExtensionAPI["registerToolRenderer"]>[0]) {
 		this.toolRendererResolvers.push(resolver);
 	}
 
@@ -484,43 +420,43 @@ export class ExtensionRecorder implements ExtensionAPI {
 			details?: unknown;
 		},
 		options?: { triggerTurn?: boolean; deliverAs?: "steer" | "followUp" | "nextTurn" },
-	): void {
+	) {
 		this.sentMessages.push({ message, options });
 	}
 
 	sendUserMessage(
 		content: Parameters<ExtensionAPI["sendUserMessage"]>[0],
 		options?: Parameters<ExtensionAPI["sendUserMessage"]>[1],
-	): void {
+	) {
 		this.sentUserMessages.push({ content, options });
 	}
 
 	appendEntry<T>(customType: string, data: T & RecordedEntryData): void;
-	appendEntry(customType: string, data?: RecordedEntryData): void {
+	appendEntry(customType: string, data?: RecordedEntryData) {
 		this.appendedEntries.push({ customType, data });
 	}
 
-	setSessionName(name: string): void {
+	setSessionName(name: string) {
 		this.sessionNames.push(name);
 	}
 
-	getSessionName(): string | undefined {
+	getSessionName() {
 		return this.sessionNames.at(-1);
 	}
 
-	setLabel(entryId: string, label: string | undefined): void {
+	setLabel(entryId: string, label: string | undefined) {
 		this.labels.set(entryId, label);
 	}
 
-	async exec(_command: string, _args: string[], _options?: ExecOptions): Promise<ExecResult> {
-		throw new Error("exec is not available on ExtensionRecorder");
+	exec(_command: string, _args: string[], _options?: ExecOptions) {
+		return Promise.reject(new Error("exec is not available on ExtensionRecorder"));
 	}
 
-	getActiveTools(): string[] {
+	getActiveTools() {
 		return [...this.activeToolNames];
 	}
 
-	getAllTools(): ToolInfo[] {
+	getAllTools() {
 		const builtins = [...this.builtinToolNames].flatMap((name) =>
 			this.tools.has(name)
 				? []
@@ -539,7 +475,7 @@ export class ExtensionRecorder implements ExtensionAPI {
 		return [...builtins, ...this.registeredToolInfos()];
 	}
 
-	private registeredToolInfos(): ToolInfo[] {
+	private registeredToolInfos() {
 		return [...this.tools.values()].map((tool) => ({
 			name: tool.name,
 			description: tool.description,
@@ -550,63 +486,61 @@ export class ExtensionRecorder implements ExtensionAPI {
 		}));
 	}
 
-	getSettings(): ReturnType<ExtensionAPI["getSettings"]> {
+	getSettings() {
 		return this.settingsManager.getSettings();
 	}
 
-	setActiveTools(toolNames: string[]): void {
+	setActiveTools(toolNames: string[]) {
 		this.activeToolNames = [...toolNames];
 	}
 
-	getCommands(): SlashCommandInfo[] {
+	getCommands() {
 		return [];
 	}
 
-	async setModel(): Promise<boolean> {
-		throw new Error("setModel is not available on ExtensionRecorder");
+	setModel() {
+		return Promise.reject(new Error("setModel is not available on ExtensionRecorder"));
 	}
 
-	/** The thinking levels the mirrored `ExtensionAPI` contract negotiates. */
-	getThinkingLevel(): ReturnType<ExtensionAPI["getThinkingLevel"]> {
-		return "off";
+	getThinkingLevel() {
+		return "off" as const;
 	}
 
-	setThinkingLevel(_level: Parameters<ExtensionAPI["setThinkingLevel"]>[0]): void {
+	setThinkingLevel(_level: Parameters<ExtensionAPI["setThinkingLevel"]>[0]) {
 		throw new Error("setThinkingLevel is not available on ExtensionRecorder");
 	}
 
 	registerProvider(provider: Provider): void;
 	registerProvider(name: string, config: ProviderConfigAlias): void;
-	registerProvider(_providerOrName: Provider | string, _config?: ProviderConfigAlias): void {
+	registerProvider(_providerOrName: Provider | string, _config?: ProviderConfigAlias) {
 		throw new Error("registerProvider is not available on ExtensionRecorder");
 	}
 
-	unregisterProvider(_name: string): void {
+	unregisterProvider(_name: string) {
 		throw new Error("unregisterProvider is not available on ExtensionRecorder");
 	}
 
-	registerMcpServer(_name: string, _config: Parameters<ExtensionAPI["registerMcpServer"]>[1]): void {
+	registerMcpServer(_name: string, _config: Parameters<ExtensionAPI["registerMcpServer"]>[1]) {
 		throw new Error("registerMcpServer is not available on ExtensionRecorder");
 	}
 
-	unregisterMcpServer(_name: string): void {
+	unregisterMcpServer(_name: string) {
 		throw new Error("unregisterMcpServer is not available on ExtensionRecorder");
 	}
 
-	getMcpServers(): ReturnType<ExtensionAPI["getMcpServers"]> {
+	getMcpServers() {
 		return [];
 	}
 
-	registerVirtualModel(_model: Parameters<ExtensionAPI["registerVirtualModel"]>[0]): void {
+	registerVirtualModel(_model: Parameters<ExtensionAPI["registerVirtualModel"]>[0]) {
 		throw new Error("registerVirtualModel is not available on ExtensionRecorder");
 	}
 
-	unregisterVirtualModel(_provider: string, _id: string): void {
+	unregisterVirtualModel(_provider: string, _id: string) {
 		throw new Error("unregisterVirtualModel is not available on ExtensionRecorder");
 	}
 
-	/** The recorder as the `ExtensionAPI` view extension factories consume. */
-	get api(): ExtensionAPI {
+	get api() {
 		return this;
 	}
 }

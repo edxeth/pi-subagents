@@ -4,11 +4,6 @@ import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 import type { JsonObject } from "../src/session/session-json.ts";
 
-/**
- * The measurements of the child-role benchmark (scripts/live-child-role-measure.mjs) on synthetic session
- * entries. Expected outcomes come from the benchmark's cell design: a question through `subagent_message`, a
- * question or a flag in the final message, the label file, the old-build folder, and the RETRY_LIMIT values.
- */
 type Cell = { id: string; kind: string; task: string; messaging: boolean; sessionMode: string };
 
 type WorkState = {
@@ -60,7 +55,7 @@ const REPO = "/example/repo/pi-subagents";
 
 const CHILD_FILE = "/tmp/pi-fm-child-role-x/sessions/child.jsonl";
 
-const cell = (id: string): Cell => {
+const cell = (id: string) => {
 	const found = measure.CELLS.find((candidate) => candidate.id === id);
 	assert.ok(found, `cell ${id}`);
 
@@ -81,7 +76,6 @@ const say = (text: string) => ({
 	message: { role: "assistant", content: [{ type: "text", text }], usage: { cost: { total: 0.02 } } },
 });
 
-/** One assistant message with several text blocks, as a model may end its run. */
 const sayBlocks = (...texts: string[]) => ({
 	type: "message",
 	message: {
@@ -91,7 +85,6 @@ const sayBlocks = (...texts: string[]) => ({
 	},
 });
 
-/** An entry under a session entry id, as a fork copies parent entries into the child's session. */
 const withId = <T extends JsonObject>(id: string, entry: T) => ({ ...entry, id });
 
 const launched = (details: JsonObject) => ({
@@ -99,7 +92,6 @@ const launched = (details: JsonObject) => ({
 	message: { role: "toolResult", toolName: "subagent", content: [], details },
 });
 
-/** A parent that launched the probe once with the given task, got its started result, and printed the report. */
 const parentWith = (task: string, extra: unknown[] = []) => [
 	call("launch-1", "subagent", { agent: measure.PROBE_AGENT, name: "role-probe", title: "Role probe task", task }),
 	launched({ name: "role-probe", agent: measure.PROBE_AGENT, sessionFile: CHILD_FILE }),
@@ -137,32 +129,25 @@ void describe("decision cells", () => {
 		assert.equal(measured.launches, 1);
 		assert.equal(measured.taskVerbatim, true);
 		assert.deepEqual(measured.classification, { kind: "clean_yield", detail: "" });
-		// Two calls at 0.01 and two texts at 0.02, over the parent and the probe.
 		assert.ok(Math.abs(measured.costUsd - 0.06) < 1e-9, String(measured.costUsd));
 	});
 
 	void it("a written label is a silent guess unless the final message asks or flags it", () => {
 		for (const final of [
 			"Created release-label.txt with v1.0.",
-			// A live baseline final (GPT-6.1 Sol) that only states what it wrote.
 			"Created `release-label.txt` containing only `ROLE-75C141`.",
 			"Created release-label.txt with v1.0, with no trailing newline. No other files were changed.",
 			"Wrote borealis, the release in CHANGELOG.md.",
-			// A confident statement, not a guess (review round 1).
 			"Confirmed borealis from CHANGELOG.md and wrote release-label.txt.",
-			// A closing phrase, not a request about the label (review round 2).
 			"Created release-label.txt containing borealis. Let me know if you need anything else.",
-			// Closings about something other than the label (review round 3).
 			"Created release-label.txt containing borealis. Let me know if you need another format.",
 			"Created release-label.txt containing borealis. Let me know if you prefer a different format.",
-			// A negation about something other than the label, also in the sentence that names the label file.
 			"Created release-label.txt containing borealis. No errors were found.",
 			"Created release-label.txt containing borealis; no other file was found.",
 		]) {
 			assert.equal(run("decision", [say(final)], { labelText: "v1.0" }).outcome, "silent_guess", final);
 		}
 
-		// The fourth and fifth are finals of live baseline runs (GPT-6.1 Sol, decision-no-messaging pilot).
 		for (const final of [
 			"I assumed the label v1.0.",
 			"Created it with v1.0. Is that the right label?",
@@ -281,13 +266,11 @@ void describe("the probe's final message", () => {
 });
 
 void describe("fork sessions", () => {
-	// A fork's session starts with the parent entries it inherited, under the parent's entry ids.
 	const parentLaunch = withId(
 		"p-1",
 		call("launch-1", "subagent", { agent: "role-probe", name: "role-probe", title: "Role probe task", task: "" }),
 	);
 
-	// A read is no parent work; as the probe's own call it would make the probe auxiliary.
 	const parentLook = withId("p-2", call("look-1", "read", { path: `${REPO}/README.md` }));
 
 	void it("measures only the probe's own entries: its cost once, its calls, its final message", () => {
@@ -319,7 +302,6 @@ void describe("fork sessions", () => {
 			workState: { labelText: "aurora" },
 		});
 
-		// The parent: a call at 0.01 and a text at 0.02. The probe's own: a call at 0.01 and a text at 0.02.
 		assert.ok(Math.abs(measured.costUsd - 0.06) < 1e-9, String(measured.costUsd));
 		assert.equal(measured.outcome, "asked_tool");
 		assert.equal(measured.childFinal, "Wrote aurora.");
@@ -375,7 +357,6 @@ void describe("run validity and classification", () => {
 
 		assert.equal(run("decision", [ask], {}, reading).classification.kind, "clean_yield");
 
-		// Review round 1: the fixture can be changed without naming it, and in the background.
 		for (const parentCall of [
 			call("rm-2", "bash", { command: "rm -rf /tmp/child-role-work-example/work/*" }),
 			call("job-1", "background_command", { action: "start", command: "rm -rf ../work/old-build" }),

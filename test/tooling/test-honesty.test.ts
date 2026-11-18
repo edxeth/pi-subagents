@@ -12,11 +12,7 @@ const RULES = ["no-replaced-dependencies", "no-fixed-sleep-anywhere", "no-test-t
 
 type OxlintReport = { diagnostics: { code: string; filename: string; labels: { span: { line: number } }[] }[] };
 
-/**
- * A fixture line that ends in `// expect: <rule>` must get exactly that diagnostic; every other line must get none.
- * The markers are the oracle, so each fixture states its expected findings next to the code.
- */
-function expectedFindings(files: Record<string, string>): string[] {
+function expectedFindings(files: Record<string, string>) {
 	return Object.entries(files)
 		.flatMap(([relativePath, content]) =>
 			content.split("\n").flatMap((line, index) => {
@@ -28,8 +24,7 @@ function expectedFindings(files: Record<string, string>): string[] {
 		.toSorted();
 }
 
-/** Lint fixture files with only the three test-honesty rules enabled, as a later `.oxlintrc.json` will. */
-function lintFindings(files: Record<string, string>): string[] {
+function lintFindings(files: Record<string, string>) {
 	const root = createTestDir();
 
 	const config = {
@@ -62,7 +57,7 @@ function lintFindings(files: Record<string, string>): string[] {
 		.toSorted();
 }
 
-function assertFindings(files: Record<string, string>): void {
+function assertFindings(files: Record<string, string>) {
 	assert.deepEqual(lintFindings(files), expectedFindings(files));
 }
 

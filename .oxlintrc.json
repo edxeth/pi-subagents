@@ -95,7 +95,14 @@
 				"test/agents/**",
 				"test/mux/**",
 				"test/session/**",
-				"src/tools/**"
+				"src/tools/**",
+				"test/*.test.ts",
+				"test/support/**",
+				"test/tooling/**",
+				"test/spawn/**",
+				"test/worktree/**",
+				"tools/oxlint/pi-free/**",
+				"tools/oxlint/test-honesty/**"
 			],
 			"rules": {
 				"landmines-style/no-comments": [

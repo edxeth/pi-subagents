@@ -9,12 +9,11 @@ import { describe, it } from "node:test";
 
 const ENV_MODULE = new URL("./env.ts", import.meta.url).href;
 
-// Loads the env harness in a fresh process, as a suite does, then prints the PI_/HC_ names it sees and the artifact root.
 const PROBE = `await import(${JSON.stringify(ENV_MODULE)});
 console.log("keys=" + Object.keys(process.env).filter((key) => /^(PI|HC)_/.test(key)).sort().join(","));
 console.log("root=" + (process.env.PI_ARTIFACT_PROJECT_ROOT ?? ""));`;
 
-function probeLine(stdout: string, prefix: string): string {
+function probeLine(stdout: string, prefix: string) {
 	const line = stdout.split("\n").find((entry) => entry.startsWith(prefix));
 	assert.ok(line !== undefined, `the probe prints ${prefix}: ${stdout}`);
 
@@ -22,7 +21,6 @@ function probeLine(stdout: string, prefix: string): string {
 }
 
 void describe("test environment baseline", () => {
-	// Requirement: no inherited PI_*/HC_* value reaches a test, and artifacts never default to ~/.pi/history.
 	void it("drops inherited PI_ and HC_ variables and files artifacts in a private temp root", () => {
 		const result = spawnSync(process.execPath, ["--input-type=module", "-e", PROBE], {
 			encoding: "utf8",
@@ -47,8 +45,6 @@ void describe("test environment baseline", () => {
 		assert.equal(existsSync(artifactRoot), false, "the private artifact root is removed when the process exits");
 	});
 
-	// Regression: a suite's top-level afterEach that deletes the root ran after the restore and left every later
-	// test of the process without one, so launches wrote into ~/.pi/history.
 	void it("gives a test the artifact root even when a later-registered afterEach deleted it", () => {
 		const probe = `await import(${JSON.stringify(ENV_MODULE)});
 const { afterEach, test } = await import("node:test");

@@ -6,16 +6,9 @@ import { createTestDir } from "./fixture-kit.ts";
 
 export { writeFakeProvisioners } from "./fake-verifier-python.ts";
 
-/**
- * A provisioned fake verifier runtime root (`PI_SUBAGENT_LLM_VERIFIER_VENV`):
- * a fake venv with the pinned library "installed" and the completion marker,
- * so `ensureVerifierRuntime()` reuses it and runs no installer. Every runner
- * call is answered by `test/support/fake-verifier-python.ts` without Python
- * or network. One root per test process.
- */
 let sharedRoot: string | undefined;
 
-export function fakeVerifierRuntimeRoot(): string {
+export function fakeVerifierRuntimeRoot() {
 	if (sharedRoot) return sharedRoot;
 
 	const root = join(createTestDir(), "verifier-runtime");
@@ -32,8 +25,7 @@ export function fakeVerifierRuntimeRoot(): string {
 	return root;
 }
 
-/** Point the verifier runtime of this process (and the supervisors it spawns) at the fake root. */
-export function pointAtFakeVerifierRuntime(): string {
+export function pointAtFakeVerifierRuntime() {
 	const root = fakeVerifierRuntimeRoot();
 	process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = root;
 

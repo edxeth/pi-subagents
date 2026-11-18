@@ -2,20 +2,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeExecutable } from "./fixture-kit.ts";
 
-// A herdr-core terminal shown in a Herdr app tab carries these labels (herdr-app AGENTS.md, "Every terminal is a core terminal").
 export const HERDR_CORE_APP_LABELS = '{"herdr.space":"spa1","herdr.tab":"tb1","herdr.seen":"0","where":"~ / 1"}';
 
-/**
- * Fake herdr-core CLI: logs each call as one line of arguments and answers like hc 0.1.19 (errors as JSON on stderr).
- * With FAKE_HC_TERMINALS set to a folder, `get <t>` prints `<folder>/<t>.json` (exit 3 when missing), `run`
- * allocates t7, t8, ... and records each child's labels and parent there, at hc's default 200x120 size, and
- * `ls --label <key>=<value>` lists the live terminals that carry that label, and finished ones too with `--all`. FAKE_HC_RUN_NAME_TAKEN makes the
- * first `run` fail with hc's `name_taken` error, FAKE_HC_RUN_DELAY (seconds) makes `run` answer that much later, and
- * FAKE_HC_SEND_RUNS runs a sent command before `send` answers. FAKE_HC_READ_EXIT makes every `read` fail with that exit
- * code (hc's not_found error on stderr), and FAKE_HC_READ_FAILURES=<n> makes the first n reads fail with exit 1 (a
- * read that hc could not serve, the terminal still there).
- */
-export function writeFakeHerdrCore(dir: string): string {
+export function writeFakeHerdrCore(dir: string) {
 	const logFile = join(dir, "herdr-core.log");
 	writeExecutable(
 		dir,
@@ -132,11 +121,7 @@ esac
 	return logFile;
 }
 
-/**
- * Use the fake herdr-core: the fake in `dir` first on PATH, no user bin directories (a real `herdr-core` there would
- * open real terminals), and caller terminal t1 shown in no Herdr app tab. Returns the fake's call log.
- */
-export function useOnlyFakeHerdrCore(dir: string): string {
+export function useOnlyFakeHerdrCore(dir: string) {
 	const logFile = writeFakeHerdrCore(dir);
 
 	process.env.PATH = `${dir}:/usr/bin:/bin`;
@@ -147,11 +132,7 @@ export function useOnlyFakeHerdrCore(dir: string): string {
 	return logFile;
 }
 
-/**
- * Fake herdr-app CLI: logs each call, answers `ls` with one space whose tabs are every `herdr.tab` the FAKE_HC_TERMINALS
- * terminals carry (the app shows a labeled terminal's tab), and answers `do` with `{"ok":true}`.
- */
-export function writeFakeHerdrApp(dir: string): string {
+export function writeFakeHerdrApp(dir: string) {
 	const logFile = join(dir, "herdr-app.log");
 	writeExecutable(
 		dir,
@@ -170,15 +151,7 @@ printf '%s\n' '{"ok":true}'
 	return logFile;
 }
 
-/**
- * A fake herdr-core that runs what \`run\` asks for, as hc does: the argv starts in its own process group (the
- * terminal's session), with the core's environment plus HC_TERMINAL_ID, and its output goes to the terminal. \`get\`
- * reports the program's pid and, once it ended, its exit code; \`read\` prints the output; \`rm\` removes a finished
- * terminal. A shell wrapper leads the group so the fake can record the exit code. Calls are logged like the other fake.
- * FAKE_HC_CORE_ENV (JSON) adds values to the core's environment, FAKE_HC_GET_NO_PID drops the pid from `get`,
- * FAKE_HC_GET_DELAY_MS makes `get` answer that much later, and FAKE_HC_KILL_FAIL makes `kill` fail.
- */
-function writeExecutingFakeHerdrCore(dir: string, terminals: string): string {
+function writeExecutingFakeHerdrCore(dir: string, terminals: string) {
 	const logFile = join(dir, "herdr-core.log");
 	writeExecutable(
 		dir,
@@ -250,15 +223,13 @@ if (command === "run") {
 	return logFile;
 }
 
-/** useOnlyFakeHerdrCore with the executing fake: the same caller terminal t1 and environment, programs really run. */
-export function useOnlyExecutingFakeHerdrCore(dir: string, terminals: string): string {
+export function useOnlyExecutingFakeHerdrCore(dir: string, terminals: string) {
 	useOnlyFakeHerdrCore(dir);
 
 	return writeExecutingFakeHerdrCore(dir, terminals);
 }
 
-/** The shell command sent to terminal t7, read from the staged script that the first `send t7` call names. */
-export function sentHerdrCoreCommand(logFile: string): string {
+export function sentHerdrCoreCommand(logFile: string) {
 	const send = herdrCoreCalls(logFile).find((line) => line.startsWith("send t7 "));
 	const script = send?.match(/^send t7 '([^']+)'/)?.[1];
 
@@ -267,7 +238,6 @@ export function sentHerdrCoreCommand(logFile: string): string {
 	return readFileSync(script, "utf8").split("\n").slice(1).join("\n").trim();
 }
 
-/** The fake's calls, one argument line each, oldest first. */
-export function herdrCoreCalls(logFile: string): string[] {
+export function herdrCoreCalls(logFile: string) {
 	return readFileSync(logFile, "utf8").trim().split("\n");
 }

@@ -3,13 +3,6 @@ import "./support/index.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-/**
- * The verdict of the mid-stream report check (scripts/live-report-race-judge.mjs, issue 17) on synthetic sessions and
- * race logs. The rule comes from the issue 17 ticket: the race happened only when Pi took the kid's report into the
- * coordinator's run right after a reply with no tool call, inside the same run, so with no `agent_end` in between. A
- * report delivered during the durable turn's hold (ticket 15) follows such a reply in the session too, after an
- * `agent_end`, and must not count.
- */
 type RaceEvent = { event: string; agent: string; at: number; toolCalls?: number; text?: string };
 
 type SessionEntry = { type: string; timestamp: string; customType?: string; content?: string; message?: object };
@@ -26,27 +19,26 @@ type JudgeModule = {
 	}) => Verdict;
 };
 
-// A computed specifier, as test/live-busy-parent-measure.test.ts loads its script module: the .mjs has no declarations.
 const judge: JudgeModule = await import(new URL("../scripts/live-report-race-judge.mjs", import.meta.url).href);
 
 const T0 = Date.parse("2026-11-04T12:00:00.000Z");
 
 const iso = (ms: number) => new Date(T0 + ms).toISOString();
 
-const reply = (ms: number, text: string): SessionEntry => ({
+const reply = (ms: number, text: string) => ({
 	type: "message",
 	timestamp: iso(ms),
 	message: { role: "assistant", stopReason: "stop", content: [{ type: "text", text }] },
 });
 
-const kidReport = (ms: number): SessionEntry => ({
+const kidReport = (ms: number) => ({
 	type: "custom_message",
 	customType: "subagent_result",
 	timestamp: iso(ms),
 	content: 'Sub-agent "rm-kid" completed (5s).\n\nKID-DONE',
 });
 
-const rootResult = (text: string): SessionEntry => ({
+const rootResult = (text: string) => ({
 	type: "custom_message",
 	customType: "subagent_result",
 	timestamp: iso(60_000),
@@ -57,7 +49,7 @@ const LIST = "1. The ocean covers most of Earth.\n2. ...\n50. ...";
 
 const ANSWER = "GOT RESULT: KID-DONE\n1. Rivers flow downhill.";
 
-const coordinatorEvent = (ms: number, event: string, extra: Partial<RaceEvent> = {}): RaceEvent => ({
+const coordinatorEvent = (ms: number, event: string, extra: Partial<RaceEvent> = {}) => ({
 	event,
 	agent: "rm-coordinator",
 	at: T0 + ms,
@@ -82,7 +74,6 @@ void describe("mid-stream report check verdict (issue 17)", () => {
 	});
 
 	void it("does not count a report that the durable turn's hold delivered after an agent_end", () => {
-		// The reviewer's case: the same session order, but the run ended its loop and held before the report came.
 		const verdict = judge.judgeRaceRun({
 			coordinator: { entries: [reply(1000, LIST), kidReport(11_000), reply(15_000, ANSWER)] },
 			root: { entries: [rootResult(ANSWER)] },

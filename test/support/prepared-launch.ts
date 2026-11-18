@@ -5,16 +5,8 @@ interface PreparedLaunchOverrides extends Partial<Omit<PreparedSubagentLaunch, "
 	runtimePaths?: Partial<ResolvedSubagentRuntimePaths>;
 }
 
-/**
- * A complete prepared launch for tests that feed launch builders directly.
- * Every required field has a neutral value; pass only the fields the test is about.
- * Runtime paths merge field by field, every other override replaces the default.
- */
-export function buildPreparedLaunch({
-	runtimePaths,
-	...overrides
-}: PreparedLaunchOverrides = {}): PreparedSubagentLaunch {
-	return {
+export function buildPreparedLaunch({ runtimePaths, ...overrides }: PreparedLaunchOverrides = {}) {
+	const launch: PreparedSubagentLaunch = {
 		agentDefs: null,
 		denySet: new Set<string>(),
 		runtimePaths: {
@@ -41,4 +33,6 @@ export function buildPreparedLaunch({
 		identityInSystemPrompt: false,
 		...overrides,
 	};
+
+	return launch;
 }

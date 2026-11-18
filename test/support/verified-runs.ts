@@ -22,16 +22,6 @@ import {
 import { pointAtFakeVerifierRuntime } from "./fake-verifier-runtime.ts";
 import { createTestDir, sleep, writeExecutable } from "./fixture-kit.ts";
 
-/**
- * Shared fixture harness for verified fan-out supervisor tests: a git repo,
- * a fake `pi` candidate that writes real session JSONL, and a supervised-run
- * builder that provisions the attempt worktrees the way the launch does
- * (`src/vf/run/attempt-provision.ts`) and talks to the REAL detached
- * supervisor and the REAL ticket-05 bridge (mock verifier backend; no live
- * API key) over the fake verifier runtime of `fake-verifier-runtime.ts`, so
- * no run needs Python, network, or the developer's managed venv.
- */
-
 const FAKE_PI = `
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
@@ -104,11 +94,9 @@ if (after > 0) await new Promise((resolve) => setTimeout(resolve, after));
 process.exit(Number(process.env.TEST_EXIT_CODE ?? "0"));
 `;
 
-/** An empty config home, so a fixture `git` never reads the developer's `~/.config/git` (excludes, attributes, config). */
 let fixtureConfigHome: string | undefined;
 
-/** Run a fixture `git` command without the developer's global or system configuration (signing, hooks, excludes). */
-export function gitRun(cwd: string, ...args: string[]): string {
+export function gitRun(cwd: string, ...args: string[]) {
 	fixtureConfigHome ??= createTestDir();
 
 	const result = spawnSync("git", args, {
@@ -134,7 +122,7 @@ export interface VerifiedRunRepoFixture {
 	captureDir: string;
 }
 
-export function setupVerifiedRunFixture(): VerifiedRunRepoFixture {
+export function setupVerifiedRunFixture() {
 	const parent = createTestDir();
 	const repo = join(parent, "repo");
 	mkdirSync(repo, { recursive: true });
@@ -148,9 +136,7 @@ export function setupVerifiedRunFixture(): VerifiedRunRepoFixture {
 	mkdirSync(captureDir, { recursive: true });
 	const fakePi = writeExecutable(parent, "fake-pi.mjs", `#!/usr/bin/env node\n${FAKE_PI}`);
 	chmodSync(fakePi, 0o755);
-	// Attempt worktrees go next to the repository, never under the developer's agent dir; test/support/env.ts restores the variable.
 	process.env.PI_SUBAGENT_WORKTREE_DIR = join(parent, "worktrees");
-	// The supervisor this fixture's runs spawn inherits the fake verifier runtime; test/support/env.ts restores the variable.
 	pointAtFakeVerifierRuntime();
 
 	return { repo, parent, fakePi, captureDir };
@@ -164,16 +150,11 @@ export interface CandidateFixture {
 	change?: string;
 }
 
-export interface SupervisedRunHandle {
+interface SupervisedRunHandle {
 	runDir: string;
 	runId: string;
 }
 
-/**
- * Start a run on real attempt worktrees: one launch snapshot of `repo`, the
- * attempts created and claimed as the launch does, the run record written,
- * the supervisor spawned, and the claims handed over to it.
- */
 export async function buildSupervisedRun(
 	repo: string,
 	fakePi: string,
@@ -181,13 +162,11 @@ export async function buildSupervisedRun(
 	candidates: CandidateFixture[],
 	options: {
 		baseDir?: string;
-		/** Merged over the default verifier block (mock config, model, criteria). */
 		verifier?: Partial<VerifiedRunManifest["request"]["verifier"]>;
-		/** Recipient identity frozen at launch; defaults keep legacy behavior. */
 		parentSessionId?: string | null;
 		authorizedRecipients?: string[];
 	} = {},
-): Promise<SupervisedRunHandle> {
+) {
 	const baseDir = options.baseDir ?? createTestDir();
 	const runId = newRunId();
 	const sessionDir = join(baseDir, "sessions");
@@ -270,27 +249,12 @@ export async function buildSupervisedRun(
 
 	await handOverAttemptClaims(provisioned, runId, started.supervisorPid);
 
-	return { runDir: started.runDir, runId };
+	return { runDir: started.runDir, runId } satisfies SupervisedRunHandle;
 }
 
 const LEGACY_MANIFEST_TIME = "2026-08-22T00:00:00.000Z";
 
-/**
- * A completed run manifest as an older writer stored it on disk — the stored
- * bytes, not the current interface. `era: 2` reproduces the version-2 writer
- * through ticket 08 (main commit 264ae068): no request.piCommandArgs (its
- * candidates spawned with the bare piCommand) and no recipient freezing, so
- * the recorded origin is the only authorized recipient. `era: 3` adds the
- * fields later writers gained without a version bump. `usage` is verbatim:
- * the verifier bridge has only ever been required to echo usage.calls, so
- * writers can store a selection whose token counts are absent.
- */
-export function storedLegacyManifest(
-	runId: string,
-	era: 2 | 3,
-	usage: JsonObject,
-	requestOverrides: JsonObject = {},
-): JsonObject {
+export function storedLegacyManifest(runId: string, era: 2 | 3, usage: JsonObject, requestOverrides: JsonObject = {}) {
 	const request: JsonObject = {
 		kind: "verified-fanout",
 		name: "vf-test",
@@ -335,7 +299,7 @@ export function storedLegacyManifest(
 
 	Object.assign(request, requestOverrides);
 
-	return {
+	const manifest: JsonObject = {
 		version: era,
 		runId,
 		createdAt: LEGACY_MANIFEST_TIME,
@@ -378,37 +342,33 @@ export function storedLegacyManifest(
 			finishedAt: LEGACY_MANIFEST_TIME,
 		},
 	};
+
+	return manifest;
 }
 
-/**
- * A completed version-4 run record as the writer stored it before attempt
- * branches were named after the title: two attempts on
- * `pi-subagents/vf/<run>/w<i>`, w1 won and its
- * branch was handed back with the handoff block, both folders were removed
- * at the final capture, and nothing was staged (`apply` is null).
- */
 export function storedHandedBackManifest(
 	runId: string,
 	sourceRepo: string,
 	authorizedRecipients: string[] = ["session-origin"],
-): VerifiedRunManifest {
+) {
 	const branch = (index: number) => `pi-subagents/vf/${runId.replace(/^vf-/, "")}/w${index}`;
 	const worktree = (index: number) => join(sourceRepo, "..", "worktrees", `attempt-${index}`);
 	const commonDir = join(sourceRepo, ".git");
 
-	const spec = (index: number): VerifiedCandidateSpec => ({
-		index,
-		sessionFile: `/s${index}.jsonl`,
-		worktree: worktree(index),
-		internalBranch: branch(index),
-		childId: `child${index}`,
-		recordsFolder: join(commonDir, "pi-subagents", `child${index}`),
-		args: [],
-		env: {},
-		launchEntryCount: 0,
-	});
+	const spec = (index: number) =>
+		({
+			index,
+			sessionFile: `/s${index}.jsonl`,
+			worktree: worktree(index),
+			internalBranch: branch(index),
+			childId: `child${index}`,
+			recordsFolder: join(commonDir, "pi-subagents", `child${index}`),
+			args: [],
+			env: {},
+			launchEntryCount: 0,
+		}) satisfies VerifiedCandidateSpec;
 
-	return {
+	const manifest: VerifiedRunManifest = {
 		version: 4,
 		runId,
 		createdAt: LEGACY_MANIFEST_TIME,
@@ -483,28 +443,28 @@ export function storedHandedBackManifest(
 				text: `Stored handoff block for ${branch(1)}.`,
 				hasChanges: true,
 			},
-			attempts: [1, 2].map((index): VerifiedAttemptCapture => ({
-				index,
-				branch: branch(index),
-				worktree: worktree(index),
-				outcome: "removed",
-				captureCommit: `capture${index}`,
-				rescueBranch: null,
-				reason: null,
-			})),
+			attempts: [1, 2].map(
+				(index) =>
+					({
+						index,
+						branch: branch(index),
+						worktree: worktree(index),
+						outcome: "removed",
+						captureCommit: `capture${index}`,
+						rescueBranch: null,
+						reason: null,
+					}) satisfies VerifiedAttemptCapture,
+			),
 			artifacts: { traces: [], report: "winner-report.md", ranking: "ranking.json" },
 			elapsedMs: 1,
 			finishedAt: LEGACY_MANIFEST_TIME,
 		},
 	};
+
+	return manifest;
 }
 
-/** Store the record of run `runId` byte for byte under `<baseDir>/vf-runs/<runId>`, as its writer left it; returns the run folder. */
-export function writeStoredVerifiedRun(
-	baseDir: string,
-	runId: string,
-	record: VerifiedRunManifest | JsonObject,
-): string {
+export function writeStoredVerifiedRun(baseDir: string, runId: string, record: VerifiedRunManifest | JsonObject) {
 	const runDir = verifiedRunDirFor(baseDir, runId);
 	mkdirSync(runDir, { recursive: true });
 	writeFileSync(join(runDir, "manifest.json"), `${JSON.stringify(record, null, "\t")}\n`);
@@ -512,7 +472,7 @@ export function writeStoredVerifiedRun(
 	return runDir;
 }
 
-export async function waitForVerifiedRunState(runDir: string, state: string): Promise<VerifiedRunManifest> {
+export async function waitForVerifiedRunState(runDir: string, state: string) {
 	const deadline = Date.now() + 30_000;
 
 	for (;;) {

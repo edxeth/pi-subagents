@@ -1,11 +1,9 @@
-import { type Context, type Definition, defineRule, type ESTree, type Scope } from "@oxlint/plugins";
+import { type Context, defineRule, type ESTree, type Scope } from "@oxlint/plugins";
 import { isMemberOf, memberName, unwrap } from "./syntax.ts";
 import { isTestCode } from "./test-code.ts";
 
-/** node:test mock calls that can put a replacement in place of a real member or module. */
 const MOCK_REPLACERS = new Set(["method", "getter", "setter", "property", "module"]);
 
-/** Calls whose first argument gets members defined, assigned or deleted. */
 const MUTATORS: [string, string][] = [
 	["Object", "defineProperty"],
 	["Object", "defineProperties"],
@@ -15,18 +13,16 @@ const MUTATORS: [string, string][] = [
 	["Reflect", "deleteProperty"],
 ];
 
-/** Members of `process` that hold the process's input and exit status, not an implementation. */
 const PROCESS_STATE = ["env", "argv", "exitCode"];
 
-function isProcessState(node: ESTree.Node): boolean {
+function isProcessState(node: ESTree.Node) {
 	return PROCESS_STATE.some((name) => isMemberOf(node, "process", name));
 }
 
 const INSTEAD =
 	"Give the code under test a dependency parameter and pass a fake through it (`mock.fn()` for a function). To watch calls, use `mock.method(object, name)` without an implementation; to move the clock, use `mock.timers`.";
 
-/** The declaration an identifier resolves to in this file; undefined for a global, whatever globals the config declares. */
-function declarationOf(context: Context, identifier: ESTree.Node & { name: string }): Definition | undefined {
+function declarationOf(context: Context, identifier: ESTree.Node & { name: string }) {
 	for (let scope: Scope | null = context.sourceCode.getScope(identifier); scope !== null; scope = scope.upper) {
 		const definition = scope.set.get(identifier.name)?.defs[0];
 
@@ -36,8 +32,7 @@ function declarationOf(context: Context, identifier: ESTree.Node & { name: strin
 	return undefined;
 }
 
-/** A global, or a namespace or default import binding of a module. */
-function isSharedBinding(context: Context, identifier: ESTree.Node & { name: string }): boolean {
+function isSharedBinding(context: Context, identifier: ESTree.Node & { name: string }) {
 	const definition = declarationOf(context, identifier);
 
 	if (definition === undefined) return true;
@@ -48,13 +43,7 @@ function isSharedBinding(context: Context, identifier: ESTree.Node & { name: str
 	);
 }
 
-/**
- * Whether changing a member of this expression changes code that other modules share: a global object (any global
- * reference such as `process`, `globalThis`, `console`, `Date`), a namespace or default import binding of a module,
- * any `X.prototype`, or an object reached from one of these. `process.env`, `process.argv` and `process.exitCode`
- * are the process's input and exit status, not implementations, so they and their subtrees are exempt.
- */
-function isSharedTarget(context: Context, node: ESTree.Node): boolean {
+function isSharedTarget(context: Context, node: ESTree.Node) {
 	const target = unwrap(node);
 
 	if (target.type === "Identifier") return isSharedBinding(context, target);
@@ -68,7 +57,7 @@ function isSharedTarget(context: Context, node: ESTree.Node): boolean {
 	return isSharedTarget(context, target.object);
 }
 
-function isMockReceiver(node: ESTree.Node): boolean {
+function isMockReceiver(node: ESTree.Node) {
 	const receiver = unwrap(node);
 
 	if (receiver.type === "Identifier") return receiver.name === "mock";
@@ -76,8 +65,7 @@ function isMockReceiver(node: ESTree.Node): boolean {
 	return receiver.type === "MemberExpression" && memberName(receiver) === "mock";
 }
 
-/** `mock.method(o, n, impl)` and its getter/setter forms replace; a third argument that is an object literal is the options. */
-function mockReplaces(method: string, args: ESTree.Argument[]): boolean {
+function mockReplaces(method: string, args: ESTree.Argument[]) {
 	if (method === "module") return true;
 
 	const replacement = args[2];
@@ -87,11 +75,6 @@ function mockReplaces(method: string, args: ESTree.Argument[]): boolean {
 	return method === "property" || unwrap(replacement).type !== "ObjectExpression";
 }
 
-/**
- * Tests may not replace globals, modules, prototypes or process methods. Fakes go in through the code's own
- * dependency parameters; `mock.fn()`, observing spies and `mock.timers` stay allowed. A method patched on a local
- * object instance (`Object.defineProperty(session, ...)`) is out of reach: the rule cannot tell a fake from shared code.
- */
 export const noReplacedDependenciesRule = defineRule({
 	meta: {
 		type: "problem",
@@ -105,7 +88,7 @@ export const noReplacedDependenciesRule = defineRule({
 	create(context) {
 		if (!isTestCode(context)) return {};
 
-		function checkMember(node: ESTree.Node, target: ESTree.Node): void {
+		function checkMember(node: ESTree.Node, target: ESTree.Node) {
 			const member = unwrap(target);
 
 			if (member.type !== "MemberExpression" || isProcessState(member) || !isSharedTarget(context, member.object))

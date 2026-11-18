@@ -12,27 +12,6 @@ import {
 	type JsonValue,
 } from "../../src/session/session-json.ts";
 
-/**
- * A faithful stand-in for the managed verifier runtime, written in Node so the
- * unit suites need neither Python nor network. One executable answers every
- * call the code makes into that runtime (`src/vf/verifier/venv.ts`,
- * `src/vf/verifier/bridge.ts`):
- *
- * - `uv venv DIR`, `uv pip install --python PY llm-verifier==V` (the uv provisioner);
- * - `python3 -m venv DIR`, `PY -m pip install ... llm-verifier==V` (the python3-venv provisioner);
- * - `PY -c "import llm_verifier; print(llm_verifier.__version__)"` (install validation);
- * - `PY <runner.py>` with one NDJSON request on stdin: the runner protocol of
- *   `src/vf/verifier/runner.py` (preview, probe, select, exit codes, error
- *   kinds) against its mock backend seam (`mockVerifier`), scored the way
- *   llm-verifier scores that mock (letter distributions, Bradley-Terry pivot
- *   tournament, score cache). A request without `mockVerifier` and with
- *   credentials fails as a capability error: the fake has no real backend.
- *
- * The real runtime stays covered by `npm run test:live-verifier-runtime`,
- * which runs the shared bridge contract cases on both.
- */
-
-/** This module's path: the wrappers run it with `node <path> <mode> ...`. */
 const FAKE_PYTHON_ENTRY = fileURLToPath(import.meta.url);
 
 const EXIT = { ok: 0, malformed: 2, credentials: 3, verifier: 4, halt: 5, capability: 6, criteria: 22 } as const;
@@ -41,11 +20,11 @@ const VALID_THINKING = ["off", "low", "high", "max"];
 
 const LETTERS = Array.from({ length: 20 }, (_, i) => String.fromCodePoint(65 + i));
 
-function shellQuote(value: string): string {
+function shellQuote(value: string) {
 	return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
-function writeWrapper(path: string, args: string[]): void {
+function writeWrapper(path: string, args: string[]) {
 	mkdirSync(dirname(path), { recursive: true });
 	writeFileSync(
 		path,
@@ -54,27 +33,23 @@ function writeWrapper(path: string, args: string[]): void {
 	chmodSync(path, 0o755);
 }
 
-/** Create a fake venv at `venvDir` (its `bin/python`), without the library installed. */
-export function writeFakeVenv(venvDir: string): string {
+export function writeFakeVenv(venvDir: string) {
 	const python = join(venvDir, "bin", "python");
 	writeWrapper(python, ["python", venvDir]);
 
 	return python;
 }
 
-/** Put fake `uv` and `python3` provisioners into `binDir`. */
-export function writeFakeProvisioners(binDir: string): void {
+export function writeFakeProvisioners(binDir: string) {
 	writeWrapper(join(binDir, "uv"), ["uv"]);
 	writeWrapper(join(binDir, "python3"), ["python", join(binDir, "base-python")]);
 }
 
-/** Where a fake venv records the installed library version (what `pip install` leaves behind). */
-function installedVersionFile(venvDir: string): string {
+function installedVersionFile(venvDir: string) {
 	return join(venvDir, "lib", "llm-verifier.version");
 }
 
-/** Mark the pinned library as installed in a fake venv. */
-export function installFakeLibrary(venvDir: string, version: string): void {
+export function installFakeLibrary(venvDir: string, version: string) {
 	mkdirSync(dirname(installedVersionFile(venvDir)), { recursive: true });
 	writeFileSync(installedVersionFile(venvDir), version);
 }
@@ -84,8 +59,7 @@ function exitWith(code: number, stderr = ""): never {
 	process.exit(code);
 }
 
-/** `llm-verifier==V` from an install command line. */
-function requestedVersion(args: string[]): string {
+function requestedVersion(args: string[]) {
 	const spec = args.find((arg) => arg.startsWith("llm-verifier=="));
 
 	if (!spec) exitWith(2, `fake installer: no llm-verifier==<version> in: ${args.join(" ")}`);
@@ -140,11 +114,7 @@ function runPython(venvDir: string, args: string[]): never {
 	exitWith(2, `fake python: unsupported invocation: ${args.join(" ")}`);
 }
 
-// ---------------------------------------------------------------------------
-// The runner protocol (src/vf/verifier/runner.py) against the mock backend.
-// ---------------------------------------------------------------------------
-
-function emit(payload: JsonObject): void {
+function emit(payload: JsonObject) {
 	writeFileSync(1, `${JSON.stringify(payload)}\n`);
 }
 
@@ -159,7 +129,7 @@ interface Criterion {
 	description: string;
 }
 
-function slug(text: string): string {
+function slug(text: string) {
 	const slugged = text
 		.toLowerCase()
 		.replaceAll(/[^a-z0-9]+/g, "_")
@@ -168,7 +138,6 @@ function slug(text: string): string {
 	return slugged.slice(0, 40).replace(/_+$/, "") || "criterion";
 }
 
-/** llm_verifier.prompts.load_prompts: (ground-truth note, criteria) or a criteria failure. */
 function loadPrompts(path: string) {
 	if (!existsSync(path) || !statSync(path).isFile()) {
 		fail("criteria", `criteria file not found: criteria '${path}' not found: not a file on disk`, EXIT.criteria, {
@@ -240,7 +209,7 @@ function loadPrompts(path: string) {
 	return { note, criteria };
 }
 
-function requireString(request: JsonObject, field: string): string {
+function requireString(request: JsonObject, field: string) {
 	const value = readJsonString(request[field]);
 
 	if (value === undefined || !value.trim()) {
@@ -250,7 +219,7 @@ function requireString(request: JsonObject, field: string): string {
 	return value;
 }
 
-function requireInt(request: JsonObject, field: string, fallback: number, minimum: number): number {
+function requireInt(request: JsonObject, field: string, fallback: number, minimum: number) {
 	const value = request[field] === undefined ? fallback : readJsonNumber(request[field]);
 
 	if (value === undefined || !Number.isInteger(value) || value < minimum) {
@@ -260,7 +229,7 @@ function requireInt(request: JsonObject, field: string, fallback: number, minimu
 	return value;
 }
 
-function requireAbsoluteCriteria(request: JsonObject): string {
+function requireAbsoluteCriteria(request: JsonObject) {
 	const path = requireString(request, "criteriaPath");
 
 	if (!isAbsolute(path)) fail("malformed-request", 'field "criteriaPath" must be an absolute path', EXIT.malformed);
@@ -268,7 +237,7 @@ function requireAbsoluteCriteria(request: JsonObject): string {
 	return path;
 }
 
-function readThinking(request: JsonObject): string | null {
+function readThinking(request: JsonObject) {
 	if ((request.thinking ?? null) === null) return null;
 
 	const thinking = readJsonString(request.thinking);
@@ -298,7 +267,7 @@ function readEnv(request: JsonObject) {
 	return Object.fromEntries(strings);
 }
 
-function readMock(request: JsonObject): JsonObject | null {
+function readMock(request: JsonObject) {
 	const mock = request.mockVerifier ?? null;
 
 	if (mock !== null && !isJsonObject(mock)) {
@@ -308,7 +277,7 @@ function readMock(request: JsonObject): JsonObject | null {
 	return mock;
 }
 
-function checkCredentials(mock: JsonObject | null, env: Record<string, string>): void {
+function checkCredentials(mock: JsonObject | null, env: Record<string, string>) {
 	if (mock !== null) return;
 
 	const merged = { ...process.env, ...env };
@@ -322,8 +291,7 @@ function checkCredentials(mock: JsonObject | null, env: Record<string, string>):
 	);
 }
 
-/** The mock backend's grade for one trace (runner.py build_mock_client). */
-function grade(trace: string, mock: JsonObject): string {
+function grade(trace: string, mock: JsonObject) {
 	const good = readJsonString(mock.goodMarker) ?? "";
 	const mid = readJsonString(mock.midMarker) ?? "";
 
@@ -334,8 +302,7 @@ function grade(trace: string, mock: JsonObject): string {
 	return "T";
 }
 
-/** extract_score over the mock's letter distribution: peak logprob -0.05, every other letter -8, A=20 ... T=1. */
-function letterScore(letter: string, flat: boolean): number {
+function letterScore(letter: string, flat: boolean) {
 	if (flat) return 0.5;
 
 	const probabilities = LETTERS.map((candidate) => Math.exp(candidate === letter ? -0.05 : -8));
@@ -345,16 +312,15 @@ function letterScore(letter: string, flat: boolean): number {
 	return (expected - 1) / 19;
 }
 
-/** extract_score's text fallback when the backend exposed no logprobs: the literal letter. */
-function textScore(letter: string): number {
+function textScore(letter: string) {
 	return (20 - LETTERS.indexOf(letter) - 1) / 19;
 }
 
-function sleepSeconds(seconds: number): void {
+function sleepSeconds(seconds: number) {
 	if (seconds > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, seconds * 1000);
 }
 
-function usage(calls: number): JsonObject {
+function usage(calls: number) {
 	return {
 		calls,
 		input_tokens: calls * 1200,
@@ -454,14 +420,13 @@ function runProbe(request: JsonObject): never {
 	exitWith(EXIT.ok);
 }
 
-function expectedComparisons(n: number, pivots: number): number {
+function expectedComparisons(n: number, pivots: number) {
 	const k = Math.min(pivots, n);
 
 	return n + k * (n - k) + (k * (k - 1)) / 2;
 }
 
-/** The score cache: an object of comparison keys, as llm-verifier persists it. */
-function readCache(path: string | null): JsonObject {
+function readCache(path: string | null) {
 	if (!path || !existsSync(path)) return {};
 
 	try {
@@ -471,7 +436,7 @@ function readCache(path: string | null): JsonObject {
 	}
 }
 
-function inspectCache(path: string): string | null {
+function inspectCache(path: string) {
 	if (!existsSync(path)) return "missing";
 
 	const size = statSync(path).size;
@@ -481,7 +446,6 @@ function inspectCache(path: string): string | null {
 	return Object.keys(readCache(path)).length > 0 ? null : `${size} bytes but not a non-empty object`;
 }
 
-/** The pivot tournament over a deterministic ring: ring pass, top-k pivots, pivot rounds (llm_verifier.pivot_tournament). */
 function tournament(rewards: number[], pivotCount: number) {
 	const n = rewards.length;
 	const wins = Array.from({ length: n }, () => 0);
@@ -573,7 +537,6 @@ function runSelect(request: JsonObject): never {
 
 				if (key in cache) continue;
 
-				// Each repetition scores the pair in both slot orders.
 				for (let slot = 0; slot < 2; slot++) {
 					calls += 1;
 

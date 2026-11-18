@@ -45,15 +45,13 @@ const TOOL_GATE_MAX_TURNS = 100;
 
 const TICK_SETTLE_TURNS = 8;
 
-/** Yield to the event loop until `done` holds or `turnsLeft` turns pass. */
-async function flushImmediatesUntil(done: () => boolean, turnsLeft: number): Promise<void> {
+async function flushImmediatesUntil(done: () => boolean, turnsLeft: number) {
 	if (done() || turnsLeft <= 0) return;
 	await new Promise<void>((resolve) => setImmediate(resolve));
 
 	return flushImmediatesUntil(done, turnsLeft - 1);
 }
 
-/** Start an in-memory SDK parent with a terminating mock tool and a network-forbidden provider. */
 export async function cacheWarmingSession(
 	t: TestContext,
 	options: {
@@ -62,21 +60,10 @@ export async function cacheWarmingSession(
 		extension?: ExtensionFactory;
 		expectedErrors?: string[];
 		toolGate?: Promise<void>;
-		/** Load the real pi-subagents entrypoint, as a nested child's extension list does. */
 		childIdentity?: Record<string, string>;
-		/** Parent-response usage; defaults to the shared 200k cache-read fixture. */
 		usage?: Usage;
-		/**
-		 * What the delegate leaves running when it returns: an async child (the default), a background job in the
-		 * job registry (adopted, so no process or timer runs), or nothing.
-		 */
 		leaves?: "child" | "job" | "nothing";
-		/** The global `cacheWarming` setting; "unset" leaves Pi's own default ("idle" since Pi 1.5.1). */
 		cacheWarming?: "streaming" | "idle" | "off" | "unset";
-		/**
-		 * Pi's own warmer runs as under "idle" and so keeps warming after the run settles, while extensions still read
-		 * "streaming" from the settings: a Pi that warms waits itself, with Pi's real warmer.
-		 */
 		piWarmsWaits?: boolean;
 	} = {},
 ) {
@@ -88,7 +75,6 @@ export async function cacheWarmingSession(
 	const savedEnv = new Map<string, string | undefined>();
 
 	if (options.childIdentity) {
-		// The real extension registers only when a named agent exists.
 		await mkdir(join(dir, "agents"));
 		await writeFile(
 			join(dir, "agents", "worker.md"),
@@ -111,7 +97,6 @@ export async function cacheWarmingSession(
 
 	if (cacheWarming !== "unset") settings.setCacheWarmingMode(cacheWarming);
 
-	// Pi's warmer reads the mode through this method; extensions read the raw settings through getSettings().
 	if (options.piWarmsWaits) t.mock.method(settings, "getCacheWarmingMode", () => "idle");
 
 	const model: Model<Api> = {
@@ -171,8 +156,6 @@ export async function cacheWarmingSession(
 	outstandingWork.running.clear();
 	const manager = SessionManager.inMemory(dir);
 
-	// Pi rebuilds custom messages on every projection, so its own warmer finds a context with the roster changed
-	// (README: in a session with the subagent roster Pi's idle warmer stops when the run ends). Leave it out there.
 	const rosterId = options.piWarmsWaits
 		? undefined
 		: manager.appendCustomMessageEntry("subagent_roster", "Unchanged roster", false, {});
@@ -246,7 +229,6 @@ export async function cacheWarmingSession(
 						return {
 							content: [{ type: "text", text: "started" }],
 							details: {},
-							// Pi's own warmer keeps only a context that the run's last request sent: end with a reply.
 							terminate: !options.piWarmsWaits,
 						};
 					},
@@ -281,7 +263,7 @@ export async function cacheWarmingSession(
 							usage: parentUsage,
 						};
 
-						const deliver = async (): Promise<void> => {
+						const deliver = async () => {
 							try {
 								const payload =
 									m.api === "anthropic-messages"
@@ -408,13 +390,11 @@ export async function cacheWarmingSession(
 		},
 		calls,
 		state,
-		/** The roster message the session starts with; `piWarmsWaits` sessions have none. */
 		get rosterId() {
 			assert.ok(rosterId, "this session has no roster");
 
 			return rosterId;
 		},
-		/** The background job the delegate left running (`leaves: "job"`). */
 		get job() {
 			assert.ok(job, "the delegate left no job");
 
