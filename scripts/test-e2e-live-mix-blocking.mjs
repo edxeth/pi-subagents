@@ -1,13 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live smoke for a mixed batch in the real Herdr app: a TUI parent Pi in a test space launches two async background
- * children and one blocking interactive child in one tool-call batch. The batch is a barrier (README "Mixed sync and
- * async batches"): every child's result comes back as a tool result, the parent does no assistant work while the
- * blocking child runs and replies only after all three. The blocking child opens a pane, the background children run in
- * hidden terminals, and every child terminal closes afterwards.
- *
- * Opt in with PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 and name a model with PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking].
- */
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAssistantTexts, getUserText, listJsonlFiles, parseJsonl, setup } from "./live-test-common.mjs";
@@ -255,7 +246,6 @@ async function assertAsyncChildrenSettled(asyncADetails, asyncBDetails, blocking
 	}
 }
 
-/** The interactive child must be a pane; the background children must be hidden terminals. */
 function assertChildPlacement(log, blockingDetails) {
 	const seen = [...log.entries.values()].map((entry) => ({ name: entry.first.name, shown: isShownPane(entry.first) }));
 	const panes = seen.filter((entry) => entry.shown);

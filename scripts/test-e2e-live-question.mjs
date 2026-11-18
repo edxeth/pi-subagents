@@ -1,34 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test of ticket 08 (ADR 0006, "Questions"): a child's question to a
- * parent in a sync wait ends the run as "needs input", and a resume with the
- * answer continues the child.
- *
- * A real `pi -p` parent under this checkout's extension launches the agent
- * "asker" synchronously, so the parent sits in a sync wait for it
- * (`PI_SUBAGENT_DISABLE_DURABLE_TURN=1`: since ticket 15 a print-mode parent
- * otherwise launches async and takes the question live in its durable turn,
- * which `test-e2e-live-background-parent.mjs` covers). The child needs a code
- * word that only the parent knows and asks for it with `subagent_message`
- * (kind "question", to "parent"). Scenarios (default: both):
- *
- * - on: the parent's receiver declines the question unshown (it waits for this
- *   child), so the child takes the ask-and-end path: its tool result says the
- *   run ends as "needs input", the `.exit` sidecar records a ping with the
- *   question, and the parent's `subagent` result says the child requested help,
- *   with the question. The parent then calls `subagent_resume` with the answer
- *   in the task; the resumed child finishes with a report that ends with the
- *   code word, and its sidecar records `done`. The parent's inbox keeps no
- *   letter of the declined question.
- * - off: `PI_SUBAGENT_DISABLE_MESSAGING=1`. The child has no tool, cannot ask,
- *   and ends with its report; the parent's result is an ordinary completion.
- *
- * The parent consumes the sidecar when the child exits, so a fixture extension
- * in the child appends the sidecar to a log file in its process `exit` handler.
- *
- * Usage: PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] node scripts/test-e2e-live-question.mjs [on] [off]
- * Run it with the PI_SUBAGENT_* variables of an enclosing subagent unset.
- */
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -48,7 +18,6 @@ import {
 import { LIVE_PI_RUN_TIMEOUT_MS, splitLiveTestModel } from "./live-test-config.mjs";
 import { sleep } from "./live-test-poll.mjs";
 
-/** The `pi` this script runs: PI_E2E_PI_BIN, else the `pi` on PATH. */
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
 const repoRoot = resolve(import.meta.dirname, "..");
@@ -59,7 +28,6 @@ const SCENARIOS = ["on", "off"];
 
 const CHILD_AGENT = "asker";
 
-/** A launch name must be lower-kebab with 2 to 4 words. */
 const CHILD_NAME = "asker-probe";
 
 const SUBAGENT_MESSAGE_TOOL = "subagent_message";
@@ -68,14 +36,12 @@ const QUESTION = "What is the code word?";
 
 const POLL_MS = 500;
 
-/** Every process this script started, so a failed scenario cannot leave one running. */
 const startedRuns = [];
 
 function token(prefix) {
 	return `${prefix}-${randomBytes(3).toString("hex").toUpperCase()}`;
 }
 
-/** Appends the child's exit sidecar, as it is when the process exits, to one log line per run. */
 function fixtureSource(sidecarLog) {
 	return `import { appendFileSync, existsSync, readFileSync } from "node:fs";
 
@@ -140,8 +106,7 @@ async function waitForExit(run) {
 			break;
 		}
 
-		// Polling is sequential by nature.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature
 		await sleep(POLL_MS);
 	}
 
@@ -149,7 +114,6 @@ async function waitForExit(run) {
 }
 
 function messageParts(message) {
-	// A user message may hold its text as a plain string.
 	return Array.isArray(message?.content)
 		? message.content
 		: [{ type: "text", text: readJsonString(message?.content) ?? "" }];
@@ -184,7 +148,6 @@ function finalAnswers(entries) {
 		.filter(Boolean);
 }
 
-/** A compact line per session entry, as evidence of the order of events. */
 function timeline(entries) {
 	return entries.map((entry, index) => {
 		if (entry.type !== "message") return `#${index} ${entry.type}${entry.customType ? ` ${entry.customType}` : ""}`;
@@ -281,7 +244,6 @@ async function runScenario(ctx, scenario, checks) {
 			cwd: workDir,
 			env: buildRootPiEnv(ctx.configDir, process.env, {
 				PI_SUBAGENT_DISABLE_MESSAGING: off ? "1" : "",
-				// The sync wait this script checks; the durable turn would launch the child async.
 				PI_SUBAGENT_DISABLE_DURABLE_TURN: "1",
 				PI_ARTIFACT_PROJECT_ROOT: join(ctx.tmpRoot, "artifacts"),
 			}),
@@ -299,7 +261,6 @@ async function runScenario(ctx, scenario, checks) {
 	const child = findSubagentChild(parent.entries, CHILD_AGENT);
 	const childSession = child?.sessionFile;
 	const childEntries = childSession ? parseJsonl(childSession) : [];
-	// A model may retry a refused launch; the launch that ran is the last `subagent` result.
 	const launch = toolResults(parent.entries, "subagent").at(-1);
 	const launchText = textOf(launch);
 	const resumes = toolResults(parent.entries, "subagent_resume");
@@ -325,8 +286,6 @@ async function runScenario(ctx, scenario, checks) {
 			JSON.stringify(sidecars),
 		);
 		checks.check("child ended with its report", childFinals.length > 0, JSON.stringify(childFinals.at(-1)));
-		// Whether the parent's model resumes a child whose report asks for the code word is its own choice,
-		// not part of the contract; record it.
 		console.log(`  info: the parent resumed the child ${resumeCalls.length} times`);
 	} else {
 		const call = questionCalls[0];
@@ -413,8 +372,7 @@ try {
 		const checks = createChecks(scenario);
 		const startedAt = Date.now();
 
-		// Scenarios share one config root and run one after another.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- Scenarios share one config root and run one after another
 		await runScenario(ctx, scenario, checks);
 		console.log(`  scenario took ${Math.round((Date.now() - startedAt) / 1000)} s`);
 		results.push(...checks.results);

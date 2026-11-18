@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-// Live check: inline skill-visibility annotations (`=auto`, `=manual`) decide
-// which skills a child lists to its model. Self-contained: the skills are
-// fixtures written into the run's private config root, so the run depends on
-// no skill installed on this machine.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -24,9 +20,6 @@ const repoRoot = resolve(import.meta.dirname, "..");
 
 const extensionSource = join(repoRoot, "src", "index.ts");
 
-// Fixture skills. The prefix keeps them from clashing with a real skill. The
-// flagged one sets `disable-model-invocation: true`, the flag that `=auto`
-// must override and that keeps a plain entry unlisted.
 const SKILL_FLAGGED = "pisv-fixture-flagged";
 
 const SKILL_VISIBLE = "pisv-fixture-visible";
@@ -141,8 +134,6 @@ try {
 
 	writeAgent("live-e2e-sv-plain", `${SKILL_VISIBLE}, ${SKILL_FLAGGED}`);
 
-	// The probe loads after the mandatory subagent-done extension, so its
-	// before_agent_start handler sees the prompt after the visibility rewrite.
 	writeFileSync(
 		probeExtensionFile,
 		`import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -167,9 +158,6 @@ export default function (pi: ExtensionAPI) {
 
 	const skillHashesBefore = hashSkillFiles();
 
-	// The e2e parent must behave like a top-level pi even when this script is
-	// run from inside a subagent: inherited spawn grants, timeouts, and
-	// orchestrator flags would otherwise reshape the launch under test.
 	const parentEnv = { ...process.env };
 
 	for (const key of Object.keys(parentEnv)) {
@@ -184,8 +172,6 @@ export default function (pi: ExtensionAPI) {
 			"-p",
 			"--model",
 			ctx.model,
-			// The e2e parent must only launch children: a model turn with write
-			// tools in this cwd once edited repo source mid-test.
 			"--tools",
 			"subagent",
 			"--no-extensions",

@@ -1,24 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live proof for the transcript export (ticket 11). The harness plays the
- * parent, as in test-e2e-live-observe-child.mjs:
- *
- * 1. A `pi -p` child under the child extension (src/tools/subagent-done.ts)
- *    calls a fixture tool, `inventory_lookup`, that fails with a long error,
- *    under a system prompt that carries a canary line.
- * 2. The harness adds an abandoned branch to the child's session with Pi's
- *    SessionManager (as an operator's /tree move would leave it), then exports
- *    the transcript through `transcriptView`, the function `subagent_status`
- *    calls for `detail: "transcript"`, and checks: no thinking, no system
- *    prompt material, the active branch only, the failing result capped, and
- *    the file lifetime (age bound, kept on reload, removed at session end).
- * 3. A second `pi -p` run, a parent model with the extension and the guide
- *    loaded as a skill (`--skill`), gets the export path and must name the
- *    failing tool. Its system prompt must not list the guide.
- *
- * Runs twice: observation on, then off (PI_SUBAGENT_DISABLE_OBSERVATION=1).
- * Needs PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking].
- */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -34,7 +14,6 @@ import {
 import { buildRootPiEnv, listJsonlFiles, parseJsonl, setup, writeAgent } from "./live-test-common.mjs";
 import { LIVE_PI_RUN_TIMEOUT_MS } from "./live-test-config.mjs";
 
-/** The `pi` this script runs: PI_E2E_PI_BIN, else the `pi` on PATH. */
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
 const repoRoot = resolve(import.meta.dirname, "..");
@@ -97,7 +76,6 @@ function exportPathOf(body) {
 	return match[1];
 }
 
-/** Step 1: the child run that fails in a tool. */
 function runFailingChild(ctx, label, extraEnv) {
 	const sessionFile = join(ctx.sessionDir, `child-${label}.jsonl`);
 	const fixture = join(ctx.tmpRoot, `${label}-inventory.ts`);
@@ -128,7 +106,6 @@ function runFailingChild(ctx, label, extraEnv) {
 	return { sessionFile, stdout: run.stdout.trim() };
 }
 
-/** Step 2a: an abandoned branch, as an operator's /tree move leaves it, then the leaf back on the main branch. */
 function addAbandonedBranch(sessionFile) {
 	const manager = SessionManager.open(sessionFile);
 	const leaf = manager.getLeafId();
@@ -162,7 +139,6 @@ function rawFacts(sessionFile) {
 	return { entries: entries.length, thinking, systemWithCanary, failing };
 }
 
-/** Step 2b: export through the tool's own function and check the file. */
 async function exportAndCheck(label, child, observer, raw) {
 	const view = await transcriptView(child, observer, Date.now());
 	const path = exportPathOf(view.body);
@@ -223,7 +199,6 @@ async function exportAndCheck(label, child, observer, raw) {
 	};
 }
 
-/** Step 2c: the age bound, the reload and the session end, through the cleanup the status tool registers. */
 async function checkLifetime(label, child, observer) {
 	const root = getTranscriptExportsRoot(observer.cwd);
 	const stale = join(root, "crashed-session", "old-child-c0-20261020T000000000Z-000000.jsonl");
@@ -247,7 +222,6 @@ async function checkLifetime(label, child, observer) {
 	return { ageBound: "removed", reload: "kept", sessionEnd: "removed" };
 }
 
-/** Step 3: a parent model diagnoses the failure from the export alone. */
 function diagnose(ctx, label, exportPath, extraEnv) {
 	const sessionDir = join(ctx.tmpRoot, `parent-${label}`);
 	mkdirSync(sessionDir, { recursive: true });
@@ -347,7 +321,6 @@ async function main() {
 	const ctx = setup("transcript-export");
 	const savedRoot = process.env.PI_ARTIFACT_PROJECT_ROOT;
 	process.env.PI_ARTIFACT_PROJECT_ROOT = join(ctx.tmpRoot, "history");
-	// The parent's main extension registers its tools only when a named agent exists.
 	writeAgent(ctx.agentsDir, "scout", { name: "scout", description: "Reads code." }, "You read code.");
 
 	try {
@@ -357,8 +330,7 @@ async function main() {
 			["on", false],
 			["off", true],
 		]) {
-			// Sequential: each case owns its processes and files.
-			// oxlint-disable-next-line no-await-in-loop
+			// oxlint-disable-next-line no-await-in-loop -- Sequential: each case owns its processes and files
 			results.push(await runCase(ctx, label, off));
 		}
 

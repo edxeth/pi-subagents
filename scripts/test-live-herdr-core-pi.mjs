@@ -1,16 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live smoke for the herdr-core backend in the real Herdr app (README "herdr-core children").
- *
- * Opens a test space in the running Herdr app window, starts this checkout's Pi (TUI) in its shell terminal the way a
- * person would, and submits prompts that launch interactive children (placement and overflow), a background child
- * (hosted terminal and status), its resume, a timeout wrap-up, a nested launch, and a continue child whose parent Pi
- * quits first, whose finished terminal the child's reaper removes. While each prompt runs it
- * records every descendant terminal from hc and the space's tabs from the app, then checks them against the README
- * contract. It closes the space and restores the window's focus at the end.
- *
- * Opt in with PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 and name a model with PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking].
- */
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,7 +21,6 @@ const OPT_IN_ENV = "PI_SUBAGENT_ALLOW_LIVE_WINDOWS";
 
 const PROMPT_TIMEOUT_MS = 300_000;
 
-/** How long the continue child of scenario 6 stays busy, so its parent quits first. */
 const LINGER_MS = 20_000;
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -54,7 +41,6 @@ function findParentSession(sessionDir, marker) {
 	return undefined;
 }
 
-/** The result the parent received for a child, as the steer message that delivers an async child's result. */
 function deliveredResult(events, name) {
 	return events
 		.filter((event) => event.type === "custom_message" && event.customType === "subagent_result")
@@ -82,11 +68,6 @@ function writeChildAgent(ctx, name, frontmatter, body) {
 	writeFileSync(join(ctx.agentsDir, `${name}.md`), lines.join("\n"), "utf8");
 }
 
-/**
- * Submit a prompt to the parent Pi and wait until its turn ends with `doneText`. While it runs, record every descendant
- * terminal, the statuses hc reports for the parent's children, and the space's tabs. `childrenClose: false`: the prompt
- * leaves a child running, so the run does not wait for the children to close.
- */
 async function runPrompt(ctx, state, prompt, doneText, { childrenClose = true } = {}) {
 	const log = createDescendantLog(state.parentTerminal);
 	const follower = followChildStatuses(state.parentTerminal);
@@ -109,7 +90,6 @@ async function runPrompt(ctx, state, prompt, doneText, { childrenClose = true } 
 				observe();
 				const parent = findParentSession(ctx.sessionDir, state.marker);
 				const last = parent ? (getAssistantTexts(parent.events).at(-1)?.trim() ?? "") : "";
-				// The parent's turn has ended with the code: an earlier message may only announce it.
 				const settled = ["idle", "done"].includes(terminalStatus(state.parentTerminal));
 
 				return parent && settled && last.startsWith(doneText) ? parent : undefined;
@@ -118,7 +98,6 @@ async function runPrompt(ctx, state, prompt, doneText, { childrenClose = true } 
 			`the parent's ${doneText}`,
 		);
 
-		// The children's terminals close after the parent has its results.
 		if (childrenClose) {
 			await waitFor(() => observe().length === 0, 30_000, "the child terminals to close").catch((error) => {
 				observation.leftovers = String(error);
@@ -154,7 +133,6 @@ function check(name, ok, detail) {
 	console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail === undefined ? "" : `: ${JSON.stringify(detail)}`}`);
 }
 
-/** Whether a process with this pid exists (a signal-0 check). */
 function processExists(pid) {
 	try {
 		process.kill(pid, 0);
@@ -165,7 +143,6 @@ function processExists(pid) {
 	}
 }
 
-/** Scenario 6: a continue child whose parent Pi quits first leaves no terminal behind. */
 async function checkParentQuitsFirst(ctx, state) {
 	await runPrompt(
 		ctx,
@@ -235,7 +212,6 @@ async function main() {
 		{ mode: "background", "auto-exit": "true", tools: "bash", extensions: "none" },
 		"Reply with exactly the code your task names, and nothing else.",
 	);
-	// A child that stays busy until the parent's group signal ends it, once: its wrap-up run must report, not block.
 	const blockCount = join(ctx.tmpRoot, "block-count.txt");
 	writeFileSync(
 		join(ctx.extensionsDir, "block-until-killed.ts"),
@@ -261,7 +237,6 @@ async function main() {
 		].join("\n"),
 		"utf8",
 	);
-	// A child that spawns gets the rest of pi-subagents only from the root's extensions folder (scripts/AGENTS.md).
 	symlinkSync(repoRoot, join(ctx.extensionsDir, "pi-subagents"));
 	writeChildAgent(
 		ctx,
@@ -279,7 +254,6 @@ async function main() {
 			"If a later instruction puts you in report-only mode, obey it and report what happened without tools.",
 		].join(" "),
 	);
-	// Keeps the continue child busy long enough for its parent to quit first (scripts/AGENTS.md: a stalling fixture).
 	writeFileSync(
 		join(ctx.extensionsDir, "linger.ts"),
 		[
@@ -326,7 +300,6 @@ async function main() {
 			const parentFacts = terminalFacts(state.parentTerminal);
 			console.log(`parent pane ${parentFacts.cols}x${parentFacts.rows}`);
 
-			// 1. Three interactive children at once: placement in the parent's tab, then tabs of their own.
 			const panes = await runPrompt(
 				ctx,
 				state,
@@ -374,7 +347,6 @@ async function main() {
 			);
 			check("child terminals closed after their results", !panes.leftovers, panes.leftovers);
 
-			// 2. A background child in a hidden terminal of its own, reporting status.
 			const background = await runPrompt(
 				ctx,
 				state,
@@ -419,7 +391,6 @@ async function main() {
 			);
 			check("the finished background terminal was removed", !background.leftovers, background.leftovers);
 
-			// 3. Its resume runs in a hidden terminal again.
 			const resume = await runPrompt(
 				ctx,
 				state,
@@ -441,7 +412,6 @@ async function main() {
 				),
 			);
 
-			// 4. A timeout wrap-up: the report-only run of a hosted background child gets a hidden terminal of its own.
 			const slow = await runPrompt(
 				ctx,
 				state,
@@ -479,8 +449,6 @@ async function main() {
 				existsSync(blockCount) ? readFileSync(blockCount, "utf8") : "never",
 			);
 
-			// 5. Nesting: an interactive child's own children are child terminals of its terminal; an interactive one opens in
-			// the root's space (its nearest shown ancestor is the child), a background one stays hidden.
 			const nest = await runPrompt(
 				ctx,
 				state,
@@ -516,9 +484,6 @@ async function main() {
 				nestReply.slice(0, 200),
 			);
 
-			// 6. The parent Pi quits back to its shell while a continue child runs: the shell keeps the parent's terminal
-			// alive, so only the owner label tells that nobody will read the child's output. The child's reaper removes its
-			// finished terminal. Last, because the parent Pi is gone afterwards.
 			await checkParentQuitsFirst(ctx, state);
 		});
 	} finally {

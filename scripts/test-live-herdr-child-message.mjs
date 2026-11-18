@@ -1,36 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live TUI scenario for ticket 04 (ADR 0006), for the orchestrator to run in
- * the Herdr app: a running background child messages its idle interactive parent.
- *
- * The parent (a TUI Pi in a shell terminal of a test space that
- * live-test-herdr-app.mjs opens, with
- * `PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN=1` so it ends its turn after the
- * async launch) launches one async background child, which runs in a hidden
- * herdr-core terminal (README "herdr-core children"). The child calls
- * `gate_step` three times; each call writes `gate-<n>.started` and waits until
- * the harness writes `gate-<n>.release`, so every letter is sent while the
- * parent is idle and the child is still running. Between the gates the child
- * sends its parent:
- *
- * - a `note`: it wakes the parent, which waits for its children. The parent's
- *   session records the envelope, an `agent_start` follows the release of the
- *   gate before it, and an assistant message follows the envelope while the
- *   child still waits in its second gate. The child's receipt says the note
- *   starts a turn.
- * - a `request`: it wakes the parent. The parent's session records the envelope
- *   (relation child, the "verify its claims" line), an `agent_start` follows the
- *   release of the gate before it, and the parent answers the request while the
- *   child still waits in its third gate, so the wake is not the child's result.
- *   The child's receipt says the request starts a turn.
- *
- * A fixture extension logs `agent_start` and `agent_settled` for both roles; every
- * verdict is read from the parent and child session JSONL plus those logs.
- *
- * Needs the running Herdr app and a model: PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1
- * PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking]. PI_SUBAGENT_LIVE_EVIDENCE_DIR,
- * when set, receives both session JSONL files, the event logs and a summary.
- */
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readJsonString } from "../src/session/session-json.ts";
@@ -57,16 +25,8 @@ const POLL_MS = 500;
 
 const RUN_TIMEOUT_MS = 240_000;
 
-/** The trust boundary line of an envelope from a child (ADR 0006, "Trust boundary"). */
 const CHILD_BOUNDARY = /verify its claims/i;
 
-/**
- * One fixture for the parent and the child: it logs run events to
- * `$PI_SUBAGENT_LIVE_LOG_DIR/<role>-events.jsonl` (the child inherits the
- * parent's env, so the role comes from `PI_SUBAGENT_NAME`) and gives the child
- * `gate_step`: call n writes `gate-<n>.started` and returns once the harness
- * writes `gate-<n>.release`.
- */
 function writeFixture(ctx) {
 	const path = join(ctx.tmpRoot, "child-message-fixture.ts");
 
@@ -122,7 +82,6 @@ function gateFile(run, gate, state) {
 }
 
 function writeChildAgent(ctx, run, fixturePath) {
-	// writeAgent drops undefined keys, so a ref without a thinking level writes no thinking line.
 	const { model, thinking } = splitLiveTestModel(ctx.model);
 
 	writeAgent(
@@ -178,7 +137,6 @@ function findChild(ctx, run) {
 	);
 }
 
-/** The transcript entry for one letter, matched on `details.letterId`. */
 function envelopeIndex(events, letterId) {
 	return events.findIndex(
 		(event) =>
@@ -188,7 +146,6 @@ function envelopeIndex(events, letterId) {
 	);
 }
 
-/** The child's `subagent_message` results, oldest first: its receipts. */
 function messageResults(events) {
 	return getToolResults(events, "subagent_message");
 }
@@ -200,7 +157,6 @@ function resultText(result) {
 		.join("\n");
 }
 
-/** The parent's transcript entries that carry the child's report. */
 function reportEntries(events, childName) {
 	return events.filter(
 		(event) =>
@@ -214,16 +170,11 @@ function assistantTextsAfter(events, index) {
 	return getAssistantTexts(index < 0 ? [] : events.slice(index + 1));
 }
 
-/**
- * Submit a prompt to the parent's terminal, then press Enter again every few seconds until `isSubmitted` holds: the
- * first Enter can land before the editor has taken the pasted text.
- */
 async function submitPrompt(parentTerminal, text, isSubmitted) {
 	submit(parentTerminal, text);
 	const deadline = Date.now() + 60_000;
 
-	// Sequential on purpose: each round watches one window for the prompt to land, then re-sends Enter.
-	/* oxlint-disable no-await-in-loop -- intentional sequential retry */
+	/* oxlint-disable no-await-in-loop -- Sequential on purpose: each round watches one window for the prompt to land, then re-sends Enter */
 	while (Date.now() < deadline) {
 		const settle = Date.now() + 8000;
 
@@ -248,7 +199,6 @@ async function waitFor(what, step, timeoutMs = RUN_TIMEOUT_MS) {
 	return value;
 }
 
-/** Wait until the child waits in gate n and the parent is idle; then release the gate and return the release time. */
 async function releaseGate(run, gate) {
 	await waitFor(`the child to wait in gate ${gate}`, () =>
 		existsSync(gateFile(run, gate, "started")) ? true : undefined,
@@ -263,7 +213,6 @@ async function releaseGate(run, gate) {
 	return releasedAt;
 }
 
-/** The child's n-th receipt, once its session records it. */
 function waitForReceipt(ctx, run, count) {
 	return waitFor(`the child's subagent_message result ${count}`, () => {
 		const results = messageResults(findChild(ctx, run)?.events ?? []);
@@ -272,7 +221,6 @@ function waitForReceipt(ctx, run, count) {
 	});
 }
 
-/** The letter id a receipt names ("Message id: m-…"), or undefined. */
 function receiptLetterId(receipt) {
 	return /Message id: (m-[0-9a-f]{8})/.exec(resultText(receipt))?.[1];
 }
@@ -311,7 +259,6 @@ function expect(checks, name, ok, detail = "") {
 	console.log(`  ${ok ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`);
 }
 
-/** The note: a child's note wakes its idle parent while the child still runs. */
 async function checkNote(ctx, run, checks) {
 	const releasedAt = await releaseGate(run, 1);
 	const receipt = await waitForReceipt(ctx, run, 1);
@@ -361,7 +308,6 @@ async function checkNote(ctx, run, checks) {
 	return { receipt: resultText(receipt), letterId, envelope };
 }
 
-/** The request: it wakes the idle parent while the child still runs. */
 async function checkRequest(ctx, run, checks) {
 	const releasedAt = await releaseGate(run, 2);
 	const receipt = await waitForReceipt(ctx, run, 2);
@@ -414,7 +360,6 @@ async function runScenario(ctx, space, fixturePath) {
 
 	const run = {
 		agentName: `live-child-message-${process.pid}`,
-		// The subagent tool caps a child name at 32 characters.
 		childName: `cmsg-probe-${process.pid}`,
 		title: `Child message probe ${process.pid}`,
 		noteCode: `HERON-${process.pid}`,
@@ -466,7 +411,6 @@ async function runScenario(ctx, space, fixturePath) {
 		checks.push({ name: "scenario ran to the end", ok: false, detail: failure });
 		console.log(`  FAIL scenario ran to the end (${failure})`);
 	} finally {
-		// Open every gate so a failed run cannot leave the child parked.
 		for (const gate of [1, 2, 3]) writeFileSync(gateFile(run, gate, "release"), "go");
 		const parent = findParent(ctx, run);
 		const child = findChild(ctx, run);
@@ -496,7 +440,6 @@ async function main() {
 	mkdirSync(ctx.workDir, { recursive: true });
 
 	try {
-		// The space's cleanup kills and removes the parent's terminal and every child terminal below it.
 		results = await withHerdrAppSpace(
 			{ script: SCRIPT_NAME, name: `pi-subagents-child-message-${Date.now().toString(36)}`, folder: ctx.workDir, ctx },
 			(space) => runScenario(ctx, space, writeFixture(ctx)),

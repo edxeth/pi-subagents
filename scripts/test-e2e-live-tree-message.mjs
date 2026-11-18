@@ -1,52 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test of ticket 12 (ADR 0006): any member messages any other member of
- * its tree when both sides' rules allow it, with `pi -p` processes, the tree
- * directory (`PI_SUBAGENT_TREE_DIR`) and the fixture of
- * `live-comms-matrix-common.mjs` (`hold_step`, launch facts, tool calls,
- * `subagent_message` results).
- *
- * Scenarios (argument `<scenario>` runs it in the mode the environment picks,
- * `<scenario>:<on|off>` in one mode):
- *
- * - grandchild: a `pi -p` top level launches a coordinator, which launches two
- *   grandchildren in one batch; both hold. `grand-open` has
- *   `message-from: root`, `grand-closed` the default rules (the control). The
- *   top level sends a note to each by tree path (`root/<coordinator>/<name>`)
- *   through the real top-level `subagent_message` tool, which this harness
- *   registers in-process with the top-level session's identity: a `pi -p`
- *   parent sits in its sync wait and cannot call the tool while its children
- *   run. The harness creates the top-level session file, claims the
- *   session's messages for itself as a first launch does, and only then
- *   starts `pi -p --session <file>`: one process owns a session's messages,
- *   so the `pi -p` process launches the tree but writes no root record and
- *   reads no inbox (`src/session/root-owner.ts`). Checks: the open grandchild records the envelope with the
- *   information-only boundary line (ADR 0006, "Envelope": the root is an
- *   ancestor above its parent); the tool refuses the closed one by its
- *   `message-from` (ADR 0006, truth table, "root to w2"), and a letter
- *   written past the tool is dropped at its intake; the metadata log and the
- *   member records in the tree directory.
- * - siblings: a `pi -p` top level launches four children in one batch: a pair
- *   with `message-to: siblings` and `message-from: siblings`, and a control
- *   pair with the default rules. Each sender holds first, the harness releases
- *   it once every child holds, and it sends its holder a note by unique name.
- *   Checks: the holder records the envelope with the information-only line;
- *   the sender's sideways budget (ADR 0006, "Budgets": 2 per sender per task)
- *   is charged by one; the control sender's own `message-to` refuses; the
- *   metadata log and the member records.
- *
- * Off is `PI_SUBAGENT_DISABLE_MESSAGING=1`: no `subagent_message` tool in any
- * member (the harness's in-process registration included), no
- * `PI_SUBAGENT_TREE_DIR` in any child and no tree directory, no envelope; a
- * letter written straight into a held child's inbox stays unclaimed.
- *
- * Usage: PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] [PI_SUBAGENT_DISABLE_MESSAGING=1] node scripts/test-e2e-live-tree-message.mjs [scenario[:mode]...]
- * Without arguments both scenarios run, in mode off when
- * `PI_SUBAGENT_DISABLE_MESSAGING=1` and on otherwise. PI_SUBAGENT_LIVE_EVIDENCE_DIR,
- * when set, receives per scenario a summary.json, the session files, the
- * fixture logs and a copy of the tree directory, and a runs.json.
- * Run it with the PI_SUBAGENT_* variables of an enclosing subagent unset.
- */
 import { randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -108,37 +60,24 @@ import {
 } from "./live-test-common.mjs";
 import { sleep } from "./live-test-poll.mjs";
 
-/** How long a scenario waits for its children to reach their holds: two model starts and a few turns. */
 const HOLD_WAIT_MS = 4 * 60_000;
 
-/** How long a released sender may take to call `subagent_message` or to settle without it. */
 const SEND_WAIT_MS = 3 * 60_000;
 
-/** The run limit of one scenario's top-level process. */
 const SCENARIO_LIMIT_MS = 9 * 60_000;
 
-/** Let the open tool age past zero seconds, so a receipt names a tool with an age. */
 const TOOL_AGE_MS = 2000;
 
-/** ADR 0006, "Envelope the receiver reads": from anyone but the parent or a descendant, information only. */
 const INFORMATION_ONLY = /information only/;
 
-/** The roster line a child gets when its rules allow siblings (ADR 0006, "Topology and the tool", item 6). */
 const ROSTER_LINE = "Running siblings you may message with subagent_message:";
 
 const MODES = new Set(["on", "off"]);
 
-/** Every process this run started, so a failed scenario cannot leave one running. */
 const registry = [];
 
 const markerDirs = [];
 
-/**
- * This harness acts as the top-level session in-process (its `subagent_message`
- * tool, the sender module), so the identity and lineage variables of an
- * enclosing subagent must not reach it. The live-test switches stay; the
- * messaging switch is read before this runs and set per scenario.
- */
 function dropInheritedIdentity(env) {
 	const keep = /^PI_SUBAGENT_(LIVE_|KEEP_E2E_TMP$|ALLOW_)/;
 
@@ -164,7 +103,6 @@ function scenarioEnv(ctx, files, off) {
 	};
 }
 
-/** A `pi -p` top-level session with this checkout's extension, in the scenario's work folder; `sessionFile` opens a given one. */
 function startTopLevel(ctx, files, prompt, off, sessionFile) {
 	const args = [
 		"-p",
@@ -194,7 +132,6 @@ function writeProbe(ctx, name, description, extra = {}) {
 	);
 }
 
-/** A launch prompt: one `subagent` call with a `children` list, nothing else. */
 function batchPrompt(lead, children, closing) {
 	const lines = [
 		lead,
@@ -232,7 +169,6 @@ function senderTask(target, code) {
 	].join("\n");
 }
 
-/** The session of the first process of an agent, with its fixture marker. */
 function childSession(files, agent) {
 	const marker = readSessionMarkers(files.markers, agent)[0];
 
@@ -247,7 +183,6 @@ function topSession(files, lead, children) {
 	);
 }
 
-/** The first `subagent_message` result of an agent: from its session, else from the fixture's tool-result log (codemode). */
 function messageResult(files, agent, entries) {
 	const message = toolResults(entries, SUBAGENT_MESSAGE)[0]?.entry.message;
 
@@ -265,14 +200,12 @@ function messageResult(files, agent, entries) {
 	return logged && { isError: logged.isError, details: logged.details, text: logged.text, source: "fixture log" };
 }
 
-/** The sideways count of a session's task budget file, or why there is none. */
 function sidewaysSpend(sessionFile) {
 	const read = sessionFile ? readTaskBudgetSidecar(sessionFile) : { kind: "missing" };
 
 	return read.kind === "ok" ? read.budget.messages.sideways : read.kind;
 }
 
-/** Run `body` with process.env replaced by `env`; the previous env comes back afterwards. */
 async function withProcessEnv(env, body) {
 	const saved = { ...process.env };
 
@@ -287,7 +220,6 @@ async function withProcessEnv(env, body) {
 	}
 }
 
-/** The tree directory a top-level session with this id uses (`src/runtime/tree-identity.ts`). */
 function expectedTreeDirectory(ctx, files, sessionId) {
 	const saved = process.env.PI_ARTIFACT_PROJECT_ROOT;
 
@@ -301,7 +233,6 @@ function expectedTreeDirectory(ctx, files, sessionId) {
 	}
 }
 
-/** Members, metadata log and the names each sender used, as the tree directory holds them. */
 function readTree(directory) {
 	if (!directory || !existsSync(directory)) return { exists: false, members: [], log: [], names: {} };
 	const members = readMemberRecords(directory);
@@ -349,7 +280,6 @@ function checkTopExit(checks, run) {
 	);
 }
 
-/** A stand-in for Pi's extension API: it keeps the registered tools and handlers, so the harness can drive them. */
 function fakePi() {
 	const tools = new Map();
 	const handlers = new Map();
@@ -375,29 +305,17 @@ async function callTool(tool, params, ctx) {
 	}
 }
 
-/** Run every handler of one event in order, as Pi does. */
 async function emit(pi, event, eventCtx) {
 	for (const handler of pi.handlers.get(event.type) ?? []) {
-		// Pi runs one event's handlers in order.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- Pi runs one event's handlers in order
 		await handler(event, eventCtx);
 	}
 }
 
-/**
- * Act as the top-level session in-process, before `pi -p` opens it: create
- * the session file, register its messaging half (`registerParentMessaging`)
- * under the scenario env, run its `session_start` handlers, then open its
- * inbox and its tree as a first launch does (`src/launch/prep.ts`). That
- * claims the session's messages for this process, writes the root record and
- * starts the receiver of the root's inbox; the `pi -p` process that opens
- * the same session later is not the owner.
- */
 async function startStandIn(ctx, files, off) {
 	const created = SessionManager.create(files.workDir, files.sessionDir);
 	const sessionFile = created.getSessionFile();
 
-	// A header-only file: Pi opens it as an existing session and appends to it.
 	writeFileSync(sessionFile, `${JSON.stringify(created.getHeader())}\n`);
 	const sessionId = created.getSessionId();
 	const env = buildRootPiEnv(ctx.configDir, process.env, scenarioEnv(ctx, files, off));
@@ -433,11 +351,6 @@ async function startStandIn(ctx, files, off) {
 	};
 }
 
-/**
- * Send as the top-level session through its tool by tree path, then write one
- * letter with the root's identity straight into the closed grandchild's
- * inbox, past the tool, so its intake decides.
- */
 async function sendAsTopLevel(files, standIn, targets, code) {
 	const { sessionFile: topSessionFile, sessionId, env, pi, toolCtx } = standIn;
 	const rootInbox = inboxPathForSession(topSessionFile);
@@ -449,7 +362,6 @@ async function sendAsTopLevel(files, standIn, targets, code) {
 		const tool = pi.tools.get(SUBAGENT_MESSAGE);
 
 		if (!tool) {
-			// Messaging off: no tool; a letter written anyway must stay unclaimed.
 			const raw = await rootLetter(targets.open.name, targets.open.inbox, `Raw note ${code} with messaging off.`);
 
 			return { sessionId, tool: false, handlers: [...pi.handlers.keys()], raw };
@@ -487,7 +399,6 @@ async function sendAsTopLevel(files, standIn, targets, code) {
 	});
 }
 
-/** (a) The top level messages a grandchild by tree path; the control grandchild's message-from refuses it. */
 async function scenarioGrandchild(ctx, files, checks, off) {
 	const lead = token("TREE");
 	const code = token("LARK");
@@ -548,7 +459,6 @@ async function scenarioGrandchild(ctx, files, checks, off) {
 
 	releaseAll(files.markers);
 	await waitForExit(run, SCENARIO_LIMIT_MS);
-	// The owner quits last: its record says exited once the `pi -p` process, which owns nothing, has ended.
 	await standIn.quit();
 	const coord = childSession(files, COORD);
 	const open = childSession(files, OPEN);
@@ -733,7 +643,6 @@ async function scenarioGrandchild(ctx, files, checks, off) {
 	};
 }
 
-/** Wait until a released sender has called subagent_message (on) or settled (off, or a sender that never sent). */
 function waitForSend(files, agent, run) {
 	return waitUntil(
 		() =>
@@ -745,7 +654,6 @@ function waitForSend(files, agent, run) {
 	);
 }
 
-/** (b) A sibling messages a sibling by unique name; the control pair with the default rules is refused. */
 async function scenarioSiblings(ctx, files, checks, off) {
 	const lead = token("SIBLINGS");
 	const code = token("WREN");
@@ -779,7 +687,6 @@ async function scenarioSiblings(ctx, files, checks, off) {
 	let spendAtSend = {};
 
 	if (held.every(Boolean)) {
-		// Every record is in the directory now: the senders may resolve their holders.
 		for (const agent of [SENDER, CTL_SENDER]) releaseAgent(files.markers, agent);
 
 		await Promise.all([SENDER, CTL_SENDER].map((agent) => waitForSend(files, agent, run)));
@@ -908,7 +815,6 @@ async function scenarioSiblings(ctx, files, checks, off) {
 			ctlResult?.isError === true && ctlResult.text.startsWith("Refused: your message-to rule (parent, children)"),
 			ctlResult?.text,
 		);
-		// No spend at all leaves no task budget file ("missing").
 		checks.check(
 			"the refusal spends no sideways budget",
 			spendAtSend[CTL_SENDER] === 0 || spendAtSend[CTL_SENDER] === "missing",
@@ -1032,8 +938,7 @@ try {
 		let result = { summary: {}, sessions: {}, treeDir: undefined };
 
 		try {
-			// Scenarios share one config root and run one after another.
-			// oxlint-disable-next-line no-await-in-loop
+			// oxlint-disable-next-line no-await-in-loop -- Scenarios share one config root and run one after another
 			result = await RUNNERS[scenario](ctx, files, checks, mode === "off");
 		} catch (error) {
 			checks.check("scenario ran to the end", false, error instanceof Error ? error.stack : String(error));

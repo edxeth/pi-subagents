@@ -1,48 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live TUI test of ticket 08 (ADR 0006, "Questions"): a child asks its idle
- * parent a question and gets the answer while it keeps working (the live
- * path). The pi -p form, where the parent waits for the child and the question
- * takes the ask-and-end path, is test-e2e-live-question.mjs.
- *
- * - live-background: an idle TUI parent in a tab of a Herdr app test space
- *   launches an async background child (a hidden herdr-core terminal). The
- *   child needs a code word that only the parent knows: it calls
- *   subagent_message (kind "question", to "parent"), then keeps working in
- *   hold_step (a fixture tool that holds until the harness releases
- *   it). The question wakes the idle parent; the parent's model answers with
- *   subagent_message (reply_to the question's id). Once the parent's reply is
- *   accepted, the harness releases the hold; the child's receiver shows the
- *   reply, which closes the open question, and the child ends with a report
- *   that quotes the code word. Asserted: one question, accepted (not declined),
- *   recorded once by the parent; one parent run between the question and the
- *   release (the wake); one reply envelope in the child (reply_to the question
- *   id) that its model saw; the parent's result for the child is "completed"
- *   with no "needs input" message; no letter left in the parent's inbox.
- * - live-interactive: the same flow with an interactive auto-exit child
- *   (mode interactive, auto-exit true) in a tab of its own
- *   (PI_SUBAGENT_HERDR_PLACEMENT=tab); also asserted: the child's terminal was
- *   shown as a pane in another tab than the parent's, and Pi removed it after
- *   its report (README "herdr-core children").
- * - off-background: the control with PI_SUBAGENT_DISABLE_MESSAGING=1 for the
- *   parent and so for the child. The child has no subagent_message tool, never
- *   asks, and ends with its report; the parent's result is "completed".
- *
- * Every agent file is written before the parent starts (the parent reads its
- * agent catalog at session start); the config root drops the copied theme
- * setting; prompts are submitted after startup, with Enter re-sent until the
- * parent's session records them. Building blocks: live-comms-matrix-common.mjs
- * (the child fixture with hold_step and its event log, session readers,
- * evidence) and live-test-herdr-app.mjs (one test space in the running Herdr
- * app; each scenario starts its TUI parent in a new tab of that space, and the
- * space and every terminal below it are removed afterwards).
- * PI_SUBAGENT_LIVE_EVIDENCE_DIR receives a summary, the sessions and the
- * fixture logs per scenario.
- *
- * Needs the running Herdr app (herdr-core and herdr-app on PATH) and a model:
- * PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] node scripts/test-live-herdr-question.mjs [live-background] [live-interactive] [off-background]
- * Run it with the PI_SUBAGENT_* variables of an enclosing subagent unset.
- */
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
@@ -82,7 +38,6 @@ const SCRIPT_NAME = "test-live-herdr-question";
 
 const STEP_TIMEOUT_MS = 240_000;
 
-/** How long an auto-exit interactive child's terminal may stay listed after the parent recorded its result. */
 const PANE_CLOSE_TIMEOUT_MS = 60_000;
 
 const POLL_MS = 500;
@@ -93,17 +48,14 @@ const PANE_AGENT = "question-pane-child";
 
 const QUESTION = "What is the code word?";
 
-/** The tools a child uses for its scenario; any other makes the pair `auxiliary` (scripts/AGENTS.md). */
 const CHILD_TOOLS = [SUBAGENT_MESSAGE, "hold_step"];
 
-/** One scenario: the agent it launches, the launch name, the code word only the parent knows, messaging on or off. */
 const SCENARIOS = {
 	"live-background": { agent: BACKGROUND_AGENT, name: "ask-bg", code: `PLOVER-${process.pid}`, messaging: true },
 	"live-interactive": { agent: PANE_AGENT, name: "ask-pane", code: `DUNLIN-${process.pid}`, messaging: true },
 	"off-background": { agent: BACKGROUND_AGENT, name: "ask-off", code: `GODWIT-${process.pid}`, messaging: false },
 };
 
-/** The child terminals below the parent's terminal that the scenario has seen so far, with the facts they were first seen with. */
 function recordChildTerminals(run) {
 	for (const address of descendantTerminals(run.parentTerminal)) {
 		if (run.childTerminals.has(address)) continue;
@@ -113,7 +65,6 @@ function recordChildTerminals(run) {
 	}
 }
 
-/** The seen child terminals that herdr-core still lists (live or finished). */
 function listedChildTerminals(run) {
 	return [...run.childTerminals.keys()].filter((address) => terminalFacts(address) !== undefined);
 }
@@ -128,7 +79,6 @@ function getScreen(terminal) {
 	}
 }
 
-/** The parent's fixture: its run events in `parent-events.jsonl`, to count wakes. */
 function writeParentFixture(path, logDir) {
 	writeFileSync(
 		path,
@@ -157,12 +107,10 @@ function isIdle(events) {
 	return events.length === 0 || events.at(-1)?.event === "agent_settled" || events.at(-1)?.event === "session_start";
 }
 
-/** The parent Pi's pid, from its fixture's session start. */
 function parentPid(run) {
 	return parentEvents(run).find((event) => event.event === "session_start")?.pid;
 }
 
-/** Start the parent's TUI Pi in the scenario's tab; resolves once it reports idle. */
 function startParent(ctx, space, run, messaging) {
 	return space.startPi(
 		{ ...ctx, sessionDir: run.sessionDir },
@@ -197,15 +145,13 @@ function findParent(run) {
 	return { file: undefined, events: [] };
 }
 
-/** Type a prompt into the idle parent and press Enter until its session records it. */
 async function prompt(run, text) {
 	await waitFor("the parent to be idle", () => (isIdle(parentEvents(run)) ? true : undefined), run);
 	submit(run.parentTerminal, text);
 	const deadline = Date.now() + 60_000;
 	let first = true;
 
-	// Sequential on purpose: each round re-sends Enter, then watches one window for the prompt to land.
-	/* oxlint-disable no-await-in-loop -- intentional sequential retry */
+	/* oxlint-disable no-await-in-loop -- Sequential on purpose: each round re-sends Enter, then watches one window for the prompt to land */
 	while (Date.now() < deadline) {
 		if (!first) pressKeys(run.parentTerminal, "enter");
 		first = false;
@@ -222,7 +168,6 @@ async function prompt(run, text) {
 	throw new Error(`The parent never took the prompt:\n${getScreen(run.parentTerminal)}`);
 }
 
-/** The parent's only prompt: launch the child, answer its question once, never resume or relaunch it. */
 function launchPrompt(run, scenario) {
 	return [
 		`${run.marker}: call subagent once with name "${scenario.name}", agent "${scenario.agent}", title "${scenario.name}", and task "Follow your built-in instructions.". Then end your turn.`,
@@ -231,14 +176,12 @@ function launchPrompt(run, scenario) {
 	].join(" ");
 }
 
-/** The child's session from its fixture marker (the first process of its agent). */
 function childSession(run, agent) {
 	const marker = readSessionMarkers(run.markers, agent)[0];
 
 	return { marker, file: marker?.sessionEnv, events: marker ? parseJsonl(marker.sessionEnv) : [] };
 }
 
-/** The child's `subagent_message` results, oldest first, from its fixture log. */
 function childMessageResults(run, agent) {
 	return readAgentEvents(run.markers, agent).filter((event) => event.event === "message-result");
 }
@@ -247,7 +190,6 @@ function customEntries(events, customType) {
 	return events.filter((event) => event.type === "custom_message" && event.customType === customType);
 }
 
-/** The `subagent_message` calls a session made, with their arguments and result. */
 function messageCalls(events) {
 	const results = toolResults(events, SUBAGENT_MESSAGE);
 
@@ -261,7 +203,6 @@ function messageCalls(events) {
 		}));
 }
 
-/** The parent's own inbox, beside its session file (ADR 0006, "Transport"). */
 function parentInboxLetters(parentFile) {
 	const inbox = `${parentFile}.inbox`;
 
@@ -272,7 +213,6 @@ function letterNames(folder) {
 	return existsSync(folder) ? readdirSync(folder).filter((name) => name.endsWith(".json")) : [];
 }
 
-/** The parent's final-result checks shared by every scenario: one completion, no "needs input". */
 function checkCompleted(checks, parent) {
 	const results = customEntries(parent.events, "subagent_result");
 	const pings = customEntries(parent.events, "subagent_ping");
@@ -289,10 +229,6 @@ function checkCompleted(checks, parent) {
 	);
 }
 
-/**
- * The live path: the question wakes the idle parent, the parent replies, the
- * harness releases the child's hold, the child shows the reply and completes.
- */
 async function scenarioLive(_ctx, run, checks, scenario) {
 	const { agent, code } = scenario;
 
@@ -442,11 +378,9 @@ async function scenarioLive(_ctx, run, checks, scenario) {
 	};
 }
 
-/** The control: messaging off, so the child has no tool, cannot ask, and ends with its report. */
 async function scenarioOff(_ctx, run, checks, scenario) {
 	const { agent } = scenario;
 
-	// Nothing will answer: the hold returns at once.
 	releaseAll(run.markers);
 	await prompt(run, launchPrompt(run, scenario));
 	await waitFor(
@@ -487,10 +421,6 @@ async function scenarioOff(_ctx, run, checks, scenario) {
 	};
 }
 
-/**
- * Every agent the scenarios launch, written before any parent starts: Pi reads
- * the agent catalog at session start, so a file written later is "not found".
- */
 function writeScenarioAgents(ctx) {
 	const body = [
 		"You are a probe in a live test. You need a code word that only your parent knows. Follow these steps exactly, one tool call at a time.",
@@ -518,10 +448,8 @@ function writeScenarioAgents(ctx) {
 	);
 }
 
-/** Remember the child's terminal as soon as it opens, so its removal can be checked against it. */
 async function watchChildTerminals(run, stop) {
-	// Polling is sequential by nature.
-	/* oxlint-disable no-await-in-loop -- intentional polling */
+	/* oxlint-disable no-await-in-loop -- Polling is sequential by nature */
 	while (!stop.done) {
 		if (run.parentTerminal) recordChildTerminals(run);
 		await sleep(POLL_MS);
@@ -529,7 +457,6 @@ async function watchChildTerminals(run, stop) {
 	/* oxlint-enable no-await-in-loop */
 }
 
-/** End the parent Pi: Ctrl+D as a person would, then SIGKILL when it is still running. */
 async function stopParent(run, pi) {
 	const pid = parentPid(run);
 
@@ -580,7 +507,6 @@ async function runScenario(ctx, space, name) {
 		await watcher;
 		releaseAll(run.markers);
 
-		// The space's cleanup removes this tab's terminals once every scenario has run.
 		if (pi) await stopParent(run, pi);
 	}
 
@@ -628,8 +554,7 @@ async function main() {
 			{ script: SCRIPT_NAME, name: `pi-subagents-question-${Date.now().toString(36)}`, folder: ctx.tmpRoot, ctx },
 			async (space) => {
 				for (const name of names.length > 0 ? names : known) {
-					// Scenarios share one test space and one config root; they run one after another.
-					// oxlint-disable-next-line no-await-in-loop
+					// oxlint-disable-next-line no-await-in-loop -- Scenarios share one test space and one config root; they run one after another
 					rows.push(await runScenario(ctx, space, name));
 				}
 			},

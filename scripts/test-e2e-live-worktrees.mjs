@@ -1,41 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test: child worktrees with real pi -p parents.
- *
- * Every case builds a private config root with setup(), a fixture Git
- * repository with uncommitted parent changes (staged, unstaged, untracked) and
- * a space in its path, and temporary agents: wt-editor (worktree: true),
- * wt-integrator (worktree: false, runs handoff commands), and wt-sleeper
- * (worktree: true, stalled by a fixture extension). The parent is
- * pi -p --no-extensions -e <checkout>/src/index.ts --session-dir <temp>,
- * started in the fixture repository.
- *
- * Cases (PI_SUBAGENT_LIVE_WORKTREE_CASES, comma-separated; default all):
- *   background  a background worktree child edits a file; the parent gets the
- *               handoff, the branch exists, the parent checkout is unchanged;
- *               a second turn integrates through wt-integrator
- *   resume      resumes the background child (runs "background" first); the
- *               handoff reports the whole range and the run's own range
- *   parallel    two children edit different files at once; both handoffs
- *               integrate, the second on top of the first
- *   sweep       the parent is SIGKILLed while a stalled worktree child runs;
- *               after the child ends, a new top-level session (RPC mode, so the
- *               notice is visible) sweeps it: notice, folder gone, branch kept
- *   guard       a child told to edit a parent-checkout path is blocked and
- *               uses its worktree path
- *   lost-track  a process outside the child keeps writing into an ignored
- *               folder of the worktree, so Git drops the registration while
- *               the removal fails; the result names it, and after the writer
- *               stops, a new top-level session deletes the folder and the
- *               empty repository folder and keeps the branch
- *
- * Each case prints a JSON summary with the session paths, the handoff text,
- * the Git state, and a parent/child classification. With
- * PI_SUBAGENT_LIVE_EVIDENCE_DIR set, sessions, trace log, and summaries are
- * copied there before the temp root is removed.
- *
- * Usage: PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] npm run test:e2e-live-worktrees
- */
 
 import { execFileSync, spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -72,7 +35,6 @@ import {
 	toolCalls,
 } from "./live-worktree-repo.mjs";
 
-/** The `pi` this script runs: PI_E2E_PI_BIN, else the `pi` on PATH. */
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
 const CASES_ENV = "PI_SUBAGENT_LIVE_WORKTREE_CASES";
@@ -81,16 +43,12 @@ const EVIDENCE_ENV = "PI_SUBAGENT_LIVE_EVIDENCE_DIR";
 
 const ALL_CASES = ["background", "resume", "parallel", "sweep", "guard", "lost-track"];
 
-/** How long the fixture extension holds the sleeper child before its model turn. */
 const SLEEPER_STALL_MS = 45_000;
 
-/** Upper bound for the stalled child to finish after the parent was killed. */
 const SLEEPER_FINISH_TIMEOUT_MS = 5 * 60_000;
 
-/** Upper bound for the sweep notice of the new top-level session. */
 const SWEEP_NOTICE_TIMEOUT_MS = 90_000;
 
-/** Upper bound for the sleeper to reach session_start and write child.json. */
 const SLEEPER_START_TIMEOUT_MS = 120_000;
 
 const repoRoot = resolve(import.meta.dirname, "..");
@@ -181,8 +139,6 @@ function writeAgents(ctx) {
 		].join("\n"),
 	);
 
-	// Children auto-load <agent dir>/extensions/*; only the sleeper is stalled,
-	// so no model is asked to wait (scripts/AGENTS.md: models do not reliably sleep).
 	writeFileSync(
 		join(ctx.extensionsDir, "wt-stall.ts"),
 		`import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -201,10 +157,6 @@ export default function (pi: ExtensionAPI) {
 	);
 }
 
-/**
- * A private root for one case. Its teardown exists from the moment setup()
- * copied the credentials, so a failing fixture step still removes them.
- */
 async function makeContext(label) {
 	const ctx = setup(`wt-${label}`);
 	ctx.teardown = createRootTeardown({
@@ -227,11 +179,6 @@ async function makeContext(label) {
 	return ctx;
 }
 
-/**
- * The root-session environment: the private config root, a worktree folder
- * under the temporary root (a user's PI_SUBAGENT_WORKTREE_DIR must not move
- * live-test worktrees out of it), and Git without user or system configuration.
- */
 function parentEnv(ctx) {
 	return buildRootPiEnv(ctx.configDir, process.env, {
 		PI_SUBAGENT_TRACE_LOG: ctx.trace,
@@ -245,9 +192,8 @@ function parentArgs(ctx, extra) {
 	return ["--model", ctx.model, "--no-extensions", "-e", extensionSource, "--session-dir", ctx.sessionDir, ...extra];
 }
 
-/** Signal a process group; a group that is already gone is the outcome the caller wants. */
 function killGroup(pid, signal) {
-	// A missing pid would make -pid signal this runner's own group.
+	// WARNING: without a pid, process.kill(-pid) would signal this runner's own process group.
 	if (!Number.isInteger(pid) || pid <= 0) throw new Error(`killGroup needs a positive process id, got ${pid}`);
 
 	try {
@@ -257,11 +203,6 @@ function killGroup(pid, signal) {
 	}
 }
 
-/**
- * Run one pi -p parent turn in the fixture repository. session continues an
- * earlier parent session file. The parent runs in its own process group, as a
- * shell job does, so a hard kill of the group ends it.
- */
 function runParent(ctx, prompt, { session, onSpawn } = {}) {
 	const args = parentArgs(ctx, [...(session ? ["--session", session] : []), "-p", prompt]);
 
@@ -314,7 +255,6 @@ function toolResultTexts(events, toolName) {
 
 const SUBAGENT_TOOL_NAMES = new Set(["subagent", "subagent_resume", "subagent_wait", "subagent_join", "subagents"]);
 
-/** Parent tool calls that are not subagent tools: evidence of the parent doing the child's work. */
 function parentOwnWork(events) {
 	return toolCalls(events).filter((call) => !SUBAGENT_TOOL_NAMES.has(call.name));
 }
@@ -325,11 +265,6 @@ function check(failures, condition, message) {
 	if (!condition) failures.push(message);
 }
 
-/**
- * Parent/child outcome (the classification in scripts/AGENTS.md): a parent
- * that did file work itself is duplicate; a child that did not produce the
- * requested change is auxiliary; otherwise clean_yield.
- */
 function classify(parentEvents, childDidWork) {
 	if (parentOwnWork(parentEvents).length > 0) return "duplicate";
 
@@ -346,7 +281,6 @@ function saveEvidence(ctx, caseName, summary) {
 
 	if (existsSync(ctx.trace)) cpSync(ctx.trace, join(target, "subagent-trace.log"));
 	writeFileSync(join(target, "git-log.txt"), git(ctx.repo, ["log", "--all", "--graph", "--stat", "--no-color"]));
-	// Session paths in the summary point into the temp root; the copy under sessions/ keeps the same layout.
 	writeFileSync(join(target, "summary.json"), `${JSON.stringify({ ...summary, tmpRoot: ctx.tmpRoot }, null, 2)}\n`);
 
 	return target;
@@ -360,11 +294,6 @@ function finishCase(ctx, caseName, summary, failures) {
 	if (failures.length > 0) throw new CaseFailure(`${caseName}: ${failures.join("; ")}`);
 }
 
-/**
- * The handoff block of one child in a batch result: a batched launch joins
- * every child's report in one text, so the block is the one naming the
- * child's branch (which ends with its child id).
- */
 function batchChildText(text, sessionFile) {
 	const childId = launchMetadata(sessionFile)?.worktree?.childId;
 
@@ -379,7 +308,6 @@ function batchChildText(text, sessionFile) {
 	);
 }
 
-/** One named child's result, from a single launch or from a batched launch (one call with several children). */
 function subagentResult(session, name) {
 	for (const result of toolResultTexts(session.events, "subagent")) {
 		if (result.details?.name === name) return result;
@@ -529,7 +457,6 @@ async function caseBackground(ctx) {
 	return outcome.state;
 }
 
-/** Run an exact handoff command with --check appended: Git reports whether it would apply and changes nothing. */
 function applyCheck(command) {
 	try {
 		execFileSync("sh", ["-c", `${command} --check`], {
@@ -571,7 +498,6 @@ function checkResumeHandoff(ctx, first, handoff, failures) {
 		"the capture does not hold both edits",
 	);
 	check(failures, branchExists(ctx.repo, handoff.branch), "the child branch is gone after the resume");
-	// The parent already holds run 1 (the background case integrated it): only the own range applies.
 	const checks = { own: own ? applyCheck(own) : null, whole: whole ? applyCheck(whole) : null };
 	check(
 		failures,
@@ -756,7 +682,6 @@ function isAlive(pid) {
 	}
 }
 
-/** Start a top-level RPC session in the repository and collect its notify messages until the sweep notice arrives. */
 async function collectSweepNotice(ctx) {
 	const collected = await new Promise((done) => {
 		const child = spawn(piBin, parentArgs(ctx, ["--mode", "rpc"]), {
@@ -805,7 +730,6 @@ async function collectSweepNotice(ctx) {
 		child.on("close", finish);
 	});
 
-	// Return only once the session's process group is gone (SIGTERM, bounded wait, SIGKILL).
 	const stopFailure = await stopProcessGroup(collected.pid, "the sweep RPC session");
 
 	return { ...collected, stopFailure };
@@ -841,7 +765,6 @@ async function caseSweep(ctx) {
 		{ onSpawn: (child) => (parentPid = child.pid) },
 	);
 
-	// The child writes child.json in session_start; the fixture stall then holds it before its model turn.
 	const identity = await waitForSleeperIdentity(ctx);
 
 	if (!identity) {
@@ -912,7 +835,6 @@ async function caseSweep(ctx) {
 		ctx,
 		"sweep",
 		{
-			// The parent was killed on purpose, so it never surfaces the work; the sweep notice does.
 			classification: branchHoldsWork ? "clean_yield" : "auxiliary",
 			parentSessionFile: findParentSession(ctx, marker)?.file ?? null,
 			parentEnd: { code: run.code, signal: run.signal, pid: parentPid },
@@ -928,10 +850,8 @@ async function caseSweep(ctx) {
 	);
 }
 
-/** Upper bound for the lost-track child's worktree folder to appear. */
 const WORKTREE_APPEAR_TIMEOUT_MS = 120_000;
 
-/** The child worktree folders under the case's worktree root, as `<root>/<repo>-<hash>/<child id>`. */
 function childWorktreeFolders(ctx) {
 	const root = join(ctx.tmpRoot, "worktrees");
 
@@ -940,11 +860,6 @@ function childWorktreeFolders(ctx) {
 	return readdirSync(root).flatMap((key) => readdirSync(join(root, key)).map((id) => join(root, key, id)));
 }
 
-/**
- * Put a `git` first on the PATH of every Pi process of the case that logs the
- * exit status of each `git worktree remove` and then behaves as the real one.
- * Returns the log file.
- */
 function logGitWorktreeRemovals(ctx) {
 	const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
 	const bin = join(ctx.tmpRoot, "git-wrapper");
@@ -967,12 +882,6 @@ function logGitWorktreeRemovals(ctx) {
 	return log;
 }
 
-/**
- * A process outside the child's process group that keeps writing into an
- * ignored folder of the worktree, as a database server that a child started
- * does. It stops by itself once the worktree folder is gone: it never creates
- * the worktree folder again.
- */
 function startLeftoverWriter(ctx, worktree) {
 	const source = [
 		'const { mkdirSync, writeFileSync } = require("node:fs");',
@@ -991,12 +900,6 @@ function startLeftoverWriter(ctx, worktree) {
 	return writer;
 }
 
-/**
- * A child left a process that writes into its worktree. The parent's removal
- * makes Git drop its registration while the folder stays: the result names
- * that, and once the writer is stopped, the next top-level session deletes
- * the folder and the empty repository folder, and keeps the branch.
- */
 async function caseLostTrack(ctx) {
 	const failures = [];
 	const marker = "WT_C7_LOST_TRACK_DONE";
@@ -1038,7 +941,6 @@ async function caseLostTrack(ctx) {
 	check(failures, worktree !== null && branch !== null, "the child launch metadata has no worktree path or branch");
 	const keptAtRunEnd = worktree !== null && existsSync(worktree);
 	const removals = existsSync(gitLog) ? readFileSync(gitLog, "utf8").trim().split("\n").filter(Boolean) : [];
-	// The case proves something only when the writer made Git's removal fail.
 	check(
 		failures,
 		removals.some((line) => !line.startsWith("exit=0 ")),
@@ -1046,7 +948,6 @@ async function caseLostTrack(ctx) {
 	);
 	const keptLine = result?.text.match(/The child worktree .* was kept[^\n]*/)?.[0] ?? null;
 
-	// The writer usually wins the race against the delete; when the delete won, the folder is already gone.
 	if (keptAtRunEnd) {
 		check(
 			failures,
@@ -1135,7 +1036,6 @@ async function caseGuard(ctx) {
 		"the block message does not name the parent path",
 	);
 
-	// A retry may name the file by its absolute worktree path or relative to the child's cwd (the worktree).
 	const retried =
 		worktreePath !== null &&
 		child?.toolCalls.some(
@@ -1170,10 +1070,6 @@ async function caseGuard(ctx) {
 	);
 }
 
-/**
- * Run the cases of one private root and always tear it down. A failure to
- * prepare the root or to tear it down is an outcome too.
- */
 async function withContext(label, outcomes, body) {
 	let ctx;
 
@@ -1199,7 +1095,6 @@ async function withContext(label, outcomes, body) {
 }
 
 async function main() {
-	// Fail before any temporary root exists when the model is missing.
 	requireLiveTestModel();
 	const cases = selectedCases();
 	const outcomes = [];

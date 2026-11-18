@@ -1,33 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test: an interactive (mode: interactive) worktree child in a herdr-core
- * terminal under a TUI parent in a test space of the real Herdr app (README
- * "herdr-core children"). The prompt is submitted after startup, so the launch
- * is not forced synchronous.
- *
- * Scenarios:
- *   async-auto   async: true, auto-exit: true. The child closes itself; the
- *                handoff reaches the parent as the delivered report. The
- *                launch result names the child branch.
- *   async-fallback  the same agent shape started in a folder without Git: the
- *                launch result starts with the fallback warning, the child
- *                edits that folder, and no handoff arrives.
- *   async-resume  async-auto, then an async subagent_resume of the same child
- *                with a second edit: the resume result names the child branch,
- *                the second handoff shows the all-runs and this-run ranges,
- *                and its capture holds both edits.
- *   sync-manual  async: false, auto-exit: false. The operator (this script)
- *                closes the child's pane after the child replied; the handoff is in
- *                the subagent tool result.
- *
- * Each scenario checks: the child terminal appeared as a pane of the app and
- * was removed (the fallback: appeared), the parent
- * received a "## Worktree handoff" block, the child branch holds the edit, the
- * worktree folder is gone, and the parent checkout is unchanged.
- *
- * Usage: PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] npm run test:live-herdr-worktree
- * PI_SUBAGENT_LIVE_EVIDENCE_DIR copies sessions and summaries before cleanup.
- */
 
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -70,24 +41,16 @@ const SCENARIO_TIMEOUT_MS = 300_000;
 
 const POLL_INTERVAL_MS = 500;
 
-/** How long a child terminal gets to be removed after the scenario's outcome. */
 const CHILD_CLEANUP_TIMEOUT_MS = 20_000;
 
-/** How long the parent's session gets to record a submitted prompt. */
 const PROMPT_TIMEOUT_MS = 60_000;
 
-/** How long the parent Pi gets to quit after Ctrl+D. */
 const PARENT_EXIT_TIMEOUT_MS = 30_000;
 
-/**
- * The single child terminal below the parent's, from the scenario's descendant log, or "". A scenario launches one
- * child, so the first terminal that appeared below the parent is that child's.
- */
 function childTerminalOf(log) {
 	return [...log.entries.keys()][0] ?? "";
 }
 
-/** Whether the app showed the child terminal as a pane when it first appeared. */
 function childShownAsPane(log, childTerminal) {
 	return childTerminal !== "" && isShownPane(log.entries.get(childTerminal)?.first);
 }
@@ -122,23 +85,19 @@ ${finish}
 	);
 }
 
-/** The parent's environment beyond the root isolation of `rootPiCommand`. */
 function parentEnv(ctx) {
 	return {
-		// Keep worktrees under the temporary root whatever the user's own setting says.
 		PI_SUBAGENT_WORKTREE_DIR: join(ctx.tmpRoot, "worktrees"),
 		...GIT_ISOLATION_ENV,
 	};
 }
 
-/** Start the scenario's parent Pi in a new tab of the space, in `cwd`. */
 async function startParent(ctx, space, scenario, cwd = ctx.repo) {
 	const { terminal } = await space.newTab(scenario.name);
 
 	return space.startPi(ctx, { terminal, cwd, env: parentEnv(ctx) });
 }
 
-/** Quit the scenario's parent Pi with Ctrl+D on its empty editor, as a person would; returns failure texts. */
 async function quitParent(pi) {
 	pressKeys(pi.terminal, "ctrl+d");
 
@@ -184,13 +143,8 @@ function entryText(event) {
 	return String(content);
 }
 
-/** The block's first fact line: present in a delivered handoff, absent from the prompt that names the header. */
 const HANDOFF_BODY = `${HANDOFF_HEADER}\n\n- Child branch:`;
 
-/**
- * The session entries that carry a handoff block: a subagent tool result (sync
- * launch) or a delivered subagent_result message (async launch).
- */
 function handoffEntries(events) {
 	return events
 		.map((event) => ({ event, text: entryText(event) }))
@@ -289,7 +243,6 @@ async function runScenario(ctx, space, scenario) {
 	check(log.entries.size <= 1, `more than one child terminal appeared: ${JSON.stringify([...log.entries.keys()])}`);
 	check(!scenario.autoExit ? operatorClosed : true, "the operator never closed the child pane");
 
-	// Pi removes a child's terminal once the child ends (README "herdr-core children"): finished is not enough.
 	const paneClosed =
 		childTerminal !== "" &&
 		(await waitForTerminalEnd(childTerminal, CHILD_CLEANUP_TIMEOUT_MS).catch(() => undefined)) === "removed";
@@ -345,24 +298,18 @@ async function runScenario(ctx, space, scenario) {
 	};
 }
 
-/** Every folder under the scenarios' shared worktree root, sorted; empty when the root does not exist. */
 function listWorktreeFolders(ctx) {
 	const root = join(ctx.tmpRoot, "worktrees");
 
 	return existsSync(root) ? readdirSync(root, { recursive: true }).map(String).toSorted() : [];
 }
 
-/** The texts of the parent's results of one tool: for an async child, its launch or resume acknowledgement. */
 function subagentToolTexts(events, toolName = "subagent") {
 	return events
 		.filter((event) => event.message?.role === "toolResult" && event.message.toolName === toolName)
 		.map((event) => entryText(event));
 }
 
-/**
- * Wait until the parent holds at least `handoffs` handoff blocks and replied
- * `doneText` after the last of them, so its final turn is complete.
- */
 function waitForParentDone(ctx, scenario, doneText, handoffs, parentTerminal) {
 	return pollUntil(
 		() => {
@@ -388,11 +335,6 @@ function waitForParentDone(ctx, scenario, doneText, handoffs, parentTerminal) {
 	});
 }
 
-/**
- * An async worktree child, then an async subagent_resume of it with a second
- * edit. The resume result names the child branch; the second handoff shows
- * both ranges, and its capture holds both edits.
- */
 async function runResumeScenario(ctx, space, scenario) {
 	const failures = [];
 
@@ -404,7 +346,6 @@ async function runResumeScenario(ctx, space, scenario) {
 	const before = parentState(ctx.repo);
 	const pi = await startParent(ctx, space, scenario);
 
-	// Markers that do not contain each other: a first-run reply must never count as the second.
 	const { firstDoneText: firstDone } = scenario;
 
 	await submitPrompt(
@@ -492,11 +433,6 @@ async function runResumeScenario(ctx, space, scenario) {
 	};
 }
 
-/**
- * The async fallback: the parent runs in a folder without Git, so the
- * worktree child runs there without a worktree. Its launch result starts with
- * the fallback warning, its edit lands in the folder, and no handoff arrives.
- */
 async function runFallbackScenario(ctx, space, scenario) {
 	const failures = [];
 
@@ -509,7 +445,6 @@ async function runFallbackScenario(ctx, space, scenario) {
 	writeFileSync(join(folder, "notes.txt"), "notes-base\n");
 	writeChildAgent(ctx, scenario);
 	let childTerminal = "";
-	// Earlier scenarios share the root and leave their own worktree folders there.
 	const worktreesBefore = listWorktreeFolders(ctx);
 	const pi = await startParent(ctx, space, scenario, folder);
 	const log = createDescendantLog(pi.terminal);
@@ -655,7 +590,6 @@ async function runScenarios(ctx, space, results) {
 	];
 
 	for (const scenario of scenarios) {
-		// The fixture repo is shared: reset notes.txt so each scenario starts from the same parent state.
 		writeFileSync(join(ctx.repo, "notes.txt"), "notes-base\n");
 		let result;
 
@@ -671,14 +605,6 @@ async function runScenarios(ctx, space, results) {
 	}
 }
 
-/**
- * One private root: its teardown exists from the moment setup() copied the
- * credentials. The test space (and the live window lock) is held while the
- * scenarios run; leaving it removes every terminal it opened and closes it,
- * before the teardown stops the root's leftover processes and removes the
- * root. Evidence export runs inside a try/catch/finally, so a failing export
- * is reported and never skips the teardown.
- */
 async function runWithRoot() {
 	const ctx = setup("wt-herdr");
 
@@ -717,7 +643,6 @@ async function runWithRoot() {
 
 async function main() {
 	requireLiveWindowOptIn(SCRIPT_NAME);
-	// Fail before the lock or any temporary root exists when the model is missing.
 	requireLiveTestModel();
 
 	if (await runWithRoot()) process.exit(1);

@@ -1,62 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live TUI scenarios of the tree-messaging validation matrix (ADR 0006), in
- * the Herdr app: each scenario's parent runs in a shell terminal of its own tab
- * in a test space that live-test-herdr-app.mjs opens; background children run
- * in hidden herdr-core terminals and an interactive child in a tab of its own
- * (README "herdr-core children", placement `tab`). The pi -p scenarios are in
- * test-e2e-live-comms-matrix.mjs; these need a TUI parent with prompts
- * submitted after startup.
- *
- * - reload (h): the parent launches an async background child that holds in
- *   `hold_step`. The harness runs `/reload` in the idle parent, then releases
- *   the child, which sends the parent a `request`. After the reload exactly one
- *   receiver consumes the inbox: the parent session records the request once
- *   (one envelope with its letter id), the receipt says the request starts a
- *   turn, the parent starts a run for it, and no letter stays in the parent's
- *   inbox.
- * - escape (i): the parent launches an async background child, then calls
- *   `parent_hold` (a fixture tool that holds the parent's run). The child's
- *   first request is steered into the running parent (receipt "running
- *   parent_hold for ..."); it waits behind the tool call, so the parent
- *   session does not hold it yet. The harness presses Escape, which aborts the
- *   run and clears Pi's queues. ADR 0006 ("Recover"): the cleared letter is
- *   shown again without a turn, so the parent session records it exactly once
- *   and before the human's next prompt. ADR 0006 ("Interactive, run just
- *   stopped by Escape"): mail does not restart a run the human stopped. The
- *   child's second request is recorded without a turn (receipt "recorded
- *   without a turn because the session was stopped"), and no parent run starts
- *   in a quiet window; the human's next prompt runs normally and clears the
- *   stop, so the child's third request wakes the parent again ("idle; this
- *   request starts a turn").
- * - observe-wake (j): the parent launches an interactive child that replies
- *   and idles (`auto-exit: false`, a manual lifecycle: the child has no
- *   `subagent_done`, and the harness closes its pane). The parent calls
- *   `subagent_status` on it (it must show the child idle), then sends a
- *   `request`; the receipt says the request starts a turn and the child answers it.
- * - crash (k): the parent launches an async background child that holds in
- *   `hold_step`, then sends it a note. The child claims the note and steers it
- *   behind the open tool call (claimed, not recorded). The harness kills the
- *   child with SIGKILL (the pid is in its session marker), so the parent gets
- *   a failed result; then the parent resumes it with `subagent_resume` on the
- *   child's session file. ADR 0006 ("Recover"): the resumed child takes over
- *   the claimed letter, records it exactly once and deletes it; the parent
- *   holds one accepted receipt for it (the resume writes none), and the
- *   child's inbox ends with no pending, claimed or receipt file for it.
- *
- * Every agent file is written before the parent starts: the parent reads its
- * agent catalog at session start. The config root drops the copied
- * `theme` setting, since the user's themes folder is not copied. Child names
- * stay under the subagent tool's 32-character cap.
- *
- * Verdicts come from the parent and child session JSONL (letter ids, custom
- * message types, receipt details) and from fixture event logs (run starts and
- * settles, holds). PI_SUBAGENT_LIVE_EVIDENCE_DIR receives a summary, the
- * sessions and the logs per scenario.
- *
- * Needs the running Herdr app and a model: PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1
- * PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] node scripts/test-live-herdr-comms-matrix.mjs [reload] [escape] [observe-wake] [crash]
- */
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
@@ -101,10 +43,8 @@ const STEP_TIMEOUT_MS = 240_000;
 
 const POLL_MS = 500;
 
-/** How long the parent's fixture tool holds its run in the escape scenario unless Escape ends it. */
 const PARENT_HOLD_MS = 120_000;
 
-/** The parent's fixture: run events in `parent-events.jsonl`, and `parent_hold`, a tool that holds the run. */
 function writeParentFixture(path, logDir) {
 	writeFileSync(
 		path,
@@ -169,14 +109,12 @@ function findParent(run) {
 	return { file: undefined, events: [] };
 }
 
-/** Submit a prompt to the idle parent and press Enter again until its session records it. */
 async function prompt(run, text, recorded = (events) => getUserText(events).includes(text)) {
 	await waitFor("the parent to be idle", () => (isIdle(parentEvents(run)) ? true : undefined), run);
 	submit(run.parentTerminal, text);
 	const deadline = Date.now() + 60_000;
 
-	// Sequential on purpose: each round watches one window for the prompt to land, then re-sends Enter.
-	/* oxlint-disable no-await-in-loop -- intentional sequential retry */
+	/* oxlint-disable no-await-in-loop -- Sequential on purpose: each round watches one window for the prompt to land, then re-sends Enter */
 	while (Date.now() < deadline) {
 		const settle = Date.now() + 8000;
 
@@ -193,7 +131,6 @@ async function prompt(run, text, recorded = (events) => getUserText(events).incl
 	throw new Error(`The parent never took the prompt:\n${readScreen(run.parentTerminal, { history: 100 })}`);
 }
 
-/** The parent's launch step; `name` stays under the subagent tool's 32-character cap. */
 function launchPrompt(run, agent, name, then = "Then end your turn.") {
 	return `${run.marker}: call subagent once with name "${name}", agent "${agent}", title "${name}", and task "Follow your built-in instructions.". ${then}`;
 }
@@ -204,17 +141,14 @@ function childSession(run, agent) {
 	return { marker, file: marker?.sessionEnv, events: marker ? parseJsonl(marker.sessionEnv) : [] };
 }
 
-/** The child's `subagent_message` results, oldest first, from its fixture log. */
 function childMessageResults(run, agent) {
 	return readAgentEvents(run.markers, agent).filter((event) => event.event === "message-result");
 }
 
-/** The parent entries that carry a child's final result. */
 function resultEntries(events) {
 	return events.filter((event) => event.type === "custom_message" && event.customType === "subagent_result");
 }
 
-/** The parent's own inbox, beside its session file (ADR 0006, "Transport"). */
 function parentInboxLetters(parentFile) {
 	const inbox = `${parentFile}.inbox`;
 
@@ -239,13 +173,8 @@ const ESCAPE_CODE = `SANDPIPER-${process.pid}`;
 
 const IDLE_READY = `IDLE_READY_${process.pid}`;
 
-/** How long the stopped parent must stay without a run after a request: a wake would show by then. */
 const STOPPED_QUIET_WINDOW_MS = 20_000;
 
-/**
- * Every agent the scenarios launch, written before any parent starts: Pi reads
- * the agent catalog at session start, so a file written later is "not found".
- */
 function writeScenarioAgents(ctx) {
 	const probeBody =
 		"You are a probe in a live test. Follow the steps in your instructions exactly, one tool call at a time.";
@@ -284,7 +213,6 @@ function writeScenarioAgents(ctx) {
 		}),
 		`${probeBody}\n\n1. Call the hold_step tool exactly once.\n2. Reply with one line: FINISHED.`,
 	);
-	// A manual-lifecycle interactive child (auto-exit: false) has no subagent_done (src/tools/denied-tools.ts).
 	writeAgent(
 		ctx.agentsDir,
 		IDLE_AGENT,
@@ -298,13 +226,11 @@ function writeScenarioAgents(ctx) {
 	);
 }
 
-/** (h) /reload while a background child holds; after it, one receiver records the child's request once and wakes once. */
 async function scenarioReload(_ctx, run, checks) {
 	const name = `reload-${process.pid}`;
 
 	await prompt(run, launchPrompt(run, RELOAD_AGENT, name));
 	await waitFor("the child to hold", () => waitForHoldNow(run, RELOAD_AGENT), run);
-	// Pi's slash-command autocomplete may take the first Enter; prompt() presses Enter again until the reload starts.
 	await prompt(run, "/reload", () =>
 		parentEvents(run).some((event) => event.event === "session_shutdown" && event.reason === "reload"),
 	);
@@ -368,27 +294,18 @@ async function scenarioReload(_ctx, run, checks) {
 	};
 }
 
-/** The first hold of one agent, or undefined; never waits. */
 function waitForHoldNow(run, agent) {
 	return readAgentEvents(run.markers, agent).find((event) => event.event === "hold-start") ? true : undefined;
 }
 
-/** The index of the user entry whose text holds `text`, or -1. */
 function userEntryIndex(entries, text) {
 	return entries.findIndex((entry) => entry.message?.role === "user" && resultText(entry.message).includes(text));
 }
 
-/** A session's envelopes for one letter id. */
 function recordedCopies(entries, letterId) {
 	return envelopeEntries(entries).filter((entry) => entry.details?.letterId === letterId);
 }
 
-/**
- * (i) A request steered into the running parent survives Escape: the parent
- * records it once after the stopped run, with no new run. A request during the
- * stop is recorded without a turn; after the human's next prompt, a request
- * wakes the parent again.
- */
 async function scenarioEscape(_ctx, run, checks) {
 	const name = `escape-${process.pid}`;
 	const promptText = "Reply with one line: PROMPT SEEN. Call no tool.";
@@ -560,7 +477,6 @@ async function scenarioEscape(_ctx, run, checks) {
 	};
 }
 
-/** (j) An idle interactive child seen with subagent_status, then woken by a request. */
 async function scenarioObserveWake(_ctx, run, checks) {
 	const name = `idle-${process.pid}`;
 	const code = `WHIMBREL-${process.pid}`;
@@ -640,7 +556,6 @@ async function scenarioObserveWake(_ctx, run, checks) {
 	};
 }
 
-/** Whether a process with this pid exists (EPERM: it exists, owned by someone else). */
 function isAlive(pid) {
 	try {
 		process.kill(pid, 0);
@@ -651,7 +566,6 @@ function isAlive(pid) {
 	}
 }
 
-/** The child's first `hold_step` and the session marker of the process that holds it, or undefined. */
 function holdingProcess(run, agent) {
 	const hold = readAgentEvents(run.markers, agent).find((event) => event.event === "hold-start");
 	const marker = hold && readSessionMarkers(run.markers, agent).find((candidate) => candidate.pid === hold.pid);
@@ -659,20 +573,14 @@ function holdingProcess(run, agent) {
 	return marker ? { hold, marker } : undefined;
 }
 
-/** Whether `claimed/` holds exactly one file, and it is this letter's (`<order time>-<sequence>-<letter id>.json`). */
 function claimedOnce(state, letterId) {
 	return state.claimed.length === 1 && state.claimed[0].endsWith(`-${letterId}.json`);
 }
 
-/** A letter's receipt file in an inbox; the sender deletes it when it reads it. */
 function receiptExists(inbox, letterId) {
 	return existsSync(join(inbox, "receipts", `${letterId}.json`));
 }
 
-/**
- * (k) A child killed with SIGKILL after it claimed a note and before its
- * session recorded it: the resumed child records the note exactly once.
- */
 async function scenarioCrash(_ctx, run, checks) {
 	const name = `crash-${process.pid}`;
 	const code = `TURNSTONE-${process.pid}`;
@@ -717,7 +625,6 @@ async function scenarioCrash(_ctx, run, checks) {
 
 	process.kill(marker.pid, "SIGKILL");
 	await waitFor("the killed child to exit", () => (isAlive(marker.pid) ? undefined : true), run, 30_000);
-	// The resumed child must not hold again; nothing waits for the killed process any more.
 	releaseAgent(run.markers, CRASH_AGENT);
 	const afterKill = inboxState(inbox);
 
@@ -815,11 +722,6 @@ const RUNNERS = {
 	crash: scenarioCrash,
 };
 
-/**
- * End a scenario: the operator closes the panes of the parent's interactive children, then quits the parent Pi
- * (stopping a run first). Its `parent-close-policy: terminate` children end with it; the space's cleanup removes
- * whatever terminal is left.
- */
 async function endParent(pi) {
 	for (const address of descendantTerminals(pi.terminal)) {
 		if (isShownPane(terminalFacts(address))) closePaneOf(address);
@@ -858,7 +760,6 @@ async function runScenario(ctx, space, name) {
 	try {
 		const { terminal } = await space.newTab(name);
 
-		// Each scenario has its own session dir: the parent's session and its children's sessions stay apart.
 		pi = await space.startPi(
 			{ ...ctx, sessionDir: run.sessionDir },
 			{
@@ -926,7 +827,6 @@ async function main() {
 		prepareMatrixRoot(ctx);
 		writeScenarioAgents(ctx);
 
-		// The space's cleanup kills and removes every terminal the scenarios left.
 		await withHerdrAppSpace(
 			{
 				script: SCRIPT_NAME,
@@ -936,8 +836,7 @@ async function main() {
 			},
 			async (space) => {
 				for (const name of names.length > 0 ? names : SCENARIOS) {
-					// Scenarios share one test space and one config root; they run one after another, each in its own tab.
-					// oxlint-disable-next-line no-await-in-loop
+					// oxlint-disable-next-line no-await-in-loop -- Scenarios share one test space and one config root; they run one after another, each in its own tab
 					rows.push(await runScenario(ctx, space, name));
 				}
 			},

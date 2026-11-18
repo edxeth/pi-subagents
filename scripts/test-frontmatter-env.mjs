@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test: frontmatter `env` param
- *
- * Verifies that `env` passes environment variables to subagent child processes.
- *
- * Strategy:
- *   - Write a child agent with `env: FOO=bar,BAZ=qux`
- *   - Child runs bash to echo the env vars
- *   - Parent verifies the vars are present in the child session
- */
 
 import { existsSync } from "node:fs";
 import {
@@ -26,7 +16,6 @@ const testLabel = "env";
 
 const ctx = setup(testLabel);
 
-// Write agent with env frontmatter
 writeAgent(
 	ctx.agentsDir,
 	"fm-env-child",
@@ -61,7 +50,6 @@ try {
 
 	const subagentResults = getToolResults(parent.events, "subagent");
 
-	// Find the result for our specific child (handle extra calls gracefully)
 	const childResult = subagentResults.find((r) => {
 		const d = r.details ?? {};
 
@@ -82,7 +70,6 @@ try {
 		throw new Error("Missing child sessionFile.");
 	}
 
-	// Verify child completed
 	const childEvents = parseJsonl(details.sessionFile);
 	const childTexts = getAssistantTexts(childEvents);
 
@@ -90,7 +77,6 @@ try {
 		throw new Error("Child did not produce FM_ENV_OK.");
 	}
 
-	// Check the child tool result (bash output) contains the env vars
 	const bashResults = getToolResults(childEvents, "bash");
 	const envOutput = bashResults.map((r) => r.content?.map((c) => c.text).join(" ") ?? "").join(" ");
 
@@ -101,7 +87,6 @@ try {
 
 	console.log(`Child bash output contains env vars: ${JSON.stringify(envOutput.trim())}`);
 
-	// Check the child session launch metadata for the env field
 	const metadata = childEvents.find((e) => e.type === "custom" && e.customType === "pi-subagents_launch_metadata");
 
 	if (!metadata) {

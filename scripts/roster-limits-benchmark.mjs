@@ -1,19 +1,4 @@
 #!/usr/bin/env node
-/**
- * Benchmark: instruction-following accuracy of the roster limit fields.
- *
- * Reads a probes JSON file, asks each question to a live parent model that can
- * only see the ambient roster, and mechanically scores each answer against
- * mustMatch / mustNotMatch regexes over the final assistant text.
- *
- * Usage:
- *   PI_SUBAGENT_LIVE_MODEL=provider/model:high \
- *     node scripts/roster-limits-benchmark.mjs <probes.json> <results.json>
- *
- * Probes file shape:
- *   [{ "label": "...", "question": "...",
- *      "mustMatch": ["regex", ...], "mustNotMatch": ["regex", ...] }]
- */
 import { readFileSync, writeFileSync } from "node:fs";
 import {
 	getAssistantTexts,

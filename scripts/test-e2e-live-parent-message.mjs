@@ -1,29 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test of ticket 03 (ADR 0006): a parent messages its running `pi -p`
- * child, and the child still exits.
- *
- * A `pi -p` parent sits in a synchronous wait while its child runs, so its
- * model cannot call `subagent_message` then. This script plays the parent: it
- * launches the child the way a background launch does (the env comes from
- * `getBaseSubagentEnvVars`, the extension is `src/tools/subagent-done.ts`) and
- * writes letters with `sendLetter` from `src/runtime/message-sender.ts`, the
- * module the tool uses. A fixture extension gives the child a slow tool and
- * marks its session shutdown. Scenarios (default: all of them):
- *
- * - on: a note arrives while the child runs a tool. The receipt is accepted and
- *   names the open tool; the session records the envelope (matched on
- *   `details.letterId`) between the tool result and the final answer; the
- *   final answer follows the note; the child exits soon after its shutdown.
- * - cutoff: a note arrives when the run is about to settle. The closing cutoff
- *   drains it and the run takes one more turn; a second note sent during that
- *   last turn stays queued. The child still exits.
- * - off: `PI_SUBAGENT_DISABLE_MESSAGING=1`. The letter stays unclaimed, the
- *   session records no envelope, the child still exits.
- *
- * Usage: PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] node scripts/test-e2e-live-parent-message.mjs [on] [cutoff] [off]
- * Run it with the PI_SUBAGENT_* variables of an enclosing subagent unset.
- */
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -37,7 +12,6 @@ import { readJsonString } from "../src/session/session-json.ts";
 import { buildRootPiEnv, parseJsonl, setup } from "./live-test-common.mjs";
 import { LIVE_PI_RUN_TIMEOUT_MS } from "./live-test-config.mjs";
 
-/** The `pi` this script runs: PI_E2E_PI_BIN, else the `pi` on PATH. */
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
 const repoRoot = resolve(import.meta.dirname, "..");
@@ -48,32 +22,20 @@ const inboxModulePath = join(repoRoot, "src", "session", "inbox.ts");
 
 const SCENARIOS = ["on", "cutoff", "off"];
 
-/** How long the child may live after its `session_shutdown`; a live handle would keep a `pi -p` child running for good. */
 const EXIT_AFTER_SHUTDOWN_LIMIT_MS = 10_000;
 
-/** How long the slow tool runs in the "on" and "off" scenarios: long enough to send a letter while it is open. */
 const SLOW_STEP_MS = 15_000;
 
-/** The slow tool in the cutoff scenario: the letter arrives at settle, not during the tool. */
 const SHORT_STEP_MS = 500;
 
-/** How long to wait for a fixture marker before the scenario fails. */
 const MARKER_WAIT_MS = 5 * 60_000;
 
 const MARKER_POLL_MS = 100;
 
 const SUBAGENT_MESSAGE_CUSTOM_TYPE = "subagent_message";
 
-/** Every child this script started, so a failed scenario cannot leave one running. */
 const startedRuns = [];
 
-/**
- * The fixture extension. `slow_step` keeps the child inside a tool call for a
- * fixed time. The settle hold blocks the event loop on purpose until a letter
- * waits in the inbox: the receiver's folder watcher must not claim the letter
- * before the receiver's own `agent_before_settle` handler drains the inbox,
- * so this fixture is loaded before `subagent-done.ts` and its handler runs first.
- */
 const FIXTURE_SOURCE = `import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { listPendingLetters } from ${JSON.stringify(inboxModulePath)};
@@ -135,7 +97,6 @@ function token(prefix) {
 	return `${prefix}-${randomBytes(3).toString("hex").toUpperCase()}`;
 }
 
-/** One scenario's checks; a failed check fails the script, and every check is printed as evidence. */
 function createChecks(scenario) {
 	const results = [];
 
@@ -148,7 +109,6 @@ function createChecks(scenario) {
 	};
 }
 
-/** The env a background launch gives a child with no agent file, plus this script's fixture variables. */
 function childEnv(ctx, files, scenario) {
 	const launchEnv = getBaseSubagentEnvVars(
 		{
@@ -181,7 +141,6 @@ function startChild(ctx, files, scenario) {
 		"--session",
 		files.childSession,
 		"--no-extensions",
-		// The fixture loads first so its settle hold runs before the receiver's handler.
 		"-e",
 		files.fixture,
 		"-e",
@@ -219,7 +178,6 @@ function readMarker(files, name) {
 	return existsSync(path) ? Number(readFileSync(path, "utf8")) : undefined;
 }
 
-/** Wait for a fixture marker; undefined when the child exits first or the wait runs out. */
 async function waitForMarker(run, files, name) {
 	const deadline = Date.now() + MARKER_WAIT_MS;
 
@@ -229,15 +187,13 @@ async function waitForMarker(run, files, name) {
 		if (at !== undefined) return at;
 
 		if (run.exit) return undefined;
-		// Polling is sequential by nature.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature
 		await sleep(MARKER_POLL_MS);
 	}
 
 	return undefined;
 }
 
-/** Wait for the child to exit: killed after the run limit, or once it outlives its shutdown by the exit limit. */
 async function waitForExit(run, files) {
 	const runDeadline = Date.now() + LIVE_PI_RUN_TIMEOUT_MS;
 
@@ -251,8 +207,7 @@ async function waitForExit(run, files) {
 			break;
 		}
 
-		// Polling is sequential by nature.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature
 		await sleep(MARKER_POLL_MS);
 	}
 
@@ -271,13 +226,11 @@ function note(body) {
 	return { kind: "note", body, replyTo: undefined };
 }
 
-/** A compact line per session entry, so the evidence shows where each message landed. */
 function timeline(entries) {
 	return entries.map((entry, index) => {
 		if (entry.type === "message") {
 			const message = entry.message ?? {};
 
-			// A user message may hold its text as a plain string.
 			const parts = Array.isArray(message.content)
 				? message.content
 				: [{ type: "text", text: readJsonString(message.content) ?? "" }];
@@ -306,7 +259,6 @@ function envelopeEntries(entries) {
 	);
 }
 
-/** The index of the envelope whose `details.letterId` is this letter id, or -1. */
 function envelopeIndex(entries, letterId) {
 	return entries.findIndex(
 		(entry) =>
@@ -332,7 +284,6 @@ function claimedLetters(files) {
 }
 
 function pendingLetterIds(files) {
-	// A letter file name ends with the letter id (src/session/inbox.ts).
 	return listPendingLetters(inboxPathForSession(files.childSession)).map(
 		(name) => /(m-[0-9a-f]{8})\.json$/.exec(name)?.[1] ?? name,
 	);
@@ -381,7 +332,6 @@ async function scenarioOn(ctx, files, checks) {
 	const toolStartedAt = await waitForMarker(run, files, "slow-step-started");
 
 	checks.check("child opened slow_step", toolStartedAt !== undefined);
-	// Let the tool age past zero seconds, so the receipt names a running tool, not a fresh one.
 	await sleep(2000);
 
 	const receipt = await sendLetter(
@@ -391,7 +341,6 @@ async function scenarioOn(ctx, files, checks) {
 	);
 
 	checks.check("receipt is accepted", receipt.verdict === "accepted", receipt.text);
-	// ADR 0006, "Receipts": the state names the receiver's open tool and its age.
 	checks.check("receipt names the open tool and its age", /\(running slow_step for \d+s\)/.test(receipt.text));
 	await waitForExit(run, files);
 	const entries = parseJsonl(files.childSession);
@@ -542,8 +491,7 @@ try {
 		const checks = createChecks(scenario);
 		const startedAt = Date.now();
 
-		// Scenarios share one config root and run one after another.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- Scenarios share one config root and run one after another
 		await RUNNERS[scenario](ctx, files, checks);
 		console.log(
 			`  scenario took ${Math.round((Date.now() - startedAt) / 1000)} s; child session size ${existsSync(files.childSession) ? statSync(files.childSession).size : 0} bytes`,

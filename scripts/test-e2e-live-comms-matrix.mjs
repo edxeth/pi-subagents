@@ -1,67 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live validation matrix for tree messaging and observation (ADR 0006,
- * tickets 03, 04, 06, 07, 09 and 11), with `pi -p` processes. Each scenario
- * asserts from the parent and child session JSONL (letter ids, custom message
- * types, receipt verdicts and tool names; model-written text is kept as
- * evidence only) and from the fixture logs of `live-comms-matrix-common.mjs`.
- *
- * Scenarios (argument `<scenario>` runs its modes, `<scenario>:<on|off|sync>` one):
- *
- * Modes: on is messaging on with the durable turn (ticket 15, the default for
- * a `pi -p` parent): the parent launches async, holds its run while its
- * children run, and shows their letters as steers, so a child's receipt names
- * the parent's busy state (`working`, or its open tool and age) and the
- * envelope lands before that child's result. sync is messaging on with
- * `PI_SUBAGENT_DISABLE_DURABLE_TURN=1`: every launch is a sync wait, so a
- * child's receipt says the parent waits for its result and the envelope lands
- * after the launch result. off is `PI_SUBAGENT_DISABLE_MESSAGING=1`.
- *
- * - nested: a `pi -p` top level launches a background coordinator with
- *   `spawning`, which launches two children in one batch. One child sends a
- *   note to the coordinator and holds; the harness, as the top level, sends a
- *   note to the coordinator through the sender module. Both envelopes land in
- *   the coordinator's session (on: as steers before alpha's result; sync:
- *   after its sync wait). on, off, sync.
- * - mixed: a top level launches one sync and one async child in one batch and
- *   the async child gets a parent note mid-run. A `pi -p` parent sits in the
- *   batch wait and cannot call `subagent_message` then, so the harness sends
- *   the note with the parent's identity (harness-as-parent). on, off.
- * - standalone: a `session-mode: standalone` child and a `no-session` child
- *   each send a note to the top level and receive a parent note mid-run. The
- *   no-session child writes no transcript: its envelope is read from the
- *   fixture's context log, its receipt from the fixture's tool-result log,
- *   and its inbox is the one beside `PI_SUBAGENT_SESSION`. After the run the
- *   no-session child's session path and inbox are gone. With messaging off the
- *   note waits unclaimed while each child runs, and the standalone child's
- *   note still waits after it exits. on, off, sync.
- * - verifier: an `llm-as-a-verifier` run (2 real attempts, mock verifier,
- *   cancelled after the checks) launched in-process as the vf live test does.
- *   The attempts have no `subagent_message` tool and no inbox; a letter
- *   written straight into an attempt's inbox is dropped at intake with the
- *   receipt "verifier attempts receive no messages" and deleted; the
- *   parent's `subagent_message` refuses the run and `subagent_status` does
- *   not list it (both tools driven in-process, harness-as-parent). on only:
- *   with messaging off nothing about the run changes.
- * - rules: three children in one batch: `message-to: children` is refused by
- *   its own tool when it addresses its parent; `message-from: parent` accepts
- *   the parent's note; `message-from: children` drops it at intake. on only.
- * - flow: the harness launches a child as a background launch does and
- *   sends it nine notes in one task while it holds. Nothing counts letters per
- *   task, so all nine are accepted and recorded; from the fifth on, the
- *   in-flight check that the sender's tool runs before it writes
- *   (`inFlightRefusal`) refuses, because the earlier notes are still unread.
- *   The harness writes through the sender module, which does not run that
- *   check. on, off.
- * - observe: the harness launches a held child and calls the real
- *   `subagent_status` tool in-process: roster, status, steps and a
- *   transcript export. off is `PI_SUBAGENT_DISABLE_OBSERVATION=1`.
- *
- * Usage: PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] node scripts/test-e2e-live-comms-matrix.mjs [scenario[:mode]...]
- * PI_SUBAGENT_LIVE_EVIDENCE_DIR, when set, receives per scenario a summary.json,
- * the session files and the fixture logs, and a matrix.json for the whole run.
- * Run it with the PI_SUBAGENT_* variables of an enclosing subagent unset.
- */
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -120,22 +57,16 @@ import { buildRootPiEnv, listJsonlFiles, parseJsonl, setup, writeAgent } from ".
 import { sleep } from "./live-test-poll.mjs";
 import { GIT_ISOLATION_ENV } from "./live-worktree-repo.mjs";
 
-/** The `pi` every process of the matrix runs: PI_E2E_PI_BIN, else the `pi` on PATH. */
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
-/** How long a scenario waits for a child to reach its hold: two model starts and a few turns. */
 const HOLD_WAIT_MS = 4 * 60_000;
 
-/** The run limit of one scenario's top-level process. */
 const SCENARIO_LIMIT_MS = 9 * 60_000;
 
-/** Let the open tool age past zero seconds, so a receipt names a tool with an age. */
 const TOOL_AGE_MS = 2000;
 
-/** Notes the flow scenario sends: more than any per-task count the transport ever had (8 per sender). */
 const FLOW_NOTES = 9;
 
-/** The unread letters one sender may have at one receiver before its tool refuses (ADR 0006, "Flow control"). */
 const IN_FLIGHT_LETTERS = 4;
 
 const SCENARIO_MODES = {
@@ -148,17 +79,10 @@ const SCENARIO_MODES = {
 	observe: ["on", "off"],
 };
 
-/** Every process this run started, so a failed scenario cannot leave one running. */
 const registry = [];
 
 const markerDirs = [];
 
-/**
- * This harness acts as a top-level session in-process (the sender module, the
- * launch env, the parent tools), so the identity and lineage variables of an
- * enclosing subagent must not reach it: `ownInboxPath` would name the
- * enclosing session's inbox as this harness's own. The live-test switches stay.
- */
 function dropInheritedIdentity(env) {
 	const keep = /^PI_SUBAGENT_(LIVE_|KEEP_E2E_TMP$|ALLOW_)/;
 
@@ -185,7 +109,6 @@ function scenarioEnv(ctx, files, off, sync = false) {
 	};
 }
 
-/** A `pi -p` top-level session with this checkout's extension, in the scenario's work folder. */
 function startTopLevel(ctx, files, prompt, off, sync = false) {
 	const args = [
 		"-p",
@@ -205,12 +128,6 @@ function startTopLevel(ctx, files, prompt, off, sync = false) {
 	});
 }
 
-/**
- * A `pi -p` child launched by the harness the way a background launch does
- * (the env from `getBaseSubagentEnvVars`, the child extension, auto-exit), with
- * the fixture; the harness is its parent and its parent session file is
- * `files.parentSession`.
- */
 function startHarnessChild(ctx, files, child, off, extraEnv = {}) {
 	const launchEnv = getBaseSubagentEnvVars(
 		{
@@ -258,7 +175,6 @@ function writeProbe(ctx, name, description, extra = {}) {
 	);
 }
 
-/** The top-level prompt: one `subagent` call with a `children` list, nothing else. */
 function batchPrompt(marker, children) {
 	const lines = [
 		marker,
@@ -292,14 +208,12 @@ function heldTask(firstStep) {
 	].join("\n");
 }
 
-/** The session entries of the first process of an agent, with its marker. */
 function childSession(files, agent) {
 	const marker = readSessionMarkers(files.markers, agent)[0];
 
 	return { marker, file: marker?.sessionEnv, entries: marker ? parseJsonl(marker.sessionEnv) : [] };
 }
 
-/** The top-level session of a scenario: the one whose prompt carries the marker. */
 function topSession(files, marker, children) {
 	return findTopSession(
 		existsSync(files.sessionDir) ? listJsonlFiles(files.sessionDir) : [],
@@ -308,11 +222,6 @@ function topSession(files, marker, children) {
 	);
 }
 
-/**
- * The first `subagent_message` result of a child: from its session when the
- * model called the tool directly, else from the fixture's tool-result log
- * (a call inside a codemode script, or a `no-session` child).
- */
 function messageResult(files, child) {
 	const message = toolResults(child.entries, SUBAGENT_MESSAGE)[0]?.entry.message;
 
@@ -331,7 +240,6 @@ function messageResult(files, child) {
 	return logged && { isError: logged.isError, details: logged.details, text: logged.text, source: "fixture log" };
 }
 
-/** The index of the `subagent` tool result that reports this agent's child. */
 function launchResultIndex(entries, agent) {
 	return (
 		toolResults(entries, "subagent").find(({ entry }) => {
@@ -343,7 +251,6 @@ function launchResultIndex(entries, agent) {
 	);
 }
 
-/** The index of the `subagent_result` message that delivered an async child's result, or -1. */
 function asyncResultIndex(entries, name) {
 	return entries.findIndex(
 		(entry) =>
@@ -351,11 +258,6 @@ function asyncResultIndex(entries, name) {
 	);
 }
 
-/**
- * Whether a receipt names a busy receiver that does not wait for the sender's
- * result: `working` or its open tool and age (README, "What the tool returns").
- * A durable-turn parent held for its children is busy this way.
- */
 function namesBusyReceiver(receiptText, label) {
 	const prefix = `Accepted by ${label} (`;
 
@@ -365,7 +267,6 @@ function namesBusyReceiver(receiptText, label) {
 	);
 }
 
-/** Send a parent note to a held child and return the receipt; the harness writes with the child's recorded parent inbox. */
 async function noteToHeldChild(files, held, label, body) {
 	await sleep(TOOL_AGE_MS);
 
@@ -392,7 +293,6 @@ function pendingIds(inbox) {
 	return inboxState(inbox).pending.map(letterIdOfFile);
 }
 
-/** (a) A nested background coordinator receives a child's note and the top level's note. */
 async function scenarioNested(ctx, files, checks, off, sync) {
 	const marker = token("NESTED");
 	const alphaCode = token("ALPHA");
@@ -547,7 +447,6 @@ async function scenarioNested(ctx, files, checks, off, sync) {
 				`launch result #${coordLaunchAt}, alpha #${alphaAt}, top #${topAt}`,
 			);
 		} else {
-			// Durable turn: a letter that arrives while the run is held is shown as a steer at once.
 			checks.check(
 				"both envelopes land as steers after the launch and before alpha's result",
 				coordLaunchAt >= 0 &&
@@ -589,7 +488,6 @@ async function scenarioNested(ctx, files, checks, off, sync) {
 	};
 }
 
-/** (b) One sync and one async child in one batch; the async child gets a parent note mid-run. */
 async function scenarioMixed(ctx, files, checks, off) {
 	const marker = token("MIXED");
 	const code = token("HERON");
@@ -695,7 +593,6 @@ async function scenarioMixed(ctx, files, checks, off) {
 	};
 }
 
-/** (c) A standalone child and a no-session child each send a note up and get a parent note mid-run. */
 async function scenarioStandalone(ctx, files, checks, off, sync) {
 	const marker = token("SOLO");
 
@@ -745,7 +642,6 @@ async function scenarioStandalone(ctx, files, checks, off, sync) {
 					`Change of plan: add the code word ${role.parentCode} to your final line.`,
 				));
 
-			// The inbox while the child still holds: with messaging off, the note waits there unclaimed.
 			const inboxAfterNote = held ? inboxState(inbox) : undefined;
 
 			releaseAgent(files.markers, role.agent);
@@ -796,16 +692,12 @@ async function scenarioStandalone(ctx, files, checks, off, sync) {
 				held?.marker.sessionFile,
 			);
 
-			// With messaging off no receiver creates the inbox; the harness's letter does.
 			if (!off)
 				checks.check(
 					"no-session child's receiver created its inbox beside PI_SUBAGENT_SESSION",
 					inbox === `${held?.marker.sessionEnv}.inbox` && inboxDuringRun?.exists === true,
 					inbox,
 				);
-			// ADR 0006, "Session without a file": nothing can resume a no-session child, so its letters do not outlive
-			// it. The child removes its inbox when it quits; the parent's cleanup removes what is left with the
-			// temporary session path, also with messaging off.
 			checks.check(
 				"no-session child's temporary session path is gone after the run",
 				held !== undefined && !existsSync(held.marker.sessionEnv),
@@ -832,7 +724,6 @@ async function scenarioStandalone(ctx, files, checks, off, sync) {
 				JSON.stringify(inboxAfterNote),
 			);
 
-			// A persisted child keeps its inbox for a resume, so the note still waits after the child exits.
 			if (role.agent === "comms-standalone") {
 				checks.check(
 					`${label}: the note stays pending after the child exits`,
@@ -901,7 +792,6 @@ async function scenarioStandalone(ctx, files, checks, off, sync) {
 			);
 			const direct = toolResults(child.entries, SUBAGENT_MESSAGE)[0];
 
-			// A call inside a codemode script leaves only the script's result in the session.
 			if (direct)
 				checks.check(
 					"standalone: the session records its own receipt",
@@ -929,7 +819,6 @@ async function scenarioStandalone(ctx, files, checks, off, sync) {
 	};
 }
 
-/** A stand-in for Pi's extension API: it keeps the registered tools, so the harness can call them. */
 function fakePi() {
 	const tools = new Map();
 
@@ -957,12 +846,10 @@ async function callTool(tool, params, ctx) {
 	}
 }
 
-/** The top-level environment for in-process tools: no inherited child identity. */
 function topLevelEnv(ctx, extra = {}) {
 	return buildRootPiEnv(ctx.configDir, process.env, extra);
 }
 
-/** Run `body` with process.env replaced by `env`; the previous env comes back afterwards. */
 async function withProcessEnv(env, body) {
 	const saved = { ...process.env };
 
@@ -977,7 +864,6 @@ async function withProcessEnv(env, body) {
 	}
 }
 
-/** (d) Verifier attempts: no tool, no receiver, refused by the parent's tool, absent from subagent_status. */
 async function scenarioVerifier(ctx, files, checks) {
 	const { spawnSync } = await import("node:child_process");
 	const repo = join(files.workDir, "repo");
@@ -1008,12 +894,6 @@ async function scenarioVerifier(ctx, files, checks) {
 			"",
 		].join("\n"),
 	);
-	// The mock verifier ranks the attempts; the profile only has to load (the vf unit tests use the same pair).
-	// No provider call can happen on this path: PI_SUBAGENT_VF_MOCK_VERIFIER below is a JSON object, which the
-	// launch freezes into the run request (resolveFrozenVerifier in src/vf/run/launch.ts), and the verifier runner
-	// (src/vf/verifier/runner.py) then replaces the library's create_client with its mock for both the capability
-	// probe and the tournament and skips the credential check. The model and key here are placeholders, and the key
-	// is fake, so a real call could not authenticate either.
 	writeFileSync(
 		join(repo, ".pi", "agents", "verifiers", "default.md"),
 		"---\nmodel: deepseek/deepseek-v4-flash\nenv: |\n  DEEPSEEK_API_KEY=test-verifier-key\n---\n",
@@ -1027,10 +907,7 @@ async function scenarioVerifier(ctx, files, checks) {
 	const env = topLevelEnv(ctx, {
 		...scenarioEnv(ctx, files, false),
 		PI_SUBAGENT_WORKTREE_DIR: join(files.workDir, "worktrees"),
-		// The vf launch defaults to re-running this process's own entry point as the attempt command.
-		// Quoted for parseCommandWords (src/launch/child-command.ts), so a path with spaces stays one word.
 		PI_SUBAGENT_PI_COMMAND: `"${piBin.replaceAll(/["\\]/g, "\\$&")}"`,
-		// The attempt worktrees and the attempts' own git calls run without the user's or the system's git config.
 		...GIT_ISOLATION_ENV,
 		PI_SUBAGENT_VF_MOCK_VERIFIER: JSON.stringify({ goodMarker: "VF-GOOD", midMarker: "VF-MID" }),
 	});
@@ -1067,7 +944,6 @@ async function scenarioVerifier(ctx, files, checks) {
 			const first = await waitForHold(files.markers, VF, undefined, HOLD_WAIT_MS);
 
 			checks.check("an attempt opened hold_step", first !== undefined);
-			// The second attempt starts at about the same time; give it a short grace.
 			await waitUntil(
 				() =>
 					readAgentEvents(files.markers, VF).filter((event) => event.event === "hold-start").length >= 2
@@ -1088,8 +964,7 @@ async function scenarioVerifier(ctx, files, checks) {
 				const before = inboxState(inbox);
 				const tools = readActiveTools(files.markers, VF, marker.pid);
 
-				// Each attempt is checked on its own, one letter at a time.
-				// oxlint-disable-next-line no-await-in-loop
+				// oxlint-disable-next-line no-await-in-loop -- Each attempt is checked on its own, one letter at a time
 				const receipt = await sendLetter(
 					{ label: marker.name || "attempt", inbox },
 					parentSender(marker.parentInbox ?? "", files.workDir),
@@ -1116,7 +991,6 @@ async function scenarioVerifier(ctx, files, checks) {
 					JSON.stringify(tools?.active),
 				);
 				checks.check(`attempt ${marker.pid} has no inbox before a letter arrives`, !before.exists);
-				// ADR 0006, "Delivery by receiver state": an attempt refuses letters at intake.
 				checks.check(
 					`attempt ${marker.pid} drops the letter at intake, naming the rule`,
 					receipt.verdict === "dropped" &&
@@ -1187,7 +1061,6 @@ async function scenarioVerifier(ctx, files, checks) {
 	});
 }
 
-/** (e) Rules: message-to refuses at the sender; message-from accepts or drops at intake. */
 async function scenarioRules(ctx, files, checks) {
 	const marker = token("RULES");
 	const SENDER = "comms-rules-sender";
@@ -1296,7 +1169,6 @@ async function scenarioRules(ctx, files, checks) {
 	};
 }
 
-/** (f) Nine notes to one held child in one task: all accepted and recorded; the sender's tool refuses past four unread. */
 async function scenarioFlow(ctx, files, checks, off) {
 	const AGENT = "comms-flow";
 	const sessionFile = join(files.sessionDir, "flow-child.jsonl");
@@ -1319,10 +1191,8 @@ async function scenarioFlow(ctx, files, checks, off) {
 		const sender = parentSender(held.marker.parentInbox, files.workDir);
 
 		for (let index = 1; index <= FLOW_NOTES; index += 1) {
-			// What the sender's tool would answer before writing this note; the sender module writes it anyway.
 			refusals.push(inFlightRefusal(recipient, "child", note(""), sender.inbox) ?? null);
-			// One sender, one receiver: each note waits for its receipt before the next.
-			// oxlint-disable-next-line no-await-in-loop
+			// oxlint-disable-next-line no-await-in-loop -- One sender, one receiver: each note waits for its receipt before the next
 			const receipt = await sendLetter(recipient, sender, note(`Flow probe note #${index}. No action needed.`));
 
 			receipts.push(receipt);
@@ -1340,7 +1210,6 @@ async function scenarioFlow(ctx, files, checks, off) {
 		`code ${run.exit?.code} ${run.killedBy ?? ""}`,
 	);
 	checks.check("nine notes were sent", receipts.length === FLOW_NOTES);
-	// Unread is pending, or claimed and not yet recorded: while the child holds, every earlier note is unread.
 	checks.check(
 		"the sender's tool would send notes 1 to 4 and refuse the rest, naming the unread count",
 		refusals.length === FLOW_NOTES &&
@@ -1399,7 +1268,6 @@ async function scenarioFlow(ctx, files, checks, off) {
 	};
 }
 
-/** (g) subagent_status roster, status, steps and transcript export against a held `pi -p` child. */
 async function scenarioObserve(ctx, files, checks, off) {
 	const AGENT = "comms-observed";
 	const sessionFile = join(files.sessionDir, "observed-child.jsonl");
@@ -1420,7 +1288,6 @@ async function scenarioObserve(ctx, files, checks, off) {
 	const held = await waitForHold(files.markers, AGENT, run, HOLD_WAIT_MS);
 
 	checks.check("the child opened hold_step", held !== undefined);
-	// One state-file write interval, so the started call has landed.
 	await sleep(1200);
 	const status = fakePi();
 	const env = topLevelEnv(ctx, { ...extraEnv, PI_ARTIFACT_PROJECT_ROOT: join(ctx.tmpRoot, "artifacts") });
@@ -1609,8 +1476,7 @@ try {
 		let result = { summary: {}, sessions: {} };
 
 		try {
-			// Scenarios share one config root and run one after another.
-			// oxlint-disable-next-line no-await-in-loop
+			// oxlint-disable-next-line no-await-in-loop -- Scenarios share one config root and run one after another
 			result = await RUNNERS[scenario](ctx, files, checks, mode === "off", mode === "sync");
 		} catch (error) {
 			checks.check("scenario ran to the end", false, error instanceof Error ? error.stack : String(error));

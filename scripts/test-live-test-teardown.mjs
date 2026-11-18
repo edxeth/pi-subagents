@@ -1,22 +1,4 @@
 #!/usr/bin/env node
-/**
- * Offline regression checks for scripts/live-test-teardown.mjs. No model and
- * no Pi process: fixture processes only.
- *
- *   orphaned-descendant  A tracked owner exits on SIGTERM; its detached
- *                        descendant (own process group, no temp-root string in
- *                        its arguments) ignores SIGTERM. The teardown must
- *                        escalate it and remove the root only after it is gone.
- *   reused-pid           Simulated process table: an owned process exited and
- *                        its pid now belongs to an unrelated process (other
- *                        start time) with a child. Neither may become owned
- *                        or be selected for a signal. No process is signalled.
- *   no-process-table     Process inspection fails (PATH without ps). The
- *                        teardown must remove the credential copies, keep and
- *                        report the root, and the runner must exit non-zero.
- *
- * Usage: npm run test:live-test-teardown
- */
 
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -28,7 +10,6 @@ import { CREDENTIAL_FILES, createRootTeardown, discoverOwned, stillRunning } fro
 
 const CHILD_MODE = "--no-process-table-child";
 
-/** Upper bound for the fixture owner to report its descendant's pid. */
 const FIXTURE_START_TIMEOUT_MS = 10_000;
 
 function makeRoot() {
@@ -51,7 +32,6 @@ function isAlive(pid) {
 	}
 }
 
-/** A process that is still in the process table but not a zombie. */
 function isRunning(pid) {
 	const result = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" });
 
@@ -72,8 +52,6 @@ async function checkOrphanedDescendant() {
 		},
 	});
 
-	// The owner starts a descendant in its own process group that ignores SIGTERM, prints its pid,
-	// and exits on SIGTERM itself. Neither command line names the root.
 	const descendantScript = 'trap "" TERM; while :; do sleep 1; done';
 
 	const ownerScript = [
@@ -115,22 +93,18 @@ async function checkOrphanedDescendant() {
 	return problems;
 }
 
-/** One simulated process-table row, in the shape the teardown's ps reader produces. */
 function row(pid, ppid, pgid, start, args) {
 	return { pid, ppid, pgid, zombie: false, start, args };
 }
 
-/** Simulated PID reuse: discovery and signal selection on a fake table, so nothing is signalled. */
 function checkReusedPid() {
 	const root = "/tmp/pi-teardown-check-simulated-root";
 	const ownedStart = "Sat Oct 24 10:00:00 2026";
 	const reusedStart = "Sat Oct 24 11:00:00 2026";
 	const retained = new Map();
 
-	// First table: the owned process 4242 names the root.
 	discoverOwned(root, new Set(), retained, [row(4242, 1, 4242, ownedStart, `pi --session-dir ${root}/sessions`)]);
 
-	// Later table: 4242 belongs to an unrelated process with another start time and a child 4243.
 	const reusedTable = [
 		row(4242, 1, 4242, reusedStart, "unrelated-daemon"),
 		row(4243, 4242, 4242, reusedStart, "unrelated-worker"),
@@ -149,7 +123,6 @@ function checkReusedPid() {
 	return problems;
 }
 
-/** Child side of no-process-table: PATH has no ps, so every process inspection fails. */
 async function noProcessTableChild() {
 	const { root, configDir } = makeRoot();
 

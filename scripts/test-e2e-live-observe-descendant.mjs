@@ -1,37 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test of ticket 13 (ADR 0006, "Observation"): the top-level session
- * reads a held grandchild's status and steps by tree path, and a member that
- * is not below the observer is refused. `pi -p` processes, the tree directory
- * (`PI_SUBAGENT_TREE_DIR`) and the fixture of `live-comms-matrix-common.mjs`
- * (`hold_step`, launch facts, active tools, tool calls).
- *
- * A `pi -p` top level launches a coordinator, which first calls
- * `subagent_status` on its parent (the control: a non-descendant, refused by
- * the real tool in a real child process) and then launches one grandchild that
- * holds in `hold_step`. A `pi -p` parent sits in its sync wait and cannot
- * call a tool while its children run, so this harness stands in for the
- * top-level session, as `test-e2e-live-tree-message.mjs` does: it creates the
- * session file, registers the main extension's messaging half and the real
- * `subagent_status` tool in-process with that session's identity, runs their
- * `session_start` handlers, opens the session's inbox and tree as a first
- * launch does (which claims the session for this process), and only then
- * starts `pi -p --session <file>`. While the grandchild holds, the harness
- * calls the tool: the roster, the grandchild's status and steps by tree path,
- * and two more controls (`root`, which is the observer itself, and
- * `parent`, which the top-level session does not have).
- *
- * Off is `PI_SUBAGENT_DISABLE_OBSERVATION=1`: no `subagent_status` tool in
- * any member (the harness's registration included) and no state file beside
- * the grandchild's session.
- *
- * Usage: PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] [PI_SUBAGENT_DISABLE_OBSERVATION=1] node scripts/test-e2e-live-observe-descendant.mjs [on|off ...]
- * Without arguments one run, off when `PI_SUBAGENT_DISABLE_OBSERVATION=1` and
- * on otherwise. PI_SUBAGENT_LIVE_EVIDENCE_DIR, when set, receives per run a
- * summary.json, the session files, the fixture logs and a copy of the tree
- * directory, and a runs.json. Run it with the PI_SUBAGENT_* variables of an
- * enclosing subagent unset.
- */
 import { randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -68,16 +35,12 @@ import { sleep } from "./live-test-poll.mjs";
 
 const SUBAGENT_STATUS = "subagent_status";
 
-/** How long the run waits for the grandchild to reach its hold: two model starts and a few turns. */
 const HOLD_WAIT_MS = 5 * 60_000;
 
-/** The run limit of the top-level process. */
 const RUN_LIMIT_MS = 9 * 60_000;
 
-/** Let the grandchild's state file record the open `hold_step` (its writes are throttled to two a second). */
 const STATE_SETTLE_MS = 2000;
 
-/** ADR 0006, "Observation": a member observes only its own descendants; the refusal names that rule. */
 const DESCENDANT_RULE = /is not below you in the tree: a member observes only its own descendants/;
 
 const MODES = new Set(["on", "off"]);
@@ -86,17 +49,10 @@ const COORD = "observe-coordinator";
 
 const GRAND = "observe-grandchild";
 
-/** Every process this run started, so a failed run cannot leave one running. */
 const registry = [];
 
 const markerDirs = [];
 
-/**
- * This harness acts as the top-level session in-process, so the identity and
- * lineage variables of an enclosing subagent must not reach it. The
- * live-test switches stay; the observation switch is read before this runs
- * and set per run.
- */
 function dropInheritedIdentity(env) {
 	const keep = /^PI_SUBAGENT_(LIVE_|KEEP_E2E_TMP$|ALLOW_)/;
 
@@ -122,7 +78,6 @@ function runEnv(ctx, files, off) {
 	};
 }
 
-/** A stand-in for Pi's extension API: it keeps the registered tools and handlers, so the harness can drive them. */
 function fakePi() {
 	const tools = new Map();
 	const handlers = new Map();
@@ -138,16 +93,13 @@ function fakePi() {
 	};
 }
 
-/** Run every handler of one event in order, as Pi does. */
 async function emit(pi, event, eventCtx) {
 	for (const handler of pi.handlers.get(event.type) ?? []) {
-		// Pi runs one event's handlers in order.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- Pi runs one event's handlers in order
 		await handler(event, eventCtx);
 	}
 }
 
-/** Run `body` with process.env replaced by `env`; the previous env comes back afterwards. */
 async function withProcessEnv(env, body) {
 	const saved = { ...process.env };
 
@@ -162,17 +114,10 @@ async function withProcessEnv(env, body) {
 	}
 }
 
-/**
- * Act as the top-level session in-process, before `pi -p` opens it: the
- * session file, the main extension's messaging half (which binds the tree) and
- * the real `subagent_status` registration, their `session_start` and the
- * human's prompt, then the inbox and the tree as a first launch opens them.
- */
 async function startStandIn(ctx, files, off) {
 	const created = SessionManager.create(files.workDir, files.sessionDir);
 	const sessionFile = created.getSessionFile();
 
-	// A header-only file: Pi opens it as an existing session and appends to it.
 	writeFileSync(sessionFile, `${JSON.stringify(created.getHeader())}\n`);
 	const sessionId = created.getSessionId();
 	const env = buildRootPiEnv(ctx.configDir, process.env, runEnv(ctx, files, off));
@@ -219,7 +164,6 @@ async function callTool(tool, params, ctx) {
 	}
 }
 
-/** The observations the top-level session makes while the grandchild holds. */
 async function observeAsTopLevel(standIn, grandPath) {
 	const { env, pi, toolCtx } = standIn;
 
@@ -229,7 +173,6 @@ async function observeAsTopLevel(standIn, grandPath) {
 		if (!tool) return { tool: false, handlers: [...pi.handlers.keys()] };
 
 		await sleep(STATE_SETTLE_MS);
-		// One turn of the top-level session: the polling guard counts within it.
 		await emit(pi, { type: "agent_start" }, toolCtx);
 
 		return {
@@ -303,7 +246,6 @@ function startTopLevel(ctx, files, prompt, off, sessionFile) {
 	});
 }
 
-/** The session of the first process of an agent, with its fixture marker. */
 function childSession(files, agent) {
 	const marker = readSessionMarkers(files.markers, agent)[0];
 
@@ -509,8 +451,7 @@ try {
 		let result = { summary: {}, sessions: {}, treeDir: undefined };
 
 		try {
-			// Runs share one config root and run one after another.
-			// oxlint-disable-next-line no-await-in-loop
+			// oxlint-disable-next-line no-await-in-loop -- Runs share one config root and run one after another
 			result = await runOnce(ctx, files, checks, mode === "off");
 		} catch (error) {
 			checks.check("run went to the end", false, error instanceof Error ? error.stack : String(error));

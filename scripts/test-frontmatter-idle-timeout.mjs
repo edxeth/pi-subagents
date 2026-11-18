@@ -1,17 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test: frontmatter `idle-timeout`
- *
- * Verifies the case the field exists for: a child parked inside a blocking
- * tool call, producing nothing, with plenty of wall clock left.
- *
- * Strategy:
- *   - `fm-idle-child` has `idle-timeout: 12` and no `timeout`, and is told to
- *     run a long sleep. Its session stops growing the moment the call starts,
- *     so the idle budget must kill it even though no wall-clock budget exists.
- *   - `fm-idle-busy-child` has the same budget but keeps writing to its
- *     session in short steps, so it must survive well past 12 seconds.
- */
 
 import { existsSync, readFileSync } from "node:fs";
 import {
@@ -60,8 +47,6 @@ writeAgent(
 		async: "false",
 		spawning: "false",
 		tools: "bash",
-		// Comfortably above cold start plus one model response: the idle clock
-		// runs from launch, and only the child's own output restarts it.
 		"idle-timeout": "30",
 	},
 	[

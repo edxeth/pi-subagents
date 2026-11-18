@@ -1,34 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live TUI scenarios for ticket 03 (ADR 0006): a TUI parent messages its
- * running children with `subagent_message`. Each scenario's parent runs in a
- * shell terminal of its own tab in a test space that live-test-herdr-app.mjs
- * opens in the Herdr app; a background child runs in a hidden herdr-core
- * terminal and an interactive child in a tab of its own (README "herdr-core
- * children", placement `tab`).
- *
- * - background-note: the parent launches an async background child that parks
- *   in a fixture tool (`slow_step`). While the tool runs, the parent calls
- *   `subagent_message` with a note. The parent's receipt must be accepted and
- *   name the child's open tool; the child's session must record the envelope
- *   (matched on `details.letterId`) and its final report must follow the note;
- *   the parent must surface that report.
- * - interactive-wake: the parent launches an async interactive child that
- *   replies and then waits idle. A `note` must not wake it: no run starts in
- *   the quiet window after the note. A `request` must wake it: a run starts,
- *   and the child's answer uses both the request and the earlier note.
- *
- * The harness submits each parent step as its own prompt after the TUI has
- * started and the parent is idle, so the parent model only calls one tool per
- * step. Fixture extensions log run events (`agent_start`, `agent_settled`) for
- * the parent and the child; every verdict is read from the parent and the
- * child session JSONL plus those logs.
- *
- * Needs the running Herdr app and a model: PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1
- * PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking]. Optional arguments select
- * scenarios (default: both). PI_SUBAGENT_LIVE_EVIDENCE_DIR, when set, receives
- * the parent and child session JSONL, the event logs and a summary per scenario.
- */
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -66,21 +36,12 @@ const POLL_MS = 500;
 
 const RUN_TIMEOUT_MS = 240_000;
 
-/** How long `slow_step` keeps the background child inside a tool call: the parent's message must land while it runs. */
 const SLOW_STEP_MS = 90_000;
 
-/** How long the idle child must stay quiet after a note: a run the note started would show by then. */
 const NOTE_QUIET_WINDOW_MS = 20_000;
 
-/** Let the child's open tool age past zero seconds before the parent sends, so the receipt names a tool with an age. */
 const TOOL_AGE_BEFORE_SEND_MS = 2000;
 
-/**
- * One fixture for the parent and the child: it logs run events to
- * `$PI_SUBAGENT_LIVE_LOG_DIR/<role>-events.jsonl` (the child inherits the
- * parent's env, so the role comes from `PI_SUBAGENT_NAME`) and gives the child
- * `slow_step`, a tool that runs for `PI_SUBAGENT_LIVE_SLOW_STEP_MS`.
- */
 function writeFixture(ctx) {
 	const path = join(ctx.tmpRoot, "parent-message-fixture.ts");
 
@@ -128,7 +89,6 @@ function isIdle(events) {
 }
 
 function writeChildAgent(ctx, scenario, fixturePath) {
-	// writeAgent drops undefined keys, so a ref without a thinking level writes no thinking line.
 	const { model, thinking } = splitLiveTestModel(ctx.model);
 	const background = scenario.name === "background-note";
 
@@ -179,7 +139,6 @@ function findChild(ctx, childName) {
 	);
 }
 
-/** The child's transcript entry for one letter, matched on `details.letterId`. */
 function envelopeIndex(events, letterId) {
 	return events.findIndex(
 		(event) =>
@@ -189,7 +148,6 @@ function envelopeIndex(events, letterId) {
 	);
 }
 
-/** The parent's `subagent_message` results, oldest first. */
 function messageResults(events) {
 	return getToolResults(events, "subagent_message");
 }
@@ -201,7 +159,6 @@ function resultText(result) {
 		.join("\n");
 }
 
-/** The parent's transcript entries that carry the child's report. */
 function reportEntries(events, childName) {
 	return events.filter(
 		(event) =>
@@ -215,16 +172,11 @@ function assistantTextsAfter(events, index) {
 	return getAssistantTexts(index < 0 ? [] : events.slice(index + 1));
 }
 
-/**
- * Submit a prompt to the parent's terminal, then press Enter again every few seconds until `isSubmitted` holds: the
- * first Enter can land before the editor has taken the pasted text.
- */
 async function submitPrompt(parentTerminal, text, isSubmitted) {
 	submit(parentTerminal, text);
 	const deadline = Date.now() + 60_000;
 
-	// Sequential on purpose: each round watches one window for the prompt to land, then re-sends Enter.
-	/* oxlint-disable no-await-in-loop -- intentional sequential retry */
+	/* oxlint-disable no-await-in-loop -- Sequential on purpose: each round watches one window for the prompt to land, then re-sends Enter */
 	while (Date.now() < deadline) {
 		const settle = Date.now() + 8000;
 
@@ -249,7 +201,6 @@ async function waitFor(what, step, timeoutMs = RUN_TIMEOUT_MS) {
 	return value;
 }
 
-/** Submit one parent step once the parent is idle; resolves when its session records the prompt. */
 async function prompt(ctx, run, text) {
 	await waitFor("the parent to be idle before the next step", () =>
 		isIdle(readEvents(run.logDir, "parent")) || readEvents(run.logDir, "parent").length === 0 ? true : undefined,
@@ -259,7 +210,6 @@ async function prompt(ctx, run, text) {
 	);
 }
 
-/** Ask the parent to send one message and return its tool result once recorded. */
 async function sendThroughParent(ctx, run, kind, body) {
 	const before = messageResults(findParent(ctx, run.marker)?.events ?? []).length;
 
@@ -302,7 +252,6 @@ function expect(checks, name, ok, detail = "") {
 	console.log(`  ${ok ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`);
 }
 
-/** Box 1: a note to a background child that is running a tool. */
 async function backgroundNote(ctx, run, checks) {
 	const code = `HERON-${process.pid}`;
 
@@ -326,7 +275,6 @@ async function backgroundNote(ctx, run, checks) {
 	);
 
 	expect(checks, "parent receipt is accepted", receipt.details?.verdict === "accepted", resultText(receipt));
-	// ADR 0006, "Receipts": the state names the receiver's open tool and its age.
 	expect(
 		checks,
 		"parent receipt names the open tool and its age",
@@ -366,13 +314,11 @@ async function backgroundNote(ctx, run, checks) {
 			letterId: receipt.details?.messageId,
 			envelope,
 			childFinal,
-			// scripts/AGENTS.md: duplicate (parent did the child's work), clean_yield (child did it and the parent surfaced it).
 			outcome: parentWroteCodeFirst ? "duplicate" : report.includes(code) ? "clean_yield" : "auxiliary",
 		},
 	};
 }
 
-/** Box 2: an idle interactive child is not woken by a note and is woken by a request. */
 async function interactiveWake(ctx, run, checks) {
 	const noteCode = `OSPREY-${process.pid}`;
 	const requestCode = `PLOVER-${process.pid}`;
@@ -388,7 +334,6 @@ async function interactiveWake(ctx, run, checks) {
 
 		return ready && isIdle(readEvents(run.logDir, "child")) ? true : undefined;
 	});
-	// From here until the request, any run the child starts was started by the note.
 	const idleSince = Date.now();
 	const note = await sendThroughParent(ctx, run, "note", `Remember the code word ${noteCode}; you will need it later.`);
 
@@ -434,8 +379,6 @@ async function interactiveWake(ctx, run, checks) {
 		resultText(request),
 	);
 
-	// A manual-lifecycle interactive child has no subagent_done tool (src/tools/denied-tools.ts), so the parent gets no
-	// report until the operator closes the pane: the proof of the wake is the child's own answer after the request.
 	const child = await waitFor("the woken child to answer the request", () => {
 		const found = findChild(ctx, run.scenario.childName);
 		const at = envelopeIndex(found?.events ?? [], request.details?.messageId);
@@ -484,10 +427,6 @@ async function interactiveWake(ctx, run, checks) {
 
 const RUNNERS = { "background-note": backgroundNote, "interactive-wake": interactiveWake };
 
-/**
- * End a scenario: the operator closes the panes of the parent's interactive children, then quits the parent Pi (stopping a run first). Its `parent-close-policy: terminate` children end with
- * it; the space's cleanup removes whatever terminal is left.
- */
 async function endParent(pi) {
 	for (const address of descendantTerminals(pi.terminal)) {
 		if (isShownPane(terminalFacts(address))) closePaneOf(address);
@@ -513,7 +452,6 @@ async function runScenario(ctx, space, fixturePath, name) {
 	const scenario = {
 		name,
 		agentName: `live-message-${name}-${process.pid}`,
-		// The subagent tool caps a child name at 32 characters: "msg-note-<pid>" and "msg-wake-<pid>" stay well under it.
 		childName: `msg-${name.split("-").at(-1)}-${process.pid}`,
 		readyText: `CHILD_READY_${token}`,
 		title: `Parent message probe ${process.pid}`,
@@ -602,13 +540,11 @@ async function main() {
 	try {
 		const fixturePath = writeFixture(ctx);
 
-		// The space's cleanup kills and removes every terminal the scenarios left.
 		await withHerdrAppSpace(
 			{ script: SCRIPT_NAME, name: `pi-subagents-parent-message-${Date.now().toString(36)}`, folder: ctx.workDir, ctx },
 			async (space) => {
 				for (const name of names.length > 0 ? names : SCENARIOS) {
-					// Scenarios share one test space and one config root; they run one after another, each in its own tab.
-					// oxlint-disable-next-line no-await-in-loop
+					// oxlint-disable-next-line no-await-in-loop -- Scenarios share one test space and one config root; they run one after another, each in its own tab
 					results.push(...(await runScenario(ctx, space, fixturePath, name)));
 				}
 			},

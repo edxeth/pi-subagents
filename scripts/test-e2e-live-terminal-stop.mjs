@@ -11,7 +11,6 @@ const repoRoot = resolve(import.meta.dirname, "..");
 
 const extensionSource = join(repoRoot, "src", "index.ts");
 
-// Resolve the model before creating any temp dir so a missing ref fails cleanly.
 const LIVE_TEST_MODEL = requireLiveTestModel();
 
 const tmpRoot = mkdtempSync(join(tmpdir(), "pi-subagents-live-terminal-stop-"));

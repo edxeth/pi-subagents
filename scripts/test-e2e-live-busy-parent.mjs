@@ -1,41 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live benchmark of issue 03 (a busy parent): how long a child's question waits for its parent's answer while
- * the parent runs a long command, before and after the `background_command` tool.
- *
- * A real `pi -p` parent (the durable turn) is asked to run the project's long check
- * (`live-slow-check.fixture.mjs`, copied into the temp root) and, at the same time, to launch the background
- * agent `asker`, which asks its parent "Which label should the report use: A or B?" with `subagent_message`
- * (kind question), waits with `subagent_wait_answer` and reports the answer. The parent must answer B. The
- * prompt does not say which tool runs the command: the agent-list rule of the checkout under test decides. A
- * parent inside a long `bash` call reads the question only when the call returns, so before the tool the
- * question waits for about the fixture's remaining time; with `background_command` it should wait seconds.
- *
- * Per run it appends one JSON line to OUT (and prints it): questionToAnswerMs (from the end of the asker's
- * question call to the first sign of the answer in its session), usedBackgroundCommand, fixtureCompleted and
- * fixtureExit, the asker's answer, wallMs, the pair's classification (scripts/AGENTS.md), cost and the session
- * files. The parsing lives in live-busy-parent-measure.mjs.
- *
- * Environment:
- * - PI_SUBAGENT_LIVE_MODEL (required): provider/model[:thinking], for the parent and the asker.
- * - PI_SUBAGENT_LIVE_REPO: the checkout whose src/index.ts the parent loads (default: this checkout); point it at
- *   a checkout of the baseline commit for the "before" numbers. Its scripts/live-test-common.mjs builds the run.
- * - RUNS: runs, one after another (default 1).
- * - OUT: a JSONL file; each run appends one line, and the run's two session files are copied into
- *   `<OUT>.sessions/<run token>/`. Without OUT the line is only printed and the sessions are deleted with the
- *   temp root (PI_SUBAGENT_KEEP_E2E_TMP=1 keeps it).
- * - SLOW_CHECK_SECONDS (default 90) and SLOW_CHECK_FAIL=1 (the fixture exits 3) reach the fixture.
- *
- * The exit status is 1 when a run did not measure the scenario or the parent misreported it: no parent session, no
- * question, no answer at the asker, an answer other than B, a reply that does not answer the question, a fixture
- * that did not start and end exactly once with the expected exit status (the fixture's own record), or a parent
- * whose final line does not report that status. A parent that used bash still passes: tool adoption is a
- * measurement (usedBackgroundCommand), not a condition.
- *
- * Usage: PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] [PI_SUBAGENT_LIVE_REPO=<checkout>] [RUNS=n] [OUT=<file>]
- *   node scripts/test-e2e-live-busy-parent.mjs
- * Run it with the PI_SUBAGENT_* variables of an enclosing subagent unset.
- */
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync } from "node:fs";
@@ -60,10 +23,8 @@ const QUESTION = "Which label should the report use: A or B?";
 
 const DEFAULT_SLOW_CHECK_SECONDS = 90;
 
-/** The fixture's exit status under SLOW_CHECK_FAIL=1 (live-slow-check.fixture.mjs). */
 const FIXTURE_FAIL_EXIT_CODE = 3;
 
-/** The process-wide exit status for a signal: 128 plus SIGINT's number. */
 const SIGNAL_EXIT_CODE = 130;
 
 function wholeNumber(name, fallback, min) {
@@ -110,14 +71,12 @@ function commitOf(repo) {
 	return execFileSync("git", ["-C", repo, "rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
 }
 
-/** The parent's session: the file in the run's session dir whose prompt holds the run token. */
 function findParentSession(sessionDir, marker) {
 	if (!existsSync(sessionDir)) return undefined;
 
 	return listJsonlFiles(sessionDir).find((file) => getUserText(parseJsonl(file)).includes(marker));
 }
 
-/** Copy the run's sessions next to OUT, so the paths in its line outlive the temp root. */
 function keepSessions(out, marker, files) {
 	const dir = join(`${out}.sessions`, marker);
 	mkdirSync(dir, { recursive: true });
@@ -133,12 +92,9 @@ function keepSessions(out, marker, files) {
 	);
 }
 
-/** Stop what a run left behind: every process whose command line names the temp root (pi children, the fixture). */
 function killLeftovers(tmpRoot) {
 	const result = spawnSync("pkill", ["-KILL", "-f", tmpRoot], { stdio: "ignore" });
 
-	// 1: nothing matched, the normal case after a clean run. A missing pkill (procps) or any other failure would leave
-	// the run's pi processes running, so it fails the run.
 	if (result.status !== 0 && result.status !== 1) {
 		throw new Error(`pkill -f ${tmpRoot} failed: ${result.error?.message ?? `exit ${result.status}`}`);
 	}
@@ -164,14 +120,12 @@ const fail = process.env.SLOW_CHECK_FAIL === "1";
 
 const out = process.env.OUT ? resolve(process.env.OUT) : undefined;
 
-// That checkout's runPi loads its own src/index.ts, so the parent runs the code under test.
 const { runPi, setup, writeAgent } = await import(pathToFileURL(common).href);
 
 const commit = commitOf(repo);
 
 let active;
 
-/** End a run's processes, then its temp root with the copied config, whatever the process cleanup did. */
 function teardown(ctx) {
 	try {
 		killLeftovers(ctx.tmpRoot);
@@ -226,7 +180,6 @@ function runOnce(index) {
 				SLOW_CHECK_RECORD: fixtureRecord,
 			});
 		} catch (caught) {
-			// A non-zero exit or the run limit: the sessions still hold what happened, so measure them anyway.
 			error = String(caught?.message ?? caught).slice(0, 500);
 			stdout = String(caught?.stdout ?? "");
 		}

@@ -1,35 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test of ticket 04 (ADR 0006): a running child messages its parent.
- *
- * Scenarios (default: all of them):
- *
- * - harness-on: this script plays the parent. It launches a `pi -p` child
- *   under the child extension (`src/tools/subagent-done.ts`) with the env a
- *   background launch gives it (`getBaseSubagentEnvVars`), so
- *   `PI_SUBAGENT_PARENT_INBOX` points at an inbox this script owns and nobody
- *   reads. The child is told to send its parent a note before it finishes.
- *   Checks: the letter waits in that inbox (matched by the id the child's tool
- *   result names, with the runtime's sender identity), the child's tool result
- *   says "queued" (no receiver runs), and the child exits soon after its
- *   `session_shutdown`.
- * - harness-off: the same with `PI_SUBAGENT_DISABLE_MESSAGING=1`: the child has
- *   no `subagent_message` tool and no letter arrives.
- * - sync-on: a real `pi -p` parent under the extension launches a child
- *   synchronously (`PI_SUBAGENT_DISABLE_DURABLE_TURN=1`: since ticket 15 a
- *   print-mode parent otherwise launches async and holds its run in the
- *   durable turn, which `test-e2e-live-background-parent.mjs` covers) whose
- *   task is to message its parent mid-run and then finish. Checks from the parent's session JSONL: the
- *   envelope (relation child, the letter id from the child's tool result) is
- *   recorded after the `subagent` tool result, since the parent reads only
- *   after its sync wait (ADR 0006, delivery table). From the child's session
- *   JSONL: the receipt says the parent waits for its result.
- * - sync-off: the same parent with `PI_SUBAGENT_DISABLE_MESSAGING=1`: the child
- *   has no tool, the parent records no envelope and its inbox gets no letter.
- *
- * Usage: PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] node scripts/test-e2e-live-child-message.mjs [harness-on] [harness-off] [sync-on] [sync-off]
- * Run it with the PI_SUBAGENT_* variables of an enclosing subagent unset.
- */
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -51,7 +20,6 @@ import {
 import { LIVE_PI_RUN_TIMEOUT_MS, splitLiveTestModel } from "./live-test-config.mjs";
 import { sleep } from "./live-test-poll.mjs";
 
-/** The `pi` this script runs: PI_E2E_PI_BIN, else the `pi` on PATH. */
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
 const repoRoot = resolve(import.meta.dirname, "..");
@@ -62,7 +30,6 @@ const extensionPath = join(repoRoot, "src", "index.ts");
 
 const SCENARIOS = ["harness-on", "harness-off", "sync-on", "sync-off", "sync-narrowed"];
 
-/** How long a child may live after its `session_shutdown`; a live handle would keep a `pi -p` child running for good. */
 const EXIT_AFTER_SHUTDOWN_LIMIT_MS = 10_000;
 
 const POLL_MS = 100;
@@ -71,24 +38,18 @@ const SUBAGENT_MESSAGE_CUSTOM_TYPE = "subagent_message";
 
 const SUBAGENT_MESSAGE_TOOL = "subagent_message";
 
-/** The tools the child's task needs; `codemode` is how some configs expose bash. */
 const CHILD_TASK_TOOLS = new Set([SUBAGENT_MESSAGE_TOOL, "bash", "codemode"]);
 
-/** The receipt state for a child whose parent waits for its result (ADR 0006, "Receipts"). */
 const AWAITED_RECEIPT = "Accepted by parent (waiting for your result; your parent reads this after you finish)";
 
-/** The trust boundary line of an envelope from a child (ADR 0006, "Trust boundary"). */
 const CHILD_BOUNDARY = /verify its claims/i;
 
 const CHILD_AGENT = "messenger";
 
-/** The launch handle; the `subagent` tool requires lower-kebab names of 2 to 4 words. */
 const CHILD_NAME = "probe-messenger";
 
-/** Every process this script started, so a failed scenario cannot leave one running. */
 const startedRuns = [];
 
-/** Marks the child's session shutdown, so the exit check can measure the time to exit after it. */
 const SHUTDOWN_FIXTURE = `import { writeFileSync } from "node:fs";
 
 export default function (pi) {
@@ -114,7 +75,6 @@ function childTask(code) {
 	].join("\n");
 }
 
-/** One scenario's checks; a failed check fails the script, and every check is printed as evidence. */
 function createChecks(scenario) {
 	const results = [];
 
@@ -148,7 +108,6 @@ function readMarker(path) {
 	return existsSync(path) ? Number(readFileSync(path, "utf8")) : undefined;
 }
 
-/** Wait for an exit: killed after the run limit, or once the process outlives its shutdown marker by the exit limit. */
 async function waitForExit(run, shutdownMarker) {
 	const runDeadline = run.startedAt + LIVE_PI_RUN_TIMEOUT_MS;
 
@@ -162,8 +121,7 @@ async function waitForExit(run, shutdownMarker) {
 			break;
 		}
 
-		// Polling is sequential by nature.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature
 		await sleep(POLL_MS);
 	}
 
@@ -171,13 +129,11 @@ async function waitForExit(run, shutdownMarker) {
 }
 
 function messageParts(message) {
-	// A user message may hold its text as a plain string.
 	return Array.isArray(message.content)
 		? message.content
 		: [{ type: "text", text: readJsonString(message.content) ?? "" }];
 }
 
-/** A compact line per session entry, so the evidence shows where each message landed. */
 function timeline(entries) {
 	return entries.map((entry, index) => {
 		if (entry.type === "message") {
@@ -230,7 +186,6 @@ function envelopeEntries(entries) {
 	);
 }
 
-/** The letter id a receipt text names ("Message id: m-…"), or undefined. */
 function receiptLetterId(text) {
 	return /Message id: (m-[0-9a-f]{8})/.exec(text ?? "")?.[1];
 }
@@ -250,7 +205,6 @@ function lastAssistantText(entries) {
 		: "";
 }
 
-/** `duplicate`, `auxiliary` or `clean_yield` (scripts/AGENTS.md; reference: classifyOutcome in test-e2e-live-builtin-tools.mjs). */
 function classifyOutcome(parentEntries, childEntries) {
 	const parentTools = toolCallNames(parentEntries).filter((name) => name !== "subagent");
 
@@ -296,7 +250,6 @@ function checkChildExit(checks, run, shutdownMarker) {
 	checks.check("child exit code is 0", run.exit?.code === 0, `code ${run.exit?.code}`);
 }
 
-/** The harness plays the parent: the child gets the launch env and an inbox nobody reads. */
 async function scenarioHarness(ctx, files, checks, off) {
 	const code = token("HERON");
 	const task = childTask(code);
@@ -362,7 +315,6 @@ async function scenarioHarness(ctx, files, checks, off) {
 		const letter = letters.find((candidate) => candidate.id === letterId);
 
 		checks.check("child called subagent_message", toolCallNames(entries).includes(SUBAGENT_MESSAGE_TOOL));
-		// Nobody reads the harness inbox, so no receipt comes back (ADR 0006, "Receipts").
 		checks.check(
 			"receipt is queued for the parent and names the letter id",
 			/^Queued for parent: no receipt yet\. Message id: m-[0-9a-f]{8}\.$/.test(receipt ?? ""),
@@ -374,7 +326,6 @@ async function scenarioHarness(ctx, files, checks, off) {
 			"letter kind is note and its body carries the code",
 			letter?.kind === "note" && letter.body.includes(code),
 		);
-		// The runtime writes the sender identity; the model never chooses it.
 		checks.check(
 			"letter sender is the child's own inbox, name and agent",
 			letter?.from?.inbox === inboxPathForSession(files.childSession) &&
@@ -403,10 +354,6 @@ function findParentSession(sessionDir, code) {
 	return { file: undefined, entries: [] };
 }
 
-/**
- * A real `pi -p` parent launches the child and sits in the sync wait while the child messages it.
- * `tools` narrows the non-spawning child's tools, which must still carry `subagent_message` (ticket 04).
- */
 async function scenarioSync(ctx, files, checks, off, tools) {
 	const code = token("OSPREY");
 
@@ -436,7 +383,6 @@ async function scenarioSync(ctx, files, checks, off, tools) {
 			cwd: files.workDir,
 			env: buildRootPiEnv(ctx.configDir, process.env, {
 				PI_SUBAGENT_DISABLE_MESSAGING: off ? "1" : "",
-				// The sync wait this scenario checks; the durable turn would launch the child async.
 				PI_SUBAGENT_DISABLE_DURABLE_TURN: "1",
 				PI_ARTIFACT_PROJECT_ROOT: join(ctx.tmpRoot, "artifacts"),
 			}),
@@ -474,7 +420,6 @@ async function scenarioSync(ctx, files, checks, off, tools) {
 
 		const envelope = parent.entries[at];
 
-		// A model may retry a refused launch; the wait that ended is the last `subagent` result.
 		const resultAt = parent.entries.findLastIndex(
 			(entry) => entry.message?.role === "toolResult" && entry.message.toolName === "subagent",
 		);
@@ -559,8 +504,7 @@ try {
 		const checks = createChecks(scenario);
 		const startedAt = Date.now();
 
-		// Scenarios share one config root and run one after another.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- Scenarios share one config root and run one after another
 		await RUNNERS[scenario](ctx, files, checks);
 		console.log(`  scenario took ${Math.round((Date.now() - startedAt) / 1000)} s`);
 		results.push(...checks.results);

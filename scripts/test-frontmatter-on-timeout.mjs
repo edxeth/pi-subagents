@@ -1,17 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test: frontmatter `on-timeout`
- *
- * Verifies both policies for a session whose child was killed on a budget.
- *
- * Strategy:
- *   - `fm-block-child` sets `on-timeout: block-resume`. After the kill the
- *     parent must be told the resume is refused, and the resume command must
- *     not appear in model-visible text, so the parent has no path to it.
- *   - `fm-report-child` takes the default policy. After the kill the parent is
- *     asked to resume it, and the resumed run must inherit the same budget and
- *     be killed again rather than run unbounded.
- */
 
 import { existsSync, readFileSync } from "node:fs";
 import {
@@ -140,8 +127,6 @@ try {
 		throw new Error("The default policy must point the parent at subagent_resume.");
 	}
 
-	// A raw pi run is not a tracked child and carries no budget, so that command
-	// must never appear on a timed-out result.
 	if (reportedText.includes("Resume: pi --session")) {
 		throw new Error("A timed-out result must not advertise an unbounded raw resume.");
 	}

@@ -1,16 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test: frontmatter `cwd` param
- *
- * Verifies that `cwd: <path>` in the agent frontmatter makes the child
- * start in the correct working directory.
- *
- * Strategy:
- *   - Write a child agent with `cwd` pointing to a dedicated work dir
- *   - The child runs `pwd` via bash and writes the result to a marker file
- *   - The child also writes a marker file in its CWD
- *   - Parent validates the marker appeared in the expected dir
- */
 
 import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
@@ -31,22 +19,18 @@ const testLabel = "cwd";
 
 const ctx = setup(testLabel);
 
-// Create the target cwd directory with a unique marker
 const workDir = join(ctx.tmpRoot, "target-cwd");
 
 mkdirSync(workDir, { recursive: true });
 
 const markerFile = join(workDir, "fm-cwd-marker.txt");
 
-// Outside the child's cwd, so only the reported `pwd` output can show where it started.
 const pwdResultFile = join(ctx.tmpRoot, "fm-cwd-pwd-result.txt");
 
-// Write a snapshot extension
 const extFile = join(ctx.extensionsDir, "cwd-snapshot.ts");
 
 writeSnapshotExtension(extFile, ctx.snapshotsDir);
 
-// Write the child agent with cwd frontmatter
 writeAgent(
 	ctx.agentsDir,
 	"fm-cwd-child",
@@ -97,7 +81,6 @@ try {
 		throw new Error(`Expected completed status, got ${details.status ?? "missing"}.`);
 	}
 
-	// `blocking` is no longer written to result details; `async: false` replaced it.
 	if (details.async !== false) {
 		throw new Error(`Expected async false, got ${details.async ?? "missing"}.`);
 	}
@@ -106,7 +89,6 @@ try {
 		throw new Error("Missing child sessionFile.");
 	}
 
-	// Verify child completed its task
 	const childEvents = parseJsonl(details.sessionFile);
 	const childTexts = getAssistantTexts(childEvents);
 
@@ -114,7 +96,6 @@ try {
 		throw new Error(`Child did not produce FM_CWD_OK. Texts: ${JSON.stringify(childTexts)}`);
 	}
 
-	// Verify the marker file appears in the expected cwd dir
 	if (!existsSync(markerFile)) {
 		throw new Error(
 			`Expected marker file at ${markerFile} but it was not found. Child likely did not start in the correct cwd.`,
@@ -127,7 +108,6 @@ try {
 		throw new Error(`Marker file content mismatch. Expected "fm-cwd-ok", got "${markerContent}".`);
 	}
 
-	// The child's own `pwd` must name the configured cwd.
 	if (!existsSync(pwdResultFile)) {
 		throw new Error(`Expected the child's pwd output at ${pwdResultFile} but it was not found.`);
 	}
@@ -139,13 +119,9 @@ try {
 		throw new Error(`Child pwd was "${pwdResult}", expected "${resolvedWorkDir}".`);
 	}
 
-	// Verify child session header mentions the cwd
 	const childHeader = getSessionHeader(childEvents);
 
 	if (childHeader?.cwd && childHeader.cwd !== workDir) {
-		// Session header cwd might be the agent config base, not the effective cwd.
-		// The effective cwd is set via `cd` in the interactive path or `cwd` in spawn.
-		// We already verified via file marker, so this is informational.
 		console.log(`child session cwd field: "${childHeader.cwd}" (effective cwd was verified via file marker)`);
 	}
 
@@ -155,7 +131,6 @@ try {
 	ctx.cleanup();
 }
 
-// Exit with proper code for automated runners
 if (!verified) process.exit(1);
 
 function findSessionWithMarker(sessionDir, marker) {

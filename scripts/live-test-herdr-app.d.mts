@@ -1,8 +1,3 @@
-/**
- * Types of the live-test-herdr-app.mjs exports that TypeScript tests import (src/session/test/live-test-guard.test.ts). The module's
- * comments document every export; add a declaration here when a test imports another one.
- */
-
 export interface LiveRunContext {
 	tmpRoot: string;
 	configDir: string;

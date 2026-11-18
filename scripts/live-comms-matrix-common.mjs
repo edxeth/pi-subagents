@@ -1,25 +1,3 @@
-/**
- * Building blocks for the tree-messaging validation matrix
- * (test-e2e-live-comms-matrix.mjs and test-live-herdr-comms-matrix.mjs).
- *
- * - A fixture extension every child loads: a `hold_step` tool that keeps the
- *   child inside a tool call until the harness releases it (ended early by the
- *   tool's abort signal, and by a hold limit so a stuck scenario still ends),
- *   and logs, per child process, the launch facts (session file, parent inbox,
- *   rules), the active tools at the first turn, every `subagent_message`
- *   envelope that reaches the model's context (by letter id), every
- *   `subagent_message` tool result, every tool call (nested calls inside a
- *   codemode script included), and the session shutdown. The context log
- *   is the only record of what a `no-session` child saw: it writes no transcript.
- *   On request (`holdReload`) the fixture holds the reload shutdown of a
- *   `/reload` until the harness releases it. Pi loads `-e` extensions first
- *   (the child extension), then the config root's `extensions/` folder (this
- *   fixture), and awaits each handler in that order; so during the hold the
- *   old runtime's inbox receiver has stopped and the new one has not started.
- * - Process, marker, session-JSONL and evidence helpers. Every verdict is
- *   read from structured fields: letter ids, custom message types, tool names,
- *   receipt verdicts. Model-written text is kept as evidence only.
- */
 import { spawn } from "node:child_process";
 import {
 	copyFileSync,
@@ -48,29 +26,17 @@ export const SUBAGENT_MESSAGE = "subagent_message";
 
 export const EVIDENCE_ENV = "PI_SUBAGENT_LIVE_EVIDENCE_DIR";
 
-/** The receipt of a child whose parent waits for its result (ADR 0006, "Receipts"). */
 export const AWAITED_RECEIPT_PREFIX =
 	"Accepted by parent (waiting for your result; your parent reads this after you finish)";
 
-/** How long a held child may stay in `hold_step` when the harness never releases it. */
 const HOLD_LIMIT_MS = 150_000;
 
-/** How long a requested reload hold keeps the reload waiting when the harness never releases it. */
 const RELOAD_HOLD_LIMIT_MS = 15_000;
 
 const POLL_MS = 200;
 
-/** Tools that coordinate rather than do the delegated work; a parent that calls them did not duplicate a child. */
 const COORDINATION_TOOLS = new Set(["subagent", "subagent_resume", SUBAGENT_MESSAGE, "subagent_status"]);
 
-/**
- * The fixture extension. Files are keyed by the child's agent and pid, so the
- * harness finds a child by the agent file it was launched from, whatever
- * handle the model gave it. A child is released by `<agent>.release` or by
- * `release-all` in the markers folder; both stay, so a later hold of the same
- * agent returns at once. `<agent>.release-<n>` releases only the n-th hold of
- * each process of that agent (counted from 1), for a task with several holds.
- */
 const FIXTURE_SOURCE = `import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -188,13 +154,6 @@ export default function (pi) {
 }
 `;
 
-/**
- * Prepare a config root from `setup()`: this checkout linked as
- * `extensions/pi-subagents` (a child gets the spawning tools only from there,
- * scripts/AGENTS.md) and the fixture beside it, so every child the extension
- * launches loads both. Returns the fixture path for children the harness
- * launches itself with `--no-extensions -e`.
- */
 export function prepareMatrixRoot(ctx) {
 	symlinkSync(repoRoot, join(ctx.extensionsDir, "pi-subagents"), "dir");
 	const fixture = join(ctx.extensionsDir, "comms-matrix-fixture.ts");
@@ -203,14 +162,12 @@ export function prepareMatrixRoot(ctx) {
 	return fixture;
 }
 
-/** Frontmatter for a background test agent on the live model. */
 export function agentFrontmatter(ctx, name, description, extra = {}) {
 	const { model, thinking } = splitLiveTestModel(ctx.model);
 
 	return { name, description, model, thinking, mode: "background", "auto-exit": "true", ...extra };
 }
 
-/** Start a process in its own process group; every run is remembered so cleanup can kill what is left. */
 export function startProcess(registry, command, args, options) {
 	const child = spawn(command, args, { ...options, detached: true, stdio: ["ignore", "pipe", "pipe"] });
 	const run = { child, stdout: "", stderr: "", exit: undefined, startedAt: Date.now(), killedBy: undefined };
@@ -238,7 +195,6 @@ function killGroup(pid) {
 	}
 }
 
-/** Wait for a process to exit; its whole group is killed once `limitMs` has passed. */
 export async function waitForExit(run, limitMs = LIVE_PI_RUN_TIMEOUT_MS) {
 	const deadline = run.startedAt + limitMs;
 
@@ -249,15 +205,13 @@ export async function waitForExit(run, limitMs = LIVE_PI_RUN_TIMEOUT_MS) {
 			break;
 		}
 
-		// Polling is sequential by nature.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature
 		await sleep(POLL_MS);
 	}
 
 	return run.exited;
 }
 
-/** Kill every started process group still running, and every child process the fixture recorded. */
 export function killLeftovers(registry, markerDirs) {
 	for (const run of registry) if (!run.exit) killGroup(run.child.pid);
 
@@ -278,19 +232,16 @@ function markerFiles(dir, suffix) {
 	return existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith(suffix)) : [];
 }
 
-/** Every child process the fixture saw start in this markers folder. */
 function readAllSessionMarkers(dir) {
 	return markerFiles(dir, ".session.json").map((name) => readJsonFile(join(dir, name)));
 }
 
-/** The session markers of one agent, oldest process first. */
 export function readSessionMarkers(dir, agent) {
 	return readAllSessionMarkers(dir)
 		.filter((marker) => marker.agent === agent)
 		.toSorted((a, b) => a.pid - b.pid);
 }
 
-/** The fixture events of one agent (every process of it), in time order. */
 export function readAgentEvents(dir, agent) {
 	return markerFiles(dir, ".events.jsonl")
 		.filter((name) => name.startsWith(`${agent}.`))
@@ -300,7 +251,6 @@ export function readAgentEvents(dir, agent) {
 		.toSorted((a, b) => a.at - b.at);
 }
 
-/** The tools one agent's process (the given pid, or its first) had active at its first turn, or undefined. */
 export function readActiveTools(dir, agent, pid) {
 	const prefix = pid === undefined ? `${agent}.` : `${agent}.${pid}.`;
 	const name = markerFiles(dir, ".tools.json").find((file) => file.startsWith(prefix));
@@ -308,7 +258,6 @@ export function readActiveTools(dir, agent, pid) {
 	return name ? readJsonFile(join(dir, name)) : undefined;
 }
 
-/** Wait until `step` returns a value, the process `run` exits, or the time is up. */
 export async function waitUntil(step, run, timeoutMs) {
 	const deadline = Date.now() + timeoutMs;
 
@@ -318,15 +267,13 @@ export async function waitUntil(step, run, timeoutMs) {
 		if (value !== undefined) return value;
 
 		if (run?.exit) return step();
-		// Polling is sequential by nature.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature
 		await sleep(POLL_MS);
 	}
 
 	return undefined;
 }
 
-/** Wait for one agent's first `hold_step`; returns its session marker and the hold event. */
 export async function waitForHold(dir, agent, run, timeoutMs) {
 	return waitUntil(
 		() => {
@@ -344,12 +291,10 @@ export function releaseAgent(dir, agent) {
 	writeFileSync(join(dir, `${agent}.release`), String(Date.now()));
 }
 
-/** Release only the n-th `hold_step` (from 1) of each process of one agent. */
 export function releaseHold(dir, agent, index) {
 	writeFileSync(join(dir, `${agent}.release-${index}`), String(Date.now()));
 }
 
-/** Ask the fixture to hold the next `/reload` of an agent, after its old runtime shut down, until `releaseReload`. */
 export function holdReload(dir, agent) {
 	writeFileSync(join(dir, `${agent}.hold-reload`), String(Date.now()));
 }
@@ -362,7 +307,6 @@ export function releaseAll(dir) {
 	writeFileSync(join(dir, "release-all"), String(Date.now()));
 }
 
-/** The sender identity a parent's runtime writes; the harness uses the parent inbox its child recorded. */
 export function parentSender(parentInbox, cwd) {
 	return { inbox: parentInbox, name: "root", agent: "", cwd };
 }
@@ -372,11 +316,9 @@ export function note(body) {
 }
 
 function showDetail(detail) {
-	// String(x) === x holds exactly for primitive strings.
 	return String(detail) === detail ? detail : JSON.stringify(detail);
 }
 
-/** One scenario's checks: every check is printed and kept for the summary. */
 export function createChecks(label) {
 	const results = [];
 
@@ -394,13 +336,11 @@ export function createChecks(label) {
 }
 
 function messageParts(message) {
-	// A user message may hold its text as a plain string.
 	return Array.isArray(message?.content)
 		? message.content
 		: [{ type: "text", text: readJsonString(message?.content) ?? "" }];
 }
 
-/** A compact line per session entry, so the evidence shows where each message landed. */
 export function timeline(entries) {
 	return entries.map((entry, index) => {
 		if (entry.type === "message") {
@@ -438,7 +378,6 @@ export function toolCallNames(entries) {
 	return toolCalls(entries).map((call) => call.name);
 }
 
-/** The tool result entries of one tool, with their index in the session. */
 export function toolResults(entries, toolName) {
 	return entries
 		.map((entry, index) => ({ entry, index }))
@@ -459,7 +398,6 @@ export function envelopeEntries(entries) {
 	return entries.filter((entry) => entry.type === "custom_message" && entry.customType === SUBAGENT_MESSAGE);
 }
 
-/** The index of the envelope whose `details.letterId` is this letter id, or -1. */
 export function envelopeIndex(entries, letterId) {
 	return entries.findIndex(
 		(entry) =>
@@ -482,7 +420,6 @@ export function lastAssistantText(entries) {
 	return last ? resultText(last.message) : "";
 }
 
-/** The calls of `toolName` per assistant message that made more than one: the batches. */
 export function batchedCalls(entries, toolName) {
 	return entries
 		.filter((entry) => entry.type === "message" && entry.message?.role === "assistant")
@@ -490,7 +427,6 @@ export function batchedCalls(entries, toolName) {
 		.filter((calls) => calls.length > 1);
 }
 
-/** The `subagent` result details of every child a session launched, batched or not. */
 export function launchedChildren(entries) {
 	return toolResults(entries, "subagent").flatMap(({ entry }) => {
 		const details = entry.message.details ?? {};
@@ -499,13 +435,6 @@ export function launchedChildren(entries) {
 	});
 }
 
-/**
- * `duplicate` (the parent did the child's work), `auxiliary` (the child worked
- * outside its scenario) or `clean_yield`, per scripts/AGENTS.md; the reference
- * is classifyOutcome in test-e2e-live-builtin-tools.mjs. Coordination tools
- * (launch, wait, message, status) are not the child's work. `childTools` comes
- * from `childToolNames`, so a call made through codemode counts as itself.
- */
 export function classifyPair(parentEntries, childTools, allowedChildTools) {
 	const parentTools = toolCallNames(parentEntries).filter((name) => !COORDINATION_TOOLS.has(name));
 
@@ -517,18 +446,12 @@ export function classifyPair(parentEntries, childTools, allowedChildTools) {
 	return { kind: "clean_yield", detail: "" };
 }
 
-/** Classify a child whose parent is the harness: only the child side can be checked. */
 export function classifyHarnessChild(childTools, allowedChildTools) {
 	const outcome = classifyPair([], childTools, allowedChildTools);
 
 	return { ...outcome, detail: [outcome.detail, "parent is the harness"].filter(Boolean).join("; ") };
 }
 
-/**
- * The tools one agent's processes called, from the fixture log: a call nested
- * inside a codemode script counts as its own tool, and a codemode call counts
- * only when it ran no tool (a script that did work by itself).
- */
 export function childToolNames(dir, agent) {
 	const starts = readAgentEvents(dir, agent).filter((event) => event.event === "tool-start");
 	const parents = new Set(starts.map((event) => event.parentToolCallId).filter(Boolean));
@@ -538,11 +461,6 @@ export function childToolNames(dir, agent) {
 		.map((event) => event.tool);
 }
 
-/**
- * Whether the receipt of a note to a held child names the open outer tool with
- * an age: `hold_step`, or the codemode script that called it (ADR 0006: nested
- * calls are part of the outer call). A nested call id is `<parent id>/<n>`.
- */
 export function namesHoldingTool(receiptText, label, hold) {
 	const outer = hold?.toolCallId?.includes("/") ? "codemode" : "hold_step";
 	const prefix = `Accepted by ${label} (running ${outer} for `;
@@ -550,7 +468,6 @@ export function namesHoldingTool(receiptText, label, hold) {
 	return receiptText?.startsWith(prefix) === true && /^\d+s\)/.test(receiptText.slice(prefix.length));
 }
 
-/** The index of the tool result that ended the hold (`hold_step`'s own, or the codemode result around it). */
 export function holdResultIndex(entries, dir, agent) {
 	const end = readAgentEvents(dir, agent).find((event) => event.event === "hold-end");
 
@@ -559,7 +476,6 @@ export function holdResultIndex(entries, dir, agent) {
 		: entries.findIndex((entry) => entry.message?.role === "toolResult" && Date.parse(entry.timestamp) >= end.at);
 }
 
-/** The top-level session: the session file whose first prompt carries `token` and that is no child's. */
 export function findTopSession(files, token, childFiles) {
 	const children = new Set(childFiles.filter(Boolean).map((file) => resolve(file)));
 
@@ -578,12 +494,10 @@ function letterFiles(folder) {
 	return existsSync(folder) ? readdirSync(folder).filter((name) => name.endsWith(".json")) : [];
 }
 
-/** An inbox folder: whether it exists, its pending letter files, its claimed letter files. */
 export function inboxState(inbox) {
 	return { exists: existsSync(inbox), pending: letterFiles(inbox), claimed: letterFiles(join(inbox, "claimed")) };
 }
 
-/** Copy a scenario's evidence into `$PI_SUBAGENT_LIVE_EVIDENCE_DIR/<label>/`: sessions, fixture markers, summary. */
 export function saveEvidence(label, summary, sessions, markersDir) {
 	const root = process.env[EVIDENCE_ENV];
 

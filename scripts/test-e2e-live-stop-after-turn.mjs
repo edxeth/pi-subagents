@@ -13,7 +13,6 @@ const repoRoot = resolve(import.meta.dirname, "..");
 
 const extensionSource = join(repoRoot, "src", "index.ts");
 
-// Resolve the model before creating any temp dir so a missing ref fails cleanly.
 const LIVE_TEST_MODEL = requireLiveTestModel();
 
 const tmpRoot = mkdtempSync(join(tmpdir(), "pi-subagents-live-stop-after-turn-"));
@@ -26,7 +25,6 @@ const agentsDir = join(workDir, ".pi", "agents");
 
 const optOutSingleSessionDir = join(tmpRoot, "opt-out-single-sessions");
 
-// Always source from the real user config.
 const sourceConfigDir = liveCredentialSourceDir();
 
 const keepTmp = process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1";

@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-// Enforce the AGENTS.md file-size contract:
-//   src/**/*.{ts,tsx,js,jsx}  <= 600 lines, except tests
-//   test/**/*.{ts,tsx,js,jsx} and src/**/test/** <= 1000 lines (hard ceiling)
-// Run from anywhere; paths resolve from the repo root (parent of this file).
-// Exits 1 with a per-file report on the first violation, 0 when all are within limits.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";

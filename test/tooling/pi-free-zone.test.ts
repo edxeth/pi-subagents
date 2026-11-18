@@ -94,7 +94,7 @@ function zoneLintCodes(files: Record<string, string>) {
 		jsPlugins: oxlintConfig.jsPlugins
 			.filter((plugin) => plugin.name === "pi-free")
 			.map((plugin) => ({ name: plugin.name, specifier: join(REPO_ROOT, plugin.specifier) })),
-		overrides: oxlintConfig.overrides,
+		overrides: oxlintConfig.overrides.filter((override) => "pi-free/no-unseen-load" in override.rules),
 	};
 
 	writeFiles(root, { ".oxlintrc.json": JSON.stringify(config), ...files });

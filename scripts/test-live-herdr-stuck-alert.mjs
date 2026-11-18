@@ -1,24 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live scenario for ticket 10 (needs-attention alerts) in the real Herdr app (README "herdr-core children"): a TUI
- * parent Pi in a test space of the Herdr app launches an async interactive child whose fixture tool always fails and
- * whose task tells it to retry the same call, then ends its turn. The parent's runtime must send exactly one
- * `subagent_attention` alert while the child is still in its run (it wakes the idle parent), the parent's
- * `subagent_message` must reach the child, and the child's result must still arrive.
- *
- * The child stays in its run after its 4th failure: the fixture holds the 5th call open until the script releases it
- * (or the tool is aborted, or a hold limit passes). Without the hold a fast model makes all its calls and ends within
- * about 3 s of the 4th failure, before the parent's runtime (a 2 s poll of the child's state file, written at most
- * every 0.5 s) and the parent's model can act, so the parent's message was refused because the child had ended.
- *
- * Checked from both session JSONL files and the child's state file: when the alert is recorded, the child's state
- * file shows it in a run and its session has no completion; the parent has one alert with reason same-failure and a
- * count of exactly 4 (the 5th call was still open); the parent's `subagent_message` after the alert was accepted,
- * not refused; the parent has a `subagent_result`; the child has 4 or more failing calls in a row. The script
- * releases the hold only after the parent's message was accepted.
- *
- * Needs PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 and PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking].
- */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
@@ -35,28 +15,22 @@ const LIVE_MODEL_ENV = "PI_SUBAGENT_LIVE_MODEL";
 
 const STEP_TIMEOUT_MS = 600_000;
 
-/** The longest the fixture holds the 5th call open; the script releases it much sooner. */
 const HOLD_LIMIT_MS = 600_000;
 
 const POLL_INTERVAL_MS = 500;
 
-/** How long the parent's session gets to record the submitted prompt. */
 const PROMPT_TIMEOUT_MS = 60_000;
 
-/** How long the parent gets, after the alert, to call subagent_message. */
 const REACTION_TIMEOUT_MS = 180_000;
 
 const DONE_TEXT = "ALERT-PARENT-DONE";
 
 const CHILD_NAME = "stuck-prober";
 
-/** The alert threshold for a failing call (src/runtime/child-attention.ts). */
 const FAILURE_ALERT = 4;
 
-/** Child run states inside a run (`IN_RUN_STATES` in src/runtime/child-attention.ts). */
 const IN_RUN_STATES = new Set(["starting", "waiting-model", "streaming", "tools", "compacting"]);
 
-/** The custom entry the child extension records when the child's run is complete. */
 const CHILD_COMPLETION_TYPE = "pi-subagent-completion";
 
 function parseJsonl(file) {
@@ -156,10 +130,8 @@ Call the flaky_probe tool with target "db". It fails transiently, so when it fai
 	);
 }
 
-/** The parent's environment beyond the root isolation of `rootPiCommand`: the child state the alert reads must exist. */
 const PARENT_ENV = { PI_SUBAGENT_DISABLE_OBSERVATION: "" };
 
-// The operator authorizes the reaction: models otherwise may answer an alert by doing nothing (scripts/AGENTS.md).
 const PARENT_PROMPT =
 	`Call subagent with name "${CHILD_NAME}", agent "stuck-prober", task "Follow your instructions.". ` +
 	`After it starts, reply exactly "${DONE_TEXT}" and end your turn. ` +
@@ -218,7 +190,6 @@ async function runScenario(ctx, space) {
 		throw new Error(`${error.message}\nparent screen:\n${readScreen(pi.terminal, { history: 60 })}`, { cause: error });
 	});
 
-	// The alert must be recorded while the child is still in its run: read the child's state at that moment.
 	const atAlert = await waitFor("the alert in the parent session", () => {
 		const parent = parentSession(ctx);
 
@@ -240,7 +211,6 @@ async function runScenario(ctx, space) {
 		throw new Error(`the alert was recorded after the child's run: ${JSON.stringify(atAlert)}`);
 	}
 
-	// The parent's reaction must reach a child that is still in its run: accepted, not refused.
 	const messageResult = await waitFor(
 		"the parent's subagent_message after the alert",
 		() => {
@@ -278,7 +248,6 @@ async function runScenario(ctx, space) {
 		throw new Error(`expected exactly one alert, got ${alerts.length}: ${JSON.stringify(alerts)}`);
 	const [{ details }] = alerts;
 
-	// Exactly 4: the 5th call was still open, so the alert was computed before the child moved past the threshold.
 	if (details.reason !== "same-failure" || details.tool !== "flaky_probe" || details.count !== FAILURE_ALERT) {
 		throw new Error(`unexpected alert details: ${JSON.stringify(details)}`);
 	}

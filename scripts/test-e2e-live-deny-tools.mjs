@@ -22,7 +22,6 @@ const repoRoot = resolve(import.meta.dirname, "..");
 
 const extensionSource = join(repoRoot, "src", "index.ts");
 
-// Resolve the model before creating any temp dir so a missing ref fails cleanly.
 const LIVE_TEST_MODEL = requireLiveTestModel();
 
 const tmpRoot = mkdtempSync(join(tmpdir(), "pi-subagents-live-deny-"));
@@ -37,7 +36,6 @@ const globalExtensionsDir = join(configDir, "extensions");
 
 const extensionFile = join(globalExtensionsDir, "live-e2e-deny-tools.ts");
 
-// Always source from the real user config.
 const sourceConfigDir = liveCredentialSourceDir();
 
 const keepTmp = process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1";
@@ -183,9 +181,6 @@ try {
 			stdio: ["ignore", "pipe", "pipe"],
 			timeout: LIVE_PI_RUN_TIMEOUT_MS,
 			killSignal: "SIGKILL",
-			// Root-caller hygiene: inherited spawn-grant and lineage variables are
-			// stripped (not blanked) so this root session cannot inherit a
-			// subagent's deny-all grant or parent linkage.
 			env: buildRootPiEnv(configDir, process.env, {
 				PI_E2E_DENY_TOOLS_OUT: outputFile,
 				PI_SUBAGENT_PI_COMMAND: piBin,

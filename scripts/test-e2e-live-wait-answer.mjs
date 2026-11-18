@@ -1,32 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test of ticket 14 (ADR 0006, "Questions"): a background `pi -p` child
- * asks its parent a question and waits for the answer with
- * `subagent_wait_answer`.
- *
- * The child is a real `pi -p` run under this checkout's child extension
- * (`src/tools/subagent-done.ts`) with a real model; this script acts as its
- * parent: it accepts the question in the parent's inbox (as a live parent's
- * receiver does) and, in "reply", writes the reply letter into the child's
- * inbox. Scenarios (default: all):
- *
- * - reply: the answer arrives after a delay; the child continues and ends with
- *   a report that names the code word; sidecar `done`.
- * - deadline: no answer; `reply-deadline` 20 s ends the run as "needs input"
- *   with the question (sidecar `ping`, exit 0), never as a timeout.
- * - sigterm: SIGTERM during the wait; the process exits promptly (143).
- * - off: `PI_SUBAGENT_DISABLE_MESSAGING=1`: the child has neither tool, cannot
- *   ask, and ends with its report.
- * - idle: `idle-timeout` 20 s under this checkout's real background watcher,
- *   which this script runs on the child; the answer comes after the idle budget
- *   has passed. The child declares its wait (`<session>.wait`), the watcher
- *   counts the wait as progress and sends no signal, and the child ends with the
- *   code word (README "Waiting for the answer"). Run from a checkout before the
- *   declared wait, the watcher stops the child as an idle-timeout.
- *
- * Usage: PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] node scripts/test-e2e-live-wait-answer.mjs [reply] [deadline] [sigterm] [off] [idle]
- * Run it with the PI_SUBAGENT_* variables of an enclosing subagent unset.
- */
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -46,7 +18,6 @@ import { buildRootPiEnv, parseJsonl, setup } from "./live-test-common.mjs";
 import { LIVE_PI_RUN_TIMEOUT_MS } from "./live-test-config.mjs";
 import { sleep } from "./live-test-poll.mjs";
 
-/** The `pi` this script runs: PI_E2E_PI_BIN, else the `pi` on PATH. */
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
 const repoRoot = resolve(import.meta.dirname, "..");
@@ -57,16 +28,10 @@ const SCENARIOS = ["reply", "deadline", "sigterm", "off", "idle"];
 
 const QUESTION = "What is the code word?";
 
-/** The reply comes this long after the child's session records its wait call, so it arrives during the wait. */
 const REPLY_DELAY_MS = 4000;
 
 const DEADLINE_SECONDS = 20;
 
-/**
- * The idle budget of the "idle" scenario; the reply comes this long after it has passed. Above one model turn
- * with a thinking level: the turn between the question's receipt and the wait call is silence (README "Stop a
- * runaway child with time limits"), and a budget of 8 s once stopped a child in that turn.
- */
 const IDLE_SECONDS = 20;
 
 const IDLE_REPLY_SLACK_MS = 4000;
@@ -112,13 +77,11 @@ function startChild(ctx, scenario) {
 	const startedAt = Date.now();
 
 	if (scenario === "idle") {
-		// The launch sets the run's start instant with every budget (src/launch/background.ts).
 		env.PI_SUBAGENT_IDLE_TIMEOUT = String(IDLE_SECONDS);
 		env.PI_SUBAGENT_TIMEOUT_STARTED_AT = String(startedAt);
 	}
 
 	const args = ["-p", "--model", ctx.model, "--no-extensions", "-e", childExtension, "--session", sessionFile, task()];
-	// The watcher of "idle" probes the child's process group, so that child is its own group, as a real launch is.
 	const child = spawn(piBin, args, { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"], detached: scenario === "idle" });
 	const run = { child, stdout: "", stderr: "", exit: undefined, startedAt, sessionFile, parentInbox };
 	startedRuns.push(run);
@@ -134,7 +97,6 @@ function startChild(ctx, scenario) {
 	return run;
 }
 
-/** The parent's receiver, faked: accept every letter in the parent inbox. */
 function acceptQuestions(run) {
 	const ids = [];
 
@@ -172,7 +134,6 @@ function sidecar(run) {
 	return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : undefined;
 }
 
-/** This checkout's real background watcher on the child, as the parent runs it (`src/runtime/background-watch.ts`). */
 function watchIdle(run) {
 	const signals = [];
 
@@ -206,7 +167,6 @@ function watchIdle(run) {
 	return { signals, result };
 }
 
-/** Drive the run until it exits: answer receipts, then do what the scenario does. */
 async function drive(run, scenario, code) {
 	let questionId;
 	let waitSeenAt;
@@ -252,8 +212,7 @@ async function drive(run, scenario, code) {
 		}
 
 		if (scenario === "sigterm" && !signalledAt && waitSeenAt) {
-			// The call runs after the response that asks for it is recorded; polling is sequential by nature.
-			// oxlint-disable-next-line no-await-in-loop
+			// oxlint-disable-next-line no-await-in-loop -- The call runs after the response that asks for it is recorded; polling is sequential by nature
 			await sleep(1500);
 			signalledAt = Date.now();
 			run.child.kill("SIGTERM");
@@ -405,8 +364,7 @@ try {
 
 	for (const scenario of scenarios) {
 		console.log(`\n== scenario ${scenario} ==`);
-		// Scenarios share one config root and run one after another.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- Scenarios share one config root and run one after another
 		await runScenario(ctx, scenario, results);
 	}
 } finally {
@@ -414,12 +372,9 @@ try {
 		if (run.exit) continue;
 		run.child.kill("SIGKILL");
 
-		// The "idle" child is its own process group.
 		try {
 			process.kill(-run.child.pid, "SIGKILL");
-		} catch {
-			// The group is already gone.
-		}
+		} catch {}
 	}
 
 	ctx.cleanup();

@@ -1,21 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live TUI scenario: Escape keeps a child's final result.
- *
- * A TUI parent, in a shell terminal of a test space that live-test-herdr-app.mjs
- * opens in the Herdr app, launches a background child (a hidden herdr-core
- * terminal, README "herdr-core children") that reports at once, then parks in
- * a fixture tool (`hold_turn`) until it is aborted, so the child's result
- * reaches the parent as a queued steer. When the child's report is queued, the
- * harness presses Escape in the parent's terminal. The parent's session must then
- * hold exactly one `subagent_result` entry for the child, after the stopped
- * run, and no new run may start; a follow-up prompt checks that the model reads
- * the recorded result.
- *
- * Needs the running Herdr app and a model: PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1
- * PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking]. PI_SUBAGENT_LIVE_EVIDENCE_DIR,
- * when set, receives the parent and child session JSONL and a summary.
- */
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getAssistantTexts, getUserText, listJsonlFiles, parseJsonl, setup, writeAgent } from "./live-test-common.mjs";
@@ -32,13 +15,10 @@ const POLL_MS = 500;
 
 const RUN_TIMEOUT_MS = 180_000;
 
-/** Time for the parent's watcher to see the child exit and queue its report after the child's last message. */
 const RESULT_QUEUE_GRACE_MS = 5000;
 
-/** How long the parent must stay quiet after the stopped run settles: a run the report started would show by then. */
 const NO_NEW_RUN_WINDOW_MS = 15_000;
 
-/** The parent's fixture: a tool that holds the turn until Escape aborts it, and a log of run events. */
 function writeParentFixture(ctx) {
 	const path = join(ctx.tmpRoot, "hold-turn-fixture.ts");
 	const log = join(ctx.snapshotsDir, "parent-events.jsonl");
@@ -103,7 +83,6 @@ function findChild(ctx, childName) {
 	);
 }
 
-/** The parent's transcript entries that carry the child's report. */
 function reportEntries(events, childMarker) {
 	return events.filter(
 		(event) =>
@@ -113,16 +92,11 @@ function reportEntries(events, childMarker) {
 	);
 }
 
-/**
- * Submit a prompt to the parent's terminal, then press Enter again every few seconds until `isSubmitted` holds: the
- * first Enter can land before the editor has taken the pasted text.
- */
 async function submitPrompt(parentTerminal, text, isSubmitted) {
 	submit(parentTerminal, text);
 	const deadline = Date.now() + 60_000;
 
-	// Sequential on purpose: each round watches one window for the prompt to land, then re-sends Enter.
-	/* oxlint-disable no-await-in-loop -- intentional sequential retry */
+	/* oxlint-disable no-await-in-loop -- Sequential on purpose: each round watches one window for the prompt to land, then re-sends Enter */
 	while (Date.now() < deadline) {
 		const settle = Date.now() + 8000;
 
@@ -139,7 +113,6 @@ async function submitPrompt(parentTerminal, text, isSubmitted) {
 	throw new Error(`The parent never took the prompt:\n${readScreen(parentTerminal, { history: 100 })}`);
 }
 
-/** Wait until the child's report must be queued: the parent holds its turn and the child has finished. */
 async function waitForQueuedReport(ctx, fixture, childName, childMarker) {
 	const ready = await pollUntil(
 		() => {
@@ -217,7 +190,6 @@ async function runLive(ctx, space) {
 
 	const pi = await space.startPi(ctx, {
 		cwd: ctx.workDir,
-		// The parent must keep running after its async launch, so the report arrives mid-run.
 		env: { PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN: "1", PI_SUBAGENT_HERDR_PLACEMENT: "tab" },
 		args: ["-e", fixture.path],
 	});
@@ -276,7 +248,6 @@ async function runLive(ctx, space) {
 
 	const summary = {
 		model: ctx.model,
-		// scripts/AGENTS.md: duplicate (parent did the child's work), clean_yield (child did it and the parent surfaced it).
 		outcome: parentWroteMarkerFirst ? "duplicate" : answer.includes(childMarker) ? "clean_yield" : "auxiliary",
 		reportEntriesAfterEscape: reportEntries(afterEscape.events, childMarker).length,
 		reportEntriesAfterFollowUp: reportEntries(final.events, childMarker).length,
@@ -310,7 +281,6 @@ async function main() {
 	mkdirSync(ctx.workDir, { recursive: true });
 
 	try {
-		// The space's cleanup kills and removes the parent's terminal and every child terminal below it.
 		await withHerdrAppSpace(
 			{ script: SCRIPT_NAME, name: `pi-subagents-escape-result-${Date.now().toString(36)}`, folder: ctx.workDir, ctx },
 			(space) => runLive(ctx, space),

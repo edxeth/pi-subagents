@@ -22,7 +22,6 @@ const repoRoot = resolve(import.meta.dirname, "..");
 
 const extensionSource = join(repoRoot, "src", "index.ts");
 
-// Resolve the model before creating any temp dir so a missing ref fails cleanly.
 const LIVE_TEST_MODEL = requireLiveTestModel();
 
 const tmpRoot = mkdtempSync(join(tmpdir(), "pi-subagents-live-tools-"));
@@ -37,7 +36,6 @@ const globalExtensionsDir = join(configDir, "extensions");
 
 const extensionFile = join(globalExtensionsDir, "live-e2e-tools-snapshot.ts");
 
-// Always source from the real user config.
 const sourceConfigDir = liveCredentialSourceDir();
 
 const keepTmp = process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1";
@@ -218,9 +216,6 @@ function activeBuiltins(snapshot) {
 function assertToolSnapshot(agent, snapshot) {
 	const active = snapshot.active ?? [];
 
-	// Every case is `auto-exit: true`, so Pi hides `subagent_done` (README
-	// "subagent_done"), while `subagent_message` stays in a narrowed `tools:`
-	// list because every child can message its parent (README "tools").
 	if (active.includes("subagent_done")) {
 		throw new Error(`${agent}: auto-exit child kept subagent_done. Snapshot: ${JSON.stringify(snapshot)}`);
 	}
@@ -344,10 +339,6 @@ try {
 		);
 	}
 
-	// Typo warning (non-blocking): a likely built-in typo must NOT block the
-	// launch; the child still runs, and the warning surfaces in the result so
-	// the silent-drop is no longer silent. Driven through its own parent
-	// invocation so the completion-asserting cases loop is unaffected.
 	const typoAgent = "live-tools-typo";
 	const typoSentinel = getParentSentinel(typoAgent);
 	execFileSync(

@@ -1,18 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test: frontmatter `session-mode: standalone` and `session-mode: fork` params
- *
- * Verifies:
- *   - `session-mode: standalone` creates a child session with no parent lineage link
- *   - `session-mode: fork` inherits parent context into the child session
- *   - the fork child still follows its agent body, which arrives with the task
- *
- * Strategy:
- *   - Write a standalone child agent and a fork child agent
- *   - Both report their session headers and parent session info
- *   - Parent verifies standalone has no parent linkage
- *   - Parent verifies fork has parent context inherited
- */
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -35,8 +21,6 @@ const ctx = setup(testLabel);
 
 const baseModel = splitLiveTestModel(ctx.model).model;
 
-// Write standalone child agent (use bash, not extension tools, since standalone
-// mode may not load all extensions the same way)
 writeAgent(
 	ctx.agentsDir,
 	"fm-standalone-child",
@@ -57,7 +41,6 @@ writeAgent(
 	].join("\n"),
 );
 
-// Write fork child agent (must include model for context window resolution)
 writeAgent(
 	ctx.agentsDir,
 	"fm-fork-child",
@@ -96,7 +79,6 @@ try {
 
 	if (!parent) throw new Error("Could not find parent session.");
 
-	// Use getAllSubagentChildren to handle both batch and individual formats
 	const children = getAllSubagentChildren(parent.events);
 
 	let standaloneResult, forkResult;
@@ -113,7 +95,6 @@ try {
 
 	if (!standaloneResult || !forkResult) throw new Error("Missing expected child results.");
 
-	// Verify standalone child
 	const standaloneEvents = parseJsonl(standaloneResult.sessionFile);
 	const standaloneTexts = getAssistantTexts(standaloneEvents);
 
@@ -121,7 +102,6 @@ try {
 		throw new Error(`Standalone child did not produce FM_STANDALONE_OK.`);
 	}
 
-	// Standalone session must NOT have parentSession in header
 	const standaloneHeader = getSessionHeader(standaloneEvents);
 
 	if (standaloneHeader?.parentSession) {
@@ -130,7 +110,6 @@ try {
 
 	console.log("Standalone session header correctly lacks parentSession.");
 
-	// Check bash output for PARENT_SESSION= value to confirm no parent linkage
 	const standaloneBashTexts = standaloneEvents
 		.filter((e) => e.type === "message" && e.message?.role === "toolResult" && e.message.toolName === "bash")
 		.flatMap((e) => e.message.content ?? [])
@@ -151,14 +130,11 @@ try {
 
 	console.log("Standalone child correctly reports no parent session.");
 
-	// Verify fork child - check directly from batch result
 	const forkSessionFile = forkResult.sessionFile;
 	const forkEvents = forkSessionFile && existsSync(forkSessionFile) ? parseJsonl(forkSessionFile) : [];
 
 	const forkTexts = getAssistantTexts(forkEvents);
 
-	// The task only says to follow built-in instructions, and FM_FORK_OK appears
-	// nowhere but the agent body, so this reply proves the fork received its body.
 	if (!forkTexts.some((t) => t.includes("FM_FORK_OK"))) {
 		throw new Error(
 			`Fork child did not produce FM_FORK_OK, so it did not follow its agent body. Replies: ${JSON.stringify(forkTexts.slice(0, 3))}`,
@@ -167,7 +143,6 @@ try {
 
 	console.log(`Fork child assistant texts: ${forkTexts.slice(0, 3).join(" | ")}`);
 
-	// Fork session MUST have parentSession in header
 	const forkHeader = getSessionHeader(forkEvents);
 
 	if (!forkHeader?.parentSession) {
@@ -176,7 +151,6 @@ try {
 
 	console.log(`Fork session correctly has parentSession: ${forkHeader.parentSession}`);
 
-	// Check fork snapshot
 	const forkSnapshot = join(ctx.snapshotsDir, "fm-fork-child.session-info.json");
 
 	if (existsSync(forkSnapshot)) {

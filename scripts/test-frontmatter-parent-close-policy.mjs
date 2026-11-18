@@ -1,22 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test: frontmatter `parent-close-policy` param
- *
- * Verifies that agents with `parent-close-policy: continue` preserve
- * the correct metadata in launch metadata and child session files.
- *
- * Strategy:
- *   - Write child agents with continue and terminate parent-close-policy
- *   - Launch both as background blocking children
- *   - Verify the launch metadata and result details reflect the correct policy
- *   - Verify the child session files are persisted (not cleaned up) for continue policy
- *
- * Note: Process survival after the parent exits needs a parent in a herdr-core
- * terminal; test-live-herdr-core-pi.mjs covers it (a `continue` child whose
- * parent Pi quits first). This test validates that
- * the frontmatter is parsed, applied in launch metadata, and the correct
- * environment/args are generated.
- */
 
 import { existsSync } from "node:fs";
 import {
@@ -34,7 +16,6 @@ const testLabel = "parent-close";
 
 const ctx = setup(testLabel);
 
-// Write continue child agent
 writeAgent(
 	ctx.agentsDir,
 	"fm-continue-child",
@@ -50,7 +31,6 @@ writeAgent(
 	["Reply with exactly `FM_CONTINUE_OK`."].join("\n"),
 );
 
-// Write terminate child agent (default)
 writeAgent(
 	ctx.agentsDir,
 	"fm-terminate-child",
@@ -66,7 +46,6 @@ writeAgent(
 	["Reply with exactly `FM_TERMINATE_OK`."].join("\n"),
 );
 
-// Write agent without explicit policy (should default to terminate)
 writeAgent(
 	ctx.agentsDir,
 	"fm-default-child",
@@ -100,7 +79,6 @@ try {
 
 	if (!parent) throw new Error("Could not find parent session.");
 
-	// Use getAllSubagentChildren to handle batch/individual formats
 	const children = getAllSubagentChildren(parent.events);
 
 	if (children.length < 3) {
@@ -124,8 +102,6 @@ try {
 		throw new Error(`Missing results. Found: ${Object.keys(byName).join(", ")}`);
 	}
 
-	// Check parentClosePolicy via child session launch metadata
-	// (It may not appear in parent's batch result details)
 	for (const [label, d] of [
 		["continue", continueD],
 		["terminate", terminateD],
@@ -139,7 +115,6 @@ try {
 			throw new Error(`${label} child did not produce ${expected}.`);
 		}
 
-		// Check launch metadata for parentClosePolicy
 		const metadata = events.find((e) => e.type === "custom" && e.customType === "pi-subagents_launch_metadata");
 
 		if (!metadata?.data?.parentClosePolicy) {

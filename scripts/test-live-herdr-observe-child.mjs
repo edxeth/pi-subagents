@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live scenario for ticket 09 (observing direct children) in the real Herdr app (README "herdr-core children"): a TUI
- * parent Pi in a test space of the Herdr app launches an async interactive child that runs a long fixture command,
- * waits with its bash tool until that command has started, calls `subagent_status` on the child while the command
- * runs, and the harness then releases the command. The outcome is checked from both session JSONL files: the parent
- * has a `subagent_status` result, produced after the command started, that names the running call with its age, and
- * the child has the call's result. The child must have run in a child terminal of the parent's that the app showed
- * as a pane, and that terminal must be gone afterwards.
- *
- * Needs PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 and PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking].
- */
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
@@ -36,7 +25,6 @@ const STEP_TIMEOUT_MS = 240_000;
 
 const POLL_INTERVAL_MS = 500;
 
-/** How long the child's terminal gets to be removed after its result reached the parent. */
 const CHILD_CLEANUP_TIMEOUT_MS = 30_000;
 
 const DONE_TEXT = "OBSERVE-PARENT-DONE";
@@ -45,13 +33,10 @@ const CHILD_NAME = "observed-worker";
 
 const COMMAND = "npm test -- --grep observation";
 
-/** The running fixture call with its age, as the status digest or a roster line shows it. */
 const RUNNING_CALL_WITH_AGE = /(^running: long_command .* · |· long_command )(\d+m )?\d+s\b/m;
 
-/** Longest time the parent's bash loop waits for the child's command to start, in seconds. */
 const START_WAIT_SECONDS = 180;
 
-/** Pause after the start, so the child's throttled state file (at most two writes a second) records the call. */
 const SETTLE_SECONDS = 2;
 
 function parseJsonl(file) {
@@ -87,7 +72,6 @@ function resultText(result) {
 	return (result.message.content ?? []).map((block) => block.text ?? "").join("");
 }
 
-/** When a session entry was written, in epoch milliseconds. */
 function entryTime(entry) {
 	const at = Date.parse(entry.timestamp ?? "");
 
@@ -149,20 +133,11 @@ Call the long_command tool exactly once with command "${COMMAND}". When it retur
 	);
 }
 
-/** The parent's environment beyond the root isolation of `rootPiCommand`. */
 const PARENT_ENV = {
-	// The observation under test must be on, whatever the shell carries.
 	PI_SUBAGENT_DISABLE_OBSERVATION: "",
-	// The parent's first batch may hold only the launch; the default
-	// coordinator-only stop would then end its turn before it waits and observes.
 	PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN: "1",
 };
 
-/**
- * The parent launches the child, waits with bash until the child's long command
- * has started (the fixture writes the started file when the call begins), and
- * only then observes, so the status can show the running call.
- */
 function parentPrompt(ctx) {
 	const waitCommand = `for i in $(seq 1 ${START_WAIT_SECONDS}); do [ -e ${shellQuote(ctx.startedFile)} ] && break; sleep 1; done; sleep ${SETTLE_SECONDS}`;
 
@@ -212,7 +187,6 @@ async function runScenario(ctx, space) {
 
 	submit(pi.terminal, prompt);
 
-	// The parent observes while the child's long command is still running.
 	await waitFor("the child's long command", () => {
 		log.update();
 
@@ -221,7 +195,6 @@ async function runScenario(ctx, space) {
 	const startedAt = statSync(ctx.startedFile).mtimeMs;
 	let latestStatus = "(none)";
 
-	// Only a status produced after the command started can name it; an earlier one is not the observation under test.
 	const observed = await pollUntil(
 		() => {
 			log.update();
@@ -259,7 +232,6 @@ async function runScenario(ctx, space) {
 		throw fail("status lacks the runtime header", statusText);
 	}
 
-	// The digest line "running: long_command {args} · 9s", or the roster's "· long_command 9s".
 	if (!RUNNING_CALL_WITH_AGE.test(statusText)) {
 		throw fail("status does not name the running long_command with its age", statusText);
 	}
@@ -270,7 +242,6 @@ async function runScenario(ctx, space) {
 
 	if (!childFile) throw new Error("no child session with a long_command result");
 
-	// The interactive child ran in one child terminal of the parent's, shown as a pane, which Pi removes once it ends.
 	const childTerminals = [...log.entries.keys()];
 
 	if (childTerminals.length !== 1 || !isShownPane(log.entries.get(childTerminals[0]).first)) {

@@ -1,17 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test: frontmatter `spawning: false` (default) param
- *
- * Verifies that `spawning: false` (the default) blocks subagent and related
- * tools from the child.
- *
- * Strategy:
- *   - Write a child agent without `spawning` (defaults to false)
- *   - Child tries to call subagent, should fail because the tool is denied
- *   - Child reports whether subagent was available using check_tool_available
- *     from the snapshot extension
- *   - Parent verifies subagent tool was denied
- */
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -52,7 +39,6 @@ function assertParentResult(ctx) {
 }
 
 function assertChildCompleted(details) {
-	// Verify child completed
 	const childEvents = parseJsonl(details.sessionFile);
 	const childTexts = getAssistantTexts(childEvents);
 
@@ -70,7 +56,6 @@ function snapshotLacksSubagentTools(data) {
 }
 
 function snapshotDeniesSubagent(ctx) {
-	// Fallback: check snapshot
 	try {
 		const snapshotFiles = readdirSync(ctx.snapshotsDir)
 			.filter((f) => f.endsWith(".json"))
@@ -85,7 +70,6 @@ function snapshotDeniesSubagent(ctx) {
 }
 
 function assertSubagentDenied(childEvents, ctx) {
-	// Must verify subagent denial via check_tool_available or snapshot
 	const childToolResults = getToolResults(childEvents, "check_tool_available");
 	const subagentCheck = childToolResults.find((r) => r.details?.toolName === "subagent");
 
@@ -115,7 +99,6 @@ async function main() {
 	const extFile = join(ctx.extensionsDir, "spawn-snapshot.ts");
 	writeSnapshotExtension(extFile, ctx.snapshotsDir);
 
-	// Write a child with spawning: false explicitly (the default)
 	writeAgent(
 		ctx.agentsDir,
 		"fm-nospawn-child",

@@ -1,20 +1,7 @@
 #!/usr/bin/env node
-/**
- * Importable contract validators for the live Herdr Pi smoke
- * (test-live-herdr-pi.mjs). Pure over the parent tool result and the child
- * session events, so the scenario contracts stay unit-testable without
- * herdr-core or a live model. Every error message is byte-identical to the
- * original inline checks the live gate matches on.
- */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-/**
- * The script's original strict local JSONL reader: a raw readFileSync, so an
- * absent child session surfaces the original ENOENT (with code=ENOENT) instead
- * of being misclassified as missing launch metadata. Blank and malformed lines
- * are skipped exactly as before; only parsed content feeds classification.
- */
 function parseStrictJsonl(file) {
 	const events = [];
 
@@ -53,8 +40,6 @@ function getAssistantTexts(events) {
 		.map((part) => part.text.trim());
 }
 
-// Background children always run headless with the auto-exit override
-// (src/launch/prep.ts), whatever the agent file's auto-exit says.
 function expectedScenarioAutoExit(scenario) {
 	return scenario.childMode === "background" ? true : scenario.autoExit;
 }
@@ -162,9 +147,6 @@ export function validateChildSession(ctx, scenario, childSessionFile) {
 	assertChildToolDenials(metadata);
 	assertChildDoneText(events, childSessionFile, scenario);
 
-	// Note: subagent_done is never registered for background (headless)
-	// children — the auto-exit override applies — so there is no done-tool
-	// assertion here; the childDoneText message above is the completion signal.
 	const header = getSessionHeader(events);
 
 	if (header?.cwd !== expectedChildCwd)

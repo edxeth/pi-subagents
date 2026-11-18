@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test: enforced frontmatter `timeout-warn-threshold` wrap-up.
- *
- * The opted-in child enters a synchronous custom tool that blocks its event
- * loop. A child-side timer or steer cannot help it. The parent must interrupt
- * the process at 50%, resume the same session in report-only mode, block any
- * retried tool, and receive a report before the original 100% deadline.
- *
- * A control child has the same blocking tool and a hard timeout but no warning
- * threshold. It must run to the hard timeout without a wrap-up continuation.
- */
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

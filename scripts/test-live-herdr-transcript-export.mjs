@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live scenario for ticket 11 (transcript export) in the real Herdr app (README "herdr-core children"): a TUI parent Pi
- * in a test space of the Herdr app launches an async interactive child. The child calls a fixture tool that fails
- * with a long error, then a long fixture command that waits for the harness. While it waits, the harness submits a
- * second prompt: the parent model calls `subagent_status({ who, detail: "transcript" })`, reads the guide and the
- * export it names, and names the failing tool. The harness then releases the command. Checked from both session JSONL
- * files: the transcript result names an export file and the guide, the parent read the export, its answer names
- * `inventory_lookup`, and the child has both tool results.
- *
- * Needs PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 and PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking].
- */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
@@ -143,12 +132,9 @@ Call the ${FAILING_TOOL} tool exactly once with sku "SKU-4471". It fails; do not
 	);
 }
 
-/** The parent's environment beyond the root isolation of `rootPiCommand`. */
 function parentEnv(ctx) {
 	return {
-		// The observation under test must be on, whatever the shell carries.
 		PI_SUBAGENT_DISABLE_OBSERVATION: "",
-		// The exports land under the artifact root.
 		PI_ARTIFACT_PROJECT_ROOT: ctx.historyDir,
 	};
 }
@@ -193,13 +179,10 @@ async function runScenario(ctx, space) {
 	const pi = await space.startPi(ctx, { cwd: ctx.workDir, env: parentEnv(ctx) });
 	submit(pi.terminal, LAUNCH_PROMPT);
 
-	// The child has failed in a tool and now waits in the long command; the parent's launch turn has ended.
 	await waitFor("the child's long command", () => (existsSync(ctx.startedFile) ? true : undefined));
 	await waitFor("the parent's launch reply", () =>
 		parentSession(ctx)?.events.some((e) => assistantText(e).includes(LAUNCHED_TEXT)) ? true : undefined,
 	);
-	// The launch turn has ended (Pi reports `done` after a turn, `idle` before the first): the second prompt starts a
-	// new turn instead of steering the first.
 	await waitFor("the parent's launch turn to end", () =>
 		["idle", "done"].includes(terminalStatus(pi.terminal)) ? true : undefined,
 	);

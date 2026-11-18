@@ -25,7 +25,6 @@ const repoRoot = resolve(import.meta.dirname, "..");
 
 const extensionSource = join(repoRoot, "src", "index.ts");
 
-// Resolve the model before creating any temp dir so a missing ref fails cleanly.
 const LIVE_TEST_MODEL = requireLiveTestModel();
 
 const tmpRoot = mkdtempSync(join(tmpdir(), "pi-subagents-live-extensions-"));
@@ -48,11 +47,6 @@ const managedPackageRoot = join(configDir, "npm", "node_modules", managedPackage
 
 const managedExtensionFile = join(managedPackageRoot, "src", "index.ts");
 
-// A managed Git package served from a local repository. Pi accepts only
-// remote URL forms as Git sources (a local path or file:// URL loads as a
-// local package, without a clone), so the source names a host that never
-// resolves (.invalid, RFC 2606) and Git's url.<base>.insteadOf, passed to the
-// Pi run through GIT_CONFIG_* variables, sends the clone to the local remote.
 const managedGitHostPrefix = "https://git.example.invalid/pi-subagents-live/";
 
 const managedGitSource = "git:git.example.invalid/pi-subagents-live/managed-git-extension";
@@ -73,7 +67,6 @@ const managedGitEnv = {
 
 const snapshotsDir = join(tmpRoot, "snapshots");
 
-// Credentials only; the run's config root is configDir.
 const sourceConfigDir = liveCredentialSourceDir();
 
 const keepTmp = process.env.PI_SUBAGENT_KEEP_E2E_TMP === "1";
@@ -471,7 +464,6 @@ try {
 		throw new Error("Git child did not successfully execute git_probe_tool from the managed checkout.");
 	}
 
-	// Pi cloned the source into its managed Git root (a local source would load in place, with no clone).
 	if (!existsSync(join(managedGitRoot, ".git"))) {
 		throw new Error(`Pi did not clone the configured Git source into ${managedGitRoot}.`);
 	}

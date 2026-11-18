@@ -1,16 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test: frontmatter `model` and `thinking` params
- *
- * Verifies that `model` and `thinking` in the agent frontmatter are applied
- * to the child process. We check this by having a child extension snapshot
- * the session model/provider and confirming it matches expectations.
- *
- * Strategy:
- *   - Write a child agent with explicit `model` and `thinking`
- *   - The child takes a snapshot via extension that captures what model is active
- *   - Parent validates the snapshot file
- */
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -30,15 +18,12 @@ const testLabel = "model-thinking";
 
 const ctx = setup(testLabel);
 
-// Extract the base model (without thinking suffix) for the agent frontmatter
 const baseModel = splitLiveTestModel(ctx.model).model;
 
-// Use a different thinking level to verify it changes
 const childThinking = "off";
 
 const extFile = join(ctx.extensionsDir, "model-snapshot.ts");
 
-// Write a custom extension that captures model info at session start
 writeFileSync(
 	extFile,
 	`import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -82,7 +67,6 @@ export default function (pi: ExtensionAPI) {
 	"utf8",
 );
 
-// Write child agents - one with specific model, one with specific thinking
 writeAgent(
 	ctx.agentsDir,
 	"fm-model-child",
@@ -135,15 +119,11 @@ try {
 
 	if (!parent) throw new Error("Could not find parent session.");
 
-	// The LLM may batch both children in one subagent call with children: [...]
-	// In that case, result has status "batch" with a children array.
-	// Or it may make two separate calls (unlikely with modern models).
 	const subagentResults = getToolResults(parent.events, "subagent");
 
 	let modelResult, thinkingResult;
 
 	if (subagentResults.length === 1 && subagentResults[0].details?.status === "batch") {
-		// Batch result - children are in details.children[]
 		const batchChildren = subagentResults[0].details.children ?? [];
 
 		if (batchChildren.length === 0) throw new Error("Batch result has no children.");
@@ -160,13 +140,11 @@ try {
 			if (child.name === "fm-thinking-child") thinkingResult = child;
 		}
 	} else if (subagentResults.length >= 2) {
-		// Individual results
 		for (const sr of subagentResults) {
 			const d = sr.details ?? {};
 
 			if (d.status !== "completed") throw new Error(`${d.name ?? "child"}: expected completed, got ${d.status}.`);
 
-			// `blocking` is no longer written to result details; `async: false` replaced it.
 			if (d.async !== false) throw new Error(`${d.name}: expected async false, got ${d.async ?? "missing"}.`);
 
 			if (!d.sessionFile || !existsSync(d.sessionFile)) throw new Error(`${d.name}: missing sessionFile.`);
@@ -183,7 +161,6 @@ try {
 		throw new Error(`Missing results. Model: ${!!modelResult}, Thinking: ${!!thinkingResult}`);
 	}
 
-	// Verify model child
 	const modelEvents = parseJsonl(modelResult.sessionFile);
 	const modelTexts = getAssistantTexts(modelEvents);
 
@@ -191,7 +168,6 @@ try {
 		throw new Error(`Model child did not produce FM_MODEL_OK.`);
 	}
 
-	// Verify thinking child
 	const thinkingEvents = parseJsonl(thinkingResult.sessionFile);
 	const thinkingTexts = getAssistantTexts(thinkingEvents);
 
@@ -199,7 +175,6 @@ try {
 		throw new Error(`Thinking child did not produce FM_THINKING_OK.`);
 	}
 
-	// Check model snapshot from extension
 	const modelSnapshot = join(ctx.snapshotsDir, "fm-model-child.model.json");
 
 	if (!existsSync(modelSnapshot)) {
@@ -209,7 +184,6 @@ try {
 		console.log(`model child snapshot: agent=${ms.agent}, session model detail available`);
 	}
 
-	// Check thinking snapshot
 	const thinkingSnapshot = join(ctx.snapshotsDir, "fm-thinking-child.model.json");
 
 	if (!existsSync(thinkingSnapshot)) {

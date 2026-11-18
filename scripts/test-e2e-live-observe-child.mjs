@@ -1,16 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live proof for observing a direct child (ticket 09), split as the brief requires:
- * the harness itself plays the parent. It launches a `pi -p` child under the child
- * extension (src/tools/subagent-done.ts) with a fixture tool that runs a "long
- * command" until the harness releases it, reads the child's state file while the
- * call runs, computes the roster line, the status digest and the steps view
- * through the same modules `subagent_status` uses, releases the call, and checks
- * that the child exits.
- *
- * Runs twice: observation on, then off (PI_SUBAGENT_DISABLE_OBSERVATION=1).
- * Needs PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking].
- */
 import { spawn } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -104,7 +92,6 @@ async function runCase(ctx, label, observationOff) {
 		});
 
 		check(started, `${label}: the child never started long_command`, output);
-		// One write interval, so the throttled state of the started call has landed.
 		await sleep(1200);
 
 		const observed = {
@@ -179,8 +166,7 @@ async function main() {
 			["on", false],
 			["off", true],
 		]) {
-			// Sequential: each case owns one child process.
-			// oxlint-disable-next-line no-await-in-loop
+			// oxlint-disable-next-line no-await-in-loop -- Sequential: each case owns one child process
 			results.push(await runCase(ctx, label, off));
 		}
 

@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test: frontmatter `spawning: true` param
- *
- * Verifies that `spawning: true` allows the child to use subagent tools
- * by checking that PI_DENY_TOOLS does NOT include subagent tools.
- *
- * Strategy:
- *   - Write a coordinator agent with spawning: true
- *   - The coordinator checks PI_DENY_TOOLS env to verify subagent is not denied
- *   - Parent verifies the session metadata has empty denyTools
- */
 
 import { existsSync } from "node:fs";
 import {
@@ -27,7 +16,6 @@ const testLabel = "spawning-true";
 
 const ctx = setup(testLabel);
 
-// Write a coordinator agent with spawning: true
 writeAgent(
 	ctx.agentsDir,
 	"fm-coordinator",
@@ -42,7 +30,6 @@ writeAgent(
 	['First, run bash with: echo "DENY=\\$PI_DENY_TOOLS"', "Then reply with exactly `FM_COORDINATOR_OK`."].join("\n"),
 );
 
-// Also write an agent with spawning: false for comparison
 writeAgent(
 	ctx.agentsDir,
 	"fm-no-spawn",
@@ -85,14 +72,12 @@ try {
 
 	if (!coord || !noSpawn) throw new Error("Missing expected children.");
 
-	// Verify both completed
 	for (const c of [coord, noSpawn]) {
 		if (c.status !== "completed") throw new Error(`${c.name}: expected completed, got ${c.status}.`);
 
 		if (!c.sessionFile || !existsSync(c.sessionFile)) throw new Error(`${c.name}: missing sessionFile.`);
 	}
 
-	// Verify coordinator's PHI_DENY_TOOLS is empty
 	const coordEvents = parseJsonl(coord.sessionFile);
 	const coordTexts = getAssistantTexts(coordEvents);
 
@@ -100,7 +85,6 @@ try {
 		throw new Error(`Coordinator did not produce FM_COORDINATOR_OK.`);
 	}
 
-	// Check bash output for DENY= value
 	const coordBashResults = coordEvents
 		.filter((e) => e.type === "message" && e.message?.role === "toolResult" && e.message.toolName === "bash")
 		.flatMap((e) => e.message.content ?? [])
@@ -113,7 +97,6 @@ try {
 		console.log("Warning: Could not find DENY= output from coordinator bash.");
 	}
 
-	// Check no-spawn's PHI_DENY_TOOLS should include subagent tools
 	const noSpawnEvents = parseJsonl(noSpawn.sessionFile);
 	const noSpawnTexts = getAssistantTexts(noSpawnEvents);
 
@@ -133,7 +116,6 @@ try {
 		console.log("Warning: Could not find DENY= output from no-spawn bash.");
 	}
 
-	// Check metadata for denyTools
 	const coordMeta = coordEvents.find((e) => e.type === "custom" && e.customType === "pi-subagents_launch_metadata");
 	const noSpawnMeta = noSpawnEvents.find((e) => e.type === "custom" && e.customType === "pi-subagents_launch_metadata");
 
@@ -143,12 +125,10 @@ try {
 	console.log(`Coordinator denyTools: ${JSON.stringify(coordDenyTools)}`);
 	console.log(`No-spawn denyTools: ${JSON.stringify(noSpawnDenyTools)}`);
 
-	// Coordinator with spawning: true should have NO spawning tools in deny set
 	if (coordDenyTools.includes("subagent")) {
 		throw new Error(`Coordinator (spawning:true) has subagent in denyTools. Expected empty.`);
 	}
 
-	// No-spawn with spawning: false (default) should have subagent tools denied
 	const hasDeniedSubagent =
 		noSpawnDenyTools.includes("subagent") ||
 		noSpawnDenyTools.includes("subagents_list") ||

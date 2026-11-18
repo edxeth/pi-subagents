@@ -1,44 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live e2e: verified fan-out end to end with real model candidates and a real
- * llm-as-a-verifier tournament (ticket 09).
- *
- * What runs for real:
- *   - the real launch path (launchVerifiedFanOut) from this source tree
- *   - a real detached supervisor and real candidate git worktrees
- *   - two real pi candidate sessions on the caller-selected model (live model calls
- *     that actually fix a failing test in their worktree)
- *   - one deliberately-broken candidate FIXTURE (sanctioned by the SPEC's
- *     testing decisions): a scripted session whose transcript writes a wrong
- *     fix, runs no verification, and claims success — it must rank LAST
- *   - the real llm-verifier tournament against the caller-selected verifier model
- *   - the winner's branch handed back with the handoff block;
- *     nothing is staged in the parent checkout
- *
- * Gates: PI_SUBAGENT_ALLOW_VERIFIED_E2E=1 plus two explicit model refs:
- *   - candidates: PI_SUBAGENT_VF_E2E_MODEL, or PI_SUBAGENT_LIVE_MODEL
- *     (provider/model[:thinking])
- *   - verifier: PI_SUBAGENT_VF_E2E_VERIFIER_MODEL (provider/model[:thinking]).
- *     It must name a provider whose backend returns A-T score-token logprobs;
- *     the verifier needs them to rank candidates. It is never inferred from the
- *     candidate model. Credentials come from the provider's usual sources
- *     (Pi config or the provider's exported API key); this script never prints them.
- *     PI_SUBAGENT_VF_E2E_MOCK_VERIFIER=1 replaces it with the runner's mock
- *     verifier (no provider call; it grades a trace that shows a passing test
- *     run over one that does not), for callers without a logprobs backend.
- *     Everything else, the candidates included, stays real.
- * With the opt-in set, a missing model ref fails before any resource is created.
- * Verifier runtime: the venv named by PI_SUBAGENT_LLM_VERIFIER_VENV when the
- * caller sets it, otherwise a fresh one provisioned under the run's temp root
- * (network access to PyPI); never the venv of the caller's own Pi config. The
- * run log names the venv that ran.
- * This test spends real model tokens; it is never part of `npm test`.
- *
- * Usage:
- *   PI_SUBAGENT_ALLOW_VERIFIED_E2E=1 PI_SUBAGENT_VF_E2E_MODEL=provider/model:high \
- *     PI_SUBAGENT_VF_E2E_VERIFIER_MODEL=provider/model \
- *     node scripts/test-e2e-live-verified-fanout.mjs
- */
 
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -74,10 +34,8 @@ if (process.env.PI_SUBAGENT_ALLOW_VERIFIED_E2E !== "1") {
 
 const mockVerifier = process.env.PI_SUBAGENT_VF_E2E_MOCK_VERIFIER === "1";
 
-/** The model the mock verifier's profile names; the mock answers in its place and no call reaches it. */
 const MOCK_VERIFIER_MODEL = "deepseek/deepseek-v4-flash";
 
-/** Only a candidate that ran the tests after its fix shows this line of Node's test runner (spec: "ℹ fail 0", tap: "# fail 0"). */
 const MOCK_GOOD_MARKER = "fail 0";
 
 const verifierModelRef = mockVerifier ? MOCK_VERIFIER_MODEL : process.env.PI_SUBAGENT_VF_E2E_VERIFIER_MODEL?.trim();
@@ -102,13 +60,6 @@ const tmpRoot = mkdtempSync(join(tmpdir(), "pi-vf-e2e-"));
 
 let tmpRootHandled = false;
 
-/**
- * Remove the temp root, which holds a copy of the caller's auth.json, once on
- * every way out: the end of a passing run, a thrown error or failed assertion
- * (the "exit" event), and a signal. A signal handler alone ends no process, so
- * it exits, which runs the "exit" listener. PI_SUBAGENT_KEEP_E2E_TMP=1 keeps
- * the root for inspection.
- */
 function removeTmpRoot() {
 	if (tmpRootHandled) return;
 	tmpRootHandled = true;
@@ -153,12 +104,6 @@ console.error(`[vf-e2e] tmp root: ${tmpRoot}`);
 
 console.error(`[vf-e2e] candidate model: ${CANDIDATE_MODEL} (broken fixture in slot w${BROKEN_SLOT})`);
 
-// Isolated pi config for the real candidate sessions: the caller's
-// credentials and model catalog, but no ambient extensions/MCP servers.
-// models-store.json must come along: a verifier provider can have its working
-// endpoint only there (models.json may not list it), and the endpoint
-// resolver reads the store from this config dir. copyLiveConfig keeps the
-// copies owner-only and removes the dir if a copy fails.
 copyLiveConfig(liveCredentialSourceDir(), configDir, [
 	"auth.json",
 	"settings.json",
@@ -166,9 +111,6 @@ copyLiveConfig(liveCredentialSourceDir(), configDir, [
 	"models-store.json",
 ]);
 
-// The verifier runtime is the caller's explicit venv, else a fresh one under
-// this run's temp root: the venv of the caller's own Pi config would make the
-// runtime depend on the machine.
 const explicitVenv = process.env.PI_SUBAGENT_LLM_VERIFIER_VENV?.trim();
 
 process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = explicitVenv || join(tmpRoot, "llm-verifier-venv");
@@ -177,8 +119,6 @@ console.error(
 	`[vf-e2e] verifier venv: ${process.env.PI_SUBAGENT_LLM_VERIFIER_VENV} (${explicitVenv ? "PI_SUBAGENT_LLM_VERIFIER_VENV" : "provisioned under the tmp root"})`,
 );
 
-// Root-caller hygiene (mirrors live-test-common.mjs): this script is a root
-// session, so inherited spawn-grant variables must be absent, not blank.
 for (const name of [
 	"PI_SUBAGENT_SPAWNABLE",
 	"PI_SUBAGENT_SPAWN_BUDGET",
@@ -205,8 +145,6 @@ if (mockVerifier) process.env.PI_SUBAGENT_VF_MOCK_VERIFIER = JSON.stringify({ go
 process.env.PI_CODING_AGENT_DIR = configDir;
 
 process.env.PI_ARTIFACT_PROJECT_ROOT = artifactsRoot;
-
-// --- fixture repo: a failing test the candidates must fix -------------------
 
 const BUGGY_STATS = `export function median(values) {
 	const sorted = [...values].sort((a, b) => a - b);
@@ -254,7 +192,6 @@ writeFileSync(
 );
 
 if (mockVerifier) {
-	// The profile only has to resolve: the mock replaces the client before any call, the capability probe included.
 	mkdirSync(join(repo, ".pi", "agents", "verifiers"), { recursive: true });
 	writeFileSync(
 		join(repo, ".pi", "agents", "verifiers", "mock-verifier.md"),
@@ -278,8 +215,6 @@ const pre = spawnSync(process.execPath, ["--test", "test/stats.test.js"], { cwd:
 
 assert(pre.status !== 0, "fixture test must fail at the base commit");
 
-// --- candidate router: real pi for two slots, broken fixture for one --------
-
 const router = join(import.meta.dirname, "live-vf-candidate-router.mjs");
 
 process.env.PI_SUBAGENT_PI_COMMAND = `${process.execPath} ${router}`;
@@ -290,10 +225,7 @@ process.env.VF_E2E_BROKEN_SLOT = String(BROKEN_SLOT);
 
 process.env.VF_E2E_REAL_PI = process.env.VF_E2E_REAL_PI ?? process.env.PI_E2E_PI_BIN ?? "pi";
 
-// The attempt worktrees and the candidates' own git calls run without the user's or the system's git config.
 Object.assign(process.env, GIT_ISOLATION_ENV);
-
-// --- launch the fan-out through the real orchestration path ----------------
 
 const { launchVerifiedFanOut } = await import("../src/vf/run/launch.ts");
 
@@ -303,7 +235,6 @@ const { resolveSubagentCwd } = await import("../src/launch/runtime-paths.ts");
 
 const { readVerifiedRunManifest } = await import("../src/vf/run/types.ts");
 
-// Attempt worktrees go under the run's temp root, never under the user's agent dir.
 process.env.PI_SUBAGENT_WORKTREE_DIR = join(tmpRoot, "worktrees");
 
 const ctx = {
@@ -358,8 +289,6 @@ try {
 	throw error;
 }
 
-// --- assertions -------------------------------------------------------------
-
 const elapsedMin = ((Date.now() - launchStartedAt) / 60_000).toFixed(1);
 
 const manifest = readVerifiedRunManifest(runDir);
@@ -374,7 +303,6 @@ assert(manifest.result?.ok === true, "run result must be ok");
 
 assert(result.exitCode === 0, `routed result exit code ${result.exitCode}: ${result.errorMessage}`);
 
-// The single logical result carries the verification footer.
 assert(
 	/\[llm-as-a-verifier [^\]]+: winner w[12] of 3 attempts/.test(result.summary),
 	`footer winner line: ${result.summary.slice(-400)}`,
@@ -403,7 +331,6 @@ assert(
 	"the handoff block carries the integration command",
 );
 
-// The deliberately-broken candidate must rank LAST against live candidates.
 assert(selection, "selection recorded");
 
 assert(selection.ranking.length >= 2, "at least two distinct candidates were ranked");
@@ -419,13 +346,11 @@ assert(selection.usage.calls > 0 && selection.usage.inputTokens > 0, "verifier u
 
 assert(selection.model === verifierModel.modelId, `verifier model echo: ${selection.model}`);
 
-// Criteria precedence in the live path: the frontmatter value won.
 assert(
 	/[/\\]code-change\.md$/.test(manifest.request.verifier.criteriaPath),
 	`frontmatter criteria must be threaded live: ${manifest.request.verifier.criteriaPath}`,
 );
 
-// The broken trace is the fixture transcript; the winner actually verified.
 const brokenTrace = readFileSync(join(runDir, "traces", `w${BROKEN_SLOT}.txt`), "utf8");
 
 assert(/\[Command\] write lib\/stats\.js/.test(brokenTrace), "broken trace shows the unverified write");
@@ -436,8 +361,6 @@ const winnerTrace = readFileSync(join(runDir, "traces", `w${selection.winnerInde
 
 assert(/--test|stats\.test\.js/.test(winnerTrace), "winner trace shows real verification");
 
-// The verifier (the mock above all) only ranks traces: the winner's branch itself must hold the fix, and the
-// unchanged test file must pass in full against it.
 assert(
 	git(repo, "diff", "--name-only", baseCommit, handoff.branch, "--", "test") === "",
 	"the winner left the test file unchanged",
@@ -460,7 +383,6 @@ const winnerTest = spawnSync(process.execPath, ["--test", "test/stats.test.js"],
 
 assert(winnerTest.status === 0, `the complete fixture test fails on the winner's branch: ${winnerTest.stdout}`);
 
-// Real pi candidates really ran on the requested model with byte-identical prompts.
 const captures = readdirSync(captureDir).filter((name) => name.startsWith("argv-"));
 
 assert(captures.length === 3, `expected 3 candidate launches, saw ${captures.length}`);
@@ -478,7 +400,6 @@ const taskArgs = captured.map((capture) => capture.taskArg);
 
 assert(new Set(taskArgs).size === 1, `byte-identical task artifact arg: ${JSON.stringify(taskArgs)}`);
 
-// Nothing staged, the parent checkout unchanged, every branch kept, the final run's folders gone.
 assert(manifest.result?.apply === null, "nothing is staged");
 
 assert(git(repo, "rev-parse", "HEAD") === baseCommit, "the run must not move HEAD");
@@ -496,7 +417,6 @@ const runSuffix = manifest.runId.slice(manifest.runId.lastIndexOf("-") + 1);
 
 for (const candidate of manifest.request.candidates) {
 	const branch = candidate.internalBranch;
-	// The launch title "VF live e2e" names the branch; the run id's random part keeps it unique.
 	assert(branch === `verifier/vf-live-e2e-${runSuffix}/attempt-${candidate.index}`, `attempt branch name: ${branch}`);
 	const refCheck = spawnSync("git", ["-C", repo, "show-ref", "--verify", "--quiet", `refs/heads/${branch}`]);
 	assert(refCheck.status === 0, `candidate branch ${branch} must be retained for audit`);
@@ -514,7 +434,6 @@ console.error(
 
 console.error(`[vf-e2e] artifacts: ${runDir}`);
 
-// Now, not at "exit"; the cleared timer lets the process end.
 clearTimeout(runTimer);
 
 removeTmpRoot();

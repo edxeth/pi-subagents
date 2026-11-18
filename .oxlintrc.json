@@ -9,7 +9,10 @@
 		"node",
 		"promise"
 	],
-	"env": { "node": true, "es2026": true },
+	"env": {
+		"node": true,
+		"es2026": true
+	},
 	"categories": {
 		"correctness": "error",
 		"suspicious": "error",
@@ -19,11 +22,20 @@
 		"restriction": "off",
 		"nursery": "off"
 	},
-	"options": { "typeAware": true, "typeCheck": true },
+	"options": {
+		"typeAware": true,
+		"typeCheck": true
+	},
 	"overrides": [
 		{
-			"files": ["**/*.js", "**/*.mjs", "**/*.cjs"],
-			"rules": { "eslint/no-undef": "error" }
+			"files": [
+				"**/*.js",
+				"**/*.mjs",
+				"**/*.cjs"
+			],
+			"rules": {
+				"eslint/no-undef": "error"
+			}
 		},
 		{
 			"files": [
@@ -59,7 +71,9 @@
 					{
 						"patterns": [
 							{
-								"group": ["@earendil-works/*"],
+								"group": [
+									"@earendil-works/*"
+								],
 								"allowTypeImports": true,
 								"message": "This file is in the pi-free zone (boundaries in .fallowrc.json): it loads in the detached verifier supervisor, outside Pi."
 							}
@@ -70,16 +84,56 @@
 				"pi-free/no-export-type-side-effects": "error",
 				"pi-free/no-unseen-load": "error"
 			}
+		},
+		{
+			"files": [
+				"scripts/**"
+			],
+			"rules": {
+				"landmines-style/no-comments": [
+					"error",
+					{
+						"publicApi": []
+					}
+				],
+				"landmines-types/no-explicit-return-types": "error",
+				"landmines-structure/colocated-tests": "error",
+				"landmines-structure/test-file-names": "error",
+				"landmines-structure/package-exports": "error",
+				"landmines-testing/strict-msw": "error",
+				"landmines-testing/no-unsignaled-poll": "error"
+			}
 		}
 	],
 	"jsPlugins": [
-		{ "name": "anti-slop", "specifier": "./tools/oxlint/anti-slop/index.ts" },
-		{ "name": "pi-free", "specifier": "./tools/oxlint/pi-free/index.ts" },
-		{ "name": "test-honesty", "specifier": "./tools/oxlint/test-honesty/index.ts" },
-		{ "name": "landmines-testing", "specifier": "@interfere/landmines/testing" },
-		{ "name": "landmines-style", "specifier": "@interfere/landmines/style" },
-		{ "name": "landmines-structure", "specifier": "@interfere/landmines/structure" },
-		{ "name": "landmines-types", "specifier": "@interfere/landmines/types" }
+		{
+			"name": "anti-slop",
+			"specifier": "./tools/oxlint/anti-slop/index.ts"
+		},
+		{
+			"name": "pi-free",
+			"specifier": "./tools/oxlint/pi-free/index.ts"
+		},
+		{
+			"name": "test-honesty",
+			"specifier": "./tools/oxlint/test-honesty/index.ts"
+		},
+		{
+			"name": "landmines-testing",
+			"specifier": "@interfere/landmines/testing"
+		},
+		{
+			"name": "landmines-style",
+			"specifier": "@interfere/landmines/style"
+		},
+		{
+			"name": "landmines-structure",
+			"specifier": "@interfere/landmines/structure"
+		},
+		{
+			"name": "landmines-types",
+			"specifier": "@interfere/landmines/types"
+		}
 	],
 	"ignorePatterns": [
 		".agent/**",
@@ -97,7 +151,8 @@
 		".ralph/**",
 		".desloppify/**",
 		".fallow/**",
-		"tools/oxlint/anti-slop/**"
+		"tools/oxlint/anti-slop/**",
+		".scratch/**"
 	],
 	"rules": {
 		"typescript/no-floating-promises": "error",

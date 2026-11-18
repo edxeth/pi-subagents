@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test: frontmatter `enabled: false` param
- *
- * Verifies that `enabled: false` makes the agent undiscoverable and
- * unlaunchable. The subagent tool should return an error.
- *
- * Strategy:
- *   - Write a disabled agent
- *   - Try to launch it from the parent
- *   - Verify the parent receives an error/refusal
- */
 
 import {
 	getAllSubagentChildren,
@@ -26,8 +15,6 @@ const testLabel = "enabled";
 
 const ctx = setup(testLabel);
 
-// Write both an enabled and a disabled agent with the same name
-// Project agents override global agents. We write only the disabled one.
 writeAgent(
 	ctx.agentsDir,
 	"fm-disabled-child",
@@ -42,7 +29,6 @@ writeAgent(
 	["Reply with exactly `FM_DISABLED_OK`."].join("\n"),
 );
 
-// Write an enabled agent to verify the disabled one is actually different
 writeAgent(
 	ctx.agentsDir,
 	"fm-enabled-child",
@@ -82,14 +68,11 @@ try {
 		throw new Error("No child results found.");
 	}
 
-	// Check that at least one child failed (the disabled agent)
-	// and at least one completed (the enabled agent)
 	let foundDisabledError = false;
 	let foundEnabledCompletion = false;
 
 	for (const child of children) {
 		if (child.agent === "fm-disabled-child" || child.name === "fm-disabled-child") {
-			// The disabled agent must NOT have completed
 			if (child.status === "completed") {
 				throw new Error("Disabled agent (enabled:false) should NOT have completed, but it did.");
 			}
@@ -107,7 +90,6 @@ try {
 		}
 	}
 
-	// If we can't find disabled error via children, check parent text
 	if (!foundDisabledError) {
 		const texts = getAssistantTexts(parent.events).join("\n");
 
@@ -117,7 +99,6 @@ try {
 	}
 
 	if (!foundEnabledCompletion) {
-		// Fallback: check session files directly
 		const allFiles = listJsonlFiles(ctx.sessionDir);
 
 		for (const file of allFiles) {

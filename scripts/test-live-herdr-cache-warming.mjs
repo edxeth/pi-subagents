@@ -1,27 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live smoke for delegated cache-warming notices in the real Herdr app (README "Long commands while a child can ask",
- * ADR 0004). Pi shows back-to-back cache warms as one `Cache warmed: $<total>` line; the warms pi-subagents sends
- * while a background job or an async child runs must show the same way, not one line per warm.
- *
- * A TUI parent Pi under `cacheWarming: "streaming"` gets a large appended system prompt, so a warm pays for itself,
- * and a 60 s short cache lifetime for its model in the private config root, so a warm comes every 50 s (a shorter
- * claimed lifetime only warms earlier than the provider needs). Phase 1 starts a `sleep` background job and ends
- * the turn; phase 2 launches an async background child that a fixture extension keeps busy. Each phase waits until the
- * parent session holds at least two back-to-back delegated warm entries and then ends the wait; the screen below the
- * phase's marker must then show exactly one `Cache warmed` line, and its cost must equal the sum of the wait's warms.
- *
- * PI_SUBAGENT_LIVE_PI_WARMS_WAITS=1 runs the background-job wait against a Pi whose own warmer keeps waits warm, as a
- * later Pi might: a fixture extension makes Pi's warmer run as under "idle" (pi-subagents still reads "streaming") and
- * keeps Pi's custom-message objects stable across projections, which Pi 1.5.2's warmer needs to see an unchanged context
- * in a session with the subagent roster, and the model's cache-write price is raised so Pi's 15% idle estimate pays.
- * Both warmers then race for real; every warm cycle of the wait must hold exactly one warm, from either side.
- *
- * Needs PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 and PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking], a model with a cache
- * lifetime of at least 60 s and an API that delegated warming supports. PI_SUBAGENT_LIVE_CACHE_PROMPT_TOKENS sets the
- * appended prompt size (default 200000): its cache miss must cost at least $0.05 more than two
- * cache reads (the read it replaces and the warm). GLM 5.3 Flash needs about 900000.
- */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
@@ -35,17 +12,14 @@ const OPT_IN_ENV = "PI_SUBAGENT_ALLOW_LIVE_WINDOWS";
 
 const LIVE_MODEL_ENV = "PI_SUBAGENT_LIVE_MODEL";
 
-/** The claimed short cache lifetime: Pi warms at 90% of it, capped at the lifetime minus 10 s, so every 50 s. */
 const CACHE_TTL_SECONDS = 60;
 
 const PROMPT_TOKENS = Number(process.env.PI_SUBAGENT_LIVE_CACHE_PROMPT_TOKENS ?? 200_000);
 
-/** Two warms at 50 s each, with room for a slow first request. */
 const WARMS_TIMEOUT_MS = 240_000;
 
 const TURN_TIMEOUT_MS = 180_000;
 
-/** The job outlasts two warms and the screen check after them. */
 const JOB_SECONDS = 150;
 
 const USAGE_ENTRY = "subagent_cache_warm_usage";
@@ -54,7 +28,6 @@ const CHILD_NAME = "cache-warm-child";
 
 const PI_WARMS_WAITS = process.env.PI_SUBAGENT_LIVE_PI_WARMS_WAITS === "1";
 
-/** Two warms closer than this belong to one cycle; cycles are 50 s apart. */
 const SAME_CYCLE_MS = 25_000;
 
 const PI_WARMS_WAITS_FIXTURE = [
@@ -110,11 +83,9 @@ function configure(ctx) {
 		promptCache: { short: CACHE_TTL_SECONDS },
 	};
 
-	// Pi prices an idle refresh at a 15% chance of a next request; a high write price makes it pay.
 	if (PI_WARMS_WAITS) models.providers[provider].modelOverrides[id].cost = { cacheWrite: 10, tiers: [] };
 	writeFileSync(modelsPath, JSON.stringify(models, null, "\t"));
 
-	// The ledger rows are mostly numbers: about two characters per token (measured with Claude Haiku 5.5).
 	const rows = ["# Reference ledger", "Background reference data. Never quote it unless asked."];
 	let length = 0;
 
@@ -129,7 +100,6 @@ function configure(ctx) {
 
 	if (PI_WARMS_WAITS) writeFileSync(join(ctx.tmpRoot, "pi-warms-waits.ts"), PI_WARMS_WAITS_FIXTURE);
 
-	// The async child stays busy until its run is aborted (scripts/AGENTS.md: a stalling fixture).
 	writeFileSync(
 		join(ctx.extensionsDir, "stall-child.ts"),
 		[
@@ -179,7 +149,6 @@ function parseJsonl(file) {
 		});
 }
 
-/** The parent session: the one whose entries hold `marker`. */
 function parentSession(ctx, marker) {
 	for (const name of readdirSync(ctx.sessionDir, { recursive: true })) {
 		if (!String(name).endsWith(".jsonl")) continue;
@@ -201,7 +170,6 @@ function assistantSaid(entry, text) {
 
 const shown = (entry) => entry.type === "message" || (entry.type === "custom_message" && entry.display);
 
-/** The delegated warms between the assistant reply that holds `marker` and the next message the chat shows. */
 function phaseWarms(entries, marker) {
 	const start = entries.findLastIndex((entry) => assistantSaid(entry, marker));
 
@@ -222,7 +190,6 @@ function phaseWarms(entries, marker) {
 	return { warms, ended: end >= 0 };
 }
 
-/** The `Cache warmed` costs the screen shows below the last line that holds `marker`. */
 function shownWarmLines(screen, marker) {
 	const lines = screen.split("\n");
 	const start = lines.findLastIndex((line) => line.includes(marker));
@@ -234,7 +201,6 @@ function shownWarmLines(screen, marker) {
 
 const totalCost = (warms) => warms.reduce((sum, entry) => sum + entry.data.usage.cost.total, 0);
 
-/** Wait until the wait after `marker` has at least two back-to-back warms. */
 async function waitForTwoWarms(ctx, marker, phase) {
 	await waitFor(
 		() => phaseWarms(parentSession(ctx, marker), marker).warms.length >= 2,
@@ -245,11 +211,6 @@ async function waitForTwoWarms(ctx, marker, phase) {
 	});
 }
 
-/**
- * After the wait ended, the screen below the marker must show exactly one `Cache warmed` line, with the summed cost
- * of every warm of the wait. The read comes after the wait: while an async child ran, herdr-core reads of the parent
- * terminal timed out in every try (live, 2026-11-18), and a finished wait also gives a fixed total to compare.
- */
 function assertOneMergedLine(ctx, pi, marker, phase) {
 	const { warms, ended } = phaseWarms(parentSession(ctx, marker), marker);
 
@@ -268,7 +229,6 @@ function assertOneMergedLine(ctx, pi, marker, phase) {
 	console.log(`${phase}: ${warms.length} back-to-back warms show as one line of $${lines[0]}`);
 }
 
-/** The session holds a reply with `marker`, after a result of `toolName` when one is named. */
 function replied(entries, marker, toolName) {
 	const from = toolName
 		? entries.findIndex(
@@ -280,11 +240,9 @@ function replied(entries, marker, toolName) {
 	return from >= 0 && entries.slice(from).some((entry) => assistantSaid(entry, marker));
 }
 
-/** Wait until the turn ended and the session holds a reply with `marker` among its entries from index `from` on. */
 async function waitForReply(ctx, pi, marker, what, from = 0) {
 	await waitFor(
 		() =>
-			// A turn that ended reports "done" until someone looks at the terminal, then "idle".
 			["idle", "done"].includes(terminalStatus(pi.terminal)) && replied(parentSession(ctx, marker).slice(from), marker),
 		TURN_TIMEOUT_MS,
 		what,
@@ -293,10 +251,8 @@ async function waitForReply(ctx, pi, marker, what, from = 0) {
 	});
 }
 
-/** How often the parent is told again to call the tool when it replied without calling it. */
 const TOOL_NUDGES = 3;
 
-/** Submit `prompt` and wait for `marker` after a result of `toolName`; a large prompt makes small models skip the call. */
 async function askForTool(ctx, pi, prompt, marker, toolName) {
 	submit(pi.terminal, prompt);
 	await waitForReply(ctx, pi, marker, `the ${toolName} call`);
@@ -314,7 +270,6 @@ async function askForTool(ctx, pi, prompt, marker, toolName) {
 	}
 }
 
-/** Pi's own and this extension's warms of the wait after `marker`: never two in one cycle, and Pi's took part. */
 function assertOneWarmerPerCycle(ctx, marker) {
 	const entries = parentSession(ctx, marker);
 	const start = entries.findLastIndex((entry) => assistantSaid(entry, marker));

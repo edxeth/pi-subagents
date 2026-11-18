@@ -1,46 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test of ticket 15 (ADR 0006, "Delivery by receiver state" and
- * "Questions"): a `pi -p` parent on a real model launches two background
- * children and talks with them while they run.
- *
- * - `bp-asker` asks its parent for a code word (`subagent_message`, kind
- *   "question") and waits with `subagent_wait_answer`, then reports the word.
- * - `bp-noter` sends its parent a note with a checkpoint code and holds in
- *   the fixture's `hold_step` until the harness releases it, then reports.
- *
- * Modes (argument `on`, `off`; default both):
- *
- * - on (the durable turn): the launch returns at once; the parent hears the
- *   question and the note as messages while its run is held, answers the
- *   question before the asker ends (the asker's wait returns with it), and
- *   observes the held noter with `subagent_status`; the harness releases the
- *   noter once the parent has observed it and the asker's report is in. Both
- *   reports arrive as steered results, in the order the children end, and the
- *   process exits after the parent's last turn.
- * - off (`PI_SUBAGENT_DISABLE_DURABLE_TURN=1`, the sync wait of a print-mode
- *   parent): the launch waits in its tool call; the asker's question takes the
- *   ask-and-end path ("needs input"), the parent resumes the asker with the
- *   code word in the task, and the resumed asker reports. The harness
- *   releases the noter once the asker's first run has ended.
- *
- * - nested: the top level launches `bp-coordinator` (a background child with
- *   `spawning: bp-noter`, so itself a `pi -p` parent with the durable turn),
- *   which launches `bp-noter`. The noter's note wakes the held coordinator, it
- *   answers with text and holds again; the harness keeps the noter held well
- *   past the top level's terminal-summary grace (1 s) and checks that the
- *   coordinator was not reaped as finished, then releases the noter. The
- *   coordinator gets the noter's report, reports, and the top level ends.
- *
- * Every verdict comes from the parent and child session JSONL and the fixture
- * logs (`live-comms-matrix-common.mjs`); model text is evidence only, except
- * the code words the children must carry back.
- *
- * Usage: PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] node scripts/test-e2e-live-background-parent.mjs [on] [off] [nested]
- * PI_SUBAGENT_LIVE_EVIDENCE_DIR, when set, receives per mode a summary.json, the
- * session files and the fixture logs. Run it with the PI_SUBAGENT_* variables
- * of an enclosing subagent unset.
- */
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -74,27 +32,22 @@ import { sleep } from "./live-test-poll.mjs";
 
 const MODES = ["on", "off", "nested"];
 
-/** How long the harness keeps the noter held after the coordinator answered its note: many watcher polls past the 1 s grace. */
 const NESTED_HOLD_MS = 12_000;
 
 const QUESTION = "What is the code word?";
 
-/** The latest the harness releases the noter when the parent never observes it: the run still ends. */
 const RELEASE_LIMIT_MS = 5 * 60_000;
 
-/** How soon the parent process must exit after its last session entry: a print-mode dispose, plus slack. */
 const EXIT_AFTER_LAST_ENTRY_MS = 15_000;
 
 const registry = [];
 
 const markerDirs = [];
 
-/** A token, so a session and a code word are found by text without matching another run's. */
 function token(prefix) {
 	return `${prefix}-${randomBytes(3).toString("hex").toUpperCase()}`;
 }
 
-/** Like the comms matrix: nothing of an enclosing subagent may reach the harness or the parent. */
 function dropInheritedIdentity(env) {
 	const keep = /^PI_SUBAGENT_(LIVE_|KEEP_E2E_TMP$|ALLOW_)/;
 
@@ -180,7 +133,6 @@ function writeAgents(ctx) {
 	);
 }
 
-/** The steered child results in a session, with their index and text. */
 function steeredResults(entries) {
 	return entries
 		.map((entry, index) => ({ entry, index }))
@@ -203,14 +155,12 @@ function childExit(markers, agent) {
 	return readAgentEvents(markers, agent).find((event) => event.event === "shutdown")?.at;
 }
 
-/** The parent session as it is now. */
 function parentNow(files, marker) {
 	const children = ["bp-asker", "bp-noter"].map((agent) => readSessionMarkers(files.markers, agent)[0]?.sessionEnv);
 
 	return findTopSession(existsSync(files.sessionDir) ? listJsonlFiles(files.sessionDir) : [], marker, children);
 }
 
-/** Release the noter at the scenario's point, or at the limit; returns why. */
 async function driveRelease(files, marker, run, off) {
 	const startedAt = Date.now();
 
@@ -446,7 +396,6 @@ function isAlive(pid) {
 	}
 }
 
-/** The nested mode: a background coordinator holds for its own child; its caller's watcher must not reap it. */
 async function runNested(ctx) {
 	const label = "background-parent-nested";
 	const checks = createChecks(label);
@@ -483,7 +432,6 @@ async function runNested(ctx) {
 		env,
 	});
 
-	// The coordinator answered the noter's note: an assistant message after the note's envelope, while the noter holds.
 	const answered = await waitUntil(
 		() => {
 			const coordinator = sessionOf(files.markers, "bp-coordinator");
@@ -626,8 +574,7 @@ try {
 
 	for (const mode of names.length > 0 ? names : MODES) {
 		console.log(`\n== ${mode} ==`);
-		// Modes share one config root and run one after another.
-		// oxlint-disable-next-line no-await-in-loop
+		// oxlint-disable-next-line no-await-in-loop -- Modes share one config root and run one after another
 		rows.push(await (mode === "nested" ? runNested(ctx) : runMode(ctx, mode)));
 	}
 } finally {

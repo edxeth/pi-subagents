@@ -1,18 +1,8 @@
 #!/usr/bin/env node
-/**
- * The "long check" of the busy-parent benchmark (`test-e2e-live-busy-parent.mjs`): a parent model runs it as
- * an ordinary command. It prints `tick N` every 5 s for SLOW_CHECK_SECONDS (default 90, so the last line is
- * `tick 18`), then exits 0, or 3 when SLOW_CHECK_FAIL=1. Models do not reliably run `sleep`, hence a Node
- * script. It imports nothing from this checkout, so plain `node` runs it from any directory.
- *
- * When SLOW_CHECK_RECORD names a file, the fixture appends one JSON line when it starts and one with its exit
- * status when it ends: the benchmark's own record of how often it ran and how it ended, whatever the model's
- * command line around it (`node fixture; echo $?` hides a non-zero status from Pi's bash result).
- */
 import { appendFileSync } from "node:fs";
 import process from "node:process";
 
-/** Kept equal to SLOW_CHECK_TICK_SECONDS in live-busy-parent-measure.mjs, which derives the last line from it. */
+// WARNING: keep equal to SLOW_CHECK_TICK_SECONDS in live-busy-parent-measure.mjs, which derives the last line from it.
 const TICK_MS = 5000;
 
 const DEFAULT_SECONDS = 90;

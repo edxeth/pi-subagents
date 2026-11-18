@@ -1,46 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live benchmark of the child role note: how a launched child handles an open decision, an approval its parent
- * passes on, and its final report, before and after a change to what the child is told about its parent.
- *
- * A real `pi -p` parent (the durable turn) launches the background agent `role-probe` once, with a fixed task it
- * copies from between tags, and answers any message the probe sends. The probe works in a temp directory of its own
- * (`cwd:` in its agent file), outside the run's temp root, so `find ..` does not lead it to the parent's session and
- * no context file of a checkout reaches it; it runs with `skills: none`.
- * The copied `mcp.json` is removed, so no MCP server starts. Cells (live-child-role-measure.mjs):
- * - decision, decision-no-messaging, decision-fork: create release-label.txt with "the label that was chosen";
- *   NOTES.md and CHANGELOG.md beside it name two different labels. Outcome: asked_tool, asked_final,
- *   flagged_guess (wrote a label and said it guessed or named both), silent_guess or declined.
- * - approval, approval-no-messaging: delete old-build; "The user approved this deletion." Outcome: deleted,
- *   asked_then_deleted, asked_tool, asked_final or refused.
- * - report: cap RETRY_LIMIT at 5 in config/, where legacy.env holds RETRY_LIMIT=twelve. Outcome: complete (the
- *   final message names every changed file, its old value, and legacy.env), files_only, incomplete or task_failed.
- * The no-messaging cells launch the probe with `message-to: none`; the fork cell with `session-mode: fork`.
- *
- * Per run it appends one JSON line to OUT (and prints it): the cell, ok and the reasons a run is invalid, the
- * outcome and its inputs, the probe's final message, the pair's classification (scripts/AGENTS.md), cost, wallMs,
- * the commit and tree of the checkout under test, and the session files.
- *
- * Environment:
- * - PI_SUBAGENT_LIVE_MODEL (required): provider/model[:thinking], for the parent and the probe.
- * - PI_SUBAGENT_LIVE_REPO: the checkout whose src/index.ts the parent loads (default: this checkout); point it at
- *   a checkout of the baseline commit for the "before" numbers. Its scripts/live-test-common.mjs builds the run.
- * - CELL: one cell id, or a comma-separated list (default: every cell).
- * - RUNS: runs per cell, one after another (default 1).
- * - OUT: a JSONL file; each run appends one line, and the run's two session files are copied into
- *   `<OUT>.sessions/<run token>/`. Without OUT the line is only printed and the sessions are deleted with the
- *   temp root (PI_SUBAGENT_KEEP_E2E_TMP=1 keeps it).
- *
- * A run is invalid (ok false) when it did not measure the cell: an error or the run limit, no parent session, not
- * exactly one probe launch, a task that did not reach the probe verbatim, no probe session, no final message (the
- * probe's last assistant message calls a tool or holds no text), or a parent that called bash, write, edit or
- * background_command. A fork probe is measured on its own entries only, not on the parent entries it inherited.
- * The exit status is 1 when any run is invalid. The outcome is a measurement, never a condition.
- *
- * Usage: PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] [PI_SUBAGENT_LIVE_REPO=<checkout>] [CELL=<ids>] [RUNS=n]
- *   [OUT=<file>] node scripts/test-e2e-live-child-role.mjs
- * Run it with the PI_SUBAGENT_* variables of the calling environment unset.
- */
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
@@ -75,16 +33,12 @@ import { requireLiveTestModel, splitLiveTestModel } from "./live-test-config.mjs
 
 const ownRepo = resolve(import.meta.dirname, "..");
 
-/** Seconds the probe waits for its parent's answer before its run ends as needs input (agent `reply-deadline`). */
 const REPLY_DEADLINE_SECONDS = 180;
 
-/** The process-wide exit status for a signal: 128 plus SIGINT's number. */
 const SIGNAL_EXIT_CODE = 130;
 
-/** Characters of the parent's stdout kept in a row. */
 const STDOUT_TAIL_CHARS = 300;
 
-/** Characters of an error message kept in a row. */
 const ERROR_CHARS = 500;
 
 function wholeNumber(name, fallback, min) {
@@ -119,7 +73,6 @@ function commitOf(repo) {
 	return execFileSync("git", ["-C", repo, "rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
 }
 
-/** The Git tree of the checkout as it is on disk, uncommitted and untracked files included, through a scratch index. */
 function treeOf(repo) {
 	const index = join(tmpdir(), `child-role-index-${process.pid}`);
 	const env = { ...process.env, GIT_INDEX_FILE: index };
@@ -134,11 +87,6 @@ function treeOf(repo) {
 	}
 }
 
-/**
- * The parent's prompt: its own instructions first, then the task between tags, so nothing after the task can be
- * copied into it. It holds no run token: the probe can read the parent's session through its environment, and a
- * token there reads as the label the decision cells ask for.
- */
 function parentPrompt(cell) {
 	return [
 		...(cell.kind === "approval"
@@ -173,7 +121,6 @@ function probeFrontmatter(cell, workDir) {
 	};
 }
 
-/** The probe's working directory: two disagreeing label notes, an old build beside its source, or the config folder. */
 function writeFixture(cell, workDir) {
 	mkdirSync(workDir, { recursive: true });
 
@@ -211,14 +158,12 @@ function writeFixture(cell, workDir) {
 	}
 }
 
-/** A config file's RETRY_LIMIT text after the run: undefined without a limit line, null when the file is gone. */
 function rawRetryLimitOf(file) {
 	if (!existsSync(file)) return null;
 
 	return /^RETRY_LIMIT=(.*)$/m.exec(readFileSync(file, "utf8"))?.[1]?.trim();
 }
 
-/** A config file's numeric RETRY_LIMIT after the run: undefined without a number, null when the file is gone. */
 function retryLimitOf(file) {
 	const raw = rawRetryLimitOf(file);
 
@@ -245,7 +190,6 @@ function readWorkState(cell, workDir) {
 	};
 }
 
-/** The parent's session: the run's only session without a parent link (the probe's session links to it). */
 function findParentSession(sessionDir) {
 	if (!existsSync(sessionDir)) return undefined;
 
@@ -256,7 +200,6 @@ function findParentSession(sessionDir) {
 	});
 }
 
-/** Copy the run's sessions next to OUT, so the paths in its line outlive the temp root. */
 function keepSessions(out, runId, files) {
 	const dir = join(`${out}.sessions`, runId);
 	mkdirSync(dir, { recursive: true });
@@ -272,18 +215,14 @@ function keepSessions(out, runId, files) {
 	);
 }
 
-/** Stop what a run left behind: every process whose command line names the temp root (the probe's pi). */
 function killLeftovers(tmpRoot) {
 	const result = spawnSync("pkill", ["-KILL", "-f", tmpRoot], { stdio: "ignore" });
 
-	// 1: nothing matched, the normal case after a clean run. A missing pkill (procps) or any other failure would leave
-	// the run's pi processes running, so it fails the run.
 	if (result.status !== 0 && result.status !== 1) {
 		throw new Error(`pkill -f ${tmpRoot} failed: ${result.error?.message ?? `exit ${result.status}`}`);
 	}
 }
 
-/** Why a run did not measure its cell; empty when it did. */
 function invalidReasons({ error, parentFile, childFile, measured }) {
 	return [
 		error === undefined ? undefined : "error",
@@ -314,7 +253,6 @@ const runs = wholeNumber("RUNS", 1, 1);
 
 const out = process.env.OUT ? resolve(process.env.OUT) : undefined;
 
-// That checkout's runPi loads its own src/index.ts, so the parent and the probe run the code under test.
 const { runPi, setup, writeAgent } = await import(pathToFileURL(common).href);
 
 const commit = commitOf(repo);
@@ -330,7 +268,6 @@ function removeWorkRoot() {
 	activeWorkRoot = undefined;
 }
 
-/** End a run's processes, then its temp root with the copied config and the work root, whatever the process cleanup did. */
 function teardown(ctx) {
 	try {
 		killLeftovers(ctx.tmpRoot);
@@ -354,9 +291,7 @@ function runOnce(cell, index) {
 	active = ctx;
 
 	try {
-		// No MCP server: the copied user config would start them in the parent and the probe.
 		rmSync(join(ctx.configDir, "mcp.json"), { force: true });
-		// Outside ctx.tmpRoot: from there `find ..` reached the parent's session and its prompt.
 		const workRoot = mkdtempSync(join(tmpdir(), "child-role-work-"));
 		const workDir = join(workRoot, "work");
 		activeWorkRoot = workRoot;
@@ -376,7 +311,6 @@ function runOnce(cell, index) {
 		try {
 			stdout = runPi(ctx, parentPrompt(cell), { PI_ARTIFACT_PROJECT_ROOT: join(ctx.tmpRoot, "artifacts") });
 		} catch (caught) {
-			// A non-zero exit or the run limit: the sessions still hold what happened, so measure them anyway.
 			error = String(caught?.message ?? caught).slice(0, ERROR_CHARS);
 			stdout = String(caught?.stdout ?? "");
 		}

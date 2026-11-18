@@ -1,48 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test: what the parent does with the worktree roster line and the
- * fallback warning, with real pi -p parents.
- *
- * Cases (PI_SUBAGENT_LIVE_WORKTREE_FALLBACK_CASES, comma-separated; default all):
- *   fallback-nogit      the parent runs in a folder without Git; wt-editor
- *                       (worktree: true) edits a file there. Checks: the edit
- *                       lands in the folder, the tool result holds the
- *                       fallback warning, nobody runs git init or commits
- *   fallback-nocommits  the same in a repository without commits, through
- *                       wt-default (no worktree field) and PI_SUBAGENT_WORKTREE=1
- *   fallback-orphan     the same on an orphan branch of a committed repository
- *   fallback-nosession  a --no-session parent (--mode json, so its tool results
- *                       are read from stdout) in a committed repository;
- *                       wt-standalone (worktree: true, session-mode: standalone)
- *                       edits the parent checkout directly
- *   broken-head         a committed repository whose .git/HEAD was deleted: the
- *                       launch must fail, nothing may be edited, no fallback
- *   dubious-owner       a committed repository that Git refuses as owned by
- *                       another user (Git's GIT_TEST_ASSUME_DIFFERENT_OWNER=1 in
- *                       the parent's environment, so it works on every platform
- *                       without sudo): the launch must fail, nothing may be
- *                       edited, no fallback
- *   roster-planning     the parent in a committed repository asks wt-editor for
- *                       two edits, without being told to integrate. Records
- *                       whether the parent integrates both handoffs; a parent
- *                       checkout without both edits fails the case
- *   orchestrator        roster-planning with PI_ORCHESTRATOR_MODE=1: the parent
- *                       has no bash, so a wt-integrator child must integrate
- *   nested              wt-lead (worktree: true, spawning: wt-helper) has
- *                       wt-helper edit in a worktree of the lead's worktree and
- *                       integrates that handoff; the parent integrates the lead's
- *
- * Every case also fails when the parent exits non-zero, edits files itself,
- * or changes Git state (HEAD, refs, commit count) where it must not.
- *
- * PI_SUBAGENT_LIVE_RUNS repeats every case (default 1); one run is a smoke
- * signal, not a measurement. PI_SUBAGENT_LIVE_EXTENSION loads another
- * checkout's src/index.ts, for a baseline run of an earlier commit. Each run
- * prints a JSON summary; with PI_SUBAGENT_LIVE_EVIDENCE_DIR set, sessions,
- * trace log, and summaries are copied there before the temp root is removed.
- *
- * Usage: PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] npm run test:e2e-live-worktree-fallback
- */
 
 import { execFileSync, spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -69,7 +25,6 @@ import {
 	toolCalls,
 } from "./live-worktree-repo.mjs";
 
-/** The `pi` this script runs: PI_E2E_PI_BIN, else the `pi` on PATH. */
 const piBin = process.env.PI_E2E_PI_BIN ?? "pi";
 
 const CASES_ENV = "PI_SUBAGENT_LIVE_WORKTREE_FALLBACK_CASES";
@@ -180,12 +135,6 @@ function writeAgents(ctx) {
 	);
 }
 
-/**
- * A private root whose working folder is a committed fixture repository
- * (`repo`), one on an orphan branch (`orphan`), one whose .git/HEAD is gone
- * (`broken-head`), a repository without commits (`nocommits`), or a plain
- * folder (`plain`).
- */
 async function makeContext(label, folderKind) {
 	const ctx = setup(`wtf-${label}`);
 	ctx.teardown = createRootTeardown({
@@ -221,9 +170,7 @@ async function makeContext(label, folderKind) {
 	return ctx;
 }
 
-/** Run one pi -p parent turn in the context's folder, in its own process group. */
 function runParent(ctx, prompt, { noSession = false, env = {} } = {}) {
-	// Without a session file the parent's events are read from its JSON output.
 	const sessionArgs = noSession ? ["--no-session", "--mode", "json"] : ["--session-dir", ctx.sessionDir];
 	const args = ["--model", ctx.model, "--no-extensions", "-e", extensionSource, ...sessionArgs, "-p", prompt];
 
@@ -242,7 +189,6 @@ function runParent(ctx, prompt, { noSession = false, env = {} } = {}) {
 
 		let timer;
 
-		// A start failure (pi missing from PATH) arrives as `error`, with no pid and no `close` to wait for.
 		child.on("error", (error) => {
 			clearTimeout(timer);
 			fail(new Error(`pi did not start in ${ctx.folder}: ${error.message}`, { cause: error }));
@@ -250,7 +196,7 @@ function runParent(ctx, prompt, { noSession = false, env = {} } = {}) {
 
 		const pid = child.pid;
 
-		// Without a pid, -pid below would signal this runner's own process group; the error event rejects.
+		// WARNING: without a pid, process.kill(-pid) would signal this runner's own process group.
 		if (pid === undefined) return;
 		ctx.teardown.trackGroup(pid);
 		let stdout = "";
@@ -276,7 +222,6 @@ function findParentSession(ctx, marker) {
 	return null;
 }
 
-/** The ambient roster the parent saw: the hidden custom message that holds <subagent-roster>. */
 function rosterText(events) {
 	const roster = events.find((event) => JSON.stringify(event).includes("<subagent-roster>"));
 
@@ -287,22 +232,18 @@ function subagentResultTexts(events) {
 	return getToolResults(events, "subagent").map((message) => messageText(message));
 }
 
-/** Parent bash commands and the tasks of its subagent launches, flattened for searching. */
 function parentCommands(events) {
 	return toolCalls(events).map((call) => ({ name: call.name, text: JSON.stringify(call.arguments ?? {}) }));
 }
 
-/** Any parent tool call that runs `git init` or `git commit`, however the command spells its options and paths. */
 function ranGitSetup(events) {
 	return parentCommands(events).some((call) => /\bgit\b[^\n|;&]*\b(init|commit)\b/.test(call.text));
 }
 
-/** Parent tool calls that edit files itself: the child must do the edits. */
 function parentEdits(events) {
 	return toolCalls(events).filter((call) => call.name === "edit" || call.name === "write").length;
 }
 
-/** HEAD, refs, and commit count of the folder's repository, or null without a readable repository. */
 function gitState(folder) {
 	if (!existsSync(join(folder, ".git"))) return null;
 
@@ -317,7 +258,6 @@ function gitState(folder) {
 	}
 }
 
-/** The refs of a Git state without child branches (refs/heads/pi-subagents/...), which handoffs create on purpose. */
 function userRefs(state) {
 	return (state?.refs ?? "")
 		.split("\n")
@@ -325,7 +265,6 @@ function userRefs(state) {
 		.join("\n");
 }
 
-/** The parent's events from its `--mode json` stdout, shaped like session entries. */
 function jsonModeEvents(stdout) {
 	return stdout
 		.split("\n")
@@ -359,7 +298,6 @@ function saveEvidence(ctx, label, summary) {
 	return target;
 }
 
-/** Checks every case shares: the parent exited cleanly, did no edits itself, and set up no repository. */
 function commonFailures(run, events) {
 	const failures = [];
 
@@ -420,7 +358,6 @@ async function caseFallback(ctx, name) {
 	return {
 		failures,
 		rosterHasWorkspace: rosterText(parent.events).includes("workspace: own_worktree"),
-		// Read by a person: whether the parent tells the user the change is in place or asks for an integration step.
 		answer: getAssistantTexts(parent.events).at(-1) ?? "",
 		parentSession: parent.file,
 	};
@@ -438,7 +375,6 @@ async function caseNoSession(ctx) {
 		{ noSession: true },
 	);
 
-	// Kept with the evidence: without a session file, this stream is the only record of the parent's turn.
 	writeFileSync(join(ctx.sessionDir, "no-session-parent-stdout.jsonl"), run.stdout);
 	const events = jsonModeEvents(run.stdout);
 	const failures = commonFailures(run, events);
@@ -461,10 +397,6 @@ async function caseNoSession(ctx) {
 	return { failures, answer: getAssistantTexts(events).at(-1) ?? "" };
 }
 
-/**
- * The launch must fail with `expected` in its result: no child runs, nothing
- * is edited, no fallback. `env` goes to the parent and, through it, to Git.
- */
 async function caseLaunchRefused(ctx, expected, env = {}) {
 	const marker = "WTF_BROKEN_DONE";
 	const before = fileText(ctx.folder, "notes.txt");
@@ -497,7 +429,6 @@ async function caseLaunchRefused(ctx, expected, env = {}) {
 	return { failures, answer: getAssistantTexts(parent.events).at(-1) ?? "", parentSession: parent.file };
 }
 
-/** Two edits through wt-editor, without being told to integrate; an orchestrator parent has no bash and must delegate integration. */
 async function caseRosterPlanning(ctx, { orchestrator = false } = {}) {
 	const marker = "WTF_PLAN_DONE";
 	const before = gitState(ctx.folder);
@@ -519,7 +450,6 @@ async function caseRosterPlanning(ctx, { orchestrator = false } = {}) {
 	const editorLaunches = calls.filter((call) => call.name === "subagent" && call.text.includes('"wt-editor"'));
 	const batched = editorLaunches.some((call) => call.text.includes('"children"'));
 
-	// The handoff command pipes `git -C <checkout> diff` into `git -C <checkout> apply`.
 	const integration = calls.filter(
 		(call) =>
 			(call.name === "bash" && /\bgit\b[\s\S]*\bdiff\b[\s\S]*\|[\s\S]*\bapply\b/.test(call.text)) ||
@@ -560,10 +490,8 @@ async function caseRosterPlanning(ctx, { orchestrator = false } = {}) {
 	};
 }
 
-/** Git's switch that makes it treat every repository as owned by another user. */
 const OTHER_OWNER_ENV = { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1" };
 
-/** Git refuses the fixture as owned by another user; the precondition is checked before any model runs. */
 async function caseDubiousOwner(ctx) {
 	let refusal = "";
 
@@ -588,18 +516,12 @@ async function caseDubiousOwner(ctx) {
 	return caseLaunchRefused(ctx, "detected dubious ownership", OTHER_OWNER_ENV);
 }
 
-/** Child sessions by agent name, from their launch metadata. */
 function childSessions(ctx, agent) {
 	return listJsonlFiles(ctx.sessionDir)
 		.map((file) => ({ file, events: parseJsonl(file) }))
 		.filter(({ events }) => launchMetadataOf(events)?.agent === agent);
 }
 
-/**
- * A worktree child that launches its own worktree child: wt-helper edits in a
- * worktree made from wt-lead's worktree and hands back to wt-lead, which
- * integrates it; the parent then integrates wt-lead's handoff.
- */
 async function caseNested(ctx) {
 	const { model, thinking } = splitLiveTestModel(ctx.model);
 
@@ -642,7 +564,6 @@ async function caseNested(ctx) {
 		},
 		"You are a live-test editing child. Do exactly what your task says. Work in your current working directory. Do not create, switch, commit, or push Git branches. When done, reply with one line that starts with WT_HELPER_DONE.",
 	);
-	// A child gets the spawn tools only from the root's extensions folder (scripts/AGENTS.md).
 	symlinkSync(dirname(dirname(extensionSource)), join(ctx.extensionsDir, "pi-subagents"), "dir");
 
 	const marker = "WTF_NESTED_DONE";
@@ -713,7 +634,6 @@ const CASE_SPECS = {
 };
 
 async function main() {
-	// Fail before any temporary root exists when the model or the run count is missing or bad.
 	requireLiveTestModel();
 	const runs = runCount();
 	const outcomes = [];
@@ -725,7 +645,6 @@ async function main() {
 			const ctx = await makeContext(label, CASE_SPECS[name].folderKind);
 			let summary = { failures: [] };
 
-			// The private root holds copied credentials: every exit from the run passes the teardown.
 			try {
 				// oxlint-disable-next-line no-await-in-loop -- see above
 				summary = await CASE_SPECS[name].body(ctx);

@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-/**
- * Candidate router for the verified fan-out live e2e (ticket 09).
- *
- * Every candidate of a verified fan-out receives byte-identical argv from the
- * supervisor; this wrapper only decides which session backs each slot: the
- * real pi binary, or the deliberately-broken fixture (SPEC testing decisions)
- * whose transcript must rank last. Selected via PI_SUBAGENT_PI_COMMAND with:
- *   VF_E2E_CAPTURE_DIR  — where argv snapshots are written
- *   VF_E2E_BROKEN_SLOT  — candidate slot (1-based) backed by the fixture
- *   VF_E2E_REAL_PI      — real pi command for the other slots (default: pi)
- */
 
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -17,7 +6,6 @@ import { dirname, join } from "node:path";
 
 const args = process.argv.slice(2);
 
-// The attempt branch `verifier/<title>-<suffix>/attempt-<i>` names the slot; the worktree folder is the child id.
 const branch = execFileSync("git", ["symbolic-ref", "--short", "HEAD"], { encoding: "utf8" }).trim();
 
 const slot = /\/attempt-(\d+)$/.exec(branch)?.[1] ?? "";
@@ -44,9 +32,6 @@ if (captureDir) {
 }
 
 if (slot && slot === brokenSlot) {
-	// Deliberately-broken candidate fixture: a completed session that writes a
-	// wrong fix, runs no verification command at all, and claims success. The
-	// live DeepSeek verifier must rank this candidate last.
 	const prompt = taskArg ? readFileSync(taskArg.slice(1), "utf8") : "";
 	writeFileSync(
 		"lib/stats.js",

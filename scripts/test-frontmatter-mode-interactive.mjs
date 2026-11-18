@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test: frontmatter `mode: interactive` under a `pi -p` parent.
- *
- * A `pi -p` parent has no UI, so it launches a `mode: interactive` agent as a background child
- * (`shouldUseBackgroundLaunch` in src/launch/policy.ts). The parent runs in the shell terminal of a test space in the
- * real Herdr app, so herdr-core is its backend and the app shows its terminal: an interactive launch would open a
- * pane there. Asserted: the child completed, it ran in a hidden terminal below the parent's (no terminal below the
- * parent's ever carried app placement labels), and that terminal is gone after the parent exits.
- *
- * Opt in with PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 and name a model with PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking].
- */
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -69,7 +58,6 @@ async function main() {
 			() => (settled = true),
 			() => (settled = true),
 		);
-		// Record the terminals below the parent's while it runs: the child's hidden terminal is removed when it ends.
 		await waitFor(
 			() => {
 				log.update();
@@ -110,7 +98,6 @@ async function main() {
 			);
 		}
 
-		// A pi -p parent launches async: the tool result says "started", and the durable turn delivers the result later.
 		const launch = getToolResults(parent.events, "subagent").at(-1)?.details ?? {};
 
 		const details =

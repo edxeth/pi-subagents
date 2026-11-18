@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test: frontmatter `auto-exit` and `no-session` params
- *
- * Verifies:
- *   - `auto-exit: true` makes the child complete autonomously
- *   - `no-session: true` uses an ephemeral session file
- */
 
 import { existsSync } from "node:fs";
 import {
@@ -24,7 +17,6 @@ const testLabel = "auto-exit-no-session";
 
 const ctx = setup(testLabel);
 
-// Write auto-exit child
 writeAgent(
 	ctx.agentsDir,
 	"fm-autoexit-child",
@@ -39,7 +31,6 @@ writeAgent(
 	["Reply with exactly `FM_AUTOEXIT_OK`."].join("\n"),
 );
 
-// Write no-session child (must include model for fork context window resolution)
 const baseModel = splitLiveTestModel(ctx.model).model;
 
 writeAgent(
@@ -75,7 +66,6 @@ try {
 
 	if (!parent) throw new Error("Could not find parent session.");
 
-	// Use getAllSubagentChildren to handle batch/individual formats
 	const children = getAllSubagentChildren(parent.events);
 
 	const autoExitResult = children.find((c) => c.name === "fm-autoexit-child");
@@ -85,17 +75,14 @@ try {
 		throw new Error(`Missing children. Found: ${children.map((c) => c.name).join(", ")}`);
 	}
 
-	// Verify both completed
 	for (const c of [autoExitResult, noSessionResult]) {
 		if (c.status !== "completed") throw new Error(`${c.name}: expected completed, got ${c.status}.`);
 
-		// No-session child may not have a persistent sessionFile (ephemeral)
 		if (c.name !== "fm-nosession-child" && (!c.sessionFile || !existsSync(c.sessionFile))) {
 			throw new Error(`${c.name}: missing sessionFile.`);
 		}
 	}
 
-	// ---- Auto-exit verification ----
 	const autoExitEvents = parseJsonl(autoExitResult.sessionFile);
 	const autoExitTexts = getAssistantTexts(autoExitEvents);
 
@@ -103,7 +90,6 @@ try {
 		throw new Error(`Auto-exit child did not produce FM_AUTOEXIT_OK.`);
 	}
 
-	// Check for subagent_done usage
 	const autoExitToolCalls = autoExitEvents
 		.filter((e) => e.type === "message" && e.message?.role === "assistant")
 		.flatMap((e) => (e.message.content ?? []).filter((p) => p.type === "toolCall"));
@@ -116,13 +102,11 @@ try {
 		console.log("Auto-exit child completed without needing subagent_done.");
 	}
 
-	// ---- No-session verification ----
 	const noSessionEvents =
 		noSessionResult.sessionFile && existsSync(noSessionResult.sessionFile)
 			? parseJsonl(noSessionResult.sessionFile)
 			: [];
 
-	// Check assistant text from the result summary
 	if (noSessionResult.summary && noSessionResult.summary.includes("FM_NOSESSION_OK")) {
 		console.log("No-session child produced FM_NOSESSION_OK (from summary).");
 	} else if (noSessionEvents.length > 0) {
@@ -135,7 +119,6 @@ try {
 		console.log("Note: Cannot verify child output directly. no-session session may have been cleaned up.");
 	}
 
-	// The sessionFile path tells us about ephemeral behavior
 	const sessionPath = noSessionResult.sessionFile ?? "";
 
 	if (sessionPath) {
@@ -148,12 +131,10 @@ try {
 		}
 	}
 
-	// Verify noSession metadata
 	if (noSessionResult.noSession === true) {
 		console.log("No-session metadata confirms noSession: true");
 	}
 
-	// Check launch metadata for no-session field
 	const nsMeta = noSessionEvents.find((e) => e.type === "custom" && e.customType === "pi-subagents_launch_metadata");
 
 	if (nsMeta?.data?.noSession === true) {

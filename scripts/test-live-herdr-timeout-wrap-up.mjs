@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live smoke for the enforced timeout wrap-up of an interactive child in the real Herdr app (README "herdr-core
- * children"). A TUI parent Pi in a test space of the Herdr app, with `PI_SUBAGENT_HERDR_PLACEMENT=tab`, launches a
- * blocking interactive child (`timeout: 60`, `timeout-warn-threshold: 50%`) that blocks inside a synchronous custom
- * tool. At the threshold Pi ends that child's terminal and continues the same session in a replacement report-only
- * terminal, which must report before the original 60 s deadline. Checked from the parent's tool result, the child's
- * session JSONL, the tool's run count, and the parent's child terminals: at least two (the blocked one and the
- * replacement), each shown as a pane, and none left once the result arrived.
- *
- * Needs PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 and PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking].
- */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
@@ -31,7 +20,6 @@ const LIVE_MODEL_ENV = "PI_SUBAGENT_LIVE_MODEL";
 
 const RUN_TIMEOUT_MS = 180_000;
 
-/** How long the child terminals get to be removed after the parent has its result. */
 const CHILD_CLEANUP_TIMEOUT_MS = 20_000;
 
 function parseJsonl(file) {
@@ -163,7 +151,6 @@ If a later instruction puts you in report-only mode, do not retry the tool; repo
 	);
 }
 
-/** The parent's environment beyond the root isolation of `rootPiCommand`: each child terminal in a tab of its own. */
 const PARENT_ENV = { PI_SUBAGENT_HERDR_PLACEMENT: "tab" };
 
 function buildWrapUpPrompt(childName, agentName, marker) {

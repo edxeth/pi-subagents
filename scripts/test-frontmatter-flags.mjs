@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test: frontmatter `flags` param
- *
- * Verifies that `flags` passes extra CLI flags to the child pi process.
- * We use a child extension that captures the CLI argv and reports it back.
- *
- * Strategy:
- *   - Write a child agent with `flags: --verbose --custom-e2e-flag`
- *   - Child extension captures process.argv and reports it
- *   - Parent verifies that the flags appear in the child process argv
- */
 
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -64,7 +53,6 @@ export default function (pi: ExtensionAPI) {
 	"utf8",
 );
 
-// Write agent with flags frontmatter
 writeAgent(
 	ctx.agentsDir,
 	"fm-flags-child",
@@ -114,7 +102,6 @@ try {
 		throw new Error("Missing child sessionFile.");
 	}
 
-	// Verify child completed
 	const childEvents = parseJsonl(details.sessionFile);
 	const childTexts = getAssistantTexts(childEvents);
 
@@ -122,8 +109,6 @@ try {
 		throw new Error(`Child did not produce FM_FLAGS_OK.`);
 	}
 
-	// Check the child session launch metadata for the flags field
-	// The flags are stored in the pi-subagents_launch_metadata custom entry
 	const metadata = childEvents.find((e) => e.type === "custom" && e.customType === "pi-subagents_launch_metadata");
 
 	if (!metadata) {

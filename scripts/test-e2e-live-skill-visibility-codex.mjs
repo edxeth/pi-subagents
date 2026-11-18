@@ -1,23 +1,4 @@
 #!/usr/bin/env node
-// Live check: skill-visibility annotations in a child whose tool set replaces
-// Pi's native tools (no `read`). The runtime corrects the structured skill
-// list in place, so a dialect extension — which rebuilds its own skills block
-// from that list and filters the manual flag itself — must inherit the
-// annotations through its own render, and the prompt must stay clean (no core
-// block leaked, no leftovers).
-//
-// Self-contained: the run uses a private config root with fixture skills, and
-// a fixture extension stands in for the codex dialect of
-// `@howaboua/pi-codex-conversion`. The fixture reproduces only what this check
-// depends on: it registers `exec_command` and `write_stdin` (stubs; the child
-// never needs them) so the child's tool set has neither `read` nor `bash`
-// and Pi renders no skills block of its own, and in `before_agent_start` it
-// renders a `skills_instructions` section from
-// `systemPromptOptions.skills`, dropping every skill whose
-// `disableModelInvocation` is set. The real package does the same in
-// `promptSkillsFromStructuredSkills` (dist/prompt/build-system-prompt.js);
-// version 5.0.0 names its section `skill_catalog`, older versions
-// `skills_instructions`.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -43,8 +24,6 @@ const AGENT_AUTO = "live-e2e-cx-auto";
 
 const AGENT_MANUAL = "live-e2e-cx-manual";
 
-// Fixture skills. The prefix keeps them from clashing with a real skill. The
-// flagged one sets `disable-model-invocation: true`.
 const SKILL_VISIBLE = "pisv-cx-fixture-visible";
 
 const SKILL_FLAGGED = "pisv-cx-fixture-flagged";
@@ -124,9 +103,6 @@ function readSnapshot(agentName) {
 try {
 	for (const skill of FIXTURE_SKILLS) writeFixtureSkill(skill);
 
-	// Stand-in for the codex dialect (see the header): native-tool replacement
-	// plus a skills block rebuilt from the structured list with its own flag
-	// filter.
 	writeFileSync(
 		dialectExtensionFile,
 		`import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -164,8 +140,6 @@ export default function (pi: ExtensionAPI) {
 		"utf8",
 	);
 
-	// Listed after the dialect fixture, so this handler sees the final chained
-	// prompt once the dialect has rebuilt the skills section.
 	writeFileSync(
 		probeExtensionFile,
 		`import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -189,8 +163,6 @@ export default function (pi: ExtensionAPI) {
 	);
 
 	writeAgent(AGENT_AUTO, `${SKILL_VISIBLE}, ${SKILL_FLAGGED}=auto`);
-	// The control skill is the positive control: visible, unannotated, must
-	// stay listed — without it an all-filtered leg passes vacuously.
 	writeAgent(AGENT_MANUAL, `${SKILL_VISIBLE}=manual, ${SKILL_FLAGGED}, ${SKILL_CONTROL}`);
 
 	const before = hashSkillFiles();
@@ -209,8 +181,6 @@ export default function (pi: ExtensionAPI) {
 			"-p",
 			"--model",
 			ctx.model,
-			// The e2e parent must only launch children: a model turn with write
-			// tools in this cwd once edited repo source mid-test.
 			"--tools",
 			"subagent",
 			"--no-extensions",
@@ -259,9 +229,6 @@ export default function (pi: ExtensionAPI) {
 		if (getAssistantTexts(parseJsonl(found)).length === 0) throw new Error(`${agent} never produced a turn.`);
 	}
 
-	// The dialect renders its own skills block from the structured skill
-	// list; the runtime corrects that list in place, so the annotations must
-	// flow through the dialect's own flag filter.
 	const auto = readSnapshot(AGENT_AUTO);
 	const manual = readSnapshot(AGENT_MANUAL);
 

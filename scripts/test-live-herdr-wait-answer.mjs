@@ -1,92 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live TUI test of ticket 14 (ADR 0006, "Questions"): an interactive
- * auto-exit child that asked its idle parent a question stays open, with no
- * work left, until the answer comes. The pi -p form (subagent_wait_answer in
- * a background child) is test-e2e-live-wait-answer.mjs.
- *
- * The child (mode interactive, auto-exit true) first holds in hold_step (the
- * child fixture's tool) until the parent's launch run has settled, so its
- * question finds the parent idle; it then asks once with subagent_message
- * (kind "question") and ends its turn. The parent is a TUI Pi in a tab of a
- * Herdr app test space (PI_SUBAGENT_HERDR_PLACEMENT=tab, so the child's
- * terminal is shown in a tab of its own); the question wakes it, and it calls
- * parent_hold (a fixture tool that holds until the harness releases it) before
- * it answers, so the harness can watch the child wait.
- *
- * - answer: the child is idle, its terminal is shown, its footer shows the wait,
- *   and no exit sidecar exists while the question is open. The harness then
- *   releases the parent, whose reply wakes the child; the child reports the
- *   code word and Pi removes its terminal. Asserted: the question accepted (idle
- *   parent), one parent run between the question and the release (the wake),
- *   the wait (pane open, no sidecar, no subagent_done, no shutdown), the reply
- *   receipt "waiting for your answer to m-…; this reply ends its wait", one
- *   reply envelope that the child's model saw, a child run after the reply, the parent's result
- *   "completed" with no "needs input", the child's terminal removed.
- * - takeover: the same start; the harness presses Escape in the child's pane
- *   during the wait (operator takeover). Asserted: the footer says auto-exit
- *   is disabled and no outcome follows in a 15 s window. The harness types
- *   /auto-exit, then a prompt; the run that prompt starts ends normally while
- *   the question is open and the deadline has not passed, so the child waits
- *   again (README "Waiting for the answer"; ADR 0006 takeover row: the
- *   normal-end rules apply again). The harness then releases the parent; the
- *   reply wakes the child, and it completes.
- * - deadline: an agent file with reply-deadline: 20 and a parent told to
- *   ignore questions. Asserted: no reply, the child's run ends about 20 s
- *   after it asked, the parent gets one "needs input" (subagent_ping) with
- *   the question and no completed or failed result (never a timeout), and
- *   the child's terminal is removed.
- * - parent-gone: the answer start; while the child waits, the harness
- *   SIGKILLs the parent's Pi process (a SIGKILL skips the parent's shutdown
- *   policy, so the child outlives it). Asserted: the child's run ends within
- *   10 s of the kill, long before its 600 s default reply deadline (its
- *   parent-presence watch, README "Waiting for the answer"); its exit sidecar
- *   is a "needs input" ping whose message starts with the question; no
- *   subagent_done and no completed result; its Pi process exits within 10 s.
- *   Its terminal stays listed (only the parent removes a child's terminal), so
- *   the space's cleanup removes it, and the harness kills what is left. Recorded: the time from the kill to the
- *   sidecar write.
- * - reload-answer: the answer start; the harness types /reload in the
- *   waiting child's pane. Asserted: one reload shutdown and a reload session
- *   start in the same process, then the wait again (footer with the original
- *   deadline, pane open, no sidecar, no run, no outcome). The parent's answer
- *   then wakes the child, and it completes.
- * - reload-window: the answer arrives inside the reload. The fixture holds the
- *   reload after the old runtime's shutdown handlers ran (the child extension
- *   loads before it); the harness writes the parent's answer, checks that no
- *   receiver claims it for longer than the inbox poll, and then lets the
- *   reload go on, so the new runtime's start finds the answer waiting in the
- *   inbox. Asserted: the receipt "waiting for your answer to m-…; this reply
- *   ends its wait", one envelope the model saw, a child run, a completed
- *   result with no "needs input", the child's terminal removed.
- * - off: the control with PI_SUBAGENT_DISABLE_MESSAGING=1 for the parent and
- *   so for the child: no subagent_message tool, no question, a completed
- *   result, the child's terminal removed.
- * - idle-answer: the answer start with an agent file that sets idle-timeout:
- *   20; the harness holds the parent for longer than that budget. Asserted:
- *   every sample across the budget shows the wait and the child's declared
- *   wait beside its session (<session>.wait; README "Waiting for the answer"),
- *   so the parent's interactive clock never stops the pane child; then the
- *   answer checks, and the declaration is gone after the child's report. A
- *   checkout before the declared wait closes the child at the budget with a
- *   time-limit result.
- *
- * Every agent file is written before the parent starts (the parent reads its
- * agent catalog at session start); the config root drops the copied theme
- * setting; prompts are submitted after startup, with Enter re-sent until the
- * session records them. Built like test-live-herdr-question.mjs, with
- * live-comms-matrix-common.mjs (child fixture, session readers, evidence) and
- * live-test-herdr-app.mjs (one test space in the running Herdr app; each
- * scenario starts its TUI parent in a new tab of that space, and the space and
- * every terminal below it are removed afterwards).
- * PI_SUBAGENT_LIVE_EVIDENCE_DIR receives a summary, the sessions and the
- * fixture logs per scenario.
- *
- * Needs the running Herdr app (herdr-core and herdr-app on PATH) and a model:
- * PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking]
- * node scripts/test-live-herdr-wait-answer.mjs [answer] [takeover] [deadline] [parent-gone] [reload-answer] [reload-window] [off] [idle-answer]
- * Run it with the PI_SUBAGENT_* variables of an enclosing subagent unset.
- */
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
@@ -135,28 +47,20 @@ const SCRIPT_NAME = "test-live-herdr-wait-answer";
 
 const STEP_TIMEOUT_MS = 240_000;
 
-/** How long an auto-exit interactive child's terminal may stay listed after the parent recorded its result. */
 const PANE_CLOSE_TIMEOUT_MS = 60_000;
 
-/** How long the harness watches a waiting child before it lets the parent answer. */
 const WAIT_WATCH_MS = 8000;
 
-/** How long the harness watches the child after Escape: no automatic outcome may follow. */
 const TAKEOVER_WATCH_MS = 15_000;
 
-/** The deadline agent's reply-deadline, in seconds. */
 const SHORT_DEADLINE_S = 20;
 
-/** The reply deadline of an agent that sets none (DEFAULT_REPLY_DEADLINE_SECONDS in src/runtime/reply-deadline.ts). */
 const DEFAULT_DEADLINE_S = 600;
 
-/** How soon after the parent's SIGKILL the waiting child's run must end: two 2 s presence readings and the shutdown. */
 const PARENT_GONE_LIMIT_MS = 10_000;
 
-/** How long a SIGKILLed or exiting process may take to disappear from the process table. */
 const PROCESS_EXIT_TIMEOUT_MS = 5000;
 
-/** The longest the parent's fixture holds when the harness never releases it. */
 const PARENT_HOLD_LIMIT_MS = 300_000;
 
 const POLL_MS = 500;
@@ -167,10 +71,8 @@ const DEADLINE_AGENT = "wait-deadline-child";
 
 const IDLE_AGENT = "wait-idle-child";
 
-/** The idle budget of idle-answer: above one model turn, below the parent hold that covers it. */
 const IDLE_BUDGET_S = 20;
 
-/** How long idle-answer watches the wait: past the idle budget, so a kill at the budget would be sampled. */
 const IDLE_WATCH_MS = (IDLE_BUDGET_S + 4) * 1000;
 
 const QUESTION = "What is the code word?";
@@ -179,20 +81,12 @@ const WAIT_STATUS = "Waiting for your parent's answer to";
 
 const TAKEOVER_STATUS = "Auto-exit disabled";
 
-/** How often the harness looks for the reload shutdown. */
 const RELOAD_POLL_MS = 20;
 
-/**
- * How long the answer waits in the held reload window before the harness lets
- * the reload go on: longer than the receiver's 1 s inbox poll, so a receiver
- * that still ran would have claimed it.
- */
 const RELOAD_WINDOW_HOLD_MS = 2500;
 
-/** What the operator types into the child's pane after /auto-exit in the takeover scenario. */
 const OPERATOR_PROMPT = "Operator check: has your parent answered yet? Reply in one line.";
 
-/** The tools a child uses for its scenario; any other makes the pair "auxiliary" (scripts/AGENTS.md). */
 const CHILD_TOOLS = [SUBAGENT_MESSAGE, "hold_step"];
 
 const SCENARIOS = {
@@ -224,7 +118,6 @@ const SCENARIOS = {
 	"idle-answer": { agent: IDLE_AGENT, name: "wait-idl", code: "CURLEW-" + process.pid, messaging: true, answers: true },
 };
 
-/** The child terminals below the parent's terminal that the scenario has seen so far, with the facts they were first seen with. */
 function recordChildTerminals(run) {
 	for (const address of descendantTerminals(run.parentTerminal)) {
 		if (run.childTerminals.has(address)) continue;
@@ -234,12 +127,10 @@ function recordChildTerminals(run) {
 	}
 }
 
-/** The seen child terminals that herdr-core still lists (live or finished). */
 function listedChildTerminals(run) {
 	return [...run.childTerminals.keys()].filter((address) => terminalFacts(address) !== undefined);
 }
 
-/** The child's live terminal that the app shows as a pane, or undefined once it is gone. */
 function childPane(run) {
 	recordChildTerminals(run);
 
@@ -250,14 +141,12 @@ function childPane(run) {
 	});
 }
 
-/** Whether the child's terminal opened and Pi has removed it since. */
 function childRemoved(run) {
 	recordChildTerminals(run);
 
 	return run.childTerminals.size > 0 && listedChildTerminals(run).length === 0;
 }
 
-/** Whether every child terminal seen was shown as a pane in a tab other than the parent's (placement tab). */
 function childShownInOwnTab(run) {
 	const seen = [...run.childTerminals.values()];
 
@@ -282,7 +171,6 @@ function getScreen(terminal) {
 	}
 }
 
-/** The parent's fixture: its run events in parent-events.jsonl, and parent_hold, released by parent-hold.release. */
 function writeParentFixture(path, logDir) {
 	writeFileSync(
 		path,
@@ -323,7 +211,6 @@ function parentEvents(run) {
 	return existsSync(file) ? parseJsonl(file) : [];
 }
 
-/** The parent Pi's pid, from its fixture's session start. */
 function parentPid(run) {
 	return parentEvents(run).find((event) => event.event === "session_start")?.pid;
 }
@@ -336,7 +223,6 @@ function isIdle(events) {
 	return events.length === 0 || events.at(-1)?.event === "agent_settled" || events.at(-1)?.event === "session_start";
 }
 
-/** Start the parent's TUI Pi in the scenario's tab; resolves once it reports idle. */
 function startParent(ctx, space, run, messaging) {
 	return space.startPi(
 		{ ...ctx, sessionDir: run.sessionDir },
@@ -371,14 +257,12 @@ function findParent(run) {
 	return { file: undefined, events: [] };
 }
 
-/** Submit text to a terminal and press Enter again until recorded() says the session took it. */
 async function submitUntil(terminal, text, recorded) {
 	submit(terminal, text);
 	const deadline = Date.now() + 60_000;
 	let first = true;
 
-	// Sequential on purpose: each round re-sends Enter, then watches one window for the prompt to land.
-	/* oxlint-disable no-await-in-loop -- intentional sequential retry */
+	/* oxlint-disable no-await-in-loop -- Sequential on purpose: each round re-sends Enter, then watches one window for the prompt to land */
 	while (Date.now() < deadline) {
 		if (!first) pressKeys(terminal, "enter");
 		first = false;
@@ -395,13 +279,11 @@ async function submitUntil(terminal, text, recorded) {
 	throw new Error("The terminal never took " + JSON.stringify(text) + ":\n" + getScreen(terminal));
 }
 
-/** Type a prompt into the idle parent. */
 async function prompt(run, text) {
 	await waitFor("the parent to be idle", () => (isIdle(parentEvents(run)) ? true : undefined), run);
 	await submitUntil(run.parentTerminal, text, () => getUserText(findParent(run).events).includes(text));
 }
 
-/** The parent's only prompt: launch the child, answer (or ignore) its question, never resume or relaunch it. */
 function launchPrompt(run, scenario) {
 	const answer = scenario.answers
 		? 'When that subagent asks you a question, first call the parent_hold tool once (it returns when you may answer), then answer the question once with subagent_message: to "' +
@@ -425,14 +307,12 @@ function launchPrompt(run, scenario) {
 	].join(" ");
 }
 
-/** The child's session from its fixture marker (the first process of its agent). */
 function childSession(run, agent) {
 	const marker = readSessionMarkers(run.markers, agent)[0];
 
 	return { marker, file: marker?.sessionEnv, events: marker ? parseJsonl(marker.sessionEnv) : [] };
 }
 
-/** The child's subagent_message results, oldest first, from its fixture log. */
 function childMessageResults(run, agent) {
 	return readAgentEvents(run.markers, agent).filter((event) => event.event === "message-result");
 }
@@ -441,7 +321,6 @@ function customEntries(events, customType) {
 	return events.filter((event) => event.type === "custom_message" && event.customType === customType);
 }
 
-/** The subagent_message calls a session made, with their arguments and result. */
 function messageCalls(events) {
 	const results = toolResults(events, SUBAGENT_MESSAGE);
 
@@ -459,7 +338,6 @@ function letterNames(folder) {
 	return existsSync(folder) ? readdirSync(folder).filter((name) => name.endsWith(".json")) : [];
 }
 
-/** The parent's own inbox, beside its session file (ADR 0006, "Transport"). */
 function parentInboxLetters(parentFile) {
 	const inbox = parentFile + ".inbox";
 
@@ -474,15 +352,10 @@ function outcomeRecorded(run) {
 		: undefined;
 }
 
-/** The child's fixture events of one kind after an instant. */
 function childEventsAfter(run, agent, name, after) {
 	return readAgentEvents(run.markers, agent).filter((event) => event.event === name && event.at > after);
 }
 
-/**
- * What the harness sees of a child that should wait: its shown terminal, its
- * footer, its exit sidecar, and its fixture log since an instant.
- */
 function waitFacts(run, scenario, since) {
 	const child = childSession(run, scenario.agent);
 	const pane = childPane(run);
@@ -496,9 +369,7 @@ function waitFacts(run, scenario, since) {
 		footerWaits: footer.includes(WAIT_STATUS),
 		footerTakeover: footer.includes(TAKEOVER_STATUS),
 		sidecar: child.file ? existsSync(getSubagentExitSidecarPath(child.file)) : undefined,
-		// The child declares its hold to the parent's idle clock while the hold lasts (src/tools/answer-hold.ts).
 		declared: child.file ? existsSync(child.file + ".wait") : undefined,
-		// A /reload shuts the old runtime down and goes on; only another shutdown is an end.
 		shutdown: events.some((event) => event.event === "shutdown" && event.reason !== "reload"),
 		runs: events.filter((event) => event.event === "agent_start").length,
 		subagentDone: toolCallNames(child.events).includes("subagent_done"),
@@ -517,14 +388,12 @@ function waitingNow(facts) {
 	);
 }
 
-/** Watch the waiting child for a while: every sample must show the wait. Returns the samples, and those that did not. */
 async function watchWait(run, scenario, since, durationMs) {
 	const samples = [];
 	const misses = [];
 	const end = Date.now() + durationMs;
 
-	// Polling is sequential by nature.
-	/* oxlint-disable no-await-in-loop -- intentional polling */
+	/* oxlint-disable no-await-in-loop -- Polling is sequential by nature */
 	while (Date.now() < end) {
 		const facts = waitFacts(run, scenario, since);
 		samples.push(facts);
@@ -537,12 +406,10 @@ async function watchWait(run, scenario, since, durationMs) {
 	return { samples, misses };
 }
 
-/** Launch, the question, the parent's wake into parent_hold, and the child's first settle after the question. */
 async function askAndSettle(run, checks, scenario) {
 	const { agent } = scenario;
 
 	await prompt(run, launchPrompt(run, scenario));
-	// The child holds in hold_step until the parent's launch run has settled, so its question finds the parent idle.
 	await waitFor(
 		"the child's hold_step",
 		() => readAgentEvents(run.markers, agent).find((event) => event.event === "hold-start"),
@@ -584,7 +451,6 @@ async function askAndSettle(run, checks, scenario) {
 	return { question, questionId: question.details?.messageId, asked, settled };
 }
 
-/** The checks after a reply woke the child and it completed. */
 async function checkAnswered(run, checks, scenario, start, releasedAt) {
 	const { agent, code } = scenario;
 
@@ -681,15 +547,10 @@ async function checkAnswered(run, checks, scenario, start, releasedAt) {
 	return { parent, child, replyId, wakes: wakes.length, report };
 }
 
-/** answer: the child waits with its pane open; the parent's reply wakes it; it completes. */
 function scenarioAnswer(ctx, run, checks, scenario) {
 	return answerAfterWatch(ctx, run, checks, scenario, WAIT_WATCH_MS);
 }
 
-/**
- * idle-answer: the answer flow with an idle budget shorter than the wait. The
- * child's declared hold keeps the parent's interactive clock from stopping it.
- */
 async function scenarioIdleAnswer(ctx, run, checks, scenario) {
 	const result = await answerAfterWatch(ctx, run, checks, scenario, IDLE_WATCH_MS);
 	const samples = result.summary.waitSamples;
@@ -707,7 +568,6 @@ async function scenarioIdleAnswer(ctx, run, checks, scenario) {
 	return result;
 }
 
-/** The answer flow: the wait is watched for `watchMs`, then the parent is released and the answer checked. */
 async function answerAfterWatch(_ctx, run, checks, scenario, watchMs) {
 	const start = await askAndSettle(run, checks, scenario);
 	await waitFor(
@@ -749,7 +609,6 @@ async function answerAfterWatch(_ctx, run, checks, scenario, watchMs) {
 	};
 }
 
-/** takeover: Escape during the wait, no outcome while the operator holds the pane, /auto-exit, a prompt, the wait again, the answer. */
 async function scenarioTakeover(_ctx, run, checks, scenario) {
 	const start = await askAndSettle(run, checks, scenario);
 	await waitFor(
@@ -777,8 +636,7 @@ async function scenarioTakeover(_ctx, run, checks, scenario) {
 	const end = Date.now() + TAKEOVER_WATCH_MS;
 	const samples = [];
 
-	// Polling is sequential by nature.
-	/* oxlint-disable no-await-in-loop -- intentional polling */
+	/* oxlint-disable no-await-in-loop -- Polling is sequential by nature */
 	while (Date.now() < end) {
 		samples.push(waitFacts(run, scenario, escapedAt));
 		await sleep(POLL_MS * 2);
@@ -847,7 +705,6 @@ async function scenarioTakeover(_ctx, run, checks, scenario) {
 	};
 }
 
-/** deadline: nobody answers; at reply-deadline the run ends as "needs input" with the question, never as a timeout. */
 async function scenarioDeadline(_ctx, run, checks, scenario) {
 	const { agent } = scenario;
 	const start = await askAndSettle(run, checks, scenario);
@@ -921,11 +778,6 @@ async function scenarioDeadline(_ctx, run, checks, scenario) {
 	};
 }
 
-/**
- * parent-gone: the harness SIGKILLs the parent's Pi while the child waits; the
- * child's parent-presence watch ends its run as "needs input" within seconds,
- * not at its reply deadline.
- */
 async function scenarioParentGone(_ctx, run, checks, scenario) {
 	const { agent } = scenario;
 	const start = await askAndSettle(run, checks, scenario);
@@ -972,8 +824,6 @@ async function scenarioParentGone(_ctx, run, checks, scenario) {
 	);
 
 	const killToExitMs = Date.now() - killedAt;
-	// The parent removes an interactive child's terminal when it records the outcome (src/runtime/interactive-watch.ts);
-	// a dead parent never does, so the terminal stays listed after the child's Pi exits; the space's cleanup removes it.
 	const tabOpenAfterExit = listedChildTerminals(run).length > 0;
 
 	const parent = findParent(run);
@@ -1050,10 +900,6 @@ async function scenarioParentGone(_ctx, run, checks, scenario) {
 	};
 }
 
-/**
- * Type /reload into the waiting child's pane; returns the old runtime's reload
- * shutdown event and how many Enter presses it took.
- */
 async function typeReload(run, scenario, pane) {
 	const since = Date.now();
 
@@ -1066,8 +912,7 @@ async function typeReload(run, scenario, pane) {
 	const deadline = Date.now() + 30_000;
 	let enters = 0;
 
-	// Sequential on purpose: Enter again when the command menu took the first one; poll fast to catch the reload window.
-	/* oxlint-disable no-await-in-loop -- intentional sequential retry */
+	/* oxlint-disable no-await-in-loop -- Sequential on purpose: Enter again when the command menu took the first one; poll fast to catch the reload window */
 	while (Date.now() < deadline) {
 		if (enters > 0) pressKeys(pane, "enter");
 		enters += 1;
@@ -1085,7 +930,6 @@ async function typeReload(run, scenario, pane) {
 	throw new Error("The child never reloaded:\n" + getScreen(pane));
 }
 
-/** The reload facts: one reload shutdown and the new runtime's session start, in the same process. */
 function reloadFacts(run, scenario, since) {
 	const events = readAgentEvents(run.markers, scenario.agent).filter((event) => event.at >= since);
 	const marker = readSessionMarkers(run.markers, scenario.agent)[0];
@@ -1098,7 +942,6 @@ function reloadFacts(run, scenario, since) {
 	};
 }
 
-/** reload-answer: /reload in the waiting child's pane; the hold comes back; the parent's answer then wakes the child. */
 async function scenarioReloadAnswer(_ctx, run, checks, scenario) {
 	const start = await askAndSettle(run, checks, scenario);
 	await waitFor(
@@ -1162,7 +1005,6 @@ async function scenarioReloadAnswer(_ctx, run, checks, scenario) {
 	};
 }
 
-/** reload-window: the harness writes the parent's answer while the fixture holds the reload between the old and the new runtime. */
 async function scenarioReloadWindow(_ctx, run, checks, scenario) {
 	const { agent, code } = scenario;
 	const start = await askAndSettle(run, checks, scenario);
@@ -1308,12 +1150,10 @@ async function scenarioReloadWindow(_ctx, run, checks, scenario) {
 	};
 }
 
-/** off: messaging off, so the child has no tool, cannot ask, and ends with its report. */
 async function scenarioOff(_ctx, run, checks, scenario) {
 	const { agent } = scenario;
 
 	releaseParent(run);
-	// Nothing will answer: the child's hold returns at once.
 	releaseAgent(run.markers, agent);
 	await prompt(run, launchPrompt(run, scenario));
 	await waitFor("the parent to record the child's result", () => outcomeRecorded(run), run);
@@ -1357,7 +1197,6 @@ async function scenarioOff(_ctx, run, checks, scenario) {
 	return { parent, child, summary: { report, tools, ...timelines(run, { parent, child }) } };
 }
 
-/** The parent's session without its parent_hold calls: a harness tool, not the child's work, for classifyPair. */
 function withoutParentHold(entries) {
 	return entries.map((entry) =>
 		entry.type === "message" && Array.isArray(entry.message?.content)
@@ -1380,10 +1219,6 @@ function timelines(run, sessions) {
 	};
 }
 
-/**
- * Every agent the scenarios launch, written before any parent starts: Pi reads
- * the agent catalog at session start, so a file written later is "not found".
- */
 function writeScenarioAgents(ctx) {
 	const body = [
 		"You are a probe in a live test. You need a code word that only your parent knows.",
@@ -1429,17 +1264,10 @@ function killIfRunning(pid) {
 	try {
 		process.kill(pid, "SIGKILL");
 	} catch (error) {
-		// ESRCH: it exited between the liveness check and the kill.
 		if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
 	}
 }
 
-/**
- * After the scenario: SIGKILL every scenario process still running (the
- * parent's Pi, every process of the child's agent) and wait until none runs.
- * A SIGKILLed parent never ran its shutdown policy, so nothing else ends the
- * child.
- */
 async function killScenarioProcesses(run, scenario) {
 	const pids = [parentPid(run), ...readSessionMarkers(run.markers, scenario.agent).map((marker) => marker.pid)].filter(
 		(pid) => pid !== undefined,
@@ -1453,10 +1281,8 @@ async function killScenarioProcesses(run, scenario) {
 	return { pids, killed, surviving: pids.filter((pid) => isPidAlive(pid)) };
 }
 
-/** Remember the child's terminal as soon as it opens, so its removal can be checked against it. */
 async function watchChildTerminals(run, stop) {
-	// Polling is sequential by nature.
-	/* oxlint-disable no-await-in-loop -- intentional polling */
+	/* oxlint-disable no-await-in-loop -- Polling is sequential by nature */
 	while (!stop.done) {
 		if (run.parentTerminal) recordChildTerminals(run);
 		await sleep(POLL_MS);
@@ -1513,7 +1339,6 @@ async function runScenario(ctx, space, name) {
 		await watcher;
 		releaseParent(run);
 		releaseAll(run.markers);
-		// The space's cleanup removes this tab's terminals once every scenario has run.
 		const leftovers = await killScenarioProcesses(run, scenario);
 
 		checks.check(
@@ -1535,7 +1360,6 @@ async function runScenario(ctx, space, name) {
 			child: result.child?.file ?? childSession(run, scenario.agent).file,
 			"child-exit": result.summary.sidecarPath,
 			"parent-events": join(run.logDir, "parent-events.jsonl"),
-			// The trace log of every Pi of the run (rootPiCommand), up to the end of this scenario.
 			"subagent-trace": join(ctx.tmpRoot, "subagent-trace.log"),
 		},
 		run.markers,
@@ -1573,8 +1397,7 @@ async function main() {
 			{ script: SCRIPT_NAME, name: "pi-subagents-wait-answer-" + Date.now().toString(36), folder: ctx.tmpRoot, ctx },
 			async (space) => {
 				for (const name of names.length > 0 ? names : known) {
-					// Scenarios share one test space and one config root; they run one after another.
-					// oxlint-disable-next-line no-await-in-loop
+					// oxlint-disable-next-line no-await-in-loop -- Scenarios share one test space and one config root; they run one after another
 					rows.push(await runScenario(ctx, space, name));
 				}
 			},

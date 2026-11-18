@@ -1,20 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live smoke for interactive and background children of a TUI Pi in the real Herdr app (README "herdr-core children").
- *
- * For each scenario it starts this checkout's Pi in a new tab of a test space and asks it to launch one blocking child
- * whose agent sets `cwd` and `env` and runs a probe command. It checks the parent's tool result and the child's session
- * (live-test-herdr-validators.mjs), the probe, where the child's terminal was (a pane in the parent's tab, a tab of its
- * own, or a hidden terminal), and that the child's terminal is gone afterwards:
- *
- * - default: an interactive auto-exit child under the default placement (`auto`).
- * - tab: the same with `PI_SUBAGENT_HERDR_PLACEMENT=tab` in the parent's environment.
- * - interactive-manual: an interactive child without auto-exit stays open after its reply until the operator closes
- *   its pane.
- * - background-auto, background-manual: background children run in hidden terminals whatever their auto-exit says.
- *
- * Opt in with PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 and name a model with PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking].
- */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
@@ -54,7 +38,6 @@ const SCENARIO_TIMEOUT_MS = 180_000;
 
 const CHILD_CLEANUP_TIMEOUT_MS = 20_000;
 
-/** Columns and rows a pane needs so that `auto` placement halves it (README "Placement" defaults). */
 const AUTO_MIN_COLUMNS = 50;
 
 const AUTO_MIN_ROWS = 12;
@@ -85,8 +68,6 @@ function writeChildAgent(ctx, scenario) {
 	const childCwd = join(ctx.workDir, scenario.childWorkspaceName);
 	const probeCommand = `printf 'scenario=%s\\ncwd=%s\\nenv=%s\\n' ${shellQuote(scenario.name)} "$PWD" "$LIVE_HERDR_CHILD_ENV" > ${shellQuote(scenario.probePath)}; sleep 2`;
 
-	// A background child always runs with the auto-exit override (src/launch/prep.ts), so subagent_done is not
-	// registered for it and its final assistant message ends it.
 	const lifecycleInstruction = scenario.autoExit
 		? `Then reply with exactly \`${scenario.childDoneText}\` and nothing else.`
 		: scenario.childMode === "background"
@@ -145,10 +126,6 @@ function collectOutcome(ctx, scenario) {
 		: undefined;
 }
 
-/**
- * interactive-manual: once the child has replied, its pane must stay open (no auto-exit) until the operator closes it.
- * Returns true once the operator closed it.
- */
 async function operateManualChild(ctx, scenario, childTerminal) {
 	const child = findChildSession(ctx.sessionDir, scenario);
 
@@ -171,7 +148,6 @@ async function operateManualChild(ctx, scenario, childTerminal) {
 	return true;
 }
 
-/** Where the child's terminal was: a pane in the parent's tab, a tab of its own, or hidden. */
 function childPlacement(childFacts, parentTab) {
 	if (!isShownPane(childFacts)) return "hidden";
 
@@ -246,7 +222,6 @@ async function runScenario(ctx, space, scenario) {
 	const { tab, terminal } = await space.newTab(scenario.name);
 	const pi = await space.startPi(ctx, { terminal, cwd: ctx.workDir, env: scenario.parentEnv });
 	const parentFacts = terminalFacts(pi.terminal);
-	// The parent runs the live model: its footer names the model id (without its provider) once the TUI has drawn it.
 	const modelId = splitLiveTestModel(ctx.model).model.split("/").at(-1);
 	await waitFor(
 		() => footerOf(readScreen(pi.terminal)).includes(modelId),
@@ -285,7 +260,6 @@ async function runScenario(ctx, space, scenario) {
 	const { metadata } = validateChildSession(ctx, scenario, childSessionFile);
 	await validateChildProbe(scenario, metadata.cwd);
 
-	// Pi removes a child's terminal once the child ends (README "herdr-core children"): finished is not enough.
 	const ended = await waitForTerminalEnd(outcome.childTerminal, CHILD_CLEANUP_TIMEOUT_MS);
 
 	if (ended !== "removed" || log.update().length > 0) {
@@ -294,7 +268,6 @@ async function runScenario(ctx, space, scenario) {
 		);
 	}
 
-	// Ctrl+D on an empty editor quits Pi, as a person would.
 	pressKeys(pi.terminal, "ctrl+d");
 	const exitCode = await pi.exited(30_000);
 
@@ -374,7 +347,6 @@ async function main() {
 			async (space) => {
 				const done = [];
 
-				// One at a time: each scenario owns a parent Pi and reads the shared session dir.
 				for (const scenario of scenarioList(ctx)) {
 					// oxlint-disable-next-line no-await-in-loop -- intentional sequential scenarios
 					done.push(await runScenario(ctx, space, scenario));

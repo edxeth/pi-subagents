@@ -1,20 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live proof for stuck signs and needs-attention alerts (ticket 10). The harness
- * plays the parent: it launches a `pi -p` child under the child extension
- * (src/tools/subagent-done.ts) with a fixture tool that always fails and a task
- * that tells the model to retry the same call. While the child runs, the
- * harness registers it as a running direct child and runs the parent-side alert
- * pass (`takeDueAttentionAlerts`, the pass the parent's poll timer and its
- * settle handlers run) against the child's state file, collecting what it takes.
- *
- * Models vary in how often they retry, so the checks are on what the state file
- * recorded, on the child's session JSONL, and on the alerts the pass produced:
- * with 4 or more failing calls in a row, exactly one alert; with observation off
- * (PI_SUBAGENT_DISABLE_OBSERVATION=1), no state file and no alert.
- *
- * Needs PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking].
- */
 import { spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -34,10 +18,8 @@ const childExtension = join(repoRoot, "src", "tools", "subagent-done.ts");
 
 const RUN_TIMEOUT_MS = 300_000;
 
-/** The parent's poll runs every 2 s; the harness polls faster so a short run cannot slip between passes. */
 const PASS_INTERVAL_MS = 250;
 
-/** The alert threshold for a failing call (child-attention.ts). */
 const FAILURE_ALERT = 4;
 
 function writeFailingProbeExtension(path) {
@@ -65,7 +47,6 @@ function check(condition, message, evidence) {
 	if (!condition) throw new Error(`${message}\n--- evidence ---\n${evidence}`);
 }
 
-/** The failing flaky_probe calls at the end of the child's session, in a row. */
 function trailingFailures(events) {
 	const results = events.filter((event) => event.type === "message" && event.message?.role === "toolResult");
 	let count = 0;
@@ -121,7 +102,6 @@ async function runCase(ctx, label, observationOff) {
 	const ended = { exit: undefined };
 	child.once("exit", (code, signal) => (ended.exit = { code, signal }));
 
-	// The harness is the parent: the child is its running direct child for the alert pass.
 	const running = {
 		id: label,
 		name: `prober-${label}`,
@@ -238,7 +218,6 @@ async function runCase(ctx, label, observationOff) {
 			text: sent.message.content,
 		})),
 		childSession: sessionFile,
-		// The child's session is removed with the temp root: keep the call and result trail.
 		sessionExcerpt: events
 			.filter((event) => event.type === "message" && event.message?.role !== "user")
 			.map((event) => {
@@ -265,8 +244,7 @@ async function main() {
 			["on", false],
 			["off", true],
 		]) {
-			// Sequential: each case owns one child process.
-			// oxlint-disable-next-line no-await-in-loop
+			// oxlint-disable-next-line no-await-in-loop -- Sequential: each case owns one child process
 			results.push(await runCase(ctx, label, off));
 		}
 

@@ -1,16 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test: frontmatter `timeout`
- *
- * Verifies that a wall-clock budget kills a runaway background child, that the
- * parent is told why, and that an agent without the field stays unbounded.
- *
- * Strategy:
- *   - `fm-timeout-child` has `timeout: 15` and is told to run a long sleep.
- *     The child cannot finish inside the budget, so the parent must kill it.
- *   - `fm-timeout-free-child` has no budget and does a trivial task, which must
- *     complete normally with no timeout fields anywhere.
- */
 
 import { existsSync, readFileSync } from "node:fs";
 import {

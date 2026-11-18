@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live smoke for a blocking interactive child in the real Herdr app: a TUI parent Pi in a test space launches one
- * `mode: interactive`, `async: false` child. The child must open as a pane, the parent must do no other assistant work
- * until the tool returns, the child must finish its task, and its terminal must close afterwards.
- *
- * Opt in with PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 and name a model with PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking].
- */
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -68,8 +61,6 @@ function assertBlockingResultDetails(details) {
 }
 
 function assertParentIdleDuringBlocking(events) {
-	// Several assistant messages are fine when they only carry tool calls (a model retrying a name format); a text-only
-	// message other than the expected reply is extra work.
 	const textOnly = events
 		.filter((event) => event.type === "message" && event.message?.role === "assistant")
 		.filter((message) => {

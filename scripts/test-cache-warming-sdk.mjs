@@ -1,5 +1,3 @@
-// Offline file-loader smoke. Optional args: Pi package dir, Claude overlay module.
-// No configured provider, model, skill, extension or user credential is loaded.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -369,7 +367,6 @@ export default function(pi) {
 		);
 
 		assert.equal(cli.status, 0, cli.stderr);
-		// Print mode can route extension diagnostics to stderr to keep model stdout clean.
 		assert.match(`${cli.stdout}\n${cli.stderr}`, /^PASS bundled CLI offline cache replay$/m);
 		console.log(`PASS Pi ${sdk.VERSION}: bundled CLI, no skills, minimal prompt, mock provider only.`);
 	}

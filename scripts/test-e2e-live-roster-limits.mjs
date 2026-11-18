@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-/**
- * Live test: roster limit fields (timeout, idle-timeout, context-warn, report-context-usage)
- *
- * Verifies in a real parent session that the ambient roster:
- *   1. carries per-agent limit lines when the agent file sets them
- *   2. carries the handling rules only when a listed agent needs them
- *   3. is understood by the live parent model for the timeout path
- *
- * Requires PI_SUBAGENT_LIVE_MODEL (or pass modelOverride below).
- */
 import {
 	getAssistantTexts,
 	getUserText,
@@ -87,7 +77,6 @@ function writeLimitedAgents(agentsDir) {
 	);
 }
 
-// --- Run 1: limit lines and rules reach the parent session ---
 const ctx1 = setup("roster-limits");
 
 try {
@@ -126,7 +115,6 @@ try {
 	ctx1.cleanup();
 }
 
-// --- Run 2: the live parent model reads the rules correctly ---
 const ctx2 = setup("roster-limits-read");
 
 try {
@@ -159,7 +147,6 @@ try {
 	ctx2.cleanup();
 }
 
-// --- Run 3: no limits anywhere -> no limit lines, no handling rules ---
 const ctx3 = setup("roster-limits-absent");
 
 try {

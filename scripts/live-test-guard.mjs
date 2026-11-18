@@ -3,10 +3,6 @@ import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 
-/**
- * One lock per user: a shared name in a shared temp dir would let another user's lock file (which this user can
- * neither read reliably nor remove) block every live run. PI_SUBAGENT_LIVE_LOCK_PATH overrides it.
- */
 const LIVE_WINDOW_LOCK =
 	process.env.PI_SUBAGENT_LIVE_LOCK_PATH ??
 	join(tmpdir(), `pi-subagents-live-window-${process.getuid?.() ?? userInfo().username}.lock`);
@@ -31,16 +27,10 @@ function isPidAlive(pid) {
 	}
 }
 
-/** Parsed lock payload, or throws when the file is missing or corrupt. */
 function readLiveWindowLock() {
 	return JSON.parse(readFileSync(LIVE_WINDOW_LOCK, "utf8"));
 }
 
-/**
- * EEXIST handler: refuses while a live holder is running (message and
- * `cause` are the diagnostic contract), and takes over a stale (dead pid)
- * or corrupt/unreadable lock by removing it so the caller retries.
- */
 function refuseWhileLiveWindowHeld(script, createError) {
 	let current;
 

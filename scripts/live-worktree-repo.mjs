@@ -1,8 +1,3 @@
-/**
- * Fixture repository, Git, and session helpers shared by the child-worktree
- * live scripts (test-e2e-live-worktrees.mjs, test-live-herdr-worktree.mjs).
- */
-
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -24,11 +19,6 @@ const FIXTURE_IDENTITY = [
 
 export const HANDOFF_HEADER = "## Worktree handoff";
 
-/**
- * Git without the user's or the system's configuration, so hooks, attributes,
- * and settings on the test machine cannot change fixture behavior. The live
- * scripts pass the same variables to every Pi process they start.
- */
 export const GIT_ISOLATION_ENV = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
 
 export function git(cwd, args) {
@@ -47,12 +37,6 @@ function gitOk(cwd, args) {
 	}
 }
 
-/**
- * A repository with one commit and every kind of uncommitted parent change the
- * launch snapshot must carry: unstaged, staged, untracked, plus an ignored file
- * that it must not carry. The space in the folder name exercises the quoting
- * of the handoff command.
- */
 export function createFixtureRepo(tmpRoot) {
 	const repo = join(tmpRoot, "fixture repo");
 	mkdirSync(repo, { recursive: true });
@@ -74,7 +58,6 @@ export function createFixtureRepo(tmpRoot) {
 	return repo;
 }
 
-/** Everything a child must not change in the parent checkout: HEAD, index, status, and file bytes. */
 export function parentState(repo) {
 	const files = git(repo, ["ls-files", "-co", "--exclude-standard"]).split("\n").filter(Boolean).toSorted();
 
