@@ -219,6 +219,7 @@ export function registerParentMessaging(
 	registerSubagentMessageTool(pi, {
 		self: "root, the top-level session",
 		launchesChildren: true,
+		reachesParent: false,
 		sender: { name: "root", agent: "" },
 		ownInbox: (ctx) => ownInboxPath(ctx.sessionManager.getSessionFile(), env),
 		messageTo,

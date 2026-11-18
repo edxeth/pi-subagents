@@ -6,6 +6,7 @@ import {
 	launchedParentAgent,
 	parentFactsFromAgent,
 	readOwnMessageRules,
+	ruleMatches,
 } from "../runtime/message-rules.ts";
 import { createSendLedger } from "../runtime/message-send-ledger.ts";
 import { launchedParentGone } from "../runtime/parent-presence.ts";
@@ -163,6 +164,7 @@ export function installChildMessaging(
 		ownInbox: () => ownInbox,
 		messageTo,
 		launchesChildren: spawns,
+		reachesParent: parent !== undefined && ruleMatches(messageTo, parentFactsFromAgent(parent.agent)),
 		ledger,
 		resolveAddress: (to, _ctx, kind) =>
 			resolveTreeRecipient({ sources: sources(), messageTo, lastNamed: ledger.lastNamed() }, to, kind),

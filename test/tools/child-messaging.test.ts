@@ -107,11 +107,25 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 		leaf.close();
 		const narrowed = loadChild(childEnv(sessionFile, "/s/parent.jsonl.inbox", { PI_SUBAGENT_MESSAGE_TO: "parent" }));
 		narrowed.close();
+		const noParent = loadChild(childEnv(sessionFile, "/s/parent.jsonl.inbox", { PI_SUBAGENT_MESSAGE_TO: "children" }));
+		noParent.close();
 
 		assert.match(
 			leaf.tool?.description ?? "",
-			/^Send a short message to another agent in your subagent tree\. You are scout \(worker\)\. You can reach: your parent and your children \(message-to: parent, children\), when the receiver's message-from allows you\. Use it only when/,
+			/^Send a short message to another agent in your subagent tree\. You are scout \(worker\)\. You can reach: your parent and your children \(message-to: parent, children\), when the receiver's message-from allows you\. Your final report reaches your parent in full, so findings, results and status go there, not in messages\. Message your parent only when/,
 		);
+		// A child reports results to its parent in its final report, not in messages (ADR 0006, item 4 amendment).
+		assert.ok(
+			leaf.tool?.promptGuidelines?.includes(
+				"Never forward a child's raw message to another agent. Your final report holds every result, also one you already sent.",
+			),
+		);
+		// A child whose rules exclude its parent gets the wording for any receiver, not parent advice it cannot follow.
+		assert.match(
+			noParent.tool?.description ?? "",
+			/allows you\. Use it only when the receiver must act before you finish/,
+		);
+		assert.doesNotMatch(noParent.tool?.description ?? "", /Message your parent/);
 		assert.match(
 			narrowed.tool?.description ?? "",
 			/ You are scout \(worker\)\. You can reach: your parent \(message-to: parent\), when the receiver's message-from allows you\. /,
