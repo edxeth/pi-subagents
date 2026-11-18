@@ -453,6 +453,10 @@ void describe("background jobs", () => {
 			logSizeLimitBytes: 64 * 1024,
 		});
 
+		t.after(() => {
+			if (job.pid !== undefined) spawnSync("kill", ["-KILL", "--", `-${job.pid}`]);
+		});
+
 		const end = await ended;
 
 		assert.equal(end.state, "exited");
