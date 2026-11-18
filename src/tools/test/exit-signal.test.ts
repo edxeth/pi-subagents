@@ -33,14 +33,11 @@ void describe("child exit signal", () => {
 			assert.equal(done, "accepted");
 			assert.equal(entries.length, 1);
 
-			// A fresh session for the accepted-ping case: after a done, a ping
-			// write is refused by first-wins semantics.
 			const pingSession = join(dir, "ping-child.jsonl");
 			writeFileSync(pingSession, "");
 			process.env.PI_SUBAGENT_SESSION = pingSession;
 			const ping = writeExitSignal({ type: "ping", name: "child", message: "help" }, { supersede: true });
 			assert.equal(ping, "accepted");
-			// A ping is not a normal completion, so no completion marker is appended.
 			assert.equal(entries.length, 1);
 
 			process.env.PI_SUBAGENT_SESSION = sessionFile;
@@ -93,9 +90,6 @@ void describe("child exit signal", () => {
 		process.env.PI_SUBAGENT_SESSION = sessionFile;
 
 		try {
-			// An ask-and-end question writes its "needs input" outcome and then
-			// requests shutdown, which emits a `done` the sidecar refuses. That
-			// refused write must not block the resume the outcome promises the parent.
 			writeExitSignal({ type: "ping", name: "child", message: "need help" });
 			writeExitSignal({ type: "done", outputTokens: 0 });
 
@@ -115,9 +109,6 @@ void describe("child exit signal", () => {
 		process.env.PI_SUBAGENT_SESSION = sessionFile;
 
 		try {
-			// A failure is not an instructed wrap-up, but the parent still needs
-			// to know the context was spent. This must not record an outcome that
-			// blocks resume.
 			writeExitSignal({ type: "error", errorMessage: "provider down" });
 
 			assert.equal(readSidecar().completionReason, "context-pressure-failure");
@@ -135,8 +126,6 @@ void describe("child exit signal", () => {
 		process.env.PI_SUBAGENT_SESSION = sessionFile;
 
 		try {
-			// A pane closed by the operator is a lifecycle event, not the child
-			// deciding to stop, even if a final warning is still held.
 			writeExitSignal({ type: "done", outputTokens: 0 }, { autonomous: false });
 
 			assert.equal(readSidecar().completionReason, undefined);

@@ -8,13 +8,7 @@ const EMPTY_MESSAGES: Record<TabId, string[]> = {
 	orchestrator: ["Orchestrator controls are unavailable.", "Return to the parent session to change orchestration."],
 };
 
-export function renderList(
-	state: OverlayState,
-	theme: Theme,
-	width: number,
-	maxHeight: number,
-	scroll: number,
-): string[] {
+export function renderList(state: OverlayState, theme: Theme, width: number, maxHeight: number, scroll: number) {
 	if (state.loading) return withScrollbar([` ${theme.fg("muted", "Loading…")}`], theme, width, maxHeight, 0);
 
 	if (state.items.length === 0)
@@ -30,7 +24,7 @@ export function renderList(
 	return withScrollbar(rows, theme, width, maxHeight, scroll);
 }
 
-export function getItemRowCount(item: OverlayItem, tab: TabId, width: number): number {
+export function getItemRowCount(item: OverlayItem, tab: TabId, width: number) {
 	const contentWidth = Math.max(20, width - 2);
 	let count = 1;
 
@@ -42,7 +36,7 @@ export function getItemRowCount(item: OverlayItem, tab: TabId, width: number): n
 	return count;
 }
 
-function withScrollbar(rows: string[], theme: Theme, width: number, maxHeight: number, scroll: number): string[] {
+function withScrollbar(rows: string[], theme: Theme, width: number, maxHeight: number, scroll: number) {
 	const height = Math.max(1, maxHeight);
 	const contentWidth = Math.max(1, width - 2);
 	const clampedScroll = Math.max(0, Math.min(scroll, Math.max(0, rows.length - height)));
@@ -58,13 +52,13 @@ function withScrollbar(rows: string[], theme: Theme, width: number, maxHeight: n
 	});
 }
 
-function renderEmptyState(tab: TabId, theme: Theme, width: number): string[] {
+function renderEmptyState(tab: TabId, theme: Theme, width: number) {
 	return EMPTY_MESSAGES[tab].map((line, index) => {
 		return fitLine(`  ${theme.fg(index === 0 ? "text" : "muted", line)}`, width);
 	});
 }
 
-function renderItem(item: OverlayItem, isSelected: boolean, tab: TabId, theme: Theme, width: number): string[] {
+function renderItem(item: OverlayItem, isSelected: boolean, tab: TabId, theme: Theme, width: number) {
 	const contentWidth = Math.max(20, width - 2);
 	const pointer = isSelected ? theme.fg("accent", "▸") : " ";
 	const icon = theme.fg(item.iconColor, item.icon);

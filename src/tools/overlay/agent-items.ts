@@ -3,7 +3,7 @@ import { buildSections } from "./data.ts";
 import { firstLine } from "./render-helpers.ts";
 import type { OverlayContext, OverlayItem } from "./render-types.ts";
 
-export function buildAgentItems(_ctx: OverlayContext): OverlayItem[] {
+export function buildAgentItems(_ctx: OverlayContext) {
 	return getEffectiveAgentDefinitions(process.cwd(), { includeDisabled: true }).map((d) => {
 		const sections = buildSections(d, undefined);
 
@@ -32,6 +32,6 @@ export function buildAgentItems(_ctx: OverlayContext): OverlayItem[] {
 			canResume: false,
 			canToggle: true,
 			onToggle: () => setAgentEnabled(d.path, !isEnabled),
-		};
+		} satisfies OverlayItem;
 	});
 }

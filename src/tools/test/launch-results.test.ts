@@ -47,7 +47,6 @@ const ROSTER_DETAILS_SCHEMA = Type.Object({
 	supersedes: Type.Optional(Type.Boolean()),
 });
 
-/** The roster message the startup catalog handler attaches, with its details schema-checked. */
 function rosterMessageOf(results: Array<BeforeAgentStartEventResult | undefined>) {
 	const message = results.find((result) => result?.message !== undefined)?.message;
 
@@ -60,15 +59,13 @@ function rosterMessageOf(results: Array<BeforeAgentStartEventResult | undefined>
 	return { ...message, details };
 }
 
-/** The roster guidance text, flattened defensively if a handler ever attaches content blocks. */
-function rosterContentOf(message: { content: string | Array<{ type: string; text?: string }> }): string {
+function rosterContentOf(message: { content: string | Array<{ type: string; text?: string }> }) {
 	return Array.isArray(message.content)
 		? message.content.map((block) => (block.type === "text" ? (block.text ?? "") : "")).join("")
 		: message.content;
 }
 
-/** A typed `before_agent_start` event; the roster handler reads only the type. */
-function beforeAgentStartEvent(prompt: string): BeforeAgentStartEvent {
+function beforeAgentStartEvent(prompt: string) {
 	return {
 		type: "before_agent_start",
 		messageType: "user",
@@ -86,7 +83,7 @@ function beforeAgentStartEvent(prompt: string): BeforeAgentStartEvent {
 			skills: [],
 			appendSystemPrompt: "",
 		},
-	};
+	} satisfies BeforeAgentStartEvent;
 }
 
 void describe("subagent launch result delivery", () => {
@@ -201,7 +198,6 @@ void describe("subagent launch result delivery", () => {
 
 		assert.equal(asyncResult.terminate, true);
 		assert.equal(sent.length, 1);
-		// Pi parks `nextTurn` until the next human prompt and ignores triggerTurn.
 		assert.equal(sent[0].options?.deliverAs, "steer");
 		assert.equal(getCompletedSubagentResultForTest(running.id)?.deliveredTo, "steer");
 	});
@@ -353,10 +349,6 @@ void describe("subagent launch result delivery", () => {
 	});
 
 	void it("never terminates an awaited result even when the batch stop was requested from frontmatter", async () => {
-		// The tool_call hook classifies a launch from frontmatter (`async: true`)
-		// and requests the coordinator-only turn stop before execute runs. When
-		// the launch is then awaited anyway, the completed report is already in
-		// this tool result; a stop mark here would end the turn unread.
 		requestSubagentBatchStopForTest();
 
 		const running: RunningSubagent = {
@@ -389,9 +381,6 @@ void describe("subagent launch result delivery", () => {
 	});
 
 	void it("records a headless forced-sync launch as a blocking batch so the completed report is read", async () => {
-		// Replays the failing nested run: a `pi -p` parent (no UI) launches an
-		// `async: true` agent. The tool_call hook already requested the batch
-		// stop; the launch itself must be awaited and must not end the turn.
 		requestSubagentBatchStopForTest();
 		const launchedParams: Array<{ async?: boolean; blocking?: boolean }> = [];
 
@@ -493,7 +482,6 @@ void describe("subagent launch result delivery", () => {
 	});
 
 	void it("injects one hidden startup catalog for top-level actionable sessions", async () => {
-		// A print-mode session without the durable turn awaits every launch (ticket 15 keeps that behind the toggle).
 		process.env.PI_SUBAGENT_DISABLE_DURABLE_TURN = "1";
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
@@ -521,8 +509,6 @@ void describe("subagent launch result delivery", () => {
 		assert.equal(message.details.entries[0]?.name, "reviewer");
 		assert.equal(message.details.signature, getAgentListSignatureForTest(entries));
 		assert.match(content, /^<system-reminder>\nYou can launch these agents as subagents/);
-		// Every launch is awaited, so the roster says so instead of promising a
-		// later report the model would plan around.
 		assert.match(content, /`reviewer`: Review changes for regressions[\s\S]*?tool_return: wait_here/m);
 		assert.match(content, /\n<\/subagent-roster>\n<subagent-rules>\n/);
 		assert.match(
@@ -535,13 +521,10 @@ void describe("subagent launch result delivery", () => {
 			/context=fresh_chat_needs_full_brief: write a self-contained task with objective, scope, files, constraints, and expected output/,
 		);
 		assert.match(content, /context=copy_of_this_chat: the subagent starts from this conversation/);
-		// A model read "finishes and closes itself" as "cannot talk while it runs" and resumed a chess child per move.
 		assert.match(
 			content,
 			/completion=exits_automatically: the subagent closes itself when its task is done\. completion=/,
 		);
-		// Every launch waits here, and a parent that waits for a child declines its question: no back-and-forth advice,
-		// also when the session can message.
 		assert.doesNotMatch(content, /back-and-forth/);
 		assert.doesNotMatch(
 			renderAgentListReminderForTest(entries, { messaging: true, awaitAllLaunches: true }),
@@ -568,8 +551,6 @@ void describe("subagent launch result delivery", () => {
 		);
 	});
 
-	// Ticket 15: the durable turn keeps a print-mode parent's run open for later reports, so its roster labels each
-	// agent by its own launch timing.
 	void it("labels each agent by its own timing for a print-mode session with the durable turn", async () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
@@ -598,7 +579,6 @@ void describe("subagent launch result delivery", () => {
 
 		assert.equal(rosterField(content, "reviewer", "tool_return"), "later_message");
 		assert.equal(rosterField(content, "checker", "tool_return"), "wait_here");
-		// An `llm-as-a-verifier` launch still waits in the tool call under the durable turn (`subagent-batch-launch.ts`).
 		assert.equal(rosterField(content, "verifier", "tool_return"), "wait_here");
 		assert.match(content, /tool_return=later_message: the call returns before the work is done/);
 		assert.doesNotMatch(content, /In this session every launch waits/);

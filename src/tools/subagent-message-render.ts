@@ -6,23 +6,10 @@ import { plainReceiptState } from "../runtime/receipt-state.ts";
 import { formatMessageBody, messageNoun } from "./message-renderers.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME } from "./tool-names.ts";
 
-/**
- * How the TUI shows a `subagent_message` call and its receipt: what was sent
- * to whom, the message itself, and one status line. The model reads the
- * receipt text unchanged; the screen leaves out the message id and the
- * receiver's name the header already shows. It imports pi-tui, so it stays in
- * the main extension graph, which draws the tool through a renderer resolver:
- * the top-level session's tool and a child's (registered by the child graph,
- * which loads no pi-tui) alike, whenever the session loads this extension.
- */
-
-/** The icon of a sent tree message; a received one has its own (`message-renderers.ts`). */
 const SENT_MESSAGE_ICON = "\u{1F4E8}";
 
-/** The status icon of a message no receiver took yet. */
 const QUEUED_ICON = "◔";
 
-/** The render context Pi hands a tool's call renderer. */
 type RenderContext = Parameters<NonNullable<ToolRenderers["renderCall"]>>[2];
 
 interface MessageCallArgs {
@@ -32,7 +19,6 @@ interface MessageCallArgs {
 	reply_to?: string;
 }
 
-/** The receipt fields of the tool's details (`SendReceipt`); results arrive as untyped wire values. */
 const RECEIPT_DETAILS_SCHEMA = Type.Object({
 	verdict: Type.Optional(Type.String()),
 	messageId: Type.Optional(Type.String()),
@@ -43,22 +29,19 @@ const RECEIPT_DETAILS_SCHEMA = Type.Object({
 
 type ReceiptDetails = Static<typeof RECEIPT_DETAILS_SCHEMA>;
 
-/** Tool arguments arrive untyped while the model streams them; each field is checked before use. */
 function isCallArgs(value: unknown): value is MessageCallArgs {
 	return value instanceof Object;
 }
 
-/** String(x) === x holds exactly for primitive strings. */
 function isText(value: unknown): value is string {
 	return String(value) === value;
 }
 
-function reuseText(lastComponent: Component | undefined): Text {
+function reuseText(lastComponent: Component | undefined) {
 	return lastComponent instanceof Text ? lastComponent : new Text("", 0, 0);
 }
 
-/** The header and the message; a call the tool refused was not sent. */
-function callText(args: MessageCallArgs, theme: Theme, context: RenderContext): string {
+function callText(args: MessageCallArgs, theme: Theme, context: RenderContext) {
 	const to = isText(args.to) ? args.to : "?";
 	const kind = isText(args.kind) ? args.kind : "note";
 	const replyTo = isText(args.reply_to) && args.reply_to ? args.reply_to : undefined;
@@ -69,22 +52,14 @@ function callText(args: MessageCallArgs, theme: Theme, context: RenderContext): 
 	return [header, ...body].join("\n");
 }
 
-/** The text between a known prefix and suffix, or undefined when `text` does not have both. */
-function textBetween(text: string, prefix: string, suffix: string): string | undefined {
+function textBetween(text: string, prefix: string, suffix: string) {
 	if (text.length < prefix.length + suffix.length || !text.startsWith(prefix) || !text.endsWith(suffix))
 		return undefined;
 
 	return text.slice(prefix.length, text.length - suffix.length);
 }
 
-/**
- * The receiver's state of an accepted receipt, or its reason of a dropped one.
- * A receipt saved before these had their own fields (the state before 29
- * October 2026, the reason before this view) names them only in its text,
- * which `message-sender.ts` has always written as
- * `Accepted by <to> (<state>). Message id: <id>.` and `Dropped by <to>: <reason>.`.
- */
-function receiptDetail(receipt: ReceiptDetails, text: string): string | undefined {
+function receiptDetail(receipt: ReceiptDetails, text: string) {
 	const { verdict, to, messageId } = receipt;
 
 	if (verdict === "accepted") {
@@ -97,8 +72,7 @@ function receiptDetail(receipt: ReceiptDetails, text: string): string | undefine
 	return receipt.reason ?? (to ? textBetween(text, `Dropped by ${to}: `, ".") : undefined);
 }
 
-/** Delivered, queued or dropped (the receipt states of ADR 0006); a refusal arrives as a tool error. */
-function receiptText(result: AgentToolResult<unknown>, theme: Theme, isError: boolean): string {
+function receiptText(result: AgentToolResult<unknown>, theme: Theme, isError: boolean) {
 	const first = result.content[0];
 	const text = first?.type === "text" ? first.text : "";
 
@@ -108,7 +82,6 @@ function receiptText(result: AgentToolResult<unknown>, theme: Theme, isError: bo
 	if (receipt.verdict === "accepted") {
 		const state = receiptDetail(receipt, text);
 
-		// A receipt this view cannot read keeps its own words.
 		if (state === undefined) return theme.fg("success", text ? `✓ ${text}` : "✓ Delivered");
 
 		return theme.fg("success", "✓ Delivered") + theme.fg("dim", ` · ${plainReceiptState(state)}`);
@@ -116,7 +89,6 @@ function receiptText(result: AgentToolResult<unknown>, theme: Theme, isError: bo
 
 	if (receipt.verdict === "queued") return theme.fg("warning", `${QUEUED_ICON} Queued: no receipt yet`);
 
-	// A child's question that its parent cannot answer while the child runs ends the child's run (`child-question.ts`).
 	if (receipt.verdict === "needs-input")
 		return theme.fg("warning", `${QUEUED_ICON} Needs input: the run ends until the parent answers`);
 
@@ -146,8 +118,7 @@ export const subagentMessageRenderers = {
 	},
 } satisfies ToolRenderers;
 
-/** Draw `subagent_message` calls with these renderers in this session, whichever extension graph registered the tool. */
-export function registerSubagentMessageToolRenderer(pi: Pick<ExtensionAPI, "registerToolRenderer">): void {
+export function registerSubagentMessageToolRenderer(pi: Pick<ExtensionAPI, "registerToolRenderer">) {
 	pi.registerToolRenderer((toolName, next) =>
 		toolName === SUBAGENT_MESSAGE_TOOL_NAME ? subagentMessageRenderers : next(),
 	);

@@ -98,7 +98,6 @@ void describe("getLaunchError", () => {
 
 	void it("checks required fields before the agent requirement", () => {
 		withoutAmbientSpawnGrant(() => {
-			// No name and no agent: the name error must win.
 			const error = getLaunchError({ title: "Some title", task: "work" }, null, undefined);
 
 			assert.match(error ?? "", /name is required/);
@@ -108,7 +107,6 @@ void describe("getLaunchError", () => {
 
 	void it("checks the agent requirement before the self-spawn guard", () => {
 		withoutAmbientSpawnGrant(() => {
-			// Unknown definition and self-spawn at once: the definition error must win.
 			const error = getLaunchError(validChild, null, "worker-a");
 
 			assert.match(error ?? "", /was not found/);
@@ -118,7 +116,6 @@ void describe("getLaunchError", () => {
 
 	void it("checks the self-spawn guard before the spawn policy", () => {
 		withoutAmbientSpawnGrant(() => {
-			// Self-spawn with a denied whitelist: the self-spawn message must win.
 			process.env.PI_SUBAGENT_SPAWNABLE = "other-scope";
 			const error = getLaunchError(validChild, spawnableDefs, "worker-a");
 

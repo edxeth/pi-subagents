@@ -2,13 +2,9 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import { fitLine } from "./render-helpers.ts";
 import type { FooterHint, OverlayState, TabDef, Theme } from "./render-types.ts";
 
-/**
- * Render the overlay header: accent border, title, tab bar.
- */
-export function renderHeader(state: OverlayState, tabs: TabDef[], theme: Theme, width: number): string[] {
+export function renderHeader(state: OverlayState, tabs: TabDef[], theme: Theme, width: number) {
 	const lines: string[] = [];
 
-	// Top border
 	lines.push(theme.fg("accent", "─".repeat(width)));
 
 	lines.push(fitLine(` ${theme.bold(theme.fg("accent", "Subagents"))}`, width));
@@ -19,10 +15,7 @@ export function renderHeader(state: OverlayState, tabs: TabDef[], theme: Theme, 
 	return lines;
 }
 
-/**
- * Render the overlay footer: context-sensitive keymaps + bottom border.
- */
-export function renderFooter(hints: FooterHint[], theme: Theme, width: number): string[] {
+export function renderFooter(hints: FooterHint[], theme: Theme, width: number) {
 	const lines: string[] = [];
 	lines.push(" ".repeat(width));
 
@@ -32,10 +25,7 @@ export function renderFooter(hints: FooterHint[], theme: Theme, width: number): 
 	return lines;
 }
 
-/**
- * Get context-sensitive footer hints based on current view state.
- */
-export function getFooterHints(state: OverlayState): FooterHint[] {
+export function getFooterHints(state: OverlayState) {
 	if (state.view.kind === "detail") {
 		return [
 			{ key: "↑↓", action: "scroll" },
@@ -98,7 +88,7 @@ export function getFooterHints(state: OverlayState): FooterHint[] {
 	return hints;
 }
 
-function renderTabBar(activeTab: string, tabs: TabDef[], theme: Theme, width: number): string {
+function renderTabBar(activeTab: string, tabs: TabDef[], theme: Theme, width: number) {
 	const rendered = tabs.map((tab) => {
 		const text = ` ${tab.label} `;
 
@@ -132,7 +122,7 @@ function renderTabBar(activeTab: string, tabs: TabDef[], theme: Theme, width: nu
 	return fitLine(`${compactLeft}${selected}${compactRight}`, width);
 }
 
-function wrapFooterHints(hints: FooterHint[], theme: Theme, width: number): string[] {
+function wrapFooterHints(hints: FooterHint[], theme: Theme, width: number) {
 	const separator = theme.fg("muted", "  ·  ");
 
 	const renderedHints = hints.map((hint) => ({
@@ -164,7 +154,7 @@ function wrapFooterHints(hints: FooterHint[], theme: Theme, width: number): stri
 	return rows.length > 0 ? rows : [fitLine("", width)];
 }
 
-function compactTabLabel(label: string, width: number): string {
+function compactTabLabel(label: string, width: number) {
 	if (label.length <= width) return label;
 	const orchestratorModePrefix = "Orchestrator: ";
 

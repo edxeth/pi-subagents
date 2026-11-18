@@ -10,7 +10,7 @@ isolateAmbientSpawnGrant();
 
 const executeContext = toolContext({ hasUI: false, cwd: process.cwd() });
 
-function makeRunning(id: string, name: string): RunningSubagent {
+function makeRunning(id: string, name: string) {
 	return {
 		id,
 		name,
@@ -24,7 +24,7 @@ function makeRunning(id: string, name: string): RunningSubagent {
 		async: true,
 		startTime: Date.now(),
 		sessionFile: `/tmp/${name}.jsonl`,
-	};
+	} satisfies RunningSubagent;
 }
 
 function registerKillTool() {

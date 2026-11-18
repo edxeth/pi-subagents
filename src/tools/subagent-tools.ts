@@ -44,27 +44,23 @@ import { SUBAGENT_KILL_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE, SUBAGENT_TOOL_NAME } f
 import { backgroundHostFallbackWarning } from "../runtime/background-host-note.ts";
 import { worktreeFallbackWarning } from "./worktree-fallback-warning.ts";
 
-// getSubagentNameError enforces the name syntax, so the description states it in words only.
-// It does not reject generic names, so the text keeps that rule.
 const SUBAGENT_NAME_DESCRIPTION =
 	"Lower-kebab <scope>-<role> handle, 2-4 words, max 32 chars, e.g. auth-scout, diff-reviewer. Do not use generic names or prose.";
 
 const SUBAGENT_TITLE_DESCRIPTION =
 	"Human title in sentence case, 3-8 words, naming the outcome, not an instruction, e.g. Auth implementation map.";
 
-/** The statuses the completion renderer owns; anything else stays an empty placeholder. */
-function isTerminalSubagentStatus(status: string | undefined): boolean {
+function isTerminalSubagentStatus(status: string | undefined) {
 	return status === "completed" || status === "failed" || status === "cancelled";
 }
 
-/** The batch-shaped render: the shared batch lines from the child details and call args. */
 function renderSubagentBatchResult(
 	result: Parameters<typeof formatSubagentBatchLines>[0],
 	args: Parameters<typeof formatSubagentBatchLines>[1],
 	options: ToolRenderResultOptions,
 	theme: Parameters<typeof formatSubagentBatchLines>[3],
 	context: { lastComponent: Component | undefined } & Pick<KeybindingHints, "keyHint">,
-): Component {
+) {
 	const component = context.lastComponent instanceof Text ? context.lastComponent : new Text("", 0, 0);
 	const lines = formatSubagentBatchLines(result, args, toolResultRenderOptions(options, context), theme);
 	component.setText(`\n${lines.join("\n")}`);
@@ -72,15 +68,12 @@ function renderSubagentBatchResult(
 	return component;
 }
 
-// The tool description holds the rule against inferring model/thinking from
-// quality, depth, urgency, safety, or cost language.
 const SUBAGENT_MODEL_DESCRIPTION =
 	"Omit unless the user named a model for this launch. Copy the ref whole: provider/model[:thinking]. Never invent or upgrade one.";
 
 const SUBAGENT_THINKING_DESCRIPTION =
 	"Omit unless the user named a thinking level for this launch. Use one the model and Pi support.";
 
-// The items take the single-launch fields; their descriptions live on SubagentParams only.
 export const SubagentChildParams = Type.Object({
 	name: Type.String(),
 	task: Type.String(),
@@ -125,26 +118,26 @@ export interface SubagentToolRuntime {
 	stopRunningSubagent(running: RunningSubagent): Promise<void>;
 }
 
-function getSpawnWidthError(text: string): ToolResult {
+function getSpawnWidthError(text: string) {
 	return asSubagentToolResult({
 		content: [{ type: "text" as const, text }],
 		details: { error: "spawn_width" },
 	});
 }
 
-function getBatchWidthValidationError(count: number, limit: number): ToolResult {
+function getBatchWidthValidationError(count: number, limit: number) {
 	return getSpawnWidthError(
 		`Error: batch of ${count} subagents exceeds the spawn width limit of ${limit}. Launch fewer children in this batch.`,
 	);
 }
 
-function getSpawnWidthLimitError(limit: number): ToolResult {
+function getSpawnWidthLimitError(limit: number) {
 	return getSpawnWidthError(
 		`Spawn width limit reached (${getLiveSlotCount()}/${limit} slots busy). Wait for a running subagent to finish, or use subagent_kill to free a slot. Interactive children with auto-exit: false keep their slot until the pane closes.`,
 	);
 }
 
-export function getSubagentNameError(name: string | undefined): string | null {
+export function getSubagentNameError(name: string | undefined) {
 	const trimmed = name?.trim();
 
 	if (!trimmed) {
@@ -166,7 +159,7 @@ export function getSubagentNameError(name: string | undefined): string | null {
 	return null;
 }
 
-export function withToolWarning(result: ToolResult, warningPrefix: string): ToolResult {
+export function withToolWarning(result: ToolResult, warningPrefix: string) {
 	if (!warningPrefix) return result;
 
 	const existingText = result.content
@@ -174,16 +167,13 @@ export function withToolWarning(result: ToolResult, warningPrefix: string): Tool
 		.map((block) => block.text)
 		.join("\n\n");
 
-	// Spread the original result so batch/turn-control fields like `terminate`
-	// survive; only the text content is prepended with the warning.
 	return asSubagentToolResult({
 		...result,
 		content: [{ type: "text", text: `${warningPrefix}\n\n${existingText}` }],
 	});
 }
 
-/** The required-field half of the launch guard: name, then title. */
-function getRequiredLaunchFieldError(params: Partial<SubagentParamsInput>): string | null {
+function getRequiredLaunchFieldError(params: Partial<SubagentParamsInput>) {
 	const nameError = getSubagentNameError(params.name);
 
 	if (nameError) return nameError;
@@ -194,11 +184,7 @@ function getRequiredLaunchFieldError(params: Partial<SubagentParamsInput>): stri
 	return null;
 }
 
-/** The requirement text when the agent definition rejects the launch parameters. */
-function getAgentRequirementErrorText(
-	params: Partial<SubagentParamsInput>,
-	agentDefs: AgentDefaults | null,
-): string | null {
+function getAgentRequirementErrorText(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null) {
 	const agentError = getSubagentAgentRequirementError(params, agentDefs);
 
 	if (agentError) return agentError.content[0]?.text ?? "Agent requirement error";
@@ -206,35 +192,22 @@ function getAgentRequirementErrorText(
 	return null;
 }
 
-/** What the target agent's definition rejects: unmet launch requirements, or a `tools:` value Pi refuses. */
-function getAgentDefinitionError(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null): string | null {
+function getAgentDefinitionError(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null) {
 	return getAgentRequirementErrorText(params, agentDefs) ?? getSubagentToolsError(agentDefs?.tools);
 }
 
-/**
- * The MCP selection hints for a child, judged against the extensions it will load:
- * the agent's list plus the built-ins its `tools:` value implies, or every
- * built-in when `extensions:` is omitted or `all`. None when the policy is off.
- */
 function getMcpSelectionWarnings(
 	agentDefs: AgentDefaults | null,
 	tools: string | undefined,
 	denied: ReadonlySet<string>,
-): SubagentToolsWarning[] {
+) {
 	if (!shouldApplyBuiltinToolPolicy()) return [];
 	const extensions = addImpliedBuiltinExtensions(resolveSubagentExtensions(agentDefs), tools, denied);
 
 	return getBuiltinToolWarnings(tools, denied, extensions);
 }
 
-/**
- * One warning for the `tools:` value a child launches with: the built-in typo
- * hint first, then the MCP selection hints. The consumer shows a single message,
- * so several hints are joined line by line. The value is the agent file's:
- * `enforceAgentFrontmatter` drops a call-time `tools` before the launch plan
- * reads it, so no call-time value ever reaches the child.
- */
-function getLaunchToolsWarning(agentDefs: AgentDefaults | null): SubagentToolsWarning | null {
+function getLaunchToolsWarning(agentDefs: AgentDefaults | null) {
 	const tools = agentDefs?.tools;
 	const denied = addToolModeDeniedNames(resolveDenyTools(agentDefs), tools);
 	const typoWarning = getSubagentToolsWarning(tools);
@@ -244,11 +217,13 @@ function getLaunchToolsWarning(agentDefs: AgentDefaults | null): SubagentToolsWa
 
 	if (warnings.length <= 1) return warnings[0] ?? null;
 
-	return { ...warnings[0], message: warnings.map((warning) => warning.message).join("\n") };
+	return {
+		...warnings[0],
+		message: warnings.map((warning) => warning.message).join("\n"),
+	} satisfies SubagentToolsWarning;
 }
 
-/** A child must never spawn another child of its own kind; it should do the work itself. */
-function getSelfSpawnError(params: Partial<SubagentParamsInput>, currentAgent: string | undefined): string | null {
+function getSelfSpawnError(params: Partial<SubagentParamsInput>, currentAgent: string | undefined) {
 	if (params.agent && currentAgent && params.agent === currentAgent) {
 		return `You are the ${currentAgent} agent — do not start another ${currentAgent}. You were spawned to do this work yourself. Complete the task directly.`;
 	}
@@ -256,7 +231,6 @@ function getSelfSpawnError(params: Partial<SubagentParamsInput>, currentAgent: s
 	return null;
 }
 
-/** The spawn-policy request the caller environment and target definition describe. */
 function spawnPolicyRequest(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null) {
 	const callerEnv = parseSpawnEnv(process.env);
 
@@ -274,8 +248,7 @@ function spawnPolicyRequest(params: Partial<SubagentParamsInput>, agentDefs: Age
 	};
 }
 
-/** The spawn-policy verdict for this caller/target pair under the current environment. */
-function getSpawnPolicyError(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null): string | null {
+function getSpawnPolicyError(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null) {
 	const spawnPolicy = resolveSpawnPolicy(spawnPolicyRequest(params, agentDefs));
 
 	if (!spawnPolicy.allowed) return `Error: ${spawnPolicy.reason ?? "Spawn policy denied this target."}`;
@@ -283,16 +256,11 @@ function getSpawnPolicyError(params: Partial<SubagentParamsInput>, agentDefs: Ag
 	return null;
 }
 
-/**
- * The first launch-blocking problem, in check order: required fields, agent
- * requirement, the agent's `tools:` shape, self-spawn, then spawn policy. Null
- * means the launch may proceed.
- */
 export function getLaunchError(
 	params: Partial<SubagentParamsInput>,
 	agentDefs: AgentDefaults | null,
 	currentAgent: string | undefined,
-): string | null {
+) {
 	return (
 		getRequiredLaunchFieldError(params) ??
 		getAgentDefinitionError(params, agentDefs) ??
@@ -306,11 +274,7 @@ const ASK_USER_RULE = "- Ask the user only when a next step is plausible but its
 const DURABLE_TURN_RULE =
 	"- This one-shot run stays open until every subagent you launched has reported; ending your response waits for the next report.\n";
 
-function getAfterLaunchPrompt(): string {
-	// The tool is registered before any extension context exists, so only the
-	// argv-based one-shot check is available here. Background children are
-	// `pi -p` processes, which is the case that matters; with the durable turn
-	// (`src/runtime/durable-turn.ts`) their run stays open for later reports.
+function getAfterLaunchPrompt() {
 	const durableTurn = hasDurableTurnInvocation();
 
 	if (isOneShotPromptInvocation() && !durableTurn) {
@@ -335,7 +299,7 @@ export function registerSubagentCoreTools(
 	pi: ExtensionAPI,
 	shouldRegister: (name: string) => boolean,
 	runtime: SubagentToolRuntime,
-): void {
+) {
 	if (shouldRegister(SUBAGENT_TOOL_NAME))
 		pi.registerTool({
 			name: SUBAGENT_TOOL_NAME,

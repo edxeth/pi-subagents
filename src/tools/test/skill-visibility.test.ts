@@ -6,7 +6,7 @@ import { subagentDoneExtension } from "../../../test/support/project.ts";
 import { beforeAgentStartEvent, legacyBeforeAgentStartEvent } from "../../../test/tools/extension-events.ts";
 import { SUBAGENT_ROLE_NOTE } from "../child-system-prompt.ts";
 
-function skill(name: string, disableModelInvocation = false): Skill {
+function skill(name: string, disableModelInvocation = false) {
 	return {
 		name,
 		description: `${name} description.`,
@@ -20,10 +20,10 @@ function skill(name: string, disableModelInvocation = false): Skill {
 			baseDir: `/skills/${name}`,
 		},
 		disableModelInvocation,
-	};
+	} satisfies Skill;
 }
 
-function withEnv<T>(env: Record<string, string | undefined>, fn: () => T): T {
+function withEnv<T>(env: Record<string, string | undefined>, fn: () => T) {
 	const previous: Record<string, string | undefined> = {};
 
 	for (const [key, value] of Object.entries(env)) {
@@ -43,8 +43,7 @@ function withEnv<T>(env: Record<string, string | undefined>, fn: () => T): T {
 	}
 }
 
-/** The real child extension with its `before_agent_start` contract, driven through a recorder. */
-function loadRecorder(): ExtensionRecorder {
+function loadRecorder() {
 	const recorder = new ExtensionRecorder();
 	subagentDoneExtension(recorder.api);
 
@@ -63,19 +62,16 @@ function run(
 	);
 }
 
-/** A Pi < 0.86 result whose skills block stayed as it was: the prompt changes only by the role note at its end. */
 function withRoleNote(systemPrompt: string) {
 	return [{ systemPrompt: `${systemPrompt}\n\n${SUBAGENT_ROLE_NOTE}` }];
 }
 
-/** The rewritten system prompt the recorder's `before_agent_start` run produced. */
-function promptOf(result: Awaited<ReturnType<typeof run>>): string | undefined {
+function promptOf(result: Awaited<ReturnType<typeof run>>) {
 	const last = result.at(-1);
 
 	return last && "systemPrompt" in last ? last.systemPrompt : undefined;
 }
 
-/** Run the child handler on a structured event and keep the event to inspect its options. */
 async function runStructured(
 	skills: Skill[],
 	env: Record<string, string | undefined>,
@@ -94,7 +90,6 @@ void describe("child skill visibility with structured prompt options (Pi >= 0.86
 		const { event, results } = await runStructured(
 			skills,
 			{ PI_SUBAGENT_SKILL_VISIBILITY: "context7=auto, torpathy=manual" },
-			// A codemode child whose read tool is hidden: Pi picks the wording.
 			{ selectedTools: ["read", "codemode"] },
 		);
 
@@ -176,7 +171,6 @@ void describe("child skill visibility rewrite (Pi < 0.86 pre-assembled prompt)",
 	void it("only adds the role note when Pi passes no prompt options at all", async () => {
 		const recorder = loadRecorder();
 		const event = legacyBeforeAgentStartEvent("Base prompt.");
-		// The extension reads the options defensively because very old Pi omits them.
 		Reflect.deleteProperty(event, "systemPromptOptions");
 
 		const result = await withEnv({ PI_SUBAGENT_SKILL_VISIBILITY: "tdd=manual" }, () =>
@@ -299,7 +293,6 @@ void describe("child skill visibility rewrite (Pi < 0.86 pre-assembled prompt)",
 
 	void it("swaps the native bash-worded block byte-identically", async () => {
 		const skills = [skill("tdd"), skill("torpathy")];
-		// Pi >= 0.85.0 renders this block itself for a bash-only child.
 		const systemPrompt = `Base prompt.\n${formatSkillsForPrompt(skills, "bash")}`;
 		const recorder = loadRecorder();
 
@@ -318,8 +311,6 @@ void describe("child skill visibility rewrite (Pi < 0.86 pre-assembled prompt)",
 
 	void it("rewrites every duplicate native section, not just the first", async () => {
 		const skills = [skill("tdd"), skill("torpathy")];
-		// Chained prompt extensions or composed custom prompts can carry the
-		// same native section twice; =manual must hold in every copy.
 		const section = formatSkillsForPrompt(skills, "bash");
 		const systemPrompt = `Base prompt.\n${section}\nTail.\n${section}`;
 		const recorder = loadRecorder();
@@ -363,8 +354,6 @@ void describe("child skill visibility rewrite (Pi < 0.86 pre-assembled prompt)",
 
 	void it("keeps the annotation applied on every turn against pi's cached base prompt", async () => {
 		const skills = [skill("tdd"), skill("context7", true)];
-		// Pi passes the same cached base-prompt string and the same skill
-		// objects on every turn of the session.
 		const basePrompt = `Base prompt.\n${formatSkillsForPrompt(skills)}`;
 		const recorder = loadRecorder();
 		const env = { PI_SUBAGENT_SKILL_VISIBILITY: "context7=auto" };

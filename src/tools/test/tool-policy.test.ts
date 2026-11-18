@@ -36,12 +36,10 @@ void describe("tool policy", () => {
 		});
 
 		void it("does not let an allowlist of only unknown names fall back to default tools", () => {
-			// Pi drops a name nothing registers, so the child gets the protocol tools and no default work tool.
 			assert.deepEqual(getSubagentToolLaunchArgsForTest("removed_tool", []), [
 				"--tools",
 				"removed_tool,subagent_done,subagent_message,subagent_wait_answer",
 			]);
-			// A removed tool name in deny-tools (caller_ping, removed in 3.0.0) only passes through; it has no effect.
 			assert.deepEqual(getSubagentToolLaunchArgsForTest("removed_tool", ["caller_ping", "subagent_done"]), [
 				"--tools",
 				"removed_tool,subagent_message,subagent_wait_answer",
@@ -200,9 +198,6 @@ void describe("tool policy", () => {
 		});
 
 		void it("passes +name/-name lists to Pi as written, without appending protocol tools", () => {
-			// Pi applies these entries to the child's default selection and keeps
-			// extension tools such as subagent_message registered and active, while it
-			// rejects a list that mixes them with plain names (docs/cli.md#tools).
 			assert.deepEqual(getSubagentToolLaunchArgsForTest("+codemode, -write"), ["--tools", "+codemode,-write"]);
 			assert.deepEqual(getSubagentToolLaunchArgsForTest("+codemode", ["subagent"]), [
 				"--tools",
@@ -213,8 +208,6 @@ void describe("tool policy", () => {
 		});
 
 		void it("AC4/AC7: leaves tool arguments for codemode and MCP lists as written and never adds --no-mcp", () => {
-			// A narrowed list does not stop MCP servers: a custom tool can call MCP tools
-			// without codemode, so only an explicit `flags: --no-mcp` may turn MCP off.
 			assert.deepEqual(getSubagentToolLaunchArgsForTest("read,codemode", []), [
 				"--tools",
 				"read,codemode,subagent_done,subagent_message,subagent_wait_answer",
@@ -272,8 +265,6 @@ void describe("tool policy", () => {
 		});
 
 		void it("reports a warning for plausible near-builtin custom names instead of blocking them", () => {
-			// exit≈edit, hash≈bash, reads≈read: these are plausible custom tools,
-			// so the guard must only WARN (never block). It still surfaces the hint.
 			assert.equal(getSubagentToolsWarningForTest("exit")?.suggestion, "edit");
 			assert.equal(getSubagentToolsWarningForTest("hash")?.suggestion, "bash");
 			assert.equal(getSubagentToolsWarningForTest("reads")?.suggestion, "read");
@@ -302,7 +293,6 @@ void describe("tool policy", () => {
 			assert.match(text, /Warning: edti may be a typo of edit\./);
 			assert.match(text, /Sub-agent started\./);
 
-			// No warning: result returned untouched, including terminate.
 			const untouched = withToolWarningForTest(
 				{
 					content: [{ type: "text", text: "ok" }],

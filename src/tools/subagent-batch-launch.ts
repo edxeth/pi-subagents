@@ -31,7 +31,7 @@ async function launchSubagentByMode(
 	runtime: SubagentToolRuntime,
 	ctx: ExtensionContext,
 	usesBackgroundLaunch: boolean,
-): Promise<RunningSubagent> {
+) {
 	const running = usesBackgroundLaunch
 		? await runtime.launchBackgroundSubagent(params, launchCtx)
 		: await runtime.launchSubagent(params, launchCtx);
@@ -57,7 +57,7 @@ function buildSubagentLaunchContext(
 	ctx: ExtensionContext,
 	pi: ExtensionAPI,
 	autoExit: true | undefined,
-): SubagentLaunchContext {
+) {
 	const parentModelRef = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined;
 
 	return {
@@ -68,7 +68,7 @@ function buildSubagentLaunchContext(
 		modelRegistry: ctx.modelRegistry,
 		parentModelRef,
 		parentThinking: pi.getThinkingLevel(),
-	};
+	} satisfies SubagentLaunchContext;
 }
 
 async function launchOneSubagent(
@@ -78,15 +78,8 @@ async function launchOneSubagent(
 	ctx: ExtensionContext,
 	runtime: SubagentToolRuntime,
 	pi: ExtensionAPI,
-): Promise<RunningSubagent> {
+) {
 	const effectiveParams = enforceAgentFrontmatter(params, agentDefs);
-	// A session without a durable turn for async steer delivery (no UI, RPC, a
-	// startup prompt, print mode with the durable turn off) waits for every
-	// launch. Force blocking and record the batch as blocking too, so a stop
-	// requested from frontmatter cannot attach `terminate` to the completed
-	// result before the model reads the report it just waited for. A verified
-	// fan-out also waits in a session with the durable turn, which does not hold
-	// for it (`reportingChildren` in `src/runtime/durable-turn.ts`).
 	const usesBackgroundLaunch = shouldUseBackgroundLaunch(effectiveParams, agentDefs, ctx.hasUI);
 
 	const forceSynchronousLaunch =
@@ -102,9 +95,6 @@ async function launchOneSubagent(
 	const launchCtx = buildSubagentLaunchContext(toolCallId, ctx, pi, headlessAutoExit);
 
 	if (agentDefs?.llmAsVerifier === true) {
-		// One logical child fronts the whole fan-out: N candidates are planned
-		// here and owned by a detached supervisor; no per-candidate routes are
-		// ever registered in this parent.
 		const { running } = await launchVerifiedFanOut(effectiveParams, agentDefs, launchCtx, {
 			slotsPreReserved: true,
 		});
@@ -115,11 +105,10 @@ async function launchOneSubagent(
 	return launchSubagentByMode(effectiveParams, launchCtx, runtime, ctx, usesBackgroundLaunch);
 }
 
-export function getToolWaitSignal(running: RunningSubagent, signal: AbortSignal | undefined): AbortSignal | undefined {
+export function getToolWaitSignal(running: RunningSubagent, signal: AbortSignal | undefined) {
 	return running.async === false ? undefined : signal;
 }
 
-/** One child after launch validation: what to launch, with what policy and warning. */
 export interface PreparedChildLaunch {
 	child: SubagentParamsInput;
 	agentDefs: AgentDefaults | null;
@@ -127,12 +116,7 @@ export interface PreparedChildLaunch {
 	warning: SubagentToolsWarning | null;
 }
 
-/**
- * A batch launch failure that also carries the fallback warnings of the
- * children that started before it: the failed tool call is the only result
- * that can tell the parent those children edit their source folders.
- */
-function withStartedFallbacks(failure: Error, launched: readonly RunningSubagent[]): Error {
+function withStartedFallbacks(failure: Error, launched: readonly RunningSubagent[]) {
 	const warnings = launched.flatMap((running) => worktreeFallbackWarning(running) ?? []);
 
 	if (warnings.length > 0) failure.message = `${failure.message}\n\n${warnings.join("\n\n")}`;
@@ -140,12 +124,6 @@ function withStartedFallbacks(failure: Error, launched: readonly RunningSubagent
 	return failure;
 }
 
-/**
- * Launch every prepared child in order while holding spawn slots for the whole
- * batch: slot cost is reserved up front, released for children that never
- * launched when a launch fails, and each running child is wired for steer-back.
- * Returns null when the batch does not fit the spawn width limit.
- */
 export async function launchPreparedChildren(
 	toolCallId: string,
 	prepared: PreparedChildLaunch[],
@@ -154,10 +132,7 @@ export async function launchPreparedChildren(
 	runtime: SubagentToolRuntime,
 	pi: ExtensionAPI,
 	hasBlockingChild: boolean,
-): Promise<RunningSubagent[] | null> {
-	// Slot cost per child: 1 normally, N candidates for a verified
-	// fan-out (SPEC: N candidates consume N spawn slots, reserved
-	// atomically before any worktree creation or verifier spend).
+) {
 	const slotCosts = prepared.map((entry) =>
 		entry.agentDefs?.llmAsVerifier === true
 			? resolveVerifierCandidateCount(entry.agentDefs.llmAsVerifierCandidates)
@@ -194,13 +169,12 @@ export async function launchPreparedChildren(
 	return launched;
 }
 
-/** Assemble the multi-child tool result: joined child text, per-child details, batch stop metadata. */
 export function buildBatchToolResult(
 	results: SubagentToolResult[],
 	prepared: PreparedChildLaunch[],
 	hasBlockingChild: boolean,
 	warningPrefix: string,
-): SubagentToolResult {
+) {
 	const texts = results
 		.flatMap((result) => result.content.filter((block) => block.type === "text"))
 		.map((block) => block.text);

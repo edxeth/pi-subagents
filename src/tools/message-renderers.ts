@@ -8,15 +8,13 @@ import { envelopeBody } from "../runtime/message-envelope.ts";
 
 type ThemeLike = Parameters<Parameters<ExtensionAPI["registerMessageRenderer"]>[1]>[2];
 
-/** Pi's render options and contexts carry the host's keybinding formatter; an imported one may not see them. */
 type RenderOptions = { expanded: boolean; outputPad?: number } & Pick<KeybindingHints, "keyHint">;
 
-/** A tool result's render options with the host's keybinding formatter from its tool render context. */
-export function toolResultRenderOptions(
-	options: { expanded: boolean },
-	context: Pick<KeybindingHints, "keyHint">,
-): RenderOptions {
-	return { expanded: options.expanded, keyHint: (keybinding, description) => context.keyHint(keybinding, description) };
+export function toolResultRenderOptions(options: { expanded: boolean }, context: Pick<KeybindingHints, "keyHint">) {
+	return {
+		expanded: options.expanded,
+		keyHint: (keybinding, description) => context.keyHint(keybinding, description),
+	} satisfies RenderOptions;
 }
 
 type BatchChildArgs = {
@@ -26,11 +24,6 @@ type BatchChildArgs = {
 	title?: string;
 };
 
-/**
- * The completion fields the renderers read. Tool results and persisted custom
- * messages arrive as untyped wire values, so each is checked against this
- * projection before use. Extra properties are allowed and ignored.
- */
 const COMPLETION_DETAILS_SCHEMA = Type.Object({
 	name: Type.Optional(Type.String()),
 	agent: Type.Optional(Type.String()),
@@ -46,7 +39,6 @@ const COMPLETION_DETAILS_SCHEMA = Type.Object({
 
 type SubagentCompletionDetails = Static<typeof COMPLETION_DETAILS_SCHEMA>;
 
-/** A batch result: `children` stays unchecked here because each child is checked on its own. */
 const BATCH_DETAILS_SCHEMA = Type.Object({ children: Type.Array(Type.Unknown()) });
 
 const RESULT_KIND_SCHEMA = Type.Object({
@@ -62,7 +54,6 @@ const PING_DETAILS_SCHEMA = Type.Object({
 	message: Type.Optional(Type.String()),
 });
 
-/** The needs-attention alert fields the renderer reads (see `AttentionAlertDetails`). */
 const ATTENTION_DETAILS_SCHEMA = Type.Object({
 	name: Type.String(),
 	agent: Type.Optional(Type.String()),
@@ -71,7 +62,6 @@ const ATTENTION_DETAILS_SCHEMA = Type.Object({
 	count: Type.Number(),
 });
 
-/** A delivered tree message (ADR 0006); the receiver's runtime writes these details (`incoming-letter.ts`). */
 const INCOMING_MESSAGE_DETAILS_SCHEMA = Type.Object({
 	letterId: Type.Optional(Type.String()),
 	kind: Type.String(),
@@ -88,16 +78,12 @@ const INCOMING_MESSAGE_DETAILS_SCHEMA = Type.Object({
 	replyTo: Type.Optional(Type.String()),
 });
 
-/** The icon of a received tree message; a sent one has its own (`subagent-message-render.ts`). */
 const RECEIVED_MESSAGE_ICON = "\u{1F4EC}";
 
-/** Lines of a message body before the expand hint. */
 const MESSAGE_PREVIEW_LINES = 4;
 
-/** How far a received message's background leans from the pending-tool grey toward Pi's custom-message label color. */
 const RECEIVED_MESSAGE_TINT = 0.22;
 
-/** What a tree message is called on screen: a reply when it answers one, else its kind; a note is a plain message. */
 const MESSAGE_NOUNS = new Map([
 	["note", "Message"],
 	["request", "Request"],
@@ -108,39 +94,32 @@ type SubagentBatchArgs = {
 	children?: BatchChildArgs[];
 };
 
-export interface ToolResultKind {
-	/** The `status` the result's details carry, if any. */
+interface ToolResultKind {
 	status: string | undefined;
-	/** True when the details carry a `children` array, which marks a batch result. */
 	isBatch: boolean;
 }
 
-/** What a tool result's details say about its kind; details of any other shape read as empty. */
-export function getToolResultKind(result: AgentToolResult<unknown>): ToolResultKind {
-	if (!Value.Check(RESULT_KIND_SCHEMA, result.details)) return { status: undefined, isBatch: false };
+export function getToolResultKind(result: AgentToolResult<unknown>) {
+	if (!Value.Check(RESULT_KIND_SCHEMA, result.details))
+		return { status: undefined, isBatch: false } satisfies ToolResultKind;
 
-	return { status: result.details.status, isBatch: result.details.children !== undefined };
+	return { status: result.details.status, isBatch: result.details.children !== undefined } satisfies ToolResultKind;
 }
 
-function stripSessionRef(text: string): string {
+function stripSessionRef(text: string) {
 	return text.replace(/\n\nSub-agent context: .+ used at finish\.$/, "").replace(/\n\nSession: .+\nResume: .+$/, "");
 }
 
-/** Model-facing text of a custom message; block-array content carries none. */
-function getContentText(content: string | unknown[]): string {
+function getContentText(content: string | unknown[]) {
 	return Array.isArray(content) ? "" : content;
 }
 
-/**
- * Expanded views end with the child's session reference so the operator can
- * resume it. Collapsed views omit it to keep the box compact.
- */
 function appendSessionResumeFooter(
 	lines: string[],
 	options: RenderOptions,
 	sessionFile: string | undefined,
 	theme: ThemeLike,
-): void {
+) {
 	if (!options.expanded || !sessionFile) return;
 
 	lines.push("");
@@ -148,17 +127,7 @@ function appendSessionResumeFooter(
 	lines.push(theme.fg("dim", `Resume:  pi --session ${sessionFile}`));
 }
 
-/**
- * Render the final context-usage line for the TUI from structured details.
- *
- * The delivered message content already carries this line for the model, but
- * `stripSessionRef` intentionally removes it from the rendered summary (the
- * human-facing box shows a compact view). Re-add it from the structured
- * `contextTokens`/`contextWindow` details so the operator can see how much of
- * the child's context window was consumed, matching what the parent model was
- * told.
- */
-function formatContextUsageLine(details: SubagentCompletionDetails | undefined): string | undefined {
+function formatContextUsageLine(details: SubagentCompletionDetails | undefined) {
 	if (!details) return undefined;
 
 	const formatted = formatFinalContextUsage({
@@ -169,29 +138,25 @@ function formatContextUsageLine(details: SubagentCompletionDetails | undefined):
 	return formatted ? formatted.trim() : undefined;
 }
 
-function firstTextContent(result: AgentToolResult<unknown>): string {
+function firstTextContent(result: AgentToolResult<unknown>) {
 	const first = result.content?.[0];
 
 	return first?.type === "text" ? first.text : "";
 }
 
-function getChildArg(args: SubagentBatchArgs | undefined, index: number): BatchChildArgs | undefined {
+function getChildArg(args: SubagentBatchArgs | undefined, index: number) {
 	return Array.isArray(args?.children) ? args.children[index] : undefined;
 }
 
-function getChildAgent(
-	child: SubagentCompletionDetails,
-	args: SubagentBatchArgs | undefined,
-	index: number,
-): string | undefined {
+function getChildAgent(child: SubagentCompletionDetails, args: SubagentBatchArgs | undefined, index: number) {
 	return child.agent ?? getChildArg(args, index)?.agent;
 }
 
-function getChildName(child: SubagentCompletionDetails, args: SubagentBatchArgs | undefined, index: number): string {
+function getChildName(child: SubagentCompletionDetails, args: SubagentBatchArgs | undefined, index: number) {
 	return child.name ?? getChildArg(args, index)?.name ?? "subagent";
 }
 
-function extractSummary(rawContent: string, details: SubagentCompletionDetails | undefined, elapsed: string): string {
+function extractSummary(rawContent: string, details: SubagentCompletionDetails | undefined, elapsed: string) {
 	if (details?.summary !== undefined) return details.summary;
 	const name = details?.name ?? "subagent";
 	const exitCode = details?.exitCode ?? 0;
@@ -212,7 +177,7 @@ function appendExpandableLines(
 	theme: ThemeLike,
 	maxCollapsedLines = 10,
 	color: "dim" | "toolOutput" = "dim",
-): void {
+) {
 	if (!body) return;
 	const bodyLines = body.split("\n");
 	const visibleLines = options.expanded ? bodyLines : bodyLines.slice(0, maxCollapsedLines);
@@ -232,36 +197,30 @@ function appendExpandableLines(
 	}
 }
 
-/**
- * The header noun of a tree message: a question stays a question, since its sender waits for the answer, also when
- * it answers an earlier message; another answer is a "Reply"; else its kind, "Message" for a note or an unknown kind.
- */
-export function messageNoun(kind: string, replyTo: string | undefined): string {
+export function messageNoun(kind: string, replyTo: string | undefined) {
 	if (kind !== "question" && replyTo) return "Reply";
 
 	return MESSAGE_NOUNS.get(kind) ?? "Message";
 }
 
-/** A tree message's text as the TUI shows it: its first lines, all of them when expanded. */
 export function formatMessageBody(
 	body: string,
 	options: Pick<RenderOptions, "expanded" | "keyHint">,
 	theme: ThemeLike,
-): string[] {
+) {
 	const lines: string[] = [];
 	appendExpandableLines(lines, body, options, theme, MESSAGE_PREVIEW_LINES, "toolOutput");
 
 	return lines;
 }
 
-/** A received message's background: tool calls keep Pi's greys, messages stand apart in any theme. */
-function receivedMessageBackground(theme: ThemeLike): (text: string) => string {
+function receivedMessageBackground(theme: ThemeLike) {
 	const bg = mixColors(theme.colors.toolPendingBg, theme.colors.customMessageLabel, RECEIVED_MESSAGE_TINT);
 
-	return (text) => theme.style(text, { bg });
+	return (text: string) => theme.style(text, { bg });
 }
 
-export function formatTaskPreview(task: string | undefined, options: RenderOptions, theme: ThemeLike): string {
+export function formatTaskPreview(task: string | undefined, options: RenderOptions, theme: ThemeLike) {
 	if (!task) return "";
 	const lines: string[] = [];
 	appendExpandableLines(lines, task, options, theme, 10, "toolOutput");
@@ -275,7 +234,7 @@ function formatSubagentCompletionHeader(
 	formatElapsed: (elapsed: number) => string,
 	fallbackName = "subagent",
 	fallbackAgent?: string,
-): string {
+) {
 	const name = details?.name ?? fallbackName;
 	const errorMessage = details?.errorMessage;
 	const exitCode = details?.exitCode ?? 0;
@@ -303,7 +262,7 @@ export function formatSubagentCompletionLines(
 	options: RenderOptions,
 	theme: ThemeLike,
 	formatElapsed: (elapsed: number) => string = formatElapsedDefault,
-): string[] {
+) {
 	const details = Value.Check(COMPLETION_DETAILS_SCHEMA, result.details) ? result.details : undefined;
 	const rawContent = firstTextContent(result);
 	const elapsed = details?.elapsed != null ? formatElapsed(details.elapsed) : "?";
@@ -327,7 +286,7 @@ export function formatSubagentBatchLines(
 	options: RenderOptions,
 	theme: ThemeLike,
 	formatElapsed: (elapsed: number) => string = formatElapsedDefault,
-): string[] {
+) {
 	const children = Value.Check(BATCH_DETAILS_SCHEMA, result.details) ? result.details.children : [];
 	const lines: string[] = [];
 
@@ -360,7 +319,7 @@ export function renderSubagentCompletionText(
 	theme: ThemeLike,
 	component?: Text,
 	prefixBlankLine = false,
-): Text {
+) {
 	const text = component ?? new Text("", 0, 0);
 	const rendered = formatSubagentCompletionLines(result, options, theme).join("\n");
 	text.setText(prefixBlankLine ? `\n${rendered}` : rendered);
@@ -373,14 +332,11 @@ function createSubagentMessageBox(options: RenderOptions, formatContent: () => s
 
 	return {
 		invalidate() {
-			// Rebuild themed strings as well as layout. Pi recreates this component
-			// on expansion/padding changes; other state changes require invalidation.
 			cached = undefined;
 		},
-		render(width: number): string[] {
+		render(width: number) {
 			if (cached?.width === width) return cached.lines;
 
-			// Retain only the current output, not Box/Text's intermediate layout buffers.
 			const box = new Box(options.outputPad ?? 1, 1, bgFn);
 			box.addChild(new Text(formatContent(), 0, 0));
 			const lines = ["", ...box.render(width)];
@@ -391,7 +347,7 @@ function createSubagentMessageBox(options: RenderOptions, formatContent: () => s
 	};
 }
 
-export function registerSubagentMessageRenderers(pi: ExtensionAPI, formatElapsed: (elapsed: number) => string): void {
+export function registerSubagentMessageRenderers(pi: ExtensionAPI, formatElapsed: (elapsed: number) => string) {
 	pi.registerMessageRenderer("subagent_result", (message, options, theme) => {
 		const details = Value.Check(COMPLETION_DETAILS_SCHEMA, message.details) ? message.details : undefined;
 
@@ -427,7 +383,6 @@ export function registerSubagentMessageRenderers(pi: ExtensionAPI, formatElapsed
 				const agentTag = details.from.agent ? theme.fg("dim", ` (${details.from.agent})`) : "";
 				const title = `${messageNoun(details.kind, details.replyTo)} received from`;
 				const header = `${RECEIVED_MESSAGE_ICON} ${theme.fg("toolTitle", theme.bold(title))} ${theme.fg("accent", theme.bold(details.from.name))}${agentTag}`;
-				// The model reads the whole envelope; the screen shows what the sender wrote when the split is certain.
 				const content = getContentText(message.content);
 				const { letterId, relation, from, replyTo } = details;
 

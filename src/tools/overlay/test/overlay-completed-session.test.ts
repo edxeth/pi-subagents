@@ -17,8 +17,7 @@ afterEach(() => {
 	dir = undefined;
 });
 
-/** Write a session as JSONL lines under a fresh temp dir and return its path. */
-function writeSession(name: string, lines: unknown[]): string {
+function writeSession(name: string, lines: unknown[]) {
 	dir ??= createTestDir();
 	const sessionFile = join(dir, name);
 

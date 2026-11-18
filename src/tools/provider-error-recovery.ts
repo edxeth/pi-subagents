@@ -8,18 +8,9 @@ export const MIN_PROVIDER_ERROR_RECOVERY_DELAY_MS = 10_000;
 
 const PROVIDER_ERROR_RECOVERY_NUDGE = "continue";
 
-/**
- * Override the recovery backoff windows. Mainly a live-test/debug knob so a real
- * Pi process can exercise the wait -> nudge -> kill path without waiting the full
- * 30/60/90s. Comma-separated milliseconds, e.g. "10000,11000,12000".
- * Values below MIN_PROVIDER_ERROR_RECOVERY_DELAY_MS are clamped so live child
- * recovery cannot race Pi's own default auto-retry backoff.
- */
 const PROVIDER_ERROR_RECOVERY_DELAYS_ENV = "PI_SUBAGENT_PROVIDER_RECOVERY_DELAYS_MS";
 
-export function resolveProviderRecoveryDelaysMs(
-	raw = process.env[PROVIDER_ERROR_RECOVERY_DELAYS_ENV],
-): readonly number[] {
+export function resolveProviderRecoveryDelaysMs(raw = process.env[PROVIDER_ERROR_RECOVERY_DELAYS_ENV]) {
 	if (!raw) return PROVIDER_ERROR_RECOVERY_DELAYS_MS;
 
 	const parsed = raw
@@ -38,25 +29,11 @@ export interface ProviderErrorRecoveryRuntime {
 	requestShutdown(ctx: ExtensionContext): void;
 	writeExitSignal(payload: JsonObject): void;
 	getOutputTokens(): number;
-	/**
-	 * Render the recovery countdown (interactive panes only). Called ~once per
-	 * second while a recovery window is armed, so the operator watching the pane
-	 * knows a nudge is coming and when. No-op for background/print-mode children.
-	 */
 	showRecoveryCountdown(ctx: ExtensionContext, message: string): void;
-	/** Clear the countdown once the window fires or is superseded. */
 	clearRecoveryCountdown(ctx: ExtensionContext): void;
 }
 
 export interface ProviderErrorRecoveryOptions {
-	/**
-	 * Quiet windows for consecutive completed-on-error failures. Pi may still be
-	 * doing its own provider retry after an error event, and Pi reports idle while
-	 * waiting between retry attempts. A new assistant message or retry error
-	 * supersedes the current window, so retry attempts do not spend this budget.
-	 * The first delays send recovery nudges; the last delay closes the child as
-	 * failed.
-	 */
 	recoveryDelaysMs?: readonly number[];
 	idlePollMs?: number;
 	nudgeMessage?: string;
@@ -84,7 +61,7 @@ export class ProviderErrorRecoveryController {
 		}
 	}
 
-	handleProviderError(errorInfo: SubagentErrorInfo, ctx: ExtensionContext): void {
+	handleProviderError(errorInfo: SubagentErrorInfo, ctx: ExtensionContext) {
 		const token = this.supersedePendingTimer();
 		const failureNumber = this.consecutiveFailures + 1;
 		const delay = this.getRecoveryDelay(failureNumber);
@@ -95,7 +72,7 @@ export class ProviderErrorRecoveryController {
 		}, delay);
 	}
 
-	cancelPendingRecovery(resetFailures = false): void {
+	cancelPendingRecovery(resetFailures = false) {
 		this.supersedePendingTimer();
 
 		if (resetFailures) this.consecutiveFailures = 0;
@@ -106,7 +83,7 @@ export class ProviderErrorRecoveryController {
 		ctx: ExtensionContext,
 		token: number,
 		failureNumber: number,
-	): void {
+	) {
 		this.consecutiveFailures = failureNumber;
 		const shouldShutdown = failureNumber >= this.recoveryDelaysMs.length;
 
@@ -129,11 +106,11 @@ export class ProviderErrorRecoveryController {
 		});
 	}
 
-	private getRecoveryDelay(failureNumber: number): number {
+	private getRecoveryDelay(failureNumber: number) {
 		return this.recoveryDelaysMs[Math.min(failureNumber - 1, this.recoveryDelaysMs.length - 1)];
 	}
 
-	private whenIdle(ctx: ExtensionContext, token: number, action: () => void): void {
+	private whenIdle(ctx: ExtensionContext, token: number, action: () => void) {
 		if (!this.isCurrent(token)) return;
 		let isIdle = false;
 
@@ -154,7 +131,7 @@ export class ProviderErrorRecoveryController {
 		this.schedule(() => this.whenIdle(ctx, token, action), this.idlePollMs, false);
 	}
 
-	private supersedePendingTimer(): number {
+	private supersedePendingTimer() {
 		this.generation++;
 
 		if (this.timer) {
@@ -167,11 +144,11 @@ export class ProviderErrorRecoveryController {
 		return this.generation;
 	}
 
-	private isCurrent(token: number): boolean {
+	private isCurrent(token: number) {
 		return token === this.generation;
 	}
 
-	private schedule(callback: () => void, delayMs: number, replace = true): void {
+	private schedule(callback: () => void, delayMs: number, replace = true) {
 		if (replace && this.timer) clearTimeout(this.timer);
 
 		const timer = setTimeout(() => {
@@ -184,7 +161,7 @@ export class ProviderErrorRecoveryController {
 		if (replace) this.timer = timer;
 	}
 
-	private startCountdown(ctx: ExtensionContext, failureNumber: number, delayMs: number): void {
+	private startCountdown(ctx: ExtensionContext, failureNumber: number, delayMs: number) {
 		this.countdownCtx = ctx;
 		let remaining = Math.max(1, Math.ceil(delayMs / 1000));
 
@@ -206,11 +183,10 @@ export class ProviderErrorRecoveryController {
 
 		interval.unref?.();
 		this.countdown = interval;
-		// Initial paint so the countdown is visible immediately, not after 1s.
 		paint();
 	}
 
-	private stopCountdown(): void {
+	private stopCountdown() {
 		if (!this.countdown) return;
 		clearInterval(this.countdown);
 		this.countdown = undefined;
@@ -221,21 +197,15 @@ export class ProviderErrorRecoveryController {
 
 		try {
 			this.runtime.clearRecoveryCountdown(ctx);
-		} catch {
-			// Context may already be stale after session shutdown/reload.
-		}
+		} catch {}
 	}
 }
 
-export function formatRecoveryExhaustedMessage(failureNumber: number, lastError: string): string {
+export function formatRecoveryExhaustedMessage(failureNumber: number, lastError: string) {
 	return `Provider/agent error recovery exhausted after ${failureNumber} consecutive completed-on-error failures. Last error: ${lastError}`;
 }
 
-/**
- * Render the per-second countdown shown in the child pane while a recovery
- * window is armed. `failureNumber` is 1-based; the last window is the kill.
- */
-export function formatCountdown(failureNumber: number, secondsRemaining: number, totalAttempts: number): string {
+function formatCountdown(failureNumber: number, secondsRemaining: number, totalAttempts: number) {
 	const isFinal = failureNumber >= totalAttempts;
 	const action = isFinal ? "final recovery attempt" : "automatic retry";
 

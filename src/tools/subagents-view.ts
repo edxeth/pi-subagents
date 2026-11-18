@@ -7,17 +7,7 @@ import { getOrchestratorGuardMessage } from "./overlay/orchestrator-view.ts";
 
 export { SubagentsOverlayController as SubagentsOverlay } from "./overlay/index.ts";
 
-/**
- * Session options for a fresh orchestrator/normal session: seed the
- * orchestrator state entry and keep the parent link when the current session
- * can be recorded as its parent. `parentSession` is read by the caller before
- * the guard re-check, so the options must carry it in.
- */
-function getFreshSessionOptions(
-	ctx: ExtensionCommandContext,
-	targetMode: boolean,
-	parentSession: string | undefined,
-): Parameters<typeof ctx.newSession>[0] {
+function getFreshSessionOptions(ctx: ExtensionCommandContext, targetMode: boolean, parentSession: string | undefined) {
 	const sessionOptions: Parameters<typeof ctx.newSession>[0] = {
 		setup: async (sessionManager) => {
 			appendOrchestratorSessionState(sessionManager, targetMode);
@@ -29,7 +19,7 @@ function getFreshSessionOptions(
 	return sessionOptions;
 }
 
-function formatFreshSessionError(targetMode: boolean, cause: unknown): string {
+function formatFreshSessionError(targetMode: boolean, cause: unknown) {
 	return (
 		"Could not start a fresh " +
 		(targetMode ? "orchestrator" : "normal") +
@@ -42,7 +32,7 @@ export function registerSubagentsView(pi: ExtensionAPI, runtime: OverlayRuntime)
 	let activeOverlay: SubagentsOverlayController | null = null;
 	let activeOverlayPromise: Promise<SubagentsOverlayResult> | null = null;
 
-	async function open(ctx: ExtensionContext): Promise<SubagentsOverlayResult> {
+	async function open(ctx: ExtensionContext) {
 		if (activeOverlay || activeOverlayPromise) return null;
 
 		if (
@@ -86,7 +76,7 @@ export function registerSubagentsView(pi: ExtensionAPI, runtime: OverlayRuntime)
 		return trackedPromise;
 	}
 
-	async function startFreshSession(ctx: ExtensionCommandContext, targetMode: boolean): Promise<void> {
+	async function startFreshSession(ctx: ExtensionCommandContext, targetMode: boolean) {
 		const controller = runtime.orchestrator;
 
 		if (!controller) {
@@ -96,9 +86,7 @@ export function registerSubagentsView(pi: ExtensionAPI, runtime: OverlayRuntime)
 		}
 
 		try {
-			// Read the session file before the guard re-check: mounted guards
-			// re-check the parent and child state at this exact point, and the
-			// session link must not move that read after the check.
+			// WARNING: read the session file before the guard re-check; moving the read after it changes what the guards check.
 			const parentSession = ctx.sessionManager.getSessionFile();
 			const snapshot = controller.getSnapshot(ctx);
 

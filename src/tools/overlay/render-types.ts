@@ -1,10 +1,8 @@
 import type { ExtensionContext, Theme as PiTheme } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
 
-/** Foreground color names Pi's theme accepts. */
 export type ThemeTone = Parameters<PiTheme["fg"]>[0];
 
-/** Background color names Pi's theme accepts. */
 export type ThemeBackground = Parameters<PiTheme["bg"]>[0];
 
 export type Theme = {

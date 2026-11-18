@@ -27,7 +27,7 @@ const TIMEOUT_ENV = [
 	PI_SUBAGENT_TIMEOUT_WRAP_UP,
 ] as const;
 
-function clearTimeoutEnv(): void {
+function clearTimeoutEnv() {
 	for (const name of TIMEOUT_ENV) delete process.env[name];
 }
 
@@ -84,7 +84,6 @@ void describe("timeout warning text", () => {
 		assert.match(text, /conversation inherited or forked.*consumed zero seconds/i);
 		assert.match(text, /elapsed and remaining values.*authoritative/i);
 		assert.match(text, /Report your result now, even if it is incomplete/);
-		// The child never saw the agent file, so the message must explain itself.
 		assert.match(text, /the system stops you/);
 	});
 

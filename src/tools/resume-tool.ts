@@ -26,10 +26,7 @@ export interface ResumeToolRuntime extends ResumeServiceRuntime {
 	getLaunchedSubagentResult(running: RunningSubagent, signal?: AbortSignal): Promise<AgentToolResult<unknown>>;
 }
 
-function assertResumeAllowed(sessionFile: string): void {
-	// The child ended on instruction from its context-warning policy, so its
-	// window is spent. Resuming buys no room and only repeats the wrap-up.
-	// Operators can still resume it deliberately from the /subagents overlay.
+function assertResumeAllowed(sessionFile: string) {
 	if (endedUnderContextPressure(sessionFile)) {
 		throw new Error(
 			"This sub-agent stopped early as instructed by its context-warning policy, and its context window is spent. " +
@@ -37,10 +34,6 @@ function assertResumeAllowed(sessionFile: string): void {
 		);
 	}
 
-	// A budget kill is recoverable by default — a resume re-arms the same
-	// budget, so it cannot run away again. Only an agent that opted into
-	// `on-timeout: block-resume` refuses, because a second partial run of a
-	// non-idempotent child is not safe to attempt.
 	const timedOut = readSubagentTimeoutSidecar(sessionFile);
 
 	if (!timedOut?.blocksResume) return;
@@ -51,17 +44,13 @@ function assertResumeAllowed(sessionFile: string): void {
 	);
 }
 
-function forceSynchronousResumeIfNeeded(running: RunningSubagent, session: LaunchSession): void {
-	// Same rule as a fresh launch: a parent without a durable turn for a later
-	// steer would end the turn and leave the resumed child reporting to a
-	// parent that has already exited.
+function forceSynchronousResumeIfNeeded(running: RunningSubagent, session: LaunchSession) {
 	if (!shouldForceSynchronousLaunch(session)) return;
 	running.async = false;
 	running.blocking = true;
 	markSubagentBatchBlocking();
 }
 
-/** The call args the resume renderers read. */
 interface ResumeCallArgs {
 	sessionFile?: string;
 	name?: string;
@@ -69,10 +58,8 @@ interface ResumeCallArgs {
 	task?: string;
 }
 
-/** The render context pi hands tool renderers, derived from the tool-definition shape. */
 type ResumeRenderContext = Parameters<NonNullable<Parameters<ExtensionAPI["registerTool"]>[0]["renderCall"]>>[2];
 
-/** The stored launch metadata for a resume target; undefined when absent or unreadable. */
 function readResumeLaunchMetadata(sessionFile: string | undefined) {
 	if (!sessionFile) return undefined;
 
@@ -83,14 +70,12 @@ function readResumeLaunchMetadata(sessionFile: string | undefined) {
 	}
 }
 
-/** The header handle: accepted metadata names win; without one, the requested name or "subagent". */
-function resumeDisplayName(args: ResumeCallArgs, stored: ReturnType<typeof readResumeLaunchMetadata>): string {
+function resumeDisplayName(args: ResumeCallArgs, stored: ReturnType<typeof readResumeLaunchMetadata>) {
 	const requested = args.name && args.name !== "Resume" ? args.name : "subagent";
 
 	return stored?.name || requested;
 }
 
-/** Header identity for the resume call line; an empty stored agent must not erase the caller's badge. */
 function resumeCallIdentity(args: ResumeCallArgs) {
 	const stored = readResumeLaunchMetadata(args.sessionFile);
 
@@ -100,7 +85,6 @@ function resumeCallIdentity(args: ResumeCallArgs) {
 	};
 }
 
-/** The resume call header: arrow, title, handle, agent badge, task preview. */
 function renderResumeCall(args: ResumeCallArgs, theme: Theme, context: ResumeRenderContext) {
 	const { name, agent } = resumeCallIdentity(args);
 	const agentBadge = agent ? theme.fg("dim", ` (${agent})`) : "";
@@ -117,19 +101,16 @@ function renderResumeCall(args: ResumeCallArgs, theme: Theme, context: ResumeRen
 	return text;
 }
 
-/** The statuses the completion renderer owns; a started resume stays an empty placeholder. */
-function isTerminalResumeStatus(status: string | undefined): boolean {
+function isTerminalResumeStatus(status: string | undefined) {
 	return status === "completed" || status === "failed" || status === "cancelled";
 }
 
-/** The first content block's text; non-text content renders as no text. */
-function firstResultText(result: AgentToolResult<unknown>): string {
+function firstResultText(result: AgentToolResult<unknown>) {
 	const firstContent = result.content?.[0];
 
 	return firstContent?.type === "text" ? firstContent.text : "";
 }
 
-/** The resume result: empty while starting, the completion block when finished, dimmed text otherwise. */
 function renderResumeResult(
 	result: AgentToolResult<unknown>,
 	opts: ToolRenderResultOptions,
@@ -160,7 +141,7 @@ export function registerSubagentResumeTool(
 	pi: ExtensionAPI,
 	shouldRegister: (name: string) => boolean,
 	runtime: ResumeToolRuntime,
-): void {
+) {
 	if (!shouldRegister(SUBAGENT_RESUME_TOOL_NAME)) return;
 	pi.registerTool({
 		name: SUBAGENT_RESUME_TOOL_NAME,

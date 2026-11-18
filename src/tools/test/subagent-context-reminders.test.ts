@@ -35,8 +35,7 @@ function reminderContext(usage: { tokens: number; contextWindow: number; percent
 	return extensionContext({ getContextUsage: () => usage });
 }
 
-/** The queued reminder text: the child sends plain strings when it steers. */
-function sentText(recorder: ExtensionRecorder, index: number): string {
+function sentText(recorder: ExtensionRecorder, index: number) {
 	const content = recorder.sentUserMessages.at(index)?.content;
 
 	return Array.isArray(content) ? "" : (content ?? "");
@@ -164,11 +163,8 @@ void describe("subagent context reminders", () => {
 	});
 
 	void it("holds a warning only while usage stays at or above its threshold", () => {
-		// Compaction frees most of the window, so every warning becomes available again.
 		assert.deepEqual(rearmContextThresholds(30, new Set([80, 85, 90])), []);
-		// Only the levels the child dropped below come back.
 		assert.deepEqual(rearmContextThresholds(86, new Set([80, 85, 90])), [80, 85]);
-		// A reload at the same usage must not repeat warnings the child already got.
 		assert.equal(rearmContextThresholds(91, new Set([80, 85, 90])), null);
 		assert.equal(rearmContextThresholds(30, new Set()), null);
 	});
@@ -177,7 +173,6 @@ void describe("subagent context reminders", () => {
 		const originalThreshold = process.env.PI_SUBAGENT_CONTEXT_WARN_THRESHOLD;
 		const originalStep = process.env.PI_SUBAGENT_CONTEXT_WARN_STEP;
 		process.env.PI_SUBAGENT_CONTEXT_WARN_THRESHOLD = "80%";
-		// Pin the step: an ambient value would move the thresholds asserted below.
 		process.env.PI_SUBAGENT_CONTEXT_WARN_STEP = "5%";
 
 		try {
@@ -192,7 +187,6 @@ void describe("subagent context reminders", () => {
 				recorder.emit(turnEndEvent(assistantMessage("toolUse")), ctx);
 			};
 
-			// Mark the queued warning as delivered, the way the real child does.
 			const deliver = () => {
 				recorder.emit(messageEndEvent(userMessageWithText(sentText(recorder, -1))), ctx);
 			};
@@ -205,7 +199,6 @@ void describe("subagent context reminders", () => {
 				data: { sentThresholds: [80, 85, 90] },
 			});
 
-			// Compaction frees the window; nothing is due at 30%.
 			usage = { tokens: 30_000, contextWindow: 200_000, percent: 30 };
 			endToolTurn();
 			assert.equal(recorder.sentUserMessages.length, 1);
@@ -214,7 +207,6 @@ void describe("subagent context reminders", () => {
 				data: { sentThresholds: [] },
 			});
 
-			// The child fills the window again and must be warned again.
 			usage = { tokens: 160_000, contextWindow: 200_000, percent: 80 };
 			endToolTurn();
 			deliver();
@@ -232,7 +224,6 @@ void describe("subagent context reminders", () => {
 	void it("never treats a collapsed schedule's mild warning as terminal", () => {
 		const originalThreshold = process.env.PI_SUBAGENT_CONTEXT_WARN_THRESHOLD;
 		const originalStep = process.env.PI_SUBAGENT_CONTEXT_WARN_STEP;
-		// Clamping at 99% collapses this schedule to a single mild warning.
 		process.env.PI_SUBAGENT_CONTEXT_WARN_THRESHOLD = "99%";
 		process.env.PI_SUBAGENT_CONTEXT_WARN_STEP = "5%";
 
@@ -246,7 +237,6 @@ void describe("subagent context reminders", () => {
 
 			recorder.emit(messageEndEvent(userMessageWithText(sentText(recorder, -1))), ctx);
 
-			// The child was only asked to wind down, never told to stop.
 			assert.match(sentText(recorder, 0), /start bringing the current work to a close/);
 			assert.equal(state.hasDeliveredFinalWarning(), false);
 		} finally {
@@ -279,8 +269,6 @@ void describe("subagent context reminders", () => {
 				recorder.emit(messageEndEvent(userMessageWithText(sentText(recorder, -1))), ctx);
 			};
 
-			// Stage 0 only says "start bringing the current work to a close", so a
-			// child that finishes afterwards did not stop because of the policy.
 			deliver();
 			assert.match(sentText(recorder, 0), /start bringing the current work to a close/);
 			assert.equal(state.hasDeliveredFinalWarning(), false);
@@ -325,7 +313,6 @@ void describe("subagent context reminders", () => {
 
 			const ctx = extensionContext({
 				getContextUsage: () => ({ tokens: 182_000, contextWindow: 200_000, percent: 91 }),
-				// A steer counts as pending from the queue until the child consumes it.
 				hasPendingMessages: () => recorder.sentUserMessages.length > delivered,
 			});
 
@@ -338,8 +325,6 @@ void describe("subagent context reminders", () => {
 			recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
 			recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 
-			// This is the whole point of the feature: the child that obeyed the
-			// final warning must say so on both channels the parent can read.
 			assert.equal(JSON.parse(readFileSync(`${sessionFile}.exit`, "utf8")).completionReason, "context-pressure");
 			assert.deepEqual(recorder.appendedEntries.at(-1), {
 				customType: "pi-subagent-completion",
@@ -397,8 +382,6 @@ void describe("subagent context reminders", () => {
 			const recorder = new ExtensionRecorder();
 			subagentDoneExtension(recorder.api);
 
-			// Delivered-reminder markers persist through the real session, so a
-			// resumed install restores them the way a live child would.
 			const session = SessionManager.inMemory();
 
 			recorder.appendEntry = (customType: string, data?: RecordedEntryData) => {
@@ -417,7 +400,6 @@ void describe("subagent context reminders", () => {
 			const ctx = extensionContext({
 				sessionManager: session,
 				getContextUsage: () => usage,
-				// A steer counts as pending from the queue until the child consumes it.
 				hasPendingMessages: () => recorder.sentUserMessages.length > delivered,
 			});
 
@@ -476,8 +458,6 @@ void describe("subagent context reminders", () => {
 			recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 			await sleep(0);
 			assert.equal(recorder.appendedEntries.at(-1)?.customType, "pi-subagent-completion");
-			// This child only ever saw the mild first warning and then finished its
-			// work, so its exit was NOT owned by the context policy.
 			assert.deepEqual(JSON.parse(readFileSync(`${sessionFile}.exit`, "utf8")), {
 				type: "done",
 				outputTokens: 0,

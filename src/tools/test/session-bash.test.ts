@@ -13,8 +13,7 @@ interface Session {
 	sessionBash: ReturnType<typeof registerSessionBash>;
 }
 
-/** A session as Pi starts it: Pi's built-in bash (active or turned off), maybe replaced by another extension first. */
-function session(options: { builtinBash: boolean; active?: boolean; replaced?: boolean }): Session {
+function session(options: { builtinBash: boolean; active?: boolean; replaced?: boolean }) {
 	const recorder = new ExtensionRecorder();
 	const cwd = createTestDir();
 
@@ -36,18 +35,15 @@ function session(options: { builtinBash: boolean; active?: boolean; replaced?: b
 	recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd }));
 	recorder.emit(runStartEvent(cwd), extensionContext({ cwd }));
 
-	return { recorder, cwd, sessionBash };
+	return { recorder, cwd, sessionBash } satisfies Session;
 }
 
-/** Another extension's bash: Pi's own definition under its own description, so a test can tell whose bash is in effect. */
 function replacementBash(cwd: string) {
 	return { ...createBashToolDefinition(cwd), description: "the replacement's bash" };
 }
 
-/** The structured part of a bash result that these tests compare. */
 const BashOutput = Type.Object({ output: Type.String(), exit_code: Type.Number() });
 
-/** What a caller of bash sees, without the timing. */
 function seen(result: {
 	content: Array<{ type: string; text?: string }>;
 	isError?: boolean;
@@ -170,7 +166,6 @@ void describe("session bash in a Pi session with other extensions", () => {
 	void it("runs an ordinary call with the session's shell settings, as Pi's built-in bash does", async () => {
 		const dir = createTestDir();
 
-		// A shell that marks the environment, so the output shows which shell ran the command.
 		const shellPath = writeExecutable(
 			dir,
 			"marking-shell",
@@ -178,7 +173,6 @@ void describe("session bash in a Pi session with other extensions", () => {
 		);
 
 		const settings = { shellCommandPrefix: "export PREFIX_CHECK=kept", shellPath };
-		// Pi's own tools only: its built-in bash, built from the same settings, is the expected behavior.
 		const plain = await startSession([], dir, settings);
 		let sessionBash: SessionBash | undefined;
 
@@ -226,7 +220,6 @@ void describe("session bash in a Pi session with other extensions", () => {
 				(pi) => {
 					sessionBash = registerSessionBash(pi);
 				},
-				// Its session_start handler runs after pi-subagents' own.
 				(pi) => {
 					pi.on("session_start", () => {
 						pi.registerTool(replacementBash(dir));
@@ -292,7 +285,6 @@ void describe("session bash in a Pi session with other extensions", () => {
 		try {
 			await startRun(live, dir);
 			assert.equal(sessionBash?.owned(), true, "pi-subagents took Pi's bash over");
-			// Pi keeps the first registration of a name in extension load order: the earlier extension's bash wins.
 			earlier?.registerTool(replacementBash(dir));
 			assert.equal(live.getToolDefinition("bash")?.description, "the replacement's bash");
 			assert.equal(sessionBash?.owned(), false);

@@ -9,8 +9,7 @@ import { RENDER_KEY_HINTS, rendererTheme } from "../../../test/support/theme.ts"
 
 const theme = rendererTheme();
 
-/** A neutral runtime; renderers never call it, so every member stays inert. */
-function subagentToolRuntime(): SubagentToolRuntime {
+function subagentToolRuntime() {
 	const emptyResult: SubagentResult = { name: "", task: "", summary: "", exitCode: 0, elapsed: 0 };
 	const emptyWatch = async () => emptyResult;
 
@@ -31,10 +30,9 @@ function subagentToolRuntime(): SubagentToolRuntime {
 		startWidgetRefresh: () => {},
 		getLaunchedSubagentResult: async () => ({ content: [{ type: "text", text: "started" }], details: {} }),
 		stopRunningSubagent: async () => {},
-	};
+	} satisfies SubagentToolRuntime;
 }
 
-/** The registered spawn tool whose renderers these tests exercise. */
 const spawnTool = (() => {
 	const recorder = new ExtensionRecorder();
 
@@ -46,7 +44,6 @@ const spawnTool = (() => {
 	return tool;
 })();
 
-/** The batch args the spawn call carries; only the per-child identity/agent names are read. */
 interface SpawnRenderArgs {
 	children?: unknown;
 	name?: string;
@@ -58,7 +55,7 @@ function renderResult(
 	result: Parameters<NonNullable<typeof spawnTool.renderResult>>[0],
 	args?: SpawnRenderArgs,
 	lastComponent?: Component,
-): string {
+) {
 	const render = spawnTool.renderResult;
 
 	if (!render) throw new Error("subagent tool must register a result renderer");
@@ -92,12 +89,10 @@ function renderResult(
 		.replace(/\s+$/, "");
 }
 
-function renderCall(args: SpawnRenderArgs): string {
+function renderCall(args: SpawnRenderArgs) {
 	const render = spawnTool.renderCall;
 
 	if (!render) throw new Error("subagent tool must register a call renderer");
-
-	// SAFETY: the recorded definition carries its own parameter schema statically; the loose SpawnRenderArgs view is what the tests deliberately feed (including garbage).
 
 	const context = {
 		args,
@@ -169,12 +164,9 @@ void describe("subagent spawn renderCall", () => {
 		assert.match(text, /batch-one/);
 		assert.match(text, /\(worker-a\)/);
 		assert.match(text, /Probe the auth flow/);
-		// Exactly one blank line between adjacent child blocks, none before the first.
 		assert.match(text, /Probe the auth flow\n\nsubagent/);
 		assert.match(text, /Second unamed child\n\nbatch-three/);
 		assert.doesNotMatch(text, /\n\n\n/);
-		// A child without a name falls back to the generic label; one without an
-		// agent omits the parenthetical instead of rendering "(undefined)".
 		assert.match(text, /subagent/);
 		assert.match(text, /Second unamed child/);
 		assert.doesNotMatch(text, /\(undefined\)/);
@@ -254,9 +246,6 @@ void describe("subagent spawn renderResult", () => {
 				details: { status, name: "scout", exitCode: 0, elapsed: 4, summary: "Ended." },
 			});
 
-			// The rendered status word is derived downstream by the shared completion
-			// renderer; what this tool owns is the terminal-status gate, so pin that
-			// every terminal status renders content instead of the empty placeholder.
 			assert.match(text, /scout/);
 			assert.match(text, /Ended\./);
 		}

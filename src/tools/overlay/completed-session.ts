@@ -14,7 +14,6 @@ import type { DetailSection } from "./render-types.ts";
 export interface CompletedSessionStats {
 	messages: number;
 	toolUses: number;
-	/** Snapshot of the final assistant message's usage total — the context footprint, not a cumulative sum. */
 	contextTokens: number;
 	inputTokens: number;
 	outputTokens: number;
@@ -22,35 +21,30 @@ export interface CompletedSessionStats {
 	provider?: string;
 }
 
-/** Sum the usage parts that are present, treating missing parts as zero. */
-function sumUsageParts(usage: SessionUsage): number {
+function sumUsageParts(usage: SessionUsage) {
 	return [usage.input, usage.output, usage.cacheRead, usage.cacheWrite].reduce<number>(
 		(sum, part) => sum + (part ?? 0),
 		0,
 	);
 }
 
-function usageTotal(usage: SessionUsage): number {
+function usageTotal(usage: SessionUsage) {
 	return usage.totalTokens ?? sumUsageParts(usage);
 }
 
-function getSessionMessage(entry: SessionEntryLike): SessionMessageLike | undefined {
+function getSessionMessage(entry: SessionEntryLike) {
 	return entry.type === "message" ? entry.message : undefined;
 }
 
-/** The latest assistant turn's usage snapshot plus its cumulative input/output additions. */
-function collectUsageStats(message: SessionMessageLike, acc: CompletedSessionStats): void {
+function collectUsageStats(message: SessionMessageLike, acc: CompletedSessionStats) {
 	if (!message.usage) return;
 
-	// Snapshot, not sum: the latest assistant turn reflects the context
-	// footprint. Cumulative input/output are tracked separately below.
 	acc.contextTokens = usageTotal(message.usage);
 	acc.inputTokens += message.usage.input ?? 0;
 	acc.outputTokens += message.usage.output ?? 0;
 }
 
-/** Fold one assistant message into the running totals. */
-function collectAssistantMessageStats(message: SessionMessageLike, acc: CompletedSessionStats): void {
+function collectAssistantMessageStats(message: SessionMessageLike, acc: CompletedSessionStats) {
 	if (message.model) acc.model = message.model;
 
 	if (message.provider) acc.provider = message.provider;
@@ -64,7 +58,7 @@ function collectAssistantMessageStats(message: SessionMessageLike, acc: Complete
 	}
 }
 
-export function readCompletedSessionStats(sessionFile?: string): CompletedSessionStats | undefined {
+export function readCompletedSessionStats(sessionFile?: string) {
 	if (!sessionFile) return undefined;
 
 	try {
@@ -72,8 +66,6 @@ export function readCompletedSessionStats(sessionFile?: string): CompletedSessio
 
 		const entries = getEntries(sessionFile);
 
-		// Skip inherited parent history in forked child sessions; count only
-		// entries after this subagent's launch marker.
 		const startIndex = getSubagentActivityStartIndex(entries);
 
 		for (let i = startIndex; i < entries.length; i++) {
@@ -99,7 +91,7 @@ export function readCompletedSessionStats(sessionFile?: string): CompletedSessio
 	}
 }
 
-export function compactStats(stats?: CompletedSessionStats, fallbackOutputTokens?: number): string[] {
+export function compactStats(stats?: CompletedSessionStats, fallbackOutputTokens?: number) {
 	if (!stats) return fallbackOutputTokens ? [`${compactCount(fallbackOutputTokens)} output`] : [];
 	const result: string[] = [];
 
@@ -113,7 +105,6 @@ export function compactStats(stats?: CompletedSessionStats, fallbackOutputTokens
 	return result;
 }
 
-/** The args one completed run contributes to its Execution section. */
 export interface CompletedRuntimeArgs {
 	status: "completed" | "cancelled" | "failed";
 	elapsed?: number;
@@ -123,13 +114,12 @@ export interface CompletedRuntimeArgs {
 	stats?: CompletedSessionStats;
 }
 
-function completedOutputTokensValue(args: CompletedRuntimeArgs): string | undefined {
+function completedOutputTokensValue(args: CompletedRuntimeArgs) {
 	if (args.stats?.outputTokens) return compactCount(args.stats.outputTokens);
 
 	return args.outputTokens ? compactCount(args.outputTokens) : undefined;
 }
 
-/** Execution rows in their fixed display order; each row drops itself when its value is absent. */
 const COMPLETED_RUNTIME_SOURCES: Array<{ label: string; value: (args: CompletedRuntimeArgs) => string | undefined }> = [
 	{ label: "status", value: (args) => args.status },
 	{ label: "elapsed", value: (args) => (args.elapsed != null ? `${args.elapsed}s` : undefined) },
@@ -148,7 +138,7 @@ const COMPLETED_RUNTIME_SOURCES: Array<{ label: string; value: (args: CompletedR
 	{ label: "session", value: (args) => args.sessionFile || undefined },
 ];
 
-export function completedRuntimeSection(args: CompletedRuntimeArgs): DetailSection {
+export function completedRuntimeSection(args: CompletedRuntimeArgs) {
 	const fields: Array<{ label: string; value: string }> = [];
 
 	for (const source of COMPLETED_RUNTIME_SOURCES) {
@@ -157,7 +147,7 @@ export function completedRuntimeSection(args: CompletedRuntimeArgs): DetailSecti
 		if (value !== undefined) fields.push({ label: source.label, value });
 	}
 
-	return { title: "Execution", fields };
+	return { title: "Execution", fields } satisfies DetailSection;
 }
 
 export interface RecoveredResultDetails {
@@ -171,17 +161,13 @@ export interface RecoveredResultDetails {
 	errorMessage?: string;
 }
 
-function getEntryDetails(entry: JsonObject): JsonObject | undefined {
+function getEntryDetails(entry: JsonObject) {
 	if (isJsonObject(entry.details)) return entry.details;
 
 	return isJsonObject(entry.message) && isJsonObject(entry.message.details) ? entry.message.details : undefined;
 }
 
-/** Trust an explicit valid status; otherwise read the exit code, where 0 means the child finished cleanly. */
-function normalizeRecoveredStatus(
-	rawStatus: string | undefined,
-	exitCode: JsonValue | undefined,
-): "completed" | "cancelled" | "failed" {
+function normalizeRecoveredStatus(rawStatus: string | undefined, exitCode: JsonValue | undefined) {
 	return rawStatus === "completed" || rawStatus === "cancelled" || rawStatus === "failed"
 		? rawStatus
 		: exitCode === 0
@@ -189,7 +175,7 @@ function normalizeRecoveredStatus(
 			: "failed";
 }
 
-export function recoverResultDetails(entry: JsonObject): RecoveredResultDetails | undefined {
+export function recoverResultDetails(entry: JsonObject) {
 	if (entry.type !== "custom_message" || entry.customType !== "subagent_result") return undefined;
 	const details = getEntryDetails(entry);
 
@@ -209,10 +195,10 @@ export function recoverResultDetails(entry: JsonObject): RecoveredResultDetails 
 		elapsed: readJsonNumber(details.elapsed),
 		sessionFile: readJsonString(details.sessionFile),
 		errorMessage: readJsonString(details.errorMessage),
-	};
+	} satisfies RecoveredResultDetails;
 }
 
-export function recoverSummary(entry: JsonObject): string {
+export function recoverSummary(entry: JsonObject) {
 	const content = readJsonString(entry.content) ?? "";
 	const [, afterHeader = content] = content.split(/\n\n/, 2);
 

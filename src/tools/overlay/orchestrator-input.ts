@@ -9,12 +9,9 @@ import {
 } from "./orchestrator-view.ts";
 import type { OverlayState } from "./render-types.ts";
 
-/** The result shape the controller's setMode and saveGlobalDefault return. */
 type OrchestratorOperationResult = ReturnType<OrchestratorController["setMode"]>;
 
-/** What the orchestrator tab needs from the overlay controller that owns it. */
 export interface OrchestratorInputHost {
-	/** The controller's live state object; handlers mutate it in place. */
 	readonly state: OverlayState;
 	readonly ctx: ExtensionContext;
 	readonly orchestrator: OrchestratorController | undefined;
@@ -32,7 +29,7 @@ export function getOrchestratorSnapshot(host: OrchestratorInputHost) {
 function keepSelectionVisible(
 	host: OrchestratorInputHost,
 	snapshot: NonNullable<ReturnType<typeof getOrchestratorSnapshot>>,
-): void {
+) {
 	const columns = host.columns();
 	host.state.orchestrator.scroll = keepOrchestratorSelectionVisible(
 		snapshot,
@@ -44,7 +41,7 @@ function keepSelectionVisible(
 	);
 }
 
-export function handleOrchestratorInput(host: OrchestratorInputHost, data: string): void {
+export function handleOrchestratorInput(host: OrchestratorInputHost, data: string) {
 	if (matchesKey(data, Key.escape)) {
 		host.close();
 
@@ -78,14 +75,11 @@ export function handleOrchestratorInput(host: OrchestratorInputHost, data: strin
 	if (matchesKey(data, Key.enter)) activateOrchestratorAction(host);
 }
 
-/** What a key press asks the fresh-session confirmation to do; undefined keys are ignored. */
-type FreshConfirmKeyAction = "cancel" | "focus-no" | "focus-yes" | "submit";
-
-function isFreshConfirmCancelKey(data: string): boolean {
+function isFreshConfirmCancelKey(data: string) {
 	return matchesKey(data, Key.escape) || matchesKey(data, "n");
 }
 
-function freshConfirmKeyAction(data: string): FreshConfirmKeyAction | undefined {
+function freshConfirmKeyAction(data: string) {
 	if (isFreshConfirmCancelKey(data)) return "cancel";
 
 	if (matchesKey(data, Key.left) || matchesKey(data, Key.up)) return "focus-no";
@@ -97,8 +91,7 @@ function freshConfirmKeyAction(data: string): FreshConfirmKeyAction | undefined 
 	return "submit";
 }
 
-/** Re-check guards at submit time, then hand the session replacement to the host. */
-function confirmFreshOrchestratorSession(host: OrchestratorInputHost, targetMode: boolean): void {
+function confirmFreshOrchestratorSession(host: OrchestratorInputHost, targetMode: boolean) {
 	const snapshot = getOrchestratorSnapshot(host);
 
 	if (!snapshot) {
@@ -118,14 +111,12 @@ function confirmFreshOrchestratorSession(host: OrchestratorInputHost, targetMode
 	host.finishWithFreshSession(targetMode);
 }
 
-export function handleOrchestratorConfirmInput(host: OrchestratorInputHost, data: string): void {
+export function handleOrchestratorConfirmInput(host: OrchestratorInputHost, data: string) {
 	if (host.state.view.kind !== "orchestrator-confirm") return;
 
 	const action = freshConfirmKeyAction(data);
 
 	if (action === "submit") {
-		// Enter submits only once " Start " is focused; before that it cancels
-		// back to the list, matching the explicit Cancel default.
 		if (!host.state.view.confirmed) {
 			host.state.view = { kind: "list" };
 
@@ -152,7 +143,7 @@ export function handleOrchestratorConfirmInput(host: OrchestratorInputHost, data
 	if (action === "cancel") host.state.view = { kind: "list" };
 }
 
-function moveOrchestratorSelection(host: OrchestratorInputHost, direction: -1 | 1): void {
+function moveOrchestratorSelection(host: OrchestratorInputHost, direction: -1 | 1) {
 	const snapshot = getOrchestratorSnapshot(host);
 
 	if (!snapshot) return;
@@ -164,26 +155,24 @@ function moveOrchestratorSelection(host: OrchestratorInputHost, direction: -1 | 
 	keepSelectionVisible(host, snapshot);
 }
 
-/** The controller call the activated action asks for, or undefined with no controller. */
 function orchestratorActionResult(
 	host: OrchestratorInputHost,
 	controller: OrchestratorController,
 	snapshot: OrchestratorSnapshot,
 	action: OrchestratorAction,
-): ReturnType<OrchestratorController["setMode"]> {
+) {
 	return action.id === "session-toggle"
 		? controller.setMode(action.targetMode === true, host.ctx)
 		: controller.saveGlobalDefault(!snapshot.savedGlobalDefault, host.ctx);
 }
 
-/** Why an action failed, or undefined when it succeeded. */
-function orchestratorActionError(result: OrchestratorOperationResult): string | undefined {
+function orchestratorActionError(result: OrchestratorOperationResult) {
 	if (result.ok) return undefined;
 
 	return result.error ?? getOrchestratorGuardMessage(result.snapshot) ?? "The orchestrator setting was not changed.";
 }
 
-function activateOrchestratorAction(host: OrchestratorInputHost): void {
+function activateOrchestratorAction(host: OrchestratorInputHost) {
 	const controller = host.orchestrator;
 	const snapshot = getOrchestratorSnapshot(host);
 

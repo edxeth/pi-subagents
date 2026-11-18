@@ -202,7 +202,6 @@ void describe("agent launch configuration", () => {
 		assert.equal(isInitialPromptInvocationForTest(["node", "pi"]), false);
 		const tui = { hasUI: true, mode: "tui" };
 		const print = { hasUI: false, mode: "print" };
-		// A print-mode parent keeps its turn open for its children (ticket 15), unless the durable turn is off.
 		assert.equal(isHeadlessLaunchSession(print, printArgv), false);
 		assert.equal(isHeadlessLaunchSession(tui, startupPromptArgv), false);
 		assert.equal(isHeadlessLaunchSession({ hasUI: false, mode: "tui" }, startupPromptArgv), true);
@@ -649,7 +648,6 @@ void describe("agent launch configuration", () => {
 		const defs = loadAgentDefaultsForTest("tester");
 		assert.equal(defs?.flags, "--plan --foo bar");
 
-		// Clean up
 		process.env.PI_CODING_AGENT_DIR = "/tmp";
 	});
 
@@ -756,8 +754,6 @@ void describe("agent launch configuration", () => {
 			blocking: undefined,
 			async: undefined,
 		});
-		// Persisted metadata wins over an explicit resume mode argument; an
-		// explicit mode is only consulted when metadata cannot be inferred.
 		assert.deepEqual(resolveResumeLaunchMetadataForTest(child, "interactive"), {
 			mode: "background",
 			modeSource: "metadata",
@@ -800,8 +796,6 @@ void describe("agent launch configuration", () => {
 			blocking: undefined,
 			async: false,
 		});
-		// The regression: an explicit background mode must not flip an interactive
-		// child to background when persisted metadata is present.
 		assert.deepEqual(resolveResumeLaunchMetadataForTest(child, "background"), {
 			mode: "interactive",
 			modeSource: "metadata",

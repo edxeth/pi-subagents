@@ -27,44 +27,9 @@ import type { AnswerWaitDeclaration } from "./answer-wait-declaration.ts";
 import { registerAnswerWaitTool } from "./answer-wait-tool.ts";
 import { installLateReceiptWatch } from "./late-receipt-watch.ts";
 
-/**
- * A subagent's half of tree messaging (ADR 0006; tickets 03, 04, 07 and 12),
- * in the child extension graph: its own record in the tree directory
- * (`tree-membership.ts`), the receiver of its own inbox, and
- * `subagent_message` to any member of its tree that both sides' rules allow:
- * its parent (the inbox in `PI_SUBAGENT_PARENT_INBOX`), its own children,
- * which the main extension in the same process publishes
- * (`message-family.ts`), and every other member the tree directory in
- * `PI_SUBAGENT_TREE_DIR` records. A question goes only to the parent
- * (`child-question.ts`; ticket 08); `outcome` records its "needs input"
- * outcome.
- *
- * The rules are the ones the child launched with (`PI_SUBAGENT_MESSAGE_TO`,
- * `PI_SUBAGENT_MESSAGE_FROM`); every member's launch-time rules are in its
- * record, so the tool checks both sides before it writes. A parent with no
- * record yet is known only by the agent its launch passed in
- * `PI_SUBAGENT_PARENT_AGENT`; its `message-from` is then checked by its intake
- * alone.
- *
- * The tool is not registered with `PI_SUBAGENT_DISABLE_MESSAGING=1` (which
- * also removes the receiver), with `message-to: none`, when `deny-tools`
- * removes it, in an `llm-as-a-verifier` attempt, in the timeout wrap-up run,
- * or when the child can reach nobody. It has no renderers, since they need
- * pi-tui, which this graph never loads: a child that also loads the main
- * extension gets them from its renderer resolver (`subagent-message-render.ts`).
- *
- * Waiting for an answer (ticket 14): a background child that can ask its
- * parent (`canAskParent`: its `message-to` reaches the parent and `deny-tools`
- * removes neither tool) also gets `subagent_wait_answer` (`answer-wait-tool.ts`);
- * an interactive auto-exit child ends its turn and stays open instead
- * (`answer-hold.ts`). The tool result of a live question
- * tells the model which way it waits.
- */
-
 const MS_PER_SECOND = 1000;
 
-/** How this child waits for the answer to a live question, as its tool result says it. */
-function waitHint(env: NodeJS.ProcessEnv, waitTool: boolean, deadlineMs: number): string {
+function waitHint(env: NodeJS.ProcessEnv, waitTool: boolean, deadlineMs: number) {
 	const deadline = `at the reply deadline (${Math.round(deadlineMs / MS_PER_SECOND)} s after you asked)`;
 
 	if (waitTool) {
@@ -85,22 +50,18 @@ export function installChildMessaging(
 	outcome: QuestionOutcome,
 	deadlineMs: number,
 	answerWait: AnswerWaitDeclaration,
-): void {
-	// Before the receiver: its intake reads the record this session start writes. The receiver reads the same directory.
+) {
 	const directory = installChildTreeMembership(pi, env);
 	const receiver = installMessageReceiver(pi, env);
 	const sessionFile = env.PI_SUBAGENT_SESSION;
 
 	if (env.PI_SUBAGENT_DISABLE_MESSAGING === "1" || !sessionFile || isVerifierAttemptSession(sessionFile)) return;
 
-	// ADR 0006, item 7: the wrap-up run only reports.
 	if (env[PI_SUBAGENT_TIMEOUT_WRAP_UP] === "1" || deniedTools.includes(SUBAGENT_MESSAGE_TOOL_NAME)) return;
 	const { messageTo, messageFrom } = readOwnMessageRules(env);
 
 	if (messageTo === "none") return;
-	// The launch, resume and wrap-up set it; empty only when the launching parent named no inbox.
 	const parentInbox = env.PI_SUBAGENT_PARENT_INBOX || undefined;
-	// A child that may not spawn has the spawning tools denied (`applySpawnEnvVars` in src/launch/prep.ts).
 	const spawns = !deniedTools.includes(SUBAGENT_TOOL_NAME);
 
 	if (!parentInbox && !spawns) return;
@@ -123,20 +84,17 @@ export function installChildMessaging(
 		messageFrom,
 	};
 
-	// A background child that can ask its parent waits in a tool call; an interactive child's pane stays open instead.
 	const waitTool =
 		!!parentInbox &&
 		!env.PI_SUBAGENT_SURFACE &&
 		canAskParent(messageTo, deniedTools, parentFactsFromAgent(launchedParentAgent(env)));
 
-	// The parent's member in the tree, not only the process that launched this child (`parent-presence.ts`).
 	const parentGone = launchedParentGone(env);
 
 	if (waitTool) {
 		registerAnswerWaitTool(pi, {
 			outcome,
 			deadlineMs,
-			// The receiver exists whenever the tool does: both need the session file and messaging on.
 			unreadWake: () => receiver?.unreadWake(),
 			parentGone,
 			reopenInbox: () => receiver?.reopenForWait(),
@@ -144,17 +102,17 @@ export function installChildMessaging(
 		});
 	}
 
-	// For every child that can ask, whether it waits in the tool, keeps working, or holds its pane open.
 	const lateReceipts = installLateReceiptWatch(pi, createLateReceiptCheck(outcome));
 	const parent = parentInbox ? { inbox: parentInbox, agent: launchedParentAgent(env) } : undefined;
 
-	const sources = (): TreeSources => ({
-		directory,
-		self,
-		parent,
-		children: spawns ? (messageFamily()?.children() ?? []) : [],
-		alive: isPidAlive,
-	});
+	const sources = () =>
+		({
+			directory,
+			self,
+			parent,
+			children: spawns ? (messageFamily()?.children() ?? []) : [],
+			alive: isPidAlive,
+		}) satisfies TreeSources;
 
 	const ledger = createSendLedger(() => directory, self.id);
 

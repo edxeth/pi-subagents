@@ -10,18 +10,14 @@ import {
 	sessionStartEvent,
 } from "../../../test/tools/extension-events.ts";
 
-// OSC 7501 program status (https://www.superlogical.com/rex/docs/build/program-status), as Pi's interactive mode
-// reports it: ESC ] 7501 ; state=<s>:app=pi[:msg=<base64 of one line>] ESC \. Titles are OSC 0: ESC ] 0 ; <t> BEL.
-
 const SESSION_NAME = "[worker] Background task";
 
-function status(state: string, message?: string): string {
+function status(state: string, message?: string) {
 	const msg = message === undefined ? "" : `:msg=${Buffer.from(message, "utf8").toString("base64")}`;
 
 	return `\x1b]7501;state=${state}:app=pi${msg}\x1b\\`;
 }
 
-/** A terminal that records what the reporter writes to it, with HC_TERMINAL_ID set as the test asks. */
 async function withTerminal(
 	isTTY: boolean,
 	terminal: string | undefined,
@@ -49,15 +45,14 @@ class RecordingTerminal {
 		this.isTTY = isTTY;
 	}
 
-	write(text: string): boolean {
+	write(text: string) {
 		this.written.push(text);
 
 		return true;
 	}
 }
 
-/** Reports are written in order once the status encoder has loaded. */
-function settle(): Promise<void> {
+function settle() {
 	return new Promise((resolve) => setTimeout(resolve, 50));
 }
 

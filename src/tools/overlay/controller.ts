@@ -92,7 +92,7 @@ export class SubagentsOverlayController implements Component {
 		}, 1000);
 	}
 
-	dispose(): void {
+	dispose() {
 		this.stopRefreshTimer();
 
 		if (this.finished) return;
@@ -100,18 +100,18 @@ export class SubagentsOverlayController implements Component {
 		this.done(null);
 	}
 
-	close(): void {
+	close() {
 		this.finish(null);
 	}
 
-	private finish(result: SubagentsOverlayResult): void {
+	private finish(result: SubagentsOverlayResult) {
 		if (this.finished) return;
 		this.finished = true;
 		this.stopRefreshTimer();
 		this.done(result);
 	}
 
-	handleInput(data: string): void {
+	handleInput(data: string) {
 		if (this.finished) return;
 
 		if (matchesKey(data, Key.alt("s"))) {
@@ -131,12 +131,7 @@ export class SubagentsOverlayController implements Component {
 		this.requestRender();
 	}
 
-	/**
-	 * Body of the orchestrator tab: the confirmation overlay when a fresh-session
-	 * confirm is armed and a snapshot exists, else the orchestrator panel itself.
-	 * With no snapshot there is nothing to render below the header.
-	 */
-	private renderOrchestratorTab(lines: string[], width: number, bodyHeight: number): void {
+	private renderOrchestratorTab(lines: string[], width: number, bodyHeight: number) {
 		const snapshot = getOrchestratorSnapshot(this.orchestratorHost);
 
 		if (snapshot && this.state.view.kind === "orchestrator-confirm") {
@@ -172,7 +167,7 @@ export class SubagentsOverlayController implements Component {
 		}
 	}
 
-	render(width: number): string[] {
+	render(width: number) {
 		const lines = renderHeader(this.state, this.visibleTabs(), this.theme, width);
 		const bodyHeight = this.bodyHeight(width);
 
@@ -205,11 +200,11 @@ export class SubagentsOverlayController implements Component {
 		return lines.map((line) => fitLine(line, width));
 	}
 
-	invalidate(): void {
+	invalidate() {
 		this.editor.invalidate();
 	}
 
-	private handleListInput(data: string): void {
+	private handleListInput(data: string) {
 		if (matchesKey(data, Key.escape)) {
 			this.close();
 
@@ -277,7 +272,7 @@ export class SubagentsOverlayController implements Component {
 		}
 	}
 
-	private handleDetailInput(data: string): void {
+	private handleDetailInput(data: string) {
 		if (this.state.view.kind !== "detail") return;
 
 		if (matchesKey(data, Key.escape)) {
@@ -309,7 +304,7 @@ export class SubagentsOverlayController implements Component {
 		}
 	}
 
-	private handleConfirmInput(data: string): void {
+	private handleConfirmInput(data: string) {
 		if (this.state.view.kind !== "confirm") return;
 
 		if (matchesKey(data, Key.escape) || matchesKey(data, "n")) {
@@ -342,7 +337,7 @@ export class SubagentsOverlayController implements Component {
 		});
 	}
 
-	private handleEditorInput(data: string): void {
+	private handleEditorInput(data: string) {
 		if (matchesKey(data, Key.escape)) {
 			this.state.view = { kind: "list" };
 
@@ -353,7 +348,7 @@ export class SubagentsOverlayController implements Component {
 		this.editor.handleInput(data);
 	}
 
-	private renderConfirmView(item: OverlayItem, confirmed: boolean, width: number): string[] {
+	private renderConfirmView(item: OverlayItem, confirmed: boolean, width: number) {
 		const selected = (text: string, active: boolean) =>
 			active ? this.theme.bg("selectedBg", ` ${text} `) : ` ${text} `;
 
@@ -365,7 +360,7 @@ export class SubagentsOverlayController implements Component {
 		].map((line) => fitLine(line, width));
 	}
 
-	private renderEditorView(item: OverlayItem, width: number): string[] {
+	private renderEditorView(item: OverlayItem, width: number) {
 		const innerWidth = Math.max(20, width - 4);
 		const editorLines = this.editor.render(innerWidth);
 
@@ -386,7 +381,7 @@ export class SubagentsOverlayController implements Component {
 		return lines.map((line) => fitLine(line, width));
 	}
 
-	private switchTab(direction: -1 | 1): void {
+	private switchTab(direction: -1 | 1) {
 		const tabs = this.visibleTabs();
 		const currentIndex = tabs.findIndex((tab) => tab.id === this.state.activeTab);
 		const nextIndex = currentIndex + direction;
@@ -409,12 +404,12 @@ export class SubagentsOverlayController implements Component {
 		);
 	}
 
-	private moveSelection(direction: -1 | 1): void {
+	private moveSelection(direction: -1 | 1) {
 		this.state.selectedIndex = Math.max(0, Math.min(this.state.items.length - 1, this.state.selectedIndex + direction));
 		this.keepSelectionVisible();
 	}
 
-	private refreshItems(): void {
+	private refreshItems() {
 		if (this.state.activeTab === "orchestrator") {
 			this.state.items = [];
 			this.state.loading = false;
@@ -449,8 +444,7 @@ export class SubagentsOverlayController implements Component {
 		void buildCompletedItems(overlayCtx).then((items) => this.applyCompletedItems(loadId, items));
 	}
 
-	/** Drops results of a load that a later refresh or a tab change has superseded. */
-	private applyCompletedItems(loadId: number, items: OverlayItem[]): void {
+	private applyCompletedItems(loadId: number, items: OverlayItem[]) {
 		if (loadId !== this.completedLoadId || this.state.activeTab !== "completed") return;
 		this.state.items = items;
 		this.state.loading = false;
@@ -458,12 +452,12 @@ export class SubagentsOverlayController implements Component {
 		this.requestRender();
 	}
 
-	private clampSelection(): void {
+	private clampSelection() {
 		this.state.selectedIndex = Math.max(0, Math.min(this.state.selectedIndex, this.state.items.length - 1));
 		this.keepSelectionVisible();
 	}
 
-	private keepSelectionVisible(): void {
+	private keepSelectionVisible() {
 		const height = this.bodyHeight();
 		const width = this.tui.terminal?.columns ?? 80;
 		let start = 0;
@@ -488,7 +482,7 @@ export class SubagentsOverlayController implements Component {
 		};
 	}
 
-	private bodyHeight(width = this.tui.terminal?.columns ?? 80): number {
+	private bodyHeight(width = this.tui.terminal?.columns ?? 80) {
 		const rows = this.tui.terminal?.rows;
 
 		if (!rows) return FALLBACK_BODY_HEIGHT;
@@ -497,11 +491,11 @@ export class SubagentsOverlayController implements Component {
 		return Math.max(1, Math.min(FALLBACK_BODY_HEIGHT, rows - 5 - footerHeight));
 	}
 
-	private selectedItem(): OverlayItem | undefined {
+	private selectedItem() {
 		return this.state.items[this.state.selectedIndex];
 	}
 
-	private submitResume(rawText: string): void {
+	private submitResume(rawText: string) {
 		if (!rawText.trim() || this.state.view.kind !== "editor") return;
 		const item = this.state.items[this.state.view.itemIndex];
 		this.state.view = { kind: "list" };
@@ -515,7 +509,7 @@ export class SubagentsOverlayController implements Component {
 		void this.doResume(item, item.sessionFile, rawText);
 	}
 
-	private async doResume(item: OverlayItem, sessionFile: string, message: string): Promise<void> {
+	private async doResume(item: OverlayItem, sessionFile: string, message: string) {
 		try {
 			const running = await resumeSubagentSession(
 				{
@@ -541,18 +535,18 @@ export class SubagentsOverlayController implements Component {
 		}
 	}
 
-	private requestRender(): void {
+	private requestRender() {
 		this.tui.requestRender();
 	}
 
-	private stopRefreshTimer(): void {
+	private stopRefreshTimer() {
 		if (!this.refreshTimer) return;
 		clearInterval(this.refreshTimer);
 		this.refreshTimer = null;
 	}
 }
 
-function createEditorTheme(theme: Theme): EditorTheme {
+function createEditorTheme(theme: Theme) {
 	return {
 		borderColor: (text) => theme.fg("accent", text),
 		selectList: {
@@ -562,5 +556,5 @@ function createEditorTheme(theme: Theme): EditorTheme {
 			selectedPrefix: (text) => theme.fg("accent", text),
 			selectedText: (text) => theme.fg("accent", text),
 		},
-	};
+	} satisfies EditorTheme;
 }

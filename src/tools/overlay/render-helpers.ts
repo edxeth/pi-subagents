@@ -1,15 +1,15 @@
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Theme } from "./render-types.ts";
 
-function padToWidth(text: string, width: number): string {
+function padToWidth(text: string, width: number) {
 	return `${text}${" ".repeat(Math.max(0, width - visibleWidth(text)))}`;
 }
 
-export function fitLine(text: string, width: number): string {
+export function fitLine(text: string, width: number) {
 	return padToWidth(truncateToWidth(text, width), width);
 }
 
-export function renderHighlightedLine(text: string, width: number, theme: Theme): string {
+export function renderHighlightedLine(text: string, width: number, theme: Theme) {
 	return theme.bg("selectedBg", fitLine(text, width));
 }
 
@@ -19,7 +19,7 @@ export function renderScrollbar(
 	totalLines: number,
 	scrollOffset: number,
 	theme: Theme,
-): string {
+) {
 	if (totalLines <= visibleHeight) return " ";
 	const thumbSize = Math.max(1, Math.floor((visibleHeight / totalLines) * visibleHeight));
 	const trackRange = Math.max(1, visibleHeight - thumbSize);
@@ -30,19 +30,19 @@ export function renderScrollbar(
 	return theme.fg(isThumb ? "accent" : "dim", isThumb ? "█" : "│");
 }
 
-export function formatElapsedSince(startTime: number): string {
+export function formatElapsedSince(startTime: number) {
 	const sec = (Date.now() - startTime) / 1000;
 
 	return formatElapsedSeconds(sec);
 }
 
-export function formatElapsedSeconds(sec: number): string {
+export function formatElapsedSeconds(sec: number) {
 	if (sec < 60) return `${sec.toFixed(1)}s`;
 
 	return `${Math.floor(sec / 60)}m${Math.floor(sec % 60)}s`;
 }
 
-export function compactCount(n: number): string {
+export function compactCount(n: number) {
 	if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
 
 	if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
@@ -50,7 +50,7 @@ export function compactCount(n: number): string {
 	return `${n}`;
 }
 
-export function firstLine(text: string, max = 60): string {
+export function firstLine(text: string, max = 60) {
 	const line =
 		text
 			.split("\n")
@@ -60,7 +60,7 @@ export function firstLine(text: string, max = 60): string {
 	return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
 
-export function wrapPlainText(text: string, width: number, maxLines = 2): string[] {
+export function wrapPlainText(text: string, width: number, maxLines = 2) {
 	const normalized = text.replace(/\s+/g, " ").trim();
 
 	if (!normalized) return [];
@@ -95,11 +95,11 @@ export function wrapPlainText(text: string, width: number, maxLines = 2): string
 	return lines;
 }
 
-function consumedAll(input: string, lines: string[]): boolean {
+function consumedAll(input: string, lines: string[]) {
 	return lines.join(" ").replace(/\s+/g, "") === input.replace(/\s+/g, "");
 }
 
-function splitLongToken(token: string, width: number): string[] {
+function splitLongToken(token: string, width: number) {
 	if (visibleWidth(token) <= width) return [token];
 	const parts: string[] = [];
 	let current = "";
@@ -118,7 +118,7 @@ function splitLongToken(token: string, width: number): string[] {
 	return parts;
 }
 
-function addEllipsis(text: string, width: number): string {
+function addEllipsis(text: string, width: number) {
 	if (width <= 1) return "…";
 
 	return `${truncateToWidth(text, width - 1)}…`;

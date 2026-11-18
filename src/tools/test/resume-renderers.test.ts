@@ -22,8 +22,7 @@ afterEach(() => {
 	dir = undefined;
 });
 
-/** A neutral resume runtime; renderers never call it, execute fixtures do. */
-function resumeToolRuntime(): ResumeToolRuntime {
+function resumeToolRuntime() {
 	const emptyResult = { name: "", task: "", summary: "", exitCode: 0, elapsed: 0 };
 	const emptyWatch = async () => emptyResult;
 
@@ -38,10 +37,9 @@ function resumeToolRuntime(): ResumeToolRuntime {
 		runningSubagents: new Map(),
 		wireSubagentSteerBack: () => {},
 		getLaunchedSubagentResult: async () => ({ content: [{ type: "text", text: "started" }], details: {} }),
-	};
+	} satisfies ResumeToolRuntime;
 }
 
-/** The resume args the renderers read from the call. */
 interface ResumeRenderArgs {
 	sessionFile: string;
 	name?: string;
@@ -49,7 +47,6 @@ interface ResumeRenderArgs {
 	task?: string;
 }
 
-/** A recorded tool definition whose renderers must exist for these tests. */
 const resumeTool = (() => {
 	const recorder = new ExtensionRecorder();
 
@@ -61,7 +58,7 @@ const resumeTool = (() => {
 	return tool;
 })();
 
-function renderCall(args: ResumeRenderArgs, lastComponent?: Text): Component {
+function renderCall(args: ResumeRenderArgs, lastComponent?: Text) {
 	const render = resumeTool.renderCall;
 
 	if (!render) throw new Error("subagent_resume must register a call renderer");
@@ -69,10 +66,7 @@ function renderCall(args: ResumeRenderArgs, lastComponent?: Text): Component {
 	return render(args, theme, renderContext(args, lastComponent));
 }
 
-function renderResult(
-	result: Parameters<NonNullable<typeof resumeTool.renderResult>>[0],
-	lastComponent?: Text,
-): Component {
+function renderResult(result: Parameters<NonNullable<typeof resumeTool.renderResult>>[0], lastComponent?: Text) {
 	const render = resumeTool.renderResult;
 
 	if (!render) throw new Error("subagent_resume must register a result renderer");
@@ -82,7 +76,6 @@ function renderResult(
 	return render(result, options, theme, renderContext({ sessionFile: "/tmp/child.jsonl" }, lastComponent));
 }
 
-/** A render context like the TUI hands tool renderers. */
 function renderContext(args: ResumeRenderArgs, lastComponent?: Text) {
 	return {
 		args,
@@ -103,8 +96,7 @@ function renderContext(args: ResumeRenderArgs, lastComponent?: Text) {
 	};
 }
 
-/** The plain text a rendered component shows, ANSI stripped and line padding removed. */
-function renderedText(component: Component): string {
+function renderedText(component: Component) {
 	return component
 		.render(400)
 		.map((line) => stripAnsi(line).replace(/\s+$/, ""))
@@ -112,8 +104,7 @@ function renderedText(component: Component): string {
 		.replace(/\s+$/, "");
 }
 
-/** A real session file plus persisted launch metadata the renderers may read. */
-async function sessionWithMetadata(name: string, agent: string): Promise<string> {
+async function sessionWithMetadata(name: string, agent: string) {
 	dir ??= createTestDir();
 	const sessionFile = join(dir, `child-${name}.jsonl`);
 

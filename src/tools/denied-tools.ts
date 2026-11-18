@@ -1,6 +1,6 @@
 import { SUBAGENT_DONE_TOOL_NAME } from "./tool-names.ts";
 
-export function getDeniedToolNames(autoExit: boolean, deniedEnv = process.env.PI_DENY_TOOLS ?? ""): string[] {
+export function getDeniedToolNames(autoExit: boolean, deniedEnv = process.env.PI_DENY_TOOLS ?? "") {
 	const denied = deniedEnv
 		.split(",")
 		.map((s) => s.trim())
@@ -13,7 +13,7 @@ export function getDeniedToolNames(autoExit: boolean, deniedEnv = process.env.PI
 	return denied;
 }
 
-export function filterToolNames(toolNames: string[], deniedTools: string[]): string[] {
+export function filterToolNames(toolNames: string[], deniedTools: string[]) {
 	const denied = new Set(deniedTools);
 	const seen = new Set<string>();
 
@@ -25,7 +25,7 @@ export function filterToolNames(toolNames: string[], deniedTools: string[]): str
 	});
 }
 
-export function shouldRegisterSubagentDone(autoExit: boolean, deniedTools: string[], isInteractive = false): boolean {
+export function shouldRegisterSubagentDone(autoExit: boolean, deniedTools: string[], isInteractive = false) {
 	if (deniedTools.includes(SUBAGENT_DONE_TOOL_NAME)) return false;
 
 	if (autoExit) return false;

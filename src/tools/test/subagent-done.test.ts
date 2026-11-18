@@ -34,20 +34,17 @@ import { rendererTheme } from "../../../test/support/theme.ts";
 import { stripAnsi } from "../../../test/tools/overlay-harness.ts";
 import { SUBAGENT_ROLE_NOTE } from "../child-system-prompt.ts";
 
-/** The real child extension loaded against a recorder. */
-function loadChild(): ExtensionRecorder {
+function loadChild() {
 	const recorder = new ExtensionRecorder();
 	subagentDoneExtension(recorder.api);
 
 	return recorder;
 }
 
-/** A tool-execution context for the child extension's tools. */
 function toolContextFixture(counter: { shutdowns: number }) {
 	return toolContext({ hasUI: false, cwd: process.cwd(), shutdown: () => counter.shutdowns++ });
 }
 
-/** A context whose `shutdown` calls the test can count. */
 function contextCountingShutdown(counter: { shutdowns: number }, ui?: Parameters<typeof recordingUi>[0]) {
 	return extensionContext({
 		ui: recordingUi(ui),
@@ -57,7 +54,7 @@ function contextCountingShutdown(counter: { shutdowns: number }, ui?: Parameters
 	});
 }
 
-function restoreEnv(overrides: Record<string, string | undefined>): void {
+function restoreEnv(overrides: Record<string, string | undefined>) {
 	for (const [key, value] of Object.entries(overrides)) {
 		if (value == null) delete process.env[key];
 		else process.env[key] = value;
@@ -232,8 +229,6 @@ void describe("subagent-done.ts", () => {
 				const ctx = contextCountingShutdown(counter);
 				recorder.emit(agentStartEvent(), ctx);
 				recorder.emit(inputEvent("followUp"), ctx);
-				// Simulate the real event sequence: after user input, a new agent_start
-				// fires before agent_end processes the follow-up turn.
 				recorder.emit(agentStartEvent(), ctx);
 				recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
 				recorder.emit({ type: "agent_settled", aborted: false }, ctx);
@@ -262,20 +257,15 @@ void describe("subagent-done.ts", () => {
 
 				const counter = { shutdowns: 0 };
 				const ctx = contextCountingShutdown(counter, { notify: () => {}, setStatus: () => {} });
-				// 1. Agent starts working
 				recorder.emit(agentStartEvent(), ctx);
 
-				// 2. User presses Escape — agent turn aborted
 				recorder.emit(agentEndEvent([assistantMessage("aborted")]), ctx);
 				assert.equal(counter.shutdowns, 0, "aborted turn should not shutdown");
 
-				// 3. User types a question
 				recorder.emit(inputEvent("steer"), ctx);
 
-				// 4. New turn starts to process the question
 				recorder.emit(agentStartEvent(), ctx);
 
-				// 5. Agent answers the question — should NOT auto-exit
 				recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
 				recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 				await sleep(0);
@@ -305,18 +295,13 @@ void describe("subagent-done.ts", () => {
 
 				const counter = { shutdowns: 0 };
 				const ctx = contextCountingShutdown(counter, { notify: () => {}, setStatus: () => {} });
-				// 1. Agent starts working on an interactive pane
 				recorder.emit(agentStartEvent(), ctx);
 
-				// 2. User presses Escape — agent turn aborted
 				recorder.emit(agentEndEvent([assistantMessage("aborted")]), ctx);
 				assert.equal(counter.shutdowns, 0, "aborted turn should not shutdown");
 
-				// 3. New autonomous turn starts (retry/nudge)
 				recorder.emit(agentStartEvent(), ctx);
 
-				// 4. Agent completes normally — should NOT auto-exit because
-				//    Escape permanently disabled auto-exit for interactive agents
 				recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
 				recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 				await sleep(0);
@@ -390,7 +375,6 @@ void describe("subagent-done.ts", () => {
 				const statuses: Array<{ key: string; text: string | undefined }> = [];
 				const notifications: string[] = [];
 
-				// Simulate user interaction that disables auto-exit
 				const counter = { shutdowns: 0 };
 
 				const ctx = contextCountingShutdown(counter, {
@@ -406,12 +390,10 @@ void describe("subagent-done.ts", () => {
 				recorder.emit(agentStartEvent(), ctx);
 				recorder.emit(inputEvent("steer"), ctx);
 
-				// Verify /auto-exit command was registered
 				const autoExitCommand = recorder.commands.get("auto-exit");
 				assert.ok(autoExitCommand, "/auto-exit command should be registered");
 				assert.equal(autoExitCommand.description, "Re-enable auto-exit after operator interaction");
 
-				// Run the command handler
 				await autoExitCommand.handler(
 					"",
 					commandContext({
@@ -426,15 +408,11 @@ void describe("subagent-done.ts", () => {
 					}),
 				);
 
-				// Status should be cleared
 				assert.equal(statuses.at(-1)?.key, "pi-subagent-auto-exit");
 				assert.equal(statuses.at(-1)?.text, undefined);
-				// Should notify that auto-exit is re-enabled
 				assert.ok(notifications.at(-1)?.includes("re-enabled"), "should notify re-enabled");
 
-				// Now simulate a new turn completing normally
 				recorder.emit(agentStartEvent(), ctx);
-				// A normal end is not a final verdict until Pi settles the run.
 				recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
 				assert.throws(() => readFileSync(`${sessionFile}.exit`, "utf8"));
 				recorder.emit({ type: "agent_settled", aborted: false }, ctx);
@@ -573,7 +551,6 @@ void describe("session_start subagent widget label", () => {
 
 			assert.ok(widget);
 
-			// The test registers a custom widget factory, never a bare string[].
 			const factory = widget.content;
 
 			if (!factory || Array.isArray(factory)) throw new Error("expected a custom widget factory");
@@ -628,7 +605,6 @@ void describe("session_start subagent widget label", () => {
 
 			assert.ok(widget);
 
-			// The test registers a custom widget factory, never a bare string[].
 			const factory = widget.content;
 
 			if (!factory || Array.isArray(factory)) throw new Error("expected a custom widget factory");

@@ -4,7 +4,6 @@ import { describe, it, mock } from "node:test";
 import "../../../test/support/index.ts";
 import { extensionContext, recordingUi } from "../../../test/support/extension-context.ts";
 import {
-	formatCountdown,
 	formatRecoveryExhaustedMessage,
 	MIN_PROVIDER_ERROR_RECOVERY_DELAY_MS,
 	PROVIDER_ERROR_RECOVERY_DELAYS_MS,
@@ -89,16 +88,6 @@ void describe("resolveProviderRecoveryDelaysMs", () => {
 	});
 });
 
-void describe("formatCountdown", () => {
-	void it("labels non-final windows as automatic retry", () => {
-		assert.equal(formatCountdown(1, 28, 3), "Provider error — automatic retry in 28s (1/3)");
-	});
-
-	void it("labels the last window as the final recovery attempt", () => {
-		assert.equal(formatCountdown(3, 5, 3), "Provider error — final recovery attempt in 5s (3/3)");
-	});
-});
-
 void describe("constructor guard", () => {
 	void it("rejects an empty delays list", () => {
 		assert.throws(
@@ -146,11 +135,9 @@ void describe("provider error recovery", () => {
 			mock.timers.tick(5);
 			h.error("second retryable provider error");
 
-			// The second error supersedes the first window: no nudge until 30 ms after it.
 			mock.timers.tick(29);
 			assert.deepEqual(h.sentMessages, []);
 
-			// Both errors count as the first failure, so its 30 ms window sends one nudge.
 			mock.timers.tick(1);
 			assert.deepEqual(h.sentMessages, ["continue"]);
 
@@ -311,10 +298,8 @@ void describe("recovery countdown", () => {
 			const h = createHarness();
 			h.error("boom");
 
-			// Initial paint lands immediately and labels it the first automatic retry.
 			assert.match(h.statusUpdates.at(-1)?.text ?? "", /automatic retry .*\(1\/3\)/);
 
-			// Window fires (30ms delay) -> nudge sent, status cleared.
 			mock.timers.tick(30);
 			assert.deepEqual(h.sentMessages, ["continue"]);
 			assert.deepEqual(h.statusUpdates.at(-1), {
@@ -334,7 +319,6 @@ void describe("recovery countdown", () => {
 			h.error("boom");
 			assert.ok(h.statusUpdates.some((u) => u.text));
 
-			// A run that completes successfully cancels recovery and clears the countdown.
 			h.controller.cancelPendingRecovery(true);
 			assert.deepEqual(h.statusUpdates.at(-1), {
 				key: "pi-subagent-recovery",
@@ -355,7 +339,6 @@ void describe("recovery countdown", () => {
 			h.error("two");
 			mock.timers.tick(60);
 			h.error("three");
-			// Third window is the kill: its countdown says "final recovery attempt".
 			assert.match(h.statusUpdates.at(-1)?.text ?? "", /final recovery attempt .*\(3\/3\)/);
 		} finally {
 			mock.timers.reset();

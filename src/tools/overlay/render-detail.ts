@@ -2,13 +2,7 @@ import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { fitLine, renderScrollbar, wrapPlainText } from "./render-helpers.ts";
 import type { DetailField, DetailSection, OverlayItem, Theme } from "./render-types.ts";
 
-export function renderDetail(
-	item: OverlayItem,
-	scroll: number,
-	theme: Theme,
-	width: number,
-	maxHeight: number,
-): string[] {
+export function renderDetail(item: OverlayItem, scroll: number, theme: Theme, width: number, maxHeight: number) {
 	const gutterWidth = 2;
 	const contentWidth = Math.max(20, width - gutterWidth);
 	const contentLines = buildDetailContent(item, theme, contentWidth);
@@ -24,7 +18,7 @@ export function renderDetail(
 	});
 }
 
-export function getMaxScroll(item: OverlayItem, width: number, maxHeight: number): number {
+export function getMaxScroll(item: OverlayItem, width: number, maxHeight: number) {
 	const plainTheme: Theme = {
 		fg: (_tone, text) => text,
 		bg: (_color, text) => text,
@@ -36,11 +30,11 @@ export function getMaxScroll(item: OverlayItem, width: number, maxHeight: number
 	return Math.max(0, contentLines.length - maxHeight);
 }
 
-function clampScroll(scroll: number, totalLines: number, visibleHeight: number): number {
+function clampScroll(scroll: number, totalLines: number, visibleHeight: number) {
 	return Math.max(0, Math.min(scroll, Math.max(0, totalLines - visibleHeight)));
 }
 
-function buildDetailContent(item: OverlayItem, theme: Theme, width: number): string[] {
+function buildDetailContent(item: OverlayItem, theme: Theme, width: number) {
 	const lines: string[] = [];
 	lines.push(` ${theme.fg("accent", "▸")} ${theme.bold(theme.fg("accent", item.name))}`);
 
@@ -63,7 +57,7 @@ function buildDetailContent(item: OverlayItem, theme: Theme, width: number): str
 	return lines;
 }
 
-function renderSection(section: DetailSection, theme: Theme, width: number): string[] {
+function renderSection(section: DetailSection, theme: Theme, width: number) {
 	const fields = section.fields.filter((field) => field.value || field.label);
 
 	if (fields.length === 0) return [];
@@ -85,7 +79,7 @@ function renderSection(section: DetailSection, theme: Theme, width: number): str
 	return lines;
 }
 
-function renderSectionTitle(title: string, theme: Theme, width: number): string {
+function renderSectionTitle(title: string, theme: Theme, width: number) {
 	const text = title
 		.replace(/^──\s*/, "")
 		.replace(/\s*──$/, "")
@@ -97,7 +91,7 @@ function renderSectionTitle(title: string, theme: Theme, width: number): string 
 	return theme.fg("accent", `${"─".repeat(side)}${label}${"─".repeat(side)}`);
 }
 
-function renderField(field: DetailField, labelWidth: number, valueWidth: number, theme: Theme): string[] {
+function renderField(field: DetailField, labelWidth: number, valueWidth: number, theme: Theme) {
 	if (!field.label) {
 		return wrapPlainText(field.value, labelWidth + valueWidth + 2, Number.MAX_SAFE_INTEGER).map(
 			(line) => `   ${theme.fg("muted", line)}`,

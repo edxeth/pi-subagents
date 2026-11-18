@@ -7,31 +7,24 @@ import { assert, describe, it } from "../../../test/support/index.ts";
 
 const NO_DENY: ReadonlySet<string> = new Set<string>();
 
-function implied(tools: string | undefined, ...denied: string[]): string[] {
+function implied(tools: string | undefined, ...denied: string[]) {
 	return getImpliedBuiltinExtensions(tools, new Set(denied));
 }
 
-function warnings(tools: string | undefined, ...denied: string[]): string[] {
+function warnings(tools: string | undefined, ...denied: string[]) {
 	return getBuiltinToolWarnings(tools, new Set(denied)).map((warning) => warning.message);
 }
 
-/** Warnings for a child whose effective extension selection is `extensions` (undefined: omitted or `all`). */
 function warningsWithExtensions(
 	extensions: readonly string[] | undefined,
 	tools: string | undefined,
 	...denied: string[]
-): string[] {
+) {
 	return getBuiltinToolWarnings(tools, new Set(denied), extensions).map((warning) => warning.message);
 }
 
 const NO_ENTRY_POINT = /selects neither "codemode" nor "tool_search"/;
 
-/*
- * Expected values come from Pi's CLI and MCP docs (`docs/cli.md` "--tools",
- * `docs/mcp.md`): built-in extensions provide `codemode`, `tool_search` and the
- * `mcp__<server>__<tool>` / resource tools, `*` in a `--tools` entry matches any
- * characters, and `+name`/`-name` lists change the default selection.
- */
 void describe("implied built-in extensions", () => {
 	void describe("allowlist form", () => {
 		void it("maps each built-in tool to its built-in extension spec", () => {
@@ -55,7 +48,6 @@ void describe("implied built-in extensions", () => {
 		void it("implies builtin:mcp for any mcp__ entry, pattern or name", () => {
 			assert.deepEqual(implied("mcp__*"), ["builtin:mcp"]);
 			assert.deepEqual(implied("read,mcp__chrome_devtools__*"), ["builtin:mcp"]);
-			// Hyphenated entries still opt into Pi's MCP filtering, so the opt-in rule sees them.
 			assert.deepEqual(implied("read,mcp__chrome-devtools__*"), ["builtin:mcp"]);
 		});
 
@@ -68,7 +60,6 @@ void describe("implied built-in extensions", () => {
 		void it("implies nothing for tools that need no built-in extension", () => {
 			assert.deepEqual(implied("read,bash,grep"), []);
 			assert.deepEqual(implied("read,subagent_message"), []);
-			// pi-mcp-adapter registers a tool named `mcp`; it is not an `mcp__` entry.
 			assert.deepEqual(implied("read,grep,mcp"), []);
 			assert.deepEqual(implied("read, ,codemodes"), []);
 		});
@@ -79,7 +70,6 @@ void describe("implied built-in extensions", () => {
 	});
 
 	void describe("patterns", () => {
-		// Only exact names add a built-in: the user asked for names, never for pattern matching.
 		void it("adds no built-in for a pattern, even one that matches codemode, tool_search, or an MCP resource tool", () => {
 			for (const tools of ["read,code*", "read,*mode", "read,c*d*e", "read,tool_*", "read,*_search", "read,*_mcp_*"]) {
 				assert.deepEqual(implied(tools), [], tools);
@@ -241,11 +231,6 @@ void describe("built-in tool warnings", () => {
 		assert.deepEqual(warnings("read,codemode,tool_search,mcp__*", "codemode"), []);
 	});
 
-	// Plan section 3, B3: the warning fires only when no entry *or pattern* selects
-	// `codemode` or `tool_search`, and B1 gives `*` Pi's meaning (any characters),
-	// so a bare `*` selects both. B1 refuses to load built-ins for a bare `*`, so
-	// that only holds while the extensions are default or `all` (README, "Implied
-	// built-in extensions"); the cases below cover narrowed extensions.
 	void it("does not warn about missing entry points when a bare * selects them under default extensions", () => {
 		assert.deepEqual(warnings("read,*,mcp__*"), []);
 		assert.deepEqual(warnings("read,**,mcp__*"), []);
@@ -270,7 +255,6 @@ void describe("built-in tool warnings", () => {
 			NO_ENTRY_POINT,
 		);
 
-		// The other provider still counts.
 		assert.deepEqual(
 			warningsWithExtensions(["builtin:mcp", "builtin:codemode", "builtin:tool-search"], "read,*,mcp__*", "codemode"),
 			[],
@@ -284,7 +268,6 @@ void describe("built-in tool warnings", () => {
 		}
 	});
 
-	// A pattern adds no built-in, so under narrowed extensions it provides no entry point (README, "MCP names and warnings").
 	void it("warns for a pattern such as code* or tool_* when narrowed extensions load no provider", () => {
 		for (const tools of ["read,code*,mcp__*", "read,tool_*,mcp__*", "read,*mode,mcp__*", "read,*_search,mcp__*"]) {
 			for (const extensions of [[], ["builtin:mcp"]]) {
@@ -303,7 +286,6 @@ void describe("built-in tool warnings", () => {
 		assert.deepEqual(warningsWithExtensions(["builtin:mcp", "builtin:codemode"], "read,code*,mcp__*"), []);
 		assert.deepEqual(warningsWithExtensions(["builtin:mcp", "builtin:tool-search"], "read,tool_*,mcp__*"), []);
 
-		// The built-in must be the one for the tool the pattern matches.
 		assert.match(
 			warningsWithExtensions(["builtin:mcp", "builtin:tool-search"], "read,code*,mcp__*")[0],
 			NO_ENTRY_POINT,
@@ -357,7 +339,6 @@ void describe("built-in tool warnings", () => {
 	});
 
 	void it("claims MCP filtering only for a plain allowlist, never for +name/-name entries", () => {
-		// Pi filters MCP tools only when an allowlist exists; a modifier list leaves other MCP tools alone (docs/cli.md).
 		const [plain] = warnings("read,codemode,mcp__a-b__*");
 		const [modifier] = warnings("+mcp__a-b__echo,-write");
 

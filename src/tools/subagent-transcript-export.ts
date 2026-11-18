@@ -11,16 +11,10 @@ import {
 } from "../runtime/transcript-export-lifetime.ts";
 import { readChildStateSidecar } from "../session/child-state-sidecar.ts";
 
-/**
- * The reading guide: a skill file shipped in the package (`pi.skills` in
- * package.json). Its frontmatter sets `disable-model-invocation: true`, so Pi
- * lists it in no system prompt; the transcript view hands out its path.
- */
 export const TRANSCRIPT_READING_GUIDE = fileURLToPath(
 	new URL("../../skills/pi-subagents-transcript-reading/SKILL.md", import.meta.url),
 );
 
-/** The session that asks for the export: exports are filed under its id and removed when it ends. */
 export interface TranscriptObserver {
 	cwd: string;
 	sessionId: string;
@@ -30,34 +24,20 @@ const HOUR_MS = 3_600_000;
 
 const MIB = 1024 * 1024;
 
-/** What the status tool shows for the transcript level, and what it depends on. */
 interface TranscriptView {
 	body: string;
 	fingerprint: string;
 }
 
-function formatSize(bytes: number): string {
+function formatSize(bytes: number) {
 	return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
 }
 
-/** MiB rounded up to a tenth, so a size just over a limit never reads as equal to it. */
-function formatMiBUp(bytes: number): string {
+function formatMiBUp(bytes: number) {
 	return `${(Math.ceil((bytes * 10) / MIB) / 10).toFixed(1)} MiB`;
 }
 
-/**
- * The transcript level of `subagent_status`: write a filtered export of the
- * child's session and return its path and the reading guide's path. A
- * `no-session` child writes no transcript, so it has none to export. An
- * export over the project's size bound is refused and leaves no file. The
- * fingerprint is the new file's path, so an export never reads as unchanged.
- * The export writer loads on first use: this module is on the startup path.
- */
-export async function transcriptView(
-	child: ObservedChild,
-	observer: TranscriptObserver,
-	now: number,
-): Promise<TranscriptView> {
+export async function transcriptView(child: ObservedChild, observer: TranscriptObserver, now: number) {
 	const label = `${child.name} [${child.id}]`;
 	const read = readChildStateSidecar(child.sessionFile);
 	const state = read.kind === "ok" ? read.state : undefined;
@@ -65,7 +45,7 @@ export async function transcriptView(
 	if (child.noSession || state?.transcript === false) {
 		const body = `${label} transcript: not available: this child runs with no-session and writes no transcript. Use detail "status".`;
 
-		return { body, fingerprint: "no-session" };
+		return { body, fingerprint: "no-session" } satisfies TranscriptView;
 	}
 
 	const { TOOL_RESULT_CAP_BYTES, writeTranscriptExport } = await import("../session/transcript-export.ts");
@@ -85,7 +65,7 @@ export async function transcriptView(
 	if (exported.kind === "missing") {
 		const body = `${label} transcript: no transcript yet: Pi writes the session file after the child's first reply.`;
 
-		return { body, fingerprint: "missing" };
+		return { body, fingerprint: "missing" } satisfies TranscriptView;
 	}
 
 	if (exported.kind === "too-large") {
@@ -93,7 +73,7 @@ export async function transcriptView(
 			`${label} transcript: not exported: the export would take ${formatMiBUp(exported.bytes)}, ` +
 			`over the ${exported.maxBytes / MIB} MiB limit on a project's transcript exports. Use detail "steps" instead.`;
 
-		return { body, fingerprint: `too-large:${exported.bytes}` };
+		return { body, fingerprint: `too-large:${exported.bytes}` } satisfies TranscriptView;
 	}
 
 	pruneTranscriptExports(getTranscriptExportsRoot(observer.cwd), now, { keep: path });
@@ -107,14 +87,10 @@ export async function transcriptView(
 		`The file is removed when this session ends, or after ${TRANSCRIPT_EXPORT_MAX_AGE_MS / HOUR_MS} hours.`,
 	].join("\n");
 
-	return { body, fingerprint: path };
+	return { body, fingerprint: path } satisfies TranscriptView;
 }
 
-/**
- * Remove this session's exports when it ends, and bound the rest of the
- * project's. A reload keeps them: the session goes on.
- */
-export function registerTranscriptExportCleanup(pi: ExtensionAPI): void {
+export function registerTranscriptExportCleanup(pi: ExtensionAPI) {
 	pi.on("session_shutdown", (event, ctx) => {
 		if (event.reason === "reload") return;
 

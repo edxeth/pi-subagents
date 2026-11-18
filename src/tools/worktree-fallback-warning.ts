@@ -1,13 +1,6 @@
 import type { RunningSubagent } from "../types.ts";
 
-/**
- * The tool-result warning for a child whose launch tried a child worktree and
- * runs in its source folder instead (README "When a launch gets a worktree"),
- * or undefined for any other child.
- */
-export function worktreeFallbackWarning(
-	running: Pick<RunningSubagent, "name" | "worktreeFallback">,
-): string | undefined {
+export function worktreeFallbackWarning(running: Pick<RunningSubagent, "name" | "worktreeFallback">) {
 	const fallback = running.worktreeFallback;
 
 	if (!fallback) return undefined;

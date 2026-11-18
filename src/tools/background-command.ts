@@ -26,51 +26,6 @@ import { startThroughReplacedBash } from "./replaced-bash-jobs.ts";
 import { registerSessionBash } from "./session-bash.ts";
 import { BACKGROUND_COMMAND_TOOL_NAME } from "./tool-names.ts";
 
-/**
- * `background_command` (ADR 0007): a parent runs a long shell command in the
- * background so its tool calls stay short. Pi delivers a steer only after the
- * whole tool batch returns (ADR 0006, "Delivery by receiver state"), so a
- * parent inside a long `bash` call cannot read a child's question until the
- * call returns; the child waits in `subagent_wait_answer` up to its reply
- * deadline. With the command in a job (`src/runtime/background-jobs.ts`),
- * the start call returns at once, the question is delivered at that boundary,
- * and the job's exit status and the end of its log arrive later as a message
- * through the route of a child's result (`parent-delivery.ts`): a steer that
- * starts a turn when the session is idle, kept across a /reload, and recorded
- * once after a stopped run when Escape cleared Pi's queues. A `pi -p` parent's
- * run stays open while a job runs (`durable-turn.ts`).
- *
- * Jobs end with the session: `stopBackgroundJobsAtSessionEnd`
- * (`background-jobs-session-end.ts`) runs from the extension's real-exit
- * shutdown path (`src/subagents.ts`), not on a /reload, and from a child's
- * forced exit after a "needs input" outcome (`question-outcome.ts`), and
- * sends no exit message for the jobs it stops. A crash of the session
- * stops nothing: each job's crash record (`background-job-records.ts`) lets
- * the sweep at the next session start find it. The agent list tells a
- * parent whose children can ask when to use the tool
- * (`src/agents/agent-list.ts`).
- *
- * The exit message names what the command left running in its process
- * group (its leftovers), and `stop` of an ended job stops them; the log is
- * cut at `LOG_SIZE_LIMIT_BYTES` (the message says so), and the end of a job
- * prunes the project's old job logs (`background-job-log-retention.ts`).
- *
- * A start runs as this session's bash call (ADR 0008, `session-bash.ts`): the session's tool_call handlers (a
- * permission gate) see it and may block it, a session without bash refuses it, and a bash another extension
- * replaced runs it itself (`replaced-bash-jobs.ts`, an adopted job with less process control). Its guidance names the
- * uses a job serves (ADR 0008): a long command while another agent can message the session or while the model does other
- * work, a command the model acts on while it runs, and a wake-up; bash and a wait otherwise. It is a hint that an explicit
- * request for a job overrides. A codemode script receives the start's structured result, never its text, so the
- * description carries the guidance and the start text repeats it for direct calls.
- *
- * Registered with the spawning tools and denied like any tool. Its exposure
- * is Pi's default: a codemode script may start a job too (no turn contract).
- * The orchestrator-mode allowlist leaves it out (a delegation-only parent runs
- * no commands), and the worktree guard checks its command as it checks
- * `bash`'s.
- */
-
-/** Lines of the log the exit message and a status without `tail` show. */
 const DEFAULT_TAIL_LINES = 20;
 
 const MAX_TAIL_LINES = 200;
@@ -104,18 +59,15 @@ const Params = Type.Object(
 	{ additionalProperties: false },
 );
 
-/** What a call's result details say, for a reader of the transcript (the live benchmark reads `action` and `id`). */
 interface BackgroundCommandDetails {
 	action: "start" | "status" | "stop";
 	id?: string;
 	pid?: number;
 	logPath?: string;
 	state?: JobState | "stopping";
-	/** The ids a status without an id lists. */
 	jobs?: string[];
 }
 
-/** What the exit message's details say (the live benchmark reads `exitCode`). */
 interface ExitDetails {
 	id: string;
 	state: JobState;
@@ -134,7 +86,6 @@ const JobStateSchema = Type.Union([
 	Type.Literal("stopping"),
 ]);
 
-/** The structured result codemode scripts receive; the model reads the text. */
 const OutputSchema = Type.Object({
 	action: Type.Union([Type.Literal("start"), Type.Literal("status"), Type.Literal("stop")]),
 	id: Type.Optional(Type.String()),
@@ -156,24 +107,19 @@ const OutputSchema = Type.Object({
 
 type StructuredResult = Static<typeof OutputSchema>;
 
-function textResult(
-	text: string,
-	details: BackgroundCommandDetails,
-	structured: StructuredResult,
-): AgentToolResult<BackgroundCommandDetails> {
-	return { content: [{ type: "text", text }], details, structuredContent: structured };
+function textResult(text: string, details: BackgroundCommandDetails, structured: StructuredResult) {
+	return {
+		content: [{ type: "text", text }],
+		details,
+		structuredContent: structured,
+	} satisfies AgentToolResult<BackgroundCommandDetails>;
 }
 
-function elapsedSeconds(job: BackgroundJob): number {
+function elapsedSeconds(job: BackgroundJob) {
 	return Math.round(((job.endedAt ?? Date.now()) - job.startedAt) / MS_PER_SECOND);
 }
 
-/** A job's structured state; absent facts stay absent. */
-function jobFacts(
-	action: StructuredResult["action"],
-	job: BackgroundJob,
-	extra: Partial<StructuredResult> = {},
-): StructuredResult {
+function jobFacts(action: StructuredResult["action"], job: BackgroundJob, extra: Partial<StructuredResult> = {}) {
 	const facts: StructuredResult = {
 		action,
 		id: job.id,
@@ -186,11 +132,10 @@ function jobFacts(
 
 	if (job.pid !== undefined) facts.pid = job.pid;
 
-	return { ...facts, ...extra };
+	return { ...facts, ...extra } satisfies StructuredResult;
 }
 
-/** What a start says to the model. */
-function startedText(job: BackgroundJob): string {
+function startedText(job: BackgroundJob) {
 	const process = job.pid === undefined ? "" : ` (pid ${job.pid})`;
 
 	return (
@@ -202,29 +147,25 @@ function startedText(job: BackgroundJob): string {
 	);
 }
 
-/** The job a background start's bash call spawned, once it has. */
 interface SpawnedJob {
 	job?: BackgroundJob;
 }
 
-/** The text blocks of a tool result. */
-function resultText(result: { content?: Array<{ type: string; text?: string }> }): string {
+function resultText(result: { content?: Array<{ type: string; text?: string }> }) {
 	return (result.content ?? [])
 		.filter((block) => block.type === "text")
 		.map((block) => block.text ?? "")
 		.join("\n");
 }
 
-function elapsed(job: BackgroundJob): string {
+function elapsed(job: BackgroundJob) {
 	return formatElapsed(((job.endedAt ?? Date.now()) - job.startedAt) / MS_PER_SECOND);
 }
 
-/** The job's state as the status and the exit message say it. */
-function stateText(job: BackgroundJob, timeoutSeconds: number | undefined): string {
+function stateText(job: BackgroundJob, timeoutSeconds: number | undefined) {
 	if (job.state === "running") return `running for ${elapsed(job)}`;
 
 	if (job.state === "exited") {
-		// A signal from outside (an OOM kill, a kill by hand): the shell left no exit code.
 		const how = job.exitCode === null ? `ended by ${job.signal}` : `ended: exit ${job.exitCode}`;
 
 		return `${how} after ${elapsed(job)}`;
@@ -233,7 +174,6 @@ function stateText(job: BackgroundJob, timeoutSeconds: number | undefined): stri
 	if (job.state === "stopped") return `stopped after ${elapsed(job)}`;
 
 	if (job.state === "timed-out") {
-		// A job of an evaluation before a /reload has no recorded limit here: its run time is the limit.
 		const limit = timeoutSeconds ?? Math.round(((job.endedAt ?? job.startedAt) - job.startedAt) / MS_PER_SECOND);
 
 		return `timed out after ${limit} s (its time limit)`;
@@ -242,14 +182,13 @@ function stateText(job: BackgroundJob, timeoutSeconds: number | undefined): stri
 	return `failed to start: ${job.error}`;
 }
 
-/** "cut 3 times at 64 MiB": the log lost its earlier output at the size limit. */
-function cutText(job: BackgroundJob): string {
+function cutText(job: BackgroundJob) {
 	if (job.logCuts === 0) return "";
 
 	return `; cut ${job.logCuts === 1 ? "once" : `${job.logCuts} times`} at ${formatBinaryBytes(LOG_SIZE_LIMIT_BYTES)}`;
 }
 
-function logExcerpt(job: BackgroundJob, lines: number): string {
+function logExcerpt(job: BackgroundJob, lines: number) {
 	const tail = readLogTail(job.logPath, lines);
 
 	if (tail.lines.length === 0) return `Log: ${job.logPath} (empty${cutText(job)})`;
@@ -258,12 +197,11 @@ function logExcerpt(job: BackgroundJob, lines: number): string {
 	return `Log: ${job.logPath} (${count}${tail.more ? "; the log has more" : ""}${cutText(job)}):\n${tail.lines.join("\n")}`;
 }
 
-function pidList(pids: number[]): string {
+function pidList(pids: number[]) {
 	return `${pids.length === 1 ? "pid" : "pids"} ${pids.join(", ")}`;
 }
 
-/** What an ended job left running in its group, and what to do about it; empty when nothing is known to run there. */
-function leftoversText(job: BackgroundJob): string {
+function leftoversText(job: BackgroundJob) {
 	if (job.leftovers === undefined) return "";
 
 	if (job.leftovers.kind === "unconfirmed") {
@@ -279,12 +217,7 @@ function leftoversText(job: BackgroundJob): string {
 	);
 }
 
-/**
- * Prune the project's old job logs at a job's end (`background-job-log-retention.ts`); the sweep at a session start is
- * the other time. The ending job's own log stays whatever its age: its tail is read right after. Returns what went
- * wrong, as a sentence for the exit message: housekeeping never breaks a job's end.
- */
-function pruneAtJobEnd(job: BackgroundJob): string {
+function pruneAtJobEnd(job: BackgroundJob) {
 	try {
 		const keep = protectedJobLogs(job.cwd);
 
@@ -297,36 +230,27 @@ function pruneAtJobEnd(job: BackgroundJob): string {
 	}
 }
 
-/**
- * This process, with its birth as `ps` sees it now: what a later session's sweep compares its listing with. Read at
- * every start, together with the job's own start, so a clock step after that moment shifts both the same way.
- */
-async function ownerBirth(): Promise<{ pid: number; startedAt: number } | { error: string }> {
+async function ownerBirth() {
 	try {
 		return { pid: process.pid, startedAt: await readProcessStart(process.pid) };
 	} catch (error) {
-		// One line: a failed `ps` names its command and ends with a line break.
 		const reason = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim();
 
 		return { error: `this process's start could not be read: ${reason}` };
 	}
 }
 
-/** This process's birth as an own job's crash record names it, or why it could not be read. */
 type OwnerBirth = Awaited<ReturnType<typeof ownerBirth>>;
 
-export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: (name: string) => boolean): void {
+export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: (name: string) => boolean) {
 	if (!shouldRegister(BACKGROUND_COMMAND_TOOL_NAME)) return;
 	const sink = parentMessageSink(pi);
-	// Pi's built-in bash, re-registered so that a start runs as this session's bash call (ADR 0008).
 	const sessionBash = registerSessionBash(pi);
 
 	installJobWidget(pi);
-	/** The time limits of the jobs this evaluation started, for their exit messages. */
 	const timeouts = new Map<string, number>();
 
-	function report(job: BackgroundJob): void {
-		// The session is ending: nobody reads the end of a job it stopped.
+	function report(job: BackgroundJob) {
 		if (job.stoppedBySessionEnd) return;
 
 		const text =
@@ -347,16 +271,12 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 
 	type Params = Static<typeof Params>;
 
-	/**
-	 * A job with this process's own process group, crash record and log cap: the bash call that started it ran here.
-	 * Undefined when the call was turned away because another extension's bash took effect: that bash runs it then.
-	 */
 	async function startAsOwnBashCall(
 		toolCallId: string,
 		request: { command: string; timeout?: number },
 		owner: OwnerBirth,
 		ctx: ExtensionToolContext,
-	): Promise<BackgroundJob | undefined> {
+	) {
 		const sessionId = ctx.sessionManager.getSessionId();
 		const { cwd } = ctx;
 		const recordsDir = jobRecordsDir(cwd);
@@ -398,8 +318,6 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 		let outcome: Awaited<ReturnType<ExtensionToolContext["executeTool"]>>;
 
 		try {
-			// The session's tool_call handlers (a permission gate) see this bash call first and may block it. The call
-			// keeps the caller's cancellation, so a start cancelled before its job exists starts nothing.
 			outcome = await ctx.executeTool("bash", { command: request.command });
 		} finally {
 			expectation.release();
@@ -415,21 +333,16 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 	async function start(toolCallId: string, params: Params, signal: AbortSignal | undefined, ctx: ExtensionToolContext) {
 		if (!params.command) throw new Error("Refused: action start needs a command.");
 
-		// The job outlives the call on purpose; a call stopped before the start starts nothing.
 		if (signal?.aborted) throw new Error("Not started: the call was stopped before the job started.");
 
-		// The job runs as this session's bash call: without a callable bash, no shell command runs.
 		if (!ctx.tools.some((tool) => tool.name === "bash")) {
 			throw new Error("Refused: this session has no bash tool, so background_command cannot run a shell command.");
 		}
 
 		const sessionId = ctx.sessionManager.getSessionId();
-		// This process's birth, for an own job's crash record: the sweep of a later session tells by it whether this
-		// process is gone, not by its pid alone. Read first, so no await of this start separates the check of the bash
-		// in effect from the bash call.
+		// WARNING: read the owner first: no later await may separate the check of the bash in effect from the bash call.
 		const owner = sessionBash.owned() ? await ownerBirth() : undefined;
 
-		// The lookup yielded: a call stopped meanwhile starts nothing either.
 		if (signal?.aborted) throw new Error("Not started: the call was stopped before the job started.");
 
 		const own =
@@ -437,7 +350,6 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 				? await startAsOwnBashCall(toolCallId, { command: params.command, timeout: params.timeout }, owner, ctx)
 				: undefined;
 
-		// A turned-away call runs again through the bash in effect; a call stopped meanwhile starts nothing.
 		if (own === undefined && signal?.aborted) {
 			throw new Error("Not started: the call was stopped before the job started.");
 		}
@@ -511,7 +423,6 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 
 				if (!job) throw new Error(`No job ${params.id} in this session.`);
 
-				// What the command left behind may have ended since the exit scan: look again.
 				if (job.leftovers !== undefined) await refreshLeftovers(job.id);
 				const lines = params.tail ?? DEFAULT_TAIL_LINES;
 
@@ -565,7 +476,6 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 			const stopping = { action: "stop" as const, id: job.id, state: "stopping" as const };
 			const facts = jobFacts("stop", job, { state: "stopping" });
 
-			// The command exited a moment ago and its group is being read: the stop reaches what it left behind, by identity.
 			if (job.exitCode !== undefined) {
 				return textResult(
 					`The command of job ${job.id} has already exited; what it left running in its process group is stopped once the group has been read, through the processes it names. Its exit message follows.`,
@@ -574,7 +484,6 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 				);
 			}
 
-			// A job that runs through another extension's bash has no process group here: its bash call is aborted.
 			if (job.pid === undefined) {
 				return textResult(
 					`Stopping job ${job.id}: its bash call is aborted. Its exit message follows.`,

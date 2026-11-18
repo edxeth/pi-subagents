@@ -94,7 +94,8 @@
 				"test/launch/**",
 				"test/agents/**",
 				"test/mux/**",
-				"test/session/**"
+				"test/session/**",
+				"src/tools/**"
 			],
 			"rules": {
 				"landmines-style/no-comments": [

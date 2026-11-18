@@ -8,26 +8,18 @@ export const PI_SUBAGENT_IDLE_TIMEOUT = "PI_SUBAGENT_IDLE_TIMEOUT";
 
 export const PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD = "PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD";
 
-/** Epoch ms the parent started this child's wall-clock budget. */
 export const PI_SUBAGENT_TIMEOUT_STARTED_AT = "PI_SUBAGENT_TIMEOUT_STARTED_AT";
 
-/** Internal flag for the parent-forced report-only continuation. */
 export const PI_SUBAGENT_TIMEOUT_WRAP_UP = "PI_SUBAGENT_TIMEOUT_WRAP_UP";
 
 const DEFAULT_TIMEOUT_WARN_THRESHOLD = 80;
 
-/** System prompt section that carries the child's time contract. */
 export const TIME_BUDGET_SECTION = "subagent_time_budget";
 
 const TIMEOUT_WRAP_UP_NOTICE =
 	"Time-limit wrap-up mode is active. The parent interrupted the previous operation. Do not start or retry tools; return the best final report now.";
 
-/**
- * Parse the opt-in percentage of a timeout budget reserved for the forced
- * report-only continuation. `true` takes the default 80%. Decimals round down.
- * Anything outside 1–99 turns the policy off, which is also the default.
- */
-export function parseTimeoutWarnThreshold(raw: string | undefined): number | null {
+export function parseTimeoutWarnThreshold(raw: string | undefined) {
 	if (!raw) return null;
 	const normalized = raw.trim().toLowerCase();
 
@@ -42,8 +34,7 @@ export function parseTimeoutWarnThreshold(raw: string | undefined): number | nul
 	return threshold >= 1 && threshold <= 99 ? threshold : null;
 }
 
-/** Read a budget the parent is enforcing. Only whole positive seconds count. */
-export function parseTimeoutSeconds(raw: string | undefined): number | null {
+export function parseTimeoutSeconds(raw: string | undefined) {
 	if (!raw) return null;
 	const trimmed = raw.trim();
 
@@ -53,15 +44,7 @@ export function parseTimeoutSeconds(raw: string | undefined): number | null {
 	return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : null;
 }
 
-/**
- * The warning the child reads.
- *
- * A child knows nothing about this extension. It never saw the agent file, it
- * cannot read the frontmatter, and words like "idle budget" mean nothing to
- * it. So the message states the limit, what counts against it, what happens at
- * the end, and what to do now — without naming anything outside the child.
- */
-export function formatTimeoutWarning(kind: SubagentTimeoutKind, budgetSeconds: number, spentSeconds: number): string {
+export function formatTimeoutWarning(kind: SubagentTimeoutKind, budgetSeconds: number, spentSeconds: number) {
 	const remaining = Math.max(0, budgetSeconds - spentSeconds);
 
 	const clockOrigin =
@@ -90,20 +73,19 @@ export function formatTimeoutWarning(kind: SubagentTimeoutKind, budgetSeconds: n
 	);
 }
 
-function parseStartedAt(raw: string | undefined): number | null {
+function parseStartedAt(raw: string | undefined) {
 	if (!raw) return null;
 	const value = Number(raw.trim());
 
 	return Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
-/** The clock contract every bounded child receives before its first model call. */
 function formatTimeoutLaunchInstruction(
 	timeoutSeconds: number | null,
 	idleTimeoutSeconds: number | null,
 	threshold: number,
 	startedAt: number,
-): string {
+) {
 	const started = new Date(startedAt).toISOString();
 	const limits: string[] = [];
 
@@ -133,8 +115,7 @@ function formatTimeoutLaunchInstruction(
 	].join(" ");
 }
 
-/** The time contract the parent injected at launch, or null when no budget applies to this child. */
-function readLaunchTimeoutContract(): string | null {
+function readLaunchTimeoutContract() {
 	const threshold = parseTimeoutWarnThreshold(process.env[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD]);
 
 	if (threshold === null) return null;
@@ -147,16 +128,7 @@ function readLaunchTimeoutContract(): string | null {
 	return formatTimeoutLaunchInstruction(timeoutSeconds, idleTimeoutSeconds, threshold, startedAt);
 }
 
-/**
- * Install the timeout contract inside the child Pi process.
- *
- * The parent owns both the warning-threshold interrupt and the hard kill. A
- * child timer cannot provide that guarantee: Pi queues steers until tools
- * finish, and synchronous child code can block the child's event loop. The
- * child therefore receives the clock contract before work starts, while the
- * parent performs the actual interrupt from another process.
- */
-export function installSubagentTimeoutReminders(pi: ExtensionAPI): void {
+export function installSubagentTimeoutReminders(pi: ExtensionAPI) {
 	const contract = readLaunchTimeoutContract();
 
 	if (contract === null) return;
@@ -165,9 +137,6 @@ export function installSubagentTimeoutReminders(pi: ExtensionAPI): void {
 	const instructions = wrapUpMode ? `${contract}\n\n${TIMEOUT_WRAP_UP_NOTICE}` : contract;
 
 	pi.on("before_agent_start", (event) => {
-		// A returned prompt would freeze the prompt for the run, so the sections
-		// that later extensions add (MCP servers, tool adapters) would never
-		// reach the model. Pi renders the time contract from its own section.
 		if (rendersFromPromptOptions(event)) {
 			event.systemPromptOptions.sections[TIME_BUDGET_SECTION] = instructions;
 

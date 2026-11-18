@@ -12,11 +12,6 @@ import {
 
 const BUILTIN_TOOL_NAMES = new Set(["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"]);
 
-/**
- * Names pi-subagents can validate at the parent boundary. Extension/custom tool
- * names cannot be validated here because the parent never loads the child's
- * extensions, so it cannot know which names they will register.
- */
 const KNOWN_TOOL_NAMES = new Set<string>([
 	...BUILTIN_TOOL_NAMES,
 	SUBAGENT_DONE_TOOL_NAME,
@@ -24,22 +19,15 @@ const KNOWN_TOOL_NAMES = new Set<string>([
 	SUBAGENT_WAIT_ANSWER_TOOL_NAME,
 ]);
 
-/**
- * Resolve the effective set of denied tool names from agent defaults.
- * `spawning` defaults to false; any truthy spawn list or `true` allows spawning tools.
- * `deny-tools` adds individual tool names on top.
- */
-export function resolveDenyTools(agentDefs: AgentDefaults | null): Set<string> {
+export function resolveDenyTools(agentDefs: AgentDefaults | null) {
 	const denied = new Set<string>();
 
 	if (!agentDefs) return denied;
 
-	// spawning defaults to false → deny all spawning tools unless explicitly enabled
 	if (!agentDefs.spawning) {
 		for (const t of SPAWNING_TOOL_NAMES) denied.add(t);
 	}
 
-	// deny-tools: explicit list
 	if (agentDefs.denyTools) {
 		for (const t of agentDefs.denyTools
 			.split(",")
@@ -52,25 +40,18 @@ export function resolveDenyTools(agentDefs: AgentDefaults | null): Set<string> {
 	return denied;
 }
 
-export function parseToolNames(tools: string): string[] {
+export function parseToolNames(tools: string) {
 	return tools
 		.split(",")
 		.map((tool) => tool.trim())
 		.filter(Boolean);
 }
 
-/** Whether a `tools:` entry adds (`+name`) or removes (`-name`) a tool from Pi's default selection. */
-function isToolModifier(entry: string): boolean {
+function isToolModifier(entry: string) {
 	return entry.startsWith("+") || entry.startsWith("-");
 }
 
-/**
- * Reject `tools:` values that Pi's `--tools` refuses, so the launch reports
- * them instead of the child exiting at startup. Pi accepts either an allowlist
- * of names and `*` patterns or a list of only `+name`/`-name` entries with
- * exact names; it rejects a list that mixes both forms.
- */
-export function getSubagentToolsError(tools?: string): string | null {
+export function getSubagentToolsError(tools?: string) {
 	if (!tools) return null;
 	const mode = normalizeToolMode(tools);
 
@@ -81,7 +62,7 @@ export function getSubagentToolsError(tools?: string): string | null {
 	return null;
 }
 
-function getMixedToolFormsError(tools: string): string | null {
+function getMixedToolFormsError(tools: string) {
 	if (!parseToolNames(tools).some(isToolModifier)) return null;
 
 	return (
@@ -90,7 +71,7 @@ function getMixedToolFormsError(tools: string): string | null {
 	);
 }
 
-function getModifierPatternError(tools: string): string | null {
+function getModifierPatternError(tools: string) {
 	const pattern = parseToolNames(tools).find((entry) => entry.includes("*"));
 
 	if (!pattern) return null;
@@ -98,15 +79,11 @@ function getModifierPatternError(tools: string): string | null {
 	return `Error: tools: entry ${JSON.stringify(pattern)} is a pattern; +name and -name entries take exact tool names.`;
 }
 
-/**
- * Damerau-Levenshtein transposition test: adjacent characters `a[i-2..i-1]` and
- * `b[j-2..j-1]` are swapped relative to each other, so the edit is one transposition.
- */
-function isAdjacentTransposition(aChars: string[], bChars: string[], i: number, j: number): boolean {
+function isAdjacentTransposition(aChars: string[], bChars: string[], i: number, j: number) {
 	return i > 1 && j > 1 && aChars[i - 1] === bChars[j - 2] && aChars[i - 2] === bChars[j - 1];
 }
 
-function damerauLevenshtein(a: string, b: string): number {
+function damerauLevenshtein(a: string, b: string) {
 	const aChars = Array.from(a);
 	const bChars = Array.from(b);
 	const aLen = aChars.length;
@@ -139,7 +116,7 @@ function damerauLevenshtein(a: string, b: string): number {
 	return previous[bLen];
 }
 
-function findLikelyBuiltinTypo(tool: string): string | null {
+function findLikelyBuiltinTypo(tool: string) {
 	let best: string | null = null;
 	let bestDistance = Number.POSITIVE_INFINITY;
 
@@ -161,19 +138,7 @@ export interface SubagentToolsWarning {
 	message: string;
 }
 
-/**
- * Detect likely built-in typos in `tools:` at the parent boundary. A name that
- * is not known and sits within Damerau-Levenshtein distance 1 of a built-in
- * (single-char insertion/deletion/substitution or a transposition) is flagged.
- *
- * This is a NON-BLOCKING hint only. Pi core silently drops unknown tool names,
- * and the parent never loads the child's extensions, so it cannot distinguish a
- * real typo from a legitimate custom tool that happens to be one edit from a
- * built-in (e.g. `hash` vs `bash`, `exit` vs `edit`). Blocking on fuzzy match
- * would reject valid custom tools, so callers must surface this as a warning,
- * never prevent the launch.
- */
-export function getSubagentToolsWarning(tools?: string): SubagentToolsWarning | null {
+export function getSubagentToolsWarning(tools?: string) {
 	if (!tools) return null;
 	const mode = normalizeToolMode(tools);
 
@@ -188,9 +153,7 @@ export function getSubagentToolsWarning(tools?: string): SubagentToolsWarning | 
 	return null;
 }
 
-function getEntryTypoWarning(entry: string): SubagentToolsWarning | null {
-	// A pattern matches tool names by design, so being one edit from a
-	// built-in (`read*`, `ls*`) is not a typo signal.
+function getEntryTypoWarning(entry: string) {
 	if (entry.includes("*")) return null;
 	const name = isToolModifier(entry) ? entry.slice(1) : entry;
 
@@ -206,20 +169,17 @@ function getEntryTypoWarning(entry: string): SubagentToolsWarning | null {
 			`Warning: tool ${JSON.stringify(name)} in tools: may be a typo of built-in "${suggestion}". ` +
 			`Pi silently drops unknown tool names, so if this is a typo the child runs without it. ` +
 			`If ${JSON.stringify(name)} is an intentional custom/extension tool, ignore this warning and make sure the extension that registers it is loaded.`,
-	};
+	} satisfies SubagentToolsWarning;
 }
 
-export function getBackgroundAutoExitWarning(
-	agentDefs: AgentDefaults | null,
-	usesBackgroundLaunch: boolean,
-): SubagentToolsWarning | null {
+export function getBackgroundAutoExitWarning(agentDefs: AgentDefaults | null, usesBackgroundLaunch: boolean) {
 	if (!usesBackgroundLaunch || agentDefs?.autoExit !== false) return null;
 
 	return {
 		name: "auto-exit",
 		suggestion: "true",
 		message: "Warning: background launches always use auto-exit: true; auto-exit: false is ignored.",
-	};
+	} satisfies SubagentToolsWarning;
 }
 
 export function applySynchronousLaunchPolicy(
@@ -227,7 +187,7 @@ export function applySynchronousLaunchPolicy(
 	agentDefs: AgentDefaults | null,
 	usesBackgroundLaunch: boolean,
 	forceSynchronousLaunch: boolean,
-): true | undefined {
+) {
 	if (forceSynchronousLaunch) {
 		params.async = false;
 		params.blocking = true;
@@ -237,13 +197,7 @@ export function applySynchronousLaunchPolicy(
 	return (usesBackgroundLaunch || forceSynchronousLaunch) && agentDefs?.autoExit !== true ? true : undefined;
 }
 
-/**
- * How a `tools:` value selects child tools: Pi's defaults (`default`, `all`),
- * no built-in tools (`none`), an allowlist that also filters which tools Pi
- * registers (`list`), or only `+name`/`-name` changes to Pi's default
- * selection (`modifiers`).
- */
-export function normalizeToolMode(tools?: string): "default" | "all" | "none" | "list" | "modifiers" {
+export function normalizeToolMode(tools?: string) {
 	if (!tools) return "default";
 	const normalized = tools.trim().toLowerCase();
 
@@ -255,32 +209,22 @@ export function normalizeToolMode(tools?: string): "default" | "all" | "none" | 
 	return entries.length > 0 && entries.every(isToolModifier) ? "modifiers" : "list";
 }
 
-function getChildProtocolToolNames(deniedTools: Set<string>, spawningAllowed: boolean): string[] {
+function getChildProtocolToolNames(deniedTools: Set<string>, spawningAllowed: boolean) {
 	const protocolTools = [];
 
 	if (!deniedTools.has(SUBAGENT_DONE_TOOL_NAME)) {
 		protocolTools.push(SUBAGENT_DONE_TOOL_NAME);
 	}
 
-	// Every child can message its parent, with or without `spawning` (ticket 04). The child extension decides
-	// whether it registers the tool (`message-to: none`, the off switch, a verifier attempt, the wrap-up run); Pi
-	// ignores an allowlist name nothing registers, so only `deny-tools` needs handling here.
 	if (!deniedTools.has(SUBAGENT_MESSAGE_TOOL_NAME)) protocolTools.push(SUBAGENT_MESSAGE_TOOL_NAME);
 
-	// Its companion in a background child (ticket 14), under the same rule.
 	if (!deniedTools.has(SUBAGENT_WAIT_ANSWER_TOOL_NAME)) protocolTools.push(SUBAGENT_WAIT_ANSWER_TOOL_NAME);
 
-	// `spawning:` is the switch that grants subagent tools; `tools:` narrows the
-	// child's work tools. A narrowed `tools:` list must not silently revoke a
-	// grant the agent file made, so the spawning tools ride along like the other
-	// pi-subagents tools and are removed only through `deny-tools`/spawn policy.
 	if (spawningAllowed) {
 		for (const spawningTool of SPAWNING_TOOL_NAMES) {
 			if (!deniedTools.has(spawningTool)) protocolTools.push(spawningTool);
 		}
 
-		// Observation of the child's own children, and the background command that keeps a parent's tool calls short
-		// for them (ADR 0007), register with the spawning tools.
 		if (!deniedTools.has(SUBAGENT_STATUS_TOOL_NAME)) protocolTools.push(SUBAGENT_STATUS_TOOL_NAME);
 
 		if (!deniedTools.has(BACKGROUND_COMMAND_TOOL_NAME)) protocolTools.push(BACKGROUND_COMMAND_TOOL_NAME);
@@ -289,11 +233,7 @@ function getChildProtocolToolNames(deniedTools: Set<string>, spawningAllowed: bo
 	return protocolTools;
 }
 
-export function getSubagentToolAllowlist(
-	tools?: string,
-	deniedTools = new Set<string>(),
-	spawningAllowed = false,
-): string[] {
+export function getSubagentToolAllowlist(tools?: string, deniedTools = new Set<string>(), spawningAllowed = false) {
 	if (normalizeToolMode(tools) !== "list" || !tools) return [];
 
 	const allowlist = parseToolNames(tools);
@@ -311,21 +251,13 @@ export function addToolModeDeniedNames(deniedTools: Set<string>, tools?: string)
 	return deniedTools;
 }
 
-export function getSubagentToolLaunchArgs(
-	tools?: string,
-	deniedTools = new Set<string>(),
-	spawningAllowed = false,
-): string[] {
+export function getSubagentToolLaunchArgs(tools?: string, deniedTools = new Set<string>(), spawningAllowed = false) {
 	const args: string[] = [];
 	const toolMode = normalizeToolMode(tools);
 
 	if (toolMode === "none") {
 		args.push("--no-builtin-tools");
 	} else if (toolMode === "modifiers") {
-		// Pi applies +name/-name entries to the child's default selection and,
-		// unlike an allowlist, keeps every extension tool registered and active,
-		// so the protocol tools need no entry here. Denied names still go
-		// through --exclude-tools below.
 		args.push("--tools", parseToolNames(tools ?? "").join(","));
 	} else if (toolMode === "list") {
 		const allowlist = getSubagentToolAllowlist(tools, deniedTools, spawningAllowed);

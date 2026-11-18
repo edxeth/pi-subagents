@@ -8,92 +8,45 @@ import { listProtectedRoots, pathForms } from "../worktree/paths.ts";
 import { writeChildIdentity } from "../worktree/record.ts";
 import { PI_SUBAGENTS_TOOL_NAMES } from "./tool-names.ts";
 
-/**
- * The child side of a child worktree: the prompt
- * note, the `tool_call` guard, and the child's process identity. Only a
- * worktree child loads this module, through the dynamic import in
- * `worktree-child-hooks.ts`, so other children never pay for its Git, `ps`,
- * and record imports.
- *
- * The guard is a guardrail, not a sandbox. It reads tool inputs as text
- * (src/worktree/guard.ts): paths built at runtime, relative paths, shell
- * variables, and programs that write on their own get through, and Git hooks
- * and filters run outside it. It keeps a child that follows a parent path from
- * its task or transcript out of the parent checkout; it does not contain a
- * child that tries to escape.
- */
-
-/**
- * How long one listing of the protected roots is used. A later check lists
- * the checkouts again, so a checkout added while the child runs (`git worktree
- * add` by the user or by another session) is protected within this time.
- * Child worktrees need no refresh: the worktree root that holds them is
- * protected as one folder. One listing is one `git worktree list` and a few
- * realpath calls, so the guard runs Git at most once per interval.
- */
 export const PROTECTED_ROOTS_REFRESH_MS = 30_000;
 
-/** `ls-tree` mode of a gitlink: in a child worktree, an empty folder whose content Git never saves. */
 const GITLINK_MODE = "160000";
 
-/** The env the launch gives a worktree child (src/launch/worktree-launch.ts). */
 interface WorktreeChildSettings {
-	/** The folder that holds every child worktree. */
 	root: string;
-	/** This child's worktree (its real path). */
 	worktreePath: string;
-	/** Top-level folder of the parent checkout the child hands back to. */
 	parentRoot: string;
-	/** The child's records folder, where `child.json` goes. */
 	recordsFolder: string;
-	/** The child branch, checked out in the worktree. */
 	branch: string;
 }
 
-/** What blocks one tool call, in the result form of Pi's `tool_call` event. */
 interface ToolCallBlock {
 	block: true;
 	reason: string;
 }
 
 export interface WorktreeChild {
-	/** The system-prompt note, built once. */
 	promptNote(): Promise<string>;
-	/**
-	 * Pi's block result for a call that names a protected path, else
-	 * undefined. Rejects when the protected roots were never listed.
-	 */
 	checkToolCall(toolName: string, input: ToolCallEvent["input"]): Promise<ToolCallBlock | undefined>;
-	/** Write `child.json`; returns the notice to show when the write failed. */
 	recordIdentity(): Promise<string | undefined>;
 }
 
 interface WorktreeChildOptions {
-	/** Milliseconds clock for the refresh interval. */
 	now?: () => number;
-	/** Lists every checkout of the repository in all its spellings (listProtectedRoots); tests count and hold the listings. */
 	listCheckouts?: (worktreePath: string) => Promise<string[]>;
 }
 
-/**
- * The input as JSON data. Tool arguments are JSON: the model's parsed
- * arguments, validated against the tool's schema, or a script's arguments for
- * a nested call. JSON drops what names no path (`undefined` values a script
- * may pass); an input JSON cannot write (a cycle, a BigInt) throws, so the
- * call is blocked.
- */
-function jsonInput(input: ToolCallEvent["input"]): GuardInput {
+function jsonInput(input: ToolCallEvent["input"]) {
 	const data: GuardInput = JSON.parse(JSON.stringify(input));
 
 	return data;
 }
 
-function errorText(cause: unknown): string {
+function errorText(cause: unknown) {
 	return cause instanceof Error ? cause.message : String(cause);
 }
 
-/** A required worktree value; the launch sets all of them together, so a blank one is a launch bug. */
-function requiredEnv(env: NodeJS.ProcessEnv, name: string): string {
+function requiredEnv(env: NodeJS.ProcessEnv, name: string) {
 	const value = env[name]?.trim();
 
 	if (!value) {
@@ -103,24 +56,17 @@ function requiredEnv(env: NodeJS.ProcessEnv, name: string): string {
 	return value;
 }
 
-function readSettings(env: NodeJS.ProcessEnv): WorktreeChildSettings {
+function readSettings(env: NodeJS.ProcessEnv) {
 	return {
 		root: requiredEnv(env, "PI_SUBAGENT_WORKTREE_ROOT"),
 		worktreePath: requiredEnv(env, "PI_SUBAGENT_WORKTREE_PATH"),
 		parentRoot: requiredEnv(env, "PI_SUBAGENT_WORKTREE_PARENT_ROOT"),
 		recordsFolder: requiredEnv(env, "PI_SUBAGENT_WORKTREE_RECORDS"),
 		branch: requiredEnv(env, "PI_SUBAGENT_WORKTREE_BRANCH"),
-	};
+	} satisfies WorktreeChildSettings;
 }
 
-/**
- * Gitlink folders of the worktree's HEAD: untracked nested repositories of the
- * parent (the launch snapshot records one with a commit as a gitlink) and
- * submodules, which child worktrees never initialize. Each is an empty folder
- * here, and what the child writes in it is never saved. A nested repository
- * without a commit is not in the snapshot, so it has no folder here at all.
- */
-async function listUnsavedFolders(worktreePath: string): Promise<string[]> {
+async function listUnsavedFolders(worktreePath: string) {
 	const folders: string[] = [];
 
 	for (const record of splitNul(await git(worktreePath, ["ls-tree", "-r", "-z", "--full-tree", "HEAD"]))) {
@@ -132,8 +78,7 @@ async function listUnsavedFolders(worktreePath: string): Promise<string[]> {
 	return folders;
 }
 
-/** The note's line about unsaved folders; none when the worktree has no gitlink. */
-function unsavedFoldersLines(folders: readonly string[] | Error): string[] {
+function unsavedFoldersLines(folders: readonly string[] | Error) {
 	if (folders instanceof Error) {
 		return [
 			`- The folders whose content is never saved could not be listed (${folders.message}). Do not write into an empty folder that stands for another repository.`,
@@ -145,7 +90,7 @@ function unsavedFoldersLines(folders: readonly string[] | Error): string[] {
 	return [`- These folders are empty here, and nothing written in them is ever saved: ${folders.join(", ")}.`];
 }
 
-function formatPromptNote(settings: WorktreeChildSettings, folders: readonly string[] | Error): string {
+function formatPromptNote(settings: WorktreeChildSettings, folders: readonly string[] | Error) {
 	const { worktreePath, parentRoot, branch } = settings;
 	const example = join("path", "to", "file");
 
@@ -163,10 +108,9 @@ function formatPromptNote(settings: WorktreeChildSettings, folders: readonly str
 
 type CheckoutLister = NonNullable<WorktreeChildOptions["listCheckouts"]>;
 
-async function buildGuard(settings: WorktreeChildSettings, listCheckouts: CheckoutLister): Promise<WorktreeGuard> {
+async function buildGuard(settings: WorktreeChildSettings, listCheckouts: CheckoutLister) {
 	const { root, worktreePath } = settings;
 
-	// Every checkout of the repository (the own worktree is one) and the folder of all child worktrees.
 	const [checkoutRoots, worktreeRootForms, ownWorktree, ownWorktreeForms] = await Promise.all([
 		listCheckouts(worktreePath),
 		pathForms(root),
@@ -182,16 +126,11 @@ async function buildGuard(settings: WorktreeChildSettings, listCheckouts: Checko
 	});
 }
 
-/** A guard whose protected roots are listed again when a check comes more than PROTECTED_ROOTS_REFRESH_MS after the last listing. */
-function refreshingGuard(
-	settings: WorktreeChildSettings,
-	now: () => number,
-	listCheckouts: CheckoutLister,
-): () => Promise<WorktreeGuard> {
+function refreshingGuard(settings: WorktreeChildSettings, now: () => number, listCheckouts: CheckoutLister) {
 	let listed: { guard: WorktreeGuard; at: number } | undefined;
 	let listing: Promise<WorktreeGuard> | undefined;
 
-	const list = async (): Promise<WorktreeGuard> => {
+	const list = async () => {
 		const at = now();
 		const guard = await buildGuard(settings, listCheckouts);
 		listed = { guard, at };
@@ -202,7 +141,6 @@ function refreshingGuard(
 	return async () => {
 		if (listed && now() - listed.at <= PROTECTED_ROOTS_REFRESH_MS) return listed.guard;
 
-		// Parallel tool calls share one listing.
 		listing ??= list().finally(() => {
 			listing = undefined;
 		});
@@ -210,7 +148,6 @@ function refreshingGuard(
 		try {
 			return await listing;
 		} catch (error) {
-			// A failed refresh keeps the last listing, whose roots are still protected; the next check lists again.
 			if (listed) return listed.guard;
 
 			throw error;
@@ -218,11 +155,7 @@ function refreshingGuard(
 	};
 }
 
-/**
- * The child side of a worktree child, from the env the launch set. A blank
- * required value makes every method fail, so no tool call runs unguarded.
- */
-export function createWorktreeChild(env: NodeJS.ProcessEnv, options: WorktreeChildOptions = {}): WorktreeChild {
+export function createWorktreeChild(env: NodeJS.ProcessEnv, options: WorktreeChildOptions = {}) {
 	const settings = readSettings(env);
 	const listCheckouts = options.listCheckouts ?? ((worktreePath: string) => listProtectedRoots(worktreePath));
 	const guard = refreshingGuard(settings, options.now ?? Date.now, listCheckouts);
@@ -255,5 +188,5 @@ export function createWorktreeChild(env: NodeJS.ProcessEnv, options: WorktreeChi
 				return `Could not record this child's process identity in ${file}: ${errorText(error)}`;
 			}
 		},
-	};
+	} satisfies WorktreeChild;
 }

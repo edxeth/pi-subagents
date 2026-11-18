@@ -4,8 +4,7 @@ import { assert, describe, it } from "../../../test/support/index.ts";
 
 const require = createRequire(import.meta.url);
 
-/** The error Node really throws when a package cannot be resolved. */
-function captureResolutionFailure(id: string): Error {
+function captureResolutionFailure(id: string) {
 	try {
 		require(id);
 	} catch (error) {

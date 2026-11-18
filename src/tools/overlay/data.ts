@@ -17,8 +17,6 @@ import {
 import { compactCount, firstLine, formatElapsedSeconds, formatElapsedSince } from "./render-helpers.ts";
 import type { DetailSection, OverlayContext, OverlayItem, ThemeTone } from "./render-types.ts";
 
-// ─── Section building ───────────────────────────────────────────────────────
-
 export type AgentDetailDefaults = AgentDefaults & {
 	name?: string;
 	description?: string;
@@ -56,16 +54,15 @@ const SECTION_FIELDS = [
 	},
 ];
 
-function none(value?: string | null): string {
+function none(value?: string | null) {
 	return value && value.trim() ? value : "none";
 }
 
-function inherited(value?: string | null): string {
+function inherited(value?: string | null) {
 	return value && value.trim() ? value : "default";
 }
 
-/** First argument that is neither null nor undefined — the `??` chain the detail fields repeat. */
-function firstDefined<T>(...values: readonly (T | null | undefined)[]): T | undefined {
+function firstDefined<T>(...values: readonly (T | null | undefined)[]) {
 	for (const value of values) {
 		if (value !== null && value !== undefined) return value;
 	}
@@ -73,28 +70,24 @@ function firstDefined<T>(...values: readonly (T | null | undefined)[]): T | unde
 	return undefined;
 }
 
-/** A boolean the managed launch record owns when present: its own value applies even unset. */
 function managedOrDefinitionBool(
 	meta: StoredSubagentLaunchMetadata | undefined,
 	managed: boolean | undefined,
 	definition: boolean | undefined,
-): string {
+) {
 	return String(meta ? (managed ?? false) : (definition ?? false));
 }
 
-/** A boolean only the definition side may default; a managed record's own value wins outright. */
 function managedBool(
 	meta: StoredSubagentLaunchMetadata | undefined,
 	managed: boolean | undefined,
 	definition: boolean | undefined,
 	fallback: boolean,
-): string {
+) {
 	return String(meta ? managed : (definition ?? fallback));
 }
 
-/** The "90s / idle 30s (report)" timeout line, or "none" when no budget is set. */
-function formatBudgetLine(defs: AgentDetailDefaults | null, meta: StoredSubagentLaunchMetadata | undefined): string {
-	// Read each side once: an absent record and a null definition both behave as empty.
+function formatBudgetLine(defs: AgentDetailDefaults | null, meta: StoredSubagentLaunchMetadata | undefined) {
 	const metaFields: Partial<StoredSubagentLaunchMetadata> = meta ?? {};
 	const defFields: Partial<AgentDetailDefaults> = defs ?? {};
 	const wallClock = firstDefined(metaFields.timeout, defFields.timeout);
@@ -108,8 +101,7 @@ function formatBudgetLine(defs: AgentDetailDefaults | null, meta: StoredSubagent
 	return `${budgets.join(" / ")} (${onTimeout})`;
 }
 
-/** Fold flat label/value pairs into the titled sections that have at least one field. */
-function assembleSections(fields: Array<{ label: string; value: string }>): DetailSection[] {
+function assembleSections(fields: Array<{ label: string; value: string }>) {
 	return SECTION_FIELDS.flatMap((section) => {
 		const sectionFields = section.fields.flatMap((label) => {
 			const field = fields.find((candidate) => candidate.label === label);
@@ -121,22 +113,15 @@ function assembleSections(fields: Array<{ label: string; value: string }>): Deta
 	});
 }
 
-/** A detail field the agent actually carries; `undefined` omits the row. */
 type DetailFieldValue = (
 	defs: AgentDetailDefaults | null,
 	meta: StoredSubagentLaunchMetadata | undefined,
 ) => string | undefined;
 
-function isModelOverrideSource(meta: StoredSubagentLaunchMetadata | undefined): boolean {
+function isModelOverrideSource(meta: StoredSubagentLaunchMetadata | undefined) {
 	return meta?.modelSource === "launch-override" || meta?.modelSource === "resume-override";
 }
 
-/**
- * Every detail field the agent view can show, in SECTION_FIELDS order. Each
- * `value` reads exactly the launch record and definition the original push
- * sequence read; returning undefined keeps conditional rows (launched,
- * resolved, overrides) absent instead of empty.
- */
 const DETAIL_FIELD_SOURCES: Array<{ label: string; value: DetailFieldValue }> = [
 	{ label: "name", value: (defs, meta) => firstDefined(meta?.name, defs?.name, "—") ?? "—" },
 	{ label: "description", value: (defs) => firstDefined(defs?.description, "—") ?? "—" },
@@ -205,11 +190,7 @@ const DETAIL_FIELD_SOURCES: Array<{ label: string; value: DetailFieldValue }> = 
 	},
 ];
 
-/** Resolve every source row, dropping the ones whose value is absent. */
-function resolveDetailFields(
-	defs: AgentDetailDefaults | null,
-	meta: StoredSubagentLaunchMetadata | undefined,
-): Array<{ label: string; value: string }> {
+function resolveDetailFields(defs: AgentDetailDefaults | null, meta: StoredSubagentLaunchMetadata | undefined) {
 	const fields: Array<{ label: string; value: string }> = [];
 
 	for (const source of DETAIL_FIELD_SOURCES) {
@@ -221,15 +202,13 @@ function resolveDetailFields(
 	return fields;
 }
 
-export function buildSections(defs: AgentDetailDefaults | null, meta?: StoredSubagentLaunchMetadata): DetailSection[] {
+export function buildSections(defs: AgentDetailDefaults | null, meta?: StoredSubagentLaunchMetadata) {
 	return assembleSections(resolveDetailFields(defs, meta));
 }
 
-/** A runtime section field the running subagent actually carries; `undefined` omits the row. */
 type RuntimeFieldValue = (running: RunningSubagent) => string | undefined;
 
-/** The context line: token/window ratio when both exist, else the child's own label. */
-function runtimeContextValue(running: RunningSubagent): string | undefined {
+function runtimeContextValue(running: RunningSubagent) {
 	const ctxUsed = running.contextTokens ?? 0;
 	const ctxW = running.modelContextWindow;
 
@@ -238,14 +217,12 @@ function runtimeContextValue(running: RunningSubagent): string | undefined {
 	return running.contextLabel || undefined;
 }
 
-/** The fallback token count, shown only when no ratio or label claimed the context line. */
-function runtimeTokensValue(running: RunningSubagent): string | undefined {
+function runtimeTokensValue(running: RunningSubagent) {
 	const ctxUsed = running.contextTokens ?? 0;
 
 	return ctxUsed > 0 && !running.modelContextWindow && !running.contextLabel ? compactCount(ctxUsed) : undefined;
 }
 
-/** Runtime rows in their fixed display order; each row drops itself when its value is absent. */
 const RUNTIME_FIELD_SOURCES: Array<{ label: string; value: RuntimeFieldValue }> = [
 	{ label: "elapsed", value: (running) => (running.startTime ? formatElapsedSince(running.startTime) : undefined) },
 	{ label: "messages", value: (running) => (running.messageCount != null ? `${running.messageCount}` : undefined) },
@@ -258,7 +235,7 @@ const RUNTIME_FIELD_SOURCES: Array<{ label: string; value: RuntimeFieldValue }> 
 	{ label: "PID", value: (running) => (running.childProcess?.pid ? `${running.childProcess.pid}` : undefined) },
 ];
 
-export function buildRuntimeSection(running: RunningSubagent): DetailSection {
+export function buildRuntimeSection(running: RunningSubagent) {
 	const fields: Array<{ label: string; value: string }> = [];
 
 	for (const source of RUNTIME_FIELD_SOURCES) {
@@ -267,12 +244,10 @@ export function buildRuntimeSection(running: RunningSubagent): DetailSection {
 		if (value !== undefined) fields.push({ label: source.label, value });
 	}
 
-	return { title: "Runtime", fields };
+	return { title: "Runtime", fields } satisfies DetailSection;
 }
 
-// ─── Safe helpers ───────────────────────────────────────────────────────────
-
-function safeMeta(f: string): StoredSubagentLaunchMetadata | undefined {
+function safeMeta(f: string) {
 	try {
 		return readSubagentLaunchMetadata(f);
 	} catch {
@@ -280,7 +255,7 @@ function safeMeta(f: string): StoredSubagentLaunchMetadata | undefined {
 	}
 }
 
-function safeDefs(a: string, cwd: string): AgentDetailDefaults | null {
+function safeDefs(a: string, cwd: string) {
 	try {
 		return loadAgentDefaults(a, undefined, cwd, (_h, b) => b);
 	} catch {
@@ -294,18 +269,15 @@ interface StatusVisual {
 	label: string;
 }
 
-function statusVisuals(status: "completed" | "cancelled" | "failed"): StatusVisual {
-	if (status === "completed") return { icon: "✓", color: "success", label: "completed" };
+function statusVisuals(status: "completed" | "cancelled" | "failed") {
+	if (status === "completed") return { icon: "✓", color: "success", label: "completed" } satisfies StatusVisual;
 
-	if (status === "cancelled") return { icon: "⚡", color: "warning", label: "cancelled" };
+	if (status === "cancelled") return { icon: "⚡", color: "warning", label: "cancelled" } satisfies StatusVisual;
 
-	return { icon: "✕", color: "error", label: "failed" };
+	return { icon: "✕", color: "error", label: "failed" } satisfies StatusVisual;
 }
 
-// ─── Public item builders ───────────────────────────────────────────────────
-
-/** Usage stats for a running item: tool count, context line, elapsed. */
-function runningUsageStats(a: RunningSubagent): string[] {
+function runningUsageStats(a: RunningSubagent) {
 	const stats: string[] = [];
 
 	if (a.toolUses) stats.push(`${a.toolUses} tool${a.toolUses === 1 ? "" : "s"}`);
@@ -324,8 +296,7 @@ function runningUsageStats(a: RunningSubagent): string[] {
 	return stats;
 }
 
-/** The list item for one live run: detail sections, usage stats and its kill action. */
-function runningListItem(a: RunningSubagent, ctx: OverlayContext): OverlayItem {
+function runningListItem(a: RunningSubagent, ctx: OverlayContext) {
 	const meta = safeMeta(a.sessionFile);
 	const defs = a.agent ? safeDefs(a.agent, ctx.cwd) : null;
 	const sections = buildSections(defs, meta);
@@ -345,14 +316,13 @@ function runningListItem(a: RunningSubagent, ctx: OverlayContext): OverlayItem {
 		canResume: false,
 		sessionFile: a.sessionFile,
 		onKill: async () => {
-			// Operator surface: a human may cancel even a non-recipient's run.
 			await stopRunningSubagent(a, { operator: true });
 			ctx.ui.notify(`Stopped ${a.name}`, "info");
 		},
-	};
+	} satisfies OverlayItem;
 }
 
-export function buildRunningItems(ctx: OverlayContext): OverlayItem[] {
+export function buildRunningItems(ctx: OverlayContext) {
 	const items: OverlayItem[] = [];
 
 	for (const a of runningSubagents.values()) {
@@ -362,8 +332,7 @@ export function buildRunningItems(ctx: OverlayContext): OverlayItem[] {
 	return items;
 }
 
-/** The list item for one finished run the parent still holds in memory. */
-function completedResultItem(r: CompletedSubagentResult, ctx: OverlayContext): OverlayItem {
+function completedResultItem(r: CompletedSubagentResult, ctx: OverlayContext) {
 	const visual = statusVisuals(r.status);
 
 	const summary = r.errorMessage
@@ -402,10 +371,9 @@ function completedResultItem(r: CompletedSubagentResult, ctx: OverlayContext): O
 		canKill: false,
 		canResume: true,
 		sessionFile: r.sessionFile,
-	};
+	} satisfies OverlayItem;
 }
 
-/** A recovered entry becomes an item only when it names a session nothing else already shows. */
 function isNewRecoveredResult(
 	recovered: RecoveredResultDetails | undefined,
 	seen: ReadonlySet<string>,
@@ -416,12 +384,11 @@ function isNewRecoveredResult(
 	);
 }
 
-/** The list item for a finished run recovered from the parent's own session log. */
 function recoveredCompletedItem(
 	entry: JsonObject,
 	recovered: RecoveredResultDetails & { sessionFile: string },
 	ctx: OverlayContext,
-): OverlayItem {
+) {
 	const visual = statusVisuals(recovered.status);
 
 	const summary = recovered.errorMessage ? `error: ${firstLine(recovered.errorMessage, 80)}` : recoverSummary(entry);
@@ -458,16 +425,15 @@ function recoveredCompletedItem(
 		canKill: false,
 		canResume: true,
 		sessionFile: recovered.sessionFile,
-	};
+	} satisfies OverlayItem;
 }
 
-/** Fold result entries still present in the parent session log into items, skipping everything already listed. */
 function appendRecoveredItems(
 	items: OverlayItem[],
 	ctx: OverlayContext,
 	seen: Set<string>,
 	runningSessionFiles: ReadonlySet<string>,
-): void {
+) {
 	const sf = ctx.sessionManager.getSessionFile?.();
 
 	if (!sf) return;
@@ -481,12 +447,10 @@ function appendRecoveredItems(
 			seen.add(recovered.sessionFile);
 			items.push(recoveredCompletedItem(entry, recovered, ctx));
 		}
-	} catch {
-		/* ignore */
-	}
+	} catch {}
 }
 
-export async function buildCompletedItems(ctx: OverlayContext): Promise<OverlayItem[]> {
+export async function buildCompletedItems(ctx: OverlayContext) {
 	const items: OverlayItem[] = [];
 	const seen = new Set<string>();
 	const latestCompleted = new Map<string, CompletedSubagentResult>();
