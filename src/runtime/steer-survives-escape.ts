@@ -41,7 +41,7 @@ export function sendSteerSurvivingEscape(pi: SteerSink, message: SteerMessage, o
 	else pi.sendMessage(message, options);
 }
 
-const IDLE_POLL_MS = 25;
+export const IDLE_POLL_MS = 25;
 
 interface Steer {
 	message: SteerMessage;

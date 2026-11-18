@@ -225,7 +225,8 @@ void describe("result router", () => {
 		assert.equal(sent.length, 0);
 	});
 
-	void it("cancels a pending shutdown timer when the child's result is routed", async () => {
+	void it("cancels a pending shutdown timer when the child's result is routed", (t) => {
+		t.mock.timers.enable({ apis: ["setTimeout"] });
 		const { pi, sent } = recordingParent();
 		let escalated = false;
 
@@ -249,7 +250,7 @@ void describe("result router", () => {
 
 		assert.equal(running.shutdownTimer, undefined, "routing the result must drop the escalation handle");
 
-		await new Promise((resolve) => setTimeout(resolve, 40));
+		t.mock.timers.tick(40);
 
 		assert.equal(escalated, false, "a child that delivered its result must not be killed afterwards");
 		assert.equal(sent.length, 1);

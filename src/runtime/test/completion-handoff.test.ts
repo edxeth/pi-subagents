@@ -46,9 +46,8 @@ async function parentSession(t: TestContext) {
 	resetRuntimeStateForTest(() => {});
 	const dir = await mkdtemp(join(tmpdir(), "pi-completion-handoff-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
-	t.mock.method(globalThis, "fetch", () => {
-		throw new Error("Network forbidden in completion handoff tests");
-	});
+	const fetches = t.mock.method(globalThis, "fetch");
+	t.after(() => assert.equal(fetches.mock.callCount(), 0, "the completion handoff tests stay offline"));
 
 	const settings = SettingsManager.inMemory({
 		cacheWarming: "off",

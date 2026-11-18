@@ -26,3 +26,6 @@
 - Pi's `isIdle` is false while a manual compaction runs too, but only a run takes a steer: a `triggerTurn: true` message during a compaction without a run starts a run (`src/session/test/message-receiver-delivery-state.test.ts`).
 - To fail a file operation or a process probe in a launch, pass a fake through the module's own seam (`runtime.launchFiles`, the hosted gate argument, `claimFolderReader`, the poll `probes`) instead of patching `node:fs` or `process`.
 - Wait for `run-child.mjs`'s PID file (written once its signal handlers are installed) or the fake terminal's `terminals/<id>.exit` file, never a fixed delay.
+- Fake a `ChildProcess` with a subclass that overrides `pid` or `kill`, never by patching an instance.
+- Tick the steer idle poll with `mock.timers` and `IDLE_POLL_MS` (`src/runtime/steer-survives-escape.ts`).
+- Fire a background job's time limit with `startJob({ armTimeLimit })`: faking `setTimeout` globally would also freeze `waitUntil`.

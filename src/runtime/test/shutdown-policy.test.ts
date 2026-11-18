@@ -20,20 +20,27 @@ import {
 	shutdownSubagentsForTest,
 } from "../../../test/support/project.ts";
 
+class RecordingKillChild extends ChildProcess {
+	readonly kills: Array<NodeJS.Signals | number> = [];
+
+	override kill(signal?: NodeJS.Signals | number) {
+		this.kills.push(signal ?? "SIGTERM");
+
+		return true;
+	}
+}
+
+class GroupGoneChild extends RecordingKillChild {
+	override readonly pid = 999_999_999;
+}
+
 void describe("subagent shutdown policy", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
 	});
 
 	void it("falls back to killing the child directly when its process group is gone", async () => {
-		const kills: NodeJS.Signals[] = [];
-		const fakeChild = new ChildProcess();
-		Object.defineProperty(fakeChild, "pid", { value: 999_999_999 });
-		fakeChild.kill = (signal?: NodeJS.Signals) => {
-			kills.push(signal ?? "SIGTERM");
-
-			return true;
-		};
+		const fakeChild = new GroupGoneChild();
 
 		const running: RunningSubagent = {
 			id: "orphan-group",
@@ -51,17 +58,11 @@ void describe("subagent shutdown policy", () => {
 		setRunningSubagentForTest(running);
 		await shutdownSubagentsForTest();
 
-		assert.deepEqual(kills, ["SIGTERM"], "an ESRCH group kill must fall back to killing the child");
+		assert.deepEqual(fakeChild.kills, ["SIGTERM"], "an ESRCH group kill must fall back to killing the child");
 	});
 
 	void it("leaves a child without a process id alone at shutdown", async () => {
-		const kills: NodeJS.Signals[] = [];
-		const fakeChild = new ChildProcess();
-		fakeChild.kill = (signal?: NodeJS.Signals) => {
-			kills.push(signal ?? "SIGTERM");
-
-			return true;
-		};
+		const fakeChild = new RecordingKillChild();
 
 		const running: RunningSubagent = {
 			id: "no-pid",
@@ -79,7 +80,7 @@ void describe("subagent shutdown policy", () => {
 		setRunningSubagentForTest(running);
 		await shutdownSubagentsForTest();
 
-		assert.deepEqual(kills, [], "a child without a pid has nothing to signal");
+		assert.deepEqual(fakeChild.kills, [], "a child without a pid has nothing to signal");
 	});
 
 	void it("awaits interactive surface closure during session shutdown", async () => {

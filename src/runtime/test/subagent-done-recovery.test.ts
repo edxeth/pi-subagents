@@ -1,6 +1,6 @@
 import { mock } from "node:test";
 import { runningJobCount, startJob, stopAllJobs, stopJob } from "../background-jobs.ts";
-import { assert, createTestDir, describe, it, join, readFileSync, rmSync, sleep } from "../../../test/support/index.ts";
+import { assert, createTestDir, describe, it, join, readFileSync, rmSync } from "../../../test/support/index.ts";
 import { commandContext } from "../../../test/support/extension-context.ts";
 import { publishRunningSubagentCountForTest } from "../../../test/support/project.ts";
 import {
@@ -465,12 +465,13 @@ void describe("subagent-done.ts", () => {
 			}
 		});
 
-		void it("reports permanent provider errors on shutdown without recovery nudges", async () => {
+		void it("reports permanent provider errors on shutdown without recovery nudges", (t) => {
+			t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 			const h = loadRecoveryChild();
 
 			try {
 				h.emit(agentEndEvent([assistantMessage("error", "insufficient_quota")]), h.ctx);
-				await sleep(20);
+				t.mock.timers.tick(10_000);
 				h.emit(sessionShutdownEvent(), h.ctx);
 
 				const exit = JSON.parse(readFileSync(`${h.sessionFile}.exit`, "utf8"));

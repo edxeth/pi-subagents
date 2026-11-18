@@ -70,7 +70,7 @@ void describe("background jobs widget", () => {
 		const recorder = new ExtensionRecorder();
 		const cwd = createTestDir();
 		const ui = recordingUi();
-		const reported = mock.method(console, "error", () => {});
+		const reported = mock.method(console, "error");
 
 		try {
 			installJobWidget(recorder.api);
@@ -93,8 +93,18 @@ void describe("background jobs widget", () => {
 	void it("clears the widget it showed when a later draw fails, and reports that failure once", async () => {
 		const recorder = new ExtensionRecorder();
 		const cwd = createTestDir();
-		const ui = recordingUi({ theme: rendererTheme() });
-		const reported = mock.method(console, "error", () => {});
+		const theme = rendererTheme();
+		let themeAvailable = true;
+
+		const ui = recordingUi({
+			get theme() {
+				if (!themeAvailable) throw new Error("theme unavailable");
+
+				return theme;
+			},
+		});
+
+		const reported = mock.method(console, "error");
 		const last = () => ui.widgets.findLast((entry) => entry.key === "background-jobs");
 
 		try {
@@ -103,12 +113,7 @@ void describe("background jobs widget", () => {
 			const first = sleepJob(cwd);
 
 			await waitUntil(() => Array.isArray(last()?.content), "the first job shown", WAIT_MS);
-			Object.defineProperty(ui, "theme", {
-				configurable: true,
-				get: () => {
-					throw new Error("theme unavailable");
-				},
-			});
+			themeAvailable = false;
 			const second = sleepJob(cwd);
 
 			stopJob(first.id);
@@ -125,15 +130,16 @@ void describe("background jobs widget", () => {
 		}
 	});
 
-	void it("shows nothing in a session without a UI", async () => {
+	void it("shows nothing in a session without a UI", () => {
 		const recorder = new ExtensionRecorder();
 		const cwd = createTestDir();
 		const ui = recordingUi({ theme: rendererTheme() });
 
 		installJobWidget(recorder.api);
 		recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: false, ui }));
-		sleepJob(cwd);
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		const started = sleepJob(cwd);
+
+		assert.equal(findJob(started.id)?.state, "running", "the job's start has notified the widget");
 		assert.deepEqual(ui.widgets, []);
 	});
 });

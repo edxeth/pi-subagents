@@ -55,22 +55,35 @@ function groupIdReusedAt(reusedAt: number) {
 	return processProbe;
 }
 
-function childDeniedSignals() {
-	const child = new ChildProcess();
-	const attempts: Array<NodeJS.Signals | number | undefined> = [];
-	Object.defineProperty(child, "pid", { value: UNREACHABLE_PID });
+class DeniedSignalsChild extends ChildProcess {
+	override readonly pid = UNREACHABLE_PID;
+	readonly attempts: Array<NodeJS.Signals | number | undefined> = [];
 
-	mock.method(child, "kill", (signal?: NodeJS.Signals | number) => {
-		attempts.push(signal);
-		child.emit(
+	override kill(signal?: NodeJS.Signals | number) {
+		this.attempts.push(signal);
+		this.emit(
 			"error",
 			Object.assign(new Error("kill EPERM"), { code: "EPERM", errno: -constants.errno.EPERM, syscall: "kill" }),
 		);
 
 		return false;
-	});
+	}
+}
 
-	return { child, attempts };
+class PidlessChild extends ChildProcess {
+	kills = 0;
+
+	override kill() {
+		this.kills++;
+
+		return true;
+	}
+}
+
+function childDeniedSignals() {
+	const child = new DeniedSignalsChild();
+
+	return { child, attempts: child.attempts };
 }
 
 function makeRunning(child: ChildProcess, overrides: Partial<RunningSubagent> = {}) {
@@ -390,13 +403,12 @@ void describe("replacement shutdown when the operating system denies the kill si
 
 	void it("signals nothing and leaves no listener for a child without a pid", async () => {
 		enableFakeClock();
-		const child = new ChildProcess();
-		const kill = mock.method(child, "kill", () => true);
+		const child = new PidlessChild();
 		const stop = stopReplacement(child, alwaysExists);
 
 		await stop.stopping;
 
-		assert.equal(kill.mock.callCount(), 0);
+		assert.equal(child.kills, 0);
 		assert.equal(stop.running.timeoutKillFailed, undefined);
 		assert.equal(child.listenerCount("error"), 0);
 	});

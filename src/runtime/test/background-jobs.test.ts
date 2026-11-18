@@ -2,7 +2,7 @@ import { execFile, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { LOG_CUT_MARKER_PREFIX } from "../background-job-log.ts";
+import { LOG_CUT_MARKER_PREFIX, LOG_SIZE_POLL_MS } from "../background-job-log.ts";
 import {
 	type BackgroundJob,
 	findJob,
@@ -18,6 +18,7 @@ import {
 	stopJob,
 	stopLeftovers,
 	subscribeJobs,
+	type TimeLimitArmer,
 } from "../background-jobs.ts";
 import {
 	createProcessGroupInspector,
@@ -48,6 +49,7 @@ interface StartedOptions {
 	processTools?: ProcessToolsLoader;
 	logSizeLimitBytes?: number;
 	records?: JobRecordStore;
+	armTimeLimit?: TimeLimitArmer;
 }
 
 function started(command: string, options: StartedOptions = {}) {
@@ -67,6 +69,7 @@ function started(command: string, options: StartedOptions = {}) {
 		processTools: options.processTools,
 		logSizeLimitBytes: options.logSizeLimitBytes,
 		records: options.records,
+		armTimeLimit: options.armTimeLimit,
 	});
 
 	return { dir, job, ended };
@@ -92,13 +95,28 @@ const stalledTools: ProcessToolsLoader = async () => ({
 
 const failingTools: ProcessToolsLoader = async () => toolsReading(() => Promise.reject(new Error("ps failed")));
 
-function slowTools(delayMs: number) {
-	return async () =>
+function gatedTools() {
+	let listings = 0;
+	let open!: () => void;
+
+	const gate = new Promise<void>((resolve) => {
+		open = resolve;
+	});
+
+	const loader: ProcessToolsLoader = async () =>
 		toolsReading(async (args) => {
-			await new Promise((resolve) => setTimeout(resolve, delayMs));
+			listings++;
+			await gate;
 
 			return readProcessTableWithPs(args);
 		});
+
+	return { loader, listings: () => listings, open: () => open() };
+}
+
+async function drainQueuedCallbacks() {
+	await new Promise((resolve) => setImmediate(resolve));
+	await new Promise((resolve) => setImmediate(resolve));
 }
 
 function heldTools(options: { scriptedStop?: boolean } = {}) {
@@ -174,42 +192,26 @@ function releaseLeftover(dir: string) {
 	writeFileSync(join(dir, "release"), "");
 }
 
-function testFiredTimeLimit<T>(limitMs: number, start: () => T) {
-	const realSetTimeout = globalThis.setTimeout;
-	const realClearTimeout = globalThis.clearTimeout;
-	const armed = new Set<unknown>();
+function heldTimeLimit() {
 	let fire: (() => void) | undefined;
+	let armed = false;
 
-	const clears = mock.method(globalThis, "clearTimeout", (handle?: Parameters<typeof clearTimeout>[0]) => {
-		armed.delete(handle);
-		realClearTimeout(handle);
-	});
+	const armTimeLimit: TimeLimitArmer = (onLimit) => {
+		fire = onLimit;
+		armed = true;
 
-	const sets = mock.method(globalThis, "setTimeout", (callback: () => void, ms?: number) => {
-		const handle = realSetTimeout(callback, ms === limitMs ? 2 ** 31 - 1 : ms);
-
-		if (ms === limitMs) {
-			fire = callback;
-			armed.add(handle);
-		}
-
-		return handle;
-	});
-
-	let result: T;
-
-	try {
-		result = start();
-	} finally {
-		sets.mock.restore();
-	}
+		return {
+			clear: () => {
+				armed = false;
+			},
+		};
+	};
 
 	return {
-		started: result,
+		armTimeLimit,
 		fireIfArmed: () => {
-			if (fire !== undefined && armed.size > 0) fire();
+			if (armed) fire?.();
 		},
-		restore: () => clears.mock.restore(),
 	};
 }
 
@@ -438,7 +440,15 @@ void describe("background jobs", () => {
 		assert.equal(readFileSync(job.logPath, "utf8"), "hello\n");
 	});
 
-	void it("keeps capping the log of a writer the command left behind, until that writer is stopped", async () => {
+	void it("keeps capping the log of a writer the command left behind, until that writer is stopped", async (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
+
+		const pollCuts = () => {
+			t.mock.timers.tick(LOG_SIZE_POLL_MS);
+
+			return findJob(job.id)?.logCuts ?? 0;
+		};
+
 		const { job, ended } = started("(while true; do echo left behind; done) & exit 0", {
 			logSizeLimitBytes: 64 * 1024,
 		});
@@ -450,12 +460,12 @@ void describe("background jobs", () => {
 		assert.equal(end.leftovers?.kind, "processes", "the writer is a leftover");
 		const cutsAtEnd = end.logCuts;
 
-		await waitUntil(() => (findJob(job.id)?.logCuts ?? 0) > cutsAtEnd + 1, "cuts after the shell's exit", WAIT_MS);
+		await waitUntil(() => pollCuts() > cutsAtEnd + 1, "cuts after the shell's exit", WAIT_MS);
 		assert.equal(await stopLeftovers(job.id), "signaled");
 		await waitUntil(() => findJob(job.id)?.leftovers === undefined, "the leftover writer to be gone", WAIT_MS);
 		const cutsAfterStop = findJob(job.id)?.logCuts ?? 0;
 
-		await new Promise((resolve) => setTimeout(resolve, 300));
+		t.mock.timers.tick(LOG_SIZE_POLL_MS * 3);
 		assert.equal(findJob(job.id)?.logCuts, cutsAfterStop, "no cut once the writer is gone");
 	});
 
@@ -531,13 +541,14 @@ void describe("background jobs", () => {
 
 	void it("the time limit does not fire during the exit scan: the command's own exit is its end", async () => {
 		const held = heldTools();
-		const limitMs = 300;
+		const limit = heldTimeLimit();
 
-		const limit = testFiredTimeLimit(limitMs, () =>
-			started(LEAVES_SLEEPER, { timeoutMs: limitMs, processTools: held.loader }),
-		);
+		const { dir, job, ended } = started(LEAVES_SLEEPER, {
+			timeoutMs: 300,
+			processTools: held.loader,
+			armTimeLimit: limit.armTimeLimit,
+		});
 
-		const { dir, job, ended } = limit.started;
 		const sleeper = await grandchildPid(dir);
 
 		try {
@@ -549,11 +560,10 @@ void describe("background jobs", () => {
 			assert.equal(end.state, "exited");
 			assert.equal(end.exitCode, 0);
 			assert.equal(end.leftovers?.kind, "processes");
-			await new Promise((resolve) => setTimeout(resolve, 300));
+			await drainQueuedCallbacks();
 			assert.equal(held.pending.length, 0, "no stop of what the command left behind was started");
 			assert.ok(isLive(sleeper), "the time limit of the command did not reach what it left behind");
 		} finally {
-			limit.restore();
 			process.kill(sleeper, "SIGKILL");
 		}
 
@@ -561,12 +571,15 @@ void describe("background jobs", () => {
 	});
 
 	void it("a stop during the exit scan reaches what the command left behind and keeps the command's own exit", async () => {
-		const { dir, job, ended } = started(LEAVES_SLEEPER, { processTools: slowTools(600) });
+		const gated = gatedTools();
+		const { dir, job, ended } = started(LEAVES_SLEEPER, { processTools: gated.loader });
 		const sleeper = await grandchildPid(dir);
 
-		await waitUntil(() => findJob(job.id)?.exitCode === 0, "the shell's exit to be recorded", WAIT_MS);
+		await waitUntil(() => gated.listings() === 1, "the exit scan's listing", WAIT_MS);
+		assert.equal(findJob(job.id)?.exitCode, 0, "the shell's exit is recorded");
 		assert.equal(findJob(job.id)?.state, "running", "the exit scan is in progress");
 		stopJob(job.id);
+		gated.open();
 		await waitUntil(() => !isLive(sleeper), "the stop to reach the leftover", WAIT_MS);
 		const end = await ended;
 
@@ -575,22 +588,31 @@ void describe("background jobs", () => {
 	});
 
 	void it("the session's end during an exit scan does not wait for it, leaves what the command left behind, and the late report goes nowhere", async () => {
-		const { dir, job, ended } = started(LEAVES_SLEEPER, { processTools: slowTools(600) });
+		const gated = gatedTools();
+		const { dir, job, ended } = started(LEAVES_SLEEPER, { processTools: gated.loader });
 		const sleeper = await grandchildPid(dir);
 
-		await waitUntil(() => findJob(job.id)?.exitCode === 0, "the shell's exit to be recorded", WAIT_MS);
-		const startedAt = Date.now();
+		await waitUntil(() => gated.listings() === 1, "the exit scan's listing", WAIT_MS);
+		assert.equal(findJob(job.id)?.exitCode, 0, "the shell's exit is recorded");
+		let stopped: BackgroundJob[] | undefined;
 
 		try {
-			assert.deepEqual(await stopAllJobs(), []);
-			assert.ok(Date.now() - startedAt < 500, "the session's end did not await the scan");
+			void stopAllJobs().then((jobs) => {
+				stopped = jobs;
+
+				return jobs;
+			});
+			await drainQueuedCallbacks();
+			assert.deepEqual(stopped, [], "the session's end did not await the held scan");
 			assert.ok(isLive(sleeper), "a leftover is the command's own at the session's end too");
+			gated.open();
 			const end = await ended;
 
 			assert.equal(end.state, "exited");
 			assert.equal(end.stoppedBySessionEnd, true, "a report after the session's end reaches nobody");
 			assert.deepEqual(listJobs(), []);
 		} finally {
+			gated.open();
 			process.kill(sleeper, "SIGKILL");
 		}
 	});
@@ -758,7 +780,8 @@ void describe("background jobs", () => {
 		await waitUntil(() => held.pending.length === 1, "the exit scan's listing", WAIT_MS);
 		assert.equal(findJob(job.id)?.exitCode, 0, "the shell has exited");
 		stopJob(job.id);
-		await new Promise((resolve) => setTimeout(resolve, 300));
+		await drainQueuedCallbacks();
+		assert.equal(held.pending.length, 1, "no stop of the group was started");
 		assert.ok(isLive(sleeper), "no signal on the group number alone");
 		await held.release();
 		const end = await ended;
@@ -783,7 +806,7 @@ void describe("background jobs", () => {
 
 			assert.equal(end.state, "exited");
 			assert.deepEqual(end.leftovers, { kind: "unconfirmed" });
-			await new Promise((resolve) => setTimeout(resolve, 300));
+			await drainQueuedCallbacks();
 			assert.ok(isLive(sleeper), "an unconfirmed group is never signaled");
 			assert.equal(held.pending.length, 0, "no stop was attempted");
 		} finally {
@@ -793,7 +816,7 @@ void describe("background jobs", () => {
 
 	void it("a report that throws is said on stderr, and the job still ends for its subscribers", async () => {
 		const dir = createTestDir();
-		const errors = mock.method(console, "error", () => {});
+		const errors = mock.method(console, "error");
 		const changes: number[] = [];
 		const unsubscribe = subscribeJobs(() => changes.push(runningJobCount()));
 

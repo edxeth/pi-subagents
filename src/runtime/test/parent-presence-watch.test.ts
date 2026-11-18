@@ -46,7 +46,7 @@ void describe("the parent presence watch during a wait for the answer", () => {
 
 	void it("a check that throws is logged, and the watch goes on", (t) => {
 		t.mock.timers.enable({ apis: ["setInterval"] });
-		const error = t.mock.method(console, "error", () => {});
+		const error = t.mock.method(console, "error");
 		let checks = 0;
 		let reported = 0;
 

@@ -1,4 +1,4 @@
-import { setTimeout as delay } from "node:timers/promises";
+import { mock } from "node:test";
 import { scheduleHostedTerminalSweep } from "../hosted-terminal-sweep.ts";
 import {
 	assert,
@@ -7,16 +7,14 @@ import {
 	herdrCoreCalls,
 	it,
 	useOnlyFakeHerdrCore,
+	waitUntil,
 } from "../../../test/support/index.ts";
 
 const SWEEP_LIST = "ls --all --json --label pi-subagents.background.v1=1";
 
-async function callsAfterSchedule(env: Record<string, string | undefined>) {
-	const logFile = useOnlyFakeHerdrCore(createTestDir());
+const WAIT_MS = 5000;
 
-	scheduleHostedTerminalSweep(env);
-	await delay(1000);
-
+function readCalls(logFile: string) {
 	try {
 		return herdrCoreCalls(logFile);
 	} catch {
@@ -26,15 +24,26 @@ async function callsAfterSchedule(env: Record<string, string | undefined>) {
 
 void describe("sweep of orphaned hosted terminals at session start", () => {
 	void it("runs after a top-level session in a herdr-core terminal starts", async () => {
-		assert.deepEqual(await callsAfterSchedule({ HC_TERMINAL_ID: "t1" }), [SWEEP_LIST]);
+		const logFile = useOnlyFakeHerdrCore(createTestDir());
+
+		scheduleHostedTerminalSweep({ HC_TERMINAL_ID: "t1" });
+		await waitUntil(() => readCalls(logFile).length > 0, "the sweep's herdr-core listing", WAIT_MS);
+		assert.deepEqual(readCalls(logFile), [SWEEP_LIST]);
 	});
 
-	for (const [name, env] of [
-		["a child session", { HC_TERMINAL_ID: "t1", PI_SUBAGENT_NAME: "worker" }],
-		["a session outside herdr-core", {}],
+	for (const [name, env, runs] of [
+		["a top-level session in a herdr-core terminal", { HC_TERMINAL_ID: "t1" }, 1],
+		["a child session", { HC_TERMINAL_ID: "t1", PI_SUBAGENT_NAME: "worker" }, 0],
+		["a session outside herdr-core", {}, 0],
 	] as const) {
-		void it(`does not run in ${name}`, async () => {
-			assert.deepEqual(await callsAfterSchedule(env), []);
+		void it(`schedules the sweep ${runs} time(s) in ${name}`, (t) => {
+			t.mock.timers.enable({ apis: ["setTimeout"] });
+			const sweep = mock.fn();
+
+			scheduleHostedTerminalSweep(env, sweep);
+			assert.equal(sweep.mock.callCount(), 0, "the sweep waits for the session start to finish");
+			t.mock.timers.runAll();
+			assert.equal(sweep.mock.callCount(), runs);
 		});
 	}
 });

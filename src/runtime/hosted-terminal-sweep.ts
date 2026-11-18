@@ -15,8 +15,11 @@ export function sweepHostedTerminalsInBackground() {
 	void runHostedTerminalSweep();
 }
 
-export function scheduleHostedTerminalSweep(env: Readonly<Record<string, string | undefined>> = process.env) {
+export function scheduleHostedTerminalSweep(
+	env: Readonly<Record<string, string | undefined>> = process.env,
+	sweep: () => void = sweepHostedTerminalsInBackground,
+) {
 	if (isSubagentChildEnvironment(env) || !env.HC_TERMINAL_ID?.trim()) return;
 
-	setTimeout(sweepHostedTerminalsInBackground, 0);
+	setTimeout(sweep, 0);
 }

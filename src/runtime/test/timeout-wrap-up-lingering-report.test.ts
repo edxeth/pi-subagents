@@ -21,7 +21,7 @@ const WRAP_UP_THRESHOLD_PERCENT = 25;
 
 const ELAPSED_BEFORE_WRAP_UP_MS = 5000;
 
-const TEST_TIMEOUT_MS = 30_000;
+const POLL_DEADLINE_MS = 30_000;
 
 const REPORT = "The report-only continuation finished its summary.";
 
@@ -107,7 +107,7 @@ setInterval(() => {}, 1000);
 }
 
 async function waitUntil(condition: () => boolean, what: string) {
-	const giveUpAt = Date.now() + TEST_TIMEOUT_MS;
+	const giveUpAt = Date.now() + POLL_DEADLINE_MS;
 
 	while (!condition()) {
 		if (Date.now() > giveUpAt) throw new Error(`Timed out waiting for ${what}.`);
@@ -192,17 +192,14 @@ function watchWrapUp(running: RunningSubagent, piCommand: string) {
 	return { watching, signals, signalledAt, state, stop };
 }
 
-void it(
-	"returns a completed wrap-up report even when its child stays alive",
-	{ timeout: TEST_TIMEOUT_MS },
-	async () => {
-		const dir = createTestDir();
-		const sessionFile = createSessionFile(dir, [{ type: "session", version: 3, id: "child", cwd: dir }]);
+void it("returns a completed wrap-up report even when its child stays alive", async () => {
+	const dir = createTestDir();
+	const sessionFile = createSessionFile(dir, [{ type: "session", version: 3, id: "child", cwd: dir }]);
 
-		const piCommand = writeExecutable(
-			dir,
-			"lingering-pi.cjs",
-			`#!/usr/bin/env node
+	const piCommand = writeExecutable(
+		dir,
+		"lingering-pi.cjs",
+		`#!/usr/bin/env node
 const { appendFileSync, writeFileSync } = require("node:fs");
 process.on("SIGTERM", () => {
   writeFileSync(${JSON.stringify(`${sessionFile}.exit`)}, JSON.stringify({ type: "done", exitCode: 0 }));
@@ -216,98 +213,89 @@ process.stdin.on("end", () => {
 });
 setInterval(() => {}, 1000);
 `,
+	);
+
+	const running = makeRunning(dir, sessionFile);
+	const watch = watchWrapUp(running, piCommand);
+
+	try {
+		const result = await watch.watching;
+
+		assert.equal(watch.state.restarts, 1);
+		assert.equal(result.summary, `${REAP_NOTICE}\n\n${REPORT}`);
+		assert.equal(result.summarySource, "watcher-reaped");
+		assert.equal(result.timedOut, undefined, "a finished report must not be held until the hard deadline");
+		assert.equal(result.exitCode, 0);
+		assert.deepEqual(result.timeoutWrapUp, {
+			kind: "timeout",
+			seconds: RUN_TIMEOUT_SECONDS,
+			threshold: WRAP_UP_THRESHOLD_PERCENT,
+		});
+	} finally {
+		await watch.stop();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+void it("does not reap a starting continuation on the interrupted generation's final text, and reaps its own lingering report", async () => {
+	const dir = createTestDir();
+	const sessionFile = createSessionFile(dir, INTERRUPTED_TRANSCRIPT);
+	const gateFile = `${sessionFile}.gate`;
+	const running = makeRunning(dir, sessionFile, { launchEntryCount: INTERRUPTED_LAUNCH_ENTRY_COUNT });
+	const watch = watchWrapUp(running, writeGatedContinuation(dir, sessionFile, gateFile));
+
+	try {
+		await waitUntil(
+			() => watch.state.polls >= STARTUP_POLLS || watch.state.settled,
+			`${STARTUP_POLLS} watcher polls of the continuation`,
 		);
 
-		const running = makeRunning(dir, sessionFile);
-		const watch = watchWrapUp(running, piCommand);
+		assert.deepEqual(watch.signals, [], "the continuation was signalled while it started");
+		assert.equal(watch.state.replacement?.exitCode, null, "the continuation ended while it started");
 
-		try {
-			const result = await watch.watching;
+		writeFileSync(gateFile, "");
+		const result = await watch.watching;
 
-			assert.equal(watch.state.restarts, 1);
-			assert.equal(result.summary, `${REAP_NOTICE}\n\n${REPORT}`);
-			assert.equal(result.summarySource, "watcher-reaped");
-			assert.equal(result.timedOut, undefined, "a finished report must not be held until the hard deadline");
-			assert.equal(result.exitCode, 0);
-			assert.deepEqual(result.timeoutWrapUp, {
-				kind: "timeout",
-				seconds: RUN_TIMEOUT_SECONDS,
-				threshold: WRAP_UP_THRESHOLD_PERCENT,
-			});
-		} finally {
-			await watch.stop();
-			rmSync(dir, { recursive: true, force: true });
-		}
-	},
-);
+		assert.equal(watch.state.restarts, 1);
+		assert.deepEqual(watch.signals, ["SIGTERM"]);
+		assert.equal(result.summary, `${REAP_NOTICE}\n\n${REPORT}`);
+		assert.equal(result.summarySource, "watcher-reaped");
+		assert.equal(result.exitCode, 0);
+		assert.equal(result.timedOut, undefined);
+	} finally {
+		await watch.stop();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
 
-void it(
-	"does not reap a starting continuation on the interrupted generation's final text, and reaps its own lingering report",
-	{ timeout: TEST_TIMEOUT_MS },
-	async () => {
-		const dir = createTestDir();
-		const sessionFile = createSessionFile(dir, INTERRUPTED_TRANSCRIPT);
-		const gateFile = `${sessionFile}.gate`;
-		const running = makeRunning(dir, sessionFile, { launchEntryCount: INTERRUPTED_LAUNCH_ENTRY_COUNT });
-		const watch = watchWrapUp(running, writeGatedContinuation(dir, sessionFile, gateFile));
+void it("ends a continuation that never reports at the hard deadline with the interrupted generation's output", async () => {
+	const dir = createTestDir();
+	const sessionFile = createSessionFile(dir, INTERRUPTED_TRANSCRIPT);
+	const remainingMs = (STARTUP_POLLS + 1) * 1000;
+	const startTime = Date.now() - RUN_TIMEOUT_SECONDS * 1000 + remainingMs;
+	const hardDeadlineAt = startTime + RUN_TIMEOUT_SECONDS * 1000;
+	const running = makeRunning(dir, sessionFile, { launchEntryCount: INTERRUPTED_LAUNCH_ENTRY_COUNT, startTime });
+	const watch = watchWrapUp(running, writeGatedContinuation(dir, sessionFile, `${sessionFile}.gate`));
 
-		try {
-			await waitUntil(
-				() => watch.state.polls >= STARTUP_POLLS || watch.state.settled,
-				`${STARTUP_POLLS} watcher polls of the continuation`,
-			);
+	try {
+		const result = await watch.watching;
+		const firstSignalAt = watch.signalledAt[0];
 
-			assert.deepEqual(watch.signals, [], "the continuation was signalled while it started");
-			assert.equal(watch.state.replacement?.exitCode, null, "the continuation ended while it started");
-
-			writeFileSync(gateFile, "");
-			const result = await watch.watching;
-
-			assert.equal(watch.state.restarts, 1);
-			assert.deepEqual(watch.signals, ["SIGTERM"]);
-			assert.equal(result.summary, `${REAP_NOTICE}\n\n${REPORT}`);
-			assert.equal(result.summarySource, "watcher-reaped");
-			assert.equal(result.exitCode, 0);
-			assert.equal(result.timedOut, undefined);
-		} finally {
-			await watch.stop();
-			rmSync(dir, { recursive: true, force: true });
-		}
-	},
-);
-
-void it(
-	"ends a continuation that never reports at the hard deadline with the interrupted generation's output",
-	{ timeout: TEST_TIMEOUT_MS },
-	async () => {
-		const dir = createTestDir();
-		const sessionFile = createSessionFile(dir, INTERRUPTED_TRANSCRIPT);
-		const remainingMs = (STARTUP_POLLS + 1) * 1000;
-		const startTime = Date.now() - RUN_TIMEOUT_SECONDS * 1000 + remainingMs;
-		const hardDeadlineAt = startTime + RUN_TIMEOUT_SECONDS * 1000;
-		const running = makeRunning(dir, sessionFile, { launchEntryCount: INTERRUPTED_LAUNCH_ENTRY_COUNT, startTime });
-		const watch = watchWrapUp(running, writeGatedContinuation(dir, sessionFile, `${sessionFile}.gate`));
-
-		try {
-			const result = await watch.watching;
-			const firstSignalAt = watch.signalledAt[0];
-
-			assert.equal(watch.state.restarts, 1);
-			assert.equal(watch.signals[0], "SIGTERM");
-			assert.ok(firstSignalAt !== undefined, "the continuation was never signalled");
-			assert.ok(
-				firstSignalAt >= hardDeadlineAt,
-				`the continuation was signalled ${hardDeadlineAt - firstSignalAt} ms before its hard deadline`,
-			);
-			assert.equal(result.timedOut, "timeout");
-			assert.notEqual(result.summarySource, "watcher-reaped");
-			assert.ok(
-				result.summary.includes(INTERRUPTED_TEXT),
-				`the interrupted generation's output was not salvaged: ${result.summary}`,
-			);
-		} finally {
-			await watch.stop();
-			rmSync(dir, { recursive: true, force: true });
-		}
-	},
-);
+		assert.equal(watch.state.restarts, 1);
+		assert.equal(watch.signals[0], "SIGTERM");
+		assert.ok(firstSignalAt !== undefined, "the continuation was never signalled");
+		assert.ok(
+			firstSignalAt >= hardDeadlineAt,
+			`the continuation was signalled ${hardDeadlineAt - firstSignalAt} ms before its hard deadline`,
+		);
+		assert.equal(result.timedOut, "timeout");
+		assert.notEqual(result.summarySource, "watcher-reaped");
+		assert.ok(
+			result.summary.includes(INTERRUPTED_TEXT),
+			`the interrupted generation's output was not salvaged: ${result.summary}`,
+		);
+	} finally {
+		await watch.stop();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

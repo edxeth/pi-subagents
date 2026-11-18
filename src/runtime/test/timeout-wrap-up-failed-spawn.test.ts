@@ -57,8 +57,7 @@ function watchFailedWrapUpStart(hooks: FailedStartHooks) {
 	const dir = createTestDir();
 	dirs.push(dir);
 	process.env.PI_SUBAGENT_PI_COMMAND = join(dir, "missing-pi");
-	let now = 1_000_000;
-	mock.method(Date, "now", () => now);
+	mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
 	const sessionFile = join(dir, "child.jsonl");
 	writeFileSync(sessionFile, `${JSON.stringify({ type: "session", version: 3, id: "child", cwd: dir })}\n`);
 	const first = new ChildProcess();
@@ -76,24 +75,22 @@ function watchFailedWrapUpStart(hooks: FailedStartHooks) {
 		parentClosePolicy: "terminate",
 		async: true,
 		noSession: true,
-		startTime: now - ELAPSED_AT_WRAP_UP_MS,
+		startTime: Date.now() - ELAPSED_AT_WRAP_UP_MS,
 		sessionFile,
 		abortController: controller,
 		timeoutBudget: { timeoutSeconds: HARD_BUDGET_S },
 		timeoutWarnThreshold: 80,
 		timeoutWrapUp: { kind: "timeout", seconds: HARD_BUDGET_S, threshold: 80 },
 		launchMetadata: makeMetadata(dir),
-	};
-
-	Object.defineProperty(running, "childProcess", {
-		enumerable: true,
-		get: () => current,
-		set(replacement: ChildProcess) {
+		get childProcess() {
+			return current;
+		},
+		set childProcess(replacement: ChildProcess | undefined) {
 			current = replacement;
 
-			if (replacement !== first) hooks.onReplacement?.(replacement, controller);
+			if (replacement && replacement !== first) hooks.onReplacement?.(replacement, controller);
 		},
-	});
+	};
 
 	const watching = watchBackgroundSubagentWithRuntime(
 		running,
@@ -106,7 +103,7 @@ function watchFailedWrapUpStart(hooks: FailedStartHooks) {
 				try {
 					await restartSubagentForTimeoutWrapUp(subagent, { getShellReadyDelayMs: () => 0 }, signal);
 				} finally {
-					now += hooks.clockAdvanceMs;
+					mock.timers.tick(hooks.clockAdvanceMs);
 				}
 			},
 		},
@@ -132,6 +129,7 @@ function watchFailedWrapUpStart(hooks: FailedStartHooks) {
 void describe("wrap-up replacement whose spawn fails", () => {
 	afterEach(() => {
 		mock.restoreAll();
+		mock.timers.reset();
 
 		if (savedPiCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
 		else process.env.PI_SUBAGENT_PI_COMMAND = savedPiCommand;

@@ -9,9 +9,7 @@ import {
 	readLogTail,
 	watchLogSize,
 } from "../background-job-log.ts";
-import { assert, createTestDir, describe, it, waitUntil } from "../../../test/support/index.ts";
-
-const WAIT_MS = 5000;
+import { assert, createTestDir, describe, it } from "../../../test/support/index.ts";
 
 void describe("background job log", () => {
 	void it("creates the log once: a second creation of the same path is refused", () => {
@@ -49,7 +47,8 @@ void describe("background job log", () => {
 		}
 	});
 
-	void it("the watcher cuts the log each time it passes the limit while the writer lives, then stops with the writer", async () => {
+	void it("the watcher cuts the log each time it passes the limit while the writer lives, then stops with the writer", (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
 		const path = join(createTestDir(), "job.log");
 		const fd = openNewLog(path);
 
@@ -61,18 +60,19 @@ void describe("background job log", () => {
 
 		try {
 			writeSync(fd, "x".repeat(2048));
-			await waitUntil(() => cuts.length === 1, "the first cut", WAIT_MS);
+			t.mock.timers.tick(LOG_SIZE_POLL_MS);
+			assert.deepEqual(cuts, [1], "the first poll past the limit cuts");
 			assert.ok(statSync(path).size < 1024, "the log is below the limit after the cut");
 			writeSync(fd, "y".repeat(2048));
-			await waitUntil(() => cuts.length === 2, "the second cut", WAIT_MS);
+			t.mock.timers.tick(LOG_SIZE_POLL_MS);
 			assert.deepEqual(cuts, [1, 2]);
 			assert.match(readFileSync(path, "utf8"), /\(cut 2\)\n$/);
 			writeSync(fd, "z".repeat(1024 - statSync(path).size));
-			await new Promise((resolve) => setTimeout(resolve, LOG_SIZE_POLL_MS * 3));
+			t.mock.timers.tick(LOG_SIZE_POLL_MS * 3);
 			assert.equal(cuts.length, 2);
 			alive = false;
 			writeSync(fd, "w".repeat(4096));
-			await new Promise((resolve) => setTimeout(resolve, LOG_SIZE_POLL_MS * 3));
+			t.mock.timers.tick(LOG_SIZE_POLL_MS * 3);
 			assert.equal(cuts.length, 2, "nothing is cut once the writer is gone");
 		} finally {
 			stop();
@@ -80,7 +80,8 @@ void describe("background job log", () => {
 		}
 	});
 
-	void it("stopping the watcher ends the polling, and a watcher of a missing log stops by itself", async () => {
+	void it("stopping the watcher ends the polling, and a watcher of a missing log stops by itself", (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
 		const dir = createTestDir();
 		const cuts: number[] = [];
 
@@ -90,7 +91,9 @@ void describe("background job log", () => {
 			onCut: (cut) => cuts.push(cut),
 		});
 
-		await new Promise((resolve) => setTimeout(resolve, LOG_SIZE_POLL_MS * 3));
+		t.mock.timers.tick(LOG_SIZE_POLL_MS);
+		writeFileSync(join(dir, "missing.log"), "late output\n");
+		t.mock.timers.tick(LOG_SIZE_POLL_MS * 3);
 		stop();
 		assert.deepEqual(cuts, []);
 	});

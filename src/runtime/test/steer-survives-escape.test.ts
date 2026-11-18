@@ -1,7 +1,7 @@
 // oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
 import "../../../test/support/index.ts";
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { type TestContext, test } from "node:test";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import {
 	activeReportEntries,
@@ -16,6 +16,38 @@ import {
 import { createDeferred } from "../../../test/support/fixture-kit.ts";
 import { coordinatorChild, OUTPUT_TOKENS_PER_REPLY } from "../../../test/support/coordinator-child-session.ts";
 import { getPublishedRunningSubagentCount } from "../nested-lifecycle.ts";
+import { IDLE_POLL_MS } from "../steer-survives-escape.ts";
+
+function fakeIdlePoll(t: TestContext) {
+	t.mock.timers.enable({ apis: ["setInterval"] });
+}
+
+async function passIdlePolls(t: TestContext, session: AgentSession, polls = 4) {
+	if (polls === 0) return;
+	t.mock.timers.tick(IDLE_POLL_MS);
+	await settle(session);
+
+	return passIdlePolls(t, session, polls - 1);
+}
+
+async function pollUntil(t: TestContext, session: AgentSession, condition: () => boolean, polls = 80) {
+	if (condition() || polls === 0) return condition();
+	await passIdlePolls(t, session, 1);
+
+	return pollUntil(t, session, condition, polls - 1);
+}
+
+async function pollUntilResolved(t: TestContext, session: AgentSession, started: Promise<void>) {
+	let resolved = false;
+
+	void started.then(() => {
+		resolved = true;
+
+		return resolved;
+	});
+
+	return pollUntil(t, session, () => resolved);
+}
 
 for (const moment of ["during a tool call", "while the model replies"] as const) {
 	void test(`a report queued ${moment} survives Escape: recorded once after the stopped run, no new turn`, async (t) => {
@@ -144,7 +176,7 @@ void test("an auto-exit coordinator child writes done only after the model answe
 	assert.deepEqual(c.errors, []);
 });
 
-async function escapeWhileRunStarts(h: ParentHarness, id: string, order: "before" | "after") {
+async function escapeWhileRunStarts(t: TestContext, h: ParentHarness, id: string, order: "before" | "after") {
 	const startsBefore = h.agentStarts;
 	const answeredBefore = h.answered;
 	const run = h.session.prompt("Work.");
@@ -152,7 +184,7 @@ async function escapeWhileRunStarts(h: ParentHarness, id: string, order: "before
 
 	if (order === "before") {
 		h.deliver(id);
-		await new Promise<void>((elapsed) => setTimeout(elapsed, 100));
+		await passIdlePolls(t, h.session);
 	}
 
 	pressEscape(h.session);
@@ -184,9 +216,11 @@ function firstReplyId(session: AgentSession) {
 
 for (const order of ["before", "after"] as const) {
 	void test(`a report that arrives ${order} Escape while an earlier extension's before_agent_start handler waits is recorded once, also after the next prompt`, async (t) => {
+		fakeIdlePoll(t);
+
 		const h = await parentSession(t, { mode: "tui", toolHonorsAbort: true, toolTurns: 0, holdsRunStart: 1 });
 
-		await escapeWhileRunStarts(h, "starting", order);
+		await escapeWhileRunStarts(t, h, "starting", order);
 	});
 }
 
@@ -281,6 +315,8 @@ async function assertHeldPair(h: ParentHarness, escaped: boolean, ids = ["held-a
 
 for (const escaped of [true, false]) {
 	void test(`two reports held during a manual compaction ${escaped ? "survive Escape during the wake they start: each recorded once, also after the next prompt" : "reach the model in order, each once, when nobody presses Escape"}`, async (t) => {
+		fakeIdlePoll(t);
+
 		const h = await parentSession(t, {
 			mode: "tui",
 			toolHonorsAbort: true,
@@ -302,12 +338,12 @@ for (const escaped of [true, false]) {
 		h.deliver("held-b");
 		h.compaction.release();
 		await done;
-		await h.runStart.started;
-		await new Promise<void>((elapsed) => setTimeout(elapsed, 100));
+		assert.ok(await pollUntilResolved(t, h.session, h.runStart.started), "the reports started the wake");
+		await passIdlePolls(t, h.session);
 
 		if (escaped) pressEscape(h.session);
 		h.runStart.release();
-		assert.ok(await until(() => !h.session.isStreaming), "the wake settled");
+		assert.ok(await pollUntil(t, h.session, () => !h.session.isStreaming), "the wake settled");
 		await settle(h.session);
 
 		assert.equal(h.agentStarts, startsBefore + 1, "the reports started one run");
@@ -319,6 +355,8 @@ for (const escaped of [true, false]) {
 
 for (const escaped of [true, false]) {
 	void test(`two reports held between agent loops and released when the run settles ${escaped ? "survive Escape during the wake they start: each recorded once, also after the next prompt" : "reach the model in order, each once, when nobody presses Escape"}`, async (t) => {
+		fakeIdlePoll(t);
+
 		const h = await parentSession(t, {
 			mode: "tui",
 			toolHonorsAbort: true,
@@ -333,16 +371,15 @@ for (const escaped of [true, false]) {
 		h.deliver("held-a");
 		h.deliver("held-b");
 		h.settleBoundary.release();
-		await h.runStart.started;
-		await new Promise<void>((elapsed) => setTimeout(elapsed, 100));
+		assert.ok(await pollUntilResolved(t, h.session, h.runStart.started), "the reports started the wake");
+		await passIdlePolls(t, h.session);
 		const answeredAtEscape = h.answered;
 
 		if (escaped) pressEscape(h.session);
 		h.runStart.release();
 		await run;
 		await settle(h.session);
-		await new Promise<void>((elapsed) => setTimeout(elapsed, 100));
-		await settle(h.session);
+		await passIdlePolls(t, h.session);
 
 		if (escaped) assert.equal(h.answered, answeredAtEscape, "no model request answered after the abort");
 		assert.equal(h.agentStarts, 2, "the reports started one wake and no other run");
@@ -350,11 +387,16 @@ for (const escaped of [true, false]) {
 
 		const startsBefore = h.agentStarts;
 		h.deliver("idle-later");
-		assert.ok(await until(() => h.agentStarts > startsBefore), "a later report to the idle parent still wakes it");
+		assert.ok(
+			await pollUntil(t, h.session, () => h.agentStarts > startsBefore),
+			"a later report to the idle parent still wakes it",
+		);
 	});
 }
 
 void test("two reports held between agent loops wait for a manual compaction an earlier agent_settled handler starts, then wake the parent once", async (t) => {
+	fakeIdlePoll(t);
+
 	const h = await parentSession(t, {
 		mode: "tui",
 		toolHonorsAbort: true,
@@ -378,15 +420,15 @@ void test("two reports held between agent loops wait for a manual compaction an 
 	h.deliver("held-b");
 	h.settleBoundary.release();
 	await run;
-	await new Promise<void>((elapsed) => setTimeout(elapsed, 100));
+	await passIdlePolls(t, h.session);
 
 	assert.equal(h.agentStarts, 3, "no report started a run while the compaction waits");
 	assert.equal(reportEntries(h.session, "held-a").length + reportEntries(h.session, "held-b").length, 0);
 
 	h.compaction.release();
 	await compaction;
-	assert.ok(await until(() => h.agentStarts > 3), "the reports started a run after the compaction");
-	assert.ok(await until(() => !h.session.isStreaming), "the wake settled");
+	assert.ok(await pollUntil(t, h.session, () => h.agentStarts > 3), "the reports started a run after the compaction");
+	assert.ok(await pollUntil(t, h.session, () => !h.session.isStreaming), "the wake settled");
 	await settle(h.session);
 
 	assert.equal(h.agentStarts, 4, "the reports started one wake");
@@ -395,6 +437,8 @@ void test("two reports held between agent loops wait for a manual compaction an 
 
 for (const fresh of [true, false]) {
 	void test(`two reports held for a wake that is still pending at a reload${fresh ? ", and a report sent through the new runtime," : ""} are recorded once each, in order, when Escape stops that wake, and nothing wakes the parent again`, async (t) => {
+		fakeIdlePoll(t);
+
 		const h = await parentSession(t, {
 			mode: "tui",
 			toolHonorsAbort: true,
@@ -421,16 +465,15 @@ for (const fresh of [true, false]) {
 
 		if (fresh) h.deliver("held-c");
 		laterSettledReleased.resolve();
-		await h.runStart.started;
-		await new Promise<void>((elapsed) => setTimeout(elapsed, 100));
+		assert.ok(await pollUntilResolved(t, h.session, h.runStart.started), "the held reports started the wake");
+		await passIdlePolls(t, h.session);
 		const answeredAtEscape = h.answered;
 
 		pressEscape(h.session);
 		h.runStart.release();
 		await run;
 		await settle(h.session);
-		await new Promise<void>((elapsed) => setTimeout(elapsed, 100));
-		await settle(h.session);
+		await passIdlePolls(t, h.session);
 
 		assert.equal(h.answered, answeredAtEscape, "no model request answered after the abort");
 		assert.equal(h.agentStarts, 2, "the reports started one wake and no other run");
@@ -468,6 +511,8 @@ void test("a report held during a manual compaction still wakes the parent when 
 });
 
 void test("a report Escape cleared is recorded once, without a turn, when a reload replaces pi-subagents before the stopped run's settle reaches it", async (t) => {
+	fakeIdlePoll(t);
+
 	const h = await parentSession(t, { mode: "tui", toolHonorsAbort: true });
 	const earlierSettledStarted = createDeferred<void>();
 	const earlierSettledReleased = createDeferred<void>();
@@ -486,7 +531,7 @@ void test("a report Escape cleared is recorded once, without a turn, when a relo
 	earlierSettledReleased.resolve();
 	await run;
 	await settle(h.session);
-	await new Promise<void>((elapsed) => setTimeout(elapsed, 100));
+	await passIdlePolls(t, h.session);
 
 	assert.equal(reportEntries(h.session, "cleared").length, 1, "the report is in the transcript after the stopped run");
 	assert.equal(h.agentStarts, 1, "the report did not start a new run");
@@ -550,6 +595,8 @@ const PHASES_WITHOUT_RUN = [
 
 for (const { phase, options, runsBefore, run } of PHASES_WITHOUT_RUN) {
 	void test(`after ${phase}, a report that arrives while a run starts still survives Escape once`, async (t) => {
+		fakeIdlePoll(t);
+
 		const h = await parentSession(t, {
 			mode: "tui",
 			toolHonorsAbort: true,
@@ -564,11 +611,13 @@ for (const { phase, options, runsBefore, run } of PHASES_WITHOUT_RUN) {
 		await run(h);
 
 		assert.equal(h.agentStarts, runsBefore);
-		await escapeWhileRunStarts(h, "after-phase", "before");
+		await escapeWhileRunStarts(t, h, "after-phase", "before");
 	});
 }
 
 void test("a report held while Pi is busy without a run is recorded, without a turn, when the session shuts down", async (t) => {
+	fakeIdlePoll(t);
+
 	const h = await parentSession(t, {
 		mode: "tui",
 		toolHonorsAbort: true,
@@ -591,7 +640,7 @@ void test("a report held while Pi is busy without a run is recorded, without a t
 	h.compaction.release();
 	await done;
 	await settle(h.session);
-	await new Promise<void>((elapsed) => setTimeout(elapsed, 100));
+	await passIdlePolls(t, h.session);
 	assert.equal(reportEntries(h.session, "shutdown").length, 1, "the report is not recorded again");
 	assert.equal(h.agentStarts, startsBefore, "the report started no run");
 });

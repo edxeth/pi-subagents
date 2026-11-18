@@ -57,6 +57,17 @@ export interface StartJobOptions {
 	records?: JobRecordStore;
 	logSizeLimitBytes?: number;
 	processTools?: ProcessToolsLoader;
+	armTimeLimit?: TimeLimitArmer;
+}
+
+export type TimeLimitArmer = (onLimit: () => void, ms: number) => { clear: () => void };
+
+function armTimeLimit(onLimit: () => void, ms: number) {
+	const timer = setTimeout(onLimit, ms);
+
+	timer.unref();
+
+	return { clear: () => clearTimeout(timer) };
 }
 
 export interface JobEntry {
@@ -161,7 +172,7 @@ export function startJob(options: StartJobOptions) {
 	});
 
 	let chosenEnd: "stopped" | "timed-out" | undefined;
-	let timeout: ReturnType<typeof setTimeout> | undefined;
+	let timeout: { clear: () => void } | undefined;
 	let recordPath: string | undefined;
 
 	const entry: JobEntry = {
@@ -189,7 +200,7 @@ export function startJob(options: StartJobOptions) {
 	const end = (state: Exclude<JobState, "running">) => {
 		if (job.state !== "running") return;
 
-		if (timeout) clearTimeout(timeout);
+		timeout?.clear();
 		job.state = state;
 		job.endedAt = Date.now();
 
@@ -236,8 +247,7 @@ export function startJob(options: StartJobOptions) {
 
 		if (signal !== null) job.signal = signal;
 		entry.shellExited = true;
-
-		if (timeout) clearTimeout(timeout);
+		timeout?.clear();
 
 		if (chosenEnd !== undefined || child.pid === undefined) {
 			end(chosenEnd ?? "exited");
@@ -261,8 +271,7 @@ export function startJob(options: StartJobOptions) {
 	});
 
 	if (options.timeoutMs !== undefined) {
-		timeout = setTimeout(() => entry.stop("timed-out"), options.timeoutMs);
-		timeout.unref();
+		timeout = (options.armTimeLimit ?? armTimeLimit)(() => entry.stop("timed-out"), options.timeoutMs);
 	}
 
 	if (child.pid !== undefined) {

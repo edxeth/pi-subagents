@@ -1,6 +1,6 @@
 import { mock } from "node:test";
 import { startJob, stopAllJobs } from "../background-jobs.ts";
-import { assert, createTestDir, describe, it, join, rmSync, sleep } from "../../../test/support/index.ts";
+import { assert, createTestDir, describe, it, join, rmSync } from "../../../test/support/index.ts";
 import { commandContext } from "../../../test/support/extension-context.ts";
 import { publishRunningSubagentCountForTest } from "../../../test/support/project.ts";
 import {
@@ -176,7 +176,8 @@ void describe("subagent-done.ts recovery ownership", () => {
 	});
 
 	void describe("continuation after staged success", () => {
-		void it("reports a permanent provider error from the continuation, not the staged success", async () => {
+		void it("reports a permanent provider error from the continuation, not the staged success", (t) => {
+			t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 			const h = loadRecoveryChild({ interactive: false });
 
 			try {
@@ -187,7 +188,7 @@ void describe("subagent-done.ts recovery ownership", () => {
 				h.emit(agentStartEvent(), h.ctx);
 				h.emit(agentEndEvent([assistantMessage("error", "insufficient_quota")]), h.ctx);
 				h.emit({ type: "agent_settled", aborted: false }, h.ctx);
-				await sleep(0);
+				t.mock.timers.tick(0);
 				assertNoExit(h);
 				assert.equal(h.shutdowns, 1);
 
