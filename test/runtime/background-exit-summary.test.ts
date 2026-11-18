@@ -20,6 +20,7 @@ import {
 	rmSync,
 	waitUntil,
 } from "../support/index.ts";
+import { ChildWithPid } from "../support/child-with-pid.ts";
 
 const dirs: string[] = [];
 
@@ -29,15 +30,6 @@ function pidOf(child: ChildProcess) {
 	if (child.pid === undefined) throw new Error("The spawned child has no pid.");
 
 	return child.pid;
-}
-
-class GroupChild extends ChildProcess {
-	override readonly pid: number;
-
-	constructor(pid: number) {
-		super();
-		this.pid = pid;
-	}
 }
 
 function spawnDetachedGroup() {
@@ -284,7 +276,7 @@ void describe("background exit summary and reap", () => {
 	void it("records the kill failure when a timed-out replacement group survives escalation", async () => {
 		const sessionFile = makeSession();
 		const firstChild = new ChildProcess();
-		const wrapUpChild = new GroupChild(spawnDetachedGroup());
+		const wrapUpChild = new ChildWithPid(spawnDetachedGroup());
 		const signals: Array<NodeJS.Signals> = [];
 
 		const running = makeRunning(
@@ -398,7 +390,7 @@ void describe("background exit summary and reap", () => {
 
 	void it("falls back to killing the child directly when abort cannot signal the group", async () => {
 		const sessionFile = makeSession();
-		const child = new GroupChild(999_999_999);
+		const child = new ChildWithPid(999_999_999);
 		const kill = mock.method(child, "kill");
 
 		const running = makeRunning(sessionFile, child, {});

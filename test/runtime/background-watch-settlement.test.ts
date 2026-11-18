@@ -17,6 +17,7 @@ import {
 	it,
 	rmSync,
 } from "../support/index.ts";
+import { ChildWithPid } from "../support/child-with-pid.ts";
 
 const UNREACHABLE_PID = 42_424_242;
 
@@ -64,10 +65,7 @@ function countingProbe() {
 const psIsMissing: ProcessTableReader = () => Promise.reject(errorWithCode("ENOENT"));
 
 function childWithPid() {
-	const child = new ChildProcess();
-	Object.defineProperty(child, "pid", { value: UNREACHABLE_PID });
-
-	return child;
+	return new ChildWithPid(UNREACHABLE_PID);
 }
 
 function makeSession() {

@@ -16,6 +16,7 @@ import {
 	rmSync,
 	waitUntil,
 } from "../support/index.ts";
+import { ChildWithPid } from "../support/child-with-pid.ts";
 
 const ZOMBIE_PARENT_SOURCE = `
 const { spawn } = require("node:child_process");
@@ -96,13 +97,6 @@ function makeSession() {
 	return createSessionFile(dir, [{ type: "session", id: "sess", version: 3 }]);
 }
 
-function childWithPid(pid: number) {
-	const child = new ChildProcess();
-	Object.defineProperty(child, "pid", { value: pid });
-
-	return child;
-}
-
 function makeRunning(
 	sessionFile: string,
 	childProcess: ChildProcess,
@@ -148,7 +142,7 @@ async function watchKilledChild(
 	},
 ) {
 	const sessionFile = makeSession();
-	const child = childWithPid(groupPid);
+	const child = new ChildWithPid(groupPid);
 	const wrapUpChild = new ChildProcess();
 	const signals: NodeJS.Signals[] = [];
 	let restarts = 0;
@@ -322,7 +316,7 @@ void describe("background watcher over a process group that holds only zombies",
 	void it("keeps waiting while a live member shares the group, then reports the failed kill", async () => {
 		const liveGroup = spawnLiveGroup();
 		const sessionFile = makeSession();
-		const child = childWithPid(liveGroup);
+		const child = new ChildWithPid(liveGroup);
 		const running = makeRunning(sessionFile, child, { timeoutSeconds: 1 });
 		const signals: NodeJS.Signals[] = [];
 		let settled = false;

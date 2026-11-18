@@ -280,7 +280,7 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 
 		writeFileSync(ancestorFile, header("session-ancestor"));
 		writeFileSync(childFile, header("session-child", { parentSession: ancestorFile }));
-		ctx.sessionManager.getSessionId = () => "session-child";
+		const childCtx = { ...ctx, sessionManager: { ...ctx.sessionManager, getSessionId: () => "session-child" } };
 
 		const artifactRoot = createTestDir();
 		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
@@ -288,7 +288,7 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 		const { running, runDir } = await launchVerifiedFanOut(
 			{ name: "vf-run", title: "VF run", task: "freeze recipients", agent: "vf-worker" },
 			loadVfAgent(repo),
-			ctx,
+			childCtx,
 		);
 
 		try {

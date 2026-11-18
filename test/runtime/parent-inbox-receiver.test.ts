@@ -156,9 +156,8 @@ function parentHarness(
 			cwd: "/repo",
 			sessionManager: manager,
 			isIdle: () => idle,
+			liveSignal: () => (idle ? undefined : loop.signal),
 		});
-
-		Object.defineProperty(ctx, "signal", { get: () => (idle ? undefined : loop.signal) });
 
 		return ctx;
 	};

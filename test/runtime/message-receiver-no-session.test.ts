@@ -1,5 +1,5 @@
 import { existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { SessionManager, type SessionShutdownEvent } from "@earendil-works/pi-coding-agent";
 import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
 import { inboxPathForSession, takeReceipt, writeLetter } from "../../src/session/inbox.ts";
@@ -14,9 +14,11 @@ const FAST_POLL_MS = 20;
 function child(persisted: boolean) {
 	const sessionFile = join(createTestDir(), "child.jsonl");
 	const recorder = new ExtensionRecorder();
-	const sessionManager = SessionManager.inMemory("/repo");
 
-	if (persisted) sessionManager.getSessionFile = () => sessionFile;
+	const sessionManager = persisted
+		? SessionManager.open(sessionFile, dirname(sessionFile), "/repo")
+		: SessionManager.inMemory("/repo");
+
 	installMessageReceiver(
 		recorder.api,
 		{ PI_SUBAGENT_SESSION: sessionFile, PI_SUBAGENT_PARENT_INBOX: PARENT_INBOX, PI_SUBAGENT_PARENT_AGENT: "" },

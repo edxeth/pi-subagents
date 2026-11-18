@@ -21,6 +21,7 @@ import {
 	it,
 	rmSync,
 } from "../support/index.ts";
+import { ChildWithPid } from "../support/child-with-pid.ts";
 
 const dirs: string[] = [];
 
@@ -30,15 +31,6 @@ function pidOf(child: ChildProcess) {
 	if (child.pid === undefined) throw new Error("The spawned child has no pid.");
 
 	return child.pid;
-}
-
-class GroupChild extends ChildProcess {
-	override readonly pid: number;
-
-	constructor(pid: number) {
-		super();
-		this.pid = pid;
-	}
 }
 
 class ExitedChild extends ChildProcess {
@@ -264,7 +256,7 @@ void describe("background watcher timeout budgets", () => {
 		process.kill(-pid, "SIGKILL");
 		await waitForProcessGroupExit(pid, 2000);
 
-		const child = new GroupChild(pid);
+		const child = new ChildWithPid(pid);
 		const running = makeRunning(sessionFile, child, {}, { noSession: true });
 		running.timeoutBudget = undefined;
 
@@ -898,7 +890,7 @@ void describe("background watcher timeout budgets", () => {
 	});
 	void it("escalates to SIGKILL when the child ignores the first signal", async () => {
 		const sessionFile = makeSession();
-		const child = new GroupChild(spawnDetachedGroup());
+		const child = new ChildWithPid(spawnDetachedGroup());
 		const signals: Array<NodeJS.Signals> = [];
 		const killed = createDeferred<undefined>();
 		const running = makeRunning(sessionFile, child, { timeoutSeconds: 1 });
@@ -932,7 +924,7 @@ void describe("background watcher timeout budgets", () => {
 	});
 	void it("escalates against a child that publishes a done sidecar but does not die", async () => {
 		const sessionFile = makeSession();
-		const child = new GroupChild(spawnDetachedGroup());
+		const child = new ChildWithPid(spawnDetachedGroup());
 		const signals: Array<NodeJS.Signals> = [];
 		const killed = createDeferred<undefined>();
 		const running = makeRunning(sessionFile, child, { timeoutSeconds: 1 });

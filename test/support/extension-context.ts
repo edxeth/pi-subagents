@@ -188,9 +188,14 @@ export function recordingUi(overrides: RecordingUiOverrides = {}) {
 
 const sharedModelRegistry = new ModelRegistry(await createIsolatedModelRuntime());
 
-export type ExtensionContextOverrides = Partial<Omit<ExtensionContext, "ui">> & { ui?: RecordingUi };
+export type ExtensionContextOverrides = Partial<Omit<ExtensionContext, "ui">> & {
+	ui?: RecordingUi;
+	liveSignal?: () => AbortSignal | undefined;
+};
 
 export function extensionContext(overrides: ExtensionContextOverrides = {}) {
+	const { liveSignal } = overrides;
+
 	return {
 		ui: overrides.ui ?? recordingUi(),
 		mode: overrides.mode ?? "tui",
@@ -202,7 +207,9 @@ export function extensionContext(overrides: ExtensionContextOverrides = {}) {
 		scopedModels: overrides.scopedModels ?? [],
 		isIdle: overrides.isIdle ?? (() => true),
 		isProjectTrusted: overrides.isProjectTrusted ?? (() => true),
-		signal: overrides.signal,
+		get signal() {
+			return liveSignal ? liveSignal() : overrides.signal;
+		},
 		abort: overrides.abort ?? (() => {}),
 		hasPendingMessages: overrides.hasPendingMessages ?? (() => false),
 		shutdown: overrides.shutdown ?? (() => {}),
@@ -216,8 +223,7 @@ export type CommandContextOverrides = ExtensionContextOverrides &
 	Partial<Omit<ExtensionCommandContext, keyof ExtensionContext>>;
 
 export function commandContext(overrides: CommandContextOverrides = {}) {
-	return {
-		...extensionContext(overrides),
+	return Object.assign(extensionContext(overrides), {
 		getSystemPromptOptions: overrides.getSystemPromptOptions ?? (() => ({ cwd: "/parent" })),
 		waitForIdle: overrides.waitForIdle ?? (async () => {}),
 		newSession: overrides.newSession ?? (async () => ({ cancelled: true })),
@@ -225,22 +231,21 @@ export function commandContext(overrides: CommandContextOverrides = {}) {
 		navigateTree: overrides.navigateTree ?? (async () => ({ cancelled: true })),
 		switchSession: overrides.switchSession ?? (async () => ({ cancelled: true })),
 		reload: overrides.reload ?? (async () => {}),
-	};
+	});
 }
 
 export type ToolContextOverrides = ExtensionContextOverrides &
 	Partial<Pick<ExtensionToolContext, "executeTool">> & { tools?: ExtensionToolContext["tools"] };
 
 export function toolContext(overrides: ToolContextOverrides = {}) {
-	return {
-		...extensionContext(overrides),
+	return Object.assign(extensionContext(overrides), {
 		tools: overrides.tools ?? [],
 		executeTool:
 			overrides.executeTool ??
 			(async () => {
 				throw new Error("executeTool is not available on the tool context fixture");
 			}),
-	};
+	});
 }
 
 export function runStartEvent(cwd: string) {

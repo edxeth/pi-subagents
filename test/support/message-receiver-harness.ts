@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { type ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
 import { createLetterId, inboxPathForSession, type Letter } from "../../src/session/inbox.ts";
@@ -79,12 +79,20 @@ export function receiverHarness(
 		pollIntervalMs: options.pollIntervalMs ?? FAST_POLL_MS,
 	});
 
-	const sessionManager = SessionManager.inMemory("/repo");
+	const sessionManager = options.persisted
+		? SessionManager.open(sessionFile, dirname(sessionFile), "/repo")
+		: SessionManager.inMemory("/repo");
 
-	if (options.persisted) sessionManager.getSessionFile = () => sessionFile;
-	const ctx = extensionContext({ mode, hasUI: mode === "tui", cwd: "/repo", isIdle: () => idle, sessionManager });
 	const loop = new AbortController();
-	Object.defineProperty(ctx, "signal", { get: () => (idle ? undefined : loop.signal) });
+
+	const ctx = extensionContext({
+		mode,
+		hasUI: mode === "tui",
+		cwd: "/repo",
+		isIdle: () => idle,
+		liveSignal: () => (idle ? undefined : loop.signal),
+		sessionManager,
+	});
 
 	const harness: ReceiverHarness = {
 		recorder,

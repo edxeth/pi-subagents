@@ -6,6 +6,7 @@ import { createProcessGroupInspector, type ProcessProbe } from "../../src/runtim
 import { buildCompletedSubagentResult } from "../../src/runtime/state.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import type { RunningSubagent, SubagentResult, SubagentTimeoutBudget } from "../../src/types.ts";
+import { ChildWithPid } from "../support/child-with-pid.ts";
 import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSync } from "../support/index.ts";
 
 const UNREACHABLE_PID = 42_424_242;
@@ -51,10 +52,7 @@ function psFailsSlowly() {
 }
 
 function childWithPid(pid = UNREACHABLE_PID) {
-	const child = new ChildProcess();
-	Object.defineProperty(child, "pid", { value: pid });
-
-	return child;
+	return new ChildWithPid(pid);
 }
 
 function makeSession() {

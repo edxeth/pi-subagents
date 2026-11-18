@@ -62,6 +62,7 @@ export interface ReceiverSdkSession {
 	readonly passes: number;
 	holdReplies(): void;
 	releaseReplies(): void;
+	failNextReply(errorMessage: string): void;
 	holdCompaction(): { entered: Promise<void>; release(): void };
 	holdSettle(): { entered: Promise<void>; release(): void };
 	letterIdsInSession(): string[];
@@ -93,6 +94,7 @@ export async function receiverSdkSession(t: TestContext, options: ReceiverSdkOpt
 	let replies = 0;
 	let passes = 0;
 	let replyGate: Deferred<void> | undefined;
+	let nextReplyError: string | undefined;
 	let compactionGate: { entered: Deferred<void>; release: Deferred<void> } | undefined;
 	let crashed = false;
 	let settleGate: { entered: Deferred<void>; release: Deferred<void> } | undefined;
@@ -173,6 +175,21 @@ export async function receiverSdkSession(t: TestContext, options: ReceiverSdkOpt
 							content: [{ type: "text", text: "Done." }],
 							usage: NO_USAGE,
 						};
+
+						if (nextReplyError !== undefined) {
+							const failed: AssistantMessage = {
+								...message,
+								stopReason: "error",
+								content: [],
+								errorMessage: nextReplyError,
+							};
+
+							nextReplyError = undefined;
+							stream.push({ type: "error", reason: "error", error: failed });
+							stream.end(failed);
+
+							return stream;
+						}
 
 						const gate = replyGate;
 						const signal = streamOptions.signal;
@@ -269,6 +286,9 @@ export async function receiverSdkSession(t: TestContext, options: ReceiverSdkOpt
 		releaseReplies() {
 			replyGate?.resolve();
 			replyGate = undefined;
+		},
+		failNextReply(errorMessage) {
+			nextReplyError = errorMessage;
 		},
 		holdCompaction() {
 			const gate = { entered: createDeferred<void>(), release: createDeferred<void>() };

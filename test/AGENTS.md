@@ -35,3 +35,4 @@
 - A single `mock.timers.tick(ms)` does not run a timer that its own callback re-arms; tick in 1 ms steps.
 - To prove that a poller does nothing, mock `setInterval` and tick the poll instead of sleeping.
 - To prove that shutdown waits for a worktree run end in flight, await `onTakeOver` of the `watchWorktreeRun` options and assert the phase it found; never wait a fixed time.
+- Never patch a method or property on one real object instance (a session manager, a context, an agent, a `ChildProcess`): no lint rule sees it. Use `liveSignal` of `extensionContext` for a signal that follows the run state, `SessionManager.open(sessionFile, dirname(sessionFile), cwd)` for a child whose session has a file, `failNextReply` of `test/support/receiver-sdk-session.ts` to fail a model request, and `ChildWithPid` (`test/support/child-with-pid.ts`) for a child process with a given pid.

@@ -58,17 +58,16 @@ function registered(shouldRegister: (name: string) => boolean = () => true) {
 		),
 	});
 
-	const tool = recorder.tools.get(BACKGROUND_COMMAND_TOOL_NAME);
+	const backgroundTool = recorder.tools.get(BACKGROUND_COMMAND_TOOL_NAME);
 
-	if (tool) {
-		const execute = tool.execute.bind(tool);
+	const tool = backgroundTool && {
+		...backgroundTool,
+		execute: (...args: Parameters<typeof backgroundTool.execute>) => {
+			caller = args[0];
 
-		tool.execute = (id, ...rest) => {
-			caller = id;
-
-			return execute(id, ...rest);
-		};
-	}
+			return backgroundTool.execute(...args);
+		},
+	};
 
 	return { recorder, cwd, ctx, tool };
 }

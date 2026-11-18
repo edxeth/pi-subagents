@@ -8,6 +8,7 @@ import type { PollResult } from "../../src/mux/poll.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import type { JsonObject } from "../../src/session/session-json.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
+import { ChildWithPid } from "../support/child-with-pid.ts";
 import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSync } from "../support/index.ts";
 
 const dirs: string[] = [];
@@ -180,8 +181,7 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 
 		void it(`row 1 over row 3: the same stop is cancelled when the group cannot be confirmed stopped (sidecar ${sidecar.type})`, async () => {
 			const sessionFile = makeSession();
-			const child = new ChildProcess();
-			Object.defineProperty(child, "pid", { value: UNREACHABLE_PID });
+			const child = new ChildWithPid(UNREACHABLE_PID);
 			const controller = new AbortController();
 
 			const running = makeRunning(sessionFile, {

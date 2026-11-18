@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, mock } from "node:test";
 import { type ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
@@ -81,14 +81,8 @@ interface Receiver {
 	shownBodies(): string[];
 	bytesSince(from: number): number;
 	modelAnswers(): void;
+	modelWorks(): void;
 	stop(): void;
-}
-
-function childSessionManager(sessionFile: string) {
-	const sessionManager = SessionManager.inMemory("/repo");
-	sessionManager.getSessionFile = () => sessionFile;
-
-	return sessionManager;
 }
 
 function startedReceiver(sessionFile = join(createTestDir(), "child.jsonl")) {
@@ -100,10 +94,18 @@ function startedReceiver(sessionFile = join(createTestDir(), "child.jsonl")) {
 		{ PI_SUBAGENT_SESSION: sessionFile, PI_SUBAGENT_PARENT_INBOX: PARENT.inbox },
 		{ pollIntervalMs: FAST_POLL_MS },
 	);
-	const sessionManager = childSessionManager(sessionFile);
-	const ctx = extensionContext({ mode: "tui", hasUI: true, cwd: "/repo", isIdle: () => idle, sessionManager });
+	const sessionManager = SessionManager.open(sessionFile, dirname(sessionFile), "/repo");
 	const loop = new AbortController();
-	Object.defineProperty(ctx, "signal", { get: () => (idle ? undefined : loop.signal) });
+
+	const ctx = extensionContext({
+		mode: "tui",
+		hasUI: true,
+		cwd: "/repo",
+		isIdle: () => idle,
+		liveSignal: () => (idle ? undefined : loop.signal),
+		sessionManager,
+	});
+
 	recorder.emit(sessionStartEvent(), ctx);
 	recorder.emit(inputEvent(undefined, "interactive"), ctx);
 	const messages = () => recorder.sentMessages.filter((sent) => sent.message.customType === "subagent_message");
@@ -129,6 +131,9 @@ function startedReceiver(sessionFile = join(createTestDir(), "child.jsonl")) {
 			}
 
 			recorded = messages().length;
+			sessionManager.appendMessage(assistantMessage("stop"));
+		},
+		modelWorks: () => {
 			sessionManager.appendMessage(assistantMessage("stop"));
 		},
 		stop: () => recorder.emit(sessionShutdownEvent(), ctx),
@@ -362,7 +367,7 @@ void describe("flow control at the receiver (ADR 0006, Flow control)", () => {
 					poll();
 				}
 
-				h.modelAnswers();
+				h.modelWorks();
 				poll();
 			}
 
