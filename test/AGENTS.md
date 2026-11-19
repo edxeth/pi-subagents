@@ -2,7 +2,6 @@
 
 - A suite whose subject is one source directory lives in that directory's `test/` folder (`src/runtime/test/`, enforced by `landmines-structure/colocated-tests`); a suite that spans several stays here, mirroring `src/`. Name a suite after the behavior it tests. `test/support/` holds shared fixtures, split by fixture domain. These rules apply to tests in `src/**/test/` too.
 - `npm test` runs every `test/**/*.test.ts` and `src/**/test/*.test.ts` file, each in its own process, several at a time. A suite must not depend on the state or the order of another file, and a file with another name does not run.
-- Register tests with `void it(...)`, `void describe(...)`, or `void test(...)`: node:test tracks the returned promise itself, and `no-floating-promises` rejects a bare call. Await `t.test(...)` subtests inside a test body.
 
 ## Environment and isolation
 
@@ -13,7 +12,7 @@
 - A fixture that sets `TEST_CAPTURE_DIR` points it at its own directory: it is not a tracked key, so another suite can leave a stale value.
 - Close a `SubagentsExtensionHost` (`test/support/subagents-extension-host.ts`) with `shutdownSession` when the test is done: registering the real factory leases process-wide state (the cache-runtime bridge), and an unclosed lease leaks into later suites.
 - A test that starts a session with the full extension (`startSession` with `subagentsExtension`) leaves that session's context in the widget manager, and `resetSubagentStateForTest` does not detach it: later suites in the same file fail on a stale context, and the run hangs. Load without starting unless the test needs `session_start`.
-- Point every model provider of an offline session at `offlineEndpoint(t, what)` (`test/support/offline-endpoint.ts`, a `node:http` server on port 0 that refuses and records each request and fails the test if one arrived), never a replaced `fetch` and never an unreachable host: a stray model request then stays on the machine. A fake HTTP API is a `node:http` server on port 0 too.
+- Point every model provider of an offline session at `offlineEndpoint(t, what)` (`test/support/offline-endpoint.ts`, a `node:http` server on port 0 that refuses and records each request and fails the test if one arrived), never an unreachable host: a stray model request then stays on the machine.
 
 ## Pi behavior that tests depend on
 
@@ -29,14 +28,13 @@
 - To let a queued `spawn` error surface before asserting, a test yields twice with `setImmediate` (`src/runtime/test/timeout-wrap-up-failed-spawn.test.ts`); one yield is not enough.
 - Pi runs an event's handlers in extension load order and awaits each, and reports idle before it awaits the `agent_settled` handlers of a run; a wake sent while they run starts its run after the last of them (pattern: `src/session/test/claimed-letter-recovery.test.ts`).
 - Pi's `isIdle` is false while a manual compaction runs too, but only a run takes a steer: a `triggerTurn: true` message during a compaction without a run starts a run (`src/session/test/message-receiver-delivery-state.test.ts`).
-- Never replace `process.stdout.write` in a test: the node:test worker reports results through stdout, so the file hangs for minutes and fails without detail. Inject the output instead (pattern: the `output` parameter of `registerHostedTerminalStatus` in `src/tools/hosted-terminal-status.ts`).
 
 ## Doubles and waits (ADR 0009)
 
 - A test that sends `kind: "question"` through the real child extension on the ask-and-end path arms the 750 ms forced exit of `src/tools/question-outcome.ts`. `loadChild` (`test/support/child-question.ts`) injects a fake exit through `subagentDoneExtension(pi, { exit })` and exposes it as `child.exit`; move the timers with `mockForcedExitTimer` and `drive`. Never replace `process.exit`.
 - Never patch a method or property on one real object instance (a session manager, a context, an agent, a `ChildProcess`): no lint rule sees it. Use `liveSignal` of `extensionContext` for a signal that follows the run state, `SessionManager.open(sessionFile, dirname(sessionFile), cwd)` for a child whose session has a file, `failNextReply` of `test/support/receiver-sdk-session.ts` to fail a model request, and `ChildWithPid` (`test/support/child-with-pid.ts`) or another `ChildProcess` subclass for a child process with a given pid or `kill`.
 - To fail a file operation or a process probe in a launch, pass a fake through the module's own seam (`runtime.launchFiles`, the hosted gate argument, `claimFolderReader`, the poll `probes`) instead of patching `node:fs` or `process`.
-- To hold or fail a worktree record write, launch with `RECORD_HOLDING_RUNTIME` from `test/support/worktree-run-end.ts` and use `holdRecordWrite`; never patch `fs`.
+- To hold or fail a worktree record write, launch with `RECORD_HOLDING_RUNTIME` from `test/support/worktree-run-end.ts` and use `holdRecordWrite`.
 - Wait for `run-child.mjs`'s PID file (written once its signal handlers are installed) or the fake terminal's `terminals/<id>.exit` file, never a fixed delay.
 - To prove the inbox receiver did not act, wait for its passes (`onPass` of `MessageReceiverOptions`), not for a time.
 - To prove that shutdown waits for a worktree run end in flight, await `onTakeOver` of the `watchWorktreeRun` options and assert the phase it found; never wait a fixed time.
