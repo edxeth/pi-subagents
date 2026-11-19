@@ -1725,46 +1725,28 @@ node --test test/launch/interactive-launch.test.ts
 
 `test/mux/herdr-core.test.ts` covers detection, the setup hint, child terminal creation with Herdr app labels, I/O, screen polling, and close. `test/mux/herdr-core-placement.test.ts` covers the `auto`, `tab`, and `same-tab` policies and the error for any other value. `test/launch/interactive-launch.test.ts` covers launch parity for cwd, env, flags, trust-project approval, session settings, model and thinking resolution, tool narrowing, skills, lifecycle policy, forked children, and the close of a terminal whose launch command never arrives. `test/launch/background-host.test.ts` runs background children through a fake `herdr-core` that executes them, `src/runtime/test/background-watch-hosted.test.ts` covers the watcher's wait for a hosted exit report, and `src/tools/test/hosted-terminal-status.test.ts` covers the status reports. `test/mux/herdr-core-work.test.ts` covers the outstanding work label, and `src/mux/test/herdr-core-ownership.test.ts`, `src/mux/test/herdr-core-cleanup.test.ts`, and `test/mux/herdr-core-reaper.test.ts` cover the cleanup of hosted terminals.
 
-Live scripts take their scenarios as arguments (`node scripts/<script> [scenario[:mode]...]`) or as a variable (`PI_SUBAGENT_LIVE_BUILTIN_SCENARIOS`, `PI_SUBAGENT_LIVE_WORKTREE_CASES`, `PI_SUBAGENT_LIVE_WORKTREE_FALLBACK_CASES`, `CELL`, `SCENARIO`, `VARIANT`), and run all of them by default. `PI_SUBAGENT_LIVE_EVIDENCE_DIR` receives the sessions, fixture logs and a summary per scenario, `PI_SUBAGENT_KEEP_E2E_TMP=1` keeps the temp root, `PI_E2E_PI_BIN` names the `pi` to run, and `PI_SUBAGENT_LIVE_EXTENSION`/`PI_SUBAGENT_LIVE_REPO` point a baseline run at another checkout. Run a live script with the `PI_SUBAGENT_*` variables of an enclosing subagent unset. `test-e2e-live-fork-compact.mjs` is a manual diagnostic of compaction in a forked child.
+The live scripts are a small core that proves what the unit tests cannot: the behavior of a real model, the real Herdr app and herdr-core, and real Pi processes that no unit suite starts. `test:live-herdr-pi`, `test:live-herdr-core-pi` and `test:live-herdr-timeout-wrap-up` cover child terminals, panes and tabs in the Herdr app; `test:live-herdr-wait-answer` covers messaging between a TUI parent and an interactive child; `test:live-herdr-cache-warming` covers cache warming against a real provider; `test:e2e-live-builtin-tools` covers Pi's built-in extensions and MCP servers in real children and is the reference for the delegation classification; `test:e2e-live-background-parent` covers a real model's notes, questions and answers between `pi -p` parents and background children; `test:e2e-live-busy-parent` and `test:e2e-live-child-role` measure model behavior before and after a change; `test:e2e-live-verified-fanout` and `test:live-verifier-runtime` cover verified fan-out with the real verifier; `test:live-test-teardown` checks the live teardown helper against real processes.
+
+Live scripts take their scenarios as arguments (`node scripts/<script> [scenario...]`) or as a variable (`PI_SUBAGENT_LIVE_BUILTIN_SCENARIOS`, `CELL`), and run all of them by default. `PI_SUBAGENT_LIVE_EVIDENCE_DIR` receives the sessions, fixture logs and a summary per scenario, `PI_SUBAGENT_KEEP_E2E_TMP=1` keeps the temp root, `PI_E2E_PI_BIN` names the `pi` to run, and `PI_SUBAGENT_LIVE_REPO` points a baseline run at another checkout. Run a live script with the `PI_SUBAGENT_*` variables of an enclosing subagent unset.
 
 Live tests:
 
 ```bash
 PI_SUBAGENT_ALLOW_VERIFIED_E2E=1 PI_SUBAGENT_LIVE_MODEL=provider/model:high PI_SUBAGENT_VF_E2E_VERIFIER_MODEL=provider/model npm run test:e2e-live-verified-fanout
-PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 npm run test:e2e-live-blocking
-PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 npm run test:e2e-live-mix-blocking
-PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 npm run test:frontmatter-mode-interactive
 PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] npm run test:live-herdr-cache-warming
-npm run test:e2e-live-deny-tools
-npm run test:e2e-live-tools
-npm run test:e2e-live-extensions
-npm run test:e2e-live-builtin-tools
-npm run test:e2e-live-stop-after-turn
-npm run test:e2e-live-parent-message
+PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] npm run test:e2e-live-builtin-tools
+PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] npm run test:e2e-live-background-parent
 ```
 
 `test:e2e-live-verified-fanout` builds its verifier Python environment under its temp root on every run, which needs network access, unless `PI_SUBAGENT_LLM_VERIFIER_VENV` names one.
 
-The live window tests require an explicit opt-in (`PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1`) because they open a test space in the running Herdr app. `test:e2e-live-blocking` runs a blocking interactive child of a TUI parent and checks its pane, `test:e2e-live-mix-blocking` a batch of one blocking interactive child and two async background children (one pane, two hidden terminals), and `test:frontmatter-mode-interactive` a `mode: interactive` child of a `pi -p` parent, which must run as a background child in a hidden terminal and open no pane. `test:live-herdr-cache-warming` keeps a TUI parent waiting first on a background job, then on an async child, and checks that the cache refreshes of each wait show as one `Cache warmed` line with their summed cost. It sets the model's cache lifetime to 60 s in its private config, so use a model whose provider keeps its cache at least that long, and an Anthropic model with thinking off or adaptive thinking (Pi does not replay budget-based thinking). With `PI_SUBAGENT_LIVE_PI_WARMS_WAITS=1` it instead runs the background-job wait against a Pi whose own warmer keeps waits warm, as a later Pi might (a fixture extension, described in the script's header, arranges it), and checks that no warm cycle holds two warms. `PI_SUBAGENT_LIVE_CACHE_PROMPT_TOKENS` (default 200000) sizes the appended system prompt: a cache miss of it must cost at least $0.05 more than two cache reads (the read it replaces and the warm), or nothing warms. Claude Haiku 5.5 warms at the default; GLM 5.3 Flash needs about 900000.
+The live window tests require an explicit opt-in (`PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1`) because they open a test space in the running Herdr app. `test:live-herdr-cache-warming` keeps a TUI parent waiting first on a background job, then on an async child, and checks that the cache refreshes of each wait show as one `Cache warmed` line with their summed cost. It sets the model's cache lifetime to 60 s in its private config, so use a model whose provider keeps its cache at least that long, and an Anthropic model with thinking off or adaptive thinking (Pi does not replay budget-based thinking). With `PI_SUBAGENT_LIVE_PI_WARMS_WAITS=1` it instead runs the background-job wait against a Pi whose own warmer keeps waits warm, as a later Pi might (a fixture extension, described in the script's header, arranges it), and checks that no warm cycle holds two warms. `PI_SUBAGENT_LIVE_CACHE_PROMPT_TOKENS` (default 200000) sizes the appended system prompt: a cache miss of it must cost at least $0.05 more than two cache reads (the read it replaces and the warm), or nothing warms. Claude Haiku 5.5 warms at the default; GLM 5.3 Flash needs about 900000.
 
 The busy-parent benchmark measures how long a child's question waits for its parent's answer while the parent runs a long command (`scripts/live-slow-check.fixture.mjs`, `SLOW_CHECK_SECONDS`, default 90). `PI_SUBAGENT_LIVE_REPO` names the checkout whose `src/index.ts` the parent loads (default: this checkout), `RUNS` the number of runs (default 1), and `OUT` a JSONL file that gets one line per run:
 
 ```bash
 PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] PI_SUBAGENT_LIVE_REPO=<baseline checkout> RUNS=5 OUT=before.jsonl npm run test:e2e-live-busy-parent
 PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] RUNS=5 OUT=after.jsonl npm run test:e2e-live-busy-parent
-```
-
-The mid-stream report check (issue 17) runs a real `pi -p` root whose background coordinator launches a kid and then streams a long list; the kid's report comes in while the list streams, and the coordinator must answer it before it closes, with the answer reaching the root. `VARIANT` selects `mixed-batch` (the launch shares its batch with a `read` call) or `opt-out` (`PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN=1`), default both. `PI_SUBAGENT_LIVE_REPO`, `RUNS` and `OUT` work as for the busy-parent benchmark; a baseline checkout shows the loss as `lost` rows, and a row that did not enter the race says `not-exercised`:
-
-```bash
-PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] PI_SUBAGENT_LIVE_REPO=<baseline checkout> OUT=before.jsonl npm run test:e2e-live-report-mid-stream
-PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] OUT=after.jsonl npm run test:e2e-live-report-mid-stream
-```
-
-The job leftovers check runs two scenarios with a real `pi -p` parent: `leftover` (the parent runs, with `background_command`, a fixture that leaves a sleeper in the job's process group; the exit message must name it, the parent must stop it with the tool as the message says, and the sleeper and the crash record must be gone afterwards) and `crash` (the parent starts the long check with `background_command` and is killed with SIGKILL once the job's crash record exists; a second `pi -p` session in the same project must stop the orphaned job at its start and say so on stderr). `SCENARIO` selects one (default both), `RUNS` the runs per scenario, `OUT` a JSONL file with one line per run and the sessions beside it:
-
-```bash
-PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] OUT=leftovers.jsonl npm run test:e2e-live-job-leftovers
 ```
 
 The child-role benchmark measures how a child handles an open decision, an approval its parent passes on, and its final report, so a change to what children are told can be compared before and after. A real `pi -p` parent launches the agent `role-probe` once with a fixed task and answers its messages. `CELL` selects cells (default all: `decision`, `decision-no-messaging`, `approval`, `approval-no-messaging`, `report`, `decision-fork`), `RUNS` the runs per cell, and `PI_SUBAGENT_LIVE_REPO` and `OUT` work as for the busy-parent benchmark. Each line names the run's `outcome`; a run that did not measure its cell, for example because the parent changed the task, has `ok: false` and its reasons in `invalid`. To spread provider drift over both arms, alternate them run by run with `RUNS=1`:
@@ -1778,8 +1760,9 @@ Herdr live smoke tests are guarded and bounded:
 
 ```bash
 npm run test:live-herdr-pi
+npm run test:live-herdr-core-pi
 npm run test:live-herdr-timeout-wrap-up
-npm run test:live-herdr-parent-message
+npm run test:live-herdr-wait-answer
 ```
 
 Without opt-in variables, each Herdr smoke prints a `SKIP` line and exits before creating Herdr surfaces. Use the skip output as guard evidence only. It is not a real live smoke run.
@@ -1800,7 +1783,9 @@ PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking] \
 npm run test:live-herdr-timeout-wrap-up
 ```
 
-Every `test:live-herdr-*` script and the live window tests above run on `scripts/live-test-herdr-app.mjs`: they hold the live window lock, open one test space, start Pi by typing its command into the space's shell terminal, and afterwards kill and remove every terminal below the ones they opened, close the space, and restore the window's focus, also when a scenario fails, the run gets SIGINT, SIGTERM or SIGHUP, or it crashes on an uncaught exception or an unhandled rejection. A run fails when herdr-core still lists one of those terminals or the app still shows the space.
+`npm run test:live-herdr-wait-answer` runs a TUI parent and an interactive child that asks it a question with `subagent_message` and waits for the answer, with the same opt-ins. Its scenarios cover the answer through an idle parent, a wait that outlasts the child's `idle-timeout`, the operator's takeover of the child's pane, the reply deadline, a parent killed during the wait, a reload of the child before and during the answer, and a child with messaging off.
+
+Every `test:live-herdr-*` script runs on `scripts/live-test-herdr-app.mjs`: they hold the live window lock, open one test space, start Pi by typing its command into the space's shell terminal, and afterwards kill and remove every terminal below the ones they opened, close the space, and restore the window's focus, also when a scenario fails, the run gets SIGINT, SIGTERM or SIGHUP, or it crashes on an uncaught exception or an unhandled rejection. A run fails when herdr-core still lists one of those terminals or the app still shows the space.
 
 Herdr validation record for this release:
 

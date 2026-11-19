@@ -26,16 +26,6 @@ function signalProcess(id, signal) {
 	}
 }
 
-function exists(id) {
-	try {
-		process.kill(id, 0);
-
-		return true;
-	} catch (error) {
-		return error.code !== "ESRCH";
-	}
-}
-
 const PS_LINE = /^(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\w{3}\s+\w{3}\s+\d+\s+\d+:\d+:\d+\s+\d{4})(?:\s+(.*))?$/;
 
 function processTable() {
@@ -146,22 +136,6 @@ async function stopOwned(root, groups) {
 	}
 
 	return { failures, survivors: stillRunning(retained, processTable()) };
-}
-
-export async function stopProcessGroup(pgid, label) {
-	const termFailure = signalProcess(-pgid, "SIGTERM");
-
-	if (termFailure) return `${label}: ${termFailure}`;
-	const isGone = () => (exists(-pgid) ? undefined : true);
-
-	if ((await pollUntil(isGone, { timeoutMs: TERM_GRACE_MS, intervalMs: POLL_INTERVAL_MS })) === true) return null;
-	const killFailure = signalProcess(-pgid, "SIGKILL");
-
-	if (killFailure) return `${label}: ${killFailure}`;
-
-	if ((await pollUntil(isGone, { timeoutMs: KILL_GRACE_MS, intervalMs: POLL_INTERVAL_MS })) === true) return null;
-
-	return `${label}: process group ${pgid} still has members after SIGTERM and SIGKILL`;
 }
 
 function removeCredentialCopies(configDir) {

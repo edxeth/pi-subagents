@@ -1,7 +1,5 @@
 import timers from "node:timers/promises";
 
-const AGE_POLL_MS = 50;
-
 export async function pollUntil(step, options) {
 	const deadline = Date.now() + options.timeoutMs;
 
@@ -28,13 +26,4 @@ export async function holdsFor(check, options) {
 	/* oxlint-enable no-await-in-loop */
 
 	return Boolean(await check());
-}
-
-export async function waitForAge(startedAt, ageMs) {
-	const aged = await pollUntil(() => (Date.now() - startedAt >= ageMs ? true : undefined), {
-		timeoutMs: ageMs + AGE_POLL_MS,
-		intervalMs: AGE_POLL_MS,
-	});
-
-	if (!aged) throw new Error(`the step started at ${startedAt} did not reach an age of ${ageMs} ms`);
 }

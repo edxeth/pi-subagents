@@ -20,14 +20,9 @@ const repoRoot = resolve(import.meta.dirname, "..");
 
 export const extensionSource = join(repoRoot, "src", "index.ts");
 
-export const childExtensionSource = join(repoRoot, "src", "tools", "subagent-done.ts");
-
 export const SUBAGENT_MESSAGE = "subagent_message";
 
-export const EVIDENCE_ENV = "PI_SUBAGENT_LIVE_EVIDENCE_DIR";
-
-export const AWAITED_RECEIPT_PREFIX =
-	"Accepted by parent (waiting for your result; your parent reads this after you finish)";
+const EVIDENCE_ENV = "PI_SUBAGENT_LIVE_EVIDENCE_DIR";
 
 const HOLD_LIMIT_MS = 150_000;
 
@@ -274,25 +269,8 @@ export async function waitUntil(step, run, timeoutMs) {
 	return undefined;
 }
 
-export async function waitForHold(dir, agent, run, timeoutMs) {
-	return waitUntil(
-		() => {
-			const hold = readAgentEvents(dir, agent).find((event) => event.event === "hold-start");
-			const marker = hold && readSessionMarkers(dir, agent).find((candidate) => candidate.pid === hold.pid);
-
-			return marker ? { marker, hold } : undefined;
-		},
-		run,
-		timeoutMs,
-	);
-}
-
 export function releaseAgent(dir, agent) {
 	writeFileSync(join(dir, `${agent}.release`), String(Date.now()));
-}
-
-export function releaseHold(dir, agent, index) {
-	writeFileSync(join(dir, `${agent}.release-${index}`), String(Date.now()));
 }
 
 export function holdReload(dir, agent) {
@@ -305,14 +283,6 @@ export function releaseReload(dir, agent) {
 
 export function releaseAll(dir) {
 	writeFileSync(join(dir, "release-all"), String(Date.now()));
-}
-
-export function parentSender(parentInbox, cwd) {
-	return { inbox: parentInbox, name: "root", agent: "", cwd };
-}
-
-export function note(body) {
-	return { kind: "note", body, replyTo: undefined };
 }
 
 function showDetail(detail) {
@@ -398,41 +368,10 @@ export function envelopeEntries(entries) {
 	return entries.filter((entry) => entry.type === "custom_message" && entry.customType === SUBAGENT_MESSAGE);
 }
 
-export function envelopeIndex(entries, letterId) {
-	return entries.findIndex(
-		(entry) =>
-			entry.type === "custom_message" && entry.customType === SUBAGENT_MESSAGE && entry.details?.letterId === letterId,
-	);
-}
-
-export function isFinalAnswer(entry) {
-	return (
-		entry.type === "message" &&
-		entry.message?.role === "assistant" &&
-		entry.message.stopReason === "stop" &&
-		!messageParts(entry.message).some((part) => part.type === "toolCall")
-	);
-}
-
 export function lastAssistantText(entries) {
 	const last = entries.findLast((entry) => entry.type === "message" && entry.message?.role === "assistant");
 
 	return last ? resultText(last.message) : "";
-}
-
-export function batchedCalls(entries, toolName) {
-	return entries
-		.filter((entry) => entry.type === "message" && entry.message?.role === "assistant")
-		.map((entry) => messageParts(entry.message).filter((part) => part.type === "toolCall" && part.name === toolName))
-		.filter((calls) => calls.length > 1);
-}
-
-export function launchedChildren(entries) {
-	return toolResults(entries, "subagent").flatMap(({ entry }) => {
-		const details = entry.message.details ?? {};
-
-		return details.status === "batch" && Array.isArray(details.children) ? details.children : [details];
-	});
 }
 
 export function classifyPair(parentEntries, childTools, allowedChildTools) {
@@ -446,12 +385,6 @@ export function classifyPair(parentEntries, childTools, allowedChildTools) {
 	return { kind: "clean_yield", detail: "" };
 }
 
-export function classifyHarnessChild(childTools, allowedChildTools) {
-	const outcome = classifyPair([], childTools, allowedChildTools);
-
-	return { ...outcome, detail: [outcome.detail, "parent is the harness"].filter(Boolean).join("; ") };
-}
-
 export function childToolNames(dir, agent) {
 	const starts = readAgentEvents(dir, agent).filter((event) => event.event === "tool-start");
 	const parents = new Set(starts.map((event) => event.parentToolCallId).filter(Boolean));
@@ -459,21 +392,6 @@ export function childToolNames(dir, agent) {
 	return starts
 		.filter((event) => event.tool !== "codemode" || !parents.has(event.toolCallId))
 		.map((event) => event.tool);
-}
-
-export function namesHoldingTool(receiptText, label, hold) {
-	const outer = hold?.toolCallId?.includes("/") ? "codemode" : "hold_step";
-	const prefix = `Accepted by ${label} (running ${outer} for `;
-
-	return receiptText?.startsWith(prefix) === true && /^\d+s\)/.test(receiptText.slice(prefix.length));
-}
-
-export function holdResultIndex(entries, dir, agent) {
-	const end = readAgentEvents(dir, agent).find((event) => event.event === "hold-end");
-
-	return end === undefined
-		? -1
-		: entries.findIndex((entry) => entry.message?.role === "toolResult" && Date.parse(entry.timestamp) >= end.at);
 }
 
 export function findTopSession(files, token, childFiles) {
@@ -488,14 +406,6 @@ export function findTopSession(files, token, childFiles) {
 	}
 
 	return { file: undefined, entries: [] };
-}
-
-function letterFiles(folder) {
-	return existsSync(folder) ? readdirSync(folder).filter((name) => name.endsWith(".json")) : [];
-}
-
-export function inboxState(inbox) {
-	return { exists: existsSync(inbox), pending: letterFiles(inbox), claimed: letterFiles(join(inbox, "claimed")) };
 }
 
 export function saveEvidence(label, summary, sessions, markersDir) {

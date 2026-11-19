@@ -31,15 +31,11 @@ let testDir = "";
 
 let acquireLiveWindowLock: (scriptName: string) => () => void;
 
-let requireLiveWindowOptIn: (scriptName: string) => void;
-
 beforeEach(async () => {
 	testDir = mkdtempSync(join(tmpdir(), "live-test-guard-"));
 	liveLockPath = join(testDir, "window.lock");
 	process.env.PI_SUBAGENT_LIVE_LOCK_PATH = liveLockPath;
-	({ acquireLiveWindowLock, requireLiveWindowOptIn } = await import(
-		`../../../scripts/live-test-guard.mjs?ts=${Date.now()}`
-	));
+	({ acquireLiveWindowLock } = await import(`../../../scripts/live-test-guard.mjs?ts=${Date.now()}`));
 });
 
 afterEach(() => {
@@ -58,15 +54,6 @@ afterEach(() => {
 });
 
 void describe("live-test-guard", () => {
-	void it("refuses live window scripts unless explicitly opted in", () => {
-		delete process.env.PI_SUBAGENT_ALLOW_LIVE_WINDOWS;
-		assert.throws(() => requireLiveWindowOptIn("test-e2e-live"), /PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1/);
-
-		process.env.PI_SUBAGENT_ALLOW_LIVE_WINDOWS = "1";
-		assert.doesNotThrow(() => requireLiveWindowOptIn("test-e2e-live"));
-		delete process.env.PI_SUBAGENT_ALLOW_LIVE_WINDOWS;
-	});
-
 	void it("refuses a second live window lock while one is active", () => {
 		const release = acquireLiveWindowLock("first-test");
 		releases.push(release);
@@ -171,10 +158,6 @@ void describe("live-test-guard", () => {
 const scriptsDir = resolve(import.meta.dirname, "..", "..", "..", "scripts");
 
 const SPAWN_TIMEOUT_MS = 30_000;
-
-const MACHINE_HANDLE_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+){1,3}$/;
-
-const MACHINE_HANDLE_MAX_LENGTH = 32;
 
 interface ScriptRun {
 	status: number | null;
@@ -326,16 +309,10 @@ void describe("live script model contract", () => {
 
 	void it("fails on a missing model before creating any temp dir, lock, or process", () => {
 		const scripts = [
-			"test-e2e-live-deny-tools.mjs",
-			"test-e2e-live-extensions.mjs",
-			"test-e2e-live-mixed-batch.mjs",
-			"test-e2e-live-stop-after-turn.mjs",
-			"test-e2e-live-terminal-stop.mjs",
-			"test-e2e-live-tools.mjs",
-			"test-e2e-live-skill-visibility.mjs",
-			"test-e2e-live-skill-visibility-codex.mjs",
-			"test-e2e-live-fork-compact.mjs",
-			"test-frontmatter-env.mjs",
+			"test-e2e-live-builtin-tools.mjs",
+			"test-e2e-live-background-parent.mjs",
+			"test-e2e-live-busy-parent.mjs",
+			"test-e2e-live-child-role.mjs",
 		];
 
 		for (const script of scripts) {
@@ -344,26 +321,6 @@ void describe("live script model contract", () => {
 			assert.notEqual(run.status, 0, `${script} must fail without a model ref`);
 			assert.match(run.output, /PI_SUBAGENT_LIVE_MODEL/, script);
 			assert.deepEqual(run.leftovers, [], `${script} created resources before failing`);
-		}
-	});
-
-	void it("keeps the window opt-in refusal first, then the model check, before any lock or temp dir", () => {
-		for (const script of [
-			"test-e2e-live-blocking.mjs",
-			"test-e2e-live-mix-blocking.mjs",
-			"test-frontmatter-mode-interactive.mjs",
-		]) {
-			const noOptIn = runLiveScriptWithoutModel(script);
-
-			assert.notEqual(noOptIn.status, 0, script);
-			assert.match(noOptIn.output, /PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1/, script);
-			assert.deepEqual(noOptIn.leftovers, [], script);
-
-			const noModel = runLiveScriptWithoutModel(script, { PI_SUBAGENT_ALLOW_LIVE_WINDOWS: "1" });
-
-			assert.notEqual(noModel.status, 0, script);
-			assert.match(noModel.output, /PI_SUBAGENT_LIVE_MODEL/, script);
-			assert.deepEqual(noModel.leftovers, [], `${script} created a lock or temp dir before the model check`);
 		}
 	});
 
@@ -538,28 +495,6 @@ void describe("live Herdr app harness screen reading", () => {
 	});
 });
 
-void describe("live script launch names", () => {
-	void it("uses lower-kebab 2-4 word machine handles in every scripted subagent launch", () => {
-		const names = new Set<string>();
-		const launchName = /call subagent with (?:agent: "[^"]+", )?name:? ["']([^"']+)["']/gi;
-
-		for (const file of readdirSync(scriptsDir).filter((entry) => entry.endsWith(".mjs"))) {
-			for (const match of readFileSync(join(scriptsDir, file), "utf8").matchAll(launchName)) {
-				if (!match[1].includes("${")) names.add(`${file}: ${match[1]}`);
-			}
-		}
-
-		assert.ok(names.size > 20, `expected to find the scripted launch names, found ${names.size}`);
-
-		for (const entry of names) {
-			const name = entry.slice(entry.indexOf(": ") + 2);
-
-			assert.match(name, MACHINE_HANDLE_PATTERN, entry);
-			assert.ok(name.length <= MACHINE_HANDLE_MAX_LENGTH, entry);
-		}
-	});
-});
-
 void describe("live script polling", () => {
 	let pollUntil: (
 		step: () => number | undefined | Promise<number | undefined>,
@@ -681,16 +616,14 @@ void describe("live script polling", () => {
 	});
 });
 
-void describe("live script observation windows and step ages", () => {
+void describe("live script observation windows", () => {
 	let holdsFor: (
 		check: () => boolean | Promise<boolean>,
 		options: { windowMs: number; intervalMs: number },
 	) => Promise<boolean>;
 
-	let waitForAge: (startedAt: number, ageMs: number) => Promise<void>;
-
 	beforeEach(async () => {
-		({ holdsFor, waitForAge } = await import(`../../../scripts/live-test-poll.mjs?ts=${Date.now()}`));
+		({ holdsFor } = await import(`../../../scripts/live-test-poll.mjs?ts=${Date.now()}`));
 	});
 
 	void it("ends a window at the first look that sees the condition broken", async () => {
@@ -730,11 +663,6 @@ void describe("live script observation windows and step ages", () => {
 
 		assert.equal(await window, true);
 		assert.equal(looks, 4);
-	});
-
-	void it("returns at once for a step that is already old enough, and throws for a step with no start time", async () => {
-		await waitForAge(Date.now() - 5_000, 2_000);
-		await assert.rejects(waitForAge(Number.NaN, 1), /did not reach an age of 1 ms/);
 	});
 });
 

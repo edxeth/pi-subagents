@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { readJsonString } from "../src/session/session-json.ts";
 import { copyLiveConfig, LIVE_PI_RUN_TIMEOUT_MS, requireLiveTestModel } from "./live-test-config.mjs";
 
 const repoRoot = resolve(import.meta.dirname, "..");
@@ -69,80 +68,6 @@ export function writeAgent(agentsDir, name, frontmatter, body) {
 		.join("\n");
 
 	writeFileSync(join(agentsDir, `${name}.md`), `---\n${fmLines}\n---\n\n${body}`, "utf8");
-}
-
-export function writeSnapshotExtension(path, snapshotsDir) {
-	writeFileSync(
-		path,
-		`import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { Type } from "typebox";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-
-export default function (pi: ExtensionAPI) {
-  pi.registerTool({
-    name: "snapshot_self",
-    label: "Snapshot Probe",
-    description: "Snapshot the active tool set",
-    parameters: Type.Object({}),
-    async execute() {
-      const outDir = ${JSON.stringify(snapshotsDir)};
-      const agent = process.env.PI_SUBAGENT_AGENT ?? "unknown";
-      mkdirSync(outDir, { recursive: true });
-      writeFileSync(
-        join(outDir, agent + ".json"),
-        JSON.stringify({
-          phase: "tool_call",
-          agent,
-          model: process.env.PI_SUBAGENT_MODEL ?? "",
-          active: pi.getActiveTools(),
-          all: pi.getAllTools().map((t) => t.name),
-        }, null, 2),
-        "utf8",
-      );
-      return { content: [{ type: "text", text: "SNAPSHOT_OK" }], details: {} };
-    },
-  });
-
-  pi.registerTool({
-    name: "check_tool_available",
-    label: "Check Tool Available",
-    description: "Check if a tool is available in this session",
-    parameters: Type.Object({
-      toolName: Type.String({ description: "Tool name to check" }),
-    }),
-    async execute(input) {
-      const active = pi.getActiveTools();
-      const available = active.includes(input.toolName);
-      return {
-        content: [{ type: "text", text: available ? "TOOL_AVAILABLE" : "TOOL_DENIED" }],
-        details: { toolName: input.toolName, available },
-      };
-    },
-  });
-
-  pi.on("session_start", () => {
-    const agent = process.env.PI_SUBAGENT_AGENT;
-    if (!agent) return;
-    const outDir = ${JSON.stringify(snapshotsDir)};
-    setTimeout(() => {
-      mkdirSync(outDir, { recursive: true });
-      writeFileSync(
-        join(outDir, agent + ".session-start.json"),
-        JSON.stringify({
-          phase: "session_start",
-          agent,
-          active: pi.getActiveTools(),
-          all: pi.getAllTools().map((t) => t.name),
-        }, null, 2),
-        "utf8",
-      );
-    }, 0);
-  });
-}
-`,
-		"utf8",
-	);
 }
 
 // WARNING: unset these in a root run, never blank them: an empty PI_SUBAGENT_SPAWNABLE is a deny-all grant.
@@ -264,7 +189,7 @@ export function getSessionHeader(events) {
 	return events.find((e) => e.type === "session");
 }
 
-export function getAllSubagentChildren(events) {
+function getAllSubagentChildren(events) {
 	const results = getToolResults(events, "subagent");
 	const children = [];
 
@@ -283,12 +208,4 @@ export function getAllSubagentChildren(events) {
 
 export function findSubagentChild(events, agent) {
 	return getAllSubagentChildren(events).find((child) => child.agent === agent) ?? null;
-}
-
-export function getAllSubagentText(events) {
-	return getToolResults(events, "subagent")
-		.flatMap((result) => result.content ?? [])
-		.filter((block) => block.type === "text" && readJsonString(block.text) !== undefined)
-		.map((block) => block.text)
-		.join("\n\n");
 }

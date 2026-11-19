@@ -66,10 +66,6 @@ export function sessionPathForInbox(inbox: string) {
 	return inbox.endsWith(INBOX_SUFFIX) ? inbox.slice(0, -INBOX_SUFFIX.length) : undefined;
 }
 
-export function parentInboxEnvValue(parentSessionFile: string | null | undefined) {
-	return parentSessionFile ? inboxPathForSession(parentSessionFile) : "";
-}
-
 export function isLetterId(value: string) {
 	return LETTER_ID.test(value);
 }

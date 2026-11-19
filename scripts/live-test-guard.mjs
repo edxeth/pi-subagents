@@ -7,14 +7,6 @@ const LIVE_WINDOW_LOCK =
 	process.env.PI_SUBAGENT_LIVE_LOCK_PATH ??
 	join(tmpdir(), `pi-subagents-live-window-${process.getuid?.() ?? userInfo().username}.lock`);
 
-export function requireLiveWindowOptIn(script) {
-	if (process.env.PI_SUBAGENT_ALLOW_LIVE_WINDOWS === "1") return;
-	throw new Error(
-		`Refusing to run ${script} without PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1. ` +
-			"This live test opens a test space in the running Herdr app.",
-	);
-}
-
 function isPidAlive(pid) {
 	if (!Number.isInteger(pid) || pid <= 0) return false;
 
