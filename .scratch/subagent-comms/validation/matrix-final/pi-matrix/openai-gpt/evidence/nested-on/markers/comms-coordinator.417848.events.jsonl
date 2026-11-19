@@ -1,8 +1,0 @@
-{"event":"agent_start","at":1793131195605}
-{"event":"tool-start","tool":"subagent","toolCallId":"call_pRhdczPWMfQ0hYHZZn9Bbt6x|fc_0824de38fd163753016ae102be9cdc87d28a667f82eed3fe4d","parentToolCallId":null,"at":1793131203917}
-{"event":"agent_start","at":1793131209281}
-{"event":"context-envelope","letterId":"m-801edadc","relation":"child","kind":"note","at":1793131209283}
-{"event":"context-envelope","letterId":"m-64718d2d","relation":"parent","kind":"note","at":1793131214771}
-{"event":"agent_start","at":1793131217965}
-{"event":"agent_settled","aborted":false,"at":1793131223570}
-{"event":"shutdown","reason":"quit","at":1793131223576}

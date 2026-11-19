@@ -1,7 +1,0 @@
-hyperfine-base-3bdf3db5a.json | pi -ne --offline --no-mcp --help | instructions median 2373524472.5 | wall median None | user median None
-hyperfine-base-3bdf3db5a.json | pi -ne --offline --no-mcp -e src/index.ts --help | instructions median 2895505708.5 | wall median None | user median None
-['branch_misses', 'cache_misses', 'cache_references', 'cpu_cycles', 'instructions', 'memory_peak_resident', 'time_cpu', 'time_system', 'time_user', 'time_wall_clock']
-hyperfine-ticket-03.json | pi -ne --offline --no-mcp --help | instructions median 2374962663.0 | wall median None | user median None
-hyperfine-ticket-03.json | pi -ne --offline --no-mcp -e src/index.ts --help | instructions median 2942789713.0 | wall median None | user median None
-['branch_misses', 'cache_misses', 'cache_references', 'cpu_cycles', 'instructions', 'memory_peak_resident', 'time_cpu', 'time_system', 'time_user', 'time_wall_clock']
-extension instructions median delta: +47284004 (+1.63%)

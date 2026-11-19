@@ -1,6 +1,0 @@
-{"event":"agent_start","at":1793131538854}
-{"event":"tool-start","tool":"hold_step","toolCallId":"call_345251fc953a4e7b8a00c6af","parentToolCallId":null,"at":1793131551507}
-{"event":"hold-start","toolCallId":"call_345251fc953a4e7b8a00c6af","index":1,"at":1793131551510}
-{"event":"hold-end","toolCallId":"call_345251fc953a4e7b8a00c6af","index":1,"reason":"released","at":1793131569744}
-{"event":"agent_settled","aborted":false,"at":1793131573972}
-{"event":"shutdown","reason":"quit","at":1793131573972}

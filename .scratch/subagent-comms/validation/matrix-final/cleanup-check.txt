@@ -1,7 +1,0 @@
-Checked 2026-10-27T21:37:19+01:00 after every run of this matrix ended.
-find /tmp/pi-subagents/sessions -maxdepth 1 -name '*.inbox' | wc -l -> 0
-find /home/devkit/tmp-verify -maxdepth 3 -name '*.inbox' | wc -l -> 0
-run TMPDIRs left (/home/devkit/tmp-verify/final-matrix-*): 0
-pi-fm-*/pi-herdr-* temp roots in /tmp: 0
-no-session inboxes (pi-subagents/sessions/*.inbox) listed in any run's inboxes-at-end.txt: 0
-live processes from these runs: 0 (ps -eo pid,args | grep -E "final-matrix-|pi-fm-|pi-herdr-" | grep -v grep: no lines; the pgrep count of 2 matched the checking shell itself)

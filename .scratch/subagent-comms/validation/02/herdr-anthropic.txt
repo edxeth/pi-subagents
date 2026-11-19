@@ -1,5 +1,0 @@
-# Herdr TUI run of scripts/test-live-herdr-escape-result.mjs, 2026-10-27T09:24:05+01:00, branch tip 16da24cd6
-$ env $(env | grep -o '^PI_SUBAGENT_[A-Z_]*' | sed 's/^/-u /') PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 PI_SUBAGENT_LIVE_MODEL=anthropic/claude-opus-5-5:high PI_SUBAGENT_LIVE_EVIDENCE_DIR=.scratch/subagent-comms/validation/02/herdr-anthropic node scripts/test-live-herdr-escape-result.mjs
-live Herdr Escape result ok: one report after the stopped run, no new run, read on the next prompt (anthropic/claude-opus-5-5:high)
-exit: 0
-Evidence: .scratch/subagent-comms/validation/02/herdr-anthropic/{parent-session.jsonl,child-session.jsonl,parent-events.jsonl,summary.json}

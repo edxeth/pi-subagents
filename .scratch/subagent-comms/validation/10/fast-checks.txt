@@ -1,8 +1,0 @@
-> pi-subagents@2.9.2 lint
-> oxlint
-
-> tsc --noEmit
-
-Finished in 972ms on 537 files using 16 threads.
-✓ No issues found (0.44s)
-src <= 600 LOC; test <= 1000 LOC

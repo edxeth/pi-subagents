@@ -1,9 +1,0 @@
-{"at":1793223196027,"event":"session_start","reason":"startup","pid":619714}
-{"at":1793223196598,"event":"agent_start"}
-{"at":1793223204399,"event":"agent_settled","aborted":false}
-{"at":1793223209576,"event":"agent_start"}
-{"at":1793223213964,"event":"parent_hold_started"}
-{"at":1793223222612,"event":"parent_hold_ended","aborted":false}
-{"at":1793223226804,"event":"agent_settled","aborted":false}
-{"at":1793223229531,"event":"agent_start"}
-{"at":1793223232676,"event":"agent_settled","aborted":false}

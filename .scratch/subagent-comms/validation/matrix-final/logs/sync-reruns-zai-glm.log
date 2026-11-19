@@ -1,4 +1,0 @@
-exit 0 seconds 87 model zai/glm-5.3:max script test:e2e-live-child-message args sync-on sync-off
-inbox folders left in the run's TMPDIR at the end: 2
-exit 0 seconds 87 model zai/glm-5.3:max script test:e2e-live-question args on off
-inbox folders left in the run's TMPDIR at the end: 2

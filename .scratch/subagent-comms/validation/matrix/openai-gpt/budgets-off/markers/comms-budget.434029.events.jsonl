@@ -1,4 +1,0 @@
-{"event":"tool-start","tool":"hold_step","toolCallId":"call_JyM6LBF69piKbyGeGwOqqbl8|fc_08e075118ee3d77e016ae0027c2fc087d2a41b002dd2c57480","parentToolCallId":null,"at":1793065596417}
-{"event":"hold-start","toolCallId":"call_JyM6LBF69piKbyGeGwOqqbl8|fc_08e075118ee3d77e016ae0027c2fc087d2a41b002dd2c57480","at":1793065596419}
-{"event":"hold-end","toolCallId":"call_JyM6LBF69piKbyGeGwOqqbl8|fc_08e075118ee3d77e016ae0027c2fc087d2a41b002dd2c57480","reason":"released","at":1793065614655}
-{"event":"shutdown","reason":"quit","at":1793065618248}

@@ -1,5 +1,0 @@
-{"kind":"export","format":"pi-subagents-transcript-export","version":1,"child":{"id":"comms-observed-1","name":"observed-probe","agent":"comms-observed"},"sessionFile":"/tmp/pi-fm-comms-matrix-iTsTZU/sessions/observe-on/observed-child.jsonl","cwd":"/tmp/pi-fm-comms-matrix-iTsTZU/work/observe-on","exportedAt":"2026-10-27T01:47:05.374Z","records":4,"toolResultCapBytes":4096,"cappedToolResults":0,"dropped":{"thinkingBlocks":0,"systemMessages":1,"offBranchEntries":0,"otherEntries":0},"notes":[]}
-{"kind":"model_change","at":"2026-10-27T01:46:59.490Z","entry":"4f51b220","model":"openai/gpt-6.1-sol"}
-{"kind":"thinking_level_change","at":"2026-10-27T01:46:59.490Z","entry":"1491da81","level":"high"}
-{"kind":"user","at":"2026-10-27T01:46:59.521Z","entry":"8cbd9af6","text":"Complete your task autonomously.\n\nCall the hold_step tool exactly once. When it returns, reply with one line: DONE."}
-{"kind":"tool_call","at":"2026-10-27T01:47:04.007Z","entry":"e13c50f0","call":"call_5NQ9QHA5nResPSgP0y5TVw7Z|fc_0762ed8127fc8675016ae00297b81c87d2838b0cb0fd4fd3ee","tool":"hold_step","args":{}}

@@ -1,5 +1,0 @@
-{"event":"tool-start","tool":"codemode","toolCallId":"call_GIXETUB8c8IQytusNWhTv26S|ctc_05ae5fedbbb2ef58016ae001fac5f487d2b71a8d22bde5563d","parentToolCallId":null,"at":1793065467196}
-{"event":"tool-start","tool":"hold_step","toolCallId":"call_GIXETUB8c8IQytusNWhTv26S|ctc_05ae5fedbbb2ef58016ae001fac5f487d2b71a8d22bde5563d/1","parentToolCallId":"call_GIXETUB8c8IQytusNWhTv26S|ctc_05ae5fedbbb2ef58016ae001fac5f487d2b71a8d22bde5563d","at":1793065467606}
-{"event":"hold-start","toolCallId":"call_GIXETUB8c8IQytusNWhTv26S|ctc_05ae5fedbbb2ef58016ae001fac5f487d2b71a8d22bde5563d/1","at":1793065467611}
-{"event":"hold-end","toolCallId":"call_GIXETUB8c8IQytusNWhTv26S|ctc_05ae5fedbbb2ef58016ae001fac5f487d2b71a8d22bde5563d/1","reason":"released","at":1793065471820}
-{"event":"shutdown","reason":"quit","at":1793065475021}

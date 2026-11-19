@@ -1,7 +1,0 @@
-{"event":"assistant_end","stopReason":"toolUse","toolCalls":1,"agent":"rm-coordinator","pid":269953,"at":1793821199746}
-{"event":"assistant_end","stopReason":"stop","toolCalls":0,"agent":"rm-kid","pid":270469,"at":1793821206873}
-{"event":"agent_end","agent":"rm-kid","pid":270469,"at":1793821206881}
-{"event":"assistant_end","stopReason":"stop","toolCalls":0,"agent":"rm-coordinator","pid":269953,"at":1793821223745}
-{"event":"report_start","text":"Sub-agent \"rm-kid\" completed (7s).\n\nKID-DONE\n\nSession: /tmp/pi-fm-report-mid-stream-opt-out-ZQMRdy/sessions/2026-11-04T19-39-59-760Z_00035dd6-3f9f5322-a9bf5225-bbf6.jsonl\nResume: pi --session /tmp/pi-fm-report-mid-stream-opt-out-ZQMRdy/sessions/2026-11-04T19-39-59-760Z_00035dd6-3f9f5322-a9bf5225-bbf","agent":"rm-coordinator","pid":269953,"at":1793821223748}
-{"event":"assistant_end","stopReason":"stop","toolCalls":0,"agent":"rm-coordinator","pid":269953,"at":1793821230149}
-{"event":"agent_end","agent":"rm-coordinator","pid":269953,"at":1793821230153}

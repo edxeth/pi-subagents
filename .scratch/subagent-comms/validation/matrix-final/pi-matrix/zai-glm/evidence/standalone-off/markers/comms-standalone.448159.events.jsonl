@@ -1,9 +1,0 @@
-{"event":"agent_start","at":1793131431717}
-{"event":"tool-start","tool":"codemode","toolCallId":"call_7a028067a00a4eb68acf9f19","parentToolCallId":null,"at":1793131444297}
-{"event":"tool-start","tool":"mcp__chrome_devtools__list_console_messages","toolCallId":"call_7a028067a00a4eb68acf9f19/1","parentToolCallId":"call_7a028067a00a4eb68acf9f19","at":1793131444616}
-{"event":"tool-start","tool":"hold_step","toolCallId":"call_7a028067a00a4eb68acf9f19/2","parentToolCallId":"call_7a028067a00a4eb68acf9f19","at":1793131444641}
-{"event":"hold-start","toolCallId":"call_7a028067a00a4eb68acf9f19/2","index":1,"at":1793131444642}
-{"event":"hold-end","toolCallId":"call_7a028067a00a4eb68acf9f19/2","index":1,"reason":"released","at":1793131448850}
-{"event":"tool-start","tool":"codemode","toolCallId":"call_dc18fd0c301e47ae81d7f39c","parentToolCallId":null,"at":1793131457807}
-{"event":"agent_settled","aborted":false,"at":1793131465250}
-{"event":"shutdown","reason":"quit","at":1793131465254}

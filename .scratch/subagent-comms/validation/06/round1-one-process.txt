@@ -1,3 +1,0 @@
-ℹ fail 0
-ℹ pass 96
-ℹ tests 96

@@ -1,9 +1,0 @@
-t=17  445088  444269 Zs         3 [pi] <defunct>
-t=18  445088  444269 Zs         4 [pi] <defunct>
-t=19  445088  444269 Zs         4 [pi] <defunct>
-t=20  445088  444269 Zs         5 [pi] <defunct>
-t=21  445088  444269 Zs         5 [pi] <defunct>
-t=22  445088  444269 Zs         6 [pi] <defunct>
-t=23  445088  444269 Zs         7 [pi] <defunct>
-t=24  445088  444269 Zs         7 [pi] <defunct>
-t=25  445088  444269 Zs         8 [pi] <defunct>

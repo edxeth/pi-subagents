@@ -1,5 +1,0 @@
-{"at":1793223150082,"event":"session_start","reason":"startup","pid":611803}
-{"at":1793223150664,"event":"agent_start"}
-{"at":1793223158014,"event":"agent_settled","aborted":false}
-{"at":1793223164821,"event":"agent_start"}
-{"at":1793223168229,"event":"parent_hold_started"}

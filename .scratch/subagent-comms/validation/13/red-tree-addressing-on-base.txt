@@ -1,4 +1,0 @@
-# base 4e534476b (src changes and new src files stashed): node --test test/runtime/tree-addressing.test.ts
-Error [ERR_MODULE_NOT_FOUND]: Cannot find module '<worktree>/src/runtime/observed-members.ts' imported from <worktree>/test/runtime/tree-addressing.test.ts
-ℹ pass 0
-ℹ fail 1

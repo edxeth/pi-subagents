@@ -8,7 +8,7 @@ Decision: every tree member gets one inbox folder beside its session file. A sen
 
 Reasons: mail to a member that is not running must wait instead of bounce, and the file inbox does that with no daemon, on Linux and macOS, for background and interactive children alike; it matches the sidecar files (`.exit`, `.progress`) that parents already poll. Every coding system the design surveyed routes information between workers upward, not sideways, and peer messages help only in narrow cases (a plan message at the start, a note about a concurrent interface change), so the defaults are narrow and the end state (any member to any member) is opt-in per agent. All sessions run as the same user, so sender identity is cooperative, not authenticated: the runtime, not the sender, writes identity and authority text.
 
-The design, its evidence and the review history are in `.scratch/subagent-comms/design.md` (section 0 is the final plan). This ADR records only the final decisions. Where a later decision replaced an earlier one, a line starting with "Replaced:" names what it replaced. Tickets 02 to 15 under `.scratch/subagent-comms/issues/` implement it; where a ticket and this ADR disagree, this ADR wins.
+The design, its evidence and the review history were in `.scratch/subagent-comms/design.md` (section 0 is the final plan); that folder was removed after commit e07cf29bf, so read it there in Git history. This ADR records only the final decisions. Where a later decision replaced an earlier one, a line starting with "Replaced:" names what it replaced. Tickets 02 to 15 under `.scratch/subagent-comms/issues/` implement it; where a ticket and this ADR disagree, this ADR wins.
 
 ## Terms
 

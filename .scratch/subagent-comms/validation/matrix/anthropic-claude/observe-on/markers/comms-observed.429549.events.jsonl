@@ -1,4 +1,0 @@
-{"event":"tool-start","tool":"hold_step","toolCallId":"toolu_01SFQsjtzLyp1XtX37rNJbXj","parentToolCallId":null,"at":1793065561803}
-{"event":"hold-start","toolCallId":"toolu_01SFQsjtzLyp1XtX37rNJbXj","at":1793065561806}
-{"event":"hold-end","toolCallId":"toolu_01SFQsjtzLyp1XtX37rNJbXj","reason":"released","at":1793065563210}
-{"event":"shutdown","reason":"quit","at":1793065565524}

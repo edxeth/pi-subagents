@@ -1,3 +1,0 @@
-39e1c1ee9e0a728cd65e7e7ddc3ee495303eceb161b655dab843e9ae05829902  src/tools/subagent-done.ts
-dfa5be2c459ad1159b7a9768164a6587df79e0d7b8f41d8c8f7ff70568b1d296  src/tools/pi-native-recovery.ts
-2076b62a0ae8e499ce674f8f403fa2cfd2c291f96f90dcde176d38d7b5ad5989  src/tools/provider-error-recovery.ts

@@ -1,8 +1,0 @@
-== test/runtime/task-scope.test.ts
-exit 1
-✖ failing tests:
-ℹ fail 1
-ℹ pass 4
-ℹ tests 5
-✖ the task budget file exists only once something was spent (3.873464ms)
-✖ writes no file for new task input alone, writes it at the first charge, and a new task removes it (3.360541ms)

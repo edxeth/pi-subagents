@@ -1,3 +1,0 @@
-// Stand-in for a heavier default extension set: block 1 s at load.
-Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
-export default function () {}

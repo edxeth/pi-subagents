@@ -1,8 +1,0 @@
-{"event":"agent_start","at":1793105670399}
-{"event":"tool-start","tool":"codemode","toolCallId":"call_12d94af3dc014beda38fc724","parentToolCallId":null,"at":1793105674902}
-{"event":"tool-start","tool":"hold_step","toolCallId":"call_12d94af3dc014beda38fc724/1","parentToolCallId":"call_12d94af3dc014beda38fc724","at":1793105675618}
-{"event":"hold-start","toolCallId":"call_12d94af3dc014beda38fc724/1","index":1,"at":1793105675620}
-{"event":"hold-end","toolCallId":"call_12d94af3dc014beda38fc724/1","index":1,"reason":"released","at":1793105689924}
-{"event":"context-envelope","letterId":"m-5cf300db","relation":"sibling","kind":"note","at":1793105689953}
-{"event":"agent_settled","aborted":false,"at":1793105694526}
-{"event":"shutdown","reason":"quit","at":1793105694531}

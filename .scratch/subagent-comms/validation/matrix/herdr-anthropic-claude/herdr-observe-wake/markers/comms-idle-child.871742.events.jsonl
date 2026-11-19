@@ -1,7 +1,0 @@
-{"event":"agent_start","at":1793069505323}
-{"event":"agent_settled","aborted":false,"at":1793069506900}
-{"event":"agent_start","at":1793069515862}
-{"event":"context-envelope","letterId":"m-6ba19f37","relation":"parent","kind":"request","at":1793069515865}
-{"event":"tool-start","tool":"subagent_message","toolCallId":"toolu_01MiqRnsmXpE8aQsMEHL3Fe6","parentToolCallId":null,"at":1793069517446}
-{"event":"message-result","isError":false,"details":{"verdict":"accepted","messageId":"m-12ff708b","text":"Accepted by parent (idle; it reads this at its next turn). Message id: m-12ff708b.","to":"parent","kind":"note"},"text":"Accepted by parent (idle; it reads this at its next turn). Message id: m-12ff708b.","at":1793069517504}
-{"event":"shutdown","reason":"quit","at":1793069517609}

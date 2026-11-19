@@ -1,3 +1,0 @@
-{"event":"tool-start","tool":"subagent_message","toolCallId":"call_qiuDVimEWUBVwAR08s9OeiIj|fc_0a02738cd13428a3016ae002626da887d28431ce2d190a5ca3","parentToolCallId":null,"at":1793065571281}
-{"event":"message-result","isError":true,"details":{},"text":"Refused: your message-to rule (children) does not allow parent.","at":1793065571288}
-{"event":"shutdown","reason":"quit","at":1793065573628}

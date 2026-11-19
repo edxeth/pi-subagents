@@ -1,7 +1,0 @@
-{"event":"agent_start","at":1793131575239}
-{"event":"tool-start","tool":"bash","toolCallId":"call_a015ba2842fc412598cd8925","parentToolCallId":null,"at":1793131583961}
-{"event":"tool-start","tool":"hold_step","toolCallId":"call_f7d2a3bb96c141a8ae3b61ad","parentToolCallId":null,"at":1793131588475}
-{"event":"hold-start","toolCallId":"call_f7d2a3bb96c141a8ae3b61ad","index":1,"at":1793131588476}
-{"event":"hold-end","toolCallId":"call_f7d2a3bb96c141a8ae3b61ad","index":1,"reason":"released","at":1793131589879}
-{"event":"agent_settled","aborted":false,"at":1793131592396}
-{"event":"shutdown","reason":"quit","at":1793131592397}

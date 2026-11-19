@@ -1,7 +1,0 @@
-{"event":"agent_start","at":1793131837270}
-{"event":"tool-start","tool":"subagent","toolCallId":"call_0343d992a38a4ab5bb9dda4e","parentToolCallId":null,"at":1793131849137}
-{"event":"agent_start","at":1793131862768}
-{"event":"context-envelope","letterId":"m-8830fde6","relation":"child","kind":"note","at":1793131862770}
-{"event":"context-envelope","letterId":"m-34fdb458","relation":"parent","kind":"note","at":1793131865800}
-{"event":"agent_settled","aborted":false,"at":1793131887739}
-{"event":"shutdown","reason":"quit","at":1793131887744}

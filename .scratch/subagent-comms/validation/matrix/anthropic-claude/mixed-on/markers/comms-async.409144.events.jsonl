@@ -1,6 +1,0 @@
-{"event":"tool-start","tool":"codemode","toolCallId":"toolu_01D7BFCMZffjF2pPJGvtQHWG","parentToolCallId":null,"at":1793065408258}
-{"event":"tool-start","tool":"hold_step","toolCallId":"toolu_01D7BFCMZffjF2pPJGvtQHWG/1","parentToolCallId":"toolu_01D7BFCMZffjF2pPJGvtQHWG","at":1793065408416}
-{"event":"hold-start","toolCallId":"toolu_01D7BFCMZffjF2pPJGvtQHWG/1","at":1793065408418}
-{"event":"hold-end","toolCallId":"toolu_01D7BFCMZffjF2pPJGvtQHWG/1","reason":"released","at":1793065410668}
-{"event":"context-envelope","letterId":"m-e0a41373","relation":"parent","kind":"note","at":1793065410681}
-{"event":"shutdown","reason":"quit","at":1793065411845}

@@ -1,6 +1,0 @@
-#!/bin/sh
-# Focused recovery suites with every inherited PI_SUBAGENT_* unset and a home TMPDIR. Usage: run-focused.sh <checkout> <log>
-cd "$1" || exit 2
-env $(env | grep -o '^PI_SUBAGENT_[A-Z_]*' | sed 's/^/-u /') TMPDIR=/home/devkit/.cache/pi-settlement-boundaries/compaction-fix/tmp \
-  node --test test/tools/subagent-done-compaction-takeover.test.ts test/tools/subagent-done-recovery.test.ts test/tools/subagent-done-recovery-supersede.test.ts >"$2" 2>&1
-echo "exit=$?" >>"$2"
