@@ -4,7 +4,7 @@ import type { RunningChildWorktree, RunningSubagent, WorktreeRunEndReport } from
 import { captureWorktree, type CaptureHooks, type CaptureOutcome } from "../worktree/capture.ts";
 import { git, readBranchTip } from "../worktree/git.ts";
 import { type Handoff, renderHandoff } from "../worktree/handoff.ts";
-import { removeRecordsFolder } from "../worktree/record.ts";
+import { removeRecordsFolder } from "../worktree/records-removal.ts";
 import { setWorktreeState } from "./worktree-record-writes.ts";
 
 export interface HandBackContext {

@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { basename, dirname } from "node:path";
 import { after, describe, it } from "node:test";
+import * as fc from "fast-check";
 import { childBranchName, childWorktreePath, describeCheckout, repositoryKey, rescueBranchName } from "../paths.ts";
 import {
 	acquireClaim,
@@ -142,7 +143,13 @@ function sweep(repository: Repository, claimant: Claimant = liveClaimant()) {
 	});
 }
 
-const NOTHING_TO_REPORT: SweepNotice = { saved: [], kept: [], deletedRecords: [], removedUnregistered: [] };
+const NOTHING_TO_REPORT: SweepNotice = {
+	saved: [],
+	kept: [],
+	deletedRecords: [],
+	removedUnregistered: [],
+	unfinishedRemovals: [],
+};
 
 async function assertUntouched(repository: Repository, child: LeftoverChild, label: string) {
 	assert.equal(readFileSync(join(child.worktree, "a.txt"), "utf8"), `edited by ${child.childId}\n`, label);
@@ -260,7 +267,7 @@ void describe("leftover worktree sweep", () => {
 		assert.equal(gitOut(repository.repo, ["show", `${tip}:a.txt`]), "edited by c00000000001\n");
 		assert.deepEqual(await readRecord(child.folder), { ...child.record, state: "captured", lastCaptureCommit: tip });
 		assert.deepEqual(readdirSync(child.folder).toSorted(), ["child.json", "record.json"], "the claim is released");
-		assert.match(formatSweepNotice(notice ?? NOTHING_TO_REPORT), new RegExp(child.branch));
+		assert.match(formatSweepNotice(notice ?? NOTHING_TO_REPORT)[0]?.message ?? "", new RegExp(child.branch));
 		assert.equal(existsSync(dirname(child.worktree)), false, "the emptied repository folder is gone");
 	});
 
@@ -406,6 +413,149 @@ void describe("leftover worktree sweep", () => {
 		assert.equal(existsSync(gone), false);
 		assert.deepEqual(readdirSync(handedBack), ["record.json"], "a branch awaiting integration keeps its records");
 		assert.deepEqual(await readRecord(handedBack), handedBackRecord);
+	});
+
+	void it("deletes an empty records folder without a notice instead of warning at every start", async () => {
+		const repository = startRepository();
+		const empty = recordsFolder(repository.commonDir, "c00000000063");
+		mkdirSync(empty, { recursive: true });
+
+		assert.deepEqual(await sweep(repository), NOTHING_TO_REPORT);
+		assert.equal(existsSync(empty), false);
+	});
+
+	void it("does not recreate a records folder that a concurrent sweep deleted after this sweep listed it (the claimant request is that gap)", async () => {
+		const repository = startRepository();
+		const folder = recordsFolder(repository.commonDir, "c00000000064");
+		await writeRecord(folder, childRecord(repository, "c00000000064", { state: "captured" }));
+
+		const late = sweepLeftoverWorktrees({
+			cwd: repository.repo,
+			claimant: async () => {
+				assert.deepEqual(await sweep(repository, liveClaimant("first")), {
+					...NOTHING_TO_REPORT,
+					deletedRecords: [folder],
+				});
+
+				return liveClaimant("second");
+			},
+			env: { PI_SUBAGENT_WORKTREE_DIR: repository.root },
+		});
+
+		assert.deepEqual(await late, NOTHING_TO_REPORT);
+		assert.equal(existsSync(folder), false);
+	});
+
+	void it("lists a records folder that holds only a dead launcher's claim at every sweep and never takes the claim, which is the only evidence of the launch", async () => {
+		const repository = startRepository();
+		const folder = recordsFolder(repository.commonDir, "c00000000065");
+		const dead = await acquireClaim(folder, { ...(await reapedIdentity()), sessionId: "dead-launcher" });
+
+		for (const round of ["first", "second"]) {
+			// oxlint-disable-next-line no-await-in-loop -- the second sweep must see what the first left
+			const notice = await sweep(repository);
+
+			assert.deepEqual(
+				notice?.kept.map((item) => item.childId),
+				["c00000000065"],
+				round,
+			);
+			assert.match(notice?.kept[0]?.reason ?? "", /stopped before it wrote record\.json/);
+			assert.match(notice?.kept[0]?.reason ?? "", /git worktree list/);
+			assert.deepEqual(readOwnerFile(folder), dead.owner, `${round}: the dead launcher's claim stays`);
+		}
+	});
+
+	void it("lists a moved records folder it cannot delete and still sweeps every child", async () => {
+		const repository = startRepository();
+		const stuck = join(repository.commonDir, "pi-subagents-removed", `c00000000068.${"d".repeat(32)}`);
+		mkdirSync(stuck, { recursive: true });
+		writeFileSync(join(stuck, "notes.txt"), "not ours\n");
+		const child = await leaveChild(repository, "c00000000069");
+
+		const notice = await sweep(repository);
+
+		assert.deepEqual(
+			notice?.unfinishedRemovals.map((item) => item.path),
+			[stuck],
+		);
+		assert.deepEqual(
+			notice?.saved.map((item) => item.childId),
+			[child.childId],
+		);
+		assert.equal(readFileSync(join(stuck, "notes.txt"), "utf8"), "not ours\n");
+	});
+
+	void it("finishes deleting a moved records folder that a claim attempt was still writing into, at the next sweep", async () => {
+		const repository = startRepository();
+		const removed = join(repository.commonDir, "pi-subagents-removed");
+		const leftover = join(removed, `c00000000066.${"a".repeat(32)}`);
+		const inFlight = join(leftover, `claim.${"b".repeat(32)}.tmp`);
+		mkdirSync(inFlight, { recursive: true });
+		writeFileSync(join(inFlight, "owner.json"), "{}\n");
+		writeFileSync(join(leftover, "record.json"), "{}\n");
+		mkdirSync(join(repository.commonDir, "pi-subagents"));
+
+		assert.deepEqual(await sweep(repository), NOTHING_TO_REPORT);
+		assert.deepEqual(readdirSync(removed), []);
+	});
+
+	void it("leaves only the records a branch still needs and keeps nothing, whatever records two to four concurrent sweeps start from", async () => {
+		const kinds = fc.array(fc.constantFrom("gone", "empty", "branch"), { maxLength: 6 });
+
+		await fc.assert(
+			fc.asyncProperty(kinds, fc.integer({ min: 2, max: 4 }), async (startingRecords, sweeps) => {
+				const repository = startRepository();
+				const keptChildIds: string[] = [];
+				const deletedFolders: string[] = [];
+
+				for (const [index, kind] of startingRecords.entries()) {
+					const childId = `c2${String(index).padStart(10, "0")}`;
+					const folder = recordsFolder(repository.commonDir, childId);
+
+					if (kind === "empty") {
+						mkdirSync(folder, { recursive: true });
+						continue;
+					}
+
+					const record = childRecord(repository, childId, { state: "captured" });
+					// oxlint-disable-next-line no-await-in-loop -- fixture setup, one folder at a time
+					await writeRecord(folder, record);
+
+					if (kind === "branch") {
+						gitOut(repository.repo, ["branch", record.branch, repository.launch]);
+						keptChildIds.push(childId);
+					} else {
+						deletedFolders.push(folder);
+					}
+				}
+
+				mkdirSync(join(repository.commonDir, "pi-subagents"), { recursive: true });
+
+				const notices = await Promise.all(
+					Array.from({ length: sweeps }, (_, index) => sweep(repository, liveClaimant(`sweep-${index}`))),
+				);
+
+				assert.deepEqual(
+					notices.flatMap((notice) => notice?.kept ?? []),
+					[],
+				);
+				assert.deepEqual(
+					notices.flatMap((notice) => notice?.deletedRecords ?? []).toSorted(),
+					deletedFolders,
+					"each deleted records folder is reported once",
+				);
+				assert.deepEqual(readdirSync(join(repository.commonDir, "pi-subagents")).toSorted(), keptChildIds);
+
+				await sweep(repository);
+				const removed = join(repository.commonDir, "pi-subagents-removed");
+				assert.deepEqual(
+					existsSync(removed) ? readdirSync(removed) : [],
+					[],
+					"the next sweep deletes every moved folder",
+				);
+			}),
+		);
 	});
 
 	void it("skips a child whose record names a VF run", async () => {
@@ -739,7 +889,7 @@ void describe("leftover worktree sweep", () => {
 		assert.equal(branchTip(repository, child.branch), tip, "the branch did not move");
 		assert.equal(existsSync(dirname(child.worktree)), false, "the emptied repository folder is gone");
 		assert.ok(claimFree(child), "the claim is released");
-		assert.match(formatSweepNotice(notice ?? NOTHING_TO_REPORT), /Git had lost track of it/);
+		assert.match(formatSweepNotice(notice ?? NOTHING_TO_REPORT)[0]?.message ?? "", /Git had lost track of it/);
 	});
 
 	void it("never deletes a folder without a .git file at a recorded worktree path", async () => {
@@ -791,8 +941,8 @@ void describe("leftover worktree sweep", () => {
 		assert.equal(existsSync(repository.root), true, "the worktree root itself stays");
 	});
 
-	void it("formats one line per saved branch, removed lost folder, kept folder, and deleted records folder", () => {
-		const text = formatSweepNotice({
+	void it("formats kept folders as one warning and saved, removed and deleted items as a separate info notice, so cleanup lines raise no warning", () => {
+		const notices = formatSweepNotice({
 			saved: [
 				{ childId: "c1", branch: "pi-subagents/writer/c1", worktreePath: "/w/c1", outcome: "removed" },
 				{ childId: "c2", branch: "pi-subagents/writer/c2-rescue-1", worktreePath: "/w/c2", outcome: "rescued" },
@@ -800,15 +950,24 @@ void describe("leftover worktree sweep", () => {
 			kept: [{ childId: "c3", worktreePath: "/w/c3", reason: "the child may still be running" }],
 			deletedRecords: ["/repo/.git/pi-subagents/c4"],
 			removedUnregistered: [{ childId: "c5", branch: "pi-subagents/writer/c5", worktreePath: "/w/c5" }],
+			unfinishedRemovals: [{ path: "/repo/.git/pi-subagents-removed/c6.x", reason: "it holds foreign files" }],
 		});
 
-		const lines = text.split("\n");
+		assert.deepEqual(
+			notices.map((notice) => notice.level),
+			["warning", "info"],
+		);
+		const warning = notices[0]?.message.split("\n") ?? [];
+		const info = notices[1]?.message.split("\n") ?? [];
 
-		assert.equal(lines.length, 5, text);
-		assert.match(lines[0] ?? "", /pi-subagents\/writer\/c1.*\/w\/c1/);
-		assert.match(lines[1] ?? "", /pi-subagents\/writer\/c2-rescue-1.*\/w\/c2/);
-		assert.match(lines[2] ?? "", /^Removed .*\/w\/c5.*pi-subagents\/writer\/c5/);
-		assert.match(lines[3] ?? "", /\/w\/c3.*the child may still be running/);
-		assert.match(lines[4] ?? "", /\/repo\/\.git\/pi-subagents\/c4/);
+		assert.equal(warning.length, 2, notices[0]?.message);
+		assert.match(warning[0] ?? "", /\/w\/c3.*the child may still be running/);
+		assert.match(warning[1] ?? "", /pi-subagents-removed\/c6\.x.*it holds foreign files/);
+		assert.equal(info.length, 4, notices[1]?.message);
+		assert.match(info[0] ?? "", /pi-subagents\/writer\/c1.*\/w\/c1/);
+		assert.match(info[1] ?? "", /pi-subagents\/writer\/c2-rescue-1.*\/w\/c2/);
+		assert.match(info[2] ?? "", /^Removed .*\/w\/c5.*pi-subagents\/writer\/c5/);
+		assert.match(info[3] ?? "", /\/repo\/\.git\/pi-subagents\/c4/);
+		assert.deepEqual(formatSweepNotice(NOTHING_TO_REPORT), []);
 	});
 });

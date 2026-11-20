@@ -14,24 +14,14 @@ async function sweepLeftoverWorktreesOf(cwd: string, sessionId: string) {
 		claimant: async () => ({ pid: process.pid, pgid: await readOwnProcessGroup(), sessionId }),
 	});
 
-	if (
-		notice === null ||
-		[notice.saved, notice.kept, notice.deletedRecords, notice.removedUnregistered].every((items) => items.length === 0)
-	) {
-		return undefined;
-	}
-
-	return {
-		message: formatSweepNotice(notice),
-		level: notice.kept.length > 0 ? "warning" : "info",
-	} satisfies { message: string; level: SweepNoticeLevel };
+	return notice === null ? [] : formatSweepNotice(notice);
 }
 
 async function runLeftoverWorktreeSweep(cwd: string, sessionId: string, notify: SweepNotify) {
-	let notice: Awaited<ReturnType<typeof sweepLeftoverWorktreesOf>>;
+	let notices: Awaited<ReturnType<typeof sweepLeftoverWorktreesOf>>;
 
 	try {
-		notice = await sweepLeftoverWorktreesOf(cwd, sessionId);
+		notices = await sweepLeftoverWorktreesOf(cwd, sessionId);
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : String(error);
 
@@ -40,7 +30,7 @@ async function runLeftoverWorktreeSweep(cwd: string, sessionId: string, notify: 
 		return;
 	}
 
-	if (notice) notify(notice.message, notice.level);
+	for (const notice of notices) notify(notice.message, notice.level);
 }
 
 export function scheduleLeftoverWorktreeSweep(ctx: ExtensionContext, notify: SweepNotify) {

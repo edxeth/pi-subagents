@@ -151,6 +151,16 @@ function startContender(folder: string, sessionId: string) {
 void describe("worktree claim", () => {
 	after(killFixtureGroups);
 
+	void it("refuses with records-folder-missing and creates nothing when told not to create a missing folder, so a sweep cannot recreate a deleted one", async () => {
+		const folder = freshFolder();
+
+		await assert.rejects(
+			acquireClaim(folder, liveClaimant(), { createFolder: false }),
+			(error) => error instanceof ChildWorktreeError && error.code === "records-folder-missing",
+		);
+		assert.equal(existsSync(folder), false);
+	});
+
 	void it("lets exactly one of two concurrent claim attempts in one process succeed", async () => {
 		const folder = freshFolder();
 

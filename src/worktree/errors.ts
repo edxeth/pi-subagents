@@ -7,6 +7,8 @@ export type ChildWorktreeErrorCode =
 	| "root-inside-checkout"
 	| "malformed-record"
 	| "claim-held"
+	| "records-folder-missing"
+	| "claim-stale"
 	| "claim-unreadable"
 	| "include-unreadable"
 	| "include-destination-conflict"

@@ -18,7 +18,8 @@ import {
 	resolveWorktreeRoot,
 	shortChildId,
 } from "../worktree/paths.ts";
-import { acquireClaim, type Claim, recordsFolder, removeRecordsFolder } from "../worktree/record.ts";
+import { acquireClaim, type Claim, recordsFolder } from "../worktree/record.ts";
+import { removeRecordsFolder } from "../worktree/records-removal.ts";
 import { resolveHead, snapshotCheckout } from "../worktree/snapshot.ts";
 import { resolveSubagentWorktree } from "./policy.ts";
 import {

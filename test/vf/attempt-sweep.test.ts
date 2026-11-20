@@ -141,7 +141,13 @@ function writeRunRecord(
 	});
 }
 
-const NOTHING_TO_REPORT: SweepNotice = { saved: [], kept: [], deletedRecords: [], removedUnregistered: [] };
+const NOTHING_TO_REPORT: SweepNotice = {
+	saved: [],
+	kept: [],
+	deletedRecords: [],
+	removedUnregistered: [],
+	unfinishedRemovals: [],
+};
 
 function sweep(fixture: Fixture) {
 	return sweepLeftoverWorktrees({

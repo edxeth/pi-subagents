@@ -14,7 +14,7 @@ import {
 } from "./paths.ts";
 import { readBranchTip } from "./git.ts";
 import { captureRecordedWorktree } from "./recorded-capture.ts";
-import { MISSING_ENTRY_SCHEMA, pathExists } from "./record-files.ts";
+import { isOwnedRecordsFile, MISSING_ENTRY_SCHEMA, pathExists } from "./record-files.ts";
 import {
 	acquireClaim,
 	type Claim,
@@ -23,10 +23,15 @@ import {
 	readRecord,
 	recordsFolder,
 	recordsNamespace,
-	removeRecordsFolder,
 	type WorktreeOwner,
 	type WorktreeRecord,
 } from "./record.ts";
+import {
+	deleteRemovedRecords,
+	holdsOnlyClaim,
+	removeRecordsFolder,
+	type UnfinishedRemoval,
+} from "./records-removal.ts";
 import { findLeftoverTakeover } from "./takeover-marker.ts";
 import { findLostRegistration, removeFolderIfEmpty, removeUnregisteredWorktree } from "./unregistered-worktree.ts";
 
@@ -35,6 +40,7 @@ export interface SweepNotice {
 	kept: Array<{ childId: string; worktreePath: string; reason: string }>;
 	deletedRecords: string[];
 	removedUnregistered: Array<{ childId: string; branch: string; worktreePath: string }>;
+	unfinishedRemovals: UnfinishedRemoval[];
 }
 
 export interface SweepOptions {
@@ -92,6 +98,20 @@ async function listChildFolders(namespace: string) {
 		.toSorted();
 }
 
+async function listEntries(folder: string) {
+	try {
+		return await readdir(folder);
+	} catch (error) {
+		if (Value.Check(MISSING_ENTRY_SCHEMA, error)) return undefined;
+
+		throw error;
+	}
+}
+
+function interruptedLaunchReason(childId: string, folder: string) {
+	return `a launch claimed this records folder and stopped before it wrote record.json, so a worktree and branch of child ${childId} may be left: check \`git worktree list\` and \`git branch --list '*/${childId}'\`, remove what you do not need, then delete ${folder}`;
+}
+
 function keep(run: SweepRun, child: SweptChild, reason: string) {
 	run.notice.kept.push({ childId: child.childId, worktreePath: child.worktreePath, reason });
 }
@@ -116,13 +136,21 @@ async function peekRecord(folder: string) {
 	}
 }
 
-async function takeClaim(run: SweepRun, folder: string) {
+async function takeClaim(run: SweepRun, folder: string, takeOverStale: boolean) {
 	try {
+		// WARNING: never create the folder: another sweep may have deleted it after this one listed it.
 		return await acquireClaim(folder, run.claimant, {
+			createFolder: false,
+			takeOverStale,
 			isGone: (holder) => run.isGone({ pid: holder.pid, pgid: holder.pgid }),
 		});
 	} catch (error) {
-		if (error instanceof ChildWorktreeError && error.code === "claim-held") return undefined;
+		if (
+			error instanceof ChildWorktreeError &&
+			(error.code === "claim-held" || error.code === "records-folder-missing")
+		) {
+			return undefined;
+		}
 
 		throw error;
 	}
@@ -184,6 +212,12 @@ async function captureStoppedChild(
 }
 
 async function sweepClaimedChild(run: SweepRun, child: SweptChild, folder: string) {
+	if (await holdsOnlyClaim(folder)) {
+		await removeRecordsFolder(folder);
+
+		return true;
+	}
+
 	const record = await readRecord(folder);
 
 	child.worktreePath = record.worktreePath;
@@ -298,7 +332,22 @@ async function sweepChild(run: SweepRun, child: SweptChild) {
 
 	if (early !== undefined && (await readAttemptRun(early.owner, early.childId))?.final === false) return;
 
-	const claim = await takeClaim(run, folder);
+	const entries = await listEntries(folder);
+
+	if (entries === undefined) return;
+
+	// WARNING: a stale claim on a folder without records is a launch that died before writing record.json: it stays as the evidence.
+	let claim: Claim | undefined;
+
+	try {
+		claim = await takeClaim(run, folder, entries.some(isOwnedRecordsFile));
+	} catch (error) {
+		if (!(error instanceof ChildWorktreeError && error.code === "claim-stale")) throw error;
+
+		keep(run, child, interruptedLaunchReason(child.childId, folder));
+
+		return;
+	}
 
 	if (claim === undefined) return;
 
@@ -318,12 +367,18 @@ export async function sweepLeftoverWorktrees(options: SweepOptions) {
 
 	if (checkout === undefined) return null;
 
+	const notice: SweepNotice = {
+		saved: [],
+		kept: [],
+		deletedRecords: [],
+		removedUnregistered: [],
+		unfinishedRemovals: await deleteRemovedRecords(checkout.commonDir),
+	};
+
 	const namespace = recordsNamespace(checkout.commonDir);
 	const childIds = await listChildFolders(namespace);
 
-	if (childIds === undefined) return null;
-
-	const notice: SweepNotice = { saved: [], kept: [], deletedRecords: [], removedUnregistered: [] };
+	if (childIds === undefined) return notice.unfinishedRemovals.length > 0 ? notice : null;
 
 	if (childIds.length === 0) {
 		await removeEmptyRepositoryFolders(checkout.commonDir, options.env ?? process.env);
@@ -375,5 +430,19 @@ export function formatSweepNotice(notice: SweepNotice) {
 		(folder) => `Deleted the records folder ${folder}: its worktree and child branch are gone.`,
 	);
 
-	return [...saved, ...removedUnregistered, ...kept, ...deleted].join("\n");
+	const unfinished = notice.unfinishedRemovals.map(
+		(item) =>
+			`Could not finish deleting the moved records folder ${item.path}: ${item.reason}; check it, then delete it by hand.`,
+	);
+
+	const notices: Array<{ message: string; level: "info" | "warning" }> = [];
+	const done = [...saved, ...removedUnregistered, ...deleted];
+
+	if (kept.length + unfinished.length > 0) {
+		notices.push({ message: [...kept, ...unfinished].join("\n"), level: "warning" });
+	}
+
+	if (done.length > 0) notices.push({ message: done.join("\n"), level: "info" });
+
+	return notices;
 }

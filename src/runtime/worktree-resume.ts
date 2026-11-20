@@ -30,12 +30,12 @@ import {
 	readRecord,
 	recordsFolder,
 	removeChildIdentity,
-	removeRecordsFolder,
 	writeChildIdentity,
 	writeRecord,
 	type WorktreeOwner,
 	type WorktreeRecord,
 } from "../worktree/record.ts";
+import { removeRecordsFolder } from "../worktree/records-removal.ts";
 import { snapshotCheckout } from "../worktree/snapshot.ts";
 import { readOwnProcessGroup } from "./process-group-liveness.ts";
 

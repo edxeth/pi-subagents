@@ -17,10 +17,10 @@ import {
 	readRecord,
 	recordsFolder,
 	removeChildIdentity,
-	removeRecordsFolder,
 	writeChildIdentity,
 	writeRecord,
 } from "../record.ts";
+import { removeRecordsFolder } from "../records-removal.ts";
 import { createCommittedRepository, gitOut, isolateGitForSuite } from "../../../test/support/git-repository.ts";
 import {
 	assertChildWorktreeError,

@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rename, rm, rmdir, unlink } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, rmdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
@@ -13,8 +13,6 @@ import {
 	describeSchemaError,
 	EXISTING_ENTRY_SCHEMA,
 	inspectClaimFolder,
-	isOwnedClaimFolder,
-	isOwnedRecordsFile,
 	MANUAL_REMEDY,
 	MISSING_ENTRY_SCHEMA,
 	NONCE_SOURCE,
@@ -24,7 +22,7 @@ import {
 	replaceFile,
 	TEMPORARY_SUFFIX,
 } from "./record-files.ts";
-import { enterTakeover, findLeftoverTakeover, leftoverTakeover, TAKEOVER_DIR, TAKER_FILE } from "./takeover-marker.ts";
+import { enterTakeover, findLeftoverTakeover, TAKER_FILE } from "./takeover-marker.ts";
 
 export type { ProcessIdentity };
 
@@ -65,6 +63,8 @@ export interface Claim {
 }
 
 export interface ClaimOptions {
+	createFolder?: boolean;
+	takeOverStale?: boolean;
 	isGone?: (owner: ClaimOwner) => Promise<boolean>;
 	claimFolderReader?: ClaimFolderReader;
 }
@@ -207,7 +207,7 @@ export async function readChildIdentity(folder: string) {
 	return { pid: identity.pid, pgid: identity.pgid } satisfies ProcessIdentity;
 }
 
-async function removeOwnedFolder(path: string, file: string = OWNER_FILE) {
+export async function removeOwnedFolder(path: string, file: string = OWNER_FILE) {
 	const { owned, foreign } = await inspectClaimFolder(path, file);
 
 	if (foreign.length > 0) {
@@ -291,19 +291,43 @@ async function createClaim(folder: string, owner: ClaimOwner) {
 
 	const temporary = join(folder, `${CLAIM_DIR}.${newNonce()}${TEMPORARY_SUFFIX}`);
 
-	await mkdir(temporary);
-	await replaceFile(join(temporary, OWNER_FILE), `${JSON.stringify(owner)}\n`);
+	// WARNING: ENOENT below means removeRecordsFolder moved the folder away, with this temporary claim inside if it existed.
+	try {
+		await mkdir(temporary);
+		await replaceFile(join(temporary, OWNER_FILE), `${JSON.stringify(owner)}\n`);
+	} catch (error) {
+		if (Value.Check(MISSING_ENTRY_SCHEMA, error)) return "folder-missing";
+
+		throw error;
+	}
 
 	try {
 		await rename(temporary, claimPath);
 
 		return true;
 	} catch (error) {
-		await removeOwnedFolder(temporary);
+		if (Value.Check(MISSING_ENTRY_SCHEMA, error)) return "folder-missing";
+
+		try {
+			await removeOwnedFolder(temporary);
+		} catch (cleanupError) {
+			if (Value.Check(MISSING_ENTRY_SCHEMA, cleanupError)) return "folder-missing";
+
+			throw cleanupError;
+		}
 
 		if (Value.Check(EXISTING_ENTRY_SCHEMA, error)) return false;
 
 		throw error;
+	}
+}
+
+async function leaveTakeover(takeoverPath: string) {
+	try {
+		await removeOwnedFolder(takeoverPath, TAKER_FILE);
+	} catch (error) {
+		// WARNING: ENOENT means removeRecordsFolder moved the folder away with this marker inside; deleteMovedRecords deletes it there.
+		if (!Value.Check(MISSING_ENTRY_SCHEMA, error)) throw error;
 	}
 }
 
@@ -313,7 +337,16 @@ async function takeOver(
 	isGone: (holder: ClaimOwner) => Promise<boolean>,
 	reader: ClaimFolderReader | undefined,
 ) {
-	const takeoverPath = await enterTakeover(folder, owner);
+	let takeoverPath: string;
+
+	try {
+		takeoverPath = await enterTakeover(folder, owner);
+	} catch (error) {
+		if (Value.Check(MISSING_ENTRY_SCHEMA, error)) return false;
+
+		throw error;
+	}
+
 	let holder: ClaimOwner | undefined;
 
 	try {
@@ -321,12 +354,12 @@ async function takeOver(
 
 		if (holder !== undefined && !(await isGone(holder))) throw claimHeld(join(folder, CLAIM_DIR), holder);
 	} catch (error) {
-		await removeOwnedFolder(takeoverPath, TAKER_FILE);
+		await leaveTakeover(takeoverPath);
 		throw error;
 	}
 
 	if (holder === undefined) {
-		await removeOwnedFolder(takeoverPath, TAKER_FILE);
+		await leaveTakeover(takeoverPath);
 
 		return false;
 	}
@@ -335,7 +368,7 @@ async function takeOver(
 	const stale = join(folder, `${STALE_PREFIX}${holder.nonce}`);
 
 	await rename(join(folder, CLAIM_DIR), stale);
-	const taken = await createClaim(folder, owner);
+	const taken = (await createClaim(folder, owner)) === true;
 
 	await removeOwnedFolder(stale);
 	await removeOwnedFolder(takeoverPath, TAKER_FILE);
@@ -389,16 +422,27 @@ export async function acquireClaim(folder: string, claimant: Claimant, options: 
 		},
 	};
 
-	await mkdir(folder, { recursive: true });
+	const createFolder = options.createFolder ?? true;
 
 	for (let round = 0; round < MAX_CLAIM_ROUNDS; round += 1) {
 		// oxlint-disable-next-line no-await-in-loop -- each round acts on what the previous one saw
+		if (createFolder) await mkdir(folder, { recursive: true });
+
+		// oxlint-disable-next-line no-await-in-loop
 		const takeover = await findLeftoverTakeover(folder);
 
 		if (takeover !== undefined) throw takeover;
 
 		// oxlint-disable-next-line no-await-in-loop
-		if (await createClaim(folder, owner)) return claim;
+		const created = await createClaim(folder, owner);
+
+		if (created === true) return claim;
+
+		if (created === "folder-missing") {
+			if (createFolder) continue;
+
+			throw new ChildWorktreeError("records-folder-missing", `the records folder ${folder} no longer exists`);
+		}
 
 		// oxlint-disable-next-line no-await-in-loop
 		const holder = await readClaimOwner(folder, options.claimFolderReader);
@@ -408,6 +452,13 @@ export async function acquireClaim(folder: string, claimant: Claimant, options: 
 		// oxlint-disable-next-line no-await-in-loop
 		if (!(await isGone(holder))) throw claimHeld(join(folder, CLAIM_DIR), holder);
 
+		if (options.takeOverStale === false) {
+			throw new ChildWorktreeError(
+				"claim-stale",
+				`the claim ${join(folder, CLAIM_DIR)} is held by session ${holder.sessionId} (PID ${holder.pid}), which is gone`,
+			);
+		}
+
 		// oxlint-disable-next-line no-await-in-loop
 		if (await takeOver(folder, owner, isGone, options.claimFolderReader)) return claim;
 	}
@@ -416,56 +467,4 @@ export async function acquireClaim(folder: string, claimant: Claimant, options: 
 		"claim-held",
 		`the claim ${join(folder, CLAIM_DIR)} changed hands ${MAX_CLAIM_ROUNDS} times while session ${claimant.sessionId} tried to take it`,
 	);
-}
-
-async function listForeignEntries(folder: string, entries: readonly string[]) {
-	const foreign: string[] = [];
-
-	for (const name of entries) {
-		if (name === CLAIM_DIR || isOwnedClaimFolder(name)) {
-			// oxlint-disable-next-line no-await-in-loop -- the list keeps the order of the entries
-			const contents = await inspectClaimFolder(join(folder, name), OWNER_FILE);
-
-			foreign.push(...contents.foreign.map((inner) => join(name, inner)));
-		} else if (!isOwnedRecordsFile(name)) {
-			foreign.push(name);
-		}
-	}
-
-	return foreign;
-}
-
-export async function removeRecordsFolder(folder: string) {
-	assertAbsolute(folder, "the records folder");
-
-	const entries = await readdir(folder);
-
-	if (entries.includes(TAKEOVER_DIR)) throw leftoverTakeover(join(folder, TAKEOVER_DIR));
-
-	const foreign = await listForeignEntries(folder, entries);
-
-	if (foreign.length > 0) {
-		throw new Error(
-			`refusing to remove the records folder ${folder}: it holds ${JSON.stringify(foreign)}, which pi-subagents did not write`,
-		);
-	}
-
-	for (const name of entries) {
-		const path = join(folder, name);
-
-		// oxlint-disable-next-line no-await-in-loop -- one entry at a time keeps the order of deletions, and the first failure, deterministic
-		if (isOwnedRecordsFile(name)) await unlink(path);
-
-		// oxlint-disable-next-line no-await-in-loop
-		if (isOwnedClaimFolder(name)) await removeOwnedFolder(path);
-	}
-
-	if (entries.includes(CLAIM_DIR)) {
-		const released = join(folder, `${RELEASED_PREFIX}${newNonce()}`);
-
-		await rename(join(folder, CLAIM_DIR), released);
-		await removeOwnedFolder(released);
-	}
-
-	await rmdir(folder);
 }
