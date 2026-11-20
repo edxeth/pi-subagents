@@ -69,7 +69,13 @@ export function resolveTreeRecipient(input: TreeSendInput, to: string, kind: Mes
 		recipient: { label: isParent ? "parent" : member.name, inbox: member.inbox },
 		relation: isParent ? "parent" : member.parentInbox === self.inbox ? "child" : "other",
 		rules: { messageFrom: member.messageFrom, receiver: toward(member), sender: back(member) },
-		member: { id: member.id, name: member.name, byName: resolved.byName, path: treePath(members, member) },
+		member: {
+			id: member.id,
+			name: member.name,
+			agent: member.agent,
+			byName: resolved.byName,
+			path: treePath(members, member),
+		},
 	};
 
 	return address;

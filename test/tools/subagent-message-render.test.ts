@@ -21,13 +21,17 @@ interface MessageArgs {
 
 const ARGS: MessageArgs = { to: "scout", message: `${"x".repeat(120)}\nsecond line` };
 
-function context(args: MessageArgs, isError = false, expanded = false) {
+interface MessageRowState {
+	recipient?: unknown;
+}
+
+function context(args: MessageArgs, isError = false, expanded = false, state?: MessageRowState) {
 	return {
 		args,
 		toolCallId: "call-1",
 		invalidate: () => {},
 		lastComponent: undefined,
-		state: undefined,
+		state,
 		cwd: "/tmp",
 		executionStarted: true,
 		argsComplete: true,
@@ -132,6 +136,28 @@ void describe("subagent_message as the parent's TUI shows it", () => {
 		assert.doesNotMatch(live, /Your question is open/);
 		assert.match(ended, /Needs input/);
 		assert.ok(refused.includes(`✗ ${refusal}`), refused);
+	});
+
+	void it("names the receiver the tool resolved, with its agent type, instead of the id the model wrote", () => {
+		const args: MessageArgs = { to: "abcb4501", kind: "request", message: "Tested on iPhone?" };
+		const row: MessageRowState = {};
+		const header = subagentMessageRenderers.renderCall(args, theme, context(args, false, false, row));
+		const options: ToolRenderResultOptions = { expanded: false, isPartial: false };
+
+		assert.match(shown(header), /Request sent to abcb4501$/m);
+
+		subagentMessageRenderers.renderResult(
+			{
+				content: [{ type: "text", text: "Accepted by ai-chat-qa (idle). Message id: m-1a2b3c4d." }],
+				details: { verdict: "accepted", messageId: "m-1a2b3c4d", state: "idle", to: "ai-chat-qa", agent: "validator" },
+			},
+			options,
+			theme,
+			context(args, false, false, row),
+		);
+
+		assert.match(shown(header), /Request sent to ai-chat-qa \[validator\]$/m);
+		assert.doesNotMatch(shown(header), /abcb4501/);
 	});
 
 	void it("says the message was not sent when the tool refused it", () => {

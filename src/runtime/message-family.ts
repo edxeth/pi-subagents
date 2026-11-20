@@ -14,6 +14,7 @@ export interface FamilyChild {
 export interface AddressedMember {
 	id: string;
 	name: string;
+	agent: string | undefined;
 	byName: string | undefined;
 	path: string | undefined;
 }

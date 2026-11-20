@@ -195,7 +195,12 @@ export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentM
 
 			return {
 				content: [{ type: "text", text: receipt.text }],
-				details: { ...receipt, to: address.recipient.label, kind: input.kind },
+				details: {
+					...receipt,
+					to: address.recipient.label,
+					agent: address.relation === "parent" ? undefined : address.member.agent,
+					kind: input.kind,
+				},
 			};
 		},
 	});

@@ -23,6 +23,7 @@ const RECEIPT_DETAILS_SCHEMA = Type.Object({
 	verdict: Type.Optional(Type.String()),
 	messageId: Type.Optional(Type.String()),
 	to: Type.Optional(Type.String()),
+	agent: Type.Optional(Type.String()),
 	state: Type.Optional(Type.String()),
 	reason: Type.Optional(Type.String()),
 });
@@ -37,16 +38,58 @@ function isText(value: unknown): value is string {
 	return String(value) === value;
 }
 
+interface ResolvedRecipient {
+	name: string;
+	agent: string | undefined;
+}
+
+interface MessageRowState {
+	recipient?: ResolvedRecipient;
+}
+
 function reuseText(lastComponent: Component | undefined) {
 	return lastComponent instanceof Text ? lastComponent : new Text("", 0, 0);
 }
 
+// WARNING: Pi draws the call before its result renderer runs, so the header reads the resolved receiver at draw time.
+class MessageCallHeader implements Component {
+	private readonly text = new Text("", 0, 0);
+	draw: () => string;
+
+	constructor(draw: () => string) {
+		this.draw = draw;
+	}
+
+	render(width: number) {
+		this.text.setText(this.draw());
+
+		return this.text.render(width);
+	}
+
+	invalidate() {
+		this.text.invalidate();
+	}
+}
+
+function rowState(context: RenderContext) {
+	const state: MessageRowState | undefined = context.state instanceof Object ? context.state : undefined;
+
+	return state;
+}
+
+function recipientText(args: MessageCallArgs, theme: Theme, recipient: ResolvedRecipient | undefined) {
+	const name = recipient?.name ?? (isText(args.to) ? args.to : "?");
+	const badge = recipient?.agent ? theme.fg("muted", ` [${recipient.agent}]`) : "";
+
+	return `${theme.fg("accent", theme.bold(name))}${badge}`;
+}
+
 function callText(args: MessageCallArgs, theme: Theme, context: RenderContext) {
-	const to = isText(args.to) ? args.to : "?";
+	const to = recipientText(args, theme, context.isError ? undefined : rowState(context)?.recipient);
 	const kind = isText(args.kind) ? args.kind : "note";
 	const replyTo = isText(args.reply_to) && args.reply_to ? args.reply_to : undefined;
 	const title = `${messageNoun(kind, replyTo)} ${context.isError ? "not sent" : "sent"} to`;
-	const header = `${SENT_MESSAGE_ICON} ${theme.fg("toolTitle", theme.bold(title))} ${theme.fg("accent", theme.bold(to))}`;
+	const header = `${SENT_MESSAGE_ICON} ${theme.fg("toolTitle", theme.bold(title))} ${to}`;
 	const body = isText(args.message) ? formatMessageBody(args.message, context, theme) : [];
 
 	return [header, ...body].join("\n");
@@ -105,12 +148,22 @@ function receiptText(result: AgentToolResult<unknown>, theme: Theme, isError: bo
 
 export const subagentMessageRenderers = {
 	renderCall(args, theme, context) {
-		const text = reuseText(context.lastComponent);
-		text.setText(callText(isCallArgs(args) ? args : {}, theme, context));
+		const draw = () => callText(isCallArgs(args) ? args : {}, theme, context);
 
-		return text;
+		if (context.lastComponent instanceof MessageCallHeader) {
+			context.lastComponent.draw = draw;
+
+			return context.lastComponent;
+		}
+
+		return new MessageCallHeader(draw);
 	},
 	renderResult(result, _options, theme, context) {
+		const state = rowState(context);
+
+		if (state && !context.isError && Value.Check(RECEIPT_DETAILS_SCHEMA, result.details) && result.details.to)
+			state.recipient = { name: result.details.to, agent: result.details.agent || undefined };
+
 		const text = reuseText(context.lastComponent);
 		text.setText(`\n${receiptText(result, theme, context.isError)}`);
 

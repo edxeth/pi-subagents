@@ -311,6 +311,7 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 		runningSubagents.set("g1", {
 			id: "g1",
 			name: "fixer",
+			agent: "worker",
 			task: "t",
 			mode: "background",
 			executionState: "running",
@@ -334,6 +335,7 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 		const [first] = result.content;
 		assert.ok(first.type === "text");
 		assert.match(first.text, /^Queued for fixer: no receipt yet\./);
+		assert.partialDeepStrictEqual(result.details, { to: "fixer", agent: "worker" });
 		const [pending] = listPendingLetters(inboxPathForSession(grandchildSession));
 		const claimed = claimLetter(inboxPathForSession(grandchildSession), pending);
 		assert.ok(claimed);
