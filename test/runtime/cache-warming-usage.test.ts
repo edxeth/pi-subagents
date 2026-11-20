@@ -46,7 +46,7 @@ class ClosedSessionApi extends ExtensionRecorder {
 	}
 }
 
-function visibleLines(lines: string[]) {
+function visibleLines(lines: readonly string[]) {
 	return lines.map((line) => stripVTControlCharacters(line).trimEnd());
 }
 

@@ -153,6 +153,8 @@ export class FixtureTui implements TUI {
 
 	setTerminalColorSchemeNotifications(_enabled: boolean) {}
 
+	setSuspendSignalHandler(_handler: (() => void) | undefined) {}
+
 	queryTerminalColors(_options: { timeoutMs: number; onLateReply?: (colors: TerminalColors) => void }) {
 		return unavailable("queryTerminalColors is not available on FixtureTui");
 	}

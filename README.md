@@ -27,7 +27,7 @@ Special thanks to [@FasalZein](https://github.com/FasalZein) and [@isthatyousaf]
 pi install git:github.com/edxeth/pi-subagents
 ```
 
-`pi-subagents` requires Pi 1.5.1 or later and is tested against Pi 1.5.1.
+`pi-subagents` requires Pi 1.5.1 or later and is tested against Pi 1.6.0.
 
 ## The model
 
