@@ -119,6 +119,7 @@ function summarize(observation) {
 		labels: Object.fromEntries(
 			Object.entries(seen.first.labels ?? {}).filter(([key]) => key.startsWith("herdr.s") || key === "herdr.tab"),
 		),
+		child: seen.first.labels?.["pi-subagents.child.v1"] === "1",
 		firstSize: `${seen.first.cols}x${seen.first.rows}`,
 		statuses: seen.statuses,
 		titles: seen.titles,
@@ -315,6 +316,11 @@ async function main() {
 				paneTerminals.map((t) => t.parent),
 			);
 			check(
+				"every interactive child carries the child label",
+				paneTerminals.every((t) => t.child),
+				paneTerminals.map((t) => t.child),
+			);
+			check(
 				"every interactive child has app labels in the parent's space",
 				paneTerminals.every((t) => t.labels["herdr.space"] === state.space),
 				paneTerminals.map((t) => t.labels),
@@ -361,6 +367,7 @@ async function main() {
 				bgTerminals.length === 1 && bgTerminals[0].parent === state.parentTerminal,
 				bgTerminals,
 			);
+			check("the background terminal carries the child label", bgTerminals[0]?.child ?? false, bgTerminals[0]);
 			check(
 				"the background terminal has no app labels (no pane)",
 				bgTerminals.length === 1 && Object.keys(bgTerminals[0].labels).length === 0,

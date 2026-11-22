@@ -128,7 +128,7 @@ void describe("herdr-core mux backend", async () => {
 			assert.equal(log[0], "get t1 --json");
 			assert.match(
 				log[1],
-				/^run --bg --json --no-notify --parent t1 --name pi-[a-z0-9-]+-[0-9a-f]{6} --label herdr\.space=spa1 --label herdr\.tab=tb1$/,
+				/^run --bg --json --no-notify --parent t1 --name pi-[a-z0-9-]+-[0-9a-f]{6} --label pi-subagents\.child\.v1=1 --label herdr\.space=spa1 --label herdr\.tab=tb1$/,
 			);
 		});
 
@@ -142,16 +142,22 @@ void describe("herdr-core mux backend", async () => {
 			assert.equal(runs.length, 2);
 			assert.match(
 				runs[0],
-				/^run --bg --json --no-notify --parent t1 --name pi-[a-z0-9-]+-[0-9a-f]{6} --outlive-parent$/,
+				/^run --bg --json --no-notify --parent t1 --name pi-[a-z0-9-]+-[0-9a-f]{6} --outlive-parent --label pi-subagents\.child\.v1=1$/,
 			);
-			assert.match(runs[1], /^run --bg --json --no-notify --parent t1 --name pi-[a-z0-9-]+-[0-9a-f]{6}$/);
+			assert.match(
+				runs[1],
+				/^run --bg --json --no-notify --parent t1 --name pi-[a-z0-9-]+-[0-9a-f]{6} --label pi-subagents\.child\.v1=1$/,
+			);
 		});
 
 		void it("starts a child without app labels when the caller is not shown in the Herdr app", async () => {
 			const { logFile } = useFakeHerdrCore({ labels: '{"where":"t1"}' });
 
 			assert.equal(await createSurface("worker"), "t7");
-			assert.match(calls(logFile)[1], /^run --bg --json --no-notify --parent t1 --name pi-[a-z0-9-]+-[0-9a-f]{6}$/);
+			assert.match(
+				calls(logFile)[1],
+				/^run --bg --json --no-notify --parent t1 --name pi-[a-z0-9-]+-[0-9a-f]{6} --label pi-subagents\.child\.v1=1$/,
+			);
 		});
 
 		void it("draws a new name when another live terminal holds the one it asked for", async () => {

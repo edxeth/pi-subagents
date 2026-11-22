@@ -728,7 +728,9 @@ void describe("interactive launch parity", () => {
 		assert.equal(running.parentClosePolicy, "continue");
 		assert.ok(
 			herdrCoreCalls(logFile).some((line) =>
-				/^run --bg --json --no-notify --parent t1 --name pi-[a-z0-9-]+ --outlive-parent$/.test(line),
+				/^run --bg --json --no-notify --parent t1 --name pi-[a-z0-9-]+ --outlive-parent --label pi-subagents\.child\.v1=1$/.test(
+					line,
+				),
 			),
 			herdrCoreCalls(logFile).join("\n"),
 		);

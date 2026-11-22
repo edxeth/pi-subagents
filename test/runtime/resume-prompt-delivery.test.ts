@@ -185,7 +185,9 @@ void describe("subagent_resume prompt delivery", () => {
 		const calls = herdrCoreCalls(logFile);
 		assert.ok(
 			calls.some((line) =>
-				/^run --bg --json --no-notify --parent t1 --name pi-[a-z0-9-]+ --outlive-parent$/.test(line),
+				/^run --bg --json --no-notify --parent t1 --name pi-[a-z0-9-]+ --outlive-parent --label pi-subagents\.child\.v1=1$/.test(
+					line,
+				),
 			),
 			calls.join("\n"),
 		);

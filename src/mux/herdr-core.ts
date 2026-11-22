@@ -24,6 +24,8 @@ export const HOSTED_BACKGROUND_LABEL = "pi-subagents.background.v1";
 
 export const HOSTED_OWNER_LABEL = "pi-subagents.owner.v1";
 
+const CHILD_LABEL = "pi-subagents.child.v1";
+
 const EXIT_NOT_FOUND = 3;
 
 const EXIT_FINISHED = 11;
@@ -240,6 +242,8 @@ function runHerdrCoreChild(start: HerdrCoreChildStart, name: string) {
 	const args = ["run", "--bg", "--json", "--no-notify", "--parent", parent, "--name", name];
 
 	if (start.parentClosePolicy === "continue") args.push("--outlive-parent");
+
+	args.push("--label", `${CHILD_LABEL}=1`);
 
 	if (start.appTab) {
 		args.push("--label", `${APP_SPACE_LABEL}=${start.appTab.space}`, "--label", `${APP_TAB_LABEL}=${start.appTab.tab}`);

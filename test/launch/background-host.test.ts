@@ -148,7 +148,7 @@ void describe("background children in herdr-core terminals", () => {
 			assert.match(
 				run,
 				new RegExp(
-					`^run --bg --json --no-notify --parent t1 --name pi-worker-background-task-[0-9a-f]{6} --label pi-subagents\\.background\\.v1=1 --label pi-subagents\\.owner\\.v1=${process.pid}@${hostname().replace(/[.]/g, "\\.")} --cwd \\S+ -- `,
+					`^run --bg --json --no-notify --parent t1 --name pi-worker-background-task-[0-9a-f]{6} --label pi-subagents\\.child\\.v1=1 --label pi-subagents\\.background\\.v1=1 --label pi-subagents\\.owner\\.v1=${process.pid}@${hostname().replace(/[.]/g, "\\.")} --cwd \\S+ -- `,
 				),
 			);
 			assert.match(run, /run-child\.mjs /);
