@@ -38,7 +38,13 @@ const REPLY_DELAY_MS = 40;
 
 const MAX_REQUESTS = 60;
 
-function reply(content: AssistantMessage["content"], stopReason: AssistantMessage["stopReason"]) {
+type ReplyDelivery = "after-mocked-delay" | "immediate";
+
+function reply(
+	content: AssistantMessage["content"],
+	stopReason: AssistantMessage["stopReason"],
+	delivery: ReplyDelivery = "after-mocked-delay",
+) {
 	const message: AssistantMessage = {
 		role: "assistant",
 		api: MODEL.api,
@@ -59,10 +65,13 @@ function reply(content: AssistantMessage["content"], stopReason: AssistantMessag
 
 	const stream = new AssistantMessageEventStream();
 
-	setTimeout(() => {
+	const send = () => {
 		stream.push({ type: "done", reason: stopReason === "toolUse" ? "toolUse" : "stop", message });
 		stream.end(message);
-	}, REPLY_DELAY_MS);
+	};
+
+	if (delivery === "immediate") queueMicrotask(send);
+	else setTimeout(send, REPLY_DELAY_MS);
 
 	return stream;
 }
@@ -78,6 +87,8 @@ interface BatchRun {
 	probe: string;
 	exitCodes: number[];
 	messages: AgentSession["messages"];
+	replies: ReplyDelivery;
+	onRequest: (requests: number) => void;
 }
 
 function questionAndWrite(probe: string) {
@@ -105,7 +116,17 @@ async function runBatch(
 	const sessionFile = join(dir, "scout.jsonl");
 	const parentInbox = inboxPathForSession(join(dir, "parent.jsonl"));
 	const probe = join(dir, "probe.txt");
-	const run: BatchRun = { requests: [], sessionFile, parentInbox, probe, exitCodes: [], messages: [] };
+
+	const run: BatchRun = {
+		requests: [],
+		sessionFile,
+		parentInbox,
+		probe,
+		exitCodes: [],
+		messages: [],
+		replies: "after-mocked-delay",
+		onRequest: () => {},
+	};
 
 	const env = {
 		PI_SUBAGENT_SESSION: sessionFile,
@@ -158,8 +179,9 @@ async function runBatch(
 					models: [model],
 					streamSimple(_model, context) {
 						run.requests.push(context);
+						run.onRequest(run.requests.length);
 
-						if (run.requests.length === 1) return reply(first(probe), "toolUse");
+						if (run.requests.length === 1) return reply(first(probe), "toolUse", run.replies);
 
 						return next(run.requests.length, run.exitCodes.length > 0);
 					},
@@ -193,7 +215,8 @@ async function runBatch(
 	await session.bindExtensions({ mode: "print" });
 	t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.now() });
 	onStart(run);
-	await drive(t, session.prompt("Import the tables."));
+	const prompt = session.prompt("Import the tables.");
+	await (run.replies === "immediate" ? prompt : drive(t, prompt));
 	run.messages = session.messages;
 	assert.deepEqual(endpoint.requests, [], "nothing reached the network");
 
@@ -223,10 +246,27 @@ async function waitUntil(done: () => boolean, ms: number, what: string) {
 
 void describe("a question batched with another tool in a real Pi session (ADR 0006, Questions)", () => {
 	void it("ask and end: the batch's other tool keeps the loop going, and the forced exit ends the run", async (t) => {
-		const run = await runBatch(t, exitedPid(), (requests, exited) =>
-			exited || requests > MAX_REQUESTS
-				? reply([{ type: "text", text: "Stopped." }], "stop")
-				: reply([call(`probe-${requests}`, "write", { path: join(tmpdir(), "unused"), content: "" })], "toolUse"),
+		let exitsBeforeThirdRequest: number[] = [];
+
+		const run = await runBatch(
+			t,
+			exitedPid(),
+			(requests, exited) =>
+				exited || requests > MAX_REQUESTS
+					? reply([{ type: "text", text: "Stopped." }], "stop", "immediate")
+					: reply(
+							[call(`probe-${requests}`, "write", { path: join(tmpdir(), "unused"), content: "" })],
+							"toolUse",
+							"immediate",
+						),
+			(started) => {
+				started.replies = "immediate";
+				started.onRequest = (requests) => {
+					if (requests !== 3) return;
+					exitsBeforeThirdRequest = [...started.exitCodes];
+					t.mock.timers.tick(PAST_FORCED_EXIT_MS);
+				};
+			},
 		);
 
 		assert.match(
@@ -235,6 +275,7 @@ void describe("a question batched with another tool in a real Pi session (ADR 00
 		);
 		assert.equal(readFileSync(run.probe, "utf8"), "written in the batch\n", "the batch's other tool ran");
 		assert.ok(run.requests.length > 2, "terminate alone did not end the loop: the model was asked again");
+		assert.deepEqual(exitsBeforeThirdRequest, [], "the batch and the next request came before the forced exit");
 		assert.deepEqual(run.exitCodes, [0], "the forced exit ended the run");
 		assert.equal(sidecar(run.sessionFile)?.type, "ping");
 		assert.equal(sidecar(run.sessionFile)?.message, QUESTION);
