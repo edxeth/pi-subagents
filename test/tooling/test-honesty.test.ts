@@ -9,7 +9,7 @@ const OXLINT_BIN = join(REPO_ROOT, "node_modules", ".bin", "oxlint");
 
 const PLUGIN = join(REPO_ROOT, "tools", "oxlint", "test-honesty", "index.ts");
 
-const LANDMINES_TESTING = join(REPO_ROOT, "node_modules", "@interfere", "landmines", "dist", "testing.mjs");
+const LANDMINES = join(REPO_ROOT, "node_modules", "@interfere", "landmines", "dist", "plugin.mjs");
 
 const RULES = ["no-replaced-dependencies", "no-fixed-sleep-anywhere", "no-test-time-limits"];
 
@@ -35,8 +35,8 @@ const TEST_HONESTY_CONFIG = {
 
 const UPSTREAM_SLEEP_CONFIG = {
 	categories: { correctness: "off" },
-	jsPlugins: [{ name: "landmines-testing", specifier: LANDMINES_TESTING }],
-	rules: { "landmines-testing/no-fixed-sleep": "error" },
+	jsPlugins: [{ name: "landmines", specifier: LANDMINES }],
+	rules: { "landmines/no-fixed-sleep": "error" },
 };
 
 function writeFiles(files: Record<string, string>) {
@@ -267,8 +267,9 @@ void it("returns an event promise", (t) => once(t as unknown as NodeJS.EventEmit
 
 const UPSTREAM_SLEEP_FORMS = `import { afterAll, afterEach, beforeAll, beforeEach, describe, it, test } from "node:test";
 import { setTimeout as delay, setTimeout as wait } from "node:timers/promises";
+import { "setTimeout" as pause, "scheduler" as clock } from "node:timers/promises";
 
-void describe("every fixed sleep form that landmines-testing/no-fixed-sleep reports", () => {
+void describe("every fixed sleep form that landmines/no-fixed-sleep reports", () => {
 	beforeAll(async () => {
 		await delay(1); // expect: no-fixed-sleep-anywhere
 	});
@@ -292,6 +293,15 @@ void describe("every fixed sleep form that landmines-testing/no-fixed-sleep repo
 		await new Promise((done) => setTimeout(() => done(), 1)); // expect: no-fixed-sleep-anywhere
 		for (const ms of [1]) await delay(ms); // expect: no-fixed-sleep-anywhere
 		if (Date.now() > 0) await delay(1); // expect: no-fixed-sleep-anywhere
+	});
+	void it("string-literal import names", async () => {
+		await pause(1); // expect: no-fixed-sleep-anywhere
+		await clock.wait(1); // expect: no-fixed-sleep-anywhere
+	});
+	void it("callbacks that run while the test waits", async () => {
+		await Promise.resolve().then(async () => {
+			await delay(1); // expect: no-fixed-sleep-anywhere
+		});
 	});
 	void it.only("member test callee", async () => {
 		await delay(1); // expect: no-fixed-sleep-anywhere
@@ -363,13 +373,13 @@ void describe("test-honesty lint rules (node:test doubles, fixed sleeps, per-tes
 		assertFindings({ "test/allowed-waits.test.ts": ALLOWED_WAITS });
 	});
 
-	void it("reports every fixed sleep that landmines-testing/no-fixed-sleep reports, so that rule can stay off", () => {
+	void it("reports every fixed sleep that landmines/no-fixed-sleep reports, so that rule can stay off", () => {
 		const files = { "test/upstream-sleeps.test.ts": UPSTREAM_SLEEP_FORMS };
 
 		const expected = expectedFindings(files);
 
 		assert.deepEqual(
-			lintWith(UPSTREAM_SLEEP_CONFIG, "landmines-testing", files),
+			lintWith(UPSTREAM_SLEEP_CONFIG, "landmines", files),
 			expected.map((finding) => finding.replace(/ no-fixed-sleep-anywhere$/, " no-fixed-sleep")),
 		);
 		assert.deepEqual(lintFindings(files), expected);
@@ -380,7 +390,7 @@ void describe("test-honesty lint rules (node:test doubles, fixed sleeps, per-tes
 
 		symlinkSync(join(REPO_ROOT, "node_modules"), join(root, "node_modules"));
 
-		const findings = ["test-honesty", "landmines-testing"].flatMap((plugin) =>
+		const findings = ["test-honesty", "landmines"].flatMap((plugin) =>
 			lintDiagnostics(root, join(REPO_ROOT, ".oxlintrc.json"), ["test/bounded-poll.test.ts"], plugin),
 		);
 

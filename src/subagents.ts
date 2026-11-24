@@ -179,15 +179,20 @@ function applySubagentLineage(ctx: ExtensionContext) {
 	header.parentSession = parentSession;
 }
 
-function adoptVerifiedRunsAtSessionStart(pi: ExtensionAPI, ctx: ExtensionContext) {
+function adoptVerifiedRunsAtSessionStart(pi: ExtensionAPI, ctx: ExtensionContext, warn: (message: string) => void) {
 	const sessionFile = ctx.sessionManager.getSessionFile?.() ?? "";
-	adoptVerifiedRuns(parentMessageSink(pi), ctx.cwd, {
+	const { cwd, hasUI } = ctx;
+	adoptVerifiedRuns(parentMessageSink(pi), cwd, {
 		sessionId: ctx.sessionManager.getSessionId?.() ?? "",
 		triggerTurn: ctx.mode !== "print",
 		confirmPersisted: sessionFile ? (deliveryId) => confirmDeliveryInTranscript(sessionFile, deliveryId) : undefined,
 		updateWidget: () => widgetManager.update(),
 		notify: (message) => showSessionStartNotice(ctx, message, "warning", "verified-run"),
-	}).catch(() => {});
+	}).catch((error: Error) => {
+		const message = `Could not adopt verified runs in ${cwd}: ${error.message}`;
+
+		if (!hasUI || !showSessionStartNotice(ctx, message, "warning", "verified-run")) warn(`[pi-subagents] ${message}`);
+	});
 }
 
 function showSessionStartNotice(
@@ -314,7 +319,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 
 		if (event.reason === "reload" && ctx.hasUI && runningSubagents.size > 0) startWidgetRefresh();
 		orchestrator.handleSessionStart(ctx, event.reason);
-		adoptVerifiedRunsAtSessionStart(pi, ctx);
+		adoptVerifiedRunsAtSessionStart(pi, ctx, warn);
 		scheduleLeftoverWorktreeSweep(ctx, (message, level) =>
 			showSessionStartNotice(ctx, message, level, "worktree-sweep"),
 		);

@@ -191,16 +191,19 @@ const sharedModelRegistry = new ModelRegistry(await createIsolatedModelRuntime()
 export type ExtensionContextOverrides = Partial<Omit<ExtensionContext, "ui">> & {
 	ui?: RecordingUi;
 	liveSignal?: () => AbortSignal | undefined;
+	liveCwd?: () => string;
 };
 
 export function extensionContext(overrides: ExtensionContextOverrides = {}) {
-	const { liveSignal } = overrides;
+	const { liveSignal, liveCwd } = overrides;
 
 	return {
 		ui: overrides.ui ?? recordingUi(),
 		mode: overrides.mode ?? "tui",
 		hasUI: overrides.hasUI ?? true,
-		cwd: overrides.cwd ?? "/parent",
+		get cwd() {
+			return liveCwd ? liveCwd() : (overrides.cwd ?? "/parent");
+		},
 		sessionManager: overrides.sessionManager ?? SessionManager.inMemory(),
 		modelRegistry: overrides.modelRegistry ?? sharedModelRegistry,
 		model: overrides.model,

@@ -100,20 +100,8 @@
 			"specifier": "./tools/oxlint/test-honesty/index.ts"
 		},
 		{
-			"name": "landmines-testing",
-			"specifier": "@interfere/landmines/testing"
-		},
-		{
-			"name": "landmines-style",
-			"specifier": "@interfere/landmines/style"
-		},
-		{
-			"name": "landmines-structure",
-			"specifier": "@interfere/landmines/structure"
-		},
-		{
-			"name": "landmines-types",
-			"specifier": "@interfere/landmines/types"
+			"name": "landmines",
+			"specifier": "@interfere/landmines"
 		}
 	],
 	"ignorePatterns": [
@@ -159,21 +147,36 @@
 		"anti-slop/no-widen-then-assert": "error",
 		"anti-slop/require-readable-spacing": "error",
 		"anti-slop/require-safety-comment-for-type-assertion": "error",
-		"landmines-style/no-comments": [
+		"landmines/no-comments": [
 			"error",
 			{
 				"publicApi": []
 			}
 		],
-		"landmines-types/no-explicit-return-types": "error",
-		"landmines-structure/colocated-tests": "error",
-		"landmines-structure/test-file-names": "error",
-		"landmines-structure/package-exports": "error",
-		"landmines-testing/strict-msw": "error",
-		"landmines-testing/no-unsignaled-poll": "error",
-		"landmines-testing/no-fixed-sleep": "off",
-		"landmines-testing/no-flake-masking": "error",
-		"landmines-testing/no-test-doubles": "error",
+		"landmines/no-explicit-return-types": "error",
+		"landmines/colocated-tests": "error",
+		"landmines/test-file-names": "error",
+		"landmines/package-exports": "error",
+		"landmines/strict-msw": "error",
+		"landmines/no-unsignaled-poll": "off",
+		"landmines/no-fixed-sleep": "off",
+		"landmines/no-flake-masking": "error",
+		"landmines/no-test-doubles": "error",
+		"landmines/declared-test-inputs": "error",
+		"landmines/no-clipboard-read-text": "error",
+		"landmines/no-cold-import-in-test": "error",
+		"landmines/no-conditional-expect": "error",
+		"landmines/no-elapsed-time-bound": "error",
+		"landmines/no-github-scripts": "error",
+		"landmines/no-imported-mutation": "error",
+		"landmines/no-inline-hex-encoding": "error",
+		"landmines/no-parameter-branch": "error",
+		"landmines/no-project-max-workers": "error",
+		"landmines/no-self-container-query": "error",
+		"landmines/no-shared-signal": "error",
+		"landmines/no-silent-catch": "error",
+		"landmines/no-stale-render-assertion": "error",
+		"landmines/no-styling-class-assertion": "error",
 		"test-honesty/no-replaced-dependencies": "error",
 		"test-honesty/no-fixed-sleep-anywhere": "error",
 		"test-honesty/no-test-time-limits": "error"

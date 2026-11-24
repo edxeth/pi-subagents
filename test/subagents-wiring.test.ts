@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { readdirSync, realpathSync } from "node:fs";
+import { appendFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, resolve as resolvePath } from "node:path";
 import type { AssistantMessage, ToolCall, Usage } from "@earendil-works/pi-ai";
 import type { BeforeAgentStartEventResult, SessionShutdownEvent } from "@earendil-works/pi-coding-agent";
@@ -48,7 +48,7 @@ const DELIVERY_CONFIRMATION_MS = 15_000;
 
 function adoptionCtx(
 	dir: string,
-	overrides: { mode?: "print"; persisted?: boolean; ui?: ReturnType<typeof recordingUi> } = {},
+	overrides: { mode?: "print"; hasUI?: boolean; persisted?: boolean; ui?: ReturnType<typeof recordingUi> } = {},
 ) {
 	const sessionManager = overrides.persisted
 		? SessionManager.create(dir, join(dir, "sessions"), { id: ADOPTION_SESSION_ID })
@@ -56,10 +56,10 @@ function adoptionCtx(
 
 	return extensionContext({
 		cwd: dir,
-		hasUI: false,
+		hasUI: overrides.hasUI ?? false,
 		mode: overrides.mode,
 		sessionManager,
-		ui: overrides.ui,
+		ui: overrides.ui ?? (overrides.hasUI ? recordingUi({ theme: rendererTheme() }) : undefined),
 	});
 }
 
@@ -599,6 +599,93 @@ void describe("subagents extension wiring", () => {
 			);
 			assert.equal(host.sentMessages.length, 0, "the model is not told");
 
+			await host.shutdownSession(ctx);
+		});
+
+		void it("warns on the console when adoption fails in a session without a UI", async () => {
+			const dir = createTestDir();
+			writeAgent(makeAgentsRoot(dir), "worker.md", "name: worker\ndescription: Works");
+			const projectArtifacts = join(dir, "artifacts", getArtifactProjectName(dir));
+			process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
+			mkdirSync(projectArtifacts, { recursive: true });
+			writeFileSync(join(projectArtifacts, "vf-runs"), "not a directory");
+			const warnings: string[] = [];
+			const host = new SubagentsExtensionHost();
+			const ctx = adoptionCtx(dir, { mode: "print" });
+			subagentsExtension(host.api, { warn: (message) => warnings.push(message) });
+
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+
+			const failure = () => warnings.find((message) => message.includes("Could not adopt verified runs"));
+			await waitUntil(() => failure() !== undefined, "the adoption failure warning", UNTIL_MS);
+			assert.match(failure() ?? "", /^\[pi-subagents\] Could not adopt verified runs in .+: ENOTDIR/);
+
+			await host.shutdownSession(ctx);
+		});
+
+		void it("shows an adoption failure as a warning notice in a session with a UI", async () => {
+			const dir = createTestDir();
+			writeAgent(makeAgentsRoot(dir), "worker.md", "name: worker\ndescription: Works");
+			const projectArtifacts = join(dir, "artifacts", getArtifactProjectName(dir));
+			process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
+			mkdirSync(projectArtifacts, { recursive: true });
+			writeFileSync(join(projectArtifacts, "vf-runs"), "not a directory");
+			const host = new SubagentsExtensionHost();
+			const ctx = adoptionCtx(dir, { hasUI: true });
+			subagentsExtension(host.api, { warn: () => {} });
+
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+
+			const failure = () =>
+				ctx.ui.notifications.find((notice) => notice.message.includes("Could not adopt verified runs"));
+
+			await waitUntil(() => failure() !== undefined, "the adoption failure notice", UNTIL_MS);
+			assert.equal(failure()?.type, "warning");
+			assert.match(failure()?.message ?? "", /ENOTDIR/);
+
+			await host.shutdownSession(ctx);
+		});
+
+		void it("reports an adoption failure that arrives after the session context went stale", async () => {
+			const dir = createTestDir();
+			writeAgent(makeAgentsRoot(dir), "worker.md", "name: worker\ndescription: Works");
+			process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
+			seedSettledRun("a-run", dir);
+			mkdirSync(verifiedRunFilePaths(seedSettledRun("b-run", dir)).deliveryLease);
+			let stale = false;
+
+			const whileLive = () => {
+				if (stale) throw new Error("This extension ctx is stale after session replacement or reload.");
+			};
+
+			const sessionManager = SessionManager.create(dir, join(dir, "sessions"), { id: ADOPTION_SESSION_ID });
+
+			const ctx = extensionContext({
+				hasUI: true,
+				sessionManager,
+				liveCwd: () => {
+					whileLive();
+
+					return dir;
+				},
+				ui: recordingUi({ notify: whileLive, theme: rendererTheme() }),
+			});
+
+			const warnings: string[] = [];
+			const host = new SubagentsExtensionHost();
+			subagentsExtension(host.api, { warn: (message) => warnings.push(message) });
+
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+			await waitUntil(() => host.sentMessages.length > 0, "the first run's delivery", UNTIL_MS);
+			stale = true;
+			appendFileSync(sessionManager.getSessionFile() ?? "", "a-run-g1\n");
+
+			const failure = () => warnings.find((message) => message.includes("Could not adopt verified runs"));
+			await waitUntil(() => failure() !== undefined, "the late adoption failure warning", DELIVERY_CONFIRMATION_MS);
+			assert.ok(failure()?.startsWith(`[pi-subagents] Could not adopt verified runs in ${dir}: `), failure());
+			assert.match(failure() ?? "", /EISDIR/);
+
+			stale = false;
 			await host.shutdownSession(ctx);
 		});
 

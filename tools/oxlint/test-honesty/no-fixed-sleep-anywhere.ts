@@ -20,7 +20,7 @@ function timerImports(program: ESTree.Program) {
 				continue;
 			}
 
-			const imported = specifier.imported.type === "Identifier" ? specifier.imported.name : null;
+			const imported = specifier.imported.type === "Identifier" ? specifier.imported.name : specifier.imported.value;
 
 			if (imported === "setTimeout") imports.setTimeout.add(specifier.local.name);
 			else if (imported === "scheduler") imports.scheduler.add(specifier.local.name);

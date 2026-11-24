@@ -1,6 +1,6 @@
 # test/AGENTS.md
 
-- A suite whose subject is one source directory lives in that directory's `test/` folder (`src/runtime/test/`, enforced by `landmines-structure/colocated-tests`); a suite that spans several stays here, mirroring `src/`. Name a suite after the behavior it tests. `test/support/` holds shared fixtures, split by fixture domain. These rules apply to tests in `src/**/test/` too.
+- A suite whose subject is one source directory lives in that directory's `test/` folder (`src/runtime/test/`, enforced by `landmines/colocated-tests`); a suite that spans several stays here, mirroring `src/`. Name a suite after the behavior it tests. `test/support/` holds shared fixtures, split by fixture domain. These rules apply to tests in `src/**/test/` too.
 - `npm test` runs every `test/**/*.test.ts` and `src/**/test/*.test.ts` file, each in its own process, several at a time. A suite must not depend on the state or the order of another file, and a file with another name does not run.
 
 ## Environment and isolation

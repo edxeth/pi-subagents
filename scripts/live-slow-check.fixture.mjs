@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import { appendFileSync } from "node:fs";
-import process from "node:process";
 
 // WARNING: keep equal to SLOW_CHECK_TICK_SECONDS in live-busy-parent-measure.mjs, which derives the last line from it.
 const TICK_MS = 5000;
