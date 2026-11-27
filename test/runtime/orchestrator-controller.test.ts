@@ -348,6 +348,33 @@ void describe("orchestrator runtime persistence", () => {
 		assert.deepEqual(runtime.getActiveTools(), ["read"]);
 	});
 
+	void it("keeps the tools Pi restored when a reopen with the mode off follows one that lacked a tool", () => {
+		const session = SessionManager.inMemory(createTestDir());
+		const options = { agentDir: createTestDir(), environment: {} };
+
+		const opens = [
+			["read", "mcp_search", "subagent"],
+			["read", "subagent"],
+			["read", "mcp_search", "subagent"],
+		];
+
+		for (const tools of opens) {
+			const runtime = createRuntime(tools, session);
+			const controller = createOrchestratorController(runtime.pi, options);
+
+			controller.handleSessionStart(runtime.ctx, "startup");
+			assert.equal(controller.getSnapshot(runtime.ctx).currentMode, false);
+			assert.deepEqual(runtime.getActiveTools(), tools, `reopened with ${tools.join(", ")}`);
+			assert.deepEqual(controller.getSnapshot(runtime.ctx).normalActiveTools, tools);
+			controller.handleSessionShutdown(runtime.ctx);
+		}
+
+		assert.deepEqual(readOrchestratorSessionState(session.getBranch()), {
+			enabled: false,
+			activeTools: ["read", "mcp_search", "subagent"],
+		});
+	});
+
 	void it("restores branch state across tree navigation and session reload", () => {
 		const runtime = createRuntime(["read", "bash", "subagent"]);
 

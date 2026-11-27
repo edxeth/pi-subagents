@@ -68,15 +68,21 @@ function chooseReloadBaseline(
 }
 
 function baselineFromPersistedTools(
-	persistedTools: readonly string[] | undefined,
+	persisted: OrchestratorBaselineInput["persisted"],
 	currentTools: readonly string[],
 	freshRuntime: boolean,
 ) {
+	const persistedTools = persisted?.activeTools;
+
 	if (!persistedTools) return undefined;
 
 	if (sameOrchestratorTools(currentTools, persistedTools)) return [...persistedTools];
 
-	return freshRuntime ? intersectOrchestratorTools(persistedTools, currentTools) : undefined;
+	if (!freshRuntime) return undefined;
+
+	const savedWithModeOff = persisted?.enabled === false;
+
+	return savedWithModeOff ? [...currentTools] : intersectOrchestratorTools(persistedTools, currentTools);
 }
 
 export function chooseOrchestratorBaseline(input: OrchestratorBaselineInput) {
@@ -96,7 +102,7 @@ export function chooseOrchestratorBaseline(input: OrchestratorBaselineInput) {
 		return chooseReloadBaseline(persisted, currentTools, registeredTools);
 	}
 
-	const fromPersisted = baselineFromPersistedTools(persistedTools, currentTools, freshRuntime);
+	const fromPersisted = baselineFromPersistedTools(persisted, currentTools, freshRuntime);
 
 	if (fromPersisted) return fromPersisted;
 
