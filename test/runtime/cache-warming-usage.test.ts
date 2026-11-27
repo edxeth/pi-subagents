@@ -23,18 +23,20 @@ import {
 } from "../support/theme.ts";
 
 class UsageSettingsApi extends ExtensionRecorder {
-	private readonly showCacheMissNotices: () => boolean | undefined;
+	private readonly showWarmingNotices: () => boolean | undefined;
 
-	constructor(showCacheMissNotices: () => boolean | undefined) {
+	constructor(showWarmingNotices: () => boolean | undefined) {
 		super();
-		this.showCacheMissNotices = showCacheMissNotices;
+		this.showWarmingNotices = showWarmingNotices;
 	}
 
 	override getSettings() {
-		const result: ReturnType<ExtensionAPI["getSettings"]> = {
-			...super.getSettings(),
-			showCacheMissNotices: this.showCacheMissNotices(),
-		};
+		const shown = this.showWarmingNotices();
+
+		const result: ReturnType<ExtensionAPI["getSettings"]> =
+			shown === undefined
+				? super.getSettings()
+				: { ...super.getSettings(), notices: { cacheWarming: shown, cacheMisses: !shown } };
 
 		return result;
 	}

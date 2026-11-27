@@ -38,6 +38,17 @@ void test("missing or mismatched installed cache contracts disable only the supp
 	assert.equal(loadNativeCacheSupport().kind, "supported");
 });
 
+void test("the installed Pi is supported and the warm notice follows notices.cacheWarming, not the cache-miss notice", () => {
+	const compatibility = loadNativeCacheSupport();
+	assert.deepEqual(compatibility.kind === "unsupported" ? compatibility.reason : "supported", "supported");
+
+	if (compatibility.kind !== "supported") return;
+	const { native } = compatibility;
+	assert.equal(native.showCacheWarmingNotices({ notices: { cacheWarming: true, cacheMisses: false } }), true);
+	assert.equal(native.showCacheWarmingNotices({ notices: { cacheWarming: false, cacheMisses: true } }), false);
+	assert.equal(native.showCacheWarmingNotices({}), false, "Pi shows no warm notice by default");
+});
+
 void test("an unavailable runtime interception surface leaves normal Pi requests working and warns once", async (t) => {
 	const h = await cacheWarmingSession(t, { runtimePrototype: modelRuntimePrototype({ writable: false }) });
 	await h.tick(270_000);

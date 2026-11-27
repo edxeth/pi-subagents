@@ -73,10 +73,13 @@ const NODE_MODULE_SCHEMA = Type.Object({ findPackageJSON: CALLABLE_SCHEMA });
 
 const PACKAGE_MANIFEST_SCHEMA = Type.Object({ version: Type.Literal(VERSION) });
 
-const SETTINGS_PROTOTYPE_SCHEMA = Type.Object({
-	getCacheWarmingMode: CALLABLE_SCHEMA,
-	getShowCacheMissNotices: CALLABLE_SCHEMA,
+const SETTINGS_PROTOTYPE_SCHEMA = Type.Object({ getCacheWarmingMode: CALLABLE_SCHEMA });
+
+const NOTICES_SETTINGS_SCHEMA = Type.Object({
+	getNotices: Type.Function([], Type.Object({ cacheWarming: Type.Boolean() })),
 });
+
+const LEGACY_NOTICE_SETTINGS_SCHEMA = Type.Object({ getShowCacheMissNotices: Type.Function([], Type.Boolean()) });
 
 const EXTENSION_RUNNER_PROTOTYPE_SCHEMA = Type.Object({
 	emit: CALLABLE_SCHEMA,
@@ -162,24 +165,73 @@ function loadProviderEnvHelper(packageDir: string, nativeRequire: ReturnType<typ
 	}>;
 }
 
-function nativeSettingsAdapters() {
-	if (
-		!Value.Check(CALLABLE_SCHEMA, SettingsManager) ||
-		!Value.Check(CALLABLE_SCHEMA, Object.getOwnPropertyDescriptor(SettingsManager, "inMemory")?.value) ||
-		!Value.Check(SETTINGS_PROTOTYPE_SCHEMA, SettingsManager.prototype)
-	) {
-		return unavailable("Pi's cache settings accessors are unavailable.");
+type SettingsBeforePi161 = Settings & { readonly showCacheMissNotices?: boolean };
+
+const LEGACY_NOTICES_SHOWN: SettingsBeforePi161 = { showCacheMissNotices: true };
+
+const LEGACY_NOTICES_HIDDEN: SettingsBeforePi161 = { showCacheMissNotices: false };
+
+interface NoticeProbeSettings {
+	readonly shown: Settings;
+	readonly hidden: Settings;
+}
+
+interface WarmingNoticeSetting {
+	readonly showCacheWarmingNotices: NativeCacheSupport["showCacheWarmingNotices"];
+	readonly probe: NoticeProbeSettings;
+}
+
+function warmingNoticeSetting() {
+	if (Value.Check(NOTICES_SETTINGS_SCHEMA, SettingsManager.prototype)) {
+		return {
+			showCacheWarmingNotices: (settings) => {
+				const manager = SettingsManager.inMemory(settings);
+
+				return Value.Check(NOTICES_SETTINGS_SCHEMA, manager) && manager.getNotices().cacheWarming;
+			},
+			probe: {
+				shown: { notices: { cacheWarming: true, cacheMisses: false } },
+				hidden: { notices: { cacheWarming: false, cacheMisses: true } },
+			},
+		} satisfies WarmingNoticeSetting;
 	}
+
+	if (Value.Check(LEGACY_NOTICE_SETTINGS_SCHEMA, SettingsManager.prototype)) {
+		return {
+			showCacheWarmingNotices: (settings) => {
+				const manager = SettingsManager.inMemory(settings);
+
+				return Value.Check(LEGACY_NOTICE_SETTINGS_SCHEMA, manager) && manager.getShowCacheMissNotices();
+			},
+			probe: { shown: LEGACY_NOTICES_SHOWN, hidden: LEGACY_NOTICES_HIDDEN },
+		} satisfies WarmingNoticeSetting;
+	}
+
+	return undefined;
+}
+
+function nativeSettingsAdapters() {
+	const notice =
+		Value.Check(CALLABLE_SCHEMA, SettingsManager) &&
+		Value.Check(CALLABLE_SCHEMA, Object.getOwnPropertyDescriptor(SettingsManager, "inMemory")?.value) &&
+		Value.Check(SETTINGS_PROTOTYPE_SCHEMA, SettingsManager.prototype)
+			? warmingNoticeSetting()
+			: undefined;
+
+	if (!notice) return unavailable("Pi's cache settings accessors are unavailable.");
 
 	return {
 		kind: "loaded",
 		value: {
-			getCacheWarmingMode: (settings: Settings) => SettingsManager.inMemory(settings).getCacheWarmingMode(),
-			showCacheWarmingNotices: (settings: Settings) => SettingsManager.inMemory(settings).getShowCacheMissNotices(),
+			adapters: {
+				getCacheWarmingMode: (settings: Settings) => SettingsManager.inMemory(settings).getCacheWarmingMode(),
+				showCacheWarmingNotices: notice.showCacheWarmingNotices,
+			},
+			noticeProbe: notice.probe,
 		},
 	} satisfies HelperModule<{
-		getCacheWarmingMode: NativeCacheSupport["getCacheWarmingMode"];
-		showCacheWarmingNotices: NativeCacheSupport["showCacheWarmingNotices"];
+		adapters: Pick<NativeCacheSupport, "getCacheWarmingMode" | "showCacheWarmingNotices">;
+		noticeProbe: NoticeProbeSettings;
 	}>;
 }
 
@@ -211,11 +263,11 @@ export function loadNativeCacheSupport() {
 			formatCacheWarmingUsage: (totalCost) => modules.value.cache.formatCacheWarmingUsage(totalCost),
 			ThemedText: modules.value.ui.ThemedText,
 			getProviderEnvValue: envHelper.value.getProviderEnvValue,
-			...settings.value,
+			...settings.value.adapters,
 		};
 
 		return (
-			probeNativeCacheSupport(native)
+			probeNativeCacheSupport(native, settings.value.noticeProbe)
 				? { kind: "supported", native }
 				: { kind: "unsupported", reason: "Pi's cache helper contracts changed." }
 		) satisfies NativeCacheCompatibility;
@@ -235,9 +287,10 @@ interface NativeCacheProbe {
 interface ProbeHarness {
 	readonly model: Model<Api>;
 	readonly text: InstanceType<NativeCacheSupport["ThemedText"]>;
+	readonly notices: NoticeProbeSettings;
 }
 
-function probeHarness(native: NativeCacheSupport) {
+function probeHarness(native: NativeCacheSupport, notices: NoticeProbeSettings) {
 	const model: Model<Api> = {
 		id: "cache-probe",
 		name: "Cache contract probe",
@@ -252,7 +305,7 @@ function probeHarness(native: NativeCacheSupport) {
 		cost: { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 },
 	};
 
-	return { model, text: new native.ThemedText(() => "probe", 1, 0) } satisfies ProbeHarness;
+	return { model, text: new native.ThemedText(() => "probe", 1, 0), notices } satisfies ProbeHarness;
 }
 
 const NATIVE_CACHE_PROBES: readonly NativeCacheProbe[] = [
@@ -307,15 +360,14 @@ const NATIVE_CACHE_PROBES: readonly NativeCacheProbe[] = [
 		holds: (native) => native.getCacheWarmingMode({ cacheWarming: "off" }) === "off",
 	},
 	{
-		name: "cache-miss notices follow the setting",
-		holds: (native) =>
-			native.showCacheWarmingNotices({ showCacheMissNotices: true }) &&
-			!native.showCacheWarmingNotices({ showCacheMissNotices: false }),
+		name: "cache warming notices follow their setting",
+		holds: (native, { notices }) =>
+			native.showCacheWarmingNotices(notices.shown) && !native.showCacheWarmingNotices(notices.hidden),
 	},
 ];
 
-function probeNativeCacheSupport(native: NativeCacheSupport) {
-	const harness = probeHarness(native);
+function probeNativeCacheSupport(native: NativeCacheSupport, notices: NoticeProbeSettings) {
+	const harness = probeHarness(native, notices);
 
 	return NATIVE_CACHE_PROBES.every((probe) => probe.holds(native, harness));
 }
