@@ -7,6 +7,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import {
 	type ChildCallStreak,
+	type ChildRunningTool,
 	type ChildStateSnapshot,
 	readChildStateSidecar,
 } from "../session/child-state-sidecar.ts";
@@ -15,11 +16,30 @@ import { isPidAlive } from "./pid-liveness.ts";
 import { attentionStreak } from "./child-attention.ts";
 import { continueHeldRun, durableTurnHolding } from "./durable-turn.ts";
 import { currentChildState, type ProcessProbe } from "./child-state-health.ts";
-import { ATTENTION_ALERTS_PER_TASK, chargeAttentionAlert, remainingAttentionAlerts } from "./observation-ledger.ts";
+import {
+	advanceSilence,
+	dueIdleCalls,
+	idleAlertLimitMs,
+	type IdleAlertSetting,
+	idleAlertText,
+	parseIdleAlertSetting,
+	PI_SUBAGENT_IDLE_ALERT,
+	progressMark,
+	type SilenceClock,
+} from "./idle-alerts.ts";
+import {
+	ATTENTION_ALERTS_PER_TASK,
+	chargeAttentionAlert,
+	chargeIdleAlert,
+	IDLE_ALERTS_PER_TASK,
+	remainingAttentionAlerts,
+	remainingIdleAlerts,
+} from "./observation-ledger.ts";
 import { directChildren } from "./observable-children.ts";
 import { type ParentMessageSink, parentMessageSink } from "./parent-delivery.ts";
 import { settledByInterrupt } from "./run-interrupt.ts";
 import { trackUnsettledRun, type UnsettledRunSlot } from "./unsettled-run.ts";
+import { SUBAGENT_MESSAGE_TOOL_NAME } from "../tools/tool-names.ts";
 
 export const ATTENTION_ALERT_MESSAGE_TYPE = "subagent_attention";
 
@@ -27,39 +47,70 @@ const ATTENTION_POLL_MS = 2000;
 
 const ALERT_ERROR_CHARS = 200;
 
-export interface AttentionAlertDetails {
+interface AlertDetailsBase {
 	alertId: string;
 	id: string;
 	name: string;
 	agent?: string;
 	sessionFile: string;
 	generation: string;
-	reason: ChildCallStreak["kind"];
 	tool: string;
 	args: string;
-	count: number;
 	alert: number;
 	alertsPerTask: number;
 }
+
+interface StreakAlertDetails extends AlertDetailsBase {
+	reason: ChildCallStreak["kind"];
+	count: number;
+}
+
+interface IdleAlertDetails extends AlertDetailsBase {
+	reason: "idle";
+	silenceMs: number;
+	thresholdMs: number;
+	declaredLimitMs?: number;
+}
+
+export type AttentionAlertDetails = StreakAlertDetails | IdleAlertDetails;
 
 type AttentionAlertMessage = Parameters<ParentMessageSink["sendMessage"]>[0] & { details: AttentionAlertDetails };
 
 interface AttentionAlertSlot extends UnsettledRunSlot {
 	alerted: Set<string>;
 	stoppedByEscape: boolean;
+	silence: Map<string, SilenceClock>;
 }
 
 declare global {
-	var piSubagentsAttentionAlertsV3: AttentionAlertSlot | undefined;
+	var piSubagentsAttentionAlertsV4: AttentionAlertSlot | undefined;
 }
 
-const slot = (globalThis.piSubagentsAttentionAlertsV3 ??= { alerted: new Set(), stoppedByEscape: false });
+const slot: AttentionAlertSlot = (globalThis.piSubagentsAttentionAlertsV4 ??= {
+	alerted: new Set(),
+	stoppedByEscape: false,
+	silence: new Map(),
+});
+
+export interface IdleAlertOptions {
+	setting: IdleAlertSetting;
+	canMessage: boolean;
+	now: number;
+}
+
+function defaultIdleAlertOptions() {
+	return {
+		setting: parseIdleAlertSetting(process.env[PI_SUBAGENT_IDLE_ALERT]),
+		canMessage: true,
+		now: Date.now(),
+	} satisfies IdleAlertOptions;
+}
 
 function cap(text: string, chars: number) {
 	return text.length > chars ? `${text.slice(0, chars - 1)}…` : text;
 }
 
-function alertText(child: RunningSubagent, state: ChildStateSnapshot, details: AttentionAlertDetails) {
+function alertText(child: RunningSubagent, state: ChildStateSnapshot, details: StreakAlertDetails) {
 	const agent = child.agent ? ` (${child.agent})` : "";
 	const call = `${details.tool} ${details.args}`;
 	const error = state.lastError?.source === details.tool ? state.lastError.message : undefined;
@@ -87,7 +138,111 @@ function alertText(child: RunningSubagent, state: ChildStateSnapshot, details: A
 	].join("\n");
 }
 
-export function takeDueAttentionAlerts(probe: ProcessProbe, most = Number.POSITIVE_INFINITY) {
+export function tickIdleClocks(probe: ProcessProbe, now: number) {
+	const seen = new Set<string>();
+
+	for (const child of directChildren()) {
+		const state = currentChildState(child, readChildStateSidecar(child.sessionFile), probe);
+		const clock = advanceSilence(slot.silence.get(child.sessionFile), state && progressMark(state), now);
+		seen.add(child.sessionFile);
+
+		if (clock) slot.silence.set(child.sessionFile, clock);
+		else slot.silence.delete(child.sessionFile);
+	}
+
+	for (const sessionFile of slot.silence.keys()) if (!seen.has(sessionFile)) slot.silence.delete(sessionFile);
+}
+
+function idleAlert(child: RunningSubagent, state: ChildStateSnapshot, options: IdleAlertOptions) {
+	const limitMs = idleAlertLimitMs(child, options.setting);
+	const clock = slot.silence.get(child.sessionFile);
+
+	const keyOf = (call: ChildRunningTool) =>
+		[child.sessionFile, state.generation, "idle", call.name, call.argsHash ?? call.args].join("\n");
+
+	const due = (limitMs === undefined ? [] : dueIdleCalls(state, clock, limitMs)).find(
+		(each) => !slot.alerted.has(keyOf(each.call)),
+	);
+
+	if (!due || !clock || remainingIdleAlerts() === 0) return undefined;
+	const { call, thresholdMs } = due;
+	const key = keyOf(call);
+	const used = chargeIdleAlert();
+	slot.alerted.add(key);
+
+	const details: IdleAlertDetails = {
+		alertId: randomUUID(),
+		id: child.id,
+		name: child.name,
+		sessionFile: child.sessionFile,
+		generation: state.generation,
+		reason: "idle",
+		tool: call.name,
+		args: call.args,
+		silenceMs: clock.silenceMs,
+		thresholdMs,
+		alert: used,
+		alertsPerTask: IDLE_ALERTS_PER_TASK,
+	};
+
+	if (child.agent) details.agent = child.agent;
+
+	if (call.declaredLimitMs !== undefined) details.declaredLimitMs = call.declaredLimitMs;
+
+	const content = idleAlertText({
+		child,
+		state,
+		call,
+		silenceMs: clock.silenceMs,
+		thresholdMs,
+		alert: used,
+		alertsPerTask: IDLE_ALERTS_PER_TASK,
+		canMessage: options.canMessage,
+		now: options.now,
+	});
+
+	return { customType: ATTENTION_ALERT_MESSAGE_TYPE, content, display: true, details } satisfies AttentionAlertMessage;
+}
+
+function streakAlert(child: RunningSubagent, state: ChildStateSnapshot) {
+	const streak = attentionStreak(state);
+
+	if (!streak) return undefined;
+	const key = [child.sessionFile, state.generation, streak.kind].join("\n");
+
+	if (slot.alerted.has(key) || remainingAttentionAlerts() === 0) return undefined;
+	const used = chargeAttentionAlert();
+	slot.alerted.add(key);
+
+	const details: StreakAlertDetails = {
+		alertId: randomUUID(),
+		id: child.id,
+		name: child.name,
+		sessionFile: child.sessionFile,
+		generation: state.generation,
+		reason: streak.kind,
+		tool: streak.name,
+		args: streak.args,
+		count: streak.count,
+		alert: used,
+		alertsPerTask: ATTENTION_ALERTS_PER_TASK,
+	};
+
+	if (child.agent) details.agent = child.agent;
+
+	return {
+		customType: ATTENTION_ALERT_MESSAGE_TYPE,
+		content: alertText(child, state, details),
+		display: true,
+		details,
+	} satisfies AttentionAlertMessage;
+}
+
+export function takeDueAttentionAlerts(
+	probe: ProcessProbe,
+	most = Number.POSITIVE_INFINITY,
+	options: IdleAlertOptions = defaultIdleAlertOptions(),
+) {
 	const taken: AttentionAlertMessage[] = [];
 
 	for (const child of directChildren()) {
@@ -95,37 +250,16 @@ export function takeDueAttentionAlerts(probe: ProcessProbe, most = Number.POSITI
 
 		if (child.allowSteerDelivery === false) continue;
 		const state = currentChildState(child, readChildStateSidecar(child.sessionFile), probe);
-		const streak = state ? attentionStreak(state) : undefined;
 
-		if (!state || !streak) continue;
-		const key = [child.sessionFile, state.generation, streak.kind].join("\n");
+		if (!state) continue;
+		const streak = streakAlert(child, state);
 
-		if (slot.alerted.has(key) || remainingAttentionAlerts() === 0) continue;
-		const used = chargeAttentionAlert();
-		slot.alerted.add(key);
+		if (streak) taken.push(streak);
 
-		const details: AttentionAlertDetails = {
-			alertId: randomUUID(),
-			id: child.id,
-			name: child.name,
-			sessionFile: child.sessionFile,
-			generation: state.generation,
-			reason: streak.kind,
-			tool: streak.name,
-			args: streak.args,
-			count: streak.count,
-			alert: used,
-			alertsPerTask: ATTENTION_ALERTS_PER_TASK,
-		};
+		if (taken.length >= most) break;
+		const idle = idleAlert(child, state, options);
 
-		if (child.agent) details.agent = child.agent;
-
-		taken.push({
-			customType: ATTENTION_ALERT_MESSAGE_TYPE,
-			content: alertText(child, state, details),
-			display: true,
-			details,
-		});
+		if (idle) taken.push(idle);
 	}
 
 	return taken;
@@ -193,12 +327,24 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 		}
 	};
 
+	let setting: IdleAlertSetting = { kind: "off" };
+
+	const options = () =>
+		({
+			setting,
+			canMessage: pi.getActiveTools().includes(SUBAGENT_MESSAGE_TOOL_NAME),
+			now: Date.now(),
+		}) satisfies IdleAlertOptions;
+
+	const take = (most?: number) => takeDueAttentionAlerts(PROBE, most, options());
+
 	const record = () => {
-		for (const alert of takeDueAttentionAlerts(PROBE)) sink.sendMessage(alert, { triggerTurn: false });
+		for (const alert of take()) sink.sendMessage(alert, { triggerTurn: false });
 	};
 
 	const poll = () =>
 		guarded(() => {
+			tickIdleClocks(PROBE, Date.now());
 			const holding = durableTurnHolding();
 
 			if (!ctx || (!holding && (run.unsettled() || !ctx.isIdle()))) return;
@@ -210,7 +356,7 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 			}
 
 			if (holding) {
-				const alerts = takeDueAttentionAlerts(PROBE);
+				const alerts = take();
 
 				if (alerts.length === 0) return;
 				injected.push(...alerts);
@@ -220,7 +366,7 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 			}
 
 			while (ctx.isIdle()) {
-				const [alert] = takeDueAttentionAlerts(PROBE, 1);
+				const [alert] = take(1);
 
 				if (!alert) return;
 				sink.sendMessage(alert, { triggerTurn: true });
@@ -234,6 +380,20 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 		stopped = false;
 
 		if (event.reason !== "reload") slot.stoppedByEscape = false;
+		setting = parseIdleAlertSetting(process.env[PI_SUBAGENT_IDLE_ALERT]);
+
+		if (setting.kind === "invalid" && event.reason !== "reload") {
+			sink.sendMessage(
+				{
+					customType: ATTENTION_ALERT_MESSAGE_TYPE,
+					content:
+						`Idle alerts are off for children without their own idle-alert field: ${PI_SUBAGENT_IDLE_ALERT} must be ` +
+						`whole seconds, 0 or off, not ${JSON.stringify(setting.raw)}.`,
+					display: true,
+				},
+				{ triggerTurn: false },
+			);
+		}
 
 		timer = setInterval(poll, pollMs);
 		timer.unref();
@@ -249,7 +409,7 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 		guarded(() => {
 			if (!run.current()) return undefined;
 
-			const alerts = takeDueAttentionAlerts(PROBE);
+			const alerts = take();
 
 			if (alerts.length === 0) return undefined;
 			injected.push(...alerts);

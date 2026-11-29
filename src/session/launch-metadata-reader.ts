@@ -238,6 +238,13 @@ function decodeSpawnGrant(data: JsonObject, metadata: StoredSubagentLaunchMetada
 	}
 }
 
+// WARNING: idleAlert is a notification setting: a malformed value is dropped, never a reason to refuse a resume.
+function decodeIdleAlert(data: JsonObject, metadata: StoredSubagentLaunchMetadata) {
+	const seconds = readJsonNumber(data.idleAlert);
+
+	if (seconds !== undefined && Number.isSafeInteger(seconds) && seconds >= 0) metadata.idleAlert = seconds;
+}
+
 function decodeWorktree(data: JsonObject, metadata: StoredSubagentLaunchMetadata, invalid: StoredPolicyField[]) {
 	const value = data.worktree;
 
@@ -284,6 +291,7 @@ function decodeLaunchMetadata(data: JsonValue | undefined) {
 	decodeScalarFields(data, metadata, invalid);
 	decodeEnumFields(data, metadata, invalid);
 	decodeSpawnGrant(data, metadata);
+	decodeIdleAlert(data, metadata);
 	decodeWorktree(data, metadata, invalid);
 	decodeVerifierRun(data, metadata, invalid);
 

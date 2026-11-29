@@ -64,6 +64,7 @@ export interface PersistedSubagentLaunchMetadata {
 	taskExpansion?: "shell";
 	timeout?: number;
 	idleTimeout?: number;
+	idleAlert?: number;
 	replyDeadline?: number;
 	timeoutWarnThreshold?: string;
 	onTimeout?: "report" | "block-resume";

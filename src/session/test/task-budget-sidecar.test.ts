@@ -7,14 +7,14 @@ function sessionFile() {
 }
 
 void describe("task budget file format", () => {
-	void it("reads back the task identity and the alert count the writer wrote, beside the session file", () => {
+	void it("reads back the task identity and the alert counts the writer wrote, beside the session file", () => {
 		const file = sessionFile();
 
-		writeTaskBudgetSidecar(file, { taskId: "task-7", attentionAlerts: 3 });
+		writeTaskBudgetSidecar(file, { taskId: "task-7", attentionAlerts: 3, idleAlerts: 2 });
 
 		assert.deepEqual(readTaskBudgetSidecar(file), {
 			kind: "ok",
-			budget: { taskId: "task-7", attentionAlerts: 3 },
+			budget: { taskId: "task-7", attentionAlerts: 3, idleAlerts: 2 },
 		});
 		assert.deepEqual(readTaskBudgetSidecar(`${file}.other`), { kind: "missing" }, "the file belongs to one session");
 	});
@@ -28,17 +28,17 @@ void describe("task budget file format", () => {
 
 		assert.deepEqual(readTaskBudgetSidecar(file), {
 			kind: "ok",
-			budget: { taskId: "t", attentionAlerts: 0 },
+			budget: { taskId: "t", attentionAlerts: 0, idleAlerts: 0 },
 		});
 	});
 
-	void it("reads a file without a messages field", () => {
+	void it("reads a file without a messages field, and one written before idle alerts existed", () => {
 		const file = sessionFile();
 		writeFileSync(`${file}.task-budget`, '{"version":1,"taskId":"t","observationBytes":7,"attentionAlerts":2}');
 
 		assert.deepEqual(readTaskBudgetSidecar(file), {
 			kind: "ok",
-			budget: { taskId: "t", attentionAlerts: 2 },
+			budget: { taskId: "t", attentionAlerts: 2, idleAlerts: 0 },
 		});
 	});
 
@@ -60,6 +60,7 @@ void describe("task budget file format", () => {
 				'{"version":1,"taskId":"t","observationBytes":0,"attentionAlerts":-1}',
 				/^field attentionAlerts is not an alert count$/,
 			],
+			['{"version":1,"taskId":"t","attentionAlerts":1,"idleAlerts":-1}', /^field idleAlerts is not an alert count$/],
 		];
 
 		for (const [text, reason] of cases) {

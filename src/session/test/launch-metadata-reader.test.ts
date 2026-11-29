@@ -72,6 +72,7 @@ function fullMetadata(cwd: string) {
 		taskExpansion: "shell",
 		timeout: 120,
 		idleTimeout: 30,
+		idleAlert: 0,
 		timeoutWarnThreshold: "80%",
 		onTimeout: "block-resume",
 		contextWarnThreshold: "70%",
@@ -114,6 +115,22 @@ void describe("launch metadata reader", () => {
 			writeSubagentLaunchMetadataEntry(file, metadata);
 
 			assert.deepEqual(readSubagentLaunchMetadata(file), metadata);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	void it("drops a malformed idle-alert value without refusing the resume: it only notifies", () => {
+		const dir = createTestDir();
+
+		try {
+			for (const idleAlert of [-1, 1.5, "600", true]) {
+				const file = writeSessionLines(dir, [launchEntry("a", baseData({ idleAlert }))]);
+				const metadata = readSubagentLaunchMetadata(file);
+
+				assert.equal(metadata?.idleAlert, undefined, JSON.stringify(idleAlert));
+				assert.equal(metadata?.invalidPolicyFields, undefined);
+			}
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

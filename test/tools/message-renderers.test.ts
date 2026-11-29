@@ -565,6 +565,54 @@ void describe("subagent message renderers", () => {
 		);
 	});
 
+	void it("renders an idle alert with the child, the silence and the command highlighted, child text escaped", () => {
+		const recorder = new ExtensionRecorder();
+		const highlighted: string[][] = [];
+
+		registerSubagentMessageRenderers(
+			recorder.api,
+			(seconds) => `${seconds}s`,
+			(code, language) => {
+				highlighted.push([code, language]);
+
+				return [code];
+			},
+		);
+
+		const message: CustomMessageLike = {
+			role: "custom",
+			customType: "subagent_attention",
+			content:
+				"Subagent build\u0007er [c1] (worker): no activity for 10m 2s (the alert limit is 10m) while it runs:\n  bash  make",
+			display: true,
+			details: {
+				name: "build\u0007er",
+				agent: "worker",
+				reason: "idle",
+				tool: "bash",
+				args: JSON.stringify({ command: "make test \u001b[2J\nsecond line" }),
+				silenceMs: 602_000,
+			},
+			timestamp: 1_700_000_000_000,
+		};
+
+		const render = (expanded: boolean) =>
+			recorder
+				.renderCustomMessage("subagent_attention", message, { expanded, outputPad: 0, ...RENDER_KEY_HINTS }, theme)
+				?.render(200)
+				.map(stripAnsi)
+				.map((line) => line.trimEnd())
+				.filter((line) => line.length > 0);
+
+		const collapsed = render(false);
+
+		assert.equal(collapsed?.[0], "! build\\u0007er (worker) — no activity 10m 2s");
+		assert.equal(collapsed?.[1], "bash  make test \\u001b[2J");
+		assert.equal(collapsed?.length, 3, "collapsed: the header, the command and the expand hint");
+		assert.ok(render(true)?.some((line) => line.includes("no activity for 10m 2s")));
+		assert.deepEqual(highlighted[0], ["make test \\u001b[2J", "bash"], "the escaped first line is highlighted as bash");
+	});
+
 	void it("shows a received message as its sender and its body, not the envelope the model reads", () => {
 		const text = renderedIncoming(incomingMessage("note", "Use the v2 schema."));
 

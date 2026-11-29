@@ -82,6 +82,10 @@ export function resolveSubagentReportContextUsage(agentDefs: AgentDefaults | nul
 	return agentDefs?.reportContextUsage ?? true;
 }
 
+export function resolveSubagentIdleAlert(seconds: number | undefined) {
+	return seconds === undefined ? {} : { idleAlertSeconds: seconds };
+}
+
 function resolveSubagentTimeoutBudget(source: SubagentTimeoutSource | null | undefined) {
 	const timeoutSeconds = source?.timeout;
 	const idleTimeoutSeconds = source?.idleTimeout;

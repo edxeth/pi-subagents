@@ -137,6 +137,7 @@ function putCapabilityFields(
 function putLifecycleFields(defs: AgentDefaults | null, metadata: PersistedSubagentLaunchMetadata) {
 	putTruthy(metadata, "timeout", defs?.timeout);
 	putTruthy(metadata, "idleTimeout", defs?.idleTimeout);
+	putDefined(metadata, "idleAlert", defs?.idleAlert);
 	putTruthy(metadata, "replyDeadline", defs?.replyDeadline);
 	putTruthy(metadata, "timeoutWarnThreshold", defs?.timeoutWarnThreshold);
 	putTruthy(metadata, "onTimeout", defs?.onTimeout);

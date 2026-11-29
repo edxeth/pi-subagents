@@ -9,6 +9,7 @@ import {
 	mkdirSync,
 	writeFileSync,
 } from "../support/index.ts";
+import * as fc from "fast-check";
 import { resetSubagentStateForTest } from "../support/project.ts";
 
 function loadDefinition(frontmatter: string) {
@@ -47,6 +48,37 @@ void describe("timeout agent fields", () => {
 			assert.throws(() => loadDefinition(`timeout: ${bad}`), /timeout must be a positive safe integer/);
 			assert.throws(() => loadDefinition(`idle-timeout: ${bad}`), /idle-timeout must be a positive safe integer/);
 		}
+	});
+
+	void it("reads idle-alert as whole seconds or off, beside idle-timeout", () => {
+		assert.equal(loadDefinition("idle-alert: 300")?.idleAlert, 300);
+		assert.equal(loadDefinition("idle-alert: off")?.idleAlert, 0, "off is kept, so it wins over the parent's variable");
+		assert.equal(loadDefinition("model: provider/model")?.idleAlert, undefined);
+
+		for (const bad of ["0", "-30", "30s", "5m", "1.5", "", "none", "Off"]) {
+			assert.throws(() => loadDefinition(`idle-alert: ${bad}`), /idle-alert must be a positive safe integer or "off"/);
+		}
+	});
+
+	void it("reads any idle-alert value as positive whole seconds or off, and fails the load on anything else (review F6)", () => {
+		fc.assert(
+			fc.property(fc.oneof(fc.constant(0), fc.nat({ max: 10_000_000 })), (seconds) => {
+				if (seconds > 0) assert.equal(loadDefinition(`idle-alert: ${seconds}`)?.idleAlert, seconds);
+				else assert.throws(() => loadDefinition(`idle-alert: ${seconds}`), /idle-alert must be/);
+			}),
+			{ numRuns: 40 },
+		);
+		fc.assert(
+			fc.property(
+				fc
+					.oneof(fc.string({ minLength: 1 }), fc.constantFrom("OFF", "Off", "1.5", "10m", "1e3", "0x10", "12abc", "+5"))
+					.filter((raw) => !/^\d+$/.test(raw.trim()) && raw.trim() !== "off" && !/[\n\r-]/.test(raw)),
+				(raw) => {
+					assert.throws(() => loadDefinition(`idle-alert: ${raw}`), /idle-alert must be/);
+				},
+			),
+			{ numRuns: 40 },
+		);
 	});
 
 	void it("keeps the warn threshold raw for launch policy to resolve", () => {

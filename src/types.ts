@@ -129,6 +129,7 @@ export interface RunningSubagent {
 	noSession?: boolean;
 	reportContextUsage?: boolean;
 	timeoutBudget?: SubagentTimeoutBudget;
+	idleAlertSeconds?: number;
 	timeoutBlocksResume?: boolean;
 	timeoutWarnThreshold?: number;
 	timeoutWrapUp?: { kind: SubagentTimeoutKind; seconds: number; threshold: number };

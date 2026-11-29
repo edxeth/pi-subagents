@@ -1,4 +1,4 @@
-import { resolveSubagentTimeoutState } from "../launch/policy.ts";
+import { resolveSubagentIdleAlert, resolveSubagentTimeoutState } from "../launch/policy.ts";
 import type { ResumeLaunchMetadata } from "../launch/resume.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
 import type { readSubagentTimeoutSidecar } from "../session/timeout-sidecar.ts";
@@ -75,6 +75,7 @@ export function buildResumedRunningRecord(options: {
 			options.resumedTimeout,
 			options.resumedIdleTimeout,
 		),
+		...resolveSubagentIdleAlert(invocationMetadata?.idleAlert),
 		startTime: options.resumeStartTime,
 		sessionFile: options.sessionFile,
 		launchEntryCount: options.entryCountBefore,

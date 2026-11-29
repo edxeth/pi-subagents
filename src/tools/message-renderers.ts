@@ -1,10 +1,16 @@
-import type { AgentToolResult, ExtensionAPI, KeybindingHints } from "@earendil-works/pi-coding-agent";
+import {
+	type AgentToolResult,
+	type ExtensionAPI,
+	highlightCode,
+	type KeybindingHints,
+} from "@earendil-works/pi-coding-agent";
 import { Box, mixColors, Text } from "@earendil-works/pi-tui";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import { formatElapsed as formatElapsedDefault } from "../runtime/elapsed-format.ts";
 import { formatFinalContextUsage } from "../runtime/final-context-usage.ts";
 import { envelopeBody } from "../runtime/message-envelope.ts";
+import { untrustedText } from "./subagent-status-safe-display.ts";
 
 type ThemeLike = Parameters<Parameters<ExtensionAPI["registerMessageRenderer"]>[1]>[2];
 
@@ -60,6 +66,15 @@ const ATTENTION_DETAILS_SCHEMA = Type.Object({
 	reason: Type.Union([Type.Literal("same-result"), Type.Literal("same-failure")]),
 	tool: Type.String(),
 	count: Type.Number(),
+});
+
+const IDLE_ALERT_DETAILS_SCHEMA = Type.Object({
+	name: Type.String(),
+	agent: Type.Optional(Type.String()),
+	reason: Type.Literal("idle"),
+	tool: Type.String(),
+	args: Type.String(),
+	silenceMs: Type.Number(),
 });
 
 const INCOMING_MESSAGE_DETAILS_SCHEMA = Type.Object({
@@ -328,6 +343,52 @@ export function renderSubagentCompletionText(
 	return text;
 }
 
+const IDLE_CALL_SCHEMA = Type.Object({ command: Type.Optional(Type.String()), code: Type.Optional(Type.String()) });
+
+function idleAlertCall(args: string) {
+	let parsed: unknown;
+
+	try {
+		parsed = JSON.parse(args);
+	} catch (error) {
+		if (!(error instanceof SyntaxError)) throw error;
+	}
+
+	const fields = Value.Check(IDLE_CALL_SCHEMA, parsed) ? parsed : {};
+	const language = fields.command !== undefined ? "bash" : fields.code !== undefined ? "javascript" : undefined;
+	const text = fields.command ?? fields.code ?? args;
+
+	return { language, line: untrustedText(text.split("\n").find((line) => line.trim() !== "") ?? "") };
+}
+
+function renderIdleAlert(
+	details: Static<typeof IDLE_ALERT_DETAILS_SCHEMA>,
+	body: string,
+	options: RenderOptions,
+	theme: ThemeLike,
+	highlight: Highlight,
+) {
+	return createSubagentMessageBox(
+		options,
+		() => {
+			const agentTag = details.agent ? theme.fg("dim", ` (${untrustedText(details.agent)})`) : "";
+			const silence = formatElapsedDefault(details.silenceMs / 1000);
+			const name = theme.fg("toolTitle", theme.bold(untrustedText(details.name)));
+			const header = `${theme.fg("warning", "!")} ${name}${agentTag} ${theme.fg("dim", "—")} no activity ${silence}`;
+			const call = idleAlertCall(details.args);
+
+			const code = call.language ? (highlight(call.line, call.language)[0] ?? call.line) : theme.fg("muted", call.line);
+
+			const lines = [header, `${theme.fg("toolTitle", untrustedText(details.tool))}  ${code}`];
+
+			appendExpandableLines(lines, untrustedText(body), options, theme, 0);
+
+			return lines.join("\n");
+		},
+		(text) => theme.bg("toolPendingBg", text),
+	);
+}
+
 function createSubagentMessageBox(options: RenderOptions, formatContent: () => string, bgFn: (text: string) => string) {
 	let cached: { width: number; lines: string[] } | undefined;
 
@@ -348,7 +409,13 @@ function createSubagentMessageBox(options: RenderOptions, formatContent: () => s
 	};
 }
 
-export function registerSubagentMessageRenderers(pi: ExtensionAPI, formatElapsed: (elapsed: number) => string) {
+type Highlight = (code: string, language: string) => string[];
+
+export function registerSubagentMessageRenderers(
+	pi: ExtensionAPI,
+	formatElapsed: (elapsed: number) => string,
+	highlight: Highlight = highlightCode,
+) {
 	pi.registerMessageRenderer("subagent_result", (message, options, theme) => {
 		const details = Value.Check(COMPLETION_DETAILS_SCHEMA, message.details) ? message.details : undefined;
 
@@ -423,6 +490,10 @@ export function registerSubagentMessageRenderers(pi: ExtensionAPI, formatElapsed
 	});
 
 	pi.registerMessageRenderer("subagent_attention", (message, options, theme) => {
+		if (Value.Check(IDLE_ALERT_DETAILS_SCHEMA, message.details)) {
+			return renderIdleAlert(message.details, getContentText(message.content), options, theme, highlight);
+		}
+
 		const details = Value.Check(ATTENTION_DETAILS_SCHEMA, message.details) ? message.details : undefined;
 
 		if (!details) return undefined;

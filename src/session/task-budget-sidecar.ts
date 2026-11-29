@@ -7,6 +7,7 @@ const TASK_BUDGET_VERSION = 1;
 export interface TaskBudget {
 	taskId: string;
 	attentionAlerts: number;
+	idleAlerts: number;
 }
 
 type TaskBudgetRead = { kind: "missing" } | { kind: "unreadable"; reason: string } | { kind: "ok"; budget: TaskBudget };
@@ -73,5 +74,11 @@ export function readTaskBudgetSidecar(sessionFile: string) {
 		return { kind: "unreadable", reason: "field attentionAlerts is not an alert count" } satisfies TaskBudgetRead;
 	}
 
-	return { kind: "ok", budget: { taskId, attentionAlerts } } satisfies TaskBudgetRead;
+	const idleAlerts = parsed.idleAlerts === undefined ? 0 : readJsonNumber(parsed.idleAlerts);
+
+	if (idleAlerts === undefined || idleAlerts < 0) {
+		return { kind: "unreadable", reason: "field idleAlerts is not an alert count" } satisfies TaskBudgetRead;
+	}
+
+	return { kind: "ok", budget: { taskId, attentionAlerts, idleAlerts } } satisfies TaskBudgetRead;
 }

@@ -42,6 +42,7 @@ export interface AgentDefaults {
 	taskExpansion?: "shell";
 	timeout?: number;
 	idleTimeout?: number;
+	idleAlert?: number;
 	replyDeadline?: number;
 	timeoutWarnThreshold?: string;
 	onTimeout?: "report" | "block-resume";
@@ -197,6 +198,7 @@ function parseAgentDefinition(
 	const spawnWidth = parsePositiveInteger("spawn-width", spawnWidthRaw, hasKey("spawn-width"));
 	const timeout = parsePositiveInteger("timeout", timeoutRaw, hasKey("timeout"));
 	const idleTimeout = parsePositiveInteger("idle-timeout", idleTimeoutRaw, hasKey("idle-timeout"));
+	const idleAlert = parseIdleAlert(get("idle-alert"), hasKey("idle-alert"));
 	const replyDeadline = parsePositiveInteger("reply-deadline", get("reply-deadline"), hasKey("reply-deadline"));
 	const onTimeout = parseOnTimeout(onTimeoutRaw, hasKey("on-timeout"), path);
 	const visibleTo = parseVisibleTo(get("visible-to"));
@@ -248,6 +250,7 @@ function parseAgentDefinition(
 	setOptionalField(definition, "spawnWidth", spawnWidth);
 	setOptionalField(definition, "timeout", timeout);
 	setOptionalField(definition, "idleTimeout", idleTimeout);
+	setOptionalField(definition, "idleAlert", idleAlert);
 	setOptionalField(definition, "replyDeadline", replyDeadline);
 	setOptionalField(definition, "llmAsVerifierCandidates", llmAsVerifierCandidates);
 	setOptionalField(definition, "llmAsVerifierModel", llmAsVerifierModel);
@@ -288,6 +291,18 @@ function parsePositiveInteger(key: string, raw: string | undefined, present: boo
 
 	if (raw === undefined || !/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw) <= 0) {
 		throw new Error(`${key} must be a positive safe integer greater than 0.`);
+	}
+
+	return Number(raw);
+}
+
+function parseIdleAlert(raw: string | undefined, present: boolean) {
+	if (!present) return undefined;
+
+	if (raw === "off") return 0;
+
+	if (raw === undefined || !/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw) <= 0) {
+		throw new Error(`idle-alert must be a positive safe integer or "off" (got ${JSON.stringify(raw ?? "")}).`);
 	}
 
 	return Number(raw);

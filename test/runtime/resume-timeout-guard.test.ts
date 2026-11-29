@@ -179,7 +179,7 @@ void describe("timeout resume guard", () => {
 		await withFakePi(bin, async () => {
 			const sessionFile = writeTimedOutSession(dir, "rearmed-child.jsonl", {
 				blocksResume: false,
-				budget: { timeout: 45, idleTimeout: 20, timeoutWarnThreshold: "80%", onTimeout: "report" },
+				budget: { timeout: 45, idleTimeout: 20, idleAlert: 300, timeoutWarnThreshold: "80%", onTimeout: "report" },
 			});
 
 			const running = await withoutAmbientSpawnGrant(() =>
@@ -187,6 +187,7 @@ void describe("timeout resume guard", () => {
 			);
 
 			assert.deepEqual(running.timeoutBudget, { timeoutSeconds: 45, idleTimeoutSeconds: 20 });
+			assert.equal(running.idleAlertSeconds, 300, "the parent watches the resumed child with the agent's idle-alert");
 			assert.equal(running.timeoutBlocksResume, undefined);
 
 			await new Promise((resolve) => running.childProcess?.once("exit", resolve));

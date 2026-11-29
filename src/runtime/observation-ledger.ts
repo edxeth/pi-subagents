@@ -13,6 +13,8 @@ export const OBSERVATION_RUN_BYTES = 100 * 1024;
 
 export const ATTENTION_ALERTS_PER_TASK = 8;
 
+export const IDLE_ALERTS_PER_TASK = 4;
+
 export const UNCHANGED_CALLS_TO_STOP = 3;
 
 interface SeenOutput {
@@ -29,14 +31,14 @@ interface ObservationLedger {
 }
 
 declare global {
-	var piSubagentsObservationLedgerV3: ObservationLedger | undefined;
+	var piSubagentsObservationLedgerV4: ObservationLedger | undefined;
 }
 
 function newTask() {
-	return { taskId: randomUUID(), attentionAlerts: 0 } satisfies TaskBudget;
+	return { taskId: randomUUID(), attentionAlerts: 0, idleAlerts: 0 } satisfies TaskBudget;
 }
 
-const ledger = (globalThis.piSubagentsObservationLedgerV3 ??= {
+const ledger = (globalThis.piSubagentsObservationLedgerV4 ??= {
 	sessionFile: undefined,
 	task: newTask(),
 	runBytes: 0,
@@ -66,7 +68,7 @@ export function restoreObservationTask(sessionFile: string | undefined) {
 		return;
 	}
 
-	ledger.task = { taskId: "unreadable", attentionAlerts: ATTENTION_ALERTS_PER_TASK };
+	ledger.task = { taskId: "unreadable", attentionAlerts: ATTENTION_ALERTS_PER_TASK, idleAlerts: IDLE_ALERTS_PER_TASK };
 
 	throw new Error(
 		`Cannot restore the attention alert count from ${getTaskBudgetSidecarPath(sessionFile)}: ${read.reason}. ` +
@@ -105,6 +107,17 @@ export function chargeAttentionAlert() {
 	persistTask();
 
 	return ledger.task.attentionAlerts;
+}
+
+export function remainingIdleAlerts() {
+	return Math.max(0, IDLE_ALERTS_PER_TASK - ledger.task.idleAlerts);
+}
+
+export function chargeIdleAlert() {
+	ledger.task = { ...ledger.task, idleAlerts: ledger.task.idleAlerts + 1 };
+	persistTask();
+
+	return ledger.task.idleAlerts;
 }
 
 export function noteObservedOutput(target: string, fingerprint: string, now: number) {

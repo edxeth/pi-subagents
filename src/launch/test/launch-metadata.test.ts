@@ -50,7 +50,17 @@ const params = (over: Partial<SubagentParamsInput> = {}) => ({
 	...over,
 });
 
+function build(agentDefs: AgentDefaults | null) {
+	return buildPersistedSubagentLaunchMetadata(prepared({ agentDefs }), params(), "background", "fork", true);
+}
+
 void describe("launch metadata serialization", () => {
+	void it("stores the agent's idle-alert, off included, so a resume watches the child the same way", () => {
+		const [off, seconds, unset] = [build({ idleAlert: 0 }), build({ idleAlert: 300 }), build(null)];
+
+		assert.deepEqual([off.idleAlert, seconds.idleAlert, "idleAlert" in unset], [0, 300, false]);
+	});
+
 	void it("writes decided fields and omits undecided optional fields (never undefined)", () => {
 		const md = buildPersistedSubagentLaunchMetadata(prepared(), params(), "interactive", "fork", true);
 		assert.equal(md.version, 1);

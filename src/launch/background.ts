@@ -19,6 +19,7 @@ import {
 	resolveSubagentParentClosePolicy,
 	resolveSubagentReportContextUsage,
 	resolveSubagentTimeoutState,
+	resolveSubagentIdleAlert,
 } from "./policy.ts";
 import {
 	getApprovalLaunchArgs,
@@ -200,6 +201,7 @@ function buildBackgroundRunningRecord(
 		noSession: launch.noSession,
 		reportContextUsage: resolveSubagentReportContextUsage(prepared.agentDefs),
 		...resolveSubagentTimeoutState(prepared.agentDefs),
+		...resolveSubagentIdleAlert(prepared.agentDefs?.idleAlert),
 		childProcess: child,
 		startTime,
 		sessionFile: prepared.subagentSessionFile,

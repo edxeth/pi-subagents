@@ -39,6 +39,8 @@ export interface ChildRunningTool {
 	output?: string;
 	outputAt?: number;
 	outputRevision?: number;
+	declaredLimitMs?: number;
+	argsHash?: string;
 }
 
 export interface ChildToolCallRecord {
@@ -218,6 +220,8 @@ function decodeRunningTool(value: JsonValue | undefined) {
 	const output = readJsonString(value.output);
 	const outputAt = readJsonNumber(value.outputAt);
 	const outputRevision = readJsonNumber(value.outputRevision);
+	const declaredLimitMs = readJsonNumber(value.declaredLimitMs);
+	const argsHash = readJsonString(value.argsHash);
 
 	if (parentId !== undefined) tool.parentId = parentId;
 
@@ -226,6 +230,10 @@ function decodeRunningTool(value: JsonValue | undefined) {
 	if (outputAt !== undefined) tool.outputAt = outputAt;
 
 	if (outputRevision !== undefined) tool.outputRevision = outputRevision;
+
+	if (declaredLimitMs !== undefined && declaredLimitMs > 0) tool.declaredLimitMs = declaredLimitMs;
+
+	if (argsHash !== undefined && argsHash !== "") tool.argsHash = argsHash;
 
 	return tool satisfies ChildRunningTool | undefined;
 }

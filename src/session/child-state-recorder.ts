@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { type LogEnd, readLogEnd } from "../runtime/background-job-log.ts";
 import { type BackgroundJob, listJobs, subscribeJobOutput, subscribeJobs } from "../runtime/background-jobs.ts";
 import { BACKGROUND_COMMAND_TOOL_NAME, PI_SUBAGENTS_TOOL_NAMES } from "../tools/tool-names.ts";
 import { createCallStreakCounter } from "./child-call-streak.ts";
+import { declaredCallLimitMs } from "./declared-call-limit.ts";
 import {
 	type ChildJob,
 	type ChildRunningTool,
@@ -191,10 +193,6 @@ function tailBytes(text: string, bytes: number) {
 	while (start < encoded.length && (encoded[start] & 0xc0) === 0x80) start++;
 
 	return `${CUT_MARK}${encoded.subarray(start).toString()}`;
-}
-
-function rawArgs(args: JsonValue | undefined) {
-	return headBytes(JSON.stringify(args ?? {}), RUNNING_ARGS_BYTES);
 }
 
 function resultText(result: JsonValue | undefined) {
@@ -393,12 +391,19 @@ export function installChildStateRecorder(
 	});
 
 	pi.on("tool_execution_start", (event) => {
+		const fullArgs = JSON.stringify(event.args ?? {});
+
 		const tool: ChildRunningTool = {
 			id: event.toolCallId,
 			name: event.toolName,
-			args: rawArgs(event.args),
+			args: headBytes(fullArgs, RUNNING_ARGS_BYTES),
 			startedAt: Date.now(),
+			argsHash: createHash("sha256").update(fullArgs).digest("hex"),
 		};
+
+		const declaredLimitMs = declaredCallLimitMs(event.toolName, event.args);
+
+		if (declaredLimitMs !== undefined) tool.declaredLimitMs = declaredLimitMs;
 
 		const ranByTool = event.parentToolCallId !== undefined && toolRunCalls.has(event.parentToolCallId);
 

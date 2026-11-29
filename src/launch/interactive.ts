@@ -18,6 +18,7 @@ import {
 	resolveSubagentParentClosePolicy,
 	resolveSubagentReportContextUsage,
 	resolveSubagentTimeoutState,
+	resolveSubagentIdleAlert,
 } from "./policy.ts";
 import {
 	getApprovalLaunchArgs,
@@ -448,6 +449,7 @@ async function startInteractiveChild(
 		noSession,
 		reportContextUsage: resolveSubagentReportContextUsage(prepared.agentDefs),
 		...resolveSubagentTimeoutState(prepared.agentDefs),
+		...resolveSubagentIdleAlert(prepared.agentDefs?.idleAlert),
 		surface,
 		startTime,
 		sessionFile: prepared.subagentSessionFile,
