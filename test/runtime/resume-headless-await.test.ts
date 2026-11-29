@@ -9,6 +9,7 @@ import { toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder, type RecordedTool } from "../support/extension-recorder.ts";
 import { getSubagentBatchStopMetadataForTest, resetSubagentStateForTest } from "../support/project.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
+import { holdTestInterrupt } from "../support/pending-interrupt.ts";
 
 isolateAmbientSpawnGrant();
 
@@ -47,10 +48,12 @@ function writeAsyncChildSession(dir: string) {
 interface AwaitTrackingRuntime {
 	tool: RecordedTool;
 	awaited: RunningSubagent[];
+	signals: (AbortSignal | undefined)[];
 }
 
 function registerResumeTool() {
 	const awaited: RunningSubagent[] = [];
+	const signals: (AbortSignal | undefined)[] = [];
 	const emptyResult = { name: "", task: "", summary: "", exitCode: 0, elapsed: 0 };
 	const emptyWatch = async () => emptyResult;
 
@@ -64,8 +67,9 @@ function registerResumeTool() {
 		getContextWindow: () => undefined,
 		runningSubagents: new Map(),
 		wireSubagentSteerBack: () => {},
-		getLaunchedSubagentResult: async (running) => {
+		getLaunchedSubagentResult: async (running, signal) => {
 			awaited.push(running);
+			signals.push(signal);
 
 			return { content: [{ type: "text", text: "completed" }], details: { status: "completed" } };
 		},
@@ -77,7 +81,7 @@ function registerResumeTool() {
 
 	if (!tool) throw new Error("subagent_resume tool was not registered");
 
-	const awaitTrackingRuntime: AwaitTrackingRuntime = { tool, awaited };
+	const awaitTrackingRuntime: AwaitTrackingRuntime = { tool, awaited, signals };
 
 	return awaitTrackingRuntime;
 }
@@ -110,6 +114,23 @@ void describe("subagent_resume from a headless parent", () => {
 			assert.deepEqual(getSubagentBatchStopMetadataForTest(), {});
 			assert.equal(detailsOf(result).status, "completed");
 			assert.equal(result.terminate, undefined);
+		});
+	});
+
+	void it("ends a synchronous resume's wait when a parent's interrupt aborts the call, so the grandchild stops with it (plan section 4)", async () => {
+		const dir = createTestDir();
+		const bin = writeExecutable(dir, "quiet-pi", "#!/usr/bin/env bash\nexit 0\n");
+		await withFakePi(bin, async () => {
+			const sessionFile = writeAsyncChildSession(dir);
+			const { tool, signals } = registerResumeTool();
+			const call = new AbortController();
+
+			await tool.execute("call-1", { sessionFile }, call.signal, undefined, toolContext({ hasUI: false }));
+			holdTestInterrupt();
+			call.abort();
+
+			assert.equal(signals.length, 1, "the resume waited for its child");
+			assert.equal(signals[0]?.aborted, true, "the wait sees the interrupt's abort");
 		});
 	});
 

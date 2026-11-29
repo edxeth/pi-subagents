@@ -325,7 +325,7 @@ export async function withHerdrAppSpace({ script, name, folder, ctx }, scenario)
 
 	try {
 		state.focusBefore = appJson(["status"]);
-		const created = appJson(["do", "space.new", "--name", name, "--folder", folder]);
+		const created = appJson(["do", "space.new", "--name", name, "--folder", folder, "--focus", "false"]);
 		state.spaceId = created.space;
 		roots.push(created.terminal);
 		await waitForShellPrompt(created.terminal);
@@ -335,7 +335,19 @@ export async function withHerdrAppSpace({ script, name, folder, ctx }, scenario)
 			tab: created.tab,
 			shell: created.terminal,
 			async newTab(tabName) {
-				const tab = appJson(["do", "tab.new", "--space", created.space, "--name", tabName, "--folder", folder]);
+				const tab = appJson([
+					"do",
+					"tab.new",
+					"--space",
+					created.space,
+					"--name",
+					tabName,
+					"--folder",
+					folder,
+					"--focus",
+					"false",
+				]);
+
 				roots.push(tab.terminal);
 				await waitForShellPrompt(tab.terminal);
 

@@ -1,3 +1,5 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { interruptPending } from "../../src/runtime/run-interrupt.ts";
 import { type Receipt, takeReceipt, writeLetter } from "../../src/session/inbox.ts";
 import { assert, describe, it } from "../support/index.ts";
@@ -56,6 +58,25 @@ void describe("the child's receiver acts on an interrupt by its state (plan sect
 		});
 		await waitFor(() => h.runs === 3, "the wake after the interrupted run");
 		await h.session.waitForIdle();
+	});
+
+	void it("delivers the message and raises no extension error when the acknowledgement file cannot be written", async (t) => {
+		const h = await receiverSdkSession(t);
+		h.holdReplies();
+		const working = h.session.prompt("Long task.");
+		await waitFor(() => h.replies === 1, "the held reply");
+
+		const interrupt = letter({ kind: "interrupt", body: "Check the lint output." });
+		mkdirSync(join(h.inbox, "receipts", `${interrupt.id}.resumed.json`, "occupied"), { recursive: true });
+		writeLetter(h.inbox, interrupt);
+		await receiptOf(h.inbox, interrupt.id);
+
+		await waitFor(() => h.runs === 2 && h.replies === 2, "the run the interrupt started");
+		h.releaseReplies();
+		await working;
+		await h.session.waitForIdle();
+		assert.deepEqual(h.letterIdsInSession(), [interrupt.id]);
+		assert.equal(interruptPending(), false, "the delivered interrupt is consumed");
 	});
 
 	void it("treats the operator's Escape after an interrupt as Escape", async (t) => {

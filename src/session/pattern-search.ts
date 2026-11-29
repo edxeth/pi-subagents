@@ -190,6 +190,14 @@ export function stopSearchClock(clock: SearchClock) {
 	return performance.now() - clock.started;
 }
 
+export interface ThrownValue {
+	readonly code?: unknown;
+}
+
+export function isScriptTimeout(thrown: ThrownValue) {
+	return thrown.code === "ERR_SCRIPT_EXECUTION_TIMEOUT";
+}
+
 function runOnce(job: ScanJob, timeout: number) {
 	const { context, script } = searchSandbox();
 	context.job = job;
@@ -199,7 +207,7 @@ function runOnce(job: ScanJob, timeout: number) {
 
 		return false;
 	} catch (error) {
-		if (Object.getOwnPropertyDescriptor(Object(error), "code")?.value === "ERR_SCRIPT_EXECUTION_TIMEOUT") return true;
+		if (isScriptTimeout(Object(error))) return true;
 
 		throw error;
 	} finally {

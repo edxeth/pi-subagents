@@ -1,6 +1,7 @@
 import {
 	CHUNK_CHARS,
 	documentItems,
+	isScriptTimeout,
 	itemPosition,
 	scanItems,
 	type SearchItem,
@@ -232,5 +233,23 @@ void describe("history search patterns (plan 3.4)", () => {
 				[3, 0],
 			],
 		);
+	});
+});
+
+void describe("recognizing a stopped search on every runtime", () => {
+	void it("takes Bun's timeout error, whose code is inherited rather than an own property, as a stopped search", () => {
+		class InheritedCodeError extends Error {
+			get code() {
+				return "ERR_SCRIPT_EXECUTION_TIMEOUT";
+			}
+		}
+
+		assert.equal(isScriptTimeout(new InheritedCodeError("Script execution timed out after 50ms")), true);
+		assert.equal(
+			isScriptTimeout(Object.assign(new Error("timed out"), { code: "ERR_SCRIPT_EXECUTION_TIMEOUT" })),
+			true,
+		);
+		assert.equal(isScriptTimeout(Object.assign(new Error("other"), { code: "ENOENT" })), false);
+		assert.equal(isScriptTimeout({}), false);
 	});
 });
