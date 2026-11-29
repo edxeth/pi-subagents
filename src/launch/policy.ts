@@ -30,7 +30,7 @@ export function getSubagentAgentRequirementError(
 			content: [
 				{
 					type: "text" as const,
-					text: `Error: agent "${params.agent}" was not found in .pi/agents/ or ${globalDir}.`,
+					text: `Error: agent "${params.agent}" was not found in ${globalDir} or, in a project this session trusts, .pi/agents/.`,
 				},
 			],
 			details: { error: "agent_not_found", agent: params.agent },

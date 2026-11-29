@@ -122,7 +122,7 @@ void describe("subagent_resume prompt delivery", () => {
 			});
 
 			const running = await resumeSubagentSession(
-				{ sessionFile, task: "resume sentinel check" },
+				{ trustedProjectCwd: null, sessionFile, task: "resume sentinel check" },
 				createResumeRuntime(),
 			);
 
@@ -179,7 +179,10 @@ void describe("subagent_resume prompt delivery", () => {
 			boundarySystemPrompt: false,
 		});
 
-		const running = await resumeSubagentSession({ sessionFile, task: "resume outlive check" }, createResumeRuntime());
+		const running = await resumeSubagentSession(
+			{ trustedProjectCwd: null, sessionFile, task: "resume outlive check" },
+			createResumeRuntime(),
+		);
 
 		assert.equal(running.surface, "t7");
 		const calls = herdrCoreCalls(logFile);
@@ -273,7 +276,7 @@ void describe("subagent_resume prompt delivery", () => {
 		});
 
 		await resumeSubagentSession(
-			{ sessionFile, task: "Follow-up marker: !`printf resume-marker`" },
+			{ trustedProjectCwd: null, sessionFile, task: "Follow-up marker: !`printf resume-marker`" },
 			createResumeRuntime(),
 		);
 
@@ -332,7 +335,7 @@ cat > '${stdinLog}'
 			});
 
 			await resumeSubagentSession(
-				{ sessionFile, task: "Background marker: !`printf background-marker`" },
+				{ trustedProjectCwd: null, sessionFile, task: "Background marker: !`printf background-marker`" },
 				createResumeRuntime(),
 			);
 
@@ -394,7 +397,10 @@ awk 'BEGIN{for(i=0;i<1000;i++)printf "H"; for(i=0;i<4000;i++)printf "T"}' 1>&2
 				boundarySystemPrompt: false,
 			});
 
-			const running = await resumeSubagentSession({ sessionFile, task: "tail capture check" }, createResumeRuntime());
+			const running = await resumeSubagentSession(
+				{ trustedProjectCwd: null, sessionFile, task: "tail capture check" },
+				createResumeRuntime(),
+			);
 
 			await readNonEmptyFileEventually(stdinLog);
 
@@ -464,7 +470,10 @@ cat > '${stdinLog}'
 				boundarySystemPrompt: false,
 			});
 
-			const running = await resumeSubagentSession({ sessionFile, task: "discard check" }, createResumeRuntime());
+			const running = await resumeSubagentSession(
+				{ trustedProjectCwd: null, sessionFile, task: "discard check" },
+				createResumeRuntime(),
+			);
 
 			await readNonEmptyFileEventually(stdinLog);
 			await childClosed(running);
@@ -517,7 +526,7 @@ cat > '${stdinLog}'
 			});
 
 			const running = await resumeSubagentSession(
-				{ sessionFile, task: "capsule contract probe" },
+				{ trustedProjectCwd: null, sessionFile, task: "capsule contract probe" },
 				createResumeRuntime(),
 			);
 
@@ -578,7 +587,10 @@ cat > '${stdinLog}'
 			boundarySystemPrompt: false,
 		});
 
-		await resumeSubagentSession({ sessionFile, task: "follow up\nwith newline" }, createResumeRuntime());
+		await resumeSubagentSession(
+			{ trustedProjectCwd: null, sessionFile, task: "follow up\nwith newline" },
+			createResumeRuntime(),
+		);
 
 		const capsule = readResumeCapsule(logFile);
 
@@ -637,7 +649,10 @@ cat > '${stdinLog}'
 				boundarySystemPrompt: false,
 			});
 
-			const running = await resumeSubagentSession({ sessionFile, task: "display-name probe" }, createResumeRuntime());
+			const running = await resumeSubagentSession(
+				{ trustedProjectCwd: null, sessionFile, task: "display-name probe" },
+				createResumeRuntime(),
+			);
 
 			assert.match(childRun(logFile), / --name pi-resume-child-[0-9a-f]{6}(?:\s|$)/);
 			assert.equal(running.surface, "t7", "the resume records the created surface");
@@ -690,7 +705,7 @@ cat > '${stdinLog}'
 			});
 
 			const running = await resumeSubagentSession(
-				{ sessionFile, task: "resume cwd anchor probe" },
+				{ trustedProjectCwd: null, sessionFile, task: "resume cwd anchor probe" },
 				createResumeRuntime(),
 			);
 

@@ -1,4 +1,5 @@
 import { buildBackgroundLaunchPlan } from "../background.ts";
+import { trustProjectForTest } from "../../../test/support/project-trust.ts";
 import {
 	assert,
 	createTestDir,
@@ -30,10 +31,15 @@ async function backgroundArgs(frontmatter: string[]) {
 	);
 	const parentSession = join(cwd, "parent.jsonl");
 	writeFileSync(parentSession, `${JSON.stringify(SESSION_HEADER)}\n`);
+	process.env.PI_CODING_AGENT_DIR = join(cwd, "agent-config");
 
 	const plan = await buildBackgroundLaunchPlan(
 		{ name: "reader-child", title: "Reader child", task: "Read", agent: "reader" },
-		{ cwd, sessionManager: { getSessionFile: () => parentSession, getSessionId: () => "parent-session-id" } },
+		{
+			cwd,
+			isProjectTrusted: trustProjectForTest(cwd),
+			sessionManager: { getSessionFile: () => parentSession, getSessionId: () => "parent-session-id" },
+		},
 	);
 
 	return plan.args;

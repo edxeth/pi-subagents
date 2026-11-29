@@ -11,8 +11,10 @@ import type { AgentDefaults } from "./agents/definitions.ts";
 import { registeredModelCheck } from "./agents/model-refs.ts";
 import {
 	getEffectiveAgentDefinitions,
+	hasAgentDefinitionFiles,
 	loadAgentDefaults as loadAgentDefaultsFromDefinitions,
 } from "./agents/definitions.ts";
+import { type ProjectTrustSource, trustedAgentProjectCwd } from "./agents/project-agent-trust.ts";
 import {
 	getSubagentAgentRequirementError,
 	resolveSubagentBlocking,
@@ -23,8 +25,6 @@ import { getNoSessionSeedMode } from "./launch/seed-child-session.ts";
 import { initializeSpawnWidthForSession } from "./runtime/spawn-width.ts";
 import { publishRunningSubagentCount } from "./runtime/nested-lifecycle.ts";
 import { parseSpawnEnv } from "./spawn/policy.ts";
-
-export { resolveSubagentConfigDir } from "./launch/runtime-paths.ts";
 
 import { isMuxAvailable } from "./mux.ts";
 import { formatElapsed } from "./runtime/elapsed-format.ts";
@@ -100,19 +100,20 @@ import { createOrchestratorController } from "./runtime/orchestrator-controller.
 
 export * from "./testing/test-helpers.ts";
 
-function loadAgentDefaults(agentName: string, cwdHint?: string | null, baseCwd = process.cwd()) {
+function loadAgentDefaults(agentName: string, cwdHint: string | null | undefined, trustSource: ProjectTrustSource) {
 	return loadAgentDefaultsFromDefinitions(
 		agentName,
 		cwdHint,
-		baseCwd,
+		trustSource.cwd,
 		resolveSubagentCwd,
+		trustedAgentProjectCwd(trustSource),
 	) satisfies AgentDefaults | null;
 }
 
-function getAgentListEntries(baseCwd = process.cwd()) {
+function getAgentListEntries(ctx: ProjectTrustSource) {
 	const callerEnv = parseSpawnEnv(process.env);
 
-	return getAgentListEntriesFromDefinitions(baseCwd, resolveTaskSessionMode, {
+	return getAgentListEntriesFromDefinitions(ctx.cwd, trustedAgentProjectCwd(ctx), resolveTaskSessionMode, {
 		callerAgent: callerEnv.callerAgent,
 		callerSpawnable: callerEnv.callerSpawnable,
 	}) satisfies AgentListEntry[];
@@ -218,7 +219,9 @@ function refreshEmptyAgentListRoster(
 	signature: string,
 	rosterOptions: AgentListRenderOptions,
 ) {
-	const hasDescribedAgents = getEffectiveAgentDefinitions(ctx.cwd).some((agent) => agent.description?.trim());
+	const hasDescribedAgents = getEffectiveAgentDefinitions(ctx.cwd, {
+		trustedProjectCwd: trustedAgentProjectCwd(ctx),
+	}).some((agent) => agent.description?.trim());
 
 	if (!hasDescribedAgents && lastAmbientRosterSignature === null) {
 		pendingAmbientRoster = null;
@@ -260,19 +263,19 @@ function updatePendingAmbientRoster(
 	};
 }
 
-function classifyMixedBatchAtMessageEnd(event: MessageEndEvent) {
+function classifyMixedBatchAtMessageEnd(event: MessageEndEvent, ctx: ProjectTrustSource) {
 	const message = event?.message;
 
 	if (!message) return;
-	classifyAssistantMessageForMixedBatch(message, (agent, cwd) => (agent ? loadAgentDefaults(agent, cwd) : null));
+	classifyAssistantMessageForMixedBatch(message, (agent, cwd) => (agent ? loadAgentDefaults(agent, cwd, ctx) : null));
 }
 
-function classifySubagentToolCall(event: ToolCallEvent) {
+function classifySubagentToolCall(event: ToolCallEvent, ctx: ProjectTrustSource) {
 	if (event.toolName !== SUBAGENT_TOOL_NAME) return {} satisfies Record<string, never>;
 	const input = readSubagentCallInput(event.input);
 
 	if (!input) return {} satisfies Record<string, never>;
-	const agentDefs = input.agent !== undefined ? loadAgentDefaults(input.agent, input.cwd) : null;
+	const agentDefs = input.agent !== undefined ? loadAgentDefaults(input.agent, input.cwd, ctx) : null;
 
 	const agentError = getSubagentAgentRequirementError(input, agentDefs);
 
@@ -290,7 +293,7 @@ function classifySubagentToolCall(event: ToolCallEvent) {
 export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (message: string) => void } = {}) {
 	const warn = options.warn ?? console.warn;
 
-	if (getEffectiveAgentDefinitions().length === 0) return;
+	if (!hasAgentDefinitionFiles(process.cwd())) return;
 
 	publishRunningSubagentCount(() => runningSubagents.size);
 	// WARNING: must run before any session_start handler: one of them sends the reports held across a /reload.
@@ -335,7 +338,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 			lastAmbientRosterSignature = null;
 		}
 
-		const entries = getAgentListEntries(ctx.cwd);
+		const entries = getAgentListEntries(ctx);
 		const signature = getAgentListSignature(entries);
 
 		const rosterOptions = {
@@ -379,16 +382,16 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 		return { action: "continue" as const };
 	});
 
-	pi.on("message_end", (event) => {
-		classifyMixedBatchAtMessageEnd(event);
+	pi.on("message_end", (event, ctx) => {
+		classifyMixedBatchAtMessageEnd(event, ctx);
 	});
 
-	pi.on("tool_call", (event) => {
+	pi.on("tool_call", (event, ctx) => {
 		const orchestratorResult = orchestrator.handleToolCall(event);
 
 		if (orchestratorResult) return orchestratorResult;
 
-		return classifySubagentToolCall(event);
+		return classifySubagentToolCall(event, ctx);
 	});
 
 	pi.on("session_tree", (_event, ctx) => {
@@ -478,7 +481,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 	const shouldRegister = (name: string) => !deniedTools.has(name);
 
 	registerSubagentCoreTools(pi, shouldRegister, {
-		loadAgentDefaults: (agentName, cwd) => (agentName ? loadAgentDefaults(agentName, undefined, cwd) : null),
+		loadAgentDefaults: (agentName, ctx) => (agentName ? loadAgentDefaults(agentName, undefined, ctx) : null),
 		resolveEffectiveSessionMode,
 		resolveTaskSessionMode,
 		launchBackgroundSubagent,

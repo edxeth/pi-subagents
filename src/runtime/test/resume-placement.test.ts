@@ -164,7 +164,12 @@ void describe("subagent_resume name identity", () => {
 			boundarySystemPrompt: false,
 		});
 
-		const running = await resumeWithFakePi(dir, { sessionFile, name: "custom-label", mode: "background" });
+		const running = await resumeWithFakePi(dir, {
+			trustedProjectCwd: null,
+			sessionFile,
+			name: "custom-label",
+			mode: "background",
+		});
 
 		assert.equal(running.name, "scout");
 	});
@@ -173,7 +178,7 @@ void describe("subagent_resume name identity", () => {
 		const dir = createTestDir();
 		const sessionFile = writeChildSession(dir, "empty-child.jsonl");
 
-		const running = await resumeWithFakePi(dir, { sessionFile, mode: "background" });
+		const running = await resumeWithFakePi(dir, { trustedProjectCwd: null, sessionFile, mode: "background" });
 
 		assert.equal(running.name, "Resume");
 	});

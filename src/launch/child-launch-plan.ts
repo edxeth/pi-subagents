@@ -13,6 +13,7 @@ import { generateSubagentSessionFile, type ResumeMode } from "../session/session
 import { addToolModeDeniedNames, resolveDenyTools } from "../tools/policy.ts";
 import type { SubagentParamsInput } from "../types.ts";
 import { addImpliedBuiltinExtensions } from "./builtin-extensions.ts";
+import { childTrustsProject } from "./child-project-trust.ts";
 import { resolveConfiguredExtensionSources } from "./extensions.ts";
 import { resolveSubagentExtensions, resolveSubagentNoSession } from "./policy.ts";
 import { type ResolvedSubagentRuntimePaths, resolveSubagentRuntimePaths } from "./runtime-paths.ts";
@@ -57,7 +58,6 @@ export interface ChildLaunchPlanOptions {
 	parentThinking?: string;
 	mode?: ResumeMode;
 	piVersion?: string;
-	projectTrusted?: boolean;
 }
 
 interface NormalizedModelRef {
@@ -229,12 +229,13 @@ export async function buildChildLaunchPlan(options: ChildLaunchPlanOptions) {
 	const skills = params.skills ?? agentDefs?.skills;
 	const injectSkills = agentDefs?.injectSkills;
 	const extensionSources = resolveSubagentExtensions(agentDefs);
+	const mode = options.mode ?? "background";
 
 	const configuredExtensions = resolveConfiguredExtensionSources(extensionSources, {
 		cwd: runtimePaths.effectiveCwd ?? parentCwd,
 		agentDir: runtimePaths.effectiveAgentConfigDir,
 		agentDefs,
-		mode: options.mode ?? "background",
+		mode,
 	});
 
 	const denySet = addToolModeDeniedNames(resolveDenyTools(agentDefs), tools);
@@ -247,7 +248,7 @@ export async function buildChildLaunchPlan(options: ChildLaunchPlanOptions) {
 		runtimePaths.effectiveCwd ?? parentCwd,
 		runtimePaths.effectiveAgentConfigDir,
 		extensions,
-		options.projectTrusted,
+		childTrustsProject(agentDefs, mode),
 	);
 
 	return {

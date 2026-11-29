@@ -1,4 +1,5 @@
 import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { trustProjectForTest } from "../support/project-trust.ts";
 import { parseMessageRule } from "../../src/agents/message-rule-syntax.ts";
 import type { AgentDefaults } from "../../src/agents/definitions.ts";
 import { buildBackgroundLaunchPlan } from "../../src/launch/background.ts";
@@ -94,6 +95,7 @@ void describe("the sibling roster line of a child's task (ticket 12)", () => {
 					{ name: "forked-worker", title: "Forked worker", task: "Do the work", agent: "worker" },
 					{
 						cwd,
+						isProjectTrusted: trustProjectForTest(cwd),
 						sessionManager: {
 							getSessionFile: () => parentSession,
 							getSessionId: () => "parent-session-id",

@@ -1,4 +1,5 @@
 import { mock } from "node:test";
+import { trustProjectForTest } from "../support/project-trust.ts";
 import { launchBackgroundSubagentWithRuntime } from "../../src/launch/background.ts";
 import { coordinateSubagentLaunch } from "../../src/launch/launch-coordinator.ts";
 import {
@@ -128,6 +129,7 @@ void describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 			},
 			{
 				cwd: source,
+				isProjectTrusted: trustProjectForTest(source),
 				sessionManager: {
 					getSessionFile: () => parentSession,
 					getSessionId: () => "parent-session-id",
@@ -234,6 +236,7 @@ void describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 			},
 			{
 				cwd: source,
+				isProjectTrusted: trustProjectForTest(source),
 				sessionManager: {
 					getSessionFile: () => parentSession,
 					getSessionId: () => "parent-session-id",

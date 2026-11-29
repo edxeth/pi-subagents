@@ -122,6 +122,7 @@ async function planCoordinatedBackgroundLaunch(
 	if (resolveSubagentNoContextFiles(prepared.agentDefs)) args.push("--no-context-files");
 
 	const appendSystemPlan = buildAppendSystemInheritancePlan({
+		agentDir: prepared.runtimePaths.effectiveAgentConfigDir,
 		inheritAppendSystem: launch.launchMetadata.inheritAppendSystem === true,
 		systemPromptMode: launch.launchMetadata.systemPromptMode,
 		systemPrompt: launch.launchMetadata.systemPrompt,

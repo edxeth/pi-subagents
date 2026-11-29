@@ -18,7 +18,7 @@ import {
 } from "./live-test-common.mjs";
 import { GIT_ISOLATION_ENV } from "./live-worktree-repo.mjs";
 
-const ctx = setup("builtin-tools");
+const ctx = setup("builtin-tools", { syntheticParent: true });
 
 const fixturesDir = join(ctx.tmpRoot, "fixtures");
 
@@ -494,7 +494,17 @@ function prepareSelectorScenario(name, label, flags) {
 	prepareSelectorRepo();
 	writeScenarioAgent(
 		name,
-		{ extensions: "none", tools: "read", skills: "@project", worktree: "true", cwd: selectorRepo, flags },
+		{
+			extensions: "none",
+			tools: "read",
+			skills: "@project",
+			worktree: "true",
+			cwd: selectorRepo,
+			flags,
+			env: `|\n${Object.entries(ctx.childPrivacyEnv)
+				.map(([key, value]) => `  ${key}=${value}`)
+				.join("\n")}`,
+		},
 		selectorBody(label),
 	);
 }
@@ -903,7 +913,7 @@ const scenarios = [
 			prepareSelectorScenario("live-bt-s2", "S2_SKILLS", undefined);
 		},
 		check() {
-			checkSelectorScenario("S2", "live-bt-s2", "S2_SKILLS", []);
+			checkSelectorScenario("S2", "live-bt-s2", "S2_SKILLS", [SELECTOR_SKILLS.pi, SELECTOR_SKILLS.agents]);
 		},
 	},
 ];

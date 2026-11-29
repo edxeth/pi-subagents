@@ -63,6 +63,7 @@ function buildSubagentLaunchContext(
 	return {
 		sessionManager: ctx.sessionManager,
 		cwd: ctx.cwd,
+		isProjectTrusted: () => ctx.isProjectTrusted(),
 		launchToolCallId: toolCallId,
 		autoExit,
 		modelRegistry: ctx.modelRegistry,

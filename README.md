@@ -139,7 +139,7 @@ Agents live here:
 - `.pi/agents/` in the project
 - `~/.pi/agent/agents/` globally, or `$PI_CODING_AGENT_DIR/agents/` when that env var is set
 
-Project agents override global agents with the same name.
+Pi loads project agents only when the parent trusts the project and has either a saved approval or the `--approve` option. A session-only trust choice does not enable project agents, verifier profiles, or verifier criteria. In a trusted project, a project agent overrides a global agent of the same name. In an untrusted project, the global definition stays in effect.
 
 A minimal agent:
 
@@ -177,12 +177,12 @@ For a fuller example of the intended style, see the [scout agent gist by edxeth]
 | `skills` | `all` | Child skill availability: `all`, `none`, or a comma-separated allowlist resolved by skill name, where `@project` adds the project's skills at each launch (see [Project skills](#project-skills-project)). Entries may carry a visibility annotation: `name=auto` advertises the skill in the child's system prompt even when its frontmatter disables model invocation; `name=manual` hides it from that child only. |
 | `inject-skills` | unset | Comma-separated skills to load into the child prompt before the task |
 | `no-context-files` | `false` | Skip project context-file discovery in the child, including `AGENTS.override.md`, `AGENTS.md`, and `CLAUDE.md`. Pi loads these files independently of project approval. |
-| `inherit-append-system` | `false` | Let Pi load the child's applicable global or trusted-project `APPEND_SYSTEM.md` file |
+| `inherit-append-system` | `false` | Load `APPEND_SYSTEM.md` from the agent configuration folder, not from the project |
 | `no-session` | `false` | Use an ephemeral child session file and delete it after completion |
 | `trust-project` | `false` | Whether interactive child launches pass Pi's `--approve` flag and trust project-local files/settings. Background children always generate `--no-approve` for safety; use `flags` only as an explicit advanced override. |
 | `auto-exit` | `false` | Close the child after a normal completion. Background launches always use `true`; `false` is ignored there. |
 | `worktree` | unset | `true` runs the child in its own Git worktree, started from a snapshot of the parent checkout, and hands back a branch. Where no worktree can exist, the child runs in its folder and the launch result says so. `false` keeps the child in the parent checkout, also when `PI_SUBAGENT_WORKTREE=1`. Unset means `PI_SUBAGENT_WORKTREE` decides. Any other value fails to load, because a typo must not turn isolation off. `llm-as-a-verifier` agents ignore it. See [Child worktrees](#child-worktrees). |
-| `system-prompt` | task body | `append` adds the agent body to the child's own Pi system prompt (Pi's default unless the child has an applicable `SYSTEM.md`); `replace` replaces that base prompt with the agent body. The parent agent's system prompt is never inherited. |
+| `system-prompt` | task body | `append` adds the agent body to the child's own Pi system prompt (Pi's default unless the agent configuration folder contains `SYSTEM.md`); `replace` replaces that base prompt with the agent body. The parent agent's system prompt is never inherited. |
 | `session-mode` | `lineage-only` | `standalone`, `lineage-only`, or `fork` |
 | `flags` | unset | Extra CLI flags passed to the child pi process (e.g. `--verbose` or `--some-custom-flag`). Appended after all generated args — last-wins semantics against conflicting generated args, including `--approve` / `--no-approve`. Use only as an advanced escape hatch for extension-registered flags or pi built-in flags not covered by other frontmatter fields. |
 | `env` | unset | Line-based `KEY=VALUE` pairs passed as environment variables to the child process. Use YAML block syntax for values with commas or `=`. `PI_CODING_AGENT_DIR` is special: when set here, it is resolved before launch and becomes the child's Pi config/session root. `~/` is expanded. Internal PI vars such as PI\_SUBAGENT\_\* still take precedence if names conflict. |
@@ -223,7 +223,7 @@ Pi splits `env` by line. It does not split values by comma. When you set `PI_COD
 
 Children inherit every environment variable from the parent Pi process, in every launch mode. This includes API keys and tokens that you exported before you started Pi. `deny-env` in an agent file removes names from this inheritance. You can also set `PI_SUBAGENT_ENV_DENY` in the parent environment. Both lists apply.
 
-`trust-project` controls Pi's project-local trust boundary for resources such as settings, extensions, skills, prompts, themes, `SYSTEM.md`, and `APPEND_SYSTEM.md`. The default `false` passes `--no-approve`, even when the parent project was previously approved. Project context files are separate: Pi still loads applicable `AGENTS.override.md`, `AGENTS.md`, or `CLAUDE.md` files unless `no-context-files: true` passes `--no-context-files`. Background children always generate `--no-approve`; `flags` is the explicit advanced escape hatch if you need to override that safety default.
+`trust-project` controls Pi's project-local trust boundary for resources such as settings, extensions, skills, prompt templates, and themes. It does not let project files replace the child's base or appended system instructions. The default `false` passes `--no-approve`, even when the parent project was previously approved. Project context files are separate: Pi still loads applicable `AGENTS.override.md`, `AGENTS.md`, or `CLAUDE.md` files unless `no-context-files: true` passes `--no-context-files`. Background children always generate `--no-approve`; `flags` is the explicit advanced escape hatch if you need to override that safety default.
 
 `task-expansion: shell` prepares task context before launch for small models that should not have to plan tool calls. It is opt-in because the parent task text becomes shell input and runs in the parent Pi process before the child starts. Commands execute in source order from the child's effective `cwd`; each placeholder gets 30 seconds before Pi inserts a timeout diagnostic. Use `$PI_WORKSPACE` or `${PI_WORKSPACE}` inside the shell command to read the workspace path from the environment. This explicit opt-in works in every parent mode, including orchestrator mode. Use explicit shell placeholders:
 
@@ -1122,16 +1122,16 @@ skills: torpathy, @project
 ---
 ```
 
-The child gets `torpathy` plus the project's skills, each skill once, even when a named skill is also a project skill. Project-scope skills are the ones Pi loads from the project: `.pi/skills/`, `.agents/skills/` in the working folder and its parents up to the repository root, and skills from project settings and project packages. Global skills, settings and packages in the agent config root, and skills of extensions listed in `extensions` are not project scope; name them to include them.
+The child gets `torpathy` plus the project's skills, each skill once, even when a named skill is also a project skill. A named skill keeps its place and its source: for a child without project trust, a project skill of the same name does not replace it. The selector reads project skill folders: `.pi/skills/` and `.agents/skills/`. It does not include skills from project settings or project packages. Global skills, settings and packages in the agent config root, and skills of extensions listed in `extensions` are not project scope; name them to include them.
 
 - **Fresh per launch.** The selector expands when the child launches, and again when it resumes, so a skill added to the project since the agent was written, or since the last launch, is included. The session records `@project`, not the expanded list.
-- **Project trust.** The selector expands under the child's own project trust: `trust-project: true` for an interactive child, or `--approve` in `flags`. A background child, or an interactive child without trust, gets no project skill from `@project`, as Pi itself would load none for it. Named entries keep their lookup: a named project skill still resolves for an untrusted child.
-- **No match.** `skills: @project` in a project without project skills, or for an untrusted child, starts the child with no skills (`--no-skills`).
+- **Project trust.** Keep `@project` and remove `--approve` if the child needs only the project's skills. The selector does not grant trust to project settings or extensions. Skill text can still instruct the child to use its tools.
+- **No match.** `skills: @project` in a project without project skills starts the child with no skills (`--no-skills`).
 - **Worktree children.** The selector expands in the source folder, the folder the child would run in without a worktree, so gitignored `.pi/skills/` and `.agents/skills/` folders that exist only in your checkout still reach the child. A skill that exists only in another child's worktree (a sibling) is not found until you integrate that child's handoff into the source checkout. A worktree child that launches its own children is their source: they see the project skills in its worktree, where ignored folders exist only when [`.worktreeinclude`](#worktreeinclude) copies them.
 - **Visibility and injection.** Annotations on named entries apply after expansion (`review=manual, @project`), and `inject-skills` may name any skill the selector made available. `@project` itself takes no annotation, `inject-skills: @project` fails at launch (name each skill to inject), and so do an unknown selector such as `@user` and a list that mixes `@project` with `all` or `none`.
-- **Strict names.** A named skill that does not exist still fails the launch, also next to `@project`.
+- **Strict names.** A named skill that does not exist still fails the launch, also next to `@project`. Planning reads installed packages from disk. It does not install missing packages or run `npm root -g` to find legacy global installs. Install the package in Pi's agent configuration folder before naming one of its skills.
 
-`skills` resolves names from the same places Pi sees skills, including:
+`skills` and `inject-skills` resolve names from the same places the child's Pi sees skills, by the child's project trust (`trust-project`, or `--approve` in `flags`). The project's entries below count only for a child that trusts the project; for any other child, a project skill is reachable only through `@project`. Planning reads already installed packages from disk and never runs the project's `npmCommand`.
 
 - `.pi/skills/`
 - `.agents/skills/`

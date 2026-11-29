@@ -128,7 +128,7 @@ void describe("context-exhausted resume guard", () => {
 			const sessionFile = writeExhaustedSession(dir, "overlay-child.jsonl");
 
 			const running = await withoutAmbientSpawnGrant(() =>
-				resumeSubagentSession({ sessionFile, mode: "background" }, createResumeRuntime()),
+				resumeSubagentSession({ trustedProjectCwd: null, sessionFile, mode: "background" }, createResumeRuntime()),
 			);
 
 			assert.equal(running.sessionFile, sessionFile);

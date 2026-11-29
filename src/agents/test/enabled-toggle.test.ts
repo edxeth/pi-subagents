@@ -30,13 +30,13 @@ void describe("agent enabled toggle persistence", () => {
 		process.env.PI_CODING_AGENT_DIR = configDir;
 
 		const projectCwd = join(dir, "empty-project");
-		const effective = getEffectiveAgentDefinitions(projectCwd);
+		const effective = getEffectiveAgentDefinitions(projectCwd, { trustedProjectCwd: null });
 		assert.deepEqual(
 			effective.map((d) => d.name),
 			["active"],
 		);
 
-		const listing = getEffectiveAgentDefinitions(projectCwd, { includeDisabled: true });
+		const listing = getEffectiveAgentDefinitions(projectCwd, { trustedProjectCwd: null, includeDisabled: true });
 		assert.deepEqual(
 			listing.map((d) => d.name),
 			["active", "paused"],

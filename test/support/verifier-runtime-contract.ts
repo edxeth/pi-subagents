@@ -399,7 +399,7 @@ export function describeVerifierBridgeContract(label: string, runtimeRoot: () =>
 			mkdirSync(cleanCwd, { recursive: true });
 
 			for (const name of BUILTIN_VERIFIER_CRITERIA_NAMES) {
-				const { path } = resolveVerifierCriteria(name, cleanCwd);
+				const { path } = resolveVerifierCriteria(name, cleanCwd, null);
 
 				// oxlint-disable-next-line no-await-in-loop -- sequential: each preview spawns the verifier interpreter.
 				const preview = await previewVerifierCriteria(path, {

@@ -10,6 +10,7 @@ import {
 } from "../launch/policy.ts";
 import { addImpliedBuiltinExtensions, shouldApplyBuiltinToolPolicy } from "../launch/builtin-extensions.ts";
 import type { SubagentLaunchContext } from "../launch/prep.ts";
+import type { ProjectTrustSource } from "../agents/project-agent-trust.ts";
 import { parseSpawnEnv, resolveSpawnPolicy } from "../spawn/policy.ts";
 import { findRunningSubagent } from "../runtime/running-registry.ts";
 import { asSubagentToolResult, getCoordinatorOnlyTurnPrompt } from "../runtime/state.ts";
@@ -104,7 +105,7 @@ const SubagentKillParams = Type.Object({
 type ToolResult = ReturnType<typeof asSubagentToolResult>;
 
 export interface SubagentToolRuntime {
-	loadAgentDefaults(agentName: string | undefined, cwd: string): AgentDefaults | null;
+	loadAgentDefaults(agentName: string | undefined, trustSource: ProjectTrustSource): AgentDefaults | null;
 	resolveEffectiveSessionMode(params: Partial<SubagentParamsInput>, defs: AgentDefaults | null): string;
 	resolveTaskSessionMode(defs: AgentDefaults): string;
 	launchBackgroundSubagent(params: SubagentParamsInput, ctx: SubagentLaunchContext): Promise<RunningSubagent>;
@@ -333,7 +334,7 @@ export function registerSubagentCoreTools(
 				const currentAgent = parseSpawnEnv(process.env).callerAgent ?? undefined;
 
 				const prepared: PreparedChildLaunch[] = children.map((child) => {
-					const agentDefs = runtime.loadAgentDefaults(child.agent, ctx.cwd);
+					const agentDefs = runtime.loadAgentDefaults(child.agent, ctx);
 					const error = getLaunchError(child, agentDefs, currentAgent);
 
 					if (error) throw new Error(error);

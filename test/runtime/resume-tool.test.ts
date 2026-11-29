@@ -98,7 +98,10 @@ void describe("subagent_resume approval args", () => {
 				}) + "\n",
 			);
 
-			const running = await resumeSubagentSession({ sessionFile, mode: "background" }, createResumeRuntime());
+			const running = await resumeSubagentSession(
+				{ trustedProjectCwd: null, sessionFile, mode: "background" },
+				createResumeRuntime(),
+			);
 
 			assert.equal(running.childProcess?.spawnargs.includes("--no-approve"), true);
 		} finally {
@@ -150,7 +153,7 @@ void describe("subagent_resume approval args", () => {
 				contextWarnThreshold: "80%",
 			});
 
-			await resumeSubagentSession({ sessionFile }, createResumeRuntime());
+			await resumeSubagentSession({ trustedProjectCwd: null, sessionFile }, createResumeRuntime());
 
 			assert.equal(await readNonEmptyFileEventually(capturedThreshold), "80%");
 		} finally {
@@ -195,7 +198,7 @@ void describe("subagent_resume approval args", () => {
 				reportContextUsage: false,
 			});
 
-			const running = await resumeSubagentSession({ sessionFile }, createResumeRuntime());
+			const running = await resumeSubagentSession({ trustedProjectCwd: null, sessionFile }, createResumeRuntime());
 
 			assert.equal(running.reportContextUsage, false);
 		} finally {
@@ -240,7 +243,7 @@ void describe("subagent_resume approval args", () => {
 				boundarySystemPrompt: false,
 			});
 
-			const running = await resumeSubagentSession({ sessionFile }, createResumeRuntime());
+			const running = await resumeSubagentSession({ trustedProjectCwd: null, sessionFile }, createResumeRuntime());
 
 			const approvalArgs =
 				running.childProcess?.spawnargs.filter((arg) => arg === "--approve" || arg === "--no-approve") ?? [];
@@ -288,7 +291,10 @@ void describe("subagent_resume approval args", () => {
 				boundarySystemPrompt: false,
 			});
 
-			const running = await resumeSubagentSession({ sessionFile, mode: "interactive" }, createResumeRuntime());
+			const running = await resumeSubagentSession(
+				{ trustedProjectCwd: null, sessionFile, mode: "interactive" },
+				createResumeRuntime(),
+			);
 
 			const approvalArgs =
 				running.childProcess?.spawnargs.filter((arg) => arg === "--approve" || arg === "--no-approve") ?? [];
@@ -338,7 +344,7 @@ void describe("subagent_resume extension parity", () => {
 				boundarySystemPrompt: false,
 			});
 
-			const running = await resumeSubagentSession({ sessionFile }, createResumeRuntime());
+			const running = await resumeSubagentSession({ trustedProjectCwd: null, sessionFile }, createResumeRuntime());
 
 			assert.equal(running.childProcess?.spawnargs.includes("--no-extensions"), false);
 		} finally {
@@ -391,7 +397,7 @@ void describe("subagent_resume extension parity", () => {
 				boundarySystemPrompt: false,
 			});
 
-			const running = await resumeSubagentSession({ sessionFile }, createResumeRuntime());
+			const running = await resumeSubagentSession({ trustedProjectCwd: null, sessionFile }, createResumeRuntime());
 			const args = running.childProcess?.spawnargs ?? [];
 			const extensionFlag = args.indexOf("--no-extensions");
 
@@ -449,7 +455,7 @@ void describe("subagent_resume extension parity", () => {
 				boundarySystemPrompt: false,
 			});
 
-			const running = await resumeSubagentSession({ sessionFile }, createResumeRuntime());
+			const running = await resumeSubagentSession({ trustedProjectCwd: null, sessionFile }, createResumeRuntime());
 			const args = running.childProcess?.spawnargs ?? [];
 
 			assert.ok(args.includes("/ext/x.ts"));
@@ -483,7 +489,10 @@ void describe("subagent_resume extension parity", () => {
 				}) + "\n",
 			);
 
-			const running = await resumeSubagentSession({ sessionFile, mode: "background" }, createResumeRuntime());
+			const running = await resumeSubagentSession(
+				{ trustedProjectCwd: null, sessionFile, mode: "background" },
+				createResumeRuntime(),
+			);
 
 			assert.equal(running.childProcess?.spawnargs.includes("--no-extensions"), true);
 		} finally {
@@ -498,7 +507,7 @@ void describe("subagent_resume launch refusals and watcher wiring", () => {
 		await assert.rejects(
 			() =>
 				resumeSubagentSession(
-					{ sessionFile: "/nonexistent/pi-resume/child.jsonl", mode: "background" },
+					{ trustedProjectCwd: null, sessionFile: "/nonexistent/pi-resume/child.jsonl", mode: "background" },
 					createResumeRuntime(),
 				),
 			/Session file not found/,
@@ -524,7 +533,8 @@ void describe("subagent_resume launch refusals and watcher wiring", () => {
 			);
 
 			await assert.rejects(
-				() => resumeSubagentSession({ sessionFile, mode: "background" }, createResumeRuntime()),
+				() =>
+					resumeSubagentSession({ trustedProjectCwd: null, sessionFile, mode: "background" }, createResumeRuntime()),
 				/exhausted/,
 			);
 		} finally {
@@ -572,7 +582,7 @@ void describe("subagent_resume launch refusals and watcher wiring", () => {
 			});
 
 			await assert.rejects(
-				() => resumeSubagentSession({ sessionFile }, unmuxed),
+				() => resumeSubagentSession({ trustedProjectCwd: null, sessionFile }, unmuxed),
 				/Interactive subagents need a herdr-core terminal\. Start pi in a herdr-core terminal/,
 			);
 
@@ -587,7 +597,11 @@ void describe("subagent_resume launch refusals and watcher wiring", () => {
 					cwd: dir,
 				}) + "\n",
 			);
-			const running = await resumeSubagentSession({ sessionFile: backgroundFile, mode: "background" }, unmuxed);
+
+			const running = await resumeSubagentSession(
+				{ trustedProjectCwd: null, sessionFile: backgroundFile, mode: "background" },
+				unmuxed,
+			);
 
 			assert.ok(running.childProcess, "background resume must not require a mux");
 		} finally {
@@ -604,7 +618,10 @@ void describe("subagent_resume launch refusals and watcher wiring", () => {
 		try {
 			await assert.rejects(
 				() =>
-					resumeSubagentSession({ sessionFile: join(dir, "child.jsonl"), mode: "background" }, createResumeRuntime()),
+					resumeSubagentSession(
+						{ trustedProjectCwd: null, sessionFile: join(dir, "child.jsonl"), mode: "background" },
+						createResumeRuntime(),
+					),
 				/cannot be resumed/,
 			);
 		} finally {
@@ -648,7 +665,10 @@ void describe("subagent_resume launch refusals and watcher wiring", () => {
 				}) + "\n",
 			);
 
-			const running = await resumeSubagentSession({ sessionFile, mode: "background" }, runtime);
+			const running = await resumeSubagentSession(
+				{ trustedProjectCwd: null, sessionFile, mode: "background" },
+				runtime,
+			);
 
 			assert.deepEqual(watchers, ["background"]);
 			assert.equal(running.completionPromise instanceof Promise, true);
@@ -721,7 +741,11 @@ void describe("subagent_resume same-session guard", () => {
 		};
 
 		await assert.rejects(
-			() => resumeSubagentSession({ sessionFile, model: "zai-messages/glm-5-turbo", thinking: "off" }, runtime),
+			() =>
+				resumeSubagentSession(
+					{ trustedProjectCwd: null, sessionFile, model: "zai-messages/glm-5-turbo", thinking: "off" },
+					runtime,
+				),
 			/already running/,
 		);
 
@@ -757,7 +781,10 @@ void describe("subagent_resume same-session guard", () => {
 		try {
 			await assert.rejects(
 				() =>
-					resumeSubagentSession({ sessionFile, mode: "background" }, { ...createResumeRuntime(), runningSubagents }),
+					resumeSubagentSession(
+						{ trustedProjectCwd: null, sessionFile, mode: "background" },
+						{ ...createResumeRuntime(), runningSubagents },
+					),
 				/Session "magician" \(magician\) is already running with id existing-001/,
 			);
 		} finally {
@@ -789,7 +816,7 @@ void describe("subagent_resume same-session guard", () => {
 
 		try {
 			const running = await resumeSubagentSession(
-				{ sessionFile, mode: "background" },
+				{ trustedProjectCwd: null, sessionFile, mode: "background" },
 				{ ...createResumeRuntime(), runningSubagents },
 			);
 

@@ -18,7 +18,7 @@ void describe("verifier criteria resolution (ticket 10)", () => {
 
 	void it("resolves each built-in name to a real packaged rubric at an absolute path", () => {
 		for (const name of BUILTIN_VERIFIER_CRITERIA_NAMES) {
-			const resolved = resolveVerifierCriteria(name, "/tmp");
+			const resolved = resolveVerifierCriteria(name, "/tmp", null);
 			assert.equal(resolved.kind, "builtin");
 			assert.equal(resolved.name, name);
 			assert.equal(resolved.path, join(getPackagedCriteriaDir(), `${name}.md`));
@@ -34,12 +34,12 @@ void describe("verifier criteria resolution (ticket 10)", () => {
 		mkdirSync(join(dir, "nested"), { recursive: true });
 		writeFileSync(join(dir, "nested", "abs.md"), "# Rubric\n\n## Criteria\n\n### A {#a}\n\nBody.\n");
 
-		const relative = resolveVerifierCriteria("rubric.md", dir);
+		const relative = resolveVerifierCriteria("rubric.md", dir, dir);
 		assert.equal(relative.kind, "path");
 		assert.equal(relative.path, join(dir, "rubric.md"));
 		assert.equal(relative.default, false);
 
-		const absolute = resolveVerifierCriteria(join(dir, "nested", "abs.md"), "/somewhere/else");
+		const absolute = resolveVerifierCriteria(join(dir, "nested", "abs.md"), "/somewhere/else", null);
 		assert.equal(absolute.path, join(dir, "nested", "abs.md"));
 	});
 
@@ -53,7 +53,7 @@ void describe("verifier criteria resolution (ticket 10)", () => {
 		);
 		process.env.PI_CODING_AGENT_DIR = globalDir;
 
-		const globalHit = resolveVerifierCriteria("fix-focus", dir);
+		const globalHit = resolveVerifierCriteria("fix-focus", dir, dir);
 		assert.equal(globalHit.kind, "path");
 		assert.equal(globalHit.path, join(globalDir, "agents", "criteria", "fix-focus.md"));
 
@@ -62,16 +62,22 @@ void describe("verifier criteria resolution (ticket 10)", () => {
 			join(dir, ".pi", "agents", "criteria", "fix-focus.md"),
 			"# R\n\n## Criteria\n\n### A {#a}\n\nProject.\n",
 		);
-		const projectHit = resolveVerifierCriteria("fix-focus", dir);
+		const projectHit = resolveVerifierCriteria("fix-focus", dir, dir);
 		assert.equal(projectHit.path, join(dir, ".pi", "agents", "criteria", "fix-focus.md"));
+		const untrustedHit = resolveVerifierCriteria("fix-focus", dir, null);
+		assert.equal(
+			untrustedHit.path,
+			join(globalDir, "agents", "criteria", "fix-focus.md"),
+			"an untrusted project's criteria are ignored",
+		);
 
 		writeFileSync(join(dir, ".pi", "agents", "criteria", "generic.md"), "# R\n\n## Criteria\n\n### A {#a}\n\nMine.\n");
-		const shadow = resolveVerifierCriteria("generic", dir);
+		const shadow = resolveVerifierCriteria("generic", dir, dir);
 		assert.equal(shadow.kind, "path");
 		assert.equal(shadow.path, join(dir, ".pi", "agents", "criteria", "generic.md"));
 
 		assert.throws(
-			() => resolveVerifierCriteria("nope", dir),
+			() => resolveVerifierCriteria("nope", dir, dir),
 			(error: Error) => {
 				assert.ok(error instanceof VerifierCriteriaError);
 				assert.match(error.message, /nope\.md/);
@@ -87,7 +93,7 @@ void describe("verifier criteria resolution (ticket 10)", () => {
 
 	void it("fails closed on an unresolvable criteria file before any spend", () => {
 		assert.throws(
-			() => resolveVerifierCriteria("missing.md", dir),
+			() => resolveVerifierCriteria("missing.md", dir, dir),
 			(error: Error) => {
 				assert.ok(error instanceof VerifierCriteriaError);
 				assert.ok(error.message.includes(join(dir, "missing.md")), `message names the tried path: ${error.message}`);
@@ -96,15 +102,15 @@ void describe("verifier criteria resolution (ticket 10)", () => {
 				return true;
 			},
 		);
-		assert.throws(() => resolveVerifierCriteria("nested", dir), /matches no criteria file/);
-		assert.throws(() => resolveVerifierCriteria("nested/rubric.md", dir), /does not resolve to an existing file/);
+		assert.throws(() => resolveVerifierCriteria("nested", dir, dir), /matches no criteria file/);
+		assert.throws(() => resolveVerifierCriteria("nested/rubric.md", dir, dir), /does not resolve to an existing file/);
 		writeFileSync(join(dir, "empty.md"), "");
-		assert.throws(() => resolveVerifierCriteria("empty.md", dir), /empty/);
-		assert.throws(() => resolveVerifierCriteria("code_change", dir), /generic, code-change, research/);
+		assert.throws(() => resolveVerifierCriteria("empty.md", dir, dir), /empty/);
+		assert.throws(() => resolveVerifierCriteria("code_change", dir, dir), /generic, code-change, research/);
 	});
 
 	void it("defaults to the packaged generic rubric when no value is set", () => {
-		const resolved = resolveVerifierCriteria(undefined, dir);
+		const resolved = resolveVerifierCriteria(undefined, dir, dir);
 		assert.equal(resolved.kind, "builtin");
 		assert.equal(resolved.name, "generic");
 		assert.equal(resolved.default, true);
@@ -135,23 +141,27 @@ void describe("verifier criteria resolution (ticket 10)", () => {
 				llmAsVerifierCriteria: "research",
 			},
 			dir,
+			dir,
 			{},
 		);
 
 		assert.deepEqual(resolved, {
 			candidates: 4,
 			modelOverride: "deepseek/deepseek-v4-flash:high",
-			criteria: resolveVerifierCriteria("research", dir),
+			criteria: resolveVerifierCriteria("research", dir, dir),
 		});
 
-		const defaulted = resolveVerifiedFanOutLaunch({}, dir, {});
+		const defaulted = resolveVerifiedFanOutLaunch({}, dir, dir, {});
 		assert.equal(defaulted.candidates, DEFAULT_VERIFIER_CANDIDATES);
 		assert.equal(defaulted.modelOverride, null);
 		assert.equal(defaulted.criteria.name, "generic");
 
-		assert.throws(() => resolveVerifiedFanOutLaunch({ llmAsVerifierCriteria: "missing.md" }, dir, {}), /missing\.md/);
 		assert.throws(
-			() => resolveVerifiedFanOutLaunch({ llmAsVerifierCandidates: 1 }, dir, {}),
+			() => resolveVerifiedFanOutLaunch({ llmAsVerifierCriteria: "missing.md" }, dir, dir, {}),
+			/missing\.md/,
+		);
+		assert.throws(
+			() => resolveVerifiedFanOutLaunch({ llmAsVerifierCandidates: 1 }, dir, dir, {}),
 			/must be an integer >= 2/,
 		);
 	});
@@ -163,7 +173,7 @@ void describe("criteria resolution edges", () => {
 		mkdirSync(join(dir, "dirbf"), { recursive: true });
 
 		assert.throws(
-			() => resolveVerifierCriteria(join(dir, "dirbf"), dir),
+			() => resolveVerifierCriteria(join(dir, "dirbf"), dir, dir),
 			(error: Error) => {
 				assert.ok(error instanceof VerifierCriteriaError);
 				assert.match(error.message, /is not a file/);
@@ -180,10 +190,10 @@ void describe("criteria resolution edges", () => {
 		mkdirSync(named, { recursive: true });
 		writeFileSync(join(named, "mine.md"), "criteria body\n");
 
-		assert.equal(resolveVerifierCriteria("mine", dir).default, false);
+		assert.equal(resolveVerifierCriteria("mine", dir, dir).default, false);
 
 		writeFileSync(join(dir, "mine.md"), "criteria body\n");
-		assert.equal(resolveVerifierCriteria("mine.md", dir).default, false);
+		assert.equal(resolveVerifierCriteria("mine.md", dir, dir).default, false);
 	});
 
 	void it("candidate count keeps the >= 2 boundary on both the explicit and env paths", () => {

@@ -1,7 +1,8 @@
 import { getArtifactStorageRoot } from "../artifact-storage.ts";
-import { buildAppendSystemInheritancePlan } from "../launch/append-system.ts";
+import { buildAppendSystemPromptEnv } from "../launch/append-system.ts";
 import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "../launch/context-boundary.ts";
 import { parseEnvString } from "../launch/env.ts";
+import { persistedUserAgentConfigDir } from "../launch/runtime-paths.ts";
 import { getSkillVisibilitySpec, PI_SUBAGENT_SKILL_VISIBILITY } from "../launch/skill-visibility.ts";
 import { persistedChildWorktreeEnv } from "../launch/worktree-launch.ts";
 import { buildResumeSpawnEnv } from "../spawn/policy.ts";
@@ -47,14 +48,14 @@ export function buildResumeEnvVars(input: ResumeEnvInput) {
 
 	Object.assign(
 		envVars,
-		buildAppendSystemInheritancePlan({
+		buildAppendSystemPromptEnv({
 			inheritAppendSystem: input.invocationMetadata?.inheritAppendSystem === true,
 			systemPromptMode: input.invocationMetadata?.systemPromptMode,
 			systemPrompt: input.invocationMetadata?.systemPrompt,
 			boundarySystemPrompt: input.invocationMetadata?.boundarySystemPrompt
 				? CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT
 				: undefined,
-		}).env,
+		}),
 	);
 
 	applyResumeAgentConfigDirEnv(envVars, input.invocationMetadata);
@@ -118,8 +119,10 @@ function applyResumeAgentConfigDirEnv(
 	envVars: Record<string, string>,
 	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
 ) {
-	if (invocationMetadata?.agentConfigDir) {
-		envVars.PI_CODING_AGENT_DIR = invocationMetadata.agentConfigDir;
+	const agentConfigDir = persistedUserAgentConfigDir(invocationMetadata);
+
+	if (agentConfigDir) {
+		envVars.PI_CODING_AGENT_DIR = agentConfigDir;
 	} else if (process.env.PI_CODING_AGENT_DIR) {
 		envVars.PI_CODING_AGENT_DIR = process.env.PI_CODING_AGENT_DIR;
 	}

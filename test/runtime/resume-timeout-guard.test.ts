@@ -153,7 +153,7 @@ void describe("timeout resume guard", () => {
 			const sessionFile = writeTimedOutSession(dir, "recoverable-child.jsonl", { blocksResume: false });
 
 			const running = await withoutAmbientSpawnGrant(() =>
-				resumeSubagentSession({ sessionFile, mode: "background" }, createResumeRuntime()),
+				resumeSubagentSession({ trustedProjectCwd: null, sessionFile, mode: "background" }, createResumeRuntime()),
 			);
 
 			assert.equal(running.sessionFile, sessionFile);
@@ -183,7 +183,7 @@ void describe("timeout resume guard", () => {
 			});
 
 			const running = await withoutAmbientSpawnGrant(() =>
-				resumeSubagentSession({ sessionFile, mode: "background" }, createResumeRuntime()),
+				resumeSubagentSession({ trustedProjectCwd: null, sessionFile, mode: "background" }, createResumeRuntime()),
 			);
 
 			assert.deepEqual(running.timeoutBudget, { timeoutSeconds: 45, idleTimeoutSeconds: 20 });
@@ -208,7 +208,7 @@ void describe("timeout resume guard", () => {
 			});
 
 			const running = await withoutAmbientSpawnGrant(() =>
-				resumeSubagentSession({ sessionFile, mode: "background" }, createResumeRuntime()),
+				resumeSubagentSession({ trustedProjectCwd: null, sessionFile, mode: "background" }, createResumeRuntime()),
 			);
 
 			assert.deepEqual(running.timeoutBudget, { timeoutSeconds: 30 });

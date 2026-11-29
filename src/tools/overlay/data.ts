@@ -1,4 +1,5 @@
 import { type AgentDefaults, loadAgentDefaults } from "../../agents/definitions.ts";
+import { trustedAgentProjectCwd } from "../../agents/project-agent-trust.ts";
 import { completedSubagentResults, runningSubagents } from "../../runtime/state.ts";
 import { stopRunningSubagent } from "../../runtime/wiring.ts";
 import { getEntries } from "../../session/session.ts";
@@ -255,9 +256,9 @@ function safeMeta(f: string) {
 	}
 }
 
-function safeDefs(a: string, cwd: string) {
+function safeDefs(a: string, ctx: OverlayContext) {
 	try {
-		return loadAgentDefaults(a, undefined, cwd, (_h, b) => b);
+		return loadAgentDefaults(a, undefined, ctx.cwd, (_h, b) => b, trustedAgentProjectCwd(ctx));
 	} catch {
 		return null;
 	}
@@ -298,7 +299,7 @@ function runningUsageStats(a: RunningSubagent) {
 
 function runningListItem(a: RunningSubagent, ctx: OverlayContext) {
 	const meta = safeMeta(a.sessionFile);
-	const defs = a.agent ? safeDefs(a.agent, ctx.cwd) : null;
+	const defs = a.agent ? safeDefs(a.agent, ctx) : null;
 	const sections = buildSections(defs, meta);
 	sections.push(buildRuntimeSection(a));
 
@@ -343,7 +344,7 @@ function completedResultItem(r: CompletedSubagentResult, ctx: OverlayContext) {
 
 	const sessionStats = readCompletedSessionStats(r.sessionFile);
 	const meta = r.sessionFile ? safeMeta(r.sessionFile) : undefined;
-	const defs = r.agent ? safeDefs(r.agent, ctx.cwd) : null;
+	const defs = r.agent ? safeDefs(r.agent, ctx) : null;
 	const sections = buildSections(defs, meta);
 	sections.push(
 		completedRuntimeSection({
@@ -395,7 +396,7 @@ function recoveredCompletedItem(
 
 	const sessionStats = readCompletedSessionStats(recovered.sessionFile);
 	const meta = safeMeta(recovered.sessionFile);
-	const defs = recovered.agent ? safeDefs(recovered.agent, ctx.cwd) : null;
+	const defs = recovered.agent ? safeDefs(recovered.agent, ctx) : null;
 	const sections = buildSections(defs, meta);
 	sections.push(
 		completedRuntimeSection({

@@ -275,7 +275,7 @@ async function assertRefusedBeforeLaunch(fixture: ResumeFixture) {
 	const before = snapshotFiles(fixture.sessionFile);
 
 	await assert.rejects(
-		resumeSubagentSession({ sessionFile: fixture.sessionFile, task: "go" }, RESUME_RUNTIME),
+		resumeSubagentSession({ trustedProjectCwd: null, sessionFile: fixture.sessionFile, task: "go" }, RESUME_RUNTIME),
 		/invalid .* policy field/,
 	);
 	assert.equal(await waitForLaunch(fixture.launchLog, 3), false, "the child command must not run");
@@ -335,7 +335,7 @@ void describe("resume keeps accepting records that are legacy or only partly mal
 	void it("resumes a legacy record that has none of the optional policy fields", async () => {
 		const { sessionFile, launchLog } = createResumeFixture([{}]);
 
-		await resumeSubagentSession({ sessionFile, task: "go" }, RESUME_RUNTIME);
+		await resumeSubagentSession({ trustedProjectCwd: null, sessionFile, task: "go" }, RESUME_RUNTIME);
 		assert.equal(await waitForLaunch(launchLog), true);
 		assert.equal(readSubagentLaunchMetadata(sessionFile)?.invalidPolicyFields, undefined);
 	});
@@ -345,7 +345,7 @@ void describe("resume keeps accepting records that are legacy or only partly mal
 			{ noContextFiles: false, allowModelOverride: false, boundarySystemPrompt: false, denyTools: [], extensions: [] },
 		]);
 
-		await resumeSubagentSession({ sessionFile, task: "go" }, RESUME_RUNTIME);
+		await resumeSubagentSession({ trustedProjectCwd: null, sessionFile, task: "go" }, RESUME_RUNTIME);
 		assert.equal(await waitForLaunch(launchLog), true);
 	});
 
@@ -374,7 +374,7 @@ void describe("resume keeps accepting records that are legacy or only partly mal
 		assert.equal(first?.spawnBudget, 0);
 		assert.equal(first?.title, undefined);
 		assert.equal(first?.trustProject, undefined);
-		await resumeSubagentSession({ sessionFile, task: "go" }, RESUME_RUNTIME);
+		await resumeSubagentSession({ trustedProjectCwd: null, sessionFile, task: "go" }, RESUME_RUNTIME);
 		assert.equal(await waitForLaunch(launchLog), true);
 		assert.match(readFileSync(launchLog, "utf8"), /--no-approve/);
 	});
@@ -393,7 +393,7 @@ void describe("resume of a child that never reads its task", () => {
 		const runningSubagents = new Map<string, RunningSubagent>();
 
 		await resumeSubagentSession(
-			{ sessionFile, task: "x".repeat(1024 * 1024) },
+			{ trustedProjectCwd: null, sessionFile, task: "x".repeat(1024 * 1024) },
 			{ ...RESUME_RUNTIME, runningSubagents },
 		);
 

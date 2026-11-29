@@ -12,6 +12,7 @@ import { launchVerifiedFanOut, VerifiedLaunchError, verifiedRunsBaseDir } from "
 import { resolveSubagentCwd } from "../../src/launch/runtime-paths.ts";
 import type { SubagentLaunchContext } from "../../src/launch/prep.ts";
 import { getPackagedCriteriaDir } from "../../src/vf/criteria.ts";
+import { VerifierProfileError } from "../../src/vf/verifier-profile.ts";
 import { readVerifiedRunManifest, verifiedRunFilePaths } from "../../src/vf/run/types.ts";
 import {
 	getLiveSlotCount,
@@ -29,13 +30,14 @@ import {
 	type VerifiedRunRepoFixture,
 } from "../support/verified-runs.ts";
 import { isolateGitForSuite } from "../support/git-repository.ts";
+import { trustProjectForTest } from "../support/project-trust.ts";
 
 const RUN_TIMEOUT = 120_000;
 
 let fixtureRoot = "";
 
 function loadVfAgent(repo: string) {
-	const defs = loadAgentDefaults("vf-worker", undefined, repo, resolveSubagentCwd);
+	const defs = loadAgentDefaults("vf-worker", undefined, repo, resolveSubagentCwd, repo);
 	assert.ok(defs, "vf-worker agent definition must load for the verified fan-out fixture");
 
 	return defs;
@@ -64,6 +66,7 @@ function setupProject(agentFrontmatter: string) {
 
 	const ctx: SubagentLaunchContext = {
 		cwd: repo,
+		isProjectTrusted: trustProjectForTest(repo),
 		sessionManager: {
 			getSessionFile: () => join(parent, "parent-session.jsonl"),
 			getSessionId: () => "parent-session",
@@ -421,6 +424,25 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 			(error: Error) => error.message.includes(outside) && /not inside a Git repository/.test(error.message),
 		);
 		assert.deepEqual(listVerifiedRuns(artifactRoot), []);
+		rmSync(artifactRoot, { recursive: true, force: true });
+	});
+
+	void it("refuses the project verifier profile of a project the parent does not trust, before anything is created", async () => {
+		const { repo, ctx } = setupProject("description: vf test agent\nllm-as-a-verifier: true\n");
+		const agentDefs = loadVfAgent(repo);
+		process.env.PI_CODING_AGENT_DIR = createTestDir();
+		const artifactRoot = createTestDir();
+		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+
+		await assert.rejects(
+			launchVerifiedFanOut({ name: "vf-run", title: "VF run", task: "do the thing", agent: "vf-worker" }, agentDefs, {
+				...ctx,
+				isProjectTrusted: () => false,
+			}),
+			(error: Error) => error instanceof VerifierProfileError && /verifier model is not configured/.test(error.message),
+		);
+		assert.deepEqual(listVerifiedRuns(verifiedRunsBaseDir(repo)), [], "no run record was written");
+		assert.equal(run(repo, "branch", "--list", "verifier/*"), "", "no attempt branch was created");
 		rmSync(artifactRoot, { recursive: true, force: true });
 	});
 

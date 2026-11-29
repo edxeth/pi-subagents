@@ -1,3 +1,5 @@
+import { buildSkillLaunchPlan } from "../../src/launch/skills.ts";
+
 export {
 	getArtifactProjectName,
 	getArtifactStorageRoot,
@@ -27,7 +29,16 @@ export {
 
 export { getFlagsLaunchArgs } from "../../src/launch/prep.ts";
 
-export { buildSkillLaunchPlan as buildSkillLaunchPlanForTest } from "../../src/launch/skills.ts";
+export function buildSkillLaunchPlanForTest(
+	rawSkills: string | undefined,
+	rawInjectSkills: string | undefined,
+	cwd: string,
+	agentDir?: string,
+	extensionSpecs?: string[],
+	projectTrusted = false,
+) {
+	return buildSkillLaunchPlan(rawSkills, rawInjectSkills, cwd, agentDir, extensionSpecs, projectTrusted);
+}
 
 export { shouldAwaitSubagentLaunch as shouldAwaitSubagentLaunchForTest } from "../../src/runtime/running-registry.ts";
 
@@ -100,7 +111,6 @@ export {
 	resolveResumeLaunchMetadataForInvocationForTest,
 	resolveResumeLaunchMetadataForTest,
 	resolveSubagentBlockingForTest,
-	resolveSubagentConfigDir,
 	resolveSubagentExtensionsForTest,
 	resolveSubagentNoContextFilesForTest,
 	resolveSubagentNoSessionForTest,

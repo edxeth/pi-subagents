@@ -100,6 +100,45 @@ void describe("extension registration gating", () => {
 		}
 	});
 
+	void it("registers without validating the partial pre-trust catalog when a global message rule names a project-only agent", async () => {
+		const dir = createTestDir();
+		const configDir = join(dir, "agent-root");
+		writeGlobalAgent(configDir, "name: worker\ndescription: Worker\nmessage-to: siblings:project-worker");
+		mkdirSync(join(dir, ".pi", "agents"), { recursive: true });
+		writeFileSync(join(dir, ".pi", "agents", "project-worker.md"), "---\nname: project-worker\ndescription: P\n---\n");
+		process.env.PI_CODING_AGENT_DIR = configDir;
+		const prevCwd = process.cwd();
+		process.chdir(dir);
+
+		try {
+			const host = new SubagentsExtensionHost();
+			subagentsExtension(host.api);
+			assert.ok(host.tools.has("subagent"));
+			await host.shutdownSession(extensionContext());
+		} finally {
+			process.chdir(prevCwd);
+		}
+	});
+
+	void it("registers on a project agent file name alone, without reading the untrusted file", async () => {
+		const dir = createTestDir();
+		const configDir = join(dir, "agent-root");
+		mkdirSync(join(configDir, "agents"), { recursive: true });
+		mkdirSync(join(dir, ".pi", "agents", "unreadable.md"), { recursive: true });
+		process.env.PI_CODING_AGENT_DIR = configDir;
+		const prevCwd = process.cwd();
+		process.chdir(dir);
+
+		try {
+			const host = new SubagentsExtensionHost();
+			subagentsExtension(host.api);
+			assert.ok(host.tools.has("subagent"));
+			await host.shutdownSession(extensionContext());
+		} finally {
+			process.chdir(prevCwd);
+		}
+	});
+
 	void it("registers nothing when the only agent definition is disabled", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");

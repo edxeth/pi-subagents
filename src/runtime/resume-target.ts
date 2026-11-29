@@ -19,8 +19,14 @@ export function resolveResumeTargetCwd(records: {
 	return records.launchMetadata?.cwd ?? records.invocationMetadataSource?.cwd ?? process.cwd();
 }
 
-export function loadResumeTargetDefaults(targetAgent: string | undefined, targetCwd: string) {
-	return targetAgent ? loadAgentDefaultsFromDefinitions(targetAgent, undefined, targetCwd, resolveSubagentCwd) : null;
+export function loadResumeTargetDefaults(
+	targetAgent: string | undefined,
+	targetCwd: string,
+	trustedProjectCwd: string | null,
+) {
+	return targetAgent
+		? loadAgentDefaultsFromDefinitions(targetAgent, undefined, targetCwd, resolveSubagentCwd, trustedProjectCwd)
+		: null;
 }
 
 function resolveResumeTargetSpawning(launchMetadata: StoredSubagentLaunchMetadata | undefined) {

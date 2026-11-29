@@ -88,4 +88,4 @@ export interface FooterHint {
 	action: string;
 }
 
-export type OverlayContext = Pick<ExtensionContext, "ui" | "cwd" | "sessionManager">;
+export type OverlayContext = Pick<ExtensionContext, "ui" | "cwd" | "sessionManager" | "isProjectTrusted">;

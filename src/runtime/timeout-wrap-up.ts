@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getArtifactStorageRoot } from "../artifact-storage.ts";
-import { buildAppendSystemInheritancePlan } from "../launch/append-system.ts";
+import { buildAppendSystemPromptEnv } from "../launch/append-system.ts";
 import { startHostedBackgroundChild } from "../launch/background-host.ts";
 import { endChildInput } from "../launch/child-input.ts";
 import { getPiInvocation, getSubagentChildProcessEnv } from "../launch/child-command.ts";
@@ -13,6 +13,7 @@ import { parseEnvString } from "../launch/env.ts";
 import { getExtensionLaunchArgs, getPersistedPromptLaunchArgs, getPersistedSessionParityArgs } from "../launch/prep.ts";
 import { writeResumeTaskArtifact } from "../launch/prompt-artifacts.ts";
 import { buildResumePiArgs, getResumeCwd } from "../launch/resume.ts";
+import { persistedUserAgentConfigDir } from "../launch/runtime-paths.ts";
 import { buildInteractiveShellCommand } from "../launch/shell-command.ts";
 import { persistedChildWorktreeEnv } from "../launch/worktree-launch.ts";
 import { getSkillVisibilitySpec, PI_SUBAGENT_SKILL_VISIBILITY } from "../launch/skill-visibility.ts";
@@ -107,15 +108,17 @@ function applyWrapUpInheritedEnv(env: Record<string, string>, invocationMetadata
 	if (invocationMetadata.env) Object.assign(env, parseEnvString(invocationMetadata.env));
 	Object.assign(
 		env,
-		buildAppendSystemInheritancePlan({
+		buildAppendSystemPromptEnv({
 			inheritAppendSystem: invocationMetadata.inheritAppendSystem === true,
 			systemPromptMode: invocationMetadata.systemPromptMode,
 			systemPrompt: invocationMetadata.systemPrompt,
 			boundarySystemPrompt: invocationMetadata.boundarySystemPrompt ? CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT : undefined,
-		}).env,
+		}),
 	);
 
-	if (invocationMetadata.agentConfigDir) env.PI_CODING_AGENT_DIR = invocationMetadata.agentConfigDir;
+	const agentConfigDir = persistedUserAgentConfigDir(invocationMetadata);
+
+	if (agentConfigDir) env.PI_CODING_AGENT_DIR = agentConfigDir;
 
 	if (invocationMetadata.extensions !== undefined) {
 		env.PI_SUBAGENT_EXTENSIONS = invocationMetadata.extensions.join(",");

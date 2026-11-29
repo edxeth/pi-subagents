@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { getAgentConfigDir } from "../agents/definitions.ts";
+import { getAgentConfigDir, trustedProjectAgentsDir } from "../agents/definitions.ts";
 
 export const BUILTIN_VERIFIER_CRITERIA_NAMES = ["generic", "code-change", "research"] as const;
 
@@ -22,16 +22,11 @@ export function getPackagedCriteriaDir() {
 	return fileURLToPath(new URL("./criteria/", import.meta.url));
 }
 
-interface VerifierCriteriaDirs {
-	project: string;
-	global: string;
-}
-
-function getVerifierCriteriaDirs(baseCwd: string) {
-	return {
-		project: join(baseCwd, ".pi", "agents", "criteria"),
-		global: join(getAgentConfigDir(), "agents", "criteria"),
-	} satisfies VerifierCriteriaDirs;
+function getVerifierCriteriaDirs(baseCwd: string, trustedProjectCwd: string | null) {
+	return [
+		trustedProjectAgentsDir(baseCwd, trustedProjectCwd, "criteria"),
+		join(getAgentConfigDir(), "agents", "criteria"),
+	].filter((dir): dir is string => dir !== null);
 }
 
 interface ResolvedVerifierCriteria {
@@ -61,7 +56,7 @@ function assertReadableCriteriaFile(path: string, raw: string) {
 	}
 }
 
-export function resolveVerifierCriteria(raw: string | undefined, baseCwd: string) {
+export function resolveVerifierCriteria(raw: string | undefined, baseCwd: string, trustedProjectCwd: string | null) {
 	const value = raw?.trim();
 
 	if (!value) {
@@ -73,8 +68,7 @@ export function resolveVerifierCriteria(raw: string | undefined, baseCwd: string
 	}
 
 	if (!value.includes("/") && !value.includes(".")) {
-		const dirs = getVerifierCriteriaDirs(baseCwd);
-		const tried = [join(dirs.project, `${value}.md`), join(dirs.global, `${value}.md`)];
+		const tried = getVerifierCriteriaDirs(baseCwd, trustedProjectCwd).map((dir) => join(dir, `${value}.md`));
 
 		for (const path of tried) {
 			if (existsSync(path)) {
@@ -145,11 +139,12 @@ interface ResolvedVerifiedFanOut {
 export function resolveVerifiedFanOutLaunch(
 	fields: VerifiedFanOutFrontmatter,
 	baseCwd: string,
+	trustedProjectCwd: string | null,
 	env: NodeJS.ProcessEnv = process.env,
 ) {
 	return {
 		candidates: resolveVerifierCandidateCount(fields.llmAsVerifierCandidates, env),
 		modelOverride: fields.llmAsVerifierModel ?? null,
-		criteria: resolveVerifierCriteria(fields.llmAsVerifierCriteria, baseCwd),
+		criteria: resolveVerifierCriteria(fields.llmAsVerifierCriteria, baseCwd, trustedProjectCwd),
 	} satisfies ResolvedVerifiedFanOut;
 }

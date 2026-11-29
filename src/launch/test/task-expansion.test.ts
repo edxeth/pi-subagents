@@ -1,4 +1,5 @@
 import { launchBackgroundSubagentWithRuntime } from "../background.ts";
+import { trustProjectForTest } from "../../../test/support/project-trust.ts";
 import {
 	assert,
 	createTestDir,
@@ -68,6 +69,7 @@ printf '%s\n' "$*" > '${childLog}'
 		},
 		{
 			cwd,
+			isProjectTrusted: trustProjectForTest(cwd),
 			sessionManager: {
 				getSessionFile: () => parentSession,
 				getSessionId: () => "parent-session-id",

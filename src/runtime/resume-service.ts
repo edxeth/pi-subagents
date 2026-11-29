@@ -63,6 +63,7 @@ export interface ResumeServiceRuntime {
 
 export interface ResumeSessionInput {
 	sessionFile: string;
+	trustedProjectCwd: string | null;
 	task?: string;
 	name?: string;
 	agent?: string;
@@ -377,7 +378,7 @@ async function resumeSubagentSessionWithoutWidth(input: ResumeSessionInput, runt
 
 	const targetAgent = resolveResumeTargetAgent(records.launchMetadata, records.metadata, input);
 	const targetCwd = resolveResumeTargetCwd(records);
-	const targetDefs = loadResumeTargetDefaults(targetAgent, targetCwd);
+	const targetDefs = loadResumeTargetDefaults(targetAgent, targetCwd, input.trustedProjectCwd);
 
 	const callerEnv = parseSpawnEnv(process.env);
 

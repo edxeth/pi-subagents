@@ -115,7 +115,11 @@ function pushAppendSystemPromptArgs(
 	for (let i = 0; i < plan.promptArgs.length; i += 2) {
 		const flag = plan.promptArgs[i];
 		const text = plan.promptArgs[i + 1] ?? "";
-		const value = flag === "--system-prompt" ? writeSystemPromptArtifact(params.name, text, ctx) : text;
+
+		const value =
+			flag === "--system-prompt" && plan.agentSystemPrompt !== undefined
+				? writeSystemPromptArtifact(params.name, plan.agentSystemPrompt, ctx)
+				: text;
 
 		piArgs.push(flag, value);
 	}
@@ -138,6 +142,7 @@ function interactivePiArgs(
 	if (resolveSubagentNoContextFiles(prepared.agentDefs)) piArgs.push("--no-context-files");
 
 	const appendSystemPlan = buildAppendSystemInheritancePlan({
+		agentDir: prepared.runtimePaths.effectiveAgentConfigDir,
 		inheritAppendSystem: launchMetadata.inheritAppendSystem === true,
 		systemPromptMode: launchMetadata.systemPromptMode,
 		systemPrompt: launchMetadata.systemPrompt,

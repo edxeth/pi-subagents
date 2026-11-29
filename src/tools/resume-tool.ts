@@ -4,6 +4,7 @@ import { Type } from "typebox";
 import { endedUnderContextPressure } from "../session/completion-reason.ts";
 import { readSubagentTimeoutSidecar } from "../session/timeout-sidecar.ts";
 import { type ResumeServiceRuntime, resumeSubagentSession } from "../runtime/resume-service.ts";
+import { trustedAgentProjectCwd } from "../agents/project-agent-trust.ts";
 import {
 	formatResumedSubagentText,
 	getChildMessagingRecord,
@@ -190,6 +191,7 @@ export function registerSubagentResumeTool(
 			const running = await resumeSubagentSession(
 				{
 					sessionFile,
+					trustedProjectCwd: trustedAgentProjectCwd(ctx),
 					task: params.task,
 					name: params.name,
 					agent: params.agent,

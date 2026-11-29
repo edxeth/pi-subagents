@@ -246,7 +246,7 @@ const ctx = {
 	},
 };
 
-const agentDefs = loadAgentDefaults("vf-fix-worker", undefined, repo, resolveSubagentCwd);
+const agentDefs = loadAgentDefaults("vf-fix-worker", undefined, repo, resolveSubagentCwd, repo);
 
 assert(agentDefs?.llmAsVerifier === true, "agent definition must parse as a verified fan-out agent");
 

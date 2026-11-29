@@ -101,7 +101,7 @@ void describe("launching into a child worktree", () => {
 		writeAgent(
 			projectAgents(fixture),
 			"writer",
-			"mode: background\nauto-exit: true\nworktree: true\ncwd: pkg/sub\ntools: read,bash\nskills: probe",
+			"mode: background\nauto-exit: true\nworktree: true\ncwd: pkg/sub\ntools: read,bash\nflags: --approve\nskills: probe",
 		);
 		const source = join(fixture.repo, "pkg", "sub");
 		write(source, ".pi/skills/probe/SKILL.md", "---\nname: probe\ndescription: Probe skill.\n---\nProbe.\n");
@@ -459,7 +459,11 @@ void describe("skills of a child in a child worktree", () => {
 		const fixture = startFixture();
 		const { probe, userSkill } = writeSkills(fixture);
 		writeAgent(projectAgents(fixture), "ordinary", "mode: background\nflags: --approve");
-		writeAgent(projectAgents(fixture), "allowlist", "mode: background\nworktree: true\nskills: probe");
+		writeAgent(
+			projectAgents(fixture),
+			"allowlist",
+			"mode: background\nworktree: true\nflags: --approve\nskills: probe",
+		);
 
 		const ordinary = loggedArgv(await launchLogged(fixture, "ordinary", fixture.repo, fixture.parentSession));
 		const allowlist = loggedArgv(await launchLogged(fixture, "allowlist", fixture.repo, fixture.parentSession));
@@ -520,8 +524,8 @@ void describe("skills of a child in a child worktree", () => {
 		);
 		assert.deepEqual(
 			untrusted.skillLaunchArgs,
-			["--no-skills", "--skill", userSkill],
-			"no project skill without trust",
+			["--no-skills", "--skill", userSkill, "--skill", probe, "--skill", agentsSkill],
+			"the selector needs no project trust",
 		);
 
 		for (const launch of [sibling, trusted, untrusted]) {
@@ -530,7 +534,7 @@ void describe("skills of a child in a child worktree", () => {
 		}
 	});
 
-	void it("expands skills: @project for a child without a worktree under its project trust", async () => {
+	void it("expands skills: @project for a child without a worktree, with or without its project trust", async () => {
 		const fixture = startFixture();
 		const { probe, userSkill } = writeSkills(fixture);
 		writeAgent(projectAgents(fixture), "trusted", "mode: background\nflags: --approve\nskills: @project");
@@ -543,7 +547,9 @@ void describe("skills of a child in a child worktree", () => {
 		assert.equal(skillArgCount(trusted, probe), 1);
 		assert.equal(skillArgCount(trusted, userSkill), 0, "a global skill is not project scope");
 		assert.ok(untrusted.includes("--no-skills"), untrusted.join(" "));
-		assert.ok(!untrusted.includes("--skill"), `an untrusted child starts without skills: ${untrusted.join(" ")}`);
+		assert.equal(skillArgCount(untrusted, probe), 1, "an untrusted child gets the project's skill files");
+		assert.equal(skillArgCount(untrusted, userSkill), 0);
+		assert.ok(!untrusted.includes("--approve"), "the selector grants no project trust");
 	});
 
 	void it("passes an interactive trust-project worktree child the source cwd's project skills", async () => {

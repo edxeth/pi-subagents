@@ -1,10 +1,14 @@
 import { getEffectiveAgentDefinitions, setAgentEnabled } from "../../agents/definitions.ts";
+import { trustedAgentProjectCwd } from "../../agents/project-agent-trust.ts";
 import { buildSections } from "./data.ts";
 import { firstLine } from "./render-helpers.ts";
 import type { OverlayContext, OverlayItem } from "./render-types.ts";
 
-export function buildAgentItems(_ctx: OverlayContext) {
-	return getEffectiveAgentDefinitions(process.cwd(), { includeDisabled: true }).map((d) => {
+export function buildAgentItems(ctx: OverlayContext) {
+	return getEffectiveAgentDefinitions(ctx.cwd, {
+		trustedProjectCwd: trustedAgentProjectCwd(ctx),
+		includeDisabled: true,
+	}).map((d) => {
 		const sections = buildSections(d, undefined);
 
 		if (d.body) {

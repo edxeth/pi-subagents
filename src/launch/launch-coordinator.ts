@@ -11,7 +11,7 @@ import {
 	type SubagentSessionMode,
 } from "../session/session-files.ts";
 import type { SubagentParamsInput, WorktreeFallback } from "../types.ts";
-import { buildAppendSystemInheritancePlan } from "./append-system.ts";
+import { buildAppendSystemPromptEnv } from "./append-system.ts";
 import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
 import { parseEnvString } from "./env.ts";
 import { buildPersistedSubagentLaunchMetadata } from "./launch-metadata.ts";
@@ -102,14 +102,15 @@ function applyChildSessionEnv(
 ) {
 	const envVars = getBaseSubagentEnvVars(prepared, params, resolveEffectiveSessionMode);
 
-	const appendSystemPlan = buildAppendSystemInheritancePlan({
-		inheritAppendSystem: launchMetadata.inheritAppendSystem === true,
-		systemPromptMode: launchMetadata.systemPromptMode,
-		systemPrompt: launchMetadata.systemPrompt,
-		boundarySystemPrompt: launchMetadata.boundarySystemPrompt ? CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT : undefined,
-	});
-
-	Object.assign(envVars, appendSystemPlan.env);
+	Object.assign(
+		envVars,
+		buildAppendSystemPromptEnv({
+			inheritAppendSystem: launchMetadata.inheritAppendSystem === true,
+			systemPromptMode: launchMetadata.systemPromptMode,
+			systemPrompt: launchMetadata.systemPrompt,
+			boundarySystemPrompt: launchMetadata.boundarySystemPrompt ? CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT : undefined,
+		}),
+	);
 	envVars.PI_SUBAGENT_AUTO_EXIT = prepared.agentDefs?.autoExit ? "1" : "";
 	envVars.PI_SUBAGENT_SESSION = prepared.subagentSessionFile;
 

@@ -1,12 +1,6 @@
 import { readFileSync } from "node:fs";
-import {
-	DefaultPackageManager,
-	DefaultResourceLoader,
-	SettingsManager,
-	type Skill,
-	stripFrontmatter,
-} from "@earendil-works/pi-coding-agent";
-import { getAgentConfigDir } from "../agents/definitions.ts";
+import { type Skill, stripFrontmatter } from "@earendil-works/pi-coding-agent";
+import { discoverPlanningSkills } from "./skill-discovery.ts";
 import {
 	PROJECT_SKILLS_SELECTOR,
 	parseSkillListEntries,
@@ -27,79 +21,6 @@ export interface SkillLaunchPlan {
 
 function splitSkillNames(entries: SkillListEntry[]) {
 	return entries.map((entry) => entry.name);
-}
-
-function includesBetterSkills(values: Array<string | undefined>) {
-	return values.some((value) => value?.includes("pi-better-skills"));
-}
-
-async function resolveExtensionSkillResources(
-	cwd: string,
-	agentDir: string,
-	settingsManager: SettingsManager,
-	extensionSpecs: string[] | undefined,
-) {
-	const packageManager = new DefaultPackageManager({
-		cwd,
-		agentDir,
-		settingsManager,
-	});
-
-	if (extensionSpecs === undefined) {
-		const resolved = await packageManager.resolve();
-
-		return {
-			additionalSkillPaths: [],
-			betterSkillsActive: resolved.extensions.some(
-				(extension) => extension.enabled && includesBetterSkills([extension.path, extension.metadata.source]),
-			),
-		};
-	}
-
-	if (extensionSpecs.length === 0) {
-		return { additionalSkillPaths: [], betterSkillsActive: false };
-	}
-
-	const resolved = await packageManager.resolveExtensionSources(extensionSpecs, {
-		temporary: true,
-	});
-
-	return {
-		additionalSkillPaths: resolved.skills.filter((skill) => skill.enabled).map((skill) => skill.path),
-		betterSkillsActive: resolved.extensions.some(
-			(extension) => extension.enabled && includesBetterSkills([extension.path, extension.metadata.source]),
-		),
-	};
-}
-
-async function discoverSkills(
-	cwd: string,
-	agentDir = getAgentConfigDir(),
-	extensionSpecs?: string[],
-	projectTrusted?: boolean,
-) {
-	const settingsManager = SettingsManager.create(
-		cwd,
-		agentDir,
-		projectTrusted === undefined ? undefined : { projectTrusted },
-	);
-
-	const extensionResources = await resolveExtensionSkillResources(cwd, agentDir, settingsManager, extensionSpecs);
-
-	const loader = new DefaultResourceLoader({
-		cwd,
-		agentDir,
-		settingsManager,
-		additionalSkillPaths: extensionResources.additionalSkillPaths,
-		noExtensions: true,
-	});
-
-	await loader.reload();
-
-	return {
-		skills: loader.getSkills().skills,
-		betterSkillsActive: extensionResources.betterSkillsActive,
-	};
 }
 
 function resolveSkillNames(names: string[], skills: Skill[]) {
@@ -138,16 +59,22 @@ function assertKnownSelectors(names: string[]) {
 function expandAllowlist(names: string[], skills: Skill[], projectSkills: Skill[]) {
 	if (!names.includes(PROJECT_SKILLS_SELECTOR)) return resolveSkillNames(names, skills);
 
-	const named = resolveSkillNames(
-		names.filter((name) => name !== PROJECT_SKILLS_SELECTOR),
-		skills,
-	);
+	const namedNames = names.filter((name) => name !== PROJECT_SKILLS_SELECTOR);
+	const trustedNames = new Set(skills.map((skill) => skill.name));
+
+	const named = resolveSkillNames(namedNames, [
+		...skills,
+		...projectSkills.filter((skill) => !trustedNames.has(skill.name)),
+	]);
 
 	const namedByName = new Map(named.map((skill) => [skill.name, skill]));
 	const expanded = new Map<string, Skill>();
 
 	for (const name of names) {
-		const entrySkills = name === PROJECT_SKILLS_SELECTOR ? projectSkills : pickSkillsByName([name], namedByName);
+		const entrySkills =
+			name === PROJECT_SKILLS_SELECTOR
+				? projectSkills.filter((skill) => !namedByName.has(skill.name))
+				: pickSkillsByName([name], namedByName);
 
 		for (const skill of entrySkills) if (!expanded.has(skill.name)) expanded.set(skill.name, skill);
 	}
@@ -226,25 +153,19 @@ function resolveInjectSkills(injectEntries: SkillListEntry[], availability: Skil
 	return resolveSkillNames(names, skills);
 }
 
-async function discoverProjectSkills(
-	trustedSkills: Skill[],
-	cwd: string,
-	agentDir: string | undefined,
-	extensionSpecs: string[] | undefined,
-	projectTrusted: boolean,
-) {
-	const skills = projectTrusted ? trustedSkills : (await discoverSkills(cwd, agentDir, extensionSpecs, false)).skills;
+async function discoverProjectDirectorySkills(cwd: string, agentDir: string | undefined) {
+	const discovered = await discoverPlanningSkills({ cwd, agentDir, extensionSpecs: [], project: "directories" });
 
-	return skills.filter((skill) => skill.sourceInfo.scope === "project");
+	return discovered.skills.filter((skill) => skill.sourceInfo.scope === "project");
 }
 
 export async function buildSkillLaunchPlan(
 	rawSkills: string | undefined,
 	rawInjectSkills: string | undefined,
 	cwd: string,
-	agentDir?: string,
-	extensionSpecs?: string[],
-	projectTrusted?: boolean,
+	agentDir: string | undefined,
+	extensionSpecs: string[] | undefined,
+	projectTrusted: boolean,
 ) {
 	const skillEntries = parseSkillListEntries(rawSkills);
 	const skillNames = splitSkillNames(skillEntries);
@@ -276,16 +197,16 @@ export async function buildSkillLaunchPlan(
 		} satisfies SkillLaunchPlan;
 	}
 
-	const discovered = await discoverSkills(cwd, agentDir, extensionSpecs);
-	let projectSkills: Skill[] = [];
+	const discovered = await discoverPlanningSkills({
+		cwd,
+		agentDir,
+		extensionSpecs,
+		project: projectTrusted ? "trusted" : "none",
+	});
 
-	if (skillNames.includes(PROJECT_SKILLS_SELECTOR)) {
-		if (projectTrusted === undefined) {
-			throw new Error(`Cannot expand ${PROJECT_SKILLS_SELECTOR} without the child's project trust.`);
-		}
-
-		projectSkills = await discoverProjectSkills(discovered.skills, cwd, agentDir, extensionSpecs, projectTrusted);
-	}
+	const projectSkills = skillNames.includes(PROJECT_SKILLS_SELECTOR)
+		? await discoverProjectDirectorySkills(cwd, agentDir)
+		: [];
 
 	const availability = resolveAvailability(skillEntries, discovered.skills, projectSkills);
 	const injectSkills = resolveInjectSkills(injectEntries, availability, discovered.skills);
@@ -323,7 +244,12 @@ export async function buildSourceSkillLaunchArgs(
 ) {
 	if (plan.availability.mode !== "all") return plan.launchArgs;
 
-	const discovered = await discoverSkills(source.cwd, source.agentDir, source.extensionSpecs, source.projectTrusted);
+	const discovered = await discoverPlanningSkills({
+		cwd: source.cwd,
+		agentDir: source.agentDir,
+		extensionSpecs: source.extensionSpecs,
+		project: source.projectTrusted ? "trusted" : "none",
+	});
 
 	return ["--no-skills", ...discovered.skills.flatMap((skill) => ["--skill", skill.filePath])];
 }

@@ -1,7 +1,8 @@
-import { DefaultPackageManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { type PackageSource, SettingsManager } from "@earendil-works/pi-coding-agent";
 import type { AgentDefaults } from "../agents/definitions.ts";
 import type { ResumeMode } from "../session/session-files.ts";
 import { parseCommandWords } from "./child-command.ts";
+import { createInstalledPackageLookup, type PackageScope, parsePackageEntry } from "./installed-packages.ts";
 
 interface NpmSource {
 	name: string;
@@ -58,21 +59,26 @@ export function resolveConfiguredExtensionSources(
 		projectTrusted,
 	});
 
-	const packageManager = new DefaultPackageManager({
-		cwd: options.cwd,
-		agentDir: options.agentDir,
-		settingsManager,
-	});
+	const installedPath = createInstalledPackageLookup(options.cwd, options.agentDir);
 
-	const configured = packageManager.listConfiguredPackages();
+	const configuredIn = (packages: PackageSource[] | undefined, scope: Exclude<PackageScope, "temporary">) =>
+		(packages ?? []).map((pkg) => {
+			const { source, filter } = parsePackageEntry(pkg);
+
+			return { source, scope, filtered: filter !== undefined, installedPath: installedPath(source, scope) };
+		});
+
+	const configured = [
+		...configuredIn(settingsManager.getGlobalSettings().packages, "user"),
+		...(projectTrusted ? configuredIn(settingsManager.getProjectSettings().packages, "project") : []),
+	];
+
 	const resolved: string[] = [];
 
 	for (const source of sources) {
 		const npmSource = parseNpmSource(source);
 
 		const matches = configured.filter((entry) => {
-			if (entry.scope === "project" && !projectTrusted) return false;
-
 			if (npmSource && !npmSource.version) {
 				return parseNpmSource(entry.source)?.name === npmSource.name;
 			}

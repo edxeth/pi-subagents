@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
+import { trustProjectForTest } from "../support/project-trust.ts";
 import { realpathSync, rmSync } from "node:fs";
 import { launchBackgroundSubagentWithRuntime } from "../../src/launch/background.ts";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -127,6 +128,7 @@ void describe("interactive launch parity", () => {
 				},
 				{
 					cwd,
+					isProjectTrusted: trustProjectForTest(cwd),
 					sessionManager: {
 						getSessionFile: () => parentSession,
 						getSessionId: () => "parent-session-id",
@@ -208,6 +210,7 @@ void describe("interactive launch parity", () => {
 			},
 			{
 				cwd,
+				isProjectTrusted: trustProjectForTest(cwd),
 				sessionManager: {
 					getSessionFile: () => parentSession,
 					getSessionId: () => "parent-session-id",
@@ -279,6 +282,7 @@ void describe("interactive launch parity", () => {
 			{ name: "mcp-probe-child", title: "MCP probe child", task: "Probe.", agent: "mcp-probe" },
 			{
 				cwd,
+				isProjectTrusted: trustProjectForTest(cwd),
 				sessionManager: {
 					getSessionFile: () => parentSession,
 					getSessionId: () => "parent-session-id",
@@ -345,6 +349,7 @@ void describe("interactive launch parity", () => {
 			},
 			{
 				cwd,
+				isProjectTrusted: trustProjectForTest(cwd),
 				sessionManager: {
 					getSessionFile: () => parentSession,
 					getSessionId: () => "parent-session-id",
@@ -389,7 +394,7 @@ void describe("interactive launch parity", () => {
 			agent: "blocking-child",
 		};
 
-		const agentDefs = loadAgentDefaultsForTest("blocking-child", undefined, cwd);
+		const agentDefs = loadAgentDefaultsForTest("blocking-child", undefined, cwd, cwd);
 		const effectiveParams = enforceAgentFrontmatterForTest(baseParams, agentDefs);
 		assert.equal(effectiveParams.async, false);
 		assert.equal(effectiveParams.blocking, true);
@@ -398,6 +403,7 @@ void describe("interactive launch parity", () => {
 			effectiveParams,
 			{
 				cwd,
+				isProjectTrusted: trustProjectForTest(cwd),
 				sessionManager: {
 					getSessionFile: () => parentSession,
 					getSessionId: () => "parent-session-id",
@@ -456,6 +462,7 @@ void describe("interactive launch parity", () => {
 			params,
 			{
 				cwd,
+				isProjectTrusted: trustProjectForTest(cwd),
 				sessionManager: {
 					getSessionFile: () => parentSession,
 					getSessionId: () => "parent-session-id",
@@ -521,6 +528,7 @@ void describe("interactive launch parity", () => {
 				params,
 				{
 					cwd,
+					isProjectTrusted: trustProjectForTest(cwd),
 					sessionManager: {
 						getSessionFile: () => parentSession,
 						getSessionId: () => "parent-session-id",
@@ -551,6 +559,8 @@ void describe("interactive launch parity", () => {
 		process.env.PI_CODING_AGENT_DIR = agentConfigDir;
 		mkdirSync(join(agentConfigDir, "agents"), { recursive: true });
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
+		writeFileSync(join(agentConfigDir, "SYSTEM.md"), "marker: global system");
+		writeFileSync(join(cwd, ".pi", "SYSTEM.md"), "marker: project system");
 		const skillDir = join(cwd, ".pi", "skills", "review");
 		mkdirSync(skillDir, { recursive: true });
 		const skillFile = join(skillDir, "SKILL.md");
@@ -573,6 +583,7 @@ void describe("interactive launch parity", () => {
 				"extensions: none",
 				"skills: review",
 				"inject-skills: review",
+				"trust-project: true",
 				"spawning: false",
 				"no-context-files: true",
 				"---",
@@ -588,7 +599,7 @@ void describe("interactive launch parity", () => {
 			agent: "capability-lifecycle",
 		};
 
-		const agentDefs = loadAgentDefaultsForTest("capability-lifecycle", undefined, cwd);
+		const agentDefs = loadAgentDefaultsForTest("capability-lifecycle", undefined, cwd, cwd);
 		const effectiveParams = enforceAgentFrontmatterForTest(baseParams, agentDefs);
 		assert.equal(effectiveParams.async, false);
 		assert.equal(effectiveParams.blocking, true);
@@ -598,6 +609,7 @@ void describe("interactive launch parity", () => {
 			effectiveParams,
 			{
 				cwd,
+				isProjectTrusted: trustProjectForTest(cwd),
 				parentModelRef: "parent/provider-model",
 				parentThinking: "medium",
 				sessionManager: {
@@ -664,6 +676,9 @@ void describe("interactive launch parity", () => {
 		const appendIndex = capsule.args.indexOf("--append-system-prompt");
 		assert.notEqual(appendIndex, -1);
 		assert.equal(capsule.args[appendIndex + 1], "");
+		const systemIndex = capsule.args.indexOf("--system-prompt");
+		assert.notEqual(systemIndex, -1);
+		assert.equal(capsule.args[systemIndex + 1], join(agentConfigDir, "SYSTEM.md"));
 		const noExtIndex = capsule.args.indexOf("--no-extensions");
 		assert.notEqual(noExtIndex, -1);
 		assert.equal(capsule.args[noExtIndex + 1], "-e");
@@ -713,6 +728,7 @@ void describe("interactive launch parity", () => {
 			),
 			{
 				cwd,
+				isProjectTrusted: trustProjectForTest(cwd),
 				parentModelRef: "parent/provider-model",
 				parentThinking: "medium",
 				sessionManager: {
@@ -751,6 +767,7 @@ void describe("interactive launch parity", () => {
 				{ name: "unsent-child", title: "Unsent child", task: "Never runs.", agent: "general" },
 				{
 					cwd,
+					isProjectTrusted: trustProjectForTest(cwd),
 					parentModelRef: "parent/provider-model",
 					parentThinking: "medium",
 					sessionManager: {
@@ -821,6 +838,7 @@ void describe("interactive launch parity", () => {
 			},
 			{
 				cwd,
+				isProjectTrusted: trustProjectForTest(cwd),
 				sessionManager: {
 					getSessionFile: () => parentSession,
 					getSessionId: () => "parent-session-id",

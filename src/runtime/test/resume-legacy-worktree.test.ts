@@ -73,7 +73,7 @@ async function resumeLogged(sessionFile: string, childLog: string) {
 		].join("\n"),
 	);
 
-	await resumeSubagentSession({ sessionFile, task: "Continue." }, createResumeRuntime());
+	await resumeSubagentSession({ trustedProjectCwd: null, sessionFile, task: "Continue." }, createResumeRuntime());
 
 	return readNonEmptyFileEventually(childLog, (text) => hasNonWhitespace(text) && text.includes("ARGV="));
 }

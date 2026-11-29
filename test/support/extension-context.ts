@@ -209,7 +209,7 @@ export function extensionContext(overrides: ExtensionContextOverrides = {}) {
 		model: overrides.model,
 		scopedModels: overrides.scopedModels ?? [],
 		isIdle: overrides.isIdle ?? (() => true),
-		isProjectTrusted: overrides.isProjectTrusted ?? (() => true),
+		isProjectTrusted: overrides.isProjectTrusted ?? (() => false),
 		get signal() {
 			return liveSignal ? liveSignal() : overrides.signal;
 		},

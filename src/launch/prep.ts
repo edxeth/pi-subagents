@@ -1,14 +1,13 @@
 import { existsSync, rmSync } from "node:fs";
-import { parseArgs } from "@earendil-works/pi-coding-agent";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AgentDefaults } from "../agents/definitions.ts";
-import { loadAgentDefaults as loadAgentDefaultsFromDefinitions } from "../agents/definitions.ts";
+import { getAgentConfigDir, loadAgentDefaults as loadAgentDefaultsFromDefinitions } from "../agents/definitions.ts";
+import { trustedAgentProjectCwd } from "../agents/project-agent-trust.ts";
 import { getArtifactStorageRoot } from "../artifact-storage.ts";
 import {
 	buildIdentityBlock,
-	type PersistedSubagentLaunchMetadata,
 	type StoredSubagentLaunchMetadata,
 	type ResumeMode,
 	type SubagentSessionMode,
@@ -25,8 +24,12 @@ import { parseSpawnEnv, resolveSpawnPolicy, type SpawnPolicyResult } from "../sp
 import type { RunningSubagent, SubagentParamsInput } from "../types.ts";
 import { assertStoredPolicyValid } from "../session/launch-metadata-reader.ts";
 import { buildAppendSystemInheritancePlan } from "./append-system.ts";
-import { parseCommandWords } from "./child-command.ts";
 import { buildChildLaunchPlan, type ModelRegistryLike } from "./child-launch-plan.ts";
+import {
+	getFlagsLaunchArgs,
+	getPersistedApprovalLaunchArgs,
+	persistedChildTrustsProject,
+} from "./child-project-trust.ts";
 import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
 import { parseEnvString } from "./env.ts";
 import { getLaunchEnvCollisions } from "./launch-overrides.ts";
@@ -38,7 +41,7 @@ import { inboxPathForSession, removeInbox } from "../session/inbox.ts";
 import { launchMessageRules, messageRuleEnv, parentIdentityEnv } from "../runtime/message-rules.ts";
 import { PI_SUBAGENT_REPLY_DEADLINE } from "../runtime/reply-deadline.ts";
 import { resolveSubagentNoSession, shouldPersistNoSessionForTimeoutWrapUp } from "./policy.ts";
-import { type ResolvedSubagentRuntimePaths, resolveSubagentCwd } from "./runtime-paths.ts";
+import { persistedUserAgentConfigDir, type ResolvedSubagentRuntimePaths, resolveSubagentCwd } from "./runtime-paths.ts";
 import {
 	buildSkillLaunchPlan,
 	buildSourceSkillLaunchArgs,
@@ -48,6 +51,13 @@ import {
 
 export { normalizeModelRef, resolveAvailableModelRef } from "./child-launch-plan.ts";
 
+export {
+	childTrustsProject,
+	getApprovalLaunchArgs,
+	getFlagsLaunchArgs,
+	getPersistedApprovalLaunchArgs,
+} from "./child-project-trust.ts";
+
 export interface SubagentLaunchContext {
 	sessionManager: {
 		getSessionFile(): string | null | undefined;
@@ -55,6 +65,7 @@ export interface SubagentLaunchContext {
 		getLeafId?(): string | null;
 	};
 	cwd: string;
+	isProjectTrusted?: () => boolean;
 	modelRegistry?: ModelRegistryLike;
 
 	launchToolCallId?: string;
@@ -84,8 +95,8 @@ export interface PreparedSubagentLaunch {
 	spawnPolicy?: SpawnPolicyResult;
 }
 
-function loadAgentDefaults(agentName: string, cwdHint: string | null | undefined, baseCwd: string) {
-	return loadAgentDefaultsFromDefinitions(agentName, cwdHint, baseCwd, resolveSubagentCwd);
+function loadAgentDefaults(agentName: string, cwdHint: string | null | undefined, ctx: SubagentLaunchContext) {
+	return loadAgentDefaultsFromDefinitions(agentName, cwdHint, ctx.cwd, resolveSubagentCwd, trustedAgentProjectCwd(ctx));
 }
 
 function resolvePreparedSpawnPolicy(params: SubagentParamsInput, agentDefs: AgentDefaults | null) {
@@ -110,7 +121,7 @@ export async function prepareSubagentLaunch(
 	ctx: SubagentLaunchContext,
 	mode: ResumeMode = "background",
 ) {
-	const agentDefs = params.agent ? loadAgentDefaults(params.agent, params.cwd, ctx.cwd) : null;
+	const agentDefs = params.agent ? loadAgentDefaults(params.agent, params.cwd, ctx) : null;
 	const spawnPolicy = resolvePreparedSpawnPolicy(params, agentDefs);
 	const agentAutoExit = agentDefs?.autoExit;
 
@@ -130,7 +141,6 @@ export async function prepareSubagentLaunch(
 		parentModelRef: ctx.parentModelRef,
 		parentThinking: ctx.parentThinking,
 		mode,
-		projectTrusted: childTrustsProject(agentDefs, mode),
 	});
 
 	const { effectiveModel, effectiveThinking, effectiveModelRef, runtimePaths, subagentSessionFile, sessionTitle } =
@@ -227,39 +237,6 @@ export function getExtensionLaunchArgs(
 	return args;
 }
 
-export function getFlagsLaunchArgs(flags: string | undefined) {
-	if (!flags?.trim()) return [];
-
-	return parseCommandWords(flags);
-}
-
-export function getApprovalLaunchArgs(
-	agentDefs: Pick<AgentDefaults, "trustProject"> | null | undefined,
-	mode: ResumeMode,
-) {
-	if (mode === "background") return ["--no-approve"];
-
-	return agentDefs?.trustProject === true ? ["--approve"] : ["--no-approve"];
-}
-
-export function childTrustsProject(
-	agentDefs: Pick<AgentDefaults, "trustProject" | "flags"> | null | undefined,
-	mode: ResumeMode,
-) {
-	const args = [...getApprovalLaunchArgs(agentDefs, mode), ...getFlagsLaunchArgs(agentDefs?.flags)];
-
-	return parseArgs(args).projectTrustOverride === true;
-}
-
-export function getPersistedApprovalLaunchArgs(
-	metadata: Pick<PersistedSubagentLaunchMetadata, "trustProject"> | undefined,
-	mode: ResumeMode,
-) {
-	if (mode === "background") return ["--no-approve"];
-
-	return metadata?.trustProject === true ? ["--approve"] : ["--no-approve"];
-}
-
 export function getPreparedExtensionLaunchArgs(prepared: PreparedSubagentLaunch, mandatoryExtensionPath: string) {
 	return getExtensionLaunchArgs(
 		prepared.effectiveExtensions,
@@ -285,6 +262,7 @@ export function getPreparedSessionLaunchArgs(
 
 export function getPersistedPromptLaunchArgs(metadata: StoredSubagentLaunchMetadata | undefined) {
 	return buildAppendSystemInheritancePlan({
+		agentDir: persistedUserAgentConfigDir(metadata) ?? getAgentConfigDir(),
 		inheritAppendSystem: metadata?.inheritAppendSystem === true,
 		systemPromptMode: metadata?.systemPromptMode,
 		systemPrompt: metadata?.systemPrompt,
@@ -315,14 +293,14 @@ export async function getPersistedSessionParityArgs(
 
 async function getPersistedSkillLaunchArgs(metadata: StoredSubagentLaunchMetadata, mode: ResumeMode) {
 	const sourceCwd = metadata.cwd ?? process.cwd();
-	const trustArgs = [...getPersistedApprovalLaunchArgs(metadata, mode), ...getFlagsLaunchArgs(metadata.flags)];
-	const projectTrusted = parseArgs(trustArgs).projectTrustOverride === true;
+	const agentDir = persistedUserAgentConfigDir(metadata) ?? getAgentConfigDir();
+	const projectTrusted = persistedChildTrustsProject(metadata, mode);
 
 	const plan = await buildSkillLaunchPlan(
 		metadata.skills,
 		undefined,
 		sourceCwd,
-		metadata.agentConfigDir,
+		agentDir,
 		metadata.extensions,
 		projectTrusted,
 	);
@@ -331,7 +309,7 @@ async function getPersistedSkillLaunchArgs(metadata: StoredSubagentLaunchMetadat
 
 	return buildSourceSkillLaunchArgs(plan, {
 		cwd: sourceCwd,
-		agentDir: metadata.agentConfigDir,
+		agentDir,
 		extensionSpecs: metadata.extensions,
 		projectTrusted,
 	});

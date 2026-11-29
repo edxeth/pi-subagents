@@ -1,5 +1,6 @@
 import { assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../../../test/support/index.ts";
 import { buildSkillLaunchPlanForTest, getPersistedSessionParityArgsForTest } from "../../../test/support/project.ts";
+import { buildSourceSkillLaunchArgs } from "../skills.ts";
 
 function writeSkill(skillsDir: string, name: string) {
 	const skillDir = join(skillsDir, name);
@@ -27,13 +28,29 @@ function fixture() {
 	};
 }
 
-function plan(
-	f: ReturnType<typeof fixture>,
-	skills: string,
-	inject?: string,
-	projectTrusted: boolean | undefined = true,
-) {
+function plan(f: ReturnType<typeof fixture>, skills: string, inject?: string, projectTrusted = false) {
 	return buildSkillLaunchPlanForTest(skills, inject, f.project, f.agentDir, undefined, projectTrusted);
+}
+
+function writeInertProjectSettings(f: ReturnType<typeof fixture>) {
+	const settingsSkill = writeSkill(join(f.project, "settings-skills"), "settings-skill");
+	const packageDir = join(f.project, "local-package");
+	const packageSkill = writeSkill(join(packageDir, "skills"), "package-skill");
+	writeFileSync(
+		join(packageDir, "package.json"),
+		JSON.stringify({ name: "local-package", pi: { skills: ["./skills"] } }),
+	);
+	mkdirSync(join(f.project, ".pi"), { recursive: true });
+	writeFileSync(
+		join(f.project, ".pi", "settings.json"),
+		JSON.stringify({
+			skills: ["../settings-skills"],
+			packages: ["../local-package"],
+			npmCommand: [join(f.project, "no-such-npm-command")],
+		}),
+	);
+
+	return { settingsSkill, packageSkill };
 }
 
 void describe("skills: @project selector", () => {
@@ -75,18 +92,93 @@ void describe("skills: @project selector", () => {
 		assert.deepEqual(result.launchArgs, ["--no-skills"]);
 	});
 
-	void it("expands to no project skill when the child does not trust the project, keeping named lookup", async () => {
+	void it("expands to the project's skill files without the child's project trust", async () => {
 		const f = fixture();
 		const review = f.projectPi("review");
-		f.projectAgents("lint");
+		const lint = f.projectAgents("lint");
 		const torpathy = f.global("torpathy");
 
-		assert.deepEqual((await plan(f, "@project", undefined, false)).launchArgs, ["--no-skills"]);
+		assert.deepEqual(new Set(skillPaths((await plan(f, "@project")).launchArgs)), new Set([review, lint]));
+		assert.deepEqual(skillPaths((await plan(f, "torpathy, review, @project")).launchArgs), [torpathy, review, lint]);
+	});
+
+	void it("plans for an untrusted child without the project's settings, so its skills and packages never apply", async () => {
+		const f = fixture();
+		const review = f.projectPi("review");
+		writeInertProjectSettings(f);
+
+		assert.deepEqual(skillPaths((await plan(f, "@project")).launchArgs), [review]);
+		await assert.rejects(() => plan(f, "settings-skill"), /Unknown skill: settings-skill/);
+		await assert.rejects(() => plan(f, "package-skill"), /Unknown skill: package-skill/);
+	});
+
+	void it("resolves a trusting child's named skills from the project's settings and installed packages, @project staying directory-only", async () => {
+		const f = fixture();
+		const review = f.projectPi("review");
+		const { settingsSkill, packageSkill } = writeInertProjectSettings(f);
+
+		assert.deepEqual(skillPaths((await plan(f, "settings-skill, package-skill", "settings-skill", true)).launchArgs), [
+			settingsSkill,
+			packageSkill,
+		]);
+		assert.deepEqual(skillPaths((await plan(f, "@project", undefined, true)).launchArgs), [review]);
+	});
+
+	void it("keeps a named global skill for an untrusted child although the project has a skill of the same name", async () => {
+		const f = fixture();
+		const globalReview = f.global("review");
+		f.projectPi("review");
+		const lint = f.projectAgents("lint");
+
+		const named = await plan(f, "review", "review");
+		assert.deepEqual(skillPaths(named.launchArgs), [globalReview]);
 		assert.deepEqual(
-			skillPaths((await plan(f, "torpathy, review, @project", undefined, false)).launchArgs),
-			[torpathy, review],
-			"named skills resolve as before; only the selector follows the child's trust",
+			named.injectSkills.map((skill) => skill.filePath),
+			[globalReview],
 		);
+		assert.deepEqual(
+			(await plan(f, "all", "review")).injectSkills.map((skill) => skill.filePath),
+			[globalReview],
+		);
+		assert.deepEqual(skillPaths((await plan(f, "@project, review")).launchArgs), [lint, globalReview]);
+	});
+
+	void it("resolves a named skill to the project's copy for a child that trusts the project, as that child loads it", async () => {
+		const f = fixture();
+		f.global("review");
+		const projectReview = f.projectPi("review");
+
+		const named = await plan(f, "review", "review", true);
+		assert.deepEqual(skillPaths(named.launchArgs), [projectReview]);
+		assert.deepEqual(
+			named.injectSkills.map((skill) => skill.filePath),
+			[projectReview],
+		);
+	});
+
+	void it("gives a skills: all worktree child the project's skills, settings and installed packages included, only under its trust", async () => {
+		const f = fixture();
+		const review = f.projectPi("review");
+		const torpathy = f.global("torpathy");
+		const projectSettingsSkills = writeInertProjectSettings(f);
+		const allPlan = await plan(f, "all");
+
+		const sourceArgsInFixture = async (projectTrusted: boolean) =>
+			skillPaths(
+				await buildSourceSkillLaunchArgs(allPlan, {
+					cwd: f.project,
+					agentDir: f.agentDir,
+					extensionSpecs: undefined,
+					projectTrusted,
+				}),
+			).filter((path) => path.startsWith(f.project) || path.startsWith(f.agentDir));
+
+		const { settingsSkill, packageSkill } = projectSettingsSkills;
+		assert.deepEqual(
+			new Set(await sourceArgsInFixture(true)),
+			new Set([review, torpathy, settingsSkill, packageSkill]),
+		);
+		assert.deepEqual(await sourceArgsInFixture(false), [torpathy]);
 	});
 
 	void it("sees a project skill added after an earlier launch", async () => {
@@ -136,7 +228,7 @@ void describe("skills: @project selector", () => {
 		await assert.rejects(() => plan(f, "none, @project"), /do not mix these forms/);
 	});
 
-	void it("expands the selector on resume under the trust of the resumed child", async () => {
+	void it("expands the selector on resume whatever the trust of the resumed child", async () => {
 		const f = fixture();
 		const review = f.projectPi("review");
 
@@ -152,22 +244,33 @@ void describe("skills: @project selector", () => {
 			});
 
 		assert.deepEqual(skillPaths(await resumeArgs("interactive", true)), [review]);
-		assert.deepEqual(skillPaths(await resumeArgs("interactive", false)), []);
+		assert.deepEqual(skillPaths(await resumeArgs("interactive", false)), [review]);
 		assert.deepEqual(
 			skillPaths(await resumeArgs("background", true)),
-			[],
-			"a background child never trusts the project",
+			[review],
+			"a background child, which never trusts the project, still gets the project's skills",
 		);
 		assert.ok((await resumeArgs("background", true)).includes("--no-skills"));
 	});
 
-	void it("refuses to expand the selector when the caller passes no project trust", async () => {
+	void it("resolves a named skill on resume by the trust of the resumed child", async () => {
 		const f = fixture();
-		f.projectPi("review");
+		const globalReview = f.global("review");
+		const projectReview = f.projectPi("review");
 
-		await assert.rejects(
-			() => buildSkillLaunchPlanForTest("@project", undefined, f.project, f.agentDir),
-			/without the child's project trust/,
-		);
+		const resumeArgs = (mode: "background" | "interactive", trustProject: boolean) =>
+			getPersistedSessionParityArgsForTest({
+				version: 1,
+				mode,
+				trustProject,
+				skills: "review",
+				denyTools: [],
+				agentConfigDir: f.agentDir,
+				cwd: f.project,
+			});
+
+		assert.deepEqual(skillPaths(await resumeArgs("interactive", true)), [projectReview]);
+		assert.deepEqual(skillPaths(await resumeArgs("interactive", false)), [globalReview]);
+		assert.deepEqual(skillPaths(await resumeArgs("background", true)), [globalReview]);
 	});
 });

@@ -32,13 +32,20 @@ export function liveThinkingLine(ref) {
 	return thinking === undefined ? "" : `thinking: ${thinking}\n`;
 }
 
-function normalizeLiveSettings(raw) {
+const OPERATOR_RESOURCE_SETTINGS = ["skills", "prompts", "extensions", "themes", "npmCommand"];
+
+function normalizeLiveSettings(raw, { dropOperatorResources = false } = {}) {
 	try {
 		const settings = JSON.parse(raw);
 
 		if (!isJsonObject(settings)) return raw;
 		delete settings.packages;
 		delete settings.theme;
+
+		if (dropOperatorResources) {
+			for (const key of OPERATOR_RESOURCE_SETTINGS) delete settings[key];
+		}
+
 		settings.quietStartup = false;
 
 		return JSON.stringify(settings, null, "\t");
@@ -47,7 +54,7 @@ function normalizeLiveSettings(raw) {
 	}
 }
 
-export function copyLiveConfig(sourceDir, configDir, names) {
+export function copyLiveConfig(sourceDir, configDir, names, settingsOptions = {}) {
 	try {
 		mkdirSync(configDir, { recursive: true, mode: PRIVATE_DIR_MODE });
 		chmodSync(configDir, PRIVATE_DIR_MODE);
@@ -59,7 +66,7 @@ export function copyLiveConfig(sourceDir, configDir, names) {
 			const target = join(configDir, name);
 
 			if (name === "settings.json") {
-				writeFileSync(target, normalizeLiveSettings(readFileSync(source, "utf8")));
+				writeFileSync(target, normalizeLiveSettings(readFileSync(source, "utf8"), settingsOptions));
 			} else {
 				copyFileSync(source, target);
 			}

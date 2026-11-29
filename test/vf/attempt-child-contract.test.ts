@@ -18,6 +18,7 @@ import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { subagentDoneExtension } from "../support/project.ts";
 import { gitRun as run, setupVerifiedRunFixture } from "../support/verified-runs.ts";
 import { isolateGitForSuite } from "../support/git-repository.ts";
+import { trustProjectForTest } from "../support/project-trust.ts";
 import { beforeAgentStartEvent } from "../tools/extension-events.ts";
 
 const RUN_TIMEOUT = 120_000;
@@ -118,6 +119,7 @@ function setupProject() {
 
 	const ctx: SubagentLaunchContext = {
 		cwd: repo,
+		isProjectTrusted: trustProjectForTest(repo),
 		sessionManager: {
 			getSessionFile: () => join(parent, "parent-session.jsonl"),
 			getSessionId: () => "parent-session",
@@ -133,7 +135,7 @@ void describe("verified fan-out attempts get the worktree child contract", () =>
 
 	void it("gives every attempt its worktree env, the repository root, and the source skills, and the attempt's child extension guards the parent", async () => {
 		const { repo, parent, fakePi, captureDir, probe, ctx } = setupProject();
-		const agentDefs = loadAgentDefaults("vf-worker", undefined, repo, resolveSubagentCwd);
+		const agentDefs = loadAgentDefaults("vf-worker", undefined, repo, resolveSubagentCwd, repo);
 		assert.ok(agentDefs, "the vf-worker agent loads");
 		process.env.PI_SUBAGENT_PI_COMMAND = fakePi;
 		process.env.PI_SUBAGENT_VF_MOCK_VERIFIER = JSON.stringify({ goodMarker: "VF-GOOD", midMarker: "VF-MID" });

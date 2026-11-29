@@ -1,5 +1,6 @@
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getEffectiveAgentDefinitions } from "../agents/definitions.ts";
+import { trustedAgentProjectCwd } from "../agents/project-agent-trust.ts";
 import { completedSubagentResults, runningSubagents } from "../runtime/state.ts";
 import { appendOrchestratorSessionState } from "../session/orchestrator-state.ts";
 import { type OverlayRuntime, SubagentsOverlayController, type SubagentsOverlayResult } from "./overlay/index.ts";
@@ -38,7 +39,8 @@ export function registerSubagentsView(pi: ExtensionAPI, runtime: OverlayRuntime)
 		if (
 			!runningSubagents.size &&
 			!completedSubagentResults.size &&
-			!getEffectiveAgentDefinitions(undefined, { includeDisabled: true }).length &&
+			!getEffectiveAgentDefinitions(ctx.cwd, { trustedProjectCwd: trustedAgentProjectCwd(ctx), includeDisabled: true })
+				.length &&
 			!runtime.orchestrator
 		) {
 			ctx.ui.notify("No subagents or definitions.", "info");

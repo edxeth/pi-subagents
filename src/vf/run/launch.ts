@@ -18,6 +18,7 @@ import {
 } from "../../runtime/spawn-width.ts";
 import { SPAWNING_TOOL_NAMES, SUBAGENT_MESSAGE_TOOL_NAME } from "../../tools/tool-names.ts";
 import type { RunningSubagent, SubagentParamsInput } from "../../types.ts";
+import { trustedAgentProjectCwd } from "../../agents/project-agent-trust.ts";
 import { resolveVerifiedFanOutLaunch } from "../criteria.ts";
 import { resolveVerifierModel, VerifierProfileError } from "../verifier-profile.ts";
 import { VerifierCriteriaError } from "../criteria.ts";
@@ -197,6 +198,8 @@ async function preflightVerifiedFanOut(
 	agentDefs: AgentDefaults,
 	ctx: SubagentLaunchContext,
 ) {
+	const trustedProjectCwd = trustedAgentProjectCwd(ctx);
+
 	try {
 		const fanout = resolveVerifiedFanOutLaunch(
 			{
@@ -205,9 +208,14 @@ async function preflightVerifiedFanOut(
 				llmAsVerifierCriteria: agentDefs.llmAsVerifierCriteria,
 			},
 			ctx.cwd,
+			trustedProjectCwd,
 		);
 
-		const verifier = resolveVerifierModel({ override: fanout.modelOverride ?? undefined, baseCwd: ctx.cwd });
+		const verifier = resolveVerifierModel({
+			override: fanout.modelOverride ?? undefined,
+			baseCwd: ctx.cwd,
+			trustedProjectCwd,
+		});
 
 		if (agentDefs.noSession) {
 			throw new VerifiedLaunchError(

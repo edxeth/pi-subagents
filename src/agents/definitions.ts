@@ -1,5 +1,5 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 import { normalizeVerifierModelRef } from "../vf/model-ref.ts";
 import { getAgentConfigDir } from "./config-dir.ts";
 import {
@@ -360,10 +360,50 @@ function parseVisibleTo(raw: string | undefined) {
 
 export type ResolveAgentCwd = (cwdHint: string | null, baseCwd: string) => string;
 
-export function getEffectiveAgentDefinitions(baseCwd = process.cwd(), options: { includeDisabled?: boolean } = {}) {
+function canonicalDir(path: string) {
+	try {
+		return realpathSync(path);
+	} catch {
+		return resolve(path);
+	}
+}
+
+export function trustedProjectAgentsDir(baseCwd: string, trustedProjectCwd: string | null, ...subdirs: string[]) {
+	if (trustedProjectCwd === null || canonicalDir(baseCwd) !== canonicalDir(trustedProjectCwd)) return null;
+
+	return join(baseCwd, ".pi", "agents", ...subdirs);
+}
+
+function isEnabledDefinitionFile(path: string) {
+	const frontmatter = readFileSync(path, "utf8").match(/^---\n([\s\S]*?)\n---/)?.[1];
+
+	return frontmatter !== undefined && frontmatter.match(/^enabled:[ \t]*(.+)$/m)?.[1].trim() !== "false";
+}
+
+function markdownEntries(dir: string) {
+	return existsSync(dir) ? readdirSync(dir).filter((entry) => entry.endsWith(".md")) : [];
+}
+
+// WARNING: presence only, before project trust is known: never validate (a partial catalog) and never read a project file.
+export function hasAgentDefinitionFiles(baseCwd: string) {
+	const globalDir = join(getAgentConfigDir(), "agents");
+
+	return (
+		markdownEntries(globalDir).some((entry) => isEnabledDefinitionFile(join(globalDir, entry))) ||
+		markdownEntries(join(baseCwd, ".pi", "agents")).length > 0
+	);
+}
+
+export interface AgentCatalogOptions {
+	trustedProjectCwd: string | null;
+	includeDisabled?: boolean;
+}
+
+export function getEffectiveAgentDefinitions(baseCwd: string, options: AgentCatalogOptions) {
 	const configDir = getAgentConfigDir();
 	const agents = new Map<string, ResolvedAgentDefinition>();
 	const knownNames = new Set<string>();
+	const projectDir = trustedProjectAgentsDir(baseCwd, options.trustedProjectCwd);
 
 	const dirs = [
 		{
@@ -371,11 +411,7 @@ export function getEffectiveAgentDefinitions(baseCwd = process.cwd(), options: {
 			source: "global" as const,
 			cwdBase: configDir,
 		},
-		{
-			path: join(baseCwd, ".pi", "agents"),
-			source: "project" as const,
-			cwdBase: baseCwd,
-		},
+		...(projectDir ? [{ path: projectDir, source: "project" as const, cwdBase: baseCwd }] : []),
 	];
 
 	for (const { path: dir, source, cwdBase } of dirs) {
@@ -422,8 +458,12 @@ export function loadAgentDefaults(
 	cwdHint: string | null | undefined,
 	baseCwd: string,
 	resolveAgentCwd: ResolveAgentCwd,
+	trustedProjectCwd: string | null,
 ) {
 	const resolvedBaseCwd = resolveAgentCwd(cwdHint ?? null, baseCwd);
 
-	return getEffectiveAgentDefinitions(resolvedBaseCwd).find((agent) => agent.name === agentName) ?? null;
+	return (
+		getEffectiveAgentDefinitions(resolvedBaseCwd, { trustedProjectCwd }).find((agent) => agent.name === agentName) ??
+		null
+	);
 }

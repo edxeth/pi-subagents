@@ -71,18 +71,27 @@ void describe("verifier profile resolution", () => {
 			global: "---\nmodel: deepseek/global-model\n---\n",
 		});
 
-		assert.equal(resolveVerifierProfile("default", roots.baseCwd).model, "proj-model");
+		assert.equal(resolveVerifierProfile("default", roots.baseCwd, roots.baseCwd).model, "proj-model");
+	});
+
+	void it("ignores the project profile when the parent does not trust the project", () => {
+		const roots = withProfileDirs({
+			project: "---\nmodel: deepseek/proj-model\n---\n",
+			global: "---\nmodel: deepseek/global-model\n---\n",
+		});
+
+		assert.equal(resolveVerifierProfile("default", roots.baseCwd, null).model, "global-model");
 	});
 
 	void it("resolves a profile that only exists globally", () => {
 		const roots = withProfileDirs({ global: "---\nmodel: deepseek/global-model\n---\n" });
-		assert.equal(resolveVerifierProfile("default", roots.baseCwd).model, "global-model");
+		assert.equal(resolveVerifierProfile("default", roots.baseCwd, roots.baseCwd).model, "global-model");
 	});
 
 	void it("fails closed for an unknown profile name with the searched paths", () => {
 		const roots = withProfileDirs({});
 		assert.throws(
-			() => resolveVerifierProfile("nope", roots.baseCwd),
+			() => resolveVerifierProfile("nope", roots.baseCwd, roots.baseCwd),
 			(error: Error) => {
 				assert.ok(error instanceof VerifierProfileError);
 				assert.match(error.message, /"nope" was not found/);
@@ -268,7 +277,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 	void it("omission with no default profile fails closed without file instructions", () => {
 		const roots = withProfileDirs({});
 		assert.throws(
-			() => resolveVerifierModel({ baseCwd: roots.baseCwd, env: EMPTY_ENV }),
+			() => resolveVerifierModel({ baseCwd: roots.baseCwd, trustedProjectCwd: roots.baseCwd, env: EMPTY_ENV }),
 			(error: Error) => {
 				assert.ok(error instanceof VerifierProfileError);
 				assert.match(error.message, /verifier model is not configured/);
@@ -278,14 +287,22 @@ void describe("verifier model selection (deterministic doors)", () => {
 			},
 		);
 		assert.throws(
-			() => resolveVerifierModel({ baseCwd: roots.baseCwd, env: { DEEPSEEK_API_KEY: "sk" } }),
+			() =>
+				resolveVerifierModel({
+					baseCwd: roots.baseCwd,
+					trustedProjectCwd: roots.baseCwd,
+					env: { DEEPSEEK_API_KEY: "sk" },
+				}),
 			/verifier model is not configured/,
 		);
 	});
 
 	void it("a malformed default profile propagates its real error, not 'not configured'", () => {
 		const roots = withProfileDirs({ project: "---\nthinking: low\n---\n" });
-		assert.throws(() => resolveVerifierModel({ baseCwd: roots.baseCwd, env: EMPTY_ENV }), /must set model/);
+		assert.throws(
+			() => resolveVerifierModel({ baseCwd: roots.baseCwd, trustedProjectCwd: roots.baseCwd, env: EMPTY_ENV }),
+			/must set model/,
+		);
 	});
 
 	void it("a profile env block is the complete door and beats shell exports", () => {
@@ -295,6 +312,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 
 		const resolved = resolveVerifierModel({
 			baseCwd: roots.baseCwd,
+			trustedProjectCwd: roots.baseCwd,
 			env: { OPENAI_BASE_URL: "https://shell.example/v1", OPENAI_API_KEY: "sk-shell", DEEPSEEK_API_KEY: "sk" },
 		});
 
@@ -306,24 +324,39 @@ void describe("verifier model selection (deterministic doors)", () => {
 			project: "---\nmodel: qwen3-32b\nenv: |\n  OPENAI_API_KEY=k\n---\n",
 		});
 
-		assert.throws(() => resolveVerifierModel({ baseCwd: keyOnly.baseCwd, env: EMPTY_ENV }), /without OPENAI_BASE_URL/);
+		assert.throws(
+			() => resolveVerifierModel({ baseCwd: keyOnly.baseCwd, trustedProjectCwd: keyOnly.baseCwd, env: EMPTY_ENV }),
+			/without OPENAI_BASE_URL/,
+		);
 
 		const both = withProfileDirs({
 			project: "---\nmodel: deepseek/m\nenv: |\n  OPENAI_BASE_URL=http://a/v1\n  DEEPSEEK_API_KEY=sk\n---\n",
 		});
 
-		assert.throws(() => resolveVerifierModel({ baseCwd: both.baseCwd, env: EMPTY_ENV }), /more than one backend door/);
+		assert.throws(
+			() => resolveVerifierModel({ baseCwd: both.baseCwd, trustedProjectCwd: both.baseCwd, env: EMPTY_ENV }),
+			/more than one backend door/,
+		);
 	});
 
 	void it("a profile model without a provider never guesses one from the id", () => {
 		const roots = withProfileDirs({ project: "---\nmodel: gemini-2.5-flash\n---\n" });
 		assert.throws(
-			() => resolveVerifierModel({ baseCwd: roots.baseCwd, env: { VERTEX_API_KEY: "vtx" } }),
+			() =>
+				resolveVerifierModel({
+					baseCwd: roots.baseCwd,
+					trustedProjectCwd: roots.baseCwd,
+					env: { VERTEX_API_KEY: "vtx" },
+				}),
 			/names the model without a provider/,
 		);
 		const named = withProfileDirs({ project: "---\nmodel: gemini/gemini-2.5-flash\n---\n" });
 		assert.deepEqual(
-			resolveVerifierModel({ baseCwd: named.baseCwd, env: { VERTEX_API_KEY: "vtx", DEEPSEEK_API_KEY: "sk" } }).env,
+			resolveVerifierModel({
+				baseCwd: named.baseCwd,
+				trustedProjectCwd: named.baseCwd,
+				env: { VERTEX_API_KEY: "vtx", DEEPSEEK_API_KEY: "sk" },
+			}).env,
 			{ VERTEX_API_KEY: "vtx" },
 		);
 	});
@@ -340,6 +373,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 		const resolved = resolveVerifierModel({
 			override: "deepseek/deepseek-v4-flash:high",
 			baseCwd: roots.baseCwd,
+			trustedProjectCwd: roots.baseCwd,
 			env: { OPENAI_BASE_URL: "https://unrelated.example/v1", OPENAI_API_KEY: "x" },
 		});
 
@@ -350,6 +384,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 			resolveVerifierModel({
 				override: "deepseek/deepseek-v4-flash",
 				baseCwd: roots.baseCwd,
+				trustedProjectCwd: roots.baseCwd,
 				env: { DEEPSEEK_API_KEY: "sk-mine" },
 			}).env,
 			{ OPENAI_BASE_URL: "https://api.deepseek.com", OPENAI_API_KEY: "sk-mine" },
@@ -371,6 +406,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 		const resolved = resolveVerifierModel({
 			override: "vllm/Qwen/Qwen3-32B:latest:low",
 			baseCwd: roots.baseCwd,
+			trustedProjectCwd: roots.baseCwd,
 			env: EMPTY_ENV,
 		});
 
@@ -388,6 +424,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 			resolveVerifierModel({
 				override: "deepseek/deepseek-v4-flash",
 				baseCwd: roots.baseCwd,
+				trustedProjectCwd: roots.baseCwd,
 				env: { DEEPSEEK_API_KEY: "sk-mine" },
 			}).env,
 			{ OPENAI_BASE_URL: "https://my-deepseek-proxy.example/v1", OPENAI_API_KEY: "sk-mine" },
@@ -401,6 +438,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 				resolveVerifierModel({
 					override: "deepseek/deepseek-v4-flash",
 					baseCwd: roots.baseCwd,
+					trustedProjectCwd: roots.baseCwd,
 					env: { OPENAI_BASE_URL: "https://unrelated.example/v1", OPENAI_API_KEY: "x" },
 				}),
 			(error: Error) => {
@@ -430,19 +468,49 @@ void describe("verifier model selection (deterministic doors)", () => {
 			},
 		});
 
-		assert.deepEqual(resolveVerifierModel({ override: "acme/model-a", baseCwd: roots.baseCwd, env: EMPTY_ENV }).env, {
-			OPENAI_BASE_URL: "https://a.example/v1",
-			OPENAI_API_KEY: "provider-key",
-		});
-		assert.deepEqual(resolveVerifierModel({ override: "acme/model-z", baseCwd: roots.baseCwd, env: EMPTY_ENV }).env, {
-			OPENAI_BASE_URL: "https://provider-default.example/v1",
-			OPENAI_API_KEY: "provider-key",
-		});
-		assert.deepEqual(resolveVerifierModel({ override: "opencode/free", baseCwd: roots.baseCwd, env: EMPTY_ENV }).env, {
-			OPENAI_BASE_URL: "https://free.example/v1",
-		});
+		assert.deepEqual(
+			resolveVerifierModel({
+				override: "acme/model-a",
+				baseCwd: roots.baseCwd,
+				trustedProjectCwd: roots.baseCwd,
+				env: EMPTY_ENV,
+			}).env,
+			{
+				OPENAI_BASE_URL: "https://a.example/v1",
+				OPENAI_API_KEY: "provider-key",
+			},
+		);
+		assert.deepEqual(
+			resolveVerifierModel({
+				override: "acme/model-z",
+				baseCwd: roots.baseCwd,
+				trustedProjectCwd: roots.baseCwd,
+				env: EMPTY_ENV,
+			}).env,
+			{
+				OPENAI_BASE_URL: "https://provider-default.example/v1",
+				OPENAI_API_KEY: "provider-key",
+			},
+		);
+		assert.deepEqual(
+			resolveVerifierModel({
+				override: "opencode/free",
+				baseCwd: roots.baseCwd,
+				trustedProjectCwd: roots.baseCwd,
+				env: EMPTY_ENV,
+			}).env,
+			{
+				OPENAI_BASE_URL: "https://free.example/v1",
+			},
+		);
 		assert.throws(
-			() => resolveVerifierModel({ override: "opencode/missing", baseCwd: roots.baseCwd, env: EMPTY_ENV }),
+			() =>
+				resolveVerifierModel({
+					override: "opencode/missing",
+					baseCwd: roots.baseCwd,
+					trustedProjectCwd: roots.baseCwd,
+					env: EMPTY_ENV,
+				}),
 			/no usable endpoint/,
 		);
 	});
@@ -453,12 +521,19 @@ void describe("verifier model selection (deterministic doors)", () => {
 			resolveVerifierModel({
 				override: "vllm/qwen-logprob",
 				baseCwd: roots.baseCwd,
+				trustedProjectCwd: roots.baseCwd,
 				env: { OPENAI_BASE_URL: "http://localhost:8000/v1" },
 			}).env,
 			{ OPENAI_BASE_URL: "http://localhost:8000/v1" },
 		);
 		assert.throws(
-			() => resolveVerifierModel({ override: "madeup/foo", baseCwd: roots.baseCwd, env: EMPTY_ENV }),
+			() =>
+				resolveVerifierModel({
+					override: "madeup/foo",
+					baseCwd: roots.baseCwd,
+					trustedProjectCwd: roots.baseCwd,
+					env: EMPTY_ENV,
+				}),
 			/no usable endpoint/,
 		);
 	});
@@ -470,7 +545,11 @@ void describe("verifier model selection (deterministic doors)", () => {
 		});
 
 		assert.deepEqual(
-			resolveVerifierModel({ baseCwd: roots.baseCwd, env: { OPENAI_BASE_URL: "http://generic/v1" } }).env,
+			resolveVerifierModel({
+				baseCwd: roots.baseCwd,
+				trustedProjectCwd: roots.baseCwd,
+				env: { OPENAI_BASE_URL: "http://generic/v1" },
+			}).env,
 			{ OPENAI_BASE_URL: "http://generic/v1" },
 		);
 	});
@@ -481,10 +560,18 @@ void describe("verifier model selection (deterministic doors)", () => {
 			auth: { acme: { key: "sk-authstore" } },
 		});
 
-		assert.deepEqual(resolveVerifierModel({ override: "acme/anything", baseCwd: roots.baseCwd, env: EMPTY_ENV }).env, {
-			OPENAI_BASE_URL: "https://acme/v1",
-			OPENAI_API_KEY: "sk-authstore",
-		});
+		assert.deepEqual(
+			resolveVerifierModel({
+				override: "acme/anything",
+				baseCwd: roots.baseCwd,
+				trustedProjectCwd: roots.baseCwd,
+				env: EMPTY_ENV,
+			}).env,
+			{
+				OPENAI_BASE_URL: "https://acme/v1",
+				OPENAI_API_KEY: "sk-authstore",
+			},
+		);
 	});
 
 	void it("skips malformed pi config entries instead of failing, and still finds the valid one", () => {
@@ -508,7 +595,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 		});
 
 		const resolve = (override: string) =>
-			resolveVerifierModel({ override, baseCwd: roots.baseCwd, env: EMPTY_ENV }).env;
+			resolveVerifierModel({ override, baseCwd: roots.baseCwd, trustedProjectCwd: roots.baseCwd, env: EMPTY_ENV }).env;
 
 		assert.deepEqual(resolve("acme/m"), { OPENAI_BASE_URL: "https://good/v1" });
 		assert.deepEqual(resolve("broken/x"), { OPENAI_BASE_URL: "https://broken-default/v1" });
@@ -522,6 +609,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 		const resolved = resolveVerifierModel({
 			override: "fast",
 			baseCwd: roots.baseCwd,
+			trustedProjectCwd: roots.baseCwd,
 			env: { DEEPSEEK_API_KEY: "sk" },
 		});
 

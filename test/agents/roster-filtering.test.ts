@@ -39,7 +39,7 @@ void describe("roster filtering", () => {
 		const dir = createTestDir();
 		writeAgents(dir);
 
-		const root = getAgentListEntries(dir, resolveSessionMode, {
+		const root = getAgentListEntries(dir, null, resolveSessionMode, {
 			callerAgent: null,
 			callerSpawnable: true,
 		});
@@ -49,7 +49,7 @@ void describe("roster filtering", () => {
 			["public", "root-only"],
 		);
 
-		const child = getAgentListEntries(dir, resolveSessionMode, {
+		const child = getAgentListEntries(dir, null, resolveSessionMode, {
 			callerAgent: "caller-agent",
 			callerSpawnable: ["public", "other-only", "root-only"],
 		});
@@ -67,7 +67,7 @@ void describe("roster filtering", () => {
 		const dir = createTestDir();
 		const agentsDir = writeAgents(dir);
 		const options = { callerAgent: "caller-agent", callerSpawnable: true as const };
-		const before = getAgentListEntries(dir, resolveSessionMode, options);
+		const before = getAgentListEntries(dir, null, resolveSessionMode, options);
 		const reminder = renderAgentListReminder(before);
 		assert.match(reminder, /spawning: scout, reviewer/);
 		assert.match(reminder, /spawn-depth: 2/);
@@ -78,7 +78,7 @@ void describe("roster filtering", () => {
 			join(agentsDir, "other-only.md"),
 			`---\nname: other-only\ndescription: Caller worker\nvisible-to: all\nspawning: scout, reviewer\nspawn-depth: 2\nspawn-width: 3\n---\n\nCaller body.`,
 		);
-		assert.notEqual(signature, getAgentListSignature(getAgentListEntries(dir, resolveSessionMode, options)));
+		assert.notEqual(signature, getAgentListSignature(getAgentListEntries(dir, null, resolveSessionMode, options)));
 	});
 
 	void it("emits a superseding no-agents reminder when filtering empties a roster", async () => {

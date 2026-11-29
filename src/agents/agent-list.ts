@@ -55,10 +55,11 @@ export type ResolveSubagentSessionMode = (agent: ResolvedAgentDefinition) => Sub
 
 export function getAgentListEntries(
 	baseCwd: string,
+	trustedProjectCwd: string | null,
 	resolveSessionMode: ResolveSubagentSessionMode,
 	options: AgentListOptions = { callerAgent: null, callerSpawnable: true },
 ) {
-	return getEffectiveAgentDefinitions(baseCwd)
+	return getEffectiveAgentDefinitions(baseCwd, { trustedProjectCwd })
 		.filter((agent) => agent.description?.trim())
 		.filter(
 			(agent) =>

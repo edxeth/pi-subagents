@@ -234,7 +234,7 @@ void describe("agent definitions and catalog", () => {
 		);
 		process.env.PI_CODING_AGENT_DIR = configDir;
 
-		const defs = loadAgentDefaultsForTest("tester", null, dir);
+		const defs = loadAgentDefaultsForTest("tester", null, dir, dir);
 		assert.equal(defs?.mode, "background");
 		assert.equal(defs?.cwdBase, configDir);
 	});
@@ -261,7 +261,7 @@ void describe("agent definitions and catalog", () => {
 		}
 
 		const descriptions = Object.fromEntries(
-			getEffectiveAgentDefinitionsForTest(dir).map((entry) => [entry.name, entry.description]),
+			getEffectiveAgentDefinitionsForTest(dir, dir).map((entry) => [entry.name, entry.description]),
 		);
 
 		assert.deepEqual(descriptions, {
@@ -293,7 +293,7 @@ void describe("agent definitions and catalog", () => {
 			`---\nname: local\ndescription: Project local\nmode: background\n---\n\nYou are local.`,
 		);
 
-		const defs = getEffectiveAgentDefinitionsForTest(dir);
+		const defs = getEffectiveAgentDefinitionsForTest(dir, dir);
 		assert.deepEqual(
 			defs.map((entry) => entry.name),
 			["local"],
@@ -328,7 +328,7 @@ void describe("agent definitions and catalog", () => {
 			`---\nname: zeta\ndescription: Project zeta\nmode: interactive\n---\n\nYou are project zeta.`,
 		);
 
-		const defs = getEffectiveAgentDefinitionsForTest(dir);
+		const defs = getEffectiveAgentDefinitionsForTest(dir, dir);
 		assert.deepEqual(
 			defs.map((entry) => entry.name),
 			["alpha", "middle", "zeta"],
@@ -375,7 +375,7 @@ void describe("agent definitions and catalog", () => {
 			`---\nname: lenient-enabled\nenabled: maybe\ndescription: Lenient enabled fallback\n---\n\nLenient body.`,
 		);
 
-		const defs = getEffectiveAgentDefinitionsForTest(dir);
+		const defs = getEffectiveAgentDefinitionsForTest(dir, dir);
 		assert.equal(defs.find((entry) => entry.name === "project-agent")?.description, "Project description");
 		assert.equal(defs.find((entry) => entry.name === "global-agent")?.description, "Use the global route");
 		assert.equal(
@@ -387,7 +387,7 @@ void describe("agent definitions and catalog", () => {
 			true,
 		);
 
-		const ambient = getAgentListEntriesForTest(dir);
+		const ambient = getAgentListEntriesForTest(dir, dir);
 		assert.deepEqual(
 			ambient.map((entry) => entry.name),
 			["description-only", "global-agent", "lenient-enabled", "project-agent"],
@@ -422,7 +422,7 @@ void describe("agent definitions and catalog", () => {
 		const defs = loadAgentDefaultsForTest("reviewer");
 		assert.equal(defs?.allowedModels, "openai-ws/gpt-5.5:low, nahcrof/glm-5.1:off");
 
-		const entries = getAgentListEntriesForTest(dir);
+		const entries = getAgentListEntriesForTest(dir, dir);
 		const reminder = renderAgentListReminderForTest(entries);
 		assert.match(reminder, /default_model: zai-messages\/glm-5\.1:high/);
 		assert.match(reminder, /models: zai-messages\/glm-5\.1:high \| openai-ws\/gpt-5\.5:low \| nahcrof\/glm-5\.1:off/);
@@ -434,7 +434,7 @@ void describe("agent definitions and catalog", () => {
 			join(agentsDir, "reviewer.md"),
 			`---\nname: reviewer\ndescription: Review changes\nmode: background\nmodel: zai-messages/glm-5.1:high\nallow-model-override: true\nallowed-models: anthropic-kiro/claude-opus-4-8-thinking:xhigh\n---\n\nReviewer body.`,
 		);
-		assert.notEqual(firstSignature, getAgentListSignatureForTest(getAgentListEntriesForTest(dir)));
+		assert.notEqual(firstSignature, getAgentListSignatureForTest(getAgentListEntriesForTest(dir, dir)));
 	});
 
 	void it("renders open model overrides when allow-model-override is true without allowed-models", () => {
@@ -449,7 +449,7 @@ void describe("agent definitions and catalog", () => {
 			`---\nname: debugger\ndescription: Diagnose failures\nmodel: openai-cpa/gpt-5.6-sol\nthinking: max\nallow-model-override: true\n---\n\nDebugger body.`,
 		);
 
-		const reminder = renderAgentListReminderForTest(getAgentListEntriesForTest(dir));
+		const reminder = renderAgentListReminderForTest(getAgentListEntriesForTest(dir, dir));
 		assert.match(reminder, /default_model: openai-cpa\/gpt-5\.6-sol:max/);
 		assert.match(reminder, /models: any model ref/);
 		assert.match(reminder, /`models: any model ref` accepts any available model/);
@@ -467,7 +467,7 @@ void describe("agent definitions and catalog", () => {
 			`---\nname: reviewer\ndescription: Review changes\nmode: background\nmodel: zai-messages/glm-5.1:high\nallow-model-override: false\nallowed-models: openai-ws/gpt-5.5:low\n---\n\nReviewer body.`,
 		);
 
-		const reminder = renderAgentListReminderForTest(getAgentListEntriesForTest(dir));
+		const reminder = renderAgentListReminderForTest(getAgentListEntriesForTest(dir, dir));
 		assert.doesNotMatch(reminder, /\n {2}models:/);
 		assert.match(reminder, /no `models:` line ignores model and thinking overrides/);
 	});
@@ -500,7 +500,7 @@ void describe("agent definitions and catalog", () => {
 			`---\nname: no-mode\ndescription: Agent with no mode field\n---\n\nBody.`,
 		);
 
-		const reminder = renderAgentListReminderForTest(getAgentListEntriesForTest(dir));
+		const reminder = renderAgentListReminderForTest(getAgentListEntriesForTest(dir, dir));
 
 		assert.equal(rosterField(reminder, "pairing", "completion"), "human_or_agent_must_finish");
 		assert.equal(rosterField(reminder, "no-mode", "completion"), "human_or_agent_must_finish");
@@ -522,7 +522,7 @@ void describe("agent definitions and catalog", () => {
 			`---\nname: coordinator\ndescription: Coordinate work\nspawning: true\n---\n\nCoordinator body.`,
 		);
 
-		const defs = getEffectiveAgentDefinitionsForTest(dir);
+		const defs = getEffectiveAgentDefinitionsForTest(dir, dir);
 		const worker = defs.find((entry) => entry.name === "worker");
 		const coordinator = defs.find((entry) => entry.name === "coordinator");
 		assert.equal(worker?.spawning, false);
@@ -547,8 +547,8 @@ void describe("agent definitions and catalog", () => {
 			`---\nname: reviewer\ndescription: Review changes for regressions\nmode: background\n---\n\nReviewer body.`,
 		);
 
-		const first = getAgentListEntriesForTest(dir);
-		const second = getAgentListEntriesForTest(dir);
+		const first = getAgentListEntriesForTest(dir, dir);
+		const second = getAgentListEntriesForTest(dir, dir);
 		assert.equal(getAgentListSignatureForTest(first), getAgentListSignatureForTest(second));
 
 		writeFileSync(
@@ -556,7 +556,7 @@ void describe("agent definitions and catalog", () => {
 			`---\nname: reviewer\ndescription: Review critical changes for regressions\nmode: background\n---\n\nReviewer body.`,
 		);
 
-		const changed = getAgentListEntriesForTest(dir);
+		const changed = getAgentListEntriesForTest(dir, dir);
 		assert.notEqual(getAgentListSignatureForTest(first), getAgentListSignatureForTest(changed));
 	});
 

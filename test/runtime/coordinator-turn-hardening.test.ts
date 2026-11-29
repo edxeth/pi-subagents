@@ -1,4 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
+import { trustProjectForTest } from "../support/project-trust.ts";
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import type { Model, TextContent } from "@earendil-works/pi-ai";
 import { type BeforeAgentStartEvent, SessionManager } from "@earendil-works/pi-coding-agent";
@@ -250,6 +251,7 @@ void describe("coordinator-turn launch hardening", () => {
 		const context = toolContext({
 			hasUI: true,
 			cwd: process.cwd(),
+			isProjectTrusted: trustProjectForTest(process.cwd()),
 			model: parentModel,
 			sessionManager: parentSessionManager(),
 		});
@@ -441,6 +443,7 @@ void describe("coordinator-turn launch hardening", () => {
 				toolContext({
 					hasUI: false,
 					cwd: repo,
+					isProjectTrusted: trustProjectForTest(repo),
 					sessionManager: parentSessionManager(join(parent, "parent-session.jsonl")),
 				}),
 			);

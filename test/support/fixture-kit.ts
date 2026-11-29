@@ -112,8 +112,13 @@ export function resolveSubagentCwdForTest(rawCwd: string | null, baseCwd = proce
 	return rawCwd.startsWith("/") ? rawCwd : join(baseCwd, rawCwd);
 }
 
-export function loadAgentDefaultsForTest(agentName: string, cwdHint?: string | null, baseCwd = process.cwd()) {
-	return loadAgentDefaultsFromDefinitions(agentName, cwdHint, baseCwd, resolveSubagentCwd);
+export function loadAgentDefaultsForTest(
+	agentName: string,
+	cwdHint?: string | null,
+	baseCwd = process.cwd(),
+	trustedProjectCwd: string | null = null,
+) {
+	return loadAgentDefaultsFromDefinitions(agentName, cwdHint, baseCwd, resolveSubagentCwd, trustedProjectCwd);
 }
 
 export function readSessionEntryObjects(sessionFile: string) {

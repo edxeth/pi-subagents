@@ -22,6 +22,7 @@ import {
 	writeStoredVerifiedRun,
 } from "../support/verified-runs.ts";
 import { isolateGitForSuite } from "../support/git-repository.ts";
+import { trustProjectForTest } from "../support/project-trust.ts";
 
 const RUN_TIMEOUT = 120_000;
 
@@ -121,6 +122,7 @@ function setupProject(frontmatter = "") {
 
 	const ctx: SubagentLaunchContext = {
 		cwd: repo,
+		isProjectTrusted: trustProjectForTest(repo),
 		sessionManager: {
 			getSessionFile: () => join(parent, "parent-session.jsonl"),
 			getSessionId: () => "parent-session",
@@ -165,7 +167,7 @@ void describe("verifier attempt sessions are not resumable", () => {
 
 	void it("refuses a standalone attempt from another project after its run folder is gone", async () => {
 		const { repo, fakePi, captureDir, ctx } = setupProject("session-mode: standalone\n");
-		const agentDefs = loadAgentDefaults("vf-worker", undefined, repo, resolveSubagentCwd);
+		const agentDefs = loadAgentDefaults("vf-worker", undefined, repo, resolveSubagentCwd, repo);
 		assert.ok(agentDefs, "the vf-worker agent loads");
 		useAttemptEnv(fakePi, captureDir);
 
@@ -188,7 +190,10 @@ void describe("verifier attempt sessions are not resumable", () => {
 
 		try {
 			await assert.rejects(
-				resumeSubagentSession({ sessionFile: spec.sessionFile, task: "continue" }, failFastResumeRuntime),
+				resumeSubagentSession(
+					{ trustedProjectCwd: null, sessionFile: spec.sessionFile, task: "continue" },
+					failFastResumeRuntime,
+				),
 				(error: Error) => {
 					assert.equal(error.message, attemptRefusal(spec.sessionFile, 2, runId));
 
@@ -205,7 +210,7 @@ void describe("verifier attempt sessions are not resumable", () => {
 
 	void it("refuses a live attempt of a real launch from a parent without the verifier env, and changes nothing", async () => {
 		const { repo, fakePi, captureDir, ctx } = setupProject();
-		const agentDefs = loadAgentDefaults("vf-worker", undefined, repo, resolveSubagentCwd);
+		const agentDefs = loadAgentDefaults("vf-worker", undefined, repo, resolveSubagentCwd, repo);
 		assert.ok(agentDefs, "the vf-worker agent loads");
 		useAttemptEnv(fakePi, captureDir);
 		process.env.TEST_DELAY_BEFORE_MS = ATTEMPT_WAIT_MS;
@@ -226,7 +231,10 @@ void describe("verifier attempt sessions are not resumable", () => {
 			const slotsBefore = getLiveSlotCount();
 
 			await assert.rejects(
-				resumeSubagentSession({ sessionFile: spec.sessionFile, task: "continue" }, failFastResumeRuntime),
+				resumeSubagentSession(
+					{ trustedProjectCwd: null, sessionFile: spec.sessionFile, task: "continue" },
+					failFastResumeRuntime,
+				),
 				(error: Error) => {
 					assert.equal(error.message, attemptRefusal(spec.sessionFile, 2, runId));
 
@@ -268,7 +276,10 @@ void describe("verifier attempt sessions are not resumable", () => {
 		const before = readFileSync(spec.sessionFile, "utf8");
 
 		await assert.rejects(
-			resumeSubagentSession({ sessionFile: spec.sessionFile, task: "continue" }, failFastResumeRuntime),
+			resumeSubagentSession(
+				{ trustedProjectCwd: null, sessionFile: spec.sessionFile, task: "continue" },
+				failFastResumeRuntime,
+			),
 			(error: Error) => {
 				assert.equal(error.message, attemptRefusal(spec.sessionFile, 2, runId));
 

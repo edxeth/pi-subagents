@@ -84,7 +84,10 @@ function breakHerdrCore(fixture: Fixture, command: "run" | "send") {
 }
 
 function resume(fixture: Fixture, running: RunningSubagent) {
-	return resumeSubagentSession({ sessionFile: running.sessionFile, task: "Continue." }, resumeRuntime(fixture));
+	return resumeSubagentSession(
+		{ trustedProjectCwd: null, sessionFile: running.sessionFile, task: "Continue." },
+		resumeRuntime(fixture),
+	);
 }
 
 async function assertFailedResumeLeft(running: RunningSubagent, expected: ProcessIdentity | null) {
@@ -224,7 +227,7 @@ void describe("resuming a worktree child whose start fails", () => {
 		process.env.PI_SUBAGENT_PI_COMMAND = fakePi;
 		await assert.rejects(
 			resumeSubagentSession(
-				{ sessionFile: running.sessionFile, task: "Continue.", model: "provider/model\u0000" },
+				{ trustedProjectCwd: null, sessionFile: running.sessionFile, task: "Continue.", model: "provider/model\u0000" },
 				resumeRuntime(fixture),
 			),
 			/null bytes/,

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseEnvString } from "../launch/env.ts";
-import { getAgentConfigDir } from "../agents/definitions.ts";
+import { getAgentConfigDir, trustedProjectAgentsDir } from "../agents/definitions.ts";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { isJsonObject, parseJson, readJsonObject, type JsonValue } from "../session/session-json.ts";
@@ -35,16 +35,11 @@ interface ResolvedVerifierModel {
 	env: Record<string, string>;
 }
 
-interface VerifierProfileDirs {
-	project: string;
-	global: string;
-}
-
-function getVerifierProfileDirs(baseCwd: string) {
+function getVerifierProfileDirs(baseCwd: string, trustedProjectCwd: string | null) {
 	return {
-		project: join(baseCwd, ".pi", "agents", "verifiers"),
+		project: trustedProjectAgentsDir(baseCwd, trustedProjectCwd, "verifiers"),
 		global: join(getAgentConfigDir(), "agents", "verifiers"),
-	} satisfies VerifierProfileDirs;
+	};
 }
 
 interface ParsedFrontmatter {
@@ -165,12 +160,12 @@ class VerifierProfileNotFoundError extends VerifierProfileError {
 	}
 }
 
-export function resolveVerifierProfile(name: string, baseCwd: string) {
-	const dirs = getVerifierProfileDirs(baseCwd);
+export function resolveVerifierProfile(name: string, baseCwd: string, trustedProjectCwd: string | null) {
+	const dirs = getVerifierProfileDirs(baseCwd, trustedProjectCwd);
 	const file = `${name}.md`;
-	const projectPath = join(dirs.project, file);
+	const projectPath = dirs.project === null ? null : join(dirs.project, file);
 
-	if (existsSync(projectPath)) {
+	if (projectPath !== null && existsSync(projectPath)) {
 		return parseVerifierProfileSource(name, readFileSync(projectPath, "utf8"), "project", projectPath);
 	}
 
@@ -181,7 +176,7 @@ export function resolveVerifierProfile(name: string, baseCwd: string) {
 	}
 
 	throw new VerifierProfileNotFoundError(
-		`Verifier profile "${name}" was not found. Looked for ${projectPath} and ${globalPath}. A verifier profile is a model+credentials file with model (required), thinking (optional), and env (optional).`,
+		`Verifier profile "${name}" was not found. Looked for ${[projectPath, globalPath].filter((path) => path !== null).join(" and ")}. A verifier profile is a model+credentials file with model (required), thinking (optional), and env (optional).`,
 	);
 }
 
@@ -365,6 +360,7 @@ function selectDoor(options: SelectDoorOptions) {
 export function resolveVerifierModel(options: {
 	override?: string | undefined;
 	baseCwd: string;
+	trustedProjectCwd: string | null;
 	env?: NodeJS.ProcessEnv;
 }) {
 	const override = options.override?.trim();
@@ -390,7 +386,7 @@ export function resolveVerifierModel(options: {
 	let profile: VerifierProfile;
 
 	try {
-		profile = resolveVerifierProfile(profileName, options.baseCwd);
+		profile = resolveVerifierProfile(profileName, options.baseCwd, options.trustedProjectCwd);
 	} catch (error) {
 		if (!override && error instanceof VerifierProfileNotFoundError) {
 			throw new VerifierProfileError("the verifier model is not configured for this agent — a user setup decision.");

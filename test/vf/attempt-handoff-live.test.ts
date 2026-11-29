@@ -596,7 +596,7 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 
 		try {
 			await assert.rejects(
-				resumeSubagentSession({ sessionFile, task: "continue" }, failFastResumeRuntime),
+				resumeSubagentSession({ trustedProjectCwd: null, sessionFile, task: "continue" }, failFastResumeRuntime),
 				(error: Error) => {
 					assert.match(error.message, /cannot be resumed/);
 					assert.match(error.message, /Start a new launch/);

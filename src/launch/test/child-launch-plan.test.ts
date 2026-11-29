@@ -1,6 +1,13 @@
 import { buildChildLaunchPlan } from "../child-launch-plan.ts";
 import { assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../../../test/support/index.ts";
 
+function writeReviewSkill(dir: string) {
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(join(dir, "SKILL.md"), "---\nname: review\ndescription: Review.\n---\n\n# Review");
+
+	return join(dir, "SKILL.md");
+}
+
 void describe("child launch plan", () => {
 	void it("resolves model, runtime paths, and child capability facts in one place", async () => {
 		const cwd = createTestDir();
@@ -232,6 +239,29 @@ void describe("child launch plan", () => {
 		});
 
 		assert.deepEqual(interactive.capability.extensions, [projectPackageRoot]);
+	});
+
+	void it("resolves a named skill by the launched child's project trust, flags included", async () => {
+		const cwd = createTestDir();
+		const agentDir = join(cwd, "agent-root");
+		const globalReview = writeReviewSkill(join(agentDir, "skills", "review"));
+		const projectReview = writeReviewSkill(join(cwd, ".pi", "skills", "review"));
+
+		const skillPath = async (mode: "background" | "interactive", trustProject: boolean, flags?: string) =>
+			(
+				await buildChildLaunchPlan({
+					params: { name: "reviewer", task: "review", title: "Review", agent: "reviewer" },
+					agentDefs: { skills: "review", trustProject, flags, env: `PI_CODING_AGENT_DIR=${agentDir}` },
+					parentCwd: cwd,
+					parentSessionDir: join(cwd, "parent-sessions"),
+					mode,
+				})
+			).capability.skillLaunchPlan.launchArgs.at(-1);
+
+		assert.equal(await skillPath("interactive", true), projectReview);
+		assert.equal(await skillPath("interactive", false), globalReview);
+		assert.equal(await skillPath("background", true), globalReview);
+		assert.equal(await skillPath("background", false, "--approve"), projectReview);
 	});
 
 	void it("honors final approval flags when resolving project packages", async () => {

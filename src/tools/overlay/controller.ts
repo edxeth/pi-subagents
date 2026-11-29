@@ -2,6 +2,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { type Component, Editor, type EditorTheme, Key, matchesKey } from "@earendil-works/pi-tui";
 import type { OrchestratorController } from "../../runtime/orchestrator-controller.ts";
 import { type ResumeServiceRuntime, resumeSubagentSession } from "../../runtime/resume-service.ts";
+import { trustedAgentProjectCwd } from "../../agents/project-agent-trust.ts";
 import { completedSubagentResults } from "../../runtime/state.ts";
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import { buildAgentItems } from "./agent-items.ts";
@@ -420,6 +421,7 @@ export class SubagentsOverlayController implements Component {
 		const overlayCtx: OverlayContext = {
 			ui: this.ctx.ui,
 			cwd: this.ctx.cwd,
+			isProjectTrusted: () => this.ctx.isProjectTrusted(),
 			sessionManager: this.ctx.sessionManager,
 		};
 
@@ -514,6 +516,7 @@ export class SubagentsOverlayController implements Component {
 			const running = await resumeSubagentSession(
 				{
 					sessionFile,
+					trustedProjectCwd: trustedAgentProjectCwd(this.ctx),
 					task: message,
 					name: item.name,
 					agent: item.agent,

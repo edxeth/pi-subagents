@@ -4,6 +4,7 @@ import { coordinateSubagentLaunch } from "../../src/launch/launch-coordinator.ts
 import type { SubagentLaunchContext } from "../../src/launch/prep.ts";
 import { repositoryKey } from "../../src/worktree/paths.ts";
 import { createCommittedRepository, gitOut } from "./git-repository.ts";
+import { trustProjectForTest } from "./project-trust.ts";
 import { assert, createTestDir, join, SESSION_HEADER, writeExecutable } from "./index.ts";
 
 export interface Fixture {
@@ -53,6 +54,7 @@ export function startFixture(repoKind: "committed" | "no-commits" | "none" = "co
 export function launchContext(cwd: string, parentSession: string | null) {
 	return {
 		cwd,
+		isProjectTrusted: trustProjectForTest(cwd),
 		sessionManager: {
 			getSessionFile: () => parentSession,
 			getSessionId: () => "parent-session-id",

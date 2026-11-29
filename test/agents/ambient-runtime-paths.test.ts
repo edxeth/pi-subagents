@@ -25,7 +25,6 @@ import {
 	resetSubagentStateForTest,
 	resolveEffectiveSessionModeForTest,
 	resolveSubagentBlockingForTest,
-	resolveSubagentConfigDir,
 	resolveSubagentRuntimePathsForTest,
 	seedSubagentSessionFileForTest,
 	shouldReapStableTerminalSummaryForTest,
@@ -197,35 +196,6 @@ void describe("ambient agents and runtime paths", () => {
 			"/tmp/custom-agent-root/roles/tester",
 		);
 		assert.equal(resolveSubagentCwdForTest("/tmp/already-absolute", "/tmp/base"), "/tmp/already-absolute");
-	});
-
-	void it("prefers a target project's .pi/agent dir for subagent config isolation", () => {
-		const dir = createTestDir();
-		const target = join(dir, "target");
-		const localAgentDir = join(target, ".pi", "agent");
-		mkdirSync(localAgentDir, { recursive: true });
-
-		assert.equal(resolveSubagentConfigDir("target", dir), localAgentDir);
-		assert.equal(resolveSubagentConfigDir("missing", dir), null);
-		assert.equal(resolveSubagentConfigDir(null, target), localAgentDir);
-	});
-
-	void it("stores child sessions under the child agent dir when cwd has its own .pi/agent", () => {
-		const dir = createTestDir();
-		const target = join(dir, "packages", "worker");
-		const localAgentDir = join(target, ".pi", "agent");
-		mkdirSync(localAgentDir, { recursive: true });
-
-		const parentSessionDir = join(dir, "parent-sessions");
-		const paths = resolveSubagentRuntimePathsForTest({ cwd: "packages/worker" }, null, dir, parentSessionDir);
-		assert.equal(paths.effectiveCwd, target);
-		assert.equal(paths.localAgentConfigDir, localAgentDir);
-		assert.equal(paths.effectiveAgentConfigDir, localAgentDir);
-		assert.equal(paths.targetCwdForSession, target);
-		assert.equal(
-			paths.sessionDir,
-			join(localAgentDir, "sessions", `--${target.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`),
-		);
 	});
 
 	void it("falls back to the global agent dir for child sessions when no local config exists", () => {

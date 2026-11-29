@@ -112,7 +112,10 @@ async function resumeAndCapture(dir: string, skills: string | undefined) {
 		if (skills) metadata.skills = skills;
 
 		await writeSubagentLaunchMetadataEntryForTest(sessionFile, metadata);
-		await resumeSubagentSession({ sessionFile, task: "Visibility env probe." }, createResumeRuntime());
+		await resumeSubagentSession(
+			{ trustedProjectCwd: null, sessionFile, task: "Visibility env probe." },
+			createResumeRuntime(),
+		);
 
 		return (await readNonEmptyFileEventually(envLog)).trim();
 	} finally {

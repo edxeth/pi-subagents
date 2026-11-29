@@ -62,8 +62,8 @@ void describe("agent launch configuration", () => {
 			"---\nname: untrusted\ntrust-project: false\n---\nReview things.",
 		);
 
-		assert.equal(loadAgentDefaultsForTest("trusted", undefined, dir)?.trustProject, true);
-		assert.equal(loadAgentDefaultsForTest("untrusted", undefined, dir)?.trustProject, false);
+		assert.equal(loadAgentDefaultsForTest("trusted", undefined, dir, dir)?.trustProject, true);
+		assert.equal(loadAgentDefaultsForTest("untrusted", undefined, dir, dir)?.trustProject, false);
 	});
 
 	void it("parses context-warn-threshold frontmatter", () => {
@@ -74,7 +74,7 @@ void describe("agent launch configuration", () => {
 			"---\nname: context-aware\ncontext-warn-threshold: 80%\n---\nWrap up before compaction.",
 		);
 
-		assert.equal(loadAgentDefaultsForTest("context-aware", undefined, dir)?.contextWarnThreshold, "80%");
+		assert.equal(loadAgentDefaultsForTest("context-aware", undefined, dir, dir)?.contextWarnThreshold, "80%");
 	});
 
 	void it("reports final child context usage by default and allows an agent definition to opt out", () => {
@@ -85,7 +85,7 @@ void describe("agent launch configuration", () => {
 			"---\nname: quiet-context\nreport-context-usage: false\n---\nReport without context metadata.",
 		);
 
-		const defs = loadAgentDefaultsForTest("quiet-context", undefined, dir);
+		const defs = loadAgentDefaultsForTest("quiet-context", undefined, dir, dir);
 		assert.equal(defs?.reportContextUsage, false);
 		assert.equal(resolveSubagentReportContextUsageForTest(defs), false);
 		assert.equal(resolveSubagentReportContextUsageForTest(null), true);
@@ -99,7 +99,7 @@ void describe("agent launch configuration", () => {
 			"---\nname: reviewer\nmodel: provider/default\nallow-model-override: true\n---\nReview things.",
 		);
 
-		const defs = loadAgentDefaultsForTest("reviewer", undefined, dir);
+		const defs = loadAgentDefaultsForTest("reviewer", undefined, dir, dir);
 		assert.equal(defs?.allowModelOverride, true);
 	});
 
@@ -321,7 +321,7 @@ void describe("agent launch configuration", () => {
 		assert.deepEqual((await buildSkillLaunchPlanForTest("none", undefined, dir)).launchArgs, ["--no-skills"]);
 	});
 
-	void it("resolves multiple skill names to explicit skill paths", async () => {
+	void it("resolves multiple skill names to explicit skill paths for a child that trusts the project", async () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const projectSkillDir = join(dir, ".pi", "skills", "pua");
@@ -337,7 +337,7 @@ void describe("agent launch configuration", () => {
 			"---\nname: torpathy\ndescription: Decide where fixes belong.\n---\n\n# Torpathy",
 		);
 
-		const plan = await buildSkillLaunchPlanForTest("pua, torpathy", "pua, torpathy", dir, configDir);
+		const plan = await buildSkillLaunchPlanForTest("pua, torpathy", "pua, torpathy", dir, configDir, undefined, true);
 
 		assert.deepEqual(plan.injectNames, ["pua", "torpathy"]);
 		assert.deepEqual(plan.launchArgs, [
@@ -406,13 +406,13 @@ void describe("agent launch configuration", () => {
 		);
 	});
 
-	void it("resolves project .agents skills by name", async () => {
+	void it("resolves project .agents skills by name for a child that trusts the project", async () => {
 		const dir = createTestDir();
 		const skillDir = join(dir, ".agents", "skills", "review");
 		mkdirSync(skillDir, { recursive: true });
 		writeFileSync(join(skillDir, "SKILL.md"), "---\nname: review\ndescription: Review changes.\n---\n\n# Review");
 
-		const plan = await buildSkillLaunchPlanForTest("review", undefined, dir);
+		const plan = await buildSkillLaunchPlanForTest("review", undefined, dir, undefined, undefined, true);
 
 		assert.deepEqual(plan.launchArgs, ["--no-skills", "--skill", join(skillDir, "SKILL.md")]);
 	});
@@ -424,7 +424,7 @@ void describe("agent launch configuration", () => {
 		writeFileSync(join(skillDir, "SKILL.md"), "---\nname: pua\ndescription: Debug stubborn failures.\n---\n\n# PUA");
 
 		await assert.rejects(
-			() => buildSkillLaunchPlanForTest("pua", "torpathy", dir),
+			() => buildSkillLaunchPlanForTest("pua", "torpathy", dir, undefined, undefined, true),
 			/Cannot inject unavailable skill: torpathy/,
 		);
 	});

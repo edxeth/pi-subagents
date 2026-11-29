@@ -87,12 +87,12 @@ export function resolveDenyToolsForTest(agentDefs: AgentDefaults | null) {
 	return resolveDenyTools(agentDefs);
 }
 
-export function getEffectiveAgentDefinitionsForTest(baseCwd = process.cwd()) {
-	return getEffectiveAgentDefinitions(baseCwd);
+export function getEffectiveAgentDefinitionsForTest(baseCwd = process.cwd(), trustedProjectCwd: string | null = null) {
+	return getEffectiveAgentDefinitions(baseCwd, { trustedProjectCwd });
 }
 
-export function getAgentListEntriesForTest(baseCwd = process.cwd()) {
-	return getAgentListEntries(baseCwd, (agentDefs) =>
+export function getAgentListEntriesForTest(baseCwd = process.cwd(), trustedProjectCwd: string | null = null) {
+	return getAgentListEntries(baseCwd, trustedProjectCwd, (agentDefs) =>
 		resolveTaskSessionMode(agentDefs, resolveSubagentNoSession, getNoSessionSeedMode),
 	);
 }

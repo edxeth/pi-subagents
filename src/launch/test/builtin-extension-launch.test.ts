@@ -1,4 +1,5 @@
 import type { AgentDefaults } from "../../agents/definitions.ts";
+import { trustProjectForTest } from "../../../test/support/project-trust.ts";
 import { buildBackgroundLaunchPlan } from "../background.ts";
 import { shouldApplyBuiltinToolPolicy } from "../builtin-extensions.ts";
 import { buildChildLaunchPlan, type ChildLaunchPlanOptions } from "../child-launch-plan.ts";
@@ -270,10 +271,15 @@ async function planBackgroundLaunch(frontmatter: string[]) {
 	);
 	const parentSession = join(cwd, "parent.jsonl");
 	writeFileSync(parentSession, `${JSON.stringify(SESSION_HEADER)}\n`);
+	process.env.PI_CODING_AGENT_DIR = join(cwd, "agent-config");
 
 	const backgroundPlan = await buildBackgroundLaunchPlan(
 		{ name: "probe-child", title: "Probe child", task: "Probe", agent: "probe" },
-		{ cwd, sessionManager: { getSessionFile: () => parentSession, getSessionId: () => "parent-session-id" } },
+		{
+			cwd,
+			isProjectTrusted: trustProjectForTest(cwd),
+			sessionManager: { getSessionFile: () => parentSession, getSessionId: () => "parent-session-id" },
+		},
 	);
 
 	return { cwd, backgroundPlan };

@@ -1,4 +1,5 @@
 import { coordinateSubagentLaunch } from "../launch-coordinator.ts";
+import { trustProjectForTest } from "../../../test/support/project-trust.ts";
 import { buildBackgroundLaunchPlan } from "../background.ts";
 import {
 	ASSISTANT_MSG,
@@ -36,6 +37,7 @@ void describe("launch coordinator", () => {
 			},
 			{
 				cwd,
+				isProjectTrusted: trustProjectForTest(cwd),
 				sessionManager: {
 					getSessionFile: () => parentSession,
 					getSessionId: () => "parent-session-id",
@@ -71,6 +73,7 @@ void describe("launch coordinator", () => {
 				{ name: "forked-worker", title: "Forked worker", task: "Do the work", agent: "worker" },
 				{
 					cwd,
+					isProjectTrusted: trustProjectForTest(cwd),
 					sessionManager: {
 						getSessionFile: () => parentSession,
 						getSessionId: () => "parent-session-id",
@@ -122,6 +125,7 @@ void describe("launch coordinator", () => {
 			},
 			{
 				cwd,
+				isProjectTrusted: trustProjectForTest(cwd),
 				sessionManager: {
 					getSessionFile: () => parentSession,
 					getSessionId: () => "parent-session-id",
@@ -190,6 +194,7 @@ void describe("launch coordinator", () => {
 			{ name: "agent-core-reviewer", title: "Agent core reviewer", task: "Review", agent: "reviewer" },
 			{
 				cwd,
+				isProjectTrusted: trustProjectForTest(cwd),
 				sessionManager: {
 					getSessionFile: () => parentSession,
 					getSessionId: () => "parent-session-id",
@@ -217,6 +222,7 @@ void describe("launch coordinator", () => {
 			{ name: "placed-scout", title: "Placed scout", task: "Scout", agent: "scout" },
 			{
 				cwd,
+				isProjectTrusted: trustProjectForTest(cwd),
 				sessionManager: {
 					getSessionFile: () => parentSession,
 					getSessionId: () => "parent-session-id",
@@ -246,6 +252,7 @@ void describe("launch coordinator", () => {
 			{ name: "outside-reviewer", title: "Outside reviewer", task: "Review", agent: "reviewer" },
 			{
 				cwd,
+				isProjectTrusted: trustProjectForTest(cwd),
 				sessionManager: {
 					getSessionFile: () => parentSession,
 					getSessionId: () => "parent-session-id",
@@ -285,6 +292,7 @@ void describe("launch coordinator", () => {
 			},
 			{
 				cwd,
+				isProjectTrusted: trustProjectForTest(cwd),
 				sessionManager: {
 					getSessionFile: () => parentSession,
 					getSessionId: () => "parent-session-id",
@@ -335,6 +343,7 @@ void describe("launch coordinator", () => {
 			},
 			{
 				cwd,
+				isProjectTrusted: trustProjectForTest(cwd),
 				sessionManager: {
 					getSessionFile: () => parentSession,
 					getSessionId: () => "parent-session-id",
