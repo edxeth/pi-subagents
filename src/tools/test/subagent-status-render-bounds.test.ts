@@ -4,7 +4,8 @@ import { stripAnsi } from "../../../test/tools/overlay-harness.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 import { RENDER_KEY_HINTS, rendererTheme } from "../../../test/support/theme.ts";
 import type { DisplayStep, StatusDetails, StatusDisplay } from "../subagent-status-display.ts";
-import { PREVIEW_LINES, renderStatusCall, renderStatusResult } from "../subagent-status-render.ts";
+import { PREVIEW_LINES } from "../subagent-status-paint.ts";
+import { renderStatusCall, renderStatusResult } from "../subagent-status-render.ts";
 
 const theme = rendererTheme();
 

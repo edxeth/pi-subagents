@@ -84,6 +84,11 @@ export function watchLogSize(logPath: string, watch: LogSizeWatch) {
 
 const CUT_MARK = "…";
 
+export interface LogEnd {
+	text: string;
+	cut: boolean;
+}
+
 export function readLogEnd(logPath: string, bytes: number, ended: boolean) {
 	let fd: number;
 
@@ -101,23 +106,28 @@ export function readLogEnd(logPath: string, bytes: number, ended: boolean) {
 		const buffer = Buffer.alloc(room);
 		const read = readSync(fd, buffer, 0, room, size - room);
 
-		return boundedTail(buffer.subarray(0, read), size - room > 0, bytes, ended);
+		return logEnd(buffer.subarray(0, read), size - room > 0, bytes, ended);
 	} finally {
 		closeSync(fd);
 	}
 }
 
 // WARNING: only a running job's last character can still be completed; an ended job's incomplete one is decoded.
-export function boundedTail(end: Buffer, earlierDropped: boolean, bytes: number, ended: boolean) {
+function logEnd(end: Buffer, earlierDropped: boolean, bytes: number, ended: boolean) {
 	const finished = ended ? end : end.subarray(0, end.length - unfinishedTail(end));
 	const start = earlierDropped ? charStartAtOrAfter(finished, 0) : 0;
 	const encoded = Buffer.from(finished.subarray(start).toString("utf8"));
 
-	if (!earlierDropped && start === 0 && encoded.length <= bytes) return encoded.toString("utf8");
+	if (!earlierDropped && start === 0 && encoded.length <= bytes)
+		return { text: encoded.toString("utf8"), cut: false } satisfies LogEnd;
 	const room = Math.max(0, bytes - Buffer.byteLength(CUT_MARK));
 	const kept = encoded.subarray(charStartAtOrAfter(encoded, Math.max(0, encoded.length - room)));
 
-	return `${CUT_MARK}${kept.toString("utf8")}`;
+	return { text: `${CUT_MARK}${kept.toString("utf8")}`, cut: true } satisfies LogEnd;
+}
+
+export function boundedTail(end: Buffer, earlierDropped: boolean, bytes: number, ended: boolean) {
+	return logEnd(end, earlierDropped, bytes, ended).text;
 }
 
 interface LogTail {

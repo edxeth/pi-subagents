@@ -1,4 +1,4 @@
-import type { ChildJob, ChildStateSnapshot } from "../session/child-state-sidecar.ts";
+import type { ChildJob, ChildStateRead, ChildStateSnapshot } from "../session/child-state-sidecar.ts";
 import type { DisplayJob, DisplayState } from "../tools/subagent-status-display.ts";
 import { escapeControl } from "./document-pages.ts";
 import { formatElapsed } from "./elapsed-format.ts";
@@ -64,9 +64,13 @@ export function jobState(job: ChildJob) {
 
 const ICONS: Record<DisplayState, string> = { running: "⏵", ok: "✓", error: "✗", none: "·" };
 
+const CUT_LINE = "… (earlier output cut)";
+
 function outputLines(job: ChildJob) {
 	if (job.state !== "running" || job.output === undefined) return undefined;
 	const lines = job.output.replace(/\n$/, "").split("\n").map(escapeControl);
+
+	if (job.outputCut && lines.length > 1) lines[0] = CUT_LINE;
 
 	return lines.length === 1 && lines[0] === "" ? undefined : lines;
 }
@@ -88,6 +92,18 @@ export function jobSummaryLines(state: ChildStateSnapshot, now: number, current:
 				(outputLines(job) ?? []).slice(-SUMMARY_OUTPUT_LINES).map((line) => `  | ${line}`),
 			),
 		),
+	];
+}
+
+export function jobSearchHint(who: string, read: ChildStateRead, search: string | undefined) {
+	const jobs = read.kind === "ok" ? read.state.jobs : undefined;
+	const job = jobs?.find((candidate) => candidate.state === "running") ?? jobs?.[0];
+
+	if (search === undefined || !jobs || !job) return [];
+	const call = `subagent_status({ who: ${JSON.stringify(who)}, open: ${JSON.stringify(job.id)}, search: ${JSON.stringify(search)} })`;
+
+	return [
+		`this searched its session only, not the logs of its background jobs (${jobs.map((one) => one.id).join(", ")}); to search a job's log: ${call}`,
 	];
 }
 

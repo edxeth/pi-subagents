@@ -191,6 +191,29 @@ void describe("subagent_status: opening a child's background job (jobs in subage
 		assert.equal(display.output?.tail, true);
 		assert.equal(display.output?.lines.at(-1), "NEEDLE done");
 		assert.equal(display.output?.lines.length, 400);
-		assert.equal(display.output?.more, "the log has earlier lines: open it in pages for all of them");
+		assert.equal(
+			display.output?.more,
+			'the log has earlier lines: open it in pages, or search it: subagent_status({ who: "a1b2", open: "j-3f2a", search: "<pattern>" })',
+		);
+	});
+
+	void it("points a step search, the summary and a cut job page at the exact call that searches a job's log (live status finding 1)", async () => {
+		const { call } = setup();
+		const searchCall = 'subagent_status({ who: "a1b2", open: "j-3f2a", search: "NEEDLE" })';
+		const formCall = 'subagent_status({ who: "a1b2", open: "j-3f2a", search: "<pattern>" })';
+
+		const stepSearch = await call({ who: "a1b2", search: "NEEDLE" });
+		assert.ok(stepSearch.text.includes(searchCall), stepSearch.text);
+		assert.ok(
+			stepSearch.display?.kind === "steps" && stepSearch.display.notes.some((line) => line.includes(searchCall)),
+			"the TUI shows the hint too",
+		);
+
+		const summary = await call({ who: "a1b2" });
+		assert.match(summary.text, /^Next: .*/m);
+		assert.ok(/^Next: .*/m.exec(summary.text)?.[0].includes(formCall), summary.text);
+
+		const page = await call({ who: "a1b2", open: "j-3f2a" });
+		assert.ok(page.text.includes(formCall), page.text);
 	});
 });

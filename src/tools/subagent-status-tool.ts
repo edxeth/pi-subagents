@@ -26,7 +26,7 @@ const StatusSchema = Type.Object({
 	search: Type.Optional(
 		Type.String({
 			description:
-				'With who: a JavaScript regular expression; "(?i)" first for any case. Alone or with steps it lists the matching steps (abandoned branches included); with open it shows the matching lines.',
+				'With who: a JavaScript regular expression; "(?i)" first for any case. Alone or with steps it lists the matching steps of its session (abandoned branches included), never the log of a job; with open (a step or a job) it shows the matching lines.',
 		}),
 	),
 	context: Type.Optional(

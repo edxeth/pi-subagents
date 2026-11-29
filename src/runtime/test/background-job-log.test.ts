@@ -6,6 +6,7 @@ import {
 	LOG_SIZE_LIMIT_BYTES,
 	LOG_SIZE_POLL_MS,
 	openNewLog,
+	readLogEnd,
 	readLogTail,
 	watchLogSize,
 } from "../background-job-log.ts";
@@ -96,6 +97,17 @@ void describe("background job log", () => {
 		t.mock.timers.tick(LOG_SIZE_POLL_MS * 3);
 		stop();
 		assert.deepEqual(cuts, []);
+	});
+
+	void it("readLogEnd says whether earlier text was dropped, also for a short log that starts with the cut mark (live status finding 6)", () => {
+		const dir = createTestDir();
+		const long = join(dir, "long.log");
+		const short = join(dir, "short.log");
+		writeFileSync(long, "line of output\n".repeat(400));
+		writeFileSync(short, "… a log that starts with an ellipsis\n");
+
+		assert.equal(readLogEnd(long, 2048, false)?.cut, true);
+		assert.deepEqual(readLogEnd(short, 2048, false), { text: "… a log that starts with an ellipsis\n", cut: false });
 	});
 
 	void it("readLogTail returns the last lines and whether the log has more before them", () => {

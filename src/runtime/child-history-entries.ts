@@ -129,7 +129,11 @@ export function entryLine(scope: HistoryScope, entry: HistoryEntry) {
 	const depth = entry.number.split(".").length - 1;
 	const abandoned = isAbandoned(scope, entry) ? " · abandoned" : "";
 
-	return `${"  ".repeat(depth)}${entry.number} ${clock(entry.at)} ${entrySummary(entry, scope.running)} · ${availability(entry, scope.running).join(", ")}${abandoned}${editMark(scope, entry)}`;
+	const summary = entrySummary(entry, scope.running);
+	const states = availability(entry, scope.running).join(", ");
+	const shown = summary.endsWith(`→ ${states}`) ? "" : ` · ${states}`;
+
+	return `${"  ".repeat(depth)}${entry.number} ${clock(entry.at)} ${summary}${shown}${abandoned}${editMark(scope, entry)}`;
 }
 
 interface CachedDocument {

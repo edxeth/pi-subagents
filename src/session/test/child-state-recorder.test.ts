@@ -195,6 +195,26 @@ void describe("child state file for observation", () => {
 		assert.equal(state.lastActivityAt, T0 + 2000);
 	});
 
+	void it("does not count the calls a pi-subagents tool runs itself, at the top level or inside a script (live status finding 2)", (t) => {
+		t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: T0 });
+		const sessionFile = childSessionFile();
+		const recorder = install(sessionFile);
+		const ctx = extensionContext();
+
+		recorder.emit(sessionStart(), ctx);
+		recorder.emit(toolStart("call-1", "background_command", { action: "start", command: "npm test" }), ctx);
+		recorder.emit(toolStart("call-1/1", "bash", { command: "npm test" }, "call-1"), ctx);
+		recorder.emit(toolStart("call-2", "codemode", { code: "await tools.background_command({})" }), ctx);
+		recorder.emit(toolStart("call-2/1", "background_command", { action: "start", command: "ls" }, "call-2"), ctx);
+		recorder.emit(toolStart("call-2/1/1", "bash", { command: "ls" }, "call-2/1"), ctx);
+		recorder.emit(toolStart("call-2/2", "read", { path: "x" }, "call-2"), ctx);
+		t.mock.timers.tick(PAST_THE_WRITE_INTERVAL_MS);
+		const state = readState(sessionFile);
+
+		assert.equal(state.toolCalls, 4, "background_command, codemode, and the script's background_command and read");
+		assert.equal(state.nestedToolCalls, 2, "the script's two calls");
+	});
+
 	void it("keeps a running call's raw arguments up to 2 KB, cut with a marker beyond (plan 3.6)", (t) => {
 		t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: T0 });
 		const sessionFile = childSessionFile();

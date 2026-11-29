@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { readLogEnd } from "../runtime/background-job-log.ts";
+import { type LogEnd, readLogEnd } from "../runtime/background-job-log.ts";
 import { type BackgroundJob, listJobs, subscribeJobOutput, subscribeJobs } from "../runtime/background-jobs.ts";
+import { BACKGROUND_COMMAND_TOOL_NAME, PI_SUBAGENTS_TOOL_NAMES } from "../tools/tool-names.ts";
 import { createCallStreakCounter } from "./child-call-streak.ts";
 import {
 	type ChildJob,
@@ -28,6 +29,8 @@ const CUT_MARK = "…";
 
 const FINISHED_JOBS = 5;
 
+const OWN_TOOL_NAMES: ReadonlySet<string> = new Set([...PI_SUBAGENTS_TOOL_NAMES, BACKGROUND_COMMAND_TOOL_NAME]);
+
 export interface ChildJobSource {
 	list: () => BackgroundJob[];
 	subscribe: (listener: () => void) => () => void;
@@ -48,7 +51,7 @@ const SESSION_JOBS: ChildJobSource = {
 
 interface JobOutputRead {
 	key: string;
-	output: string | undefined;
+	output: LogEnd | undefined;
 }
 
 function readJobLogEnd(job: BackgroundJob) {
@@ -69,8 +72,8 @@ function createJobRecorder(source: ChildJobSource) {
 		const known = outputs.get(job.id);
 
 		if (known?.key === key) return known.output;
-		const text = readJobLogEnd(job);
-		const output = text === undefined || text === "" ? undefined : text;
+		const end = readJobLogEnd(job);
+		const output = end === undefined || end.text === "" ? undefined : end;
 		outputs.set(job.id, { key, output });
 
 		return output;
@@ -99,7 +102,9 @@ function createJobRecorder(source: ChildJobSource) {
 
 		if (job.error !== undefined) recorded.error = job.error;
 
-		if (output !== undefined) recorded.output = output;
+		if (output !== undefined) recorded.output = output.text;
+
+		if (output?.cut) recorded.outputCut = true;
 
 		if (job.outputAt !== undefined) recorded.outputAt = job.outputAt;
 
@@ -240,6 +245,7 @@ export function installChildStateRecorder(
 	let snapshot = initialSnapshot(Date.now());
 	let streaks = createCallStreakCounter();
 	const running = new Map<string, ChildRunningTool>();
+	const toolRunCalls = new Set<string>();
 	let inRun = false;
 	let lastWriteAt = Number.NEGATIVE_INFINITY;
 	let pendingWrite: ReturnType<typeof setTimeout> | undefined;
@@ -317,6 +323,7 @@ export function installChildStateRecorder(
 		clearTimeout(pendingWrite);
 		pendingWrite = undefined;
 		running.clear();
+		toolRunCalls.clear();
 		inRun = false;
 		snapshot = initialSnapshot(Date.now());
 		streaks = createCallStreakCounter();
@@ -348,6 +355,7 @@ export function installChildStateRecorder(
 
 	pi.on("agent_start", () => {
 		inRun = true;
+		toolRunCalls.clear();
 		touch("waiting-model", false);
 	});
 
@@ -392,14 +400,20 @@ export function installChildStateRecorder(
 			startedAt: Date.now(),
 		};
 
+		const ranByTool = event.parentToolCallId !== undefined && toolRunCalls.has(event.parentToolCallId);
+
+		if (ranByTool || OWN_TOOL_NAMES.has(event.toolName)) toolRunCalls.add(event.toolCallId);
+
 		if (event.parentToolCallId !== undefined) {
 			tool.parentId = event.parentToolCallId;
-			snapshot.nestedToolCalls += 1;
+
+			if (!ranByTool) snapshot.nestedToolCalls += 1;
 		}
 
 		streaks.started(event.toolCallId, event.args, event.parentToolCallId);
 		running.set(event.toolCallId, tool);
-		snapshot.toolCalls += 1;
+
+		if (!ranByTool) snapshot.toolCalls += 1;
 		touch("tools");
 	});
 

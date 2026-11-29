@@ -3,8 +3,10 @@ import { stripAnsi } from "../../../test/tools/overlay-harness.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 import { RENDER_KEY_HINTS, rendererTheme } from "../../../test/support/theme.ts";
 import type { DisplayJob, StatusDetails, StatusDisplay } from "../subagent-status-display.ts";
-import { PREVIEW_LINES, renderStatusCall, renderStatusResult } from "../subagent-status-render.ts";
+import { PREVIEW_LINES } from "../subagent-status-paint.ts";
+import { renderStatusCall, renderStatusResult } from "../subagent-status-render.ts";
 import type { StatusParams } from "../subagent-status-request.ts";
+import { displayCallFromText } from "../subagent-status-display-build.ts";
 
 const theme = rendererTheme();
 
@@ -110,19 +112,52 @@ void describe("subagent_status user view: background jobs", () => {
 		}
 	});
 
-	void it("previews the last 10 lines of a running job's output and shows all of it after Ctrl+O", () => {
+	void it("previews the last lines of a running job's output within the block's rows and shows all of it after Ctrl+O", () => {
 		const collapsed = render(summary([runningJob])).lines;
+		const shown = collapsed.filter((line) => /compiling \d+$/.test(line)).length;
 
 		assert.ok(
-			collapsed.some((line) => /\.\.\. \(4 earlier lines, ctrl\+o to expand\)/.test(line)),
+			collapsed.some((line) => /ctrl\+o to expand/.test(line)),
 			collapsed.join("\n"),
 		);
-		assert.equal(collapsed.filter((line) => /compiling \d+$/.test(line)).length, PREVIEW_LINES);
+		assert.ok(shown >= 1 && shown < output.length, collapsed.join("\n"));
 		assert.ok(collapsed.some((line) => line.endsWith("compiling 14")));
-		assert.ok(!collapsed.some((line) => line.endsWith("compiling 4")));
+		assert.ok(!collapsed.some((line) => line.endsWith("compiling 1")));
 
 		const expanded = render(summary([runningJob]), true).lines;
 		assert.equal(expanded.filter((line) => /compiling \d+$/.test(line)).length, output.length);
+	});
+
+	void it("bounds the whole collapsed summary to the preview rows with one expand hint, and draws no row for empty arguments (live status finding 5)", () => {
+		const display: StatusDisplay = {
+			...summary([runningJob, finishedJob, { ...finishedJob, id: "j-0b0b" }]),
+			state: "running",
+			headline: "#7 hold_step running 2s · no output yet",
+			call: displayCallFromText("hold_step", "{}"),
+			output: { lines: ["so far 1", "so far 2"] },
+			reply: "Waiting in hold_step.",
+		};
+
+		for (const width of [60, 120]) {
+			const { lines } = render(display, false, { who: "builder" }, width);
+			const body = lines.filter((line) => line !== "");
+
+			assert.ok(body.length <= PREVIEW_LINES, `width ${width}: ${body.length} rows\n${body.join("\n")}`);
+			assert.equal(body.filter((line) => /ctrl\+o to expand/.test(line)).length, 1, body.join("\n"));
+			assert.ok(
+				body.some((line) => line.includes("2h 0m total")),
+				"the facts stay visible",
+			);
+			assert.ok(
+				body.some((line) => line.includes("compiling 14")),
+				"the newest job output stays visible",
+			);
+			assert.ok(!body.some((line) => line.trim() === "{}"), body.join("\n"));
+		}
+
+		const expanded = render(display, true).lines;
+		assert.equal(expanded.filter((line) => /compiling \d+$/.test(line)).length, output.length);
+		assert.ok(!expanded.some((line) => line.trim() === "{}"), expanded.join("\n"));
 	});
 
 	void it("shows a multi-line command in full after Ctrl+O and highlights only what is shown", () => {

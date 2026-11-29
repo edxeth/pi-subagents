@@ -119,7 +119,7 @@ void describe("summary of one member (plan 3.1)", () => {
 			"context: 68000 tokens (34%) · thinking high",
 			'last failure: edit: "oldText not found" (1m 45s ago)',
 			'last reply: "Surveying the history now."',
-			'Next: subagent_status({ who: "a1b2", steps: "-20" }) lists its last 20 steps · subagent_status({ who: "a1b2", search: "<pattern>" }) searches its history. To stop the running call and give new direction: subagent_message({ to: "a1b2", kind: "interrupt", message: "…" }).',
+			'Next: subagent_status({ who: "a1b2", steps: "-20" }) lists its last 20 steps · subagent_status({ who: "a1b2", search: "<pattern>" }) searches the steps of its session. To stop the running call and give new direction: subagent_message({ to: "a1b2", kind: "interrupt", message: "…" }).',
 		]);
 	});
 
@@ -139,6 +139,26 @@ void describe("summary of one member (plan 3.1)", () => {
 		assert.match(summary, /^ {2}\(arguments cut at 2 KB: open the entry for all of them\)$/m);
 		assert.match(summary, /^ {2}no output yet$/m);
 		assert.match(summary, /Next: subagent_status\(\{ who: "a1b2", open: "1" \}\) shows the running call in full · /);
+	});
+
+	void it("names the first step after the model and thinking settings Pi records first (live status finding 3)", () => {
+		const session = new ObservationSession();
+		session.append({ type: "model_change", provider: "openai", modelId: "gpt-x" });
+		session.append({ type: "thinking_level_change", thinkingLevel: "high" });
+		session.user("Survey.");
+		session.assistant([toolCallBlock("c1", "bash", { command: "x" })]);
+		const observed = child();
+		session.write(observed.sessionFile);
+
+		const summary = formatSummary(
+			observed,
+			ok(childStateFixture()),
+			clockAt(5000),
+			readHistoryIndex(observed.sessionFile),
+		);
+
+		assert.match(summary, / · steps 4 \(from step 3; the steps before it are model and thinking settings\) · /);
+		assert.match(summary, /subagent_status\(\{ who: "a1b2", open: "3" \}\) shows its first step/);
 	});
 
 	void it("names the running call's step number in the user view's headline", () => {

@@ -49,7 +49,10 @@ function displayCall(tool: string, args: JsonValue | undefined) {
 		}
 	}
 
-	return { tool, text: cut(args === undefined ? "" : JSON.stringify(args), CALL_TEXT_CHARS) };
+	if (args === undefined || (isPlainObject(args) && Object.keys(args).length === 0))
+		return { tool } satisfies DisplayCall;
+
+	return { tool, text: cut(JSON.stringify(args), CALL_TEXT_CHARS) };
 }
 
 export function displayCallFromText(tool: string, args: string) {

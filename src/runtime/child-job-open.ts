@@ -94,7 +94,11 @@ function clipLastLine(line: string) {
 	return `…${text.slice(from)}`;
 }
 
-function tailOutput(job: ChildJob, opened: JobLogOpen) {
+function searchForm(who: string, job: ChildJob) {
+	return `subagent_status({ who: ${JSON.stringify(who)}, open: ${JSON.stringify(job.id)}, search: "<pattern>" })`;
+}
+
+function tailOutput(job: ChildJob, opened: JobLogOpen, who: string) {
 	if (opened.kind === "gone") return { lines: [], more: "its log is gone" } satisfies DisplayOutput;
 
 	if (opened.kind === "unavailable")
@@ -106,7 +110,12 @@ function tailOutput(job: ChildJob, opened: JobLogOpen) {
 	const body = raw.subarray(firstNewline + 1, raw.length - unfinishedTail(raw)).toString("utf8");
 	const lines = body.endsWith("\n") ? body.slice(0, -1).split("\n") : body === "" ? [] : body.split("\n");
 	const earlier = from > 0 || lines.length > DISPLAY_LINES;
-	const notes = [logCutText(job), earlier ? "the log has earlier lines: open it in pages for all of them" : undefined];
+
+	const notes = [
+		logCutText(job),
+		earlier ? `the log has earlier lines: open it in pages, or search it: ${searchForm(who, job)}` : undefined,
+	];
+
 	const more = notes.filter((note) => note !== undefined);
 
 	return {
@@ -310,13 +319,16 @@ async function openedPage(
 
 	if (page.prefaceNext) next = encodeCursor({ entry: job.id, line: page.prefaceNext.row, char: page.prefaceNext.char });
 	else if (page.next && opened.kind === "ok") next = logCursor(job.id, opened.log, page.next);
-	const output = paged ? { lines: body, more: logCutText(job) } : tailOutput(job, opened);
+	const output = paged ? { lines: body, more: logCutText(job) } : tailOutput(job, opened, target.who);
+
+	const searchNote =
+		!paged && next !== undefined ? [`to find a line without paging: ${searchForm(target.who, job)}`] : [];
 
 	return {
 		kind: "ok",
 		lines: [header, ...body],
 		next,
-		notes: page.notes,
+		notes: [...page.notes, ...searchNote],
 		display: jobDisplay(job, target.name, target.now, output),
 	} satisfies JobOpenResult;
 }

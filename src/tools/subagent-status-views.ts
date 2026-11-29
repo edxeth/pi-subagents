@@ -3,6 +3,7 @@ import { type HistoryScope, runningIds } from "../runtime/child-history-entries.
 import { listPage } from "../runtime/child-history-list.ts";
 import { OPEN_PAGE_BYTES, openPage } from "../runtime/child-history-open.ts";
 import { openJobPage } from "../runtime/child-job-open.ts";
+import { jobSearchHint } from "../runtime/child-jobs-view.ts";
 import {
 	formatRosterLine,
 	formatSummary,
@@ -291,9 +292,10 @@ async function listBody(
 	request: Extract<StatusRequest, { view: "list" }>,
 	budget: number,
 	signal: AbortSignal | undefined,
+	read: ChildStateRead,
 ) {
 	const page = await listPage(scope, { range: request.range, pattern: request.pattern }, budget, { signal });
-	const noteLines = historyNotes(scope, page.notes);
+	const noteLines = historyNotes(scope, [...page.notes, ...jobSearchHint(scope.who, read, request.pattern?.search)]);
 	const what = request.pattern ? `steps matching ${quoted(request.pattern.search)}` : "steps along the active branch";
 
 	const more =
@@ -474,7 +476,7 @@ async function childView(
 	const room = budget - FOOTER_RESERVE_BYTES - echoed - Buffer.byteLength(scope.label) - TITLE_RESERVE_BYTES;
 
 	if (request.view === "list") {
-		const listed = await listBody(child.name, scope, request, room, signal);
+		const listed = await listBody(child.name, scope, request, room, signal, read);
 
 		return {
 			view: { target, label: `${label}: steps`, body: listed.body, display: listed.display, fingerprint },

@@ -5,7 +5,12 @@ import type {
 	ChildStateRead,
 	ChildStateSnapshot,
 } from "../session/child-state-sidecar.ts";
-import { activeBranchLines, type HistoryRead, nestedNumber } from "../session/session-history-index.ts";
+import {
+	activeBranchLines,
+	type HistoryEntryKind,
+	type HistoryRead,
+	nestedNumber,
+} from "../session/session-history-index.ts";
 import { isJsonObject, parseJson, readJsonString } from "../session/session-json.ts";
 import { escapeControl } from "./document-pages.ts";
 import { stuckSigns } from "./child-attention.ts";
@@ -238,12 +243,25 @@ function exitedLine(health: StateHealth, read: ChildStateRead, now: number) {
 	return `state: exited (${health.reason}); last known: ${STATE_LABELS[state.state]} since ${age(state.since, now)} ago`;
 }
 
+const SETTING_KINDS: ReadonlySet<HistoryEntryKind> = new Set(["model", "thinking-level"]);
+
+function firstOwnStep(history: HistoryRead | undefined) {
+	if (history?.kind !== "ok") return undefined;
+	const entries = history.index.entries;
+	const first = entries.findIndex((entry) => !SETTING_KINDS.has(entry.kind));
+
+	return first > 0 ? entries[first].number : undefined;
+}
+
 function stepsText(history: HistoryRead | undefined, state: ChildStateSnapshot) {
 	if (history?.kind !== "ok") return "";
 	const active = activeBranchLines(history.index, state.branchMove);
 	const abandoned = history.index.entries.filter((entry) => !active.has(entry.line)).length;
+	const own = firstOwnStep(history);
+	const settings = own === undefined ? [] : [`from step ${own}; the steps before it are model and thinking settings`];
+	const notes = [...settings, ...(abandoned > 0 ? [`${abandoned} abandoned`] : [])];
 
-	return ` · steps ${history.index.entries.length}${abandoned > 0 ? ` (${abandoned} abandoned)` : ""}`;
+	return ` · steps ${history.index.entries.length}${notes.length > 0 ? ` (${notes.join("; ")})` : ""}`;
 }
 
 function activityLine(child: ObservedChild, state: ChildStateSnapshot, history: HistoryRead | undefined, now: number) {
@@ -305,16 +323,25 @@ function nextCalls(child: ObservedChild, state: ChildStateSnapshot | undefined, 
 		calls.push(`subagent_status({ who: ${who}, open: "${number}" }) shows the running call in full`);
 	}
 
+	const own = firstOwnStep(history);
+
+	if (own) calls.push(`subagent_status({ who: ${who}, open: "${own}" }) shows its first step`);
+
 	if (history?.kind === "ok") {
 		calls.push(
 			`subagent_status({ who: ${who}, steps: "-20" }) lists its last 20 steps`,
-			`subagent_status({ who: ${who}, search: "<pattern>" }) searches its history`,
+			`subagent_status({ who: ${who}, search: "<pattern>" }) searches the steps of its session`,
 		);
 	}
 
 	const job = state?.jobs?.find((candidate) => candidate.state === "running") ?? state?.jobs?.[0];
 
-	if (job) calls.push(`subagent_status({ who: ${who}, open: "${job.id}" }) shows a job's command and its whole log`);
+	if (job) {
+		calls.push(
+			`subagent_status({ who: ${who}, open: "${job.id}" }) shows a job's command and its log, head and tail`,
+			`subagent_status({ who: ${who}, open: "${job.id}", search: "<pattern>" }) searches that log`,
+		);
+	}
 
 	const interrupt = tool
 		? ` To stop the running call and give new direction: subagent_message({ to: ${who}, kind: "interrupt", message: "…" }).`

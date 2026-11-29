@@ -34,28 +34,28 @@ function listed(session: ObservationSession, steps = "1-", state = {}, search?: 
 }
 
 void describe("step lists along the active branch (plan 3.1, 3.2)", () => {
-	void it("labels sequential calls as complete, running, and without a result yet", async () => {
+	void it("labels sequential calls as complete, running, and without a result yet (live status finding 4)", async () => {
 		const { session, state } = sequentialToolsSession();
 
 		assert.deepEqual((await listed(session, "1-", state)).lines, [
 			'1 12:00:00 user: "Run the checks one by one." (26 chars) · complete',
 			'2 12:00:01 tool bash {"command":"npm run lint"} → ok, 7 B · complete',
-			'3 12:00:01 tool bash {"command":"npm run typecheck"} → running · running',
-			'4 12:00:01 tool bash {"command":"npm test"} → no result yet · no result yet',
+			'3 12:00:01 tool bash {"command":"npm run typecheck"} → running',
+			'4 12:00:01 tool bash {"command":"npm test"} → no result yet',
 		]);
 	});
 
 	void it("labels parallel calls that run at once as running, and a running script as one running call", async () => {
 		const parallel = parallelToolsSession();
 		assert.deepEqual((await listed(parallel.session, "2-", parallel.state)).lines, [
-			'2 12:00:01 tool read {"path":"src/a.ts"} → running · running',
-			'3 12:00:01 tool read {"path":"src/b.ts"} → running · running',
+			'2 12:00:01 tool read {"path":"src/a.ts"} → running',
+			'3 12:00:01 tool read {"path":"src/b.ts"} → running',
 		]);
 
 		const script = codemodeNestedSession();
 		assert.match(
 			(await listed(script.session, "-1", script.state)).lines[0],
-			/^2 12:00:01 tool codemode .* → running · running$/,
+			/^2 12:00:01 tool codemode .* → running$/,
 		);
 	});
 

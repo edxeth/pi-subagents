@@ -76,7 +76,7 @@ interface Shown {
 
 function shownLines(lines: string[]) {
 	return lines.flatMap((line) => {
-		const numbered = /^ *(\d+)│ (.*)$/.exec(line);
+		const numbered = /^ *(\d+)│ ([^]*)$/.exec(line);
 
 		return numbered ? [{ line: Number(numbered[1]) - 1, text: numbered[2] } satisfies Shown] : [];
 	});

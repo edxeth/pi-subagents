@@ -99,13 +99,11 @@ void describe("a child's background jobs in subagent_status", () => {
 		assert.ok(text.includes("state: idle since 5m 0s ago · 1 background job still running"), text);
 	});
 
-	void it("summary: names the open call for a job's whole log", () => {
+	void it("summary: names the open call for a job's log and the call that searches it", () => {
 		const text = formatSummary(child(), ok(idleWithJobs([running])), clock);
 
-		assert.ok(
-			text.includes('subagent_status({ who: "a1b2", open: "j-3f2a" }) shows a job\'s command and its whole log'),
-			text,
-		);
+		assert.ok(text.includes('subagent_status({ who: "a1b2", open: "j-3f2a" })'), text);
+		assert.ok(text.includes('subagent_status({ who: "a1b2", open: "j-3f2a", search: "<pattern>" })'), text);
 	});
 
 	void it("summary: says how a job ended when it did not exit by itself", () => {
@@ -164,6 +162,22 @@ void describe("a child's background jobs in subagent_status", () => {
 
 		assert.notEqual(printed, before);
 		assert.notEqual(ended, before);
+	});
+
+	void it("display: a job's cut output starts at a line start, after a marked cut (live status finding 6)", () => {
+		const cut: ChildJob = {
+			...running,
+			output: "…hecksum ok\nline 2: checksum ok\nline 3: checksum ok\n",
+			outputCut: true,
+		};
+
+		const whole: ChildJob = { ...running, output: "…starts so\nline 2\n" };
+		const display = summaryDisplay(child(), ok(idleWithJobs([cut, whole])), clock);
+		const [cutRows, wholeRows] = display.kind === "summary" ? (display.jobs ?? []).map((job) => job.output) : [];
+
+		assert.deepEqual(cutRows?.slice(1), ["line 2: checksum ok", "line 3: checksum ok"]);
+		assert.ok(cutRows?.[0].startsWith("…") && !cutRows[0].includes("hecksum"), cutRows?.[0] ?? "none");
+		assert.deepEqual(wholeRows, ["…starts so", "line 2"], "an uncut log keeps its first line");
 	});
 
 	void it("display: the headline of an idle child names its running job, and each job is a row", () => {

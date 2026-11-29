@@ -104,6 +104,7 @@ export interface ChildJob {
 	signal?: string;
 	error?: string;
 	output?: string;
+	outputCut?: boolean;
 	outputAt?: number;
 	logCuts?: number;
 	commandCut?: boolean;
@@ -278,6 +279,7 @@ function decodeJob(value: JsonValue) {
 	const outputAt = readJsonNumber(value.outputAt);
 	const logCuts = readJsonNumber(value.logCuts);
 	const commandCut = readJsonBoolean(value.commandCut);
+	const outputCut = readJsonBoolean(value.outputCut);
 	const outputRevision = readJsonNumber(value.outputRevision);
 
 	if (endedAt !== undefined) job.endedAt = endedAt;
@@ -289,6 +291,8 @@ function decodeJob(value: JsonValue) {
 	if (error !== undefined) job.error = error;
 
 	if (output !== undefined) job.output = output;
+
+	if (outputCut !== undefined) job.outputCut = outputCut;
 
 	if (outputAt !== undefined) job.outputAt = outputAt;
 
