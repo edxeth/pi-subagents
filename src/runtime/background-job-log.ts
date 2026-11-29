@@ -1,6 +1,9 @@
-import { closeSync, existsSync, ftruncateSync, openSync, readSync, statSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, ftruncateSync, openSync, readSync, statSync, writeSync } from "node:fs";
+import { charStartAtOrAfter, unfinishedTail } from "./job-log-text.ts";
 
 export const LOG_SIZE_LIMIT_BYTES = 64 * 1024 * 1024;
+
+export const JOB_LOG_FOLDER = "background-command";
 
 export const LOG_SIZE_POLL_MS = 100;
 
@@ -45,10 +48,13 @@ export interface LogSizeWatch {
 	limitBytes: number;
 	isWriterAlive: () => boolean;
 	onCut: (cut: number) => void;
+	onGrow?: () => void;
 }
 
 export function watchLogSize(logPath: string, watch: LogSizeWatch) {
 	let cuts = 0;
+	let lastSize = 0;
+	let lastChange = 0;
 
 	const timer = setInterval(() => {
 		if (!watch.isWriterAlive() || !existsSync(logPath)) {
@@ -57,7 +63,15 @@ export function watchLogSize(logPath: string, watch: LogSizeWatch) {
 			return;
 		}
 
-		if (statSync(logPath).size <= watch.limitBytes) return;
+		const { size, mtimeMs } = statSync(logPath);
+
+		if (size > 0 && (size !== lastSize || mtimeMs !== lastChange)) {
+			lastSize = size;
+			lastChange = mtimeMs;
+			watch.onGrow?.();
+		}
+
+		if (size <= watch.limitBytes) return;
 		cuts++;
 		cutLog(logPath, watch.limitBytes, cuts);
 		watch.onCut(cuts);
@@ -66,6 +80,44 @@ export function watchLogSize(logPath: string, watch: LogSizeWatch) {
 	timer.unref();
 
 	return () => clearInterval(timer);
+}
+
+const CUT_MARK = "…";
+
+export function readLogEnd(logPath: string, bytes: number, ended: boolean) {
+	let fd: number;
+
+	try {
+		fd = openSync(logPath, "r");
+	} catch (error) {
+		if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+
+		throw error;
+	}
+
+	try {
+		const size = fstatSync(fd).size;
+		const room = Math.min(size, bytes);
+		const buffer = Buffer.alloc(room);
+		const read = readSync(fd, buffer, 0, room, size - room);
+
+		return boundedTail(buffer.subarray(0, read), size - room > 0, bytes, ended);
+	} finally {
+		closeSync(fd);
+	}
+}
+
+// WARNING: only a running job's last character can still be completed; an ended job's incomplete one is decoded.
+export function boundedTail(end: Buffer, earlierDropped: boolean, bytes: number, ended: boolean) {
+	const finished = ended ? end : end.subarray(0, end.length - unfinishedTail(end));
+	const start = earlierDropped ? charStartAtOrAfter(finished, 0) : 0;
+	const encoded = Buffer.from(finished.subarray(start).toString("utf8"));
+
+	if (!earlierDropped && start === 0 && encoded.length <= bytes) return encoded.toString("utf8");
+	const room = Math.max(0, bytes - Buffer.byteLength(CUT_MARK));
+	const kept = encoded.subarray(charStartAtOrAfter(encoded, Math.max(0, encoded.length - room)));
+
+	return `${CUT_MARK}${kept.toString("utf8")}`;
 }
 
 interface LogTail {

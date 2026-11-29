@@ -1,4 +1,10 @@
-import { formatRosterLine, formatSummary, interruptStatusLine, statusFingerprint } from "../child-observation.ts";
+import {
+	formatRosterLine,
+	formatSummary,
+	interruptStatusLine,
+	statusFingerprint,
+	summaryDisplay,
+} from "../child-observation.ts";
 import type { ObservedChild } from "../child-state-health.ts";
 import { readHistoryIndex } from "../../session/session-history-index.ts";
 import { type ChildStateRead, type ChildStateSnapshot } from "../../session/child-state-sidecar.ts";
@@ -44,7 +50,15 @@ void describe("roster lines for direct children", () => {
 		state.context = { tokens: 68_000, window: 200_000, percent: 34 };
 		const line = formatRosterLine(child(), ok(state), clockAt(65_000));
 
-		assert.equal(line, "auth-scout [a1b2] (scout) · running tools 1m 5s · bash 59s · ctx 34% · background");
+		assert.equal(line, "auth-scout [a1b2] (scout) · running tools 1m 5s · bash running 59s · ctx 34% · background");
+	});
+
+	void it("names the tool of a dead child as last known, as the user view does, never as running", () => {
+		const { state } = codemodeNestedSession();
+		const line = formatRosterLine(child(), ok({ ...state, pid: 999_999 }), clockAt(65_000, false));
+
+		assert.match(line, / · last known: bash, started 59s ago · /);
+		assert.doesNotMatch(line, /bash running/);
 	});
 
 	void it("says when the state is unknown", () => {
@@ -89,16 +103,19 @@ void describe("summary of one member (plan 3.1)", () => {
 		const summary = formatSummary(observed, ok(state), clockAt(65_000), readHistoryIndex(observed.sessionFile));
 
 		assert.deepEqual(summary.split("\n").slice(1), [
-			"state: running tools for 1m 5s",
-			"running: 2.2 bash · 1m 1s (inside 2 codemode, running 1m 5s) · 0 more running".replace(" · 0 more running", ""),
+			"state: running tools since 1m 5s ago",
+			"running: 2.2 bash · call running 1m 1s (inside 2 codemode, running 1m 5s) · 0 more running".replace(
+				" · 0 more running",
+				"",
+			),
 			"  command:",
 			"    npm test \\",
 			"      -- --runInBand",
 			"  timeout: 600",
-			"  output so far (last 2 KB, last output update 15s ago):",
+			"  output so far (last 2 KB, last output 15s ago):",
 			"  | ok 1",
 			"  | ok 2\\u001b[0m",
-			"runtime 2m 5s · last activity 1m 5s ago · last finished step 1m 3s ago · turns 2 · steps 2 · tool calls 3 (1 nested)",
+			"total runtime 2m 5s · last activity 1m 5s ago · last finished step 1m 3s ago · turns 2 · steps 2 · tool calls 3 (1 nested)",
 			"context: 68000 tokens (34%) · thinking high",
 			'last failure: edit: "oldText not found" (1m 45s ago)',
 			'last reply: "Surveying the history now."',
@@ -118,17 +135,33 @@ void describe("summary of one member (plan 3.1)", () => {
 
 		const summary = formatSummary(observed, ok(state), clockAt(5000), readHistoryIndex(observed.sessionFile));
 
-		assert.match(summary, /^running: 1 bash · 5s$/m);
+		assert.match(summary, /^running: 1 bash · call running 5s$/m);
 		assert.match(summary, /^ {2}\(arguments cut at 2 KB: open the entry for all of them\)$/m);
 		assert.match(summary, /^ {2}no output yet$/m);
 		assert.match(summary, /Next: subagent_status\(\{ who: "a1b2", open: "1" \}\) shows the running call in full · /);
+	});
+
+	void it("names the running call's step number in the user view's headline", () => {
+		const session = new ObservationSession();
+		session.user("Survey.");
+		session.assistant([toolCallBlock("c1", "bash", { command: "x" })]);
+		const observed = child();
+		session.write(observed.sessionFile);
+		const history = readHistoryIndex(observed.sessionFile);
+
+		const top = childStateFixture({
+			runningTools: [{ id: "c1", name: "bash", args: '{"command":"x"}', startedAt: OBSERVATION_T0 }],
+		});
+
+		const display = summaryDisplay(observed, ok(top), clockAt(5000), history);
+		assert.equal(display.kind === "summary" ? display.headline : "", "#2 bash running 5s · no output yet");
 	});
 
 	void it("shows a long streaming reply as streaming, not as a running tool", () => {
 		const { state } = longStreamingReplySession();
 		const summary = formatSummary(child(), ok(state), clockAt(180_000));
 
-		assert.match(summary, /^state: streaming a reply for 2m 57s$/m);
+		assert.match(summary, /^state: streaming a reply since 2m 57s ago$/m);
 		assert.doesNotMatch(summary, /^running:/m);
 		assert.doesNotMatch(summary, /interrupt/, "no running call to stop");
 	});
@@ -200,7 +233,10 @@ function fingerprint(state: ChildStateSnapshot) {
 
 void describe("the unchanged rule compares progress, not the raw state file (plan 3.6)", () => {
 	void it("ignores rewrites without progress and sees new output, new counts and a new generation", () => {
-		const running = [{ id: "c", name: "bash", args: "{}", startedAt: OBSERVATION_T0, output: "a", outputAt: 5 }];
+		const running = [
+			{ id: "c", name: "bash", args: "{}", startedAt: OBSERVATION_T0, output: "a", outputAt: 5, outputRevision: 1 },
+		];
+
 		const base = childStateFixture({ runningTools: running });
 
 		assert.equal(
@@ -215,7 +251,7 @@ void describe("the unchanged rule compares progress, not the raw state file (pla
 		);
 		assert.notEqual(
 			fingerprint(base),
-			fingerprint({ ...base, runningTools: [{ ...running[0], output: "ab", outputAt: 6 }] }),
+			fingerprint({ ...base, runningTools: [{ ...running[0], output: "ab", outputAt: 6, outputRevision: 2 }] }),
 		);
 		assert.notEqual(fingerprint(base), fingerprint({ ...base, toolCalls: base.toolCalls + 1 }));
 		assert.notEqual(fingerprint(base), fingerprint({ ...base, generation: "4242.2" }));

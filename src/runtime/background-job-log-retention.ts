@@ -1,5 +1,6 @@
 import { lstatSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { JOB_LOG_FOLDER } from "./background-job-log.ts";
 import { jobRecordsDir, readJobRecords } from "./background-job-records.ts";
 import { listJobs } from "./background-jobs.ts";
 
@@ -8,8 +9,6 @@ export const JOB_LOG_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 export const JOB_LOGS_MAX_BYTES = 256 * 1024 * 1024;
 
 export const JOB_LOG_PRUNE_GRACE_MS = 60 * 1000;
-
-export const JOB_LOG_FOLDER = "background-command";
 
 const LOG_FILE = /\.log$/;
 

@@ -1,6 +1,5 @@
 import type { HistoryEntry } from "../session/session-history-index.ts";
 import {
-	documentItems,
 	itemPosition,
 	MAY_MISS_NOTE,
 	mayReachBeyondContext,
@@ -14,7 +13,8 @@ import {
 	stopSearchClock,
 } from "../session/pattern-search.ts";
 import type { SearchPattern } from "../session/search-pattern.ts";
-import { documentLines, entryLine, type HistoryScope, isAbandoned } from "./child-history-entries.ts";
+import { searchItems } from "../session/entry-document.ts";
+import { entryLine, type HistoryScope, isAbandoned, stepDocument } from "./child-history-entries.ts";
 import { escapeControl } from "./document-pages.ts";
 import type { StepRange } from "./step-range.ts";
 
@@ -60,12 +60,13 @@ export interface ListRequest {
 
 interface ListPage {
 	lines: string[];
+	shown: Array<{ entry: HistoryEntry; match?: string | undefined; note?: string | undefined }>;
 	more?: string;
 	notes: string[];
 }
 
 function plainList(scope: HistoryScope, range: StepRange | undefined, budget: number) {
-	const page: ListPage = { lines: [], notes: [] };
+	const page: ListPage = { lines: [], shown: [], notes: [] };
 	let used = 0;
 
 	for (const unit of listUnits(scope, range, false)) {
@@ -78,6 +79,7 @@ function plainList(scope: HistoryScope, range: StepRange | undefined, budget: nu
 		}
 
 		page.lines.push(line);
+		page.shown.push({ entry: unit.entry });
 		used += bytes;
 	}
 
@@ -91,7 +93,9 @@ function snippet(lines: string[], line: number, char: number, length: number) {
 	const head = from > 0 ? "…" : "";
 	const tail = to < text.length ? "…" : "";
 
-	return `match line ${line + 1}: "${head}${escapeControl(text.slice(from, to))}${tail}"`;
+	const found = `${head}${escapeControl(text.slice(from, to))}${tail}`;
+
+	return { text: `match line ${line + 1}: "${found}"`, found };
 }
 
 const PARTIAL_NOTE = " · not fully searched: the search time ran out in it; open it with search to search inside";
@@ -100,6 +104,7 @@ const SKIPPED_NOTE = " · partly searched: the pattern took over 50 ms on one 8 
 
 interface UnitFinding {
 	match?: string;
+	found?: string;
 	skipped: boolean;
 }
 
@@ -138,8 +143,9 @@ function unitItems(scope: HistoryScope, units: ListUnit[]) {
 			if (unit >= units.length) return undefined;
 
 			if (!items) {
-				decoded[unit] = documentLines(scope, units[unit].entry, false);
-				items = documentItems(decoded[unit], { line: 0, char: 0 });
+				const document = stepDocument(scope, units[unit].entry, false);
+				decoded[unit] = document.lines;
+				items = searchItems(document, { line: 0, char: 0 });
 			}
 
 			const next = items.next();
@@ -165,7 +171,7 @@ async function searchList(
 	budget: number,
 	limits: SearchLimits,
 ) {
-	const page: ListPage = { lines: [], notes: [] };
+	const page: ListPage = { lines: [], shown: [], notes: [] };
 	const clock = startSearchClock(limits);
 	const units = listUnits(scope, request.range, true);
 	const source = unitItems(scope, units);
@@ -189,6 +195,8 @@ async function searchList(
 		}
 
 		page.lines.push(line);
+		const notes = `${note}${skipped}`.replace(/^ · /, "");
+		page.shown.push({ entry: units[unit].entry, match: finding?.found, note: notes === "" ? undefined : notes });
 		used += bytes;
 
 		return true;
@@ -223,7 +231,7 @@ async function searchList(
 			const unit = groups[hit.item];
 			const at = itemPosition(items[hit.item], hit.index);
 			const match = snippet(source.linesOf(unit), at.line, at.char, hit.length);
-			findings.set(unit, { skipped: findings.get(unit)?.skipped ?? false, match });
+			findings.set(unit, { skipped: findings.get(unit)?.skipped ?? false, match: match.text, found: match.found });
 			source.skipUnit(unit);
 		}
 

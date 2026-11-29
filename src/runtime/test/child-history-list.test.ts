@@ -299,6 +299,19 @@ void describe("step search (plan 3.4)", () => {
 		assert.match(page.lines[0], /^ {2}1\.1 .* match line 2: "command: SECRET-cmd"$/);
 	});
 
+	void it("matches content lines of a step, never its section labels", async () => {
+		const session = new ObservationSession();
+		session.assistant([toolCallBlock("c1", "bash", { command: "pytest -q" })]);
+		session.toolResult("c1", "bash", "F.\nE   AssertionError: pill still visible", true);
+		session.assistant([toolCallBlock("c2", "bash", { command: "false" })]);
+		session.toolResult("c2", "bash", "exit code 1", true);
+		const page = await listed(session, "1-", {}, "(?i)error");
+
+		assert.equal(page.lines.length, 1, page.lines.join("\n"));
+		assert.match(page.lines[0], /^1 .* · match line 5: "E {3}AssertionError: pill still visible"$/);
+		assert.equal(page.shown[0]?.match, "E   AssertionError: pill still visible");
+	});
+
 	void it("continues a search that ran out of time at the step it reached", async () => {
 		const session = new ObservationSession();
 		const evil = `${"a".repeat(40)}!`;

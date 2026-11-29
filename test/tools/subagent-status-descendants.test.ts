@@ -198,8 +198,8 @@ void describe("the top-level session observes a grandchild (ADR 0006, Observatio
 		assert.match(lines[0], /^Observation data from the pi-subagents runtime at 12:01:05 UTC\./);
 		assert.equal(lines[1], `fixer [${fixer.id}] (worker) · root/lead/fixer · generation ${process.pid}.1`);
 		assert.equal(lines[2], "alerts: none for you: needs-attention alerts about fixer go only to its parent, lead.");
-		assert.equal(lines[3], "state: running tools for 1m 5s");
-		assert.match(status.text, /^running: bash · 5s\n {2}command: npm test$/m);
+		assert.equal(lines[3], "state: running tools since 1m 5s ago");
+		assert.match(status.text, /^running: bash · call running 5s\n {2}command: npm test$/m);
 
 		const steps = await root.observe({ who: fixer.id, steps: "-20" });
 		assert.match(steps.text, new RegExp(`^fixer \\[${fixer.id}\\] steps along the active branch`, "m"));
@@ -303,7 +303,7 @@ void describe("the top-level session observes a grandchild (ADR 0006, Observatio
 		writeChildStateSidecar(scout.sessionFile, childStateFixture({ ...ACTIVE, transcript: false }));
 
 		const status = await root.observe({ who: "root/lead/scout" });
-		assert.match(status.text, /^state: running tools for 1m 5s$/m);
+		assert.match(status.text, /^state: running tools since 1m 5s ago$/m);
 		assert.match(status.text, /^flags: no-session$/m);
 
 		const steps = await root.observe({ who: "scout", steps: "-20" });
@@ -330,12 +330,12 @@ void describe("the top-level session observes a grandchild (ADR 0006, Observatio
 		assert.match(
 			crashedStatus,
 			new RegExp(
-				`^state: exited \\(process ${pid} ended without recording its exit\\); last known: running tools for 1m 5s$`,
+				`^state: exited \\(process ${pid} ended without recording its exit\\); last known: running tools since 1m 5s ago$`,
 				"m",
 			),
 		);
 		assert.match(crashedStatus, /turns 7/);
-		assert.match((await root.observe({ who: ended.id })).text, /^state: exited for 10s$/m);
+		assert.match((await root.observe({ who: ended.id })).text, /^state: exited since 10s ago$/m);
 		assert.match(
 			(await root.observe({ who: silent.id })).text,
 			/^state: exited \(its member record says so\); no last known facts: it wrote no state file$/m,

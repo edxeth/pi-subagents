@@ -39,6 +39,8 @@ export interface BackgroundJob {
 	error?: string;
 	stoppedBySessionEnd?: true;
 	logCuts: number;
+	outputAt?: number;
+	outputRevision?: number;
 	leftovers?: Leftovers;
 	recordError?: string;
 }
@@ -90,9 +92,12 @@ interface JobRegistry {
 
 declare global {
 	var piSubagentsBackgroundJobsV1: JobRegistry | undefined;
+	var piSubagentsJobOutputListenersV1: Set<() => void> | undefined;
 }
 
 const registry: JobRegistry = (globalThis.piSubagentsBackgroundJobsV1 ??= { entries: new Map(), listeners: new Set() });
+
+const outputListeners = (globalThis.piSubagentsJobOutputListenersV1 ??= new Set());
 
 const ID_BYTES = 2;
 
@@ -104,6 +109,21 @@ function shellPath() {
 
 export function notify() {
 	for (const listener of registry.listeners) listener();
+}
+
+export function noteJobOutput(job: BackgroundJob) {
+	job.outputAt = Date.now();
+	job.outputRevision = (job.outputRevision ?? 0) + 1;
+
+	for (const listener of outputListeners) listener();
+}
+
+export function subscribeJobOutput(listener: () => void) {
+	outputListeners.add(listener);
+
+	return () => {
+		outputListeners.delete(listener);
+	};
 }
 
 interface CreatedLog {
@@ -283,6 +303,7 @@ export function startJob(options: StartJobOptions) {
 			onCut: (cut) => {
 				job.logCuts = cut;
 			},
+			onGrow: () => noteJobOutput(job),
 		});
 	}
 

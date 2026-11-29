@@ -17,7 +17,13 @@ import { afterEach, assert, createTestDir, describe, it, join, writeFileSync } f
 import { extensionContext, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
-import { childStateFixture, OBSERVATION_T0, ObservationSession, textBlock } from "../support/observation-sessions.ts";
+import {
+	childStateFixture,
+	OBSERVATION_T0,
+	ObservationSession,
+	textBlock,
+	toolCallBlock,
+} from "../support/observation-sessions.ts";
 import { RENDER_KEY_HINTS, rendererTheme } from "../support/theme.ts";
 import { stripAnsi } from "./overlay-harness.ts";
 
@@ -106,6 +112,10 @@ function observerContext() {
 	} satisfies ObserverSession;
 }
 
+function userView(view: Awaited<ReturnType<typeof call>>) {
+	return JSON.parse(JSON.stringify(view.result.details)).display;
+}
+
 function budgetSpent(view: Awaited<ReturnType<typeof call>>) {
 	return view.result.details instanceof Object && "budgetSpent" in view.result.details;
 }
@@ -180,7 +190,7 @@ void describe("subagent_status", () => {
 
 		const byName = await call(recorder, { who: "auth-scout" });
 		assert.match(byName.text, /^auth-scout \[a1b2\] \(scout\) · background · generation /m);
-		assert.match(byName.text, /^state: running tools for 1m 5s$/m);
+		assert.match(byName.text, /^state: running tools since 1m 5s ago$/m);
 		const byId = await call(recorder, { who: "a1b2" });
 		assert.match(byId.text, /unchanged since 12:01:05 UTC/, "the same status a second time is unchanged");
 
@@ -245,6 +255,28 @@ void describe("subagent_status", () => {
 
 		const steps = await call(recorder, { who: "auth-scout", steps: "-5" });
 		assert.match(steps.text, /^1 12:00:00 reply: "first" \(5 chars\) · complete$/m);
+	});
+
+	void it("gives steps and an opened call a user view with the command as bash and its output", async () => {
+		const recorder = registered();
+		const scout = runningChild("a1b2", "auth-scout");
+		const session = new ObservationSession();
+		session.assistant([toolCallBlock("call-t", "bash", { command: "npm test" })]);
+		session.toolResult("call-t", "bash", "1 failing\nAssertionError: boom", true);
+		session.write(scout.sessionFile);
+		writeChildStateSidecar(scout.sessionFile, childStateFixture());
+
+		const bash = { tool: "bash", code: "npm test", language: "bash" };
+		const steps = userView(await call(recorder, { who: "auth-scout", steps: "-5" }));
+
+		assert.deepEqual(
+			steps.steps.map((step: { number: string; call: unknown; state: string }) => [step.number, step.call, step.state]),
+			[["1", bash, "error"]],
+		);
+
+		const opened = userView(await call(recorder, { who: "auth-scout", open: "1" }));
+
+		assert.deepEqual([opened.code, opened.output.lines], [bash, ["1 failing", "AssertionError: boom"]]);
 	});
 
 	void it("ends the turn on the third unchanged status of one target in one turn", async (t) => {
@@ -492,8 +524,11 @@ void describe("subagent_status", () => {
 		assert.equal(readTaskBudgetSidecar(sessionFile).kind, "missing", "the new task removes the unreadable file");
 	});
 
-	void it("renders the call and the first result line", async () => {
+	void it("renders a real summary from its details: the call, labelled times, no data header", async (t) => {
+		t.mock.timers.enable({ apis: ["Date"], now: NOW });
 		const recorder = registered();
+		const scout = runningChild("a1b2", "auth-scout");
+		writeChildStateSidecar(scout.sessionFile, childStateFixture());
 		const tool = statusTool(recorder);
 		const theme = rendererTheme();
 
@@ -518,15 +553,14 @@ void describe("subagent_status", () => {
 		if (!tool.renderCall || !tool.renderResult) throw new Error("subagent_status must register renderers");
 		assert.match(
 			renderText(tool.renderCall({ who: "auth-scout", steps: "-5" }, theme, context)),
-			/Status auth-scout · list -5/,
+			/^▸ Status auth-scout · steps -5/,
 		);
 		const options: ToolRenderResultOptions = { expanded: false, isPartial: false };
+		const { result } = await call(recorder, { who: "auth-scout" });
+		const shown = renderText(tool.renderResult(result, options, theme, { ...context, args: { who: "auth-scout" } }));
 
-		const result = {
-			content: [{ type: "text" as const, text: "header\nauth-scout [a1b2] · background\nstate: idle for 1s" }],
-			details: {},
-		};
-
-		assert.match(renderText(tool.renderResult(result, options, theme, context)), /auth-scout \[a1b2\] · background/);
+		assert.match(shown, /^ {2}⏵ running tools 1m 5s *$/m);
+		assert.match(shown, /^ {2}2m 5s total · 3 turns · 5 tool calls/m);
+		assert.doesNotMatch(shown, /Observation data|auth-scout/);
 	});
 });

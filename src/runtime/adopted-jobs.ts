@@ -1,6 +1,6 @@
 import { closeSync, writeFileSync } from "node:fs";
 import { loadProcessTools, STOP_ESCALATION_MS } from "./background-job-group.ts";
-import { admitJob, type BackgroundJob, createLog, type JobEntry, notify } from "./background-jobs.ts";
+import { admitJob, type BackgroundJob, createLog, type JobEntry, noteJobOutput, notify } from "./background-jobs.ts";
 
 const ABORT_GRACE_MS = STOP_ESCALATION_MS + 500;
 
@@ -71,7 +71,10 @@ export function adoptJob(options: AdoptJobOptions) {
 	return {
 		job,
 		showOutput: (text) => {
-			if (job.state === "running") writeFileSync(logPath, text);
+			if (job.state !== "running") return;
+			writeFileSync(logPath, text);
+
+			if (text !== "") noteJobOutput(job);
 		},
 		settle: ({ exitCode, error }) => {
 			if (job.state !== "running") return;

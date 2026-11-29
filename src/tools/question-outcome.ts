@@ -2,6 +2,7 @@ import type { AgentSettledEvent, ExtensionAPI, MessageEndEvent } from "@earendil
 import { STOP_ESCALATION_MS } from "../runtime/background-job-group.ts";
 import { type ForcedExitJobs, SESSION_JOBS } from "../runtime/background-jobs-session-end.ts";
 import { endOpenQuestion, forgetOpenQuestion, openQuestion, releaseAnswerWaits } from "../runtime/open-question.ts";
+import { flushChildState } from "../session/child-state-recorder.ts";
 import type { JsonObject } from "../session/session-json.ts";
 
 const FORCED_EXIT_DELAY_MS = 750;
@@ -51,7 +52,13 @@ export function installQuestionOutcome(pi: ExtensionAPI, deps: QuestionOutcomeDe
 	const lastReport = (globalThis.piSubagentsLastReportV1 ??= { text: "" });
 	let lastStop: string | undefined;
 	const jobs = deps.jobs ?? SESSION_JOBS;
-	const exit = deps.exit ?? ((code: number) => process.exit(code));
+	const exitProcess = deps.exit ?? ((code: number) => process.exit(code));
+
+	// WARNING: no session_shutdown precedes a forced exit; the state file gets its last write here.
+	const exit = (code: number) => {
+		flushChildState(pi);
+		exitProcess(code);
+	};
 
 	function exitUnlessSuppressed() {
 		if (!exitSuppressed) exit(0);

@@ -3,8 +3,8 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { type Static, Type } from "typebox";
 import { getProjectArtifactsDir, resolveSessionArtifactPath } from "../artifact-storage.ts";
-import { formatBinaryBytes, LOG_SIZE_LIMIT_BYTES, readLogTail } from "../runtime/background-job-log.ts";
-import { JOB_LOG_FOLDER, protectedJobLogs, pruneJobLogs } from "../runtime/background-job-log-retention.ts";
+import { formatBinaryBytes, JOB_LOG_FOLDER, LOG_SIZE_LIMIT_BYTES, readLogTail } from "../runtime/background-job-log.ts";
+import { protectedJobLogs, pruneJobLogs } from "../runtime/background-job-log-retention.ts";
 import { jobRecordsDir, removeJobRecord, writeJobRecord } from "../runtime/background-job-records.ts";
 import {
 	type BackgroundJob,
@@ -20,6 +20,7 @@ import {
 } from "../runtime/background-jobs.ts";
 import { formatElapsed } from "../runtime/elapsed-format.ts";
 import { installJobWidget } from "../runtime/job-widget.ts";
+import { jobLogSession } from "../runtime/job-log-place.ts";
 import { parentMessageSink } from "../runtime/parent-delivery.ts";
 import { readProcessStart } from "../runtime/process-group-liveness.ts";
 import { startThroughReplacedBash } from "./replaced-bash-jobs.ts";
@@ -278,6 +279,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 		ctx: ExtensionToolContext,
 	) {
 		const sessionId = ctx.sessionManager.getSessionId();
+		const logSession = jobLogSession(process.env, sessionId);
 		const { cwd } = ctx;
 		const recordsDir = jobRecordsDir(cwd);
 		const spawned: SpawnedJob = {};
@@ -287,7 +289,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 				command,
 				cwd,
 				timeoutMs: request.timeout === undefined ? undefined : request.timeout * MS_PER_SECOND,
-				logPathFor: (id) => resolveSessionArtifactPath(cwd, sessionId, join(JOB_LOG_FOLDER, `${id}.log`)),
+				logPathFor: (id) => resolveSessionArtifactPath(cwd, logSession, join(JOB_LOG_FOLDER, `${id}.log`)),
 				onEnd: report,
 				records: {
 					write: (started) => {
@@ -359,7 +361,8 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 			startThroughReplacedBash(ctx, {
 				command: params.command,
 				timeoutSeconds: params.timeout,
-				logPathFor: (id) => resolveSessionArtifactPath(ctx.cwd, sessionId, join(JOB_LOG_FOLDER, `${id}.log`)),
+				logPathFor: (id) =>
+					resolveSessionArtifactPath(ctx.cwd, jobLogSession(process.env, sessionId), join(JOB_LOG_FOLDER, `${id}.log`)),
 				onEnd: report,
 			});
 

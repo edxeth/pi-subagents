@@ -1,6 +1,9 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { readLogEnd } from "../runtime/background-job-log.ts";
+import { type BackgroundJob, listJobs, subscribeJobOutput, subscribeJobs } from "../runtime/background-jobs.ts";
 import { createCallStreakCounter } from "./child-call-streak.ts";
 import {
+	type ChildJob,
 	type ChildRunningTool,
 	type ChildRunState,
 	type ChildStateSnapshot,
@@ -23,6 +26,117 @@ const OUTPUT_TAIL_BYTES = 2048;
 
 const CUT_MARK = "…";
 
+const FINISHED_JOBS = 5;
+
+export interface ChildJobSource {
+	list: () => BackgroundJob[];
+	subscribe: (listener: () => void) => () => void;
+}
+
+const SESSION_JOBS: ChildJobSource = {
+	list: listJobs,
+	subscribe: (listener) => {
+		const stopStates = subscribeJobs(listener);
+		const stopOutput = subscribeJobOutput(listener);
+
+		return () => {
+			stopStates();
+			stopOutput();
+		};
+	},
+};
+
+interface JobOutputRead {
+	key: string;
+	output: string | undefined;
+}
+
+function readJobLogEnd(job: BackgroundJob) {
+	try {
+		return readLogEnd(job.logPath, OUTPUT_TAIL_BYTES, job.state !== "running");
+	} catch {
+		return undefined;
+	}
+}
+
+function createJobRecorder(source: ChildJobSource) {
+	const outputs = new Map<string, JobOutputRead>();
+	// WARNING: keep the jobs seen here: the registry forgets them at session end (stopAllJobs), before the last write.
+	const seen = new Map<string, BackgroundJob>();
+
+	const outputOf = (job: BackgroundJob) => {
+		const key = `${job.state}@${job.outputRevision ?? 0}`;
+		const known = outputs.get(job.id);
+
+		if (known?.key === key) return known.output;
+		const text = readJobLogEnd(job);
+		const output = text === undefined || text === "" ? undefined : text;
+		outputs.set(job.id, { key, output });
+
+		return output;
+	};
+
+	const record = (job: BackgroundJob) => {
+		const command = headBytes(job.command, RUNNING_ARGS_BYTES);
+
+		const recorded: ChildJob = {
+			id: job.id,
+			command,
+			state: job.state,
+			startedAt: job.startedAt,
+			logPath: job.logPath,
+		};
+
+		if (command !== job.command) recorded.commandCut = true;
+
+		const output = outputOf(job);
+
+		if (job.endedAt !== undefined) recorded.endedAt = job.endedAt;
+
+		if (job.exitCode !== undefined) recorded.exitCode = job.exitCode;
+
+		if (job.signal !== undefined) recorded.signal = job.signal;
+
+		if (job.error !== undefined) recorded.error = job.error;
+
+		if (output !== undefined) recorded.output = output;
+
+		if (job.outputAt !== undefined) recorded.outputAt = job.outputAt;
+
+		if (job.outputRevision !== undefined) recorded.outputRevision = job.outputRevision;
+
+		if (job.logCuts > 0) recorded.logCuts = job.logCuts;
+
+		return recorded;
+	};
+
+	const note = () => {
+		for (const job of source.list()) seen.set(job.id, job);
+	};
+
+	const recordAll = () => {
+		note();
+		const jobs = [...seen.values()];
+		const running = jobs.filter((job) => job.state === "running").toSorted((a, b) => a.startedAt - b.startedAt);
+
+		const finished = jobs
+			.filter((job) => job.state !== "running")
+			.toSorted((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
+			.slice(0, FINISHED_JOBS);
+
+		const kept = [...running, ...finished];
+		const keptIds = new Set(kept.map((job) => job.id));
+
+		for (const id of outputs.keys()) if (!keptIds.has(id)) outputs.delete(id);
+
+		for (const id of seen.keys()) if (!keptIds.has(id)) seen.delete(id);
+
+		return kept.map(record);
+	};
+
+	return { note, recordAll };
+}
+
 declare global {
 	var piSubagentsChildStateGenerationV1: number | undefined;
 }
@@ -33,6 +147,17 @@ const interruptRecorders = new WeakMap<ExtensionAPI, (interrupt: ChildInterrupt)
 
 export function recordChildInterrupt(pi: ExtensionAPI, interrupt: ChildInterrupt) {
 	interruptRecorders.get(pi)?.(interrupt);
+}
+
+const stateFlushers = new WeakMap<ExtensionAPI, () => void>();
+
+export function flushChildState(pi: ExtensionAPI) {
+	try {
+		stateFlushers.get(pi)?.();
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
+		console.error(`[pi-subagents] writing the child's state file before the forced exit failed: ${reason}`);
+	}
 }
 
 function preview(text: string) {
@@ -103,7 +228,11 @@ function initialSnapshot(now: number) {
 	return snapshot;
 }
 
-export function installChildStateRecorder(pi: ExtensionAPI, env: NodeJS.ProcessEnv = process.env) {
+export function installChildStateRecorder(
+	pi: ExtensionAPI,
+	env: NodeJS.ProcessEnv = process.env,
+	jobSource: ChildJobSource = SESSION_JOBS,
+) {
 	const sessionFile = env.PI_SUBAGENT_SESSION;
 
 	if (!sessionFile || env[PI_SUBAGENT_DISABLE_OBSERVATION] === "1") return;
@@ -114,6 +243,8 @@ export function installChildStateRecorder(pi: ExtensionAPI, env: NodeJS.ProcessE
 	let inRun = false;
 	let lastWriteAt = Number.NEGATIVE_INFINITY;
 	let pendingWrite: ReturnType<typeof setTimeout> | undefined;
+	const recordJobs = createJobRecorder(jobSource);
+	let stopJobEvents: (() => void) | undefined;
 
 	const writeNow = () => {
 		clearTimeout(pendingWrite);
@@ -121,6 +252,10 @@ export function installChildStateRecorder(pi: ExtensionAPI, env: NodeJS.ProcessE
 		lastWriteAt = Date.now();
 		snapshot.updatedAt = lastWriteAt;
 		snapshot.runningTools = [...running.values()];
+		const jobs = recordJobs.recordAll();
+
+		if (jobs.length > 0) snapshot.jobs = jobs;
+		else delete snapshot.jobs;
 		writeChildStateSidecar(path, snapshot);
 	};
 
@@ -163,6 +298,9 @@ export function installChildStateRecorder(pi: ExtensionAPI, env: NodeJS.ProcessE
 		scheduleWrite();
 	};
 
+	stateFlushers.set(pi, writeNow);
+	let closed = false;
+
 	interruptRecorders.set(pi, (interrupt) => {
 		snapshot.interrupt = interrupt;
 
@@ -191,6 +329,20 @@ export function installChildStateRecorder(pi: ExtensionAPI, env: NodeJS.ProcessE
 		}
 
 		recordContext(ctx);
+		closed = false;
+		stopJobEvents?.();
+		stopJobEvents = jobSource.subscribe(() => {
+			// WARNING: called inside job cleanup (stopAllJobs); a failed write must never throw into it.
+			try {
+				recordJobs.note();
+
+				if (closed) {
+					if (!stopped) writeLater();
+				} else touch(undefined, false);
+			} catch {
+				stopped = true;
+			}
+		});
 		writeNow();
 	});
 
@@ -261,6 +413,7 @@ export function installChildStateRecorder(pi: ExtensionAPI, env: NodeJS.ProcessE
 		// WARNING: an update whose 2 KB tail equals the last one can still be new output; never skip it.
 		tool.output = tailBytes(text, OUTPUT_TAIL_BYTES);
 		tool.outputAt = Date.now();
+		tool.outputRevision = (tool.outputRevision ?? 0) + 1;
 		touch();
 	});
 
@@ -333,6 +486,12 @@ export function installChildStateRecorder(pi: ExtensionAPI, env: NodeJS.ProcessE
 		snapshot.since = now;
 		snapshot.lastActivityAt = now;
 		running.clear();
+
+		// WARNING: a quitting child stops its jobs during or after this event; each job's end is still written at once.
+		if (event.reason === "reload") {
+			stopJobEvents?.();
+			stopJobEvents = undefined;
+		} else closed = true;
 		writeNow();
 	});
 }

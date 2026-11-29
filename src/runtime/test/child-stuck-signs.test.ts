@@ -85,7 +85,7 @@ void describe("stuck signs in the roster and the status digest", () => {
 			isProcessAlive: () => true,
 		});
 
-		assert.equal(line, "auth-scout [a1b2] (scout) · running tools 30m 0s · bash 30m 0s · background");
+		assert.equal(line, "auth-scout [a1b2] (scout) · running tools 30m 0s · bash running 30m 0s · background");
 	});
 
 	void it("shows no inactivity sign for an idle or exited child: its run is over", () => {

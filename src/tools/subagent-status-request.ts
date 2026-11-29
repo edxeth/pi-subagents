@@ -18,6 +18,14 @@ export interface StatusParams {
 	limit?: number;
 }
 
+interface OpenTarget {
+	who: string;
+	number: string;
+	cursor: CursorPosition | undefined;
+	pattern: SearchPattern | undefined;
+	context: number | undefined;
+}
+
 export type StatusRequest =
 	| { view: "roster" }
 	| { view: "summary"; who: string }
@@ -28,14 +36,8 @@ export type StatusRequest =
 			range: StepRange | undefined;
 			pattern: SearchPattern | undefined;
 	  }
-	| {
-			view: "open";
-			who: string;
-			number: string;
-			cursor: CursorPosition | undefined;
-			pattern: SearchPattern | undefined;
-			context: number | undefined;
-	  }
+	| ({ view: "open" } & OpenTarget)
+	| ({ view: "job" } & OpenTarget)
 	| { view: "export"; who: string };
 
 type ParsedStatusRequest = { kind: "ok"; request: StatusRequest } | { kind: "error"; message: string };
@@ -49,6 +51,7 @@ const VALID_FORMS = [
 	'- { who, open: "141" }: one step as a line-numbered document (head and tail); sub-numbers like "141.2" name calls inside a script',
 	"- { who, open, cursor }: that document from the cursor a previous result gave",
 	"- { who, open, search, context?, cursor? }: the matching lines of that document, with context lines around them",
+	'- { who, open: "j-3f2a" } (also "job j-3f2a"), with cursor, search and context as above: one of its background jobs, its command and its whole log',
 	"- { who, export: true }: write its transcript to a file for a reader subagent",
 ].join("\n");
 
@@ -58,6 +61,8 @@ const OLD_FORM =
 const KNOWN: ReadonlySet<string> = new Set(["who", "steps", "search", "context", "open", "cursor", "export"]);
 
 const ENTRY_NUMBER = /^\d{1,9}(\.\d{1,9})*$/;
+
+const JOB_ID = /^(?:job )?(j-[0-9a-f]{1,16})$/;
 
 function refuse(message: string) {
 	return { kind: "error", message: `${message}\n${VALID_FORMS}` } satisfies ParsedStatusRequest;
@@ -82,9 +87,14 @@ function searchPattern(search: string | undefined) {
 	return compileSearch(search);
 }
 
-function openRequest(params: StatusParams, who: string, open: string) {
-	if (!ENTRY_NUMBER.test(open))
-		return refuse(`open takes one step number such as "138" or "141.2", not ${JSON.stringify(clip(open))}.`);
+function openRequest(params: StatusParams, who: string, target: string) {
+	const job = JOB_ID.exec(target)?.[1];
+	const open = job ?? target;
+
+	if (job === undefined && !ENTRY_NUMBER.test(open))
+		return refuse(
+			`open takes one step number such as "138" or "141.2", or a job id such as "j-3f2a", not ${JSON.stringify(clip(open))}.`,
+		);
 
 	if (params.steps !== undefined) return refuse("steps and open exclude each other: a list or one opened step.");
 
@@ -96,7 +106,7 @@ function openRequest(params: StatusParams, who: string, open: string) {
 		return refuse("cursor is not one this tool gave out: pass the cursor text exactly as a result showed it.");
 
 	if (cursor && cursor.entry !== open) {
-		return refuse(`that cursor belongs to step "${cursor.entry}", not to step "${open}".`);
+		return refuse(`that cursor belongs to "${cursor.entry}", not to "${open}".`);
 	}
 
 	const search = searchPattern(params.search);
@@ -105,7 +115,14 @@ function openRequest(params: StatusParams, who: string, open: string) {
 
 	return {
 		kind: "ok",
-		request: { view: "open", who, number: open, cursor, pattern: search.pattern, context: params.context },
+		request: {
+			view: job === undefined ? ("open" as const) : ("job" as const),
+			who,
+			number: open,
+			cursor,
+			pattern: search.pattern,
+			context: params.context,
+		},
 	} satisfies ParsedStatusRequest;
 }
 

@@ -1,4 +1,8 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { getArtifactStorageRoot } from "../../src/artifact-storage.ts";
+import { JOB_LOG_FOLDER } from "../../src/runtime/background-job-log.ts";
+import { subagentJobLogSession } from "../../src/runtime/job-log-place.ts";
 import type { JsonObject, JsonValue } from "../../src/session/session-json.ts";
 import type { ChildStateSnapshot } from "../../src/session/child-state-sidecar.ts";
 
@@ -137,6 +141,22 @@ export function childStateFixture(overrides: Partial<ChildStateSnapshot> = {}) {
 	};
 
 	return snapshot;
+}
+
+export function childJobLogPath(sessionFile: string, id: string, project = "project") {
+	const session = subagentJobLogSession(sessionFile);
+
+	if (session === undefined) throw new Error(`${sessionFile} names no job log folder`);
+
+	return join(getArtifactStorageRoot(), project, "artifacts", session, JOB_LOG_FOLDER, `${id}.log`);
+}
+
+export function writeChildJobLog(sessionFile: string, id: string, content: string | Buffer) {
+	const path = childJobLogPath(sessionFile, id);
+	mkdirSync(dirname(path), { recursive: true });
+	writeFileSync(path, content);
+
+	return path;
 }
 
 export function sequentialToolsSession() {

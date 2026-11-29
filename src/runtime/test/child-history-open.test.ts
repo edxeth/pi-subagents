@@ -7,7 +7,7 @@ import { compileSearch, type SearchPattern } from "../../session/search-pattern.
 import { activeBranchLines, readHistoryIndex } from "../../session/session-history-index.ts";
 import { assert, createTestDir, describe, it } from "../../../test/support/index.ts";
 import { historyScope } from "../../../test/support/history-scope.ts";
-import { ObservationSession } from "../../../test/support/observation-sessions.ts";
+import { ObservationSession, toolCallBlock } from "../../../test/support/observation-sessions.ts";
 
 function pattern(search: string) {
 	const compiled = compileSearch(search);
@@ -66,6 +66,16 @@ async function allMatches(scope: HistoryScope, search: string) {
 }
 
 void describe("opening one step (plan 3.3)", () => {
+	void it("finds matches in the content of a step, never in its section labels", async () => {
+		const session = new ObservationSession();
+		session.assistant([toolCallBlock("c1", "bash", { command: "pytest -q" })]);
+		session.toolResult("c1", "bash", "F.\nE   AssertionError: pill", true);
+		const page = await opened(historyScope(session), "(?i)error");
+		const hits = page.lines.slice(1).flatMap((line) => /^ *(\d+)│/.exec(line)?.[1] ?? []);
+
+		assert.deepEqual(hits, ["5"], page.lines.join("\n"));
+	});
+
 	void it("keeps the default head-and-tail page within the room the call has left", async () => {
 		const scope = oneLine("x".repeat(30_000));
 		const page = await opened(scope, undefined, undefined, 2500);

@@ -17,6 +17,7 @@ import {
 	stopAllJobs,
 	stopJob,
 	stopLeftovers,
+	subscribeJobOutput,
 	subscribeJobs,
 	type TimeLimitArmer,
 } from "../background-jobs.ts";
@@ -242,6 +243,26 @@ void describe("background jobs", () => {
 		assert.equal(readFileSync(job.logPath, "utf8"), "out\nerr\n");
 		assert.equal(runningJobCount(), 0);
 		assert.equal(findJob(job.id)?.state, "exited");
+	});
+
+	void it("tells output listeners when a running job's log grows, and when it last printed (jobs in subagent_status)", async (t) => {
+		let heard = 0;
+		const unsubscribe = subscribeJobOutput(() => heard++);
+		t.after(unsubscribe);
+
+		const { dir, job, ended } = started(
+			"echo first; until [ -e go ]; do sleep 0.02; done; echo second; until [ -e end ]; do sleep 0.02; done",
+		);
+
+		await waitUntil(() => heard >= 1, "the first output to be noted", WAIT_MS);
+		const firstAt = job.outputAt;
+
+		assert.ok(firstAt !== undefined && firstAt >= job.startedAt);
+		writeFileSync(join(dir, "go"), "");
+		await waitUntil(() => heard >= 2, "the second output to be noted", WAIT_MS);
+		assert.ok((job.outputAt ?? 0) >= (firstAt ?? 0));
+		writeFileSync(join(dir, "end"), "");
+		await ended;
 	});
 
 	void it("stop ends the job's whole process group and reports it as stopped", async () => {

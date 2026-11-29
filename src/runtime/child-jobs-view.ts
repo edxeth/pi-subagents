@@ -1,0 +1,125 @@
+import type { ChildJob, ChildStateSnapshot } from "../session/child-state-sidecar.ts";
+import type { DisplayJob, DisplayState } from "../tools/subagent-status-display.ts";
+import { escapeControl } from "./document-pages.ts";
+import { formatElapsed } from "./elapsed-format.ts";
+
+const COMMAND_CHARS = 100;
+
+const ERROR_CHARS = 200;
+
+const SUMMARY_OUTPUT_LINES = 5;
+
+function age(from: number, now: number) {
+	return formatElapsed(Math.max(0, now - from) / 1000);
+}
+
+function oneLine(text: string, chars: number) {
+	const line = escapeControl(text.replace(/\s+/g, " ").trim());
+
+	return line.length > chars ? `${line.slice(0, chars - 1)}…` : line;
+}
+
+function counted(count: number, noun: string) {
+	return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+export function runningJobs(state: ChildStateSnapshot) {
+	return (state.jobs ?? []).filter((job) => job.state === "running");
+}
+
+function endText(job: ChildJob) {
+	const after = `after ${age(job.startedAt, job.endedAt ?? job.startedAt)}`;
+
+	switch (job.state) {
+		case "stopped":
+			return `stopped ${after}`;
+		case "timed-out":
+			return `timed out ${after}`;
+		case "failed":
+			return `failed to start: ${oneLine(job.error ?? "unknown error", ERROR_CHARS)}`;
+		default:
+			return job.exitCode !== undefined && job.exitCode !== null
+				? `exited ${job.exitCode} ${after}`
+				: `ended by ${job.signal ?? "a signal"} ${after}`;
+	}
+}
+
+export function jobNote(job: ChildJob, now: number) {
+	if (job.state === "running") {
+		const output = job.outputAt === undefined ? "no output yet" : `last output ${age(job.outputAt, now)} ago`;
+
+		return `running ${age(job.startedAt, now)} · ${output}`;
+	}
+
+	const ended = job.endedAt === undefined ? "" : ` · ended ${age(job.endedAt, now)} ago`;
+
+	return `${endText(job)}${ended}`;
+}
+
+export function jobState(job: ChildJob) {
+	if (job.state === "running") return "running" satisfies DisplayState;
+
+	return (job.state === "exited" && job.exitCode === 0 ? "ok" : "error") satisfies DisplayState;
+}
+
+const ICONS: Record<DisplayState, string> = { running: "⏵", ok: "✓", error: "✗", none: "·" };
+
+function outputLines(job: ChildJob) {
+	if (job.state !== "running" || job.output === undefined) return undefined;
+	const lines = job.output.replace(/\n$/, "").split("\n").map(escapeControl);
+
+	return lines.length === 1 && lines[0] === "" ? undefined : lines;
+}
+
+export function jobSummaryLines(state: ChildStateSnapshot, now: number, current: boolean) {
+	const jobs = state.jobs ?? [];
+
+	if (jobs.length === 0) return [];
+	const live = runningJobs(state).length;
+
+	const header = current
+		? `background jobs (${live} running, ${jobs.length - live} finished):`
+		: "background jobs (last known):";
+
+	return [
+		header,
+		...jobs.flatMap((job) =>
+			[`${ICONS[jobState(job)]} job ${job.id} ${oneLine(job.command, COMMAND_CHARS)} · ${jobNote(job, now)}`].concat(
+				(outputLines(job) ?? []).slice(-SUMMARY_OUTPUT_LINES).map((line) => `  | ${line}`),
+			),
+		),
+	];
+}
+
+export function runningJobsText(state: ChildStateSnapshot) {
+	const live = runningJobs(state).length;
+
+	return live > 0 ? counted(live, "job") + " running" : undefined;
+}
+
+export function idleJobsHeadline(state: ChildStateSnapshot, now: number) {
+	const live = runningJobs(state);
+
+	if (live.length === 0) return undefined;
+
+	if (live.length > 1) return `${live.length} jobs running`;
+
+	return `job ${live[0].id} ${jobNote(live[0], now)}`;
+}
+
+export function jobDisplayRows(state: ChildStateSnapshot, now: number, live: boolean) {
+	const jobs = state.jobs ?? [];
+
+	if (jobs.length === 0) return undefined;
+
+	return jobs.map(
+		(job) =>
+			({
+				id: job.id,
+				state: !live && job.state === "running" ? "none" : jobState(job),
+				call: { tool: "job", code: job.command, language: "bash" },
+				note: live || job.state !== "running" ? jobNote(job, now) : `last known: ${jobNote(job, now)}`,
+				output: outputLines(job),
+			}) satisfies DisplayJob,
+	);
+}

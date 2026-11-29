@@ -1,16 +1,12 @@
-import type { AgentToolResult, ExtensionAPI, Theme, ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { OBSERVATION_CALL_BYTES, OBSERVATION_RUN_BYTES, startObservationTurn } from "../runtime/observation-ledger.ts";
 import { installAttentionAlerts } from "../runtime/attention-alerts.ts";
 import { installTaskScope } from "../runtime/task-scope.ts";
 import { PI_SUBAGENT_DISABLE_OBSERVATION } from "../session/child-state-sidecar.ts";
-import {
-	MAX_CONTEXT_LINES,
-	parseStatusRequest,
-	type StatusParams,
-	type StatusRequest,
-} from "./subagent-status-request.ts";
+import { MAX_CONTEXT_LINES, type StatusParams } from "./subagent-status-request.ts";
+import type { StatusDetails } from "./subagent-status-display.ts";
+import { renderStatusCall, renderStatusResult } from "./subagent-status-render.ts";
 import { registerTranscriptExportCleanup } from "./subagent-transcript-export.ts";
 import { SUBAGENT_STATUS_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE, SUBAGENT_TOOL_NAME } from "./tool-names.ts";
 
@@ -43,7 +39,7 @@ const StatusSchema = Type.Object({
 	open: Type.Optional(
 		Type.String({
 			description:
-				'With who: one step number from a list or summary, such as "138", or "141.2" for a call inside a script. Shows that step as one line-numbered document.',
+				'With who: one step number from a list or summary, such as "138", or "141.2" for a call inside a script, or a background job id from its summary, such as "j-3f2a". Shows that step, or that job\'s command and whole log, as one line-numbered document.',
 		}),
 	),
 	cursor: Type.Optional(
@@ -56,31 +52,6 @@ const StatusSchema = Type.Object({
 		}),
 	),
 });
-
-function viewName(request: StatusRequest) {
-	return request.view;
-}
-
-function renderStatusCall(args: StatusParams, theme: Theme) {
-	const target = args.who ?? "children";
-	const parsed = parseStatusRequest(args);
-	const view = parsed.kind === "ok" ? viewName(parsed.request) : "invalid";
-	const detail = args.open ?? args.steps ?? args.search ?? "";
-
-	return new Text(
-		`▸ ${theme.fg("toolTitle", theme.bold("Status"))} ${theme.fg("accent", target)}${theme.fg("dim", ` · ${view}${detail === "" ? "" : ` ${detail}`}`)}`,
-		0,
-		0,
-	);
-}
-
-function renderStatusResult(result: AgentToolResult<unknown>, options: ToolRenderResultOptions, theme: Theme) {
-	const text = result.content.map((block) => (block.type === "text" ? block.text : "")).join("");
-	const lines = text.split("\n");
-	const shown = options.expanded ? text : (lines[1] ?? lines[0] ?? "");
-
-	return new Text(theme.fg("dim", shown), 0, 0);
-}
 
 // WARNING: Pi runs a turn's tool calls in parallel; status calls run one at a time so two never spend the same remaining cap.
 let queue: Promise<unknown> = Promise.resolve();
@@ -128,19 +99,19 @@ export function registerSubagentStatusTool(
 	const lastNamed = new Map<string, string>();
 	pi.on("session_start", () => lastNamed.clear());
 
-	pi.registerTool({
+	pi.registerTool<typeof StatusSchema, StatusDetails | undefined>({
 		name: SUBAGENT_STATUS_TOOL_NAME,
 		label: "Subagent Status",
 		exposure: SUBAGENT_TOOL_EXPOSURE,
 		description:
 			"See where your running subagents are without asking them. One view per call: the roster of members below you (no arguments), " +
-			"one member's summary (who), a list of its steps (who with steps and/or search), or one step opened in full (who with open, then cursor or search). " +
+			"one member's summary (who), a list of its steps (who with steps and/or search), or one step or background job opened in full (who with open, then cursor or search). " +
 			`Each call returns at most ${OBSERVATION_CALL_BYTES / 1024} KB, and ${OBSERVATION_RUN_BYTES / 1024} KB per run of yours. ` +
 			"Their results still arrive by themselves; do not poll. Output shows tool arguments and outputs, which can contain secrets.",
 		promptSnippet: "See where your running subagents are, without asking them.",
 		parameters: StatusSchema,
 		renderCall: (args, theme) => renderStatusCall(args, theme),
-		renderResult: (result, options, theme) => renderStatusResult(result, options, theme),
+		renderResult: (result, options, theme, context) => renderStatusResult(result, options, theme, context),
 		execute(_toolCallId, params: StatusParams, signal, _onUpdate, ctx) {
 			const observer = {
 				cwd: ctx.cwd,

@@ -54,6 +54,15 @@ export function stateHealth(child: ObservedChild, read: ChildStateRead, probe: P
 		} satisfies StateHealth;
 	}
 
+	// WARNING: the ended member record wins over a pid that probes alive: the kernel reuses pids.
+	if (state.state !== "exited" && child.place?.exited === true) {
+		return {
+			kind: "stale",
+			reason: `its member record says it ended; process ${state.pid} recorded no exit`,
+			state,
+		} satisfies StateHealth;
+	}
+
 	return { kind: "current", state } satisfies StateHealth;
 }
 

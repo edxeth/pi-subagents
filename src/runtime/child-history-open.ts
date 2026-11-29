@@ -1,5 +1,4 @@
 import {
-	documentItems,
 	itemPosition,
 	MAY_MISS_NOTE,
 	mayReachBeyondContext,
@@ -12,14 +11,15 @@ import {
 	startSearchClock,
 	stopSearchClock,
 } from "../session/pattern-search.ts";
+import { type EntryDocument, searchItems } from "../session/entry-document.ts";
 import type { SearchPattern } from "../session/search-pattern.ts";
 import {
 	availability,
-	documentLines,
 	entrySummary,
 	formatSize,
 	type HistoryScope,
 	isAbandoned,
+	stepDocument,
 } from "./child-history-entries.ts";
 import { comparePositions, type DocPosition, headAndTail, renderFrom, renderSegment } from "./document-pages.ts";
 import { type CursorPosition, encodeCursor } from "./history-cursor.ts";
@@ -45,10 +45,16 @@ export interface OpenRequest {
 	context: number;
 }
 
+export interface PageCut {
+	from: DocPosition;
+	to?: DocPosition;
+}
+
 interface OpenPage {
 	lines: string[];
 	notes: string[];
 	next?: string;
+	cut?: PageCut;
 }
 
 type OpenResult = { kind: "error"; message: string } | { kind: "ok"; page: OpenPage };
@@ -75,7 +81,10 @@ function defaultPage(lines: string[], number: string, room: number) {
 	const view = headAndTail(lines, whole, Math.floor(whole / 2));
 	const page: OpenPage = { lines: [...view.head.lines], notes: [] };
 
-	if (view.cutFrom) page.next = cursorFor(number, view.cutFrom);
+	if (view.cutFrom) {
+		page.next = cursorFor(number, view.cutFrom);
+		page.cut = view.tail && view.cutTo ? { from: view.cutFrom, to: view.cutTo } : { from: view.cutFrom };
+	}
 
 	if (view.tail && view.cutFrom && view.cutTo) {
 		const from = view.cutFrom.char > 0 ? ` (from char ${view.cutFrom.char})` : "";
@@ -119,9 +128,9 @@ interface DocumentScan {
 	ms: number;
 }
 
-async function scanDocument(lines: string[], pattern: SearchPattern, start: DocPosition, limits: SearchLimits) {
+async function scanDocument(document: EntryDocument, pattern: SearchPattern, start: DocPosition, limits: SearchLimits) {
 	const clock = startSearchClock(limits);
-	const items = documentItems(lines, start);
+	const items = searchItems(document, start);
 	const found: DocumentScan = { hits: [], skipped: [], partial: false, ms: 0 };
 
 	for (;;) {
@@ -175,13 +184,14 @@ function hitWindow(lines: string[], number: string, hit: FoundHit, budget: numbe
 
 async function searchPage(
 	lines: string[],
+	document: EntryDocument,
 	request: OpenRequest,
 	pattern: SearchPattern,
 	start: DocPosition,
 	budget: number,
 	limits: SearchLimits,
 ) {
-	const scan = await scanDocument(lines, pattern, start, limits);
+	const scan = await scanDocument(document, pattern, start, limits);
 	const page: OpenPage = { lines: [], notes: [] };
 	let used = 0;
 	let shownThrough = start.line - 1;
@@ -278,22 +288,38 @@ export async function openPage(scope: HistoryScope, request: OpenRequest, budget
 	}
 
 	const running = entry.callId !== undefined && scope.running.has(entry.callId);
-	const lines = documentLines(scope, entry, running);
+	const document = stepDocument(scope, entry, running);
+
+	return openDocument(document, `entry ${request.number}`, request, budget, limits, (lines) =>
+		headerLine(scope, request.number, lines),
+	);
+}
+
+async function openDocument(
+	document: EntryDocument,
+	what: string,
+	request: OpenRequest,
+	budget: number,
+	limits: SearchLimits,
+	headerFor: (lines: string[]) => string,
+) {
+	const lines = document.lines;
 	const start = request.cursor ?? { line: 0, char: 0 };
 
 	if (start.line > lines.length) {
 		return {
 			kind: "error",
-			message: `The cursor points past the end of entry ${request.number} (${lines.length} lines).`,
+			message: `The cursor points past the end of ${what} (${lines.length} lines).`,
 		} satisfies OpenResult;
 	}
 
-	const header = headerLine(scope, request.number, lines);
+	const header = headerFor(lines);
 	const room = budget - Buffer.byteLength(header) - 1;
 	let page: OpenPage;
 
-	if (request.pattern) page = await searchPage(lines, request, request.pattern, start, room, limits);
-	else if (request.cursor) page = readPage(lines, request.number, start, Math.min(OPEN_PAGE_BYTES, room));
+	if (request.pattern) {
+		page = await searchPage(lines, document, request, request.pattern, start, room, limits);
+	} else if (request.cursor) page = readPage(lines, request.number, start, Math.min(OPEN_PAGE_BYTES, room));
 	else page = defaultPage(lines, request.number, room);
 
 	page.lines.unshift(header);

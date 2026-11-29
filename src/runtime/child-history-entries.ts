@@ -1,5 +1,5 @@
 import type { ChildStateSnapshot } from "../session/child-state-sidecar.ts";
-import { entryDocument } from "../session/entry-document.ts";
+import { entryDocument, type EntryDocument } from "../session/entry-document.ts";
 import type { HistoryEntry, HistoryIndex } from "../session/session-history-index.ts";
 
 const DOCUMENT_CACHE_CHARS = 32 * 1024 * 1024;
@@ -117,7 +117,7 @@ function activeEdits(scope: HistoryScope) {
 	return marks;
 }
 
-function editMark(scope: HistoryScope, entry: HistoryEntry) {
+export function editMark(scope: HistoryScope, entry: HistoryEntry) {
 	const ids = [scope.index.lineIds[entry.line], entry.result ? scope.index.lineIds[entry.result.line] : undefined];
 	const marks = activeEdits(scope);
 	const edit = ids.map((id) => (id === undefined ? undefined : marks.get(id))).find((mark) => mark !== undefined);
@@ -133,7 +133,7 @@ export function entryLine(scope: HistoryScope, entry: HistoryEntry) {
 }
 
 interface CachedDocument {
-	lines: string[];
+	document: EntryDocument;
 	chars: number;
 }
 
@@ -141,16 +141,16 @@ const documents = new Map<string, CachedDocument>();
 
 let cachedChars = 0;
 
-export function documentLines(scope: HistoryScope, entry: HistoryEntry, running: boolean) {
+export function stepDocument(scope: HistoryScope, entry: HistoryEntry, running: boolean) {
 	const key = `${scope.index.generation}|${entry.number}|${entry.result?.line ?? -1}|${running}`;
 	const cached = documents.get(key);
 
-	if (cached) return cached.lines;
-	const lines = entryDocument(scope.index, entry, running).lines;
-	const chars = lines.reduce((sum, line) => sum + line.length + 1, 0);
+	if (cached) return cached.document;
+	const document = entryDocument(scope.index, entry, running);
+	const chars = document.lines.reduce((sum, line) => sum + line.length + 1, 0);
 
-	if (chars > DOCUMENT_CACHE_CHARS / 4) return lines;
-	documents.set(key, { lines, chars });
+	if (chars > DOCUMENT_CACHE_CHARS / 4) return document;
+	documents.set(key, { document, chars });
 	cachedChars += chars;
 
 	for (const [stale, value] of documents) {
@@ -159,5 +159,5 @@ export function documentLines(scope: HistoryScope, entry: HistoryEntry, running:
 		cachedChars -= value.chars;
 	}
 
-	return lines;
+	return document;
 }

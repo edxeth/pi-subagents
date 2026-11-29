@@ -38,6 +38,7 @@ export interface ChildRunningTool {
 	parentId?: string;
 	output?: string;
 	outputAt?: number;
+	outputRevision?: number;
 }
 
 export interface ChildToolCallRecord {
@@ -86,6 +87,29 @@ export interface ChildInterrupt {
 	resumedAt?: number;
 }
 
+const CHILD_JOB_STATES = ["running", "exited", "stopped", "timed-out", "failed"] as const;
+
+export type ChildJobState = (typeof CHILD_JOB_STATES)[number];
+
+const CHILD_JOB_ID = /^j-[0-9a-f]{1,16}$/;
+
+export interface ChildJob {
+	id: string;
+	command: string;
+	state: ChildJobState;
+	startedAt: number;
+	logPath: string;
+	endedAt?: number;
+	exitCode?: number | null;
+	signal?: string;
+	error?: string;
+	output?: string;
+	outputAt?: number;
+	logCuts?: number;
+	commandCut?: boolean;
+	outputRevision?: number;
+}
+
 export interface ChildStateSnapshot {
 	pid: number;
 	generation: string;
@@ -106,6 +130,7 @@ export interface ChildStateSnapshot {
 	transcript: boolean;
 	branchMove?: ChildBranchMove;
 	interrupt?: ChildInterrupt;
+	jobs?: ChildJob[];
 }
 
 export type ChildStateRead =
@@ -191,12 +216,15 @@ function decodeRunningTool(value: JsonValue | undefined) {
 	const parentId = readJsonString(value.parentId);
 	const output = readJsonString(value.output);
 	const outputAt = readJsonNumber(value.outputAt);
+	const outputRevision = readJsonNumber(value.outputRevision);
 
 	if (parentId !== undefined) tool.parentId = parentId;
 
 	if (output !== undefined) tool.output = output;
 
 	if (outputAt !== undefined) tool.outputAt = outputAt;
+
+	if (outputRevision !== undefined) tool.outputRevision = outputRevision;
 
 	return tool satisfies ChildRunningTool | undefined;
 }
@@ -224,6 +252,59 @@ function decodeInterrupt(value: JsonValue | undefined) {
 	return (resumedAt === undefined ? { letterId, at, stopped } : { letterId, at, stopped, resumedAt }) satisfies
 		| ChildInterrupt
 		| undefined;
+}
+
+function isChildJobState(value: string | undefined): value is ChildJobState {
+	return CHILD_JOB_STATES.some((state) => state === value);
+}
+
+function decodeJob(value: JsonValue) {
+	if (!isJsonObject(value)) return undefined;
+	const id = readJsonString(value.id);
+	const command = readJsonString(value.command);
+	const state = readJsonString(value.state);
+	const startedAt = readJsonNumber(value.startedAt);
+	const logPath = readJsonString(value.logPath);
+
+	if (id === undefined || !CHILD_JOB_ID.test(id) || command === undefined || !isChildJobState(state)) return undefined;
+
+	if (startedAt === undefined || logPath === undefined) return undefined;
+	const job: ChildJob = { id, command, state, startedAt, logPath };
+	const endedAt = readJsonNumber(value.endedAt);
+	const exitCode = value.exitCode === null ? null : readJsonNumber(value.exitCode);
+	const signal = readJsonString(value.signal);
+	const error = readJsonString(value.error);
+	const output = readJsonString(value.output);
+	const outputAt = readJsonNumber(value.outputAt);
+	const logCuts = readJsonNumber(value.logCuts);
+	const commandCut = readJsonBoolean(value.commandCut);
+	const outputRevision = readJsonNumber(value.outputRevision);
+
+	if (endedAt !== undefined) job.endedAt = endedAt;
+
+	if (exitCode !== undefined) job.exitCode = exitCode;
+
+	if (signal !== undefined) job.signal = signal;
+
+	if (error !== undefined) job.error = error;
+
+	if (output !== undefined) job.output = output;
+
+	if (outputAt !== undefined) job.outputAt = outputAt;
+
+	if (logCuts !== undefined) job.logCuts = logCuts;
+
+	if (commandCut !== undefined) job.commandCut = commandCut;
+
+	if (outputRevision !== undefined) job.outputRevision = outputRevision;
+
+	return job satisfies ChildJob | undefined;
+}
+
+function decodeJobs(value: JsonValue | undefined) {
+	if (!Array.isArray(value)) return undefined;
+
+	return value.flatMap((element) => decodeJob(element) ?? []) satisfies ChildJob[] | undefined;
 }
 
 function decodeToolCall(value: JsonValue | undefined) {
@@ -348,6 +429,7 @@ function decodeSnapshot(value: JsonObject) {
 	const thinkingLevel = readJsonString(value.thinkingLevel);
 	const branchMove = decodeBranchMove(value.branchMove);
 	const interrupt = decodeInterrupt(value.interrupt);
+	const jobs = decodeJobs(value.jobs);
 
 	if (lastError) snapshot.lastError = lastError;
 
@@ -360,6 +442,8 @@ function decodeSnapshot(value: JsonObject) {
 	if (branchMove) snapshot.branchMove = branchMove;
 
 	if (interrupt) snapshot.interrupt = interrupt;
+
+	if (jobs && jobs.length > 0) snapshot.jobs = jobs;
 
 	return snapshot;
 }
