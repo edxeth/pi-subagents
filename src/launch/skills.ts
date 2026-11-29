@@ -7,7 +7,12 @@ import {
 	stripFrontmatter,
 } from "@earendil-works/pi-coding-agent";
 import { getAgentConfigDir } from "../agents/definitions.ts";
-import { parseSkillListEntries, serializeSkillVisibility, type SkillListEntry } from "./skill-visibility.ts";
+import {
+	PROJECT_SKILLS_SELECTOR,
+	parseSkillListEntries,
+	serializeSkillVisibility,
+	type SkillListEntry,
+} from "./skill-visibility.ts";
 
 type SkillAvailability = { mode: "all" } | { mode: "none" } | { mode: "only"; names: string[]; skills: Skill[] };
 
@@ -116,7 +121,41 @@ function pickSkillsByName(names: string[], byName: Map<string, Skill>) {
 	});
 }
 
-function resolveAvailability(entries: SkillListEntry[], skills: Skill[]) {
+function isSelector(name: string) {
+	return name.startsWith("@");
+}
+
+function assertKnownSelectors(names: string[]) {
+	const unknown = names.filter((name) => isSelector(name) && name !== PROJECT_SKILLS_SELECTOR);
+
+	if (unknown.length > 0) {
+		throw new Error(
+			`Unknown skills selector${unknown.length === 1 ? "" : "s"}: ${unknown.join(", ")}. The only selector is ${PROJECT_SKILLS_SELECTOR}.`,
+		);
+	}
+}
+
+function expandAllowlist(names: string[], skills: Skill[], projectSkills: Skill[]) {
+	if (!names.includes(PROJECT_SKILLS_SELECTOR)) return resolveSkillNames(names, skills);
+
+	const named = resolveSkillNames(
+		names.filter((name) => name !== PROJECT_SKILLS_SELECTOR),
+		skills,
+	);
+
+	const namedByName = new Map(named.map((skill) => [skill.name, skill]));
+	const expanded = new Map<string, Skill>();
+
+	for (const name of names) {
+		const entrySkills = name === PROJECT_SKILLS_SELECTOR ? projectSkills : pickSkillsByName([name], namedByName);
+
+		for (const skill of entrySkills) if (!expanded.has(skill.name)) expanded.set(skill.name, skill);
+	}
+
+	return [...expanded.values()];
+}
+
+function resolveAvailability(entries: SkillListEntry[], skills: Skill[], projectSkills: Skill[]) {
 	const names = splitSkillNames(entries);
 
 	if (names.length === 0 || (names.length === 1 && names[0] === "all")) {
@@ -129,10 +168,12 @@ function resolveAvailability(entries: SkillListEntry[], skills: Skill[]) {
 		throw new Error("Use `skills: all`, `skills: none`, or a comma-separated skill name list; do not mix these forms.");
 	}
 
+	const expanded = expandAllowlist(names, skills, projectSkills);
+
 	return {
 		mode: "only",
-		names,
-		skills: resolveSkillNames(names, skills),
+		names: expanded.map((skill) => skill.name),
+		skills: expanded,
 	} satisfies SkillAvailability;
 }
 
@@ -164,6 +205,12 @@ function resolveInjectSkills(injectEntries: SkillListEntry[], availability: Skil
 
 	const names = splitSkillNames(injectEntries);
 
+	if (names.some(isSelector)) {
+		throw new Error(
+			`inject-skills does not accept selectors (got "${names.filter(isSelector).join(", ")}"). Name each skill to inject.`,
+		);
+	}
+
 	if (names.length === 0 || (names.length === 1 && names[0] === "none")) return [];
 
 	if (names.includes("all") || names.includes("none")) {
@@ -179,15 +226,30 @@ function resolveInjectSkills(injectEntries: SkillListEntry[], availability: Skil
 	return resolveSkillNames(names, skills);
 }
 
+async function discoverProjectSkills(
+	trustedSkills: Skill[],
+	cwd: string,
+	agentDir: string | undefined,
+	extensionSpecs: string[] | undefined,
+	projectTrusted: boolean,
+) {
+	const skills = projectTrusted ? trustedSkills : (await discoverSkills(cwd, agentDir, extensionSpecs, false)).skills;
+
+	return skills.filter((skill) => skill.sourceInfo.scope === "project");
+}
+
 export async function buildSkillLaunchPlan(
 	rawSkills: string | undefined,
 	rawInjectSkills: string | undefined,
 	cwd: string,
 	agentDir?: string,
 	extensionSpecs?: string[],
+	projectTrusted?: boolean,
 ) {
 	const skillEntries = parseSkillListEntries(rawSkills);
 	const skillNames = splitSkillNames(skillEntries);
+
+	assertKnownSelectors(skillNames);
 	const injectEntries = parseSkillListEntries(rawInjectSkills);
 	const injectNamesInput = splitSkillNames(injectEntries);
 	const noInject = injectNamesInput.length === 0 || (injectNamesInput.length === 1 && injectNamesInput[0] === "none");
@@ -215,7 +277,17 @@ export async function buildSkillLaunchPlan(
 	}
 
 	const discovered = await discoverSkills(cwd, agentDir, extensionSpecs);
-	const availability = resolveAvailability(skillEntries, discovered.skills);
+	let projectSkills: Skill[] = [];
+
+	if (skillNames.includes(PROJECT_SKILLS_SELECTOR)) {
+		if (projectTrusted === undefined) {
+			throw new Error(`Cannot expand ${PROJECT_SKILLS_SELECTOR} without the child's project trust.`);
+		}
+
+		projectSkills = await discoverProjectSkills(discovered.skills, cwd, agentDir, extensionSpecs, projectTrusted);
+	}
+
+	const availability = resolveAvailability(skillEntries, discovered.skills, projectSkills);
 	const injectSkills = resolveInjectSkills(injectEntries, availability, discovered.skills);
 	const injectNames = injectSkills.map((skill) => skill.name);
 	const launchArgs: string[] = [];

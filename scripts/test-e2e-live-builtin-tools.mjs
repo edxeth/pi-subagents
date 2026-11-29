@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
@@ -7,6 +8,7 @@ import { liveThinkingLine } from "./live-test-config.mjs";
 import {
 	findSubagentChild,
 	getAssistantTexts,
+	getSessionHeader,
 	getToolResults,
 	getUserText,
 	listJsonlFiles,
@@ -14,6 +16,7 @@ import {
 	runPi,
 	setup,
 } from "./live-test-common.mjs";
+import { GIT_ISOLATION_ENV } from "./live-worktree-repo.mjs";
 
 const ctx = setup("builtin-tools");
 
@@ -441,6 +444,84 @@ function assertExtensionsPersisted(events, expectedBuiltins, label) {
 	);
 }
 
+const selectorRepo = join(ctx.tmpRoot, "selector-repo");
+
+const selectorToken = Math.random().toString(16).slice(2, 10);
+
+const SELECTOR_SKILLS = {
+	pi: `live-sel-pi-${selectorToken}`,
+	agents: `live-sel-agents-${selectorToken}`,
+	global: `live-sel-global-${selectorToken}`,
+};
+
+function writeSelectorSkill(skillsDir, name) {
+	mkdirSync(join(skillsDir, name), { recursive: true });
+	writeFileSync(
+		join(skillsDir, name, "SKILL.md"),
+		`---\nname: ${name}\ndescription: Live selector probe.\n---\nProbe.\n`,
+	);
+}
+
+function selectorGit(args) {
+	execFileSync("git", ["-c", "user.name=live", "-c", "user.email=live@localhost", ...args], {
+		cwd: selectorRepo,
+		env: { ...process.env, ...GIT_ISOLATION_ENV },
+		stdio: "ignore",
+	});
+}
+
+function prepareSelectorRepo() {
+	if (existsSync(selectorRepo)) return;
+	mkdirSync(selectorRepo, { recursive: true });
+	selectorGit(["init", "--quiet", "--initial-branch=main"]);
+	writeFileSync(join(selectorRepo, ".gitignore"), ".pi/\n.agents/\n");
+	writeFileSync(join(selectorRepo, "README.md"), "Synthetic selector repo.\n");
+	selectorGit(["add", "."]);
+	selectorGit(["commit", "--quiet", "-m", "base"]);
+	writeSelectorSkill(join(selectorRepo, ".pi", "skills"), SELECTOR_SKILLS.pi);
+	writeSelectorSkill(join(selectorRepo, ".agents", "skills"), SELECTOR_SKILLS.agents);
+	writeSelectorSkill(join(ctx.configDir, "skills"), SELECTOR_SKILLS.global);
+}
+
+function selectorBody(label) {
+	return [
+		"Look at the available skills block of your system prompt. Do not call any tool.",
+		`Reply with exactly \`${label}=\` followed by the names of the listed skills that start with \`live-sel-\`, sorted and comma-separated, or \`${label}=NONE\` when none is listed, and nothing else.`,
+	].join("\n");
+}
+
+function prepareSelectorScenario(name, label, flags) {
+	prepareSelectorRepo();
+	writeScenarioAgent(
+		name,
+		{ extensions: "none", tools: "read", skills: "@project", worktree: "true", cwd: selectorRepo, flags },
+		selectorBody(label),
+	);
+}
+
+function checkSelectorScenario(id, name, label, expected) {
+	const { parent, events } = launchChild(name);
+	const metadata = launchMetadata(events);
+	assertEqual(metadata?.skills, "@project", `${id}: persisted skills`);
+	const worktreePath = metadata?.worktree?.worktreePath ?? "";
+	assertTrue(
+		worktreePath && worktreePath !== selectorRepo,
+		`${id}: the child ran without a worktree: ${worktreePath}.`,
+	);
+	assertEqual(getSessionHeader(events)?.cwd, worktreePath, `${id}: the child's cwd`);
+	assertTrue(
+		!existsSync(join(worktreePath, ".pi", "skills")) && !existsSync(join(worktreePath, ".agents", "skills")),
+		`${id}: the ignored skills reached the worktree.`,
+	);
+	const reported = finalText(events).trim();
+	assertEqual(
+		reported,
+		`${label}=${expected.length > 0 ? expected.toSorted().join(",") : "NONE"}`,
+		`${id}: reported skills`,
+	);
+	record(id, parent.events, events, [], `@project gave ${expected.length} source-only project skills`);
+}
+
 const scenarios = [
 	{
 		id: "V1",
@@ -805,6 +886,24 @@ const scenarios = [
 				["codemode", "bash"],
 				"wrap-up replayed -e builtin:* after the agent file changed, tool calls refused",
 			);
+		},
+	},
+	{
+		id: "S1",
+		prepare() {
+			prepareSelectorScenario("live-bt-s1", "S1_SKILLS", "--approve");
+		},
+		check() {
+			checkSelectorScenario("S1", "live-bt-s1", "S1_SKILLS", [SELECTOR_SKILLS.pi, SELECTOR_SKILLS.agents]);
+		},
+	},
+	{
+		id: "S2",
+		prepare() {
+			prepareSelectorScenario("live-bt-s2", "S2_SKILLS", undefined);
+		},
+		check() {
+			checkSelectorScenario("S2", "live-bt-s2", "S2_SKILLS", []);
 		},
 	},
 ];

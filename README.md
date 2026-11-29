@@ -174,7 +174,7 @@ For a fuller example of the intended style, see the [scout agent gist by edxeth]
 | `extensions` | `all` | Which extension code loads in the child: `all`, `none`, or a comma-separated allowlist |
 | `tools` | `all` | Child tool availability: `all`, `none`, a comma-separated allowlist of Pi tool names and `*` patterns, or a list of only `+name`/`-name` entries that changes Pi's default selection. Lists may include built-in, extension/custom, and protocol tools. `none` disables built-in tools while preserving extension/custom tools unless denied. See [Child tools and extensions](#child-tools-and-extensions). |
 | `deny-tools` | unset | Final comma-separated tool names to remove from the child after built-in tools, extensions, and protocol tools are selected |
-| `skills` | `all` | Child skill availability: `all`, `none`, or a comma-separated allowlist resolved by skill name. Entries may carry a visibility annotation: `name=auto` advertises the skill in the child's system prompt even when its frontmatter disables model invocation; `name=manual` hides it from that child only. |
+| `skills` | `all` | Child skill availability: `all`, `none`, or a comma-separated allowlist resolved by skill name, where `@project` adds the project's skills at each launch (see [Project skills](#project-skills-project)). Entries may carry a visibility annotation: `name=auto` advertises the skill in the child's system prompt even when its frontmatter disables model invocation; `name=manual` hides it from that child only. |
 | `inject-skills` | unset | Comma-separated skills to load into the child prompt before the task |
 | `no-context-files` | `false` | Skip project context-file discovery in the child, including `AGENTS.override.md`, `AGENTS.md`, and `CLAUDE.md`. Pi loads these files independently of project approval. |
 | `inherit-append-system` | `false` | Let Pi load the child's applicable global or trusted-project `APPEND_SYSTEM.md` file |
@@ -1105,11 +1105,31 @@ skills: context7=auto, torpathy=manual, tdd
 
 - `=auto` advertises the skill in this child's `<available_skills>` prompt block even when its SKILL.md sets `disable-model-invocation: true`. The skill stays hidden everywhere else.
 - `=manual` hides the skill from this child's prompt only, but it can still be invoked manually. It stays advertised in the main session and in other agents.
-- Plain names keep Pi's own visibility. `all` and `none` cannot carry annotations.
+- Plain names keep Pi's own visibility. `all`, `none` and `@project` cannot carry annotations.
 
 The precedence is: agent annotation > global manual list (as materialized into skill frontmatter) > upstream frontmatter. Bad values (`=banana`) and conflicting annotations for one skill fail at launch with a clear error.
 
 Visibility is applied at turn time: the runtime corrects the child's loaded skill list in place, and Pi renders the skills block from the corrected list (Pi 0.86 and later). Since Pi 1.0.4, Pi chooses the instruction line from the child's declared tools, so a child whose `read` tool is hidden behind codemode is not told to use `read`. Extensions that rebuild a skills section from the structured skill list (tool adapters that replace Pi's native tools, for example) inherit the correction too. With Pi 0.85, the runtime swaps the rendered `<available_skills>` section instead. No SKILL.md file is ever written or modified. Annotations require the allowlist form; an agent with `skills: all` has nowhere to put one.
+
+#### Project skills: `@project`
+
+`@project` in the list stands for every project-scope skill Pi discovers for the child:
+
+```md
+---
+name: worker
+skills: torpathy, @project
+---
+```
+
+The child gets `torpathy` plus the project's skills, each skill once, even when a named skill is also a project skill. Project-scope skills are the ones Pi loads from the project: `.pi/skills/`, `.agents/skills/` in the working folder and its parents up to the repository root, and skills from project settings and project packages. Global skills, settings and packages in the agent config root, and skills of extensions listed in `extensions` are not project scope; name them to include them.
+
+- **Fresh per launch.** The selector expands when the child launches, and again when it resumes, so a skill added to the project since the agent was written, or since the last launch, is included. The session records `@project`, not the expanded list.
+- **Project trust.** The selector expands under the child's own project trust: `trust-project: true` for an interactive child, or `--approve` in `flags`. A background child, or an interactive child without trust, gets no project skill from `@project`, as Pi itself would load none for it. Named entries keep their lookup: a named project skill still resolves for an untrusted child.
+- **No match.** `skills: @project` in a project without project skills, or for an untrusted child, starts the child with no skills (`--no-skills`).
+- **Worktree children.** The selector expands in the source folder, the folder the child would run in without a worktree, so gitignored `.pi/skills/` and `.agents/skills/` folders that exist only in your checkout still reach the child. A skill that exists only in another child's worktree (a sibling) is not found until you integrate that child's handoff into the source checkout. A worktree child that launches its own children is their source: they see the project skills in its worktree, where ignored folders exist only when [`.worktreeinclude`](#worktreeinclude) copies them.
+- **Visibility and injection.** Annotations on named entries apply after expansion (`review=manual, @project`), and `inject-skills` may name any skill the selector made available. `@project` itself takes no annotation, `inject-skills: @project` fails at launch (name each skill to inject), and so do an unknown selector such as `@user` and a list that mixes `@project` with `all` or `none`.
+- **Strict names.** A named skill that does not exist still fails the launch, also next to `@project`.
 
 `skills` resolves names from the same places Pi sees skills, including:
 
@@ -1731,7 +1751,7 @@ node --test test/launch/interactive-launch.test.ts
 
 `test/mux/herdr-core.test.ts` covers detection, the setup hint, child terminal creation with Herdr app labels, I/O, screen polling, and close. `test/mux/herdr-core-placement.test.ts` covers the `auto`, `tab`, and `same-tab` policies and the error for any other value. `test/launch/interactive-launch.test.ts` covers launch parity for cwd, env, flags, trust-project approval, session settings, model and thinking resolution, tool narrowing, skills, lifecycle policy, forked children, and the close of a terminal whose launch command never arrives. `test/launch/background-host.test.ts` runs background children through a fake `herdr-core` that executes them, `src/runtime/test/background-watch-hosted.test.ts` covers the watcher's wait for a hosted exit report, and `src/tools/test/hosted-terminal-status.test.ts` covers the status reports. `test/mux/herdr-core-work.test.ts` covers the outstanding work label, and `src/mux/test/herdr-core-ownership.test.ts`, `src/mux/test/herdr-core-cleanup.test.ts`, and `test/mux/herdr-core-reaper.test.ts` cover the cleanup of hosted terminals.
 
-The live scripts are a small core that proves what the unit tests cannot: the behavior of a real model, the real Herdr app and herdr-core, and real Pi processes that no unit suite starts. `test:live-herdr-pi`, `test:live-herdr-core-pi` and `test:live-herdr-timeout-wrap-up` cover child terminals, panes and tabs in the Herdr app; `test:live-herdr-wait-answer` covers messaging between a TUI parent and an interactive child; `test:live-herdr-cache-warming` covers cache warming against a real provider; `test:e2e-live-builtin-tools` covers Pi's built-in extensions and MCP servers in real children and is the reference for the delegation classification; `test:e2e-live-background-parent` covers a real model's notes, questions and answers between `pi -p` parents and background children; `test:e2e-live-busy-parent` and `test:e2e-live-child-role` measure model behavior before and after a change; `test:e2e-live-verified-fanout` and `test:live-verifier-runtime` cover verified fan-out with the real verifier; `test:live-test-teardown` checks the live teardown helper against real processes.
+The live scripts are a small core that proves what the unit tests cannot: the behavior of a real model, the real Herdr app and herdr-core, and real Pi processes that no unit suite starts. `test:live-herdr-pi`, `test:live-herdr-core-pi` and `test:live-herdr-timeout-wrap-up` cover child terminals, panes and tabs in the Herdr app; `test:live-herdr-wait-answer` covers messaging between a TUI parent and an interactive child; `test:live-herdr-cache-warming` covers cache warming against a real provider; `test:e2e-live-builtin-tools` covers Pi's built-in extensions and MCP servers in real children, and a real worktree child's `skills: @project` with and without project trust (scenarios `S1` and `S2`), and is the reference for the delegation classification; `test:e2e-live-background-parent` covers a real model's notes, questions and answers between `pi -p` parents and background children; `test:e2e-live-busy-parent` and `test:e2e-live-child-role` measure model behavior before and after a change; `test:e2e-live-verified-fanout` and `test:live-verifier-runtime` cover verified fan-out with the real verifier; `test:live-test-teardown` checks the live teardown helper against real processes.
 
 Live scripts take their scenarios as arguments (`node scripts/<script> [scenario...]`) or as a variable (`PI_SUBAGENT_LIVE_BUILTIN_SCENARIOS`, `CELL`), and run all of them by default. `PI_SUBAGENT_LIVE_EVIDENCE_DIR` receives the sessions, fixture logs and a summary per scenario, `PI_SUBAGENT_KEEP_E2E_TMP=1` keeps the temp root, `PI_E2E_PI_BIN` names the `pi` to run, and `PI_SUBAGENT_LIVE_REPO` points a baseline run at another checkout. Run a live script with the `PI_SUBAGENT_*` variables of an enclosing subagent unset.
 

@@ -473,6 +473,79 @@ void describe("skills of a child in a child worktree", () => {
 		assert.equal(skillArgCount(allowlist, userSkill), 0, "the allowlist is not widened");
 	});
 
+	void it("expands skills: @project in a worktree child from the source's gitignored .pi/skills and .agents/skills, not from a sibling worktree", async () => {
+		const fixture = startFixture();
+		const { probe, userSkill } = writeSkills(fixture);
+		const agentsSkill = join(fixture.repo, ".agents", "skills", "agents-probe", "SKILL.md");
+		write(dirname(agentsSkill), "SKILL.md", "---\nname: agents-probe\ndescription: Agents probe.\n---\nProbe.\n");
+		writeFileSync(join(fixture.repo, ".git", "info", "exclude"), ".agents/\n");
+		assert.equal(gitLine(fixture.repo, ["status", "--porcelain"]), "", "both skill folders are ignored");
+		writeAgent(
+			projectAgents(fixture),
+			"selector",
+			"mode: background\nworktree: true\nflags: --approve\nskills: user-skill, @project",
+		);
+		writeAgent(
+			projectAgents(fixture),
+			"selector-untrusted",
+			"mode: background\nworktree: true\nskills: user-skill, @project",
+		);
+
+		const sibling = await coordinate("selector", fixture.repo, fixture.parentSession);
+		assert.ok(sibling.worktree);
+		const siblingRoot = sibling.worktree.created.worktreePath;
+		assert.ok(
+			!existsSync(join(siblingRoot, ".pi", "skills", "probe")),
+			"the ignored project skill stays in the source",
+		);
+		assert.ok(!existsSync(join(siblingRoot, ".agents", "skills", "agents-probe")));
+		const siblingOnly = join(siblingRoot, ".pi", "skills", "sibling-only", "SKILL.md");
+		write(dirname(siblingOnly), "SKILL.md", "---\nname: sibling-only\ndescription: Sibling.\n---\nSibling.\n");
+
+		const trusted = await coordinate("selector", fixture.repo, fixture.parentSession);
+		const untrusted = await coordinate("selector-untrusted", fixture.repo, fixture.parentSession);
+
+		assert.ok(trusted.skillLaunchArgs.includes("--no-skills"), trusted.skillLaunchArgs.join(" "));
+		assert.equal(skillArgCount(trusted.skillLaunchArgs, probe), 1, "the source-only .pi skill reaches the child");
+		assert.equal(
+			skillArgCount(trusted.skillLaunchArgs, agentsSkill),
+			1,
+			"the source-only .agents skill reaches the child",
+		);
+		assert.equal(skillArgCount(trusted.skillLaunchArgs, userSkill), 1);
+		assert.equal(
+			skillArgCount(trusted.skillLaunchArgs, siblingOnly),
+			0,
+			"a skill only in a sibling worktree is not found",
+		);
+		assert.deepEqual(
+			untrusted.skillLaunchArgs,
+			["--no-skills", "--skill", userSkill],
+			"no project skill without trust",
+		);
+
+		for (const launch of [sibling, trusted, untrusted]) {
+			// oxlint-disable-next-line no-await-in-loop -- claims release one at a time, as their launches came.
+			await launch.worktree?.claim.release();
+		}
+	});
+
+	void it("expands skills: @project for a child without a worktree under its project trust", async () => {
+		const fixture = startFixture();
+		const { probe, userSkill } = writeSkills(fixture);
+		writeAgent(projectAgents(fixture), "trusted", "mode: background\nflags: --approve\nskills: @project");
+		writeAgent(projectAgents(fixture), "untrusted", "mode: background\nskills: @project");
+
+		const trusted = loggedArgv(await launchLogged(fixture, "trusted", fixture.repo, fixture.parentSession));
+		const untrusted = loggedArgv(await launchLogged(fixture, "untrusted", fixture.repo, fixture.parentSession));
+
+		assert.ok(trusted.includes("--no-skills"), trusted.join(" "));
+		assert.equal(skillArgCount(trusted, probe), 1);
+		assert.equal(skillArgCount(trusted, userSkill), 0, "a global skill is not project scope");
+		assert.ok(untrusted.includes("--no-skills"), untrusted.join(" "));
+		assert.ok(!untrusted.includes("--skill"), `an untrusted child starts without skills: ${untrusted.join(" ")}`);
+	});
+
 	void it("passes an interactive trust-project worktree child the source cwd's project skills", async () => {
 		const fixture = startFixture();
 		const { probe } = writeSkills(fixture);

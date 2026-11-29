@@ -57,6 +57,7 @@ export interface ChildLaunchPlanOptions {
 	parentThinking?: string;
 	mode?: ResumeMode;
 	piVersion?: string;
+	projectTrusted?: boolean;
 }
 
 interface NormalizedModelRef {
@@ -246,6 +247,7 @@ export async function buildChildLaunchPlan(options: ChildLaunchPlanOptions) {
 		runtimePaths.effectiveCwd ?? parentCwd,
 		runtimePaths.effectiveAgentConfigDir,
 		extensions,
+		options.projectTrusted,
 	);
 
 	return {

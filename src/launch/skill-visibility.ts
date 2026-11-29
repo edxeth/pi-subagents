@@ -2,6 +2,8 @@ import { formatSkillsForPrompt, type Skill } from "@earendil-works/pi-coding-age
 
 export const PI_SUBAGENT_SKILL_VISIBILITY = "PI_SUBAGENT_SKILL_VISIBILITY";
 
+export const PROJECT_SKILLS_SELECTOR = "@project";
+
 export type SkillFileReadTool = "read" | "bash";
 
 type SkillVisibility = "auto" | "manual";
@@ -25,7 +27,7 @@ function validatedAnnotation(name: string, annotation: string | null, trimmed: s
 		throw new Error(`Invalid skill visibility annotation "${annotation}" in "${trimmed}". Use "=auto" or "=manual".`);
 	}
 
-	if (name === "all" || name === "none") {
+	if (name === "all" || name === "none" || name === PROJECT_SKILLS_SELECTOR) {
 		throw new Error(`Visibility annotations are only valid on named skills in an allowlist (got "${trimmed}").`);
 	}
 

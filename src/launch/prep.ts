@@ -130,6 +130,7 @@ export async function prepareSubagentLaunch(
 		parentModelRef: ctx.parentModelRef,
 		parentThinking: ctx.parentThinking,
 		mode,
+		projectTrusted: childTrustsProject(agentDefs, mode),
 	});
 
 	const { effectiveModel, effectiveThinking, effectiveModelRef, runtimePaths, subagentSessionFile, sessionTitle } =
@@ -241,6 +242,15 @@ export function getApprovalLaunchArgs(
 	return agentDefs?.trustProject === true ? ["--approve"] : ["--no-approve"];
 }
 
+export function childTrustsProject(
+	agentDefs: Pick<AgentDefaults, "trustProject" | "flags"> | null | undefined,
+	mode: ResumeMode,
+) {
+	const args = [...getApprovalLaunchArgs(agentDefs, mode), ...getFlagsLaunchArgs(agentDefs?.flags)];
+
+	return parseArgs(args).projectTrustOverride === true;
+}
+
 export function getPersistedApprovalLaunchArgs(
 	metadata: Pick<PersistedSubagentLaunchMetadata, "trustProject"> | undefined,
 	mode: ResumeMode,
@@ -305,6 +315,8 @@ export async function getPersistedSessionParityArgs(
 
 async function getPersistedSkillLaunchArgs(metadata: StoredSubagentLaunchMetadata, mode: ResumeMode) {
 	const sourceCwd = metadata.cwd ?? process.cwd();
+	const trustArgs = [...getPersistedApprovalLaunchArgs(metadata, mode), ...getFlagsLaunchArgs(metadata.flags)];
+	const projectTrusted = parseArgs(trustArgs).projectTrustOverride === true;
 
 	const plan = await buildSkillLaunchPlan(
 		metadata.skills,
@@ -312,17 +324,16 @@ async function getPersistedSkillLaunchArgs(metadata: StoredSubagentLaunchMetadat
 		sourceCwd,
 		metadata.agentConfigDir,
 		metadata.extensions,
+		projectTrusted,
 	);
 
 	if (!metadata.worktree) return plan.launchArgs;
-
-	const trustArgs = [...getPersistedApprovalLaunchArgs(metadata, mode), ...getFlagsLaunchArgs(metadata.flags)];
 
 	return buildSourceSkillLaunchArgs(plan, {
 		cwd: sourceCwd,
 		agentDir: metadata.agentConfigDir,
 		extensionSpecs: metadata.extensions,
-		projectTrusted: parseArgs(trustArgs).projectTrustOverride === true,
+		projectTrusted,
 	});
 }
 

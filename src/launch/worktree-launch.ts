@@ -1,6 +1,5 @@
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { parseArgs } from "@earendil-works/pi-coding-agent";
 import { readOwnProcessGroup } from "../runtime/process-group-liveness.ts";
 import {
 	type PersistedWorktreeLaunchMetadata,
@@ -23,8 +22,7 @@ import { removeRecordsFolder } from "../worktree/records-removal.ts";
 import { resolveHead, snapshotCheckout } from "../worktree/snapshot.ts";
 import { resolveSubagentWorktree } from "./policy.ts";
 import {
-	getApprovalLaunchArgs,
-	getFlagsLaunchArgs,
+	childTrustsProject,
 	getPreparedSkillLaunchArgs,
 	type PreparedSubagentLaunch,
 	type SubagentLaunchContext,
@@ -289,12 +287,6 @@ export function childWorktreeEnv(worktree: LaunchedChildWorktree | undefined) {
 	return env;
 }
 
-function childTrustsProject(prepared: PreparedSubagentLaunch, mode: ResumeMode) {
-	const args = [...getApprovalLaunchArgs(prepared.agentDefs, mode), ...getFlagsLaunchArgs(prepared.agentDefs?.flags)];
-
-	return parseArgs(args).projectTrustOverride === true;
-}
-
 export async function childSkillLaunchArgs(
 	worktree: LaunchedChildWorktree | ProvisionedChildWorktree | undefined,
 	prepared: PreparedSubagentLaunch,
@@ -307,7 +299,7 @@ export async function childSkillLaunchArgs(
 		cwd: prepared.runtimePaths.effectiveCwd ?? parentCwd,
 		agentDir: prepared.runtimePaths.effectiveAgentConfigDir,
 		extensionSpecs: prepared.effectiveExtensions,
-		projectTrusted: childTrustsProject(prepared, mode),
+		projectTrusted: childTrustsProject(prepared.agentDefs, mode),
 	});
 }
 
