@@ -2,6 +2,7 @@ import { registerHostedTerminalStatus } from "../hosted-terminal-status.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 import { extensionContext } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
+import { holdTestInterrupt } from "../../../test/support/pending-interrupt.ts";
 import { assistantMessage } from "../../../test/tools/agent-loop-messages.ts";
 import {
 	agentStartEvent,
@@ -118,6 +119,20 @@ void describe("hosted background child status", () => {
 			await output.writes(3);
 
 			assert.equal(written.at(-1), status("idle"));
+		});
+	});
+
+	void it("reports no idle for a run its parent interrupted: the next run follows at once (plan section 4)", async () => {
+		await withTerminal(true, "t7", async (output) => {
+			const { written } = output;
+			const { pi, ctx } = startedChild("print", output);
+			pi.emit(agentStartEvent(), ctx);
+			holdTestInterrupt();
+			pi.emit({ type: "agent_settled", aborted: true }, ctx);
+			pi.emit(agentStartEvent(), ctx);
+			await output.writes(3);
+
+			assert.deepEqual(written.slice(1), [status("working", SESSION_NAME), status("working", SESSION_NAME)]);
 		});
 	});
 

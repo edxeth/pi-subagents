@@ -1,4 +1,4 @@
-import { formatRosterLine, formatStatusDigest, type ObservedChild } from "../child-observation.ts";
+import { formatRosterLine, formatSummary, type ObservedChild } from "../child-observation.ts";
 import type { ChildStateRead, ChildStateSnapshot } from "../../session/child-state-sidecar.ts";
 import { assert, createTestDir, describe, it, join } from "../../../test/support/index.ts";
 import { childStateFixture, OBSERVATION_T0 } from "../../../test/support/observation-sessions.ts";
@@ -103,7 +103,7 @@ void describe("stuck signs in the roster and the status digest", () => {
 		assert.equal(flagsOf({ callStreak: streak, state: "tools" }, 0, false), "background, stale");
 	});
 
-	void it("lists the signs in the status digest's flags line", () => {
+	void it("lists the signs in the summary's flags line", () => {
 		const state = childStateFixture({
 			state: "waiting-model",
 			callStreak: { kind: "same-failure", name: "flaky_probe", args: '{"target":"db"}', count: 4 },
@@ -111,12 +111,11 @@ void describe("stuck signs in the roster and the status digest", () => {
 			context: { tokens: 184_000, window: 200_000, percent: 92 },
 		});
 
-		const digest = formatStatusDigest(child(), ok(state), {
+		const digest = formatSummary(child(), ok(state), {
 			now: OBSERVATION_T0 + 90 * SECOND,
 			isProcessAlive: () => true,
 		});
 
-		assert.equal(digest.split("\n").at(-1), "flags: failing 4x: flaky_probe, no activity 1m 30s, context 92%");
-		assert.ok(Buffer.byteLength(digest) <= 1024);
+		assert.match(digest, /^flags: failing 4x: flaky_probe, no activity 1m 30s, context 92%$/m);
 	});
 });

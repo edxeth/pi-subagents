@@ -11,6 +11,8 @@ type IncomingLetter =
 	| { message: IncomingMessage; content: string; letter: Letter; sender: KnownSender }
 	| { refusal: string };
 
+export const UNREADABLE_LETTER = "the letter could not be read";
+
 export function incomingLetter(
 	claimed: ClaimedLetter,
 	ctx: Pick<ExtensionContext, "cwd" | "sessionManager">,
@@ -19,7 +21,7 @@ export function incomingLetter(
 ) {
 	const letter = readClaimedLetter(claimed);
 
-	if (!letter) return refused("the letter could not be read");
+	if (!letter) return refused(UNREADABLE_LETTER);
 	const sender = senders(letter);
 
 	if (!sender) return refused(unknownSenderRefusal(messageFrom));

@@ -11,6 +11,8 @@ const DUPLICATE_DROP =
 interface Mark {
 	fingerprint: string;
 	sentAt: number;
+	letterId?: string;
+	until?: number;
 }
 
 export interface DuplicateSlot {
@@ -24,6 +26,12 @@ function fingerprintOf(letter: Letter) {
 		.slice(0, FINGERPRINT_HEX_LENGTH);
 }
 
+export function endDuplicateWindow(slot: DuplicateSlot, letterId: string, at: number) {
+	for (const marks of slot.recentLetters?.values() ?? []) {
+		for (const mark of marks) if (mark.letterId === letterId) mark.until = at;
+	}
+}
+
 export function duplicateRefusal(slot: DuplicateSlot, letter: Letter) {
 	if (letter.kind === "question") return undefined;
 	const recent = (slot.recentLetters ??= new Map<string, Mark[]>());
@@ -32,7 +40,10 @@ export function duplicateRefusal(slot: DuplicateSlot, letter: Letter) {
 
 	if (
 		marks.some(
-			(mark) => mark.fingerprint === fingerprint && Math.abs(letter.sentAt - mark.sentAt) <= DUPLICATE_WINDOW_MS,
+			(mark) =>
+				mark.fingerprint === fingerprint &&
+				Math.abs(letter.sentAt - mark.sentAt) <= DUPLICATE_WINDOW_MS &&
+				(mark.until === undefined || letter.sentAt < mark.until),
 		)
 	) {
 		return DUPLICATE_DROP;
@@ -42,7 +53,7 @@ export function duplicateRefusal(slot: DuplicateSlot, letter: Letter) {
 
 	recent.set(letter.from.inbox, [
 		...marks.filter((mark) => mark.sentAt >= newest - DUPLICATE_WINDOW_MS),
-		{ fingerprint, sentAt: letter.sentAt },
+		{ fingerprint, sentAt: letter.sentAt, letterId: letter.id },
 	]);
 
 	return undefined;

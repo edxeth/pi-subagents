@@ -1,12 +1,14 @@
-import { statSync } from "node:fs";
 import type {
+	ChildInterrupt,
 	ChildRunState,
 	ChildRunningTool,
 	ChildStateRead,
 	ChildStateSnapshot,
 } from "../session/child-state-sidecar.ts";
-import { readSessionSteps } from "../session/session-steps.ts";
+import { activeBranchLines, type HistoryRead, nestedNumber } from "../session/session-history-index.ts";
+import { isJsonObject, parseJson, readJsonString } from "../session/session-json.ts";
 import type { RunningSubagent } from "../types.ts";
+import { escapeControl } from "./document-pages.ts";
 import { stuckSigns } from "./child-attention.ts";
 import { formatElapsed } from "./elapsed-format.ts";
 
@@ -32,25 +34,17 @@ export interface ObservationClock extends ProcessProbe {
 	now: number;
 }
 
-export const DEFAULT_STEPS_LIMIT = 20;
-
-const DEFAULT_STEPS_BYTES = 4096;
-
-export const MAX_STEPS_LIMIT = 80;
-
-const MAX_STEPS_BYTES = 16_384;
-
-const STATUS_DIGEST_BYTES = 1024;
-
 const NAME_CHARS = 40;
 
-const RUNNING_ARGS_CHARS = 60;
+const ERROR_CHARS = 200;
 
-const CALL_ARGS_CHARS = 40;
+const REPLY_CHARS = 200;
 
-const ERROR_CHARS = 80;
+const INTERRUPT_ARGS_CHARS = 100;
 
-const OUTPUT_LINE_CHARS = 100;
+const SLOW_BUILD_MS = 100;
+
+const SLOW_BUILD_BYTES = 1024 * 1024;
 
 const EARLIER_RUN_SLACK_MS = 1000;
 
@@ -160,16 +154,104 @@ export function formatRosterLine(child: ObservedChild, read: ChildStateRead, clo
 	return parts.join(" · ");
 }
 
-function runningLine(state: ChildStateSnapshot, now: number) {
+function argumentLines(args: string) {
+	const cut = args.endsWith("…");
+
+	try {
+		const value = parseJson(args);
+
+		if (isJsonObject(value)) {
+			return Object.entries(value).flatMap(([key, field]) => {
+				const text = readJsonString(field) ?? JSON.stringify(field ?? null);
+
+				return text.includes("\n")
+					? [`${key}:`].concat(text.split("\n").map((line) => `  ${line}`))
+					: [`${key}: ${text}`];
+			});
+		}
+	} catch (error) {
+		if (!(error instanceof SyntaxError)) throw error;
+	}
+
+	return cut ? [args, "(arguments cut at 2 KB: open the entry for all of them)"] : [args];
+}
+
+function rootOf(state: ChildStateSnapshot, tool: ChildRunningTool) {
+	let root = tool;
+	const seen = new Set<string>();
+
+	while (root.parentId !== undefined && !seen.has(root.id)) {
+		seen.add(root.id);
+		root = state.runningTools.find((candidate) => candidate.id === root.parentId) ?? { ...root, parentId: undefined };
+	}
+
+	return root;
+}
+
+function entryNumberOf(history: HistoryRead | undefined, state: ChildStateSnapshot, tool: ChildRunningTool) {
+	if (history?.kind !== "ok") return undefined;
+	const root = rootOf(state, tool);
+	const entry = history.index.entries.findLast((candidate) => candidate.callId === root.id);
+
+	if (!entry) return undefined;
+
+	return root.id === tool.id ? entry.number : nestedNumber(entry.number, root.id, tool.id);
+}
+
+function outputLines(tool: ChildRunningTool, now: number) {
+	if (tool.output === undefined) return ["  no output yet"];
+	const when = tool.outputAt === undefined ? "" : `, last output update ${age(tool.outputAt, now)} ago`;
+
+	return [
+		`  output so far (last 2 KB${when}):`,
+		...tool.output.split("\n").map((line) => `  | ${escapeControl(line)}`),
+	];
+}
+
+function runningLines(state: ChildStateSnapshot, history: HistoryRead | undefined, now: number) {
 	const tool = currentTool(state);
 
-	if (!tool) return undefined;
+	if (!tool) return [];
 	const parent = tool.parentId ? state.runningTools.find((candidate) => candidate.id === tool.parentId) : undefined;
-	const inside = parent ? ` (inside ${parent.name} ${parent.id}, running ${age(parent.startedAt, now)})` : "";
+	const number = entryNumberOf(history, state, tool);
+	const parentNumber = parent ? entryNumberOf(history, state, parent) : undefined;
+
+	const inside = parent
+		? ` (inside ${parentNumber ?? parent.id} ${parent.name}, running ${age(parent.startedAt, now)})`
+		: "";
+
 	const others = state.runningTools.length - (parent ? 2 : 1);
 	const more = others > 0 ? ` · ${others} more running` : "";
 
-	return `running: ${tool.name} ${cap(tool.args, RUNNING_ARGS_CHARS)} · ${age(tool.startedAt, now)}${inside}${more}`;
+	return [
+		`running: ${number === undefined ? "" : `${number} `}${tool.name} · ${age(tool.startedAt, now)}${inside}${more}`,
+		...argumentLines(tool.args).map((line) => `  ${line}`),
+		...outputLines(tool, now),
+	];
+}
+
+function stoppedCall(interrupt: ChildInterrupt) {
+	return interrupt.stopped
+		.map((call) => {
+			const args =
+				call.args.length > INTERRUPT_ARGS_CHARS ? `${call.args.slice(0, INTERRUPT_ARGS_CHARS - 1)}…` : call.args;
+
+			return `${call.name} ${args}`;
+		})
+		.join(" and ");
+}
+
+export function interruptStatusLine(interrupt: ChildInterrupt | undefined, now: number) {
+	if (!interrupt) return undefined;
+
+	if (interrupt.stopped.length === 0) return "interrupt: delivered without stopping (child was idle or holding)";
+	const ranMs = Math.max(...interrupt.stopped.map((call) => call.ranMs));
+
+	if (interrupt.resumedAt !== undefined) {
+		return `interrupt: stopped ${stoppedCall(interrupt)} after ${formatElapsed(ranMs / 1000)}, message delivered`;
+	}
+
+	return `interrupt: not stopped yet (${stoppedCall(interrupt)} still running ${formatElapsed((ranMs + Math.max(0, now - interrupt.at)) / 1000)})`;
 }
 
 function contextLine(state: ChildStateSnapshot) {
@@ -187,18 +269,6 @@ function contextLine(state: ChildStateSnapshot) {
 	return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
-function recentCallsLine(state: ChildStateSnapshot) {
-	if (state.recentToolCalls.length === 0) return undefined;
-
-	const calls = state.recentToolCalls.map((call) => {
-		const duration = call.durationMs === undefined ? "" : ` ${(call.durationMs / 1000).toFixed(1)}s`;
-
-		return `${call.name} ${cap(call.args, CALL_ARGS_CHARS)} ${call.isError ? "error" : "ok"}${duration}`;
-	});
-
-	return `last calls: ${calls.join("; ")}`;
-}
-
 function exitedLine(health: StateHealth, read: ChildStateRead, now: number) {
 	if (health.kind === "unknown") {
 		const why = read.kind === "missing" ? "it wrote no state file" : health.reason;
@@ -212,7 +282,28 @@ function exitedLine(health: StateHealth, read: ChildStateRead, now: number) {
 	return `state: exited (${health.reason}); last known: ${STATE_LABELS[state.state]} for ${age(state.since, now)}`;
 }
 
-function stateLines(child: ObservedChild, health: StateHealth, read: ChildStateRead, now: number) {
+function stepsText(history: HistoryRead | undefined, state: ChildStateSnapshot) {
+	if (history?.kind !== "ok") return "";
+	const active = activeBranchLines(history.index, state.branchMove);
+	const abandoned = history.index.entries.filter((entry) => !active.has(entry.line)).length;
+
+	return ` · steps ${history.index.entries.length}${abandoned > 0 ? ` (${abandoned} abandoned)` : ""}`;
+}
+
+function activityLine(child: ObservedChild, state: ChildStateSnapshot, history: HistoryRead | undefined, now: number) {
+	const finished = state.recentToolCalls.reduce((latest, call) => Math.max(latest, call.endedAt), 0);
+	const lastStep = finished > 0 ? ` · last finished step ${age(finished, now)} ago` : "";
+
+	return `runtime ${age(child.startTime, now)} · last activity ${age(state.lastActivityAt, now)} ago${lastStep} · turns ${state.turns}${stepsText(history, state)} · tool calls ${state.toolCalls} (${state.nestedToolCalls} nested)`;
+}
+
+function stateLines(
+	child: ObservedChild,
+	health: StateHealth,
+	read: ChildStateRead,
+	history: HistoryRead | undefined,
+	now: number,
+) {
 	const exited = child.place?.exited ? exitedLine(health, read, now) : undefined;
 
 	if (health.kind === "unknown") return [exited ?? `state: unknown (${health.reason})`];
@@ -222,30 +313,78 @@ function stateLines(child: ObservedChild, health: StateHealth, read: ChildStateR
 	const lines = [
 		exited ??
 			(health.kind === "stale" ? `state: stale (${health.reason}); last known: ${stateText}` : `state: ${stateText}`),
+		...runningLines(state, history, now),
 	];
 
-	const running = runningLine(state, now);
+	const interrupt = interruptStatusLine(state.interrupt, now);
 
-	if (running) lines.push(running);
-	lines.push(
-		`last activity: ${age(state.lastActivityAt, now)} ago · turns ${state.turns} · tool calls ${state.toolCalls} (${state.nestedToolCalls} nested)`,
-	);
+	if (interrupt) lines.push(interrupt);
+	lines.push(activityLine(child, state, history, now));
 	const context = contextLine(state);
 
 	if (context) lines.push(context);
-	const calls = recentCallsLine(state);
-
-	if (calls) lines.push(calls);
 
 	if (state.lastError) {
 		const error = state.lastError;
 		lines.push(`last failure: ${error.source}: "${cap(error.message, ERROR_CHARS)}" (${age(error.at, now)} ago)`);
 	}
 
+	const reply = state.outputLines.at(-1);
+
+	if (reply !== undefined) lines.push(`last reply: "${cap(reply, REPLY_CHARS)}"`);
+
 	return lines;
 }
 
-export function formatStatusDigest(child: ObservedChild, read: ChildStateRead, clock: ObservationClock) {
+function nextCalls(child: ObservedChild, state: ChildStateSnapshot | undefined, history: HistoryRead | undefined) {
+	const who = JSON.stringify(child.id);
+	const tool = state ? currentTool(state) : undefined;
+	const number = tool && state ? entryNumberOf(history, state, tool) : undefined;
+	const calls: string[] = [];
+
+	if (number !== undefined && history?.kind === "ok" && history.index.byNumber.has(number)) {
+		calls.push(`subagent_status({ who: ${who}, open: "${number}" }) shows the running call in full`);
+	}
+
+	if (history?.kind === "ok") {
+		calls.push(
+			`subagent_status({ who: ${who}, steps: "-20" }) lists its last 20 steps`,
+			`subagent_status({ who: ${who}, search: "<pattern>" }) searches its history`,
+		);
+	}
+
+	const interrupt = tool
+		? ` To stop the running call and give new direction: subagent_message({ to: ${who}, kind: "interrupt", message: "…" }).`
+		: "";
+
+	return calls.length > 0 || interrupt !== ""
+		? [`Next: ${calls.join(" · ")}.${interrupt}`.replace("Next: .", "Next:")]
+		: [];
+}
+
+function buildNote(history: HistoryRead | undefined) {
+	if (
+		history?.kind !== "ok" ||
+		!history.build.cold ||
+		history.build.ms < SLOW_BUILD_MS ||
+		history.build.bytes < SLOW_BUILD_BYTES
+	) {
+		return [];
+	}
+
+	const megabytes = (history.build.bytes / 1024 / 1024).toFixed(1);
+
+	return [
+		`note: read its whole session file (${megabytes} MB) in ${Math.round(history.build.ms)} ms to number its steps; later calls read only new lines`,
+	];
+}
+
+export function formatSummary(
+	child: ObservedChild,
+	read: ChildStateRead,
+	clock: ObservationClock,
+	history?: HistoryRead,
+) {
 	const health = stateHealth(child, read, clock);
 	const generation = health.kind === "unknown" ? "" : ` · generation ${health.state.generation}`;
 	const mode = child.mode ? ` · ${child.mode}` : "";
@@ -258,80 +397,40 @@ export function formatStatusDigest(child: ObservedChild, read: ChildStateRead, c
 					`alerts: none for you: needs-attention alerts about ${cap(child.name, NAME_CHARS)} go only to its parent, ${cap(alertsGoTo, NAME_CHARS)}.`,
 				];
 
-	const head = [`${identity(child)}${mode}${generation}`, ...alerts, ...stateLines(child, health, read, clock.now)];
-
 	const extraFlags = flags(child, health, clock.now);
-	const tail = extraFlags.length > 0 ? [`flags: ${extraFlags.join(", ")}`] : [];
 
-	const output =
-		health.kind === "unknown" ? [] : health.state.outputLines.map((line) => `  | ${cap(line, OUTPUT_LINE_CHARS)}`);
-
-	for (let keep = output.length; ; keep--) {
-		const shown = keep > 0 ? ["output:", ...output.slice(output.length - keep)] : [];
-		const digest = [...head, ...shown, ...tail].join("\n");
-
-		if (keep <= 1 || Buffer.byteLength(digest) <= STATUS_DIGEST_BYTES) return digest;
-	}
-}
-
-function stepsBytes(limit: number) {
-	return Math.max(DEFAULT_STEPS_BYTES, Math.floor((limit * MAX_STEPS_BYTES) / MAX_STEPS_LIMIT));
-}
-
-export function formatStepsView(child: ObservedChild, read: ChildStateRead, limit: number, clock: ObservationClock) {
-	const state = read.kind === "ok" ? read.state : undefined;
-
-	if (child.noSession || state?.transcript === false) {
-		const status = formatStatusDigest(child, read, clock);
-
-		return `steps: not available: this child runs with no-session and writes no transcript. Status:\n${status}`;
-	}
-
-	const steps = readSessionSteps(child.sessionFile, {
-		branchMove: state?.branchMove,
-		runningToolIds: new Set((state?.runningTools ?? []).map((tool) => tool.id)),
-	});
-
-	if (steps.kind === "missing") {
-		return `${identity(child)} steps: no transcript yet: Pi writes the session file after the child's first reply.`;
-	}
-
-	const header = `${identity(child)} steps along the active branch, oldest first:`;
-	const notes = steps.notes.map((note) => `note: ${note}`);
-	const markerReserve = Buffer.byteLength(`… ${steps.records.length} older records dropped\n`);
-	let budget = stepsBytes(limit) - Buffer.byteLength([header, ...notes].join("\n")) - markerReserve;
-	const kept: string[] = [];
-
-	for (let index = steps.records.length - 1; index >= 0 && kept.length < limit; index--) {
-		const bytes = Buffer.byteLength(steps.records[index]) + 1;
-
-		if (bytes > budget) break;
-		budget -= bytes;
-		kept.unshift(steps.records[index]);
-	}
-
-	const dropped = steps.records.length - kept.length;
-	const marker = dropped > 0 ? [`… ${dropped} older records dropped`] : [];
-
-	return [header, ...marker, ...kept, ...notes].join("\n");
+	return [
+		`${identity(child)}${mode}${generation}`,
+		...alerts,
+		...stateLines(child, health, read, history, clock.now),
+		...(extraFlags.length > 0 ? [`flags: ${extraFlags.join(", ")}`] : []),
+		...buildNote(history),
+		...nextCalls(child, health.kind === "unknown" ? undefined : health.state, history),
+	].join("\n");
 }
 
 export function statusFingerprint(child: ObservedChild, read: ChildStateRead, probe: ProcessProbe) {
 	const health = stateHealth(child, read, probe);
-	const source = read.kind === "ok" ? read.raw : read.kind === "unreadable" ? read.reason : "";
+	const exited = child.place?.exited === true;
 
-	return `${health.kind}|${child.place?.exited === true}|${source}`;
-}
+	if (health.kind === "unknown") return `unknown|${exited}|${health.reason}`;
+	const state = health.state;
+	const running = state.runningTools.map((tool) => `${tool.id}@${tool.outputAt ?? 0}`).join(",");
 
-export function stepsFingerprint(child: ObservedChild, read: ChildStateRead, probe: ProcessProbe) {
-	let transcript = "none";
+	const interrupt = state.interrupt
+		? `${state.interrupt.letterId}:${state.interrupt.stopped.length}:${state.interrupt.resumedAt ?? 0}`
+		: "";
 
-	try {
-		const stats = statSync(child.sessionFile);
-		transcript = `${stats.size}:${stats.mtimeMs}`;
-	} catch (error) {
-		if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
-	}
-
-	return `${statusFingerprint(child, read, probe)}|${transcript}`;
+	return [
+		health.kind,
+		exited,
+		state.generation,
+		state.state,
+		running,
+		state.turns,
+		state.toolCalls,
+		state.nestedToolCalls,
+		state.lastError?.at ?? 0,
+		interrupt,
+	].join("|");
 }

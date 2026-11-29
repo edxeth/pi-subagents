@@ -9,9 +9,9 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
 import {
-	chargeObservationBytes,
-	OBSERVATION_TASK_BYTES,
-	remainingObservationBytes,
+	ATTENTION_ALERTS_PER_TASK,
+	chargeAttentionAlert,
+	remainingAttentionAlerts,
 } from "../../src/runtime/observation-ledger.ts";
 import { createLetterId, inboxPathForSession, type Letter, takeReceipt, writeLetter } from "../../src/session/inbox.ts";
 import { getTaskBudgetSidecarPath, readTaskBudgetSidecar } from "../../src/session/task-budget-sidecar.ts";
@@ -80,7 +80,7 @@ async function deliver(inbox: string, body: string) {
 
 void describe("one task scope for observation; letters count nothing per task (ADR 0006, Flow control)", () => {
 	for (const order of LOAD_ORDERS) {
-		void it(`keeps the observation spend of a no-session spawning child across a reload, a new task resets it, and its letters count nothing (${order})`, async () => {
+		void it(`keeps the attention alert count of a no-session spawning child across a reload, a new task resets it, and its letters count nothing (${order})`, async () => {
 			const sessionFile = join(createTestDir(), "child.jsonl");
 			const env = { PI_SUBAGENT_SESSION: sessionFile, PI_SUBAGENT_PARENT_INBOX: PARENT_INBOX };
 			const ctx = extensionContext({ mode: "tui", cwd: "/repo", isIdle: () => true });
@@ -94,7 +94,7 @@ void describe("one task scope for observation; letters count nothing per task (A
 				assert.equal(await deliver(inbox, `Step ${index}`), "accepted");
 			}
 
-			chargeObservationBytes(OBSERVATION_TASK_BYTES);
+			for (let index = 0; index < ATTENTION_ALERTS_PER_TASK; index += 1) chargeAttentionAlert();
 			first.shutdown({ type: "session_shutdown", reason: "reload" }, ctx);
 
 			const reloaded = spawningChild(env, order);
@@ -102,17 +102,17 @@ void describe("one task scope for observation; letters count nothing per task (A
 
 			try {
 				assert.equal(await deliver(inbox, "after the reload"), "accepted", "the ninth letter of the task is accepted");
-				assert.equal(remainingObservationBytes(), 0, "the observation spend survives");
+				assert.equal(remainingAttentionAlerts(), 0, "the alert count survives");
 				const stored = readTaskBudgetSidecar(sessionFile);
 				assert.equal(stored.kind, "ok");
 
 				if (stored.kind === "ok") {
-					assert.equal(stored.budget.observationBytes, OBSERVATION_TASK_BYTES, "the store holds the observation spend");
+					assert.equal(stored.budget.attentionAlerts, ATTENTION_ALERTS_PER_TASK, "the store holds the alert count");
 				}
 
 				reloaded.input({ type: "input", text: "the next task", source: "interactive" }, ctx);
 				assert.equal(await deliver(inbox, "in the next task"), "accepted");
-				assert.equal(remainingObservationBytes(), OBSERVATION_TASK_BYTES, "a new task resets the observation spend");
+				assert.equal(remainingAttentionAlerts(), ATTENTION_ALERTS_PER_TASK, "a new task resets the alert count");
 			} finally {
 				reloaded.shutdown({ type: "session_shutdown", reason: "quit" }, ctx);
 			}
@@ -132,12 +132,12 @@ void describe("the task budget file exists only once something was spent", () =>
 			child.input({ type: "input", text: "the task", source: "interactive" }, ctx);
 			assert.equal(existsSync(getTaskBudgetSidecarPath(sessionFile)), false, "a reset alone writes nothing");
 
-			chargeObservationBytes(10);
+			chargeAttentionAlert();
 			assert.equal(readTaskBudgetSidecar(sessionFile).kind, "ok", "the first charge writes it");
 
 			child.input({ type: "input", text: "the next task", source: "interactive" }, ctx);
 			assert.equal(existsSync(getTaskBudgetSidecarPath(sessionFile)), false, "a new task removes the old spend");
-			assert.equal(remainingObservationBytes(), OBSERVATION_TASK_BYTES);
+			assert.equal(remainingAttentionAlerts(), ATTENTION_ALERTS_PER_TASK);
 		} finally {
 			child.shutdown({ type: "session_shutdown", reason: "quit" }, ctx);
 		}

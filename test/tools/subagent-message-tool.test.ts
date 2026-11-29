@@ -154,7 +154,7 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 		assert.deepEqual(schema.required, ["to", "message"]);
 		assert.deepEqual(
 			schema.properties.kind.anyOf.map((option: { const: string }) => option.const),
-			["note", "request", "question"],
+			["note", "request", "question", "interrupt"],
 		);
 	});
 
@@ -176,6 +176,48 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 
 	void it("sends to a running child and returns the child's receipt", async () => {
 		await sendsToChild(parentContext());
+	});
+
+	void it("says an interrupt to an idle child was delivered without stopping anything (plan section 4)", async () => {
+		const tool = loadTool();
+		const ctx = parentContext();
+		const childSession = addRunningChild("c1", "scout");
+		const child = new ExtensionRecorder();
+		const parentInbox = inboxPathForSession(ctx.sessionManager.getSessionFile() ?? "");
+		installMessageReceiver(
+			child.api,
+			{ PI_SUBAGENT_SESSION: childSession, PI_SUBAGENT_PARENT_INBOX: parentInbox },
+			{ pollIntervalMs: 20 },
+		);
+		const childCtx = extensionContext({ mode: "tui", hasUI: true, cwd: "/repo", isIdle: () => true });
+		child.emit(sessionStartEvent(), childCtx);
+
+		try {
+			assert.ok(tool);
+
+			const result = await tool.execute(
+				"call-1",
+				{ to: "scout", message: "Check the lint output.", kind: "interrupt" },
+				undefined,
+				undefined,
+				ctx,
+			);
+
+			const [first] = result.content;
+
+			assert.ok(first.type === "text");
+			assert.match(
+				first.text,
+				/^Accepted by scout \(idle; this request starts a turn\)\. Message id: m-[0-9a-f]{8}\. Delivered without stopping/,
+			);
+			assert.deepEqual(
+				child.sentMessages.map((sent) => sent.options),
+				[{ deliverAs: "steer", triggerTurn: true }],
+			);
+		} finally {
+			child.emit(sessionShutdownEvent(), childCtx);
+			runningSubagents.delete("c1");
+		}
 	});
 
 	void it("sends from its private temporary inbox when the top-level session has no session file", async () => {

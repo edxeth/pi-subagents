@@ -16,6 +16,7 @@ import { createExitSignalWriter } from "./exit-signal.ts";
 import { installChildProgressStamp } from "./child-progress-stamp.ts";
 import { installChildStateRecorder } from "../session/child-state-recorder.ts";
 import { installRunOpenMarker } from "../session/run-open-marker.ts";
+import { interruptPending, settledByInterrupt } from "../runtime/run-interrupt.ts";
 import { installSubagentTimeoutReminders } from "./timeout-reminders.ts";
 import { type FinalContextSnapshot, getFinalContextSnapshot } from "./final-context-snapshot.ts";
 import { lazyTypeboxSchemas } from "./optional-dependency.ts";
@@ -305,7 +306,7 @@ export default function (pi: ExtensionAPI, runtime: SubagentDoneRuntime = {}) {
 			const shouldExit = shouldAutoExitOnAgentEnd(messages);
 
 			if (!shouldExit || operatorInputHoldCount > 0) {
-				if (!shouldExit && isInteractive) {
+				if (!shouldExit && isInteractive && !interruptPending()) {
 					disableAutoExitByOperator(ctx);
 				}
 
@@ -411,7 +412,7 @@ export default function (pi: ExtensionAPI, runtime: SubagentDoneRuntime = {}) {
 				providerErrorRecovery.cancelPendingRecovery();
 				piNativeRecovery.cancel();
 
-				if (isInteractive) disableAutoExitByOperator(ctx);
+				if (isInteractive && !settledByInterrupt(event)) disableAutoExitByOperator(ctx);
 
 				return;
 			}

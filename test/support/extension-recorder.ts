@@ -304,7 +304,7 @@ export class ExtensionRecorder implements ExtensionAPI {
 	emit(event: ToolResultEvent, ctx: ExtensionContext): void;
 	emit(event: ToolExecutionStartEvent, ctx: ExtensionContext): void;
 	emit(event: ToolExecutionEndEvent, ctx: ExtensionContext): void;
-	emit(event: ToolExecutionStartEvent, ctx: ExtensionContext): void;
+	emit(event: ToolExecutionUpdateEvent, ctx: ExtensionContext): void;
 	emit(event: MessageStartEvent, ctx: ExtensionContext): void;
 	emit(event: MessageUpdateEvent, ctx: ExtensionContext): void;
 	emit(event: SessionCompactFailedEvent, ctx: ExtensionContext): void;

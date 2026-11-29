@@ -36,6 +36,8 @@ export interface ChildRunningTool {
 	args: string;
 	startedAt: number;
 	parentId?: string;
+	output?: string;
+	outputAt?: number;
 }
 
 export interface ChildToolCallRecord {
@@ -71,6 +73,19 @@ export interface ChildBranchMove {
 	at: number;
 }
 
+export interface ChildInterruptStop {
+	name: string;
+	args: string;
+	ranMs: number;
+}
+
+export interface ChildInterrupt {
+	letterId: string;
+	at: number;
+	stopped: ChildInterruptStop[];
+	resumedAt?: number;
+}
+
 export interface ChildStateSnapshot {
 	pid: number;
 	generation: string;
@@ -90,6 +105,7 @@ export interface ChildStateSnapshot {
 	outputLines: string[];
 	transcript: boolean;
 	branchMove?: ChildBranchMove;
+	interrupt?: ChildInterrupt;
 }
 
 export type ChildStateRead =
@@ -171,10 +187,42 @@ function decodeRunningTool(value: JsonValue | undefined) {
 	const startedAt = readJsonNumber(value.startedAt);
 
 	if (id === undefined || name === undefined || args === undefined || startedAt === undefined) return undefined;
+	const tool: ChildRunningTool = { id, name, args, startedAt };
 	const parentId = readJsonString(value.parentId);
+	const output = readJsonString(value.output);
+	const outputAt = readJsonNumber(value.outputAt);
 
-	return (parentId === undefined ? { id, name, args, startedAt } : { id, name, args, startedAt, parentId }) satisfies
-		| ChildRunningTool
+	if (parentId !== undefined) tool.parentId = parentId;
+
+	if (output !== undefined) tool.output = output;
+
+	if (outputAt !== undefined) tool.outputAt = outputAt;
+
+	return tool satisfies ChildRunningTool | undefined;
+}
+
+function decodeInterruptStop(value: JsonValue) {
+	if (!isJsonObject(value)) return undefined;
+	const name = readJsonString(value.name);
+	const args = readJsonString(value.args);
+	const ranMs = readJsonNumber(value.ranMs);
+
+	return (
+		name === undefined || args === undefined || ranMs === undefined ? undefined : { name, args, ranMs }
+	) satisfies ChildInterruptStop | undefined;
+}
+
+function decodeInterrupt(value: JsonValue | undefined) {
+	if (!isJsonObject(value)) return undefined;
+	const letterId = readJsonString(value.letterId);
+	const at = readJsonNumber(value.at);
+	const stopped = decodeList(value.stopped, decodeInterruptStop);
+
+	if (letterId === undefined || at === undefined || stopped === undefined) return undefined;
+	const resumedAt = readJsonNumber(value.resumedAt);
+
+	return (resumedAt === undefined ? { letterId, at, stopped } : { letterId, at, stopped, resumedAt }) satisfies
+		| ChildInterrupt
 		| undefined;
 }
 
@@ -278,7 +326,7 @@ function decodeSnapshot(value: JsonObject) {
 
 	if (!isChildRunState(state)) throw new MalformedChildState(`unknown state ${JSON.stringify(value.state ?? null)}`);
 
-	return {
+	const snapshot: ChildStateSnapshot = {
 		pid: requiredNumber(value, "pid"),
 		generation: required(readJsonString(value.generation), "generation"),
 		state,
@@ -290,12 +338,28 @@ function decodeSnapshot(value: JsonObject) {
 		nestedToolCalls: requiredNumber(value, "nestedToolCalls"),
 		runningTools: required(decodeList(value.runningTools, decodeRunningTool), "runningTools"),
 		recentToolCalls: required(decodeList(value.recentToolCalls, decodeToolCall), "recentToolCalls"),
-		lastError: decodeError(value.lastError),
-		callStreak: decodeCallStreak(value.callStreak),
-		context: decodeContext(value.context),
-		thinkingLevel: readJsonString(value.thinkingLevel),
 		outputLines: required(readJsonStringArray(value.outputLines), "outputLines"),
 		transcript: required(readJsonBoolean(value.transcript), "transcript"),
-		branchMove: decodeBranchMove(value.branchMove),
-	} satisfies ChildStateSnapshot;
+	};
+
+	const lastError = decodeError(value.lastError);
+	const callStreak = decodeCallStreak(value.callStreak);
+	const context = decodeContext(value.context);
+	const thinkingLevel = readJsonString(value.thinkingLevel);
+	const branchMove = decodeBranchMove(value.branchMove);
+	const interrupt = decodeInterrupt(value.interrupt);
+
+	if (lastError) snapshot.lastError = lastError;
+
+	if (callStreak) snapshot.callStreak = callStreak;
+
+	if (context) snapshot.context = context;
+
+	if (thinkingLevel !== undefined) snapshot.thinkingLevel = thinkingLevel;
+
+	if (branchMove) snapshot.branchMove = branchMove;
+
+	if (interrupt) snapshot.interrupt = interrupt;
+
+	return snapshot;
 }

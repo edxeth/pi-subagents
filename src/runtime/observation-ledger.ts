@@ -7,7 +7,9 @@ import {
 	writeTaskBudgetSidecar,
 } from "../session/task-budget-sidecar.ts";
 
-export const OBSERVATION_TASK_BYTES = 32 * 1024;
+export const OBSERVATION_CALL_BYTES = 50 * 1024;
+
+export const OBSERVATION_RUN_BYTES = 100 * 1024;
 
 export const ATTENTION_ALERTS_PER_TASK = 8;
 
@@ -21,21 +23,23 @@ interface SeenOutput {
 interface ObservationLedger {
 	sessionFile: string | undefined;
 	task: TaskBudget;
+	runBytes: number;
 	seen: Map<string, SeenOutput>;
 	unchangedThisTurn: Map<string, number>;
 }
 
 declare global {
-	var piSubagentsObservationLedgerV2: ObservationLedger | undefined;
+	var piSubagentsObservationLedgerV3: ObservationLedger | undefined;
 }
 
 function newTask() {
-	return { taskId: randomUUID(), observationBytes: 0, attentionAlerts: 0 } satisfies TaskBudget;
+	return { taskId: randomUUID(), attentionAlerts: 0 } satisfies TaskBudget;
 }
 
-const ledger = (globalThis.piSubagentsObservationLedgerV2 ??= {
+const ledger = (globalThis.piSubagentsObservationLedgerV3 ??= {
 	sessionFile: undefined,
 	task: newTask(),
+	runBytes: 0,
 	seen: new Map(),
 	unchangedThisTurn: new Map(),
 });
@@ -62,15 +66,11 @@ export function restoreObservationTask(sessionFile: string | undefined) {
 		return;
 	}
 
-	ledger.task = {
-		taskId: "unreadable",
-		observationBytes: OBSERVATION_TASK_BYTES,
-		attentionAlerts: ATTENTION_ALERTS_PER_TASK,
-	};
+	ledger.task = { taskId: "unreadable", attentionAlerts: ATTENTION_ALERTS_PER_TASK };
 
 	throw new Error(
-		`Cannot restore the observation budget from ${getTaskBudgetSidecarPath(sessionFile)}: ${read.reason}. ` +
-			"Observation returns roster lines only, and no needs-attention alert is sent, until the next task.",
+		`Cannot restore the attention alert count from ${getTaskBudgetSidecarPath(sessionFile)}: ${read.reason}. ` +
+			"No needs-attention alert is sent until the next task.",
 	);
 }
 
@@ -85,15 +85,15 @@ export function startObservationTask(sessionFile: string | undefined) {
 
 export function startObservationTurn() {
 	ledger.unchangedThisTurn.clear();
+	ledger.runBytes = 0;
 }
 
 export function remainingObservationBytes() {
-	return Math.max(0, OBSERVATION_TASK_BYTES - ledger.task.observationBytes);
+	return Math.max(0, Math.min(OBSERVATION_CALL_BYTES, OBSERVATION_RUN_BYTES - ledger.runBytes));
 }
 
 export function chargeObservationBytes(bytes: number) {
-	ledger.task = { ...ledger.task, observationBytes: ledger.task.observationBytes + bytes };
-	persistTask();
+	ledger.runBytes += bytes;
 }
 
 export function remainingAttentionAlerts() {

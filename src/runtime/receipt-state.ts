@@ -33,6 +33,16 @@ export function busyState(openTools: Iterable<{ name: string; startedAt: number 
 	return oldest ? `running ${oldest.name} for ${formatAge(now - oldest.startedAt)}` : WORKING_STATE;
 }
 
+const INTERRUPTING_PREFIX = "stopping its run to read this";
+
+export function interruptingState(openTools: Iterable<{ name: string; startedAt: number }>, now = Date.now()) {
+	return `${INTERRUPTING_PREFIX} (${busyState(openTools, now)})`;
+}
+
+export function isInterruptingState(state: string | undefined) {
+	return state?.startsWith(INTERRUPTING_PREFIX) === true;
+}
+
 export function waitingState(questionId: string, relation: EnvelopeRelation, letter: Letter, answers: boolean) {
 	const whose = relation === "parent" ? "your" : "its parent's";
 	const waiting = `waiting for ${whose} answer to ${questionId}`;
@@ -58,6 +68,8 @@ const PLAIN_STATES = new Map([
 ]);
 
 export function plainReceiptState(state: string) {
+	if (isInterruptingState(state)) return "stops its current call and reads it now";
+
 	const busy = /^running ([\s\S]*) for (\d+m \d+s|\d+s)$/.exec(state);
 
 	if (busy) return `reads it after its ${busy[1] || "current tool"} call (${busy[2]} so far)`;

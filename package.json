@@ -34,9 +34,12 @@
 		"test:live-herdr-cache-warming": "node scripts/test-live-herdr-cache-warming.mjs",
 		"test:live-herdr-wait-answer": "node scripts/test-live-herdr-wait-answer.mjs",
 		"test:e2e-live-background-parent": "node scripts/test-e2e-live-background-parent.mjs",
+		"test:e2e-live-interrupt": "node scripts/test-e2e-live-interrupt.mjs",
+		"test:live-herdr-interrupt": "node scripts/test-live-herdr-interrupt.mjs",
 		"test:e2e-live-busy-parent": "node scripts/test-e2e-live-busy-parent.mjs",
 		"test:e2e-live-child-role": "node scripts/test-e2e-live-child-role.mjs",
-		"test:live-verifier-runtime": "node scripts/test-live-verifier-runtime.mjs"
+		"test:live-verifier-runtime": "node scripts/test-live-verifier-runtime.mjs",
+		"bench:observation": "node scripts/bench-observation.mjs"
 	},
 	"peerDependencies": {
 		"@earendil-works/pi-ai": ">=1.5.1",

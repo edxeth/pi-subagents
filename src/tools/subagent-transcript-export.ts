@@ -37,18 +37,29 @@ function formatMiBUp(bytes: number) {
 	return `${(Math.ceil((bytes * 10) / MIB) / 10).toFixed(1)} MiB`;
 }
 
-export async function transcriptView(child: ObservedChild, observer: TranscriptObserver, now: number) {
+export async function transcriptView(
+	child: ObservedChild,
+	observer: TranscriptObserver,
+	now: number,
+	signal?: AbortSignal,
+) {
 	const label = `${child.name} [${child.id}]`;
 	const read = readChildStateSidecar(child.sessionFile);
 	const state = read.kind === "ok" ? read.state : undefined;
 
 	if (child.noSession || state?.transcript === false) {
-		const body = `${label} transcript: not available: this child runs with no-session and writes no transcript. Use detail "status".`;
+		const body = `${label} transcript: not available: this child runs with no-session and writes no transcript. Use its summary, subagent_status({ who }).`;
 
 		return { body, fingerprint: "no-session" } satisfies TranscriptView;
 	}
 
 	const { TOOL_RESULT_CAP_BYTES, writeTranscriptExport } = await import("../session/transcript-export.ts");
+
+	if (signal?.aborted)
+		return {
+			body: `${label} transcript: not exported: the call was cancelled.`,
+			fingerprint: "cancelled",
+		} satisfies TranscriptView;
 	const path = transcriptExportPath(observer.cwd, observer.sessionId, child, now);
 
 	const exported = writeTranscriptExport(
@@ -71,7 +82,7 @@ export async function transcriptView(child: ObservedChild, observer: TranscriptO
 	if (exported.kind === "too-large") {
 		const body =
 			`${label} transcript: not exported: the export would take ${formatMiBUp(exported.bytes)}, ` +
-			`over the ${exported.maxBytes / MIB} MiB limit on a project's transcript exports. Use detail "steps" instead.`;
+			`over the ${exported.maxBytes / MIB} MiB limit on a project's transcript exports. Use steps, search or open instead.`;
 
 		return { body, fingerprint: `too-large:${exported.bytes}` } satisfies TranscriptView;
 	}

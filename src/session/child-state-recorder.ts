@@ -17,8 +17,22 @@ const OUTPUT_LINES = 5;
 
 const PREVIEW_CHARS = 200;
 
+const RUNNING_ARGS_BYTES = 2048;
+
+const OUTPUT_TAIL_BYTES = 2048;
+
+const CUT_MARK = "…";
+
 declare global {
 	var piSubagentsChildStateGenerationV1: number | undefined;
+}
+
+type ChildInterrupt = NonNullable<ChildStateSnapshot["interrupt"]>;
+
+const interruptRecorders = new WeakMap<ExtensionAPI, (interrupt: ChildInterrupt) => void>();
+
+export function recordChildInterrupt(pi: ExtensionAPI, interrupt: ChildInterrupt) {
+	interruptRecorders.get(pi)?.(interrupt);
 }
 
 function preview(text: string) {
@@ -27,8 +41,30 @@ function preview(text: string) {
 	return line.length > PREVIEW_CHARS ? `${line.slice(0, PREVIEW_CHARS - 1)}…` : line;
 }
 
-function previewArgs(args: JsonValue | undefined) {
-	return preview(JSON.stringify(args ?? {}));
+function headBytes(text: string, bytes: number) {
+	const encoded = Buffer.from(text);
+
+	if (encoded.length <= bytes) return text;
+	let end = bytes - Buffer.byteLength(CUT_MARK);
+
+	while (end > 0 && (encoded[end] & 0xc0) === 0x80) end--;
+
+	return `${encoded.subarray(0, end).toString()}${CUT_MARK}`;
+}
+
+function tailBytes(text: string, bytes: number) {
+	const encoded = Buffer.from(text);
+
+	if (encoded.length <= bytes) return text;
+	let start = encoded.length - (bytes - Buffer.byteLength(CUT_MARK));
+
+	while (start < encoded.length && (encoded[start] & 0xc0) === 0x80) start++;
+
+	return `${CUT_MARK}${encoded.subarray(start).toString()}`;
+}
+
+function rawArgs(args: JsonValue | undefined) {
+	return headBytes(JSON.stringify(args ?? {}), RUNNING_ARGS_BYTES);
 }
 
 function resultText(result: JsonValue | undefined) {
@@ -127,6 +163,12 @@ export function installChildStateRecorder(pi: ExtensionAPI, env: NodeJS.ProcessE
 		scheduleWrite();
 	};
 
+	interruptRecorders.set(pi, (interrupt) => {
+		snapshot.interrupt = interrupt;
+
+		if (!stopped) writeLater();
+	});
+
 	const recordContext = (ctx: ExtensionContext) => {
 		const usage = ctx.getContextUsage();
 
@@ -194,7 +236,7 @@ export function installChildStateRecorder(pi: ExtensionAPI, env: NodeJS.ProcessE
 		const tool: ChildRunningTool = {
 			id: event.toolCallId,
 			name: event.toolName,
-			args: previewArgs(event.args),
+			args: rawArgs(event.args),
 			startedAt: Date.now(),
 		};
 
@@ -209,14 +251,29 @@ export function installChildStateRecorder(pi: ExtensionAPI, env: NodeJS.ProcessE
 		touch("tools");
 	});
 
+	pi.on("tool_execution_update", (event) => {
+		const tool = running.get(event.toolCallId);
+
+		if (!tool) return;
+		const text = resultText(event.partialResult);
+
+		if (text === "") return;
+		// WARNING: an update whose 2 KB tail equals the last one can still be new output; never skip it.
+		tool.output = tailBytes(text, OUTPUT_TAIL_BYTES);
+		tool.outputAt = Date.now();
+		touch();
+	});
+
 	pi.on("tool_execution_end", (event) => {
 		const now = Date.now();
 		const started = running.get(event.toolCallId);
+
+		if (!started) return;
 		running.delete(event.toolCallId);
 
 		const call = {
 			name: event.toolName,
-			args: started?.args ?? "",
+			args: preview(started.args),
 			isError: event.isError,
 			endedAt: now,
 			nested: event.parentToolCallId !== undefined,

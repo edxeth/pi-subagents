@@ -7,19 +7,19 @@ function sessionFile() {
 }
 
 void describe("task budget file format", () => {
-	void it("reads back the task identity and the spent bytes the writer wrote, beside the session file", () => {
+	void it("reads back the task identity and the alert count the writer wrote, beside the session file", () => {
 		const file = sessionFile();
 
-		writeTaskBudgetSidecar(file, { taskId: "task-7", observationBytes: 1234, attentionAlerts: 3 });
+		writeTaskBudgetSidecar(file, { taskId: "task-7", attentionAlerts: 3 });
 
 		assert.deepEqual(readTaskBudgetSidecar(file), {
 			kind: "ok",
-			budget: { taskId: "task-7", observationBytes: 1234, attentionAlerts: 3 },
+			budget: { taskId: "task-7", attentionAlerts: 3 },
 		});
 		assert.deepEqual(readTaskBudgetSidecar(`${file}.other`), { kind: "missing" }, "the file belongs to one session");
 	});
 
-	void it("reads a file written while message budgets existed, ignoring its message spend, and one written before alerts existed", () => {
+	void it("reads a file written while message and byte budgets existed, ignoring their spend, and one written before alerts existed", () => {
 		const file = sessionFile();
 		writeFileSync(
 			`${file}.task-budget`,
@@ -28,7 +28,7 @@ void describe("task budget file format", () => {
 
 		assert.deepEqual(readTaskBudgetSidecar(file), {
 			kind: "ok",
-			budget: { taskId: "t", observationBytes: 5, attentionAlerts: 0 },
+			budget: { taskId: "t", attentionAlerts: 0 },
 		});
 	});
 
@@ -38,7 +38,7 @@ void describe("task budget file format", () => {
 
 		assert.deepEqual(readTaskBudgetSidecar(file), {
 			kind: "ok",
-			budget: { taskId: "t", observationBytes: 7, attentionAlerts: 2 },
+			budget: { taskId: "t", attentionAlerts: 2 },
 		});
 	});
 
@@ -52,8 +52,6 @@ void describe("task budget file format", () => {
 			["[]", /^not a JSON object$/],
 			['{"version":2,"taskId":"t","observationBytes":0}', /^unsupported version 2$/],
 			['{"version":1,"observationBytes":0}', /^field taskId is missing or not a string$/],
-			['{"version":1,"taskId":"t","observationBytes":"9"}', /^field observationBytes is missing or not a byte count$/],
-			['{"version":1,"taskId":"t","observationBytes":-1}', /^field observationBytes is missing or not a byte count$/],
 			[
 				'{"version":1,"taskId":"t","observationBytes":0,"attentionAlerts":"2"}',
 				/^field attentionAlerts is not an alert count$/,

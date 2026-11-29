@@ -1,12 +1,12 @@
 ---
 name: pi-subagents-transcript-reading
-description: How to read a pi-subagents transcript export (the file subagent_status returns for detail "transcript") without filling your context. Read it by path when a status result names it.
+description: How to read a pi-subagents transcript export (the file subagent_status writes for an export call) without filling your context. Read it by path when a status result names it.
 disable-model-invocation: true
 ---
 
 # Reading a subagent transcript export
 
-`subagent_status` with `detail: "transcript"` writes a filtered copy of one running child's session and returns its path. This guide explains the file and how to get an answer from it cheaply. You may edit this file: the tool only hands out its path.
+`subagent_status` with `export: true` writes a filtered copy of one running child's session and returns its path. This guide explains the file and how to get an answer from it cheaply. You may edit this file: the tool only hands out its path.
 
 ## What the file holds
 
@@ -51,4 +51,4 @@ The reader's context fills instead of yours. Verify a claim that matters by read
 
 ## Lifetime
 
-Exports live under `<artifact storage root>/<project>/transcript-exports/<your session id>/` (the root is `~/.pi/history` unless `PI_ARTIFACT_PROJECT_ROOT` sets it). They are removed when your session ends (not on `/reload`), and any export older than 24 hours, or beyond 64 MiB of exports in the project (oldest first), is removed by the next export or session end. An export that would be larger than 64 MiB is not written; use detail "steps" then. Export again to get a newer copy.
+Exports live under `<artifact storage root>/<project>/transcript-exports/<your session id>/` (the root is `~/.pi/history` unless `PI_ARTIFACT_PROJECT_ROOT` sets it). They are removed when your session ends (not on `/reload`), and any export older than 24 hours, or beyond 64 MiB of exports in the project (oldest first), is removed by the next export or session end. An export that would be larger than 64 MiB is not written; use subagent_status with steps, search or open then. Export again to get a newer copy.

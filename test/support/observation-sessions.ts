@@ -84,6 +84,13 @@ export class ObservationSession {
 		});
 	}
 
+	toolResultWith(toolCallId: string, toolName: string, content: JsonObject[], extra: JsonObject = {}) {
+		return this.append({
+			type: "message",
+			message: { role: "toolResult", toolCallId, toolName, content, isError: false, ...extra, timestamp: this.nextAt },
+		});
+	}
+
 	compaction(firstKeptEntryId: string, tokensBefore: number) {
 		return this.append({ type: "compaction", summary: "Earlier work summarized.", firstKeptEntryId, tokensBefore });
 	}

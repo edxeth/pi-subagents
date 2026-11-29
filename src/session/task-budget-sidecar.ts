@@ -6,7 +6,6 @@ const TASK_BUDGET_VERSION = 1;
 
 export interface TaskBudget {
 	taskId: string;
-	observationBytes: number;
 	attentionAlerts: number;
 }
 
@@ -68,20 +67,11 @@ export function readTaskBudgetSidecar(sessionFile: string) {
 
 	if (taskId === undefined)
 		return { kind: "unreadable", reason: "field taskId is missing or not a string" } satisfies TaskBudgetRead;
-	const observationBytes = readJsonNumber(parsed.observationBytes);
-
-	if (observationBytes === undefined || observationBytes < 0) {
-		return {
-			kind: "unreadable",
-			reason: "field observationBytes is missing or not a byte count",
-		} satisfies TaskBudgetRead;
-	}
-
 	const attentionAlerts = parsed.attentionAlerts === undefined ? 0 : readJsonNumber(parsed.attentionAlerts);
 
 	if (attentionAlerts === undefined || attentionAlerts < 0) {
 		return { kind: "unreadable", reason: "field attentionAlerts is not an alert count" } satisfies TaskBudgetRead;
 	}
 
-	return { kind: "ok", budget: { taskId, observationBytes, attentionAlerts } } satisfies TaskBudgetRead;
+	return { kind: "ok", budget: { taskId, attentionAlerts } } satisfies TaskBudgetRead;
 }

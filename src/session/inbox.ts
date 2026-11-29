@@ -25,7 +25,8 @@ let writeSequence = 0;
 
 const LETTER_ID_BYTES = 4;
 
-export type MessageKind = "note" | "request" | "question";
+// WARNING: a reader before "interrupt" existed drops such a letter as unreadable and writes a "dropped" receipt.
+export type MessageKind = "note" | "request" | "question" | "interrupt";
 
 export interface LetterSender {
 	inbox: string;
@@ -219,9 +220,9 @@ export function listClaimedLetters(inbox: string) {
 }
 
 function readKind(value: string | undefined) {
-	return (value === "note" || value === "request" || value === "question" ? value : undefined) satisfies
-		| MessageKind
-		| undefined;
+	return (
+		value === "note" || value === "request" || value === "question" || value === "interrupt" ? value : undefined
+	) satisfies MessageKind | undefined;
 }
 
 function readSender(value: JsonObject[string]) {
@@ -304,6 +305,35 @@ export function withdrawLetter(inbox: string, id: string) {
 
 export function writeReceipt(inbox: string, receipt: Receipt) {
 	writeWhole(join(inbox, RECEIPTS_FOLDER), `${receipt.id}.json`, { ...receipt });
+}
+
+function interruptAckName(id: string) {
+	return `${id}.resumed.json`;
+}
+
+export function writeInterruptAck(inbox: string, id: string, resumedAt: number) {
+	writeWhole(join(inbox, RECEIPTS_FOLDER), interruptAckName(id), { id, resumedAt });
+}
+
+export function takeInterruptAck(inbox: string, id: string) {
+	const path = join(inbox, RECEIPTS_FOLDER, interruptAckName(id));
+	let text;
+
+	try {
+		text = readFileSync(path, "utf8");
+	} catch (error) {
+		if (isMissingFile(error)) return undefined;
+
+		throw error;
+	}
+
+	rmSync(path, { force: true });
+	const value = parseJson(text);
+	const resumedAt = isJsonObject(value) ? readJsonNumber(value.resumedAt) : undefined;
+
+	if (resumedAt === undefined) throw new Error(`Unreadable interrupt acknowledgement: ${path}`);
+
+	return resumedAt;
 }
 
 function readVerdict(value: string | undefined) {

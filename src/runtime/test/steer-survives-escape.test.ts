@@ -14,6 +14,7 @@ import {
 	until,
 } from "../../../test/support/steer-escape-parent.ts";
 import { createDeferred } from "../../../test/support/fixture-kit.ts";
+import { holdTestInterrupt } from "../../../test/support/pending-interrupt.ts";
 import { coordinatorChild, OUTPUT_TOKENS_PER_REPLY } from "../../../test/support/coordinator-child-session.ts";
 import { getPublishedRunningSubagentCount } from "../nested-lifecycle.ts";
 import { IDLE_POLL_MS } from "../steer-survives-escape.ts";
@@ -78,6 +79,23 @@ for (const moment of ["during a tool call", "while the model replies"] as const)
 		assert.equal(h.session.isStreaming, false);
 	});
 }
+
+void test("a report queued during a tool call that a parent's interrupt stopped keeps its turn (plan section 4)", async (t) => {
+	const h = await parentSession(t, { mode: "tui", toolHonorsAbort: true, toolTurns: 1 });
+	const run = h.session.prompt("Work.");
+	await h.slowTool.started(1);
+
+	h.deliver("queued");
+	holdTestInterrupt();
+	pressEscape(h.session);
+	await run;
+	await until(() => h.agentStarts === 2);
+	await settle(h.session);
+
+	assert.equal(h.agentStarts, 2, "the report starts the next run");
+	assert.equal(reportEntries(h.session, "queued").length, 1, "the report is in the transcript once");
+	assert.ok(h.lastRequest.includes("report queued"), "the next model request reads the report");
+});
 
 for (const arrival of ["while its tool unwinds", "after its last tool boundary"] as const) {
 	void test(`a report that arrives after Escape, ${arrival}, is recorded once after the stopped run and not again by the next prompt`, async (t) => {

@@ -35,7 +35,7 @@ export function isPriorityLetter(
 	answersOpenQuestion: boolean,
 	wakes: boolean,
 ) {
-	return answersOpenQuestion || (kind === "question" && relation === "child") || wakes;
+	return answersOpenQuestion || (kind === "question" && relation === "child") || kind === "interrupt" || wakes;
 }
 
 export type PendingPeek = { sender: string; priority: boolean } | undefined;

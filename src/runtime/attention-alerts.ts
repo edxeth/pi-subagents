@@ -18,6 +18,7 @@ import { currentChildState, type ProcessProbe } from "./child-observation.ts";
 import { ATTENTION_ALERTS_PER_TASK, chargeAttentionAlert, remainingAttentionAlerts } from "./observation-ledger.ts";
 import { directChildren } from "./observable-children.ts";
 import { type ParentMessageSink, parentMessageSink } from "./parent-delivery.ts";
+import { settledByInterrupt } from "./run-interrupt.ts";
 import { trackUnsettledRun, type UnsettledRunSlot } from "./unsettled-run.ts";
 
 export const ATTENTION_ALERT_MESSAGE_TYPE = "subagent_attention";
@@ -157,7 +158,7 @@ const PROBE: ProcessProbe = { isProcessAlive: isPidAlive };
 
 export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL_MS) {
 	const run = trackUnsettledRun(pi, slot, (event) => {
-		slot.stoppedByEscape = event.aborted;
+		slot.stoppedByEscape = event.aborted && !settledByInterrupt(event);
 	});
 
 	const sink = parentMessageSink(pi);
@@ -268,7 +269,7 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 				if (!recorded.has(alert.details.alertId)) sink.sendMessage(alert, { triggerTurn: false });
 			}
 
-			if (event.aborted) record();
+			if (event.aborted && !settledByInterrupt(event)) record();
 		});
 	});
 }

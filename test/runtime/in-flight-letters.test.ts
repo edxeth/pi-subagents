@@ -30,6 +30,19 @@ function receiverWithUnread(count: number) {
 }
 
 void describe("the sender's in-flight limit (ADR 0006, Flow control)", () => {
+	void it("lets a parent's interrupt to its own child past four unread letters, but no other interrupt (plan section 4)", () => {
+		const recipient = receiverWithUnread(4);
+		const interrupt = { kind: "interrupt", replyTo: undefined };
+
+		assert.equal(inFlightRefusal(recipient, "child", interrupt, SENDER.inbox), undefined);
+		assert.match(inFlightRefusal(recipient, "other", interrupt, SENDER.inbox) ?? "", /^Refused: /);
+		assert.match(
+			inFlightRefusal(recipient, "child", { kind: "note", replyTo: undefined }, SENDER.inbox) ?? "",
+			/^Refused: /,
+			"ordinary letters keep the limit",
+		);
+	});
+
 	void it("refuses a fifth note or request; a letter the receiver claimed but has not recorded still counts", () => {
 		const recipient = receiverWithUnread(4);
 		claimLetter(recipient.inbox, listPendingLetters(recipient.inbox)[0]);

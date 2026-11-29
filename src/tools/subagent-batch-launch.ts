@@ -20,6 +20,7 @@ import { resolveVerifierCandidateCount } from "../vf/criteria.ts";
 import { launchVerifiedFanOut } from "../vf/run/launch.ts";
 import { applySynchronousLaunchPolicy, type SubagentToolsWarning } from "./policy.ts";
 import { durableTurnEnabled } from "../runtime/durable-turn.ts";
+import { interruptOnlySignal } from "../runtime/run-interrupt.ts";
 import { shouldForceSynchronousLaunch } from "./startup-invocation.ts";
 import { buildBatchChildDetails } from "./subagent-call-input.ts";
 import type { SubagentToolRuntime } from "./subagent-tools.ts";
@@ -106,8 +107,9 @@ async function launchOneSubagent(
 	return launchSubagentByMode(effectiveParams, launchCtx, runtime, ctx, usesBackgroundLaunch);
 }
 
+// WARNING: a synchronous launch outlives the operator's Escape; only a parent's interrupt stops it with the call.
 export function getToolWaitSignal(running: RunningSubagent, signal: AbortSignal | undefined) {
-	return running.async === false ? undefined : signal;
+	return running.async === false ? interruptOnlySignal(signal) : signal;
 }
 
 export interface PreparedChildLaunch {

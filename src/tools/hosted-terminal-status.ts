@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { traceSubagentLaunch } from "../launch/trace.ts";
+import { settledByInterrupt } from "../runtime/run-interrupt.ts";
 
 const APP_NAME = "pi";
 
@@ -74,7 +75,7 @@ export function registerHostedTerminalStatus(
 	});
 
 	pi.on("agent_settled", (event) => {
-		if (!hosted) return;
+		if (!hosted || settledByInterrupt(event)) return;
 
 		if (event.aborted) report({ state: "idle" });
 		else report(runResult.state === "done" ? { state: "done", message: pi.getSessionName() } : runResult);

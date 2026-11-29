@@ -1,5 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { durableTurnEnabled, durableTurnHolding } from "./durable-turn.ts";
+import { settledByInterrupt } from "./run-interrupt.ts";
 import { trackUnsettledRun, type UnsettledRunSlot } from "./unsettled-run.ts";
 
 export type ReceiverActivity = "running" | "held" | "idle";
@@ -17,7 +18,7 @@ export interface DeliveryState {
 
 export function trackDeliveryState(pi: ExtensionAPI, slot: DeliveryStateSlot) {
 	const run = trackUnsettledRun(pi, slot, (event) => {
-		if (event.aborted) slot.stopped = true;
+		if (event.aborted && !settledByInterrupt(event)) slot.stopped = true;
 	});
 
 	let compacting = false;

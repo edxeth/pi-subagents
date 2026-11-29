@@ -1,4 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { settledByInterrupt } from "./run-interrupt.ts";
 
 type SteerSink = Pick<ExtensionAPI, "sendMessage">;
 
@@ -153,6 +154,13 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 
 	pi.on("agent_settled", (event) => {
 		inRun = false;
+
+		// WARNING: an interrupt aborts like Escape but the work goes on; its cleared steers must keep their turn.
+		if (event.aborted && settledByInterrupt(event)) {
+			for (const { message, options } of [...kept.splice(0), ...held.splice(0)]) pi.sendMessage(message, options);
+
+			return;
+		}
 
 		if (event.aborted) {
 			for (const { message, options } of [...kept.splice(0), ...held.splice(0)]) {

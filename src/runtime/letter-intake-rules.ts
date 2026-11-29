@@ -14,6 +14,9 @@ export function intakeRefusal(letter: Letter, sender: KnownSender, envelope: str
 	if (letter.kind === "question" && sender.relation !== "child")
 		return "a question goes only from a child to its own parent";
 
+	if (letter.kind === "interrupt" && sender.relation !== "parent")
+		return "an interrupt goes only from a parent to its own child";
+
 	if (letter.replyTo !== undefined && !isLetterId(letter.replyTo)) {
 		return "its reply_to is not a message id (m- and 8 hex digits)";
 	}

@@ -4,6 +4,7 @@ import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { subagentDoneExtension } from "../support/project.ts";
 import { agentEndEvent, agentStartEvent, inputEvent, turnStartEvent } from "./extension-events.ts";
 import { assistantMessage } from "./agent-loop-messages.ts";
+import { holdTestInterrupt } from "../support/pending-interrupt.ts";
 
 interface Harness {
 	recorder: ExtensionRecorder;
@@ -131,6 +132,27 @@ void describe("auto-exit operator-takeover notification", () => {
 			}
 		});
 	}
+
+	void it("keeps auto-exit on in an interactive child whose run its parent interrupted (plan section 4)", (t) => {
+		t.mock.timers.enable({ apis: ["setTimeout"] });
+		const h = buildAutoExitHarness({ interactive: true });
+
+		try {
+			h.emit(agentStartEvent(), h.ctx());
+			holdTestInterrupt();
+			h.emit(agentEndEvent([assistantMessage("aborted")]), h.ctx());
+			h.emit({ type: "agent_settled", aborted: true }, h.ctx());
+			assert.equal(h.disabledNotifies().length, 0, "an interrupt is not the operator's Escape");
+
+			h.emit(agentStartEvent(), h.ctx());
+			h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
+			h.emit({ type: "agent_settled", aborted: false }, h.ctx());
+			t.mock.timers.tick(0);
+			assert.equal(h.shutdowns(), 1, "the run the interrupt started ends the child as configured");
+		} finally {
+			h.restore();
+		}
+	});
 
 	void it("notifies once on an idle operator input that starts a new run", () => {
 		const h = buildAutoExitHarness({ interactive: true });

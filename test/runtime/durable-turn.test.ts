@@ -11,6 +11,7 @@ import { parentMessageSink } from "../../src/runtime/parent-delivery.ts";
 import { wireSubagentSteerBackWithDeps } from "../../src/runtime/running-registry.ts";
 import { remainingAttentionAlerts, startObservationTask } from "../../src/runtime/observation-ledger.ts";
 import { runningSubagents } from "../../src/runtime/state.ts";
+import { interruptPending } from "../../src/runtime/run-interrupt.ts";
 import { writeChildStateSidecar } from "../../src/session/child-state-sidecar.ts";
 import { hasRunOpenMarker, installRunOpenMarker } from "../../src/session/run-open-marker.ts";
 import { listPendingLetters, takeReceipt, writeLetter } from "../../src/session/inbox.ts";
@@ -285,6 +286,25 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 			assert.equal(h.replies, 3);
 		});
 	}
+
+	void it("delivers an interrupt during the hold as today, without aborting the held run (plan section 4)", async (t) => {
+		const { h, pi } = await printSession(t);
+		const job = startJobFor(t, pi);
+		const prompt = h.session.prompt("Run the long check in the background.");
+		await waitFor(() => durableTurnHolding(), "the hold");
+
+		const interrupt = letter({ kind: "interrupt", body: "Also check the migrations folder." });
+		writeLetter(h.inbox, interrupt);
+		await waitFor(() => h.replies === 2, "a model request with the letter");
+
+		assert.equal(takeReceipt(h.inbox, interrupt.id)?.detail, "working");
+		assert.equal(interruptPending(), false, "a held run gets no pending interrupt");
+		assert.deepEqual(h.letterIdsInSession(), [interrupt.id]);
+		await waitFor(() => durableTurnHolding(), "the hold after the letter");
+
+		stopJob(job.id);
+		await prompt;
+	});
 
 	void it("ends the hold at session shutdown (Pi's print mode disposes the session on SIGTERM)", async (t) => {
 		const { h, pi } = await printSession(t);

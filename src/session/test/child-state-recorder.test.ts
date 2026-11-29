@@ -7,6 +7,7 @@ import type {
 	SessionStartEvent,
 	ToolExecutionEndEvent,
 	ToolExecutionStartEvent,
+	ToolExecutionUpdateEvent,
 } from "@earendil-works/pi-coding-agent";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
@@ -18,7 +19,7 @@ import {
 } from "../child-state-sidecar.ts";
 import type { JsonObject } from "../session-json.ts";
 import { installChildStateRecorder } from "../child-state-recorder.ts";
-import { readSessionSteps } from "../session-steps.ts";
+import { activeBranchLines, readHistoryIndex } from "../session-history-index.ts";
 import {
 	afterEach,
 	assert,
@@ -74,6 +75,16 @@ function toolEnd(toolCallId: string, toolName: string, text: string, isError = f
 	if (parentToolCallId !== undefined) event.parentToolCallId = parentToolCallId;
 
 	return event satisfies ToolExecutionEndEvent;
+}
+
+function update(text: string) {
+	return {
+		type: "tool_execution_update",
+		toolCallId: "call-1",
+		toolName: "bash",
+		args: { command: "npm test" },
+		partialResult: { content: text === "" ? [] : [{ type: "text", text }], details: undefined },
+	} satisfies ToolExecutionUpdateEvent;
 }
 
 function reply(content: AssistantMessage["content"], stopReason: AssistantMessage["stopReason"] = "stop") {
@@ -182,6 +193,108 @@ void describe("child state file for observation", () => {
 		assert.equal(state.toolCalls, 2);
 		assert.equal(state.nestedToolCalls, 1);
 		assert.equal(state.lastActivityAt, T0 + 2000);
+	});
+
+	void it("keeps a running call's raw arguments up to 2 KB, cut with a marker beyond (plan 3.6)", (t) => {
+		t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: T0 });
+		const sessionFile = childSessionFile();
+		const recorder = install(sessionFile);
+		const ctx = extensionContext();
+		const script = `printf 'a  b'\n${"x".repeat(3000)}`;
+
+		recorder.emit(sessionStart(), ctx);
+		t.mock.timers.tick(1000);
+		recorder.emit(toolStart("call-1", "bash", { command: "echo  'two  spaces'\nls" }), ctx);
+		recorder.emit(toolStart("call-2", "codemode", { code: script }), ctx);
+		recorder.emit(toolStart("call-2/1", "bash", { command: script }, "call-2"), ctx);
+		t.mock.timers.tick(1000);
+		const [short, long, nested] = readState(sessionFile).runningTools;
+
+		assert.equal(short.args, JSON.stringify({ command: "echo  'two  spaces'\nls" }), "raw, not collapsed");
+		assert.equal(Buffer.byteLength(long.args), 2048);
+		assert.ok(long.args.endsWith("…"), "a cut argument ends with a marker");
+		assert.ok(long.args.startsWith(JSON.stringify({ code: script }).slice(0, 2000)));
+		assert.equal(Buffer.byteLength(nested.args), 2048, "nested calls keep 2 KB too");
+	});
+
+	void it("keeps the last 2 KB of a running call's output from tool updates and when it last printed (plan 3.6)", (t) => {
+		t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: T0 });
+		const sessionFile = childSessionFile();
+		const recorder = install(sessionFile);
+		const ctx = extensionContext();
+
+		recorder.emit(sessionStart(), ctx);
+		t.mock.timers.tick(1000);
+		recorder.emit(toolStart("call-1", "bash", { command: "npm test" }), ctx);
+		recorder.emit(update(""), ctx);
+		t.mock.timers.tick(1000);
+		let [tool] = readState(sessionFile).runningTools;
+		assert.equal(tool.output, undefined, "an empty update is no output");
+		assert.equal(tool.outputAt, undefined);
+
+		recorder.emit(update("ok 1\n"), ctx);
+		t.mock.timers.tick(1000);
+		recorder.emit(update(`ok 1\n${"y".repeat(3000)}\nok 2\n`), ctx);
+		t.mock.timers.tick(1000);
+		[tool] = readState(sessionFile).runningTools;
+
+		assert.equal(Buffer.byteLength(tool.output ?? ""), 2048);
+		assert.ok(tool.output?.endsWith("\nok 2\n"), "the tail is kept");
+		assert.ok(tool.output?.startsWith("…"), "a cut tail starts with a marker");
+		assert.equal(tool.outputAt, T0 + 3000);
+	});
+
+	void it("counts every output update as output, also one whose last 2 KB look the same as before (plan 3.6)", (t) => {
+		t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: T0 });
+		const sessionFile = childSessionFile();
+		const recorder = install(sessionFile);
+		const ctx = extensionContext();
+
+		recorder.emit(sessionStart(), ctx);
+		recorder.emit(toolStart("call-1", "bash", { command: "yes x" }), ctx);
+		recorder.emit(update("x".repeat(4096)), ctx);
+		t.mock.timers.tick(1000);
+		assert.equal(readState(sessionFile).runningTools[0].outputAt, T0);
+
+		recorder.emit(update("x".repeat(8192)), ctx);
+		t.mock.timers.tick(1000);
+		assert.equal(readState(sessionFile).runningTools[0].outputAt, T0 + 1000, "the command printed 4 KB more");
+	});
+
+	void it("ignores a late tool end for a call it already cleared, as after the next agent_start (plan 3.6)", (t) => {
+		t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: T0 });
+		const sessionFile = childSessionFile();
+		const recorder = install(sessionFile);
+		const ctx = extensionContext();
+
+		recorder.emit(sessionStart(), ctx);
+		recorder.emit({ type: "agent_start" }, ctx);
+
+		for (const n of [1, 2, 3]) {
+			recorder.emit(toolStart(`call-${n}`, "read", { path: "same" }), ctx);
+			recorder.emit(toolEnd(`call-${n}`, "read", "same"), ctx);
+		}
+
+		recorder.emit(toolStart("call-4", "codemode", { code: "x" }), ctx);
+		recorder.emit(toolStart("call-4/1", "bash", { command: "sleep" }, "call-4"), ctx);
+		recorder.emit(agentEnd(), ctx);
+		recorder.emit({ type: "agent_start" }, ctx);
+		recorder.emit(toolStart("call-5", "bash", { command: "npm test" }), ctx);
+		t.mock.timers.tick(1000);
+		const before = readState(sessionFile);
+
+		recorder.emit(toolEnd("call-4/1", "bash", "aborted", true, "call-4"), ctx);
+		recorder.emit(toolEnd("call-4", "codemode", "aborted", true), ctx);
+		t.mock.timers.tick(1000);
+		const after = readState(sessionFile);
+
+		assert.deepEqual(after.recentToolCalls, before.recentToolCalls);
+		assert.deepEqual(after.lastError, before.lastError);
+		assert.deepEqual(after.callStreak, before.callStreak, "a late end does not end a run of identical calls");
+		assert.deepEqual(
+			after.runningTools.map((tool) => tool.id),
+			["call-5"],
+		);
 	});
 
 	void it("moves finished calls to the recent list, keeps the last three, and records a failing call", (t) => {
@@ -320,12 +433,15 @@ void describe("child state file for observation", () => {
 		const ctx = extensionContext({ sessionManager: manager });
 
 		const stepTexts = () => {
-			const steps = readSessionSteps(sessionFile, {
-				branchMove: readState(sessionFile).branchMove,
-				runningToolIds: new Set(),
-			});
+			const history = readHistoryIndex(sessionFile);
 
-			return steps.kind === "ok" ? steps.records.join("\n") : steps.kind;
+			if (history.kind !== "ok") return history.kind;
+			const active = activeBranchLines(history.index, readState(sessionFile).branchMove);
+
+			return history.index.entries
+				.filter((entry) => active.has(entry.line))
+				.map((entry) => entry.label)
+				.join("\n");
 		};
 
 		const first = install(sessionFile);

@@ -55,6 +55,10 @@ export function outgoingMessageRefusal(message: OutgoingMessage, relation: Membe
 		return 'Refused: a question goes only from a child to its own parent. Use kind "request" to ask for an answer.';
 	}
 
+	if (message.kind === "interrupt" && relation !== "child") {
+		return 'Refused: an interrupt goes only from a parent to its own child. Use kind "request" instead.';
+	}
+
 	return undefined;
 }
 

@@ -7,11 +7,11 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { fileURLToPath } from "node:url";
-import { chargeObservationBytes, OBSERVATION_TASK_BYTES } from "../../src/runtime/observation-ledger.ts";
+import { chargeObservationBytes, OBSERVATION_RUN_BYTES } from "../../src/runtime/observation-ledger.ts";
 import { TRANSCRIPT_EXPORTS_MAX_BYTES } from "../../src/runtime/transcript-export-lifetime.ts";
 import { writeChildStateSidecar } from "../../src/session/child-state-sidecar.ts";
 import { registerSubagentStatusTool } from "../../src/tools/subagent-status-tool.ts";
-import { TRANSCRIPT_READING_GUIDE } from "../../src/tools/subagent-transcript-export.ts";
+import { TRANSCRIPT_READING_GUIDE, transcriptView } from "../../src/tools/subagent-transcript-export.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createTestDir, describe, it, join } from "../support/index.ts";
 import { extensionContext, toolContext } from "../support/extension-context.ts";
@@ -74,7 +74,7 @@ async function exportCall(recorder: ExtensionRecorder, ctx: ReturnType<typeof to
 	const tool = recorder.tools.get("subagent_status");
 
 	if (!tool) throw new Error("subagent_status was not registered");
-	const result = await tool.execute("call-transcript", { who, detail: "transcript" }, undefined, undefined, ctx);
+	const result = await tool.execute("call-transcript", { who, export: true }, undefined, undefined, ctx);
 	const text = result.content.map((block) => (block.type === "text" ? block.text : "")).join("");
 
 	return { result, text };
@@ -183,6 +183,18 @@ void describe("subagent_status transcript level", () => {
 		assert.equal(third.result.isError, undefined, "an export is not an unchanged poll");
 	});
 
+	void it("writes no export file once the call was aborted (F14)", async () => {
+		const { ctx, exportsDir } = observer();
+		const child = failedChild();
+		const abort = new AbortController();
+		abort.abort();
+		const observing = { cwd: ctx.cwd, sessionId: ctx.sessionManager.getSessionId() };
+		const view = await transcriptView(child, observing, Date.now(), abort.signal);
+
+		assert.match(view.body, /not exported: the call was cancelled/);
+		assert.equal(existsSync(exportsDir) && readdirSync(exportsDir).length > 0, false, "no export file");
+	});
+
 	void it("refuses an export larger than the project's export bound and keeps no file of it", async () => {
 		const { ctx, exportsDir } = observer();
 		const child = runningChild("b1", "big-scout");
@@ -196,7 +208,7 @@ void describe("subagent_status transcript level", () => {
 		assert.equal(result.isError, undefined);
 		assert.match(
 			text,
-			/^big-scout \[b1\] transcript: not exported: the export would take 64\.1 MiB, over the 64 MiB limit on a project's transcript exports\. Use detail "steps" instead\.$/m,
+			/^big-scout \[b1\] transcript: not exported: the export would take 64\.1 MiB, over the 64 MiB limit on a project's transcript exports\. Use steps, search or open instead\.$/m,
 		);
 		assert.doesNotMatch(text, /transcript exported to/);
 		assert.equal(existsSync(exportsDir) && readdirSync(exportsDir).length > 0, false, "no export file stays");
@@ -234,11 +246,11 @@ void describe("subagent_status transcript level", () => {
 		const { ctx, exportsDir } = observer();
 		failedChild();
 		const recorder = registered();
-		chargeObservationBytes(OBSERVATION_TASK_BYTES);
+		chargeObservationBytes(OBSERVATION_RUN_BYTES);
 
 		const { result, text } = await exportCall(recorder, ctx);
 
-		assert.match(text, /Observation budget spent/);
+		assert.match(text, /Observation cap spent/);
 		assert.ok(result.details instanceof Object && "budgetSpent" in result.details);
 		assert.equal(existsSync(exportsDir) && readdirSync(exportsDir).length > 0, false);
 	});

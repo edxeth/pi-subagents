@@ -19,6 +19,7 @@ void describe("child state file format", () => {
 			context: { tokens: null, window: 1000, percent: null },
 			thinkingLevel: "high",
 			branchMove: { leafId: null, at: 2 },
+			interrupt: { letterId: "m-0000a1b2", at: 6, stopped: [{ name: "bash", args: "{}", ranMs: 7 }], resumedAt: 8 },
 		});
 
 		writeChildStateSidecar(file, state);
@@ -29,6 +30,43 @@ void describe("child state file format", () => {
 		if (read.kind !== "ok") return;
 		assert.deepEqual(read.state, state);
 		assert.match(read.raw, /"version":1/);
+	});
+
+	void it("reads back a running call's output tail and an interrupt acknowledgement", () => {
+		const file = sessionFile();
+
+		const state = childStateFixture({
+			runningTools: [
+				{ id: "c", name: "bash", args: '{"command":"npm test"}', startedAt: 5, output: "ok 1\n", outputAt: 7 },
+			],
+			interrupt: {
+				letterId: "letter-1",
+				at: 9,
+				stopped: [{ name: "bash", args: '{"command":"npm test"}', ranMs: 4000 }],
+				resumedAt: 10,
+			},
+		});
+
+		writeChildStateSidecar(file, state);
+		const read = readChildStateSidecar(file);
+
+		assert.equal(read.kind, "ok");
+
+		if (read.kind === "ok") assert.deepEqual(read.state, state);
+	});
+
+	void it("drops a malformed interrupt field and keeps the rest of the state", () => {
+		const file = sessionFile();
+		const interrupt = { letterId: "letter-1", at: 9, stopped: [{ name: "bash", args: 3, ranMs: 1 }] };
+		writeFileSync(`${file}.state`, JSON.stringify({ ...childStateFixture({ turns: 4 }), version: 1, interrupt }));
+		const read = readChildStateSidecar(file);
+
+		assert.equal(read.kind, "ok");
+
+		if (read.kind === "ok") {
+			assert.equal(read.state.interrupt, undefined);
+			assert.equal(read.state.turns, 4);
+		}
 	});
 
 	void it("reports a missing file as missing", () => {

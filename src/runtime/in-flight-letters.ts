@@ -13,6 +13,8 @@ export function inFlightRefusal(
 ) {
 	if (message.kind === "question") return undefined;
 
+	if (message.kind === "interrupt" && relation === "child") return undefined;
+
 	if (message.replyTo !== undefined && unansweredChildQuestion(recipient.inbox, 0)?.questionId === message.replyTo) {
 		return undefined;
 	}

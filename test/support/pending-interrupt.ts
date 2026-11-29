@@ -1,0 +1,21 @@
+import { holdInterrupt } from "../../src/runtime/run-interrupt.ts";
+
+export function holdTestInterrupt(letterId = "m-0000a1b2") {
+	holdInterrupt({
+		letterId,
+		at: Date.now(),
+		stopped: [],
+		message: {
+			customType: "subagent_message",
+			content: "Check the lint output.",
+			display: true,
+			details: {
+				letterId,
+				kind: "interrupt",
+				relation: "parent",
+				from: { name: "root", agent: "" },
+				replyTo: undefined,
+			},
+		},
+	});
+}

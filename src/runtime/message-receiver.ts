@@ -14,6 +14,7 @@ import {
 	pendingLetterReader,
 	removeInbox,
 	returnClaimedLetter,
+	writeInterruptAck,
 	writeReceipt,
 } from "../session/inbox.ts";
 import { letterIdsInSession } from "../session/inbox-transcript.ts";
@@ -26,7 +27,7 @@ import {
 	trackClaimedLetters,
 } from "./claimed-letter-recovery.ts";
 import { drainUnderWindow, isPriorityLetter, windowSpent } from "./delivery-window.ts";
-import { type DuplicateSlot, duplicateRefusal } from "./duplicate-letters.ts";
+import { type DuplicateSlot, duplicateRefusal, endDuplicateWindow } from "./duplicate-letters.ts";
 import { dropLetter } from "./letter-drop.ts";
 import { incomingLetter } from "./incoming-letter.ts";
 import { type SenderLookup, senderLookup } from "./letter-sender-identity.ts";
@@ -47,6 +48,14 @@ import { noteChildQuestionShown } from "./unanswered-child-questions.ts";
 import { declineQuestion, noteAcceptedQuestion, recoveredLetter } from "./question-intake.ts";
 import { type DrainPhase, isOneShot, receiverTurns, wouldWake } from "./receiver-wake-rule.ts";
 import { durableTurnEnabled, reportingWork, subscribeReportingWork, wakeDurableTurn } from "./durable-turn.ts";
+import {
+	holdInterrupt,
+	interruptLine,
+	type PendingInterrupt,
+	settledByInterrupt,
+	trackRunningCalls,
+} from "./run-interrupt.ts";
+import { recordChildInterrupt } from "../session/child-state-recorder.ts";
 import { type InboxWatch, watchInboxFolder } from "./inbox-watch.ts";
 
 const INBOX_POLL_INTERVAL_MS = 1000;
@@ -91,6 +100,12 @@ interface InboxReceiver {
 
 type ClaimState = "cutoff" | "running" | "idle";
 
+function interruptible(current: ExtensionContext) {
+	const signal = current.signal;
+
+	return signal !== undefined && !signal.aborted && awaitedQuestionId() === undefined;
+}
+
 export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOptions) {
 	const pollIntervalMs = options.pollIntervalMs ?? INBOX_POLL_INTERVAL_MS;
 
@@ -113,6 +128,8 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 	});
 
 	const openTools = new Map<string, { name: string; startedAt: number }>();
+	const runningCalls = trackRunningCalls(pi);
+	let resuming: PendingInterrupt | undefined;
 	const pendingLetters = pendingLetterReader();
 	let ctx: ExtensionContext | undefined;
 	let place: ReceiverPlace | undefined;
@@ -157,6 +174,19 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		pi.sendMessage(message, { triggerTurn: false });
 
 		return delivery.stopped() ? receiptState.STOPPED_STATE : receiptState.IDLE_STATE;
+	}
+
+	function interruptRun(message: IncomingMessage, envelope: string, current: ExtensionContext) {
+		const at = Date.now();
+		const stopped = runningCalls.stopped(at);
+		const content = `${envelope}\n\n${interruptLine(stopped)}`;
+		const interrupt = { letterId: message.details.letterId, at, stopped, message: { ...message, content } };
+
+		holdInterrupt(interrupt);
+		recordChildInterrupt(pi, { letterId: interrupt.letterId, at, stopped });
+		current.abort();
+
+		return { state: receiptState.interruptingState(openTools.values()), message: interrupt.message };
 	}
 
 	function take(
@@ -204,12 +234,18 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		noteAcceptedQuestion(claimed, letter);
 		const awaited = awaitedQuestionId();
 		const answers = answersOpenQuestion(letter, sender.relation);
-		let state = show(message, activity, drafts, wakes, kind);
+
+		const interrupted =
+			kind === "interrupt" && activity === "running" && interruptible(current)
+				? interruptRun(message, content, current)
+				: undefined;
+
+		let state = interrupted?.state ?? show(message, activity, drafts, wakes, kind);
 
 		if (awaited !== undefined) state = receiptState.waitingState(awaited, sender.relation, letter, answers);
 		noteShownLetter({ ...letter, from: message.details.from }, sender.relation);
 		noteChildQuestionShown(letter, sender.relation);
-		recovery.track(here.inbox, claimed, message, wakes);
+		recovery.track(here.inbox, claimed, interrupted?.message ?? message, wakes || interrupted !== undefined);
 		writeReceipt(here.inbox, {
 			id: letter.id,
 			verdict: "accepted",
@@ -358,10 +394,44 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 	pi.on("turn_end", () => acknowledgeRecorded());
 
+	pi.on("message_end", (event) => {
+		const message = event.message;
+
+		if (!(message instanceof Object) || message.role !== "custom") return;
+
+		if (message.customType !== SUBAGENT_MESSAGE_CUSTOM_TYPE || !(message.details instanceof Object)) return;
+		const details = message.details;
+		const letterId = "letterId" in details ? details.letterId : undefined;
+
+		if (letterId !== String(letterId)) return;
+		const deliveredAt = Date.now();
+
+		if ("kind" in details && details.kind === "interrupt") endDuplicateWindow(slot, letterId, deliveredAt);
+
+		if (resuming?.letterId !== letterId) return;
+		const { at, stopped } = resuming;
+		resuming = undefined;
+		recordChildInterrupt(pi, { letterId, at, stopped, resumedAt: deliveredAt });
+
+		try {
+			if (place) writeInterruptAck(place.inbox, letterId, deliveredAt);
+		} catch (error) {
+			console.error(`pi-subagents: writing the interrupt acknowledgement of ${letterId} failed: ${String(error)}`);
+		}
+	});
+
 	pi.on("agent_settled", (event, settledCtx) => {
+		const interrupt = settledByInterrupt(event);
+
+		// WARNING: send inside this handler. Steered right after the abort, or sent after the settle, the message is lost and a print-mode child exits.
+		if (interrupt) {
+			resuming = interrupt;
+			pi.sendMessage(interrupt.message, { triggerTurn: true });
+		}
+
 		if (!ctx || !place) return;
 		acknowledgeRecorded();
-		recovery.settled(settledCtx, place, event.aborted);
+		recovery.settled(settledCtx, place, event.aborted && !interrupt);
 
 		if (cutoffDeferred && isOneShot(settledCtx) && !cutOff) {
 			cutOff = true;

@@ -1,5 +1,8 @@
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { recordingParent } from "./parent-messages.ts";
+import { getToolWaitSignal } from "../../src/tools/subagent-batch-launch.ts";
+import { runningSubagents } from "../../src/runtime/state.ts";
+import { holdTestInterrupt } from "../support/pending-interrupt.ts";
 import { detailsOf, textOf } from "./report-details.ts";
 import { afterEach, assert, describe, it, waitUntil } from "../support/index.ts";
 import {
@@ -555,6 +558,25 @@ void describe("subagent wait behavior", () => {
 		assert.equal(detailsOf(waited).error, "not_found");
 		assert.match(textOf(waited), /Multiple completed subagents match/);
 	});
+
+	for (const interrupted of [false, true]) {
+		void it(`${interrupted ? "stops" : "keeps"} a synchronous child when its call is aborted ${interrupted ? "by a parent's interrupt" : "by Escape"} (plan section 4)`, async () => {
+			const { running, finish } = pendingChild(`child-sync-${interrupted}`);
+			running.async = false;
+			setRunningSubagentForTest(running);
+			const toolCall = new AbortController();
+			const waitPromise = waitForSubagentForTest({ id: running.id }, getToolWaitSignal(running, toolCall.signal));
+
+			if (interrupted) holdTestInterrupt();
+			toolCall.abort();
+
+			if (!interrupted) finish();
+			const waited = await waitPromise;
+
+			assert.equal(detailsOf(waited).error, interrupted ? "interrupted" : undefined, textOf(waited));
+			assert.equal(runningSubagents.has(running.id), !interrupted, "only the interrupt stops the child");
+		});
+	}
 
 	void it("releases awaited children back to steer when wait is interrupted", async () => {
 		const { pi, sent } = recordingParent();

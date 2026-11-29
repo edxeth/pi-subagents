@@ -34,6 +34,19 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 		);
 	});
 
+	void it("lets an interrupt go only to the sender's own child (plan section 4)", () => {
+		const interrupt = { kind: "interrupt" as const, body: "Stop.", replyTo: undefined };
+
+		assert.equal(outgoingMessageRefusal(interrupt, "child"), undefined);
+
+		for (const relation of ["parent", "other"] as const) {
+			assert.equal(
+				outgoingMessageRefusal(interrupt, relation),
+				'Refused: an interrupt goes only from a parent to its own child. Use kind "request" instead.',
+			);
+		}
+	});
+
 	void it("lets a question to the parent pass, refuses one to any other member, and checks the size first", () => {
 		assert.equal(outgoingMessageRefusal({ kind: "question", body: "?", replyTo: undefined }, "parent"), undefined);
 		assert.equal(

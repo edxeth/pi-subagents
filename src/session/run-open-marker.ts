@@ -1,5 +1,6 @@
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { settledByInterrupt } from "../runtime/run-interrupt.ts";
 
 // WARNING: keep the `.durable-wait` name: a caller that loaded an earlier pi-subagents looks for it.
 function runOpenMarkerPath(sessionFile: string) {
@@ -25,6 +26,9 @@ export function installRunOpenMarker(pi: Pick<ExtensionAPI, "on">, env: NodeJS.P
 
 	pi.on("session_start", () => clearRunOpenMarker(sessionFile));
 	pi.on("agent_start", () => writeRunOpenMarker(sessionFile));
-	pi.on("agent_settled", () => clearRunOpenMarker(sessionFile));
+	// WARNING: an interrupt's settle starts the next run; clearing the marker there lets the caller's watcher reap a live child.
+	pi.on("agent_settled", (event) => {
+		if (!settledByInterrupt(event)) clearRunOpenMarker(sessionFile);
+	});
 	pi.on("session_shutdown", () => clearRunOpenMarker(sessionFile));
 }
