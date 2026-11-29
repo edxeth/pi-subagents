@@ -1,13 +1,12 @@
 import {
 	CHUNK_CHARS,
-	compileSearch,
 	documentItems,
 	itemPosition,
 	scanItems,
 	type SearchItem,
-	type SearchPattern,
 	startSearchClock,
 } from "../pattern-search.ts";
+import { compileSearch, type SearchPattern } from "../search-pattern.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 
 function pattern(search: string) {

@@ -1,6 +1,6 @@
-import { type CursorPosition, decodeCursor } from "../runtime/child-history-entries.ts";
-import { parseSteps, type StepRange } from "../runtime/child-history-list.ts";
-import { clip, compileSearch, type SearchPattern } from "../session/pattern-search.ts";
+import { type CursorPosition, decodeCursor } from "../runtime/history-cursor.ts";
+import { parseSteps, type StepRange } from "../runtime/step-range.ts";
+import { clip, compileSearch, type SearchPattern } from "../session/search-pattern.ts";
 
 export const MAX_CONTEXT_LINES = 20;
 

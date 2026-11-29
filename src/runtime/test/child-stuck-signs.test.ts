@@ -1,4 +1,5 @@
-import { formatRosterLine, formatSummary, type ObservedChild } from "../child-observation.ts";
+import { formatRosterLine, formatSummary } from "../child-observation.ts";
+import type { ObservedChild } from "../child-state-health.ts";
 import type { ChildStateRead, ChildStateSnapshot } from "../../session/child-state-sidecar.ts";
 import { assert, createTestDir, describe, it, join } from "../../../test/support/index.ts";
 import { childStateFixture, OBSERVATION_T0 } from "../../../test/support/observation-sessions.ts";

@@ -14,7 +14,7 @@ import type { RunningSubagent } from "../types.ts";
 import { isPidAlive } from "./pid-liveness.ts";
 import { attentionStreak } from "./child-attention.ts";
 import { continueHeldRun, durableTurnHolding } from "./durable-turn.ts";
-import { currentChildState, type ProcessProbe } from "./child-observation.ts";
+import { currentChildState, type ProcessProbe } from "./child-state-health.ts";
 import { ATTENTION_ALERTS_PER_TASK, chargeAttentionAlert, remainingAttentionAlerts } from "./observation-ledger.ts";
 import { directChildren } from "./observable-children.ts";
 import { type ParentMessageSink, parentMessageSink } from "./parent-delivery.ts";

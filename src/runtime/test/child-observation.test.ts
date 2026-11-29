@@ -1,10 +1,5 @@
-import {
-	formatRosterLine,
-	formatSummary,
-	interruptStatusLine,
-	type ObservedChild,
-	statusFingerprint,
-} from "../child-observation.ts";
+import { formatRosterLine, formatSummary, interruptStatusLine, statusFingerprint } from "../child-observation.ts";
+import type { ObservedChild } from "../child-state-health.ts";
 import { readHistoryIndex } from "../../session/session-history-index.ts";
 import { type ChildStateRead, type ChildStateSnapshot } from "../../session/child-state-sidecar.ts";
 import { assert, createTestDir, describe, it, join } from "../../../test/support/index.ts";

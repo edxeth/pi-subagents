@@ -10,7 +10,7 @@ import type { StatusParams } from "../../src/tools/subagent-status-request.ts";
 import { writeChildStateSidecar, PI_SUBAGENT_DISABLE_OBSERVATION } from "../../src/session/child-state-sidecar.ts";
 import { readTaskBudgetSidecar } from "../../src/session/task-budget-sidecar.ts";
 import { registerSubagentStatusTool } from "../../src/tools/subagent-status-tool.ts";
-import { encodeCursor } from "../../src/runtime/child-history-entries.ts";
+import { encodeCursor } from "../../src/runtime/history-cursor.ts";
 import { ORCHESTRATOR_ALLOWED_TOOL_NAMES, PI_SUBAGENTS_TOOL_NAMES } from "../../src/tools/tool-names.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createTestDir, describe, it, join, writeFileSync } from "../support/index.ts";

@@ -9,38 +9,18 @@ import {
 	searchTime,
 	type SearchItem,
 	type SearchLimits,
-	type SearchPattern,
 	SLOW_SEARCH_MS,
 	startSearchClock,
 	stopSearchClock,
 } from "../session/pattern-search.ts";
+import type { SearchPattern } from "../session/search-pattern.ts";
 import { documentLines, entryLine, type HistoryScope, isAbandoned } from "./child-history-entries.ts";
 import { escapeControl } from "./document-pages.ts";
+import type { StepRange } from "./step-range.ts";
 
 const SNIPPET_CHARS = 120;
 
 const SEARCH_BATCH_CHARS = 256 * 1024;
-
-export type StepRange =
-	| { kind: "last"; count: number }
-	| { kind: "range"; from: number; fromMember?: string; to: number | undefined };
-
-export function parseSteps(text: string) {
-	const range = /^\s*(\d{1,9}(?:\.\d{1,9})*)?\s*-\s*(\d{1,9})?\s*$/.exec(text);
-	const single = /^\s*(\d{1,9})\s*$/.exec(text);
-
-	if (single) return { kind: "range", from: Number(single[1]), to: Number(single[1]) } satisfies StepRange;
-
-	if (!range || (range[1] === undefined && range[2] === undefined)) return undefined;
-
-	if (range[1] === undefined) return { kind: "last", count: Number(range[2]) } satisfies StepRange;
-	const from = Number(range[1].split(".")[0]);
-	const to = range[2] === undefined ? undefined : Number(range[2]);
-
-	return range[1].includes(".")
-		? ({ kind: "range", from, fromMember: range[1], to } satisfies StepRange)
-		: ({ kind: "range", from, to } satisfies StepRange);
-}
 
 function inRange(entry: HistoryEntry, range: StepRange | undefined) {
 	if (!range || range.kind === "last") return true;

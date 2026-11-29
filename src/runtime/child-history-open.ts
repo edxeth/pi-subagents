@@ -8,22 +8,21 @@ import {
 	scanItems,
 	type SearchItem,
 	type SearchLimits,
-	type SearchPattern,
 	SLOW_SEARCH_MS,
 	startSearchClock,
 	stopSearchClock,
 } from "../session/pattern-search.ts";
+import type { SearchPattern } from "../session/search-pattern.ts";
 import {
 	availability,
-	type CursorPosition,
 	documentLines,
-	encodeCursor,
 	entrySummary,
 	formatSize,
 	type HistoryScope,
 	isAbandoned,
 } from "./child-history-entries.ts";
 import { comparePositions, type DocPosition, headAndTail, renderFrom, renderSegment } from "./document-pages.ts";
+import { type CursorPosition, encodeCursor } from "./history-cursor.ts";
 
 const OPEN_DEFAULT_BYTES = 4096;
 

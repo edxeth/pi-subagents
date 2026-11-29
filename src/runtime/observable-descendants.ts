@@ -1,7 +1,7 @@
 import { inboxPathForSession, sessionPathForInbox } from "../session/inbox.ts";
 import { type MemberRecord, memberIdForInbox, readMemberRecords, ROOT_MEMBER_ID } from "../session/tree-directory.ts";
 import type { RunningSubagent } from "../types.ts";
-import type { ObservedChild } from "./child-observation.ts";
+import type { ObservedChild } from "./child-state-health.ts";
 import { directChildren } from "./observable-children.ts";
 import { type ObserverView, observableMembers, resolveObservedMember } from "./observed-members.ts";
 import { ownInboxPath } from "./parent-inbox.ts";

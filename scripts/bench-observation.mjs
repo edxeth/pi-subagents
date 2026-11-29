@@ -3,10 +3,11 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runningIds } from "../src/runtime/child-history-entries.ts";
-import { listPage, parseSteps } from "../src/runtime/child-history-list.ts";
+import { listPage } from "../src/runtime/child-history-list.ts";
 import { openPage } from "../src/runtime/child-history-open.ts";
 import { formatSummary } from "../src/runtime/child-observation.ts";
-import { compileSearch } from "../src/session/pattern-search.ts";
+import { parseSteps } from "../src/runtime/step-range.ts";
+import { compileSearch } from "../src/session/search-pattern.ts";
 import { activeBranchLines, readHistoryIndex } from "../src/session/session-history-index.ts";
 
 const LARGE_EVERY = 200;

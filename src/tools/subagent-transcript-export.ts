@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { fileURLToPath } from "node:url";
 import { getTranscriptExportsRoot } from "../artifact-storage.ts";
-import type { ObservedChild } from "../runtime/child-observation.ts";
+import type { ObservedChild } from "../runtime/child-state-health.ts";
 import {
 	pruneTranscriptExports,
 	removeObserverTranscriptExports,

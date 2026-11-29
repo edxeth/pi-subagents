@@ -1,8 +1,9 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openPage } from "../child-history-open.ts";
-import { decodeCursor, encodeCursor, type HistoryScope } from "../child-history-entries.ts";
-import { compileSearch, type SearchPattern } from "../../session/pattern-search.ts";
+import type { HistoryScope } from "../child-history-entries.ts";
+import { decodeCursor, encodeCursor } from "../history-cursor.ts";
+import { compileSearch, type SearchPattern } from "../../session/search-pattern.ts";
 import { activeBranchLines, readHistoryIndex } from "../../session/session-history-index.ts";
 import { assert, createTestDir, describe, it } from "../../../test/support/index.ts";
 import { historyScope } from "../../../test/support/history-scope.ts";

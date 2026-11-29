@@ -7,32 +7,16 @@ import type {
 } from "../session/child-state-sidecar.ts";
 import { activeBranchLines, type HistoryRead, nestedNumber } from "../session/session-history-index.ts";
 import { isJsonObject, parseJson, readJsonString } from "../session/session-json.ts";
-import type { RunningSubagent } from "../types.ts";
 import { escapeControl } from "./document-pages.ts";
 import { stuckSigns } from "./child-attention.ts";
+import {
+	type ObservationClock,
+	type ObservedChild,
+	type ProcessProbe,
+	type StateHealth,
+	stateHealth,
+} from "./child-state-health.ts";
 import { formatElapsed } from "./elapsed-format.ts";
-
-export interface ObservedPlace {
-	path: string | undefined;
-	alertsGoTo: string | undefined;
-	exited: boolean;
-}
-
-export interface ObservedChild extends Pick<
-	RunningSubagent,
-	"id" | "name" | "agent" | "noSession" | "startTime" | "sessionFile"
-> {
-	mode: RunningSubagent["mode"] | undefined;
-	place?: ObservedPlace;
-}
-
-export interface ProcessProbe {
-	isProcessAlive(pid: number): boolean;
-}
-
-export interface ObservationClock extends ProcessProbe {
-	now: number;
-}
 
 const NAME_CHARS = 40;
 
@@ -46,8 +30,6 @@ const SLOW_BUILD_MS = 100;
 
 const SLOW_BUILD_BYTES = 1024 * 1024;
 
-const EARLIER_RUN_SLACK_MS = 1000;
-
 const STATE_LABELS: Record<ChildRunState, string> = {
 	starting: "starting",
 	"waiting-model": "waiting for the model",
@@ -59,11 +41,6 @@ const STATE_LABELS: Record<ChildRunState, string> = {
 	exited: "exited",
 };
 
-type StateHealth =
-	| { kind: "unknown"; reason: string }
-	| { kind: "stale"; reason: string; state: ChildStateSnapshot }
-	| { kind: "current"; state: ChildStateSnapshot };
-
 function cap(text: string, chars: number) {
 	return text.length > chars ? `${text.slice(0, chars - 1)}…` : text;
 }
@@ -72,44 +49,11 @@ function age(from: number, now: number) {
 	return formatElapsed(Math.max(0, now - from) / 1000);
 }
 
-function stateHealth(child: ObservedChild, read: ChildStateRead, probe: ProcessProbe) {
-	if (read.kind === "missing") {
-		return {
-			kind: "unknown",
-			reason: "no state file yet: the child is starting, or observation is off in it",
-		} satisfies StateHealth;
-	}
-
-	if (read.kind === "unreadable")
-		return { kind: "unknown", reason: `state file unreadable: ${read.reason}` } satisfies StateHealth;
-	const state = read.state;
-
-	if (state.updatedAt < child.startTime - EARLIER_RUN_SLACK_MS) {
-		return { kind: "stale", reason: "written by an earlier run of this session", state } satisfies StateHealth;
-	}
-
-	if (state.state !== "exited" && !probe.isProcessAlive(state.pid)) {
-		return {
-			kind: "stale",
-			reason: `process ${state.pid} ended without recording its exit`,
-			state,
-		} satisfies StateHealth;
-	}
-
-	return { kind: "current", state } satisfies StateHealth;
-}
-
 function identity(child: ObservedChild) {
 	const agent = child.agent ? ` (${cap(child.agent, NAME_CHARS)})` : "";
 	const path = child.place?.path ? ` · ${child.place.path}` : "";
 
 	return `${cap(child.name, NAME_CHARS)} [${child.id}]${agent}${path}`;
-}
-
-export function currentChildState(child: ObservedChild, read: ChildStateRead, probe: ProcessProbe) {
-	const health = stateHealth(child, read, probe);
-
-	return health.kind === "current" ? health.state : undefined;
 }
 
 function flags(child: ObservedChild, health: StateHealth, now: number) {
