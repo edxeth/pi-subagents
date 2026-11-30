@@ -3,7 +3,13 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { type Static, Type } from "typebox";
 import { getProjectArtifactsDir, resolveSessionArtifactPath } from "../artifact-storage.ts";
-import { formatBinaryBytes, JOB_LOG_FOLDER, LOG_SIZE_LIMIT_BYTES, readLogTail } from "../runtime/background-job-log.ts";
+import {
+	formatBinaryBytes,
+	JOB_LOG_FOLDER,
+	LOG_SIZE_LIMIT_BYTES,
+	LOG_TAIL_BYTES,
+	readLogTail,
+} from "../runtime/background-job-log.ts";
 import { protectedJobLogs, pruneJobLogs } from "../runtime/background-job-log-retention.ts";
 import { jobRecordsDir, removeJobRecord, writeJobRecord } from "../runtime/background-job-records.ts";
 import {
@@ -25,6 +31,17 @@ import { parentMessageSink } from "../runtime/parent-delivery.ts";
 import { readProcessStart } from "../runtime/process-group-liveness.ts";
 import { startThroughReplacedBash } from "./replaced-bash-jobs.ts";
 import { registerSessionBash } from "./session-bash.ts";
+import {
+	type BackgroundDisplay,
+	endedStopDisplay,
+	type ExitDisplay,
+	exitDisplay,
+	listDisplay,
+	startDisplay,
+	statusDisplay,
+	stoppingDisplay,
+} from "./background-command-display.ts";
+import { renderBackgroundCall, renderBackgroundResult } from "./background-command-render.ts";
 import { BACKGROUND_COMMAND_TOOL_NAME } from "./tool-names.ts";
 
 const DEFAULT_TAIL_LINES = 20;
@@ -67,6 +84,7 @@ interface BackgroundCommandDetails {
 	logPath?: string;
 	state?: JobState | "stopping";
 	jobs?: string[];
+	display?: BackgroundDisplay;
 }
 
 interface ExitDetails {
@@ -76,6 +94,7 @@ interface ExitDetails {
 	logPath: string;
 	logCuts?: number;
 	leftovers?: Leftovers;
+	display?: ExitDisplay;
 }
 
 const JobStateSchema = Type.Union([
@@ -140,8 +159,7 @@ function startedText(job: BackgroundJob) {
 	const process = job.pid === undefined ? "" : ` (pid ${job.pid})`;
 
 	return (
-		`Started job ${job.id}${process}: ${job.command}. Log: ${job.logPath}. ` +
-		"When it ends, its exit status and the end of its log arrive as a message by themselves and start your next turn if you are idle: keep working, or end your turn. Use action status only for a job that seems stuck." +
+		`Started job ${job.id}${process}. Log: ${job.logPath}. Its exit status and log tail arrive as a message by themselves: keep working, or end your turn.` +
 		(job.recordError === undefined
 			? ""
 			: ` Warning: ${job.recordError}; a crash of this session would not find the job.`)
@@ -167,7 +185,7 @@ function stateText(job: BackgroundJob, timeoutSeconds: number | undefined) {
 	if (job.state === "running") return `running for ${elapsed(job)}`;
 
 	if (job.state === "exited") {
-		const how = job.exitCode === null ? `ended by ${job.signal}` : `ended: exit ${job.exitCode}`;
+		const how = job.exitCode === null ? `ended by ${job.signal}` : `exited ${job.exitCode}`;
 
 		return `${how} after ${elapsed(job)}`;
 	}
@@ -177,7 +195,7 @@ function stateText(job: BackgroundJob, timeoutSeconds: number | undefined) {
 	if (job.state === "timed-out") {
 		const limit = timeoutSeconds ?? Math.round(((job.endedAt ?? job.startedAt) - job.startedAt) / MS_PER_SECOND);
 
-		return `timed out after ${limit} s (its time limit)`;
+		return `timed out at its ${limit} s limit`;
 	}
 
 	return `failed to start: ${job.error}`;
@@ -186,16 +204,26 @@ function stateText(job: BackgroundJob, timeoutSeconds: number | undefined) {
 function cutText(job: BackgroundJob) {
 	if (job.logCuts === 0) return "";
 
-	return `; cut ${job.logCuts === 1 ? "once" : `${job.logCuts} times`} at ${formatBinaryBytes(LOG_SIZE_LIMIT_BYTES)}`;
+	return ` (cut ${job.logCuts === 1 ? "once" : `${job.logCuts} times`} at ${formatBinaryBytes(LOG_SIZE_LIMIT_BYTES)})`;
 }
 
-function logExcerpt(job: BackgroundJob, lines: number) {
-	const tail = readLogTail(job.logPath, lines);
+function logExcerpt(job: BackgroundJob, tail: ReturnType<typeof readLogTail>, pathWhenMore: boolean) {
+	if (tail.lines.length === 0 && tail.more) {
+		const where = pathWhenMore ? job.logPath : "the log";
 
-	if (tail.lines.length === 0) return `Log: ${job.logPath} (empty${cutText(job)})`;
-	const count = `last ${tail.lines.length} ${tail.lines.length === 1 ? "line" : "lines"}`;
+		return `No complete line in the last ${formatBinaryBytes(LOG_TAIL_BYTES)} of ${where}${cutText(job)}.`;
+	}
 
-	return `Log: ${job.logPath} (${count}${tail.more ? "; the log has more" : ""}${cutText(job)}):\n${tail.lines.join("\n")}`;
+	if (tail.lines.length === 0) return `The log is empty${cutText(job)}.`;
+	const count = `${tail.lines.length} ${tail.lines.length === 1 ? "line" : "lines"}`;
+
+	const head = !tail.more
+		? `Whole log${cutText(job)}`
+		: pathWhenMore
+			? `Last ${count} of ${job.logPath}${cutText(job)}`
+			: `Last ${count} of the log${cutText(job)}`;
+
+	return `${head}:\n${tail.lines.join("\n")}`;
 }
 
 function pidList(pids: number[]) {
@@ -206,15 +234,15 @@ function leftoversText(job: BackgroundJob) {
 	if (job.leftovers === undefined) return "";
 
 	if (job.leftovers.kind === "unconfirmed") {
-		return ` Its process group (pgid ${job.pid}) still exists; ps could not confirm whether processes remain, so nothing was signaled.`;
+		return ` Its group (pgid ${job.pid}) still exists; ps could not confirm whether processes remain.`;
 	}
 
 	const count = job.leftovers.members.length;
+	const one = count === 1;
 
 	return (
-		` Its process group still holds ${count} running ${count === 1 ? "process" : "processes"} the command left behind ` +
-		`(${pidList(job.leftovers.members.map((member) => member.pid))}); stop ${count === 1 ? "it" : "them"} with ` +
-		`background_command stop ${job.id}, or by hand.`
+		` ${count} ${one ? "process" : "processes"} it started still ${one ? "runs" : "run"} in its group ` +
+		`(${pidList(job.leftovers.members.map((member) => member.pid))}); stopping this job ends ${one ? "it" : "them"}.`
 	);
 }
 
@@ -225,9 +253,9 @@ function pruneAtJobEnd(job: BackgroundJob) {
 		keep.add(job.logPath);
 		pruneJobLogs(getProjectArtifactsDir(job.cwd), Date.now(), { keep });
 
-		return "";
+		return undefined;
 	} catch (error) {
-		return ` The prune of the project's old job logs failed: ${error instanceof Error ? error.message : String(error)}.`;
+		return error instanceof Error ? error.message : String(error);
 	}
 }
 
@@ -254,15 +282,21 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 	function report(job: BackgroundJob) {
 		if (job.stoppedBySessionEnd) return;
 
+		const pruneError = pruneAtJobEnd(job);
+		const prune = pruneError === undefined ? "" : ` The prune of the project's old job logs failed: ${pruneError}.`;
+		const tail = readLogTail(job.logPath, DEFAULT_TAIL_LINES);
+		const timeoutSeconds = timeouts.get(job.id);
+
 		const text =
-			`Background job ${job.id} ${stateText(job, timeouts.get(job.id))}. Command: ${job.command}.` +
-			`${leftoversText(job)}${pruneAtJobEnd(job)} ${logExcerpt(job, DEFAULT_TAIL_LINES)}`;
+			`Background job ${job.id} ${stateText(job, timeoutSeconds)}: ${job.command}.` +
+			`${leftoversText(job)}${prune} ${logExcerpt(job, tail, true)}`;
 
 		const details: ExitDetails = { id: job.id, state: job.state, exitCode: job.exitCode, logPath: job.logPath };
 
 		if (job.logCuts > 0) details.logCuts = job.logCuts;
 
 		if (job.leftovers !== undefined) details.leftovers = job.leftovers;
+		details.display = exitDisplay(job, { timeoutSeconds, tail, pruneError });
 		timeouts.delete(job.id);
 		sink.sendMessage(
 			{ customType: "background_command_exit", content: text, display: true, details },
@@ -373,7 +407,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 
 		return textResult(
 			startedText(job),
-			{ action: "start", id: job.id, pid: job.pid, logPath: job.logPath },
+			{ action: "start", id: job.id, pid: job.pid, logPath: job.logPath, display: startDisplay(job, Date.now()) },
 			structured,
 		);
 	}
@@ -392,6 +426,8 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 			"Run a command as a background job when it may run over a minute while another agent can message you or you do other independent work, when you act on it while it runs, for a wake-up when another process ends, or when asked for one; otherwise use bash and wait.",
 		parameters: Params,
 		outputSchema: OutputSchema,
+		renderCall: (args, theme, context) => renderBackgroundCall(args, theme, context),
+		renderResult: (result, options, theme, context) => renderBackgroundResult(result, options, theme, context),
 		async execute(toolCallId, params, signal, _onUpdate, ctx) {
 			if (params.action === "start") return start(toolCallId, params, signal, ctx);
 
@@ -402,14 +438,14 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 					if (jobs.length === 0) {
 						return textResult(
 							"No job was started in this session.",
-							{ action: "status" },
+							{ action: "status", display: listDisplay([], Date.now()) },
 							{ action: "status", jobs: [] },
 						);
 					}
 
 					return textResult(
 						jobs.map((job) => `${job.id} ${stateText(job, timeouts.get(job.id))}: ${job.command}`).join("\n"),
-						{ action: "status", jobs: jobs.map((job) => job.id) },
+						{ action: "status", jobs: jobs.map((job) => job.id), display: listDisplay(jobs, Date.now()) },
 						{
 							action: "status",
 							jobs: jobs.map((job) => ({
@@ -427,13 +463,12 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 				if (!job) throw new Error(`No job ${params.id} in this session.`);
 
 				if (job.leftovers !== undefined) await refreshLeftovers(job.id);
-				const lines = params.tail ?? DEFAULT_TAIL_LINES;
+				const tail = readLogTail(job.logPath, params.tail ?? DEFAULT_TAIL_LINES);
 
 				return textResult(
-					`Job ${job.id} ${stateText(job, timeouts.get(job.id))}: ${job.command}.${leftoversText(job)} ` +
-						logExcerpt(job, lines),
-					{ action: "status", id: job.id, state: job.state },
-					jobFacts("status", job, { log_tail: readLogTail(job.logPath, lines).lines.join("\n") }),
+					`Job ${job.id} ${stateText(job, timeouts.get(job.id))}.${leftoversText(job)} ` + logExcerpt(job, tail, false),
+					{ action: "status", id: job.id, state: job.state, display: statusDisplay(job, tail, Date.now()) },
+					jobFacts("status", job, { log_tail: tail.lines.join("\n") }),
 				);
 			}
 
@@ -443,14 +478,18 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 			if (!job) throw new Error(`No job ${params.id} in this session.`);
 
 			if (job.state !== "running") {
-				const ended = { action: "stop" as const, id: job.id, state: job.state };
+				const base = { action: "stop" as const, id: job.id, state: job.state };
 				const facts = jobFacts("stop", job);
 
 				if (job.leftovers === undefined) {
-					return textResult(`Job ${job.id} already ended (${stateText(job, timeouts.get(job.id))}).`, ended, facts);
+					const ended = { ...base, display: endedStopDisplay(job, undefined, "none", Date.now()) };
+
+					return textResult(`Job ${job.id} ${stateText(job, timeouts.get(job.id))}; nothing to stop.`, ended, facts);
 				}
 
+				const seen = job.leftovers;
 				const outcome = await stopLeftovers(job.id);
+				const ended = { ...base, display: endedStopDisplay(job, job.leftovers ?? seen, outcome, Date.now()) };
 
 				if (outcome === "signaled" && job.leftovers?.kind === "processes") {
 					const count = job.leftovers.members.length;
@@ -458,7 +497,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 					return textResult(
 						`Stopping the ${count} ${count === 1 ? "process" : "processes"} job ${job.id} left behind ` +
 							`(${pidList(job.leftovers.members.map((member) => member.pid))}): SIGTERM now, SIGKILL after ` +
-							`${STOP_ESCALATION_MS / MS_PER_SECOND} s. No exit message follows; a status shows when ${count === 1 ? "it is" : "they are"} gone.`,
+							`${STOP_ESCALATION_MS / MS_PER_SECOND} s. No exit message follows.`,
 						ended,
 						facts,
 					);
@@ -466,7 +505,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 
 				if (outcome === "unconfirmed") {
 					return textResult(
-						`Job ${job.id} already ended; ps could not confirm what its process group (pgid ${job.pid}) still holds, so nothing was signaled.`,
+						`Job ${job.id} already ended; ps could not confirm what its group (pgid ${job.pid}) still holds, so nothing was signaled.`,
 						ended,
 						facts,
 					);
@@ -476,27 +515,30 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 			}
 
 			stopJob(job.id);
-			const stopping = { action: "stop" as const, id: job.id, state: "stopping" as const };
+
+			const stopping = {
+				action: "stop" as const,
+				id: job.id,
+				state: "stopping" as const,
+				display: stoppingDisplay(job, Date.now()),
+			};
+
 			const facts = jobFacts("stop", job, { state: "stopping" });
 
 			if (job.exitCode !== undefined) {
 				return textResult(
-					`The command of job ${job.id} has already exited; what it left running in its process group is stopped once the group has been read, through the processes it names. Its exit message follows.`,
+					`The command of job ${job.id} already exited; what it left running in its process group is stopped once the group has been read.`,
 					stopping,
 					facts,
 				);
 			}
 
 			if (job.pid === undefined) {
-				return textResult(
-					`Stopping job ${job.id}: its bash call is aborted. Its exit message follows.`,
-					stopping,
-					facts,
-				);
+				return textResult(`Stopping job ${job.id}: its bash call is aborted.`, stopping, facts);
 			}
 
 			return textResult(
-				`Stopping job ${job.id}: SIGTERM now, SIGKILL after ${STOP_ESCALATION_MS / MS_PER_SECOND} s. Its exit message follows.`,
+				`Stopping job ${job.id}: SIGTERM now, SIGKILL after ${STOP_ESCALATION_MS / MS_PER_SECOND} s.`,
 				stopping,
 				facts,
 			);

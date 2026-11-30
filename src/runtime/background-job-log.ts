@@ -7,7 +7,7 @@ export const JOB_LOG_FOLDER = "background-command";
 
 export const LOG_SIZE_POLL_MS = 100;
 
-const LOG_TAIL_BYTES = 64 * 1024;
+export const LOG_TAIL_BYTES = 64 * 1024;
 
 export const LOG_CUT_MARKER_PREFIX = "[pi-subagents] log cut at ";
 

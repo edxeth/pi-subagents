@@ -1,14 +1,15 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Type } from "typebox";
-import { Value } from "typebox/value";
 import { getProjectArtifactsDir } from "../../src/artifact-storage.ts";
 import { jobRecordsDir, readJobRecords } from "../../src/runtime/background-job-records.ts";
 import { sweepLeftoverJobs } from "../../src/runtime/background-job-sweep.ts";
 import { findJob, runningJobCount, stopAllJobs } from "../../src/runtime/background-jobs.ts";
 import { readProcessStart } from "../../src/runtime/process-group-liveness.ts";
 import { stopBackgroundJobsAtSessionEnd, unprovenStopWarning } from "../../src/runtime/background-jobs-session-end.ts";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
+import { formatElapsed } from "../../src/runtime/elapsed-format.ts";
 import { registerBackgroundCommandTool } from "../../src/tools/background-command.ts";
 import {
 	BACKGROUND_COMMAND_TOOL_NAME,
@@ -23,7 +24,13 @@ import { rendererTheme } from "../support/theme.ts";
 
 const WAIT_MS = 5000;
 
+const ELAPSED_DETAILS = Type.Object({ display: Type.Object({ elapsedSeconds: Type.Number() }) });
+
 const LONG_COMMAND = "sleep 30";
+
+const LOG_COUNT = Type.Object({ display: Type.Object({ logLines: Type.Number(), logMore: Type.Boolean() }) });
+
+const NO_NEWLINE_70K = "head -c 70000 /dev/zero | tr '\\0' x";
 
 interface ExitMessage {
 	customType: string;
@@ -72,6 +79,14 @@ function registered(shouldRegister: (name: string) => boolean = () => true) {
 	return { recorder, cwd, ctx, tool };
 }
 
+function elapsedOf(message: Awaited<ReturnType<typeof exitMessage>>) {
+	const elapsed = Value.Check(ELAPSED_DETAILS, message.details) ? message.details.display.elapsedSeconds : undefined;
+
+	assert.ok(elapsed !== undefined && elapsed >= 0, "the exit display carries the job's elapsed time");
+
+	return elapsed;
+}
+
 function registeredTool() {
 	const { recorder, cwd, ctx, tool } = registered();
 
@@ -112,6 +127,18 @@ async function exitMessage(recorder: ExtensionRecorder) {
 	return message;
 }
 
+function assertCountedTail(said: string, result: { details?: unknown }, lines: string[], more: boolean) {
+	const { details } = result;
+
+	assert.ok(Value.Check(LOG_COUNT, details), JSON.stringify(details));
+	assert.equal(details.display.logLines, lines.length, "the display counts the excerpt's lines");
+	assert.equal(details.display.logMore, more);
+	const all = said.split("\n");
+
+	assert.deepEqual(all.slice(all.length - lines.length), lines, "the text ends with exactly the counted lines");
+	assert.match(all[all.length - lines.length - 1] ?? "", /:$/, "the line before them is the excerpt's heading");
+}
+
 function idOf(startText: string) {
 	const match = /Started job (j-[0-9a-f]{4})/.exec(startText);
 
@@ -136,7 +163,7 @@ void describe("background_command", () => {
 		assert.equal(registered(() => false).tool, undefined, "deny-tools removes it");
 	});
 
-	void it("start returns at once, and the exit status with the end of the log arrives as a steer that starts a turn", async () => {
+	void it("start returns at once with only the id, pid and log path, and the exit status, command and log arrive as a steer that starts a turn", async () => {
 		const { recorder, cwd, ctx, tool } = registeredTool();
 		const startedAt = Date.now();
 
@@ -151,20 +178,36 @@ void describe("background_command", () => {
 		const id = idOf(text(result));
 
 		assert.ok(Date.now() - startedAt < 1000, "the start call does not wait for the command");
-		assert.match(text(result), /Log: .*background-command.*\.log/);
-		assert.match(
+		assert.equal(
 			text(result),
-			/arrive as a message by themselves and start your next turn if you are idle: keep working, or end your turn\./,
+			`Started job ${id} (pid ${findJob(id)?.pid}). Log: ${findJob(id)?.logPath}. Its exit status and log tail arrive as a message by themselves: keep working, or end your turn.`,
 		);
-		assert.match(text(result), /Use action status only for a job that seems stuck\.$/);
-		assert.doesNotMatch(text(result), /until then/, "the start invites no status calls while the job runs");
+		assert.match(text(result), /Log: .*background-command.*\.log\./);
 		assert.equal(findJob(id)?.cwd, cwd);
 		const message = await exitMessage(recorder);
 
-		assert.match(String(message.content), new RegExp(`Background job ${id} ended: exit 2 after `));
-		assert.match(String(message.content), /Command: echo one; echo two; echo three 1>&2; exit 2/);
-		assert.match(String(message.content), /last 3 lines\):\none\ntwo\nthree$/);
-		assert.deepEqual(message.details, { id, state: "exited", exitCode: 2, logPath: findJob(id)?.logPath });
+		assert.match(
+			String(message.content),
+			new RegExp(
+				`^Background job ${id} exited 2 after \\d+s: echo one; echo two; echo three 1>&2; exit 2\\. Whole log:\\none\\ntwo\\nthree$`,
+			),
+		);
+		assert.deepEqual(message.details, {
+			id,
+			state: "exited",
+			exitCode: 2,
+			logPath: findJob(id)?.logPath,
+			display: {
+				command: "echo one; echo two; echo three 1>&2; exit 2",
+				ok: false,
+				outcome: `exited 2 after ${formatElapsed(elapsedOf(message))}`,
+				elapsedSeconds: elapsedOf(message),
+				logLines: 3,
+				logMore: false,
+				warnings: [],
+				notes: [],
+			},
+		});
 		assert.equal(runningJobCount(), 0);
 	});
 
@@ -187,23 +230,17 @@ void describe("background_command", () => {
 		);
 		const running = text(await tool.execute("c3", { action: "status", id: first, tail: 5 }, undefined, undefined, ctx));
 
-		assert.match(
-			running,
-			new RegExp(`^Job ${first} running for \\d+s: echo hello; sleep 30\\. Log: .*\\(last 1 line\\):\\nhello$`),
-		);
+		assert.match(running, new RegExp(`^Job ${first} running for \\d+s\\. Whole log:\\nhello$`));
 		const ended = text(await tool.execute("c4", { action: "status", id: second }, undefined, undefined, ctx));
 
-		assert.match(
-			ended,
-			new RegExp(`^Job ${second} ended: exit 4 after \\d+s: echo bye; exit 4\\. Log: .*\\(last 1 line\\):\\nbye$`),
-		);
+		assert.match(ended, new RegExp(`^Job ${second} exited 4 after \\d+s\\. Whole log:\\nbye$`));
 		const all = text(await tool.execute("c5", { action: "status" }, undefined, undefined, ctx));
 
 		const lines = all.split("\n");
 
 		assert.equal(lines.length, 2);
 		assert.ok(lines[0].startsWith(`${first} running for `), lines[0]);
-		assert.ok(lines[1].startsWith(`${second} ended: exit 4 after `), lines[1]);
+		assert.ok(lines[1].startsWith(`${second} exited 4 after `), lines[1]);
 	});
 
 	void it("stop ends a running job, and the exit message says it was stopped", async () => {
@@ -215,16 +252,13 @@ void describe("background_command", () => {
 
 		const stopped = text(await tool.execute("c2", { action: "stop", id }, undefined, undefined, ctx));
 
-		assert.match(
-			stopped,
-			new RegExp(`^Stopping job ${id}: SIGTERM now, SIGKILL after 2 s\\. Its exit message follows\\.$`),
-		);
+		assert.match(stopped, new RegExp(`^Stopping job ${id}: SIGTERM now, SIGKILL after 2 s\\.$`));
 		const message = await exitMessage(recorder);
 
 		assert.match(String(message.content), new RegExp(`^Background job ${id} stopped after `));
 		const again = text(await tool.execute("c3", { action: "stop", id }, undefined, undefined, ctx));
 
-		assert.match(again, new RegExp(`^Job ${id} already ended \\(stopped after \\d+s\\)\\.$`));
+		assert.match(again, new RegExp(`^Job ${id} stopped after \\d+s; nothing to stop\\.$`));
 	});
 
 	void it("a job whose shell a signal from outside ended says so instead of an exit code", async () => {
@@ -254,7 +288,7 @@ void describe("background_command", () => {
 
 		assert.match(
 			String(message.content),
-			new RegExp(`^Background job ${id} timed out after 1 s \\(its time limit\\)\\.`),
+			new RegExp(`^Background job ${id} timed out at its 1 s limit: sleep 30\\. The log is empty\\.$`),
 		);
 	});
 
@@ -381,9 +415,9 @@ void describe("background_command", () => {
 		assert.match(
 			String(message.content),
 			new RegExp(
-				`^Background job ${id} ended: exit 0 after \\d+s\\. Command: sleep 30 & echo \\$! > sleeper\\.pid; exit 0\\. ` +
-					`Its process group still holds 1 running process the command left behind \\(pid ${sleeper}\\); ` +
-					`stop it with background_command stop ${id}, or by hand\\. Log: `,
+				`^Background job ${id} exited 0 after \\d+s: sleep 30 & echo \\$! > sleeper\\.pid; exit 0\\. ` +
+					`1 process it started still runs in its group \\(pid ${sleeper}\\); ` +
+					`stopping this job ends it\\. The log is empty\\.$`,
 			),
 		);
 		assert.ok(
@@ -394,13 +428,15 @@ void describe("background_command", () => {
 
 		assert.match(
 			status,
-			new RegExp(`^Job ${id} ended: exit 0 after \\d+s: .*\\. Its process group still holds 1 running process`),
+			new RegExp(
+				`^Job ${id} exited 0 after \\d+s\\. 1 process it started still runs in its group \\(pid ${sleeper}\\); stopping this job ends it\\. The log is empty\\.$`,
+			),
 		);
 		const stopped = text(await tool.execute("c3", { action: "stop", id }, undefined, undefined, ctx));
 
 		assert.equal(
 			stopped,
-			`Stopping the 1 process job ${id} left behind (pid ${sleeper}): SIGTERM now, SIGKILL after 2 s. No exit message follows; a status shows when it is gone.`,
+			`Stopping the 1 process job ${id} left behind (pid ${sleeper}): SIGTERM now, SIGKILL after 2 s. No exit message follows.`,
 		);
 		const deadline = Date.now() + WAIT_MS;
 		let shown: string;
@@ -408,18 +444,38 @@ void describe("background_command", () => {
 		do {
 			// oxlint-disable-next-line no-await-in-loop -- each status is one look at the group; the loop ends when it shows the leftover gone.
 			shown = text(await tool.execute("c4", { action: "status", id }, undefined, undefined, ctx));
-		} while (shown.includes("left behind") && Date.now() < deadline);
+		} while (shown.includes("still runs") && Date.now() < deadline);
 
 		assert.match(
 			shown,
-			new RegExp(`^Job ${id} ended: exit 0 after \\d+s: .*\\. Log: `),
+			new RegExp(`^Job ${id} exited 0 after \\d+s\\. The log is empty\\.$`),
 			"the status shows the leftover gone",
 		);
 		assert.equal(recorder.sentMessages.length, 1, "no second exit message");
 		assert.match(
 			text(await tool.execute("c5", { action: "stop", id }, undefined, undefined, ctx)),
-			new RegExp(`^Job ${id} already ended \\(ended: exit 0 after \\d+s\\)\\.$`),
+			new RegExp(`^Job ${id} exited 0 after \\d+s; nothing to stop\\.$`),
 		);
+	});
+
+	void it("names the log path in the exit message only when the excerpt does not hold the whole log, and never in a status", async () => {
+		const { recorder, ctx, tool } = registeredTool();
+		const command = `seq 1 25; ${UNTIL_RELEASED}`;
+		const id = idOf(text(await tool.execute("c1", { action: "start", command }, undefined, undefined, ctx)));
+		const job = findJob(id);
+
+		assert.ok(job);
+		await waitUntil(() => readFileSync(job.logPath, "utf8").endsWith("25\n"), "the output", WAIT_MS);
+		const lastFive = [21, 22, 23, 24, 25].join("\n");
+		const status = text(await tool.execute("c2", { action: "status", id, tail: 5 }, undefined, undefined, ctx));
+
+		assert.match(status, new RegExp(`^Job ${id} running for \\d+s\\. Last 5 lines of the log:\\n${lastFive}$`));
+		assert.equal(status.includes(job.logPath), false, "a status does not repeat the path the start gave");
+		release(ctx.cwd);
+		const message = String((await exitMessage(recorder)).content);
+		const lastTwenty = Array.from({ length: 20 }, (_, index) => index + 6).join("\n");
+
+		assert.ok(message.endsWith(`: ${command}. Last 20 lines of ${job.logPath}:\n${lastTwenty}`), message);
 	});
 
 	void it("the exit message and a status say how often the log was cut at the limit", async () => {
@@ -443,12 +499,31 @@ void describe("background_command", () => {
 		job.logCuts = 3;
 		const status = text(await tool.execute("c2", { action: "status", id }, undefined, undefined, ctx));
 
-		assert.match(status, /Log: .*\(empty; cut 3 times at 64 MiB\)$/);
+		assert.match(
+			status,
+			new RegExp(`^Job ${id} running for \\d+s\\. The log is empty \\(cut 3 times at 64 MiB\\)\\.$`),
+		);
 		release(ctx.cwd);
 		const message = await exitMessage(recorder);
 
-		assert.match(String(message.content), /Log: .*\(last 1 line; cut 3 times at 64 MiB\):\ndone$/);
-		assert.deepEqual(message.details, { id, state: "exited", exitCode: 0, logPath: job.logPath, logCuts: 3 });
+		assert.match(String(message.content), /\. Whole log \(cut 3 times at 64 MiB\):\ndone$/);
+		assert.deepEqual(message.details, {
+			id,
+			state: "exited",
+			exitCode: 0,
+			logPath: job.logPath,
+			logCuts: 3,
+			display: {
+				command: `${UNTIL_RELEASED}; echo done`,
+				ok: true,
+				outcome: `exited 0 after ${formatElapsed(elapsedOf(message))}`,
+				elapsedSeconds: elapsedOf(message),
+				logLines: 1,
+				logMore: false,
+				warnings: [],
+				notes: ["log cut 3 times at 64 MiB"],
+			},
+		});
 	});
 
 	void it("writes the crash record of a job under the project's folder, with the births of the job and this process, and removes it at the end", async () => {
@@ -529,13 +604,13 @@ void describe("background_command", () => {
 			assert.match(
 				String(message.content),
 				new RegExp(
-					`^Background job ${id} ended: exit 0 after \\d+s\\. Command: .*\\. Its process group \\(pgid ${pid}\\) still exists; ` +
-						`ps could not confirm whether processes remain, so nothing was signaled\\. Log: `,
+					`^Background job ${id} exited 0 after \\d+s: .*\\. Its group \\(pgid ${pid}\\) still exists; ` +
+						`ps could not confirm whether processes remain\\. The log is empty\\.$`,
 				),
 			);
 			assert.equal(
 				text(await tool.execute("c2", { action: "stop", id }, undefined, undefined, ctx)),
-				`Job ${id} already ended; ps could not confirm what its process group (pgid ${pid}) still holds, so nothing was signaled.`,
+				`Job ${id} already ended; ps could not confirm what its group (pgid ${pid}) still holds, so nothing was signaled.`,
 			);
 			assert.equal(
 				spawnSync("ps", ["-o", "stat=", "-p", String(sleeper)], { encoding: "utf8" }).status,
@@ -564,6 +639,11 @@ void describe("background_command", () => {
 			await waitUntil(() => findJob(id)?.exitCode === 0, "the shell's exit to be recorded", WAIT_MS);
 			assert.equal(findJob(id)?.state, "running", "the exit scan is in progress");
 			const stop = await tool.execute("c2", { action: "stop", id }, undefined, undefined, ctx);
+
+			assert.equal(
+				text(stop),
+				`The command of job ${id} already exited; what it left running in its process group is stopped once the group has been read.`,
+			);
 
 			const stopping = Type.Object({
 				action: Type.Literal("stop"),
@@ -614,7 +694,7 @@ void describe("background_command", () => {
 		assert.match(
 			String(message.content),
 			new RegExp(
-				`^Background job ${id} ended: exit 0 after \\d+s\\. Command: echo fine\\. The prune of the project's old job logs failed: ENOTDIR.*\\. Log: .*\\(last 1 line\\):\\nfine$`,
+				`^Background job ${id} exited 0 after \\d+s: echo fine\\. The prune of the project's old job logs failed: ENOTDIR.*\\. Whole log:\\nfine$`,
 			),
 		);
 		assert.equal(runningJobCount(), 0);
@@ -646,7 +726,7 @@ void describe("background_command", () => {
 		release(ctx.cwd);
 		const message = await exitMessage(recorder);
 
-		assert.match(String(message.content), /Log: .*\(last 1 line\):\nearly$/);
+		assert.match(String(message.content), /\. Whole log:\nearly$/);
 		assert.equal(existsSync(job.logPath), true);
 	});
 
@@ -691,5 +771,67 @@ void describe("background_command", () => {
 		await exitMessage(recorder);
 		assert.equal(existsSync(oldLog), false, "the old log of another session is gone");
 		assert.equal(existsSync(runningLog), true, "a running job's log stays, however old");
+	});
+
+	void it("a status and the exit message end with exactly the log lines their display counts, also for a blank line and a command of several lines", async () => {
+		const { recorder, ctx, tool } = registeredTool();
+		const command = `printf 'a\\n\\nb\\n'\n${UNTIL_RELEASED}`;
+		const id = idOf(text(await tool.execute("c1", { action: "start", command }, undefined, undefined, ctx)));
+		const job = findJob(id);
+
+		assert.ok(job);
+		await waitUntil(() => readFileSync(job.logPath, "utf8") === "a\n\nb\n", "the output", WAIT_MS);
+		const whole = await tool.execute("c2", { action: "status", id }, undefined, undefined, ctx);
+
+		assertCountedTail(text(whole), whole, ["a", "", "b"], false);
+		const partial = await tool.execute("c3", { action: "status", id, tail: 2 }, undefined, undefined, ctx);
+
+		assertCountedTail(text(partial), partial, ["", "b"], true);
+		release(ctx.cwd);
+		const message = await exitMessage(recorder);
+
+		assertCountedTail(String(message.content), message, ["a", "", "b"], false);
+	});
+
+	void it("an empty log counts no line in a status", async () => {
+		const { ctx, tool } = registeredTool();
+
+		const id = idOf(
+			text(await tool.execute("c1", { action: "start", command: UNTIL_RELEASED }, undefined, undefined, ctx)),
+		);
+
+		const status = await tool.execute("c2", { action: "status", id }, undefined, undefined, ctx);
+
+		assert.match(text(status), new RegExp(`^Job ${id} running for \\d+s\\. The log is empty\\.$`));
+		assert.ok(Value.Check(LOG_COUNT, status.details));
+		assert.equal(status.details.display.logLines, 0);
+		release(ctx.cwd);
+	});
+
+	void it("a log whose last 64 KiB hold no complete line is not called empty, in a status or the exit message", async () => {
+		const { recorder, ctx, tool } = registeredTool();
+		const command = `${NO_NEWLINE_70K}; ${UNTIL_RELEASED}`;
+		const id = idOf(text(await tool.execute("c1", { action: "start", command }, undefined, undefined, ctx)));
+		const job = findJob(id);
+
+		assert.ok(job);
+		await waitUntil(() => readFileSync(job.logPath, "utf8").length === 70_000, "the output", WAIT_MS);
+		const status = await tool.execute("c2", { action: "status", id }, undefined, undefined, ctx);
+
+		assert.match(
+			text(status),
+			new RegExp(`^Job ${id} running for \\d+s\\. No complete line in the last 64 KiB of the log\\.$`),
+		);
+		assert.ok(Value.Check(LOG_COUNT, status.details));
+		assert.deepEqual([status.details.display.logLines, status.details.display.logMore], [0, true]);
+		release(ctx.cwd);
+		const message = await exitMessage(recorder);
+
+		assert.ok(
+			String(message.content).endsWith(`. No complete line in the last 64 KiB of ${job.logPath}.`),
+			String(message.content),
+		);
+		assert.ok(Value.Check(LOG_COUNT, message.details));
+		assert.deepEqual([message.details.display.logLines, message.details.display.logMore], [0, true]);
 	});
 });

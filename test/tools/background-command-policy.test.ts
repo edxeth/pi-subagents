@@ -267,7 +267,7 @@ void describe("background_command policy: a job starts as the session's bash cal
 		assert.equal(data.pid, undefined, "the replaced bash owns the process");
 		assert.deepEqual(seenByGate, [{ toolName: "bash", command: "echo hook=$REPLACED_BASH" }]);
 		assert.ok(data.id);
-		assert.match(await exitText(recorder, data.id), /ended: exit 0[\s\S]*hook=yes/);
+		assert.match(await exitText(recorder, data.id), /exited 0[\s\S]*hook=yes/);
 	});
 
 	void it("stops a job that runs through a replaced bash, and ends it with the session", async () => {
@@ -275,7 +275,11 @@ void describe("background_command policy: a job starts as the session's bash cal
 		const stopped = structured(await call("call-1", { action: "start", command: "sleep 30" }));
 
 		assert.ok(stopped.id);
-		await call("call-2", { action: "stop", id: stopped.id });
+		assert.equal(
+			text(await call("call-2", { action: "stop", id: stopped.id })),
+			`Stopping job ${stopped.id}: its bash call is aborted.`,
+			"a job without its own process group is stopped through its bash call",
+		);
 		assert.match(await exitText(recorder, stopped.id), /stopped after/);
 		const ended = structured(await call("call-3", { action: "start", command: "sleep 30" }));
 
@@ -290,7 +294,12 @@ void describe("background_command policy: a job starts as the session's bash cal
 
 		assert.ok(started.id);
 		await waitUntil(() => existsSync(started.log_path ?? ""), "the log", WAIT_MS);
-		const status = structured(await call("call-2", { action: "status", id: started.id }));
+		await waitUntil(() => readFileSync(started.log_path ?? "", "utf8") === "first-line\n", "the output", WAIT_MS);
+		const answer = await call("call-2", { action: "status", id: started.id });
+		const status = structured(answer);
+
+		assert.ok(text(answer).endsWith("Whole log:\nfirst-line"), text(answer));
+		assert.ok(Value.Check(Type.Object({ display: Type.Object({ logLines: Type.Literal(1) }) }), answer.details));
 
 		assert.equal(status.action, "status");
 		assert.equal(status.id, started.id);

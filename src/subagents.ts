@@ -37,6 +37,7 @@ import { scheduleHostedTerminalSweep } from "./runtime/hosted-terminal-sweep.ts"
 import { scheduleLeftoverWorktreeSweep, type SweepNoticeLevel } from "./runtime/worktree-leftover-sweep.ts";
 import { registerSubagentStatusTool } from "./tools/subagent-status-tool.ts";
 import { registerBackgroundCommandTool } from "./tools/background-command.ts";
+import { registerBackgroundExitRenderer } from "./tools/background-exit-render.ts";
 import { stopBackgroundJobsAtSessionEnd } from "./runtime/background-jobs-session-end.ts";
 import { confirmDeliveryInTranscript } from "./runtime/transcript-delivery.ts";
 import {
@@ -523,6 +524,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 
 	if (shouldRegister(SUBAGENT_TOOL_NAME)) registerBackgroundCommandTool(pi, shouldRegister);
 	registerSubagentMessageRenderers(pi, formatElapsed);
+	registerBackgroundExitRenderer(pi);
 	registerSubagentMessageToolRenderer(pi);
 
 	registerSubagentsView(pi, {

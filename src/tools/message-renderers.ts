@@ -389,7 +389,11 @@ function renderIdleAlert(
 	);
 }
 
-function createSubagentMessageBox(options: RenderOptions, formatContent: () => string, bgFn: (text: string) => string) {
+export function createSubagentMessageBox(
+	options: RenderOptions,
+	formatContent: (width: number) => string,
+	bgFn: (text: string) => string,
+) {
 	let cached: { width: number; lines: string[] } | undefined;
 
 	return {
@@ -399,8 +403,9 @@ function createSubagentMessageBox(options: RenderOptions, formatContent: () => s
 		render(width: number) {
 			if (cached?.width === width) return cached.lines;
 
-			const box = new Box(options.outputPad ?? 1, 1, bgFn);
-			box.addChild(new Text(formatContent(), 0, 0));
+			const pad = options.outputPad ?? 1;
+			const box = new Box(pad, 1, bgFn);
+			box.addChild(new Text(formatContent(Math.max(1, width - 2 * pad)), 0, 0));
 			const lines = ["", ...box.render(width)];
 			cached = { width, lines };
 

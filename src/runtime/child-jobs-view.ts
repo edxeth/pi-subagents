@@ -27,7 +27,14 @@ export function runningJobs(state: ChildStateSnapshot) {
 	return (state.jobs ?? []).filter((job) => job.state === "running");
 }
 
-function endText(job: ChildJob) {
+export type JobStateFacts = Pick<
+	ChildJob,
+	"state" | "startedAt" | "endedAt" | "exitCode" | "signal" | "error" | "outputAt"
+>;
+
+export type FailureReason = "compact" | "whole" | "none";
+
+export function endText(job: JobStateFacts, reason: FailureReason = "compact") {
 	const after = `after ${age(job.startedAt, job.endedAt ?? job.startedAt)}`;
 
 	switch (job.state) {
@@ -36,7 +43,9 @@ function endText(job: ChildJob) {
 		case "timed-out":
 			return `timed out ${after}`;
 		case "failed":
-			return `failed to start: ${oneLine(job.error ?? "unknown error", ERROR_CHARS)}`;
+			if (reason === "none") return "failed to start";
+
+			return `failed to start: ${oneLine(job.error ?? "unknown error", reason === "whole" ? Infinity : ERROR_CHARS)}`;
 		default:
 			return job.exitCode !== undefined && job.exitCode !== null
 				? `exited ${job.exitCode} ${after}`
@@ -44,7 +53,7 @@ function endText(job: ChildJob) {
 	}
 }
 
-export function jobNote(job: ChildJob, now: number) {
+export function jobNote(job: JobStateFacts, now: number, reason: FailureReason = "compact") {
 	if (job.state === "running") {
 		const output = job.outputAt === undefined ? "no output yet" : `last output ${age(job.outputAt, now)} ago`;
 
@@ -53,10 +62,10 @@ export function jobNote(job: ChildJob, now: number) {
 
 	const ended = job.endedAt === undefined ? "" : ` · ended ${age(job.endedAt, now)} ago`;
 
-	return `${endText(job)}${ended}`;
+	return `${endText(job, reason)}${ended}`;
 }
 
-export function jobState(job: ChildJob) {
+export function jobState(job: JobStateFacts) {
 	if (job.state === "running") return "running" satisfies DisplayState;
 
 	return (job.state === "exited" && job.exitCode === 0 ? "ok" : "error") satisfies DisplayState;

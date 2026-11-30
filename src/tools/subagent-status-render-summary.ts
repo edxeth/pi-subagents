@@ -1,10 +1,8 @@
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { truncateToWidth } from "@earendil-works/pi-tui";
 import type { DisplayCall, DisplayJob, StatusDisplay } from "./subagent-status-display.ts";
 import {
 	PREVIEW_LINES,
-	ROW_CALL_WIDTH,
 	INLINE_CALL_WIDTH,
-	MIN_HEADER_CALL_WIDTH,
 	TAB,
 	type Paint,
 	icon,
@@ -15,26 +13,13 @@ import {
 	clipLine,
 	plainRow,
 	plainCode,
-	codeLines,
 	styleCode,
 	codePreview,
 	textPreview,
 	callLanguage,
-	oneLine,
 	inlineCall,
 } from "./subagent-status-paint.ts";
-
-function jobHead(job: DisplayJob, paint: Paint) {
-	const { theme } = paint;
-	const command = job.call.code ?? "";
-	const head = `${icon(job.state, theme)} ${theme.fg("toolTitle", `job ${job.id}`)}`;
-	const room = Math.min(ROW_CALL_WIDTH, paint.width - visibleWidth(head) - visibleWidth(job.note) - 4);
-
-	const inline =
-		room < MIN_HEADER_CALL_WIDTH ? "" : (codeLines(oneLine(command, room), job.call.language, paint)[0] ?? "");
-
-	return `${head}  ${inline === "" ? "" : `${inline}  `}${theme.fg("dim", job.note)}`;
-}
+import { jobCommandRows, jobHead } from "./job-row-paint.ts";
 
 function jobOutputBound(paint: Paint) {
 	return {
@@ -52,12 +37,7 @@ function jobOutputLines(job: DisplayJob) {
 
 function jobRows(jobs: DisplayJob[], paint: Paint) {
 	return jobs.flatMap((job) => {
-		const command = job.call.code ?? "";
-		const lines = [jobHead(job, paint)];
-
-		if (paint.expanded && command.trimEnd().includes("\n")) {
-			lines.push(...codeLines(command, job.call.language, paint).map((line) => `  ${line}`));
-		}
+		const lines = [jobHead(job, paint), ...jobCommandRows(job, paint)];
 
 		lines.push(...textPreview(job.output ?? [], "toolOutput", paint, "end", "  "));
 

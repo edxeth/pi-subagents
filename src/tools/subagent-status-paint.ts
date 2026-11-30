@@ -12,6 +12,8 @@ export const MIN_HEADER_CALL_WIDTH = 12;
 
 export const TAB = "   ";
 
+const ESC = String.fromCharCode(27);
+
 // WARNING: a stand-in for the cut marker among escaped lines; escaped text never holds a NUL, so it cannot collide.
 const CUT_ROW = "\u0000cut";
 
@@ -41,7 +43,9 @@ export function icon(state: DisplayState, theme: Theme) {
 export function hint(paint: Paint, hidden: number, noun: string) {
 	const { theme } = paint;
 
-	return `${theme.fg("muted", `... (${hidden} ${noun},`)} ${paint.keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
+	const counted = hidden === 1 ? noun.replace(/\b(line|job)s\b/, "$1") : noun;
+
+	return `${theme.fg("muted", `... (${hidden} ${counted},`)} ${paint.keyHint("app.tools.expand", "to expand")}${theme.fg("muted", ")")}`;
 }
 
 export interface Bound<T> {
@@ -215,9 +219,13 @@ export function callLanguage(call: DisplayCall) {
 export function oneLine(text: string, width: number) {
 	const first = (text.split("\n")[0] ?? "").replace(/\t/g, TAB);
 	const more = first !== text.trimEnd().replace(/\t/g, TAB);
-	const cut = truncateToWidth(first, width, "…");
+	// WARNING: truncateToWidth adds full resets around its ellipsis, and a reset ends the row's background in a box.
+	const fit = (cells: number) => truncateToWidth(first, Math.max(0, cells), "…").replaceAll(`${ESC}[0m`, "");
 
-	return more && cut === first ? `${first} …` : cut;
+	if (!more) return fit(width);
+	const cut = fit(width - 2);
+
+	return cut === first ? `${first} …` : cut;
 }
 
 export function plainInlineCall(call: DisplayCall, width: number) {

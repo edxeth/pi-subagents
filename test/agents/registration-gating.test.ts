@@ -60,6 +60,7 @@ void describe("extension registration gating", () => {
 			assert.deepEqual([...host.commands.keys()], ["subagents"]);
 			assert.deepEqual([...host.shortcuts.keys()], ["alt+s"]);
 			assert.deepEqual([...host.messageRenderers.keys()].toSorted(), [
+				"background_command_exit",
 				"subagent_attention",
 				"subagent_message",
 				"subagent_ping",

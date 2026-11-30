@@ -1,0 +1,159 @@
+import { type ExtensionAPI, highlightCode, type Theme } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
+import { formatElapsed } from "../runtime/elapsed-format.ts";
+import { type ExitDisplay, ExitDisplaySchema } from "./background-command-display.ts";
+import {
+	codeBlock,
+	contentText,
+	fallbackRows,
+	inlineText,
+	logPathLines,
+	logRows,
+	noteRows,
+	tailLines,
+	warningRows,
+} from "./background-command-render.ts";
+import { blockRows, fitRow, wrapRows } from "./background-preview.ts";
+import { createSubagentMessageBox } from "./message-renderers.ts";
+import type { DisplayState } from "./subagent-status-display.ts";
+import { codeLines, type Highlight, icon, oneLine, type Paint } from "./subagent-status-paint.ts";
+import { untrustedText } from "./subagent-status-safe-display.ts";
+
+const ID = Type.Object({ id: Type.String() });
+
+const STATE = Type.Object({ state: Type.String() });
+
+const EXIT_CODE = Type.Object({ exitCode: Type.Union([Type.Number(), Type.Null()]) });
+
+const LOG_PATH = Type.Object({ logPath: Type.String() });
+
+const DISPLAY = Type.Object({ display: ExitDisplaySchema });
+
+interface ExitFacts {
+	id: string | undefined;
+	state: string | undefined;
+	exitCode: number | null | undefined;
+	logPath: string | undefined;
+	display: ExitDisplay | undefined;
+}
+
+function told(display: ExitDisplay | undefined, prefix: string) {
+	return display?.outcome.startsWith(prefix) === true ? display.outcome : prefix;
+}
+
+function exited(display: ExitDisplay | undefined, code: number) {
+	const after = display === undefined ? "" : ` after ${formatElapsed(display.elapsedSeconds)}`;
+
+	return `exited ${code}${after}`;
+}
+
+function outcomeOf(facts: ExitFacts) {
+	const { state, exitCode, display } = facts;
+
+	switch (state) {
+		case undefined:
+			return "ended";
+		case "exited":
+			if (exitCode !== null && exitCode !== undefined) return exited(display, exitCode);
+
+			return display?.outcome.startsWith("ended by") === true ? display.outcome : "ended by a signal";
+		case "stopped":
+			return told(display, "stopped");
+		case "timed-out":
+			return told(display, "timed out");
+		case "failed":
+			return told(display, "failed to start");
+		default:
+			return state;
+	}
+}
+
+function stateOf(facts: ExitFacts) {
+	if (facts.state === undefined) return "none" satisfies DisplayState;
+
+	return (facts.state === "exited" && facts.exitCode === 0 ? "ok" : "error") satisfies DisplayState;
+}
+
+function header(facts: ExitFacts, state: DisplayState, paint: Paint, width: number) {
+	const { theme } = paint;
+
+	const name = theme.fg(
+		"toolTitle",
+		theme.bold(facts.id === undefined ? "background job" : `job ${inlineText(facts.id)}`),
+	);
+
+	const row = `${icon(state, theme)} ${name} ${theme.fg("dim", "—")} ${inlineText(outcomeOf(facts))}`;
+
+	return paint.expanded ? wrapRows(row, width) : [fitRow(row, width)];
+}
+
+function commandRows(command: string, paint: Paint, width: number) {
+	const safe = untrustedText(command);
+
+	if (paint.expanded) return blockRows(codeBlock(safe, paint), paint, width);
+
+	return [fitRow(codeLines(oneLine(safe, width), "bash", paint)[0] ?? "", width)];
+}
+
+function exitLines(facts: ExitFacts, state: DisplayState, content: string, paint: Paint) {
+	const { width } = paint;
+	const view = facts.display;
+	const head = header(facts, state, paint, width);
+
+	if (view === undefined) return [...head, ...fallbackRows(content, paint, width)];
+	const more = view.logMore ?? false;
+
+	const lines = tailLines(content, view.logLines);
+	const log = logRows({ lines, more, empty: facts.state === "failed" ? undefined : "no output" }, paint, width);
+
+	return [
+		...head,
+		...commandRows(view.command, paint, width),
+		...warningRows(view.warnings, paint, width),
+		...noteRows(view.notes, paint, width),
+		...(log.length === 0 ? [] : ["", ...log]),
+		...(facts.logPath === undefined ? [] : logPathLines(facts.logPath, more && lines.length > 0, paint, width)),
+	];
+}
+
+function background(state: DisplayState, theme: Theme) {
+	if (state === "ok") return (line: string) => theme.bg("toolSuccessBg", line);
+
+	return state === "error"
+		? (line: string) => theme.bg("toolErrorBg", line)
+		: (line: string) => theme.bg("toolPendingBg", line);
+}
+
+export function registerBackgroundExitRenderer(pi: ExtensionAPI, highlight: Highlight = highlightCode) {
+	pi.registerMessageRenderer("background_command_exit", (message, options, theme) => {
+		const { details } = message;
+
+		const facts = {
+			id: Value.Check(ID, details) ? details.id : undefined,
+			state: Value.Check(STATE, details) ? details.state : undefined,
+			exitCode: Value.Check(EXIT_CODE, details) ? details.exitCode : undefined,
+			logPath: Value.Check(LOG_PATH, details) ? details.logPath : undefined,
+			display: Value.Check(DISPLAY, details) ? details.display : undefined,
+		} satisfies ExitFacts;
+
+		const state = stateOf(facts);
+		const content = contentText(message.content);
+
+		return createSubagentMessageBox(
+			options,
+			(width) => {
+				const paint: Paint = {
+					theme,
+					highlight,
+					expanded: options.expanded,
+					keyHint: (binding, words) => options.keyHint(binding, words),
+					width,
+				};
+
+				return exitLines(facts, state, content, paint).join("\n");
+			},
+			background(state, theme),
+		);
+	});
+}

@@ -110,7 +110,7 @@ function jobExit(entry) {
 	const fromDetails = readJsonNumber(entry.details?.exitCode);
 
 	if (fromDetails !== undefined) return fromDetails;
-	const code = /ended: exit (\d+)/.exec(textOf(entry.content))?.[1];
+	const code = / exited (\d+) after /.exec(textOf(entry.content))?.[1];
 
 	return code === undefined ? undefined : Number(code);
 }

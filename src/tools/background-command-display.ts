@@ -1,0 +1,234 @@
+import { formatBinaryBytes, LOG_SIZE_LIMIT_BYTES } from "../runtime/background-job-log.ts";
+import { type BackgroundJob, type Leftovers, STOP_ESCALATION_MS } from "../runtime/background-jobs.ts";
+import { endText, type FailureReason, jobNote, jobState } from "../runtime/child-jobs-view.ts";
+import { formatElapsed } from "../runtime/elapsed-format.ts";
+import { type Static, Type } from "typebox";
+
+const MS_PER_SECOND = 1000;
+
+const StateSchema = Type.Union([
+	Type.Literal("running"),
+	Type.Literal("ok"),
+	Type.Literal("error"),
+	Type.Literal("none"),
+]);
+
+const JobRowSchema = Type.Object({
+	id: Type.String(),
+	state: StateSchema,
+	command: Type.String(),
+	note: Type.String(),
+});
+
+const Lines = Type.Array(Type.String());
+
+const WarningSchema = Type.Object({ text: Type.String(), detail: Type.Optional(Type.String()) });
+
+const Warnings = Type.Array(WarningSchema);
+
+export type DisplayWarning = Static<typeof WarningSchema>;
+
+export const BackgroundDisplaySchema = Type.Union([
+	Type.Object({
+		kind: Type.Literal("start"),
+		job: JobRowSchema,
+		pid: Type.Optional(Type.Number()),
+		warnings: Warnings,
+		logPath: Type.String(),
+	}),
+	Type.Object({
+		kind: Type.Literal("job"),
+		job: JobRowSchema,
+		warnings: Warnings,
+		logLines: Type.Number(),
+		logMore: Type.Optional(Type.Boolean()),
+		notes: Lines,
+		logPath: Type.String(),
+	}),
+	Type.Object({ kind: Type.Literal("list"), jobs: Type.Array(JobRowSchema) }),
+	Type.Object({
+		kind: Type.Literal("stop"),
+		job: JobRowSchema,
+		warnings: Warnings,
+		notes: Lines,
+		logPath: Type.String(),
+	}),
+]);
+
+export type BackgroundJobRow = Static<typeof JobRowSchema>;
+
+export type BackgroundDisplay = Static<typeof BackgroundDisplaySchema>;
+
+export const ExitDisplaySchema = Type.Object({
+	command: Type.String(),
+	ok: Type.Boolean(),
+	outcome: Type.String(),
+	elapsedSeconds: Type.Number(),
+	logLines: Type.Number(),
+	logMore: Type.Optional(Type.Boolean()),
+	warnings: Warnings,
+	notes: Lines,
+});
+
+export type ExitDisplay = Static<typeof ExitDisplaySchema>;
+
+export type LeftoverStop = "signaled" | "unconfirmed" | "gone" | "none";
+
+function jobRow(job: BackgroundJob, now: number, note = jobNote(job, now, "whole")) {
+	return { id: job.id, state: jobState(job), command: job.command, note } satisfies BackgroundJobRow;
+}
+
+function counted(count: number, noun: string, plural = `${noun}s`) {
+	return `${count} ${count === 1 ? noun : plural}`;
+}
+
+function pids(members: Array<{ pid: number }>) {
+	return `${members.length === 1 ? "pid" : "pids"} ${members.map((member) => member.pid).join(", ")}`;
+}
+
+function leftoverWarnings(leftovers: Leftovers | undefined, pgid: number | undefined) {
+	if (leftovers === undefined) return [] satisfies DisplayWarning[];
+
+	if (leftovers.kind === "unconfirmed")
+		return [
+			{ text: `process group ${pgid} still exists; ps could not confirm what it holds` },
+		] satisfies DisplayWarning[];
+	const count = counted(leftovers.members.length, "process", "processes");
+
+	return [{ text: `${count} still running in its group`, detail: pids(leftovers.members) }] satisfies DisplayWarning[];
+}
+
+function cutNotes(job: BackgroundJob) {
+	if (job.logCuts === 0) return [];
+
+	return [
+		`log cut ${job.logCuts === 1 ? "once" : `${job.logCuts} times`} at ${formatBinaryBytes(LOG_SIZE_LIMIT_BYTES)}`,
+	];
+}
+
+const ESCALATION = formatElapsed(STOP_ESCALATION_MS / MS_PER_SECOND);
+
+export function startDisplay(job: BackgroundJob, now: number) {
+	const warnings: DisplayWarning[] =
+		job.recordError === undefined
+			? []
+			: [{ text: "a crash of this session would not find the job", detail: job.recordError }];
+
+	return {
+		kind: "start",
+		job: jobRow(job, now),
+		pid: job.pid,
+		warnings,
+		logPath: job.logPath,
+	} satisfies BackgroundDisplay;
+}
+
+function failureReason(job: BackgroundJob, tail: { lines: string[] }) {
+	const error = job.error?.trim() ?? "";
+	const inLog = error !== "" && tail.lines.join("\n").trimEnd().endsWith(error);
+
+	return (inLog ? "none" : "whole") satisfies FailureReason;
+}
+
+export function statusDisplay(job: BackgroundJob, tail: { lines: string[]; more: boolean }, now: number) {
+	return {
+		kind: "job",
+		job: jobRow(job, now, jobNote(job, now, failureReason(job, tail))),
+		warnings: leftoverWarnings(job.leftovers, job.pid),
+		logLines: tail.lines.length,
+		logMore: tail.more,
+		notes: cutNotes(job),
+		logPath: job.logPath,
+	} satisfies BackgroundDisplay;
+}
+
+export function listDisplay(jobs: BackgroundJob[], now: number) {
+	return { kind: "list", jobs: jobs.map((job) => jobRow(job, now)) } satisfies BackgroundDisplay;
+}
+
+export function stoppingDisplay(job: BackgroundJob, now: number) {
+	const how =
+		job.exitCode !== undefined
+			? "stopping what it left running · its command already exited"
+			: job.pid === undefined
+				? "stopping · its bash call is aborted"
+				: `stopping · SIGTERM now, SIGKILL after ${ESCALATION}`;
+
+	return {
+		kind: "stop",
+		job: jobRow(job, now, how),
+		warnings: [],
+		notes: [],
+		logPath: job.logPath,
+	} satisfies BackgroundDisplay;
+}
+
+export function endedStopDisplay(
+	job: BackgroundJob,
+	leftovers: Leftovers | undefined,
+	outcome: LeftoverStop,
+	now: number,
+) {
+	const warnings: DisplayWarning[] = [];
+
+	if (outcome === "signaled" && leftovers?.kind === "processes") {
+		const count = counted(leftovers.members.length, "process", "processes");
+		warnings.push({
+			text: `stopping the ${count} it left behind · SIGTERM now, SIGKILL after ${ESCALATION}`,
+			detail: pids(leftovers.members),
+		});
+	} else if (outcome === "unconfirmed") {
+		warnings.push({ text: "ps could not confirm what its group still holds · nothing signaled" });
+	}
+
+	const note = warnings.length === 0 ? `nothing to stop · ${endText(job, "whole")}` : jobNote(job, now, "whole");
+
+	return {
+		kind: "stop",
+		job: jobRow(job, now, note),
+		warnings,
+		notes: [],
+		logPath: job.logPath,
+	} satisfies BackgroundDisplay;
+}
+
+function exitOutcome(job: BackgroundJob, timeoutSeconds: number | undefined, reason: FailureReason) {
+	const after = `after ${formatElapsed(((job.endedAt ?? job.startedAt) - job.startedAt) / MS_PER_SECOND)}`;
+
+	switch (job.state) {
+		case "stopped":
+			return `stopped ${after}`;
+		case "timed-out":
+			return timeoutSeconds === undefined
+				? `timed out ${after}`
+				: `timed out after its ${formatElapsed(timeoutSeconds)} limit`;
+		case "failed":
+			return reason === "none" ? "failed to start" : `failed to start: ${job.error ?? "unknown error"}`;
+		case "running":
+			return "running";
+		default:
+			return job.exitCode === null || job.exitCode === undefined
+				? `ended by ${job.signal ?? "a signal"} ${after}`
+				: `exited ${job.exitCode} ${after}`;
+	}
+}
+
+export function exitDisplay(
+	job: BackgroundJob,
+	end: { timeoutSeconds: number | undefined; tail: { lines: string[]; more: boolean }; pruneError: string | undefined },
+) {
+	const warnings = leftoverWarnings(job.leftovers, job.pid);
+
+	if (end.pruneError !== undefined) warnings.push({ text: "the prune of old job logs failed", detail: end.pruneError });
+
+	return {
+		command: job.command,
+		ok: jobState(job) === "ok",
+		outcome: exitOutcome(job, end.timeoutSeconds, failureReason(job, end.tail)),
+		elapsedSeconds: Math.max(0, ((job.endedAt ?? job.startedAt) - job.startedAt) / MS_PER_SECOND),
+		logLines: end.tail.lines.length,
+		logMore: end.tail.more,
+		warnings,
+		notes: cutNotes(job),
+	} satisfies ExitDisplay;
+}
