@@ -52,6 +52,8 @@ function exited(display: ExitDisplay | undefined, code: number) {
 function outcomeOf(facts: ExitFacts) {
 	const { state, exitCode, display } = facts;
 
+	if (display?.cleanup === true) return display.outcome;
+
 	switch (state) {
 		case undefined:
 			return "ended";
@@ -134,6 +136,9 @@ function exitLines(facts: ExitFacts, state: DisplayState, content: string, paint
 	const head = header(facts, state, paint, width, hintText);
 
 	if (view === undefined) return [...head, ...fallbackRows(content, paint, width)];
+
+	if (view.cleanup === true)
+		return [...head, ...warningRows(view.warnings, paint, width), ...noteRows(view.notes, paint, width)];
 	const more = view.logMore ?? false;
 
 	const lines = tailLines(content, view.logLines);

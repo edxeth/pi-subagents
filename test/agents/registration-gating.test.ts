@@ -57,10 +57,11 @@ void describe("extension registration gating", () => {
 				assert.equal(tool.exposure, name === "background_command" ? undefined : "model-only", `${name} exposure`);
 			}
 
-			assert.deepEqual([...host.commands.keys()], ["subagents"]);
-			assert.deepEqual([...host.shortcuts.keys()], ["alt+s"]);
+			assert.deepEqual([...host.commands.keys()], ["subagents", "jobs"]);
+			assert.deepEqual([...host.shortcuts.keys()], ["alt+s", "alt+j"]);
 			assert.deepEqual([...host.messageRenderers.keys()].toSorted(), [
 				"background_command_exit",
+				"jobs_operator_message",
 				"subagent_attention",
 				"subagent_message",
 				"subagent_ping",

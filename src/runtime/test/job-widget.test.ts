@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { mock } from "node:test";
 import { findJob, startJob, stopAllJobs, stopJob } from "../background-jobs.ts";
-import { installJobWidget, jobWidgetLines } from "../job-widget.ts";
+import { hideJobPanel, installJobWidget, jobWidgetLines } from "../job-widget.ts";
 import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../../../test/support/index.ts";
 import { extensionContext, type RecordingUi, recordingUi } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
@@ -70,7 +70,7 @@ void describe("background jobs widget", () => {
 			"● Background jobs · 3 running",
 			`  ${"Bundle watcher".padEnd(62)}  j-0003  12s`,
 			`  cargo build --release ${"x".repeat(39)}…  j-0004  62m 0s`,
-			"  … 1 more running",
+			"  … 1 more running · Alt+J",
 		]);
 		assert.deepEqual(
 			jobWidgetLines(
@@ -138,7 +138,7 @@ void describe("background jobs widget", () => {
 			lines.slice(1, 3).map((line) => line.trim().split(/ +/)[2]),
 			["j-0006", "j-0007"],
 		);
-		assert.equal(lines[3], "  … 6 more running");
+		assert.equal(lines[3], "  … 6 more running · Alt+J");
 		assert.equal(lines.length, 4);
 	});
 
@@ -177,6 +177,24 @@ void describe("background jobs widget", () => {
 		assert.equal(shown?.options?.placement, "aboveEditor");
 		stopJob(started.id);
 		await waitUntil(() => last()?.content === undefined, "the widget cleared", WAIT_MS);
+	});
+
+	void it("draws no panel rows while the /jobs overlay is open, and draws them again once it closes", async () => {
+		const recorder = new ExtensionRecorder();
+		const cwd = createTestDir();
+		const ui = recordingUi({ theme: rendererTheme() });
+
+		installJobWidget(recorder.api);
+		recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: true, ui }));
+		sleepJob(cwd);
+		const last = () => ui.widgets.findLast((entry) => entry.key === "background-jobs");
+
+		await waitUntil(() => last()?.content !== undefined, "the widget", WAIT_MS);
+		const showPanel = hideJobPanel();
+
+		assert.deepEqual(drawn(last()?.content, 60), []);
+		showPanel();
+		assert.notDeepEqual(drawn(last()?.content, 60), []);
 	});
 
 	void it("never lets a widget that cannot be drawn break a job's start or end: it reports the failure once", async () => {

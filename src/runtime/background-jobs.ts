@@ -25,6 +25,12 @@ export {
 
 export type JobState = "running" | "exited" | "stopped" | "timed-out" | "failed";
 
+export interface OperatorStop {
+	by: "operator";
+	note?: string;
+	wake: boolean;
+}
+
 export interface BackgroundJob {
 	id: string;
 	title?: string;
@@ -39,6 +45,8 @@ export interface BackgroundJob {
 	signal?: NodeJS.Signals;
 	error?: string;
 	stoppedBySessionEnd?: true;
+	stopRequested?: "stopped" | "timed-out";
+	operatorStop?: OperatorStop;
 	logCuts: number;
 	outputAt?: number;
 	outputRevision?: number;
@@ -58,6 +66,7 @@ export interface StartJobOptions {
 	logPathFor: (id: string) => string;
 	timeoutMs?: number;
 	onEnd: (job: BackgroundJob) => void;
+	onOperatorCleanup?: (job: BackgroundJob, cleanup: OperatorCleanup) => void;
 	records?: JobRecordStore;
 	logSizeLimitBytes?: number;
 	processTools?: ProcessToolsLoader;
@@ -74,9 +83,13 @@ function armTimeLimit(onLimit: () => void, ms: number) {
 	return { clear: () => clearTimeout(timer) };
 }
 
+export type OperatorCleanup = { outcome: Awaited<ReturnType<typeof stopLeftovers>>; pids: number[] };
+
+// WARNING: an entry kept across /reload from a build before the operator's stop has no `honorsOperatorStop`: its end reporter cannot honor the reason or the wake choice.
 export interface JobEntry {
 	job: BackgroundJob;
-	stop: (state: "stopped" | "timed-out") => void;
+	stop: (state: "stopped" | "timed-out", operator?: OperatorStop) => void;
+	honorsOperatorStop?: true;
 	ended: Promise<BackgroundJob>;
 	cleanup?: Promise<boolean>;
 	shellExited: boolean;
@@ -207,6 +220,7 @@ export function startJob(options: StartJobOptions) {
 		stopAfterScan: false,
 		stopWatch: () => {},
 		processTools: options.processTools ?? loadProcessTools,
+		honorsOperatorStop: true,
 		forgetRecord: () => {
 			if (recordPath === undefined) return;
 			const path = recordPath;
@@ -248,17 +262,20 @@ export function startJob(options: StartJobOptions) {
 		void entry.cleanup.then((gone) => (gone ? entry.forgetRecord() : undefined));
 	};
 
-	entry.stop = (state) => {
-		if (job.state !== "running" || chosenEnd || child.pid === undefined) return;
+	// WARNING: the stop that wins sets the reason and the operator's choice in this one transition; a later stop changes nothing.
+	entry.stop = (state, operator) => {
+		if (job.state !== "running" || chosenEnd || entry.stopAfterScan || child.pid === undefined) return;
+		job.stopRequested = state;
 
-		if (entry.shellExited) {
-			entry.stopAfterScan = true;
+		if (operator !== undefined) job.operatorStop = operator;
 
-			return;
+		if (entry.shellExited) entry.stopAfterScan = true;
+		else {
+			chosenEnd = state;
+			startGroupStop(child.pid, entry.processTools);
 		}
 
-		chosenEnd = state;
-		startGroupStop(child.pid, entry.processTools);
+		notify();
 	};
 
 	child.on("error", (error) => {
@@ -285,7 +302,23 @@ export function startJob(options: StartJobOptions) {
 			if (leftovers !== undefined) job.leftovers = leftovers;
 			end("exited");
 
-			if (entry.stopAfterScan && leftovers?.kind === "processes") void stopLeftovers(id);
+			if (!entry.stopAfterScan || leftovers?.kind !== "processes") return;
+			const pids = leftovers.members.map((member) => member.pid);
+
+			// WARNING: this report runs detached from the stop that asked for it: it reports its own failure, as onEnd does.
+			const reportCleanup = async () => {
+				try {
+					const outcome = await stopLeftovers(id);
+
+					if (job.operatorStop !== undefined) options.onOperatorCleanup?.(job, { outcome, pids });
+				} catch (error) {
+					console.error(
+						`[pi-subagents] the operator's cleanup of background job ${id} could not be reported: ${error instanceof Error ? error.message : String(error)}`,
+					);
+				}
+			};
+
+			void reportCleanup();
 		};
 
 		void entry
@@ -331,12 +364,17 @@ export function admitJob(entry: JobEntry) {
 	notify();
 }
 
-export function stopJob(id: string) {
+export function stopJob(id: string, operator?: OperatorStop) {
 	const entry = registry.entries.get(id);
 
-	entry?.stop("stopped");
+	if (entry?.honorsOperatorStop === true) entry.stop("stopped", operator);
+	else entry?.stop("stopped");
 
 	return entry?.job;
+}
+
+export function honorsOperatorStop(id: string) {
+	return registry.entries.get(id)?.honorsOperatorStop === true;
 }
 
 async function currentLeftovers(job: BackgroundJob, tools: ProcessTools) {

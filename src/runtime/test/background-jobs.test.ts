@@ -13,6 +13,7 @@ import {
 	refreshLeftovers,
 	runningJobCount,
 	startJob,
+	type StartJobOptions,
 	STOP_ESCALATION_MS,
 	stopAllJobs,
 	stopJob,
@@ -51,6 +52,7 @@ interface StartedOptions {
 	logSizeLimitBytes?: number;
 	records?: JobRecordStore;
 	armTimeLimit?: TimeLimitArmer;
+	onOperatorCleanup?: StartJobOptions["onOperatorCleanup"];
 }
 
 function started(command: string, options: StartedOptions = {}) {
@@ -71,6 +73,7 @@ function started(command: string, options: StartedOptions = {}) {
 		logSizeLimitBytes: options.logSizeLimitBytes,
 		records: options.records,
 		armTimeLimit: options.armTimeLimit,
+		onOperatorCleanup: options.onOperatorCleanup,
 	});
 
 	return { dir, job, ended };
@@ -610,6 +613,46 @@ void describe("background jobs", () => {
 
 		assert.equal(end.state, "exited", "the command exited by itself; the stop ended only what it left behind");
 		assert.equal(end.exitCode, 0);
+	});
+
+	void it("an operator's stop during the exit scan whose cleanup report fails says so on stderr, rejects nothing and keeps the command's own exit", async () => {
+		const gated = gatedTools();
+		let rejections = 0;
+
+		const onRejection = () => {
+			rejections++;
+		};
+
+		const errors = mock.method(console, "error");
+
+		process.on("unhandledRejection", onRejection);
+
+		const { dir, job, ended } = started(LEAVES_SLEEPER, {
+			processTools: gated.loader,
+			onOperatorCleanup: () => {
+				throw new Error("the session's sink has closed");
+			},
+		});
+
+		const sleeper = await grandchildPid(dir);
+
+		try {
+			await waitUntil(() => gated.listings() === 1, "the exit scan's listing", WAIT_MS);
+			stopJob(job.id, { by: "operator", wake: true });
+			gated.open();
+			await waitUntil(() => !isLive(sleeper), "the stop to reach the leftover", WAIT_MS);
+			await waitUntil(() => errors.mock.callCount() === 1, "the reported failure", WAIT_MS);
+			await drainQueuedCallbacks();
+
+			assert.match(String(errors.mock.calls[0]?.arguments[0]), /could not be reported: the session's sink has closed/);
+			assert.equal(rejections, 0);
+			assert.equal((await ended).exitCode, 0);
+		} finally {
+			process.off("unhandledRejection", onRejection);
+			errors.mock.restore();
+
+			if (isLive(sleeper)) process.kill(sleeper, "SIGKILL");
+		}
 	});
 
 	void it("the session's end during an exit scan does not wait for it, leaves what the command left behind, and the late report goes nowhere", async () => {

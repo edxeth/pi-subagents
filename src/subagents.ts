@@ -95,6 +95,7 @@ import { isHeadlessLaunchSession, markInitialPromptLaunchComplete } from "./tool
 import { readSubagentCallInput } from "./tools/subagent-call-input.ts";
 import { registerSubagentCoreTools } from "./tools/subagent-tools.ts";
 import { registerSubagentsView } from "./tools/subagents-view.ts";
+import { registerJobsView } from "./tools/jobs/jobs-view.ts";
 import { BACKGROUND_COMMAND_TOOL_NAME, SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tools/tool-names.ts";
 import { adoptVerifiedRuns } from "./vf/run/adopt.ts";
 import { createOrchestratorController } from "./runtime/orchestrator-controller.ts";
@@ -541,4 +542,5 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 		wireSubagentSteerBack,
 		orchestrator,
 	});
+	registerJobsView(pi);
 }

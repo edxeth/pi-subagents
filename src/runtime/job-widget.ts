@@ -34,7 +34,20 @@ function cut(text: string, cells: number) {
 
 // WARNING: the one place that words the row for the jobs left out; a later /jobs overlay names its shortcut here.
 function moreText(more: number) {
-	return `… ${more} more running`;
+	return `… ${more} more running · Alt+J`;
+}
+
+const panelHolds = new Set<object>();
+
+// WARNING: README (/jobs overlay): the panel is hidden while the overlay is open; the returned function shows it again.
+export function hideJobPanel() {
+	const hold = {};
+
+	panelHolds.add(hold);
+
+	return () => {
+		panelHolds.delete(hold);
+	};
 }
 
 function labelOf(job: BackgroundJob) {
@@ -127,7 +140,7 @@ export function installJobWidget(pi: ExtensionAPI) {
 
 		const panel = () => ({
 			render: (width: number) => {
-				if (failed) return [];
+				if (failed || panelHolds.size > 0) return [];
 
 				try {
 					return jobWidgetLines(theme, jobs, now, Math.max(1, width - 2 * PADDING_X)).map((line) => `${pad}${line}`);

@@ -73,7 +73,7 @@ export function loadObserverTree(
 	return { view: { members, self, lastNamed }, records } satisfies ObserverTree | undefined;
 }
 
-function observedMember(tree: ObserverTree, member: TreeMember) {
+export function observedMember(tree: ObserverTree, member: TreeMember) {
 	const { members, self } = tree.view;
 	const direct = member.parentInbox === self.inbox;
 

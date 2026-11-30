@@ -53,19 +53,24 @@ export function adoptJob(options: AdoptJobOptions) {
 	const entry: JobEntry = {
 		job,
 		ended,
-		stop: (state) => {
+		stop: (state, operator) => {
 			if (job.state !== "running" || chosenEnd) return;
 			chosenEnd = state;
+			job.stopRequested = state;
+
+			if (operator !== undefined) job.operatorStop = operator;
 			entry.cleanup = Promise.race([
 				ended.then(() => true),
 				new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ABORT_GRACE_MS)),
 			]);
 			options.abort();
+			notify();
 		},
 		shellExited: false,
 		stopAfterScan: false,
 		stopWatch: () => {},
 		processTools: loadProcessTools,
+		honorsOperatorStop: true,
 		forgetRecord: () => {},
 	};
 

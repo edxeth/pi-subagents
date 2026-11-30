@@ -9,6 +9,7 @@ import {
 import { isInterruptingState } from "../runtime/receipt-state.ts";
 import type { MessageAddress } from "../runtime/message-family.ts";
 import { inFlightRefusal } from "../runtime/in-flight-letters.ts";
+import { type CheckedLetter, publishLetterSender, withdrawLetterSender } from "../runtime/letter-sender-bridge.ts";
 import { outgoingMessageRefusal, sendLetter } from "../runtime/message-sender.ts";
 import type { MessageRule } from "../agents/message-rule-syntax.ts";
 import { describeMessageReach, sendingRuleRefusal } from "../runtime/message-rules.ts";
@@ -141,7 +142,65 @@ async function interruptResult(
 	);
 }
 
+function checkedAddress(
+	options: SubagentMessageToolOptions,
+	ctx: ExtensionContext,
+	input: { to: string; body: string; kind: MessageKind; replyTo: string | undefined },
+) {
+	const address = options.resolveAddress(input.to, ctx, input.kind);
+
+	if (address.refusal !== undefined) throw new Error(address.refusal);
+
+	const refusal =
+		sendingRuleRefusal(options.messageTo, address.recipient.label, address.rules) ??
+		outgoingMessageRefusal(input, address.relation) ??
+		inFlightRefusal(address.recipient, address.relation, input, options.ownInbox(ctx));
+
+	if (refusal) {
+		options.ledger.record(address.member, { kind: input.kind, body: input.body, id: undefined, verdict: "refused" });
+
+		throw new Error(refusal);
+	}
+
+	return address;
+}
+
+function senderOf(options: SubagentMessageToolOptions, ctx: ExtensionContext) {
+	return { inbox: options.ownInbox(ctx), name: options.sender.name, agent: options.sender.agent, cwd: ctx.cwd };
+}
+
+async function sendChecked(
+	options: SubagentMessageToolOptions,
+	ctx: ExtensionContext,
+	input: CheckedLetter & { replyTo: string | undefined },
+	signal: AbortSignal | undefined,
+) {
+	const address = checkedAddress(options, ctx, input);
+
+	const receipt = await sendLetter(
+		address.recipient,
+		senderOf(options, ctx),
+		{ kind: input.kind, body: input.body, replyTo: input.replyTo },
+		{ signal },
+	);
+
+	options.ledger.record(address.member, {
+		kind: input.kind,
+		body: input.body,
+		id: receipt.messageId,
+		verdict: receipt.verdict,
+	});
+
+	return { address, receipt };
+}
+
 export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentMessageToolOptions) {
+	const owner = Symbol(SUBAGENT_MESSAGE_TOOL_NAME);
+
+	publishLetterSender(owner, (ctx, letter, signal) =>
+		sendChecked(options, ctx, { ...letter, replyTo: undefined }, signal),
+	);
+	pi.on("session_shutdown", () => withdrawLetterSender(owner));
 	pi.registerTool({
 		name: SUBAGENT_MESSAGE_TOOL_NAME,
 		label: "Subagent Message",
@@ -161,40 +220,16 @@ export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentM
 
 			if (!isText(to) || !isText(message) || !kind || (replyTo !== undefined && !isText(replyTo))) throw invalidInput();
 			const input: MessageInput = { to, body: message, kind, replyTo: replyTo || undefined };
-			const address = options.resolveAddress(input.to, ctx, input.kind);
-
-			if (address.refusal !== undefined) throw new Error(address.refusal);
-
-			const refusal =
-				sendingRuleRefusal(options.messageTo, address.recipient.label, address.rules) ??
-				outgoingMessageRefusal(input, address.relation) ??
-				inFlightRefusal(address.recipient, address.relation, input, options.ownInbox(ctx));
-
-			if (refusal) {
-				options.ledger.record(address.member, {
-					kind: input.kind,
-					body: input.body,
-					id: undefined,
-					verdict: "refused",
-				});
-
-				throw new Error(refusal);
-			}
-
-			const sender = {
-				inbox: options.ownInbox(ctx),
-				name: options.sender.name,
-				agent: options.sender.agent,
-				cwd: ctx.cwd,
-			};
 
 			if (input.kind === "question") {
+				const address = checkedAddress(options, ctx, input);
+
 				if (!options.askParent) throw new Error("Refused: this session has no parent to ask.");
 
 				return options.askParent(
 					{
 						recipient: address.recipient,
-						sender,
+						sender: senderOf(options, ctx),
 						body: input.body,
 						replyTo: input.replyTo,
 						log: (entry) => options.ledger.record(address.member, { kind: input.kind, body: input.body, ...entry }),
@@ -204,19 +239,7 @@ export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentM
 				);
 			}
 
-			const receipt = await sendLetter(
-				address.recipient,
-				sender,
-				{ kind: input.kind, body: input.body, replyTo: input.replyTo },
-				{ signal },
-			);
-
-			options.ledger.record(address.member, {
-				kind: input.kind,
-				body: input.body,
-				id: receipt.messageId,
-				verdict: receipt.verdict,
-			});
+			const { address, receipt } = await sendChecked(options, ctx, { ...input, kind: input.kind }, signal);
 
 			const text =
 				input.kind === "interrupt" ? await interruptResult(address.recipient, receipt, signal) : receipt.text;

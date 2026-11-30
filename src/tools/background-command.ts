@@ -18,6 +18,7 @@ import {
 	type JobState,
 	type Leftovers,
 	listJobs,
+	type OperatorCleanup,
 	refreshLeftovers,
 	STOP_ESCALATION_MS,
 	startJob,
@@ -30,10 +31,12 @@ import { jobLogSession } from "../runtime/job-log-place.ts";
 import { parentMessageSink } from "../runtime/parent-delivery.ts";
 import { readProcessStart } from "../runtime/process-group-liveness.ts";
 import { checkedTitle } from "./job-title.ts";
+import { cleanupText, leftoversText, named, operatorText, pidList } from "./background-exit-text.ts";
 import { startThroughReplacedBash } from "./replaced-bash-jobs.ts";
 import { registerSessionBash } from "./session-bash.ts";
 import {
 	type BackgroundDisplay,
+	cleanupDetails,
 	endedStopDisplay,
 	type ExitDisplay,
 	exitDisplay,
@@ -184,10 +187,6 @@ function listedJob(job: BackgroundJob) {
 	return entry;
 }
 
-function named(job: BackgroundJob) {
-	return job.title === undefined ? job.id : `${job.id} (${job.title})`;
-}
-
 function startedText(job: BackgroundJob) {
 	const process = job.pid === undefined ? "" : ` (pid ${job.pid})`;
 
@@ -223,7 +222,8 @@ function stateText(job: BackgroundJob, timeoutSeconds: number | undefined) {
 		return `${how} after ${elapsed(job)}`;
 	}
 
-	if (job.state === "stopped") return `stopped after ${elapsed(job)}`;
+	if (job.state === "stopped")
+		return `${job.operatorStop ? "was stopped by the operator" : "stopped"} after ${elapsed(job)}`;
 
 	if (job.state === "timed-out") {
 		const limit = timeoutSeconds ?? Math.round(((job.endedAt ?? job.startedAt) - job.startedAt) / MS_PER_SECOND);
@@ -257,26 +257,6 @@ function logExcerpt(job: BackgroundJob, tail: ReturnType<typeof readLogTail>, pa
 			: `Last ${count} of the log${cutText(job)}`;
 
 	return `${head}:\n${tail.lines.join("\n")}`;
-}
-
-function pidList(pids: number[]) {
-	return `${pids.length === 1 ? "pid" : "pids"} ${pids.join(", ")}`;
-}
-
-function leftoversText(job: BackgroundJob) {
-	if (job.leftovers === undefined) return "";
-
-	if (job.leftovers.kind === "unconfirmed") {
-		return ` Its group (pgid ${job.pid}) still exists; ps could not confirm whether processes remain.`;
-	}
-
-	const count = job.leftovers.members.length;
-	const one = count === 1;
-
-	return (
-		` ${count} ${one ? "process" : "processes"} it started still ${one ? "runs" : "run"} in its group ` +
-		`(${pidList(job.leftovers.members.map((member) => member.pid))}); stopping this job ends ${one ? "it" : "them"}.`
-	);
 }
 
 function pruneAtJobEnd(job: BackgroundJob) {
@@ -322,7 +302,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 
 		const text =
 			`Background job ${named(job)} ${stateText(job, timeoutSeconds)}: ${job.command}.` +
-			`${leftoversText(job)}${prune} ${logExcerpt(job, tail, true)}`;
+			`${leftoversText(job)}${operatorText(job)}${prune} ${logExcerpt(job, tail, true)}`;
 
 		const details: ExitDetails = { id: job.id, state: job.state, exitCode: job.exitCode, logPath: job.logPath };
 
@@ -333,7 +313,18 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 		timeouts.delete(job.id);
 		sink.sendMessage(
 			{ customType: "background_command_exit", content: text, display: true, details },
-			{ deliverAs: "steer", triggerTurn: true },
+			{ deliverAs: "steer", triggerTurn: job.operatorStop?.wake ?? true },
+		);
+	}
+
+	function reportCleanup(job: BackgroundJob, cleanup: OperatorCleanup) {
+		if (job.stoppedBySessionEnd) return;
+
+		const details: ExitDetails = cleanupDetails(job, cleanup);
+
+		sink.sendMessage(
+			{ customType: "background_command_exit", content: cleanupText(job, cleanup), display: true, details },
+			{ deliverAs: "steer", triggerTurn: job.operatorStop?.wake ?? true },
 		);
 	}
 
@@ -359,6 +350,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 				timeoutMs: request.timeout === undefined ? undefined : request.timeout * MS_PER_SECOND,
 				logPathFor: (id) => resolveSessionArtifactPath(cwd, logSession, join(JOB_LOG_FOLDER, `${id}.log`)),
 				onEnd: report,
+				onOperatorCleanup: reportCleanup,
 				records: {
 					write: (started) => {
 						if (started.pid === undefined) throw new Error("the job has no process");

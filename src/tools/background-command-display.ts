@@ -1,5 +1,10 @@
 import { formatBinaryBytes, LOG_SIZE_LIMIT_BYTES } from "../runtime/background-job-log.ts";
-import { type BackgroundJob, type Leftovers, STOP_ESCALATION_MS } from "../runtime/background-jobs.ts";
+import {
+	type BackgroundJob,
+	type Leftovers,
+	type OperatorCleanup,
+	STOP_ESCALATION_MS,
+} from "../runtime/background-jobs.ts";
 import { endText, type FailureReason, jobNote, jobState } from "../runtime/child-jobs-view.ts";
 import { formatElapsed } from "../runtime/elapsed-format.ts";
 import { type Static, Type } from "typebox";
@@ -70,6 +75,8 @@ export const ExitDisplaySchema = Type.Object({
 	logMore: Type.Optional(Type.Boolean()),
 	warnings: Warnings,
 	notes: Lines,
+	// WARNING: the box for an operator's cleanup of what a job left running: its outcome is the headline, with no command row and no log section.
+	cleanup: Type.Optional(Type.Boolean()),
 });
 
 export type ExitDisplay = Static<typeof ExitDisplaySchema>;
@@ -203,7 +210,7 @@ function exitOutcome(job: BackgroundJob, timeoutSeconds: number | undefined, rea
 
 	switch (job.state) {
 		case "stopped":
-			return `stopped ${after}`;
+			return job.operatorStop === undefined ? `stopped ${after}` : `stopped by you ${after}`;
 		case "timed-out":
 			return timeoutSeconds === undefined
 				? `timed out ${after}`
@@ -217,6 +224,46 @@ function exitOutcome(job: BackgroundJob, timeoutSeconds: number | undefined, rea
 				? `ended by ${job.signal ?? "a signal"} ${after}`
 				: `exited ${job.exitCode} ${after}`;
 	}
+}
+
+// WARNING: README (/jobs overlay): the chat's second box for an operator's cleanup heads with what really happened (only a signal reads "stopped by you") and draws neither the command nor the log, which the first box shows.
+function cleanupDisplay(job: BackgroundJob, cleanup: OperatorCleanup) {
+	const what = `${counted(cleanup.pids.length, "process", "processes")} it left running`;
+	const pidText = `${cleanup.pids.length === 1 ? "pid" : "pids"} ${cleanup.pids.join(", ")}`;
+
+	const display: ExitDisplay = {
+		command: job.command,
+		ok: false,
+		outcome: `stopped by you: ${what}`,
+		elapsedSeconds: Math.max(0, ((job.endedAt ?? job.startedAt) - job.startedAt) / MS_PER_SECOND),
+		logLines: 0,
+		warnings: [{ text: `SIGTERM sent, SIGKILL after ${ESCALATION}`, detail: pidText }],
+		notes: [],
+		cleanup: true,
+	};
+
+	if (cleanup.outcome === "unconfirmed") {
+		display.outcome = `not stopped: ${what}`;
+		display.warnings = [{ text: "ps could not confirm what its group holds · nothing signaled", detail: pidText }];
+	} else if (cleanup.outcome !== "signaled") {
+		display.outcome = `nothing to stop: ${what} had already ended`;
+		display.warnings = [];
+		display.notes = [pidText];
+	}
+
+	if (job.title !== undefined) display.title = job.title;
+
+	return display;
+}
+
+export function cleanupDetails(job: BackgroundJob, cleanup: OperatorCleanup) {
+	return {
+		id: job.id,
+		state: cleanup.outcome === "signaled" ? "stopped" : job.state,
+		exitCode: job.exitCode,
+		logPath: job.logPath,
+		display: cleanupDisplay(job, cleanup),
+	} satisfies { id: string; state: string; exitCode: number | null | undefined; logPath: string; display: ExitDisplay };
 }
 
 export function exitDisplay(

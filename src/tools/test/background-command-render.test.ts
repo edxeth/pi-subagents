@@ -2,6 +2,8 @@ import * as fc from "fast-check";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { stripAnsi } from "../../../test/tools/overlay-harness.ts";
+import { cleanupDetails } from "../background-command-display.ts";
+import { cleanupText } from "../background-exit-text.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 import {
 	theme,
@@ -270,6 +272,30 @@ void describe("background_command operator view", () => {
 		for (const rows of views) assertRowsSafe(rows, 100);
 		assert.ok(plain(views[0]).includes("    ✓ parses a config"));
 		assert.ok(plain(views[0]).includes("    progress 100%"));
+	});
+
+	void it("heads the box for an operator's cleanup with what really happened to the processes a job left running, and draws no command row and no log section", () => {
+		const done = ended({ command: "sleep 600 & echo started; exit 0", title: "Server that leaves a child" });
+		const draw = exitRenderer();
+
+		const boxes = (["signaled", "unconfirmed", "gone"] as const).map((outcome) => {
+			const cleanup = { outcome, pids: [4121] };
+
+			return [false, true].map((expanded) =>
+				plain(draw(cleanupDetails(done, cleanup), cleanupText(done, cleanup), expanded)).join("\n"),
+			);
+		});
+
+		for (const box of boxes.flat()) {
+			assert.doesNotMatch(box, /sleep 600/, box);
+			assert.doesNotMatch(box, /no output/, box);
+		}
+
+		for (const box of boxes[0] ?? []) assert.match(box, /stopped by you: 1 process it left running/);
+
+		for (const box of [...(boxes[1] ?? []), ...(boxes[2] ?? [])]) assert.doesNotMatch(box, /stopped by you/, box);
+		assert.match(boxes[1]?.[1] ?? "", /not stopped: 1 process it left running[\s\S]*nothing signaled/);
+		assert.match(boxes[2]?.[1] ?? "", /nothing to stop: 1 process it left running had already ended/);
 	});
 
 	void it("draws an exit message from its own facts: unexpected details never fall back to Markdown", () => {

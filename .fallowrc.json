@@ -34,7 +34,8 @@
 	// structural role, so members unused by any test are still contract surface.
 	"usedClassMembers": [
 		{ "implements": "ExtensionAPI", "members": ["*"] },
-		{ "implements": "TUI", "members": ["*"] }
+		{ "implements": "TUI", "members": ["*"] },
+		{ "implements": "Component", "members": ["render", "handleInput", "invalidate"] }
 	],
 	// The detached verifier supervisor (src/vf/supervisor/verified-main.ts, spawned by path) runs
 	// outside Pi, so its runtime import closure loads no Pi package. The pi-free zone lists that closure; a
