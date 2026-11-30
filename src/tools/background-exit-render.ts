@@ -75,6 +75,9 @@ function outcomeOf(facts: ExitFacts) {
 function stateOf(facts: ExitFacts) {
 	if (facts.state === undefined) return "none" satisfies DisplayState;
 
+	// WARNING: an operator's cleanup box takes its icon from the cleanup, not from the job's own exit: only a signal sent reads as a stop.
+	if (facts.display?.cleanup === true && facts.state !== "stopped") return "none" satisfies DisplayState;
+
 	return (facts.state === "exited" && facts.exitCode === 0 ? "ok" : "error") satisfies DisplayState;
 }
 

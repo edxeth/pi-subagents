@@ -298,6 +298,26 @@ void describe("background_command operator view", () => {
 		assert.match(boxes[2]?.[1] ?? "", /nothing to stop: 1 process it left running had already ended/);
 	});
 
+	void it("paints an operator's cleanup box by what happened: red for a signal sent, neutral when nothing was signaled", () => {
+		const done = ended({ command: "sleep 600 & echo started; exit 0", title: "Server that leaves a child" });
+		const draw = exitRenderer(PAINTED);
+
+		const paint = (outcome: "signaled" | "unconfirmed" | "gone") => {
+			const cleanup = { outcome, pids: [4121] };
+			const rows = draw(cleanupDetails(done, cleanup), cleanupText(done, cleanup));
+
+			return { background: backgroundOf(rows), head: plain(rows).find((row) => row.includes("Server")) ?? "" };
+		};
+
+		assert.equal(paint("signaled").background, "error");
+		assert.match(paint("signaled").head, /^ ✗ /);
+
+		for (const outcome of ["unconfirmed", "gone"] as const) {
+			assert.equal(paint(outcome).background, "neutral", outcome);
+			assert.match(paint(outcome).head, /^ · /, outcome);
+		}
+	});
+
 	void it("draws an exit message from its own facts: unexpected details never fall back to Markdown", () => {
 		const draw = exitRenderer();
 		const literal = `**brackets** and $a+$b ${ESC}[35mSAMPLE${ESC}[0m`;
