@@ -1,10 +1,21 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { getProjectArtifactsDir } from "../../src/artifact-storage.ts";
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	truncateSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { jobRecordsDir, readJobRecords } from "../../src/runtime/background-job-records.ts";
 import { sweepLeftoverJobs } from "../../src/runtime/background-job-sweep.ts";
 import { findJob, runningJobCount, stopAllJobs } from "../../src/runtime/background-jobs.ts";
+import { jobLogTempRoot } from "../../src/runtime/job-log-folders.ts";
 import { readProcessStart } from "../../src/runtime/process-group-liveness.ts";
 import { stopBackgroundJobsAtSessionEnd, unprovenStopWarning } from "../../src/runtime/background-jobs-session-end.ts";
 import { Type } from "typebox";
@@ -43,6 +54,8 @@ function registered(shouldRegister: (name: string) => boolean = () => true) {
 	const cwd = createTestDir();
 
 	process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifact-root");
+	process.env.PI_JOB_LOG_TEMP_ROOT = join(cwd, "job-logs");
+	mkdirSync(process.env.PI_JOB_LOG_TEMP_ROOT, { mode: 0o700 });
 
 	recorder.builtinToolNames.add("bash");
 	recorder.setActiveTools(["bash"]);
@@ -96,11 +109,31 @@ function registeredTool() {
 }
 
 function jobLogs(cwd: string) {
-	const root = join(cwd, "artifact-root");
+	const root = join(cwd, "job-logs");
 
 	if (!existsSync(root)) return [];
 
 	return readdirSync(root, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".log"));
+}
+
+const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
+
+function ageFile(path: string, ageMs: number) {
+	const then = (Date.now() - ageMs) / 1000;
+
+	utimesSync(path, then, then);
+}
+
+function bigOldLog(ageMs: number) {
+	const folder = join(jobLogTempRoot(), "ended-session");
+	const path = join(folder, "j-0000.log");
+
+	mkdirSync(folder, { recursive: true, mode: 0o700 });
+	writeFileSync(path, "");
+	truncateSync(path, 257 * 1024 * 1024);
+	ageFile(path, ageMs);
+
+	return path;
 }
 
 function startArgs(command: string) {
@@ -199,7 +232,7 @@ void describe("background_command", () => {
 			text(result),
 			`Started job ${id} (pid ${findJob(id)?.pid}). Log: ${findJob(id)?.logPath}. Its exit status and log tail arrive as a message by themselves: keep working, or end your turn.`,
 		);
-		assert.match(text(result), /Log: .*background-command.*\.log\./);
+		assert.match(text(result), /Log: \/.*\/j-[0-9a-f]+-[0-9a-f]{16}\.log\./);
 		assert.equal(findJob(id)?.cwd, cwd);
 		const message = await exitMessage(recorder);
 
@@ -532,14 +565,17 @@ void describe("background_command", () => {
 		);
 	});
 
-	void it("writes the log under the session's artifact folder", async () => {
+	void it("writes the log in this session's private folder under the job log root", async () => {
 		const { ctx, tool } = registeredTool();
 
 		const id = idOf(text(await tool.execute("c1", startArgs("echo logged"), undefined, undefined, ctx)));
 
 		const logPath = findJob(id)?.logPath ?? "";
 
-		assert.ok(logPath.includes(join("background-command", `${id}.log`)), logPath);
+		assert.equal(dirname(dirname(logPath)), jobLogTempRoot(), logPath);
+		assert.match(basename(logPath), new RegExp(`^${id}-[0-9a-f]{16}\\.log$`), "a log name is never reused");
+		assert.match(basename(dirname(logPath)), /^[0-9a-f]{8}-[0-9a-f]{6}$/);
+		assert.equal(statSync(dirname(logPath)).mode & 0o777, 0o700);
 		await waitUntil(() => findJob(id)?.state === "exited", "the job's end", WAIT_MS);
 		assert.ok(existsSync(logPath));
 		assert.equal(readFileSync(logPath, "utf8"), "logged\n");
@@ -813,28 +849,35 @@ void describe("background_command", () => {
 		assert.equal(findJob(id)?.state, "running");
 	});
 
-	void it("a job whose records folder is blocked still ends normally, and the exit message says the prune failed", async () => {
-		const { recorder, cwd, ctx, tool } = registeredTool();
+	void it("a job whose prune fails still ends normally, and the exit message says the prune failed", async () => {
+		const { recorder, ctx, tool } = registeredTool();
 
-		mkdirSync(join(jobRecordsDir(cwd), ".."), { recursive: true });
-		writeFileSync(jobRecordsDir(cwd), "in the way");
-
-		const id = idOf(text(await tool.execute("c1", startArgs("echo fine"), undefined, undefined, ctx)));
-
-		const message = await exitMessage(recorder);
-
-		assert.match(
-			String(message.content),
-			new RegExp(
-				`^Background job ${id} \\(Test job\\) exited 0 after \\d+s: echo fine\\. The prune of the project's old job logs failed: ENOTDIR.*\\. Whole log:\\nfine$`,
-			),
+		const id = idOf(
+			text(await tool.execute("c1", startArgs(`${UNTIL_RELEASED}; echo fine`), undefined, undefined, ctx)),
 		);
+
+		chmodSync(jobLogTempRoot(), 0o755);
+		release(ctx.cwd);
+
+		try {
+			const message = await exitMessage(recorder);
+
+			assert.match(
+				String(message.content),
+				new RegExp(
+					`^Background job ${id} \\(Test job\\) exited 0 after \\d+s: [^]*echo fine\\. The prune of old job logs failed: the job log root .* is open to other users[^]*\\. Whole log:\\nfine$`,
+				),
+			);
+		} finally {
+			chmodSync(jobLogTempRoot(), 0o700);
+		}
+
 		assert.equal(runningJobCount(), 0);
 	});
 
 	void it("the prune at a job's end never takes the ending job's own log, however old and unrecorded", async () => {
 		const { recorder, cwd, ctx, tool } = registeredTool();
-		const eightDaysAgo = (Date.now() - 8 * 24 * 60 * 60 * 1000) / 1000;
+		const big = bigOldLog(TWO_HOURS_MS);
 
 		const id = idOf(
 			text(await tool.execute("c1", startArgs(`echo early; ${UNTIL_RELEASED}`), undefined, undefined, ctx)),
@@ -846,17 +889,18 @@ void describe("background_command", () => {
 		await waitUntil(() => readFileSync(job.logPath, "utf8") === "early\n", "the early output", WAIT_MS);
 
 		for (const entry of readJobRecords(jobRecordsDir(cwd))) if ("record" in entry) rmSync(entry.path);
-		utimesSync(job.logPath, eightDaysAgo, eightDaysAgo);
+		ageFile(job.logPath, 2 * TWO_HOURS_MS);
 		release(ctx.cwd);
 		const message = await exitMessage(recorder);
 
 		assert.match(String(message.content), /\. Whole log:\nearly$/);
-		assert.equal(existsSync(job.logPath), true);
+		assert.equal(existsSync(job.logPath), true, "the oldest log stays: it is the ending job's own");
+		assert.equal(existsSync(big), false, "the prune ran and took the next oldest log");
 	});
 
 	void it("the end of a job never prunes the log of a job whose leftover still runs", async () => {
 		const { recorder, ctx, tool } = registeredTool();
-		const eightDaysAgo = (Date.now() - 8 * 24 * 60 * 60 * 1000) / 1000;
+		const big = bigOldLog(TWO_HOURS_MS);
 
 		const withLeftover = idOf(
 			text(await tool.execute("c1", startArgs(`${LONG_COMMAND} & exit 0`), undefined, undefined, ctx)),
@@ -865,28 +909,23 @@ void describe("background_command", () => {
 		await exitMessage(recorder);
 		const log = findJob(withLeftover)?.logPath ?? "";
 
-		utimesSync(log, eightDaysAgo, eightDaysAgo);
+		ageFile(log, 2 * TWO_HOURS_MS);
 		idOf(text(await tool.execute("c2", startArgs("true"), undefined, undefined, ctx)));
 		await waitUntil(() => recorder.sentMessages.length === 2, "the second exit message", WAIT_MS);
 		assert.equal(existsSync(log), true, "a leftover may still write to it");
+		assert.equal(existsSync(big), false, "the prune ran and took the next oldest log");
 		await tool.execute("c3", { action: "stop", id: withLeftover }, undefined, undefined, ctx);
 	});
 
-	void it("the end of a job prunes the project's old job logs, never a running job's", async () => {
-		const { recorder, cwd, ctx, tool } = registeredTool();
-		const artifacts = getProjectArtifactsDir(cwd);
-		const oldLog = join(artifacts, "old-session", "background-command", "j-0000.log");
-		const eightDaysAgo = (Date.now() - 8 * 24 * 60 * 60 * 1000) / 1000;
-
-		mkdirSync(join(artifacts, "old-session", "background-command"), { recursive: true });
-		writeFileSync(oldLog, "old output\n");
-		utimesSync(oldLog, eightDaysAgo, eightDaysAgo);
+	void it("the end of a job prunes the oldest job logs past 256 MiB, never a running job's", async () => {
+		const { recorder, ctx, tool } = registeredTool();
+		const oldLog = bigOldLog(TWO_HOURS_MS);
 
 		const running = idOf(text(await tool.execute("c1", startArgs(LONG_COMMAND), undefined, undefined, ctx)));
 
 		const runningLog = findJob(running)?.logPath ?? "";
 
-		utimesSync(runningLog, eightDaysAgo, eightDaysAgo);
+		ageFile(runningLog, 2 * TWO_HOURS_MS);
 		idOf(text(await tool.execute("c2", startArgs("true"), undefined, undefined, ctx)));
 		await exitMessage(recorder);
 		assert.equal(existsSync(oldLog), false, "the old log of another session is gone");

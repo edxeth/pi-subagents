@@ -1,14 +1,14 @@
 import { chmodSync, linkSync, mkdirSync, openSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { ChildJob } from "../../session/child-state-sidecar.ts";
 import { openJobPage } from "../child-job-open.ts";
 import { closeJobLog, openJobLog, readLogBytes } from "../job-log-file.ts";
-import { childJobLogPlace, jobLogSession } from "../job-log-place.ts";
+import { getArtifactStorageRoot } from "../../artifact-storage.ts";
+import { jobLogTempRoot, shortSessionName } from "../job-log-folders.ts";
+import { childJobLogPlace } from "../job-log-place.ts";
 import { assert, createTestDir, describe, it, writeFileSync } from "../../../test/support/index.ts";
 import { childJobLogPath, writeChildJobLog } from "../../../test/support/observation-sessions.ts";
-
-const SESSION = "/tmp/sessions/2026-11-29T10-00-00-000Z_builder.jsonl";
 
 let sessions = 0;
 
@@ -43,11 +43,6 @@ function privateFile() {
 }
 
 void describe("a job log is read only from the observed child's own job-log folder (job review F1, F12)", () => {
-	void it("a child records its job logs under its session file's name, which its parent chose", () => {
-		assert.equal(jobLogSession({ PI_SUBAGENT_SESSION: SESSION }, "uuid-1"), "2026-11-29T10-00-00-000Z_builder");
-		assert.equal(jobLogSession({}, "uuid-1"), "uuid-1");
-	});
-
 	void it("refuses the same job id in another session's folder, unread (F1)", async () => {
 		const session = freshSession();
 		const foreign = writeChildJobLog("/tmp/sessions/other-session.jsonl", "j-3f2a", "OTHER_SESSION\n");
@@ -56,6 +51,30 @@ void describe("a job log is read only from the observed child's own job-log fold
 		assert.equal(result.kind, "error");
 		assert.match(text(result), /is not a job log path of this child/);
 		assert.doesNotMatch(text(result), /OTHER_SESSION\n/);
+	});
+
+	void it("reads a child's log in an ended top-level session's folder as removed when that session ended", async () => {
+		const session = freshSession();
+		const name = basename(session, ".jsonl");
+		const result = await open(session, join(jobLogTempRoot(), "0ld5e551", name, "j-3f2a.log"));
+
+		assert.equal(result.kind, "ok");
+		assert.match(
+			text(result),
+			/output: its log is gone: job logs live in the temp folder and are removed when their top-level session ends/,
+		);
+	});
+
+	void it("refuses the same layout outside the job log root, unread", async () => {
+		const session = freshSession();
+		const outside = join(createTestDir(), "01a22dc9", basename(session, ".jsonl"), "j-3f2a.log");
+
+		mkdirSync(dirname(outside), { recursive: true });
+		writeFileSync(outside, "OUTSIDE_SENTINEL\n");
+		const result = await open(session, outside);
+
+		assert.equal(result.kind, "error");
+		assert.doesNotMatch(text(result), /OUTSIDE_SENTINEL/);
 	});
 
 	void it("refuses a log of this child's own path read on behalf of another child (F1)", async () => {
@@ -107,7 +126,7 @@ void describe("a job log is read only from the observed child's own job-log fold
 		const path = writeChildJobLog(session, "j-3f2a", "x\n");
 
 		assert.equal((await open(session, path, "../j-3f2a")).kind, "error");
-		assert.equal((await open(session, `${dirname(path)}/../background-command/j-3f2a.log`)).kind, "error");
+		assert.equal((await open(session, `${dirname(path)}/../${basename(dirname(path))}/j-3f2a.log`)).kind, "error");
 	});
 
 	void it("a folder at the log's path is an unavailable log, not a throw (F12)", async () => {
@@ -208,6 +227,53 @@ void describe("a job log is read only from the observed child's own job-log fold
 
 		assert.equal(result.kind, "error");
 		assert.doesNotMatch(text(result), /OTHER_SESSION\n/);
+	});
+
+	void it("reads, without writing there, a log a child of the build before the temp folder kept in the artifact layout (round 3 F14)", async () => {
+		const session = freshSession();
+		const name = basename(session, ".jsonl");
+		const former = join(getArtifactStorageRoot(), "project", "artifacts", name, "background-command", "j-3f2a.log");
+
+		mkdirSync(dirname(former), { recursive: true });
+		writeFileSync(former, "FORMER_LAYOUT\n");
+
+		assert.match(text(await open(session, former)), /FORMER_LAYOUT/);
+	});
+
+	void it("refuses an artifact-layout path that is not the child's own former job log (round 3 F14)", async () => {
+		const session = freshSession();
+		const name = basename(session, ".jsonl");
+		const root = getArtifactStorageRoot();
+
+		const refused = [
+			join(root, "project", "artifacts", "other-child", "background-command", "j-3f2a.log"),
+			join(root, "project", "artifacts", name, "background-commands", "j-3f2a.log"),
+			join(root, "project", "notes", name, "background-command", "j-3f2a.log"),
+			join(root, "project", "artifacts", name, "background-command", "j-0001.log"),
+			join(root, "project", "artifacts", name, "x", "background-command", "j-3f2a.log"),
+		];
+
+		for (const path of refused) {
+			mkdirSync(dirname(path), { recursive: true });
+			writeFileSync(path, "NOT_THIS_CHILDS\n");
+			assert.equal(childJobLogPlace(session, job(path)).kind, "refused", path);
+		}
+	});
+
+	void it("reads a log a child that outlived its top-level folder keeps in a session folder of its own (round 3 F13)", async () => {
+		const sessionFile = join(createTestDir(), "2026-11-29T10-00-00-000Z_survivor.jsonl");
+		const id = "01a22dc9-0000-7000-8000-00000000beef";
+
+		writeFileSync(sessionFile, `${JSON.stringify({ type: "session", version: 3, id, cwd: "/work" })}\n`);
+		const own = join(jobLogTempRoot(), `${shortSessionName(id)}-5e1f0a`, "j-3f2a-0123456789abcdef.log");
+
+		mkdirSync(dirname(own), { recursive: true, mode: 0o700 });
+		writeFileSync(own, "OWN_FOLDER\n");
+
+		assert.match(text(await open(sessionFile, own)), /OWN_FOLDER/);
+		const foreign = join(jobLogTempRoot(), "9c1e0000-5e1f0a", "j-3f2a-0123456789abcdef.log");
+
+		assert.equal(childJobLogPlace(sessionFile, job(foreign)).kind, "refused");
 	});
 
 	void it("a named pipe at the log's path is refused without waiting for a writer (F12)", async () => {

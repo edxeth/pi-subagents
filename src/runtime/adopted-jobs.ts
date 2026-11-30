@@ -1,6 +1,15 @@
 import { closeSync, writeFileSync } from "node:fs";
 import { loadProcessTools, STOP_ESCALATION_MS } from "./background-job-group.ts";
-import { admitJob, type BackgroundJob, createLog, type JobEntry, noteJobOutput, notify } from "./background-jobs.ts";
+import {
+	admitJob,
+	type BackgroundJob,
+	createLog,
+	type JobEntry,
+	noteJobOutput,
+	notify,
+	startingHolder,
+} from "./background-jobs.ts";
+import { holderPathFor, releaseHolder } from "./job-log-holders.ts";
 
 const ABORT_GRACE_MS = STOP_ESCALATION_MS + 500;
 
@@ -26,7 +35,7 @@ export interface AdoptJobOptions {
 }
 
 export function adoptJob(options: AdoptJobOptions) {
-	const { id, logPath, fd } = createLog(options.logPathFor);
+	const { id, logPath, fd } = createLog(options.logPathFor, startingHolder(undefined, false));
 
 	closeSync(fd);
 
@@ -102,6 +111,7 @@ export function adoptJob(options: AdoptJobOptions) {
 
 			notify();
 			settleEnded(job);
+			releaseHolder(holderPathFor(logPath));
 		},
 		stop: (state) => entry.stop(state),
 	} satisfies AdoptedJob;

@@ -2,15 +2,8 @@ import type { AgentToolResult, ExtensionAPI, ExtensionToolContext } from "@earen
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { type Static, Type } from "typebox";
-import { getProjectArtifactsDir, resolveSessionArtifactPath } from "../artifact-storage.ts";
-import {
-	formatBinaryBytes,
-	JOB_LOG_FOLDER,
-	LOG_SIZE_LIMIT_BYTES,
-	LOG_TAIL_BYTES,
-	readLogTail,
-} from "../runtime/background-job-log.ts";
-import { protectedJobLogs, pruneJobLogs } from "../runtime/background-job-log-retention.ts";
+import { formatBinaryBytes, LOG_SIZE_LIMIT_BYTES, LOG_TAIL_BYTES, readLogTail } from "../runtime/background-job-log.ts";
+import { pruneAllJobLogs } from "../runtime/background-job-log-retention.ts";
 import { jobRecordsDir, removeJobRecord, writeJobRecord } from "../runtime/background-job-records.ts";
 import {
 	type BackgroundJob,
@@ -27,7 +20,12 @@ import {
 } from "../runtime/background-jobs.ts";
 import { formatElapsed } from "../runtime/elapsed-format.ts";
 import { installJobWidget } from "../runtime/job-widget.ts";
-import { jobLogSession } from "../runtime/job-log-place.ts";
+import {
+	GONE_LOG_REASON,
+	jobLogFileName,
+	jobLogFolderForJobs,
+	startInJobLogFolder,
+} from "../runtime/job-log-folders.ts";
 import { parentMessageSink } from "../runtime/parent-delivery.ts";
 import { readProcessStart } from "../runtime/process-group-liveness.ts";
 import { checkedTitle } from "./job-title.ts";
@@ -241,6 +239,8 @@ function cutText(job: BackgroundJob) {
 }
 
 function logExcerpt(job: BackgroundJob, tail: ReturnType<typeof readLogTail>, pathWhenMore: boolean) {
+	if (tail.gone) return `Its log ${job.logPath} is gone: ${GONE_LOG_REASON}.`;
+
 	if (tail.lines.length === 0 && tail.more) {
 		const where = pathWhenMore ? job.logPath : "the log";
 
@@ -261,10 +261,7 @@ function logExcerpt(job: BackgroundJob, tail: ReturnType<typeof readLogTail>, pa
 
 function pruneAtJobEnd(job: BackgroundJob) {
 	try {
-		const keep = protectedJobLogs(job.cwd);
-
-		keep.add(job.logPath);
-		pruneJobLogs(getProjectArtifactsDir(job.cwd), Date.now(), { keep });
+		pruneAllJobLogs(Date.now(), [job.logPath]);
 
 		return undefined;
 	} catch (error) {
@@ -296,7 +293,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 		if (job.stoppedBySessionEnd) return;
 
 		const pruneError = pruneAtJobEnd(job);
-		const prune = pruneError === undefined ? "" : ` The prune of the project's old job logs failed: ${pruneError}.`;
+		const prune = pruneError === undefined ? "" : ` The prune of old job logs failed: ${pruneError}.`;
 		const tail = readLogTail(job.logPath, DEFAULT_TAIL_LINES);
 		const timeoutSeconds = timeouts.get(job.id);
 
@@ -337,41 +334,44 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 		ctx: ExtensionToolContext,
 	) {
 		const sessionId = ctx.sessionManager.getSessionId();
-		const logSession = jobLogSession(process.env, sessionId);
 		const { cwd } = ctx;
 		const recordsDir = jobRecordsDir(cwd);
+		const logFolder = jobLogFolderForJobs(sessionId, recordsDir);
 		const spawned: SpawnedJob = {};
 
 		const startOwnJob = (command: string) => {
-			spawned.job = startJob({
-				title: request.title,
-				command,
-				cwd,
-				timeoutMs: request.timeout === undefined ? undefined : request.timeout * MS_PER_SECOND,
-				logPathFor: (id) => resolveSessionArtifactPath(cwd, logSession, join(JOB_LOG_FOLDER, `${id}.log`)),
-				onEnd: report,
-				onOperatorCleanup: reportCleanup,
-				records: {
-					write: (started) => {
-						if (started.pid === undefined) throw new Error("the job has no process");
+			spawned.job = startInJobLogFolder(logFolder, sessionId, recordsDir, (folder) =>
+				startJob({
+					title: request.title,
+					command,
+					cwd,
+					timeoutMs: request.timeout === undefined ? undefined : request.timeout * MS_PER_SECOND,
+					logPathFor: (id) => join(folder, jobLogFileName(id)),
+					onEnd: report,
+					onOperatorCleanup: reportCleanup,
+					recordsDir,
+					records: {
+						write: (started) => {
+							if (started.pid === undefined) throw new Error("the job has no process");
 
-						if ("error" in owner) throw new Error(owner.error);
-						mkdirSync(recordsDir, { recursive: true });
+							if ("error" in owner) throw new Error(owner.error);
+							mkdirSync(recordsDir, { recursive: true });
 
-						return writeJobRecord(recordsDir, {
-							version: 1,
-							sessionId,
-							jobId: started.id,
-							command: started.command,
-							cwd,
-							logPath: started.logPath,
-							job: { pid: started.pid, startedAt: started.startedAt },
-							owner,
-						});
+							return writeJobRecord(recordsDir, {
+								version: 1,
+								sessionId,
+								jobId: started.id,
+								command: started.command,
+								cwd,
+								logPath: started.logPath,
+								job: { pid: started.pid, startedAt: started.startedAt },
+								owner,
+							});
+						},
+						remove: removeJobRecord,
 					},
-					remove: removeJobRecord,
-				},
-			});
+				}),
+			);
 
 			return startedText(spawned.job);
 		};
@@ -417,16 +417,24 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 			throw new Error("Not started: the call was stopped before the job started.");
 		}
 
-		const job =
-			own ??
-			startThroughReplacedBash(ctx, {
-				title,
-				command: params.command,
-				timeoutSeconds: params.timeout,
-				logPathFor: (id) =>
-					resolveSessionArtifactPath(ctx.cwd, jobLogSession(process.env, sessionId), join(JOB_LOG_FOLDER, `${id}.log`)),
-				onEnd: report,
-			});
+		const { command } = params;
+
+		const startReplaced = () => {
+			const recordsDir = jobRecordsDir(ctx.cwd);
+			const logFolder = jobLogFolderForJobs(sessionId, recordsDir);
+
+			return startInJobLogFolder(logFolder, sessionId, recordsDir, (folder) =>
+				startThroughReplacedBash(ctx, {
+					title,
+					command,
+					timeoutSeconds: params.timeout,
+					logPathFor: (id) => join(folder, jobLogFileName(id)),
+					onEnd: report,
+				}),
+			);
+		};
+
+		const job = own ?? startReplaced();
 
 		if (params.timeout !== undefined) timeouts.set(job.id, params.timeout);
 

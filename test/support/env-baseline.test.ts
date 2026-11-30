@@ -36,7 +36,7 @@ void describe("test environment baseline", () => {
 		});
 
 		assert.equal(result.status, 0, result.stderr);
-		assert.equal(probeLine(result.stdout, "keys="), "PI_ARTIFACT_PROJECT_ROOT");
+		assert.equal(probeLine(result.stdout, "keys="), "PI_ARTIFACT_PROJECT_ROOT,PI_JOB_LOG_TEMP_ROOT");
 		const artifactRoot = probeLine(result.stdout, "root=");
 		assert.ok(
 			artifactRoot.startsWith(join(tmpdir(), "pi-subagents-test-artifacts-")),

@@ -9,6 +9,7 @@ import { buildResumeSpawnEnv } from "../spawn/policy.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
 import { openParentInbox } from "./parent-inbox.ts";
 import { openTreeDirectory } from "./tree-identity.ts";
+import { launchJobLogEnv } from "./job-log-folders.ts";
 import { PI_SUBAGENT_TREE_DIR } from "./tree-membership.ts";
 import { messageRuleEnv, parentIdentityEnv } from "./message-rules.ts";
 import { PI_SUBAGENT_REPLY_DEADLINE } from "./reply-deadline.ts";
@@ -76,6 +77,7 @@ export function buildResumeEnvVars(input: ResumeEnvInput) {
 	});
 	envVars.PI_SUBAGENT_PARENT_INBOX = openParentInbox(input.parentSessionFile);
 	envVars[PI_SUBAGENT_TREE_DIR] = openTreeDirectory();
+	Object.assign(envVars, launchJobLogEnv());
 	Object.assign(envVars, messageRuleEnv(input.launchMetadata));
 	envVars[PI_SUBAGENT_REPLY_DEADLINE] = input.launchMetadata?.replyDeadline
 		? String(input.launchMetadata.replyDeadline)

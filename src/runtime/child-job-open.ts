@@ -18,6 +18,7 @@ import {
 	plainRow,
 	renderLog,
 } from "./job-log-pages.ts";
+import { GONE_LOG_REASON } from "./job-log-folders.ts";
 import { childJobLogPlace, JOB_ID } from "./job-log-place.ts";
 import { searchLogRows } from "./job-log-search.ts";
 import { type PrefacePosition, prefaceRows, searchCommand } from "./job-preface.ts";
@@ -39,7 +40,7 @@ function logCutText(job: ChildJob) {
 
 function outputLabel(job: ChildJob, opened: JobLogOpen) {
 	if (opened.kind === "gone") {
-		return "output: its log is gone (job logs are pruned after 7 days, or when a project's logs pass 256 MiB)";
+		return `output: its log is gone: ${GONE_LOG_REASON}`;
 	}
 
 	if (opened.kind === "unavailable") return `output: log unavailable: ${opened.reason}`;
@@ -100,7 +101,8 @@ function searchForm(who: string, job: ChildJob) {
 }
 
 function tailOutput(job: ChildJob, opened: JobLogOpen, who: string) {
-	if (opened.kind === "gone") return { lines: [], more: "its log is gone" } satisfies DisplayOutput;
+	if (opened.kind === "gone")
+		return { lines: [], more: "its log is gone: removed when its session ended" } satisfies DisplayOutput;
 
 	if (opened.kind === "unavailable")
 		return { lines: [], more: `log unavailable: ${opened.reason}` } satisfies DisplayOutput;

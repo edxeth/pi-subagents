@@ -33,6 +33,7 @@ import {
 import { SPAWNING_TOOL_NAMES } from "../tools/tool-names.ts";
 import type { RunningSubagent } from "../types.ts";
 import { messageRuleEnv, parentIdentityEnv } from "./message-rules.ts";
+import { launchJobLogEnv } from "./job-log-folders.ts";
 import { PI_SUBAGENT_TREE_DIR } from "./tree-membership.ts";
 import { setWorktreeState } from "./worktree-record-writes.ts";
 import { clearStoppedGeneration } from "./worktree-stop-proof.ts";
@@ -156,6 +157,7 @@ function applyWrapUpIdentityEnv(env: Record<string, string>, running: RunningSub
 	env.PI_ARTIFACT_PROJECT_ROOT = getArtifactStorageRoot();
 	env.PI_SUBAGENT_PARENT_INBOX = running.parentInbox ?? "";
 	env[PI_SUBAGENT_TREE_DIR] = running.treeDirectory ?? "";
+	Object.assign(env, launchJobLogEnv());
 	Object.assign(env, parentIdentityEnv());
 }
 

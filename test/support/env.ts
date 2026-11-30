@@ -13,8 +13,13 @@ const artifactRoot = mkdtempSync(join(tmpdir(), "pi-subagents-test-artifacts-"))
 
 process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
 
+const jobLogRoot = mkdtempSync(join(tmpdir(), "pi-subagents-test-job-logs-"));
+
+process.env.PI_JOB_LOG_TEMP_ROOT = jobLogRoot;
+
 process.on("exit", () => {
 	rmSync(artifactRoot, { recursive: true, force: true });
+	rmSync(jobLogRoot, { recursive: true, force: true });
 });
 
 const TRACKED_ENV_KEYS = [
@@ -38,6 +43,7 @@ const TRACKED_ENV_KEYS = [
 	"HC_TERMINAL_ID",
 	"PATH",
 	"PI_ARTIFACT_PROJECT_ROOT",
+	"PI_JOB_LOG_TEMP_ROOT",
 	"PI_CODING_AGENT_DIR",
 	"PI_ORCHESTRATOR_MODE",
 	"PI_PACKAGE_DIR",
@@ -91,6 +97,8 @@ const ISOLATED_SUBAGENT_ENV_KEYS = [
 	"PI_SUBAGENT_PARENT_SESSION",
 	"PI_SUBAGENT_NAME",
 	"PI_SUBAGENT_SESSION",
+	"PI_SUBAGENT_JOB_LOG_DIR",
+	"PI_SUBAGENT_JOB_LOG_ERROR",
 	"PI_SUBAGENT_SURFACE",
 	"PI_SUBAGENT_WORKTREE",
 	"PI_SUBAGENT_WORKTREE_DIR",
@@ -118,6 +126,7 @@ function restoreTrackedEnv() {
 beforeEach(() => {
 	clearIsolatedSubagentEnv();
 	process.env.PI_ARTIFACT_PROJECT_ROOT ??= artifactRoot;
+	process.env.PI_JOB_LOG_TEMP_ROOT ??= jobLogRoot;
 });
 
 afterEach(() => {

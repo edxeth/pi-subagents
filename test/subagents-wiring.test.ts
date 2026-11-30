@@ -13,6 +13,7 @@ import {
 } from "../src/runtime/state.ts";
 import { getArtifactProjectName } from "../src/artifact-storage.ts";
 import { jobRecordsDir, writeJobRecord } from "../src/runtime/background-job-records.ts";
+import { launchJobLogEnv } from "../src/runtime/job-log-folders.ts";
 import { readVerifiedRunDeliveryReceipt, verifiedRunFilePaths, writeVerifiedRunManifest } from "../src/vf/run/types.ts";
 import {
 	afterEach,
@@ -411,6 +412,26 @@ void describe("subagents extension wiring", () => {
 			assert.equal(header.parentSession, "/parent/original.jsonl");
 
 			await host.shutdownSession(ctx);
+		});
+
+		void it("removes the session's job log folder when the session ends, never on /reload", async () => {
+			const dir = createTestDir();
+			const host = makeHostWithAgent(dir, "name: worker\ndescription: Works");
+			const ctx = makeCtx(dir);
+
+			process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+			const folder = launchJobLogEnv().PI_SUBAGENT_JOB_LOG_DIR;
+
+			const log = join(folder, "j-0001.log");
+
+			writeFileSync(log, "kept across the reload\n");
+			await host.shutdownSession(ctx, "reload");
+			assert.ok(existsSync(log), "a /reload keeps the session's job logs");
+			await host.emitAndCollect({ type: "session_start", reason: "reload" }, ctx);
+			assert.equal(launchJobLogEnv().PI_SUBAGENT_JOB_LOG_DIR, folder, "the reloaded session keeps its folder");
+			await host.shutdownSession(ctx, "quit");
+			assert.equal(existsSync(folder), false, "the ended session's folder is gone");
 		});
 
 		void it("defers the parent-exit teardown while a coordinator-only turn stop is active", async () => {

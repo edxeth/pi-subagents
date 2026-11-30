@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, mkdirSync } from "node:fs";
+import { closeSync, existsSync } from "node:fs";
 import { dirname } from "node:path";
 import {
 	groupExists,
@@ -15,6 +15,14 @@ import {
 	stopGroup,
 } from "./background-job-group.ts";
 import { LOG_SIZE_LIMIT_BYTES, openNewLog, watchLogSize } from "./background-job-log.ts";
+import {
+	holderPathFor,
+	type JobLogHolder,
+	ownBirth,
+	publishHolder,
+	releaseHolder,
+	replaceHolder,
+} from "./job-log-holders.ts";
 
 export {
 	type Leftovers,
@@ -68,6 +76,7 @@ export interface StartJobOptions {
 	onEnd: (job: BackgroundJob) => void;
 	onOperatorCleanup?: (job: BackgroundJob, cleanup: OperatorCleanup) => void;
 	records?: JobRecordStore;
+	recordsDir?: string;
 	logSizeLimitBytes?: number;
 	processTools?: ProcessToolsLoader;
 	armTimeLimit?: TimeLimitArmer;
@@ -141,21 +150,38 @@ export function subscribeJobOutput(listener: () => void) {
 	};
 }
 
+export function startingHolder(recordsDir?: string, groupPending = true) {
+	const holder: JobLogHolder = { version: 1, starter: ownBirth() };
+
+	if (groupPending) holder.groupPending = true;
+
+	if (recordsDir !== undefined) holder.recordsDir = recordsDir;
+
+	return holder;
+}
+
 interface CreatedLog {
 	id: string;
 	logPath: string;
 	fd: number;
 }
 
-export function createLog(logPathFor: (id: string) => string) {
+// WARNING: the holder comes first, in a folder that must exist: no log without a holder, no job in a claimed folder.
+export function createLog(logPathFor: (id: string) => string, holder: JobLogHolder = startingHolder()) {
 	for (let draw = 0; draw < ID_DRAWS; draw++) {
 		const id = `j-${randomBytes(ID_BYTES).toString("hex")}`;
 
 		if (registry.entries.has(id)) continue;
 		const logPath = logPathFor(id);
 
-		mkdirSync(dirname(logPath), { recursive: true });
-		const fd = openNewLog(logPath);
+		if (!publishHolder(holderPathFor(logPath), holder)) continue;
+		let fd: number | undefined;
+
+		try {
+			fd = openNewLog(logPath);
+		} finally {
+			if (fd === undefined) releaseHolder(holderPathFor(logPath));
+		}
 
 		if (fd !== undefined) return { id, logPath, fd } satisfies CreatedLog;
 	}
@@ -173,7 +199,7 @@ export function reopenJobAdmission() {
 
 export function startJob(options: StartJobOptions) {
 	if (registry.admissionClosed) throw new Error("Not started: this session is ending and stops its background jobs.");
-	const { id, logPath, fd } = createLog(options.logPathFor);
+	const { id, logPath, fd } = createLog(options.logPathFor, startingHolder(options.recordsDir));
 
 	const job: BackgroundJob = {
 		id,
@@ -197,11 +223,27 @@ export function startJob(options: StartJobOptions) {
 			stdio: ["ignore", fd, fd],
 			env: process.env,
 		});
+	} catch (error) {
+		releaseHolder(holderPathFor(logPath));
+
+		throw error;
 	} finally {
 		closeSync(fd);
 	}
 
 	job.pid = child.pid;
+
+	if (child.pid !== undefined) {
+		try {
+			replaceHolder(holderPathFor(logPath), {
+				...startingHolder(options.recordsDir, false),
+				group: { pid: child.pid, startedAt: job.startedAt },
+			});
+		} catch (error) {
+			job.recordError = `the log's holder could not name the job, so its log is kept until removed by hand: ${error instanceof Error ? error.message : String(error)}`;
+		}
+	}
+
 	let settle!: (job: BackgroundJob) => void;
 
 	const ended = new Promise<BackgroundJob>((resolve) => {
@@ -222,6 +264,8 @@ export function startJob(options: StartJobOptions) {
 		processTools: options.processTools ?? loadProcessTools,
 		honorsOperatorStop: true,
 		forgetRecord: () => {
+			releaseHolder(holderPathFor(logPath));
+
 			if (recordPath === undefined) return;
 			const path = recordPath;
 

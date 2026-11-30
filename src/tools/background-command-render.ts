@@ -5,6 +5,7 @@ import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { formatBinaryBytes, LOG_TAIL_BYTES } from "../runtime/background-job-log.ts";
 import { formatElapsed } from "../runtime/elapsed-format.ts";
+import { jobLogDisplayPath } from "../runtime/job-log-folders.ts";
 import {
 	type BackgroundDisplay,
 	BackgroundDisplaySchema,
@@ -235,7 +236,7 @@ function chunked(text: string, width: number, hang: number) {
 export function logPathLines(logPath: string, more: boolean, paint: Paint, width: number) {
 	if (!paint.expanded) return [];
 	const { theme } = paint;
-	const parts = chunked(`${LOG_LABEL}${inlineText(tildePath(logPath))}`, width, LOG_LABEL.length);
+	const parts = chunked(`${LOG_LABEL}${inlineText(tildePath(jobLogDisplayPath(logPath)))}`, width, LOG_LABEL.length);
 	const rows = parts.map((part) => theme.fg("dim", part));
 	const last = parts.at(-1) ?? "";
 	const remark = " · has earlier lines";

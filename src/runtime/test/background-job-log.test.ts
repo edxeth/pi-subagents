@@ -119,7 +119,7 @@ void describe("background job log", () => {
 		assert.deepEqual(readLogTail(path, 10), { lines: ["one", "two", "three"], more: false });
 		writeFileSync(path, "");
 		assert.deepEqual(readLogTail(path, 2), { lines: [], more: false });
-		assert.deepEqual(readLogTail(join(dir, "missing.log"), 2), { lines: [], more: false });
+		assert.deepEqual(readLogTail(join(dir, "missing.log"), 2), { lines: [], more: false, gone: true });
 		writeFileSync(path, `${"x".repeat(70 * 1024)}\nlast\n`);
 		assert.deepEqual(readLogTail(path, 5), { lines: ["last"], more: true });
 	});

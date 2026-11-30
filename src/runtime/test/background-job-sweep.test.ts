@@ -1,24 +1,20 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { getProjectArtifactsDir } from "../../src/artifact-storage.ts";
-import { scheduleLeftoverJobSweep } from "../../src/runtime/background-job-leftover-sweep.ts";
-import {
-	type JobRecord,
-	jobRecordsDir,
-	readJobRecords,
-	writeJobRecord,
-} from "../../src/runtime/background-job-records.ts";
-import { startJob, stopAllJobs } from "../../src/runtime/background-jobs.ts";
-import { readProcessStart, readProcessTableWithPs } from "../../src/runtime/process-group-liveness.ts";
+import { scheduleLeftoverJobSweep } from "../background-job-leftover-sweep.ts";
+import { type JobRecord, jobRecordsDir, readJobRecords, writeJobRecord } from "../background-job-records.ts";
+import { startJob, stopAllJobs } from "../background-jobs.ts";
+import { createSessionFolder, jobLogTempRoot } from "../job-log-folders.ts";
+import { holderPathFor } from "../job-log-holders.ts";
+import { readProcessStart, readProcessTableWithPs } from "../process-group-liveness.ts";
 import {
 	formatJobSweepNotice,
 	isEmptyJobSweepNotice,
 	type JobSweepNotice,
 	sweepLeftoverJobs,
-} from "../../src/runtime/background-job-sweep.ts";
-import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../support/index.ts";
-import { extensionContext } from "../support/extension-context.ts";
+} from "../background-job-sweep.ts";
+import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../../../test/support/index.ts";
+import { extensionContext } from "../../../test/support/extension-context.ts";
 
 const WAIT_MS = 5000;
 
@@ -87,6 +83,8 @@ function project() {
 	const cwd = createTestDir();
 
 	process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifact-root");
+	process.env.PI_JOB_LOG_TEMP_ROOT = join(cwd, "job-logs");
+	mkdirSync(process.env.PI_JOB_LOG_TEMP_ROOT, { mode: 0o700 });
 
 	return cwd;
 }
@@ -109,6 +107,10 @@ function recordOf(cwd: string, overrides: Partial<JobRecord>) {
 	return { path, record };
 }
 
+function hold(logPath: string, jobGroup: Birth, starter: Birth = { pid: 1, startedAt: 0 }) {
+	writeFileSync(holderPathFor(logPath), JSON.stringify({ version: 1, starter, group: jobGroup }));
+}
+
 function emptyExceptLogs(notice: JobSweepNotice) {
 	return notice.stopped.length === 0 && notice.ended.length === 0 && notice.kept.length === 0;
 }
@@ -122,7 +124,7 @@ void describe("background job sweep", () => {
 	void it("stops the job of a session whose process was killed, and removes its record", async () => {
 		const cwd = project();
 		const recordsDir = jobRecordsDir(cwd);
-		const fixture = join(import.meta.dirname, "..", "support", "background-jobs-crashed-parent.ts");
+		const fixture = join(import.meta.dirname, "..", "..", "..", "test", "support", "background-jobs-crashed-parent.ts");
 		const parent = spawn(process.execPath, [fixture, recordsDir, cwd], { stdio: ["ignore", "pipe", "pipe"] });
 		let output = "";
 
@@ -316,6 +318,33 @@ void describe("background job sweep", () => {
 		assert.equal(existsSync(path), true);
 	});
 
+	void it("stops another project's crashed leftover job, then removes that session's job log folder", async () => {
+		const other = project();
+		const cwd = createTestDir();
+		const owner = await goneBirth();
+		const job = group("sleep 30");
+
+		const folder = createSessionFolder(jobLogTempRoot(), "01a22dc9", {
+			version: 1,
+			starter: owner,
+			recordsDir: jobRecordsDir(other),
+		});
+
+		const logPath = join(folder, "j-0001.log");
+
+		writeFileSync(logPath, "out\n");
+		hold(logPath, job.birth, owner);
+		const { path } = recordOf(other, { job: job.birth, owner, logPath });
+		const notice = await sweepLeftoverJobs({ cwd });
+
+		assert.deepEqual(
+			notice.stopped.map((item) => [item.jobId, item.seenStopped]),
+			[["j-0001", true]],
+		);
+		assert.equal(existsSync(path), false, "the other project's record is handled");
+		assert.equal(existsSync(folder), false, "the folder goes once its job is proven stopped");
+	});
+
 	void it("keeps a record it cannot read, with the reason", async () => {
 		const cwd = project();
 		const path = join(jobRecordsDir(cwd), "s-j-0000.json");
@@ -332,40 +361,41 @@ void describe("background job sweep", () => {
 		);
 	});
 
-	void it("prunes the project's old job logs, keeping the log of every job that stays recorded", async () => {
+	void it("prunes the oldest job logs until all of them fit in 256 MiB, keeping every log that a holder guards", async () => {
 		const cwd = project();
-		const artifacts = getProjectArtifactsDir(cwd);
-		const eightDaysAgo = (Date.now() - 8 * DAY_MS) / 1000;
+		const artifacts = jobLogTempRoot();
 
-		const logs = ["recorded", "stale"].map((name) => {
-			const dir = join(artifacts, name, "background-command");
+		const logs = ["recorded", "stale"].map((name, index) => {
+			const dir = join(artifacts, name);
+			const hoursAgo = (Date.now() - (2 - index) * 60 * 60 * 1000) / 1000;
 
 			mkdirSync(dir, { recursive: true });
 			const path = join(dir, "j-0001.log");
 
-			writeFileSync(path, "old\n");
-			utimesSync(path, eightDaysAgo, eightDaysAgo);
+			writeFileSync(path, "");
+			truncateSync(path, 200 * 1024 * 1024);
+			utimesSync(path, hoursAgo, hoursAgo);
 
 			return path;
 		});
 
-		const owner = group("sleep 30");
-		const job = group("sleep 30");
-
-		recordOf(cwd, { job: job.birth, owner: owner.birth, logPath: logs[0] });
+		hold(logs[0], group("sleep 30").birth);
 		const notice = await sweepLeftoverJobs({ cwd });
 
 		assert.deepEqual(notice.prunedLogs, [logs[1]]);
-		assert.equal(existsSync(logs[0]), true, "a recorded job's log stays");
-		assert.equal(formatJobSweepNotice(notice), "Removed 1 old background job log of this project.");
+		assert.equal(existsSync(logs[0]), true, "a held log stays");
+		assert.equal(
+			formatJobSweepNotice(notice),
+			"Removed 1 old background job log: all job logs together are kept under 256 MiB.",
+		);
 		assert.equal(isEmptyJobSweepNotice(notice), false);
-		assert.equal(isEmptyJobSweepNotice({ stopped: [], ended: [], kept: [], prunedLogs: [] }), true);
+		assert.equal(isEmptyJobSweepNotice({ stopped: [], ended: [], kept: [], keptLogFolders: [], prunedLogs: [] }), true);
 	});
 
 	void it("leaves the job of a session whose process was started by a wrapper that exec'd it late", async () => {
 		const cwd = project();
 		const recordsDir = jobRecordsDir(cwd);
-		const fixture = join(import.meta.dirname, "..", "support", "background-jobs-crashed-parent.ts");
+		const fixture = join(import.meta.dirname, "..", "..", "..", "test", "support", "background-jobs-crashed-parent.ts");
 
 		const parent = spawn(
 			"/bin/bash",
@@ -398,12 +428,12 @@ void describe("background job sweep", () => {
 	void it("protects the log of a job admitted while the sweep was reading the process table", async () => {
 		const cwd = project();
 		const recordsDir = jobRecordsDir(cwd);
-		const artifacts = getProjectArtifactsDir(cwd);
+		const artifacts = jobLogTempRoot();
 		const owner = group("sleep 30");
 		const twoDaysAgo = (Date.now() - 2 * DAY_MS) / 1000;
 
 		const fillers = [1, 2, 3, 4].map((index) => {
-			const dir = join(artifacts, `filler-${index}`, "background-command");
+			const dir = join(artifacts, `filler-${index}`);
 
 			mkdirSync(dir, { recursive: true });
 			const path = join(dir, "j-0001.log");
@@ -411,10 +441,13 @@ void describe("background job sweep", () => {
 			writeFileSync(path, "");
 			truncateSync(path, 65 * 1024 * 1024);
 			utimesSync(path, twoDaysAgo, twoDaysAgo);
+			const job = group("sleep 30").birth;
+
+			hold(path, job);
 			recordOf(cwd, {
 				jobId: `j-000${index}`,
 				sessionId: `filler-${index}`,
-				job: group("sleep 30").birth,
+				job,
 				owner: owner.birth,
 				logPath: path,
 			});
@@ -430,10 +463,12 @@ void describe("background job sweep", () => {
 			readProcessTable: async (args) => {
 				const dir = createTestDir();
 
+				mkdirSync(join(artifacts, "this-session"), { recursive: true });
+
 				const job = startJob({
 					command: "sleep 30",
 					cwd: dir,
-					logPathFor: (id) => join(artifacts, "this-session", "background-command", `${id}.log`),
+					logPathFor: (id) => join(artifacts, "this-session", `${id}.log`),
 					onEnd: () => {},
 					records: {
 						write: (started) =>

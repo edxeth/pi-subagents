@@ -39,6 +39,9 @@ import { registerSubagentStatusTool } from "./tools/subagent-status-tool.ts";
 import { registerBackgroundCommandTool } from "./tools/background-command.ts";
 import { registerBackgroundExitRenderer } from "./tools/background-exit-render.ts";
 import { stopBackgroundJobsAtSessionEnd } from "./runtime/background-jobs-session-end.ts";
+import { removeSessionJobLogsAtEnd } from "./runtime/background-job-log-retention.ts";
+import { jobRecordsDir } from "./runtime/background-job-records.ts";
+import { noteJobLogSession } from "./runtime/job-log-folders.ts";
 import { confirmDeliveryInTranscript } from "./runtime/transcript-delivery.ts";
 import {
 	getLaunchedSubagentResult,
@@ -315,6 +318,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 
 	pi.on("session_start", (event, ctx) => {
 		initializeSpawnWidthForSession();
+		noteJobLogSession(ctx.sessionManager.getSessionId(), jobRecordsDir(ctx.cwd));
 		void workReporting.start(ctx);
 		latestContext = ctx;
 		resetSubagentBatchStopRequest();
@@ -423,6 +427,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 		resetSubagentBatchStopRequest();
 		wakeDurableTurn();
 		await Promise.all([shutdownSubagentsForParentExit(), stopBackgroundJobsAtSessionEnd()]);
+		await removeSessionJobLogsAtEnd(warn);
 
 		if (ctx.hasUI) {
 			ctx.ui.setWidget("subagent-status", undefined);

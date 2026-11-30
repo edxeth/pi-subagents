@@ -1,14 +1,16 @@
 import { once } from "node:events";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { launchBackgroundSubagentWithRuntime } from "../../src/launch/background.ts";
 import { getBaseSubagentEnvVars } from "../../src/launch/prep.ts";
 import { getSkillVisibilitySpec } from "../../src/launch/skill-visibility.ts";
+import { forgetSessionJobLogFolder, jobLogTempRoot, noteJobLogSession } from "../../src/runtime/job-log-folders.ts";
 import { buildResumeEnvVars } from "../../src/runtime/resume-env.ts";
 import { restartSubagentForTimeoutWrapUp } from "../../src/runtime/timeout-wrap-up.ts";
 import { buildResumeSpawnEnv } from "../../src/spawn/policy.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import {
+	afterEach,
 	assert,
 	createTestDir,
 	describe,
@@ -68,7 +70,10 @@ const PARENT_MESSAGING_KEYS = [
 	"PI_SUBAGENT_MESSAGE_FROM",
 ] as const;
 
-async function wrapUpParentMessagingEnv(running: Partial<RunningSubagent>) {
+async function wrapUpParentMessagingEnv(
+	running: Partial<RunningSubagent>,
+	capturedKeys: readonly string[] = PARENT_MESSAGING_KEYS,
+) {
 	const dir = createTestDir();
 	const captured = join(dir, "parent-messaging-env.json");
 	const savedCommand = process.env.PI_SUBAGENT_PI_COMMAND;
@@ -77,7 +82,7 @@ async function wrapUpParentMessagingEnv(running: Partial<RunningSubagent>) {
 		dir,
 		"capture-pi.cjs",
 		`#!/usr/bin/env node
-const keys = ${JSON.stringify(PARENT_MESSAGING_KEYS)};
+const keys = ${JSON.stringify(capturedKeys)};
 require("node:fs").writeFileSync(${JSON.stringify(captured)}, JSON.stringify(Object.fromEntries(keys.map((key) => [key, process.env[key] ?? "<unset>"]))));
 process.stdin.resume();
 process.stdin.on("end", () => {});
@@ -241,5 +246,30 @@ void describe("the parent's inbox in a child's environment (ADR 0006, Parent inb
 			PI_SUBAGENT_MESSAGE_TO: DEFAULT_RULE,
 			PI_SUBAGENT_MESSAGE_FROM: DEFAULT_RULE,
 		});
+	});
+});
+
+void describe("the top-level session's job log folder in a child's environment", () => {
+	afterEach(() => {
+		forgetSessionJobLogFolder();
+	});
+
+	void it("passes the top-level session's folder at every launch, resume and wrap-up, and a child passes it on", async () => {
+		noteJobLogSession("01a22dc9-0000-7000-8000-00000000000a", join(createTestDir(), "background-jobs"));
+		const top = launchEnv("/s/parent.jsonl", "standalone").PI_SUBAGENT_JOB_LOG_DIR;
+
+		assert.equal(dirname(top), jobLogTempRoot());
+		assert.ok(existsSync(top), top);
+		assert.equal(resumeEnv("/s/parent.jsonl").PI_SUBAGENT_JOB_LOG_DIR, top);
+		assert.equal((await wrapUpParentMessagingEnv({}, ["PI_SUBAGENT_JOB_LOG_DIR"])).PI_SUBAGENT_JOB_LOG_DIR, top);
+
+		forgetSessionJobLogFolder();
+		process.env.PI_SUBAGENT_JOB_LOG_DIR = top;
+
+		try {
+			assert.equal(launchEnv("/s/mid.jsonl", "standalone").PI_SUBAGENT_JOB_LOG_DIR, top, "a grandchild's too");
+		} finally {
+			delete process.env.PI_SUBAGENT_JOB_LOG_DIR;
+		}
 	});
 });

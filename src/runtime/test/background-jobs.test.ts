@@ -1,5 +1,5 @@
 import { execFile, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { LOG_CUT_MARKER_PREFIX, LOG_SIZE_POLL_MS } from "../background-job-log.ts";
@@ -58,6 +58,8 @@ interface StartedOptions {
 function started(command: string, options: StartedOptions = {}) {
 	const dir = options.dir ?? createTestDir();
 	let end!: (job: BackgroundJob) => void;
+
+	mkdirSync(join(dir, "logs"), { recursive: true });
 
 	const ended = new Promise<BackgroundJob>((resolve) => {
 		end = resolve;

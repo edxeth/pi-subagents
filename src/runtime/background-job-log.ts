@@ -3,8 +3,6 @@ import { charStartAtOrAfter, unfinishedTail } from "./job-log-text.ts";
 
 export const LOG_SIZE_LIMIT_BYTES = 64 * 1024 * 1024;
 
-export const JOB_LOG_FOLDER = "background-command";
-
 export const LOG_SIZE_POLL_MS = 100;
 
 export const LOG_TAIL_BYTES = 64 * 1024;
@@ -133,10 +131,11 @@ export function boundedTail(end: Buffer, earlierDropped: boolean, bytes: number,
 interface LogTail {
 	lines: string[];
 	more: boolean;
+	gone?: true;
 }
 
 export function readLogTail(logPath: string, lines: number) {
-	if (!existsSync(logPath)) return { lines: [], more: false } satisfies LogTail;
+	if (!existsSync(logPath)) return { lines: [], more: false, gone: true } satisfies LogTail;
 	const size = statSync(logPath).size;
 	const start = Math.max(0, size - LOG_TAIL_BYTES);
 	const buffer = Buffer.alloc(size - start);

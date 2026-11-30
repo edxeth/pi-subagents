@@ -349,6 +349,8 @@ void describe("live script model contract", () => {
 			"PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE",
 			"PI_SUBAGENT_PARENT_SESSION",
 			"PI_SUBAGENT_SESSION",
+			"PI_SUBAGENT_JOB_LOG_DIR",
+			"PI_SUBAGENT_JOB_LOG_ERROR",
 		];
 
 		const dirtyBase: NodeJS.ProcessEnv = {
@@ -357,6 +359,8 @@ void describe("live script model contract", () => {
 			PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE: "2",
 			PI_SUBAGENT_PARENT_SESSION: "/outer/session.jsonl",
 			PI_SUBAGENT_SESSION: "/outer/child.jsonl",
+			PI_SUBAGENT_JOB_LOG_DIR: "/tmp/pi-jobs-1000/outer",
+			PI_SUBAGENT_JOB_LOG_ERROR: "outer failure",
 			PI_SUBAGENT_AGENT: "outer",
 			PI_DENY_TOOLS: "bash",
 		};
@@ -424,6 +428,8 @@ void describe("live script model contract", () => {
 					PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE: "2",
 					PI_SUBAGENT_PARENT_SESSION: "/outer/parent.jsonl",
 					PI_SUBAGENT_SESSION: "/outer/child.jsonl",
+					PI_SUBAGENT_JOB_LOG_DIR: "/tmp/pi-jobs-1000/outer",
+					PI_SUBAGENT_JOB_LOG_ERROR: "outer failure",
 				},
 			});
 
@@ -455,6 +461,8 @@ void describe("live script model contract", () => {
 				"PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE",
 				"PI_SUBAGENT_PARENT_SESSION",
 				"PI_SUBAGENT_SESSION",
+				"PI_SUBAGENT_JOB_LOG_DIR",
+				"PI_SUBAGENT_JOB_LOG_ERROR",
 			]) {
 				assert.equal(key in delivered, false, `${key} must be absent for a root parent`);
 			}

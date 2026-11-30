@@ -34,8 +34,11 @@ function unavailable(reason: string) {
 	return { kind: "unavailable", reason } satisfies JobLogOpen;
 }
 
+// WARNING: the root itself must be a folder, not a link; its ancestors may be links (macOS's /var -> /private/var).
 function folderIsReal(trusted: TrustedJobLog) {
 	const folder = dirname(trusted.path);
+
+	if (trusted.formerLayout !== true && !lstatSync(trusted.root).isDirectory()) return false;
 
 	return realpathSync(folder) === join(realpathSync(trusted.root), relative(trusted.root, folder));
 }

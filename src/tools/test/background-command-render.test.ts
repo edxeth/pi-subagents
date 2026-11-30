@@ -2,6 +2,7 @@ import * as fc from "fast-check";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { stripAnsi } from "../../../test/tools/overlay-harness.ts";
+import { jobLogTempRoot } from "../../runtime/job-log-folders.ts";
 import { cleanupDetails } from "../background-command-display.ts";
 import { cleanupText } from "../background-exit-text.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
@@ -461,6 +462,13 @@ void describe("background_command operator view", () => {
 		const rows = plain(render(undefined, "No job j-0000 in this session.\nsecond\nthird", { isError: true }));
 
 		assert.deepEqual(rows, ["  ✗ No job j-0000 in this session.", "  ... (2 more lines, ctrl+o to expand)"]);
+	});
+
+	void it("shows a job log in the temp folder by its session folder and file name", () => {
+		const start = { action: "start", id: "j-b936", pid: 77, logPath: join(jobLogTempRoot(), "01a22dc9", "j-b936.log") };
+
+		assert.equal(plain(render(start, "")).length, 1);
+		assert.equal(plain(render(start, "", { expanded: true })).at(-1), "  Log: 01a22dc9/j-b936.log");
 	});
 
 	void it("draws a start saved before this view from its details, never its old text", () => {

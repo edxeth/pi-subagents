@@ -1,8 +1,9 @@
-import { getProjectArtifactsDir } from "../artifact-storage.ts";
 import { liveMembers, signalGroup, stopGroup } from "./background-job-group.ts";
-import { protectedJobLogs, pruneJobLogs } from "./background-job-log-retention.ts";
+import { pruneAllJobLogs, recordsDirsUnderRoot, sweepJobLogFolders } from "./background-job-log-retention.ts";
 import { type JobRecord, jobRecordsDir, readJobRecords, removeJobRecord } from "./background-job-records.ts";
+import { formatBinaryBytes } from "./background-job-log.ts";
 import { listJobs } from "./background-jobs.ts";
+import { JOB_LOGS_MAX_BYTES } from "./job-log-folders.ts";
 import {
 	createProcessGroupInspector,
 	PS_IDENTITY_ARGS,
@@ -25,6 +26,7 @@ export interface JobSweepNotice {
 	stopped: Array<SweptJob & { seenStopped: boolean }>;
 	ended: SweptJob[];
 	kept: Array<{ path: string; reason: string }>;
+	keptLogFolders: Array<{ path: string; reason: string }>;
 	prunedLogs: string[];
 }
 
@@ -128,8 +130,18 @@ async function sweepRecord(run: SweepRun, path: string, record: JobRecord) {
 }
 
 export async function sweepLeftoverJobs(options: JobSweepOptions) {
-	const notice: JobSweepNotice = { stopped: [], ended: [], kept: [], prunedLogs: [] };
-	const entries = readJobRecords(jobRecordsDir(options.cwd));
+	const notice: JobSweepNotice = { stopped: [], ended: [], kept: [], keptLogFolders: [], prunedLogs: [] };
+	const dirs = [...new Set([jobRecordsDir(options.cwd), ...recordsDirsUnderRoot()])];
+
+	const entries = dirs.flatMap((dir) => {
+		try {
+			return readJobRecords(dir);
+		} catch (error) {
+			if (!(error instanceof Error)) throw error;
+
+			return [{ path: dir, error: error.message }];
+		}
+	});
 
 	if (entries.length > 0) {
 		const readProcessTable = options.readProcessTable ?? readProcessTableWithPs;
@@ -172,15 +184,20 @@ export async function sweepLeftoverJobs(options: JobSweepOptions) {
 		}
 	}
 
-	notice.prunedLogs = pruneJobLogs(getProjectArtifactsDir(options.cwd), Date.now(), {
-		keep: protectedJobLogs(options.cwd),
+	await sweepJobLogFolders({
+		ownPid: options.ownPid,
+		readProcessTable: options.readProcessTable,
+		onKept: (path, reason) => notice.keptLogFolders.push({ path, reason }),
 	});
+	notice.prunedLogs = pruneAllJobLogs(Date.now());
 
 	return notice;
 }
 
 export function isEmptyJobSweepNotice(notice: JobSweepNotice) {
-	return [notice.stopped, notice.ended, notice.kept, notice.prunedLogs].every((items) => items.length === 0);
+	return [notice.stopped, notice.ended, notice.kept, notice.keptLogFolders, notice.prunedLogs].every(
+		(items) => items.length === 0,
+	);
 }
 
 export function formatJobSweepNotice(notice: JobSweepNotice) {
@@ -196,13 +213,14 @@ export function formatJobSweepNotice(notice: JobSweepNotice) {
 	);
 
 	const kept = notice.kept.map((item) => `Kept the background job record ${item.path}: ${item.reason}`);
+	const keptFolders = notice.keptLogFolders.map((item) => `Kept the job log folder ${item.path}: ${item.reason}`);
 
 	const pruned =
 		notice.prunedLogs.length === 0
 			? []
 			: [
-					`Removed ${notice.prunedLogs.length} old background job ${notice.prunedLogs.length === 1 ? "log" : "logs"} of this project.`,
+					`Removed ${notice.prunedLogs.length} old background job ${notice.prunedLogs.length === 1 ? "log" : "logs"}: all job logs together are kept under ${formatBinaryBytes(JOB_LOGS_MAX_BYTES)}.`,
 				];
 
-	return [...stopped, ...ended, ...kept, ...pruned].join("\n");
+	return [...stopped, ...ended, ...kept, ...keptFolders, ...pruned].join("\n");
 }
