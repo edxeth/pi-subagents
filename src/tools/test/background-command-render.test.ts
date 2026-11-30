@@ -22,6 +22,7 @@ import {
 	listDisplay,
 	startDisplay,
 	statusDisplay,
+	stoppingDisplay,
 } from "../background-command-display.ts";
 import { type BackgroundCallArgs, renderBackgroundCall, renderBackgroundResult } from "../background-command-render.ts";
 import { registerBackgroundExitRenderer } from "../background-exit-render.ts";
@@ -210,11 +211,70 @@ function exitBody(rows: readonly string[]) {
 
 	assert.ok(at >= 0, "an exit header");
 
-	return rows.slice(at + 1, rows.indexOf("", at + 1));
+	const body = rows.slice(at + 1, rows.indexOf("", at + 1));
+
+	return body[0]?.trim() === SHORT_HINT.trim() ? body.slice(1) : body;
 }
 
 function hintRows(rows: readonly string[]) {
 	return rows.filter((row) => /\.\.\. \(\d+ |… \d+ /.test(row));
+}
+
+const SHORT_HINT = " (ctrl+o to expand)";
+
+interface RowOptions {
+	expanded?: boolean;
+	width?: number;
+	isError?: boolean;
+}
+
+function toolRow(args: BackgroundCallArgs, details: Details | undefined, text: string, options: RowOptions = {}) {
+	const expanded = options.expanded ?? false;
+	const width = options.width ?? 100;
+
+	const context = {
+		...RENDER_KEY_HINTS,
+		expanded,
+		isError: options.isError ?? false,
+		state: {},
+		lastComponent: undefined,
+	};
+
+	const header = renderBackgroundCall(args, theme, context, plainHighlight);
+	const result = { content: [{ type: "text", text }], details } satisfies AgentToolResult<unknown>;
+	const body = renderBackgroundResult(result, { expanded }, theme, context, plainHighlight);
+
+	return [...header.render(width), ...body.render(width)];
+}
+
+function expandHints(rows: readonly string[]) {
+	return plain(rows).join("\n").split("ctrl+o").length - 1;
+}
+
+function assertShortHint(rows: readonly string[], what: string) {
+	const shown = plain(rows).filter((row) => row.trim() !== "");
+
+	assert.equal(expandHints(rows), 1, `one hint in ${what}: ${shown.join("|")}`);
+	assert.ok(
+		shown[0].endsWith(SHORT_HINT.trimStart()),
+		`the title line ends with the short hint in ${what}: ${shown[0]}`,
+	);
+}
+
+function assertNoHint(rows: readonly string[], what: string) {
+	assert.equal(expandHints(rows), 0, `no hint in ${what}: ${plain(rows).join("|")}`);
+}
+
+function assertCountOnly(rows: readonly string[], what: string) {
+	assert.equal(expandHints(rows), 1, `one hint in ${what}: ${plain(rows).join("|")}`);
+	assert.equal(hintRows(plain(rows)).length, 1, `the hint is the count in ${what}`);
+}
+
+function readable(rows: readonly string[]) {
+	return plain(rows)
+		.filter((row) => hintRows([row]).length === 0)
+		.map((row) => row.replace(SHORT_HINT, "").replace(SHORT_HINT.trimStart(), "").trim())
+		.filter((row) => row !== "");
 }
 
 const COMPLETE_SGR = new RegExp(`${ESC}\\[[0-9;]*m`, "g");
@@ -675,6 +735,115 @@ void describe("background_command operator view", () => {
 		);
 	});
 
+	void it("tells the operator once on a tool row's title line when Ctrl+O shows more and no count hint does", () => {
+		const startArgs = { action: "start", command: "make" };
+		const start = { display: startDisplay(job({ command: "make" }), NOW) };
+		const running = status(job(), logOf(3));
+		const longLog = status(job(), logOf(30));
+		const stopArgs = { action: "stop", id: "j-1a2b" };
+
+		const signaled = ended({
+			command: "make",
+			leftovers: { kind: "processes", members: [{ pid: 4243, startedAt: 1 }] },
+		});
+
+		const cut = ended({ command: `echo ${"argument_".repeat(12)}THE_END` });
+
+		assertShortHint(toolRow(startArgs, start, "x"), "a one-line start");
+		assert.equal(plain(toolRow(startArgs, start, "x"))[0], `▸ Start job  make${SHORT_HINT}`);
+		const block = toolRow({ action: "start", command: "make\nmake test" }, start, "x");
+
+		assertShortHint(block, "a block start");
+		assert.equal(plain(block)[0], `▸ Start job${SHORT_HINT}`);
+		assertCountOnly(toolRow({ action: "start", command: logOf(15).join(" &&\n") }, start, "x"), "a long start");
+		assertShortHint(toolRow({ action: "status", id: "j-1a2b" }, running.details, running.text), "a status");
+		assertCountOnly(toolRow({ action: "status", id: "j-1a2b" }, longLog.details, longLog.text), "a long status");
+		assertNoHint(toolRow({ action: "status" }, { display: listDisplay([ended()], NOW) }, "x"), "a short list");
+		assertShortHint(
+			toolRow({ action: "status" }, { display: listDisplay([cut], NOW) }, "x", { width: 60 }),
+			"a cut list",
+		);
+		const many = Array.from({ length: 20 }, (_, index) => ended({ id: `j-${index}` }));
+
+		assertCountOnly(toolRow({ action: "status" }, { display: listDisplay(many, NOW) }, "x"), "a long list");
+		assertNoHint(toolRow(stopArgs, { display: stoppingDisplay(job(), NOW) }, "x"), "a stop of a running job");
+		assertShortHint(
+			toolRow(stopArgs, { display: stoppingDisplay(job({ command: cut.command }), NOW) }, "x", { width: 60 }),
+			"a stop of a running job with a cut command",
+		);
+		assertNoHint(
+			toolRow(stopArgs, { display: endedStopDisplay(ended(), undefined, "none", NOW) }, "x"),
+			"nothing to stop",
+		);
+		assertShortHint(
+			toolRow(stopArgs, { display: endedStopDisplay(signaled, signaled.leftovers, "signaled", NOW) }, "x"),
+			"a stop of an ended job's leftovers",
+		);
+		assertNoHint(toolRow(stopArgs, undefined, "No job j-0000 in this session.", { isError: true }), "an error");
+		assertCountOnly(toolRow(stopArgs, undefined, "No job j-0000.\nsecond", { isError: true }), "a long error");
+		const old = { action: "start", id: "j-old", pid: 77, logPath: LOG_PATH };
+
+		assertShortHint(toolRow(startArgs, old, "x"), "an old start");
+		assertNoHint(toolRow(startArgs, { action: "start", id: "j-old", pid: 77 }, "x"), "an old start without a log");
+		assertNoHint(toolRow({ action: "status" }, { action: "status", jobs: ["j-0d4c"] }, "j-0d4c ended"), "an old list");
+	});
+
+	void it("keeps a title's whole text and puts the short hint on the next row, in the title text's column, when both do not fit on one", () => {
+		const running = status(job(), logOf(3));
+
+		const row = plain(
+			toolRow({ action: "status", id: "j-1a2b", tail: 50 }, running.details, running.text, { width: 40 }),
+		);
+
+		assert.deepEqual(row.slice(0, 2), ["▸ Job status j-1a2b · last 50 lines", `  ${SHORT_HINT.trimStart()}`]);
+
+		const short = exitOf(ended(), ["ok"]);
+		const box = plain(exitRenderer()(short.details, short.content, false, 40)).filter((line) => line.trim() !== "");
+
+		assert.deepEqual(box.slice(0, 2), [" ✓ job j-1a2b — exited 0 after 1m 10s", ` ${SHORT_HINT.trimStart()}`]);
+
+		const limited = plain(
+			toolRow({ action: "start", command: "make", timeout: 600 }, { display: startDisplay(job(), NOW) }, "x", {
+				width: 40,
+			}),
+		);
+
+		assert.equal(limited[0], "▸ Start job · time limit 10m 0s");
+		assert.equal(limited[1], `  ${SHORT_HINT.trimStart()}`);
+	});
+
+	void it("draws no hint on an expanded tool row, nor before the result arrives", () => {
+		const running = status(job(), logOf(3));
+
+		assertNoHint(
+			toolRow({ action: "status", id: "j-1a2b" }, running.details, running.text, { expanded: true }),
+			"expanded",
+		);
+		assertNoHint(call({ action: "start", command: "make" }), "a call without its result");
+		const old = { action: "start", id: "j-old", pid: 77, logPath: LOG_PATH };
+
+		assertNoHint(toolRow({ action: "start", command: "make" }, old, "x", { expanded: true }), "an expanded old start");
+	});
+
+	void it("tells the operator once on an exit box's header when Ctrl+O shows more and no count hint does", () => {
+		const draw = exitRenderer();
+		const short = exitOf(ended(), ["ok"]);
+
+		assertShortHint(draw(short.details, short.content), "an exit box");
+		assert.ok(
+			plain(draw(short.details, short.content)).some((row) => row.endsWith(`— exited 0 after 1m 10s${SHORT_HINT}`)),
+		);
+		assertCountOnly(draw(exitOf(ended(), logOf(30)).details, exitOf(ended(), logOf(30)).content), "a long exit box");
+		const { logPath: _, ...noLog } = short.details;
+
+		assertNoHint(draw(noLog, short.content), "an exit box that hides nothing");
+		assertNoHint(draw(short.details, short.content, true), "an expanded exit box");
+		const old = { id: "j-old", state: "exited", exitCode: 0, logPath: "/x.log" };
+
+		assertNoHint(draw(old, "Background job j-old ended.\nhello"), "an old exit box");
+		assertCountOnly(draw(old, logOf(14).join("\n")), "a long old exit box");
+	});
+
 	void it("fits every row of every view at any width, bounds collapsed blocks and shows every log line expanded", () => {
 		const unit = fc.constantFrom("a", " ", "漢", "👾", "🇨🇦", "e\u0301", "\t", `${ESC}[31m`, "\u0007", "-");
 		const line = fc.string({ unit, maxLength: 120 });
@@ -708,6 +877,41 @@ void describe("background_command operator view", () => {
 						squeeze(plain(views[6])).includes(squeeze(log.map(terminalLogLine))),
 						"every log line in the expanded exit box",
 					);
+
+					const stopped = ended({ command, leftovers: { kind: "processes", members: [{ pid: 4243, startedAt: 1 }] } });
+
+					const blocks: Array<(isOpen: boolean) => readonly string[]> = [
+						(isOpen) => toolRow({ action: "status", id: "j-1a2b" }, details, text, { width, expanded: isOpen }),
+						(isOpen) =>
+							toolRow({ action: "status" }, { display: listDisplay([job({ command })], NOW) }, "x", {
+								width,
+								expanded: isOpen,
+							}),
+						(isOpen) =>
+							toolRow({ action: "start", command }, { display: startDisplay(job({ command }), NOW) }, "x", {
+								width,
+								expanded: isOpen,
+							}),
+						(isOpen) =>
+							toolRow(
+								{ action: "stop", id: command },
+								{ display: endedStopDisplay(stopped, stopped.leftovers, "signaled", NOW) },
+								"x",
+								{ width, expanded: isOpen },
+							),
+						(isOpen) => exitRenderer()(exit.details, exit.content, isOpen, width),
+					];
+
+					for (const block of blocks) {
+						const [shut, open] = [block(false), block(true)];
+
+						assertRowsSafe(shut, width);
+						assertRowsSafe(open, width);
+						assert.equal(expandHints(open), 0, `no hint expanded: ${plain(open).join("|")}`);
+						const hides = readable(shut).join("\n") !== readable(open).join("\n");
+
+						assert.equal(expandHints(shut), hides ? 1 : 0, `hides ${hides}: ${plain(shut).join("|")}`);
+					}
 				},
 			),
 			{ numRuns: 60 },

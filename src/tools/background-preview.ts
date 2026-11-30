@@ -1,7 +1,10 @@
+import type { KeybindingHints, Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { hint, type Paint, PREVIEW_LINES } from "./subagent-status-paint.ts";
 
 const ESC = String.fromCharCode(27);
+
+const STYLE = new RegExp(`${ESC}\\[[0-9;]*m`, "g");
 
 export interface Block {
 	lines: string[];
@@ -27,10 +30,53 @@ export function hintRow(paint: Paint, hidden: number, noun: string, width: numbe
 	if (visibleWidth(full) <= width) return full;
 	const short = noun.split(" ")[0] ?? noun;
 
-	const compact =
-		`${paint.theme.fg("muted", `… ${hidden} ${short} ·`)} ${paint.keyHint("app.tools.expand", "")}`.trimEnd();
+	const key = paint.keyHint("app.tools.expand", "").trimEnd();
+	const compact = `${paint.theme.fg("muted", `… ${hidden} ${short} ·`)} ${key}`;
 
-	return fitRow(compact, width);
+	if (visibleWidth(compact) <= width) return compact;
+
+	return fitRow(`${paint.theme.fg("muted", `… ${hidden} ·`)} ${key}`, width);
+}
+
+export interface Hiding {
+	hidden: boolean;
+	counted: boolean;
+}
+
+function readable(rows: string[]) {
+	return rows
+		.flatMap((row) => {
+			const text = row.replace(STYLE, "").trimEnd();
+
+			return text.trim() === "" ? [] : [text];
+		})
+		.join("\n");
+}
+
+export function hidingOf(draw: (expanded: boolean, keyHint: Paint["keyHint"]) => string[], keyHint: Paint["keyHint"]) {
+	let counted = false;
+
+	const collapsed = draw(false, (binding, words) => {
+		counted = true;
+
+		return keyHint(binding, words);
+	});
+
+	return { hidden: counted || readable(collapsed) !== readable(draw(true, keyHint)), counted } satisfies Hiding;
+}
+
+export function expandHintText(keyText: KeybindingHints["keyText"]) {
+	const key = keyText("app.tools.expand");
+
+	return key === "" ? "" : ` (${key} to expand)`;
+}
+
+export function titleRows(row: string, hintText: string, theme: Theme, width: number, indent = "") {
+	if (hintText === "") return [fitRow(row, width)];
+
+	if (visibleWidth(row) + visibleWidth(hintText) <= width) return [`${row}${theme.fg("dim", hintText)}`];
+
+	return [fitRow(row, width), fitRow(`${indent}${theme.fg("dim", hintText.trimStart())}`, width)];
 }
 
 export function blockRows(block: Block, paint: Paint, width: number, indent = "", hintInColumn = false) {

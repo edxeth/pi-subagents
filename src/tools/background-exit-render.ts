@@ -14,7 +14,7 @@ import {
 	tailLines,
 	warningRows,
 } from "./background-command-render.ts";
-import { blockRows, fitRow, wrapRows } from "./background-preview.ts";
+import { blockRows, expandHintText, fitRow, hidingOf, titleRows, wrapRows } from "./background-preview.ts";
 import { createSubagentMessageBox } from "./message-renderers.ts";
 import type { DisplayState } from "./subagent-status-display.ts";
 import { codeLines, type Highlight, icon, oneLine, type Paint } from "./subagent-status-paint.ts";
@@ -75,7 +75,7 @@ function stateOf(facts: ExitFacts) {
 	return (facts.state === "exited" && facts.exitCode === 0 ? "ok" : "error") satisfies DisplayState;
 }
 
-function header(facts: ExitFacts, state: DisplayState, paint: Paint, width: number) {
+function header(facts: ExitFacts, state: DisplayState, paint: Paint, width: number, hintText: string) {
 	const { theme } = paint;
 
 	const name = theme.fg(
@@ -85,7 +85,7 @@ function header(facts: ExitFacts, state: DisplayState, paint: Paint, width: numb
 
 	const row = `${icon(state, theme)} ${name} ${theme.fg("dim", "—")} ${inlineText(outcomeOf(facts))}`;
 
-	return paint.expanded ? wrapRows(row, width) : [fitRow(row, width)];
+	return paint.expanded ? wrapRows(row, width) : titleRows(row, hintText, theme, width);
 }
 
 function commandRows(command: string, paint: Paint, width: number) {
@@ -96,10 +96,10 @@ function commandRows(command: string, paint: Paint, width: number) {
 	return [fitRow(codeLines(oneLine(safe, width), "bash", paint)[0] ?? "", width)];
 }
 
-function exitLines(facts: ExitFacts, state: DisplayState, content: string, paint: Paint) {
+function exitLines(facts: ExitFacts, state: DisplayState, content: string, paint: Paint, hintText: string) {
 	const { width } = paint;
 	const view = facts.display;
-	const head = header(facts, state, paint, width);
+	const head = header(facts, state, paint, width, hintText);
 
 	if (view === undefined) return [...head, ...fallbackRows(content, paint, width)];
 	const more = view.logMore ?? false;
@@ -143,15 +143,16 @@ export function registerBackgroundExitRenderer(pi: ExtensionAPI, highlight: High
 		return createSubagentMessageBox(
 			options,
 			(width) => {
-				const paint: Paint = {
-					theme,
-					highlight,
-					expanded: options.expanded,
-					keyHint: (binding, words) => options.keyHint(binding, words),
-					width,
-				};
+				const keyHint: Paint["keyHint"] = (binding, words) => options.keyHint(binding, words);
 
-				return exitLines(facts, state, content, paint).join("\n");
+				const draw = (expanded: boolean, hints: Paint["keyHint"], hintText: string) =>
+					exitLines(facts, state, content, { theme, highlight, expanded, keyHint: hints, width }, hintText);
+
+				if (options.expanded) return draw(true, keyHint, "").join("\n");
+				const hiding = hidingOf((expanded, hints) => draw(expanded, hints, ""), keyHint);
+				const short = hiding.hidden && !hiding.counted;
+
+				return draw(false, keyHint, short ? expandHintText((binding) => options.keyText(binding)) : "").join("\n");
 			},
 			background(state, theme),
 		);

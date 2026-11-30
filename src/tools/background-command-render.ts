@@ -11,7 +11,16 @@ import {
 	type BackgroundJobRow,
 	type DisplayWarning,
 } from "./background-command-display.ts";
-import { blockRows, fitRow, hintRow, wrapRows } from "./background-preview.ts";
+import {
+	blockRows,
+	expandHintText,
+	fitRow,
+	type Hiding,
+	hidingOf,
+	hintRow,
+	titleRows,
+	wrapRows,
+} from "./background-preview.ts";
 import { type JobHeadOptions, jobHeadParts } from "./job-row-paint.ts";
 import type { DisplayJob } from "./subagent-status-display.ts";
 import {
@@ -33,9 +42,13 @@ const INDENT = "  ";
 
 type Hints = Pick<KeybindingHints, "keyHint">;
 
-type CallContext = Hints & { expanded?: boolean };
+interface RowState {
+	backgroundResultHiding?: (width: number) => Hiding;
+}
 
-type ResultContext = Hints & { isError?: boolean; lastComponent?: Component | undefined };
+type CallContext = Hints & Partial<Pick<KeybindingHints, "keyText">> & { expanded?: boolean; state?: RowState };
+
+type ResultContext = Hints & { isError?: boolean; lastComponent?: Component | undefined; state?: RowState };
 
 function cachedLines(draw: (width: number) => string[]) {
 	let cached: { width: number; lines: string[] } | undefined;
@@ -101,43 +114,54 @@ export function codeBlock(command: string, paint: Paint) {
 	};
 }
 
-function startCallLines(args: BackgroundCallArgs, paint: Paint, width: number) {
+function startCallLines(args: BackgroundCallArgs, paint: Paint, width: number, hintText: string) {
 	const { theme } = paint;
 	const timeout = Value.Check(Count, args.timeout) && Number.isFinite(args.timeout) ? args.timeout : undefined;
 	const limit = hints(theme, timeout === undefined ? [] : [`time limit ${formatElapsed(timeout)}`]);
 	const head = title(theme, "Start job");
 	const command = untrustedText(Value.Check(Text, args.command) ? args.command : "");
 
-	if (command.trim() === "") return [`${head}${limit}`];
+	if (command.trim() === "") return titleRows(`${head}${limit}`, hintText, theme, width, INDENT);
 	const lines = plainCode(command);
-	const room = Math.min(INLINE_CALL_WIDTH, width - visibleWidth(head) - visibleWidth(limit) - 2);
+
+	const room = Math.min(
+		INLINE_CALL_WIDTH,
+		width - visibleWidth(head) - visibleWidth(limit) - 2 - visibleWidth(hintText),
+	);
 
 	if (lines.length === 1 && room >= MIN_HEADER_CALL_WIDTH && visibleWidth(lines[0]) <= room) {
-		return [`${head}  ${codeLines(command, "bash", paint)[0] ?? ""}${limit}`];
+		const inline = `${head}  ${codeLines(command, "bash", paint)[0] ?? ""}${limit}`;
+
+		return [hintText === "" ? inline : `${inline}${theme.fg("dim", hintText)}`];
 	}
 
-	return [`${head}${limit}`, ...blockRows(codeBlock(command, paint), paint, width, INDENT, true), ""];
+	return [
+		...titleRows(`${head}${limit}`, hintText, theme, width, INDENT),
+		...blockRows(codeBlock(command, paint), paint, width, INDENT, true),
+		"",
+	];
 }
 
-function callLines(args: BackgroundCallArgs, paint: Paint, width: number) {
+function callLines(args: BackgroundCallArgs, paint: Paint, width: number, hintText: string) {
 	const { theme } = paint;
 	const action = Value.Check(Text, args.action) ? args.action : undefined;
 	const id = Value.Check(Text, args.id) ? args.id : undefined;
 
-	if (action === "start") return startCallLines(args, paint, width);
+	if (action === "start") return startCallLines(args, paint, width, hintText);
+	const row = (text: string) => titleRows(text, hintText, theme, width, INDENT);
 
 	if (action === "status") {
-		if (id === undefined) return [title(theme, "Jobs")];
+		if (id === undefined) return row(title(theme, "Jobs"));
 		const tail = Value.Check(Count, args.tail) && Number.isFinite(args.tail) ? args.tail : undefined;
 
-		return [
+		return row(
 			`${title(theme, "Job status")} ${subject(theme, id)}${hints(theme, tail === undefined ? [] : [`last ${tail} ${tail === 1 ? "line" : "lines"}`])}`,
-		];
+		);
 	}
 
-	if (action === "stop") return [`${title(theme, "Stop job")}${id === undefined ? "" : ` ${subject(theme, id)}`}`];
+	if (action === "stop") return row(`${title(theme, "Stop job")}${id === undefined ? "" : ` ${subject(theme, id)}`}`);
 
-	return [title(theme, "Background job")];
+	return row(title(theme, "Background job"));
 }
 
 export function renderBackgroundCall(
@@ -146,16 +170,24 @@ export function renderBackgroundCall(
 	context: CallContext,
 	highlight: Highlight = highlightCode,
 ) {
+	const expanded = context.expanded ?? false;
+
 	return cachedLines((width) => {
-		const paint: Paint = {
-			theme,
-			highlight,
-			expanded: context.expanded ?? false,
-			keyHint: context.keyHint,
-			width: Math.max(1, width - 2 * PADDING_X),
+		const rows = (open: boolean, keyHint: Paint["keyHint"], hintText: string) => {
+			const paint: Paint = { theme, highlight, expanded: open, keyHint, width: Math.max(1, width - 2 * PADDING_X) };
+
+			return callLines(args ?? {}, paint, width, hintText).map((row) => fitRow(row, width));
 		};
 
-		return callLines(args ?? {}, paint, width).map((row) => fitRow(row, width));
+		const resultHiding = context.state?.backgroundResultHiding;
+		const hintText = context.keyText === undefined ? "" : expandHintText(context.keyText);
+
+		if (expanded || resultHiding === undefined || hintText === "") return rows(expanded, context.keyHint, "");
+		const result = resultHiding(width);
+		const own = hidingOf((open, keyHint) => rows(open, keyHint, ""), context.keyHint);
+		const short = !result.counted && !own.counted && (result.hidden || own.hidden);
+
+		return rows(false, context.keyHint, short ? hintText : "");
 	});
 }
 
@@ -413,6 +445,12 @@ interface ViewKey {
 
 const views = new WeakMap<Component, ViewKey>();
 
+const hidings = new WeakMap<Component, (width: number) => Hiding>();
+
+function recordHiding(state: RowState | undefined, hiding: ((width: number) => Hiding) | undefined) {
+	if (state !== undefined) state.backgroundResultHiding = hiding;
+}
+
 function sameView(component: Component | undefined, key: ViewKey) {
 	const seen = component === undefined ? undefined : views.get(component);
 
@@ -436,17 +474,34 @@ export function renderBackgroundResult(
 	const isError = context.isError ?? false;
 	const key: ViewKey = { content: result.content, details: result.details, expanded: options.expanded, isError, theme };
 
-	if (context.lastComponent !== undefined && sameView(context.lastComponent, key)) return context.lastComponent;
+	if (context.lastComponent !== undefined && sameView(context.lastComponent, key)) {
+		recordHiding(context.state, hidings.get(context.lastComponent));
 
-	const component = cachedLines((width) => {
+		return context.lastComponent;
+	}
+
+	const draw = (width: number, expanded: boolean, keyHint: Paint["keyHint"]) => {
 		const inner = Math.max(1, width - 2 * PADDING_X);
-		const paint: Paint = { theme, highlight, expanded: options.expanded, keyHint: context.keyHint, width: inner };
+		const paint: Paint = { theme, highlight, expanded, keyHint, width: inner };
 		const pad = width > 2 * PADDING_X ? " ".repeat(PADDING_X) : "";
 
 		return resultLines(result, paint, isError).map((row) => fitRow(`${pad}${row}`, width));
-	});
+	};
+
+	const component = cachedLines((width) => draw(width, options.expanded, context.keyHint));
+	let measured: { width: number; hiding: Hiding } | undefined;
+
+	const hiding = (width: number) => {
+		if (measured?.width !== width) {
+			measured = { width, hiding: hidingOf((expanded, keyHint) => draw(width, expanded, keyHint), context.keyHint) };
+		}
+
+		return measured.hiding;
+	};
 
 	views.set(component, key);
+	hidings.set(component, hiding);
+	recordHiding(context.state, hiding);
 
 	return component;
 }
