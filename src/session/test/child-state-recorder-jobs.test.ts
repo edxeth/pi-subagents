@@ -31,11 +31,13 @@ class FakeJobs implements ChildJobSource {
 		for (const listener of this.listeners) listener();
 	}
 
-	start(id: string, command: string, startedAt: number) {
+	start(id: string, command: string, startedAt: number, title?: string) {
 		const logPath = join(this.dir, "background-command", `${id}.log`);
 		mkdirSync(join(this.dir, "background-command"), { recursive: true });
 		writeFileSync(logPath, "");
 		const job: BackgroundJob = { id, command, cwd: "/", logPath, startedAt, state: "running", logCuts: 0 };
+
+		if (title !== undefined) job.title = title;
 		this.jobs.push(job);
 		this.emit();
 
@@ -96,6 +98,19 @@ void describe("child state file: background jobs (jobs in subagent_status)", () 
 			{ id: "j-3f2a", command: "npm run build", state: "running", startedAt: T0 + 1000, logPath: job.logPath },
 		]);
 		assert.equal(state.lastActivityAt, T0, "a job event is not the child's own activity");
+	});
+
+	void it("records a job's title when it has one", (t) => {
+		t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: T0 });
+		const { sessionFile, jobs } = setup();
+
+		jobs.start("j-3f2a", "php -S localhost:8000", T0, "PHP dev server");
+		t.mock.timers.tick(1000);
+
+		assert.deepEqual(
+			readState(sessionFile).jobs?.map((job) => [job.id, job.title]),
+			[["j-3f2a", "PHP dev server"]],
+		);
 	});
 
 	void it("records the last 2 KB of a job's output and when it last printed, read from its log", (t) => {

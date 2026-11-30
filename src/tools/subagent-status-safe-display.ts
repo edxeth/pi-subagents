@@ -1,4 +1,5 @@
 import { escapeControl } from "../runtime/document-pages.ts";
+import { shownTitle } from "./job-title.ts";
 import type {
 	DisplayCall,
 	DisplayJob,
@@ -10,6 +11,10 @@ import type {
 
 export function untrustedText(text: string) {
 	return escapeControl(text.replace(/\r(?=\n)/g, ""));
+}
+
+export function inlineText(text: string) {
+	return untrustedText(text).replace(/\n/g, "\\n").replace(/\t/g, "\\t");
 }
 
 function safeList(lines: string[]) {
@@ -47,13 +52,17 @@ function safeOutput(output: DisplayOutput | undefined) {
 }
 
 function safeJob(job: DisplayJob) {
-	return {
+	const safe: DisplayJob = {
 		...job,
 		id: untrustedText(job.id),
 		call: safeCall(job.call),
 		note: untrustedText(job.note),
 		output: job.output === undefined ? undefined : safeList(job.output),
-	} satisfies DisplayJob;
+	};
+
+	if (job.title !== undefined) safe.title = shownTitle(job.title);
+
+	return safe;
 }
 
 function safeRow(row: DisplayRosterRow) {
@@ -99,6 +108,7 @@ export function safeDisplay(display: StatusDisplay) {
 			return {
 				...display,
 				name: untrustedText(display.name),
+				title: display.title === undefined ? undefined : shownTitle(display.title),
 				step: safeStep(display.step),
 				code: display.code === undefined ? undefined : safeCall(display.code),
 				args: display.args === undefined ? undefined : safeList(display.args),

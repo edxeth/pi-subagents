@@ -37,7 +37,7 @@ function jobOutputLines(job: DisplayJob) {
 
 function jobRows(jobs: DisplayJob[], paint: Paint) {
 	return jobs.flatMap((job) => {
-		const lines = [jobHead(job, paint), ...jobCommandRows(job, paint)];
+		const lines = [...jobHead(job, paint), ...jobCommandRows(job, paint)];
 
 		lines.push(...textPreview(job.output ?? [], "toolOutput", paint, "end", "  "));
 
@@ -78,8 +78,21 @@ function shareRows(demands: number[], rows: number) {
 	return given;
 }
 
-// WARNING: the collapsed block holds at most PREVIEW_LINES rows at the current width, hint included (README: Observing children).
-function collapsedSummary(display: Extract<StatusDisplay, { kind: "summary" }>, paint: Paint, top: string[]) {
+// WARNING: each round shrinks the body by at least one row, so a hint whose count gains a digit still finds its room.
+const HINT_ROUNDS = 3;
+
+interface Body {
+	lines: string[];
+	afterCall: number;
+}
+
+// WARNING: the collapsed block holds at most PREVIEW_LINES rows at the current width, hint included, and only whole job entries (README: Observing children).
+function collapsedBody(
+	display: Extract<StatusDisplay, { kind: "summary" }>,
+	paint: Paint,
+	top: string[],
+	budget: number,
+) {
 	const fit = (line: string) => truncateToWidth(line, paint.width, "…");
 	const call = shownCall(display.call);
 	const code = call?.code === undefined ? undefined : plainCode(call.code);
@@ -91,59 +104,76 @@ function collapsedSummary(display: Extract<StatusDisplay, { kind: "summary" }>, 
 	} satisfies Bound<string>;
 
 	const jobs = display.jobs ?? [];
+	const heads = jobs.map((job) => jobHead(job, paint).map(fit));
 	const tail = summaryTail(display, paint).map(fit);
-	const fixed = top.length + (call ? 1 : 0) + jobs.length + tail.length;
+	const fixed = top.length + (call ? 1 : 0) + heads.reduce((sum, head) => sum + head.length, 0) + tail.length;
 	const codeRows = code ? rowsOf(code, paint.width).length - 1 : 0;
 	const outputRows = jobs.map((job) => rowsOf(jobOutputLines(job), Math.max(1, paint.width - 2)).length);
-	const demands = [codeRows, ...outputRows];
-	const soFar = display.output?.lines.length ?? 0;
-	const wanted = demands.reduce((sum, count) => sum + count, 0);
-	const room = PREVIEW_LINES - fixed - (soFar > 0 || wanted > PREVIEW_LINES - fixed ? 1 : 0);
-	const [codeShare, ...outputShares] = shareRows(demands, Math.max(0, room));
-	let hidden = 0;
+	const [codeShare, ...outputShares] = shareRows([codeRows, ...outputRows], Math.max(0, budget - fixed));
 	const lines = top.map(fit);
 
-	if (call && code) {
-		const shown = bounded(code, codeBound, paint, 1 + codeShare);
-		lines.push(...shown.rows);
-		hidden += shown.hidden;
-	} else if (call) lines.push(inlineCall(call, Math.min(INLINE_CALL_WIDTH, paint.width), paint));
+	if (call && code) lines.push(...bounded(code, codeBound, paint, 1 + codeShare).rows);
+	else if (call) lines.push(inlineCall(call, Math.min(INLINE_CALL_WIDTH, paint.width), paint));
 	const afterCall = lines.length;
 
-	jobs.forEach((job, index) => {
-		lines.push(fit(jobHead(job, paint)));
-		const shown = bounded(jobOutputLines(job), jobOutputBound(paint), paint, outputShares[index]);
-		lines.push(...shown.rows);
-		hidden += shown.hidden;
-	});
-	lines.push(...tail);
+	const entries = jobs.map((job, index) =>
+		heads[index].concat(bounded(jobOutputLines(job), jobOutputBound(paint), paint, outputShares[index]).rows),
+	);
 
-	if (lines.length + (hidden + soFar > 0 ? 1 : 0) > PREVIEW_LINES) {
-		hidden += lines.length - (PREVIEW_LINES - 1);
-		lines.length = PREVIEW_LINES - 1;
-	}
+	const used = () => lines.length + entries.reduce((sum, entry) => sum + entry.length, 0) + tail.length;
 
-	if (hidden === 0 && soFar > 0) {
-		lines.splice(afterCall, 0, hint(paint, soFar, `${soFar === 1 ? "line" : "lines"} of output so far`));
+	while (entries.length > 0 && used() > budget) entries.pop();
+	lines.push(...entries.flat(), ...tail);
 
-		return lines;
-	}
+	if (lines.length > budget) lines.length = Math.max(0, budget);
 
-	return hidden + soFar > 0 ? [...lines, hint(paint, hidden + soFar, "more lines")] : lines;
+	return { lines, afterCall } satisfies Body;
 }
 
-export function renderSummary(
-	display: Extract<StatusDisplay, { kind: "summary" }>,
-	paint: Paint,
-	who: string | undefined,
-) {
+function physical(lines: string[], paint: Paint) {
+	return rowsOf(lines, paint.width).length;
+}
+
+function plainHighlight(code: string) {
+	return code.split("\n");
+}
+
+// WARNING: the hint counts the rows Ctrl+O adds at this width and takes its own wrapped height; rows are measured unhighlighted, so code is highlighted once.
+function collapsedSummary(display: Extract<StatusDisplay, { kind: "summary" }>, paint: Paint, top: string[]) {
+	const soFar = display.output?.lines.length ?? 0;
+	const measure = { ...paint, highlight: plainHighlight };
+	const open = { ...measure, expanded: true };
+	const all = physical(expandedSummary(display, open, top), paint);
+	const withoutOutput = physical(expandedSummary({ ...display, output: undefined }, open, top), paint);
+	let reserved = 0;
+
+	for (let round = 0; ; round++) {
+		const shown = physical(collapsedBody(display, measure, top, PREVIEW_LINES - reserved).lines, paint);
+		const onlyOutput = withoutOutput === shown && soFar > 0;
+
+		if (!onlyOutput && all <= shown) return collapsedBody(display, paint, top, PREVIEW_LINES - reserved).lines;
+
+		const line = onlyOutput
+			? hint(paint, soFar, `${soFar === 1 ? "line" : "lines"} of output so far`)
+			: hint(paint, all - shown, "more lines");
+
+		const height = physical([line], paint);
+
+		if (shown + height <= PREVIEW_LINES || round === HINT_ROUNDS) {
+			const body = collapsedBody(display, paint, top, PREVIEW_LINES - reserved);
+
+			return onlyOutput
+				? [...body.lines.slice(0, body.afterCall), line, ...body.lines.slice(body.afterCall)]
+				: [...body.lines, line];
+		}
+
+		reserved = Math.max(reserved + 1, height);
+	}
+}
+
+function expandedSummary(display: Extract<StatusDisplay, { kind: "summary" }>, paint: Paint, top: string[]) {
 	const { theme } = paint;
-	const lines: string[] = [];
-
-	if (who !== undefined && who !== display.name) lines.push(theme.fg("accent", theme.bold(display.name)));
-	lines.push(`${icon(display.state, theme)} ${display.headline}`);
-
-	if (!paint.expanded) return collapsedSummary(display, paint, lines);
+	const lines = [...top];
 	const call = shownCall(display.call);
 
 	if (call) {
@@ -158,4 +188,18 @@ export function renderSummary(
 	if (display.jobs) lines.push(...jobRows(display.jobs, paint));
 
 	return [...lines, ...summaryTail(display, paint)];
+}
+
+export function renderSummary(
+	display: Extract<StatusDisplay, { kind: "summary" }>,
+	paint: Paint,
+	who: string | undefined,
+) {
+	const { theme } = paint;
+	const top: string[] = [];
+
+	if (who !== undefined && who !== display.name) top.push(theme.fg("accent", theme.bold(display.name)));
+	top.push(`${icon(display.state, theme)} ${display.headline}`);
+
+	return paint.expanded ? expandedSummary(display, paint, top) : collapsedSummary(display, paint, top);
 }

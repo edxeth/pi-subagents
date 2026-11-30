@@ -23,6 +23,7 @@ import {
 	JOBS_CHILD,
 	jobsChildTask,
 	jobsParentPrompt,
+	jobRowIds,
 	jobsReady,
 	rawHeaderShown,
 	reportField,
@@ -191,7 +192,7 @@ async function capturePages(run) {
 function statusBlockFacts(screen) {
 	return {
 		statusHeads: (screen.match(/▸ Status/g) ?? []).length,
-		jobRows: [...new Set(screen.match(/job j-[0-9a-f]+/g) ?? [])],
+		jobRows: jobRowIds(screen),
 		running: screen.includes("⏵"),
 		failed: screen.includes("✗"),
 		rawHeader: rawHeaderShown(screen),
@@ -240,7 +241,7 @@ async function scenario(run, checks) {
 	checks.check("the collapsed screen shows Status blocks", shut.statusHeads > 0, String(shut.statusHeads));
 	checks.check(
 		"the collapsed screen shows both job rows",
-		[ready.jobA.id, ready.jobB.id].every((id) => shut.jobRows.includes("job " + id)),
+		[ready.jobA.id, ready.jobB.id].every((id) => shut.jobRows.includes(id)),
 		JSON.stringify(shut.jobRows),
 	);
 	checks.check("the collapsed screen shows the running and the failed icon", shut.running && shut.failed, "");

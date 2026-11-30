@@ -84,6 +84,10 @@ function outputLines(job: ChildJob) {
 	return lines.length === 1 && lines[0] === "" ? undefined : lines;
 }
 
+function jobName(job: ChildJob) {
+	return job.title === undefined ? job.id : `${job.id} (${escapeControl(job.title)}):`;
+}
+
 export function jobSummaryLines(state: ChildStateSnapshot, now: number, current: boolean) {
 	const jobs = state.jobs ?? [];
 
@@ -97,9 +101,9 @@ export function jobSummaryLines(state: ChildStateSnapshot, now: number, current:
 	return [
 		header,
 		...jobs.flatMap((job) =>
-			[`${ICONS[jobState(job)]} job ${job.id} ${oneLine(job.command, COMMAND_CHARS)} · ${jobNote(job, now)}`].concat(
-				(outputLines(job) ?? []).slice(-SUMMARY_OUTPUT_LINES).map((line) => `  | ${line}`),
-			),
+			[
+				`${ICONS[jobState(job)]} job ${jobName(job)} ${oneLine(job.command, COMMAND_CHARS)} · ${jobNote(job, now)}`,
+			].concat((outputLines(job) ?? []).slice(-SUMMARY_OUTPUT_LINES).map((line) => `  | ${line}`)),
 		),
 	];
 }
@@ -122,29 +126,22 @@ export function runningJobsText(state: ChildStateSnapshot) {
 	return live > 0 ? counted(live, "job") + " running" : undefined;
 }
 
-export function idleJobsHeadline(state: ChildStateSnapshot, now: number) {
-	const live = runningJobs(state);
-
-	if (live.length === 0) return undefined;
-
-	if (live.length > 1) return `${live.length} jobs running`;
-
-	return `job ${live[0].id} ${jobNote(live[0], now)}`;
-}
-
 export function jobDisplayRows(state: ChildStateSnapshot, now: number, live: boolean) {
 	const jobs = state.jobs ?? [];
 
 	if (jobs.length === 0) return undefined;
 
-	return jobs.map(
-		(job) =>
-			({
-				id: job.id,
-				state: !live && job.state === "running" ? "none" : jobState(job),
-				call: { tool: "job", code: job.command, language: "bash" },
-				note: live || job.state !== "running" ? jobNote(job, now) : `last known: ${jobNote(job, now)}`,
-				output: outputLines(job),
-			}) satisfies DisplayJob,
-	);
+	return jobs.map((job) => {
+		const row: DisplayJob = {
+			id: job.id,
+			state: !live && job.state === "running" ? "none" : jobState(job),
+			call: { tool: "job", code: job.command, language: "bash" },
+			note: live || job.state !== "running" ? jobNote(job, now) : `last known: ${jobNote(job, now)}`,
+			output: outputLines(job),
+		};
+
+		if (job.title !== undefined) row.title = job.title;
+
+		return row;
+	});
 }

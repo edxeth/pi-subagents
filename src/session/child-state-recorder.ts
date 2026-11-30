@@ -94,6 +94,8 @@ function createJobRecorder(source: ChildJobSource) {
 
 		if (command !== job.command) recorded.commandCut = true;
 
+		if (job.title !== undefined) recorded.title = job.title;
+
 		const output = outputOf(job);
 
 		if (job.endedAt !== undefined) recorded.endedAt = job.endedAt;

@@ -1,4 +1,5 @@
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
+import * as fc from "fast-check";
 import { stripAnsi } from "../../../test/tools/overlay-harness.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 import { RENDER_KEY_HINTS, rendererTheme } from "../../../test/support/theme.ts";
@@ -169,6 +170,30 @@ void describe("subagent_status user view: background jobs", () => {
 		assert.ok(expanded.lines.includes("    <bash>npm run typecheck"), expanded.lines.join("\n"));
 	});
 
+	void it("names a titled job by its title and id, and shows its command after Ctrl+O", () => {
+		const titled: DisplayJob = { ...runningJob, title: "Production build", output: undefined };
+		const collapsed = render(summary([titled])).lines;
+
+		assert.ok(
+			collapsed.includes("  ⏵ Production build (j-3f2a)  running 112m 0s · last output 3s ago"),
+			collapsed.join("\n"),
+		);
+		assert.equal(collapsed.join("\n").includes("npm run build"), false, "the command waits for Ctrl+O");
+		const expanded = render(summary([titled]), true).lines;
+
+		assert.ok(
+			expanded.includes("  ⏵ Production build (j-3f2a)  running 112m 0s · last output 3s ago"),
+			expanded.join("\n"),
+		);
+		assert.ok(expanded.includes("    <bash>npm run build"), expanded.join("\n"));
+		const hostile = render(summary([{ ...titled, title: "a\u001b]52;c;eA==\u0007\nb" }]), true).raw;
+
+		assert.ok(
+			!hostile.includes("\u001b]52") && !hostile.includes("\u0007"),
+			"no escape from a title reaches the terminal",
+		);
+	});
+
 	void it("routes job commands and output through the untrusted-text helper: no terminal escape survives", () => {
 		const hostile: DisplayJob = {
 			...runningJob,
@@ -205,6 +230,97 @@ void describe("subagent_status user view: background jobs", () => {
 		assert.ok(lines.some((line) => /\.\.\. \(15 earlier lines, ctrl\+o to expand\)/.test(line)));
 		assert.equal(lines.at(-1), "  log 25");
 		assert.ok(!lines.includes("  log 15"));
+	});
+
+	void it("shows a job's whole title after Ctrl+O at any width, and hints Ctrl+O for a quiet titled job whose command only the expanded view shows", () => {
+		const title = "Production build of the web bundle for staging";
+		const quiet: DisplayJob = { ...finishedJob, call: { tool: "job", code: "npm run build", language: "bash" }, title };
+
+		for (const width of [40, 60, 120]) {
+			const open = render(summary([quiet]), true, { who: "builder" }, width, true);
+			const shut = render(summary([quiet]), false, { who: "builder" }, width, true);
+
+			assert.ok(open.lines.join(" ").replace(/\s+/g, " ").includes(title), open.lines.join("|"));
+			assert.ok(
+				open.lines.some((line) => line.trim() === "npm run build"),
+				open.lines.join("|"),
+			);
+			assert.equal(open.lines.join("\n").includes("ctrl+o"), false);
+			assert.equal(shut.lines.join("\n").split("ctrl+o").length - 1, 1, shut.lines.join("|"));
+			assert.equal(shut.lines.join("\n").includes("npm run build"), false);
+		}
+	});
+
+	void it("heads an opened job with its title, leaves the id to the call header, and puts its command below", () => {
+		const call = { tool: "job j-3f2a", code: "npm run build", language: "bash" };
+
+		const display: StatusDisplay = {
+			kind: "open",
+			name: "builder",
+			title: "Production build of the web bundle",
+			step: { number: "j-3f2a", depth: 0, call, state: "running", note: "running 2m 0s" },
+			code: call,
+			output: { lines: ["log 1"], tail: true, total: 25 },
+		};
+
+		const { lines } = render(display, false, { who: "builder", open: "j-3f2a" });
+
+		assert.equal(lines[0], "  Production build of the web bundle  ⏵ running 2m 0s · 25 lines");
+		assert.equal(lines[1], "  <bash>npm run build");
+	});
+
+	void it("hides whole job entries in a collapsed summary, keeps it to the preview rows hint included, and counts in its hint the rows Ctrl+O adds", () => {
+		const word = fc.constantFrom("build", "watch", "漢字", "👾", "the", "monorepo", "e\u0301");
+		const suffix = fc.array(word, { maxLength: 12 }).map((words) => words.join(" "));
+
+		fc.assert(
+			fc.property(
+				fc.integer({ min: 20, max: 200 }),
+				fc.array(fc.tuple(suffix, fc.integer({ min: 0, max: 4 }), fc.boolean()), { minLength: 1, maxLength: 4 }),
+				(width, specs) => {
+					const jobs = specs.map(
+						([rest, lines, command], index) =>
+							({
+								id: `j-000${index + 1}`,
+								title: `Job${index + 1} ${rest}`.trim(),
+								state: "running",
+								call: { tool: "job", code: command ? "npm run build" : "", language: "bash" },
+								note: `running ${index + 1}m 0s · last output 3s ago`,
+								output: Array.from({ length: lines }, (_, line) => `out ${line}`),
+							}) satisfies DisplayJob,
+					);
+
+					const shut = render(summary(jobs), false, { who: "builder" }, width, true).lines;
+					const open = render(summary(jobs), true, { who: "builder" }, width, true).lines;
+					const text = shut.join(" ").replace(/\s+/g, " ");
+
+					assert.ok(shut.length <= PREVIEW_LINES, `at most ${PREVIEW_LINES} rows: ${shut.join("|")}`);
+
+					jobs.forEach((job, index) => {
+						if (!text.includes(`Job${index + 1}`)) return;
+						assert.ok(text.includes(`(${job.id})`), `a shown entry keeps its id: ${shut.join("|")}`);
+						assert.ok(text.includes(`running ${index + 1}m 0s`), `and its outcome: ${shut.join("|")}`);
+					});
+					const at = shut.findIndex((line) => line.startsWith("  ... ("));
+
+					if (at === -1) {
+						assert.equal(shut.length, open.length, `no hint only when nothing is hidden: ${shut.join("|")}`);
+
+						return;
+					}
+
+					const height = shut.slice(at).findIndex((line) => line.includes("expand)")) + 1;
+					const count = Number(/\.\.\. \((\d+)\s+more\s+lines?/.exec(shut.slice(at, at + height).join(" "))?.[1]);
+
+					assert.equal(
+						count,
+						open.length - (shut.length - height),
+						`the hint counts the added rows: ${shut.join("|")}`,
+					);
+				},
+			),
+			{ numRuns: 80 },
+		);
 	});
 
 	void it("names an opened job in the header", () => {

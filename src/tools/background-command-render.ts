@@ -15,13 +15,15 @@ import {
 	blockRows,
 	expandHintText,
 	fitRow,
+	hangingRows,
 	type Hiding,
 	hidingOf,
 	hintRow,
 	titleRows,
 	wrapRows,
 } from "./background-preview.ts";
-import { type JobHeadOptions, jobHeadParts } from "./job-row-paint.ts";
+import { cutTitle, type JobHead, type JobHeadOptions, jobHeadParts, listHeads } from "./job-row-paint.ts";
+import { shownTitle } from "./job-title.ts";
 import type { DisplayJob } from "./subagent-status-display.ts";
 import {
 	codeLines,
@@ -33,7 +35,7 @@ import {
 	plainCode,
 	PREVIEW_LINES,
 } from "./subagent-status-paint.ts";
-import { untrustedText } from "./subagent-status-safe-display.ts";
+import { inlineText, untrustedText } from "./subagent-status-safe-display.ts";
 import { terminalLogLine } from "./terminal-log-text.ts";
 
 const PADDING_X = 2;
@@ -67,6 +69,7 @@ function cachedLines(draw: (width: number) => string[]) {
 
 export interface BackgroundCallArgs {
 	action?: unknown;
+	title?: unknown;
 	command?: unknown;
 	id?: unknown;
 	timeout?: unknown;
@@ -89,10 +92,6 @@ const OldStartSchema = Type.Object({
 const LOG_LABEL = "Log: ";
 
 const NO_COMPLETE_LINE = `no complete line in its last ${formatBinaryBytes(LOG_TAIL_BYTES)}`;
-
-export function inlineText(text: string) {
-	return untrustedText(text).replace(/\n/g, "\\n").replace(/\t/g, "\\t");
-}
 
 function title(theme: Theme, words: string) {
 	return `▸ ${theme.fg("toolTitle", theme.bold(words))}`;
@@ -117,29 +116,48 @@ export function codeBlock(command: string, paint: Paint) {
 function startCallLines(args: BackgroundCallArgs, paint: Paint, width: number, hintText: string) {
 	const { theme } = paint;
 	const timeout = Value.Check(Count, args.timeout) && Number.isFinite(args.timeout) ? args.timeout : undefined;
-	const limit = hints(theme, timeout === undefined ? [] : [`time limit ${formatElapsed(timeout)}`]);
-	const head = title(theme, "Start job");
+	const limitText = timeout === undefined ? undefined : `time limit ${formatElapsed(timeout)}`;
+	const limit = hints(theme, limitText === undefined ? [] : [limitText]);
+	const lead = title(theme, "Start job");
+	const name = Value.Check(Text, args.title) ? shownTitle(args.title) : "";
+	const named = (shown: string) => (shown === "" ? lead : `${lead} ${theme.fg("accent", theme.bold(shown))}`);
+	const besideLimit = visibleWidth(named(name)) + visibleWidth(limit) <= width;
+	const shownLimit = besideLimit ? limit : "";
+	const head = besideLimit ? named(name) : named(cutTitle(name, Math.max(1, width - visibleWidth(lead) - 1)));
+
+	// WARNING: the expanded view always shows the whole title and the time limit; only the collapsed one gives them up.
+	const shownHead = paint.expanded ? named(name) : head;
+	const shownTail = paint.expanded ? limit : shownLimit;
+
+	const heading = () => {
+		if (!paint.expanded) return titleRows(`${shownHead}${shownTail}`, hintText, theme, width, INDENT);
+		const rows = hangingRows(shownHead, width, INDENT.length);
+		const last = rows.at(-1) ?? "";
+
+		if (limitText === undefined) return rows;
+
+		if (visibleWidth(last) + visibleWidth(limit) <= width) return [...rows.slice(0, -1), `${last}${limit}`];
+
+		return [...rows, fitRow(`${INDENT}${theme.fg("dim", limitText)}`, width)];
+	};
+
 	const command = untrustedText(Value.Check(Text, args.command) ? args.command : "");
 
-	if (command.trim() === "") return titleRows(`${head}${limit}`, hintText, theme, width, INDENT);
+	if (command.trim() === "") return heading();
 	const lines = plainCode(command);
 
 	const room = Math.min(
 		INLINE_CALL_WIDTH,
-		width - visibleWidth(head) - visibleWidth(limit) - 2 - visibleWidth(hintText),
+		width - visibleWidth(shownHead) - visibleWidth(shownTail) - 2 - visibleWidth(hintText),
 	);
 
 	if (lines.length === 1 && room >= MIN_HEADER_CALL_WIDTH && visibleWidth(lines[0]) <= room) {
-		const inline = `${head}  ${codeLines(command, "bash", paint)[0] ?? ""}${limit}`;
+		const inline = `${shownHead}  ${codeLines(command, "bash", paint)[0] ?? ""}${shownTail}`;
 
 		return [hintText === "" ? inline : `${inline}${theme.fg("dim", hintText)}`];
 	}
 
-	return [
-		...titleRows(`${head}${limit}`, hintText, theme, width, INDENT),
-		...blockRows(codeBlock(command, paint), paint, width, INDENT, true),
-		"",
-	];
+	return [...heading(), ...blockRows(codeBlock(command, paint), paint, width, INDENT, true), ""];
 }
 
 function callLines(args: BackgroundCallArgs, paint: Paint, width: number, hintText: string) {
@@ -193,13 +211,6 @@ export function renderBackgroundCall(
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
-function hanging(text: string, width: number, hang: number) {
-	const pad = " ".repeat(Math.min(hang, Math.max(0, width - 1)));
-	const [first = "", ...rest] = wrapRows(text, Math.max(1, width - pad.length));
-
-	return [first, ...rest.map((row) => `${pad}${row}`)];
-}
-
 function chunked(text: string, width: number, hang: number) {
 	const pad = " ".repeat(Math.min(hang, Math.max(0, width - 1)));
 	const rows: string[] = [];
@@ -242,12 +253,16 @@ function tildePath(path: string) {
 }
 
 function displayJob(row: BackgroundJobRow) {
-	return {
+	const job: DisplayJob = {
 		id: inlineText(row.id),
 		state: row.state,
 		call: { tool: "job", code: untrustedText(row.command), language: "bash" },
 		note: inlineText(row.note),
-	} satisfies DisplayJob;
+	};
+
+	if (row.title !== undefined) job.title = row.title;
+
+	return job;
 }
 
 export function warningRows(warnings: DisplayWarning[], paint: Paint, width: number, indent = "") {
@@ -261,7 +276,7 @@ export function warningRows(warnings: DisplayWarning[], paint: Paint, width: num
 		if (!paint.expanded) return [`${indent}${fitRow(text, inner)}`];
 		const detail = warning.detail === undefined ? "" : theme.fg("muted", ` · ${inlineText(warning.detail)}`);
 
-		return hanging(`${text}${detail}`, inner, 2).map((row) => `${indent}${row}`);
+		return hangingRows(`${text}${detail}`, inner, 2).map((row) => `${indent}${row}`);
 	});
 }
 
@@ -271,19 +286,20 @@ export function noteRows(notes: string[], paint: Paint, width: number, indent = 
 	return notes.map((note) => `${indent}${fitRow(paint.theme.fg("dim", inlineText(note)), inner)}`);
 }
 
-function headRows(job: DisplayJob, paint: Paint, width: number, name: JobHeadOptions["name"]) {
-	const parts = jobHeadParts(job, paint, { name });
+function entryRows(job: DisplayJob, head: JobHead, paint: Paint, width: number, options: JobHeadOptions) {
+	if (!paint.expanded) return head.rows.map((row) => fitRow(row, width));
+	const wrapped = (rows: string[]) => rows.flatMap((row) => wrapRows(row, width));
 
-	if (!paint.expanded) return [fitRow(parts.row, width)];
+	if (head.whole || (job.call.code ?? "").trim() === "") return wrapped(head.rows);
+	const bare = job.title === undefined ? jobHeadParts(job, paint, { ...options, inline: false }) : head;
 
-	if (parts.whole || (job.call.code ?? "").trim() === "") return wrapRows(parts.row, width);
-	const bare = jobHeadParts(job, paint, { name, inline: false });
-
-	return [...wrapRows(bare.row, width), ...blockRows(codeBlock(job.call.code ?? "", paint), paint, width, INDENT)];
+	return [...wrapped(bare.rows), ...blockRows(codeBlock(job.call.code ?? "", paint), paint, width, INDENT)];
 }
 
-function jobRows(row: BackgroundJobRow, paint: Paint, width: number, name: JobHeadOptions["name"] = "none") {
-	return headRows(displayJob(row), paint, width, name);
+function jobRows(row: BackgroundJobRow, paint: Paint, width: number, options: JobHeadOptions = { name: "none" }) {
+	const job = displayJob(row);
+
+	return entryRows(job, jobHeadParts(job, paint, options), paint, width, options);
 }
 
 export function tailLines(text: string, count: number) {
@@ -315,13 +331,28 @@ export function logRows(
 	return log.empty === undefined ? [] : [`${indent}${fitRow(theme.fg("muted", log.empty), inner)}`];
 }
 
-function listRows(jobs: BackgroundJobRow[], paint: Paint, width: number) {
-	if (paint.expanded) return jobs.flatMap((row) => jobRows(row, paint, width, "id"));
-	const shown = jobs.length <= PREVIEW_LINES ? jobs : jobs.slice(-PREVIEW_LINES);
-	const rows = shown.map((row) => fitRow(jobHeadParts(displayJob(row), paint, { name: "id" }).row, width));
-	const hidden = jobs.length - shown.length;
+function listEntries(jobs: DisplayJob[], paint: Paint, width: number) {
+	const heads = listHeads(jobs, paint);
 
-	return hidden === 0 ? rows : [hintRow(paint, hidden, "earlier jobs", width), ...rows];
+	return jobs.flatMap((job, index) => entryRows(job, heads[index], paint, width, { name: "id" }));
+}
+
+// WARNING: README (background_command) promises at most PREVIEW_LINES rows of whole entries at the terminal's width, the newest, plus a hint.
+function listRows(jobs: BackgroundJobRow[], paint: Paint, width: number) {
+	const all = jobs.map(displayJob);
+
+	if (paint.expanded) return listEntries(all, paint, width);
+
+	for (let count = Math.min(all.length, PREVIEW_LINES); count > 0; count--) {
+		const rows = listEntries(all.slice(-count), paint, width);
+		const hidden = all.length - count;
+
+		if (rows.length <= PREVIEW_LINES || count === 1) {
+			return hidden === 0 ? rows : [hintRow(paint, hidden, "earlier jobs", width), ...rows];
+		}
+	}
+
+	return [];
 }
 
 function emptyLog(row: BackgroundJobRow) {

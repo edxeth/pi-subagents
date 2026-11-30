@@ -179,6 +179,20 @@ void describe("subagent_status: opening a child's background job (jobs in subage
 		assert.match(result.text, /output: its log is gone/);
 	});
 
+	void it("names an opened job's title after its id in the text, and hands the title to the view", async () => {
+		const { call } = setup({ title: "Production build of the web bundle" });
+		const result = await call({ who: "a1b2", open: "j-3f2a" });
+
+		assert.match(
+			result.text,
+			/^builder \[a1b2\] job j-3f2a \(Production build of the web bundle\) · running 1m 0s · last output 3s ago · log /m,
+		);
+		assert.equal(
+			result.display?.kind === "open" ? result.display.title : undefined,
+			"Production build of the web bundle",
+		);
+	});
+
 	void it("hands the TUI the job with its command as bash and the end of its log", async () => {
 		const { call } = setup();
 		const { display } = await call({ who: "a1b2", open: "j-3f2a" });

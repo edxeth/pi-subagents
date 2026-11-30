@@ -17,6 +17,7 @@ export interface AdoptedJob {
 }
 
 export interface AdoptJobOptions {
+	title?: string;
 	command: string;
 	cwd: string;
 	logPathFor: (id: string) => string;
@@ -38,6 +39,8 @@ export function adoptJob(options: AdoptJobOptions) {
 		state: "running",
 		logCuts: 0,
 	};
+
+	if (options.title !== undefined) job.title = options.title;
 
 	let settleEnded!: (job: BackgroundJob) => void;
 

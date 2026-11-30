@@ -14,7 +14,7 @@ import {
 import { isJsonObject, parseJson, readJsonString } from "../session/session-json.ts";
 import { escapeControl } from "./document-pages.ts";
 import { stuckSigns } from "./child-attention.ts";
-import { idleJobsHeadline, jobDisplayRows, jobSummaryLines, runningJobs, runningJobsText } from "./child-jobs-view.ts";
+import { jobDisplayRows, jobSummaryLines, runningJobs, runningJobsText } from "./child-jobs-view.ts";
 import {
 	type ObservationClock,
 	type ObservedChild,
@@ -486,7 +486,7 @@ function summaryHeadline(child: ObservedChild, health: StateHealth, now: number,
 	}
 
 	const text = `${STATE_LABELS[state.state]} ${age(state.since, now)}`;
-	const jobs = jobsLive(child, health) && state.state === "idle" ? idleJobsHeadline(state, now) : undefined;
+	const jobs = jobsLive(child, health) && state.state === "idle" ? runningJobsText(state) : undefined;
 
 	if (jobs) return `${text} · ${jobs}`;
 

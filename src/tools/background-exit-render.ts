@@ -1,4 +1,5 @@
 import { type ExtensionAPI, highlightCode, type Theme } from "@earendil-works/pi-coding-agent";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { formatElapsed } from "../runtime/elapsed-format.ts";
@@ -7,7 +8,6 @@ import {
 	codeBlock,
 	contentText,
 	fallbackRows,
-	inlineText,
 	logPathLines,
 	logRows,
 	noteRows,
@@ -18,7 +18,8 @@ import { blockRows, expandHintText, fitRow, hidingOf, titleRows, wrapRows } from
 import { createSubagentMessageBox } from "./message-renderers.ts";
 import type { DisplayState } from "./subagent-status-display.ts";
 import { codeLines, type Highlight, icon, oneLine, type Paint } from "./subagent-status-paint.ts";
-import { untrustedText } from "./subagent-status-safe-display.ts";
+import { shownTitle } from "./job-title.ts";
+import { inlineText, untrustedText } from "./subagent-status-safe-display.ts";
 
 const ID = Type.Object({ id: Type.String() });
 
@@ -75,15 +76,46 @@ function stateOf(facts: ExitFacts) {
 	return (facts.state === "exited" && facts.exitCode === 0 ? "ok" : "error") satisfies DisplayState;
 }
 
-function header(facts: ExitFacts, state: DisplayState, paint: Paint, width: number, hintText: string) {
-	const { theme } = paint;
+// WARNING: README (background_command) gives the shape: one row when it fits whole, else the title on its own rows and "(id) — outcome" under it; nothing is cut.
+function titledHeader(title: string, facts: ExitFacts, state: DisplayState, paint: Paint, hintText: string) {
+	const { theme, width } = paint;
+	const mark = icon(state, theme);
+	const lead = visibleWidth(mark) + 1;
+	const id = facts.id === undefined ? "" : `(${inlineText(facts.id)})`;
+	const outcome = `${theme.fg("dim", "—")} ${inlineText(outcomeOf(facts))}`;
+	const named = `${mark} ${theme.fg("toolTitle", theme.bold(title))}`;
+	const row = `${named}${id === "" ? "" : ` ${theme.fg("dim", id)}`} ${outcome}`;
 
-	const name = theme.fg(
-		"toolTitle",
-		theme.bold(facts.id === undefined ? "background job" : `job ${inlineText(facts.id)}`),
+	if (visibleWidth(row) <= width) return titleRows(row, hintText, theme, width);
+	const pad = " ".repeat(Math.min(lead, Math.max(0, width - 1)));
+	const room = Math.max(1, width - pad.length);
+
+	const top = wrapRows(title, room).map((part, index) =>
+		fitRow(`${index === 0 ? `${mark} ` : pad}${theme.fg("toolTitle", theme.bold(part))}`, width),
 	);
 
-	const row = `${icon(state, theme)} ${name} ${theme.fg("dim", "—")} ${inlineText(outcomeOf(facts))}`;
+	const below = wrapRows(`${id === "" ? "" : `${theme.fg("dim", id)} `}${outcome}`, room).map(
+		(part) => `${pad}${part}`,
+	);
+
+	const last = top.at(-1) ?? "";
+
+	if (hintText === "") return [...top, ...below];
+
+	if (visibleWidth(last) + visibleWidth(hintText) <= width) {
+		return [...top.slice(0, -1), `${last}${theme.fg("dim", hintText)}`, ...below];
+	}
+
+	return [...top, ...below, fitRow(theme.fg("dim", hintText.trimStart()), width)];
+}
+
+function header(facts: ExitFacts, state: DisplayState, paint: Paint, width: number, hintText: string) {
+	const { theme } = paint;
+	const title = facts.display?.title === undefined ? "" : shownTitle(facts.display.title);
+
+	if (title !== "") return titledHeader(title, facts, state, paint, hintText);
+	const name = facts.id === undefined ? "background job" : `job ${inlineText(facts.id)}`;
+	const row = `${icon(state, theme)} ${theme.fg("toolTitle", theme.bold(name))} ${theme.fg("dim", "—")} ${inlineText(outcomeOf(facts))}`;
 
 	return paint.expanded ? wrapRows(row, width) : titleRows(row, hintText, theme, width);
 }

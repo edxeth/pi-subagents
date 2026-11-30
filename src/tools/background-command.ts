@@ -29,6 +29,7 @@ import { installJobWidget } from "../runtime/job-widget.ts";
 import { jobLogSession } from "../runtime/job-log-place.ts";
 import { parentMessageSink } from "../runtime/parent-delivery.ts";
 import { readProcessStart } from "../runtime/process-group-liveness.ts";
+import { checkedTitle } from "./job-title.ts";
 import { startThroughReplacedBash } from "./replaced-bash-jobs.ts";
 import { registerSessionBash } from "./session-bash.ts";
 import {
@@ -55,6 +56,12 @@ const Params = Type.Object(
 		action: Type.Union([Type.Literal("start"), Type.Literal("status"), Type.Literal("stop")], {
 			description: "start: run a command in the background. status: a job's state and log. stop: end a running job.",
 		}),
+		title: Type.Optional(
+			Type.String({
+				description:
+					"start, required: what runs and what it is for, in 3-8 words of sentence case, not an instruction, at most 80 characters, e.g. Login server for the browser tests. The operator and any agent that observes this session see it.",
+			}),
+		),
 		command: Type.Optional(
 			Type.String({ description: "start: the shell command, run with bash in the session's working directory." }),
 		),
@@ -109,6 +116,7 @@ const JobStateSchema = Type.Union([
 const OutputSchema = Type.Object({
 	action: Type.Union([Type.Literal("start"), Type.Literal("status"), Type.Literal("stop")]),
 	id: Type.Optional(Type.String()),
+	title: Type.Optional(Type.String()),
 	state: Type.Optional(JobStateSchema),
 	exit_code: Type.Optional(
 		Type.Union([Type.Number(), Type.Null()], { description: "null when a signal ended the command" }),
@@ -119,7 +127,13 @@ const OutputSchema = Type.Object({
 	log_tail: Type.Optional(Type.String({ description: "status of one job: the last lines of its log" })),
 	jobs: Type.Optional(
 		Type.Array(
-			Type.Object({ id: Type.String(), state: JobStateSchema, command: Type.String(), elapsed_seconds: Type.Number() }),
+			Type.Object({
+				id: Type.String(),
+				title: Type.Optional(Type.String()),
+				state: JobStateSchema,
+				command: Type.String(),
+				elapsed_seconds: Type.Number(),
+			}),
 			{ description: "status without an id: every job of this session" },
 		),
 	),
@@ -148,11 +162,30 @@ function jobFacts(action: StructuredResult["action"], job: BackgroundJob, extra:
 		elapsed_seconds: elapsedSeconds(job),
 	};
 
+	if (job.title !== undefined) facts.title = job.title;
+
 	if (job.exitCode !== undefined) facts.exit_code = job.exitCode;
 
 	if (job.pid !== undefined) facts.pid = job.pid;
 
 	return { ...facts, ...extra } satisfies StructuredResult;
+}
+
+function listedJob(job: BackgroundJob) {
+	const entry: NonNullable<StructuredResult["jobs"]>[number] = {
+		id: job.id,
+		state: job.state,
+		command: job.command,
+		elapsed_seconds: elapsedSeconds(job),
+	};
+
+	if (job.title !== undefined) entry.title = job.title;
+
+	return entry;
+}
+
+function named(job: BackgroundJob) {
+	return job.title === undefined ? job.id : `${job.id} (${job.title})`;
 }
 
 function startedText(job: BackgroundJob) {
@@ -288,7 +321,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 		const timeoutSeconds = timeouts.get(job.id);
 
 		const text =
-			`Background job ${job.id} ${stateText(job, timeoutSeconds)}: ${job.command}.` +
+			`Background job ${named(job)} ${stateText(job, timeoutSeconds)}: ${job.command}.` +
 			`${leftoversText(job)}${prune} ${logExcerpt(job, tail, true)}`;
 
 		const details: ExitDetails = { id: job.id, state: job.state, exitCode: job.exitCode, logPath: job.logPath };
@@ -308,7 +341,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 
 	async function startAsOwnBashCall(
 		toolCallId: string,
-		request: { command: string; timeout?: number },
+		request: { title: string; command: string; timeout?: number },
 		owner: OwnerBirth,
 		ctx: ExtensionToolContext,
 	) {
@@ -320,6 +353,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 
 		const startOwnJob = (command: string) => {
 			spawned.job = startJob({
+				title: request.title,
 				command,
 				cwd,
 				timeoutMs: request.timeout === undefined ? undefined : request.timeout * MS_PER_SECOND,
@@ -368,6 +402,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 
 	async function start(toolCallId: string, params: Params, signal: AbortSignal | undefined, ctx: ExtensionToolContext) {
 		if (!params.command) throw new Error("Refused: action start needs a command.");
+		const title = checkedTitle(params.title);
 
 		if (signal?.aborted) throw new Error("Not started: the call was stopped before the job started.");
 
@@ -383,7 +418,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 
 		const own =
 			owner !== undefined && sessionBash.owned()
-				? await startAsOwnBashCall(toolCallId, { command: params.command, timeout: params.timeout }, owner, ctx)
+				? await startAsOwnBashCall(toolCallId, { title, command: params.command, timeout: params.timeout }, owner, ctx)
 				: undefined;
 
 		if (own === undefined && signal?.aborted) {
@@ -393,6 +428,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 		const job =
 			own ??
 			startThroughReplacedBash(ctx, {
+				title,
 				command: params.command,
 				timeoutSeconds: params.timeout,
 				logPathFor: (id) =>
@@ -401,7 +437,14 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 			});
 
 		if (params.timeout !== undefined) timeouts.set(job.id, params.timeout);
-		const structured: StructuredResult = { action: "start", id: job.id, state: "running", log_path: job.logPath };
+
+		const structured: StructuredResult = {
+			action: "start",
+			id: job.id,
+			title,
+			state: "running",
+			log_path: job.logPath,
+		};
 
 		if (job.pid !== undefined) structured.pid = job.pid;
 
@@ -444,16 +487,11 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 					}
 
 					return textResult(
-						jobs.map((job) => `${job.id} ${stateText(job, timeouts.get(job.id))}: ${job.command}`).join("\n"),
+						jobs.map((job) => `${named(job)} ${stateText(job, timeouts.get(job.id))}: ${job.command}`).join("\n"),
 						{ action: "status", jobs: jobs.map((job) => job.id), display: listDisplay(jobs, Date.now()) },
 						{
 							action: "status",
-							jobs: jobs.map((job) => ({
-								id: job.id,
-								state: job.state,
-								command: job.command,
-								elapsed_seconds: elapsedSeconds(job),
-							})),
+							jobs: jobs.map(listedJob),
 						},
 					);
 				}
@@ -466,7 +504,8 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 				const tail = readLogTail(job.logPath, params.tail ?? DEFAULT_TAIL_LINES);
 
 				return textResult(
-					`Job ${job.id} ${stateText(job, timeouts.get(job.id))}.${leftoversText(job)} ` + logExcerpt(job, tail, false),
+					`Job ${named(job)} ${stateText(job, timeouts.get(job.id))}.${leftoversText(job)} ` +
+						logExcerpt(job, tail, false),
 					{ action: "status", id: job.id, state: job.state, display: statusDisplay(job, tail, Date.now()) },
 					jobFacts("status", job, { log_tail: tail.lines.join("\n") }),
 				);

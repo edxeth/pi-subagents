@@ -15,6 +15,7 @@ const StateSchema = Type.Union([
 
 const JobRowSchema = Type.Object({
 	id: Type.String(),
+	title: Type.Optional(Type.String()),
 	state: StateSchema,
 	command: Type.String(),
 	note: Type.String(),
@@ -60,6 +61,7 @@ export type BackgroundJobRow = Static<typeof JobRowSchema>;
 export type BackgroundDisplay = Static<typeof BackgroundDisplaySchema>;
 
 export const ExitDisplaySchema = Type.Object({
+	title: Type.Optional(Type.String()),
 	command: Type.String(),
 	ok: Type.Boolean(),
 	outcome: Type.String(),
@@ -75,7 +77,11 @@ export type ExitDisplay = Static<typeof ExitDisplaySchema>;
 export type LeftoverStop = "signaled" | "unconfirmed" | "gone" | "none";
 
 function jobRow(job: BackgroundJob, now: number, note = jobNote(job, now, "whole")) {
-	return { id: job.id, state: jobState(job), command: job.command, note } satisfies BackgroundJobRow;
+	const row: BackgroundJobRow = { id: job.id, state: jobState(job), command: job.command, note };
+
+	if (job.title !== undefined) row.title = job.title;
+
+	return row;
 }
 
 function counted(count: number, noun: string, plural = `${noun}s`) {
@@ -221,7 +227,7 @@ export function exitDisplay(
 
 	if (end.pruneError !== undefined) warnings.push({ text: "the prune of old job logs failed", detail: end.pruneError });
 
-	return {
+	const display: ExitDisplay = {
 		command: job.command,
 		ok: jobState(job) === "ok",
 		outcome: exitOutcome(job, end.timeoutSeconds, failureReason(job, end.tail)),
@@ -230,5 +236,9 @@ export function exitDisplay(
 		logMore: end.tail.more,
 		warnings,
 		notes: cutNotes(job),
-	} satisfies ExitDisplay;
+	};
+
+	if (job.title !== undefined) display.title = job.title;
+
+	return display;
 }

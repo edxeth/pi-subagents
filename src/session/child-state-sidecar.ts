@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { storedTitle } from "../tools/job-title.ts";
 import {
 	isJsonObject,
 	type JsonObject,
@@ -97,6 +98,7 @@ const CHILD_JOB_ID = /^j-[0-9a-f]{1,16}$/;
 
 export interface ChildJob {
 	id: string;
+	title?: string;
 	command: string;
 	state: ChildJobState;
 	startedAt: number;
@@ -279,6 +281,7 @@ function decodeJob(value: JsonValue) {
 
 	if (startedAt === undefined || logPath === undefined) return undefined;
 	const job: ChildJob = { id, command, state, startedAt, logPath };
+	const title = readJsonString(value.title);
 	const endedAt = readJsonNumber(value.endedAt);
 	const exitCode = value.exitCode === null ? null : readJsonNumber(value.exitCode);
 	const signal = readJsonString(value.signal);
@@ -289,6 +292,10 @@ function decodeJob(value: JsonValue) {
 	const commandCut = readJsonBoolean(value.commandCut);
 	const outputCut = readJsonBoolean(value.outputCut);
 	const outputRevision = readJsonNumber(value.outputRevision);
+
+	const kept = title === undefined ? undefined : storedTitle(title);
+
+	if (kept !== undefined) job.title = kept;
 
 	if (endedAt !== undefined) job.endedAt = endedAt;
 

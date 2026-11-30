@@ -71,6 +71,7 @@ function jobDisplay(job: ChildJob, name: string, now: number, output: DisplayOut
 	return {
 		kind: "open",
 		name,
+		title: job.title,
 		step: { number: job.id, depth: 0, call, state: jobState(job), note: jobNote(job, now) },
 		code: call,
 		output,
@@ -304,7 +305,8 @@ async function openedPage(
 	budget: number,
 	limits: SearchLimits,
 ) {
-	const header = `${target.label} job ${job.id} · ${jobNote(job, target.now)} · log ${job.logPath} · ${sizeText(opened)}`;
+	const named = job.title === undefined ? job.id : `${job.id} (${job.title})`;
+	const header = `${target.label} job ${named} · ${jobNote(job, target.now)} · log ${job.logPath} · ${sizeText(opened)}`;
 	const room = budget - Buffer.byteLength(header) - 1;
 	const texts = prefaceTexts(job, opened);
 	const start = pageStart(target, job, opened, texts, request.cursor);

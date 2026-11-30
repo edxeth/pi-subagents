@@ -21,6 +21,7 @@ export interface DisplayStep {
 
 export interface DisplayJob {
 	id: string;
+	title?: string | undefined;
 	state: DisplayState;
 	call: DisplayCall;
 	note: string;
@@ -69,6 +70,7 @@ export type StatusDisplay =
 	| {
 			kind: "open";
 			name: string;
+			title?: string | undefined;
 			step: DisplayStep;
 			code?: DisplayCall | undefined;
 			codeCutAt?: number | undefined;

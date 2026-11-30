@@ -34,6 +34,7 @@ type Bash = "builtin" | "replaced" | "none";
 const StructuredResult = Type.Object({
 	action: Type.String(),
 	id: Type.Optional(Type.String()),
+	title: Type.Optional(Type.String()),
 	state: Type.Optional(Type.String()),
 	pid: Type.Optional(Type.Number()),
 	log_path: Type.Optional(Type.String()),
@@ -50,8 +51,13 @@ const BashInput = Type.Object({ command: Type.String() });
 
 interface CallParams {
 	action: "start" | "status" | "stop";
+	title?: string;
 	command?: string;
 	id?: string;
+}
+
+function startArgs(command: string) {
+	return { action: "start", title: "Test job", command } satisfies { action: "start"; title: string; command: string };
 }
 
 function markingBash(cwd: string, spawned: string[] = []) {
@@ -67,7 +73,14 @@ function markingBash(cwd: string, spawned: string[] = []) {
 function startCallMessage(id: string, command: string) {
 	return {
 		role: "assistant",
-		content: [{ type: "toolCall", id, name: BACKGROUND_COMMAND_TOOL_NAME, arguments: { action: "start", command } }],
+		content: [
+			{
+				type: "toolCall",
+				id,
+				name: BACKGROUND_COMMAND_TOOL_NAME,
+				arguments: startArgs(command),
+			},
+		],
 		api: "anthropic-messages",
 		provider: "offline",
 		model: "offline",
@@ -105,13 +118,7 @@ function callStart(live: AgentSession, id: string, command: string, signal?: Abo
 	assert.ok(tool, "background_command is registered");
 	live.agent.state.messages.push(startCallMessage(id, command));
 
-	return tool.execute(
-		id,
-		{ action: "start", command },
-		signal,
-		undefined,
-		live.extensionRunner.createToolContext(id, signal),
-	);
+	return tool.execute(id, startArgs(command), signal, undefined, live.extensionRunner.createToolContext(id, signal));
 }
 
 function session(bash: Bash, gate?: (command: string) => string | undefined) {
@@ -216,7 +223,7 @@ void describe("background_command policy: a job starts as the session's bash cal
 		const { cwd, call } = session("none");
 		const marker = join(cwd, "ran");
 
-		await assert.rejects(call("call-1", { action: "start", command: "touch " + marker }), /no bash tool/);
+		await assert.rejects(call("call-1", startArgs("touch " + marker)), /no bash tool/);
 		assert.equal(existsSync(marker), false);
 		assert.deepEqual(listJobs(), []);
 	});
@@ -229,7 +236,7 @@ void describe("background_command policy: a job starts as the session's bash cal
 		const marker = join(cwd, "ran");
 
 		await assert.rejects(
-			call("call-1", { action: "start", command: "echo GATE_ME > " + marker }),
+			call("call-1", startArgs("echo GATE_ME > " + marker)),
 			/Not started: blocked by the test gate/,
 		);
 		assert.deepEqual(
@@ -243,7 +250,7 @@ void describe("background_command policy: a job starts as the session's bash cal
 
 	void it("runs an allowed start through Pi's built-in bash as a job with its own process group and crash record", async () => {
 		const { cwd, call, seenByGate } = session("builtin", () => undefined);
-		const result = await call("call-1", { action: "start", command: "sleep 30" });
+		const result = await call("call-1", startArgs("sleep 30"));
 		const data = structured(result);
 
 		assert.match(text(result), /^Started job j-[0-9a-f]{4} \(pid \d+\)/);
@@ -256,9 +263,9 @@ void describe("background_command policy: a job starts as the session's bash cal
 		assert.equal(readJobRecords(jobRecordsDir(cwd)).length, 1, "a crash record for the next session's sweep");
 	});
 
-	void it("runs the job through a bash another extension replaced", async () => {
+	void it("runs the job through a bash another extension replaced, and names it with its title", async () => {
 		const { recorder, call, seenByGate, spawned } = session("replaced", () => undefined);
-		const result = await call("call-1", { action: "start", command: "echo hook=$REPLACED_BASH" });
+		const result = await call("call-1", { action: "start", title: "Hook probe", command: "echo hook=$REPLACED_BASH" });
 		assert.equal(spawned.length, 1, "the replaced bash spawned the job");
 		const data = structured(result);
 
@@ -268,11 +275,13 @@ void describe("background_command policy: a job starts as the session's bash cal
 		assert.deepEqual(seenByGate, [{ toolName: "bash", command: "echo hook=$REPLACED_BASH" }]);
 		assert.ok(data.id);
 		assert.match(await exitText(recorder, data.id), /exited 0[\s\S]*hook=yes/);
+		assert.match(await exitText(recorder, data.id), new RegExp(`^Background job ${data.id} \\(Hook probe\\) exited 0`));
+		assert.equal(data.title, "Hook probe");
 	});
 
 	void it("stops a job that runs through a replaced bash, and ends it with the session", async () => {
 		const { recorder, call } = session("replaced");
-		const stopped = structured(await call("call-1", { action: "start", command: "sleep 30" }));
+		const stopped = structured(await call("call-1", startArgs("sleep 30")));
 
 		assert.ok(stopped.id);
 		assert.equal(
@@ -281,7 +290,7 @@ void describe("background_command policy: a job starts as the session's bash cal
 			"a job without its own process group is stopped through its bash call",
 		);
 		assert.match(await exitText(recorder, stopped.id), /stopped after/);
-		const ended = structured(await call("call-3", { action: "start", command: "sleep 30" }));
+		const ended = structured(await call("call-3", startArgs("sleep 30")));
 
 		assert.ok(ended.id);
 		assert.deepEqual(await stopAllJobs(), [], "the session's end saw it stop");
@@ -290,7 +299,7 @@ void describe("background_command policy: a job starts as the session's bash cal
 
 	void it("answers status and stop with structured results", async () => {
 		const { call } = session("builtin");
-		const started = structured(await call("call-1", { action: "start", command: "echo first-line; sleep 30" }));
+		const started = structured(await call("call-1", startArgs("echo first-line; sleep 30")));
 
 		assert.ok(started.id);
 		await waitUntil(() => existsSync(started.log_path ?? ""), "the log", WAIT_MS);
@@ -326,7 +335,7 @@ void describe("background_command policy: a job starts as the session's bash cal
 
 		try {
 			await assert.rejects(
-				call("c1", { action: "start", command: "echo ran > marker" }),
+				call("c1", startArgs("echo ran > marker")),
 				/Not started: this session is ending and stops its background jobs\./,
 			);
 			assert.deepEqual(spawned, [], "the refused start spawned nothing");

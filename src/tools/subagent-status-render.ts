@@ -177,13 +177,19 @@ function renderOpen(display: Extract<StatusDisplay, { kind: "open" }>, paint: Pa
 		!codeText.includes("\n") &&
 		visibleWidth(codeText) <= INLINE_CALL_WIDTH;
 
-	const inHeader = code === undefined || path !== undefined || oneLiner;
+	const titled = display.title !== undefined && display.title !== "";
+	const inHeader = !titled && (code === undefined || path !== undefined || oneLiner);
 	const call = inHeader && room >= MIN_HEADER_CALL_WIDTH ? `  ${inlineCall(step.call, room, paint)}` : "";
-	const lines = [`${theme.fg("toolTitle", theme.bold(step.call.tool))}${call}  ${status}`];
+
+	const name = titled
+		? theme.fg("toolTitle", theme.bold(display.title ?? ""))
+		: theme.fg("toolTitle", theme.bold(step.call.tool));
+
+	const lines = [`${name}${call}  ${status}`];
 
 	if (path !== undefined && (call === "" || visibleWidth(path) > room)) lines.push(theme.fg("muted", `path: ${path}`));
 
-	if (code && (!oneLiner || call === "" || visibleWidth(codeText) > room)) {
+	if (code && (titled || !oneLiner || call === "" || visibleWidth(codeText) > room)) {
 		lines.push(...codePreview(codeText, callLanguage(code), paint, "start", display.codeCutAt));
 	}
 

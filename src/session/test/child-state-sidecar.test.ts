@@ -32,6 +32,61 @@ void describe("child state file format", () => {
 		assert.match(read.raw, /"version":1/);
 	});
 
+	void it("reads back a job's title, and a job without one as before", () => {
+		const file = sessionFile();
+		const base = { command: "npm test", state: "running" as const, startedAt: 1, logPath: "/x.log" };
+
+		const state = childStateFixture({
+			jobs: [
+				{ id: "j-0001", title: "Unit tests", ...base },
+				{ id: "j-0002", ...base },
+			],
+		});
+
+		writeChildStateSidecar(file, state);
+		const read = readChildStateSidecar(file);
+
+		assert.equal(read.kind, "ok");
+
+		if (read.kind !== "ok") return;
+		assert.deepEqual(read.state.jobs, state.jobs);
+		assert.equal(Object.hasOwn(read.state.jobs?.[1] ?? {}, "title"), false);
+	});
+
+	void it("drops a state file's title that a start would refuse, or a blank one, when it reads it, and keeps the job", () => {
+		const file = sessionFile();
+		const base = { command: "npm test", state: "running" as const, startedAt: 1, logPath: "/x.log" };
+
+		const refused = [
+			"",
+			"   ",
+			"Unit\ntests",
+			"Unit \u202Etests",
+			"Unit\u2028tests",
+			"Unit \ud800",
+			"x".repeat(81),
+			"---",
+		];
+
+		const state = childStateFixture({
+			jobs: [
+				...refused.map((title, index) => ({ id: `j-000${index}`, title, ...base })),
+				{ id: "j-0009", title: " Unit tests ", ...base },
+			],
+		});
+
+		writeChildStateSidecar(file, state);
+		const read = readChildStateSidecar(file);
+
+		assert.equal(read.kind, "ok");
+
+		if (read.kind !== "ok") return;
+		assert.deepEqual(
+			read.state.jobs?.map((job) => [job.id, job.title]),
+			[...refused.map((_, index) => [`j-000${index}`, undefined]), ["j-0009", "Unit tests"]],
+		);
+	});
+
 	void it("reads back a running call's output tail and an interrupt acknowledgement", () => {
 		const file = sessionFile();
 

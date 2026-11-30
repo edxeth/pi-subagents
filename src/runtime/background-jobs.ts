@@ -27,6 +27,7 @@ export type JobState = "running" | "exited" | "stopped" | "timed-out" | "failed"
 
 export interface BackgroundJob {
 	id: string;
+	title?: string;
 	command: string;
 	cwd: string;
 	logPath: string;
@@ -51,6 +52,7 @@ export interface JobRecordStore {
 }
 
 export interface StartJobOptions {
+	title?: string;
 	command: string;
 	cwd: string;
 	logPathFor: (id: string) => string;
@@ -169,6 +171,8 @@ export function startJob(options: StartJobOptions) {
 		state: "running",
 		logCuts: 0,
 	};
+
+	if (options.title !== undefined) job.title = options.title;
 
 	let child: ChildProcess;
 

@@ -180,13 +180,45 @@ void describe("a child's background jobs in subagent_status", () => {
 		assert.deepEqual(wholeRows, ["…starts so", "line 2"], "an uncut log keeps its first line");
 	});
 
-	void it("display: the headline of an idle child names its running job, and each job is a row", () => {
+	void it("gives the parent a title of 41 emoji whole, never cut inside a UTF-16 pair", () => {
+		const title = "\u{1F47E}".repeat(41);
+		const text = formatSummary(child(), ok(idleWithJobs([{ ...running, title }])), clock);
+
+		assert.ok(text.includes(`job j-3f2a (${title}): npm run build`), text);
+		assert.equal(/[\ud800-\udbff](?![\udc00-\udfff])/.test(text), false, "no lone high surrogate");
+	});
+
+	void it("names a job with its title in the summary text and the display rows, and a job without one as before", () => {
+		const titled: ChildJob = { ...running, title: "Production build", output: undefined };
+		const text = formatSummary(child(), ok(idleWithJobs([titled, passed])), clock);
+
+		assert.ok(
+			text.includes("⏵ job j-3f2a (Production build): npm run build · running 112m 0s · last output 3s ago"),
+			text,
+		);
+		assert.ok(text.includes("✓ job j-2b1c npm test · exited 0 after 4m 0s · ended 10m 0s ago"), text);
+		const display = summaryDisplay(child(), ok(idleWithJobs([titled, passed])), clock);
+
+		assert.equal(display.kind, "summary");
+
+		if (display.kind !== "summary") return;
+		assert.deepEqual(
+			display.jobs?.map((job) => [job.id, job.title]),
+			[
+				["j-3f2a", "Production build"],
+				["j-2b1c", undefined],
+			],
+		);
+		assert.equal(Object.hasOwn(display.jobs?.[1] ?? {}, "title"), false, "no title field for a job without one");
+	});
+
+	void it("display: the headline of an idle child counts its running jobs, and each job is a row", () => {
 		const display = summaryDisplay(child(), ok(idleWithJobs([running, failed])), clock);
 
 		assert.equal(display.kind, "summary");
 
 		if (display.kind !== "summary") return;
-		assert.equal(display.headline, "idle 5m 0s · job j-3f2a running 112m 0s · last output 3s ago");
+		assert.equal(display.headline, "idle 5m 0s · 1 job running");
 		assert.deepEqual(display.jobs, [
 			{
 				id: "j-3f2a",

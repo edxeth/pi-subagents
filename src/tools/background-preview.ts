@@ -24,6 +24,13 @@ export function wrapRows(line: string, width: number) {
 	return wrapTextWithAnsi(line, Math.max(1, width)).map((row) => fitRow(row, width));
 }
 
+export function hangingRows(text: string, width: number, hang: number) {
+	const pad = " ".repeat(Math.min(hang, Math.max(0, width - 1)));
+	const [first = "", ...rest] = wrapRows(text, Math.max(1, width - pad.length));
+
+	return [first, ...rest.map((row) => `${pad}${row}`)];
+}
+
 export function hintRow(paint: Paint, hidden: number, noun: string, width: number) {
 	const full = hint(paint, hidden, noun);
 

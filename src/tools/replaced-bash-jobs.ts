@@ -47,6 +47,7 @@ async function runAsJob(ctx: ExtensionToolContext, command: string, adopted: Ado
 }
 
 export interface ReplacedBashStart {
+	title?: string;
 	command: string;
 	timeoutSeconds?: number;
 	logPathFor: (id: string) => string;
@@ -57,6 +58,7 @@ export function startThroughReplacedBash(ctx: ExtensionToolContext, start: Repla
 	const controller = new AbortController();
 
 	const adopted = adoptJob({
+		title: start.title,
 		command: start.command,
 		cwd: ctx.cwd,
 		logPathFor: start.logPathFor,

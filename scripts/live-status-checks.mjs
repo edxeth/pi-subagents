@@ -342,3 +342,45 @@ export function childToolCalls(entries, name) {
 export function rawHeaderShown(screen) {
 	return screen.includes(RAW_HEADER);
 }
+
+const NOTE_START = String.raw`(?: {2,}(?:running|exited|stopped|stopping|timed out|failed to start|ended|nothing to stop)| — )`;
+
+const STATE_ROW = /^(\s*)[⏵✓✗·] +(.*)$/u;
+
+const UNTITLED_ID = /^(?:job )?(j-[0-9a-f]+)(?= {2}|$)/u;
+
+const ID_BEFORE_NOTE = new RegExp(String.raw`\((j-[0-9a-f]+)\)${NOTE_START}`, "gu");
+
+const ID_ROW = new RegExp(String.raw`^(\s+)\((j-[0-9a-f]+)\)(?:${NOTE_START}.*)?\s*$`, "u");
+
+function indentOf(row) {
+	return row.length - row.trimStart().length;
+}
+
+// WARNING: the renderer's job row grammar: the id is the one right before the note, or on an indented row under a stacked title.
+export function jobRowIds(screen) {
+	const ids = [];
+	let open;
+
+	for (const row of screen.split("\n")) {
+		const head = STATE_ROW.exec(row);
+
+		if (head !== null) {
+			const id = UNTITLED_ID.exec(head[2])?.[1] ?? [...head[2].matchAll(ID_BEFORE_NOTE)].at(-1)?.[1];
+
+			if (id !== undefined) ids.push(id);
+			open = id === undefined ? head[1].length : undefined;
+			continue;
+		}
+
+		if (open === undefined) continue;
+		const below = ID_ROW.exec(row);
+
+		if (below !== null && below[1].length > open) {
+			ids.push(below[2]);
+			open = undefined;
+		} else if (row.trim() === "" || indentOf(row) <= open) open = undefined;
+	}
+
+	return [...new Set(ids)];
+}

@@ -3,9 +3,13 @@ import { mock } from "node:test";
 import { findJob, startJob, stopAllJobs, stopJob } from "../background-jobs.ts";
 import { installJobWidget, jobWidgetLines } from "../job-widget.ts";
 import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../../../test/support/index.ts";
-import { extensionContext, recordingUi } from "../../../test/support/extension-context.ts";
+import { extensionContext, type RecordingUi, recordingUi } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
-import { rendererTheme } from "../../../test/support/theme.ts";
+import { RENDERER_THEME_BACKGROUND, RENDERER_THEME_FOREGROUND, rendererTheme } from "../../../test/support/theme.ts";
+import { Theme } from "@earendil-works/pi-coding-agent";
+import { FixtureTui } from "../../../test/support/tui-stub.ts";
+import { stripAnsi } from "../../../test/tools/overlay-harness.ts";
+import { visibleWidth } from "@earendil-works/pi-tui";
 
 const WAIT_MS = 5000;
 
@@ -13,6 +17,29 @@ const plainTheme = { fg: (_tone: string, text: string) => text, bold: (text: str
 
 function job(id: string, state: "running" | "exited", startedAt: number, command: string) {
 	return { id, state, startedAt, command, cwd: "/w", logPath: "/w/" + id + ".log", logCuts: 0 };
+}
+
+function titledJob(id: string, startedAt: number, title: string) {
+	return { ...job(id, "running", startedAt, "true"), title };
+}
+
+class ThrowingTheme extends Theme {
+	failing = true;
+
+	override fg(color: Parameters<Theme["fg"]>[0], text: string) {
+		if (this.failing) throw new Error("theme draw failed");
+
+		return super.fg(color, text);
+	}
+}
+
+function drawn(content: RecordingUi["widgets"][number]["content"], width: number) {
+	assert.ok(
+		content !== undefined && !Array.isArray(content),
+		"the panel is a component that draws for the width it gets",
+	);
+
+	return content(new FixtureTui(width), rendererTheme()).render(width).map(stripAnsi);
 }
 
 function sleepJob(cwd: string, command = "sleep 30") {
@@ -24,25 +51,105 @@ void describe("background jobs widget", () => {
 		await stopAllJobs();
 	});
 
-	void it("lists each running job with its id, elapsed time and command, under one header", () => {
+	void it("lists running jobs in columns of title (a job without one: its command), id and elapsed time, the title column taking all the room the id and the time leave", () => {
 		const now = Date.parse("2026-10-30T12:00:00Z");
 
 		const lines = jobWidgetLines(
 			plainTheme,
 			[
-				job("j-0001", "running", now - 130_000, "npm run verify"),
+				titledJob("j-0001", now - 130_000, "PHP dev server for the login tests"),
 				job("j-0002", "exited", now - 5000, "echo done"),
-				job("j-0003", "running", now - 4000, "cargo build --release " + "x".repeat(100)),
+				titledJob("j-0003", now - 12_000, "Bundle watcher"),
+				job("j-0004", "running", now - 3_720_000, "cargo build --release " + "x".repeat(100)),
 			],
 			now,
+			80,
 		);
 
-		assert.equal(lines[0], "● Background jobs · 2 running");
-		assert.match(lines[1] ?? "", /^ {2}j-0001 {2}2m 10s {2}npm run verify$/);
-		assert.match(lines[2] ?? "", /^ {2}j-0003 {2}4s {2}cargo build --release x+…$/);
-		assert.ok((lines[2] ?? "").length < 100, "a long command is shortened");
-		assert.equal(lines.length, 3, "an ended job is not listed");
-		assert.deepEqual(jobWidgetLines(plainTheme, [], now), []);
+		assert.deepEqual(lines, [
+			"● Background jobs · 3 running",
+			`  ${"Bundle watcher".padEnd(62)}  j-0003  12s`,
+			`  cargo build --release ${"x".repeat(39)}…  j-0004  62m 0s`,
+			"  … 1 more running",
+		]);
+		assert.deepEqual(
+			jobWidgetLines(
+				plainTheme,
+				[
+					titledJob("j-ec0d", now - 300_000, "Production build of the web bundle for the staging deploy"),
+					titledJob("j-f975", now - 12_000, "Bundle watcher"),
+				],
+				now,
+				78,
+			),
+			[
+				"● Background jobs · 2 running",
+				"  Production build of the web bundle for the staging deploy  j-ec0d  5m 0s",
+				`  ${"Bundle watcher".padEnd(57)}  j-f975  12s`,
+			],
+			"a second job does not shorten the first one's title",
+		);
+		assert.deepEqual(
+			jobWidgetLines(plainTheme, [titledJob("j-0001", now - 130_000, "PHP dev server for the login tests")], now, 80),
+			["● Background jobs · 1 running", "  PHP dev server for the login tests  j-0001  2m 10s"],
+		);
+		assert.deepEqual(jobWidgetLines(plainTheme, [], now, 80), []);
+	});
+
+	void it("leaves the id column out when the title would get under 12 cells beside it", () => {
+		const now = Date.parse("2026-10-30T12:00:00Z");
+		const php = [titledJob("j-5e1f", now - 130_000, "PHP dev server for the login tests")];
+
+		assert.equal(jobWidgetLines(plainTheme, php, now, 23)[1], "  PHP dev serv…  2m 10s");
+		assert.deepEqual(jobWidgetLines(plainTheme, php, now, 30)[1], "  PHP dev ser…  j-5e1f  2m 10s");
+		assert.deepEqual(
+			jobWidgetLines(plainTheme, [titledJob("j-5e1f", now, "Build")], now, 20)[1],
+			"  Build  j-5e1f  0s",
+		);
+	});
+
+	void it("shows an 80-character title whole when it fits, and cuts a wide one on a grapheme boundary, never inside a UTF-16 pair", () => {
+		const now = Date.parse("2026-10-30T12:00:00Z");
+		const eighty = "Watch ".repeat(13) + "it";
+		const wide = titledJob("j-0002", now, "\u{1F47E}".repeat(40));
+		const [, whole, cut] = jobWidgetLines(plainTheme, [titledJob("j-0001", now, eighty), wide], now, 200);
+
+		assert.ok(whole.startsWith(`  ${eighty}  j-0001`), whole);
+		assert.match(cut, /^ {2}(\u{1F47E})+ +j-0002/u);
+		const [, narrow] = jobWidgetLines(plainTheme, [wide], now, 40);
+
+		assert.match(narrow, /^ {2}(\u{1F47E})+… {2,3}j-0002 {2}0s$/u, narrow);
+		assert.ok(visibleWidth(narrow) > 30, `one job alone takes the room it needs: ${narrow}`);
+		assert.equal(/[\ud800-\udbff](?![\udc00-\udfff])/.test(narrow), false, "no lone surrogate");
+		assert.ok(visibleWidth(narrow) <= 40, narrow);
+	});
+
+	void it("shows the two newest running jobs, then one row that counts the rest, and keeps the count in the header", () => {
+		const now = Date.parse("2026-10-30T12:00:00Z");
+
+		const jobs = Array.from({ length: 8 }, (_, index) =>
+			titledJob(`j-000${index}`, now - (8 - index) * 1000, `Job ${index}`),
+		);
+
+		const lines = jobWidgetLines(plainTheme, jobs, now, 80);
+
+		assert.equal(lines[0], "● Background jobs · 8 running");
+		assert.deepEqual(
+			lines.slice(1, 3).map((line) => line.trim().split(/ +/)[2]),
+			["j-0006", "j-0007"],
+		);
+		assert.equal(lines[3], "  … 6 more running");
+		assert.equal(lines.length, 4);
+	});
+
+	void it("escapes control, direction and separator characters and lone surrogates in a title", () => {
+		const now = Date.parse("2026-10-30T12:00:00Z");
+		const [, row] = jobWidgetLines(plainTheme, [titledJob("j-0001", now, "Dev \u202Eserver\u2028x\u001b[2J")], now, 80);
+
+		assert.ok(row.startsWith("  Dev \\u202eserver\\u2028x\\u001b[2J  j-0001"), row);
+		const [, lone] = jobWidgetLines(plainTheme, [titledJob("j-0001", now, "Dev \ud800 server")], now, 80);
+
+		assert.ok(lone.startsWith("  Dev \\ud800 server  j-0001"), lone);
 	});
 
 	void it("shows a running job above the editor and clears the widget once no job runs", async () => {
@@ -55,12 +162,18 @@ void describe("background jobs widget", () => {
 		const started = sleepJob(cwd);
 		const last = () => ui.widgets.findLast((entry) => entry.key === "background-jobs");
 
-		await waitUntil(() => Array.isArray(last()?.content), "the widget", WAIT_MS);
+		await waitUntil(() => last()?.content !== undefined, "the widget", WAIT_MS);
 		const shown = last();
-		const lines = shown?.content;
+		const lines = drawn(shown?.content, 60);
 
-		assert.ok(Array.isArray(lines));
-		assert.ok(lines.some((line) => line.includes(started.id) && line.includes("sleep 30")));
+		assert.ok(
+			lines.some((line) => line.includes(started.id) && line.includes("sleep 30")),
+			lines.join("|"),
+		);
+		assert.ok(
+			lines.every((line) => visibleWidth(line) <= 60 && line.startsWith(" ")),
+			"padded like Pi's own widget lines",
+		);
 		assert.equal(shown?.options?.placement, "aboveEditor");
 		stopJob(started.id);
 		await waitUntil(() => last()?.content === undefined, "the widget cleared", WAIT_MS);
@@ -112,7 +225,7 @@ void describe("background jobs widget", () => {
 			recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: true, ui }));
 			const first = sleepJob(cwd);
 
-			await waitUntil(() => Array.isArray(last()?.content), "the first job shown", WAIT_MS);
+			await waitUntil(() => last()?.content !== undefined, "the first job shown", WAIT_MS);
 			themeAvailable = false;
 			const second = sleepJob(cwd);
 
@@ -125,6 +238,41 @@ void describe("background jobs widget", () => {
 			);
 			assert.equal(reported.mock.callCount(), 1);
 			assert.equal(last()?.content, undefined, "no widget says a job runs");
+		} finally {
+			reported.mock.restore();
+		}
+	});
+
+	void it("reports a panel that fails while Pi draws it once, through the same path, and clears it", async () => {
+		const recorder = new ExtensionRecorder();
+		const cwd = createTestDir();
+
+		const ui = recordingUi({
+			theme: new ThrowingTheme(RENDERER_THEME_FOREGROUND, RENDERER_THEME_BACKGROUND, "truecolor"),
+		});
+
+		const reported = mock.method(console, "error");
+		const last = () => ui.widgets.findLast((entry) => entry.key === "background-jobs");
+
+		try {
+			installJobWidget(recorder.api);
+			recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: true, ui }));
+			const running = sleepJob(cwd);
+
+			await waitUntil(() => last()?.content !== undefined, "the panel registered", WAIT_MS);
+			const content = last()?.content;
+
+			assert.ok(content !== undefined && !Array.isArray(content));
+			const panel = content(new FixtureTui(80), rendererTheme());
+
+			assert.deepEqual(panel.render(80), [], "a failed draw draws nothing and throws nothing");
+			assert.deepEqual(panel.render(80), []);
+			assert.equal(reported.mock.callCount(), 1);
+			assert.match(String(reported.mock.calls[0]?.arguments[0]), /could not be drawn: theme draw failed/);
+			assert.equal(last()?.content, undefined, "the panel is cleared");
+			stopJob(running.id);
+			await waitUntil(() => findJob(running.id)?.state !== "running", "the job's end", WAIT_MS);
+			assert.equal(reported.mock.callCount(), 1, "reported once");
 		} finally {
 			reported.mock.restore();
 		}
