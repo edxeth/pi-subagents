@@ -34,7 +34,7 @@ function cut(text: string, cells: number) {
 
 // WARNING: the one place that words the row for the jobs left out; a later /jobs overlay names its shortcut here.
 function moreText(more: number) {
-	return `… ${more} more running · Alt+J`;
+	return `… ${more} more · Alt+J`;
 }
 
 const panelHolds = new Set<object>();

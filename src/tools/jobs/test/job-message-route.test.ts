@@ -51,18 +51,33 @@ function bodyOf(listed: ListedJob, note: string, evidence: LogEvidence = NO_LINE
 	return built.kind === "body" ? built.body : built.text;
 }
 
-// WARNING: the part no message goes without (the job's id, the operator's note, a relay's address), built here independently of the code under test.
-function coreBytes(listed: ListedJob, note: string) {
+// WARNING: what the log holds, in its shortest form: a message always says it (where the whole log is, when its lines are left out).
+function logLine(listed: ListedJob, evidence: LogEvidence) {
+	switch (evidence.kind) {
+		case "empty":
+			return "The log is empty.";
+		case "no-line":
+			return `No complete line in the last 64 KiB of ${listed.logPath}.`;
+		case "unavailable":
+			return `The log could not be read: ${evidence.reason}.`;
+		default:
+			return `Its log lines are left out for size; the whole log is ${listed.logPath}.`;
+	}
+}
+
+// WARNING: the part no message goes without (the job's id, the operator's note, a relay's address, what the log holds), built here independently of the code under test.
+function coreBytes(listed: ListedJob, note: string, evidence: LogEvidence = NO_LINES) {
 	const route = jobRoute(listed);
 	const safe = multilinePlain(note);
+	const log = `\n\n${logLine(listed, evidence)}`;
 
 	if (route.kind === "relay") {
 		return bytes(
-			`The operator asks you to pass this on with subagent_message to ${route.member.address}, about its job ${listed.id}: ${safe}`,
+			`The operator asks you to pass this on with subagent_message to ${route.member.address}, about its job ${listed.id}: ${safe}${log}`,
 		);
 	}
 
-	return bytes(`The operator, about job ${listed.id}: ${safe}`);
+	return bytes(`The operator, about job ${listed.id}: ${safe}${log}`);
 }
 
 // WARNING: the real checked sender of subagent_message into a real inbox; the receipt wait ends at once.
@@ -218,7 +233,34 @@ void describe("a message about a job", () => {
 
 		assert.notEqual(whole.kind, "error", whole.text);
 		assert.equal(bytes(letters[1]?.body ?? ""), MESSAGE_BODY_LIMIT_BYTES);
-		assert.ok(letters[1]?.body.endsWith(`: ${"n".repeat(room)}`));
+		assert.ok(letters[1]?.body.endsWith(`: ${"n".repeat(room)}\n\nThe log is empty.`));
+	});
+
+	void it("always says where the whole log is when its lines are left out: a note that would push that out is refused, for this session, a child and a relay", () => {
+		const shown = Array.from({ length: 20 }, (_, index) => `line ${index} ${"z".repeat(40)}`);
+
+		for (const listed of [
+			job("j-0001", "running", OLD),
+			job("j-0002", "running", OLD, owner("api-builder", 1)),
+			job("j-0003", "running", OLD, owner("seed-worker", 2, "api-builder")),
+		]) {
+			const most = MESSAGE_BODY_LIMIT_BYTES - coreBytes(listed, "", lines(...shown));
+
+			for (const size of [most, most - 1, most - 40, most - 120]) {
+				const body = bodyOf(listed, "n".repeat(size), lines(...shown));
+
+				assert.ok(bytes(body) <= MESSAGE_BODY_LIMIT_BYTES, `${listed.id}, note ${size}: ${bytes(body)} bytes`);
+				assert.ok(
+					body.includes(`the whole log is ${listed.logPath}`),
+					`${listed.id}, note ${size}: ${body.slice(-160)}`,
+				);
+			}
+
+			assert.equal(
+				bodyOf(listed, "n".repeat(most + 1), lines(...shown)),
+				"Not sent: shorten the message by 1 byte to fit the 2 KiB limit",
+			);
+		}
 	});
 
 	void it("stays within 2048 bytes at every note size up to the limit, and the checked sender takes the body of exactly 2048 bytes, for this session, a child and a relay", async () => {
@@ -231,7 +273,7 @@ void describe("a message about a job", () => {
 		];
 
 		for (const listed of routes) {
-			const most = MESSAGE_BODY_LIMIT_BYTES - coreBytes(listed, "");
+			const most = MESSAGE_BODY_LIMIT_BYTES - coreBytes(listed, "", lines(...shown));
 
 			for (let size = most - 700; size <= most; size++) {
 				const body = bodyOf(listed, "n".repeat(size), lines(...shown));
@@ -246,7 +288,7 @@ void describe("a message about a job", () => {
 			const sent: string[] = [];
 			const { letters, send } = checkedSender();
 
-			for (const size of [most, most - 1, listed.owner.kind === "member" && listed.owner.depth === 2 ? 1915 : 1990]) {
+			for (const size of [most, most - 1, most - 60]) {
 				// oxlint-disable-next-line no-await-in-loop -- one send at a time, each to its own inbox
 				const result = await sendJobMessage(
 					listed,
@@ -318,7 +360,7 @@ void describe("a message about a job", () => {
 
 					if (route.kind === "none") return;
 					const built = operatorMessageBody(route, listed, note, evidence, NOW);
-					const core = coreBytes(listed, note);
+					const core = coreBytes(listed, note, evidence);
 
 					if (built.kind === "refused") {
 						assert.ok(core > MESSAGE_BODY_LIMIT_BYTES, `refused with a core of ${core} bytes`);
@@ -337,7 +379,7 @@ void describe("a message about a job", () => {
 					assert.equal(hasControlCharacters(built.body), false);
 					const kept = /\nIts last (\d+) lines?/.exec(built.body);
 
-					if (kept?.[1] !== undefined && Number(kept[1]) < shown.length) {
+					if (shown.length > 0 && (kept?.[1] === undefined || Number(kept[1]) < shown.length)) {
 						assert.match(built.body, /left out for size; the whole log is \/logs\/j-0002\.log/);
 					}
 				},

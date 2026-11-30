@@ -70,7 +70,7 @@ void describe("background jobs widget", () => {
 			"● Background jobs · 3 running",
 			`  ${"Bundle watcher".padEnd(62)}  j-0003  12s`,
 			`  cargo build --release ${"x".repeat(39)}…  j-0004  62m 0s`,
-			"  … 1 more running · Alt+J",
+			"  … 1 more · Alt+J",
 		]);
 		assert.deepEqual(
 			jobWidgetLines(
@@ -138,7 +138,7 @@ void describe("background jobs widget", () => {
 			lines.slice(1, 3).map((line) => line.trim().split(/ +/)[2]),
 			["j-0006", "j-0007"],
 		);
-		assert.equal(lines[3], "  … 6 more running · Alt+J");
+		assert.equal(lines[3], "  … 6 more · Alt+J");
 		assert.equal(lines.length, 4);
 	});
 

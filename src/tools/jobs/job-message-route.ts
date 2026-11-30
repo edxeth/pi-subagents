@@ -166,7 +166,7 @@ function evidenceText(evidence: LogEvidence, logPath: string) {
 
 type BuiltMessage = { kind: "body"; body: string } | { kind: "refused"; text: string };
 
-// WARNING: the sender refuses a body over MESSAGE_BODY_LIMIT_BYTES. The body grows outward from the job's id and the operator's note: the state, the title, the relay's label, what the log holds, the facts, then the newest log lines, each only while the whole still fits; only a note that cannot fit beside the id is refused.
+// WARNING: the sender refuses a body over MESSAGE_BODY_LIMIT_BYTES. Every body holds the job's id, the operator's note and what the log holds (where the whole log is, when its lines are left out); only a note that cannot fit beside those is refused. Then it grows outward: the title, the state, the relay's label, the facts, then the newest log lines, each only while the whole still fits.
 export function operatorMessageBody(
 	route: Exclude<JobRoute, { kind: "none" }>,
 	job: ListedJob,
@@ -175,11 +175,15 @@ export function operatorMessageBody(
 	now: number,
 	limit = MESSAGE_BODY_LIMIT_BYTES,
 ) {
+	const logPath = inlinePlain(job.logPath);
+	const logState = evidenceText(evidence, logPath);
+
 	const core: BodyParts = {
 		address: route.kind === "relay" ? route.member.address : "",
 		id: clipToBytes(inlinePlain(job.id), ID_BYTES_MAX),
 		note: multilinePlain(note),
 		relay: route.kind === "relay",
+		evidence: evidence.kind === "unavailable" ? clipToBytes(logState, STATE_BYTES_MAX) : logState,
 	};
 
 	const over = bytes(assemble(core)) - limit;
@@ -191,14 +195,12 @@ export function operatorMessageBody(
 		} satisfies BuiltMessage;
 	}
 
-	const logPath = inlinePlain(job.logPath);
 	const ended = job.endedAt === undefined ? "" : `, ended ${isoTime(job.endedAt)}`;
 	let parts = job.title === undefined ? core : addPiece(core, "title", shownTitle(job.title), limit, true);
 
 	parts = addPiece(parts, "state", clipToBytes(inlinePlain(jobStateLine(job, now)), STATE_BYTES_MAX), limit, true);
 
 	if (route.kind === "relay") parts = addPiece(parts, "label", route.member.name, limit, true);
-	parts = addPiece(parts, "evidence", evidenceText(evidence, logPath), limit, evidence.kind === "unavailable");
 	parts = addPiece(parts, "log", logPath, limit, false);
 	parts = addPiece(parts, "started", `Started ${isoTime(job.startedAt)}${ended}`, limit, false);
 	const command = multilinePlain(job.command.replace(/\n+$/, ""));
@@ -217,6 +219,9 @@ export function operatorMessageBody(
 			}
 		}
 	}
+
+	// WARNING: the "Log:" fact is dropped when what the log holds already names its path: the path is said once.
+	if (parts.log !== undefined && parts.evidence?.includes(logPath) === true) parts = { ...parts, log: undefined };
 
 	return { kind: "body", body: assemble(parts) } satisfies BuiltMessage;
 }
