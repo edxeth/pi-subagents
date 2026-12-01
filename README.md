@@ -1149,11 +1149,15 @@ skills: context7=auto, torpathy=manual, tdd
 ---
 ```
 
-- `=auto` advertises the skill in this child's `<available_skills>` prompt block even when its SKILL.md sets `disable-model-invocation: true`. The skill stays hidden everywhere else.
-- `=manual` hides the skill from this child's prompt only, but it can still be invoked manually. It stays advertised in the main session and in other agents.
-- Plain names keep Pi's own visibility. `all`, `none` and `@project` cannot carry annotations.
+- `=auto` advertises the skill in this child's `<available_skills>` prompt block even when its SKILL.md sets `disable-model-invocation: true`.
+- `=manual` hides the skill from this child's prompt only, but it can still be invoked manually.
+- A plain name selects the skill without overriding its visibility. `all`, `none` and `@project` cannot carry annotations.
 
-The precedence is: agent annotation > global manual list (as materialized into skill frontmatter) > upstream frontmatter. Bad values (`=banana`) and conflicting annotations for one skill fail at launch with a clear error.
+An agent annotation wins. For unannotated skills, a helper that loads pi-token-burden uses the user's global Manual or Auto choice from `~/.pi/agent/pi-token-burden.json`. pi-token-burden applies that choice at run time, without changing SKILL.md. If there is no global choice, the skill's SKILL.md frontmatter decides.
+
+A helper without pi-token-burden uses SKILL.md for every unannotated skill. For example, `scout`, `translator` and `interface-reviewer` restrict their skills to `@project` or explicit names, so they do not advertise unrelated global skills. A helper with a broader list, such as `skills: all`, can advertise skills the user marked Manual in pi-token-burden.
+
+Bad values (`=banana`) and conflicting annotations for one skill fail at launch with a clear error.
 
 Visibility is applied at turn time: the runtime corrects the child's loaded skill list in place, and Pi renders the skills block from the corrected list (Pi 0.86 and later). Since Pi 1.0.4, Pi chooses the instruction line from the child's declared tools, so a child whose `read` tool is hidden behind codemode is not told to use `read`. Extensions that rebuild a skills section from the structured skill list (tool adapters that replace Pi's native tools, for example) inherit the correction too. With Pi 0.85, the runtime swaps the rendered `<available_skills>` section instead. No SKILL.md file is ever written or modified. Annotations require the allowlist form; an agent with `skills: all` has nowhere to put one.
 
@@ -1678,6 +1682,10 @@ User-facing knobs:
 | `PI_SUBAGENT_HERDR_MIN_ROWS` | Minimum rows of a pane that `auto` placement splits (default: `12`) |
 | `PI_SUBAGENT_LLM_VERIFIER_CANDIDATES` | Default candidate count for `llm-as-a-verifier` agents that do not set `llm-as-a-verifier-candidates` |
 
+`PI_SUBAGENT_SKILL_VISIBILITY` is a stable, read-only contract for helper extensions. pi-subagents sets it in every helper session, even when the agent has no annotations (the value is then the empty string). Split the value on commas and trim whitespace around each token. A token of the form `name=auto` or `name=manual` sets that skill's visibility. A plain name is allowed and sets no override. For the [child skills](#child-skills) example above, pi-subagents emits `context7=auto,torpathy=manual` and omits the plain name `tdd`.
+
+When applying its global settings, pi-token-burden skips annotated names, not plain names. Changing this format is a breaking change for pi-token-burden.
+
 Runtime internals you may see while debugging:
 
 - `PI_DENY_TOOLS`
@@ -1693,7 +1701,6 @@ Runtime internals you may see while debugging:
 - `PI_SUBAGENT_TREE_DIR` (the tree directory of the subagent tree, set at every launch, resume and timeout wrap-up; empty for `llm-as-a-verifier` attempts; see [Messaging anyone in the tree](#messaging-anyone-in-the-tree))
 - `PI_SUBAGENT_JOB_LOG_DIR`, `PI_SUBAGENT_JOB_LOG_ERROR` (the top-level session's background job log folder, under which a child keeps its own job logs, or why the parent could not make it, set at every launch, resume and timeout wrap-up; see [background jobs](#long-commands-while-a-child-can-ask-background_command))
 - `PI_SUBAGENT_PARENT_INBOX`, `PI_SUBAGENT_PARENT_AGENT` (the inbox and the agent of the session that launched or resumed the child, for its messages to its parent; the agent is empty for the top-level session)
-- `PI_SUBAGENT_SKILL_VISIBILITY` (serialized `name=auto|manual` annotations for the child prompt rewrite)
 - `PI_SUBAGENT_LLM_VERIFIER_VENV` (llm-as-a-verifier: pre-provisioned `llm-verifier` venv root; default `$PI_CODING_AGENT_DIR/cache/pi-subagents/llm-verifier`)
 - `PI_SUBAGENT_SUPERVISOR_RUNTIME` (llm-as-a-verifier: command that runs the detached supervisor `.ts` entry)
 - `PI_SUBAGENT_WORKTREE_ROOT` (child worktrees: the worktree folder that the top-level session resolved; every nested child uses it)
