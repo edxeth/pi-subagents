@@ -458,7 +458,7 @@ void describe("launch metadata reader", () => {
 				{ field: "systemPromptMode", values: ["append", "replace"] },
 				{ field: "taskExpansion", values: ["shell"] },
 				{ field: "onTimeout", values: ["report", "block-resume"] },
-				{ field: "herdrPlacementPolicy", values: ["auto", "tab", "same-tab"] },
+				{ field: "herdrPlacementPolicy", values: ["auto", "tab", "same-tab", "grouped"] },
 			];
 
 			for (const { field, values } of enumLiterals) {

@@ -2,7 +2,7 @@ import { resolveSubagentIdleAlert, resolveSubagentTimeoutState } from "../launch
 import type { ResumeLaunchMetadata } from "../launch/resume.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
 import type { readSubagentTimeoutSidecar } from "../session/timeout-sidecar.ts";
-import type { RunningChildWorktree, RunningSubagent } from "../types.ts";
+import type { RunningChildWorktree, RunningSubagent, SurfaceOwner } from "../types.ts";
 
 function resolveResumeTimeoutPolicy(
 	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
@@ -52,6 +52,7 @@ export function buildResumedRunningRecord(options: {
 	worktree: RunningChildWorktree | undefined;
 	parentInbox: string;
 	treeDirectory: string;
+	surfaceOwner: SurfaceOwner | undefined;
 }) {
 	const { invocationMetadata, metadata, runtime } = options;
 	const { resumedAsync, blocking } = resolveResumeAsyncState(invocationMetadata, metadata);
@@ -86,6 +87,7 @@ export function buildResumedRunningRecord(options: {
 		parentInbox: options.parentInbox,
 		treeDirectory: options.treeDirectory,
 		worktree: options.worktree,
+		surfaceOwner: options.surfaceOwner,
 	};
 
 	return running;

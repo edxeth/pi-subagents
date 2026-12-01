@@ -1,6 +1,7 @@
 import type { Readable, Writable } from "node:stream";
 import type { StoredSubagentLaunchMetadata } from "./session/session-files.ts";
 import type { Claim, WorktreeRecord } from "./worktree/record.ts";
+import type { HerdrPlacementPolicy } from "./mux/herdr-placement-policy.ts";
 
 export type DeliveryState = "detached" | "awaited";
 
@@ -18,6 +19,11 @@ export interface BackgroundChildProcess extends NodeJS.EventEmitter {
 }
 
 export type ParentClosePolicy = "terminate" | "continue";
+
+export interface SurfaceOwner {
+	sessionId: string;
+	title: string | undefined;
+}
 
 type CompletedDelivery = "steer" | "wait";
 
@@ -144,6 +150,8 @@ export interface RunningSubagent {
 	completionPromise?: Promise<SubagentResult>;
 	spawnWidthSlotAcquired?: boolean;
 	surface?: string;
+	surfaceOwner?: SurfaceOwner;
+	herdrPlacementPolicy?: HerdrPlacementPolicy;
 	childProcess?: BackgroundChildProcess;
 	hostedTerminal?: string;
 	backgroundHostFallback?: string;

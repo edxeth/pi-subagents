@@ -7,7 +7,7 @@ import { clearSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import { buildPiPromptArgs, getDoneSentinelFile } from "../session/session-files.ts";
 import type { PersistedSubagentLaunchMetadata } from "../session/session-files.ts";
 import { getSubagentToolLaunchArgs } from "../tools/policy.ts";
-import type { RunningSubagent, SubagentParamsInput } from "../types.ts";
+import type { RunningSubagent, SubagentParamsInput, SurfaceOwner } from "../types.ts";
 import { buildAppendSystemInheritancePlan, type AppendSystemInheritancePlan } from "./append-system.ts";
 import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
 import { type CoordinatedSubagentLaunch, coordinateSubagentLaunch } from "./launch-coordinator.ts";
@@ -288,12 +288,14 @@ async function resolveSurface(
 	options: { surface?: string },
 	surfaceName: string,
 	launchMetadata: PersistedSubagentLaunchMetadata,
+	owner: SurfaceOwner,
 ) {
 	if (options.surface) return { surfacePreCreated: true, surface: options.surface };
 
 	const surface = await createSurface(surfaceName, {
 		policy: launchMetadata.herdrPlacementPolicy,
 		parentClosePolicy: launchMetadata.parentClosePolicy,
+		owner,
 	});
 
 	return { surfacePreCreated: false, surface };
@@ -352,13 +354,14 @@ export async function launchInteractiveSubagent(
 	options?: { surface?: string },
 ) {
 	const id = Math.random().toString(16).slice(2, 10);
+	const surfaceOwner = { sessionId: ctx.sessionManager.getSessionId(), title: ctx.sessionManager.getSessionName?.() };
 
 	const launch = await coordinateSubagentLaunch(params, ctx, {
 		mode: "interactive",
 	});
 
 	return runDiscardingOnFailure(launch.worktree, () =>
-		startInteractiveChild(launch, { id, params, ctx, runtime, options }),
+		startInteractiveChild(launch, { id, params, ctx, runtime, options, surfaceOwner }),
 	);
 }
 
@@ -368,11 +371,12 @@ interface InteractiveStart {
 	ctx: SubagentLaunchContext;
 	runtime: InteractiveLaunchRuntime;
 	options: { surface?: string } | undefined;
+	surfaceOwner: SurfaceOwner;
 }
 
 async function startInteractiveChild(
 	launch: CoordinatedSubagentLaunch,
-	{ id, params, ctx, runtime, options }: InteractiveStart,
+	{ id, params, ctx, runtime, options, surfaceOwner }: InteractiveStart,
 ) {
 	const { prepared, sessionMode, noSession, directTask } = launch;
 	traceSubagentLaunch("interactive.prepared", {
@@ -396,6 +400,7 @@ async function startInteractiveChild(
 		options ?? {},
 		surfaceName,
 		launch.launchMetadata,
+		surfaceOwner,
 	);
 
 	const envVars = interactiveEnvVars(launch, prepared, resolvedSurface, startTime);
@@ -451,6 +456,8 @@ async function startInteractiveChild(
 		...resolveSubagentTimeoutState(prepared.agentDefs),
 		...resolveSubagentIdleAlert(prepared.agentDefs?.idleAlert),
 		surface,
+		surfaceOwner,
+		herdrPlacementPolicy: launch.launchMetadata.herdrPlacementPolicy,
 		startTime,
 		sessionFile: prepared.subagentSessionFile,
 		launchEntryCount,

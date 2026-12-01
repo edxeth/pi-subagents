@@ -1,4 +1,4 @@
-const HERDR_PLACEMENT_POLICIES = ["auto", "tab", "same-tab"] as const;
+const HERDR_PLACEMENT_POLICIES = ["auto", "tab", "same-tab", "grouped"] as const;
 
 export type HerdrPlacementPolicy = (typeof HERDR_PLACEMENT_POLICIES)[number];
 
@@ -12,7 +12,7 @@ export function resolveHerdrPlacementPolicy(value = process.env.PI_SUBAGENT_HERD
 
 	if (policy) return policy;
 
-	throw new Error(`Invalid PI_SUBAGENT_HERDR_PLACEMENT value "${value}". Expected auto, tab, or same-tab.`);
+	throw new Error(`Invalid PI_SUBAGENT_HERDR_PLACEMENT value "${value}". Expected auto, tab, same-tab, or grouped.`);
 }
 
 function positiveInteger(name: string, fallback: number) {

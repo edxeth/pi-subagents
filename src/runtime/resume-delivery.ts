@@ -8,7 +8,7 @@ import { writeResumeTaskArtifact } from "../launch/prompt-artifacts.ts";
 import { buildResumePiArgs } from "../launch/resume.ts";
 import { awaitSpawnAcknowledgement, SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS } from "../launch/spawn-acknowledgement.ts";
 import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from "../launch/shell-command.ts";
-import { createSurface, sendShellCommandToNewSurface } from "../mux.ts";
+import { createSurface, resolveHerdrPlacementPolicy, sendShellCommandToNewSurface } from "../mux.ts";
 import { resolveResumeHerdrPlacementPolicy } from "./resume-invocation.ts";
 import { getDoneSentinelFile } from "../session/session-files.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
@@ -130,9 +130,16 @@ export async function deliverResumedInteractive(input: ResumeInteractiveDelivery
 async function prepareResumeShell(input: ResumeInteractiveDeliveryInput) {
 	const surfaceName = input.invocationMetadata?.sessionTitle ?? input.displayName;
 
+	const policy = resolveHerdrPlacementPolicy(
+		resolveResumeHerdrPlacementPolicy(input.invocationMetadata, process.env.PI_SUBAGENT_HERDR_PLACEMENT),
+	);
+
+	input.running.herdrPlacementPolicy = policy;
+
 	const surface = await createSurface(surfaceName, {
-		policy: resolveResumeHerdrPlacementPolicy(input.invocationMetadata, process.env.PI_SUBAGENT_HERDR_PLACEMENT),
+		policy,
 		parentClosePolicy: input.running.parentClosePolicy,
+		owner: input.running.surfaceOwner,
 	});
 
 	const doneSentinelFile = getDoneSentinelFile(input.sessionFile, input.running.id);

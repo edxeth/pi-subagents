@@ -21,6 +21,7 @@ export {
 	pollForExit,
 	readScreen,
 	readScreenAsync,
+	releaseGroupedPlacement,
 	sendCommand,
 	sendShellCommand,
 	sendShellCommandToNewSurface,

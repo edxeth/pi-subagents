@@ -354,6 +354,10 @@ export async function withHerdrAppSpace({ script, name, folder, ctx }, scenario)
 				return { tab: tab.tab, terminal: tab.terminal };
 			},
 			startPi: (runCtx, options = {}) => startPi(runCtx, { terminal: created.terminal, ...options }),
+			selectTab(tabId) {
+				run("herdr-app", ["do", "space.select", "--id", created.space]);
+				run("herdr-app", ["do", "tab.select", "--id", tabId]);
+			},
 			tabs() {
 				const entry = appJson(["ls"]).spaces.find((candidate) => candidate.id === created.space);
 

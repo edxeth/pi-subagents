@@ -69,6 +69,16 @@ void describe("subagent_resume placement", () => {
 		);
 	});
 
+	void it("keeps a persisted per-agent grouped policy over the current parent default", () => {
+		assert.equal(
+			resolveResumeHerdrPlacementPolicy(
+				{ version: 1, mode: "background", env: "PI_SUBAGENT_HERDR_PLACEMENT=grouped", herdrPlacementPolicy: "grouped" },
+				"tab",
+			),
+			"grouped",
+		);
+	});
+
 	void it("lets the current parent default override a persisted operator policy", () => {
 		assert.equal(
 			resolveResumeHerdrPlacementPolicy({ version: 1, mode: "background", herdrPlacementPolicy: "same-tab" }, "tab"),

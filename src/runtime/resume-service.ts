@@ -196,6 +196,10 @@ function assertResumeSessionNotRunning(runtime: ResumeServiceRuntime, sessionFil
 	}
 }
 
+function resumeSurfaceOwner(parent: WorktreeResumeParent | undefined) {
+	return parent && { sessionId: parent.sessionId, title: parent.sessionTitle };
+}
+
 function clearResumeSidecars(sessionFile: string) {
 	const entryCountBefore = getEntryCount(sessionFile);
 	clearSubagentExitSidecar(sessionFile);
@@ -282,7 +286,7 @@ async function prepareResumedWorktree(
 	input: ResumeSessionInput,
 	invocationMetadata: StoredSubagentLaunchMetadata | undefined,
 	resumedInvocationMetadata: StoredSubagentLaunchMetadata | undefined,
-	runtime: ResumeServiceRuntime,
+	parent: WorktreeResumeParent | undefined,
 ) {
 	const metadata = invocationMetadata?.worktree;
 
@@ -292,7 +296,7 @@ async function prepareResumedWorktree(
 		sessionFile: input.sessionFile,
 		metadata,
 		agent: invocationMetadata.agent,
-		parent: runtime.getParentSession?.(),
+		parent,
 	});
 
 	if (worktree.metadata.snapshotCommit === metadata.snapshotCommit) {
@@ -361,6 +365,8 @@ async function startResumedChild(worktree: PreparedWorktreeResume | undefined, d
 }
 
 async function resumeSubagentSessionWithoutWidth(input: ResumeSessionInput, runtime: ResumeServiceRuntime) {
+	const parent = runtime.getParentSession?.();
+
 	assertResumeSessionFileExists(input.sessionFile);
 
 	const explicitMode = isResumeMode(input.mode) ? input.mode : undefined;
@@ -398,7 +404,7 @@ async function resumeSubagentSessionWithoutWidth(input: ResumeSessionInput, runt
 		input,
 		requestedMetadata,
 		requestedState.resumedInvocationMetadata,
-		runtime,
+		parent,
 	);
 
 	const running = await untilChildStarts(worktree, async () => {
@@ -431,7 +437,7 @@ async function resumeSubagentSessionWithoutWidth(input: ResumeSessionInput, runt
 			previousTimeout,
 			resumedAgent,
 			resumedAutoExit,
-			parentSessionFile: runtime.getParentSession?.()?.sessionFile,
+			parentSessionFile: parent?.sessionFile,
 		});
 
 		const resumed = buildResumedRunningRecord({
@@ -452,6 +458,7 @@ async function resumeSubagentSessionWithoutWidth(input: ResumeSessionInput, runt
 			worktree: worktree?.worktree,
 			parentInbox: resumeEnvVars.PI_SUBAGENT_PARENT_INBOX,
 			treeDirectory: resumeEnvVars.PI_SUBAGENT_TREE_DIR,
+			surfaceOwner: resumeSurfaceOwner(parent),
 		});
 
 		const delivery = {

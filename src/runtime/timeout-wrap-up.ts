@@ -303,8 +303,9 @@ async function restartBackgroundWrapUpProcess(
 
 async function openWrapUpSurface(running: RunningSubagent, metadata: StoredSubagentLaunchMetadata) {
 	const surface = await createSurface(metadata.sessionTitle ?? running.title ?? running.name, {
-		policy: metadata.herdrPlacementPolicy,
+		policy: running.herdrPlacementPolicy ?? metadata.herdrPlacementPolicy,
 		parentClosePolicy: running.parentClosePolicy,
+		owner: running.surfaceOwner,
 	});
 
 	running.surface = surface;

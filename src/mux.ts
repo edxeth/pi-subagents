@@ -14,3 +14,5 @@ export {
 export { consumeSubagentExitSignal, pollForExit } from "./mux/poll.ts";
 
 export { createSurface } from "./mux/surfaces.ts";
+
+export { releaseGroupedPlacement } from "./mux/herdr-core-placement.ts";

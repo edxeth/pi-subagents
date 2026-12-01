@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { getAssistantTexts, listJsonlFiles, parseJsonl, setup } from "./live-test-common.mjs";
 import { liveThinkingLine, splitLiveTestModel } from "./live-test-config.mjs";
 import {
+	closePaneOf,
 	createDescendantLog,
 	descendantTerminals,
 	followChildStatuses,
@@ -194,6 +195,222 @@ async function checkParentQuitsFirst(ctx, state) {
 	check("the child's finished terminal was removed, though its parent's shell still runs", removed, child?.address);
 }
 
+const GROUP_PARENT_TITLE = "Grouped live parent";
+
+const GROUPED_SPLIT_COST_COLUMNS = 2;
+
+const HEADLESS_DEFAULT_COLS = 200;
+
+const HEADLESS_DEFAULT_ROWS = 120;
+
+const unmet = [];
+
+function half(pane) {
+	return Math.floor((pane - GROUPED_SPLIT_COST_COLUMNS) / 2);
+}
+
+function groupedPlan(cols, rows, minColumns) {
+	if (rows < 12) return { inParent: 0, sharedCapacity: 1, children: 2 };
+	let fits = 0;
+
+	for (let pane = cols; half(pane) >= minColumns; pane = half(pane)) fits += 1;
+
+	return { inParent: fits, sharedCapacity: fits + 1, children: 2 * fits + 2 };
+}
+
+function tabOf(terminal) {
+	return terminal.labels["herdr.tab"];
+}
+
+function tabNamesWhere(sharedTabs, tabs, keep) {
+	return sharedTabs.flatMap(([tab, members]) => (keep(members) ? [tabs.find((entry) => entry.id === tab)?.name] : []));
+}
+
+function drawnFacts(facts) {
+	return facts !== undefined && (facts.cols !== HEADLESS_DEFAULT_COLS || facts.rows !== HEADLESS_DEFAULT_ROWS);
+}
+
+function groupChildTitle(facts, count) {
+	const number = Number(/^pi-hc-group-group-(\d+)-[0-9a-f]+$/.exec(facts?.name ?? "")?.[1]);
+
+	return Number.isInteger(number) && number >= 1 && number <= count ? `[hc-group] Group ${number}` : undefined;
+}
+
+// WARNING: herdr-core reports 200x120 until the app draws a pane, and the app draws only a selected tab.
+async function drawOwnedTabs(space, tabIds) {
+	const undrawn = [];
+
+	for (const id of tabIds) {
+		space.selectTab(id);
+		const terminals = space.tabs().find((tab) => tab.id === id)?.terminals ?? [];
+
+		// oxlint-disable-next-line no-await-in-loop -- one tab is shown at a time; each must draw before the next is selected.
+		const drawn = await waitFor(
+			() => terminals.every((address) => drawnFacts(terminalFacts(address))),
+			20_000,
+			`the app to draw tab ${id}`,
+		).catch(() => false);
+
+		if (drawn === false) undrawn.push(id);
+	}
+
+	return undrawn;
+}
+
+async function checkGroupedPlacement(ctx, state, space) {
+	const groupTab = await space.newTab("grouped parent");
+	const facts = terminalFacts(groupTab.terminal);
+	const minColumns = Math.max(20, Math.floor((facts?.cols ?? 0) / 4));
+	const plan = groupedPlan(facts?.cols ?? 0, facts?.rows ?? 0, minColumns);
+	console.log(JSON.stringify({ scenario: "grouped plan", pane: `${facts?.cols}x${facts?.rows}`, minColumns, plan }));
+
+	if (plan.sharedCapacity < 2 || plan.children > 8) {
+		unmet.push({ name: "grouped: a shared tab can hold two children and roll over", detail: plan });
+		console.log(`UNMET grouped precondition: ${JSON.stringify(plan)}`);
+
+		return;
+	}
+
+	const pi = await space.startPi(ctx, {
+		terminal: groupTab.terminal,
+		cwd: ctx.workDir,
+		env: { PI_SUBAGENT_HERDR_MIN_COLUMNS: String(minColumns) },
+		args: ["--name", GROUP_PARENT_TITLE],
+	});
+
+	// WARNING: this parent writes to the same session dir; its marker must neither contain nor be contained in the first parent's.
+	const groupMarker = `LIVE-GROUPED-${Date.now().toString(36)}`;
+	const groupState = { ...state, marker: groupMarker, parentTerminal: pi.terminal };
+	const names = Array.from({ length: plan.children }, (_, index) => `group-${index + 1}`);
+
+	const launches = names.map(
+		(name, index) => `name ${name}, agent hc-group, title "Group ${index + 1}", task "Reply GROUP-${index + 1}-OK"`,
+	);
+
+	await runPrompt(
+		ctx,
+		groupState,
+		`${groupMarker} Launch these subagents in one subagent call with children, in this order, async, without waiting for them: ${launches.join("; ")}. Reply exactly GROUPS-STARTED right after the launch.`,
+		"GROUPS-STARTED",
+		{ childrenClose: false },
+	);
+
+	const children = () =>
+		descendantTerminals(pi.terminal)
+			.map((address) => terminalFacts(address))
+			.filter((entry) => entry?.labels?.["pi-subagents.child.v1"] === "1");
+
+	check(
+		"grouped: the gate read the grouped parent's own transcript",
+		findParentSession(ctx.sessionDir, groupMarker)?.file !== findParentSession(ctx.sessionDir, state.marker)?.file,
+		{ groupMarker, marker: state.marker },
+	);
+	await waitFor(() => children().length === plan.children, 60_000, "every grouped child terminal").catch(() => false);
+
+	const parentTab = groupTab.tab;
+
+	const ownedTabs = [
+		parentTab,
+		...new Set(
+			children()
+				.map(tabOf)
+				.filter((tab) => tab !== parentTab),
+		),
+	];
+
+	const undrawnTabs = await drawOwnedTabs(space, ownedTabs);
+
+	space.selectTab(parentTab);
+	const live = children();
+	const tabs = space.tabs();
+	const overflow = new Map();
+
+	for (const child of live.filter((entry) => tabOf(entry) !== parentTab)) {
+		overflow.set(tabOf(child), [...(overflow.get(tabOf(child)) ?? []), child.address]);
+	}
+
+	console.log(
+		JSON.stringify({ scenario: "grouped", parentTab, overflow: Object.fromEntries(overflow), tabs }, null, 1),
+	);
+	check("grouped: every child is live at once", live.length === plan.children, live.length);
+	check(
+		"grouped: the parent's tab holds as many children as its halving allows",
+		live.filter((child) => tabOf(child) === parentTab).length === plan.inParent,
+		{ inParent: plan.inParent },
+	);
+	const sharedTabs = [...overflow.entries()];
+	const first = sharedTabs.find(([, members]) => members.length >= 2);
+	check(
+		"grouped: one overflow tab holds two or more live children at once, and a later child rolled over to another tab",
+		first !== undefined &&
+			sharedTabs.length >= 2 &&
+			sharedTabs.every(([, members]) => members.length <= plan.sharedCapacity),
+		Object.fromEntries(overflow),
+	);
+	check(
+		"grouped: each overflow tab holds only this parent's children (live membership from the app)",
+		sharedTabs.every(([tab, members]) => {
+			const shown = tabs.find((entry) => entry.id === tab)?.terminals ?? [];
+
+			return shown.length === members.length && members.every((address) => shown.includes(address));
+		}),
+		tabs,
+	);
+	const drawn = live.filter(drawnFacts);
+
+	if (drawn.length < live.length || undrawnTabs.length > 0)
+		unmet.push({ name: "grouped: every child drawn", detail: { undrawn: live.length - drawn.length, undrawnTabs } });
+	check(
+		"grouped: every drawn child pane keeps the minimum columns and rows",
+		drawn.every((child) => child.cols >= minColumns && child.rows >= 12),
+		drawn.map((child) => `${child.address} ${child.cols}x${child.rows}`),
+	);
+
+	const titled = tabNamesWhere(sharedTabs, tabs, (members) => members.length >= 2);
+
+	check(
+		"grouped: shared tabs carry the parent session's title, numbered",
+		titled.length > 0 &&
+			titled.every(
+				(name, index) =>
+					name === (index === 0 ? `${GROUP_PARENT_TITLE} agents` : `${GROUP_PARENT_TITLE} agents ${index + 1}`),
+			),
+		titled,
+	);
+
+	const single = sharedTabs.flatMap(([tab, members]) =>
+		members.length === 1
+			? [
+					{
+						name: tabs.find((entry) => entry.id === tab)?.name,
+						title: groupChildTitle(
+							live.find((child) => child.address === members[0]),
+							plan.children,
+						),
+					},
+				]
+			: [],
+	);
+
+	check(
+		"grouped: the rollover tab with one child is named after its own child",
+		single.length > 0 && single.every(({ name, title }) => title !== undefined && name === title),
+		single,
+	);
+
+	for (const child of live) closePaneOf(child.address);
+
+	const released = await waitFor(() => children().length === 0, 60_000, "the grouped children to close").catch(
+		() => false,
+	);
+
+	check(
+		"grouped: the held children closed once released",
+		released !== false,
+		children().map((child) => child.address),
+	);
+}
+
 async function main() {
 	const ctx = setup("herdr-core");
 	ctx.workDir = join(ctx.tmpRoot, "work");
@@ -205,6 +422,18 @@ async function main() {
 		ctx,
 		"hc-pane",
 		{ mode: "interactive", "auto-exit": "true", tools: "bash", extensions: "none" },
+		"Reply with exactly the code your task names, and nothing else.",
+	);
+	writeChildAgent(
+		ctx,
+		"hc-group",
+		{
+			mode: "interactive",
+			"auto-exit": "false",
+			tools: "bash",
+			extensions: "none",
+			env: "PI_SUBAGENT_HERDR_PLACEMENT=grouped",
+		},
 		"Reply with exactly the code your task names, and nothing else.",
 	);
 	writeChildAgent(
@@ -341,8 +570,8 @@ async function main() {
 			);
 			const ownTabs = paneTerminals.filter((t) => t.labels["herdr.tab"]?.startsWith("pi-subagents-"));
 			check(
-				"the other children got tabs of their own",
-				ownTabs.length === 3 - sharedTab,
+				"the other children got tabs of their own, one distinct tab each",
+				ownTabs.length === 3 - sharedTab && new Set(ownTabs.map((t) => t.labels["herdr.tab"])).size === ownTabs.length,
 				ownTabs.map((t) => t.labels["herdr.tab"]),
 			);
 			const ownTabNames = ownTabs.map((t) => panes.tabNames.get(t.labels["herdr.tab"]));
@@ -352,6 +581,8 @@ async function main() {
 				ownTabNames,
 			);
 			check("child terminals closed after their results", !panes.leftovers, panes.leftovers);
+
+			await checkGroupedPlacement(ctx, state, space);
 
 			const background = await runPrompt(
 				ctx,
@@ -504,7 +735,9 @@ async function main() {
 
 	const failed = checks.filter((entry) => !entry.ok);
 	console.log(`${SCRIPT_NAME}: ${checks.length - failed.length}/${checks.length} checks passed`);
-	process.exitCode = failed.length > 0 ? 1 : 0;
+
+	for (const entry of unmet) console.log(`UNMET ${entry.name}: ${JSON.stringify(entry.detail)}`);
+	process.exitCode = failed.length > 0 ? 1 : unmet.length > 0 ? 2 : 0;
 }
 
 await main();

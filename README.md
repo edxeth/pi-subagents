@@ -1677,7 +1677,7 @@ User-facing knobs:
 | `PI_ARTIFACT_PROJECT_ROOT` | Override internal artifact storage root |
 | `PI_JOB_LOG_TEMP_ROOT` | Replaces `<os.tmpdir()>/pi-jobs-<uid>`, the folder that holds background job logs; it must be a 0700 folder of the current user |
 | `PI_SUBAGENT_SHELL_READY_DELAY_MS` | Change the fixed pane startup delay before Pi sends the child command (default: 500ms) |
-| `PI_SUBAGENT_HERDR_PLACEMENT` | Where interactive children open in the Herdr app: `auto` (default), `tab`, or `same-tab` (see [Placement](#placement)) |
+| `PI_SUBAGENT_HERDR_PLACEMENT` | Where interactive children open in the Herdr app: `auto` (default), `tab`, `same-tab`, or `grouped` (see [Placement](#placement)) |
 | `PI_SUBAGENT_HERDR_MIN_COLUMNS` | Minimum columns that `auto` placement keeps in both halves of a split (default: `50`) |
 | `PI_SUBAGENT_HERDR_MIN_ROWS` | Minimum rows of a pane that `auto` placement splits (default: `12`) |
 | `PI_SUBAGENT_LLM_VERIFIER_CANDIDATES` | Default candidate count for `llm-as-a-verifier` agents that do not set `llm-as-a-verifier-candidates` |
@@ -1737,11 +1737,14 @@ The app shows a terminal as a pane when the terminal carries the labels `herdr.s
 - `auto` (default): the parent's tab while the pane the app halves keeps at least `PI_SUBAGENT_HERDR_MIN_COLUMNS` columns (default `50`) in both halves and is at least `PI_SUBAGENT_HERDR_MIN_ROWS` rows tall (default `12`), then a tab of its own for each further child. The halved pane is the newest child this parent placed in the tab, else the parent's own pane. A pane that the app has not drawn yet reports herdr-core's default size, so Pi never counts a pane as larger than the halving makes it. When the parent's pane size is unknown, the child gets a tab of its own.
 - `tab`: a tab of its own for every child.
 - `same-tab`: the parent's tab for every child, with no size check. The app, not the policy, picks the direction. This policy can create small panes.
+- `grouped`: the parent's tab as under `auto` while Pi can still vouch for its size, then a shared tab of the parent session instead of a tab per child. A child that does not fit the parent's tab goes into the newest shared tab this session opened in the space, with the same size check against the smallest pane there; when that pane cannot be halved, the child opens the next shared tab. Under `grouped`, Pi counts the 2 columns that the app's split costs: halving a pane of W columns leaves two panes of (W - 2) / 2 columns, rounded down (a 144-column pane becomes 71 and 71). Pi sizes a fresh shared tab by the parent's pane, measured while the parent is alone in its tab and drawn by the app. That measurement holds only while the parent's tab keeps the same panes and no pane there reports less than Pi's halving predicts; when a pane there reports less (a smaller window or screen, or a dragged divider), or a pane closed or joined, Pi drops it, stops splitting the parent's tab, and gives each new shared tab a single child until the parent is alone in its tab again. Pi reuses a shared tab only while its recorded children, their terminals and the app's list of the tab all name the same live children of this session; any change in that set (a child that ended, a pane of another parent, a nested agent or your own) makes the next child open a new shared tab, and Pi never opens a tab you closed again. A change between Pi's last look and the start of the child can still land a child in a tab that changed. A new shared tab with one child is named after that child, as under `auto`; when a second child joins, it is renamed `<parent session title> agents`, then `… agents 2` and so on per session and space (`Pi agents` for an untitled session). A launched child belongs to the session that launched it, a resumed child to the session that resumes it, and a timeout wrap-up's replacement terminal to the session and placement policy of the run it replaces. `/reload` keeps the shared tabs; the session's end (quit or a switch to another session) forgets them. Closing a shared tab ends every child in it, as closing any pane, tab or space ends the terminals in it.
+
+The size checks of `auto` and `grouped` are estimates at launch time: Pi checks the panes it knows of when it places a child, from herdr-core's reported sizes and its own halving, and does not move a child later. A resize, a pane you add, or another window or phone size after the launch can still leave smaller panes.
 
 Any other value fails an interactive launch or resume with an error such as:
 
 ```text
-Invalid PI_SUBAGENT_HERDR_PLACEMENT value "right-stack". Expected auto, tab, or same-tab.
+Invalid PI_SUBAGENT_HERDR_PLACEMENT value "right-stack". Expected auto, tab, same-tab, or grouped.
 ```
 
 The parent environment sets the default for all interactive children. An agent can override the placement policy for its own launches through the existing [`env`](#agent-definitions) frontmatter:
@@ -1752,7 +1755,7 @@ env: PI_SUBAGENT_HERDR_PLACEMENT=tab
 
 The parent reads this value before it creates the child terminal. The agent value overrides the parent default. `PI_SUBAGENT_HERDR_MIN_COLUMNS` and `PI_SUBAGENT_HERDR_MIN_ROWS` remain parent-wide settings. On resume, a persisted per-agent `env` value wins; without one, the current parent default wins, then the originally persisted policy is the fallback.
 
-A tab of its own gets the child's session title through `herdr-app` once the app shows the tab. Renaming needs the desktop window: from the phone alone, or without `herdr-app`, the tab keeps the app's own name, its number. A child of a terminal that the app does not show, such as a Pi that another agent started with `hc run`, opens where its nearest shown ancestor is. (A background child is a `pi -p` run, so its own children are background children too.) When no ancestor is shown, the child has no pane; open it from the agent list.
+A tab of its own, and a shared `grouped` tab while it holds one child, gets the child's session title through `herdr-app` once the app shows the tab; a shared tab with more children gets its parent session's title. Renaming needs the desktop window: from the phone alone, or without `herdr-app`, the tab keeps the app's own name, its number. A child of a terminal that the app does not show, such as a Pi that another agent started with `hc run`, opens where its nearest shown ancestor is. (A background child is a `pi -p` run, so its own children are background children too.) When no ancestor is shown, the child has no pane; open it from the agent list.
 
 ### Background children
 
@@ -1862,7 +1865,7 @@ npm run test:live-herdr-status
 
 Without opt-in variables, each Herdr smoke prints a `SKIP` line and exits before creating Herdr surfaces. Use the skip output as guard evidence only. It is not a real live smoke run.
 
-Run the real Pi Herdr smoke with both live opt-ins and a model. For each scenario it starts a TUI parent Pi in a new tab of a test space and launches one blocking child whose agent sets `cwd` and `env`: an interactive child under the default placement, one under `PI_SUBAGENT_HERDR_PLACEMENT=tab`, an interactive child without auto-exit that stays open until the operator closes its pane, and two background children in hidden terminals. It checks the parent's result, the child's session, cwd and env, where the child's terminal was, and that it closed. It does not use `pi -p` as proof of interactive child behavior. `npm run test:live-herdr-core-pi` covers placement overflow, background status, resume, timeout wrap-up, nesting, and a `continue` child whose parent quits first.
+Run the real Pi Herdr smoke with both live opt-ins and a model. For each scenario it starts a TUI parent Pi in a new tab of a test space and launches one blocking child whose agent sets `cwd` and `env`: an interactive child under the default placement, one under `PI_SUBAGENT_HERDR_PLACEMENT=tab`, an interactive child without auto-exit that stays open until the operator closes its pane, and two background children in hidden terminals. It checks the parent's result, the child's session, cwd and env, where the child's terminal was, and that it closed. It does not use `pi -p` as proof of interactive child behavior. `npm run test:live-herdr-core-pi` covers placement overflow (`auto` and `grouped`), background status, resume, timeout wrap-up, nesting, and a `continue` child whose parent quits first.
 
 ```bash
 PI_SUBAGENT_ALLOW_LIVE_WINDOWS=1 \

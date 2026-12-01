@@ -36,6 +36,7 @@ import {
 	useOnlyFakeHerdrCore,
 	writeFileSync,
 	sentHerdrCoreCommand,
+	HERDR_CORE_APP_LABELS,
 } from "../support/index.ts";
 import { writeResumeTaskArtifactForTest, writeSubagentLaunchMetadataEntryForTest } from "../support/project.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
@@ -198,6 +199,49 @@ void describe("subagent_resume prompt delivery", () => {
 			calls.some((call) => call.startsWith("send t7 ")),
 			calls.join("\n"),
 		);
+	});
+
+	void it("resumes a grouped child into a shared tab owned by the resuming parent session", async () => {
+		const dir = createTestDir();
+		const logFile = useOnlyFakeHerdrCore(dir);
+		process.env.FAKE_HC_LABELS = HERDR_CORE_APP_LABELS;
+		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(dir, "fake-pi", "#!/bin/sh\nexit 0\n");
+		const sessionFile = join(dir, "child.jsonl");
+		writeFileSync(
+			sessionFile,
+			`${JSON.stringify({ type: "session", version: 3, id: "child-session", timestamp: new Date().toISOString(), cwd: dir })}\n`,
+		);
+		await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			version: 1,
+			timestamp: new Date().toISOString(),
+			name: "resume-child",
+			agent: "scout",
+			mode: "interactive",
+			sessionMode: "fork",
+			autoExit: true,
+			parentClosePolicy: "terminate",
+			blocking: false,
+			async: true,
+			denyTools: [],
+			noContextFiles: false,
+			noSession: false,
+			agentConfigDir: dir,
+			cwd: dir,
+			boundarySystemPrompt: false,
+			herdrPlacementPolicy: "grouped",
+		});
+
+		const running = await resumeSubagentSession(
+			{ trustedProjectCwd: null, sessionFile, task: "resume grouped check" },
+			{
+				...createResumeRuntime(),
+				getParentSession: () => ({ sessionId: "resuming-parent", sessionFile: undefined, sessionTitle: "Release" }),
+			},
+		);
+
+		assert.match(childRun(logFile), / --label herdr\.space=spa1 --label herdr\.tab=pi-subagents-[0-9a-f]{12}$/);
+		assert.deepEqual(running.surfaceOwner, { sessionId: "resuming-parent", title: "Release" });
+		assert.equal(running.herdrPlacementPolicy, "grouped");
 	});
 
 	void it("writes follow-up text to a resume artifact without trimming user content", () => {

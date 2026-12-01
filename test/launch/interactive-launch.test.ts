@@ -367,6 +367,44 @@ void describe("interactive launch parity", () => {
 		assert.match(childRun(logFile), / --label herdr\.space=spa1 --label herdr\.tab=pi-subagents-[0-9a-f]{12}$/);
 	});
 
+	void it("places a grouped child in a shared tab owned by the launching parent session", async () => {
+		const { logFile } = useFakeHerdrCore();
+		const cwd = createTestDir();
+		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
+		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
+		writeFileSync(
+			join(cwd, ".pi", "agents", "grouped-child.md"),
+			[
+				"---",
+				"name: grouped-child",
+				"auto-exit: true",
+				"env: PI_SUBAGENT_HERDR_PLACEMENT=grouped",
+				"---",
+				"Group.",
+			].join("\n"),
+		);
+		const parentSession = writeParentSession(cwd);
+
+		const running = await launchInteractiveSubagent(
+			{ name: "grouped-child", title: "Grouped child", task: "Check grouped placement.", agent: "grouped-child" },
+			{
+				cwd,
+				isProjectTrusted: trustProjectForTest(cwd),
+				sessionManager: {
+					getSessionFile: () => parentSession,
+					getSessionId: () => "grouped-parent-id",
+					getSessionName: () => "Release prep",
+					getLeafId: () => "asst-001",
+				},
+			},
+			{ getContextWindow: () => undefined, getShellReadyDelayMs: () => 0 },
+		);
+
+		assert.match(childRun(logFile), / --label herdr\.space=spa1 --label herdr\.tab=pi-subagents-[0-9a-f]{12}$/);
+		assert.deepEqual(running.surfaceOwner, { sessionId: "grouped-parent-id", title: "Release prep" });
+		assert.equal(running.herdrPlacementPolicy, "grouped");
+	});
+
 	void it("launches a blocking auto-exit interactive child with its lifecycle facts", async () => {
 		const { logFile } = useFakeHerdrCore();
 		const cwd = createTestDir();

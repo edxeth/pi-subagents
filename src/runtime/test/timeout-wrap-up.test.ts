@@ -18,6 +18,7 @@ import {
 	useOnlyFakeHerdrCore,
 	writeFileSync,
 	sentHerdrCoreCommand,
+	HERDR_CORE_APP_LABELS,
 } from "../../../test/support/index.ts";
 
 const savedPiCommand = process.env.PI_SUBAGENT_PI_COMMAND;
@@ -261,6 +262,50 @@ echo "warning on stderr" >&2
 			calls.join("\n"),
 		);
 		assert.deepEqual(calls.slice(-2), ["kill t7", "rm t7"], "the partially started child terminal must be closed");
+	});
+
+	void it("opens the wrap-up replacement of a grouped child in a shared tab of the child's parent session", async () => {
+		const dir = createTestDir();
+		const logFile = useOnlyFakeHerdrCore(dir);
+		process.env.FAKE_HC_LABELS = HERDR_CORE_APP_LABELS;
+		process.env.FAKE_HC_SEND_EXIT = "9";
+		const sessionFile = join(dir, "interactive-child.jsonl");
+		writeFileSync(
+			sessionFile,
+			`${JSON.stringify({ type: "session", version: 3, id: "child", timestamp: new Date().toISOString(), cwd: dir })}\n`,
+		);
+		const running = makeInteractiveRunning(dir, sessionFile, { herdrPlacementPolicy: "grouped" });
+		running.surfaceOwner = { sessionId: "wrap-up-parent", title: undefined };
+
+		await assert.rejects(
+			restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 }),
+			/herdr-core send t7 failed: send refused/,
+		);
+
+		const run = herdrCoreCalls(logFile).find((line) => line.startsWith("run ")) ?? "";
+		assert.match(run, / --label herdr\.space=spa1 --label herdr\.tab=pi-subagents-[0-9a-f]{12}$/);
+	});
+
+	void it("opens the wrap-up replacement under the placement its current run used, not the originally stored one", async () => {
+		const dir = createTestDir();
+		const logFile = useOnlyFakeHerdrCore(dir);
+		process.env.FAKE_HC_LABELS = HERDR_CORE_APP_LABELS;
+		process.env.FAKE_HC_SEND_EXIT = "9";
+		const sessionFile = join(dir, "interactive-child.jsonl");
+		writeFileSync(
+			sessionFile,
+			`${JSON.stringify({ type: "session", version: 3, id: "child", timestamp: new Date().toISOString(), cwd: dir })}\n`,
+		);
+		const running = makeInteractiveRunning(dir, sessionFile, { herdrPlacementPolicy: "same-tab" });
+		running.herdrPlacementPolicy = "tab";
+
+		await assert.rejects(
+			restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 }),
+			/herdr-core send t7 failed: send refused/,
+		);
+
+		const run = herdrCoreCalls(logFile).find((line) => line.startsWith("run ")) ?? "";
+		assert.match(run, / --label herdr\.space=spa1 --label herdr\.tab=pi-subagents-[0-9a-f]{12}$/);
 	});
 
 	void it("reports a failed close of the wrap-up surface with the send error", async () => {

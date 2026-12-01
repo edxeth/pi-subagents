@@ -63,6 +63,7 @@ export interface SubagentLaunchContext {
 	sessionManager: {
 		getSessionFile(): string | null | undefined;
 		getSessionId(): string;
+		getSessionName?(): string | undefined;
 		getLeafId?(): string | null;
 	};
 	cwd: string;

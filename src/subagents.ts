@@ -26,7 +26,7 @@ import { initializeSpawnWidthForSession } from "./runtime/spawn-width.ts";
 import { publishRunningSubagentCount } from "./runtime/nested-lifecycle.ts";
 import { parseSpawnEnv } from "./spawn/policy.ts";
 
-import { isMuxAvailable } from "./mux.ts";
+import { isMuxAvailable, releaseGroupedPlacement } from "./mux.ts";
 import { formatElapsed } from "./runtime/elapsed-format.ts";
 import { parentMessageSink, resumeParentDelivery } from "./runtime/parent-delivery.ts";
 import { durableTurnEnabled, installDurableTurn, wakeDurableTurn } from "./runtime/durable-turn.ts";
@@ -473,6 +473,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 			return;
 		}
 
+		releaseGroupedPlacement(ctx.sessionManager.getSessionId());
 		const started = parentExit;
 		parentExit = undefined;
 		await (started ?? endParentSession(ctx));
@@ -506,6 +507,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 		latestContext && {
 			sessionId: latestContext.sessionManager.getSessionId(),
 			sessionFile: latestContext.sessionManager.getSessionFile(),
+			sessionTitle: latestContext.sessionManager.getSessionName(),
 		};
 
 	registerSubagentResumeTool(pi, shouldRegister, {

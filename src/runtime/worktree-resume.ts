@@ -42,6 +42,7 @@ import { readOwnProcessGroup } from "./process-group-liveness.ts";
 export interface WorktreeResumeParent {
 	sessionId: string;
 	sessionFile: string | undefined;
+	sessionTitle?: string | undefined;
 }
 
 export interface WorktreeResumeInput {

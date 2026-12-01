@@ -99,7 +99,12 @@ const TASK_EXPANSION_SCHEMA = Type.Literal("shell");
 
 const ON_TIMEOUT_SCHEMA = Type.Union([Type.Literal("report"), Type.Literal("block-resume")]);
 
-const HERDR_PLACEMENT_SCHEMA = Type.Union([Type.Literal("auto"), Type.Literal("tab"), Type.Literal("same-tab")]);
+const HERDR_PLACEMENT_SCHEMA = Type.Union([
+	Type.Literal("auto"),
+	Type.Literal("tab"),
+	Type.Literal("same-tab"),
+	Type.Literal("grouped"),
+]);
 
 const STRING_LIST_SCHEMA = Type.Array(Type.String());
 
