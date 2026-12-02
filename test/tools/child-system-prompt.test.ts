@@ -39,7 +39,7 @@ const CHILD_ENV = [
 const LATER_SECTION_TEXT = "Section added by an extension that loads after the child helper.";
 
 const ROLE_NOTE =
-	"You are a subagent. Your parent, an LLM agent session acting for the user, wrote your task. Your final assistant message is your result, so make it complete on its own.";
+	"You are a subagent. Your parent, an LLM agent session acting for the user, wrote your task. Your final assistant message is your result, so make it complete on its own. Where your instructions tell you to ask the user, ask your parent instead.";
 
 async function writeSkill(dir: string, name: string, manual: boolean) {
 	const skillDir = join(dir, "skills", name);

@@ -663,7 +663,7 @@ top-level session
 Every child, in every session mode, gets the same role note as a `subagent_role` section of its system prompt:
 
 ```text
-You are a subagent. Your parent, an LLM agent session acting for the user, wrote your task. Your final assistant message is your result, so make it complete on its own.
+You are a subagent. Your parent, an LLM agent session acting for the user, wrote your task. Your final assistant message is your result, so make it complete on its own. Where your instructions tell you to ask the user, ask your parent instead.
 ```
 
 The note names no tool, because children get different tools. A child that can message its parent learns it from the `subagent_message` tool, which carries its own rules.

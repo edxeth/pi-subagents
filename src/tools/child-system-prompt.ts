@@ -11,7 +11,7 @@ type ChildPromptEvent = Pick<BeforeAgentStartEvent, "systemPrompt" | "systemProm
 const SUBAGENT_ROLE_SECTION = "subagent_role";
 
 export const SUBAGENT_ROLE_NOTE =
-	"You are a subagent. Your parent, an LLM agent session acting for the user, wrote your task. Your final assistant message is your result, so make it complete on its own.";
+	"You are a subagent. Your parent, an LLM agent session acting for the user, wrote your task. Your final assistant message is your result, so make it complete on its own. Where your instructions tell you to ask the user, ask your parent instead.";
 
 const ROOT_ONLY_OPEN = "<!-- pi-subagents:root-only -->";
 
