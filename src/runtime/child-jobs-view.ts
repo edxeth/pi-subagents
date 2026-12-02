@@ -1,17 +1,13 @@
 import type { ChildJob, ChildStateRead, ChildStateSnapshot } from "../session/child-state-sidecar.ts";
 import type { DisplayJob, DisplayState } from "../tools/subagent-status-display.ts";
 import { escapeControl } from "./document-pages.ts";
-import { formatElapsed } from "./elapsed-format.ts";
+import { formatElapsedSince as age } from "./elapsed-format.ts";
 
 const COMMAND_CHARS = 100;
 
 const ERROR_CHARS = 200;
 
 const SUMMARY_OUTPUT_LINES = 5;
-
-function age(from: number, now: number) {
-	return formatElapsed(Math.max(0, now - from) / 1000);
-}
 
 function oneLine(text: string, chars: number) {
 	const line = escapeControl(text.replace(/\s+/g, " ").trim());

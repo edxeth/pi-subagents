@@ -139,6 +139,10 @@ function buildVerifiedRun(options: {
 	return builtVerifiedRun;
 }
 
+function at(msAgo: number) {
+	return new Date(Date.now() - msAgo).toISOString();
+}
+
 function verifiedAgent(runDir: string) {
 	const runningSubagent: RunningSubagent = {
 		id: "vf-1",
@@ -189,7 +193,9 @@ void describe("widget manager direct module tests", () => {
 		assert.deepEqual(widget.renderForTest(), []);
 	});
 
-	void it("renders the updated agent summary layout", () => {
+	void it("renders the updated agent summary layout", (t) => {
+		t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
+
 		const running: RunningSubagent = {
 			id: "child-1",
 			name: "Research",
@@ -202,7 +208,7 @@ void describe("widget manager direct module tests", () => {
 			parentClosePolicy: "terminate",
 			blocking: false,
 			async: true,
-			startTime: Date.now() - 1500,
+			startTime: Date.now() - 65_000,
 			sessionFile: "/tmp/child-1.jsonl",
 			messageCount: 3,
 			toolUses: 1,
@@ -214,7 +220,7 @@ void describe("widget manager direct module tests", () => {
 		const widget = new SubagentWidgetManager(() => [running]);
 		const lines = widget.renderForTest(120).join("\n");
 
-		assert.match(lines, /^● Agents · 1 running · 1\.5s/m);
+		assert.match(lines, /^● Agents · 1 running · 1m 5s$/m);
 		assert.match(lines, /^└─ ◜ Research \[researcher\]/m);
 		assert.doesNotMatch(lines, /└─ [-\\|/] Research \[researcher\]/);
 		assert.match(lines, /1 tool use/);
@@ -395,6 +401,58 @@ void describe("verified fan-out widget rows", () => {
 		assert.doesNotMatch(lines, /verifier/);
 		assert.match(attempt1 ?? "", /├─ attempt 1/);
 		assert.match(attempt2 ?? "", /└─ attempt 2/);
+	});
+
+	void it("shows how long a running attempt has been on its step, and no time for a settled one", (t) => {
+		t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
+		const { runDir } = buildVerifiedRun({ state: "running", candidates: [{ settled: true }, {}] });
+
+		writeFileSync(
+			join(runDir, "w2.jsonl"),
+			`${JSON.stringify({
+				type: "message",
+				timestamp: new Date(Date.now() - 42_000).toISOString(),
+				message: { role: "assistant", content: [{ type: "toolCall", id: "c1", name: "bash" }] },
+			})}\n`,
+		);
+
+		const lines = new SubagentWidgetManager(() => [verifiedAgent(runDir)]).renderForTest().map(stripAnsi).join("\n");
+
+		assert.match(lines, /^ +├─ attempt 1 · done$/m);
+		assert.match(lines, /^ +└─ attempt 2 · running command… · 42s$/m);
+	});
+
+	void it("keeps a running attempt's time whole on a narrow terminal, leaving out the facts that do not fit", (t) => {
+		t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
+		const { runDir } = buildVerifiedRun({ state: "running", candidates: [{}] });
+
+		const entries = [
+			{
+				type: "message",
+				timestamp: at(150_000),
+				message: { role: "assistant", content: [{ type: "toolCall", id: "c1", name: "bash" }] },
+			},
+			{ type: "message", timestamp: at(130_000), message: { role: "toolResult", toolCallId: "c1", content: [] } },
+			{
+				type: "message",
+				timestamp: at(125_000),
+				message: { role: "assistant", content: [{ type: "text", text: "word ".repeat(30) }] },
+			},
+		];
+
+		writeFileSync(join(runDir, "w1.jsonl"), entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+
+		const row = (width: number) =>
+			new SubagentWidgetManager(() => [verifiedAgent(runDir)])
+				.renderForTest(width)
+				.map(stripAnsi)
+				.find((line) => line.includes("attempt 1")) ?? "";
+
+		assert.match(row(80), /attempt 1 · word word .*… · 2m 5s · 1 tool use$/);
+		assert.ok(row(80).length <= 76, row(80));
+		assert.match(row(40), /attempt 1 · wor.*… · 2m 5s$/, "the facts go when they leave the text no cell");
+		assert.ok(row(40).length <= 36, row(40));
+		assert.match(row(200), /attempt 1 · (word ){16}… · 2m 5s · 1 tool use$/, "only the reply preview's own cut");
 	});
 
 	void it("shows the verifier row while traces are ranked", () => {
@@ -764,12 +822,13 @@ void describe("widget hardening pins", () => {
 		assert.equal(running.lastAssistantText, "second");
 	});
 
-	void it("unreadable or missing transcripts fail soft", () => {
+	void it("unreadable or missing transcripts fail soft", (t) => {
+		t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
 		const dir = mkdtempSync(join(tmpdir(), "widget-failsoft-"));
 
 		const asDir = join(dir, "dir.jsonl");
 		mkdirSync(asDir);
-		const unreadable = sessionAgent(asDir, { id: "child-unreadable" });
+		const unreadable = sessionAgent(asDir, { id: "child-unreadable", startTime: Date.now() - 7_000 });
 
 		const missing = sessionAgent(join(dir, "nope.jsonl"), { id: "child-missing", activity: "preset" });
 
@@ -778,9 +837,9 @@ void describe("widget hardening pins", () => {
 		widget.refreshRunningSubagentStateForTest(missing);
 
 		assert.equal(unreadable.activity, "starting…");
-		assert.ok((unreadable.lastSessionSize ?? 0) > 0);
+		assert.equal(renderOne(unreadable).split("\n").at(-1), "     starting… · 7s", "starting since launch");
 		assert.equal(missing.activity, "preset", "a missing file changes nothing");
-		assert.equal(missing.lastSessionSize, undefined);
+		assert.equal(missing.activityStartedAt, undefined);
 	});
 
 	void it("resolves the context label from fallback windows and the registry, and rejects unusable usage", () => {

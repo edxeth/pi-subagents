@@ -22,7 +22,7 @@ import {
 	type StateHealth,
 	stateHealth,
 } from "./child-state-health.ts";
-import { formatElapsed } from "./elapsed-format.ts";
+import { formatElapsed, formatElapsedSince as age } from "./elapsed-format.ts";
 import { displayCallFromText } from "../tools/subagent-status-display-build.ts";
 import type { DisplayRosterRow, StatusDisplay } from "../tools/subagent-status-display.ts";
 
@@ -51,10 +51,6 @@ const STATE_LABELS: Record<ChildRunState, string> = {
 
 function cap(text: string, chars: number) {
 	return text.length > chars ? `${text.slice(0, chars - 1)}…` : text;
-}
-
-function age(from: number, now: number) {
-	return formatElapsed(Math.max(0, now - from) / 1000);
 }
 
 function identity(child: ObservedChild) {

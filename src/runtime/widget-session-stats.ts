@@ -1,7 +1,7 @@
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import type { SessionContentBlock, SessionEntryLike, SessionMessageLike, SessionUsage } from "../types.ts";
-import { firstNonEmptyLine } from "./widget-format.ts";
+import { describeActivity, firstNonEmptyLine } from "./widget-format.ts";
 
 const STRING_SCHEMA = Type.String();
 
@@ -117,7 +117,7 @@ function deleteResolvedToolCalls(pending: Map<string, string>, entries: SessionE
 	}
 }
 
-export function pendingToolCalls(
+function pendingToolCalls(
 	entries: SessionEntryLike[],
 	lastAssistant: SessionMessageLike | null,
 	lastAssistantIndex: number,
@@ -136,7 +136,25 @@ export function pendingToolCalls(
 	return pending;
 }
 
-export function lastAssistantTextOf(message: SessionMessageLike | null) {
+function entryTime(entry: SessionEntryLike) {
+	if (!Value.Check(STRING_SCHEMA, entry.timestamp)) return undefined;
+	const time = Date.parse(entry.timestamp);
+
+	return Number.isNaN(time) ? undefined : time;
+}
+
+// WARNING: Pi writes a parallel batch's results together at its end, so until then the newest message is the call itself.
+function stepStartOf(entries: SessionEntryLike[], activityStartIndex: number, runStart: number) {
+	for (let i = entries.length - 1; i >= activityStartIndex; i--) {
+		const entry = entries[i];
+
+		if (entry?.type === "message") return entryTime(entry);
+	}
+
+	return runStart;
+}
+
+function lastAssistantTextOf(message: SessionMessageLike | null) {
 	const lastAssistantText = Array.isArray(message?.content)
 		? message.content
 				.flatMap((block: SessionContentBlock) =>
@@ -149,7 +167,7 @@ export function lastAssistantTextOf(message: SessionMessageLike | null) {
 	return lastAssistantText;
 }
 
-export function terminalActivity(message: SessionMessageLike | null) {
+function terminalActivity(message: SessionMessageLike | null) {
 	const stopReason = message?.stopReason;
 
 	return stopReason === "aborted"
@@ -159,4 +177,17 @@ export function terminalActivity(message: SessionMessageLike | null) {
 				? `error: ${firstNonEmptyLine(message.errorMessage, 60)}`
 				: "error"
 			: undefined;
+}
+
+export function runActivityOf(entries: SessionEntryLike[], runStartIndex: number, runStart: number) {
+	const run = summarizeMessages(entries, runStartIndex);
+	const pendingTools = pendingToolCalls(entries, run.lastAssistant, run.lastAssistantIndex, runStartIndex);
+	const lastAssistantText = lastAssistantTextOf(run.lastAssistant);
+
+	return {
+		lastAssistantText,
+		pendingToolCount: pendingTools.size,
+		activity: terminalActivity(run.lastAssistant) ?? describeActivity([...pendingTools.values()], lastAssistantText),
+		startedAt: stepStartOf(entries, runStartIndex, runStart),
+	};
 }

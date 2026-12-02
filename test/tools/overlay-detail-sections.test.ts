@@ -354,6 +354,39 @@ void describe("buildRunningItems", () => {
 	});
 });
 
+void describe("running item step time", () => {
+	void it("gives a running item the time of the step its transcript names, in the widget's style", (t) => {
+		t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
+
+		try {
+			runningSubagents.set("step-1", {
+				...baseRunning,
+				id: "step-1",
+				startTime: Date.now() - 600_000,
+				activity: "codemode…",
+				activityStartedAt: Date.now() - 125_000,
+			});
+
+			runningSubagents.set("step-2", {
+				...baseRunning,
+				id: "step-2",
+				startTime: Date.now() - 4_000,
+				taskPreview: "Auth flow map",
+			});
+
+			const [stepping, starting] = buildRunningItems(extensionContext({ cwd: "/tmp" }));
+
+			assert.equal(stepping?.activity, "codemode…");
+			assert.equal(stepping?.activityElapsed, "2m 5s");
+			assert.equal(stepping?.stats.at(-1), "10m 0s");
+			assert.equal(starting?.activity, "Auth flow map");
+			assert.equal(starting?.activityElapsed, undefined, "the title stands in for a step, so it gets no time");
+		} finally {
+			cleanup();
+		}
+	});
+});
+
 void describe("buildCompletedItems", () => {
 	void it("builds resumable items from in-memory results and the parent session log", async () => {
 		try {
@@ -397,7 +430,7 @@ void describe("buildCompletedItems", () => {
 					["log-runner", true, "failed"],
 				],
 			);
-			assert.match(items[0]?.stats.join(" ") ?? "", /12\.0s/);
+			assert.equal(items[0]?.stats[0], "12s");
 			assert.match(items[0]?.activity ?? "", /Found the auth flow/);
 			assert.equal(items[1]?.activity, "error: killed");
 		} finally {

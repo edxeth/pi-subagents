@@ -4,3 +4,7 @@ export function formatElapsed(seconds: number) {
 
 	return m > 0 ? `${m}m ${s % 60}s` : `${s}s`;
 }
+
+export function formatElapsedSince(from: number, now: number) {
+	return formatElapsed(Math.max(0, now - from) / 1000);
+}

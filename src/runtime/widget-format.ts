@@ -26,10 +26,6 @@ export function formatCompactCount(count: number) {
 	return `${count}`;
 }
 
-export function formatElapsedMs(startTime: number) {
-	return `${((Date.now() - startTime) / 1000).toFixed(1)}s`;
-}
-
 export function firstNonEmptyLine(text: string, maxLen = 60) {
 	const line =
 		text

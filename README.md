@@ -1615,7 +1615,7 @@ A parent `/reload` is not an exit: children keep running, and the reloaded sessi
 
 ## UI
 
-The parent session gets a live widget above the editor. It shows running children, elapsed time, activity, and context usage.
+The parent session gets a live widget above the editor. It shows running children, elapsed time, activity, and context usage. Each child's last line names its current step and how long it has been on it, counting up live: `codemode… · 12m 40s`, `thinking… · 35s`. The time counts from the newest message that the child's current run wrote to its session file (the message that made the call while a tool call runs, the last tool result while the model works on its next reply, the reply that the line shows), and from the launch or resume while that run has written no message yet; a newest message without a readable timestamp shows no time. A resumed child's line never shows a reply from an earlier run. A line too long for the terminal is cut with `…` before the time, so the time stays whole. The running attempts of an [LLM-as-a-verifier](#llm-as-a-verifier) run show their step time the same way. In the `/subagents` list (Alt+S), the last line of a running child ends with the same time once its session file names a step. Durations in the widget and in the list read like `54m 19s`.
 
 Every `subagent` call requires both a strict `name` and a short `title`.
 

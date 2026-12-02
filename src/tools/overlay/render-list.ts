@@ -1,5 +1,8 @@
+import { fitWithTail } from "../../runtime/cell-fit.ts";
 import { fitLine, renderHighlightedLine, renderScrollbar, wrapPlainText } from "./render-helpers.ts";
 import type { OverlayItem, OverlayState, TabId, Theme } from "./render-types.ts";
+
+const PREVIEW_INDENT = "    ";
 
 const EMPTY_MESSAGES: Record<TabId, string[]> = {
 	running: ["No agents running.", "Launch an agent and it will appear here with live activity."],
@@ -14,26 +17,34 @@ export function renderList(state: OverlayState, theme: Theme, width: number, max
 	if (state.items.length === 0)
 		return withScrollbar(renderEmptyState(state.activeTab, theme, width - 2), theme, width, maxHeight, 0);
 
-	const contentWidth = Math.max(20, width - 2);
 	const rows: string[] = [];
 
 	for (let i = 0; i < state.items.length; i++) {
-		rows.push(...renderItem(state.items[i], i === state.selectedIndex, state.activeTab, theme, contentWidth));
+		rows.push(...renderItem(state.items[i], i === state.selectedIndex, state.activeTab, theme, itemWidth(width)));
 	}
 
 	return withScrollbar(rows, theme, width, maxHeight, scroll);
 }
 
+// WARNING: withScrollbar cuts every row to this width; an item drawn or counted wider loses its end or scrolls the selection off.
+function itemWidth(listWidth: number) {
+	return Math.max(1, listWidth - 2);
+}
+
+function previewLines(item: OverlayItem, tab: TabId, drawnWidth: number) {
+	const room = Math.max(1, drawnWidth - PREVIEW_INDENT.length);
+	const lines = wrapPlainText(item.activity, Math.max(1, room - 2), tab === "agents" ? 4 : 3);
+	const last = lines.at(-1);
+
+	if (item.activityElapsed === undefined || last === undefined) return lines;
+
+	return [...lines.slice(0, -1), fitWithTail(last, ` · ${item.activityElapsed}`, room)];
+}
+
 export function getItemRowCount(item: OverlayItem, tab: TabId, width: number) {
-	const contentWidth = Math.max(20, width - 2);
-	let count = 1;
+	const statsRows = item.stats.length > 0 ? 1 : 0;
 
-	if (item.stats.length > 0) count++;
-	const previewIndent = "    ";
-	const maxPreviewLines = tab === "agents" ? 4 : 3;
-	count += wrapPlainText(item.activity, Math.max(10, contentWidth - previewIndent.length), maxPreviewLines).length;
-
-	return count;
+	return 1 + statsRows + previewLines(item, tab, itemWidth(width)).length;
 }
 
 function withScrollbar(rows: string[], theme: Theme, width: number, maxHeight: number, scroll: number) {
@@ -59,7 +70,6 @@ function renderEmptyState(tab: TabId, theme: Theme, width: number) {
 }
 
 function renderItem(item: OverlayItem, isSelected: boolean, tab: TabId, theme: Theme, width: number) {
-	const contentWidth = Math.max(20, width - 2);
 	const pointer = isSelected ? theme.fg("accent", "▸") : " ";
 	const icon = theme.fg(item.iconColor, item.icon);
 	const badge = item.agent ? theme.fg("muted", ` [${item.agent}]`) : "";
@@ -71,15 +81,8 @@ function renderItem(item: OverlayItem, isSelected: boolean, tab: TabId, theme: T
 
 	if (meta) rows.push(`    ${theme.fg("dim", meta)}`);
 
-	const previewIndent = "    ";
-	const maxPreviewLines = tab === "agents" ? 4 : 3;
-
-	for (const preview of wrapPlainText(
-		item.activity,
-		Math.max(10, contentWidth - previewIndent.length),
-		maxPreviewLines,
-	)) {
-		rows.push(`${previewIndent}${theme.fg("muted", preview)}`);
+	for (const preview of previewLines(item, tab, width)) {
+		rows.push(`${PREVIEW_INDENT}${theme.fg("muted", preview)}`);
 	}
 
 	const rendered = rows.map((row) => fitLine(row, width));

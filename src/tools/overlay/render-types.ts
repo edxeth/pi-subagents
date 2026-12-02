@@ -39,6 +39,7 @@ export interface OverlayItem {
 	enabled?: boolean;
 	stats: string[];
 	activity: string;
+	activityElapsed?: string;
 	detailSections: DetailSection[];
 	canKill: boolean;
 	canResume: boolean;

@@ -172,9 +172,9 @@ export interface RunningSubagent {
 	treeDirectory?: string;
 	contextLabel?: string;
 	activity?: string;
+	activityStartedAt?: number;
 	taskPreview?: string;
 	lastAssistantText?: string;
-	lastSessionSize?: number;
 	pendingToolCount?: number;
 	abortController?: AbortController;
 	allowSteerDelivery?: boolean;
@@ -245,6 +245,7 @@ export interface SessionMessageLike {
 
 export interface SessionEntryLike {
 	type?: string;
+	timestamp?: unknown;
 	message?: SessionMessageLike;
 }
 

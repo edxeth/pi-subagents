@@ -30,18 +30,6 @@ export function renderScrollbar(
 	return theme.fg(isThumb ? "accent" : "dim", isThumb ? "█" : "│");
 }
 
-export function formatElapsedSince(startTime: number) {
-	const sec = (Date.now() - startTime) / 1000;
-
-	return formatElapsedSeconds(sec);
-}
-
-export function formatElapsedSeconds(sec: number) {
-	if (sec < 60) return `${sec.toFixed(1)}s`;
-
-	return `${Math.floor(sec / 60)}m${Math.floor(sec % 60)}s`;
-}
-
 export function compactCount(n: number) {
 	if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
 

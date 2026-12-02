@@ -1,30 +1,26 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth } from "@earendil-works/pi-tui";
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { getSubagentActivityStartIndex } from "../session/session-files.ts";
-import {
-	describeActivity,
-	firstNonEmptyLine,
-	formatCompactCount,
-	formatElapsedMs,
-	getTerminalColumns,
-	renderAgentBadge,
-} from "./widget-format.ts";
-import {
-	contextTokensOf,
-	lastAssistantTextOf,
-	parseSessionEntries,
-	pendingToolCalls,
-	summarizeMessages,
-	terminalActivity,
-} from "./widget-session-stats.ts";
+import { fitWithTail } from "./cell-fit.ts";
+import { formatElapsedSince } from "./elapsed-format.ts";
+import { firstNonEmptyLine, formatCompactCount, getTerminalColumns, renderAgentBadge } from "./widget-format.ts";
+import { contextTokensOf, parseSessionEntries, runActivityOf, summarizeMessages } from "./widget-session-stats.ts";
 import { readVerifiedRunDisplay, type VerifiedCandidateDisplay } from "../vf/widget.ts";
 import type { RunningSubagent, SessionUsage, WidgetThemeLike, WidgetTuiLike } from "../types.ts";
 
 interface AttemptRow {
 	label: string;
 	detail: string[];
+	stepTail?: string;
 	dim: boolean;
+}
+
+interface WidgetFrame {
+	theme: WidgetThemeLike;
+	spinner: string;
+	now: number;
+	lineWidth: number;
 }
 
 const SPINNER = ["◜", "◠", "◝", "◞", "◡", "◟"];
@@ -37,23 +33,32 @@ function verifiedPhase(display: { state: string }) {
 	return display.state === "provisioning" ? "starting" : display.state === "verifying" ? "verifying" : display.state;
 }
 
-function candidateState(candidate: VerifiedCandidateDisplay, stats: RunningSubagent) {
-	return candidate.settled
-		? candidate.exitCode === null || candidate.exitCode === 0
-			? "done"
-			: `exit ${candidate.exitCode}`
-		: (stats.activity ?? "starting…");
+function settledState(candidate: VerifiedCandidateDisplay) {
+	return candidate.exitCode === null || candidate.exitCode === 0 ? "done" : `exit ${candidate.exitCode}`;
 }
 
-function attemptRowLine(theme: WidgetThemeLike, childConnector: string, row: AttemptRow, isLastRow: boolean) {
+function currentStep(agent: RunningSubagent) {
+	return agent.activity === undefined
+		? { text: "starting…", startedAt: agent.startTime }
+		: { text: agent.activity, startedAt: agent.activityStartedAt };
+}
+
+function elapsedTail(startedAt: number | undefined, now: number) {
+	return startedAt === undefined ? "" : ` · ${formatElapsedSince(startedAt, now)}`;
+}
+
+function attemptRowLine(frame: WidgetFrame, childConnector: string, row: AttemptRow, isLastRow: boolean) {
+	const { theme } = frame;
 	const rowConnector = isLastRow ? "└─" : "├─";
 	const tone = row.dim ? "muted" : "dim";
+	const lead = `${theme.fg("dim", childConnector)}${theme.fg("dim", `  ${rowConnector}`)} ${theme.fg(tone, row.label)} `;
+	const [state = "", ...facts] = row.detail;
+	const room = frame.lineWidth - visibleWidth(`${lead}· `);
+	const stepTail = row.stepTail ?? "";
+	const withFacts = `${stepTail}${facts.map((fact) => ` · ${fact}`).join("")}`;
+	const tail = visibleWidth(withFacts) < room ? withFacts : stepTail;
 
-	return (
-		theme.fg("dim", childConnector) +
-		theme.fg("dim", `  ${rowConnector}`) +
-		` ${theme.fg(tone, row.label)} ${theme.fg("dim", `· ${row.detail.join(" · ")}`)}`
-	);
+	return lead + theme.fg("dim", `· ${fitWithTail(state, tail, room)}`);
 }
 
 function agentConnectors(index: number, count: number) {
@@ -100,6 +105,8 @@ export class SubagentWidgetManager {
 	private widgetFrame = 0;
 	private readonly getAgents: () => Iterable<RunningSubagent>;
 	private readonly verifiedCandidateStats = new Map<string, Map<number, RunningSubagent>>();
+	// WARNING: keep read sizes here, not on the agent record a /reload keeps, or reloaded code derives nothing until the transcript grows.
+	private readonly readSessionSizes = new WeakMap<RunningSubagent, number>();
 
 	constructor(getAgents: () => Iterable<RunningSubagent>) {
 		this.getAgents = getAgents;
@@ -287,17 +294,17 @@ export class SubagentWidgetManager {
 		try {
 			if (!existsSync(agent.sessionFile)) return;
 
-			const stat = statSync(agent.sessionFile);
+			const { size } = statSync(agent.sessionFile);
 
-			if (agent.lastSessionSize === stat.size && agent.messageCount != null) {
-				return;
-			}
-
-			agent.lastSessionSize = stat.size;
+			if (this.readSessionSizes.get(agent) === size) return;
 
 			this.applySessionStats(agent);
+			this.readSessionSizes.set(agent, size);
 		} catch {
-			agent.activity ??= "starting…";
+			if (agent.activity === undefined) {
+				agent.activity = "starting…";
+				agent.activityStartedAt = agent.startTime;
+			}
 		}
 	}
 
@@ -309,14 +316,9 @@ export class SubagentWidgetManager {
 		const entries = parseSessionEntries(lines);
 		const activityStartIndex = getSubagentActivityStartIndex(entries);
 		const summary = summarizeMessages(entries, activityStartIndex);
-
-		const pendingTools = pendingToolCalls(
-			entries,
-			summary.lastAssistant,
-			summary.lastAssistantIndex,
-			activityStartIndex,
-		);
-
+		// WARNING: a resume writes its launch marker after its child starts, or none; launchEntryCount is where its run began.
+		const launchEntries = agent.launchEntryCount ?? 0;
+		const step = runActivityOf(entries, launchEntries > 0 ? launchEntries : activityStartIndex, agent.startTime);
 		const contextSource = summary.lastAssistantWithUsage ?? summary.lastAssistant;
 
 		agent.messageCount = summary.messageCount;
@@ -329,10 +331,10 @@ export class SubagentWidgetManager {
 			contextSource?.usage,
 			agent.modelContextWindow,
 		);
-		agent.lastAssistantText = lastAssistantTextOf(summary.lastAssistant);
-		agent.pendingToolCount = pendingTools.size;
-		agent.activity =
-			terminalActivity(summary.lastAssistant) ?? describeActivity([...pendingTools.values()], agent.lastAssistantText);
+		agent.lastAssistantText = step.lastAssistantText;
+		agent.pendingToolCount = step.pendingToolCount;
+		agent.activity = step.activity;
+		agent.activityStartedAt = step.startedAt;
 	}
 
 	private renderSubagentWidget(tui: WidgetTuiLike, theme: WidgetThemeLike) {
@@ -341,11 +343,20 @@ export class SubagentWidgetManager {
 		if (agents.length === 0) return [];
 
 		const width = tui?.terminal?.columns ?? getTerminalColumns();
+		const lineWidth = Math.max(1, width - 4);
 
-		return this.renderAgentRows(agents, theme).map((line) => truncateToWidth(line, Math.max(1, width - 4)));
+		const frame: WidgetFrame = {
+			theme,
+			spinner: SPINNER[this.widgetFrame % SPINNER.length] ?? "●",
+			now: Date.now(),
+			lineWidth,
+		};
+
+		return this.renderAgentRows(agents, frame).map((line) => truncateToWidth(line, lineWidth));
 	}
 
-	private renderAgentRows(agents: RunningSubagent[], theme: WidgetThemeLike) {
+	private renderAgentRows(agents: RunningSubagent[], frame: WidgetFrame) {
+		const { theme } = frame;
 		const lines: string[] = [];
 		const maxVisibleAgents = Math.floor((MAX_WIDGET_LINES - 2) / LINES_PER_AGENT);
 		const visibleAgents = agents.length > maxVisibleAgents ? agents.slice(0, maxVisibleAgents) : agents;
@@ -363,13 +374,12 @@ export class SubagentWidgetManager {
 		let verifiedBudgetUsed = 0;
 		let candidatesTruncated = false;
 
-		const spinner = SPINNER[this.widgetFrame % SPINNER.length] ?? "●";
 		const oldestStartTime = Math.min(...agents.map((agent) => agent.startTime));
 		lines.push(
 			theme.fg("accent", "●") +
 				" " +
 				theme.fg("accent", "Agents") +
-				theme.fg("dim", ` · ${agents.length} running · ${formatElapsedMs(oldestStartTime)}`),
+				theme.fg("dim", ` · ${agents.length} running · ${formatElapsedSince(oldestStartTime, frame.now)}`),
 		);
 
 		for (const [i, agent] of visibleAgents.entries()) {
@@ -382,8 +392,7 @@ export class SubagentWidgetManager {
 				verifiedGroupsLeft--;
 
 				const group = this.renderVerifiedGroup(
-					theme,
-					spinner,
+					frame,
 					agent,
 					agent.verifiedRunDir,
 					display,
@@ -398,7 +407,7 @@ export class SubagentWidgetManager {
 				continue;
 			}
 
-			lines.push(...this.ordinaryAgentLines(agent, theme, connector, childConnector, spinner));
+			lines.push(...this.ordinaryAgentLines(agent, frame, connector, childConnector));
 		}
 
 		const hint = overflowHint(theme, hiddenCount, candidatesTruncated);
@@ -408,13 +417,8 @@ export class SubagentWidgetManager {
 		return lines;
 	}
 
-	private ordinaryAgentLines(
-		agent: RunningSubagent,
-		theme: WidgetThemeLike,
-		connector: string,
-		childConnector: string,
-		spinner: string,
-	) {
+	private ordinaryAgentLines(agent: RunningSubagent, frame: WidgetFrame, connector: string, childConnector: string) {
+		const { theme, spinner } = frame;
 		const stats = ordinaryStatsParts(agent);
 
 		const header =
@@ -431,15 +435,16 @@ export class SubagentWidgetManager {
 			lines.push(theme.fg("dim", childConnector) + theme.fg("muted", `  ${displayTitle}`) + modelSuffix);
 		}
 
-		const activity = agent.activity ?? "starting…";
+		const step = currentStep(agent);
+		const room = frame.lineWidth - visibleWidth(`${childConnector}  `);
+		const activity = fitWithTail(step.text, elapsedTail(step.startedAt, frame.now), room);
 		lines.push(theme.fg("dim", childConnector) + theme.fg("dim", `  ${activity}`));
 
 		return lines;
 	}
 
 	private renderVerifiedGroup(
-		theme: WidgetThemeLike,
-		spinner: string,
+		frame: WidgetFrame,
 		agent: RunningSubagent,
 		runDir: string,
 		display: NonNullable<ReturnType<typeof readVerifiedRunDisplay>>,
@@ -447,6 +452,8 @@ export class SubagentWidgetManager {
 		childConnector: string,
 		linesLeft: number,
 	) {
+		const { theme, spinner } = frame;
+
 		const header =
 			theme.fg("dim", connector) +
 			` ${theme.fg("accent", spinner)} ${theme.bold(agent.name)} ${renderAgentBadge(theme, agent)}` +
@@ -455,7 +462,7 @@ export class SubagentWidgetManager {
 		const lines = [header];
 
 		const baseRows = Math.max(1, linesLeft - 1);
-		const rows = this.candidateRows(agent, runDir, display);
+		const rows = this.candidateRows(agent, runDir, display, frame.now);
 
 		if (display.state === "verifying") {
 			rows.push({ label: "verifier", detail: [`ranking ${display.candidateCount} traces…`], dim: false });
@@ -465,7 +472,7 @@ export class SubagentWidgetManager {
 
 		for (const [i, row] of visibleRows.entries()) {
 			lines.push(
-				attemptRowLine(theme, childConnector, row, i === visibleRows.length - 1 && visibleRows.length === rows.length),
+				attemptRowLine(frame, childConnector, row, i === visibleRows.length - 1 && visibleRows.length === rows.length),
 			);
 		}
 
@@ -483,12 +490,14 @@ export class SubagentWidgetManager {
 		agent: RunningSubagent,
 		runDir: string,
 		display: NonNullable<ReturnType<typeof readVerifiedRunDisplay>>,
+		now: number,
 	) {
 		const rows: AttemptRow[] = [];
 
 		for (const candidate of display.candidates) {
 			const stats = this.candidateStats(agent, runDir, candidate);
-			const detail: string[] = [candidateState(candidate, stats)];
+			const step = candidate.settled ? undefined : currentStep(stats);
+			const detail: string[] = [step?.text ?? settledState(candidate)];
 
 			const toolUses = stats.toolUses ?? 0;
 
@@ -498,6 +507,7 @@ export class SubagentWidgetManager {
 			rows.push({
 				label: `attempt ${candidate.index}`,
 				detail,
+				stepTail: step ? elapsedTail(step.startedAt, now) : undefined,
 				dim: candidate.settled,
 			});
 		}

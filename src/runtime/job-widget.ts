@@ -1,8 +1,9 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import { shownTitle } from "../tools/job-title.ts";
 import type { WidgetThemeLike } from "../types.ts";
 import { type BackgroundJob, listJobs, subscribeJobs } from "./background-jobs.ts";
+import { cutToCells } from "./cell-fit.ts";
 import { escapeControl } from "./document-pages.ts";
 import { formatElapsed } from "./elapsed-format.ts";
 
@@ -23,14 +24,6 @@ const MIN_TITLE_CELLS = 12;
 
 // WARNING: Pi pads a widget's string lines by one column on each side; this panel draws itself and pads the same.
 const PADDING_X = 1;
-
-const ESC = String.fromCharCode(27);
-
-function cut(text: string, cells: number) {
-	return visibleWidth(text) <= cells
-		? text
-		: truncateToWidth(text, Math.max(1, cells), "…").replaceAll(`${ESC}[0m`, "");
-}
 
 // WARNING: the one place that words the row for the jobs left out; a later /jobs overlay names its shortcut here.
 function moreText(more: number) {
@@ -76,12 +69,12 @@ function jobRows(theme: WidgetThemeLike, shown: readonly BackgroundJob[], now: n
 	);
 
 	return shown.map((job, index) => {
-		const label = cut(labels[index].text, column);
+		const label = cutToCells(labels[index].text, column);
 		const pad = " ".repeat(Math.max(0, column - visibleWidth(label)));
 		const id = showIds ? `${GAP}${theme.fg("dim", job.id.padEnd(ids))}` : "";
 		const row = `${INDENT}${theme.fg(labels[index].tone, label)}${pad}${id}${GAP}${theme.fg("dim", elapsed[index])}`;
 
-		return cut(row, width);
+		return cutToCells(row, width);
 	});
 }
 
@@ -98,9 +91,9 @@ export function jobWidgetLines(theme: WidgetThemeLike, jobs: readonly Background
 		theme.fg("accent", "Background jobs") +
 		theme.fg("dim", " · " + running.length + " running");
 
-	const rest = more === 0 ? [] : [cut(theme.fg("dim", `${INDENT}${moreText(more)}`), width)];
+	const rest = more === 0 ? [] : [cutToCells(theme.fg("dim", `${INDENT}${moreText(more)}`), width)];
 
-	return [cut(header, width), ...jobRows(theme, shown, now, width), ...rest];
+	return [cutToCells(header, width), ...jobRows(theme, shown, now, width), ...rest];
 }
 
 export function installJobWidget(pi: ExtensionAPI) {

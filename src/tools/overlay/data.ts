@@ -1,5 +1,6 @@
 import { type AgentDefaults, loadAgentDefaults } from "../../agents/definitions.ts";
 import { trustedAgentProjectCwd } from "../../agents/project-agent-trust.ts";
+import { formatElapsed, formatElapsedSince } from "../../runtime/elapsed-format.ts";
 import { completedSubagentResults, runningSubagents } from "../../runtime/state.ts";
 import { stopRunningSubagent } from "../../runtime/wiring.ts";
 import { getEntries } from "../../session/session.ts";
@@ -15,7 +16,7 @@ import {
 	recoverResultDetails,
 	recoverSummary,
 } from "./completed-session.ts";
-import { compactCount, firstLine, formatElapsedSeconds, formatElapsedSince } from "./render-helpers.ts";
+import { compactCount, firstLine } from "./render-helpers.ts";
 import type { DetailSection, OverlayContext, OverlayItem, ThemeTone } from "./render-types.ts";
 
 export type AgentDetailDefaults = AgentDefaults & {
@@ -225,7 +226,10 @@ function runtimeTokensValue(running: RunningSubagent) {
 }
 
 const RUNTIME_FIELD_SOURCES: Array<{ label: string; value: RuntimeFieldValue }> = [
-	{ label: "elapsed", value: (running) => (running.startTime ? formatElapsedSince(running.startTime) : undefined) },
+	{
+		label: "elapsed",
+		value: (running) => (running.startTime ? formatElapsedSince(running.startTime, Date.now()) : undefined),
+	},
 	{ label: "messages", value: (running) => (running.messageCount != null ? `${running.messageCount}` : undefined) },
 	{ label: "tool uses", value: (running) => (running.toolUses != null ? `${running.toolUses}` : undefined) },
 	{ label: "context", value: runtimeContextValue },
@@ -278,7 +282,7 @@ function statusVisuals(status: "completed" | "cancelled" | "failed") {
 	return { icon: "✕", color: "error", label: "failed" } satisfies StatusVisual;
 }
 
-function runningUsageStats(a: RunningSubagent) {
+function runningUsageStats(a: RunningSubagent, now: number) {
 	const stats: string[] = [];
 
 	if (a.toolUses) stats.push(`${a.toolUses} tool${a.toolUses === 1 ? "" : "s"}`);
@@ -292,12 +296,19 @@ function runningUsageStats(a: RunningSubagent) {
 		stats.push(`${compactCount(ctxUsed)} tokens`);
 	}
 
-	stats.push(formatElapsedSince(a.startTime));
+	stats.push(formatElapsedSince(a.startTime, now));
 
 	return stats;
 }
 
+function activityElapsed(a: RunningSubagent, now: number) {
+	return a.activity === undefined || a.activityStartedAt === undefined
+		? undefined
+		: formatElapsedSince(a.activityStartedAt, now);
+}
+
 function runningListItem(a: RunningSubagent, ctx: OverlayContext) {
+	const now = Date.now();
 	const meta = safeMeta(a.sessionFile);
 	const defs = a.agent ? safeDefs(a.agent, ctx) : null;
 	const sections = buildSections(defs, meta);
@@ -310,8 +321,9 @@ function runningListItem(a: RunningSubagent, ctx: OverlayContext) {
 		name: a.name,
 		agent: a.agent,
 		modelRef: a.modelRef ?? meta?.modelRef,
-		stats: runningUsageStats(a),
+		stats: runningUsageStats(a, now),
 		activity: a.activity ?? a.taskPreview ?? "starting…",
+		activityElapsed: activityElapsed(a, now),
 		detailSections: sections,
 		canKill: true,
 		canResume: false,
@@ -366,7 +378,7 @@ function completedResultItem(r: CompletedSubagentResult, ctx: OverlayContext) {
 		modelRef: meta?.modelRef,
 		status: r.status === "completed" ? undefined : visual.label,
 		statusColor: r.status === "completed" ? undefined : visual.color,
-		stats: [formatElapsedSeconds(r.elapsed), ...compactStats(sessionStats, r.outputTokens)],
+		stats: [formatElapsed(r.elapsed), ...compactStats(sessionStats, r.outputTokens)],
 		activity: summary,
 		detailSections: sections,
 		canKill: false,
@@ -417,10 +429,7 @@ function recoveredCompletedItem(
 		modelRef: meta?.modelRef,
 		status: recovered.status === "completed" ? undefined : visual.label,
 		statusColor: recovered.status === "completed" ? undefined : visual.color,
-		stats: [
-			...(recovered.elapsed != null ? [formatElapsedSeconds(recovered.elapsed)] : []),
-			...compactStats(sessionStats),
-		],
+		stats: [...(recovered.elapsed != null ? [formatElapsed(recovered.elapsed)] : []), ...compactStats(sessionStats)],
 		activity: summary,
 		detailSections: sections,
 		canKill: false,

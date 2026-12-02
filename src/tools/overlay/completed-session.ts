@@ -1,3 +1,4 @@
+import { formatElapsed } from "../../runtime/elapsed-format.ts";
 import { getEntries, readSessionEntryLike } from "../../session/session.ts";
 import { getSubagentActivityStartIndex } from "../../session/session-files.ts";
 import {
@@ -122,7 +123,7 @@ function completedOutputTokensValue(args: CompletedRuntimeArgs) {
 
 const COMPLETED_RUNTIME_SOURCES: Array<{ label: string; value: (args: CompletedRuntimeArgs) => string | undefined }> = [
 	{ label: "status", value: (args) => args.status },
-	{ label: "elapsed", value: (args) => (args.elapsed != null ? `${args.elapsed}s` : undefined) },
+	{ label: "elapsed", value: (args) => (args.elapsed != null ? formatElapsed(args.elapsed) : undefined) },
 	{ label: "exit", value: (args) => (args.exitCode != null ? `${args.exitCode}` : undefined) },
 	{ label: "messages", value: (args) => (args.stats?.messages ? `${args.stats.messages}` : undefined) },
 	{ label: "tool calls", value: (args) => (args.stats?.toolUses ? `${args.stats.toolUses}` : undefined) },

@@ -518,7 +518,7 @@ void describe("subagents-view overlay", () => {
 			const { overlay } = createOverlay();
 			const lines = renderLines(overlay);
 			const text = lines.map(stripAnsi).join("\n");
-			assert.match(text, /\b5\.0s\b/, `Expected 5.0s elapsed in:\n${text}`);
+			assert.match(text, /\b5s\b/, `Expected 5s elapsed in:\n${text}`);
 			overlay.dispose();
 		});
 
