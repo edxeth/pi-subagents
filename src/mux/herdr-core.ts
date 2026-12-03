@@ -270,10 +270,14 @@ function lastLines(text: string, count: number) {
 	return tailLines(text.endsWith("\n") ? text.slice(0, -1) : text, count);
 }
 
-export function readHerdrCoreScreen(terminal: string, lines: number) {
-	const count = Math.max(1, lines);
+// WARNING: never read history here: herdr-core scrolls an idle full-screen child to read it, and the 1 s poll makes the pane stutter.
+const SCREEN_ONLY_READ = ["--lines", "0"];
 
-	return lastLines(runCli(HERDR_CORE_BIN, `read ${terminal}`, ["read", terminal, "--lines", String(count)]), count);
+export function readHerdrCoreScreen(terminal: string, lines: number) {
+	return lastLines(
+		runCli(HERDR_CORE_BIN, `read ${terminal}`, ["read", terminal, ...SCREEN_ONLY_READ]),
+		Math.max(1, lines),
+	);
 }
 
 async function runHerdrCoreAsync(operation: string, args: string[]) {
@@ -303,9 +307,10 @@ async function runHerdrCoreAsync(operation: string, args: string[]) {
 }
 
 export async function readHerdrCoreScreenAsync(terminal: string, lines: number) {
-	const count = Math.max(1, lines);
-
-	return lastLines(await runHerdrCoreAsync(`read ${terminal}`, ["read", terminal, "--lines", String(count)]), count);
+	return lastLines(
+		await runHerdrCoreAsync(`read ${terminal}`, ["read", terminal, ...SCREEN_ONLY_READ]),
+		Math.max(1, lines),
+	);
 }
 
 function parseHerdrCoreJsonReply(operation: string, stdout: string) {

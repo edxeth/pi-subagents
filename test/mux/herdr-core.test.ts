@@ -205,7 +205,7 @@ void describe("herdr-core mux backend", async () => {
 			assert.match(calls(logFile)[0], /^send t7 '[^']*pi-subagent-shell-[^']+'; rm -f '[^']*pi-subagent-shell-[^']+'$/);
 		});
 
-		void it("reads the last lines of the screen, so the done marker stays visible to polling", async () => {
+		void it("reads the last lines of the screen only, so polling sees the done marker without scrolling a full-screen child", async () => {
 			const { logFile, screenFile } = useFakeHerdrCore();
 			writeFileSync(screenFile, "old 1\nold 2\nold 3\nold 4\nold 5\nold 6\n__SUBAGENT_DONE_0__\n");
 
@@ -215,7 +215,7 @@ void describe("herdr-core mux backend", async () => {
 			assert.equal(sync, async);
 			assert.ok(sync.includes("__SUBAGENT_DONE_0__"));
 			assert.ok(!sync.includes("old 1"));
-			assert.deepEqual(calls(logFile), ["read t7 --lines 5", "read t7 --lines 5"]);
+			assert.deepEqual(calls(logFile), ["read t7 --lines 0", "read t7 --lines 0"]);
 		});
 
 		void it("keeps a done marker on the fifth line from the end of a newline-terminated screen", async () => {
