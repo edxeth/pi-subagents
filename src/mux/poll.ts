@@ -121,10 +121,21 @@ export function readSubagentExitSignal(sessionFile: string) {
 	}
 }
 
+// WARNING: never throws: exit listeners call this, and a throw there crashes the parent. The verdict counts even when its record stays.
+export function discardConsumedExitRecord(sessionFile: string) {
+	try {
+		clearSubagentExitSidecar(sessionFile);
+	} catch (error) {
+		console.error(
+			`[pi-subagents] removing the consumed exit record ${getSubagentExitSidecarPath(sessionFile)} failed: ${error instanceof Error ? error.message : String(error)}`,
+		);
+	}
+}
+
 export function consumeSubagentExitSignal(sessionFile: string) {
 	const exitSignal = readSubagentExitSignal(sessionFile);
 
-	if (exitSignal) clearSubagentExitSidecar(sessionFile);
+	if (exitSignal) discardConsumedExitRecord(sessionFile);
 
 	return exitSignal;
 }

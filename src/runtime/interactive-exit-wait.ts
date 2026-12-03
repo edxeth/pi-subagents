@@ -1,12 +1,24 @@
 import { type FSWatcher, statSync, watch } from "node:fs";
 import { basename, dirname } from "node:path";
 import { followLauncher, type LauncherState } from "../launch/launcher-link.ts";
-import { pollForExit, type PollResult, readDoneSentinel, readSubagentExitSignal } from "../mux/poll.ts";
-import { clearSubagentExitSidecar } from "../session/exit-sidecar.ts";
+import {
+	discardConsumedExitRecord,
+	pollForExit,
+	type PollResult,
+	readDoneSentinel,
+	readSubagentExitSignal,
+} from "../mux/poll.ts";
 
 export const LAUNCHER_LINK_GRACE_MS = 5000;
 
 const FALLBACK_POLL_INTERVAL_MS = 1000;
+
+export class InteractiveWatchDetachedError extends Error {
+	constructor() {
+		super("The parent stopped watching a child that keeps running.");
+		this.name = "InteractiveWatchDetachedError";
+	}
+}
 
 export interface InteractiveExitWaitOptions {
 	sessionFile: string;
@@ -36,6 +48,7 @@ export function waitForInteractiveExit(surface: string, signal: AbortSignal, opt
 		let sentinelWatcher: { close: () => void } | undefined;
 		let graceTimer: ReturnType<typeof setTimeout> | undefined;
 		let fallback: AbortController | undefined;
+		let recordPoll: ReturnType<typeof setInterval> | undefined;
 		let fallbackStays = false;
 		let settled = false;
 		let launcher: ReturnType<typeof followLauncher>;
@@ -61,6 +74,7 @@ export function waitForInteractiveExit(surface: string, signal: AbortSignal, opt
 			settled = true;
 			stopPreLinkWatch();
 			fallback?.abort();
+			clearInterval(recordPoll);
 
 			for (const watcher of Array.from(watchers)) watcher.close();
 			watchers.clear();
@@ -70,9 +84,9 @@ export function waitForInteractiveExit(surface: string, signal: AbortSignal, opt
 			finish();
 		};
 
-		// WARNING: a detached wait never settles: a child that outlives its parent must get neither a cancellation result nor a closed pane.
+		// WARNING: a detached wait rejects with InteractiveWatchDetachedError, never with a cancellation: a child that outlives its parent gets no closed pane, but its spawn slot and link must be freed.
 		function onDetach() {
-			settle(() => {});
+			settle(() => reject(new InteractiveWatchDetachedError()));
 		}
 
 		const succeed = (result: PollResult) => settle(() => resolve(result));
@@ -103,8 +117,8 @@ export function waitForInteractiveExit(surface: string, signal: AbortSignal, opt
 			try {
 				const recorded = readRecordedOutcome();
 
-				if (recorded?.fromExitRecord) clearSubagentExitSidecar(sessionFile);
-				const outcome = recorded?.result ?? observed;
+				if (recorded?.fromExitRecord) discardConsumedExitRecord(sessionFile);
+				const outcome = recorded?.result ?? (launcher?.state().kind === "linked" ? undefined : observed);
 
 				if (outcome) succeed(outcome);
 			} catch (error) {
@@ -114,10 +128,31 @@ export function waitForInteractiveExit(surface: string, signal: AbortSignal, opt
 
 		const check = () => decide();
 
+		const startRecordPoll = () => {
+			if (settled || recordPoll) return;
+			const start = Date.now();
+
+			recordPoll = setInterval(() => {
+				check();
+
+				if (!settled) options.onTick?.(Math.floor((Date.now() - start) / 1000));
+			}, FALLBACK_POLL_INTERVAL_MS);
+			recordPoll.unref();
+		};
+
+		// WARNING: while the launcher is linked only a record settles: the screen, a gone pid or a failed terminal read can beat the child's own exit record.
 		const startFallback = (stays: boolean) => {
 			fallbackStays ||= stays;
 
-			if (settled || fallback) return;
+			if (settled) return;
+
+			if (launcher?.state().kind === "linked") {
+				if (fallbackStays) startRecordPoll();
+
+				return;
+			}
+
+			if (fallback) return;
 			const controller = new AbortController();
 			fallback = controller;
 			const current = () => !settled && !controller.signal.aborted;
@@ -178,13 +213,16 @@ export function waitForInteractiveExit(surface: string, signal: AbortSignal, opt
 				watchers.add(handle);
 			};
 
-			// WARNING: a watch follows the folder's inode on Linux: when the folder is renamed or replaced, rearm on the folder now at that path, or the exit record is never seen.
+			// WARNING: a watch follows the folder's inode on Linux: validate the folder's identity on every event (a self-rename can arrive without a name or with the record's name) and rearm on the folder now at that path, or the exit record is never seen.
 			const onEvent = (changed: string | null) => {
 				if (settled) return;
 
-				if (changed === null || changed === name) return check();
+				if (folderIdentity() === identity) {
+					if (changed === null || changed === name) check();
 
-				if (folderIdentity() === identity) return;
+					return;
+				}
+
 				close();
 
 				try {
@@ -205,6 +243,13 @@ export function waitForInteractiveExit(surface: string, signal: AbortSignal, opt
 		launcher = doneSentinelFile
 			? followLauncher(doneSentinelFile, (state) => {
 					if (state.kind !== "waiting") stopPreLinkWatch();
+
+					if (state.kind === "linked") {
+						fallback?.abort();
+						fallback = undefined;
+						startFallback(false);
+					}
+
 					check();
 				})
 			: undefined;

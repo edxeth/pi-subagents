@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, readdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { assert, createTestDir, describe, it, join, waitUntil } from "../../../test/support/index.ts";
 import { readChildPid, RUN_UNTIL_KILLED, startLinkedLauncher } from "../../../test/support/linked-launcher.ts";
@@ -37,8 +37,9 @@ void describe("launcher link", () => {
 		assert.deepEqual(readdirSync(longRoot), [], "no link folder was made");
 	});
 
-	void it("places the socket under the first root that keeps its path short enough", () => {
-		const shortRoot = createTestDir();
+	void it("places the socket under the first root that keeps its path short enough", (t) => {
+		const shortRoot = mkdtempSync("/tmp/pi-ll-");
+		t.after(() => rmSync(shortRoot, { recursive: true, force: true }));
 		const moduleUrl = new URL("../launcher-link.ts", import.meta.url).href;
 
 		const script = `

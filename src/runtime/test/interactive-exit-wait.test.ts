@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { existsSync, mkdirSync, renameSync, watch as watchFolder, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, renameSync, watch as watchFolder, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { connect } from "node:net";
 import { forgetLauncherLink, followLauncher, openLauncherLink } from "../../launch/launcher-link.ts";
@@ -17,7 +17,11 @@ import {
 	waitUntil,
 } from "../../../test/support/index.ts";
 import { readChildPid, RUN_UNTIL_KILLED, startLinkedLauncher } from "../../../test/support/linked-launcher.ts";
-import { LAUNCHER_LINK_GRACE_MS, waitForInteractiveExit } from "../interactive-exit-wait.ts";
+import {
+	InteractiveWatchDetachedError,
+	LAUNCHER_LINK_GRACE_MS,
+	waitForInteractiveExit,
+} from "../interactive-exit-wait.ts";
 
 const dirs: string[] = [];
 
@@ -310,8 +314,43 @@ void describe("interactive exit wait", () => {
 		}
 	});
 
-	void it("falls back to the screen poll when the watched session folder disappears", async () => {
-		const launch = makeLaunch();
+	void it("follows a replaced session folder whose own name equals the exit record's name", async () => {
+		const root = createTestDir();
+		dirs.push(root);
+		const folder = join(root, "s.jsonl.exit");
+		mkdirSync(folder);
+		const launch = { sessionFile: join(folder, "s.jsonl"), doneSentinelFile: join(root, "done.txt") };
+		const link = openLauncherLink(launch.doneSentinelFile);
+		assert.ok(link);
+		const linked = linkedOnce(launch.doneSentinelFile);
+		const socket = connect(link.socketPath);
+		socket.write(`${launch.doneSentinelFile}\n`);
+		await linked;
+
+		try {
+			const waiting = waitForInteractiveExit("t1", watchSignal(), { ...launch, linkGraceMs: 600_000 });
+			const selfWatch = watchFolder(folder);
+			const renamed = once(selfWatch, "change");
+			renameSync(folder, `${folder}.retired`);
+			mkdirSync(folder);
+			await renamed;
+			selfWatch.close();
+			await new Promise((resolve) => setImmediate(resolve));
+			writeSubagentExitSidecar(launch.sessionFile, { type: "ping", name: "child", message: "help" });
+
+			assert.deepEqual(await waiting, { reason: "ping", exitCode: 0, ping: { name: "child", message: "help" } });
+		} finally {
+			socket.destroy();
+			forgetLauncherLink(launch.doneSentinelFile);
+		}
+	});
+
+	void it("reads exit records without the screen when the watched session folder disappears while the launcher is linked", async () => {
+		const root = createTestDir();
+		dirs.push(root);
+		const folder = join(root, "sessions");
+		mkdirSync(folder);
+		const launch = { sessionFile: join(folder, "s.jsonl"), doneSentinelFile: join(root, "done.txt") };
 		const link = openLauncherLink(launch.doneSentinelFile);
 		assert.ok(link);
 		const linked = linkedOnce(launch.doneSentinelFile);
@@ -327,10 +366,56 @@ void describe("interactive exit wait", () => {
 				pollForExit: poll.pollForExit,
 			});
 
-			rmSync(dirname(launch.sessionFile), { recursive: true, force: true });
+			const rootWatch = watchFolder(root);
+			const removed = once(rootWatch, "change");
+			rmSync(folder, { recursive: true, force: true });
+			await removed;
+			rootWatch.close();
+			await new Promise((resolve) => setImmediate(resolve));
+			assert.equal(poll.polls.length, 0, "no screen poll runs while the launcher is linked");
 
-			await waitUntil(() => poll.polls.length === 1, "the fallback poll", 10_000);
-			poll.answer({ reason: "sentinel", exitCode: 0 });
+			mkdirSync(folder);
+			writeSubagentExitSidecar(launch.sessionFile, { type: "done", outputTokens: 2 });
+
+			assert.deepEqual(await waiting, { reason: "done", exitCode: 0, outputTokens: 2 });
+		} finally {
+			socket.destroy();
+			forgetLauncherLink(launch.doneSentinelFile);
+		}
+	});
+
+	void it("takes no screen marker of a fallback poll as the outcome once the launcher links", async () => {
+		const launch = makeLaunch();
+		const link = openLauncherLink(launch.doneSentinelFile);
+		assert.ok(link);
+		rmSync(dirname(launch.sessionFile), { recursive: true, force: true });
+		const calls = pollThatIgnoresAbort();
+		let outcome = "pending";
+
+		const waiting = waitForInteractiveExit("t1", watchSignal(), {
+			...launch,
+			linkGraceMs: 600_000,
+			pollForExit: calls.pollForExit,
+		});
+
+		waiting.then(
+			() => (outcome = "resolved"),
+			() => (outcome = "rejected"),
+		);
+		assert.equal(calls.calls.length, 1, "the unwatchable folder starts the screen poll before the link");
+
+		const linked = linkedOnce(launch.doneSentinelFile);
+		const socket = connect(link.socketPath);
+		socket.write(`${launch.doneSentinelFile}\n`);
+		await linked;
+
+		try {
+			assert.equal(calls.calls[0]?.signal.aborted, true, "the link stops the screen poll");
+			calls.calls[0]?.answer({ reason: "sentinel", exitCode: 1 });
+			await new Promise((resolve) => setImmediate(resolve));
+			assert.equal(outcome, "pending");
+
+			socket.end("exit 0\n");
 			assert.deepEqual(await waiting, { reason: "sentinel", exitCode: 0 });
 		} finally {
 			socket.destroy();
@@ -360,7 +445,7 @@ void describe("interactive exit wait", () => {
 		}
 	});
 
-	void it("releases its watches on detach and never settles, whatever the child does next", async () => {
+	void it("ends with the detached error on detach, never with what the child does next", async () => {
 		const launch = makeLaunch();
 		const link = openLauncherLink(launch.doneSentinelFile);
 		assert.ok(link);
@@ -369,22 +454,19 @@ void describe("interactive exit wait", () => {
 		socket.write(`${launch.doneSentinelFile}\n`);
 		await linked;
 		const detach = new AbortController();
-		let outcome = "pending";
 
 		const waiting = waitForInteractiveExit("t1", watchSignal(), { ...launch, detach: detach.signal });
-		waiting.then(
-			() => (outcome = "resolved"),
-			() => (outcome = "rejected"),
-		);
+		const rejected = assert.rejects(waiting, InteractiveWatchDetachedError);
+
 		detach.abort();
 		writeSubagentExitSidecar(launch.sessionFile, { type: "done" });
 		socket.end("exit 0\n");
 		const follow = followLauncher(launch.doneSentinelFile, () => {});
 		await waitUntil(() => follow?.state().kind === "gone", "the link to close", 10_000);
 		follow?.stop();
-		await new Promise((resolve) => setImmediate(resolve));
 
-		assert.equal(outcome, "pending");
+		await rejected;
+		assert.equal(existsSync(`${launch.sessionFile}.exit`), true, "the child's exit record was not taken");
 		forgetLauncherLink(launch.doneSentinelFile);
 	});
 
@@ -411,6 +493,25 @@ void describe("interactive exit wait", () => {
 		assert.deepEqual(await waiting, { reason: "done", exitCode: 0 });
 		forgetLauncherLink(launch.doneSentinelFile);
 	});
+
+	void it(
+		"settles on a readable exit record whose removal fails",
+		{ skip: process.getuid?.() === 0 && "root ignores folder permissions" },
+		async (t) => {
+			const launch = makeLaunch();
+			const folder = dirname(launch.sessionFile);
+			writeSubagentExitSidecar(launch.sessionFile, { type: "error", errorMessage: "recorded error" });
+			t.mock.method(console, "error");
+			chmodSync(folder, 0o500);
+
+			try {
+				const result = await waitForInteractiveExit("t1", watchSignal(), launch);
+				assert.deepEqual(result, { reason: "error", exitCode: 1, errorMessage: "recorded error" });
+			} finally {
+				chmodSync(folder, 0o700);
+			}
+		},
+	);
 
 	void it("rejects when the watch is aborted", async () => {
 		const launch = makeLaunch();

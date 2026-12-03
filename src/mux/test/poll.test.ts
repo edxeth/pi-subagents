@@ -366,6 +366,34 @@ function decode(payload: JsonObject) {
 	return result;
 }
 
+const ROOT_IGNORES_FOLDER_MODES = process.getuid?.() === 0 && "root ignores folder permissions";
+
+void describe("consumeSubagentExitSignal cleanup", () => {
+	void it(
+		"returns a readable verdict and throws nothing when removing the record fails",
+		{ skip: ROOT_IGNORES_FOLDER_MODES },
+		(t) => {
+			const dir = createTestDir();
+			const sessionFile = join(dir, "child.jsonl");
+			writeFileSync(`${sessionFile}.exit`, JSON.stringify({ type: "error", errorMessage: "recorded error" }));
+			const reported = t.mock.method(console, "error");
+			fs.chmodSync(dir, 0o500);
+
+			try {
+				assert.deepEqual(consumeSubagentExitSignal(sessionFile), {
+					reason: "error",
+					exitCode: 1,
+					errorMessage: "recorded error",
+				});
+				assert.equal(reported.mock.callCount(), 1, "the failed removal is reported");
+			} finally {
+				fs.chmodSync(dir, 0o700);
+				rmSync(dir, { recursive: true, force: true });
+			}
+		},
+	);
+});
+
 void describe("consumeSubagentExitSignal decoding", () => {
 	void it("carries the context-pressure completion reason to the parent", () => {
 		assert.deepEqual(decode({ type: "done", completionReason: "context-pressure" }), {

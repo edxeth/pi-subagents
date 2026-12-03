@@ -9,7 +9,7 @@ import type { RunningSubagent, SubagentResult } from "../types.ts";
 import { discardDeclaredWait } from "./child-progress-observer.ts";
 import { resolveFinalContextUsage } from "./final-context-usage.ts";
 import { createInteractiveDeadlineClock, type CloseInteractiveSurface } from "./interactive-deadline-clock.ts";
-import { waitForInteractiveExit } from "./interactive-exit-wait.ts";
+import { InteractiveWatchDetachedError, waitForInteractiveExit } from "./interactive-exit-wait.ts";
 import type { DueTimeoutWrapUp, ExpiredTimeoutBudget } from "./timeout-budget.ts";
 import { startTimeoutWrapUpWithinDeadline } from "./timeout-restart.ts";
 import { withTimeoutWrapUp, writeTimeoutVerdict } from "./timeout-result.ts";
@@ -26,7 +26,10 @@ type TimeoutOutcomeFields = Pick<
 	"timedOut" | "timedOutAfter" | "timeoutBlocksResume" | "timeoutKillFailed"
 >;
 
-type InteractiveGenerationOutcome = { kind: "restart" } | { kind: "result"; result: SubagentResult };
+type InteractiveGenerationOutcome =
+	| { kind: "restart" }
+	| { kind: "detached" }
+	| { kind: "result"; result: SubagentResult };
 
 async function waitForCloseBackoff(backoffMs: readonly number[], attempt: number) {
 	if (backoffMs[attempt] > 0) await new Promise((resolve) => setTimeout(resolve, backoffMs[attempt]));
@@ -188,12 +191,20 @@ export async function watchSubagentWithRuntime(
 	runtime: InteractiveWatchRuntime,
 	signal: AbortSignal,
 ) {
+	let detached = false;
+
 	try {
 		while (true) {
 			// oxlint-disable-next-line eslint/no-await-in-loop -- Each generation must finish before the next restart decision.
 			const outcome = await watchInteractiveGeneration(running, runtime, signal);
 
 			if (outcome.kind === "result") return outcome.result;
+
+			if (outcome.kind === "detached") {
+				detached = true;
+
+				return buildInteractiveDetachedResult(running);
+			}
 
 			if (signal.aborted) return buildInteractiveCancellationResult(running);
 
@@ -203,7 +214,8 @@ export async function watchSubagentWithRuntime(
 			if (restart.kind === "result") return restart.result;
 		}
 	} finally {
-		runtime.cleanupNoSessionSessionFile(running);
+		// WARNING: a detached child still runs and still writes its session file and inbox.
+		if (!detached) runtime.cleanupNoSessionSessionFile(running);
 	}
 }
 
@@ -402,6 +414,8 @@ async function watchInteractiveGeneration(
 		(wrapUp) => openInteractiveWrapUpWindow(running, closeSurface, wrapUp),
 	);
 
+	let detached = false;
+
 	try {
 		traceSubagentLaunch("interactive.watch.start", {
 			name: running.name,
@@ -423,6 +437,14 @@ async function watchInteractiveGeneration(
 
 		return await buildInteractiveGenerationResult(running, runtime, pollResult, exitSignal);
 	} catch (err: unknown) {
+		if (err instanceof InteractiveWatchDetachedError) {
+			detached = true;
+
+			if (running.doneSentinelFile) forgetLauncherLink(running.doneSentinelFile);
+
+			return { kind: "detached" } satisfies InteractiveGenerationOutcome;
+		}
+
 		return await handleInteractiveWatchError(
 			running,
 			runtime,
@@ -433,8 +455,24 @@ async function watchInteractiveGeneration(
 	} finally {
 		running.detachWatch = undefined;
 		clock.dispose();
-		discardDeclaredWait(running);
+
+		if (!detached) discardDeclaredWait(running);
 	}
+}
+
+function buildInteractiveDetachedResult(running: RunningSubagent) {
+	const result: SubagentResult = {
+		name: running.name,
+		task: running.task,
+		summary: "The parent session ended while this subagent kept running in its pane (parent-close-policy: continue).",
+		summarySource: "runtime",
+		sessionFile: running.noSession ? undefined : running.sessionFile,
+		exitCode: 0,
+		elapsed: Math.floor((Date.now() - running.startTime) / 1000),
+		outputTokens: 0,
+	};
+
+	return result;
 }
 
 function buildInteractiveCancellationResult(running: RunningSubagent) {
