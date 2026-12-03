@@ -52,7 +52,7 @@ void describe("interactive watcher sentinel cleanup", () => {
 			doneSentinelFile,
 		};
 
-		const pollForExit = async () => {
+		const waitForExit = async () => {
 			writeFileSync(`${doneSentinelFile}.spawned`, "4242\n");
 			writeFileSync(`${doneSentinelFile}.pid`, "4242\n");
 			writeFileSync(doneSentinelFile, "0\n");
@@ -64,7 +64,7 @@ void describe("interactive watcher sentinel cleanup", () => {
 
 		const result = await watchSubagentWithRuntime(
 			running,
-			{ cleanupNoSessionSessionFile() {}, async closeRunningSurface() {}, pollForExit },
+			{ cleanupNoSessionSessionFile() {}, async closeRunningSurface() {}, waitForExit },
 			new AbortController().signal,
 		);
 

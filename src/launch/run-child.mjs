@@ -1,10 +1,14 @@
 import { existsSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { spawn } from "node:child_process";
+import { connect } from "node:net";
+import { constants } from "node:os";
 
 const capsulePath = process.argv[2];
 
 const START_GATE_POLL_MS = 25;
+
+const EXIT_REPORT_TIMEOUT_MS = 1000;
 
 if (!capsulePath) {
 	process.stderr.write("run-child: missing capsule path\n");
@@ -97,6 +101,40 @@ function mergeEnv(parts) {
 
 const env = mergeEnv([capsule.parentEnv, pickPaneIdentity(process.env, capsule.paneIdentityKeys), capsule.overrides]);
 
+function openParentLink(address) {
+	if (!address || !isString(address.socketPath) || !isString(address.token) || address.token.includes("\n")) {
+		return undefined;
+	}
+
+	const socket = connect(address.socketPath);
+	socket.on("error", () => {});
+	socket.unref();
+	socket.write(`${address.token}\n`);
+
+	return socket;
+}
+
+const parentLink = openParentLink(capsule.link);
+
+let leaving = false;
+
+function reportExit(status, leave) {
+	if (leaving) return;
+	leaving = true;
+	let left = false;
+
+	const leaveOnce = () => {
+		if (left) return;
+		left = true;
+		leave();
+	};
+
+	if (!parentLink || parentLink.destroyed || !parentLink.writable) return leaveOnce();
+	parentLink.ref();
+	setTimeout(leaveOnce, EXIT_REPORT_TIMEOUT_MS);
+	parentLink.end(`exit ${status}\n`, leaveOnce);
+}
+
 const clearProcessId = () => {
 	if (!isString(capsule.processIdFile) || !capsule.processIdFile) return;
 
@@ -137,13 +175,14 @@ for (const [signal, number] of [
 	["SIGHUP", 1],
 ]) {
 	process.on(signal, () => {
-		if (!child) process.exit(128 + number);
+		if (!child) return reportExit(128 + number, () => process.exit(128 + number));
 
 		if (forwardSignals) child.kill(signal);
 	});
 }
 
 function startChild() {
+	if (leaving) return;
 	child = spawn(capsule.command, capsule.args, {
 		cwd: capsule.cwd || undefined,
 		env,
@@ -166,18 +205,20 @@ function startChild() {
 
 		if (!started) writeMarker(capsule.spawnFailedFile, `${message}\n`);
 		process.stderr.write(`run-child: ${message}\n`);
-		process.exit(1);
+		reportExit(1, () => process.exit(1));
 	});
 
 	child.on("exit", (code, signal) => {
 		clearProcessId();
 
 		if (signal) {
-			// WARNING: drop the forwarders before re-raising, or they swallow the self-kill and the launcher exits 0.
-			for (const name of ["SIGINT", "SIGTERM", "SIGHUP"]) process.removeAllListeners(name);
-			process.kill(process.pid, signal);
+			reportExit(128 + (constants.signals[signal] ?? 0), () => {
+				// WARNING: drop the forwarders before re-raising, or they swallow the self-kill and the launcher exits 0.
+				for (const name of ["SIGINT", "SIGTERM", "SIGHUP"]) process.removeAllListeners(name);
+				process.kill(process.pid, signal);
+			});
 		} else {
-			process.exit(code ?? 1);
+			reportExit(code ?? 1, () => process.exit(code ?? 1));
 		}
 	});
 }
@@ -205,7 +246,7 @@ if (startGateFile) {
 			clearInterval(gateCheck);
 			clearProcessId();
 			process.stderr.write("run-child: the parent did not open the start gate in time; the child was not started\n");
-			process.exit(3);
+			reportExit(3, () => process.exit(3));
 		}
 	}, START_GATE_POLL_MS);
 } else {

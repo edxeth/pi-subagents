@@ -55,13 +55,13 @@ export function findDueTimeoutWrapUp(
 	return null;
 }
 
-export function observeProgressStamp(running: RunningSubagent, stamp: string | undefined, now: number) {
+export function observeProgressStamp(running: RunningSubagent, stamp: string | undefined, writtenAt: number) {
 	const previous = running.progressStamp;
 	running.progressStamp = stamp ?? "";
 
 	if (previous === undefined) return;
 
-	if (stamp !== undefined && stamp !== previous) running.lastProgressAt = now;
+	if (stamp !== undefined && stamp !== previous) recordProgressAt(running, writtenAt);
 }
 
 export function creditDeclaredWait(running: RunningSubagent, wait: DeclaredAnswerWait, now: number) {
@@ -286,7 +286,7 @@ export function formatTimeoutOutcome(
 	return `${headline}\n\n${body}\n\n${guidance}${killWarning}`;
 }
 
-import { isJsonObject, type JsonValue, readJsonObject } from "../session/session-json.ts";
+import { isJsonObject, type JsonValue, readJsonObject, readJsonString } from "../session/session-json.ts";
 
 function isChildProducedEntry(entry: JsonValue) {
 	if (!isJsonObject(entry) || entry.type !== "message") return false;
@@ -295,6 +295,27 @@ function isChildProducedEntry(entry: JsonValue) {
 	return role === "assistant" || role === "toolResult";
 }
 
-export function hasChildProgress(entries: readonly JsonValue[]) {
-	return entries.some(isChildProducedEntry);
+function entryTime(entry: JsonValue) {
+	const text = isJsonObject(entry) ? readJsonString(entry.timestamp) : undefined;
+	const stamp = text === undefined ? Number.NaN : Date.parse(text);
+
+	return Number.isFinite(stamp) ? stamp : undefined;
+}
+
+export function childProgressAt(entries: readonly JsonValue[], now: number) {
+	let latest: number | undefined;
+
+	for (const entry of entries) {
+		if (!isChildProducedEntry(entry)) continue;
+		const at = entryTime(entry);
+
+		if (at === undefined) return now;
+		latest = Math.max(latest ?? at, at);
+	}
+
+	return latest === undefined ? undefined : Math.min(latest, now);
+}
+
+export function recordProgressAt(running: RunningSubagent, at: number) {
+	running.lastProgressAt = Math.max(running.lastProgressAt ?? running.startTime, at);
 }

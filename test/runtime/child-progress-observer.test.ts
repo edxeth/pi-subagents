@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import {
 	observeAnswerWait,
 	observeProgressSidecar,
@@ -206,6 +206,21 @@ void describe("child progress observation", () => {
 			}
 		});
 
+		void it("dates child output by the transcript entry's own time, not by when the parent looked", () => {
+			const sessionFile = createSessionFile(makeDir(), [{ type: "session", id: "sess", version: 3 }]);
+			const running = { ...makeRunning(sessionFile), startTime: 1000, timeoutBudget: { idleTimeoutSeconds: 10 } };
+			assert.equal(observeSessionGrowth(running, 2000), true);
+
+			appendFileSync(
+				sessionFile,
+				`${JSON.stringify({ type: "message", id: "a", timestamp: new Date(4000).toISOString(), message: { role: "assistant", content: [] } })}\n`,
+			);
+
+			assert.equal(observeSessionGrowth(running, 9000), true);
+			assert.equal(running.lastProgressAt, 4000);
+			assert.deepEqual(checkSubagentTimeout(running, 14_000), { kind: "idle-timeout", seconds: 10 });
+		});
+
 		void it("reports an unparsable transcript as unreadable without throwing or advancing the clocks", () => {
 			const sessionFile = createSessionFile(makeDir(), [{ type: "session", id: "sess", version: 3 }]);
 			const running = makeRunning(sessionFile);
@@ -238,6 +253,18 @@ void describe("child progress observation", () => {
 
 			observeProgressSidecar(running, 3000);
 			assert.equal(running.lastProgressAt, 2000, "an unchanged stamp is not progress");
+		});
+
+		void it("dates a changed stamp by when the child wrote it, not by when the parent looked", () => {
+			const sessionFile = join(makeDir(), "child.jsonl");
+			const running = makeRunning(sessionFile);
+			observeProgressSidecar(running, 1000);
+
+			writeSubagentProgressSidecar(sessionFile, "call:1");
+			utimesSync(`${sessionFile}.progress`, new Date(3000), new Date(3000));
+			observeProgressSidecar(running, 9000);
+
+			assert.equal(running.lastProgressAt, 3000);
 		});
 
 		void it("ignores a sidecar that cannot be read instead of failing supervision", () => {

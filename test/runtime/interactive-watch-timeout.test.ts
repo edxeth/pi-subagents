@@ -114,7 +114,7 @@ void describe("interactive watcher timeout outcome", () => {
 				{
 					cleanupNoSessionSessionFile() {},
 					async closeRunningSurface() {},
-					pollForExit: async (_surface, _signal, options) => {
+					waitForExit: async (_surface, _signal, options) => {
 						ticks += 1;
 						options.onTick?.(1);
 
@@ -260,7 +260,7 @@ void describe("interactive watcher timeout outcome", () => {
 
 					for (const entry of entries) appendFileSync(sessionFile, `${JSON.stringify(entry)}\n`);
 				},
-				async pollForExit(_surface: string, _signal: AbortSignal, options: { onTick?: (elapsed: number) => void }) {
+				async waitForExit(_surface: string, _signal: AbortSignal, options: { onTick?: (elapsed: number) => void }) {
 					generation += 1;
 
 					if (generation === 1) {
@@ -303,7 +303,7 @@ void describe("interactive watcher timeout outcome", () => {
 				{
 					cleanupNoSessionSessionFile() {},
 					async closeRunningSurface() {},
-					pollForExit: async () => ({ reason: "sentinel", exitCode: 0 }),
+					waitForExit: async () => ({ reason: "sentinel", exitCode: 0 }),
 				},
 				new AbortController().signal,
 			),
@@ -349,7 +349,7 @@ void describe("interactive watcher timeout outcome", () => {
 							})}\n`,
 						);
 					},
-					async pollForExit() {
+					async waitForExit() {
 						generation += 1;
 
 						if (generation === 1) {
@@ -513,6 +513,31 @@ void describe("interactive watcher timeout outcome", () => {
 		assert.deepEqual(expirations, []);
 	});
 
+	void it("counts child output written before the clock's first deadline", () => {
+		const sessionFile = makeSession();
+
+		const running = makeRunning(sessionFile, {
+			timeoutBudget: { idleTimeoutSeconds: 60 },
+			startTime: Date.now() - 5000,
+		});
+
+		const clock = createInteractiveDeadlineClock(
+			running,
+			() => {},
+			() => {},
+		);
+
+		const writtenAt = running.startTime + 1000;
+		appendFileSync(
+			sessionFile,
+			`${JSON.stringify({ type: "message", id: "a2", timestamp: new Date(writtenAt).toISOString(), message: { role: "assistant", content: [] } })}\n`,
+		);
+		clock.tick();
+		clock.dispose();
+
+		assert.equal(running.lastProgressAt, writtenAt);
+	});
+
 	void it("does not count runtime-written session traffic as child progress", () => {
 		const dir = createTestDir();
 		dirs.push(dir);
@@ -623,7 +648,7 @@ void describe("interactive watcher timeout outcome", () => {
 					async closeRunningSurface() {
 						throw new Error("pane refuses to die");
 					},
-					async pollForExit(_surface, signal) {
+					async waitForExit(_surface, signal) {
 						await new Promise<void>((resolve, reject) => {
 							const timer = setTimeout(resolve, 5000);
 							timer.unref?.();
@@ -686,7 +711,7 @@ void describe("interactive watcher timeout outcome", () => {
 							);
 						});
 					},
-					async pollForExit() {
+					async waitForExit() {
 						generation += 1;
 
 						if (generation === 1) {
@@ -768,7 +793,7 @@ void describe("interactive watcher timeout outcome", () => {
 							})}\n`,
 						);
 					},
-					async pollForExit(_surface: string, _signal: AbortSignal, options: { onTick?: (elapsed: number) => void }) {
+					async waitForExit(_surface: string, _signal: AbortSignal, options: { onTick?: (elapsed: number) => void }) {
 						generation += 1;
 
 						if (generation === 1) {
@@ -855,7 +880,7 @@ void describe("interactive watcher timeout outcome", () => {
 						})}\n`,
 					);
 				},
-				async pollForExit(_surface: string, _signal: AbortSignal, options: { onTick?: (elapsed: number) => void }) {
+				async waitForExit(_surface: string, _signal: AbortSignal, options: { onTick?: (elapsed: number) => void }) {
 					generation += 1;
 
 					if (generation === 1) {

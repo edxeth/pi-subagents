@@ -1,13 +1,15 @@
 import { existsSync, rmSync } from "node:fs";
+import { forgetLauncherLink } from "../launch/launcher-link.ts";
 import { traceSubagentLaunch } from "../launch/trace.ts";
 import type { PollResult } from "../mux/poll.ts";
-import { consumeSubagentExitSignal, pollForExit } from "../mux.ts";
+import { consumeSubagentExitSignal } from "../mux.ts";
 import { getInteractiveProcessFile, getSpawnedMarkerFile } from "../session/interactive-process.ts";
 import { findLastSubagentOutputWithSource, getNewEntries, type SubagentOutput } from "../session/session.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";
 import { discardDeclaredWait } from "./child-progress-observer.ts";
 import { resolveFinalContextUsage } from "./final-context-usage.ts";
 import { createInteractiveDeadlineClock, type CloseInteractiveSurface } from "./interactive-deadline-clock.ts";
+import { waitForInteractiveExit } from "./interactive-exit-wait.ts";
 import type { DueTimeoutWrapUp, ExpiredTimeoutBudget } from "./timeout-budget.ts";
 import { startTimeoutWrapUpWithinDeadline } from "./timeout-restart.ts";
 import { withTimeoutWrapUp, writeTimeoutVerdict } from "./timeout-result.ts";
@@ -16,7 +18,7 @@ export interface InteractiveWatchRuntime {
 	cleanupNoSessionSessionFile(running: RunningSubagent): void;
 	closeRunningSurface(running: RunningSubagent): Promise<void>;
 	restartForTimeoutWrapUp?(running: RunningSubagent, signal: AbortSignal): Promise<void>;
-	pollForExit?: typeof pollForExit;
+	waitForExit?: typeof waitForInteractiveExit;
 }
 
 type TimeoutOutcomeFields = Pick<
@@ -77,6 +79,8 @@ async function closeSurfaceRecordingFailure(running: RunningSubagent, runtime: I
 	} catch (error) {
 		running.stopUnprovenReason = `closing its pane ${surface ?? "(unknown)"} failed: ${error instanceof Error ? error.message : String(error)}`;
 	}
+
+	cleanupDoneSentinel(running);
 }
 
 function buildInteractiveRestartTimeoutResult(running: RunningSubagent, expiry: ExpiredTimeoutBudget) {
@@ -340,15 +344,14 @@ async function handleInteractiveWatchError(
 	} satisfies InteractiveGenerationOutcome;
 }
 
-function pollInteractiveGeneration(
+function waitForInteractiveGeneration(
 	running: RunningSubagent,
 	runtime: InteractiveWatchRuntime,
 	signal: AbortSignal,
 	surface: string,
 	onTick: () => void,
 ) {
-	return (runtime.pollForExit ?? pollForExit)(surface, signal, {
-		interval: 1000,
+	return (runtime.waitForExit ?? waitForInteractiveExit)(surface, signal, {
 		sessionFile: running.sessionFile,
 		doneSentinelFile: running.doneSentinelFile,
 		onTick,
@@ -399,7 +402,7 @@ async function watchInteractiveGeneration(
 			signalAborted: signal.aborted,
 		});
 
-		const pollResult = await pollInteractiveGeneration(running, runtime, signal, surface, clock.tick);
+		const pollResult = await waitForInteractiveGeneration(running, runtime, signal, surface, clock.tick);
 
 		traceInteractivePoll(running, surface, pollResult);
 
@@ -457,6 +460,8 @@ function getSummary(running: RunningSubagent, pollResult: PollResult) {
 
 function cleanupDoneSentinel(running: RunningSubagent) {
 	if (!running.doneSentinelFile) return;
+
+	forgetLauncherLink(running.doneSentinelFile);
 
 	try {
 		rmSync(running.doneSentinelFile, { force: true });

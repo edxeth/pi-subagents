@@ -144,7 +144,7 @@ function hasErrorCode(error: Error, code: string) {
 	return "code" in error && error.code === code;
 }
 
-function readDoneSentinel(doneSentinelFile: string) {
+export function readDoneSentinel(doneSentinelFile: string) {
 	if (!existsSync(doneSentinelFile)) return null;
 	let fileText: string;
 

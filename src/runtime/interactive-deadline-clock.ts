@@ -81,6 +81,7 @@ export function createInteractiveDeadlineClock(
 
 	const tick = () => tickDeadlineClock(running, onExpire, onWrapUpDue, arm);
 
+	observeSessionProgress(running, Date.now());
 	arm();
 
 	return {

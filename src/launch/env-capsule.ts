@@ -1,6 +1,7 @@
 import { chmodSync, mkdtempSync, readdirSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import type { LauncherLinkAddress } from "./launcher-link.ts";
 
 export interface EnvCapsule {
 	command: string;
@@ -17,6 +18,7 @@ export interface EnvCapsule {
 	forwardSignals?: boolean;
 	startGateFile?: string;
 	startGateTimeoutMs?: number;
+	link?: LauncherLinkAddress;
 }
 
 export const ENV_CAPSULE_DIR_PREFIX = "pi-subagent-env-";

@@ -171,7 +171,7 @@ void describe("the end of a worktree child's run", () => {
 			{
 				cleanupNoSessionSessionFile: () => {},
 				closeRunningSurface: () => Promise.reject(new Error("pane busy")),
-				pollForExit: () => Promise.resolve({ reason: "sentinel", exitCode: 0 }),
+				waitForExit: () => Promise.resolve({ reason: "sentinel", exitCode: 0 }),
 			},
 			new AbortController().signal,
 		);

@@ -1,6 +1,6 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 
-function getSubagentProgressSidecarPath(sessionFile: string) {
+export function getSubagentProgressSidecarPath(sessionFile: string) {
 	return `${sessionFile}.progress`;
 }
 

@@ -1,9 +1,9 @@
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { clearAnswerWaitSidecar, readAnswerWaitSidecar } from "../session/answer-wait-sidecar.ts";
-import { readSubagentProgressSidecar } from "../session/progress-sidecar.ts";
+import { getSubagentProgressSidecarPath, readSubagentProgressSidecar } from "../session/progress-sidecar.ts";
 import { readEntriesAfter } from "../session/session.ts";
 import type { RunningSubagent } from "../types.ts";
-import { creditDeclaredWait, hasChildProgress, observeProgressStamp } from "./timeout-budget.ts";
+import { childProgressAt, creditDeclaredWait, observeProgressStamp, recordProgressAt } from "./timeout-budget.ts";
 
 // WARNING: keep this count private to the idle clock: the status widget re-reads the transcript every 80 ms, and a count shared with it made busy children hit their idle limit.
 const examinedEntryCounts = new WeakMap<RunningSubagent, number>();
@@ -15,8 +15,9 @@ export function observeSessionGrowth(running: RunningSubagent, now: number, read
 		const previous = examinedEntryCounts.get(running);
 		const { entryCount, newEntries } = readEntries(running.sessionFile, previous ?? 0);
 		examinedEntryCounts.set(running, entryCount);
+		const progressAt = previous === undefined ? undefined : childProgressAt(newEntries, now);
 
-		if (previous !== undefined && hasChildProgress(newEntries)) running.lastProgressAt = now;
+		if (progressAt !== undefined) recordProgressAt(running, progressAt);
 
 		return true;
 	} catch {
@@ -24,9 +25,18 @@ export function observeSessionGrowth(running: RunningSubagent, now: number, read
 	}
 }
 
+function progressSidecarWrittenAt(sessionFile: string, now: number) {
+	try {
+		return Math.min(now, statSync(getSubagentProgressSidecarPath(sessionFile)).mtimeMs);
+	} catch {
+		return now;
+	}
+}
+
 export function observeProgressSidecar(running: RunningSubagent, now: number) {
 	try {
-		observeProgressStamp(running, readSubagentProgressSidecar(running.sessionFile), now);
+		const stamp = readSubagentProgressSidecar(running.sessionFile);
+		observeProgressStamp(running, stamp, progressSidecarWrittenAt(running.sessionFile, now));
 	} catch {}
 }
 

@@ -27,7 +27,7 @@ void describe("sweep of orphaned hosted terminals at session start", () => {
 		const logFile = useOnlyFakeHerdrCore(createTestDir());
 
 		scheduleHostedTerminalSweep({ HC_TERMINAL_ID: "t1" });
-		await waitUntil(() => readCalls(logFile).length > 0, "the sweep's herdr-core listing", WAIT_MS);
+		await waitUntil(() => readCalls(logFile).includes(SWEEP_LIST), "the sweep's herdr-core listing", WAIT_MS);
 		assert.deepEqual(readCalls(logFile), [SWEEP_LIST]);
 	});
 

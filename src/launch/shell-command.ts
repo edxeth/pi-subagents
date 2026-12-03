@@ -10,6 +10,7 @@ import { getPiInvocation } from "./child-command.ts";
 import { buildParentEnvSnapshot, PANE_IDENTITY_ENV_PATTERNS, resolveDenyEnvPatterns } from "./child-env.ts";
 import { disposeEnvCapsule, type EnvCapsule, writeEnvCapsule } from "./env-capsule.ts";
 import { buildInteractiveSentinelShellCommands } from "./interactive-sentinel.ts";
+import { forgetLauncherLink, openLauncherLink } from "./launcher-link.ts";
 import { buildShellChangeDirectoryPrefix } from "./resume.ts";
 
 export interface InteractiveShellCommandInput {
@@ -50,7 +51,18 @@ export function buildInteractiveShellCommand(input: InteractiveShellCommandInput
 		capsule.spawnFailedFile = getSpawnFailedMarkerFile(input.doneSentinelFile);
 	}
 
-	const capsulePath = writeEnvCapsule(capsule);
+	const link = openLauncherLink(input.doneSentinelFile);
+
+	if (link) capsule.link = link;
+
+	let capsulePath: string;
+
+	try {
+		capsulePath = writeEnvCapsule(capsule);
+	} catch (error) {
+		forgetLauncherLink(input.doneSentinelFile);
+		throw error;
+	}
 
 	const sentinel = buildInteractiveSentinelShellCommands(input.doneSentinelFile);
 	const bunRuntimeModePrefix = process.versions.bun ? "env BUN_BE_BUN=1 " : "";
@@ -60,5 +72,10 @@ export function buildInteractiveShellCommand(input: InteractiveShellCommandInput
 		`trap ${shellEscape(sentinel.exitTrap)} EXIT; ` +
 		`${buildShellChangeDirectoryPrefix(input.cwd)}${launcher}; ${sentinel.direct}`;
 
-	return { command, capsulePath, dispose: () => disposeEnvCapsule(capsulePath) } satisfies InteractiveShellCommand;
+	const dispose = () => {
+		forgetLauncherLink(input.doneSentinelFile);
+		disposeEnvCapsule(capsulePath);
+	};
+
+	return { command, capsulePath, dispose } satisfies InteractiveShellCommand;
 }

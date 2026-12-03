@@ -226,7 +226,7 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 			{
 				cleanupNoSessionSessionFile() {},
 				async closeRunningSurface() {},
-				pollForExit(_surface: string, signal: AbortSignal) {
+				waitForExit(_surface: string, signal: AbortSignal) {
 					return new Promise<PollResult>((_resolve, reject) => {
 						signal.addEventListener("abort", () => reject(new Error("Aborted while waiting for subagent to finish")));
 					});
@@ -341,7 +341,7 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 						async restartForTimeoutWrapUp() {
 							restarts += 1;
 						},
-						async pollForExit(_surface: string, _signal: AbortSignal, options: { onTick?: (elapsed: number) => void }) {
+						async waitForExit(_surface: string, _signal: AbortSignal, options: { onTick?: (elapsed: number) => void }) {
 							if (!surfaceClosed) {
 								const closed = new Promise<void>((resolve) => {
 									releasePoll = resolve;
@@ -413,7 +413,7 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 					{
 						cleanupNoSessionSessionFile() {},
 						async closeRunningSurface() {},
-						async pollForExit() {
+						async waitForExit() {
 							writeSubagentExitSidecar(sessionFile, recorded);
 
 							return { reason: "sentinel", exitCode: 0 };
