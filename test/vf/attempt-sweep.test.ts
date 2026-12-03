@@ -144,7 +144,6 @@ function writeRunRecord(
 const NOTHING_TO_REPORT: SweepNotice = {
 	saved: [],
 	kept: [],
-	deletedRecords: [],
 	removedUnregistered: [],
 	unfinishedRemovals: [],
 };

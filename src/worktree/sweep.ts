@@ -38,7 +38,6 @@ import { findLostRegistration, removeFolderIfEmpty, removeUnregisteredWorktree }
 export interface SweepNotice {
 	saved: Array<{ childId: string; branch: string; worktreePath: string; outcome: "removed" | "rescued" }>;
 	kept: Array<{ childId: string; worktreePath: string; reason: string }>;
-	deletedRecords: string[];
 	removedUnregistered: Array<{ childId: string; branch: string; worktreePath: string }>;
 	unfinishedRemovals: UnfinishedRemoval[];
 }
@@ -242,7 +241,6 @@ async function sweepClaimedChild(run: SweepRun, child: SweptChild, folder: strin
 		if ((await readBranchTip(run.commonDir, record.branch)) !== null) return false;
 
 		await removeRecordsFolder(folder);
-		run.notice.deletedRecords.push(folder);
 
 		return true;
 	}
@@ -370,7 +368,6 @@ export async function sweepLeftoverWorktrees(options: SweepOptions) {
 	const notice: SweepNotice = {
 		saved: [],
 		kept: [],
-		deletedRecords: [],
 		removedUnregistered: [],
 		unfinishedRemovals: await deleteRemovedRecords(checkout.commonDir),
 	};
@@ -426,17 +423,13 @@ export function formatSweepNotice(notice: SweepNotice) {
 			`Removed leftover child worktree ${item.worktreePath} (child ${item.childId}): Git had lost track of it, and branch ${item.branch} holds all of its content except ignored files.`,
 	);
 
-	const deleted = notice.deletedRecords.map(
-		(folder) => `Deleted the records folder ${folder}: its worktree and child branch are gone.`,
-	);
-
 	const unfinished = notice.unfinishedRemovals.map(
 		(item) =>
 			`Could not finish deleting the moved records folder ${item.path}: ${item.reason}; check it, then delete it by hand.`,
 	);
 
 	const notices: Array<{ message: string; level: "info" | "warning" }> = [];
-	const done = [...saved, ...removedUnregistered, ...deleted];
+	const done = [...saved, ...removedUnregistered];
 
 	if (kept.length + unfinished.length > 0) {
 		notices.push({ message: [...kept, ...unfinished].join("\n"), level: "warning" });

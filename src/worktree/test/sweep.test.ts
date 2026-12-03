@@ -146,7 +146,6 @@ function sweep(repository: Repository, claimant: Claimant = liveClaimant()) {
 const NOTHING_TO_REPORT: SweepNotice = {
 	saved: [],
 	kept: [],
-	deletedRecords: [],
 	removedUnregistered: [],
 	unfinishedRemovals: [],
 };
@@ -284,7 +283,7 @@ void describe("leftover worktree sweep", () => {
 		);
 		assert.match(notice?.kept[0]?.reason ?? "", /child may still be running/);
 		assert.match(notice?.kept[1]?.reason ?? "", /no process identity recorded/);
-		assert.deepEqual([notice?.saved, notice?.deletedRecords], [[], []]);
+		assert.deepEqual(notice?.saved, []);
 
 		for (const child of [running, unknown]) {
 			// oxlint-disable-next-line no-await-in-loop -- Each child is checked on its own.
@@ -314,11 +313,8 @@ void describe("leftover worktree sweep", () => {
 			children.map((child) => child.childId),
 		);
 		assert.deepEqual(
-			notices.map((notice) => [notice?.kept, notice?.deletedRecords]),
-			[
-				[[], []],
-				[[], []],
-			],
+			notices.map((notice) => notice?.kept),
+			[[], []],
 		);
 
 		for (const child of children) {
@@ -397,7 +393,7 @@ void describe("leftover worktree sweep", () => {
 		assert.equal(branchTip(repository, "by-hand"), repository.launch);
 	});
 
-	void it("deletes a records folder whose worktree and branch are gone, and keeps one whose branch remains", async () => {
+	void it("deletes a records folder whose worktree and branch are gone without a notice, since that cleanup is routine, and keeps one whose branch remains", async () => {
 		const repository = startRepository();
 		const gone = recordsFolder(repository.commonDir, "c00000000061");
 		await writeRecord(gone, childRecord(repository, "c00000000061", { state: "captured" }));
@@ -409,7 +405,8 @@ void describe("leftover worktree sweep", () => {
 
 		const notice = await sweep(repository);
 
-		assert.deepEqual(notice, { ...NOTHING_TO_REPORT, deletedRecords: [gone] });
+		assert.deepEqual(notice, NOTHING_TO_REPORT);
+		assert.deepEqual(formatSweepNotice(notice ?? NOTHING_TO_REPORT), [], "startup shows nothing");
 		assert.equal(existsSync(gone), false);
 		assert.deepEqual(readdirSync(handedBack), ["record.json"], "a branch awaiting integration keeps its records");
 		assert.deepEqual(await readRecord(handedBack), handedBackRecord);
@@ -432,10 +429,7 @@ void describe("leftover worktree sweep", () => {
 		const late = sweepLeftoverWorktrees({
 			cwd: repository.repo,
 			claimant: async () => {
-				assert.deepEqual(await sweep(repository, liveClaimant("first")), {
-					...NOTHING_TO_REPORT,
-					deletedRecords: [folder],
-				});
+				assert.deepEqual(await sweep(repository, liveClaimant("first")), NOTHING_TO_REPORT);
 
 				return liveClaimant("second");
 			},
@@ -541,9 +535,13 @@ void describe("leftover worktree sweep", () => {
 					[],
 				);
 				assert.deepEqual(
-					notices.flatMap((notice) => notice?.deletedRecords ?? []).toSorted(),
-					deletedFolders,
-					"each deleted records folder is reported once",
+					notices.flatMap((notice) => (notice === null ? [] : formatSweepNotice(notice))),
+					[],
+					"routine deletions show nothing",
+				);
+				assert.deepEqual(
+					deletedFolders.filter((folder) => existsSync(folder)),
+					[],
 				);
 				assert.deepEqual(readdirSync(join(repository.commonDir, "pi-subagents")).toSorted(), keptChildIds);
 
@@ -941,14 +939,13 @@ void describe("leftover worktree sweep", () => {
 		assert.equal(existsSync(repository.root), true, "the worktree root itself stays");
 	});
 
-	void it("formats kept folders as one warning and saved, removed and deleted items as a separate info notice, so cleanup lines raise no warning", () => {
+	void it("formats kept folders as one warning and saved and removed items as a separate info notice, so cleanup lines raise no warning", () => {
 		const notices = formatSweepNotice({
 			saved: [
 				{ childId: "c1", branch: "pi-subagents/writer/c1", worktreePath: "/w/c1", outcome: "removed" },
 				{ childId: "c2", branch: "pi-subagents/writer/c2-rescue-1", worktreePath: "/w/c2", outcome: "rescued" },
 			],
 			kept: [{ childId: "c3", worktreePath: "/w/c3", reason: "the child may still be running" }],
-			deletedRecords: ["/repo/.git/pi-subagents/c4"],
 			removedUnregistered: [{ childId: "c5", branch: "pi-subagents/writer/c5", worktreePath: "/w/c5" }],
 			unfinishedRemovals: [{ path: "/repo/.git/pi-subagents-removed/c6.x", reason: "it holds foreign files" }],
 		});
@@ -963,11 +960,10 @@ void describe("leftover worktree sweep", () => {
 		assert.equal(warning.length, 2, notices[0]?.message);
 		assert.match(warning[0] ?? "", /\/w\/c3.*the child may still be running/);
 		assert.match(warning[1] ?? "", /pi-subagents-removed\/c6\.x.*it holds foreign files/);
-		assert.equal(info.length, 4, notices[1]?.message);
+		assert.equal(info.length, 3, notices[1]?.message);
 		assert.match(info[0] ?? "", /pi-subagents\/writer\/c1.*\/w\/c1/);
 		assert.match(info[1] ?? "", /pi-subagents\/writer\/c2-rescue-1.*\/w\/c2/);
 		assert.match(info[2] ?? "", /^Removed .*\/w\/c5.*pi-subagents\/writer\/c5/);
-		assert.match(info[3] ?? "", /\/repo\/\.git\/pi-subagents\/c4/);
 		assert.deepEqual(formatSweepNotice(NOTHING_TO_REPORT), []);
 	});
 });
