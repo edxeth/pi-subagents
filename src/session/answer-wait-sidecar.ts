@@ -1,4 +1,4 @@
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { isJsonObject, type JsonValue, parseJson, readJsonString, readPositiveJsonNumber } from "./session-json.ts";
 
 export interface DeclaredAnswerWait {
@@ -11,8 +11,61 @@ function getAnswerWaitSidecarPath(sessionFile: string) {
 	return `${sessionFile}.wait`;
 }
 
+export interface EndedAnswerWait extends DeclaredAnswerWait {
+	endedAt: number;
+}
+
+function getEndedAnswerWaitSidecarPath(sessionFile: string) {
+	return `${sessionFile}.wait-end`;
+}
+
+function writeWholeFile(path: string, text: string) {
+	const staging = `${path}.${process.pid}.tmp`;
+	writeFileSync(staging, text, "utf8");
+	renameSync(staging, path);
+}
+
 export function writeAnswerWaitSidecar(sessionFile: string, wait: DeclaredAnswerWait) {
-	writeFileSync(getAnswerWaitSidecarPath(sessionFile), JSON.stringify(wait), "utf8");
+	writeWholeFile(getAnswerWaitSidecarPath(sessionFile), JSON.stringify(wait));
+}
+
+// WARNING: write the end record before removing the wait, so a parent that looks between the two still sees the hold.
+export function endAnswerWaitSidecar(sessionFile: string, wait: EndedAnswerWait) {
+	writeWholeFile(getEndedAnswerWaitSidecarPath(sessionFile), JSON.stringify(wait));
+	clearAnswerWaitSidecar(sessionFile);
+}
+
+export function readEndedAnswerWaitSidecar(sessionFile: string) {
+	const path = getEndedAnswerWaitSidecarPath(sessionFile);
+	const text = readSidecarText(path);
+
+	if (text === undefined) return undefined;
+	const wait = parseDeclaredWait(text);
+	const endedAt = wait ? readPositiveJsonNumber(readJsonObjectField(text, "endedAt")) : undefined;
+
+	if (!wait || endedAt === undefined) {
+		throw new Error(
+			`Reading the ended wait in ${path}: expected JSON with questionId, deadlineAt, runStartedAt and endedAt, got ${text}`,
+		);
+	}
+
+	return { ...wait, endedAt } satisfies EndedAnswerWait;
+}
+
+function readJsonObjectField(text: string, field: string) {
+	const parsed = parseJson(text);
+
+	return isJsonObject(parsed) ? parsed[field] : undefined;
+}
+
+function readSidecarText(path: string) {
+	try {
+		return readFileSync(path, "utf8");
+	} catch (error) {
+		if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+
+		throw error;
+	}
 }
 
 export function readAnswerWaitSidecar(sessionFile: string) {
@@ -59,4 +112,8 @@ function parseDeclaredWait(text: string) {
 
 export function clearAnswerWaitSidecar(sessionFile: string) {
 	rmSync(getAnswerWaitSidecarPath(sessionFile), { force: true });
+}
+
+export function clearEndedAnswerWaitSidecar(sessionFile: string) {
+	rmSync(getEndedAnswerWaitSidecarPath(sessionFile), { force: true });
 }

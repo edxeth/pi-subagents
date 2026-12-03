@@ -134,6 +134,7 @@ export async function shutdownSubagentsForParentExitWithRuntime(
 
 		if (agent.parentClosePolicy === "continue") {
 			if (agent.worktree) continuedWorktreeRuns.push(agent);
+			agent.detachWatch?.();
 
 			actions.push({
 				id: agent.id,

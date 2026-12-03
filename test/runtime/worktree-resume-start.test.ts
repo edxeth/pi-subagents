@@ -141,9 +141,15 @@ void describe("resuming a worktree child whose start fails", () => {
 	void it("puts the identity back when the pane launcher reports that the child could not start", async () => {
 		const { fixture, running, identity } = await keptChild("interactive");
 		process.env.PI_SUBAGENT_PI_COMMAND = join(fixture.outer, "no-such-pi");
+		const launcherRecords = globalThis.piSubagentsLauncherLinksV1?.records.size ?? 0;
 
 		await assert.rejects(resume(fixture, running), /could not start the resumed child/);
 		await assertFailedResumeLeft(running, identity);
+		assert.equal(
+			globalThis.piSubagentsLauncherLinksV1?.records.size ?? 0,
+			launcherRecords,
+			"the failed start released its launcher link",
+		);
 
 		await assertResumesAgain(fixture, running, identity);
 	});

@@ -538,6 +538,24 @@ void describe("interactive watcher timeout outcome", () => {
 		assert.equal(running.lastProgressAt, writtenAt);
 	});
 
+	void it("reads no transcript or progress record for a pane child without an idle budget", () => {
+		const dir = createTestDir();
+		dirs.push(dir);
+		const sessionFile = createSessionFile(dir, [{ type: "session", id: "sess", version: 3 }]);
+		const running = makeRunning(sessionFile, { timeoutBudget: { timeoutSeconds: 60 } });
+
+		const clock = createInteractiveDeadlineClock(
+			running,
+			() => {},
+			() => {},
+		);
+
+		clock.tick();
+		clock.dispose();
+
+		assert.equal(running.progressStamp, undefined, "the progress record was never read");
+	});
+
 	void it("does not count runtime-written session traffic as child progress", () => {
 		const dir = createTestDir();
 		dirs.push(dir);
@@ -548,7 +566,7 @@ void describe("interactive watcher timeout outcome", () => {
 			{ type: "message", id: "a1", message: { role: "assistant", content: [{ type: "text", text: "work" }] } },
 		]);
 
-		const running = makeRunning(sessionFile, { timeoutBudget: { timeoutSeconds: 60 } });
+		const running = makeRunning(sessionFile, { timeoutBudget: { timeoutSeconds: 60, idleTimeoutSeconds: 60 } });
 
 		const clock = createInteractiveDeadlineClock(
 			running,

@@ -17,7 +17,7 @@ export function installChildProgressStamp(pi: ExtensionAPI, env: NodeJS.ProcessE
 
 		if (now - lastWriteAt < PROGRESS_WRITE_INTERVAL_MS) return;
 		lastWriteAt = now;
-		writeSubagentProgressSidecar(sessionFile, `${process.pid}:${completedOutputs}`);
+		writeSubagentProgressSidecar(sessionFile, `${process.pid}:${completedOutputs}:${now}`);
 	};
 
 	pi.on("tool_execution_end", recordCompletedOutput);

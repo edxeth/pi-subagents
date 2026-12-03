@@ -11,6 +11,7 @@ import type { RunningSubagent, SubagentParamsInput, SurfaceOwner } from "../type
 import { buildAppendSystemInheritancePlan, type AppendSystemInheritancePlan } from "./append-system.ts";
 import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
 import { type CoordinatedSubagentLaunch, coordinateSubagentLaunch } from "./launch-coordinator.ts";
+import { forgetLauncherLink } from "./launcher-link.ts";
 import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from "./shell-command.ts";
 import { PI_SUBAGENT_TIMEOUT_STARTED_AT } from "../tools/timeout-reminders.ts";
 import {
@@ -438,7 +439,14 @@ async function startInteractiveChild(
 		worktreeLaunch: launch.worktree !== undefined,
 	});
 
-	if (launch.worktree) await confirmWorktreeChildStarted(launch.worktree, params, doneSentinelFile, runtime);
+	if (launch.worktree) {
+		try {
+			await confirmWorktreeChildStarted(launch.worktree, params, doneSentinelFile, runtime);
+		} catch (error) {
+			forgetLauncherLink(doneSentinelFile);
+			throw error;
+		}
+	}
 
 	const running: RunningSubagent = {
 		id,

@@ -119,10 +119,16 @@ void describe("an interactive worktree launch waits for the pane to start its ch
 		writeAgent(projectAgents(fixture), "pane", "worktree: true\nauto-exit: true");
 		useFakeHerdrCoreTerminal(fixture, true);
 		process.env.PI_SUBAGENT_PI_COMMAND = join(fixture.outer, "no-such-pi");
+		const launcherRecords = globalThis.piSubagentsLauncherLinksV1?.records.size ?? 0;
 
 		await assert.rejects(launchInteractive(fixture, "pane"), /ENOENT/);
 
 		assertNoChildWorktreeLeft(fixture);
+		assert.equal(
+			globalThis.piSubagentsLauncherLinksV1?.records.size ?? 0,
+			launcherRecords,
+			"the failed start released its launcher link",
+		);
 	});
 
 	void it("removes everything when the first send fails and the new surface closes before the child could start", async () => {

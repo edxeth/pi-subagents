@@ -1,4 +1,9 @@
-import { clearAnswerWaitSidecar, writeAnswerWaitSidecar } from "../session/answer-wait-sidecar.ts";
+import {
+	clearAnswerWaitSidecar,
+	type DeclaredAnswerWait,
+	endAnswerWaitSidecar,
+	writeAnswerWaitSidecar,
+} from "../session/answer-wait-sidecar.ts";
 import { parseTimeoutSeconds, PI_SUBAGENT_IDLE_TIMEOUT, PI_SUBAGENT_TIMEOUT_STARTED_AT } from "./timeout-reminders.ts";
 
 export interface AnswerWaitDeclaration {
@@ -26,12 +31,18 @@ export function createAnswerWaitDeclaration(env: NodeJS.ProcessEnv = process.env
 
 	if (!sessionFile || parseTimeoutSeconds(env[PI_SUBAGENT_IDLE_TIMEOUT]) === null) return NO_DECLARATION;
 
+	let current: DeclaredAnswerWait | undefined;
+
 	return {
 		begin(questionId, deadlineAt) {
-			writeAnswerWaitSidecar(sessionFile, { questionId, deadlineAt, runStartedAt: readRunStartedAt(env) });
+			const wait = { questionId, deadlineAt, runStartedAt: readRunStartedAt(env) };
+			writeAnswerWaitSidecar(sessionFile, wait);
+			current = wait;
 		},
 		end() {
-			clearAnswerWaitSidecar(sessionFile);
+			if (!current) return clearAnswerWaitSidecar(sessionFile);
+			endAnswerWaitSidecar(sessionFile, { ...current, endedAt: Date.now() });
+			current = undefined;
 		},
 	} satisfies AnswerWaitDeclaration;
 }

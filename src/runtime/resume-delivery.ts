@@ -7,6 +7,7 @@ import { resolveDenyEnvPatterns } from "../launch/child-env.ts";
 import { writeResumeTaskArtifact } from "../launch/prompt-artifacts.ts";
 import { buildResumePiArgs } from "../launch/resume.ts";
 import { awaitSpawnAcknowledgement, SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS } from "../launch/spawn-acknowledgement.ts";
+import { forgetLauncherLink } from "../launch/launcher-link.ts";
 import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from "../launch/shell-command.ts";
 import { createSurface, resolveHerdrPlacementPolicy, sendShellCommandToNewSurface } from "../mux.ts";
 import { resolveResumeHerdrPlacementPolicy } from "./resume-invocation.ts";
@@ -124,7 +125,14 @@ export async function deliverResumedInteractive(input: ResumeInteractiveDelivery
 
 	await deliverResumeShellCommand(input, shell);
 
-	if (input.confirmStart) await confirmResumedChildStarted(input, shell.doneSentinelFile);
+	if (!input.confirmStart) return;
+
+	try {
+		await confirmResumedChildStarted(input, shell.doneSentinelFile);
+	} catch (error) {
+		forgetLauncherLink(shell.doneSentinelFile);
+		throw error;
+	}
 }
 
 async function prepareResumeShell(input: ResumeInteractiveDeliveryInput) {

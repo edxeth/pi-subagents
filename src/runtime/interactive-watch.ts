@@ -349,12 +349,20 @@ function waitForInteractiveGeneration(
 	runtime: InteractiveWatchRuntime,
 	signal: AbortSignal,
 	surface: string,
-	onTick: () => void,
+	clock: { tick: () => void; dispose: () => void },
 ) {
+	const detach = new AbortController();
+
+	running.detachWatch = () => {
+		clock.dispose();
+		detach.abort();
+	};
+
 	return (runtime.waitForExit ?? waitForInteractiveExit)(surface, signal, {
 		sessionFile: running.sessionFile,
 		doneSentinelFile: running.doneSentinelFile,
-		onTick,
+		onTick: clock.tick,
+		detach: detach.signal,
 	});
 }
 
@@ -402,7 +410,7 @@ async function watchInteractiveGeneration(
 			signalAborted: signal.aborted,
 		});
 
-		const pollResult = await waitForInteractiveGeneration(running, runtime, signal, surface, clock.tick);
+		const pollResult = await waitForInteractiveGeneration(running, runtime, signal, surface, clock);
 
 		traceInteractivePoll(running, surface, pollResult);
 
@@ -423,6 +431,7 @@ async function watchInteractiveGeneration(
 			err instanceof Error ? err.message : String(err),
 		);
 	} finally {
+		running.detachWatch = undefined;
 		clock.dispose();
 		discardDeclaredWait(running);
 	}

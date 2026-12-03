@@ -31,7 +31,7 @@ export interface LauncherLinkAddress {
 
 const MAX_SOCKET_PATH_BYTES = 100;
 
-const MAX_LINE_BYTES = 4096;
+const MAX_LINE_LENGTH = 4096;
 
 function setLauncherState(record: LauncherRecord, state: LauncherState) {
 	record.state = state;
@@ -45,10 +45,35 @@ function parseExitLine(line: string) {
 	return match ? Number(match[1]) : undefined;
 }
 
+export function createLineSplitter(maxLineLength: number) {
+	let pending = "";
+	let overflowed = false;
+
+	return {
+		push(chunk: string) {
+			const lines: string[] = [];
+
+			if (overflowed) return { lines, overflow: true };
+			pending += chunk;
+			let newline = pending.indexOf("\n");
+
+			while (newline !== -1) {
+				if (newline > maxLineLength) break;
+				lines.push(pending.slice(0, newline));
+				pending = pending.slice(newline + 1);
+				newline = pending.indexOf("\n");
+			}
+
+			overflowed = newline > maxLineLength || (newline === -1 && pending.length > maxLineLength);
+
+			return { lines, overflow: overflowed };
+		},
+	};
+}
+
 function acceptLauncher(links: LauncherLinks, socket: Socket) {
 	socket.unref();
 	socket.setEncoding("utf8");
-	let pending = "";
 	let record: LauncherRecord | undefined;
 	let exitCode: number | undefined;
 
@@ -71,17 +96,17 @@ function acceptLauncher(links: LauncherLinks, socket: Socket) {
 		exitCode = parseExitLine(line) ?? exitCode;
 	};
 
-	socket.on("data", (chunk: string) => {
-		pending += chunk;
-		let newline = pending.indexOf("\n");
+	const splitter = createLineSplitter(MAX_LINE_LENGTH);
 
-		while (newline !== -1 && !socket.destroyed) {
-			takeLine(pending.slice(0, newline));
-			pending = pending.slice(newline + 1);
-			newline = pending.indexOf("\n");
+	socket.on("data", (chunk: string) => {
+		const { lines, overflow } = splitter.push(chunk);
+
+		for (const line of lines) {
+			if (socket.destroyed) return;
+			takeLine(line);
 		}
 
-		if (pending.length > MAX_LINE_BYTES) socket.destroy();
+		if (overflow) socket.destroy();
 	});
 	socket.on("error", () => {});
 	socket.on("close", () => {
@@ -89,50 +114,66 @@ function acceptLauncher(links: LauncherLinks, socket: Socket) {
 	});
 }
 
-function startLauncherLinks() {
-	const folder = mkdtempSync(join(tmpdir(), "pi-subagent-link-"));
-	const socketPath = join(folder, "launchers.sock");
+const LINK_FOLDER_PREFIX = "pi-subagent-link-";
+
+const SOCKET_NAME = "launchers.sock";
+
+const DEFAULT_SOCKET_ROOTS = [tmpdir(), "/tmp"];
+
+function socketRootFor(roots: readonly string[]) {
+	return roots.find(
+		(root) => Buffer.byteLength(join(root, `${LINK_FOLDER_PREFIX}XXXXXX`, SOCKET_NAME)) <= MAX_SOCKET_PATH_BYTES,
+	);
+}
+
+function startLauncherLinks(root: string) {
+	const folder = mkdtempSync(join(root, LINK_FOLDER_PREFIX));
+	const socketPath = join(folder, SOCKET_NAME);
 	const server = createServer();
+	const removeFolder = () => rmSync(folder, { recursive: true, force: true });
 
 	const links: LauncherLinks = { server, folder, socketPath, broken: false, records: new Map() };
 
 	server.on("connection", (socket) => acceptLauncher(links, socket));
 	server.on("error", () => {
 		links.broken = true;
+		server.close();
+		removeFolder();
+		process.off("exit", removeFolder);
 	});
+	process.once("exit", removeFolder);
 	server.listen(socketPath);
 	server.unref();
-	process.once("exit", () => rmSync(folder, { recursive: true, force: true }));
 
 	return links;
 }
 
-function launcherLinks() {
+function launcherLinks(roots: readonly string[]) {
 	const current = globalThis.piSubagentsLauncherLinksV1;
 
 	if (current && !current.broken) return current;
 
-	if (current) {
-		current.server.close();
-		rmSync(current.folder, { recursive: true, force: true });
-	}
+	const root = socketRootFor(roots);
 
-	const links = startLauncherLinks();
+	if (root === undefined) return undefined;
+
+	const links = startLauncherLinks(root);
 	globalThis.piSubagentsLauncherLinksV1 = links;
 
 	return links;
 }
 
-export function openLauncherLink(token: string) {
-	let links: LauncherLinks;
+export function openLauncherLink(token: string, socketRoots: readonly string[] = DEFAULT_SOCKET_ROOTS) {
+	if (token.includes("\n")) return undefined;
+	let links: LauncherLinks | undefined;
 
 	try {
-		links = launcherLinks();
+		links = launcherLinks(socketRoots);
 	} catch {
 		return undefined;
 	}
 
-	if (Buffer.byteLength(links.socketPath) > MAX_SOCKET_PATH_BYTES || token.includes("\n")) return undefined;
+	if (!links) return undefined;
 	links.records.set(token, { state: { kind: "waiting" }, listeners: new Set() });
 
 	return { socketPath: links.socketPath, token } satisfies LauncherLinkAddress;

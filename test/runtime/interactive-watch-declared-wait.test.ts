@@ -1,4 +1,5 @@
 import { createInteractiveDeadlineClock } from "../../src/runtime/interactive-deadline-clock.ts";
+import { createAnswerWaitDeclaration } from "../../src/tools/answer-wait-declaration.ts";
 import { watchSubagentWithRuntime } from "../../src/runtime/interactive-watch.ts";
 import { readAnswerWaitSidecar, writeAnswerWaitSidecar } from "../../src/session/answer-wait-sidecar.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
@@ -63,6 +64,60 @@ void describe("interactive watcher idle clock during a declared wait", () => {
 
 		const credited = running.lastProgressAt ?? 0;
 		assert.ok(credited > running.startTime && credited <= deadlineAt, `the hold counts as progress (${credited})`);
+	});
+
+	void it("counts a hold that began and ended between two looks of the idle clock as progress up to its end", () => {
+		const sessionFile = makeSession();
+
+		const running = makeRunning(sessionFile, {
+			startTime: Date.now() - 60_000,
+			timeoutBudget: { idleTimeoutSeconds: 3600 },
+		});
+
+		const clock = createInteractiveDeadlineClock(
+			running,
+			() => {},
+			() => {},
+		);
+
+		const declaration = createAnswerWaitDeclaration({
+			PI_SUBAGENT_SESSION: sessionFile,
+			PI_SUBAGENT_IDLE_TIMEOUT: "3600",
+			PI_SUBAGENT_TIMEOUT_STARTED_AT: String(running.startTime),
+		});
+
+		declaration.begin("m-1a2b3c4d", Date.now() + 120_000);
+		const beforeEnd = Date.now();
+		declaration.end();
+		const afterEnd = Date.now();
+		clock.tick();
+		clock.dispose();
+
+		const credited = running.lastProgressAt ?? 0;
+		assert.ok(credited >= beforeEnd && credited <= afterEnd, `the hold counts up to its end (${credited})`);
+	});
+
+	void it("does nothing on a tick after the clock was disposed", () => {
+		const running = makeRunning(makeSession(), {
+			startTime: Date.now() - 60_000,
+			timeoutBudget: { idleTimeoutSeconds: 1 },
+		});
+
+		let expired = 0;
+
+		const clock = createInteractiveDeadlineClock(
+			running,
+			() => {
+				expired += 1;
+			},
+			() => {},
+		);
+
+		clock.dispose();
+		clock.tick();
+
+		assert.equal(expired, 0);
+		assert.equal(running.timeoutExpiry, undefined);
 	});
 
 	void it("discards the declaration a stopped pane child left behind", async () => {

@@ -1,4 +1,6 @@
-import { writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { existsSync, mkdirSync, renameSync, watch as watchFolder, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { connect } from "node:net";
 import { forgetLauncherLink, followLauncher, openLauncherLink } from "../../launch/launcher-link.ts";
 import type { PollResult } from "../../mux/poll.ts";
@@ -52,6 +54,23 @@ function recordingPoll() {
 	};
 
 	return { polls, pollForExit, answer: (result: PollResult) => answer?.(result) };
+}
+
+type PollOptions = Parameters<NonNullable<Parameters<typeof waitForInteractiveExit>[2]["pollForExit"]>>[2];
+
+function pollThatIgnoresAbort() {
+	const calls: Array<{ signal: AbortSignal; options: PollOptions; answer: (result: PollResult) => void }> = [];
+
+	const pollForExit = (_surface: string, signal: AbortSignal, options: PollOptions) =>
+		new Promise<PollResult>((resolve) => {
+			calls.push({ signal, options, answer: resolve });
+		});
+
+	return { calls, pollForExit };
+}
+
+function referencedFolderWatches() {
+	return process.getActiveResourcesInfo().filter((kind) => kind === "FSEventWrap").length;
 }
 
 function linkedOnce(token: string) {
@@ -211,6 +230,185 @@ void describe("interactive exit wait", () => {
 
 		socket.end("exit 0\n");
 		assert.deepEqual(await waiting, { reason: "sentinel", exitCode: 0 });
+		forgetLauncherLink(launch.doneSentinelFile);
+	});
+
+	void it("keeps the child's recorded error over a status-0 done marker written before the watch began", async () => {
+		const launch = makeLaunch();
+		writeSubagentExitSidecar(launch.sessionFile, { type: "error", errorMessage: "provider exhausted retries" });
+		writeFileSync(launch.doneSentinelFile, "__SUBAGENT_DONE_0__\n");
+
+		const result = await waitForInteractiveExit("t1", watchSignal(), launch);
+
+		assert.deepEqual(result, { reason: "error", exitCode: 1, errorMessage: "provider exhausted retries" });
+		assert.equal(existsSync(`${launch.sessionFile}.exit`), false, "the settled record is consumed");
+	});
+
+	void it("settles on the exit record when the fallback reports a screen marker at the same time", async () => {
+		const launch = makeLaunch();
+		const poll = pollThatIgnoresAbort();
+		const waiting = waitForInteractiveExit("t1", watchSignal(), { ...launch, pollForExit: poll.pollForExit });
+
+		assert.equal(poll.calls.length, 1);
+		writeSubagentExitSidecar(launch.sessionFile, { type: "error", errorMessage: "late error" });
+		poll.calls[0]?.answer({ reason: "sentinel", exitCode: 0 });
+
+		assert.deepEqual(await waiting, { reason: "error", exitCode: 1, errorMessage: "late error" });
+	});
+
+	void it("ignores ticks and results of a fallback poll that ended", async () => {
+		const launch = makeLaunch();
+		const link = openLauncherLink(launch.doneSentinelFile);
+		assert.ok(link);
+		const poll = pollThatIgnoresAbort();
+		let ticks = 0;
+
+		const waiting = waitForInteractiveExit("t1", watchSignal(), {
+			...launch,
+			linkGraceMs: 1,
+			pollForExit: poll.pollForExit,
+			onTick: () => {
+				ticks += 1;
+			},
+		});
+
+		await waitUntil(() => poll.calls.length === 1, "the fallback poll", 10_000);
+		const late = connect(link.socketPath);
+		late.write(`${launch.doneSentinelFile}\n`);
+		await waitUntil(() => poll.calls[0]?.signal.aborted ?? false, "the fallback poll to stop", 10_000);
+		poll.calls[0]?.options.onTick?.(1);
+		poll.calls[0]?.answer({ reason: "sentinel", exitCode: 0 });
+		await new Promise((resolve) => setImmediate(resolve));
+		late.end("exit 7\n");
+
+		assert.deepEqual(await waiting, { reason: "sentinel", exitCode: 7 });
+		assert.equal(ticks, 0, "the stopped fallback ticked nothing");
+		forgetLauncherLink(launch.doneSentinelFile);
+	});
+
+	void it("sees the exit record in a session folder that replaced the watched one while the launcher stays linked", async () => {
+		const launch = makeLaunch();
+		const link = openLauncherLink(launch.doneSentinelFile);
+		assert.ok(link);
+		const linked = linkedOnce(launch.doneSentinelFile);
+		const socket = connect(link.socketPath);
+		socket.write(`${launch.doneSentinelFile}\n`);
+		await linked;
+
+		try {
+			const waiting = waitForInteractiveExit("t1", watchSignal(), { ...launch, linkGraceMs: 600_000 });
+			const folder = dirname(launch.sessionFile);
+			renameSync(folder, `${folder}.retired`);
+			dirs.push(`${folder}.retired`);
+			mkdirSync(folder);
+			writeSubagentExitSidecar(launch.sessionFile, { type: "ping", name: "child", message: "help" });
+
+			assert.deepEqual(await waiting, { reason: "ping", exitCode: 0, ping: { name: "child", message: "help" } });
+		} finally {
+			socket.destroy();
+			forgetLauncherLink(launch.doneSentinelFile);
+		}
+	});
+
+	void it("falls back to the screen poll when the watched session folder disappears", async () => {
+		const launch = makeLaunch();
+		const link = openLauncherLink(launch.doneSentinelFile);
+		assert.ok(link);
+		const linked = linkedOnce(launch.doneSentinelFile);
+		const socket = connect(link.socketPath);
+		socket.write(`${launch.doneSentinelFile}\n`);
+		await linked;
+		const poll = recordingPoll();
+
+		try {
+			const waiting = waitForInteractiveExit("t1", watchSignal(), {
+				...launch,
+				linkGraceMs: 600_000,
+				pollForExit: poll.pollForExit,
+			});
+
+			rmSync(dirname(launch.sessionFile), { recursive: true, force: true });
+
+			await waitUntil(() => poll.polls.length === 1, "the fallback poll", 10_000);
+			poll.answer({ reason: "sentinel", exitCode: 0 });
+			assert.deepEqual(await waiting, { reason: "sentinel", exitCode: 0 });
+		} finally {
+			socket.destroy();
+			forgetLauncherLink(launch.doneSentinelFile);
+		}
+	});
+
+	void it("holds no handle that keeps the parent process alive while a linked child runs", async () => {
+		const launch = makeLaunch();
+		const link = openLauncherLink(launch.doneSentinelFile);
+		assert.ok(link);
+		const linked = linkedOnce(launch.doneSentinelFile);
+		const socket = connect(link.socketPath);
+		socket.write(`${launch.doneSentinelFile}\n`);
+		await linked;
+		socket.unref();
+		const before = referencedFolderWatches();
+
+		try {
+			const waiting = waitForInteractiveExit("t1", watchSignal(), launch);
+			assert.equal(referencedFolderWatches(), before, "the folder watches are unreferenced");
+			writeSubagentExitSidecar(launch.sessionFile, { type: "done" });
+			assert.deepEqual(await waiting, { reason: "done", exitCode: 0 });
+		} finally {
+			socket.destroy();
+			forgetLauncherLink(launch.doneSentinelFile);
+		}
+	});
+
+	void it("releases its watches on detach and never settles, whatever the child does next", async () => {
+		const launch = makeLaunch();
+		const link = openLauncherLink(launch.doneSentinelFile);
+		assert.ok(link);
+		const linked = linkedOnce(launch.doneSentinelFile);
+		const socket = connect(link.socketPath);
+		socket.write(`${launch.doneSentinelFile}\n`);
+		await linked;
+		const detach = new AbortController();
+		let outcome = "pending";
+
+		const waiting = waitForInteractiveExit("t1", watchSignal(), { ...launch, detach: detach.signal });
+		waiting.then(
+			() => (outcome = "resolved"),
+			() => (outcome = "rejected"),
+		);
+		detach.abort();
+		writeSubagentExitSidecar(launch.sessionFile, { type: "done" });
+		socket.end("exit 0\n");
+		const follow = followLauncher(launch.doneSentinelFile, () => {});
+		await waitUntil(() => follow?.state().kind === "gone", "the link to close", 10_000);
+		follow?.stop();
+		await new Promise((resolve) => setImmediate(resolve));
+
+		assert.equal(outcome, "pending");
+		forgetLauncherLink(launch.doneSentinelFile);
+	});
+
+	void it("waits for a linked launcher instead of the done marker its closed pane's shell wrote first", async () => {
+		const launch = makeLaunch();
+		const link = openLauncherLink(launch.doneSentinelFile);
+		assert.ok(link);
+		const linked = linkedOnce(launch.doneSentinelFile);
+		const socket = connect(link.socketPath);
+		socket.write(`${launch.doneSentinelFile}\n`);
+		await linked;
+
+		const waiting = waitForInteractiveExit("t1", watchSignal(), { ...launch, linkGraceMs: 600_000 });
+		const folderWatch = watchFolder(dirname(launch.sessionFile));
+		const stateWritten = once(folderWatch, "change");
+		writeFileSync(launch.doneSentinelFile, "__SUBAGENT_DONE_1__\n");
+		writeFileSync(`${launch.sessionFile}.state`, "{}");
+		await stateWritten;
+		folderWatch.close();
+		await new Promise((resolve) => setImmediate(resolve));
+		writeSubagentExitSidecar(launch.sessionFile, { type: "done" });
+		socket.end("exit 1\n");
+
+		assert.deepEqual(await waiting, { reason: "done", exitCode: 0 });
 		forgetLauncherLink(launch.doneSentinelFile);
 	});
 

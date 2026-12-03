@@ -61,6 +61,34 @@ void describe("subagent shutdown policy", () => {
 		assert.deepEqual(fakeChild.kills, ["SIGTERM"], "an ESRCH group kill must fall back to killing the child");
 	});
 
+	void it("detaches the pane watch of a continuing child at parent exit without cancelling it", async () => {
+		let detached = 0;
+		const abortController = new AbortController();
+
+		const running: RunningSubagent = {
+			id: "continuing-pane",
+			name: "Continuing pane",
+			task: "work",
+			mode: "interactive",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "continue",
+			startTime: Date.now(),
+			sessionFile: "/tmp/continuing-pane-shutdown.jsonl",
+			surface: "t-continuing",
+			abortController,
+			detachWatch: () => {
+				detached += 1;
+			},
+		};
+
+		setRunningSubagentForTest(running);
+		await shutdownSubagentsForTest();
+
+		assert.equal(detached, 1, "the watch let go of its handles");
+		assert.equal(abortController.signal.aborted, false, "the continuing child was not cancelled");
+	});
+
 	void it("leaves a child without a process id alone at shutdown", async () => {
 		const fakeChild = new RecordingKillChild();
 

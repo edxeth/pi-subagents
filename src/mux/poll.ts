@@ -105,7 +105,7 @@ function interpretExitSidecar(data: JsonObject) {
 	return withUsage({ reason: "done" as const, exitCode: 0 });
 }
 
-export function consumeSubagentExitSignal(sessionFile: string) {
+export function readSubagentExitSignal(sessionFile: string) {
 	const exitFile = getSubagentExitSidecarPath(sessionFile);
 
 	if (!existsSync(exitFile)) return null;
@@ -114,12 +114,19 @@ export function consumeSubagentExitSignal(sessionFile: string) {
 		const parsed = parseJson(readFileSync(exitFile, "utf8"));
 
 		if (!isJsonObject(parsed) && !Array.isArray(parsed)) return null;
-		clearSubagentExitSidecar(sessionFile);
 
 		return interpretExitSidecar(readJsonObject(parsed));
 	} catch {
 		return null;
 	}
+}
+
+export function consumeSubagentExitSignal(sessionFile: string) {
+	const exitSignal = readSubagentExitSignal(sessionFile);
+
+	if (exitSignal) clearSubagentExitSidecar(sessionFile);
+
+	return exitSignal;
 }
 
 async function waitForNextPoll(interval: number, signal: AbortSignal) {
@@ -138,6 +145,10 @@ async function waitForNextPoll(interval: number, signal: AbortSignal) {
 
 		signal.addEventListener("abort", onAbort, { once: true });
 	});
+}
+
+function abortedError() {
+	return new Error("Aborted while waiting for subagent to finish");
 }
 
 function hasErrorCode(error: Error, code: string) {
@@ -210,28 +221,29 @@ export async function pollForExit(
 		doneSentinelFile?: string;
 		onTick?: (elapsed: number) => void;
 		probes?: Partial<PollProbes>;
+		readOutcome?: () => PollResult | null;
 	},
 ) {
+	const readRecordedOutcome = () => {
+		if (options.readOutcome) return options.readOutcome();
+
+		const exitSignal = options.sessionFile ? consumeSubagentExitSignal(options.sessionFile) : null;
+
+		return exitSignal ?? (options.doneSentinelFile ? readDoneSentinel(options.doneSentinelFile) : null);
+	};
+
 	const start = Date.now();
 	const probes = { ...SYSTEM_PROBES, ...options.probes };
 	let readFailures = 0;
 
 	while (true) {
-		if (signal.aborted) {
-			throw new Error("Aborted while waiting for subagent to finish");
-		}
+		if (signal.aborted) throw abortedError();
 
-		if (options.sessionFile) {
-			const exitSignal = consumeSubagentExitSignal(options.sessionFile);
+		const recorded = readRecordedOutcome();
 
-			if (exitSignal) return exitSignal;
-		}
+		if (recorded) return recorded;
 
 		if (options.doneSentinelFile) {
-			const sentinel = readDoneSentinel(options.doneSentinelFile);
-
-			if (sentinel) return sentinel;
-
 			if (hasInteractiveProcessExited(options.doneSentinelFile, probes)) {
 				return {
 					reason: "error",
@@ -241,25 +253,29 @@ export async function pollForExit(
 			}
 		}
 
+		let screen: string | undefined;
+		let readError: unknown;
+
 		try {
 			// oxlint-disable-next-line no-await-in-loop -- each poll must observe the surface after the previous read finished; overlapping reads would race the child's output and the done-sentinel handling.
-			const screen = await readScreenAsync(surface, 5);
+			screen = await readScreenAsync(surface, 5);
+		} catch (error) {
+			readError = error;
+		}
+
+		// WARNING: a read that outlived its watch must not consume a record, tick a deadline or report a result.
+		if (signal.aborted) throw abortedError();
+
+		if (screen !== undefined) {
 			const match = screen.match(/__SUBAGENT_DONE_(\d+)__/);
 
 			if (match) return sentinelResult(parseInt(match[1], 10));
 			readFailures = 0;
-		} catch (error) {
-			if (options.sessionFile) {
-				const exitSignal = consumeSubagentExitSignal(options.sessionFile);
+		} else {
+			const error = readError;
+			const recordedAfterFailure = readRecordedOutcome();
 
-				if (exitSignal) return exitSignal;
-			}
-
-			if (options.doneSentinelFile) {
-				const sentinel = readDoneSentinel(options.doneSentinelFile);
-
-				if (sentinel) return sentinel;
-			}
+			if (recordedAfterFailure) return recordedAfterFailure;
 
 			readFailures += 1;
 			const gone = error instanceof Error && isHerdrCoreTerminalMissing(error);

@@ -177,6 +177,7 @@ export interface RunningSubagent {
 	lastAssistantText?: string;
 	pendingToolCount?: number;
 	abortController?: AbortController;
+	detachWatch?: () => void;
 	allowSteerDelivery?: boolean;
 	shutdownTimer?: ReturnType<typeof setTimeout>;
 	doneSentinelFile?: string;

@@ -17,6 +17,7 @@ interface InteractiveDeadlineClock {
 }
 
 function observeSessionProgress(running: RunningSubagent, now: number) {
+	if (!running.timeoutBudget?.idleTimeoutSeconds) return;
 	observeSessionGrowth(running, now);
 	observeProgressSidecar(running, now);
 	observeAnswerWait(running, now);
@@ -58,9 +59,17 @@ export function createInteractiveDeadlineClock(
 	onWrapUpDue: (wrapUp: DueTimeoutWrapUp) => void,
 ) {
 	let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+	let disposed = false;
 
 	const arm = () => {
 		if (deadlineTimer) clearTimeout(deadlineTimer);
+
+		if (disposed) {
+			deadlineTimer = undefined;
+
+			return;
+		}
+
 		const deadlineAt = getSubagentNextDeadlineAt(running);
 
 		if (deadlineAt === undefined) {
@@ -79,7 +88,9 @@ export function createInteractiveDeadlineClock(
 		deadlineTimer.unref?.();
 	};
 
-	const tick = () => tickDeadlineClock(running, onExpire, onWrapUpDue, arm);
+	const tick = () => {
+		if (!disposed) tickDeadlineClock(running, onExpire, onWrapUpDue, arm);
+	};
 
 	observeSessionProgress(running, Date.now());
 	arm();
@@ -87,7 +98,10 @@ export function createInteractiveDeadlineClock(
 	return {
 		tick,
 		dispose: () => {
+			disposed = true;
+
 			if (deadlineTimer) clearTimeout(deadlineTimer);
+			deadlineTimer = undefined;
 		},
 	} satisfies InteractiveDeadlineClock;
 }

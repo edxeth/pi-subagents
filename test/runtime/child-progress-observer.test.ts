@@ -255,16 +255,38 @@ void describe("child progress observation", () => {
 			assert.equal(running.lastProgressAt, 2000, "an unchanged stamp is not progress");
 		});
 
-		void it("dates a changed stamp by when the child wrote it, not by when the parent looked", () => {
+		void it("dates a changed stamp by the time the child recorded in it, not by when the parent looked", () => {
 			const sessionFile = join(makeDir(), "child.jsonl");
 			const running = makeRunning(sessionFile);
 			observeProgressSidecar(running, 1000);
 
-			writeSubagentProgressSidecar(sessionFile, "call:1");
-			utimesSync(`${sessionFile}.progress`, new Date(3000), new Date(3000));
+			writeSubagentProgressSidecar(sessionFile, "42:1:3000");
 			observeProgressSidecar(running, 9000);
 
 			assert.equal(running.lastProgressAt, 3000);
+		});
+
+		void it("ignores the stamp file's modification time, which a file server's lagging clock sets", () => {
+			const sessionFile = join(makeDir(), "child.jsonl");
+			const running = makeRunning(sessionFile);
+			observeProgressSidecar(running, 1000);
+
+			writeSubagentProgressSidecar(sessionFile, "42:1");
+			utimesSync(`${sessionFile}.progress`, new Date(1), new Date(1));
+			observeProgressSidecar(running, 9000);
+
+			assert.equal(running.lastProgressAt, 9000, "a stamp without a time counts at the look");
+		});
+
+		void it("never dates a stamp after the parent's look", () => {
+			const sessionFile = join(makeDir(), "child.jsonl");
+			const running = makeRunning(sessionFile);
+			observeProgressSidecar(running, 1000);
+
+			writeSubagentProgressSidecar(sessionFile, "42:1:50000");
+			observeProgressSidecar(running, 9000);
+
+			assert.equal(running.lastProgressAt, 9000);
 		});
 
 		void it("ignores a sidecar that cannot be read instead of failing supervision", () => {

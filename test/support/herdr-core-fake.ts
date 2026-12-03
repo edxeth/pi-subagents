@@ -102,6 +102,10 @@ case "$1" in
       printf '%s\n' '{"error":{"kind":"not_found","message":"no terminal t7","hint":"x"}}' >&2
       exit "$FAKE_HC_READ_EXIT"
     fi
+    if [ -n "$FAKE_HC_READ_HOLD" ]; then
+      : > "$FAKE_HC_READ_HOLD.reading"
+      while [ ! -f "$FAKE_HC_READ_HOLD.release" ]; do sleep 0.02; done
+    fi
     cat "$FAKE_HC_SCREEN"
     ;;
   kill)

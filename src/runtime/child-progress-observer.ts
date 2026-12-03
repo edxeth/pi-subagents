@@ -1,6 +1,11 @@
-import { existsSync, statSync } from "node:fs";
-import { clearAnswerWaitSidecar, readAnswerWaitSidecar } from "../session/answer-wait-sidecar.ts";
-import { getSubagentProgressSidecarPath, readSubagentProgressSidecar } from "../session/progress-sidecar.ts";
+import { existsSync } from "node:fs";
+import {
+	clearAnswerWaitSidecar,
+	clearEndedAnswerWaitSidecar,
+	readAnswerWaitSidecar,
+	readEndedAnswerWaitSidecar,
+} from "../session/answer-wait-sidecar.ts";
+import { readSubagentProgressSidecar } from "../session/progress-sidecar.ts";
 import { readEntriesAfter } from "../session/session.ts";
 import type { RunningSubagent } from "../types.ts";
 import { childProgressAt, creditDeclaredWait, observeProgressStamp, recordProgressAt } from "./timeout-budget.ts";
@@ -25,18 +30,9 @@ export function observeSessionGrowth(running: RunningSubagent, now: number, read
 	}
 }
 
-function progressSidecarWrittenAt(sessionFile: string, now: number) {
-	try {
-		return Math.min(now, statSync(getSubagentProgressSidecarPath(sessionFile)).mtimeMs);
-	} catch {
-		return now;
-	}
-}
-
 export function observeProgressSidecar(running: RunningSubagent, now: number) {
 	try {
-		const stamp = readSubagentProgressSidecar(running.sessionFile);
-		observeProgressStamp(running, stamp, progressSidecarWrittenAt(running.sessionFile, now));
+		observeProgressStamp(running, readSubagentProgressSidecar(running.sessionFile), now);
 	} catch {}
 }
 
@@ -46,10 +42,17 @@ export function observeAnswerWait(running: RunningSubagent, now: number) {
 
 		if (wait) creditDeclaredWait(running, wait, now);
 	} catch {}
+
+	try {
+		const ended = readEndedAnswerWaitSidecar(running.sessionFile);
+
+		if (ended) creditDeclaredWait(running, ended, Math.min(now, ended.endedAt));
+	} catch {}
 }
 
 export function discardDeclaredWait(running: RunningSubagent) {
 	try {
 		clearAnswerWaitSidecar(running.sessionFile);
+		clearEndedAnswerWaitSidecar(running.sessionFile);
 	} catch {}
 }

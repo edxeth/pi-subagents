@@ -55,13 +55,21 @@ export function findDueTimeoutWrapUp(
 	return null;
 }
 
-export function observeProgressStamp(running: RunningSubagent, stamp: string | undefined, writtenAt: number) {
+// WARNING: date a stamp by the child's own clock (same host as the parent), never by the file's mtime: a file server's clock can lag the host's.
+function progressStampTime(stamp: string, now: number) {
+	const match = /^\d+:\d+:(\d+)$/.exec(stamp.trim());
+	const at = match ? Number(match[1]) : Number.NaN;
+
+	return Number.isSafeInteger(at) ? Math.min(at, now) : now;
+}
+
+export function observeProgressStamp(running: RunningSubagent, stamp: string | undefined, now: number) {
 	const previous = running.progressStamp;
 	running.progressStamp = stamp ?? "";
 
 	if (previous === undefined) return;
 
-	if (stamp !== undefined && stamp !== previous) recordProgressAt(running, writtenAt);
+	if (stamp !== undefined && stamp !== previous) recordProgressAt(running, progressStampTime(stamp, now));
 }
 
 export function creditDeclaredWait(running: RunningSubagent, wait: DeclaredAnswerWait, now: number) {

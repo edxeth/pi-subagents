@@ -202,6 +202,46 @@ void describe("pollForExit", () => {
 		}
 	});
 
+	void it("rejects without ticking when the watch is aborted while a screen read is in flight", async () => {
+		const dir = createTestDir();
+		configureFakeHerdrCore(dir, "still running\n");
+		const hold = join(dir, "read-hold");
+		process.env.FAKE_HC_READ_HOLD = hold;
+		const controller = new AbortController();
+		let ticks = 0;
+
+		try {
+			const polling = pollForExit("surface:aborted-read", controller.signal, {
+				interval: 30_000,
+				onTick: () => {
+					ticks += 1;
+				},
+			});
+
+			const settled = polling.then(
+				() => "resolved",
+				(error: Error) => error.message,
+			);
+
+			const deadline = Date.now() + 10_000;
+
+			while (!existsSync(`${hold}.reading`) && Date.now() < deadline) {
+				// oxlint-disable-next-line no-await-in-loop -- waits for the fake read to start.
+				await new Promise((resolve) => setTimeout(resolve, 10));
+			}
+
+			assert.ok(existsSync(`${hold}.reading`), "the screen read started");
+			controller.abort();
+			writeFileSync(`${hold}.release`, "");
+
+			assert.match(await settled, /Aborted while waiting for subagent to finish/);
+			assert.equal(ticks, 0, "no deadline tick after the watch ended");
+		} finally {
+			delete process.env.FAKE_HC_READ_HOLD;
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
 	void it("rejects an already aborted signal before reading anything", async () => {
 		const controller = new AbortController();
 		controller.abort();
