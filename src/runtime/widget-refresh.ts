@@ -1,5 +1,5 @@
 import { basename, dirname, join } from "node:path";
-import { type FolderWatch, watchFolders } from "./folder-watch.ts";
+import { type FolderWatch, revalidateFolderWatches, watchFolders } from "./folder-watch.ts";
 
 const CHANGE_SETTLE_MS = 50;
 
@@ -58,6 +58,8 @@ export function createWidgetRefresh(onChange: () => void, onLabelChange: () => v
 			labelTimer = setTimeout(
 				() => {
 					labelTimer = undefined;
+					// WARNING: the label redraw is the one wake an idle parent has when a folder above a watched one is replaced.
+					revalidateFolderWatches();
 					onLabelChange();
 				},
 				Math.max(0, at - Date.now()),

@@ -5,6 +5,17 @@ export interface FolderWatch {
 	close(): void;
 }
 
+interface LiveWatch {
+	revalidate(): void;
+}
+
+// WARNING: a folder above a watched one replaced sends the watched folder no event; every sync and revalidateFolderWatches() check them all.
+const liveWatches = new Set<LiveWatch>();
+
+export function revalidateFolderWatches() {
+	for (const live of liveWatches) live.revalidate();
+}
+
 interface WatchedFolder {
 	watcher: FSWatcher;
 	identity: string;
@@ -62,8 +73,19 @@ export function watchFolders(onChange: (folder: string, name: string | null) => 
 		return true;
 	};
 
+	const live: LiveWatch = {
+		revalidate() {
+			for (const [folder, entry] of watched) if (folderIdentity(folder) !== entry.identity) lost(folder, entry);
+		},
+	};
+
+	liveWatches.add(live);
+
 	return {
 		sync(folders) {
+			for (const other of liveWatches) if (other !== live) other.revalidate();
+			liveWatches.add(live);
+
 			const wanted = new Set(folders);
 
 			for (const [folder, entry] of watched) {
@@ -86,6 +108,8 @@ export function watchFolders(onChange: (folder: string, name: string | null) => 
 			return complete;
 		},
 		close() {
+			liveWatches.delete(live);
+
 			for (const entry of watched.values()) entry.watcher.close();
 			watched.clear();
 		},

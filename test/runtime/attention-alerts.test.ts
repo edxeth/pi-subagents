@@ -18,7 +18,9 @@ import { readTaskBudgetSidecar } from "../../src/session/task-budget-sidecar.ts"
 import { registerSubagentStatusTool } from "../../src/tools/subagent-status-tool.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createTestDir, describe, it, join, waitUntil } from "../support/index.ts";
-import { extensionContext } from "../support/extension-context.ts";
+import { SubagentWidgetManager } from "../../src/runtime/widget.ts";
+import { extensionContext, recordingUi } from "../support/extension-context.ts";
+import { rendererTheme } from "../support/theme.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
 import { childStateFixture } from "../support/observation-sessions.ts";
@@ -659,6 +661,43 @@ void describe("needs-attention alerts to the direct parent", () => {
 			writeState(child, { callStreak: FAILING });
 			await waitUntil(() => alertsOf(recorder).length === 1, "the alert from the new folder", 5000);
 		} finally {
+			recorder.emit({ type: "session_shutdown", reason: "quit" }, ctx);
+		}
+	});
+
+	void it("alerts on a state file in a session folder whose parent folder was renamed away and made again, by the widget's next label redraw", async () => {
+		startObservationTask(undefined);
+		const recorder = new ExtensionRecorder();
+		let passes = 0;
+
+		installAttentionAlerts(recorder.api, DEFAULT_POLL_MS, {
+			arm(callback, ms) {
+				const timer = setTimeout(() => {
+					passes += 1;
+					callback();
+				}, ms);
+
+				return () => clearTimeout(timer);
+			},
+		});
+		const ctx = extensionContext();
+		const root = join(createTestDir(), "run");
+		const dir = join(root, "session");
+		mkdirSync(dir, { recursive: true });
+		const child = runningChild({ sessionFile: join(dir, "child.jsonl"), startTime: Date.now() });
+		writeState(child, { callStreak: { ...FAILING, count: 1 } });
+		const widget = new SubagentWidgetManager(() => [child]);
+		widget.attachContext(extensionContext({ ui: recordingUi({ theme: rendererTheme() }) }));
+		recorder.emit({ type: "session_start", reason: "startup" }, ctx);
+
+		try {
+			await waitUntil(() => passes === 1, "the start pass", 5000);
+			renameSync(root, `${root}-old`);
+			mkdirSync(dir, { recursive: true });
+			writeState(child, { callStreak: FAILING });
+			await waitUntil(() => alertsOf(recorder).length === 1, "the alert from the new folder", 5000);
+		} finally {
+			widget.detachContext();
 			recorder.emit({ type: "session_shutdown", reason: "quit" }, ctx);
 		}
 	});

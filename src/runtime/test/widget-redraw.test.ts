@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, renameSync, utimesSync, writeFileSync } from "node:fs";
 import { SubagentWidgetManager } from "../widget.ts";
 import type { RunningSubagent } from "../../types.ts";
 import { assert, createTestDir, describe, it, join, waitUntil } from "../../../test/support/index.ts";
@@ -169,6 +169,25 @@ void describe("the status widget redraws only when its text changes", () => {
 			widget.reset();
 		}
 	});
+
+	void it("follows a session folder whose parent folder was renamed away and made again, by the next label redraw", async () => {
+		const root = join(createTestDir(), "run");
+		const dir = join(root, "session");
+		mkdirSync(dir, { recursive: true });
+		const file = join(dir, "child.jsonl");
+		writeFileSync(file, `${reply("old", 10)}\n`);
+		const { ui, widget } = bound([child(file)]);
+
+		try {
+			assert.match(lastText(ui), /old/);
+			renameSync(root, `${root}-old`);
+			mkdirSync(dir, { recursive: true });
+			writeFileSync(file, `${reply("new", 10)}\n`);
+			await waitUntil(() => /new/.test(lastText(ui)), "the widget shows the reply in the new folder", 5000);
+		} finally {
+			widget.reset();
+		}
+	});
 });
 
 function reader(file: string) {
@@ -191,6 +210,34 @@ void describe("the status widget reads only what a transcript appended", () => {
 		assert.equal(running.totalTokens, 104, "the rewritten first reply counts as rewritten, not as it was");
 		assert.equal(running.messageCount, 2);
 		assert.equal(running.lastAssistantText, "second");
+	});
+
+	void it("reads the whole transcript again when it changed without growing, also when only its middle changed", () => {
+		const file = join(createTestDir(), "child.jsonl");
+
+		const pad = JSON.stringify({
+			type: "message",
+			message: { role: "user", content: [{ type: "text", text: "x".repeat(6000) }] },
+		});
+
+		const body = (text: string) => `${pad}\n${reply(text, 1)}\n${pad}\n`;
+		writeFileSync(file, body("old"));
+		utimesSync(file, 100, 100);
+
+		const { running, refresh } = reader(file);
+		refresh();
+		assert.equal(running.lastAssistantText, "old");
+
+		writeFileSync(file, body("new"));
+		utimesSync(file, 200, 200);
+		refresh();
+		assert.equal(running.lastAssistantText, "new", "a same-size rewrite with a new mtime is read again");
+		assert.equal(running.messageCount, 3);
+
+		appendFileSync(file, `${reply("later", 1)}\n`);
+		refresh();
+		assert.equal(running.lastAssistantText, "later");
+		assert.equal(running.messageCount, 4);
 	});
 
 	void it("follows later appends after a rewrite that moved the line ends between two reads", () => {

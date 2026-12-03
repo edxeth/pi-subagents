@@ -175,6 +175,7 @@ void describe("the incremental transcript fold", () => {
 					let cursor: AppendedLinesCursor | undefined;
 
 					let written = 0;
+					let sofar = "";
 
 					for (const chunk of appends) {
 						appendFileSync(file, chunk);
@@ -188,7 +189,13 @@ void describe("the incremental transcript fold", () => {
 							},
 							chunkBytes,
 						);
-						assert.equal(cursor.read, written, "a torn line waits in the cursor, not on disk for a re-read");
+						assert.equal(cursor.scannedTo, written, "each read scans only the bytes that arrived since the last one");
+						sofar += chunk;
+						assert.equal(
+							cursor.unfinishedLineStart,
+							Buffer.byteLength(sofar.slice(0, sofar.lastIndexOf("\n") + 1)),
+							"a torn line waits on disk from its start offset",
+						);
 					}
 
 					const whole = appends.join("");
@@ -197,6 +204,28 @@ void describe("the incremental transcript fold", () => {
 			),
 			{ numRuns: 60 },
 		);
+	});
+
+	void it("keeps no byte of an unfinished line in memory between reads, and hands it over whole once its newline arrives", () => {
+		const file = join(createTestDir(), "long.jsonl");
+		writeFileSync(file, "a".repeat(1 << 20));
+		const seen: string[] = [];
+		const lines = { onRestart: () => assert.equal(seen.length, 0), onLine: (text: string) => seen.push(text) };
+		let cursor = readAppendedLines(file, undefined, lines, 4096);
+		appendFileSync(file, "b".repeat(1 << 20));
+		cursor = readAppendedLines(file, cursor, lines, 4096);
+
+		const held = Object.values(cursor)
+			.flat()
+			.filter((value) => Buffer.isBuffer(value))
+			.reduce((bytes, value) => bytes + value.length, 0);
+
+		assert.ok(held <= 2 * 4096, `the cursor holds ${held} bytes, only its two check windows`);
+		assert.deepEqual(seen, []);
+
+		appendFileSync(file, "c\nd");
+		readAppendedLines(file, cursor, lines, 4096);
+		assert.deepEqual(seen, [`${"a".repeat(1 << 20)}${"b".repeat(1 << 20)}c`]);
 	});
 
 	void it("after any mix of appends and in-place rewrites, the lines since the last restart are the file's complete lines", () => {
