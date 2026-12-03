@@ -13,7 +13,7 @@ const REFRESH_MS = 1000;
 
 const MS_PER_SECOND = 1000;
 
-// WARNING: README (Background jobs panel) promises at most this many job rows, the newest, as the subagent widget shows 2 agents.
+// WARNING: README (Jobs panel) promises at most this many job rows, the newest, as the subagent widget shows 2 agents.
 const SHOWN_JOBS = 2;
 
 const INDENT = "  ";
@@ -53,7 +53,7 @@ function columnWidth(texts: string[], cap: number) {
 	return Math.max(1, Math.min(cap, Math.max(...texts.map((text) => visibleWidth(text)))));
 }
 
-// WARNING: README (Background jobs panel): the title column takes what the id and the time leave; under 12 cells for a title, the id column goes.
+// WARNING: README (Jobs panel): the title column takes what the id and the time leave; under 12 cells for a title, the id column goes.
 function jobRows(theme: WidgetThemeLike, shown: readonly BackgroundJob[], now: number, width: number) {
 	const labels = shown.map(labelOf);
 	const elapsed = shown.map((job) => formatElapsed((now - job.startedAt) / MS_PER_SECOND));
@@ -86,10 +86,7 @@ export function jobWidgetLines(theme: WidgetThemeLike, jobs: readonly Background
 	const more = running.length - shown.length;
 
 	const header =
-		theme.fg("accent", "●") +
-		" " +
-		theme.fg("accent", "Background jobs") +
-		theme.fg("dim", " · " + running.length + " running");
+		theme.fg("accent", "●") + " " + theme.fg("accent", "Jobs") + theme.fg("dim", " · " + running.length + " running");
 
 	const rest = more === 0 ? [] : [cutToCells(theme.fg("dim", `${INDENT}${moreText(more)}`), width)];
 

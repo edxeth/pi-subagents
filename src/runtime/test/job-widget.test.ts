@@ -67,7 +67,7 @@ void describe("background jobs widget", () => {
 		);
 
 		assert.deepEqual(lines, [
-			"● Background jobs · 3 running",
+			"● Jobs · 3 running",
 			`  ${"Bundle watcher".padEnd(62)}  j-0003  12s`,
 			`  cargo build --release ${"x".repeat(39)}…  j-0004  62m 0s`,
 			"  ... (+1 more job — Alt+J to show all)",
@@ -83,7 +83,7 @@ void describe("background jobs widget", () => {
 				78,
 			),
 			[
-				"● Background jobs · 2 running",
+				"● Jobs · 2 running",
 				"  Production build of the web bundle for the staging deploy  j-ec0d  5m 0s",
 				`  ${"Bundle watcher".padEnd(57)}  j-f975  12s`,
 			],
@@ -91,7 +91,7 @@ void describe("background jobs widget", () => {
 		);
 		assert.deepEqual(
 			jobWidgetLines(plainTheme, [titledJob("j-0001", now - 130_000, "PHP dev server for the login tests")], now, 80),
-			["● Background jobs · 1 running", "  PHP dev server for the login tests  j-0001  2m 10s"],
+			["● Jobs · 1 running", "  PHP dev server for the login tests  j-0001  2m 10s"],
 		);
 		assert.deepEqual(jobWidgetLines(plainTheme, [], now, 80), []);
 	});
@@ -133,7 +133,7 @@ void describe("background jobs widget", () => {
 
 		const lines = jobWidgetLines(plainTheme, jobs, now, 80);
 
-		assert.equal(lines[0], "● Background jobs · 8 running");
+		assert.equal(lines[0], "● Jobs · 8 running");
 		assert.deepEqual(
 			lines.slice(1, 3).map((line) => line.trim().split(/ +/)[2]),
 			["j-0006", "j-0007"],
