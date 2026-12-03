@@ -376,17 +376,9 @@ export async function removeEndedSessionFolder(folder: string, options: JobLogFo
 	return { kind: "removed", folder } satisfies SessionEndRemoval;
 }
 
-function sessionEndRemovalWarning(removal: SessionEndRemoval) {
-	if (removal.kind !== "kept") return undefined;
-
-	return `[pi-subagents] kept the job log folder ${removal.folder} at the session's end: ${removal.reason}; the sweep at a later session start removes it once that is proven over`;
-}
-
 export async function removeSessionJobLogsAtEnd(warn: (message: string) => void, options: JobLogFolderOptions = {}) {
 	try {
-		const warning = sessionEndRemovalWarning(await removeSessionJobLogFolder(options));
-
-		if (warning !== undefined) warn(warning);
+		await removeSessionJobLogFolder(options);
 	} catch (error) {
 		warn(
 			`[pi-subagents] the session's job log folder could not be removed at its end: ${error instanceof Error ? error.message : String(error)}`,
