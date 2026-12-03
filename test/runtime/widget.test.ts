@@ -221,7 +221,7 @@ void describe("widget manager direct module tests", () => {
 		const lines = widget.renderForTest(120).join("\n");
 
 		assert.match(lines, /^● Agents · 1 running · 1m 5s$/m);
-		assert.match(lines, /^└─ ◜ Research \[researcher\]/m);
+		assert.match(lines, /^└─ ● Research \[researcher\]/m);
 		assert.doesNotMatch(lines, /└─ [-\\|/] Research \[researcher\]/);
 		assert.match(lines, /1 tool use/);
 		assert.doesNotMatch(lines, /3 messages/);
@@ -759,48 +759,6 @@ void describe("widget hardening pins", () => {
 		assert.ok(liveUi.widgets.length > 0);
 	});
 
-	void it("startRefresh drives one interval; teardown and reset stop it", (t) => {
-		t.mock.timers.enable({ apis: ["setInterval"] });
-		const ui = recordingUi({ theme: rendererTheme() });
-		const agents = [makeRunningSubagent(1)];
-		const widget = new SubagentWidgetManager(() => [...agents]);
-		widget.attachContext(extensionContext({ ui }));
-
-		const afterAttach = ui.widgets.length;
-		widget.startRefresh();
-		const afterStart = ui.widgets.length;
-		t.mock.timers.tick(80);
-		const afterOneTick = ui.widgets.length;
-
-		assert.ok(afterStart > afterAttach, "startRefresh updates immediately");
-		assert.equal(afterOneTick - afterStart, 1, "one interval ticks once per 80ms");
-
-		widget.startRefresh();
-		const afterSecondStart = ui.widgets.length;
-		t.mock.timers.tick(80);
-		assert.equal(ui.widgets.length - afterSecondStart, 1, "a second start adds no second interval");
-
-		agents.length = 0;
-		t.mock.timers.tick(80);
-		const last = ui.widgets.findLast((entry) => entry.key === "subagent-status");
-		assert.equal(last?.content, undefined, "drained agents clear the widget");
-		const atTeardown = ui.widgets.length;
-		t.mock.timers.tick(1_000);
-		assert.equal(ui.widgets.length, atTeardown, "no updates after teardown");
-
-		agents.push(makeRunningSubagent(2));
-		widget.startRefresh();
-		widget.reset();
-		const atReset = ui.widgets.length;
-		t.mock.timers.tick(1_000);
-		assert.equal(ui.widgets.length, atReset, "reset stops the refreshes");
-		const frame = new SubagentWidgetManager(() => [makeRunningSubagent(5)]);
-		frame.attachContext(extensionContext({ ui: recordingUi({ theme: rendererTheme() }) }));
-		t.mock.timers.tick(80);
-		frame.reset();
-		assert.match(frame.renderForTest().join("\n"), /◜/, "spinner restarts at the first frame");
-	});
-
 	void it("skips unchanged transcripts and re-parses growth", () => {
 		const dir = mkdtempSync(join(tmpdir(), "widget-resize-"));
 		const file = join(dir, "child.jsonl");
@@ -926,7 +884,7 @@ void describe("widget hardening pins", () => {
 		const lines = new SubagentWidgetManager(() => [verifiedAgent(emptyDir)]).renderForTest().map(stripAnsi).join("\n");
 
 		assert.doesNotMatch(lines, /attempts ·/, "no group header without a readable manifest");
-		assert.match(lines, /└─ ◜ vf-demo \[vf-worker\]/, "the agent renders as ordinary");
+		assert.match(lines, /└─ ● vf-demo \[vf-worker\]/, "the agent renders as ordinary");
 	});
 
 	void it("skips the title row when no title text is available", () => {

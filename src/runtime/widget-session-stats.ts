@@ -1,5 +1,6 @@
 import { Type } from "typebox";
 import { Value } from "typebox/value";
+import { isSubagentLaunchMarker } from "../session/session-files.ts";
 import type { SessionContentBlock, SessionEntryLike, SessionMessageLike, SessionUsage } from "../types.ts";
 import { describeActivity, firstNonEmptyLine } from "./widget-format.ts";
 
@@ -15,78 +16,57 @@ export function contextTokensOf(message: SessionMessageLike | null | undefined) 
 	return message?.usage ? usageTotalTokens(message.usage) : undefined;
 }
 
-export function parseSessionEntries(lines: string[]) {
-	const entries: SessionEntryLike[] = [];
-
-	for (const line of lines) {
-		try {
-			entries.push(JSON.parse(line));
-		} catch {
-			break;
-		}
-	}
-
-	return entries;
-}
-
-interface SessionSummary {
+interface ActivityFold {
 	messageCount: number;
 	toolUses: number;
 	totalTokens: number;
 	lastAssistant: SessionMessageLike | null;
 	lastAssistantWithUsage: SessionMessageLike | null;
-	lastAssistantIndex: number;
 }
 
-interface AssistantSnapshot {
+interface RunFold {
 	lastAssistant: SessionMessageLike | null;
-	lastAssistantWithUsage: SessionMessageLike | null;
-	lastAssistantIndex: number;
-	totalTokens: number;
+	pendingTools: Map<string, string>;
+	sawMessage: boolean;
+	lastMessageAt: number | undefined;
 }
 
-function takeAssistantSnapshot(message: SessionMessageLike, index: number, snapshot: AssistantSnapshot) {
-	snapshot.lastAssistant = message;
-	snapshot.lastAssistantIndex = index;
-	const usage = message.usage;
-
-	if (usage) {
-		snapshot.lastAssistantWithUsage = message;
-		snapshot.totalTokens += usageTotalTokens(usage);
-	}
+export interface SessionStatsFold {
+	entries: number;
+	broken: boolean;
+	// WARNING: a resume writes its launch marker after its child starts, or none; launchEntryCount is where its run began.
+	runStartIndex: number;
+	activity: ActivityFold;
+	run: RunFold;
 }
 
-export function summarizeMessages(entries: SessionEntryLike[], activityStartIndex: number) {
-	const snapshot: AssistantSnapshot = {
+function emptyActivity() {
+	return {
+		messageCount: 0,
+		toolUses: 0,
+		totalTokens: 0,
 		lastAssistant: null,
 		lastAssistantWithUsage: null,
-		lastAssistantIndex: -1,
-		totalTokens: 0,
-	};
+	} satisfies ActivityFold;
+}
 
-	let messageCount = 0;
-	let toolUses = 0;
+function emptyRun() {
+	return {
+		lastAssistant: null,
+		pendingTools: new Map(),
+		sawMessage: false,
+		lastMessageAt: undefined,
+	} satisfies RunFold;
+}
 
-	for (let i = activityStartIndex; i < entries.length; i++) {
-		const entry = entries[i];
-
-		if (entry?.type !== "message") continue;
-
-		const role = entry.message?.role;
-
-		if (role === "toolResult") {
-			toolUses++;
-			continue;
-		}
-
-		messageCount++;
-
-		const message = entry.message;
-
-		if (role === "assistant" && message) takeAssistantSnapshot(message, i, snapshot);
-	}
-
-	return { messageCount, toolUses, ...snapshot } satisfies SessionSummary;
+export function createSessionStatsFold(launchEntryCount = 0) {
+	return {
+		entries: 0,
+		broken: false,
+		runStartIndex: launchEntryCount,
+		activity: emptyActivity(),
+		run: emptyRun(),
+	} satisfies SessionStatsFold;
 }
 
 function toolCallName(block: SessionContentBlock) {
@@ -94,46 +74,16 @@ function toolCallName(block: SessionContentBlock) {
 }
 
 function assistantToolCalls(message: SessionMessageLike) {
-	if (!Array.isArray(message.content)) return [];
+	const calls = new Map<string, string>();
 
-	const calls: Array<{ id: string; name: string }> = [];
+	if (!Array.isArray(message.content)) return calls;
 
 	for (const block of message.content) {
 		if (block?.type !== "toolCall" || !Value.Check(STRING_SCHEMA, block.id)) continue;
-		calls.push({ id: block.id, name: toolCallName(block) });
+		calls.set(block.id, toolCallName(block));
 	}
 
 	return calls;
-}
-
-function deleteResolvedToolCalls(pending: Map<string, string>, entries: SessionEntryLike[], from: number) {
-	for (let i = from; i < entries.length; i++) {
-		const entry = entries[i];
-		const message = entry?.message;
-
-		if (entry?.type === "message" && message?.role === "toolResult" && Value.Check(STRING_SCHEMA, message.toolCallId)) {
-			pending.delete(message.toolCallId);
-		}
-	}
-}
-
-function pendingToolCalls(
-	entries: SessionEntryLike[],
-	lastAssistant: SessionMessageLike | null,
-	lastAssistantIndex: number,
-	activityStartIndex: number,
-) {
-	const pending = new Map<string, string>();
-
-	if (lastAssistantIndex < 0 || !Array.isArray(lastAssistant?.content)) return pending;
-
-	for (const call of assistantToolCalls(lastAssistant)) {
-		pending.set(call.id, call.name);
-	}
-
-	deleteResolvedToolCalls(pending, entries, Math.max(lastAssistantIndex + 1, activityStartIndex));
-
-	return pending;
 }
 
 function entryTime(entry: SessionEntryLike) {
@@ -143,15 +93,69 @@ function entryTime(entry: SessionEntryLike) {
 	return Number.isNaN(time) ? undefined : time;
 }
 
-// WARNING: Pi writes a parallel batch's results together at its end, so until then the newest message is the call itself.
-function stepStartOf(entries: SessionEntryLike[], activityStartIndex: number, runStart: number) {
-	for (let i = entries.length - 1; i >= activityStartIndex; i--) {
-		const entry = entries[i];
+function foldActivity(activity: ActivityFold, message: SessionMessageLike | undefined) {
+	const role = message?.role;
 
-		if (entry?.type === "message") return entryTime(entry);
+	if (role === "toolResult") {
+		activity.toolUses++;
+
+		return;
 	}
 
-	return runStart;
+	activity.messageCount++;
+
+	if (role !== "assistant" || !message) return;
+	activity.lastAssistant = message;
+
+	if (message.usage) {
+		activity.lastAssistantWithUsage = message;
+		activity.totalTokens += usageTotalTokens(message.usage);
+	}
+}
+
+// WARNING: Pi writes a parallel batch's results together at its end, so until then the newest message is the call itself.
+function foldRun(run: RunFold, entry: SessionEntryLike) {
+	const message = entry.message;
+	run.sawMessage = true;
+	run.lastMessageAt = entryTime(entry);
+
+	if (message?.role === "assistant") {
+		run.lastAssistant = message;
+		run.pendingTools = assistantToolCalls(message);
+	} else if (message?.role === "toolResult" && Value.Check(STRING_SCHEMA, message.toolCallId)) {
+		run.pendingTools.delete(message.toolCallId);
+	}
+}
+
+export function foldSessionEntry(fold: SessionStatsFold, entry: SessionEntryLike | null) {
+	const index = fold.entries++;
+
+	if (!entry) return;
+
+	if (isSubagentLaunchMarker(entry)) {
+		fold.activity = emptyActivity();
+
+		if (fold.runStartIndex === 0) fold.run = emptyRun();
+
+		return;
+	}
+
+	if (entry.type !== "message") return;
+	foldActivity(fold.activity, entry.message);
+
+	if (index >= fold.runStartIndex) foldRun(fold.run, entry);
+}
+
+export function foldSessionLine(fold: SessionStatsFold, line: string) {
+	if (fold.broken || !line.trim()) return;
+
+	try {
+		const entry: SessionEntryLike | null = JSON.parse(line);
+		foldSessionEntry(fold, entry);
+	} catch (error) {
+		if (!(error instanceof SyntaxError)) throw error;
+		fold.broken = true;
+	}
 }
 
 function lastAssistantTextOf(message: SessionMessageLike | null) {
@@ -179,15 +183,19 @@ function terminalActivity(message: SessionMessageLike | null) {
 			: undefined;
 }
 
-export function runActivityOf(entries: SessionEntryLike[], runStartIndex: number, runStart: number) {
-	const run = summarizeMessages(entries, runStartIndex);
-	const pendingTools = pendingToolCalls(entries, run.lastAssistant, run.lastAssistantIndex, runStartIndex);
+export function sessionStatsOf(fold: SessionStatsFold, runStart: number) {
+	const { activity, run } = fold;
 	const lastAssistantText = lastAssistantTextOf(run.lastAssistant);
 
 	return {
+		messageCount: activity.messageCount,
+		toolUses: activity.toolUses,
+		totalTokens: activity.totalTokens,
+		contextSource: activity.lastAssistantWithUsage ?? activity.lastAssistant,
 		lastAssistantText,
-		pendingToolCount: pendingTools.size,
-		activity: terminalActivity(run.lastAssistant) ?? describeActivity([...pendingTools.values()], lastAssistantText),
-		startedAt: stepStartOf(entries, runStartIndex, runStart),
+		pendingToolCount: run.pendingTools.size,
+		activity:
+			terminalActivity(run.lastAssistant) ?? describeActivity([...run.pendingTools.values()], lastAssistantText),
+		startedAt: run.sawMessage ? run.lastMessageAt : runStart,
 	};
 }

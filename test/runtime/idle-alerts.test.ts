@@ -606,7 +606,7 @@ void describe("idle alerts: text and delivery", () => {
 	});
 
 	void it("counts silence while the parent is in a run, wakes it once idle, and records without a turn after Escape", (t) => {
-		t.mock.timers.enable({ apis: ["setInterval", "Date"], now: T0 });
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: T0 });
 		startObservationTask(undefined);
 		const recorder = new ExtensionRecorder();
 		recorder.setActiveTools(["subagent_message"]);
@@ -651,7 +651,7 @@ void describe("idle alerts: text and delivery", () => {
 	});
 
 	void it("keeps the silence count across /reload", (t) => {
-		t.mock.timers.enable({ apis: ["setInterval", "Date"], now: T0 });
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: T0 });
 		startObservationTask(undefined);
 		const ctx = extensionContext();
 		const child = runningChild({ idleAlertSeconds: 60 });
@@ -677,7 +677,7 @@ void describe("idle alerts: text and delivery", () => {
 	});
 
 	void it("says at session start that an invalid PI_SUBAGENT_IDLE_ALERT turns its alerts off", (t) => {
-		t.mock.timers.enable({ apis: ["setInterval"] });
+		t.mock.timers.enable({ apis: ["setTimeout"] });
 		process.env.PI_SUBAGENT_IDLE_ALERT = "10m";
 		const recorder = new ExtensionRecorder();
 		installAttentionAlerts(recorder.api, POLL_MS);

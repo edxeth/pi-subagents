@@ -5,6 +5,7 @@ import {
 	ATTENTION_ALERT_MESSAGE_TYPE,
 	type AttentionAlertDetails,
 	installAttentionAlerts,
+	type PassClock,
 	takeDueAttentionAlerts,
 } from "../../src/runtime/attention-alerts.ts";
 import { remainingAttentionAlerts, startObservationTask } from "../../src/runtime/observation-ledger.ts";
@@ -16,7 +17,7 @@ import {
 import { readTaskBudgetSidecar } from "../../src/session/task-budget-sidecar.ts";
 import { registerSubagentStatusTool } from "../../src/tools/subagent-status-tool.ts";
 import type { RunningSubagent } from "../../src/types.ts";
-import { afterEach, assert, createTestDir, describe, it, join } from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, join, waitUntil } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
@@ -124,6 +125,27 @@ function draftedAlerts(entries: readonly SessionBoundaryDraft[] | undefined) {
 }
 
 const DEFAULT_POLL_MS = 2000;
+
+function fakePassClock() {
+	const pending = new Set<() => void>();
+
+	return {
+		arm(callback: () => void) {
+			pending.add(callback);
+
+			return () => {
+				pending.delete(callback);
+			};
+		},
+		armed: () => pending.size,
+		fire() {
+			const due = [...pending];
+			pending.clear();
+
+			for (const callback of due) callback();
+		},
+	} satisfies PassClock & { armed(): number; fire(): void };
+}
 
 void describe("needs-attention alerts to the direct parent", () => {
 	afterEach(() => resetSubagentStateForTest());
@@ -280,7 +302,7 @@ void describe("needs-attention alerts to the direct parent", () => {
 	});
 
 	void it("records an alert without a turn after the user stopped the run with Escape, until the next run", (t) => {
-		t.mock.timers.enable({ apis: ["setInterval"] });
+		t.mock.timers.enable({ apis: ["setTimeout"] });
 		startObservationTask(undefined);
 		const recorder = new ExtensionRecorder();
 		installAttentionAlerts(recorder.api, 10);
@@ -307,7 +329,7 @@ void describe("needs-attention alerts to the direct parent", () => {
 	});
 
 	void it("keeps the Escape stop across /reload: the next extension instance wakes no one until the next run", (t) => {
-		t.mock.timers.enable({ apis: ["setInterval"] });
+		t.mock.timers.enable({ apis: ["setTimeout"] });
 		startObservationTask(undefined);
 		const ctx = extensionContext();
 		const before = new ExtensionRecorder();
@@ -341,7 +363,7 @@ void describe("needs-attention alerts to the direct parent", () => {
 	});
 
 	void it("wakes an idle parent with one alert at a time; the run it starts gets the others before it settles", async (t) => {
-		t.mock.timers.enable({ apis: ["setInterval"] });
+		t.mock.timers.enable({ apis: ["setTimeout"] });
 		startObservationTask(undefined);
 		const recorder = new ExtensionRecorder();
 		installAttentionAlerts(recorder.api, 10);
@@ -377,7 +399,7 @@ void describe("needs-attention alerts to the direct parent", () => {
 	});
 
 	void it("holds an alert from the start of a run until this extension sees it settle, even when Pi reports idle earlier", async (t) => {
-		t.mock.timers.enable({ apis: ["setInterval"] });
+		t.mock.timers.enable({ apis: ["setTimeout"] });
 		startObservationTask(undefined);
 		const recorder = new ExtensionRecorder();
 		installAttentionAlerts(recorder.api, 10);
@@ -463,7 +485,7 @@ void describe("needs-attention alerts to the direct parent", () => {
 	});
 
 	void it("leaves an alert held at shutdown uncharged and unsent; the next session gets it as a wake", (t) => {
-		t.mock.timers.enable({ apis: ["setInterval"] });
+		t.mock.timers.enable({ apis: ["setTimeout"] });
 		startObservationTask(undefined);
 		const before = new ExtensionRecorder();
 		installAttentionAlerts(before.api, 10);
@@ -492,7 +514,7 @@ void describe("needs-attention alerts to the direct parent", () => {
 	});
 
 	void it("ends the Escape stop at a session boundary: a new session's alerts wake it", (t) => {
-		t.mock.timers.enable({ apis: ["setInterval"] });
+		t.mock.timers.enable({ apis: ["setTimeout"] });
 		startObservationTask(undefined);
 		const before = new ExtensionRecorder();
 		installAttentionAlerts(before.api, 10);
@@ -518,7 +540,7 @@ void describe("needs-attention alerts to the direct parent", () => {
 	});
 
 	void it("comes with observation in the parent: on with subagent_status, off with PI_SUBAGENT_DISABLE_OBSERVATION", (t) => {
-		t.mock.timers.enable({ apis: ["setInterval"] });
+		t.mock.timers.enable({ apis: ["setTimeout"] });
 
 		const parents = [{}, { PI_SUBAGENT_DISABLE_OBSERVATION: "1" }].map((env) => {
 			const recorder = new ExtensionRecorder();
@@ -541,35 +563,75 @@ void describe("needs-attention alerts to the direct parent", () => {
 		);
 	});
 
-	void it("polls with an unref'd timer that stops at shutdown", (t) => {
+	void it("arms no timer while no child state changes (no wakeup while nothing changes), and cancels its timers at shutdown", () => {
 		startObservationTask(undefined);
-		const intervals = t.mock.method(globalThis, "setInterval");
-		const clears = t.mock.method(globalThis, "clearInterval");
+		const clock = fakePassClock();
 		const recorder = new ExtensionRecorder();
-		installAttentionAlerts(recorder.api, 10);
+		installAttentionAlerts(recorder.api, 10, clock);
 		const ctx = extensionContext();
-		const timersBefore = process.getActiveResourcesInfo().filter((name) => name === "Timeout").length;
+		const child = runningChild();
+		writeState(child, { callStreak: { ...FAILING, count: 1 } });
 
 		recorder.emit({ type: "session_start", reason: "startup" }, ctx);
-		assert.equal(
-			process.getActiveResourcesInfo().filter((name) => name === "Timeout").length,
-			timersBefore,
-			"the poll keeps no process alive",
-		);
-		const [poll] = intervals.mock.calls.map((call) => call.result);
-		assert.ok(poll, "the session start armed the poll");
-		recorder.emit({ type: "session_shutdown", reason: "quit" }, ctx);
-		assert.ok(
-			clears.mock.calls.some((call) => call.arguments[0] === poll),
-			"the shutdown cleared the poll, so no pass runs after it",
-		);
-		writeState(runningChild(), { callStreak: FAILING });
+		assert.equal(clock.armed(), 1, "the session start arms one pass");
+		clock.fire();
+		assert.equal(clock.armed(), 0, "nothing is armed while nothing changes");
 
+		writeState(child, { runningTools: [{ id: "call-1", name: "bash", args: "{}", startedAt: Date.now() }] });
+		runningChild();
+		clock.fire();
+		assert.equal(clock.armed(), 1, "a silent foreground call keeps the silence clock ticking");
+		writeState(child, { runningTools: [] });
+		clock.fire();
+		assert.equal(clock.armed(), 0, "the tick stops once no call is silent");
+
+		runningChild();
+		assert.equal(clock.armed(), 1, "a roster change arms a pass");
+		recorder.emit({ type: "session_shutdown", reason: "quit" }, ctx);
+		assert.equal(clock.armed(), 0, "the shutdown cancels it");
+		writeState(child, { callStreak: FAILING });
 		assert.equal(alertsOf(recorder).length, 0, "no pass after shutdown");
 	});
 
+	void it("alerts on a state file change through a watch on the child's session folder, with no poll", async () => {
+		startObservationTask(undefined);
+		const recorder = new ExtensionRecorder();
+		let passes = 0;
+		const delays: number[] = [];
+
+		installAttentionAlerts(recorder.api, DEFAULT_POLL_MS, {
+			arm(callback, ms) {
+				delays.push(ms);
+
+				const timer = setTimeout(() => {
+					passes += 1;
+					callback();
+				}, ms);
+
+				return () => clearTimeout(timer);
+			},
+		});
+		const ctx = extensionContext();
+		const child = runningChild();
+		writeState(child, { callStreak: { ...FAILING, count: 1 } });
+		recorder.emit({ type: "session_start", reason: "startup" }, ctx);
+
+		try {
+			await waitUntil(() => passes === 1, "the start pass", 5000);
+			assert.equal(alertsOf(recorder).length, 0);
+			writeState(child, { callStreak: FAILING });
+			await waitUntil(() => alertsOf(recorder).length === 1, "the alert after the state write", 5000);
+			assert.ok(
+				delays.every((ms) => ms < DEFAULT_POLL_MS),
+				`only change passes were armed, never a poll: ${delays.join(", ")}`,
+			);
+		} finally {
+			recorder.emit({ type: "session_shutdown", reason: "quit" }, ctx);
+		}
+	});
+
 	void it("stops and says so when the task budget file cannot be written, instead of crashing", (t) => {
-		t.mock.timers.enable({ apis: ["setInterval"] });
+		t.mock.timers.enable({ apis: ["setTimeout"] });
 		const dir = createTestDir();
 		startObservationTask(join(dir, "parent.jsonl"));
 		chmodSync(dir, 0o500);

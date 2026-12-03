@@ -8,7 +8,7 @@ import { describe, it, type TestContext } from "node:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import * as fc from "fast-check";
 import { SubagentWidgetManager } from "../widget.ts";
-import { runActivityOf } from "../widget-session-stats.ts";
+import { createSessionStatsFold, foldSessionEntry, sessionStatsOf } from "../widget-session-stats.ts";
 import type { RunningSubagent, SessionEntryLike, SessionMessageLike } from "../../types.ts";
 
 const NOW = 1_800_000_000_000;
@@ -192,7 +192,11 @@ void describe("widget step time", () => {
 
 					const newest = specs.slice(start).findLast((written) => written.type === "message");
 
-					assert.equal(runActivityOf(entries, start, runStart).startedAt, newest ? newest.stamp.ms : runStart);
+					const fold = createSessionStatsFold(start);
+
+					for (const written of entries) foldSessionEntry(fold, written);
+
+					assert.equal(sessionStatsOf(fold, runStart).startedAt, newest ? newest.stamp.ms : runStart);
 				},
 			),
 		);

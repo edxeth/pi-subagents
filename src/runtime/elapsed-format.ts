@@ -8,3 +8,8 @@ export function formatElapsed(seconds: number) {
 export function formatElapsedSince(from: number, now: number) {
 	return formatElapsed(Math.max(0, now - from) / 1000);
 }
+
+// WARNING: tied to the rounding of formatElapsed: its whole seconds round, so the text changes at each half second.
+export function nextElapsedChangeAt(from: number, now: number) {
+	return from + (Math.round(Math.max(0, now - from) / 1000) + 0.5) * 1000;
+}

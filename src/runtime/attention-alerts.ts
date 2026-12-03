@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { basename, dirname, join } from "node:path";
 import type {
 	CustomMessageEntryDraft,
 	ExtensionAPI,
@@ -9,6 +10,7 @@ import {
 	type ChildCallStreak,
 	type ChildRunningTool,
 	type ChildStateSnapshot,
+	getChildStateSidecarPath,
 	readChildStateSidecar,
 } from "../session/child-state-sidecar.ts";
 import type { RunningSubagent } from "../types.ts";
@@ -16,6 +18,7 @@ import { isPidAlive } from "./pid-liveness.ts";
 import { attentionStreak } from "./child-attention.ts";
 import { continueHeldRun, durableTurnHolding } from "./durable-turn.ts";
 import { currentChildState, type ProcessProbe } from "./child-state-health.ts";
+import { type FolderWatch, watchFolders } from "./folder-watch.ts";
 import {
 	advanceSilence,
 	dueIdleCalls,
@@ -36,6 +39,7 @@ import {
 	remainingIdleAlerts,
 } from "./observation-ledger.ts";
 import { directChildren } from "./observable-children.ts";
+import { onRosterChange } from "./roster-change.ts";
 import { type ParentMessageSink, parentMessageSink } from "./parent-delivery.ts";
 import { settledByInterrupt } from "./run-interrupt.ts";
 import { trackUnsettledRun, type UnsettledRunSlot } from "./unsettled-run.ts";
@@ -44,6 +48,8 @@ import { SUBAGENT_MESSAGE_TOOL_NAME } from "../tools/tool-names.ts";
 export const ATTENTION_ALERT_MESSAGE_TYPE = "subagent_attention";
 
 const ATTENTION_POLL_MS = 2000;
+
+const CHANGE_SETTLE_MS = 100;
 
 const ALERT_ERROR_CHARS = 200;
 
@@ -290,20 +296,48 @@ function asEntryDraft(alert: AttentionAlertMessage) {
 
 const PROBE: ProcessProbe = { isProcessAlive: isPidAlive };
 
-export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL_MS) {
+// WARNING: tests pass a fake PassClock; faking setTimeout globally freezes a real Pi session.
+export interface PassClock {
+	arm(callback: () => void, ms: number): () => void;
+}
+
+const SYSTEM_PASS_CLOCK: PassClock = {
+	arm(callback, ms) {
+		const timer = setTimeout(callback, ms);
+		timer.unref();
+
+		return () => clearTimeout(timer);
+	},
+};
+
+export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL_MS, clock = SYSTEM_PASS_CLOCK) {
 	const run = trackUnsettledRun(pi, slot, (event) => {
 		slot.stoppedByEscape = event.aborted && !settledByInterrupt(event);
 	});
 
 	const sink = parentMessageSink(pi);
-	let timer: ReturnType<typeof setInterval> | undefined;
+	let cancelChange: (() => void) | undefined;
+	let cancelTick: (() => void) | undefined;
+	let folders: FolderWatch | undefined;
+	let stateFiles = new Set<string>();
+	let stopRosterWatch: (() => void) | undefined;
 	let ctx: ExtensionContext | undefined;
 	const injected: AttentionAlertMessage[] = [];
 	let stopped = false;
 
+	const cancelTimers = () => {
+		cancelChange?.();
+		cancelTick?.();
+		cancelChange = undefined;
+		cancelTick = undefined;
+	};
+
 	const stop = () => {
-		clearInterval(timer);
-		timer = undefined;
+		cancelTimers();
+		folders?.close();
+		folders = undefined;
+		stopRosterWatch?.();
+		stopRosterWatch = undefined;
 	};
 
 	const guarded = <T>(step: () => T) => {
@@ -342,36 +376,84 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 		for (const alert of take()) sink.sendMessage(alert, { triggerTurn: false });
 	};
 
-	const poll = () =>
-		guarded(() => {
-			tickIdleClocks(PROBE, Date.now());
-			const holding = durableTurnHolding();
+	// WARNING: a run that started before a /reload settles without this instance's agent_settled; only its own wakes it.
+	let runStartSeen = false;
 
-			if (!ctx || (!holding && (run.unsettled() || !ctx.isIdle()))) return;
+	const deliverOrWait = () => {
+		const holding = durableTurnHolding();
 
-			if (slot.stoppedByEscape) {
-				record();
+		if (!ctx) return false;
 
-				return;
-			}
+		if (!holding && run.unsettled()) return !runStartSeen;
 
-			if (holding) {
-				const alerts = take();
+		if (!holding && !ctx.isIdle()) return true;
 
-				if (alerts.length === 0) return;
+		if (slot.stoppedByEscape) {
+			record();
+
+			return false;
+		}
+
+		if (holding) {
+			const alerts = take();
+
+			if (alerts.length > 0) {
 				injected.push(...alerts);
 				continueHeldRun(alerts.map(asEntryDraft));
-
-				return;
 			}
 
-			while (ctx.isIdle()) {
-				const [alert] = take(1);
+			return false;
+		}
 
-				if (!alert) return;
-				sink.sendMessage(alert, { triggerTurn: true });
-			}
+		while (ctx.isIdle()) {
+			const [alert] = take(1);
+
+			if (!alert) return false;
+			sink.sendMessage(alert, { triggerTurn: true });
+		}
+
+		return false;
+	};
+
+	const silenceCounts = () =>
+		directChildren().some(
+			(child) => slot.silence.has(child.sessionFile) && idleAlertLimitMs(child, setting) !== undefined,
+		);
+
+	const passSoon = () => {
+		if (stopped || !ctx || cancelChange) return;
+		cancelChange = clock.arm(pass, Math.min(pollMs, CHANGE_SETTLE_MS));
+	};
+
+	// WARNING: watch before reading, so a state write after this pass's read always starts another pass.
+	const watchChildren = () => {
+		const files = directChildren()
+			.filter((child) => child.sessionFile)
+			.map((child) => getChildStateSidecarPath(child.sessionFile));
+
+		stateFiles = new Set(files.map((file) => join(dirname(file), basename(file))));
+
+		folders ??= watchFolders((folder, name) => {
+			if (name === null || stateFiles.has(join(folder, name))) passSoon();
 		});
+
+		return folders.sync(files.map((file) => dirname(file)));
+	};
+
+	function pass() {
+		cancelTimers();
+
+		const again = guarded(() => {
+			const watched = watchChildren();
+			tickIdleClocks(PROBE, Date.now());
+			const heldBack = deliverOrWait();
+
+			return !watched || heldBack || silenceCounts();
+		});
+
+		if (!again || stopped || !ctx) return;
+		cancelTick = clock.arm(pass, pollMs);
+	}
 
 	pi.on("session_start", (event, startCtx) => {
 		stop();
@@ -395,8 +477,8 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 			);
 		}
 
-		timer = setInterval(poll, pollMs);
-		timer.unref();
+		stopRosterWatch = onRosterChange(passSoon);
+		passSoon();
 	});
 	pi.on("session_shutdown", () => {
 		stop();
@@ -404,6 +486,7 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 	});
 	pi.on("agent_start", () => {
 		slot.stoppedByEscape = false;
+		runStartSeen = true;
 	});
 	pi.on("agent_before_settle", (event) =>
 		guarded(() => {
@@ -421,6 +504,8 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 		}),
 	);
 	pi.on("agent_settled", (event, settledCtx) => {
+		runStartSeen = false;
+
 		if (!run.current()) return;
 		guarded(() => {
 			const recorded = recordedAlertIds(settledCtx.sessionManager.getEntries());
@@ -431,5 +516,6 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 
 			if (event.aborted && !settledByInterrupt(event)) record();
 		});
+		passSoon();
 	});
 }

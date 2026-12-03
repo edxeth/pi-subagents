@@ -44,6 +44,7 @@ import { formatElapsed } from "./elapsed-format.ts";
 import { type WaitRuntime, waitForSubagentResult as waitForSubagentResultWithRuntime } from "./wait.ts";
 import { restartSubagentForTimeoutWrapUp } from "./timeout-wrap-up.ts";
 import { watchWorktreeRun } from "./worktree-run-end.ts";
+import { rosterChanged } from "./roster-change.ts";
 import { requestVerifiedRunCancel } from "../vf/run/client.ts";
 
 export {
@@ -80,6 +81,7 @@ export function resetSubagentStateForTest() {
 
 export function setRunningSubagentForTest(running: RunningSubagent) {
 	runningSubagents.set(running.id, running);
+	rosterChanged();
 }
 
 export function renderSubagentWidgetForTest() {

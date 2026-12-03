@@ -1,0 +1,214 @@
+import { appendFileSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { SubagentWidgetManager } from "../widget.ts";
+import type { RunningSubagent } from "../../types.ts";
+import { assert, createTestDir, describe, it, join, waitUntil } from "../../../test/support/index.ts";
+import { extensionContext, recordingUi } from "../../../test/support/extension-context.ts";
+import { rendererTheme } from "../../../test/support/theme.ts";
+
+const T0 = 1_800_000_000_000;
+
+function reply(text: string, totalTokens: number) {
+	return JSON.stringify({
+		type: "message",
+		message: { role: "assistant", content: [{ type: "text", text }], usage: { totalTokens } },
+	});
+}
+
+function callEntry(name: string) {
+	return JSON.stringify({
+		type: "message",
+		message: { role: "assistant", content: [{ type: "toolCall", id: "c1", name }] },
+	});
+}
+
+function child(sessionFile: string, startTime = Date.now()) {
+	const running: RunningSubagent = {
+		id: "child-redraw",
+		name: "Redraw",
+		agent: "worker",
+		task: "Watch the widget",
+		mode: "background",
+		executionState: "running",
+		deliveryState: "detached",
+		parentClosePolicy: "terminate",
+		blocking: false,
+		async: true,
+		startTime,
+		sessionFile,
+	};
+
+	return running;
+}
+
+function shown(ui: ReturnType<typeof recordingUi>) {
+	return ui.widgets.filter((entry) => entry.key === "subagent-status");
+}
+
+function lastText(ui: ReturnType<typeof recordingUi>) {
+	const content = shown(ui).at(-1)?.content;
+
+	return Array.isArray(content) ? content.join("\n") : String(content);
+}
+
+function bound(agents: RunningSubagent[]) {
+	const ui = recordingUi({ theme: rendererTheme() });
+	const widget = new SubagentWidgetManager(() => [...agents]);
+	widget.attachContext(extensionContext({ ui }));
+
+	return { ui, widget };
+}
+
+void describe("the status widget redraws only when its text changes", () => {
+	void it("redraws at the next time label change and not before, with no interval", (t) => {
+		t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: T0 });
+		const file = join(createTestDir(), "child.jsonl");
+		writeFileSync(file, `${reply("working", 10)}\n`);
+		const { ui, widget } = bound([child(file, T0 - 10_000)]);
+		widget.startRefresh();
+
+		try {
+			assert.equal(shown(ui).length, 1, "the first update draws once");
+			assert.match(lastText(ui), /1 running · 10s/);
+
+			t.mock.timers.tick(499);
+			assert.equal(shown(ui).length, 1, "nothing is drawn while every label reads the same");
+
+			t.mock.timers.tick(1);
+			assert.equal(shown(ui).length, 2, "the label change draws once");
+			assert.match(lastText(ui), /1 running · 11s/);
+
+			t.mock.timers.tick(1000);
+			assert.equal(shown(ui).length, 3);
+			assert.match(lastText(ui), /1 running · 12s/);
+		} finally {
+			widget.reset();
+		}
+
+		t.mock.timers.tick(10_000);
+		assert.equal(shown(ui).length, 3, "reset stops the label timer");
+	});
+
+	void it("skips setWidget when an update renders the same lines", (t) => {
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: T0 });
+		const file = join(createTestDir(), "child.jsonl");
+		writeFileSync(file, `${reply("working", 10)}\n`);
+		const { ui, widget } = bound([child(file, T0)]);
+
+		try {
+			widget.update();
+			widget.startRefresh();
+			widget.update();
+			assert.equal(shown(ui).length, 1);
+		} finally {
+			widget.reset();
+		}
+	});
+
+	void it("clears the widget once when the last child leaves, and then runs no timer", (t) => {
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: T0 });
+		const file = join(createTestDir(), "child.jsonl");
+		writeFileSync(file, `${reply("working", 10)}\n`);
+		const agents = [child(file, T0)];
+		const { ui, widget } = bound(agents);
+
+		agents.length = 0;
+		widget.update();
+		widget.update();
+		assert.equal(shown(ui).at(-1)?.content, undefined, "drained agents clear the widget");
+		const atDrain = shown(ui).length;
+
+		t.mock.timers.tick(10_000);
+		assert.equal(shown(ui).length, atDrain, "no draw after the drain");
+		assert.equal(atDrain, 2, "one draw, one clear");
+	});
+
+	void it("redraws when the transcript changes, through a watch on the child's session folder", async (t) => {
+		const intervals = t.mock.method(globalThis, "setInterval");
+		const file = join(createTestDir(), "child.jsonl");
+		writeFileSync(file, `${reply("working", 10)}\n`);
+		const { ui, widget } = bound([child(file)]);
+
+		try {
+			appendFileSync(file, `${callEntry("bash")}\n`);
+			await waitUntil(() => /running command…/.test(lastText(ui)), "the widget shows the new step", 5000);
+			assert.equal(intervals.mock.callCount(), 0, "no interval runs");
+		} finally {
+			widget.reset();
+		}
+	});
+
+	void it("follows a session folder made after the launch", async () => {
+		const dir = join(createTestDir(), "later");
+		const file = join(dir, "child.jsonl");
+		const { ui, widget } = bound([child(file)]);
+
+		try {
+			assert.match(lastText(ui), /starting…/);
+			mkdirSync(dir);
+			writeFileSync(file, `${callEntry("read")}\n`);
+			await waitUntil(() => /reading…/.test(lastText(ui)), "the widget shows the first step", 5000);
+		} finally {
+			widget.reset();
+		}
+	});
+});
+
+function reader(file: string) {
+	const running = child(file);
+	const widget = new SubagentWidgetManager(() => [running]);
+
+	return { running, refresh: () => widget.refreshRunningSubagentStateForTest(running) };
+}
+
+void describe("the status widget reads only what a transcript appended", () => {
+	void it("never re-reads bytes it already folded", () => {
+		const file = join(createTestDir(), "child.jsonl");
+		writeFileSync(file, `${reply("first", 11)}\n`);
+		const { running, refresh } = reader(file);
+		refresh();
+		assert.equal(running.totalTokens, 11);
+
+		writeFileSync(file, `${reply("first", 99)}\n${reply("second", 5)}\n`);
+		refresh();
+		assert.equal(running.totalTokens, 16, "only the appended reply is read; a whole-file read would count 99 + 5");
+		assert.equal(running.messageCount, 2);
+		assert.equal(running.lastAssistantText, "second");
+	});
+
+	void it("counts a line once its newline is written", () => {
+		const file = join(createTestDir(), "child.jsonl");
+		writeFileSync(file, `${reply("first", 11)}\n`);
+		const { running, refresh } = reader(file);
+		refresh();
+
+		const torn = reply("second", 5);
+		appendFileSync(file, torn.slice(0, 20));
+		refresh();
+		assert.equal(running.messageCount, 1, "a torn line waits");
+
+		appendFileSync(file, `${torn.slice(20)}\n`);
+		refresh();
+		assert.equal(running.messageCount, 2);
+		assert.equal(running.totalTokens, 16);
+	});
+
+	void it("starts over when the transcript shrinks or is replaced", () => {
+		const dir = createTestDir();
+		const file = join(dir, "child.jsonl");
+		writeFileSync(file, `${reply("first", 11)}\n${reply("second", 5)}\n`);
+		const { running, refresh } = reader(file);
+		refresh();
+		assert.equal(running.totalTokens, 16);
+
+		writeFileSync(file, `${reply("only", 7)}\n`);
+		refresh();
+		assert.equal(running.totalTokens, 7, "a shorter file is read from its start");
+
+		const replacement = join(dir, "replacement.jsonl");
+		writeFileSync(replacement, `${reply("new", 3)}\n${reply("newer", 4)}\n`);
+		renameSync(replacement, file);
+		refresh();
+		assert.equal(running.totalTokens, 7, "a replaced file is read from its start");
+		assert.equal(running.lastAssistantText, "newer");
+	});
+});

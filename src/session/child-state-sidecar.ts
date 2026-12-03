@@ -143,7 +143,7 @@ export type ChildStateRead =
 	| { kind: "unreadable"; reason: string }
 	| { kind: "ok"; raw: string; state: ChildStateSnapshot };
 
-function getChildStateSidecarPath(sessionFile: string) {
+export function getChildStateSidecarPath(sessionFile: string) {
 	return `${sessionFile}.state`;
 }
 

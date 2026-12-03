@@ -14,7 +14,11 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { ATTENTION_ALERT_MESSAGE_TYPE, installAttentionAlerts } from "../../src/runtime/attention-alerts.ts";
+import {
+	ATTENTION_ALERT_MESSAGE_TYPE,
+	installAttentionAlerts,
+	type PassClock,
+} from "../../src/runtime/attention-alerts.ts";
 import { resumeParentDelivery, suspendParentDelivery } from "../../src/runtime/parent-delivery.ts";
 import { trackDeliveryState } from "../../src/runtime/receiver-delivery-state.ts";
 import { remainingAttentionAlerts, startObservationTask } from "../../src/runtime/observation-ledger.ts";
@@ -31,16 +35,34 @@ const POLLS_MS = 80;
 
 const POLL_ROUNDS = POLLS_MS / POLL_MS;
 
-function controlPolls(t: TestContext) {
-	t.mock.timers.enable({ apis: ["setInterval"] });
+function controlPolls() {
+	let now = 0;
+	const armed = new Set<{ at: number; callback: () => void }>();
 
-	return async (rounds = POLL_ROUNDS) => {
+	const clock: PassClock = {
+		arm(callback, ms) {
+			const timer = { at: now + ms, callback };
+			armed.add(timer);
+
+			return () => armed.delete(timer);
+		},
+	};
+
+	const polls = async (rounds = POLL_ROUNDS) => {
 		for (let round = 0; round < rounds; round += 1) {
-			t.mock.timers.tick(POLL_MS);
+			now += POLL_MS;
+
+			for (const timer of armed) {
+				if (timer.at > now || !armed.delete(timer)) continue;
+				timer.callback();
+			}
+
 			// oxlint-disable-next-line no-await-in-loop -- each poll lets the run react before the next one
 			await new Promise((resolve) => setImmediate(resolve));
 		}
 	};
+
+	return { clock, polls };
 }
 
 const NO_USAGE: Usage = {
@@ -75,7 +97,7 @@ interface ParentOptions {
 async function parentSession(t: TestContext, options: ParentOptions = { mode: "tui", holdIn: "tool" }) {
 	const endpoint = await offlineEndpoint(t, "the offline attention-alert session");
 	const offlineModel = { ...MODEL, baseUrl: endpoint.baseUrl };
-	const polls = controlPolls(t);
+	const { clock, polls } = controlPolls();
 	const dir = await mkdtemp(join(tmpdir(), "pi-attention-alert-test-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 
@@ -124,7 +146,7 @@ async function parentSession(t: TestContext, options: ParentOptions = { mode: "t
 				pi.on("session_shutdown", (event) => {
 					if (event.reason === "reload") suspendParentDelivery(pi);
 				});
-				installAttentionAlerts(pi, POLL_MS);
+				installAttentionAlerts(pi, POLL_MS, clock);
 				pi.registerTool({
 					name: "hold",
 					label: "Hold",

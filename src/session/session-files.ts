@@ -421,17 +421,17 @@ export function isResumeMode(value: unknown): value is ResumeMode {
 	return value === "interactive" || value === "background";
 }
 
+export function isSubagentLaunchMarker(entry: JsonValue | SessionEntryLike | undefined) {
+	return (
+		Value.Check(ENTRY_MARKER_SCHEMA, entry) &&
+		entry.type === "custom" &&
+		entry.customType === SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE
+	);
+}
+
 export function getSubagentActivityStartIndex(entries: ReadonlyArray<JsonValue | SessionEntryLike>) {
 	for (let i = entries.length - 1; i >= 0; i--) {
-		const entry = entries[i];
-
-		if (
-			Value.Check(ENTRY_MARKER_SCHEMA, entry) &&
-			entry.type === "custom" &&
-			entry.customType === SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE
-		) {
-			return i + 1;
-		}
+		if (isSubagentLaunchMarker(entries[i])) return i + 1;
 	}
 
 	return 0;
