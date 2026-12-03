@@ -85,7 +85,7 @@ void describe("herdr-core child placement", () => {
 	void it("auto shares the parent's tab while the halved pane keeps 50 columns, then opens a tab of its own", async () => {
 		const { logFile, appLog } = useFakes(shownCaller(216, 44));
 
-		for (const name of ["one", "two", "[worker] Three"]) {
+		for (const name of ["one", "two", "(worker) Three"]) {
 			// oxlint-disable-next-line no-await-in-loop -- each placement depends on the children placed before it.
 			await createSurface(name);
 		}
@@ -94,7 +94,7 @@ void describe("herdr-core child placement", () => {
 		assert.deepEqual(tabs.slice(0, 2), ["spa1/tb1", "spa1/tb1"]);
 		assert.match(tabs[2], OWN_TAB);
 		const ownTab = tabs[2].slice("spa1/".length);
-		assert.equal(await waitForLine(appLog, /^do tab\.rename/), `do tab.rename --id ${ownTab} --name [worker] Three`);
+		assert.equal(await waitForLine(appLog, /^do tab\.rename/), `do tab.rename --id ${ownTab} --name (worker) Three`);
 	});
 
 	void it("auto opens the first child in a tab of its own when halving the parent's pane leaves under 50 columns", async () => {
@@ -284,7 +284,7 @@ void describe("herdr-core child placement", () => {
 	void it("names each child terminal after the child, within hc's 32 name characters", async () => {
 		const { logFile } = useFakes(shownCaller(216, 44));
 
-		await createSurface("[reviewer] Auth implementation review of the login flow");
+		await createSurface("(reviewer) Auth implementation review of the login flow");
 		await createSurface("***");
 
 		const names = herdrCoreCalls(logFile)

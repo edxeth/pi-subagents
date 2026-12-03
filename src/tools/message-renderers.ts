@@ -1,3 +1,4 @@
+import { agentTag } from "../agents/agent-tag.ts";
 import {
 	type AgentToolResult,
 	type ExtensionAPI,
@@ -256,7 +257,7 @@ function formatSubagentCompletionHeader(
 	const exitCode = details?.exitCode ?? 0;
 	const elapsed = details?.elapsed != null ? formatElapsed(details.elapsed) : "?";
 	const agent = details?.agent ?? fallbackAgent;
-	const agentTag = agent ? theme.fg("dim", ` (${agent})`) : "";
+	const agentLabel = agent ? theme.fg("dim", ` ${agentTag(agent)}`) : "";
 	const failed = !!errorMessage || exitCode !== 0;
 
 	const status =
@@ -270,7 +271,7 @@ function formatSubagentCompletionHeader(
 
 	const icon = failed ? theme.fg("error", "✗") : theme.fg("success", "✓");
 
-	return `${icon} ${theme.fg("toolTitle", theme.bold(name))}${agentTag} ${theme.fg("dim", "—")} ${status} ${theme.fg("dim", `(${elapsed})`)}`;
+	return `${icon} ${theme.fg("toolTitle", theme.bold(name))}${agentLabel} ${theme.fg("dim", "—")} ${status} ${theme.fg("dim", `(${elapsed})`)}`;
 }
 
 export function formatSubagentCompletionLines(
@@ -371,10 +372,10 @@ function renderIdleAlert(
 	return createSubagentMessageBox(
 		options,
 		() => {
-			const agentTag = details.agent ? theme.fg("dim", ` (${untrustedText(details.agent)})`) : "";
+			const agentLabel = details.agent ? theme.fg("dim", ` ${agentTag(untrustedText(details.agent))}`) : "";
 			const silence = formatElapsedDefault(details.silenceMs / 1000);
 			const name = theme.fg("toolTitle", theme.bold(untrustedText(details.name)));
-			const header = `${theme.fg("warning", "!")} ${name}${agentTag} ${theme.fg("dim", "—")} no activity ${silence}`;
+			const header = `${theme.fg("warning", "!")} ${name}${agentLabel} ${theme.fg("dim", "—")} no activity ${silence}`;
 			const call = idleAlertCall(details.args);
 
 			const code = call.language ? (highlight(call.line, call.language)[0] ?? call.line) : theme.fg("muted", call.line);
@@ -453,9 +454,9 @@ export function registerSubagentMessageRenderers(
 		return createSubagentMessageBox(
 			options,
 			() => {
-				const agentTag = details.from.agent ? theme.fg("dim", ` (${details.from.agent})`) : "";
+				const agentLabel = details.from.agent ? theme.fg("dim", ` ${agentTag(details.from.agent)}`) : "";
 				const title = `${messageNoun(details.kind, details.replyTo)} received from`;
-				const header = `${RECEIVED_MESSAGE_ICON} ${theme.fg("toolTitle", theme.bold(title))} ${theme.fg("accent", theme.bold(details.from.name))}${agentTag}`;
+				const header = `${RECEIVED_MESSAGE_ICON} ${theme.fg("toolTitle", theme.bold(title))} ${theme.fg("accent", theme.bold(details.from.name))}${agentLabel}`;
 				const content = getContentText(message.content);
 				const { letterId, relation, from, replyTo } = details;
 
@@ -478,8 +479,8 @@ export function registerSubagentMessageRenderers(
 			() => {
 				const name = details.name ?? "subagent";
 				const elapsed = details.elapsed != null ? formatElapsed(details.elapsed) : "?";
-				const agentTag = details.agent ? theme.fg("dim", ` (${details.agent})`) : "";
-				const header = `${theme.fg("accent", "?")} ${theme.fg("toolTitle", theme.bold(name))}${agentTag} ${theme.fg("dim", "—")} needs help ${theme.fg("dim", `(${elapsed})`)}`;
+				const agentLabel = details.agent ? theme.fg("dim", ` ${agentTag(details.agent)}`) : "";
+				const header = `${theme.fg("accent", "?")} ${theme.fg("toolTitle", theme.bold(name))}${agentLabel} ${theme.fg("dim", "—")} needs help ${theme.fg("dim", `(${elapsed})`)}`;
 				const rawMessage = details.message ?? getContentText(message.content);
 				const body = stripSessionRef(rawMessage);
 				const contentLines = [header];
@@ -506,9 +507,9 @@ export function registerSubagentMessageRenderers(
 		return createSubagentMessageBox(
 			options,
 			() => {
-				const agentTag = details.agent ? theme.fg("dim", ` (${details.agent})`) : "";
+				const agentLabel = details.agent ? theme.fg("dim", ` ${agentTag(details.agent)}`) : "";
 				const sign = `${details.reason === "same-failure" ? "failing" : "repeated"} ${details.count}x: ${details.tool}`;
-				const header = `${theme.fg("warning", "!")} ${theme.fg("toolTitle", theme.bold(details.name))}${agentTag} ${theme.fg("dim", "—")} needs attention: ${sign}`;
+				const header = `${theme.fg("warning", "!")} ${theme.fg("toolTitle", theme.bold(details.name))}${agentLabel} ${theme.fg("dim", "—")} needs attention: ${sign}`;
 				const contentLines = [header];
 
 				appendExpandableLines(contentLines, getContentText(message.content), options, theme, 1);

@@ -1,3 +1,4 @@
+import { agentTag } from "../agents/agent-tag.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { messageFamily } from "../runtime/message-family.ts";
 import { installMessageReceiver } from "../runtime/message-receiver.ts";
@@ -117,7 +118,7 @@ export function installChildMessaging(
 	const ledger = createSendLedger(() => directory, self.id);
 
 	registerSubagentMessageTool(pi, {
-		self: `${name} (${agent})`,
+		self: `${name} ${agentTag(agent)}`,
 		sender: { name, agent },
 		ownInbox: () => ownInbox,
 		messageTo,

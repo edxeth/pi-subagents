@@ -594,18 +594,18 @@ void describe("agent launch configuration", () => {
 		assert.deepEqual(
 			getPreparedSessionLaunchArgsForTest({
 				subagentSessionFile: "child.jsonl",
-				sessionTitle: "[reviewer] Code review",
+				sessionTitle: "(reviewer) Code review",
 				agentDefs: {},
 			}),
-			["--session", "child.jsonl", "--name", "[reviewer] Code review"],
+			["--session", "child.jsonl", "--name", "(reviewer) Code review"],
 		);
 		assert.deepEqual(
 			getPreparedSessionLaunchArgsForTest({
 				subagentSessionFile: "child.jsonl",
-				sessionTitle: "[reviewer] Disposable review",
+				sessionTitle: "(reviewer) Disposable review",
 				agentDefs: { noSession: true },
 			}),
-			["--session", "child.jsonl", "--no-session", "--name", "[reviewer] Disposable review"],
+			["--session", "child.jsonl", "--no-session", "--name", "(reviewer) Disposable review"],
 		);
 	});
 

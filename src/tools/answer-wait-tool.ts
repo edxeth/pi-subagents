@@ -1,3 +1,4 @@
+import { agentTag } from "../agents/agent-tag.ts";
 import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { IncomingMessageDetails } from "../runtime/claimed-letter-recovery.ts";
 import { armDeadline } from "../runtime/deadline-timer.ts";
@@ -67,7 +68,7 @@ function waitForAnswer(
 
 function senderName(letter: WakeLetter) {
 	if (letter.relation === "parent") return "your parent";
-	const who = letter.from.agent ? `${letter.from.name} (${letter.from.agent})` : letter.from.name;
+	const who = letter.from.agent ? `${letter.from.name} ${agentTag(letter.from.agent)}` : letter.from.name;
 
 	return letter.relation === "child" ? `your child ${who}` : who;
 }

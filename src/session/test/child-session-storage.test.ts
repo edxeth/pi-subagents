@@ -23,7 +23,7 @@ function launchMetadata(cwd: string) {
 		timestamp: "2026-06-01T00:00:00.000Z",
 		name: "child-audit",
 		title: "Child audit",
-		sessionTitle: "[scout] Child audit",
+		sessionTitle: "(scout) Child audit",
 		agent: "scout",
 		mode: "background",
 		sessionMode: "fork",

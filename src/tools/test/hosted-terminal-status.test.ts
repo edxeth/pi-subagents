@@ -11,7 +11,7 @@ import {
 	sessionStartEvent,
 } from "../../../test/tools/extension-events.ts";
 
-const SESSION_NAME = "[worker] Background task";
+const SESSION_NAME = "(worker) Background task";
 
 function status(state: string, message?: string) {
 	const msg = message === undefined ? "" : `:msg=${Buffer.from(message, "utf8").toString("base64")}`;

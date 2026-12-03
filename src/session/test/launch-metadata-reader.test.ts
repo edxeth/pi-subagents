@@ -33,7 +33,7 @@ function fullMetadata(cwd: string) {
 		timestamp: "2026-06-01T00:00:00.000Z",
 		name: "full",
 		title: "Full title",
-		sessionTitle: "[scout] Full title",
+		sessionTitle: "(scout) Full title",
 		agent: "scout",
 		mode: "interactive",
 		sessionMode: "lineage-only",

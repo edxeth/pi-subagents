@@ -1,3 +1,4 @@
+import { agentTag } from "../../agents/agent-tag.ts";
 import { fitWithTail } from "../../runtime/cell-fit.ts";
 import { fitLine, renderHighlightedLine, renderScrollbar, wrapPlainText } from "./render-helpers.ts";
 import type { OverlayItem, OverlayState, TabId, Theme } from "./render-types.ts";
@@ -72,7 +73,7 @@ function renderEmptyState(tab: TabId, theme: Theme, width: number) {
 function renderItem(item: OverlayItem, isSelected: boolean, tab: TabId, theme: Theme, width: number) {
 	const pointer = isSelected ? theme.fg("accent", "▸") : " ";
 	const icon = theme.fg(item.iconColor, item.icon);
-	const badge = item.agent ? theme.fg("muted", ` [${item.agent}]`) : "";
+	const badge = item.agent ? theme.fg("muted", ` ${agentTag(item.agent)}`) : "";
 	const model = item.modelRef ? theme.fg("dim", ` · ${item.modelRef}`) : "";
 	const status = item.status ? ` ${theme.fg(item.statusColor ?? "dim", item.status)}` : "";
 	const rows = [`${pointer} ${icon} ${theme.bold(item.name)}${badge}${model}${status}`];

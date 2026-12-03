@@ -1,3 +1,4 @@
+import { agentTag } from "../agents/agent-tag.ts";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
 import {
@@ -141,7 +142,7 @@ export default function (pi: ExtensionAPI, runtime: SubagentDoneRuntime = {}) {
 				render: () => {
 					const avail = Math.max(1, tui.terminal.columns - 1);
 
-					const visibleLabel = subagentAgent ? `${subagentName} (${subagentAgent})` : subagentName;
+					const visibleLabel = subagentAgent ? `${subagentName} ${agentTag(subagentAgent)}` : subagentName;
 					const visiblePrefix = "▸ Agent ";
 
 					let displayLabel = visibleLabel;

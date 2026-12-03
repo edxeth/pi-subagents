@@ -127,7 +127,7 @@ void describe("background children in herdr-core terminals", () => {
 
 		try {
 			const outcome = startHostedBackgroundChild({
-				name: "[worker] Background task",
+				name: "(worker) Background task",
 				invocation,
 				cwd: dir,
 				envOverrides: { PI_SUBAGENT_NAME: "worker" },

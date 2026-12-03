@@ -1,3 +1,4 @@
+import { agentTag } from "../agents/agent-tag.ts";
 import {
 	type AgentToolResult,
 	getLanguageFromPath,
@@ -121,7 +122,7 @@ function renderRoster(display: Extract<StatusDisplay, { kind: "roster" }>, paint
 	if (display.rows.length === 0) return [...notes, theme.fg("muted", `No ${display.label}.`)];
 
 	const row = (member: DisplayRosterRow) => {
-		const agent = member.agent ? theme.fg("dim", ` (${member.agent})`) : "";
+		const agent = member.agent ? theme.fg("dim", ` ${agentTag(member.agent)}`) : "";
 		const path = member.path ? theme.fg("dim", ` ${member.path}`) : "";
 
 		return `${icon(member.state, theme)} ${theme.fg("accent", member.name)}${agent}${path}  ${theme.fg("dim", member.text)}`;

@@ -1,3 +1,4 @@
+import { agentTag } from "./agent-tag.ts";
 import type { SessionContentBlock, SessionEntryLike, SubagentParamsInput } from "../types.ts";
 
 function areSubagentSessionTitlesDisabled() {
@@ -118,7 +119,7 @@ export function buildSubagentSessionTitle(params: SubagentTitleParams) {
 	if (!agentType) return undefined;
 	const description = getSubagentDisplayTitle(params);
 
-	return description ? `[${agentType}] ${description}` : `[${agentType}]`;
+	return description ? `${agentTag(agentType)} ${description}` : agentTag(agentType);
 }
 
 function terminalAssistantTexts(message: { content?: SessionContentBlock[] }) {

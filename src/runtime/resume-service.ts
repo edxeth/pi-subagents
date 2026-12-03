@@ -1,3 +1,4 @@
+import { agentTag } from "../agents/agent-tag.ts";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -189,7 +190,7 @@ function assertResumeSessionNotRunning(runtime: ResumeServiceRuntime, sessionFil
 	for (const existing of runtime.runningSubagents.values()) {
 		if (existing.sessionFile && resolve(existing.sessionFile) === normalizedFile) {
 			throw new Error(
-				`Session "${existing.name}" (${existing.agent ?? "subagent"}) is already running with id ${existing.id}. ` +
+				`Session "${existing.name}" ${agentTag(existing.agent ?? "subagent")} is already running with id ${existing.id}. ` +
 					"Use subagent_kill first or wait for it to complete.",
 			);
 		}

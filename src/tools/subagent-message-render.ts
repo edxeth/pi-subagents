@@ -1,3 +1,4 @@
+import { agentTag } from "../agents/agent-tag.ts";
 import type { AgentToolResult, ExtensionAPI, Theme, ToolRenderers } from "@earendil-works/pi-coding-agent";
 import { type Component, Text } from "@earendil-works/pi-tui";
 import { type Static, Type } from "typebox";
@@ -79,7 +80,7 @@ function rowState(context: RenderContext) {
 
 function recipientText(args: MessageCallArgs, theme: Theme, recipient: ResolvedRecipient | undefined) {
 	const name = recipient?.name ?? (isText(args.to) ? args.to : "?");
-	const badge = recipient?.agent ? theme.fg("muted", ` [${recipient.agent}]`) : "";
+	const badge = recipient?.agent ? theme.fg("muted", ` ${agentTag(recipient.agent)}`) : "";
 
 	return `${theme.fg("accent", theme.bold(name))}${badge}`;
 }

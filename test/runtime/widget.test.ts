@@ -221,14 +221,14 @@ void describe("widget manager direct module tests", () => {
 		const lines = widget.renderForTest(120).join("\n");
 
 		assert.match(lines, /^● Agents · 1 running · 1m 5s$/m);
-		assert.match(lines, /^└─ ▸ Research \[researcher\]/m);
-		assert.doesNotMatch(lines, /└─ [-\\|/] Research \[researcher\]/);
+		assert.match(lines, /^└─ ▸ Research \(researcher\)/m);
+		assert.doesNotMatch(lines, /└─ [-\\|/] Research \(researcher\)/);
 		assert.match(lines, /1 tool use/);
 		assert.doesNotMatch(lines, /3 messages/);
 		assert.match(lines, /Auth session review · zai-messages\/glm-5\.1:high/);
 		assert.doesNotMatch(lines, /return a concise report/);
 		assert.match(lines, /reading auth module/);
-		assert.doesNotMatch(lines, /\[detached\]/);
+		assert.doesNotMatch(lines, /\(detached\)/);
 	});
 
 	void it("renders widget lines without exceeding the terminal width", () => {
@@ -393,7 +393,7 @@ void describe("verified fan-out widget rows", () => {
 		const attempt1 = raw.find((line) => line.includes("attempt 1"));
 		const attempt2 = raw.find((line) => line.includes("attempt 2"));
 
-		assert.match(lines, /vf-demo \[vf-worker\] · 2 attempts · running/);
+		assert.match(lines, /vf-demo \(vf-worker\) · 2 attempts · running/);
 		assert.match(lines, /attempt 1 · done/);
 		assert.match(lines, /attempt 2 ·/);
 		assert.match(lines, /7\.4K\/372K ctx/);
@@ -494,7 +494,7 @@ void describe("verified fan-out widget rows", () => {
 		const widget = new SubagentWidgetManager(() => [ordinary, verifiedAgent(runDir)]);
 		const lines = widget.renderForTest().map(stripAnsi).join("\n");
 
-		assert.match(lines, /Child 9 \[scout\]/);
+		assert.match(lines, /Child 9 \(scout\)/);
 		assert.match(lines, /2 attempts · running/);
 		assert.match(lines, /attempt 2 ·/);
 	});
@@ -516,11 +516,11 @@ void describe("verified fan-out widget rows", () => {
 		const lines = widget.renderForTest().map(stripAnsi);
 
 		assert.match(lines.join("\n"), /● Agents · 3 running/);
-		assert.match(lines.join("\n"), /Child 1 \[scout\]/);
+		assert.match(lines.join("\n"), /Child 1 \(scout\)/);
 		assert.match(lines.join("\n"), /3 attempts · verifying/);
 		assert.match(lines.join("\n"), /attempt 1 · done · 9\.1K\/372K ctx/);
 		assert.match(lines.join("\n"), /verifier · ranking 3 traces…/);
-		assert.doesNotMatch(lines.join("\n"), /Child 2 \[scout\]/);
+		assert.doesNotMatch(lines.join("\n"), /Child 2 \(scout\)/);
 		assert.equal(
 			lines.filter((line) => line.includes("Alt+S")).length,
 			1,
@@ -713,7 +713,7 @@ void describe("widget hardening pins", () => {
 		assert.doesNotMatch(renderOne(snapshotted), /ctx \(12\.0%\)/);
 
 		const bareLines = renderOne(bare);
-		assert.match(bareLines, /\[scout\]$/m);
+		assert.match(bareLines, /\(scout\)$/m);
 		assert.doesNotMatch(bareLines, /tool use/);
 		assert.doesNotMatch(bareLines, /tokens/);
 
@@ -884,7 +884,7 @@ void describe("widget hardening pins", () => {
 		const lines = new SubagentWidgetManager(() => [verifiedAgent(emptyDir)]).renderForTest().map(stripAnsi).join("\n");
 
 		assert.doesNotMatch(lines, /attempts ·/, "no group header without a readable manifest");
-		assert.match(lines, /└─ ▸ vf-demo \[vf-worker\]/, "the agent renders as ordinary");
+		assert.match(lines, /└─ ▸ vf-demo \(vf-worker\)/, "the agent renders as ordinary");
 	});
 
 	void it("skips the title row when no title text is available", () => {
@@ -894,7 +894,7 @@ void describe("widget hardening pins", () => {
 		const lines = renderOne(blank).split("\n");
 
 		assert.equal(lines.length, 3, "widget header, agent header and activity only — no empty title row");
-		assert.match(lines[1], /\[scout\]$/);
+		assert.match(lines[1], /\(scout\)$/);
 	});
 
 	void it("renders candidate tool-use counts only when present", () => {

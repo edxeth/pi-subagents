@@ -156,7 +156,7 @@ void describe("subagent_message as the parent's TUI shows it", () => {
 			context(args, false, false, row),
 		);
 
-		assert.match(shown(header), /Request sent to ai-chat-qa \[validator\]$/m);
+		assert.match(shown(header), /Request sent to ai-chat-qa \(validator\)$/m);
 		assert.doesNotMatch(shown(header), /abcb4501/);
 	});
 

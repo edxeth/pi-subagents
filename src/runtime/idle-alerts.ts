@@ -1,3 +1,4 @@
+import { agentTag } from "../agents/agent-tag.ts";
 import type { ChildRunningTool, ChildStateSnapshot } from "../session/child-state-sidecar.ts";
 import { isJsonObject, parseJson, readJsonString } from "../session/session-json.ts";
 import { BACKGROUND_COMMAND_TOOL_NAME, PI_SUBAGENTS_TOOL_NAMES } from "../tools/tool-names.ts";
@@ -224,7 +225,7 @@ function actionLines(facts: IdleAlertFacts) {
 
 export function idleAlertText(facts: IdleAlertFacts) {
 	const { child, call } = facts;
-	const agent = child.agent ? ` (${child.agent})` : "";
+	const agent = child.agent ? ` ${agentTag(child.agent)}` : "";
 
 	const declared =
 		call.declaredLimitMs === undefined ? "" : `; the call set its own limit of ${formatLimit(call.declaredLimitMs)}`;

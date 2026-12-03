@@ -524,9 +524,9 @@ void describe("fork session launch behavior", () => {
 			deliveryState: "awaited" as const,
 		});
 		const widget = renderSubagentWidgetForTest().join("\n");
-		assert.match(widget, /Detached child \[scout\]/);
-		assert.match(widget, /Awaited child \[researcher\]/);
-		assert.doesNotMatch(widget, /\[detached\]|\[awaited\]/);
+		assert.match(widget, /Detached child \(scout\)/);
+		assert.match(widget, /Awaited child \(researcher\)/);
+		assert.doesNotMatch(widget, /\(detached\)|\(awaited\)/);
 	});
 
 	void it("waits for one running subagent and suppresses steer delivery", async () => {

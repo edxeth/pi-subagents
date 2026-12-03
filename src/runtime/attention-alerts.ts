@@ -1,3 +1,4 @@
+import { agentTag } from "../agents/agent-tag.ts";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import type {
@@ -117,7 +118,7 @@ function cap(text: string, chars: number) {
 }
 
 function alertText(child: RunningSubagent, state: ChildStateSnapshot, details: StreakAlertDetails) {
-	const agent = child.agent ? ` (${child.agent})` : "";
+	const agent = child.agent ? ` ${agentTag(child.agent)}` : "";
 	const call = `${details.tool} ${details.args}`;
 	const error = state.lastError?.source === details.tool ? state.lastError.message : undefined;
 

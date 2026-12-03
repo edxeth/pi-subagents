@@ -1,3 +1,4 @@
+import { agentTag } from "../agents/agent-tag.ts";
 import type {
 	ChildInterrupt,
 	ChildRunState,
@@ -54,7 +55,7 @@ function cap(text: string, chars: number) {
 }
 
 function identity(child: ObservedChild) {
-	const agent = child.agent ? ` (${cap(child.agent, NAME_CHARS)})` : "";
+	const agent = child.agent ? ` ${agentTag(cap(child.agent, NAME_CHARS))}` : "";
 	const path = child.place?.path ? ` · ${child.place.path}` : "";
 
 	return `${cap(child.name, NAME_CHARS)} [${child.id}]${agent}${path}`;

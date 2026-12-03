@@ -1,3 +1,4 @@
+import { agentTag } from "../agents/agent-tag.ts";
 import type { ExtensionAPI, KeybindingHints, ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { type Component, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
@@ -401,7 +402,7 @@ export function registerSubagentCoreTools(
 
 					children.forEach((child, index) => {
 						if (index > 0) lines.push("");
-						const agent = child.agent ? theme.fg("dim", ` (${child.agent})`) : "";
+						const agent = child.agent ? theme.fg("dim", ` ${agentTag(child.agent)}`) : "";
 						lines.push(`${theme.fg("accent", theme.bold(child.name ?? "subagent"))}${agent}`);
 						const taskPreview = formatTaskPreview(child.task, context, theme).replace(/^\n/, "");
 
@@ -412,7 +413,7 @@ export function registerSubagentCoreTools(
 					return text;
 				}
 
-				const agent = args.agent ? theme.fg("dim", ` (${args.agent})`) : "";
+				const agent = args.agent ? theme.fg("dim", ` ${agentTag(args.agent)}`) : "";
 				text.setText(
 					"▸ " +
 						theme.fg("toolTitle", theme.bold("Spawn")) +

@@ -1,3 +1,4 @@
+import { agentTag } from "../agents/agent-tag.ts";
 import type { RunningSubagent, WidgetThemeLike } from "../types.ts";
 
 const TOOL_DISPLAY = new Map([
@@ -66,8 +67,8 @@ export function renderAgentBadge(theme: WidgetThemeLike, agent: RunningSubagent)
 	const label = agent.agent ?? "subagent";
 
 	if (agent.deliveryState === "detached") {
-		return theme.fg("muted", `[${label}]`);
+		return theme.fg("muted", agentTag(label));
 	}
 
-	return theme.fg("accent", `[${label}]`);
+	return theme.fg("accent", agentTag(label));
 }

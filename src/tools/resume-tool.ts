@@ -1,3 +1,4 @@
+import { agentTag } from "../agents/agent-tag.ts";
 import type { AgentToolResult, ExtensionAPI, Theme, ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
@@ -88,7 +89,7 @@ function resumeCallIdentity(args: ResumeCallArgs) {
 
 function renderResumeCall(args: ResumeCallArgs, theme: Theme, context: ResumeRenderContext) {
 	const { name, agent } = resumeCallIdentity(args);
-	const agentBadge = agent ? theme.fg("dim", ` (${agent})`) : "";
+	const agentBadge = agent ? theme.fg("dim", ` ${agentTag(agent)}`) : "";
 	const text = context.lastComponent instanceof Text ? context.lastComponent : new Text("", 0, 0);
 	text.setText(
 		"▸ " +
