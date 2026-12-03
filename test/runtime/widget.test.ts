@@ -221,7 +221,7 @@ void describe("widget manager direct module tests", () => {
 		const lines = widget.renderForTest(120).join("\n");
 
 		assert.match(lines, /^● Agents · 1 running · 1m 5s$/m);
-		assert.match(lines, /^└─ ● Research \[researcher\]/m);
+		assert.match(lines, /^└─ ▸ Research \[researcher\]/m);
 		assert.doesNotMatch(lines, /└─ [-\\|/] Research \[researcher\]/);
 		assert.match(lines, /1 tool use/);
 		assert.doesNotMatch(lines, /3 messages/);
@@ -884,7 +884,7 @@ void describe("widget hardening pins", () => {
 		const lines = new SubagentWidgetManager(() => [verifiedAgent(emptyDir)]).renderForTest().map(stripAnsi).join("\n");
 
 		assert.doesNotMatch(lines, /attempts ·/, "no group header without a readable manifest");
-		assert.match(lines, /└─ ● vf-demo \[vf-worker\]/, "the agent renders as ordinary");
+		assert.match(lines, /└─ ▸ vf-demo \[vf-worker\]/, "the agent renders as ordinary");
 	});
 
 	void it("skips the title row when no title text is available", () => {

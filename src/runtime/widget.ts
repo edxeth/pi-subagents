@@ -39,7 +39,7 @@ interface TranscriptRead {
 }
 
 // WARNING: keep this mark still; an animated one makes Pi redraw the parent's whole screen several times a second.
-const WORKING_MARK = "●";
+const WORKING_MARK = "▸";
 
 const MAX_WIDGET_LINES = 10;
 
