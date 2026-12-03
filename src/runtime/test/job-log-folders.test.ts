@@ -31,7 +31,7 @@ import {
 import { type Birth, CREATOR_HOLDER, holderPathFor, type JobLogHolder } from "../job-log-holders.ts";
 import { childJobLogPlace } from "../job-log-place.ts";
 import { closeJobLog, openJobLog } from "../job-log-file.ts";
-import { openFileReason, readOpenFiles, scanLsofOpenFiles } from "../job-log-open-files.ts";
+import { type OpenFiles, openFileReason, readOpenFiles, scanLsofOpenFiles } from "../job-log-open-files.ts";
 import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../../../test/support/index.ts";
 
 const WAIT_MS = 5000;
@@ -374,6 +374,10 @@ void describe("the sweep of job log folders at a session's start", () => {
 	});
 });
 
+function filesWith(startedAt: number | undefined) {
+	return { open: new Map(), byInodeOnly: false, unreadable: [{ pid: 4242, startedAt }] } satisfies OpenFiles;
+}
+
 void describe("job log removal proves no process still has a log open (round 3 F10)", () => {
 	void it("keeps the folder whose log a process that left the job's process group still writes", async (t) => {
 		privateRoot();
@@ -431,6 +435,22 @@ void describe("job log removal proves no process still has a log open (round 3 F
 		} finally {
 			closeSync(fd);
 		}
+	});
+
+	void it("lets an unreadable process keep a log only when it started after the log was born", () => {
+		const log = join(privateRoot(), "j-0001.log");
+
+		writeFileSync(log, "out\n");
+		const stats = statSync(log);
+
+		assert.ok(stats.birthtimeMs > 0, "the test folder's file system records birth times");
+		assert.match(
+			openFileReason(filesWith(stats.birthtimeMs + 60_000), log, stats) ?? "",
+			/the open files of the process 4242 of this user cannot be read/,
+		);
+		assert.match(openFileReason(filesWith(undefined), log, stats) ?? "", /process 4242/);
+		assert.match(openFileReason(filesWith(stats.birthtimeMs - 1000), log, stats) ?? "", /process 4242/);
+		assert.equal(openFileReason(filesWith(stats.birthtimeMs - 60_000), log, stats), undefined);
 	});
 
 	void it("reads lsof's list (macOS's branch) only when it names this process's own handle, else cannot tell", () => {
