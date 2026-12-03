@@ -16,7 +16,7 @@ import {
 import type { RunningSubagent } from "../types.ts";
 import { isPidAlive } from "./pid-liveness.ts";
 import { attentionStreak } from "./child-attention.ts";
-import { continueHeldRun, durableTurnHolding } from "./durable-turn.ts";
+import { continueHeldRun, durableTurnHolding, onDurableHoldStart } from "./durable-turn.ts";
 import { currentChildState, type ProcessProbe } from "./child-state-health.ts";
 import { type FolderWatch, watchFolders } from "./folder-watch.ts";
 import {
@@ -321,6 +321,7 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 	let folders: FolderWatch | undefined;
 	let stateFiles = new Set<string>();
 	let stopRosterWatch: (() => void) | undefined;
+	let stopHoldWatch: (() => void) | undefined;
 	let ctx: ExtensionContext | undefined;
 	const injected: AttentionAlertMessage[] = [];
 	let stopped = false;
@@ -338,6 +339,8 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 		folders = undefined;
 		stopRosterWatch?.();
 		stopRosterWatch = undefined;
+		stopHoldWatch?.();
+		stopHoldWatch = undefined;
 	};
 
 	const guarded = <T>(step: () => T) => {
@@ -478,6 +481,8 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 		}
 
 		stopRosterWatch = onRosterChange(passSoon);
+		// WARNING: a pass during a run holds a due alert back for the settle; a parent that parks in the durable hold must get it then.
+		stopHoldWatch = onDurableHoldStart(passSoon);
 		passSoon();
 	});
 	pi.on("session_shutdown", () => {

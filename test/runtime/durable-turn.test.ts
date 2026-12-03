@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { ExtensionAPI, ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { ATTENTION_ALERT_MESSAGE_TYPE, installAttentionAlerts } from "../../src/runtime/attention-alerts.ts";
+import {
+	ATTENTION_ALERT_MESSAGE_TYPE,
+	installAttentionAlerts,
+	type PassClock,
+} from "../../src/runtime/attention-alerts.ts";
 import { startJob, stopAllJobs, stopJob } from "../../src/runtime/background-jobs.ts";
 import { durableTurnHolding, installDurableTurn } from "../../src/runtime/durable-turn.ts";
 import { formatElapsed } from "../../src/runtime/elapsed-format.ts";
@@ -12,6 +16,7 @@ import { wireSubagentSteerBackWithDeps } from "../../src/runtime/running-registr
 import { remainingAttentionAlerts, startObservationTask } from "../../src/runtime/observation-ledger.ts";
 import { runningSubagents } from "../../src/runtime/state.ts";
 import { interruptPending } from "../../src/runtime/run-interrupt.ts";
+import { rosterChanged } from "../../src/runtime/roster-change.ts";
 import { writeChildStateSidecar } from "../../src/session/child-state-sidecar.ts";
 import { hasRunOpenMarker, installRunOpenMarker } from "../../src/session/run-open-marker.ts";
 import { listPendingLetters, takeReceipt, writeLetter } from "../../src/session/inbox.ts";
@@ -511,6 +516,63 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 			await prompt;
 		});
 	}
+
+	void it("delivers an alert whose pass ran before the hold once the hold begins, without a new file event", async (t) => {
+		const pending = new Set<() => void>();
+
+		const clock: PassClock = {
+			arm(callback) {
+				pending.add(callback);
+
+				return () => pending.delete(callback);
+			},
+		};
+
+		const fire = () => {
+			const due = [...pending];
+			pending.clear();
+
+			for (const callback of due) callback();
+		};
+
+		let child: FakeChild | undefined;
+		let sessionDir = "";
+
+		const launchDuringRun: ExtensionFactory = (pi) => {
+			pi.on("agent_start", () => {
+				if (child) return;
+				child = startChild(t, () => pi, join(sessionDir, "stuck-in-run.jsonl"));
+				startObservationTask(undefined);
+				writeChildStateSidecar(
+					child.running.sessionFile,
+					childStateFixture({
+						updatedAt: Date.now(),
+						generation: "durable-turn-pass-before-hold",
+						callStreak: { kind: "same-failure", name: "flaky_probe", args: "{}", count: 4 },
+					}),
+				);
+				rosterChanged();
+				fire();
+			});
+		};
+
+		const { h } = await printSession(t, "print", "after", {
+			with: [(pi) => installAttentionAlerts(pi, ALERT_POLL_MS, clock), launchDuringRun],
+		});
+
+		sessionDir = h.dir;
+
+		const prompt = h.session.prompt("Launch a scout.");
+
+		await waitFor(() => durableTurnHolding(), "the hold");
+		assert.equal(alertsIn(h), 0, "the pass during the run held the alert back");
+		assert.ok(pending.size > 0, "entering the hold arms a pass");
+		fire();
+		await waitFor(() => alertsIn(h) === 1 && h.replies === 2, "the alert and a request with it");
+
+		child?.report("Scout done.");
+		await prompt;
+	});
 
 	for (const [when, withFirst] of [
 		["before", true],

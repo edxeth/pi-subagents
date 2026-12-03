@@ -151,6 +151,24 @@ void describe("the status widget redraws only when its text changes", () => {
 			widget.reset();
 		}
 	});
+
+	void it("follows a session folder that was renamed away and made again", async () => {
+		const dir = join(createTestDir(), "session");
+		mkdirSync(dir);
+		const file = join(dir, "child.jsonl");
+		writeFileSync(file, `${reply("old", 10)}\n`);
+		const { ui, widget } = bound([child(file)]);
+
+		try {
+			assert.match(lastText(ui), /old/);
+			renameSync(dir, `${dir}-old`);
+			mkdirSync(dir);
+			writeFileSync(file, `${reply("new", 10)}\n`);
+			await waitUntil(() => /new/.test(lastText(ui)), "the widget shows the reply in the new folder", 5000);
+		} finally {
+			widget.reset();
+		}
+	});
 });
 
 function reader(file: string) {
@@ -161,7 +179,7 @@ function reader(file: string) {
 }
 
 void describe("the status widget reads only what a transcript appended", () => {
-	void it("never re-reads bytes it already folded", () => {
+	void it("reads the whole transcript again when it was rewritten in place to the same or a larger size", () => {
 		const file = join(createTestDir(), "child.jsonl");
 		writeFileSync(file, `${reply("first", 11)}\n`);
 		const { running, refresh } = reader(file);
@@ -170,9 +188,37 @@ void describe("the status widget reads only what a transcript appended", () => {
 
 		writeFileSync(file, `${reply("first", 99)}\n${reply("second", 5)}\n`);
 		refresh();
-		assert.equal(running.totalTokens, 16, "only the appended reply is read; a whole-file read would count 99 + 5");
+		assert.equal(running.totalTokens, 104, "the rewritten first reply counts as rewritten, not as it was");
 		assert.equal(running.messageCount, 2);
 		assert.equal(running.lastAssistantText, "second");
+	});
+
+	void it("follows later appends after a rewrite that moved the line ends between two reads", () => {
+		const file = join(createTestDir(), "child.jsonl");
+		writeFileSync(file, `${reply("old", 1)}\n`);
+		const { running, refresh } = reader(file);
+		refresh();
+
+		writeFileSync(file, `${reply("replacement that is longer", 1)}\n`);
+		appendFileSync(file, `${reply("another reply", 1)}\n`);
+		refresh();
+		appendFileSync(file, `${reply("later", 1)}\n`);
+		refresh();
+		assert.equal(running.lastAssistantText, "later");
+		assert.equal(running.messageCount, 3);
+	});
+
+	void it("skips a malformed line as Pi does and keeps folding the lines after it", () => {
+		const file = join(createTestDir(), "child.jsonl");
+		writeFileSync(file, `${reply("first", 11)}\n{torn\n`);
+		const { running, refresh } = reader(file);
+		refresh();
+		assert.equal(running.lastAssistantText, "first");
+
+		appendFileSync(file, `${reply("second", 5)}\n`);
+		refresh();
+		assert.equal(running.lastAssistantText, "second");
+		assert.equal(running.totalTokens, 16);
 	});
 
 	void it("counts a line once its newline is written", () => {

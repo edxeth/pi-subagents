@@ -33,7 +33,6 @@ interface RunFold {
 
 export interface SessionStatsFold {
 	entries: number;
-	broken: boolean;
 	// WARNING: a resume writes its launch marker after its child starts, or none; launchEntryCount is where its run began.
 	runStartIndex: number;
 	activity: ActivityFold;
@@ -62,7 +61,6 @@ function emptyRun() {
 export function createSessionStatsFold(launchEntryCount = 0) {
 	return {
 		entries: 0,
-		broken: false,
 		runStartIndex: launchEntryCount,
 		activity: emptyActivity(),
 		run: emptyRun(),
@@ -146,16 +144,19 @@ export function foldSessionEntry(fold: SessionStatsFold, entry: SessionEntryLike
 	if (index >= fold.runStartIndex) foldRun(fold.run, entry);
 }
 
+// WARNING: Pi's session loader skips a malformed line, and launchEntryCount counts it; skip it here too, never stop at it.
 export function foldSessionLine(fold: SessionStatsFold, line: string) {
-	if (fold.broken || !line.trim()) return;
+	if (!line.trim()) return;
+	let entry: SessionEntryLike | null;
 
 	try {
-		const entry: SessionEntryLike | null = JSON.parse(line);
-		foldSessionEntry(fold, entry);
+		entry = JSON.parse(line);
 	} catch (error) {
 		if (!(error instanceof SyntaxError)) throw error;
-		fold.broken = true;
+		entry = null;
 	}
+
+	foldSessionEntry(fold, entry);
 }
 
 function lastAssistantTextOf(message: SessionMessageLike | null) {

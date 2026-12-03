@@ -202,7 +202,7 @@ void describe("widget transcript-derived stats", () => {
 		}
 	});
 
-	void it("parses only up to the first malformed line", () => {
+	void it("skips a malformed line as Pi's session loader does and reads the lines after it", () => {
 		const dir = mkdtempSync(join(tmpdir(), "widget-truncated-parse-"));
 		const sessionFile = join(dir, "child.jsonl");
 
@@ -213,7 +213,7 @@ void describe("widget transcript-derived stats", () => {
 
 		const later = JSON.stringify({
 			type: "message",
-			message: { role: "assistant", usage: { totalTokens: 99 }, content: [{ type: "text", text: "lost" }] },
+			message: { role: "assistant", usage: { totalTokens: 99 }, content: [{ type: "text", text: "later" }] },
 		});
 
 		writeFileSync(sessionFile, `${good}\n{"type":"message","message":\n${later}\n`);
@@ -222,9 +222,9 @@ void describe("widget transcript-derived stats", () => {
 			const running = sessionAgent(sessionFile);
 			new SubagentWidgetManager(() => [running]).refreshRunningSubagentStateForTest(running);
 
-			assert.equal(running.messageCount, 1);
-			assert.equal(running.totalTokens, 11);
-			assert.equal(running.lastAssistantText, "first");
+			assert.equal(running.messageCount, 2);
+			assert.equal(running.totalTokens, 110);
+			assert.equal(running.lastAssistantText, "later");
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

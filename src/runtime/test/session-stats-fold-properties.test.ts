@@ -12,14 +12,15 @@ const STRING = Type.String();
 
 const MARKER = { type: "custom", customType: "pi-subagents_launch_metadata", data: {} };
 
-function wholeTranscriptReadingBeforeTheFold(lines: string[], launchEntryCount: number, runStart: number) {
-	const entries: SessionEntryLike[] = [];
+// WARNING: like Pi's session loader, skip a malformed line; getEntryCount still counts it toward launchEntryCount.
+function wholeTranscriptReading(lines: string[], launchEntryCount: number, runStart: number) {
+	const entries: (SessionEntryLike | null)[] = [];
 
 	for (const line of lines.filter((each) => each.trim())) {
 		try {
 			entries.push(JSON.parse(line));
 		} catch {
-			break;
+			entries.push(null);
 		}
 	}
 
@@ -153,34 +154,41 @@ void describe("the incremental transcript fold", () => {
 
 					for (const each of lines) foldSessionLine(fold, each);
 
-					assert.deepEqual(
-						sessionStatsOf(fold, runStart),
-						wholeTranscriptReadingBeforeTheFold(lines, launchEntryCount, runStart),
-					);
+					assert.deepEqual(sessionStatsOf(fold, runStart), wholeTranscriptReading(lines, launchEntryCount, runStart));
 				},
 			),
 		);
 	});
 
-	void it("hands over every complete line once, in order, however the appends are cut", () => {
+	void it("hands over every complete line once, in order, however the appends and the reads are cut", () => {
 		const dir = createTestDir();
 		let run = 0;
 
 		fc.assert(
 			fc.property(
 				fc.array(fc.string({ unit: fc.constantFrom("a", "é", "😀", "{", "\n"), maxLength: 40 }), { maxLength: 12 }),
-				(appends) => {
+				fc.integer({ min: 1, max: 64 }),
+				(appends, chunkBytes) => {
 					const file = join(dir, `t-${run++}.jsonl`);
 					writeFileSync(file, "");
 					const seen: string[] = [];
 					let cursor: AppendedLinesCursor | undefined;
 
+					let written = 0;
+
 					for (const chunk of appends) {
 						appendFileSync(file, chunk);
-						cursor = readAppendedLines(file, cursor, {
-							onRestart: () => assert.equal(seen.length, 0, "no restart after the first read"),
-							onLine: (text) => seen.push(text),
-						});
+						written += Buffer.byteLength(chunk);
+						cursor = readAppendedLines(
+							file,
+							cursor,
+							{
+								onRestart: () => assert.equal(seen.length, 0, "no restart after the first read"),
+								onLine: (text) => seen.push(text),
+							},
+							chunkBytes,
+						);
+						assert.equal(cursor.read, written, "a torn line waits in the cursor, not on disk for a re-read");
 					}
 
 					const whole = appends.join("");
@@ -188,6 +196,51 @@ void describe("the incremental transcript fold", () => {
 				},
 			),
 			{ numRuns: 60 },
+		);
+	});
+
+	void it("after any mix of appends and in-place rewrites, the lines since the last restart are the file's complete lines", () => {
+		const dir = createTestDir();
+		let run = 0;
+		const text = fc.string({ unit: fc.constantFrom("a", "b", "é", "\n"), maxLength: 40 });
+
+		const step = fc.oneof(
+			fc.record({ kind: fc.constant("append" as const), text }),
+			fc.record({ kind: fc.constant("rewrite" as const), text }),
+		);
+
+		fc.assert(
+			fc.property(fc.array(step, { maxLength: 12 }), fc.integer({ min: 1, max: 64 }), (steps, chunkBytes) => {
+				const file = join(dir, `r-${run++}.jsonl`);
+				writeFileSync(file, "");
+				let seen: string[] = [];
+				let whole = "";
+				let cursor: AppendedLinesCursor | undefined;
+
+				for (const each of steps) {
+					if (each.kind === "append") {
+						appendFileSync(file, each.text);
+						whole += each.text;
+					} else {
+						writeFileSync(file, each.text);
+						whole = each.text;
+					}
+
+					cursor = readAppendedLines(
+						file,
+						cursor,
+						{
+							onRestart: () => {
+								seen = [];
+							},
+							onLine: (complete) => seen.push(complete),
+						},
+						chunkBytes,
+					);
+					assert.deepEqual(seen, whole.split("\n").slice(0, -1));
+				}
+			}),
+			{ numRuns: 200 },
 		);
 	});
 });

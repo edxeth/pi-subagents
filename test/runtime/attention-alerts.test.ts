@@ -1,4 +1,4 @@
-import { chmodSync } from "node:fs";
+import { chmodSync, mkdirSync, renameSync } from "node:fs";
 import type { AgentBeforeSettleEvent, SessionBoundaryDraft } from "@earendil-works/pi-coding-agent";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import {
@@ -625,6 +625,39 @@ void describe("needs-attention alerts to the direct parent", () => {
 				delays.every((ms) => ms < DEFAULT_POLL_MS),
 				`only change passes were armed, never a poll: ${delays.join(", ")}`,
 			);
+		} finally {
+			recorder.emit({ type: "session_shutdown", reason: "quit" }, ctx);
+		}
+	});
+
+	void it("alerts on a state file in a session folder that was renamed away and made again", async () => {
+		startObservationTask(undefined);
+		const recorder = new ExtensionRecorder();
+		let passes = 0;
+
+		installAttentionAlerts(recorder.api, DEFAULT_POLL_MS, {
+			arm(callback, ms) {
+				const timer = setTimeout(() => {
+					passes += 1;
+					callback();
+				}, ms);
+
+				return () => clearTimeout(timer);
+			},
+		});
+		const ctx = extensionContext();
+		const dir = join(createTestDir(), "session");
+		mkdirSync(dir);
+		const child = runningChild({ sessionFile: join(dir, "child.jsonl") });
+		writeState(child, { callStreak: { ...FAILING, count: 1 } });
+		recorder.emit({ type: "session_start", reason: "startup" }, ctx);
+
+		try {
+			await waitUntil(() => passes === 1, "the start pass", 5000);
+			renameSync(dir, `${dir}-old`);
+			mkdirSync(dir);
+			writeState(child, { callStreak: FAILING });
+			await waitUntil(() => alertsOf(recorder).length === 1, "the alert from the new folder", 5000);
 		} finally {
 			recorder.emit({ type: "session_shutdown", reason: "quit" }, ctx);
 		}

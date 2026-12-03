@@ -6,14 +6,15 @@ const DISABLE_ENV = "PI_SUBAGENT_DISABLE_DURABLE_TURN";
 
 interface DurableTurnSlot {
 	wakes: Set<() => void>;
+	holdStarts: Set<() => void>;
 	entries?: CustomMessageEntryDraft[];
 }
 
 declare global {
-	var piSubagentsDurableTurnV1: DurableTurnSlot | undefined;
+	var piSubagentsDurableTurnV2: DurableTurnSlot | undefined;
 }
 
-const slot = (globalThis.piSubagentsDurableTurnV1 ??= { wakes: new Set() });
+const slot = (globalThis.piSubagentsDurableTurnV2 ??= { wakes: new Set(), holdStarts: new Set() });
 
 export function durableTurnEnabled(mode: string, env: NodeJS.ProcessEnv = process.env) {
 	return (mode === "print" || mode === "json") && env[DISABLE_ENV] !== "1";
@@ -49,6 +50,15 @@ export function durableTurnHolding() {
 	return slot.wakes.size > 0;
 }
 
+// WARNING: a held run takes entries only through continueHeldRun; work left for the settle must look again at the hold start.
+export function onDurableHoldStart(listener: () => void) {
+	slot.holdStarts.add(listener);
+
+	return () => {
+		slot.holdStarts.delete(listener);
+	};
+}
+
 export function wakeDurableTurn() {
 	for (const wake of slot.wakes) wake();
 }
@@ -73,6 +83,8 @@ function holdWhileChildrenReport() {
 		});
 
 		slot.wakes.add(end);
+
+		for (const listener of slot.holdStarts) listener();
 	});
 }
 
