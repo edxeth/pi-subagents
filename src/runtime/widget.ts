@@ -1,12 +1,12 @@
 import { existsSync } from "node:fs";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { Container, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { type AppendedLinesCursor, readAppendedLines } from "./appended-lines.ts";
 import { fitWithTail } from "./cell-fit.ts";
 import { formatElapsedSince, nextElapsedChangeAt } from "./elapsed-format.ts";
 import { rosterChanged } from "./roster-change.ts";
 import { createWidgetRefresh } from "./widget-refresh.ts";
-import { createWidgetSlot } from "./widget-slot.ts";
+import { createWidgetSlot, textPanel } from "./widget-slot.ts";
 import { firstNonEmptyLine, formatCompactCount, getTerminalColumns, renderAgentBadge } from "./widget-format.ts";
 import {
 	contextTokensOf,
@@ -68,15 +68,6 @@ function elapsedLabel(frame: WidgetFrame, from: number) {
 
 function elapsedTail(frame: WidgetFrame, startedAt: number | undefined) {
 	return startedAt === undefined ? "" : ` · ${elapsedLabel(frame, startedAt)}`;
-}
-
-// WARNING: draws the lines as Pi draws a widget set as text (one cell of padding on each side); the lines already keep within Pi's MAX_WIDGET_LINES.
-function textPanel(lines: readonly string[]) {
-	const panel = new Container();
-
-	for (const line of lines) panel.addChild(new Text(line, 1, 0));
-
-	return (width: number) => panel.render(width);
 }
 
 function sameLines(left: readonly string[] | undefined, right: readonly string[]) {
@@ -593,7 +584,10 @@ export class SubagentWidgetManager {
 
 		this.shownLines = lines;
 
-		if (lines.length === 0) this.slot.clear();
+		// WARNING: only the TUI takes a component; RPC mode forwards text lines and drops a factory without a word.
+		if (this.latestCtx.mode !== "tui") {
+			this.latestCtx.ui.setWidget("subagent-status", lines.length ? lines : undefined, { placement: "aboveEditor" });
+		} else if (lines.length === 0) this.slot.clear();
 		else this.slot.show(this.latestCtx.ui, textPanel(lines));
 	}
 }

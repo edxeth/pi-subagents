@@ -1,9 +1,18 @@
 import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
-import type { TUI } from "@earendil-works/pi-tui";
+import { Container, Text, type TUI } from "@earendil-works/pi-tui";
 
 type Draw = (width: number) => readonly string[];
 
 const drawNothing: Draw = () => [];
+
+// WARNING: draws the lines as Pi draws a widget set as text (one cell of padding on each side); the lines already keep within Pi's MAX_WIDGET_LINES.
+export function textPanel(lines: readonly string[]) {
+	const panel = new Container();
+
+	for (const line of lines) panel.addChild(new Text(line, 1, 0));
+
+	return (width: number) => panel.render(width);
+}
 
 // WARNING: Pi's setWidget deletes the key and adds it back last, so a panel set again on each refresh swaps places with the other panels above the editor. A slot sets its panel once and then redraws it in place.
 export function createWidgetSlot(key: string) {

@@ -111,6 +111,35 @@ void describe("the status widget redraws only when its text changes", () => {
 		assert.equal(renderRequests(ui), 2, "reset stops the label timer");
 	});
 
+	// WARNING: Pi's RPC mode forwards only text lines and clears, and drops a component factory without a word.
+	void it("sends its lines as text in RPC mode, again on each label change, and clears with no lines", (t) => {
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: T0 });
+		const file = join(createTestDir(), "child.jsonl");
+		writeFileSync(file, `${reply("working", 10)}\n`);
+		const agents = [child(file, T0 - 10_000)];
+		const ui = recordingUi({ theme: rendererTheme() });
+		const widget = new SubagentWidgetManager(() => [...agents]);
+		widget.attachContext(extensionContext({ ui, mode: "rpc" }));
+		widget.startRefresh();
+
+		try {
+			t.mock.timers.tick(500);
+			const sent = shown(ui).map((entry) => entry.content);
+
+			assert.equal(sent.length, 2);
+			assert.ok(
+				sent.every((content) => Array.isArray(content)),
+				"every update is text lines",
+			);
+			assert.match(lastText(ui), /1 running · 11s/);
+			agents.length = 0;
+			widget.update();
+			assert.equal(shown(ui).at(-1)?.content, undefined, "no agent clears the widget");
+		} finally {
+			widget.reset();
+		}
+	});
+
 	void it("skips the redraw when an update renders the same lines", (t) => {
 		t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: T0 });
 		const file = join(createTestDir(), "child.jsonl");
