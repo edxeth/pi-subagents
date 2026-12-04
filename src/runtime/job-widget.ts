@@ -6,8 +6,7 @@ import { type BackgroundJob, listJobs, subscribeJobs } from "./background-jobs.t
 import { cutToCells } from "./cell-fit.ts";
 import { escapeControl } from "./document-pages.ts";
 import { formatElapsed } from "./elapsed-format.ts";
-
-const WIDGET_KEY = "background-jobs";
+import { createWidgetSlot } from "./widget-slot.ts";
 
 const REFRESH_MS = 1000;
 
@@ -97,6 +96,7 @@ export function installJobWidget(pi: ExtensionAPI) {
 	let ctx: ExtensionContext | undefined;
 	let timer: ReturnType<typeof setInterval> | undefined;
 	let unsubscribe: (() => void) | undefined;
+	const slot = createWidgetSlot("background-jobs");
 	let shown = false;
 	let failed = false;
 
@@ -115,7 +115,7 @@ export function installJobWidget(pi: ExtensionAPI) {
 		if (!listJobs().some((job) => job.state === "running")) {
 			stopRefresh();
 
-			if (shown) current.ui.setWidget(WIDGET_KEY, undefined);
+			if (shown) slot.clear();
 			shown = false;
 
 			return;
@@ -128,22 +128,19 @@ export function installJobWidget(pi: ExtensionAPI) {
 		const now = Date.now();
 		const pad = " ".repeat(PADDING_X);
 
-		const panel = () => ({
-			render: (width: number) => {
-				if (failed || panelHolds.size > 0) return [];
+		const panel = (width: number) => {
+			if (failed || panelHolds.size > 0) return [];
 
-				try {
-					return jobWidgetLines(theme, jobs, now, Math.max(1, width - 2 * PADDING_X)).map((line) => `${pad}${line}`);
-				} catch (error) {
-					fail(current, error instanceof Error ? error.message : String(error));
+			try {
+				return jobWidgetLines(theme, jobs, now, Math.max(1, width - 2 * PADDING_X)).map((line) => `${pad}${line}`);
+			} catch (error) {
+				fail(error instanceof Error ? error.message : String(error));
 
-					return [];
-				}
-			},
-			invalidate() {},
-		});
+				return [];
+			}
+		};
 
-		current.ui.setWidget(WIDGET_KEY, panel, { placement: "aboveEditor" });
+		slot.show(current.ui, panel);
 		shown = true;
 
 		if (!timer) {
@@ -152,12 +149,12 @@ export function installJobWidget(pi: ExtensionAPI) {
 		}
 	};
 
-	const clearAfterFailure = (current: ExtensionContext) => {
+	const clearAfterFailure = () => {
 		if (!shown) return "";
 		shown = false;
 
 		try {
-			current.ui.setWidget(WIDGET_KEY, undefined);
+			slot.clear();
 
 			return "";
 		} catch (error) {
@@ -165,13 +162,11 @@ export function installJobWidget(pi: ExtensionAPI) {
 		}
 	};
 
-	const fail = (current: ExtensionContext, problem: string) => {
+	const fail = (problem: string) => {
 		if (failed) return;
 		failed = true;
 		stopDrawing();
-		console.error(
-			`[pi-subagents] the background jobs widget could not be drawn: ${problem}${clearAfterFailure(current)}`,
-		);
+		console.error(`[pi-subagents] the background jobs widget could not be drawn: ${problem}${clearAfterFailure()}`);
 	};
 
 	const render = () => {
@@ -181,13 +176,15 @@ export function installJobWidget(pi: ExtensionAPI) {
 		try {
 			draw(current);
 		} catch (error) {
-			fail(current, error instanceof Error ? error.message : String(error));
+			fail(error instanceof Error ? error.message : String(error));
 		}
 	};
 
 	pi.on("session_start", (_event, startCtx) => {
 		ctx = startCtx;
 		failed = false;
+		shown = false;
+		slot.forget();
 		unsubscribe?.();
 		unsubscribe = subscribeJobs(render);
 		render();
@@ -197,5 +194,6 @@ export function installJobWidget(pi: ExtensionAPI) {
 		stopDrawing();
 		ctx = undefined;
 		shown = false;
+		slot.forget();
 	});
 }

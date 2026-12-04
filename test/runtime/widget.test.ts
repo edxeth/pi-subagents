@@ -8,6 +8,7 @@ import { describe, it } from "node:test";
 import { SubagentWidgetManager } from "../../src/runtime/widget.ts";
 import { extensionContext, recordingUi } from "../support/extension-context.ts";
 import { rendererTheme } from "../support/theme.ts";
+import { FixtureTui } from "../support/tui-stub.ts";
 import { describeActivity, firstNonEmptyLine, formatCompactCount } from "../../src/runtime/widget-format.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { writeVerifiedRunManifest, type VerifiedRunManifest } from "../../src/vf/run/types.ts";
@@ -635,9 +636,10 @@ void describe("widget session-derived stats", () => {
 		const widget = new SubagentWidgetManager(() => [...agents]);
 		widget.attachContext(extensionContext({ ui }));
 
-		const rendered = ui.widgets.findLast((entry) => entry.key === "subagent-status");
-		assert.ok(Array.isArray(rendered?.content));
-		assert.match(rendered.content.map(stripAnsi).join("\n"), /2 attempts · running/);
+		const rendered = ui.widgets.findLast((entry) => entry.key === "subagent-status")?.content;
+		assert.ok(rendered !== undefined && !Array.isArray(rendered));
+		const lines = rendered(new FixtureTui(120), rendererTheme()).render(120);
+		assert.match(lines.map(stripAnsi).join("\n"), /2 attempts · running/);
 	});
 });
 

@@ -4,6 +4,9 @@ import type { RunningSubagent } from "../../types.ts";
 import { assert, createTestDir, describe, it, join, waitUntil } from "../../../test/support/index.ts";
 import { extensionContext, recordingUi } from "../../../test/support/extension-context.ts";
 import { rendererTheme } from "../../../test/support/theme.ts";
+import { FixtureTui } from "../../../test/support/tui-stub.ts";
+import type { Component } from "@earendil-works/pi-tui";
+import { stripAnsi } from "../../../test/tools/overlay-harness.ts";
 
 const T0 = 1_800_000_000_000;
 
@@ -44,10 +47,28 @@ function shown(ui: ReturnType<typeof recordingUi>) {
 	return ui.widgets.filter((entry) => entry.key === "subagent-status");
 }
 
+const tuis = new WeakMap<object, FixtureTui>();
+
+const panels = new WeakMap<object, Component>();
+
 function lastText(ui: ReturnType<typeof recordingUi>) {
 	const content = shown(ui).at(-1)?.content;
 
-	return Array.isArray(content) ? content.join("\n") : String(content);
+	if (content === undefined || Array.isArray(content)) return String(content);
+
+	if (!panels.has(content)) {
+		const tui = new FixtureTui(120);
+		panels.set(content, content(tui, rendererTheme()));
+		tuis.set(content, tui);
+	}
+
+	return (panels.get(content)?.render(120) ?? []).map(stripAnsi).join("\n");
+}
+
+function renderRequests(ui: ReturnType<typeof recordingUi>) {
+	const content = shown(ui).at(-1)?.content;
+
+	return content === undefined || Array.isArray(content) ? 0 : (tuis.get(content)?.renderRequests ?? 0);
 }
 
 function bound(agents: RunningSubagent[]) {
@@ -59,7 +80,8 @@ function bound(agents: RunningSubagent[]) {
 }
 
 void describe("the status widget redraws only when its text changes", () => {
-	void it("redraws at the next time label change and not before, with no interval", (t) => {
+	// WARNING: Pi moves a widget to the end of its list on each setWidget, so a panel set again on each tick swaps places with the jobs panel.
+	void it("sets its panel once and redraws it in place at the next time label change and not before, with no interval", (t) => {
 		t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: T0 });
 		const file = join(createTestDir(), "child.jsonl");
 		writeFileSync(file, `${reply("working", 10)}\n`);
@@ -67,38 +89,41 @@ void describe("the status widget redraws only when its text changes", () => {
 		widget.startRefresh();
 
 		try {
-			assert.equal(shown(ui).length, 1, "the first update draws once");
+			assert.equal(shown(ui).length, 1, "the first update sets the panel");
 			assert.match(lastText(ui), /1 running · 10s/);
 
 			t.mock.timers.tick(499);
-			assert.equal(shown(ui).length, 1, "nothing is drawn while every label reads the same");
+			assert.equal(renderRequests(ui), 0, "nothing is drawn while every label reads the same");
 
 			t.mock.timers.tick(1);
-			assert.equal(shown(ui).length, 2, "the label change draws once");
+			assert.equal(renderRequests(ui), 1, "the label change draws once");
 			assert.match(lastText(ui), /1 running · 11s/);
 
 			t.mock.timers.tick(1000);
-			assert.equal(shown(ui).length, 3);
+			assert.equal(renderRequests(ui), 2);
 			assert.match(lastText(ui), /1 running · 12s/);
+			assert.equal(shown(ui).length, 1, "every redraw keeps the panel Pi holds, and so its place");
 		} finally {
 			widget.reset();
 		}
 
 		t.mock.timers.tick(10_000);
-		assert.equal(shown(ui).length, 3, "reset stops the label timer");
+		assert.equal(renderRequests(ui), 2, "reset stops the label timer");
 	});
 
-	void it("skips setWidget when an update renders the same lines", (t) => {
+	void it("skips the redraw when an update renders the same lines", (t) => {
 		t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: T0 });
 		const file = join(createTestDir(), "child.jsonl");
 		writeFileSync(file, `${reply("working", 10)}\n`);
 		const { ui, widget } = bound([child(file, T0)]);
 
 		try {
+			assert.match(lastText(ui), /1 running/);
 			widget.update();
 			widget.startRefresh();
 			widget.update();
 			assert.equal(shown(ui).length, 1);
+			assert.equal(renderRequests(ui), 0);
 		} finally {
 			widget.reset();
 		}

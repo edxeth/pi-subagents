@@ -179,6 +179,33 @@ void describe("background jobs widget", () => {
 		await waitUntil(() => last()?.content === undefined, "the widget cleared", WAIT_MS);
 	});
 
+	// WARNING: Pi moves a widget to the end of its list on each setWidget, so a panel set again each second swaps places with the agents panel.
+	void it("sets the panel once while jobs run and redraws it in place each second", async (t) => {
+		const recorder = new ExtensionRecorder();
+		const cwd = createTestDir();
+		const ui = recordingUi({ theme: rendererTheme() });
+		const sets = () => ui.widgets.filter((entry) => entry.key === "background-jobs");
+
+		t.mock.timers.enable({ apis: ["setInterval"] });
+		installJobWidget(recorder.api);
+		recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: true, ui }));
+		const first = sleepJob(cwd);
+
+		await waitUntil(() => sets().length > 0, "the widget", WAIT_MS);
+		const content = sets()[0]?.content;
+		assert.ok(content !== undefined && !Array.isArray(content));
+		const tui = new FixtureTui(80);
+		const panel = content(tui, rendererTheme());
+		sleepJob(cwd);
+		t.mock.timers.tick(1000);
+		t.mock.timers.tick(1000);
+
+		assert.equal(sets().length, 1, "no second setWidget while a job runs");
+		assert.ok(tui.renderRequests >= 3, `redrawn in place: ${tui.renderRequests}`);
+		assert.match(panel.render(80).map(stripAnsi).join("|"), /Jobs · 2 running/);
+		stopJob(first.id);
+	});
+
 	void it("draws no panel rows while the /jobs overlay is open, and draws them again once it closes", async () => {
 		const recorder = new ExtensionRecorder();
 		const cwd = createTestDir();

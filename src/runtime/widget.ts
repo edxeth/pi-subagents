@@ -1,11 +1,12 @@
 import { existsSync } from "node:fs";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { Container, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { type AppendedLinesCursor, readAppendedLines } from "./appended-lines.ts";
 import { fitWithTail } from "./cell-fit.ts";
 import { formatElapsedSince, nextElapsedChangeAt } from "./elapsed-format.ts";
 import { rosterChanged } from "./roster-change.ts";
 import { createWidgetRefresh } from "./widget-refresh.ts";
+import { createWidgetSlot } from "./widget-slot.ts";
 import { firstNonEmptyLine, formatCompactCount, getTerminalColumns, renderAgentBadge } from "./widget-format.ts";
 import {
 	contextTokensOf,
@@ -67,6 +68,15 @@ function elapsedLabel(frame: WidgetFrame, from: number) {
 
 function elapsedTail(frame: WidgetFrame, startedAt: number | undefined) {
 	return startedAt === undefined ? "" : ` · ${elapsedLabel(frame, startedAt)}`;
+}
+
+// WARNING: draws the lines as Pi draws a widget set as text (one cell of padding on each side); the lines already keep within Pi's MAX_WIDGET_LINES.
+function textPanel(lines: readonly string[]) {
+	const panel = new Container();
+
+	for (const line of lines) panel.addChild(new Text(line, 1, 0));
+
+	return (width: number) => panel.render(width);
 }
 
 function sameLines(left: readonly string[] | undefined, right: readonly string[]) {
@@ -137,6 +147,7 @@ export class SubagentWidgetManager {
 	);
 	private shownLines: string[] | undefined;
 	private shownRoster = "";
+	private readonly slot = createWidgetSlot("subagent-status");
 
 	constructor(getAgents: () => Iterable<RunningSubagent>) {
 		this.getAgents = getAgents;
@@ -146,11 +157,13 @@ export class SubagentWidgetManager {
 		this.refresh.stop();
 		this.shownLines = undefined;
 		this.shownRoster = "";
+		this.slot.forget();
 	}
 
 	attachContext(ctx: ExtensionContext) {
 		this.latestCtx = ctx;
 		this.shownLines = undefined;
+		this.slot.forget();
 		this.update();
 	}
 
@@ -575,10 +588,12 @@ export class SubagentWidgetManager {
 
 		this.refresh.armLabelChange(nextLabelChangeAt);
 
-		// WARNING: each setWidget makes Pi lay out and redraw its whole screen; skip it when the text did not change.
+		// WARNING: each redraw makes Pi redraw its screen; skip it when the text did not change.
 		if (sameLines(this.shownLines, lines)) return;
 
 		this.shownLines = lines;
-		this.latestCtx.ui.setWidget("subagent-status", lines.length ? lines : undefined, { placement: "aboveEditor" });
+
+		if (lines.length === 0) this.slot.clear();
+		else this.slot.show(this.latestCtx.ui, textPanel(lines));
 	}
 }
