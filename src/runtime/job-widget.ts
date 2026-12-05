@@ -7,6 +7,7 @@ import { cutToCells } from "./cell-fit.ts";
 import { escapeControl } from "./document-pages.ts";
 import { formatElapsed } from "./elapsed-format.ts";
 import { createWidgetSlot } from "./widget-slot.ts";
+import { WORKING_MARK } from "./working-mark.ts";
 
 const REFRESH_MS = 1000;
 
@@ -15,9 +16,7 @@ const MS_PER_SECOND = 1000;
 // WARNING: README (Jobs panel) promises at most this many job rows, the newest, as the subagent widget shows 2 agents.
 const SHOWN_JOBS = 2;
 
-const INDENT = "  ";
-
-const GAP = "  ";
+const SEPARATOR = " · ";
 
 const MIN_TITLE_CELLS = 12;
 
@@ -48,30 +47,19 @@ function labelOf(job: BackgroundJob) {
 		: { text: shownTitle(job.title), tone: "muted" };
 }
 
-function columnWidth(texts: string[], cap: number) {
-	return Math.max(1, Math.min(cap, Math.max(...texts.map((text) => visibleWidth(text)))));
-}
-
-// WARNING: README (Jobs panel): the title column takes what the id and the time leave; under 12 cells for a title, the id column goes.
+// WARNING: README (Jobs widget): the title takes what the id and the time leave; under 12 cells for a title, the id goes.
 function jobRows(theme: WidgetThemeLike, shown: readonly BackgroundJob[], now: number, width: number) {
-	const labels = shown.map(labelOf);
-	const elapsed = shown.map((job) => formatElapsed((now - job.startedAt) / MS_PER_SECOND));
-	const ids = Math.max(...shown.map((job) => visibleWidth(job.id)));
-	const times = GAP.length + Math.max(...elapsed.map((text) => visibleWidth(text)));
-	const widest = Math.max(...labels.map((label) => visibleWidth(label.text)));
-	const withIds = width - INDENT.length - GAP.length - ids - times;
-	const showIds = withIds >= Math.min(MIN_TITLE_CELLS, widest);
-
-	const column = columnWidth(
-		labels.map((label) => label.text),
-		showIds ? withIds : width - INDENT.length - times,
-	);
-
 	return shown.map((job, index) => {
-		const label = cutToCells(labels[index].text, column);
-		const pad = " ".repeat(Math.max(0, column - visibleWidth(label)));
-		const id = showIds ? `${GAP}${theme.fg("dim", job.id.padEnd(ids))}` : "";
-		const row = `${INDENT}${theme.fg(labels[index].tone, label)}${pad}${id}${GAP}${theme.fg("dim", elapsed[index])}`;
+		const connector = index === shown.length - 1 ? "└─" : "├─";
+		const lead = `${theme.fg("dim", connector)} ${theme.fg("accent", WORKING_MARK)} `;
+		const label = labelOf(job);
+		const time = `${SEPARATOR}${formatElapsed((now - job.startedAt) / MS_PER_SECOND)}`;
+		const id = `${SEPARATOR}${job.id}`;
+		const room = width - visibleWidth(`${connector} ${WORKING_MARK} `) - visibleWidth(time);
+		const withId = room - visibleWidth(id);
+		const showId = withId >= Math.min(MIN_TITLE_CELLS, visibleWidth(label.text));
+		const title = cutToCells(label.text, Math.max(1, showId ? withId : room));
+		const row = `${lead}${theme.fg(label.tone, title)}${theme.fg("dim", `${showId ? id : ""}${time}`)}`;
 
 		return cutToCells(row, width);
 	});
@@ -85,9 +73,9 @@ export function jobWidgetLines(theme: WidgetThemeLike, jobs: readonly Background
 	const more = running.length - shown.length;
 
 	const header =
-		theme.fg("accent", "●") + " " + theme.fg("accent", "Jobs") + theme.fg("dim", " · " + running.length + " running");
+		theme.fg("accent", "■") + " " + theme.fg("accent", "Jobs") + theme.fg("dim", " · " + running.length + " running");
 
-	const rest = more === 0 ? [] : [cutToCells(theme.fg("dim", `${INDENT}${moreText(more)}`), width)];
+	const rest = more === 0 ? [] : [cutToCells(theme.fg("muted", moreText(more)), width)];
 
 	return [cutToCells(header, width), ...jobRows(theme, shown, now, width), ...rest];
 }

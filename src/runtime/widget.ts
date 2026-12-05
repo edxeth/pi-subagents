@@ -7,6 +7,7 @@ import { formatElapsedSince, nextElapsedChangeAt } from "./elapsed-format.ts";
 import { rosterChanged } from "./roster-change.ts";
 import { createWidgetRefresh } from "./widget-refresh.ts";
 import { createWidgetSlot, textPanel } from "./widget-slot.ts";
+import { WORKING_MARK } from "./working-mark.ts";
 import { firstNonEmptyLine, formatCompactCount, getTerminalColumns, renderAgentBadge } from "./widget-format.ts";
 import {
 	contextTokensOf,
@@ -38,9 +39,6 @@ interface TranscriptRead {
 	fold: SessionStatsFold;
 	launchEntryCount: number;
 }
-
-// WARNING: keep this mark still; an animated one makes Pi redraw the parent's whole screen several times a second.
-const WORKING_MARK = "▸";
 
 const MAX_WIDGET_LINES = 10;
 

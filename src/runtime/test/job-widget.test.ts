@@ -51,7 +51,7 @@ void describe("background jobs widget", () => {
 		await stopAllJobs();
 	});
 
-	void it("lists running jobs in columns of title (a job without one: its command), id and elapsed time, the title column taking all the room the id and the time leave", () => {
+	void it("lists running jobs as tree rows of title (a job without one: its command), id and elapsed time, the title taking all the room the id and the time leave", () => {
 		const now = Date.parse("2026-10-30T12:00:00Z");
 
 		const lines = jobWidgetLines(
@@ -67,44 +67,27 @@ void describe("background jobs widget", () => {
 		);
 
 		assert.deepEqual(lines, [
-			"● Jobs · 3 running",
-			`  ${"Bundle watcher".padEnd(62)}  j-0003  12s`,
-			`  cargo build --release ${"x".repeat(39)}…  j-0004  62m 0s`,
-			"  ... (+1 more job — Alt+J to show all)",
+			"■ Jobs · 3 running",
+			"├─ ▸ Bundle watcher · j-0003 · 12s",
+			`└─ ▸ cargo build --release ${"x".repeat(34)}… · j-0004 · 62m 0s`,
+			"... (+1 more job — Alt+J to show all)",
 		]);
 		assert.deepEqual(
-			jobWidgetLines(
-				plainTheme,
-				[
-					titledJob("j-ec0d", now - 300_000, "Production build of the web bundle for the staging deploy"),
-					titledJob("j-f975", now - 12_000, "Bundle watcher"),
-				],
-				now,
-				78,
-			),
-			[
-				"● Jobs · 2 running",
-				"  Production build of the web bundle for the staging deploy  j-ec0d  5m 0s",
-				`  ${"Bundle watcher".padEnd(57)}  j-f975  12s`,
-			],
-			"a second job does not shorten the first one's title",
-		);
-		assert.deepEqual(
 			jobWidgetLines(plainTheme, [titledJob("j-0001", now - 130_000, "PHP dev server for the login tests")], now, 80),
-			["● Jobs · 1 running", "  PHP dev server for the login tests  j-0001  2m 10s"],
+			["■ Jobs · 1 running", "└─ ▸ PHP dev server for the login tests · j-0001 · 2m 10s"],
 		);
 		assert.deepEqual(jobWidgetLines(plainTheme, [], now, 80), []);
 	});
 
-	void it("leaves the id column out when the title would get under 12 cells beside it", () => {
+	void it("leaves the id out when the title would get under 12 cells beside it", () => {
 		const now = Date.parse("2026-10-30T12:00:00Z");
 		const php = [titledJob("j-5e1f", now - 130_000, "PHP dev server for the login tests")];
 
-		assert.equal(jobWidgetLines(plainTheme, php, now, 23)[1], "  PHP dev serv…  2m 10s");
-		assert.deepEqual(jobWidgetLines(plainTheme, php, now, 30)[1], "  PHP dev ser…  j-5e1f  2m 10s");
-		assert.deepEqual(
-			jobWidgetLines(plainTheme, [titledJob("j-5e1f", now, "Build")], now, 20)[1],
-			"  Build  j-5e1f  0s",
+		assert.equal(jobWidgetLines(plainTheme, php, now, 33)[1], "└─ ▸ PHP dev server for… · 2m 10s");
+		assert.equal(jobWidgetLines(plainTheme, php, now, 35)[1], "└─ ▸ PHP dev ser… · j-5e1f · 2m 10s");
+		assert.equal(
+			jobWidgetLines(plainTheme, [titledJob("j-5e1f", now, "Build")], now, 24)[1],
+			"└─ ▸ Build · j-5e1f · 0s",
 		);
 	});
 
@@ -114,12 +97,11 @@ void describe("background jobs widget", () => {
 		const wide = titledJob("j-0002", now, "\u{1F47E}".repeat(40));
 		const [, whole, cut] = jobWidgetLines(plainTheme, [titledJob("j-0001", now, eighty), wide], now, 200);
 
-		assert.ok(whole.startsWith(`  ${eighty}  j-0001`), whole);
-		assert.match(cut, /^ {2}(\u{1F47E})+ +j-0002/u);
+		assert.equal(whole, `├─ ▸ ${eighty} · j-0001 · 0s`);
+		assert.match(cut, /^└─ ▸ (\u{1F47E})+ · j-0002 · 0s$/u);
 		const [, narrow] = jobWidgetLines(plainTheme, [wide], now, 40);
 
-		assert.match(narrow, /^ {2}(\u{1F47E})+… {2,3}j-0002 {2}0s$/u, narrow);
-		assert.ok(visibleWidth(narrow) > 30, `one job alone takes the room it needs: ${narrow}`);
+		assert.match(narrow, /^└─ ▸ (\u{1F47E})+… · j-0002 · 0s$/u, narrow);
 		assert.equal(/[\ud800-\udbff](?![\udc00-\udfff])/.test(narrow), false, "no lone surrogate");
 		assert.ok(visibleWidth(narrow) <= 40, narrow);
 	});
@@ -133,12 +115,12 @@ void describe("background jobs widget", () => {
 
 		const lines = jobWidgetLines(plainTheme, jobs, now, 80);
 
-		assert.equal(lines[0], "● Jobs · 8 running");
+		assert.equal(lines[0], "■ Jobs · 8 running");
 		assert.deepEqual(
-			lines.slice(1, 3).map((line) => line.trim().split(/ +/)[2]),
+			lines.slice(1, 3).map((line) => line.split(" · ")[1]),
 			["j-0006", "j-0007"],
 		);
-		assert.equal(lines[3], "  ... (+6 more jobs — Alt+J to show all)");
+		assert.equal(lines[3], "... (+6 more jobs — Alt+J to show all)");
 		assert.equal(lines.length, 4);
 	});
 
@@ -146,10 +128,10 @@ void describe("background jobs widget", () => {
 		const now = Date.parse("2026-10-30T12:00:00Z");
 		const [, row] = jobWidgetLines(plainTheme, [titledJob("j-0001", now, "Dev \u202Eserver\u2028x\u001b[2J")], now, 80);
 
-		assert.ok(row.startsWith("  Dev \\u202eserver\\u2028x\\u001b[2J  j-0001"), row);
+		assert.equal(row, "└─ ▸ Dev \\u202eserver\\u2028x\\u001b[2J · j-0001 · 0s");
 		const [, lone] = jobWidgetLines(plainTheme, [titledJob("j-0001", now, "Dev \ud800 server")], now, 80);
 
-		assert.ok(lone.startsWith("  Dev \\ud800 server  j-0001"), lone);
+		assert.equal(lone, "└─ ▸ Dev \\ud800 server · j-0001 · 0s");
 	});
 
 	void it("shows a running job above the editor and clears the widget once no job runs", async () => {

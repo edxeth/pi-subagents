@@ -139,7 +139,7 @@ void describe("background jobs across /reload", () => {
 		assert.match(drawn[0] ?? "", new RegExp(`^ {2}⏵ ${legacy.job.id} {2}${COMMAND} {2}running `), drawn.join("|"));
 		const panel = jobWidgetLines(theme, listJobs(), Date.now(), 100).map(stripAnsi);
 
-		assert.match(panel[1] ?? "", new RegExp(`^ {2}${COMMAND} +${legacy.job.id} {2}1m \\d+s$`), panel.join("|"));
+		assert.match(panel[1] ?? "", new RegExp(`^└─ ▸ ${COMMAND} · ${legacy.job.id} · 1m \\d+s$`), panel.join("|"));
 		const stopped = await tool.execute("c2", { action: "stop", id: legacy.job.id }, undefined, undefined, ctx);
 
 		assert.match(
