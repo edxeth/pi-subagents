@@ -1,5 +1,5 @@
 import { agentTag } from "../agents/agent-tag.ts";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getExtensionLaunchArgs, getPersistedPromptLaunchArgs, getPersistedSessionParityArgs } from "../launch/prep.ts";
@@ -197,20 +197,14 @@ function assertResumeSessionNotRunning(runtime: ResumeServiceRuntime, sessionFil
 	}
 }
 
-function assertResumeTargetsEndedSession(parent: WorktreeResumeParent | undefined, sessionFile: string) {
-	const target = resolve(sessionFile);
+function fileIdentity(path: string) {
+	return existsSync(path) ? realpathSync(path) : resolve(path);
+}
 
-	if (parent?.sessionFile && resolve(parent.sessionFile) === target) {
+function assertResumeTargetsEndedSession(parent: WorktreeResumeParent | undefined, sessionFile: string) {
+	if (parent?.sessionFile && fileIdentity(parent.sessionFile) === fileIdentity(sessionFile)) {
 		throw new Error(
 			`Session ${sessionFile} is this session itself, and its process is still running. Launch a subagent for the work instead.`,
-		);
-	}
-
-	const callerParent = process.env.PI_SUBAGENT_PARENT_SESSION?.trim();
-
-	if (callerParent && resolve(callerParent) === target) {
-		throw new Error(
-			`Session ${sessionFile} is the session of this session's parent. A child cannot resume its parent; send it a message with subagent_message instead.`,
 		);
 	}
 }

@@ -328,7 +328,7 @@ void describe("subagents extension wiring", () => {
 			await host.shutdownSession(ctx);
 		});
 
-		void it("leaves batch state untouched for a batch that the tool rejects for a stray top-level agent", async () => {
+		void it("leaves a batch to the message-end classifier, also when it shares a sync agent at the top level", async () => {
 			const dir = createTestDir();
 			const host = makeHostWithAgent(dir, "name: worker\ndescription: Works\nasync: false");
 			const ctx = makeCtx(dir);
@@ -337,7 +337,7 @@ void describe("subagents extension wiring", () => {
 				toolCallEvent("subagent", {
 					agent: "worker",
 					task: "Task",
-					children: [{ name: "child-one", title: "Child", agent: "worker" }],
+					children: [{ name: "child-one", title: "Child" }],
 				}),
 				ctx,
 			);

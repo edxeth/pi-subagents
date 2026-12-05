@@ -603,23 +603,27 @@ Sync launch:
 
 #### Several children in one call
 
-One `subagent` call can launch several children with `children`, a list where each item has its own `name`, `title` and `agent`. All of them start before the parent waits for any.
+One `subagent` call can launch several children with `children`, a list where each item has its own `name` and `title`. All of them start before the parent waits for any.
+
+`agent`, `model` and `thinking` at the top level of such a call apply to every item that does not set its own, so three children of one agent name the agent once.
 
 A `task` at the top level of such a call is the shared task: every child gets it. An item's own `task` is optional and is added after the shared one, separated by a blank line. So the same brief for three models is written once, and a brief with a different focus per child is the shared brief plus one short line per item:
 
 ```json
 {
+  "agent": "reviewer",
   "task": "Review the retry policy in src/webhook.ts for double charges.",
   "children": [
-    { "name": "retry-reviewer-one", "title": "Retry delay review", "agent": "reviewer", "task": "Look only at the delay values." },
-    { "name": "retry-reviewer-two", "title": "Retry audit log review", "agent": "reviewer", "task": "Look only at the audit log." }
+    { "name": "retry-reviewer-one", "title": "Retry delay review", "task": "Look only at the delay values." },
+    { "name": "retry-reviewer-two", "title": "Retry audit log review", "task": "Look only at the audit log." }
   ]
 }
 ```
 
-- An item whose own task is the shared task, or starts with it on lines of its own, gets it once, not twice.
+- An item whose own task is the shared task, or starts with it on lines of its own, gets it once, not twice. Task text is otherwise passed on unchanged.
+- An item with no agent of its own and none at the top level fails the call before anything starts: `Error: child "<name>" has no agent. Give it one, or set agent once at the top level.`
 - An item with no task of its own and no shared task fails the call before anything starts: `Error: child "<name>" has no task. Give it a task, or put a shared task at the top level.`
-- `name`, `title`, `agent`, `model` or `thinking` at the top level of a call with `children` fails the call before anything starts, because they would name a child that never starts: `Error: with children[], the top level takes only task, which every child gets. Move <fields> into a children item.`
+- `name` or `title` at the top level of a call with `children` fails the call before anything starts, because they would name a child that never starts: `Error: with children[], the top level takes only what every child shares (task, agent, model, thinking). Move <fields> into a children item.`
 - Children that need unrelated tasks go in separate `subagent` calls of the same message. By default Pi runs the calls of one message side by side; when Pi is set to run tools one after another, or a tool in that message declares that it must run alone, a child that makes the parent wait finishes before the next call starts.
 
 #### Mixed sync and async batches
@@ -933,7 +937,7 @@ What this does not bound: how long two members keep talking. Each letter costs t
 
 Resume tries to preserve the original launch shape: mode, model, prompt style, cwd, tools, extensions, and lifecycle settings. A resumed child should continue as the same child, even if the agent file changed after the first launch.
 
-A session cannot resume itself, and a child cannot resume the session of its parent: the process of that session still writes the file. `subagent_resume` refuses both (`Session <session file> is this session itself, and its process is still running. Launch a subagent for the work instead.`, `Session <session file> is the session of this session's parent. A child cannot resume its parent; send it a message with subagent_message instead.`).
+A session cannot resume itself, because its own process still writes the file. `subagent_resume` refuses it, also through a symlink: `Session <session file> is this session itself, and its process is still running. Launch a subagent for the work instead.`
 
 Do not resume attempt sessions of an `llm-as-a-verifier` launch. New attempts carry a `<session file>.vf-attempt` sidecar in every session mode, including `session-mode: standalone`. `subagent_resume` refuses attempts identified by their launch metadata or sidecar from every caller, even if the run folder was deleted:
 

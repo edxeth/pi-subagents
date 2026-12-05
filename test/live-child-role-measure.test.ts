@@ -348,6 +348,16 @@ void describe("run validity and classification", () => {
 		];
 
 		assert.equal(run("decision", [ask], {}, shared).taskVerbatim, true, "a task shared at the top of a batch");
+
+		const numeric = [
+			call("launch-1", "subagent", {
+				task: 42,
+				children: [{ agent: measure.PROBE_AGENT, name: "role-probe", task: 7 }],
+			}),
+			launched({ status: "batch", children: [{ agent: measure.PROBE_AGENT, sessionFile: CHILD_FILE }] }),
+		];
+
+		assert.equal(run("decision", [ask], {}, numeric).taskVerbatim, false, "a recorded task that is not text");
 	});
 
 	void it("a parent that launched nothing or changed the fixture duplicates; reading it does not", () => {

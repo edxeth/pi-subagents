@@ -50,13 +50,14 @@ export function isBatchCall(params: SubagentToolParams) {
 }
 
 const BATCH_CALL_SCHEMA = Type.Object({
-	children: Type.Array(Type.Unknown(), { minItems: 1 }),
+	children: Type.Union([Type.Array(Type.Unknown(), { minItems: 1 }), Type.Object({})]),
 	name: Type.Optional(Type.Unknown()),
 	title: Type.Optional(Type.Unknown()),
-	agent: Type.Optional(Type.Unknown()),
-	model: Type.Optional(Type.Unknown()),
-	thinking: Type.Optional(Type.Unknown()),
 });
+
+export function isBatchCallInput(args: ToolCallEvent["input"]) {
+	return Value.Check(BATCH_CALL_SCHEMA, args);
+}
 
 const TASK_TEXT_SCHEMA = Type.String();
 
@@ -64,7 +65,7 @@ export function readTaskText(task: string | undefined) {
 	return Value.Check(TASK_TEXT_SCHEMA, task) ? task : undefined;
 }
 
-const CHILD_ONLY_FIELDS = ["name", "title", "agent", "model", "thinking"] as const;
+const CHILD_ONLY_FIELDS = ["name", "title"] as const;
 
 export function getBatchTopLevelError(args: ToolCallEvent["input"]) {
 	if (!Value.Check(BATCH_CALL_SCHEMA, args)) return null;
@@ -72,31 +73,53 @@ export function getBatchTopLevelError(args: ToolCallEvent["input"]) {
 
 	if (stray.length === 0) return null;
 
-	return `Error: with children[], the top level takes only task, which every child gets. Move ${stray.join(", ")} into a children item.`;
+	return `Error: with children[], the top level takes only what every child shares (task, agent, model, thinking). Move ${stray.join(", ")} into a children item.`;
 }
 
 export function ownTaskBeyondShared(sharedTask: string | undefined, ownTask: string | undefined) {
-	const shared = sharedTask?.trim();
-	const own = ownTask?.trim();
+	const own = readTaskText(ownTask);
+	const shared = readTaskText(sharedTask)?.trim();
 
-	if (!shared || !own) return own || undefined;
+	if (own === undefined || own.trim() === "") return undefined;
 
-	if (own === shared) return undefined;
+	if (!shared) return own;
+	const fromFirstText = own.trimStart();
 
-	return own.startsWith(`${shared}\n`) ? own.slice(shared.length).trim() : own;
+	if (!fromFirstText.startsWith(shared)) return own;
+	const afterShared = fromFirstText.slice(shared.length);
+
+	if (afterShared.trim() === "") return undefined;
+
+	return /^\r?\n/.test(afterShared) ? afterShared.replace(/^[\r\n]+/, "") : own;
 }
 
-function withSharedTask(child: Partial<SubagentParamsInput>, sharedTask: string | undefined) {
+function sharedLaunchFields(params: SubagentToolParams) {
+	const shared: Partial<SubagentParamsInput> = {};
+
+	if (params.agent !== undefined) shared.agent = params.agent;
+
+	if (params.model !== undefined) shared.model = params.model;
+
+	if (params.thinking !== undefined) shared.thinking = params.thinking;
+
+	return shared;
+}
+
+function withSharedFields(child: Partial<SubagentParamsInput>, params: SubagentToolParams) {
 	const { task: ownTask, ...rest } = child;
-	const tasks = [sharedTask?.trim(), ownTaskBeyondShared(sharedTask, ownTask)].filter(Boolean);
-	const merged: Partial<SubagentParamsInput> = tasks.length > 0 ? { ...rest, task: tasks.join("\n\n") } : rest;
+	const sharedTask = readTaskText(params.task);
+	const sharedPart = sharedTask?.trim() ? sharedTask : undefined;
+	const tasks = [sharedPart, ownTaskBeyondShared(sharedTask, ownTask)].filter((task) => task !== undefined);
+	const merged: Partial<SubagentParamsInput> = { ...sharedLaunchFields(params), ...rest };
+
+	if (tasks.length > 0) merged.task = tasks.join("\n\n");
 
 	return merged;
 }
 
 export function getRequestedChildren(params: SubagentToolParams) {
 	if (params.children && isBatchCall(params)) {
-		return params.children.map((child) => withSharedTask(stripInternalLaunchOverrides(child), params.task));
+		return params.children.map((child) => withSharedFields(stripInternalLaunchOverrides(child), params));
 	}
 
 	return [stripInternalLaunchOverrides(params)];

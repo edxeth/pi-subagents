@@ -234,6 +234,31 @@ void describe("classifyAssistantMessageForMixedBatch", () => {
 		assert.equal(shouldAwaitSubagentLaunch(asyncRunning()), false);
 	});
 
+	void it("reads a single children object as the batch of one that Pi makes of it", () => {
+		classifyAssistantMessageForMixedBatch(
+			message(
+				call("subagent", { name: "stray-name", children: { agent: "blocker" } }),
+				call("subagent", { agent: "scout" }),
+			),
+			loader,
+		);
+		assert.equal(shouldAwaitSubagentLaunch(asyncRunning()), false);
+		resetSubagentBatchStopRequest();
+		classifyAssistantMessageForMixedBatch(
+			message(call("subagent", { agent: "scout", children: { agent: "blocker" } }), call("bash")),
+			loader,
+		);
+		assert.equal(shouldAwaitSubagentLaunch(asyncRunning()), true);
+	});
+
+	void it("holds the barrier for a batch whose children take a sync agent from the top level", () => {
+		classifyAssistantMessageForMixedBatch(
+			message(call("subagent", { agent: "blocker", children: [{ name: "one" }, { agent: "scout" }] }), call("bash")),
+			loader,
+		);
+		assert.equal(shouldAwaitSubagentLaunch(asyncRunning()), true);
+	});
+
 	void it("uses the top-level launch when children is empty or not an array", () => {
 		for (const children of [[], "bad"]) {
 			resetSubagentBatchStopRequest();

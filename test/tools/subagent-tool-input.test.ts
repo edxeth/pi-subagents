@@ -603,6 +603,53 @@ void describe("subagent tool input boundary", () => {
 		);
 	});
 
+	void it("passes task text through unchanged and gives a repeated shared task once across line-break styles", async () => {
+		const { launched, tool } = registerSubagentTool();
+
+		await tool.execute(
+			"call-bytes",
+			{ children: [{ ...child("indent-scout"), task: "    indented first line\nend  " }] },
+			undefined,
+			undefined,
+			executeContext,
+		);
+		await tool.execute(
+			"call-crlf",
+			{
+				task: "Shared brief",
+				children: [
+					{ ...child("crlf-scout"), task: "Shared brief\r\n\r\nAngle: tokens" },
+					{ ...child("code-scout"), task: "    indented own line" },
+				],
+			},
+			undefined,
+			undefined,
+			executeContext,
+		);
+
+		assert.deepEqual(
+			launched.map((params) => params.task),
+			["    indented first line\nend  ", "Shared brief\n\nAngle: tokens", "Shared brief\n\n    indented own line"],
+		);
+	});
+
+	void it("names the child and the top level when a batch child has no agent", async () => {
+		const { launched, tool } = registerSubagentTool();
+		const { agent: _agent, ...agentless } = child("agentless-scout");
+
+		await assert.rejects(
+			tool.execute(
+				"call-agentless",
+				{ children: [child("listed-scout"), agentless] },
+				undefined,
+				undefined,
+				executeContext,
+			),
+			/child "agentless-scout" has no agent\. Give it one, or set agent once at the top level\./,
+		);
+		assert.equal(launched.length, 0);
+	});
+
 	void it("keeps the shared task when its text only occurs inside a child's unrelated task", async () => {
 		const { launched, tool } = registerSubagentTool();
 
@@ -626,7 +673,7 @@ void describe("subagent tool input boundary", () => {
 		);
 	});
 
-	void it("refuses launch fields at the top level of a batch, where they would name a child that never starts", async () => {
+	void it("refuses a name or title at the top level of a batch, where they would name a child that never starts", async () => {
 		const { launched, tool } = registerSubagentTool();
 		const { task: _task, ...strayChild } = child("stray-scout");
 
@@ -638,9 +685,38 @@ void describe("subagent tool input boundary", () => {
 				undefined,
 				executeContext,
 			),
-			/with children\[\], the top level takes only task, which every child gets\. Move name, title, agent into a children item\./,
+			/with children\[\], the top level takes only what every child shares \(task, agent, model, thinking\)\. Move name, title into a children item\./,
 		);
 		assert.equal(launched.length, 0);
+	});
+
+	void it("gives every batch child the top-level agent, model and thinking unless the child sets its own", async () => {
+		const { launched, tool } = registerSubagentTool();
+		const { agent: _agent, ...agentless } = child("shared-agent-scout");
+
+		await tool.execute(
+			"call-shared-agent",
+			{
+				agent: "worker-a",
+				model: "provider/shared",
+				thinking: "low",
+				children: [
+					agentless,
+					{ ...child("own-agent-scout"), agent: "worker-b", model: "provider/own", thinking: "high" },
+				],
+			},
+			undefined,
+			undefined,
+			executeContext,
+		);
+
+		assert.deepEqual(
+			launched.map((params) => [params.name, params.agent, params.model, params.thinking]),
+			[
+				["shared-agent-scout", "worker-a", "provider/shared", "low"],
+				["own-agent-scout", "worker-b", "provider/own", "high"],
+			],
+		);
 	});
 
 	void it("refuses a batch child with no task of its own and no top-level task before starting anything", async () => {

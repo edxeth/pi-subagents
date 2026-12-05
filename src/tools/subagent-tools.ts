@@ -87,7 +87,7 @@ export const SubagentChildParams = Type.Object({
 	name: Type.String(),
 	task: Type.Optional(Type.String()),
 	title: Type.String(),
-	agent: Type.String(),
+	agent: Type.Optional(Type.String()),
 	model: Type.Optional(Type.String()),
 	thinking: Type.Optional(Type.String()),
 });
@@ -104,7 +104,7 @@ export const SubagentParams = Type.Object({
 	children: Type.Optional(
 		Type.Array(SubagentChildParams, {
 			description:
-				"Several launches in one call; name, title and agent go in each item. An item's task is optional and holds only what differs: it is added after the top-level task.",
+				"Several launches in one call. Each item needs name and title, and its own agent unless the top level sets one agent for all (model and thinking likewise). An item's task is optional and holds only what differs: it is added after the top-level task.",
 		}),
 	),
 });
@@ -349,6 +349,12 @@ export function registerSubagentCoreTools(
 				const currentAgent = parseSpawnEnv(process.env).callerAgent ?? undefined;
 
 				const prepared: PreparedChildLaunch[] = children.map((child) => {
+					if (isBatchCall(params) && !child.agent?.trim()) {
+						throw new Error(
+							`Error: child "${child.name}" has no agent. Give it one, or set agent once at the top level.`,
+						);
+					}
+
 					const agentDefs = runtime.loadAgentDefaults(child.agent, ctx);
 					const error = getLaunchError(child, agentDefs, currentAgent);
 
@@ -425,7 +431,8 @@ export function registerSubagentCoreTools(
 
 					children.forEach((child, index) => {
 						if (index > 0) lines.push("");
-						const agent = child.agent ? theme.fg("dim", ` ${agentTag(child.agent)}`) : "";
+						const childAgent = child.agent ?? args.agent;
+						const agent = childAgent ? theme.fg("dim", ` ${agentTag(childAgent)}`) : "";
 						lines.push(`${theme.fg("accent", theme.bold(child.name ?? "subagent"))}${agent}`);
 						const ownTask = ownTaskBeyondShared(sharedTask, readTaskText(child.task));
 						const taskPreview = formatTaskPreview(ownTask, context, theme).replace(/^\n/, "");

@@ -30,9 +30,21 @@ function readLaunchArguments(value: LaunchArguments | undefined) {
 	return (Value.Check(LAUNCH_ARGUMENTS_SCHEMA, value) ? value : {}) satisfies LaunchArguments;
 }
 
+const SINGLE_CHILD_SCHEMA = Type.Object({});
+
+function withSharedAgent(child: LaunchArguments, sharedAgent: LaunchArguments["agent"]) {
+	return { agent: child.agent ?? sharedAgent, cwd: child.cwd } satisfies LaunchArguments;
+}
+
 function getRequestedSubagentChildren(args: LaunchArguments) {
-	if (Array.isArray(args.children) && args.children.length > 0) {
-		return args.children.map((child) => readLaunchArguments(child));
+	const children = Array.isArray(args.children)
+		? args.children
+		: Value.Check(SINGLE_CHILD_SCHEMA, args.children)
+			? [args.children]
+			: [];
+
+	if (children.length > 0) {
+		return children.map((child) => withSharedAgent(readLaunchArguments(child), args.agent));
 	}
 
 	return [args] satisfies LaunchArguments[];

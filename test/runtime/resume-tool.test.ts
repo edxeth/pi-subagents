@@ -1,4 +1,5 @@
 import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/runtime/resume-service.ts";
+import { symlinkSync } from "node:fs";
 import type { RunningSubagent } from "../../src/types.ts";
 import { readSubagentLaunchMetadataEntries } from "../../src/session/launch-metadata-reader.ts";
 import {
@@ -810,20 +811,20 @@ void describe("subagent_resume same-session guard", () => {
 		);
 	});
 
-	void it("refuses to resume the session of the caller's own parent", async () => {
+	void it("refuses to resume the caller's own session through a symlink to it", async () => {
 		const dir = createTestDir();
 		const sessionFile = writeChildSession(dir);
-		process.env.PI_SUBAGENT_PARENT_SESSION = `${dir}/./child.jsonl`;
+		const alias = join(dir, "alias.jsonl");
+		symlinkSync(sessionFile, alias);
 
-		try {
-			await assert.rejects(
-				() =>
-					resumeSubagentSession({ trustedProjectCwd: null, sessionFile, mode: "background" }, createResumeRuntime()),
-				/is the session of this session's parent\. A child cannot resume its parent; send it a message with subagent_message instead\./,
-			);
-		} finally {
-			delete process.env.PI_SUBAGENT_PARENT_SESSION;
-		}
+		await assert.rejects(
+			() =>
+				resumeSubagentSession(
+					{ trustedProjectCwd: null, sessionFile: alias, mode: "background" },
+					{ ...createResumeRuntime(), getParentSession: () => ({ sessionId: "s", sessionFile }) },
+				),
+			/is this session itself, and its process is still running\./,
+		);
 	});
 
 	void it("resumes a session while another child runs on a different session file", async () => {

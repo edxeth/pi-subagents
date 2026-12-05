@@ -202,6 +202,12 @@ void describe("subagent spawn renderCall", () => {
 		);
 	});
 
+	void it("labels a batch child with the agent shared at the top level", () => {
+		const text = renderCall({ agent: "worker-a", task: "Shared brief", children: [{ name: "batch-one" }] });
+
+		assert.match(text, /Launch 1 agent\n\nShared brief\n\nbatch-one \(worker-a\)$/);
+	});
+
 	void it("draws a batch header while a child's streamed task is not text yet", () => {
 		const text = renderCall({ task: "Shared brief", children: [{ name: "batch-one", agent: "worker-a", task: 7 }] });
 
