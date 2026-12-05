@@ -36,7 +36,7 @@ const WAIT_MS = 5000;
 
 const LONG_COMMAND = "sleep 30";
 
-const TERM_IMMUNE_GRANDCHILD = "(trap '' TERM; exec sleep 30) & echo $! > child.pid; wait";
+const TERM_IMMUNE_GRANDCHILD = "(trap '' TERM; exec sh -c 'echo $$ > child.pid; exec sleep 30') & true; wait";
 
 function isLive(pid: number) {
 	const stat = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim();
@@ -222,9 +222,12 @@ function heldTimeLimit() {
 }
 
 async function grandchildPid(dir: string) {
-	await waitUntil(() => existsSync(join(dir, "child.pid")), "the grandchild's pid file", WAIT_MS);
+	const pidFile = join(dir, "child.pid");
+	const writtenPid = () => (existsSync(pidFile) ? readFileSync(pidFile, "utf8").trim() : "");
 
-	return Number(readFileSync(join(dir, "child.pid"), "utf8").trim());
+	await waitUntil(() => writtenPid() !== "", "the grandchild's pid file", WAIT_MS);
+
+	return Number(writtenPid());
 }
 
 void describe("background jobs", () => {
