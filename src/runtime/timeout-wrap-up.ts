@@ -1,5 +1,5 @@
 import { spawn, type SpawnOptions } from "node:child_process";
-import { type EventEmitter, once } from "node:events";
+import { once } from "node:events";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getArtifactStorageRoot } from "../artifact-storage.ts";
@@ -32,6 +32,7 @@ import {
 } from "../tools/timeout-reminders.ts";
 import { SPAWNING_TOOL_NAMES } from "../tools/tool-names.ts";
 import type { RunningSubagent } from "../types.ts";
+import { untilChildSpawns } from "./child-start-wait.ts";
 import { messageRuleEnv, parentIdentityEnv } from "./message-rules.ts";
 import { launchJobLogEnv } from "./job-log-folders.ts";
 import { PI_SUBAGENT_TREE_DIR } from "./tree-membership.ts";
@@ -69,19 +70,6 @@ function waitForDelay(ms: number, signal?: AbortSignal) {
 		if (signal?.aborted) onAbort();
 		else signal?.addEventListener("abort", onAbort, { once: true });
 	});
-}
-
-const START_HOLD_MS = 1000;
-
-// WARNING: a hosted child reports its start from timers that do not hold the event loop; without this hold a pi -p parent exits here.
-export async function untilChildSpawns(child: EventEmitter) {
-	const hold = setInterval(() => undefined, START_HOLD_MS);
-
-	try {
-		await once(child, "spawn");
-	} finally {
-		clearInterval(hold);
-	}
 }
 
 function rememberTail(current: string | undefined, chunk: Buffer | string) {
@@ -285,7 +273,7 @@ async function restartBackgroundWrapUpProcess(
 
 	if (hosted?.kind === "hosted") {
 		running.childProcess = hosted.child;
-		await untilChildSpawns(hosted.child);
+		await untilChildSpawns(hosted.child, { signal, detachable: running });
 
 		return;
 	}

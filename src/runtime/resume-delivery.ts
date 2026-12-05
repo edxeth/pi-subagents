@@ -1,5 +1,4 @@
 import { spawn, type SpawnOptions } from "node:child_process";
-import { once } from "node:events";
 import { startHostedBackgroundChild } from "../launch/background-host.ts";
 import { endChildInput } from "../launch/child-input.ts";
 import { getPiInvocation, getSubagentChildProcessEnv, type PiInvocation } from "../launch/child-command.ts";
@@ -10,6 +9,7 @@ import { awaitSpawnAcknowledgement, SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS } from "../
 import { forgetLauncherLink } from "../launch/launcher-link.ts";
 import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from "../launch/shell-command.ts";
 import { createSurface, resolveHerdrPlacementPolicy, sendShellCommandToNewSurface } from "../mux.ts";
+import { untilChildSpawns } from "./child-start-wait.ts";
 import { resolveResumeHerdrPlacementPolicy } from "./resume-invocation.ts";
 import { getDoneSentinelFile } from "../session/session-files.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
@@ -63,7 +63,7 @@ export async function deliverResumedBackground(input: ResumeDeliveryInput) {
 	if (!input.confirmStart) return;
 
 	try {
-		await once(child, "spawn");
+		await untilChildSpawns(child, { detachable: input.running });
 	} catch (error) {
 		throw notStarted(error instanceof Error ? error : new Error(String(error)));
 	}
