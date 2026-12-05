@@ -233,7 +233,7 @@ function drawnFacts(facts) {
 function groupChildTitle(facts, count) {
 	const number = Number(/^pi-hc-group-group-(\d+)-[0-9a-f]+$/.exec(facts?.name ?? "")?.[1]);
 
-	return Number.isInteger(number) && number >= 1 && number <= count ? `[hc-group] Group ${number}` : undefined;
+	return Number.isInteger(number) && number >= 1 && number <= count ? `(hc-group) Group ${number}` : undefined;
 }
 
 // WARNING: herdr-core reports 200x120 until the app draws a pane, and the app draws only a selected tab.
@@ -577,7 +577,7 @@ async function main() {
 			const ownTabNames = ownTabs.map((t) => panes.tabNames.get(t.labels["herdr.tab"]));
 			check(
 				"each tab of its own is named after its child's session",
-				ownTabNames.every((name) => /^\[hc-pane\] Pane (one|two|three)$/.test(name ?? "")),
+				ownTabNames.every((name) => /^\(hc-pane\) Pane (one|two|three)$/.test(name ?? "")),
 				ownTabNames,
 			);
 			check("child terminals closed after their results", !panes.leftovers, panes.leftovers);
