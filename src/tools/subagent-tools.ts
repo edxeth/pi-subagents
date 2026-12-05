@@ -427,6 +427,8 @@ export function registerSubagentCoreTools(
 						ownTask: ownTaskBeyondShared(sharedTask, readTaskText(child.task)),
 					}));
 
+					const header = `▸ ${theme.fg("toolTitle", theme.bold("Launch"))} ${theme.fg("toolTitle", theme.bold(children.length === 1 ? "1 agent" : `${children.length} agents`))}`;
+
 					if (batch.every((child) => child.ownTask === undefined)) {
 						const tag = (agent: string | undefined) => (agent ? theme.fg("dim", ` ${agentTag(agent)}`) : "");
 						const oneAgent = batch.every((child) => child.agent === batch[0].agent);
@@ -435,17 +437,12 @@ export function registerSubagentCoreTools(
 							? batch.map((child) => child.name).join(", ") + tag(batch[0].agent)
 							: batch.map((child) => child.name + tag(child.agent)).join(", ");
 
-						text.setText(
-							`▸ ${theme.fg("toolTitle", theme.bold("Launch"))} ${names}${formatTaskPreview(sharedTask, context, theme)}`,
-						);
+						text.setText(`${header}: ${names}${formatTaskPreview(sharedTask, context, theme)}`);
 
 						return text;
 					}
 
-					const lines = [
-						`▸ ${theme.fg("toolTitle", theme.bold("Launch"))} ${theme.fg("toolTitle", theme.bold(children.length === 1 ? "1 agent" : `${children.length} agents`))}`,
-						"",
-					];
+					const lines = [header, ""];
 
 					const sharedPreview = formatTaskPreview(sharedTask, context, theme).replace(/^\n/, "");
 
