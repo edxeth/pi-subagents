@@ -202,16 +202,41 @@ void describe("subagent spawn renderCall", () => {
 		);
 	});
 
+	void it("names every child on the header line when all children share the prompt", () => {
+		const text = renderCall({
+			task: "Shared brief",
+			children: [
+				{ name: "batch-one", agent: "worker-a" },
+				{ name: "batch-two", agent: "worker-a", task: "Shared brief" },
+				{ name: "batch-three", agent: "worker-a" },
+			],
+		});
+
+		assert.match(text, /^▸ Launch batch-one, batch-two, batch-three \(worker-a\)\nShared brief$/);
+	});
+
+	void it("tags each name on the header line when children that share the prompt run different agents", () => {
+		const text = renderCall({
+			task: "Shared brief",
+			children: [
+				{ name: "batch-one", agent: "worker-a" },
+				{ name: "batch-two", agent: "worker-b" },
+			],
+		});
+
+		assert.match(text, /^▸ Launch batch-one \(worker-a\), batch-two \(worker-b\)\nShared brief$/);
+	});
+
 	void it("labels a batch child with the agent shared at the top level", () => {
 		const text = renderCall({ agent: "worker-a", task: "Shared brief", children: [{ name: "batch-one" }] });
 
-		assert.match(text, /Launch 1 agent\n\nShared brief\n\nbatch-one \(worker-a\)$/);
+		assert.match(text, /^▸ Launch batch-one \(worker-a\)\nShared brief$/);
 	});
 
 	void it("draws a batch header while a child's streamed task is not text yet", () => {
 		const text = renderCall({ task: "Shared brief", children: [{ name: "batch-one", agent: "worker-a", task: 7 }] });
 
-		assert.match(text, /Launch 1 agent\n\nShared brief\n\nbatch-one \(worker-a\)$/);
+		assert.match(text, /^▸ Launch batch-one \(worker-a\)\nShared brief$/);
 	});
 
 	void it("renders a single launch call even when children carries non-array garbage", () => {

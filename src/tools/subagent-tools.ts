@@ -419,23 +419,43 @@ export function registerSubagentCoreTools(
 				const children = Array.isArray(args.children) ? args.children : undefined;
 
 				if (children?.length) {
+					const sharedTask = readTaskText(args.task);
+
+					const batch = children.map((child) => ({
+						name: theme.fg("accent", theme.bold(child.name ?? "subagent")),
+						agent: child.agent ?? args.agent,
+						ownTask: ownTaskBeyondShared(sharedTask, readTaskText(child.task)),
+					}));
+
+					if (batch.every((child) => child.ownTask === undefined)) {
+						const tag = (agent: string | undefined) => (agent ? theme.fg("dim", ` ${agentTag(agent)}`) : "");
+						const oneAgent = batch.every((child) => child.agent === batch[0].agent);
+
+						const names = oneAgent
+							? batch.map((child) => child.name).join(", ") + tag(batch[0].agent)
+							: batch.map((child) => child.name + tag(child.agent)).join(", ");
+
+						text.setText(
+							`▸ ${theme.fg("toolTitle", theme.bold("Launch"))} ${names}${formatTaskPreview(sharedTask, context, theme)}`,
+						);
+
+						return text;
+					}
+
 					const lines = [
 						`▸ ${theme.fg("toolTitle", theme.bold("Launch"))} ${theme.fg("toolTitle", theme.bold(children.length === 1 ? "1 agent" : `${children.length} agents`))}`,
 						"",
 					];
 
-					const sharedTask = readTaskText(args.task);
 					const sharedPreview = formatTaskPreview(sharedTask, context, theme).replace(/^\n/, "");
 
 					if (sharedPreview) lines.push(sharedPreview, "");
 
-					children.forEach((child, index) => {
+					batch.forEach((child, index) => {
 						if (index > 0) lines.push("");
-						const childAgent = child.agent ?? args.agent;
-						const agent = childAgent ? theme.fg("dim", ` ${agentTag(childAgent)}`) : "";
-						lines.push(`${theme.fg("accent", theme.bold(child.name ?? "subagent"))}${agent}`);
-						const ownTask = ownTaskBeyondShared(sharedTask, readTaskText(child.task));
-						const taskPreview = formatTaskPreview(ownTask, context, theme).replace(/^\n/, "");
+						const agent = child.agent ? theme.fg("dim", ` ${agentTag(child.agent)}`) : "";
+						lines.push(`${child.name}${agent}`);
+						const taskPreview = formatTaskPreview(child.ownTask, context, theme).replace(/^\n/, "");
 
 						if (taskPreview) lines.push(taskPreview);
 					});
