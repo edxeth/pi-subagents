@@ -417,7 +417,7 @@ void describe("subagent tool input boundary", () => {
 				"Subagents are separate Pi processes that work outside this chat turn. " +
 					"Use one when a listed agent clearly fits specialist, complex, or parallel work. " +
 					"Do quick answers, simple file reads, and tiny one-shot edits yourself. " +
-					"Follow the roster fields; <subagent-rules> defines them.\n",
+					"Follow the roster fields in <subagents>; its <rules> define them.\n",
 			),
 		);
 		assert.ok(

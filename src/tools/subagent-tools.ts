@@ -326,7 +326,7 @@ export function registerSubagentCoreTools(
 				"Subagents are separate Pi processes that work outside this chat turn. " +
 				"Use one when a listed agent clearly fits specialist, complex, or parallel work. " +
 				"Do quick answers, simple file reads, and tiny one-shot edits yourself. " +
-				"Follow the roster fields; <subagent-rules> defines them.\n" +
+				"Follow the roster fields in <subagents>; its <rules> define them.\n" +
 				"How to call:\n" +
 				"- One subagent: set agent, name, title, and task.\n" +
 				"- Several subagents for one request: make one call with children[], so all start before any waiting. " +

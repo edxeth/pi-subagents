@@ -570,7 +570,7 @@ void describe("agent definitions and catalog", () => {
 		assert.match(tool.description, /Launch subagents from agents in the subagent roster/);
 		assert.match(tool.description, /Never infer them from quality, depth, urgency, safety, or cost language/);
 		assert.match(tool.promptSnippet, /separate Pi processes that work outside this chat turn/);
-		assert.match(tool.promptSnippet, /Follow the roster fields; <subagent-rules> defines them/);
+		assert.match(tool.promptSnippet, /Follow the roster fields in <subagents>; its <rules> define them/);
 		assert.match(tool.promptSnippet, /make one call with children/);
 		assert.match(tool.promptSnippet, /If the user names several agents, launch each named agent exactly once/);
 		assert.match(tool.promptSnippet, /Do not substitute one agent for another/);
