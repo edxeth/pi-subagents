@@ -13,7 +13,7 @@ void describe("child context boundary spawn grants", () => {
 
 		assert.ok(
 			text.includes(
-				"You may spawn only these agents: worker, reviewer. Remaining nested spawn budget: 3. Max concurrent children: 2.",
+				"You may launch only these agents: worker, reviewer. Remaining nested launch budget: 3. Max concurrent children: 2.",
 			),
 			text,
 		);
@@ -29,7 +29,7 @@ void describe("child context boundary spawn grants", () => {
 		});
 
 		assert.ok(
-			text.includes("You may spawn any agent. Remaining nested spawn budget: 1. Max concurrent children: unlimited."),
+			text.includes("You may launch any agent. Remaining nested launch budget: 1. Max concurrent children: unlimited."),
 			text,
 		);
 	});
@@ -43,7 +43,7 @@ void describe("child context boundary spawn grants", () => {
 			spawnWidth: null,
 		});
 
-		assert.ok(text.includes("You may spawn only these agents: (none)."), text);
+		assert.ok(text.includes("You may launch only these agents: (none)."), text);
 	});
 
 	void it("omits the grant sentence when the spawn budget is exhausted", () => {
@@ -55,8 +55,8 @@ void describe("child context boundary spawn grants", () => {
 			spawnWidth: 2,
 		});
 
-		assert.ok(!text.includes("You may spawn"), text);
-		assert.ok(!text.includes("Remaining nested spawn budget"), text);
+		assert.ok(!text.includes("You may launch"), text);
+		assert.ok(!text.includes("Remaining nested launch budget"), text);
 	});
 
 	void it("tells a grantless child not to imitate the parent's spawning", () => {
@@ -64,12 +64,12 @@ void describe("child context boundary spawn grants", () => {
 
 		assert.ok(
 			text.includes(
-				"Subagent-spawning tools are not available in this child session. " +
+				"Subagent-launching tools are not available in this child session. " +
 					"If prior context shows the parent using such tools, do not imitate that; " +
 					"complete your assignment with your available tools.",
 			),
 			text,
 		);
-		assert.ok(!text.includes("You may spawn"), text);
+		assert.ok(!text.includes("You may launch"), text);
 	});
 });

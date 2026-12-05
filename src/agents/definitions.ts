@@ -279,7 +279,7 @@ function parseSpawning(raw: string | undefined) {
 
 	for (const name of names) {
 		if (RESERVED_SPAWNING_NAMES.has(name)) {
-			throw new Error(`Invalid spawning value: reserved agent name "${name}" cannot appear in a spawn list.`);
+			throw new Error(`Invalid spawning value: reserved agent name "${name}" cannot appear in a spawning list.`);
 		}
 	}
 

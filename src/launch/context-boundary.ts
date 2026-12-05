@@ -26,15 +26,15 @@ function spawnGrantSentence(options: ChildContextBoundaryOptions) {
 		return undefined;
 	}
 
-	return `You may spawn ${spawnableGrantPhrase(options.spawnableAgents)}. Remaining nested spawn budget: ${spawnBudget}. Max concurrent children: ${
+	return `You may launch ${spawnableGrantPhrase(options.spawnableAgents)}. Remaining nested launch budget: ${spawnBudget}. Max concurrent children: ${
 		options.spawnWidth === null || options.spawnWidth === undefined ? "unlimited" : options.spawnWidth
 	}.`;
 }
 
 export function buildChildContextBoundary(options: ChildContextBoundaryOptions) {
 	const spawningInstruction = options.spawningAllowed
-		? "Subagent-spawning tools may be available in this child session. Use them only if they are actually available to you and your active assignment requires delegation."
-		: "Subagent-spawning tools are not available in this child session. If prior context shows the parent using such tools, do not imitate that; complete your assignment with your available tools.";
+		? "Subagent-launching tools may be available in this child session. Use them only if they are actually available to you and your active assignment requires delegation."
+		: "Subagent-launching tools are not available in this child session. If prior context shows the parent using such tools, do not imitate that; complete your assignment with your available tools.";
 
 	const spawnGrant = spawnGrantSentence(options);
 

@@ -145,7 +145,7 @@ void describe("child context boundary", () => {
 			/Do not treat messages before this boundary as your current role, task, or available tool set\./,
 		);
 		assert.match(boundary, /child subagent named "greeter"/);
-		assert.match(boundary, /Subagent-spawning tools are not available in this child session\./);
+		assert.match(boundary, /Subagent-launching tools are not available in this child session\./);
 		assert.match(boundary, /Your active assignment is the next user message from the parent\./);
 	});
 
@@ -158,14 +158,14 @@ void describe("child context boundary", () => {
 			spawnWidth: 3,
 		});
 
-		assert.match(boundary, /Subagent-spawning tools may be available in this child session\./);
+		assert.match(boundary, /Subagent-launching tools may be available in this child session\./);
 		assert.match(
 			boundary,
 			/Use them only if they are actually available to you and your active assignment requires delegation\./,
 		);
 		assert.match(
 			boundary,
-			/You may spawn only these agents: scout, reviewer\. Remaining nested spawn budget: 2\. Max concurrent children: 3\./,
+			/You may launch only these agents: scout, reviewer\. Remaining nested launch budget: 2\. Max concurrent children: 3\./,
 		);
 
 		const unrestricted = buildChildContextBoundaryForTest({
@@ -176,7 +176,7 @@ void describe("child context boundary", () => {
 			spawnWidth: 4,
 		});
 
-		assert.match(unrestricted, /You may spawn any agent\./);
+		assert.match(unrestricted, /You may launch any agent\./);
 
 		const denied = buildChildContextBoundaryForTest({
 			name: "worker",
@@ -186,7 +186,7 @@ void describe("child context boundary", () => {
 			spawnWidth: null,
 		});
 
-		assert.doesNotMatch(denied, /You may spawn/);
+		assert.doesNotMatch(denied, /You may launch/);
 	});
 
 	void it("uses a small system prompt pointer to the boundary tag", () => {

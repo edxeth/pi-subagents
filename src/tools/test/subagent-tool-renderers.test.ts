@@ -159,7 +159,7 @@ void describe("subagent spawn renderCall", () => {
 			.join("\n");
 
 		assert.equal(component, reused, "renderCall must reuse the caller's last Text component");
-		assert.match(text, /Spawn/);
+		assert.match(text, /Launch/);
 		assert.match(text, /3 agents/);
 		assert.match(text, /batch-one/);
 		assert.match(text, /\(worker-a\)/);
@@ -180,7 +180,7 @@ void describe("subagent spawn renderCall", () => {
 			children: "garbage",
 		});
 
-		assert.match(text, /Spawn/);
+		assert.match(text, /Launch/);
 		assert.match(text, /solo-scout/);
 		assert.match(text, /\(worker-a\)/);
 		assert.match(text, /Scout it/);
@@ -190,7 +190,7 @@ void describe("subagent spawn renderCall", () => {
 	void it("renders a single launch call with name, agent, and task preview", () => {
 		const text = renderCall({ name: "solo-scout", agent: "worker-a", task: "Scout it" });
 
-		assert.match(text, /Spawn/);
+		assert.match(text, /Launch/);
 		assert.match(text, /solo-scout/);
 		assert.match(text, /\(worker-a\)/);
 		assert.match(text, /Scout it/);

@@ -64,7 +64,7 @@ function resolveResumeSpawnPolicy(
 	);
 
 	if (!spawnPolicy.allowed) {
-		throw new Error(`Error: ${spawnPolicy.reason ?? "Spawn policy denied this target."}`);
+		throw new Error(`Error: ${spawnPolicy.reason ?? "Launch policy denied this target."}`);
 	}
 
 	return spawnPolicy;

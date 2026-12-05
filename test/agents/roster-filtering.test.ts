@@ -124,7 +124,7 @@ void describe("roster filtering", () => {
 			supersedes: true,
 		});
 		assert.ok(!Array.isArray(message.content));
-		assert.match(message.content, /No agents are spawnable in this session/);
+		assert.match(message.content, /No agents can be launched in this session/);
 		assert.doesNotMatch(message.content, /root-only|other-only|public/);
 
 		await host.shutdownSession(extensionContext({ cwd: dir, hasUI: false }));

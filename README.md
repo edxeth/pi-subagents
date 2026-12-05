@@ -63,7 +63,7 @@ By default, the first children share the parent's tab while every pane stays rea
 ### Orchestrator mode
 
 You can turn the parent session into an orchestrator — an agent that can only
-delegate. It spawns sub-agents, waits for results, and synthesizes answers.
+delegate. It launches sub-agents, waits for results, and synthesizes answers.
 It cannot read files, run commands, edit code, or search the codebase itself.
 
 #### Why orchestrator mode exists
@@ -337,7 +337,7 @@ The wrap-up child reads a standalone message shaped like this:
 ```text
 This clock belongs to the current logical sub-agent run. A process restart for
 wrap-up does not reset it. Conversation inherited or forked when the original
-child was spawned consumed zero seconds of it. The elapsed and remaining values
+child was launched consumed zero seconds of it. The elapsed and remaining values
 below are authoritative; do not infer time from the transcript.
 
 Time limit: you have been running for 720s, and your limit is 900s for this
@@ -650,7 +650,7 @@ A child session has two questions:
 
 The `context` labels from ambient awareness (`fresh_chat_needs_full_brief` and `copy_of_this_chat`) describe model memory. They do not describe where Pi stores the child in the session tree. A `lineage-only` child is still a child of the parent session even though its model starts clean.
 
-For nested launches, `parent` means the session that spawned the child:
+For nested launches, `parent` means the session that launched the child:
 
 ```text
 top-level session
@@ -956,7 +956,7 @@ For large output, let the child use Pi's `write` tool and mention the path in it
 
 ## Observing children
 
-A parent can see where each of its running children, and every member below them, is without asking them. The `subagent_status` tool is registered with the spawning tools (`spawning` grants it, `deny-tools: subagent_status` removes it, orchestrator mode allows it) and only the model calls it. A member observes only its own descendants: its children, their children and deeper. The top-level session can read a grandchild's status and steps; a coordinator can read its own children and theirs. Anyone else (your parent, an ancestor, a sibling, a cousin, the top-level session, yourself) is refused with that rule and the list of members you can observe. A running [LLM-as-a-verifier](#llm-as-a-verifier) run is not observable either: it has no single session to show.
+A parent can see where each of its running children, and every member below them, is without asking them. The `subagent_status` tool is registered with the launching tools (`spawning` grants it, `deny-tools: subagent_status` removes it, orchestrator mode allows it) and only the model calls it. A member observes only its own descendants: its children, their children and deeper. The top-level session can read a grandchild's status and steps; a coordinator can read its own children and theirs. Anyone else (your parent, an ancestor, a sibling, a cousin, the top-level session, yourself) is refused with that rule and the list of members you can observe. A running [LLM-as-a-verifier](#llm-as-a-verifier) run is not observable either: it has no single session to show.
 
 `who` takes a name or id like `subagent_message`'s `to` (see [Messaging anyone in the tree](#messaging-anyone-in-the-tree)): a member id, the run id a launch reported, a tree path such as `root/lead/fixer`, or a name when it is unique in the tree. An unknown or ambiguous address is refused with at most 20 members you can observe, your children first; a name that now points to another member than the one you last observed under it is refused with both candidates. Members below your children are found through the tree directory, so with `PI_SUBAGENT_DISABLE_MESSAGING=1` (no tree directory) or in a child whose launch passed none, only your running direct children are observable, by name or id.
 
@@ -1315,7 +1315,7 @@ deny-tools: bash,edit,write,ask_user
 
 By default a child cannot launch subagents: `spawning` is `false`, which removes its `subagent`, `subagent_resume`, and `subagent_kill` tools. Set `spawning` only on agents that coordinate others. The four fields above define what such a child may do; this section adds the rules the table cannot show.
 
-`tools:` narrows the child's work tools; it does not revoke a spawn grant. When `spawning` is enabled, `subagent`, `subagent_resume`, `subagent_kill`, `subagent_status`, and `background_command` stay available alongside a narrowed `tools:` list, exactly like `subagent_done`. Use `deny-tools` (or leave `spawning` off) to take them away. `subagent_message` stays in a narrowed `tools:` list with or without `spawning`, because every child can message its parent; `deny-tools: subagent_message` or `message-to: none` takes it away.
+`tools:` narrows the child's work tools; it does not revoke a launch grant. When `spawning` is enabled, `subagent`, `subagent_resume`, `subagent_kill`, `subagent_status`, and `background_command` stay available alongside a narrowed `tools:` list, exactly like `subagent_done`. Use `deny-tools` (or leave `spawning` off) to take them away. `subagent_message` stays in a narrowed `tools:` list with or without `spawning`, because every child can message its parent; `deny-tools: subagent_message` or `message-to: none` takes it away.
 
 `spawn-depth` is what stops two agents that launch each other from looping forever: the allowance drops by one at each level and never rises. `spawn-depth` and `spawn-width` bound a single burst of launches; they do not cap total token use over a long conversation. These fields are guardrails, not a security sandbox — a child that has `bash` or arbitrary extensions can still run `pi` itself.
 
@@ -1605,7 +1605,7 @@ parent-close-policy: continue
 | Value | Effect |
 | --- | --- |
 | `terminate` | Stop the child when the parent session exits |
-| `continue` | Leave the child running and stop delivering its result to the closed parent. The parent stops watching the child's pane (it neither reads its result nor closes the pane) and frees its spawn slot, so a new session (`/new`, resume, fork) in the same Pi can launch at once |
+| `continue` | Leave the child running and stop delivering its result to the closed parent. The parent stops watching the child's pane (it neither reads its result nor closes the pane) and frees its launch slot, so a new session (`/new`, resume, fork) in the same Pi can launch at once |
 
 The default is `terminate`.
 

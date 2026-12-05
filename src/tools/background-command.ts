@@ -122,7 +122,7 @@ const OutputSchema = Type.Object({
 	exit_code: Type.Optional(
 		Type.Union([Type.Number(), Type.Null()], { description: "null when a signal ended the command" }),
 	),
-	pid: Type.Optional(Type.Number({ description: "The job's process group, when this session spawned it" })),
+	pid: Type.Optional(Type.Number({ description: "The job's process group, when this session started it" })),
 	log_path: Type.Optional(Type.String()),
 	elapsed_seconds: Type.Optional(Type.Number()),
 	log_tail: Type.Optional(Type.String({ description: "status of one job: the last lines of its log" })),

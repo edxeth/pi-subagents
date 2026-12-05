@@ -81,7 +81,7 @@ void describe("getLaunchError", () => {
 
 			assert.equal(
 				error,
-				"You are the worker-a agent — do not start another worker-a. You were spawned to do this work yourself. Complete the task directly.",
+				"You are the worker-a agent — do not start another worker-a. You were launched to do this work yourself. Complete the task directly.",
 			);
 		});
 	});
@@ -91,7 +91,7 @@ void describe("getLaunchError", () => {
 			process.env.PI_SUBAGENT_SPAWNABLE = "other-scope";
 			const error = getLaunchError(validChild, spawnableDefs, undefined);
 
-			assert.equal(error, 'Error: Spawn whitelist does not include target agent "worker-a".');
+			assert.equal(error, 'Error: Launch whitelist does not include target agent "worker-a".');
 			delete process.env.PI_SUBAGENT_SPAWNABLE;
 		});
 	});

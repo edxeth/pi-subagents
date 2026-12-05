@@ -264,7 +264,7 @@ function getProviderErrorContent(
 		: completed.contextExhausted
 			? `The subagent did not produce a result, and its context window is spent. ` +
 				`A fresh subagent is usually better than resuming this session.`
-			: `The subagent did not produce a result. You can retry by spawning a new ` +
+			: `The subagent did not produce a result. You can retry by launching a new ` +
 				`subagent or resume the session with subagent_resume.`;
 
 	return (

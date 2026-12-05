@@ -49,7 +49,7 @@ export function formatTimeoutWarning(kind: SubagentTimeoutKind, budgetSeconds: n
 
 	const clockOrigin =
 		"This clock belongs to the current logical sub-agent run. A process restart for wrap-up does not reset it. " +
-		"Conversation inherited or forked when the original child was spawned consumed zero seconds of it. " +
+		"Conversation inherited or forked when the original child was launched consumed zero seconds of it. " +
 		"The elapsed and remaining values below are authoritative; do not infer time from the transcript. ";
 
 	if (kind === "idle-timeout") {
@@ -108,7 +108,7 @@ function formatTimeoutLaunchInstruction(
 	return [
 		"Time-budget contract for this child sub-agent invocation:",
 		`This logical run's clock started at ${started}. A process restart for wrap-up will not reset it.`,
-		"Conversation inherited or forked when this child was spawned consumed zero seconds of this run.",
+		"Conversation inherited or forked when this child was launched consumed zero seconds of this run.",
 		"The runtime timestamps and remaining-time messages are authoritative; do not infer elapsed time from transcript length.",
 		...limits,
 		"An interrupt at the warning threshold can cancel an active tool and restart this same session only to report committed work. Plan to finish executable work before that point.",

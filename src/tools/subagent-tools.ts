@@ -129,13 +129,13 @@ function getSpawnWidthError(text: string) {
 
 function getBatchWidthValidationError(count: number, limit: number) {
 	return getSpawnWidthError(
-		`Error: batch of ${count} subagents exceeds the spawn width limit of ${limit}. Launch fewer children in this batch.`,
+		`Error: batch of ${count} subagents exceeds the launch width limit of ${limit}. Launch fewer children in this batch.`,
 	);
 }
 
 function getSpawnWidthLimitError(limit: number) {
 	return getSpawnWidthError(
-		`Spawn width limit reached (${getLiveSlotCount()}/${limit} slots busy). Wait for a running subagent to finish, or use subagent_kill to free a slot. Interactive children with auto-exit: false keep their slot until the pane closes.`,
+		`Launch width limit reached (${getLiveSlotCount()}/${limit} slots busy). Wait for a running subagent to finish, or use subagent_kill to free a slot. Interactive children with auto-exit: false keep their slot until the pane closes.`,
 	);
 }
 
@@ -227,7 +227,7 @@ function getLaunchToolsWarning(agentDefs: AgentDefaults | null) {
 
 function getSelfSpawnError(params: Partial<SubagentParamsInput>, currentAgent: string | undefined) {
 	if (params.agent && currentAgent && params.agent === currentAgent) {
-		return `You are the ${currentAgent} agent — do not start another ${currentAgent}. You were spawned to do this work yourself. Complete the task directly.`;
+		return `You are the ${currentAgent} agent — do not start another ${currentAgent}. You were launched to do this work yourself. Complete the task directly.`;
 	}
 
 	return null;
@@ -253,7 +253,7 @@ function spawnPolicyRequest(params: Partial<SubagentParamsInput>, agentDefs: Age
 function getSpawnPolicyError(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null) {
 	const spawnPolicy = resolveSpawnPolicy(spawnPolicyRequest(params, agentDefs));
 
-	if (!spawnPolicy.allowed) return `Error: ${spawnPolicy.reason ?? "Spawn policy denied this target."}`;
+	if (!spawnPolicy.allowed) return `Error: ${spawnPolicy.reason ?? "Launch policy denied this target."}`;
 
 	return null;
 }
@@ -396,7 +396,7 @@ export function registerSubagentCoreTools(
 
 				if (children?.length) {
 					const lines = [
-						`▸ ${theme.fg("toolTitle", theme.bold("Spawn"))} ${theme.fg("toolTitle", theme.bold(`${children.length} agents`))}`,
+						`▸ ${theme.fg("toolTitle", theme.bold("Launch"))} ${theme.fg("toolTitle", theme.bold(`${children.length} agents`))}`,
 						"",
 					];
 
@@ -416,7 +416,7 @@ export function registerSubagentCoreTools(
 				const agent = args.agent ? theme.fg("dim", ` ${agentTag(args.agent)}`) : "";
 				text.setText(
 					"▸ " +
-						theme.fg("toolTitle", theme.bold("Spawn")) +
+						theme.fg("toolTitle", theme.bold("Launch")) +
 						" " +
 						theme.fg("accent", theme.bold(args.name ?? "subagent")) +
 						agent +

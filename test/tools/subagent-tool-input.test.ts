@@ -513,7 +513,7 @@ void describe("subagent tool input boundary", () => {
 
 			const text = result.content.find((block) => block.type === "text");
 
-			assert.match(text?.text ?? "", /batch of 3 subagents exceeds the spawn width limit of 2/);
+			assert.match(text?.text ?? "", /batch of 3 subagents exceeds the launch width limit of 2/);
 			assert.deepEqual(result.details, { error: "spawn_width" });
 			assert.equal(launched.length, 0, "an over-wide batch must not launch any child");
 		} finally {
@@ -537,7 +537,7 @@ void describe("subagent tool input boundary", () => {
 
 			const text = result.content.find((block) => block.type === "text");
 
-			assert.match(text?.text ?? "", /Spawn width limit reached \(1\/1 slots busy\)/);
+			assert.match(text?.text ?? "", /Launch width limit reached \(1\/1 slots busy\)/);
 			assert.deepEqual(result.details, { error: "spawn_width" });
 			assert.equal(launched.length, 0, "no child may launch when no slot is free");
 		} finally {

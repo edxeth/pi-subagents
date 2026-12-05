@@ -326,7 +326,7 @@ function renderAgentListEntry(entry: AgentListEntry, options: AgentListRenderOpt
 }
 
 function renderAgentListEntries(entries: AgentListEntry[], options: AgentListRenderOptions) {
-	if (entries.length === 0) return ["No agents are spawnable in this session."];
+	if (entries.length === 0) return ["No agents can be launched in this session."];
 
 	const shared = getSharedBehavior(entries, options);
 	const sharedLine = renderSharedBehaviorLine(shared);

@@ -135,7 +135,7 @@ void describe("spawn width semaphore", () => {
 			toolContext({ hasUI: false, cwd: process.cwd() }),
 		);
 
-		assert.match(textOf(result), /Spawn width limit reached \(1\/1 slots busy\)/);
+		assert.match(textOf(result), /Launch width limit reached \(1\/1 slots busy\)/);
 		assert.match(textOf(result), /subagent_kill/);
 		assert.equal(launches, 0);
 	});

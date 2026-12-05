@@ -116,7 +116,7 @@ export function resolveSpawnPolicy(input: SpawnPolicyInput) {
 	if (!isCallerAllowedToSpawn(input.callerSpawnable, input.targetAgent)) {
 		return {
 			allowed: false,
-			reason: `Spawn whitelist does not include target agent "${input.targetAgent}".`,
+			reason: `Launch whitelist does not include target agent "${input.targetAgent}".`,
 			failingSide: "whitelist",
 			childBudget,
 			spawnableAgents,
@@ -138,7 +138,7 @@ export function resolveSpawnPolicy(input: SpawnPolicyInput) {
 	if (input.callerBudget !== null && input.callerBudget <= 0) {
 		return {
 			allowed: false,
-			reason: "Spawn budget is exhausted.",
+			reason: "Launch budget is exhausted.",
 			failingSide: "budget",
 			childBudget,
 			spawnableAgents,

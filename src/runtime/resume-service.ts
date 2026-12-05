@@ -88,7 +88,7 @@ export async function resumeSubagentSession(input: ResumeSessionInput, runtime: 
 
 	if (!tryAcquireSlots(1, widthLimit)) {
 		throw new Error(
-			`Spawn width limit reached (${getLiveSlotCount()}/${widthLimit} slots busy). Wait for a running subagent to finish, or use subagent_kill to free a slot. Interactive children with auto-exit: false keep their slot until the pane closes.`,
+			`Launch width limit reached (${getLiveSlotCount()}/${widthLimit} slots busy). Wait for a running subagent to finish, or use subagent_kill to free a slot. Interactive children with auto-exit: false keep their slot until the pane closes.`,
 		);
 	}
 
