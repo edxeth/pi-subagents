@@ -172,6 +172,42 @@ void describe("subagent spawn renderCall", () => {
 		assert.doesNotMatch(text, /\(undefined\)/);
 	});
 
+	void it("shows a batch's shared task once, before the children and their own tasks", () => {
+		const text = renderCall({
+			task: "Shared brief",
+			children: [
+				{ name: "batch-one", agent: "worker-a" },
+				{ name: "batch-two", agent: "worker-a", task: "Angle: tokens" },
+			],
+		});
+
+		assert.match(
+			text,
+			/Launch 2 agents\n\nShared brief\n\nbatch-one \(worker-a\)\n\nbatch-two \(worker-a\)\nAngle: tokens$/,
+		);
+	});
+
+	void it("shows the shared task once when a child's own task repeats it", () => {
+		const text = renderCall({
+			task: "Shared brief",
+			children: [
+				{ name: "batch-one", agent: "worker-a", task: "Shared brief" },
+				{ name: "batch-two", agent: "worker-a", task: "Shared brief\n\nAngle: tokens" },
+			],
+		});
+
+		assert.match(
+			text,
+			/Launch 2 agents\n\nShared brief\n\nbatch-one \(worker-a\)\n\nbatch-two \(worker-a\)\nAngle: tokens$/,
+		);
+	});
+
+	void it("draws a batch header while a child's streamed task is not text yet", () => {
+		const text = renderCall({ task: "Shared brief", children: [{ name: "batch-one", agent: "worker-a", task: 7 }] });
+
+		assert.match(text, /Launch 1 agents\n\nShared brief\n\nbatch-one \(worker-a\)$/);
+	});
+
 	void it("renders a single launch call even when children carries non-array garbage", () => {
 		const text = renderCall({
 			name: "solo-scout",

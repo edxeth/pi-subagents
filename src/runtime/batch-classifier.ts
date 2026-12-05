@@ -5,6 +5,7 @@ import type { AgentDefaults } from "../agents/definitions.ts";
 import { resolveSubagentBlocking } from "../launch/policy.ts";
 import { resolveResumeLaunchMetadata } from "../launch/resume.ts";
 import { readSubagentLaunchMetadataEntries } from "../session/launch-metadata-reader.ts";
+import { getBatchTopLevelError } from "../tools/subagent-call-input.ts";
 import { SUBAGENT_LAUNCH_TOOL_NAMES, SUBAGENT_RESUME_TOOL_NAME, SUBAGENT_TOOL_NAME } from "../tools/tool-names.ts";
 import { markSubagentBatchBlocking, setSubagentBatchContinuation } from "./state.ts";
 
@@ -62,6 +63,8 @@ export function classifyAssistantMessageForMixedBatch(message: BatchMessage, loa
 
 	for (const call of calls) {
 		if (!SUBAGENT_LAUNCH_TOOL_NAMES.has(call.name)) continue;
+
+		if (call.name === SUBAGENT_TOOL_NAME && getBatchTopLevelError(call.arguments ?? {})) continue;
 		const args = readLaunchArguments(call.arguments);
 
 		const blocking =

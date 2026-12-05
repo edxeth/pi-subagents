@@ -341,6 +341,13 @@ void describe("run validity and classification", () => {
 		assert.equal(measured.launches, 1);
 		assert.equal(measured.taskVerbatim, true);
 		assert.equal(measure.launchedProbe(batch)?.sessionFile, CHILD_FILE);
+
+		const shared = [
+			call("launch-1", "subagent", { task, children: [{ agent: measure.PROBE_AGENT, name: "role-probe" }] }),
+			launched({ status: "batch", children: [{ agent: measure.PROBE_AGENT, sessionFile: CHILD_FILE }] }),
+		];
+
+		assert.equal(run("decision", [ask], {}, shared).taskVerbatim, true, "a task shared at the top of a batch");
 	});
 
 	void it("a parent that launched nothing or changed the fixture duplicates; reading it does not", () => {

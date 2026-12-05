@@ -95,7 +95,7 @@ import { registerSubagentMessageToolRenderer } from "./tools/subagent-message-re
 import { registerParentMessaging } from "./tools/parent-messaging.ts";
 import { registerSubagentResumeTool } from "./tools/resume-tool.ts";
 import { isHeadlessLaunchSession, markInitialPromptLaunchComplete } from "./tools/startup-invocation.ts";
-import { readSubagentCallInput } from "./tools/subagent-call-input.ts";
+import { getBatchTopLevelError, readSubagentCallInput } from "./tools/subagent-call-input.ts";
 import { registerSubagentCoreTools } from "./tools/subagent-tools.ts";
 import { registerSubagentsView } from "./tools/subagents-view.ts";
 import { registerJobsView } from "./tools/jobs/jobs-view.ts";
@@ -277,6 +277,8 @@ function classifyMixedBatchAtMessageEnd(event: MessageEndEvent, ctx: ProjectTrus
 
 function classifySubagentToolCall(event: ToolCallEvent, ctx: ProjectTrustSource) {
 	if (event.toolName !== SUBAGENT_TOOL_NAME) return {} satisfies Record<string, never>;
+
+	if (getBatchTopLevelError(event.input)) return {} satisfies Record<string, never>;
 	const input = readSubagentCallInput(event.input);
 
 	if (!input) return {} satisfies Record<string, never>;

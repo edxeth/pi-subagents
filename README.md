@@ -601,6 +601,27 @@ Sync launch:
 2. parent waits
 3. tool result contains the child result
 
+#### Several children in one call
+
+One `subagent` call can launch several children with `children`, a list where each item has its own `name`, `title` and `agent`. All of them start before the parent waits for any.
+
+A `task` at the top level of such a call is the shared task: every child gets it. An item's own `task` is optional and is added after the shared one, separated by a blank line. So the same brief for three models is written once, and a brief with a different focus per child is the shared brief plus one short line per item:
+
+```json
+{
+  "task": "Review the retry policy in src/webhook.ts for double charges.",
+  "children": [
+    { "name": "retry-reviewer-one", "title": "Retry delay review", "agent": "reviewer", "task": "Look only at the delay values." },
+    { "name": "retry-reviewer-two", "title": "Retry audit log review", "agent": "reviewer", "task": "Look only at the audit log." }
+  ]
+}
+```
+
+- An item whose own task is the shared task, or starts with it on lines of its own, gets it once, not twice.
+- An item with no task of its own and no shared task fails the call before anything starts: `Error: child "<name>" has no task. Give it a task, or put a shared task at the top level.`
+- `name`, `title`, `agent`, `model` or `thinking` at the top level of a call with `children` fails the call before anything starts, because they would name a child that never starts: `Error: with children[], the top level takes only task, which every child gets. Move <fields> into a children item.`
+- Children that need unrelated tasks go in separate `subagent` calls of the same message. By default Pi runs the calls of one message side by side; when Pi is set to run tools one after another, or a tool in that message declares that it must run alone, a child that makes the parent wait finishes before the next call starts.
+
 #### Mixed sync and async batches
 
 When one tool-call batch contains at least one sync/blocking subagent, the whole batch becomes a barrier. Pi still launches every child with its own frontmatter, so an `async: true` child keeps async launch metadata for resume, but the parent waits until every child in that batch completes and receives all results as tool results.

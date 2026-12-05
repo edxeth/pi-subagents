@@ -424,7 +424,8 @@ void describe("subagent tool input boundary", () => {
 			(tool.promptSnippet ?? "").includes(
 				"How to call:\n" +
 					"- One subagent: set agent, name, title, and task.\n" +
-					"- Several subagents for one request: make one call with children[], so all start before any waiting.\n" +
+					"- Several subagents for one request: make one call with children[], so all start before any waiting. " +
+					"A task they share goes in the top-level task once.\n" +
 					"- If the user names several agents, launch each named agent exactly once. Do not substitute one agent for another.\n",
 			),
 		);
@@ -433,7 +434,7 @@ void describe("subagent tool input boundary", () => {
 				"Writing tasks:\n" +
 					"- Translate the user's request into each subagent's task; do not change the work because of the agent name.\n" +
 					"- Write non-trivial tasks in Markdown with objective, scope, relevant files/facts, constraints, and requested output; use one line only for trivial work.\n" +
-					"- Give parallel subagents non-overlapping tasks.\n",
+					"- Give parallel subagents non-overlapping tasks, unless the same work should go to several models.\n",
 			),
 		);
 	});
@@ -555,6 +556,112 @@ void describe("subagent tool input boundary", () => {
 		const { task: _task, ...withoutTask } = child("taskless-scout");
 
 		await assert.rejects(tool.execute("call-3", withoutTask, undefined, undefined, executeContext), /task is required/);
+		assert.equal(launched.length, 0);
+	});
+
+	void it("gives every batch child the top-level task, followed by the child's own task", async () => {
+		const { launched, tool } = registerSubagentTool();
+		const { task: _task, ...sharedOnly } = child("shared-scout");
+
+		await tool.execute(
+			"call-shared",
+			{ task: "Shared brief", children: [sharedOnly, { ...child("angle-scout"), task: "Angle: tokens" }] },
+			undefined,
+			undefined,
+			executeContext,
+		);
+
+		assert.deepEqual(
+			launched.map((params) => [params.name, params.task]),
+			[
+				["shared-scout", "Shared brief"],
+				["angle-scout", "Shared brief\n\nAngle: tokens"],
+			],
+		);
+	});
+
+	void it("gives a batch child the shared task once when its own task repeats it", async () => {
+		const { launched, tool } = registerSubagentTool();
+
+		await tool.execute(
+			"call-repeat",
+			{
+				task: "Shared brief",
+				children: [
+					{ ...child("repeat-scout"), task: "Shared brief" },
+					{ ...child("extend-scout"), task: "Shared brief\n\nAngle: tokens" },
+				],
+			},
+			undefined,
+			undefined,
+			executeContext,
+		);
+
+		assert.deepEqual(
+			launched.map((params) => params.task),
+			["Shared brief", "Shared brief\n\nAngle: tokens"],
+		);
+	});
+
+	void it("keeps the shared task when its text only occurs inside a child's unrelated task", async () => {
+		const { launched, tool } = registerSubagentTool();
+
+		await tool.execute(
+			"call-substring",
+			{
+				task: "test",
+				children: [
+					{ ...child("latest-scout"), task: "Review latest results" },
+					{ ...child("prefix-scout"), task: "testing is done; summarize it" },
+				],
+			},
+			undefined,
+			undefined,
+			executeContext,
+		);
+
+		assert.deepEqual(
+			launched.map((params) => params.task),
+			["test\n\nReview latest results", "test\n\ntesting is done; summarize it"],
+		);
+	});
+
+	void it("refuses launch fields at the top level of a batch, where they would name a child that never starts", async () => {
+		const { launched, tool } = registerSubagentTool();
+		const { task: _task, ...strayChild } = child("stray-scout");
+
+		await assert.rejects(
+			tool.execute(
+				"call-stray",
+				{ ...strayChild, task: "Shared brief", children: [child("listed-scout")] },
+				undefined,
+				undefined,
+				executeContext,
+			),
+			/with children\[\], the top level takes only task, which every child gets\. Move name, title, agent into a children item\./,
+		);
+		assert.equal(launched.length, 0);
+	});
+
+	void it("refuses a batch child with no task of its own and no top-level task before starting anything", async () => {
+		const { launched, tool } = registerSubagentTool();
+		const { task: _task, ...taskless } = child("taskless-scout");
+
+		await Promise.all(
+			[{}, { task: "  " }].map((shared) =>
+				assert.rejects(
+					tool.execute(
+						"call-taskless",
+						{ ...shared, children: [child("tasked-scout"), taskless] },
+						undefined,
+						undefined,
+						executeContext,
+					),
+					/child "taskless-scout" has no task\. Give it a task, or put a shared task at the top level\./,
+				),
+			),
+		);
+
 		assert.equal(launched.length, 0);
 	});
 

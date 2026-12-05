@@ -223,6 +223,17 @@ void describe("classifyAssistantMessageForMixedBatch", () => {
 		assert.equal(shouldAwaitSubagentLaunch(asyncRunning()), true);
 	});
 
+	void it("leaves a batch that the tool rejects for stray top-level fields out of the wait barrier", () => {
+		classifyAssistantMessageForMixedBatch(
+			message(
+				call("subagent", { name: "stray-name", children: [{ agent: "blocker" }] }),
+				call("subagent", { agent: "scout" }),
+			),
+			loader,
+		);
+		assert.equal(shouldAwaitSubagentLaunch(asyncRunning()), false);
+	});
+
 	void it("uses the top-level launch when children is empty or not an array", () => {
 		for (const children of [[], "bad"]) {
 			resetSubagentBatchStopRequest();

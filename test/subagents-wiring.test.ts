@@ -328,6 +328,26 @@ void describe("subagents extension wiring", () => {
 			await host.shutdownSession(ctx);
 		});
 
+		void it("leaves batch state untouched for a batch that the tool rejects for a stray top-level agent", async () => {
+			const dir = createTestDir();
+			const host = makeHostWithAgent(dir, "name: worker\ndescription: Works\nasync: false");
+			const ctx = makeCtx(dir);
+
+			await host.emitAndCollect(
+				toolCallEvent("subagent", {
+					agent: "worker",
+					task: "Task",
+					children: [{ name: "child-one", title: "Child", agent: "worker" }],
+				}),
+				ctx,
+			);
+
+			assert.equal(isSubagentBatchBlocking(), false);
+			assert.deepEqual(getSubagentBatchStopMetadata(), {});
+
+			await host.shutdownSession(ctx);
+		});
+
 		void it("requests the batch stop when an async agent is called", async () => {
 			const dir = createTestDir();
 			const host = makeHostWithAgent(dir, "name: worker\ndescription: Works");

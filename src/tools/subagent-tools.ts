@@ -31,7 +31,14 @@ import {
 	launchPreparedChildren,
 	type PreparedChildLaunch,
 } from "./subagent-batch-launch.ts";
-import { getRequestedChildren, hasRequiredLaunchFields } from "./subagent-call-input.ts";
+import {
+	getBatchTopLevelError,
+	getRequestedChildren,
+	hasRequiredLaunchFields,
+	isBatchCall,
+	ownTaskBeyondShared,
+	readTaskText,
+} from "./subagent-call-input.ts";
 import { getBuiltinToolWarnings } from "./builtin-extension-policy.ts";
 import {
 	addToolModeDeniedNames,
@@ -78,7 +85,7 @@ const SUBAGENT_THINKING_DESCRIPTION =
 
 export const SubagentChildParams = Type.Object({
 	name: Type.String(),
-	task: Type.String(),
+	task: Type.Optional(Type.String()),
 	title: Type.String(),
 	agent: Type.String(),
 	model: Type.Optional(Type.String()),
@@ -87,14 +94,17 @@ export const SubagentChildParams = Type.Object({
 
 export const SubagentParams = Type.Object({
 	name: Type.Optional(Type.String({ description: SUBAGENT_NAME_DESCRIPTION })),
-	task: Type.Optional(Type.String()),
+	task: Type.Optional(
+		Type.String({ description: "With children: the task all of them share, written once here and not in the items." }),
+	),
 	title: Type.Optional(Type.String({ description: SUBAGENT_TITLE_DESCRIPTION })),
 	agent: Type.Optional(Type.String()),
 	model: Type.Optional(Type.String({ description: SUBAGENT_MODEL_DESCRIPTION })),
 	thinking: Type.Optional(Type.String({ description: SUBAGENT_THINKING_DESCRIPTION })),
 	children: Type.Optional(
 		Type.Array(SubagentChildParams, {
-			description: "Several launches in one call. Each item takes the single-launch fields above.",
+			description:
+				"Several launches in one call; name, title and agent go in each item. An item's task is optional and holds only what differs: it is added after the top-level task.",
 		}),
 	),
 });
@@ -319,15 +329,19 @@ export function registerSubagentCoreTools(
 				"Follow the roster fields; <subagent-rules> defines them.\n" +
 				"How to call:\n" +
 				"- One subagent: set agent, name, title, and task.\n" +
-				"- Several subagents for one request: make one call with children[], so all start before any waiting.\n" +
+				"- Several subagents for one request: make one call with children[], so all start before any waiting. " +
+				"A task they share goes in the top-level task once.\n" +
 				"- If the user names several agents, launch each named agent exactly once. Do not substitute one agent for another.\n" +
 				"Writing tasks:\n" +
 				"- Translate the user's request into each subagent's task; do not change the work because of the agent name.\n" +
 				"- Write non-trivial tasks in Markdown with objective, scope, relevant files/facts, constraints, and requested output; use one line only for trivial work.\n" +
-				"- Give parallel subagents non-overlapping tasks.\n" +
+				"- Give parallel subagents non-overlapping tasks, unless the same work should go to several models.\n" +
 				getAfterLaunchPrompt(),
 			parameters: SubagentParams,
 			execute: async (toolCallId, params, signal, _onUpdate, ctx) => {
+				const topLevelError = getBatchTopLevelError(params);
+
+				if (topLevelError) throw new Error(topLevelError);
 				const children = getRequestedChildren(params);
 				const widthLimit = getSpawnWidthLimit();
 
@@ -341,7 +355,11 @@ export function registerSubagentCoreTools(
 					if (error) throw new Error(error);
 
 					if (!hasRequiredLaunchFields(child)) {
-						throw new Error("Error: task is required for subagent launches. Provide the task for the sub-agent.");
+						throw new Error(
+							isBatchCall(params)
+								? `Error: child "${child.name}" has no task. Give it a task, or put a shared task at the top level.`
+								: "Error: task is required for subagent launches. Provide the task for the sub-agent.",
+						);
 					}
 
 					return {
@@ -400,11 +418,17 @@ export function registerSubagentCoreTools(
 						"",
 					];
 
+					const sharedTask = readTaskText(args.task);
+					const sharedPreview = formatTaskPreview(sharedTask, context, theme).replace(/^\n/, "");
+
+					if (sharedPreview) lines.push(sharedPreview, "");
+
 					children.forEach((child, index) => {
 						if (index > 0) lines.push("");
 						const agent = child.agent ? theme.fg("dim", ` ${agentTag(child.agent)}`) : "";
 						lines.push(`${theme.fg("accent", theme.bold(child.name ?? "subagent"))}${agent}`);
-						const taskPreview = formatTaskPreview(child.task, context, theme).replace(/^\n/, "");
+						const ownTask = ownTaskBeyondShared(sharedTask, readTaskText(child.task));
+						const taskPreview = formatTaskPreview(ownTask, context, theme).replace(/^\n/, "");
 
 						if (taskPreview) lines.push(taskPreview);
 					});

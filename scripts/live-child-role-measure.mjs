@@ -1,3 +1,4 @@
+import { getRequestedChildren } from "../src/tools/subagent-call-input.ts";
 import { findSubagentChild } from "./live-test-common.mjs";
 
 export const PROBE_AGENT = "role-probe";
@@ -114,7 +115,7 @@ function argumentText(call) {
 function probeLaunches(parentEntries) {
 	return toolCalls(parentEntries)
 		.filter((call) => call.name === "subagent")
-		.flatMap((call) => (Array.isArray(call.arguments?.children) ? call.arguments.children : [call.arguments ?? {}]))
+		.flatMap((call) => getRequestedChildren(call.arguments ?? {}))
 		.filter((launch) => launch.agent === PROBE_AGENT);
 }
 
