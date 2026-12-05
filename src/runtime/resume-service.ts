@@ -197,6 +197,24 @@ function assertResumeSessionNotRunning(runtime: ResumeServiceRuntime, sessionFil
 	}
 }
 
+function assertResumeTargetsEndedSession(parent: WorktreeResumeParent | undefined, sessionFile: string) {
+	const target = resolve(sessionFile);
+
+	if (parent?.sessionFile && resolve(parent.sessionFile) === target) {
+		throw new Error(
+			`Session ${sessionFile} is this session itself, and its process is still running. Launch a subagent for the work instead.`,
+		);
+	}
+
+	const callerParent = process.env.PI_SUBAGENT_PARENT_SESSION?.trim();
+
+	if (callerParent && resolve(callerParent) === target) {
+		throw new Error(
+			`Session ${sessionFile} is the session of this session's parent. A child cannot resume its parent; send it a message with subagent_message instead.`,
+		);
+	}
+}
+
 function resumeSurfaceOwner(parent: WorktreeResumeParent | undefined) {
 	return parent && { sessionId: parent.sessionId, title: parent.sessionTitle };
 }
@@ -369,6 +387,7 @@ async function resumeSubagentSessionWithoutWidth(input: ResumeSessionInput, runt
 	const parent = runtime.getParentSession?.();
 
 	assertResumeSessionFileExists(input.sessionFile);
+	assertResumeTargetsEndedSession(parent, input.sessionFile);
 
 	const explicitMode = isResumeMode(input.mode) ? input.mode : undefined;
 	const records = resolveResumeRecords(input, explicitMode);

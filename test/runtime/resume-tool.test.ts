@@ -793,6 +793,39 @@ void describe("subagent_resume same-session guard", () => {
 		}
 	});
 
+	void it("refuses to resume the caller's own session, which its own process still writes", async () => {
+		const dir = createTestDir();
+		const sessionFile = writeChildSession(dir);
+
+		await assert.rejects(
+			() =>
+				resumeSubagentSession(
+					{ trustedProjectCwd: null, sessionFile, mode: "background" },
+					{
+						...createResumeRuntime(),
+						getParentSession: () => ({ sessionId: "s", sessionFile: `${dir}/./child.jsonl` }),
+					},
+				),
+			/is this session itself, and its process is still running\. Launch a subagent for the work instead\./,
+		);
+	});
+
+	void it("refuses to resume the session of the caller's own parent", async () => {
+		const dir = createTestDir();
+		const sessionFile = writeChildSession(dir);
+		process.env.PI_SUBAGENT_PARENT_SESSION = `${dir}/./child.jsonl`;
+
+		try {
+			await assert.rejects(
+				() =>
+					resumeSubagentSession({ trustedProjectCwd: null, sessionFile, mode: "background" }, createResumeRuntime()),
+				/is the session of this session's parent\. A child cannot resume its parent; send it a message with subagent_message instead\./,
+			);
+		} finally {
+			delete process.env.PI_SUBAGENT_PARENT_SESSION;
+		}
+	});
+
 	void it("resumes a session while another child runs on a different session file", async () => {
 		const dir = createTestDir();
 		const bin = writeExecutable(dir, "capture-pi", `#!/usr/bin/env bash\nexit 0\n`);

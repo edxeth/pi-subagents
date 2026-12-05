@@ -414,7 +414,7 @@ export function registerSubagentCoreTools(
 
 				if (children?.length) {
 					const lines = [
-						`▸ ${theme.fg("toolTitle", theme.bold("Launch"))} ${theme.fg("toolTitle", theme.bold(`${children.length} agents`))}`,
+						`▸ ${theme.fg("toolTitle", theme.bold("Launch"))} ${theme.fg("toolTitle", theme.bold(children.length === 1 ? "1 agent" : `${children.length} agents`))}`,
 						"",
 					];
 

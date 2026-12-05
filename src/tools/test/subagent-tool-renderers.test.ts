@@ -205,7 +205,7 @@ void describe("subagent spawn renderCall", () => {
 	void it("draws a batch header while a child's streamed task is not text yet", () => {
 		const text = renderCall({ task: "Shared brief", children: [{ name: "batch-one", agent: "worker-a", task: 7 }] });
 
-		assert.match(text, /Launch 1 agents\n\nShared brief\n\nbatch-one \(worker-a\)$/);
+		assert.match(text, /Launch 1 agent\n\nShared brief\n\nbatch-one \(worker-a\)$/);
 	});
 
 	void it("renders a single launch call even when children carries non-array garbage", () => {

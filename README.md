@@ -277,7 +277,7 @@ A child that fails after the last warning is a failure, not a wrap-up, so the pa
 
 Warnings only ever come in three stages, and the last stage is the one that says to stop. A setting that cannot reach three stages, such as `context-warn-threshold: 99%`, still warns the child but never blocks it, because the child was never told to stop.
 
-Warned results also omit the `Resume: subagent_resume …` line, so the parent is not invited to a resume that the block below refuses. The session path is still shown.
+Warned results also omit the `Resume: subagent_resume …` line, and the `Session:` line with it, so the parent is not invited to a resume that the block below refuses.
 
 `report-context-usage: false` hides the token counts but still reports the early stop, because a parent that does not know the reason resumes a child that cannot work.
 
@@ -932,6 +932,8 @@ What this does not bound: how long two members keep talking. Each letter costs t
 `subagent_resume` starts an existing child session again. You can pass a follow-up task.
 
 Resume tries to preserve the original launch shape: mode, model, prompt style, cwd, tools, extensions, and lifecycle settings. A resumed child should continue as the same child, even if the agent file changed after the first launch.
+
+A session cannot resume itself, and a child cannot resume the session of its parent: the process of that session still writes the file. `subagent_resume` refuses both (`Session <session file> is this session itself, and its process is still running. Launch a subagent for the work instead.`, `Session <session file> is the session of this session's parent. A child cannot resume its parent; send it a message with subagent_message instead.`).
 
 Do not resume attempt sessions of an `llm-as-a-verifier` launch. New attempts carry a `<session file>.vf-attempt` sidecar in every session mode, including `session-mode: standalone`. `subagent_resume` refuses attempts identified by their launch metadata or sidecar from every caller, even if the run folder was deleted:
 
