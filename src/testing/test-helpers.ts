@@ -2,8 +2,7 @@ import {
 	type AgentListEntry,
 	type AgentListRenderOptions,
 	getAgentListEntries,
-	getAgentListSignature,
-	renderAgentListReminder,
+	renderAgentListSection,
 } from "../agents/agent-list.ts";
 import type { AgentDefaults } from "../agents/definitions.ts";
 import { getEffectiveAgentDefinitions } from "../agents/definitions.ts";
@@ -97,12 +96,8 @@ export function getAgentListEntriesForTest(baseCwd = process.cwd(), trustedProje
 	);
 }
 
-export function renderAgentListReminderForTest(entries: AgentListEntry[], options?: AgentListRenderOptions) {
-	return renderAgentListReminder(entries, options);
-}
-
-export function getAgentListSignatureForTest(entries: AgentListEntry[]) {
-	return getAgentListSignature(entries);
+export function renderAgentListSectionForTest(entries: AgentListEntry[], options?: AgentListRenderOptions) {
+	return renderAgentListSection(entries, options);
 }
 
 export function buildChildContextBoundaryForTest(options: ChildContextBoundaryOptions) {

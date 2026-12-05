@@ -1,12 +1,12 @@
 import { registerOutstandingWorkReporting } from "./runtime/work-reporting.ts";
 import { registerDelegatedCacheWarming } from "./runtime/cache-warming-provider.ts";
 import type { ExtensionAPI, ExtensionContext, MessageEndEvent, ToolCallEvent } from "@earendil-works/pi-coding-agent";
-import type { AgentListEntry, AgentListRenderOptions } from "./agents/agent-list.ts";
+import type { AgentListEntry } from "./agents/agent-list.ts";
 import {
 	getAgentListEntries as getAgentListEntriesFromDefinitions,
-	getAgentListSignature,
-	renderAgentListReminder,
+	renderAgentListSection,
 } from "./agents/agent-list.ts";
+import { agentListFailureReporter, agentListInTranscript, applyRosterToPrompt } from "./agents/roster-section.ts";
 import type { AgentDefaults } from "./agents/definitions.ts";
 import { registeredModelCheck } from "./agents/model-refs.ts";
 import {
@@ -136,41 +136,6 @@ function resolveTaskSessionMode(agentDefs: AgentDefaults | null) {
 	) satisfies SubagentSessionMode;
 }
 
-let lastAmbientRosterSignature: string | null = null;
-
-interface PendingAmbientRoster {
-	signature: string;
-	content: string;
-	entries: AgentListEntry[];
-	supersedes?: true;
-}
-
-interface AmbientRosterDetails {
-	entries: AgentListEntry[];
-	signature: string;
-	supersedes?: true;
-}
-
-let pendingAmbientRoster: PendingAmbientRoster | null = null;
-
-function buildAmbientRosterResult(roster: PendingAmbientRoster) {
-	const details: AmbientRosterDetails = {
-		entries: roster.entries,
-		signature: roster.signature,
-	};
-
-	if (roster.supersedes) details.supersedes = true;
-
-	return {
-		message: {
-			customType: "subagent_roster",
-			content: roster.content,
-			display: false,
-			details,
-		},
-	};
-}
-
 function attachWidgetContext(ctx: ExtensionContext) {
 	widgetManager.attachContext(ctx);
 }
@@ -218,54 +183,24 @@ function showSessionStartNotice(
 	}
 }
 
-function refreshEmptyAgentListRoster(
-	ctx: ExtensionContext,
-	entries: AgentListEntry[],
-	signature: string,
-	rosterOptions: AgentListRenderOptions,
-) {
-	const hasDescribedAgents = getEffectiveAgentDefinitions(ctx.cwd, {
-		trustedProjectCwd: trustedAgentProjectCwd(ctx),
-	}).some((agent) => agent.description?.trim());
+function renderSessionRoster(pi: ExtensionAPI, ctx: ExtensionContext) {
+	const entries = getAgentListEntries(ctx);
 
-	if (!hasDescribedAgents && lastAmbientRosterSignature === null) {
-		pendingAmbientRoster = null;
+	if (entries.length === 0) {
+		const hasDescribedAgents = getEffectiveAgentDefinitions(ctx.cwd, {
+			trustedProjectCwd: trustedAgentProjectCwd(ctx),
+		}).some((agent) => agent.description?.trim());
 
-		return;
+		if (!hasDescribedAgents) return undefined;
 	}
 
-	if (signature === lastAmbientRosterSignature) {
-		pendingAmbientRoster = null;
-
-		return;
-	}
-
-	pendingAmbientRoster = {
-		signature,
-		content: renderAgentListReminder(entries, rosterOptions),
-		entries,
-		supersedes: true,
-	};
-}
-
-function updatePendingAmbientRoster(
-	entries: AgentListEntry[],
-	signature: string,
-	rosterOptions: AgentListRenderOptions,
-	reload: boolean,
-) {
-	if (signature === lastAmbientRosterSignature) {
-		pendingAmbientRoster = null;
-
-		return;
-	}
-
-	pendingAmbientRoster = {
-		signature,
-		content: renderAgentListReminder(entries, rosterOptions),
-		entries,
-		supersedes: reload ? true : undefined,
-	};
+	return renderAgentListSection(entries, {
+		awaitAllLaunches: isHeadlessLaunchSession(ctx),
+		awaitVerifierLaunches: durableTurnEnabled(ctx.mode),
+		isKnownModel: registeredModelCheck(ctx.modelRegistry),
+		messaging: pi.getActiveTools().includes(SUBAGENT_MESSAGE_TOOL_NAME),
+		backgroundCommand: pi.getActiveTools().includes(BACKGROUND_COMMAND_TOOL_NAME),
+	});
 }
 
 function classifyMixedBatchAtMessageEnd(event: MessageEndEvent, ctx: ProjectTrustSource) {
@@ -339,49 +274,24 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 			else warn(`[pi-subagents] ${message}`);
 		});
 		scheduleHostedTerminalSweep();
-
-		if (!shouldRegister(SUBAGENT_TOOL_NAME)) return;
-
-		if (event.reason !== "reload") {
-			lastAmbientRosterSignature = null;
-		}
-
-		const entries = getAgentListEntries(ctx);
-		const signature = getAgentListSignature(entries);
-
-		const rosterOptions = {
-			awaitAllLaunches: isHeadlessLaunchSession(ctx),
-			awaitVerifierLaunches: durableTurnEnabled(ctx.mode),
-			isKnownModel: registeredModelCheck(ctx.modelRegistry),
-			messaging: pi.getActiveTools().includes(SUBAGENT_MESSAGE_TOOL_NAME),
-			backgroundCommand: pi.getActiveTools().includes(BACKGROUND_COMMAND_TOOL_NAME),
-		};
-
-		if (entries.length === 0) {
-			refreshEmptyAgentListRoster(ctx, entries, signature, rosterOptions);
-
-			return;
-		}
-
-		updatePendingAmbientRoster(entries, signature, rosterOptions, event.reason === "reload");
 	});
 
-	pi.on("before_agent_start", (event) => {
-		const rosterResult = pendingAmbientRoster ? buildAmbientRosterResult(pendingAmbientRoster) : undefined;
+	const reportAgentListFailure = agentListFailureReporter(warn);
 
-		if (pendingAmbientRoster) {
-			lastAmbientRosterSignature = pendingAmbientRoster.signature;
-			pendingAmbientRoster = null;
+	// WARNING: the orchestrator must run first: it narrows the active tools that the roster's rules name.
+	pi.on("before_agent_start", (event, ctx) => {
+		const orchestratorResult = orchestrator.beforeAgentStart(event);
+		let roster: string | undefined;
+
+		// WARNING: a throw here would make Pi discard the whole result, the orchestrator's forced prompt included.
+		try {
+			roster = shouldRegister(SUBAGENT_TOOL_NAME) ? renderSessionRoster(pi, ctx) : undefined;
+		} catch (error) {
+			reportAgentListFailure(ctx, error instanceof Error ? error.message : String(error));
+			roster = agentListInTranscript(ctx.sessionManager.buildSessionProjection().messages);
 		}
 
-		const orchestratorResult = orchestrator.beforeAgentStart(event);
-
-		if (!rosterResult && !orchestratorResult) return undefined;
-
-		return {
-			...rosterResult,
-			...orchestratorResult,
-		};
+		return applyRosterToPrompt(event, roster, orchestratorResult?.systemPrompt);
 	});
 
 	pi.on("input", () => {

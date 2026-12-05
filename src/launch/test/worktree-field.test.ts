@@ -12,8 +12,7 @@ import {
 } from "../../../test/support/index.ts";
 import {
 	getAgentListEntriesForTest,
-	getAgentListSignatureForTest,
-	renderAgentListReminderForTest,
+	renderAgentListSectionForTest,
 	resetSubagentStateForTest,
 } from "../../../test/support/project.ts";
 
@@ -38,13 +37,13 @@ function renderRoster(agents: Readonly<Record<string, string>>) {
 		);
 	}
 
-	return renderAgentListReminderForTest(getAgentListEntriesForTest("/tmp"));
+	return renderAgentListSectionForTest(getAgentListEntriesForTest("/tmp"));
 }
 
 function rosterBlock(roster: string, name: string) {
 	const start = roster.indexOf(`- \`${name}\`:`);
 	assert.ok(start >= 0, `the roster lists ${name}`);
-	const end = roster.slice(start + 1).search(/\n\n- `|\n<\/subagent-roster>/);
+	const end = roster.slice(start + 1).search(/\n\n- `|\n\n<rules>/);
 
 	return roster.slice(start, start + 1 + end);
 }
@@ -137,7 +136,7 @@ void describe("worktree field", () => {
 		assert.doesNotMatch(roster, /workspace/);
 	});
 
-	void it("changes the roster signature when an agent's worktree policy changes", () => {
+	void it("changes the agent list section when an agent's worktree policy changes", () => {
 		const configDir = join(createTestDir(), "agent-root");
 		mkdirSync(join(configDir, "agents"), { recursive: true });
 		process.env.PI_CODING_AGENT_DIR = configDir;
@@ -145,11 +144,11 @@ void describe("worktree field", () => {
 			join(configDir, "agents", "plain.md"),
 			"---\nname: plain\ndescription: Does plain work\n---\n\nBody.",
 		);
-		const before = getAgentListSignatureForTest(getAgentListEntriesForTest("/tmp"));
+		const before = renderAgentListSectionForTest(getAgentListEntriesForTest("/tmp"));
 
 		process.env.PI_SUBAGENT_WORKTREE = "1";
 
-		assert.notEqual(getAgentListSignatureForTest(getAgentListEntriesForTest("/tmp")), before);
+		assert.notEqual(renderAgentListSectionForTest(getAgentListEntriesForTest("/tmp")), before);
 	});
 
 	void it("tells the parent what an llm-as-a-verifier launch needs from Git", () => {

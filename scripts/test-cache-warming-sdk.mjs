@@ -265,7 +265,7 @@ export default function(pi) {
 	});
 
 	const manager = sdk.SessionManager.inMemory(dir);
-	manager.appendCustomMessageEntry("subagent_roster", "Unchanged roster", false, {});
+	manager.appendCustomMessageEntry("subagent_result", "Earlier child result", false, {});
 	({ session } = await sdk.createAgentSession({
 		cwd: dir,
 		agentDir: dir,

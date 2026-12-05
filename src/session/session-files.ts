@@ -213,14 +213,61 @@ function writeHeaderOnlySubagentSessionFile(
 	);
 }
 
+function isRosterEntry(entry: SessionEntry) {
+	return "customType" in entry && entry.customType === "subagent_roster";
+}
+
+function nextKeptEntryIds(rawBranch: SessionEntry[]) {
+	const nextKept = new Map<string, string>();
+	let dropped: string[] = [];
+
+	for (const entry of rawBranch) {
+		if (isRosterEntry(entry)) {
+			dropped.push(entry.id);
+			continue;
+		}
+
+		for (const id of dropped) nextKept.set(id, entry.id);
+		dropped = [];
+	}
+
+	return nextKept;
+}
+
+const AGENT_LIST_SECTION = "subagents";
+
+type SystemPromptPatch = { sections?: Record<string, string | null> };
+
+function withoutAgentListSection<T extends SystemPromptPatch>(message: T) {
+	if (!message.sections || !(AGENT_LIST_SECTION in message.sections)) return message;
+	const { [AGENT_LIST_SECTION]: _parentList, ...sections } = message.sections;
+
+	return { ...message, sections };
+}
+
+function withoutParentAgentList(entry: SessionEntry) {
+	if (entry.type === "message" && entry.message.role === "system")
+		return { ...entry, message: withoutAgentListSection(entry.message) };
+
+	if (entry.type === "compaction" && entry.systemMessage)
+		return { ...entry, systemMessage: withoutAgentListSection(entry.systemMessage) };
+
+	return entry;
+}
+
 function inheritForkBranch(parentManager: SessionManager, leafId: string) {
 	const rawBranch = parentManager.getBranch(leafId);
+	const nextKept = nextKeptEntryIds(rawBranch);
 	const branch: SessionEntry[] = [];
 	let prevId: string | null = null;
 
 	for (const entry of rawBranch) {
-		if ("customType" in entry && entry.customType === "subagent_roster") continue;
-		branch.push({ ...entry, parentId: prevId });
+		if (isRosterEntry(entry)) continue;
+		const copy = { ...withoutParentAgentList(entry), parentId: prevId };
+
+		if (copy.type === "compaction")
+			copy.firstKeptEntryId = nextKept.get(copy.firstKeptEntryId) ?? copy.firstKeptEntryId;
+		branch.push(copy);
 		prevId = entry.id;
 	}
 

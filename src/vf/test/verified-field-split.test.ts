@@ -11,7 +11,7 @@ import {
 } from "../../../test/support/index.ts";
 import {
 	getAgentListEntriesForTest,
-	renderAgentListReminderForTest,
+	renderAgentListSectionForTest,
 	resetSubagentStateForTest,
 } from "../../../test/support/project.ts";
 import { VERIFIER_CANDIDATES_ENV_VAR } from "../criteria.ts";
@@ -39,9 +39,9 @@ function writeRosterAgent(frontmatter: string) {
 
 function rosterTesterBlock() {
 	const entries = getAgentListEntriesForTest("/tmp");
-	const reminder = renderAgentListReminderForTest(entries);
+	const reminder = renderAgentListSectionForTest(entries);
 
-	return reminder.match(/- `tester`: Do(?:.|\n)*?(?=\n\n- `|<\/subagent-roster>)/)?.[0] ?? "";
+	return reminder.match(/- `tester`: Do(?:.|\n)*?(?=\n\n- `|\n\n<rules>)/)?.[0] ?? "";
 }
 
 void describe("llm-as-a-verifier field split (candidates/model/criteria)", () => {

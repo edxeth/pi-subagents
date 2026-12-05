@@ -1,8 +1,4 @@
-import type {
-	BeforeAgentStartEvent,
-	BeforeAgentStartEventResult,
-	SessionStartEvent,
-} from "@earendil-works/pi-coding-agent";
+import type { BeforeAgentStartEvent, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
 	afterEach,
 	assert,
@@ -17,12 +13,11 @@ import { extensionContext, toolContext } from "../../../test/support/extension-c
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
 import {
 	getAgentListEntriesForTest,
-	getAgentListSignatureForTest,
 	getCompletedSubagentResultForTest,
 	getLaunchedSubagentResultForTest,
 	getSubagentBatchStopMetadataForTest,
 	markSubagentBatchBlockingForTest,
-	renderAgentListReminderForTest,
+	renderAgentListSectionForTest,
 	requestSubagentBatchStopForTest,
 	resetSubagentStateForTest,
 	routeDetachedSubagentCompletionForTest,
@@ -36,33 +31,20 @@ import { registerSubagentCoreTools, type SubagentToolRuntime } from "../subagent
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import { recordingParent } from "../../../test/runtime/parent-messages.ts";
 import { detailsOf, textOf } from "../../../test/runtime/report-details.ts";
-import { Type } from "typebox";
-import { Value } from "typebox/value";
 
 isolateAmbientSpawnGrant();
 
-const ROSTER_DETAILS_SCHEMA = Type.Object({
-	entries: Type.Array(Type.Object({ name: Type.String() })),
-	signature: Type.String(),
-	supersedes: Type.Optional(Type.Boolean()),
-});
+async function rosterSectionOf(recorder: ExtensionRecorder, ctx: ExtensionContext, prompt: string) {
+	const event: BeforeAgentStartEvent = beforeAgentStartEvent(prompt);
+	const results = await recorder.emitAndCollect(event, ctx);
+	assert.ok(
+		results.every((result) => result === undefined),
+		"the list is a prompt section, not a message or a prompt",
+	);
+	const section = event.systemPromptOptions.sections.subagents;
+	assert.ok(section, "the run sets the subagents section");
 
-function rosterMessageOf(results: Array<BeforeAgentStartEventResult | undefined>) {
-	const message = results.find((result) => result?.message !== undefined)?.message;
-
-	assert.ok(message, "the startup catalog message is attached exactly once after session start");
-
-	const details: unknown = message.details;
-
-	if (!Value.Check(ROSTER_DETAILS_SCHEMA, details)) throw new Error("The roster message has malformed details.");
-
-	return { ...message, details };
-}
-
-function rosterContentOf(message: { content: string | Array<{ type: string; text?: string }> }) {
-	return Array.isArray(message.content)
-		? message.content.map((block) => (block.type === "text" ? (block.text ?? "") : "")).join("")
-		: message.content;
+	return section;
 }
 
 function beforeAgentStartEvent(prompt: string) {
@@ -481,7 +463,7 @@ void describe("subagent launch result delivery", () => {
 		assert.equal(getCompletedSubagentResultForTest(running.id)?.deliveredTo, "wait");
 	});
 
-	void it("injects one hidden startup catalog for top-level actionable sessions", async () => {
+	void it("sets the agent list section on every run of a top-level actionable session", async () => {
 		process.env.PI_SUBAGENT_DISABLE_DURABLE_TURN = "1";
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
@@ -500,17 +482,12 @@ void describe("subagent launch result delivery", () => {
 
 		recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 
-		const message = rosterMessageOf(await recorder.emitAndCollect(beforeAgentStartEvent("hi"), ctx));
+		const content = await rosterSectionOf(recorder, ctx, "hi");
 		const entries = getAgentListEntriesForTest(dir);
-		const content = rosterContentOf(message);
 
-		assert.equal(message.customType, "subagent_roster");
-		assert.equal(message.display, false);
-		assert.equal(message.details.entries[0]?.name, "reviewer");
-		assert.equal(message.details.signature, getAgentListSignatureForTest(entries));
-		assert.match(content, /^<system-reminder>\nYou can launch these agents as subagents/);
+		assert.match(content, /^You can launch these agents as subagents/);
 		assert.match(content, /`reviewer`: Review changes for regressions[\s\S]*?tool_return: wait_here/m);
-		assert.match(content, /\n<\/subagent-roster>\n<subagent-rules>\n/);
+		assert.match(content, /\n\n<rules>\n/);
 		assert.match(
 			content,
 			/tool_return=wait_here: the call waits until the subagent finishes\. In this session every launch waits, so read the report in the tool result and continue/,
@@ -527,28 +504,25 @@ void describe("subagent launch result delivery", () => {
 		);
 		assert.doesNotMatch(content, /back-and-forth/);
 		assert.doesNotMatch(
-			renderAgentListReminderForTest(entries, { messaging: true, awaitAllLaunches: true }),
+			renderAgentListSectionForTest(entries, { messaging: true, awaitAllLaunches: true }),
 			/back-and-forth/,
 		);
 		assert.match(
-			renderAgentListReminderForTest(entries, { messaging: true }),
+			renderAgentListSectionForTest(entries, { messaging: true }),
 			/\n- For a back-and-forth with a runs_as=hidden_process subagent while it runs, brief it to ask each step with subagent_message kind question and wait with subagent_wait_answer; answer with reply_to\. A resume per turn restarts it\.\n/,
 		);
 		assert.doesNotMatch(
-			renderAgentListReminderForTest(entries, { messaging: false }),
+			renderAgentListSectionForTest(entries, { messaging: false }),
 			/back-and-forth/,
 			"a session without subagent_message cannot answer a question",
 		);
-		assert.match(content, /\n<\/subagent-rules>\n<\/system-reminder>$/);
-		assert.equal(renderAgentListReminderForTest(entries, { awaitAllLaunches: true }), content);
+		assert.match(content, /\n<\/rules>$/);
+		assert.equal(renderAgentListSectionForTest(entries, { awaitAllLaunches: true }), content);
 		assert.match(
-			renderAgentListReminderForTest(entries),
+			renderAgentListSectionForTest(entries),
 			/tool_return: later_message[\s\S]*tool_return=later_message: the call returns before the work is done/,
 		);
-		assert.deepEqual(
-			(await recorder.emitAndCollect(beforeAgentStartEvent("again"), ctx)).filter((result) => result?.message),
-			[],
-		);
+		assert.equal(await rosterSectionOf(recorder, ctx, "again"), content);
 	});
 
 	void it("labels each agent by its own timing for a print-mode session with the durable turn", async () => {
@@ -575,7 +549,7 @@ void describe("subagent launch result delivery", () => {
 		const ctx = extensionContext({ cwd: dir, mode: "print", hasUI: false });
 		recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 
-		const content = rosterContentOf(rosterMessageOf(await recorder.emitAndCollect(beforeAgentStartEvent("hi"), ctx)));
+		const content = await rosterSectionOf(recorder, ctx, "hi");
 
 		assert.equal(rosterField(content, "reviewer", "tool_return"), "later_message");
 		assert.equal(rosterField(content, "checker", "tool_return"), "wait_here");
@@ -584,7 +558,7 @@ void describe("subagent launch result delivery", () => {
 		assert.doesNotMatch(content, /In this session every launch waits/);
 	});
 
-	void it("queues reload catalog changes for the next turn instead of interrupting immediately", async () => {
+	void it("shows a catalog change in the next run's section", async () => {
 		process.env.PI_SUBAGENT_DISABLE_DURABLE_TURN = "1";
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
@@ -603,29 +577,18 @@ void describe("subagent launch result delivery", () => {
 
 		recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 
-		const startup = rosterMessageOf(await recorder.emitAndCollect(beforeAgentStartEvent("start"), ctx));
-		assert.equal(startup.details.supersedes, undefined);
+		assert.doesNotMatch(await rosterSectionOf(recorder, ctx, "start"), /researcher/);
 
 		writeFileSync(
 			join(agentsDir, "researcher.md"),
 			`---\nname: researcher\ndescription: Investigate open-ended questions\nmode: background\n---\n\nResearcher body.`,
 		);
 
-		const reload: SessionStartEvent = { type: "session_start", reason: "reload" };
-		recorder.emit(reload, ctx);
-
-		const reloaded = rosterMessageOf(await recorder.emitAndCollect(beforeAgentStartEvent("continue"), ctx));
-		assert.equal(reloaded.details.supersedes, true);
-		assert.match(rosterContentOf(reloaded), /`researcher`: Investigate open-ended questions/);
-		assert.equal(rosterField(rosterContentOf(reloaded), "researcher", "tool_return"), "wait_here");
-		assert.equal(rosterField(rosterContentOf(reloaded), "researcher", "runs_as"), "hidden_process");
-		assert.equal(rosterField(rosterContentOf(reloaded), "researcher", "context"), "fresh_chat_needs_full_brief");
-		assert.equal(rosterField(rosterContentOf(reloaded), "researcher", "completion"), "exits_automatically");
-
-		recorder.emit(reload, ctx);
-		assert.deepEqual(
-			(await recorder.emitAndCollect(beforeAgentStartEvent("continue again"), ctx)).filter((result) => result?.message),
-			[],
-		);
+		const changed = await rosterSectionOf(recorder, ctx, "continue");
+		assert.match(changed, /`researcher`: Investigate open-ended questions/);
+		assert.equal(rosterField(changed, "researcher", "tool_return"), "wait_here");
+		assert.equal(rosterField(changed, "researcher", "runs_as"), "hidden_process");
+		assert.equal(rosterField(changed, "researcher", "context"), "fresh_chat_needs_full_brief");
+		assert.equal(rosterField(changed, "researcher", "completion"), "exits_automatically");
 	});
 });

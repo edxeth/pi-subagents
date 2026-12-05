@@ -1,7 +1,7 @@
-import { getAgentListEntries, getAgentListSignature, renderAgentListReminder } from "../../src/agents/agent-list.ts";
+import { getAgentListEntries, renderAgentListSection } from "../../src/agents/agent-list.ts";
 import { getEffectiveAgentDefinitions } from "../../src/agents/definitions.ts";
 import subagentsExtension from "../../src/subagents.ts";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { type BeforeAgentStartEvent, SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 import { resetSubagentStateForTest } from "../support/project.ts";
@@ -58,30 +58,32 @@ void describe("roster filtering", () => {
 			child.map((entry) => entry.name),
 			["other-only", "public"].toSorted(),
 		);
-		const reminder = renderAgentListReminder(child);
+		const reminder = renderAgentListSection(child);
 		assert.match(reminder, /`other-only`: Caller worker/);
 		assert.doesNotMatch(reminder, /root-only/);
 	});
 
-	void it("renders spawning grants and includes visibility changes in the signature", () => {
+	void it("renders spawning grants and drops an agent from the section once it is no longer visible", () => {
 		const dir = createTestDir();
 		const agentsDir = writeAgents(dir);
 		const options = { callerAgent: "caller-agent", callerSpawnable: true as const };
 		const before = getAgentListEntries(dir, null, resolveSessionMode, options);
-		const reminder = renderAgentListReminder(before);
+		const reminder = renderAgentListSection(before);
 		assert.match(reminder, /spawning: scout, reviewer/);
 		assert.match(reminder, /spawn-depth: 2/);
 		assert.match(reminder, /spawn-width: 3/);
 
-		const signature = getAgentListSignature(before);
 		writeFileSync(
 			join(agentsDir, "other-only.md"),
-			`---\nname: other-only\ndescription: Caller worker\nvisible-to: all\nspawning: scout, reviewer\nspawn-depth: 2\nspawn-width: 3\n---\n\nCaller body.`,
+			`---\nname: other-only\ndescription: Caller worker\nvisible-to: root\nspawning: scout, reviewer\nspawn-depth: 2\nspawn-width: 3\n---\n\nCaller body.`,
 		);
-		assert.notEqual(signature, getAgentListSignature(getAgentListEntries(dir, null, resolveSessionMode, options)));
+		assert.doesNotMatch(
+			renderAgentListSection(getAgentListEntries(dir, null, resolveSessionMode, options)),
+			/other-only/,
+		);
 	});
 
-	void it("emits a superseding no-agents reminder when filtering empties a roster", async () => {
+	void it("sets a no-agents section when filtering empties a list of described agents", async () => {
 		const dir = createTestDir();
 		writeAgents(dir);
 		process.env.PI_SUBAGENT_AGENT = "hidden-child";
@@ -94,38 +96,37 @@ void describe("roster filtering", () => {
 			extensionContext({ cwd: dir, hasUI: false, sessionManager: SessionManager.inMemory(dir) }),
 		);
 
-		const results = await host.emitAndCollect(
-			{
-				type: "before_agent_start",
-				messageType: "user",
-				prompt: "",
-				systemPrompt: "",
-				systemPromptOptions: {
-					cwd: dir,
-					selectedTools: [],
-					hiddenTools: [],
-					toolSnippets: {},
-					toolGuidelines: {},
-					promptGuidelines: [],
-					appendSystemPrompt: "",
-					sections: {},
-					contextFiles: [],
-					skills: [],
-				},
+		const event: BeforeAgentStartEvent = {
+			type: "before_agent_start",
+			messageType: "user",
+			prompt: "",
+			systemPrompt: "",
+			systemPromptOptions: {
+				cwd: dir,
+				selectedTools: [],
+				hiddenTools: [],
+				toolSnippets: {},
+				toolGuidelines: {},
+				promptGuidelines: [],
+				appendSystemPrompt: "",
+				sections: {},
+				contextFiles: [],
+				skills: [],
 			},
+		};
+
+		const results = await host.emitAndCollect(
+			event,
 			extensionContext({ cwd: dir, hasUI: false, sessionManager: SessionManager.inMemory(dir) }),
 		);
 
-		const message = results.find((candidate) => candidate?.message)?.message;
-		assert.ok(message);
-		assert.deepEqual(message.details, {
-			entries: [],
-			signature: getAgentListSignature([]),
-			supersedes: true,
-		});
-		assert.ok(!Array.isArray(message.content));
-		assert.match(message.content, /No agents can be launched in this session/);
-		assert.doesNotMatch(message.content, /root-only|other-only|public/);
+		assert.ok(
+			results.every((result) => result === undefined),
+			"the list is a section, not a message",
+		);
+		const section = event.systemPromptOptions.sections.subagents;
+		assert.match(section ?? "", /^You can launch these agents[^\n]*\nNo agents can be launched in this session\.\n/);
+		assert.doesNotMatch(section ?? "", /root-only|other-only|public/);
 
 		await host.shutdownSession(extensionContext({ cwd: dir, hasUI: false }));
 	});

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, resolve as resolvePath } from "node:path";
 import type { AssistantMessage, ToolCall, Usage } from "@earendil-works/pi-ai";
-import type { BeforeAgentStartEventResult, SessionShutdownEvent } from "@earendil-works/pi-coding-agent";
+import type { SessionShutdownEvent } from "@earendil-works/pi-coding-agent";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import subagentsExtension from "../src/subagents.ts";
 import {
@@ -31,7 +31,13 @@ import {
 import { extensionContext, recordingUi, toolContext } from "./support/extension-context.ts";
 import { resetSubagentStateForTest } from "./support/project.ts";
 import { SubagentsExtensionHost } from "./support/subagents-extension-host.ts";
-import { beforeAgentStartEvent, messageEndEvent, toolCallEvent, turnStartEvent } from "./tools/extension-events.ts";
+import {
+	beforeAgentStartEvent,
+	legacyBeforeAgentStartEvent,
+	messageEndEvent,
+	toolCallEvent,
+	turnStartEvent,
+} from "./tools/extension-events.ts";
 import { isolateAmbientSpawnGrant } from "./support/ambient-spawn-grant.ts";
 import { rendererTheme } from "./support/theme.ts";
 import { ADOPTION_SESSION_ID, adoptionManifest, seedSettledRun } from "./support/verified-run-adoption.ts";
@@ -123,22 +129,6 @@ const EMPTY_USAGE: Usage = {
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
-function deliveredRoster(results: Array<BeforeAgentStartEventResult | undefined>) {
-	for (const result of results) {
-		const message = result?.message;
-
-		if (message && "customType" in message && message.customType === "subagent_roster") {
-			const details: object = message.details ?? {};
-			const entryCount = "entries" in details && Array.isArray(details.entries) ? details.entries.length : 0;
-			const supersedes = "supersedes" in details && details.supersedes === true ? true : undefined;
-
-			return { supersedes, entryCount };
-		}
-	}
-
-	return null;
-}
-
 function repositoryWithLeftover(dir: string, name: string) {
 	const repo = realpathSync(createCommittedRepository(join(dir, name)));
 	const folder = join(repo, ".git", "pi-subagents", "0123456789ab");
@@ -184,7 +174,7 @@ void describe("subagents extension wiring", () => {
 	});
 
 	void describe("ambient roster", () => {
-		void it("stays silent on a fresh session when every entry is filtered out and none is described", async () => {
+		void it("sets no section on a fresh session when every entry is filtered out and none is described", async () => {
 			const dir = createTestDir();
 			writeAgent(makeAgentsRoot(dir), "quiet.md", "name: quiet");
 			process.env.PI_SUBAGENT_AGENT = "hidden-child";
@@ -194,62 +184,38 @@ void describe("subagents extension wiring", () => {
 			subagentsExtension(host.api);
 
 			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
-			const results = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
+			const event = beforeAgentStartEvent("Prompt.");
+			const results = await host.emitAndCollect(event, ctx);
 
-			assert.equal(deliveredRoster(results), null);
-
-			await host.shutdownSession(ctx);
-		});
-
-		void it("does not repeat the empty roster when the catalog reloads unchanged", async () => {
-			const dir = createTestDir();
-			writeAgent(makeAgentsRoot(dir), "reviewer.md", "name: reviewer\ndescription: Review changes");
-			process.env.PI_SUBAGENT_AGENT = "hidden-child";
-			process.env.PI_SUBAGENT_SPAWNABLE = "missing-agent";
-			const host = new SubagentsExtensionHost();
-			const ctx = makeCtx(dir);
-			subagentsExtension(host.api);
-
-			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
-			const first = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
-			assert.equal(deliveredRoster(first)?.supersedes, true);
-
-			await host.emitAndCollect({ type: "session_start", reason: "reload" }, ctx);
-			const afterReload = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
-			assert.equal(deliveredRoster(afterReload), null);
-			assert.ok(afterReload.every((result) => result === undefined));
-
-			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
-			const fresh = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
-			assert.equal(deliveredRoster(fresh)?.supersedes, true);
+			assert.equal(event.systemPromptOptions.sections.subagents, undefined);
+			assert.ok(results.every((result) => result === undefined));
 
 			await host.shutdownSession(ctx);
 		});
 
-		void it("announces the now-empty catalog after the last described agent loses its description", async () => {
+		void it("removes the section once the last described agent loses its description", async () => {
 			const dir = createTestDir();
 			const agentsDir = makeAgentsRoot(dir);
 			writeAgent(agentsDir, "reviewer.md", "name: reviewer\ndescription: Review changes");
 			const host = new SubagentsExtensionHost();
 			const ctx = makeCtx(dir);
 			subagentsExtension(host.api);
-
 			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
-			const first = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
-			assert.equal(deliveredRoster(first)?.entryCount, 1);
+
+			const first = beforeAgentStartEvent("Prompt.");
+			await host.emitAndCollect(first, ctx);
+			assert.match(first.systemPromptOptions.sections.subagents ?? "", /`reviewer`: Review changes/);
 
 			writeAgent(agentsDir, "reviewer.md", "name: reviewer");
-			process.env.PI_SUBAGENT_AGENT = "hidden-child";
-			process.env.PI_SUBAGENT_SPAWNABLE = "missing-agent";
-			await host.emitAndCollect({ type: "session_start", reason: "reload" }, ctx);
-			const second = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
-			assert.equal(deliveredRoster(second)?.entryCount, 0);
-			assert.equal(deliveredRoster(second)?.supersedes, true);
+			const second = beforeAgentStartEvent("Prompt.");
+			second.systemPromptOptions.sections.subagents = first.systemPromptOptions.sections.subagents ?? "";
+			await host.emitAndCollect(second, ctx);
+			assert.equal(second.systemPromptOptions.sections.subagents, undefined);
 
 			await host.shutdownSession(ctx);
 		});
 
-		void it("skips roster bookkeeping entirely when the subagent tool is denied", async () => {
+		void it("sets no section when the subagent tool is denied", async () => {
 			const dir = createTestDir();
 			writeAgent(makeAgentsRoot(dir), "reviewer.md", "name: reviewer\ndescription: Review changes");
 			process.env.PI_DENY_TOOLS = "subagent";
@@ -258,10 +224,32 @@ void describe("subagents extension wiring", () => {
 			subagentsExtension(host.api);
 
 			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
-			const results = await host.emitAndCollect(beforeAgentStartEvent("Prompt."), ctx);
+			const event = beforeAgentStartEvent("Prompt.");
+			const results = await host.emitAndCollect(event, ctx);
 
-			assert.equal(deliveredRoster(results), null);
+			assert.equal(event.systemPromptOptions.sections.subagents, undefined);
+			assert.ok(results.every((result) => result === undefined));
 			assert.ok(host.tools.get("subagent") === undefined);
+
+			await host.shutdownSession(ctx);
+		});
+
+		void it("appends the list to each run's prompt on a Pi without prompt sections (before 0.86)", async () => {
+			const dir = createTestDir();
+			writeAgent(makeAgentsRoot(dir), "reviewer.md", "name: reviewer\ndescription: Review changes");
+			const host = new SubagentsExtensionHost();
+			const ctx = makeCtx(dir);
+			subagentsExtension(host.api);
+
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+			const results = await host.emitAndCollect(legacyBeforeAgentStartEvent("Base prompt."), ctx);
+
+			const prompts = results.flatMap((result) => (result?.systemPrompt ? [result.systemPrompt] : []));
+			assert.equal(prompts.length, 1);
+			assert.match(
+				prompts[0] ?? "",
+				/^Base prompt\.\n\n<subagents>\n[\s\S]*`reviewer`: Review changes[\s\S]*<\/subagents>$/,
+			);
 
 			await host.shutdownSession(ctx);
 		});

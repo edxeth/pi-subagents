@@ -375,6 +375,18 @@ function parseVisibleTo(raw: string | undefined) {
 
 export type ResolveAgentCwd = (cwdHint: string | null, baseCwd: string) => string;
 
+function parseNamedAgentDefinition(...args: Parameters<typeof parseAgentDefinition>) {
+	try {
+		return parseAgentDefinition(...args);
+	} catch (error) {
+		const path = args[0];
+
+		if (!(error instanceof Error) || error.message.includes(path)) throw error;
+
+		throw new Error(`${error.message.replace(/\.$/, "")} in ${path}.`, { cause: error });
+	}
+}
+
 function canonicalDir(path: string) {
 	try {
 		return realpathSync(path);
@@ -435,7 +447,7 @@ export function getEffectiveAgentDefinitions(baseCwd: string, options: AgentCata
 		for (const file of readdirSync(dir)
 			.filter((entry) => entry.endsWith(".md"))
 			.toSorted((a, b) => a.localeCompare(b))) {
-			const definition = parseAgentDefinition(
+			const definition = parseNamedAgentDefinition(
 				join(dir, file),
 				source,
 				cwdBase,

@@ -12,10 +12,9 @@ import {
 import { extensionContext } from "../support/extension-context.ts";
 import {
 	getAgentListEntriesForTest,
-	getAgentListSignatureForTest,
 	getEffectiveAgentDefinitionsForTest,
 	getExtensionLaunchArgsForTest,
-	renderAgentListReminderForTest,
+	renderAgentListSectionForTest,
 	resetSubagentStateForTest,
 	resolveDenyToolsForTest,
 	resolveEffectiveSessionModeForTest,
@@ -423,18 +422,18 @@ void describe("agent definitions and catalog", () => {
 		assert.equal(defs?.allowedModels, "openai-ws/gpt-5.5:low, nahcrof/glm-5.1:off");
 
 		const entries = getAgentListEntriesForTest(dir, dir);
-		const reminder = renderAgentListReminderForTest(entries);
+		const reminder = renderAgentListSectionForTest(entries);
 		assert.match(reminder, /default_model: zai-messages\/glm-5\.1:high/);
 		assert.match(reminder, /models: zai-messages\/glm-5\.1:high \| openai-ws\/gpt-5\.5:low \| nahcrof\/glm-5\.1:off/);
 		assert.match(reminder, /- `scout`: Inspect files\n {2}models: any model ref/);
 		assert.match(reminder, /`models:` lists accepted overrides/);
 
-		const firstSignature = getAgentListSignatureForTest(entries);
+		const firstSection = renderAgentListSectionForTest(entries);
 		writeFileSync(
 			join(agentsDir, "reviewer.md"),
 			`---\nname: reviewer\ndescription: Review changes\nmode: background\nmodel: zai-messages/glm-5.1:high\nallow-model-override: true\nallowed-models: anthropic-kiro/claude-opus-4-8-thinking:xhigh\n---\n\nReviewer body.`,
 		);
-		assert.notEqual(firstSignature, getAgentListSignatureForTest(getAgentListEntriesForTest(dir, dir)));
+		assert.notEqual(firstSection, renderAgentListSectionForTest(getAgentListEntriesForTest(dir, dir)));
 	});
 
 	void it("renders open model overrides when allow-model-override is true without allowed-models", () => {
@@ -449,7 +448,7 @@ void describe("agent definitions and catalog", () => {
 			`---\nname: debugger\ndescription: Diagnose failures\nmodel: openai-cpa/gpt-5.6-sol\nthinking: max\nallow-model-override: true\n---\n\nDebugger body.`,
 		);
 
-		const reminder = renderAgentListReminderForTest(getAgentListEntriesForTest(dir, dir));
+		const reminder = renderAgentListSectionForTest(getAgentListEntriesForTest(dir, dir));
 		assert.match(reminder, /default_model: openai-cpa\/gpt-5\.6-sol:max/);
 		assert.match(reminder, /models: any model ref/);
 		assert.match(reminder, /`models: any model ref` accepts any available model/);
@@ -467,7 +466,7 @@ void describe("agent definitions and catalog", () => {
 			`---\nname: reviewer\ndescription: Review changes\nmode: background\nmodel: zai-messages/glm-5.1:high\nallow-model-override: false\nallowed-models: openai-ws/gpt-5.5:low\n---\n\nReviewer body.`,
 		);
 
-		const reminder = renderAgentListReminderForTest(getAgentListEntriesForTest(dir, dir));
+		const reminder = renderAgentListSectionForTest(getAgentListEntriesForTest(dir, dir));
 		assert.doesNotMatch(reminder, /\n {2}models:/);
 		assert.match(reminder, /no `models:` line ignores model and thinking overrides/);
 	});
@@ -500,7 +499,7 @@ void describe("agent definitions and catalog", () => {
 			`---\nname: no-mode\ndescription: Agent with no mode field\n---\n\nBody.`,
 		);
 
-		const reminder = renderAgentListReminderForTest(getAgentListEntriesForTest(dir, dir));
+		const reminder = renderAgentListSectionForTest(getAgentListEntriesForTest(dir, dir));
 
 		assert.equal(rosterField(reminder, "pairing", "completion"), "human_or_agent_must_finish");
 		assert.equal(rosterField(reminder, "no-mode", "completion"), "human_or_agent_must_finish");
@@ -535,7 +534,7 @@ void describe("agent definitions and catalog", () => {
 		assert.deepEqual([...resolveDenyToolsForTest(coordinator ?? null)], []);
 	});
 
-	void it("keeps catalog signatures stable until the effective ambient catalog changes", () => {
+	void it("keeps the agent list section unchanged until the effective ambient catalog changes", () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -549,7 +548,7 @@ void describe("agent definitions and catalog", () => {
 
 		const first = getAgentListEntriesForTest(dir, dir);
 		const second = getAgentListEntriesForTest(dir, dir);
-		assert.equal(getAgentListSignatureForTest(first), getAgentListSignatureForTest(second));
+		assert.equal(renderAgentListSectionForTest(first), renderAgentListSectionForTest(second));
 
 		writeFileSync(
 			join(agentsDir, "reviewer.md"),
@@ -557,7 +556,7 @@ void describe("agent definitions and catalog", () => {
 		);
 
 		const changed = getAgentListEntriesForTest(dir, dir);
-		assert.notEqual(getAgentListSignatureForTest(first), getAgentListSignatureForTest(changed));
+		assert.notEqual(renderAgentListSectionForTest(first), renderAgentListSectionForTest(changed));
 	});
 
 	void it("registers conservative delegation guidance on the subagent tool", async () => {

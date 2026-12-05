@@ -521,13 +521,8 @@ void describe("coordinator-turn launch hardening", () => {
 				},
 			};
 
-			const message = (await recorder.emitAndCollect(start, ctx)).find((result) => result?.message)?.message;
-
-			assert.ok(message);
-
-			const content = Array.isArray(message.content)
-				? message.content.map((block) => (block.type === "text" ? block.text : "")).join("")
-				: message.content;
+			await recorder.emitAndCollect(start, ctx);
+			const content = start.systemPromptOptions.sections.subagents ?? "";
 
 			assert.match(content, /tool_return: later_message/);
 			assert.match(content, /tool_return=later_message/);

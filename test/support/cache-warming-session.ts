@@ -179,9 +179,9 @@ export async function cacheWarmingSession(
 	outstandingWork.running.clear();
 	const manager = SessionManager.inMemory(dir);
 
-	const rosterId = options.piWarmsWaits
+	const customMessageId = options.piWarmsWaits
 		? undefined
-		: manager.appendCustomMessageEntry("subagent_roster", "Unchanged roster", false, {});
+		: manager.appendCustomMessageEntry("subagent_result", "Earlier child result", false, {});
 
 	const loader = new DefaultResourceLoader({
 		cwd: dir,
@@ -423,10 +423,10 @@ export async function cacheWarmingSession(
 		},
 		calls,
 		state,
-		get rosterId() {
-			assert.ok(rosterId, "this session has no roster");
+		get customMessageId() {
+			assert.ok(customMessageId, "this session has no custom message");
 
-			return rosterId;
+			return customMessageId;
 		},
 		get job() {
 			assert.ok(job, "the delegate left no job");

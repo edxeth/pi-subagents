@@ -408,50 +408,17 @@ function renderAgentListRules(flags: AgentListReminderFlags, awaitAllLaunches: b
 	];
 }
 
-export function renderAgentListReminder(entries: AgentListEntry[], options: AgentListRenderOptions = {}) {
+export function renderAgentListSection(entries: AgentListEntry[], options: AgentListRenderOptions = {}) {
 	const awaitAllLaunches = options.awaitAllLaunches === true;
 	const flags = getAgentListReminderFlags(entries, options);
 	const agentLines = renderAgentListEntries(entries, options);
 
-	const body = [
+	return [
 		"You can launch these agents as subagents with the subagent tool. Each entry gives the exact agent name and how its subagent behaves.",
-		"<subagent-roster>",
 		agentLines.join("\n\n"),
-		"</subagent-roster>",
-		"<subagent-rules>",
+		"",
+		"<rules>",
 		...renderAgentListRules(flags, awaitAllLaunches),
-		"</subagent-rules>",
+		"</rules>",
 	].join("\n");
-
-	return `<system-reminder>\n${body}\n</system-reminder>`;
-}
-
-export function getAgentListSignature(entries: AgentListEntry[]) {
-	return JSON.stringify(
-		entries.map((entry) => ({
-			name: entry.name,
-			source: entry.source,
-			mode: entry.mode,
-			sessionMode: entry.sessionMode,
-			async: entry.async,
-			autoExit: entry.autoExit,
-			description: entry.description,
-			model: entry.model,
-			thinking: entry.thinking,
-			allowedModels: entry.allowedModels,
-			allowModelOverride: entry.allowModelOverride,
-			spawning: entry.spawning,
-			spawnDepth: entry.spawnDepth,
-			spawnWidth: entry.spawnWidth,
-			timeout: entry.timeout,
-			idleTimeout: entry.idleTimeout,
-			llmAsVerifier: entry.llmAsVerifier,
-			llmAsVerifierCandidates: entry.llmAsVerifierCandidates,
-			contextWarn: entry.contextWarnThreshold !== undefined ? (getContextWarnPercent(entry) ?? null) : undefined,
-			reportContextUsage: entry.reportContextUsage,
-			ownWorktree: entry.ownWorktree,
-			asksParent: entry.asksParent,
-			visibleTo: entry.visibleTo,
-		})),
-	);
 }

@@ -59,7 +59,7 @@ function stubRequest() {
 	return delegatedWarmRequest;
 }
 
-void test("SDK settlement with a reconstructed roster warms without another parent turn or tool execution", async (t) => {
+void test("SDK settlement with a reconstructed custom message warms without another parent turn or tool execution", async (t) => {
 	const h = await cacheWarmingSession(t);
 	assert.equal(h.settings.getCacheWarmingMode(), "streaming");
 	assert.equal(h.session.isIdle, true);
@@ -80,9 +80,9 @@ void test("SDK settlement with a reconstructed roster warms without another pare
 	);
 });
 
-void test("editing an old custom roster invalidates the semantic prefix", async (t) => {
+void test("editing an old custom message invalidates the semantic prefix", async (t) => {
 	const h = await cacheWarmingSession(t);
-	h.manager.appendContextEdit(h.rosterId, { content: "Changed roster" });
+	h.manager.appendContextEdit(h.customMessageId, { content: "Changed child result" });
 	await h.tick(270_000);
 	assert.equal(h.calls.length, 1);
 	assert.deepEqual(h.warmer.status, {

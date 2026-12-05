@@ -1,4 +1,4 @@
-import { type AgentListEntry, renderAgentListReminder } from "../../src/agents/agent-list.ts";
+import { type AgentListEntry, renderAgentListSection } from "../../src/agents/agent-list.ts";
 import { registeredModelCheck } from "../../src/agents/model-refs.ts";
 import { buildChildLaunchPlan, normalizeModelRef } from "../../src/launch/child-launch-plan.ts";
 import type { StoredSubagentLaunchMetadata } from "../../src/session/session-files.ts";
@@ -143,7 +143,7 @@ void describe("tagged model IDs in the roster", () => {
 			visibleTo: ["all"],
 		};
 
-		const roster = renderAgentListReminder([entry], { isKnownModel: registeredModelCheck(taggedRegistry) });
+		const roster = renderAgentListSection([entry], { isKnownModel: registeredModelCheck(taggedRegistry) });
 
 		assert.match(roster, /\n {2}default_model: synthetic\/engine thinking=high\n/);
 		assert.match(roster, /\n {2}models: synthetic\/engine thinking=high \| synthetic\/other\n/);
@@ -161,7 +161,7 @@ void describe("tagged model IDs in the roster", () => {
 	});
 
 	void it("keeps the joined default and omits the split rule when no registered ID collides", () => {
-		const roster = renderAgentListReminder(
+		const roster = renderAgentListSection(
 			[
 				{
 					name: "plain",

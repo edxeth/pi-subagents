@@ -11,8 +11,7 @@ import {
 } from "../support/index.ts";
 import {
 	getAgentListEntriesForTest,
-	getAgentListSignatureForTest,
-	renderAgentListReminderForTest,
+	renderAgentListSectionForTest,
 	resetSubagentStateForTest,
 } from "../support/project.ts";
 
@@ -80,17 +79,16 @@ void describe("llm-as-a-verifier field", () => {
 		assert.equal(tester?.llmAsVerifier, true);
 		assert.equal(plain?.llmAsVerifier, undefined);
 
-		const reminder = renderAgentListReminderForTest(entries);
-		const plainBlock = reminder.match(/- `plain`: Do(?:.|\n)*?(?=\n\n- `|<\/subagent-roster>)/)?.[0] ?? "";
+		const reminder = renderAgentListSectionForTest(entries);
+		const plainBlock = reminder.match(/- `plain`: Do(?:.|\n)*?(?=\n\n- `|\n\n<rules>)/)?.[0] ?? "";
 		assert.match(reminder, /- `tester`: Does verified work\n(?:[^\n]*\n)* {2}llm-as-a-verifier: true/);
 		assert.match(plainBlock, /^- `plain`: Does ordinary work/);
 		assert.ok(!plainBlock.includes("llm-as-a-verifier"), `plain block must not carry the marker:\n${plainBlock}`);
 		assert.match(reminder, /`llm-as-a-verifier: true`: one launch/);
-		const markedSignature = getAgentListSignatureForTest(entries);
 
 		writeRosterAgents(false);
 		const unmarkedEntries = getAgentListEntriesForTest("/tmp");
-		assert.doesNotMatch(renderAgentListReminderForTest(unmarkedEntries), /llm-as-a-verifier/);
-		assert.notEqual(getAgentListSignatureForTest(unmarkedEntries), markedSignature);
+		assert.doesNotMatch(renderAgentListSectionForTest(unmarkedEntries), /llm-as-a-verifier/);
+		assert.notEqual(renderAgentListSectionForTest(unmarkedEntries), reminder);
 	});
 });

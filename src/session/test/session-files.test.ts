@@ -1,3 +1,5 @@
+import { contentText } from "@earendil-works/pi-ai";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { tmpdir } from "node:os";
 import { basename, dirname } from "node:path";
 import {
@@ -363,6 +365,56 @@ void describe("fork seeding", () => {
 		assert.equal(parsed[1]?.parentId, null);
 		assert.equal(parsed[2]?.parentId, "root-user");
 		assert.equal(parsed[3]?.parentId, "other-1");
+	});
+
+	void it("keeps the retained history when a compaction's first kept entry is a dropped roster message", () => {
+		const dir = createTestDir();
+		const parent = join(dir, "parent.jsonl");
+		const child = join(dir, "child.jsonl");
+		const timestamp = new Date(0).toISOString();
+
+		const user = (id: string, parentId: string | null, text: string) => ({
+			type: "message",
+			id,
+			parentId,
+			timestamp,
+			message: { role: "user", content: [{ type: "text", text }], timestamp: 0 },
+		});
+
+		const parentEntries = [
+			{ ...SESSION_HEADER, cwd: dir, timestamp },
+			user("old-user", null, "summarized question"),
+			{
+				type: "custom_message",
+				customType: "subagent_roster",
+				id: "roster-1",
+				parentId: "old-user",
+				timestamp,
+				content: "roster",
+				display: false,
+			},
+			user("kept-user", "roster-1", "retained question"),
+			{
+				type: "compaction",
+				id: "compaction-1",
+				parentId: "kept-user",
+				timestamp,
+				summary: "Earlier work summarized.",
+				firstKeptEntryId: "roster-1",
+				tokensBefore: 100,
+			},
+			user("new-user", "compaction-1", "next question"),
+		];
+
+		writeFileSync(parent, `${parentEntries.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
+
+		seedSubagentSessionFile("fork", parent, child, dir, { activeLeafId: "new-user" });
+
+		const texts = SessionManager.open(child, dir, dir)
+			.buildSessionProjection()
+			.messages.flatMap((message) => (message.role === "user" ? [contentText(message.content)] : []));
+
+		assert.deepEqual(texts, ["retained question", "next question"]);
 	});
 
 	void it("preserves an existing child file when the inherited branch is empty", () => {

@@ -110,7 +110,7 @@ void describe("orchestrator extension wiring", () => {
 			(result) => result?.systemPrompt !== undefined,
 		);
 
-		assert.match(start?.systemPrompt ?? "", /preserve this$/);
+		assert.match(start?.systemPrompt ?? "", /\n\npreserve this\n\n<subagents>\n[\s\S]*\n<\/subagents>$/);
 
 		const toolCall: CustomToolCallEvent = { type: "tool_call", toolCallId: "call-1", toolName: "bash", input: {} };
 
