@@ -120,8 +120,10 @@ function getSubagentWaitPingResult(running: RunningSubagent, result: SubagentRes
 				type: "text",
 				text:
 					`Sub-agent "${running.name}" requested help and exited. ` +
-					`Resume it with subagent_resume using sessionFile ${result.sessionFile ?? "(missing)"}.` +
-					formatUnconfirmedResumeCaution(result) +
+					(result.sessionFile
+						? `Resume it with subagent_resume using sessionFile ${result.sessionFile}.` +
+							formatUnconfirmedResumeCaution(result)
+						: "It kept no session file, so it cannot be resumed; launch a new subagent.") +
 					`\n\nMessage from the subagent:\n${result.ping?.message ?? ""}` +
 					worktreeNote +
 					formatUnconfirmedStopWarning(result) +

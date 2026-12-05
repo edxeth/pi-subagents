@@ -277,7 +277,7 @@ A child that fails after the last warning is a failure, not a wrap-up, so the pa
 
 Warnings only ever come in three stages, and the last stage is the one that says to stop. A setting that cannot reach three stages, such as `context-warn-threshold: 99%`, still warns the child but never blocks it, because the child was never told to stop.
 
-Warned results also omit the `Resume: pi --session …` line, so the parent is not handed a command that would bypass the block below. The session path is still shown.
+Warned results also omit the `Resume: subagent_resume …` line, so the parent is not invited to a resume that the block below refuses. The session path is still shown.
 
 `report-context-usage: false` hides the token counts but still reports the early stop, because a parent that does not know the reason resumes a child that cannot work.
 
@@ -389,9 +389,7 @@ the same limit, so it can stop at the same point. It is usually better to
 finish the work yourself, or to start a new sub-agent with a smaller task.
 
 Session: /path/to/child.jsonl
-To continue this work, use the subagent_resume tool. It applies the same limit
-again. Do not open this file with a plain pi --session command, because that
-run has no limit.
+Resume: subagent_resume with this sessionFile; the same time limit applies again.
 ```
 
 #### Resume after a stop
@@ -419,7 +417,7 @@ Sub-agent "scout" completed (3s).
 Reviewed the authentication flow and found the files that require changes.
 
 Session: /path/to/child.jsonl
-Resume: pi --session /path/to/child.jsonl
+Resume: subagent_resume with this sessionFile
 
 Sub-agent context: 145K/200K tokens (72%) used at finish.
 ```
@@ -443,7 +441,7 @@ Sub-agent "scout" completed (3s).
 Reviewed the authentication flow and found the files that require changes.
 
 Session: /path/to/child.jsonl
-Resume: pi --session /path/to/child.jsonl
+Resume: subagent_resume with this sessionFile
 ```
 
 This field changes only the text that the parent receives. The TUI still shows the context use to the user.

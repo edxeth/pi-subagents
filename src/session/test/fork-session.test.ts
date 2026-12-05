@@ -322,7 +322,7 @@ void describe("fork session launch behavior", () => {
 
 		const launched = await getLaunchedSubagentResultForTest(running);
 		assert.match(readFirstText(launched), /child-123/);
-		assert.match(readFirstText(launched), /resume or stop/);
+		assert.match(readFirstText(launched), /to stop or message this child/);
 
 		const started = getStartedSubagentDetailsForTest(running);
 		assert.equal(started.status, "started");

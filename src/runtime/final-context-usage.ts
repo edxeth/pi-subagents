@@ -18,6 +18,10 @@ export interface FinalContextUsage {
 	errorMessage?: string;
 }
 
+export function formatResumableSessionRef(sessionFile: string) {
+	return `\n\nSession: ${sessionFile}\nResume: subagent_resume with this sessionFile`;
+}
+
 export function formatSessionRef(
 	result: FinalContextUsage & { sessionFile?: string; timedOut?: string; timeoutBlocksResume?: boolean },
 ) {
@@ -27,15 +31,7 @@ export function formatSessionRef(
 
 	if (result.timeoutBlocksResume) return "";
 
-	if (result.timedOut) {
-		return (
-			`\n\nSession: ${result.sessionFile}\n` +
-			"To continue this work, use the subagent_resume tool. It applies the same limit again. " +
-			"Do not open this file with a plain pi --session command, because that run has no limit."
-		);
-	}
-
-	return `\n\nSession: ${result.sessionFile}\nResume: pi --session ${result.sessionFile}`;
+	return `${formatResumableSessionRef(result.sessionFile)}${result.timedOut ? "; the same time limit applies again." : ""}`;
 }
 
 function formatCompactTokens(tokens: number) {

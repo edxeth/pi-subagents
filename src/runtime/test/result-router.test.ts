@@ -152,7 +152,7 @@ void describe("result router", () => {
 		const content = sent[0]?.content ?? "";
 		assert.doesNotMatch(content, /not a failure/);
 		assert.match(content, /context window is spent/);
-		assert.match(content, /Resume: pi --session/);
+		assert.match(content, /Resume: subagent_resume with this sessionFile/);
 	});
 
 	void it("explains an instructed stop even without a usable token snapshot", () => {
@@ -356,7 +356,7 @@ void describe("result router", () => {
 
 		assert.match(
 			sent[0].content,
-			/Finished the delegated work\.\n\nSession: \/tmp\/result-child\.jsonl\nResume: pi --session \/tmp\/result-child\.jsonl\n\nSub-agent context: 145K\/200K tokens \(72%\) used at finish\.$/,
+			/Finished the delegated work\.\n\nSession: \/tmp\/result-child\.jsonl\nResume: subagent_resume with this sessionFile\n\nSub-agent context: 145K\/200K tokens \(72%\) used at finish\.$/,
 		);
 		assert.equal(sent[0].details.contextTokens, 145_000);
 		assert.equal(sent[0].details.contextWindow, 200_000);
@@ -613,7 +613,10 @@ void describe("result router", () => {
 			assert.equal(sent.length, 1);
 
 			if (expected) {
-				assert.match(sent[0].content, /Resume: pi --session \/tmp\/pinging-child\.jsonl/);
+				assert.match(
+					sent[0].content,
+					/Session: \/tmp\/pinging-child\.jsonl\nResume: subagent_resume with this sessionFile/,
+				);
 			} else {
 				assert.doesNotMatch(sent[0].content, /Session:|Resume:|undefined/);
 			}

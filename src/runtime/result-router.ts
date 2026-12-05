@@ -1,6 +1,11 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { CompletedSubagentResult, RunningSubagent, SubagentPingMessageDetails, SubagentResult } from "../types.ts";
-import { formatContextExitNotice, formatFinalContextUsage, formatSessionRef } from "./final-context-usage.ts";
+import {
+	formatContextExitNotice,
+	formatFinalContextUsage,
+	formatResumableSessionRef,
+	formatSessionRef,
+} from "./final-context-usage.ts";
 import { releaseSpawnWidthSlot } from "./spawn-width.ts";
 import {
 	buildCompletedSubagentResult,
@@ -181,9 +186,7 @@ function deliverSubagentPing(
 	ping: NonNullable<SubagentResult["ping"]>,
 	formatElapsed: (elapsed: number) => string,
 ) {
-	const sessionRef = result.sessionFile
-		? `\n\nSession: ${result.sessionFile}\nResume: pi --session ${result.sessionFile}`
-		: "";
+	const sessionRef = result.sessionFile ? formatResumableSessionRef(result.sessionFile) : "";
 
 	const worktreeNote = deliverWorktreeNote(result);
 

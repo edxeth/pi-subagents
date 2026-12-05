@@ -84,8 +84,8 @@ void describe("timeout result delivery", () => {
 		const content = deliver(makeRunning(), makeResult({ timedOut: "timeout", timedOutAfter: 900 }));
 
 		assert.match(content, /Session: \/tmp\/runaway-child\.jsonl/);
-		assert.match(content, /use the subagent_resume tool/);
-		assert.doesNotMatch(content, /Resume: pi --session/);
+		assert.match(content, /Resume: subagent_resume with this sessionFile; the same time limit applies again\.$/);
+		assert.doesNotMatch(content, /pi --session/);
 	});
 
 	void it("withholds the resume command when the agent blocks resume", () => {
@@ -95,7 +95,7 @@ void describe("timeout result delivery", () => {
 		);
 
 		assert.match(content, /does not allow a resume after a limit stops it/);
-		assert.doesNotMatch(content, /Resume: pi --session/);
+		assert.doesNotMatch(content, /Resume:/);
 	});
 
 	void it("leaves an ordinary completion untouched", () => {
@@ -132,7 +132,7 @@ void describe("session reference under a timeout", () => {
 	void it("keeps the reference for a recoverable timeout", () => {
 		assert.match(
 			formatSessionRef({ sessionFile: "/tmp/child.jsonl", timeoutBlocksResume: false }),
-			/Resume: pi --session \/tmp\/child\.jsonl/,
+			/Session: \/tmp\/child\.jsonl\nResume: subagent_resume with this sessionFile$/,
 		);
 	});
 

@@ -6,6 +6,7 @@ import {
 	formatTaskPreview,
 	registerSubagentMessageRenderers,
 } from "../../src/tools/message-renderers.ts";
+import { formatSessionRef } from "../../src/runtime/final-context-usage.ts";
 import { renderMessageEnvelope } from "../../src/runtime/message-envelope.ts";
 import type { MessageKind } from "../../src/session/inbox.ts";
 import { ExtensionRecorder, type CustomMessageLike } from "../support/extension-recorder.ts";
@@ -160,6 +161,22 @@ void describe("subagent message renderers", () => {
 				assert.deepEqual(component.render(107), original);
 				assert.notStrictEqual(component.render(107), original, "only the latest width's layout is retained");
 			}
+		}
+	});
+
+	void it("leaves the model's session footer out of a result drawn from its raw text", () => {
+		const recorder = new ExtensionRecorder();
+		registerSubagentMessageRenderers(recorder.api, (seconds) => `${seconds}s`);
+
+		for (const timedOut of [undefined, "timeout"]) {
+			const footer = formatSessionRef({ sessionFile: "/tmp/child.jsonl", timedOut });
+			const message = customMessage("subagent_result", { name: "child", elapsed: 1 }, `Mapped the flow.${footer}`);
+			const options = { expanded: true, outputPad: 1, ...RENDER_KEY_HINTS };
+			const component = recorder.renderCustomMessage("subagent_result", message, options, theme);
+			assert.ok(component);
+			const shown = component.render(100).map(stripAnsi).join("\n");
+			assert.match(shown, /Mapped the flow\./);
+			assert.doesNotMatch(shown, /subagent_resume|Session:/);
 		}
 	});
 

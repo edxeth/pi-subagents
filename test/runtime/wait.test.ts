@@ -150,7 +150,7 @@ void describe("subagent wait behavior", () => {
 		const text = textOf(waited);
 		assert.match(
 			text,
-			/Resume: pi --session \/tmp\/context-child\.jsonl\n\nSub-agent context: 145K\/200K tokens \(72%\) used at finish\.$/,
+			/Session: \/tmp\/context-child\.jsonl\nResume: subagent_resume with this sessionFile\n\nSub-agent context: 145K\/200K tokens \(72%\) used at finish\.$/,
 		);
 		assert.equal(detailsOf(waited).contextTokens, 145_000);
 		assert.equal(detailsOf(waited).contextWindow, 200_000);
@@ -250,6 +250,22 @@ void describe("subagent wait behavior", () => {
 		const text = textOf(waited);
 		assert.match(text, /Message from the subagent:\nWhich API version should I use\?/);
 		assert.equal(detailsOf(waited).async, true, "a child launched without an explicit flag is async");
+	});
+
+	void it("offers no resume for a ping whose child kept no session file", async () => {
+		const waited = await waitForResult({
+			name: "Ping child",
+			task: "Investigate",
+			summary: "",
+			exitCode: 0,
+			elapsed: 1,
+			ping: { name: "Ping child", message: "Which API version should I use?" },
+		});
+
+		const text = textOf(waited);
+		assert.match(text, /It kept no session file, so it cannot be resumed; launch a new subagent\./);
+		assert.doesNotMatch(text, /subagent_resume|\(missing\)/);
+		assert.match(text, /Message from the subagent:\nWhich API version should I use\?/);
 	});
 
 	void it("reports a ping from a child that was launched synchronously as not async", async () => {
@@ -644,7 +660,7 @@ void describe("subagent wait behavior", () => {
 		const text = textOf(waited);
 		assert.match(text, /stopped early as instructed by its context-warning policy/);
 		assert.doesNotMatch(text, /Session: \/tmp\/warned-child\.jsonl/);
-		assert.doesNotMatch(text, /Resume: pi --session/);
+		assert.doesNotMatch(text, /Resume:/);
 	});
 
 	void it("does not call a provider failure an expected wrap-up", async () => {
@@ -664,7 +680,7 @@ void describe("subagent wait behavior", () => {
 		assert.doesNotMatch(text, /not a failure/);
 		assert.match(text, /context window is spent/);
 		assert.match(text, /fresh subagent is usually better/);
-		assert.match(text, /Resume: pi --session/);
+		assert.match(text, /Resume: subagent_resume with this sessionFile/);
 	});
 
 	for (const [label, timedOut, headline] of [

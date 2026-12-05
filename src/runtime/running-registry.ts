@@ -186,7 +186,7 @@ export function formatResumedSubagentText(
 ) {
 	const sentence = worktreeSentence(running);
 
-	return `Session "${running.name}" resumed.${sentence ? ` ${sentence}` : ""}${formatBackgroundHostFallbackNote(running)}`;
+	return `Session "${running.name}" resumed. Its report arrives later as a steer message: do not poll, and do not assume its results before it appears.${sentence ? ` ${sentence}` : ""}${formatBackgroundHostFallbackNote(running)}`;
 }
 
 function getStartedSubagentResult(running: RunningSubagent) {
@@ -205,7 +205,7 @@ function getStartedSubagentResult(running: RunningSubagent) {
 					(isAsync
 						? `Results will be delivered automatically as a steer message when it finishes. `
 						: `The parent is waiting for this result before continuing. `) +
-					`Use this exact id if you need to resume or stop this child.`,
+					`Use this exact id to stop or message this child.`,
 			},
 		],
 		details: getStartedSubagentDetails(running),

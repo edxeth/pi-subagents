@@ -149,35 +149,24 @@ export function registerSubagentResumeTool(
 		name: SUBAGENT_RESUME_TOOL_NAME,
 		label: "Resume Subagent",
 		exposure: SUBAGENT_TOOL_EXPOSURE,
-		description: "Continue an earlier subagent session from its session file, optionally with a follow-up task.",
-		promptSnippet:
-			"Resume a subagent that was cancelled, left open, or needs follow-up with its existing context. " +
-			"A task becomes its next instruction. Saved launch metadata decides whether it runs in a terminal or hidden. " +
-			"Set model or thinking only to values the user named for this resume; never infer them. " +
-			"If the tool returns before the subagent finishes, the report arrives later as a steer message: do not poll, and do not assume results before it appears.",
+		description: "Resume an earlier subagent session with its saved context. task is its next instruction.",
+		promptSnippet: "Resume an earlier subagent session with its saved context.",
 		parameters: Type.Object({
-			sessionFile: Type.String({ description: "Session .jsonl path from an earlier subagent result." }),
-			name: Type.Optional(
-				Type.String({ description: "Fallback tab label, used when the session has no saved title." }),
-			),
+			sessionFile: Type.String({ description: "Session path from the subagent's result." }),
+			name: Type.Optional(Type.String({ description: "Fallback label for a session with no saved title." })),
 			task: Type.Optional(Type.String()),
-			agent: Type.Optional(
-				Type.String({ description: "Original agent name; used only when the session does not record one." }),
-			),
+			agent: Type.Optional(Type.String({ description: "Fallback for a session that records no agent." })),
 			model: Type.Optional(
 				Type.String({
-					description:
-						"Omit to keep the launch model. Format: provider/model[:thinking]. Ignored when allow-model-override: false.",
+					description: "Omit unless the user names one for this resume: provider/model[:thinking].",
 				}),
 			),
-			thinking: Type.Optional(
-				Type.String({
-					description: "Omit to keep the launch thinking level. Ignored when allow-model-override: false.",
-				}),
-			),
+			thinking: Type.Optional(Type.String({ description: "Omit unless the user names one for this resume." })),
 			mode: Type.Optional(
-				Type.Union([Type.Literal("background"), Type.Literal("interactive")], {
-					description: "Fallback only: used when the session has no saved launch mode.",
+				Type.Unsafe<"background" | "interactive">({
+					type: "string",
+					enum: ["background", "interactive"],
+					description: "Fallback for a session with no saved mode.",
 				}),
 			),
 		}),

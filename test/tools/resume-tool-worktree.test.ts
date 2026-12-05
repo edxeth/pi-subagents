@@ -74,7 +74,7 @@ void describe("subagent_resume result of a worktree child", () => {
 
 		assert.equal(
 			text,
-			`Session "${running.name}" resumed. It edits its own worktree on branch ${worktree.record.branch}; your files change only when you integrate the handoff in its result.`,
+			`Session "${running.name}" resumed. Its report arrives later as a steer message: do not poll, and do not assume its results before it appears. It edits its own worktree on branch ${worktree.record.branch}; your files change only when you integrate the handoff in its result.`,
 		);
 		await Promise.all(runs);
 	});

@@ -113,7 +113,7 @@ void describe("resuming a background child of a herdr-core parent", () => {
 			assert.equal(running.backgroundHostFallback, "herdr-core terminal t7 reports no program pid");
 			assert.equal(
 				formatResumedSubagentText(running),
-				'Session "resume-child" resumed.\n\nWarning: background sub-agent "resume-child" runs as a plain process, not in a herdr-core terminal: herdr-core terminal t7 reports no program pid. The Herdr apps do not list it under its parent.',
+				'Session "resume-child" resumed. Its report arrives later as a steer message: do not poll, and do not assume its results before it appears.\n\nWarning: background sub-agent "resume-child" runs as a plain process, not in a herdr-core terminal: herdr-core terminal t7 reports no program pid. The Herdr apps do not list it under its parent.',
 			);
 		} finally {
 			if (savedCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
