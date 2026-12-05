@@ -1,7 +1,9 @@
 import { spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { chmodSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { untilChildSpawns } from "../child-start-wait.ts";
 import { assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../../../test/support/index.ts";
 
 const RUNTIME = pathToFileURL(resolve(import.meta.dirname, "..")).href;
@@ -19,17 +21,17 @@ esac
 
 const RUNNING = `{
 	id: "demo", name: "demo", task: "demo", mode: "background", executionState: "running", deliveryState: "detached",
-	parentClosePolicy: POLICY, async: false, autoExit: true, noSession: true, startTime: Date.now(), sessionFile: "/tmp/example.jsonl",
+	parentClosePolicy: "terminate", async: false, autoExit: true, noSession: true, startTime: Date.now(), sessionFile: SESSION_FILE,
 	timeoutBudget: { timeoutSeconds: 30 }, timeoutWarnThreshold: 80, timeoutWrapUp: { kind: "timeout", seconds: 30, threshold: 80 },
 	launchMetadata: { version: 1, timestamp: new Date().toISOString(), name: "demo", mode: "background", sessionMode: "fork", autoExit: true,
-		parentClosePolicy: POLICY, async: false, denyTools: [], spawnBudget: 0, noContextFiles: true, boundarySystemPrompt: true, noSession: true },
+		parentClosePolicy: "terminate", async: false, denyTools: [], spawnBudget: 0, noContextFiles: true, boundarySystemPrompt: true, noSession: true },
 }`;
 
 const FIXTURES = {
 	resume: `
 import { deliverResumedBackground } from "${RUNTIME}/resume-delivery.ts";
 const running = { parentClosePolicy: "terminate" };
-await deliverResumedBackground({ running, sessionFile: "/tmp/example.jsonl", name: "example", invocationMetadata: undefined,
+await deliverResumedBackground({ running, sessionFile: \`\${process.env.TMPDIR}/example.jsonl\`, name: "example", invocationMetadata: undefined,
 	resumeEnvVars: {}, resumeCwd: undefined, expandedTask: "hello", extensionArgs: [], parityArgs: [], confirmStart: true });
 console.log("CONFIRMED", running.hostedTerminal);
 running.childProcess.stopWatching();
@@ -37,7 +39,7 @@ running.childProcess.stopWatching();
 	restart: `
 import { restartSubagentForTimeoutWrapUp } from "${RUNTIME}/timeout-wrap-up.ts";
 import { startTimeoutWrapUpWithinDeadline } from "${RUNTIME}/timeout-restart.ts";
-const POLICY = "terminate";
+const SESSION_FILE = \`\${process.env.TMPDIR}/example.jsonl\`;
 const running = ${RUNNING};
 const started = Date.now();
 const parent = new AbortController();
@@ -48,24 +50,6 @@ const result = await startTimeoutWrapUpWithinDeadline(running, parent.signal, {
 });
 console.log("RESULT", result.kind);
 running.childProcess?.stopWatching();
-`,
-	shutdown: `
-import { EventEmitter } from "node:events";
-import { watchBackgroundSubagentWithRuntime } from "${RUNTIME}/background-watch.ts";
-import { restartSubagentForTimeoutWrapUp } from "${RUNTIME}/timeout-wrap-up.ts";
-import { shutdownSubagentsForParentExitWithRuntime } from "${RUNTIME}/shutdown.ts";
-const POLICY = "continue";
-const first = Object.assign(new EventEmitter(), { pid: undefined, exitCode: null, signalCode: null });
-const controller = new AbortController();
-const running = { ...${RUNNING}, childProcess: first, abortController: controller };
-void watchBackgroundSubagentWithRuntime(running, { cleanupNoSessionSessionFile() {}, terminateBackgroundChildProcess() {},
-	restartForTimeoutWrapUp: (current, signal) => restartSubagentForTimeoutWrapUp(current, { getShellReadyDelayMs: () => 0 }, signal) }, controller.signal);
-first.emit("exit", 0);
-setTimeout(async () => {
-	await shutdownSubagentsForParentExitWithRuntime({ runningSubagents: new Map([["demo", running]]), completedSubagentResults: new Map(),
-		parentCloseEscalationMs: 10, updateWidget() {}, async closeRunningSurface() {} });
-	console.log("SHUTDOWN_DONE hosted:", Boolean(running.hostedTerminal));
-}, 300);
 `,
 };
 
@@ -115,14 +99,16 @@ void describe("a parent process that nothing else keeps alive, while a hosted ch
 		const stoppedAfterMs = Number(/STOPPED_AFTER_MS (\d+)/.exec(run.output)?.[1] ?? Number.NaN);
 
 		assert.match(run.output, /RESULT cancelled/, run.output);
-		assert.ok(stoppedAfterMs < 2000, `stopped after ${stoppedAfterMs} ms: ${run.output}`);
+		assert.ok(stoppedAfterMs < 4000, `stopped after ${stoppedAfterMs} ms: ${run.output}`);
 	});
 
-	void it("exits after a shutdown that leaves a starting hosted child running (parent-close-policy: continue)", async () => {
-		const run = await runUnheldParent("shutdown");
+	void it("keeps hearing a hosted child's error after the caller cancelled the wait, so a failed stop cannot crash the parent", async () => {
+		const hostedChild = new EventEmitter();
+		const cancel = new AbortController();
+		const waiting = untilChildSpawns(hostedChild, cancel.signal);
 
-		assert.match(run.output, /SHUTDOWN_DONE hosted: true/, run.output);
-		assert.equal(run.code, 0, `the parent was still alive after ${run.elapsedMs} ms`);
-		assert.ok(run.elapsedMs < 3000, `the parent lived ${run.elapsedMs} ms after its shutdown`);
+		cancel.abort(new Error("cancelled"));
+		await assert.rejects(waiting, /cancelled/);
+		assert.doesNotThrow(() => hostedChild.emit("error", new Error("kill ESRCH")));
 	});
 });

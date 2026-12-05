@@ -63,7 +63,7 @@ export async function deliverResumedBackground(input: ResumeDeliveryInput) {
 	if (!input.confirmStart) return;
 
 	try {
-		await untilChildSpawns(child, { detachable: input.running });
+		await untilChildSpawns(child);
 	} catch (error) {
 		throw notStarted(error instanceof Error ? error : new Error(String(error)));
 	}

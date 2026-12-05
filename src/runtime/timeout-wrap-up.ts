@@ -273,7 +273,7 @@ async function restartBackgroundWrapUpProcess(
 
 	if (hosted?.kind === "hosted") {
 		running.childProcess = hosted.child;
-		await untilChildSpawns(hosted.child, { signal, detachable: running });
+		await untilChildSpawns(hosted.child, signal);
 
 		return;
 	}
