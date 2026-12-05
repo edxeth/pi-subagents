@@ -1,5 +1,5 @@
 import { spawn, type SpawnOptions } from "node:child_process";
-import { once } from "node:events";
+import { type EventEmitter, once } from "node:events";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getArtifactStorageRoot } from "../artifact-storage.ts";
@@ -69,6 +69,19 @@ function waitForDelay(ms: number, signal?: AbortSignal) {
 		if (signal?.aborted) onAbort();
 		else signal?.addEventListener("abort", onAbort, { once: true });
 	});
+}
+
+const START_HOLD_MS = 1000;
+
+// WARNING: a hosted child reports its start from timers that do not hold the event loop; without this hold a pi -p parent exits here.
+export async function untilChildSpawns(child: EventEmitter) {
+	const hold = setInterval(() => undefined, START_HOLD_MS);
+
+	try {
+		await once(child, "spawn");
+	} finally {
+		clearInterval(hold);
+	}
 }
 
 function rememberTail(current: string | undefined, chunk: Buffer | string) {
@@ -272,7 +285,7 @@ async function restartBackgroundWrapUpProcess(
 
 	if (hosted?.kind === "hosted") {
 		running.childProcess = hosted.child;
-		await once(hosted.child, "spawn");
+		await untilChildSpawns(hosted.child);
 
 		return;
 	}
