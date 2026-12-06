@@ -55,7 +55,8 @@ const MS_PER_SECOND = 1000;
 const Params = Type.Object(
 	{
 		action: Type.Union([Type.Literal("start"), Type.Literal("status"), Type.Literal("stop")], {
-			description: "start: run a command in the background. status: a job's state and log. stop: end a running job.",
+			description:
+				"start: start a command as a background job and return at once, without its output. status: a job's state and log. stop: end a running job.",
 		}),
 		title: Type.Optional(
 			Type.String({
@@ -459,14 +460,14 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 		name: EXEC_COMMAND_TOOL_NAME,
 		label: "Exec Command",
 		description:
-			"Run a shell command as a background job; the call returns at once. Use it for:\n" +
+			"Starts a shell command as a background job and returns at once: it does not wait for the command or its output and does not block your turn. The exit status and the end of the log arrive later by themselves as a message, so keep working or end your turn; do not poll or sleep. For output you need now, use bash. Use exec_command for:\n" +
 			"- a command that may run over a minute while another agent can message you (a subagent you launched that still runs, or your parent) or while you do other independent work;\n" +
 			"- a command you act on while it runs: one that waits for your input in a GUI, or a server or watcher you probe;\n" +
 			"- a wake-up when another process ends.\n" +
 			"Otherwise use bash and wait, even for minutes: a job you only wait for adds a turn. When asked for a background job, start one.\n" +
-			"A start runs as this session's bash call (its permission rules apply) and logs its output. Its exit status and log tail arrive as a message when it ends; use status only for a job that seems stuck. Jobs end with this session.",
+			"A start runs as this session's bash call (its permission rules apply) and logs its output. Use status only for a job that seems stuck. Jobs end with this session.",
 		promptSnippet:
-			"Run a command as a background job when it may run over a minute while another agent can message you or you do other independent work, when you act on it while it runs, for a wake-up when another process ends, or when asked for one; otherwise use bash and wait.",
+			"Start a command as a background job that returns at once, without waiting for its output; its exit status and log tail arrive later as a message. Use it when the command may run over a minute while another agent can message you or you do other independent work, when you act on it while it runs, for a wake-up when another process ends, or when asked for one; otherwise use bash and wait.",
 		parameters: Params,
 		outputSchema: OutputSchema,
 		renderCall: (args, theme, context) => renderBackgroundCall(args, theme, context),
