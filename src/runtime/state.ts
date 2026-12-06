@@ -174,10 +174,10 @@ export function requestSubagentBatchStop() {
 
 export function getCoordinatorOnlyTurnPrompt() {
 	if (isCoordinatorOnlyTurnDisabled()) {
-		return "You may continue with non-overlapping work after launching a tool_return=later_message subagent; leave the delegated work to the subagent.";
+		return "You may continue with non-overlapping work after launching a later_message subagent; leave the delegated work to the subagent.";
 	}
 
-	return "After a tool_return=later_message launch, the runtime may stop after this tool batch so the report can enter this chat.";
+	return "After a later_message launch, the runtime may stop after this tool batch so the report can enter this chat.";
 }
 
 export function getSubagentBatchStopMetadata() {

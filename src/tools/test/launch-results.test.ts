@@ -26,7 +26,7 @@ import {
 	waitForSubagentForTest,
 } from "../../../test/support/project.ts";
 import { isolateAmbientSpawnGrant } from "../../../test/support/ambient-spawn-grant.ts";
-import { rosterField } from "../../../test/support/roster-field.ts";
+import { rosterBehavior } from "../../../test/support/roster-field.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../subagent-tools.ts";
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import { recordingParent } from "../../../test/runtime/parent-messages.ts";
@@ -486,22 +486,23 @@ void describe("subagent launch result delivery", () => {
 		const entries = getAgentListEntriesForTest(dir);
 
 		assert.match(content, /^You can launch these agents as subagents/);
-		assert.match(content, /`reviewer`: Review changes for regressions[\s\S]*?tool_return: wait_here/m);
+		assert.match(
+			content,
+			/`reviewer`: Review changes for regressions\n {2}behavior: wait_here, hidden_process, fresh_chat_needs_full_brief, exits_automatically\n/,
+		);
 		assert.match(content, /\n\n<rules>\n/);
 		assert.match(
 			content,
-			/tool_return=wait_here: the call waits until the subagent finishes\. In this session every launch waits, so read the report in the tool result and continue/,
+			/\n- wait_here: the call waits until the subagent finishes\. In this session every launch waits, so read the report in the tool result and continue/,
 		);
 		assert.doesNotMatch(content, /later_message/);
 		assert.match(
 			content,
-			/context=fresh_chat_needs_full_brief: write a self-contained task with objective, scope, files, constraints, and expected output/,
+			/\n- fresh_chat_needs_full_brief: write a self-contained task with objective, scope, files, constraints, and expected output\.\n/,
 		);
-		assert.match(content, /context=copy_of_this_chat: the subagent starts from this conversation/);
-		assert.match(
-			content,
-			/completion=exits_automatically: the subagent closes itself when its task is done\. completion=/,
-		);
+		assert.doesNotMatch(content, /copy_of_this_chat/, "no listed agent copies this chat");
+		assert.match(content, /\n- exits_automatically: the subagent closes itself when its task is done\.\n/);
+		assert.doesNotMatch(content, /human_or_agent_must_finish/, "no listed agent stays open");
 		assert.doesNotMatch(content, /back-and-forth/);
 		assert.doesNotMatch(
 			renderAgentListSectionForTest(entries, { messaging: true, awaitAllLaunches: true }),
@@ -509,7 +510,7 @@ void describe("subagent launch result delivery", () => {
 		);
 		assert.match(
 			renderAgentListSectionForTest(entries, { messaging: true }),
-			/\n- For a back-and-forth with a runs_as=hidden_process subagent while it runs, brief it to ask each step with subagent_message kind question and wait with subagent_wait_answer; answer with reply_to\. A resume per turn restarts it\.\n/,
+			/\n- For a back-and-forth with a hidden_process subagent while it runs, brief it to ask each step with subagent_message kind question and wait with subagent_wait_answer; answer with reply_to\. A resume per turn restarts it\.\n/,
 		);
 		assert.doesNotMatch(
 			renderAgentListSectionForTest(entries, { messaging: false }),
@@ -520,7 +521,7 @@ void describe("subagent launch result delivery", () => {
 		assert.equal(renderAgentListSectionForTest(entries, { awaitAllLaunches: true }), content);
 		assert.match(
 			renderAgentListSectionForTest(entries),
-			/tool_return: later_message[\s\S]*tool_return=later_message: the call returns before the work is done/,
+			/\n {2}behavior: later_message, [\s\S]*\n- later_message: the call returns before the work is done/,
 		);
 		assert.equal(await rosterSectionOf(recorder, ctx, "again"), content);
 	});
@@ -551,10 +552,11 @@ void describe("subagent launch result delivery", () => {
 
 		const content = await rosterSectionOf(recorder, ctx, "hi");
 
-		assert.equal(rosterField(content, "reviewer", "tool_return"), "later_message");
-		assert.equal(rosterField(content, "checker", "tool_return"), "wait_here");
-		assert.equal(rosterField(content, "verifier", "tool_return"), "wait_here");
-		assert.match(content, /tool_return=later_message: the call returns before the work is done/);
+		assert.equal(rosterBehavior(content, "reviewer", "tool_return"), "later_message");
+		assert.equal(rosterBehavior(content, "checker", "tool_return"), "wait_here");
+		assert.equal(rosterBehavior(content, "verifier", "tool_return"), "wait_here");
+		assert.match(content, /\n- later_message: the call returns before the work is done/);
+		assert.match(content, /\n- wait_here: the call waits until the subagent finishes\.\n/);
 		assert.doesNotMatch(content, /In this session every launch waits/);
 	});
 
@@ -586,9 +588,9 @@ void describe("subagent launch result delivery", () => {
 
 		const changed = await rosterSectionOf(recorder, ctx, "continue");
 		assert.match(changed, /`researcher`: Investigate open-ended questions/);
-		assert.equal(rosterField(changed, "researcher", "tool_return"), "wait_here");
-		assert.equal(rosterField(changed, "researcher", "runs_as"), "hidden_process");
-		assert.equal(rosterField(changed, "researcher", "context"), "fresh_chat_needs_full_brief");
-		assert.equal(rosterField(changed, "researcher", "completion"), "exits_automatically");
+		assert.equal(rosterBehavior(changed, "researcher", "tool_return"), "wait_here");
+		assert.equal(rosterBehavior(changed, "researcher", "runs_as"), "hidden_process");
+		assert.equal(rosterBehavior(changed, "researcher", "context"), "fresh_chat_needs_full_brief");
+		assert.equal(rosterBehavior(changed, "researcher", "completion"), "exits_automatically");
 	});
 });

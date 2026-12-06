@@ -145,11 +145,10 @@ void describe("tagged model IDs in the roster", () => {
 
 		const roster = renderAgentListSection([entry], { isKnownModel: registeredModelCheck(taggedRegistry) });
 
-		assert.match(roster, /\n {2}default_model: synthetic\/engine thinking=high\n/);
-		assert.match(roster, /\n {2}models: synthetic\/engine thinking=high \| synthetic\/other\n/);
+		assert.match(roster, /\n {2}models: synthetic\/engine thinking=high \(default\) \| synthetic\/other\n/);
 		assert.match(roster, /`provider\/model` goes in `model`, `level` in `thinking`/);
 
-		const [, model, thinking] = /default_model: (\S+) thinking=(\S+)/.exec(roster) ?? [];
+		const [, model, thinking] = /models: (\S+) thinking=(\S+) \(default\)/.exec(roster) ?? [];
 
 		const plan = await planFor(model, thinking, {
 			model: "synthetic/engine",
@@ -180,7 +179,7 @@ void describe("tagged model IDs in the roster", () => {
 			{ isKnownModel: registeredModelCheck(taggedRegistry) },
 		);
 
-		assert.match(roster, /\n {2}default_model: synthetic\/engine:latest:low\n/);
+		assert.match(roster, /\n {2}models: synthetic\/engine:latest:low \(default\) \| any model ref\n/);
 		assert.doesNotMatch(roster, /thinking=/);
 	});
 });

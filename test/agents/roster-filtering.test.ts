@@ -69,9 +69,7 @@ void describe("roster filtering", () => {
 		const options = { callerAgent: "caller-agent", callerSpawnable: true as const };
 		const before = getAgentListEntries(dir, null, resolveSessionMode, options);
 		const reminder = renderAgentListSection(before);
-		assert.match(reminder, /spawning: scout, reviewer/);
-		assert.match(reminder, /spawn-depth: 2/);
-		assert.match(reminder, /spawn-width: 3/);
+		assert.match(reminder, /^ {2}can launch: scout, reviewer \(2 levels deep, 3 at a time\)$/m);
 
 		writeFileSync(
 			join(agentsDir, "other-only.md"),

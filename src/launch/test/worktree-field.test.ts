@@ -48,10 +48,12 @@ function rosterBlock(roster: string, name: string) {
 	return roster.slice(start, start + 1 + end);
 }
 
-const WORKSPACE_LINE = "  workspace: own_worktree";
+function hasOwnWorktree(block: string) {
+	return /^ {2}behavior: (?:.+, )?own_worktree$/m.test(block);
+}
 
 const WORKSPACE_RULE =
-	"- workspace=own_worktree: the subagent edits its own Git worktree, not your checkout. Its changes reach your checkout only when you, or an agent without this line, run the command in the `## Worktree handoff` block of its result. If no worktree could be made, the launch result says so.";
+	"- own_worktree: the subagent edits its own Git worktree, not your checkout; its result says how to bring the changes over.";
 
 void describe("worktree field", () => {
 	afterEach(() => {
@@ -105,7 +107,7 @@ void describe("worktree field", () => {
 		assert.equal(resolveSubagentWorktree({ llmAsVerifier: false }, on), true);
 	});
 
-	void it("shows workspace: own_worktree for every agent whose launches try a worktree or that hands back one", () => {
+	void it("shows own_worktree for every agent whose launches try a worktree or that hands back one", () => {
 		const agents = {
 			isolated: "worktree: true\n",
 			optout: "worktree: false\n",
@@ -117,23 +119,23 @@ void describe("worktree field", () => {
 		const withDefault = renderRoster(agents);
 
 		for (const name of ["isolated", "unset", "verified"]) {
-			assert.ok(rosterBlock(withDefault, name).includes(`\n${WORKSPACE_LINE}`), name);
+			assert.ok(hasOwnWorktree(rosterBlock(withDefault, name)), name);
 		}
 
-		assert.ok(!rosterBlock(withDefault, "optout").includes("workspace:"), "worktree: false never gets a worktree");
+		assert.ok(!rosterBlock(withDefault, "optout").includes("own_worktree"), "worktree: false never gets a worktree");
 		assert.ok(withDefault.includes(`\n${WORKSPACE_RULE}\n`), "the rule explains the line");
 
 		delete process.env.PI_SUBAGENT_WORKTREE;
 		const withoutDefault = renderRoster(agents);
 
-		assert.ok(!rosterBlock(withoutDefault, "unset").includes("workspace:"), "unset follows PI_SUBAGENT_WORKTREE");
-		assert.ok(rosterBlock(withoutDefault, "isolated").includes(`\n${WORKSPACE_LINE}`));
+		assert.ok(!rosterBlock(withoutDefault, "unset").includes("own_worktree"), "unset follows PI_SUBAGENT_WORKTREE");
+		assert.ok(hasOwnWorktree(rosterBlock(withoutDefault, "isolated")));
 	});
 
 	void it("leaves the line and its rule out of a roster where no agent gets a worktree", () => {
 		const roster = renderRoster({ plain: "", optout: "worktree: false\n" });
 
-		assert.doesNotMatch(roster, /workspace/);
+		assert.doesNotMatch(roster, /own_worktree/);
 	});
 
 	void it("changes the agent list section when an agent's worktree policy changes", () => {

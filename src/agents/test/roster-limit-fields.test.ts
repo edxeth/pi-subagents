@@ -47,22 +47,23 @@ void describe("roster limit fields", () => {
 		assert.equal(entry?.reportContextUsage, false);
 
 		const reminder = renderAgentListSection(listEntries(dir));
-		assert.match(reminder, /timeout: 15m/);
-		assert.match(reminder, /idle-timeout: 3m/);
-		assert.match(reminder, /context-warn: 80%/);
-		assert.match(reminder, /report-context-usage: false/);
-		assert.match(reminder, /A stop is not a failure/);
-		assert.match(reminder, /Read the result for the next step/);
-		assert.match(reminder, /wrap up and report before its own context window fills/);
-		assert.match(reminder, /Do not resume a subagent that stopped this way/);
+		assert.match(reminder, /^ {2}limits: timeout 15m, idle-timeout 3m, context-warn 80%, report-context-usage false$/m);
+		assert.match(reminder, /timeout stops the subagent when its whole run reaches that time/);
+		assert.match(reminder, /idle-timeout stops it after that long without output of its own/);
+		assert.match(reminder, /context-warn makes it wrap up and report at that share of its context window/);
+		assert.match(reminder, /never resume a subagent that stopped this way: start a new one for the unfinished work/);
+		assert.match(
+			reminder,
+			/report-context-usage false hides the token counts in its result but still reports an early stop/,
+		);
 	});
 
 	void it("omits limit lines and handling rules when no agent sets them", () => {
 		const dir = createTestDir();
 		writeLimitedAgent(dir, "model: provider/model");
 		const reminder = renderAgentListSection(listEntries(dir));
-		assert.doesNotMatch(reminder, /timeout:/);
-		assert.doesNotMatch(reminder, /idle-timeout:/);
+		assert.doesNotMatch(reminder, /limits/);
+		assert.doesNotMatch(reminder, /timeout/);
 		assert.doesNotMatch(reminder, /context-warn/);
 		assert.doesNotMatch(reminder, /report-context-usage/);
 		assert.doesNotMatch(reminder, /partial work/);
@@ -81,8 +82,8 @@ void describe("roster limit fields", () => {
 		writeLimitedAgent(dir, "timeout: 60\ncontext-warn-threshold: banana");
 		const reminder = renderAgentListSection(listEntries(dir));
 		assert.doesNotMatch(reminder, /context-warn/);
-		assert.match(reminder, /timeout: 1m/);
-		assert.match(reminder, /A stop is not a failure/);
+		assert.match(reminder, /^ {2}limits: timeout 1m$/m);
+		assert.match(reminder, /timeout stops the subagent when its whole run reaches that time/);
 	});
 
 	void it("skips an explicit context-warn off value", () => {
@@ -96,7 +97,7 @@ void describe("roster limit fields", () => {
 		const dir = createTestDir();
 		writeLimitedAgent(dir, "context-warn-threshold: 75");
 		const reminder = renderAgentListSection(listEntries(dir));
-		assert.match(reminder, /context-warn: 75%/);
+		assert.match(reminder, /context-warn 75%/);
 	});
 
 	void it("changes the agent list section when a limit field is edited", () => {
@@ -124,7 +125,7 @@ void describe("roster limit fields", () => {
 		assert.doesNotMatch(reminder, /context-warn/);
 
 		writeLimitedAgent(dir, "context-warn-threshold: 80%\ncontext-warn-step: 10%");
-		assert.match(renderAgentListSection(listEntries(dir)), /context-warn: 80%/);
+		assert.match(renderAgentListSection(listEntries(dir)), /context-warn 80%/);
 
 		writeLimitedAgent(dir, "context-warn-threshold: 80%\ncontext-warn-step: 20%");
 		assert.doesNotMatch(renderAgentListSection(listEntries(dir)), /context-warn/);
@@ -134,18 +135,19 @@ void describe("roster limit fields", () => {
 		const dir = createTestDir();
 		writeLimitedAgent(dir, "idle-timeout: 240");
 		const reminder = renderAgentListSection(listEntries(dir));
-		assert.match(reminder, /idle-timeout: 4m/);
-		assert.doesNotMatch(reminder, /(?<!idle-)timeout: \d/);
-		assert.match(reminder, /A stop is not a failure/);
+		assert.match(reminder, /^ {2}limits: idle-timeout 4m$/m);
+		assert.doesNotMatch(reminder, /(?<!idle-)timeout \d/);
+		assert.match(reminder, /idle-timeout stops it after that long/);
+		assert.doesNotMatch(reminder, /whole run/);
 	});
 
 	void it("tells the parent a steer does not feed the idle clock", () => {
 		const dir = createTestDir();
 		writeLimitedAgent(dir, "idle-timeout: 240");
-		assert.match(renderAgentListSection(listEntries(dir)), /steer you send is not its output/);
+		assert.match(renderAgentListSection(listEntries(dir)), /without output of its own/);
 
 		writeLimitedAgent(dir, "timeout: 240");
-		assert.doesNotMatch(renderAgentListSection(listEntries(dir)), /steer you send/);
+		assert.doesNotMatch(renderAgentListSection(listEntries(dir)), /output of its own/);
 	});
 
 	void it("warns that a forked context-warn agent starts with a partly full window", () => {

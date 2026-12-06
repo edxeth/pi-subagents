@@ -271,7 +271,7 @@ export function formatTimeoutOutcome(
 	const headline =
 		result.timedOut === "idle-timeout"
 			? `Sub-agent "${result.name}" stopped producing output, so the system stopped it ` +
-				`after ${formatElapsed(result.elapsed)}. Its agent file sets a limit of ${budget} without output.`
+				`after ${formatElapsed(result.elapsed)}. Its agent file sets a limit of ${budget} without output; messages you sent it do not count as its output.`
 			: `Sub-agent "${result.name}" ran out of time, so the system stopped it ` +
 				`after ${formatElapsed(result.elapsed)}. Its agent file sets a limit of ${budget} for the whole run.`;
 
@@ -291,7 +291,7 @@ export function formatTimeoutOutcome(
 			"Its pane can still be running. Check it and close it before you trust this result."
 		: "";
 
-	return `${headline}\n\n${body}\n\n${guidance}${killWarning}`;
+	return `${headline} A limit stop is not a failure.\n\n${body}\n\n${guidance}${killWarning}`;
 }
 
 import { isJsonObject, type JsonValue, readJsonObject, readJsonString } from "../session/session-json.ts";

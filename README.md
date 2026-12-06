@@ -377,7 +377,7 @@ A stopped child cannot report its own result, so the parent reports it:
 
 ```text
 Sub-agent "scout" ran out of time, so the system stopped it after 15m. Its
-agent file sets a limit of 15m for the whole run.
+agent file sets a limit of 15m for the whole run. A limit stop is not a failure.
 
 Partial work from before it stopped. It is incomplete, so check it before you
 trust it:
@@ -391,6 +391,8 @@ finish the work yourself, or to start a new sub-agent with a smaller task.
 Session: /path/to/child.jsonl
 Resume: subagent_resume with this sessionFile; the same time limit applies again.
 ```
+
+After an `idle-timeout` stop, the first paragraph also says that messages the parent sent the child do not count as its output.
 
 #### Resume after a stop
 
@@ -570,13 +572,25 @@ Ambient awareness is the quiet note Pi gives the parent model about available ag
 
 The note is a section of the system prompt named `subagents`, which Pi wraps in `<subagents>` tags. The user does not see it in the chat. The LLM reads it before it decides whether to call `subagent`.
 
-The note contains agents with `description` fields and describes each one by how its subagent behaves, with a rule line for each label it uses. For example:
+The note contains agents with `description` fields and describes each one by how its subagent behaves. Each entry has up to five lines after its name and description, and a line only when it has something to say:
 
-- `context: fresh_chat_needs_full_brief` means the child starts clean. The parent must write a self-contained task.
-- `context: copy_of_this_chat` means the child sees the parent transcript. The parent can rely on context already in the chat.
-- `workspace: own_worktree` means the child edits its own [child worktree](#child-worktrees) and its changes reach the parent checkout only through the handoff. It appears for agents whose launches try a worktree and for `llm-as-a-verifier` agents. It states the agent's setting, not the folder's state: the launch result says when a launch fell back.
+```text
+- `worker`: Implements one bounded code change end to end.
+  behavior: later_message, hidden_process, fresh_chat_needs_full_brief, exits_automatically, own_worktree
+  models: anthropic/claude-opus-5-5:medium (default) | openai/gpt-6.1-terra:xhigh
+  can launch: researcher, reviewer (1 level deep, 2 at a time)
+  llm-as-a-verifier: true (3 attempts)
+  limits: timeout 1h, idle-timeout 30m, context-warn 30%, report-context-usage false
+```
 
-When the note lists two or more agents, its first line states once the value that most of them share for `tool_return`, `runs_as`, `context` and `completion` (`Unless an entry has its own line for a field: ...`). An entry then has its own line for one of these fields only where it differs. A note with one agent keeps all four lines in the entry.
+- `behavior` lists labels. `wait_here` or `later_message`: whether the tool call waits for the result. `visible_terminal` or `hidden_process`: whether a terminal opens. `fresh_chat_needs_full_brief` or `copy_of_this_chat`: whether the child starts clean, so the parent must write a self-contained task, or sees the parent transcript. `exits_automatically` or `human_or_agent_must_finish`: whether the child closes itself. `own_worktree`: the child edits its own [child worktree](#child-worktrees), and its changes reach the parent checkout only through the handoff; it appears for agents whose launches try a worktree and for `llm-as-a-verifier` agents, and states the agent's setting, not the folder's state: the launch result says when a launch fell back.
+- `models` marks the default model with `(default)` and lists the accepted overrides; `any model ref` accepts any available model. `(default; no overrides)`, or no `models` line, means the agent ignores model and thinking overrides.
+- `can launch` shows `spawning` (`any agent` for `spawning: true`), with `spawn-depth` as levels deep and `spawn-width` as how many at a time.
+- `limits` shows `timeout`, `idle-timeout`, `context-warn` and `report-context-usage: false`.
+
+The `<rules>` part after the entries explains only the labels and lines the entries use. What a stop by a limit means, and how a worktree child's changes reach the parent checkout, is said in the result that reports it (see [What the parent receives](#what-the-parent-receives) and [The handoff](#the-handoff)).
+
+When the note lists two or more agents, its first line states once the label that most of them share for each of the four pairs (`Shared behavior: ...`). An entry's `behavior` line then names only the labels where it differs, and `own_worktree`. A note with one agent keeps all labels in the entry.
 
 pi-subagents builds the note again from the agent definitions at the start of every run, and Pi compares it with the note the model already has. An unchanged note costs nothing and is never sent twice: not after `/reload`, a resume (`/resume`, `pi -c`, `subagent_resume`) or a compaction, which keeps the system prompt. A changed note (an agent added, removed or edited, or a tool its rules name turned on or off) applies from the next run, without a reload. Pi does not rewrite what the model already received. Models that accept system messages mid-conversation keep their cached prefix, which still holds the earlier note, and get one system message `Updated system prompt section "subagents":` with the new note: they see the earlier note followed by its replacement. Other models get the whole system prompt again with only the new note, one cache miss per change. When no agent has a description, the note is left out; models that accept system messages mid-conversation keep the earlier note, followed by `Removed system prompt section "subagents".` When agents have descriptions but none may be launched from this session, the note says `No agents can be launched in this session.`
 
@@ -650,9 +664,9 @@ After a pure async launch, the parent should get out of the way unless it has se
 
 By default, a successful async launch ends the parent turn when the batch contains only `subagent` and `subagent_resume` calls. If the batch also contains other tools, the parent turn continues instead. The children keep running. Their results come back later.
 
-A `pi -p` or `--mode json` parent has a durable turn: it launches its children without waiting, like an interactive parent, and its run stays open until they report. When its model ends a turn while a child it launched still runs, the run does not end: it waits until a child's report, help request or message arrives, and then continues with it. Once no child that reports to it is left, the run ends, and the `pi -p` process exits. Meanwhile the parent can message its children (`subagent_message`), observe them (`subagent_status`), and hear their messages and questions while they run. Every `mode: background` child is a `pi -p` process, so a background child with `spawning` talks with its own children the same way; its roster shows `tool_return: later_message` for async agents. Explicit sync launches (`async: false`) and mixed batches keep their barrier. `llm-as-a-verifier` launches still wait in the tool call. SIGTERM or SIGHUP ends a waiting `pi -p` parent at once, and its children's `parent-close-policy` applies as at any other parent exit. The run stays open only after a turn that completed normally: when the parent's own model request fails and Pi's retries do not recover it, the run ends with that error before the children report, the `pi -p` process exits, and the children's `parent-close-policy` applies at once (`terminate`, the default, stops them; `continue` leaves them running).
+A `pi -p` or `--mode json` parent has a durable turn: it launches its children without waiting, like an interactive parent, and its run stays open until they report. When its model ends a turn while a child it launched still runs, the run does not end: it waits until a child's report, help request or message arrives, and then continues with it. Once no child that reports to it is left, the run ends, and the `pi -p` process exits. Meanwhile the parent can message its children (`subagent_message`), observe them (`subagent_status`), and hear their messages and questions while they run. Every `mode: background` child is a `pi -p` process, so a background child with `spawning` talks with its own children the same way; its roster shows `later_message` for async agents. Explicit sync launches (`async: false`) and mixed batches keep their barrier. `llm-as-a-verifier` launches still wait in the tool call. SIGTERM or SIGHUP ends a waiting `pi -p` parent at once, and its children's `parent-close-policy` applies as at any other parent exit. The run stays open only after a turn that completed normally: when the parent's own model request fails and Pi's retries do not recover it, the run ends with that error before the children report, the `pi -p` process exits, and the children's `parent-close-policy` applies at once (`terminate`, the default, stops them; `continue` leaves them running).
 
-A parent without a durable turn cannot receive a later steer, so it waits for every launch instead: `--mode rpc`, any session without a UI that is not a print mode, and `pi -p` or `--mode json` with `PI_SUBAGENT_DISABLE_DURABLE_TURN=1`. Such a parent receives its children's reports as tool results, its roster shows `tool_return: wait_here` for every agent, and the turn continues. The stop above applies only to parents that can receive the later report. A `subagent_resume` from such a parent waits the same way.
+A parent without a durable turn cannot receive a later steer, so it waits for every launch instead: `--mode rpc`, any session without a UI that is not a print mode, and `pi -p` or `--mode json` with `PI_SUBAGENT_DISABLE_DURABLE_TURN=1`. Such a parent receives its children's reports as tool results, its roster shows `wait_here` for every agent, and the turn continues. The stop above applies only to parents that can receive the later report. A `subagent_resume` from such a parent waits the same way.
 
 ```bash
 PI_SUBAGENT_DISABLE_DURABLE_TURN=1 pi -p "..."
@@ -1448,6 +1462,8 @@ To integrate them into the parent checkout, run this command exactly as written 
 ```sh
 git -C '/home/me/project' diff --no-ext-diff --no-textconv --no-color --no-relative --submodule=short -U3 --src-prefix=a/ --dst-prefix=b/ --binary b6f7fa6ce87261e90d5d3e79234732c0d80377be 7fc63d2d744bbf3b08bb58472e3440fef16bf8c9 | git -C '/home/me/project' apply --whitespace=nowarn --no-ignore-whitespace
 ```
+
+These changes are not in the parent checkout yet: they reach it only when you, or an agent that does not work in its own worktree, run a command above.
 
 Notes:
 - An integration command applies nothing when a hunk conflicts or an added path already exists. After any failure, check `git status` in the parent checkout before you retry.

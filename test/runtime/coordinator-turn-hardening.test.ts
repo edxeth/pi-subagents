@@ -524,8 +524,8 @@ void describe("coordinator-turn launch hardening", () => {
 			await recorder.emitAndCollect(start, ctx);
 			const content = start.systemPromptOptions.sections.subagents ?? "";
 
-			assert.match(content, /tool_return: later_message/);
-			assert.match(content, /tool_return=later_message/);
+			assert.match(content, /\n {2}behavior: later_message, /);
+			assert.match(content, /\n- later_message: /);
 			assert.doesNotMatch(content, /In this session every launch waits/);
 		} finally {
 			process.argv = originalArgv;

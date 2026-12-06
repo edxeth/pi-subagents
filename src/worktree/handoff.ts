@@ -82,8 +82,10 @@ function statBlock(stat: string) {
 	return `\`\`\`text\n${stat}\n\`\`\``;
 }
 
+const COMMAND_FENCE = "```sh\n";
+
 function commandBlock(root: string, range: Range) {
-	return `\`\`\`sh\n${integrationCommand(root, range.from, range.to)}\n\`\`\``;
+	return `${COMMAND_FENCE}${integrationCommand(root, range.from, range.to)}\n\`\`\``;
 }
 
 function notes(branch: string) {
@@ -94,6 +96,9 @@ function notes(branch: string) {
 		"- Do not push the branch: it contains the parent's uncommitted files from launch.",
 	].join("\n");
 }
+
+const PARENT_CHECKOUT_REACH =
+	"These changes are not in the parent checkout yet: they reach it only when you, or an agent that does not work in its own worktree, run a command above.";
 
 function facts(lines: readonly (readonly [string, string])[]) {
 	return lines.map(([label, value]) => `- ${label}: \`${value}\``).join("\n");
@@ -194,7 +199,8 @@ export async function renderHandoff(input: HandoffInput) {
 	else if (input.previousCaptureCommit === null) sections = firstRunSections(root, own);
 	else sections = resumedRunSections(root, await describeRange(root, input.snapshotCommit, input.captureCommit), own);
 
-	const text = [header, facts(commitFacts), ...sections, notes(input.branch)].join("\n\n");
+	const reach = sections.some((section) => section.startsWith(COMMAND_FENCE)) ? [PARENT_CHECKOUT_REACH] : [];
+	const text = [header, facts(commitFacts), ...sections, ...reach, notes(input.branch)].join("\n\n");
 
 	return { text, hasChanges, mayDeleteBranch: !input.priorHandoffWithChanges && !hasChanges } satisfies Handoff;
 }

@@ -399,7 +399,7 @@ void describe("subagent tool input boundary", () => {
 					"Do not redo delegated work. Do not claim its findings before the report appears.\n" +
 					"- The report arrives by itself as a steer message that starts a new turn. Do not poll, sleep, or read session files for it.\n" +
 					"- Ask the user only when a next step is plausible but its owner is unclear.\n" +
-					"After a tool_return=later_message launch, the runtime may stop after this tool batch so the report can enter this chat.",
+					"After a later_message launch, the runtime may stop after this tool batch so the report can enter this chat.",
 			),
 			"interactive after-launch guidance must survive concat intact",
 		);

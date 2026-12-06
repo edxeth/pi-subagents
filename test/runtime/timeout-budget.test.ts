@@ -291,6 +291,29 @@ void describe("timeout outcome text", () => {
 		assert.doesNotMatch(text, /Mapped the auth flow/);
 	});
 
+	void it("says that a stop by either limit is not a failure", () => {
+		for (const timedOut of ["timeout", "idle-timeout"] as const) {
+			for (const hasOutput of [true, false]) {
+				assert.match(
+					formatTimeoutOutcome({ ...base, timedOut, timedOutAfter: 180 }, hasOutput, String),
+					/A limit stop is not a failure\./,
+				);
+			}
+		}
+	});
+
+	void it("says that the parent's messages do not count as output only for an idle-limit stop", () => {
+		const steerNote = /messages you sent it do not count as its output/;
+		assert.match(
+			formatTimeoutOutcome({ ...base, timedOut: "idle-timeout", timedOutAfter: 180 }, false, String),
+			steerNote,
+		);
+		assert.doesNotMatch(
+			formatTimeoutOutcome({ ...base, timedOut: "timeout", timedOutAfter: 900 }, false, String),
+			steerNote,
+		);
+	});
+
 	void it("offers a resume under the same limit only when the agent allows a resume", () => {
 		const outcome = { ...base, timedOut: "timeout", timedOutAfter: 900 } as const;
 

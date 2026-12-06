@@ -24,7 +24,7 @@ import {
 	subagentsExtension,
 } from "../support/project.ts";
 import { SubagentsExtensionHost } from "../support/subagents-extension-host.ts";
-import { rosterField } from "../support/roster-field.ts";
+import { rosterBehavior } from "../support/roster-field.ts";
 
 function useAgentDirWithOneAgent() {
 	const configDir = join(createTestDir(), "agent-root");
@@ -423,10 +423,12 @@ void describe("agent definitions and catalog", () => {
 
 		const entries = getAgentListEntriesForTest(dir, dir);
 		const reminder = renderAgentListSectionForTest(entries);
-		assert.match(reminder, /default_model: zai-messages\/glm-5\.1:high/);
-		assert.match(reminder, /models: zai-messages\/glm-5\.1:high \| openai-ws\/gpt-5\.5:low \| nahcrof\/glm-5\.1:off/);
+		assert.match(
+			reminder,
+			/\n {2}models: zai-messages\/glm-5\.1:high \(default\) \| openai-ws\/gpt-5\.5:low \| nahcrof\/glm-5\.1:off\n/,
+		);
 		assert.match(reminder, /- `scout`: Inspect files\n {2}models: any model ref/);
-		assert.match(reminder, /`models:` lists accepted overrides/);
+		assert.match(reminder, /the ref marked \(default\) runs when model and thinking are omitted/);
 
 		const firstSection = renderAgentListSectionForTest(entries);
 		writeFileSync(
@@ -449,9 +451,8 @@ void describe("agent definitions and catalog", () => {
 		);
 
 		const reminder = renderAgentListSectionForTest(getAgentListEntriesForTest(dir, dir));
-		assert.match(reminder, /default_model: openai-cpa\/gpt-5\.6-sol:max/);
-		assert.match(reminder, /models: any model ref/);
-		assert.match(reminder, /`models: any model ref` accepts any available model/);
+		assert.match(reminder, /\n {2}models: openai-cpa\/gpt-5\.6-sol:max \(default\) \| any model ref\n/);
+		assert.match(reminder, /`any model ref` accepts any available model/);
 	});
 
 	void it("hides selectable models when allow-model-override is false", () => {
@@ -467,8 +468,12 @@ void describe("agent definitions and catalog", () => {
 		);
 
 		const reminder = renderAgentListSectionForTest(getAgentListEntriesForTest(dir, dir));
-		assert.doesNotMatch(reminder, /\n {2}models:/);
-		assert.match(reminder, /no `models:` line ignores model and thinking overrides/);
+		assert.match(reminder, /\n {2}models: zai-messages\/glm-5\.1:high \(default; no overrides\)\n/);
+		assert.doesNotMatch(reminder, /openai-ws/);
+		assert.match(
+			reminder,
+			/marked \(default; no overrides\), or with no models line, ignores model and thinking overrides/,
+		);
 	});
 
 	void it("renders the completion contract to match each child's actual exit path", () => {
@@ -501,11 +506,11 @@ void describe("agent definitions and catalog", () => {
 
 		const reminder = renderAgentListSectionForTest(getAgentListEntriesForTest(dir, dir));
 
-		assert.equal(rosterField(reminder, "pairing", "completion"), "human_or_agent_must_finish");
-		assert.equal(rosterField(reminder, "no-mode", "completion"), "human_or_agent_must_finish");
-		assert.equal(rosterField(reminder, "fire-and-forget", "completion"), "exits_automatically");
-		assert.equal(rosterField(reminder, "runner", "completion"), "exits_automatically");
-		assert.equal(rosterField(reminder, "pinned-open", "completion"), "human_or_agent_must_finish");
+		assert.equal(rosterBehavior(reminder, "pairing", "completion"), "human_or_agent_must_finish");
+		assert.equal(rosterBehavior(reminder, "no-mode", "completion"), "human_or_agent_must_finish");
+		assert.equal(rosterBehavior(reminder, "fire-and-forget", "completion"), "exits_automatically");
+		assert.equal(rosterBehavior(reminder, "runner", "completion"), "exits_automatically");
+		assert.equal(rosterBehavior(reminder, "pinned-open", "completion"), "human_or_agent_must_finish");
 	});
 
 	void it("defaults spawning to false for named agent definitions", () => {
@@ -585,10 +590,7 @@ void describe("agent definitions and catalog", () => {
 			tool.promptSnippet,
 			/Do not redo delegated work\. Do not claim its findings before the report appears/,
 		);
-		assert.match(
-			tool.promptSnippet,
-			/After a tool_return=later_message launch, the runtime may stop after this tool batch/,
-		);
+		assert.match(tool.promptSnippet, /After a later_message launch, the runtime may stop after this tool batch/);
 		assert.doesNotMatch(tool.promptSnippet, /PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN/);
 
 		await host.shutdownSession(extensionContext());
@@ -605,7 +607,7 @@ void describe("agent definitions and catalog", () => {
 		assert.ok(tool.promptSnippet);
 		assert.match(
 			tool.promptSnippet,
-			/You may continue with non-overlapping work after launching a tool_return=later_message subagent; leave the delegated work to the subagent/,
+			/You may continue with non-overlapping work after launching a later_message subagent; leave the delegated work to the subagent/,
 		);
 		assert.match(tool.promptSnippet, /Do not redo delegated work/);
 		assert.doesNotMatch(tool.promptSnippet, /runtime may stop after this tool batch/);

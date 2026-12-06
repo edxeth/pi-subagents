@@ -258,6 +258,22 @@ void describe("worktree handoff", () => {
 		assertCommonNotes(handoff.text);
 	});
 
+	void it("says the changes reach the parent checkout only through a command, and only when there is a command", async () => {
+		const REACH =
+			/not in the parent checkout yet: they reach it only when you, or an agent that does not work in its own worktree, run a command above/;
+
+		const changed = await launchChild(join(createTestDir(), "repo"), { "a.txt": "a\n" });
+		writeFileSync(join(changed.child, "a.txt"), "a, changed\n");
+		const withCommand = await renderHandoff(firstRun(changed, captureChild(changed.child)));
+		assert.equal(commandsIn(withCommand.text).length, 1);
+		assert.match(withCommand.text, REACH);
+
+		const unchanged = await launchChild(join(createTestDir(), "repo"), { "a.txt": "a\n" });
+		const withoutCommand = await renderHandoff(firstRun(unchanged, captureChild(unchanged.child)));
+		assert.deepEqual(commandsIn(withoutCommand.text), []);
+		assert.doesNotMatch(withoutCommand.text, REACH);
+	});
+
 	void it("reports both ranges of a resumed run, each with its own command", async () => {
 		const fixture = await launchChild(join(createTestDir(), "repo"), { "a.txt": "a\n", "b.txt": "b\n" });
 		writeFileSync(join(fixture.child, "a.txt"), "a, first run\n");
