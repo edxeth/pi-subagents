@@ -91,12 +91,12 @@ void describe("worktree child: guard through the child extension", () => {
 		const mainFile = join(child.main, "src", "app.ts");
 		assertBlocked(await callTool(recorder, "bash", { command: `cat ${mainFile}` }), mainFile, ownFile);
 		assertBlocked(
-			await callTool(recorder, "background_command", { action: "start", command: `cat ${mainFile}` }),
+			await callTool(recorder, "exec_command", { action: "start", command: `cat ${mainFile}` }),
 			mainFile,
 			ownFile,
 		);
 		assert.equal(
-			await callTool(recorder, "background_command", { action: "start", command: `cat ${ownFile}` }),
+			await callTool(recorder, "exec_command", { action: "start", command: `cat ${ownFile}` }),
 			undefined,
 			"a background command inside the worktree is allowed",
 		);

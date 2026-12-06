@@ -437,7 +437,7 @@ function renderAgentListRules(flags: AgentListReminderFlags, awaitAllLaunches: b
 		),
 		...renderOptionalRule(
 			flags.longCommands,
-			"- A subagent's message reaches you only after your whole tool batch returns. While a subagent that can ask you runs, start a command expected to take over a minute with background_command, do only independent work meanwhile, and rely on its result only after its exit message (exit status and log) arrives.",
+			"- A subagent's message reaches you only after your whole tool batch returns. While a subagent that can ask you runs, start a command expected to take over a minute with exec_command, do only independent work meanwhile, and rely on its result only after its exit message (exit status and log) arrives.",
 		),
 		...renderOptionalRule(flags.hasModelInfo, renderModelsRule(flags)),
 		...renderOptionalRule(

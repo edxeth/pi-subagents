@@ -5,7 +5,7 @@ import { jobRecordsDir, readJobRecords } from "../../src/runtime/background-job-
 import { findJob, stopAllJobs } from "../../src/runtime/background-jobs.ts";
 import { stopBackgroundJobsAtSessionEnd } from "../../src/runtime/background-jobs-session-end.ts";
 import { registerBackgroundCommandTool } from "../../src/tools/background-command.ts";
-import { BACKGROUND_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
+import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
 import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../support/index.ts";
 import { extensionContext, runStartEvent, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
@@ -40,7 +40,7 @@ function registeredTool() {
 		),
 	});
 
-	const registered = recorder.tools.get(BACKGROUND_COMMAND_TOOL_NAME);
+	const registered = recorder.tools.get(EXEC_COMMAND_TOOL_NAME);
 
 	assert.ok(registered, "the tool is registered");
 
@@ -71,7 +71,7 @@ function idOf(startText: string) {
 	return match[1];
 }
 
-void describe("background_command log lifetime", () => {
+void describe("exec_command log lifetime", () => {
 	afterEach(async () => {
 		await stopAllJobs();
 	});

@@ -20,7 +20,7 @@ Live scripts (`test-e2e-live-*.mjs`, `test-live-*.mjs`) start real processes; a 
 - Write every agent file before the parent Pi starts: Pi reads the agent catalog at session start, so a later file is 'not found'. A launch name is lower-kebab, 2 to 4 words, at most 32 characters.
 - When typing into a TUI Pi with `hc send`: the first Enter can land before the editor took the pasted text, and slash-command autocomplete can take it, so re-send Enter until the session records the prompt. A finished turn reports `done` until someone looks at the terminal, then `idle`. Polling misses a status shorter than its interval (the `done` of a print-mode child just before it exits), so use `followChildStatuses` for that.
 - A background child always runs with the auto-exit override (`src/launch/prep.ts`), and an `auto-exit: false` interactive child is denied `subagent_done` (`src/tools/denied-tools.ts`): neither proves completion through `subagent_done`.
-- The extension registers its tools (`background_command` included) only for a session with a named agent: a live run that needs them writes an agent first.
+- The extension registers its tools (`exec_command` included) only for a session with a named agent: a live run that needs them writes an agent first.
 - A live parent that runs in this checkout gets no write tools unless its scenario needs them: a parent model with write tools once edited repo source in the middle of a test.
 - An `idle-timeout` in a live scenario must be longer than one model turn with thinking: a budget of 8 s once stopped a child in the silent turn between a receipt and its next call.
 - To own a session in-process before `pi -p` opens it, write a header-only session file: Pi opens it as an existing session and appends to it.

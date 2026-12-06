@@ -2,7 +2,7 @@ import type { AgentDefaults } from "../agents/definitions.ts";
 import { markSubagentBatchBlocking } from "../runtime/state.ts";
 import type { SubagentParamsInput } from "../types.ts";
 import {
-	BACKGROUND_COMMAND_TOOL_NAME,
+	EXEC_COMMAND_TOOL_NAME,
 	SPAWNING_TOOL_NAMES,
 	SUBAGENT_DONE_TOOL_NAME,
 	SUBAGENT_MESSAGE_TOOL_NAME,
@@ -11,6 +11,11 @@ import {
 } from "./tool-names.ts";
 
 const BUILTIN_TOOL_NAMES = new Set(["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"]);
+
+// WARNING: exec_command was named background_command; an agent file that denies the old name must not get the tool back.
+const DEPRECATED_TOOL_NAME_ALIASES: ReadonlyMap<string, string> = new Map([
+	["background_command", EXEC_COMMAND_TOOL_NAME],
+]);
 
 const KNOWN_TOOL_NAMES = new Set<string>([
 	...BUILTIN_TOOL_NAMES,
@@ -34,6 +39,9 @@ export function resolveDenyTools(agentDefs: AgentDefaults | null) {
 			.map((s) => s.trim())
 			.filter(Boolean)) {
 			denied.add(t);
+			const renamed = DEPRECATED_TOOL_NAME_ALIASES.get(t);
+
+			if (renamed) denied.add(renamed);
 		}
 	}
 
@@ -227,7 +235,7 @@ function getChildProtocolToolNames(deniedTools: Set<string>, spawningAllowed: bo
 
 		if (!deniedTools.has(SUBAGENT_STATUS_TOOL_NAME)) protocolTools.push(SUBAGENT_STATUS_TOOL_NAME);
 
-		if (!deniedTools.has(BACKGROUND_COMMAND_TOOL_NAME)) protocolTools.push(BACKGROUND_COMMAND_TOOL_NAME);
+		if (!deniedTools.has(EXEC_COMMAND_TOOL_NAME)) protocolTools.push(EXEC_COMMAND_TOOL_NAME);
 	}
 
 	return protocolTools;

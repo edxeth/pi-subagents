@@ -110,11 +110,11 @@ export function jobsChildTask(fixtures) {
 	return [
 		"Complete your task autonomously.",
 		"",
-		'1. Start job A: call background_command with action "start" and command "bash ' + fixtures.jobA + '".',
-		'2. Start job B: call background_command with action "start" and command "bash ' + fixtures.jobB + '".',
+		'1. Start job A: call exec_command with action "start" and command "bash ' + fixtures.jobA + '".',
+		'2. Start job B: call exec_command with action "start" and command "bash ' + fixtures.jobB + '".',
 		"Do not read the scripts or the job logs, do not ask for a job's status, and launch no subagent.",
 		"3. Call the hold_step tool exactly once. It returns when the operator is done.",
-		"4. When it returns, stop job A with background_command (action stop) if it still runs, then reply with one line: JOBS DONE.",
+		"4. When it returns, stop job A with exec_command (action stop) if it still runs, then reply with one line: JOBS DONE.",
 		"Ignore job exit messages until hold_step has returned.",
 	].join("\n");
 }

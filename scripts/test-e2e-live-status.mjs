@@ -268,11 +268,11 @@ async function runJobs(ctx, teardown) {
 		result?.details?.status === "completed",
 		JSON.stringify({ status: result?.details?.status }),
 	);
-	checks.record("child background_command calls", childToolCalls(child.entries, "background_command"));
+	checks.record("child exec_command calls", childToolCalls(child.entries, "exec_command"));
 
-	// WARNING: a background_command start runs as the session's bash call, so tool events show bash; classify the model's calls.
+	// WARNING: a exec_command start runs as the session's bash call, so tool events show bash; classify the model's calls.
 	const pair = classifyPair(parent.entries, toolCallNames(child.entries), [
-		"background_command",
+		"exec_command",
 		"hold_step",
 		"subagent_done",
 	]);

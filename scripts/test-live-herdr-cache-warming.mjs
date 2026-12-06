@@ -308,10 +308,10 @@ async function runLive(ctx, space, promptFile) {
 	await askForTool(
 		ctx,
 		pi,
-		`First call the background_command tool with action "start" and command "sleep ${JOB_SECONDS}". After its result, reply exactly ${jobMarker} and end your turn. ` +
+		`First call the exec_command tool with action "start" and command "sleep ${JOB_SECONDS}". After its result, reply exactly ${jobMarker} and end your turn. ` +
 			`When the job's exit message arrives later, reply exactly JOB_DONE_${token}.`,
 		jobMarker,
-		"background_command",
+		"exec_command",
 	);
 
 	if (PI_WARMS_WAITS) {

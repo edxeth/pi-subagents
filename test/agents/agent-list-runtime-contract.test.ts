@@ -187,7 +187,7 @@ void describe("agent-list runtime contract", () => {
 		});
 	});
 
-	void it("tells a parent whose hidden children can ask to run long commands with background_command, when the tool is active", () => {
+	void it("tells a parent whose hidden children can ask to run long commands with exec_command, when the tool is active", () => {
 		const { baseCwd, agentsDir } = createAgentRoot();
 		writeAgent(agentsDir, "asker", "mode: background\nasync: true");
 		writeAgent(agentsDir, "silent", "mode: background\nasync: true\nmessage-to: none");
@@ -196,12 +196,12 @@ void describe("agent-list runtime contract", () => {
 			const entries = getAgentListEntriesForTest(baseCwd);
 
 			const rule =
-				/\n- A subagent's message reaches you only after your whole tool batch returns\. While a subagent that can ask you runs, start a command expected to take over a minute with background_command, do only independent work meanwhile, and rely on its result only after its exit message \(exit status and log\) arrives\.\n/;
+				/\n- A subagent's message reaches you only after your whole tool batch returns\. While a subagent that can ask you runs, start a command expected to take over a minute with exec_command, do only independent work meanwhile, and rely on its result only after its exit message \(exit status and log\) arrives\.\n/;
 
 			assert.match(renderAgentListSectionForTest(entries, { messaging: true, backgroundCommand: true }), rule);
 			assert.doesNotMatch(
 				renderAgentListSectionForTest(entries, { messaging: true }),
-				/background_command/,
+				/exec_command/,
 				"the tool is not active (denied, or orchestrator mode)",
 			);
 			assert.doesNotMatch(
@@ -209,7 +209,7 @@ void describe("agent-list runtime contract", () => {
 					entries.filter((entry) => entry.name !== "asker"),
 					{ messaging: true, backgroundCommand: true },
 				),
-				/background_command/,
+				/exec_command/,
 				"no listed agent can ask",
 			);
 		});

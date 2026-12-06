@@ -1,7 +1,7 @@
 import { agentTag } from "../agents/agent-tag.ts";
 import type { ChildRunningTool, ChildStateSnapshot } from "../session/child-state-sidecar.ts";
 import { isJsonObject, parseJson, readJsonString } from "../session/session-json.ts";
-import { BACKGROUND_COMMAND_TOOL_NAME, PI_SUBAGENTS_TOOL_NAMES } from "../tools/tool-names.ts";
+import { EXEC_COMMAND_TOOL_NAME, PI_SUBAGENTS_TOOL_NAMES } from "../tools/tool-names.ts";
 import type { RunningSubagent } from "../types.ts";
 import { escapeControl } from "./document-pages.ts";
 import { formatElapsed } from "./elapsed-format.ts";
@@ -23,11 +23,7 @@ const CALL_LINE_CHARS = 200;
 
 const OUTPUT_LINES = 5;
 
-const UNWATCHED_TOOLS: ReadonlySet<string> = new Set([
-	...PI_SUBAGENTS_TOOL_NAMES,
-	BACKGROUND_COMMAND_TOOL_NAME,
-	"ask_user",
-]);
+const UNWATCHED_TOOLS: ReadonlySet<string> = new Set([...PI_SUBAGENTS_TOOL_NAMES, EXEC_COMMAND_TOOL_NAME, "ask_user"]);
 
 const IN_RUN_STATES: ReadonlySet<ChildStateSnapshot["state"]> = new Set([
 	"starting",

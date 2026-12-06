@@ -85,7 +85,7 @@ const LIST_JOBS = [
 	}),
 ];
 
-void describe("background_command operator view: job titles", () => {
+void describe("exec_command operator view: job titles", () => {
 	const TITLE = "PHP dev server";
 	const COMMAND = "php -S localhost:8000 -t public";
 	const NOTE = "running 2m 10s · last output 3s ago";

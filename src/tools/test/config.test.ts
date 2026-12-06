@@ -295,7 +295,7 @@ void describe("agent launch configuration", () => {
 			parentClosePolicy: "terminate" as const,
 			async: true,
 			trustProject: false,
-			tools: "exec_command",
+			tools: "exec",
 			denyTools: [],
 			noContextFiles: false,
 			noSession: false,
@@ -306,12 +306,12 @@ void describe("agent launch configuration", () => {
 
 		assert.deepEqual(await getPersistedSessionParityArgsForTest(metadata, "background", true), [
 			"--tools",
-			"exec_command,subagent_done,subagent_message,subagent_wait_answer,subagent,subagent_resume,subagent_kill,subagent_status,background_command",
+			"exec,subagent_done,subagent_message,subagent_wait_answer,subagent,subagent_resume,subagent_kill,subagent_status,exec_command",
 			"--no-approve",
 		]);
 		assert.deepEqual(await getPersistedSessionParityArgsForTest(metadata, "background", false), [
 			"--tools",
-			"exec_command,subagent_done,subagent_message,subagent_wait_answer",
+			"exec,subagent_done,subagent_message,subagent_wait_answer",
 			"--no-approve",
 		]);
 	});

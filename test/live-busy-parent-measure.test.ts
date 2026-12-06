@@ -203,12 +203,12 @@ void describe("measureBusyParent", () => {
 		assert.ok(Math.abs(row.costUsd - 0.09) < 1e-9, String(row.costUsd));
 	});
 
-	void it("measures a parent that used background_command: the job's exit message gives the status", () => {
+	void it("measures a parent that used exec_command: the job's exit message gives the status", () => {
 		const parent = session("parent", [
 			prompt,
 			...launch(1000, started),
-			call(1200, "j1", "background_command", { action: "start", command: `node ${FIXTURE}` }),
-			result(1300, "j1", "background_command", "Started job j-1 (pid 42). Log: /a/j-1.log."),
+			call(1200, "j1", "exec_command", { action: "start", command: `node ${FIXTURE}` }),
+			result(1300, "j1", "exec_command", "Started job j-1 (pid 42). Log: /a/j-1.log."),
 			questionShown(13_000),
 			...reply(15_000),
 			custom(
@@ -226,7 +226,7 @@ void describe("measureBusyParent", () => {
 		assert.equal(row.usedBackgroundCommand, true);
 		assert.equal(row.fixtureStarts, 1);
 		assert.equal(row.fixtureCompleted, true);
-		assert.equal(row.fixtureVia, "background_command");
+		assert.equal(row.fixtureVia, "exec_command");
 		assert.equal(row.fixtureExit, 3);
 		assert.equal(row.questionToAnswerMs, 4500);
 	});

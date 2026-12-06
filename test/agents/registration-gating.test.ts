@@ -45,7 +45,7 @@ void describe("extension registration gating", () => {
 			const host = new SubagentsExtensionHost();
 			subagentsExtension(host.api);
 			assert.deepEqual([...host.tools.keys()].toSorted(), [
-				"background_command",
+				"exec_command",
 				"subagent",
 				"subagent_kill",
 				"subagent_message",
@@ -54,7 +54,7 @@ void describe("extension registration gating", () => {
 			]);
 
 			for (const [name, tool] of host.tools) {
-				assert.equal(tool.exposure, name === "background_command" ? undefined : "model-only", `${name} exposure`);
+				assert.equal(tool.exposure, name === "exec_command" ? undefined : "model-only", `${name} exposure`);
 			}
 
 			assert.deepEqual([...host.commands.keys()], ["subagents", "jobs"]);

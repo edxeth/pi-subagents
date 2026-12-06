@@ -99,7 +99,7 @@ import { isBatchCallInput, readSubagentCallInput } from "./tools/subagent-call-i
 import { registerSubagentCoreTools } from "./tools/subagent-tools.ts";
 import { registerSubagentsView } from "./tools/subagents-view.ts";
 import { registerJobsView } from "./tools/jobs/jobs-view.ts";
-import { BACKGROUND_COMMAND_TOOL_NAME, SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tools/tool-names.ts";
+import { EXEC_COMMAND_TOOL_NAME, SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tools/tool-names.ts";
 import { adoptVerifiedRuns } from "./vf/run/adopt.ts";
 import { createOrchestratorController } from "./runtime/orchestrator-controller.ts";
 
@@ -199,7 +199,7 @@ function renderSessionRoster(pi: ExtensionAPI, ctx: ExtensionContext) {
 		awaitVerifierLaunches: durableTurnEnabled(ctx.mode),
 		isKnownModel: registeredModelCheck(ctx.modelRegistry),
 		messaging: pi.getActiveTools().includes(SUBAGENT_MESSAGE_TOOL_NAME),
-		backgroundCommand: pi.getActiveTools().includes(BACKGROUND_COMMAND_TOOL_NAME),
+		backgroundCommand: pi.getActiveTools().includes(EXEC_COMMAND_TOOL_NAME),
 	});
 }
 

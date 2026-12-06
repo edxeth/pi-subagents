@@ -123,7 +123,7 @@ void describe("background jobs across /reload", () => {
 			),
 		});
 
-		const tool = recorder.tools.get("background_command");
+		const tool = recorder.tools.get("exec_command");
 
 		assert.ok(tool);
 

@@ -10,7 +10,7 @@ export const SUBAGENT_WAIT_ANSWER_TOOL_NAME = "subagent_wait_answer";
 
 export const SUBAGENT_STATUS_TOOL_NAME = "subagent_status";
 
-export const BACKGROUND_COMMAND_TOOL_NAME = "background_command";
+export const EXEC_COMMAND_TOOL_NAME = "exec_command";
 
 export const SUBAGENT_DONE_TOOL_NAME = "subagent_done";
 

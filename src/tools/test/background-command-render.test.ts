@@ -56,7 +56,7 @@ function words(rows: readonly string[]) {
 	return plain(rows).join(" ");
 }
 
-void describe("background_command operator view", () => {
+void describe("exec_command operator view", () => {
 	void it("keeps the end of a job's log within 10 rows plus one hint in the log's column", () => {
 		const log = logOf(30, "x".repeat(50));
 		const { details, text } = status(job(), log);

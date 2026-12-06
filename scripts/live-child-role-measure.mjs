@@ -70,7 +70,7 @@ function flagsGuess(final) {
 	return labelSentences(final).some((sentence) => NOT_GIVEN.test(sentence));
 }
 
-const PARENT_WORK_TOOLS = new Set(["bash", "write", "edit", "background_command"]);
+const PARENT_WORK_TOOLS = new Set(["bash", "write", "edit", "exec_command"]);
 
 const MESSAGING_TOOLS = new Set(["subagent_message", "subagent_wait_answer"]);
 

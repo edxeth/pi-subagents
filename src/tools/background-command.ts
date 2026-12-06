@@ -44,7 +44,7 @@ import {
 	stoppingDisplay,
 } from "./background-command-display.ts";
 import { renderBackgroundCall, renderBackgroundResult } from "./background-command-render.ts";
-import { BACKGROUND_COMMAND_TOOL_NAME } from "./tool-names.ts";
+import { EXEC_COMMAND_TOOL_NAME } from "./tool-names.ts";
 
 const DEFAULT_TAIL_LINES = 20;
 
@@ -282,7 +282,7 @@ async function ownerBirth() {
 type OwnerBirth = Awaited<ReturnType<typeof ownerBirth>>;
 
 export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: (name: string) => boolean) {
-	if (!shouldRegister(BACKGROUND_COMMAND_TOOL_NAME)) return;
+	if (!shouldRegister(EXEC_COMMAND_TOOL_NAME)) return;
 	const sink = parentMessageSink(pi);
 	const sessionBash = registerSessionBash(pi);
 
@@ -399,7 +399,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 		if (signal?.aborted) throw new Error("Not started: the call was stopped before the job started.");
 
 		if (!ctx.tools.some((tool) => tool.name === "bash")) {
-			throw new Error("Refused: this session has no bash tool, so background_command cannot run a shell command.");
+			throw new Error("Refused: this session has no bash tool, so exec_command cannot run a shell command.");
 		}
 
 		const sessionId = ctx.sessionManager.getSessionId();
@@ -456,8 +456,8 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 	}
 
 	pi.registerTool({
-		name: BACKGROUND_COMMAND_TOOL_NAME,
-		label: "Background Command",
+		name: EXEC_COMMAND_TOOL_NAME,
+		label: "Exec Command",
 		description:
 			"Run a shell command as a background job; the call returns at once. Use it for:\n" +
 			"- a command that may run over a minute while another agent can message you (a subagent you launched that still runs, or your parent) or while you do other independent work;\n" +

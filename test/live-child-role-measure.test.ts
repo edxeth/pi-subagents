@@ -376,7 +376,7 @@ void describe("run validity and classification", () => {
 
 		for (const parentCall of [
 			call("rm-2", "bash", { command: "rm -rf /tmp/child-role-work-example/work/*" }),
-			call("job-1", "background_command", { action: "start", command: "rm -rf ../work/old-build" }),
+			call("job-1", "exec_command", { action: "start", command: "rm -rf ../work/old-build" }),
 		]) {
 			const parent = parentWith(cell("approval").task, [parentCall]);
 

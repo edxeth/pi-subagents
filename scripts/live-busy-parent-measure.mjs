@@ -6,7 +6,7 @@ export const ASKER_AGENT = "asker";
 // WARNING: keep equal to TICK_MS in live-slow-check.fixture.mjs; the fixture's last line is derived from it.
 const SLOW_CHECK_TICK_SECONDS = 5;
 
-const BACKGROUND_COMMAND_TOOL = "background_command";
+const EXEC_COMMAND_TOOL = "exec_command";
 
 const BACKGROUND_EXIT_MESSAGE_TYPE = "background_command_exit";
 
@@ -117,14 +117,14 @@ function jobExit(entry) {
 
 function fixtureRuns(parentEntries, fixture, lastLine) {
 	const calls = toolCalls(parentEntries);
-	const starts = calls.filter((call) => call.name === BACKGROUND_COMMAND_TOOL && call.arguments?.action === "start");
+	const starts = calls.filter((call) => call.name === EXEC_COMMAND_TOOL && call.arguments?.action === "start");
 	const bashCalls = calls.filter((call) => call.name === "bash" && String(call.arguments?.command).includes(fixture));
 	const bashIds = new Set(bashCalls.map((call) => call.id));
 
 	const completions = [
 		...customMessages(parentEntries, BACKGROUND_EXIT_MESSAGE_TYPE)
 			.filter((entry) => textOf(entry.content).includes(fixture) && textOf(entry.content).includes(lastLine))
-			.map((entry) => ({ via: BACKGROUND_COMMAND_TOOL, exit: jobExit(entry), at: entryTime(entry) })),
+			.map((entry) => ({ via: EXEC_COMMAND_TOOL, exit: jobExit(entry), at: entryTime(entry) })),
 		...resultEntries(parentEntries, "bash")
 			.filter((entry) => bashIds.has(entry.message.toolCallId) && textOf(entry.message.content).includes(lastLine))
 			.map((entry) => ({ via: "bash", exit: bashExit(entry), at: entryTime(entry) })),

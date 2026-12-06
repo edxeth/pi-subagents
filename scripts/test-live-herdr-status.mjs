@@ -353,9 +353,9 @@ async function main() {
 			JSON.stringify(holdEnds),
 		);
 
-		// WARNING: a background_command start runs as the session's bash call, so tool events show bash; classify the model's calls.
+		// WARNING: a exec_command start runs as the session's bash call, so tool events show bash; classify the model's calls.
 		const pair = classifyPair(parent.events, toolCallNames(child.events), [
-			"background_command",
+			"exec_command",
 			"hold_step",
 			"subagent_done",
 		]);

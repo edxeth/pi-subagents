@@ -23,7 +23,7 @@ import { Value } from "typebox/value";
 import { formatElapsed } from "../../src/runtime/elapsed-format.ts";
 import { registerBackgroundCommandTool } from "../../src/tools/background-command.ts";
 import {
-	BACKGROUND_COMMAND_TOOL_NAME,
+	EXEC_COMMAND_TOOL_NAME,
 	ORCHESTRATOR_ALLOWED_TOOL_NAMES,
 	PI_SUBAGENTS_TOOL_NAMES,
 } from "../../src/tools/tool-names.ts";
@@ -78,7 +78,7 @@ function registered(shouldRegister: (name: string) => boolean = () => true) {
 		),
 	});
 
-	const backgroundTool = recorder.tools.get(BACKGROUND_COMMAND_TOOL_NAME);
+	const backgroundTool = recorder.tools.get(EXEC_COMMAND_TOOL_NAME);
 
 	const tool = backgroundTool && {
 		...backgroundTool,
@@ -197,7 +197,7 @@ function idOf(startText: string) {
 	return match[1];
 }
 
-void describe("background_command", () => {
+void describe("exec_command", () => {
 	afterEach(async () => {
 		await stopAllJobs();
 	});
@@ -208,8 +208,8 @@ void describe("background_command", () => {
 		assert.ok(tool, "the tool is registered");
 		assert.equal(tool.exposure, undefined, "Pi's default exposure, direct: a codemode script may call it too");
 		assert.match(tool.description, /background/);
-		assert.equal(ORCHESTRATOR_ALLOWED_TOOL_NAMES.has(BACKGROUND_COMMAND_TOOL_NAME), false);
-		assert.equal(PI_SUBAGENTS_TOOL_NAMES.includes(BACKGROUND_COMMAND_TOOL_NAME), false);
+		assert.equal(ORCHESTRATOR_ALLOWED_TOOL_NAMES.has(EXEC_COMMAND_TOOL_NAME), false);
+		assert.equal(PI_SUBAGENTS_TOOL_NAMES.includes(EXEC_COMMAND_TOOL_NAME), false);
 		assert.equal(registered(() => false).tool, undefined, "deny-tools removes it");
 	});
 

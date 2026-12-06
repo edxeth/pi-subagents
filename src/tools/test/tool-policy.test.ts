@@ -6,6 +6,7 @@ import {
 	getSubagentToolDeniedNamesForTest,
 	getSubagentToolLaunchArgsForTest,
 	getSubagentToolsWarningForTest,
+	resolveDenyToolsForTest,
 	getExtensionLaunchArgsForTest,
 	getSubagentsExtensionPathForTest,
 	isPreparedChildSpawningAllowedForTest,
@@ -58,8 +59,8 @@ void describe("tool policy", () => {
 		});
 
 		void it("keeps spawning tools available to a narrowed tools list when the agent has a spawn grant", () => {
-			assert.deepEqual(getSubagentToolAllowlistForTest("exec_command", [], true), [
-				"exec_command",
+			assert.deepEqual(getSubagentToolAllowlistForTest("exec", [], true), [
+				"exec",
 				"subagent_done",
 				"subagent_message",
 				"subagent_wait_answer",
@@ -67,20 +68,20 @@ void describe("tool policy", () => {
 				"subagent_resume",
 				"subagent_kill",
 				"subagent_status",
-				"background_command",
+				"exec_command",
 			]);
 		});
 
 		void it("lets deny-tools remove subagent_message from a spawning child's narrowed allowlist", () => {
 			assert.equal(
-				getSubagentToolAllowlistForTest("exec_command", ["subagent_message"], true).includes("subagent_message"),
+				getSubagentToolAllowlistForTest("exec", ["subagent_message"], true).includes("subagent_message"),
 				false,
 			);
 		});
 
 		void it("keeps spawning tools out of a narrowed tools list without a spawn grant", () => {
-			assert.deepEqual(getSubagentToolAllowlistForTest("exec_command", ["subagent", "subagent_resume"], false), [
-				"exec_command",
+			assert.deepEqual(getSubagentToolAllowlistForTest("exec", ["subagent", "subagent_resume"], false), [
+				"exec",
 				"subagent_done",
 				"subagent_message",
 				"subagent_wait_answer",
@@ -88,50 +89,51 @@ void describe("tool policy", () => {
 		});
 
 		void it("lets deny-tools remove a granted spawning tool from the narrowed allowlist", () => {
-			assert.deepEqual(getSubagentToolAllowlistForTest("exec_command", ["subagent_resume"], true), [
-				"exec_command",
+			assert.deepEqual(getSubagentToolAllowlistForTest("exec", ["subagent_resume"], true), [
+				"exec",
 				"subagent_done",
 				"subagent_message",
 				"subagent_wait_answer",
 				"subagent",
 				"subagent_kill",
 				"subagent_status",
-				"background_command",
+				"exec_command",
 			]);
 		});
 
 		void it("passes granted spawning tools into narrowed --tools launch args", () => {
-			assert.deepEqual(getSubagentToolLaunchArgsForTest("exec_command", [], true), [
+			assert.deepEqual(getSubagentToolLaunchArgsForTest("exec", [], true), [
 				"--tools",
-				"exec_command,subagent_done,subagent_message,subagent_wait_answer,subagent,subagent_resume,subagent_kill,subagent_status,background_command",
+				"exec,subagent_done,subagent_message,subagent_wait_answer,subagent,subagent_resume,subagent_kill,subagent_status,exec_command",
 			]);
 		});
 
-		void it("keeps background_command with the spawning tools, so a spawning child can keep its tool calls short for its children (ADR 0007)", () => {
-			assert.equal(getSubagentToolAllowlistForTest("exec_command", [], true).includes("background_command"), true);
-			assert.equal(getSubagentToolAllowlistForTest("exec_command", [], false).includes("background_command"), false);
-			assert.equal(
-				getSubagentToolAllowlistForTest("exec_command", ["background_command"], true).includes("background_command"),
-				false,
-			);
+		void it("keeps exec_command denied for an agent file that denies its former name background_command", () => {
+			const denied = resolveDenyToolsForTest({ spawning: true, denyTools: "read, background_command" });
+
+			assert.equal(denied.has("exec_command"), true);
+			assert.equal(getSubagentToolAllowlistForTest("exec", denied, true).includes("exec_command"), false);
+		});
+
+		void it("keeps exec_command with the spawning tools, so a spawning child can keep its tool calls short for its children (ADR 0007)", () => {
+			assert.equal(getSubagentToolAllowlistForTest("exec", [], true).includes("exec_command"), true);
+			assert.equal(getSubagentToolAllowlistForTest("exec", [], false).includes("exec_command"), false);
+			assert.equal(getSubagentToolAllowlistForTest("exec", ["exec_command"], true).includes("exec_command"), false);
 		});
 
 		void it("keeps subagent_status with the spawning tools so a spawning child can observe its own runs", () => {
-			assert.equal(getSubagentToolAllowlistForTest("exec_command", [], true).includes("subagent_status"), true);
-			assert.equal(getSubagentToolAllowlistForTest("exec_command", [], false).includes("subagent_status"), false);
+			assert.equal(getSubagentToolAllowlistForTest("exec", [], true).includes("subagent_status"), true);
+			assert.equal(getSubagentToolAllowlistForTest("exec", [], false).includes("subagent_status"), false);
 			assert.equal(
-				getSubagentToolAllowlistForTest("exec_command", ["subagent_status"], true).includes("subagent_status"),
+				getSubagentToolAllowlistForTest("exec", ["subagent_status"], true).includes("subagent_status"),
 				false,
 			);
 		});
 
 		void it("keeps subagent_kill available so a spawning child can stop its own runs", () => {
-			assert.equal(getSubagentToolAllowlistForTest("exec_command", [], true).includes("subagent_kill"), true);
-			assert.equal(getSubagentToolAllowlistForTest("exec_command", [], false).includes("subagent_kill"), false);
-			assert.equal(
-				getSubagentToolAllowlistForTest("exec_command", ["subagent_kill"], true).includes("subagent_kill"),
-				false,
-			);
+			assert.equal(getSubagentToolAllowlistForTest("exec", [], true).includes("subagent_kill"), true);
+			assert.equal(getSubagentToolAllowlistForTest("exec", [], false).includes("subagent_kill"), false);
+			assert.equal(getSubagentToolAllowlistForTest("exec", ["subagent_kill"], true).includes("subagent_kill"), false);
 		});
 
 		void it("keeps non-requested built-ins out of narrowed child launch allowlists", () => {

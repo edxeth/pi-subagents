@@ -18,7 +18,7 @@ import { ownJobs } from "../../src/tools/jobs/jobs-source.ts";
 import { FixtureTui } from "../support/index.ts";
 import { stripAnsi } from "./overlay-harness.ts";
 import { registerBackgroundCommandTool } from "../../src/tools/background-command.ts";
-import { BACKGROUND_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
+import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
 import { afterEach, assert, createTestDir, describe, it, waitUntil, writeExecutable } from "../support/index.ts";
 import { extensionContext, recordingUi, runStartEvent, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
@@ -61,7 +61,7 @@ function registeredTool() {
 		),
 	});
 
-	const tool = recorder.tools.get(BACKGROUND_COMMAND_TOOL_NAME);
+	const tool = recorder.tools.get(EXEC_COMMAND_TOOL_NAME);
 
 	assert.ok(tool, "the tool is registered");
 

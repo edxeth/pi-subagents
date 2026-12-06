@@ -311,9 +311,9 @@ void describe("idle alerts: a child silent in a foreground call wakes its parent
 	void it("never alerts on a background job run through a replaced bash while the child works (review repro R2)", (t) => {
 		startObservationTask(undefined);
 		const child = recordedChild(t);
-		child.emit(start("call-2", "background_command", { action: "start", command: "npm run build" }));
+		child.emit(start("call-2", "exec_command", { action: "start", command: "npm run build" }));
 		child.emit(start("call-2/1", "bash", { command: "npm run build" }, "call-2"));
-		child.emit(end("call-2", "background_command"));
+		child.emit(end("call-2", "exec_command"));
 
 		for (let minute = 0; minute < 15; minute++) {
 			child.elapse(MINUTE);
@@ -340,7 +340,7 @@ void describe("idle alerts: a child silent in a foreground call wakes its parent
 		child.elapse(POLL_MS);
 		assert.equal(idleOnly(child.taken).length, 0, "a call that prints is not idle");
 
-		for (const name of ["subagent_wait_answer", "subagent", "background_command", "ask_user"]) {
+		for (const name of ["subagent_wait_answer", "subagent", "exec_command", "ask_user"]) {
 			const quiet = runningChild();
 			writeState(quiet, { runningTools: [bashCall({ name, args: "{}" })] });
 		}

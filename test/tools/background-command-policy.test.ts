@@ -19,7 +19,7 @@ import {
 	stopAllJobs,
 } from "../../src/runtime/background-jobs.ts";
 import { registerBackgroundCommandTool } from "../../src/tools/background-command.ts";
-import { BACKGROUND_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
+import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
 import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../support/index.ts";
 import { extensionContext, recordingUi, runStartEvent, toolContext } from "../support/extension-context.ts";
 import { startRun, startSession, stopSession } from "../support/extension-load.ts";
@@ -77,7 +77,7 @@ function startCallMessage(id: string, command: string) {
 			{
 				type: "toolCall",
 				id,
-				name: BACKGROUND_COMMAND_TOOL_NAME,
+				name: EXEC_COMMAND_TOOL_NAME,
 				arguments: startArgs(command),
 			},
 		],
@@ -113,9 +113,9 @@ function isLive(pid: number) {
 }
 
 function callStart(live: AgentSession, id: string, command: string, signal?: AbortSignal) {
-	const tool = live.getToolDefinition(BACKGROUND_COMMAND_TOOL_NAME);
+	const tool = live.getToolDefinition(EXEC_COMMAND_TOOL_NAME);
 
-	assert.ok(tool, "background_command is registered");
+	assert.ok(tool, "exec_command is registered");
 	live.agent.state.messages.push(startCallMessage(id, command));
 
 	return tool.execute(id, startArgs(command), signal, undefined, live.extensionRunner.createToolContext(id, signal));
@@ -160,7 +160,7 @@ function session(bash: Bash, gate?: (command: string) => string | undefined) {
 		tools: callable,
 		executeTool: piExecuteTool(recorder, () => caller, context),
 	});
-	const tool = recorder.tools.get(BACKGROUND_COMMAND_TOOL_NAME);
+	const tool = recorder.tools.get(EXEC_COMMAND_TOOL_NAME);
 
 	assert.ok(tool, "the tool is registered");
 
@@ -214,7 +214,7 @@ function markerText(dir: string) {
 	return existsSync(marker) ? readFileSync(marker, "utf8") : "";
 }
 
-void describe("background_command policy: a job starts as the session's bash call", () => {
+void describe("exec_command policy: a job starts as the session's bash call", () => {
 	afterEach(async () => {
 		await stopAllJobs();
 	});
@@ -372,7 +372,7 @@ void describe("background_command policy: a job starts as the session's bash cal
 	});
 });
 
-void describe("background_command policy in a Pi session with other extensions", () => {
+void describe("exec_command policy in a Pi session with other extensions", () => {
 	afterEach(async () => {
 		await stopAllJobs();
 	});
@@ -602,7 +602,7 @@ void describe("background_command policy in a Pi session with other extensions",
 	});
 });
 
-void describe("background_command policy when the launcher opted out of the takeover", () => {
+void describe("exec_command policy when the launcher opted out of the takeover", () => {
 	afterEach(async () => {
 		await stopAllJobs();
 	});

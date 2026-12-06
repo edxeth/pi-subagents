@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { type LogEnd, readLogEnd } from "../runtime/background-job-log.ts";
 import { type BackgroundJob, listJobs, subscribeJobOutput, subscribeJobs } from "../runtime/background-jobs.ts";
-import { BACKGROUND_COMMAND_TOOL_NAME, PI_SUBAGENTS_TOOL_NAMES } from "../tools/tool-names.ts";
+import { EXEC_COMMAND_TOOL_NAME, PI_SUBAGENTS_TOOL_NAMES } from "../tools/tool-names.ts";
 import { createCallStreakCounter } from "./child-call-streak.ts";
 import { declaredCallLimitMs } from "./declared-call-limit.ts";
 import {
@@ -31,7 +31,7 @@ const CUT_MARK = "…";
 
 const FINISHED_JOBS = 5;
 
-const OWN_TOOL_NAMES: ReadonlySet<string> = new Set([...PI_SUBAGENTS_TOOL_NAMES, BACKGROUND_COMMAND_TOOL_NAME]);
+const OWN_TOOL_NAMES: ReadonlySet<string> = new Set([...PI_SUBAGENTS_TOOL_NAMES, EXEC_COMMAND_TOOL_NAME]);
 
 export interface ChildJobSource {
 	list: () => BackgroundJob[];
