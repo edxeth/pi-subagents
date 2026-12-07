@@ -8,6 +8,7 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { type JobShell, listJobs } from "../runtime/background-jobs.ts";
+import { isCoordinatorOnlyTurnStop } from "../runtime/coordinator-turn-stop.ts";
 import { durableTurnEnabled } from "../runtime/durable-turn.ts";
 import {
 	closeBashMoves,
@@ -153,7 +154,8 @@ export function registerSessionBash(pi: ExtensionAPI, options: SessionBashOption
 	});
 
 	pi.on("session_shutdown", (event) => {
-		if (event.reason !== "reload") closeBashMoves();
+		if (isCoordinatorOnlyTurnStop(event) || event.reason === "reload") return;
+		closeBashMoves();
 	});
 
 	pi.on("agent_start", () => noteRunStart());
