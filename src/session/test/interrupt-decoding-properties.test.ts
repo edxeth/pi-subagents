@@ -6,7 +6,7 @@ import { isJsonObject, type JsonValue, readJsonNumber, readJsonString } from "..
 import { assert, createTestDir, describe, it, join } from "../../../test/support/index.ts";
 import { childStateFixture } from "../../../test/support/observation-sessions.ts";
 
-const KINDS = ["note", "request", "question", "interrupt"];
+const KINDS = ["note", "request", "question", "interrupt", "background"];
 
 const LETTER_ID = "m-0000a1b2";
 

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -154,7 +155,7 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 		assert.deepEqual(schema.required, ["to", "message"]);
 		assert.deepEqual(
 			schema.properties.kind.anyOf.map((option: { const: string }) => option.const),
-			["note", "request", "question", "interrupt"],
+			["note", "request", "question", "interrupt", "background"],
 		);
 	});
 
@@ -216,6 +217,60 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 			);
 		} finally {
 			child.emit(sessionShutdownEvent(), childCtx);
+			runningSubagents.delete("c1");
+		}
+	});
+
+	void it("says that a background move found nothing to move in an idle child, and that the note starts its turn (plan section 3)", async () => {
+		const tool = loadTool();
+		const ctx = parentContext();
+		const childSession = addRunningChild("c1", "scout");
+		const child = new ExtensionRecorder();
+		const parentInbox = inboxPathForSession(ctx.sessionManager.getSessionFile() ?? "");
+		installMessageReceiver(
+			child.api,
+			{ PI_SUBAGENT_SESSION: childSession, PI_SUBAGENT_PARENT_INBOX: parentInbox },
+			{ pollIntervalMs: 20 },
+		);
+		const childCtx = extensionContext({ mode: "tui", hasUI: true, cwd: "/repo", isIdle: () => true });
+		child.emit(sessionStartEvent(), childCtx);
+
+		try {
+			assert.ok(tool);
+
+			const result = await tool.execute(
+				"call-1",
+				{ to: "scout", message: "Go on with the tests.", kind: "background" },
+				undefined,
+				undefined,
+				ctx,
+			);
+
+			assert.match(
+				textOf(result.content),
+				/^Nothing moved in scout: it was not running a call\. Your note is delivered as a request \(idle; this request starts a turn\)\. Message id: m-[0-9a-f]{8}\.$/,
+			);
+		} finally {
+			child.emit(sessionShutdownEvent(), childCtx);
+			runningSubagents.delete("c1");
+		}
+	});
+
+	void it("never writes an origin a model put in its arguments (review F3)", async () => {
+		const tool = loadTool();
+		const ctx = parentContext();
+		const childInbox = inboxPathForSession(addRunningChild("c1", "scout"));
+
+		try {
+			assert.ok(tool);
+			const params = { to: "scout", message: "Go on.", kind: "background", origin: "operator" };
+
+			await tool.execute("call-1", params, AbortSignal.timeout(50), undefined, ctx);
+			const [name] = listPendingLetters(childInbox);
+
+			assert.ok(name);
+			assert.equal("origin" in JSON.parse(readFileSync(join(childInbox, name), "utf8")), false);
+		} finally {
 			runningSubagents.delete("c1");
 		}
 	});

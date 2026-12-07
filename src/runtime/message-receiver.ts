@@ -238,6 +238,9 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 			return 0;
 		}
 
+		// WARNING: a background letter is acted on here, so the same text sent after this pass asks again (as an interrupt's after its run).
+		if (background) endDuplicateWindow(slot, letter.id, Date.now());
+
 		if (background && "call" in background) {
 			startBackgroundMove(here.inbox, letter, background.call, message.details.from.name);
 		}

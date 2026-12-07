@@ -1,0 +1,121 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import type { TestContext } from "node:test";
+import type { AgentToolResult, ExtensionFactory } from "@earendil-works/pi-coding-agent";
+import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
+import { notMovedParts } from "../../src/runtime/receipt-state.ts";
+import {
+	inboxPathForSession,
+	type Letter,
+	type Receipt,
+	takeMoveReceipt,
+	takeReceipt,
+	writeLetter,
+} from "../../src/session/inbox.ts";
+import { createTestDir, waitUntil } from "./index.ts";
+import { letter, PARENT_INBOX } from "./message-receiver-harness.ts";
+import { type ModelScript, type MovableBashOptions, movableBashSession } from "./movable-bash-session.ts";
+
+const WAIT_MS = 10_000;
+
+const POLL_MS = 20;
+
+function stallTool(dir: () => string) {
+	const factory: ExtensionFactory = (pi) => {
+		pi.registerTool({
+			name: "stall",
+			label: "Stall",
+			description: "Waits until released.",
+			parameters: { type: "object", properties: {}, additionalProperties: false },
+			execute: (_id, _params, signal) =>
+				new Promise<AgentToolResult<undefined>>((resolve) => {
+					const end = () => {
+						clearInterval(poll);
+						resolve({ content: [{ type: "text", text: "stall ended" }], details: undefined });
+					};
+
+					const poll = setInterval(() => {
+						if (existsSync(join(dir(), "stall-go"))) end();
+					}, POLL_MS);
+
+					signal?.addEventListener("abort", end, { once: true });
+				}),
+		});
+		pi.on("session_start", () => pi.setActiveTools([...new Set([...pi.getActiveTools(), "stall"])]));
+	};
+
+	return factory;
+}
+
+export async function backgroundLetterChild(t: TestContext, script: ModelScript, options: MovableBashOptions = {}) {
+	const sessionFile = join(createTestDir(), "child.jsonl");
+	const inbox = inboxPathForSession(sessionFile);
+	let passes = 0;
+	let dir = "";
+
+	const env: NodeJS.ProcessEnv = {
+		PI_SUBAGENT_SESSION: sessionFile,
+		PI_SUBAGENT_PARENT_INBOX: PARENT_INBOX,
+		PI_SUBAGENT_PARENT_AGENT: "",
+	};
+
+	const receiver: ExtensionFactory = (pi) => {
+		installMessageReceiver(pi, env, {
+			pollIntervalMs: POLL_MS,
+			onPass: () => {
+				passes += 1;
+			},
+		});
+	};
+
+	const h = await movableBashSession(t, script, {
+		...options,
+		extra: [stallTool(() => dir), receiver, ...(options.extra ?? [])],
+	});
+
+	dir = h.dir;
+
+	return {
+		...h,
+		inbox,
+		send(overrides: Partial<Letter>) {
+			const sent = letter({ kind: "background", ...overrides });
+
+			writeLetter(inbox, sent);
+
+			return sent;
+		},
+		async receipt(id: string) {
+			let receipt: Receipt | undefined;
+
+			await waitUntil(() => (receipt = takeReceipt(inbox, id)) !== undefined, `the receipt of ${id}`, WAIT_MS);
+
+			if (!receipt) throw new Error(`no receipt for ${id}`);
+
+			return receipt;
+		},
+		async notMoved(id: string) {
+			const receipt = await this.receipt(id);
+			const parts = notMovedParts(receipt.detail);
+
+			if (!parts) throw new Error(`not a nothing-moved receipt: ${receipt.detail}`);
+
+			return parts;
+		},
+		async moveReceipt(id: string) {
+			let moved: ReturnType<typeof takeMoveReceipt>;
+
+			await waitUntil(() => (moved = takeMoveReceipt(inbox, id)) !== undefined, `the move receipt of ${id}`, WAIT_MS);
+
+			return moved ?? {};
+		},
+		async passes(count: number) {
+			const target = passes + count;
+
+			await waitUntil(() => passes >= target, `${count} receiver passes`, WAIT_MS);
+		},
+		letterMessages() {
+			return h.customMessages("subagent_message");
+		},
+	};
+}

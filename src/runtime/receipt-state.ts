@@ -55,16 +55,17 @@ export function isMovingState(state: string | undefined) {
 	return state?.startsWith(MOVING_PREFIX) === true;
 }
 
+// WARNING: a reason and a delivery state can each hold "; ", never a line break: the line break parts them.
 export function notMovedState(reason: string, delivery: string) {
-	return `${NOT_MOVED_PREFIX}${reason}; ${delivery}`;
+	return `${NOT_MOVED_PREFIX}${reason}\n${delivery}`;
 }
 
 export function notMovedParts(state: string | undefined) {
 	if (!state?.startsWith(NOT_MOVED_PREFIX)) return undefined;
 	const rest = state.slice(NOT_MOVED_PREFIX.length);
-	const split = rest.lastIndexOf("; ");
+	const split = rest.indexOf("\n");
 
-	return split < 0 ? { reason: rest, delivery: "" } : { reason: rest.slice(0, split), delivery: rest.slice(split + 2) };
+	return split < 0 ? { reason: rest, delivery: "" } : { reason: rest.slice(0, split), delivery: rest.slice(split + 1) };
 }
 
 export function waitingState(questionId: string, relation: EnvelopeRelation, letter: Letter, answers: boolean) {
