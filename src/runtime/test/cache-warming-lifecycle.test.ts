@@ -73,11 +73,7 @@ void test("SDK settlement with a reconstructed custom message warms without anot
 	assert.deepEqual(h.calls[1].context, h.calls[0].context);
 	assert.equal(h.session.isIdle, true);
 	assert.equal(h.state.toolExecutions, 1, "a warm-response tool call is never executed");
-	assert.equal(
-		h.manager.getBranch().filter((entry) => entry.type === "custom" && entry.customType === "subagent_cache_warm_usage")
-			.length,
-		1,
-	);
+	assert.deepEqual(h.recordedWarms(), { native: 0, delegated: 1, undrawn: 0 });
 });
 
 void test("editing an old custom message invalidates the semantic prefix", async (t) => {
@@ -318,11 +314,7 @@ void test("supplemental warming through the real provider seam stops at one miss
 	}
 
 	assert.equal(h.calls.length, 12, "eleven warms fit one missCost; the twelfth is refused");
-	assert.equal(
-		h.manager.getBranch().filter((entry) => entry.type === "custom" && entry.customType === "subagent_cache_warm_usage")
-			.length,
-		11,
-	);
+	assert.deepEqual(h.recordedWarms(), { native: 0, delegated: 11, undrawn: 0 });
 	assert.deepEqual(h.warmer.status, {
 		state: "inactive",
 		reason: "budget-reached",
@@ -472,13 +464,10 @@ void test("a replacement session does not inherit the old session's active run",
 });
 
 function recordedWarms(h: Awaited<ReturnType<typeof cacheWarmingSession>>) {
-	const branch = h.manager.getBranch();
+	const { native, delegated, undrawn } = h.recordedWarms();
+	assert.equal(undrawn, 0, "no warm here fails or is cancelled");
 
-	return {
-		native: branch.filter((entry) => entry.type === "usage" && entry.kind === "cache_warm").length,
-		delegated: branch.filter((entry) => entry.type === "custom" && entry.customType === "subagent_cache_warm_usage")
-			.length,
-	};
+	return { native, delegated };
 }
 
 void test("when Pi's real warmer keeps a wait warm and decides first, only Pi warms it", async (t) => {

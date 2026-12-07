@@ -12,12 +12,7 @@ for (const cacheWarming of ["unset", "idle", "off"] as const) {
 
 		if (cacheWarming === "unset") assert.equal(h.settings.getCacheWarmingMode(), "idle", "Pi 1.5.1's default");
 		await h.tick(REFRESH_MS);
-		assert.equal(
-			h.manager
-				.getEntries()
-				.filter((entry) => entry.type === "custom" && entry.customType === "subagent_cache_warm_usage").length,
-			0,
-		);
+		assert.deepEqual(h.recordedWarms(), { native: 0, delegated: 0, undrawn: 0 });
 		assert.deepEqual(h.notices, [], "nothing is disabled, so nothing is reported");
 		assert.equal(h.warmer.status.state, "inactive");
 	});

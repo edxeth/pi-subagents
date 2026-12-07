@@ -6,6 +6,7 @@ import {
 	formatResumableSessionRef,
 	formatSessionRef,
 } from "./final-context-usage.ts";
+import { type ChildUsageSink, recordChildRunUsage } from "./child-run-usage.ts";
 import { releaseSpawnWidthSlot } from "./spawn-width.ts";
 import {
 	buildCompletedSubagentResult,
@@ -53,7 +54,7 @@ type CompletedMessageDetails = Pick<
 	ReturnType<typeof getTimeoutResultDetails>;
 
 export interface RouteSubagentOutcomeOptions {
-	pi: ParentMessageSink;
+	pi: ParentMessageSink & ChildUsageSink;
 	running: RunningSubagent;
 	result: SubagentResult;
 	formatElapsed: (elapsed: number) => string;
@@ -75,6 +76,7 @@ type RoutedSubagentOutcome = RoutedCompletionOutcome | RoutedPingOutcome;
 export function routeSubagentOutcome(options: RouteSubagentOutcomeOptions) {
 	const { pi, running, result, formatElapsed, updateWidget } = options;
 	clearSubagentShutdownTimer(running);
+	recordChildRunUsage(pi, running);
 
 	if (result.ping) {
 		runningSubagents.delete(running.id);

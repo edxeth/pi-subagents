@@ -176,7 +176,7 @@ void test("any reported token counter preserves native success formatting even w
 	}
 });
 
-void test("supplemental usage is persisted outside context and rendered visibly", () => {
+void test("supplemental usage is persisted outside context, and an older session's entry still renders visibly", () => {
 	const pi = new UsageSettingsApi(() => true);
 	const statuses: Array<string | undefined> = [];
 
@@ -193,7 +193,10 @@ void test("supplemental usage is persisted outside context and rendered visibly"
 	);
 	const recorder = createCacheWarmUsageRecorder(pi, ctx);
 	recorder.record(usage);
-	assert.deepEqual(pi.appendedEntries, [{ customType: "subagent_cache_warm_usage", data: usage }]);
+	assert.deepEqual(pi.appendedUsage, [
+		{ kind: "cache_warm", provider: usage.provider, model: usage.model, usage: usage.usage },
+	]);
+	assert.deepEqual(pi.appendedEntries, [], "Pi draws the notice; a custom entry would draw a second line");
 
 	const renderer = pi.entryRenderers.get("subagent_cache_warm_usage");
 	assert.ok(renderer);
@@ -215,6 +218,50 @@ void test("supplemental usage is persisted outside context and rendered visibly"
 	assert.deepEqual(statuses, [], "there must be no custom success footer");
 	recorder.close();
 	assert.deepEqual(statuses, []);
+});
+
+void test("each billed warm is one Pi usage entry: a successful one as cache_warm, a cancelled one without a notice", () => {
+	const pi = new UsageSettingsApi(() => true);
+	const recorder = createCacheWarmUsageRecorder(pi, extensionContext({ cwd: tmpdir() }));
+
+	recorder.record(usage);
+	recorder.record({ ...usage, cancelled: true });
+	recorder.record({ ...usage, failed: true });
+	recorder.record(zeroUsage);
+	recorder.close();
+
+	assert.deepEqual(
+		pi.appendedUsage.map(({ kind, usage: { cost } }) => [kind, cost.total]),
+		[
+			["cache_warm", usage.usage.cost.total],
+			["cache_warm_cancelled", usage.usage.cost.total],
+		],
+	);
+	assert.deepEqual(
+		pi.appendedEntries,
+		[
+			{ customType: "subagent_cache_warm_usage", data: { ...usage, failed: true } },
+			{ customType: "subagent_cache_warm_usage", data: zeroUsage },
+		],
+		"a failed refresh and one without token usage keep today's entry and notice, as Pi counts neither",
+	);
+});
+
+void test("on Pi before 1.8.0, without appendUsage, every warm stays a custom entry outside the totals", () => {
+	const piBefore18 = new ExtensionRecorder();
+	const pi = { appendEntry: piBefore18.appendEntry.bind(piBefore18) };
+	const appended = piBefore18.appendedEntries;
+
+	const recorder = createCacheWarmUsageRecorder(pi, extensionContext({ cwd: tmpdir() }));
+
+	recorder.record(usage);
+	recorder.record({ ...usage, cancelled: true });
+	recorder.close();
+
+	assert.deepEqual(appended, [
+		{ customType: "subagent_cache_warm_usage", data: usage },
+		{ customType: "subagent_cache_warm_usage", data: { ...usage, cancelled: true } },
+	]);
 });
 
 void test("a late response stays with its original session and is visible on resume", (t) => {

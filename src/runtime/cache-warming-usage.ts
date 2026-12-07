@@ -16,6 +16,8 @@ import type { DelegatedWarmUsage } from "./delegated-cache-warmer.ts";
 
 const USAGE_ENTRY = "subagent_cache_warm_usage";
 
+const BILLED_AFTER_WAIT_ENDED_KIND = "cache_warm_cancelled";
+
 export interface CacheWarmTranscript {
 	getBranch(): readonly SessionEntry[];
 	rendersCustomType(customType: string): boolean;
@@ -46,6 +48,16 @@ const WARM_USAGE_SCHEMA = Type.Object({
 	}),
 });
 
+type TokenCounters = Partial<
+	Record<"input" | "output" | "cacheRead" | "cacheWrite" | "reasoning" | "totalTokens", number | null>
+>;
+
+function reportsTokens(usage: TokenCounters) {
+	return [usage.input, usage.output, usage.cacheRead, usage.cacheWrite, usage.reasoning, usage.totalTokens].some(
+		(tokens) => Number.isFinite(tokens) && (tokens ?? 0) > 0,
+	);
+}
+
 function warmNotice(entry: CustomEntry) {
 	const { data } = entry;
 
@@ -53,16 +65,7 @@ function warmNotice(entry: CustomEntry) {
 		return undefined;
 	const { usage } = data;
 
-	const hasTokenUsage = [
-		usage.input,
-		usage.output,
-		usage.cacheRead,
-		usage.cacheWrite,
-		usage.reasoning,
-		usage.totalTokens,
-	].some((tokens) => Number.isFinite(tokens) && (tokens ?? 0) > 0);
-
-	return (hasTokenUsage ? { kind: "warmed", cost: usage.cost.total } : { kind: "unknown" }) satisfies WarmNotice;
+	return (reportsTokens(usage) ? { kind: "warmed", cost: usage.cost.total } : { kind: "unknown" }) satisfies WarmNotice;
 }
 
 function drawsNothing(entry: SessionEntry, transcript: CacheWarmTranscript) {
@@ -165,8 +168,28 @@ export function registerCacheWarmUsageRenderer(
 	}
 }
 
+// WARNING: Pi before 1.8.0 has no appendUsage; there every warm stays a custom entry outside Pi's totals.
+type WarmUsageWriter = Pick<ExtensionAPI, "appendEntry"> & Partial<Pick<ExtensionAPI, "appendUsage">>;
+
+function persistWarm(pi: WarmUsageWriter, entry: DelegatedWarmUsage) {
+	// WARNING: Pi counts no failed warm, and only our custom entry draws the "no token usage" notice.
+	if (!pi.appendUsage || entry.failed || !reportsTokens(entry.usage)) {
+		pi.appendEntry(USAGE_ENTRY, entry);
+
+		return;
+	}
+
+	// WARNING: never also write the custom entry: Pi draws a cache_warm entry's notice itself, so both would show two lines.
+	pi.appendUsage({
+		kind: entry.cancelled ? BILLED_AFTER_WAIT_ENDED_KIND : "cache_warm",
+		provider: entry.provider,
+		model: entry.model,
+		usage: entry.usage,
+	});
+}
+
 export function createCacheWarmUsageRecorder(
-	pi: ExtensionAPI,
+	pi: WarmUsageWriter,
 	ctx: ExtensionContext,
 	writeNotice: (line: string) => void = (line) => {
 		process.stderr.write(line);
@@ -187,7 +210,7 @@ export function createCacheWarmUsageRecorder(
 
 			if (!closed && ctx.sessionManager.getSessionId() === sessionId) {
 				try {
-					pi.appendEntry(USAGE_ENTRY, entry);
+					persistWarm(pi, entry);
 					persisted = true;
 				} catch {}
 			}

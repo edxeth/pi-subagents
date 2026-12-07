@@ -15,6 +15,7 @@ import {
 	buildBackgroundWrapUpStartupFailure,
 } from "./background-exit-summary.ts";
 import { isRefusedSignalError, terminateBackgroundGeneration } from "./background-shutdown.ts";
+import { captureChildRunUsage } from "./child-run-usage.ts";
 import {
 	discardDeclaredWait,
 	observeAnswerWait,
@@ -160,6 +161,7 @@ async function watchBackgroundSubagentUntilFinal(
 			running.timeoutWrapUpMode = true;
 		}
 	} finally {
+		captureChildRunUsage(running);
 		runtime.cleanupNoSessionSessionFile(running);
 	}
 }

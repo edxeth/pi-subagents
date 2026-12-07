@@ -170,6 +170,15 @@ function assistantSaid(entry, text) {
 
 const shown = (entry) => entry.type === "message" || (entry.type === "custom_message" && entry.display);
 
+function warmUsageOnAnyPi(entry) {
+	if (entry.type === "usage" && entry.kind === "cache_warm") return entry.usage;
+
+	if (entry.type === "custom" && entry.customType === USAGE_ENTRY && !entry.data.cancelled && !entry.data.failed)
+		return entry.data.usage;
+
+	return undefined;
+}
+
 function phaseWarms(entries, marker) {
 	const start = entries.findLastIndex((entry) => assistantSaid(entry, marker));
 
@@ -178,14 +187,8 @@ function phaseWarms(entries, marker) {
 	const after = entries.slice(start + 1);
 	const end = after.findIndex(shown);
 
-	const warms = (end < 0 ? after : after.slice(0, end)).filter(
-		(entry) =>
-			entry.type === "custom" &&
-			entry.customType === USAGE_ENTRY &&
-			!entry.data.cancelled &&
-			!entry.data.failed &&
-			entry.data.usage.totalTokens > 0,
-	);
+	// WARNING: in streaming mode Pi's own warmer stops when the run settles, so every warm in the wait is delegated.
+	const warms = (end < 0 ? after : after.slice(0, end)).filter((entry) => warmUsageOnAnyPi(entry)?.totalTokens > 0);
 
 	return { warms, ended: end >= 0 };
 }
@@ -199,7 +202,7 @@ function shownWarmLines(screen, marker) {
 		.flatMap((line) => [...line.matchAll(/Cache warmed: \$(\d+\.\d+)/g)].map((match) => Number(match[1])));
 }
 
-const totalCost = (warms) => warms.reduce((sum, entry) => sum + entry.data.usage.cost.total, 0);
+const totalCost = (warms) => warms.reduce((sum, entry) => sum + warmUsageOnAnyPi(entry).cost.total, 0);
 
 async function waitForTwoWarms(ctx, marker, phase) {
 	await waitFor(
@@ -277,12 +280,8 @@ function assertOneWarmerPerCycle(ctx, marker) {
 	const end = after.findIndex(shown);
 
 	const warms = (end < 0 ? after : after.slice(0, end))
-		.filter(
-			(entry) =>
-				(entry.type === "usage" && entry.kind === "cache_warm") ||
-				(entry.type === "custom" && entry.customType === USAGE_ENTRY && !entry.data.cancelled && !entry.data.failed),
-		)
-		.map((entry) => ({ at: Date.parse(entry.timestamp), by: entry.type === "usage" ? "pi" : "pi-subagents" }));
+		.filter((entry) => warmUsageOnAnyPi(entry) !== undefined)
+		.map((entry) => ({ at: Date.parse(entry.timestamp), by: entry.type === "usage" ? "cache_warm" : "pi-subagents" }));
 
 	for (let index = 1; index < warms.length; index += 1) {
 		if (warms[index].at - warms[index - 1].at < SAME_CYCLE_MS)

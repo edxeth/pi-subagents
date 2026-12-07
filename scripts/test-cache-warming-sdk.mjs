@@ -327,8 +327,13 @@ export default function(pi) {
 	assert.equal(payloads, 2);
 	assert.equal(tools, 1);
 	assert.equal(
-		manager.getBranch().filter((entry) => entry.type === "custom" && entry.customType === "subagent_cache_warm_usage")
-			.length,
+		manager
+			.getBranch()
+			.filter(
+				(entry) =>
+					(entry.type === "usage" && entry.kind === "cache_warm") ||
+					(entry.type === "custom" && entry.customType === "subagent_cache_warm_usage"),
+			).length,
 		1,
 	);
 	events.emit("cache-test:close", {});

@@ -342,12 +342,7 @@ void test("a replay payload hook that resumes after disposal aborts the warm bef
 	await h.tick(1000);
 	assert.equal(h.calls.length, 1, "the stale replay never reaches the provider");
 	assert.deepEqual(h.warmer.status, { state: "inactive", reason: "disposed" });
-	assert.equal(
-		h.manager.getBranch().filter((entry) => entry.type === "custom" && entry.customType === "subagent_cache_warm_usage")
-			.length,
-		0,
-		"the aborted warm records no usage",
-	);
+	assert.deepEqual(h.recordedWarms(), { native: 0, delegated: 0, undrawn: 0 }, "the aborted warm records no usage");
 	assert.equal(h.notices.length, 0, "the disposal is not a compatibility fallback");
 });
 
@@ -380,12 +375,7 @@ void test("a replay header hook that resumes after disposal aborts the warm befo
 	await h.tick(1000);
 	assert.equal(h.calls.length, 1, "the stale replay never reaches the provider");
 	assert.deepEqual(h.warmer.status, { state: "inactive", reason: "disposed" });
-	assert.equal(
-		h.manager.getBranch().filter((entry) => entry.type === "custom" && entry.customType === "subagent_cache_warm_usage")
-			.length,
-		0,
-		"the aborted warm records no usage",
-	);
+	assert.deepEqual(h.recordedWarms(), { native: 0, delegated: 0, undrawn: 0 }, "the aborted warm records no usage");
 });
 
 void test("a replay whose outgoing headers enable Responses Lite aborts before the provider dispatches it", async (t) => {
@@ -405,12 +395,7 @@ void test("a replay whose outgoing headers enable Responses Lite aborts before t
 	assert.equal(headerRequests, 2);
 	assert.equal(h.calls.length, 1, "the warm never reaches the provider with the overridden header policy");
 	assert.deepEqual(h.warmer.status, { state: "inactive", reason: "replay-failed" });
-	assert.equal(
-		h.manager.getBranch().filter((entry) => entry.type === "custom" && entry.customType === "subagent_cache_warm_usage")
-			.length,
-		1,
-		"the failed warm is still accounted",
-	);
+	assert.deepEqual(h.recordedWarms(), { native: 0, delegated: 0, undrawn: 1 }, "the failed warm is still accounted");
 });
 
 void test("the planner is priced on the full captured prompt, including cache-written tokens", async (t) => {

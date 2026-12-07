@@ -1,4 +1,5 @@
 import type { Readable, Writable } from "node:stream";
+import type { ModelUsage } from "./session/run-usage.ts";
 import type { StoredSubagentLaunchMetadata } from "./session/session-files.ts";
 import type { Claim, WorktreeRecord } from "./worktree/record.ts";
 import type { HerdrPlacementPolicy } from "./mux/herdr-placement-policy.ts";
@@ -160,6 +161,7 @@ export interface RunningSubagent {
 	startTime: number;
 	sessionFile: string;
 	launchEntryCount?: number;
+	runUsage?: { key: string; records: ModelUsage[] };
 	messageCount?: number;
 	toolUses?: number;
 	totalTokens?: number;

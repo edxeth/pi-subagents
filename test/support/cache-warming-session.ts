@@ -16,6 +16,7 @@ import {
 	type CacheWarmingDecisionEvent,
 	createAgentSession,
 	DefaultResourceLoader,
+	type ExtensionAPI,
 	type ExtensionFactory,
 	ExtensionRunner,
 	ModelRuntime,
@@ -173,6 +174,7 @@ export async function cacheWarmingSession(
 	};
 
 	const lifetime = new AbortController();
+	const delegatedUsage: Array<Parameters<ExtensionAPI["appendUsage"]>[0]> = [];
 	let binding: ReturnType<typeof registerDelegatedCacheWarming>;
 	let terminalInput: TerminalInputHandler | undefined;
 	let job: AdoptedJob | undefined;
@@ -196,10 +198,19 @@ export async function cacheWarmingSession(
 		extensionFactories: [
 			...(options.extension ? [options.extension] : []),
 			(pi) => {
-				if (options.childIdentity) subagentsExtension(pi);
+				const delegatedPi: ExtensionAPI = Object.create(pi, {
+					appendUsage: {
+						value: (record: Parameters<ExtensionAPI["appendUsage"]>[0]) => {
+							delegatedUsage.push(record);
+							pi.appendUsage(record);
+						},
+					},
+				});
+
+				if (options.childIdentity) subagentsExtension(delegatedPi);
 				else
 					binding = registerDelegatedCacheWarming(
-						pi,
+						delegatedPi,
 						lifetime.signal,
 						() => state.legacyStop,
 						options.piWarmsWaits ? () => ({ ...pi.getSettings(), cacheWarming: "streaming" }) : undefined,
@@ -423,6 +434,18 @@ export async function cacheWarmingSession(
 		},
 		calls,
 		state,
+		recordedWarms() {
+			const branch = manager.getBranch();
+			const warmed = branch.filter((entry) => entry.type === "usage" && entry.kind === "cache_warm").length;
+			const delegated = delegatedUsage.filter((record) => record.kind === "cache_warm").length;
+
+			const undrawn =
+				delegatedUsage.length -
+				delegated +
+				branch.filter((entry) => entry.type === "custom" && entry.customType === "subagent_cache_warm_usage").length;
+
+			return { native: warmed - delegated, delegated, undrawn };
+		},
 		get customMessageId() {
 			assert.ok(customMessageId, "this session has no custom message");
 

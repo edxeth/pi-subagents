@@ -6,6 +6,7 @@ import { consumeSubagentExitSignal } from "../mux.ts";
 import { getInteractiveProcessFile, getSpawnedMarkerFile } from "../session/interactive-process.ts";
 import { findLastSubagentOutputWithSource, getNewEntries, type SubagentOutput } from "../session/session.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";
+import { captureChildRunUsage } from "./child-run-usage.ts";
 import { discardDeclaredWait } from "./child-progress-observer.ts";
 import { resolveFinalContextUsage } from "./final-context-usage.ts";
 import { createInteractiveDeadlineClock, type CloseInteractiveSurface } from "./interactive-deadline-clock.ts";
@@ -214,6 +215,8 @@ export async function watchSubagentWithRuntime(
 			if (restart.kind === "result") return restart.result;
 		}
 	} finally {
+		captureChildRunUsage(running);
+
 		// WARNING: a detached child still runs and still writes its session file and inbox.
 		if (!detached) runtime.cleanupNoSessionSessionFile(running);
 	}

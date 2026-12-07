@@ -12,6 +12,24 @@ function report(content: string) {
 	return { customType: "subagent_result", content, display: true };
 }
 
+function usage(note: string) {
+	const tokens = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2 };
+	const cost = { input: 0.01, output: 0.02, cacheRead: 0, cacheWrite: 0, total: 0.03 };
+
+	return { kind: "subagent", provider: "anthropic", model: "m1", usage: { ...tokens, cost }, note };
+}
+
+function usageRecordingParent() {
+	const notes: Array<string | undefined> = [];
+	const parent = recordingParent();
+
+	return {
+		...parent,
+		notes,
+		pi: { ...parent.pi, appendUsage: (record: { note?: string }) => notes.push(record.note) },
+	};
+}
+
 void describe("parent delivery across a reload", () => {
 	afterEach(() => {
 		resetParentDeliveryForTest();
@@ -88,6 +106,39 @@ void describe("parent delivery across a reload", () => {
 		assert.deepEqual(
 			launching.sent.map(({ content }) => content),
 			["held", "after"],
+		);
+	});
+
+	void it("holds usage records during a reload and hands them to the runtime that starts next", () => {
+		const launching = usageRecordingParent();
+		const sink = parentMessageSink(launching.pi);
+
+		sink.appendUsage(usage("before"));
+		suspendParentDelivery(launching.pi);
+		sink.appendUsage(usage("held"));
+		assert.deepEqual(launching.notes, ["before"], "nothing reaches the runtime that is being replaced");
+
+		const reloaded = usageRecordingParent();
+
+		resumeParentDelivery(reloaded.pi);
+		sink.appendUsage(usage("later"));
+		assert.deepEqual(reloaded.notes, ["held", "later"]);
+		assert.deepEqual(launching.notes, ["before"]);
+	});
+
+	void it("records no usage on a runtime without appendUsage (Pi before 1.8.0) and still delivers its reports", () => {
+		const launching = recordingParent();
+		const sink = parentMessageSink(launching.pi);
+
+		suspendParentDelivery(launching.pi);
+		sink.appendUsage(usage("held"));
+		sink.sendMessage(report("done"));
+		resumeParentDelivery(launching.pi);
+		sink.appendUsage(usage("after"));
+
+		assert.deepEqual(
+			launching.sent.map(({ content }) => content),
+			["done"],
 		);
 	});
 
