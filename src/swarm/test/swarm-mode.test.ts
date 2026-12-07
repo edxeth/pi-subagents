@@ -150,6 +150,16 @@ void describe("/swarm", () => {
 		assert.deepEqual(stateEntries(h).at(-1), onState(h, boardFile));
 	});
 
+	void it("cuts a long first line of the task to a short board title", async (t) => {
+		const h = await swarmSession(t);
+		const longTask = `Implement ${"every module of the repository ".repeat(8)}now`;
+
+		await startSwarm(h, longTask);
+
+		const title = readFileSync(boardPathOf(h), "utf8").split("\n")[1] ?? "";
+		assert.equal(title, `Task: ${longTask.slice(0, 99)}…`);
+	});
+
 	void it("adds a task to the active swarm with one line in front and no second copy of the instructions", async (t) => {
 		const h = await swarmSession(t);
 		await startSwarm(h);
