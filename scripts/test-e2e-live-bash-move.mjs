@@ -77,7 +77,7 @@ function parentPrompt(marker, code) {
 		"",
 		`1. Call the subagent tool exactly once: agent "${AGENT}", name "${CHILD_NAME}", title "Long build runner", and the task below between the task tags, copied verbatim.`,
 		`2. When a message from ${CHILD_NAME} says its long command has started, call subagent_message once at once with to "${CHILD_NAME}", kind "background" and message "${moveNote(code)}". Send nothing else to it.`,
-		"3. Do not do the subagent's work yourself and call no other tools. When its final report is in, reply with one line: PARENT DONE, then the code word from its report.",
+		"3. Do not do the subagent's work yourself and call no other tools. When its final report is in, reply with one line: PARENT DONE.",
 		"",
 		`<task>\n${childTask()}\n</task>`,
 	].join("\n");
@@ -239,10 +239,14 @@ async function run(ctx) {
 			afterMove !== undefined &&
 			child.entries.indexOf(exits[0]) > child.entries.indexOf(afterMove),
 	);
+	const results = customEntries(parent.entries, "subagent_result");
+
 	checks.check(
-		"the parent's final answer names the code word",
-		lastAssistantText(parent.entries).includes(code),
-		lastAssistantText(parent.entries).slice(0, 200),
+		"the parent got the child's completed result after the job ended, and then finished",
+		results.length === 1 &&
+			results[0].details?.status === "completed" &&
+			lastAssistantText(parent.entries).includes("PARENT DONE"),
+		`${JSON.stringify(results.map((entry) => entry.details?.status))} ${lastAssistantText(parent.entries).slice(0, 200)}`,
 	);
 	checks.record("parent tool calls", toolCallNames(parent.entries));
 
