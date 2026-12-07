@@ -1,9 +1,9 @@
-import { join } from "node:path";
 import { describe, it } from "node:test";
 import * as fc from "fast-check";
 import type { Usage } from "@earendil-works/pi-ai";
-import { readRunUsage } from "../run-usage.ts";
-import { assert, createTestDir, writeFileSync } from "../../../test/support/index.ts";
+import { billedUsage, sumPiCountedUsage } from "../run-usage.ts";
+import type { JsonValue } from "../session-json.ts";
+import { assert } from "../../../test/support/index.ts";
 
 const piUsageTotals: {
 	getUsageCostBreakdown(entries: readonly object[]): Array<{ key: string; cost: number; tokens: number }>;
@@ -13,7 +13,7 @@ const piUsageTotals: {
 const counter = fc.integer({ min: 0, max: 50_000 });
 const price = fc.double({ min: 0, max: 5, noNaN: true, noDefaultInfinity: true });
 
-const usage: fc.Arbitrary<Usage> = fc
+const spentUsage: fc.Arbitrary<Usage> = fc
 	.record(
 		{
 			input: counter,
@@ -39,6 +39,20 @@ const usage: fc.Arbitrary<Usage> = fc
 		{ requiredKeys: ["input", "output", "cacheRead", "cacheWrite", "totalTokens", "cost"] },
 	)
 	.map((value) => value satisfies Usage);
+
+const freeUsage = fc.boolean().map(
+	(totalFromProvider) =>
+		({
+			input: 0,
+			output: 0,
+			cacheRead: 0,
+			cacheWrite: 0,
+			totalTokens: 0,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, totalFromProvider },
+		}) satisfies Usage,
+);
+
+const usage = fc.oneof(spentUsage, freeUsage);
 
 const provider = fc.constantFrom("anthropic", "openai");
 const model = fc.constantFrom("m1", "m2");
@@ -91,25 +105,16 @@ function sourceUsage(value: StoredEntry) {
 	return value.type === "message" ? value.message?.usage : value.usage;
 }
 
-function writeSession(entries: readonly object[], before: readonly object[] = []) {
-	const sessionFile = join(createTestDir(), "child.jsonl");
-	const lines = [{ type: "session", id: "header" }, ...before, ...entries].map((line) => JSON.stringify(line));
-	writeFileSync(sessionFile, `${lines.join("\n")}\n`);
-
-	return { sessionFile, fromLine: 1 + before.length };
-}
-
 void describe("a child run's usage, summed per provider and model", () => {
-	void it("gives Pi's per-model breakdown and totals of the run, field by field, whatever came before the run", () => {
+	void it("gives Pi's per-model breakdown and totals of the run, field by field, also when summed in parts", () => {
 		fc.assert(
-			fc.property(fc.array(entry, { maxLength: 25 }), fc.array(entry, { maxLength: 6 }), (generated, earlier) => {
+			fc.property(fc.array(entry, { maxLength: 25 }), fc.nat(), (generated, cut) => {
 				const run: StoredEntry[] = JSON.parse(JSON.stringify(generated));
-				const { sessionFile, fromLine } = writeSession(run, earlier);
-				const read = readRunUsage(sessionFile, fromLine);
+				const stored: JsonValue[] = JSON.parse(JSON.stringify(generated));
+				const at = run.length === 0 ? 0 : cut % (run.length + 1);
+				const records = billedUsage(sumPiCountedUsage(stored.slice(at), sumPiCountedUsage(stored.slice(0, at))));
 
-				assert.ok(read);
-
-				const recorded = read.records.map((record) => ({ type: "usage", kind: "subagent", ...record }));
+				const recorded = records.map((record) => ({ type: "usage", kind: "subagent", ...record }));
 				assert.deepEqual(piUsageTotals.getUsageCostBreakdown(recorded), piUsageTotals.getUsageCostBreakdown(run));
 
 				const expected = new Map<string, Usage>();
@@ -128,44 +133,10 @@ void describe("a child run's usage, summed per provider and model", () => {
 				);
 
 				assert.deepEqual(
-					read.records.map((record) => [`${record.provider}/${record.model}`, record.usage]),
+					records.map((record) => [`${record.provider}/${record.model}`, record.usage]),
 					kept,
 				);
-				assert.equal(read.toLine, fromLine + run.length);
 			}),
 		);
-	});
-
-	void it("skips a torn or malformed line as Pi's session loader does", () => {
-		const sessionFile = join(createTestDir(), "child.jsonl");
-
-		const assistant = {
-			type: "message",
-			message: {
-				role: "assistant",
-				provider: "anthropic",
-				model: "m1",
-				content: [],
-				usage: {
-					input: 1,
-					output: 2,
-					cacheRead: 3,
-					cacheWrite: 4,
-					totalTokens: 10,
-					cost: { input: 0.1, output: 0.2, cacheRead: 0.3, cacheWrite: 0.4, total: 1 },
-				},
-			},
-		};
-
-		writeFileSync(sessionFile, `${JSON.stringify({ type: "session" })}\n{"type":"mess\n${JSON.stringify(assistant)}\n`);
-
-		assert.deepEqual(readRunUsage(sessionFile, 1), {
-			toLine: 3,
-			records: [{ provider: "anthropic", model: "m1", usage: assistant.message.usage }],
-		});
-	});
-
-	void it("reads nothing for a run whose session file is gone", () => {
-		assert.equal(readRunUsage(join(createTestDir(), "missing.jsonl"), 0), undefined);
 	});
 });

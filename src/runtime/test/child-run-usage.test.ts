@@ -1,11 +1,13 @@
 import { ChildProcess } from "node:child_process";
-import { appendFileSync, existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { PollResult } from "../../mux/poll.ts";
 import { watchBackgroundSubagentWithRuntime } from "../background-watch.ts";
 import { watchSubagentWithRuntime } from "../interactive-watch.ts";
 import { routeSubagentOutcome } from "../result-router.ts";
 import { terminateBackgroundChildProcess } from "../shutdown.ts";
+import { writeSubagentExitSidecar } from "../../session/exit-sidecar.ts";
+import { runUsagePath } from "../../session/run-usage.ts";
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import {
 	afterEach,
@@ -33,18 +35,19 @@ function usage(input: number, total: number) {
 	};
 }
 
-function assistant(model: string, input: number, total: number) {
-	return {
-		type: "message",
-		message: { role: "assistant", provider: "anthropic", model, content: [], usage: usage(input, total) },
-	};
+function record(model: string, input: number, total: number) {
+	return { provider: "anthropic", model, usage: usage(input, total) };
 }
 
-function childSession(entries: object[]) {
+function childSession() {
 	const dir = createTestDir();
 	dirs.push(dir);
 
-	return createSessionFile(dir, [{ type: "session", id: "child", version: 3 }, ...entries]);
+	return createSessionFile(dir, [{ type: "session", id: "child", version: 3 }]);
+}
+
+function childReports(sessionFile: string, runId: string, records: object[]) {
+	writeFileSync(runUsagePath(sessionFile), JSON.stringify({ runId, records }));
 }
 
 function recordingParent() {
@@ -55,8 +58,8 @@ function recordingParent() {
 		sendMessage: (message: { content: unknown }) => {
 			sent.push(String(message.content));
 		},
-		appendUsage: (record: UsageRecord) => {
-			recorded.push(record);
+		appendUsage: (entry: UsageRecord) => {
+			recorded.push(entry);
 		},
 	};
 
@@ -106,6 +109,10 @@ async function watchExitedBackgroundChild(running: RunningSubagent) {
 	return watching;
 }
 
+function inputs(recorded: UsageRecord[]) {
+	return recorded.map(({ model, usage: { input } }) => [model, input]);
+}
+
 void describe("a child run's model usage in its parent's totals", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
@@ -113,26 +120,26 @@ void describe("a child run's model usage in its parent's totals", () => {
 		for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 	});
 
-	void it("records a background run as subagent usage per model, named after the child, also for a deleted no-session file", async () => {
-		const sessionFile = childSession([assistant("m1", 10, 0.5), assistant("m2", 5, 0.25), assistant("m1", 1, 0.125)]);
+	void it("records a background run's report as subagent usage per model, named after the child, and takes the report", async () => {
+		const sessionFile = childSession();
+		childReports(sessionFile, "run-background", [record("m1", 11, 0.625), record("m2", 5, 0.25)]);
 		const running = makeRunning(sessionFile, { noSession: true });
 		const parent = recordingParent();
 
 		const result = await watchExitedBackgroundChild(running);
-		assert.equal(existsSync(sessionFile), false, "the no-session file is gone before the result is routed");
+		assert.equal(existsSync(runUsagePath(sessionFile)), false, "the report is taken before the result is routed");
 		route(parent.pi, running, result);
 
 		assert.equal(parent.sent.length, 1, "the result itself is still delivered");
-		const piCombinedM1 = { ...usage(11, 0.625), cost: { ...usage(11, 0.625).cost, totalFromProvider: false } };
-
 		assert.deepEqual(parent.recorded, [
-			{ kind: "subagent", provider: "anthropic", model: "m1", usage: piCombinedM1, note: "explorer-1" },
-			{ kind: "subagent", provider: "anthropic", model: "m2", usage: usage(5, 0.25), note: "explorer-1" },
+			{ kind: "subagent", ...record("m1", 11, 0.625), note: "explorer-1" },
+			{ kind: "subagent", ...record("m2", 5, 0.25), note: "explorer-1" },
 		]);
 	});
 
 	void it("records an interactive run when its pane exits", async () => {
-		const sessionFile = childSession([assistant("m1", 7, 0.5)]);
+		const sessionFile = childSession();
+		childReports(sessionFile, "run-interactive", [record("m1", 7, 0.5)]);
 		const running = makeRunning(sessionFile, { mode: "interactive", surface: "pane" });
 		const parent = recordingParent();
 
@@ -148,31 +155,85 @@ void describe("a child run's model usage in its parent's totals", () => {
 
 		route(parent.pi, running, result);
 
-		assert.deepEqual(
-			parent.recorded.map(({ model, usage: { input } }) => [model, input]),
-			[["m1", 7]],
-		);
+		assert.deepEqual(inputs(parent.recorded), [["m1", 7]]);
 	});
 
-	void it("records a run routed twice only once, and a resumed run with only the entries it added", async () => {
-		const sessionFile = childSession([assistant("m1", 10, 0.5)]);
+	void it("records a run once: routed twice, or its report read again under the same run id", async () => {
+		const sessionFile = childSession();
 		const parent = recordingParent();
-		const first = makeRunning(sessionFile, { launchEntryCount: 1 });
+		childReports(sessionFile, "run-once", [record("m1", 10, 0.5)]);
+		const first = makeRunning(sessionFile);
 
 		const firstResult = await watchExitedBackgroundChild(first);
 		route(parent.pi, first, firstResult);
 		route(parent.pi, first, firstResult);
 
-		const sameRun = makeRunning(sessionFile, { launchEntryCount: 1 });
-		route(parent.pi, sameRun, await watchExitedBackgroundChild(sameRun));
+		childReports(sessionFile, "run-once", [record("m1", 10, 0.5)]);
+		const again = makeRunning(sessionFile);
+		route(parent.pi, again, await watchExitedBackgroundChild(again));
 
-		appendFileSync(sessionFile, `\n${JSON.stringify(assistant("m1", 3, 0.25))}\n`);
-		const resumed = makeRunning(sessionFile, { launchEntryCount: 2 });
+		childReports(sessionFile, "run-resumed", [record("m1", 3, 0.25)]);
+		const resumed = makeRunning(sessionFile);
 		route(parent.pi, resumed, await watchExitedBackgroundChild(resumed));
 
-		assert.deepEqual(
-			parent.recorded.map(({ usage: { input } }) => input),
-			[10, 3],
+		assert.deepEqual(inputs(parent.recorded), [
+			["m1", 10],
+			["m1", 3],
+		]);
+	});
+
+	void it("sums a timed-out run and its wrap-up continuation into one record per model", async () => {
+		const sessionFile = childSession();
+		const firstChild = new ChildProcess();
+		const wrapUpChild = new ChildProcess();
+		const parent = recordingParent();
+		let firstReportTaken: boolean | undefined;
+
+		const running = makeRunning(sessionFile, {
+			childProcess: firstChild,
+			timeoutBudget: { timeoutSeconds: 2 },
+			timeoutWarnThreshold: 50,
+		});
+
+		const result = await watchBackgroundSubagentWithRuntime(
+			running,
+			{
+				cleanupNoSessionSessionFile() {},
+				terminateBackgroundChildProcess(_current, signal) {
+					if (signal !== "SIGTERM") return;
+					childReports(sessionFile, "run-interrupted", [record("m1", 10, 0.5), record("m2", 4, 0.25)]);
+					writeSubagentExitSidecar(sessionFile, { type: "done" });
+					firstChild.emit("exit", 0);
+				},
+				async restartForTimeoutWrapUp(current) {
+					firstReportTaken = !existsSync(runUsagePath(sessionFile));
+					current.childProcess = wrapUpChild;
+					childReports(sessionFile, "run-wrap-up", [record("m1", 3, 0.25)]);
+					writeSubagentExitSidecar(sessionFile, { type: "done" });
+					setTimeout(() => wrapUpChild.emit("exit", 0), 50);
+				},
+			},
+			new AbortController().signal,
 		);
+
+		route(parent.pi, running, result);
+
+		assert.equal(firstReportTaken, true, "the parent takes the first report before the wrap-up process starts");
+		assert.deepEqual(inputs(parent.recorded), [
+			["m1", 13],
+			["m2", 4],
+		]);
+	});
+
+	void it("records nothing for a malformed report and still delivers the result", async () => {
+		const sessionFile = childSession();
+		writeFileSync(runUsagePath(sessionFile), '{"runId":');
+		const running = makeRunning(sessionFile);
+		const parent = recordingParent();
+
+		route(parent.pi, running, await watchExitedBackgroundChild(running));
+
+		assert.equal(parent.sent.length, 1);
+		assert.deepEqual(parent.recorded, []);
 	});
 });

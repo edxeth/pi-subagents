@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import * as fc from "fast-check";
 import { stripVTControlCharacters } from "node:util";
-import { type ExtensionAPI, SessionManager, Theme } from "@earendil-works/pi-coding-agent";
-import type { Component } from "@earendil-works/pi-tui";
+import { type ExtensionAPI, InteractiveMode, SessionManager, Theme } from "@earendil-works/pi-coding-agent";
+import { type Component, Spacer } from "@earendil-works/pi-tui";
 import { resolveSessionArtifactPath } from "../../src/artifact-storage.ts";
 import { loadNativeCacheSupport } from "../../src/runtime/cache-warming-runtime.ts";
 import { createCacheWarmUsageRecorder, registerCacheWarmUsageRenderer } from "../../src/runtime/cache-warming-usage.ts";
@@ -245,6 +245,58 @@ void test("each billed warm is one Pi usage entry: a successful one as cache_war
 		],
 		"a failed refresh and one without token usage keep today's entry and notice, as Pi counts neither",
 	);
+});
+
+type UsageEntry = ReturnType<SessionManager["appendUsage"]>;
+
+interface PiChatState {
+	settingsManager: { getNotices(): { cacheWarming: boolean } };
+	chatContainer: { children: Component[]; addChild(child: Component): void };
+}
+
+void test("Pi draws one line for back-to-back delegated and plain Pi warms, and its own line for a Pi warm an extension forced", () => {
+	const pi = new UsageSettingsApi(() => true);
+	const recorder = createCacheWarmUsageRecorder(pi, extensionContext({ cwd: tmpdir() }));
+	recorder.record(usage);
+	recorder.close();
+	const [delegatedRecord] = pi.appendedUsage;
+	assert.ok(delegatedRecord);
+	const session = SessionManager.inMemory();
+
+	const delegated = () =>
+		session.appendUsage(
+			delegatedRecord.kind,
+			delegatedRecord.provider,
+			delegatedRecord.model,
+			delegatedRecord.usage,
+			delegatedRecord.note,
+		);
+
+	const piWarm = (note?: string) => session.appendUsage("cache_warm", usage.provider, usage.model, usage.usage, note);
+
+	// oxlint-disable-next-line anti-slop/no-reflect-get -- Pi's notice merge is a private method of its chat; the test runs Pi's own code, not a copy.
+	const addCacheWarmingUsage: (this: PiChatState, entry: UsageEntry) => void = Reflect.get(
+		InteractiveMode.prototype,
+		"addCacheWarmingUsage",
+	);
+
+	function noticeLines(entries: UsageEntry[]) {
+		const children: Component[] = [];
+		const chat = { children, addChild: (child: Component) => children.push(child) };
+
+		const mode: PiChatState = {
+			settingsManager: { getNotices: () => ({ cacheWarming: true }) },
+			chatContainer: chat,
+		};
+
+		for (const entry of entries) addCacheWarmingUsage.call(mode, entry);
+
+		return children.filter((child) => !(child instanceof Spacer)).length;
+	}
+
+	assert.equal(noticeLines([piWarm(), delegated(), delegated()]), 1);
+	assert.equal(noticeLines([delegated(), piWarm()]), 1);
+	assert.equal(noticeLines([piWarm("extension override"), delegated()]), 2);
 });
 
 void test("on Pi before 1.8.0, without appendUsage, every warm stays a custom entry outside the totals", () => {

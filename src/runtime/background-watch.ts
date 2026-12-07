@@ -15,7 +15,7 @@ import {
 	buildBackgroundWrapUpStartupFailure,
 } from "./background-exit-summary.ts";
 import { isRefusedSignalError, terminateBackgroundGeneration } from "./background-shutdown.ts";
-import { captureChildRunUsage } from "./child-run-usage.ts";
+import { collectChildRunUsage } from "./child-run-usage.ts";
 import {
 	discardDeclaredWait,
 	observeAnswerWait,
@@ -149,6 +149,9 @@ async function watchBackgroundSubagentUntilFinal(
 
 			if (outcome.kind === "result") return outcome.result;
 
+			// WARNING: before the wrap-up starts: its process removes a report its parent has not taken.
+			collectChildRunUsage(running);
+
 			if (signal.aborted) return buildBackgroundCancellationResult(running);
 
 			generationEntryCount = existsSync(running.sessionFile) ? getEntryCount(running.sessionFile) : 0;
@@ -161,7 +164,7 @@ async function watchBackgroundSubagentUntilFinal(
 			running.timeoutWrapUpMode = true;
 		}
 	} finally {
-		captureChildRunUsage(running);
+		collectChildRunUsage(running);
 		runtime.cleanupNoSessionSessionFile(running);
 	}
 }

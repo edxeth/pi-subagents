@@ -161,7 +161,7 @@ export interface RunningSubagent {
 	startTime: number;
 	sessionFile: string;
 	launchEntryCount?: number;
-	runUsage?: { key: string; records: ModelUsage[] };
+	runUsage?: ModelUsage[];
 	messageCount?: number;
 	toolUses?: number;
 	totalTokens?: number;

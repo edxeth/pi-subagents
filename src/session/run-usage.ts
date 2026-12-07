@@ -1,10 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
 import type { Usage } from "@earendil-works/pi-ai";
 import {
 	isJsonObject,
 	type JsonObject,
 	type JsonValue,
-	parseJson,
 	readJsonBoolean,
 	readJsonNumber,
 	readJsonString,
@@ -116,27 +114,14 @@ function hasUsage({ usage }: ModelUsage) {
 	return usage.cost.total > 0 || usage.input + usage.output + usage.cacheRead + usage.cacheWrite > 0;
 }
 
-function parseLine(line: string) {
-	try {
-		return parseJson(line) satisfies JsonValue;
-	} catch (error) {
-		if (error instanceof SyntaxError) return undefined;
-		throw error;
-	}
+export function runUsagePath(sessionFile: string) {
+	return `${sessionFile}.run-usage`;
 }
 
-export function readRunUsage(sessionFile: string, fromLine: number) {
-	if (!existsSync(sessionFile)) return undefined;
+export function sumPiCountedUsage(entries: readonly JsonValue[], earlier: readonly ModelUsage[] = []) {
+	const sums = new Map(earlier.map((sum) => [`${sum.provider}/${sum.model}`, sum]));
 
-	const lines = readFileSync(sessionFile, "utf8")
-		.split("\n")
-		.filter((line) => line.trim());
-
-	const sums = new Map<string, ModelUsage>();
-
-	// WARNING: Pi's session loader skips a malformed line, and launch entry counts count it; skip it here too.
-	for (const line of lines.slice(fromLine)) {
-		const entry = parseLine(line);
+	for (const entry of entries) {
 		const source = isJsonObject(entry) ? piCountedUsageOf(entry) : undefined;
 
 		if (!source) continue;
@@ -145,5 +130,10 @@ export function readRunUsage(sessionFile: string, fromLine: number) {
 		sums.set(key, sum ? { ...sum, usage: addUsage(sum.usage, source.usage) } : source);
 	}
 
-	return { toLine: lines.length, records: [...sums.values()].filter(hasUsage) };
+	return [...sums.values()];
+}
+
+// WARNING: filter only the final sums: a dropped zero sum would change the totalFromProvider of a later one.
+export function billedUsage(sums: readonly ModelUsage[]) {
+	return sums.filter(hasUsage);
 }
