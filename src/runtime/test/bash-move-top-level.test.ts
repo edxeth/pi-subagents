@@ -41,6 +41,7 @@ void describe("a top-level bash call moved to the background (ADR 0011)", () => 
 			false,
 			"no structured value: no exit status exists yet",
 		);
+		assert.equal(h.structuredResult("call-1"), undefined, "the call's own result carries no structured value");
 		const lines = result.text.split("\n");
 
 		assert.match(lines[0] ?? "", /^bash: your parent \(root\) moved this command to the background after \d+s\.$/);

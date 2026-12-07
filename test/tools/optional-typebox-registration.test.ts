@@ -126,6 +126,10 @@ if (mode === "exit-sidecar-supersede") {
 		numberRejected: values.map((value) => readJsonNumber(value) === undefined),
 		positiveRejected: values.map((value) => readPositiveJsonNumber(value) === undefined),
 	}));
+} else if (mode === "child-job-lifecycle") {
+	const { installChildJobLifecycle } = await import(new URL("child-job-lifecycle.ts", srcUrl));
+	const sessionBash = installChildJobLifecycle({ ...pi, getAllTools: () => [], getActiveTools: () => [] });
+	process.stdout.write(JSON.stringify({ lifecycle: "installed", owned: sessionBash.owned() }));
 } else if (mode === "loader-failure") {
 	const { loadOptionalTypebox } = await import(new URL("optional-dependency.ts", srcUrl));
 	try {
@@ -162,6 +166,7 @@ interface ProbeOptions {
 		| "exit-sidecar-supersede"
 		| "value-entry-missing"
 		| "loader-failure"
+		| "child-job-lifecycle"
 		| "finite-json";
 }
 
@@ -197,6 +202,12 @@ void describe("absent-typebox tool registration", () => {
 		const done = tools.find((tool) => tool.name === "subagent_done");
 		assert.ok(done, "subagent_done must register without typebox");
 		assert.deepEqual(done.parameters, SUBAGENT_DONE_PLAIN_PARAMS);
+	});
+
+	void it("installs the job lifecycle of a child without exec_command (ADR 0011)", async () => {
+		const { stdout } = await runRegistrationProbe({ preload: BLOCK_TYPEBOX_PRELOAD, mode: "child-job-lifecycle" });
+
+		assert.deepEqual(JSON.parse(stdout), { lifecycle: "installed", owned: false });
 	});
 
 	void it("registers the child tools when Bun throws a non-Error missing-package failure", async () => {

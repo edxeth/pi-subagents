@@ -122,6 +122,7 @@ export async function movableBashSession(t: TestContext, script: ModelScript, op
 
 	const requests: TranscriptContext[] = [];
 	const updates = new Map<string, string>();
+	const ends = new Map<string, unknown>();
 
 	const loader = new DefaultResourceLoader({
 		cwd: dir,
@@ -138,6 +139,9 @@ export async function movableBashSession(t: TestContext, script: ModelScript, op
 			createCodemodeExtension({ models: false }),
 			...(options.extra ?? []),
 			(pi) => {
+				pi.on("tool_execution_end", (event) => {
+					ends.set(event.toolCallId, event.result);
+				});
 				pi.on("tool_execution_update", (event) => {
 					const text = event.partialResult.content
 						.flatMap((part: { type: string; text?: string }) => (part.type === "text" ? [part.text ?? ""] : []))
@@ -208,6 +212,11 @@ export async function movableBashSession(t: TestContext, script: ModelScript, op
 		requests,
 		stop,
 		release: (name: string) => writeFileSync(join(dir, name), ""),
+		structuredResult(callId: string) {
+			const result = ends.get(callId);
+
+			return result instanceof Object && "structuredContent" in result ? result.structuredContent : undefined;
+		},
 		async running(count = 1) {
 			let calls: ForegroundBashCall[] = [];
 
