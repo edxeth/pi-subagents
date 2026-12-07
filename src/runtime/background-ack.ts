@@ -1,5 +1,4 @@
-import { takeMoveReceipt } from "../session/inbox.ts";
-import { type JsonObject, readJsonNumber, readJsonString } from "../session/session-json.ts";
+import { type MoveReceipt, takeMoveReceipt } from "../session/inbox.ts";
 import { inlinePlain } from "../tools/jobs/jobs-plain-text.ts";
 import { commandPreview } from "./command-preview.ts";
 import { UNREADABLE_LETTER } from "./incoming-letter.ts";
@@ -49,7 +48,10 @@ function delay(ms: number, signal: AbortSignal | undefined) {
 	});
 }
 
-type MoveRead = { kind: "receipt"; receipt: JsonObject } | { kind: "none" } | { kind: "unreadable"; reason: string };
+type MoveRead =
+	| { kind: "receipt"; receipt: Exclude<MoveReceipt, { kind: "unreadable" }> }
+	| { kind: "none"; aborted: boolean }
+	| { kind: "unreadable"; reason: string };
 
 // WARNING: the letter went out before this wait: a receipt that cannot be read leaves the move unknown, never refused (review F5).
 async function awaitMoveReceipt(inbox: string, letterId: string, wait: MoveAckWait) {
@@ -64,36 +66,25 @@ async function awaitMoveReceipt(inbox: string, letterId: string, wait: MoveAckWa
 			return { kind: "unreadable", reason: error instanceof Error ? error.message : String(error) } satisfies MoveRead;
 		}
 
+		if (receipt?.kind === "unreadable") return { kind: "unreadable", reason: receipt.reason } satisfies MoveRead;
+
 		if (receipt) return { kind: "receipt", receipt } satisfies MoveRead;
 
-		if (Date.now() >= deadline || wait.signal?.aborted) return { kind: "none" } satisfies MoveRead;
+		if (wait.signal?.aborted) return { kind: "none", aborted: true } satisfies MoveRead;
+
+		if (Date.now() >= deadline) return { kind: "none", aborted: false } satisfies MoveRead;
 		// oxlint-disable-next-line no-await-in-loop -- Polling: each read follows the previous delay.
 		await delay(wait.pollMs ?? ACK_POLL_MS, wait.signal);
 	}
 }
 
-function stringList(value: JsonObject[string]) {
-	const names: string[] = [];
-
-	if (!Array.isArray(value)) return names;
-
-	for (const item of value) {
-		const name = readJsonString(item);
-
-		if (name !== undefined) names.push(inlinePlain(name));
-	}
-
-	return names;
-}
-
-function movedText(label: string, receipt: JsonObject, letterId: string) {
-	const jobId = inlinePlain(readJsonString(receipt.jobId) ?? "?");
-	const command = commandPreview(readJsonString(receipt.command) ?? "", COMMAND_CHARS);
-	const ranMs = readJsonNumber(receipt.ranMs) ?? 0;
-	const others = stringList(receipt.otherCalls);
+function movedText(label: string, receipt: Extract<MoveReceipt, { kind: "moved" }>, letterId: string) {
+	const jobId = inlinePlain(receipt.jobId);
+	const command = commandPreview(receipt.command, COMMAND_CHARS);
+	const others = receipt.otherCalls.map(inlinePlain);
 
 	const open = [
-		receipt.nested === true
+		receipt.nested
 			? "inside the script that made it, the call failed with an error; the script goes on only where it catches that error"
 			: "",
 		others.length > 0 ? `other calls of its batch still keep its turn open: ${others.join(", ")}` : "",
@@ -101,13 +92,12 @@ function movedText(label: string, receipt: JsonObject, letterId: string) {
 
 	const rest = open.length > 0 ? `; ${open.join("; ")}` : "";
 
-	const stop =
-		receipt.stoppable === true
-			? ""
-			: ` ${label} has no exec_command, so the job cannot be stopped: it ends by itself, at its own timeout, or with ${label}.`;
+	const stop = receipt.stoppable
+		? ""
+		: ` ${label} has no exec_command, so the job cannot be stopped: it ends by itself, at its own timeout, or with ${label}.`;
 
 	return (
-		`Moved ${label}'s bash call to the background: job ${jobId} (${command}, ran ${formatRan(ranMs)}). ` +
+		`Moved ${label}'s bash call to the background: job ${jobId} (${command}, ran ${formatRan(receipt.ranMs)}). ` +
 		`The call returned${rest}. Its exit message goes to ${label}, not to you.${stop} Message id: ${letterId}.`
 	);
 }
@@ -173,9 +163,11 @@ export async function backgroundResult(
 
 	if (read.kind !== "receipt") {
 		const why =
-			read.kind === "none"
-				? "Within 10 s its runtime reported no move."
-				: `Its move receipt could not be read: ${inlinePlain(read.reason)}.`;
+			read.kind === "unreadable"
+				? `Its move receipt could not be read: ${inlinePlain(read.reason)}.`
+				: read.aborted
+					? "The wait was stopped before its runtime reported a move."
+					: "Within 10 s its runtime reported no move.";
 
 		return {
 			text: `Move asked of ${recipient.label}: not confirmed. ${why} ${delivered} Check it with subagent_status before you act again. Message id: ${receipt.messageId}.`,
@@ -185,14 +177,14 @@ export async function backgroundResult(
 
 	const moved = read.receipt;
 
-	if (moved.moved === true) {
+	if (moved.kind === "moved") {
 		return {
 			text: movedText(recipient.label, moved, receipt.messageId),
-			state: movedState(inlinePlain(readJsonString(moved.jobId) ?? "?"), delivery),
+			state: movedState(inlinePlain(moved.jobId), delivery),
 		} satisfies BackgroundAck;
 	}
 
-	const reason = inlinePlain(readJsonString(moved.reason) ?? "no reason given");
+	const reason = inlinePlain(moved.reason);
 
 	return {
 		text: `Not moved in ${recipient.label}: ${reason}. ${delivered} Message id: ${receipt.messageId}.`,

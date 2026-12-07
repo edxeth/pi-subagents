@@ -1,9 +1,8 @@
 import { describe, it } from "node:test";
-import { findJob } from "../../src/runtime/background-jobs.ts";
-import { readJsonString } from "../../src/session/session-json.ts";
-import { assert, waitUntil } from "../support/index.ts";
-import { backgroundLetterChild } from "../support/background-letter-child.ts";
-import { bashCall, done, waitingCommand } from "../support/movable-bash-session.ts";
+import { findJob } from "../background-jobs.ts";
+import { assert, waitUntil } from "../../../test/support/index.ts";
+import { backgroundLetterChild } from "../../../test/support/background-letter-child.ts";
+import { bashCall, done, waitingCommand } from "../../../test/support/movable-bash-session.ts";
 
 const WAIT_MS = 10_000;
 
@@ -20,7 +19,9 @@ void describe("an interrupt after a background move (ADR 0011, plan risk 6)", ()
 		await h.running();
 		const move = h.send({ body: "" });
 		const moved = await h.moveReceipt(move.id);
-		const job = findJob(readJsonString(moved.jobId) ?? "");
+
+		assert.ok(moved.kind === "moved", JSON.stringify(moved));
+		const job = findJob(moved.jobId);
 
 		assert.ok(job, JSON.stringify(moved));
 		await waitUntil(() => h.requests.length === 2, "the stall call after the move", WAIT_MS);

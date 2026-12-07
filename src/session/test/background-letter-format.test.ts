@@ -113,8 +113,11 @@ void describe("the move receipt (review F2: written once, never replayed)", () =
 	void it("hands the move receipt to the sender once and removes it", () => {
 		const inbox = newInbox();
 
-		writeMoveReceipt(inbox, "m-0000000a", { moved: true, jobId: "j-1a2b" });
-		assert.deepEqual(takeMoveReceipt(inbox, "m-0000000a"), { moved: true, jobId: "j-1a2b", id: "m-0000000a" });
+		writeMoveReceipt(inbox, "m-0000000a", { moved: false, reason: "that bash call already ended" });
+		assert.deepEqual(takeMoveReceipt(inbox, "m-0000000a"), {
+			kind: "not moved",
+			reason: "that bash call already ended",
+		});
 		assert.equal(takeMoveReceipt(inbox, "m-0000000a"), undefined);
 		assert.deepEqual(readdirSync(join(inbox, "receipts")), []);
 	});

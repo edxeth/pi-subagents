@@ -59,6 +59,7 @@ void describe("the sender's result for kind background (plan section 3, review F
 
 		writeMoveReceipt(recipient.inbox, ID, {
 			moved: true,
+			callId: "call-1",
 			jobId: "j-3f2a",
 			command: "npm   run\nbuild",
 			ranMs: 5000,
@@ -143,7 +144,16 @@ void describe("the sender's result for kind background (plan section 3, review F
 	void it("replaces the provisional moving state with the verdict the move receipt gave, and with not confirmed when none came (review F5)", async () => {
 		const recipient = scout();
 
-		writeMoveReceipt(recipient.inbox, ID, { moved: true, jobId: "j-3f2a", command: "make", ranMs: 1, stoppable: true });
+		writeMoveReceipt(recipient.inbox, ID, {
+			moved: true,
+			callId: "call-1",
+			jobId: "j-3f2a",
+			command: "make",
+			ranMs: 1,
+			nested: false,
+			otherCalls: [],
+			stoppable: true,
+		});
 		assert.equal(
 			(await backgroundResult(recipient, accepted(MOVING), NOTE, SHORT_WAIT)).state,
 			movedState("j-3f2a", NOTE_DELIVERED),
@@ -182,15 +192,48 @@ void describe("the sender's result for kind background (plan section 3, review F
 		assert.equal(result.state, unconfirmedState(NOTE_DELIVERED));
 	});
 
+	void it("reports a receipt without a verdict, or a moved one without its facts, as not confirmed, never as Not moved or with an invented job id (review F5)", async () => {
+		for (const partial of [{}, { moved: true }, { moved: true, jobId: "j-3f2a" }, { moved: false }]) {
+			const recipient = scout();
+
+			writeMoveReceipt(recipient.inbox, ID, partial);
+			// oxlint-disable-next-line no-await-in-loop -- Each case is one receipt.
+			const result = await backgroundResult(recipient, accepted(MOVING), NOTE, SHORT_WAIT);
+
+			assert.match(
+				result.text,
+				/^Move asked of scout: not confirmed\. Its move receipt could not be read: /,
+				JSON.stringify(partial),
+			);
+			assert.doesNotMatch(result.text, /job \?|Not moved/);
+			assert.equal(result.state, unconfirmedState(NOTE_DELIVERED));
+		}
+	});
+
+	void it("does not claim a 10 s wait when an abort ended the wait early (review F5)", async () => {
+		const stopped = new AbortController();
+
+		stopped.abort();
+		const result = await backgroundResult(scout(), accepted(MOVING), NOTE, { ...SHORT_WAIT, signal: stopped.signal });
+
+		assert.match(
+			result.text,
+			/^Move asked of scout: not confirmed\. The wait was stopped before its runtime reported a move\./,
+		);
+		assert.doesNotMatch(result.text, /10 s/);
+	});
+
 	void it("escapes terminal sequences and direction overrides in the child's command, job id, call names and reason (review F4)", async () => {
 		const recipient = scout();
 		const hostile = "\u001b]0;owned\u0007\u001b[31mred\u202eevil\u2066";
 
 		writeMoveReceipt(recipient.inbox, ID, {
 			moved: true,
+			callId: "call-1",
 			jobId: `j-1${hostile}`,
 			command: `make ${hostile}`,
 			ranMs: 1,
+			nested: false,
 			otherCalls: [hostile],
 			stoppable: true,
 		});

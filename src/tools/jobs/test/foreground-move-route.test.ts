@@ -138,7 +138,16 @@ void describe("a move from the /jobs overlay", () => {
 		const member = childInbox();
 
 		const { sent, send } = letters({ verdict: "accepted", text: "ok", state: movingState([]) }, (id) =>
-			writeMoveReceipt(member.inbox, id, { moved: true, jobId: "j-77", command: "npm test" }),
+			writeMoveReceipt(member.inbox, id, {
+				moved: true,
+				callId: "call-1",
+				jobId: "j-77",
+				command: "npm test",
+				ranMs: 5,
+				nested: false,
+				otherCalls: [],
+				stoppable: true,
+			}),
 		);
 
 		const result = await moveForegroundRow(childCall("call-1", member), "the lock hangs", {

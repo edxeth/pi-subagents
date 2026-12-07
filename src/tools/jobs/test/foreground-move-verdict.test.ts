@@ -14,6 +14,10 @@ const QUICK = { timeoutMs: 50, pollMs: 5 };
 
 const LETTER_ID = "m-0000aaaa";
 
+function movedReceipt(jobId: string, stoppable: boolean) {
+	return { moved: true, callId: "call-1", jobId, command: "make", ranMs: 5, nested: false, otherCalls: [], stoppable };
+}
+
 function childRow() {
 	const inbox = join(createTestDir(), "inbox");
 
@@ -101,12 +105,43 @@ void describe("the result line of a move of a direct child's call says only what
 		assert.match(result.text, /^Not confirmed: its move receipt could not be read: Unreadable move receipt: /);
 	});
 
+	void it("says Not confirmed for a receipt without a verdict or a moved one without its facts, never Not moved or a job id it does not hold (review F5)", async () => {
+		for (const partial of [{}, { moved: true }, { moved: true, jobId: "j-9" }, { moved: false }]) {
+			const row = childRow();
+			const letters = moving(() => writeMoveReceipt(inboxOf(row), LETTER_ID, partial));
+			// oxlint-disable-next-line no-await-in-loop -- Each case is one move.
+			const result = await moveForegroundRow(row, "", { letters, readState: READ_STATE, receiptWait: QUICK });
+
+			assert.equal(result.kind, "error");
+			assert.match(result.text, /^Not confirmed: its move receipt could not be read: /, JSON.stringify(partial));
+			assert.equal("jobId" in result, false);
+		}
+	});
+
+	void it("does not claim a 10 s wait when the overlay's signal ended the wait early (review F5)", async () => {
+		const stopped = new AbortController();
+
+		stopped.abort();
+
+		const result = await moveForegroundRow(childRow(), "", {
+			letters: moving(),
+			readState: READ_STATE,
+			receiptWait: QUICK,
+			signal: stopped.signal,
+		});
+
+		assert.deepEqual(result, {
+			kind: "error",
+			text: "Not confirmed: the wait stopped before worker reported a move; look for worker's job before you move it again",
+		});
+	});
+
 	void it("says that nobody can stop the moved job when the child has no exec_command", async () => {
 		const results = [];
 
 		for (const stoppable of [false, true]) {
 			const row = childRow();
-			const letters = moving(() => writeMoveReceipt(inboxOf(row), LETTER_ID, { moved: true, jobId: "j-9", stoppable }));
+			const letters = moving(() => writeMoveReceipt(inboxOf(row), LETTER_ID, movedReceipt("j-9", stoppable)));
 
 			// oxlint-disable-next-line no-await-in-loop -- Each case is one move.
 			results.push(await moveForegroundRow(row, "", { letters, readState: READ_STATE, receiptWait: QUICK }));

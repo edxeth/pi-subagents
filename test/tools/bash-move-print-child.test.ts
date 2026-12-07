@@ -16,8 +16,8 @@ void describe("a background move in a real pi -p subagent without exec_command (
 		let moved: ReturnType<typeof child.takeMoveReceipt>;
 
 		await waitUntil(() => (moved = child.takeMoveReceipt(id)) !== undefined, "the move receipt", WAIT_MS);
-		assert.equal(moved?.moved, true, JSON.stringify(moved));
-		assert.equal(moved?.stoppable, false, "no exec_command in this child");
+		assert.ok(moved?.kind === "moved", JSON.stringify(moved));
+		assert.equal(moved.stoppable, false, "no exec_command in this child");
 		await waitUntil(() => child.requests().length >= 2, "the child's next model request", WAIT_MS);
 		assert.match(child.requests()[1] ?? "", /bash: your parent \(root\) moved this command to the background/);
 		assert.match(child.requests()[1] ?? "", /you have no tool to stop it/);

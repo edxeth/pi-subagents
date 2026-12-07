@@ -992,7 +992,7 @@ The sender's call waits up to about 10 seconds for the child's move receipt (`re
 
 - `Moved scout's bash call to the background: job j-3f2a (npm run build, ran 4m 12s). The call returned. Its exit message goes to scout, not to you. Message id: m-1a2b3c4d.` When the call was nested: `The call returned; inside the script that made it, the call failed with an error; the script goes on only where it catches that error`; when other calls of the child's batch still run: `other calls of its batch still keep its turn open: read`. A child without `exec_command` adds `scout has no exec_command, so the job cannot be stopped: it ends by itself, at its own timeout, or with scout.`
 - `Nothing moved in scout: 2 bash calls run: npm test (3m 2s), npm run lint (41s). Your note is delivered as a request (running bash for 3m 2s).`, or `no bash call of its run is running (running codemode for 12s)` followed by `To stop that call instead, send kind "interrupt".`, or `it was not running a call`; for a letter without text `Your letter had no text, so nothing was delivered.`
-- `Not moved in scout: that bash call is no longer running.` when the call ended between the child's check and the move, and `Move asked of scout: not confirmed` (with a pointer to `subagent_status`) when no receipt came or the receipt could not be read: the move may have happened. Both say what was delivered: `Your note is delivered as a request.`, or for a letter without text `Your letter had no text, so nothing was delivered.`
+- `Not moved in scout: that bash call is no longer running.` when the call ended between the child's check and the move, and `Move asked of scout: not confirmed` (with a pointer to `subagent_status`) when no receipt came, the wait was stopped, or the receipt could not be read (also one without a verdict, a refusal without its reason, or a move without its job id and facts): the move may have happened. Both say what was delivered: `Your note is delivered as a request.`, or for a letter without text `Your letter had no text, so nothing was delivered.`
 - The chat row of the call shows the move's verdict apart from the delivery: `✓ Moved`, `✗ Not moved` or `? Not confirmed`, then what the child got. Every command, reason and name in it is drawn with its terminal sequences and direction marks escaped.
 - A child that runs an older pi-subagents does not know the kind and drops the letter as unreadable; the result says to send `interrupt` or `request` instead.
 
@@ -2098,4 +2098,5 @@ Herdr validation record for this release:
 ## License
 
 MIT
+
 

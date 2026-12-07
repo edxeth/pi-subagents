@@ -1,7 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { isJsonObject, type JsonObject, parseJson, readJsonNumber, readJsonString } from "./session-json.ts";
+import {
+	isJsonObject,
+	type JsonObject,
+	parseJson,
+	readJsonBoolean,
+	readJsonNumber,
+	readJsonString,
+} from "./session-json.ts";
 
 const INBOX_FOLDER_MODE = 0o700;
 
@@ -366,11 +373,73 @@ export function takeMoveReceipt(inbox: string, id: string) {
 	}
 
 	rmSync(path, { force: true });
-	const value = parseJson(text);
 
-	if (!isJsonObject(value)) throw new Error(`Unreadable move receipt: ${path}`);
+	return decodeMoveReceipt(text, path);
+}
 
-	return value;
+export type MoveReceipt =
+	| {
+			kind: "moved";
+			callId: string;
+			jobId: string;
+			command: string;
+			ranMs: number;
+			nested: boolean;
+			otherCalls: string[];
+			stoppable: boolean;
+	  }
+	| { kind: "not moved"; reason: string }
+	| { kind: "unreadable"; reason: string };
+
+function stringsOf(value: JsonObject[string]) {
+	if (!Array.isArray(value)) return undefined;
+	const strings = value.map((item) => readJsonString(item));
+
+	return strings.every((item) => item !== undefined) ? strings : undefined;
+}
+
+function decodeMoved(value: JsonObject) {
+	const callId = readJsonString(value.callId);
+	const jobId = readJsonString(value.jobId);
+	const command = readJsonString(value.command);
+	const ranMs = readJsonNumber(value.ranMs);
+	const otherCalls = stringsOf(value.otherCalls);
+	const nested = readJsonBoolean(value.nested);
+	const stoppable = readJsonBoolean(value.stoppable);
+
+	if (!callId || !jobId || command === undefined || ranMs === undefined || !Number.isFinite(ranMs) || ranMs < 0) {
+		return undefined;
+	}
+
+	if (nested === undefined || stoppable === undefined || otherCalls === undefined) return undefined;
+
+	return { kind: "moved", callId, jobId, command, ranMs, nested, otherCalls, stoppable } satisfies MoveReceipt;
+}
+
+// WARNING: a receipt proves only what it decodes to: a moved one without its job and facts, or a refusal without its reason, is unreadable, never a refusal (review F5).
+function decodeMoveReceipt(text: string, path: string) {
+	let value;
+
+	try {
+		value = parseJson(text);
+	} catch (error) {
+		if (error instanceof SyntaxError)
+			return { kind: "unreadable", reason: `Unreadable move receipt: ${path} (not JSON)` } satisfies MoveReceipt;
+
+		throw error;
+	}
+
+	const incomplete = {
+		kind: "unreadable",
+		reason: `Unreadable move receipt: ${path} (no verdict with its facts)`,
+	} satisfies MoveReceipt;
+
+	if (!isJsonObject(value)) return incomplete;
+
+	if (value.moved === true) return decodeMoved(value) ?? incomplete;
+	const reason = readJsonString(value.reason);
+
+	return value.moved === false && reason ? ({ kind: "not moved", reason } satisfies MoveReceipt) : incomplete;
 }
 
 function interruptAckName(id: string) {

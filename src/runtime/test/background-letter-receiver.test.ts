@@ -1,7 +1,6 @@
 import { describe, it } from "node:test";
 import { findJob, listJobs } from "../background-jobs.ts";
 import { listForegroundCalls } from "../foreground-bash-calls.ts";
-import { readJsonString } from "../../session/session-json.ts";
 import { assert, waitUntil } from "../../../test/support/index.ts";
 import { backgroundLetterChild } from "../../../test/support/background-letter-child.ts";
 import { bashCall, codemodeCall, done, waitingCommand } from "../../../test/support/movable-bash-session.ts";
@@ -29,7 +28,7 @@ void describe("a child's receiver acts on a background letter by its state (plan
 		assert.match(receipt.detail, /^moving its bash call to the background \(running bash for \d+s\)$/);
 		const moved = await h.moveReceipt(sent.id);
 
-		assert.equal(moved.moved, true, JSON.stringify(moved));
+		assert.ok(moved.kind === "moved", JSON.stringify(moved));
 		assert.equal(moved.callId, "call-1");
 		await prompting;
 		const result = h.results().find((seen) => seen.id === "call-1");
@@ -42,7 +41,7 @@ void describe("a child's receiver acts on a background letter by its state (plan
 		assert.ok(JSON.stringify(h.requests[1]).includes(TRUST), "at the next boundary, in the request after the call");
 		assert.ok(letters[0]?.includes(TRUST), letters[0]);
 		assert.ok(letters[0]?.includes("this build hangs, look at the log"));
-		const jobId = readJsonString(moved.jobId) ?? "";
+		const { jobId } = moved;
 
 		assert.equal(findJob(jobId)?.state, "running");
 		h.release("go");
@@ -115,7 +114,7 @@ void describe("a child's receiver acts on a background letter by its state (plan
 		await h.running();
 		const first = h.send({ body: "" });
 
-		assert.equal((await h.moveReceipt(first.id)).moved, true);
+		assert.equal((await h.moveReceipt(first.id)).kind, "moved");
 		await waitUntil(() => h.requests.length === 2, "the model's answer after the move", WAIT_MS);
 		await h.passes(2);
 		const sent = h.send({ body: "when it ends, report the log" });
@@ -154,7 +153,7 @@ void describe("a child's receiver acts on a background letter by its state (plan
 		const sent = h.send({ body: "" });
 		const moved = await h.moveReceipt(sent.id);
 
-		assert.equal(moved.moved, true);
+		assert.ok(moved.kind === "moved");
 		await prompting;
 		assert.ok(!h.results()[0]?.text.includes("note"), h.results()[0]?.text);
 		assert.deepEqual(h.letterMessages(), []);
@@ -174,7 +173,7 @@ void describe("a child's receiver acts on a background letter by its state (plan
 		await h.running();
 		const sent = h.send({ body: "move the first" });
 
-		assert.equal((await h.moveReceipt(sent.id)).moved, true);
+		assert.equal((await h.moveReceipt(sent.id)).kind, "moved");
 		await waitUntil(() => listForegroundCalls()[0]?.callId === "call-2", "the second call", WAIT_MS);
 		await h.passes(3);
 		assert.equal(listForegroundCalls()[0]?.callId, "call-2", "the second call was not moved");
@@ -203,12 +202,13 @@ void describe("a child's receiver acts on a background letter by its state (plan
 		await h.running();
 		const first = h.send({ body: "move it" });
 
-		assert.equal((await h.moveReceipt(first.id)).moved, true);
+		assert.equal((await h.moveReceipt(first.id)).kind, "moved");
 		await waitUntil(() => listForegroundCalls()[0]?.callId === "call-2", "the second call", WAIT_MS);
 		const again = h.send({ body: "move it" });
 		const moved = await h.moveReceipt(again.id);
 
-		assert.equal(moved.callId, "call-2", JSON.stringify(moved));
+		assert.ok(moved.kind === "moved", JSON.stringify(moved));
+		assert.equal(moved.callId, "call-2");
 		await prompting;
 		h.release("first");
 		h.release("second");
@@ -231,7 +231,9 @@ void describe("a child's receiver acts on a background letter by its state (plan
 		await h.output(call.callId, "started");
 		const sent = h.send({ body: "keep the log, start the tests" });
 
-		assert.equal((await h.moveReceipt(sent.id)).nested, true);
+		const moved = await h.moveReceipt(sent.id);
+
+		assert.ok(moved.kind === "moved" && moved.nested, JSON.stringify(moved));
 		await prompting;
 		const script = h.results().find((seen) => seen.id === "call-1")?.text ?? "";
 
@@ -259,7 +261,8 @@ void describe("a child's receiver acts on a background letter by its state (plan
 		const sent = h.send({ body: "", origin: "operator", target: { callId: "call-2", invocation: second.invocation } });
 		const moved = await h.moveReceipt(sent.id);
 
-		assert.equal(moved.callId, "call-2", JSON.stringify(moved));
+		assert.ok(moved.kind === "moved", JSON.stringify(moved));
+		assert.equal(moved.callId, "call-2");
 		assert.deepEqual(
 			listForegroundCalls().map((call) => call.callId),
 			["call-1"],
@@ -331,7 +334,7 @@ void describe("a child's receiver acts on a background letter by its state (plan
 		await h.running();
 		const sent = h.send({ body: "from the overlay", origin: "operator" });
 
-		assert.equal((await h.moveReceipt(sent.id)).moved, true);
+		assert.equal((await h.moveReceipt(sent.id)).kind, "moved");
 		await prompting;
 		const text = h.results()[0]?.text ?? "";
 

@@ -4,8 +4,7 @@ import type { SendReceipt } from "../../runtime/message-sender.ts";
 import type { ParentMessageSink } from "../../runtime/parent-delivery.ts";
 import { isMovingState, notMovedParts } from "../../runtime/receipt-state.ts";
 import { type ChildStateRead, readChildStateSidecar } from "../../session/child-state-sidecar.ts";
-import { takeMoveReceipt } from "../../session/inbox.ts";
-import { type JsonObject, readJsonString } from "../../session/session-json.ts";
+import { type MoveReceipt, takeMoveReceipt } from "../../session/inbox.ts";
 import { type SendResult, steerOperatorNote } from "./job-message-route.ts";
 import { inlinePlain } from "./jobs-plain-text.ts";
 import { type ForegroundCall, isForeground, type ListedJob, moveRoute } from "./jobs-tree.ts";
@@ -61,7 +60,10 @@ function delay(ms: number, signal: AbortSignal | undefined) {
 	});
 }
 
-type MoveRead = { kind: "receipt"; receipt: JsonObject } | { kind: "none" } | { kind: "unreadable"; reason: string };
+type MoveRead =
+	| { kind: "receipt"; receipt: Exclude<MoveReceipt, { kind: "unreadable" }> }
+	| { kind: "none"; aborted: boolean }
+	| { kind: "unreadable"; reason: string };
 
 // WARNING: the letter went out before this wait: a receipt that cannot be read leaves the move unknown (review F5).
 async function awaitMoveReceipt(inbox: string, letterId: string, deps: MoveDeps) {
@@ -77,9 +79,13 @@ async function awaitMoveReceipt(inbox: string, letterId: string, deps: MoveDeps)
 			return { kind: "unreadable", reason: error instanceof Error ? error.message : String(error) } satisfies MoveRead;
 		}
 
+		if (receipt?.kind === "unreadable") return { kind: "unreadable", reason: receipt.reason } satisfies MoveRead;
+
 		if (receipt) return { kind: "receipt", receipt } satisfies MoveRead;
 
-		if (Date.now() >= deadline || deps.signal?.aborted) return { kind: "none" } satisfies MoveRead;
+		if (deps.signal?.aborted) return { kind: "none", aborted: true } satisfies MoveRead;
+
+		if (Date.now() >= deadline) return { kind: "none", aborted: false } satisfies MoveRead;
 		// oxlint-disable-next-line no-await-in-loop -- Polling: each read follows the previous delay.
 		await delay(wait.pollMs, deps.signal);
 	}
@@ -180,19 +186,23 @@ async function moveInChild(
 	if (!isMovingState(receipt.state)) return notMoved(receipt.text);
 	const read = await awaitMoveReceipt(route.inbox, receipt.messageId, deps);
 
-	if (read.kind === "none") return notConfirmed(name, `${name} reported no move within 10 s`);
+	if (read.kind === "none") {
+		return notConfirmed(
+			name,
+			read.aborted ? `the wait stopped before ${name} reported a move` : `${name} reported no move within 10 s`,
+		);
+	}
 
 	if (read.kind === "unreadable") return notConfirmed(name, `its move receipt could not be read: ${read.reason}`);
 	const moved = read.receipt;
 
-	if (moved.moved !== true) return notMoved(readJsonString(moved.reason) ?? "no reason given");
-	const jobId = inlinePlain(readJsonString(moved.jobId) ?? "?");
+	if (moved.kind === "not moved") return notMoved(moved.reason);
+	const jobId = inlinePlain(moved.jobId);
 
 	// WARNING: the user's decision: a subagent's moved job cannot be stopped from here; without exec_command the subagent cannot stop it either (review F12).
-	const limit =
-		moved.stoppable === false
-			? `. ${name} has no exec_command, so nobody can stop it: it ends by itself, at its own timeout, or with ${name}`
-			: "";
+	const limit = !moved.stoppable
+		? `. ${name} has no exec_command, so nobody can stop it: it ends by itself, at its own timeout, or with ${name}`
+		: "";
 
 	return {
 		kind: "sent",

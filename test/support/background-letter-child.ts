@@ -115,7 +115,9 @@ export async function backgroundLetterChild(
 
 			await waitUntil(() => (moved = takeMoveReceipt(inbox, id)) !== undefined, `the move receipt of ${id}`, WAIT_MS);
 
-			return moved ?? {};
+			if (!moved) throw new Error(`no move receipt for ${id}`);
+
+			return moved;
 		},
 		async passes(count: number) {
 			const target = passes + count;

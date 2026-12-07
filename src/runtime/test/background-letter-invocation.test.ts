@@ -45,7 +45,7 @@ void describe("a background letter moves the invocation its sender saw, never a 
 
 		const fresh = h.send({ body: "" });
 
-		assert.equal((await h.moveReceipt(fresh.id)).moved, true, "a letter sent while it runs moves it");
+		assert.equal((await h.moveReceipt(fresh.id)).kind, "moved", "a letter sent while it runs moves it");
 		h.release("second");
 		await prompting;
 		await waitUntil(() => listJobs().every((job) => job.state !== "running"), "the moved job's end", WAIT_MS);
@@ -90,7 +90,11 @@ void describe("a background letter moves the invocation its sender saw, never a 
 		assert.ok(later !== undefined);
 		const current = h.send({ body: "", origin: "operator", target: { callId: "call-1", invocation: later } });
 
-		assert.equal((await h.moveReceipt(current.id)).moved, true, "the target with the later call's invocation moves it");
+		assert.equal(
+			(await h.moveReceipt(current.id)).kind,
+			"moved",
+			"the target with the later call's invocation moves it",
+		);
 		h.release("second");
 		await prompting;
 		await waitUntil(() => listJobs().every((job) => job.state !== "running"), "the moved job's end", WAIT_MS);
