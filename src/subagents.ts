@@ -99,6 +99,8 @@ import { isBatchCallInput, readSubagentCallInput } from "./tools/subagent-call-i
 import { registerSubagentCoreTools } from "./tools/subagent-tools.ts";
 import { registerSubagentsView } from "./tools/subagents-view.ts";
 import { registerJobsView } from "./tools/jobs/jobs-view.ts";
+import { childHelperOwnsExecCommand } from "./tools/child-exec-command-owner.ts";
+import { isCoordinatorOnlyTurnStop } from "./runtime/coordinator-turn-stop.ts";
 import { EXEC_COMMAND_TOOL_NAME, SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tools/tool-names.ts";
 import { adoptVerifiedRuns } from "./vf/run/adopt.ts";
 import { createOrchestratorController } from "./runtime/orchestrator-controller.ts";
@@ -232,6 +234,15 @@ function classifySubagentToolCall(event: ToolCallEvent, ctx: ProjectTrustSource)
 	return {} satisfies Record<string, never>;
 }
 
+function deniedToolNames() {
+	return new Set(
+		(process.env.PI_DENY_TOOLS ?? "")
+			.split(",")
+			.map((s) => s.trim())
+			.filter(Boolean),
+	);
+}
+
 export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (message: string) => void } = {}) {
 	const warn = options.warn ?? console.warn;
 
@@ -240,7 +251,8 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 	publishRunningSubagentCount(() => runningSubagents.size);
 	// WARNING: must run before any session_start handler: one of them sends the reports held across a /reload.
 	watchEscapeForSteers(pi);
-	installDurableTurn(pi);
+
+	if (!childHelperOwnsExecCommand() || !deniedToolNames().has(SUBAGENT_TOOL_NAME)) installDurableTurn(pi);
 	const workReporting = registerOutstandingWorkReporting(pi);
 	const cacheWarmingLifetime = new AbortController();
 	renewParentExit();
@@ -363,7 +375,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 			running: runningSubagents.size,
 		});
 
-		if (stopAfterCurrentSubagentBatch && !event.reason) {
+		if (isCoordinatorOnlyTurnStop(event)) {
 			resetSubagentBatchStopRequest();
 
 			return;
@@ -391,12 +403,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 		await (started ?? endParentSession(ctx));
 	});
 
-	const deniedTools = new Set(
-		(process.env.PI_DENY_TOOLS ?? "")
-			.split(",")
-			.map((s) => s.trim())
-			.filter(Boolean),
-	);
+	const deniedTools = deniedToolNames();
 
 	const shouldRegister = (name: string) => !deniedTools.has(name);
 
@@ -442,7 +449,10 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 	registerParentMessaging(pi, shouldRegister);
 	registerSubagentStatusTool(pi, shouldRegister);
 
-	if (shouldRegister(SUBAGENT_TOOL_NAME)) registerBackgroundCommandTool(pi, shouldRegister);
+	if (shouldRegister(SUBAGENT_TOOL_NAME) && !childHelperOwnsExecCommand()) {
+		registerBackgroundCommandTool(pi, shouldRegister);
+	}
+
 	registerSubagentMessageRenderers(pi, formatElapsed);
 	registerBackgroundExitRenderer(pi);
 	registerSubagentMessageToolRenderer(pi);

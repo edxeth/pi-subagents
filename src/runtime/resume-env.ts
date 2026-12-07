@@ -6,6 +6,7 @@ import { persistedUserAgentConfigDir } from "../launch/runtime-paths.ts";
 import { getSkillVisibilitySpec, PI_SUBAGENT_SKILL_VISIBILITY } from "../launch/skill-visibility.ts";
 import { persistedChildWorktreeEnv } from "../launch/worktree-launch.ts";
 import { buildResumeSpawnEnv } from "../spawn/policy.ts";
+import { execCommandOptInEnv } from "../tools/policy.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
 import { openParentInbox } from "./parent-inbox.ts";
 import { openTreeDirectory } from "./tree-identity.ts";
@@ -62,6 +63,14 @@ export function buildResumeEnvVars(input: ResumeEnvInput) {
 	applyResumeAgentConfigDirEnv(envVars, input.invocationMetadata);
 	applyResumeDenyToolsEnv(envVars, input.launchMetadata, input.resumeSpawnEnv);
 	applyResumeGrantEnv(envVars, input.resumeSpawnEnv);
+	Object.assign(
+		envVars,
+		execCommandOptInEnv(
+			input.invocationMetadata?.tools,
+			input.invocationMetadata?.denyTools ?? [],
+			input.resumeSpawnEnv.denyToolsToAdd.length === 0,
+		),
+	);
 	applyResumeExtensionEnv(envVars, input.savedExtensions);
 	envVars[PI_SUBAGENT_SKILL_VISIBILITY] = getSkillVisibilitySpec(input.invocationMetadata?.skills);
 	applyResumeContextEnv(envVars, input.invocationMetadata);

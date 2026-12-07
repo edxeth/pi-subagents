@@ -33,6 +33,13 @@ import { createAnswerWaitDeclaration } from "./answer-wait-declaration.ts";
 import { replyDeadlineMs } from "../runtime/reply-deadline.ts";
 import { requestShutdown } from "./child-shutdown.ts";
 import { registerHostedTerminalStatus } from "./hosted-terminal-status.ts";
+import { childHelperRegistersExecCommand } from "./child-exec-command-owner.ts";
+
+type ChildExecCommandModule = Pick<typeof import("./child-exec-command.ts"), "default">;
+
+type ChildExecCommandLoader = () => Promise<ChildExecCommandModule>;
+
+const loadChildExecCommand: ChildExecCommandLoader = () => import("./child-exec-command.ts");
 
 const TOOL_BOUNDARY_RECOVERY_NUDGE = "continue";
 
@@ -60,7 +67,7 @@ export interface SubagentDoneRuntime {
 	exit?: (code: number) => void;
 }
 
-export default function (pi: ExtensionAPI, runtime: SubagentDoneRuntime = {}) {
+export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRuntime = {}) {
 	const doneParams = createDoneToolParams();
 
 	const autoExit = process.env.PI_SUBAGENT_AUTO_EXIT === "1";
@@ -469,4 +476,13 @@ export default function (pi: ExtensionAPI, runtime: SubagentDoneRuntime = {}) {
 			},
 		});
 	}
+}
+
+// WARNING: the opt-in's module loads only on the opt-in, so the default child graph stays free of typebox and pi-tui; Pi awaits the load before the session starts.
+export default function (pi: ExtensionAPI, runtime: SubagentDoneRuntime = {}) {
+	installSubagentDone(pi, runtime);
+
+	if (!childHelperRegistersExecCommand(getDeniedToolNames(process.env.PI_SUBAGENT_AUTO_EXIT === "1"))) return undefined;
+
+	return loadChildExecCommand().then((module) => module.default(pi));
 }

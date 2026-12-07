@@ -3,12 +3,15 @@ import { markSubagentBatchBlocking } from "../runtime/state.ts";
 import type { SubagentParamsInput } from "../types.ts";
 import {
 	EXEC_COMMAND_TOOL_NAME,
+	PI_SUBAGENT_EXEC_COMMAND,
 	SPAWNING_TOOL_NAMES,
 	SUBAGENT_DONE_TOOL_NAME,
 	SUBAGENT_MESSAGE_TOOL_NAME,
 	SUBAGENT_STATUS_TOOL_NAME,
+	SUBAGENT_TOOL_NAME,
 	SUBAGENT_WAIT_ANSWER_TOOL_NAME,
 } from "./tool-names.ts";
+import { toolEntryMatches } from "./tool-name-pattern.ts";
 
 const BUILTIN_TOOL_NAMES = new Set(["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"]);
 
@@ -241,6 +244,41 @@ export function getSubagentToolAllowlist(tools?: string, deniedTools = new Set<s
 	allowlist.push(...getChildProtocolToolNames(deniedTools, spawningAllowed));
 
 	return [...new Set(allowlist)];
+}
+
+function modifiersEndWithExecCommand(entries: string[]) {
+	let named = false;
+
+	for (const entry of entries) {
+		if (entry === `+${EXEC_COMMAND_TOOL_NAME}`) named = true;
+		else if (entry === `-${EXEC_COMMAND_TOOL_NAME}`) named = false;
+	}
+
+	return named;
+}
+
+// WARNING: README (exec_command) gives the rule: the exact name in an allowlist, or +exec_command not undone by a later -exec_command; a pattern never opts in, and any deny-tools entry that matches it wins.
+export function execCommandOptedIn(tools: string | undefined, deniedTools: Iterable<string>) {
+	for (const entry of deniedTools) if (toolEntryMatches(entry, EXEC_COMMAND_TOOL_NAME)) return false;
+
+	const mode = normalizeToolMode(tools);
+	const entries = parseToolNames(tools ?? "");
+
+	if (mode === "list") return entries.includes(EXEC_COMMAND_TOOL_NAME);
+
+	return mode === "modifiers" && modifiersEndWithExecCommand(entries);
+}
+
+// WARNING: set at every launch, also blank, so an inherited opt-in never reaches a child that did not opt in; a child that can spawn has the tool from pi-subagents itself.
+export function execCommandOptInEnv(
+	tools: string | undefined,
+	deniedTools: Iterable<string>,
+	spawningAllowed: boolean,
+) {
+	const denied = [...deniedTools];
+	const spawns = spawningAllowed && !denied.some((entry) => toolEntryMatches(entry, SUBAGENT_TOOL_NAME));
+
+	return { [PI_SUBAGENT_EXEC_COMMAND]: !spawns && execCommandOptedIn(tools, denied) ? "1" : "" };
 }
 
 export function addToolModeDeniedNames(deniedTools: Set<string>, tools?: string) {

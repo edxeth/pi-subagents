@@ -30,7 +30,7 @@ import {
 	PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD,
 	PI_SUBAGENT_TIMEOUT_WRAP_UP,
 } from "../tools/timeout-reminders.ts";
-import { SPAWNING_TOOL_NAMES } from "../tools/tool-names.ts";
+import { PI_SUBAGENT_EXEC_COMMAND, SPAWNING_TOOL_NAMES } from "../tools/tool-names.ts";
 import type { RunningSubagent } from "../types.ts";
 import { untilChildSpawns } from "./child-start-wait.ts";
 import { messageRuleEnv, parentIdentityEnv } from "./message-rules.ts";
@@ -154,6 +154,8 @@ function applyWrapUpIdentityEnv(env: Record<string, string>, running: RunningSub
 	env.PI_SUBAGENT_SPAWN_BUDGET = "0";
 	env.PI_SUBAGENT_SPAWNABLE = "";
 	env.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE = "";
+	// WARNING: blank, never inherited: a wrap-up run calls no tool, so it gets no exec_command, as a spawning child's wrap-up.
+	env[PI_SUBAGENT_EXEC_COMMAND] = "";
 	env.PI_PACKAGE_DIR = "";
 	env.PI_ARTIFACT_PROJECT_ROOT = getArtifactStorageRoot();
 	env.PI_SUBAGENT_PARENT_INBOX = running.parentInbox ?? "";

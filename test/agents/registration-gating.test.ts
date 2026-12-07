@@ -102,6 +102,41 @@ void describe("extension registration gating", () => {
 		}
 	});
 
+	void it("leaves exec_command to the child helper in a child that cannot spawn, also on the opt-in, so the name is registered once", async () => {
+		const dir = createTestDir();
+		const configDir = join(dir, "agent-root");
+		writeGlobalAgent(configDir, "name: worker\ndescription: Worker for gating tests");
+		process.env.PI_CODING_AGENT_DIR = configDir;
+		const prevCwd = process.cwd();
+		process.chdir(dir);
+
+		const cases = [
+			{ deny: "subagent,subagent_resume,subagent_kill", optIn: "", registered: false },
+			{ deny: "subagent,subagent_resume,subagent_kill", optIn: "1", registered: false },
+			{ deny: "", optIn: "1", registered: false },
+			{ deny: "", optIn: "", registered: true },
+			{ deny: "subagent,subagent_resume,subagent_kill,exec_command", optIn: "1", registered: false },
+		];
+
+		try {
+			for (const { deny, optIn, registered } of cases) {
+				process.env.PI_DENY_TOOLS = deny;
+				process.env.PI_SUBAGENT_EXEC_COMMAND = optIn;
+				const host = new SubagentsExtensionHost();
+				subagentsExtension(host.api);
+				assert.equal(host.tools.has("exec_command"), registered, `deny ${deny}, opt-in "${optIn}"`);
+				assert.equal(host.tools.has("subagent"), deny === "");
+				// oxlint-disable-next-line no-await-in-loop -- each host is closed before the next one registers
+				await host.shutdownSession(extensionContext());
+				resetSubagentStateForTest();
+			}
+		} finally {
+			delete process.env.PI_DENY_TOOLS;
+			delete process.env.PI_SUBAGENT_EXEC_COMMAND;
+			process.chdir(prevCwd);
+		}
+	});
+
 	void it("registers without validating the partial pre-trust catalog when a global message rule names a project-only agent", async () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");

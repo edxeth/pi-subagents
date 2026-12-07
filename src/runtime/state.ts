@@ -4,6 +4,7 @@ import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { getSubagentTerminalStopReason } from "../session/session.ts";
 import type { CompletedSubagentResult, RunningSubagent, SubagentResult } from "../types.ts";
+import { noteCoordinatorTurnStopRequest } from "./coordinator-turn-stop.ts";
 import { resetParentDeliveryForTest } from "./parent-delivery.ts";
 import { releaseSpawnWidthSlot, resetSpawnWidthForTest } from "./spawn-width.ts";
 import { SubagentWidgetManager } from "./widget.ts";
@@ -142,6 +143,7 @@ let currentSubagentBatchContinues = false;
 
 export function resetSubagentBatchStopRequest() {
 	stopAfterCurrentSubagentBatch = false;
+	noteCoordinatorTurnStopRequest(false);
 	currentSubagentBatchHasBlocking = false;
 	currentSubagentBatchContinues = false;
 }
@@ -157,7 +159,10 @@ export function isSubagentBatchBlocking() {
 export function setSubagentBatchContinuation(continues: boolean) {
 	currentSubagentBatchContinues = continues;
 
-	if (continues) stopAfterCurrentSubagentBatch = false;
+	if (continues) {
+		stopAfterCurrentSubagentBatch = false;
+		noteCoordinatorTurnStopRequest(false);
+	}
 }
 
 function isCoordinatorOnlyTurnDisabled() {
@@ -170,6 +175,7 @@ export function requestSubagentBatchStop() {
 	if (currentSubagentBatchContinues) return;
 
 	stopAfterCurrentSubagentBatch = true;
+	noteCoordinatorTurnStopRequest(true);
 }
 
 export function getCoordinatorOnlyTurnPrompt() {

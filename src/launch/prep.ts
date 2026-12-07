@@ -18,7 +18,7 @@ import {
 	PI_SUBAGENT_TIMEOUT,
 	PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD,
 } from "../tools/timeout-reminders.ts";
-import { getSubagentToolLaunchArgs } from "../tools/policy.ts";
+import { execCommandOptInEnv, getSubagentToolLaunchArgs } from "../tools/policy.ts";
 import { SPAWNING_TOOL_NAMES } from "../tools/tool-names.ts";
 import { parseSpawnEnv, resolveSpawnPolicy, type SpawnPolicyResult } from "../spawn/policy.ts";
 import type { RunningSubagent, SubagentParamsInput } from "../types.ts";
@@ -338,7 +338,7 @@ export function getPreparedDirectTask(prepared: PreparedSubagentLaunch, task: st
 
 export type BaseSubagentEnvLaunch = Pick<
 	PreparedSubagentLaunch,
-	"agentDefs" | "denySet" | "effectiveExtensions" | "sessionFile" | "spawnPolicy"
+	"agentDefs" | "denySet" | "effectiveExtensions" | "effectiveTools" | "sessionFile" | "spawnPolicy"
 > & {
 	runtimePaths: Pick<ResolvedSubagentRuntimePaths, "localAgentConfigDir">;
 	skillLaunchPlan: Pick<SkillLaunchPlan, "visibilitySpec">;
@@ -433,6 +433,10 @@ export function getBaseSubagentEnvVars(
 	envVars.PI_SUBAGENT_AGENT = params.agent ?? "";
 	const spawnPolicy = prepared.spawnPolicy ?? resolvePreparedSpawnPolicy(params, prepared.agentDefs);
 	applySpawnEnvVars(envVars, prepared.denySet, spawnPolicy);
+	Object.assign(
+		envVars,
+		execCommandOptInEnv(prepared.effectiveTools, prepared.denySet, spawnPolicy.childBudget !== null),
+	);
 	const sessionMode = resolveEffectiveSessionMode(params, prepared.agentDefs);
 
 	if (sessionMode !== "standalone" && prepared.sessionFile) envVars.PI_SUBAGENT_PARENT_SESSION = prepared.sessionFile;

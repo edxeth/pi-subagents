@@ -12,6 +12,8 @@ export const SUBAGENT_STATUS_TOOL_NAME = "subagent_status";
 
 export const EXEC_COMMAND_TOOL_NAME = "exec_command";
 
+export const PI_SUBAGENT_EXEC_COMMAND = "PI_SUBAGENT_EXEC_COMMAND";
+
 export const SUBAGENT_DONE_TOOL_NAME = "subagent_done";
 
 export const SUBAGENT_TOOL_EXPOSURE = "model-only";

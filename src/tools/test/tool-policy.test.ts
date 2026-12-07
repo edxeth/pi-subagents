@@ -11,7 +11,7 @@ import {
 	isPreparedChildSpawningAllowedForTest,
 	withToolWarningForTest,
 } from "../../../test/support/project.ts";
-import { getSubagentToolsError } from "../policy.ts";
+import { execCommandOptedIn, getSubagentToolsError } from "../policy.ts";
 
 void describe("tool policy", () => {
 	void describe("deny-tools enforcement", () => {
@@ -111,6 +111,35 @@ void describe("tool policy", () => {
 			assert.equal(getSubagentToolAllowlistForTest("exec", [], true).includes("exec_command"), true);
 			assert.equal(getSubagentToolAllowlistForTest("exec", [], false).includes("exec_command"), false);
 			assert.equal(getSubagentToolAllowlistForTest("exec", ["exec_command"], true).includes("exec_command"), false);
+		});
+
+		void it("keeps exec_command that a non-spawning child's tools: names in its --tools allowlist, and deny-tools excludes it", () => {
+			assert.deepEqual(getSubagentToolLaunchArgsForTest("read, exec_command", ["subagent"], false), [
+				"--tools",
+				"read,exec_command,subagent_done,subagent_message,subagent_wait_answer",
+				"--exclude-tools",
+				"subagent",
+			]);
+			assert.deepEqual(getSubagentToolLaunchArgsForTest("read, exec_command", ["exec_command"], false).slice(-2), [
+				"--exclude-tools",
+				"exec_command",
+			]);
+		});
+
+		void it("opts a child into exec_command only when tools: names it exactly and no deny-tools entry matches it", () => {
+			assert.equal(execCommandOptedIn("read, bash, exec_command", []), true);
+			assert.equal(execCommandOptedIn("read, exec_*", []), false, "a pattern is not the name");
+			assert.equal(execCommandOptedIn("read, *", []), false, "a pattern is not the name");
+			assert.equal(execCommandOptedIn("+exec_command", []), true);
+			assert.equal(execCommandOptedIn("+exec_command, -exec_command", []), false, "a later -exec_command undoes it");
+			assert.equal(execCommandOptedIn("-exec_command, +exec_command", []), true);
+			assert.equal(execCommandOptedIn("read, bash", []), false);
+			assert.equal(execCommandOptedIn("-exec_command", []), false);
+			assert.equal(execCommandOptedIn(undefined, []), false);
+			assert.equal(execCommandOptedIn("all", []), false);
+			assert.equal(execCommandOptedIn("none", []), false);
+			assert.equal(execCommandOptedIn("read, exec_command", ["exec_command"]), false);
+			assert.equal(execCommandOptedIn("read, exec_command", ["exec_*"]), false, "a deny pattern wins too");
 		});
 
 		void it("keeps subagent_status with the spawning tools so a spawning child can observe its own runs", () => {

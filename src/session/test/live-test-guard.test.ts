@@ -363,6 +363,7 @@ void describe("live script model contract", () => {
 			PI_SUBAGENT_JOB_LOG_ERROR: "outer failure",
 			PI_SUBAGENT_AGENT: "outer",
 			PI_DENY_TOOLS: "bash",
+			PI_SUBAGENT_EXEC_COMMAND: "1",
 		};
 
 		const env = common.buildRootPiEnv("/tmp/live-agent", dirtyBase);
@@ -374,6 +375,7 @@ void describe("live script model contract", () => {
 		assert.equal(env.PI_CODING_AGENT_DIR, "/tmp/live-agent");
 		assert.equal(env.PI_SUBAGENT_AGENT, "");
 		assert.equal(env.PI_DENY_TOOLS, "");
+		assert.equal(env.PI_SUBAGENT_EXEC_COMMAND, "", "an outer child's exec_command opt-in never reaches the root");
 
 		const optedIn = common.buildRootPiEnv("/tmp/live-agent", dirtyBase, { PI_SUBAGENT_SPAWNABLE: "other-agent" });
 
@@ -415,6 +417,7 @@ void describe("live script model contract", () => {
 					PI_TEST_ENV_CAPTURE: capture,
 					PI_TEST_ARGS_CAPTURE: argsCapture,
 					PI_DENY_TOOLS: "subagent,subagent_resume",
+					PI_SUBAGENT_EXEC_COMMAND: "1",
 					PI_SUBAGENT_AGENT: "outer-child",
 					PI_SUBAGENT_NAME: "outer",
 					PI_SUBAGENT_AUTO_EXIT: "1",
@@ -449,6 +452,7 @@ void describe("live script model contract", () => {
 				"PI_SUBAGENT_AUTO_EXIT",
 				"PI_SUBAGENT_EXTENSIONS",
 				"PI_DENY_TOOLS",
+				"PI_SUBAGENT_EXEC_COMMAND",
 			]) {
 				assert.equal(delivered[key], "", `${key} must be blank for a root parent`);
 			}
