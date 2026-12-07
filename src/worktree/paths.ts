@@ -56,7 +56,7 @@ async function hasGitEntry(folder: string) {
 	);
 }
 
-async function findUnrecognizedGitFolder(cwd: string, env: NodeJS.ProcessEnv) {
+export async function findUnrecognizedGitFolder(cwd: string, env: NodeJS.ProcessEnv) {
 	const ceilings = await ceilingDirectoriesAsGitCanonicalizesThem(env);
 	const acrossFilesystems = GIT_TRUE.has((env.GIT_DISCOVERY_ACROSS_FILESYSTEM ?? "").trim().toLowerCase());
 	let folder = await realpath(cwd);

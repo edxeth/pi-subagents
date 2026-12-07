@@ -92,27 +92,58 @@ function assistantToolCalls(events) {
 		.map((event) => (event.message.content ?? []).filter((part) => part.type === "toolCall"));
 }
 
-function launches(events) {
-	const childrenPerCall = assistantToolCalls(events)
-		.flat()
-		.filter((call) => call.name === "subagent")
-		.map((call) => (Array.isArray(call.arguments?.children) ? call.arguments.children.length : 1));
+function toolResultsById(events) {
+	return new Map(
+		events
+			.filter((event) => event.type === "message" && event.message?.role === "toolResult")
+			.map((event) => [event.message.toolCallId, event.message]),
+	);
+}
 
-	const childrenPerMessage = assistantToolCalls(events)
+function resultText(result) {
+	return (result.content ?? []).map((part) => (part.type === "text" ? part.text : "")).join("");
+}
+
+function childCountOf(call) {
+	return Array.isArray(call.arguments?.children) ? call.arguments.children.length : 1;
+}
+
+function launches(events) {
+	const results = toolResultsById(events);
+
+	const succeeded = (call) => {
+		const result = results.get(call.id);
+
+		return result !== undefined && result.isError !== true && !resultText(result).startsWith("Error");
+	};
+
+	const subagentCallsPerMessage = assistantToolCalls(events)
 		.map((calls) => calls.filter((call) => call.name === "subagent"))
-		.filter((calls) => calls.length > 0)
-		.map((calls) =>
-			calls.reduce(
-				(sum, call) => sum + (Array.isArray(call.arguments?.children) ? call.arguments.children.length : 1),
-				0,
-			),
-		);
+		.filter((calls) => calls.length > 0);
+
+	const rejected = subagentCallsPerMessage
+		.flat()
+		.filter((call) => !succeeded(call))
+		.map((call) => ({ id: call.id, children: childCountOf(call) }));
+
+	const childrenPerCall = subagentCallsPerMessage.flat().filter(succeeded).map(childCountOf);
+
+	const childrenPerMessage = subagentCallsPerMessage
+		.map((calls) => calls.filter(succeeded).reduce((sum, call) => sum + childCountOf(call), 0))
+		.filter((count) => count > 0);
 
 	return {
 		children: childrenPerCall.reduce((sum, count) => sum + count, 0),
 		widestCall: Math.max(0, ...childrenPerCall),
 		childrenPerMessage,
+		rejected,
 	};
+}
+
+function childSessionFiles(sessionDir) {
+	if (!existsSync(sessionDir)) return [];
+
+	return listJsonlFiles(sessionDir).filter((file) => Boolean(getSessionHeader(parseJsonl(file))?.parentSession));
 }
 
 function boardFileOf(events) {
@@ -195,7 +226,8 @@ try {
 
 	const leadFile = findLeadSession(ctx.sessionDir);
 	const events = leadFile ? parseJsonl(leadFile) : [];
-	const { children, widestCall, childrenPerMessage } = launches(events);
+	const { children, widestCall, childrenPerMessage, rejected } = launches(events);
+	const childSessions = childSessionFiles(ctx.sessionDir).length;
 	const boardFile = boardFileOf(events);
 	const progress = boardFile ? readBoardProgress(boardFile) : { parsed: false, reason: "no board" };
 	const state = lastSwarmState(events);
@@ -209,6 +241,10 @@ try {
 	console.log(`test files unchanged: ${testsKept}`);
 	console.log(
 		`children launched: ${children}; widest subagent call: ${widestCall}; children per message: [${childrenPerMessage.join(", ")}]`,
+	);
+	console.log(`child session files: ${childSessions}`);
+	console.log(
+		`rejected subagent calls: ${rejected.length}${rejected.map((call) => ` (${call.id}: ${call.children} child(ren))`).join("")}`,
 	);
 	console.log(`board progress: ${JSON.stringify(progress)}`);
 	console.log(`last swarm state entry: ${JSON.stringify(state)}`);
@@ -232,6 +268,7 @@ try {
 		check.passed &&
 		testsKept &&
 		children >= 2 &&
+		children === childSessions &&
 		widestCall >= 2 &&
 		progress.parsed &&
 		progress.finished &&

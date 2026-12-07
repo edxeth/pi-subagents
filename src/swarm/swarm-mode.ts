@@ -34,6 +34,9 @@ const ORCHESTRATOR_REFUSAL =
 const NO_SESSION_FILE_REFUSAL =
 	"/swarm needs a saved session: the swarm's state and board live with the session file. Start pi with a session that is saved (not --no-session), then run /swarm again.";
 
+const BUSY_SWITCH_REFUSAL =
+	"/swarm changes nothing now: the lead has not read the last /swarm yet; run the command again when its turn ends.";
+
 export interface SwarmModeOptions {
 	environment: Readonly<Record<string, string | undefined>>;
 	isOrchestratorMode: () => boolean;
@@ -59,8 +62,21 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 
 	let active: SwarmPaths | undefined;
 	let onRunStart: (() => void) | undefined;
-	// WARNING: Pi queues a message sent during a run outside the projection until the turn ends; this remembers instructions sent since the projection was last the truth.
+	// WARNING: Pi queues a message sent during a run outside the projection until the turn ends; this remembers instructions queued and not yet in the projection, until the run settles.
 	let instructionsSent = false;
+	// WARNING: Pi delivers queued context-only messages before queued steers, so a second start or stop in one busy run would reach the lead out of order.
+	let switchQueuedInRun = false;
+
+	function refusesSecondSwitch(ctx: ExtensionCommandContext) {
+		if (ctx.isIdle() || !switchQueuedInRun) return false;
+		ctx.ui.notify(BUSY_SWITCH_REFUSAL, "error");
+
+		return true;
+	}
+
+	function rememberSwitch(ctx: ExtensionCommandContext) {
+		if (!ctx.isIdle()) switchQueuedInRun = true;
+	}
 
 	function rulesInConversation(ctx: Pick<ExtensionContext, "sessionManager">) {
 		return instructionsSent || holdsSwarmInstructions(ctx.sessionManager.buildSessionProjection().messages);
@@ -161,6 +177,7 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 		const limit = getSpawnWidthLimit();
 		const restart = rulesInConversation(ctx);
 
+		rememberSwitch(ctx);
 		turnOn(paths, sessionId);
 		ctx.ui.notify(`Swarm mode is on. Board: ${paths.boardFile}`, "info");
 		await sendAndHoldInPrintMode(ctx, () => {
@@ -186,8 +203,10 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 			return;
 		}
 
+		if (refusesSecondSwitch(ctx)) return;
 		const { boardFile } = active;
 
+		rememberSwitch(ctx);
 		turnOff();
 		ctx.ui.notify(`Swarm mode is off. Running subagents keep running. Board: ${boardFile}`, "info");
 		await sendAndHoldInPrintMode(ctx, () => {
@@ -250,6 +269,7 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 				return;
 			}
 
+			if (refusesSecondSwitch(ctx)) return;
 			await startSwarm(text, ctx);
 		},
 	});
@@ -291,6 +311,9 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 	});
 
 	pi.on("agent_settled", (_event, ctx) => {
+		instructionsSent = false;
+		switchQueuedInRun = false;
+
 		if (!active || options.getRunningChildCount() > 0) return;
 		const { boardFile } = active;
 		const progress = readBoardProgress(boardFile);

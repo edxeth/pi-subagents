@@ -162,6 +162,14 @@ A swarm started after an earlier one of the same conversation gets a short
 message with the new board, results folder and limit, not a second copy of
 the instructions, as long as the first copy is still in the conversation.
 
+While the lead is busy, `/swarm` takes one switch (a start or a stop) per run:
+Pi delivers queued messages in its own order, so a second switch could reach
+the lead before the task of the first. A second `/swarm <task>` that would start
+a swarm, or `/swarm stop`, in the same run changes nothing and says that the
+lead has not read the last `/swarm` yet; run it again when the lead's turn
+ends. Adding a task to an active swarm is not a switch and always goes
+through.
+
 A swarm turns off by itself once its board is finished: the table has at least
 one task row, every row is `done` or `dropped`, and no child of the session
 still runs (a verifier run of another session that this session only watches
@@ -196,6 +204,10 @@ subagents (see `root-owner.lock` in [Messaging anyone in the tree](#messaging-an
   elsewhere;
 - when Git fails to read the repository of the session's folder, so that
   check cannot be made; the message names Git's error;
+- when a folder above the session's folder holds a `.git` entry that Git does
+  not see from the session's folder (for example because of
+  `GIT_CEILING_DIRECTORIES`): a child that runs in that checkout would see it,
+  so the board's safety cannot be established; the message names the folder;
 - in a child session: the command exists only in the top-level session.
 
 Orchestrator mode changes what the parent session is for as long as it is on:

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -224,21 +224,85 @@ void describe("/swarm", () => {
 		assert.deepEqual(contextMessages(h).at(-2), { role: "user", text: "Second round" });
 	});
 
-	void it("sends the instructions once for /swarm, /swarm stop, /swarm while the lead is busy", async (t) => {
+	void it("allows one start or stop per busy run: /swarm, /swarm stop, /swarm keeps the first board and adds the second task", async (t) => {
 		const h = await swarmSession(t);
 		h.receiver.holdReplies();
 		const running = h.session.prompt("Look around first");
 		await waitUntil(() => h.session.isStreaming, "the first run", WAIT_MS);
 
 		await h.session.prompt("/swarm First task");
+		const entriesBeforeStop = h.session.sessionManager.getEntries().length;
 		await h.session.prompt("/swarm stop");
+		assert.match(h.notices.at(-1) ?? "", /has not read the last \/swarm yet.*run the command again when its turn ends/);
+		assert.equal(h.session.sessionManager.getEntries().length, entriesBeforeStop, "the refused stop changed nothing");
 		await h.session.prompt("/swarm Second task");
 		h.receiver.releaseReplies();
 		await running;
 		await h.session.waitForIdle();
 
+		const boardFile = boardPathOf(h);
+		const texts = contextMessages(h).map((message) => message.customType ?? message.text);
+		const instructionsAt = texts.indexOf(INSTRUCTIONS);
+		assert.equal(texts[instructionsAt + 1], "First task");
+
+		const additionAt = texts.indexOf(
+			`Add this to the swarm; the rules and the board (${boardFile}) are unchanged.\nSecond task`,
+		);
+
+		assert.ok(additionAt > instructionsAt + 1, JSON.stringify(texts));
 		assert.equal(messagesOfType(h, INSTRUCTIONS).length, 1);
-		assert.equal(messagesOfType(h, RESTART).length, 1);
+		assert.deepEqual(messagesOfType(h, RESTART), []);
+		assert.deepEqual(messagesOfType(h, STOP), []);
+		assert.deepEqual(stateEntries(h).at(-1), onState(h, boardFile));
+		assert.deepEqual(readdirSync(join(boardFile, "..", "..")), ["1"], "only the first board exists");
+
+		await h.session.prompt("/swarm stop");
+		await h.session.waitForIdle();
+		assert.deepEqual(stateEntries(h).at(-1), { version: 1, active: false }, "the settled run cleared the memory");
+	});
+
+	void it("refuses a start after a stop queued in the same busy run, and creates no board", async (t) => {
+		const h = await swarmSession(t);
+		await startSwarm(h);
+		const boardFile = boardPathOf(h);
+		h.receiver.holdReplies();
+		const running = h.session.prompt("Look around first");
+		await waitUntil(() => h.session.isStreaming, "the second run", WAIT_MS);
+
+		await h.session.prompt("/swarm stop");
+		await h.session.prompt("/swarm Second round");
+		assert.match(h.notices.at(-1) ?? "", /has not read the last \/swarm yet/);
+		h.receiver.releaseReplies();
+		await running;
+		await h.session.waitForIdle();
+
+		assert.deepEqual(stateEntries(h).at(-1), { version: 1, active: false });
+		assert.deepEqual(messagesOfType(h, RESTART), []);
+		assert.equal(contextMessages(h).filter((message) => message.text.includes("Second round")).length, 0);
+		assert.deepEqual(readdirSync(join(boardFile, "..", "..")), ["1"], "no second board");
+	});
+
+	void it("sends the full instructions on a restart after a context edit removed the earlier copy", async (t) => {
+		const h = await swarmSession(t);
+		await startSwarm(h);
+		await h.session.prompt("/swarm stop");
+		await h.settle(2);
+		const manager = h.session.sessionManager;
+
+		const entry = manager
+			.getBranch()
+			.find((candidate) => candidate.type === "custom_message" && candidate.customType === INSTRUCTIONS);
+
+		assert.ok(entry);
+		manager.appendContextEdit(entry.id, null);
+		assert.deepEqual(messagesOfType(h, INSTRUCTIONS), []);
+
+		await h.session.prompt("/swarm Second round");
+		await h.settle(3);
+
+		assert.equal(messagesOfType(h, INSTRUCTIONS).length, 1);
+		assert.deepEqual(messagesOfType(h, RESTART), []);
+		assert.match(messagesOfType(h, INSTRUCTIONS)[0]?.text ?? "", /\/swarm\/2\/board\.md/);
 	});
 
 	void it("only tells the user when /swarm stop finds no active swarm", async (t) => {
@@ -392,6 +456,18 @@ void describe("what /swarm refuses", () => {
 		const h = await swarmSession(t, { dir });
 
 		await assertRefused(h, /cannot tell whether .* is inside a checkout.*Git does not recognize it as a repository/);
+	});
+
+	void it("refuses when GIT_CEILING_DIRECTORIES hides an enclosing checkout, and names its folder", async (t) => {
+		const dir = createCommittedRepository(await mkdtemp(join(tmpdir(), "pi-swarm-repo-")));
+		const nested = join(dir, "nested");
+		mkdirSync(nested);
+		process.env.GIT_CEILING_DIRECTORIES = dir;
+		t.after(() => delete process.env.GIT_CEILING_DIRECTORIES);
+		const h = await swarmSession(t, { dir: nested });
+
+		await assertRefused(h, /has a \.git entry that Git does not see from .*GIT_CEILING_DIRECTORIES/);
+		assert.ok(h.notices.at(-1)?.includes(`${realpathSync(dir)} has a .git entry`), h.notices.at(-1));
 	});
 
 	void it("is not a command of a child session", async (t) => {

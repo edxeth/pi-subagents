@@ -1,7 +1,13 @@
 import { join } from "node:path";
 import { getSessionArtifactDir } from "../artifact-storage.ts";
 import { ChildWorktreeError } from "../worktree/errors.ts";
-import { describeCheckout, isWithin, listRepositoryCheckouts, realpathOfNearestExisting } from "../worktree/paths.ts";
+import {
+	describeCheckout,
+	findUnrecognizedGitFolder,
+	isWithin,
+	listRepositoryCheckouts,
+	realpathOfNearestExisting,
+} from "../worktree/paths.ts";
 
 const SWARM_FOLDER = "swarm";
 
@@ -13,9 +19,20 @@ async function repositoryCheckouts(cwd: string) {
 	try {
 		await describeCheckout(cwd);
 	} catch (error) {
-		if (error instanceof ChildWorktreeError && error.code === "not-a-repository") return [];
+		if (!(error instanceof ChildWorktreeError) || error.code !== "not-a-repository") throw error;
 
-		throw error;
+		// WARNING: a child may run where Git does see the enclosing checkout (its cwd at the top level), so a ceiling that hides it from the lead proves nothing.
+		const { GIT_CEILING_DIRECTORIES: _ceiling, ...withoutCeiling } = process.env;
+		const hidden = await findUnrecognizedGitFolder(cwd, withoutCeiling);
+
+		if (hidden !== undefined) {
+			throw new Error(
+				`${hidden} has a .git entry that Git does not see from ${cwd} (for example because of GIT_CEILING_DIRECTORIES), so the board's safety cannot be established`,
+				{ cause: error },
+			);
+		}
+
+		return [];
 	}
 
 	return listRepositoryCheckouts(cwd);
