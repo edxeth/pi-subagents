@@ -14,6 +14,12 @@ function took(job: ListedJob, now: number) {
 	return formatElapsed(((job.endedAt ?? now) - job.startedAt) / MS_PER_SECOND);
 }
 
+function runningFor(job: ListedJob, now: number) {
+	const ran = took(job, now);
+
+	return job.timeLimitMs === undefined ? ran : `${ran} of ${formatElapsed(job.timeLimitMs / MS_PER_SECOND)}`;
+}
+
 export function ageText(at: number, now: number) {
 	const seconds = Math.max(0, (now - at) / MS_PER_SECOND);
 
@@ -25,7 +31,7 @@ export function jobStateLine(job: ListedJob, now: number) {
 
 	switch (job.state) {
 		case "running":
-			return `running ${took(job, now)}`;
+			return `running ${runningFor(job, now)}`;
 		case "stopped":
 			return job.stoppedByOperator ? `stopped by you ${after}` : `stopped ${after}`;
 		case "timed-out":
@@ -40,5 +46,5 @@ export function jobStateLine(job: ListedJob, now: number) {
 }
 
 export function jobTime(job: ListedJob, now: number) {
-	return job.state === "running" ? took(job, now) : ageText(job.endedAt ?? job.startedAt, now);
+	return job.state === "running" ? runningFor(job, now) : ageText(job.endedAt ?? job.startedAt, now);
 }

@@ -53,6 +53,7 @@ export function job(id: string, state: ListedJob["state"], at: number, jobOwner:
 		state,
 		startedAt: at,
 		endedAt: state === "running" ? undefined : at + 1000,
+		timeLimitMs: undefined,
 		exitCode: state === "exited" ? 0 : undefined,
 		signal: undefined,
 		error: undefined,

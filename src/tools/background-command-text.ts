@@ -8,8 +8,13 @@ function elapsed(job: BackgroundJob) {
 	return formatElapsed(((job.endedAt ?? Date.now()) - job.startedAt) / MS_PER_SECOND);
 }
 
-export function stateText(job: BackgroundJob, timeoutSeconds: number | undefined) {
-	if (job.state === "running") return `running for ${elapsed(job)}`;
+export function stateText(job: BackgroundJob) {
+	if (job.state === "running") {
+		const limit =
+			job.timeLimitMs === undefined ? "" : ` of its ${formatElapsed(job.timeLimitMs / MS_PER_SECOND)} limit`;
+
+		return `running for ${elapsed(job)}${limit}`;
+	}
 
 	if (job.state === "exited") {
 		const how = job.exitCode === null ? `ended by ${job.signal}` : `exited ${job.exitCode}`;
@@ -21,7 +26,10 @@ export function stateText(job: BackgroundJob, timeoutSeconds: number | undefined
 		return `${job.operatorStop ? "was stopped by the operator" : "stopped"} after ${elapsed(job)}`;
 
 	if (job.state === "timed-out") {
-		const limit = timeoutSeconds ?? Math.round(((job.endedAt ?? job.startedAt) - job.startedAt) / MS_PER_SECOND);
+		const limit =
+			job.timeLimitMs === undefined
+				? Math.round(((job.endedAt ?? job.startedAt) - job.startedAt) / MS_PER_SECOND)
+				: job.timeLimitMs / MS_PER_SECOND;
 
 		return `timed out at its ${limit} s limit`;
 	}
@@ -29,11 +37,11 @@ export function stateText(job: BackgroundJob, timeoutSeconds: number | undefined
 	return `failed to start: ${job.error}`;
 }
 
-export function listJobText(job: BackgroundJob, timeoutSeconds: number | undefined) {
-	return `${named(job)} ${stateText(job, timeoutSeconds)}: ${job.command}`;
+export function listJobText(job: BackgroundJob) {
+	return `${named(job)} ${stateText(job)}: ${job.command}`;
 }
 
-export function unknownJobText(id: string, jobs: BackgroundJob[], timeouts: ReadonlyMap<string, number>) {
+export function unknownJobText(id: string, jobs: BackgroundJob[]) {
 	const sorted = jobs.toSorted((a, b) => {
 		if (a.state === "running" && b.state !== "running") return -1;
 
@@ -44,10 +52,7 @@ export function unknownJobText(id: string, jobs: BackgroundJob[], timeouts: Read
 
 	const shown = sorted.slice(0, 20);
 
-	const list =
-		shown.length === 0
-			? "No job was started in this session."
-			: shown.map((job) => listJobText(job, timeouts.get(job.id))).join("\n");
+	const list = shown.length === 0 ? "No job was started in this session." : shown.map(listJobText).join("\n");
 
 	const omitted = sorted.length - shown.length;
 

@@ -1,7 +1,7 @@
 import type { ChildJob, ChildStateRead, ChildStateSnapshot } from "../session/child-state-sidecar.ts";
 import type { DisplayJob, DisplayState } from "../tools/subagent-status-display.ts";
 import { escapeControl } from "./document-pages.ts";
-import { formatElapsedSince as age } from "./elapsed-format.ts";
+import { formatElapsed, formatElapsedSince as age } from "./elapsed-format.ts";
 
 const COMMAND_CHARS = 100;
 
@@ -26,7 +26,16 @@ export function runningJobs(state: ChildStateSnapshot) {
 export type JobStateFacts = Pick<
 	ChildJob,
 	"state" | "startedAt" | "endedAt" | "exitCode" | "signal" | "error" | "outputAt"
->;
+> & { timeLimitMs?: number };
+
+const MS_PER_SECOND = 1000;
+
+// WARNING: README (exec_command): a running job with a time limit reads `running 34s of 30m 0s`; a subagent's state file records no limit.
+export function runningTime(job: Pick<JobStateFacts, "startedAt" | "timeLimitMs">, now: number) {
+	const ran = age(job.startedAt, now);
+
+	return job.timeLimitMs === undefined ? ran : `${ran} of ${formatElapsed(job.timeLimitMs / MS_PER_SECOND)}`;
+}
 
 export type FailureReason = "compact" | "whole" | "none";
 
@@ -53,7 +62,7 @@ export function jobNote(job: JobStateFacts, now: number, reason: FailureReason =
 	if (job.state === "running") {
 		const output = job.outputAt === undefined ? "no output yet" : `last output ${age(job.outputAt, now)} ago`;
 
-		return `running ${age(job.startedAt, now)} · ${output}`;
+		return `running ${runningTime(job, now)} · ${output}`;
 	}
 
 	const ended = job.endedAt === undefined ? "" : ` · ended ${age(job.endedAt, now)} ago`;

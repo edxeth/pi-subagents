@@ -277,7 +277,6 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 	const sessionBash = registerSessionBash(pi);
 
 	installJobWidget(pi);
-	const timeouts = new Map<string, number>();
 
 	function report(job: BackgroundJob) {
 		if (job.stoppedBySessionEnd) return;
@@ -285,10 +284,9 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 		const pruneError = pruneAtJobEnd(job);
 		const prune = pruneError === undefined ? "" : ` The prune of old job logs failed: ${pruneError}.`;
 		const tail = shownLogTail(job.logPath, DEFAULT_TAIL_LINES);
-		const timeoutSeconds = timeouts.get(job.id);
 
 		const text =
-			`Background job ${named(job)} ${stateText(job, timeoutSeconds)}: ${job.command}.` +
+			`Background job ${named(job)} ${stateText(job)}: ${job.command}.` +
 			`${leftoversText(job)}${operatorText(job)}${prune} ${logExcerpt(job, tail, true)}`;
 
 		const details: ExitDetails = { id: job.id, state: job.state, exitCode: job.exitCode, logPath: job.logPath };
@@ -296,8 +294,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 		if (job.logCuts > 0) details.logCuts = job.logCuts;
 
 		if (job.leftovers !== undefined) details.leftovers = job.leftovers;
-		details.display = exitDisplay(job, { timeoutSeconds, tail, pruneError });
-		timeouts.delete(job.id);
+		details.display = exitDisplay(job, { tail, pruneError });
 		sink.sendMessage(
 			{ customType: "background_command_exit", content: text, display: true, details },
 			{ deliverAs: "steer", triggerTurn: job.operatorStop?.wake ?? true },
@@ -427,8 +424,6 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 
 		const job = own ?? startReplaced();
 
-		if (params.timeout !== undefined) timeouts.set(job.id, params.timeout);
-
 		const structured: StructuredResult = {
 			action: "start",
 			id: job.id,
@@ -478,7 +473,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 					}
 
 					return textResult(
-						jobs.map((job) => listJobText(job, timeouts.get(job.id))).join("\n"),
+						jobs.map(listJobText).join("\n"),
 						{ action: "status", jobs: jobs.map((job) => job.id), display: listDisplay(jobs, Date.now()) },
 						{
 							action: "status",
@@ -489,14 +484,13 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 
 				const job = findJob(params.id);
 
-				if (!job) throw new Error(unknownJobText(params.id, listJobs(), timeouts));
+				if (!job) throw new Error(unknownJobText(params.id, listJobs()));
 
 				if (job.leftovers !== undefined) await refreshLeftovers(job.id);
 				const tail = shownLogTail(job.logPath, params.tail ?? DEFAULT_TAIL_LINES);
 
 				return textResult(
-					`Job ${named(job)} ${stateText(job, timeouts.get(job.id))}.${leftoversText(job)} ` +
-						logExcerpt(job, tail, false),
+					`Job ${named(job)} ${stateText(job)}.${leftoversText(job)} ` + logExcerpt(job, tail, false),
 					{ action: "status", id: job.id, state: job.state, display: statusDisplay(job, tail, Date.now()) },
 					jobFacts("status", job, { log_tail: tail.lines.join("\n") }),
 				);
@@ -505,7 +499,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 			if (params.id === undefined) throw new Error("Refused: action stop needs the id of a running job.");
 			const job = findJob(params.id);
 
-			if (!job) throw new Error(unknownJobText(params.id, listJobs(), timeouts));
+			if (!job) throw new Error(unknownJobText(params.id, listJobs()));
 
 			if (job.state !== "running") {
 				const base = { action: "stop" as const, id: job.id, state: job.state };
@@ -514,7 +508,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 				if (job.leftovers === undefined) {
 					const ended = { ...base, display: endedStopDisplay(job, undefined, "none", Date.now()) };
 
-					return textResult(`Job ${job.id} ${stateText(job, timeouts.get(job.id))}; nothing to stop.`, ended, facts);
+					return textResult(`Job ${job.id} ${stateText(job)}; nothing to stop.`, ended, facts);
 				}
 
 				const seen = job.leftovers;

@@ -30,6 +30,7 @@ export interface AdoptJobOptions {
 	command: string;
 	cwd: string;
 	logPathFor: (id: string) => string;
+	timeLimitMs?: number;
 	abort: () => void;
 	onEnd: (job: BackgroundJob) => void;
 }
@@ -50,6 +51,8 @@ export function adoptJob(options: AdoptJobOptions) {
 	};
 
 	if (options.title !== undefined) job.title = options.title;
+
+	if (options.timeLimitMs !== undefined) job.timeLimitMs = options.timeLimitMs;
 
 	let settleEnded!: (job: BackgroundJob) => void;
 

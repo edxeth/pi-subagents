@@ -30,6 +30,7 @@ export interface ListedJob {
 	state: JobState;
 	startedAt: number;
 	endedAt: number | undefined;
+	timeLimitMs: number | undefined;
 	exitCode: number | null | undefined;
 	signal: string | undefined;
 	error: string | undefined;

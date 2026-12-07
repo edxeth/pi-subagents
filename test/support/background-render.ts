@@ -151,7 +151,6 @@ export function exitOf(done: BackgroundJob, log: string[], more = false) {
 			exitCode: done.exitCode,
 			logPath: done.logPath,
 			display: exitDisplay(done, {
-				timeoutSeconds: undefined,
 				tail: { lines: log, more },
 				pruneError: undefined,
 			}),

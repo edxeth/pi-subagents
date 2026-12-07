@@ -4,14 +4,12 @@ import { shownTitle } from "../tools/job-title.ts";
 import type { WidgetThemeLike } from "../types.ts";
 import { type BackgroundJob, listJobs, subscribeJobs } from "./background-jobs.ts";
 import { cutToCells } from "./cell-fit.ts";
+import { runningTime } from "./child-jobs-view.ts";
 import { escapeControl } from "./document-pages.ts";
-import { formatElapsed } from "./elapsed-format.ts";
 import { createWidgetSlot } from "./widget-slot.ts";
 import { WORKING_MARK } from "./working-mark.ts";
 
 const REFRESH_MS = 1000;
-
-const MS_PER_SECOND = 1000;
 
 // WARNING: README (Jobs panel) promises at most this many job rows, the newest, as the subagent widget shows 2 agents.
 const SHOWN_JOBS = 2;
@@ -53,7 +51,7 @@ function jobRows(theme: WidgetThemeLike, shown: readonly BackgroundJob[], now: n
 		const connector = index === shown.length - 1 ? "└─" : "├─";
 		const lead = `${theme.fg("dim", connector)} ${theme.fg("accent", WORKING_MARK)} `;
 		const label = labelOf(job);
-		const time = `${SEPARATOR}${formatElapsed((now - job.startedAt) / MS_PER_SECOND)}`;
+		const time = `${SEPARATOR}${runningTime(job, now)}`;
 		const id = `${SEPARATOR}${job.id}`;
 		const room = width - visibleWidth(`${connector} ${WORKING_MARK} `) - visibleWidth(time);
 		const withId = room - visibleWidth(id);

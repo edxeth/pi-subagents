@@ -13,7 +13,7 @@ const ESC = String.fromCharCode(27);
 
 const RESET = `${ESC}[0m`;
 
-// WARNING: DESIGN.md "spacing": the time column is 8 cells, right-aligned, with a 1-cell right margin.
+// WARNING: DESIGN.md "spacing": the time column is 8 cells, right-aligned, with a 1-cell right margin; a time limit (`34s of 30m 0s`) widens it for every row.
 const TIME_CELLS = 8;
 
 const INDENT_PER_DEPTH = 2;
@@ -101,14 +101,14 @@ function timeText(job: ListedJob, now: number) {
 	return job.state === "running" && !isRunning(job) ? "?" : jobTime(job, now);
 }
 
-function jobRow(job: ListedJob, width: number, selected: boolean, paint: JobsPaint) {
+function jobRow(job: ListedJob, width: number, selected: boolean, paint: JobsPaint, timeCells: number) {
 	const { theme } = paint;
 	const depth = job.owner.kind === "own" ? 0 : job.owner.depth;
 	const pointer = selected ? theme.fg("accent", "▌") : " ";
 	const lead = `${pointer}${" ".repeat(1 + depth * INDENT_PER_DEPTH)}${jobIcon(job, theme)} `;
-	const room = width - visibleWidth(lead) - TIME_CELLS - 2;
-	const time = theme.fg("dim", timeText(job, paint.now).padStart(TIME_CELLS));
-	const row = `${pad(lead + jobLabel(job, room, theme), width - TIME_CELLS - 1)}${time} `;
+	const room = width - visibleWidth(lead) - timeCells - 2;
+	const time = theme.fg("dim", timeText(job, paint.now).padStart(timeCells));
+	const row = `${pad(lead + jobLabel(job, room, theme), width - timeCells - 1)}${time} `;
 
 	return selected ? selectedRow(row, width, theme) : fitLine(row, width);
 }
@@ -121,13 +121,15 @@ interface TreeRows {
 export function treeRows(groups: readonly JobGroup[], selected: string | undefined, width: number, paint: JobsPaint) {
 	const lines: string[] = [];
 	const rows = new Map<string, number>();
+	const times = groups.flatMap((group) => group.jobs.map((job) => visibleWidth(timeText(job, paint.now))));
+	const timeCells = Math.max(TIME_CELLS, ...times);
 
 	for (const group of groups) {
 		lines.push(ownerHeading(group, width, paint.theme));
 
 		for (const job of group.jobs) {
 			rows.set(jobKey(job), lines.length);
-			lines.push(jobRow(job, width, jobKey(job) === selected, paint));
+			lines.push(jobRow(job, width, jobKey(job) === selected, paint, timeCells));
 		}
 	}
 

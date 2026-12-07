@@ -48,6 +48,7 @@ export interface BackgroundJob {
 	pid?: number;
 	startedAt: number;
 	endedAt?: number;
+	timeLimitMs?: number;
 	state: JobState;
 	exitCode?: number | null;
 	signal?: NodeJS.Signals;
@@ -225,6 +226,8 @@ export function startJob(options: StartJobOptions) {
 	};
 
 	if (options.title !== undefined) job.title = options.title;
+
+	if (options.timeoutMs !== undefined) job.timeLimitMs = options.timeoutMs;
 
 	let child: ChildProcess;
 	const run = options.shell ?? defaultShell(options.command);

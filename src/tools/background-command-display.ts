@@ -205,16 +205,16 @@ export function endedStopDisplay(
 	} satisfies BackgroundDisplay;
 }
 
-function exitOutcome(job: BackgroundJob, timeoutSeconds: number | undefined, reason: FailureReason) {
+function exitOutcome(job: BackgroundJob, reason: FailureReason) {
 	const after = `after ${formatElapsed(((job.endedAt ?? job.startedAt) - job.startedAt) / MS_PER_SECOND)}`;
 
 	switch (job.state) {
 		case "stopped":
 			return job.operatorStop === undefined ? `stopped ${after}` : `stopped by you ${after}`;
 		case "timed-out":
-			return timeoutSeconds === undefined
+			return job.timeLimitMs === undefined
 				? `timed out ${after}`
-				: `timed out after its ${formatElapsed(timeoutSeconds)} limit`;
+				: `timed out after its ${formatElapsed(job.timeLimitMs / MS_PER_SECOND)} limit`;
 		case "failed":
 			return reason === "none" ? "failed to start" : `failed to start: ${job.error ?? "unknown error"}`;
 		case "running":
@@ -268,7 +268,7 @@ export function cleanupDetails(job: BackgroundJob, cleanup: OperatorCleanup) {
 
 export function exitDisplay(
 	job: BackgroundJob,
-	end: { timeoutSeconds: number | undefined; tail: { lines: string[]; more: boolean }; pruneError: string | undefined },
+	end: { tail: { lines: string[]; more: boolean }; pruneError: string | undefined },
 ) {
 	const warnings = leftoverWarnings(job.leftovers, job.pid);
 
@@ -277,7 +277,7 @@ export function exitDisplay(
 	const display: ExitDisplay = {
 		command: job.command,
 		ok: jobState(job) === "ok",
-		outcome: exitOutcome(job, end.timeoutSeconds, failureReason(job, end.tail)),
+		outcome: exitOutcome(job, failureReason(job, end.tail)),
 		elapsedSeconds: Math.max(0, ((job.endedAt ?? job.startedAt) - job.startedAt) / MS_PER_SECOND),
 		logLines: end.tail.lines.length,
 		logMore: end.tail.more,

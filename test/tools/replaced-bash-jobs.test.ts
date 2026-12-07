@@ -1,6 +1,7 @@
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { join } from "node:path";
 import { type BackgroundJob, runningJobCount, stopAllJobs } from "../../src/runtime/background-jobs.ts";
+import { stateText } from "../../src/tools/background-command-text.ts";
 import { startThroughReplacedBash } from "../../src/tools/replaced-bash-jobs.ts";
 import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../support/index.ts";
 import { toolContext } from "../support/extension-context.ts";
@@ -92,5 +93,20 @@ void describe("a background start through another extension's bash", () => {
 			ends.map((ended) => [ended.state, ended.exitCode, ended.error]),
 			[["failed", undefined, denial]],
 		);
+	});
+
+	void it("tells a running job's time limit beside its elapsed time", async () => {
+		const cwd = createTestDir();
+		const ends: BackgroundJob[] = [];
+
+		const job = startThroughReplacedBash(toolContext({ cwd, executeTool: textOnlyBash("", false) }), {
+			command: "true",
+			timeoutSeconds: 1800,
+			logPathFor: (id) => join(cwd, `${id}.log`),
+			onEnd: (ended) => ends.push({ ...ended }),
+		});
+
+		assert.match(stateText(job), /^running for 0s of its 30m 0s limit$/);
+		await waitUntil(() => ends.length > 0, "the job's end", WAIT_MS);
 	});
 });

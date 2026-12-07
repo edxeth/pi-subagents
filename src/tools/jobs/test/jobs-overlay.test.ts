@@ -708,6 +708,23 @@ void describe("/jobs overlay", () => {
 		assert.match(view.text(), /output ─+ last known/);
 	});
 
+	void it("shows a running job's time limit after its elapsed time in the tree row and the job view's meta line, and a job without one as before", () => {
+		const view = harness({
+			own: [
+				{ ...job("j-0001", "running", NOW - 34_000), timeLimitMs: 1_800_000 },
+				job("j-0002", "running", NOW - 9000),
+			],
+		});
+
+		const list = view.text();
+
+		assert.match(list, /Job j-0001 +34s of 30m 0s /);
+		assert.match(list, /Job j-0002 +9s /);
+		view.press(KEYS.down);
+		view.press(KEYS.enter);
+		assert.match(view.text(), /j-0001 · running 34s of 30m 0s/);
+	});
+
 	void it("draws member paths, ids, commands, errors and log lines as plain text: no escape reaches the terminal", () => {
 		const esc = "\u001b";
 		const evil = owner(`api\rbuilder${esc}]0;owned\u0007`, 1);

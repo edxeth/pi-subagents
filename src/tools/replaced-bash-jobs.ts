@@ -62,6 +62,7 @@ export function startThroughReplacedBash(ctx: ExtensionToolContext, start: Repla
 		command: start.command,
 		cwd: ctx.cwd,
 		logPathFor: start.logPathFor,
+		timeLimitMs: start.timeoutSeconds === undefined ? undefined : start.timeoutSeconds * MS_PER_SECOND,
 		abort: () => controller.abort(),
 		onEnd: start.onEnd,
 	});

@@ -51,6 +51,26 @@ void describe("background jobs widget", () => {
 		await stopAllJobs();
 	});
 
+	void it("shows a running job's time limit after its elapsed time, and a job without one as before", () => {
+		const now = Date.parse("2026-10-30T12:00:00Z");
+
+		const lines = jobWidgetLines(
+			plainTheme,
+			[
+				{ ...titledJob("j-0001", now - 34_000, "Dev server"), timeLimitMs: 1_800_000 },
+				titledJob("j-0002", now - 12_000, "Watcher"),
+			],
+			now,
+			80,
+		);
+
+		assert.deepEqual(lines, [
+			"■ Jobs · 2 running",
+			"├─ ▸ Dev server · j-0001 · 34s of 30m 0s",
+			"└─ ▸ Watcher · j-0002 · 12s",
+		]);
+	});
+
 	void it("lists running jobs as tree rows of title (a job without one: its command), id and elapsed time, the title taking all the room the id and the time leave", () => {
 		const now = Date.parse("2026-10-30T12:00:00Z");
 
