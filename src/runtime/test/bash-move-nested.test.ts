@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { findJob } from "../background-jobs.ts";
 import { moveForegroundCall } from "../foreground-bash-calls.ts";
@@ -40,6 +41,38 @@ async function moveNested(caught: boolean, t: Parameters<typeof movableBashSessi
 }
 
 void describe("a bash call nested in a codemode script, moved to the background (ADR 0011)", () => {
+	void it("shows the output so far in the moved call's text, and its job log follows the output after the move", async (t) => {
+		const command = JSON.stringify(
+			`echo started; while [ ! -f more ]; do sleep 0.05; done; echo more output; ${waitingCommand("go")}`,
+		);
+
+		const h = await movableBashSession(t, (_request, index) =>
+			index === 0 ? [script(`await tools.bash({ command: ${command} }); return "finished";`)] : done(),
+		);
+
+		const prompting = h.session.prompt("Run the script.");
+		const [call] = await h.running();
+
+		assert.ok(call);
+		await h.output(call.callId, "started");
+		const moved = await moveForegroundCall({ callId: call.callId, runId: call.runId, actor: { by: "operator" } });
+
+		assert.ok(moved.moved, JSON.stringify(moved));
+		await prompting;
+		const text = h.results().find((seen) => seen.id === "call-1")?.text ?? "";
+
+		assert.match(text, /Last 20 lines of the log so far:\n {2}started/);
+		h.release("more");
+		await waitUntil(
+			() => existsSync(moved.logPath) && readFileSync(moved.logPath, "utf8").includes("more output"),
+			"the later output in the job's log",
+			WAIT_MS,
+		);
+		assert.equal(findJob(moved.jobId)?.state, "running", "the log followed the output before the command ended");
+		h.release("go");
+		await waitUntil(() => findJob(moved.jobId)?.state === "exited", "the job's end", WAIT_MS);
+	});
+
 	void it("fails the nested call with the approved text, so an uncaught script ends with it as its error", async (t) => {
 		const { h, moved, result } = await moveNested(false, t);
 
