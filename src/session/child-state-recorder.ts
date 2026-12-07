@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { type LogEnd, readLogEnd } from "../runtime/background-job-log.ts";
 import { type BackgroundJob, listJobs, subscribeJobOutput, subscribeJobs } from "../runtime/background-jobs.ts";
+import { movableCallIds, subscribeForegroundCalls } from "../runtime/foreground-bash-calls.ts";
 import { EXEC_COMMAND_TOOL_NAME, PI_SUBAGENTS_TOOL_NAMES } from "../tools/tool-names.ts";
 import { createCallStreakCounter } from "./child-call-streak.ts";
 import { declaredCallLimitMs } from "./declared-call-limit.ts";
@@ -251,12 +252,20 @@ export function installChildStateRecorder(
 	let pendingWrite: ReturnType<typeof setTimeout> | undefined;
 	const recordJobs = createJobRecorder(jobSource);
 	let stopJobEvents: (() => void) | undefined;
+	let stopCallEvents: (() => void) | undefined;
 
 	const writeNow = () => {
 		clearTimeout(pendingWrite);
 		pendingWrite = undefined;
 		lastWriteAt = Date.now();
 		snapshot.updatedAt = lastWriteAt;
+		const movable = movableCallIds();
+
+		for (const tool of running.values()) {
+			if (movable.has(tool.id)) tool.movable = true;
+			else delete tool.movable;
+		}
+
 		snapshot.runningTools = [...running.values()];
 		const jobs = recordJobs.recordAll();
 
@@ -346,6 +355,15 @@ export function installChildStateRecorder(
 				if (closed) {
 					if (!stopped) writeLater();
 				} else touch(undefined, false);
+			} catch {
+				stopped = true;
+			}
+		});
+		stopCallEvents?.();
+		stopCallEvents = subscribeForegroundCalls(() => {
+			// WARNING: called inside the bash wrapper; a failed write must never throw into the call.
+			try {
+				if (!closed) touch(undefined, false);
 			} catch {
 				stopped = true;
 			}
@@ -507,6 +525,8 @@ export function installChildStateRecorder(
 		snapshot.since = now;
 		snapshot.lastActivityAt = now;
 		running.clear();
+		stopCallEvents?.();
+		stopCallEvents = undefined;
 
 		// WARNING: a quitting child stops its jobs during or after this event; each job's end is still written at once.
 		if (event.reason === "reload") {

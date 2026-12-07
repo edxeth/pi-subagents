@@ -42,6 +42,8 @@ export interface ChildRunningTool {
 	outputRevision?: number;
 	declaredLimitMs?: number;
 	argsHash?: string;
+	// WARNING: written only for a running bash call that pi-subagents' wrapper can move now; a file without it offers no move.
+	movable?: true;
 }
 
 export interface ChildToolCallRecord {
@@ -236,6 +238,8 @@ function decodeRunningTool(value: JsonValue | undefined) {
 	if (declaredLimitMs !== undefined && declaredLimitMs > 0) tool.declaredLimitMs = declaredLimitMs;
 
 	if (argsHash !== undefined && argsHash !== "") tool.argsHash = argsHash;
+
+	if (readJsonBoolean(value.movable) === true) tool.movable = true;
 
 	return tool satisfies ChildRunningTool | undefined;
 }

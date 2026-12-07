@@ -136,6 +136,24 @@ export function listForegroundCalls() {
 		.map(shown);
 }
 
+// WARNING: the listener runs on every registration, end and availability change, inside the wrapper's call: it must not throw or block.
+export function subscribeForegroundCalls(listener: () => void) {
+	const { listeners } = slot();
+
+	listeners.add(listener);
+
+	return () => {
+		listeners.delete(listener);
+	};
+}
+
+// WARNING: the state file's movable marker (review item 7): only calls a move can reach now, so none while moves are unavailable or refused.
+export function movableCallIds() {
+	if (moveUnavailableReason() !== undefined) return new Set<string>();
+
+	return new Set(listForegroundCalls().map((call) => call.callId));
+}
+
 type Target = { entry: Entry; reason?: undefined } | { entry?: undefined; reason: string };
 
 function targetOf(request: MoveRequest) {
