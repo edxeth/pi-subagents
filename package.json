@@ -35,6 +35,7 @@
 		"test:live-herdr-wait-answer": "node scripts/test-live-herdr-wait-answer.mjs",
 		"test:e2e-live-background-parent": "node scripts/test-e2e-live-background-parent.mjs",
 		"test:e2e-live-interrupt": "node scripts/test-e2e-live-interrupt.mjs",
+		"test:e2e-live-bash-move": "node scripts/test-e2e-live-bash-move.mjs",
 		"test:live-herdr-interrupt": "node scripts/test-live-herdr-interrupt.mjs",
 		"test:e2e-live-status": "node scripts/test-e2e-live-status.mjs",
 		"test:e2e-live-idle-alert": "node scripts/test-e2e-live-idle-alert.mjs",

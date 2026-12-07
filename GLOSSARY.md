@@ -165,6 +165,10 @@ _Avoid_: Trigger, interrupt.
 The open run of a print-mode (`pi -p` or `--mode json`) parent while children it launched, or background jobs it started, still run: when its model ends a turn, the run waits for the next child report, job exit message or tree message instead of ending, and ends once no child that reports to it and no job is left. It lets a background parent talk with its running children.
 _Avoid_: Settle hold, keep-alive.
 
+**Moved job**:
+A background job made from a `bash` call that already ran in the foreground, when the session's direct parent (`subagent_message` kind `background`) or the operator (`/jobs`) asked for it: the command Pi's `bash` started goes on, the call returns, and the exit message comes later. It has no process id, no crash record, no leftover report and no log cap; its log is Pi's latest output snapshot; it ends with its session (ADR 0011).
+_Avoid_: Yield (ADR 0008's rejected automatic move).
+
 **Background job**:
 A shell command a session runs with `exec_command` as its own `bash` call, so its tool call returns at once: its output goes to a log file, and its exit status and the end of its log come back as a message, the way a child's result does. A job ends with its command's end, a stop, its time limit, or the session's end. It keeps a session's tool calls short while another tree member can message it, so those messages reach it. When the session's `bash` is Pi's built-in one, the job runs detached in its own process group and keeps a crash record while it runs, so the next session start in the project finds it when its session's process crashed; when another extension replaced `bash`, that `bash` runs it, without either.
 _Avoid_: Background task, async command, detached process.
