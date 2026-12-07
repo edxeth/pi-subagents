@@ -1,3 +1,5 @@
+import { isSubagentChildEnvironment } from "./child-environment.ts";
+
 export const MAX_SPAWN_WIDTH = 16;
 
 const MAX_OPERATOR_SPAWN_WIDTH = 256;
@@ -51,7 +53,7 @@ function parseOperatorSpawnWidth(raw: string | undefined) {
 }
 
 function readSessionWidth(env: Record<string, string | undefined>) {
-	const isChild = Boolean(env.PI_SUBAGENT_AGENT?.trim());
+	const isChild = isSubagentChildEnvironment(env);
 
 	const lowering = parseConfiguredWidth(
 		isChild && env.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE !== undefined

@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { getSessionArtifactDir } from "../artifact-storage.ts";
-import { runGit } from "../worktree/git.ts";
-import { isWithin, listRepositoryCheckouts, realpathOfNearestExisting } from "../worktree/paths.ts";
+import { ChildWorktreeError } from "../worktree/errors.ts";
+import { describeCheckout, isWithin, listRepositoryCheckouts, realpathOfNearestExisting } from "../worktree/paths.ts";
 
 const SWARM_FOLDER = "swarm";
 
@@ -10,9 +10,13 @@ export function swarmRootOf(cwd: string, sessionId: string) {
 }
 
 async function repositoryCheckouts(cwd: string) {
-	const probe = await runGit(cwd, ["rev-parse", "--show-toplevel"], { env: { LC_ALL: "C" } });
+	try {
+		await describeCheckout(cwd);
+	} catch (error) {
+		if (error instanceof ChildWorktreeError && error.code === "not-a-repository") return [];
 
-	if (probe.status !== 0) return [];
+		throw error;
+	}
 
 	return listRepositoryCheckouts(cwd);
 }

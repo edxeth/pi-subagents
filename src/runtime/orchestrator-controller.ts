@@ -28,11 +28,11 @@ import {
 	filterOrchestratorTools,
 	resolveDesiredOrchestratorTools,
 	isNonEmpty,
-	isSubagentChildEnvironment,
 	normalizeOrchestratorTools,
 	sameOrchestratorTools,
 	baselineAtPromptStart,
 } from "./orchestrator-policy.ts";
+import { isSubagentChildEnvironment } from "./child-environment.ts";
 import { ORCHESTRATOR_BASE_PROMPT } from "./orchestrator-prompt.ts";
 import { runningSubagents } from "./state.ts";
 

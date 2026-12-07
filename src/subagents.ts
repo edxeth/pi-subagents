@@ -105,6 +105,7 @@ import { EXEC_COMMAND_TOOL_NAME, SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME 
 import { adoptVerifiedRuns } from "./vf/run/adopt.ts";
 import { createOrchestratorController } from "./runtime/orchestrator-controller.ts";
 import { registerSwarmMode } from "./swarm/swarm-mode.ts";
+import { outstandingWork } from "./runtime/outstanding-work.ts";
 
 export * from "./testing/test-helpers.ts";
 
@@ -267,7 +268,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 	registerSwarmMode(pi, {
 		environment: process.env,
 		isOrchestratorMode: () => orchestrator.getSnapshot().currentMode,
-		getRunningChildCount: () => runningSubagents.size,
+		getRunningChildCount: () => outstandingWork.count,
 	});
 
 	let latestContext: ExtensionContext | undefined;

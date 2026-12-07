@@ -164,16 +164,27 @@ the instructions, as long as the first copy is still in the conversation.
 
 A swarm turns off by itself once its board is finished: the table has at least
 one task row, every row is `done` or `dropped`, and no child of the session
-still runs. Pi checks that each time the lead's run settles and tells you in
-one notification. A board it cannot read as that table keeps the swarm on.
+still runs (a verifier run of another session that this session only watches
+does not count). Pi checks that each time the lead's run settles and tells you
+in one notification. After the header, every line with an unescaped `|` is a
+row, with or without a leading pipe; a board it cannot read as that table
+keeps the swarm on.
 
 Swarm mode survives `/reload`, resuming the session and `/tree` navigation:
 the session records each change, and the branch you are on decides whether a
-swarm is active. When Pi compacts the conversation of an active swarm and the
-instructions fell out of it, one copy comes back with the line "The swarm is
-still active. Read the board again before you act."; the compaction does not
-start a run. A forked child never sees the swarm instructions, the restart
-message or the stop message in its copy of the conversation.
+swarm is active. When the instructions are no longer in the conversation of an
+active swarm, after a compaction, a `/tree` move onto a compaction, or a
+session start, one copy comes back with the line "The swarm is still active.
+Read the board again before you act."; this starts no run. A compaction
+summary is text the model wrote and can quote the instructions, so the lead or
+a forked child may meet them a second time there. A forked child never sees
+the swarm instructions, the restart message or the stop message in its copy of
+the conversation. A `/fork` or `/clone` of the session starts with swarm mode
+off: the swarm and its board belong to the session that started it.
+
+Swarm mode assumes one live Pi process per session: two processes on the same
+saved session each keep their own swarm switch and their own count of running
+subagents (see `root-owner.lock` in [Messaging anyone in the tree](#messaging-anyone-in-the-tree)).
 
 `/swarm` refuses, and creates nothing:
 
@@ -183,6 +194,8 @@ message or the stop message in its copy of the conversation.
 - when the artifact root lies inside a checkout of the repository, where a
   worktree child could not read the board; point `PI_ARTIFACT_PROJECT_ROOT`
   elsewhere;
+- when Git fails to read the repository of the session's folder, so that
+  check cannot be made; the message names Git's error;
 - in a child session: the command exists only in the top-level session.
 
 Orchestrator mode changes what the parent session is for as long as it is on:
@@ -1946,7 +1959,7 @@ node --test test/launch/interactive-launch.test.ts
 
 `test/mux/herdr-core.test.ts` covers detection, the setup hint, child terminal creation with Herdr app labels, I/O, screen polling, and close. `test/mux/herdr-core-placement.test.ts` covers the `auto`, `tab`, `same-tab`, and `grouped` policies and the error for any other value. `test/launch/interactive-launch.test.ts` covers launch parity for cwd, env, flags, trust-project approval, session settings, model and thinking resolution, tool narrowing, skills, lifecycle policy, forked children, and the close of a terminal whose launch command never arrives. `test/launch/background-host.test.ts` runs background children through a fake `herdr-core` that executes them, `src/runtime/test/background-watch-hosted.test.ts` covers the watcher's wait for a hosted exit report, and `src/tools/test/hosted-terminal-status.test.ts` covers the status reports. `test/mux/herdr-core-work.test.ts` covers the outstanding work label, and `src/mux/test/herdr-core-ownership.test.ts`, `src/mux/test/herdr-core-cleanup.test.ts`, and `test/mux/herdr-core-reaper.test.ts` cover the cleanup of hosted terminals.
 
-The live scripts are a small core that proves what the unit tests cannot: the behavior of a real model, the real Herdr app and herdr-core, and real Pi processes that no unit suite starts. `test:live-herdr-pi`, `test:live-herdr-core-pi` and `test:live-herdr-timeout-wrap-up` cover child terminals, panes and tabs in the Herdr app; `test:live-herdr-wait-answer` covers messaging between a TUI parent and an interactive child; `test:live-herdr-cache-warming` covers cache warming against a real provider; `test:e2e-live-builtin-tools` covers Pi's built-in extensions and MCP servers in real children, and a real worktree child's `skills: @project` with and without project trust (scenarios `S1` and `S2`), and is the reference for the delegation classification; `test:e2e-live-background-parent` covers a real model's notes, questions and answers between `pi -p` parents and background children; `test:e2e-live-interrupt` and `test:live-herdr-interrupt` cover a real parent's `interrupt` to a child stuck in a tool call (top-level or inside a codemode script) or idle, with the same child process before and after; `test:e2e-live-status` and `test:live-herdr-status` cover a real parent that finds out with `subagent_status` alone what its child's background jobs printed (an exit code, an error line, a code word buried in a 2,400-line log) and which foreground command the child is stuck in, and how the TUI draws those status blocks; `test:e2e-live-idle-alert` covers the idle alert with a 60 s limit (`PI_SUBAGENT_LIVE_IDLE_LIMIT_SECONDS`): one alert to a held `pi -p` parent and to an idle parent runtime in the script's own process when a child's call goes silent (a fixture tool, a silent `bash`), how the parent reacts, and no alert for a call that prints every 20 s, a `bash` call with a larger declared `timeout`, or an agent with `idle-alert: off`; `test:e2e-live-busy-parent` and `test:e2e-live-child-role` measure model behavior before and after a change; `test:e2e-live-verified-fanout` and `test:live-verifier-runtime` cover verified fan-out with the real verifier; `test:live-swarm` runs `/swarm` in a `pi -p` lead on a fixture repository with four independent file fixes and one task that waits for two of them, and prints how many children the lead launched in how many messages, whether the board holds one row per task with a child name, whether every row ended `done` or `dropped`, and the lead's token use; `test:live-test-teardown` checks the live teardown helper against real processes.
+The live scripts are a small core that proves what the unit tests cannot: the behavior of a real model, the real Herdr app and herdr-core, and real Pi processes that no unit suite starts. `test:live-herdr-pi`, `test:live-herdr-core-pi` and `test:live-herdr-timeout-wrap-up` cover child terminals, panes and tabs in the Herdr app; `test:live-herdr-wait-answer` covers messaging between a TUI parent and an interactive child; `test:live-herdr-cache-warming` covers cache warming against a real provider; `test:e2e-live-builtin-tools` covers Pi's built-in extensions and MCP servers in real children, and a real worktree child's `skills: @project` with and without project trust (scenarios `S1` and `S2`), and is the reference for the delegation classification; `test:e2e-live-background-parent` covers a real model's notes, questions and answers between `pi -p` parents and background children; `test:e2e-live-interrupt` and `test:live-herdr-interrupt` cover a real parent's `interrupt` to a child stuck in a tool call (top-level or inside a codemode script) or idle, with the same child process before and after; `test:e2e-live-status` and `test:live-herdr-status` cover a real parent that finds out with `subagent_status` alone what its child's background jobs printed (an exit code, an error line, a code word buried in a 2,400-line log) and which foreground command the child is stuck in, and how the TUI draws those status blocks; `test:e2e-live-idle-alert` covers the idle alert with a 60 s limit (`PI_SUBAGENT_LIVE_IDLE_LIMIT_SECONDS`): one alert to a held `pi -p` parent and to an idle parent runtime in the script's own process when a child's call goes silent (a fixture tool, a silent `bash`), how the parent reacts, and no alert for a call that prints every 20 s, a `bash` call with a larger declared `timeout`, or an agent with `idle-alert: off`; `test:e2e-live-busy-parent` and `test:e2e-live-child-role` measure model behavior before and after a change; `test:e2e-live-verified-fanout` and `test:live-verifier-runtime` cover verified fan-out with the real verifier; `test:live-swarm` runs `/swarm` in a `pi -p` lead on a fixture Node repository with four independent stub modules and one that composes two of them, each with its own tests, and passes only when `node --test src/` then passes with the test files unchanged, the lead launched at least two children with at least two in one `subagent` call, the board (read with `readBoardProgress`) is finished, and the lead session's last swarm state is off; it prints the children per message, the lead's token use and cost, each child's reply length, and whether the lead changed the board with row edits, whole-file writes or shell redirection; `test:live-test-teardown` checks the live teardown helper against real processes.
 
 Live scripts take their scenarios as arguments (`node scripts/<script> [scenario...]`) or as a variable (`PI_SUBAGENT_LIVE_BUILTIN_SCENARIOS`, `CELL`), and run all of them by default. `PI_SUBAGENT_LIVE_EVIDENCE_DIR` receives the sessions, fixture logs and a summary per scenario, `PI_SUBAGENT_KEEP_E2E_TMP=1` keeps the temp root, `PI_E2E_PI_BIN` names the `pi` to run, and `PI_SUBAGENT_LIVE_REPO` points a baseline run at another checkout. Run a live script with the `PI_SUBAGENT_*` variables of an enclosing subagent unset.
 

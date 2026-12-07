@@ -15,7 +15,13 @@ import {
 	writeVerifiedRunDeliveryReceipt,
 	writeVerifiedRunManifest,
 } from "../../src/vf/run/types.ts";
-import { getLiveSlotCount, resetSpawnWidthForTest } from "../../src/runtime/spawn-width.ts";
+import {
+	getLiveSlotCount,
+	getSpawnWidthLimit,
+	initializeSpawnWidthForSession,
+	resetSpawnWidthForTest,
+	tryAcquireSlots,
+} from "../../src/runtime/spawn-width.ts";
 import { resetSubagentStateForTest, runningSubagents, stopRunningSubagent } from "../../src/runtime/wiring.ts";
 import { moduleAbortController } from "../../src/runtime/state.ts";
 import { isPidAlive } from "../../src/runtime/pid-liveness.ts";
@@ -31,6 +37,7 @@ import {
 	writeStoredVerifiedRun,
 } from "../support/verified-runs.ts";
 import { isolateGitForSuite } from "../support/git-repository.ts";
+import { ADOPTION_SESSION_ID, adoptionManifest } from "../support/verified-run-adoption.ts";
 
 const RUN_TIMEOUT = 120_000;
 
@@ -160,6 +167,48 @@ void describe("verified fan-out reattach", () => {
 		assert.equal(messages.length, 1);
 		assert.match(messages[0].content, /Final report for VF-GOOD/);
 		assert.equal(getLiveSlotCount(), 0, "adopted watcher released its slots");
+		rmSync(artifactRoot, { recursive: true, force: true });
+	});
+
+	void it("counts every candidate of an adopted live run, also above a lowered limit, and frees them at its end", async () => {
+		const repo = createTestDir();
+		const artifactRoot = createTestDir();
+		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		initializeSpawnWidthForSession({ PI_SUBAGENT_MAX_SPAWN_WIDTH: "16" });
+		const runId = "vf-test-12345678";
+		const runDir = join(verifiedRunsBaseDir(repo), "vf-runs", runId);
+		mkdirSync(runDir, { recursive: true });
+		const manifest = adoptionManifest(runId, repo);
+		const now = new Date().toISOString();
+		manifest.version = 4;
+		manifest.state = "running";
+		manifest.lease = { pid: process.pid, label: "fixture", startedAt: now, heartbeatAt: now };
+		manifest.request.candidateCount = 20;
+
+		const [candidate] = manifest.request.candidates;
+		assert.ok(candidate);
+
+		manifest.request.candidates = Array.from({ length: 20 }, (_, index) => ({
+			...candidate,
+			index: index + 1,
+			sessionFile: `/candidate-${index}.jsonl`,
+		}));
+
+		writeVerifiedRunManifest(runDir, manifest);
+
+		const adopted = await adoptVerifiedRuns(captureSink().sink, repo, { sessionId: ADOPTION_SESSION_ID });
+
+		assert.equal(adopted[0]?.action, "watching");
+		assert.equal(getLiveSlotCount(), 20, "all 20 running candidates hold a slot");
+		assert.equal(tryAcquireSlots(1, getSpawnWidthLimit()), false, "no new child fits above the limit");
+
+		const watchers = [...runningSubagents.values()].flatMap((running) =>
+			running.completionPromise ? [running.completionPromise] : [],
+		);
+
+		moduleAbortController.abort();
+		await Promise.all(watchers);
+		assert.equal(getLiveSlotCount(), 0, "the watcher's end frees exactly what it took");
 		rmSync(artifactRoot, { recursive: true, force: true });
 	});
 

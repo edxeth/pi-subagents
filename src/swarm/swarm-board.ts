@@ -64,6 +64,10 @@ export function createSwarmBoard(swarmRoot: string, task: string) {
 	return paths;
 }
 
+function holdsUnescapedPipe(line: string) {
+	return /(?<!\\)\|/.test(line);
+}
+
 function tableCells(line: string) {
 	const inner = line
 		.trim()
@@ -92,7 +96,7 @@ type BoardProgress = { parsed: false; reason: string } | { parsed: true; rows: n
 
 function readTable(lines: readonly string[]) {
 	const headerIndex = lines.findIndex((line) => {
-		if (!line.trim().startsWith("|")) return false;
+		if (!holdsUnescapedPipe(line)) return false;
 		const cells = new Set(tableCells(line).map((cell) => cell.toLowerCase()));
 
 		return cells.has("state");
@@ -105,8 +109,9 @@ function readTable(lines: readonly string[]) {
 	let rows = 0;
 	let finished = true;
 
+	// WARNING: Markdown makes the leading pipe optional, so every later line with an unescaped pipe is a row; a skipped row could end the swarm early.
 	for (const line of lines.slice(headerIndex + 1)) {
-		if (!line.trim().startsWith("|")) continue;
+		if (!holdsUnescapedPipe(line)) continue;
 		const cells = tableCells(line);
 
 		if (isSeparatorRow(cells)) continue;

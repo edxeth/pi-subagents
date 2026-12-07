@@ -25,6 +25,16 @@ const scope: fc.Arbitrary<SpawnWidthScope> = fc.oneof(
 		.map((operatorCeiling) => ({ kind: "top-level", operatorCeiling }) satisfies SpawnWidthScope),
 );
 
+const childIdentity = fc
+	.constantFrom(
+		"PI_SUBAGENT_AGENT",
+		"PI_SUBAGENT_PARENT_SESSION",
+		"PI_SUBAGENT_NAME",
+		"PI_SUBAGENT_SESSION",
+		"PI_SUBAGENT_SURFACE",
+	)
+	.map((key) => ({ PI_SUBAGENT_AGENT: "", [key]: key === "PI_SUBAGENT_AGENT" ? "lead" : "x" }));
+
 function wholeNumber(text: string | undefined) {
 	return text !== undefined && /^\d+$/.test(text.trim()) ? Number(text.trim()) : undefined;
 }
@@ -44,18 +54,24 @@ void describe("the spawn width rule", () => {
 		);
 	});
 
-	void it("caps a child session at 16 whatever the operator and inherited widths say", () => {
+	void it("caps a child session at 16 whatever the operator and inherited widths say, also a resumed child without an agent name", () => {
 		fc.assert(
-			fc.property(maybe(widthText), maybe(widthText), maybe(widthText), (max, width, effective) => {
-				initializeSpawnWidthForSession({
-					PI_SUBAGENT_AGENT: "lead",
-					PI_SUBAGENT_MAX_SPAWN_WIDTH: max,
-					PI_SUBAGENT_SPAWN_WIDTH: width,
-					PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE: effective,
-				});
+			fc.property(
+				childIdentity,
+				maybe(widthText),
+				maybe(widthText),
+				maybe(widthText),
+				(identity, max, width, effective) => {
+					initializeSpawnWidthForSession({
+						...identity,
+						PI_SUBAGENT_MAX_SPAWN_WIDTH: max,
+						PI_SUBAGENT_SPAWN_WIDTH: width,
+						PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE: effective,
+					});
 
-				assert.ok(getSpawnWidthLimit() <= 16);
-			}),
+					assert.ok(getSpawnWidthLimit() <= 16);
+				},
+			),
 		);
 	});
 

@@ -3,8 +3,6 @@ import { resolveArtifactProjectRoot } from "../../artifact-storage.ts";
 import { runningSubagents, moduleAbortController } from "../../runtime/state.ts";
 import {
 	claimSpawnWidthSlot,
-	getSpawnWidthConfigError,
-	getSpawnWidthLimit,
 	releaseSlots,
 	releaseSpawnWidthSlotOnCompletion,
 	tryAcquireSlots,
@@ -226,8 +224,8 @@ function registerAdoptedWatcher(
 ) {
 	const authorized = authorizedRecipientIds(manifest).includes(options.sessionId ?? "");
 	const acquireCount = authorized ? manifest.request.candidateCount : 0;
-	const adoptLimit = getSpawnWidthConfigError() === undefined ? getSpawnWidthLimit() : null;
-	const slotsAcquired = acquireCount > 0 && tryAcquireSlots(acquireCount, adoptLimit);
+	// WARNING: running candidates are a fact, not a request: they take their slots even above a limit lowered since their launch.
+	const slotsAcquired = acquireCount > 0 && tryAcquireSlots(acquireCount, null);
 	const reserved = slotsAcquired ? manifest.request.candidateCount - 1 : 0;
 
 	const running: RunningSubagent = {

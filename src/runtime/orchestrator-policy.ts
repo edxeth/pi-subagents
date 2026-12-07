@@ -8,16 +8,6 @@ export function isNonEmpty(value: string | undefined): value is string {
 	return Value.Check(NON_EMPTY_STRING_SCHEMA, value) && value.trim().length > 0;
 }
 
-export function isSubagentChildEnvironment(env: Readonly<Record<string, string | undefined>> = process.env) {
-	return [
-		"PI_SUBAGENT_AGENT",
-		"PI_SUBAGENT_PARENT_SESSION",
-		"PI_SUBAGENT_NAME",
-		"PI_SUBAGENT_SESSION",
-		"PI_SUBAGENT_SURFACE",
-	].some((key) => isNonEmpty(env[key]));
-}
-
 export function normalizeOrchestratorTools(toolNames: readonly string[]) {
 	return [...new Set(toolNames.filter((name) => Value.Check(NON_EMPTY_STRING_SCHEMA, name)))];
 }

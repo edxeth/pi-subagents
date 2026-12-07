@@ -4,8 +4,8 @@ import type {
 	ExtensionContext,
 	SessionEntry,
 } from "@earendil-works/pi-coding-agent";
-import { isSubagentChildEnvironment } from "../runtime/orchestrator-policy.ts";
-import { getSpawnWidthLimit } from "../runtime/spawn-width.ts";
+import { isSubagentChildEnvironment } from "../runtime/child-environment.ts";
+import { getSpawnWidthConfigError, getSpawnWidthLimit } from "../runtime/spawn-width.ts";
 import { createSwarmBoard, readBoardProgress } from "./swarm-board.ts";
 import { checkoutHoldingSwarmRoot, swarmRootOf } from "./swarm-folder.ts";
 import {
@@ -59,13 +59,37 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 
 	let active: SwarmPaths | undefined;
 	let onRunStart: (() => void) | undefined;
+	// WARNING: Pi queues a message sent during a run outside the projection until the turn ends; this remembers instructions sent since the projection was last the truth.
+	let instructionsSent = false;
 
-	function rebuild(ctx: Pick<ExtensionContext, "sessionManager">) {
-		active = readSwarmOnBranch(readBranch(ctx));
+	function rulesInConversation(ctx: Pick<ExtensionContext, "sessionManager">) {
+		return instructionsSent || holdsSwarmInstructions(ctx.sessionManager.buildSessionProjection().messages);
 	}
 
-	function turnOn(paths: SwarmPaths) {
-		pi.appendEntry(SWARM_STATE_ENTRY_TYPE, swarmOnState(paths));
+	function rebuild(ctx: Pick<ExtensionContext, "sessionManager">) {
+		active = readSwarmOnBranch(readBranch(ctx), ctx.sessionManager.getSessionId());
+	}
+
+	function restoreInstructions(ctx: Pick<ExtensionContext, "sessionManager">) {
+		instructionsSent = false;
+
+		if (!active || getSpawnWidthConfigError() !== undefined || rulesInConversation(ctx)) return;
+
+		// WARNING: triggerTurn false: an idle session stores the reminder without a run, a streaming one appends it after the turn.
+		pi.sendMessage(
+			{
+				customType: SWARM_INSTRUCTIONS_MESSAGE_TYPE,
+				content: swarmReminder(getSpawnWidthLimit(), active),
+				display: false,
+				details: { ...active, reminder: true },
+			},
+			{ triggerTurn: false },
+		);
+		instructionsSent = true;
+	}
+
+	function turnOn(paths: SwarmPaths, sessionId: string) {
+		pi.appendEntry(SWARM_STATE_ENTRY_TYPE, swarmOnState(paths, sessionId));
 		active = paths;
 	}
 
@@ -109,8 +133,20 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 			return;
 		}
 
-		const swarmRoot = swarmRootOf(ctx.cwd, ctx.sessionManager.getSessionId());
-		const checkout = await checkoutHoldingSwarmRoot(swarmRoot, ctx.cwd);
+		const sessionId = ctx.sessionManager.getSessionId();
+		const swarmRoot = swarmRootOf(ctx.cwd, sessionId);
+		let checkout: string | undefined;
+
+		try {
+			checkout = await checkoutHoldingSwarmRoot(swarmRoot, ctx.cwd);
+		} catch (error) {
+			ctx.ui.notify(
+				`/swarm cannot tell whether ${swarmRoot} is inside a checkout of this repository, so it keeps no board there: ${error instanceof Error ? error.message : String(error)}. Fix that, then run /swarm again.`,
+				"error",
+			);
+
+			return;
+		}
 
 		if (checkout !== undefined) {
 			ctx.ui.notify(
@@ -123,21 +159,22 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 
 		const paths = createSwarmBoard(swarmRoot, task);
 		const limit = getSpawnWidthLimit();
-		const rulesInConversation = holdsSwarmInstructions(ctx.sessionManager.buildSessionProjection().messages);
+		const restart = rulesInConversation(ctx);
 
-		turnOn(paths);
+		turnOn(paths, sessionId);
 		ctx.ui.notify(`Swarm mode is on. Board: ${paths.boardFile}`, "info");
 		await sendAndHoldInPrintMode(ctx, () => {
 			// WARNING: triggerTurn false, never a steer: Pi steers one message per turn, so a busy lead would read the instructions in a turn without the task. Held until the turn ends, they land just before the steered task.
 			pi.sendMessage(
 				{
-					customType: rulesInConversation ? SWARM_RESTART_MESSAGE_TYPE : SWARM_INSTRUCTIONS_MESSAGE_TYPE,
-					content: rulesInConversation ? swarmRestart(limit, paths) : swarmInstructions(limit, paths),
+					customType: restart ? SWARM_RESTART_MESSAGE_TYPE : SWARM_INSTRUCTIONS_MESSAGE_TYPE,
+					content: restart ? swarmRestart(limit, paths) : swarmInstructions(limit, paths),
 					display: false,
 					details: { ...paths, limit },
 				},
 				{ triggerTurn: false },
 			);
+			instructionsSent = true;
 			pi.sendUserMessage(task, { deliverAs: "steer" });
 		});
 	}
@@ -195,6 +232,14 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 				return;
 			}
 
+			const widthError = getSpawnWidthConfigError();
+
+			if (widthError !== undefined) {
+				ctx.ui.notify(`/swarm cannot start: ${widthError}`, "error");
+
+				return;
+			}
+
 			const current = active;
 
 			if (current) {
@@ -211,10 +256,12 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 
 	pi.on("session_start", (_event, ctx) => {
 		rebuild(ctx);
+		restoreInstructions(ctx);
 	});
 
 	pi.on("session_tree", (_event, ctx) => {
 		rebuild(ctx);
+		restoreInstructions(ctx);
 	});
 
 	pi.on("agent_start", () => {
@@ -222,23 +269,12 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 	});
 
 	pi.on("session_compact", (_event, ctx) => {
-		if (!active || holdsSwarmInstructions(ctx.sessionManager.buildSessionProjection().messages)) return;
-
-		// WARNING: triggerTurn false: an idle session stores the reminder without a run, a streaming one appends it after the turn.
-		pi.sendMessage(
-			{
-				customType: SWARM_INSTRUCTIONS_MESSAGE_TYPE,
-				content: swarmReminder(getSpawnWidthLimit(), active),
-				display: false,
-				details: { ...active, reminder: true },
-			},
-			{ triggerTurn: false },
-		);
+		restoreInstructions(ctx);
 	});
 
 	// WARNING: a reminder sent while a run streams lands only after the turn; until then each request carries a copy that is not stored.
 	pi.on("context", (event) => {
-		if (!active || holdsSwarmInstructions(event.messages)) return undefined;
+		if (!active || getSpawnWidthConfigError() !== undefined || holdsSwarmInstructions(event.messages)) return undefined;
 
 		return {
 			messages: [

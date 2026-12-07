@@ -1,5 +1,5 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { isSubagentChildEnvironment } from "./orchestrator-policy.ts";
+import { isSubagentChildEnvironment } from "./child-environment.ts";
 import { readOwnProcessGroup } from "./process-group-liveness.ts";
 
 export type SweepNoticeLevel = "info" | "warning" | "error";

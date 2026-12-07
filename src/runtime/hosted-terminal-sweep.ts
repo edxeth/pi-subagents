@@ -1,5 +1,5 @@
 import { traceSubagentLaunch } from "../launch/trace.ts";
-import { isSubagentChildEnvironment } from "./orchestrator-policy.ts";
+import { isSubagentChildEnvironment } from "./child-environment.ts";
 
 async function runHostedTerminalSweep() {
 	try {
