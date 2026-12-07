@@ -2,6 +2,8 @@ import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { adoptJob } from "../../runtime/adopted-jobs.ts";
 import { stopAllJobs } from "../../runtime/background-jobs.ts";
+import type { BackgroundJob } from "../../runtime/background-jobs.ts";
+import { exitDisplay } from "../background-command-display.ts";
 import { jobExitReporter } from "../background-exit-report.ts";
 import { afterEach, assert, createTestDir, describe, it } from "../../../test/support/index.ts";
 import { type ExitDetails, exitRenderer, plain } from "../../../test/support/background-render.ts";
@@ -74,6 +76,51 @@ void describe("the exit message of a job whose log cannot be read or written", (
 		const rows = plain(exitRenderer()(message.details, message.content)).join("\n");
 
 		assert.match(rows, /its log could not be read/);
+		assert.match(rows, /its log could not be written/);
+		assert.ok(!rows.includes("no output"), rows);
+	});
+
+	void it("draws a log that is gone at the job's end as gone, with no 'no output' row (review F8)", () => {
+		const ended: BackgroundJob = {
+			id: "j-66",
+			state: "exited",
+			command: "make",
+			cwd: "/",
+			startedAt: 0,
+			endedAt: 10,
+			exitCode: 0,
+			logCuts: 0,
+			logPath: "/gone",
+		};
+
+		const display = exitDisplay(ended, { tail: { lines: [], more: false, gone: true }, pruneError: undefined });
+		const content = "Background job j-66 exited 0 after 0s: make. Its log /gone is gone.";
+		const rows = plain(exitRenderer()({ ...ended, display }, content)).join("\n");
+
+		assert.match(rows, /its log is gone/);
+		assert.ok(!rows.includes("no output"), rows);
+	});
+
+	void it("draws an empty log after a failed write as the failure, with no 'no output' row (review F8)", () => {
+		const ended: BackgroundJob = {
+			id: "j-67",
+			state: "exited",
+			command: "make",
+			cwd: "/",
+			startedAt: 0,
+			endedAt: 10,
+			exitCode: 0,
+			logCuts: 0,
+			logPath: "/l",
+			logError: "ENOSPC: no space left on device",
+		};
+
+		const display = exitDisplay(ended, { tail: { lines: [], more: false }, pruneError: undefined });
+
+		const rows = plain(exitRenderer()({ ...ended, display }, "Background job j-67 exited 0 after 0s: make.")).join(
+			"\n",
+		);
+
 		assert.match(rows, /its log could not be written/);
 		assert.ok(!rows.includes("no output"), rows);
 	});

@@ -3,7 +3,7 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { formatElapsed } from "../runtime/elapsed-format.ts";
-import { type ExitDisplay, ExitDisplaySchema, LOG_UNREAD_WARNING } from "./background-command-display.ts";
+import { type ExitDisplay, ExitDisplaySchema, logIsUnknown } from "./background-command-display.ts";
 import {
 	codeBlock,
 	contentText,
@@ -145,8 +145,7 @@ function exitLines(facts: ExitFacts, state: DisplayState, content: string, paint
 	const more = view.logMore ?? false;
 
 	const lines = tailLines(content, view.logLines);
-	const unread = view.warnings.some((warning) => warning.text === LOG_UNREAD_WARNING);
-	const empty = facts.state === "failed" || unread ? undefined : "no output";
+	const empty = facts.state === "failed" || logIsUnknown(view.warnings) ? undefined : "no output";
 	const log = logRows({ lines, more, empty }, paint, width);
 
 	return [
