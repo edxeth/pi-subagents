@@ -12,11 +12,6 @@ import {
 
 const BUILTIN_TOOL_NAMES = new Set(["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"]);
 
-// WARNING: exec_command was named background_command; an agent file that denies the old name must not get the tool back.
-const DEPRECATED_TOOL_NAME_ALIASES: ReadonlyMap<string, string> = new Map([
-	["background_command", EXEC_COMMAND_TOOL_NAME],
-]);
-
 const KNOWN_TOOL_NAMES = new Set<string>([
 	...BUILTIN_TOOL_NAMES,
 	SUBAGENT_DONE_TOOL_NAME,
@@ -39,9 +34,6 @@ export function resolveDenyTools(agentDefs: AgentDefaults | null) {
 			.map((s) => s.trim())
 			.filter(Boolean)) {
 			denied.add(t);
-			const renamed = DEPRECATED_TOOL_NAME_ALIASES.get(t);
-
-			if (renamed) denied.add(renamed);
 		}
 	}
 

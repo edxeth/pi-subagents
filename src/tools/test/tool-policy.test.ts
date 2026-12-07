@@ -6,7 +6,6 @@ import {
 	getSubagentToolDeniedNamesForTest,
 	getSubagentToolLaunchArgsForTest,
 	getSubagentToolsWarningForTest,
-	resolveDenyToolsForTest,
 	getExtensionLaunchArgsForTest,
 	getSubagentsExtensionPathForTest,
 	isPreparedChildSpawningAllowedForTest,
@@ -106,13 +105,6 @@ void describe("tool policy", () => {
 				"--tools",
 				"exec,subagent_done,subagent_message,subagent_wait_answer,subagent,subagent_resume,subagent_kill,subagent_status,exec_command",
 			]);
-		});
-
-		void it("keeps exec_command denied for an agent file that denies its former name background_command", () => {
-			const denied = resolveDenyToolsForTest({ spawning: true, denyTools: "read, background_command" });
-
-			assert.equal(denied.has("exec_command"), true);
-			assert.equal(getSubagentToolAllowlistForTest("exec", denied, true).includes("exec_command"), false);
 		});
 
 		void it("keeps exec_command with the spawning tools, so a spawning child can keep its tool calls short for its children (ADR 0007)", () => {

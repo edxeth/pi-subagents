@@ -2,7 +2,7 @@
 
 Status: accepted (2026-10-28; items 4, 8 and 9 amended 2026-10-29: leftovers, crash records, the log cap and log retention; items 2 and 9 amended 2026-11-30: logs in the temp folder, deleted with their session; items 2, 3, 4 and 9 amended again 2026-11-30: unique log names, open-file proof, claim recovery, the former layout read-only)
 
-The tool was named `background_command` until 2026-12-06, when it became `exec_command`; `deny-tools: background_command` still removes it.
+The tool was named `background_command` until 2026-12-06, when it became `exec_command`.
 
 Pi delivers a steering message only after the whole tool batch of the current assistant turn has returned (`agent-loop.js` polls the steering queue at the run's start and after each turn's tool batch, never inside one). ADR 0006 states the consequence for tree messages: a steer waits behind a running tool call. For a parent this means that a child's question arrives in its inbox and is claimed within milliseconds, but its model reads it only when its running `bash` or `codemode` call returns. The child waits in `subagent_wait_answer` up to its reply deadline (600 s by default) and then ends as "needs input"; the parent answers by resuming it. Nothing is lost, but a command that runs for minutes idles the child for minutes and then restarts it. A live baseline with a 60 s command gave a question-to-answer time of 59 s; a free parent answers in 2 to 4 s.
 
