@@ -118,19 +118,21 @@ export async function runMovableCall(deps: MovableCallDeps) {
 		}
 
 		if (!moveModule) return { moved: false, reason: "the move code is not loaded" } satisfies MoveOutcome;
-		const committed = commitWith(moveModule, request);
+
+		const committed = commitWith(moveModule, request, (moved) => {
+			state = "moved";
+			job = moved;
+			signal?.removeEventListener("abort", forward);
+		});
 
 		if (!committed.moved) return committed;
-		state = "moved";
-		job = committed.job;
-		signal?.removeEventListener("abort", forward);
 		unregister?.();
 		release({ kind: "moved", text: committed.text, nested });
 
 		return committed.outcome;
 	};
 
-	const commitWith = (module: MoveModule, request: MoveRequest) =>
+	const commitWith = (module: MoveModule, request: MoveRequest, takeOver: (moved: MovedJob) => void) =>
 		module.commitMove({
 			pi: deps.sink,
 			request,
@@ -145,6 +147,7 @@ export async function runMovableCall(deps: MovableCallDeps) {
 			nested,
 			otherCalls: otherOpenCalls(deps.callId, deps.openCalls),
 			abort: () => inner.abort(),
+			takeOver,
 		});
 
 	const running = deps.execute(inner.signal, ownUpdate);

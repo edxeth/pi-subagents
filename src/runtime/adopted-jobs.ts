@@ -42,7 +42,7 @@ export interface AdoptJobOptions {
 interface PreparedAdoption {
 	job: BackgroundJob;
 	seed: (text: string) => void;
-	admit: () => AdoptedJob;
+	admit: (transfer?: (adopted: AdoptedJob) => void) => AdoptedJob;
 	discard: () => void;
 }
 
@@ -143,9 +143,15 @@ export function prepareAdoptedJob(options: AdoptJobOptions) {
 				);
 			}
 
-			notify();
 			settleEnded(job);
-			releaseHolder(holderPathFor(logPath));
+
+			try {
+				releaseHolder(holderPathFor(logPath));
+			} catch (holderError) {
+				job.recordError = `the log's holder could not be removed, so its log is kept until removed by hand: ${holderError instanceof Error ? holderError.message : String(holderError)}`;
+			}
+
+			notify();
 		},
 		stop: (state) => entry.stop(state),
 	};
@@ -153,8 +159,8 @@ export function prepareAdoptedJob(options: AdoptJobOptions) {
 	return {
 		job,
 		seed: (text) => writeFileSync(logPath, text),
-		admit: () => {
-			admitJob(entry);
+		admit: (transfer?: (adopted: AdoptedJob) => void) => {
+			admitJob(entry, () => transfer?.(adopted));
 
 			return adopted;
 		},

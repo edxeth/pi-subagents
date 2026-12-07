@@ -2,8 +2,8 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import type { AgentToolResult, BashToolDetails } from "@earendil-works/pi-coding-agent";
-import { assert as checkProperty, asyncProperty, boolean, shuffledSubarray } from "fast-check";
-import { listJobs, stopAllJobs } from "../../src/runtime/background-jobs.ts";
+import { assert as checkProperty, asyncProperty, boolean, constantFrom, shuffledSubarray } from "fast-check";
+import { listJobs, stopAllJobs, subscribeJobs } from "../../src/runtime/background-jobs.ts";
 import {
 	currentRunId,
 	type MoveOutcome,
@@ -19,6 +19,8 @@ import { assert, createTestDir } from "../support/index.ts";
 type Result = AgentToolResult<BashToolDetails | undefined>;
 
 type Step = "settle" | "move" | "load" | "abort";
+
+type Listener = "none" | "throwing" | "aborting";
 
 const REAL_RESULT: Result = {
 	content: [{ type: "text", text: "real output" }],
@@ -58,7 +60,7 @@ function scenario(failing: boolean) {
 }
 
 void describe("the single owner of a bash call's command", () => {
-	void it("reports each command once, never both as the call's result and as a job", async () => {
+	void it("reports each command once, never both as the call's result and as a job, whatever a job listener does", async () => {
 		const dir = createTestDir();
 
 		process.env.PI_JOB_LOG_TEMP_ROOT = join(dir, "job-logs");
@@ -69,13 +71,21 @@ void describe("the single owner of a bash call's command", () => {
 				shuffledSubarray<Step>(["settle", "move", "load", "abort"], { minLength: 4, maxLength: 4 }),
 				boolean(),
 				boolean(),
-				async (order, withAbort, failing) => {
+				constantFrom<Listener>("none", "throwing", "aborting"),
+				async (order, withAbort, failing, listener) => {
 					resetForegroundBashForTest();
 					setBashUnavailable(undefined);
 					await stopAllJobs();
 					const steps = withAbort ? order : order.filter((step) => step !== "abort");
 					const command = scenario(failing);
 					const caller = new AbortController();
+
+					const unsubscribe = subscribeJobs(() => {
+						if (listener === "throwing") throw new Error("a job listener failed");
+
+						if (listener === "aborting") caller.abort();
+					});
+
 					const exits: string[] = [];
 					let loaded!: () => void;
 
@@ -131,12 +141,20 @@ void describe("the single owner of a bash call's command", () => {
 						await flush();
 					}
 
+					unsubscribe();
+
 					const movedText = ended.text.startsWith("bash: the operator moved this command to the background");
 
 					if (outcome?.moved) {
 						assert.ok(movedText, `a committed move ends the call with the move's text: ${ended.text}`);
 						assert.equal(listJobs().length, 1, "one job owns the command");
 						assert.equal(exits.length, 1, "the job reports the command's end once");
+						assert.notEqual(listJobs()[0]?.state, "running", "the job has settled");
+						assert.notEqual(
+							listJobs()[0]?.error,
+							"Command aborted",
+							"the caller's abort no longer reaches a moved command",
+						);
 					} else {
 						assert.ok(!movedText, `a refused move leaves the call's own end: ${ended.text}`);
 						assert.equal(listJobs().length, 0, "no job for a command the call reported");

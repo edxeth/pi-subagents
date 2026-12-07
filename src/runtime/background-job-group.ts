@@ -113,3 +113,31 @@ export function holdsRecordedMember(rows: ProcessRow[], pid: number, members: Le
 		live.some((row) => row.pid === member.pid && Math.abs(row.startedAt - member.startedAt) <= START_TIME_TOLERANCE_MS),
 	);
 }
+
+// WARNING: the leftovers are read again after the scan: a stop or a forget during it wins.
+export async function currentLeftovers(
+	pid: number | undefined,
+	leftovers: () => Leftovers | undefined,
+	tools: ProcessTools,
+) {
+	const recorded = leftovers();
+
+	if (recorded === undefined || pid === undefined) return undefined;
+
+	if (!groupExists(pid)) return undefined;
+	const rows = await tools.readRows();
+
+	if (leftovers() === undefined) return undefined;
+
+	if (rows === undefined) return "unreadable";
+	const now = Date.now();
+	const live = liveMembers(rows, pid, now);
+
+	if (live.length === 0) return undefined;
+
+	if (recorded.kind === "processes" && holdsRecordedMember(rows, pid, recorded.members, now)) {
+		return { kind: "processes", members: live } satisfies Leftovers | undefined | "unreadable";
+	}
+
+	return { kind: "unconfirmed" } satisfies Leftovers | undefined | "unreadable";
+}

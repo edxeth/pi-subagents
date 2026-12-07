@@ -28,6 +28,7 @@ interface MoveFacts {
 	nested: boolean;
 	otherCalls: string[];
 	abort: () => void;
+	takeOver: (job: MovedJob) => void;
 }
 
 export interface MovedJob {
@@ -39,9 +40,7 @@ const BashExit = Type.Object({ exit_code: Type.Number() });
 
 const SavedOutput = Type.Object({ fullOutputPath: Type.String() });
 
-type CommittedMove =
-	| { moved: false; reason: string }
-	| { moved: true; outcome: MovedCall; text: string; job: MovedJob };
+type CommittedMove = { moved: false; reason: string } | { moved: true; outcome: MovedCall; text: string };
 
 const reporters = new WeakMap<object, (job: BackgroundJob) => void>();
 
@@ -123,7 +122,7 @@ function safeText(build: () => string) {
 	}
 }
 
-// WARNING: the commit order of ADR 0011: prepare the log and its holder, seed the output, admit the job; any failure before the admission removes what was made and leaves the call in the foreground.
+// WARNING: the commit order of ADR 0011: prepare the log and its holder, seed the output, admit the job, the call handing the command over (takeOver) before any job listener runs; any failure before the admission removes what was made and leaves the call in the foreground.
 function commitMove(facts: MoveFacts) {
 	const recordsDir = jobRecordsDir(facts.cwd);
 	const report = reporterFor(facts.pi);
@@ -156,7 +155,7 @@ function commitMove(facts: MoveFacts) {
 
 	try {
 		prepared.seed(facts.output);
-		adopted = prepared.admit();
+		adopted = prepared.admit((admitted) => facts.takeOver(movedJob(admitted)));
 	} catch (error) {
 		prepared.discard();
 
@@ -194,7 +193,7 @@ function commitMove(facts: MoveFacts) {
 		}),
 	);
 
-	return { moved: true, outcome, text, job: movedJob(adopted) } satisfies CommittedMove;
+	return { moved: true, outcome, text } satisfies CommittedMove;
 }
 
 export default { commitMove, partialText };

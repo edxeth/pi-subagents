@@ -3,13 +3,11 @@ import { randomBytes } from "node:crypto";
 import { closeSync, existsSync } from "node:fs";
 import { dirname } from "node:path";
 import {
+	currentLeftovers,
 	groupExists,
-	holdsRecordedMember,
 	type LeftoverProcess,
 	type Leftovers,
-	liveMembers,
 	loadProcessTools,
-	type ProcessTools,
 	type ProcessToolsLoader,
 	scanLeftovers,
 	signalGroup,
@@ -162,15 +160,28 @@ function defaultShell(command: string) {
 	} satisfies JobShell;
 }
 
+// WARNING: a listener runs after the transition it observes is complete; its failure is its own and never stops the next listener or the caller.
+function callEach(listeners: Set<() => void>, what: string) {
+	for (const listener of listeners) {
+		try {
+			listener();
+		} catch (error) {
+			console.error(
+				`[pi-subagents] a ${what} listener failed: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		}
+	}
+}
+
 export function notify() {
-	for (const listener of registry.listeners) listener();
+	callEach(registry.listeners, "background job");
 }
 
 export function noteJobOutput(job: BackgroundJob) {
 	job.outputAt = Date.now();
 	job.outputRevision = (job.outputRevision ?? 0) + 1;
 
-	for (const listener of outputListeners) listener();
+	callEach(outputListeners, "background job output");
 }
 
 export function subscribeJobOutput(listener: () => void) {
@@ -460,9 +471,19 @@ export function startJob(options: StartJobOptions) {
 	return job;
 }
 
-export function admitJob(entry: JobEntry) {
+// WARNING: transfer runs after the registration and before any listener: ownership moves before anyone can observe or act on the job.
+export function admitJob(entry: JobEntry, transfer?: () => void) {
 	if (registry.admissionClosed) throw new Error("Not started: this session is ending and stops its background jobs.");
 	registry.entries.set(entry.job.id, entry);
+
+	try {
+		transfer?.();
+	} catch (error) {
+		registry.entries.delete(entry.job.id);
+
+		throw error;
+	}
+
 	notify();
 }
 
@@ -480,29 +501,6 @@ export function honorsOperatorStop(id: string) {
 	return registry.entries.get(id)?.honorsOperatorStop === true;
 }
 
-async function currentLeftovers(job: BackgroundJob, tools: ProcessTools) {
-	const { leftovers, pid } = job;
-
-	if (leftovers === undefined || pid === undefined) return undefined;
-
-	if (!groupExists(pid)) return undefined;
-	const rows = await tools.readRows();
-
-	if (job.leftovers === undefined) return undefined;
-
-	if (rows === undefined) return "unreadable";
-	const now = Date.now();
-	const live = liveMembers(rows, pid, now);
-
-	if (live.length === 0) return undefined;
-
-	if (leftovers.kind === "processes" && holdsRecordedMember(rows, pid, leftovers.members, now)) {
-		return { kind: "processes", members: live } satisfies Leftovers | undefined | "unreadable";
-	}
-
-	return { kind: "unconfirmed" } satisfies Leftovers | undefined | "unreadable";
-}
-
 function forgetLeftovers(entry: JobEntry) {
 	entry.job.leftovers = undefined;
 	entry.forgetRecord();
@@ -512,7 +510,7 @@ export async function refreshLeftovers(id: string) {
 	const entry = registry.entries.get(id);
 
 	if (!entry) return undefined;
-	const current = await currentLeftovers(entry.job, await entry.processTools());
+	const current = await currentLeftovers(entry.job.pid, () => entry.job.leftovers, await entry.processTools());
 
 	if (current === undefined) forgetLeftovers(entry);
 	else if (current !== "unreadable") entry.job.leftovers = current;
@@ -527,7 +525,7 @@ export async function stopLeftovers(id: string) {
 	const { job } = entry;
 	const pid = entry.job.pid;
 	const tools = await entry.processTools();
-	const current = await currentLeftovers(job, tools);
+	const current = await currentLeftovers(job.pid, () => job.leftovers, tools);
 
 	if (current === "unreadable") return "unconfirmed";
 
