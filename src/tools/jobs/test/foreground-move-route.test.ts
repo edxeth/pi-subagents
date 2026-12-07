@@ -135,7 +135,9 @@ void describe("a move from the /jobs overlay", () => {
 			receiptWait: QUICK,
 		});
 
-		assert.deepEqual(sent, [{ to: "m-worker", body: "the lock hangs", kind: "background", origin: "operator" }]);
+		assert.deepEqual(sent, [
+			{ to: "m-worker", body: "the lock hangs", kind: "background", origin: "operator", target: { callId: "call-1" } },
+		]);
 		assert.deepEqual(result, { kind: "sent", text: "Moved worker's call to the background: job j-77", jobId: "j-77" });
 	});
 
@@ -179,7 +181,7 @@ void describe("a move from the /jobs overlay", () => {
 		assert.deepEqual(late, { kind: "error", text: "Not moved: that bash call already ended" });
 	});
 
-	void it("sends nothing for a child row whose call no longer runs, or when the child runs several movable calls (review F1)", async () => {
+	void it("sends nothing for a child row whose call no longer runs, and names the row's call as the letter's target when the child runs several movable calls (review F1)", async () => {
 		const member = childInbox();
 		const row = childCall("call-1", member);
 		const { sent, send } = letters({ verdict: "accepted", text: "ok" });
@@ -198,8 +200,10 @@ void describe("a move from the /jobs overlay", () => {
 
 		assert.equal(gone.text, "Not moved: that bash call is no longer running");
 		assert.equal(unmarked.text, "Not moved: that bash call is no longer running");
-		assert.equal(several.text, "Not moved: worker runs 2 bash calls; a move from here needs exactly one");
-		assert.deepEqual(sent, []);
+		assert.equal(several.kind, "error", "the fixture's receipt names no move");
+		assert.deepEqual(sent, [
+			{ to: "m-worker", body: "", kind: "background", origin: "operator", target: { callId: "call-1" } },
+		]);
 	});
 
 	void it("refuses a deeper member's call without sending: only its direct parent can move a command", async () => {

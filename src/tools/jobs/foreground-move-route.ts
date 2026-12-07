@@ -87,18 +87,14 @@ async function moveOwn(
 	} satisfies MoveResult;
 }
 
-// WARNING: review F1: a background letter names no call, so the child moves its one running bash call. The row is checked against a fresh read of the state file first: the call must still run and be the only movable one.
+// WARNING: review F1: the letter names the row's call (its target), so the child moves that call or nothing. The fresh read of the state file only saves a letter for a call already known to be gone.
 function staleRow(job: ListedJob, name: string, sessionFile: string, deps: MoveDeps) {
 	const read = (deps.readState ?? readChildStateSidecar)(sessionFile);
 
 	if (read.kind !== "ok") return `${name}'s state file cannot be read`;
 	const movable = read.state.runningTools.filter((tool) => tool.movable === true);
 
-	if (!movable.some((tool) => tool.id === job.id)) return "that bash call is no longer running";
-
-	if (movable.length > 1) return `${name} runs ${movable.length} bash calls; a move from here needs exactly one`;
-
-	return undefined;
+	return movable.some((tool) => tool.id === job.id) ? undefined : "that bash call is no longer running";
 }
 
 async function moveInChild(
@@ -115,7 +111,15 @@ async function moveInChild(
 	if (stale !== undefined) return notMoved(stale);
 
 	if (deps.letters === undefined) return notMoved("this session cannot message its subagents");
-	const letter: CheckedLetter = { to: route.to, body: note, kind: "background", origin: "operator" };
+
+	const letter: CheckedLetter = {
+		to: route.to,
+		body: note,
+		kind: "background",
+		origin: "operator",
+		target: { callId: job.id },
+	};
+
 	const { receipt } = await deps.letters(letter, deps.signal);
 
 	if (receipt.verdict === "queued") return { kind: "queued", text: `Queued for ${name}` } satisfies MoveResult;
