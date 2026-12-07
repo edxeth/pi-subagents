@@ -2,8 +2,13 @@ import type { AgentToolResult, ExtensionAPI, ExtensionToolContext } from "@earen
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { type Static, Type } from "typebox";
-import { formatBinaryBytes, LOG_SIZE_LIMIT_BYTES, LOG_TAIL_BYTES, readLogTail } from "../runtime/background-job-log.ts";
-import type { LogTail } from "../runtime/background-job-log.ts";
+import {
+	formatBinaryBytes,
+	LOG_SIZE_LIMIT_BYTES,
+	LOG_TAIL_BYTES,
+	readLogTail,
+	type LogTail,
+} from "../runtime/background-job-log.ts";
 import { pruneAllJobLogs } from "../runtime/background-job-log-retention.ts";
 import { jobRecordsDir, removeJobRecord, writeJobRecord } from "../runtime/background-job-records.ts";
 import {
@@ -20,7 +25,7 @@ import {
 	stopJob,
 	stopLeftovers,
 } from "../runtime/background-jobs.ts";
-import { formatElapsed } from "../runtime/elapsed-format.ts";
+import { listJobText, stateText, unknownJobText } from "./background-command-text.ts";
 import { installJobWidget } from "../runtime/job-widget.ts";
 import {
 	GONE_LOG_REASON,
@@ -209,31 +214,6 @@ function resultText(result: { content?: Array<{ type: string; text?: string }> }
 		.filter((block) => block.type === "text")
 		.map((block) => block.text ?? "")
 		.join("\n");
-}
-
-function elapsed(job: BackgroundJob) {
-	return formatElapsed(((job.endedAt ?? Date.now()) - job.startedAt) / MS_PER_SECOND);
-}
-
-function stateText(job: BackgroundJob, timeoutSeconds: number | undefined) {
-	if (job.state === "running") return `running for ${elapsed(job)}`;
-
-	if (job.state === "exited") {
-		const how = job.exitCode === null ? `ended by ${job.signal}` : `exited ${job.exitCode}`;
-
-		return `${how} after ${elapsed(job)}`;
-	}
-
-	if (job.state === "stopped")
-		return `${job.operatorStop ? "was stopped by the operator" : "stopped"} after ${elapsed(job)}`;
-
-	if (job.state === "timed-out") {
-		const limit = timeoutSeconds ?? Math.round(((job.endedAt ?? job.startedAt) - job.startedAt) / MS_PER_SECOND);
-
-		return `timed out at its ${limit} s limit`;
-	}
-
-	return `failed to start: ${job.error}`;
 }
 
 function cutText(job: BackgroundJob) {
@@ -498,7 +478,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 					}
 
 					return textResult(
-						jobs.map((job) => `${named(job)} ${stateText(job, timeouts.get(job.id))}: ${job.command}`).join("\n"),
+						jobs.map((job) => listJobText(job, timeouts.get(job.id))).join("\n"),
 						{ action: "status", jobs: jobs.map((job) => job.id), display: listDisplay(jobs, Date.now()) },
 						{
 							action: "status",
@@ -509,7 +489,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 
 				const job = findJob(params.id);
 
-				if (!job) throw new Error(`No job ${params.id} in this session.`);
+				if (!job) throw new Error(unknownJobText(params.id, listJobs(), timeouts));
 
 				if (job.leftovers !== undefined) await refreshLeftovers(job.id);
 				const tail = shownLogTail(job.logPath, params.tail ?? DEFAULT_TAIL_LINES);
@@ -525,7 +505,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 			if (params.id === undefined) throw new Error("Refused: action stop needs the id of a running job.");
 			const job = findJob(params.id);
 
-			if (!job) throw new Error(`No job ${params.id} in this session.`);
+			if (!job) throw new Error(unknownJobText(params.id, listJobs(), timeouts));
 
 			if (job.state !== "running") {
 				const base = { action: "stop" as const, id: job.id, state: job.state };
