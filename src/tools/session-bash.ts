@@ -2,11 +2,12 @@ import {
 	type BashToolOptions,
 	createBashToolDefinition,
 	type ExtensionAPI,
+	type ExtensionContext,
 	type ExtensionToolContext,
 	getShellConfig,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import type { JobShell } from "../runtime/background-jobs.ts";
+import { type JobShell, listJobs } from "../runtime/background-jobs.ts";
 import { durableTurnEnabled } from "../runtime/durable-turn.ts";
 import {
 	closeBashMoves,
@@ -23,6 +24,8 @@ const DISABLE_ENV = "PI_SUBAGENT_DISABLE_SESSION_BASH";
 const BUILTIN_SOURCE_PREFIX = "builtin:";
 
 const BASH_TOOL_NAME = "bash";
+
+const EXIT_MESSAGE_TYPE = "background_command_exit";
 
 export type BackgroundStart = (command: string, shell: JobShell) => string;
 
@@ -93,6 +96,16 @@ async function jobShell(
 	return resolved;
 }
 
+// WARNING: the renderer loads typebox and pi-tui, so a child loads it only when it holds a job or shows an exit message: after /reload or in a resumed session no move may follow.
+function exitMessageCanShow(ctx: ExtensionContext) {
+	return (
+		listJobs().length > 0 ||
+		ctx.sessionManager
+			.getEntries()
+			.some((entry) => entry.type === "custom_message" && entry.customType === EXIT_MESSAGE_TYPE)
+	);
+}
+
 function moveRefusalFor(mode: string) {
 	return (mode === "print" || mode === "json") && !durableTurnEnabled(mode) ? DURABLE_TURN_OFF_REASON : undefined;
 }
@@ -107,15 +120,18 @@ export function registerSessionBash(pi: ExtensionAPI, options: SessionBashOption
 	const owned = () => ownSource !== undefined && bashInEffect()?.sourceInfo.path === ownSource;
 	let rendererPending = options.exitRendererOnMove === true;
 
+	const registerExitRenderer = async () => {
+		if (!rendererPending) return;
+		const { registerBackgroundExitRenderer } = await import("./background-exit-render.ts");
+
+		if (rendererPending) registerBackgroundExitRenderer(pi);
+		rendererPending = false;
+	};
+
 	const loadMoveWithRenderer = async () => {
 		const module = await loadMove();
 
-		if (rendererPending) {
-			const { registerBackgroundExitRenderer } = await import("./background-exit-render.ts");
-
-			if (rendererPending) registerBackgroundExitRenderer(pi);
-			rendererPending = false;
-		}
+		await registerExitRenderer();
 
 		return module;
 	};
@@ -128,10 +144,12 @@ export function registerSessionBash(pi: ExtensionAPI, options: SessionBashOption
 		return owned() ? undefined : REPLACED_REASON;
 	};
 
-	pi.on("session_start", (_event, ctx) => {
+	pi.on("session_start", async (_event, ctx) => {
 		reopenBashMoves();
 		setMoveRefusal(moveRefusalFor(ctx.mode));
 		setBashUnavailable(optedOut ? DISABLED_REASON : REPLACED_REASON);
+
+		if (rendererPending && exitMessageCanShow(ctx)) await registerExitRenderer();
 	});
 
 	pi.on("session_shutdown", (event) => {
