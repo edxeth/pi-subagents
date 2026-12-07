@@ -1,6 +1,7 @@
 import { execFile, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { adoptJob } from "../adopted-jobs.ts";
+import { killProvenShellGroups } from "../background-job-exit-kill.ts";
 import { startJob, stopAllJobs } from "../background-jobs.ts";
 import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../../../test/support/index.ts";
 
@@ -63,6 +64,54 @@ void describe("running jobs at a process exit without a session end", () => {
 		} finally {
 			spawnSync("kill", ["-KILL", String(grandchild)]);
 		}
+	});
+
+	void it("signals no group whose shell libuv already reaped, though Node has not yet reported its exit", async () => {
+		const dir = createTestDir();
+
+		const stdout = await new Promise<string>((resolve) => {
+			execFile(process.execPath, [FIXTURE, dir, "reaped"], { encoding: "utf8", timeout: WAIT_MS * 4 }, (_error, out) =>
+				resolve(out),
+			);
+		});
+
+		const match = /grandchildren (\d+) (\d+)/.exec(stdout);
+
+		assert.ok(match, `the fixture printed no pids: ${stdout}`);
+		const grandchildren = [Number(match[1]), Number(match[2])];
+
+		try {
+			assert.deepEqual(
+				grandchildren.map((pid) => isLive(pid)),
+				[true, true],
+				"what each exited shell left running is the command's own",
+			);
+		} finally {
+			for (const pid of grandchildren) spawnSync("kill", ["-KILL", String(pid)]);
+		}
+	});
+
+	void it("signals a running job's group only when ps lists its shell with the recorded start in it", async () => {
+		const dir = createTestDir();
+
+		const job = startJob({
+			command: "sleep 30",
+			cwd: dir,
+			logPathFor: (id) => join(dir, `${id}.log`),
+			onEnd: () => {},
+		});
+
+		const { pid } = job;
+
+		assert.ok(pid !== undefined);
+		killProvenShellGroups(() => undefined);
+		assert.equal(isLive(pid), true, "an unreadable process table proves nothing");
+		killProvenShellGroups(() => `${pid} ${pid} 10-00:00:00 S\n`);
+		assert.equal(isLive(pid), true, "a shell pid listed with another start is unproven");
+		killProvenShellGroups(() => `${pid} 1 00:01 S\n`);
+		assert.equal(isLive(pid), true, "a shell pid listed in another group is unproven");
+		killProvenShellGroups();
+		await waitUntil(() => !isLive(pid), "the proven group's end", WAIT_MS);
 	});
 
 	void it("installs one exit handler only while a spawned job's shell runs, and never for an adopted job", async () => {

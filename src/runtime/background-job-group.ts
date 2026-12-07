@@ -1,4 +1,5 @@
-import type { ProcessGroupInspector, ProcessRow } from "./process-group-liveness.ts";
+import type { ProcessGroupInspector } from "./process-group-liveness.ts";
+import { type ProcessRow, START_TIME_TOLERANCE_MS } from "./process-identity-rows.ts";
 
 export interface LeftoverProcess {
 	pid: number;
@@ -21,9 +22,6 @@ const STOP_CONFIRMATION_MS = 500;
 const GROUP_POLL_MS = 50;
 
 const MS_PER_SECOND = 1000;
-
-// WARNING: a copy of START_TIME_TOLERANCE_MS in process-group-liveness.ts: a value import would load typebox at startup.
-const START_TIME_TOLERANCE_MS = 5000;
 
 const ZOMBIE_STAT_PREFIX = "Z";
 

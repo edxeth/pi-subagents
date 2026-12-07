@@ -72,6 +72,7 @@
 					"src/agents/model-refs.ts",
 					"src/runtime/pid-liveness.ts",
 					"src/runtime/process-group-liveness.ts",
+					"src/runtime/process-identity-rows.ts",
 					"src/session/session-json.ts",
 					"src/session/session.ts",
 					"src/tools/optional-dependency.ts",
