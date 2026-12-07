@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { listJobs, subscribeJobs } from "../runtime/background-jobs.ts";
+import { listJobs } from "../runtime/background-jobs.ts";
 import { stopBackgroundJobsAtSessionEnd } from "../runtime/background-jobs-session-end.ts";
 import { isCoordinatorOnlyTurnStop } from "../runtime/coordinator-turn-stop.ts";
 import { installDurableTurn, wakeDurableTurn } from "../runtime/durable-turn.ts";
@@ -22,16 +22,14 @@ export function installChildJobLifecycle(pi: ExtensionAPI, options: ChildJobLife
 	installDurableTurn(pi);
 	const sessionBash = registerSessionBash(pi, { exitRendererOnMove: options.exitRendererOnMove ?? true });
 
-	let jobsSeen = false;
 	let ending: Promise<void> | undefined;
 	let removeExitSignal: (() => void) | undefined;
 
-	subscribeJobs(() => {
-		if (listJobs().length > 0) jobsSeen = true;
-	});
-
+	// WARNING: the registry holds every job of the session, ended ones and those of an evaluation before /reload included, until the session's end clears it.
 	const end = () =>
 		(ending ??= (async () => {
+			const jobsSeen = listJobs().length > 0;
+
 			closeBashMoves();
 			wakeDurableTurn();
 			await stopBackgroundJobsAtSessionEnd(warn);
