@@ -15,6 +15,7 @@ import {
 	stopGroup,
 } from "./background-job-group.ts";
 import { LOG_SIZE_LIMIT_BYTES, openNewLog, watchLogSize } from "./background-job-log.ts";
+import { syncProcessExitKill } from "./background-job-exit-kill.ts";
 import {
 	holderPathFor,
 	type JobLogHolder,
@@ -126,6 +127,8 @@ export interface JobEntry {
 	stopWatch: () => void;
 	processTools: ProcessToolsLoader;
 	forgetRecord: () => void;
+	holdsLiveShell?: () => boolean;
+	killGroupAtProcessExit?: () => void;
 }
 
 interface JobRegistry {
@@ -292,6 +295,11 @@ export function startJob(options: StartJobOptions) {
 		processTools: options.processTools ?? loadProcessTools,
 		honorsOperatorStop: true,
 		honorsAgentStop: true,
+		// WARNING: proof for a signal at process exit: a child this process has not reaped keeps its pid, so its group id is still the job's.
+		holdsLiveShell: () => child.pid !== undefined && child.exitCode === null && child.signalCode === null,
+		killGroupAtProcessExit: () => {
+			if (entry.holdsLiveShell?.() === true && child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
+		},
 		forgetRecord: () => {
 			releaseHolder(holderPathFor(logPath));
 
@@ -355,9 +363,11 @@ export function startJob(options: StartJobOptions) {
 	child.on("error", (error) => {
 		job.error = error.message;
 		end("failed");
+		syncProcessExitKill();
 	});
 
 	child.on("exit", (code, signal) => {
+		syncProcessExitKill();
 		job.exitCode = code;
 
 		if (signal !== null) job.signal = signal;
@@ -436,6 +446,7 @@ export function startJob(options: StartJobOptions) {
 	}
 
 	registry.entries.set(id, entry);
+	syncProcessExitKill();
 	notify();
 
 	if (options.records && child.pid !== undefined) {
@@ -576,6 +587,7 @@ export async function stopAllJobs() {
 	const gone = await Promise.all(entries.map((entry) => entry.cleanup ?? Promise.resolve(true)));
 
 	registry.entries.clear();
+	syncProcessExitKill();
 
 	return entries.flatMap((entry, index) => (gone[index] ? [] : [entry.job]));
 }
