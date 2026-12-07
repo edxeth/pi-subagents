@@ -437,7 +437,7 @@ export function registerSubagentCoreTools(
 							? batch.map((child) => child.name).join(", ") + tag(batch[0].agent)
 							: batch.map((child) => child.name + tag(child.agent)).join(", ");
 
-						text.setText(`${header}: ${names}${formatTaskPreview(sharedTask, context, theme)}`);
+						text.setText(`${header}\n\n${names}${formatTaskPreview(sharedTask, context, theme)}`);
 
 						return text;
 					}
