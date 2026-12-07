@@ -10,6 +10,7 @@ import {
 } from "../../../runtime/foreground-bash-calls.ts";
 import type { CheckedLetter } from "../../../runtime/letter-sender-bridge.ts";
 import type { SendReceipt } from "../../../runtime/message-sender.ts";
+import type { ParentMessageSink } from "../../../runtime/parent-delivery.ts";
 import { movingState, notMovedState } from "../../../runtime/receipt-state.ts";
 import type { ChildRunningTool, ChildStateRead } from "../../../session/child-state-sidecar.ts";
 import { writeMoveReceipt } from "../../../session/inbox.ts";
@@ -95,11 +96,14 @@ void describe("a move from the /jobs overlay", () => {
 		const [row] = ownJobs();
 
 		assert.ok(row?.foreground);
-		const result = await moveForegroundRow(row, "look at the lock", { letters: undefined });
+		const steered: Array<Parameters<ParentMessageSink["sendMessage"]>> = [];
+		const sink: ParentMessageSink = { sendMessage: (...args) => void steered.push(args) };
+		const result = await moveForegroundRow(row, "look at the lock", { letters: undefined, sink });
 
 		assert.deepEqual(requests, [
-			{ callId: "call-1", runId: currentRunId(), actor: { by: "operator" }, note: "look at the lock" },
+			{ callId: "call-1", runId: currentRunId(), startedAt: 0, actor: { by: "operator" }, note: "look at the lock" },
 		]);
+		assert.equal(steered.length, 1, "the note is steered once (review F6)");
 		assert.deepEqual(result, { kind: "sent", text: "Moved to the background: job j-1a2b", jobId: "j-1a2b" });
 	});
 
@@ -136,7 +140,13 @@ void describe("a move from the /jobs overlay", () => {
 		});
 
 		assert.deepEqual(sent, [
-			{ to: "m-worker", body: "the lock hangs", kind: "background", origin: "operator", target: { callId: "call-1" } },
+			{
+				to: "m-worker",
+				body: "the lock hangs",
+				kind: "background",
+				origin: "operator",
+				target: { callId: "call-1", startedAt: 0 },
+			},
 		]);
 		assert.deepEqual(result, { kind: "sent", text: "Moved worker's call to the background: job j-77", jobId: "j-77" });
 	});
@@ -155,7 +165,7 @@ void describe("a move from the /jobs overlay", () => {
 			[{ verdict: "dropped", text: "worker could not read it." }, "Not moved: worker could not read it."],
 			[
 				{ verdict: "accepted", text: "ok", state: movingState([]) },
-				"Not confirmed: worker reported no move within 10 s",
+				"Not confirmed: worker reported no move within 10 s; look for worker's job before you move it again",
 			],
 		] satisfies Array<[Omit<SendReceipt, "messageId">, string]>;
 
@@ -202,7 +212,7 @@ void describe("a move from the /jobs overlay", () => {
 		assert.equal(unmarked.text, "Not moved: that bash call is no longer running");
 		assert.equal(several.kind, "error", "the fixture's receipt names no move");
 		assert.deepEqual(sent, [
-			{ to: "m-worker", body: "", kind: "background", origin: "operator", target: { callId: "call-1" } },
+			{ to: "m-worker", body: "", kind: "background", origin: "operator", target: { callId: "call-1", startedAt: 0 } },
 		]);
 	});
 

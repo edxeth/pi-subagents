@@ -232,6 +232,14 @@ interface OperatorMessageDetails {
 	title?: string;
 }
 
+// WARNING: the operator's word to this session's own agent: a steer that starts a turn, drawn as "you, about <id>" (the overlay's m, and a note with a move of this session's call).
+export function steerOperatorNote(sink: ParentMessageSink, details: OperatorMessageDetails, body: string) {
+	sink.sendMessage(
+		{ customType: OPERATOR_MESSAGE_TYPE, content: body, display: true, details },
+		{ deliverAs: "steer", triggerTurn: true },
+	);
+}
+
 export type SendResult = { kind: "sent" | "queued" | "error"; text: string };
 
 export interface RouteDeps {
@@ -254,10 +262,7 @@ async function deliver(job: ListedJob, text: string, evidence: LogEvidence, deps
 		const details: OperatorMessageDetails = { id: job.id, text };
 
 		if (job.title !== undefined) details.title = job.title;
-		deps.sink.sendMessage(
-			{ customType: OPERATOR_MESSAGE_TYPE, content: built.body, display: true, details },
-			{ deliverAs: "steer", triggerTurn: true },
-		);
+		steerOperatorNote(deps.sink, details, built.body);
 
 		return { kind: "sent", text: `Sent to ${route.label}` } satisfies SendResult;
 	}

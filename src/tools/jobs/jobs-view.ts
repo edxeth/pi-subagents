@@ -38,7 +38,7 @@ export function jobsData(pi: ExtensionAPI, ctx: ExtensionContext) {
 			const letters =
 				send === undefined ? undefined : (letter: CheckedLetter, at?: AbortSignal) => send(ctx, letter, at);
 
-			return moveForegroundRow(job, note, { letters, signal });
+			return moveForegroundRow(job, note, { letters, sink, signal });
 		},
 		subscribe: (signals) => {
 			const stopJobs = subscribeJobs(signals.jobs);

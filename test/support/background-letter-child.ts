@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { AgentToolResult, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
+import { installChildStateRecorder } from "../../src/session/child-state-recorder.ts";
 import { notMovedParts } from "../../src/runtime/receipt-state.ts";
 import {
 	inboxPathForSession,
@@ -47,7 +48,12 @@ function stallTool(dir: () => string) {
 	return factory;
 }
 
-export async function backgroundLetterChild(t: TestContext, script: ModelScript, options: MovableBashOptions = {}) {
+// WARNING: `recordState` installs the child's state recorder on the receiver's extension, as the child extension does: a move's target names the start that file records.
+export async function backgroundLetterChild(
+	t: TestContext,
+	script: ModelScript,
+	options: MovableBashOptions & { recordState?: boolean } = {},
+) {
 	const sessionFile = join(createTestDir(), "child.jsonl");
 	const inbox = inboxPathForSession(sessionFile);
 	let passes = 0;
@@ -60,6 +66,7 @@ export async function backgroundLetterChild(t: TestContext, script: ModelScript,
 	};
 
 	const receiver: ExtensionFactory = (pi) => {
+		if (options.recordState === true) installChildStateRecorder(pi, env);
 		installMessageReceiver(pi, env, {
 			pollIntervalMs: POLL_MS,
 			onPass: () => {
@@ -78,6 +85,7 @@ export async function backgroundLetterChild(t: TestContext, script: ModelScript,
 	return {
 		...h,
 		inbox,
+		sessionFile,
 		send(overrides: Partial<Letter>) {
 			const sent = letter({ kind: "background", ...overrides });
 

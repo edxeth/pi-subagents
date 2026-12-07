@@ -55,7 +55,7 @@ import {
 	settledByInterrupt,
 	trackRunningCalls,
 } from "./run-interrupt.ts";
-import { recordChildInterrupt } from "../session/child-state-recorder.ts";
+import { recordChildInterrupt, recordedCallStart } from "../session/child-state-recorder.ts";
 import { type InboxWatch, watchInboxFolder } from "./inbox-watch.ts";
 import { dropSilentLetter, planBackgroundMove, startBackgroundMove } from "./background-letter.ts";
 
@@ -227,7 +227,9 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 		const background =
 			asked === "background"
-				? planBackgroundMove(runActive, receiptState.busyState(openTools.values()), letter.target)
+				? planBackgroundMove(runActive, receiptState.busyState(openTools.values()), letter, (callId) =>
+						recordedCallStart(pi, callId),
+					)
 				: undefined;
 
 		const kind = background ? "request" : asked;
@@ -249,7 +251,6 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 		if (background && letter.body.trim() === "") {
 			dropSilentLetter(claimed);
-			const silent = "the letter has no text, so nothing was delivered";
 
 			writeReceipt(here.inbox, {
 				id: letter.id,
@@ -257,7 +258,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 				detail:
 					"call" in background
 						? receiptState.movingState(openTools.values())
-						: receiptState.notMovedState(background.reason, silent),
+						: receiptState.notMovedState(background.reason, receiptState.SILENT_DELIVERY),
 			});
 
 			return 0;

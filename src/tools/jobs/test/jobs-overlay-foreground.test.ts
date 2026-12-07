@@ -220,7 +220,7 @@ void describe("/jobs overlay: foreground bash calls", () => {
 		assert.equal(marks.moves[0]?.note, "a\\u202eb\\u2028c\\u2066");
 	});
 
-	void it("fits the move sheet in a 44x30 terminal and keeps its editor and hints on a short one", () => {
+	void it("fits the move sheet in a 44x30 terminal and keeps its editor and hints on a short one, where Enter moves only with the whole limit in view (review F12)", () => {
 		const builder = owner("api-builder", 1);
 
 		for (const rows of [30, 16, 14]) {
@@ -242,6 +242,10 @@ void describe("/jobs overlay: foreground bash calls", () => {
 			);
 			assert.match(text, /Enter move {2}· {2}Esc cancel/, `${rows} rows`);
 			assert.match(text, /note for the agent/, `${rows} rows: the editor stays`);
+			const limitShown = text.replace(/\s+/g, " ").includes("or with api-builder.") && /It keeps running/.test(text);
+
+			view.press(KEYS.enter);
+			assert.equal(view.moves.length, limitShown ? 1 : 0, `${rows} rows: Enter moves only with the limit in view`);
 		}
 	});
 });

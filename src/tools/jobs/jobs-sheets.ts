@@ -67,7 +67,10 @@ function moveLimit(route: Exclude<MoveRoute, { kind: "none" }>) {
 	return `It keeps running as a job of ${name}, which gets its exit message. It cannot be stopped from here, and without exec_command ${name} cannot stop it either: it ends by itself, at its own timeout, or with ${name}.`;
 }
 
-function moveSheetLines(
+// WARNING: the editor's cursor line and its lower border: the least of the editor a move sheet keeps beside its limit.
+const EDITOR_TAIL_ROWS = 2;
+
+function moveSheetParts(
 	job: ListedJob,
 	route: Exclude<MoveRoute, { kind: "none" }>,
 	editor: Editor,
@@ -77,10 +80,38 @@ function moveSheetLines(
 	const head = ` ${theme.fg("warning", "Move to the background ")}`;
 	const title = `${head}${theme.bold(theme.fg("text", cut(jobName(job), width - visibleWidth(head) - 1)))}`;
 	const limit = wrapTextWithAnsi(moveLimit(route), Math.max(1, width - 2)).map((row) => ` ${theme.fg("dim", row)}`);
+	const fit = (lines: string[]) => lines.map((line) => fitLine(line, width));
 
-	return ["", title, ...limit, ...editorRows(editor, MOVE_PLACEHOLDER, width, theme)].map((line) =>
-		fitLine(line, width),
-	);
+	return {
+		head: fit(["", title]),
+		limit: fit(limit),
+		editor: fit(editorRows(editor, MOVE_PLACEHOLDER, width, theme)),
+	};
+}
+
+// WARNING: review F12: the limit is the operator's decision at Enter; a short terminal or a long draft gives up the head, then the editor's upper rows, never the limit. When even that does not fit, the sheet says so through `disclosed` and Enter moves nothing.
+function fittedMoveSheet(parts: ReturnType<typeof moveSheetParts>, cap: number) {
+	const { head, limit, editor } = parts;
+	const all = [...head, ...limit, ...editor];
+
+	if (all.length <= cap) return { lines: all, disclosed: true };
+	const editorRoom = cap - limit.length;
+
+	if (editorRoom < Math.min(EDITOR_TAIL_ROWS, editor.length)) return { lines: all.slice(-cap), disclosed: false };
+
+	if (editorRoom >= editor.length) return { lines: all.slice(-cap), disclosed: true };
+
+	return { lines: [...limit, ...editor.slice(-editorRoom)], disclosed: true };
+}
+
+export function fittedSheet(sheet: Sheet, width: number, theme: Theme, cap: number) {
+	const route = sheet.kind === "move" ? moveRoute(sheet.job) : undefined;
+
+	if (sheet.kind !== "move" || route === undefined || route.kind === "none") {
+		return { lines: sheetLines(sheet, width, theme).slice(-cap), disclosed: true };
+	}
+
+	return fittedMoveSheet(moveSheetParts(sheet.job, route, sheet.editor, width, theme), cap);
 }
 
 export function sheetEditor(tui: TUI, theme: Theme) {
@@ -141,7 +172,7 @@ function stopSheetLines(job: ListedJob, editor: Editor, wake: boolean, width: nu
 	].map((line) => fitLine(line, width));
 }
 
-export function sheetLines(sheet: Sheet, width: number, theme: Theme) {
+function sheetLines(sheet: Sheet, width: number, theme: Theme) {
 	if (sheet.kind === "stop") return stopSheetLines(sheet.job, sheet.editor, sheet.wake, width, theme);
 
 	if (sheet.kind === "message") {
@@ -150,7 +181,10 @@ export function sheetLines(sheet: Sheet, width: number, theme: Theme) {
 
 	const route = moveRoute(sheet.job);
 
-	return route.kind === "none" ? [] : moveSheetLines(sheet.job, route, sheet.editor, width, theme);
+	if (route.kind === "none") return [];
+	const parts = moveSheetParts(sheet.job, route, sheet.editor, width, theme);
+
+	return [...parts.head, ...parts.limit, ...parts.editor];
 }
 
 function messageSheetLines(

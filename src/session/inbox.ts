@@ -35,6 +35,8 @@ export type LetterOrigin = "operator";
 export interface MoveTarget {
 	callId: string;
 	runId?: number;
+	// WARNING: the call's start as the receiver's state file recorded it: a later call that reuses the id has another start, so the receiver refuses it (review F3).
+	startedAt?: number;
 }
 
 export interface LetterSender {
@@ -259,10 +261,18 @@ function readTarget(value: JsonObject[string]) {
 	if (!isJsonObject(value)) return undefined;
 	const callId = readJsonString(value.callId);
 	const runId = value.runId === undefined ? undefined : readJsonNumber(value.runId);
+	const startedAt = value.startedAt === undefined ? undefined : readJsonNumber(value.startedAt);
 
 	if (!callId || (value.runId !== undefined && (runId === undefined || !Number.isSafeInteger(runId)))) return undefined;
 
-	return (runId === undefined ? { callId } : { callId, runId }) satisfies MoveTarget;
+	if (value.startedAt !== undefined && (startedAt === undefined || !Number.isFinite(startedAt))) return undefined;
+	const target: MoveTarget = { callId };
+
+	if (runId !== undefined) target.runId = runId;
+
+	if (startedAt !== undefined) target.startedAt = startedAt;
+
+	return target;
 }
 
 export function readClaimedLetter(claimed: ClaimedLetter) {

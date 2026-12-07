@@ -161,6 +161,13 @@ export function recordChildInterrupt(pi: ExtensionAPI, interrupt: ChildInterrupt
 
 const stateFlushers = new WeakMap<ExtensionAPI, () => void>();
 
+const callStarts = new WeakMap<ExtensionAPI, (callId: string) => number | undefined>();
+
+// WARNING: the start this file records for a running call, which the parent's overlay saw and names in a move's target (review F3); undefined without a recorder or for a call that is not running.
+export function recordedCallStart(pi: ExtensionAPI, callId: string) {
+	return callStarts.get(pi)?.(callId);
+}
+
 export function flushChildState(pi: ExtensionAPI) {
 	try {
 		stateFlushers.get(pi)?.();
@@ -314,6 +321,7 @@ export function installChildStateRecorder(
 	};
 
 	stateFlushers.set(pi, writeNow);
+	callStarts.set(pi, (callId) => running.get(callId)?.startedAt);
 	let closed = false;
 
 	interruptRecorders.set(pi, (interrupt) => {

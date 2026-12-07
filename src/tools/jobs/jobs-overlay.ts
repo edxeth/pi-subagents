@@ -3,6 +3,7 @@ import type { OperatorStop } from "../../runtime/background-jobs.ts";
 import { fitLine } from "../overlay/render-helpers.ts";
 import type { MoveResult } from "./foreground-move-route.ts";
 import { jobRoute, type SendResult } from "./job-message-route.ts";
+import { bodyCap } from "./jobs-body-height.ts";
 import type { JobsData, JobsUi } from "./jobs-data.ts";
 import { inlinePlain, multilinePlain } from "./jobs-plain-text.ts";
 import {
@@ -17,7 +18,7 @@ import {
 	resultRows,
 	treeRows,
 } from "./jobs-render.ts";
-import { feedEditor, refreshSheet, type Sheet, sheetEditor, sheetHints, sheetLines } from "./jobs-sheets.ts";
+import { feedEditor, fittedSheet, refreshSheet, type Sheet, sheetEditor, sheetHints } from "./jobs-sheets.ts";
 import { logEvidence, type LogSnapshot, outputSince } from "./jobs-source.ts";
 import {
 	canStop,
@@ -37,15 +38,6 @@ const RESULT_MS = 3000;
 
 // WARNING: DESIGN.md "Refresh": the subagents' tree, state files and logs are read this often while the overlay is open.
 const TICK_MS = 1000;
-
-const BODY_MAX = 30;
-
-const BODY_MIN = 3;
-
-const FRAME_ROWS = 5;
-
-// WARNING: Pi's fullscreen dock cuts the editor slot from its bottom: leave Pi's footer (2 rows), 2 transcript rows and one spare.
-const HOST_ROWS = 5;
 
 const LAST_LINES = 20;
 
@@ -75,6 +67,7 @@ export class JobsOverlay implements Component {
 	private readonly pending = new Set<AbortController>();
 	private readonly stops: Array<() => void> = [];
 	private lastView: Pick<JobView, "rows" | "room" | "top"> = { rows: 0, room: 1, top: 0 };
+	private width: number | undefined;
 	private finished = false;
 
 	private readonly data: JobsData;
@@ -316,6 +309,14 @@ export class JobsOverlay implements Component {
 
 	private submitMove(sheet: Sheet & { kind: "move" }) {
 		if (sheet.sending) return;
+
+		// WARNING: review F12: Enter moves only while the frame shows the whole limit, judged on the draft as it is now.
+		if (this.frame(this.width ?? this.ui.tui.terminal.columns, this.current()).sheet?.disclosed !== true) {
+			this.showResult({ kind: "error", text: "Not moved: make the terminal taller to read what the move means" });
+
+			return;
+		}
+
 		const note = multilinePlain(sheet.editor.getExpandedText()).trim();
 		const controller = new AbortController();
 
@@ -529,13 +530,6 @@ export class JobsOverlay implements Component {
 		return hintRows(jobKeys(screen, job, { commandCut: commandCut || expanded, paused }), width, theme);
 	}
 
-	// WARNING: DESIGN.md "spacing" body-height: sized to its content, capped so the frame, the wrapped hints, Pi's footer and a few transcript rows fit the terminal.
-	private bodyCap(footerRows: number) {
-		const rows = this.ui.tui.terminal.rows;
-
-		return Math.max(BODY_MIN, Math.min(BODY_MAX, rows - FRAME_ROWS - footerRows - HOST_ROWS));
-	}
-
 	private titleRight(job: ListedJob | undefined) {
 		if (this.screen === "job" && job) {
 			return job.owner.kind === "own" ? "this session" : job.owner.path.map(inlinePlain).join(" › ");
@@ -571,16 +565,24 @@ export class JobsOverlay implements Component {
 		);
 	}
 
+	// WARNING: a short terminal drops a sheet's leading blank and title first: its editor, its Wake choice, a move's limit and the hints stay.
+	private frame(width: number, job: ListedJob | undefined) {
+		const footer = this.footer(width, job);
+		const cap = bodyCap(this.ui.tui.terminal.rows, footer.length);
+		const sheet = this.sheet === undefined ? undefined : fittedSheet(this.sheet, width, this.ui.theme, cap);
+
+		return { footer, cap, sheet };
+	}
+
 	render(width: number) {
 		if (this.finished) return [];
 		const job = this.current();
 
 		if (this.screen === "job" && !job) this.screen = "list";
 		this.retireResult();
-		const footer = this.footer(width, job);
-		const cap = this.bodyCap(footer.length);
-		// WARNING: a short terminal drops a sheet's leading blank and title first: its editor, its Wake choice and the hints stay.
-		const sheet = (this.sheet === undefined ? [] : sheetLines(this.sheet, width, this.ui.theme)).slice(-cap);
+		this.width = width;
+		const { footer, cap, sheet: fitted } = this.frame(width, job);
+		const sheet = fitted?.lines ?? [];
 		const room = cap - sheet.length;
 		const base = room > 0 ? this.body(width, room, job) : [];
 

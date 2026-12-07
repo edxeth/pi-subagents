@@ -3,6 +3,8 @@ export type MoveActor = { by: "parent"; parent: string } | { by: "operator" };
 export interface MoveRequest {
 	callId: string;
 	runId: number;
+	// WARNING: the call's start the mover saw: a call that reuses the id in the same run is another invocation (review F3).
+	startedAt?: number;
 	actor: MoveActor;
 	note?: string;
 }
@@ -160,7 +162,9 @@ function targetOf(request: MoveRequest) {
 	const current = slot();
 	const entry = current.calls.get(request.callId);
 
-	if (!entry || entry.runId !== request.runId || current.runId !== request.runId) {
+	const sameStart = request.startedAt === undefined || entry?.startedAt === request.startedAt;
+
+	if (!entry || entry.runId !== request.runId || current.runId !== request.runId || !sameStart) {
 		return { reason: "that bash call is no longer running" } satisfies Target;
 	}
 

@@ -1,7 +1,16 @@
 import { join } from "node:path";
 import { backgroundResult } from "../background-ack.ts";
 import { UNREADABLE_LETTER } from "../incoming-letter.ts";
-import { movingState, notMovedState, wakeState } from "../receipt-state.ts";
+import { mkdirSync, writeFileSync } from "node:fs";
+import {
+	movedState,
+	movingState,
+	NOTE_DELIVERED,
+	notMovedState,
+	SILENT_DELIVERY,
+	unconfirmedState,
+	wakeState,
+} from "../receipt-state.ts";
 import { inboxPathForSession, writeMoveReceipt } from "../../session/inbox.ts";
 import { assert, createTestDir, describe, it } from "../../../test/support/index.ts";
 
@@ -19,6 +28,11 @@ function accepted(state: string) {
 
 const MOVING = movingState([{ name: "bash", startedAt: 0 }], 252_000);
 
+const NOTE = "Go on with the tests.";
+
+// oxlint-disable-next-line no-control-regex -- control and direction characters are what the boundary must remove
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+
 void describe("the sender's result for kind background (plan section 3, review F1/F2)", () => {
 	void it("says which call moved, that the call returned and where its exit message goes, never that the child went on", async () => {
 		const recipient = scout();
@@ -35,12 +49,12 @@ void describe("the sender's result for kind background (plan section 3, review F
 		});
 
 		assert.equal(
-			await backgroundResult(recipient, accepted(MOVING), SHORT_WAIT),
+			(await backgroundResult(recipient, accepted(MOVING), NOTE, SHORT_WAIT)).text,
 			`Moved scout's bash call to the background: job j-3f2a (npm run build, ran 4m 12s). The call returned. Its exit message goes to scout, not to you. Message id: ${ID}.`,
 		);
 	});
 
-	void it("names a script and other calls that still keep the child's turn open, and a job no one can stop", async () => {
+	void it("names a script and other calls that still keep the child's turn open, never that the script goes on, and a job no one can stop (review F5)", async () => {
 		const recipient = scout();
 
 		writeMoveReceipt(recipient.inbox, ID, {
@@ -54,8 +68,8 @@ void describe("the sender's result for kind background (plan section 3, review F
 		});
 
 		assert.equal(
-			await backgroundResult(recipient, accepted(MOVING), SHORT_WAIT),
-			`Moved scout's bash call to the background: job j-3f2a (npm run build, ran 5.0s). The call returned; the script that made it goes on; other calls of its batch still keep its turn open: read. Its exit message goes to scout, not to you. scout has no exec_command, so the job cannot be stopped: it ends by itself, at its own timeout, or with scout. Message id: ${ID}.`,
+			(await backgroundResult(recipient, accepted(MOVING), NOTE, SHORT_WAIT)).text,
+			`Moved scout's bash call to the background: job j-3f2a (npm run build, ran 5.0s). The call returned; inside the script that made it, the call failed with an error; the script goes on only where it catches that error; other calls of its batch still keep its turn open: read. Its exit message goes to scout, not to you. scout has no exec_command, so the job cannot be stopped: it ends by itself, at its own timeout, or with scout. Message id: ${ID}.`,
 		);
 	});
 
@@ -64,15 +78,15 @@ void describe("the sender's result for kind background (plan section 3, review F
 
 		writeMoveReceipt(recipient.inbox, ID, { moved: false, reason: "that bash call is no longer running" });
 		assert.equal(
-			await backgroundResult(recipient, accepted(MOVING), SHORT_WAIT),
+			(await backgroundResult(recipient, accepted(MOVING), NOTE, SHORT_WAIT)).text,
 			`Not moved in scout: that bash call is no longer running. Your note is delivered as a request. Message id: ${ID}.`,
 		);
 	});
 
-	void it("reports a move without a receipt as not confirmed, never as moved", async () => {
+	void it("reports a move without a receipt as not confirmed, never as moved, with what was delivered", async () => {
 		assert.equal(
-			await backgroundResult(scout(), accepted(MOVING), SHORT_WAIT),
-			`Move asked of scout: not confirmed. Within 10 s its runtime reported no move. Check it with subagent_status before you act again. Message id: ${ID}.`,
+			(await backgroundResult(scout(), accepted(MOVING), NOTE, SHORT_WAIT)).text,
+			`Move asked of scout: not confirmed. Within 10 s its runtime reported no move. Your note is delivered as a request. Check it with subagent_status before you act again. Message id: ${ID}.`,
 		);
 	});
 
@@ -81,14 +95,20 @@ void describe("the sender's result for kind background (plan section 3, review F
 		const reason = `no bash call of its run is running (${busy})`;
 
 		assert.equal(
-			await backgroundResult(scout(), accepted(notMovedState(reason, busy))),
+			(await backgroundResult(scout(), accepted(notMovedState(reason, busy)), NOTE)).text,
 			`Nothing moved in scout: ${reason}. Your note is delivered as a request (${busy}). To stop that call instead, send kind "interrupt". Message id: ${ID}.`,
 		);
 	});
 
 	void it("says an idle child got the note as a request that starts a turn", async () => {
 		assert.equal(
-			await backgroundResult(scout(), accepted(notMovedState("it was not running a call", wakeState("request")))),
+			(
+				await backgroundResult(
+					scout(),
+					accepted(notMovedState("it was not running a call", wakeState("request"))),
+					NOTE,
+				)
+			).text,
 			`Nothing moved in scout: it was not running a call. Your note is delivered as a request (idle; this request starts a turn). Message id: ${ID}.`,
 		);
 	});
@@ -97,7 +117,7 @@ void describe("the sender's result for kind background (plan section 3, review F
 		const state = notMovedState("it was not running a call", "the letter has no text, so nothing was delivered");
 
 		assert.equal(
-			await backgroundResult(scout(), accepted(state)),
+			(await backgroundResult(scout(), accepted(state), NOTE)).text,
 			`Nothing moved in scout: it was not running a call. Your letter had no text, so nothing was delivered. Message id: ${ID}.`,
 		);
 	});
@@ -111,12 +131,79 @@ void describe("the sender's result for kind background (plan section 3, review F
 		};
 
 		assert.equal(
-			await backgroundResult(scout(), dropped),
+			(await backgroundResult(scout(), dropped, NOTE)).text,
 			`Dropped by scout: ${UNREADABLE_LETTER}. The child may run an older pi-subagents that does not know kind background: send kind interrupt or request instead.`,
 		);
 		assert.equal(
-			await backgroundResult(scout(), { ...dropped, reason: "a rule", text: "Dropped by scout: a rule." }),
+			(await backgroundResult(scout(), { ...dropped, reason: "a rule", text: "Dropped by scout: a rule." }, NOTE)).text,
 			"Dropped by scout: a rule.",
 		);
+	});
+
+	void it("replaces the provisional moving state with the verdict the move receipt gave, and with not confirmed when none came (review F5)", async () => {
+		const recipient = scout();
+
+		writeMoveReceipt(recipient.inbox, ID, { moved: true, jobId: "j-3f2a", command: "make", ranMs: 1, stoppable: true });
+		assert.equal(
+			(await backgroundResult(recipient, accepted(MOVING), NOTE, SHORT_WAIT)).state,
+			movedState("j-3f2a", NOTE_DELIVERED),
+		);
+		assert.equal(
+			(await backgroundResult(recipient, accepted(MOVING), "", SHORT_WAIT)).state,
+			unconfirmedState(SILENT_DELIVERY),
+		);
+	});
+
+	void it("never says a letter without text was delivered as a request when the move was refused late (review F5)", async () => {
+		const recipient = scout();
+
+		writeMoveReceipt(recipient.inbox, ID, { moved: false, reason: "the move code could not be loaded: boom" });
+		const result = await backgroundResult(recipient, accepted(MOVING), " ", SHORT_WAIT);
+
+		assert.equal(
+			result.text,
+			`Not moved in scout: the move code could not be loaded: boom. Your letter had no text, so nothing was delivered. Message id: ${ID}.`,
+		);
+		assert.equal(result.state, notMovedState("the move code could not be loaded: boom", SILENT_DELIVERY));
+	});
+
+	void it("reads a move receipt that cannot be read as not confirmed, never as a failure of the send (review F5)", async () => {
+		const recipient = scout();
+		const receipts = join(recipient.inbox, "receipts");
+
+		mkdirSync(receipts, { recursive: true });
+		writeFileSync(join(receipts, `${ID}.moved.json`), "[1]\n");
+		const result = await backgroundResult(recipient, accepted(MOVING), NOTE, SHORT_WAIT);
+
+		assert.match(
+			result.text,
+			/^Move asked of scout: not confirmed\. Its move receipt could not be read: Unreadable move receipt: /,
+		);
+		assert.equal(result.state, unconfirmedState(NOTE_DELIVERED));
+	});
+
+	void it("escapes terminal sequences and direction overrides in the child's command, job id, call names and reason (review F4)", async () => {
+		const recipient = scout();
+		const hostile = "\u001b]0;owned\u0007\u001b[31mred\u202eevil\u2066";
+
+		writeMoveReceipt(recipient.inbox, ID, {
+			moved: true,
+			jobId: `j-1${hostile}`,
+			command: `make ${hostile}`,
+			ranMs: 1,
+			otherCalls: [hostile],
+			stoppable: true,
+		});
+		const moved = await backgroundResult(recipient, accepted(MOVING), NOTE, SHORT_WAIT);
+
+		writeMoveReceipt(recipient.inbox, ID, { moved: false, reason: hostile });
+		const refused = await backgroundResult(recipient, accepted(MOVING), NOTE, SHORT_WAIT);
+		const early = await backgroundResult(recipient, accepted(notMovedState(hostile, hostile)), NOTE, SHORT_WAIT);
+
+		const states = [moved.state ?? "", refused.state ?? ""].flatMap((state) => state.split("\n"));
+
+		for (const shown of [moved.text, refused.text, early.text, ...states]) {
+			assert.doesNotMatch(shown, CONTROL, shown);
+		}
 	});
 });

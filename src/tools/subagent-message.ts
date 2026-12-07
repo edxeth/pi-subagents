@@ -7,7 +7,7 @@ import {
 	unreadInterruptHint,
 } from "../runtime/interrupt-ack.ts";
 import { isInterruptingState } from "../runtime/receipt-state.ts";
-import { backgroundResult } from "../runtime/background-ack.ts";
+import { type BackgroundAck, backgroundResult } from "../runtime/background-ack.ts";
 import type { MessageAddress } from "../runtime/message-family.ts";
 import { inFlightRefusal } from "../runtime/in-flight-letters.ts";
 import { type CheckedLetter, publishLetterSender, withdrawLetterSender } from "../runtime/letter-sender-bridge.ts";
@@ -249,17 +249,22 @@ export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentM
 
 			const { address, receipt } = await sendChecked(options, ctx, { ...input, kind: input.kind }, signal);
 
-			const text =
+			const ack: BackgroundAck =
 				input.kind === "interrupt"
-					? await interruptResult(address.recipient, receipt, signal)
+					? { text: await interruptResult(address.recipient, receipt, signal) }
 					: input.kind === "background"
-						? await backgroundResult(address.recipient, receipt, { signal })
-						: receipt.text;
+						? await backgroundResult(address.recipient, receipt, input.body, { signal })
+						: { text: receipt.text };
+
+			const final = { ...receipt };
+
+			// WARNING: the move's verdict replaces the receiver's provisional state (review F5).
+			if (ack.state !== undefined) final.state = ack.state;
 
 			return {
-				content: [{ type: "text", text }],
+				content: [{ type: "text", text: ack.text }],
 				details: {
-					...receipt,
+					...final,
 					to: address.recipient.label,
 					agent: address.relation === "parent" ? undefined : address.member.agent,
 					kind: input.kind,

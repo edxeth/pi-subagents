@@ -12,7 +12,7 @@ import { bashCall, done, movableBashSession, waitingCommand } from "../support/m
 const WAIT_MS = 10_000;
 
 void describe("the /jobs overlay's move of this session's running bash call (plan section 4)", () => {
-	void it("lists the running call from the wrapper's registry, marks it movable in the state file, and turns the row into a stoppable job on a move", async (t) => {
+	void it("lists the running call from the wrapper's registry, marks it movable in the state file, and turns the row into a stoppable job on a move, steering a long note whole (review F6)", async (t) => {
 		const stateSession = join(createTestDir(), "child.jsonl");
 
 		writeFileSync(stateSession, "");
@@ -46,7 +46,10 @@ void describe("the /jobs overlay's move of this session's running bash call (pla
 			WAIT_MS,
 		);
 
-		const result = await moveForegroundRow(row, "look at the lock", { letters: undefined });
+		const note = `${"n".repeat(600)} look at the lock`;
+		const steered: unknown[] = [];
+		const sink = { sendMessage: (message: { content: unknown }) => void steered.push(message.content) };
+		const result = await moveForegroundRow(row, note, { letters: undefined, sink });
 
 		assert.equal(result.kind, "sent", result.text);
 		assert.ok(result.jobId);
@@ -63,9 +66,12 @@ void describe("the /jobs overlay's move of this session's running bash call (pla
 		assert.ok(moved, "the job took its place");
 		assert.equal(jobKey(moved), `own/${result.jobId}`);
 		assert.equal(canStop(moved), true, "k stops it as any job");
-		assert.ok(
-			h.results().some((seen) => seen.id === "call-1" && seen.text.includes("the operator moved this command")),
-		);
+		const callText = h.results().find((seen) => seen.id === "call-1")?.text ?? "";
+
+		assert.ok(callText.includes("the operator moved this command"), callText);
+		assert.ok(callText.includes("the whole note follows as a message"), callText);
+		assert.equal(steered.length, 1);
+		assert.ok(String(steered[0]).endsWith(note), String(steered[0]));
 
 		const again = await moveForegroundRow(row, "", { letters: undefined });
 

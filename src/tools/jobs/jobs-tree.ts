@@ -64,8 +64,9 @@ export interface JobGroup {
 	jobs: ListedJob[];
 }
 
-export function jobKey(job: Pick<ListedJob, "id" | "owner" | "foreground">) {
-	const id = job.foreground === undefined ? job.id : `call/${job.id}`;
+// WARNING: a foreground call's key holds its start: a later call that reuses the id is another row, and a sheet never follows it (review F3).
+export function jobKey(job: Pick<ListedJob, "id" | "owner" | "foreground" | "startedAt">) {
+	const id = job.foreground === undefined ? job.id : `call/${job.id}@${job.startedAt}`;
 
 	return job.owner.kind === "own" ? `own/${id}` : `${job.owner.memberId}/${id}`;
 }

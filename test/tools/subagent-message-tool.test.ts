@@ -6,7 +6,14 @@ import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
 import { openParentInbox } from "../../src/runtime/parent-inbox.ts";
 import { runningSubagents } from "../../src/runtime/state.ts";
 import { noteChildQuestionShown } from "../../src/runtime/unanswered-child-questions.ts";
-import { createLetterId, inboxPathForSession, listPendingLetters, writeLetter } from "../../src/session/inbox.ts";
+import { movingState, NOTE_DELIVERED, unconfirmedState } from "../../src/runtime/receipt-state.ts";
+import {
+	createLetterId,
+	inboxPathForSession,
+	listPendingLetters,
+	writeLetter,
+	writeReceipt,
+} from "../../src/session/inbox.ts";
 import { installChildMessaging } from "../../src/tools/child-messaging.ts";
 import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
 import {
@@ -252,6 +259,44 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 			);
 		} finally {
 			child.emit(sessionShutdownEvent(), childCtx);
+			runningSubagents.delete("c1");
+		}
+	});
+
+	void it("gives the move's verdict in its details instead of the receiver's provisional moving state (review F5)", async () => {
+		const tool = loadTool();
+		const ctx = parentContext();
+		const childInbox = inboxPathForSession(addRunningChild("c1", "scout"));
+		const stop = new AbortController();
+
+		const receiver = setInterval(() => {
+			const [name] = listPendingLetters(childInbox);
+			const id = name?.match(/(m-[0-9a-f]{8})\.json$/)?.[1];
+
+			if (id === undefined) return;
+			clearInterval(receiver);
+			writeReceipt(childInbox, { id, verdict: "accepted", detail: movingState([{ name: "bash", startedAt: 0 }]) });
+			setTimeout(() => stop.abort(), 200);
+		}, 10);
+
+		try {
+			assert.ok(tool);
+
+			const result = await tool.execute(
+				"call-1",
+				{ to: "scout", message: "Go on.", kind: "background" },
+				stop.signal,
+				undefined,
+				ctx,
+			);
+
+			assert.match(textOf(result.content), /^Move asked of scout: not confirmed\./);
+			const details: unknown = result.details;
+
+			assert.ok(details instanceof Object && "state" in details);
+			assert.equal(details.state, unconfirmedState(NOTE_DELIVERED));
+		} finally {
+			clearInterval(receiver);
 			runningSubagents.delete("c1");
 		}
 	});

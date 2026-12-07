@@ -3,7 +3,8 @@ import type { AgentToolResult, ExtensionAPI, Theme, ToolRenderers } from "@earen
 import { type Component, Text } from "@earendil-works/pi-tui";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
-import { plainReceiptState } from "../runtime/receipt-state.ts";
+import { moveVerdict, plainReceiptState } from "../runtime/receipt-state.ts";
+import { inlinePlain, multilinePlain } from "./jobs/jobs-plain-text.ts";
 import { formatMessageBody, messageNoun } from "./message-renderers.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME } from "./tool-names.ts";
 
@@ -79,8 +80,8 @@ function rowState(context: RenderContext) {
 }
 
 function recipientText(args: MessageCallArgs, theme: Theme, recipient: ResolvedRecipient | undefined) {
-	const name = recipient?.name ?? (isText(args.to) ? args.to : "?");
-	const badge = recipient?.agent ? theme.fg("muted", ` ${agentTag(recipient.agent)}`) : "";
+	const name = inlinePlain(recipient?.name ?? (isText(args.to) ? args.to : "?"));
+	const badge = recipient?.agent ? theme.fg("muted", ` ${inlinePlain(agentTag(recipient.agent))}`) : "";
 
 	return `${theme.fg("accent", theme.bold(name))}${badge}`;
 }
@@ -116,9 +117,24 @@ function receiptDetail(receipt: ReceiptDetails, text: string) {
 	return receipt.reason ?? (to ? textBetween(text, `Dropped by ${to}: `, ".") : undefined);
 }
 
+// WARNING: a move's verdict is painted apart from delivery: only a move receipt makes a row read moved (review F5).
+function moveLine(state: string, theme: Theme) {
+	const move = moveVerdict(state);
+
+	if (move === undefined) return undefined;
+	const detail = theme.fg("dim", ` · ${plainReceiptState(state)}`);
+
+	if (move.verdict === "moved") return theme.fg("success", "✓ Moved") + detail;
+
+	if (move.verdict === "not-moved") return theme.fg("warning", "✗ Not moved") + detail;
+
+	return theme.fg("warning", "? Not confirmed") + detail;
+}
+
+// WARNING: every field drawn here can hold another agent's text: it passes the operator-safe boundary before the row is composed (review F4).
 function receiptText(result: AgentToolResult<unknown>, theme: Theme, isError: boolean) {
 	const first = result.content[0];
-	const text = first?.type === "text" ? first.text : "";
+	const text = multilinePlain(first?.type === "text" ? first.text : "");
 
 	if (isError) return theme.fg("error", `✗ ${text}`);
 	const receipt: ReceiptDetails = Value.Check(RECEIPT_DETAILS_SCHEMA, result.details) ? result.details : {};
@@ -127,6 +143,9 @@ function receiptText(result: AgentToolResult<unknown>, theme: Theme, isError: bo
 		const state = receiptDetail(receipt, text);
 
 		if (state === undefined) return theme.fg("success", text ? `✓ ${text}` : "✓ Delivered");
+		const move = moveLine(state, theme);
+
+		if (move !== undefined) return move;
 
 		return theme.fg("success", "✓ Delivered") + theme.fg("dim", ` · ${plainReceiptState(state)}`);
 	}
@@ -141,7 +160,7 @@ function receiptText(result: AgentToolResult<unknown>, theme: Theme, isError: bo
 	if (receipt.verdict === "dropped") {
 		const reason = receiptDetail(receipt, text);
 
-		return theme.fg("error", reason ? `✗ Dropped: ${reason}` : `✗ ${text}`);
+		return theme.fg("error", reason ? `✗ Dropped: ${inlinePlain(reason)}` : `✗ ${text}`);
 	}
 
 	return theme.fg("dim", text);

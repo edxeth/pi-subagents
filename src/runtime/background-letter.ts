@@ -5,6 +5,7 @@ import {
 	type MoveTarget,
 	writeMoveReceipt,
 } from "../session/inbox.ts";
+import { commandPreview } from "./command-preview.ts";
 import { formatElapsedSince } from "./elapsed-format.ts";
 import {
 	type ForegroundBashCall,
@@ -19,9 +20,7 @@ const COMMAND_CHARS = 120;
 type Plan = { call: ForegroundBashCall } | { reason: string };
 
 function shortCommand(command: string) {
-	const line = command.replace(/\s+/g, " ").trim();
-
-	return line.length > COMMAND_CHARS ? `${line.slice(0, COMMAND_CHARS - 1)}…` : line;
+	return commandPreview(command, COMMAND_CHARS);
 }
 
 // WARNING: a letter moves the one running foreground bash call of the current run; with none or several it moves nothing (ADR 0011).
@@ -39,8 +38,13 @@ function reasonNotToMove(runActive: boolean, busy: string, calls: ForegroundBash
 
 const STALE_TARGET = "that bash call is no longer running";
 
-// WARNING: a letter that names the call its sender saw moves that call or nothing, never another one (review F1).
-function planTargetedMove(runActive: boolean, target: MoveTarget) {
+const LATER_CALL = "the bash call that runs now started after the letter was sent";
+
+// WARNING: the start this session's state file recorded for a call; the overlay's target names that start, never the wrapper's own.
+export type RecordedCallStart = (callId: string) => number | undefined;
+
+// WARNING: a letter that names the call its sender saw moves that call or nothing, never another one (review F1, F3): a later call that reuses the id has another recorded start.
+function planTargetedMove(runActive: boolean, target: MoveTarget, recordedStart: RecordedCallStart) {
 	if (!runActive) return { reason: "it was not running a call" } satisfies Plan;
 	const unavailable = moveUnavailableReason();
 
@@ -48,21 +52,31 @@ function planTargetedMove(runActive: boolean, target: MoveTarget) {
 
 	const call = listForegroundCalls().find(
 		(candidate) =>
-			candidate.callId === target.callId && (target.runId === undefined || candidate.runId === target.runId),
+			candidate.callId === target.callId &&
+			(target.runId === undefined || candidate.runId === target.runId) &&
+			(target.startedAt === undefined || recordedStart(candidate.callId) === target.startedAt),
 	);
 
 	return call ? ({ call } satisfies Plan) : ({ reason: STALE_TARGET } satisfies Plan);
 }
 
-export function planBackgroundMove(runActive: boolean, busy: string, target?: MoveTarget, now = Date.now()) {
-	if (target !== undefined) return planTargetedMove(runActive, target);
+// WARNING: a letter without a target moves only a call that already ran when it was sent: both times come from this machine's clock (review F3).
+export function planBackgroundMove(
+	runActive: boolean,
+	busy: string,
+	letter: Pick<Letter, "target" | "sentAt">,
+	recordedStart: RecordedCallStart,
+	now = Date.now(),
+) {
+	if (letter.target !== undefined) return planTargetedMove(runActive, letter.target, recordedStart);
 	const calls = listForegroundCalls();
 	const [only] = calls;
 
-	const plan: Plan =
-		runActive && moveUnavailableReason() === undefined && calls.length === 1 && only
-			? { call: only }
-			: { reason: reasonNotToMove(runActive, busy, calls, now) };
+	if (!runActive || moveUnavailableReason() !== undefined || calls.length !== 1 || !only) {
+		return { reason: reasonNotToMove(runActive, busy, calls, now) } satisfies Plan;
+	}
+
+	const plan: Plan = only.startedAt > letter.sentAt ? { reason: LATER_CALL } : { call: only };
 
 	return plan;
 }
@@ -86,7 +100,9 @@ function receiptOf(outcome: MoveOutcome) {
 export function startBackgroundMove(inbox: string, letter: Letter, call: ForegroundBashCall, parent: string) {
 	const actor = letter.origin === "operator" ? { by: "operator" as const } : { by: "parent" as const, parent };
 
-	void moveForegroundCall({ callId: call.callId, runId: call.runId, actor, note: letter.body })
+	const request = { callId: call.callId, runId: call.runId, startedAt: call.startedAt, actor, note: letter.body };
+
+	void moveForegroundCall(request)
 		.then((outcome) => writeMoveReceipt(inbox, letter.id, receiptOf(outcome)))
 		.catch((error) => {
 			const reason = error instanceof Error ? error.message : JSON.stringify(error);
