@@ -9,6 +9,7 @@ import type { AgentDefaults } from "../agents/definitions.ts";
 import type { HerdrPlacementPolicy } from "../mux/herdr-placement-policy.ts";
 import type { ParentClosePolicy, SessionEntryLike, SubagentParamsInput } from "../types.ts";
 import { isJsonObject, type JsonValue, parseJson, readJsonString } from "./session-json.ts";
+import { isSwarmLeadMessageType } from "../swarm/swarm-message-types.ts";
 
 export type SubagentSessionMode = "standalone" | "lineage-only" | "fork";
 
@@ -213,8 +214,13 @@ function writeHeaderOnlySubagentSessionFile(
 	);
 }
 
-function isRosterEntry(entry: SessionEntry) {
-	return "customType" in entry && entry.customType === "subagent_roster";
+function isParentOnlyEntry(entry: SessionEntry) {
+	if (!("customType" in entry)) return false;
+
+	return (
+		entry.customType === "subagent_roster" ||
+		(entry.type === "custom_message" && isSwarmLeadMessageType(entry.customType))
+	);
 }
 
 function nextKeptEntryIds(rawBranch: SessionEntry[]) {
@@ -222,7 +228,7 @@ function nextKeptEntryIds(rawBranch: SessionEntry[]) {
 	let dropped: string[] = [];
 
 	for (const entry of rawBranch) {
-		if (isRosterEntry(entry)) {
+		if (isParentOnlyEntry(entry)) {
 			dropped.push(entry.id);
 			continue;
 		}
@@ -262,7 +268,7 @@ function inheritForkBranch(parentManager: SessionManager, leafId: string) {
 	let prevId: string | null = null;
 
 	for (const entry of rawBranch) {
-		if (isRosterEntry(entry)) continue;
+		if (isParentOnlyEntry(entry)) continue;
 		const copy = { ...withoutParentAgentList(entry), parentId: prevId };
 
 		if (copy.type === "compaction")

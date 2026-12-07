@@ -1,0 +1,144 @@
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { SwarmPaths } from "./swarm-instructions.ts";
+
+const BOARD_FILE_NAME = "board.md";
+
+const RESULTS_FOLDER_NAME = "results";
+
+const ROW_STATES = new Set(["todo", "running", "done", "failed", "dropped"]);
+
+const FINISHED_STATES = new Set(["done", "dropped"]);
+
+function boardTemplate(task: string) {
+	const firstLine = task.trim().split("\n")[0]?.trim() ?? "";
+
+	return [
+		"# Swarm board",
+		`Task: ${firstLine}`,
+		"States: todo, running, done, failed, dropped. Only the lead edits this file, one row at a time.",
+		"",
+		"| # | Task | Files | Waits for | Agent | Child | State | Result |",
+		"|---|------|-------|-----------|-------|-------|-------|--------|",
+		"",
+	].join("\n");
+}
+
+function highestSwarmNumber(swarmRoot: string) {
+	let highest = 0;
+
+	for (const name of readdirSync(swarmRoot)) {
+		if (/^[1-9]\d*$/.test(name)) highest = Math.max(highest, Number(name));
+	}
+
+	return highest;
+}
+
+function claimSwarmFolder(swarmRoot: string) {
+	mkdirSync(swarmRoot, { recursive: true });
+
+	for (;;) {
+		const folder = join(swarmRoot, String(highestSwarmNumber(swarmRoot) + 1));
+
+		try {
+			mkdirSync(folder);
+
+			return folder;
+		} catch (error) {
+			if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+		}
+	}
+}
+
+export function createSwarmBoard(swarmRoot: string, task: string) {
+	const folder = claimSwarmFolder(swarmRoot);
+
+	const paths: SwarmPaths = {
+		boardFile: join(folder, BOARD_FILE_NAME),
+		resultsFolder: join(folder, RESULTS_FOLDER_NAME),
+	};
+
+	mkdirSync(paths.resultsFolder);
+	writeFileSync(paths.boardFile, boardTemplate(task), { flag: "wx" });
+
+	return paths;
+}
+
+function tableCells(line: string) {
+	const inner = line
+		.trim()
+		.replace(/^\|/, "")
+		.replace(/(?<!\\)\|$/, "");
+
+	return inner.split(/(?<!\\)\|/).map((cell) => cell.trim());
+}
+
+function isSeparatorRow(cells: readonly string[]) {
+	return cells.length > 0 && cells.every((cell) => /^:?-+:?$/.test(cell));
+}
+
+function rowState(cell: string) {
+	const word =
+		cell
+			.replace(/[*_`~]/g, "")
+			.trim()
+			.split(/\s+/)[0]
+			?.toLowerCase() ?? "";
+
+	return ROW_STATES.has(word) ? word : undefined;
+}
+
+type BoardProgress = { parsed: false; reason: string } | { parsed: true; rows: number; finished: boolean };
+
+function readTable(lines: readonly string[]) {
+	const headerIndex = lines.findIndex((line) => {
+		if (!line.trim().startsWith("|")) return false;
+		const cells = new Set(tableCells(line).map((cell) => cell.toLowerCase()));
+
+		return cells.has("#") && cells.has("state");
+	});
+
+	if (headerIndex === -1) return { parsed: false, reason: "no table with a State column" } satisfies BoardProgress;
+	const header = tableCells(lines[headerIndex] ?? "");
+	const stateColumn = header.findIndex((cell) => cell.toLowerCase() === "state");
+
+	if (!isSeparatorRow(tableCells(lines[headerIndex + 1] ?? ""))) {
+		return { parsed: false, reason: "the table header has no separator row" } satisfies BoardProgress;
+	}
+
+	let rows = 0;
+	let finished = true;
+
+	for (const line of lines.slice(headerIndex + 2)) {
+		if (!line.trim().startsWith("|")) continue;
+		const cells = tableCells(line);
+
+		if (cells.length !== header.length) {
+			return {
+				parsed: false,
+				reason: `a row has ${cells.length} cells, not ${header.length}: ${line.trim()}`,
+			} satisfies BoardProgress;
+		}
+
+		const state = rowState(cells[stateColumn] ?? "");
+
+		if (!state) return { parsed: false, reason: `a row has no known state: ${line.trim()}` } satisfies BoardProgress;
+		rows += 1;
+
+		if (!FINISHED_STATES.has(state)) finished = false;
+	}
+
+	return { parsed: true, rows, finished: finished && rows > 0 } satisfies BoardProgress;
+}
+
+export function readBoardProgress(boardFile: string) {
+	let text: string;
+
+	try {
+		text = readFileSync(boardFile, "utf8");
+	} catch (error) {
+		return { parsed: false, reason: error instanceof Error ? error.message : String(error) } satisfies BoardProgress;
+	}
+
+	return readTable(text.split(/\r?\n/)) satisfies BoardProgress;
+}

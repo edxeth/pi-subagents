@@ -83,7 +83,11 @@ _Avoid_: Merge, apply-back.
 
 **Subagent tree**:
 A top-level session and every child session launched under it, at any depth.
-_Avoid_: Team, swarm, hierarchy.
+_Avoid_: Team, hierarchy.
+
+**Swarm**:
+One `/swarm` run of a top-level session: the lead (that session), its board and the children launched for it. A swarm is on or off per session; its board lives in the session's artifact folder, outside the repository.
+_Avoid_: Subagent tree when only the children of one `/swarm` run are meant; team.
 
 **Tree member**:
 One session of a subagent tree, the top-level session included. A member keeps its identity across resumes of the same session.

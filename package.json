@@ -42,6 +42,7 @@
 		"test:e2e-live-busy-parent": "node scripts/test-e2e-live-busy-parent.mjs",
 		"test:e2e-live-child-role": "node scripts/test-e2e-live-child-role.mjs",
 		"test:live-verifier-runtime": "node scripts/test-live-verifier-runtime.mjs",
+		"test:live-swarm": "node scripts/test-live-swarm.mjs",
 		"bench:observation": "node scripts/bench-observation.mjs"
 	},
 	"peerDependencies": {

@@ -1,0 +1,266 @@
+import type {
+	ExtensionAPI,
+	ExtensionCommandContext,
+	ExtensionContext,
+	SessionEntry,
+} from "@earendil-works/pi-coding-agent";
+import { isSubagentChildEnvironment } from "../runtime/orchestrator-policy.ts";
+import { getSpawnWidthLimit } from "../runtime/spawn-width.ts";
+import { createSwarmBoard, readBoardProgress } from "./swarm-board.ts";
+import { checkoutHoldingSwarmRoot, swarmRootOf } from "./swarm-folder.ts";
+import {
+	SWARM_STOP_INSTRUCTION,
+	swarmAddition,
+	swarmInstructions,
+	swarmReminder,
+	swarmRestart,
+	type SwarmPaths,
+} from "./swarm-instructions.ts";
+import {
+	SWARM_INSTRUCTIONS_MESSAGE_TYPE,
+	SWARM_RESTART_MESSAGE_TYPE,
+	SWARM_STOP_MESSAGE_TYPE,
+} from "./swarm-message-types.ts";
+import { readSwarmOnBranch, SWARM_STATE_ENTRY_TYPE, swarmOffState, swarmOnState } from "./swarm-state.ts";
+
+const USAGE =
+	"Usage: /swarm <task> starts a swarm, or adds the task to the active one; /swarm stop stops it; /swarm alone shows this.";
+
+const PRINT_RUN_START_LIMIT_MS = 10_000;
+
+const ORCHESTRATOR_REFUSAL =
+	"/swarm does not run in orchestrator mode: the lead of a swarm reads, writes and runs commands itself, and orchestrator mode takes those tools away. Turn orchestrator mode off (/subagents or Alt+S, then Orchestrator), then run /swarm again.";
+
+const NO_SESSION_FILE_REFUSAL =
+	"/swarm needs a saved session: the swarm's state and board live with the session file. Start pi with a session that is saved (not --no-session), then run /swarm again.";
+
+export interface SwarmModeOptions {
+	environment: Readonly<Record<string, string | undefined>>;
+	isOrchestratorMode: () => boolean;
+	getRunningChildCount: () => number;
+}
+
+function holdsSwarmInstructions(messages: readonly { role: string; customType?: string }[]) {
+	return messages.some(
+		(message) => message.role === "custom" && message.customType === SWARM_INSTRUCTIONS_MESSAGE_TYPE,
+	);
+}
+
+function readBranch(ctx: Pick<ExtensionContext, "sessionManager">) {
+	return ctx.sessionManager.getBranch() satisfies readonly SessionEntry[];
+}
+
+function waitsForRunInCommand(ctx: Pick<ExtensionContext, "mode">) {
+	return ctx.mode === "print" || ctx.mode === "json";
+}
+
+export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
+	if (isSubagentChildEnvironment(options.environment)) return;
+
+	let active: SwarmPaths | undefined;
+	let onRunStart: (() => void) | undefined;
+
+	function rebuild(ctx: Pick<ExtensionContext, "sessionManager">) {
+		active = readSwarmOnBranch(readBranch(ctx));
+	}
+
+	function turnOn(paths: SwarmPaths) {
+		pi.appendEntry(SWARM_STATE_ENTRY_TYPE, swarmOnState(paths));
+		active = paths;
+	}
+
+	function turnOff() {
+		pi.appendEntry(SWARM_STATE_ENTRY_TYPE, swarmOffState());
+		active = undefined;
+	}
+
+	async function sendAndHoldInPrintMode(ctx: ExtensionCommandContext, send: () => void) {
+		if (!waitsForRunInCommand(ctx)) {
+			send();
+
+			return;
+		}
+
+		let timer: NodeJS.Timeout | undefined;
+
+		const started = new Promise<boolean>((resolve) => {
+			onRunStart = () => resolve(true);
+			timer = setTimeout(() => resolve(false), PRINT_RUN_START_LIMIT_MS);
+			timer.unref();
+		});
+
+		try {
+			send();
+
+			// WARNING: print mode ends the process once the command returns, so the run the command starts must end first.
+			if (await started) await ctx.waitForIdle();
+		} finally {
+			clearTimeout(timer);
+			onRunStart = undefined;
+		}
+	}
+
+	async function startSwarm(task: string, ctx: ExtensionCommandContext) {
+		const sessionFile = ctx.sessionManager.getSessionFile();
+
+		if (!sessionFile) {
+			ctx.ui.notify(NO_SESSION_FILE_REFUSAL, "error");
+
+			return;
+		}
+
+		const swarmRoot = swarmRootOf(ctx.cwd, ctx.sessionManager.getSessionId());
+		const checkout = await checkoutHoldingSwarmRoot(swarmRoot, ctx.cwd);
+
+		if (checkout !== undefined) {
+			ctx.ui.notify(
+				`/swarm cannot keep its board in ${swarmRoot}: that folder is inside ${checkout}, a checkout of this repository, and a worktree child cannot read the parent's checkout. Set PI_ARTIFACT_PROJECT_ROOT to a folder outside every checkout of the repository, then run /swarm again.`,
+				"error",
+			);
+
+			return;
+		}
+
+		const paths = createSwarmBoard(swarmRoot, task);
+		const limit = getSpawnWidthLimit();
+		const rulesInConversation = holdsSwarmInstructions(ctx.sessionManager.buildSessionProjection().messages);
+
+		turnOn(paths);
+		ctx.ui.notify(`Swarm mode is on. Board: ${paths.boardFile}`, "info");
+		await sendAndHoldInPrintMode(ctx, () => {
+			// WARNING: triggerTurn false, never a steer: Pi steers one message per turn, so a busy lead would read the instructions in a turn without the task. Held until the turn ends, they land just before the steered task.
+			pi.sendMessage(
+				{
+					customType: rulesInConversation ? SWARM_RESTART_MESSAGE_TYPE : SWARM_INSTRUCTIONS_MESSAGE_TYPE,
+					content: rulesInConversation ? swarmRestart(limit, paths) : swarmInstructions(limit, paths),
+					display: false,
+					details: { ...paths, limit },
+				},
+				{ triggerTurn: false },
+			);
+			pi.sendUserMessage(task, { deliverAs: "steer" });
+		});
+	}
+
+	async function stopSwarm(ctx: ExtensionCommandContext) {
+		if (!active) {
+			ctx.ui.notify("No swarm is active.", "info");
+
+			return;
+		}
+
+		const { boardFile } = active;
+
+		turnOff();
+		ctx.ui.notify(`Swarm mode is off. Running subagents keep running. Board: ${boardFile}`, "info");
+		await sendAndHoldInPrintMode(ctx, () => {
+			pi.sendMessage(
+				{
+					customType: SWARM_STOP_MESSAGE_TYPE,
+					content: SWARM_STOP_INSTRUCTION,
+					display: false,
+					details: { boardFile },
+				},
+				{ deliverAs: "steer", triggerTurn: true },
+			);
+		});
+	}
+
+	function showStatus(ctx: ExtensionCommandContext) {
+		const state = active ? `A swarm is active. Board: ${active.boardFile}` : "No swarm is active.";
+
+		ctx.ui.notify(`${state}\n${USAGE}`, "info");
+	}
+
+	pi.registerCommand("swarm", {
+		description: "Lead the task as a swarm of parallel subagents: /swarm <task>, /swarm stop, /swarm",
+		handler: async (args, ctx) => {
+			const text = args.trim();
+
+			if (text === "") {
+				showStatus(ctx);
+
+				return;
+			}
+
+			if (text === "stop") {
+				await stopSwarm(ctx);
+
+				return;
+			}
+
+			if (options.isOrchestratorMode()) {
+				ctx.ui.notify(ORCHESTRATOR_REFUSAL, "error");
+
+				return;
+			}
+
+			const current = active;
+
+			if (current) {
+				await sendAndHoldInPrintMode(ctx, () => {
+					pi.sendUserMessage(swarmAddition(current.boardFile, text), { deliverAs: "steer" });
+				});
+
+				return;
+			}
+
+			await startSwarm(text, ctx);
+		},
+	});
+
+	pi.on("session_start", (_event, ctx) => {
+		rebuild(ctx);
+	});
+
+	pi.on("session_tree", (_event, ctx) => {
+		rebuild(ctx);
+	});
+
+	pi.on("agent_start", () => {
+		onRunStart?.();
+	});
+
+	pi.on("session_compact", (_event, ctx) => {
+		if (!active || holdsSwarmInstructions(ctx.sessionManager.buildSessionProjection().messages)) return;
+
+		// WARNING: triggerTurn false: an idle session stores the reminder without a run, a streaming one appends it after the turn.
+		pi.sendMessage(
+			{
+				customType: SWARM_INSTRUCTIONS_MESSAGE_TYPE,
+				content: swarmReminder(getSpawnWidthLimit(), active),
+				display: false,
+				details: { ...active, reminder: true },
+			},
+			{ triggerTurn: false },
+		);
+	});
+
+	// WARNING: a reminder sent while a run streams lands only after the turn; until then each request carries a copy that is not stored.
+	pi.on("context", (event) => {
+		if (!active || holdsSwarmInstructions(event.messages)) return undefined;
+
+		return {
+			messages: [
+				...event.messages,
+				{
+					role: "custom" as const,
+					customType: SWARM_INSTRUCTIONS_MESSAGE_TYPE,
+					content: swarmReminder(getSpawnWidthLimit(), active),
+					display: false,
+					timestamp: Date.now(),
+				},
+			],
+		};
+	});
+
+	pi.on("agent_settled", (_event, ctx) => {
+		if (!active || options.getRunningChildCount() > 0) return;
+		const { boardFile } = active;
+		const progress = readBoardProgress(boardFile);
+
+		if (!progress.parsed || !progress.finished) return;
+		turnOff();
+		ctx.ui.notify(`The swarm is finished: every row of ${boardFile} is done or dropped. Swarm mode is off.`, "info");
+	});
+}

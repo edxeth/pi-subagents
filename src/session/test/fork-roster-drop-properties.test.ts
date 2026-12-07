@@ -28,6 +28,9 @@ const systemPlan = fc.record({
 const entryPlan = fc.oneof(
 	fc.constant({ kind: "user" as const }),
 	fc.constant({ kind: "roster" as const }),
+	fc
+		.constantFrom("pi-subagents:swarm-instructions", "pi-subagents:swarm-stop")
+		.map((customType) => ({ kind: "swarm" as const, customType })),
 	systemPlan.map((system) => ({ kind: "system" as const, system })),
 );
 
@@ -45,6 +48,16 @@ function entry(plan: EntryPlan, id: string, parentId: string | null) {
 
 	if (plan.kind === "roster") {
 		return { ...base, type: "custom_message", customType: "subagent_roster", content: "roster", display: false };
+	}
+
+	if (plan.kind === "swarm") {
+		return {
+			...base,
+			type: "custom_message",
+			customType: plan.customType,
+			content: "You lead a swarm.",
+			display: false,
+		};
 	}
 
 	if (plan.kind === "system") {
@@ -118,12 +131,12 @@ function projection(sessionFile: string, dir: string) {
 	return SessionManager.open(sessionFile, dir, dir).buildSessionProjection().messages;
 }
 
-function isParentAgentList(message: AgentMessage) {
+function isParentOnlyMessage(message: AgentMessage) {
 	return message.role === "custom";
 }
 
-void describe("dropping the parent's agent list from a fork child's copy", () => {
-	void it("keeps everything the parent's model sees except the parent's agent list, whatever entry a compaction keeps from", () => {
+void describe("dropping the parent's agent list and swarm lead messages from a fork child's copy", () => {
+	void it("keeps everything the parent's model sees except the parent's agent list and swarm lead messages, whatever entry a compaction keeps from", () => {
 		const dir = createTestDir();
 		const parent = join(dir, "parent.jsonl");
 		const child = join(dir, "child.jsonl");
@@ -139,16 +152,17 @@ void describe("dropping the parent's agent list from a fork child's copy", () =>
 
 				seedSubagentSessionFile("fork", parent, child, dir, { activeLeafId: leafId });
 
-				const parentSeen = projection(parent, dir).filter((message) => !isParentAgentList(message));
+				const parentSeen = projection(parent, dir).filter((message) => !isParentOnlyMessage(message));
 				const childSeen = projection(child, dir);
 
 				assert.deepEqual(withoutParentAgentList(childSeen), withoutParentAgentList(parentSeen));
 				assert.ok(
 					childSeen.every(
 						(message) =>
-							!isParentAgentList(message) && (message.role !== "system" || !("subagents" in (message.sections ?? {}))),
+							!isParentOnlyMessage(message) &&
+							(message.role !== "system" || !("subagents" in (message.sections ?? {}))),
 					),
-					"the child's copy holds no agent list of the parent",
+					"the child's copy holds no agent list and no swarm lead message of the parent",
 				);
 			}),
 		);

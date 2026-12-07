@@ -104,6 +104,7 @@ import { isCoordinatorOnlyTurnStop } from "./runtime/coordinator-turn-stop.ts";
 import { EXEC_COMMAND_TOOL_NAME, SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tools/tool-names.ts";
 import { adoptVerifiedRuns } from "./vf/run/adopt.ts";
 import { createOrchestratorController } from "./runtime/orchestrator-controller.ts";
+import { registerSwarmMode } from "./swarm/swarm-mode.ts";
 
 export * from "./testing/test-helpers.ts";
 
@@ -261,6 +262,12 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 	const orchestrator = createOrchestratorController(pi, {
 		environment: process.env,
 		getRunningSubagentCount: () => runningSubagents.size,
+	});
+
+	registerSwarmMode(pi, {
+		environment: process.env,
+		isOrchestratorMode: () => orchestrator.getSnapshot().currentMode,
+		getRunningChildCount: () => runningSubagents.size,
 	});
 
 	let latestContext: ExtensionContext | undefined;

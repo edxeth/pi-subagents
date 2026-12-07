@@ -1,0 +1,402 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { TestContext } from "node:test";
+import { contentText } from "@earendil-works/pi-ai";
+import { registerSwarmMode } from "../swarm-mode.ts";
+import { assert, describe, it, waitUntil } from "../../../test/support/index.ts";
+import { createCommittedRepository, isolateGitForSuite } from "../../../test/support/git-repository.ts";
+import { receiverSdkSession } from "../../../test/support/receiver-sdk-session.ts";
+
+isolateGitForSuite();
+
+const INSTRUCTIONS = "pi-subagents:swarm-instructions";
+
+const STOP = "pi-subagents:swarm-stop";
+
+const RESTART = "pi-subagents:swarm-restart";
+
+const STATE = "pi-subagents:swarm";
+
+const WAIT_MS = 5000;
+
+const BOARD_HEADER = [
+	"| # | Task | Files | Waits for | Agent | Child | State | Result |",
+	"|---|------|-------|-----------|-------|-------|-------|--------|",
+];
+
+interface SwarmSessionOptions {
+	persisted?: boolean;
+	orchestrator?: boolean;
+	environment?: Record<string, string>;
+	dir?: string;
+}
+
+async function swarmSession(t: TestContext, options: SwarmSessionOptions = {}) {
+	const notices: string[] = [];
+	const control = { running: 0 };
+
+	const receiver = await receiverSdkSession(t, {
+		persisted: options.persisted ?? true,
+		dir: options.dir,
+		notify: (message) => notices.push(message),
+		after: [
+			(pi) =>
+				registerSwarmMode(pi, {
+					environment: options.environment ?? {},
+					isOrchestratorMode: () => options.orchestrator === true,
+					getRunningChildCount: () => control.running,
+				}),
+		],
+	});
+
+	const { session } = receiver;
+
+	async function settle(replies: number) {
+		await waitUntil(() => receiver.replies >= replies && session.isIdle, `${replies} replies`, WAIT_MS);
+		await session.waitForIdle();
+	}
+
+	return { receiver, session, notices, control, settle };
+}
+
+type SwarmSession = Awaited<ReturnType<typeof swarmSession>>;
+
+function contextMessages(h: SwarmSession) {
+	const messages = h.session.sessionManager
+		.buildSessionProjection()
+		.messages.filter((message) => message.role !== "system");
+
+	return messages.map((message) => {
+		if (message.role === "custom")
+			return { role: "custom", customType: message.customType, text: contentText(message.content) };
+
+		if (message.role === "user") return { role: "user", text: contentText(message.content) };
+
+		return { role: message.role, text: "" };
+	});
+}
+
+function messagesOfType(h: SwarmSession, customType: string) {
+	return contextMessages(h).filter((message) => message.customType === customType);
+}
+
+function stateEntries(h: SwarmSession) {
+	return h.session.sessionManager
+		.getBranch()
+		.flatMap((entry) => (entry.type === "custom" && entry.customType === STATE ? [entry.data] : []));
+}
+
+function onState(boardFile: string) {
+	return { version: 1, active: true, boardFile, resultsFolder: join(boardFile, "..", "results") };
+}
+
+function boardPathOf(h: SwarmSession) {
+	const [first] = messagesOfType(h, INSTRUCTIONS);
+	const match = first?.text.match(/Keep the plan in (\S+), one row per task/);
+	assert.ok(match?.[1], "the instructions name the board file");
+
+	return match[1];
+}
+
+function writeBoardRows(boardFile: string, states: readonly string[]) {
+	const rows = states.map(
+		(state, index) => `| ${index + 1} | piece ${index + 1} | a.ts | - | worker | piece-${index + 1} | ${state} | ok |`,
+	);
+
+	writeFileSync(boardFile, ["# Swarm board", "Task: x", "", ...BOARD_HEADER, ...rows, ""].join("\n"));
+}
+
+async function startSwarm(h: SwarmSession, task = "Fix the parser\nand its tests") {
+	await h.session.prompt(`/swarm ${task}`);
+	await h.settle(1);
+}
+
+void describe("/swarm", () => {
+	void it("turns swarm mode on: a new board, the instructions once, then the user's task as their own message", async (t) => {
+		const h = await swarmSession(t);
+
+		await startSwarm(h);
+
+		const messages = contextMessages(h);
+		const instructionsAt = messages.findIndex((message) => message.customType === INSTRUCTIONS);
+		assert.equal(messagesOfType(h, INSTRUCTIONS).length, 1);
+		assert.deepEqual(messages[instructionsAt + 1], { role: "user", text: "Fix the parser\nand its tests" });
+		const instructions = messages[instructionsAt]?.text ?? "";
+		assert.match(instructions, /At most 16 subagents run at once\./);
+		const boardFile = boardPathOf(h);
+		assert.match(boardFile, /\/swarm\/1\/board\.md$/);
+		assert.ok(instructions.includes(`write your full result to ${join(boardFile, "..", "results")}/<your name>.md`));
+		assert.ok(existsSync(join(boardFile, "..", "results")), "the results folder exists");
+		assert.equal(
+			readFileSync(boardFile, "utf8"),
+			[
+				"# Swarm board",
+				"Task: Fix the parser",
+				"States: todo, running, done, failed, dropped. Only the lead edits this file, one row at a time.",
+				"",
+				...BOARD_HEADER,
+				"",
+			].join("\n"),
+		);
+		assert.deepEqual(stateEntries(h).at(-1), {
+			version: 1,
+			active: true,
+			boardFile,
+			resultsFolder: join(boardFile, "..", "results"),
+		});
+	});
+
+	void it("adds a task to the active swarm with one line in front and no second copy of the instructions", async (t) => {
+		const h = await swarmSession(t);
+		await startSwarm(h);
+		const boardFile = boardPathOf(h);
+
+		await h.session.prompt("/swarm Also update the docs");
+		await h.settle(2);
+
+		assert.equal(messagesOfType(h, INSTRUCTIONS).length, 1);
+		assert.deepEqual(
+			contextMessages(h).findLast((message) => message.role === "user"),
+			{
+				role: "user",
+				text: `Add this to the swarm; the rules and the board (${boardFile}) are unchanged.\nAlso update the docs`,
+			},
+		);
+	});
+
+	void it("puts the instructions right before the task, in the same turn, when the lead is busy", async (t) => {
+		const h = await swarmSession(t);
+		h.receiver.holdReplies();
+		const running = h.session.prompt("Look around first");
+		await waitUntil(() => h.session.isStreaming, "the first run", WAIT_MS);
+
+		await h.session.prompt("/swarm Fix the parser");
+		h.receiver.releaseReplies();
+		await running;
+		await h.settle(2);
+
+		const messages = contextMessages(h);
+		const instructionsAt = messages.findIndex((message) => message.customType === INSTRUCTIONS);
+		assert.ok(instructionsAt > 0, "the instructions follow the earlier run");
+		assert.deepEqual(messages[instructionsAt + 1], { role: "user", text: "Fix the parser" });
+	});
+
+	void it("stops the swarm: state off, the stop instruction to the lead, a later /swarm starts a new board", async (t) => {
+		const h = await swarmSession(t);
+		await startSwarm(h);
+
+		await h.session.prompt("/swarm stop");
+		await h.settle(2);
+
+		assert.equal(messagesOfType(h, STOP).length, 1);
+		assert.match(messagesOfType(h, STOP)[0]?.text ?? "", /^The user stopped the swarm\. Start no new tasks for it\./);
+		assert.deepEqual(stateEntries(h).at(-1), { version: 1, active: false });
+
+		await h.session.prompt("/swarm Second round");
+		await h.settle(3);
+		assert.equal(
+			messagesOfType(h, INSTRUCTIONS).length,
+			1,
+			"the rules are still in the conversation, so no second copy",
+		);
+		const [restart] = messagesOfType(h, RESTART);
+		const secondBoard = restart?.text.match(/the board is (\S+\/swarm\/2\/board\.md),/)?.[1];
+		assert.ok(secondBoard, "the restart message names the new board");
+		assert.equal(
+			restart?.text,
+			`Swarm mode is on again. The swarm rules above still apply, with these changes: the board is ${secondBoard}, results go to ${join(secondBoard, "..", "results")}, and at most 16 subagents run at once.`,
+		);
+		assert.deepEqual(stateEntries(h).at(-1), onState(secondBoard));
+		assert.deepEqual(contextMessages(h).at(-2), { role: "user", text: "Second round" });
+	});
+
+	void it("only tells the user when /swarm stop finds no active swarm", async (t) => {
+		const h = await swarmSession(t);
+
+		await h.session.prompt("/swarm stop");
+
+		assert.deepEqual(h.notices, ["No swarm is active."]);
+		assert.equal(h.receiver.replies, 0);
+		assert.deepEqual(stateEntries(h), []);
+		assert.deepEqual(messagesOfType(h, STOP), []);
+	});
+
+	void it("shows the state and the board without changing anything when given no text", async (t) => {
+		const h = await swarmSession(t);
+		await h.session.prompt("/swarm");
+		assert.match(h.notices.at(-1) ?? "", /^No swarm is active\.\nUsage: \/swarm <task>/);
+
+		await startSwarm(h);
+		const entries = h.session.sessionManager.getEntries().length;
+		await h.session.prompt("/swarm");
+
+		assert.match(h.notices.at(-1) ?? "", new RegExp(`^A swarm is active\\. Board: ${boardPathOf(h)}\\nUsage:`));
+		assert.equal(h.session.sessionManager.getEntries().length, entries);
+		assert.equal(h.receiver.replies, 1);
+	});
+});
+
+void describe("the end of a swarm", () => {
+	void it("turns swarm mode off with one notice once every row is done or dropped and no child runs", async (t) => {
+		const h = await swarmSession(t);
+		await startSwarm(h);
+		const boardFile = boardPathOf(h);
+		writeBoardRows(boardFile, ["done", "dropped"]);
+		h.control.running = 1;
+
+		await h.session.prompt("Report");
+		await h.settle(2);
+		assert.deepEqual(stateEntries(h).at(-1), onState(boardFile), "a running child keeps the swarm on");
+
+		h.control.running = 0;
+		await h.session.prompt("Report again");
+		await h.settle(3);
+
+		assert.deepEqual(stateEntries(h).at(-1), { version: 1, active: false });
+		assert.equal(h.notices.filter((notice) => notice.startsWith("The swarm is finished")).length, 1);
+		await h.session.prompt("/swarm");
+		assert.match(h.notices.at(-1) ?? "", /^No swarm is active\./);
+	});
+
+	void it("stays on while a row is open, the board has no rows, or the board cannot be parsed", async (t) => {
+		const h = await swarmSession(t);
+		await startSwarm(h);
+		const boardFile = boardPathOf(h);
+
+		const boards = [
+			() => writeBoardRows(boardFile, ["done", "running"]),
+			() => writeBoardRows(boardFile, []),
+			() => {
+				writeBoardRows(boardFile, ["done", "dropped"]);
+				writeFileSync(boardFile, `${readFileSync(boardFile, "utf8")}| 3 | piece 3 | done |\n`);
+			},
+			() => writeFileSync(boardFile, "# Swarm board\nThe lead rewrote this as prose.\n"),
+		];
+
+		for (const [index, writeBoard] of boards.entries()) {
+			writeBoard();
+			// oxlint-disable-next-line no-await-in-loop -- each board is checked after its own run
+			await h.session.prompt(`Report ${index}`);
+			// oxlint-disable-next-line no-await-in-loop -- each board is checked after its own run
+			await h.settle(index + 2);
+			assert.deepEqual(stateEntries(h).at(-1), onState(boardFile), `board ${index} keeps the swarm on`);
+		}
+
+		assert.deepEqual(
+			h.notices.filter((notice) => notice.startsWith("The swarm is finished")),
+			[],
+		);
+	});
+});
+
+async function assertRefused(h: SwarmSession, expected: RegExp) {
+	await h.session.prompt("/swarm Fix the parser");
+
+	assert.match(h.notices.at(-1) ?? "", expected);
+	assert.equal(h.receiver.replies, 0);
+	assert.deepEqual(stateEntries(h), []);
+	assert.deepEqual(messagesOfType(h, INSTRUCTIONS), []);
+	assert.ok(!existsSync(join(process.env.PI_ARTIFACT_PROJECT_ROOT ?? "", "swarm")));
+}
+
+void describe("what /swarm refuses", () => {
+	void it("refuses in orchestrator mode and says how to turn it off", async (t) => {
+		const h = await swarmSession(t, { orchestrator: true });
+
+		await assertRefused(h, /orchestrator mode.*Turn orchestrator mode off \(\/subagents or Alt\+S/);
+	});
+
+	void it("refuses in a session without a session file", async (t) => {
+		const h = await swarmSession(t, { persisted: false });
+
+		await assertRefused(h, /needs a saved session/);
+	});
+
+	void it("refuses when the artifact root lies inside a checkout of the repository", async (t) => {
+		const dir = createCommittedRepository(await mkdtemp(join(tmpdir(), "pi-swarm-repo-")));
+		process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, ".history");
+		const h = await swarmSession(t, { dir });
+
+		await assertRefused(h, /is inside .*a checkout of this repository.*Set PI_ARTIFACT_PROJECT_ROOT/);
+		assert.ok(!existsSync(join(dir, ".history")), "no board folder was made");
+	});
+
+	void it("is not a command of a child session", async (t) => {
+		const h = await swarmSession(t, { environment: { PI_SUBAGENT_SESSION: "/tmp/child.jsonl" } });
+
+		assert.equal(h.session.extensionRunner.getCommand("swarm"), undefined);
+	});
+});
+
+void describe("swarm state across the session", () => {
+	void it("rebuilds the active swarm after /reload and adds to the same board", async (t) => {
+		const h = await swarmSession(t);
+		await startSwarm(h);
+		const boardFile = boardPathOf(h);
+
+		await h.session.reload();
+		await h.session.prompt("/swarm");
+		assert.match(h.notices.at(-1) ?? "", new RegExp(`^A swarm is active\\. Board: ${boardFile}`));
+
+		await h.session.prompt("/swarm One more piece");
+		await h.settle(2);
+		assert.equal(messagesOfType(h, INSTRUCTIONS).length, 1);
+		assert.match(contextMessages(h).at(-2)?.text ?? "", /^Add this to the swarm;/);
+	});
+
+	void it("follows the branch: navigating to before the swarm turns it off for that branch", async (t) => {
+		const h = await swarmSession(t);
+		await h.session.prompt("Before the swarm");
+		const beforeSwarm = h.session.sessionManager.getLeafId();
+		assert.ok(beforeSwarm);
+		await startSwarm(h);
+
+		await h.session.navigateTree(beforeSwarm);
+		await h.session.prompt("/swarm");
+
+		assert.match(h.notices.at(-1) ?? "", /^No swarm is active\./);
+	});
+
+	void it("puts exactly one copy of the instructions back after a compaction, without starting a run", async (t) => {
+		const h = await swarmSession(t);
+		await startSwarm(h);
+		await h.session.prompt("Next step");
+
+		for (const round of [1, 2]) {
+			const repliesBefore = h.receiver.replies;
+			// oxlint-disable-next-line no-await-in-loop -- compactions run one after another
+			await h.session.compact();
+
+			const copies = messagesOfType(h, INSTRUCTIONS);
+			assert.equal(copies.length, 1, `one copy after compaction ${round}`);
+			assert.match(copies[0]?.text ?? "", /\n\nThe swarm is still active\. Read the board again before you act\.$/);
+			assert.equal(h.receiver.replies, repliesBefore, "the compaction started no run");
+			assert.ok(h.session.isIdle, "the session stays idle after the compaction");
+			// oxlint-disable-next-line no-await-in-loop -- compactions run one after another
+			await h.session.prompt(`Step after compaction ${round}`);
+		}
+	});
+
+	void it("carries one unstored copy in each request until the reminder is in the session", async (t) => {
+		const h = await swarmSession(t);
+		await startSwarm(h);
+
+		const withoutInstructions = h.session.sessionManager
+			.buildSessionProjection()
+			.messages.filter((message) => message.role !== "custom");
+
+		const added = await h.session.extensionRunner.emitContext(withoutInstructions);
+
+		const kept = await h.session.extensionRunner.emitContext(
+			h.session.sessionManager.buildSessionProjection().messages,
+		);
+
+		const copiesIn = (messages: typeof added) =>
+			messages.filter((message) => message.role === "custom" && message.customType === INSTRUCTIONS).length;
+
+		assert.equal(copiesIn(added), 1);
+		assert.equal(copiesIn(kept), 1);
+	});
+});

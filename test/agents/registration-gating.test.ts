@@ -57,7 +57,7 @@ void describe("extension registration gating", () => {
 				assert.equal(tool.exposure, name === "exec_command" ? undefined : "model-only", `${name} exposure`);
 			}
 
-			assert.deepEqual([...host.commands.keys()], ["subagents", "jobs"]);
+			assert.deepEqual([...host.commands.keys()], ["swarm", "subagents", "jobs"]);
 			assert.deepEqual([...host.shortcuts.keys()], ["alt+s", "alt+j"]);
 			assert.deepEqual([...host.messageRenderers.keys()].toSorted(), [
 				"background_command_exit",
@@ -74,6 +74,7 @@ void describe("extension registration gating", () => {
 				"agent_start",
 				"before_agent_start",
 				"cache_warming_decision",
+				"context",
 				"input",
 				"message_end",
 				"message_start",

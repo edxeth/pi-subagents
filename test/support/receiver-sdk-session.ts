@@ -50,6 +50,7 @@ export interface ReceiverSdkOptions {
 	mode?: "tui" | "rpc" | "print";
 	before?: ExtensionFactory[];
 	after?: ExtensionFactory[];
+	notify?: (message: string, type?: "info" | "warning" | "error") => void;
 }
 
 export interface ReceiverSdkSession {
@@ -264,7 +265,15 @@ export async function receiverSdkSession(t: TestContext, options: ReceiverSdkOpt
 	// WARNING: register this after the shutdown hook above: node:test runs `after` hooks in registration order, and the receiver writes into `dir` until it stops.
 	if (!options.dir) t.after(() => rm(dir, { recursive: true, force: true }));
 
-	await session.bindExtensions({ mode: options.mode ?? "tui", onError: (error) => errors.push(error.error) });
+	const uiContext = options.notify
+		? { ...session.extensionRunner.createContext().ui, notify: options.notify }
+		: undefined;
+
+	await session.bindExtensions({
+		mode: options.mode ?? "tui",
+		uiContext,
+		onError: (error) => errors.push(error.error),
+	});
 	const inbox = inboxPathForSession(childSession);
 
 	const receiver: ReceiverSdkSession = {
