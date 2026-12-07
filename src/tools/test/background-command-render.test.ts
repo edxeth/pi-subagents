@@ -513,6 +513,17 @@ void describe("exec_command operator view", () => {
 		assert.ok(rows.includes(" ✗ job j-old — ended by a signal"), rows.join("|"));
 	});
 
+	void it("titles a failed job's exit message without its display as failed, never as failed to start: a moved job fails while it runs", () => {
+		const rows = plain(
+			exitRenderer()(
+				{ id: "j-old", state: "failed", exitCode: undefined, logPath: "/x.log" },
+				"Background job j-old failed after 3s: Command terminated without an exit code: sleep 9. Whole log:\nhello",
+			),
+		);
+
+		assert.ok(rows.includes(" ✗ job j-old — failed"), rows.join("|"));
+	});
+
 	void it("previews a block as the first or last rows of exactly what the expanded view draws, and counts the hidden rows", () => {
 		const unit = fc.constantFrom("a", " ", "漢", "👾", "🇨🇦", "e\u0301", "\t", "x".repeat(30), `${ESC}[31m`);
 		const line = fc.string({ unit, maxLength: 60 });

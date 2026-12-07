@@ -26,7 +26,7 @@ export function runningJobs(state: ChildStateSnapshot) {
 export type JobStateFacts = Pick<
 	ChildJob,
 	"state" | "startedAt" | "endedAt" | "exitCode" | "signal" | "error" | "outputAt"
-> & { timeLimitMs?: number };
+> & { timeLimitMs?: number; failedAs?: "start" | "running" };
 
 const MS_PER_SECOND = 1000;
 
@@ -47,10 +47,16 @@ export function endText(job: JobStateFacts, reason: FailureReason = "compact") {
 			return `stopped ${after}`;
 		case "timed-out":
 			return `timed out ${after}`;
-		case "failed":
-			if (reason === "none") return "failed to start";
+		case "failed": {
+			// WARNING: a child's state file does not say whether a failed job had run (`failedAs` unset), so it reads only "failed".
+			const failed =
+				job.failedAs === "start" ? "failed to start" : job.failedAs === "running" ? `failed ${after}` : "failed";
 
-			return `failed to start: ${oneLine(job.error ?? "unknown error", reason === "whole" ? Infinity : ERROR_CHARS)}`;
+			if (reason === "none") return failed;
+
+			return `${failed}: ${oneLine(job.error ?? "unknown error", reason === "whole" ? Infinity : ERROR_CHARS)}`;
+		}
+
 		default:
 			return job.exitCode !== undefined && job.exitCode !== null
 				? `exited ${job.exitCode} ${after}`

@@ -141,6 +141,7 @@ export async function runMovableCall(deps: MovableCallDeps) {
 			startedAt,
 			timeoutSeconds: deps.params.timeout,
 			output: module.partialText(latest),
+			latestDetails: latest?.details,
 			cwd: deps.ctx.cwd,
 			sessionId: deps.ctx.sessionManager.getSessionId(),
 			execCommand: deps.execCommandActive(),

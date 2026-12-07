@@ -118,7 +118,7 @@ void describe("a child's background jobs in subagent_status", () => {
 
 		assert.ok(text.includes("✗ job j-0001 npm test · stopped after 4m 0s · ended 10m 0s ago"), text);
 		assert.ok(text.includes("✗ job j-0002 npm test · timed out after 4m 0s · ended 10m 0s ago"), text);
-		assert.ok(text.includes("✗ job j-0003 npm test · failed to start: spawn ENOENT · ended 10m 0s ago"), text);
+		assert.ok(text.includes("✗ job j-0003 npm test · failed: spawn ENOENT · ended 10m 0s ago"), text);
 		assert.ok(text.includes("✗ job j-0004 npm test · ended by SIGKILL after 4m 0s · ended 10m 0s ago"), text);
 	});
 

@@ -5,7 +5,7 @@ import {
 	type OperatorCleanup,
 	STOP_ESCALATION_MS,
 } from "../runtime/background-jobs.ts";
-import { endText, type FailureReason, jobNote, jobState } from "../runtime/child-jobs-view.ts";
+import { endText, type FailureReason, jobNote, type JobStateFacts, jobState } from "../runtime/child-jobs-view.ts";
 import { formatElapsed } from "../runtime/elapsed-format.ts";
 import { type Static, Type } from "typebox";
 
@@ -83,7 +83,11 @@ export type ExitDisplay = Static<typeof ExitDisplaySchema>;
 
 export type LeftoverStop = "signaled" | "unconfirmed" | "gone" | "none";
 
-function jobRow(job: BackgroundJob, now: number, note = jobNote(job, now, "whole")) {
+function stateFacts(job: BackgroundJob) {
+	return { ...job, failedAs: job.failedWhileRunning ? "running" : "start" } satisfies JobStateFacts;
+}
+
+function jobRow(job: BackgroundJob, now: number, note = jobNote(stateFacts(job), now, "whole")) {
 	const row: BackgroundJobRow = { id: job.id, state: jobState(job), command: job.command, note };
 
 	if (job.title !== undefined) row.title = job.title;
@@ -146,7 +150,7 @@ function failureReason(job: BackgroundJob, tail: { lines: string[] }) {
 export function statusDisplay(job: BackgroundJob, tail: { lines: string[]; more: boolean }, now: number) {
 	return {
 		kind: "job",
-		job: jobRow(job, now, jobNote(job, now, failureReason(job, tail))),
+		job: jobRow(job, now, jobNote(stateFacts(job), now, failureReason(job, tail))),
 		warnings: leftoverWarnings(job.leftovers, job.pid),
 		logLines: tail.lines.length,
 		logMore: tail.more,
@@ -194,7 +198,10 @@ export function endedStopDisplay(
 		warnings.push({ text: "ps could not confirm what its group still holds · nothing signaled" });
 	}
 
-	const note = warnings.length === 0 ? `nothing to stop · ${endText(job, "whole")}` : jobNote(job, now, "whole");
+	const note =
+		warnings.length === 0
+			? `nothing to stop · ${endText(stateFacts(job), "whole")}`
+			: jobNote(stateFacts(job), now, "whole");
 
 	return {
 		kind: "stop",

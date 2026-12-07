@@ -1,18 +1,17 @@
-import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { AgentToolResult, BashToolDetails, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { join } from "node:path";
-import { Type } from "typebox";
-import { Value } from "typebox/value";
 import { type AdoptedJob, type AdoptedOutcome, prepareAdoptedJob } from "../runtime/adopted-jobs.ts";
 import { jobRecordsDir } from "../runtime/background-job-records.ts";
 import type { BackgroundJob } from "../runtime/background-jobs.ts";
 import type { MovedCall, MoveRequest } from "../runtime/foreground-bash-calls.ts";
 import { jobLogFileName, jobLogFolderForJobs, startInJobLogFolder } from "../runtime/job-log-folders.ts";
+import { readJsonString } from "../session/session-json.ts";
 import { jobExitReporter } from "./background-exit-report.ts";
 import { movedCallText } from "./moved-call-text.ts";
 
 const MS_PER_SECOND = 1000;
 
-type Partial = AgentToolResult<unknown>;
+type Partial = AgentToolResult<BashToolDetails | undefined>;
 
 interface MoveFacts {
 	pi: Pick<ExtensionAPI, "sendMessage">;
@@ -22,6 +21,7 @@ interface MoveFacts {
 	startedAt: number;
 	timeoutSeconds: number | undefined;
 	output: string;
+	latestDetails: BashToolDetails | undefined;
 	cwd: string;
 	sessionId: string;
 	execCommand: boolean;
@@ -35,10 +35,6 @@ export interface MovedJob {
 	show: (partial: Partial) => void;
 	settle: (end: { result: Partial } | { error: Error }) => void;
 }
-
-const BashExit = Type.Object({ exit_code: Type.Number() });
-
-const SavedOutput = Type.Object({ fullOutputPath: Type.String() });
 
 type CommittedMove = { moved: false; reason: string } | { moved: true; outcome: MovedCall; text: string };
 
@@ -59,34 +55,54 @@ function partialText(partial: Partial | undefined) {
 	return (partial?.content ?? []).flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
 }
 
-// WARNING: Pi's bash rejects with its output and a status line; only its own status texts are read, never the command's output.
-function outcomeOfError(message: string) {
-	const status = message.split("\n").at(-1) ?? "";
+function savedOutputPathOf(details: BashToolDetails | undefined) {
+	return readJsonString(details?.fullOutputPath);
+}
 
-	const fullOutputPath = /\bFull output: (\S+)\]$/m.exec(message)?.[1];
+// WARNING: Pi's bash rejects with its output, its saved-output line and its status line: the path comes from Pi's typed details, kept only when Pi's last line before the status names it, and the timeout only from this call's own limit.
+function outcomeOfError(message: string, savedPath: string | undefined, timeoutSeconds: number | undefined) {
+	const status = message.split("\n").at(-1) ?? "";
 	const outcome: AdoptedOutcome = { error: status };
 
-	if (fullOutputPath !== undefined) outcome.fullOutputPath = fullOutputPath;
+	if (savedPath !== undefined && message.endsWith(`Full output: ${savedPath}]\n\n${status}`)) {
+		outcome.fullOutputPath = savedPath;
+	}
 
-	if (/^Command timed out after \d+ seconds/.test(status)) outcome.timedOut = true;
-	else if (status !== "Command aborted") outcome.failedWhileRunning = true;
+	const timedOut = timeoutSeconds === undefined ? undefined : `Command timed out after ${timeoutSeconds} seconds`;
+
+	if (timedOut !== undefined && (status === timedOut || status.startsWith(`${timedOut}. `))) outcome.timedOut = true;
+	else outcome.failedWhileRunning = true;
 
 	return outcome;
+}
+
+function exitCodeOf(structured: Partial["structuredContent"]) {
+	if (!(structured instanceof Object) || !("exit_code" in structured)) return undefined;
+	const code = structured.exit_code;
+
+	return Number.isFinite(code) ? Number(code) : undefined;
 }
 
 function outcomeOfResult(result: Partial) {
-	const structured = result.structuredContent;
+	const exitCode = exitCodeOf(result.structuredContent);
 
-	const outcome: AdoptedOutcome = Value.Check(BashExit, structured)
-		? { exitCode: structured.exit_code }
-		: { error: "Pi's bash returned no exit code", failedWhileRunning: true };
+	const outcome: AdoptedOutcome =
+		exitCode === undefined ? { error: "Pi's bash returned no exit code", failedWhileRunning: true } : { exitCode };
 
-	if (Value.Check(SavedOutput, result.details)) outcome.fullOutputPath = result.details.fullOutputPath;
+	const savedPath = savedOutputPathOf(result.details);
+
+	if (savedPath !== undefined) outcome.fullOutputPath = savedPath;
 
 	return outcome;
 }
 
-function movedJob(adopted: AdoptedJob) {
+function movedJob(adopted: AdoptedJob, facts: MoveFacts) {
+	let savedPath = savedOutputPathOf(facts.latestDetails);
+
+	const noteSavedPath = (partial: Partial) => {
+		savedPath = savedOutputPathOf(partial.details) ?? savedPath;
+	};
+
 	const show = (text: string) => {
 		try {
 			adopted.showOutput(text);
@@ -96,7 +112,10 @@ function movedJob(adopted: AdoptedJob) {
 	};
 
 	return {
-		show: (partial) => show(partialText(partial)),
+		show: (partial) => {
+			noteSavedPath(partial);
+			show(partialText(partial));
+		},
 		settle: (end) => {
 			if ("result" in end) {
 				show(partialText(end.result));
@@ -108,7 +127,7 @@ function movedJob(adopted: AdoptedJob) {
 			const message = end.error.message;
 
 			show(message);
-			adopted.settle(outcomeOfError(message));
+			adopted.settle(outcomeOfError(message, savedPath, facts.timeoutSeconds));
 		},
 	} satisfies MovedJob;
 }
@@ -155,7 +174,7 @@ function commitMove(facts: MoveFacts) {
 
 	try {
 		prepared.seed(facts.output);
-		adopted = prepared.admit((admitted) => facts.takeOver(movedJob(admitted)));
+		adopted = prepared.admit((admitted) => facts.takeOver(movedJob(admitted, facts)));
 	} catch (error) {
 		prepared.discard();
 
