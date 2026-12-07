@@ -27,8 +27,7 @@
 		"scripts/live-slow-check.fixture.mjs",
 		"scripts/test-durations-reporter.mjs",
 		"test/support/background-jobs-exiting-parent.ts",
-		"test/support/background-jobs-crashed-parent.ts",
-		"test/support/background-jobs-exit-without-session-end.ts"
+		"test/support/background-jobs-crashed-parent.ts"
 	],
 	// Test fixtures implement SDK interfaces wholesale (TUI, ExtensionAPI) so
 	// code under test can depend on the full contract; fallow cannot see that

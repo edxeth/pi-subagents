@@ -5,7 +5,6 @@ import { dirname } from "node:path";
 import {
 	currentLeftovers,
 	groupExists,
-	type LeftoverProcess,
 	type Leftovers,
 	loadProcessTools,
 	type ProcessToolsLoader,
@@ -14,7 +13,7 @@ import {
 	stopGroup,
 } from "./background-job-group.ts";
 import { LOG_SIZE_LIMIT_BYTES, openNewLog, watchLogSize } from "./background-job-log.ts";
-import { syncProcessExitKill } from "./background-job-exit-kill.ts";
+import { removeStaleExitKill } from "./stale-exit-kill-handler.ts";
 import {
 	holderPathFor,
 	type JobLogHolder,
@@ -129,7 +128,6 @@ export interface JobEntry {
 	stopWatch: () => void;
 	processTools: ProcessToolsLoader;
 	forgetRecord: () => void;
-	runningShell?: () => LeftoverProcess | undefined;
 }
 
 interface JobRegistry {
@@ -144,6 +142,8 @@ declare global {
 }
 
 const registry: JobRegistry = (globalThis.piSubagentsBackgroundJobsV1 ??= { entries: new Map(), listeners: new Set() });
+
+removeStaleExitKill(registry.entries.values());
 
 const outputListeners = (globalThis.piSubagentsJobOutputListenersV1 ??= new Set());
 
@@ -309,8 +309,6 @@ export function startJob(options: StartJobOptions) {
 		processTools: options.processTools ?? loadProcessTools,
 		honorsOperatorStop: true,
 		honorsAgentStop: true,
-		runningShell: () =>
-			child.pid === undefined || entry.shellExited ? undefined : { pid: child.pid, startedAt: job.startedAt },
 		forgetRecord: () => {
 			releaseHolder(holderPathFor(logPath));
 
@@ -374,11 +372,9 @@ export function startJob(options: StartJobOptions) {
 	child.on("error", (error) => {
 		job.error = error.message;
 		end("failed");
-		syncProcessExitKill();
 	});
 
 	child.on("exit", (code, signal) => {
-		syncProcessExitKill();
 		job.exitCode = code;
 
 		if (signal !== null) job.signal = signal;
@@ -457,7 +453,6 @@ export function startJob(options: StartJobOptions) {
 	}
 
 	registry.entries.set(id, entry);
-	syncProcessExitKill();
 	notify();
 
 	if (options.records && child.pid !== undefined) {
@@ -585,7 +580,6 @@ export async function stopAllJobs() {
 	const gone = await Promise.all(entries.map((entry) => entry.cleanup ?? Promise.resolve(true)));
 
 	registry.entries.clear();
-	syncProcessExitKill();
 
 	return entries.flatMap((entry, index) => (gone[index] ? [] : [entry.job]));
 }

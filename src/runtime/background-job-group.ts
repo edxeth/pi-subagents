@@ -106,7 +106,7 @@ export async function scanLeftovers(pid: number, tools: ProcessTools) {
 	return (members.length === 0 ? undefined : { kind: "processes", members }) satisfies Leftovers | undefined;
 }
 
-export function holdsRecordedMember(rows: ProcessRow[], pid: number, members: LeftoverProcess[], now: number) {
+function holdsRecordedMember(rows: ProcessRow[], pid: number, members: LeftoverProcess[], now: number) {
 	const live = liveMembers(rows, pid, now);
 
 	return members.some((member) =>
