@@ -932,17 +932,20 @@ void describe("exec_command", () => {
 		assert.equal(existsSync(runningLog), true, "a running job's log stays, however old");
 	});
 
-	void it("a status and the exit message end with exactly the log lines their display counts, also for a blank line and a command of several lines", async () => {
+	void it("a status, its log_tail and the exit message end with exactly the log lines their display counts, as a terminal shows them (no escape sequences, carriage-return redraws applied) while the log keeps the raw bytes, also for a blank line and a command of several lines", async () => {
 		const { recorder, ctx, tool } = registeredTool();
-		const command = `printf 'a\\n\\nb\\n'\n${UNTIL_RELEASED}`;
+		const command = `printf '\\033[1;31ma\\033[0m\\n\\n10%%\\r50%%\\rb\\n'\n${UNTIL_RELEASED}`;
 		const id = idOf(text(await tool.execute("c1", startArgs(command), undefined, undefined, ctx)));
 		const job = findJob(id);
 
 		assert.ok(job);
-		await waitUntil(() => readFileSync(job.logPath, "utf8") === "a\n\nb\n", "the output", WAIT_MS);
+		const raw = "\u001b[1;31ma\u001b[0m\n\n10%\r50%\rb\n";
+
+		await waitUntil(() => readFileSync(job.logPath, "utf8") === raw, "the raw output in the log", WAIT_MS);
 		const whole = await tool.execute("c2", { action: "status", id }, undefined, undefined, ctx);
 
 		assertCountedTail(text(whole), whole, ["a", "", "b"], false);
+		assert.ok(Value.Check(Type.Object({ log_tail: Type.Literal("a\n\nb") }), whole.structuredContent));
 		const partial = await tool.execute("c3", { action: "status", id, tail: 2 }, undefined, undefined, ctx);
 
 		assertCountedTail(text(partial), partial, ["", "b"], true);

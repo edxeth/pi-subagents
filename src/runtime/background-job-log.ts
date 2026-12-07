@@ -128,7 +128,7 @@ export function boundedTail(end: Buffer, earlierDropped: boolean, bytes: number,
 	return logEnd(end, earlierDropped, bytes, ended).text;
 }
 
-interface LogTail {
+export interface LogTail {
 	lines: string[];
 	more: boolean;
 	gone?: true;

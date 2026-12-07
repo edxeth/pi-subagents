@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { type Static, Type } from "typebox";
 import { formatBinaryBytes, LOG_SIZE_LIMIT_BYTES, LOG_TAIL_BYTES, readLogTail } from "../runtime/background-job-log.ts";
+import type { LogTail } from "../runtime/background-job-log.ts";
 import { pruneAllJobLogs } from "../runtime/background-job-log-retention.ts";
 import { jobRecordsDir, removeJobRecord, writeJobRecord } from "../runtime/background-job-records.ts";
 import {
@@ -45,6 +46,7 @@ import {
 	stoppingDisplay,
 } from "./background-command-display.ts";
 import { renderBackgroundCall, renderBackgroundResult } from "./background-command-render.ts";
+import { terminalShownLine } from "./terminal-log-text.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "./tool-names.ts";
 
 const DEFAULT_TAIL_LINES = 20;
@@ -240,7 +242,13 @@ function cutText(job: BackgroundJob) {
 	return ` (cut ${job.logCuts === 1 ? "once" : `${job.logCuts} times`} at ${formatBinaryBytes(LOG_SIZE_LIMIT_BYTES)})`;
 }
 
-function logExcerpt(job: BackgroundJob, tail: ReturnType<typeof readLogTail>, pathWhenMore: boolean) {
+function shownLogTail(logPath: string, lines: number) {
+	const tail: LogTail = readLogTail(logPath, lines);
+
+	return { ...tail, lines: tail.lines.map(terminalShownLine) } satisfies LogTail;
+}
+
+function logExcerpt(job: BackgroundJob, tail: LogTail, pathWhenMore: boolean) {
 	if (tail.gone) return `Its log ${job.logPath} is gone: ${GONE_LOG_REASON}.`;
 
 	if (tail.lines.length === 0 && tail.more) {
@@ -296,7 +304,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 
 		const pruneError = pruneAtJobEnd(job);
 		const prune = pruneError === undefined ? "" : ` The prune of old job logs failed: ${pruneError}.`;
-		const tail = readLogTail(job.logPath, DEFAULT_TAIL_LINES);
+		const tail = shownLogTail(job.logPath, DEFAULT_TAIL_LINES);
 		const timeoutSeconds = timeouts.get(job.id);
 
 		const text =
@@ -504,7 +512,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 				if (!job) throw new Error(`No job ${params.id} in this session.`);
 
 				if (job.leftovers !== undefined) await refreshLeftovers(job.id);
-				const tail = readLogTail(job.logPath, params.tail ?? DEFAULT_TAIL_LINES);
+				const tail = shownLogTail(job.logPath, params.tail ?? DEFAULT_TAIL_LINES);
 
 				return textResult(
 					`Job ${named(job)} ${stateText(job, timeouts.get(job.id))}.${leftoversText(job)} ` +

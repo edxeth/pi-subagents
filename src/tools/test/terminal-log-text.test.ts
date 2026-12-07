@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { assert, describe, it } from "../../../test/support/index.ts";
 import { TAB } from "../subagent-status-paint.ts";
-import { terminalLogLine } from "../terminal-log-text.ts";
+import { terminalLogLine, terminalShownLine } from "../terminal-log-text.ts";
 
 const ESC = "\u001b";
 
@@ -60,6 +60,18 @@ void describe("terminal log line", () => {
 				assert.equal(terminalLogLine(once), once);
 			}),
 		);
+	});
+
+	void it("shows a line the model read cleaned as it shows the raw line, and cleaning a shown line again changes nothing", () => {
+		fc.assert(
+			fc.property(anyText, (raw) => {
+				const shown = terminalShownLine(raw);
+
+				assert.equal(terminalLogLine(shown), terminalLogLine(raw));
+				assert.equal(terminalShownLine(shown), shown);
+			}),
+		);
+		assert.equal(terminalShownLine(`${ESC}\u009b1m[31mred`), "[31mred", "a stray escape before a sequence forms none");
 	});
 
 	void it("keeps the text after a C1 string terminator and resolves carriage returns", () => {
