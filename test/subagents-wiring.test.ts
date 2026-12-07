@@ -395,6 +395,30 @@ void describe("subagents extension wiring", () => {
 	});
 
 	void describe("session lifecycle wiring", () => {
+		void it("warns at a top-level session start about an invalid operator spawn width", async () => {
+			const dir = createTestDir();
+			const warnings: string[] = [];
+
+			const host = makeHostWithAgent(dir, "name: worker\ndescription: Works", {
+				warn: (message) => warnings.push(message),
+			});
+
+			const widthWarnings = () => warnings.filter((message) => message.includes("PI_SUBAGENT_MAX_SPAWN_WIDTH"));
+
+			const ctx = makeCtx(dir);
+
+			process.env.PI_SUBAGENT_MAX_SPAWN_WIDTH = "0";
+			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
+			assert.equal(widthWarnings().length, 1, warnings.join("\n"));
+			assert.match(widthWarnings()[0] ?? "", /from 1 to 256 \(got "0"\)/);
+
+			process.env.PI_SUBAGENT_AGENT = "worker";
+			await host.emitAndCollect({ type: "session_start", reason: "reload" }, ctx);
+			assert.equal(widthWarnings().length, 1, "a child session ignores the operator variable");
+
+			await host.shutdownSession(ctx);
+		});
+
 		void it("stamps the parent session onto the child header at session start", async () => {
 			const dir = createTestDir();
 			writeAgent(makeAgentsRoot(dir), "worker.md", "name: worker\ndescription: Works");

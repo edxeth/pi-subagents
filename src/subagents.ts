@@ -22,7 +22,7 @@ import {
 } from "./launch/policy.ts";
 import { resolveSubagentCwd } from "./launch/runtime-paths.ts";
 import { getNoSessionSeedMode } from "./launch/seed-child-session.ts";
-import { initializeSpawnWidthForSession } from "./runtime/spawn-width.ts";
+import { getSpawnWidthConfigError, initializeSpawnWidthForSession } from "./runtime/spawn-width.ts";
 import { publishRunningSubagentCount } from "./runtime/nested-lifecycle.ts";
 import { parseSpawnEnv } from "./spawn/policy.ts";
 
@@ -172,7 +172,7 @@ function showSessionStartNotice(
 	ctx: ExtensionContext,
 	message: string,
 	level: SweepNoticeLevel,
-	source: "worktree-sweep" | "background-job-sweep" | "verified-run",
+	source: "worktree-sweep" | "background-job-sweep" | "verified-run" | "spawn-width",
 ) {
 	try {
 		ctx.ui.notify(message, level);
@@ -267,6 +267,15 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 
 	pi.on("session_start", (event, ctx) => {
 		initializeSpawnWidthForSession();
+		const spawnWidthError = getSpawnWidthConfigError();
+
+		if (
+			spawnWidthError !== undefined &&
+			(!ctx.hasUI || !showSessionStartNotice(ctx, spawnWidthError, "warning", "spawn-width"))
+		) {
+			warn(`[pi-subagents] ${spawnWidthError}`);
+		}
+
 		noteJobLogSession(ctx.sessionManager.getSessionId(), jobRecordsDir(ctx.cwd));
 		void workReporting.start(ctx);
 		latestContext = ctx;

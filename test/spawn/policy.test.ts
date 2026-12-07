@@ -97,6 +97,16 @@ void describe("spawn policy", () => {
 		assert.equal(resolvePolicy().effectiveWidth, 16);
 	});
 
+	void it("keeps a child's width at 16 under a raised top-level ceiling", () => {
+		process.env.PI_SUBAGENT_MAX_SPAWN_WIDTH = "64";
+		process.env.PI_SUBAGENT_SPAWN_WIDTH = "40";
+
+		assert.equal(preparedEnv({ spawning: true }).PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE, "16");
+		assert.equal(preparedEnv({ spawning: true, spawnWidth: 40 }).PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE, "16");
+		assert.equal(preparedEnv({ spawning: true, spawnWidth: 5 }).PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE, "5");
+		assert.equal(resolvePolicy({ callerAgent: null, envWidthCeiling: 64 }).effectiveWidth, 16);
+	});
+
 	void it("turns a non-spawning target into a child with no spawn grant", () => {
 		const result = resolvePolicy({ targetSpawning: false, targetSpawnDepth: 5 });
 		assert.equal(result.allowed, true);

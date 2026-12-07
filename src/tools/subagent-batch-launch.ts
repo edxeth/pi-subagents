@@ -127,6 +127,16 @@ function withStartedFallbacks(failure: Error, launched: readonly RunningSubagent
 	return failure;
 }
 
+function slotCostOf(entry: PreparedChildLaunch) {
+	return entry.agentDefs?.llmAsVerifier === true
+		? resolveVerifierCandidateCount(entry.agentDefs.llmAsVerifierCandidates)
+		: 1;
+}
+
+export function preparedSlotCount(prepared: readonly PreparedChildLaunch[]) {
+	return prepared.reduce((sum, entry) => sum + slotCostOf(entry), 0);
+}
+
 export async function launchPreparedChildren(
 	toolCallId: string,
 	prepared: PreparedChildLaunch[],
@@ -136,12 +146,7 @@ export async function launchPreparedChildren(
 	pi: ExtensionAPI,
 	hasBlockingChild: boolean,
 ) {
-	const slotCosts = prepared.map((entry) =>
-		entry.agentDefs?.llmAsVerifier === true
-			? resolveVerifierCandidateCount(entry.agentDefs.llmAsVerifierCandidates)
-			: 1,
-	);
-
+	const slotCosts = prepared.map(slotCostOf);
 	const totalSlots = slotCosts.reduce((sum, cost) => sum + cost, 0);
 
 	if (!tryAcquireSlots(totalSlots, widthLimit)) return null;

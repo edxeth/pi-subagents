@@ -1,5 +1,5 @@
 import { SPAWNING_TOOL_NAMES } from "../tools/tool-names.ts";
-import { MAX_SPAWN_WIDTH } from "../runtime/spawn-width.ts";
+import { resolveSpawnWidth } from "../runtime/spawn-width.ts";
 
 export interface SpawnPolicyInput {
 	callerAgent: string | null;
@@ -96,13 +96,7 @@ function getChildBudget(input: SpawnPolicyInput) {
 }
 
 function getEffectiveWidth(input: SpawnPolicyInput) {
-	const width = Math.min(
-		input.targetSpawnWidth ?? Number.POSITIVE_INFINITY,
-		input.envWidthCeiling ?? Number.POSITIVE_INFINITY,
-		MAX_SPAWN_WIDTH,
-	);
-
-	return Number.isFinite(width) ? width : null;
+	return resolveSpawnWidth({ kind: "child" }, [input.targetSpawnWidth, input.envWidthCeiling]);
 }
 
 export function resolveSpawnPolicy(input: SpawnPolicyInput) {

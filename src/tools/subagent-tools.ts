@@ -15,7 +15,7 @@ import type { ProjectTrustSource } from "../agents/project-agent-trust.ts";
 import { parseSpawnEnv, resolveSpawnPolicy } from "../spawn/policy.ts";
 import { findRunningSubagent } from "../runtime/running-registry.ts";
 import { asSubagentToolResult, getCoordinatorOnlyTurnPrompt } from "../runtime/state.ts";
-import { getLiveSlotCount, getSpawnWidthLimit } from "../runtime/spawn-width.ts";
+import { getSpawnWidthLimit, spawnWidthRefusal } from "../runtime/spawn-width.ts";
 import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../types.ts";
 
 import {
@@ -29,6 +29,7 @@ import {
 	buildBatchToolResult,
 	getToolWaitSignal,
 	launchPreparedChildren,
+	preparedSlotCount,
 	type PreparedChildLaunch,
 } from "./subagent-batch-launch.ts";
 import {
@@ -135,18 +136,6 @@ function getSpawnWidthError(text: string) {
 		content: [{ type: "text" as const, text }],
 		details: { error: "spawn_width" },
 	});
-}
-
-function getBatchWidthValidationError(count: number, limit: number) {
-	return getSpawnWidthError(
-		`Error: batch of ${count} subagents exceeds the launch width limit of ${limit}. Launch fewer children in this batch.`,
-	);
-}
-
-function getSpawnWidthLimitError(limit: number) {
-	return getSpawnWidthError(
-		`Launch width limit reached (${getLiveSlotCount()}/${limit} slots busy). Wait for a running subagent to finish, or use subagent_kill to free a slot. Interactive children with auto-exit: false keep their slot until the pane closes.`,
-	);
 }
 
 export function getSubagentNameError(name: string | undefined) {
@@ -344,8 +333,6 @@ export function registerSubagentCoreTools(
 				if (topLevelError) throw new Error(topLevelError);
 				const children = getRequestedChildren(params);
 				const widthLimit = getSpawnWidthLimit();
-
-				if (children.length > widthLimit) return getBatchWidthValidationError(children.length, widthLimit);
 				const currentAgent = parseSpawnEnv(process.env).callerAgent ?? undefined;
 
 				const prepared: PreparedChildLaunch[] = children.map((child) => {
@@ -378,6 +365,9 @@ export function registerSubagentCoreTools(
 					};
 				});
 
+				const neededSlots = preparedSlotCount(prepared);
+
+				if (neededSlots > widthLimit) return getSpawnWidthError(spawnWidthRefusal(neededSlots, widthLimit));
 				const hasBlockingChild = prepared.some((entry) => entry.blocking);
 
 				const launched = await launchPreparedChildren(
@@ -390,7 +380,7 @@ export function registerSubagentCoreTools(
 					hasBlockingChild,
 				);
 
-				if (!launched) return getSpawnWidthLimitError(widthLimit);
+				if (!launched) return getSpawnWidthError(spawnWidthRefusal(neededSlots, widthLimit));
 
 				runtime.startWidgetRefresh();
 

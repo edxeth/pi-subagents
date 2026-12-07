@@ -7,6 +7,7 @@ export const ISOLATED_AMBIENT_SPAWN_KEYS = [
 	"PI_SUBAGENT_SPAWN_DEPTH",
 	"PI_SUBAGENT_SPAWN_WIDTH",
 	"PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE",
+	"PI_SUBAGENT_MAX_SPAWN_WIDTH",
 ] as const;
 
 type SavedAmbientSpawnEnv = ReadonlyArray<readonly [string, string | undefined]>;

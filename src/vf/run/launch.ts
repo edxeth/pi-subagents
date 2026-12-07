@@ -14,6 +14,7 @@ import {
 	getSpawnWidthLimit,
 	releaseSlots,
 	releaseSpawnWidthSlotOnCompletion,
+	spawnWidthRefusal,
 	tryAcquireSlots,
 } from "../../runtime/spawn-width.ts";
 import { SPAWNING_TOOL_NAMES, SUBAGENT_MESSAGE_TOOL_NAME } from "../../tools/tool-names.ts";
@@ -448,10 +449,7 @@ export async function launchVerifiedFanOut(
 	const limit = getSpawnWidthLimit();
 
 	if (!options.slotsPreReserved && !tryAcquireSlots(fanout.candidates, limit)) {
-		throw new VerifiedLaunchError(
-			`llm-as-a-verifier needs ${fanout.candidates} subagent slots (limit ${limit}); running subagents hold them.`,
-			"spawn_width",
-		);
+		throw new VerifiedLaunchError(spawnWidthRefusal(fanout.candidates, limit), "spawn_width");
 	}
 
 	let reservedExtra = fanout.candidates - 1;

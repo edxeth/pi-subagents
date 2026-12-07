@@ -35,11 +35,11 @@ import {
 import { type PreparedWorktreeResume, prepareWorktreeResume, type WorktreeResumeParent } from "./worktree-resume.ts";
 import {
 	claimSpawnWidthSlot,
-	getLiveSlotCount,
 	getSpawnWidthLimit,
 	releaseSlots,
 	releaseSpawnWidthSlot,
 	releaseSpawnWidthSlotOnCompletion,
+	spawnWidthRefusal,
 	tryAcquireSlots,
 } from "./spawn-width.ts";
 
@@ -87,11 +87,7 @@ export async function resumeSubagentSession(input: ResumeSessionInput, runtime: 
 
 	const widthLimit = getSpawnWidthLimit();
 
-	if (!tryAcquireSlots(1, widthLimit)) {
-		throw new Error(
-			`Launch width limit reached (${getLiveSlotCount()}/${widthLimit} slots busy). Wait for a running subagent to finish, or use subagent_kill to free a slot. Interactive children with auto-exit: false keep their slot until the pane closes.`,
-		);
-	}
+	if (!tryAcquireSlots(1, widthLimit)) throw new Error(spawnWidthRefusal(1, widthLimit));
 
 	let claimedRunning: RunningSubagent | undefined;
 
