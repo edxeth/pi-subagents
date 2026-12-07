@@ -331,6 +331,20 @@ void describe("background jobs", () => {
 		);
 	});
 
+	void it("an agent's own stop ends the job only after the group stop's verdict, and records whether the group was seen stopped", async () => {
+		const clean = started(LONG_COMMAND);
+		const stalled = started(TERM_IMMUNE_GRANDCHILD, { processTools: stalledTools });
+		const grandchild = await grandchildPid(stalled.dir);
+
+		stopJob(clean.job.id, { by: "agent" });
+		stopJob(stalled.job.id, { by: "agent" });
+		const [cleanEnd, stalledEnd] = await Promise.all([clean.ended, stalled.ended]);
+
+		assert.deepEqual([cleanEnd.state, cleanEnd.agentStop], ["stopped", "seen-stopped"]);
+		assert.deepEqual([stalledEnd.state, stalledEnd.agentStop], ["stopped", "not-seen-stopped"]);
+		assert.equal(isLive(grandchild), false);
+	});
+
 	void it("a time limit stops the job and reports it as timed out", async () => {
 		const { job, ended } = started(LONG_COMMAND, { timeoutMs: 200 });
 		const end = await ended;

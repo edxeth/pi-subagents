@@ -39,6 +39,10 @@ export function operatorText(job: BackgroundJob) {
 	return `${what}${note} Do not restart it unless asked.`;
 }
 
+export function exitWakesAgent(job: BackgroundJob) {
+	return job.operatorStop?.wake ?? job.agentStop !== "seen-stopped";
+}
+
 export function cleanupText(job: BackgroundJob, cleanup: OperatorCleanup) {
 	const count = cleanup.pids.length;
 	const processes = `${count} ${count === 1 ? "process" : "processes"}`;

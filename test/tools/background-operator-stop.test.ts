@@ -18,6 +18,7 @@ import { ownJobs } from "../../src/tools/jobs/jobs-source.ts";
 import { FixtureTui } from "../support/index.ts";
 import { stripAnsi } from "./overlay-harness.ts";
 import { registerBackgroundCommandTool } from "../../src/tools/background-command.ts";
+import { exitWakesAgent } from "../../src/tools/background-exit-text.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
 import { afterEach, assert, createTestDir, describe, it, waitUntil, writeExecutable } from "../support/index.ts";
 import { extensionContext, recordingUi, runStartEvent, toolContext } from "../support/extension-context.ts";
@@ -247,6 +248,69 @@ void describe("a background job stopped by the operator", () => {
 				["stopped", { by: "operator", wake: false, note: "first" }],
 			],
 		);
+	});
+
+	void it("ends a job through a replaced bash that the agent stopped without waking it, and wakes for one its time limit stopped", () => {
+		const dir = createTestDir();
+		const ends: BackgroundJob[] = [];
+
+		const adopt = () =>
+			adoptJob({
+				command: "sleep 30",
+				cwd: dir,
+				logPathFor: (id) => join(dir, `${id}.log`),
+				abort: () => {},
+				onEnd: (job) => ends.push({ ...job }),
+			});
+
+		const byAgent = adopt();
+		const timed = adopt();
+
+		stopJob(byAgent.job.id, { by: "agent" });
+		timed.stop("timed-out");
+		stopJob(timed.job.id, { by: "agent" });
+		byAgent.settle({ exitCode: null });
+		timed.settle({ exitCode: null });
+
+		assert.deepEqual(
+			ends.map((job) => [job.state, exitWakesAgent(job)]),
+			[
+				["stopped", false],
+				["timed-out", true],
+			],
+		);
+	});
+
+	void it("stops a job kept across /reload from a build before the agent's quiet stop as a plain stop", () => {
+		const stops: unknown[][] = [];
+
+		const job: BackgroundJob = {
+			id: "j-0e1e",
+			command: "sleep 30",
+			cwd: createTestDir(),
+			logPath: "/tmp/j-0e1e.log",
+			startedAt: Date.now(),
+			state: "running",
+			logCuts: 0,
+		};
+
+		admitJob({
+			job,
+			ended: new Promise(() => {}),
+			stop: (...args: unknown[]) => {
+				stops.push(args);
+			},
+			honorsOperatorStop: true,
+			shellExited: false,
+			stopAfterScan: false,
+			stopWatch: () => {},
+			processTools: () => Promise.reject(new Error("unused")),
+			forgetRecord: () => {},
+		});
+		stopJob(job.id, { by: "agent" });
+		job.state = "stopped";
+
+		assert.deepEqual(stops, [["stopped"]], "the earlier build's stop gets the state alone");
 	});
 
 	void it("stops a job kept across /reload from an earlier build as a plain stop, with no operator reason its reporter cannot honor", () => {

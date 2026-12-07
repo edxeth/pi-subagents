@@ -65,12 +65,14 @@ export function adoptJob(options: AdoptJobOptions) {
 	const entry: JobEntry = {
 		job,
 		ended,
-		stop: (state, operator) => {
+		stop: (state, by) => {
 			if (job.state !== "running" || chosenEnd) return;
 			chosenEnd = state;
 			job.stopRequested = state;
 
-			if (operator !== undefined) job.operatorStop = operator;
+			if (by?.by === "operator") job.operatorStop = by;
+
+			if (by?.by === "agent") job.agentStop = "stopping";
 			entry.cleanup = Promise.race([
 				ended.then(() => true),
 				new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ABORT_GRACE_MS)),
@@ -83,6 +85,7 @@ export function adoptJob(options: AdoptJobOptions) {
 		stopWatch: () => {},
 		processTools: loadProcessTools,
 		honorsOperatorStop: true,
+		honorsAgentStop: true,
 		forgetRecord: () => {},
 	};
 
@@ -99,6 +102,8 @@ export function adoptJob(options: AdoptJobOptions) {
 		settle: ({ exitCode, error }) => {
 			if (job.state !== "running") return;
 			job.state = chosenEnd ?? (error === undefined ? "exited" : "failed");
+
+			if (job.agentStop === "stopping") job.agentStop = "seen-stopped";
 			job.exitCode = exitCode;
 
 			if (error !== undefined && job.state === "failed") job.error = error;

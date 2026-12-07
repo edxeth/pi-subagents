@@ -9,6 +9,7 @@ import {
 	type PassClock,
 } from "../../src/runtime/attention-alerts.ts";
 import { startJob, stopAllJobs, stopJob } from "../../src/runtime/background-jobs.ts";
+import { exitWakesAgent } from "../../src/tools/background-exit-text.ts";
 import { durableTurnHolding, installDurableTurn } from "../../src/runtime/durable-turn.ts";
 import { formatElapsed } from "../../src/runtime/elapsed-format.ts";
 import { parentMessageSink } from "../../src/runtime/parent-delivery.ts";
@@ -143,7 +144,7 @@ function startJobFor(t: TestContext, pi: () => ExtensionAPI) {
 		onEnd: (ended) =>
 			parentMessageSink(pi()).sendMessage(
 				{ customType: "background_command_exit", content: `Background job ${ended.id} ${ended.state}.`, display: true },
-				{ deliverAs: "steer", triggerTurn: true },
+				{ deliverAs: "steer", triggerTurn: exitWakesAgent(ended) },
 			),
 	});
 
@@ -268,6 +269,20 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 		await prompt;
 
 		assert.equal(h.replies, 2, "one model request for the job's report");
+		assert.deepEqual(jobReportsInSession(h), [`Background job ${job.id} stopped.`]);
+		assert.equal(durableTurnHolding(), false);
+	});
+
+	void it("ends the hold when the agent's own stop ends the job, and records its report without another model request", async (t) => {
+		const { h, pi } = await printSession(t);
+		const job = startJobFor(t, pi);
+		const prompt = h.session.prompt("Run the long check in the background.");
+
+		await waitFor(() => durableTurnHolding(), "the hold");
+		stopJob(job.id, { by: "agent" });
+		await prompt;
+
+		assert.equal(h.replies, 1, "no model request for the report of a stop the agent asked for");
 		assert.deepEqual(jobReportsInSession(h), [`Background job ${job.id} stopped.`]);
 		assert.equal(durableTurnHolding(), false);
 	});

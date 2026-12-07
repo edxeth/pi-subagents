@@ -36,7 +36,7 @@ import {
 import { parentMessageSink } from "../runtime/parent-delivery.ts";
 import { readProcessStart } from "../runtime/process-group-liveness.ts";
 import { checkedTitle } from "./job-title.ts";
-import { cleanupText, leftoversText, named, operatorText, pidList } from "./background-exit-text.ts";
+import { cleanupText, exitWakesAgent, leftoversText, named, operatorText, pidList } from "./background-exit-text.ts";
 import { startThroughReplacedBash } from "./replaced-bash-jobs.ts";
 import { registerSessionBash } from "./session-bash.ts";
 import {
@@ -297,7 +297,7 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 		details.display = exitDisplay(job, { tail, pruneError });
 		sink.sendMessage(
 			{ customType: "background_command_exit", content: text, display: true, details },
-			{ deliverAs: "steer", triggerTurn: job.operatorStop?.wake ?? true },
+			{ deliverAs: "steer", triggerTurn: exitWakesAgent(job) },
 		);
 	}
 
@@ -538,7 +538,8 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 				return textResult(`Job ${job.id} already ended, and what it left behind is gone.`, ended, facts);
 			}
 
-			stopJob(job.id);
+			stopJob(job.id, { by: "agent" });
+			const quiet = job.agentStop === "stopping" ? " No exit message will wake you unless the stop fails." : "";
 
 			const stopping = {
 				action: "stop" as const,
@@ -558,11 +559,11 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 			}
 
 			if (job.pid === undefined) {
-				return textResult(`Stopping job ${job.id}: its bash call is aborted.`, stopping, facts);
+				return textResult(`Stopping job ${job.id}: its bash call is aborted.${quiet}`, stopping, facts);
 			}
 
 			return textResult(
-				`Stopping job ${job.id}: SIGTERM now, SIGKILL after ${STOP_ESCALATION_MS / MS_PER_SECOND} s.`,
+				`Stopping job ${job.id}: SIGTERM now, SIGKILL after ${STOP_ESCALATION_MS / MS_PER_SECOND} s.${quiet}`,
 				stopping,
 				facts,
 			);

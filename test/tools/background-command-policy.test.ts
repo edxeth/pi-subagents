@@ -312,17 +312,21 @@ void describe("exec_command policy: a job starts as the session's bash call", ()
 		assert.equal(data.title, "Hook probe");
 	});
 
-	void it("stops a job that runs through a replaced bash, and ends it with the session", async () => {
+	void it("stops a job that runs through a replaced bash without waking the agent who asked, and ends it with the session", async () => {
 		const { recorder, call } = session("replaced");
 		const stopped = structured(await call("call-1", startArgs("sleep 30")));
 
 		assert.ok(stopped.id);
 		assert.equal(
 			text(await call("call-2", { action: "stop", id: stopped.id })),
-			`Stopping job ${stopped.id}: its bash call is aborted.`,
+			`Stopping job ${stopped.id}: its bash call is aborted. No exit message will wake you unless the stop fails.`,
 			"a job without its own process group is stopped through its bash call",
 		);
 		assert.match(await exitText(recorder, stopped.id), /stopped after/);
+		assert.deepEqual(
+			recorder.sentMessages.find((entry) => contentText(entry.message.content).includes(`job ${stopped.id}`))?.options,
+			{ deliverAs: "steer", triggerTurn: false },
+		);
 		const ended = structured(await call("call-3", startArgs("sleep 30")));
 
 		assert.ok(ended.id);

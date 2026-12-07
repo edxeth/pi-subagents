@@ -39,6 +39,15 @@ export interface OperatorStop {
 	wake: boolean;
 }
 
+export interface AgentStop {
+	by: "agent";
+}
+
+export type StopBy = OperatorStop | AgentStop;
+
+// WARNING: "stopping" until the group stop's verdict; only "seen-stopped" lets the exit message go without a turn.
+export type AgentStopState = "stopping" | "seen-stopped" | "not-seen-stopped";
+
 export interface BackgroundJob {
 	id: string;
 	title?: string;
@@ -56,6 +65,7 @@ export interface BackgroundJob {
 	stoppedBySessionEnd?: true;
 	stopRequested?: "stopped" | "timed-out";
 	operatorStop?: OperatorStop;
+	agentStop?: AgentStopState;
 	logCuts: number;
 	outputAt?: number;
 	outputRevision?: number;
@@ -103,11 +113,12 @@ function armTimeLimit(onLimit: () => void, ms: number) {
 
 export type OperatorCleanup = { outcome: Awaited<ReturnType<typeof stopLeftovers>>; pids: number[] };
 
-// WARNING: an entry kept across /reload from a build before the operator's stop has no `honorsOperatorStop`: its end reporter cannot honor the reason or the wake choice.
+// WARNING: an entry kept across /reload from a build before the operator's stop has no `honorsOperatorStop`, and one from before the agent's quiet stop no `honorsAgentStop`: its end reporter cannot honor them.
 export interface JobEntry {
 	job: BackgroundJob;
-	stop: (state: "stopped" | "timed-out", operator?: OperatorStop) => void;
+	stop: (state: "stopped" | "timed-out", by?: StopBy) => void;
 	honorsOperatorStop?: true;
+	honorsAgentStop?: true;
 	ended: Promise<BackgroundJob>;
 	cleanup?: Promise<boolean>;
 	shellExited: boolean;
@@ -280,6 +291,7 @@ export function startJob(options: StartJobOptions) {
 		stopWatch: () => {},
 		processTools: options.processTools ?? loadProcessTools,
 		honorsOperatorStop: true,
+		honorsAgentStop: true,
 		forgetRecord: () => {
 			releaseHolder(holderPathFor(logPath));
 
@@ -324,14 +336,15 @@ export function startJob(options: StartJobOptions) {
 	};
 
 	// WARNING: the stop that wins sets the reason and the operator's choice in this one transition; a later stop changes nothing.
-	entry.stop = (state, operator) => {
+	entry.stop = (state, by) => {
 		if (job.state !== "running" || chosenEnd || entry.stopAfterScan || child.pid === undefined) return;
 		job.stopRequested = state;
 
-		if (operator !== undefined) job.operatorStop = operator;
+		if (by?.by === "operator") job.operatorStop = by;
 
 		if (entry.shellExited) entry.stopAfterScan = true;
 		else {
+			if (by?.by === "agent") job.agentStop = "stopping";
 			chosenEnd = state;
 			startGroupStop(child.pid, entry.processTools);
 		}
@@ -350,6 +363,23 @@ export function startJob(options: StartJobOptions) {
 		if (signal !== null) job.signal = signal;
 		entry.shellExited = true;
 		timeout?.clear();
+
+		const { cleanup } = entry;
+
+		if (chosenEnd !== undefined && job.agentStop === "stopping" && cleanup !== undefined) {
+			const state = chosenEnd;
+
+			const endAfterVerdict = async () => {
+				const gone = await cleanup.catch(() => false);
+
+				job.agentStop = gone ? "seen-stopped" : "not-seen-stopped";
+				end(state);
+			};
+
+			void endAfterVerdict();
+
+			return;
+		}
 
 		if (chosenEnd !== undefined || child.pid === undefined) {
 			end(chosenEnd ?? "exited");
@@ -425,10 +455,11 @@ export function admitJob(entry: JobEntry) {
 	notify();
 }
 
-export function stopJob(id: string, operator?: OperatorStop) {
+export function stopJob(id: string, by?: StopBy) {
 	const entry = registry.entries.get(id);
+	const honored = by?.by === "agent" ? entry?.honorsAgentStop : entry?.honorsOperatorStop;
 
-	if (entry?.honorsOperatorStop === true) entry.stop("stopped", operator);
+	if (honored === true) entry?.stop("stopped", by);
 	else entry?.stop("stopped");
 
 	return entry?.job;

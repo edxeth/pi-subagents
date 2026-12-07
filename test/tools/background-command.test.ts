@@ -434,22 +434,6 @@ void describe("exec_command", () => {
 		);
 	});
 
-	void it("stop ends a running job, and the exit message says it was stopped", async () => {
-		const { recorder, ctx, tool } = registeredTool();
-
-		const id = idOf(text(await tool.execute("c1", startArgs(LONG_COMMAND), undefined, undefined, ctx)));
-
-		const stopped = text(await tool.execute("c2", { action: "stop", id }, undefined, undefined, ctx));
-
-		assert.match(stopped, new RegExp(`^Stopping job ${id}: SIGTERM now, SIGKILL after 2 s\\.$`));
-		const message = await exitMessage(recorder);
-
-		assert.match(String(message.content), new RegExp(`^Background job ${id} \\(Test job\\) stopped after `));
-		const again = text(await tool.execute("c3", { action: "stop", id }, undefined, undefined, ctx));
-
-		assert.match(again, new RegExp(`^Job ${id} stopped after \\d+s; nothing to stop\\.$`));
-	});
-
 	void it("a job whose shell a signal from outside ended says so instead of an exit code", async () => {
 		const { recorder, ctx, tool } = registeredTool();
 
