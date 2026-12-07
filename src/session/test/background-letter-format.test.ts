@@ -53,6 +53,35 @@ void describe("the stored background letter (plan section 3, review F3)", () => 
 		assert.deepEqual(readBack(inbox), sent);
 	});
 
+	void it("round-trips the runtime-written target of a move, with and without its run id", () => {
+		for (const target of [{ callId: "toolu_01/2", runId: 3 }, { callId: "toolu_01" }]) {
+			const inbox = newInbox();
+			const sent = background({ origin: "operator", target });
+
+			writeLetter(inbox, sent);
+			assert.deepEqual(readBack(inbox), sent);
+		}
+	});
+
+	void it("reads a letter whose target cannot be read as unreadable, so the move never falls back to another call", () => {
+		for (const target of [
+			{},
+			{ callId: "" },
+			{ callId: 7 },
+			{ callId: "c", runId: "3" },
+			{ callId: "c", runId: 1.5 },
+			"c",
+		]) {
+			const inbox = newInbox();
+
+			writeLetter(inbox, background());
+			const path = join(inbox, listPendingLetters(inbox)[0] ?? "");
+
+			writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), target }));
+			assert.equal(readBack(inbox), undefined, JSON.stringify(target));
+		}
+	});
+
 	void it("writes no origin field for an ordinary letter, and reads none back", () => {
 		const inbox = newInbox();
 		const sent = background();

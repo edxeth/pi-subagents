@@ -4,7 +4,7 @@ import { isPriorityLetter } from "../../src/runtime/delivery-window.ts";
 import { inFlightRefusal } from "../../src/runtime/in-flight-letters.ts";
 import { intakeRefusal } from "../../src/runtime/letter-intake-rules.ts";
 import type { KnownSender } from "../../src/runtime/letter-sender-identity.ts";
-import { outgoingMessageRefusal } from "../../src/runtime/message-sender.ts";
+import { outgoingMessageRefusal, publishLetter } from "../../src/runtime/message-sender.ts";
 import { childFacts, parentFactsFromAgent } from "../../src/runtime/message-rules.ts";
 import {
 	isMovingState,
@@ -15,7 +15,15 @@ import {
 	wakeState,
 	waitingState,
 } from "../../src/runtime/receipt-state.ts";
-import { createLetterId, inboxPathForSession, type Letter, writeLetter } from "../../src/session/inbox.ts";
+import {
+	claimLetter,
+	createLetterId,
+	inboxPathForSession,
+	type Letter,
+	listPendingLetters,
+	readClaimedLetter,
+	writeLetter,
+} from "../../src/session/inbox.ts";
 import { assert, createTestDir, describe, it } from "../support/index.ts";
 
 const FROM = { inbox: "/s/root.jsonl.inbox", name: "root", agent: "", cwd: "/repo" };
@@ -77,6 +85,26 @@ void describe("who may send kind background (plan section 3: the rules of interr
 			inFlightRefusal(recipient, "other", { kind: "background", replyTo: undefined }, FROM.inbox) ?? "",
 			/^Refused: /,
 		);
+	});
+
+	void it("writes the origin and the target a sender's runtime gives (the overlay's route), for the receiver to read back", () => {
+		const inbox = inboxPathForSession(join(createTestDir(), "child.jsonl"));
+		const id = createLetterId();
+		const target = { callId: "toolu_01", runId: 2 };
+
+		publishLetter(
+			{ label: "scout", inbox },
+			FROM,
+			{ kind: "background", body: "", replyTo: undefined, origin: "operator", target },
+			id,
+		);
+		const claimed = claimLetter(inbox, listPendingLetters(inbox)[0] ?? "");
+
+		assert.ok(claimed);
+		const read = readClaimedLetter(claimed);
+
+		assert.equal(read?.origin, "operator");
+		assert.deepEqual(read?.target, target);
 	});
 
 	void it("drops at the receiver a background letter from anyone but its parent, also with the operator's origin", () => {

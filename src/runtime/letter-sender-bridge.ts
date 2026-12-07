@@ -1,5 +1,5 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { LetterOrigin, MessageKind } from "../session/inbox.ts";
+import type { LetterOrigin, MessageKind, MoveTarget } from "../session/inbox.ts";
 import type { SendReceipt } from "./message-sender.ts";
 
 export interface CheckedLetter {
@@ -7,6 +7,7 @@ export interface CheckedLetter {
 	body: string;
 	kind: Exclude<MessageKind, "question">;
 	origin?: LetterOrigin;
+	target?: MoveTarget;
 }
 
 export type LetterSend = (

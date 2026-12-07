@@ -226,7 +226,9 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		const runActive = activity === "running" && current.signal !== undefined && !current.signal.aborted;
 
 		const background =
-			asked === "background" ? planBackgroundMove(runActive, receiptState.busyState(openTools.values())) : undefined;
+			asked === "background"
+				? planBackgroundMove(runActive, receiptState.busyState(openTools.values()), letter.target)
+				: undefined;
 
 		const kind = background ? "request" : asked;
 		const wakes = wouldWake(kind, sender.relation, phase, activity, current, delivery.stopped());

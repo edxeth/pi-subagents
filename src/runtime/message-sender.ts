@@ -5,6 +5,7 @@ import {
 	type LetterOrigin,
 	type LetterSender,
 	type MessageKind,
+	type MoveTarget,
 	pruneStaleReceipts,
 	takeReceipt,
 	writeLetter,
@@ -24,6 +25,7 @@ export interface OutgoingMessage {
 	body: string;
 	replyTo: string | undefined;
 	origin?: LetterOrigin;
+	target?: MoveTarget;
 }
 
 export interface MessageRecipient {
@@ -114,6 +116,8 @@ export function publishLetter(recipient: MessageRecipient, sender: LetterSender,
 	};
 
 	if (message.origin !== undefined) letter.origin = message.origin;
+
+	if (message.target !== undefined) letter.target = message.target;
 	writeLetter(inbox, letter);
 }
 

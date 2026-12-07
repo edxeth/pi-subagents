@@ -256,20 +256,30 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 		}
 	});
 
-	void it("never writes an origin a model put in its arguments (review F3)", async () => {
+	void it("never writes an origin or a target a model put in its arguments (review F1, F3)", async () => {
 		const tool = loadTool();
 		const ctx = parentContext();
 		const childInbox = inboxPathForSession(addRunningChild("c1", "scout"));
 
 		try {
 			assert.ok(tool);
-			const params = { to: "scout", message: "Go on.", kind: "background", origin: "operator" };
+
+			const params = {
+				to: "scout",
+				message: "Go on.",
+				kind: "background",
+				origin: "operator",
+				target: { callId: "call-1", runId: 1 },
+			};
 
 			await tool.execute("call-1", params, AbortSignal.timeout(50), undefined, ctx);
 			const [name] = listPendingLetters(childInbox);
 
 			assert.ok(name);
-			assert.equal("origin" in JSON.parse(readFileSync(join(childInbox, name), "utf8")), false);
+			const written = JSON.parse(readFileSync(join(childInbox, name), "utf8"));
+
+			assert.equal("origin" in written, false);
+			assert.equal("target" in written, false);
 		} finally {
 			runningSubagents.delete("c1");
 		}

@@ -21,7 +21,7 @@ export interface DuplicateSlot {
 
 function fingerprintOf(letter: Letter) {
 	return createHash("sha256")
-		.update(JSON.stringify([letter.kind, letter.body, letter.replyTo ?? null]))
+		.update(JSON.stringify([letter.kind, letter.body, letter.replyTo ?? null, letter.target?.callId ?? null]))
 		.digest("hex")
 		.slice(0, FINGERPRINT_HEX_LENGTH);
 }

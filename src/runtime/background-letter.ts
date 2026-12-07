@@ -1,4 +1,10 @@
-import { type ClaimedLetter, deleteClaimedLetter, type Letter, writeMoveReceipt } from "../session/inbox.ts";
+import {
+	type ClaimedLetter,
+	deleteClaimedLetter,
+	type Letter,
+	type MoveTarget,
+	writeMoveReceipt,
+} from "../session/inbox.ts";
 import { formatElapsedSince } from "./elapsed-format.ts";
 import {
 	type ForegroundBashCall,
@@ -31,7 +37,25 @@ function reasonNotToMove(runActive: boolean, busy: string, calls: ForegroundBash
 	return `${calls.length} bash calls run: ${listed.join(", ")}`;
 }
 
-export function planBackgroundMove(runActive: boolean, busy: string, now = Date.now()) {
+const STALE_TARGET = "that bash call is no longer running";
+
+// WARNING: a letter that names the call its sender saw moves that call or nothing, never another one (review F1).
+function planTargetedMove(runActive: boolean, target: MoveTarget) {
+	if (!runActive) return { reason: "it was not running a call" } satisfies Plan;
+	const unavailable = moveUnavailableReason();
+
+	if (unavailable !== undefined) return { reason: unavailable } satisfies Plan;
+
+	const call = listForegroundCalls().find(
+		(candidate) =>
+			candidate.callId === target.callId && (target.runId === undefined || candidate.runId === target.runId),
+	);
+
+	return call ? ({ call } satisfies Plan) : ({ reason: STALE_TARGET } satisfies Plan);
+}
+
+export function planBackgroundMove(runActive: boolean, busy: string, target?: MoveTarget, now = Date.now()) {
+	if (target !== undefined) return planTargetedMove(runActive, target);
 	const calls = listForegroundCalls();
 	const [only] = calls;
 

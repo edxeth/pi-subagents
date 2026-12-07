@@ -188,7 +188,7 @@ async function sendChecked(
 	const receipt = await sendLetter(
 		address.recipient,
 		senderOf(options, ctx),
-		{ kind: input.kind, body: input.body, replyTo: input.replyTo, origin: input.origin },
+		{ kind: input.kind, body: input.body, replyTo: input.replyTo, origin: input.origin, target: input.target },
 		{ signal },
 	);
 

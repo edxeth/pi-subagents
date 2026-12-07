@@ -31,6 +31,12 @@ export type MessageKind = "note" | "request" | "question" | "interrupt" | "backg
 // WARNING: written by the runtime of a sender (the operator's overlay), never from a model's tool arguments.
 export type LetterOrigin = "operator";
 
+// WARNING: written by the runtime of a sender (the operator's overlay) from the call it showed, never from a model's tool arguments; a receiver moves only that call or nothing.
+export interface MoveTarget {
+	callId: string;
+	runId?: number;
+}
+
 export interface LetterSender {
 	inbox: string;
 	name: string;
@@ -46,6 +52,7 @@ export interface Letter {
 	sentAt: number;
 	from: LetterSender;
 	origin?: LetterOrigin;
+	target?: MoveTarget;
 }
 
 export interface ClaimedLetter {
@@ -137,6 +144,8 @@ export function writeLetter(inbox: string, letter: Letter) {
 	};
 
 	if (letter.origin !== undefined) value.origin = letter.origin;
+
+	if (letter.target !== undefined) value.target = { ...letter.target };
 	writeWhole(inbox, name, value);
 }
 
@@ -246,6 +255,16 @@ function readSender(value: JsonObject[string]) {
 	return { inbox, name, agent, cwd } satisfies LetterSender | undefined;
 }
 
+function readTarget(value: JsonObject[string]) {
+	if (!isJsonObject(value)) return undefined;
+	const callId = readJsonString(value.callId);
+	const runId = value.runId === undefined ? undefined : readJsonNumber(value.runId);
+
+	if (!callId || (value.runId !== undefined && (runId === undefined || !Number.isSafeInteger(runId)))) return undefined;
+
+	return (runId === undefined ? { callId } : { callId, runId }) satisfies MoveTarget;
+}
+
 export function readClaimedLetter(claimed: ClaimedLetter) {
 	let value;
 
@@ -267,9 +286,15 @@ export function readClaimedLetter(claimed: ClaimedLetter) {
 	if (value.id !== claimed.id || !kind || body === undefined || sentAt === undefined || !from) return undefined;
 
 	if (value.replyTo !== undefined && replyTo === undefined) return undefined;
+	const target = value.target === undefined ? undefined : readTarget(value.target);
+
+	// WARNING: a target that cannot be read makes the letter unreadable: read as absent, it would let the move fall back to another call.
+	if (value.target !== undefined && target === undefined) return undefined;
 	const letter: Letter = { id: claimed.id, kind, body, replyTo, sentAt, from };
 
 	if (value.origin === "operator") letter.origin = "operator";
+
+	if (target !== undefined) letter.target = target;
 
 	return letter satisfies Letter | undefined;
 }
