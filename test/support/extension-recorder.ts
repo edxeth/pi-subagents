@@ -69,6 +69,7 @@ import {
 	type TurnStartEvent,
 	type UIPromptEndEvent,
 	type UIPromptStartEvent,
+	type UsageRecord,
 	type UserBashEvent,
 	type UserBashEventResult,
 } from "@earendil-works/pi-coding-agent";
@@ -196,6 +197,7 @@ export class ExtensionRecorder implements ExtensionAPI {
 	}> = [];
 
 	readonly appendedEntries: Array<{ customType: string; data?: RecordedEntryData }> = [];
+	readonly appendedUsage: UsageRecord[] = [];
 
 	readonly sessionNames: string[] = [];
 
@@ -434,6 +436,10 @@ export class ExtensionRecorder implements ExtensionAPI {
 	appendEntry<T>(customType: string, data: T & RecordedEntryData): void;
 	appendEntry(customType: string, data?: RecordedEntryData) {
 		this.appendedEntries.push({ customType, data });
+	}
+
+	appendUsage(record: UsageRecord) {
+		this.appendedUsage.push(record);
 	}
 
 	setSessionName(name: string) {

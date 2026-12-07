@@ -47,6 +47,7 @@ function coreActions(sent: SentParentMessage[], settings: SettingsManager) {
 		},
 		sendUserMessage: () => {},
 		appendEntry: () => {},
+		appendUsage: () => {},
 		setSessionName: () => {},
 		getSessionName: () => undefined,
 		setLabel: () => {},

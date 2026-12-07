@@ -707,7 +707,9 @@ void describe("subagents extension wiring", () => {
 			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
 			await waitUntil(() => host.sentMessages.length > 0, "the first run's delivery", UNTIL_MS);
 			stale = true;
-			appendFileSync(sessionManager.getSessionFile() ?? "", "a-run-g1\n");
+			const sessionFile = sessionManager.getSessionFile() ?? "";
+			mkdirSync(dirname(sessionFile), { recursive: true });
+			appendFileSync(sessionFile, "a-run-g1\n");
 
 			const failure = () => warnings.find((message) => message.includes("Could not adopt verified runs"));
 			await waitUntil(() => failure() !== undefined, "the late adoption failure warning", DELIVERY_CONFIRMATION_MS);
