@@ -119,7 +119,7 @@ void describe("summary of one member (plan 3.1)", () => {
 			"context: 68000 tokens (34%) · thinking high",
 			'last failure: edit: "oldText not found" (1m 45s ago)',
 			'last reply: "Surveying the history now."',
-			'Next: subagent_status({ who: "a1b2", steps: "-20" }) lists its last 20 steps · subagent_status({ who: "a1b2", search: "<pattern>" }) searches the steps of its session. To stop the running call and give new direction: subagent_message({ to: "a1b2", kind: "interrupt", message: "…" }).',
+			'Next: subagent_status({ who: "a1b2", steps: "-20" }) lists its last 20 steps · subagent_status({ who: "a1b2", search: "<pattern>" }) searches the steps of its session. To stop the running call and give new direction: subagent_message({ to: "a1b2", kind: "interrupt", message: "…" }). To let the command run on as a job of the child while the child goes on: subagent_message({ to: "a1b2", kind: "background", message: "…" }).',
 		]);
 	});
 

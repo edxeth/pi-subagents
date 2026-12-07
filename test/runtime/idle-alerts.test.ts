@@ -306,6 +306,7 @@ void describe("idle alerts: a child silent in a foreground call wakes its parent
 			["codemode"],
 		);
 		assert.match(textOf(child.taken[0]), /An interrupt stops the whole script with its nested calls/);
+		assert.doesNotMatch(textOf(child.taken[0]), /kind: "background"/, "only a long bash call can be moved");
 	});
 
 	void it("never alerts on a background job run through a replaced bash while the child works (review repro R2)", (t) => {
@@ -564,6 +565,12 @@ void describe("idle alerts: text and delivery", () => {
 			"  | waiting \\u0007for events",
 		]);
 		assert.ok(text.includes(`subagent_message({ to: "${child.id}", kind: "interrupt"`));
+		assert.ok(
+			text.includes(
+				`- If it may take this long but the child should go on: subagent_message({ to: "${child.id}", kind: "background", message: "<what to do meanwhile>" }) moves the command into a background job of the child.`,
+			),
+			"a long bash call can be moved (plan section 3)",
+		);
 		assert.ok(text.includes(`subagent_status({ who: "${child.id}" })`));
 		assert.ok(
 			text.includes(

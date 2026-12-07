@@ -212,9 +212,17 @@ function actionLines(facts: IdleAlertFacts) {
 
 	const scope = call.name === "codemode" ? " An interrupt stops the whole script with its nested calls." : "";
 
+	const background =
+		call.name === "bash"
+			? [
+					`- If it may take this long but the child should go on: subagent_message({ to: "${child.id}", kind: "background", message: "<what to do meanwhile>" }) moves the command into a background job of the child.`,
+				]
+			: [];
+
 	return facts.canMessage
 		? [
 				`- If it should not take this long: subagent_message({ to: "${child.id}", kind: "interrupt", message: "<what to do instead>" }).${scope}`,
+				...background,
 			]
 		: [`- If it should not take this long: ${kill}.`];
 }

@@ -340,8 +340,13 @@ function nextCalls(child: ObservedChild, state: ChildStateSnapshot | undefined, 
 		);
 	}
 
+	const background =
+		tool?.name === "bash"
+			? ` To let the command run on as a job of the child while the child goes on: subagent_message({ to: ${who}, kind: "background", message: "…" }).`
+			: "";
+
 	const interrupt = tool
-		? ` To stop the running call and give new direction: subagent_message({ to: ${who}, kind: "interrupt", message: "…" }).`
+		? ` To stop the running call and give new direction: subagent_message({ to: ${who}, kind: "interrupt", message: "…" }).${background}`
 		: "";
 
 	return calls.length > 0 || interrupt !== ""
