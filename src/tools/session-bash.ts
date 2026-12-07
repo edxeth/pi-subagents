@@ -222,6 +222,9 @@ export function registerSessionBash(pi: ExtensionAPI, options: SessionBashOption
 				pendingStarts.delete(caller);
 				const shell = await jobShell(shellOptions, { toolCallId, command: params.command, signal, ctx: toolCtx });
 
+				// WARNING: the resolution awaits, and its exec ignores the signal: a call stopped meanwhile starts nothing (ADR 0008).
+				if (signal?.aborted) throw new Error("Not started: the call was stopped before the job started.");
+
 				if (!owned()) {
 					pending.turnedAway = true;
 					throw new Error(TURNED_AWAY);

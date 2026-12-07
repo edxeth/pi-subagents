@@ -160,6 +160,34 @@ void describe("session bash", () => {
 
 		assert.equal(seen(after).output, "normal", "one start per expectation");
 	});
+
+	void it("starts nothing when the call is stopped while Pi's bash resolves the job's shell (ADR 0008)", async () => {
+		const { recorder, cwd, sessionBash } = session({ builtinBash: true });
+		const tool = recorder.tools.get("bash");
+		const starts: string[] = [];
+		const caller = new AbortController();
+
+		assert.ok(tool);
+
+		const expectation = sessionBash.expectBackgroundStart("caller-1", (command) => {
+			starts.push(command);
+
+			return "Started job j-0001";
+		});
+
+		const nested = tool.execute(
+			"caller-1/1",
+			{ command: "printf never-run" },
+			caller.signal,
+			undefined,
+			toolContext({ cwd }),
+		);
+
+		caller.abort();
+		await assert.rejects(nested, /Not started: the call was stopped before the job started/);
+		assert.deepEqual(starts, [], "no job started");
+		expectation.release();
+	});
 });
 
 void describe("session bash in a Pi session with other extensions", () => {
