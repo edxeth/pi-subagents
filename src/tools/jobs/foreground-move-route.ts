@@ -199,16 +199,12 @@ async function moveInChild(
 	if (moved.kind === "not moved") return notMoved(moved.reason);
 	const jobId = inlinePlain(moved.jobId);
 
-	// WARNING: the user's decision: a subagent's moved job cannot be stopped from here; without exec_command the subagent cannot stop it either (review F12).
-	const limit = !moved.stoppable
-		? `. ${name} has no exec_command, so nobody can stop it: it ends by itself, at its own timeout, or with ${name}`
-		: "";
+	// WARNING: the user's decision: a subagent's moved job cannot be stopped from here; without exec_command the subagent cannot stop it either. That fact leads the line, so a clipped two-row result still shows it (review F12).
+	const text = moved.stoppable
+		? `Moved ${name}'s call to the background: job ${jobId}`
+		: `Moved, cannot be stopped: job ${jobId} of ${name}, which has no exec_command; it ends by itself, at its own timeout, or with ${name}`;
 
-	return {
-		kind: "sent",
-		text: `Moved ${name}'s call to the background: job ${jobId}${limit}`,
-		jobId,
-	} satisfies MoveResult;
+	return { kind: "sent", text, jobId } satisfies MoveResult;
 }
 
 // WARNING: every failure of the route, the registry, the state file or the sender becomes a "Not moved" result: the overlay keeps the draft.

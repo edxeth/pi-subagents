@@ -10,7 +10,15 @@ import { jobKey, type KeyHint, type ListedJob, moveRoute, type MoveRoute } from 
 export type Sheet =
 	| { kind: "stop"; serial: number; job: ListedJob; editor: Editor; wake: boolean }
 	| { kind: "message"; serial: number; job: ListedJob; editor: Editor; gone: boolean; sending: boolean }
-	| { kind: "move"; serial: number; job: ListedJob; editor: Editor; sending: boolean };
+	| {
+			kind: "move";
+			serial: number;
+			job: ListedJob;
+			editor: Editor;
+			sending: boolean;
+			// WARNING: review F12: the size at which a render drew this sheet's whole limit; any input or resize since leaves Enter without it.
+			limitDrawnAt?: string;
+	  };
 
 // WARNING: follows the sheet's job into the fresh list; returns why the sheet closes, or undefined while it stays.
 export function refreshSheet(sheet: Sheet, jobs: readonly ListedJob[]) {

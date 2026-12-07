@@ -150,7 +150,7 @@ void describe("the result line of a move of a direct child's call says only what
 		assert.deepEqual(results, [
 			{
 				kind: "sent",
-				text: "Moved worker's call to the background: job j-9. worker has no exec_command, so nobody can stop it: it ends by itself, at its own timeout, or with worker",
+				text: "Moved, cannot be stopped: job j-9 of worker, which has no exec_command; it ends by itself, at its own timeout, or with worker",
 				jobId: "j-9",
 			},
 			{ kind: "sent", text: "Moved worker's call to the background: job j-9", jobId: "j-9" },

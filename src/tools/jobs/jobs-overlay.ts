@@ -32,6 +32,7 @@ import {
 	type MemberJobs,
 	moveRoute,
 } from "./jobs-tree.ts";
+import { feedMoveSheet, moveDisclosureRefusal, recordMoveDisclosure } from "./move-disclosure.ts";
 
 // WARNING: DESIGN.md "Message": a send's result line replaces the hints for this long.
 const RESULT_MS = 3000;
@@ -310,9 +311,11 @@ export class JobsOverlay implements Component {
 	private submitMove(sheet: Sheet & { kind: "move" }) {
 		if (sheet.sending) return;
 
-		// WARNING: review F12: Enter moves only while the frame shows the whole limit, judged on the draft as it is now.
-		if (this.frame(this.width ?? this.ui.tui.terminal.columns, this.current()).sheet?.disclosed !== true) {
-			this.showResult({ kind: "error", text: "Not moved: make the terminal taller to read what the move means" });
+		const shown = this.frame(this.width ?? this.ui.tui.terminal.columns, this.current()).sheet?.disclosed === true;
+		const refusal = moveDisclosureRefusal(sheet, shown, this.width, this.ui.tui.terminal);
+
+		if (refusal !== undefined) {
+			this.showResult({ kind: "error", text: `Not moved: ${refusal}` });
 
 			return;
 		}
@@ -434,7 +437,7 @@ export class JobsOverlay implements Component {
 
 		if (sheet.kind === "move") {
 			if (matchesKey(data, Key.enter)) this.submitMove(sheet);
-			else if (!sheet.sending) feedEditor(sheet.editor, data);
+			else if (!sheet.sending) feedMoveSheet(sheet, data);
 
 			return;
 		}
@@ -582,6 +585,9 @@ export class JobsOverlay implements Component {
 		this.retireResult();
 		this.width = width;
 		const { footer, cap, sheet: fitted } = this.frame(width, job);
+
+		recordMoveDisclosure(this.sheet, fitted?.disclosed === true, width, this.ui.tui.terminal);
+
 		const sheet = fitted?.lines ?? [];
 		const room = cap - sheet.length;
 		const base = room > 0 ? this.body(width, room, job) : [];

@@ -114,6 +114,7 @@ void describe("/jobs overlay: foreground bash calls", () => {
 		assert.match(sheet, /k stops it there/);
 		assert.match(sheet, /Enter move · Esc cancel/);
 		view.type("look at the lock");
+		view.text();
 		view.press(KEYS.enter);
 		assert.equal(view.moves.length, 1);
 		assert.equal(view.moves[0]?.job.id, "toolu_01");
@@ -170,6 +171,7 @@ void describe("/jobs overlay: foreground bash calls", () => {
 
 		view.press("b");
 		view.type("note");
+		view.text();
 		view.press(KEYS.enter);
 		view.moves[0]?.resolve({ kind: "error", text: "Not moved: the message is 3000 bytes" });
 		await settled();
@@ -212,7 +214,9 @@ void describe("/jobs overlay: foreground bash calls", () => {
 		const view = harness({ own: [OWN_CALL] });
 		const pasted = "p".repeat(1100);
 
-		view.press("b", paste(pasted), KEYS.enter);
+		view.press("b", paste(pasted));
+		view.text();
+		view.press(KEYS.enter);
 		assert.equal(view.moves[0]?.note, pasted);
 
 		const marks = harness({ own: [OWN_CALL] });
