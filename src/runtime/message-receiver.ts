@@ -57,6 +57,7 @@ import {
 } from "./run-interrupt.ts";
 import { recordChildInterrupt } from "../session/child-state-recorder.ts";
 import { type InboxWatch, watchInboxFolder } from "./inbox-watch.ts";
+import { dropSilentLetter, planBackgroundMove, startBackgroundMove } from "./background-letter.ts";
 
 const INBOX_POLL_INTERVAL_MS = 1000;
 
@@ -221,12 +222,38 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 		if (declineQuestion(here.inbox, claimed, letter, sender, receiverTurns(current))) return 0;
 
-		const kind = answersAwaitedQuestion(letter, sender.relation) ? "request" : letter.kind;
+		const asked = answersAwaitedQuestion(letter, sender.relation) ? "request" : letter.kind;
+		const runActive = activity === "running" && current.signal !== undefined && !current.signal.aborted;
+
+		const background =
+			asked === "background" ? planBackgroundMove(runActive, receiptState.busyState(openTools.values())) : undefined;
+
+		const kind = background ? "request" : asked;
 		const wakes = wouldWake(kind, sender.relation, phase, activity, current, delivery.stopped());
 		const duplicate = duplicateRefusal(slot, letter);
 
 		if (duplicate) {
 			dropLetter(here.inbox, claimed, duplicate);
+
+			return 0;
+		}
+
+		if (background && "call" in background) {
+			startBackgroundMove(here.inbox, letter, background.call, message.details.from.name);
+		}
+
+		if (background && letter.body.trim() === "") {
+			dropSilentLetter(claimed);
+			const silent = "the letter has no text, so nothing was delivered";
+
+			writeReceipt(here.inbox, {
+				id: letter.id,
+				verdict: "accepted",
+				detail:
+					"call" in background
+						? receiptState.movingState(openTools.values())
+						: receiptState.notMovedState(background.reason, silent),
+			});
 
 			return 0;
 		}
@@ -243,6 +270,14 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		let state = interrupted?.state ?? show(message, activity, drafts, wakes, kind);
 
 		if (awaited !== undefined) state = receiptState.waitingState(awaited, sender.relation, letter, answers);
+
+		if (background) {
+			state =
+				"call" in background
+					? receiptState.movingState(openTools.values())
+					: receiptState.notMovedState(background.reason, state);
+		}
+
 		noteShownLetter({ ...letter, from: message.details.from }, sender.relation);
 		noteChildQuestionShown(letter, sender.relation);
 		recovery.track(here.inbox, claimed, interrupted?.message ?? message, wakes || interrupted !== undefined);

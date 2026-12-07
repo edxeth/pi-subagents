@@ -34,7 +34,8 @@ import { createAnswerWaitDeclaration } from "./answer-wait-declaration.ts";
 import { replyDeadlineMs } from "../runtime/reply-deadline.ts";
 import { requestShutdown } from "./child-shutdown.ts";
 import { registerHostedTerminalStatus } from "./hosted-terminal-status.ts";
-import { childHelperRegistersExecCommand } from "./child-exec-command-owner.ts";
+import { childHelperOwnsSessionBash, childHelperRegistersExecCommand } from "./child-exec-command-owner.ts";
+import { installChildJobLifecycle } from "./child-job-lifecycle.ts";
 
 type ChildExecCommandModule = Pick<typeof import("./child-exec-command.ts"), "default">;
 
@@ -485,7 +486,11 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 export default function (pi: ExtensionAPI, runtime: SubagentDoneRuntime = {}) {
 	installSubagentDone(pi, runtime);
 
-	if (!childHelperRegistersExecCommand(getDeniedToolNames(process.env.PI_SUBAGENT_AUTO_EXIT === "1"))) return undefined;
+	if (!childHelperOwnsSessionBash()) return undefined;
+	const registersTool = childHelperRegistersExecCommand(getDeniedToolNames(process.env.PI_SUBAGENT_AUTO_EXIT === "1"));
+	const sessionBash = installChildJobLifecycle(pi, { exitRendererOnMove: !registersTool });
 
-	return loadChildExecCommand().then((module) => module.default(pi));
+	if (!registersTool) return undefined;
+
+	return loadChildExecCommand().then((module) => module.default(pi, sessionBash));
 }

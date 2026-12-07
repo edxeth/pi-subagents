@@ -1,6 +1,8 @@
 import {
 	createLetterId,
 	isLetterId,
+	type Letter,
+	type LetterOrigin,
 	type LetterSender,
 	type MessageKind,
 	pruneStaleReceipts,
@@ -21,6 +23,7 @@ export interface OutgoingMessage {
 	kind: MessageKind;
 	body: string;
 	replyTo: string | undefined;
+	origin?: LetterOrigin;
 }
 
 export interface MessageRecipient {
@@ -57,6 +60,10 @@ export function outgoingMessageRefusal(message: OutgoingMessage, relation: Membe
 
 	if (message.kind === "interrupt" && relation !== "child") {
 		return 'Refused: an interrupt goes only from a parent to its own child. Use kind "request" instead.';
+	}
+
+	if (message.kind === "background" && relation !== "child") {
+		return 'Refused: a background move goes only from a parent to its own child. Use kind "request" instead.';
 	}
 
 	return undefined;
@@ -96,14 +103,18 @@ export function publishLetter(recipient: MessageRecipient, sender: LetterSender,
 	const { inbox } = recipient;
 
 	pruneStaleReceipts(inbox, STALE_RECEIPT_AGE_MS);
-	writeLetter(inbox, {
+
+	const letter: Letter = {
 		id,
 		kind: message.kind,
 		body: message.body,
 		replyTo: message.replyTo,
 		sentAt: Date.now(),
 		from: sender,
-	});
+	};
+
+	if (message.origin !== undefined) letter.origin = message.origin;
+	writeLetter(inbox, letter);
 }
 
 export async function awaitReceipt(recipient: MessageRecipient, id: string, wait: ReceiptWait = {}) {

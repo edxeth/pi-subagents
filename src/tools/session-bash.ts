@@ -7,6 +7,16 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import type { JobShell } from "../runtime/background-jobs.ts";
+import { durableTurnEnabled } from "../runtime/durable-turn.ts";
+import {
+	closeBashMoves,
+	noteRunStart,
+	reopenBashMoves,
+	setBashUnavailable,
+	setMoveRefusal,
+} from "../runtime/foreground-bash-calls.ts";
+import { runMovableCall, type OpenCall } from "./movable-bash-call.ts";
+import { EXEC_COMMAND_TOOL_NAME } from "./tool-names.ts";
 
 const DISABLE_ENV = "PI_SUBAGENT_DISABLE_SESSION_BASH";
 
@@ -19,6 +29,21 @@ export type BackgroundStart = (command: string, shell: JobShell) => string;
 export interface BackgroundStartExpectation {
 	readonly turnedAway: boolean;
 	release(): void;
+}
+
+const DISABLED_REASON = `${DISABLE_ENV}=1 turns off pi-subagents' bash in this session`;
+
+const REPLACED_REASON = "another extension replaced this session's bash";
+
+const NO_BASH_REASON = "this session has no bash tool";
+
+const DURABLE_TURN_OFF_REASON =
+	"this pi -p session has its durable turn turned off (PI_SUBAGENT_DISABLE_DURABLE_TURN=1), so it would end before a moved command";
+
+const loadMove = async () => (await import("./moved-bash-job.ts")).default;
+
+export interface SessionBashOptions {
+	exitRendererOnMove?: boolean;
 }
 
 export interface SessionBash {
@@ -68,12 +93,62 @@ async function jobShell(
 	return resolved;
 }
 
-export function registerSessionBash(pi: ExtensionAPI) {
+function moveRefusalFor(mode: string) {
+	return (mode === "print" || mode === "json") && !durableTurnEnabled(mode) ? DURABLE_TURN_OFF_REASON : undefined;
+}
+
+// WARNING: one call per process (child-exec-command-owner.ts): the registry of movable calls (foreground-bash-calls.ts) is process-wide.
+export function registerSessionBash(pi: ExtensionAPI, options: SessionBashOptions = {}) {
 	const optedOut = process.env[DISABLE_ENV] === "1";
 	let ownSource: string | undefined;
 	const pendingStarts = new Map<string, { start: BackgroundStart; turnedAway: boolean }>();
+	const openCalls = new Map<string, OpenCall>();
 	const bashInEffect = () => pi.getAllTools().find((tool) => tool.name === BASH_TOOL_NAME);
 	const owned = () => ownSource !== undefined && bashInEffect()?.sourceInfo.path === ownSource;
+	let rendererPending = options.exitRendererOnMove === true;
+
+	const loadMoveWithRenderer = async () => {
+		const module = await loadMove();
+
+		if (rendererPending) {
+			const { registerBackgroundExitRenderer } = await import("./background-exit-render.ts");
+
+			if (rendererPending) registerBackgroundExitRenderer(pi);
+			rendererPending = false;
+		}
+
+		return module;
+	};
+
+	const unavailableReason = () => {
+		if (optedOut) return DISABLED_REASON;
+
+		if (!pi.getActiveTools().includes(BASH_TOOL_NAME)) return NO_BASH_REASON;
+
+		return owned() ? undefined : REPLACED_REASON;
+	};
+
+	pi.on("session_start", (_event, ctx) => {
+		reopenBashMoves();
+		setMoveRefusal(moveRefusalFor(ctx.mode));
+		setBashUnavailable(optedOut ? DISABLED_REASON : REPLACED_REASON);
+	});
+
+	pi.on("session_shutdown", (event) => {
+		if (event.reason !== "reload") closeBashMoves();
+	});
+
+	pi.on("agent_start", () => noteRunStart());
+
+	pi.on("tool_execution_start", (event) => {
+		openCalls.set(event.toolCallId, { name: event.toolName, parentId: event.parentToolCallId });
+	});
+
+	pi.on("tool_execution_end", (event) => {
+		openCalls.delete(event.toolCallId);
+	});
+
+	pi.on("agent_end", () => openCalls.clear());
 
 	pi.on("tool_call", (event) => {
 		if (event.toolName !== BASH_TOOL_NAME) return undefined;
@@ -86,6 +161,11 @@ export function registerSessionBash(pi: ExtensionAPI) {
 	});
 
 	pi.on("before_agent_start", (_event, ctx) => {
+		registerOwnBash(ctx);
+		setBashUnavailable(unavailableReason());
+	});
+
+	function registerOwnBash(ctx: { cwd: string }) {
 		if (optedOut || ownSource !== undefined || !pi.getActiveTools().includes(BASH_TOOL_NAME)) return;
 
 		if (!bashInEffect()?.sourceInfo.path.startsWith(BUILTIN_SOURCE_PREFIX)) return;
@@ -104,7 +184,21 @@ export function registerSessionBash(pi: ExtensionAPI) {
 				const caller = callerOf(toolCallId);
 				const pending = pendingStarts.get(caller);
 
-				if (!pending) return builtin.execute(toolCallId, params, signal, onUpdate, toolCtx);
+				if (!pending) {
+					return runMovableCall({
+						execute: (inner, ownUpdate) => builtin.execute(toolCallId, params, inner, ownUpdate, toolCtx),
+						callId: toolCallId,
+						params,
+						signal,
+						onUpdate,
+						ctx: toolCtx,
+						sink: pi,
+						openCalls,
+						execCommandActive: () => pi.getActiveTools().includes(EXEC_COMMAND_TOOL_NAME),
+						loadMove: loadMoveWithRenderer,
+					});
+				}
+
 				pendingStarts.delete(caller);
 				const shell = await jobShell(shellOptions, { toolCallId, command: params.command, signal, ctx: toolCtx });
 
@@ -123,7 +217,7 @@ export function registerSessionBash(pi: ExtensionAPI) {
 			},
 		});
 		ownSource = bashInEffect()?.sourceInfo.path;
-	});
+	}
 
 	return {
 		owned,

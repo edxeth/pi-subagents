@@ -1,0 +1,258 @@
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { TestContext } from "node:test";
+import type { Api, AssistantMessage, Model, ToolCall, TranscriptContext } from "@earendil-works/pi-ai";
+import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
+import {
+	createAgentSession,
+	createCodemodeExtension,
+	DefaultResourceLoader,
+	type ExtensionFactory,
+	ModelRuntime,
+	SessionManager,
+	SettingsManager,
+} from "@earendil-works/pi-coding-agent";
+import { stopAllJobs } from "../../src/runtime/background-jobs.ts";
+import {
+	type ForegroundBashCall,
+	listForegroundCalls,
+	resetForegroundBashForTest,
+} from "../../src/runtime/foreground-bash-calls.ts";
+import { installChildJobLifecycle } from "../../src/tools/child-job-lifecycle.ts";
+import { assert, waitUntil } from "./index.ts";
+import { offlineEndpoint } from "./offline-endpoint.ts";
+
+const MODEL: Omit<Model<Api>, "baseUrl"> = {
+	id: "offline",
+	name: "Offline fixture",
+	provider: "offline",
+	api: "anthropic-messages",
+	reasoning: false,
+	input: ["text"],
+	contextWindow: 1_000_000,
+	maxTokens: 1000,
+	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+};
+
+const WAIT_MS = 10_000;
+
+export type ScriptedReply = AssistantMessage["content"];
+
+export type ModelScript = (request: TranscriptContext, index: number) => ScriptedReply;
+
+function assistantReply(content: ScriptedReply) {
+	const stopReason = content.some((block) => block.type === "toolCall") ? "toolUse" : "stop";
+
+	const message: AssistantMessage = {
+		role: "assistant",
+		api: MODEL.api,
+		provider: MODEL.provider,
+		model: MODEL.id,
+		timestamp: Date.now(),
+		stopReason,
+		content,
+		usage: {
+			input: 0,
+			output: 1,
+			cacheRead: 0,
+			cacheWrite: 0,
+			totalTokens: 1,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+		},
+	};
+
+	const stream = new AssistantMessageEventStream();
+
+	queueMicrotask(() => {
+		stream.push({ type: "done", reason: stopReason === "toolUse" ? "toolUse" : "stop", message });
+		stream.end(message);
+	});
+
+	return stream;
+}
+
+export function bashCall(id: string, command: string, timeout?: number) {
+	const call: ToolCall = { type: "toolCall", id, name: "bash", arguments: { command } };
+
+	if (timeout !== undefined) call.arguments.timeout = timeout;
+
+	return call;
+}
+
+export function codemodeCall(id: string, code: string) {
+	return { type: "toolCall" as const, id, name: "codemode", arguments: { code } };
+}
+
+export function done(text = "done") {
+	return [{ type: "text" as const, text }];
+}
+
+export interface MovableBashOptions {
+	mode?: "print" | "tui";
+	lifecycle?: (pi: Parameters<ExtensionFactory>[0]) => void;
+	extra?: ExtensionFactory[];
+	before?: ExtensionFactory[];
+}
+
+interface ToolResultSeen {
+	id: string;
+	text: string;
+	isError: boolean;
+}
+
+export async function movableBashSession(t: TestContext, script: ModelScript, options: MovableBashOptions = {}) {
+	resetForegroundBashForTest();
+	const endpoint = await offlineEndpoint(t, "a movable bash session");
+	const model = { ...MODEL, baseUrl: endpoint.baseUrl };
+	const dir = await mkdtemp(join(tmpdir(), "pi-movable-bash-"));
+	const jobLogs = join(dir, "job-logs");
+
+	mkdirSync(jobLogs, { mode: 0o700 });
+	const savedRoot = process.env.PI_JOB_LOG_TEMP_ROOT;
+
+	process.env.PI_JOB_LOG_TEMP_ROOT = jobLogs;
+
+	const settings = SettingsManager.inMemory({
+		cacheWarming: "off",
+		compaction: { enabled: false },
+		retry: { enabled: false },
+	});
+
+	const requests: TranscriptContext[] = [];
+	const updates = new Map<string, string>();
+
+	const loader = new DefaultResourceLoader({
+		cwd: dir,
+		agentDir: dir,
+		settingsManager: settings,
+		noExtensions: true,
+		noSkills: true,
+		noPromptTemplates: true,
+		noThemes: true,
+		noContextFiles: true,
+		extensionFactories: [
+			...(options.before ?? []),
+			options.lifecycle ?? ((pi) => void installChildJobLifecycle(pi)),
+			createCodemodeExtension({ models: false }),
+			...(options.extra ?? []),
+			(pi) => {
+				pi.on("tool_execution_update", (event) => {
+					const text = event.partialResult.content
+						.flatMap((part: { type: string; text?: string }) => (part.type === "text" ? [part.text ?? ""] : []))
+						.join("\n");
+
+					updates.set(event.toolCallId, text);
+				});
+				pi.on("session_start", () => pi.setActiveTools([...new Set([...pi.getActiveTools(), "codemode"])]));
+				pi.registerProvider("offline", {
+					api: MODEL.api,
+					baseUrl: model.baseUrl,
+					apiKey: "offline-key",
+					models: [model],
+					streamSimple(_model, context) {
+						requests.push(context);
+
+						return assistantReply(script(context, requests.length - 1));
+					},
+				});
+			},
+		],
+	});
+
+	await loader.reload();
+
+	const runtime = await ModelRuntime.create({
+		authPath: join(dir, "auth.json"),
+		modelsPath: null,
+		modelsStorePath: join(dir, "models-store.json"),
+		allowModelNetwork: false,
+		refreshOnCreate: false,
+	});
+
+	const { session } = await createAgentSession({
+		cwd: dir,
+		agentDir: dir,
+		modelRuntime: runtime,
+		model,
+		thinkingLevel: "off",
+		resourceLoader: loader,
+		sessionManager: SessionManager.inMemory(dir),
+		settingsManager: settings,
+	});
+
+	let stopped = false;
+
+	const stop = async () => {
+		if (stopped) return;
+		stopped = true;
+		await session.extensionRunner?.emit({ type: "session_shutdown", reason: "quit" });
+		session.dispose();
+	};
+
+	t.after(async () => {
+		await stop();
+		await stopAllJobs();
+
+		if (savedRoot === undefined) delete process.env.PI_JOB_LOG_TEMP_ROOT;
+		else process.env.PI_JOB_LOG_TEMP_ROOT = savedRoot;
+		resetForegroundBashForTest();
+		await rm(dir, { recursive: true, force: true });
+	});
+	await session.bindExtensions({ mode: options.mode ?? "tui" });
+
+	return {
+		session,
+		dir,
+		requests,
+		stop,
+		release: (name: string) => writeFileSync(join(dir, name), ""),
+		async running(count = 1) {
+			let calls: ForegroundBashCall[] = [];
+
+			await waitUntil(
+				() => {
+					calls = listForegroundCalls();
+
+					return calls.length >= count;
+				},
+				`${count} running foreground bash call(s)`,
+				WAIT_MS,
+			);
+
+			return calls;
+		},
+		async output(callId: string, text: string) {
+			await waitUntil(
+				() => updates.get(callId)?.includes(text) === true,
+				`${text} in the output of ${callId}`,
+				WAIT_MS,
+			);
+		},
+		results() {
+			const last = requests.at(-1);
+
+			return (last?.messages ?? []).flatMap((message) => {
+				if (message.role !== "toolResult") return [];
+				const text = message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+
+				return [{ id: message.toolCallId, text, isError: message.isError } satisfies ToolResultSeen];
+			});
+		},
+		customMessages(customType: string) {
+			return session.messages.flatMap((message) =>
+				message.role === "custom" && message.customType === customType ? [JSON.stringify(message.content)] : [],
+			);
+		},
+		assertOffline() {
+			assert.deepEqual(endpoint.requests, [], "nothing reached the network");
+		},
+		file: (name: string) => join(dir, name),
+		exists: (name: string) => existsSync(join(dir, name)),
+	};
+}
+
+export function waitingCommand(name: string, code = 0) {
+	return `echo started; while [ ! -f ${name} ]; do sleep 0.05; done; echo finished; exit ${code}`;
+}

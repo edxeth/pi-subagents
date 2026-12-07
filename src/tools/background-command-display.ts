@@ -216,6 +216,8 @@ function exitOutcome(job: BackgroundJob, reason: FailureReason) {
 				? `timed out ${after}`
 				: `timed out after its ${formatElapsed(job.timeLimitMs / MS_PER_SECOND)} limit`;
 		case "failed":
+			if (job.failedWhileRunning) return reason === "none" ? `failed ${after}` : `failed ${after}: ${job.error}`;
+
 			return reason === "none" ? "failed to start" : `failed to start: ${job.error ?? "unknown error"}`;
 		case "running":
 			return "running";

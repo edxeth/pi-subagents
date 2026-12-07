@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { findJob, stopAllJobs } from "../../src/runtime/background-jobs.ts";
 import { registerBackgroundCommandTool } from "../../src/tools/background-command.ts";
@@ -108,6 +108,22 @@ void describe("exec_command stop by the agent itself", () => {
 		const again = text(await tool.execute("again", { action: "stop", id }, undefined, undefined, ctx));
 
 		assert.match(again, new RegExp(`^Job ${id} stopped after \\d+s; nothing to stop\\.$`));
+	});
+
+	void it("answers a second stop while the group still stops with already stopping", async () => {
+		const { cwd, ctx, tool } = registeredTool();
+		const command = "(trap '' TERM; echo held > held; sleep 30) & wait";
+		const id = idOf(text(await tool.execute("start", startArgs(command), undefined, undefined, ctx)));
+
+		await waitUntil(() => existsSync(join(cwd, "held")), "the TERM-proof child", WAIT_MS);
+		await tool.execute("stop", { action: "stop", id }, undefined, undefined, ctx);
+		const job = findJob(id);
+
+		await waitUntil(() => job?.exitCode !== undefined, "the shell's exit while its child holds the group", WAIT_MS);
+		assert.equal(job?.state, "running");
+		const again = text(await tool.execute("again", { action: "stop", id }, undefined, undefined, ctx));
+
+		assert.equal(again, `Job ${id} is already stopping. ${QUIET}`);
 	});
 
 	void it("still wakes the agent for a job that its time limit stopped or that exited by itself", async () => {

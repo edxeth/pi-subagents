@@ -99,7 +99,9 @@ import { isBatchCallInput, readSubagentCallInput } from "./tools/subagent-call-i
 import { registerSubagentCoreTools } from "./tools/subagent-tools.ts";
 import { registerSubagentsView } from "./tools/subagents-view.ts";
 import { registerJobsView } from "./tools/jobs/jobs-view.ts";
-import { childHelperOwnsExecCommand } from "./tools/child-exec-command-owner.ts";
+import { childHelperOwnsExecCommand, childHelperOwnsSessionBash } from "./tools/child-exec-command-owner.ts";
+import { registerSessionBash } from "./tools/session-bash.ts";
+import { closeBashMoves } from "./runtime/foreground-bash-calls.ts";
 import { isCoordinatorOnlyTurnStop } from "./runtime/coordinator-turn-stop.ts";
 import { EXEC_COMMAND_TOOL_NAME, SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tools/tool-names.ts";
 import { adoptVerifiedRuns } from "./vf/run/adopt.ts";
@@ -254,7 +256,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 	// WARNING: must run before any session_start handler: one of them sends the reports held across a /reload.
 	watchEscapeForSteers(pi);
 
-	if (!childHelperOwnsExecCommand() || !deniedToolNames().has(SUBAGENT_TOOL_NAME)) installDurableTurn(pi);
+	if (!childHelperOwnsSessionBash()) installDurableTurn(pi);
 	const workReporting = registerOutstandingWorkReporting(pi);
 	const cacheWarmingLifetime = new AbortController();
 	renewParentExit();
@@ -366,6 +368,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 		moduleAbortController.abort();
 		widgetManager.reset();
 		resetSubagentBatchStopRequest();
+		closeBashMoves();
 		wakeDurableTurn();
 		await Promise.all([shutdownSubagentsForParentExit(), stopBackgroundJobsAtSessionEnd()]);
 		await removeSessionJobLogsAtEnd(warn);
@@ -466,8 +469,10 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 	registerParentMessaging(pi, shouldRegister);
 	registerSubagentStatusTool(pi, shouldRegister);
 
-	if (shouldRegister(SUBAGENT_TOOL_NAME) && !childHelperOwnsExecCommand()) {
-		registerBackgroundCommandTool(pi, shouldRegister);
+	const sessionBash = childHelperOwnsSessionBash() ? undefined : registerSessionBash(pi);
+
+	if (sessionBash && shouldRegister(SUBAGENT_TOOL_NAME) && !childHelperOwnsExecCommand()) {
+		registerBackgroundCommandTool(pi, shouldRegister, sessionBash);
 	}
 
 	registerSubagentMessageRenderers(pi, formatElapsed);

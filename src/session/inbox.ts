@@ -25,8 +25,11 @@ let writeSequence = 0;
 
 const LETTER_ID_BYTES = 4;
 
-// WARNING: a reader before "interrupt" existed drops such a letter as unreadable and writes a "dropped" receipt.
-export type MessageKind = "note" | "request" | "question" | "interrupt";
+// WARNING: a reader before "interrupt" or "background" existed drops such a letter as unreadable and writes a "dropped" receipt.
+export type MessageKind = "note" | "request" | "question" | "interrupt" | "background";
+
+// WARNING: written by the runtime of a sender (the operator's overlay), never from a model's tool arguments.
+export type LetterOrigin = "operator";
 
 export interface LetterSender {
 	inbox: string;
@@ -42,6 +45,7 @@ export interface Letter {
 	replyTo: string | undefined;
 	sentAt: number;
 	from: LetterSender;
+	origin?: LetterOrigin;
 }
 
 export interface ClaimedLetter {
@@ -122,7 +126,7 @@ export function writeLetter(inbox: string, letter: Letter) {
 	const name = `${String(orderTime).padStart(SENT_AT_DIGITS, "0")}-${sequence}-${letter.id}.json`;
 	const from: JsonObject = { ...letter.from };
 
-	writeWhole(inbox, name, {
+	const value: JsonObject = {
 		version: LETTER_FORMAT_VERSION,
 		id: letter.id,
 		kind: letter.kind,
@@ -130,7 +134,10 @@ export function writeLetter(inbox: string, letter: Letter) {
 		replyTo: letter.replyTo,
 		sentAt: letter.sentAt,
 		from,
-	});
+	};
+
+	if (letter.origin !== undefined) value.origin = letter.origin;
+	writeWhole(inbox, name, value);
 }
 
 export function listPendingLetters(inbox: string) {
@@ -221,7 +228,9 @@ export function listClaimedLetters(inbox: string) {
 
 function readKind(value: string | undefined) {
 	return (
-		value === "note" || value === "request" || value === "question" || value === "interrupt" ? value : undefined
+		value === "note" || value === "request" || value === "question" || value === "interrupt" || value === "background"
+			? value
+			: undefined
 	) satisfies MessageKind | undefined;
 }
 
@@ -258,8 +267,11 @@ export function readClaimedLetter(claimed: ClaimedLetter) {
 	if (value.id !== claimed.id || !kind || body === undefined || sentAt === undefined || !from) return undefined;
 
 	if (value.replyTo !== undefined && replyTo === undefined) return undefined;
+	const letter: Letter = { id: claimed.id, kind, body, replyTo, sentAt, from };
 
-	return { id: claimed.id, kind, body, replyTo, sentAt, from } satisfies Letter | undefined;
+	if (value.origin === "operator") letter.origin = "operator";
+
+	return letter satisfies Letter | undefined;
 }
 
 export function removeInbox(inbox: string) {
@@ -305,6 +317,34 @@ export function withdrawLetter(inbox: string, id: string) {
 
 export function writeReceipt(inbox: string, receipt: Receipt) {
 	writeWhole(join(inbox, RECEIPTS_FOLDER), `${receipt.id}.json`, { ...receipt });
+}
+
+function moveReceiptName(id: string) {
+	return `${id}.moved.json`;
+}
+
+export function writeMoveReceipt(inbox: string, id: string, receipt: JsonObject) {
+	writeWhole(join(inbox, RECEIPTS_FOLDER), moveReceiptName(id), { ...receipt, id });
+}
+
+export function takeMoveReceipt(inbox: string, id: string) {
+	const path = join(inbox, RECEIPTS_FOLDER, moveReceiptName(id));
+	let text;
+
+	try {
+		text = readFileSync(path, "utf8");
+	} catch (error) {
+		if (isMissingFile(error)) return undefined;
+
+		throw error;
+	}
+
+	rmSync(path, { force: true });
+	const value = parseJson(text);
+
+	if (!isJsonObject(value)) throw new Error(`Unreadable move receipt: ${path}`);
+
+	return value;
 }
 
 function interruptAckName(id: string) {

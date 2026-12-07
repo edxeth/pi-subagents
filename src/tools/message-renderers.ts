@@ -105,6 +105,7 @@ const MESSAGE_NOUNS = new Map([
 	["request", "Request"],
 	["question", "Question"],
 	["interrupt", "Interrupt"],
+	["background", "Background move"],
 ]);
 
 type SubagentBatchArgs = {

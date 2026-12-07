@@ -34,6 +34,8 @@ export function stateText(job: BackgroundJob) {
 		return `timed out at its ${limit} s limit`;
 	}
 
+	if (job.failedWhileRunning) return `failed after ${elapsed(job)}: ${job.error}`;
+
 	return `failed to start: ${job.error}`;
 }
 

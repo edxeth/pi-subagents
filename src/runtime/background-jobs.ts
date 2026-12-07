@@ -72,6 +72,9 @@ export interface BackgroundJob {
 	outputRevision?: number;
 	leftovers?: Leftovers;
 	recordError?: string;
+	failedWhileRunning?: true;
+	fullOutputPath?: string;
+	logError?: string;
 }
 
 export interface JobRecordStore {

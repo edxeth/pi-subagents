@@ -2,23 +2,13 @@ import type { AgentToolResult, ExtensionAPI, ExtensionToolContext } from "@earen
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { type Static, Type } from "typebox";
-import {
-	formatBinaryBytes,
-	LOG_SIZE_LIMIT_BYTES,
-	LOG_TAIL_BYTES,
-	readLogTail,
-	type LogTail,
-} from "../runtime/background-job-log.ts";
-import { pruneAllJobLogs } from "../runtime/background-job-log-retention.ts";
 import { jobRecordsDir, removeJobRecord, writeJobRecord } from "../runtime/background-job-records.ts";
 import {
 	type BackgroundJob,
 	findJob,
 	type JobShell,
 	type JobState,
-	type Leftovers,
 	listJobs,
-	type OperatorCleanup,
 	refreshLeftovers,
 	STOP_ESCALATION_MS,
 	startJob,
@@ -27,34 +17,23 @@ import {
 } from "../runtime/background-jobs.ts";
 import { listJobText, stateText, unknownJobText } from "./background-command-text.ts";
 import { installJobWidget } from "../runtime/job-widget.ts";
-import {
-	GONE_LOG_REASON,
-	jobLogFileName,
-	jobLogFolderForJobs,
-	startInJobLogFolder,
-} from "../runtime/job-log-folders.ts";
-import { parentMessageSink } from "../runtime/parent-delivery.ts";
+import { jobLogFileName, jobLogFolderForJobs, startInJobLogFolder } from "../runtime/job-log-folders.ts";
 import { readProcessStart } from "../runtime/process-group-liveness.ts";
 import { checkedTitle } from "./job-title.ts";
-import { cleanupText, exitWakesAgent, leftoversText, named, operatorText, pidList } from "./background-exit-text.ts";
+import { leftoversText, named, pidList } from "./background-exit-text.ts";
+import { DEFAULT_TAIL_LINES, jobExitReporter, logExcerpt, shownLogTail } from "./background-exit-report.ts";
 import { startThroughReplacedBash } from "./replaced-bash-jobs.ts";
-import { registerSessionBash } from "./session-bash.ts";
+import { registerSessionBash, type SessionBash } from "./session-bash.ts";
 import {
 	type BackgroundDisplay,
-	cleanupDetails,
 	endedStopDisplay,
-	type ExitDisplay,
-	exitDisplay,
 	listDisplay,
 	startDisplay,
 	statusDisplay,
 	stoppingDisplay,
 } from "./background-command-display.ts";
 import { renderBackgroundCall, renderBackgroundResult } from "./background-command-render.ts";
-import { terminalShownLine } from "./terminal-log-text.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "./tool-names.ts";
-
-const DEFAULT_TAIL_LINES = 20;
 
 const MAX_TAIL_LINES = 200;
 
@@ -102,16 +81,6 @@ interface BackgroundCommandDetails {
 	state?: JobState | "stopping";
 	jobs?: string[];
 	display?: BackgroundDisplay;
-}
-
-interface ExitDetails {
-	id: string;
-	state: JobState;
-	exitCode: number | null | undefined;
-	logPath: string;
-	logCuts?: number;
-	leftovers?: Leftovers;
-	display?: ExitDisplay;
 }
 
 const JobStateSchema = Type.Union([
@@ -216,49 +185,6 @@ function resultText(result: { content?: Array<{ type: string; text?: string }> }
 		.join("\n");
 }
 
-function cutText(job: BackgroundJob) {
-	if (job.logCuts === 0) return "";
-
-	return ` (cut ${job.logCuts === 1 ? "once" : `${job.logCuts} times`} at ${formatBinaryBytes(LOG_SIZE_LIMIT_BYTES)})`;
-}
-
-function shownLogTail(logPath: string, lines: number) {
-	const tail: LogTail = readLogTail(logPath, lines);
-
-	return { ...tail, lines: tail.lines.map(terminalShownLine) } satisfies LogTail;
-}
-
-function logExcerpt(job: BackgroundJob, tail: LogTail, pathWhenMore: boolean) {
-	if (tail.gone) return `Its log ${job.logPath} is gone: ${GONE_LOG_REASON}.`;
-
-	if (tail.lines.length === 0 && tail.more) {
-		const where = pathWhenMore ? job.logPath : "the log";
-
-		return `No complete line in the last ${formatBinaryBytes(LOG_TAIL_BYTES)} of ${where}${cutText(job)}.`;
-	}
-
-	if (tail.lines.length === 0) return `The log is empty${cutText(job)}.`;
-	const count = `${tail.lines.length} ${tail.lines.length === 1 ? "line" : "lines"}`;
-
-	const head = !tail.more
-		? `Whole log${cutText(job)}`
-		: pathWhenMore
-			? `Last ${count} of ${job.logPath}${cutText(job)}`
-			: `Last ${count} of the log${cutText(job)}`;
-
-	return `${head}:\n${tail.lines.join("\n")}`;
-}
-
-function pruneAtJobEnd(job: BackgroundJob) {
-	try {
-		pruneAllJobLogs(Date.now(), [job.logPath]);
-
-		return undefined;
-	} catch (error) {
-		return error instanceof Error ? error.message : String(error);
-	}
-}
-
 async function ownerBirth() {
 	try {
 		return { pid: process.pid, startedAt: await readProcessStart(process.pid) };
@@ -271,46 +197,15 @@ async function ownerBirth() {
 
 type OwnerBirth = Awaited<ReturnType<typeof ownerBirth>>;
 
-export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: (name: string) => boolean) {
+export function registerBackgroundCommandTool(
+	pi: ExtensionAPI,
+	shouldRegister: (name: string) => boolean,
+	sessionBash: SessionBash = registerSessionBash(pi),
+) {
 	if (!shouldRegister(EXEC_COMMAND_TOOL_NAME)) return;
-	const sink = parentMessageSink(pi);
-	const sessionBash = registerSessionBash(pi);
+	const { report, reportCleanup } = jobExitReporter(pi);
 
 	installJobWidget(pi);
-
-	function report(job: BackgroundJob) {
-		if (job.stoppedBySessionEnd) return;
-
-		const pruneError = pruneAtJobEnd(job);
-		const prune = pruneError === undefined ? "" : ` The prune of old job logs failed: ${pruneError}.`;
-		const tail = shownLogTail(job.logPath, DEFAULT_TAIL_LINES);
-
-		const text =
-			`Background job ${named(job)} ${stateText(job)}: ${job.command}.` +
-			`${leftoversText(job)}${operatorText(job)}${prune} ${logExcerpt(job, tail, true)}`;
-
-		const details: ExitDetails = { id: job.id, state: job.state, exitCode: job.exitCode, logPath: job.logPath };
-
-		if (job.logCuts > 0) details.logCuts = job.logCuts;
-
-		if (job.leftovers !== undefined) details.leftovers = job.leftovers;
-		details.display = exitDisplay(job, { tail, pruneError });
-		sink.sendMessage(
-			{ customType: "background_command_exit", content: text, display: true, details },
-			{ deliverAs: "steer", triggerTurn: exitWakesAgent(job) },
-		);
-	}
-
-	function reportCleanup(job: BackgroundJob, cleanup: OperatorCleanup) {
-		if (job.stoppedBySessionEnd) return;
-
-		const details: ExitDetails = cleanupDetails(job, cleanup);
-
-		sink.sendMessage(
-			{ customType: "background_command_exit", content: cleanupText(job, cleanup), display: true, details },
-			{ deliverAs: "steer", triggerTurn: job.operatorStop?.wake ?? true },
-		);
-	}
 
 	type Params = Static<typeof Params>;
 
@@ -538,6 +433,8 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 				return textResult(`Job ${job.id} already ended, and what it left behind is gone.`, ended, facts);
 			}
 
+			const alreadyStopping = job.stopRequested !== undefined;
+
 			stopJob(job.id, { by: "agent" });
 			const quiet = job.agentStop === "stopping" ? " No exit message will wake you unless the stop fails." : "";
 
@@ -549,6 +446,8 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 			};
 
 			const facts = jobFacts("stop", job, { state: "stopping" });
+
+			if (alreadyStopping) return textResult(`Job ${job.id} is already stopping.${quiet}`, stopping, facts);
 
 			if (job.exitCode !== undefined) {
 				return textResult(

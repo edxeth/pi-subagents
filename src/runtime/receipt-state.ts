@@ -43,6 +43,30 @@ export function isInterruptingState(state: string | undefined) {
 	return state?.startsWith(INTERRUPTING_PREFIX) === true;
 }
 
+const MOVING_PREFIX = "moving its bash call to the background";
+
+const NOT_MOVED_PREFIX = "nothing moved: ";
+
+export function movingState(openTools: Iterable<{ name: string; startedAt: number }>, now = Date.now()) {
+	return `${MOVING_PREFIX} (${busyState(openTools, now)})`;
+}
+
+export function isMovingState(state: string | undefined) {
+	return state?.startsWith(MOVING_PREFIX) === true;
+}
+
+export function notMovedState(reason: string, delivery: string) {
+	return `${NOT_MOVED_PREFIX}${reason}; ${delivery}`;
+}
+
+export function notMovedParts(state: string | undefined) {
+	if (!state?.startsWith(NOT_MOVED_PREFIX)) return undefined;
+	const rest = state.slice(NOT_MOVED_PREFIX.length);
+	const split = rest.lastIndexOf("; ");
+
+	return split < 0 ? { reason: rest, delivery: "" } : { reason: rest.slice(0, split), delivery: rest.slice(split + 2) };
+}
+
 export function waitingState(questionId: string, relation: EnvelopeRelation, letter: Letter, answers: boolean) {
 	const whose = relation === "parent" ? "your" : "its parent's";
 	const waiting = `waiting for ${whose} answer to ${questionId}`;
@@ -69,6 +93,12 @@ const PLAIN_STATES = new Map([
 
 export function plainReceiptState(state: string) {
 	if (isInterruptingState(state)) return "stops its current call and reads it now";
+
+	if (isMovingState(state)) return "moves its bash call to the background and reads it now";
+
+	const notMoved = notMovedParts(state);
+
+	if (notMoved) return `nothing moved: ${notMoved.reason}`;
 
 	const busy = /^running ([\s\S]*) for (\d+m \d+s|\d+s)$/.exec(state);
 

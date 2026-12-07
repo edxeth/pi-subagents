@@ -66,7 +66,7 @@ function outcomeOf(facts: ExitFacts) {
 		case "timed-out":
 			return told(display, "timed out");
 		case "failed":
-			return told(display, "failed to start");
+			return display?.outcome.startsWith("failed") === true ? display.outcome : "failed to start";
 		default:
 			return state;
 	}

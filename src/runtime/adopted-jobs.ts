@@ -1,4 +1,4 @@
-import { closeSync, writeFileSync } from "node:fs";
+import { closeSync, rmSync, writeFileSync } from "node:fs";
 import { loadProcessTools, STOP_ESCALATION_MS } from "./background-job-group.ts";
 import {
 	admitJob,
@@ -16,6 +16,9 @@ const ABORT_GRACE_MS = STOP_ESCALATION_MS + 500;
 export interface AdoptedOutcome {
 	exitCode?: number | null;
 	error?: string;
+	timedOut?: boolean;
+	failedWhileRunning?: boolean;
+	fullOutputPath?: string;
 }
 
 export interface AdoptedJob {
@@ -31,11 +34,32 @@ export interface AdoptJobOptions {
 	cwd: string;
 	logPathFor: (id: string) => string;
 	timeLimitMs?: number;
+	startedAt?: number;
 	abort: () => void;
 	onEnd: (job: BackgroundJob) => void;
 }
 
+interface PreparedAdoption {
+	job: BackgroundJob;
+	seed: (text: string) => void;
+	admit: () => AdoptedJob;
+	discard: () => void;
+}
+
 export function adoptJob(options: AdoptJobOptions) {
+	const prepared = prepareAdoptedJob(options);
+
+	try {
+		return prepared.admit();
+	} catch (error) {
+		prepared.discard();
+
+		throw error;
+	}
+}
+
+// WARNING: nothing is published before admit: a failure before it leaves no job, and discard removes the log and its holder.
+export function prepareAdoptedJob(options: AdoptJobOptions) {
 	const { id, logPath, fd } = createLog(options.logPathFor, startingHolder(undefined, false));
 
 	closeSync(fd);
@@ -45,7 +69,7 @@ export function adoptJob(options: AdoptJobOptions) {
 		command: options.command,
 		cwd: options.cwd,
 		logPath,
-		startedAt: Date.now(),
+		startedAt: options.startedAt ?? Date.now(),
 		state: "running",
 		logCuts: 0,
 	};
@@ -89,9 +113,7 @@ export function adoptJob(options: AdoptJobOptions) {
 		forgetRecord: () => {},
 	};
 
-	admitJob(entry);
-
-	return {
+	const adopted: AdoptedJob = {
 		job,
 		showOutput: (text) => {
 			if (job.state !== "running") return;
@@ -99,14 +121,18 @@ export function adoptJob(options: AdoptJobOptions) {
 
 			if (text !== "") noteJobOutput(job);
 		},
-		settle: ({ exitCode, error }) => {
+		settle: ({ exitCode, error, timedOut, failedWhileRunning, fullOutputPath }) => {
 			if (job.state !== "running") return;
-			job.state = chosenEnd ?? (error === undefined ? "exited" : "failed");
+			job.state = chosenEnd ?? (timedOut ? "timed-out" : error === undefined ? "exited" : "failed");
 
 			if (job.agentStop === "stopping") job.agentStop = "seen-stopped";
 			job.exitCode = exitCode;
 
 			if (error !== undefined && job.state === "failed") job.error = error;
+
+			if (failedWhileRunning && job.state === "failed") job.failedWhileRunning = true;
+
+			if (fullOutputPath !== undefined) job.fullOutputPath = fullOutputPath;
 			job.endedAt = Date.now();
 
 			try {
@@ -122,5 +148,19 @@ export function adoptJob(options: AdoptJobOptions) {
 			releaseHolder(holderPathFor(logPath));
 		},
 		stop: (state) => entry.stop(state),
-	} satisfies AdoptedJob;
+	};
+
+	return {
+		job,
+		seed: (text) => writeFileSync(logPath, text),
+		admit: () => {
+			admitJob(entry);
+
+			return adopted;
+		},
+		discard: () => {
+			rmSync(logPath, { force: true });
+			releaseHolder(holderPathFor(logPath));
+		},
+	} satisfies PreparedAdoption;
 }
