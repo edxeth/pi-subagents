@@ -77,6 +77,18 @@ function movedCallText(job: BackgroundJob) {
 	return `${saved}${logError}`;
 }
 
+// WARNING: the exit report goes out whatever happens to the log: a log that cannot be read is said so, never shown as empty.
+function readExitTail(logPath: string) {
+	try {
+		return { tail: shownLogTail(logPath, DEFAULT_TAIL_LINES), readError: undefined };
+	} catch (error) {
+		return {
+			tail: { lines: [], more: false } satisfies LogTail,
+			readError: error instanceof Error ? error.message : String(error),
+		};
+	}
+}
+
 export function jobExitReporter(pi: Pick<ExtensionAPI, "sendMessage">) {
 	const sink = parentMessageSink(pi);
 
@@ -85,18 +97,21 @@ export function jobExitReporter(pi: Pick<ExtensionAPI, "sendMessage">) {
 
 		const pruneError = pruneAtJobEnd(job);
 		const prune = pruneError === undefined ? "" : ` The prune of old job logs failed: ${pruneError}.`;
-		const tail = shownLogTail(job.logPath, DEFAULT_TAIL_LINES);
+		const { tail, readError } = readExitTail(job.logPath);
+
+		const excerpt =
+			readError === undefined ? logExcerpt(job, tail, true) : `Its log ${job.logPath} could not be read: ${readError}.`;
 
 		const text =
 			`Background job ${named(job)} ${stateText(job)}: ${job.command}.` +
-			`${leftoversText(job)}${operatorText(job)}${movedCallText(job)}${prune} ${logExcerpt(job, tail, true)}`;
+			`${leftoversText(job)}${operatorText(job)}${movedCallText(job)}${prune} ${excerpt}`;
 
 		const details: ExitDetails = { id: job.id, state: job.state, exitCode: job.exitCode, logPath: job.logPath };
 
 		if (job.logCuts > 0) details.logCuts = job.logCuts;
 
 		if (job.leftovers !== undefined) details.leftovers = job.leftovers;
-		details.display = exitDisplay(job, { tail, pruneError });
+		details.display = exitDisplay(job, { tail, pruneError, readError });
 		sink.sendMessage(
 			{ customType: "background_command_exit", content: text, display: true, details },
 			{ deliverAs: "steer", triggerTurn: exitWakesAgent(job) },

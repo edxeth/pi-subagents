@@ -275,11 +275,17 @@ export function cleanupDetails(job: BackgroundJob, cleanup: OperatorCleanup) {
 	} satisfies { id: string; state: string; exitCode: number | null | undefined; logPath: string; display: ExitDisplay };
 }
 
+export const LOG_UNREAD_WARNING = "its log could not be read";
+
 export function exitDisplay(
 	job: BackgroundJob,
-	end: { tail: { lines: string[]; more: boolean }; pruneError: string | undefined },
+	end: { tail: { lines: string[]; more: boolean }; pruneError: string | undefined; readError?: string },
 ) {
 	const warnings = leftoverWarnings(job.leftovers, job.pid);
+
+	if (end.readError !== undefined) warnings.push({ text: LOG_UNREAD_WARNING, detail: end.readError });
+
+	if (job.logError !== undefined) warnings.push({ text: "its log could not be written", detail: job.logError });
 
 	if (end.pruneError !== undefined) warnings.push({ text: "the prune of old job logs failed", detail: end.pruneError });
 

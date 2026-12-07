@@ -116,7 +116,7 @@ export function call(args: BackgroundCallArgs, width = 100, expanded = false) {
 	return renderBackgroundCall(args, theme, { ...RENDER_KEY_HINTS, expanded }, plainHighlight).render(width);
 }
 
-interface ExitDetails {
+export interface ExitDetails {
 	id?: string;
 	state?: string;
 	exitCode?: number | null;
