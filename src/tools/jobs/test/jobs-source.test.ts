@@ -5,7 +5,7 @@ import { type ChildJob, writeChildStateSidecar } from "../../../session/child-st
 import { memberIdForInbox, ROOT_MEMBER_ID, writeMemberRecord } from "../../../session/tree-directory.ts";
 import { assert, createTestDir, describe, it } from "../../../../test/support/index.ts";
 import { childStateFixture } from "../../../../test/support/observation-sessions.ts";
-import { jobLog, memberJobs } from "../jobs-source.ts";
+import { commandOfArgs, jobLog, memberJobs } from "../jobs-source.ts";
 import { job } from "./jobs-overlay.fixture.ts";
 
 function childJob(id: string) {
@@ -100,6 +100,95 @@ void describe("the jobs the overlay lists", () => {
 			listed.map((member) => member.owner.address),
 			["root/lead/api-builder", "root/lead/api-builder/seed-worker"],
 		);
+	});
+
+	void it("lists a running member's movable bash calls, top-level and nested, above its jobs with the command and its last output; a call without the marker or not named bash gives no row", () => {
+		const { env, self, add } = tree();
+		const sessionFile = add("worker", self, "running");
+		const now = Date.now();
+
+		writeChildStateSidecar(
+			sessionFile,
+			childStateFixture({
+				updatedAt: now,
+				jobs: [childJob("j-0001")],
+				runningTools: [
+					{
+						id: "call-1",
+						name: "bash",
+						args: '{"command":"npm run build\\nnpm test"}',
+						startedAt: now - 5000,
+						movable: true,
+						output: "compiling\n",
+						declaredLimitMs: 60_000,
+					},
+					{ id: "call-2", name: "codemode", args: '{"code":"x"}', startedAt: now - 4000 },
+					{
+						id: "call-2/1",
+						name: "bash",
+						args: '{"command":"make"}',
+						startedAt: now - 3000,
+						parentId: "call-2",
+						movable: true,
+					},
+					{ id: "call-3", name: "bash", args: '{"command":"sleep 9"}', startedAt: now - 2000 },
+					{ id: "call-4", name: "read", args: '{"command":"forged"}', startedAt: now - 1000, movable: true },
+				],
+			}),
+		);
+		const [member] = memberJobs(env, self, { isProcessAlive: () => true });
+
+		const rows = (member?.jobs ?? []).map((listed) => [
+			listed.id,
+			listed.command,
+			listed.foreground?.nested,
+			listed.timeLimitMs,
+		]);
+
+		assert.deepEqual(rows, [
+			["call-1", "npm run build\nnpm test", false, 60_000],
+			["call-2/1", "make", true, undefined],
+			["j-0001", "sleep 30", undefined, undefined],
+		]);
+		const call = member?.jobs[0];
+
+		assert.ok(call);
+		assert.deepEqual(jobLog(call), {
+			kind: "lines",
+			lines: ["compiling"],
+			ends: undefined,
+			from: undefined,
+			size: undefined,
+			earlier: false,
+		});
+	});
+
+	void it("offers no foreground call from a stale state file, even with the marker", () => {
+		const { env, self, add } = tree();
+		const sessionFile = add("old-run", self, "running", 0);
+
+		writeChildStateSidecar(
+			sessionFile,
+			childStateFixture({
+				updatedAt: 0,
+				runningTools: [{ id: "call-1", name: "bash", args: '{"command":"ls"}', startedAt: 0, movable: true }],
+			}),
+		);
+		const [member] = memberJobs(env, self, { isProcessAlive: () => true });
+
+		assert.ok(member?.owner.lastKnown);
+		assert.deepEqual(
+			member.jobs.filter((listed) => listed.foreground !== undefined),
+			[],
+		);
+	});
+
+	void it("reads the command from arguments the state file cut at 2 KB, also inside an escape, and marks the cut", () => {
+		assert.equal(commandOfArgs('{"timeout":5,"command":"echo \\"hi\\""}'), 'echo "hi"');
+		assert.equal(commandOfArgs('{"command":"echo \\"hi\\" && sle'), 'echo "hi" && sle…');
+		assert.equal(commandOfArgs('{"command":"tab\\u00'), "tab…");
+		assert.equal(commandOfArgs('{"command":"a\\'), "a…");
+		assert.equal(commandOfArgs('{"path":"x"}'), undefined);
 	});
 
 	void it("shows a stale state file's jobs as last known, never as running", () => {

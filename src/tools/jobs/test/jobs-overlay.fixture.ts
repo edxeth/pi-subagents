@@ -3,7 +3,9 @@ import { rendererTheme } from "../../../../test/support/theme.ts";
 import { stripAnsi } from "../../../../test/tools/overlay-harness.ts";
 import type { OperatorStop } from "../../../runtime/background-jobs.ts";
 import type { SendResult } from "../job-message-route.ts";
-import { type JobsData, JobsOverlay, type JobsSignals } from "../jobs-overlay.ts";
+import type { MoveResult } from "../foreground-move-route.ts";
+import type { JobsData, JobsSignals } from "../jobs-data.ts";
+import { JobsOverlay } from "../jobs-overlay.ts";
 import type { LogEvidence, LogSnapshot } from "../jobs-source.ts";
 import { type JobOwner, jobKey, type ListedJob, type MemberJobs } from "../jobs-tree.ts";
 
@@ -42,6 +44,7 @@ export function owner(
 		sessionFile: `/sessions/${name}.jsonl`,
 		via: { memberId: `m-${via}`, name: via, running: options.viaRunning ?? true },
 		lastKnown: options.lastKnown,
+		inbox: `/inboxes/${name}`,
 	} satisfies JobOwner;
 }
 
@@ -93,6 +96,13 @@ interface PendingSend {
 	resolve: (result: SendResult) => void;
 }
 
+interface PendingMove {
+	job: ListedJob;
+	note: string;
+	signal: AbortSignal;
+	resolve: (result: MoveResult) => void;
+}
+
 interface Timer {
 	at: number;
 	every: number | undefined;
@@ -114,6 +124,7 @@ export function harness(options: HarnessOptions = {}) {
 	const reads: string[] = [];
 	const stops: Array<{ id: string; reason: OperatorStop | undefined }> = [];
 	const sends: PendingSend[] = [];
+	const moves: PendingMove[] = [];
 	const subscribers: JobsSignals[] = [];
 	let unsubscribed = 0;
 	const timers = new Map<number, Timer>();
@@ -158,6 +169,10 @@ export function harness(options: HarnessOptions = {}) {
 		send: (listed, text, evidence, signal) =>
 			new Promise<SendResult>((resolve) => {
 				sends.push({ job: listed, text, evidence, signal, resolve });
+			}),
+		move: (listed, note, signal) =>
+			new Promise<MoveResult>((resolve) => {
+				moves.push({ job: listed, note, signal, resolve });
 			}),
 		subscribe: (signals) => {
 			subscribers.push(signals);
@@ -208,6 +223,7 @@ export function harness(options: HarnessOptions = {}) {
 		reads,
 		stops,
 		sends,
+		moves,
 		timers,
 		tui,
 		advance,

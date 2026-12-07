@@ -175,6 +175,7 @@ void describe("a background job stopped by the operator", () => {
 				log: () => ({ kind: "lines", lines: [], ends: [], from: 0, size: 0, earlier: false }),
 				stop: () => "stopping",
 				send: async () => ({ kind: "error", text: "unused" }),
+				move: async () => ({ kind: "error", text: "unused" }),
 				subscribe: (signals) => subscribeJobs(signals.jobs),
 				now: () => Date.now(),
 			},

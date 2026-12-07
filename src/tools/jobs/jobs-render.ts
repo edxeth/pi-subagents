@@ -90,7 +90,16 @@ function ownerHeading(group: JobGroup, width: number, theme: Theme) {
 	);
 }
 
+// WARNING: a foreground call is marked on its row, so it never reads as a job.
+const FOREGROUND_MARK = "fg ";
+
 function jobLabel(job: ListedJob, cells: number, theme: Theme) {
+	if (job.foreground !== undefined) {
+		const mark = cut(FOREGROUND_MARK, cells);
+
+		return `${theme.fg("warning", mark)}${theme.fg("dim", cut(commandHead(job.command), cells - visibleWidth(mark)))}`;
+	}
+
 	if (job.title === undefined) return theme.fg("dim", cut(commandHead(job.command), cells));
 	const title = cut(shownTitle(job.title), cells);
 
@@ -142,8 +151,14 @@ export function hintRows(hints: readonly KeyHint[], width: number, theme: Theme)
 	let rowWidth = 0;
 
 	for (const hint of hints) {
-		const plain = `${hint.key} ${hint.action}`;
-		const shown = `${theme.fg("accent", hint.key)} ${theme.fg("dim", hint.action)}`;
+		// WARNING: a hint without a key says why an action is not offered.
+		const plain = hint.key === "" ? hint.action : `${hint.key} ${hint.action}`;
+
+		const shown =
+			hint.key === ""
+				? theme.fg("dim", hint.action)
+				: `${theme.fg("accent", hint.key)} ${theme.fg("dim", hint.action)}`;
+
 		const gap = row === "" ? 0 : HINT_SEPARATOR.length;
 
 		if (row !== "" && 1 + rowWidth + gap + visibleWidth(plain) > width) {
@@ -282,6 +297,8 @@ function pausedState(fresh: NewOutput, theme: Theme) {
 }
 
 function ruleState(job: ListedJob, scroll: LogScroll, theme: Theme) {
+	if (job.foreground !== undefined) return theme.fg("warning", "foreground");
+
 	if (job.state === "running" && !isRunning(job)) return theme.fg("muted", "last known");
 
 	if (job.state === "running") {
@@ -339,6 +356,12 @@ function logRows(log: LogSnapshot, width: number, theme: Theme) {
 function metaLine(job: ListedJob, now: number) {
 	if (job.state === "running" && !isRunning(job) && job.owner.kind === "member") {
 		return [job.id, job.owner.lastKnown ?? ""].map(inlinePlain).join(" · ");
+	}
+
+	if (job.foreground !== undefined) {
+		const where = job.foreground.nested ? "foreground bash call in a script" : "foreground bash call";
+
+		return [where, jobStateLine(job, now)].map(inlinePlain).join(" · ");
 	}
 
 	const parts = [job.id, jobStateLine(job, now)];

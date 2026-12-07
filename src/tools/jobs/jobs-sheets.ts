@@ -1,14 +1,87 @@
-import { Editor, type EditorTheme, type TUI, visibleWidth } from "@earendil-works/pi-tui";
+import { Editor, type EditorTheme, type TUI, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { fitLine } from "../overlay/render-helpers.ts";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import type { JobRoute } from "./job-message-route.ts";
+import { type JobRoute, jobRoute } from "./job-message-route.ts";
 import { inlinePlain, multilinePlain } from "./jobs-plain-text.ts";
 import { cut, jobIcon, jobName } from "./jobs-render.ts";
-import type { ListedJob } from "./jobs-tree.ts";
+import { jobKey, type KeyHint, type ListedJob, moveRoute, type MoveRoute } from "./jobs-tree.ts";
+
+// WARNING: a sheet belongs to the job it opened on, never to the selection; its editor holds its own draft.
+export type Sheet =
+	| { kind: "stop"; serial: number; job: ListedJob; editor: Editor; wake: boolean }
+	| { kind: "message"; serial: number; job: ListedJob; editor: Editor; gone: boolean; sending: boolean }
+	| { kind: "move"; serial: number; job: ListedJob; editor: Editor; sending: boolean };
+
+// WARNING: follows the sheet's job into the fresh list; returns why the sheet closes, or undefined while it stays.
+export function refreshSheet(sheet: Sheet, jobs: readonly ListedJob[]) {
+	const now = jobs.find((job) => jobKey(job) === jobKey(sheet.job));
+
+	if (sheet.kind === "move") {
+		// WARNING: a call that ends while its move is on the way keeps the sheet: the receipt says what happened.
+		if (now !== undefined) sheet.job = now;
+		else if (!sheet.sending) return "already ended";
+	} else if (sheet.kind === "stop") {
+		if (now?.state !== "running") return "already ended";
+
+		if (now.stopping) return "already stopping";
+		sheet.job = now;
+	} else if (now === undefined) sheet.gone = true;
+	else {
+		sheet.job = now;
+		sheet.gone = false;
+	}
+
+	return undefined;
+}
+
+export function sheetHints(sheet: Sheet) {
+	const cancel = { key: "Esc", action: "cancel" };
+
+	if (sheet.kind === "stop") {
+		const toggle = sheet.job.plainStop ? [] : [{ key: "Tab", action: "toggle" }];
+
+		return [{ key: "Enter", action: "stop" }, ...toggle, cancel] satisfies KeyHint[];
+	}
+
+	if (sheet.kind === "move") {
+		return [
+			sheet.sending ? { key: "", action: "moving…" } : { key: "Enter", action: "move" },
+			cancel,
+		] satisfies KeyHint[];
+	}
+
+	return [...(sheet.gone ? [] : [{ key: "Enter", action: "send" }]), cancel] satisfies KeyHint[];
+}
 
 const STOP_PLACEHOLDER = "note for the agent";
 
 const MESSAGE_PLACEHOLDER = "what's wrong with this job?";
+
+const MOVE_PLACEHOLDER = "note for the agent (optional)";
+
+// WARNING: the user's decision after the review: a move in a subagent names the limit before Enter; the overlay cannot stop a subagent's job.
+function moveLimit(route: Exclude<MoveRoute, { kind: "none" }>) {
+	if (route.kind === "own") return "It keeps running as a job of this session, and k stops it there.";
+	const name = inlinePlain(route.name);
+
+	return `It keeps running as a job of ${name}, which gets its exit message. It cannot be stopped from here, and without exec_command ${name} cannot stop it either: it ends by itself, at its own timeout, or with ${name}.`;
+}
+
+function moveSheetLines(
+	job: ListedJob,
+	route: Exclude<MoveRoute, { kind: "none" }>,
+	editor: Editor,
+	width: number,
+	theme: Theme,
+) {
+	const head = ` ${theme.fg("warning", "Move to the background ")}`;
+	const title = `${head}${theme.bold(theme.fg("text", cut(jobName(job), width - visibleWidth(head) - 1)))}`;
+	const limit = wrapTextWithAnsi(moveLimit(route), Math.max(1, width - 2)).map((row) => ` ${theme.fg("dim", row)}`);
+
+	return ["", title, ...limit, ...editorRows(editor, MOVE_PLACEHOLDER, width, theme)].map((line) =>
+		fitLine(line, width),
+	);
+}
 
 export function sheetEditor(tui: TUI, theme: Theme) {
 	const editorTheme = {
@@ -55,7 +128,7 @@ function segmented(options: readonly string[], active: number, theme: Theme) {
 }
 
 // WARNING: a job from a build before the operator's stop (`plainStop`) is stopped as a plain stop: no note and no wake choice it cannot honor.
-export function stopSheetLines(job: ListedJob, editor: Editor, wake: boolean, width: number, theme: Theme) {
+function stopSheetLines(job: ListedJob, editor: Editor, wake: boolean, width: number, theme: Theme) {
 	const title = ` ${theme.fg("warning", "Stop ")}${theme.bold(theme.fg("text", cut(jobName(job), width - 8)))}`;
 
 	if (job.plainStop) return ["", title].map((line) => fitLine(line, width));
@@ -68,7 +141,19 @@ export function stopSheetLines(job: ListedJob, editor: Editor, wake: boolean, wi
 	].map((line) => fitLine(line, width));
 }
 
-export function messageSheetLines(
+export function sheetLines(sheet: Sheet, width: number, theme: Theme) {
+	if (sheet.kind === "stop") return stopSheetLines(sheet.job, sheet.editor, sheet.wake, width, theme);
+
+	if (sheet.kind === "message") {
+		return messageSheetLines(sheet.job, jobRoute(sheet.job), sheet.editor, sheet.gone, width, theme);
+	}
+
+	const route = moveRoute(sheet.job);
+
+	return route.kind === "none" ? [] : moveSheetLines(sheet.job, route, sheet.editor, width, theme);
+}
+
+function messageSheetLines(
 	job: ListedJob,
 	route: JobRoute,
 	editor: Editor,

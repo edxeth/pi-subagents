@@ -21,7 +21,17 @@ export type JobOwner =
 			sessionFile: string;
 			via: { memberId: string; name: string; running: boolean };
 			lastKnown: string | undefined;
+			// WARNING: the member's inbox, where its runtime writes the receipt of a background move.
+			inbox: string;
 	  };
+
+// WARNING: a foreground bash call that still runs, listed above its member's jobs: for this session from the registry, for a subagent from the movable marker of its state file.
+export interface ForegroundCall {
+	callId: string;
+	// WARNING: the run the call belongs to; undefined for a subagent's call, whose runs the state file does not count.
+	runId: number | undefined;
+	nested: boolean;
+}
 
 export interface ListedJob {
 	id: string;
@@ -40,6 +50,7 @@ export interface ListedJob {
 	plainStop: boolean;
 	stateTail: string | undefined;
 	owner: JobOwner;
+	foreground?: ForegroundCall;
 }
 
 export interface MemberJobs {
@@ -53,8 +64,14 @@ export interface JobGroup {
 	jobs: ListedJob[];
 }
 
-export function jobKey(job: Pick<ListedJob, "id" | "owner">) {
-	return job.owner.kind === "own" ? `own/${job.id}` : `${job.owner.memberId}/${job.id}`;
+export function jobKey(job: Pick<ListedJob, "id" | "owner" | "foreground">) {
+	const id = job.foreground === undefined ? job.id : `call/${job.id}`;
+
+	return job.owner.kind === "own" ? `own/${id}` : `${job.owner.memberId}/${id}`;
+}
+
+export function isForeground(job: ListedJob): job is ListedJob & { foreground: ForegroundCall } {
+	return job.foreground !== undefined;
 }
 
 // WARNING: a job from a stale state file is last known, never running: its member may have ended without recording it.
@@ -63,14 +80,18 @@ export function isRunning(job: ListedJob) {
 }
 
 function shownJobs(jobs: readonly ListedJob[]) {
-	const running = jobs.filter(isRunning).toSorted((a, b) => b.startedAt - a.startedAt);
+	const calls = jobs.filter(isForeground).toSorted((a, b) => a.startedAt - b.startedAt);
+
+	const running = jobs
+		.filter((job) => isRunning(job) && !isForeground(job))
+		.toSorted((a, b) => b.startedAt - a.startedAt);
 
 	const ended = jobs
-		.filter((job) => !isRunning(job))
+		.filter((job) => !isRunning(job) && !isForeground(job))
 		.toSorted((a, b) => (b.endedAt ?? b.startedAt) - (a.endedAt ?? a.startedAt))
 		.slice(0, ENDED_JOBS_SHOWN);
 
-	return [...running, ...ended];
+	return [...calls, ...running, ...ended];
 }
 
 export function jobGroups(own: readonly ListedJob[], members: readonly MemberJobs[]) {
@@ -91,7 +112,39 @@ export function jobsLayout(width: number) {
 }
 
 export function canStop(job: ListedJob) {
-	return job.owner.kind === "own" && job.state === "running" && !job.stopping;
+	return job.owner.kind === "own" && job.state === "running" && !job.stopping && !isForeground(job);
+}
+
+export type MoveRoute =
+	| { kind: "own" }
+	| { kind: "child"; to: string; name: string; inbox: string }
+	| { kind: "none"; reason: string };
+
+// WARNING: plan "Scope of the first version": only this session and a direct child take a move; a background letter is accepted only from the direct parent.
+export function moveRoute(job: ListedJob) {
+	const { owner } = job;
+
+	if (!isForeground(job))
+		return { kind: "none", reason: "only a foreground bash call can be moved" } satisfies MoveRoute;
+
+	if (owner.kind === "own") return { kind: "own" } satisfies MoveRoute;
+
+	if (owner.via.memberId !== owner.memberId) {
+		return { kind: "none", reason: "only its direct parent can move a command" } satisfies MoveRoute;
+	}
+
+	return { kind: "child", to: owner.memberId, name: owner.name, inbox: owner.inbox } satisfies MoveRoute;
+}
+
+function messageHint(job: ListedJob) {
+	return isForeground(job) || jobRoute(job).kind === "none" ? [] : [{ key: "m", action: "message" }];
+}
+
+function moveHint(job: ListedJob) {
+	if (!isForeground(job)) return [];
+	const route = moveRoute(job);
+
+	return route.kind === "none" ? [{ key: "", action: route.reason }] : [{ key: "b", action: "background" }];
 }
 
 export type JobsScreen = "list" | "split" | "job";
@@ -108,7 +161,7 @@ export function jobKeys(
 ) {
 	if (job === undefined) return [{ key: "Esc", action: "close" }] satisfies KeyHint[];
 	const stop = canStop(job) ? [{ key: "k", action: "stop" }] : [];
-	const message = jobRoute(job).kind === "none" ? [] : [{ key: "m", action: "message" }];
+	const message = [...messageHint(job), ...moveHint(job)];
 
 	if (screen === "job") {
 		return [

@@ -3,12 +3,15 @@ import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { findJob, stopJob, subscribeJobOutput, subscribeJobs } from "../../runtime/background-jobs.ts";
+import { subscribeForegroundCalls } from "../../runtime/foreground-bash-calls.ts";
 import { hideJobPanel } from "../../runtime/job-widget.ts";
-import { letterSender } from "../../runtime/letter-sender-bridge.ts";
+import { type CheckedLetter, letterSender } from "../../runtime/letter-sender-bridge.ts";
 import { parentMessageSink } from "../../runtime/parent-delivery.ts";
 import { shownTitle } from "../job-title.ts";
+import { moveForegroundRow } from "./foreground-move-route.ts";
 import { OPERATOR_MESSAGE_TYPE, sendJobMessage } from "./job-message-route.ts";
-import { type JobsData, JobsOverlay, type JobsScheduler } from "./jobs-overlay.ts";
+import type { JobsData, JobsScheduler } from "./jobs-data.ts";
+import { JobsOverlay } from "./jobs-overlay.ts";
 import { inlinePlain, multilinePlain } from "./jobs-plain-text.ts";
 import { jobLog, memberJobs, ownJobs } from "./jobs-source.ts";
 import { jobGroups } from "./jobs-tree.ts";
@@ -29,13 +32,23 @@ export function jobsData(pi: ExtensionAPI, ctx: ExtensionContext) {
 		},
 		send: (job, text, evidence, signal) =>
 			sendJobMessage(job, text, evidence, { ctx, sink, letters: letterSender(), now: Date.now(), signal }),
+		move: (job, note, signal) => {
+			const send = letterSender();
+
+			const letters =
+				send === undefined ? undefined : (letter: CheckedLetter, at?: AbortSignal) => send(ctx, letter, at);
+
+			return moveForegroundRow(job, note, { letters, signal });
+		},
 		subscribe: (signals) => {
 			const stopJobs = subscribeJobs(signals.jobs);
 			const stopOutput = subscribeJobOutput(signals.output);
+			const stopCalls = subscribeForegroundCalls(signals.jobs);
 
 			return () => {
 				stopJobs();
 				stopOutput();
+				stopCalls();
 			};
 		},
 		now: () => Date.now(),

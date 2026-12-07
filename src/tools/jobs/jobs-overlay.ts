@@ -1,9 +1,9 @@
-import { type Component, type Editor, Key, matchesKey, type TUI } from "@earendil-works/pi-tui";
-import type { Theme } from "@earendil-works/pi-coding-agent";
+import { type Component, Key, matchesKey } from "@earendil-works/pi-tui";
 import type { OperatorStop } from "../../runtime/background-jobs.ts";
 import { fitLine } from "../overlay/render-helpers.ts";
-import type { Highlight } from "../subagent-status-paint.ts";
+import type { MoveResult } from "./foreground-move-route.ts";
 import { jobRoute, type SendResult } from "./job-message-route.ts";
+import type { JobsData, JobsUi } from "./jobs-data.ts";
 import { inlinePlain, multilinePlain } from "./jobs-plain-text.ts";
 import {
 	commandIsLong,
@@ -17,10 +17,11 @@ import {
 	resultRows,
 	treeRows,
 } from "./jobs-render.ts";
-import { feedEditor, messageSheetLines, sheetEditor, stopSheetLines } from "./jobs-sheets.ts";
-import { type LogEvidence, logEvidence, type LogSnapshot, outputSince } from "./jobs-source.ts";
+import { feedEditor, refreshSheet, type Sheet, sheetEditor, sheetHints, sheetLines } from "./jobs-sheets.ts";
+import { logEvidence, type LogSnapshot, outputSince } from "./jobs-source.ts";
 import {
 	canStop,
+	isForeground,
 	isRunning,
 	jobGroups,
 	jobKey,
@@ -28,6 +29,7 @@ import {
 	jobsLayout,
 	type ListedJob,
 	type MemberJobs,
+	moveRoute,
 } from "./jobs-tree.ts";
 
 // WARNING: DESIGN.md "Message": a send's result line replaces the hints for this long.
@@ -46,39 +48,6 @@ const FRAME_ROWS = 5;
 const HOST_ROWS = 5;
 
 const LAST_LINES = 20;
-
-export interface JobsSignals {
-	jobs: () => void;
-	output: () => void;
-}
-
-export interface JobsData {
-	own(): ListedJob[];
-	members(): MemberJobs[];
-	log(job: ListedJob): LogSnapshot;
-	stop(job: ListedJob, reason: OperatorStop | undefined): "stopping" | "ended";
-	send(job: ListedJob, text: string, evidence: LogEvidence, signal: AbortSignal): Promise<SendResult>;
-	subscribe(signals: JobsSignals): () => void;
-	now(): number;
-}
-
-export interface JobsScheduler {
-	every(ms: number, run: () => void): () => void;
-	after(ms: number, run: () => void): () => void;
-}
-
-export interface JobsUi {
-	tui: TUI;
-	theme: Theme;
-	highlight: Highlight;
-	schedule: JobsScheduler;
-	done: () => void;
-}
-
-// WARNING: a sheet belongs to the job it opened on, never to the selection; its editor holds its own draft.
-type Sheet =
-	| { kind: "stop"; serial: number; job: ListedJob; editor: Editor; wake: boolean }
-	| { kind: "message"; serial: number; job: ListedJob; editor: Editor; gone: boolean; sending: boolean };
 
 // WARNING: a result belongs to the place it was shown in (the screen, the selected job and the open sheet); leaving that place retires it.
 interface ShownResult {
@@ -193,19 +162,9 @@ export class JobsOverlay implements Component {
 			this.select(jobs[this.selectedIndex]);
 		}
 
-		if (sheet !== undefined) {
-			const now = jobs.find((job) => jobKey(job) === jobKey(sheet.job));
+		const closed = sheet === undefined ? undefined : refreshSheet(sheet, jobs);
 
-			if (sheet.kind === "stop") {
-				if (now?.state !== "running") this.closeSheetWith("already ended");
-				else if (now.stopping) this.closeSheetWith("already stopping");
-				else sheet.job = now;
-			} else if (now === undefined) sheet.gone = true;
-			else {
-				sheet.job = now;
-				sheet.gone = false;
-			}
-		}
+		if (closed !== undefined) this.closeSheetWith(closed);
 	}
 
 	private closeSheetWith(text: string) {
@@ -329,8 +288,15 @@ export class JobsOverlay implements Component {
 	private openSheet(kind: Sheet["kind"]) {
 		const job = this.current();
 
-		if (!job || (kind === "stop" && !canStop(job))) return;
+		if (!job || (kind === "stop" && !canStop(job)) || (kind === "move") !== isForeground(job)) return;
 		const route = jobRoute(job);
+		const move = moveRoute(job);
+
+		if (kind === "move" && move.kind === "none") {
+			this.showResult({ kind: "error", text: `Not moved: ${move.reason}` });
+
+			return;
+		}
 
 		if (kind === "message" && route.kind === "none") {
 			if (isRunning(job)) this.showResult({ kind: "error", text: `Not sent: ${route.reason}` });
@@ -342,10 +308,50 @@ export class JobsOverlay implements Component {
 		const serial = ++this.sheets;
 
 		this.clearResult();
-		this.sheet =
-			kind === "stop"
-				? { kind, serial, job, editor, wake: true }
-				: { kind, serial, job, editor, gone: false, sending: false };
+
+		if (kind === "stop") this.sheet = { kind, serial, job, editor, wake: true };
+		else if (kind === "message") this.sheet = { kind, serial, job, editor, gone: false, sending: false };
+		else this.sheet = { kind, serial, job, editor, sending: false };
+	}
+
+	private submitMove(sheet: Sheet & { kind: "move" }) {
+		if (sheet.sending) return;
+		const note = multilinePlain(sheet.editor.getExpandedText()).trim();
+		const controller = new AbortController();
+
+		sheet.sending = true;
+		this.pending.add(controller);
+		void this.data.move(sheet.job, note, controller.signal).then(
+			(result) => this.moved(sheet, controller, result),
+			(error) =>
+				this.moved(sheet, controller, {
+					kind: "error",
+					text: `Not moved: ${error instanceof Error ? error.message : String(error)}`,
+				}),
+		);
+	}
+
+	// WARNING: a moved call of this session hands the selection to its job, which takes the row's place (README, /jobs overlay).
+	private moved(sheet: Sheet & { kind: "move" }, controller: AbortController, result: MoveResult) {
+		this.pending.delete(controller);
+
+		if (this.finished) return;
+		sheet.sending = false;
+
+		if (this.sheet !== sheet) return;
+		const listed = this.jobs().some((job) => jobKey(job) === jobKey(sheet.job));
+
+		if (result.kind !== "error" || !listed) this.sheet = undefined;
+
+		if (result.jobId !== undefined && sheet.job.owner.kind === "own") {
+			this.own = this.data.own();
+			this.selected = `own/${result.jobId}`;
+			this.scroll = freshScroll();
+		}
+
+		this.reconcile();
+		this.showResult(result);
+		this.repaint();
 	}
 
 	private submitStop(sheet: Sheet & { kind: "stop" }) {
@@ -425,6 +431,13 @@ export class JobsOverlay implements Component {
 			return;
 		}
 
+		if (sheet.kind === "move") {
+			if (matchesKey(data, Key.enter)) this.submitMove(sheet);
+			else if (!sheet.sending) feedEditor(sheet.editor, data);
+
+			return;
+		}
+
 		if (sheet.kind === "stop") {
 			if (matchesKey(data, Key.tab) && !sheet.job.plainStop) sheet.wake = !sheet.wake;
 			else if (matchesKey(data, Key.enter)) this.submitStop(sheet);
@@ -440,6 +453,7 @@ export class JobsOverlay implements Component {
 	private handleCommonKeys(data: string) {
 		if (matchesKey(data, "k")) this.openSheet("stop");
 		else if (matchesKey(data, "m")) this.openSheet("message");
+		else if (matchesKey(data, "b")) this.openSheet("move");
 	}
 
 	private handleListInput(data: string) {
@@ -493,16 +507,6 @@ export class JobsOverlay implements Component {
 		return { lines: tree.lines.slice(start, start + height), total: tree.lines.length };
 	}
 
-	private sheetLines(width: number) {
-		const sheet = this.sheet;
-
-		if (!sheet) return [];
-
-		return sheet.kind === "stop"
-			? stopSheetLines(sheet.job, sheet.editor, sheet.wake, width, this.ui.theme)
-			: messageSheetLines(sheet.job, jobRoute(sheet.job), sheet.editor, sheet.gone, width, this.ui.theme);
-	}
-
 	private footer(width: number, job: ListedJob | undefined) {
 		const { theme } = this.ui;
 
@@ -512,17 +516,7 @@ export class JobsOverlay implements Component {
 			return resultRows(this.result.text, tone, width, theme);
 		}
 
-		if (this.sheet?.kind === "stop") {
-			const toggle = this.sheet.job.plainStop ? [] : [{ key: "Tab", action: "toggle" }];
-
-			return hintRows([{ key: "Enter", action: "stop" }, ...toggle, { key: "Esc", action: "cancel" }], width, theme);
-		}
-
-		if (this.sheet?.kind === "message") {
-			const send = this.sheet.gone ? [] : [{ key: "Enter", action: "send" }];
-
-			return hintRows([...send, { key: "Esc", action: "cancel" }], width, theme);
-		}
+		if (this.sheet !== undefined) return hintRows(sheetHints(this.sheet), width, theme);
 
 		const screen = this.screen === "job" ? "job" : jobsLayout(width) === "split" ? "split" : "list";
 
@@ -586,7 +580,7 @@ export class JobsOverlay implements Component {
 		const footer = this.footer(width, job);
 		const cap = this.bodyCap(footer.length);
 		// WARNING: a short terminal drops a sheet's leading blank and title first: its editor, its Wake choice and the hints stay.
-		const sheet = this.sheetLines(width).slice(-cap);
+		const sheet = (this.sheet === undefined ? [] : sheetLines(this.sheet, width, this.ui.theme)).slice(-cap);
 		const room = cap - sheet.length;
 		const base = room > 0 ? this.body(width, room, job) : [];
 

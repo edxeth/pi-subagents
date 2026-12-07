@@ -7,7 +7,14 @@ import { childJobLogPlace } from "../../runtime/job-log-place.ts";
 import { loadObserverTree, observedMember } from "../../runtime/observable-descendants.ts";
 import { isPidAlive } from "../../runtime/pid-liveness.ts";
 import { type TreeMember, treePath } from "../../runtime/tree-view.ts";
-import { type ChildJob, readChildStateSidecar } from "../../session/child-state-sidecar.ts";
+import { listForegroundCalls } from "../../runtime/foreground-bash-calls.ts";
+import {
+	type ChildJob,
+	type ChildRunningTool,
+	type ChildStateSnapshot,
+	readChildStateSidecar,
+} from "../../session/child-state-sidecar.ts";
+import { isJsonObject, parseJson, readJsonString } from "../../session/session-json.ts";
 import type { JobOwner, ListedJob, MemberJobs } from "./jobs-tree.ts";
 
 // WARNING: the job view reads at most this much of a log's end; it says so when earlier lines exist.
@@ -72,8 +79,97 @@ function childListedJob(job: ChildJob, owner: Extract<JobOwner, { kind: "member"
 	} satisfies ListedJob;
 }
 
+function callRow(
+	call: { callId: string; command: string; startedAt: number },
+	owner: JobOwner,
+	more: { runId: number | undefined; nested: boolean; timeLimitMs: number | undefined; tail: string | undefined },
+) {
+	return {
+		id: call.callId,
+		title: undefined,
+		command: call.command,
+		state: "running",
+		startedAt: call.startedAt,
+		endedAt: undefined,
+		timeLimitMs: more.timeLimitMs,
+		exitCode: undefined,
+		signal: undefined,
+		error: undefined,
+		logPath: "",
+		stoppedByOperator: false,
+		stopping: false,
+		plainStop: true,
+		stateTail: more.tail,
+		owner,
+		foreground: { callId: call.callId, runId: more.runId, nested: more.nested },
+	} satisfies ListedJob;
+}
+
+function ownForegroundCalls() {
+	return listForegroundCalls().map((call) =>
+		callRow(
+			call,
+			{ kind: "own" },
+			{
+				runId: call.runId,
+				nested: call.parentId !== undefined,
+				timeLimitMs: undefined,
+				tail: undefined,
+			},
+		),
+	);
+}
+
 export function ownJobs() {
-	return listJobs().map(ownListedJob);
+	const listed: ListedJob[] = [...ownForegroundCalls(), ...listJobs().map(ownListedJob)];
+
+	return listed;
+}
+
+const COMMAND_FIELD = /"command"\s*:\s*"((?:[^"\\]|\\.)*)/;
+
+// WARNING: the state file keeps a call's arguments cut to 2 KB, which can end inside the command: what was kept is shown, never more.
+function jsonOrUndefined(text: string) {
+	try {
+		return parseJson(text);
+	} catch {
+		return undefined;
+	}
+}
+
+export function commandOfArgs(args: string) {
+	const parsed = jsonOrUndefined(args);
+
+	if (parsed !== undefined) return isJsonObject(parsed) ? readJsonString(parsed.command) : undefined;
+	const kept = COMMAND_FIELD.exec(args)?.[1];
+
+	if (kept === undefined) return undefined;
+
+	// WARNING: the cut can split an escape: one character less is tried until the kept part decodes.
+	for (let end = kept.length; end > 0; end--) {
+		const value = readJsonString(jsonOrUndefined(`"${kept.slice(0, end)}"`));
+
+		if (value !== undefined) return `${value}…`;
+	}
+
+	return "…";
+}
+
+function memberCalls(state: ChildStateSnapshot, owner: Extract<JobOwner, { kind: "member" }>) {
+	return state.runningTools.flatMap((tool: ChildRunningTool) => {
+		const command = tool.movable === true && tool.name === "bash" ? commandOfArgs(tool.args) : undefined;
+
+		if (command === undefined) return [];
+
+		return [
+			callRow({ callId: tool.id, command, startedAt: tool.startedAt }, owner, {
+				runId: undefined,
+				nested: tool.parentId !== undefined,
+				timeLimitMs: tool.declaredLimitMs,
+				tail: tool.output,
+			}),
+		];
+	});
 }
 
 function byCodePoint(a: string, b: string) {
@@ -126,12 +222,16 @@ export function memberJobs(env: NodeJS.ProcessEnv, sessionFile: string | undefin
 						sessionFile: observed.sessionFile,
 						via: branch,
 						lastKnown: health.kind === "stale" ? health.reason : undefined,
+						inbox: member.inbox,
 					} satisfies JobOwner;
+
+					// WARNING: a stale state file offers no foreground call: its member may have ended the call without recording it.
+					const calls = owner.lastKnown === undefined ? memberCalls(health.state, owner) : [];
 
 					out.push({
 						owner,
 						running: true,
-						jobs: (health.state.jobs ?? []).map((job) => childListedJob(job, owner)),
+						jobs: [...calls, ...(health.state.jobs ?? []).map((job) => childListedJob(job, owner))],
 					});
 				}
 			}
@@ -292,6 +392,15 @@ export function outputSince(before: LogSnapshot, after: LogSnapshot) {
 	return { lines, exact: after.size >= since && after.from <= since } satisfies NewOutput;
 }
 
+// WARNING: a foreground call has no log file: this session's output shows in the chat, a subagent's last 2 KB come from its state file.
+const OWN_CALL_OUTPUT = "its output shows in the chat";
+
 export function jobLog(job: ListedJob) {
+	if (job.foreground !== undefined) {
+		return job.owner.kind === "own"
+			? ({ kind: "unavailable", reason: OWN_CALL_OUTPUT } satisfies LogSnapshot)
+			: stateTailLines(job.stateTail);
+	}
+
 	return job.owner.kind === "own" ? ownLog(job) : childLog(job, job.owner.sessionFile);
 }
