@@ -166,7 +166,7 @@ The open run of a print-mode (`pi -p` or `--mode json`) parent while children it
 _Avoid_: Settle hold, keep-alive.
 
 **Moved job**:
-A background job made from a `bash` call that already ran in the foreground, when the session's direct parent (`subagent_message` kind `background`) or the operator (`/jobs`) asked for it: the command Pi's `bash` started goes on, the call returns, and the exit message comes later. It has no process id, no crash record, no leftover report and no log cap; its log is Pi's latest output snapshot; a normal end of its session, a kill through pi-subagents and the timeout wrap-up end it, while a crash or SIGKILL of the Pi process can leave the command running, with no crash record (ADR 0011).
+A background job made from a `bash` call that already ran in the foreground, when the session's direct parent (`subagent_message` kind `background`) or the operator (`/jobs`) asked for it: the command Pi's `bash` started goes on, the call returns, and the exit message comes later. It has no process id, no crash record, no leftover report and no log cap; its log is Pi's latest output snapshot; a graceful end of its session stops it, while any forced end of the Pi process (a SIGKILL, also the one pi-subagents itself sends when a subagent it stops or the timeout wrap-up replaces does not exit within its grace period, a crash, the OOM killer) can leave the command running, with no crash record (ADR 0011).
 _Avoid_: Yield (ADR 0008's rejected automatic move).
 
 **Background job**:
