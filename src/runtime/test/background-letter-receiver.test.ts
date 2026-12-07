@@ -256,7 +256,7 @@ void describe("a child's receiver acts on a background letter by its state (plan
 		const second = calls.find((call) => call.callId === "call-2");
 
 		assert.ok(second);
-		const sent = h.send({ body: "", origin: "operator", target: { callId: "call-2", runId: second.runId } });
+		const sent = h.send({ body: "", origin: "operator", target: { callId: "call-2", invocation: second.invocation } });
 		const moved = await h.moveReceipt(sent.id);
 
 		assert.equal(moved.callId, "call-2", JSON.stringify(moved));
@@ -284,15 +284,19 @@ void describe("a child's receiver acts on a background letter by its state (plan
 		assert.ok(first);
 		h.release("first");
 		await waitUntil(() => listForegroundCalls()[0]?.callId === "call-2", "the second call", WAIT_MS);
-		const stale = h.send({ body: "", target: { callId: "call-1", runId: first.runId } });
+		const stale = h.send({ body: "", target: { callId: "call-1", invocation: first.invocation } });
 
 		assert.deepEqual(await h.notMoved(stale.id), {
 			reason: "that bash call is no longer running",
 			delivery: "the letter has no text, so nothing was delivered",
 		});
-		const otherRun = h.send({ body: "", target: { callId: "call-2", runId: first.runId + 1 } });
+		const otherInvocation = h.send({ body: "", target: { callId: "call-2", invocation: first.invocation } });
 
-		assert.equal((await h.notMoved(otherRun.id)).reason, "that bash call is no longer running", "a run id must match");
+		assert.equal(
+			(await h.notMoved(otherInvocation.id)).reason,
+			"that bash call is no longer running",
+			"the invocation must match",
+		);
 		await h.passes(2);
 		assert.equal(listForegroundCalls()[0]?.callId, "call-2", "the running call stays in the foreground");
 		assert.deepEqual(listJobs(), []);
@@ -300,7 +304,7 @@ void describe("a child's receiver acts on a background letter by its state (plan
 		await prompting;
 	});
 
-	void it("moves the named call by its call id alone when the letter has no run id", async (t) => {
+	void it("drops a letter whose target names a call id with an empty invocation, and moves nothing (review F3)", async (t) => {
 		const h = await backgroundLetterChild(t, (_request, index) =>
 			index === 0 ? [bashCall("call-1", waitingCommand("go"))] : done(),
 		);
@@ -308,11 +312,13 @@ void describe("a child's receiver acts on a background letter by its state (plan
 		const prompting = h.session.prompt("Run it.");
 
 		await h.running();
-		const sent = h.send({ body: "", target: { callId: "call-1" } });
+		const sent = h.send({ body: "", target: { callId: "call-1", invocation: "" } });
 
-		assert.equal((await h.moveReceipt(sent.id)).callId, "call-1");
-		await prompting;
+		assert.equal((await h.receipt(sent.id)).verdict, "dropped");
+		await h.passes(2);
+		assert.deepEqual(listJobs(), [], "the call stays in the foreground");
 		h.release("go");
+		await prompting;
 	});
 
 	void it("names the operator for a letter its parent's runtime marked as the operator's, with the parent's trust envelope", async (t) => {

@@ -3,6 +3,7 @@ import type { AgentToolResult, BashToolDetails } from "@earendil-works/pi-coding
 import { listJobs, stopAllJobs } from "../../src/runtime/background-jobs.ts";
 import {
 	currentRunId,
+	listForegroundCalls,
 	moveForegroundCall,
 	resetForegroundBashForTest,
 	setBashUnavailable,
@@ -50,7 +51,13 @@ void describe("a session where the move code cannot load (README: moving a child
 		};
 
 		const call = runMovableCall(deps);
-		const outcome = await moveForegroundCall({ callId: "call-1", runId: currentRunId(), actor: { by: "operator" } });
+
+		const outcome = await moveForegroundCall({
+			callId: "call-1",
+			runId: currentRunId(),
+			invocation: listForegroundCalls().find((listed) => listed.callId === "call-1")?.invocation ?? "",
+			actor: { by: "operator" },
+		});
 
 		assert.deepEqual(outcome, {
 			moved: false,

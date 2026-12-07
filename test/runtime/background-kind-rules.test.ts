@@ -95,7 +95,7 @@ void describe("who may send kind background (plan section 3: the rules of interr
 	void it("writes the origin and the target a sender's runtime gives (the overlay's route), for the receiver to read back", () => {
 		const inbox = inboxPathForSession(join(createTestDir(), "child.jsonl"));
 		const id = createLetterId();
-		const target = { callId: "toolu_01", runId: 2 };
+		const target = { callId: "toolu_01", invocation: "0123456789abcdef0123456789abcdef" };
 
 		publishLetter(
 			{ label: "scout", inbox },

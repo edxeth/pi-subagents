@@ -39,7 +39,8 @@ void describe("the /jobs overlay's move of this session's running bash call (pla
 				const read = readChildStateSidecar(stateSession);
 
 				return (
-					read.kind === "ok" && read.state.runningTools.some((tool) => tool.id === "call-1" && tool.movable === true)
+					read.kind === "ok" &&
+					read.state.runningTools.some((tool) => tool.id === "call-1" && tool.movable === row.foreground?.invocation)
 				);
 			},
 			"the movable marker in the state file",

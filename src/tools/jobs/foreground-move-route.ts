@@ -8,7 +8,7 @@ import { takeMoveReceipt } from "../../session/inbox.ts";
 import { type JsonObject, readJsonString } from "../../session/session-json.ts";
 import { type SendResult, steerOperatorNote } from "./job-message-route.ts";
 import { inlinePlain } from "./jobs-plain-text.ts";
-import { isForeground, type ListedJob, moveRoute } from "./jobs-tree.ts";
+import { type ForegroundCall, isForeground, type ListedJob, moveRoute } from "./jobs-tree.ts";
 
 // WARNING: the same wait subagent_message gives a background move (src/runtime/background-ack.ts).
 const RECEIPT_WAIT_MS = 10_000;
@@ -85,17 +85,13 @@ async function awaitMoveReceipt(inbox: string, letterId: string, deps: MoveDeps)
 	}
 }
 
-async function moveOwn(
-	job: ListedJob & { foreground: { callId: string; runId: number | undefined } },
-	note: string,
-	deps: MoveDeps,
-) {
-	const { runId, callId } = job.foreground;
+async function moveOwn(job: ListedJob & { foreground: ForegroundCall }, note: string, deps: MoveDeps) {
+	const { runId, callId, invocation } = job.foreground;
 
 	if (runId === undefined) return notMoved("the call's run is not known");
 
 	if (note !== "" && deps.sink === undefined) return notMoved("this session cannot take the note");
-	const request: MoveRequest = { callId, runId, startedAt: job.startedAt, actor: { by: "operator" } };
+	const request: MoveRequest = { callId, runId, invocation, actor: { by: "operator" } };
 
 	if (note !== "") request.note = note;
 	const outcome = await (deps.move ?? moveForegroundCall)(request);
@@ -126,18 +122,20 @@ async function moveOwn(
 }
 
 // WARNING: review F1: the letter names the row's call (its target), so the child moves that call or nothing. The fresh read of the state file only saves a letter for a call already known to be gone.
-function staleRow(job: ListedJob, name: string, sessionFile: string, deps: MoveDeps) {
+function staleRow(job: ListedJob & { foreground: ForegroundCall }, name: string, sessionFile: string, deps: MoveDeps) {
 	const read = (deps.readState ?? readChildStateSidecar)(sessionFile);
 
 	if (read.kind !== "ok") return `${name}'s state file cannot be read`;
-	const movable = read.state.runningTools.filter((tool) => tool.movable === true);
-	const same = movable.some((tool) => tool.id === job.id && tool.startedAt === job.startedAt);
+
+	const same = read.state.runningTools.some(
+		(tool) => tool.id === job.foreground.callId && tool.movable === job.foreground.invocation,
+	);
 
 	return same ? undefined : "that bash call is no longer running";
 }
 
 async function moveInChild(
-	job: ListedJob,
+	job: ListedJob & { foreground: ForegroundCall },
 	route: { to: string; name: string; inbox: string },
 	note: string,
 	deps: MoveDeps,
@@ -156,7 +154,7 @@ async function moveInChild(
 		body: note,
 		kind: "background",
 		origin: "operator",
-		target: { callId: job.id, startedAt: job.startedAt },
+		target: { callId: job.foreground.callId, invocation: job.foreground.invocation },
 	};
 
 	let sent;

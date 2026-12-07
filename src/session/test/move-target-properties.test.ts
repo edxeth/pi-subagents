@@ -7,11 +7,9 @@ const LETTER_ID = "m-0000a1b2";
 
 const FROM = { inbox: "/p.inbox", name: "root", agent: "", cwd: "/" };
 
-const jsonKeptStart = fc.double({ noNaN: true, noDefaultInfinity: true }).filter((value) => !Object.is(value, -0));
-
 const target = fc.record(
-	{ callId: fc.string({ minLength: 1 }), runId: fc.maxSafeInteger(), startedAt: jsonKeptStart },
-	{ requiredKeys: ["callId"], noNullPrototype: true },
+	{ callId: fc.string({ minLength: 1 }), invocation: fc.string({ minLength: 1 }) },
+	{ noNullPrototype: true },
 );
 
 function letterWith(fields: Partial<Letter>) {
@@ -39,18 +37,17 @@ void describe("the runtime-only target and origin of a background letter, for an
 		);
 	});
 
-	void it("drops the whole letter for a target with a missing or wrong call id, run id or start", () => {
+	void it("drops the whole letter for a target with a missing or wrong call id or invocation, also one of the earlier form that named a run and a start (review F3)", () => {
+		const notText = fc.oneof(fc.constant(""), fc.integer(), fc.constant(null), fc.boolean(), fc.array(fc.string()));
+
 		const badTarget = fc.oneof(
-			fc.record({ callId: fc.oneof(fc.constant(""), fc.integer(), fc.constant(null), fc.boolean()) }),
-			fc.record({ runId: fc.integer() }),
-			fc.record({
-				callId: fc.constant("call-1"),
-				runId: fc.oneof(fc.string(), fc.double({ noInteger: true }), fc.constant(null)),
-			}),
-			fc.record({
-				callId: fc.constant("call-1"),
-				startedAt: fc.oneof(fc.string(), fc.constant(null), fc.boolean(), fc.array(fc.integer())),
-			}),
+			fc.record({ callId: notText, invocation: fc.string({ minLength: 1 }) }),
+			fc.record({ callId: fc.string({ minLength: 1 }), invocation: notText }),
+			fc.record({ invocation: fc.string({ minLength: 1 }) }),
+			fc.record(
+				{ callId: fc.string({ minLength: 1 }), runId: fc.maxSafeInteger(), startedAt: fc.integer() },
+				{ requiredKeys: ["callId"] },
+			),
 			fc.oneof(fc.string(), fc.integer(), fc.constant(null), fc.array(fc.string())),
 		);
 

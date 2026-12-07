@@ -29,6 +29,7 @@ async function moveNested(caught: boolean, t: Parameters<typeof movableBashSessi
 	const moved = await moveForegroundCall({
 		callId: call.callId,
 		runId: call.runId,
+		invocation: call.invocation,
 		actor: { by: "operator" },
 		note: undefined,
 	});
@@ -55,7 +56,13 @@ void describe("a bash call nested in a codemode script, moved to the background 
 
 		assert.ok(call);
 		await h.output(call.callId, "started");
-		const moved = await moveForegroundCall({ callId: call.callId, runId: call.runId, actor: { by: "operator" } });
+
+		const moved = await moveForegroundCall({
+			callId: call.callId,
+			runId: call.runId,
+			invocation: call.invocation,
+			actor: { by: "operator" },
+		});
 
 		assert.ok(moved.moved, JSON.stringify(moved));
 		await prompting;

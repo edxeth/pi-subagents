@@ -20,7 +20,13 @@ void describe("the exit renderer of a child without exec_command (ADR 0011)", ()
 		const [call] = await h.running();
 
 		assert.ok(call);
-		const moved = await moveForegroundCall({ callId: call.callId, runId: call.runId, actor: { by: "operator" } });
+
+		const moved = await moveForegroundCall({
+			callId: call.callId,
+			runId: call.runId,
+			invocation: call.invocation,
+			actor: { by: "operator" },
+		});
 
 		assert.ok(moved.moved);
 		await prompting;

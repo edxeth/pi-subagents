@@ -14,7 +14,7 @@ function childCall() {
 		command: "make all",
 		logPath: "",
 		plainStop: true,
-		foreground: { callId: "toolu_02", runId: undefined, nested: false },
+		foreground: { callId: "toolu_02", runId: undefined, nested: false, invocation: "0123456789abcdef0123456789abcdef" },
 	} satisfies ListedJob;
 }
 

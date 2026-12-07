@@ -5,6 +5,7 @@ import type { AgentToolResult, AgentToolUpdateCallback, BashToolDetails } from "
 import { type BackgroundJob, findJob, stopAllJobs } from "../../src/runtime/background-jobs.ts";
 import {
 	currentRunId,
+	listForegroundCalls,
 	moveForegroundCall,
 	resetForegroundBashForTest,
 	setBashUnavailable,
@@ -77,7 +78,12 @@ async function movedThenFailed(error: string, options: { timeout?: number; parti
 
 	const call = runMovableCall(deps);
 
-	const moved = await moveForegroundCall({ callId: "call-1", runId: currentRunId(), actor: { by: "operator" } });
+	const moved = await moveForegroundCall({
+		callId: "call-1",
+		runId: currentRunId(),
+		invocation: listForegroundCalls().find((listed) => listed.callId === "call-1")?.invocation ?? "",
+		actor: { by: "operator" },
+	});
 
 	assert.ok(moved.moved, JSON.stringify(moved));
 	await call;

@@ -1,6 +1,7 @@
 import type { SessionStartEvent, ToolExecutionStartEvent } from "@earendil-works/pi-coding-agent";
 import {
 	currentRunId,
+	listForegroundCalls,
 	type MoveCommitter,
 	registerForegroundCall,
 	resetForegroundBashForTest,
@@ -18,6 +19,8 @@ import { childStateFixture } from "../../../test/support/observation-sessions.ts
 const T0 = 1_800_000_000_000;
 
 const PAST_THE_WRITE_INTERVAL_MS = 1000;
+
+const NONCE = "0123456789abcdef0123456789abcdef";
 
 const COMMITTER: MoveCommitter = {
 	prepare: async () => {},
@@ -45,7 +48,7 @@ function recorded() {
 
 		assert.equal(read.kind, "ok", JSON.stringify(read));
 
-		return read.kind === "ok" ? read.state.runningTools.map((tool) => [tool.id, tool.movable === true]) : [];
+		return read.kind === "ok" ? read.state.runningTools.map((tool) => [tool.id, tool.movable ?? false]) : [];
 	};
 
 	return { recorder, sessionFile, movable };
@@ -72,10 +75,12 @@ void describe("the state file's movable marker (review item 7)", () => {
 		recorder.emit(toolStart("call-1", "bash", "npm test"), ctx);
 		recorder.emit(toolStart("call-2", "bash", "ls"), ctx);
 		const unregister = register("call-1", "npm test");
+		const [{ invocation } = { invocation: "" }] = listForegroundCalls();
 
+		assert.match(invocation, /^[0-9a-f]{32}$/);
 		t.mock.timers.tick(PAST_THE_WRITE_INTERVAL_MS);
 		assert.deepEqual(movable(), [
-			["call-1", true],
+			["call-1", invocation],
 			["call-2", false],
 		]);
 		unregister();
@@ -95,6 +100,8 @@ void describe("the state file's movable marker (review item 7)", () => {
 		recorder.emit(sessionStart(), ctx);
 		recorder.emit(toolStart("call-1", "bash", "npm test"), ctx);
 		register("call-1", "npm test");
+		const [{ invocation } = { invocation: "" }] = listForegroundCalls();
+
 		t.mock.timers.tick(PAST_THE_WRITE_INTERVAL_MS);
 		assert.deepEqual(movable(), [["call-1", false]], "the slot's default: the bash is not ours");
 		setBashUnavailable(undefined);
@@ -103,17 +110,18 @@ void describe("the state file's movable marker (review item 7)", () => {
 		assert.deepEqual(movable(), [["call-1", false]], "a refused move offers none");
 		setMoveRefusal(undefined);
 		t.mock.timers.tick(PAST_THE_WRITE_INTERVAL_MS);
-		assert.deepEqual(movable(), [["call-1", true]]);
+		assert.deepEqual(movable(), [["call-1", invocation]]);
 	});
 
-	void it("reads a file without the marker, or with any value but true, as offering no movable call", () => {
+	void it("reads a file without the marker, or with any value but an invocation nonce, as offering no movable call (review F3)", () => {
 		const sessionFile = join(createTestDir(), "child.jsonl");
 		const tool = { name: "bash", args: '{"command":"ls"}', startedAt: T0 };
 
 		const runningTools = [
 			{ id: "old", ...tool },
 			{ id: "odd", ...tool, movable: "yes" },
-			{ id: "new", ...tool, movable: true },
+			{ id: "flag", ...tool, movable: true },
+			{ id: "new", ...tool, movable: NONCE },
 		];
 
 		writeChildStateSidecar(sessionFile, childStateFixture());
@@ -126,7 +134,8 @@ void describe("the state file's movable marker (review item 7)", () => {
 		assert.deepEqual(read.kind === "ok" ? read.state.runningTools.map((entry) => [entry.id, entry.movable]) : [], [
 			["old", undefined],
 			["odd", undefined],
-			["new", true],
+			["flag", undefined],
+			["new", NONCE],
 		]);
 	});
 });

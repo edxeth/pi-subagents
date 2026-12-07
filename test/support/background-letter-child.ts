@@ -48,7 +48,7 @@ function stallTool(dir: () => string) {
 	return factory;
 }
 
-// WARNING: `recordState` installs the child's state recorder on the receiver's extension, as the child extension does: a move's target names the start that file records.
+// WARNING: `recordState` installs the child's state recorder on the receiver's extension, as the child extension does: a move's target names the invocation nonce that file records.
 export async function backgroundLetterChild(
 	t: TestContext,
 	script: ModelScript,

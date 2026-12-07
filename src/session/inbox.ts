@@ -34,9 +34,8 @@ export type LetterOrigin = "operator";
 // WARNING: written by the runtime of a sender (the operator's overlay) from the call it showed, never from a model's tool arguments; a receiver moves only that call or nothing.
 export interface MoveTarget {
 	callId: string;
-	runId?: number;
-	// WARNING: the call's start as the receiver's state file recorded it: a later call that reuses the id has another start, so the receiver refuses it (review F3).
-	startedAt?: number;
+	// WARNING: the invocation nonce of the receiver's state file: a later call that reuses the id has another nonce, so the receiver refuses it (review F3).
+	invocation: string;
 }
 
 export interface LetterSender {
@@ -260,19 +259,11 @@ function readSender(value: JsonObject[string]) {
 function readTarget(value: JsonObject[string]) {
 	if (!isJsonObject(value)) return undefined;
 	const callId = readJsonString(value.callId);
-	const runId = value.runId === undefined ? undefined : readJsonNumber(value.runId);
-	const startedAt = value.startedAt === undefined ? undefined : readJsonNumber(value.startedAt);
+	const invocation = readJsonString(value.invocation);
 
-	if (!callId || (value.runId !== undefined && (runId === undefined || !Number.isSafeInteger(runId)))) return undefined;
+	if (!callId || !invocation) return undefined;
 
-	if (value.startedAt !== undefined && (startedAt === undefined || !Number.isFinite(startedAt))) return undefined;
-	const target: MoveTarget = { callId };
-
-	if (runId !== undefined) target.runId = runId;
-
-	if (startedAt !== undefined) target.startedAt = startedAt;
-
-	return target;
+	return { callId, invocation } satisfies MoveTarget;
 }
 
 export function readClaimedLetter(claimed: ClaimedLetter) {

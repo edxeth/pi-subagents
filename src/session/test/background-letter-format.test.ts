@@ -53,8 +53,8 @@ void describe("the stored background letter (plan section 3, review F3)", () => 
 		assert.deepEqual(readBack(inbox), sent);
 	});
 
-	void it("round-trips the runtime-written target of a move, with and without its run id", () => {
-		for (const target of [{ callId: "toolu_01/2", runId: 3 }, { callId: "toolu_01" }]) {
+	void it("round-trips the runtime-written target of a move", () => {
+		for (const target of [{ callId: "toolu_01/2", invocation: "0123456789abcdef0123456789abcdef" }]) {
 			const inbox = newInbox();
 			const sent = background({ origin: "operator", target });
 
@@ -68,8 +68,10 @@ void describe("the stored background letter (plan section 3, review F3)", () => 
 			{},
 			{ callId: "" },
 			{ callId: 7 },
-			{ callId: "c", runId: "3" },
-			{ callId: "c", runId: 1.5 },
+			{ callId: "c" },
+			{ callId: "c", runId: 3, startedAt: 5 },
+			{ callId: "c", invocation: "" },
+			{ callId: "c", invocation: 7 },
 			"c",
 		]) {
 			const inbox = newInbox();

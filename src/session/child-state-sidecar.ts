@@ -12,6 +12,9 @@ import {
 	readJsonStringArray,
 } from "./session-json.ts";
 
+// WARNING: the form of foreground-bash-calls.ts's invocation nonce; any other marker reads as not movable.
+const MOVABLE_INVOCATION = /^[0-9a-f]{32}$/;
+
 export const PI_SUBAGENT_DISABLE_OBSERVATION = "PI_SUBAGENT_DISABLE_OBSERVATION";
 
 const CHILD_STATE_VERSION = 1;
@@ -42,8 +45,8 @@ export interface ChildRunningTool {
 	outputRevision?: number;
 	declaredLimitMs?: number;
 	argsHash?: string;
-	// WARNING: written only for a running bash call that pi-subagents' wrapper can move now; a file without it offers no move.
-	movable?: true;
+	// WARNING: the invocation nonce, written only for a running bash call that pi-subagents' wrapper can move now; a file without it offers no move, and a move names it (review F3).
+	movable?: string;
 }
 
 export interface ChildToolCallRecord {
@@ -239,7 +242,9 @@ function decodeRunningTool(value: JsonValue | undefined) {
 
 	if (argsHash !== undefined && argsHash !== "") tool.argsHash = argsHash;
 
-	if (readJsonBoolean(value.movable) === true) tool.movable = true;
+	const movable = readJsonString(value.movable);
+
+	if (movable !== undefined && MOVABLE_INVOCATION.test(movable)) tool.movable = movable;
 
 	return tool satisfies ChildRunningTool | undefined;
 }

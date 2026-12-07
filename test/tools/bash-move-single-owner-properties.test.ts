@@ -6,6 +6,7 @@ import { assert as checkProperty, asyncProperty, boolean, constantFrom, shuffled
 import { listJobs, stopAllJobs, subscribeJobs } from "../../src/runtime/background-jobs.ts";
 import {
 	currentRunId,
+	listForegroundCalls,
 	type MoveOutcome,
 	moveForegroundCall,
 	resetForegroundBashForTest,
@@ -126,7 +127,13 @@ void describe("the single owner of a bash call's command", () => {
 						if (step === "settle") command.settle();
 						else if (step === "abort") caller.abort();
 						else if (step === "load") loaded();
-						else move = moveForegroundCall({ callId: "call-1", runId: currentRunId(), actor: { by: "operator" } });
+						else
+							move = moveForegroundCall({
+								callId: "call-1",
+								runId: currentRunId(),
+								invocation: listForegroundCalls().find((listed) => listed.callId === "call-1")?.invocation ?? "",
+								actor: { by: "operator" },
+							});
 						// oxlint-disable-next-line no-await-in-loop -- each step must land before the next one starts.
 						await flush();
 					}

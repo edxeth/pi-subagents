@@ -13,6 +13,7 @@ import {
 	type MoveOutcome,
 	moveForegroundCall,
 	moveUnavailableReason,
+	registrationsSoFar,
 } from "./foreground-bash-calls.ts";
 
 const COMMAND_CHARS = 120;
@@ -40,35 +41,49 @@ const STALE_TARGET = "that bash call is no longer running";
 
 const LATER_CALL = "the bash call that runs now started after the letter was sent";
 
-// WARNING: the start this session's state file recorded for a call; the overlay's target names that start, never the wrapper's own.
-export type RecordedCallStart = (callId: string) => number | undefined;
-
-// WARNING: a letter that names the call its sender saw moves that call or nothing, never another one (review F1, F3): a later call that reuses the id has another recorded start.
-function planTargetedMove(runActive: boolean, target: MoveTarget, recordedStart: RecordedCallStart) {
+// WARNING: a letter that names the call its sender saw moves that call or nothing, never another one (review F1, F3): a later call that reuses the id has another invocation nonce.
+function planTargetedMove(runActive: boolean, target: MoveTarget) {
 	if (!runActive) return { reason: "it was not running a call" } satisfies Plan;
 	const unavailable = moveUnavailableReason();
 
 	if (unavailable !== undefined) return { reason: unavailable } satisfies Plan;
 
 	const call = listForegroundCalls().find(
-		(candidate) =>
-			candidate.callId === target.callId &&
-			(target.runId === undefined || candidate.runId === target.runId) &&
-			(target.startedAt === undefined || recordedStart(candidate.callId) === target.startedAt),
+		(candidate) => candidate.callId === target.callId && candidate.invocation === target.invocation,
 	);
 
 	return call ? ({ call } satisfies Plan) : ({ reason: STALE_TARGET } satisfies Plan);
 }
 
-// WARNING: a letter without a target moves only a call that already ran when it was sent: both times come from this machine's clock (review F3).
+// WARNING: per letter file, the registrations this process had made when the receiver first listed it; a call registered later cannot be the one the sender saw, whatever the clocks say (review F3).
+export function letterSightings() {
+	const seen = new Map<string, number>();
+
+	return {
+		see(names: readonly string[]) {
+			const listed = new Set(names);
+
+			for (const name of seen.keys()) if (!listed.has(name)) seen.delete(name);
+
+			for (const name of names) if (!seen.has(name)) seen.set(name, registrationsSoFar());
+		},
+		registrationsAt: (name: string) => seen.get(name),
+	};
+}
+
+function startedBefore(call: ForegroundBashCall, sentAt: number, registrationsAtSight: number | undefined) {
+	return registrationsAtSight !== undefined && call.registration <= registrationsAtSight && call.startedAt < sentAt;
+}
+
+// WARNING: a letter without a target moves only a call that ran when it was sent: started strictly before its send time (this machine's clock) and registered before the letter was first seen, so a clock stepped back cannot admit a call that started after the letter arrived (review F3).
 export function planBackgroundMove(
 	runActive: boolean,
 	busy: string,
 	letter: Pick<Letter, "target" | "sentAt">,
-	recordedStart: RecordedCallStart,
+	registrationsAtSight: number | undefined,
 	now = Date.now(),
 ) {
-	if (letter.target !== undefined) return planTargetedMove(runActive, letter.target, recordedStart);
+	if (letter.target !== undefined) return planTargetedMove(runActive, letter.target);
 	const calls = listForegroundCalls();
 	const [only] = calls;
 
@@ -76,7 +91,7 @@ export function planBackgroundMove(
 		return { reason: reasonNotToMove(runActive, busy, calls, now) } satisfies Plan;
 	}
 
-	const plan: Plan = only.startedAt > letter.sentAt ? { reason: LATER_CALL } : { call: only };
+	const plan: Plan = startedBefore(only, letter.sentAt, registrationsAtSight) ? { call: only } : { reason: LATER_CALL };
 
 	return plan;
 }
@@ -100,7 +115,7 @@ function receiptOf(outcome: MoveOutcome) {
 export function startBackgroundMove(inbox: string, letter: Letter, call: ForegroundBashCall, parent: string) {
 	const actor = letter.origin === "operator" ? { by: "operator" as const } : { by: "parent" as const, parent };
 
-	const request = { callId: call.callId, runId: call.runId, startedAt: call.startedAt, actor, note: letter.body };
+	const request = { callId: call.callId, runId: call.runId, invocation: call.invocation, actor, note: letter.body };
 
 	void moveForegroundCall(request)
 		.then((outcome) => writeMoveReceipt(inbox, letter.id, receiptOf(outcome)))

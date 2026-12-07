@@ -80,7 +80,7 @@ function childListedJob(job: ChildJob, owner: Extract<JobOwner, { kind: "member"
 }
 
 function callRow(
-	call: { callId: string; command: string; startedAt: number },
+	call: { callId: string; command: string; startedAt: number; invocation: string },
 	owner: JobOwner,
 	more: { runId: number | undefined; nested: boolean; timeLimitMs: number | undefined; tail: string | undefined },
 ) {
@@ -101,7 +101,7 @@ function callRow(
 		plainStop: true,
 		stateTail: more.tail,
 		owner,
-		foreground: { callId: call.callId, runId: more.runId, nested: more.nested },
+		foreground: { callId: call.callId, runId: more.runId, nested: more.nested, invocation: call.invocation },
 	} satisfies ListedJob;
 }
 
@@ -157,12 +157,13 @@ export function commandOfArgs(args: string) {
 
 function memberCalls(state: ChildStateSnapshot, owner: Extract<JobOwner, { kind: "member" }>) {
 	return state.runningTools.flatMap((tool: ChildRunningTool) => {
-		const command = tool.movable === true && tool.name === "bash" ? commandOfArgs(tool.args) : undefined;
+		const invocation = tool.movable;
+		const command = invocation !== undefined && tool.name === "bash" ? commandOfArgs(tool.args) : undefined;
 
-		if (command === undefined) return [];
+		if (command === undefined || invocation === undefined) return [];
 
 		return [
-			callRow({ callId: tool.id, command, startedAt: tool.startedAt }, owner, {
+			callRow({ callId: tool.id, command, startedAt: tool.startedAt, invocation }, owner, {
 				runId: undefined,
 				nested: tool.parentId !== undefined,
 				timeLimitMs: tool.declaredLimitMs,

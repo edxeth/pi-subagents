@@ -23,18 +23,20 @@ import { job, owner } from "./jobs-overlay.fixture.ts";
 
 const QUICK = { timeoutMs: 50, pollMs: 5 };
 
+const INVOCATION = "0123456789abcdef0123456789abcdef";
+
 function childCall(id: string, jobOwner: ListedJob["owner"]) {
 	return {
 		...job(id, "running", 0, jobOwner),
 		title: undefined,
-		foreground: { callId: id, runId: undefined, nested: false },
+		foreground: { callId: id, runId: undefined, nested: false, invocation: INVOCATION },
 	};
 }
 
 function bashTool(id: string, movable: boolean) {
 	const tool: ChildRunningTool = { id, name: "bash", args: '{"command":"npm test"}', startedAt: 0 };
 
-	if (movable) tool.movable = true;
+	if (movable) tool.movable = INVOCATION;
 
 	return tool;
 }
@@ -67,7 +69,7 @@ function childInbox() {
 void describe("a move from the /jobs overlay", () => {
 	afterEach(() => resetForegroundBashForTest());
 
-	void it("moves this session's call through the registry with the operator as actor, naming the call id and run the row showed", async () => {
+	void it("moves this session's call through the registry with the operator as actor, naming the call id, run and invocation the row showed", async () => {
 		resetForegroundBashForTest();
 		setBashUnavailable(undefined);
 		const requests: MoveRequest[] = [];
@@ -101,7 +103,13 @@ void describe("a move from the /jobs overlay", () => {
 		const result = await moveForegroundRow(row, "look at the lock", { letters: undefined, sink });
 
 		assert.deepEqual(requests, [
-			{ callId: "call-1", runId: currentRunId(), startedAt: 0, actor: { by: "operator" }, note: "look at the lock" },
+			{
+				callId: "call-1",
+				runId: currentRunId(),
+				invocation: row.foreground.invocation,
+				actor: { by: "operator" },
+				note: "look at the lock",
+			},
 		]);
 		assert.equal(steered.length, 1, "the note is steered once (review F6)");
 		assert.deepEqual(result, { kind: "sent", text: "Moved to the background: job j-1a2b", jobId: "j-1a2b" });
@@ -145,7 +153,7 @@ void describe("a move from the /jobs overlay", () => {
 				body: "the lock hangs",
 				kind: "background",
 				origin: "operator",
-				target: { callId: "call-1", startedAt: 0 },
+				target: { callId: "call-1", invocation: INVOCATION },
 			},
 		]);
 		assert.deepEqual(result, { kind: "sent", text: "Moved worker's call to the background: job j-77", jobId: "j-77" });
@@ -212,7 +220,13 @@ void describe("a move from the /jobs overlay", () => {
 		assert.equal(unmarked.text, "Not moved: that bash call is no longer running");
 		assert.equal(several.kind, "error", "the fixture's receipt names no move");
 		assert.deepEqual(sent, [
-			{ to: "m-worker", body: "", kind: "background", origin: "operator", target: { callId: "call-1", startedAt: 0 } },
+			{
+				to: "m-worker",
+				body: "",
+				kind: "background",
+				origin: "operator",
+				target: { callId: "call-1", invocation: INVOCATION },
+			},
 		]);
 	});
 

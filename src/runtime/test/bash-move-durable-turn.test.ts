@@ -32,7 +32,13 @@ void describe("a moved command in a pi -p session (ADR 0011)", () => {
 
 		assert.ok(call);
 		await h.output(call.callId, "started");
-		const moved = await moveForegroundCall({ callId: call.callId, runId: call.runId, actor: OPERATOR });
+
+		const moved = await moveForegroundCall({
+			callId: call.callId,
+			runId: call.runId,
+			invocation: call.invocation,
+			actor: OPERATOR,
+		});
 
 		assert.ok(moved.moved);
 		await prompting;
@@ -55,7 +61,13 @@ void describe("a moved command in a pi -p session (ADR 0011)", () => {
 		const [call] = await h.running();
 
 		assert.ok(call);
-		const moved = await moveForegroundCall({ callId: call.callId, runId: call.runId, actor: OPERATOR });
+
+		const moved = await moveForegroundCall({
+			callId: call.callId,
+			runId: call.runId,
+			invocation: call.invocation,
+			actor: OPERATOR,
+		});
 
 		assert.deepEqual(moved, {
 			moved: false,

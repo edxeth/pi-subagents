@@ -22,6 +22,7 @@ void describe("a top-level bash call moved to the background (ADR 0011)", () => 
 		const moved = await moveForegroundCall({
 			callId: call.callId,
 			runId: call.runId,
+			invocation: call.invocation,
 			actor: { by: "parent", parent: "root" },
 			note: "this build hangs on the lock file, look at the log",
 		});

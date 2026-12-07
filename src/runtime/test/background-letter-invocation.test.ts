@@ -15,9 +15,9 @@ const sameIdTwice: ModelScript = (_request, index) =>
 			? [bashCall("call-1", waitingCommand("second"))]
 			: done();
 
-async function laterCall(first: { startedAt: number }) {
+async function laterCall(first: { invocation: string }) {
 	await waitUntil(
-		() => listForegroundCalls().some((call) => call.callId === "call-1" && call.startedAt !== first.startedAt),
+		() => listForegroundCalls().some((call) => call.callId === "call-1" && call.invocation !== first.invocation),
 		"the later call with the same id",
 		WAIT_MS,
 	);
@@ -51,41 +51,46 @@ void describe("a background letter moves the invocation its sender saw, never a 
 		await waitUntil(() => listJobs().every((job) => job.state !== "running"), "the moved job's end", WAIT_MS);
 	});
 
-	void it("moves nothing for a target whose recorded start belongs to the earlier call with that id", async (t) => {
+	void it("moves nothing for a target whose recorded invocation belongs to the earlier call with that id", async (t) => {
 		const h = await backgroundLetterChild(t, sameIdTwice, { recordState: true });
 		const prompting = h.session.prompt("Run them.");
 		const [first] = await h.running();
 
 		assert.ok(first);
-		let recorded: number | undefined;
+		let recorded: string | undefined;
 
-		const recordedStart = () => {
+		const recordedInvocation = () => {
 			const read = readChildStateSidecar(h.sessionFile);
 			const tool = read.kind === "ok" ? read.state.runningTools.find((entry) => entry.id === "call-1") : undefined;
 
-			return tool?.movable === true ? tool.startedAt : undefined;
+			return tool?.movable;
 		};
 
-		await waitUntil(() => (recorded = recordedStart()) !== undefined, "the overlay's row in the state file", WAIT_MS);
+		await waitUntil(
+			() => (recorded = recordedInvocation()) !== undefined,
+			"the overlay's row in the state file",
+			WAIT_MS,
+		);
 		assert.ok(recorded !== undefined);
 		h.release("first");
 		await laterCall(first);
-		const stale = h.send({ body: "", origin: "operator", target: { callId: "call-1", startedAt: recorded } });
+		const stale = h.send({ body: "", origin: "operator", target: { callId: "call-1", invocation: recorded } });
 
 		assert.equal((await h.notMoved(stale.id)).reason, "that bash call is no longer running");
 		await h.passes(2);
 		assert.deepEqual(listJobs(), [], "the later call stays in the foreground");
 
-		let later: number | undefined;
+		let later: string | undefined;
 
 		await waitUntil(
-			() => (later = recordedStart()) !== undefined && later !== recorded,
+			() => (later = recordedInvocation()) !== undefined && later !== recorded,
 			"the later call's row",
 			WAIT_MS,
 		);
-		const current = h.send({ body: "", origin: "operator", target: { callId: "call-1", startedAt: later } });
+		assert.ok(later !== undefined);
+		const current = h.send({ body: "", origin: "operator", target: { callId: "call-1", invocation: later } });
 
-		assert.equal((await h.moveReceipt(current.id)).moved, true, "the target with the later call's start moves it");
+		assert.equal((await h.moveReceipt(current.id)).moved, true, "the target with the later call's invocation moves it");
 		h.release("second");
 		await prompting;
 		await waitUntil(() => listJobs().every((job) => job.state !== "running"), "the moved job's end", WAIT_MS);

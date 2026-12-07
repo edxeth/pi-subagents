@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { type LogEnd, readLogEnd } from "../runtime/background-job-log.ts";
 import { type BackgroundJob, listJobs, subscribeJobOutput, subscribeJobs } from "../runtime/background-jobs.ts";
-import { movableCallIds, subscribeForegroundCalls } from "../runtime/foreground-bash-calls.ts";
+import { movableInvocations, subscribeForegroundCalls } from "../runtime/foreground-bash-calls.ts";
 import { EXEC_COMMAND_TOOL_NAME, PI_SUBAGENTS_TOOL_NAMES } from "../tools/tool-names.ts";
 import { createCallStreakCounter } from "./child-call-streak.ts";
 import { declaredCallLimitMs } from "./declared-call-limit.ts";
@@ -161,13 +161,6 @@ export function recordChildInterrupt(pi: ExtensionAPI, interrupt: ChildInterrupt
 
 const stateFlushers = new WeakMap<ExtensionAPI, () => void>();
 
-const callStarts = new WeakMap<ExtensionAPI, (callId: string) => number | undefined>();
-
-// WARNING: the start this file records for a running call, which the parent's overlay saw and names in a move's target (review F3); undefined without a recorder or for a call that is not running.
-export function recordedCallStart(pi: ExtensionAPI, callId: string) {
-	return callStarts.get(pi)?.(callId);
-}
-
 export function flushChildState(pi: ExtensionAPI) {
 	try {
 		stateFlushers.get(pi)?.();
@@ -266,10 +259,12 @@ export function installChildStateRecorder(
 		pendingWrite = undefined;
 		lastWriteAt = Date.now();
 		snapshot.updatedAt = lastWriteAt;
-		const movable = movableCallIds();
+		const movable = movableInvocations();
 
 		for (const tool of running.values()) {
-			if (movable.has(tool.id)) tool.movable = true;
+			const invocation = movable.get(tool.id);
+
+			if (invocation !== undefined) tool.movable = invocation;
 			else delete tool.movable;
 		}
 
@@ -321,7 +316,6 @@ export function installChildStateRecorder(
 	};
 
 	stateFlushers.set(pi, writeNow);
-	callStarts.set(pi, (callId) => running.get(callId)?.startedAt);
 	let closed = false;
 
 	interruptRecorders.set(pi, (interrupt) => {

@@ -20,7 +20,13 @@ void describe("a move that cannot commit leaves the call in the foreground (ADR 
 		assert.ok(call);
 		h.release("go");
 		await prompting;
-		const moved = await moveForegroundCall({ callId: call.callId, runId: call.runId, actor: PARENT });
+
+		const moved = await moveForegroundCall({
+			callId: call.callId,
+			runId: call.runId,
+			invocation: call.invocation,
+			actor: PARENT,
+		});
 
 		assert.deepEqual(moved, { moved: false, reason: "that bash call is no longer running" });
 		const result = h.results().find((seen) => seen.id === "call-1");
@@ -45,7 +51,13 @@ void describe("a move that cannot commit leaves the call in the foreground (ADR 
 		assert.ok(first);
 		h.release("first");
 		await waitUntil(() => listForegroundCalls()[0]?.callId === "call-2", "the second call", WAIT_MS);
-		const stale = await moveForegroundCall({ callId: first.callId, runId: first.runId, actor: PARENT });
+
+		const stale = await moveForegroundCall({
+			callId: first.callId,
+			runId: first.runId,
+			invocation: first.invocation,
+			actor: PARENT,
+		});
 
 		assert.deepEqual(stale, { moved: false, reason: "that bash call is no longer running" });
 		assert.equal(listForegroundCalls()[0]?.callId, "call-2", "the new call still runs in the foreground");
@@ -66,7 +78,13 @@ void describe("a move that cannot commit leaves the call in the foreground (ADR 
 		assert.ok(call);
 		closeJobAdmission();
 		t.after(reopenJobAdmission);
-		const moved = await moveForegroundCall({ callId: call.callId, runId: call.runId, actor: PARENT });
+
+		const moved = await moveForegroundCall({
+			callId: call.callId,
+			runId: call.runId,
+			invocation: call.invocation,
+			actor: PARENT,
+		});
 
 		assert.equal(moved.moved, false);
 		assert.match(

@@ -118,7 +118,7 @@ void describe("the jobs the overlay lists", () => {
 						name: "bash",
 						args: '{"command":"npm run build\\nnpm test"}',
 						startedAt: now - 5000,
-						movable: true,
+						movable: "0123456789abcdef0123456789abcdef",
 						output: "compiling\n",
 						declaredLimitMs: 60_000,
 					},
@@ -129,10 +129,16 @@ void describe("the jobs the overlay lists", () => {
 						args: '{"command":"make"}',
 						startedAt: now - 3000,
 						parentId: "call-2",
-						movable: true,
+						movable: "0123456789abcdef0123456789abcdef",
 					},
 					{ id: "call-3", name: "bash", args: '{"command":"sleep 9"}', startedAt: now - 2000 },
-					{ id: "call-4", name: "read", args: '{"command":"forged"}', startedAt: now - 1000, movable: true },
+					{
+						id: "call-4",
+						name: "read",
+						args: '{"command":"forged"}',
+						startedAt: now - 1000,
+						movable: "0123456789abcdef0123456789abcdef",
+					},
 				],
 			}),
 		);
@@ -171,7 +177,15 @@ void describe("the jobs the overlay lists", () => {
 			sessionFile,
 			childStateFixture({
 				updatedAt: 0,
-				runningTools: [{ id: "call-1", name: "bash", args: '{"command":"ls"}', startedAt: 0, movable: true }],
+				runningTools: [
+					{
+						id: "call-1",
+						name: "bash",
+						args: '{"command":"ls"}',
+						startedAt: 0,
+						movable: "0123456789abcdef0123456789abcdef",
+					},
+				],
 			}),
 		);
 		const [member] = memberJobs(env, self, { isProcessAlive: () => true });

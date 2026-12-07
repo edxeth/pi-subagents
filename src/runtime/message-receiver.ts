@@ -55,9 +55,9 @@ import {
 	settledByInterrupt,
 	trackRunningCalls,
 } from "./run-interrupt.ts";
-import { recordChildInterrupt, recordedCallStart } from "../session/child-state-recorder.ts";
+import { recordChildInterrupt } from "../session/child-state-recorder.ts";
 import { type InboxWatch, watchInboxFolder } from "./inbox-watch.ts";
-import { dropSilentLetter, planBackgroundMove, startBackgroundMove } from "./background-letter.ts";
+import { dropSilentLetter, letterSightings, planBackgroundMove, startBackgroundMove } from "./background-letter.ts";
 
 const INBOX_POLL_INTERVAL_MS = 1000;
 
@@ -132,6 +132,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 	const runningCalls = trackRunningCalls(pi);
 	let resuming: PendingInterrupt | undefined;
 	const pendingLetters = pendingLetterReader();
+	const sightings = letterSightings();
 	let ctx: ExtensionContext | undefined;
 	let place: ReceiverPlace | undefined;
 	let watching: InboxWatch | undefined;
@@ -227,8 +228,11 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 		const background =
 			asked === "background"
-				? planBackgroundMove(runActive, receiptState.busyState(openTools.values()), letter, (callId) =>
-						recordedCallStart(pi, callId),
+				? planBackgroundMove(
+						runActive,
+						receiptState.busyState(openTools.values()),
+						letter,
+						sightings.registrationsAt(name),
 					)
 				: undefined;
 
@@ -306,6 +310,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		const pending = listPendingLetters(here.inbox);
 
 		pendingLetters.keep(here.inbox, pending);
+		sightings.see(pending);
 
 		if (pending.length === 0) return drafts;
 		const activity = phase === "cutoff" ? "cutoff" : delivery.activity(current);

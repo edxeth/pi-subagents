@@ -25,7 +25,13 @@ void describe("a child's job lifecycle across /reload", () => {
 
 		assert.ok(call);
 		await h.output(call.callId, "started");
-		const moved = await moveForegroundCall({ callId: call.callId, runId: call.runId, actor: { by: "operator" } });
+
+		const moved = await moveForegroundCall({
+			callId: call.callId,
+			runId: call.runId,
+			invocation: call.invocation,
+			actor: { by: "operator" },
+		});
 
 		assert.ok(moved.moved, JSON.stringify(moved));
 		await prompting;

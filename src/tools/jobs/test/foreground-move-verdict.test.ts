@@ -22,7 +22,7 @@ function childRow() {
 	return {
 		...job("call-1", "running", 0, { ...owner("worker", 1), inbox }),
 		title: undefined,
-		foreground: { callId: "call-1", runId: undefined, nested: false },
+		foreground: { callId: "call-1", runId: undefined, nested: false, invocation: "0123456789abcdef0123456789abcdef" },
 	} satisfies ListedJob;
 }
 
@@ -37,7 +37,15 @@ const READ_STATE = () =>
 		kind: "ok",
 		raw: "",
 		state: childStateFixture({
-			runningTools: [{ id: "call-1", name: "bash", args: '{"command":"make"}', startedAt: 0, movable: true }],
+			runningTools: [
+				{
+					id: "call-1",
+					name: "bash",
+					args: '{"command":"make"}',
+					startedAt: 0,
+					movable: "0123456789abcdef0123456789abcdef",
+				},
+			],
 		}),
 	}) satisfies ChildStateRead;
 

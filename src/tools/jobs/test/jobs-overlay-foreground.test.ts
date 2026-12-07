@@ -28,7 +28,12 @@ function call(id: string, command: string, startedAt: number, callOwner: JobOwne
 		command,
 		logPath: "",
 		plainStop: true,
-		foreground: { callId: id, runId: callOwner.kind === "own" ? 3 : undefined, nested },
+		foreground: {
+			callId: id,
+			runId: callOwner.kind === "own" ? 3 : undefined,
+			nested,
+			invocation: `${id}-0123456789abcdef0123456789abcdef`,
+		},
 	} satisfies ListedJob;
 }
 

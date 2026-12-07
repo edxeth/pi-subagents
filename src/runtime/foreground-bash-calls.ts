@@ -1,10 +1,12 @@
+import { randomBytes } from "node:crypto";
+
 export type MoveActor = { by: "parent"; parent: string } | { by: "operator" };
 
 export interface MoveRequest {
 	callId: string;
 	runId: number;
-	// WARNING: the call's start the mover saw: a call that reuses the id in the same run is another invocation (review F3).
-	startedAt?: number;
+	// WARNING: the random nonce of the invocation the mover saw: a call that reuses the id is another invocation, with another nonce (review F3).
+	invocation: string;
 	actor: MoveActor;
 	note?: string;
 }
@@ -29,7 +31,14 @@ export interface ForegroundBashCall {
 	command: string;
 	startedAt: number;
 	parentId: string | undefined;
+	invocation: string;
+	// WARNING: the registration order of this process, never a clock: a call registered after a letter was first seen is not one its sender saw (review F3).
+	registration: number;
 }
+
+export type ForegroundCallFacts = Omit<ForegroundBashCall, "invocation" | "registration">;
+
+const INVOCATION_BYTES = 16;
 
 export interface MoveCommitter {
 	prepare(): Promise<void>;
@@ -47,17 +56,19 @@ interface ForegroundBashSlot {
 	refusal: string | undefined;
 	closed: boolean;
 	listeners: Set<() => void>;
+	registrations: number;
 }
 
 declare global {
-	var piSubagentsForegroundBashV1: ForegroundBashSlot | undefined;
+	var piSubagentsForegroundBashV2: ForegroundBashSlot | undefined;
 }
 
 const NOT_OWNED = "pi-subagents does not run this session's bash";
 
 function slot() {
-	return (globalThis.piSubagentsForegroundBashV1 ??= {
+	return (globalThis.piSubagentsForegroundBashV2 ??= {
 		calls: new Map(),
+		registrations: 0,
 		runId: 0,
 		unavailable: NOT_OWNED,
 		refusal: undefined,
@@ -111,9 +122,17 @@ export function moveUnavailableReason() {
 	return current.unavailable ?? current.refusal;
 }
 
-export function registerForegroundCall(call: ForegroundBashCall, committer: MoveCommitter) {
+export function registerForegroundCall(call: ForegroundCallFacts, committer: MoveCommitter) {
 	const current = slot();
-	const entry: Entry = { ...call, committer };
+
+	current.registrations += 1;
+
+	const entry: Entry = {
+		...call,
+		invocation: randomBytes(INVOCATION_BYTES).toString("hex"),
+		registration: current.registrations,
+		committer,
+	};
 
 	current.calls.set(call.callId, entry);
 	notify();
@@ -125,8 +144,13 @@ export function registerForegroundCall(call: ForegroundBashCall, committer: Move
 	};
 }
 
-function shown({ callId, runId, command, startedAt, parentId }: ForegroundBashCall) {
-	return { callId, runId, command, startedAt, parentId } satisfies ForegroundBashCall;
+function shown({ callId, runId, command, startedAt, parentId, invocation, registration }: ForegroundBashCall) {
+	return { callId, runId, command, startedAt, parentId, invocation, registration } satisfies ForegroundBashCall;
+}
+
+// WARNING: the registrations so far; a receiver keeps this count from the moment it first saw a letter.
+export function registrationsSoFar() {
+	return slot().registrations;
 }
 
 export function listForegroundCalls() {
@@ -149,26 +173,35 @@ export function subscribeForegroundCalls(listener: () => void) {
 	};
 }
 
-// WARNING: the state file's movable marker (review item 7): only calls a move can reach now, so none while moves are unavailable or refused.
-export function movableCallIds() {
-	if (moveUnavailableReason() !== undefined) return new Set<string>();
+// WARNING: the state file's movable marker (review item 7), the invocation nonce per call id: only calls a move can reach now, so none while moves are unavailable or refused.
+export function movableInvocations() {
+	if (moveUnavailableReason() !== undefined) return new Map<string, string>();
 
-	return new Set(listForegroundCalls().map((call) => call.callId));
+	return new Map(listForegroundCalls().map((call) => [call.callId, call.invocation]));
 }
 
 type Target = { entry: Entry; reason?: undefined } | { entry?: undefined; reason: string };
+
+const NO_LONGER_RUNNING = "that bash call is no longer running";
 
 function targetOf(request: MoveRequest) {
 	const current = slot();
 	const entry = current.calls.get(request.callId);
 
-	const sameStart = request.startedAt === undefined || entry?.startedAt === request.startedAt;
-
-	if (!entry || entry.runId !== request.runId || current.runId !== request.runId || !sameStart) {
-		return { reason: "that bash call is no longer running" } satisfies Target;
+	if (!entry || entry.runId !== request.runId || current.runId !== request.runId) {
+		return { reason: NO_LONGER_RUNNING } satisfies Target;
 	}
 
-	return { entry } satisfies Target;
+	return entry.invocation === request.invocation
+		? ({ entry } satisfies Target)
+		: ({ reason: NO_LONGER_RUNNING } satisfies Target);
+}
+
+// WARNING: the entry found before the await must still be the registered one: a call that reused the id meanwhile is another entry (review F3).
+function stillRegistered(entry: Entry) {
+	const current = slot();
+
+	return current.calls.get(entry.callId) === entry && current.runId === entry.runId;
 }
 
 // WARNING: the commit is synchronous and checks the call again after the only await, the load of the adoption code.
@@ -192,13 +225,12 @@ export async function moveForegroundCall(request: MoveRequest) {
 	const unavailable = moveUnavailableReason();
 
 	if (unavailable !== undefined) return { moved: false, reason: unavailable } satisfies MoveOutcome;
-	const found: Target = targetOf(request);
 
-	if (found.entry === undefined) return { moved: false, reason: found.reason } satisfies MoveOutcome;
+	if (!stillRegistered(target.entry)) return { moved: false, reason: NO_LONGER_RUNNING } satisfies MoveOutcome;
 
-	return found.entry.committer.commit(request);
+	return target.entry.committer.commit(request);
 }
 
 export function resetForegroundBashForTest() {
-	globalThis.piSubagentsForegroundBashV1 = undefined;
+	globalThis.piSubagentsForegroundBashV2 = undefined;
 }

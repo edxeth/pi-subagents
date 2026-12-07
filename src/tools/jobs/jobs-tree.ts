@@ -31,6 +31,8 @@ export interface ForegroundCall {
 	// WARNING: the run the call belongs to; undefined for a subagent's call, whose runs the state file does not count.
 	runId: number | undefined;
 	nested: boolean;
+	// WARNING: the invocation nonce of the call this row shows; a move names it, so a later call that reuses the id moves nothing (review F3).
+	invocation: string;
 }
 
 export interface ListedJob {
@@ -64,9 +66,9 @@ export interface JobGroup {
 	jobs: ListedJob[];
 }
 
-// WARNING: a foreground call's key holds its start: a later call that reuses the id is another row, and a sheet never follows it (review F3).
-export function jobKey(job: Pick<ListedJob, "id" | "owner" | "foreground" | "startedAt">) {
-	const id = job.foreground === undefined ? job.id : `call/${job.id}@${job.startedAt}`;
+// WARNING: a foreground call's key holds its invocation nonce: a later call that reuses the id is another row, and a sheet never follows it (review F3).
+export function jobKey(job: Pick<ListedJob, "id" | "owner" | "foreground">) {
+	const id = job.foreground === undefined ? job.id : `call/${job.id}@${job.foreground.invocation}`;
 
 	return job.owner.kind === "own" ? `own/${id}` : `${job.owner.memberId}/${id}`;
 }
