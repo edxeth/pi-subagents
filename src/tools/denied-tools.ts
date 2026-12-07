@@ -1,4 +1,5 @@
 import { SUBAGENT_DONE_TOOL_NAME } from "./tool-names.ts";
+import { toolEntryMatches } from "./tool-name-pattern.ts";
 
 export function getDeniedToolNames(autoExit: boolean, deniedEnv = process.env.PI_DENY_TOOLS ?? "") {
 	const denied = deniedEnv
@@ -14,11 +15,10 @@ export function getDeniedToolNames(autoExit: boolean, deniedEnv = process.env.PI
 }
 
 export function filterToolNames(toolNames: string[], deniedTools: string[]) {
-	const denied = new Set(deniedTools);
 	const seen = new Set<string>();
 
 	return toolNames.filter((name) => {
-		if (!name || denied.has(name) || seen.has(name)) return false;
+		if (!name || deniedTools.some((entry) => toolEntryMatches(entry, name)) || seen.has(name)) return false;
 		seen.add(name);
 
 		return true;

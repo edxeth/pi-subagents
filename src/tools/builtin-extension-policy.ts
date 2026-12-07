@@ -1,4 +1,5 @@
 import { normalizeToolMode, parseToolNames, type SubagentToolsWarning } from "./policy.ts";
+import { toolEntryMatches } from "./tool-name-pattern.ts";
 
 const CODEMODE_EXTENSION = "builtin:codemode";
 
@@ -18,19 +19,8 @@ const MIN_PI_VERSION = { major: 1, minor: 0, patch: 4 };
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
 
-function entryMatches(entry: string, name: string) {
-	if (!entry.includes("*")) return entry === name;
-
-	const source = entry
-		.split("*")
-		.map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-		.join(".*");
-
-	return new RegExp(`^${source}$`).test(name);
-}
-
 function isDenied(denied: ReadonlySet<string>, name: string) {
-	return [...denied].some((entry) => entryMatches(entry, name));
+	return [...denied].some((entry) => toolEntryMatches(entry, name));
 }
 
 function getNetAddedTools(entries: string[]) {
@@ -67,7 +57,7 @@ function selectsByName(entries: string[], tool: string, denied: ReadonlySet<stri
 }
 
 function selectsByPattern(entries: string[], tool: string, denied: ReadonlySet<string>) {
-	return !isDenied(denied, tool) && entries.some((entry) => entry.includes("*") && entryMatches(entry, tool));
+	return !isDenied(denied, tool) && entries.some((entry) => entry.includes("*") && toolEntryMatches(entry, tool));
 }
 
 export function getImpliedBuiltinExtensions(tools: string | undefined, denied: ReadonlySet<string>) {
