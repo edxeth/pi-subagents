@@ -207,9 +207,6 @@ export async function watchSubagentWithRuntime(
 				return buildInteractiveDetachedResult(running);
 			}
 
-			// WARNING: before the wrap-up starts: its process removes a report its parent has not taken.
-			collectChildRunUsage(running);
-
 			if (signal.aborted) return buildInteractiveCancellationResult(running);
 
 			// oxlint-disable-next-line eslint/no-await-in-loop -- The wrap-up restart must settle before the next generation is watched.
@@ -218,6 +215,7 @@ export async function watchSubagentWithRuntime(
 			if (restart.kind === "result") return restart.result;
 		}
 	} finally {
+		// WARNING: every generation's report at once, last: an old pane whose close failed can still write its own.
 		collectChildRunUsage(running);
 
 		// WARNING: a detached child still runs and still writes its session file and inbox.

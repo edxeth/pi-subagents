@@ -11,6 +11,7 @@ import { clearSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import { assertStoredPolicyValid, readSubagentLaunchMetadataEntries } from "../session/launch-metadata-reader.ts";
 import { clearSubagentTimeoutSidecar, readSubagentTimeoutSidecar } from "../session/timeout-sidecar.ts";
 import { getEntryCount } from "../session/session.ts";
+import { removeRunUsageFiles, runUsageFilesOf } from "../session/run-usage.ts";
 import {
 	isResumeMode,
 	readSubagentExtensionEntry,
@@ -218,6 +219,7 @@ function clearResumeSidecars(sessionFile: string) {
 	clearSubagentExitSidecar(sessionFile);
 	const previousTimeout = readSubagentTimeoutSidecar(sessionFile);
 	clearSubagentTimeoutSidecar(sessionFile);
+	removeRunUsageFiles(sessionFile);
 
 	return { entryCountBefore, previousTimeout };
 }
@@ -472,6 +474,7 @@ async function resumeSubagentSessionWithoutWidth(input: ResumeSessionInput, runt
 			worktree: worktree?.worktree,
 			parentInbox: resumeEnvVars.PI_SUBAGENT_PARENT_INBOX,
 			treeDirectory: resumeEnvVars.PI_SUBAGENT_TREE_DIR,
+			runUsageFiles: runUsageFilesOf(resumeEnvVars),
 			surfaceOwner: resumeSurfaceOwner(parent),
 		});
 

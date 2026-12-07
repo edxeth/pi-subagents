@@ -1,20 +1,13 @@
 import { readFileSync, rmSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { traceSubagentLaunch } from "../launch/trace.ts";
-import { billedUsage, runUsagePath, sumPiCountedUsage } from "../session/run-usage.ts";
-import { isJsonObject, parseJson, readJsonString } from "../session/session-json.ts";
+import { billedUsage, newRunUsageFile, sumPiCountedUsage } from "../session/run-usage.ts";
+import { isJsonObject, parseJson } from "../session/session-json.ts";
 import type { RunningSubagent } from "../types.ts";
 
 export interface ChildUsageSink {
 	appendUsage?(record: Parameters<ExtensionAPI["appendUsage"]>[0]): void;
 }
-
-declare global {
-	var piSubagentsCollectedChildRunsV1: Set<string> | undefined;
-}
-
-// WARNING: in memory only (ADR 0010): a restarted parent never receives an earlier process's child result again.
-const collectedRuns = (globalThis.piSubagentsCollectedChildRunsV1 ??= new Set());
 
 function readReport(path: string) {
 	try {
@@ -25,30 +18,38 @@ function readReport(path: string) {
 	}
 }
 
-export function collectChildRunUsage(running: RunningSubagent) {
+export function openRunUsageGeneration(running: RunningSubagent) {
 	// WARNING: a verified run's record names only its first candidate's session, not the run's other candidates.
-	if (running.verifiedRunId) return;
-	const path = runUsagePath(running.sessionFile);
+	if (running.verifiedRunId) return "";
+	const file = newRunUsageFile(running.sessionFile);
+	(running.runUsageFiles ??= []).push(file);
 
+	return file;
+}
+
+function takeReport(running: RunningSubagent, path: string) {
 	try {
 		const text = readReport(path);
 
 		if (text === undefined) return;
 		rmSync(path, { force: true });
 		const report = parseJson(text);
-		const runId = isJsonObject(report) ? readJsonString(report.runId) : undefined;
 		const records = isJsonObject(report) && Array.isArray(report.records) ? report.records : undefined;
 
-		if (!runId || !records) throw new Error(`malformed run usage report ${JSON.stringify(text.slice(0, 200))}`);
-
-		// WARNING: a report read twice (a delete that failed, a child that wrote again) is one run, counted once.
-		if (collectedRuns.has(runId)) return;
-		collectedRuns.add(runId);
+		if (!records) throw new Error(`malformed run usage report ${JSON.stringify(text.slice(0, 200))}`);
 		const entries = records.filter(isJsonObject).map((record) => Object.assign(record, { type: "usage" }));
 		running.runUsage = sumPiCountedUsage(entries, running.runUsage);
 	} catch (error) {
-		traceSubagentLaunch("run-usage.unreadable", { sessionFile: running.sessionFile, error: String(error) });
+		traceSubagentLaunch("run-usage.unreadable", { sessionFile: running.sessionFile, path, error: String(error) });
 	}
+}
+
+// WARNING: once, when the watch ends: each file holds its process's whole run so far, and an old process can still write.
+export function collectChildRunUsage(running: RunningSubagent) {
+	const files = running.runUsageFiles ?? [];
+	running.runUsageFiles = [];
+
+	for (const path of files) takeReport(running, path);
 }
 
 export function recordChildRunUsage(sink: ChildUsageSink, running: RunningSubagent) {

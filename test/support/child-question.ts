@@ -20,6 +20,7 @@ import { sessionShutdownEvent, sessionStartEvent } from "../tools/extension-even
 
 const CHILD_KEYS = [
 	"PI_SUBAGENT_SESSION",
+	"PI_SUBAGENT_RUN_USAGE_FILE",
 	"PI_SUBAGENT_PARENT_INBOX",
 	"PI_SUBAGENT_PARENT_PID",
 	"PI_SUBAGENT_NAME",

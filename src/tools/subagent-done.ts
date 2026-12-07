@@ -82,13 +82,14 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 	installChildProgressStamp(pi);
 	installChildStateRecorder(pi);
 	installRunOpenMarker(pi);
-	installRunUsageReport(pi);
+	const runUsage = installRunUsageReport(pi);
 	installWorktreeChild(pi);
 
 	const writeExitSignal = createExitSignalWriter({
 		pi,
 		getFinalContextUsage: () => finalContextUsage,
 		hasDeliveredFinalWarning: () => contextReminders.hasDeliveredFinalWarning(),
+		flushRunUsage: () => runUsage.flush(),
 	});
 
 	const questions = installQuestionOutcome(

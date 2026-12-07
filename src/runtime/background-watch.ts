@@ -149,9 +149,6 @@ async function watchBackgroundSubagentUntilFinal(
 
 			if (outcome.kind === "result") return outcome.result;
 
-			// WARNING: before the wrap-up starts: its process removes a report its parent has not taken.
-			collectChildRunUsage(running);
-
 			if (signal.aborted) return buildBackgroundCancellationResult(running);
 
 			generationEntryCount = existsSync(running.sessionFile) ? getEntryCount(running.sessionFile) : 0;

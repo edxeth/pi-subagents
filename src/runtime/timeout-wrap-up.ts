@@ -36,6 +36,8 @@ import { untilChildSpawns } from "./child-start-wait.ts";
 import { messageRuleEnv, parentIdentityEnv } from "./message-rules.ts";
 import { launchJobLogEnv } from "./job-log-folders.ts";
 import { PI_SUBAGENT_TREE_DIR } from "./tree-membership.ts";
+import { PI_SUBAGENT_RUN_USAGE_FILE } from "../session/run-usage.ts";
+import { openRunUsageGeneration } from "./child-run-usage.ts";
 import { setWorktreeState } from "./worktree-record-writes.ts";
 import { clearStoppedGeneration } from "./worktree-stop-proof.ts";
 import { withinWorktreeRun } from "./worktree-run-end.ts";
@@ -150,6 +152,8 @@ function applyWrapUpIdentityEnv(env: Record<string, string>, running: RunningSub
 	env.PI_SUBAGENT_NAME = running.name;
 	env.PI_SUBAGENT_AGENT = running.agent ?? "";
 	env.PI_SUBAGENT_SESSION = running.sessionFile;
+	// WARNING: a file of its own: the previous process can outlive a failed close and still write its report.
+	env[PI_SUBAGENT_RUN_USAGE_FILE] = openRunUsageGeneration(running);
 	env.PI_SUBAGENT_AUTO_EXIT = "1";
 	env.PI_SUBAGENT_SPAWN_BUDGET = "0";
 	env.PI_SUBAGENT_SPAWNABLE = "";

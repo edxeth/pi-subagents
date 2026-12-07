@@ -12,6 +12,7 @@ import { openParentInbox } from "./parent-inbox.ts";
 import { openTreeDirectory } from "./tree-identity.ts";
 import { launchJobLogEnv } from "./job-log-folders.ts";
 import { PI_SUBAGENT_TREE_DIR } from "./tree-membership.ts";
+import { newRunUsageFile, PI_SUBAGENT_RUN_USAGE_FILE } from "../session/run-usage.ts";
 import { messageRuleEnv, parentIdentityEnv } from "./message-rules.ts";
 import { PI_SUBAGENT_REPLY_DEADLINE } from "./reply-deadline.ts";
 import type { SubagentTimeoutVerdict } from "../session/timeout-sidecar.ts";
@@ -241,6 +242,7 @@ function applyResumeIdentityEnv(
 	envVars.PI_SUBAGENT_NAME = identity.invocationMetadata?.name ?? identity.name;
 	envVars.PI_SUBAGENT_AGENT = identity.agent ?? "";
 	envVars.PI_SUBAGENT_SESSION = identity.sessionFile;
+	envVars[PI_SUBAGENT_RUN_USAGE_FILE] = newRunUsageFile(identity.sessionFile);
 	envVars.PI_SUBAGENT_AUTO_EXIT = identity.resumedAutoExit ? "1" : "";
 	envVars.PI_PACKAGE_DIR = "";
 	envVars.PI_ARTIFACT_PROJECT_ROOT = getArtifactStorageRoot();

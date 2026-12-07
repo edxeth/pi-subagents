@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { getSubagentDisplayTitle } from "../agents/titles.ts";
 import type { AgentDefaults } from "../agents/definitions.ts";
 import { clearSubagentExitSidecar } from "../session/exit-sidecar.ts";
+import { runUsageFilesOf } from "../session/run-usage.ts";
 import { buildPiPromptArgs, type PersistedVerifierRunLaunchMetadata } from "../session/session-files.ts";
 import { getSubagentToolLaunchArgs } from "../tools/policy.ts";
 import type { BackgroundChildProcess, RunningChildWorktree, RunningSubagent, SubagentParamsInput } from "../types.ts";
@@ -212,6 +213,7 @@ function buildBackgroundRunningRecord(
 		launchMetadata: launch.launchMetadata,
 		parentInbox: launch.envVars.PI_SUBAGENT_PARENT_INBOX,
 		treeDirectory: launch.envVars.PI_SUBAGENT_TREE_DIR,
+		runUsageFiles: runUsageFilesOf(launch.envVars),
 		worktree: runningChildWorktree(launch.worktree, runtime.writeWorktreeRecord),
 		worktreeFallback: launch.worktreeFallback,
 	};

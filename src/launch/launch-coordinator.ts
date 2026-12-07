@@ -17,6 +17,7 @@ import { parseEnvString } from "./env.ts";
 import { buildPersistedSubagentLaunchMetadata } from "./launch-metadata.ts";
 import { freezeLaunchBlueprint, type LaunchRuntimeOverrides, resolveForcedChildCwd } from "./launch-overrides.ts";
 import { PI_SUBAGENT_TREE_DIR } from "../runtime/tree-membership.ts";
+import { newRunUsageFile, PI_SUBAGENT_RUN_USAGE_FILE } from "../session/run-usage.ts";
 import { resolveSubagentNoSession } from "./policy.ts";
 import {
 	getBaseSubagentEnvVars,
@@ -113,6 +114,8 @@ function applyChildSessionEnv(
 	);
 	envVars.PI_SUBAGENT_AUTO_EXIT = prepared.agentDefs?.autoExit ? "1" : "";
 	envVars.PI_SUBAGENT_SESSION = prepared.subagentSessionFile;
+	// WARNING: always set, also blank: a child that spawns passes its own report file down otherwise.
+	envVars[PI_SUBAGENT_RUN_USAGE_FILE] = launchMetadata.verifierRun ? "" : newRunUsageFile(prepared.subagentSessionFile);
 
 	if (launchMetadata.verifierRun) envVars[PI_SUBAGENT_TREE_DIR] = "";
 	Object.assign(envVars, worktreeEnv);

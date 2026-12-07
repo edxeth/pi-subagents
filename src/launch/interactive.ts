@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { getSubagentDisplayTitle } from "../agents/titles.ts";
 import { createSurface, sendShellCommand, sendShellCommandToNewSurface } from "../mux.ts";
 import { clearSubagentExitSidecar } from "../session/exit-sidecar.ts";
+import { runUsageFilesOf } from "../session/run-usage.ts";
 import { buildPiPromptArgs, getDoneSentinelFile } from "../session/session-files.ts";
 import type { PersistedSubagentLaunchMetadata } from "../session/session-files.ts";
 import { getSubagentToolLaunchArgs } from "../tools/policy.ts";
@@ -475,6 +476,7 @@ async function startInteractiveChild(
 		launchMetadata: launch.launchMetadata,
 		parentInbox: launch.envVars.PI_SUBAGENT_PARENT_INBOX,
 		treeDirectory: launch.envVars.PI_SUBAGENT_TREE_DIR,
+		runUsageFiles: runUsageFilesOf(launch.envVars),
 		doneSentinelFile,
 		worktree: runningChildWorktree(launch.worktree),
 		worktreeFallback: launch.worktreeFallback,

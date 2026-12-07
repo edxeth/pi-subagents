@@ -52,6 +52,7 @@ export function buildResumedRunningRecord(options: {
 	worktree: RunningChildWorktree | undefined;
 	parentInbox: string;
 	treeDirectory: string;
+	runUsageFiles: string[];
 	surfaceOwner: SurfaceOwner | undefined;
 }) {
 	const { invocationMetadata, metadata, runtime } = options;
@@ -86,6 +87,7 @@ export function buildResumedRunningRecord(options: {
 		launchMetadata: options.resumedInvocationMetadata,
 		parentInbox: options.parentInbox,
 		treeDirectory: options.treeDirectory,
+		runUsageFiles: options.runUsageFiles,
 		worktree: options.worktree,
 		surfaceOwner: options.surfaceOwner,
 	};

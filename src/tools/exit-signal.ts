@@ -12,6 +12,7 @@ export interface ExitSignalWriterDeps {
 	pi: Pick<ExtensionAPI, "appendEntry">;
 	getFinalContextUsage(): FinalContextSnapshot | undefined;
 	hasDeliveredFinalWarning(): boolean;
+	flushRunUsage(): void;
 }
 
 interface ExitClassification {
@@ -50,6 +51,11 @@ export function createExitSignalWriter(deps: ExitSignalWriterDeps) {
 
 		if (!sessionFile) return "no-session" as const;
 		const { isNormalCompletion, contextPressure, failedWhileSpent } = classifyExitPayload(deps, payload, opts);
+
+		// WARNING: the usage report first, and its failure never stops the outcome: a parent that sees the outcome collects at once (ADR 0010).
+		try {
+			deps.flushRunUsage();
+		} catch {}
 
 		const sidecar: JsonObject = { ...payload, ...deps.getFinalContextUsage() };
 

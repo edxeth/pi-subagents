@@ -273,3 +273,69 @@ void describe("the top-level session's job log folder in a child's environment",
 		}
 	});
 });
+
+void describe("the run usage report file in a child's environment (ADR 0010)", () => {
+	void it("names a fresh file at every launch, resume and wrap-up, and records it on the running child", async () => {
+		const dir = createTestDir();
+		const captured = join(dir, "run-usage-file.txt");
+		const parentSession = join(dir, "parent.jsonl");
+		writeFileSync(
+			parentSession,
+			`${JSON.stringify({ type: "session", version: 3, id: "p", timestamp: "", cwd: dir })}\n`,
+		);
+		const savedCommand = process.env.PI_SUBAGENT_PI_COMMAND;
+		const savedRoot = process.env.PI_ARTIFACT_PROJECT_ROOT;
+		process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
+		process.env.PI_SUBAGENT_RUN_USAGE_FILE = "/outer/child.jsonl.run-usage-outer";
+		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
+			dir,
+			"fake-pi",
+			[
+				"#!/bin/sh",
+				`printf '%s' "$PI_SUBAGENT_RUN_USAGE_FILE" > '${captured}.tmp' && mv '${captured}.tmp' '${captured}'`,
+			].join("\n"),
+		);
+
+		try {
+			const running = await launchBackgroundSubagentWithRuntime(
+				{ name: "child", title: "Child", task: "Task", agent: "" },
+				{
+					cwd: dir,
+					sessionManager: { getSessionFile: () => parentSession, getSessionId: () => "p", getLeafId: () => null },
+				},
+				{ getContextWindow: () => undefined },
+			);
+
+			running.childProcess?.ref();
+
+			if (running.childProcess && running.childProcess.exitCode === null) await once(running.childProcess, "exit");
+
+			const launched = readFileSync(captured, "utf8");
+			assert.ok(launched.startsWith(`${running.sessionFile}.run-usage-`), launched);
+			assert.deepEqual(running.runUsageFiles, [launched]);
+
+			const resumed = [resumeEnv("/s/parent.jsonl"), resumeEnv("/s/parent.jsonl")].map(
+				(env) => env.PI_SUBAGENT_RUN_USAGE_FILE,
+			);
+
+			assert.ok(
+				resumed.every((file) => file.startsWith("/s/child.jsonl.run-usage-")),
+				resumed.join(),
+			);
+			assert.notEqual(resumed[0], resumed[1]);
+
+			const generations = ["/s/first-generation"];
+			const wrapUp = await wrapUpParentMessagingEnv({ runUsageFiles: generations }, ["PI_SUBAGENT_RUN_USAGE_FILE"]);
+			assert.match(wrapUp.PI_SUBAGENT_RUN_USAGE_FILE, /child\.jsonl\.run-usage-/);
+			assert.deepEqual(generations, ["/s/first-generation", wrapUp.PI_SUBAGENT_RUN_USAGE_FILE]);
+		} finally {
+			delete process.env.PI_SUBAGENT_RUN_USAGE_FILE;
+
+			if (savedCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
+			else process.env.PI_SUBAGENT_PI_COMMAND = savedCommand;
+
+			if (savedRoot === undefined) delete process.env.PI_ARTIFACT_PROJECT_ROOT;
+			else process.env.PI_ARTIFACT_PROJECT_ROOT = savedRoot;
+		}
+	});
+});

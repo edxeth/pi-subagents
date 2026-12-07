@@ -1,9 +1,9 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { installRunUsageReport, resetRunUsageReportForTest } from "../run-usage-report.ts";
-import { runUsagePath } from "../run-usage.ts";
+import { PI_SUBAGENT_RUN_USAGE_FILE } from "../run-usage.ts";
 import {
 	afterEach,
 	assert,
@@ -51,9 +51,17 @@ function childDir() {
 	return dir;
 }
 
-function startChild(sessionFile: string, sessionManager: SessionManager) {
+function reportFileOf(sessionFile: string) {
+	return `${sessionFile}.run-usage-launch`;
+}
+
+function childEnv(sessionFile: string) {
+	return { PI_SUBAGENT_SESSION: sessionFile, [PI_SUBAGENT_RUN_USAGE_FILE]: reportFileOf(sessionFile) };
+}
+
+function startChild(sessionFile: string, sessionManager: SessionManager, env = childEnv(sessionFile)) {
 	const pi = new ExtensionRecorder();
-	installRunUsageReport(pi, { PI_SUBAGENT_SESSION: sessionFile });
+	installRunUsageReport(pi, env);
 	const ctx = extensionContext({ sessionManager });
 	pi.emit(sessionStartEvent(), ctx);
 
@@ -66,7 +74,7 @@ function endTurn(child: ReturnType<typeof startChild>, sessionManager: SessionMa
 }
 
 function reported(sessionFile: string) {
-	return JSON.parse(readFileSync(runUsagePath(sessionFile), "utf8"));
+	return JSON.parse(readFileSync(reportFileOf(sessionFile), "utf8"));
 }
 
 function inputsByModel(sessionFile: string) {
@@ -102,9 +110,9 @@ void describe("a child's report of its own run's usage", () => {
 			["m2", 5],
 			["m3", 7],
 		]);
-		const text = readFileSync(runUsagePath(sessionFile), "utf8");
+		const text = readFileSync(reportFileOf(sessionFile), "utf8");
 		assert.doesNotMatch(text, /private answer/);
-		assert.deepEqual(Object.keys(reported(sessionFile)).toSorted(), ["records", "runId"]);
+		assert.deepEqual(Object.keys(reported(sessionFile)).toSorted(), ["records"]);
 		assert.deepEqual(Object.keys(reported(sessionFile).records[0]).toSorted(), ["model", "provider", "usage"]);
 	});
 
@@ -139,23 +147,28 @@ void describe("a child's report of its own run's usage", () => {
 		before.pi.emit({ type: "session_shutdown", reason: "reload" }, before.ctx);
 
 		const reloaded = new ExtensionRecorder();
-		installRunUsageReport(reloaded, { PI_SUBAGENT_SESSION: sessionFile });
+		installRunUsageReport(reloaded, childEnv(sessionFile));
 		reloaded.emit({ type: "session_start", reason: "reload" }, before.ctx);
 		const after = { pi: reloaded, ctx: before.ctx };
 		endTurn(after, sessionManager, reply("m1", 3, 0.25));
 
 		assert.deepEqual(inputsByModel(sessionFile), [["m1", 13]]);
-		assert.equal(reported(sessionFile).runId.length > 0, true);
 	});
 
-	void it("removes a report an earlier process of this session left, before the new run reports", () => {
+	void it("writes no report when its parent named no report file, as an older parent does", () => {
 		const dir = childDir();
 		const sessionFile = join(dir, "child.jsonl");
-		writeFileSync(runUsagePath(sessionFile), JSON.stringify({ runId: "earlier", records: [] }));
+		const sessionManager = SessionManager.inMemory(dir);
 
-		startChild(sessionFile, SessionManager.inMemory(dir));
+		const child = startChild(sessionFile, sessionManager, {
+			PI_SUBAGENT_SESSION: sessionFile,
+			[PI_SUBAGENT_RUN_USAGE_FILE]: "",
+		});
 
-		assert.equal(existsSync(runUsagePath(sessionFile)), false);
+		endTurn(child, sessionManager, reply("m1", 10, 0.5));
+		child.pi.emit(sessionShutdownEvent(), child.ctx);
+
+		assert.deepEqual(readdirSync(dir), []);
 	});
 
 	void it("writes no report for a verifier candidate, whose run its parent never collects", () => {
@@ -168,6 +181,6 @@ void describe("a child's report of its own run's usage", () => {
 		endTurn(child, sessionManager, reply("m1", 10, 0.5));
 		child.pi.emit(sessionShutdownEvent(), child.ctx);
 
-		assert.equal(existsSync(runUsagePath(sessionFile)), false);
+		assert.equal(existsSync(reportFileOf(sessionFile)), false);
 	});
 });

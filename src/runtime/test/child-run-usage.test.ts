@@ -1,13 +1,15 @@
 import { ChildProcess } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { readdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { PollResult } from "../../mux/poll.ts";
 import { watchBackgroundSubagentWithRuntime } from "../background-watch.ts";
+import { openRunUsageGeneration } from "../child-run-usage.ts";
 import { watchSubagentWithRuntime } from "../interactive-watch.ts";
 import { routeSubagentOutcome } from "../result-router.ts";
 import { terminateBackgroundChildProcess } from "../shutdown.ts";
 import { writeSubagentExitSidecar } from "../../session/exit-sidecar.ts";
-import { runUsagePath } from "../../session/run-usage.ts";
+import { newRunUsageFile } from "../../session/run-usage.ts";
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import {
 	afterEach,
@@ -46,8 +48,12 @@ function childSession() {
 	return createSessionFile(dir, [{ type: "session", id: "child", version: 3 }]);
 }
 
-function childReports(sessionFile: string, runId: string, records: object[]) {
-	writeFileSync(runUsagePath(sessionFile), JSON.stringify({ runId, records }));
+function childReports(reportFile: string, records: object[]) {
+	writeFileSync(reportFile, JSON.stringify({ records }));
+}
+
+function reportFilesLeft(sessionFile: string) {
+	return readdirSync(dirname(sessionFile)).filter((name) => name.includes(".run-usage"));
 }
 
 function recordingParent() {
@@ -67,6 +73,8 @@ function recordingParent() {
 }
 
 function makeRunning(sessionFile: string, overrides: Partial<RunningSubagent> = {}) {
+	const runUsageFiles = [newRunUsageFile(sessionFile)];
+
 	const running: RunningSubagent = {
 		id: "usage-child",
 		name: "explorer-1",
@@ -79,10 +87,18 @@ function makeRunning(sessionFile: string, overrides: Partial<RunningSubagent> = 
 		async: true,
 		startTime: Date.now(),
 		sessionFile,
+		runUsageFiles,
 		...overrides,
 	};
 
 	return running;
+}
+
+function launched(running: RunningSubagent) {
+	const [file] = running.runUsageFiles ?? [];
+	assert.ok(file, "the launch named a report file");
+
+	return file;
 }
 
 function route(pi: ReturnType<typeof recordingParent>["pi"], running: RunningSubagent, result: SubagentResult) {
@@ -122,12 +138,12 @@ void describe("a child run's model usage in its parent's totals", () => {
 
 	void it("records a background run's report as subagent usage per model, named after the child, and takes the report", async () => {
 		const sessionFile = childSession();
-		childReports(sessionFile, "run-background", [record("m1", 11, 0.625), record("m2", 5, 0.25)]);
 		const running = makeRunning(sessionFile, { noSession: true });
+		childReports(launched(running), [record("m1", 11, 0.625), record("m2", 5, 0.25)]);
 		const parent = recordingParent();
 
 		const result = await watchExitedBackgroundChild(running);
-		assert.equal(existsSync(runUsagePath(sessionFile)), false, "the report is taken before the result is routed");
+		assert.deepEqual(reportFilesLeft(sessionFile), [], "the report is taken before the result is routed");
 		route(parent.pi, running, result);
 
 		assert.equal(parent.sent.length, 1, "the result itself is still delivered");
@@ -139,8 +155,8 @@ void describe("a child run's model usage in its parent's totals", () => {
 
 	void it("records an interactive run when its pane exits", async () => {
 		const sessionFile = childSession();
-		childReports(sessionFile, "run-interactive", [record("m1", 7, 0.5)]);
 		const running = makeRunning(sessionFile, { mode: "interactive", surface: "pane" });
+		childReports(launched(running), [record("m1", 7, 0.5)]);
 		const parent = recordingParent();
 
 		const result = await watchSubagentWithRuntime(
@@ -158,22 +174,18 @@ void describe("a child run's model usage in its parent's totals", () => {
 		assert.deepEqual(inputs(parent.recorded), [["m1", 7]]);
 	});
 
-	void it("records a run once: routed twice, or its report read again under the same run id", async () => {
+	void it("records a run once when routed twice, and a resumed run only from its own report", async () => {
 		const sessionFile = childSession();
 		const parent = recordingParent();
-		childReports(sessionFile, "run-once", [record("m1", 10, 0.5)]);
 		const first = makeRunning(sessionFile);
+		childReports(launched(first), [record("m1", 10, 0.5)]);
 
 		const firstResult = await watchExitedBackgroundChild(first);
 		route(parent.pi, first, firstResult);
 		route(parent.pi, first, firstResult);
 
-		childReports(sessionFile, "run-once", [record("m1", 10, 0.5)]);
-		const again = makeRunning(sessionFile);
-		route(parent.pi, again, await watchExitedBackgroundChild(again));
-
-		childReports(sessionFile, "run-resumed", [record("m1", 3, 0.25)]);
 		const resumed = makeRunning(sessionFile);
+		childReports(launched(resumed), [record("m1", 3, 0.25)]);
 		route(parent.pi, resumed, await watchExitedBackgroundChild(resumed));
 
 		assert.deepEqual(inputs(parent.recorded), [
@@ -187,7 +199,6 @@ void describe("a child run's model usage in its parent's totals", () => {
 		const firstChild = new ChildProcess();
 		const wrapUpChild = new ChildProcess();
 		const parent = recordingParent();
-		let firstReportTaken: boolean | undefined;
 
 		const running = makeRunning(sessionFile, {
 			childProcess: firstChild,
@@ -201,14 +212,14 @@ void describe("a child run's model usage in its parent's totals", () => {
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_current, signal) {
 					if (signal !== "SIGTERM") return;
-					childReports(sessionFile, "run-interrupted", [record("m1", 10, 0.5), record("m2", 4, 0.25)]);
+					childReports(launched(running), [record("m1", 10, 0.5), record("m2", 4, 0.25)]);
 					writeSubagentExitSidecar(sessionFile, { type: "done" });
 					firstChild.emit("exit", 0);
 				},
 				async restartForTimeoutWrapUp(current) {
-					firstReportTaken = !existsSync(runUsagePath(sessionFile));
+					const wrapUpReport = openRunUsageGeneration(current);
 					current.childProcess = wrapUpChild;
-					childReports(sessionFile, "run-wrap-up", [record("m1", 3, 0.25)]);
+					childReports(wrapUpReport, [record("m1", 3, 0.25)]);
 					writeSubagentExitSidecar(sessionFile, { type: "done" });
 					setTimeout(() => wrapUpChild.emit("exit", 0), 50);
 				},
@@ -218,17 +229,68 @@ void describe("a child run's model usage in its parent's totals", () => {
 
 		route(parent.pi, running, result);
 
-		assert.equal(firstReportTaken, true, "the parent takes the first report before the wrap-up process starts");
 		assert.deepEqual(inputs(parent.recorded), [
 			["m1", 13],
 			["m2", 4],
 		]);
+		assert.deepEqual(reportFilesLeft(sessionFile), []);
+	});
+
+	void it("counts both interactive generations when the old pane writes after its wrap-up", async () => {
+		const sessionFile = childSession();
+		const parent = recordingParent();
+
+		const running = makeRunning(sessionFile, {
+			mode: "interactive",
+			surface: "pane",
+			timeoutWrapUp: { kind: "timeout", seconds: 120, threshold: 80 },
+		});
+
+		const original = launched(running);
+		childReports(original, [record("m1", 10, 10)]);
+
+		const result = await watchSubagentWithRuntime(
+			running,
+			{
+				cleanupNoSessionSessionFile() {},
+				async closeRunningSurface() {
+					throw new Error("close failed, original still alive");
+				},
+				async restartForTimeoutWrapUp(current) {
+					const wrapUpReport = openRunUsageGeneration(current);
+					childReports(wrapUpReport, [record("m1", 3, 3)]);
+					childReports(original, [record("m1", 11, 11)]);
+				},
+				waitForExit: async () => ({ reason: "sentinel", exitCode: 0 }) satisfies PollResult,
+			},
+			new AbortController().signal,
+		);
+
+		route(parent.pi, running, result);
+
+		assert.deepEqual(inputs(parent.recorded), [["m1", 14]]);
+		assert.deepEqual(reportFilesLeft(sessionFile), []);
+	});
+
+	void it("records nothing for a run that failed to start, whatever reports earlier processes left", async () => {
+		const sessionFile = childSession();
+		const usageOfEarlier = [record("m1", 12, 0.13)];
+		writeFileSync(`${sessionFile}.run-usage`, JSON.stringify({ runId: "previous-child", records: usageOfEarlier }));
+		childReports(newRunUsageFile(sessionFile), usageOfEarlier);
+		const running = makeRunning(sessionFile);
+		const parent = recordingParent();
+
+		const result = await watchExitedBackgroundChild(running);
+		route(parent.pi, running, result);
+
+		assert.equal(result.exitCode !== 0, true, "the failed start is still reported");
+		assert.deepEqual(parent.recorded, []);
 	});
 
 	void it("records nothing for a malformed report and still delivers the result", async () => {
 		const sessionFile = childSession();
-		writeFileSync(runUsagePath(sessionFile), '{"runId":');
 		const running = makeRunning(sessionFile);
+		writeFileSync(launched(running), '{"records":');
 		const parent = recordingParent();
 
 		route(parent.pi, running, await watchExitedBackgroundChild(running));

@@ -4,7 +4,7 @@ import { createExitSignalWriter } from "../exit-signal.ts";
 import { assert, createTestDir, readFileSync, rmSync, writeFileSync } from "../../../test/support/index.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
 
-function setup() {
+function setup(flushRunUsage: () => void = () => {}) {
 	const dir = createTestDir();
 	const sessionFile = join(dir, "child.jsonl");
 	writeFileSync(sessionFile, "");
@@ -14,6 +14,7 @@ function setup() {
 		pi: recorder.api,
 		getFinalContextUsage: () => undefined,
 		hasDeliveredFinalWarning: () => true,
+		flushRunUsage,
 	});
 
 	const entries = recorder.appendedEntries;
@@ -43,6 +44,24 @@ void describe("child exit signal", () => {
 			process.env.PI_SUBAGENT_SESSION = sessionFile;
 			const refused = writeExitSignal({ type: "ping", name: "child", message: "again" }, { supersede: true });
 			assert.equal(refused, "owned");
+		} finally {
+			if (originalSession == null) delete process.env.PI_SUBAGENT_SESSION;
+			else process.env.PI_SUBAGENT_SESSION = originalSession;
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	void it("publishes the outcome when the usage report fails to write", () => {
+		const { dir, sessionFile, writeExitSignal, readSidecar } = setup(() => {
+			throw new Error("ENOSPC: no space left on device");
+		});
+
+		const originalSession = process.env.PI_SUBAGENT_SESSION;
+		process.env.PI_SUBAGENT_SESSION = sessionFile;
+
+		try {
+			assert.equal(writeExitSignal({ type: "ping", name: "child", message: "need help" }), "accepted");
+			assert.equal(readSidecar().type, "ping");
 		} finally {
 			if (originalSession == null) delete process.env.PI_SUBAGENT_SESSION;
 			else process.env.PI_SUBAGENT_SESSION = originalSession;
