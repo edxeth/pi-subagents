@@ -67,9 +67,17 @@ export interface JobRecordStore {
 	remove: (path: string) => void;
 }
 
+export interface JobShell {
+	shell: string;
+	args: readonly string[];
+	command: string;
+	env: NodeJS.ProcessEnv;
+}
+
 export interface StartJobOptions {
 	title?: string;
 	command: string;
+	shell?: JobShell;
 	cwd: string;
 	logPathFor: (id: string) => string;
 	timeoutMs?: number;
@@ -127,8 +135,13 @@ const ID_BYTES = 2;
 
 const ID_DRAWS = 8;
 
-function shellPath() {
-	return existsSync("/bin/bash") ? "/bin/bash" : "bash";
+function defaultShell(command: string) {
+	return {
+		shell: existsSync("/bin/bash") ? "/bin/bash" : "bash",
+		args: ["-c"],
+		command,
+		env: process.env,
+	} satisfies JobShell;
 }
 
 export function notify() {
@@ -214,14 +227,15 @@ export function startJob(options: StartJobOptions) {
 	if (options.title !== undefined) job.title = options.title;
 
 	let child: ChildProcess;
+	const run = options.shell ?? defaultShell(options.command);
 
 	try {
 		// WARNING: keep this process handle referenced: it keeps a `pi -p` parent alive while the job runs (`durable-turn.ts`).
-		child = spawn(shellPath(), ["-c", options.command], {
+		child = spawn(run.shell, [...run.args, run.command], {
 			cwd: options.cwd,
 			detached: true,
 			stdio: ["ignore", fd, fd],
-			env: process.env,
+			env: run.env,
 		});
 	} catch (error) {
 		releaseHolder(holderPathFor(logPath));

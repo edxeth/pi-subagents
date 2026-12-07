@@ -8,7 +8,7 @@ import {
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { jobRecordsDir, readJobRecords } from "../../src/runtime/background-job-records.ts";
 import {
@@ -20,7 +20,7 @@ import {
 } from "../../src/runtime/background-jobs.ts";
 import { registerBackgroundCommandTool } from "../../src/tools/background-command.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
-import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, waitUntil, writeExecutable } from "../support/index.ts";
 import { extensionContext, recordingUi, runStartEvent, toolContext } from "../support/extension-context.ts";
 import { startRun, startSession, stopSession } from "../support/extension-load.ts";
 import { type CustomMessageLike, ExtensionRecorder } from "../support/extension-recorder.ts";
@@ -121,9 +121,17 @@ function callStart(live: AgentSession, id: string, command: string, signal?: Abo
 	return tool.execute(id, startArgs(command), signal, undefined, live.extensionRunner.createToolContext(id, signal));
 }
 
-function session(bash: Bash, gate?: (command: string) => string | undefined) {
+interface ShellSettings {
+	shellPath?: string;
+	shellCommandPrefix?: string;
+}
+
+function session(bash: Bash, gate?: (command: string) => string | undefined, shell: ShellSettings = {}) {
 	const recorder = new ExtensionRecorder();
 	const cwd = createTestDir();
+
+	recorder.settingsManager.setShellPath(shell.shellPath);
+	recorder.settingsManager.setShellCommandPrefix(shell.shellCommandPrefix);
 	const seenByGate: Array<{ toolName: string; command: unknown }> = [];
 	const spawned: string[] = [];
 
@@ -170,7 +178,7 @@ function session(bash: Bash, gate?: (command: string) => string | undefined) {
 		return tool.execute(id, params, undefined, undefined, ctx);
 	};
 
-	return { recorder, cwd, call, seenByGate, tool, spawned };
+	return { recorder, cwd, call, seenByGate, tool, spawned, sessionId: ctx.sessionManager.getSessionId() };
 }
 
 function text(result: { content: Array<{ type: string; text?: string }> }) {
@@ -261,6 +269,31 @@ void describe("exec_command policy: a job starts as the session's bash call", ()
 		assert.ok(data.id && findJob(data.id)?.pid === data.pid, "a job of this process with that pid");
 		assert.ok(data.log_path && existsSync(data.log_path), "its log exists");
 		assert.equal(readJobRecords(jobRecordsDir(cwd)).length, 1, "a crash record for the next session's sweep");
+	});
+
+	void it("runs a job through Pi's built-in bash in the configured shell, with the shell command prefix and the session environment, and shows and records the command as written", async () => {
+		const shellPath = writeExecutable(
+			createTestDir(),
+			"session-shell",
+			'#!/bin/bash\necho "via session-shell"\nexec /bin/bash "$@"\n',
+		);
+
+		const prefixed = { shellPath, shellCommandPrefix: "PREFIXED=from-prefix" };
+		const { recorder, cwd, call, sessionId } = session("builtin", () => undefined, prefixed);
+		const command = `echo "$PREFIXED $PI_SESSION_ID"; until [ -e release ]; do sleep 0.01; done`;
+		const id = structured(await call("call-1", startArgs(command))).id ?? "";
+
+		assert.deepEqual(
+			readJobRecords(jobRecordsDir(cwd)).map((read) => ("record" in read ? read.record.command : read.error)),
+			[command],
+			"the crash record",
+		);
+		assert.equal(structured(await call("call-2", { action: "status" })).jobs?.[0]?.command, command);
+		writeFileSync(join(cwd, "release"), "");
+		const said = await exitText(recorder, id);
+
+		assert.ok(sessionId.length > 0);
+		assert.ok(said.includes(`: ${command}. Whole log:\nvia session-shell\nfrom-prefix ${sessionId}`), said);
 	});
 
 	void it("runs the job through a bash another extension replaced, and names it with its title", async () => {

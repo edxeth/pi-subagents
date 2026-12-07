@@ -8,6 +8,7 @@ import { jobRecordsDir, removeJobRecord, writeJobRecord } from "../runtime/backg
 import {
 	type BackgroundJob,
 	findJob,
+	type JobShell,
 	type JobState,
 	type Leftovers,
 	listJobs,
@@ -340,11 +341,12 @@ export function registerBackgroundCommandTool(pi: ExtensionAPI, shouldRegister: 
 		const logFolder = jobLogFolderForJobs(sessionId, recordsDir);
 		const spawned: SpawnedJob = {};
 
-		const startOwnJob = (command: string) => {
+		const startOwnJob = (command: string, shell: JobShell) => {
 			spawned.job = startInJobLogFolder(logFolder, sessionId, recordsDir, (folder) =>
 				startJob({
 					title: request.title,
 					command,
+					shell,
 					cwd,
 					timeoutMs: request.timeout === undefined ? undefined : request.timeout * MS_PER_SECOND,
 					logPathFor: (id) => join(folder, jobLogFileName(id)),

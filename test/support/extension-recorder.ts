@@ -205,7 +205,7 @@ export class ExtensionRecorder implements ExtensionAPI {
 
 	readonly events: EventBus = createEventBus();
 
-	private readonly settingsManager = SettingsManager.inMemory();
+	readonly settingsManager = SettingsManager.inMemory();
 
 	private activeToolNames: string[] = [];
 
