@@ -384,11 +384,12 @@ void describe("job log removal proves no process still has a log open (round 3 F
 		const folder = ensureSessionJobLogFolder(SESSION, recordsDir());
 		const dir = createTestDir();
 		const pidFile = join(dir, "escaped.pid");
+		const leftMarker = join(dir, "left-the-group");
 
 		t.after(() => stopAllJobs());
 
 		const job = startJob({
-			command: `perl -MPOSIX -e 'POSIX::setsid() or die; exec "sleep", "30"' & echo $! > ${pidFile}`,
+			command: `perl -MPOSIX -e 'POSIX::setsid() or die; open(my $left, ">", $ARGV[0]) or die; close($left); exec "sleep", "30"' ${leftMarker} & echo $! > ${pidFile}; while [ ! -e ${leftMarker} ] && kill -0 $! 2>/dev/null; do sleep 0.01; done`,
 			cwd: dir,
 			logPathFor: (id) => join(folder, `${id}.log`),
 			onEnd: () => {},
