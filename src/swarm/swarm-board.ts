@@ -95,23 +95,21 @@ function readTable(lines: readonly string[]) {
 		if (!line.trim().startsWith("|")) return false;
 		const cells = new Set(tableCells(line).map((cell) => cell.toLowerCase()));
 
-		return cells.has("#") && cells.has("state");
+		return cells.has("state");
 	});
 
 	if (headerIndex === -1) return { parsed: false, reason: "no table with a State column" } satisfies BoardProgress;
 	const header = tableCells(lines[headerIndex] ?? "");
 	const stateColumn = header.findIndex((cell) => cell.toLowerCase() === "state");
 
-	if (!isSeparatorRow(tableCells(lines[headerIndex + 1] ?? ""))) {
-		return { parsed: false, reason: "the table header has no separator row" } satisfies BoardProgress;
-	}
-
 	let rows = 0;
 	let finished = true;
 
-	for (const line of lines.slice(headerIndex + 2)) {
+	for (const line of lines.slice(headerIndex + 1)) {
 		if (!line.trim().startsWith("|")) continue;
 		const cells = tableCells(line);
+
+		if (isSeparatorRow(cells)) continue;
 
 		if (cells.length !== header.length) {
 			return {

@@ -94,7 +94,7 @@ function onState(boardFile: string) {
 
 function boardPathOf(h: SwarmSession) {
 	const [first] = messagesOfType(h, INSTRUCTIONS);
-	const match = first?.text.match(/Keep the plan in (\S+), one row per task/);
+	const match = first?.text.match(/Keep the plan in (\S+),/);
 	assert.ok(match?.[1], "the instructions name the board file");
 
 	return match[1];
@@ -258,6 +258,25 @@ void describe("the end of a swarm", () => {
 		assert.equal(h.notices.filter((notice) => notice.startsWith("The swarm is finished")).length, 1);
 		await h.session.prompt("/swarm");
 		assert.match(h.notices.at(-1) ?? "", /^No swarm is active\./);
+	});
+
+	void it("reads a table the lead rewrote with its own columns and no separator row, as a live Sonnet lead did", async (t) => {
+		const h = await swarmSession(t);
+		await startSwarm(h);
+		const boardFile = boardPathOf(h);
+
+		writeFileSync(
+			boardFile,
+			[
+				"| task | files | waits | agent | state |",
+				"| fix 4 files + pair.txt | src/*.txt | - | lead (too small to split) | done |",
+				"",
+			].join("\n"),
+		);
+		await h.session.prompt("Report");
+		await h.settle(2);
+
+		assert.deepEqual(stateEntries(h).at(-1), { version: 1, active: false });
 	});
 
 	void it("stays on while a row is open, the board has no rows, or the board cannot be parsed", async (t) => {

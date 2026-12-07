@@ -8,7 +8,7 @@ const SWARM_INSTRUCTIONS_TEMPLATE = `The user asked for this task as a swarm: yo
 
 1. Look first, yourself or with read-only agents, until you can list the real pieces of work.
 2. One task is one piece with its own files and its own quick check. Use one agent per such piece, never more. Work that is sequential or shares files stays with one agent; if little splits, say so and use one agent or a few. Before the first launch, say how many agents you will use and why.
-3. Keep the plan in ${BOARD_FILE}, one row per task: what it covers, the files it owns, what it waits for, agent, child name, state, result. Edit one row at a time; never rewrite the file. If you lose track, read it again.
+3. Keep the plan in ${BOARD_FILE}, which already holds an empty table: add one row per task under it and keep its columns. Edit one row at a time; never rewrite the file. If you lose track, read it again.
 4. The plan may change. When a result changes the picture, add, split, drop or reorder rows and launch more agents; note why in one line on the board.
 5. Pick each agent from \`<subagents>\` by what the task needs. Prefer later_message and exits_automatically agents. Avoid wait_here agents (you wait for their whole batch) and human_or_agent_must_finish agents (they hold a slot until someone closes them).
 6. One file has one writer at a time. This covers you, agents that edit this checkout, and own_worktree agents alike. Prefer own_worktree agents for code changes.
