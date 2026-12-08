@@ -1,39 +1,64 @@
-import { realpathSync } from "node:fs";
+import { statSync } from "node:fs";
 import { resolve } from "node:path";
+import type { RunningSubagent } from "../types.ts";
 
-declare global {
-	var piSubagentsResumeStartsV1: Set<string> | undefined;
+interface ResumeOwnership {
+	starting: Set<string>;
+	runningIdentities: WeakMap<RunningSubagent, string>;
 }
 
-const startingResumes = (globalThis.piSubagentsResumeStartsV1 ??= new Set());
+declare global {
+	var piSubagentsResumeStartsV2: ResumeOwnership | undefined;
+}
 
-const UNRESOLVABLE_PATH_CODES = new Set(["ENOENT", "ENOTDIR", "ELOOP"]);
+const ownership = (globalThis.piSubagentsResumeStartsV2 ??= { starting: new Set(), runningIdentities: new WeakMap() });
 
-export function sessionFileIdentity(path: string) {
+function fileIdentity(path: string) {
+	const stats = statSync(path, { bigint: true });
+
+	return `file:${stats.dev}:${stats.ino}`;
+}
+
+function lexicalIdentity(path: string) {
+	return `path:${resolve(path)}`;
+}
+
+function bestKnownIdentity(path: string) {
 	try {
-		return realpathSync(path);
-	} catch (error) {
-		if (error instanceof Error && "code" in error && UNRESOLVABLE_PATH_CODES.has(String(error.code))) {
-			return resolve(path);
-		}
-
-		throw error;
+		return fileIdentity(path);
+	} catch {
+		return lexicalIdentity(path);
 	}
 }
 
-export function claimResumeStart(sessionFile: string) {
-	const key = sessionFileIdentity(sessionFile);
+export function isSameSessionFile(requested: string, other: string, otherIdentity = bestKnownIdentity(other)) {
+	return resolve(requested) === resolve(other) || bestKnownIdentity(requested) === otherIdentity;
+}
 
-	if (startingResumes.has(key)) {
+export function rememberRunningSession(running: RunningSubagent, identity: string) {
+	ownership.runningIdentities.set(running, identity);
+}
+
+export function runningSessionIdentity(running: RunningSubagent, sessionFile: string) {
+	return ownership.runningIdentities.get(running) ?? bestKnownIdentity(sessionFile);
+}
+
+export function claimResumeStart(sessionFile: string) {
+	const identity = fileIdentity(sessionFile);
+
+	if (ownership.starting.has(identity)) {
 		throw new Error(
 			`Session ${sessionFile} is already being resumed by another call, and its child is still starting. ` +
 				"Wait for that resume to finish; a second child is not started.",
 		);
 	}
 
-	startingResumes.add(key);
+	ownership.starting.add(identity);
 
-	return () => {
-		startingResumes.delete(key);
+	return {
+		identity,
+		release: () => {
+			ownership.starting.delete(identity);
+		},
 	};
 }

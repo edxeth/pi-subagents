@@ -1,17 +1,29 @@
 import { once } from "node:events";
-import { readFileSync, rmSync, symlinkSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, linkSync, mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach } from "node:test";
 import { asyncProperty, assert as checkProperty, array, boolean, constantFrom, integer, record } from "fast-check";
 import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/runtime/resume-service.ts";
 import { claimResumeStart } from "../../src/runtime/resume-starts.ts";
 import { completedSubagentResults } from "../../src/runtime/state.ts";
+import { watchBackgroundSubagent } from "../../src/runtime/wiring.ts";
 import { registerSubagentResumeTool } from "../../src/tools/resume-tool.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
-import { assert, createTestDir, describe, existsSync, it, writeExecutable, writeFileSync } from "../support/index.ts";
+import {
+	assert,
+	createTestDir,
+	describe,
+	existsSync,
+	herdrCoreCalls,
+	it,
+	useOnlyFakeHerdrCore,
+	writeExecutable,
+	writeFileSync,
+} from "../support/index.ts";
 import { resetSubagentStateForTest } from "../support/project.ts";
 import { createOverlay, disposeCreatedOverlays } from "../tools/overlay-harness.ts";
 
@@ -60,7 +72,7 @@ function countStarts(dir: string) {
 			: 0;
 }
 
-function writeBackgroundSession(dir: string, name: string) {
+function writeBackgroundSession(dir: string, name: string, childCwd = dir, mode = "background") {
 	const sessionFile = join(dir, `${name}.jsonl`);
 	const timestamp = "2026-12-08T00:00:00.000Z";
 
@@ -68,7 +80,7 @@ function writeBackgroundSession(dir: string, name: string) {
 		version: 1,
 		timestamp,
 		name,
-		mode: "background",
+		mode,
 		sessionMode: "lineage-only",
 		parentClosePolicy: "terminate",
 		async: true,
@@ -79,20 +91,28 @@ function writeBackgroundSession(dir: string, name: string) {
 		noContextFiles: false,
 		noSession: false,
 		agentConfigDir: dir,
-		cwd: dir,
+		cwd: childCwd,
 		boundarySystemPrompt: false,
 	};
 
 	writeFileSync(
 		sessionFile,
 		[
-			JSON.stringify({ type: "session", version: 3, id: name, timestamp, cwd: dir }),
+			JSON.stringify({ type: "session", version: 3, id: name, timestamp, cwd: childCwd }),
 			JSON.stringify({ type: "custom", customType: "pi-subagents_launch_metadata", id: "m0", data: metadata }),
 			"",
 		].join("\n"),
 	);
 
 	return sessionFile;
+}
+
+function processState(pid: string) {
+	try {
+		return execFileSync("ps", ["-o", "stat=", "-p", pid], { encoding: "utf8" }).trim().replace(/^Z.*/, "");
+	} catch {
+		return "";
+	}
 }
 
 async function childrenExited(runnings: Array<RunningSubagent | undefined>) {
@@ -330,6 +350,150 @@ void describe("overlapping resumes of one saved session start at most one child,
 		assert.equal(starts(sessionFile), 1);
 	});
 
+	void it("start one child when overlapping resumes name one session through a hard link", async () => {
+		const dir = createTestDir();
+		const starts = countStarts(dir);
+		const sessionFile = writeBackgroundSession(dir, "child");
+		const hardLink = join(dir, "hard-link.jsonl");
+		linkSync(sessionFile, hardLink);
+		const wired: RunningSubagent[] = [];
+		const resume = resumeTool(serviceRuntime(), wired);
+
+		const outcomes = await Promise.allSettled([resume(sessionFile), resume(hardLink)]);
+		await assert.rejects(resume(hardLink), /is already running with id/);
+		await childrenExited(wired);
+
+		assert.deepEqual(
+			outcomes.map((outcome) => outcome.status),
+			["fulfilled", "rejected"],
+		);
+		assert.equal(starts(sessionFile) + starts(hardLink), 1);
+	});
+
+	void it("start the child on the session file the relative path names in the caller's folder, not in the child's", async () => {
+		const dir = createTestDir();
+		const childCwd = join(dir, "child-cwd");
+		mkdirSync(childCwd);
+		const starts = countStarts(dir);
+		const callerFile = writeBackgroundSession(dir, "child", childCwd);
+		const childCwdFile = writeBackgroundSession(childCwd, "child", childCwd);
+		const wired: RunningSubagent[] = [];
+		const resume = resumeTool(serviceRuntime(), wired);
+		const callerCwd = process.cwd();
+		process.chdir(dir);
+
+		try {
+			await Promise.all([resume("child.jsonl"), resume(childCwdFile)]);
+		} finally {
+			process.chdir(callerCwd);
+		}
+
+		await childrenExited(wired);
+
+		assert.equal(starts(callerFile), 1);
+		assert.equal(starts(childCwdFile), 1);
+		assert.deepEqual(
+			wired.map((running) => running.sessionFile),
+			[callerFile, childCwdFile],
+		);
+	});
+
+	void it("resume a session while an unrelated running child's folder is unreadable, and still refuse a hard link of a resumed one", async () => {
+		const dir = createTestDir();
+		const starts = countStarts(dir);
+		const locked = join(dir, "locked");
+		mkdirSync(locked);
+		const runningFile = writeBackgroundSession(locked, "running");
+		const hardLink = join(dir, "running-link.jsonl");
+		linkSync(runningFile, hardLink);
+		const runtime = serviceRuntime();
+		const wired: RunningSubagent[] = [];
+		const resume = resumeTool(runtime, wired);
+		await resume(runningFile);
+		runtime.runningSubagents.set("fresh-launch", {
+			...wired[0],
+			id: "fresh-launch",
+			sessionFile: join(locked, "fresh.jsonl"),
+		});
+		chmodSync(locked, 0);
+
+		try {
+			const sessionFile = writeBackgroundSession(dir, "other");
+			await resume(sessionFile);
+			await assert.rejects(resume(hardLink), /is already running with id/);
+			await childrenExited(wired);
+
+			assert.equal(starts(sessionFile), 1);
+			assert.equal(starts(hardLink), 0);
+		} finally {
+			chmodSync(locked, 0o700);
+		}
+	});
+
+	void it("stop a child whose launch record could not be saved, so a retry starts the only child", async () => {
+		const dir = createTestDir();
+		const pids = join(dir, "pids");
+		const stops = join(dir, "stops");
+		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
+			dir,
+			"sleeping-pi",
+			`#!/bin/sh\necho "$$" >> ${JSON.stringify(pids)}\ntrap 'echo stopped >> ${JSON.stringify(stops)}; exit 143' TERM\nsleep 300 &\nwait\n`,
+		);
+		const sessionFile = writeBackgroundSession(dir, "child");
+		const runtime: ResumeServiceRuntime = { ...serviceRuntime(), watchBackgroundSubagent };
+
+		const resume = () =>
+			resumeSubagentSession({ trustedProjectCwd: null, sessionFile, task: "go", model: "provider/model" }, runtime);
+
+		chmodSync(sessionFile, 0o444);
+
+		await assert.rejects(resume(), /failed after its resumed child started: EACCES.*The child was stopped/);
+		const [firstPid] = readFileSync(pids, "utf8").trim().split("\n");
+		assert.match(firstPid, /^\d+$/);
+		assert.equal(processState(firstPid), "", "the first child is gone before the resume fails");
+		assert.equal(readFileSync(stops, "utf8"), "stopped\n", "the first child was stopped, not left to end");
+		assert.equal(runtime.runningSubagents.size, 0);
+
+		chmodSync(sessionFile, 0o644);
+		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
+			dir,
+			"quick-pi",
+			`#!/bin/sh\necho "$$" >> ${JSON.stringify(pids)}\ncat > /dev/null\n`,
+		);
+		const running = await resume();
+
+		try {
+			await childrenExited([running]);
+		} finally {
+			running.childProcess?.kill("SIGTERM");
+		}
+
+		assert.equal(readFileSync(pids, "utf8").trim().split("\n").length, 2);
+	});
+
+	void it("close the terminal of an interactive child whose launch record could not be saved", async () => {
+		const dir = createTestDir();
+		countStarts(dir);
+		const savedPath = process.env.PATH;
+		const hcLog = useOnlyFakeHerdrCore(dir);
+
+		try {
+			const sessionFile = writeBackgroundSession(dir, "child", dir, "interactive");
+			const runtime = serviceRuntime();
+			chmodSync(sessionFile, 0o444);
+
+			await assert.rejects(
+				resumeSubagentSession({ trustedProjectCwd: null, sessionFile, task: "go", model: "provider/model" }, runtime),
+				/failed after its resumed child started: EACCES.*The child was stopped/,
+			);
+
+			assert.ok(herdrCoreCalls(hcLog).includes("kill t7"), herdrCoreCalls(hcLog).join("\n"));
+			assert.equal(runtime.runningSubagents.size, 0);
+		} finally {
+			process.env.PATH = savedPath;
+		}
+	});
+
 	void it("refuse a resume from a reloaded extension while the earlier instance still starts that session's child", async () => {
 		const dir = createTestDir();
 		const sessionFile = writeBackgroundSession(dir, "child");
@@ -338,10 +502,10 @@ void describe("overlapping resumes of one saved session start at most one child,
 			new URL("../../src/runtime/resume-starts.ts?reload=1", import.meta.url).href
 		);
 
-		const release = claimResumeStart(sessionFile);
+		const claim = claimResumeStart(sessionFile);
 		assert.throws(() => reloaded.claimResumeStart(sessionFile), /already being resumed/);
-		release();
-		reloaded.claimResumeStart(sessionFile)();
+		claim.release();
+		reloaded.claimResumeStart(sessionFile).release();
 	});
 
 	void it("start at most one child per session for any mix of overlapping and failing resumes", async () => {

@@ -1,11 +1,11 @@
 import { agentTag } from "../agents/agent-tag.ts";
 import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getExtensionLaunchArgs, getPersistedPromptLaunchArgs, getPersistedSessionParityArgs } from "../launch/prep.ts";
 import { getResumeCwd, resolveResumeLaunchMetadata, type ResumeLaunchMetadata } from "../launch/resume.ts";
 import { expandSubagentTask } from "../launch/task-expansion.ts";
-import { muxSetupHint } from "../mux.ts";
+import { closeSurface, muxSetupHint } from "../mux.ts";
 import { mergeResumeInvocationMetadata, resolveResumeLaunchMetadataForInvocation } from "./resume-invocation.ts";
 import { clearSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import { assertStoredPolicyValid, readSubagentLaunchMetadataEntries } from "../session/launch-metadata-reader.ts";
@@ -25,7 +25,12 @@ import type { RunningSubagent, SubagentResult } from "../types.ts";
 import { assertNotVerifierAttemptSession } from "../vf/run/attempt-session.ts";
 import { buildResumeEnvVars } from "./resume-env.ts";
 import { buildResumedRunningRecord } from "./resume-running-record.ts";
-import { claimResumeStart, sessionFileIdentity } from "./resume-starts.ts";
+import {
+	claimResumeStart,
+	isSameSessionFile,
+	rememberRunningSession,
+	runningSessionIdentity,
+} from "./resume-starts.ts";
 import { ChildNotStartedError, deliverResumedBackground, deliverResumedInteractive } from "./resume-delivery.ts";
 import {
 	loadResumeTargetDefaults,
@@ -75,7 +80,8 @@ export interface ResumeSessionInput {
 	thinking?: string;
 }
 
-export async function resumeSubagentSession(input: ResumeSessionInput, runtime: ResumeServiceRuntime) {
+export async function resumeSubagentSession(requestedInput: ResumeSessionInput, runtime: ResumeServiceRuntime) {
+	const input = { ...requestedInput, sessionFile: resolve(requestedInput.sessionFile) };
 	assertNotVerifierAttemptSession(input.sessionFile, process.cwd());
 	const verifiedRunDir = process.env.PI_SUBAGENT_VF_RUN_DIR;
 
@@ -183,10 +189,10 @@ function assertResumeMuxAvailable(
 }
 
 function assertResumeSessionNotRunning(runtime: ResumeServiceRuntime, sessionFile: string) {
-	const requested = sessionFileIdentity(sessionFile);
-
 	for (const existing of runtime.runningSubagents.values()) {
-		if (existing.sessionFile && sessionFileIdentity(existing.sessionFile) === requested) {
+		const existingFile = existing.sessionFile;
+
+		if (existingFile && isSameSessionFile(sessionFile, existingFile, runningSessionIdentity(existing, existingFile))) {
 			throw new Error(
 				`Session "${existing.name}" ${agentTag(existing.agent ?? "subagent")} is already running with id ${existing.id}. ` +
 					"Use subagent_kill first or wait for it to complete.",
@@ -196,7 +202,7 @@ function assertResumeSessionNotRunning(runtime: ResumeServiceRuntime, sessionFil
 }
 
 function assertResumeTargetsEndedSession(parent: WorktreeResumeParent | undefined, sessionFile: string) {
-	if (parent?.sessionFile && sessionFileIdentity(parent.sessionFile) === sessionFileIdentity(sessionFile)) {
+	if (parent?.sessionFile && isSameSessionFile(sessionFile, parent.sessionFile)) {
 		throw new Error(
 			`Session ${sessionFile} is this session itself, and its process is still running. Launch a subagent for the work instead.`,
 		);
@@ -374,16 +380,39 @@ async function startResumedChild(worktree: PreparedWorktreeResume | undefined, d
 
 async function resumeSubagentSessionWithoutWidth(input: ResumeSessionInput, runtime: ResumeServiceRuntime) {
 	assertResumeSessionFileExists(input.sessionFile);
-	const releaseStart = claimResumeStart(input.sessionFile);
+	const claim = claimResumeStart(input.sessionFile);
 
 	try {
-		return await resumeClaimedSession(input, runtime);
+		return await resumeClaimedSession(input, runtime, claim.identity);
 	} finally {
-		releaseStart();
+		claim.release();
 	}
 }
 
-async function resumeClaimedSession(input: ResumeSessionInput, runtime: ResumeServiceRuntime) {
+function closeUnrecordedSurface(running: RunningSubagent) {
+	if (!running.surface) return "The child was stopped";
+
+	try {
+		closeSurface(running.surface);
+
+		return "The child was stopped";
+	} catch (error) {
+		return `Closing its terminal ${running.surface} failed, so the child may still run there: ${error instanceof Error ? error.message : String(error)}`;
+	}
+}
+
+async function stopUnrecordedChild(runtime: ResumeServiceRuntime, running: RunningSubagent, mode: string) {
+	const stop = new AbortController();
+	registerResumeWatcher(runtime, running, mode, stop);
+	stop.abort();
+	const outcome = closeUnrecordedSurface(running);
+	await Promise.allSettled([running.completionPromise]);
+	runtime.runningSubagents.delete(running.id);
+
+	return outcome;
+}
+
+async function resumeClaimedSession(input: ResumeSessionInput, runtime: ResumeServiceRuntime, identity: string) {
 	const parent = runtime.getParentSession?.();
 
 	assertResumeTargetsEndedSession(parent, input.sessionFile);
@@ -503,13 +532,23 @@ async function resumeClaimedSession(input: ResumeSessionInput, runtime: ResumeSe
 		return resumed;
 	});
 
-	persistResumeInvocationMetadata({
-		sessionFile: input.sessionFile,
-		invocationMetadata,
-		invocationMetadataSource: records.invocationMetadataSource,
-		resumedInvocationMetadata,
-	});
+	try {
+		persistResumeInvocationMetadata({
+			sessionFile: input.sessionFile,
+			invocationMetadata,
+			invocationMetadataSource: records.invocationMetadataSource,
+			resumedInvocationMetadata,
+		});
+	} catch (error) {
+		const stopped = await stopUnrecordedChild(runtime, running, records.metadata.mode);
 
+		throw new Error(
+			`Saving the launch record of session ${input.sessionFile} failed after its resumed child started: ${error instanceof Error ? error.message : String(error)}. ${stopped}; fix the cause and resume again.`,
+			{ cause: error },
+		);
+	}
+
+	rememberRunningSession(running, identity);
 	registerResumeWatcher(runtime, running, records.metadata.mode, new AbortController());
 
 	return running;
