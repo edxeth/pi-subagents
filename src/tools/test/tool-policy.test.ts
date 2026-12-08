@@ -1,3 +1,4 @@
+import * as fc from "fast-check";
 import { assert, describe, it } from "../../../test/support/index.ts";
 import {
 	filterToolNames,
@@ -341,6 +342,30 @@ void describe("tool policy", () => {
 	});
 
 	void describe("spawning tool availability behind an extensions allowlist", () => {
+		void it("keeps the requested npm reference and adds spawning support only for a different package", () => {
+			fc.assert(
+				fc.property(fc.stringMatching(/^[a-z][a-z0-9]{0,15}$/), (suffix) => {
+					for (const [name, needsSpawning] of [
+						["pi-subagents", false],
+						[`pi-subagents-${suffix}`, true],
+						[`@${suffix}/pi-subagents`, true],
+					] as const) {
+						for (const spec of [
+							`npm:${name}`,
+							`npm:${name}@3.0.0`,
+							`npm:pi-subagents@npm:${name}@3`,
+							`npm:alias@npm:${name}`,
+						]) {
+							const expected = ["--no-extensions", "-e", "/tmp/done.ts", "-e", spec];
+
+							if (needsSpawning) expected.push("-e", getSubagentsExtensionPathForTest());
+							assert.deepEqual(getExtensionLaunchArgsForTest([spec], "/tmp/done.ts", true), expected);
+						}
+					}
+				}),
+			);
+		});
+
 		void it("force-loads pi-subagents when an extensions list would drop it from a granted child", () => {
 			assert.deepEqual(getExtensionLaunchArgsForTest(["npm:pi-fancy-footer"], "/tmp/subagent-done.ts", true), [
 				"--no-extensions",

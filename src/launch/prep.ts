@@ -218,7 +218,15 @@ export function getSubagentsExtensionPath() {
 }
 
 function includesSubagentsExtension(extensionSpecs: string[]) {
-	return extensionSpecs.some((spec) => /(^|[/@:])pi-subagents(\b|[/@])/.test(spec.trim()));
+	return extensionSpecs.some((spec) => {
+		const source = spec.trim();
+
+		if (!source.startsWith("npm:")) return /(^|[/@:])pi-subagents(\b|[/@])/.test(source);
+
+		const target = source.slice(source.lastIndexOf("npm:") + "npm:".length).trim();
+
+		return /^pi-subagents(?:@|$)/.test(target);
+	});
 }
 
 export function getExtensionLaunchArgs(

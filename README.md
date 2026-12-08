@@ -1240,7 +1240,7 @@ extensions: .pi/extensions/safe-tools.ts, npm:@foo/bar
 ---
 ```
 
-When `extensions` is `none` or an allowlist, Pi launches the child with `--no-extensions`, injects the subagent protocol helper, then loads only the allowlisted extensions.
+When `extensions` is `none` or an allowlist, Pi launches the child with `--no-extensions`, injects the subagent protocol helper, then loads the allowlisted extensions. For a child allowed to spawn, it also adds pi-subagents if the list does not already supply it. For npm entries, the package name must match exactly: `npm:pi-subagents-extra` stays on the list and does not replace `npm:pi-subagents`.
 
 `--no-extensions` also turns off the built-in extensions of Pi that provide `codemode`, `tool_search`, and MCP support. You can list the ones that a child needs as `builtin:codemode`, `builtin:tool-search`, or `builtin:mcp`. In most cases pi-subagents adds them for you (see [Implied built-in extensions](#implied-built-in-extensions)). With `builtin:mcp`, the child connects to every enabled server in `mcp.json`. It turns on `codemode` or `tool_search` for the servers that need them only when that built-in also loads.
 
