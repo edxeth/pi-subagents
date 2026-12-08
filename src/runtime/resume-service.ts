@@ -1,6 +1,6 @@
 import { agentTag } from "../agents/agent-tag.ts";
-import { existsSync, realpathSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getExtensionLaunchArgs, getPersistedPromptLaunchArgs, getPersistedSessionParityArgs } from "../launch/prep.ts";
 import { getResumeCwd, resolveResumeLaunchMetadata, type ResumeLaunchMetadata } from "../launch/resume.ts";
@@ -25,7 +25,7 @@ import type { RunningSubagent, SubagentResult } from "../types.ts";
 import { assertNotVerifierAttemptSession } from "../vf/run/attempt-session.ts";
 import { buildResumeEnvVars } from "./resume-env.ts";
 import { buildResumedRunningRecord } from "./resume-running-record.ts";
-import { claimResumeStart } from "./resume-starts.ts";
+import { claimResumeStart, sessionFileIdentity } from "./resume-starts.ts";
 import { ChildNotStartedError, deliverResumedBackground, deliverResumedInteractive } from "./resume-delivery.ts";
 import {
 	loadResumeTargetDefaults,
@@ -183,10 +183,10 @@ function assertResumeMuxAvailable(
 }
 
 function assertResumeSessionNotRunning(runtime: ResumeServiceRuntime, sessionFile: string) {
-	const normalizedFile = resolve(sessionFile);
+	const requested = sessionFileIdentity(sessionFile);
 
 	for (const existing of runtime.runningSubagents.values()) {
-		if (existing.sessionFile && resolve(existing.sessionFile) === normalizedFile) {
+		if (existing.sessionFile && sessionFileIdentity(existing.sessionFile) === requested) {
 			throw new Error(
 				`Session "${existing.name}" ${agentTag(existing.agent ?? "subagent")} is already running with id ${existing.id}. ` +
 					"Use subagent_kill first or wait for it to complete.",
@@ -195,12 +195,8 @@ function assertResumeSessionNotRunning(runtime: ResumeServiceRuntime, sessionFil
 	}
 }
 
-function fileIdentity(path: string) {
-	return existsSync(path) ? realpathSync(path) : resolve(path);
-}
-
 function assertResumeTargetsEndedSession(parent: WorktreeResumeParent | undefined, sessionFile: string) {
-	if (parent?.sessionFile && fileIdentity(parent.sessionFile) === fileIdentity(sessionFile)) {
+	if (parent?.sessionFile && sessionFileIdentity(parent.sessionFile) === sessionFileIdentity(sessionFile)) {
 		throw new Error(
 			`Session ${sessionFile} is this session itself, and its process is still running. Launch a subagent for the work instead.`,
 		);

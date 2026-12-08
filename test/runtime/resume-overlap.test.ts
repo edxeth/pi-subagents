@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach } from "node:test";
 import { asyncProperty, assert as checkProperty, array, boolean, constantFrom, integer, record } from "fast-check";
@@ -239,6 +239,95 @@ void describe("overlapping resumes of one saved session start at most one child,
 
 		assert.equal(starts(first), 1);
 		assert.equal(starts(second), 1);
+	});
+
+	void it("refuse a subagent_resume through a symlink alias of a session whose child runs", async () => {
+		const dir = createTestDir();
+		const starts = countStarts(dir);
+		const sessionFile = writeBackgroundSession(dir, "child");
+		const alias = join(dir, "alias.jsonl");
+		symlinkSync(sessionFile, alias);
+		const wired: RunningSubagent[] = [];
+		const resume = resumeTool(serviceRuntime(), wired);
+
+		await resume(sessionFile);
+		await assert.rejects(resume(alias), /is already running with id/);
+		await childrenExited(wired);
+
+		assert.equal(starts(sessionFile) + starts(alias), 1);
+		assert.equal(wired.length, 1);
+	});
+
+	void it("refuse an overlay resume through a symlink alias of a session whose child the tool started", async () => {
+		const dir = createTestDir();
+		const starts = countStarts(dir);
+		const sessionFile = writeBackgroundSession(dir, "child");
+		const alias = join(dir, "alias.jsonl");
+		symlinkSync(sessionFile, alias);
+		const wired: RunningSubagent[] = [];
+
+		const { overlay, runtime, ui } = createOverlay({
+			cwd: dir,
+			runtime: { ...serviceRuntime(), wireSubagentSteerBack: (_pi, running) => wired.push(running) },
+		});
+
+		await resumeTool(runtime, wired)(sessionFile);
+		completedSubagentResults.set("done-alias", {
+			...emptyResult(),
+			name: "child",
+			id: "done-alias",
+			sessionFile: alias,
+			mode: "background",
+			status: "completed",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
+			async: true,
+			deliveredTo: null,
+		});
+
+		overlay.handleInput("\x1b[C");
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		overlay.handleInput("m");
+
+		for (const key of "Continue.") overlay.handleInput(key);
+
+		overlay.handleInput("\r");
+		const deadline = Date.now() + 10_000;
+
+		while (!ui.notifications.some((n) => /Resumed child|Failed/.test(n.message)) && Date.now() < deadline) {
+			// oxlint-disable-next-line no-await-in-loop -- waits for the overlay's own async resume to report
+			await new Promise<void>((resolve) => setImmediate(resolve));
+		}
+
+		await childrenExited(wired);
+
+		assert.match(
+			ui.notifications.find((n) => /Resumed child|Failed/.test(n.message))?.message ?? "",
+			/^Failed: .*is already running with id/,
+		);
+		assert.equal(starts(sessionFile) + starts(alias), 1);
+		assert.equal(wired.length, 1);
+	});
+
+	void it("resume a session while the running map holds a child whose session file or alias is gone", async () => {
+		const dir = createTestDir();
+		const starts = countStarts(dir);
+		const goneFile = writeBackgroundSession(dir, "gone");
+		const danglingAlias = join(dir, "dangling.jsonl");
+		symlinkSync(goneFile, danglingAlias);
+		const runtime = serviceRuntime();
+		const wired: RunningSubagent[] = [];
+		const resume = resumeTool(runtime, wired);
+		await resume(goneFile);
+		const stale = wired[0];
+		runtime.runningSubagents.set("stale-alias", { ...stale, id: "stale-alias", sessionFile: danglingAlias });
+		rmSync(goneFile);
+
+		const sessionFile = writeBackgroundSession(dir, "other");
+		await resume(sessionFile);
+		await childrenExited(wired);
+
+		assert.equal(starts(sessionFile), 1);
 	});
 
 	void it("refuse a resume from a reloaded extension while the earlier instance still starts that session's child", async () => {
