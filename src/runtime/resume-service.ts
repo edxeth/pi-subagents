@@ -25,6 +25,7 @@ import type { RunningSubagent, SubagentResult } from "../types.ts";
 import { assertNotVerifierAttemptSession } from "../vf/run/attempt-session.ts";
 import { buildResumeEnvVars } from "./resume-env.ts";
 import { buildResumedRunningRecord } from "./resume-running-record.ts";
+import { claimResumeStart } from "./resume-starts.ts";
 import { ChildNotStartedError, deliverResumedBackground, deliverResumedInteractive } from "./resume-delivery.ts";
 import {
 	loadResumeTargetDefaults,
@@ -376,9 +377,19 @@ async function startResumedChild(worktree: PreparedWorktreeResume | undefined, d
 }
 
 async function resumeSubagentSessionWithoutWidth(input: ResumeSessionInput, runtime: ResumeServiceRuntime) {
+	assertResumeSessionFileExists(input.sessionFile);
+	const releaseStart = claimResumeStart(input.sessionFile);
+
+	try {
+		return await resumeClaimedSession(input, runtime);
+	} finally {
+		releaseStart();
+	}
+}
+
+async function resumeClaimedSession(input: ResumeSessionInput, runtime: ResumeServiceRuntime) {
 	const parent = runtime.getParentSession?.();
 
-	assertResumeSessionFileExists(input.sessionFile);
 	assertResumeTargetsEndedSession(parent, input.sessionFile);
 
 	const explicitMode = isResumeMode(input.mode) ? input.mode : undefined;

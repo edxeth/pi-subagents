@@ -1082,6 +1082,8 @@ Resume tries to preserve the original launch shape: mode, model, prompt style, c
 
 A session cannot resume itself, because its own process still writes the file. `subagent_resume` refuses it, also through a symlink: `Session <session file> is this session itself, and its process is still running. Launch a subagent for the work instead.`
 
+One saved session runs at most one child at a time. A resume of a session whose child is still starting, from `subagent_resume` or from the `/subagents` overlay, fails without starting a second child: `Session <session file> is already being resumed by another call, and its child is still starting. Wait for that resume to finish; a second child is not started.` After the start, a resume of a session whose child runs fails with `Use subagent_kill first or wait for it to complete.` A resume that failed before its child started leaves the session free to resume again.
+
 Do not resume attempt sessions of an `llm-as-a-verifier` launch. New attempts carry a `<session file>.vf-attempt` sidecar in every session mode, including `session-mode: standalone`. `subagent_resume` refuses attempts identified by their launch metadata or sidecar from every caller, even if the run folder was deleted:
 
 ```text
