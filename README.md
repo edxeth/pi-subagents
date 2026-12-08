@@ -1598,7 +1598,7 @@ To integrate them into the parent checkout, run this command exactly as written 
 git -C '/home/me/project' diff --no-ext-diff --no-textconv --no-color --no-relative --submodule=short -U3 --src-prefix=a/ --dst-prefix=b/ --binary b6f7fa6ce87261e90d5d3e79234732c0d80377be 7fc63d2d744bbf3b08bb58472e3440fef16bf8c9 | git -C '/home/me/project' apply --whitespace=nowarn --no-ignore-whitespace
 ```
 
-These changes are not in the parent checkout yet: they reach it only when you, or an agent that does not work in its own worktree, run a command above.
+These changes are not in the parent checkout yet: they reach it only when you, or an agent that does not work in its own worktree, run a command above. A new subagent launched in its own worktree starts with the parent checkout’s files at launch. Wait for the command to finish before launching a subagent that needs these changes. Applying them does not update other existing worktrees.
 
 Notes:
 - An integration command applies nothing when a hunk conflicts or an added path already exists. After any failure, check `git status` in the parent checkout before you retry.

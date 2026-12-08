@@ -98,7 +98,7 @@ function notes(branch: string) {
 }
 
 const PARENT_CHECKOUT_REACH =
-	"These changes are not in the parent checkout yet: they reach it only when you, or an agent that does not work in its own worktree, run a command above.";
+	"These changes are not in the parent checkout yet: they reach it only when you, or an agent that does not work in its own worktree, run a command above. A new subagent launched in its own worktree starts with the parent checkout’s files at launch. Wait for the command to finish before launching a subagent that needs these changes. Applying them does not update other existing worktrees.";
 
 function facts(lines: readonly (readonly [string, string])[]) {
 	return lines.map(([label, value]) => `- ${label}: \`${value}\``).join("\n");
