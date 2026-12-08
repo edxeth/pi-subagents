@@ -182,11 +182,12 @@ function worktreeSentence(running: Pick<RunningSubagent, "worktree">) {
 }
 
 export function formatResumedSubagentText(
-	running: Pick<RunningSubagent, "name" | "worktree" | "backgroundHostFallback">,
+	running: Pick<RunningSubagent, "name" | "worktree" | "backgroundHostFallback" | "startWarning">,
 ) {
 	const sentence = worktreeSentence(running);
+	const startWarning = running.startWarning ? `\n\nWarning: ${running.startWarning}` : "";
 
-	return `Session "${running.name}" resumed. Its report arrives later as a steer message: do not poll, and do not assume its results before it appears.${sentence ? ` ${sentence}` : ""}${formatBackgroundHostFallbackNote(running)}`;
+	return `Session "${running.name}" resumed. Its report arrives later as a steer message: do not poll, and do not assume its results before it appears.${sentence ? ` ${sentence}` : ""}${formatBackgroundHostFallbackNote(running)}${startWarning}`;
 }
 
 function getStartedSubagentResult(running: RunningSubagent) {

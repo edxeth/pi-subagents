@@ -1,64 +1,98 @@
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import type { RunningSubagent } from "../types.ts";
+import { outstandingWork } from "./outstanding-work.ts";
 
 interface ResumeOwnership {
 	starting: Set<string>;
-	runningIdentities: WeakMap<RunningSubagent, string>;
+	seenIdentities: Map<string, string>;
+	stopSeeingRunning?: () => void;
 }
 
 declare global {
-	var piSubagentsResumeStartsV2: ResumeOwnership | undefined;
+	var piSubagentsResumeStartsV3: ResumeOwnership | undefined;
 }
 
-const ownership = (globalThis.piSubagentsResumeStartsV2 ??= { starting: new Set(), runningIdentities: new WeakMap() });
+const ownership: ResumeOwnership = (globalThis.piSubagentsResumeStartsV3 ??= {
+	starting: new Set(),
+	seenIdentities: new Map(),
+});
 
-function fileIdentity(path: string) {
+type SessionFileIdentity = { kind: "file"; key: string } | { kind: "absent" } | { kind: "unknown"; reason: string };
+
+const ABSENT_PATH_CODES = new Set(["ENOENT", "ENOTDIR"]);
+
+function observeIdentity(path: string) {
 	const stats = statSync(path, { bigint: true });
+	const key = `${stats.dev}:${stats.ino}`;
+	ownership.seenIdentities.set(resolve(path), key);
 
-	return `file:${stats.dev}:${stats.ino}`;
+	return key;
 }
 
-function lexicalIdentity(path: string) {
-	return `path:${resolve(path)}`;
-}
+function sessionFileIdentity(path: string) {
+	let identity: SessionFileIdentity;
 
-function bestKnownIdentity(path: string) {
 	try {
-		return fileIdentity(path);
-	} catch {
-		return lexicalIdentity(path);
+		identity = { kind: "file", key: observeIdentity(path) };
+	} catch (error) {
+		const seen = ownership.seenIdentities.get(resolve(path));
+		const code = error instanceof Error && "code" in error ? String(error.code) : "";
+
+		if (seen) identity = { kind: "file", key: seen };
+		else if (ABSENT_PATH_CODES.has(code)) identity = { kind: "absent" };
+		else identity = { kind: "unknown", reason: error instanceof Error ? error.message : String(error) };
+	}
+
+	return identity;
+}
+
+function seeRunningSessions() {
+	for (const running of outstandingWork.running.values()) {
+		if (running.sessionFile && !ownership.seenIdentities.has(resolve(running.sessionFile))) {
+			sessionFileIdentity(running.sessionFile);
+		}
 	}
 }
 
-export function isSameSessionFile(requested: string, other: string, otherIdentity = bestKnownIdentity(other)) {
-	return resolve(requested) === resolve(other) || bestKnownIdentity(requested) === otherIdentity;
+ownership.stopSeeingRunning?.();
+
+ownership.stopSeeingRunning = outstandingWork.subscribeRunning(seeRunningSessions);
+
+export type SessionMatch = { kind: "same" } | { kind: "different" } | { kind: "unknown"; reason: string };
+
+export function matchSessionFile(requested: { path: string; key: string }, other: string) {
+	const identity = sessionFileIdentity(other);
+	let match: SessionMatch;
+
+	if (resolve(requested.path) === resolve(other)) match = { kind: "same" };
+	else if (identity.kind === "file") match = identity.key === requested.key ? { kind: "same" } : { kind: "different" };
+	else if (identity.kind === "absent") match = { kind: "different" };
+	else match = identity;
+
+	return match;
 }
 
-export function rememberRunningSession(running: RunningSubagent, identity: string) {
-	ownership.runningIdentities.set(running, identity);
-}
-
-export function runningSessionIdentity(running: RunningSubagent, sessionFile: string) {
-	return ownership.runningIdentities.get(running) ?? bestKnownIdentity(sessionFile);
+export function seeRunningSession(running: Pick<RunningSubagent, "sessionFile">) {
+	sessionFileIdentity(running.sessionFile);
 }
 
 export function claimResumeStart(sessionFile: string) {
-	const identity = fileIdentity(sessionFile);
+	const key = observeIdentity(sessionFile);
 
-	if (ownership.starting.has(identity)) {
+	if (ownership.starting.has(key)) {
 		throw new Error(
 			`Session ${sessionFile} is already being resumed by another call, and its child is still starting. ` +
 				"Wait for that resume to finish; a second child is not started.",
 		);
 	}
 
-	ownership.starting.add(identity);
+	ownership.starting.add(key);
 
 	return {
-		identity,
+		requested: { path: sessionFile, key },
 		release: () => {
-			ownership.starting.delete(identity);
+			ownership.starting.delete(key);
 		},
 	};
 }

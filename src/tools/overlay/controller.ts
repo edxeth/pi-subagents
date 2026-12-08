@@ -529,7 +529,9 @@ export class SubagentsOverlayController implements Component {
 			}
 
 			completedSubagentResults.delete(item.id);
-			this.ctx.ui.notify(`Resumed ${item.name}.`, "info");
+
+			if (running.startWarning) this.ctx.ui.notify(`Resumed ${item.name}. Warning: ${running.startWarning}`, "warning");
+			else this.ctx.ui.notify(`Resumed ${item.name}.`, "info");
 			this.refreshItems();
 		} catch (err) {
 			this.ctx.ui.notify(`Failed: ${err instanceof Error ? err.message : String(err)}`, "error");

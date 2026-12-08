@@ -1,13 +1,11 @@
 import { once } from "node:events";
-import { execFileSync } from "node:child_process";
 import { chmodSync, linkSync, mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach } from "node:test";
 import { asyncProperty, assert as checkProperty, array, boolean, constantFrom, integer, record } from "fast-check";
 import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/runtime/resume-service.ts";
-import { claimResumeStart } from "../../src/runtime/resume-starts.ts";
-import { completedSubagentResults } from "../../src/runtime/state.ts";
-import { watchBackgroundSubagent } from "../../src/runtime/wiring.ts";
+import { claimResumeStart, matchSessionFile } from "../../src/runtime/resume-starts.ts";
+import { completedSubagentResults, runningSubagents as globalRunningSubagents } from "../../src/runtime/state.ts";
 import { registerSubagentResumeTool } from "../../src/tools/resume-tool.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
@@ -32,6 +30,12 @@ isolateAmbientSpawnGrant();
 const savedCommand = process.env.PI_SUBAGENT_PI_COMMAND;
 
 afterEach(() => {
+	for (const [key, value] of savedHerdrEnv) {
+		if (value === undefined) delete process.env[key];
+		else process.env[key] = value;
+	}
+
+	savedHerdrEnv.clear();
 	disposeCreatedOverlays();
 	resetSubagentStateForTest();
 
@@ -107,12 +111,18 @@ function writeBackgroundSession(dir: string, name: string, childCwd = dir, mode 
 	return sessionFile;
 }
 
-function processState(pid: string) {
-	try {
-		return execFileSync("ps", ["-o", "stat=", "-p", pid], { encoding: "utf8" }).trim().replace(/^Z.*/, "");
-	} catch {
-		return "";
+const savedHerdrEnv = new Map<string, string | undefined>();
+
+function useHerdrCoreForTest(dir: string, behavior: Record<string, string>) {
+	for (const key of ["PATH", "FAKE_HC_LOG", "FAKE_HC_LABELS", ...Object.keys(behavior)]) {
+		if (!savedHerdrEnv.has(key)) savedHerdrEnv.set(key, process.env[key]);
 	}
+
+	const log = useOnlyFakeHerdrCore(dir);
+	countStarts(dir);
+	Object.assign(process.env, behavior);
+
+	return log;
 }
 
 async function childrenExited(runnings: Array<RunningSubagent | undefined>) {
@@ -126,6 +136,10 @@ async function childrenExited(runnings: Array<RunningSubagent | undefined>) {
 			if (child.exitCode === null && child.signalCode === null) await once(child, "exit");
 		}),
 	);
+}
+
+function parentRuntime(sessionFile: string) {
+	return { ...serviceRuntime(), getParentSession: () => ({ sessionId: "parent", sessionFile }) };
 }
 
 function resumeTool(runtime: ResumeServiceRuntime, wired: RunningSubagent[]) {
@@ -398,99 +412,208 @@ void describe("overlapping resumes of one saved session start at most one child,
 		);
 	});
 
-	void it("resume a session while an unrelated running child's folder is unreadable, and still refuse a hard link of a resumed one", async () => {
+	void it("resume a session while an unrelated running child's folder is unreadable once its file was seen, and refuse a hard link of it", async () => {
 		const dir = createTestDir();
 		const starts = countStarts(dir);
 		const locked = join(dir, "locked");
 		mkdirSync(locked);
-		const runningFile = writeBackgroundSession(locked, "running");
-		const hardLink = join(dir, "running-link.jsonl");
-		linkSync(runningFile, hardLink);
-		const runtime = serviceRuntime();
+		const resumedFile = writeBackgroundSession(locked, "resumed");
+		const freshFile = writeBackgroundSession(locked, "fresh");
+		const resumedLink = join(dir, "resumed-link.jsonl");
+		const freshLink = join(dir, "fresh-link.jsonl");
+		linkSync(resumedFile, resumedLink);
+		linkSync(freshFile, freshLink);
+		const runtime = serviceRuntime(globalRunningSubagents);
 		const wired: RunningSubagent[] = [];
 		const resume = resumeTool(runtime, wired);
-		await resume(runningFile);
-		runtime.runningSubagents.set("fresh-launch", {
-			...wired[0],
-			id: "fresh-launch",
-			sessionFile: join(locked, "fresh.jsonl"),
-		});
+		await resume(resumedFile);
+		globalRunningSubagents.set("fresh-launch", { ...wired[0], id: "fresh-launch", sessionFile: freshFile });
 		chmodSync(locked, 0);
 
 		try {
 			const sessionFile = writeBackgroundSession(dir, "other");
 			await resume(sessionFile);
-			await assert.rejects(resume(hardLink), /is already running with id/);
+			await assert.rejects(resume(resumedLink), /is already running with id/);
+			await assert.rejects(resume(freshLink), /is already running with id fresh-launch/);
 			await childrenExited(wired);
 
 			assert.equal(starts(sessionFile), 1);
-			assert.equal(starts(hardLink), 0);
+			assert.equal(starts(resumedLink) + starts(freshLink), 0);
 		} finally {
 			chmodSync(locked, 0o700);
 		}
 	});
 
-	void it("stop a child whose launch record could not be saved, so a retry starts the only child", async () => {
+	void it("refuse, without starting a child, while a running child's session file was never readable", async () => {
 		const dir = createTestDir();
-		const pids = join(dir, "pids");
-		const stops = join(dir, "stops");
-		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
-			dir,
-			"sleeping-pi",
-			`#!/bin/sh\necho "$$" >> ${JSON.stringify(pids)}\ntrap 'echo stopped >> ${JSON.stringify(stops)}; exit 143' TERM\nsleep 300 &\nwait\n`,
-		);
-		const sessionFile = writeBackgroundSession(dir, "child");
-		const runtime: ResumeServiceRuntime = { ...serviceRuntime(), watchBackgroundSubagent };
-
-		const resume = () =>
-			resumeSubagentSession({ trustedProjectCwd: null, sessionFile, task: "go", model: "provider/model" }, runtime);
-
-		chmodSync(sessionFile, 0o444);
-
-		await assert.rejects(resume(), /failed after its resumed child started: EACCES.*The child was stopped/);
-		const [firstPid] = readFileSync(pids, "utf8").trim().split("\n");
-		assert.match(firstPid, /^\d+$/);
-		assert.equal(processState(firstPid), "", "the first child is gone before the resume fails");
-		assert.equal(readFileSync(stops, "utf8"), "stopped\n", "the first child was stopped, not left to end");
-		assert.equal(runtime.runningSubagents.size, 0);
-
-		chmodSync(sessionFile, 0o644);
-		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
-			dir,
-			"quick-pi",
-			`#!/bin/sh\necho "$$" >> ${JSON.stringify(pids)}\ncat > /dev/null\n`,
-		);
-		const running = await resume();
+		const starts = countStarts(dir);
+		const locked = join(dir, "locked");
+		mkdirSync(locked);
+		const unseenFile = writeBackgroundSession(locked, "unseen");
+		const runtime = serviceRuntime();
+		chmodSync(locked, 0);
+		runtime.runningSubagents.set("unseen", {
+			id: "unseen",
+			name: "unseen",
+			task: "t",
+			mode: "background",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "terminate",
+			startTime: 0,
+			sessionFile: unseenFile,
+		});
 
 		try {
-			await childrenExited([running]);
+			const sessionFile = writeBackgroundSession(dir, "other");
+			await assert.rejects(resumeTool(runtime, [])(sessionFile), /cannot be checked \(EACCES.*nothing was started/);
+			assert.equal(starts(sessionFile), 0);
 		} finally {
-			running.childProcess?.kill("SIGTERM");
+			chmodSync(locked, 0o700);
 		}
-
-		assert.equal(readFileSync(pids, "utf8").trim().split("\n").length, 2);
 	});
 
-	void it("close the terminal of an interactive child whose launch record could not be saved", async () => {
+	void it("refuse a hard link of this session itself after its folder became unreadable, and an unknowable one", async () => {
 		const dir = createTestDir();
-		countStarts(dir);
-		const savedPath = process.env.PATH;
-		const hcLog = useOnlyFakeHerdrCore(dir);
+		const starts = countStarts(dir);
+		const locked = join(dir, "locked");
+		mkdirSync(locked);
+		const parentFile = writeBackgroundSession(locked, "parent");
+		const parentLink = join(dir, "parent-link.jsonl");
+		linkSync(parentFile, parentLink);
+		const neverSeenParent = writeBackgroundSession(locked, "never-seen-parent");
+		const other = writeBackgroundSession(dir, "other");
+		const wired: RunningSubagent[] = [];
+		await resumeTool(parentRuntime(parentFile), wired)(other);
+		chmodSync(locked, 0);
 
 		try {
-			const sessionFile = writeBackgroundSession(dir, "child", dir, "interactive");
+			await assert.rejects(resumeTool(parentRuntime(parentFile), wired)(parentLink), /is this session itself/);
+			await assert.rejects(
+				resumeTool(parentRuntime(neverSeenParent), wired)(parentLink),
+				/of this session itself is unknown, because that file cannot be checked/,
+			);
+			await childrenExited(wired);
+
+			assert.equal(starts(parentLink), 0);
+		} finally {
+			chmodSync(locked, 0o700);
+		}
+	});
+
+	for (const waits of [false, true]) {
+		void it(`keep a child whose launch record could not be saved tracked and warn in the ${waits ? "waited" : "async"} reply`, async () => {
+			const dir = createTestDir();
+			const starts = countStarts(dir);
+			const sessionFile = writeBackgroundSession(dir, "child");
 			const runtime = serviceRuntime();
+			const wired: RunningSubagent[] = [];
+			const recorder = new ExtensionRecorder();
+			registerSubagentResumeTool(recorder, () => true, {
+				...runtime,
+				wireSubagentSteerBack: (_pi, running) => wired.push(running),
+				getLaunchedSubagentResult: async () => ({ content: [{ type: "text", text: "completed" }], details: {} }),
+			});
+			const tool = recorder.tools.get("subagent_resume");
+			assert.ok(tool);
 			chmodSync(sessionFile, 0o444);
 
-			await assert.rejects(
-				resumeSubagentSession({ trustedProjectCwd: null, sessionFile, task: "go", model: "provider/model" }, runtime),
-				/failed after its resumed child started: EACCES.*The child was stopped/,
+			const result = await tool.execute(
+				"resume-call",
+				{ sessionFile, task: "Continue.", model: "provider/model" },
+				undefined,
+				undefined,
+				toolContext({ cwd: dir, hasUI: !waits, mode: waits ? "rpc" : "tui" }),
 			);
 
-			assert.ok(herdrCoreCalls(hcLog).includes("kill t7"), herdrCoreCalls(hcLog).join("\n"));
-			assert.equal(runtime.runningSubagents.size, 0);
+			const text = result.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
+
+			if (waits) assert.match(text, /completed/);
+			await assert.rejects(
+				resumeSubagentSession({ trustedProjectCwd: null, sessionFile }, runtime),
+				/is already running with id/,
+			);
+			await childrenExited(wired);
+
+			assert.match(
+				text,
+				/Warning: Saving the launch record of this resume in .* failed after the child started \(EACCES/,
+			);
+			assert.doesNotMatch(text, /stopped/);
+			assert.equal(wired.length, 1);
+			assert.equal(runtime.runningSubagents.get(wired[0].id), wired[0]);
+			assert.equal(starts(sessionFile), 1);
+		});
+	}
+
+	void it("track an interactive child whose launch command failed in a terminal that could not be closed", async () => {
+		const dir = createTestDir();
+
+		const hcLog = useHerdrCoreForTest(dir, {
+			FAKE_HC_SEND_EXIT: "1",
+			FAKE_HC_KILL_EXIT: "1",
+			FAKE_HC_KILL_KIND: "internal",
+		});
+
+		const sessionFile = writeBackgroundSession(dir, "child", dir, "interactive");
+		const runtime = serviceRuntime();
+
+		const running = await resumeSubagentSession({ trustedProjectCwd: null, sessionFile, task: "go" }, runtime);
+		await assert.rejects(
+			resumeSubagentSession({ trustedProjectCwd: null, sessionFile, task: "go" }, runtime),
+			/is already running with id/,
+		);
+
+		assert.equal(running.surface, "t7");
+		assert.match(
+			running.startWarning ?? "",
+			/closing that terminal failed too .* may run there or may never have started/,
+		);
+		assert.equal(runtime.runningSubagents.get(running.id), running);
+		assert.equal(herdrCoreCalls(hcLog).filter((call) => call.startsWith("send ")).length, 1);
+	});
+
+	void it("free the session when an interactive launch command failed and its terminal was closed", async () => {
+		const dir = createTestDir();
+		const hcLog = useHerdrCoreForTest(dir, { FAKE_HC_SEND_EXIT: "1" });
+		const sessionFile = writeBackgroundSession(dir, "child", dir, "interactive");
+		const runtime = serviceRuntime();
+		const resume = () => resumeSubagentSession({ trustedProjectCwd: null, sessionFile, task: "go" }, runtime);
+
+		await assert.rejects(resume(), /send refused/);
+		await assert.rejects(resume(), /send refused/);
+
+		assert.equal(runtime.runningSubagents.size, 0);
+		assert.deepEqual(
+			herdrCoreCalls(hcLog)
+				.filter((call) => /^(send|kill) /.test(call))
+				.map((call) => call.split(" ")[0]),
+			["send", "kill", "send", "kill"],
+		);
+	});
+
+	void it("share starts and seen identities with a reloaded extension of the same version", async () => {
+		const dir = createTestDir();
+		const locked = join(dir, "locked");
+		mkdirSync(locked);
+		const sessionFile = writeBackgroundSession(locked, "child");
+		const hardLink = join(dir, "link.jsonl");
+		linkSync(sessionFile, hardLink);
+
+		const reloaded: typeof import("../../src/runtime/resume-starts.ts") = await import(
+			new URL("../../src/runtime/resume-starts.ts?reload=same-version", import.meta.url).href
+		);
+
+		claimResumeStart(sessionFile).release();
+		const claim = reloaded.claimResumeStart(hardLink);
+		chmodSync(locked, 0);
+
+		try {
+			assert.throws(() => claimResumeStart(hardLink), /already being resumed/);
+			assert.deepEqual(matchSessionFile(claim.requested, sessionFile), { kind: "same" });
 		} finally {
-			process.env.PATH = savedPath;
+			chmodSync(locked, 0o700);
+			claim.release();
 		}
 	});
 

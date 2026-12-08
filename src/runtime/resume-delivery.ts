@@ -8,7 +8,7 @@ import { buildResumePiArgs } from "../launch/resume.ts";
 import { awaitSpawnAcknowledgement, SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS } from "../launch/spawn-acknowledgement.ts";
 import { forgetLauncherLink } from "../launch/launcher-link.ts";
 import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from "../launch/shell-command.ts";
-import { createSurface, resolveHerdrPlacementPolicy, sendShellCommandToNewSurface } from "../mux.ts";
+import { closeSurface, createSurface, resolveHerdrPlacementPolicy, sendShellCommand } from "../mux.ts";
 import { untilChildSpawns } from "./child-start-wait.ts";
 import { resolveResumeHerdrPlacementPolicy } from "./resume-invocation.ts";
 import { getDoneSentinelFile } from "../session/session-files.ts";
@@ -221,16 +221,33 @@ interface ResumeShellDelivery {
 async function deliverResumeShellCommand(input: ResumeInteractiveDeliveryInput, shell: ResumeShellDelivery) {
 	const { surface, command, dispose } = shell;
 
-	try {
-		await new Promise<void>((settle) => setTimeout(settle, input.runtime.getShellReadyDelayMs()));
-		sendShellCommandToNewSurface(surface, command);
+	await new Promise<void>((settle) => setTimeout(settle, input.runtime.getShellReadyDelayMs()));
 
-		input.running.surface = surface;
-		input.running.doneSentinelFile = shell.doneSentinelFile;
-	} catch (error) {
+	try {
+		sendShellCommand(surface, command);
+	} catch (sendError) {
 		dispose();
-		throw error;
+		trackUnclosedSurface(input, shell, sendError instanceof Error ? sendError : new Error(String(sendError)));
+
+		return;
 	}
+
+	input.running.surface = surface;
+	input.running.doneSentinelFile = shell.doneSentinelFile;
+}
+
+function trackUnclosedSurface(input: ResumeInteractiveDeliveryInput, shell: ResumeShellDelivery, sendError: Error) {
+	try {
+		closeSurface(shell.surface);
+	} catch (closeError) {
+		input.running.surface = shell.surface;
+		input.running.doneSentinelFile = shell.doneSentinelFile;
+		input.running.startWarning = `Sending the launch command to terminal ${shell.surface} failed (${sendError.message}), and closing that terminal failed too (${closeError instanceof Error ? closeError.message : String(closeError)}), so the child may run there or may never have started. It is tracked as running until its terminal ends; stop it with subagent_kill if it did not start.`;
+
+		return;
+	}
+
+	throw sendError;
 }
 
 function rememberTail(current: string | undefined, chunk: Buffer | string) {

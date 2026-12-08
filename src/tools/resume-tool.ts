@@ -200,7 +200,14 @@ export function registerSubagentResumeTool(
 			const shouldAwait = shouldAwaitSubagentLaunch(running);
 
 			if (shouldAwait) {
-				return runtime.getLaunchedSubagentResult(running, signal);
+				const result = await runtime.getLaunchedSubagentResult(running, signal);
+
+				if (!running.startWarning) return result;
+
+				return {
+					...result,
+					content: [...result.content, { type: "text" as const, text: `Warning: ${running.startWarning}` }],
+				};
 			}
 
 			requestSubagentBatchStop();

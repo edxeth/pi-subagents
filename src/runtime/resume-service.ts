@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { getExtensionLaunchArgs, getPersistedPromptLaunchArgs, getPersistedSessionParityArgs } from "../launch/prep.ts";
 import { getResumeCwd, resolveResumeLaunchMetadata, type ResumeLaunchMetadata } from "../launch/resume.ts";
 import { expandSubagentTask } from "../launch/task-expansion.ts";
-import { closeSurface, muxSetupHint } from "../mux.ts";
+import { muxSetupHint } from "../mux.ts";
 import { mergeResumeInvocationMetadata, resolveResumeLaunchMetadataForInvocation } from "./resume-invocation.ts";
 import { clearSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import { assertStoredPolicyValid, readSubagentLaunchMetadataEntries } from "../session/launch-metadata-reader.ts";
@@ -25,12 +25,7 @@ import type { RunningSubagent, SubagentResult } from "../types.ts";
 import { assertNotVerifierAttemptSession } from "../vf/run/attempt-session.ts";
 import { buildResumeEnvVars } from "./resume-env.ts";
 import { buildResumedRunningRecord } from "./resume-running-record.ts";
-import {
-	claimResumeStart,
-	isSameSessionFile,
-	rememberRunningSession,
-	runningSessionIdentity,
-} from "./resume-starts.ts";
+import { claimResumeStart, matchSessionFile, seeRunningSession, type SessionMatch } from "./resume-starts.ts";
 import { ChildNotStartedError, deliverResumedBackground, deliverResumedInteractive } from "./resume-delivery.ts";
 import {
 	loadResumeTargetDefaults,
@@ -188,11 +183,27 @@ function assertResumeMuxAvailable(
 	}
 }
 
-function assertResumeSessionNotRunning(runtime: ResumeServiceRuntime, sessionFile: string) {
-	for (const existing of runtime.runningSubagents.values()) {
-		const existingFile = existing.sessionFile;
+type RequestedSession = Parameters<typeof matchSessionFile>[0];
 
-		if (existingFile && isSameSessionFile(sessionFile, existingFile, runningSessionIdentity(existing, existingFile))) {
+function unknownMatchRefusal(requested: RequestedSession, other: string, owner: string, match: SessionMatch) {
+	if (match.kind !== "unknown") return undefined;
+
+	return (
+		`Cannot resume session ${requested.path}: whether it is the session file ${other} of ${owner} is unknown, because that file cannot be checked (${match.reason}). ` +
+		"Resuming it could start a second child on one session, so nothing was started."
+	);
+}
+
+function assertResumeSessionNotRunning(runtime: ResumeServiceRuntime, requested: RequestedSession) {
+	for (const existing of runtime.runningSubagents.values()) {
+		if (!existing.sessionFile) continue;
+		const match = matchSessionFile(requested, existing.sessionFile);
+		const owner = `the running child "${existing.name}" with id ${existing.id}`;
+		const unknown = unknownMatchRefusal(requested, existing.sessionFile, owner, match);
+
+		if (unknown) throw new Error(`${unknown} Use subagent_kill first or wait for it to complete.`);
+
+		if (match.kind === "same") {
 			throw new Error(
 				`Session "${existing.name}" ${agentTag(existing.agent ?? "subagent")} is already running with id ${existing.id}. ` +
 					"Use subagent_kill first or wait for it to complete.",
@@ -201,10 +212,16 @@ function assertResumeSessionNotRunning(runtime: ResumeServiceRuntime, sessionFil
 	}
 }
 
-function assertResumeTargetsEndedSession(parent: WorktreeResumeParent | undefined, sessionFile: string) {
-	if (parent?.sessionFile && isSameSessionFile(sessionFile, parent.sessionFile)) {
+function assertResumeTargetsEndedSession(parent: WorktreeResumeParent | undefined, requested: RequestedSession) {
+	if (!parent?.sessionFile) return;
+	const match = matchSessionFile(requested, parent.sessionFile);
+	const unknown = unknownMatchRefusal(requested, parent.sessionFile, "this session itself", match);
+
+	if (unknown) throw new Error(unknown);
+
+	if (match.kind === "same") {
 		throw new Error(
-			`Session ${sessionFile} is this session itself, and its process is still running. Launch a subagent for the work instead.`,
+			`Session ${requested.path} is this session itself, and its process is still running. Launch a subagent for the work instead.`,
 		);
 	}
 }
@@ -329,6 +346,10 @@ async function prepareResumedWorktree(
 
 class ChildMayHaveStartedError extends Error {}
 
+function joinStartWarnings(earlier: string | undefined, warning: string) {
+	return earlier ? `${earlier} ${warning}` : warning;
+}
+
 async function untilChildStarts<T>(worktree: PreparedWorktreeResume | undefined, steps: () => Promise<T>) {
 	try {
 		return await steps();
@@ -383,39 +404,20 @@ async function resumeSubagentSessionWithoutWidth(input: ResumeSessionInput, runt
 	const claim = claimResumeStart(input.sessionFile);
 
 	try {
-		return await resumeClaimedSession(input, runtime, claim.identity);
+		return await resumeClaimedSession(input, runtime, claim.requested);
 	} finally {
 		claim.release();
 	}
 }
 
-function closeUnrecordedSurface(running: RunningSubagent) {
-	if (!running.surface) return "The child was stopped";
-
-	try {
-		closeSurface(running.surface);
-
-		return "The child was stopped";
-	} catch (error) {
-		return `Closing its terminal ${running.surface} failed, so the child may still run there: ${error instanceof Error ? error.message : String(error)}`;
-	}
-}
-
-async function stopUnrecordedChild(runtime: ResumeServiceRuntime, running: RunningSubagent, mode: string) {
-	const stop = new AbortController();
-	registerResumeWatcher(runtime, running, mode, stop);
-	stop.abort();
-	const outcome = closeUnrecordedSurface(running);
-	await Promise.allSettled([running.completionPromise]);
-	runtime.runningSubagents.delete(running.id);
-
-	return outcome;
-}
-
-async function resumeClaimedSession(input: ResumeSessionInput, runtime: ResumeServiceRuntime, identity: string) {
+async function resumeClaimedSession(
+	input: ResumeSessionInput,
+	runtime: ResumeServiceRuntime,
+	requested: RequestedSession,
+) {
 	const parent = runtime.getParentSession?.();
 
-	assertResumeTargetsEndedSession(parent, input.sessionFile);
+	assertResumeTargetsEndedSession(parent, requested);
 
 	const explicitMode = isResumeMode(input.mode) ? input.mode : undefined;
 	const records = resolveResumeRecords(input, explicitMode);
@@ -446,7 +448,7 @@ async function resumeClaimedSession(input: ResumeSessionInput, runtime: ResumeSe
 	const { name, displayName } = resolveResumeNames(requestedMetadata, records.metadata, input);
 
 	assertResumeMuxAvailable(records.metadata, runtime);
-	assertResumeSessionNotRunning(runtime, input.sessionFile);
+	assertResumeSessionNotRunning(runtime, requested);
 
 	const { invocationMetadata, resumedInvocationMetadata, worktree } = await prepareResumedWorktree(
 		input,
@@ -540,15 +542,13 @@ async function resumeClaimedSession(input: ResumeSessionInput, runtime: ResumeSe
 			resumedInvocationMetadata,
 		});
 	} catch (error) {
-		const stopped = await stopUnrecordedChild(runtime, running, records.metadata.mode);
-
-		throw new Error(
-			`Saving the launch record of session ${input.sessionFile} failed after its resumed child started: ${error instanceof Error ? error.message : String(error)}. ${stopped}; fix the cause and resume again.`,
-			{ cause: error },
+		running.startWarning = joinStartWarnings(
+			running.startWarning,
+			`Saving the launch record of this resume in ${input.sessionFile} failed after the child started (${error instanceof Error ? error.message : String(error)}). The child runs and is tracked, but a later resume starts from the earlier launch record.`,
 		);
 	}
 
-	rememberRunningSession(running, identity);
+	seeRunningSession(running);
 	registerResumeWatcher(runtime, running, records.metadata.mode, new AbortController());
 
 	return running;

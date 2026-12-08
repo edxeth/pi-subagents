@@ -156,6 +156,7 @@ export interface RunningSubagent {
 	childProcess?: BackgroundChildProcess;
 	hostedTerminal?: string;
 	backgroundHostFallback?: string;
+	startWarning?: string;
 	stderrTail?: string;
 	stdoutTail?: string;
 	startTime: number;
