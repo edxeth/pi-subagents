@@ -1,10 +1,10 @@
 import { formatMessageRule, type MessageRule } from "../agents/message-rule-syntax.ts";
 import { isLetterId, type Letter } from "../session/inbox.ts";
 import type { KnownSender } from "./letter-sender-identity.ts";
-import { bodySizeRefusal, envelopeSizeRefusal } from "./message-limits.ts";
+import { bodySizeRefusal } from "./message-limits.ts";
 import { ruleMatches } from "./message-rules.ts";
 
-export function intakeRefusal(letter: Letter, sender: KnownSender, envelope: string, messageFrom: MessageRule) {
+export function intakeRefusal(letter: Letter, sender: KnownSender, messageFrom: MessageRule) {
 	if (!ruleMatches(messageFrom, sender.facts)) {
 		const who = sender.relation === "other" ? "this member of its tree" : `its ${sender.relation}`;
 
@@ -24,5 +24,5 @@ export function intakeRefusal(letter: Letter, sender: KnownSender, envelope: str
 		return "its reply_to is not a message id (m- and 8 hex digits)";
 	}
 
-	return bodySizeRefusal(letter.body) ?? envelopeSizeRefusal(envelope, letter.body);
+	return bodySizeRefusal(letter.body);
 }

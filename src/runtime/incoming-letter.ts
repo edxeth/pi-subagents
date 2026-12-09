@@ -27,7 +27,7 @@ export function incomingLetter(
 	if (!sender) return refused(unknownSenderRefusal(messageFrom));
 	const standing = replyStanding(letter, sender.relation, ctx.sessionManager.getEntries());
 	const content = renderMessageEnvelope({ ...letter, from: sender.shownAs }, ctx.cwd, sender, standing);
-	const refusal = intakeRefusal(letter, sender, content, messageFrom);
+	const refusal = intakeRefusal(letter, sender, messageFrom);
 
 	if (refusal) return refused(refusal);
 

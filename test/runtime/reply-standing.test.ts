@@ -1,6 +1,5 @@
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { renderMessageEnvelope } from "../../src/runtime/message-envelope.ts";
-import { envelopeSizeRefusal } from "../../src/runtime/message-limits.ts";
 import {
 	endOpenQuestion,
 	forgetOpenQuestion,
@@ -96,7 +95,7 @@ void describe("reply standing (ticket 14)", () => {
 		assert.equal(replyStanding(reply(ANSWER_ID), "parent", answered), undefined);
 	});
 
-	void it("the envelope marks a late reply and a second reply, within the envelope budget", () => {
+	void it("the envelope marks a late reply and a second reply", () => {
 		const sent = { ...letter({ body: "Use v2." }), replyTo: QUESTION_ID };
 		const late = renderMessageEnvelope(sent, "/repo", { relation: "parent" }, "late");
 		const again = renderMessageEnvelope(sent, "/repo", { relation: "parent" }, "answered-before");
@@ -105,8 +104,6 @@ void describe("reply standing (ticket 14)", () => {
 		assert.match(late.split("\n")[1], new RegExp(`^Late reply: your question ${QUESTION_ID} no longer waits for it`));
 		assert.match(again.split("\n")[1], new RegExp(`^Your question ${QUESTION_ID} was already answered`));
 		assert.equal(plain.split("\n")[1], "");
-		assert.equal(envelopeSizeRefusal(late, sent.body), undefined);
-		assert.equal(envelopeSizeRefusal(again, sent.body), undefined);
 	});
 });
 

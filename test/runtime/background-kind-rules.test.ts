@@ -116,11 +116,11 @@ void describe("who may send kind background (plan section 3: the rules of interr
 		const rule = parseMessageRule("all");
 		const fromOperator = { ...backgroundLetter(), origin: "operator" as const };
 
-		assert.equal(intakeRefusal(fromOperator, sender("parent"), "envelope", rule), undefined);
+		assert.equal(intakeRefusal(fromOperator, sender("parent"), rule), undefined);
 
 		for (const relation of ["child", "sibling"] as const) {
 			assert.equal(
-				intakeRefusal(fromOperator, sender(relation), "envelope", rule),
+				intakeRefusal(fromOperator, sender(relation), rule),
 				"a background move goes only from a parent to its own child",
 			);
 		}

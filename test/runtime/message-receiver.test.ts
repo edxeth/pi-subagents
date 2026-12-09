@@ -1,7 +1,6 @@
 import { appendFileSync, existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SessionBoundaryDraft } from "@earendil-works/pi-coding-agent";
-import { renderMessageEnvelope } from "../../src/runtime/message-envelope.ts";
 import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
 import { inboxPathForSession, takeReceipt, writeLetter } from "../../src/session/inbox.ts";
 import type { TestContext } from "node:test";
@@ -176,49 +175,28 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 		}
 	});
 
-	void it("drops at intake a letter whose envelope without the body is over 512 bytes, or whose reply_to is not a message id", async () => {
+	void it("takes a letter whatever the length of the lines around its body, and drops one whose reply_to is not a message id", async () => {
 		const h = receiverHarness({ parentAgent: "worker" });
 		h.start();
 
 		try {
 			const parent = { ...letter().from, agent: "worker" };
-			const body = "b".repeat(2048);
-			const unnamed = letter({ body, from: { ...parent, name: "" } });
-			const unnamedEnvelope = renderMessageEnvelope(unnamed, "/repo", { relation: "parent" });
-			const baseBytes = Buffer.byteLength(unnamedEnvelope) - Buffer.byteLength(body);
-			const atLimit = letter({ body, from: { ...parent, name: "n".repeat(512 - baseBytes) } });
-			const overLimit = letter({ from: { ...parent, name: "n".repeat(513 - baseBytes) } });
-			const multibyte = letter({ from: { ...parent, name: "é".repeat(512 - baseBytes) } });
-			const farFolder = letter({ from: { ...parent, cwd: `/${"d".repeat(600)}` } });
+			const longName = letter({ body: "from a long name", from: { ...parent, name: "n".repeat(600) } });
+			const farFolder = letter({ body: "from a far folder", from: { ...parent, cwd: `/${"d".repeat(600)}` } });
 			const badReply = letter({ replyTo: "x".repeat(10_000) });
 
-			for (const sent of [atLimit, overLimit, multibyte, farFolder, badReply]) writeLetter(h.inbox, sent);
+			for (const sent of [longName, farFolder, badReply]) writeLetter(h.inbox, sent);
 			const receipts = join(h.inbox, "receipts");
-			await waitFor(() => existsSync(receipts) && readdirSync(receipts).length === 5, "the receipts");
+			await waitFor(() => existsSync(receipts) && readdirSync(receipts).length === 3, "the receipts");
 
-			assert.equal(takeReceipt(h.inbox, atLimit.id)?.verdict, "accepted");
-			assert.equal(h.recorder.sentMessages.length, 1);
-			assert.ok(textOf(h.recorder.sentMessages[0].message.content).includes(`\n\n${body}\n\n`));
-			assert.deepEqual(takeReceipt(h.inbox, overLimit.id), {
-				id: overLimit.id,
-				verdict: "dropped",
-				detail: "the envelope without the body is 513 bytes; the limit is 512 bytes",
-			});
-			assert.deepEqual(takeReceipt(h.inbox, multibyte.id), {
-				id: multibyte.id,
-				verdict: "dropped",
-				detail: `the envelope without the body is ${512 + (512 - baseBytes)} bytes; the limit is 512 bytes`,
-			});
-			assert.match(
-				takeReceipt(h.inbox, farFolder.id)?.detail ?? "",
-				/^the envelope without the body is \d+ bytes; the limit is 512 bytes$/,
-			);
+			assert.equal(takeReceipt(h.inbox, longName.id)?.verdict, "accepted");
+			assert.equal(takeReceipt(h.inbox, farFolder.id)?.verdict, "accepted");
 			assert.deepEqual(takeReceipt(h.inbox, badReply.id), {
 				id: badReply.id,
 				verdict: "dropped",
 				detail: "its reply_to is not a message id (m- and 8 hex digits)",
 			});
-			assert.deepEqual(readdirSync(join(h.inbox, "claimed")).length, 1, "only the accepted letter stays claimed");
+			assert.deepEqual(readdirSync(join(h.inbox, "claimed")).length, 2, "the two accepted letters stay claimed");
 		} finally {
 			h.stop();
 		}

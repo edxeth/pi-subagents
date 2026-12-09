@@ -3,8 +3,6 @@ import { envelopeBody, renderMessageEnvelope } from "../message-envelope.ts";
 import type { Letter } from "../../session/inbox.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 
-const ENVELOPE_LIMIT_BYTES = 512;
-
 const FROM_PARENT = { relation: "parent" } as const;
 
 const CHILD = { inbox: "/s/scout.jsonl.inbox", name: "scout", agent: "worker", cwd: "/repo" };
@@ -64,21 +62,6 @@ void describe("message envelope (ADR 0006, Envelope the receiver reads)", () => 
 		assert.ok(renderMessageEnvelope(letter({ body }), "/repo", FROM_PARENT).includes(`\n\n${body}\n\n`));
 	});
 
-	void it("stays within 512 bytes without the body for the longest variant", () => {
-		const longest = renderMessageEnvelope(
-			letter({
-				kind: "request",
-				body: "",
-				replyTo: "m-00000001",
-				from: { inbox: "/s/p.jsonl.inbox", name: "planner-of-auth", agent: "worker", cwd: "/home/u/.wt/planner" },
-			}),
-			"/repo",
-			FROM_PARENT,
-		);
-
-		assert.ok(Buffer.byteLength(longest) <= ENVELOPE_LIMIT_BYTES, `${Buffer.byteLength(longest)} bytes`);
-	});
-
 	void it("pins the note from a child: its claims are to verify", () => {
 		assert.equal(
 			renderMessageEnvelope(letter({ from: CHILD }), "/repo", { relation: "child", id: "c0ffee01" }),
@@ -107,21 +90,6 @@ void describe("message envelope (ADR 0006, Envelope the receiver reads)", () => 
 				"Paths in it refer to /wt/scout.",
 			].join("\n"),
 		);
-	});
-
-	void it("stays within 512 bytes without the body for the longest child variant", () => {
-		const longest = renderMessageEnvelope(
-			letter({
-				kind: "request",
-				body: "",
-				replyTo: "m-00000001",
-				from: { inbox: "/s/c.jsonl.inbox", name: "scout-of-auth-flow", agent: "worker", cwd: "/home/u/.wt/scout" },
-			}),
-			"/repo",
-			{ relation: "child", id: "c0ffee01" },
-		);
-
-		assert.ok(Buffer.byteLength(longest) <= ENVELOPE_LIMIT_BYTES, `${Buffer.byteLength(longest)} bytes`);
 	});
 
 	void it("reads back the body the sender wrote whenever the split is certain, and nothing else (the TUI shows the body alone)", () => {
