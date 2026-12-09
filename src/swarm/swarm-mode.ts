@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import type {
 	ExtensionAPI,
 	ExtensionCommandContext,
@@ -32,7 +33,7 @@ const ORCHESTRATOR_REFUSAL =
 	"/swarm does not run in orchestrator mode: the lead of a swarm reads, writes and runs commands itself, and orchestrator mode takes those tools away. Turn orchestrator mode off (/subagents or Alt+S, then Orchestrator), then run /swarm again.";
 
 const NO_SESSION_FILE_REFUSAL =
-	"/swarm needs a saved session: the swarm's state and board live with the session file. Start pi with a session that is saved (not --no-session), then run /swarm again.";
+	"/swarm needs a saved session: the swarm's state lives in the session file. Start pi with a session that is saved (not --no-session), then run /swarm again.";
 
 const BUSY_SWITCH_REFUSAL =
 	"/swarm changes nothing now: the lead has not read the last /swarm yet; run the command again when its turn ends.";
@@ -82,8 +83,20 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 		return instructionsSent || holdsSwarmInstructions(ctx.sessionManager.buildSessionProjection().messages);
 	}
 
-	function rebuild(ctx: Pick<ExtensionContext, "sessionManager">) {
+	function rebuild(ctx: Pick<ExtensionContext, "sessionManager" | "ui">) {
 		active = readSwarmOnBranch(readBranch(ctx), ctx.sessionManager.getSessionId());
+		turnOffWithoutBoard(ctx);
+	}
+
+	// WARNING: the board lives in Pi's cache folder, which anyone may clear; a swarm without its board could never finish by itself.
+	function turnOffWithoutBoard(ctx: Pick<ExtensionContext, "ui">) {
+		if (!active || existsSync(active.boardFile)) return false;
+		const { boardFile } = active;
+
+		turnOff();
+		ctx.ui.notify(`Swarm mode is off: its board ${boardFile} is gone.`, "warning");
+
+		return true;
 	}
 
 	function restoreInstructions(ctx: Pick<ExtensionContext, "sessionManager">) {
@@ -166,7 +179,7 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 
 		if (checkout !== undefined) {
 			ctx.ui.notify(
-				`/swarm cannot keep its board in ${swarmRoot}: that folder is inside ${checkout}, a checkout of this repository, and a worktree child would use its own copy of that folder. Set PI_ARTIFACT_PROJECT_ROOT to a folder outside every checkout of the repository, then run /swarm again.`,
+				`/swarm cannot keep its board in ${swarmRoot}: that folder is inside ${checkout}, a checkout of this repository, and a worktree child would use its own copy of that folder. Set PI_CODING_AGENT_DIR to a folder outside every checkout of the repository, then run /swarm again.`,
 				"error",
 			);
 
@@ -232,6 +245,8 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 		description: "Lead the task as a swarm of parallel subagents: /swarm <task>, /swarm stop, /swarm",
 		handler: async (args, ctx) => {
 			const text = args.trim();
+
+			turnOffWithoutBoard(ctx);
 
 			if (text === "") {
 				showStatus(ctx);
@@ -314,7 +329,7 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 		instructionsSent = false;
 		switchQueuedInRun = false;
 
-		if (!active || options.getRunningChildCount() > 0) return;
+		if (turnOffWithoutBoard(ctx) || !active || options.getRunningChildCount() > 0) return;
 		const { boardFile } = active;
 		const progress = readBoardProgress(boardFile);
 

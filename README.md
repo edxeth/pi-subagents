@@ -143,15 +143,17 @@ instructions arrive once, as a hidden message in front of your task.
 | Command | What it does |
 | --- | --- |
 | `/swarm <task>` | With no swarm active: turns swarm mode on, creates a new board, and sends the swarm instructions followed by your task. With a swarm active: sends only the task, with one line in front that says to add it to the swarm and names the board; the instructions are not sent again. |
-| `/swarm stop` | Turns swarm mode off and tells the lead to start no new tasks for the swarm, mark the rows it will not start as dropped, and report. Subagents that still run keep running. With no swarm active it only says so. |
+| `/swarm stop` | Turns swarm mode off and tells the lead to start no new tasks for the swarm. Subagents that still run keep running. With no swarm active it only says so. |
 | `/swarm` | Shows whether a swarm is active, its board, and the usage. Changes nothing. |
 
-The board and the children's result files live outside the repository, in the
-session's artifact folder (next to `tree/`):
-`<artifact root>/<project>/artifacts/<session id>/swarm/<n>/board.md` and
-`.../swarm/<n>/results/`, where `n` counts the swarms of the session. The
-artifact root is `~/.pi/history` unless `PI_ARTIFACT_PROJECT_ROOT` names
-another. Outside the repository, a [worktree child](#the-worktree-note) can read the
+The board and the children's result files are working files outside the
+repository, in Pi's cache folder:
+`<agent dir>/cache/pi-subagents/<project>/swarm/<session id>/<n>/board.md` and
+`.../<n>/results/`, where `n` counts the swarms of the session. The agent
+dir is `~/.pi/agent` unless `PI_CODING_AGENT_DIR` names another. Nothing
+removes these files, and you may delete them at any time: a swarm whose board
+is gone turns off with a notification the next time the session starts, the
+lead's run settles, or you run `/swarm`. Outside the repository, a [worktree child](#the-worktree-note) can read the
 board and write its result. The lead alone edits the board, one row per task
 with its files, what it waits for, agent, child, state (`todo`, `running`,
 `done`, `failed`, `dropped`) and result. The instructions name the session's
@@ -199,8 +201,8 @@ subagents (see `root-owner.lock` in [Messaging anyone in the tree](#messaging-an
 - in orchestrator mode, because the lead of a swarm reads, writes and runs
   commands itself; turn orchestrator mode off first;
 - in a session without a session file (`--no-session`);
-- when the artifact root lies inside a checkout of the repository, where a
-  worktree child would use its own copy of the board; point `PI_ARTIFACT_PROJECT_ROOT`
+- when the agent dir lies inside a checkout of the repository, where a
+  worktree child would use its own copy of the board; point `PI_CODING_AGENT_DIR`
   elsewhere;
 - when Git fails to read the repository of the session's folder, so that
   check cannot be made; the message names Git's error;

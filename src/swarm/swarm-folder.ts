@@ -1,5 +1,6 @@
 import { join } from "node:path";
-import { getSessionArtifactDir } from "../artifact-storage.ts";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { getArtifactProjectName } from "../artifact-storage.ts";
 import { ChildWorktreeError } from "../worktree/errors.ts";
 import {
 	describeCheckout,
@@ -9,10 +10,8 @@ import {
 	realpathOfNearestExisting,
 } from "../worktree/paths.ts";
 
-const SWARM_FOLDER = "swarm";
-
 export function swarmRootOf(cwd: string, sessionId: string) {
-	return join(getSessionArtifactDir(cwd, sessionId), SWARM_FOLDER);
+	return join(getAgentDir(), "cache", "pi-subagents", getArtifactProjectName(cwd), "swarm", sessionId);
 }
 
 async function repositoryCheckouts(cwd: string) {

@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -35,6 +44,13 @@ interface SwarmSessionOptions {
 }
 
 async function swarmSession(t: TestContext, options: SwarmSessionOptions = {}) {
+	if (process.env.PI_CODING_AGENT_DIR === undefined) {
+		const agentDir = mkdtempSync(join(tmpdir(), "pi-swarm-agent-dir-"));
+
+		process.env.PI_CODING_AGENT_DIR = agentDir;
+		t.after(() => rmSync(agentDir, { recursive: true, force: true }));
+	}
+
 	const notices: string[] = [];
 	const control = { running: 0 };
 
@@ -133,7 +149,11 @@ void describe("/swarm", () => {
 		const instructions = messages[instructionsAt]?.text ?? "";
 		assert.match(instructions, /At most 16 subagents run at once\./);
 		const boardFile = boardPathOf(h);
-		assert.match(boardFile, /\/swarm\/1\/board\.md$/);
+		assert.ok(
+			boardFile.startsWith(join(process.env.PI_CODING_AGENT_DIR ?? "", "cache", "pi-subagents") + "/"),
+			`the board is a working file in Pi's cache folder: ${boardFile}`,
+		);
+		assert.ok(boardFile.endsWith(`/swarm/${h.session.sessionManager.getSessionId()}/1/board.md`), boardFile);
 		assert.ok(instructions.includes(`write your full result to ${join(boardFile, "..", "results")}/<your name>.md`));
 		assert.ok(existsSync(join(boardFile, "..", "results")), "the results folder exists");
 		assert.equal(
@@ -214,7 +234,7 @@ void describe("/swarm", () => {
 			"the rules are still in the conversation, so no second copy",
 		);
 		const [restart] = messagesOfType(h, RESTART);
-		const secondBoard = restart?.text.match(/the board is (\S+\/swarm\/2\/board\.md),/)?.[1];
+		const secondBoard = restart?.text.match(/the board is (\S+\/swarm\/[^/]+\/2\/board\.md),/)?.[1];
 		assert.ok(secondBoard, "the restart message names the new board");
 		assert.equal(
 			restart?.text,
@@ -302,7 +322,7 @@ void describe("/swarm", () => {
 
 		assert.equal(messagesOfType(h, INSTRUCTIONS).length, 1);
 		assert.deepEqual(messagesOfType(h, RESTART), []);
-		assert.match(messagesOfType(h, INSTRUCTIONS)[0]?.text ?? "", /\/swarm\/2\/board\.md/);
+		assert.match(messagesOfType(h, INSTRUCTIONS)[0]?.text ?? "", /\/swarm\/[^/]+\/2\/board\.md/);
 	});
 
 	void it("only tells the user when /swarm stop finds no active swarm", async (t) => {
@@ -351,6 +371,38 @@ void describe("the end of a swarm", () => {
 		assert.equal(h.notices.filter((notice) => notice.startsWith("The swarm is finished")).length, 1);
 		await h.session.prompt("/swarm");
 		assert.match(h.notices.at(-1) ?? "", /^No swarm is active\./);
+	});
+
+	void it("turns swarm mode off with a notice when its board was deleted, since it could never finish", async (t) => {
+		const h = await swarmSession(t);
+		await startSwarm(h);
+		const boardFile = boardPathOf(h);
+		rmSync(join(boardFile, "..", ".."), { recursive: true });
+
+		await h.session.prompt("Report");
+		await h.settle(2);
+
+		assert.deepEqual(stateEntries(h).at(-1), { version: 1, active: false });
+		assert.deepEqual(
+			h.notices.filter((notice) => notice.includes("is gone")),
+			[`Swarm mode is off: its board ${boardFile} is gone.`],
+		);
+		await h.session.prompt("/swarm");
+		assert.match(h.notices.at(-1) ?? "", /^No swarm is active./);
+	});
+
+	void it("turns a swarm off at /swarm when its board was deleted, so a new task starts a new board", async (t) => {
+		const h = await swarmSession(t);
+		await startSwarm(h);
+		const boardFile = boardPathOf(h);
+		rmSync(boardFile);
+
+		await h.session.prompt("/swarm Second round");
+		await h.settle(2);
+
+		assert.ok(h.notices.includes(`Swarm mode is off: its board ${boardFile} is gone.`), h.notices.join("\n"));
+		const [restart] = messagesOfType(h, RESTART);
+		assert.ok(restart?.text.includes("/2/board.md"), "the task started a second board");
 	});
 
 	void it("reads a table the lead rewrote with its own columns and no separator row, as a live Sonnet lead did", async (t) => {
@@ -417,7 +469,7 @@ async function assertRefused(h: SwarmSession, expected: RegExp) {
 	assert.equal(h.receiver.replies, 0);
 	assert.deepEqual(stateEntries(h), []);
 	assert.deepEqual(messagesOfType(h, INSTRUCTIONS), []);
-	assert.ok(!existsSync(join(process.env.PI_ARTIFACT_PROJECT_ROOT ?? "", "swarm")));
+	assert.ok(!existsSync(join(process.env.PI_CODING_AGENT_DIR ?? "", "cache", "pi-subagents")));
 }
 
 void describe("what /swarm refuses", () => {
@@ -441,13 +493,13 @@ void describe("what /swarm refuses", () => {
 		await assertRefused(h, /needs a saved session/);
 	});
 
-	void it("refuses when the artifact root lies inside a checkout of the repository", async (t) => {
+	void it("refuses when Pi's agent folder lies inside a checkout of the repository", async (t) => {
 		const dir = createCommittedRepository(await mkdtemp(join(tmpdir(), "pi-swarm-repo-")));
-		process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, ".history");
+		process.env.PI_CODING_AGENT_DIR = join(dir, ".agent");
 		const h = await swarmSession(t, { dir });
 
-		await assertRefused(h, /is inside .*a checkout of this repository.*Set PI_ARTIFACT_PROJECT_ROOT/);
-		assert.ok(!existsSync(join(dir, ".history")), "no board folder was made");
+		await assertRefused(h, /is inside .*a checkout of this repository.*Set PI_CODING_AGENT_DIR/);
+		assert.ok(!existsSync(join(dir, ".agent", "cache")), "no board folder was made");
 	});
 
 	void it("refuses when Git cannot read the repository of the folder, and names Git's error", async (t) => {

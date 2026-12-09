@@ -19,7 +19,7 @@ const SWARM_INSTRUCTIONS_TEMPLATE = `The user asked for this task as a swarm: yo
 11. The swarm is done when every row is done or dropped with a reason. Then run the full check once and report what passed, what failed and what was dropped.`;
 
 export const SWARM_STOP_INSTRUCTION =
-	"The user stopped the swarm. Start no new tasks for it. Subagents that are still running keep running: handle their reports as they arrive, and bring in finished own_worktree results. Mark the rows you will not start as dropped. Then report what is done, what is still running and what stays open.";
+	"The user stopped the swarm. Start no new tasks for it. Subagents that are still running keep running.";
 
 const SWARM_STILL_ACTIVE_LINE = "The swarm is still active. Read the board again before you act.";
 
