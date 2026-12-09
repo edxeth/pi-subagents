@@ -380,7 +380,7 @@ const LABEL_RULES: [label: string, rule: string][] = [
 	],
 	[
 		OWN_WORKTREE,
-		"- own_worktree: the subagent edits its own Git worktree, not your checkout; its result says how to bring the changes over.",
+		"- own_worktree: the subagent edits its own Git worktree; its result says how to bring its changes over, committed or not.",
 	],
 ];
 

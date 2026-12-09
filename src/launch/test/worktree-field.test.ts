@@ -53,7 +53,7 @@ function hasOwnWorktree(block: string) {
 }
 
 const WORKSPACE_RULE =
-	"- own_worktree: the subagent edits its own Git worktree, not your checkout; its result says how to bring the changes over.";
+	"- own_worktree: the subagent edits its own Git worktree; its result says how to bring its changes over, committed or not.";
 
 void describe("worktree field", () => {
 	afterEach(() => {
