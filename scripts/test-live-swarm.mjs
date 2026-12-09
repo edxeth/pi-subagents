@@ -236,7 +236,10 @@ try {
 	const usage = leadUsage(events);
 
 	console.log(`lead session: ${leadFile ?? "(not found)"}`);
+	const boardInCache = boardFile?.startsWith(join(ctx.configDir, "cache", "pi-subagents") + "/") === true;
+
 	console.log(`board: ${boardFile ?? "(no swarm instructions in the lead session)"}`);
+	console.log(`board in Pi's cache folder of the config root: ${boardInCache}`);
 	console.log(`full check (node --test src/): ${check.passed ? "passes" : "fails"} ${check.summary.join(", ")}`);
 	console.log(`test files unchanged: ${testsKept}`);
 	console.log(
@@ -265,6 +268,7 @@ try {
 
 	const passed =
 		leadFile !== undefined &&
+		boardInCache &&
 		check.passed &&
 		testsKept &&
 		children >= 2 &&
