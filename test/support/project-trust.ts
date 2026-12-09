@@ -1,10 +1,8 @@
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { getAgentDir, ProjectTrustStore } from "@earendil-works/pi-coding-agent";
+import { createTestDir } from "./fixture-kit.ts";
 
 export function trustProjectForTest(project: string) {
-	process.env.PI_CODING_AGENT_DIR ??= mkdtempSync(join(tmpdir(), "pi-subagents-test-agent-dir-"));
+	process.env.PI_CODING_AGENT_DIR ??= createTestDir();
 	new ProjectTrustStore(getAgentDir()).set(project, true);
 
 	return () => true;

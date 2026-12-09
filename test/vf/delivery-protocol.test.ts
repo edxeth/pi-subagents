@@ -653,6 +653,8 @@ void describe("verified fan-out reattach", () => {
 		const result = await running.completionPromise;
 		assert.match(result.summary, /stopped watching/);
 		assert.equal(existsSync(join(runDir, "cancel")), false, "aborting the watch must not cancel the run");
+		// WARNING: the run outlives the aborted watch; left running, its candidates recreate artifactRoot after the removal.
+		await cancelVerifiedRun(runDir, { timeoutMs: RUN_TIMEOUT });
 		rmSync(artifactRoot, { recursive: true, force: true });
 	});
 

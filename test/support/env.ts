@@ -1,7 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach } from "node:test";
+import { trackTempRoot } from "./temp-roots.ts";
 
 const INHERITED_ENV_PREFIXES = ["PI_", "HC_"] as const;
 
@@ -9,18 +10,13 @@ for (const key of Object.keys(process.env)) {
 	if (INHERITED_ENV_PREFIXES.some((prefix) => key.startsWith(prefix))) delete process.env[key];
 }
 
-const cacheRoot = mkdtempSync(join(tmpdir(), "pi-subagents-test-cache-"));
+const cacheRoot = trackTempRoot(mkdtempSync(join(tmpdir(), "pi-subagents-test-cache-")));
 
 process.env.PI_SUBAGENT_CACHE_DIR = cacheRoot;
 
-const jobLogRoot = mkdtempSync(join(tmpdir(), "pi-subagents-test-job-logs-"));
+const jobLogRoot = trackTempRoot(mkdtempSync(join(tmpdir(), "pi-subagents-test-job-logs-")));
 
 process.env.PI_JOB_LOG_TEMP_ROOT = jobLogRoot;
-
-process.on("exit", () => {
-	rmSync(cacheRoot, { recursive: true, force: true });
-	rmSync(jobLogRoot, { recursive: true, force: true });
-});
 
 const TRACKED_ENV_KEYS = [
 	"DEEPSEEK_API_KEY",

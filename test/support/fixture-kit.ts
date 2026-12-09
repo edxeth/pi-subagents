@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -7,25 +7,15 @@ import { loadAgentDefaults as loadAgentDefaultsFromDefinitions } from "../../src
 import { resolveSubagentCwd } from "../../src/launch/runtime-paths.ts";
 import { getEntries } from "../../src/session/session.ts";
 import { isJsonObject, type JsonValue } from "../../src/session/session-json.ts";
-
-const createdTestDirs = new Set<string>();
+import { removeTempRoot, trackTempRoot } from "./temp-roots.ts";
 
 export function createTestDir() {
-	const dir = mkdtempSync(join(tmpdir(), "subagents-test-"));
-	createdTestDirs.add(dir);
-
-	return dir;
+	return trackTempRoot(mkdtempSync(join(tmpdir(), "subagents-test-")));
 }
 
 export function removeCreatedTestDir(dir: string) {
-	rmSync(dir, { recursive: true, force: true });
-	createdTestDirs.delete(dir);
+	removeTempRoot(dir);
 }
-
-process.on("exit", () => {
-	for (const dir of createdTestDirs) rmSync(dir, { recursive: true, force: true });
-	createdTestDirs.clear();
-});
 
 export function createSessionFile(dir: string, entries: object[]) {
 	const file = join(dir, "test-session.jsonl");
