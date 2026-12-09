@@ -279,13 +279,17 @@ void describe("worktree paths: checkouts", () => {
 });
 
 void describe("worktree paths: root and names", () => {
-	void it("uses PI_SUBAGENT_WORKTREE_DIR, else <agent dir>/worktrees", () => {
+	void it("uses PI_SUBAGENT_WORKTREE_DIR, else worktrees in the pi-subagents cache folder", () => {
 		assert.equal(resolveWorktreeRoot({ PI_SUBAGENT_WORKTREE_DIR: "/tmp/wt", PI_CODING_AGENT_DIR: "/cfg" }), "/tmp/wt");
-		assert.equal(resolveWorktreeRoot({ PI_CODING_AGENT_DIR: "/cfg" }), "/cfg/worktrees");
-		assert.equal(resolveWorktreeRoot({}), join(homedir(), ".pi", "agent", "worktrees"));
+		assert.equal(resolveWorktreeRoot({ PI_CODING_AGENT_DIR: "/cfg" }), "/cfg/cache/pi-subagents/worktrees");
+		assert.equal(
+			resolveWorktreeRoot({ PI_SUBAGENT_CACHE_DIR: "/cache", PI_CODING_AGENT_DIR: "/cfg" }),
+			"/cache/worktrees",
+		);
+		assert.equal(resolveWorktreeRoot({}), join(homedir(), ".pi", "agent", "cache", "pi-subagents", "worktrees"));
 		assert.equal(
 			resolveWorktreeRoot({ PI_SUBAGENT_WORKTREE_DIR: "   ", PI_CODING_AGENT_DIR: "/cfg" }),
-			"/cfg/worktrees",
+			"/cfg/cache/pi-subagents/worktrees",
 			"a blank override is unset",
 		);
 		assert.ok(resolveWorktreeRoot({ PI_SUBAGENT_WORKTREE_DIR: "relative/wt" }).startsWith("/"), "the root is absolute");

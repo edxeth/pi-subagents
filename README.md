@@ -1563,7 +1563,7 @@ the worktree root /home/me/project/.worktrees is inside the checkout /home/me/pr
 
 1. **Launch snapshot.** pi-subagents records the parent checkout as Git sees it: HEAD plus every tracked, staged, unstaged, and untracked file that Git does not ignore. It works on a private copy of the index, so your index, files, and branches do not change. Files flagged `assume-unchanged` or `skip-worktree` are read from disk. When nothing differs from HEAD, the snapshot is HEAD. Otherwise it is a new commit on top of HEAD, made as `pi-subagents <pi-subagents@localhost>` with hooks and signing turned off. Ignored files are not in the snapshot; see [`.worktreeinclude`](#worktreeinclude). Neither is the pi-subagents [cache folder](#where-pi-subagents-keeps-its-files) when it lies inside the checkout, because it holds copies of prompts and the environments of verified runs.
 2. **Worktree.** pi-subagents runs `git worktree add --lock --reason pi-subagents`. It creates the folder `<root>/<repo>-<hash>/<child id>` on the new branch `pi-subagents/<agent>/<child id>`, which starts at the snapshot.
-   - `<root>` is `PI_SUBAGENT_WORKTREE_DIR`, else `worktrees` in the Pi agent config root (`$PI_CODING_AGENT_DIR/worktrees` or `~/.pi/agent/worktrees`). The top-level session resolves it once, and nested children use the same folder, so a project `.pi/agent` folder cannot move it.
+   - `<root>` is `PI_SUBAGENT_WORKTREE_DIR`, else `worktrees/` in the [cache folder](#where-pi-subagents-keeps-its-files) (`~/.pi/agent/cache/pi-subagents/worktrees` by default). The top-level session resolves it once, and nested children use the same folder, so a project `.pi/agent` folder cannot move it.
    - `<repo>` is the repository's folder name, made safe by the rule below, and `<hash>` is 12 hex digits of a hash of its Git common dir. All checkouts of one repository share one `<repo>-<hash>` folder.
    - `<child id>` is the first 12 hex digits of the child's session id.
    - `<repo>` and the `<agent>` part of the branch name go through one rule that makes a name safe for a folder and a branch. Each run of characters other than ASCII letters, digits, `.`, `_`, and `-` becomes one `-`. Each run of dots becomes one dot. Dots and dashes at the start and at the end are removed, and a trailing `.lock` is removed; these two steps repeat until nothing changes. An empty result becomes `repo` or `agent`. For example, the agent `review.lock` gets the branch `pi-subagents/review/<child id>`, and the agent `my agent!` gets `pi-subagents/my-agent/<child id>`.
@@ -1664,8 +1664,8 @@ The child worktree <folder> was kept (branch `pi-subagents/worker/3f2a9c1d7e04`)
 **Leftover sweep.** A folder stays when Pi exits during a run, when the stop cannot be proven, or when the folder holds content the branch cannot save. Each time a top-level session starts or reloads, pi-subagents sweeps the repository of the session's folder in the background. It stops at once when `<git common dir>/pi-subagents/` does not exist. For each child there, it takes the child's claim, and skips the child when the claim holder runs or is not proven stopped. It captures a child that is proven stopped, removes its folder by the rules above, and shows one line per child it saved, removed or kept. The kept children come as one warning; the saved and removed ones come as a separate info notice:
 
 ```text
-Saved leftover child 3f2a9c1d7e04 on branch pi-subagents/worker/3f2a9c1d7e04 and removed its worktree /home/me/.pi/agent/worktrees/project-1a2b3c4d5e6f/3f2a9c1d7e04.
-Kept leftover child worktree /home/me/.pi/agent/worktrees/project-1a2b3c4d5e6f/9e8d7c6b5a43 (child 9e8d7c6b5a43): the child may still be running: PID 41235 or process group 41230 is not proven gone
+Saved leftover child 3f2a9c1d7e04 on branch pi-subagents/worker/3f2a9c1d7e04 and removed its worktree /home/me/.pi/agent/cache/pi-subagents/worktrees/project-1a2b3c4d5e6f/3f2a9c1d7e04.
+Kept leftover child worktree /home/me/.pi/agent/cache/pi-subagents/worktrees/project-1a2b3c4d5e6f/9e8d7c6b5a43 (child 9e8d7c6b5a43): the child may still be running: PID 41235 or process group 41230 is not proven gone
 ```
 
 The sweep rules:
@@ -1835,6 +1835,7 @@ launched them.
 ```
 <cache folder>/
 ├── llm-verifier/                     the verifier's Python environment
+├── worktrees/<repo>-<hash>/<child id>/   child worktrees (can hold a child's unsaved work)
 └── projects/<project>/
     ├── sessions/<session id>/
     │   ├── prompts/                  a copy of each task and system prompt a launch gave a child
@@ -1850,10 +1851,14 @@ launched them.
 the nearest folder with a `package.json`, else of the session's folder.
 Background job logs live in the temp folder instead (`PI_JOB_LOG_TEMP_ROOT`).
 
-pi-subagents removes a job's crash record once the job's processes are gone,
-and transcript exports by their own rules; the rest stays until you delete it.
-Delete the folder, or a project in it, only when nothing that used it still
-runs: no Pi session, no background job (one can outlive a session that
+pi-subagents removes a job's crash record once the job's processes are gone, a
+child worktree once its branch holds all of its work, and transcript exports by
+their own rules; the rest stays until you delete it. Never delete `worktrees/`
+by hand: a worktree that pi-subagents kept holds work that is on no branch, and
+Git keeps a locked record of it (see
+[Cleanup and the leftover sweep](#cleanup-and-the-leftover-sweep)).
+Delete the rest of the folder, or a project in `projects/`, only when nothing
+that used it still runs: no Pi session, no background job (one can outlive a session that
 crashed, and only its crash record lets a later session find and stop it), and
 no verified run. After that, the only loss is resuming an old session: its
 earlier children can no longer be messaged, and an unfinished verified run
@@ -1872,7 +1877,7 @@ User-facing knobs:
 | `PI_SUBAGENT_PI_COMMAND` | Launch children through a wrapper command |
 | `PI_CODING_AGENT_DIR` | Use a different Pi agent config root |
 | `PI_SUBAGENT_WORKTREE` | Set `1` to run children in [child worktrees](#child-worktrees) for agents without a `worktree` field. Any other value leaves it off |
-| `PI_SUBAGENT_WORKTREE_DIR` | Folder that holds child worktrees (default: `worktrees` in the Pi agent config root, `$PI_CODING_AGENT_DIR/worktrees` or `~/.pi/agent/worktrees`). It must lie outside every checkout of the repository. The top-level session reads it; nested children use the same folder |
+| `PI_SUBAGENT_WORKTREE_DIR` | Folder that holds child worktrees (default: `worktrees/` in the [cache folder](#where-pi-subagents-keeps-its-files)). It must lie outside every checkout of the repository. The top-level session reads it; nested children use the same folder |
 | `PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN` | Set `1` to let the parent keep running after async launches |
 | `PI_SUBAGENT_DISABLE_DURABLE_TURN` | Set `1` to make `pi -p` and `--mode json` parents wait for every launch in the tool call, with no durable turn (see [Launching and waiting](#launching-and-waiting)) |
 | `PI_SUBAGENT_DISABLE_SESSION_BASH` | Set `1` in an app whose base `bash` is its own (an SDK host) to keep pi-subagents from taking over the session's `bash`: [background jobs](#long-commands-while-a-child-can-ask-exec_command) then run through that `bash`, without crash record, leftover scan or log cap, and no running call can be [moved to the background](#moving-a-childs-running-command-to-the-background). Children do not inherit it |

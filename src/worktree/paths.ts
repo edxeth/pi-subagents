@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { lstat, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { getAgentConfigDir } from "../agents/config-dir.ts";
+import { getCacheRoot } from "../cache-paths.ts";
 import { ChildWorktreeError } from "./errors.ts";
 import { git, runGit, splitNul, stripFinalNewline } from "./git.ts";
 
@@ -120,7 +120,7 @@ export async function describeCheckout(cwd: string) {
 export function resolveWorktreeRoot(env: NodeJS.ProcessEnv = process.env) {
 	const override = env.PI_SUBAGENT_WORKTREE_DIR?.trim();
 
-	return override ? resolve(override) : join(getAgentConfigDir(env), "worktrees");
+	return override ? resolve(override) : join(getCacheRoot(env), "worktrees");
 }
 
 function safeNameSegment(name: string, fallback: string) {

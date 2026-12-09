@@ -25,10 +25,10 @@ export function resolveProjectRoot(cwd: string) {
 	}
 }
 
-export function getCacheRoot() {
-	const envRoot = process.env.PI_SUBAGENT_CACHE_DIR?.trim();
+export function getCacheRoot(env: NodeJS.ProcessEnv = process.env) {
+	const envRoot = env.PI_SUBAGENT_CACHE_DIR?.trim();
 
-	return resolve(envRoot || join(getAgentConfigDir(), "cache", "pi-subagents"));
+	return resolve(envRoot || join(getAgentConfigDir(env), "cache", "pi-subagents"));
 }
 
 export function getProjectName(cwd: string) {

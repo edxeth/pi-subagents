@@ -47,8 +47,9 @@ export function startFixture(repoKind: "committed" | "no-commits" | "none" = "co
 	const parentSession = join(outer, "sessions", "parent.jsonl");
 	writeParentSession(parentSession, repo);
 	process.env.PI_CODING_AGENT_DIR = join(outer, "agent");
+	process.env.PI_SUBAGENT_CACHE_DIR = join(outer, "cache");
 
-	return { outer, repo, parentSession, root: join(outer, "agent", "worktrees") };
+	return { outer, repo, parentSession, root: join(outer, "cache", "worktrees") };
 }
 
 export function launchContext(cwd: string, parentSession: string | null) {
