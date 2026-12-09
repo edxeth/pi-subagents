@@ -1,13 +1,11 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { contentText } from "@earendil-works/pi-ai";
 import { initializeSpawnWidthForSession, resetSpawnWidthForTest } from "../../runtime/spawn-width.ts";
 import { getSessionCacheDir } from "../../cache-paths.ts";
 import { registerSwarmMode } from "../swarm-mode.ts";
-import { assert, describe, it, waitUntil } from "../../../test/support/index.ts";
+import { assert, createTestDir, describe, it, waitUntil } from "../../../test/support/index.ts";
 import { createCommittedRepository, isolateGitForSuite } from "../../../test/support/git-repository.ts";
 import { receiverSdkSession } from "../../../test/support/receiver-sdk-session.ts";
 
@@ -485,7 +483,7 @@ void describe("what /swarm refuses", () => {
 	});
 
 	void it("refuses when Pi's agent folder lies inside a checkout of the repository", async (t) => {
-		const dir = createCommittedRepository(await mkdtemp(join(tmpdir(), "pi-swarm-repo-")));
+		const dir = createCommittedRepository(createTestDir());
 		process.env.PI_SUBAGENT_CACHE_DIR = join(dir, ".cache");
 		const h = await swarmSession(t, { dir });
 
@@ -493,7 +491,7 @@ void describe("what /swarm refuses", () => {
 	});
 
 	void it("refuses when Git cannot read the repository of the folder, and names Git's error", async (t) => {
-		const dir = createCommittedRepository(await mkdtemp(join(tmpdir(), "pi-swarm-repo-")));
+		const dir = createCommittedRepository(createTestDir());
 		writeFileSync(join(dir, ".git", "HEAD"), "garbage\n");
 		const h = await swarmSession(t, { dir });
 
@@ -501,7 +499,7 @@ void describe("what /swarm refuses", () => {
 	});
 
 	void it("refuses when GIT_CEILING_DIRECTORIES hides an enclosing checkout, and names its folder", async (t) => {
-		const dir = createCommittedRepository(await mkdtemp(join(tmpdir(), "pi-swarm-repo-")));
+		const dir = createCommittedRepository(createTestDir());
 		const nested = join(dir, "nested");
 		mkdirSync(nested);
 		process.env.GIT_CEILING_DIRECTORIES = dir;
