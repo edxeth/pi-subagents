@@ -11,6 +11,7 @@ export interface OpenQuestion {
 
 interface OpenQuestionSlot {
 	open: OpenQuestion | undefined;
+	unreportedAnswer?: string;
 	answered?: Map<string, string>;
 	withdrawn?: Map<string, string | undefined>;
 	ended?: Set<string>;
@@ -26,11 +27,11 @@ export interface WakeLetter {
 }
 
 declare global {
-	var piSubagentsOpenQuestionV1: OpenQuestionSlot | undefined;
+	var piSubagentsOpenQuestionV2: OpenQuestionSlot | undefined;
 }
 
 function slot() {
-	return (globalThis.piSubagentsOpenQuestionV1 ??= { open: undefined });
+	return (globalThis.piSubagentsOpenQuestionV2 ??= { open: undefined });
 }
 
 function settle() {
@@ -47,6 +48,7 @@ export function openQuestion() {
 
 export function recordOpenQuestion(question: OpenQuestion) {
 	slot().open = question;
+	slot().unreportedAnswer = undefined;
 }
 
 export function withdrawOpenQuestion(id: string, reason?: string) {
@@ -80,6 +82,7 @@ export function forgetOpenQuestion() {
 	current.open = undefined;
 	current.waiting = false;
 	current.answered = undefined;
+	current.unreportedAnswer = undefined;
 	current.withdrawn = undefined;
 	current.ended = undefined;
 }
@@ -116,6 +119,7 @@ export function noteShownLetter(
 
 	if (answersOpenQuestion(letter, relation)) {
 		(slot().answered ??= new Map()).set(open.id, letter.id);
+		slot().unreportedAnswer = open.id;
 		settle();
 
 		return;
@@ -136,6 +140,15 @@ export function onWakeLetter(listener: (letter: WakeLetter) => void) {
 
 export function answeredBy(id: string) {
 	return slot().answered?.get(id);
+}
+
+// WARNING: a fast parent's answer is shown, and closes the question, before the model sees it; a wait called in that gap learns it arrived, once.
+export function takeUnreportedAnswer() {
+	const current = slot();
+	const id = current.unreportedAnswer;
+	current.unreportedAnswer = undefined;
+
+	return id;
 }
 
 export function endedUnanswered(id: string) {
@@ -166,5 +179,5 @@ export function answersAwaitedQuestion(letter: { replyTo: string | undefined }, 
 }
 
 export function resetOpenQuestionForTest() {
-	globalThis.piSubagentsOpenQuestionV1 = undefined;
+	globalThis.piSubagentsOpenQuestionV2 = undefined;
 }

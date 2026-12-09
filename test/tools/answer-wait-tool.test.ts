@@ -167,6 +167,23 @@ void describe("subagent_wait_answer and letters that are not the answer (ticket 
 		);
 	});
 
+	void it("an answer shown just before the wait is called (a fast parent): the wait says it arrived, once, instead of refusing", async (t) => {
+		const asking = await askingChild(t);
+		const from = { name: "root", agent: "" };
+
+		noteShownLetter({ id: createLetterId(), kind: "note", replyTo: asking.id, from }, "parent");
+		assert.equal(openQuestion(), undefined, "the answer closed the question before the wait");
+		const result = await asking.wait();
+
+		assert.match(textOf(result), new RegExp(`^The answer to your question ${asking.id} arrived`));
+		assert.deepEqual(result.details, { questionId: asking.id, end: "answered" });
+		await assert.rejects(
+			asking.wait(),
+			/^Error: Refused: you have no open question to wait for\./,
+			"a second wait is refused",
+		);
+	});
+
 	void it("a request and the answer shown in one drain: the wait returns once, with the answer", async (t) => {
 		const asking = await askingChild(t);
 		const pending = asking.wait();
@@ -178,6 +195,7 @@ void describe("subagent_wait_answer and letters that are not the answer (ticket 
 
 		assert.match(textOf(result), new RegExp(`^The answer to your question ${asking.id} arrived`));
 		assert.deepEqual(result.details, { questionId: asking.id, end: "answered" });
+		await assert.rejects(asking.wait(), /^Error: Refused: you have no open question/, "the answer is reported once");
 	});
 
 	void it("a request shown before the wait and not yet in the session returns the wait at once; once the session holds it, the wait waits", async (t) => {

@@ -12,6 +12,7 @@ import {
 	type WakeLetter,
 	wasWithdrawn,
 	withdrawalReason,
+	takeUnreportedAnswer,
 } from "../runtime/open-question.ts";
 import type { AnswerWaitDeclaration } from "./answer-wait-declaration.ts";
 import type { QuestionOutcome } from "./question-outcome.ts";
@@ -115,6 +116,15 @@ export function registerAnswerWaitTool(pi: ExtensionAPI, deps: AnswerWaitDeps) {
 			const open = openQuestion();
 
 			if (!open) {
+				const answered = takeUnreportedAnswer();
+
+				if (answered !== undefined) {
+					return textResult(
+						`The answer to your question ${answered} arrived: it follows as a message, or is already above. Go on with your task.`,
+						{ questionId: answered, end: "answered" },
+					);
+				}
+
 				throw new Error(
 					'Refused: you have no open question to wait for. Its answer already arrived as a message, your run is ending with it as "needs input" (your parent waits for your result and cannot answer while you run), or you asked none. Go on with your task.',
 				);
@@ -179,6 +189,8 @@ export function registerAnswerWaitTool(pi: ExtensionAPI, deps: AnswerWaitDeps) {
 			}
 
 			if (answeredBy(open.id) !== undefined) {
+				takeUnreportedAnswer();
+
 				return textResult(
 					`The answer to your question ${open.id} arrived: it follows as a message. Go on with your task.`,
 					{ ...details, end: "answered" },
