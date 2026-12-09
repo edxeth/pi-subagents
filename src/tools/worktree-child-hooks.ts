@@ -1,13 +1,10 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { rendersFromPromptOptions } from "./child-system-prompt.ts";
-import { PI_SUBAGENTS_TOOL_NAMES } from "./tool-names.ts";
 import type { WorktreeChild } from "./worktree-child.ts";
 
 const WORKTREE_PATH_ENV = "PI_SUBAGENT_WORKTREE_PATH";
 
 export const WORKTREE_NOTE_SECTION = "subagent_worktree";
-
-const EXEMPT_TOOLS: ReadonlySet<string> = new Set(PI_SUBAGENTS_TOOL_NAMES);
 
 type WorktreeChildModule = Pick<typeof import("./worktree-child.ts"), "createWorktreeChild">;
 
@@ -51,16 +48,6 @@ export function installWorktreeChild(
 		}
 
 		return { systemPrompt: `${event.systemPrompt}\n\n${note}` };
-	});
-
-	pi.on("tool_call", async (event) => {
-		if (EXEMPT_TOOLS.has(event.toolName)) return undefined;
-
-		try {
-			return await (await worktreeChild()).checkToolCall(event.toolName, event.input);
-		} catch (error) {
-			return { block: true, reason: `Blocked: the worktree guard could not check this call (${errorText(error)}).` };
-		}
 	});
 
 	return true;

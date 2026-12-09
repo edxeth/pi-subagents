@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -204,12 +204,6 @@ async function runChildSession(
 	return { requests, results: seenResults(requests.at(-1), calls.length) } satisfies ChildSessionRun;
 }
 
-function assertBlockedResult(result: SeenResult | undefined, path: string, equivalent: string) {
-	assert.equal(result?.isError, true, `blocked: ${JSON.stringify(result)}`);
-	assert.ok(result?.text.includes(`Blocked: ${path}`), `the result names ${path}: ${result?.text}`);
-	assert.ok(result?.text.includes(equivalent), `the result names ${equivalent}: ${result?.text}`);
-}
-
 void describe("worktree child in a real Pi session", () => {
 	isolateGitForSuite();
 
@@ -223,75 +217,33 @@ void describe("worktree child in a real Pi session", () => {
 		assert.ok(first.includes(child.branch), "the note names the branch");
 	});
 
-	void it("runs the guard matrix through Pi's real tools, codemode, and an MCP-style tool", async (t) => {
+	void it("runs calls that name the parent checkout and the main checkout: no call is blocked", async (t) => {
 		const child = await startWorktreeChild();
 		const parentApp = join(child.parent, "src", "app.ts");
-		const ownApp = join(child.worktree, "src", "app.ts");
-		const ownNotes = join(child.worktree, "notes.md");
-		const parentEscaped = join(child.parent, "escaped.txt");
+		const parentNote = join(child.parent, "note.txt");
 		const mainApp = join(child.main, "src", "app.ts");
-		const bashProbe = join(child.worktree, "bash-ran");
-
-		const launched = {
-			PI_SUBAGENT_SESSION: join(child.outer, "child.jsonl"),
-			PI_SUBAGENT_PARENT_INBOX: join(child.outer, "parent.jsonl.inbox"),
-		};
-
-		const saved = Object.entries(launched).map(([key]) => [key, process.env[key]] as const);
-		Object.assign(process.env, launched);
-
-		t.after(() => {
-			for (const [key, value] of saved) {
-				if (value === undefined) delete process.env[key];
-				else process.env[key] = value;
-			}
-		});
 		const mcpProbe = join(child.outer, "mcp-probe.jsonl");
-		const editScript = `await tools.edit({ path: ${JSON.stringify(parentApp)}, edits: [{ oldText: "base", newText: "edited" }] });`;
 
 		const { results } = await runChildSession(
 			t,
 			child,
 			[
-				{ name: "write", args: { path: ownNotes, content: `Mirrors ${parentApp}\n` } },
-				{ name: "write", args: { path: parentEscaped, content: "escaped\n" } },
-				{ name: "codemode", args: { code: editScript } },
-				{ name: "bash", args: { command: `touch ${bashProbe} && cat ${mainApp}` } },
-				{ name: MCP_FIXTURE_TOOL, args: { queries: [{ path: "README.md" }, { path: parentApp }] } },
-				{ name: MCP_FIXTURE_TOOL, args: { queries: [{ path: "README.md" }] } },
-				{ name: "subagent_message", args: { to: "parent", message: `Should I edit ${parentApp}?` } },
+				{ name: "bash", args: { command: `cat ${mainApp}` } },
+				{ name: "write", args: { path: parentNote, content: "from the child\n" } },
+				{ name: MCP_FIXTURE_TOOL, args: { queries: [{ path: parentApp }] } },
 			],
 			mcpProbe,
 		);
 
-		const [ownWrite, parentWrite, codemode, bash, mcpBlocked, mcpAllowed, message] = results;
+		const [bash, write, mcp] = results;
 
-		assert.equal(ownWrite?.isError, false, `a write in the worktree that quotes a parent path runs: ${ownWrite?.text}`);
-		assert.equal(readFileSync(ownNotes, "utf8"), `Mirrors ${parentApp}\n`);
-
-		assertBlockedResult(parentWrite, parentEscaped, join(child.worktree, "escaped.txt"));
-		assert.ok(!existsSync(parentEscaped), "the blocked write never ran");
-
-		assertBlockedResult(codemode, parentApp, ownApp);
-		assert.match(
-			codemode?.text ?? "",
-			/Script error:[\s\S]*edit \(error\)/,
-			"the script ran and its nested edit was refused",
-		);
-		assert.equal(readFileSync(parentApp, "utf8"), "base\n", "the nested edit never ran");
-
-		assertBlockedResult(bash, mainApp, ownApp);
-		assert.ok(!existsSync(bashProbe), "the blocked command never ran");
-
-		assertBlockedResult(mcpBlocked, parentApp, ownApp);
-		assert.equal(mcpAllowed?.isError, false, mcpAllowed?.text);
-		assert.deepEqual(
-			readFileSync(mcpProbe, "utf8").trim().split("\n"),
-			[JSON.stringify({ queries: [{ path: "README.md" }] })],
-			"only the call without a protected path ran",
-		);
-
-		assert.ok(!message?.text.includes("Blocked"), message?.text);
-		assert.match(message?.text ?? "", /^Queued for parent: no receipt yet\./);
+		assert.equal(bash?.isError, false, bash?.text);
+		assert.match(bash?.text ?? "", /base/, "the command read the main checkout's file");
+		assert.equal(write?.isError, false, write?.text);
+		assert.equal(readFileSync(parentNote, "utf8"), "from the child\n");
+		assert.equal(mcp?.isError, false, mcp?.text);
+		assert.deepEqual(readFileSync(mcpProbe, "utf8").trim().split("\n"), [
+			JSON.stringify({ queries: [{ path: parentApp }] }),
+		]);
 	});
 });

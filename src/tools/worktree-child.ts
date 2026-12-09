@@ -1,45 +1,20 @@
-import { realpath } from "node:fs/promises";
 import { join } from "node:path";
-import type { ToolCallEvent } from "@earendil-works/pi-coding-agent";
 import { readOwnProcessGroup } from "../runtime/process-group-liveness.ts";
 import { git, splitNul } from "../worktree/git.ts";
-import { createWorktreeGuard, type GuardInput, type WorktreeGuard } from "../worktree/guard.ts";
-import { listProtectedRoots, pathForms } from "../worktree/paths.ts";
 import { writeChildIdentity } from "../worktree/record.ts";
-import { PI_SUBAGENTS_TOOL_NAMES } from "./tool-names.ts";
-
-export const PROTECTED_ROOTS_REFRESH_MS = 30_000;
 
 const GITLINK_MODE = "160000";
 
 interface WorktreeChildSettings {
-	root: string;
 	worktreePath: string;
 	parentRoot: string;
 	recordsFolder: string;
 	branch: string;
 }
 
-interface ToolCallBlock {
-	block: true;
-	reason: string;
-}
-
 export interface WorktreeChild {
 	promptNote(): Promise<string>;
-	checkToolCall(toolName: string, input: ToolCallEvent["input"]): Promise<ToolCallBlock | undefined>;
 	recordIdentity(): Promise<string | undefined>;
-}
-
-interface WorktreeChildOptions {
-	now?: () => number;
-	listCheckouts?: (worktreePath: string) => Promise<string[]>;
-}
-
-function jsonInput(input: ToolCallEvent["input"]) {
-	const data: GuardInput = JSON.parse(JSON.stringify(input));
-
-	return data;
 }
 
 function errorText(cause: unknown) {
@@ -58,7 +33,6 @@ function requiredEnv(env: NodeJS.ProcessEnv, name: string) {
 
 function readSettings(env: NodeJS.ProcessEnv) {
 	return {
-		root: requiredEnv(env, "PI_SUBAGENT_WORKTREE_ROOT"),
 		worktreePath: requiredEnv(env, "PI_SUBAGENT_WORKTREE_PATH"),
 		parentRoot: requiredEnv(env, "PI_SUBAGENT_WORKTREE_PARENT_ROOT"),
 		recordsFolder: requiredEnv(env, "PI_SUBAGENT_WORKTREE_RECORDS"),
@@ -99,66 +73,14 @@ function formatPromptNote(settings: WorktreeChildSettings, folders: readonly str
 		"",
 		`You work in your own Git worktree ${worktreePath}, a copy of the parent checkout ${parentRoot} made when you were launched. Your work is handed back from your branch; changes made anywhere else are not part of it.`,
 		"",
-		`- Work only in ${worktreePath}. Your task, earlier messages, and files can name paths in ${parentRoot}: use the same path in your worktree instead (${join(parentRoot, example)} becomes ${join(worktreePath, example)}).`,
-		"- Tool calls that name another checkout of this repository, or another child's worktree, are blocked.",
+		`- Change files only in ${worktreePath}. Your task, earlier messages, and files can name paths in ${parentRoot}: use the same path in your worktree instead (${join(parentRoot, example)} becomes ${join(worktreePath, example)}).`,
 		`- The branch ${branch} is checked out on purpose. Do not create, switch, or push branches. You may commit on this branch.`,
 		...unsavedFoldersLines(folders),
 	].join("\n");
 }
 
-type CheckoutLister = NonNullable<WorktreeChildOptions["listCheckouts"]>;
-
-async function buildGuard(settings: WorktreeChildSettings, listCheckouts: CheckoutLister) {
-	const { root, worktreePath } = settings;
-
-	const [checkoutRoots, worktreeRootForms, ownWorktree, ownWorktreeForms] = await Promise.all([
-		listCheckouts(worktreePath),
-		pathForms(root),
-		realpath(worktreePath),
-		pathForms(worktreePath),
-	]);
-
-	return createWorktreeGuard({
-		protectedRoots: [...checkoutRoots, ...worktreeRootForms],
-		ownWorktree,
-		ownWorktreeForms,
-		exemptTools: PI_SUBAGENTS_TOOL_NAMES,
-	});
-}
-
-function refreshingGuard(settings: WorktreeChildSettings, now: () => number, listCheckouts: CheckoutLister) {
-	let listed: { guard: WorktreeGuard; at: number } | undefined;
-	let listing: Promise<WorktreeGuard> | undefined;
-
-	const list = async () => {
-		const at = now();
-		const guard = await buildGuard(settings, listCheckouts);
-		listed = { guard, at };
-
-		return guard;
-	};
-
-	return async () => {
-		if (listed && now() - listed.at <= PROTECTED_ROOTS_REFRESH_MS) return listed.guard;
-
-		listing ??= list().finally(() => {
-			listing = undefined;
-		});
-
-		try {
-			return await listing;
-		} catch (error) {
-			if (listed) return listed.guard;
-
-			throw error;
-		}
-	};
-}
-
-export function createWorktreeChild(env: NodeJS.ProcessEnv, options: WorktreeChildOptions = {}) {
+export function createWorktreeChild(env: NodeJS.ProcessEnv) {
 	const settings = readSettings(env);
-	const listCheckouts = options.listCheckouts ?? ((worktreePath: string) => listProtectedRoots(worktreePath));
-	const guard = refreshingGuard(settings, options.now ?? Date.now, listCheckouts);
 	let note: Promise<string> | undefined;
 
 	return {
@@ -169,12 +91,6 @@ export function createWorktreeChild(env: NodeJS.ProcessEnv, options: WorktreeChi
 			);
 
 			return note;
-		},
-
-		async checkToolCall(toolName, input) {
-			const found = (await guard()).check(toolName, jsonInput(input));
-
-			return found ? { block: true, reason: found.message } : undefined;
 		},
 
 		async recordIdentity() {

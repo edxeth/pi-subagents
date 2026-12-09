@@ -128,10 +128,7 @@ void describe("subagent_status", () => {
 
 		assert.equal(tool.exposure, "model-only");
 		assert.ok(ORCHESTRATOR_ALLOWED_TOOL_NAMES.has("subagent_status"));
-		assert.ok(
-			PI_SUBAGENTS_TOOL_NAMES.includes("subagent_status"),
-			"exempt from the worktree guard like the other tools",
-		);
+		assert.ok(PI_SUBAGENTS_TOOL_NAMES.includes("subagent_status"), "listed with pi-subagents' own tools");
 		assert.equal(
 			registered({}, (name) => name !== "subagent").tools.has("subagent_status"),
 			false,

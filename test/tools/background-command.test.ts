@@ -202,7 +202,7 @@ void describe("exec_command", () => {
 		await stopAllJobs();
 	});
 
-	void it("is registered as a direct tool outside the orchestrator allowlist and the worktree guard's exempt list", () => {
+	void it("is registered as a direct tool outside the orchestrator allowlist and the list of pi-subagents' own tools", () => {
 		const { tool } = registered();
 
 		assert.ok(tool, "the tool is registered");
