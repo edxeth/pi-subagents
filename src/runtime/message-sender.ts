@@ -10,7 +10,6 @@ import {
 	takeReceipt,
 	writeLetter,
 } from "../session/inbox.ts";
-import { bodySizeRefusal } from "./message-limits.ts";
 import { noteReplySent } from "./unanswered-child-questions.ts";
 import type { MemberRelation } from "./message-rules.ts";
 
@@ -51,10 +50,6 @@ export function outgoingMessageRefusal(message: OutgoingMessage, relation: Membe
 	if (message.replyTo !== undefined && !isLetterId(message.replyTo)) {
 		return "Refused: reply_to must be the id of a message, such as m-1a2b3c4d.";
 	}
-
-	const tooLarge = bodySizeRefusal(message.body);
-
-	if (tooLarge) return `Refused: ${tooLarge}. Put longer content in a file and send its path.`;
 
 	if (message.kind === "question" && relation !== "parent") {
 		return 'Refused: a question goes only from a child to its own parent. Use kind "request" to ask for an answer.';

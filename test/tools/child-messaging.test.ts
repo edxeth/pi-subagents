@@ -254,7 +254,6 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 			call({ to: "root", message: "x" }),
 			/^Error: Refused: "root" is not a member you can reach\. You can reach: parent\.$/,
 		);
-		await assert.rejects(call({ to: "parent", message: "x".repeat(2049) }), /the limit is 2048 bytes/);
 		assert.deepEqual(listPendingLetters(parentInbox), []);
 	});
 

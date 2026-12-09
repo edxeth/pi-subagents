@@ -19,17 +19,13 @@ const SENDER: LetterSender = { inbox: "/s/root.jsonl.inbox", name: "root", agent
 const SHORT_WAIT = { timeoutMs: 150, pollMs: 10 };
 
 void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
-	void it("refuses before writing: a question to a child, and a body over 2 KiB", () => {
+	void it("refuses before writing a question to a child, and lets a body of any size pass", () => {
 		assert.equal(
 			outgoingMessageRefusal({ kind: "question", body: "?", replyTo: undefined }, "child"),
 			'Refused: a question goes only from a child to its own parent. Use kind "request" to ask for an answer.',
 		);
 		assert.equal(
-			outgoingMessageRefusal({ kind: "note", body: "é".repeat(1025), replyTo: undefined }, "child"),
-			"Refused: the message is 2050 bytes; the limit is 2048 bytes (2 KiB). Put longer content in a file and send its path.",
-		);
-		assert.equal(
-			outgoingMessageRefusal({ kind: "request", body: "x".repeat(2048), replyTo: undefined }, "child"),
+			outgoingMessageRefusal({ kind: "request", body: "x".repeat(100_000), replyTo: undefined }, "child"),
 			undefined,
 		);
 	});
@@ -47,7 +43,7 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 		}
 	});
 
-	void it("lets a question to the parent pass, refuses one to any other member, and checks the size first", () => {
+	void it("lets a question to the parent pass, refuses one to any other member, whatever its size", () => {
 		assert.equal(outgoingMessageRefusal({ kind: "question", body: "?", replyTo: undefined }, "parent"), undefined);
 		assert.equal(
 			outgoingMessageRefusal({ kind: "question", body: "?", replyTo: undefined }, "other"),
@@ -55,7 +51,7 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 		);
 		assert.equal(
 			outgoingMessageRefusal({ kind: "question", body: "x".repeat(2049), replyTo: undefined }, "child"),
-			"Refused: the message is 2049 bytes; the limit is 2048 bytes (2 KiB). Put longer content in a file and send its path.",
+			'Refused: a question goes only from a child to its own parent. Use kind "request" to ask for an answer.',
 		);
 	});
 

@@ -918,7 +918,7 @@ Job logs are temporary, and a log is deleted only on proof that nothing still wr
 
 Version 3.0.0 removes the `caller_ping` tool, with no alias. Agent files and prompts that told a child to call `caller_ping` should tell it to call `subagent_message` with `kind: "question"` and `to: "parent"`. Differences:
 
-- The question is plain text of at most 2 KiB, like every message; a longer one is refused. Put long content in a file and send its path.
+- The question is plain text, like every message. Put long content in a file and send its path.
 - A question does not always end the run: when the parent can answer live, the child keeps working and gets the answer as a message.
 - `deny-tools: caller_ping` has no effect, because no tool has that name. To keep a child from asking, use `deny-tools: subagent_message` or `message-to: none`; both also take away its notes and requests to the parent.
 
@@ -929,7 +929,7 @@ A parent can send a short note or request to one of its running direct children 
 `subagent_message({ to, message, kind, reply_to })`:
 
 - `to`: the child's name when it is unique, or its id.
-- `message`: plain text, at most 2 KiB (2048 bytes of UTF-8). A longer message is refused, never truncated: put the content in a file and send its path.
+- `message`: plain text of any length. Put long content in a file and send its path.
 - `kind`: `note` (the default) is read at the child's next step and does not wake an idle child (a child's note to its own parent does; see "Messaging your parent"). `request` also wakes an idle interactive child. `question` goes only from a child to its own parent; see [Asking the parent a question](#asking-the-parent-a-question). `interrupt` goes only from a parent to its own direct child and stops the child's running call so that it reads the message now; see [Interrupting a child's running call](#interrupting-a-childs-running-call). `background` goes only from a parent to its own direct child and moves the child's one running `bash` call into a background job of the child, so the child goes on while the command runs; see [Moving a child's running command to the background](#moving-a-childs-running-command-to-the-background).
 - `reply_to`: the id of the message this one answers, such as `m-1a2b3c4d`. Any other value is refused.
 
@@ -1058,11 +1058,10 @@ The tool description states the reach of the session's `message-to` rule, for ex
 
 ### Limits
 
-Limits keep messages from flooding a context, never from running long: nothing counts messages per task. A message over a size limit is refused or dropped with a receipt that names the limit, never truncated.
+Limits keep messages from flooding a context, never from running long: nothing counts messages per task. No limit applies to the size of one message.
 
 | Limit | Value | Who enforces it |
 | --- | --- | --- |
-| Message body | 2 KiB (2048 bytes of UTF-8) | The sender refuses; the receiver drops a larger letter. |
 | Delivery window | 8 KiB of rendered letters per model request | The receiver shows letters in order until its model's next request holds 8 KiB of them (the first letter of a window always passes), and keeps the rest unread in its inbox until the model answers. Bytes are the UTF-8 bytes of the whole message the model reads, header and folder line included. Four letters pass a full window, with their sender's earlier letters in order: the answer to the receiver's own open question, a child's question, a letter that wakes an idle receiver, and a letter that ends a child's wait for its answer (a `request` or a `question` while it waits in `subagent_wait_answer` or holds its pane). |
 | Unread letters per sender | 4 at one receiver | The sender's tool refuses a fifth note or request before writing it: `Refused: scout has not read your last 4 messages; it reads them at its next turn. Send it nothing more until then, and do not poll …`. Unread means waiting in the receiver's inbox, or taken by its runtime and not yet in its transcript (Pi hands a working model one queued message per turn), so the limit clears as the receiver's model reads. A question, and a reply to the recipient's open question, are never refused for it. |
 | Duplicates | Identical text of the same kind with the same `reply_to` from one sender within 10 s | The receiver drops a note or request. The same answer to two different questions passes, the same text as a `request` after a `note` passes (an escalation, not a repeat), and a question is never a duplicate: one open question per member already stops a retry loop. |

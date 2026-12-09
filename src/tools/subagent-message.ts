@@ -33,7 +33,7 @@ export interface SubagentMessageToolOptions {
 
 const PARAMETER_DESCRIPTIONS = {
 	to: 'Whom to message, from the reach in this description: "parent", "root", a member id, a tree path such as "root/auth-scout", or a name when it is unique in the tree.',
-	message: "Plain text, at most 2 KiB. Send paths, commits, line ranges and the decision, not transcripts.",
+	message: "Plain text. Send paths, commits, line ranges and the decision, not transcripts.",
 	kind: "note (default): read at the receiver's next step; does not wake an idle receiver, except your parent: a note to your parent starts its turn. request: wakes an idle receiver to act, and ends a child's wait for an answer. question: only from a child to its own parent, when you cannot finish without the answer; one open question at a time. When your parent cannot answer while you run, a question ends your run at once as needs input, and your parent can resume you with the answer. interrupt: only to your own child, when it must read this before its current call ends (a stuck or wrong command): it stops the child's running call, not the child, and the child goes on with your message; the call waits up to 10 s for the child to confirm. background: only to your own child, when its one running bash call takes long and the child should go on: the command keeps running as a job in the child, which gets its exit message later; the call waits up to 10 s for the child to confirm.",
 	reply_to: "The id of the message this one answers.",
 };

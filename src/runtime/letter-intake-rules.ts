@@ -1,7 +1,6 @@
 import { formatMessageRule, type MessageRule } from "../agents/message-rule-syntax.ts";
 import { isLetterId, type Letter } from "../session/inbox.ts";
 import type { KnownSender } from "./letter-sender-identity.ts";
-import { bodySizeRefusal } from "./message-limits.ts";
 import { ruleMatches } from "./message-rules.ts";
 
 export function intakeRefusal(letter: Letter, sender: KnownSender, messageFrom: MessageRule) {
@@ -24,5 +23,5 @@ export function intakeRefusal(letter: Letter, sender: KnownSender, messageFrom: 
 		return "its reply_to is not a message id (m- and 8 hex digits)";
 	}
 
-	return bodySizeRefusal(letter.body);
+	return undefined;
 }

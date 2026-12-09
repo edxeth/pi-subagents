@@ -359,10 +359,6 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 				/a question goes only from a child to its own parent/,
 			);
 			await assert.rejects(
-				call({ to: "scout", message: "x".repeat(2049) }),
-				/the message is 2049 bytes; the limit is 2048 bytes/,
-			);
-			await assert.rejects(
 				call({ to: "scout", message: "x", reply_to: "the message above" }),
 				/^Error: Refused: reply_to must be the id of a message, such as m-1a2b3c4d\.$/,
 			);

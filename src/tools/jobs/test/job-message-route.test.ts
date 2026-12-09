@@ -5,12 +5,11 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createSendLedger } from "../../../runtime/message-send-ledger.ts";
 import { DEFAULT_MESSAGE_RULE } from "../../../runtime/message-rules.ts";
 import { type CheckedLetter, letterSender } from "../../../runtime/letter-sender-bridge.ts";
-import { bodySizeRefusal, MESSAGE_BODY_LIMIT_BYTES } from "../../../runtime/message-limits.ts";
 import { extensionContext } from "../../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../../test/support/extension-recorder.ts";
 import { assert, createTestDir, describe, it } from "../../../../test/support/index.ts";
 import { registerSubagentMessageTool } from "../../subagent-message.ts";
-import { jobRoute, operatorMessageBody, sendJobMessage } from "../job-message-route.ts";
+import { JOB_LETTER_LIMIT_BYTES, jobRoute, operatorMessageBody, sendJobMessage } from "../job-message-route.ts";
 import { multilinePlain } from "../jobs-plain-text.ts";
 import type { LogEvidence } from "../jobs-source.ts";
 import type { ListedJob } from "../jobs-tree.ts";
@@ -201,7 +200,7 @@ void describe("a message about a job", () => {
 		const body = letters[0]?.body ?? "";
 
 		assert.equal(result.kind, "sent");
-		assert.ok(bytes(body) <= MESSAGE_BODY_LIMIT_BYTES, `${bytes(body)} bytes`);
+		assert.ok(bytes(body) <= JOB_LETTER_LIMIT_BYTES, `${bytes(body)} bytes`);
 		assert.match(body, /^The operator, about job j-0002 "Job j-0002" \(running 5s\): \?\n/);
 		assert.match(body, /earlier left out for size; the whole log is \/logs\/j-0002\.log\):\n/);
 		assert.match(body, /19 y+$/, "the newest line stays");
@@ -228,11 +227,11 @@ void describe("a message about a job", () => {
 
 		assert.notEqual(short.kind, "error", short.text);
 		assert.match(letters[0]?.body ?? "", /^The operator, about job j-0002 "Job j-0002" \(failed: E+…\): \?/);
-		const room = MESSAGE_BODY_LIMIT_BYTES - coreBytes(failed, "");
+		const room = JOB_LETTER_LIMIT_BYTES - coreBytes(failed, "");
 		const whole = await sendJobMessage(failed, "n".repeat(room), NO_LINES, deps({ letters: send }));
 
 		assert.notEqual(whole.kind, "error", whole.text);
-		assert.equal(bytes(letters[1]?.body ?? ""), MESSAGE_BODY_LIMIT_BYTES);
+		assert.equal(bytes(letters[1]?.body ?? ""), JOB_LETTER_LIMIT_BYTES);
 		assert.ok(letters[1]?.body.endsWith(`: ${"n".repeat(room)}\n\nThe log is empty.`));
 	});
 
@@ -244,12 +243,12 @@ void describe("a message about a job", () => {
 			job("j-0002", "running", OLD, owner("api-builder", 1)),
 			job("j-0003", "running", OLD, owner("seed-worker", 2, "api-builder")),
 		]) {
-			const most = MESSAGE_BODY_LIMIT_BYTES - coreBytes(listed, "", lines(...shown));
+			const most = JOB_LETTER_LIMIT_BYTES - coreBytes(listed, "", lines(...shown));
 
 			for (const size of [most, most - 1, most - 40, most - 120]) {
 				const body = bodyOf(listed, "n".repeat(size), lines(...shown));
 
-				assert.ok(bytes(body) <= MESSAGE_BODY_LIMIT_BYTES, `${listed.id}, note ${size}: ${bytes(body)} bytes`);
+				assert.ok(bytes(body) <= JOB_LETTER_LIMIT_BYTES, `${listed.id}, note ${size}: ${bytes(body)} bytes`);
 				assert.ok(
 					body.includes(`the whole log is ${listed.logPath}`),
 					`${listed.id}, note ${size}: ${body.slice(-160)}`,
@@ -273,13 +272,12 @@ void describe("a message about a job", () => {
 		];
 
 		for (const listed of routes) {
-			const most = MESSAGE_BODY_LIMIT_BYTES - coreBytes(listed, "", lines(...shown));
+			const most = JOB_LETTER_LIMIT_BYTES - coreBytes(listed, "", lines(...shown));
 
 			for (let size = most - 700; size <= most; size++) {
 				const body = bodyOf(listed, "n".repeat(size), lines(...shown));
 
-				assert.ok(bytes(body) <= MESSAGE_BODY_LIMIT_BYTES, `${listed.id}, note ${size}: ${bytes(body)} bytes`);
-				assert.equal(bodySizeRefusal(body), undefined);
+				assert.ok(bytes(body) <= JOB_LETTER_LIMIT_BYTES, `${listed.id}, note ${size}: ${bytes(body)} bytes`);
 			}
 
 			const over = bodyOf(listed, "n".repeat(most + 1), lines(...shown));
@@ -305,8 +303,8 @@ void describe("a message about a job", () => {
 
 			const bodies = listed.owner.kind === "own" ? sent : letters.map((letter) => letter.body);
 
-			assert.equal(bytes(bodies[0] ?? ""), MESSAGE_BODY_LIMIT_BYTES, `${listed.id}: the largest note fills the letter`);
-			assert.ok(bodies.every((body) => bytes(body) <= MESSAGE_BODY_LIMIT_BYTES && bodySizeRefusal(body) === undefined));
+			assert.equal(bytes(bodies[0] ?? ""), JOB_LETTER_LIMIT_BYTES, `${listed.id}: the largest note fills the letter`);
+			assert.ok(bodies.every((body) => bytes(body) <= JOB_LETTER_LIMIT_BYTES));
 		}
 	});
 
@@ -321,7 +319,7 @@ void describe("a message about a job", () => {
 			deps({ sink: { sendMessage: ({ content }: { content: unknown }) => sent.push(String(content)) } }),
 		);
 
-		assert.ok(bytes(sent[0] ?? "") <= MESSAGE_BODY_LIMIT_BYTES);
+		assert.ok(bytes(sent[0] ?? "") <= JOB_LETTER_LIMIT_BYTES);
 	});
 
 	void it("refuses only a note that cannot fit beside the job's id, and says how much to cut", async () => {
@@ -331,7 +329,7 @@ void describe("a message about a job", () => {
 
 		assert.deepEqual(result, {
 			kind: "error",
-			text: `Not sent: shorten the message by ${coreBytes(child, note) - MESSAGE_BODY_LIMIT_BYTES} bytes to fit the 2 KiB limit`,
+			text: `Not sent: shorten the message by ${coreBytes(child, note) - JOB_LETTER_LIMIT_BYTES} bytes to fit the 2 KiB limit`,
 		});
 	});
 
@@ -363,17 +361,17 @@ void describe("a message about a job", () => {
 					const core = coreBytes(listed, note, evidence);
 
 					if (built.kind === "refused") {
-						assert.ok(core > MESSAGE_BODY_LIMIT_BYTES, `refused with a core of ${core} bytes`);
+						assert.ok(core > JOB_LETTER_LIMIT_BYTES, `refused with a core of ${core} bytes`);
 						assert.equal(
 							built.text,
-							`Not sent: shorten the message by ${core - MESSAGE_BODY_LIMIT_BYTES} ${core - MESSAGE_BODY_LIMIT_BYTES === 1 ? "byte" : "bytes"} to fit the 2 KiB limit`,
+							`Not sent: shorten the message by ${core - JOB_LETTER_LIMIT_BYTES} ${core - JOB_LETTER_LIMIT_BYTES === 1 ? "byte" : "bytes"} to fit the 2 KiB limit`,
 						);
 
 						return;
 					}
 
-					assert.ok(core <= MESSAGE_BODY_LIMIT_BYTES);
-					assert.ok(bytes(built.body) <= MESSAGE_BODY_LIMIT_BYTES);
+					assert.ok(core <= JOB_LETTER_LIMIT_BYTES);
+					assert.ok(bytes(built.body) <= JOB_LETTER_LIMIT_BYTES);
 					assert.ok(built.body.includes(multilinePlain(note)), "the note is whole");
 					assert.ok(built.body.includes("j-0002"));
 					assert.equal(hasControlCharacters(built.body), false);

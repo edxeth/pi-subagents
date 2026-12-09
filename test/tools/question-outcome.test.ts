@@ -153,11 +153,11 @@ async function claimQuestion(parentInbox: string) {
 	}
 }
 
-async function parentWrites(child: Child, body: string, replyTo: string) {
+async function parentWrites(child: Child, body: string, replyTo: string, kind: "note" | "question" = "note") {
 	const inbox = inboxPathForSession(child.sessionFile);
 	const id = createLetterId();
 	const from = { inbox: child.parentInbox, name: "root", agent: "", cwd: "/repo" };
-	writeLetter(inbox, { id, kind: "note", body, replyTo, sentAt: Date.now(), from });
+	writeLetter(inbox, { id, kind, body, replyTo, sentAt: Date.now(), from });
 
 	return waitForReceipt(inbox, id);
 }
@@ -470,7 +470,7 @@ void describe("the open-question check at the end of a run (ADR 0006, Terminal o
 		child.recorder.emit(agentStartEvent(), extensionContext());
 		const id = await askLiveOnRealTimers(child);
 
-		const dropped = await parentWrites(child, "x".repeat(2049), id);
+		const dropped = await parentWrites(child, "Use v2.", id, "question");
 		assert.equal(dropped.verdict, "dropped");
 		endTurn(child);
 		assert.equal(sidecar(child.sessionFile)?.type, "ping", "a dropped reply is no answer");

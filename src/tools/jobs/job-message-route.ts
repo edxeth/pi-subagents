@@ -1,6 +1,5 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { CheckedLetter, LetterSend } from "../../runtime/letter-sender-bridge.ts";
-import { MESSAGE_BODY_LIMIT_BYTES } from "../../runtime/message-limits.ts";
 import type { ParentMessageSink } from "../../runtime/parent-delivery.ts";
 import { shownTitle } from "../job-title.ts";
 import { isoTime, jobStateLine } from "./job-facts.ts";
@@ -166,14 +165,16 @@ function evidenceText(evidence: LogEvidence, logPath: string) {
 
 type BuiltMessage = { kind: "body"; body: string } | { kind: "refused"; text: string };
 
-// WARNING: the sender refuses a body over MESSAGE_BODY_LIMIT_BYTES. Every body holds the job's id, the operator's note and what the log holds (where the whole log is, when its lines are left out); only a note that cannot fit beside those is refused. Then it grows outward: the title, the state, the relay's label, the facts, then the newest log lines, each only while the whole still fits.
+export const JOB_LETTER_LIMIT_BYTES = 2048;
+
+// WARNING: a job letter stays within JOB_LETTER_LIMIT_BYTES, so that a chatty log cannot fill the receiver's context. Every body holds the job's id, the operator's note and what the log holds (where the whole log is, when its lines are left out); only a note that cannot fit beside those is refused. Then it grows outward: the title, the state, the relay's label, the facts, then the newest log lines, each only while the whole still fits.
 export function operatorMessageBody(
 	route: Exclude<JobRoute, { kind: "none" }>,
 	job: ListedJob,
 	note: string,
 	evidence: LogEvidence,
 	now: number,
-	limit = MESSAGE_BODY_LIMIT_BYTES,
+	limit = JOB_LETTER_LIMIT_BYTES,
 ) {
 	const logPath = inlinePlain(job.logPath);
 	const logState = evidenceText(evidence, logPath);

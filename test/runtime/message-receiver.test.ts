@@ -129,7 +129,7 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 		}
 	});
 
-	void it("drops at intake a letter its message-from rule refuses, an oversized body, and a corrupt letter", async () => {
+	void it("drops at intake a letter its message-from rule refuses, a question from its parent, and a corrupt letter", async () => {
 		const h = receiverHarness();
 		h.start();
 
@@ -138,14 +138,12 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 				from: { inbox: "/sessions/other.jsonl.inbox", name: "w9", agent: "worker", cwd: "/" },
 			});
 
-			const oversized = letter({ body: "x".repeat(2049) });
 			const question = letter({ kind: "question" });
 			writeLetter(h.inbox, stranger);
-			writeLetter(h.inbox, oversized);
 			writeLetter(h.inbox, question);
 			writeFileSync(join(h.inbox, "009999999999999-000000000001-m-0badf00d.json"), "{torn");
 			await waitFor(() => !existsSync(join(h.inbox, "009999999999999-000000000001-m-0badf00d.json")), "the claims");
-			await waitFor(() => readdirSync(join(h.inbox, "receipts")).length === 4, "the receipts");
+			await waitFor(() => readdirSync(join(h.inbox, "receipts")).length === 3, "the receipts");
 
 			assert.equal(h.recorder.sentMessages.length, 0);
 			assert.deepEqual(readdirSync(join(h.inbox, "claimed")), [], "dropped letters are deleted");
@@ -154,11 +152,6 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 				verdict: "dropped",
 				detail:
 					"the sender is neither this agent's parent nor one of its children, and its message-from rule (parent, children) does not allow it",
-			});
-			assert.deepEqual(takeReceipt(h.inbox, oversized.id), {
-				id: oversized.id,
-				verdict: "dropped",
-				detail: "the message is 2049 bytes; the limit is 2048 bytes (2 KiB)",
 			});
 			assert.deepEqual(takeReceipt(h.inbox, question.id), {
 				id: question.id,
@@ -170,6 +163,24 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 				verdict: "dropped",
 				detail: "the letter could not be read",
 			});
+		} finally {
+			h.stop();
+		}
+	});
+
+	void it("takes a letter whose body is far over the old 2 KiB limit", async () => {
+		const h = receiverHarness();
+		h.start();
+
+		try {
+			const body = "b".repeat(100_000);
+			const big = letter({ body });
+			writeLetter(h.inbox, big);
+			const receipts = join(h.inbox, "receipts");
+			await waitFor(() => existsSync(receipts) && readdirSync(receipts).length === 1, "the receipt");
+
+			assert.equal(takeReceipt(h.inbox, big.id)?.verdict, "accepted");
+			assert.ok(textOf(h.recorder.sentMessages[0].message.content).includes(body), "the whole body is shown");
 		} finally {
 			h.stop();
 		}
