@@ -73,7 +73,7 @@ function formatPromptNote(settings: WorktreeChildSettings, folders: readonly str
 		"",
 		`You work in your own Git worktree ${worktreePath}, a copy of the parent checkout ${parentRoot} made when you were launched. Your work is handed back from your branch; changes made anywhere else are not part of it.`,
 		"",
-		`- Change files only in ${worktreePath}. Your task, earlier messages, and files can name paths in ${parentRoot}: use the same path in your worktree instead (${join(parentRoot, example)} becomes ${join(worktreePath, example)}).`,
+		`- Edit this repository only in ${worktreePath}. Your task, earlier messages, and files can name paths in ${parentRoot}: use the same path in your worktree instead (${join(parentRoot, example)} becomes ${join(worktreePath, example)}).`,
 		`- The branch ${branch} is checked out on purpose. Do not create, switch, or push branches. You may commit on this branch.`,
 		...unsavedFoldersLines(folders),
 	].join("\n");

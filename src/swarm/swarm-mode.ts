@@ -166,7 +166,7 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 
 		if (checkout !== undefined) {
 			ctx.ui.notify(
-				`/swarm cannot keep its board in ${swarmRoot}: that folder is inside ${checkout}, a checkout of this repository, and a worktree child cannot read the parent's checkout. Set PI_ARTIFACT_PROJECT_ROOT to a folder outside every checkout of the repository, then run /swarm again.`,
+				`/swarm cannot keep its board in ${swarmRoot}: that folder is inside ${checkout}, a checkout of this repository, and a worktree child would use its own copy of that folder. Set PI_ARTIFACT_PROJECT_ROOT to a folder outside every checkout of the repository, then run /swarm again.`,
 				"error",
 			);
 

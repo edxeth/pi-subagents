@@ -178,7 +178,7 @@ export function getStartedSubagentDetails(running: RunningSubagent) {
 function worktreeSentence(running: Pick<RunningSubagent, "worktree">) {
 	if (!running.worktree) return "";
 
-	return `It edits its own worktree on branch ${running.worktree.record.branch}; your files change only when you integrate the handoff in its result.`;
+	return `It edits its own worktree on branch ${running.worktree.record.branch}; its work reaches your checkout when you integrate the handoff in its result.`;
 }
 
 export function formatResumedSubagentText(

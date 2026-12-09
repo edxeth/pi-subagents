@@ -21,7 +21,7 @@ const FALLBACK_WARNING =
 
 const BRANCH = "pi-subagents/writer/0123456789ab";
 
-const WORKTREE_SENTENCE = `It edits its own worktree on branch ${BRANCH}; your files change only when you integrate the handoff in its result.`;
+const WORKTREE_SENTENCE = `It edits its own worktree on branch ${BRANCH}; its work reaches your checkout when you integrate the handoff in its result.`;
 
 type Placement = Pick<RunningSubagent, "worktreeFallback" | "worktree"> | Error;
 

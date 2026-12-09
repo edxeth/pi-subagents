@@ -200,7 +200,7 @@ subagents (see `root-owner.lock` in [Messaging anyone in the tree](#messaging-an
   commands itself; turn orchestrator mode off first;
 - in a session without a session file (`--no-session`);
 - when the artifact root lies inside a checkout of the repository, where a
-  worktree child could not read the board; point `PI_ARTIFACT_PROJECT_ROOT`
+  worktree child would use its own copy of the board; point `PI_ARTIFACT_PROJECT_ROOT`
   elsewhere;
 - when Git fails to read the repository of the session's folder, so that
   check cannot be made; the message names Git's error;
@@ -1724,7 +1724,7 @@ The copies stay ignored in the worktree, so they are disposable: removal deletes
 
 ### The worktree note
 
-A worktree child gets a note in its system prompt. The note names its worktree and the parent checkout, tells the child to change files only in the worktree, and tells it to use the same path in its worktree when its task, earlier messages, or files name a path in the parent checkout. It says that the child branch is checked out on purpose: the child may commit on it, but must not create, switch, or push branches. It lists the folders whose content is never saved: the gitlink entries of the worktree's HEAD, that is, submodules and untracked nested repositories that have a commit.
+A worktree child gets a note in its system prompt. The note names its worktree and the parent checkout, tells the child to edit the repository only in its worktree, and tells it to use the same path in its worktree when its task, earlier messages, or files name a path in the parent checkout. It says that the child branch is checked out on purpose: the child may commit on it, but must not create, switch, or push branches. It lists the folders whose content is never saved: the gitlink entries of the worktree's HEAD, that is, submodules and untracked nested repositories that have a commit.
 
 On every session start, also after a reload, the child writes its PID and process group to `child.json` in its records folder, which the [proof of stop](#cleanup-and-the-leftover-sweep) needs. When that write fails, the child shows a warning.
 

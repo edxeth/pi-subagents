@@ -87,15 +87,6 @@ async function readCaptures(captureDir: string, count: number) {
 	throw new Error(`fewer than ${count} attempts started in ${captureDir}`);
 }
 
-async function callTool(recorder: ExtensionRecorder, toolName: string, input: Record<string, string>) {
-	const results = await recorder.emitAndCollect(
-		{ type: "tool_call" as const, toolCallId: "call-1", toolName, input },
-		extensionContext(),
-	);
-
-	return results.find((result) => result?.block === true);
-}
-
 function setupProject() {
 	const fixture = setupVerifiedRunFixture();
 	const { repo, parent } = fixture;
@@ -133,7 +124,7 @@ function setupProject() {
 void describe("verified fan-out attempts get the worktree child contract", () => {
 	isolateGitForSuite();
 
-	void it("gives every attempt its worktree env, the repository root, and the source skills, and the attempt's child extension guards the parent", async () => {
+	void it("gives every attempt its worktree env, the repository root, and the source skills, and the attempt's child extension gets the worktree note", async () => {
 		const { repo, parent, fakePi, captureDir, probe, ctx } = setupProject();
 		const agentDefs = loadAgentDefaults("vf-worker", undefined, repo, resolveSubagentCwd, repo);
 		assert.ok(agentDefs, "the vf-worker agent loads");
@@ -175,16 +166,7 @@ void describe("verified fan-out attempts get the worktree child contract", () =>
 			for (const key of WORKTREE_ENV_KEYS) process.env[key] = first.env[key];
 			const recorder = new ExtensionRecorder();
 			subagentDoneExtension(recorder.api);
-			const parentFile = join(repoRoot, "README.md");
-			const blocked = await callTool(recorder, "write", { path: parentFile, content: "x" });
-			assert.equal(blocked?.block, true, "a write into the parent checkout is blocked");
-			assert.ok(blocked?.reason?.includes(parentFile), blocked?.reason);
-			assert.ok(blocked?.reason?.includes(join(first.worktree, "README.md")), blocked?.reason);
-			assert.equal(
-				await callTool(recorder, "write", { path: join(first.worktree, "notes.md"), content: "x" }),
-				undefined,
-				"a write inside the attempt's worktree is allowed",
-			);
+			assert.equal(recorder.handlers.get("tool_call"), undefined, "no tool_call handler: nothing is blocked");
 
 			const event = beforeAgentStartEvent("Base prompt.");
 			await recorder.emitAndCollect(event, extensionContext());
