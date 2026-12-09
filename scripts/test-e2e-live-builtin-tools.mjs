@@ -518,6 +518,10 @@ function checkSelectorScenario(id, name, label, expected) {
 		worktreePath && worktreePath !== selectorRepo,
 		`${id}: the child ran without a worktree: ${worktreePath}.`,
 	);
+	assertTrue(
+		worktreePath.startsWith(`${join(ctx.tmpRoot, "cache", "worktrees")}/`),
+		`${id}: the worktree is not in the cache folder's worktrees/: ${worktreePath}.`,
+	);
 	assertEqual(getSessionHeader(events)?.cwd, worktreePath, `${id}: the child's cwd`);
 	assertTrue(
 		!existsSync(join(worktreePath, ".pi", "skills")) && !existsSync(join(worktreePath, ".agents", "skills")),

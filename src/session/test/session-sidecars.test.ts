@@ -225,6 +225,25 @@ void describe("orphan side files of session files", () => {
 		assert.deepEqual(takeReceipt(box, "m-0000000c"), { id: "m-0000000c", verdict: "accepted", detail: "new" });
 	});
 
+	void it("removes nothing elsewhere when its folder is swapped for a link after the inspection", async () => {
+		const parent = createTestDir();
+		const folder = join(parent, "--work--");
+		const elsewhere = createTestDir();
+		mkdirSync(folder);
+		file(join(folder, "gone.jsonl.ext"), OLD);
+		const decoy = file(join(elsewhere, "gone.jsonl.ext"), OLD);
+
+		await removeOrphanSidecars(folder, {
+			now: NOW,
+			beforeRemove: () => {
+				renameSync(folder, `${folder}.moved`);
+				symlinkSync(elsewhere, folder);
+			},
+		});
+
+		assert.deepEqual(await names(elsewhere), [basename(decoy)]);
+	});
+
 	void it("sweeps every folder of Pi's sessions folder only for a session stored there", async () => {
 		const root = join(createTestDir(), "sessions");
 		const own = join(root, "--work--");
