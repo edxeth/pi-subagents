@@ -32,7 +32,7 @@ async function startRun(count: number) {
 	const outer = realpathSync(createTestDir());
 	const repo = createCommittedRepository(join(outer, "repo"), { "a.txt": "alpha\n" });
 	const root = join(outer, "agent", "worktrees");
-	const runDir = join(outer, "vf-runs", RUN_ID);
+	const runDir = join(outer, "verified-runs", RUN_ID);
 	mkdirSync(runDir, { recursive: true });
 	const checkout = await describeCheckout(repo);
 	const snapshot = await snapshotCheckout(checkout, { message: "pi-subagents launch snapshot" });

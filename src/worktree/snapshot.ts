@@ -1,10 +1,11 @@
 import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
+import { getCacheRoot } from "../cache-paths.ts";
 import { ChildWorktreeError } from "./errors.ts";
 import { git, runGit, splitNul, stripFinalNewline } from "./git.ts";
-import type { Checkout } from "./paths.ts";
+import { type Checkout, isWithin, realpathOfNearestExisting } from "./paths.ts";
 
 const SNAPSHOT_COMMIT_CONFIG = ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false"] as const;
 
@@ -102,8 +103,23 @@ async function listNestedRepositories(topLevel: string, env: Readonly<Record<str
 	);
 }
 
-function addAllArgs(nested: readonly NestedRepository[]) {
-	const excludes = nested.flatMap(({ folder, hasCommit }) => (hasCommit ? [] : [`:(exclude,literal)${folder}`]));
+const CACHE_CONTENT_FOLDERS = ["projects", "llm-verifier"] as const;
+
+// WARNING: the cache holds copies of prompts and verified-run environments, which a snapshot must never commit.
+async function cacheFoldersInside(topLevel: string) {
+	const cache = await realpathOfNearestExisting(getCacheRoot());
+	const top = await realpathOfNearestExisting(topLevel);
+
+	return CACHE_CONTENT_FOLDERS.flatMap((name) => {
+		const folder = join(cache, name);
+
+		return isWithin(folder, top) ? [relative(top, folder)] : [];
+	});
+}
+
+function addAllArgs(nested: readonly NestedRepository[], excludedFolders: readonly string[]) {
+	const folders = [...nested.flatMap(({ folder, hasCommit }) => (hasCommit ? [] : [folder])), ...excludedFolders];
+	const excludes = folders.map((folder) => `:(exclude,literal)${folder}`);
 
 	return excludes.length === 0 ? ["add", "-A"] : ["add", "-A", "--", ".", ...excludes];
 }
@@ -142,7 +158,16 @@ async function writeSnapshotTree(topLevel: string) {
 		}
 
 		const nested = await listNestedRepositories(topLevel, env);
-		await git(topLevel, addAllArgs(nested), { env: { ...env, ...PATHSPEC_ENV } });
+		const cacheFolders = await cacheFoldersInside(topLevel);
+
+		if (cacheFolders.length > 0) {
+			const pathspecs = cacheFolders.map((folder) => `:(literal)${folder}`);
+			await git(topLevel, ["rm", "-r", "--cached", "--quiet", "--ignore-unmatch", "--", ...pathspecs], {
+				env: { ...env, ...PATHSPEC_ENV },
+			});
+		}
+
+		await git(topLevel, addAllArgs(nested, cacheFolders), { env: { ...env, ...PATHSPEC_ENV } });
 		const tree = (await git(topLevel, ["write-tree"], { env })).trim();
 
 		return { tree, unsavedFolders: nested.map(({ folder }) => folder).toSorted() } satisfies SnapshotTree;

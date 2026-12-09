@@ -83,10 +83,10 @@ function assertSyntheticParentRoot(tmpRoot, workspaceDir) {
 function syntheticParent(tmpRoot) {
 	const workspaceDir = join(tmpRoot, "workspace");
 	const homeDir = join(tmpRoot, "home");
-	const artifactsDir = join(tmpRoot, "artifacts");
+	const cacheDir = join(tmpRoot, "cache");
 	const piPackageLink = join(tmpRoot, "pi-package");
 
-	for (const dir of [workspaceDir, homeDir, artifactsDir]) mkdirSync(dir, { recursive: true });
+	for (const dir of [workspaceDir, homeDir, cacheDir]) mkdirSync(dir, { recursive: true });
 	symlinkSync(piPackageDir(), piPackageLink);
 	assertSyntheticParentRoot(tmpRoot, workspaceDir);
 
@@ -96,7 +96,7 @@ function syntheticParent(tmpRoot) {
 		parentEnv: {
 			HOME: homeDir,
 			PWD: workspaceDir,
-			PI_ARTIFACT_PROJECT_ROOT: artifactsDir,
+			PI_SUBAGENT_CACHE_DIR: cacheDir,
 			PI_PACKAGE_DIR: piPackageLink,
 			GIT_CONFIG_GLOBAL: "/dev/null",
 			GIT_CONFIG_NOSYSTEM: "1",
@@ -188,7 +188,7 @@ const ROOT_PI_IDENTITY_ENV_KEYS = [
 	"PI_SUBAGENT_EXTENSIONS",
 	"PI_DENY_TOOLS",
 	"PI_SUBAGENT_EXEC_COMMAND",
-	"PI_ARTIFACT_PROJECT_ROOT",
+	"PI_SUBAGENT_CACHE_DIR",
 ];
 
 export function rootIsolationUnsetFlags() {

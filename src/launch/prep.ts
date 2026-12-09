@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { AgentDefaults } from "../agents/definitions.ts";
 import { getAgentConfigDir, loadAgentDefaults as loadAgentDefaultsFromDefinitions } from "../agents/definitions.ts";
 import { trustedAgentProjectCwd } from "../agents/project-agent-trust.ts";
-import { getArtifactStorageRoot } from "../artifact-storage.ts";
+import { getCacheRoot } from "../cache-paths.ts";
 import {
 	buildIdentityBlock,
 	type StoredSubagentLaunchMetadata,
@@ -454,7 +454,7 @@ export function getBaseSubagentEnvVars(
 	envVars[PI_SUBAGENT_TREE_DIR] = openTreeDirectory();
 	Object.assign(envVars, launchJobLogEnv());
 	Object.assign(envVars, messageRuleEnv(launchMessageRules(prepared.agentDefs)), parentIdentityEnv());
-	envVars.PI_ARTIFACT_PROJECT_ROOT = getArtifactStorageRoot();
+	envVars.PI_SUBAGENT_CACHE_DIR = getCacheRoot();
 
 	return envVars;
 }

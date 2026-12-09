@@ -13,19 +13,19 @@ import {
 	mkdtempSync,
 	rmSync,
 	writeFileSync,
-} from "../support/index.ts";
+} from "./support/index.ts";
 import {
 	buildChildContextBoundaryForTest,
 	buildChildContextBoundarySystemPromptForTest,
-	getArtifactProjectName,
-	getArtifactStorageRoot,
-	getProjectArtifactsDir,
-	getSessionArtifactDir,
-	resolveArtifactProjectRoot,
-	resolveSessionArtifactPath,
-} from "../support/project.ts";
+	getProjectName,
+	getCacheRoot,
+	getProjectCacheDir,
+	getSessionCacheDir,
+	resolveProjectRoot,
+	resolveSessionCachePath,
+} from "./support/project.ts";
 
-void describe("artifact storage", () => {
+void describe("cache paths", () => {
 	let dir: string;
 
 	before(() => {
@@ -33,19 +33,19 @@ void describe("artifact storage", () => {
 	});
 
 	beforeEach(() => {
-		delete process.env.PI_ARTIFACT_PROJECT_ROOT;
+		delete process.env.PI_SUBAGENT_CACHE_DIR;
 	});
 
 	after(() => {
 		rmSync(dir, { recursive: true, force: true });
 	});
 
-	void it("uses PI_ARTIFACT_PROJECT_ROOT as the artifact storage root when set", () => {
+	void it("uses PI_SUBAGENT_CACHE_DIR as the artifact storage root when set", () => {
 		const explicitRoot = join(dir, "explicit-root");
 		mkdirSync(explicitRoot, { recursive: true });
-		process.env.PI_ARTIFACT_PROJECT_ROOT = explicitRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = explicitRoot;
 
-		assert.equal(getArtifactStorageRoot(), explicitRoot);
+		assert.equal(getCacheRoot(), explicitRoot);
 	});
 
 	void it("finds the nearest package root when no git root exists", () => {
@@ -54,7 +54,7 @@ void describe("artifact storage", () => {
 		mkdirSync(nested, { recursive: true });
 		writeFileSync(join(pkgRoot, "package.json"), "{}");
 
-		assert.equal(resolveArtifactProjectRoot(nested), pkgRoot);
+		assert.equal(resolveProjectRoot(nested), pkgRoot);
 	});
 
 	void it("prefers a git root over package.json roots", () => {
@@ -65,7 +65,7 @@ void describe("artifact storage", () => {
 		mkdirSync(nested, { recursive: true });
 		writeFileSync(join(pkgRoot, "package.json"), "{}");
 
-		assert.equal(resolveArtifactProjectRoot(nested), gitRoot);
+		assert.equal(resolveProjectRoot(nested), gitRoot);
 	});
 
 	void it("falls back to the cwd when no markers exist", () => {
@@ -75,42 +75,62 @@ void describe("artifact storage", () => {
 		try {
 			mkdirSync(plain, { recursive: true });
 
-			assert.equal(resolveArtifactProjectRoot(plain), plain);
+			assert.equal(resolveProjectRoot(plain), plain);
 		} finally {
 			rmSync(base, { recursive: true, force: true });
 		}
 	});
 
-	void it("builds project and session artifact paths from the storage root and repo root", () => {
-		const projectRoot = join(dir, "artifact-project");
+	void it("keeps its files in Pi's cache folder, under ~/.pi/agent when PI_CODING_AGENT_DIR is not set", () => {
+		delete process.env.PI_CODING_AGENT_DIR;
+
+		assert.equal(getCacheRoot(), join(homedir(), ".pi", "agent", "cache", "pi-subagents"));
+	});
+
+	void it("reads PI_CODING_AGENT_DIR as Pi does and hands children an absolute cache folder", () => {
+		process.env.PI_CODING_AGENT_DIR = "~/agent-from-tilde";
+		assert.equal(getCacheRoot(), join(homedir(), "agent-from-tilde", "cache", "pi-subagents"));
+
+		process.env.PI_CODING_AGENT_DIR = "";
+		assert.equal(getCacheRoot(), join(homedir(), ".pi", "agent", "cache", "pi-subagents"));
+
+		process.env.PI_CODING_AGENT_DIR = "file:///tmp/agent-from-url";
+		assert.equal(getCacheRoot(), join("/tmp", "agent-from-url", "cache", "pi-subagents"));
+
+		process.env.PI_CODING_AGENT_DIR = join("relative", "agent");
+		assert.equal(getCacheRoot(), join(process.cwd(), "relative", "agent", "cache", "pi-subagents"));
+	});
+
+	void it("builds project and session paths under the cache folder of PI_CODING_AGENT_DIR", () => {
+		const agentDir = join(dir, "agent-dir");
+		const projectRoot = join(dir, "cache-project");
 		const nested = join(projectRoot, "src");
 		mkdirSync(join(projectRoot, ".git"), { recursive: true });
 		mkdirSync(nested, { recursive: true });
+		process.env.PI_CODING_AGENT_DIR = agentDir;
+		const projectDir = join(agentDir, "cache", "pi-subagents", "projects", "cache-project");
 
-		assert.equal(getArtifactProjectName(nested), "artifact-project");
-		assert.equal(getArtifactStorageRoot(), join(homedir(), ".pi", "history"));
-		assert.equal(getProjectArtifactsDir(nested), join(homedir(), ".pi", "history", "artifact-project", "artifacts"));
+		assert.equal(getProjectName(nested), "cache-project");
+		assert.equal(getCacheRoot(), join(agentDir, "cache", "pi-subagents"));
+		assert.equal(getProjectCacheDir(nested), projectDir);
+		assert.equal(getSessionCacheDir(nested, "session-123"), join(projectDir, "sessions", "session-123"));
 		assert.equal(
-			getSessionArtifactDir(nested, "session-123"),
-			join(homedir(), ".pi", "history", "artifact-project", "artifacts", "session-123"),
-		);
-		assert.equal(
-			resolveSessionArtifactPath(nested, "session-123", "context/notes.md"),
-			join(homedir(), ".pi", "history", "artifact-project", "artifacts", "session-123", "context/notes.md"),
+			resolveSessionCachePath(nested, "session-123", "prompts/notes.md"),
+			join(projectDir, "sessions", "session-123", "prompts", "notes.md"),
 		);
 	});
 
-	void it("keeps the repo-derived project name when PI_ARTIFACT_PROJECT_ROOT is set", () => {
+	void it("keeps the repo-derived project name when PI_SUBAGENT_CACHE_DIR is set", () => {
 		const projectRoot = join(dir, "real-project");
 		const nested = join(projectRoot, "src");
-		const explicitRoot = join(dir, "custom-history-root");
+		const explicitRoot = join(dir, "custom-cache-root");
 		mkdirSync(join(projectRoot, ".git"), { recursive: true });
 		mkdirSync(nested, { recursive: true });
 		mkdirSync(explicitRoot, { recursive: true });
-		process.env.PI_ARTIFACT_PROJECT_ROOT = explicitRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = explicitRoot;
 
-		assert.equal(getArtifactProjectName(nested), "real-project");
-		assert.equal(getProjectArtifactsDir(nested), join(explicitRoot, "real-project", "artifacts"));
+		assert.equal(getProjectName(nested), "real-project");
+		assert.equal(getProjectCacheDir(nested), join(explicitRoot, "projects", "real-project"));
 	});
 
 	void it("names the project after PI_SUBAGENT_REPOSITORY_ROOT when a worktree child inherits it", () => {
@@ -118,13 +138,10 @@ void describe("artifact storage", () => {
 		mkdirSync(join(worktree, "src"), { recursive: true });
 		writeFileSync(join(worktree, ".git"), "gitdir: elsewhere\n");
 
-		assert.equal(getArtifactProjectName(join(worktree, "src")), "0123456789ab", "without the variable: today's rule");
+		assert.equal(getProjectName(join(worktree, "src")), "0123456789ab", "without the variable: today's rule");
 		process.env.PI_SUBAGENT_REPOSITORY_ROOT = join(dir, "top-level-repo");
-		assert.equal(getArtifactProjectName(join(worktree, "src")), "top-level-repo");
-		assert.equal(
-			getProjectArtifactsDir(join(worktree, "src")),
-			join(homedir(), ".pi", "history", "top-level-repo", "artifacts"),
-		);
+		assert.equal(getProjectName(join(worktree, "src")), "top-level-repo");
+		assert.equal(getProjectCacheDir(join(worktree, "src")), join(getCacheRoot(), "projects", "top-level-repo"));
 	});
 });
 

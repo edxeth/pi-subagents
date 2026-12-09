@@ -82,14 +82,14 @@ async function goneBirth() {
 function project() {
 	const cwd = createTestDir();
 
-	process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifact-root");
+	process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifact-root");
 	process.env.PI_JOB_LOG_TEMP_ROOT = join(cwd, "job-logs");
 	mkdirSync(process.env.PI_JOB_LOG_TEMP_ROOT, { mode: 0o700 });
 
 	return cwd;
 }
 
-function recordOf(cwd: string, overrides: Partial<JobRecord>) {
+function recordOf(cwd: string, overrides: Partial<JobRecord>, dir = jobRecordsDir(cwd)) {
 	const record: JobRecord = {
 		version: 1,
 		sessionId: "s-1",
@@ -102,7 +102,7 @@ function recordOf(cwd: string, overrides: Partial<JobRecord>) {
 		...overrides,
 	};
 
-	const path = writeJobRecord(jobRecordsDir(cwd), record);
+	const path = writeJobRecord(dir, record);
 
 	return { path, record };
 }
@@ -343,6 +343,56 @@ void describe("background job sweep", () => {
 		);
 		assert.equal(existsSync(path), false, "the other project's record is handled");
 		assert.equal(existsSync(folder), false, "the folder goes once its job is proven stopped");
+	});
+
+	void it("never follows a job log folder to a records folder outside the cache folder", async () => {
+		const cwd = project();
+		const outside = join(createTestDir(), "history", "old-project", "background-jobs");
+		const owner = await goneBirth();
+		const job = group("sleep 30");
+
+		const folder = createSessionFolder(jobLogTempRoot(), "01a22dc9", {
+			version: 1,
+			starter: owner,
+			recordsDir: outside,
+		});
+
+		const logPath = join(folder, "j-0001.log");
+
+		writeFileSync(logPath, "out\n");
+		hold(logPath, job.birth, owner);
+		const { path } = recordOf(cwd, { job: job.birth, owner, logPath }, outside);
+		const notice = await sweepLeftoverJobs({ cwd });
+
+		assert.deepEqual(notice.stopped, []);
+		assert.ok(isLive(job.birth.pid), "the job is not stopped");
+		assert.equal(existsSync(path), true, "the record outside the cache folder is not touched");
+	});
+
+	void it("stops a crashed leftover job whose records folder lies in another cache folder", async () => {
+		const cwd = project();
+		const otherCache = join(createTestDir(), "other-cache", "projects", "other-project", "background-jobs");
+		const owner = await goneBirth();
+		const job = group("sleep 30");
+
+		const folder = createSessionFolder(jobLogTempRoot(), "01a22dc9", {
+			version: 1,
+			starter: owner,
+			recordsDir: otherCache,
+		});
+
+		const logPath = join(folder, "j-0001.log");
+
+		writeFileSync(logPath, "out\n");
+		hold(logPath, job.birth, owner);
+		const { path } = recordOf(cwd, { job: job.birth, owner, logPath }, otherCache);
+		const notice = await sweepLeftoverJobs({ cwd });
+
+		assert.deepEqual(
+			notice.stopped.map((item) => item.jobId),
+			["j-0001"],
+		);
+		assert.equal(existsSync(path), false, "the other cache's record is handled");
 	});
 
 	void it("keeps a record it cannot read, with the reason", async () => {

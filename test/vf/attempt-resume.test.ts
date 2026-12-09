@@ -147,7 +147,7 @@ async function waitForCaptures(captureDir: string, count: number) {
 function useAttemptEnv(fakePi: string, captureDir: string) {
 	process.env.PI_SUBAGENT_PI_COMMAND = fakePi;
 	process.env.PI_SUBAGENT_VF_MOCK_VERIFIER = JSON.stringify({ goodMarker: "VF-GOOD", midMarker: "VF-MID" });
-	process.env.PI_ARTIFACT_PROJECT_ROOT = createTestDir();
+	process.env.PI_SUBAGENT_CACHE_DIR = createTestDir();
 	process.env.TEST_CAPTURE_DIR = captureDir;
 }
 
@@ -254,7 +254,7 @@ void describe("verifier attempt sessions are not resumable", () => {
 	void it("refuses an older attempt session without any marker, found in the project's run records", async () => {
 		const { repo, fakePi, captureDir, parent } = setupVerifiedRunFixture();
 		fixtureRoot = parent;
-		process.env.PI_ARTIFACT_PROJECT_ROOT = createTestDir();
+		process.env.PI_SUBAGENT_CACHE_DIR = createTestDir();
 		const runsBaseDir = verifiedRunsBaseDir(process.cwd());
 		writeStoredVerifiedRun(runsBaseDir, "vf-not-a-run", { note: "not a run record" });
 

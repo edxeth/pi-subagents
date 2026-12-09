@@ -309,7 +309,7 @@ function runOnce(cell, index) {
 		let stdout = "";
 
 		try {
-			stdout = runPi(ctx, parentPrompt(cell), { PI_ARTIFACT_PROJECT_ROOT: join(ctx.tmpRoot, "artifacts") });
+			stdout = runPi(ctx, parentPrompt(cell), { PI_SUBAGENT_CACHE_DIR: join(ctx.tmpRoot, "cache") });
 		} catch (caught) {
 			error = String(caught?.message ?? caught).slice(0, ERROR_CHARS);
 			stdout = String(caught?.stdout ?? "");

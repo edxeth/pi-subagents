@@ -19,7 +19,7 @@ import {
 	takeReceipt,
 	writeLetter,
 } from "../../src/session/inbox.ts";
-import { getSessionArtifactDir } from "../../src/artifact-storage.ts";
+import { getSessionCacheDir } from "../../src/cache-paths.ts";
 import { STOPPED_STATE } from "../../src/runtime/receipt-state.ts";
 import { memberIdForInbox, writeMemberRecord } from "../../src/session/tree-directory.ts";
 import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
@@ -445,13 +445,13 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 	});
 
 	void it("rejoins its tree and reads a queued letter when the tree has members but the transcript records no launch", async () => {
-		const savedArtifactRoot = process.env.PI_ARTIFACT_PROJECT_ROOT;
-		process.env.PI_ARTIFACT_PROJECT_ROOT = createTestDir();
+		const savedArtifactRoot = process.env.PI_SUBAGENT_CACHE_DIR;
+		process.env.PI_SUBAGENT_CACHE_DIR = createTestDir();
 		const dir = createTestDir();
 		const saved = SessionManager.create(dir, dir);
 		saved.appendMessage({ role: "user", content: "Launch a scout.", timestamp: Date.now() });
 		const inbox = inboxPathForSession(saved.getSessionFile() ?? "");
-		const tree = join(getSessionArtifactDir("/repo", saved.getSessionId()), "tree");
+		const tree = join(getSessionCacheDir("/repo", saved.getSessionId()), "tree");
 		const childInbox = inboxPathForSession(join(createTestDir(), "c1.jsonl"));
 		const scout = { inbox: childInbox, name: "scout", agent: "worker", cwd: "/repo" };
 
@@ -483,8 +483,8 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		} finally {
 			p.stop();
 
-			if (savedArtifactRoot === undefined) delete process.env.PI_ARTIFACT_PROJECT_ROOT;
-			else process.env.PI_ARTIFACT_PROJECT_ROOT = savedArtifactRoot;
+			if (savedArtifactRoot === undefined) delete process.env.PI_SUBAGENT_CACHE_DIR;
+			else process.env.PI_SUBAGENT_CACHE_DIR = savedArtifactRoot;
 		}
 	});
 

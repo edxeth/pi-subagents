@@ -89,51 +89,21 @@ void describe("managed verifier venv (fake installers)", () => {
 		assert.ok(existsSync(join(info.root, "marker.json")));
 	});
 
-	void it("uses the agent cache folder by default and removes the old default venv", () => {
-		const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
-		const agentDir = join(root, "agent-default");
-		const legacy = join(agentDir, "llm-verifier-venv");
-		const userFolder = join(root, "agent-unmarked");
+	void it("keeps the venv in the pi-subagents cache folder by default", () => {
+		const savedCacheDir = process.env.PI_SUBAGENT_CACHE_DIR;
+		const cacheDir = join(root, "cache-default");
 
 		try {
 			process.env.PATH = `${installers}:${process.env.PATH ?? ""}`;
 			delete process.env.PI_SUBAGENT_LLM_VERIFIER_VENV;
-			process.env.PI_CODING_AGENT_DIR = agentDir;
-			mkdirSync(join(legacy, "venv"), { recursive: true });
-			writeFileSync(join(legacy, "marker.json"), JSON.stringify({ version: "0.2.0", provisioner: "uv" }));
+			process.env.PI_SUBAGENT_CACHE_DIR = cacheDir;
 
 			const info = ensureVerifierRuntime();
-			assert.strictEqual(info.root, join(agentDir, "cache", "pi-subagents", "llm-verifier"));
+			assert.strictEqual(info.root, join(cacheDir, "llm-verifier"));
 			assert.ok(existsSync(join(info.root, "marker.json")));
-			assert.ok(!existsSync(legacy), "the old default venv must be removed");
-
-			process.env.PI_CODING_AGENT_DIR = userFolder;
-			mkdirSync(join(userFolder, "llm-verifier-venv"), { recursive: true });
-			ensureVerifierRuntime();
-			assert.ok(existsSync(join(userFolder, "llm-verifier-venv")));
 		} finally {
-			if (savedAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-			else process.env.PI_CODING_AGENT_DIR = savedAgentDir;
-		}
-	});
-
-	void it("leaves the old default venv alone when PI_SUBAGENT_LLM_VERIFIER_VENV is set", () => {
-		const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
-		const agentDir = join(root, "agent-override");
-		const legacy = join(agentDir, "llm-verifier-venv");
-
-		try {
-			process.env.PATH = `${installers}:${process.env.PATH ?? ""}`;
-			process.env.PI_CODING_AGENT_DIR = agentDir;
-			process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = join(root, "venv-a");
-			mkdirSync(legacy, { recursive: true });
-			writeFileSync(join(legacy, "marker.json"), JSON.stringify({ version: "0.2.0", provisioner: "uv" }));
-
-			ensureVerifierRuntime();
-			assert.ok(existsSync(legacy));
-		} finally {
-			if (savedAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
-			else process.env.PI_CODING_AGENT_DIR = savedAgentDir;
+			if (savedCacheDir === undefined) delete process.env.PI_SUBAGENT_CACHE_DIR;
+			else process.env.PI_SUBAGENT_CACHE_DIR = savedCacheDir;
 		}
 	});
 

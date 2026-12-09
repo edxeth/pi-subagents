@@ -135,7 +135,7 @@ function session(bash: Bash, gate?: (command: string) => string | undefined, she
 	const seenByGate: Array<{ toolName: string; command: unknown }> = [];
 	const spawned: string[] = [];
 
-	process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifact-root");
+	process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifact-root");
 
 	if (bash === "builtin") recorder.builtinToolNames.add("bash");
 
@@ -431,7 +431,7 @@ void describe("exec_command policy in a Pi session with other extensions", () =>
 		const dir = createTestDir();
 		let earlier: ExtensionAPI | undefined;
 
-		process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifact-root");
+		process.env.PI_SUBAGENT_CACHE_DIR = join(dir, "artifact-root");
 
 		const live = await startSession(
 			[
@@ -469,7 +469,7 @@ void describe("exec_command policy in a Pi session with other extensions", () =>
 	void it("runs a start as a job of another extension's bash that takes effect inside Pi's call pipeline", async () => {
 		const dir = createTestDir();
 
-		process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifact-root");
+		process.env.PI_SUBAGENT_CACHE_DIR = join(dir, "artifact-root");
 
 		const live = await startSession(
 			[
@@ -517,7 +517,7 @@ void describe("exec_command policy in a Pi session with other extensions", () =>
 
 		let asked = false;
 
-		process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifact-root");
+		process.env.PI_SUBAGENT_CACHE_DIR = join(dir, "artifact-root");
 
 		const live = await startSession(
 			[
@@ -569,7 +569,7 @@ void describe("exec_command policy in a Pi session with other extensions", () =>
 			replaced = resolve;
 		});
 
-		process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifact-root");
+		process.env.PI_SUBAGENT_CACHE_DIR = join(dir, "artifact-root");
 
 		const live = await startSession(
 			[
@@ -616,7 +616,7 @@ void describe("exec_command policy in a Pi session with other extensions", () =>
 		const cancel = new AbortController();
 		const spawned: string[] = [];
 
-		process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifact-root");
+		process.env.PI_SUBAGENT_CACHE_DIR = join(dir, "artifact-root");
 
 		const live = await startSession(
 			[
@@ -660,7 +660,7 @@ void describe("exec_command policy when the launcher opted out of the takeover",
 	void it("keeps Pi's own bash in effect and starts a job through it as an adopted job", async () => {
 		const dir = createTestDir();
 
-		process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifact-root");
+		process.env.PI_SUBAGENT_CACHE_DIR = join(dir, "artifact-root");
 		process.env.PI_SUBAGENT_DISABLE_SESSION_BASH = "1";
 
 		const live = await startSession(

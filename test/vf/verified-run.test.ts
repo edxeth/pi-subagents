@@ -176,7 +176,7 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 		const agentDefs = loadVfAgent(repo);
 		assert.equal(agentDefs.llmAsVerifier, true);
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const { running, runDir, runId } = await launchVerifiedFanOut(
 			{ name: "vf-run", title: "VF run", task: "do the thing now !`echo $$`", agent: "vf-worker" },
@@ -253,7 +253,7 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 
 		const agentDefs = loadVfAgent(ctx.cwd);
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 		initializeSpawnWidthForSession({ PI_SUBAGENT_SPAWN_WIDTH: "2" });
 		await assert.rejects(
 			launchVerifiedFanOut(
@@ -286,7 +286,7 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 		const childCtx = { ...ctx, sessionManager: { ...ctx.sessionManager, getSessionId: () => "session-child" } };
 
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const { running, runDir } = await launchVerifiedFanOut(
 			{ name: "vf-run", title: "VF run", task: "freeze recipients", agent: "vf-worker" },
@@ -308,7 +308,7 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 	void it("threads the frontmatter criteria into the frozen verifier request (precedence over the packaged generic fallback)", async () => {
 		const artifactRoot = createTestDir();
 		const parents: string[] = [];
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		try {
 			const custom = setupProject(
@@ -388,7 +388,7 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 		writeFileSync(join(repo, "dirty.txt"), "dirty\n");
 		const statusBefore = run(repo, "status", "--porcelain");
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const { running, runDir } = await launchVerifiedFanOut(
 			{ name: "vf-run", title: "VF run", task: "do the thing", agent: "vf-worker" },
@@ -414,7 +414,7 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 		const agentDefs = loadVfAgent(repo);
 		const outside = createTestDir();
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 		await assert.rejects(
 			launchVerifiedFanOut(
 				{ name: "vf-run", title: "VF run", task: "do the thing", agent: "vf-worker", cwd: outside },
@@ -432,7 +432,7 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 		const agentDefs = loadVfAgent(repo);
 		process.env.PI_CODING_AGENT_DIR = createTestDir();
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		await assert.rejects(
 			launchVerifiedFanOut({ name: "vf-run", title: "VF run", task: "do the thing", agent: "vf-worker" }, agentDefs, {
@@ -450,7 +450,7 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 		const { repo, ctx } = setupProject("description: vf test agent\nllm-as-a-verifier: true\n");
 		const agentDefs = loadVfAgent(repo);
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 		process.env.PI_SUBAGENT_SUPERVISOR_RUNTIME = '""';
 		const statusBefore = run(repo, "status", "--porcelain");
 
@@ -490,7 +490,7 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 		process.env.PI_SUBAGENT_PI_COMMAND = `${process.execPath} ${fakePi}`;
 		const agentDefs = loadVfAgent(repo);
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const { running, runDir } = await launchVerifiedFanOut(
 			{ name: "vf-run", title: "VF run", task: "do the thing", agent: "vf-worker" },
@@ -527,7 +527,7 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 		const { repo, ctx } = setupProject("description: vf test agent\nllm-as-a-verifier: true\n");
 		const agentDefs = loadVfAgent(repo);
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const { running } = await launchVerifiedFanOut(
 			{ name: "vf-run", title: "VF run", task: "do the thing", agent: "vf-worker" },

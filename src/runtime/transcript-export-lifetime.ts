@@ -1,7 +1,7 @@
 import { lstatSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
-import { getTranscriptExportsRoot } from "../artifact-storage.ts";
+import { getTranscriptExportsRoot } from "../cache-paths.ts";
 
 export const TRANSCRIPT_EXPORT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 

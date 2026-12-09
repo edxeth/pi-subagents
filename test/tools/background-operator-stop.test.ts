@@ -40,7 +40,7 @@ function registeredTool() {
 	const recorder = new ExtensionRecorder();
 	const cwd = createTestDir();
 
-	process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifact-root");
+	process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifact-root");
 	recorder.builtinToolNames.add("bash");
 	recorder.setActiveTools(["bash"]);
 	registerBackgroundCommandTool(recorder.api, () => true);

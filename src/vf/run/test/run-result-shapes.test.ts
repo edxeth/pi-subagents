@@ -58,7 +58,7 @@ function minimalManifest(runId: string, overrides: Partial<JsonObject> = {}) {
 }
 
 void describe("verifiedRunToSubagentResult shapes", () => {
-	const runDir = "/vf-runs/vf-shape";
+	const runDir = "/verified-runs/vf-shape";
 
 	void it("reports a terminal run without a recorded result as failed", () => {
 		const manifest = minimalManifest("vf-noresult", { state: "cancelled" });

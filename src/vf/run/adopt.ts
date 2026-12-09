@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { resolveArtifactProjectRoot } from "../../artifact-storage.ts";
+import { resolveProjectRoot } from "../../cache-paths.ts";
 import { runningSubagents, moduleAbortController } from "../../runtime/state.ts";
 import {
 	claimSpawnWidthSlot,
@@ -189,7 +189,7 @@ export async function adoptVerifiedRuns(
 
 		const { manifest } = snapshot;
 
-		if (resolveArtifactProjectRoot(manifest.request.sourceRepo) !== resolveArtifactProjectRoot(cwd)) {
+		if (resolveProjectRoot(manifest.request.sourceRepo) !== resolveProjectRoot(cwd)) {
 			outcomes.push({ runDir, runId: manifest.runId, action: "foreign" });
 			continue;
 		}

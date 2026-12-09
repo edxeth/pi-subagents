@@ -2,7 +2,7 @@ import { type Dirent, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, 
 import { join } from "node:path";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
-import { getArtifactProjectName, getArtifactStorageRoot } from "../artifact-storage.ts";
+import { getProjectCacheDir } from "../cache-paths.ts";
 
 const PROCESS_BIRTH = Type.Object({ pid: Type.Integer({ minimum: 1 }), startedAt: Type.Number() });
 
@@ -28,7 +28,7 @@ function fileNameSegment(text: string) {
 }
 
 export function jobRecordsDir(cwd: string) {
-	return join(getArtifactStorageRoot(), getArtifactProjectName(cwd), "background-jobs");
+	return join(getProjectCacheDir(cwd), "background-jobs");
 }
 
 export function writeJobRecord(dir: string, record: JobRecord) {

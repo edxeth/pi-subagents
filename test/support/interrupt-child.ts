@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { inboxPathForSession } from "../../src/session/inbox.ts";
 import { isJsonObject, parseJson, readJsonBoolean } from "../../src/session/session-json.ts";
 import { createTestDir } from "./fixture-kit.ts";
+import { envWithoutSubagentIdentity } from "./env.ts";
 
 const repoRoot = resolve(import.meta.dirname, "..", "..");
 
@@ -138,9 +139,7 @@ export function startInterruptChild(options: InterruptChildOptions) {
 	const fixture = join(dir, "interrupt-fixture.mjs");
 	writeFileSync(fixture, fixtureSource(files, options));
 
-	const env: NodeJS.ProcessEnv = { ...process.env };
-
-	for (const key of Object.keys(env)) if (key.startsWith("PI_SUBAGENT_")) delete env[key];
+	const env = envWithoutSubagentIdentity();
 
 	Object.assign(env, {
 		PI_CODING_AGENT_DIR: agentDir,

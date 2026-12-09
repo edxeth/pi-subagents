@@ -86,7 +86,7 @@ A top-level session and every child session launched under it, at any depth.
 _Avoid_: Team, hierarchy.
 
 **Swarm**:
-One `/swarm` run of a top-level session: the lead (that session), its board and the children launched for it. A swarm is on or off per session; its board lives in the session's artifact folder, outside the repository.
+One `/swarm` run of a top-level session: the lead (that session), its board and the children launched for it. A swarm is on or off per session; its board lives in the session's cache folder, outside the repository.
 _Avoid_: Subagent tree when only the children of one `/swarm` run are meant; team.
 
 **Tree member**:
@@ -102,7 +102,7 @@ The place where tree messages for one tree member wait until that member's runti
 _Avoid_: Mailbox, queue.
 
 **Tree directory**:
-The folder, under the top-level session's artifact folder, that lists the members of one subagent tree and keeps the metadata of every tree message (never the body). It holds no messages: each member's inbox sits beside its session file.
+The folder, in the top-level session's cache folder, that lists the members of one subagent tree and keeps the metadata of every tree message (never the body). It holds no messages: each member's inbox sits beside its session file.
 _Avoid_: Registry, tree inbox.
 
 **Member record**:

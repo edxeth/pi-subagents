@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { type Dirent, lstatSync, readdirSync, renameSync, rmSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { liveMembers } from "./background-job-group.ts";
@@ -119,11 +119,16 @@ function holderKeepReason(name: string, raw: string, view: ProcessView) {
 	return `the job of the holder ${name} was started by this process and is not proven ended`;
 }
 
+// WARNING: a holder in the shared temp folder names its records folder; only <cache folder>/projects/<project>/background-jobs counts, in any cache folder.
+function isCacheRecordsDir(dir: string) {
+	return isAbsolute(dir) && basename(dir) === "background-jobs" && basename(dirname(dirname(dir))) === "projects";
+}
+
 function recordsDirsOf(holders: ReadonlyMap<string, string>) {
 	return [...holders.values()].flatMap((raw) => {
 		const dir = parseHolder(raw)?.recordsDir;
 
-		return dir === undefined || dir === "" ? [] : [dir];
+		return dir !== undefined && isCacheRecordsDir(dir) ? [dir] : [];
 	});
 }
 

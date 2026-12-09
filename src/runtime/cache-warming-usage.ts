@@ -10,7 +10,7 @@ import type {
 import type { Component } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { resolveSessionArtifactPath } from "../artifact-storage.ts";
+import { resolveSessionCachePath } from "../cache-paths.ts";
 import type { NativeCacheSupport } from "./cache-warming-runtime.ts";
 import type { DelegatedWarmUsage } from "./delegated-cache-warmer.ts";
 
@@ -197,7 +197,7 @@ export function createCacheWarmUsageRecorder(
 ) {
 	const sessionId = ctx.sessionManager.getSessionId();
 
-	const lateUsagePath = resolveSessionArtifactPath(ctx.cwd, sessionId, "late-cache-warming-usage.jsonl");
+	const lateUsagePath = resolveSessionCachePath(ctx.cwd, sessionId, "late-cache-warming-usage.jsonl");
 
 	let closed = false;
 

@@ -50,7 +50,7 @@ const ONE_TOKEN_USAGE: AssistantMessage["usage"] = {
 
 const CHILD_ENV_KEYS = [
 	"PI_CODING_AGENT_DIR",
-	"PI_ARTIFACT_PROJECT_ROOT",
+	"PI_SUBAGENT_CACHE_DIR",
 	"PI_SUBAGENT_AUTO_EXIT",
 	"PI_SUBAGENT_SURFACE",
 	"PI_SUBAGENT_SESSION",
@@ -102,7 +102,7 @@ export async function coordinatorChild(t: TestContext) {
 
 	Object.assign(process.env, {
 		PI_CODING_AGENT_DIR: dir,
-		PI_ARTIFACT_PROJECT_ROOT: join(dir, "artifacts"),
+		PI_SUBAGENT_CACHE_DIR: join(dir, "artifacts"),
 		PI_SUBAGENT_AUTO_EXIT: "1",
 		PI_SUBAGENT_SURFACE: "fixture-pane",
 		PI_SUBAGENT_SESSION: sessionFile,

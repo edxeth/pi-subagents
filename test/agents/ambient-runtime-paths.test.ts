@@ -17,7 +17,7 @@ import {
 import { extensionContext, toolContext } from "../support/extension-context.ts";
 import {
 	buildSubagentSessionTitleForTest,
-	getSessionArtifactDir,
+	getSessionCacheDir,
 	getSubagentAgentRequirementErrorForTest,
 	getSubagentDisplayTitleForTest,
 	getSubagentNameErrorForTest,
@@ -229,7 +229,7 @@ void describe("ambient agents and runtime paths", () => {
 		});
 
 		assert.equal(readFileSync(artifactPath, "utf8"), systemPrompt);
-		assert.ok(artifactPath.startsWith(join(getSessionArtifactDir(dir, sessionId), "context", "spec-agent-sysprompt-")));
+		assert.ok(artifactPath.startsWith(join(getSessionCacheDir(dir, sessionId), "prompts", "spec-agent-sysprompt-")));
 		assert.match(artifactPath, /\.md$/);
 	});
 

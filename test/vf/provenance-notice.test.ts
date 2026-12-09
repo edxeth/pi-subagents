@@ -28,7 +28,7 @@ function storedRunRepo() {
 	const repo = createTestDir();
 	mkdirSync(join(repo, ".git"), { recursive: true });
 	const artifactRoot = createTestDir();
-	process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+	process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 	cleanup.push(repo, artifactRoot);
 
 	return repo;

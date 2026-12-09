@@ -204,6 +204,66 @@ void describe("launch snapshot", () => {
 		assert.deepEqual(snapshot.unsavedFolders, ["lib*"]);
 	});
 
+	void it("leaves out the pi-subagents cache folder when it lies inside the checkout, since it holds prompts and run environments", async (t) => {
+		const repo = createCommittedRepository(join(createTestDir(), "repo"));
+		const saved = process.env.PI_SUBAGENT_CACHE_DIR;
+		t.after(() => {
+			if (saved === undefined) delete process.env.PI_SUBAGENT_CACHE_DIR;
+			else process.env.PI_SUBAGENT_CACHE_DIR = saved;
+		});
+		process.env.PI_SUBAGENT_CACHE_DIR = join(repo, "agent", "cache", "pi-subagents");
+		mkdirSync(join(repo, "agent", "cache", "pi-subagents", "projects", "repo", "sessions", "s", "prompts"), {
+			recursive: true,
+		});
+		writeFileSync(
+			join(repo, "agent", "cache", "pi-subagents", "projects", "repo", "sessions", "s", "prompts", "task.md"),
+			"secret task\n",
+		);
+		writeFileSync(join(repo, "agent", "settings.json"), "{}\n");
+
+		const snapshot = await snapshotCheckout(await describeCheckout(repo), LAUNCH_SNAPSHOT);
+
+		assert.deepEqual(treePaths(repo, snapshot.commit), ["a.txt", "agent/settings.json"]);
+	});
+
+	void it("leaves out the cache's own folders when the cache folder is the checkout itself", async (t) => {
+		const repo = createCommittedRepository(join(createTestDir(), "repo"));
+		const saved = process.env.PI_SUBAGENT_CACHE_DIR;
+		t.after(() => {
+			if (saved === undefined) delete process.env.PI_SUBAGENT_CACHE_DIR;
+			else process.env.PI_SUBAGENT_CACHE_DIR = saved;
+		});
+		process.env.PI_SUBAGENT_CACHE_DIR = repo;
+		mkdirSync(join(repo, "projects", "repo", "sessions", "s", "prompts"), { recursive: true });
+		writeFileSync(join(repo, "projects", "repo", "sessions", "s", "prompts", "task.md"), "secret task\n");
+		mkdirSync(join(repo, "llm-verifier"));
+		writeFileSync(join(repo, "llm-verifier", "marker.json"), "{}\n");
+		writeFileSync(join(repo, "b.txt"), "kept\n");
+
+		const snapshot = await snapshotCheckout(await describeCheckout(repo), LAUNCH_SNAPSHOT);
+
+		assert.deepEqual(treePaths(repo, snapshot.commit), ["a.txt", "b.txt"]);
+	});
+
+	void it("leaves out cache files even when they are already staged", async (t) => {
+		const repo = createCommittedRepository(join(createTestDir(), "repo"));
+		const saved = process.env.PI_SUBAGENT_CACHE_DIR;
+		t.after(() => {
+			if (saved === undefined) delete process.env.PI_SUBAGENT_CACHE_DIR;
+			else process.env.PI_SUBAGENT_CACHE_DIR = saved;
+		});
+		const cache = join(repo, "agent", "cache", "pi-subagents");
+		process.env.PI_SUBAGENT_CACHE_DIR = cache;
+		mkdirSync(join(cache, "projects", "repo", "sessions", "s", "prompts"), { recursive: true });
+		writeFileSync(join(cache, "projects", "repo", "sessions", "s", "prompts", "task.md"), "secret task\n");
+		gitOut(repo, ["add", "agent"]);
+
+		const snapshot = await snapshotCheckout(await describeCheckout(repo), LAUNCH_SNAPSHOT);
+
+		assert.deepEqual(treePaths(repo, snapshot.commit), ["a.txt"]);
+		assert.match(gitOut(repo, ["diff", "--cached", "--name-only"]), /task\.md/, "the parent's own index is untouched");
+	});
+
 	void it("excludes exactly the nested repository when the parent's environment sets the pathspec options", async () => {
 		const repo = createCommittedRepository(join(createTestDir(), "repo"));
 		initRepositoryWithoutCommits(join(repo, "sub"));

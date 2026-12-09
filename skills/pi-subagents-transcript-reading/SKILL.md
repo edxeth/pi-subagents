@@ -51,4 +51,4 @@ The reader's context fills instead of yours. Verify a claim that matters by read
 
 ## Lifetime
 
-Exports live under `<artifact storage root>/<project>/transcript-exports/<your session id>/` (the root is `~/.pi/history` unless `PI_ARTIFACT_PROJECT_ROOT` sets it). They are removed when your session ends (not on `/reload`), and any export older than 24 hours, or beyond 64 MiB of exports in the project (oldest first), is removed by the next export or session end. An export that would be larger than 64 MiB is not written; use subagent_status with steps, search or open then. Export again to get a newer copy.
+Exports live under `<cache dir>/projects/<project>/transcript-exports/<your session id>/` (the cache dir is `~/.pi/agent/cache/pi-subagents` unless `PI_SUBAGENT_CACHE_DIR` or `PI_CODING_AGENT_DIR` moves it). They are removed when your session ends (not on `/reload`), and any export older than 24 hours, or beyond 64 MiB of exports in the project (oldest first), is removed by the next export or session end. An export that would be larger than 64 MiB is not written; use subagent_status with steps, search or open then. Export again to get a newer copy.

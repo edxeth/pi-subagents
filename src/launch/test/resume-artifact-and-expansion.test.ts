@@ -13,7 +13,7 @@ import {
 import { writeResumeTaskArtifactForTest } from "../../../test/support/project.ts";
 
 function artifactSessionDir(artifactPath: string) {
-	const match = artifactPath.match(/\/([^/]+)\/context\/[^/]+\.md$/);
+	const match = artifactPath.match(/\/([^/]+)\/prompts\/[^/]+\.md$/);
 
 	if (!match?.[1]) throw new Error(`Unexpected artifact path ${artifactPath}`);
 
@@ -28,13 +28,13 @@ function writeSessionFirstLine(dir: string, firstLine: string, fileName = "fallb
 }
 
 void describe("resume task artifact session header", () => {
-	const originalRoot = process.env.PI_ARTIFACT_PROJECT_ROOT;
+	const originalRoot = process.env.PI_SUBAGENT_CACHE_DIR;
 	before(() => {
-		process.env.PI_ARTIFACT_PROJECT_ROOT = createTestDir();
+		process.env.PI_SUBAGENT_CACHE_DIR = createTestDir();
 	});
 	after(() => {
-		if (originalRoot === undefined) delete process.env.PI_ARTIFACT_PROJECT_ROOT;
-		else process.env.PI_ARTIFACT_PROJECT_ROOT = originalRoot;
+		if (originalRoot === undefined) delete process.env.PI_SUBAGENT_CACHE_DIR;
+		else process.env.PI_SUBAGENT_CACHE_DIR = originalRoot;
 	});
 
 	const fallbackCases: Array<[string, string]> = [
@@ -78,8 +78,8 @@ void describe("resume task artifact session header", () => {
 
 		assert.equal(artifactSessionDir(fromHeader), "abc");
 		assert.equal(artifactSessionDir(fromCaller), "abc");
-		assert.ok(fromHeader.includes(`/${basename(headerDir)}/artifacts/`), "header cwd selects the project");
-		assert.ok(fromCaller.includes(`/${basename(dir)}/artifacts/`), "caller cwd selects the project");
+		assert.ok(fromHeader.includes(`/projects/${basename(headerDir)}/sessions/`), "header cwd selects the project");
+		assert.ok(fromCaller.includes(`/projects/${basename(dir)}/sessions/`), "caller cwd selects the project");
 	});
 
 	void it("falls back to the file name when the session file does not exist", () => {

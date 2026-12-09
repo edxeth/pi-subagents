@@ -32,7 +32,7 @@ async function launchAndReadTaskArtifact(options: {
 }) {
 	const cwd = options.cwd ?? createTestDir();
 	mkdirSync(cwd, { recursive: true });
-	process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
+	process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifacts");
 	mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
 	writeFileSync(
 		join(cwd, ".pi", "agents", "expander.md"),

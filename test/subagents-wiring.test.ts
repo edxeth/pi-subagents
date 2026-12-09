@@ -11,7 +11,7 @@ import {
 	requestSubagentBatchStop,
 	resetSubagentBatchStopRequest,
 } from "../src/runtime/state.ts";
-import { getArtifactProjectName } from "../src/artifact-storage.ts";
+import { getProjectName } from "../src/cache-paths.ts";
 import { jobRecordsDir, writeJobRecord } from "../src/runtime/background-job-records.ts";
 import { launchJobLogEnv } from "../src/runtime/job-log-folders.ts";
 import { readVerifiedRunDeliveryReceipt, verifiedRunFilePaths, writeVerifiedRunManifest } from "../src/vf/run/types.ts";
@@ -72,8 +72,8 @@ function adoptionCtx(
 
 function seedOrphanedLegacyRun(runId: string, dir: string) {
 	const artifactRoot = join(dir, "artifacts");
-	process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
-	const runDir = join(artifactRoot, getArtifactProjectName(dir), "vf-runs", runId);
+	process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
+	const runDir = join(artifactRoot, "projects", getProjectName(dir), "verified-runs", runId);
 	mkdirSync(runDir, { recursive: true });
 	writeVerifiedRunManifest(runDir, { ...adoptionManifest(runId, dir), state: "running" });
 }
@@ -169,7 +169,7 @@ void describe("subagents extension wiring", () => {
 		delete process.env.PI_SUBAGENT_SPAWNABLE;
 		delete process.env.PI_SUBAGENT_PARENT_SESSION;
 		delete process.env.PI_DENY_TOOLS;
-		delete process.env.PI_ARTIFACT_PROJECT_ROOT;
+		delete process.env.PI_SUBAGENT_CACHE_DIR;
 		delete process.env.PI_ORCHESTRATOR_MODE;
 	});
 
@@ -451,7 +451,7 @@ void describe("subagents extension wiring", () => {
 			const host = makeHostWithAgent(dir, "name: worker\ndescription: Works");
 			const ctx = makeCtx(dir);
 
-			process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
+			process.env.PI_SUBAGENT_CACHE_DIR = join(dir, "artifacts");
 			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
 			const folder = launchJobLogEnv().PI_SUBAGENT_JOB_LOG_DIR;
 
@@ -577,7 +577,7 @@ void describe("subagents extension wiring", () => {
 		void it("delivers a settled run once and records the turn trigger", async () => {
 			const dir = createTestDir();
 			writeAgent(makeAgentsRoot(dir), "worker.md", "name: worker\ndescription: Works");
-			process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
+			process.env.PI_SUBAGENT_CACHE_DIR = join(dir, "artifacts");
 			const runDir = seedSettledRun("run-adopt-1", dir);
 			const host = new SubagentsExtensionHost();
 			const ctx = adoptionCtx(dir);
@@ -597,7 +597,7 @@ void describe("subagents extension wiring", () => {
 		void it("delivers print-mode adoption without a turn trigger", async () => {
 			const dir = createTestDir();
 			writeAgent(makeAgentsRoot(dir), "worker.md", "name: worker\ndescription: Works");
-			process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
+			process.env.PI_SUBAGENT_CACHE_DIR = join(dir, "artifacts");
 			seedSettledRun("run-adopt-2", dir);
 			const host = new SubagentsExtensionHost();
 			const ctx = adoptionCtx(dir, { mode: "print" });
@@ -614,7 +614,7 @@ void describe("subagents extension wiring", () => {
 		void it("does not memoize delivery the transcript has not confirmed", async () => {
 			const dir = createTestDir();
 			writeAgent(makeAgentsRoot(dir), "worker.md", "name: worker\ndescription: Works");
-			process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
+			process.env.PI_SUBAGENT_CACHE_DIR = join(dir, "artifacts");
 			const runDir = seedSettledRun("run-adopt-3", dir);
 			const host = new SubagentsExtensionHost();
 			const ctx = adoptionCtx(dir, { persisted: true });
@@ -658,10 +658,10 @@ void describe("subagents extension wiring", () => {
 		void it("warns on the console when adoption fails in a session without a UI", async () => {
 			const dir = createTestDir();
 			writeAgent(makeAgentsRoot(dir), "worker.md", "name: worker\ndescription: Works");
-			const projectArtifacts = join(dir, "artifacts", getArtifactProjectName(dir));
-			process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
+			const projectArtifacts = join(dir, "artifacts", "projects", getProjectName(dir));
+			process.env.PI_SUBAGENT_CACHE_DIR = join(dir, "artifacts");
 			mkdirSync(projectArtifacts, { recursive: true });
-			writeFileSync(join(projectArtifacts, "vf-runs"), "not a directory");
+			writeFileSync(join(projectArtifacts, "verified-runs"), "not a directory");
 			const warnings: string[] = [];
 			const host = new SubagentsExtensionHost();
 			const ctx = adoptionCtx(dir, { mode: "print" });
@@ -679,10 +679,10 @@ void describe("subagents extension wiring", () => {
 		void it("shows an adoption failure as a warning notice in a session with a UI", async () => {
 			const dir = createTestDir();
 			writeAgent(makeAgentsRoot(dir), "worker.md", "name: worker\ndescription: Works");
-			const projectArtifacts = join(dir, "artifacts", getArtifactProjectName(dir));
-			process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
+			const projectArtifacts = join(dir, "artifacts", "projects", getProjectName(dir));
+			process.env.PI_SUBAGENT_CACHE_DIR = join(dir, "artifacts");
 			mkdirSync(projectArtifacts, { recursive: true });
-			writeFileSync(join(projectArtifacts, "vf-runs"), "not a directory");
+			writeFileSync(join(projectArtifacts, "verified-runs"), "not a directory");
 			const host = new SubagentsExtensionHost();
 			const ctx = adoptionCtx(dir, { hasUI: true });
 			subagentsExtension(host.api, { warn: () => {} });
@@ -702,7 +702,7 @@ void describe("subagents extension wiring", () => {
 		void it("reports an adoption failure that arrives after the session context went stale", async () => {
 			const dir = createTestDir();
 			writeAgent(makeAgentsRoot(dir), "worker.md", "name: worker\ndescription: Works");
-			process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
+			process.env.PI_SUBAGENT_CACHE_DIR = join(dir, "artifacts");
 			seedSettledRun("a-run", dir);
 			mkdirSync(verifiedRunFilePaths(seedSettledRun("b-run", dir)).deliveryLease);
 			let stale = false;
@@ -895,7 +895,7 @@ void describe("subagents extension wiring", () => {
 				warn: (message) => warnings.push(message),
 			});
 
-			process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
+			process.env.PI_SUBAGENT_CACHE_DIR = join(dir, "artifacts");
 			const gone = await goneProcessBirth();
 
 			const record = () =>

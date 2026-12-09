@@ -1,10 +1,9 @@
-import { getArtifactProjectName, getArtifactStorageRoot } from "../../artifact-storage.ts";
+import { getProjectCacheDir } from "../../cache-paths.ts";
 import { readFileSync } from "node:fs";
 import { isJsonObject, parseJson, readJsonString } from "../../session/session-json.ts";
 import type { AgentDefaults } from "../../agents/definitions.ts";
 import { buildParentEnvSnapshot } from "../../launch/child-env.ts";
 import { buildBackgroundLaunchPlan } from "../../launch/background.ts";
-import { join } from "node:path";
 import type { SubagentLaunchContext } from "../../launch/prep.ts";
 import { ChildWorktreeError } from "../../worktree/errors.ts";
 import type { Checkout } from "../../worktree/paths.ts";
@@ -52,7 +51,7 @@ export class VerifiedLaunchError extends Error {
 const MOCK_VERIFIER_ENV = "PI_SUBAGENT_VF_MOCK_VERIFIER";
 
 export function verifiedRunsBaseDir(cwd: string) {
-	return join(getArtifactStorageRoot(), getArtifactProjectName(cwd));
+	return getProjectCacheDir(cwd);
 }
 
 function denyCandidateSpawning(env: Record<string, string>) {

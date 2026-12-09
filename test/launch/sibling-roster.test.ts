@@ -73,8 +73,8 @@ void describe("the sibling roster line of a child's task (ticket 12)", () => {
 		["no-session: true", "no-session: true"],
 	] as const) {
 		void it(`is in the task of a background ${label} child`, async () => {
-			const savedArtifactRoot = process.env.PI_ARTIFACT_PROJECT_ROOT;
-			process.env.PI_ARTIFACT_PROJECT_ROOT = createTestDir();
+			const savedArtifactRoot = process.env.PI_SUBAGENT_CACHE_DIR;
+			process.env.PI_SUBAGENT_CACHE_DIR = createTestDir();
 			const cwd = createTestDir();
 			bindTopLevelTree(extensionContext({ cwd, sessionManager: SessionManager.create(cwd, cwd) }), {});
 
@@ -114,8 +114,8 @@ void describe("the sibling roster line of a child's task (ticket 12)", () => {
 			} finally {
 				leaveTopLevelTree("quit");
 
-				if (savedArtifactRoot === undefined) delete process.env.PI_ARTIFACT_PROJECT_ROOT;
-				else process.env.PI_ARTIFACT_PROJECT_ROOT = savedArtifactRoot;
+				if (savedArtifactRoot === undefined) delete process.env.PI_SUBAGENT_CACHE_DIR;
+				else process.env.PI_SUBAGENT_CACHE_DIR = savedArtifactRoot;
 			}
 		});
 	}

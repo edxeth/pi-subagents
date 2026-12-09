@@ -182,8 +182,8 @@ void describe("the parent's inbox in a child's environment (ADR 0006, Parent inb
 			`${JSON.stringify({ type: "session", version: 3, id: "p", timestamp: "", cwd: dir })}\n`,
 		);
 		const savedCommand = process.env.PI_SUBAGENT_PI_COMMAND;
-		const savedRoot = process.env.PI_ARTIFACT_PROJECT_ROOT;
-		process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
+		const savedRoot = process.env.PI_SUBAGENT_CACHE_DIR;
+		process.env.PI_SUBAGENT_CACHE_DIR = join(dir, "artifacts");
 		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
 			dir,
 			"fake-pi",
@@ -213,8 +213,8 @@ void describe("the parent's inbox in a child's environment (ADR 0006, Parent inb
 			if (savedCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
 			else process.env.PI_SUBAGENT_PI_COMMAND = savedCommand;
 
-			if (savedRoot === undefined) delete process.env.PI_ARTIFACT_PROJECT_ROOT;
-			else process.env.PI_ARTIFACT_PROJECT_ROOT = savedRoot;
+			if (savedRoot === undefined) delete process.env.PI_SUBAGENT_CACHE_DIR;
+			else process.env.PI_SUBAGENT_CACHE_DIR = savedRoot;
 		}
 	});
 
@@ -284,8 +284,8 @@ void describe("the run usage report file in a child's environment (ADR 0010)", (
 			`${JSON.stringify({ type: "session", version: 3, id: "p", timestamp: "", cwd: dir })}\n`,
 		);
 		const savedCommand = process.env.PI_SUBAGENT_PI_COMMAND;
-		const savedRoot = process.env.PI_ARTIFACT_PROJECT_ROOT;
-		process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
+		const savedRoot = process.env.PI_SUBAGENT_CACHE_DIR;
+		process.env.PI_SUBAGENT_CACHE_DIR = join(dir, "artifacts");
 		process.env.PI_SUBAGENT_RUN_USAGE_FILE = "/outer/child.jsonl.run-usage-outer";
 		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
 			dir,
@@ -334,8 +334,8 @@ void describe("the run usage report file in a child's environment (ADR 0010)", (
 			if (savedCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
 			else process.env.PI_SUBAGENT_PI_COMMAND = savedCommand;
 
-			if (savedRoot === undefined) delete process.env.PI_ARTIFACT_PROJECT_ROOT;
-			else process.env.PI_ARTIFACT_PROJECT_ROOT = savedRoot;
+			if (savedRoot === undefined) delete process.env.PI_SUBAGENT_CACHE_DIR;
+			else process.env.PI_SUBAGENT_CACHE_DIR = savedRoot;
 		}
 	});
 });

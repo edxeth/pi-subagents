@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { getArtifactProjectName } from "../../src/artifact-storage.ts";
+import { getProjectCacheDir } from "../../src/cache-paths.ts";
 import { type VerifiedRunManifest, writeVerifiedRunManifest } from "../../src/vf/run/types.ts";
 
 export const ADOPTION_SESSION_ID = "session-origin";
@@ -50,8 +50,7 @@ export function adoptionManifest(runId: string, cwd: string) {
 }
 
 export function seedSettledRun(runId: string, cwd: string) {
-	const artifactRoot = process.env.PI_ARTIFACT_PROJECT_ROOT ?? "";
-	const runDir = join(artifactRoot, getArtifactProjectName(cwd), "vf-runs", runId);
+	const runDir = join(getProjectCacheDir(cwd), "verified-runs", runId);
 	mkdirSync(runDir, { recursive: true });
 	writeVerifiedRunManifest(runDir, adoptionManifest(runId, cwd));
 

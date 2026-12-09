@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/runtime/resume-service.ts";
-import { getSessionArtifactDir } from "../../src/artifact-storage.ts";
+import { getSessionCacheDir } from "../../src/cache-paths.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 
 function createResumeRuntime() {
@@ -262,7 +262,7 @@ void describe("subagent_resume prompt delivery", () => {
 		const artifactPath = writeResumeTaskArtifactForTest("resume-child", task, sessionFile, dir);
 
 		assert.equal(readFileSync(artifactPath, "utf8"), task);
-		assert.match(artifactPath, /child-session\/context\/resume-child-/);
+		assert.match(artifactPath, /child-session\/prompts\/resume-child-/);
 	});
 
 	void it("sanitizes resumed session ids before using them in artifact paths", () => {
@@ -282,7 +282,7 @@ void describe("subagent_resume prompt delivery", () => {
 		const artifactPath = writeResumeTaskArtifactForTest("resume-child", "safe", sessionFile, dir);
 
 		assert.doesNotMatch(artifactPath, /\.\.\/\.\.\/evil\/session|evil\/session/);
-		assert.match(artifactPath, /\.\.-\.\.-evil-session\/context\/resume-child-/);
+		assert.match(artifactPath, /\.\.-\.\.-evil-session\/prompts\/resume-child-/);
 	});
 
 	void it("expands follow-up task placeholders when original launch opted in", async () => {
@@ -758,11 +758,11 @@ cat > '${stdinLog}'
 
 			assert.ok(taskArg, "expected capsule argv to carry the @task artifact");
 			assert.ok(
-				taskArg.startsWith(`@${getSessionArtifactDir(dir, "child-session")}`),
+				taskArg.startsWith(`@${getSessionCacheDir(dir, "child-session")}`),
 				`artifact ${taskArg} must anchor at the persisted resume cwd`,
 			);
 			assert.ok(
-				!taskArg.startsWith(`@${getSessionArtifactDir(process.cwd(), "child-session")}`),
+				!taskArg.startsWith(`@${getSessionCacheDir(process.cwd(), "child-session")}`),
 				`artifact ${taskArg} must not anchor at the parent process cwd`,
 			);
 			assert.equal(capsule.cwd, dir);

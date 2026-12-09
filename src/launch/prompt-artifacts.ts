@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { getSessionArtifactDir } from "../artifact-storage.ts";
+import { getSessionCacheDir } from "../cache-paths.ts";
 import { parseJson, readJsonObject, readJsonString } from "../session/session-json.ts";
 
 interface ArtifactContext {
@@ -14,7 +14,7 @@ interface SessionHeaderArtifactContext {
 }
 
 function getArtifactDir(cwd: string, sessionId: string) {
-	return getSessionArtifactDir(cwd, sessionId);
+	return getSessionCacheDir(cwd, sessionId);
 }
 
 function getSubagentArtifactPath(name: string, ctx: ArtifactContext, suffix = "") {
@@ -29,7 +29,7 @@ function getSubagentArtifactPath(name: string, ctx: ArtifactContext, suffix = ""
 		.replace(/-+/g, "-")
 		.replace(/^-|-$/g, "");
 
-	return join(artifactDir, `context/${safeName || "subagent"}${suffix ? `-${suffix}` : ""}-${ts}.md`);
+	return join(artifactDir, `prompts/${safeName || "subagent"}${suffix ? `-${suffix}` : ""}-${ts}.md`);
 }
 
 export function writeTaskArtifact(name: string, task: string, ctx: ArtifactContext) {

@@ -88,7 +88,7 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 		turnOffWithoutBoard(ctx);
 	}
 
-	// WARNING: the board lives in Pi's cache folder, which anyone may clear; a swarm without its board could never finish by itself.
+	// WARNING: the board lives in a cache folder, which anyone may clear; a swarm without its board could never finish by itself.
 	function turnOffWithoutBoard(ctx: Pick<ExtensionContext, "ui">) {
 		if (!active || existsSync(active.boardFile)) return false;
 		const { boardFile } = active;
@@ -179,7 +179,7 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 
 		if (checkout !== undefined) {
 			ctx.ui.notify(
-				`/swarm cannot keep its board in ${swarmRoot}: that folder is inside ${checkout}, a checkout of this repository, and a worktree child would use its own copy of that folder. Set PI_CODING_AGENT_DIR to a folder outside every checkout of the repository, then run /swarm again.`,
+				`/swarm cannot keep its board in ${swarmRoot}: that folder is inside ${checkout}, a checkout of this repository, and a worktree child would use its own copy of that folder. Set PI_SUBAGENT_CACHE_DIR to a folder outside every checkout of the repository, then run /swarm again.`,
 				"error",
 			);
 

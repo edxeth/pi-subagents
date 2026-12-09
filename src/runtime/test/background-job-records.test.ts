@@ -26,13 +26,13 @@ function record(overrides: Partial<JobRecord> = {}) {
 }
 
 void describe("background job records", () => {
-	void it("files the records of a project under its artifact root, next to the sessions' artifacts", () => {
+	void it("files the records of a project in its cache folder, next to its sessions", () => {
 		const artifactRoot = createTestDir();
 		const project = join(createTestDir(), "my-project");
 
 		mkdirSync(join(project, ".git"), { recursive: true });
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
-		assert.equal(jobRecordsDir(join(project, "src")), join(artifactRoot, "my-project", "background-jobs"));
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
+		assert.equal(jobRecordsDir(join(project, "src")), join(artifactRoot, "projects", "my-project", "background-jobs"));
 	});
 
 	void it("writes a record once the job's process is known, reads it back, and removes it", () => {

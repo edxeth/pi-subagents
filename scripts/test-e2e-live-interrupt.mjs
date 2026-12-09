@@ -54,7 +54,7 @@ function dropInheritedIdentity(env) {
 	for (const key of Object.keys(env)) {
 		if (
 			(key.startsWith("PI_SUBAGENT_") && !keep.test(key)) ||
-			["PI_DENY_TOOLS", "PI_ARTIFACT_PROJECT_ROOT", "PI_PACKAGE_DIR"].includes(key)
+			["PI_DENY_TOOLS", "PI_SUBAGENT_CACHE_DIR", "PI_PACKAGE_DIR"].includes(key)
 		) {
 			delete env[key];
 		}
@@ -180,7 +180,7 @@ async function runScenario(ctx, name) {
 
 	const env = buildRootPiEnv(ctx.configDir, process.env, {
 		PI_SUBAGENT_LIVE_MARKERS: files.markers,
-		PI_ARTIFACT_PROJECT_ROOT: join(ctx.tmpRoot, "artifacts"),
+		PI_SUBAGENT_CACHE_DIR: join(ctx.tmpRoot, "cache"),
 	});
 
 	const args = [

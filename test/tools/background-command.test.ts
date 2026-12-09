@@ -53,7 +53,7 @@ function registered(shouldRegister: (name: string) => boolean = () => true) {
 	const recorder = new ExtensionRecorder();
 	const cwd = createTestDir();
 
-	process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifact-root");
+	process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifact-root");
 	process.env.PI_JOB_LOG_TEMP_ROOT = join(cwd, "job-logs");
 	mkdirSync(process.env.PI_JOB_LOG_TEMP_ROOT, { mode: 0o700 });
 

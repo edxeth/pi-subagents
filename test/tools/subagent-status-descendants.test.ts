@@ -69,8 +69,8 @@ function observeWith(recorder: ExtensionRecorder, ctx: ReturnType<typeof toolCon
 }
 
 function startTopLevel(env: NodeJS.ProcessEnv = {}) {
-	const savedRoot = process.env.PI_ARTIFACT_PROJECT_ROOT;
-	process.env.PI_ARTIFACT_PROJECT_ROOT = createTestDir();
+	const savedRoot = process.env.PI_SUBAGENT_CACHE_DIR;
+	process.env.PI_SUBAGENT_CACHE_DIR = createTestDir();
 	const cwd = createTestDir();
 	const sessionManager = SessionManager.create(cwd, cwd);
 	const recorder = new ExtensionRecorder();
@@ -88,8 +88,8 @@ function startTopLevel(env: NodeJS.ProcessEnv = {}) {
 		recorder.emit(sessionShutdownEvent(), ctx);
 		resetTopLevelTreeForTest();
 
-		if (savedRoot === undefined) delete process.env.PI_ARTIFACT_PROJECT_ROOT;
-		else process.env.PI_ARTIFACT_PROJECT_ROOT = savedRoot;
+		if (savedRoot === undefined) delete process.env.PI_SUBAGENT_CACHE_DIR;
+		else process.env.PI_SUBAGENT_CACHE_DIR = savedRoot;
 	});
 
 	const observer: Observer = {

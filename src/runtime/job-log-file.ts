@@ -38,7 +38,7 @@ function unavailable(reason: string) {
 function folderIsReal(trusted: TrustedJobLog) {
 	const folder = dirname(trusted.path);
 
-	if (trusted.formerLayout !== true && !lstatSync(trusted.root).isDirectory()) return false;
+	if (!lstatSync(trusted.root).isDirectory()) return false;
 
 	return realpathSync(folder) === join(realpathSync(trusted.root), relative(trusted.root, folder));
 }

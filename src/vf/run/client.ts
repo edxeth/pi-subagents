@@ -30,7 +30,7 @@ function getVerifiedSupervisorEntry() {
 }
 
 function resolveVerifiedRunsRoot(baseDir: string) {
-	return join(baseDir, "vf-runs");
+	return join(baseDir, "verified-runs");
 }
 
 export function verifiedRunDirFor(baseDir: string, runId: string) {

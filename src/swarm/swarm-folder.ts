@@ -1,6 +1,5 @@
 import { join } from "node:path";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { getArtifactProjectName } from "../artifact-storage.ts";
+import { getSessionCacheDir } from "../cache-paths.ts";
 import { ChildWorktreeError } from "../worktree/errors.ts";
 import {
 	describeCheckout,
@@ -11,7 +10,7 @@ import {
 } from "../worktree/paths.ts";
 
 export function swarmRootOf(cwd: string, sessionId: string) {
-	return join(getAgentDir(), "cache", "pi-subagents", getArtifactProjectName(cwd), "swarm", sessionId);
+	return join(getSessionCacheDir(cwd, sessionId), "swarm");
 }
 
 async function repositoryCheckouts(cwd: string) {

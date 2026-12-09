@@ -18,7 +18,7 @@ import { storedLegacyManifest, writeStoredVerifiedRun } from "../support/verifie
 
 function writeLegacyRun(mutate: (record: ReturnType<typeof storedLegacyManifest>) => void) {
 	const runId = "vf-legacy-run-0001";
-	const runDir = join(createTestDir(), "vf-runs", runId);
+	const runDir = join(createTestDir(), "verified-runs", runId);
 	mkdirSync(runDir, { recursive: true });
 	const record = storedLegacyManifest(runId, 3, { calls: 2, inputTokens: 1, outputTokens: 1 });
 
@@ -51,7 +51,7 @@ async function storeOrphanedLegacyRun() {
 	const dead = await reapedIdentity();
 	const repo = createTestDir();
 	mkdirSync(join(repo, ".git"), { recursive: true });
-	process.env.PI_ARTIFACT_PROJECT_ROOT = createTestDir();
+	process.env.PI_SUBAGENT_CACHE_DIR = createTestDir();
 	const runId = "vf-legacy-run-0001";
 	const record = storedLegacyManifest(runId, 3, { calls: 2, inputTokens: 1, outputTokens: 1 }, { sourceRepo: repo });
 	record.state = "running";

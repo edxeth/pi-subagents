@@ -4,7 +4,6 @@ import { basename, dirname, join } from "node:path";
 import type { ChildJob } from "../../session/child-state-sidecar.ts";
 import { openJobPage } from "../child-job-open.ts";
 import { closeJobLog, openJobLog, readLogBytes } from "../job-log-file.ts";
-import { getArtifactStorageRoot } from "../../artifact-storage.ts";
 import { jobLogTempRoot, shortSessionName } from "../job-log-folders.ts";
 import { childJobLogPlace } from "../job-log-place.ts";
 import { assert, createTestDir, describe, it, writeFileSync } from "../../../test/support/index.ts";
@@ -227,37 +226,6 @@ void describe("a job log is read only from the observed child's own job-log fold
 
 		assert.equal(result.kind, "error");
 		assert.doesNotMatch(text(result), /OTHER_SESSION\n/);
-	});
-
-	void it("reads, without writing there, a log a child of the build before the temp folder kept in the artifact layout (round 3 F14)", async () => {
-		const session = freshSession();
-		const name = basename(session, ".jsonl");
-		const former = join(getArtifactStorageRoot(), "project", "artifacts", name, "background-command", "j-3f2a.log");
-
-		mkdirSync(dirname(former), { recursive: true });
-		writeFileSync(former, "FORMER_LAYOUT\n");
-
-		assert.match(text(await open(session, former)), /FORMER_LAYOUT/);
-	});
-
-	void it("refuses an artifact-layout path that is not the child's own former job log (round 3 F14)", async () => {
-		const session = freshSession();
-		const name = basename(session, ".jsonl");
-		const root = getArtifactStorageRoot();
-
-		const refused = [
-			join(root, "project", "artifacts", "other-child", "background-command", "j-3f2a.log"),
-			join(root, "project", "artifacts", name, "background-commands", "j-3f2a.log"),
-			join(root, "project", "notes", name, "background-command", "j-3f2a.log"),
-			join(root, "project", "artifacts", name, "background-command", "j-0001.log"),
-			join(root, "project", "artifacts", name, "x", "background-command", "j-3f2a.log"),
-		];
-
-		for (const path of refused) {
-			mkdirSync(dirname(path), { recursive: true });
-			writeFileSync(path, "NOT_THIS_CHILDS\n");
-			assert.equal(childJobLogPlace(session, job(path)).kind, "refused", path);
-		}
 	});
 
 	void it("reads a log a child that outlived its top-level folder keeps in a session folder of its own (round 3 F13)", async () => {

@@ -18,7 +18,7 @@ function dropInheritedIdentity(env) {
 	for (const key of Object.keys(env)) {
 		if (
 			(key.startsWith("PI_SUBAGENT_") && !keep.test(key)) ||
-			["PI_DENY_TOOLS", "PI_ARTIFACT_PROJECT_ROOT", "PI_PACKAGE_DIR"].includes(key)
+			["PI_DENY_TOOLS", "PI_SUBAGENT_CACHE_DIR", "PI_PACKAGE_DIR"].includes(key)
 		) {
 			delete env[key];
 		}
@@ -236,10 +236,10 @@ try {
 	const usage = leadUsage(events);
 
 	console.log(`lead session: ${leadFile ?? "(not found)"}`);
-	const boardInCache = boardFile?.startsWith(join(ctx.configDir, "cache", "pi-subagents") + "/") === true;
+	const boardInCache = boardFile?.startsWith(join(ctx.tmpRoot, "cache", "projects") + "/") === true;
 
 	console.log(`board: ${boardFile ?? "(no swarm instructions in the lead session)"}`);
-	console.log(`board in Pi's cache folder of the config root: ${boardInCache}`);
+	console.log(`board in the run's cache folder: ${boardInCache}`);
 	console.log(`full check (node --test src/): ${check.passed ? "passes" : "fails"} ${check.summary.join(", ")}`);
 	console.log(`test files unchanged: ${testsKept}`);
 	console.log(

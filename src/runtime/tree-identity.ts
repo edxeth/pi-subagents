@@ -3,7 +3,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { getSessionArtifactDir } from "../artifact-storage.ts";
+import { getSessionCacheDir } from "../cache-paths.ts";
 import { claimRootOwnership, holdsRootOwnership, releaseRootOwnership, type RootGrant } from "../session/root-owner.ts";
 import { readMemberRecords, ROOT_MEMBER_ID } from "../session/tree-directory.ts";
 import { ownInboxPath, parentInboxSlot } from "./parent-inbox.ts";
@@ -111,7 +111,7 @@ export function bindTopLevelTree(ctx: ExtensionContext, env: NodeJS.ProcessEnv) 
 	const sessionFile = ctx.sessionManager.getSessionFile() ?? undefined;
 
 	const directory = sessionFile
-		? join(getSessionArtifactDir(ctx.cwd, ctx.sessionManager.getSessionId()), TREE_FOLDER)
+		? join(getSessionCacheDir(ctx.cwd, ctx.sessionManager.getSessionId()), TREE_FOLDER)
 		: temporaryTree();
 
 	current.directory = directory;

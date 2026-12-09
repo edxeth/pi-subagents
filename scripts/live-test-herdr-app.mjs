@@ -259,7 +259,7 @@ export function rootPiCommand(ctx, { cwd = ctx.tmpRoot, piBin = resolvePiBin(), 
 		PI_SUBAGENT_DISABLE_AMBIENT_AWARENESS: "1",
 		PI_SUBAGENT_PI_COMMAND: piBin,
 		PI_CODING_AGENT_DIR: ctx.configDir,
-		PI_ARTIFACT_PROJECT_ROOT: join(ctx.tmpRoot, "artifacts"),
+		PI_SUBAGENT_CACHE_DIR: join(ctx.tmpRoot, "cache"),
 		PI_SUBAGENT_TRACE_LOG: join(ctx.tmpRoot, "subagent-trace.log"),
 		...env,
 	}).map(([key, value]) => `${key}=${shellQuote(value)}`);

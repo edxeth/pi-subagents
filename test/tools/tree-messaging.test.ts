@@ -39,7 +39,7 @@ const ENV_KEYS = [
 	"PI_SUBAGENT_MESSAGE_TO",
 	"PI_SUBAGENT_MESSAGE_FROM",
 	"PI_SUBAGENT_TREE_DIR",
-	"PI_ARTIFACT_PROJECT_ROOT",
+	"PI_SUBAGENT_CACHE_DIR",
 	"PI_SUBAGENT_PARENT_PID",
 ] as const;
 
@@ -159,7 +159,7 @@ function startRoot() {
 		signal: new AbortController().signal,
 	});
 
-	const opened = withEnv({ PI_ARTIFACT_PROJECT_ROOT: artifacts }, () => {
+	const opened = withEnv({ PI_SUBAGENT_CACHE_DIR: artifacts }, () => {
 		registerParentMessaging(recorder.api, () => true, {}, { pollIntervalMs: 20 });
 		recorder.emit(sessionStartEvent(), ctx);
 

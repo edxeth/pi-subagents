@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { getSessionArtifactDir } from "../../src/artifact-storage.ts";
+import { getSessionCacheDir } from "../../src/cache-paths.ts";
 import { openParentInbox, resetParentInboxForTest } from "../../src/runtime/parent-inbox.ts";
 import { getStartedSubagentDetails } from "../../src/runtime/running-registry.ts";
 import { runningSubagents } from "../../src/runtime/state.ts";
@@ -25,6 +25,7 @@ import {
 import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
 import type { TestContext } from "node:test";
 import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../support/index.ts";
+import { envWithoutSubagentIdentity } from "../support/env.ts";
 import { extensionContext, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { drive, exitedPid, loadChild, PAST_FORCED_EXIT_MS, textOf } from "../support/child-question.ts";
@@ -52,7 +53,7 @@ const owners: ChildProcess[] = [];
 const stops: Array<() => void> = [];
 
 function childEnv() {
-	return Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("PI_SUBAGENT_")));
+	return envWithoutSubagentIdentity();
 }
 
 async function startOwner(sessionFile: string) {
@@ -127,13 +128,13 @@ function rootRecord(tree: string) {
 }
 
 function savedSessionWithScout() {
-	process.env.PI_ARTIFACT_PROJECT_ROOT = createTestDir();
+	process.env.PI_SUBAGENT_CACHE_DIR = createTestDir();
 	const dir = createTestDir();
 	const saved = SessionManager.create(CWD, dir);
 	saved.appendMessage({ role: "user", content: "Launch a scout.", timestamp: Date.now() });
 	const sessionFile = saved.getSessionFile() ?? "";
 	const inbox = inboxPathForSession(sessionFile);
-	const tree = join(getSessionArtifactDir(CWD, saved.getSessionId()), "tree");
+	const tree = join(getSessionCacheDir(CWD, saved.getSessionId()), "tree");
 	const childSession = join(createTestDir(), "c1.jsonl");
 	const childInbox = inboxPathForSession(childSession);
 

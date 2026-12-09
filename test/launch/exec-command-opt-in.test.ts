@@ -85,7 +85,7 @@ async function launchAgent(frontmatter: string) {
 		`---\nname: vt-exec\ndescription: Opt-in test agent\n${frontmatter}\n---\n\nBody.`,
 	);
 	setEnv("PI_CODING_AGENT_DIR", agentRoot);
-	setEnv("PI_ARTIFACT_PROJECT_ROOT", join(dir, "artifacts"));
+	setEnv("PI_SUBAGENT_CACHE_DIR", join(dir, "artifacts"));
 	const parentSession = join(dir, "parent.jsonl");
 	writeFileSync(
 		parentSession,

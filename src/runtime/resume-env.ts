@@ -1,4 +1,4 @@
-import { getArtifactStorageRoot } from "../artifact-storage.ts";
+import { getCacheRoot } from "../cache-paths.ts";
 import { buildAppendSystemPromptEnv } from "../launch/append-system.ts";
 import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "../launch/context-boundary.ts";
 import { parseEnvString } from "../launch/env.ts";
@@ -245,5 +245,5 @@ function applyResumeIdentityEnv(
 	envVars[PI_SUBAGENT_RUN_USAGE_FILE] = newRunUsageFile(identity.sessionFile);
 	envVars.PI_SUBAGENT_AUTO_EXIT = identity.resumedAutoExit ? "1" : "";
 	envVars.PI_PACKAGE_DIR = "";
-	envVars.PI_ARTIFACT_PROJECT_ROOT = getArtifactStorageRoot();
+	envVars.PI_SUBAGENT_CACHE_DIR = getCacheRoot();
 }

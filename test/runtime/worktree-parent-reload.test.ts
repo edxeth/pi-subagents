@@ -42,7 +42,7 @@ function startReloadFixture(extra = "") {
 	const pong = join(fixture.outer, "child.pong");
 
 	releases.push(release);
-	process.env.PI_ARTIFACT_PROJECT_ROOT = join(fixture.outer, "history");
+	process.env.PI_SUBAGENT_CACHE_DIR = join(fixture.outer, "history");
 
 	writeAgent(
 		join(agentDir, "agents"),

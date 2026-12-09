@@ -82,7 +82,7 @@ void describe("verified fan-out reattach", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const { runDir } = await buildSupervisedRun(
 			repo,
@@ -111,7 +111,7 @@ void describe("verified fan-out reattach", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const { runDir } = await buildSupervisedRun(
 			repo,
@@ -143,7 +143,7 @@ void describe("verified fan-out reattach", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const { runDir } = await buildSupervisedRun(
 			repo,
@@ -173,10 +173,10 @@ void describe("verified fan-out reattach", () => {
 	void it("counts every candidate of an adopted live run, also above a lowered limit, and frees them at its end", async () => {
 		const repo = createTestDir();
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 		initializeSpawnWidthForSession({ PI_SUBAGENT_MAX_SPAWN_WIDTH: "16" });
 		const runId = "vf-test-12345678";
-		const runDir = join(verifiedRunsBaseDir(repo), "vf-runs", runId);
+		const runDir = join(verifiedRunsBaseDir(repo), "verified-runs", runId);
 		mkdirSync(runDir, { recursive: true });
 		const manifest = adoptionManifest(runId, repo);
 		const now = new Date().toISOString();
@@ -216,7 +216,7 @@ void describe("verified fan-out reattach", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const { runDir } = await buildSupervisedRun(
 			repo,
@@ -243,7 +243,7 @@ void describe("verified fan-out reattach", () => {
 		const repo = createTestDir();
 		mkdirSync(join(repo, ".git"), { recursive: true });
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const runDir = writeStoredVerifiedRun(
 			verifiedRunsBaseDir(repo),
@@ -283,7 +283,7 @@ void describe("verified fan-out reattach", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 		const otherParent = join(createTestDir(), "other");
 		mkdirSync(otherParent, { recursive: true });
 		const otherRepo = join(otherParent, "repo");
@@ -327,7 +327,7 @@ void describe("verified fan-out reattach", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const { runDir } = await buildSupervisedRun(
 			repo,
@@ -360,7 +360,7 @@ void describe("verified fan-out reattach", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const { runDir } = await buildSupervisedRun(
 			repo,
@@ -389,7 +389,7 @@ void describe("verified fan-out reattach", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const { runDir } = await buildSupervisedRun(
 			repo,
@@ -441,7 +441,7 @@ void describe("verified fan-out reattach", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const { runDir, runId } = await buildSupervisedRun(
 			repo,
@@ -502,7 +502,7 @@ void describe("verified fan-out reattach", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const { runDir, runId } = await buildSupervisedRun(
 			repo,
@@ -552,7 +552,7 @@ void describe("verified fan-out reattach", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const { runDir } = await buildSupervisedRun(
 			repo,
@@ -586,7 +586,7 @@ void describe("verified fan-out reattach", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const { runDir } = await buildSupervisedRun(
 			repo,
@@ -629,7 +629,7 @@ void describe("verified fan-out reattach", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const { runDir } = await buildSupervisedRun(
 			repo,
@@ -660,7 +660,7 @@ void describe("verified fan-out reattach", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const { runDir, runId } = await buildSupervisedRun(
 			repo,
@@ -694,7 +694,7 @@ void describe("verified fan-out reattach", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const { runDir, runId } = await buildSupervisedRun(
 			repo,
@@ -731,7 +731,7 @@ void describe("verified fan-out reattach", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const { runDir } = await buildSupervisedRun(
 			repo,
@@ -773,7 +773,7 @@ void describe("verified fan-out reattach", () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const { runDir } = await buildSupervisedRun(
 			repo,
@@ -817,10 +817,10 @@ void describe("verified fan-out reattach", () => {
 		const repo = createTestDir();
 		mkdirSync(join(repo, ".git"), { recursive: true });
 		const artifactRoot = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const writeLegacyRun = (runId: string, era: 2 | 3, usage: JsonObject) => {
-			const runDir = join(verifiedRunsBaseDir(repo), "vf-runs", runId);
+			const runDir = join(verifiedRunsBaseDir(repo), "verified-runs", runId);
 			mkdirSync(runDir, { recursive: true });
 			writeFileSync(
 				join(runDir, "manifest.json"),
@@ -853,9 +853,14 @@ void describe("verified fan-out reattach", () => {
 		assert.ok(countedReport, "the version-2 run renders with its stored counts");
 		assert.doesNotMatch(callsReport.content, /undefined/, "absent token counts must not render as undefined");
 		assert.match(countedReport.content, /Final report for VF-GOOD/);
-		assert.equal(existsSync(join(artifactRoot, basename(repo), "vf-runs", "vf-legacy-v2", "delivery.receipt")), true);
 		assert.equal(
-			existsSync(join(artifactRoot, basename(repo), "vf-runs", "vf-legacy-calls", "delivery.receipt")),
+			existsSync(join(artifactRoot, "projects", basename(repo), "verified-runs", "vf-legacy-v2", "delivery.receipt")),
+			true,
+		);
+		assert.equal(
+			existsSync(
+				join(artifactRoot, "projects", basename(repo), "verified-runs", "vf-legacy-calls", "delivery.receipt"),
+			),
 			true,
 		);
 		rmSync(repo, { recursive: true, force: true });

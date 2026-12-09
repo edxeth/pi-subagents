@@ -656,7 +656,7 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 		fixtureRoot = parent;
 		const artifactRoot = createTestDir();
 		extraRoots.push(artifactRoot);
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		const { runDir } = await buildSupervisedRun(
 			repo,

@@ -1,13 +1,13 @@
 import { buildSkillLaunchPlan } from "../../src/launch/skills.ts";
 
 export {
-	getArtifactProjectName,
-	getArtifactStorageRoot,
-	getProjectArtifactsDir,
-	getSessionArtifactDir,
-	resolveArtifactProjectRoot,
-	resolveSessionArtifactPath,
-} from "../../src/artifact-storage.ts";
+	getProjectName,
+	getCacheRoot,
+	getProjectCacheDir,
+	getSessionCacheDir,
+	resolveProjectRoot,
+	resolveSessionCachePath,
+} from "../../src/cache-paths.ts";
 
 export { shouldAutoExitOnAgentEnd, shouldMarkUserTookOver } from "../../src/auto-exit.ts";
 

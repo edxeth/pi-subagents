@@ -369,7 +369,7 @@ void describe("background children in herdr-core terminals", () => {
 			parentSession,
 			`${JSON.stringify({ type: "session", version: 3, id: "p", timestamp: "", cwd: dir })}\n`,
 		);
-		process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
+		process.env.PI_SUBAGENT_CACHE_DIR = join(dir, "artifacts");
 		const savedCommand = process.env.PI_SUBAGENT_PI_COMMAND;
 		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(dir, "fake-pi", "#!/bin/sh\necho 'plain child ran'\n");
 
@@ -430,7 +430,7 @@ void describe("background children in herdr-core terminals", () => {
 			parentSession,
 			`${JSON.stringify({ type: "session", version: 3, id: "p", timestamp: "", cwd: dir })}\n`,
 		);
-		process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
+		process.env.PI_SUBAGENT_CACHE_DIR = join(dir, "artifacts");
 		const savedCommand = process.env.PI_SUBAGENT_PI_COMMAND;
 		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
 			dir,

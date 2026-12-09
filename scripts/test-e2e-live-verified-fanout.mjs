@@ -92,11 +92,11 @@ const repo = join(tmpRoot, "repo");
 
 const captureDir = join(tmpRoot, "captures");
 
-const artifactsRoot = join(tmpRoot, "artifacts");
+const cacheRoot = join(tmpRoot, "cache");
 
 const sessionsDir = join(tmpRoot, "sessions");
 
-for (const dir of [join(configDir, "agents"), repo, captureDir, artifactsRoot, sessionsDir]) {
+for (const dir of [join(configDir, "agents"), repo, captureDir, cacheRoot, sessionsDir]) {
 	mkdirSync(dir, { recursive: true });
 }
 
@@ -133,7 +133,7 @@ for (const name of [
 	"PI_SUBAGENT_AUTO_EXIT",
 	"PI_SUBAGENT_VF_MOCK_VERIFIER",
 	"PI_DENY_TOOLS",
-	"PI_ARTIFACT_PROJECT_ROOT",
+	"PI_SUBAGENT_CACHE_DIR",
 	"PI_PACKAGE_DIR",
 	"PI_SUBAGENT_PI_COMMAND",
 ]) {
@@ -144,7 +144,7 @@ if (mockVerifier) process.env.PI_SUBAGENT_VF_MOCK_VERIFIER = JSON.stringify({ go
 
 process.env.PI_CODING_AGENT_DIR = configDir;
 
-process.env.PI_ARTIFACT_PROJECT_ROOT = artifactsRoot;
+process.env.PI_SUBAGENT_CACHE_DIR = cacheRoot;
 
 const BUGGY_STATS = `export function median(values) {
 	const sorted = [...values].sort((a, b) => a - b);

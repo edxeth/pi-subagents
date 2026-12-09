@@ -11,7 +11,7 @@ import {
 	writeSync,
 } from "node:fs";
 import { join } from "node:path";
-import { getAgentConfigDir } from "../../agents/definitions.ts";
+import { getCacheRoot } from "../../cache-paths.ts";
 import { fileURLToPath } from "node:url";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
@@ -53,15 +53,7 @@ function overriddenVerifierVenvRoot() {
 }
 
 function defaultVerifierVenvRoot() {
-	return join(getAgentConfigDir(), "cache", "pi-subagents", "llm-verifier");
-}
-
-function removeLegacyVerifierVenvRoot() {
-	const legacy = join(getAgentConfigDir(), "llm-verifier-venv");
-
-	if (!existsSync(join(legacy, "marker.json")) || existsSync(join(legacy, "install.lock"))) return;
-
-	rmSync(legacy, { recursive: true, force: true });
+	return join(getCacheRoot(), "llm-verifier");
 }
 
 function venvPython(venvDir: string) {
@@ -213,10 +205,7 @@ export function ensureVerifierRuntime(options: { timeoutMs?: number } = {}) {
 
 	if (override !== null) return ensureVerifierRuntimeAt(override, options.timeoutMs);
 
-	const runtime = ensureVerifierRuntimeAt(defaultVerifierVenvRoot(), options.timeoutMs);
-	removeLegacyVerifierVenvRoot();
-
-	return runtime;
+	return ensureVerifierRuntimeAt(defaultVerifierVenvRoot(), options.timeoutMs);
 }
 
 function ensureVerifierRuntimeAt(root: string, timeoutMs: number | undefined) {

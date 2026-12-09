@@ -2,7 +2,7 @@ import { spawn, type SpawnOptions } from "node:child_process";
 import { once } from "node:events";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { getArtifactStorageRoot } from "../artifact-storage.ts";
+import { getCacheRoot } from "../cache-paths.ts";
 import { buildAppendSystemPromptEnv } from "../launch/append-system.ts";
 import { startHostedBackgroundChild } from "../launch/background-host.ts";
 import { endChildInput } from "../launch/child-input.ts";
@@ -161,7 +161,7 @@ function applyWrapUpIdentityEnv(env: Record<string, string>, running: RunningSub
 	// WARNING: blank, never inherited: a wrap-up run calls no tool, so it gets no exec_command, as a spawning child's wrap-up.
 	env[PI_SUBAGENT_EXEC_COMMAND] = "";
 	env.PI_PACKAGE_DIR = "";
-	env.PI_ARTIFACT_PROJECT_ROOT = getArtifactStorageRoot();
+	env.PI_SUBAGENT_CACHE_DIR = getCacheRoot();
 	env.PI_SUBAGENT_PARENT_INBOX = running.parentInbox ?? "";
 	env[PI_SUBAGENT_TREE_DIR] = running.treeDirectory ?? "";
 	Object.assign(env, launchJobLogEnv());

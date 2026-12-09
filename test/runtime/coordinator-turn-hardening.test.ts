@@ -140,8 +140,10 @@ const SUPERVISOR_EXIT_BOUND_MS = 20_000;
 async function settleVerifiedSupervisors(artifactRoot: string) {
 	const runDirs: string[] = [];
 
-	for (const project of readdirSync(artifactRoot)) {
-		const runsDir = join(artifactRoot, project, "vf-runs");
+	const projectsDir = join(artifactRoot, "projects");
+
+	for (const project of existsSync(projectsDir) ? readdirSync(projectsDir) : []) {
+		const runsDir = join(projectsDir, project, "verified-runs");
 
 		if (existsSync(runsDir)) runDirs.push(...readdirSync(runsDir).map((run) => join(runsDir, run)));
 	}
@@ -411,14 +413,14 @@ void describe("coordinator-turn launch hardening", () => {
 			mockVerifier: process.env.PI_SUBAGENT_VF_MOCK_VERIFIER,
 			markerMap: process.env.TEST_MARKER_MAP,
 			captureDir: process.env.TEST_CAPTURE_DIR,
-			artifactRoot: process.env.PI_ARTIFACT_PROJECT_ROOT,
+			artifactRoot: process.env.PI_SUBAGENT_CACHE_DIR,
 		};
 
 		process.env.PI_SUBAGENT_PI_COMMAND = fakePi;
 		process.env.PI_SUBAGENT_VF_MOCK_VERIFIER = JSON.stringify({ goodMarker: "VF-GOOD", midMarker: "VF-MID" });
 		process.env.TEST_MARKER_MAP = JSON.stringify({ "1": "VF-GOOD", "2": "VF-MID" });
 		process.env.TEST_CAPTURE_DIR = captureDir;
-		process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
 		try {
 			const records: LaunchRecord[] = [];
@@ -474,8 +476,8 @@ void describe("coordinator-turn launch hardening", () => {
 			if (saved.captureDir === undefined) delete process.env.TEST_CAPTURE_DIR;
 			else process.env.TEST_CAPTURE_DIR = saved.captureDir;
 
-			if (saved.artifactRoot === undefined) delete process.env.PI_ARTIFACT_PROJECT_ROOT;
-			else process.env.PI_ARTIFACT_PROJECT_ROOT = saved.artifactRoot;
+			if (saved.artifactRoot === undefined) delete process.env.PI_SUBAGENT_CACHE_DIR;
+			else process.env.PI_SUBAGENT_CACHE_DIR = saved.artifactRoot;
 			await settleVerifiedSupervisors(artifactRoot);
 			rmSync(artifactRoot, { recursive: true, force: true });
 			rmSync(parent, { recursive: true, force: true });

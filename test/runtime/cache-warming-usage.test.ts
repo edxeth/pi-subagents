@@ -7,7 +7,7 @@ import * as fc from "fast-check";
 import { stripVTControlCharacters } from "node:util";
 import { type ExtensionAPI, InteractiveMode, SessionManager, Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, Spacer } from "@earendil-works/pi-tui";
-import { resolveSessionArtifactPath } from "../../src/artifact-storage.ts";
+import { resolveSessionCachePath } from "../../src/cache-paths.ts";
 import { loadNativeCacheSupport } from "../../src/runtime/cache-warming-runtime.ts";
 import { createCacheWarmUsageRecorder, registerCacheWarmUsageRenderer } from "../../src/runtime/cache-warming-usage.ts";
 import type { DelegatedWarmUsage } from "../../src/runtime/delegated-cache-warmer.ts";
@@ -318,11 +318,11 @@ void test("on Pi before 1.8.0, without appendUsage, every warm stays a custom en
 
 void test("a late response stays with its original session and is visible on resume", (t) => {
 	const dir = mkdtempSync(join(tmpdir(), "pi-cache-usage-"));
-	const previous = process.env.PI_ARTIFACT_PROJECT_ROOT;
-	process.env.PI_ARTIFACT_PROJECT_ROOT = dir;
+	const previous = process.env.PI_SUBAGENT_CACHE_DIR;
+	process.env.PI_SUBAGENT_CACHE_DIR = dir;
 	t.after(() => {
-		if (previous === undefined) delete process.env.PI_ARTIFACT_PROJECT_ROOT;
-		else process.env.PI_ARTIFACT_PROJECT_ROOT = previous;
+		if (previous === undefined) delete process.env.PI_SUBAGENT_CACHE_DIR;
+		else process.env.PI_SUBAGENT_CACHE_DIR = previous;
 		rmSync(dir, { recursive: true, force: true });
 	});
 	const notices: string[] = [];
@@ -341,7 +341,7 @@ void test("a late response stays with its original session and is visible on res
 	recorder.close();
 	recorder.record({ ...usage, cancelled: true });
 
-	const path = resolveSessionArtifactPath(dir, sessionId, "late-cache-warming-usage.jsonl");
+	const path = resolveSessionCachePath(dir, sessionId, "late-cache-warming-usage.jsonl");
 
 	assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), {
 		...usage,

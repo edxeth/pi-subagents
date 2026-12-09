@@ -29,14 +29,14 @@ import {
 let savedRoot: string | undefined;
 
 function observer() {
-	savedRoot = process.env.PI_ARTIFACT_PROJECT_ROOT;
+	savedRoot = process.env.PI_SUBAGENT_CACHE_DIR;
 	const storage = createTestDir();
-	process.env.PI_ARTIFACT_PROJECT_ROOT = storage;
+	process.env.PI_SUBAGENT_CACHE_DIR = storage;
 	const project = join(createTestDir(), "app");
 	mkdirSync(join(project, ".git"), { recursive: true });
 	const sessionManager = SessionManager.inMemory();
 	const ctx = toolContext({ hasUI: false, cwd: project, sessionManager });
-	const exportsDir = join(storage, "app", "transcript-exports", sessionManager.getSessionId());
+	const exportsDir = join(storage, "projects", "app", "transcript-exports", sessionManager.getSessionId());
 
 	return { ctx, exportsDir };
 }
@@ -106,8 +106,8 @@ void describe("subagent_status transcript level", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
 
-		if (savedRoot === undefined) delete process.env.PI_ARTIFACT_PROJECT_ROOT;
-		else process.env.PI_ARTIFACT_PROJECT_ROOT = savedRoot;
+		if (savedRoot === undefined) delete process.env.PI_SUBAGENT_CACHE_DIR;
+		else process.env.PI_SUBAGENT_CACHE_DIR = savedRoot;
 	});
 
 	void it("exports a running child's transcript and returns its path and the reading guide's path", async () => {

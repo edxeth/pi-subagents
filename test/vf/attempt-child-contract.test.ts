@@ -3,7 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { basename, dirname, join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { loadAgentDefaults } from "../../src/agents/definitions.ts";
-import { getArtifactProjectName } from "../../src/artifact-storage.ts";
+import { getProjectName } from "../../src/cache-paths.ts";
 import type { SubagentLaunchContext } from "../../src/launch/prep.ts";
 import { resolveSubagentCwd } from "../../src/launch/runtime-paths.ts";
 import { resetSpawnWidthForTest } from "../../src/runtime/spawn-width.ts";
@@ -130,7 +130,7 @@ void describe("verified fan-out attempts get the worktree child contract", () =>
 		assert.ok(agentDefs, "the vf-worker agent loads");
 		process.env.PI_SUBAGENT_PI_COMMAND = fakePi;
 		process.env.PI_SUBAGENT_VF_MOCK_VERIFIER = JSON.stringify({ goodMarker: "VF-GOOD", midMarker: "VF-MID" });
-		process.env.PI_ARTIFACT_PROJECT_ROOT = createTestDir();
+		process.env.PI_SUBAGENT_CACHE_DIR = createTestDir();
 		process.env.TEST_CAPTURE_DIR = captureDir;
 		process.env.TEST_DELAY_BEFORE_MS = ATTEMPT_WAIT_MS;
 
@@ -175,7 +175,7 @@ void describe("verified fan-out attempts get the worktree child contract", () =>
 			assert.ok(note.includes(first.internalBranch), note);
 
 			assert.equal(
-				getArtifactProjectName(first.worktree),
+				getProjectName(first.worktree),
 				basename(repoRoot),
 				"the attempt's artifacts are filed under the repository's name, not its worktree folder's",
 			);

@@ -424,7 +424,7 @@ void describe("live script model contract", () => {
 					PI_SUBAGENT_NAME: "outer",
 					PI_SUBAGENT_AUTO_EXIT: "1",
 					PI_SUBAGENT_EXTENSIONS: "npm:outer-ext",
-					PI_ARTIFACT_PROJECT_ROOT: "/outer/artifacts",
+					PI_SUBAGENT_CACHE_DIR: "/outer/artifacts",
 					PI_PACKAGE_DIR: "/outer/pkg",
 					PI_SUBAGENT_SPAWNABLE: "outer-agent",
 					PI_SUBAGENT_SPAWN_BUDGET: "7",
@@ -476,7 +476,7 @@ void describe("live script model contract", () => {
 			}
 
 			assert.equal(delivered.PI_CODING_AGENT_DIR, ctx.configDir);
-			assert.equal(delivered.PI_ARTIFACT_PROJECT_ROOT, join(scratch, "artifacts"));
+			assert.equal(delivered.PI_SUBAGENT_CACHE_DIR, join(scratch, "cache"));
 			assert.equal(delivered.PI_SUBAGENT_HERDR_PLACEMENT, "tab");
 			assert.equal(delivered.PI_SUBAGENT_DISABLE_AMBIENT_AWARENESS, "0");
 

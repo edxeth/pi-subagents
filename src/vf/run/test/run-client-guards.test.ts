@@ -169,7 +169,7 @@ void describe("verified-run client guards (manifest-only)", () => {
 		const baseDir = createTestDir();
 		assert.deepEqual(listVerifiedRuns(baseDir), []);
 
-		const root = join(baseDir, "vf-runs");
+		const root = join(baseDir, "verified-runs");
 		mkdirSync(join(root, "run-a"), { recursive: true });
 		writeFileSync(join(root, "loose-file"), "not a run\n");
 		assert.deepEqual(listVerifiedRuns(baseDir), [join(root, "run-a")]);

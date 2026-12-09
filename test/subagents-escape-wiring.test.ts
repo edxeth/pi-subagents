@@ -15,7 +15,7 @@ function startHost(dir: string) {
 	mkdirSync(agentsDir, { recursive: true });
 	writeFileSync(join(agentsDir, "worker.md"), "---\nname: worker\ndescription: Works\n---\n\nBody.");
 	process.env.PI_CODING_AGENT_DIR = join(dir, "agent-root");
-	process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifacts");
+	process.env.PI_SUBAGENT_CACHE_DIR = join(dir, "artifacts");
 	const sessionManager = SessionManager.inMemory(dir, { id: ADOPTION_SESSION_ID });
 	const run = new AbortController();
 
@@ -42,7 +42,7 @@ void describe("Escape keeps child results in the real extension", () => {
 	afterEach(() => {
 		resetSubagentStateForTest();
 		delete process.env.PI_CODING_AGENT_DIR;
-		delete process.env.PI_ARTIFACT_PROJECT_ROOT;
+		delete process.env.PI_SUBAGENT_CACHE_DIR;
 	});
 
 	void it("records a child report that Escape cleared from the running parent's queue once the run settles", async () => {

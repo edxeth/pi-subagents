@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createLetterId, inboxPathForSession, takeMoveReceipt, writeLetter } from "../../src/session/inbox.ts";
 import { createTestDir } from "./fixture-kit.ts";
+import { envWithoutSubagentIdentity } from "./env.ts";
 
 const repoRoot = resolve(import.meta.dirname, "..", "..");
 
@@ -71,9 +72,7 @@ export function startBackgroundMoveChild() {
 	const command = "touch started; while [ ! -f release ]; do sleep 0.05; done; echo finished";
 
 	writeFileSync(fixture, fixtureSource(requests, command));
-	const env: NodeJS.ProcessEnv = { ...process.env };
-
-	for (const key of Object.keys(env)) if (key.startsWith("PI_SUBAGENT_")) delete env[key];
+	const env = envWithoutSubagentIdentity();
 
 	Object.assign(env, {
 		PI_CODING_AGENT_DIR: agentDir,

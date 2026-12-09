@@ -62,7 +62,7 @@ async function createAttempt(parent: Parent, index: number, childId = CHILD_ID) 
 			agent: AGENT,
 			parentRoot: checkout.topLevel,
 			relativeCwd: "",
-			owner: { kind: "vf-run", runId: RUN_ID, runDir: join(parent.outer, "vf-runs", RUN_ID) },
+			owner: { kind: "vf-run", runId: RUN_ID, runDir: join(parent.outer, "verified-runs", RUN_ID) },
 		},
 		protectedRoots: await listProtectedRoots(checkout.topLevel),
 	});
@@ -143,7 +143,11 @@ void describe("VF attempt worktrees (real git)", () => {
 
 		const record = await readRecord(created.recordsFolder);
 
-		assert.deepEqual(record.owner, { kind: "vf-run", runId: RUN_ID, runDir: join(parent.outer, "vf-runs", RUN_ID) });
+		assert.deepEqual(record.owner, {
+			kind: "vf-run",
+			runId: RUN_ID,
+			runDir: join(parent.outer, "verified-runs", RUN_ID),
+		});
 		assert.equal(record.branch, created.branch);
 		assert.equal(record.childId, CHILD_ID);
 	});
@@ -257,7 +261,7 @@ async function planTwoAttempts(parent: Parent, runId: string) {
 		snapshot: snapshot.launchSnapshot,
 		attempts: plans,
 		agent: AGENT,
-		owner: { runId, runDir: join(parent.outer, "vf-runs", runId) },
+		owner: { runId, runDir: join(parent.outer, "verified-runs", runId) },
 		sessionId: "parent-session",
 	};
 

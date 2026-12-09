@@ -39,7 +39,7 @@ function childDir(withCatalog: boolean) {
 	}
 
 	process.env.PI_CODING_AGENT_DIR = configDir;
-	process.env.PI_ARTIFACT_PROJECT_ROOT = join(dir, "artifact-root");
+	process.env.PI_SUBAGENT_CACHE_DIR = join(dir, "artifact-root");
 	process.env.PI_JOB_LOG_TEMP_ROOT = join(dir, "job-logs");
 	mkdirSync(process.env.PI_JOB_LOG_TEMP_ROOT, { mode: 0o700 });
 

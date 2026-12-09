@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname } from "node:path";
 import { describe, it } from "node:test";
 import { parseArgs } from "@earendil-works/pi-coding-agent";
-import { getArtifactProjectName } from "../../src/artifact-storage.ts";
+import { getProjectName } from "../../src/cache-paths.ts";
 import { launchBackgroundSubagentWithRuntime } from "../../src/launch/background.ts";
 import { launchInteractiveSubagent } from "../../src/launch/interactive.ts";
 import { coordinateSubagentLaunch } from "../../src/launch/launch-coordinator.ts";
@@ -398,7 +398,7 @@ void describe("launching into a child worktree", () => {
 		assert.ok(!existsSync(join(fixture.outer, "elsewhere")));
 
 		becomeChild(helper.envVars);
-		assert.equal(getArtifactProjectName(helper.forcedCwd), "repo", "artifacts two levels deep use the top-level name");
+		assert.equal(getProjectName(helper.forcedCwd), "repo", "artifacts two levels deep use the top-level name");
 		await helper.worktree.claim.release();
 		await lead.worktree.claim.release();
 	});

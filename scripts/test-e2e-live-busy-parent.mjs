@@ -174,7 +174,7 @@ function runOnce(index) {
 
 		try {
 			stdout = runPi(ctx, parentPrompt(marker, fixture), {
-				PI_ARTIFACT_PROJECT_ROOT: join(ctx.tmpRoot, "artifacts"),
+				PI_SUBAGENT_CACHE_DIR: join(ctx.tmpRoot, "cache"),
 				SLOW_CHECK_SECONDS: String(seconds),
 				SLOW_CHECK_FAIL: fail ? "1" : "0",
 				SLOW_CHECK_RECORD: fixtureRecord,

@@ -9,16 +9,16 @@ for (const key of Object.keys(process.env)) {
 	if (INHERITED_ENV_PREFIXES.some((prefix) => key.startsWith(prefix))) delete process.env[key];
 }
 
-const artifactRoot = mkdtempSync(join(tmpdir(), "pi-subagents-test-artifacts-"));
+const cacheRoot = mkdtempSync(join(tmpdir(), "pi-subagents-test-cache-"));
 
-process.env.PI_ARTIFACT_PROJECT_ROOT = artifactRoot;
+process.env.PI_SUBAGENT_CACHE_DIR = cacheRoot;
 
 const jobLogRoot = mkdtempSync(join(tmpdir(), "pi-subagents-test-job-logs-"));
 
 process.env.PI_JOB_LOG_TEMP_ROOT = jobLogRoot;
 
 process.on("exit", () => {
-	rmSync(artifactRoot, { recursive: true, force: true });
+	rmSync(cacheRoot, { recursive: true, force: true });
 	rmSync(jobLogRoot, { recursive: true, force: true });
 });
 
@@ -42,7 +42,7 @@ const TRACKED_ENV_KEYS = [
 	"FAKE_HC_TERMINALS",
 	"HC_TERMINAL_ID",
 	"PATH",
-	"PI_ARTIFACT_PROJECT_ROOT",
+	"PI_SUBAGENT_CACHE_DIR",
 	"PI_JOB_LOG_TEMP_ROOT",
 	"PI_CODING_AGENT_DIR",
 	"PI_ORCHESTRATOR_MODE",
@@ -110,6 +110,13 @@ const ISOLATED_SUBAGENT_ENV_KEYS = [
 	"PI_SUBAGENT_REPOSITORY_ROOT",
 ] as const;
 
+// WARNING: a process a test starts keeps PI_SUBAGENT_CACHE_DIR, or it files its cache under the developer's ~/.pi/agent.
+export function envWithoutSubagentIdentity(env: NodeJS.ProcessEnv = process.env) {
+	return Object.fromEntries(
+		Object.entries(env).filter(([key]) => !key.startsWith("PI_SUBAGENT_") || key === "PI_SUBAGENT_CACHE_DIR"),
+	);
+}
+
 export function clearIsolatedSubagentEnv() {
 	for (const key of ISOLATED_SUBAGENT_ENV_KEYS) delete process.env[key];
 }
@@ -125,7 +132,7 @@ function restoreTrackedEnv() {
 
 beforeEach(() => {
 	clearIsolatedSubagentEnv();
-	process.env.PI_ARTIFACT_PROJECT_ROOT ??= artifactRoot;
+	process.env.PI_SUBAGENT_CACHE_DIR ??= cacheRoot;
 	process.env.PI_JOB_LOG_TEMP_ROOT ??= jobLogRoot;
 });
 

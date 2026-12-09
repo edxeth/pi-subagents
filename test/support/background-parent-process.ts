@@ -9,6 +9,7 @@ import {
 	readJsonString,
 } from "../../src/session/session-json.ts";
 import { createTestDir } from "./fixture-kit.ts";
+import { envWithoutSubagentIdentity } from "./env.ts";
 
 const repoRoot = resolve(import.meta.dirname, "..", "..");
 
@@ -335,14 +336,12 @@ export function startBackgroundParent(options: ParentRunOptions) {
 	writeFileSync(settleMarker, settleMarkerSource(settleLog));
 	writeScoutAgent(join(agentDir, "agents"), childProvider, options.childTimeoutSeconds, options.childClosePolicy);
 
-	const env: NodeJS.ProcessEnv = { ...process.env };
-
-	for (const key of Object.keys(env)) if (key.startsWith("PI_SUBAGENT_")) delete env[key];
+	const env = envWithoutSubagentIdentity();
 
 	Object.assign(env, {
 		PI_CODING_AGENT_DIR: agentDir,
 		PI_OFFLINE: "1",
-		PI_ARTIFACT_PROJECT_ROOT: join(dir, "artifacts"),
+		PI_SUBAGENT_CACHE_DIR: join(dir, "artifacts"),
 	});
 
 	if (!options.durableTurn) env.PI_SUBAGENT_DISABLE_DURABLE_TURN = "1";

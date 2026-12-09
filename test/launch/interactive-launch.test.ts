@@ -107,7 +107,7 @@ void describe("interactive launch parity", () => {
 
 		try {
 			const cwd = createTestDir();
-			process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
+			process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifacts");
 			mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
 			writeFileSync(
 				join(cwd, ".pi", "agents", "sentinel-child.md"),
@@ -179,7 +179,7 @@ void describe("interactive launch parity", () => {
 	void it("launches interactive children with resolved cwd, session, approval, and surface facts", async () => {
 		const { logFile } = useFakeHerdrCore();
 		const cwd = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
+		process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifacts");
 		const childCwd = join(cwd, "child-workspace");
 		mkdirSync(childCwd, { recursive: true });
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
@@ -262,7 +262,7 @@ void describe("interactive launch parity", () => {
 	void it("AC2/AC6: launches an interactive child with the implied built-ins before flags: --tools", async () => {
 		const { logFile } = useFakeHerdrCore();
 		const cwd = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
+		process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifacts");
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
 		writeFileSync(
 			join(cwd, ".pi", "agents", "mcp-probe.md"),
@@ -325,7 +325,7 @@ void describe("interactive launch parity", () => {
 		const { logFile } = useFakeHerdrCore();
 		process.env.PI_SUBAGENT_HERDR_PLACEMENT = "auto";
 		const cwd = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
+		process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifacts");
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
 		writeFileSync(
 			join(cwd, ".pi", "agents", "tab-child.md"),
@@ -370,7 +370,7 @@ void describe("interactive launch parity", () => {
 	void it("places a grouped child in a shared tab owned by the launching parent session", async () => {
 		const { logFile } = useFakeHerdrCore();
 		const cwd = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
+		process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifacts");
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
 		writeFileSync(
 			join(cwd, ".pi", "agents", "grouped-child.md"),
@@ -408,7 +408,7 @@ void describe("interactive launch parity", () => {
 	void it("launches a blocking auto-exit interactive child with its lifecycle facts", async () => {
 		const { logFile } = useFakeHerdrCore();
 		const cwd = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
+		process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifacts");
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
 		writeFileSync(
 			join(cwd, ".pi", "agents", "blocking-child.md"),
@@ -473,7 +473,7 @@ void describe("interactive launch parity", () => {
 	void it("gives a forked interactive child its agent body with the task", async () => {
 		const { logFile } = useFakeHerdrCore();
 		const cwd = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
+		process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifacts");
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
 		writeFileSync(
 			join(cwd, ".pi", "agents", "forked-interactive.md"),
@@ -522,7 +522,7 @@ void describe("interactive launch parity", () => {
 	void it("gives a forked interactive child the roster of the siblings its rules allow", async () => {
 		const { logFile } = useFakeHerdrCore();
 		const cwd = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
+		process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifacts");
 		bindTopLevelTree(extensionContext({ cwd, sessionManager: SessionManager.create(cwd, cwd) }), {});
 		runningSubagents.set("a1", {
 			id: "a1",
@@ -592,7 +592,7 @@ void describe("interactive launch parity", () => {
 	void it("launches interactive children with resolved capability, model, and lifecycle facts", async () => {
 		const { logFile } = useFakeHerdrCore();
 		const cwd = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
+		process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifacts");
 		const agentConfigDir = join(cwd, "agent-config");
 		process.env.PI_CODING_AGENT_DIR = agentConfigDir;
 		mkdirSync(join(agentConfigDir, "agents"), { recursive: true });
@@ -746,7 +746,7 @@ void describe("interactive launch parity", () => {
 		clearLaunchEnv();
 		const logFile = useOnlyFakeHerdrCore(createTestDir());
 		const cwd = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
+		process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifacts");
 		process.env.PI_CODING_AGENT_DIR = join(cwd, "agent-config");
 		mkdirSync(join(cwd, "agent-config", "agents"), { recursive: true });
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
@@ -795,7 +795,7 @@ void describe("interactive launch parity", () => {
 		const logFile = useOnlyFakeHerdrCore(createTestDir());
 		process.env.FAKE_HC_SEND_EXIT = "9";
 		const cwd = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
+		process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifacts");
 		process.env.PI_CODING_AGENT_DIR = join(cwd, "agent-config");
 		mkdirSync(join(cwd, "agent-config", "agents"), { recursive: true });
 		const parentSession = writeParentSession(cwd);
@@ -827,7 +827,7 @@ void describe("interactive launch parity", () => {
 		const { dir, logFile: herdrCoreLogFile } = useFakeHerdrCore();
 		delete process.env.HC_TERMINAL_ID;
 		const cwd = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = join(cwd, "artifacts");
+		process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifacts");
 		const childCwd = join(cwd, "background-workspace");
 		mkdirSync(childCwd, { recursive: true });
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });

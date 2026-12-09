@@ -8,7 +8,7 @@ import {
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
-import { getTranscriptExportsRoot } from "../../src/artifact-storage.ts";
+import { getTranscriptExportsRoot } from "../../src/cache-paths.ts";
 import { cleanupNoSessionSessionFile } from "../../src/launch/prep.ts";
 import {
 	pruneTranscriptExports,
@@ -27,7 +27,7 @@ const HOUR = 3_600_000;
 
 function useArtifactRoot() {
 	const storage = createTestDir();
-	process.env.PI_ARTIFACT_PROJECT_ROOT = storage;
+	process.env.PI_SUBAGENT_CACHE_DIR = storage;
 	const project = join(storage, "app");
 	mkdirSync(join(project, ".git"), { recursive: true });
 
@@ -88,7 +88,7 @@ void describe("transcript export files", () => {
 	void it("files each export under the artifact storage root, per observing session, named after the child", () => {
 		const { storage, project, exportsRoot } = useArtifactRoot();
 
-		assert.equal(exportsRoot, join(storage, "app", "transcript-exports"));
+		assert.equal(exportsRoot, join(storage, "projects", "app", "transcript-exports"));
 		const path = transcriptExportPath(project, "observer-1", { id: "a1b2", name: "auth scout/1" }, NOW);
 
 		assert.equal(join(path, ".."), join(exportsRoot, "observer-1"));

@@ -185,7 +185,7 @@ void describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 	void it("delivers forcedCwd, launchEnv, frontmatter env, and source-resolved task expansion to the real child process", async () => {
 		const source = createTestDir();
 		const worktree = createTestDir();
-		process.env.PI_ARTIFACT_PROJECT_ROOT = join(source, "artifacts");
+		process.env.PI_SUBAGENT_CACHE_DIR = join(source, "artifacts");
 		mkdirSync(join(source, ".pi", "agents"), { recursive: true });
 		writeFileSync(
 			join(source, ".pi", "agents", "cand.md"),
