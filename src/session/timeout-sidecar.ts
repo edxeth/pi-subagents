@@ -8,6 +8,7 @@ import {
 	readPositiveJsonNumber,
 } from "./session-json.ts";
 import type { SubagentTimeoutBudget, SubagentTimeoutKind } from "../types.ts";
+import { sessionSidecarPath } from "./session-sidecars.ts";
 
 export interface SubagentTimeoutVerdict {
 	kind: SubagentTimeoutKind;
@@ -22,7 +23,7 @@ function readTimeoutKind(value: JsonValue | undefined) {
 }
 
 function getSubagentTimeoutSidecarPath(sessionFile: string) {
-	return `${sessionFile}.timeout`;
+	return sessionSidecarPath(sessionFile, "timeout");
 }
 
 export function writeSubagentTimeoutSidecar(sessionFile: string, verdict: SubagentTimeoutVerdict) {

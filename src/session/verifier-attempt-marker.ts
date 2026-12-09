@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
+import { sessionSidecarPath } from "./session-sidecars.ts";
 
 export function getVerifierAttemptSidecarPath(sessionFile: string) {
-	return `${sessionFile}.vf-attempt`;
+	return sessionSidecarPath(sessionFile, "vf-attempt");
 }
 
 export function isVerifierAttemptSession(sessionFile: string) {

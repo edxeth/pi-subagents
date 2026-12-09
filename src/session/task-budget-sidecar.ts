@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { isJsonObject, type JsonValue, parseJson, readJsonNumber, readJsonString } from "./session-json.ts";
+import { sessionSidecarPath } from "./session-sidecars.ts";
 
 const TASK_BUDGET_VERSION = 1;
 
@@ -13,7 +14,7 @@ export interface TaskBudget {
 type TaskBudgetRead = { kind: "missing" } | { kind: "unreadable"; reason: string } | { kind: "ok"; budget: TaskBudget };
 
 export function getTaskBudgetSidecarPath(sessionFile: string) {
-	return `${sessionFile}.task-budget`;
+	return sessionSidecarPath(sessionFile, "task-budget");
 }
 
 export function writeTaskBudgetSidecar(sessionFile: string, budget: TaskBudget) {

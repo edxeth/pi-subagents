@@ -1,0 +1,55 @@
+import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { scheduleOrphanSidecarSweep, sweepsOrphanSidecars } from "../orphan-sidecar-sweep.ts";
+import { assert, createTestDir, describe, it, waitUntil } from "../../../test/support/index.ts";
+import { extensionContext } from "../../../test/support/extension-context.ts";
+
+const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
+
+function sessionIn(folder: string, name = "s.jsonl") {
+	const sessionFile = join(folder, name);
+	writeFileSync(
+		sessionFile,
+		`${JSON.stringify({ type: "session", version: 3, id: "s-1", timestamp: new Date().toISOString(), cwd: "/work" })}\n`,
+	);
+
+	return SessionManager.open(sessionFile, folder, "/work");
+}
+
+function oldOrphan(folder: string, name = "gone.jsonl.state") {
+	const path = join(folder, name);
+	writeFileSync(path, "{}\n");
+	const when = new Date(Date.now() - TWO_DAYS_MS);
+	utimesSync(path, when, when);
+
+	return path;
+}
+
+void describe("orphan side file sweep at session start", () => {
+	void it("cleans Pi's sessions folder in the background of a long-lived top-level session only", async () => {
+		const agentDir = join(createTestDir(), "agent");
+		process.env.PI_CODING_AGENT_DIR = agentDir;
+		const own = join(agentDir, "sessions", "--work--");
+		const other = join(agentDir, "sessions", "--other--");
+		mkdirSync(own, { recursive: true });
+		mkdirSync(other, { recursive: true });
+		const topLevelOrphan = oldOrphan(other);
+		const notices: string[] = [];
+
+		scheduleOrphanSidecarSweep(extensionContext({ sessionManager: sessionIn(own) }), (message) =>
+			notices.push(message),
+		);
+		assert.equal(existsSync(topLevelOrphan), true, "nothing runs on the startup path");
+		await waitUntil(() => !existsSync(topLevelOrphan), "the top-level sweep", 5000);
+		assert.deepEqual(notices, []);
+	});
+
+	void it("never sweeps in a subagent or in a one-shot run, which would wait for the scan before it exits", () => {
+		assert.equal(sweepsOrphanSidecars("tui", {}), true);
+		assert.equal(sweepsOrphanSidecars("rpc", {}), true);
+		assert.equal(sweepsOrphanSidecars("print", {}), false);
+		assert.equal(sweepsOrphanSidecars("json", {}), false);
+		assert.equal(sweepsOrphanSidecars("tui", { PI_SUBAGENT_SESSION: "/tmp/child.jsonl" }), false);
+	});
+});

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
+import { sessionSidecarPath } from "./session-sidecars.ts";
 
 export interface WorktreeSidecar {
 	lastCaptureCommit: string | null;
@@ -13,7 +14,7 @@ const SIDECAR_SCHEMA = Type.Object({
 });
 
 export function getWorktreeSidecarPath(sessionFile: string) {
-	return `${sessionFile}.worktree`;
+	return sessionSidecarPath(sessionFile, "worktree");
 }
 
 export function readWorktreeSidecar(sessionFile: string) {

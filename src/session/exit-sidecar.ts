@@ -1,8 +1,9 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isJsonObject, type JsonObject, parseJson } from "./session-json.ts";
+import { sessionSidecarPath } from "./session-sidecars.ts";
 
 export function getSubagentExitSidecarPath(sessionFile: string) {
-	return `${sessionFile}.exit`;
+	return sessionSidecarPath(sessionFile, "exit");
 }
 
 export function hasSubagentExitSidecar(sessionFile: string) {

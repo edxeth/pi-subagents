@@ -1,7 +1,8 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { sessionSidecarPath } from "./session-sidecars.ts";
 
 function getSubagentProgressSidecarPath(sessionFile: string) {
-	return `${sessionFile}.progress`;
+	return sessionSidecarPath(sessionFile, "progress");
 }
 
 export function writeSubagentProgressSidecar(sessionFile: string, stamp: string) {

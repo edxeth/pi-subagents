@@ -11,6 +11,7 @@ import {
 	readJsonString,
 	readJsonStringArray,
 } from "./session-json.ts";
+import { sessionSidecarPath } from "./session-sidecars.ts";
 
 // WARNING: the form of foreground-bash-calls.ts's invocation nonce; any other marker reads as not movable.
 const MOVABLE_INVOCATION = /^[0-9a-f]{32}$/;
@@ -149,7 +150,7 @@ export type ChildStateRead =
 	| { kind: "ok"; raw: string; state: ChildStateSnapshot };
 
 export function getChildStateSidecarPath(sessionFile: string) {
-	return `${sessionFile}.state`;
+	return sessionSidecarPath(sessionFile, "state");
 }
 
 export function writeChildStateSidecar(sessionFile: string, snapshot: ChildStateSnapshot) {

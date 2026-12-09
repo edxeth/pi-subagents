@@ -1,10 +1,11 @@
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { settledByInterrupt } from "../runtime/run-interrupt.ts";
+import { sessionSidecarPath } from "./session-sidecars.ts";
 
 // WARNING: keep the `.durable-wait` name: a caller that loaded an earlier pi-subagents looks for it.
 function runOpenMarkerPath(sessionFile: string) {
-	return `${sessionFile}.durable-wait`;
+	return sessionSidecarPath(sessionFile, "durable-wait");
 }
 
 export function hasRunOpenMarker(sessionFile: string) {

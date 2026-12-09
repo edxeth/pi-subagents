@@ -10,6 +10,7 @@ import {
 	readJsonNumber,
 	readJsonString,
 } from "./session-json.ts";
+import { sessionSidecarPath } from "./session-sidecars.ts";
 
 export interface ModelUsage {
 	provider: string;
@@ -119,11 +120,9 @@ function hasUsage({ usage }: ModelUsage) {
 
 export const PI_SUBAGENT_RUN_USAGE_FILE = "PI_SUBAGENT_RUN_USAGE_FILE";
 
-const REPORT_SUFFIX = ".run-usage";
-
 // WARNING: one file per launched process (ADR 0010): a report of an earlier or overlapping process never matches this one.
 export function newRunUsageFile(sessionFile: string) {
-	return `${sessionFile}${REPORT_SUFFIX}-${randomUUID()}`;
+	return `${sessionSidecarPath(sessionFile, "run-usage")}-${randomUUID()}`;
 }
 
 export function runUsageFilesOf(launchEnv: Readonly<Record<string, string>>) {
@@ -134,7 +133,7 @@ export function runUsageFilesOf(launchEnv: Readonly<Record<string, string>>) {
 
 // WARNING: a report that a process wrote after its parent stopped watching it is never collected; the next launch of the session removes it.
 export function removeRunUsageFiles(sessionFile: string) {
-	const prefix = `${basename(sessionFile)}${REPORT_SUFFIX}`;
+	const prefix = basename(sessionSidecarPath(sessionFile, "run-usage"));
 	let names: string[];
 
 	try {

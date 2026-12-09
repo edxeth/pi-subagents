@@ -1,5 +1,6 @@
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { isJsonObject, type JsonValue, parseJson, readJsonString, readPositiveJsonNumber } from "./session-json.ts";
+import { sessionSidecarPath } from "./session-sidecars.ts";
 
 export interface DeclaredAnswerWait {
 	questionId: string;
@@ -8,7 +9,7 @@ export interface DeclaredAnswerWait {
 }
 
 function getAnswerWaitSidecarPath(sessionFile: string) {
-	return `${sessionFile}.wait`;
+	return sessionSidecarPath(sessionFile, "wait");
 }
 
 export interface EndedAnswerWait extends DeclaredAnswerWait {
@@ -16,7 +17,7 @@ export interface EndedAnswerWait extends DeclaredAnswerWait {
 }
 
 function getEndedAnswerWaitSidecarPath(sessionFile: string) {
-	return `${sessionFile}.wait-end`;
+	return sessionSidecarPath(sessionFile, "wait-end");
 }
 
 function writeWholeFile(path: string, text: string) {

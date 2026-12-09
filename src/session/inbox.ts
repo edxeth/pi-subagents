@@ -9,6 +9,8 @@ import {
 	readJsonNumber,
 	readJsonString,
 } from "./session-json.ts";
+import { sessionSidecarPath } from "./session-sidecars.ts";
+import { ACCEPTED_SUFFIX, LETTER_FILE_NAME } from "./inbox-names.ts";
 
 const INBOX_FOLDER_MODE = 0o700;
 
@@ -21,8 +23,6 @@ const RECEIPTS_FOLDER = "receipts";
 const LETTER_FORMAT_VERSION = 1;
 
 const LETTER_ID = /^m-[0-9a-f]{8}$/;
-
-const LETTER_FILE_NAME = /^(\d{15})-\d{12}-(m-[0-9a-f]{8})\.json$/;
 
 const SENT_AT_DIGITS = 15;
 
@@ -79,7 +79,7 @@ export interface Receipt {
 const INBOX_SUFFIX = ".inbox";
 
 export function inboxPathForSession(sessionFile: string) {
-	return `${sessionFile}${INBOX_SUFFIX}`;
+	return sessionSidecarPath(sessionFile, "inbox");
 }
 
 export function sessionPathForInbox(inbox: string) {
@@ -318,7 +318,7 @@ export function deleteClaimedLetter(path: string) {
 
 // WARNING: this name must never match LETTER_FILE_NAME, or a listing takes the marker for a letter.
 function acceptedMarkerPath(claimedPath: string) {
-	return `${claimedPath}.accepted`;
+	return `${claimedPath}${ACCEPTED_SUFFIX}`;
 }
 
 export function markClaimAccepted(claimed: ClaimedLetter) {

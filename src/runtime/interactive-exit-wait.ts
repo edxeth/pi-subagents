@@ -8,6 +8,7 @@ import {
 	readDoneSentinel,
 	readSubagentExitSignal,
 } from "../mux/poll.ts";
+import { getSubagentExitSidecarPath } from "../session/exit-sidecar.ts";
 
 export const LAUNCHER_LINK_GRACE_MS = 5000;
 
@@ -261,7 +262,7 @@ export function waitForInteractiveExit(surface: string, signal: AbortSignal, opt
 		options.detach?.addEventListener("abort", onDetach, { once: true });
 
 		try {
-			watchFolderFor(`${sessionFile}.exit`);
+			watchFolderFor(getSubagentExitSidecarPath(sessionFile));
 
 			if (doneSentinelFile && launcher?.state().kind === "waiting") {
 				sentinelWatcher = watchFolderFor(doneSentinelFile);

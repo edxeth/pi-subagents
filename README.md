@@ -1864,6 +1864,27 @@ no verified run. After that, the only loss is resuming an old session: its
 earlier children can no longer be messaged, and an unfinished verified run
 cannot be picked up again.
 
+Next to each session file, pi-subagents keeps side files named
+`<session file>.<kind>`: the message inbox `.inbox/`, the state `.state`,
+`.exit`, `.progress`, `.wait` and `.wait-end` that a running child reports, and
+`.ext`, `.worktree`, `.timeout`, `.task-budget`, `.vf-attempt`, `.durable-wait`
+and `.run-usage-<id>`. A resume reads some of them, so they stay as long as their
+session file. When an interactive (`tui` or `rpc`) top-level session that is
+stored in `<agent dir>/sessions` starts, pi-subagents removes, in the
+background, the side files in that folder whose session file is gone, all of a
+session's side files together and only when none of them, and no file in its
+inbox, changed for a day (Pi writes a session file only after its first
+message, so a younger one can belong to a session that is starting). It keeps
+them all while a `.durable-wait` marker names a running process. It removes
+only names and types it writes itself: a file for each kind, and an inbox whose
+`claimed/` and `receipts/` folders hold only the files the inbox writers
+create; it removes those files one by one and a folder only when it is empty,
+so a file written meanwhile stays. It never removes a link, the open session's
+file, a file whose first line is a session header, or a folder holding a name
+that is not valid UTF-8. A session stored
+elsewhere (`--session`, `--session-dir`), a `pi -p` or `--mode json` run and a
+subagent never clean.
+
 ## Environment variables
 
 User-facing knobs:

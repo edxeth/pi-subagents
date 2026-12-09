@@ -10,6 +10,7 @@ import type { HerdrPlacementPolicy } from "../mux/herdr-placement-policy.ts";
 import type { ParentClosePolicy, SessionEntryLike, SubagentParamsInput } from "../types.ts";
 import { isJsonObject, type JsonValue, parseJson, readJsonString } from "./session-json.ts";
 import { isSwarmLeadMessageType } from "../swarm/swarm-message-types.ts";
+import { sessionSidecarPath } from "./session-sidecars.ts";
 
 export type SubagentSessionMode = "standalone" | "lineage-only" | "fork";
 
@@ -382,7 +383,10 @@ export function writeChildContextBoundaryEntry(
 export function writeSubagentExtensionEntry(path: string, extensions: string[] | undefined) {
 	if (extensions === undefined) return;
 	mkdirSync(dirname(path), { recursive: true });
-	writeFileSync(`${path}.ext`, `${JSON.stringify({ extensions, timestamp: new Date().toISOString() })}\n`);
+	writeFileSync(
+		sessionSidecarPath(path, "ext"),
+		`${JSON.stringify({ extensions, timestamp: new Date().toISOString() })}\n`,
+	);
 }
 
 export function writeSubagentModelStateEntries(
@@ -492,7 +496,7 @@ export function getSubagentActivityStartIndex(entries: ReadonlyArray<JsonValue |
 
 export function readSubagentExtensionEntry(path: string) {
 	try {
-		const extPath = `${path}.ext`;
+		const extPath = sessionSidecarPath(path, "ext");
 
 		if (!existsSync(extPath)) return undefined;
 		const content = readFileSync(extPath, "utf8");
