@@ -329,6 +329,40 @@ void describe("the parent's inbox in a child's environment (ADR 0006, Parent inb
 	});
 });
 
+function noSessionLaunchEnv(noSession: boolean) {
+	return getBaseSubagentEnvVars(
+		{
+			agentDefs: { noSession },
+			denySet: new Set<string>(),
+			runtimePaths: { localAgentConfigDir: null },
+			sessionFile: "/s/parent.jsonl",
+			skillLaunchPlan: { visibilitySpec: getSkillVisibilitySpec(undefined) },
+		},
+		{ agent: "tester", name: "child", title: "Child task", task: "Task" },
+		() => "standalone",
+	);
+}
+
+void describe("a no-session child's ownership of its session file in its environment", () => {
+	void it("tells a no-session child at launch and wrap-up that it owns its session file, and blanks the inherited value for every other child", async () => {
+		const saved = process.env.PI_SUBAGENT_NO_SESSION;
+		process.env.PI_SUBAGENT_NO_SESSION = "1";
+
+		try {
+			assert.equal(noSessionLaunchEnv(true).PI_SUBAGENT_NO_SESSION, "1");
+			assert.equal(noSessionLaunchEnv(false).PI_SUBAGENT_NO_SESSION, "");
+			assert.equal(resumeEnv("/s/resumer.jsonl").PI_SUBAGENT_NO_SESSION, "");
+
+			const keys = ["PI_SUBAGENT_NO_SESSION"];
+			assert.deepEqual(await wrapUpParentMessagingEnv({ noSession: true }, keys), { PI_SUBAGENT_NO_SESSION: "1" });
+			assert.deepEqual(await wrapUpParentMessagingEnv({ noSession: false }, keys), { PI_SUBAGENT_NO_SESSION: "" });
+		} finally {
+			if (saved === undefined) delete process.env.PI_SUBAGENT_NO_SESSION;
+			else process.env.PI_SUBAGENT_NO_SESSION = saved;
+		}
+	});
+});
+
 void describe("the top-level session's job log folder in a child's environment", () => {
 	afterEach(() => {
 		forgetSessionJobLogFolder();

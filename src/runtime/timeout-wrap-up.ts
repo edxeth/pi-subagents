@@ -34,6 +34,7 @@ import { PI_SUBAGENT_EXEC_COMMAND, SPAWNING_TOOL_NAMES } from "../tools/tool-nam
 import type { RunningSubagent } from "../types.ts";
 import { untilChildSpawns } from "./child-start-wait.ts";
 import { messageRuleEnv, parentIdentityEnv } from "./message-rules.ts";
+import { noSessionEnv } from "../session/ephemeral-session.ts";
 import { launchJobLogEnv } from "./job-log-folders.ts";
 import { PI_SUBAGENT_TREE_DIR } from "./tree-membership.ts";
 import { PI_SUBAGENT_RUN_USAGE_FILE } from "../session/run-usage.ts";
@@ -167,7 +168,7 @@ function applyWrapUpIdentityEnv(env: Record<string, string>, running: RunningSub
 	env.PI_SUBAGENT_PARENT_INBOX = running.parentInbox ?? "";
 	env[PI_SUBAGENT_TREE_DIR] = running.treeDirectory ?? "";
 	Object.assign(env, launchJobLogEnv());
-	Object.assign(env, parentIdentityEnv());
+	Object.assign(env, parentIdentityEnv(), noSessionEnv(running.noSession));
 }
 
 function buildWrapUpEnv(invocationMetadata: StoredSubagentLaunchMetadata, running: RunningSubagent) {

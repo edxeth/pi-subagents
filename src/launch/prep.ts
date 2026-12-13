@@ -1,4 +1,3 @@
-import { existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,8 +37,7 @@ import { openParentInbox } from "../runtime/parent-inbox.ts";
 import { openTreeDirectory } from "../runtime/tree-identity.ts";
 import { launchJobLogEnv } from "../runtime/job-log-folders.ts";
 import { PI_SUBAGENT_TREE_DIR } from "../runtime/tree-membership.ts";
-import { inboxPathForSession, removeInbox } from "../session/inbox.ts";
-import { removeRunUsageFiles } from "../session/run-usage.ts";
+import { noSessionEnv, removeEphemeralSession } from "../session/ephemeral-session.ts";
 import { launchMessageRules, messageRuleEnv, parentIdentityEnv } from "../runtime/message-rules.ts";
 import { PI_SUBAGENT_REPLY_DEADLINE } from "../runtime/reply-deadline.ts";
 import { resolveSubagentNoSession, shouldPersistNoSessionForTimeoutWrapUp } from "./policy.ts";
@@ -327,15 +325,7 @@ async function getPersistedSkillLaunchArgs(metadata: StoredSubagentLaunchMetadat
 }
 
 export function cleanupNoSessionSessionFile(running: Pick<RunningSubagent, "noSession" | "sessionFile">) {
-	if (!running.noSession) return;
-
-	// WARNING: never throw here: callers run in the watcher's finally, where a throw replaces the child's result.
-	try {
-		removeInbox(inboxPathForSession(running.sessionFile));
-
-		if (existsSync(running.sessionFile)) rmSync(running.sessionFile, { force: true });
-		removeRunUsageFiles(running.sessionFile);
-	} catch {}
+	if (running.noSession) removeEphemeralSession(running.sessionFile);
 }
 
 export function getPreparedRoleBlock(prepared: PreparedSubagentLaunch) {
@@ -457,6 +447,7 @@ export function getBaseSubagentEnvVars(
 	Object.assign(envVars, launchJobLogEnv());
 	Object.assign(envVars, messageRuleEnv(launchMessageRules(prepared.agentDefs)), parentIdentityEnv());
 	envVars.PI_SUBAGENT_CACHE_DIR = getCacheRoot();
+	Object.assign(envVars, noSessionEnv(resolveSubagentNoSession(prepared.agentDefs)));
 
 	return envVars;
 }

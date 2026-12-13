@@ -9,6 +9,8 @@ type TimeoutRestartOutcome =
 export interface TimeoutRestartRuntime {
 	restart(running: RunningSubagent, signal: AbortSignal): Promise<void>;
 	stopStarted(running: RunningSubagent): Promise<void>;
+	// WARNING: after this aborts, the parent no longer owns the deadline: nothing stops or aborts the restart for it.
+	handedOff?: AbortSignal;
 }
 
 export async function startTimeoutWrapUpWithinDeadline(
@@ -25,6 +27,13 @@ export async function startTimeoutWrapUpWithinDeadline(
 
 	if (parentSignal.aborted) restartAbort.abort(parentSignal.reason);
 
+	const handOff = () => {
+		if (deadlineTimer) clearTimeout(deadlineTimer);
+		deadlineTimer = undefined;
+	};
+
+	runtime.handedOff?.addEventListener("abort", handOff, { once: true });
+
 	if (hardDeadlineAt !== undefined) {
 		const delay = hardDeadlineAt - Date.now();
 
@@ -33,6 +42,7 @@ export async function startTimeoutWrapUpWithinDeadline(
 			restartAbort.abort(new Error("The original sub-agent hard deadline was reached during wrap-up restart."));
 		} else {
 			deadlineTimer = setTimeout(() => {
+				if (runtime.handedOff?.aborted) return;
 				deadlineReached = true;
 				restartAbort.abort(new Error("The original sub-agent hard deadline was reached during wrap-up restart."));
 			}, delay);
@@ -47,6 +57,8 @@ export async function startTimeoutWrapUpWithinDeadline(
 	};
 
 	const resolveInterruptedOutcome = async () => {
+		if (runtime.handedOff?.aborted) return null;
+
 		if (parentSignal.aborted) {
 			await stopStarted();
 
@@ -86,5 +98,6 @@ export async function startTimeoutWrapUpWithinDeadline(
 	} finally {
 		if (deadlineTimer) clearTimeout(deadlineTimer);
 		parentSignal.removeEventListener("abort", abortFromParent);
+		runtime.handedOff?.removeEventListener("abort", handOff);
 	}
 }

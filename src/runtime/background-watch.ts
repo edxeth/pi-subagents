@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { getTerminalAssistantSummary, shouldReapStableTerminalSummary } from "../agents/titles.ts";
 import { consumeSubagentExitSignal } from "../mux.ts";
+import { removeEphemeralSessionWhenChildEnds } from "../session/ephemeral-session.ts";
 import { hasRunOpenMarker } from "../session/run-open-marker.ts";
 import { hasSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import { getEntries, getEntryCount, readSessionEntryLike } from "../session/session.ts";
@@ -51,7 +52,25 @@ const HOSTED_EXIT_REPORT_GRACE_MS = 5000;
 const UNCONFIRMED_GROUP_STOP_MESSAGE =
 	"the interrupted child's process group could not be confirmed stopped, so no replacement was started.";
 
-type BackgroundGenerationOutcome = { kind: "restart" } | { kind: "result"; result: SubagentResult };
+type BackgroundGenerationOutcome =
+	| { kind: "restart" }
+	| { kind: "detached" }
+	| { kind: "result"; result: SubagentResult };
+
+function buildBackgroundDetachedResult(running: RunningSubagent) {
+	const result: SubagentResult = {
+		name: running.name,
+		task: running.task,
+		summary: "The parent session ended while this subagent kept running (parent-close-policy: continue).",
+		summarySource: "runtime",
+		sessionFile: running.noSession ? undefined : running.sessionFile,
+		exitCode: 0,
+		elapsed: Math.floor((Date.now() - running.startTime) / 1000),
+		outputTokens: 0,
+	};
+
+	return result;
+}
 
 function terminateChildProcessGroup(running: RunningSubagent, signal: NodeJS.Signals) {
 	const child = running.childProcess;
@@ -141,38 +160,89 @@ async function watchBackgroundSubagentUntilFinal(
 	options: BackgroundWatchOptions,
 ) {
 	let generationEntryCount = running.launchEntryCount ?? 0;
+	const detach = new AbortController();
+	let handedOffRestart: Promise<BackgroundWrapUpOutcome> | undefined;
+	// WARNING: one detach for the whole watch: a parent exit during a wrap-up restart must not let the next generation arm.
+	running.detachWatch = () => detach.abort();
 
 	try {
 		while (true) {
 			// oxlint-disable-next-line eslint/no-await-in-loop -- Each generation must finish before the next restart decision.
-			const outcome = await watchBackgroundGeneration(running, runtime, signal, options, generationEntryCount);
+			const outcome = await watchBackgroundGeneration(
+				running,
+				runtime,
+				signal,
+				options,
+				generationEntryCount,
+				detach.signal,
+			);
 
 			if (outcome.kind === "result") return outcome.result;
+
+			if (outcome.kind === "detached") return buildBackgroundDetachedResult(running);
 
 			if (signal.aborted) return buildBackgroundCancellationResult(running);
 
 			generationEntryCount = existsSync(running.sessionFile) ? getEntryCount(running.sessionFile) : 0;
 
 			// oxlint-disable-next-line eslint/no-await-in-loop -- The wrap-up restart must settle before the next generation is watched.
-			const wrapUp = await continueBackgroundWrapUpGeneration(running, runtime, signal, options);
+			const restarting = continueBackgroundWrapUpGeneration(running, runtime, signal, options, detach.signal);
+			// oxlint-disable-next-line eslint/no-await-in-loop -- The wrap-up restart must settle before the next generation is watched.
+			const wrapUp = await Promise.race([restarting, untilAborted(detach.signal)]);
+
+			if (!wrapUp) {
+				handedOffRestart = restarting;
+
+				return buildBackgroundDetachedResult(running);
+			}
 
 			if (wrapUp.kind === "result") return wrapUp.result;
 
 			running.timeoutWrapUpMode = true;
 		}
 	} finally {
+		running.detachWatch = undefined;
 		collectChildRunUsage(running);
-		runtime.cleanupNoSessionSessionFile(running);
+
+		if (!detach.signal.aborted) runtime.cleanupNoSessionSessionFile(running);
+		else if (running.noSession) leaveEphemeralSessionToChild(running, runtime, handedOffRestart);
 	}
 }
 
 type BackgroundWrapUpOutcome = { kind: "continue" } | { kind: "result"; result: SubagentResult };
+
+function untilAborted(signal: AbortSignal) {
+	return new Promise<undefined>((resolve) => {
+		if (signal.aborted) resolve(undefined);
+		else signal.addEventListener("abort", () => resolve(undefined), { once: true });
+	});
+}
+
+// WARNING: a detached child still runs and writes its session file; this process removes it only if it outlives the child.
+function leaveEphemeralSessionToChild(
+	running: RunningSubagent,
+	runtime: BackgroundWatchRuntime,
+	restart: Promise<BackgroundWrapUpOutcome> | undefined,
+) {
+	if (!restart) {
+		removeEphemeralSessionWhenChildEnds(running.sessionFile, running.childProcess);
+
+		return;
+	}
+
+	void restart.then((outcome) => {
+		if (outcome.kind !== "continue") return runtime.cleanupNoSessionSessionFile(running);
+
+		return removeEphemeralSessionWhenChildEnds(running.sessionFile, running.childProcess);
+	});
+}
 
 async function continueBackgroundWrapUpGeneration(
 	running: RunningSubagent,
 	runtime: BackgroundWatchRuntime,
 	signal: AbortSignal,
 	options: BackgroundWatchOptions,
+	detached: AbortSignal,
 ) {
 	try {
 		if (!runtime.restartForTimeoutWrapUp) {
@@ -191,6 +261,7 @@ async function continueBackgroundWrapUpGeneration(
 					options.timeoutKillEscalationMs ?? TIMEOUT_KILL_ESCALATION_MS,
 					createProcessGroupInspector(options),
 				),
+			handedOff: detached,
 		});
 
 		if (restart.kind === "cancelled")
@@ -218,6 +289,7 @@ function watchBackgroundGeneration(
 	signal: AbortSignal,
 	options: BackgroundWatchOptions,
 	generationEntryCount: number,
+	detached: AbortSignal,
 ) {
 	const child = running.childProcess;
 
@@ -263,6 +335,7 @@ function watchBackgroundGeneration(
 			}
 
 			signal.removeEventListener("abort", onAbort);
+			detached.removeEventListener("abort", onDetach);
 			child.removeListener("exit", onExit);
 			child.removeListener("error", onError);
 		};
@@ -271,9 +344,13 @@ function watchBackgroundGeneration(
 			if (settled) return;
 			settled = true;
 			cleanup();
-			discardDeclaredWait(running);
+
+			if (outcome.kind !== "detached") discardDeclaredWait(running);
 			resolve(outcome);
 		};
+
+		// WARNING: the referenced poll keeps a `pi -p` parent alive; at its exit a `continue` child is let go, unpolled and unlimited.
+		const onDetach = () => finish({ kind: "detached" });
 
 		const killUnlessStopped = (kill: () => void) => {
 			if (!settled && processGroupPid && !groupInspector.knownStopped(processGroupPid)) kill();
@@ -514,6 +591,7 @@ function watchBackgroundGeneration(
 		};
 
 		signal.addEventListener("abort", onAbort, { once: true });
+		detached.addEventListener("abort", onDetach, { once: true });
 		child.once("exit", onExit);
 		child.on("error", onError);
 		armDeadlineTimer();

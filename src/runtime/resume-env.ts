@@ -14,6 +14,7 @@ import { launchJobLogEnv } from "./job-log-folders.ts";
 import { PI_SUBAGENT_TREE_DIR } from "./tree-membership.ts";
 import { newRunUsageFile, PI_SUBAGENT_RUN_USAGE_FILE } from "../session/run-usage.ts";
 import { messageRuleEnv, parentIdentityEnv } from "./message-rules.ts";
+import { noSessionEnv } from "../session/ephemeral-session.ts";
 import { PI_SUBAGENT_REPLY_DEADLINE } from "./reply-deadline.ts";
 import type { SubagentTimeoutVerdict } from "../session/timeout-sidecar.ts";
 import { PI_SUBAGENT_CONTEXT_WARN_STEP, PI_SUBAGENT_CONTEXT_WARN_THRESHOLD } from "../tools/context-reminders.ts";
@@ -92,7 +93,7 @@ export function buildResumeEnvVars(input: ResumeEnvInput) {
 	envVars[PI_SUBAGENT_REPLY_DEADLINE] = input.launchMetadata?.replyDeadline
 		? String(input.launchMetadata.replyDeadline)
 		: "";
-	Object.assign(envVars, parentIdentityEnv());
+	Object.assign(envVars, parentIdentityEnv(), noSessionEnv(false));
 
 	Object.assign(
 		envVars,

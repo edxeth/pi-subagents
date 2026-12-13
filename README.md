@@ -815,7 +815,7 @@ PI_SUBAGENT_DISABLE_CHILD_CONTEXT_BOUNDARY=1
 
 ### `no-session: true`
 
-`no-session: true` gives the child a temporary session file and deletes it after completion. Its message inbox goes with it: the child removes the inbox when its process quits, and the parent removes whatever is left when it deletes the session file, so unread messages do not stay on disk. A message to such a child after it ended is refused: it cannot be resumed, so the refusal says to launch a new subagent with the message in its task.
+`no-session: true` gives the child a temporary session file and deletes it after completion. Its message inbox goes with it: the child removes the inbox when its process quits, and the parent removes whatever is left when it deletes the session file, so unread messages do not stay on disk. While the parent's process runs, the parent deletes these files when the child ends, also after it stopped watching a background child at its own session end (`parent-close-policy: continue`). A child whose parent's process has exited deletes them itself when its own process quits, in a pane or in the background. Two cases keep them: a child killed with SIGKILL, which runs no exit handler, and an interactive `continue` child that ends while its parent's process still runs after the parent left the session (for example with `/new`); delete those by hand. A message to such a child after it ended is refused: it cannot be resumed, so the refusal says to launch a new subagent with the message in its task.
 
 For `fork`, Pi seeds that temporary file with the parent session content. For `lineage-only`, Pi also gives the child inherited context because there is no persistent child file where it can store lineage metadata.
 
@@ -1779,6 +1779,8 @@ parent-close-policy: continue
 | `continue` | Leave the child running and stop delivering its result to the closed parent. The parent stops watching the child's pane (it neither reads its result nor closes the pane) and frees its launch slot, so a new session (`/new`, resume, fork) in the same Pi can launch at once |
 
 The default is `terminate`.
+
+A `continue` background child whose timeout wrap-up restart is still starting when the parent exits finishes starting and runs on unwatched, like any `continue` child: the exited parent no longer enforces its timeout, and its exit does not wait for that start. A worktree child is the exception: the parent waits for the start before it leaves the worktree records, so that no record write is cut off.
 
 A parent `/reload` is not an exit: children keep running, and the reloaded session receives their results. For worktree children at parent exit, see [Cleanup and the leftover sweep](#cleanup-and-the-leftover-sweep).
 
