@@ -111,6 +111,30 @@ async function runPrompt(ctx, state, prompt, doneText, { childrenClose = true } 
 	return observation;
 }
 
+function checkNestedLaunchAsync(nestResult) {
+	const nestSession = nestResult?.sessionFile;
+	const events = nestSession && existsSync(nestSession) ? parseJsonl(nestSession) : [];
+
+	const launches = events
+		.filter((event) => event.type === "message" && event.message?.role === "toolResult")
+		.filter((event) => event.message.toolName === "subagent")
+		.map((event) => event.message.details);
+
+	const launchedGrandchildren = launches.flatMap((details) => details?.children ?? [details]);
+
+	check(
+		"the interactive child, started with its task as a startup prompt, launched its children without waiting",
+		launchedGrandchildren.length === 2 &&
+			launchedGrandchildren.every((details) => details?.status === "started" && details?.async !== false),
+		launchedGrandchildren.map((details) => ({ name: details?.name, status: details?.status, async: details?.async })),
+	);
+	check(
+		"both grandchildren's results reached the interactive child later, as messages",
+		["grand-one", "grand-two"].every((name) => deliveredResult(events, name)?.status === "completed"),
+		{ nestSession },
+	);
+}
+
 function summarize(observation) {
 	return [...observation.terminals.entries()].map(([address, seen]) => ({
 		reported: observation.reportedStatuses.get(address) ?? [],
@@ -517,7 +541,7 @@ async function main() {
 		ctx,
 		"hc-nest",
 		{ mode: "interactive", "auto-exit": "true", spawning: "true" },
-		'Launch two subagents in one subagent call with children: name grand-one, agent hc-pane, title "Grand one", task "Reply GRAND-ONE-OK"; and name grand-two, agent hc-bg, title "Grand two", task "Reply GRAND-TWO-OK". Wait for both results, then reply with exactly both results and nothing else.',
+		'Launch two subagents in one subagent call with children: name grand-one, agent hc-pane, title "Grand one", task "Reply GRAND-ONE-OK"; and name grand-two, agent hc-bg, title "Grand two", task "Reply GRAND-TWO-OK". Once both results have arrived, reply with exactly both results and nothing else.',
 	);
 
 	try {
@@ -721,6 +745,7 @@ async function main() {
 				nestReply.includes("GRAND-ONE-OK") && nestReply.includes("GRAND-TWO-OK"),
 				nestReply.slice(0, 200),
 			);
+			checkNestedLaunchAsync(deliveredResult(findParentSession(ctx.sessionDir, marker).events, "nest-one"));
 
 			await checkParentQuitsFirst(ctx, state);
 		});

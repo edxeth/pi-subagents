@@ -1,3 +1,4 @@
+import { originalArgv } from "../support/pi-started-with-prompt.ts";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { writeSubagentLaunchMetadataEntry } from "../../src/session/session-files.ts";
@@ -10,6 +11,8 @@ import { ExtensionRecorder, type RecordedTool } from "../support/extension-recor
 import { getSubagentBatchStopMetadataForTest, resetSubagentStateForTest } from "../support/project.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { holdTestInterrupt } from "../support/pending-interrupt.ts";
+
+process.argv = originalArgv;
 
 isolateAmbientSpawnGrant();
 
@@ -134,7 +137,7 @@ void describe("subagent_resume from a headless parent", () => {
 		});
 	});
 
-	void it("keeps an async resume detached when the parent has a UI", async () => {
+	void it("keeps an async resume detached when the parent has a UI, also in a process started as pi @<task file>", async () => {
 		const dir = createTestDir();
 		const bin = writeExecutable(dir, "quiet-pi", "#!/usr/bin/env bash\nexit 0\n");
 		await withFakePi(bin, async () => {

@@ -97,7 +97,7 @@ import { registerSubagentMessageRenderers } from "./tools/message-renderers.ts";
 import { registerSubagentMessageToolRenderer } from "./tools/subagent-message-render.ts";
 import { registerParentMessaging } from "./tools/parent-messaging.ts";
 import { registerSubagentResumeTool } from "./tools/resume-tool.ts";
-import { isHeadlessLaunchSession, markInitialPromptLaunchComplete } from "./tools/startup-invocation.ts";
+import { isHeadlessLaunchSession } from "./tools/startup-invocation.ts";
 import { isBatchCallInput, readSubagentCallInput } from "./tools/subagent-call-input.ts";
 import { registerSubagentCoreTools } from "./tools/subagent-tools.ts";
 import { registerSubagentsView } from "./tools/subagents-view.ts";
@@ -364,7 +364,6 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 
 	pi.on("agent_end", () => {
 		resetSubagentBatchStopRequest();
-		markInitialPromptLaunchComplete();
 	});
 
 	let parentExit: Promise<void> | undefined;

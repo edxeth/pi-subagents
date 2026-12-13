@@ -30,7 +30,6 @@ import {
 	getResumeCwdForTest,
 	getSubagentChildProcessEnvForTest,
 	getSubagentToolLaunchArgsForTest,
-	isInitialPromptInvocationForTest,
 	isOneShotPromptInvocationForTest,
 	readSubagentLaunchMetadataForTest,
 	resetSubagentStateForTest,
@@ -39,7 +38,6 @@ import {
 	resolveSubagentNoContextFilesForTest,
 	resolveSubagentNoSessionForTest,
 	resolveSubagentReportContextUsageForTest,
-	shouldForceSynchronousLaunchForTest,
 	writeSubagentLaunchMetadataEntryForTest,
 	writeSubagentModelStateEntriesForTest,
 } from "../../../test/support/project.ts";
@@ -191,42 +189,20 @@ void describe("agent launch configuration", () => {
 		assert.equal(entries.at(-1)?.parentId, entries.at(-2)?.id);
 	});
 
-	void it("forces synchronous child launches for headless and startup-prompt parents, not for a print-mode parent with the durable turn", () => {
+	void it("forces synchronous child launches only for parents that cannot take a later report, not for a startup-prompt or print-mode parent", () => {
 		const printArgv = ["node", "pi", "-p", "task"];
 		const startupPromptArgv = ["node", "pi", "--model", "deepseek", "task"];
 		assert.equal(isOneShotPromptInvocationForTest(printArgv), true);
 		assert.equal(isOneShotPromptInvocationForTest(["node", "pi", "--print", "task"]), true);
 		assert.equal(isOneShotPromptInvocationForTest(["node", "pi", "--mode", "json", "task"]), true);
 		assert.equal(isOneShotPromptInvocationForTest(startupPromptArgv), false);
-		assert.equal(isInitialPromptInvocationForTest(startupPromptArgv), true);
-		assert.equal(isInitialPromptInvocationForTest(["node", "pi"]), false);
 		const tui = { hasUI: true, mode: "tui" };
 		const print = { hasUI: false, mode: "print" };
 		assert.equal(isHeadlessLaunchSession(print, printArgv), false);
 		assert.equal(isHeadlessLaunchSession(tui, startupPromptArgv), false);
 		assert.equal(isHeadlessLaunchSession({ hasUI: false, mode: "tui" }, startupPromptArgv), true);
-		assert.equal(shouldForceSynchronousLaunchForTest(print, printArgv), false);
-		assert.equal(shouldForceSynchronousLaunchForTest(tui, startupPromptArgv), true);
-		assert.equal(shouldForceSynchronousLaunchForTest({ hasUI: false, mode: "tui" }, ["node", "pi", "task"]), true);
 		process.env.PI_SUBAGENT_DISABLE_DURABLE_TURN = "1";
 		assert.equal(isHeadlessLaunchSession(print, printArgv), true);
-		assert.equal(shouldForceSynchronousLaunchForTest(print, printArgv), true);
-	});
-
-	void it("does not mistake Pi CLI option values for startup prompts", () => {
-		for (const [flag, value] of [
-			["--tui-mode", "fullscreen"],
-			["--session-id", "018f-test"],
-			["--models", "anthropic/*,openai/*"],
-			["--exclude-tools", "edit,write"],
-			["-xt", "edit,write"],
-			["--name", "Review session"],
-			["-n", "Review session"],
-			["--extension", "./extension.ts"],
-			["-t", "read,bash"],
-		]) {
-			assert.equal(isInitialPromptInvocationForTest(["node", "pi", flag, value]), false, flag);
-		}
 	});
 
 	void it("parses getFlagsLaunchArgs from a flags string", () => {

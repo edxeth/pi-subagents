@@ -21,7 +21,7 @@ import { launchVerifiedFanOut } from "../vf/run/launch.ts";
 import { applySynchronousLaunchPolicy, type SubagentToolsWarning } from "./policy.ts";
 import { durableTurnEnabled } from "../runtime/durable-turn.ts";
 import { interruptOnlySignal } from "../runtime/run-interrupt.ts";
-import { shouldForceSynchronousLaunch } from "./startup-invocation.ts";
+import { isHeadlessLaunchSession } from "./startup-invocation.ts";
 import { buildBatchChildDetails } from "./subagent-call-input.ts";
 import type { SubagentToolRuntime } from "./subagent-tools.ts";
 import { worktreeFallbackWarning } from "./worktree-fallback-warning.ts";
@@ -85,7 +85,7 @@ async function launchOneSubagent(
 	const usesBackgroundLaunch = shouldUseBackgroundLaunch(effectiveParams, agentDefs, ctx.hasUI);
 
 	const forceSynchronousLaunch =
-		shouldForceSynchronousLaunch(ctx) || (agentDefs?.llmAsVerifier === true && durableTurnEnabled(ctx.mode));
+		isHeadlessLaunchSession(ctx) || (agentDefs?.llmAsVerifier === true && durableTurnEnabled(ctx.mode));
 
 	const headlessAutoExit = applySynchronousLaunchPolicy(
 		effectiveParams,

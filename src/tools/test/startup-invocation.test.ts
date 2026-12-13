@@ -1,12 +1,5 @@
 import { assert, describe, it } from "../../../test/support/index.ts";
-import {
-	hasDurableTurnInvocation,
-	isHeadlessLaunchSession,
-	isInitialPromptInvocation,
-	isOneShotPromptInvocation,
-	markInitialPromptLaunchComplete,
-	shouldForceSynchronousLaunch,
-} from "../startup-invocation.ts";
+import { hasDurableTurnInvocation, isHeadlessLaunchSession, isOneShotPromptInvocation } from "../startup-invocation.ts";
 
 const BARE = ["node", "pi"];
 
@@ -32,52 +25,23 @@ void describe("one-shot startup detection", () => {
 		assert.equal(isOneShotPromptInvocation(BARE), false);
 	});
 
-	void it("finds the initial prompt behind value-taking options, flags, and --", () => {
-		assert.equal(isInitialPromptInvocation([...BARE, "fix the bug"]), true);
-		assert.equal(isInitialPromptInvocation([...BARE, "--model", "x/y", "-t", "read", "fix the bug"]), true);
-		assert.equal(isInitialPromptInvocation([...BARE, "--session-dir", "/s", "fix the bug"]), true);
-		assert.equal(isInitialPromptInvocation([...BARE, "--", "not a prompt"]), true);
-		assert.equal(isInitialPromptInvocation([...BARE, "--"]), false);
-		assert.equal(isInitialPromptInvocation([...BARE, "-p", "task"]), false);
-		assert.equal(isInitialPromptInvocation([...BARE, "--model", "x"]), false);
-		assert.equal(isInitialPromptInvocation([...BARE, "--unknown-flag"]), false);
-		assert.equal(isInitialPromptInvocation([...BARE, "@script-file"]), true);
-		assert.equal(isInitialPromptInvocation(BARE), false);
-	});
-
-	void it("does not treat the --use-theme value as a startup prompt", () => {
-		assert.equal(isInitialPromptInvocation([...BARE, "--use-theme", "theme-name"]), false);
-		assert.equal(isInitialPromptInvocation([...BARE, "--use-theme", "theme-name", "review the patch"]), true);
-	});
-
-	void it("skips a string extension flag value and finds the following prompt", () => {
-		assert.equal(isInitialPromptInvocation([...BARE, "--extension-string", "value"]), false);
-		assert.equal(isInitialPromptInvocation([...BARE, "--extension-string", "value", "review the patch"]), true);
-	});
-
 	void it("does not treat a switch-looking option value as a one-shot flag", () => {
 		const argv = [...BARE, "--model", "-p"];
 
 		assert.equal(isOneShotPromptInvocation(argv), false);
-		assert.equal(isInitialPromptInvocation(argv), false);
 	});
 
-	void it("classifies headless sessions and forced-synchronous launches", () => {
+	void it("classifies headless sessions, and a TUI session started with a prompt is not one", () => {
 		assert.equal(isHeadlessLaunchSession(NO_UI, BARE), true);
 		assert.equal(isHeadlessLaunchSession(RPC, [...BARE, "--mode", "rpc"]), true);
 		assert.equal(isHeadlessLaunchSession(TUI, BARE), false);
-
-		assert.equal(shouldForceSynchronousLaunch(NO_UI, BARE), true);
-		assert.equal(shouldForceSynchronousLaunch(RPC, [...BARE, "--mode", "rpc"]), true);
-		assert.equal(shouldForceSynchronousLaunch(TUI, [...BARE, "later task"]), true);
-		assert.equal(shouldForceSynchronousLaunch(TUI, BARE), false);
+		assert.equal(isHeadlessLaunchSession(TUI, [...BARE, "later task"]), false);
+		assert.equal(isHeadlessLaunchSession(TUI, [...BARE, "@task-file"]), false);
 	});
 
 	void it("does not force launches of a print or JSON mode session with the durable turn", () => {
 		assert.equal(isHeadlessLaunchSession(PRINT, [...BARE, "-p", "task"]), false);
 		assert.equal(isHeadlessLaunchSession(JSON_MODE, [...BARE, "--mode", "json", "task"]), false);
-		assert.equal(shouldForceSynchronousLaunch(PRINT, [...BARE, "-p", "task"]), false);
-		assert.equal(shouldForceSynchronousLaunch(JSON_MODE, [...BARE, "--mode", "json", "task"]), false);
 		assert.equal(hasDurableTurnInvocation([...BARE, "-p", "task"]), true);
 		assert.equal(hasDurableTurnInvocation([...BARE, "--mode", "json", "task"]), true);
 		assert.equal(hasDurableTurnInvocation([...BARE, "--mode", "rpc"]), false);
@@ -90,15 +54,6 @@ void describe("one-shot startup detection", () => {
 
 		assert.equal(isHeadlessLaunchSession(PRINT, [...BARE, "-p", "task"]), true);
 		assert.equal(isHeadlessLaunchSession(JSON_MODE, [...BARE, "--mode", "json", "task"]), true);
-		assert.equal(shouldForceSynchronousLaunch(PRINT, [...BARE, "-p", "task"]), true);
 		assert.equal(hasDurableTurnInvocation([...BARE, "-p", "task"]), false);
-	});
-
-	void it("keeps explicit-argv behavior after the startup marker is cleared", () => {
-		markInitialPromptLaunchComplete();
-
-		assert.equal(shouldForceSynchronousLaunch(TUI, [...BARE, "later task"]), true);
-		assert.equal(shouldForceSynchronousLaunch(TUI, BARE), false);
-		assert.equal(isHeadlessLaunchSession(TUI, BARE), false);
 	});
 });

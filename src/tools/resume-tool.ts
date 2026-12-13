@@ -20,7 +20,7 @@ import {
 	renderSubagentCompletionText,
 	toolResultRenderOptions,
 } from "./message-renderers.ts";
-import { type LaunchSession, shouldForceSynchronousLaunch } from "./startup-invocation.ts";
+import { isHeadlessLaunchSession, type LaunchSession } from "./startup-invocation.ts";
 import { SUBAGENT_RESUME_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE } from "./tool-names.ts";
 
 export interface ResumeToolRuntime extends ResumeServiceRuntime {
@@ -47,7 +47,7 @@ function assertResumeAllowed(sessionFile: string) {
 }
 
 function forceSynchronousResumeIfNeeded(running: RunningSubagent, session: LaunchSession) {
-	if (!shouldForceSynchronousLaunch(session)) return;
+	if (!isHeadlessLaunchSession(session)) return;
 	running.async = false;
 	running.blocking = true;
 	markSubagentBatchBlocking();

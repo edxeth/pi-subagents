@@ -8,7 +8,6 @@ import type { AgentDefaults } from "../../src/agents/definitions.ts";
 import { getLiveSlotCount } from "../../src/runtime/spawn-width.ts";
 import { isTerminalRunState, readVerifiedRunManifest } from "../../src/vf/run/types.ts";
 import { isPidAlive } from "../../src/runtime/pid-liveness.ts";
-import { markInitialPromptLaunchComplete } from "../../src/tools/startup-invocation.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/tools/subagent-tools.ts";
 import { applySynchronousLaunchPolicy, getBackgroundAutoExitWarning } from "../../src/tools/policy.ts";
 import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../../src/types.ts";
@@ -243,7 +242,6 @@ void describe("coordinator-turn launch hardening", () => {
 	});
 
 	void it("selects interactive and fallback background launch paths and preserves launch context", async () => {
-		markInitialPromptLaunchComplete();
 		const defs: AgentDefaults = { spawning: false, mode: "interactive", async: true };
 		const records: LaunchRecord[] = [];
 		const watchKinds: Array<"background" | "interactive"> = [];

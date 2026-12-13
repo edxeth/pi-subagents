@@ -74,11 +74,7 @@ import {
 	getSubagentToolsWarning,
 	resolveDenyTools,
 } from "../tools/policy.ts";
-import {
-	isInitialPromptInvocation,
-	isOneShotPromptInvocation,
-	shouldForceSynchronousLaunch,
-} from "../tools/startup-invocation.ts";
+import { isOneShotPromptInvocation } from "../tools/startup-invocation.ts";
 import { getSubagentNameError, withToolWarning } from "../tools/subagent-tools.ts";
 import type { RunningSubagent, SessionEntryLike, SubagentParamsInput } from "../types.ts";
 
@@ -122,14 +118,6 @@ export function getSubagentNameErrorForTest(name: string | undefined) {
 
 export function isOneShotPromptInvocationForTest(argv: string[]) {
 	return isOneShotPromptInvocation(argv);
-}
-
-export function isInitialPromptInvocationForTest(argv: string[]) {
-	return isInitialPromptInvocation(argv);
-}
-
-export function shouldForceSynchronousLaunchForTest(session: { hasUI: boolean; mode: string }, argv: string[]) {
-	return shouldForceSynchronousLaunch(session, argv);
 }
 
 export function getTerminalAssistantSummaryForTest(entries: SessionEntryLike[]) {
