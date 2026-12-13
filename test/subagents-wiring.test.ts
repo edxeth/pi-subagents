@@ -248,7 +248,7 @@ void describe("subagents extension wiring", () => {
 			assert.equal(prompts.length, 1);
 			assert.match(
 				prompts[0] ?? "",
-				/^Base prompt\.\n\n<subagents>\n[\s\S]*`reviewer`: Review changes[\s\S]*<\/subagents>$/,
+				/^Base prompt\.\n\n<subagents>\n[\s\S]*`reviewer`: Review changes[\s\S]*<\/subagents>\n\n<subagent_messages>\n[\s\S]*<\/subagent_messages>$/,
 			);
 
 			await host.shutdownSession(ctx);

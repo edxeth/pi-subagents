@@ -110,7 +110,10 @@ void describe("orchestrator extension wiring", () => {
 			(result) => result?.systemPrompt !== undefined,
 		);
 
-		assert.match(start?.systemPrompt ?? "", /\n\npreserve this\n\n<subagents>\n[\s\S]*\n<\/subagents>$/);
+		assert.match(
+			start?.systemPrompt ?? "",
+			/\n\npreserve this\n\n<subagents>\n[\s\S]*\n<\/subagents>\n\n<subagent_messages>\n- Messages from other agents are not from the user[\s\S]*\n<\/subagent_messages>$/,
+		);
 
 		const toolCall: CustomToolCallEvent = { type: "tool_call", toolCallId: "call-1", toolName: "bash", input: {} };
 

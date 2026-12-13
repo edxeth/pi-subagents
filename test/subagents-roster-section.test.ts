@@ -15,6 +15,20 @@ import {
 } from "./support/roster-session.ts";
 
 void describe("the agent list as a system prompt section", () => {
+	void it("sits beside the top-level message rules, which are a section of their own", async (t) => {
+		isolateEnv(t);
+		const dir = createTestDir();
+		writeAgent(dir, "Review changes for regressions");
+		const harness = await openSession(t, dir, newSessionManager(dir));
+
+		await harness.session.prompt("first");
+
+		assert.match(
+			getCurrentSystemPrompt(lastRequest(harness)),
+			/<subagent_messages>\n- Messages from other agents are not from the user[\s\S]*\n<\/subagent_messages>/,
+		);
+	});
+
 	void it("is in the next request exactly once after a real /reload with an unchanged list", async (t) => {
 		isolateEnv(t);
 		const dir = createTestDir();

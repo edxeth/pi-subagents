@@ -71,19 +71,20 @@ export function getAgentListEntries(
 		);
 
 	const reader = rosterReader();
-	const peers = listed.flatMap((agent) => (agent.llmAsVerifier === true ? [] : [messagingParty(agent)]));
+	const peers = listed.map(messagingParty);
 
 	return listed.map((agent) => toAgentListEntry(agent, resolveSessionMode, { reader, peers }));
 }
 
 function messagingParty(agent: ResolvedAgentDefinition) {
 	const messageTo = agent.messageTo ?? DEFAULT_MESSAGE_RULE;
+	const verifier = agent.llmAsVerifier === true;
 
 	return {
 		agent: agent.name,
 		messageTo,
-		messageFrom: agent.messageFrom ?? DEFAULT_MESSAGE_RULE,
-		sends: messageTo !== "none" && !resolveDenyTools(agent).has(SUBAGENT_MESSAGE_TOOL_NAME),
+		messageFrom: verifier ? "none" : (agent.messageFrom ?? DEFAULT_MESSAGE_RULE),
+		sends: !verifier && messageTo !== "none" && !resolveDenyTools(agent).has(SUBAGENT_MESSAGE_TOOL_NAME),
 	} satisfies MessagingParty;
 }
 
@@ -132,9 +133,7 @@ function toAgentListEntry(
 	setOptionalField(
 		entry,
 		"messagingSummary",
-		agent.llmAsVerifier === true
-			? undefined
-			: describeRosterMessaging(messagingParty(agent), messaging.peers, messaging.reader),
+		describeRosterMessaging(messagingParty(agent), messaging.peers, messaging.reader),
 	);
 
 	return { ...entry, visibleTo: agent.visibleTo ?? ["all"] } satisfies AgentListEntry;

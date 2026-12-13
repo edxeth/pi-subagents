@@ -21,6 +21,7 @@ import { memberIdForInbox } from "../session/tree-directory.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
 import { createAskParent, createLateReceiptCheck } from "./child-question.ts";
 import type { QuestionOutcome } from "./question-outcome.ts";
+import { installChildMessageRulesSection } from "./message-rules-section.ts";
 import { registerSubagentMessageTool } from "./subagent-message.ts";
 import { PI_SUBAGENT_TIMEOUT_WRAP_UP } from "./timeout-reminders.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "./tool-names.ts";
@@ -58,14 +59,19 @@ export function installChildMessaging(
 
 	if (env.PI_SUBAGENT_DISABLE_MESSAGING === "1" || !sessionFile || isVerifierAttemptSession(sessionFile)) return;
 
-	if (env[PI_SUBAGENT_TIMEOUT_WRAP_UP] === "1" || deniedTools.includes(SUBAGENT_MESSAGE_TOOL_NAME)) return;
 	const { messageTo, messageFrom } = readOwnMessageRules(env);
-
-	if (messageTo === "none") return;
 	const parentInbox = env.PI_SUBAGENT_PARENT_INBOX || undefined;
 	const spawns = !deniedTools.includes(SUBAGENT_TOOL_NAME);
 
-	if (!parentInbox && !spawns) return;
+	const sends =
+		env[PI_SUBAGENT_TIMEOUT_WRAP_UP] !== "1" &&
+		!deniedTools.includes(SUBAGENT_MESSAGE_TOOL_NAME) &&
+		messageTo !== "none" &&
+		(!!parentInbox || spawns);
+
+	if (sends || (receiver && messageFrom !== "none")) installChildMessageRulesSection(pi);
+
+	if (!sends) return;
 	const name = env.PI_SUBAGENT_NAME || "subagent";
 	const agent = env.PI_SUBAGENT_AGENT || "subagent";
 	const ownInbox = inboxPathForSession(sessionFile);

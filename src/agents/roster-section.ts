@@ -1,13 +1,6 @@
-import type { BeforeAgentStartEvent, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { rendersFromPromptOptions } from "../tools/child-system-prompt.ts";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-const SUBAGENTS_SECTION = "subagents";
-
-type RosterPromptEvent = Pick<BeforeAgentStartEvent, "systemPrompt" | "systemPromptOptions">;
-
-function wrapAsPiRendersSection(roster: string) {
-	return `<${SUBAGENTS_SECTION}>\n${roster}\n</${SUBAGENTS_SECTION}>`;
-}
+export const SUBAGENTS_SECTION = "subagents";
 
 type TranscriptMessage = { role: string; sections?: Record<string, string | null> };
 
@@ -45,25 +38,4 @@ export function agentListFailureReporter(warn: (message: string) => void) {
 
 		warn(`[pi-subagents] ${message}`);
 	};
-}
-
-export function applyRosterToPrompt(
-	event: RosterPromptEvent,
-	roster: string | undefined,
-	forcedPrompt: string | undefined,
-) {
-	const structured = rendersFromPromptOptions(event);
-
-	if (structured) {
-		if (roster) event.systemPromptOptions.sections[SUBAGENTS_SECTION] = roster;
-		else delete event.systemPromptOptions.sections[SUBAGENTS_SECTION];
-	}
-
-	if (forcedPrompt !== undefined) {
-		return { systemPrompt: roster ? `${forcedPrompt}\n\n${wrapAsPiRendersSection(roster)}` : forcedPrompt };
-	}
-
-	if (structured || !roster) return undefined;
-
-	return { systemPrompt: `${event.systemPrompt}\n\n${wrapAsPiRendersSection(roster)}` };
 }

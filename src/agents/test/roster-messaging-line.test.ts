@@ -135,8 +135,17 @@ void describe("roster messaging line: the parent learns how messages with an age
 		assert.equal(messagingLineOf(reminder, "helper"), undefined);
 	});
 
-	void it("adds no line for an llm-as-a-verifier agent, whose attempts have no messaging", () => {
-		assert.doesNotMatch(roster({ judge: "llm-as-a-verifier: true\nmessage-from: none" }), /messaging:/);
+	void it("says an llm-as-a-verifier agent neither sends nor receives, and never counts it among the siblings", () => {
+		const reminder = roster({
+			judge: "llm-as-a-verifier: true\nmessage-to: parent, siblings",
+			open: "message-to: parent, siblings\nmessage-from: parent, siblings",
+		});
+
+		assert.equal(messagingLineOf(reminder, "judge"), "  messaging: you cannot message it; it cannot message you");
+		assert.equal(
+			messagingLineOf(reminder, "open"),
+			"  messaging: it can message siblings launched from open; siblings launched from open can message it",
+		);
 	});
 
 	void it("adds no line when the parent has no messaging tool", () => {

@@ -6,7 +6,9 @@ import {
 	getAgentListEntries as getAgentListEntriesFromDefinitions,
 	renderAgentListSection,
 } from "./agents/agent-list.ts";
-import { agentListFailureReporter, agentListInTranscript, applyRosterToPrompt } from "./agents/roster-section.ts";
+import { agentListFailureReporter, agentListInTranscript, SUBAGENTS_SECTION } from "./agents/roster-section.ts";
+import { topLevelMessageRulesSection } from "./tools/message-rules-section.ts";
+import { applyPromptSections } from "./tools/prompt-sections.ts";
 import type { AgentDefaults } from "./agents/definitions.ts";
 import { registeredModelCheck } from "./agents/model-refs.ts";
 import {
@@ -327,7 +329,11 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 			roster = agentListInTranscript(ctx.sessionManager.buildSessionProjection().messages);
 		}
 
-		return applyRosterToPrompt(event, roster, orchestratorResult?.systemPrompt);
+		return applyPromptSections(
+			event,
+			{ [SUBAGENTS_SECTION]: roster, ...topLevelMessageRulesSection(process.env) },
+			orchestratorResult?.systemPrompt,
+		);
 	});
 
 	pi.on("input", () => {
