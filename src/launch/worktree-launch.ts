@@ -1,6 +1,6 @@
 import { realpathSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readOwnProcessGroup } from "../runtime/process-group-liveness.ts";
 import {
 	type PersistedWorktreeLaunchMetadata,
@@ -329,12 +329,26 @@ interface FolderWorktree {
 	recordsFolder: string;
 }
 
-function realOrResolved(path: string) {
+function realPathOrUndefined(path: string) {
 	try {
 		return realpathSync(path);
 	} catch {
-		return resolve(path);
+		return undefined;
 	}
+}
+
+function physicalPath(path: string) {
+	const rest: string[] = [];
+	let folder = resolve(path);
+	let real = realPathOrUndefined(folder);
+
+	while (real === undefined && dirname(folder) !== folder) {
+		rest.unshift(basename(folder));
+		folder = dirname(folder);
+		real = realPathOrUndefined(folder);
+	}
+
+	return join(real ?? folder, ...rest);
 }
 
 function isWithin(folder: string, path: string) {
@@ -343,11 +357,9 @@ function isWithin(folder: string, path: string) {
 	return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
+// WARNING: compare physical paths only: a cwd spelled inside the worktree can be a link to a folder outside it.
 function isInsideWorktree(worktreePath: string, cwd: string) {
-	const folders = [resolve(worktreePath), realOrResolved(worktreePath)];
-	const paths = [resolve(cwd), realOrResolved(cwd)];
-
-	return folders.some((folder) => paths.some((path) => isWithin(folder, path)));
+	return isWithin(physicalPath(worktreePath), physicalPath(cwd));
 }
 
 function inheritedFolderWorktree() {

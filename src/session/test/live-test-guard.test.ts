@@ -370,6 +370,7 @@ void describe("live script model contract", () => {
 			PI_SUBAGENT_AGENT: "outer",
 			PI_DENY_TOOLS: "bash",
 			PI_SUBAGENT_EXEC_COMMAND: "1",
+			PI_SUBAGENT_NO_SESSION: "1",
 		};
 
 		const env = common.buildRootPiEnv("/tmp/live-agent", dirtyBase);
@@ -382,6 +383,11 @@ void describe("live script model contract", () => {
 		assert.equal(env.PI_SUBAGENT_AGENT, "");
 		assert.equal(env.PI_DENY_TOOLS, "");
 		assert.equal(env.PI_SUBAGENT_EXEC_COMMAND, "", "an outer child's exec_command opt-in never reaches the root");
+		assert.equal(
+			env.PI_SUBAGENT_NO_SESSION,
+			"",
+			"an outer no-session child's ownership of its session file never reaches the root",
+		);
 
 		const optedIn = common.buildRootPiEnv("/tmp/live-agent", dirtyBase, { PI_SUBAGENT_SPAWNABLE: "other-agent" });
 
@@ -442,6 +448,7 @@ void describe("live script model contract", () => {
 					PI_SUBAGENT_JOB_LOG_ERROR: "outer failure",
 					PI_SUBAGENT_FOLDER_WORKTREE: "/outer/worktree",
 					PI_SUBAGENT_FOLDER_WORKTREE_RECORDS: "/outer/records",
+					PI_SUBAGENT_NO_SESSION: "1",
 				},
 			});
 
@@ -462,6 +469,7 @@ void describe("live script model contract", () => {
 				"PI_SUBAGENT_EXTENSIONS",
 				"PI_DENY_TOOLS",
 				"PI_SUBAGENT_EXEC_COMMAND",
+				"PI_SUBAGENT_NO_SESSION",
 			]) {
 				assert.equal(delivered[key], "", `${key} must be blank for a root parent`);
 			}

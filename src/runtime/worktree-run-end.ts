@@ -113,6 +113,21 @@ async function releaseClaim(context: HandBackContext) {
 
 type Verdict = { capture: true } | { capture: false; note: string };
 
+async function unprovenStopReason(
+	running: RunningSubagent,
+	worktree: RunningChildWorktree,
+	result: SubagentResult,
+	options: StopProofOptions,
+) {
+	try {
+		const proof = await proveStopped(running, worktree, result, options);
+
+		return proof.proven ? undefined : proof.reason;
+	} catch (error) {
+		return `proving it failed: ${error instanceof Error ? error.message : String(error)}`;
+	}
+}
+
 async function judgeRunEnd(context: HandBackContext, result: SubagentResult, options: StopProofOptions) {
 	const { running, worktree } = context;
 
@@ -124,28 +139,25 @@ async function judgeRunEnd(context: HandBackContext, result: SubagentResult, opt
 		return { capture: false, note: keptFolderNote(worktree, reason) } satisfies Verdict;
 	}
 
-	try {
-		const proof = await proveStopped(running, worktree, result, options);
-
-		if (!proof.proven) return { capture: false, note: unprovenNote(worktree, proof.reason) } satisfies Verdict;
-	} catch (error) {
-		const reason = `proving it failed: ${error instanceof Error ? error.message : String(error)}`;
-
-		return { capture: false, note: unprovenNote(worktree, reason) } satisfies Verdict;
-	}
+	const unproven = await unprovenStopReason(running, worktree, result, options);
 
 	try {
 		const continued = await readContinuedChildren(worktree.recordsFolder);
 
-		if (continued === undefined) return { capture: true } satisfies Verdict;
+		if (continued === undefined) {
+			return unproven === undefined
+				? ({ capture: true } satisfies Verdict)
+				: ({ capture: false, note: unprovenNote(worktree, unproven) } satisfies Verdict);
+		}
 
 		const { worktreePath, branch } = worktree.record;
+		const kept = keptForContinuedChildrenReason(worktreePath, branch, continued);
+		const stop = unproven === undefined ? "" : `. The child is also not proven stopped: ${unproven}`;
 
-		return {
-			capture: false,
-			note: keptFolderNote(worktree, keptForContinuedChildrenReason(worktreePath, branch, continued)),
-		} satisfies Verdict;
+		return { capture: false, note: keptFolderNote(worktree, `${kept}${stop}`) } satisfies Verdict;
 	} catch (error) {
+		if (unproven !== undefined) return { capture: false, note: unprovenNote(worktree, unproven) } satisfies Verdict;
+
 		const reason = `nothing was captured, because reading its keep records in ${worktree.recordsFolder} failed: ${error instanceof Error ? error.message : String(error)}`;
 
 		return { capture: false, note: keptFolderNote(worktree, reason) } satisfies Verdict;

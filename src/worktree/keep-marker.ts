@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
+import { quoteForShell } from "./handoff.ts";
 import { assertAbsolute, KEEP_DIR, MISSING_ENTRY_SCHEMA, newNonce, replaceFile } from "./record-files.ts";
 
 export interface ContinuedChild {
@@ -58,5 +59,5 @@ export function isKeepEntryName(name: string) {
 export function keptForContinuedChildrenReason(worktreePath: string, branch: string, names: readonly string[]) {
 	const recorded = names.length === 0 ? "" : ` (recorded: ${[...new Set(names)].join(", ")})`;
 
-	return `nothing was captured, because a subagent launched with parent-close-policy: continue works in this folder${recorded} and may outlive the child, so pi-subagents never captures or removes this worktree. The child's work is only in the folder. Once no subagent works there any more, check the folder, save what you need (for example commit it on branch \`${branch}\`), then remove it yourself with \`git worktree unlock ${worktreePath}\` and \`git worktree remove ${worktreePath}\``;
+	return `nothing was captured, because a subagent launched with parent-close-policy: continue works in this folder${recorded} and may outlive the child, so pi-subagents never captures or removes this worktree. The child's work is only in the folder. Once no subagent works there any more, check the folder, save what you need (for example commit it on branch \`${branch}\`), then remove it yourself with \`git worktree unlock ${quoteForShell(worktreePath)}\` and \`git worktree remove ${quoteForShell(worktreePath)}\``;
 }

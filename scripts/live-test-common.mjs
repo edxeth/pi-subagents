@@ -191,6 +191,7 @@ const ROOT_PI_IDENTITY_ENV_KEYS = [
 	"PI_DENY_TOOLS",
 	"PI_SUBAGENT_EXEC_COMMAND",
 	"PI_SUBAGENT_CACHE_DIR",
+	"PI_SUBAGENT_NO_SESSION",
 ];
 
 export function rootIsolationUnsetFlags() {

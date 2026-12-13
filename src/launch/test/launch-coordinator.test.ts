@@ -6,6 +6,7 @@ import {
 	assert,
 	createTestDir,
 	describe,
+	existsSync,
 	readSessionEntryObjects,
 	it,
 	join,
@@ -358,4 +359,52 @@ void describe("launch coordinator", () => {
 		assert.equal(launch.envVars.PI_SUBAGENT_APPEND_SYSTEM_PROMPT, "You are the reviewer identity.");
 		assert.equal(launch.launchMetadata.systemPrompt, "You are the reviewer identity.");
 	});
+
+	for (const [label, frontmatter] of [
+		["no-session: true", "no-session: true\nsession-mode: fork"],
+		["session-mode: fork", "session-mode: fork"],
+	] as const) {
+		void it(`refuses a continued ${label} child whose keep entry cannot be written before it seeds the parent's transcript`, async () => {
+			const cwd = createTestDir();
+			mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
+			writeFileSync(
+				join(cwd, ".pi", "agents", "worker.md"),
+				`---\nname: worker\nmode: background\nworktree: false\n${frontmatter}\nparent-close-policy: continue\n---\nWorker body.`,
+			);
+			const parentSession = join(cwd, "parent.jsonl");
+			writeFileSync(
+				parentSession,
+				`${[SESSION_HEADER, USER_MSG, ASSISTANT_MSG].map((entry) => JSON.stringify(entry)).join("\n")}\n`,
+			);
+			const notAFolder = join(cwd, "not-a-folder");
+			writeFileSync(notAFolder, "");
+			const sessionFile = join(cwd, "child.jsonl");
+			process.env.PI_SUBAGENT_FOLDER_WORKTREE = cwd;
+			process.env.PI_SUBAGENT_FOLDER_WORKTREE_RECORDS = notAFolder;
+
+			try {
+				await assert.rejects(
+					coordinateSubagentLaunch(
+						{ name: "kept-worker", title: "Kept worker", task: "Do the work", agent: "worker", sessionFile },
+						{
+							cwd,
+							isProjectTrusted: trustProjectForTest(cwd),
+							sessionManager: {
+								getSessionFile: () => parentSession,
+								getSessionId: () => "parent-session-id",
+								getLeafId: () => "asst-001",
+							},
+						},
+						{ mode: "background" },
+					),
+					/was refused: .*recording that in .* failed/s,
+				);
+			} finally {
+				delete process.env.PI_SUBAGENT_FOLDER_WORKTREE;
+				delete process.env.PI_SUBAGENT_FOLDER_WORKTREE_RECORDS;
+			}
+
+			assert.equal(existsSync(sessionFile), false, "the refused child's transcript was never seeded");
+		});
+	}
 });

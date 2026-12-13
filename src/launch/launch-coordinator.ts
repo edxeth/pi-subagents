@@ -18,7 +18,7 @@ import { buildPersistedSubagentLaunchMetadata } from "./launch-metadata.ts";
 import { freezeLaunchBlueprint, type LaunchRuntimeOverrides, resolveForcedChildCwd } from "./launch-overrides.ts";
 import { PI_SUBAGENT_TREE_DIR } from "../runtime/tree-membership.ts";
 import { newRunUsageFile, PI_SUBAGENT_RUN_USAGE_FILE } from "../session/run-usage.ts";
-import { resolveSubagentNoSession } from "./policy.ts";
+import { resolveSubagentNoSession, resolveSubagentParentClosePolicy } from "./policy.ts";
 import {
 	getBaseSubagentEnvVars,
 	type PreparedSubagentLaunch,
@@ -166,6 +166,14 @@ async function finishCoordinatedLaunch(
 	const noSession = resolveSubagentNoSession(prepared.agentDefs);
 	const noSessionSeedMode = noSession ? getNoSessionSeedMode(sessionMode) : null;
 	const directTask = sessionMode === "fork" || noSessionSeedMode === "fork";
+	const childCwd = forcedCwd ?? prepared.runtimePaths.effectiveCwd ?? ctx.cwd;
+
+	// WARNING: before seeding: a refused launch must leave no copied transcript behind.
+	await keepFolderWorktreeForContinuedChild({
+		name: params.name,
+		cwd: childCwd,
+		parentClosePolicy: resolveSubagentParentClosePolicy(prepared.agentDefs),
+	});
 
 	const { seedMode, boundarySystemPrompt } = seedPreparedSubagentSession(
 		prepared,
@@ -199,13 +207,6 @@ async function finishCoordinatedLaunch(
 	}
 
 	await persistLaunchMetadata(prepared, seedMode, launchMetadata);
-	const childCwd = forcedCwd ?? prepared.runtimePaths.effectiveCwd ?? ctx.cwd;
-
-	await keepFolderWorktreeForContinuedChild({
-		name: params.name,
-		cwd: childCwd,
-		parentClosePolicy: launchMetadata.parentClosePolicy,
-	});
 
 	const { provisionedWorktree } = options;
 

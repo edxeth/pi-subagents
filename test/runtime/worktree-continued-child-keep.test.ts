@@ -2,7 +2,9 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import { launchBackgroundSubagentWithRuntime } from "../../src/launch/background.ts";
 import { watchBackgroundSubagent } from "../../src/runtime/wiring.ts";
+import { finishWorktreeRun } from "../../src/runtime/worktree-run-end.ts";
 import type { RunningSubagent } from "../../src/types.ts";
+import { recordContinuedChild } from "../../src/worktree/keep-marker.ts";
 import { readRecord } from "../../src/worktree/record.ts";
 import { gitLine, gitOut, isolateGitForSuite } from "../support/git-repository.ts";
 import { assert, createTestDir, join } from "../support/index.ts";
@@ -15,6 +17,8 @@ import {
 	writeAgent,
 } from "../support/worktree-launch.ts";
 import {
+	childExited,
+	exitedResult,
 	launchBackground,
 	RECORD_HOLDING_RUNTIME,
 	runEndNote,
@@ -133,12 +137,31 @@ void describe("a worktree whose folder a subagent with parent-close-policy: cont
 		const note = runEndNote(result);
 		assert.ok(note.includes(`The child worktree ${record.worktreePath} was kept`), note);
 		assert.match(note, /nothing was captured/);
-		assert.ok(note.includes(`git worktree remove ${record.worktreePath}`), note);
+		assert.ok(note.includes(`git worktree remove '${record.worktreePath}'`), note);
 		assert.equal(gitLine(fixture.repo, ["rev-parse", record.branch]), record.snapshotCommit, "the branch did not move");
 		assert.equal(gitOut(record.worktreePath, ["show", ":top.txt"]), "staged version\n", "the index is untouched");
 		assert.equal(readFileSync(join(record.worktreePath, "top.txt"), "utf8"), "later unstaged version\n");
 		assert.equal((await readRecord(recordsFolder)).state, "stopping");
 		assert.ok(!existsSync(join(recordsFolder, "claim")), "the claim is released");
+	});
+
+	void it("says the folder is kept for the continued subagent and how to remove it, also when the child is not proven stopped", async () => {
+		const fixture = startWriter("background");
+		useFakePi("true");
+		const running = await launchBackground(fixture);
+		await childExited(running);
+		const { record, recordsFolder } = worktreeOf(running);
+		await recordContinuedChild(recordsFolder, { name: "k-grand", cwd: record.worktreePath });
+
+		const result = await finishWorktreeRun(running, exitedResult(running, { timeoutKillFailed: true }));
+
+		const note = runEndNote(result);
+		assert.match(note, /parent-close-policy: continue works in this folder \(recorded: k-grand\)/);
+		assert.ok(note.includes(`git worktree remove '${record.worktreePath}'`), note);
+		assert.match(note, /not proven stopped: the runtime could not confirm that its kill stopped the child/);
+		assert.doesNotMatch(note, /leftover sweep/);
+		assert.ok(existsSync(record.worktreePath));
+		assert.equal(gitLine(fixture.repo, ["rev-parse", record.branch]), record.snapshotCommit, "nothing was captured");
 	});
 
 	void it("is recorded before the subagent starts, with messaging off", async () => {

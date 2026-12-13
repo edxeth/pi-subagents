@@ -35,7 +35,7 @@ const FULL_OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 const DIFF_QUIET_DIFFERS = 1;
 
-function quoteForShell(word: string) {
+export function quoteForShell(word: string) {
 	return `'${word.replaceAll("'", "'\\''")}'`;
 }
 

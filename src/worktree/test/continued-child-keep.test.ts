@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { appendFileSync, existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
@@ -6,7 +6,7 @@ import { after, describe, it } from "node:test";
 import * as fc from "fast-check";
 import { captureWorktree } from "../capture.ts";
 import { readBranchTip } from "../git.ts";
-import { recordContinuedChild } from "../keep-marker.ts";
+import { keptForContinuedChildrenReason, recordContinuedChild } from "../keep-marker.ts";
 import { childBranchName, childWorktreePath, repositoryKey } from "../paths.ts";
 import { recordsFolder, writeChildIdentity, writeRecord } from "../record.ts";
 import { sweepLeftoverWorktrees } from "../sweep.ts";
@@ -126,7 +126,7 @@ void describe("a worktree kept for a subagent that continues after its child", (
 			assert.match(readFileSync(join(leftover.worktree, "a.txt"), "utf8"), /written after the sweep/);
 			assert.equal(notice?.saved.length, 0, JSON.stringify(notice));
 			assert.match(notice?.kept[0]?.reason ?? "", /parent-close-policy: continue/);
-			assert.ok(notice?.kept[0]?.reason.includes(`git worktree remove ${leftover.worktree}`), JSON.stringify(notice));
+			assert.ok(notice?.kept[0]?.reason.includes(`git worktree remove '${leftover.worktree}'`), JSON.stringify(notice));
 			assertUntouched(leftover, "after the sweep");
 		} finally {
 			survivor.kill("SIGKILL");
@@ -151,6 +151,20 @@ void describe("a worktree kept for a subagent that continues after its child", (
 
 		assert.equal(outcome.kind, "kept");
 		assertUntouched(leftover, "after the capture");
+	});
+
+	void it("gives removal commands that a shell passes the worktree path through unchanged, spaces, quotes and $ included", () => {
+		const path = "/tmp/kept tree/it's $HOME;echo injected";
+		const reason = keptForContinuedChildrenReason(path, "pi-subagents/writer/c0ffee", []);
+		const commands = [...reason.matchAll(/`(git worktree (?:unlock|remove) [^`]*)`/g)].map((match) => match[1]);
+
+		assert.equal(commands.length, 2, reason);
+
+		for (const command of commands) {
+			const run = spawnSync("sh", ["-c", `git() { printf '%s\\n' "$@"; }; ${command}`], { encoding: "utf8" });
+
+			assert.deepEqual(run.stdout.split("\n").slice(2, -1), [path], command);
+		}
 	});
 
 	void it("names every continued subagent that parallel launches recorded", async () => {
