@@ -2,13 +2,9 @@ import type { ResolvedAgentDefinition } from "./definitions.ts";
 import { getEffectiveAgentDefinitions } from "./definitions.ts";
 import { buildModelRef, type IsKnownModel, parseAllowedModels } from "./model-refs.ts";
 import { resolveSubagentWorktree } from "../launch/policy.ts";
-import {
-	canAskParent,
-	DEFAULT_MESSAGE_RULE,
-	describeChildMessaging,
-	type MemberFacts,
-	parentFactsForChildren,
-} from "../runtime/message-rules.ts";
+import { describeRosterMessaging, type MessagingParty, rosterReader, type RosterReader } from "./roster-messaging.ts";
+import { canAskParent, DEFAULT_MESSAGE_RULE } from "../runtime/message-rules.ts";
+import { SUBAGENT_MESSAGE_TOOL_NAME } from "../tools/tool-names.ts";
 import { formatTimeoutSeconds } from "../runtime/timeout-budget.ts";
 import { resolveDenyTools } from "../tools/policy.ts";
 import { resolveVerifierCandidateCount } from "../vf/criteria.ts";
@@ -61,7 +57,7 @@ export function getAgentListEntries(
 	resolveSessionMode: ResolveSubagentSessionMode,
 	options: AgentListOptions = { callerAgent: null, callerSpawnable: true },
 ) {
-	return getEffectiveAgentDefinitions(baseCwd, { trustedProjectCwd })
+	const listed = getEffectiveAgentDefinitions(baseCwd, { trustedProjectCwd })
 		.filter((agent) => agent.description?.trim())
 		.filter(
 			(agent) =>
@@ -72,8 +68,28 @@ export function getAgentListEntries(
 					(options.callerAgent === null
 						? agent.visibleTo?.includes("root")
 						: options.callerAgent !== "root" && agent.visibleTo?.includes(options.callerAgent))),
-		)
-		.map((agent) => toAgentListEntry(agent, resolveSessionMode, parentFactsForChildren()));
+		);
+
+	const reader = rosterReader();
+	const peers = listed.flatMap((agent) => (agent.llmAsVerifier === true ? [] : [messagingParty(agent)]));
+
+	return listed.map((agent) => toAgentListEntry(agent, resolveSessionMode, { reader, peers }));
+}
+
+function messagingParty(agent: ResolvedAgentDefinition) {
+	const messageTo = agent.messageTo ?? DEFAULT_MESSAGE_RULE;
+
+	return {
+		agent: agent.name,
+		messageTo,
+		messageFrom: agent.messageFrom ?? DEFAULT_MESSAGE_RULE,
+		sends: messageTo !== "none" && !resolveDenyTools(agent).has(SUBAGENT_MESSAGE_TOOL_NAME),
+	} satisfies MessagingParty;
+}
+
+interface RosterMessagingContext {
+	reader: RosterReader;
+	peers: readonly MessagingParty[];
 }
 
 function setOptionalField<T, K extends keyof T>(target: T, key: K, value: T[K] | undefined) {
@@ -83,7 +99,7 @@ function setOptionalField<T, K extends keyof T>(target: T, key: K, value: T[K] |
 function toAgentListEntry(
 	agent: ResolvedAgentDefinition,
 	resolveSessionMode: ResolveSubagentSessionMode,
-	parent: MemberFacts,
+	messaging: RosterMessagingContext,
 ) {
 	const entry: Omit<AgentListEntry, "visibleTo"> = {
 		name: agent.name,
@@ -101,7 +117,7 @@ function toAgentListEntry(
 		ownWorktree: resolveSubagentWorktree(agent) || agent.llmAsVerifier === true,
 		asksParent:
 			agent.llmAsVerifier !== true &&
-			canAskParent(agent.messageTo ?? DEFAULT_MESSAGE_RULE, [...resolveDenyTools(agent)], parent),
+			canAskParent(agent.messageTo ?? DEFAULT_MESSAGE_RULE, [...resolveDenyTools(agent)], messaging.reader.asParent),
 	};
 
 	setOptionalField(entry, "spawnDepth", agent.spawnDepth);
@@ -113,7 +129,13 @@ function toAgentListEntry(
 	setOptionalField(entry, "contextWarnThreshold", agent.contextWarnThreshold);
 	setOptionalField(entry, "contextWarnStep", agent.contextWarnStep);
 	setOptionalField(entry, "reportContextUsage", agent.reportContextUsage);
-	setOptionalField(entry, "messagingSummary", describeChildMessaging(agent, parent));
+	setOptionalField(
+		entry,
+		"messagingSummary",
+		agent.llmAsVerifier === true
+			? undefined
+			: describeRosterMessaging(messagingParty(agent), messaging.peers, messaging.reader),
+	);
 
 	return { ...entry, visibleTo: agent.visibleTo ?? ["all"] } satisfies AgentListEntry;
 }
@@ -227,9 +249,7 @@ function renderLimitsLine(entry: AgentListEntry) {
 }
 
 function getMessagingSummary(entry: AgentListEntry, options: AgentListRenderOptions) {
-	if (options.messaging !== true || entry.llmAsVerifier === true) return undefined;
-
-	return entry.messagingSummary;
+	return options.messaging === true ? entry.messagingSummary : undefined;
 }
 
 function renderMessagingLine(entry: AgentListEntry, options: AgentListRenderOptions) {
@@ -459,7 +479,7 @@ function renderAgentListRules(flags: AgentListReminderFlags, awaitAllLaunches: b
 		),
 		...renderOptionalRule(
 			flags.hasMessagingLine,
-			"- messaging: whom the subagent may message and whose messages it accepts, shown only where that differs from its parent and its children. A message passes only when the sender's message-to and the receiver's message-from both allow it.",
+			"- messaging: how messages with this subagent differ from the usual case, in which you and it can message each other and its siblings cannot. Siblings are the other subagents you launch from this list.",
 		),
 		...renderOptionalRule(flags.hasModelInfo, renderModelsRule(flags)),
 		...renderOptionalRule(

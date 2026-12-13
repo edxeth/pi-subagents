@@ -12,85 +12,134 @@ import {
 } from "../../../test/support/index.ts";
 import { resetSubagentStateForTest } from "../../../test/support/project.ts";
 
-function writeAgent(dir: string, frontmatter: string) {
+function writeAgents(dir: string, agents: Record<string, string>) {
 	const configDir = join(dir, "agent-root");
 	const agentsDir = join(configDir, "agents");
 	mkdirSync(agentsDir, { recursive: true });
 	process.env.PI_CODING_AGENT_DIR = configDir;
-	writeFileSync(
-		join(agentsDir, "talker.md"),
-		`---\nname: talker\ndescription: Talking worker\n${frontmatter}\n---\n\nTalker body.`,
-	);
+
+	for (const [name, frontmatter] of Object.entries(agents)) {
+		writeFileSync(
+			join(agentsDir, `${name}.md`),
+			`---\nname: ${name}\ndescription: ${name} worker\n${frontmatter}\n---\n\nBody.`,
+		);
+	}
 }
 
 function resolveSessionMode(agent: ReturnType<typeof getEffectiveAgentDefinitions>[number]) {
 	return agent.sessionMode ?? "lineage-only";
 }
 
-function roster(frontmatter: string, messaging = true) {
+function roster(agents: Record<string, string>, messaging = true) {
 	const dir = createTestDir();
-	writeAgent(dir, frontmatter);
+	writeAgents(dir, agents);
 	const entries = getAgentListEntries(dir, null, resolveSessionMode, { callerAgent: null, callerSpawnable: true });
 
 	return renderAgentListSection(entries, { messaging });
 }
 
+function messagingLineOf(reminder: string, agent: string) {
+	const lines = reminder.split("\n");
+	const start = lines.findIndex((line) => line.startsWith(`- \`${agent}\``));
+	const end = lines.findIndex((line, index) => index > start && !line.startsWith("  "));
+
+	return lines.slice(start + 1, end).find((line) => line.startsWith("  messaging: "));
+}
+
+function asSubagentReader<T>(env: Record<string, string>, read: () => T) {
+	process.env.PI_SUBAGENT_SESSION = join(createTestDir(), "lead.jsonl");
+	process.env.PI_SUBAGENT_AGENT = "lead";
+	Object.assign(process.env, env);
+
+	try {
+		return read();
+	} finally {
+		for (const key of ["PI_SUBAGENT_SESSION", "PI_SUBAGENT_AGENT", ...Object.keys(env)]) delete process.env[key];
+	}
+}
+
 const MESSAGING_RULE = /^- messaging: /m;
 
-void describe("roster messaging line: a parent learns the non-default message rules of an agent it may launch", () => {
+void describe("roster messaging line: the parent learns how messages with an agent it may launch differ from the usual case", () => {
 	afterEach(() => resetSubagentStateForTest());
 
-	void it("states narrowed or widened rules in words from the parent's side, with the rule that explains the line", () => {
-		const reminder = roster("message-to: parent, siblings\nmessage-from: none");
+	void it("says when you cannot message it or it cannot message you, with the rule that explains the line", () => {
+		const reminder = roster({ quiet: "message-to: none\nmessage-from: children" });
 
-		assert.match(reminder, /^ {2}messaging: messages you and its siblings; accepts messages from nobody$/m);
+		assert.equal(messagingLineOf(reminder, "quiet"), "  messaging: you cannot message it; it cannot message you");
 		assert.match(reminder, MESSAGING_RULE);
 	});
 
-	void it("states only the field that differs from the default", () => {
-		const reminder = roster("message-from: parent:talker");
-
-		assert.match(reminder, /^ {2}messaging: accepts messages from its parent launched from the talker agent$/m);
+	void it("reads an exclusion rule by its effect, never as a contradiction", () => {
+		assert.equal(
+			messagingLineOf(roster({ shy: "message-from: -parent" }), "shy"),
+			"  messaging: you cannot message it",
+		);
+		assert.equal(messagingLineOf(roster({ fine: "message-from: -children" }), "fine"), undefined);
 	});
 
-	void it("names the top-level session once as you when it reads the list, and apart from you when a subagent reads it", () => {
-		assert.match(roster("message-from: parent, root"), /^ {2}messaging: accepts messages from you$/m);
+	void it("says it cannot message you when the tool is denied, whatever its message-to allows", () => {
+		const reminder = roster({ muted: "message-to: parent, siblings\ndeny-tools: subagent_message" });
 
-		process.env.PI_SUBAGENT_SESSION = join(createTestDir(), "lead.jsonl");
-		process.env.PI_SUBAGENT_AGENT = "talker";
-
-		try {
-			assert.match(
-				roster("message-from: parent, root"),
-				/^ {2}messaging: accepts messages from you and the top-level session$/m,
-			);
-		} finally {
-			delete process.env.PI_SUBAGENT_SESSION;
-			delete process.env.PI_SUBAGENT_AGENT;
-		}
+		assert.equal(messagingLineOf(reminder, "muted"), "  messaging: it cannot message you");
 	});
 
-	void it("adds no line or rule for default rules, written or not", () => {
-		for (const frontmatter of [
-			"model: provider/model",
-			"message-to: parent, children\nmessage-from: parent, children",
-		]) {
-			const reminder = roster(frontmatter);
+	void it("names the siblings each side reaches, checking both agents' rules", () => {
+		const reminder = roster({
+			talker: "message-to: parent, siblings",
+			listener: "message-from: parent, siblings",
+			plain: "model: provider/model",
+		});
 
-			assert.doesNotMatch(reminder, /messaging:/);
-			assert.doesNotMatch(reminder, MESSAGING_RULE);
-		}
+		assert.equal(messagingLineOf(reminder, "talker"), "  messaging: it can message siblings launched from listener");
+		assert.equal(messagingLineOf(reminder, "listener"), "  messaging: siblings launched from talker can message it");
+		assert.equal(messagingLineOf(reminder, "plain"), undefined);
+	});
+
+	void it("says its siblings when it reaches every agent in the list", () => {
+		const reminder = roster({ open: "message-to: parent, siblings\nmessage-from: parent, siblings" });
+
+		assert.equal(
+			messagingLineOf(reminder, "open"),
+			"  messaging: it can message its siblings; its siblings can message it",
+		);
+	});
+
+	void it("adds no line for a rule that works like the default for the reader", () => {
+		const reminder = roster({
+			"rooted-scout": "message-from: parent, root",
+			reordered: "message-to: children, parent",
+		});
+
+		assert.doesNotMatch(reminder, /messaging:/);
+		assert.doesNotMatch(reminder, MESSAGING_RULE);
+	});
+
+	void it("checks an agent-qualified parent against the reader that would launch it", () => {
+		const agents = { lead: "model: provider/model", picky: "message-from: parent:lead" };
+
+		assert.equal(messagingLineOf(roster(agents), "picky"), "  messaging: you cannot message it");
+		assert.equal(
+			asSubagentReader({}, () => messagingLineOf(roster(agents), "picky")),
+			undefined,
+		);
+	});
+
+	void it("leaves out what the reader's own rules already refuse every such agent", () => {
+		const reminder = asSubagentReader(
+			{ PI_SUBAGENT_MESSAGE_FROM: "parent, children:worker", PI_SUBAGENT_MESSAGE_TO: "parent" },
+			() => roster({ worker: "message-to: none", helper: "message-to: none\nmessage-from: none" }),
+		);
+
+		assert.equal(messagingLineOf(reminder, "worker"), "  messaging: it cannot message you");
+		assert.equal(messagingLineOf(reminder, "helper"), undefined);
 	});
 
 	void it("adds no line for an llm-as-a-verifier agent, whose attempts have no messaging", () => {
-		const reminder = roster("llm-as-a-verifier: true\nmessage-from: none");
-
-		assert.doesNotMatch(reminder, /messaging:/);
+		assert.doesNotMatch(roster({ judge: "llm-as-a-verifier: true\nmessage-from: none" }), /messaging:/);
 	});
 
 	void it("adds no line when the parent has no messaging tool", () => {
-		const reminder = roster("message-from: none", false);
-
-		assert.doesNotMatch(reminder, /messaging:/);
+		assert.doesNotMatch(roster({ quiet: "message-from: none" }, false), /messaging:/);
 	});
 });
