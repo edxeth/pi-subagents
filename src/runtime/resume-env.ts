@@ -4,7 +4,8 @@ import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "../launch/context-boundary
 import { parseEnvString } from "../launch/env.ts";
 import { persistedUserAgentConfigDir } from "../launch/runtime-paths.ts";
 import { getSkillVisibilitySpec, PI_SUBAGENT_SKILL_VISIBILITY } from "../launch/skill-visibility.ts";
-import { childWorktreeEnv, persistedChildWorktreeEnv } from "../launch/worktree-launch.ts";
+import { getResumeCwd } from "../launch/resume.ts";
+import { childWorktreeEnv, folderWorktreeEnv, persistedChildWorktreeEnv } from "../launch/worktree-launch.ts";
 import { buildResumeSpawnEnv } from "../spawn/policy.ts";
 import { execCommandOptInEnv } from "../tools/policy.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
@@ -100,6 +101,7 @@ export function buildResumeEnvVars(input: ResumeEnvInput) {
 		input.invocationMetadata?.worktree
 			? persistedChildWorktreeEnv(input.invocationMetadata.worktree)
 			: childWorktreeEnv(undefined),
+		folderWorktreeEnv(input.invocationMetadata?.worktree, getResumeCwd(input.invocationMetadata) ?? process.cwd()),
 	);
 
 	return {

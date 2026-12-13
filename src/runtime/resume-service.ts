@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { getExtensionLaunchArgs, getPersistedPromptLaunchArgs, getPersistedSessionParityArgs } from "../launch/prep.ts";
 import { getResumeCwd, resolveResumeLaunchMetadata, type ResumeLaunchMetadata } from "../launch/resume.ts";
 import { expandSubagentTask } from "../launch/task-expansion.ts";
+import { keepFolderWorktreeForContinuedChild } from "../launch/worktree-launch.ts";
 import { muxSetupHint } from "../mux.ts";
 import { mergeResumeInvocationMetadata, resolveResumeLaunchMetadataForInvocation } from "./resume-invocation.ts";
 import { clearSubagentExitSidecar } from "../session/exit-sidecar.ts";
@@ -525,6 +526,11 @@ async function resumeClaimedSession(
 			confirmStart: worktree !== undefined,
 		};
 
+		await keepFolderWorktreeForContinuedChild({
+			name,
+			cwd: resumeCwd ?? process.cwd(),
+			parentClosePolicy: resumed.parentClosePolicy,
+		});
 		await startResumedChild(worktree, () =>
 			records.metadata.mode === "background"
 				? deliverResumedBackground(delivery)

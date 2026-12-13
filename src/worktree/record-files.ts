@@ -88,6 +88,8 @@ export const RECORD_FILE = "record.json";
 
 export const CHILD_FILE = "child.json";
 
+export const KEEP_DIR = "keep";
+
 export function isOwnedRecordsFile(name: string) {
 	return [RECORD_FILE, CHILD_FILE].some((file) => isOwnedInnerFile(name, file));
 }

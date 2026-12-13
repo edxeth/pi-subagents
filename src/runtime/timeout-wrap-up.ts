@@ -15,7 +15,7 @@ import { writeResumeTaskArtifact } from "../launch/prompt-artifacts.ts";
 import { buildResumePiArgs, getResumeCwd } from "../launch/resume.ts";
 import { persistedUserAgentConfigDir } from "../launch/runtime-paths.ts";
 import { buildInteractiveShellCommand } from "../launch/shell-command.ts";
-import { childWorktreeEnv, persistedChildWorktreeEnv } from "../launch/worktree-launch.ts";
+import { childWorktreeEnv, folderWorktreeEnv, persistedChildWorktreeEnv } from "../launch/worktree-launch.ts";
 import { getSkillVisibilitySpec, PI_SUBAGENT_SKILL_VISIBILITY } from "../launch/skill-visibility.ts";
 import { closeSurfaceAsync } from "../mux/io.ts";
 import { createSurface, sendShellCommand } from "../mux.ts";
@@ -183,6 +183,7 @@ function buildWrapUpEnv(invocationMetadata: StoredSubagentLaunchMetadata, runnin
 	Object.assign(
 		env,
 		invocationMetadata.worktree ? persistedChildWorktreeEnv(invocationMetadata.worktree) : childWorktreeEnv(undefined),
+		folderWorktreeEnv(invocationMetadata.worktree, getResumeCwd(invocationMetadata) ?? process.cwd()),
 	);
 
 	return env;

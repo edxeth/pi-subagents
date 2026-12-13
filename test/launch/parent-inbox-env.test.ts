@@ -87,6 +87,8 @@ const WORKTREE_IDENTITY_KEYS = [
 	"PI_SUBAGENT_WORKTREE_PARENT_ROOT",
 	"PI_SUBAGENT_WORKTREE_RECORDS",
 	"PI_SUBAGENT_WORKTREE_BRANCH",
+	"PI_SUBAGENT_FOLDER_WORKTREE",
+	"PI_SUBAGENT_FOLDER_WORKTREE_RECORDS",
 ] as const;
 
 function cleared(value: string | undefined) {
@@ -205,6 +207,8 @@ void describe("the parent's inbox in a child's environment (ADR 0006, Parent inb
 			PI_SUBAGENT_WORKTREE_PARENT_ROOT: "/w/caller-parent",
 			PI_SUBAGENT_WORKTREE_RECORDS: "/w/caller-records",
 			PI_SUBAGENT_WORKTREE_BRANCH: "caller-branch",
+			PI_SUBAGENT_FOLDER_WORKTREE: "/w/caller-checkout",
+			PI_SUBAGENT_FOLDER_WORKTREE_RECORDS: "/w/caller-records",
 		};
 
 		const keys = Object.keys(callerOwn);

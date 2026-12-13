@@ -32,6 +32,7 @@ import {
 	removeRecordsFolder,
 	type UnfinishedRemoval,
 } from "./records-removal.ts";
+import { keptForContinuedChildrenReason, readContinuedChildren } from "./keep-marker.ts";
 import { findLeftoverTakeover } from "./takeover-marker.ts";
 import { findLostRegistration, removeFolderIfEmpty, removeUnregisteredWorktree } from "./unregistered-worktree.ts";
 
@@ -249,6 +250,14 @@ async function sweepClaimedChild(run: SweepRun, child: SweptChild, folder: strin
 
 	if (layoutMismatch !== undefined) {
 		keep(run, child, layoutMismatch);
+
+		return false;
+	}
+
+	const continued = await readContinuedChildren(folder);
+
+	if (continued !== undefined) {
+		keep(run, child, keptForContinuedChildrenReason(record.worktreePath, record.branch, continued));
 
 		return false;
 	}

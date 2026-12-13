@@ -12,6 +12,8 @@ import {
 	isVfAttemptBranchOf,
 	rescueBranchName,
 } from "./paths.ts";
+import { keptForContinuedChildrenReason, readContinuedChildren } from "./keep-marker.ts";
+import { recordsFolder } from "./record.ts";
 import { snapshotCheckout } from "./snapshot.ts";
 import {
 	describeLostRegistration,
@@ -245,6 +247,18 @@ async function verifyCaptureTarget(input: CaptureInput) {
 }
 
 export async function captureWorktree(input: CaptureInput) {
+	// WARNING: before any Git command: a snapshot, a branch move or a read-tree would change the index a running subagent uses.
+	const continued = await readContinuedChildren(recordsFolder(input.commonDir, input.childId));
+
+	if (continued !== undefined) {
+		return {
+			kind: "kept",
+			captureCommit: null,
+			changed: false,
+			reason: keptForContinuedChildrenReason(input.worktreePath, input.branch, continued),
+		} satisfies CaptureOutcome;
+	}
+
 	const target = await verifyCaptureTarget(input);
 
 	if (target.kind === "refused") {

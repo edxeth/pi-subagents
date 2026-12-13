@@ -1,12 +1,13 @@
+import { realpathSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readOwnProcessGroup } from "../runtime/process-group-liveness.ts";
 import {
 	type PersistedWorktreeLaunchMetadata,
 	type ResumeMode,
 	subagentSessionFileId,
 } from "../session/session-files.ts";
-import type { RunningChildWorktree, SubagentParamsInput, WorktreeFallback } from "../types.ts";
+import type { ParentClosePolicy, RunningChildWorktree, SubagentParamsInput, WorktreeFallback } from "../types.ts";
 import { createChildWorktree, type CreatedWorktree, discardCreatedWorktree } from "../worktree/create.ts";
 import { ChildWorktreeError, type ChildWorktreeErrorCode } from "../worktree/errors.ts";
 import {
@@ -17,6 +18,7 @@ import {
 	resolveWorktreeRoot,
 	shortChildId,
 } from "../worktree/paths.ts";
+import { recordContinuedChild } from "../worktree/keep-marker.ts";
 import { acquireClaim, type Claim, recordsFolder } from "../worktree/record.ts";
 import { removeRecordsFolder } from "../worktree/records-removal.ts";
 import { resolveHead, snapshotCheckout } from "../worktree/snapshot.ts";
@@ -316,4 +318,72 @@ export function runningChildWorktree(
 		commonDir: worktree.metadata.commonDir,
 		writeRecord,
 	} satisfies RunningChildWorktree;
+}
+
+const FOLDER_WORKTREE_ENV = "PI_SUBAGENT_FOLDER_WORKTREE";
+
+const FOLDER_WORKTREE_RECORDS_ENV = "PI_SUBAGENT_FOLDER_WORKTREE_RECORDS";
+
+interface FolderWorktree {
+	worktreePath: string;
+	recordsFolder: string;
+}
+
+function realOrResolved(path: string) {
+	try {
+		return realpathSync(path);
+	} catch {
+		return resolve(path);
+	}
+}
+
+function isWithin(folder: string, path: string) {
+	const rel = relative(folder, path);
+
+	return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+function isInsideWorktree(worktreePath: string, cwd: string) {
+	const folders = [resolve(worktreePath), realOrResolved(worktreePath)];
+	const paths = [resolve(cwd), realOrResolved(cwd)];
+
+	return folders.some((folder) => paths.some((path) => isWithin(folder, path)));
+}
+
+function inheritedFolderWorktree() {
+	const worktreePath = inheritedValue(FOLDER_WORKTREE_ENV);
+	const records = inheritedValue(FOLDER_WORKTREE_RECORDS_ENV);
+
+	return worktreePath && records ? ({ worktreePath, recordsFolder: records } satisfies FolderWorktree) : undefined;
+}
+
+export function folderWorktreeEnv(own: FolderWorktree | undefined, childCwd: string) {
+	const inherited = inheritedFolderWorktree();
+	const folder = own ?? (inherited && isInsideWorktree(inherited.worktreePath, childCwd) ? inherited : undefined);
+
+	return {
+		[FOLDER_WORKTREE_ENV]: folder?.worktreePath ?? "",
+		[FOLDER_WORKTREE_RECORDS_ENV]: folder?.recordsFolder ?? "",
+	};
+}
+
+export async function keepFolderWorktreeForContinuedChild(child: {
+	name: string;
+	cwd: string;
+	parentClosePolicy: ParentClosePolicy;
+}) {
+	const folder = inheritedFolderWorktree();
+
+	if (child.parentClosePolicy !== "continue" || folder === undefined) return;
+
+	if (!isInsideWorktree(folder.worktreePath, child.cwd)) return;
+
+	try {
+		await recordContinuedChild(folder.recordsFolder, { name: child.name, cwd: child.cwd });
+	} catch (error) {
+		throw new Error(
+			`the launch of ${child.name} was refused: it would outlive this session in ${child.cwd}, a folder of the child worktree ${folder.worktreePath} (parent-close-policy: continue), and recording that in ${folder.recordsFolder} failed: ${error instanceof Error ? error.message : String(error)}`,
+			{ cause: error },
+		);
+	}
 }

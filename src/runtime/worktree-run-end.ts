@@ -1,4 +1,5 @@
 import { readWorktreeSidecar } from "../session/worktree-sidecar.ts";
+import { keptForContinuedChildrenReason, readContinuedChildren } from "../worktree/keep-marker.ts";
 import type { RunningChildWorktree, RunningSubagent, SubagentResult, WorktreeRunEndReport } from "../types.ts";
 import type { CaptureHooks } from "../worktree/capture.ts";
 import {
@@ -126,13 +127,28 @@ async function judgeRunEnd(context: HandBackContext, result: SubagentResult, opt
 	try {
 		const proof = await proveStopped(running, worktree, result, options);
 
-		return proof.proven
-			? ({ capture: true } satisfies Verdict)
-			: ({ capture: false, note: unprovenNote(worktree, proof.reason) } satisfies Verdict);
+		if (!proof.proven) return { capture: false, note: unprovenNote(worktree, proof.reason) } satisfies Verdict;
 	} catch (error) {
 		const reason = `proving it failed: ${error instanceof Error ? error.message : String(error)}`;
 
 		return { capture: false, note: unprovenNote(worktree, reason) } satisfies Verdict;
+	}
+
+	try {
+		const continued = await readContinuedChildren(worktree.recordsFolder);
+
+		if (continued === undefined) return { capture: true } satisfies Verdict;
+
+		const { worktreePath, branch } = worktree.record;
+
+		return {
+			capture: false,
+			note: keptFolderNote(worktree, keptForContinuedChildrenReason(worktreePath, branch, continued)),
+		} satisfies Verdict;
+	} catch (error) {
+		const reason = `nothing was captured, because reading its keep records in ${worktree.recordsFolder} failed: ${error instanceof Error ? error.message : String(error)}`;
+
+		return { capture: false, note: keptFolderNote(worktree, reason) } satisfies Verdict;
 	}
 }
 

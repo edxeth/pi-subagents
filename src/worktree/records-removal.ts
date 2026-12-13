@@ -2,6 +2,7 @@ import { lstat, mkdir, readdir, rename, rmdir, unlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
+import { isKeepEntryName } from "./keep-marker.ts";
 import { CLAIM_DIR, OWNER_FILE, removeOwnedFolder } from "./record.ts";
 import {
 	assertAbsolute,
@@ -9,6 +10,7 @@ import {
 	inspectClaimFolder,
 	isOwnedClaimFolder,
 	isOwnedRecordsFile,
+	KEEP_DIR,
 	MISSING_ENTRY_SCHEMA,
 	newNonce,
 } from "./record-files.ts";
@@ -28,11 +30,35 @@ async function inspectClaimFolderInTransit(path: string) {
 	}
 }
 
+async function foreignKeepEntries(keep: string) {
+	if (!(await isRealFolder(keep))) return ["."];
+
+	return (await readdir(keep)).filter((name) => !isKeepEntryName(name));
+}
+
+async function removeKeepFolder(keep: string) {
+	const foreign = await foreignKeepEntries(keep);
+
+	if (foreign.length > 0) return foreign.map((name) => join(KEEP_DIR, name));
+
+	for (const name of await readdir(keep)) {
+		// oxlint-disable-next-line no-await-in-loop -- one entry at a time keeps the first failure deterministic
+		await unlink(join(keep, name));
+	}
+
+	await rmdir(keep);
+
+	return [];
+}
+
 async function listForeignEntries(folder: string, entries: readonly string[]) {
 	const foreign: string[] = [];
 
 	for (const name of entries) {
-		if (name === CLAIM_DIR || isOwnedClaimFolder(name)) {
+		if (name === KEEP_DIR) {
+			// oxlint-disable-next-line no-await-in-loop -- the list keeps the order of the entries
+			foreign.push(...(await foreignKeepEntries(join(folder, name))).map((inner) => join(name, inner)));
+		} else if (name === CLAIM_DIR || isOwnedClaimFolder(name)) {
 			// oxlint-disable-next-line no-await-in-loop -- the list keeps the order of the entries
 			const contents = await inspectClaimFolderInTransit(join(folder, name));
 
@@ -72,6 +98,8 @@ async function deleteMovedRecords(moved: string) {
 		else if (name === CLAIM_DIR || isOwnedClaimFolder(name)) await removeOwnedFolder(path);
 		// oxlint-disable-next-line no-await-in-loop
 		else if (name === TAKEOVER_DIR) await removeOwnedFolder(path, TAKER_FILE);
+		// oxlint-disable-next-line no-await-in-loop
+		else if (name === KEEP_DIR) foreign.push(...(await removeKeepFolder(path)));
 		else foreign.push(name);
 	}
 

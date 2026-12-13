@@ -352,6 +352,8 @@ void describe("live script model contract", () => {
 			"PI_SUBAGENT_RUN_USAGE_FILE",
 			"PI_SUBAGENT_JOB_LOG_DIR",
 			"PI_SUBAGENT_JOB_LOG_ERROR",
+			"PI_SUBAGENT_FOLDER_WORKTREE",
+			"PI_SUBAGENT_FOLDER_WORKTREE_RECORDS",
 		];
 
 		const dirtyBase: NodeJS.ProcessEnv = {
@@ -363,6 +365,8 @@ void describe("live script model contract", () => {
 			PI_SUBAGENT_RUN_USAGE_FILE: "/outer/child.jsonl.run-usage-1",
 			PI_SUBAGENT_JOB_LOG_DIR: "/tmp/pi-jobs-1000/outer",
 			PI_SUBAGENT_JOB_LOG_ERROR: "outer failure",
+			PI_SUBAGENT_FOLDER_WORKTREE: "/outer/worktree",
+			PI_SUBAGENT_FOLDER_WORKTREE_RECORDS: "/outer/records",
 			PI_SUBAGENT_AGENT: "outer",
 			PI_DENY_TOOLS: "bash",
 			PI_SUBAGENT_EXEC_COMMAND: "1",
@@ -436,6 +440,8 @@ void describe("live script model contract", () => {
 					PI_SUBAGENT_RUN_USAGE_FILE: "/outer/child.jsonl.run-usage-1",
 					PI_SUBAGENT_JOB_LOG_DIR: "/tmp/pi-jobs-1000/outer",
 					PI_SUBAGENT_JOB_LOG_ERROR: "outer failure",
+					PI_SUBAGENT_FOLDER_WORKTREE: "/outer/worktree",
+					PI_SUBAGENT_FOLDER_WORKTREE_RECORDS: "/outer/records",
 				},
 			});
 
@@ -471,6 +477,8 @@ void describe("live script model contract", () => {
 				"PI_SUBAGENT_RUN_USAGE_FILE",
 				"PI_SUBAGENT_JOB_LOG_DIR",
 				"PI_SUBAGENT_JOB_LOG_ERROR",
+				"PI_SUBAGENT_FOLDER_WORKTREE",
+				"PI_SUBAGENT_FOLDER_WORKTREE_RECORDS",
 			]) {
 				assert.equal(key in delivered, false, `${key} must be absent for a root parent`);
 			}

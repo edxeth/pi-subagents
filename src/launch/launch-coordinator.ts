@@ -29,6 +29,8 @@ import { getNoSessionSeedMode, seedPreparedSubagentSession } from "./seed-child-
 import {
 	childSkillLaunchArgs,
 	childWorktreeEnv,
+	folderWorktreeEnv,
+	keepFolderWorktreeForContinuedChild,
 	type LaunchedChildWorktree,
 	prepareChildWorktree,
 	type ProvisionedChildWorktree,
@@ -197,12 +199,20 @@ async function finishCoordinatedLaunch(
 	}
 
 	await persistLaunchMetadata(prepared, seedMode, launchMetadata);
+	const childCwd = forcedCwd ?? prepared.runtimePaths.effectiveCwd ?? ctx.cwd;
+
+	await keepFolderWorktreeForContinuedChild({
+		name: params.name,
+		cwd: childCwd,
+		parentClosePolicy: launchMetadata.parentClosePolicy,
+	});
 
 	const { provisionedWorktree } = options;
 
-	const worktreeEnv = provisionedWorktree
-		? provisionedChildWorktreeEnv(provisionedWorktree)
-		: childWorktreeEnv(worktree);
+	const worktreeEnv = {
+		...(provisionedWorktree ? provisionedChildWorktreeEnv(provisionedWorktree) : childWorktreeEnv(worktree)),
+		...folderWorktreeEnv(worktree?.metadata ?? provisionedWorktree, childCwd),
+	};
 
 	const envVars = applyChildSessionEnv(prepared, params, launchMetadata, worktreeEnv);
 	const skillLaunchArgs = await childSkillLaunchArgs(worktree ?? provisionedWorktree, prepared, options.mode, ctx.cwd);
