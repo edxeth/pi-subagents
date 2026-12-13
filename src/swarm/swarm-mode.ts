@@ -29,6 +29,8 @@ const USAGE =
 
 const PRINT_RUN_START_LIMIT_MS = 10_000;
 
+const TYPED_TASK = { deliverAs: "steer", expandPromptTemplates: true } as const;
+
 const ORCHESTRATOR_REFUSAL =
 	"/swarm does not run in orchestrator mode: the lead of a swarm reads, writes and runs commands itself, and orchestrator mode takes those tools away. Turn orchestrator mode off (/subagents or Alt+S, then Orchestrator), then run /swarm again.";
 
@@ -205,7 +207,7 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 				{ triggerTurn: false },
 			);
 			instructionsSent = true;
-			pi.sendUserMessage(task, { deliverAs: "steer" });
+			pi.sendUserMessage(task, TYPED_TASK);
 		});
 	}
 
@@ -278,7 +280,7 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 
 			if (current) {
 				await sendAndHoldInPrintMode(ctx, () => {
-					pi.sendUserMessage(swarmAddition(current.boardFile, text), { deliverAs: "steer" });
+					pi.sendUserMessage(swarmAddition(current.boardFile, text), TYPED_TASK);
 				});
 
 				return;

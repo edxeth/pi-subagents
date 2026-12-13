@@ -50,6 +50,7 @@ export interface ReceiverSdkOptions {
 	mode?: "tui" | "rpc" | "print";
 	before?: ExtensionFactory[];
 	after?: ExtensionFactory[];
+	skillPaths?: string[];
 	notify?: (message: string, type?: "info" | "warning" | "error") => void;
 }
 
@@ -114,6 +115,7 @@ export async function receiverSdkSession(t: TestContext, options: ReceiverSdkOpt
 		settingsManager: settings,
 		noExtensions: true,
 		noSkills: true,
+		additionalSkillPaths: options.skillPaths,
 		noPromptTemplates: true,
 		noThemes: true,
 		noContextFiles: true,

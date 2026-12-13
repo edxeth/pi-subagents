@@ -142,7 +142,7 @@ instructions arrive once, as a hidden message in front of your task.
 
 | Command | What it does |
 | --- | --- |
-| `/swarm <task>` | With no swarm active: turns swarm mode on, creates a new board, and sends the swarm instructions followed by your task. With a swarm active: sends only the task, with one line in front that says to add it to the swarm and names the board; the instructions are not sent again. |
+| `/swarm <task>` | With no swarm active: turns swarm mode on, creates a new board, and sends the swarm instructions followed by your task. The task goes in as if you typed it: a `/skill:` command or prompt template at its start expands. With a swarm active: sends only the task, with one line in front that says to add it to the swarm and names the board; the instructions are not sent again. |
 | `/swarm stop` | Turns swarm mode off and tells the lead to start no new tasks for the swarm. Subagents that still run keep running. With no swarm active it only says so. |
 | `/swarm` | Shows whether a swarm is active, its board, and the usage. Changes nothing. |
 

@@ -31,6 +31,7 @@ interface SwarmSessionOptions {
 	orchestrator?: boolean;
 	environment?: Record<string, string>;
 	dir?: string;
+	skillPaths?: string[];
 }
 
 async function swarmSession(t: TestContext, options: SwarmSessionOptions = {}) {
@@ -40,6 +41,7 @@ async function swarmSession(t: TestContext, options: SwarmSessionOptions = {}) {
 	const receiver = await receiverSdkSession(t, {
 		persisted: options.persisted ?? true,
 		dir: options.dir,
+		skillPaths: options.skillPaths,
 		notify: (message) => notices.push(message),
 		after: [
 			(pi) =>
@@ -156,6 +158,23 @@ void describe("/swarm", () => {
 			].join("\n"),
 		);
 		assert.deepEqual(stateEntries(h).at(-1), onState(h, boardFile));
+	});
+
+	void it("sends the task as typed input, so a skill command at its start loads the skill", async (t) => {
+		const skillDir = join(createTestDir(), "fixture");
+		mkdirSync(skillDir, { recursive: true });
+		writeFileSync(
+			join(skillDir, "SKILL.md"),
+			"---\nname: fixture\ndescription: Test skill\n---\n\nFIXTURE-SKILL-BODY\n",
+		);
+		const h = await swarmSession(t, { skillPaths: [skillDir] });
+
+		await startSwarm(h, "/skill:fixture Fix the parser");
+
+		const task = contextMessages(h).findLast((message) => message.role === "user")?.text ?? "";
+		assert.match(task, /^<skill name="fixture"/);
+		assert.match(task, /FIXTURE-SKILL-BODY/);
+		assert.match(task, /Fix the parser$/);
 	});
 
 	void it("cuts a long first line of the task to a short board title", async (t) => {
