@@ -666,14 +666,14 @@ The note contains agents with `description` fields and describes each one by how
   can launch: researcher, reviewer (1 level deep, 2 at a time)
   llm-as-a-verifier: true (3 attempts)
   limits: timeout 1h, idle-timeout 30m, context-warn 30%, report-context-usage false
-  messaging: messages its parent (you) and its siblings (message-to: parent, siblings); accepts messages from nobody (message-from: none)
+  messaging: messages you and its siblings; accepts messages from nobody
 ```
 
 - `behavior` lists labels. `wait_here` or `later_message`: whether the tool call waits for the result. `visible_terminal` or `hidden_process`: whether a terminal opens. `fresh_chat_needs_full_brief` or `copy_of_this_chat`: whether the child starts clean, so the parent must write a self-contained task, or sees the parent transcript. `exits_automatically` or `human_or_agent_must_finish`: whether the child closes itself. `own_worktree`: the child edits its own [child worktree](#child-worktrees), and its changes reach the parent checkout only through the handoff; it appears for agents whose launches try a worktree and for `llm-as-a-verifier` agents, and states the agent's setting, not the folder's state: the launch result says when a launch fell back.
 - `models` marks the default model with `(default)` and lists the accepted overrides; `any model ref` accepts any available model. `(default; no overrides)`, or no `models` line, means the agent ignores model and thinking overrides.
 - `can launch` shows `spawning` (`any agent` for `spawning: true`), with `spawn-depth` as levels deep and `spawn-width` as how many at a time.
 - `limits` shows `timeout`, `idle-timeout`, `context-warn` and `report-context-usage: false`.
-- `messaging` shows the agent's [message rules](#message-rules) in words, read from the parent's side: `its parent (you)` is the session that reads the note. It names only a field that differs from the default `parent, children`, and appears only when the session has the `subagent_message` tool. `llm-as-a-verifier` agents never get it, since their attempts neither send nor receive messages.
+- `messaging` shows the agent's [message rules](#message-rules) in words, read from the parent's side: `you` is the session that reads the note, so for the top-level session `parent` and `root` both read `you`. It describes `message-to` after `messages` and `message-from` after `accepts messages from`, and only a field that differs from the default `parent, children`, and appears only when the session has the `subagent_message` tool. `llm-as-a-verifier` agents never get it, since their attempts neither send nor receive messages.
 
 The `<rules>` part after the entries explains only the labels and lines the entries use. What a stop by a limit means, and how a worktree child's changes reach the parent checkout, is said in the result that reports it (see [What the parent receives](#what-the-parent-receives) and [The handoff](#the-handoff)).
 

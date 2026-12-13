@@ -40,23 +40,34 @@ const MESSAGING_RULE = /^- messaging: /m;
 void describe("roster messaging line: a parent learns the non-default message rules of an agent it may launch", () => {
 	afterEach(() => resetSubagentStateForTest());
 
-	void it("states narrowed or widened rules from the parent's side, with the rule that explains the line", () => {
+	void it("states narrowed or widened rules in words from the parent's side, with the rule that explains the line", () => {
 		const reminder = roster("message-to: parent, siblings\nmessage-from: none");
 
-		assert.match(
-			reminder,
-			/^ {2}messaging: messages its parent \(you\) and its siblings \(message-to: parent, siblings\); accepts messages from nobody \(message-from: none\)$/m,
-		);
+		assert.match(reminder, /^ {2}messaging: messages you and its siblings; accepts messages from nobody$/m);
 		assert.match(reminder, MESSAGING_RULE);
 	});
 
 	void it("states only the field that differs from the default", () => {
 		const reminder = roster("message-from: parent:talker");
 
-		assert.match(
-			reminder,
-			/^ {2}messaging: accepts messages from its parent launched from the talker agent \(message-from: parent:talker\)$/m,
-		);
+		assert.match(reminder, /^ {2}messaging: accepts messages from its parent launched from the talker agent$/m);
+	});
+
+	void it("names the top-level session once as you when it reads the list, and apart from you when a subagent reads it", () => {
+		assert.match(roster("message-from: parent, root"), /^ {2}messaging: accepts messages from you$/m);
+
+		process.env.PI_SUBAGENT_SESSION = join(createTestDir(), "lead.jsonl");
+		process.env.PI_SUBAGENT_AGENT = "talker";
+
+		try {
+			assert.match(
+				roster("message-from: parent, root"),
+				/^ {2}messaging: accepts messages from you and the top-level session$/m,
+			);
+		} finally {
+			delete process.env.PI_SUBAGENT_SESSION;
+			delete process.env.PI_SUBAGENT_AGENT;
+		}
 	});
 
 	void it("adds no line or rule for default rules, written or not", () => {

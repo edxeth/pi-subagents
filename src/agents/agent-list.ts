@@ -2,7 +2,6 @@ import type { ResolvedAgentDefinition } from "./definitions.ts";
 import { getEffectiveAgentDefinitions } from "./definitions.ts";
 import { buildModelRef, type IsKnownModel, parseAllowedModels } from "./model-refs.ts";
 import { resolveSubagentWorktree } from "../launch/policy.ts";
-import type { MessageRule } from "./message-rule-syntax.ts";
 import {
 	canAskParent,
 	DEFAULT_MESSAGE_RULE,
@@ -43,8 +42,7 @@ export interface AgentListEntry {
 	contextWarnThreshold?: string;
 	contextWarnStep?: string;
 	reportContextUsage?: boolean;
-	messageTo?: MessageRule;
-	messageFrom?: MessageRule;
+	messagingSummary?: string;
 	ownWorktree: boolean;
 	asksParent: boolean;
 	visibleTo: string[];
@@ -115,8 +113,7 @@ function toAgentListEntry(
 	setOptionalField(entry, "contextWarnThreshold", agent.contextWarnThreshold);
 	setOptionalField(entry, "contextWarnStep", agent.contextWarnStep);
 	setOptionalField(entry, "reportContextUsage", agent.reportContextUsage);
-	setOptionalField(entry, "messageTo", agent.messageTo);
-	setOptionalField(entry, "messageFrom", agent.messageFrom);
+	setOptionalField(entry, "messagingSummary", describeChildMessaging(agent, parent));
 
 	return { ...entry, visibleTo: agent.visibleTo ?? ["all"] } satisfies AgentListEntry;
 }
@@ -232,7 +229,7 @@ function renderLimitsLine(entry: AgentListEntry) {
 function getMessagingSummary(entry: AgentListEntry, options: AgentListRenderOptions) {
 	if (options.messaging !== true || entry.llmAsVerifier === true) return undefined;
 
-	return describeChildMessaging(entry);
+	return entry.messagingSummary;
 }
 
 function renderMessagingLine(entry: AgentListEntry, options: AgentListRenderOptions) {

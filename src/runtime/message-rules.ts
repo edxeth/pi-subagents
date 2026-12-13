@@ -159,10 +159,14 @@ const LAUNCHER_SCOPES: ScopeWordTable = {
 	descendants: "its descendants",
 };
 
-const LAUNCHER_SCOPE_WORDS: ScopeWords = {
-	wholeScope: { ...LAUNCHER_SCOPES, parent: "its parent (you)" },
-	beforeAgentName: { ...LAUNCHER_SCOPES, all: "members" },
-};
+function launcherScopeWords(reader: MemberFacts) {
+	const readerScopes = reader.root ? { parent: "you", root: "you", ancestors: "you" } : { parent: "you" };
+
+	return {
+		wholeScope: { ...LAUNCHER_SCOPES, ...readerScopes },
+		beforeAgentName: { ...LAUNCHER_SCOPES, all: "members" },
+	} satisfies ScopeWords;
+}
 
 function describeSelector(selector: MessageSelector, words: ScopeWords) {
 	if (selector.agent === undefined) return words.wholeScope[selector.scope];
@@ -171,7 +175,7 @@ function describeSelector(selector: MessageSelector, words: ScopeWords) {
 }
 
 function describeList(selectors: readonly MessageSelector[], words: ScopeWords) {
-	const parts = selectors.map((selector) => describeSelector(selector, words));
+	const parts = [...new Set(selectors.map((selector) => describeSelector(selector, words)))];
 
 	return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts.join("");
 }
@@ -192,20 +196,20 @@ export function describeMessageReach(messageTo: MessageRule) {
 
 const DEFAULT_RULE_TEXT = formatMessageRule(DEFAULT_MESSAGE_RULE);
 
-function describeLauncherHalf(rule: MessageRule | undefined, key: "message-to" | "message-from", verb: string) {
-	if (rule === undefined) return undefined;
-	const text = formatMessageRule(rule);
+function describeLauncherHalf(rule: MessageRule | undefined, verb: string, reader: MemberFacts) {
+	if (rule === undefined || formatMessageRule(rule) === DEFAULT_RULE_TEXT) return undefined;
+	const members = rule === "none" ? "nobody" : describeMembers(rule, launcherScopeWords(reader));
 
-	if (text === DEFAULT_RULE_TEXT) return undefined;
-	const members = rule === "none" ? "nobody" : describeMembers(rule, LAUNCHER_SCOPE_WORDS);
-
-	return `${verb} ${members} (${key}: ${text})`;
+	return `${verb} ${members}`;
 }
 
-export function describeChildMessaging(rules: { messageTo?: MessageRule; messageFrom?: MessageRule }) {
+export function describeChildMessaging(
+	rules: { messageTo?: MessageRule; messageFrom?: MessageRule },
+	reader: MemberFacts,
+) {
 	const halves = [
-		describeLauncherHalf(rules.messageTo, "message-to", "messages"),
-		describeLauncherHalf(rules.messageFrom, "message-from", "accepts messages from"),
+		describeLauncherHalf(rules.messageTo, "messages", reader),
+		describeLauncherHalf(rules.messageFrom, "accepts messages from", reader),
 	].filter((half): half is string => half !== undefined);
 
 	return halves.length > 0 ? halves.join("; ") : undefined;
