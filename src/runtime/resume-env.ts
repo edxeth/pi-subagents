@@ -4,7 +4,7 @@ import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "../launch/context-boundary
 import { parseEnvString } from "../launch/env.ts";
 import { persistedUserAgentConfigDir } from "../launch/runtime-paths.ts";
 import { getSkillVisibilitySpec, PI_SUBAGENT_SKILL_VISIBILITY } from "../launch/skill-visibility.ts";
-import { persistedChildWorktreeEnv } from "../launch/worktree-launch.ts";
+import { childWorktreeEnv, persistedChildWorktreeEnv } from "../launch/worktree-launch.ts";
 import { buildResumeSpawnEnv } from "../spawn/policy.ts";
 import { execCommandOptInEnv } from "../tools/policy.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
@@ -94,9 +94,12 @@ export function buildResumeEnvVars(input: ResumeEnvInput) {
 		: "";
 	Object.assign(envVars, parentIdentityEnv());
 
-	if (input.invocationMetadata?.worktree) {
-		Object.assign(envVars, persistedChildWorktreeEnv(input.invocationMetadata.worktree));
-	}
+	Object.assign(
+		envVars,
+		input.invocationMetadata?.worktree
+			? persistedChildWorktreeEnv(input.invocationMetadata.worktree)
+			: childWorktreeEnv(undefined),
+	);
 
 	return {
 		envVars,
@@ -149,20 +152,19 @@ function applyResumeDenyToolsEnv(
 
 	for (const toolName of resumeSpawnEnv.denyToolsToAdd) denyTools.add(toolName);
 
-	if (denyTools.size > 0) envVars.PI_DENY_TOOLS = [...denyTools].join(",");
+	envVars.PI_DENY_TOOLS = [...denyTools].join(",");
 }
 
 function collectPersistedDenyTools(launchMetadata: StoredSubagentLaunchMetadata | undefined) {
+	if (launchMetadata?.denyTools) return new Set<string>(launchMetadata.denyTools);
+
 	const denyTools = new Set<string>();
 
-	if (launchMetadata?.denyTools?.length) {
-		for (const toolName of launchMetadata.denyTools) denyTools.add(toolName);
-	} else if (process.env.PI_DENY_TOOLS) {
-		for (const toolName of process.env.PI_DENY_TOOLS.split(",")
-			.map((rawToolName) => rawToolName.trim())
-			.filter(Boolean)) {
-			denyTools.add(toolName);
-		}
+	for (const toolName of (process.env.PI_DENY_TOOLS ?? "")
+		.split(",")
+		.map((rawToolName) => rawToolName.trim())
+		.filter(Boolean)) {
+		denyTools.add(toolName);
 	}
 
 	return denyTools;
@@ -242,6 +244,8 @@ function applyResumeIdentityEnv(
 	envVars.PI_SUBAGENT_NAME = identity.invocationMetadata?.name ?? identity.name;
 	envVars.PI_SUBAGENT_AGENT = identity.agent ?? "";
 	envVars.PI_SUBAGENT_SESSION = identity.sessionFile;
+	envVars.PI_SUBAGENT_PARENT_SESSION = "";
+	envVars.PI_SUBAGENT_SURFACE = "";
 	envVars[PI_SUBAGENT_RUN_USAGE_FILE] = newRunUsageFile(identity.sessionFile);
 	envVars.PI_SUBAGENT_AUTO_EXIT = identity.resumedAutoExit ? "1" : "";
 	envVars.PI_PACKAGE_DIR = "";

@@ -7,7 +7,8 @@ import { getSkillVisibilitySpec } from "../../src/launch/skill-visibility.ts";
 import { forgetSessionJobLogFolder, jobLogTempRoot, noteJobLogSession } from "../../src/runtime/job-log-folders.ts";
 import { buildResumeEnvVars } from "../../src/runtime/resume-env.ts";
 import { restartSubagentForTimeoutWrapUp } from "../../src/runtime/timeout-wrap-up.ts";
-import { buildResumeSpawnEnv } from "../../src/spawn/policy.ts";
+import { buildResumeSpawnEnv, type SpawnPolicyResult } from "../../src/spawn/policy.ts";
+import type { StoredSubagentLaunchMetadata } from "../../src/session/session-files.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import {
 	afterEach,
@@ -21,10 +22,15 @@ import {
 	writeFileSync,
 } from "../support/index.ts";
 
-function launchEnv(parentSessionFile: string | null, sessionMode: "standalone" | "lineage-only") {
+function launchEnv(
+	parentSessionFile: string | null,
+	sessionMode: "standalone" | "lineage-only",
+	spawnPolicy?: SpawnPolicyResult,
+) {
 	return getBaseSubagentEnvVars(
 		{
 			agentDefs: null,
+			spawnPolicy,
 			denySet: new Set<string>(),
 			runtimePaths: { localAgentConfigDir: null },
 			sessionFile: parentSessionFile,
@@ -35,12 +41,26 @@ function launchEnv(parentSessionFile: string | null, sessionMode: "standalone" |
 	);
 }
 
-function resumeEnv(parentSessionFile: string | undefined) {
+function resumeEnv(parentSessionFile: string | undefined, launched?: Pick<StoredSubagentLaunchMetadata, "denyTools">) {
+	const launchMetadata: StoredSubagentLaunchMetadata | undefined = launched && {
+		version: 1,
+		timestamp: "",
+		name: "child",
+		mode: "background",
+		sessionMode: "standalone",
+		autoExit: true,
+		parentClosePolicy: "terminate",
+		async: true,
+		noContextFiles: false,
+		noSession: false,
+		...launched,
+	};
+
 	return buildResumeEnvVars({
 		sessionFile: "/s/child.jsonl",
 		name: "child",
-		invocationMetadata: undefined,
-		launchMetadata: undefined,
+		invocationMetadata: launchMetadata,
+		launchMetadata,
 		savedExtensions: undefined,
 		resumeSpawnEnv: buildResumeSpawnEnv(undefined, 0, null),
 		previousTimeout: null,
@@ -60,6 +80,29 @@ function asSubagentProcess<T>(sessionFile: string, body: () => T) {
 		if (saved === undefined) delete process.env.PI_SUBAGENT_SESSION;
 		else process.env.PI_SUBAGENT_SESSION = saved;
 	}
+}
+
+const WORKTREE_IDENTITY_KEYS = [
+	"PI_SUBAGENT_WORKTREE_PATH",
+	"PI_SUBAGENT_WORKTREE_PARENT_ROOT",
+	"PI_SUBAGENT_WORKTREE_RECORDS",
+	"PI_SUBAGENT_WORKTREE_BRANCH",
+] as const;
+
+function cleared(value: string | undefined) {
+	return value === "" || value === "<unset>";
+}
+
+function leaked(env: Record<string, string | undefined>) {
+	return {
+		surface: !cleared(env.PI_SUBAGENT_SURFACE),
+		parentSession: !cleared(env.PI_SUBAGENT_PARENT_SESSION),
+		deniedTools: env.PI_DENY_TOOLS === undefined || env.PI_DENY_TOOLS.split(",").includes("subagent_status"),
+	};
+}
+
+function leakedWorktree(env: Record<string, string | undefined>) {
+	return WORKTREE_IDENTITY_KEYS.filter((key) => !cleared(env[key]));
 }
 
 const PARENT_MESSAGING_KEYS = [
@@ -151,6 +194,43 @@ void describe("the parent's inbox in a child's environment (ADR 0006, Parent inb
 	void it("names the launching parent's inbox in every session mode, standalone included", () => {
 		assert.equal(launchEnv("/s/parent.jsonl", "lineage-only").PI_SUBAGENT_PARENT_INBOX, "/s/parent.jsonl.inbox");
 		assert.equal(launchEnv("/s/parent.jsonl", "standalone").PI_SUBAGENT_PARENT_INBOX, "/s/parent.jsonl.inbox");
+	});
+
+	void it("keeps the calling subagent's own terminal, tool denials, parent link and worktree out of every launch, resume and wrap-up", async () => {
+		const callerOwn = {
+			PI_SUBAGENT_SURFACE: "t-caller-pane",
+			PI_DENY_TOOLS: "subagent_status",
+			PI_SUBAGENT_PARENT_SESSION: "/s/grandparent.jsonl",
+			PI_SUBAGENT_WORKTREE_PATH: "/w/caller-checkout",
+			PI_SUBAGENT_WORKTREE_PARENT_ROOT: "/w/caller-parent",
+			PI_SUBAGENT_WORKTREE_RECORDS: "/w/caller-records",
+			PI_SUBAGENT_WORKTREE_BRANCH: "caller-branch",
+		};
+
+		const keys = Object.keys(callerOwn);
+		const saved = keys.map((key) => [key, process.env[key]] as const);
+
+		Object.assign(process.env, callerOwn);
+
+		const nothingLeaked = { surface: false, parentSession: false, deniedTools: false };
+		const spawning: SpawnPolicyResult = { allowed: true, childBudget: 1, spawnableAgents: true, effectiveWidth: null };
+
+		try {
+			assert.deepEqual(leaked(launchEnv("/s/mid.jsonl", "standalone")), nothingLeaked);
+			assert.deepEqual(leaked(launchEnv("/s/mid.jsonl", "standalone", spawning)), nothingLeaked);
+			const resumed = resumeEnv("/s/mid.jsonl", { denyTools: [] });
+			const wrapUp = await wrapUpParentMessagingEnv({}, keys);
+
+			assert.deepEqual(leaked(resumed), nothingLeaked);
+			assert.deepEqual(leaked(wrapUp), nothingLeaked);
+			assert.deepEqual(leakedWorktree(resumed), []);
+			assert.deepEqual(leakedWorktree(wrapUp), []);
+		} finally {
+			for (const [key, value] of saved) {
+				if (value === undefined) delete process.env[key];
+				else process.env[key] = value;
+			}
+		}
 	});
 
 	void it("names the resuming session's inbox on resume", () => {

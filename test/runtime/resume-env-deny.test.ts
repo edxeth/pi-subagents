@@ -594,7 +594,9 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 			assert.equal(line("PI_SUBAGENT_CONTEXT_WARN_STEP"), "PI_SUBAGENT_CONTEXT_WARN_STEP=");
 			assert.equal(line("PI_SUBAGENT_AGENT"), "PI_SUBAGENT_AGENT=");
 			assert.ok(!line("PI_SUBAGENT_TIMEOUT_STARTED_AT"), "no STARTED_AT without a budget");
-			assert.match(line("PI_DENY_TOOLS") ?? "", /(,|^)subagent(,|$)/);
+			const deniedTools = (line("PI_DENY_TOOLS") ?? "").replace(/^PI_DENY_TOOLS=/, "").split(",");
+			assert.ok(deniedTools.includes("subagent"), deniedTools.join(","));
+			assert.ok(!deniedTools.includes("legacytool"), "the resuming session's own denials stay out");
 		} finally {
 			for (const [name, value] of saved) {
 				if (value === undefined) delete process.env[name];
@@ -603,7 +605,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 		}
 	});
 
-	void it("writes the persisted deny list exactly for a granted caller and leaves an empty deny unset", async () => {
+	void it("writes the persisted deny list exactly for a granted caller, and an empty deny as an empty value so the caller's own list cannot leak", async () => {
 		const dir = createTestDir();
 
 		const bin = writeExecutable(
@@ -626,7 +628,7 @@ if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESS
 		process.env.PI_SUBAGENT_SPAWNABLE = "true";
 		process.env.PI_SUBAGENT_SPAWN_BUDGET = "2";
 		process.env.PI_SUBAGENT_SPAWN_DEPTH = "1";
-		delete process.env.PI_DENY_TOOLS;
+		process.env.PI_DENY_TOOLS = "subagent_status";
 
 		const writeSession = async (name: string, denyTools: string[]) => {
 			const sessionFile = join(dir, `${name}.jsonl`);
@@ -681,10 +683,7 @@ if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESS
 			);
 			const emptyEnv = await readNonEmptyFileEventually(`${join(dir, "granted-empty-deny.jsonl")}.env`);
 
-			assert.ok(
-				!findEnvEntry(emptyEnv, "PI_DENY_TOOLS"),
-				`PI_DENY_TOOLS must be absent for an empty deny, got ${JSON.stringify(findEnvEntry(emptyEnv, "PI_DENY_TOOLS"))}`,
-			);
+			assert.equal(findEnvEntry(emptyEnv, "PI_DENY_TOOLS"), "PI_DENY_TOOLS=");
 		} finally {
 			for (const [name, value] of saved) {
 				if (value === undefined) delete process.env[name];

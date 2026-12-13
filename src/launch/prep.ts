@@ -416,7 +416,7 @@ function applySpawnEnvVars(envVars: ChildEnvVars, denySet: Set<string>, spawnPol
 		for (const toolName of SPAWNING_TOOL_NAMES) deniedTools.add(toolName);
 	}
 
-	if (deniedTools.size > 0) envVars.PI_DENY_TOOLS = [...deniedTools].join(",");
+	envVars.PI_DENY_TOOLS = [...deniedTools].join(",");
 }
 
 export function getBaseSubagentEnvVars(
@@ -449,7 +449,9 @@ export function getBaseSubagentEnvVars(
 	);
 	const sessionMode = resolveEffectiveSessionMode(params, prepared.agentDefs);
 
-	if (sessionMode !== "standalone" && prepared.sessionFile) envVars.PI_SUBAGENT_PARENT_SESSION = prepared.sessionFile;
+	// WARNING: set these unconditionally: a child inherits its caller's environment, so an unset key leaks the caller's own value.
+	envVars.PI_SUBAGENT_PARENT_SESSION = sessionMode !== "standalone" && prepared.sessionFile ? prepared.sessionFile : "";
+	envVars.PI_SUBAGENT_SURFACE = "";
 	envVars.PI_SUBAGENT_PARENT_INBOX = openParentInbox(prepared.sessionFile);
 	envVars[PI_SUBAGENT_TREE_DIR] = openTreeDirectory();
 	Object.assign(envVars, launchJobLogEnv());

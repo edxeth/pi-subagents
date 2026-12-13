@@ -15,7 +15,7 @@ import { writeResumeTaskArtifact } from "../launch/prompt-artifacts.ts";
 import { buildResumePiArgs, getResumeCwd } from "../launch/resume.ts";
 import { persistedUserAgentConfigDir } from "../launch/runtime-paths.ts";
 import { buildInteractiveShellCommand } from "../launch/shell-command.ts";
-import { persistedChildWorktreeEnv } from "../launch/worktree-launch.ts";
+import { childWorktreeEnv, persistedChildWorktreeEnv } from "../launch/worktree-launch.ts";
 import { getSkillVisibilitySpec, PI_SUBAGENT_SKILL_VISIBILITY } from "../launch/skill-visibility.ts";
 import { closeSurfaceAsync } from "../mux/io.ts";
 import { createSurface, sendShellCommand } from "../mux.ts";
@@ -133,7 +133,7 @@ function applyWrapUpDenyEnv(env: Record<string, string>, invocationMetadata: Sto
 	env[PI_SUBAGENT_SKILL_VISIBILITY] = getSkillVisibilitySpec(invocationMetadata.skills);
 	const deniedTools = collectWrapUpDeniedTools(invocationMetadata);
 
-	if (deniedTools.size > 0) env.PI_DENY_TOOLS = [...deniedTools].join(",");
+	env.PI_DENY_TOOLS = [...deniedTools].join(",");
 }
 
 function applyWrapUpBudgetEnv(env: Record<string, string>, running: RunningSubagent) {
@@ -152,6 +152,8 @@ function applyWrapUpIdentityEnv(env: Record<string, string>, running: RunningSub
 	env.PI_SUBAGENT_NAME = running.name;
 	env.PI_SUBAGENT_AGENT = running.agent ?? "";
 	env.PI_SUBAGENT_SESSION = running.sessionFile;
+	env.PI_SUBAGENT_PARENT_SESSION = "";
+	env.PI_SUBAGENT_SURFACE = "";
 	// WARNING: a file of its own: the previous process can outlive a failed close and still write its report.
 	env[PI_SUBAGENT_RUN_USAGE_FILE] = openRunUsageGeneration(running);
 	env.PI_SUBAGENT_AUTO_EXIT = "1";
@@ -177,7 +179,10 @@ function buildWrapUpEnv(invocationMetadata: StoredSubagentLaunchMetadata, runnin
 	applyWrapUpIdentityEnv(env, running);
 	Object.assign(env, messageRuleEnv(invocationMetadata));
 
-	if (invocationMetadata.worktree) Object.assign(env, persistedChildWorktreeEnv(invocationMetadata.worktree));
+	Object.assign(
+		env,
+		invocationMetadata.worktree ? persistedChildWorktreeEnv(invocationMetadata.worktree) : childWorktreeEnv(undefined),
+	);
 
 	return env;
 }
