@@ -1,5 +1,5 @@
 import { agentTag } from "../agents/agent-tag.ts";
-import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
 import {
 	endedAtToolUseBoundary,
@@ -25,6 +25,7 @@ import { lazyTypeboxSchemas } from "./optional-dependency.ts";
 import { ProviderErrorRecoveryController, resolveProviderRecoveryDelaysMs } from "./provider-error-recovery.ts";
 import { type CompactionAbortTakeover, installPiNativeRecovery } from "./pi-native-recovery.ts";
 import { installQuestionOutcome } from "./question-outcome.ts";
+import { openQuestion } from "../runtime/open-question.ts";
 import { SUBAGENT_DONE_TOOL_NAME, SUBAGENT_LAUNCH_TOOL_NAMES, SUBAGENT_TOOL_EXPOSURE } from "./tool-names.ts";
 import { installWorktreeChild } from "./worktree-child-hooks.ts";
 import { installChildMessaging } from "./child-messaging.ts";
@@ -50,6 +51,10 @@ const MAX_CONSECUTIVE_TOOL_BOUNDARY_ENDS = 3;
 const doneSchemas = lazyTypeboxSchemas((Type) => ({
 	terminatingResult: Type.Object({ terminate: Type.Literal(true) }),
 }));
+
+function ownWorkRuns() {
+	return getPublishedRunningSubagentCount() > 0 || runningJobCount() > 0;
+}
 
 function isTerminatingToolResult(result: unknown): result is { terminate: true } {
 	const typebox = doneSchemas();
@@ -224,6 +229,7 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 		let autoExitReArmed = false;
 		let agentStarted = false;
 		let successPending = false;
+		let expiredQuestionId: string | undefined;
 		let consecutiveToolBoundaryEnds = 0;
 		let toolExecutionsThisTurn = 0;
 		let terminatingToolExecutionsThisTurn = 0;
@@ -244,7 +250,23 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 			declaration: answerWait,
 			onEscape: (ctx) => disableAutoExitByOperator(ctx),
 			endRun,
+			endAtNormalEnd: (ctx) => {
+				if (ownWorkRuns() || ctx.hasPendingMessages?.() || !ctx.isIdle()) return;
+				endRun(ctx);
+			},
 		});
+
+		// WARNING: settle an open question at every idle end, also while children run, or the parent's idle clock never sees the wait.
+		const settleOpenQuestionAtEnd = (ctx: ExtensionContext) => {
+			const hold = answerHold.holdAtEnd(ctx);
+
+			if (hold === "expired") {
+				successPending = true;
+				expiredQuestionId = openQuestion()?.id;
+			}
+
+			return hold !== "none";
+		};
 
 		const disableAutoExitByOperator = (ctx: {
 			ui: { setStatus(key: string, message?: string): void; notify(message: string, tone?: string): void };
@@ -272,6 +294,7 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 		pi.on("agent_start", () => {
 			agentStarted = true;
 			successPending = false;
+			expiredQuestionId = undefined;
 			operatorInputHoldCount = 0;
 		});
 
@@ -348,6 +371,8 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 				piNativeRecovery.cancel();
 				consecutiveToolBoundaryEnds = 0;
 
+				if (!autoExitDisabledByOperator && !ctx.hasPendingMessages?.()) settleOpenQuestionAtEnd(ctx);
+
 				return;
 			}
 
@@ -412,15 +437,14 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 
 			if (ctx.hasPendingMessages?.()) return;
 
-			if (getPublishedRunningSubagentCount() > 0 || runningJobCount() > 0) return;
-
-			if (autoExitDisabledByOperator || answerHold.holdsAtEnd(ctx)) return;
+			if (autoExitDisabledByOperator || settleOpenQuestionAtEnd(ctx) || ownWorkRuns()) return;
 			successPending = true;
 		});
 
 		pi.on("agent_settled", (event, ctx) => {
 			if (event.aborted) {
 				successPending = false;
+				expiredQuestionId = undefined;
 				providerErrorRecovery.cancelPendingRecovery();
 				piNativeRecovery.cancel();
 
@@ -431,8 +455,11 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 
 			if (!successPending || autoExitDisabledByOperator) return;
 
-			if (getPublishedRunningSubagentCount() > 0 || runningJobCount() > 0) return;
+			const expiredQuestionStillOpen = expiredQuestionId !== undefined && openQuestion()?.id === expiredQuestionId;
+
+			if (!expiredQuestionStillOpen && ownWorkRuns()) return;
 			successPending = false;
+			expiredQuestionId = undefined;
 			endRun(ctx);
 		});
 

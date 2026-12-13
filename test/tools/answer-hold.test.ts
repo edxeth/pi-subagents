@@ -11,7 +11,7 @@ import { answerLetters, type Child, type ChildEnv, loadChild, QUESTION, sidecar 
 import { assert, describe, it } from "../support/index.ts";
 import { commandContext, extensionContext, recordingUi } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
-import { subagentDoneExtension } from "../support/project.ts";
+import { publishRunningSubagentCountForTest, subagentDoneExtension } from "../support/project.ts";
 import { assistantMessage } from "./agent-loop-messages.ts";
 import { agentEndEvent, agentStartEvent, inputEvent, messageEndEvent } from "./extension-events.ts";
 
@@ -370,6 +370,27 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 		assert.equal(readAnswerWaitSidecar(pane.child.sessionFile), undefined, "the answer withdraws it with the hold");
 	});
 
+	void it("holds for the answer while its own children still run: the wait is declared and shown, and the deadline still ends the run", async (t) => {
+		const pane = await paneWithOpenQuestion(t, {
+			PI_SUBAGENT_IDLE_TIMEOUT: "45",
+			PI_SUBAGENT_TIMEOUT_STARTED_AT: String(Date.now()),
+		});
+
+		publishRunningSubagentCountForTest(() => 1);
+		t.after(() => publishRunningSubagentCountForTest(() => 0));
+		endTurn(t, pane);
+
+		assert.equal(readAnswerWaitSidecar(pane.child.sessionFile)?.questionId, pane.id, "the hold is declared");
+		assert.match(lastStatus(pane) ?? "", new RegExp(`Waiting for your parent's answer to ${pane.id}`));
+		assert.equal(pane.shutdowns(), 0, "the pane stays open");
+
+		t.mock.timers.tick(DEADLINE_SECONDS * 1000);
+		t.mock.timers.tick(1);
+
+		assert.equal(pane.shutdowns(), 1);
+		assert.equal(sidecar(pane.child.sessionFile)?.type, "ping", "the run ends as needs input");
+	});
+
 	void it("a takeover withdraws the declared hold: the operator, not the parent, holds the pane now", async (t) => {
 		const pane = await paneWithOpenQuestion(t, {
 			PI_SUBAGENT_IDLE_TIMEOUT: "180",
@@ -458,5 +479,118 @@ void describe("an interactive auto-exit child holding for a queued question read
 		t.mock.timers.tick(1);
 		assert.equal(pane.shutdowns(), 1, "the pane closes");
 		assert.equal(openQuestion(), undefined);
+	});
+});
+
+void describe("an interactive auto-exit child with its own children still running settles its open question", () => {
+	void it("a late drop of the queued question leaves the pane open until its own child reports", async (t) => {
+		const pane = await paneWithQueuedQuestion(t);
+
+		publishRunningSubagentCountForTest(() => 1);
+		t.after(() => publishRunningSubagentCountForTest(() => 0));
+		endTurn(t, pane);
+		assert.match(lastStatus(pane) ?? "", /^Waiting for your parent's answer/);
+
+		answerLetters(pane.child.parentInbox, "dropped", "its reply_to is not a message id");
+		await realWaitUntil(() => openQuestion() === undefined, 3000, "the late drop");
+		t.mock.timers.tick(1);
+
+		assert.equal(sidecar(pane.child.sessionFile), undefined, "no outcome while its own child runs");
+		assert.equal(pane.shutdowns(), 0, "the pane stays open");
+	});
+
+	void it("a normal end after the reply deadline ends the run as needs input, though its own child still runs", async (t) => {
+		const pane = await paneWithOpenQuestion(t, {
+			PI_SUBAGENT_IDLE_TIMEOUT: "45",
+			PI_SUBAGENT_TIMEOUT_STARTED_AT: String(Date.now()),
+		});
+
+		publishRunningSubagentCountForTest(() => 1);
+		t.after(() => publishRunningSubagentCountForTest(() => 0));
+		endTurn(t, pane);
+		assert.ok(readAnswerWaitSidecar(pane.child.sessionFile), "the first end holds");
+
+		pane.recorder.emit(agentStartEvent(), pane.ctx);
+		t.mock.timers.tick(DEADLINE_SECONDS * 1000);
+		endTurn(t, pane);
+
+		assert.equal(sidecar(pane.child.sessionFile)?.type, "ping");
+		assert.equal(pane.shutdowns(), 1);
+	});
+
+	void it("a turn that ends by launching another child still declares the open question", async (t) => {
+		const pane = await paneWithOpenQuestion(t, {
+			PI_SUBAGENT_IDLE_TIMEOUT: "45",
+			PI_SUBAGENT_TIMEOUT_STARTED_AT: String(Date.now()),
+		});
+
+		publishRunningSubagentCountForTest(() => 1);
+		t.after(() => publishRunningSubagentCountForTest(() => 0));
+		endTurn(t, pane);
+		pane.recorder.emit(agentStartEvent(), pane.ctx);
+		assert.equal(readAnswerWaitSidecar(pane.child.sessionFile), undefined, "the new run released the hold");
+
+		pane.recorder.emit({ type: "turn_start", turnIndex: 0, timestamp: Date.now() }, pane.ctx);
+		pane.recorder.emit(
+			{
+				type: "tool_execution_end",
+				toolCallId: "nested-launch",
+				toolName: "subagent",
+				result: { content: [{ type: "text", text: "started" }], terminate: true },
+				isError: false,
+			},
+			pane.ctx,
+		);
+		pane.recorder.emit(agentEndEvent([assistantMessage("toolUse")]), pane.ctx);
+		pane.recorder.emit({ type: "agent_settled", aborted: false }, pane.ctx);
+		t.mock.timers.tick(1);
+
+		assert.equal(readAnswerWaitSidecar(pane.child.sessionFile)?.questionId, pane.id);
+	});
+
+	void it("a late drop while the last child's report starts a new run waits for that run to end", async (t) => {
+		const pane = await paneWithQueuedQuestion(t);
+		let runStarting = false;
+		let runningChildren = 1;
+		let shutdowns = 0;
+
+		const ctx = extensionContext({ ui: pane.ctx.ui, isIdle: () => !runStarting, shutdown: () => (shutdowns += 1) });
+
+		publishRunningSubagentCountForTest(() => runningChildren);
+		t.after(() => publishRunningSubagentCountForTest(() => 0));
+		pane.recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
+		pane.recorder.emit({ type: "agent_settled", aborted: false }, ctx);
+		assert.match(lastStatus(pane) ?? "", /^Waiting for your parent's answer/);
+
+		runningChildren = 0;
+		runStarting = true;
+		answerLetters(pane.child.parentInbox, "dropped", "its reply_to is not a message id");
+		await realWaitUntil(() => openQuestion() === undefined, 3000, "the late drop");
+		t.mock.timers.tick(1);
+
+		assert.equal(sidecar(pane.child.sessionFile), undefined, "the report's run decides the end");
+		assert.equal(shutdowns, 0);
+	});
+
+	void it("a late drop after the deadline passed and before the run settled keeps the pane open while its own child runs", async (t) => {
+		const pane = await paneWithQueuedQuestion(t);
+
+		publishRunningSubagentCountForTest(() => 1);
+		t.after(() => publishRunningSubagentCountForTest(() => 0));
+		t.mock.timers.tick(DEADLINE_SECONDS * 1000);
+		pane.recorder.emit(agentEndEvent([assistantMessage("stop")]), pane.ctx);
+		assert.ok(openQuestion(), "the expired question is still open at the end of the turn");
+
+		answerLetters(pane.child.parentInbox, "dropped", "its reply_to is not a message id");
+		await realWaitUntil(() => openQuestion() === undefined, 3000, "the late drop");
+		pane.recorder.emit({ type: "agent_settled", aborted: false }, pane.ctx);
+		t.mock.timers.tick(1);
+
+		assert.equal(
+			sidecar(pane.child.sessionFile),
+			undefined,
+			"a dropped question is no reason to end before its own child",
+		);
+		assert.equal(pane.shutdowns(), 0);
 	});
 });

@@ -11,10 +11,13 @@ export interface AnswerHoldOptions {
 	declaration: AnswerWaitDeclaration;
 	onEscape(ctx: ExtensionContext): void;
 	endRun(ctx: ExtensionContext): void;
+	endAtNormalEnd(ctx: ExtensionContext): void;
 }
 
+type AnswerHoldAtEnd = "held" | "expired" | "none";
+
 interface AnswerHold {
-	holdsAtEnd(ctx: ExtensionContext): boolean;
+	holdAtEnd(ctx: ExtensionContext): AnswerHoldAtEnd;
 	release(): void;
 }
 
@@ -100,7 +103,7 @@ export function installAnswerHold(pi: ExtensionAPI, options: AnswerHoldOptions) 
 		stopSettled = onQuestionSettled(() => {
 			release();
 
-			if (wasWithdrawn(questionId)) options.endRun(ctx);
+			if (wasWithdrawn(questionId)) options.endAtNormalEnd(ctx);
 		});
 
 		const endUnanswered = () => {
@@ -152,16 +155,16 @@ export function installAnswerHold(pi: ExtensionAPI, options: AnswerHoldOptions) 
 	});
 
 	return {
-		holdsAtEnd(ctx) {
+		holdAtEnd(ctx) {
 			const open = openQuestion();
 
-			if (!options.isInteractive || !open) return false;
+			if (!options.isInteractive || !open) return "none";
 			const deadlineAt = open.askedAt + options.deadlineMs;
 
-			if (deadlineAt <= Date.now()) return false;
+			if (deadlineAt <= Date.now()) return "expired";
 			arm(ctx, open.id, deadlineAt);
 
-			return true;
+			return "held";
 		},
 		release,
 	} satisfies AnswerHold;
