@@ -657,7 +657,7 @@ Ambient awareness is the quiet note Pi gives the parent model about available ag
 
 The note is a section of the system prompt named `subagents`, which Pi wraps in `<subagents>` tags. The user does not see it in the chat. The LLM reads it before it decides whether to call `subagent`.
 
-The note contains agents with `description` fields and describes each one by how its subagent behaves. Each entry has up to five lines after its name and description, and a line only when it has something to say:
+The note contains agents with `description` fields and describes each one by how its subagent behaves. Each entry has up to six lines after its name and description, and a line only when it has something to say:
 
 ```text
 - `worker`: Implements one bounded code change end to end.
@@ -666,12 +666,14 @@ The note contains agents with `description` fields and describes each one by how
   can launch: researcher, reviewer (1 level deep, 2 at a time)
   llm-as-a-verifier: true (3 attempts)
   limits: timeout 1h, idle-timeout 30m, context-warn 30%, report-context-usage false
+  messaging: messages its parent (you) and its siblings (message-to: parent, siblings); accepts messages from nobody (message-from: none)
 ```
 
 - `behavior` lists labels. `wait_here` or `later_message`: whether the tool call waits for the result. `visible_terminal` or `hidden_process`: whether a terminal opens. `fresh_chat_needs_full_brief` or `copy_of_this_chat`: whether the child starts clean, so the parent must write a self-contained task, or sees the parent transcript. `exits_automatically` or `human_or_agent_must_finish`: whether the child closes itself. `own_worktree`: the child edits its own [child worktree](#child-worktrees), and its changes reach the parent checkout only through the handoff; it appears for agents whose launches try a worktree and for `llm-as-a-verifier` agents, and states the agent's setting, not the folder's state: the launch result says when a launch fell back.
 - `models` marks the default model with `(default)` and lists the accepted overrides; `any model ref` accepts any available model. `(default; no overrides)`, or no `models` line, means the agent ignores model and thinking overrides.
 - `can launch` shows `spawning` (`any agent` for `spawning: true`), with `spawn-depth` as levels deep and `spawn-width` as how many at a time.
 - `limits` shows `timeout`, `idle-timeout`, `context-warn` and `report-context-usage: false`.
+- `messaging` shows the agent's [message rules](#message-rules) in words, read from the parent's side: `its parent (you)` is the session that reads the note. It names only a field that differs from the default `parent, children`, and appears only when the session has the `subagent_message` tool. `llm-as-a-verifier` agents never get it, since their attempts neither send nor receive messages.
 
 The `<rules>` part after the entries explains only the labels and lines the entries use. What a stop by a limit means, and how a worktree child's changes reach the parent checkout, is said in the result that reports it (see [What the parent receives](#what-the-parent-receives) and [The handoff](#the-handoff)).
 
@@ -1056,7 +1058,7 @@ The tree directory lives in `tree/` in the top-level session's [cache folder](#w
 
 A member whose launch passed no tree directory (for example a child launched by an earlier version of this package) knows only its parent and its direct children: only they match its rules, and only they can be addressed. When the tree directory has no record of a receiver, the sender cannot check the receiver's `message-from`: its tool checks only its own `message-to`, and the receiver's runtime checks its `message-from` at intake and answers, for example, `Dropped by parent: its message-from rule (…) does not allow its child` when the rule refuses. A receiver matches a child by the agent its own launch records name, never by what a letter claims; a resumed parent reads that agent from its `subagent` and `subagent_resume` results.
 
-The tool description states the reach of the session's `message-to` rule, for example `You can reach: your parent and your children (message-to: parent, children), when the receiver's message-from allows you.` The top-level session reads `every other member of your tree (message-to: all)`. A child whose `message-to` matches its parent reads that its final report reaches the parent in full, so findings, results and status go there, and that it messages the parent only with a request the parent must act on before the child finishes, or with a question it cannot go on without. The description is fixed for the whole run, so the prompt cache holds.
+The tool's line in the system prompt's tool list depends on the session: a child whose `message-to` matches its parent reads `Message your parent or another agent you can reach; ask your parent a question when you cannot go on without its answer.`, every other session `Send a short note or request to a running subagent.` The tool description states the reach of the session's `message-to` rule, for example `You can reach: your parent and your children (message-to: parent, children), when the receiver's message-from allows you.` The top-level session reads `every other member of your tree (message-to: all)`. A child whose `message-to` matches its parent reads that its final report reaches the parent in full, so findings, results and status go there, and that it messages the parent only with a request the parent must act on before the child finishes, or with a question it cannot go on without. The description is fixed for the whole run, so the prompt cache holds.
 
 ### Limits
 

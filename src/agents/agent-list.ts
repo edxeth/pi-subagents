@@ -2,9 +2,11 @@ import type { ResolvedAgentDefinition } from "./definitions.ts";
 import { getEffectiveAgentDefinitions } from "./definitions.ts";
 import { buildModelRef, type IsKnownModel, parseAllowedModels } from "./model-refs.ts";
 import { resolveSubagentWorktree } from "../launch/policy.ts";
+import type { MessageRule } from "./message-rule-syntax.ts";
 import {
 	canAskParent,
 	DEFAULT_MESSAGE_RULE,
+	describeChildMessaging,
 	type MemberFacts,
 	parentFactsForChildren,
 } from "../runtime/message-rules.ts";
@@ -41,6 +43,8 @@ export interface AgentListEntry {
 	contextWarnThreshold?: string;
 	contextWarnStep?: string;
 	reportContextUsage?: boolean;
+	messageTo?: MessageRule;
+	messageFrom?: MessageRule;
 	ownWorktree: boolean;
 	asksParent: boolean;
 	visibleTo: string[];
@@ -111,6 +115,8 @@ function toAgentListEntry(
 	setOptionalField(entry, "contextWarnThreshold", agent.contextWarnThreshold);
 	setOptionalField(entry, "contextWarnStep", agent.contextWarnStep);
 	setOptionalField(entry, "reportContextUsage", agent.reportContextUsage);
+	setOptionalField(entry, "messageTo", agent.messageTo);
+	setOptionalField(entry, "messageFrom", agent.messageFrom);
 
 	return { ...entry, visibleTo: agent.visibleTo ?? ["all"] } satisfies AgentListEntry;
 }
@@ -223,6 +229,18 @@ function renderLimitsLine(entry: AgentListEntry) {
 	return limits.length > 0 ? `  limits: ${limits.join(", ")}` : undefined;
 }
 
+function getMessagingSummary(entry: AgentListEntry, options: AgentListRenderOptions) {
+	if (options.messaging !== true || entry.llmAsVerifier === true) return undefined;
+
+	return describeChildMessaging(entry);
+}
+
+function renderMessagingLine(entry: AgentListEntry, options: AgentListRenderOptions) {
+	const summary = getMessagingSummary(entry, options);
+
+	return summary === undefined ? undefined : `  messaging: ${summary}`;
+}
+
 const BEHAVIOR_FIELDS = ["tool_return", "runs_as", "context", "completion"] as const;
 
 type BehaviorField = (typeof BEHAVIOR_FIELDS)[number];
@@ -256,6 +274,7 @@ type AgentListReminderFlags = {
 	hasForkedContextWarn: boolean;
 	hasHiddenContextReport: boolean;
 	hasVerifiedFanOut: boolean;
+	hasMessagingLine: boolean;
 };
 
 function getAgentListReminderFlags(entries: AgentListEntry[], options: AgentListRenderOptions) {
@@ -297,6 +316,7 @@ function getAgentListReminderFlags(entries: AgentListEntry[], options: AgentList
 		),
 		hasHiddenContextReport: entries.some((entry) => entry.reportContextUsage === false),
 		hasVerifiedFanOut: entries.some((entry) => entry.llmAsVerifier === true),
+		hasMessagingLine: entries.some((entry) => getMessagingSummary(entry, options) !== undefined),
 	} satisfies AgentListReminderFlags;
 }
 
@@ -346,6 +366,7 @@ function renderAgentListEntry(entry: AgentListEntry, options: AgentListRenderOpt
 		renderSpawningLine(entry),
 		renderVerifiedFanOutLine(entry),
 		renderLimitsLine(entry),
+		renderMessagingLine(entry, options),
 	]
 		.filter(Boolean)
 		.join("\n");
@@ -438,6 +459,10 @@ function renderAgentListRules(flags: AgentListReminderFlags, awaitAllLaunches: b
 		...renderOptionalRule(
 			flags.longCommands,
 			"- A subagent's message reaches you only after your whole tool batch returns. While a subagent that can ask you runs, start a command expected to take over a minute with exec_command, do only independent work meanwhile, and rely on its result only after its exit message (exit status and log) arrives.",
+		),
+		...renderOptionalRule(
+			flags.hasMessagingLine,
+			"- messaging: whom the subagent may message and whose messages it accepts, shown only where that differs from its parent and its children. A message passes only when the sender's message-to and the receiver's message-from both allow it.",
 		),
 		...renderOptionalRule(flags.hasModelInfo, renderModelsRule(flags)),
 		...renderOptionalRule(

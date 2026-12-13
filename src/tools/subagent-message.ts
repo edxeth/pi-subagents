@@ -90,6 +90,11 @@ const USE_FOR_CHILD =
 	"Message your parent only when it must act before you finish (kind request, such as stopping edits to files you work on) or when you cannot go on without its answer (kind question). " +
 	"Message another member only with a change it depends on, a decision you need, or new direction for a child. ";
 
+const CHILD_PROMPT_SNIPPET =
+	"Message your parent or another agent you can reach; ask your parent a question when you cannot go on without its answer.";
+
+const PROMPT_SNIPPET = "Send a short note or request to a running subagent.";
+
 function subagentMessageDescription(self: string, reach: string, launchesChildren: boolean, reachesParent: boolean) {
 	return (
 		`Send a short message to another agent in your subagent tree. You are ${self}. You can reach: ${reach}. ` +
@@ -219,7 +224,7 @@ export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentM
 			options.launchesChildren,
 			options.reachesParent,
 		),
-		promptSnippet: "Send a short note or request to a running subagent.",
+		promptSnippet: options.reachesParent ? CHILD_PROMPT_SNIPPET : PROMPT_SNIPPET,
 		promptGuidelines: options.reachesParent ? CHILD_MESSAGE_GUIDELINES : SUBAGENT_MESSAGE_GUIDELINES,
 		parameters: buildParams(),
 		async execute(_toolCallId, params, signal, _onUpdate, ctx) {

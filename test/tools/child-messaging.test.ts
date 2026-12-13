@@ -125,6 +125,17 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 		assert.equal(leaf.tool?.exposure, "model-only");
 	});
 
+	void it("names the parent in its prompt snippet only when its message-to reaches the parent", () => {
+		const sessionFile = childSessionFile();
+		const leaf = loadChild(childEnv(sessionFile, "/s/parent.jsonl.inbox"));
+		leaf.close();
+		const noParent = loadChild(childEnv(sessionFile, "/s/parent.jsonl.inbox", { PI_SUBAGENT_MESSAGE_TO: "children" }));
+		noParent.close();
+
+		assert.match(leaf.tool?.promptSnippet ?? "", /^Message your parent .*ask your parent a question/);
+		assert.equal(noParent.tool?.promptSnippet, "Send a short note or request to a running subagent.");
+	});
+
 	void it("is absent with messaging off, when denied, under message-to: none, in the wrap-up run, in a verifier attempt, and with nobody to reach", () => {
 		const sessionFile = childSessionFile();
 		const parent = "/s/parent.jsonl.inbox";

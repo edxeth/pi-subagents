@@ -130,7 +130,14 @@ export function sendingRuleRefusal(messageTo: MessageRule, label: string, target
 	return undefined;
 }
 
-const SCOPE_WORDS: Record<MessageSelector["scope"], string> = {
+type ScopeWordTable = Record<MessageSelector["scope"], string>;
+
+interface ScopeWords {
+	wholeScope: ScopeWordTable;
+	beforeAgentName: ScopeWordTable;
+}
+
+const OWN_SCOPES: ScopeWordTable = {
 	all: "every other member of your tree",
 	root: "the top-level session",
 	parent: "your parent",
@@ -140,27 +147,68 @@ const SCOPE_WORDS: Record<MessageSelector["scope"], string> = {
 	descendants: "your descendants",
 };
 
-function describeSelector(selector: MessageSelector) {
-	if (selector.agent === undefined) return SCOPE_WORDS[selector.scope];
-	const scope = selector.scope === "all" ? "members" : SCOPE_WORDS[selector.scope];
+const OWN_SCOPE_WORDS: ScopeWords = { wholeScope: OWN_SCOPES, beforeAgentName: { ...OWN_SCOPES, all: "members" } };
 
-	return `${scope} launched from the ${selector.agent} agent`;
+const LAUNCHER_SCOPES: ScopeWordTable = {
+	all: "every other member of its tree",
+	root: "the top-level session",
+	parent: "its parent",
+	children: "its children",
+	siblings: "its siblings",
+	ancestors: "its ancestors",
+	descendants: "its descendants",
+};
+
+const LAUNCHER_SCOPE_WORDS: ScopeWords = {
+	wholeScope: { ...LAUNCHER_SCOPES, parent: "its parent (you)" },
+	beforeAgentName: { ...LAUNCHER_SCOPES, all: "members" },
+};
+
+function describeSelector(selector: MessageSelector, words: ScopeWords) {
+	if (selector.agent === undefined) return words.wholeScope[selector.scope];
+
+	return `${words.beforeAgentName[selector.scope]} launched from the ${selector.agent} agent`;
 }
 
-function describeList(selectors: readonly MessageSelector[]) {
-	const words = selectors.map(describeSelector);
+function describeList(selectors: readonly MessageSelector[], words: ScopeWords) {
+	const parts = selectors.map((selector) => describeSelector(selector, words));
 
-	return words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words.join("");
+	return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts.join("");
+}
+
+function describeMembers(rule: Exclude<MessageRule, "none">, words: ScopeWords) {
+	const positives = rule.filter((entry) => !entry.exclude).map((entry) => entry.selector);
+	const exclusions = rule.filter((entry) => entry.exclude).map((entry) => entry.selector);
+	const base = describeList(positives.length > 0 ? positives : DEFAULT_SELECTORS, words);
+
+	return exclusions.length > 0 ? `${base}, except ${describeList(exclusions, words)}` : base;
 }
 
 export function describeMessageReach(messageTo: MessageRule) {
 	if (messageTo === "none") return "nobody (message-to: none)";
-	const positives = messageTo.filter((entry) => !entry.exclude).map((entry) => entry.selector);
-	const exclusions = messageTo.filter((entry) => entry.exclude).map((entry) => entry.selector);
-	const base = describeList(positives.length > 0 ? positives : DEFAULT_SELECTORS);
-	const except = exclusions.length > 0 ? `, except ${describeList(exclusions)}` : "";
 
-	return `${base}${except} (message-to: ${formatMessageRule(messageTo)}), when the receiver's message-from allows you`;
+	return `${describeMembers(messageTo, OWN_SCOPE_WORDS)} (message-to: ${formatMessageRule(messageTo)}), when the receiver's message-from allows you`;
+}
+
+const DEFAULT_RULE_TEXT = formatMessageRule(DEFAULT_MESSAGE_RULE);
+
+function describeLauncherHalf(rule: MessageRule | undefined, key: "message-to" | "message-from", verb: string) {
+	if (rule === undefined) return undefined;
+	const text = formatMessageRule(rule);
+
+	if (text === DEFAULT_RULE_TEXT) return undefined;
+	const members = rule === "none" ? "nobody" : describeMembers(rule, LAUNCHER_SCOPE_WORDS);
+
+	return `${verb} ${members} (${key}: ${text})`;
+}
+
+export function describeChildMessaging(rules: { messageTo?: MessageRule; messageFrom?: MessageRule }) {
+	const halves = [
+		describeLauncherHalf(rules.messageTo, "message-to", "messages"),
+		describeLauncherHalf(rules.messageFrom, "message-from", "accepts messages from"),
+	].filter((half): half is string => half !== undefined);
+
+	return halves.length > 0 ? halves.join("; ") : undefined;
 }
 
 export interface LaunchMessageRules {
