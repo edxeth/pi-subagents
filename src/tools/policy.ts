@@ -197,7 +197,13 @@ export function applySynchronousLaunchPolicy(
 		markSubagentBatchBlocking();
 	}
 
-	return (usesBackgroundLaunch || forceSynchronousLaunch) && agentDefs?.autoExit !== true ? true : undefined;
+	return launchForcesAutoExit(usesBackgroundLaunch, forceSynchronousLaunch) && agentDefs?.autoExit !== true
+		? true
+		: undefined;
+}
+
+export function launchForcesAutoExit(usesBackgroundLaunch: boolean, forceSynchronousLaunch: boolean) {
+	return usesBackgroundLaunch || forceSynchronousLaunch;
 }
 
 export function normalizeToolMode(tools?: string) {

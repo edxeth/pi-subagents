@@ -124,12 +124,13 @@ function loadAgentDefaults(agentName: string, cwdHint: string | null | undefined
 	) satisfies AgentDefaults | null;
 }
 
-function getAgentListEntries(ctx: ProjectTrustSource) {
+function getAgentListEntries(ctx: ProjectTrustSource & Pick<ExtensionContext, "hasUI">) {
 	const callerEnv = parseSpawnEnv(process.env);
 
 	return getAgentListEntriesFromDefinitions(ctx.cwd, trustedAgentProjectCwd(ctx), resolveTaskSessionMode, {
 		callerAgent: callerEnv.callerAgent,
 		callerSpawnable: callerEnv.callerSpawnable,
+		callerHasUI: ctx.hasUI,
 	}) satisfies AgentListEntry[];
 }
 

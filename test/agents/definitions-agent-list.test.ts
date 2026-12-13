@@ -7,6 +7,7 @@ import {
 	join,
 	loadAgentDefaultsForTest,
 	mkdirSync,
+	useOnlyFakeHerdrCore,
 	writeFileSync,
 } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
@@ -478,6 +479,7 @@ void describe("agent definitions and catalog", () => {
 
 	void it("renders the completion contract to match each child's actual exit path", () => {
 		const dir = createTestDir();
+		useOnlyFakeHerdrCore(dir);
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
 		mkdirSync(agentsDir, { recursive: true });
@@ -510,7 +512,7 @@ void describe("agent definitions and catalog", () => {
 		assert.equal(rosterBehavior(reminder, "no-mode", "completion"), "human_or_agent_must_finish");
 		assert.equal(rosterBehavior(reminder, "fire-and-forget", "completion"), "exits_automatically");
 		assert.equal(rosterBehavior(reminder, "runner", "completion"), "exits_automatically");
-		assert.equal(rosterBehavior(reminder, "pinned-open", "completion"), "human_or_agent_must_finish");
+		assert.equal(rosterBehavior(reminder, "pinned-open", "completion"), "exits_automatically");
 	});
 
 	void it("defaults spawning to false for named agent definitions", () => {

@@ -1,12 +1,12 @@
 import type { ResolvedAgentDefinition } from "./definitions.ts";
 import { getEffectiveAgentDefinitions } from "./definitions.ts";
 import { buildModelRef, type IsKnownModel, parseAllowedModels } from "./model-refs.ts";
-import { resolveSubagentWorktree } from "../launch/policy.ts";
+import { resolveSubagentWorktree, shouldUseBackgroundLaunch } from "../launch/policy.ts";
 import { describeRosterMessaging, type MessagingParty, rosterReader, type RosterReader } from "./roster-messaging.ts";
 import { canAskParent, DEFAULT_MESSAGE_RULE } from "../runtime/message-rules.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME } from "../tools/tool-names.ts";
 import { formatTimeoutSeconds } from "../runtime/timeout-budget.ts";
-import { resolveDenyTools } from "../tools/policy.ts";
+import { launchForcesAutoExit, resolveDenyTools } from "../tools/policy.ts";
 import { resolveVerifierCandidateCount } from "../vf/criteria.ts";
 import {
 	getContextReminderThresholds,
@@ -40,6 +40,7 @@ export interface AgentListEntry {
 	reportContextUsage?: boolean;
 	messagingSummary?: string;
 	ownWorktree: boolean;
+	backgroundLaunch: boolean;
 	asksParent: boolean;
 	visibleTo: string[];
 }
@@ -47,6 +48,7 @@ export interface AgentListEntry {
 export interface AgentListOptions {
 	callerAgent: string | null;
 	callerSpawnable: string[] | true;
+	callerHasUI: boolean;
 }
 
 export type ResolveSubagentSessionMode = (agent: ResolvedAgentDefinition) => SubagentSessionMode;
@@ -55,7 +57,7 @@ export function getAgentListEntries(
 	baseCwd: string,
 	trustedProjectCwd: string | null,
 	resolveSessionMode: ResolveSubagentSessionMode,
-	options: AgentListOptions = { callerAgent: null, callerSpawnable: true },
+	options: AgentListOptions,
 ) {
 	const listed = getEffectiveAgentDefinitions(baseCwd, { trustedProjectCwd })
 		.filter((agent) => agent.description?.trim())
@@ -73,7 +75,7 @@ export function getAgentListEntries(
 	const reader = rosterReader();
 	const peers = listed.map(messagingParty);
 
-	return listed.map((agent) => toAgentListEntry(agent, resolveSessionMode, { reader, peers }));
+	return listed.map((agent) => toAgentListEntry(agent, resolveSessionMode, { reader, peers }, options.callerHasUI));
 }
 
 function messagingParty(agent: ResolvedAgentDefinition) {
@@ -101,6 +103,7 @@ function toAgentListEntry(
 	agent: ResolvedAgentDefinition,
 	resolveSessionMode: ResolveSubagentSessionMode,
 	messaging: RosterMessagingContext,
+	callerHasUI: boolean,
 ) {
 	const entry: Omit<AgentListEntry, "visibleTo"> = {
 		name: agent.name,
@@ -116,6 +119,7 @@ function toAgentListEntry(
 		allowModelOverride: agent.allowModelOverride,
 		spawning: agent.spawning ?? false,
 		ownWorktree: resolveSubagentWorktree(agent) || agent.llmAsVerifier === true,
+		backgroundLaunch: shouldUseBackgroundLaunch({}, agent, callerHasUI),
 		asksParent:
 			agent.llmAsVerifier !== true &&
 			canAskParent(agent.messageTo ?? DEFAULT_MESSAGE_RULE, [...resolveDenyTools(agent)], messaging.reader.asParent),
@@ -157,19 +161,17 @@ function getToolReturn(entry: AgentListEntry, options: AgentListRenderOptions) {
 }
 
 function getRunsAs(entry: AgentListEntry) {
-	return entry.mode === "background" ? "hidden_process" : "visible_terminal";
+	return entry.backgroundLaunch ? "hidden_process" : "visible_terminal";
 }
 
 function getContext(entry: AgentListEntry) {
 	return entry.sessionMode === "fork" ? "copy_of_this_chat" : "fresh_chat_needs_full_brief";
 }
 
-function getCompletion(entry: AgentListEntry) {
-	if (entry.autoExit === true) return "exits_automatically";
-
-	if (entry.autoExit === false) return "human_or_agent_must_finish";
-
-	return entry.mode === "background" ? "exits_automatically" : "human_or_agent_must_finish";
+function getCompletion(entry: AgentListEntry, options: AgentListRenderOptions) {
+	return entry.autoExit === true || launchForcesAutoExit(entry.backgroundLaunch, options.awaitAllLaunches === true)
+		? "exits_automatically"
+		: "human_or_agent_must_finish";
 }
 
 const SPLIT_THINKING_LABEL = "thinking=";
@@ -272,7 +274,7 @@ function getBehavior(entry: AgentListEntry, options: AgentListRenderOptions) {
 		tool_return: getToolReturn(entry, options),
 		runs_as: getRunsAs(entry),
 		context: getContext(entry),
-		completion: getCompletion(entry),
+		completion: getCompletion(entry, options),
 	} satisfies Behavior;
 }
 

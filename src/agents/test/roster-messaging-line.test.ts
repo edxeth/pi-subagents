@@ -33,7 +33,12 @@ function resolveSessionMode(agent: ReturnType<typeof getEffectiveAgentDefinition
 function roster(agents: Record<string, string>, messaging = true) {
 	const dir = createTestDir();
 	writeAgents(dir, agents);
-	const entries = getAgentListEntries(dir, null, resolveSessionMode, { callerAgent: null, callerSpawnable: true });
+
+	const entries = getAgentListEntries(dir, null, resolveSessionMode, {
+		callerAgent: null,
+		callerSpawnable: true,
+		callerHasUI: true,
+	});
 
 	return renderAgentListSection(entries, { messaging });
 }

@@ -87,8 +87,11 @@ export function getEffectiveAgentDefinitionsForTest(baseCwd = process.cwd(), tru
 }
 
 export function getAgentListEntriesForTest(baseCwd = process.cwd(), trustedProjectCwd: string | null = null) {
-	return getAgentListEntries(baseCwd, trustedProjectCwd, (agentDefs) =>
-		resolveTaskSessionMode(agentDefs, resolveSubagentNoSession, getNoSessionSeedMode),
+	return getAgentListEntries(
+		baseCwd,
+		trustedProjectCwd,
+		(agentDefs) => resolveTaskSessionMode(agentDefs, resolveSubagentNoSession, getNoSessionSeedMode),
+		{ callerAgent: null, callerSpawnable: true, callerHasUI: true },
 	);
 }
 

@@ -1,6 +1,6 @@
 import { getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { assert, createTestDir, describe, it, join } from "./support/index.ts";
+import { assert, createTestDir, describe, it, join, useOnlyFakeHerdrCore } from "./support/index.ts";
 import {
 	isolateEnv,
 	lastRequest,
@@ -13,6 +13,7 @@ import {
 	writeAgent,
 	writeAgentFile,
 } from "./support/roster-session.ts";
+import { rosterBehavior } from "./support/roster-field.ts";
 
 void describe("the agent list as a system prompt section", () => {
 	void it("sits beside the top-level message rules, which are a section of their own", async (t) => {
@@ -194,6 +195,21 @@ void describe("the agent list as a system prompt section", () => {
 		assert.doesNotMatch(prompt, /Roster section test\./, "the orchestrator prompt replaced the session prompt");
 		assert.match(prompt, /<subagents>\n[\s\S]*`reviewer`: Review changes for regressions[\s\S]*<\/subagents>/);
 		assert.equal(rosterCopies(lastRequest(harness)), 1);
+	});
+
+	void it("labels an interactive auto-exit false agent hidden and self-closing for a caller without a UI", async (t) => {
+		isolateEnv(t);
+		const dir = createTestDir();
+		useOnlyFakeHerdrCore(dir);
+		writeAgentFile(dir, "pairing", ["description: Pair with the operator", "mode: interactive", "auto-exit: false"]);
+		const harness = await openSession(t, dir, newSessionManager(dir));
+
+		await harness.session.prompt("first");
+
+		const prompt = getCurrentSystemPrompt(lastRequest(harness));
+		assert.equal(rosterBehavior(prompt, "pairing", "runs_as"), "hidden_process");
+		assert.equal(rosterBehavior(prompt, "pairing", "completion"), "exits_automatically");
+		assert.doesNotMatch(prompt, /^- (visible_terminal|human_or_agent_must_finish): /m);
 	});
 
 	void it("sends only the current list in orchestrator mode after a change", async (t) => {

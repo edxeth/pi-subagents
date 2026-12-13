@@ -28,7 +28,11 @@ function resolveSessionMode(agent: ReturnType<typeof getEffectiveAgentDefinition
 }
 
 function listEntries(dir: string) {
-	return getAgentListEntries(dir, null, resolveSessionMode, { callerAgent: null, callerSpawnable: true });
+	return getAgentListEntries(dir, null, resolveSessionMode, {
+		callerAgent: null,
+		callerSpawnable: true,
+		callerHasUI: true,
+	});
 }
 
 void describe("roster limit fields", () => {
