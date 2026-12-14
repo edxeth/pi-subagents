@@ -5,9 +5,13 @@ import { contentText } from "@earendil-works/pi-ai";
 import { initializeSpawnWidthForSession, resetSpawnWidthForTest } from "../../runtime/spawn-width.ts";
 import { getSessionCacheDir } from "../../cache-paths.ts";
 import { registerSwarmMode } from "../swarm-mode.ts";
+import { setKeyTextPlatformForTest } from "../../runtime/extension-keybindings.ts";
 import { assert, createTestDir, describe, it, waitUntil } from "../../../test/support/index.ts";
 import { createCommittedRepository, isolateGitForSuite } from "../../../test/support/git-repository.ts";
 import { receiverSdkSession } from "../../../test/support/receiver-sdk-session.ts";
+
+// WARNING: Pi names alt "option" on macOS; these expectations are written for the other platforms, whatever machine runs them.
+setKeyTextPlatformForTest("linux");
 
 isolateGitForSuite();
 

@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { type Component, Editor, type EditorTheme, Key, matchesKey } from "@earendil-works/pi-tui";
 import { keysOf } from "../../runtime/extension-keybindings.ts";
+import { editorTakesKey } from "../editor-key-use.ts";
 import type { OrchestratorController } from "../../runtime/orchestrator-controller.ts";
 import { type ResumeServiceRuntime, resumeSubagentSession } from "../../runtime/resume-service.ts";
 import { trustedAgentProjectCwd } from "../../agents/project-agent-trust.ts";
@@ -113,24 +114,32 @@ export class SubagentsOverlayController implements Component {
 		this.done(result);
 	}
 
+	// WARNING: README (keybindings): the overlay's own controls and the focused message field take a key first; a configured subagents.overlay key closes the overlay only when none of them used it.
 	handleInput(data: string) {
 		if (this.finished) return;
 
-		if (keysOf("subagents.overlay").some((key) => matchesKey(data, key))) {
+		if (!this.routeInput(data) && keysOf("subagents.overlay").some((key) => matchesKey(data, key))) {
 			this.close();
 
 			return;
 		}
 
-		if (this.state.view.kind === "detail") this.handleDetailInput(data);
-		else if (this.state.view.kind === "confirm") this.handleConfirmInput(data);
-		else if (this.state.view.kind === "orchestrator-confirm")
-			handleOrchestratorConfirmInput(this.orchestratorHost, data);
-		else if (this.state.view.kind === "editor") this.handleEditorInput(data);
-		else if (this.state.activeTab === "orchestrator") handleOrchestratorInput(this.orchestratorHost, data);
-		else this.handleListInput(data);
-
 		this.requestRender();
+	}
+
+	private routeInput(data: string) {
+		if (this.state.view.kind === "detail") return this.handleDetailInput(data);
+
+		if (this.state.view.kind === "confirm") return this.handleConfirmInput(data);
+
+		if (this.state.view.kind === "orchestrator-confirm")
+			return handleOrchestratorConfirmInput(this.orchestratorHost, data);
+
+		if (this.state.view.kind === "editor") return this.handleEditorInput(data);
+
+		if (this.state.activeTab === "orchestrator") return handleOrchestratorInput(this.orchestratorHost, data);
+
+		return this.handleListInput(data);
 	}
 
 	private renderOrchestratorTab(lines: string[], width: number, bodyHeight: number) {
@@ -210,52 +219,54 @@ export class SubagentsOverlayController implements Component {
 		if (matchesKey(data, Key.escape)) {
 			this.close();
 
-			return;
+			return true;
 		}
 
 		if (matchesKey(data, Key.left)) {
 			this.switchTab(-1);
 
-			return;
+			return true;
 		}
 
 		if (matchesKey(data, Key.right)) {
 			this.switchTab(1);
 
-			return;
+			return true;
 		}
 
 		if (matchesKey(data, Key.up)) {
 			this.moveSelection(-1);
 
-			return;
+			return true;
 		}
 
 		if (matchesKey(data, Key.down)) {
 			this.moveSelection(1);
 
-			return;
+			return true;
 		}
 
 		const item = this.selectedItem();
 
-		if (!item) return;
+		if (!item) return false;
 
 		if (matchesKey(data, Key.enter) || matchesKey(data, "i")) {
 			this.state.view = { kind: "detail", item, scroll: 0 };
 
-			return;
+			return true;
 		}
 
 		if (matchesKey(data, "k") && item.canKill && item.onKill) {
 			this.state.view = { kind: "confirm", item, confirmed: true };
 
-			return;
+			return true;
 		}
 
 		if (matchesKey(data, "m") && item.canResume) {
 			this.editor.setText("");
 			this.state.view = { kind: "editor", itemIndex: this.state.selectedIndex };
+
+			return true;
 		}
 
 		if (matchesKey(data, Key.space) && item.canToggle && item.onToggle) {
@@ -270,17 +281,19 @@ export class SubagentsOverlayController implements Component {
 
 			this.refreshItems();
 
-			return;
+			return true;
 		}
+
+		return false;
 	}
 
 	private handleDetailInput(data: string) {
-		if (this.state.view.kind !== "detail") return;
+		if (this.state.view.kind !== "detail") return false;
 
 		if (matchesKey(data, Key.escape)) {
 			this.state.view = { kind: "list" };
 
-			return;
+			return true;
 		}
 
 		const item = this.state.view.item;
@@ -291,63 +304,73 @@ export class SubagentsOverlayController implements Component {
 			this.bodyHeight(this.tui.terminal?.columns ?? 80),
 		);
 
-		if ((matchesKey(data, Key.down) || matchesKey(data, "j")) && this.state.view.scroll < maxScroll) {
+		const down = matchesKey(data, Key.down) || matchesKey(data, "j");
+		const up = matchesKey(data, Key.up) || matchesKey(data, "k");
+
+		if (down && this.state.view.scroll < maxScroll) {
 			this.state.view = {
 				...this.state.view,
 				scroll: this.state.view.scroll + 1,
 			};
 		}
 
-		if ((matchesKey(data, Key.up) || matchesKey(data, "k")) && this.state.view.scroll > 0) {
+		if (up && this.state.view.scroll > 0) {
 			this.state.view = {
 				...this.state.view,
 				scroll: this.state.view.scroll - 1,
 			};
 		}
+
+		return down || up;
 	}
 
 	private handleConfirmInput(data: string) {
-		if (this.state.view.kind !== "confirm") return;
+		if (this.state.view.kind !== "confirm") return false;
 
 		if (matchesKey(data, Key.escape) || matchesKey(data, "n")) {
 			this.state.view = { kind: "list" };
 
-			return;
+			return true;
 		}
 
 		if (matchesKey(data, Key.left) || matchesKey(data, Key.up) || matchesKey(data, "y")) {
 			this.state.view = { ...this.state.view, confirmed: true };
 
-			return;
+			return true;
 		}
 
 		if (matchesKey(data, Key.right) || matchesKey(data, Key.down)) {
 			this.state.view = { ...this.state.view, confirmed: false };
 
-			return;
+			return true;
 		}
 
-		if (!matchesKey(data, Key.enter)) return;
+		if (!matchesKey(data, Key.enter)) return false;
 
 		const { item, confirmed } = this.state.view;
 		this.state.view = { kind: "list" };
 
-		if (!confirmed || !item.onKill) return;
+		if (!confirmed || !item.onKill) return true;
 		void item.onKill().finally(() => {
 			this.refreshItems();
 			this.requestRender();
 		});
+
+		return true;
 	}
 
 	private handleEditorInput(data: string) {
 		if (matchesKey(data, Key.escape)) {
 			this.state.view = { kind: "list" };
 
-			return;
+			return true;
 		}
 
+		if (!editorTakesKey(data)) return false;
 		this.editor.disableSubmit = false;
 		this.editor.handleInput(data);
+
+		return true;
 	}
 
 	private renderConfirmView(item: OverlayItem, confirmed: boolean, width: number) {

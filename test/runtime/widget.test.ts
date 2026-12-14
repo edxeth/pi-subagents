@@ -6,12 +6,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { SubagentWidgetManager } from "../../src/runtime/widget.ts";
+import { setKeyTextPlatformForTest } from "../../src/runtime/extension-keybindings.ts";
 import { extensionContext, recordingUi } from "../support/extension-context.ts";
 import { rendererTheme } from "../support/theme.ts";
 import { FixtureTui } from "../support/tui-stub.ts";
 import { describeActivity, firstNonEmptyLine, formatCompactCount } from "../../src/runtime/widget-format.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { writeVerifiedRunManifest, type VerifiedRunManifest } from "../../src/vf/run/types.ts";
+
+// WARNING: Pi names alt "option" on macOS; these expectations are written for the other platforms, whatever machine runs them.
+setKeyTextPlatformForTest("linux");
 
 const ANSI_SGR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
 

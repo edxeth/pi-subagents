@@ -42,37 +42,15 @@ function keepSelectionVisible(
 }
 
 export function handleOrchestratorInput(host: OrchestratorInputHost, data: string) {
-	if (matchesKey(data, Key.escape)) {
-		host.close();
+	if (matchesKey(data, Key.escape)) host.close();
+	else if (matchesKey(data, Key.left)) host.switchTab(-1);
+	else if (matchesKey(data, Key.right)) host.switchTab(1);
+	else if (matchesKey(data, Key.up)) moveOrchestratorSelection(host, -1);
+	else if (matchesKey(data, Key.down)) moveOrchestratorSelection(host, 1);
+	else if (matchesKey(data, Key.enter)) activateOrchestratorAction(host);
+	else return false;
 
-		return;
-	}
-
-	if (matchesKey(data, Key.left)) {
-		host.switchTab(-1);
-
-		return;
-	}
-
-	if (matchesKey(data, Key.right)) {
-		host.switchTab(1);
-
-		return;
-	}
-
-	if (matchesKey(data, Key.up)) {
-		moveOrchestratorSelection(host, -1);
-
-		return;
-	}
-
-	if (matchesKey(data, Key.down)) {
-		moveOrchestratorSelection(host, 1);
-
-		return;
-	}
-
-	if (matchesKey(data, Key.enter)) activateOrchestratorAction(host);
+	return true;
 }
 
 function isFreshConfirmCancelKey(data: string) {
@@ -112,9 +90,15 @@ function confirmFreshOrchestratorSession(host: OrchestratorInputHost, targetMode
 }
 
 export function handleOrchestratorConfirmInput(host: OrchestratorInputHost, data: string) {
-	if (host.state.view.kind !== "orchestrator-confirm") return;
-
 	const action = freshConfirmKeyAction(data);
+
+	applyFreshConfirmAction(host, action);
+
+	return action !== undefined;
+}
+
+function applyFreshConfirmAction(host: OrchestratorInputHost, action: ReturnType<typeof freshConfirmKeyAction>) {
+	if (host.state.view.kind !== "orchestrator-confirm") return;
 
 	if (action === "submit") {
 		if (!host.state.view.confirmed) {

@@ -19,7 +19,7 @@ import {
 	resultRows,
 	treeRows,
 } from "./jobs-render.ts";
-import { feedEditor, fittedSheet, refreshSheet, type Sheet, sheetEditor, sheetHints } from "./jobs-sheets.ts";
+import { fittedSheet, refreshSheet, type Sheet, sheetEditor, sheetHints, sheetKeyAction } from "./jobs-sheets.ts";
 import { logEvidence, type LogSnapshot, outputSince } from "./jobs-source.ts";
 import {
 	canStop,
@@ -33,7 +33,7 @@ import {
 	type MemberJobs,
 	moveRoute,
 } from "./jobs-tree.ts";
-import { feedMoveSheet, moveDisclosureRefusal, recordMoveDisclosure } from "./move-disclosure.ts";
+import { feedSheet, moveDisclosureRefusal, recordMoveDisclosure } from "./move-disclosure.ts";
 
 // WARNING: DESIGN.md "Message": a send's result line replaces the hints for this long.
 const RESULT_MS = 3000;
@@ -413,52 +413,45 @@ export class JobsOverlay implements Component {
 		this.repaint();
 	}
 
+	// WARNING: README (keybindings): the overlay's own controls and a focused text field take a key first; a configured jobs.overlay key closes the overlay only when none of them used it.
 	handleInput(data: string) {
 		if (this.finished) return;
 
-		if (keysOf("jobs.overlay").some((key) => matchesKey(data, key))) {
+		const used = this.sheet
+			? this.handleSheetInput(this.sheet, data)
+			: this.screen === "job"
+				? this.handleJobInput(data)
+				: this.handleListInput(data);
+
+		if (!used && keysOf("jobs.overlay").some((key) => matchesKey(data, key))) {
 			this.close();
 
 			return;
 		}
 
-		if (this.sheet) this.handleSheetInput(this.sheet, data);
-		else if (this.screen === "job") this.handleJobInput(data);
-		else this.handleListInput(data);
-
 		this.repaint();
 	}
 
 	private handleSheetInput(sheet: Sheet, data: string) {
-		if (matchesKey(data, Key.escape)) {
-			this.sheet = undefined;
+		const action = sheetKeyAction(sheet, data);
 
-			return;
-		}
+		if (action === "cancel") this.sheet = undefined;
+		else if (action === "wake" && sheet.kind === "stop") sheet.wake = !sheet.wake;
+		else if (action === "submit" && sheet.kind === "move") this.submitMove(sheet);
+		else if (action === "submit" && sheet.kind === "stop") this.submitStop(sheet);
+		else if (action === "submit" && sheet.kind === "message") this.submitMessage(sheet);
+		else if (action === "edit") feedSheet(sheet, data);
 
-		if (sheet.kind === "move") {
-			if (matchesKey(data, Key.enter)) this.submitMove(sheet);
-			else if (!sheet.sending) feedMoveSheet(sheet, data);
-
-			return;
-		}
-
-		if (sheet.kind === "stop") {
-			if (matchesKey(data, Key.tab) && !sheet.job.plainStop) sheet.wake = !sheet.wake;
-			else if (matchesKey(data, Key.enter)) this.submitStop(sheet);
-			else if (!sheet.job.plainStop) feedEditor(sheet.editor, data);
-
-			return;
-		}
-
-		if (matchesKey(data, Key.enter)) this.submitMessage(sheet);
-		else if (!sheet.sending) feedEditor(sheet.editor, data);
+		return action !== undefined;
 	}
 
 	private handleCommonKeys(data: string) {
 		if (matchesKey(data, "k")) this.openSheet("stop");
 		else if (matchesKey(data, "m")) this.openSheet("message");
 		else if (matchesKey(data, "b")) this.openSheet("move");
+		else return false;
+
+		return true;
 	}
 
 	private handleListInput(data: string) {
@@ -472,7 +465,9 @@ export class JobsOverlay implements Component {
 			if (split) this.scrollLog(-this.lastView.room);
 		} else if (matchesKey(data, Key.pageDown)) {
 			if (split) this.scrollLog(this.lastView.room);
-		} else this.handleCommonKeys(data);
+		} else return this.handleCommonKeys(data);
+
+		return true;
 	}
 
 	private handleJobInput(data: string) {
@@ -489,7 +484,9 @@ export class JobsOverlay implements Component {
 			const job = this.current();
 
 			if (job && commandIsLong(job, this.ui.tui.terminal.columns, this.paint())) this.toggleCommand();
-		} else this.handleCommonKeys(data);
+		} else return this.handleCommonKeys(data);
+
+		return true;
 	}
 
 	private paint() {

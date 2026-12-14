@@ -3,6 +3,7 @@ import { mock } from "node:test";
 import { findJob, startJob, stopAllJobs, stopJob } from "../background-jobs.ts";
 import { hideJobPanel, installJobWidget, jobWidgetLines } from "../job-widget.ts";
 import { createPanelCollapse } from "../panel-collapse.ts";
+import { setKeyTextPlatformForTest } from "../extension-keybindings.ts";
 import { noteCoordinatorTurnStopRequest } from "../coordinator-turn-stop.ts";
 import type { SessionShutdownEvent } from "@earendil-works/pi-coding-agent";
 import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../../../test/support/index.ts";
@@ -13,6 +14,9 @@ import { Theme } from "@earendil-works/pi-coding-agent";
 import { FixtureTui } from "../../../test/support/tui-stub.ts";
 import { stripAnsi } from "../../../test/tools/overlay-harness.ts";
 import { type TuiMouseEvent, visibleWidth } from "@earendil-works/pi-tui";
+
+// WARNING: Pi names alt "option" on macOS; these expectations are written for the other platforms, whatever machine runs them.
+setKeyTextPlatformForTest("linux");
 
 const WAIT_MS = 5000;
 

@@ -1,4 +1,13 @@
-import { Editor, type EditorTheme, type TUI, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import {
+	Editor,
+	type EditorTheme,
+	Key,
+	matchesKey,
+	type TUI,
+	visibleWidth,
+	wrapTextWithAnsi,
+} from "@earendil-works/pi-tui";
+import { editorTakesKey } from "../editor-key-use.ts";
 import { fitLine } from "../overlay/render-helpers.ts";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { type JobRoute, jobRoute } from "./job-message-route.ts";
@@ -142,6 +151,18 @@ export function sheetEditor(tui: TUI, theme: Theme) {
 }
 
 // WARNING: the plain-text boundary runs before the editor paints: a key or a paste that leaves a character the boundary would escape is replaced by its escaped form at once.
+// WARNING: README (keybindings): a sheet's editor takes only the keys it uses (undefined for any other), so a configured jobs.overlay key it leaves alone still closes the overlay.
+export function sheetKeyAction(sheet: Sheet, data: string) {
+	if (matchesKey(data, Key.escape)) return "cancel";
+
+	if (sheet.kind === "stop" && matchesKey(data, Key.tab) && !sheet.job.plainStop) return "wake";
+
+	if (matchesKey(data, Key.enter)) return "submit";
+	const editable = sheet.kind === "stop" ? !sheet.job.plainStop : !sheet.sending;
+
+	return editable && editorTakesKey(data) ? "edit" : undefined;
+}
+
 export function feedEditor(editor: Editor, data: string) {
 	editor.handleInput(data);
 	const shown = editor.getText();

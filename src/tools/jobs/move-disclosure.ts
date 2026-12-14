@@ -24,9 +24,9 @@ export function recordMoveDisclosure(
 	else delete sheet.limitDrawnAt;
 }
 
-// WARNING: review F12: a draft change can push the limit out; Enter waits for the render that draws it again.
-export function feedMoveSheet(sheet: MoveSheet, data: string) {
-	delete sheet.limitDrawnAt;
+// WARNING: review F12: a draft change can push the move sheet's limit out; Enter waits for the render that draws it again.
+export function feedSheet(sheet: Sheet, data: string) {
+	if (sheet.kind === "move") delete sheet.limitDrawnAt;
 	feedEditor(sheet.editor, data);
 }
 

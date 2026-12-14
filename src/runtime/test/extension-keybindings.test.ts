@@ -1,6 +1,11 @@
 import { writeFileSync } from "node:fs";
-import { matchesKey } from "@earendil-works/pi-tui";
-import { loadKeybindings, parseKeybindings, shortcutLabel } from "../extension-keybindings.ts";
+import { matchesKey, setKittyProtocolActive } from "@earendil-works/pi-tui";
+import {
+	loadKeybindings,
+	parseKeybindings,
+	setKeyTextPlatformForTest,
+	shortcutLabel,
+} from "../extension-keybindings.ts";
 import { jobWidgetLines } from "../job-widget.ts";
 import { SubagentWidgetManager } from "../widget.ts";
 import type { RunningSubagent } from "../../types.ts";
@@ -15,12 +20,13 @@ import {
 	usePrivateAgentDir,
 } from "../../../test/support/index.ts";
 import { extensionContext, recordingUi } from "../../../test/support/extension-context.ts";
+import { piMatchesKey } from "./pi-key-match.fixture.ts";
 import { resetSubagentStateForTest, subagentsExtension } from "../../../test/support/project.ts";
 import { SubagentsExtensionHost } from "../../../test/support/subagents-extension-host.ts";
 
 usePrivateAgentDir({ withAgent: true });
 
-const ALT = process.platform === "darwin" ? "Option" : "Alt";
+setKeyTextPlatformForTest("linux");
 
 const plainTheme = { fg: (_tone: string, text: string) => text, bold: (text: string) => text };
 
@@ -85,8 +91,8 @@ void describe("configurable keybindings in pi-subagents.json", () => {
 	});
 
 	void it("keeps the defaults for a missing object or action, and takes a key, a list and an empty list", () => {
-		assert.deepEqual(parseKeybindings(undefined, "f"), { bindings: DEFAULTS, issues: [] });
-		assert.deepEqual(parseKeybindings({}, "f"), { bindings: DEFAULTS, issues: [] });
+		assert.deepEqual(parseKeybindings(undefined, "f", []), { bindings: DEFAULTS, issues: [] });
+		assert.deepEqual(parseKeybindings({}, "f", []), { bindings: DEFAULTS, issues: [] });
 
 		const parsed = parseKeybindings(
 			{
@@ -95,11 +101,12 @@ void describe("configurable keybindings in pi-subagents.json", () => {
 				"jobs.overlay": [],
 			},
 			"f",
+			[],
 		);
 
 		assert.deepEqual(parsed.issues, []);
 		assert.deepEqual(parsed.bindings, {
-			"subagents.overlay": ["ctrl+shift+a", "f5", "Shift+Alt+X"],
+			"subagents.overlay": ["ctrl+shift+a", "f5", "alt+shift+x"],
 			"jobs.overlay": [],
 			"agentsPanel.toggle": ["alt+shift+s"],
 			"jobsPanel.toggle": ["alt+shift+b"],
@@ -116,6 +123,7 @@ void describe("configurable keybindings in pi-subagents.json", () => {
 				"agentsPanel.toggle": "hyper+s",
 			},
 			"f",
+			[],
 		);
 
 		assert.deepEqual(parsed.bindings, DEFAULTS);
@@ -126,22 +134,27 @@ void describe("configurable keybindings in pi-subagents.json", () => {
 			parsed.issues.join("\n"),
 			/subagents\.overlay must be a key or a list of keys; subagents\.overlay uses its default alt\+s/,
 		);
-		assert.deepEqual(parseKeybindings(["alt+x"], "f").bindings, DEFAULTS);
-		assert.match(parseKeybindings("alt+x", "f").issues[0] ?? "", /keybindings must be an object/);
-		assert.equal(parseKeybindings({ "jobs.overlay": "ctrl+alt+ctrl+x" }, "f").issues.length, 1, "a repeated modifier");
+		assert.deepEqual(parseKeybindings(["alt+x"], "f", []).bindings, DEFAULTS);
+		assert.match(parseKeybindings("alt+x", "f", []).issues[0] ?? "", /keybindings must be an object/);
+		assert.equal(
+			parseKeybindings({ "jobs.overlay": "ctrl+alt+ctrl+x" }, "f", []).issues.length,
+			1,
+			"a repeated modifier",
+		);
 	});
 
 	void it("gives a key two actions hold to neither, also when written in another order, and reports it", () => {
 		const parsed = parseKeybindings(
 			{ "jobsPanel.toggle": ["shift+alt+s", "alt+shift+b"], "jobs.overlay": ["alt+j", "alt+j"] },
 			"f",
+			[],
 		);
 
 		assert.deepEqual(parsed.bindings["agentsPanel.toggle"], []);
 		assert.deepEqual(parsed.bindings["jobsPanel.toggle"], ["alt+shift+b"]);
 		assert.deepEqual(parsed.bindings["jobs.overlay"], ["alt+j"], "one action naming a key twice is no conflict");
 		assert.deepEqual(parsed.issues, [
-			"f: keybindings binds shift+alt+s to both agentsPanel.toggle and jobsPanel.toggle; neither uses it",
+			"f: keybindings binds alt+shift+s to both agentsPanel.toggle and jobsPanel.toggle; neither uses it",
 		]);
 	});
 
@@ -183,9 +196,12 @@ void describe("configurable keybindings in pi-subagents.json", () => {
 
 	void it("names the first configured key in the overflow rows, and the command when the key is turned off", () => {
 		assert.deepEqual(overflowRows(), {
-			jobs: "... (+1 more job — Alt+J to show all)".replace("Alt", ALT),
-			agents: "... (+2 more subagents — Alt+S to show all)".replace("Alt", ALT),
+			jobs: "... (+1 more job — Alt+J to show all)",
+			agents: "... (+2 more subagents — Alt+S to show all)",
 		});
+		setKeyTextPlatformForTest("darwin");
+		assert.equal(shortcutLabel("jobs.overlay"), "Option+J", "Pi's name for alt on macOS");
+		setKeyTextPlatformForTest("linux");
 		loadKeybindings(writeKeybindings({ "jobs.overlay": ["ctrl+shift+b", "alt+j"], "subagents.overlay": [] }));
 		assert.equal(shortcutLabel("jobs.overlay"), "Ctrl+Shift+B");
 		assert.deepEqual(overflowRows(), {
@@ -205,7 +221,7 @@ void describe("configurable keybindings in pi-subagents.json", () => {
 		];
 
 		for (const key of rejected) {
-			const parsed = parseKeybindings({ "jobs.overlay": key }, "f");
+			const parsed = parseKeybindings({ "jobs.overlay": key }, "f", []);
 
 			assert.deepEqual(parsed.bindings["jobs.overlay"], ["alt+j"], key);
 			assert.match(
@@ -232,10 +248,88 @@ void describe("configurable keybindings in pi-subagents.json", () => {
 
 		for (const [key, sequence] of accepted) {
 			assert.equal(matchesKey(sequence, key), true, `${key} matches ${JSON.stringify(sequence)}`);
-			assert.deepEqual(parseKeybindings({ "jobs.overlay": key }, "f"), {
+			assert.deepEqual(parseKeybindings({ "jobs.overlay": key }, "f", []), {
 				bindings: { ...DEFAULTS, "jobs.overlay": [key] },
 				issues: [],
 			});
 		}
+	});
+
+	void it("drops a configured key that is another spelling of a key Pi keeps, reports it, and falls back to the default when no key is left", () => {
+		const dir = writeKeybindings({
+			"agentsPanel.toggle": "return",
+			"jobsPanel.toggle": ["Esc", "f6"],
+			"jobs.overlay": "ctrl+shift+p",
+		});
+
+		writeFileSync(join(dir, "keybindings.json"), JSON.stringify({ "app.model.cycleBackward": "shift+ctrl+p" }));
+
+		for (const [sequence, written, pi] of [
+			["\r", "return", "enter"],
+			["\x1b", "Esc", "escape"],
+			["\x1b[112;6u", "ctrl+shift+p", "shift+ctrl+p"],
+		] as const) {
+			assert.equal(piMatchesKey(sequence, written) && matchesKey(sequence, pi), true, `${written} is ${pi} to Pi`);
+		}
+
+		const where = join(dir, "pi-subagents.json");
+
+		assert.deepEqual(loadKeybindings(dir), {
+			bindings: { ...DEFAULTS, "jobsPanel.toggle": ["f6"] },
+			issues: [
+				`${where}: ctrl+shift+p for jobs.overlay is a key Pi keeps for app.model.cycleBackward; jobs.overlay does not use it`,
+				`${where}: enter for agentsPanel.toggle is a key Pi keeps for tui.input.submit; agentsPanel.toggle does not use it`,
+				`${where}: escape for jobsPanel.toggle is a key Pi keeps for app.interrupt; jobsPanel.toggle does not use it`,
+			],
+		});
+	});
+
+	void it("drops a default the user's Pi keybindings.json gives to an action Pi keeps, also under the action's old name, and keeps the rest in one spelling", () => {
+		const dir = writeKeybindings({ "jobsPanel.toggle": "Shift+Alt+B" });
+
+		writeFileSync(
+			join(dir, "keybindings.json"),
+			JSON.stringify({ selectModel: "alt+s", "app.tools.expand": ["ctrl+o", "alt+j"] }),
+		);
+		const { bindings, issues } = loadKeybindings(dir);
+
+		assert.deepEqual(bindings, {
+			...DEFAULTS,
+			"subagents.overlay": [],
+			"jobs.overlay": [],
+			"jobsPanel.toggle": ["alt+shift+b"],
+		});
+		assert.equal(issues.length, 2, issues.join("\n"));
+		assert.equal(shortcutLabel("subagents.overlay"), undefined);
+	});
+
+	void it("gives neither action a key another action holds under a spelling pi-tui matches on the same input", () => {
+		const pairs = [
+			["ctrl+i", "tab", "\t", false],
+			["ctrl+h", "backspace", "\x08", false],
+			["alt+b", "alt+left", "\x1bb", false],
+			["shift+!", "!", "\x1b[27;2;33~", false],
+			["ctrl+j", "shift+enter", "\n", true],
+			["ctrl+_", "ctrl+-", "\x1f", false],
+		] as const;
+
+		try {
+			for (const [first, second, sequence, kitty] of pairs) {
+				setKittyProtocolActive(kitty);
+				assert.equal(matchesKey(sequence, first) && matchesKey(sequence, second), true, `${first} and ${second}`);
+
+				const parsed = parseKeybindings({ "agentsPanel.toggle": [first, "f6"], "jobsPanel.toggle": second }, "f", []);
+
+				assert.deepEqual(parsed.bindings["agentsPanel.toggle"], ["f6"], first);
+				assert.deepEqual(parsed.bindings["jobsPanel.toggle"], [], second);
+				assert.match(parsed.issues.join("\n"), /which Pi matches as one key press; neither uses it/);
+			}
+		} finally {
+			setKittyProtocolActive(false);
+		}
+
+		const apart = parseKeybindings({ "agentsPanel.toggle": "ctrl+j", "jobsPanel.toggle": "ctrl+m" }, "f", []);
+
+		assert.deepEqual(apart.issues, [], "\\n and \\r are two inputs");
 	});
 });
