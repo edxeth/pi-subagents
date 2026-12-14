@@ -1,10 +1,7 @@
-import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { existsSync } from "node:fs";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { isJsonObject, type JsonObject, parseJson, readJsonBoolean } from "../session/session-json.ts";
-
-const ORCHESTRATOR_CONFIG_FILE_NAME = "pi-subagents.json";
+import { type JsonObject, readJsonBoolean } from "../session/session-json.ts";
+import { readSubagentsSettings, writeSubagentsSettings } from "./subagents-settings-file.ts";
 
 const ORCHESTRATOR_DEFAULT_KEY = "orchestratorDefault";
 
@@ -37,50 +34,31 @@ interface LoadedConfigFile {
 	config: OrchestratorGlobalConfig;
 }
 
-function getOrchestratorConfigPath(agentDir = getAgentDir()) {
-	return join(agentDir, ORCHESTRATOR_CONFIG_FILE_NAME);
-}
-
-function formatError(cause: unknown) {
-	return cause instanceof Error ? cause.message : String(cause);
-}
-
 function loadConfigFile(agentDir = getAgentDir()) {
-	const path = getOrchestratorConfigPath(agentDir);
+	const read = readSubagentsSettings(agentDir);
+	const path = read.path;
 
-	try {
-		if (!existsSync(path)) {
-			return {
-				path,
-				data: {},
-				config: { path, savedDefault: false, source: "missing" },
-			} satisfies LoadedConfigFile;
-		}
-
-		const parsed = parseJson(readFileSync(path, "utf8"));
-
-		if (!isJsonObject(parsed)) {
-			throw new Error("expected a JSON object");
-		}
-
-		const rawDefault = parsed[ORCHESTRATOR_DEFAULT_KEY];
-		const savedDefault = readJsonBoolean(rawDefault);
-
-		if (rawDefault !== undefined && savedDefault === undefined) {
-			throw new Error(`${ORCHESTRATOR_DEFAULT_KEY} must be a boolean`);
-		}
-
+	if (!read.ok) {
 		return {
 			path,
-			data: parsed,
-			config: {
-				path,
-				savedDefault: savedDefault ?? false,
-				source: savedDefault === undefined ? "missing" : "saved",
-			},
+			data: {},
+			config: { path, savedDefault: false, source: "error", error: read.error },
 		} satisfies LoadedConfigFile;
-	} catch (error) {
-		const message = `Could not read ${path}: ${formatError(error)}`;
+	}
+
+	if (!read.exists) {
+		return {
+			path,
+			data: {},
+			config: { path, savedDefault: false, source: "missing" },
+		} satisfies LoadedConfigFile;
+	}
+
+	const rawDefault = read.data[ORCHESTRATOR_DEFAULT_KEY];
+	const savedDefault = readJsonBoolean(rawDefault);
+
+	if (rawDefault !== undefined && savedDefault === undefined) {
+		const message = `Could not read ${path}: ${ORCHESTRATOR_DEFAULT_KEY} must be a boolean`;
 
 		return {
 			path,
@@ -88,6 +66,16 @@ function loadConfigFile(agentDir = getAgentDir()) {
 			config: { path, savedDefault: false, source: "error", error: message },
 		} satisfies LoadedConfigFile;
 	}
+
+	return {
+		path,
+		data: read.data,
+		config: {
+			path,
+			savedDefault: savedDefault ?? false,
+			source: savedDefault === undefined ? "missing" : "saved",
+		},
+	} satisfies LoadedConfigFile;
 }
 
 export function loadOrchestratorGlobalConfig(agentDir = getAgentDir()) {
@@ -133,28 +121,8 @@ export function saveOrchestratorGlobalDefault(enabled: boolean, agentDir = getAg
 		return { ok: false, path: loaded.path, error: loaded.config.error } satisfies OrchestratorConfigWriteResult;
 	}
 
-	const next = { ...loaded.data, [ORCHESTRATOR_DEFAULT_KEY]: enabled };
-
-	const temporaryPath = join(agentDir, `.${basename(loaded.path)}.${process.pid}.${randomUUID()}.tmp`);
-
-	try {
-		mkdirSync(agentDir, { recursive: true });
-		writeFileSync(temporaryPath, `${JSON.stringify(next, null, 2)}\n`, {
-			encoding: "utf8",
-			mode: 0o600,
-			flag: "wx",
-		});
-		chmodSync(temporaryPath, 0o600);
-		renameSync(temporaryPath, loaded.path);
-
-		return { ok: true, path: loaded.path } satisfies OrchestratorConfigWriteResult;
-	} catch (error) {
-		const message = `Could not write ${loaded.path}: ${formatError(error)}`;
-
-		try {
-			unlinkSync(temporaryPath);
-		} catch {}
-
-		return { ok: false, path: loaded.path, error: message } satisfies OrchestratorConfigWriteResult;
-	}
+	return writeSubagentsSettings(agentDir, {
+		...loaded.data,
+		[ORCHESTRATOR_DEFAULT_KEY]: enabled,
+	}) satisfies OrchestratorConfigWriteResult;
 }

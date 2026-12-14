@@ -6,6 +6,7 @@ import { type BackgroundJob, listJobs, subscribeJobs } from "./background-jobs.t
 import { cutToCells } from "./cell-fit.ts";
 import { runningTime } from "./child-jobs-view.ts";
 import { escapeControl } from "./document-pages.ts";
+import { installPanelCollapse, type PanelCollapse, panelCollapse } from "./panel-collapse.ts";
 import { createWidgetSlot } from "./widget-slot.ts";
 import { WORKING_MARK } from "./working-mark.ts";
 
@@ -63,7 +64,13 @@ function jobRows(theme: WidgetThemeLike, shown: readonly BackgroundJob[], now: n
 	});
 }
 
-export function jobWidgetLines(theme: WidgetThemeLike, jobs: readonly BackgroundJob[], now: number, width: number) {
+export function jobWidgetLines(
+	theme: WidgetThemeLike,
+	jobs: readonly BackgroundJob[],
+	now: number,
+	width: number,
+	collapsed = false,
+) {
 	const running = jobs.filter((job) => job.state === "running");
 
 	if (running.length === 0) return [];
@@ -73,16 +80,26 @@ export function jobWidgetLines(theme: WidgetThemeLike, jobs: readonly Background
 	const header =
 		theme.fg("accent", "■") + " " + theme.fg("accent", "Jobs") + theme.fg("dim", " · " + running.length + " running");
 
+	// WARNING: README (Jobs widget): a collapsed panel keeps only its header, tagged, and drops the rows and the row for the rest.
+	if (collapsed) return [cutToCells(header + theme.fg("muted", " · hidden"), width)];
+
 	const rest = more === 0 ? [] : [cutToCells(theme.fg("muted", moreText(more)), width)];
 
 	return [cutToCells(header, width), ...jobRows(theme, shown, now, width), ...rest];
 }
 
-export function installJobWidget(pi: ExtensionAPI) {
+export function installJobWidget(pi: ExtensionAPI, collapse: PanelCollapse = panelCollapse) {
 	let ctx: ExtensionContext | undefined;
 	let timer: ReturnType<typeof setInterval> | undefined;
 	let unsubscribe: (() => void) | undefined;
-	const slot = createWidgetSlot("background-jobs");
+	let unwatchCollapse: (() => void) | undefined;
+
+	const slot = createWidgetSlot("background-jobs", {
+		onHeaderClick: () => {
+			if (ctx) collapse.toggle("jobs", ctx.ui);
+		},
+	});
+
 	let shown = false;
 	let failed = false;
 
@@ -95,6 +112,8 @@ export function installJobWidget(pi: ExtensionAPI) {
 		stopRefresh();
 		unsubscribe?.();
 		unsubscribe = undefined;
+		unwatchCollapse?.();
+		unwatchCollapse = undefined;
 	};
 
 	const draw = (current: ExtensionContext) => {
@@ -118,7 +137,15 @@ export function installJobWidget(pi: ExtensionAPI) {
 			if (failed || panelHolds.size > 0) return [];
 
 			try {
-				return jobWidgetLines(theme, jobs, now, Math.max(1, width - 2 * PADDING_X)).map((line) => `${pad}${line}`);
+				const lines = jobWidgetLines(
+					theme,
+					jobs,
+					now,
+					Math.max(1, width - 2 * PADDING_X),
+					collapse.isCollapsed("jobs"),
+				);
+
+				return lines.map((line) => `${pad}${line}`);
 			} catch (error) {
 				fail(error instanceof Error ? error.message : String(error));
 
@@ -166,6 +193,8 @@ export function installJobWidget(pi: ExtensionAPI) {
 		}
 	};
 
+	installPanelCollapse(pi, "jobs", collapse);
+
 	pi.on("session_start", (_event, startCtx) => {
 		ctx = startCtx;
 		failed = false;
@@ -173,6 +202,12 @@ export function installJobWidget(pi: ExtensionAPI) {
 		slot.forget();
 		unsubscribe?.();
 		unsubscribe = subscribeJobs(render);
+		unwatchCollapse?.();
+		unwatchCollapse = collapse.watch("jobs", () => {
+			render();
+
+			return shown && !failed && panelHolds.size === 0;
+		});
 		render();
 	});
 

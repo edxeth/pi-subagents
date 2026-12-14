@@ -5,10 +5,18 @@ import { type AppendedLinesCursor, readAppendedLines } from "./appended-lines.ts
 import { fitWithTail } from "./cell-fit.ts";
 import { formatElapsedSince, nextElapsedChangeAt } from "./elapsed-format.ts";
 import { rosterChanged } from "./roster-change.ts";
+import { type PanelCollapse, panelCollapse } from "./panel-collapse.ts";
 import { createWidgetRefresh } from "./widget-refresh.ts";
 import { createWidgetSlot, textPanel } from "./widget-slot.ts";
 import { WORKING_MARK } from "./working-mark.ts";
-import { firstNonEmptyLine, formatCompactCount, getTerminalColumns, renderAgentBadge } from "./widget-format.ts";
+import {
+	firstNonEmptyLine,
+	formatCompactCount,
+	getTerminalColumns,
+	ordinaryStatsParts,
+	overflowHint,
+	renderAgentBadge,
+} from "./widget-format.ts";
 import {
 	contextTokensOf,
 	createSessionStatsFold,
@@ -92,38 +100,6 @@ function agentConnectors(index: number, count: number) {
 	return { connector: isLast ? "└─" : "├─", childConnector: isLast ? "   " : "│  " };
 }
 
-function ordinaryStatsParts(agent: RunningSubagent) {
-	const stats: string[] = [];
-
-	const toolUses = agent.toolUses ?? 0;
-
-	if (toolUses > 0) {
-		stats.push(`${toolUses} tool use${toolUses === 1 ? "" : "s"}`);
-	}
-
-	if (agent.contextLabel) {
-		stats.push(agent.contextLabel);
-	} else {
-		const snapshot = agent.contextTokens ?? 0;
-
-		if (snapshot > 0) stats.push(`${formatCompactCount(snapshot)} tokens`);
-	}
-
-	return stats;
-}
-
-function overflowHint(theme: WidgetThemeLike, hiddenCount: number, candidatesTruncated: boolean) {
-	if (hiddenCount > 0) {
-		const noun = hiddenCount === 1 ? "subagent" : "subagents";
-
-		return theme.fg("muted", `... (+${hiddenCount} more ${noun} — Alt+S to show all)`);
-	}
-
-	if (candidatesTruncated) return theme.fg("muted", "... — Alt+S to show all");
-
-	return undefined;
-}
-
 export class SubagentWidgetManager {
 	private latestCtx: ExtensionContext | null = null;
 	private readonly getAgents: () => Iterable<RunningSubagent>;
@@ -136,10 +112,18 @@ export class SubagentWidgetManager {
 	);
 	private shownLines: string[] | undefined;
 	private shownRoster = "";
-	private readonly slot = createWidgetSlot("subagent-status");
+	private readonly collapse: PanelCollapse;
+	private unwatchCollapse: (() => void) | undefined;
 
-	constructor(getAgents: () => Iterable<RunningSubagent>) {
+	private readonly slot = createWidgetSlot("subagent-status", {
+		onHeaderClick: () => {
+			if (this.latestCtx) this.collapse.toggle("agents", this.latestCtx.ui);
+		},
+	});
+
+	constructor(getAgents: () => Iterable<RunningSubagent>, collapse: PanelCollapse = panelCollapse) {
 		this.getAgents = getAgents;
+		this.collapse = collapse;
 	}
 
 	reset() {
@@ -147,12 +131,19 @@ export class SubagentWidgetManager {
 		this.shownLines = undefined;
 		this.shownRoster = "";
 		this.slot.forget();
+		this.unwatchCollapse?.();
+		this.unwatchCollapse = undefined;
 	}
 
 	attachContext(ctx: ExtensionContext) {
 		this.latestCtx = ctx;
 		this.shownLines = undefined;
 		this.slot.forget();
+		this.unwatchCollapse ??= this.collapse.watch("agents", () => {
+			this.renderWidgetNow();
+
+			return this.latestCtx?.mode === "tui" && (this.shownLines?.length ?? 0) > 0;
+		});
 		this.update();
 	}
 
@@ -407,6 +398,17 @@ export class SubagentWidgetManager {
 
 	private renderAgentRows(agents: RunningSubagent[], frame: WidgetFrame) {
 		const { theme } = frame;
+		const oldestStartTime = Math.min(...agents.map((agent) => agent.startTime));
+
+		const header =
+			theme.fg("accent", "●") +
+			" " +
+			theme.fg("accent", "Agents") +
+			theme.fg("dim", ` · ${agents.length} running · ${elapsedLabel(frame, oldestStartTime)}`);
+
+		// WARNING: README (subagent widget): a collapsed panel keeps only its header, tagged, and drops every other row, the overflow row too.
+		if (this.collapse.isCollapsed("agents")) return [header + theme.fg("muted", " · hidden")];
+
 		const lines: string[] = [];
 		const maxVisibleAgents = Math.floor((MAX_WIDGET_LINES - 2) / LINES_PER_AGENT);
 		const visibleAgents = agents.length > maxVisibleAgents ? agents.slice(0, maxVisibleAgents) : agents;
@@ -424,13 +426,7 @@ export class SubagentWidgetManager {
 		let verifiedBudgetUsed = 0;
 		let candidatesTruncated = false;
 
-		const oldestStartTime = Math.min(...agents.map((agent) => agent.startTime));
-		lines.push(
-			theme.fg("accent", "●") +
-				" " +
-				theme.fg("accent", "Agents") +
-				theme.fg("dim", ` · ${agents.length} running · ${elapsedLabel(frame, oldestStartTime)}`),
-		);
+		lines.push(header);
 
 		for (const [i, agent] of visibleAgents.entries()) {
 			const { connector, childConnector } = agentConnectors(i, visibleAgents.length);

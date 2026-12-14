@@ -1,11 +1,12 @@
 import { appendFileSync, mkdirSync, renameSync, utimesSync, writeFileSync } from "node:fs";
 import { SubagentWidgetManager } from "../widget.ts";
+import { createPanelCollapse } from "../panel-collapse.ts";
 import type { RunningSubagent } from "../../types.ts";
 import { assert, createTestDir, describe, it, join, waitUntil } from "../../../test/support/index.ts";
 import { extensionContext, recordingUi } from "../../../test/support/extension-context.ts";
 import { rendererTheme } from "../../../test/support/theme.ts";
 import { FixtureTui } from "../../../test/support/tui-stub.ts";
-import type { Component } from "@earendil-works/pi-tui";
+import type { Component, TuiMouseEvent } from "@earendil-works/pi-tui";
 import { stripAnsi } from "../../../test/tools/overlay-harness.ts";
 
 const T0 = 1_800_000_000_000;
@@ -357,5 +358,87 @@ void describe("the status widget reads only what a transcript appended", () => {
 		refresh();
 		assert.equal(running.totalTokens, 7, "a replaced file is read from its start");
 		assert.equal(running.lastAssistantText, "newer");
+	});
+});
+
+// WARNING: a store over a temp agent dir; the default one reads the developer's ~/.pi/agent/pi-subagents.json.
+function isolatedCollapse() {
+	const dir = createTestDir();
+
+	return createPanelCollapse(() => dir);
+}
+
+function leftClick(y: number) {
+	return {
+		type: "click",
+		button: "left",
+		x: 2,
+		y,
+		screenX: 2,
+		screenY: 30 + y,
+		width: 120,
+		height: 4,
+		shift: false,
+		alt: false,
+		ctrl: false,
+	} satisfies TuiMouseEvent;
+}
+
+function panelOf(ui: ReturnType<typeof recordingUi>) {
+	lastText(ui);
+	const content = shown(ui).at(-1)?.content;
+	const panel = content === undefined || Array.isArray(content) ? undefined : panels.get(content);
+	assert.ok(panel, "the panel is a component");
+
+	return panel;
+}
+
+void describe("the Agents panel collapses to its header", () => {
+	void it("collapses and expands in place on a header click, and keeps the header's time running while collapsed", (t) => {
+		t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: T0 });
+		const file = join(createTestDir(), "child.jsonl");
+		writeFileSync(file, `${reply("working", 10)}\n`);
+		const ui = recordingUi({ theme: rendererTheme() });
+		const collapse = isolatedCollapse();
+		const widget = new SubagentWidgetManager(() => [child(file, T0 - 10_000)], collapse);
+		widget.attachContext(extensionContext({ ui }));
+
+		try {
+			const panel = panelOf(ui);
+			const expanded = lastText(ui);
+
+			assert.equal(expanded.split("\n").length, 4, "the header and the agent's three rows");
+			assert.equal(panel.handleMouse?.(leftClick(1)), undefined, "a click on an agent row is not handled");
+			assert.equal(collapse.isCollapsed("agents"), false);
+
+			assert.deepEqual(panel.handleMouse?.(leftClick(0)), { handled: true });
+			assert.equal(lastText(ui).trimEnd(), " ● Agents · 1 running · 10s · hidden");
+
+			t.mock.timers.tick(500);
+			assert.equal(lastText(ui).trimEnd(), " ● Agents · 1 running · 11s · hidden", "the time runs on while collapsed");
+
+			panel.handleMouse?.(leftClick(0));
+			assert.equal(lastText(ui).split("\n").length, 4, "expanded again");
+			assert.equal(shown(ui).length, 1, "no second setWidget, so the panel keeps its place");
+		} finally {
+			widget.reset();
+		}
+	});
+
+	void it("sends only the header line in RPC mode while collapsed", (t) => {
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: T0 });
+		const file = join(createTestDir(), "child.jsonl");
+		writeFileSync(file, `${reply("working", 10)}\n`);
+		const ui = recordingUi({ theme: rendererTheme() });
+		const collapse = isolatedCollapse();
+		collapse.toggle("agents", ui);
+		const widget = new SubagentWidgetManager(() => [child(file, T0 - 10_000)], collapse);
+		widget.attachContext(extensionContext({ ui, mode: "rpc" }));
+
+		try {
+			assert.equal(stripAnsi(lastText(ui)), "● Agents · 1 running · 10s · hidden");
+		} finally {
+			widget.reset();
+		}
 	});
 });

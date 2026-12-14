@@ -1,5 +1,5 @@
 import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
-import { Container, Text, type TUI } from "@earendil-works/pi-tui";
+import { Container, Text, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
 
 type Draw = (width: number) => readonly string[];
 
@@ -24,7 +24,8 @@ type Placed = { rank: number; ui: ExtensionUIContext; place: () => void };
 const placed = new Set<Placed>();
 
 // WARNING: Pi's setWidget deletes the key and adds it back last, so a panel set again on each refresh swaps places with the other panels above the editor. A slot sets its panel once and then redraws it in place.
-export function createWidgetSlot(key: PanelKey) {
+// WARNING: a left click on the panel's first row calls onHeaderClick. Pi routes mouse events to components only in its fullscreen mode; an older Pi ignores handleMouse. A click on another row stays unhandled, so text selection keeps working.
+export function createWidgetSlot(key: PanelKey, options: { onHeaderClick?: () => void } = {}) {
 	const rank = PANEL_ORDER.indexOf(key);
 	let draw = drawNothing;
 	let current: Placed | undefined;
@@ -55,7 +56,17 @@ export function createWidgetSlot(key: PanelKey) {
 					(owner) => {
 						tui = owner;
 
-						return { render: (width: number) => [...draw(width)], invalidate() {} };
+						return {
+							render: (width: number) => [...draw(width)],
+							invalidate() {},
+							handleMouse(event: TuiMouseEvent) {
+								if (!options.onHeaderClick || event.type !== "click" || event.button !== "left" || event.y !== 0)
+									return undefined;
+								options.onHeaderClick();
+
+								return { handled: true };
+							},
+						};
 					},
 					{ placement: "aboveEditor" },
 				);

@@ -72,3 +72,35 @@ export function renderAgentBadge(theme: WidgetThemeLike, agent: RunningSubagent)
 
 	return theme.fg("accent", agentTag(label));
 }
+
+export function ordinaryStatsParts(agent: RunningSubagent) {
+	const stats: string[] = [];
+
+	const toolUses = agent.toolUses ?? 0;
+
+	if (toolUses > 0) {
+		stats.push(`${toolUses} tool use${toolUses === 1 ? "" : "s"}`);
+	}
+
+	if (agent.contextLabel) {
+		stats.push(agent.contextLabel);
+	} else {
+		const snapshot = agent.contextTokens ?? 0;
+
+		if (snapshot > 0) stats.push(`${formatCompactCount(snapshot)} tokens`);
+	}
+
+	return stats;
+}
+
+export function overflowHint(theme: WidgetThemeLike, hiddenCount: number, candidatesTruncated: boolean) {
+	if (hiddenCount > 0) {
+		const noun = hiddenCount === 1 ? "subagent" : "subagents";
+
+		return theme.fg("muted", `... (+${hiddenCount} more ${noun} — Alt+S to show all)`);
+	}
+
+	if (candidatesTruncated) return theme.fg("muted", "... — Alt+S to show all");
+
+	return undefined;
+}

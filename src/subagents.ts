@@ -102,6 +102,7 @@ import { isBatchCallInput, readSubagentCallInput } from "./tools/subagent-call-i
 import { registerSubagentCoreTools } from "./tools/subagent-tools.ts";
 import { registerSubagentsView } from "./tools/subagents-view.ts";
 import { registerJobsView } from "./tools/jobs/jobs-view.ts";
+import { installPanelCollapse } from "./runtime/panel-collapse.ts";
 import { childHelperOwnsExecCommand, childHelperOwnsSessionBash } from "./tools/child-exec-command-owner.ts";
 import { registerSessionBash } from "./tools/session-bash.ts";
 import { closeBashMoves } from "./runtime/foreground-bash-calls.ts";
@@ -270,6 +271,8 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 		environment: process.env,
 		getRunningSubagentCount: () => runningSubagents.size,
 	});
+
+	installPanelCollapse(pi, "agents");
 
 	registerSwarmMode(pi, {
 		environment: process.env,

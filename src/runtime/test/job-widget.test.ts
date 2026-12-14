@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { mock } from "node:test";
 import { findJob, startJob, stopAllJobs, stopJob } from "../background-jobs.ts";
 import { hideJobPanel, installJobWidget, jobWidgetLines } from "../job-widget.ts";
+import { createPanelCollapse } from "../panel-collapse.ts";
 import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../../../test/support/index.ts";
 import { extensionContext, type RecordingUi, recordingUi } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
@@ -9,7 +10,7 @@ import { RENDERER_THEME_BACKGROUND, RENDERER_THEME_FOREGROUND, rendererTheme } f
 import { Theme } from "@earendil-works/pi-coding-agent";
 import { FixtureTui } from "../../../test/support/tui-stub.ts";
 import { stripAnsi } from "../../../test/tools/overlay-harness.ts";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { type TuiMouseEvent, visibleWidth } from "@earendil-works/pi-tui";
 
 const WAIT_MS = 5000;
 
@@ -40,6 +41,29 @@ function drawn(content: RecordingUi["widgets"][number]["content"], width: number
 	);
 
 	return content(new FixtureTui(width), rendererTheme()).render(width).map(stripAnsi);
+}
+
+// WARNING: a store over a temp agent dir; the default one reads the developer's ~/.pi/agent/pi-subagents.json.
+function isolatedCollapse() {
+	const dir = createTestDir();
+
+	return createPanelCollapse(() => dir);
+}
+
+function click(y: number, button: TuiMouseEvent["button"] = "left") {
+	return {
+		type: "click",
+		button,
+		x: 3,
+		y,
+		screenX: 3,
+		screenY: 20 + y,
+		width: 80,
+		height: 3,
+		shift: false,
+		alt: false,
+		ctrl: false,
+	} satisfies TuiMouseEvent;
 }
 
 function sleepJob(cwd: string, command = "sleep 30") {
@@ -159,7 +183,7 @@ void describe("background jobs widget", () => {
 		const cwd = createTestDir();
 		const ui = recordingUi({ theme: rendererTheme() });
 
-		installJobWidget(recorder.api);
+		installJobWidget(recorder.api, isolatedCollapse());
 		recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: true, ui }));
 		const started = sleepJob(cwd);
 		const last = () => ui.widgets.findLast((entry) => entry.key === "background-jobs");
@@ -189,7 +213,7 @@ void describe("background jobs widget", () => {
 		const sets = () => ui.widgets.filter((entry) => entry.key === "background-jobs");
 
 		t.mock.timers.enable({ apis: ["setInterval"] });
-		installJobWidget(recorder.api);
+		installJobWidget(recorder.api, isolatedCollapse());
 		recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: true, ui }));
 		const first = sleepJob(cwd);
 
@@ -213,7 +237,7 @@ void describe("background jobs widget", () => {
 		const cwd = createTestDir();
 		const ui = recordingUi({ theme: rendererTheme() });
 
-		installJobWidget(recorder.api);
+		installJobWidget(recorder.api, isolatedCollapse());
 		recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: true, ui }));
 		sleepJob(cwd);
 		const last = () => ui.widgets.findLast((entry) => entry.key === "background-jobs");
@@ -233,7 +257,7 @@ void describe("background jobs widget", () => {
 		const reported = mock.method(console, "error");
 
 		try {
-			installJobWidget(recorder.api);
+			installJobWidget(recorder.api, isolatedCollapse());
 			recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: true, ui }));
 			const started = sleepJob(cwd);
 			const later = sleepJob(cwd);
@@ -268,7 +292,7 @@ void describe("background jobs widget", () => {
 		const last = () => ui.widgets.findLast((entry) => entry.key === "background-jobs");
 
 		try {
-			installJobWidget(recorder.api);
+			installJobWidget(recorder.api, isolatedCollapse());
 			recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: true, ui }));
 			const first = sleepJob(cwd);
 
@@ -302,7 +326,7 @@ void describe("background jobs widget", () => {
 		const last = () => ui.widgets.findLast((entry) => entry.key === "background-jobs");
 
 		try {
-			installJobWidget(recorder.api);
+			installJobWidget(recorder.api, isolatedCollapse());
 			recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: true, ui }));
 			const running = sleepJob(cwd);
 
@@ -330,11 +354,56 @@ void describe("background jobs widget", () => {
 		const cwd = createTestDir();
 		const ui = recordingUi({ theme: rendererTheme() });
 
-		installJobWidget(recorder.api);
+		installJobWidget(recorder.api, isolatedCollapse());
 		recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: false, ui }));
 		const started = sleepJob(cwd);
 
 		assert.equal(findJob(started.id)?.state, "running", "the job's start has notified the widget");
 		assert.deepEqual(ui.widgets, []);
+	});
+	void it("draws only the header with the hidden tag when collapsed, the overflow row gone too", () => {
+		const now = Date.parse("2026-10-30T12:00:00Z");
+		const jobs = Array.from({ length: 3 }, (_, index) => titledJob(`j-000${index}`, now - 1000, `Job ${index}`));
+
+		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, 80, true), ["■ Jobs · 3 running · hidden"]);
+		assert.equal(jobWidgetLines(plainTheme, jobs, now, 80).length, 4, "expanded keeps its rows");
+		assert.deepEqual(jobWidgetLines(plainTheme, [], now, 80, true), []);
+	});
+
+	void it("collapses and expands in place on a header click, keeps counting while collapsed, and ignores a click on another row", async () => {
+		const recorder = new ExtensionRecorder();
+		const cwd = createTestDir();
+		const ui = recordingUi({ theme: rendererTheme() });
+		const collapse = isolatedCollapse();
+		const sets = () => ui.widgets.filter((entry) => entry.key === "background-jobs");
+
+		installJobWidget(recorder.api, collapse);
+		recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: true, ui }));
+		sleepJob(cwd);
+
+		await waitUntil(() => sets().length > 0, "the widget", WAIT_MS);
+		const content = sets()[0]?.content;
+		assert.ok(content !== undefined && !Array.isArray(content));
+		const tui = new FixtureTui(80);
+		const panel = content(tui, rendererTheme());
+		const text = () => panel.render(80).map(stripAnsi);
+
+		assert.equal(panel.handleMouse?.(click(1)), undefined, "a click on a job row is not handled");
+		assert.equal(panel.handleMouse?.(click(0, "right")), undefined, "a right click is not handled");
+		assert.equal(collapse.isCollapsed("jobs"), false);
+		const requests = tui.renderRequests;
+
+		assert.deepEqual(panel.handleMouse?.(click(0)), { handled: true });
+		assert.equal(collapse.isCollapsed("jobs"), true);
+		assert.deepEqual(text(), [" ■ Jobs · 1 running · hidden"]);
+		assert.ok(tui.renderRequests > requests, "the toggle redraws");
+
+		sleepJob(cwd);
+		await waitUntil(() => text()[0] === " ■ Jobs · 2 running · hidden", "the live count while collapsed", WAIT_MS);
+
+		panel.handleMouse?.(click(0));
+		assert.equal(text().length, 3, "expanded again: the header and both job rows");
+		assert.equal(sets().length, 1, "no second setWidget, so the panel keeps its place");
+		assert.deepEqual(ui.notifications, []);
 	});
 });
