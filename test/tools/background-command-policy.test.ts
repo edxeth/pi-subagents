@@ -20,12 +20,23 @@ import {
 } from "../../src/runtime/background-jobs.ts";
 import { registerBackgroundCommandTool } from "../../src/tools/background-command.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
-import { afterEach, assert, createTestDir, describe, it, waitUntil, writeExecutable } from "../support/index.ts";
+import {
+	afterEach,
+	assert,
+	createTestDir,
+	describe,
+	it,
+	waitUntil,
+	writeExecutable,
+	usePrivateAgentDir,
+} from "../support/index.ts";
 import { extensionContext, recordingUi, runStartEvent, toolContext } from "../support/extension-context.ts";
 import { startRun, startSession, stopSession } from "../support/extension-load.ts";
 import { type CustomMessageLike, ExtensionRecorder } from "../support/extension-recorder.ts";
 import { callableTools, piExecuteTool } from "../support/pi-execute-tool.ts";
 import { rendererTheme } from "../support/theme.ts";
+
+usePrivateAgentDir();
 
 const WAIT_MS = 5000;
 

@@ -75,25 +75,25 @@ const cwd = mkdtempSync(join(tmpdir(), "jobs-reload-"));
 
 const legacy = seedLegacyJob(cwd);
 
-const { after, describe, it, waitUntil } = await import("../support/index.ts");
+const { after, describe, FixtureTui, it, usePrivateAgentDir, waitUntil } =
+	await import("../../../test/support/index.ts");
 
-const { registerBackgroundCommandTool } = await import("../../src/tools/background-command.ts");
+const { registerBackgroundCommandTool } = await import("../background-command.ts");
 
-const { listJobs } = await import("../../src/runtime/background-jobs.ts");
+const { renderBackgroundResult } = await import("../background-command-render.ts");
 
-const { jobWidgetLines } = await import("../../src/runtime/job-widget.ts");
+const { extensionContext, recordingUi, runStartEvent, toolContext } =
+	await import("../../../test/support/extension-context.ts");
 
-const { renderBackgroundResult } = await import("../../src/tools/background-command-render.ts");
+const { ExtensionRecorder } = await import("../../../test/support/extension-recorder.ts");
 
-const { extensionContext, recordingUi, runStartEvent, toolContext } = await import("../support/extension-context.ts");
+const { callableTools, piExecuteTool } = await import("../../../test/support/pi-execute-tool.ts");
 
-const { ExtensionRecorder } = await import("../support/extension-recorder.ts");
+const { RENDER_KEY_HINTS, rendererTheme } = await import("../../../test/support/theme.ts");
 
-const { callableTools, piExecuteTool } = await import("../support/pi-execute-tool.ts");
+const { stripAnsi } = await import("../../../test/tools/overlay-harness.ts");
 
-const { RENDER_KEY_HINTS, rendererTheme } = await import("../support/theme.ts");
-
-const { stripAnsi } = await import("./overlay-harness.ts");
+usePrivateAgentDir();
 
 void describe("background jobs across /reload", () => {
 	after(() => {
@@ -104,12 +104,13 @@ void describe("background jobs across /reload", () => {
 	void it("lists, draws and stops through the new code a job an earlier build left in the V1 slot", async () => {
 		const theme = rendererTheme();
 		const recorder = new ExtensionRecorder();
+		const ui = recordingUi({ theme });
 
 		process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifact-root");
 		recorder.builtinToolNames.add("bash");
 		recorder.setActiveTools(["bash"]);
 		registerBackgroundCommandTool(recorder.api, () => true);
-		recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, ui: recordingUi({ theme }) }));
+		recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, ui }));
 		recorder.emit(runStartEvent(cwd), extensionContext({ cwd }));
 
 		const ctx: ReturnType<typeof toolContext> = toolContext({
@@ -137,9 +138,12 @@ void describe("background jobs across /reload", () => {
 			.map(stripAnsi);
 
 		assert.match(drawn[0] ?? "", new RegExp(`^ {2}⏵ ${legacy.job.id} {2}${COMMAND} {2}running `), drawn.join("|"));
-		const panel = jobWidgetLines(theme, listJobs(), Date.now(), 100).map(stripAnsi);
+		const shown = ui.widgets.findLast((entry) => entry.key === "background-jobs")?.content;
 
-		assert.match(panel[1] ?? "", new RegExp(`^└─ ▸ ${COMMAND} · ${legacy.job.id} · 1m \\d+s$`), panel.join("|"));
+		assert.ok(shown !== undefined && !Array.isArray(shown), "the installed Jobs panel is a component");
+		const panel = shown(new FixtureTui(102), theme).render(102).map(stripAnsi);
+
+		assert.match(panel[1] ?? "", new RegExp(`^ └─ ▸ ${COMMAND} · ${legacy.job.id} · 1m \\d+s$`), panel.join("|"));
 		const stopped = await tool.execute("c2", { action: "stop", id: legacy.job.id }, undefined, undefined, ctx);
 
 		assert.match(

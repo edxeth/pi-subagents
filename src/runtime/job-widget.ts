@@ -3,10 +3,10 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import { shownTitle } from "../tools/job-title.ts";
 import type { WidgetThemeLike } from "../types.ts";
 import { type BackgroundJob, listJobs, subscribeJobs } from "./background-jobs.ts";
-import { cutToCells } from "./cell-fit.ts";
+import { cutToCells, fitKeepingTail } from "./cell-fit.ts";
 import { runningTime } from "./child-jobs-view.ts";
 import { escapeControl } from "./document-pages.ts";
-import { installPanelCollapse, type PanelCollapse, panelCollapse } from "./panel-collapse.ts";
+import { COLLAPSED_TAG, installPanelCollapse, type PanelCollapse, panelCollapse } from "./panel-collapse.ts";
 import { createWidgetSlot } from "./widget-slot.ts";
 import { WORKING_MARK } from "./working-mark.ts";
 
@@ -80,8 +80,8 @@ export function jobWidgetLines(
 	const header =
 		theme.fg("accent", "■") + " " + theme.fg("accent", "Jobs") + theme.fg("dim", " · " + running.length + " running");
 
-	// WARNING: README (Jobs widget): a collapsed panel keeps only its header, tagged, and drops the rows and the row for the rest.
-	if (collapsed) return [cutToCells(header + theme.fg("muted", " · hidden"), width)];
+	// WARNING: README (Jobs widget): a collapsed panel keeps only its header, tagged, and drops the rows and the row for the rest; a narrow width cuts the header, not the tag.
+	if (collapsed) return [fitKeepingTail(header, theme.fg("muted", COLLAPSED_TAG), width)];
 
 	const rest = more === 0 ? [] : [cutToCells(theme.fg("muted", moreText(more)), width)];
 

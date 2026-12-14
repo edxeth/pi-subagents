@@ -15,7 +15,7 @@ import {
 } from "../../src/runtime/background-jobs.ts";
 import { JobsOverlay } from "../../src/tools/jobs/jobs-overlay.ts";
 import { ownJobs } from "../../src/tools/jobs/jobs-source.ts";
-import { FixtureTui } from "../support/index.ts";
+import { FixtureTui, usePrivateAgentDir } from "../support/index.ts";
 import { stripAnsi } from "./overlay-harness.ts";
 import { registerBackgroundCommandTool } from "../../src/tools/background-command.ts";
 import { exitWakesAgent } from "../../src/tools/background-exit-text.ts";
@@ -25,6 +25,8 @@ import { extensionContext, recordingUi, runStartEvent, toolContext } from "../su
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { callableTools, piExecuteTool } from "../support/pi-execute-tool.ts";
 import { rendererTheme } from "../support/theme.ts";
+
+usePrivateAgentDir();
 
 const WAIT_MS = 5000;
 

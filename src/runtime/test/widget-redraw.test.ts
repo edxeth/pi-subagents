@@ -441,4 +441,22 @@ void describe("the Agents panel collapses to its header", () => {
 			widget.reset();
 		}
 	});
+	void it("keeps the whole hidden tag on a narrow terminal and cuts the header before it", (t) => {
+		t.mock.timers.enable({ apis: ["Date"], now: T0 });
+		const collapse = isolatedCollapse();
+
+		collapse.toggle("agents", recordingUi());
+
+		const widget = new SubagentWidgetManager(
+			() => [child(join(createTestDir(), "none.jsonl"), T0 - 760_000)],
+			collapse,
+		);
+
+		const header = "● Agents · 1 running · 12m 40s";
+		const tag = " · hidden";
+		const lineWidth = 40 - 4;
+
+		assert.deepEqual(widget.renderForTest(40), [`${header.slice(0, lineWidth - tag.length - 1)}…${tag}`]);
+		assert.deepEqual(widget.renderForTest(header.length + tag.length + 4), [header + tag]);
+	});
 });

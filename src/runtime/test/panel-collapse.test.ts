@@ -3,6 +3,28 @@ import { createPanelCollapse, installPanelCollapse } from "../panel-collapse.ts"
 import { assert, createTestDir, describe, it, join } from "../../../test/support/index.ts";
 import { extensionContext, recordingUi } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
+import { matchesKey } from "@earendil-works/pi-tui";
+import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+
+type InputListener = Parameters<ExtensionUIContext["onTerminalInput"]>[0];
+
+function listeningUi() {
+	const listeners = new Set<InputListener>();
+
+	const ui = recordingUi({
+		onTerminalInput: (listener) => {
+			listeners.add(listener);
+
+			return () => {
+				listeners.delete(listener);
+			};
+		},
+	});
+
+	const press = (data: string) => [...listeners].flatMap((listener) => listener(data) ?? []);
+
+	return { ui, listeners, press };
+}
 
 function settingsFile(dir: string) {
 	return join(dir, "pi-subagents.json");
@@ -143,5 +165,72 @@ void describe("panel collapse state in pi-subagents.json", () => {
 		recorder.emit({ type: "session_start", reason: "reload" }, extensionContext());
 		assert.equal(collapse.isCollapsed("agents"), true);
 		assert.equal(redraws, 1);
+	});
+	void it("toggles each panel from the legacy ESC + capital letter bytes, which Pi's key matcher does not take for the shortcut, and consumes them", () => {
+		const dir = createTestDir();
+		const recorder = new ExtensionRecorder();
+		const collapse = createPanelCollapse(() => dir);
+		const { ui, listeners, press } = listeningUi();
+
+		installPanelCollapse(recorder.api, "agents", collapse);
+		installPanelCollapse(recorder.api, "jobs", collapse);
+		recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ ui }));
+		assert.equal(matchesKey("\x1bS", "alt+shift+s"), false, "the registered shortcut alone misses this encoding");
+
+		assert.deepEqual(press("\x1bS"), [{ consume: true }]);
+		assert.equal(collapse.isCollapsed("agents"), true);
+		assert.equal(collapse.isCollapsed("jobs"), false);
+		assert.deepEqual(press("\x1bJ"), [{ consume: true }]);
+		assert.equal(collapse.isCollapsed("jobs"), true);
+		assert.deepEqual(readSettings(dir), { agentsWidgetCollapsed: true, jobsWidgetCollapsed: true });
+		assert.equal(ui.notifications.length, 2, "off screen: the same notice as the shortcut");
+
+		assert.deepEqual(press("\x1bs"), [], "Alt+S stays with its own shortcut");
+		assert.deepEqual(press("S"), []);
+
+		recorder.emit({ type: "session_start", reason: "reload" }, extensionContext({ ui }));
+		assert.equal(listeners.size, 2, "a new session start replaces the listeners");
+		recorder.emit({ type: "session_shutdown", reason: "quit" }, extensionContext({ ui }));
+		assert.equal(listeners.size, 0, "shutdown removes them");
+	});
+
+	void it("leaves the enhanced encodings to the registered shortcuts, so one key press toggles once", async () => {
+		const dir = createTestDir();
+		const recorder = new ExtensionRecorder();
+		const collapse = createPanelCollapse(() => dir);
+		const { ui, press } = listeningUi();
+
+		installPanelCollapse(recorder.api, "agents", collapse);
+		installPanelCollapse(recorder.api, "jobs", collapse);
+		recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ ui }));
+		const ctx = extensionContext({ ui });
+
+		const pressOnce = async (panel: "agents" | "jobs", data: string) => {
+			const before = collapse.isCollapsed(panel);
+			const shortcut = [...recorder.shortcuts.keys()].find((key) => matchesKey(data, key));
+
+			assert.deepEqual(press(data), [], "the input listener lets it pass");
+			assert.ok(shortcut, `a registered shortcut matches ${JSON.stringify(data)}`);
+			await recorder.shortcuts.get(shortcut)?.handler(ctx);
+			assert.equal(collapse.isCollapsed(panel), !before, "toggled once");
+		};
+
+		await pressOnce("agents", "\x1b[115;4u");
+		await pressOnce("agents", "\x1b[27;4;115~");
+		await pressOnce("jobs", "\x1b[106;4u");
+		await pressOnce("jobs", "\x1b[27;4;106~");
+	});
+
+	void it("listens for no terminal input outside the TUI", () => {
+		const recorder = new ExtensionRecorder();
+		const { ui, listeners } = listeningUi();
+
+		installPanelCollapse(
+			recorder.api,
+			"agents",
+			createPanelCollapse(() => createTestDir()),
+		);
+		recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ ui, mode: "rpc" }));
+		assert.equal(listeners.size, 0);
 	});
 });

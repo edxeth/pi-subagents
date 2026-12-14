@@ -5,11 +5,13 @@ import { join } from "node:path";
 import { stopAllJobs } from "../../src/runtime/background-jobs.ts";
 import { registerBackgroundCommandTool } from "../../src/tools/background-command.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
-import { afterEach, assert, createTestDir, describe, it } from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, usePrivateAgentDir } from "../support/index.ts";
 import { extensionContext, recordingUi, runStartEvent, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { callableTools, piExecuteTool } from "../support/pi-execute-tool.ts";
 import { rendererTheme } from "../support/theme.ts";
+
+usePrivateAgentDir();
 
 const LONG_COMMAND = "sleep 30";
 

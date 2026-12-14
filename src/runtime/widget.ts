@@ -2,10 +2,10 @@ import { existsSync } from "node:fs";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { type AppendedLinesCursor, readAppendedLines } from "./appended-lines.ts";
-import { fitWithTail } from "./cell-fit.ts";
+import { fitKeepingTail, fitWithTail } from "./cell-fit.ts";
 import { formatElapsedSince, nextElapsedChangeAt } from "./elapsed-format.ts";
 import { rosterChanged } from "./roster-change.ts";
-import { type PanelCollapse, panelCollapse } from "./panel-collapse.ts";
+import { COLLAPSED_TAG, type PanelCollapse, panelCollapse } from "./panel-collapse.ts";
 import { createWidgetRefresh } from "./widget-refresh.ts";
 import { createWidgetSlot, textPanel } from "./widget-slot.ts";
 import { WORKING_MARK } from "./working-mark.ts";
@@ -406,8 +406,10 @@ export class SubagentWidgetManager {
 			theme.fg("accent", "Agents") +
 			theme.fg("dim", ` · ${agents.length} running · ${elapsedLabel(frame, oldestStartTime)}`);
 
-		// WARNING: README (subagent widget): a collapsed panel keeps only its header, tagged, and drops every other row, the overflow row too.
-		if (this.collapse.isCollapsed("agents")) return [header + theme.fg("muted", " · hidden")];
+		// WARNING: README (subagent widget): a collapsed panel keeps only its header, tagged, and drops every other row, the overflow row too; a narrow width cuts the header, not the tag.
+		if (this.collapse.isCollapsed("agents")) {
+			return [fitKeepingTail(header, theme.fg("muted", COLLAPSED_TAG), frame.lineWidth)];
+		}
 
 		const lines: string[] = [];
 		const maxVisibleAgents = Math.floor((MAX_WIDGET_LINES - 2) / LINES_PER_AGENT);

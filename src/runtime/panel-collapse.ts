@@ -12,6 +12,11 @@ const PANELS = {
 
 const ISSUE_PREFIX = "[pi-subagents] ";
 
+export const COLLAPSED_TAG = " · hidden";
+
+// WARNING: without the Kitty protocol or modifyOtherKeys (tmux without extended-keys, VTE) Alt+Shift+S and Alt+Shift+J arrive as ESC and the capital letter, which Pi's matchesKey does not take for the registered shortcuts.
+const LEGACY_KEYS: Record<PanelName, string> = { agents: "\x1bS", jobs: "\x1bJ" };
+
 type Notify = Pick<ExtensionUIContext, "notify">;
 
 type PanelRedraw = () => boolean;
@@ -87,23 +92,43 @@ export const panelCollapse = createPanelCollapse();
 
 export function installPanelCollapse(pi: ExtensionAPI, panel: PanelName, collapse: PanelCollapse = panelCollapse) {
 	const { label, shortcut, runs } = PANELS[panel];
+	let stopListening: (() => void) | undefined;
+
+	const toggleFromKey = (ui: Notify) => {
+		const { collapsed, shown } = collapse.toggle(panel, ui);
+
+		// WARNING: a panel off screen gives no sign of the key press; say what the next one will look like.
+		if (!shown) {
+			ui.notify(`${label} panel ${collapsed ? "collapsed to its header" : "expanded"}; it shows when ${runs}.`, "info");
+		}
+	};
+
+	const stop = () => {
+		stopListening?.();
+		stopListening = undefined;
+	};
 
 	pi.on("session_start", (_event, ctx) => {
 		collapse.load(panel, ctx.ui);
+		stop();
+
+		// WARNING: only the legacy bytes go through this listener; the enhanced encodings reach the registered shortcut alone, so a key press toggles once.
+		if (ctx.mode === "tui") {
+			stopListening = ctx.ui.onTerminalInput((data) => {
+				if (data !== LEGACY_KEYS[panel]) return undefined;
+				toggleFromKey(ctx.ui);
+
+				return { consume: true };
+			});
+		}
 	});
+
+	pi.on("session_shutdown", stop);
 
 	pi.registerShortcut?.(shortcut, {
 		description: `Collapse or expand the ${label} panel`,
 		handler: async (ctx) => {
-			const { collapsed, shown } = collapse.toggle(panel, ctx.ui);
-
-			// WARNING: a panel off screen gives no sign of the key press; say what the next one will look like.
-			if (!shown) {
-				ctx.ui.notify(
-					`${label} panel ${collapsed ? "collapsed to its header" : "expanded"}; it shows when ${runs}.`,
-					"info",
-				);
-			}
+			toggleFromKey(ctx.ui);
 		},
 	});
 }

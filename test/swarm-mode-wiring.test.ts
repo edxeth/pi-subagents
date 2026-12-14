@@ -1,9 +1,20 @@
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import subagentsExtension, { setRunningSubagentForTest } from "../src/subagents.ts";
-import { afterEach, assert, createTestDir, describe, it, join, writeFileSync } from "./support/index.ts";
+import {
+	afterEach,
+	assert,
+	createTestDir,
+	describe,
+	it,
+	join,
+	writeFileSync,
+	usePrivateAgentDir,
+} from "./support/index.ts";
 import { extensionContext } from "./support/extension-context.ts";
 import { resetSubagentStateForTest } from "./support/project.ts";
 import { SubagentsExtensionHost } from "./support/subagents-extension-host.ts";
+
+usePrivateAgentDir({ withAgent: true });
 
 void describe("swarm mode wiring", () => {
 	afterEach(() => resetSubagentStateForTest());

@@ -4,8 +4,10 @@ import { moveForegroundCall } from "../../src/runtime/foreground-bash-calls.ts";
 import installChildExecCommand from "../../src/tools/child-exec-command.ts";
 import { installChildJobLifecycle } from "../../src/tools/child-job-lifecycle.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
-import { assert, waitUntil } from "../support/index.ts";
+import { assert, usePrivateAgentDir, waitUntil } from "../support/index.ts";
 import { bashCall, done, movableBashSession, waitingCommand } from "../support/movable-bash-session.ts";
+
+usePrivateAgentDir();
 
 const WAIT_MS = 10_000;
 

@@ -406,4 +406,18 @@ void describe("background jobs widget", () => {
 		assert.equal(sets().length, 1, "no second setWidget, so the panel keeps its place");
 		assert.deepEqual(ui.notifications, []);
 	});
+	void it("keeps the whole hidden tag at a narrow width and cuts the header before it, and cuts the joined line only when the tag cannot fit", () => {
+		const now = Date.parse("2026-10-30T12:00:00Z");
+		const jobs = [titledJob("j-0001", now - 1000, "Job")];
+		const header = "■ Jobs · 1 running";
+		const tag = " · hidden";
+		const fitted = (width: number) => `${header.slice(0, width - tag.length - 1)}…${tag}`;
+
+		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, 23, true), [fitted(23)]);
+		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, 11, true), [fitted(11)]);
+		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, header.length + tag.length, true), [header + tag]);
+		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, tag.length, true), [
+			`${(header + tag).slice(0, tag.length - 1)}…`,
+		]);
+	});
 });
