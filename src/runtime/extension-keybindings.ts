@@ -65,9 +65,18 @@ function canonicalKey(text: string) {
 	const known =
 		/^[a-z0-9]$/.test(rest) || /^f([1-9]|1[0-2])$/.test(rest) || NAMED_KEYS.has(rest) || SYMBOL_KEYS.has(rest);
 
-	if (!known) return undefined;
+	if (!known || !piCanMatch(KEY_ALIASES.get(rest) ?? rest, modifiers)) return undefined;
 
 	return [...MODIFIERS.filter((name) => modifiers.has(name)), KEY_ALIASES.get(rest) ?? rest].join("+");
+}
+
+// WARNING: mirrors matchesKey in pi-tui's keys.js (1.10.0): it returns false for escape with any modifier, and clear has no Kitty form, so only its legacy shift and ctrl sequences carry a modifier.
+function piCanMatch(key: string, modifiers: ReadonlySet<string>) {
+	if (modifiers.size === 0) return true;
+
+	if (key === "escape") return false;
+
+	return key !== "clear" || (modifiers.size === 1 && (modifiers.has("shift") || modifiers.has("ctrl")));
 }
 
 function isKeyId(text: string): text is KeyId {
@@ -115,7 +124,7 @@ export function parseKeybindings(raw: JsonValue | undefined, where: string) {
 
 		if (invalid !== undefined) {
 			issues.push(
-				`${where}: keybindings.${action} has ${JSON.stringify(invalid)}, which is not a key in Pi's key syntax${fallback}`,
+				`${where}: keybindings.${action} has ${JSON.stringify(invalid)}, which is not a key Pi can match${fallback}`,
 			);
 			continue;
 		}
@@ -198,13 +207,4 @@ export function shortcutKeyText(action: KeyAction) {
 	const [first] = keysOf(action);
 
 	return first === undefined ? undefined : formatKey(first, false);
-}
-
-// WARNING: without the Kitty protocol or modifyOtherKeys an alt+shift+<letter> key arrives as ESC and the capital letter, which matchesKey does not take for it; an alt+<letter> key arrives as ESC and the small letter, which matchesKey takes.
-export function legacyBytesOf(action: KeyAction) {
-	return keysOf(action).flatMap((key) => {
-		const match = /^(alt\+shift|shift\+alt)\+([a-z])$/.exec(key.toLowerCase());
-
-		return match?.[2] ? [`\x1b${match[2].toUpperCase()}`] : [];
-	});
 }

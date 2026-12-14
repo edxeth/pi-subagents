@@ -3,6 +3,8 @@ import { mock } from "node:test";
 import { findJob, startJob, stopAllJobs, stopJob } from "../background-jobs.ts";
 import { hideJobPanel, installJobWidget, jobWidgetLines } from "../job-widget.ts";
 import { createPanelCollapse } from "../panel-collapse.ts";
+import { noteCoordinatorTurnStopRequest } from "../coordinator-turn-stop.ts";
+import type { SessionShutdownEvent } from "@earendil-works/pi-coding-agent";
 import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../../../test/support/index.ts";
 import { extensionContext, type RecordingUi, recordingUi } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
@@ -419,5 +421,44 @@ void describe("background jobs widget", () => {
 		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, tag.length, true), [
 			`${(header + tag).slice(0, tag.length - 1)}…`,
 		]);
+	});
+	void it("keeps drawing and following the collapse toggle after a coordinator-only turn stop, which leaves the session running", async () => {
+		const recorder = new ExtensionRecorder();
+		const cwd = createTestDir();
+		const ui = recordingUi({ theme: rendererTheme() });
+		const collapse = isolatedCollapse();
+		const sets = () => ui.widgets.filter((entry) => entry.key === "background-jobs");
+		const ctx = extensionContext({ cwd, hasUI: true, ui });
+
+		installJobWidget(recorder.api, collapse);
+		recorder.emit({ type: "session_start", reason: "startup" }, ctx);
+		sleepJob(cwd);
+		await waitUntil(() => sets().length > 0, "the widget", WAIT_MS);
+		const content = sets()[0]?.content;
+		assert.ok(content !== undefined && !Array.isArray(content));
+		const tui = new FixtureTui(80);
+		const panel = content(tui, rendererTheme());
+
+		noteCoordinatorTurnStopRequest(true);
+
+		try {
+			// WARNING: SAFETY: older Pi versions emit the coordinator-only session_shutdown without a reason, and the handlers accept that shape.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above; the legacy shape predates the required reason field.
+			recorder.emit({ type: "session_shutdown" } as SessionShutdownEvent, ctx);
+		} finally {
+			noteCoordinatorTurnStopRequest(false);
+		}
+
+		const requests = tui.renderRequests;
+
+		collapse.toggle("jobs", ui);
+		assert.ok(tui.renderRequests > requests, "the toggle still redraws the panel");
+		sleepJob(cwd);
+		await waitUntil(
+			() => panel.render(80).map(stripAnsi)[0] === " ■ Jobs · 2 running · hidden",
+			"the panel follows new jobs",
+			WAIT_MS,
+		);
+		assert.equal(sets().length, 1);
 	});
 });

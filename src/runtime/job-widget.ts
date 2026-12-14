@@ -4,6 +4,7 @@ import { shownTitle } from "../tools/job-title.ts";
 import type { WidgetThemeLike } from "../types.ts";
 import { type BackgroundJob, listJobs, subscribeJobs } from "./background-jobs.ts";
 import { cutToCells, fitKeepingTail } from "./cell-fit.ts";
+import { isCoordinatorOnlyTurnStop } from "./coordinator-turn-stop.ts";
 import { shortcutLabel } from "./extension-keybindings.ts";
 import { runningTime } from "./child-jobs-view.ts";
 import { escapeControl } from "./document-pages.ts";
@@ -212,7 +213,9 @@ export function installJobWidget(pi: ExtensionAPI, collapse: PanelCollapse = pan
 		render();
 	});
 
-	pi.on("session_shutdown", () => {
+	// WARNING: Pi also emits session_shutdown for the coordinator-only turn stop, after which the session lives on and its jobs keep running.
+	pi.on("session_shutdown", (event) => {
+		if (isCoordinatorOnlyTurnStop(event)) return;
 		stopDrawing();
 		ctx = undefined;
 		shown = false;

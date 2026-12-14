@@ -1,6 +1,6 @@
 import { type ExtensionAPI, type ExtensionUIContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { readJsonBoolean } from "../session/session-json.ts";
-import { keysOf, legacyBytesOf } from "./extension-keybindings.ts";
+import { keysOf } from "./extension-keybindings.ts";
 import { mergeSubagentsSettings, readSubagentsSettings } from "./subagents-settings-file.ts";
 
 export type PanelName = "agents" | "jobs";
@@ -90,7 +90,6 @@ export const panelCollapse = createPanelCollapse();
 
 export function installPanelCollapse(pi: ExtensionAPI, panel: PanelName, collapse: PanelCollapse = panelCollapse) {
 	const { label, action, runs } = PANELS[panel];
-	let stopListening: (() => void) | undefined;
 
 	const toggleFromKey = (ui: Notify) => {
 		const { collapsed, shown } = collapse.toggle(panel, ui);
@@ -101,27 +100,9 @@ export function installPanelCollapse(pi: ExtensionAPI, panel: PanelName, collaps
 		}
 	};
 
-	const stop = () => {
-		stopListening?.();
-		stopListening = undefined;
-	};
-
 	pi.on("session_start", (_event, ctx) => {
 		collapse.load(panel, ctx.ui);
-		stop();
-
-		// WARNING: only the legacy bytes go through this listener; the enhanced encodings reach the registered shortcut alone, so a key press toggles once.
-		if (ctx.mode === "tui") {
-			stopListening = ctx.ui.onTerminalInput((data) => {
-				if (!legacyBytesOf(action).includes(data)) return undefined;
-				toggleFromKey(ctx.ui);
-
-				return { consume: true };
-			});
-		}
 	});
-
-	pi.on("session_shutdown", stop);
 
 	for (const key of keysOf(action)) {
 		pi.registerShortcut?.(key, {

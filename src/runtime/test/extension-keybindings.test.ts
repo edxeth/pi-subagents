@@ -1,11 +1,10 @@
 import { writeFileSync } from "node:fs";
+import { matchesKey } from "@earendil-works/pi-tui";
 import { loadKeybindings, parseKeybindings, shortcutLabel } from "../extension-keybindings.ts";
-import { createPanelCollapse, installPanelCollapse } from "../panel-collapse.ts";
 import { jobWidgetLines } from "../job-widget.ts";
 import { SubagentWidgetManager } from "../widget.ts";
 import type { RunningSubagent } from "../../types.ts";
 import type { JsonValue } from "../../session/session-json.ts";
-import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import {
 	afterEach,
 	assert,
@@ -16,7 +15,6 @@ import {
 	usePrivateAgentDir,
 } from "../../../test/support/index.ts";
 import { extensionContext, recordingUi } from "../../../test/support/extension-context.ts";
-import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
 import { resetSubagentStateForTest, subagentsExtension } from "../../../test/support/project.ts";
 import { SubagentsExtensionHost } from "../../../test/support/subagents-extension-host.ts";
 
@@ -195,20 +193,49 @@ void describe("configurable keybindings in pi-subagents.json", () => {
 			agents: "... (+2 more subagents — /subagents to show all)",
 		});
 	});
+	void it("rejects the combinations pi-tui's matchesKey can never match, and keeps those a real encoded key matches", () => {
+		const rejected = [
+			"ctrl+escape",
+			"shift+esc",
+			"alt+escape",
+			"super+escape",
+			"alt+clear",
+			"ctrl+shift+clear",
+			"super+clear",
+		];
 
-	void it("follows a rebound Alt+Shift key in the legacy fallback and ignores the old one", () => {
-		loadKeybindings(writeKeybindings({ "jobsPanel.toggle": "alt+shift+b" }));
-		const recorder = new ExtensionRecorder();
-		const collapse = createPanelCollapse(() => createTestDir());
-		const listeners: Array<Parameters<ExtensionUIContext["onTerminalInput"]>[0]> = [];
-		const ui = recordingUi({ onTerminalInput: (listener) => (listeners.push(listener), () => {}) });
+		for (const key of rejected) {
+			const parsed = parseKeybindings({ "jobs.overlay": key }, "f");
 
-		installPanelCollapse(recorder.api, "jobs", collapse);
-		recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ ui }));
-		assert.deepEqual([...recorder.shortcuts.keys()], ["alt+shift+b"]);
-		assert.equal(listeners[0]?.("\x1bJ"), undefined, "the old key does nothing");
-		assert.equal(collapse.isCollapsed("jobs"), false);
-		assert.deepEqual(listeners[0]?.("\x1bB"), { consume: true });
-		assert.equal(collapse.isCollapsed("jobs"), true);
+			assert.deepEqual(parsed.bindings["jobs.overlay"], ["alt+j"], key);
+			assert.match(
+				parsed.issues[0] ?? "",
+				/which is not a key Pi can match; jobs\.overlay uses its default alt\+j/,
+				key,
+			);
+		}
+
+		assert.equal(matchesKey("\x1b[27;5u", "ctrl+escape"), false, "Kitty's own ctrl+escape is not matched");
+		assert.equal(matchesKey("\x1b[27;3u", "alt+escape"), false);
+		assert.equal(matchesKey("\x1b[1;3E", "alt+clear"), false, "xterm's alt+clear form is not matched");
+
+		const accepted = [
+			["ctrl+enter", "\x1b[13;5u"],
+			["alt+tab", "\x1b[9;3u"],
+			["ctrl+backspace", "\x1b[127;5u"],
+			["ctrl+space", "\x1b[32;5u"],
+			["shift+clear", "\x1b[e"],
+			["ctrl+shift+b", "\x1b[98;6u"],
+			["super+k", "\x1b[107;9u"],
+			["alt+shift+b", "\x1b[98;4u"],
+		] as const;
+
+		for (const [key, sequence] of accepted) {
+			assert.equal(matchesKey(sequence, key), true, `${key} matches ${JSON.stringify(sequence)}`);
+			assert.deepEqual(parseKeybindings({ "jobs.overlay": key }, "f"), {
+				bindings: { ...DEFAULTS, "jobs.overlay": [key] },
+				issues: [],
+			});
+		}
 	});
 });
