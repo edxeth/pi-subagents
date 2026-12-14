@@ -1,21 +1,19 @@
 import { type ExtensionAPI, type ExtensionUIContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { readJsonBoolean } from "../session/session-json.ts";
+import { keysOf, legacyBytesOf } from "./extension-keybindings.ts";
 import { mergeSubagentsSettings, readSubagentsSettings } from "./subagents-settings-file.ts";
 
 export type PanelName = "agents" | "jobs";
 
 // WARNING: README (pi-subagents.json, Jobs widget, subagent widget) names these keys and shortcuts.
 const PANELS = {
-	agents: { key: "agentsWidgetCollapsed", label: "Agents", shortcut: "alt+shift+s", runs: "a subagent runs" },
-	jobs: { key: "jobsWidgetCollapsed", label: "Jobs", shortcut: "alt+shift+j", runs: "a background job runs" },
+	agents: { key: "agentsWidgetCollapsed", label: "Agents", action: "agentsPanel.toggle", runs: "a subagent runs" },
+	jobs: { key: "jobsWidgetCollapsed", label: "Jobs", action: "jobsPanel.toggle", runs: "a background job runs" },
 } as const;
 
 const ISSUE_PREFIX = "[pi-subagents] ";
 
 export const COLLAPSED_TAG = " · hidden";
-
-// WARNING: without the Kitty protocol or modifyOtherKeys (tmux without extended-keys, VTE) Alt+Shift+S and Alt+Shift+J arrive as ESC and the capital letter, which Pi's matchesKey does not take for the registered shortcuts.
-const LEGACY_KEYS: Record<PanelName, string> = { agents: "\x1bS", jobs: "\x1bJ" };
 
 type Notify = Pick<ExtensionUIContext, "notify">;
 
@@ -91,7 +89,7 @@ export function createPanelCollapse(agentDir: () => string = getAgentDir) {
 export const panelCollapse = createPanelCollapse();
 
 export function installPanelCollapse(pi: ExtensionAPI, panel: PanelName, collapse: PanelCollapse = panelCollapse) {
-	const { label, shortcut, runs } = PANELS[panel];
+	const { label, action, runs } = PANELS[panel];
 	let stopListening: (() => void) | undefined;
 
 	const toggleFromKey = (ui: Notify) => {
@@ -115,7 +113,7 @@ export function installPanelCollapse(pi: ExtensionAPI, panel: PanelName, collaps
 		// WARNING: only the legacy bytes go through this listener; the enhanced encodings reach the registered shortcut alone, so a key press toggles once.
 		if (ctx.mode === "tui") {
 			stopListening = ctx.ui.onTerminalInput((data) => {
-				if (data !== LEGACY_KEYS[panel]) return undefined;
+				if (!legacyBytesOf(action).includes(data)) return undefined;
 				toggleFromKey(ctx.ui);
 
 				return { consume: true };
@@ -125,10 +123,12 @@ export function installPanelCollapse(pi: ExtensionAPI, panel: PanelName, collaps
 
 	pi.on("session_shutdown", stop);
 
-	pi.registerShortcut?.(shortcut, {
-		description: `Collapse or expand the ${label} panel`,
-		handler: async (ctx) => {
-			toggleFromKey(ctx.ui);
-		},
-	});
+	for (const key of keysOf(action)) {
+		pi.registerShortcut?.(key, {
+			description: `Collapse or expand the ${label} panel`,
+			handler: async (ctx) => {
+				toggleFromKey(ctx.ui);
+			},
+		});
+	}
 }

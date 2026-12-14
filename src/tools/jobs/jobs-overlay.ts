@@ -1,5 +1,6 @@
 import { type Component, Key, matchesKey } from "@earendil-works/pi-tui";
 import type { OperatorStop } from "../../runtime/background-jobs.ts";
+import { keysOf } from "../../runtime/extension-keybindings.ts";
 import { fitLine } from "../overlay/render-helpers.ts";
 import type { MoveResult } from "./foreground-move-route.ts";
 import { jobRoute, type SendResult } from "./job-message-route.ts";
@@ -415,7 +416,7 @@ export class JobsOverlay implements Component {
 	handleInput(data: string) {
 		if (this.finished) return;
 
-		if (matchesKey(data, Key.alt("j"))) {
+		if (keysOf("jobs.overlay").some((key) => matchesKey(data, key))) {
 			this.close();
 
 			return;

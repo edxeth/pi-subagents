@@ -1,4 +1,5 @@
 import { visibleWidth } from "@earendil-works/pi-tui";
+import { shortcutKeyText } from "../../runtime/extension-keybindings.ts";
 import { fitLine } from "./render-helpers.ts";
 import type { FooterHint, OverlayState, TabDef, Theme } from "./render-types.ts";
 
@@ -27,10 +28,12 @@ export function renderFooter(hints: FooterHint[], theme: Theme, width: number) {
 
 export function getFooterHints(state: OverlayState) {
 	if (state.view.kind === "detail") {
+		const close = shortcutKeyText("subagents.overlay");
+
 		return [
 			{ key: "↑↓", action: "scroll" },
 			{ key: "Esc", action: "back" },
-			{ key: "alt+s", action: "close" },
+			...(close === undefined ? [] : [{ key: close, action: "close" }]),
 		];
 	}
 

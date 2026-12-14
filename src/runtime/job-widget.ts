@@ -4,6 +4,7 @@ import { shownTitle } from "../tools/job-title.ts";
 import type { WidgetThemeLike } from "../types.ts";
 import { type BackgroundJob, listJobs, subscribeJobs } from "./background-jobs.ts";
 import { cutToCells, fitKeepingTail } from "./cell-fit.ts";
+import { shortcutLabel } from "./extension-keybindings.ts";
 import { runningTime } from "./child-jobs-view.ts";
 import { escapeControl } from "./document-pages.ts";
 import { COLLAPSED_TAG, installPanelCollapse, type PanelCollapse, panelCollapse } from "./panel-collapse.ts";
@@ -24,7 +25,7 @@ const PADDING_X = 1;
 
 // WARNING: the one place that words the row for the jobs left out; a later /jobs overlay names its shortcut here.
 function moreText(more: number) {
-	return `... (+${more} more ${more === 1 ? "job" : "jobs"} — Alt+J to show all)`;
+	return `... (+${more} more ${more === 1 ? "job" : "jobs"} — ${shortcutLabel("jobs.overlay") ?? "/jobs"} to show all)`;
 }
 
 const panelHolds = new Set<object>();

@@ -23,6 +23,7 @@ import {
 	SWARM_STOP_MESSAGE_TYPE,
 } from "./swarm-message-types.ts";
 import { readSwarmOnBranch, SWARM_STATE_ENTRY_TYPE, swarmOffState, swarmOnState } from "./swarm-state.ts";
+import { shortcutLabel } from "../runtime/extension-keybindings.ts";
 
 const USAGE =
 	"Usage: /swarm <task> starts a swarm, or adds the task to the active one; /swarm stop stops it; /swarm alone shows this.";
@@ -31,8 +32,12 @@ const PRINT_RUN_START_LIMIT_MS = 10_000;
 
 const TYPED_TASK = { deliverAs: "steer", expandPromptTemplates: true } as const;
 
-const ORCHESTRATOR_REFUSAL =
-	"/swarm does not run in orchestrator mode: the lead of a swarm reads, writes and runs commands itself, and orchestrator mode takes those tools away. Turn orchestrator mode off (/subagents or Alt+S, then Orchestrator), then run /swarm again.";
+function orchestratorRefusal() {
+	const key = shortcutLabel("subagents.overlay");
+	const open = key === undefined ? "/subagents" : `/subagents or ${key}`;
+
+	return `/swarm does not run in orchestrator mode: the lead of a swarm reads, writes and runs commands itself, and orchestrator mode takes those tools away. Turn orchestrator mode off (${open}, then Orchestrator), then run /swarm again.`;
+}
 
 const NO_SESSION_FILE_REFUSAL =
 	"/swarm needs a saved session: the swarm's state lives in the session file. Start pi with a session that is saved (not --no-session), then run /swarm again.";
@@ -263,7 +268,7 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 			}
 
 			if (options.isOrchestratorMode()) {
-				ctx.ui.notify(ORCHESTRATOR_REFUSAL, "error");
+				ctx.ui.notify(orchestratorRefusal(), "error");
 
 				return;
 			}

@@ -14,6 +14,7 @@ import type { JobsData, JobsScheduler } from "./jobs-data.ts";
 import { JobsOverlay } from "./jobs-overlay.ts";
 import { inlinePlain, multilinePlain } from "./jobs-plain-text.ts";
 import { jobLog, memberJobs, ownJobs } from "./jobs-source.ts";
+import { keysOf } from "../../runtime/extension-keybindings.ts";
 import { jobGroups } from "./jobs-tree.ts";
 
 // WARNING: the overlay reaches the letter sender only through the bridge's slot (src/runtime/letter-sender-bridge.ts), read at each send.
@@ -141,18 +142,20 @@ export function registerJobsView(pi: ExtensionAPI) {
 		handler: async (_args, ctx) => open(ctx),
 	});
 
-	pi.registerShortcut?.("alt+j", {
-		description: "Toggle the background jobs view",
-		handler: async () => {
-			if (mount.active) {
-				mount.active.close();
+	for (const key of keysOf("jobs.overlay")) {
+		pi.registerShortcut?.(key, {
+			description: "Toggle the background jobs view",
+			handler: async () => {
+				if (mount.active) {
+					mount.active.close();
 
-				return;
-			}
+					return;
+				}
 
-			pi.sendUserMessage("/jobs", { expandPromptTemplates: true });
-		},
-	});
+				pi.sendUserMessage("/jobs", { expandPromptTemplates: true });
+			},
+		});
+	}
 
 	pi.on("session_shutdown", async () => {
 		unmount(mount)?.close();

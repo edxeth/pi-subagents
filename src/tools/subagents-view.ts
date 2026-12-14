@@ -4,6 +4,7 @@ import { trustedAgentProjectCwd } from "../agents/project-agent-trust.ts";
 import { completedSubagentResults, runningSubagents } from "../runtime/state.ts";
 import { appendOrchestratorSessionState } from "../session/orchestrator-state.ts";
 import { type OverlayRuntime, SubagentsOverlayController, type SubagentsOverlayResult } from "./overlay/index.ts";
+import { keysOf } from "../runtime/extension-keybindings.ts";
 import { getOrchestratorGuardMessage } from "./overlay/orchestrator-view.ts";
 
 export { SubagentsOverlayController as SubagentsOverlay } from "./overlay/index.ts";
@@ -118,18 +119,20 @@ export function registerSubagentsView(pi: ExtensionAPI, runtime: OverlayRuntime)
 		},
 	});
 
-	pi.registerShortcut?.("alt+s", {
-		description: "Toggle subagent manager",
-		handler: async (_ctx) => {
-			if (activeOverlay) {
-				activeOverlay.close();
+	for (const key of keysOf("subagents.overlay")) {
+		pi.registerShortcut?.(key, {
+			description: "Toggle subagent manager",
+			handler: async (_ctx) => {
+				if (activeOverlay) {
+					activeOverlay.close();
 
-				return;
-			}
+					return;
+				}
 
-			pi.sendUserMessage("/subagents", { expandPromptTemplates: true });
-		},
-	});
+				pi.sendUserMessage("/subagents", { expandPromptTemplates: true });
+			},
+		});
+	}
 
 	pi.on("session_shutdown", async () => {
 		const overlay = activeOverlay;

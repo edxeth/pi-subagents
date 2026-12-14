@@ -1,4 +1,5 @@
 import { agentTag } from "../agents/agent-tag.ts";
+import { shortcutLabel } from "./extension-keybindings.ts";
 import type { RunningSubagent, WidgetThemeLike } from "../types.ts";
 
 const TOOL_DISPLAY = new Map([
@@ -93,14 +94,19 @@ export function ordinaryStatsParts(agent: RunningSubagent) {
 	return stats;
 }
 
+// WARNING: README (keybindings): names the first configured key, or the command when the key is turned off.
+function showAllWith() {
+	return shortcutLabel("subagents.overlay") ?? "/subagents";
+}
+
 export function overflowHint(theme: WidgetThemeLike, hiddenCount: number, candidatesTruncated: boolean) {
 	if (hiddenCount > 0) {
 		const noun = hiddenCount === 1 ? "subagent" : "subagents";
 
-		return theme.fg("muted", `... (+${hiddenCount} more ${noun} — Alt+S to show all)`);
+		return theme.fg("muted", `... (+${hiddenCount} more ${noun} — ${showAllWith()} to show all)`);
 	}
 
-	if (candidatesTruncated) return theme.fg("muted", "... — Alt+S to show all");
+	if (candidatesTruncated) return theme.fg("muted", `... — ${showAllWith()} to show all`);
 
 	return undefined;
 }

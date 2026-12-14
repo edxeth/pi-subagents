@@ -1,5 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { type Component, Editor, type EditorTheme, Key, matchesKey } from "@earendil-works/pi-tui";
+import { keysOf } from "../../runtime/extension-keybindings.ts";
 import type { OrchestratorController } from "../../runtime/orchestrator-controller.ts";
 import { type ResumeServiceRuntime, resumeSubagentSession } from "../../runtime/resume-service.ts";
 import { trustedAgentProjectCwd } from "../../agents/project-agent-trust.ts";
@@ -115,7 +116,7 @@ export class SubagentsOverlayController implements Component {
 	handleInput(data: string) {
 		if (this.finished) return;
 
-		if (matchesKey(data, Key.alt("s"))) {
+		if (keysOf("subagents.overlay").some((key) => matchesKey(data, key))) {
 			this.close();
 
 			return;
