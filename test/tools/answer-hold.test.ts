@@ -13,7 +13,13 @@ import { commandContext, extensionContext, recordingUi } from "../support/extens
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { publishRunningSubagentCountForTest, subagentDoneExtension } from "../support/project.ts";
 import { assistantMessage } from "./agent-loop-messages.ts";
-import { agentEndEvent, agentStartEvent, inputEvent, messageEndEvent } from "./extension-events.ts";
+import {
+	agentEndEvent,
+	agentStartEvent,
+	inputEvent,
+	messageEndEvent,
+	sessionShutdownEvent,
+} from "./extension-events.ts";
 
 const DEADLINE_SECONDS = 60;
 
@@ -729,13 +735,111 @@ void describe("an interactive auto-exit child with its own children still runnin
 	});
 });
 
-void describe("an interactive child without auto-exit gets its answer", () => {
-	void it("an answer that arrives during a reload, with no hold to restore, still wakes the child", async (t) => {
-		const pane = await paneWithOpenQuestion(t, { PI_SUBAGENT_AUTO_EXIT: "" });
+const ATTENDED = { PI_SUBAGENT_AUTO_EXIT: "" };
+
+void describe("an interactive child without auto-exit waits for its answer like an auto-exit one, and its pane stays open", () => {
+	void it("holds at the end of its turn: the footer shows the wait, the wait is declared, and the answer wakes it", async (t) => {
+		const pane = await receivingPaneWithOpenQuestion(t, {
+			...ATTENDED,
+			PI_SUBAGENT_IDLE_TIMEOUT: "180",
+			PI_SUBAGENT_TIMEOUT_STARTED_AT: String(Date.now()),
+		});
+
+		endTurn(t, pane);
+
+		assert.match(lastStatus(pane) ?? "", new RegExp(`Waiting for your parent's answer to ${pane.id}`));
+		assert.equal(readAnswerWaitSidecar(pane.child.sessionFile)?.questionId, pane.id, "the hold is declared");
+		assert.ok(answersAwaitedQuestion({ replyTo: pane.id }, "parent"), "the hold waits for this answer");
+
+		const answerId = publishLetterOf(pane, "note", pane.id);
+		assert.deepEqual((await nthShown(pane, 1)).options, { deliverAs: "steer", triggerTurn: true });
+		assert.equal(receiptOf(pane, answerId), `waiting for your answer to ${pane.id}; this reply ends its wait`);
+		assert.equal(lastStatus(pane), undefined, "the answer ended the hold");
+		assert.equal(readAnswerWaitSidecar(pane.child.sessionFile), undefined);
+		assert.equal(pane.shutdowns(), 0);
+	});
+
+	void it("at the reply deadline only the wait ends: no outcome, the pane stays open, and a later answer still wakes it", async (t) => {
+		const pane = await receivingPaneWithOpenQuestion(t, {
+			...ATTENDED,
+			PI_SUBAGENT_IDLE_TIMEOUT: "180",
+			PI_SUBAGENT_TIMEOUT_STARTED_AT: String(Date.now()),
+		});
+
+		endTurn(t, pane);
+		t.mock.timers.tick(DEADLINE_SECONDS * 1000);
+		t.mock.timers.tick(1);
+
+		assert.equal(lastStatus(pane), undefined, "the footer is cleared");
+		assert.equal(readAnswerWaitSidecar(pane.child.sessionFile), undefined, "the declared wait ended");
+		assert.equal(sidecar(pane.child.sessionFile), undefined, "no record: the parent's watcher would close the pane");
+		assert.equal(pane.shutdowns(), 0);
+		assert.equal(pane.child.exit.mock.callCount(), 0);
+		assert.equal(openQuestion()?.id, pane.id, "the question stays open");
+		const told = pane.recorder.sentMessages.at(-1);
+		assert.deepEqual(told?.options, { triggerTurn: false });
+		assert.match(JSON.stringify(told?.message.content), /No answer to your question came by the reply deadline/);
+
+		endTurn(t, pane);
+		assert.equal(pane.input(), undefined, "the next end does not hold again for the same question");
+
+		const answerId = publishLetterOf(pane, "note", pane.id);
+		assert.deepEqual((await nthShown(pane, 2)).options, { deliverAs: "steer", triggerTurn: true });
+		assert.equal(receiptOf(pane, answerId), "idle; this note starts a turn");
+		assert.equal(openQuestion(), undefined, "the late answer answers the question");
+	});
+
+	void it("when the parent's process is gone only the wait ends, and the question is the outcome when the pane closes", async (t) => {
+		const parentProcess = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+		t.after(() => parentProcess.kill("SIGKILL"));
+
+		const pane = await paneWithOpenQuestion(t, { ...ATTENDED, PI_SUBAGENT_PARENT_PID: String(parentProcess.pid) }, [
+			"setTimeout",
+			"setInterval",
+			"Date",
+		]);
+
+		endTurn(t, pane);
+		assert.match(lastStatus(pane) ?? "", /^Waiting for your parent's answer/);
+		parentProcess.kill("SIGKILL");
+		await once(parentProcess, "exit");
+		t.mock.timers.tick(PRESENCE_POLL_MS);
+		t.mock.timers.tick(PRESENCE_POLL_MS);
+
+		assert.equal(lastStatus(pane), undefined, "the hold ended");
+		assert.equal(sidecar(pane.child.sessionFile), undefined);
+		assert.equal(pane.shutdowns(), 0);
+		assert.match(
+			JSON.stringify(pane.recorder.sentMessages.at(-1)?.message.content),
+			/Your parent has no running process/,
+		);
+		assert.equal(openQuestion()?.id, pane.id);
+
+		pane.recorder.emit(sessionShutdownEvent(), pane.ctx);
+		const outcome = sidecar(pane.child.sessionFile);
+		assert.equal(outcome?.type, "ping", "the pane closed with the question open");
+		assert.equal(outcome?.message, `${QUESTION}\n\nLast report before the run ended:\n${REPORT}`);
+	});
+
+	void it("Escape stops waiting and stops mail until the operator types", async (t) => {
+		const pane = await receivingPaneWithOpenQuestion(t, ATTENDED);
+		endTurn(t, pane);
+		pane.input()?.("\x1b");
+
+		assert.equal(lastStatus(pane), undefined);
+		const requestId = publishLetterOf(pane, "request", undefined);
+		assert.deepEqual((await nthShown(pane, 1)).options, { triggerTurn: false });
+		assert.equal(receiptOf(pane, requestId), "recorded without a turn because the session was stopped");
+		t.mock.timers.tick(DEADLINE_SECONDS * 1000);
+		t.mock.timers.tick(1);
+		assert.equal(pane.recorder.sentMessages.length, 1, "no deadline message after Escape");
+	});
+
+	void it("an answer that arrives during a reload waits for the restored hold and wakes the child", async (t) => {
+		const pane = await paneWithOpenQuestion(t, ATTENDED);
 		endTurn(t, pane);
 		assert.equal(pane.shutdowns(), 0, "the pane stays open");
-		assert.equal(openQuestion()?.id, pane.id, "the question stays open with no hold");
-		assert.equal(answersAwaitedQuestion({ replyTo: pane.id }, "parent"), false);
+		assert.ok(answersAwaitedQuestion({ replyTo: pane.id }, "parent"), "the child holds for the answer");
 
 		let answerId = "";
 
@@ -749,7 +853,7 @@ void describe("an interactive child without auto-exit gets its answer", () => {
 		assert.deepEqual(shown.options, { deliverAs: "steer", triggerTurn: true }, "the answer wakes the child");
 		assert.equal(
 			takeReceipt(inboxPathForSession(pane.child.sessionFile), answerId)?.detail,
-			"idle; this note starts a turn",
+			`waiting for your answer to ${pane.id}; this reply ends its wait`,
 		);
 		assert.equal(openQuestion(), undefined, "it answers the question");
 	});

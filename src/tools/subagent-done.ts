@@ -33,7 +33,7 @@ import { installWorktreeChild } from "./worktree-child-hooks.ts";
 import { installChildMessaging } from "./child-messaging.ts";
 import { installAnswerHold } from "./answer-hold.ts";
 import { launchedParentGone } from "../runtime/parent-presence.ts";
-import { createAnswerWaitDeclaration } from "./answer-wait-declaration.ts";
+import { type AnswerWaitDeclaration, createAnswerWaitDeclaration } from "./answer-wait-declaration.ts";
 import { replyDeadlineMs } from "../runtime/reply-deadline.ts";
 import { requestShutdown } from "./child-shutdown.ts";
 import { registerHostedTerminalStatus } from "./hosted-terminal-status.ts";
@@ -225,6 +225,8 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 	});
 
 	const AUTO_EXIT_STATUS_KEY = "pi-subagent-auto-exit";
+
+	if (!autoExit && isInteractive) installAttendedAnswerHold(pi, deadlineMs, answerWait);
 
 	if (autoExit) {
 		let operatorInputHoldCount = 0;
@@ -513,6 +515,52 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 			},
 		});
 	}
+}
+
+const ANSWER_WAIT_ENDED_TYPE = "pi-subagent-answer-wait-ended";
+
+// WARNING: an interactive child without auto-exit waits for the answer like an auto-exit one (footer, declared wait, parent presence), but its pane stays open: at the deadline or when the parent is gone only the wait ends, and no outcome is written, because the parent's watcher closes the pane on any exit record. The question stays open; it is the outcome when the session ends (question-outcome.ts).
+function installAttendedAnswerHold(pi: ExtensionAPI, deadlineMs: number, declaration: AnswerWaitDeclaration) {
+	let endedWait: string | undefined;
+
+	const answerHold = installAnswerHold(pi, {
+		deadlineMs,
+		isInteractive: true,
+		parentGone: launchedParentGone(process.env),
+		declaration,
+		onEscape: () => {
+			endedWait = openQuestion()?.id;
+			stopInboxDelivery();
+		},
+		endRun: () => {
+			const open = openQuestion();
+
+			if (!open) return;
+			endedWait = open.id;
+
+			const cause =
+				Date.now() >= open.askedAt + deadlineMs
+					? "No answer to your question came by the reply deadline."
+					: "Your parent has no running process, so no answer can come now.";
+
+			pi.sendMessage(
+				{
+					customType: ANSWER_WAIT_ENDED_TYPE,
+					content: `${cause} Your question ${open.id} stays open: an answer that still arrives starts your next turn. This session stays open; when it ends with the question open, the question is its outcome, "needs input".`,
+					display: true,
+				},
+				{ triggerTurn: false },
+			);
+		},
+		endAtNormalEnd: () => {},
+	});
+
+	pi.on("agent_settled", (event, ctx) => {
+		const open = openQuestion();
+
+		if (event.aborted || !open || open.id === endedWait || ctx.hasPendingMessages?.()) return;
+		answerHold.holdAtEnd(ctx);
+	});
 }
 
 // WARNING: the opt-in's module loads only on the opt-in, so the default child graph stays free of typebox and pi-tui; Pi awaits the load before the session starts.

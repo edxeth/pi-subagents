@@ -48,6 +48,8 @@ export function installQuestionOutcome(pi: ExtensionAPI, deps: QuestionOutcomeDe
 	let exitTimer: ReturnType<typeof setTimeout> | undefined;
 	let exitSuppressed = mode.isInteractive && !mode.autoExit;
 	let outcomeDurable = false;
+	// WARNING: while the operator holds the pane, "needs input" is kept here and written only when the session ends: the parent's watcher settles on any exit record and closes the pane (interactive-exit-wait.ts).
+	let heldOutcome: string | undefined;
 	let shutDown = false;
 	const lastReport = (globalThis.piSubagentsLastReportV1 ??= { text: "" });
 	let lastStop: string | undefined;
@@ -131,12 +133,13 @@ export function installQuestionOutcome(pi: ExtensionAPI, deps: QuestionOutcomeDe
 		const open = openQuestion();
 
 		if (!open) return "Your question is no longer open. Go on with your task.";
-		const written = writeOpenQuestion(open.body);
-		outcomeDurable = true;
 
 		if (exitSuppressed) {
-			return `${cause} Your question is recorded as the outcome of this run, "needs input". The operator holds this session, so it stays open. Stop here.`;
+			return `${cause} The operator holds this session, so it stays open and your question stays open: a later answer still reaches you, and when the session ends with the question open, the question is its outcome, "needs input". Stop here.`;
 		}
+
+		const written = writeOpenQuestion(open.body);
+		outcomeDurable = true;
 
 		deps.requestShutdown(ctx);
 		armForcedExit();
@@ -168,7 +171,14 @@ export function installQuestionOutcome(pi: ExtensionAPI, deps: QuestionOutcomeDe
 		});
 	}
 
+	// WARNING: runs before subagent-done's own session_shutdown handler, whose plain "done" then finds this record and leaves it.
 	pi.on("session_shutdown", (event) => {
+		if (event.reason !== "reload" && exitSuppressed && !shutDown) {
+			if (heldOutcome !== undefined) writeNeedsInput(heldOutcome);
+			else recordOpenQuestionAtEnd();
+			heldOutcome = undefined;
+		}
+
 		shutDown = true;
 
 		if (event.reason !== "reload") lastReport.text = "";
@@ -176,15 +186,16 @@ export function installQuestionOutcome(pi: ExtensionAPI, deps: QuestionOutcomeDe
 
 	return {
 		askAndEnd(question, reason, ctx) {
-			const written = writeNeedsInput(question);
-			outcomeDurable = true;
 			releaseAnswerWaits();
 
 			if (exitSuppressed) {
-				return written === "owned"
-					? "A final outcome was already recorded for this session. Stop here."
-					: `Your parent cannot answer while you run (${reason}). Your question is recorded as the outcome of this run, "needs input". The operator holds this session, so it stays open; your parent reads the question when the session ends. Stop here.`;
+				heldOutcome = question;
+
+				return `Your parent cannot answer while you run (${reason}). The operator holds this session, so it stays open; when the session ends, your question is the outcome of this run, "needs input", and your parent reads it then. Stop here.`;
 			}
+
+			const written = writeNeedsInput(question);
+			outcomeDurable = true;
 
 			deps.requestShutdown(ctx);
 			armForcedExit();
@@ -217,6 +228,12 @@ export function installQuestionOutcome(pi: ExtensionAPI, deps: QuestionOutcomeDe
 			}
 		},
 		rearmForcedExit() {
+			if (heldOutcome !== undefined && exitSuppressed) {
+				writeNeedsInput(heldOutcome);
+				heldOutcome = undefined;
+				outcomeDurable = true;
+			}
+
 			if (outcomeDurable && exitSuppressed) {
 				exitSuppressed = false;
 				armForcedExit();

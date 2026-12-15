@@ -303,34 +303,41 @@ void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; porte
 		assert.equal(child.exit.mock.callCount(), 0);
 	});
 
-	void it("with the operator holding the pane, records the outcome but neither shuts down nor exits; /auto-exit re-arms", async (t) => {
+	void it("with the operator holding the pane, writes no outcome while the pane stays open (the parent closes a pane at any record); /auto-exit writes it and exits", async (t) => {
 		mockForcedExitTimer(t);
 		const child = loadChild(t, { env: { ...ASK_AND_END, ...AUTO_EXIT } });
 		takeOver(child);
 
 		const result = await drive(t, child.ask({}));
 
-		assert.match(textOf(result), /The operator holds this session, so it stays open/);
-		assert.equal(sidecar(child.sessionFile)?.type, "ping");
+		assert.match(
+			textOf(result),
+			/The operator holds this session, so it stays open; when the session ends, your question is the outcome/,
+		);
+		assert.equal(sidecar(child.sessionFile), undefined, "a record now would close the pane");
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
 		assert.equal(child.shutdowns(), 0);
 		assert.equal(child.exit.mock.callCount(), 0);
 
 		await autoExit(child);
+		assert.deepEqual(sidecar(child.sessionFile), { type: "ping", name: "scout", message: QUESTION, outputTokens: 0 });
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
 		assert.equal(child.exit.mock.callCount(), 1);
 	});
 
-	void it("in an attended interactive child (no auto-exit), records the outcome and leaves the pane open", async (t) => {
+	void it("in an attended interactive child (no auto-exit), leaves the pane open and writes the question as the outcome when the session ends", async (t) => {
 		mockForcedExitTimer(t);
 		const child = loadChild(t, { env: { ...ASK_AND_END, PI_SUBAGENT_SURFACE: "pane-1" } });
 
 		await drive(t, child.ask({}));
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS);
 
-		assert.equal(sidecar(child.sessionFile)?.type, "ping");
+		assert.equal(sidecar(child.sessionFile), undefined, "no record while the pane is open");
 		assert.equal(child.shutdowns(), 0);
 		assert.equal(child.exit.mock.callCount(), 0);
+
+		child.recorder.emit(sessionShutdownEvent(), extensionContext());
+		assert.deepEqual(sidecar(child.sessionFile), { type: "ping", name: "scout", message: QUESTION, outputTokens: 0 });
 	});
 });
 
