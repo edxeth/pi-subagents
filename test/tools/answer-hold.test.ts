@@ -870,4 +870,93 @@ void describe("an interactive child without auto-exit waits for its answer like 
 		);
 		assert.equal(openQuestion(), undefined, "it answers the question");
 	});
+
+	void it("after Escape and a /reload, the next end of a turn does not wait again for the escaped question (review F16)", async (t) => {
+		const pane = await receivingPaneWithOpenQuestion(t, ATTENDED);
+		endTurn(t, pane);
+		pane.input()?.("\x1b");
+		const next = reload(t, pane);
+		assert.equal(openQuestion()?.id, pane.id, "the question survives the reload");
+
+		next.recorder.emit(inputEvent(undefined), next.ctx);
+		next.recorder.emit(agentStartEvent(), next.ctx);
+		endTurn(t, next);
+
+		assert.equal(lastStatus(next), undefined, "no footer for the escaped question");
+		assert.equal(readAnswerWaitSidecar(pane.child.sessionFile), undefined, "no wait declared again");
+		assert.equal(answersAwaitedQuestion({ replyTo: pane.id }, "parent"), false);
+	});
+
+	void it("after the parent is gone and a /reload, later ends of a turn neither hold nor repeat the notice (review F16)", async (t) => {
+		const parentProcess = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+		t.after(() => parentProcess.kill("SIGKILL"));
+
+		const pane = await paneWithOpenQuestion(t, { ...ATTENDED, PI_SUBAGENT_PARENT_PID: String(parentProcess.pid) }, [
+			"setTimeout",
+			"setInterval",
+			"Date",
+		]);
+
+		endTurn(t, pane);
+		parentProcess.kill("SIGKILL");
+		await once(parentProcess, "exit");
+		t.mock.timers.tick(PRESENCE_POLL_MS);
+		t.mock.timers.tick(PRESENCE_POLL_MS);
+		assert.match(
+			JSON.stringify(pane.recorder.sentMessages.at(-1)?.message.content),
+			/Your parent has no running process/,
+		);
+
+		const next = reload(t, pane);
+
+		for (let turn = 0; turn < 2; turn += 1) {
+			next.recorder.emit(agentStartEvent(), next.ctx);
+			endTurn(t, next);
+			t.mock.timers.tick(PRESENCE_POLL_MS);
+			t.mock.timers.tick(PRESENCE_POLL_MS);
+		}
+
+		assert.equal(lastStatus(next), undefined, "no hold for a question whose wait ended");
+		assert.equal(next.recorder.sentMessages.length, 0, "no second parent-gone notice");
+		assert.equal(openQuestion()?.id, pane.id, "the question stays open");
+	});
+
+	void it("a question its parent declined (ask-and-end) is not held for, and is the outcome as asked when the pane closes (review F16)", async (t) => {
+		const child = loadChild(t, {
+			env: {
+				...INTERACTIVE_AUTO_EXIT,
+				...ATTENDED,
+				PI_SUBAGENT_IDLE_TIMEOUT: "180",
+				PI_SUBAGENT_TIMEOUT_STARTED_AT: String(Date.now()),
+			},
+		});
+
+		const pane = paneRuntime(child.recorder);
+		child.recorder.emit({ type: "session_start", reason: "startup" }, pane.ctx);
+		child.recorder.emit(agentStartEvent(), pane.ctx);
+		const decline = "your parent waits for your result and reads nothing until you finish";
+		const parent = setInterval(() => answerLetters(child.parentInbox, "declined", decline), 5);
+		let asked;
+
+		try {
+			asked = await child.ask({});
+		} finally {
+			clearInterval(parent);
+		}
+
+		assert.match(JSON.stringify(asked), /Your parent cannot answer while you run/);
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+		endTurn(t, pane);
+
+		assert.equal(lastStatus(pane), undefined, "no footer: no answer can come");
+		assert.equal(readAnswerWaitSidecar(child.sessionFile), undefined, "no wait declared to the parent's idle clock");
+		t.mock.timers.tick(DEADLINE_SECONDS * 1000);
+		t.mock.timers.tick(1);
+		assert.equal(pane.recorder.sentMessages.length, 0, "no deadline notice that promises a late answer");
+
+		child.recorder.emit(sessionShutdownEvent(), pane.ctx);
+		const outcome = sidecar(child.sessionFile);
+		assert.equal(outcome?.type, "ping");
+		assert.equal(outcome?.message, QUESTION, "the declined question is the outcome as asked");
+	});
 });

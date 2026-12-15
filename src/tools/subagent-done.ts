@@ -26,7 +26,7 @@ import { lazyTypeboxSchemas } from "./optional-dependency.ts";
 import { ProviderErrorRecoveryController, resolveProviderRecoveryDelaysMs } from "./provider-error-recovery.ts";
 import { type CompactionAbortTakeover, installPiNativeRecovery } from "./pi-native-recovery.ts";
 import { installQuestionOutcome } from "./question-outcome.ts";
-import { openQuestion } from "../runtime/open-question.ts";
+import { endAnswerWait, openQuestion } from "../runtime/open-question.ts";
 import { resumeInboxDelivery, stopInboxDelivery } from "../runtime/receiver-delivery-state.ts";
 import { SUBAGENT_DONE_TOOL_NAME, SUBAGENT_LAUNCH_TOOL_NAMES, SUBAGENT_TOOL_EXPOSURE } from "./tool-names.ts";
 import { installWorktreeChild } from "./worktree-child-hooks.ts";
@@ -522,27 +522,27 @@ const ANSWER_WAIT_ENDED_TYPE = "pi-subagent-answer-wait-ended";
 
 // WARNING: an interactive child without auto-exit waits for the answer like an auto-exit one (footer, declared wait, parent presence), but its pane stays open: at the deadline or when the parent is gone only the wait ends, and no outcome is written, because the parent's watcher closes the pane on any exit record. The question stays open; it is the outcome when the session ends (question-outcome.ts).
 function installAttendedAnswerHold(pi: ExtensionAPI, deadlineMs: number, declaration: AnswerWaitDeclaration) {
-	let endedWait: string | undefined;
-
 	const answerHold = installAnswerHold(pi, {
 		deadlineMs,
 		isInteractive: true,
 		parentGone: launchedParentGone(process.env),
 		declaration,
 		onEscape: () => {
-			endedWait = openQuestion()?.id;
+			const open = openQuestion();
+
+			if (open) endAnswerWait(open.id, "escape");
 			stopInboxDelivery();
 		},
 		endRun: () => {
 			const open = openQuestion();
 
 			if (!open) return;
-			endedWait = open.id;
+			const atDeadline = Date.now() >= open.askedAt + deadlineMs;
+			endAnswerWait(open.id, atDeadline ? "deadline" : "parent-gone");
 
-			const cause =
-				Date.now() >= open.askedAt + deadlineMs
-					? "No answer to your question came by the reply deadline."
-					: "Your parent has no running process, so no answer can come now.";
+			const cause = atDeadline
+				? "No answer to your question came by the reply deadline."
+				: "Your parent has no running process, so no answer can come now.";
 
 			pi.sendMessage(
 				{
@@ -559,7 +559,7 @@ function installAttendedAnswerHold(pi: ExtensionAPI, deadlineMs: number, declara
 	pi.on("agent_settled", (event, ctx) => {
 		const open = openQuestion();
 
-		if (event.aborted || !open || open.id === endedWait || ctx.hasPendingMessages?.()) return;
+		if (event.aborted || !open || open.waitEnded !== undefined || ctx.hasPendingMessages?.()) return;
 		answerHold.holdAtEnd(ctx);
 	});
 }

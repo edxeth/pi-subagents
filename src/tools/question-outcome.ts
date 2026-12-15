@@ -1,7 +1,14 @@
 import type { AgentSettledEvent, ExtensionAPI, MessageEndEvent } from "@earendil-works/pi-coding-agent";
 import { STOP_ESCALATION_MS } from "../runtime/background-job-group.ts";
 import { type ForcedExitJobs, SESSION_JOBS } from "../runtime/background-jobs-session-end.ts";
-import { endOpenQuestion, forgetOpenQuestion, openQuestion, releaseAnswerWaits } from "../runtime/open-question.ts";
+import {
+	endAnswerWait,
+	endOpenQuestion,
+	forgetOpenQuestion,
+	type OpenQuestion,
+	openQuestion,
+	releaseAnswerWaits,
+} from "../runtime/open-question.ts";
 import { flushChildState } from "../session/child-state-recorder.ts";
 import type { JsonObject } from "../session/session-json.ts";
 
@@ -48,8 +55,6 @@ export function installQuestionOutcome(pi: ExtensionAPI, deps: QuestionOutcomeDe
 	let exitTimer: ReturnType<typeof setTimeout> | undefined;
 	let exitSuppressed = mode.isInteractive && !mode.autoExit;
 	let outcomeDurable = false;
-	// WARNING: while the operator holds the pane, "needs input" is kept here and written only when the session ends: the parent's watcher settles on any exit record and closes the pane (interactive-exit-wait.ts).
-	let heldOutcome: string | undefined;
 	let shutDown = false;
 	const lastReport = (globalThis.piSubagentsLastReportV1 ??= { text: "" });
 	let lastStop: string | undefined;
@@ -113,9 +118,13 @@ export function installQuestionOutcome(pi: ExtensionAPI, deps: QuestionOutcomeDe
 		);
 	}
 
-	function writeOpenQuestion(body: string) {
-		const report = lastReport.text ? `\n\nLast report before the run ended:\n${lastReport.text}` : "";
-		const written = writeNeedsInput(`${body}${report}`);
+	function writeOpenQuestion(open: OpenQuestion) {
+		const writtenAsAsked = open.waitEnded === "declined";
+
+		const report =
+			!writtenAsAsked && lastReport.text ? `\n\nLast report before the run ended:\n${lastReport.text}` : "";
+
+		const written = writeNeedsInput(`${open.body}${report}`);
 		endOpenQuestion();
 
 		return written;
@@ -126,7 +135,7 @@ export function installQuestionOutcome(pi: ExtensionAPI, deps: QuestionOutcomeDe
 
 		if (!open || shutDown) return false;
 
-		return writeOpenQuestion(open.body) === "accepted";
+		return writeOpenQuestion(open) === "accepted";
 	}
 
 	function endWithOpenQuestion(ctx: { shutdown: () => void }, cause: string, reader: string) {
@@ -138,7 +147,7 @@ export function installQuestionOutcome(pi: ExtensionAPI, deps: QuestionOutcomeDe
 			return `${cause} The operator holds this session, so it stays open and your question stays open: a later answer still reaches you, and when the session ends with the question open, the question is its outcome, "needs input". Stop here.`;
 		}
 
-		const written = writeOpenQuestion(open.body);
+		const written = writeOpenQuestion(open);
 		outcomeDurable = true;
 
 		deps.requestShutdown(ctx);
@@ -173,11 +182,7 @@ export function installQuestionOutcome(pi: ExtensionAPI, deps: QuestionOutcomeDe
 
 	// WARNING: runs before subagent-done's own session_shutdown handler, whose plain "done" then finds this record and leaves it.
 	pi.on("session_shutdown", (event) => {
-		if (event.reason !== "reload" && exitSuppressed && !shutDown) {
-			if (heldOutcome !== undefined) writeNeedsInput(heldOutcome);
-			else recordOpenQuestionAtEnd();
-			heldOutcome = undefined;
-		}
+		if (event.reason !== "reload" && exitSuppressed && !shutDown) recordOpenQuestionAtEnd();
 
 		shutDown = true;
 
@@ -189,7 +194,10 @@ export function installQuestionOutcome(pi: ExtensionAPI, deps: QuestionOutcomeDe
 			releaseAnswerWaits();
 
 			if (exitSuppressed) {
-				heldOutcome = question;
+				// WARNING: while the operator holds the pane, "needs input" is written only when the session ends: the parent's watcher settles on any exit record and closes the pane (interactive-exit-wait.ts). Both callers leave this question open.
+				const open = openQuestion();
+
+				if (open) endAnswerWait(open.id, "declined");
 
 				return `Your parent cannot answer while you run (${reason}). The operator holds this session, so it stays open; when the session ends, your question is the outcome of this run, "needs input", and your parent reads it then. Stop here.`;
 			}
@@ -228,9 +236,8 @@ export function installQuestionOutcome(pi: ExtensionAPI, deps: QuestionOutcomeDe
 			}
 		},
 		rearmForcedExit() {
-			if (heldOutcome !== undefined && exitSuppressed) {
-				writeNeedsInput(heldOutcome);
-				heldOutcome = undefined;
+			if (openQuestion()?.waitEnded === "declined" && exitSuppressed) {
+				recordOpenQuestionAtEnd();
 				outcomeDurable = true;
 			}
 

@@ -7,7 +7,11 @@ export interface OpenQuestion {
 	askedAt: number;
 	queuedAt?: MessageRecipient;
 	stopped?: boolean;
+	// WARNING: absent means the child may still wait for the answer; a slot written before this field existed reads that way, so the slot stays V2.
+	waitEnded?: AnswerWaitEnd;
 }
+
+export type AnswerWaitEnd = "escape" | "deadline" | "parent-gone" | "declined";
 
 interface OpenQuestionSlot {
 	open: OpenQuestion | undefined;
@@ -74,7 +78,17 @@ export function noteQueuedQuestion(id: string, recipient: MessageRecipient, stop
 export function noteQuestionTaken(id: string) {
 	const { open } = slot();
 
-	if (open?.id === id) slot().open = { id: open.id, body: open.body, askedAt: open.askedAt };
+	if (open?.id !== id) return;
+	const taken: OpenQuestion = { id: open.id, body: open.body, askedAt: open.askedAt };
+
+	if (open.waitEnded !== undefined) taken.waitEnded = open.waitEnded;
+	slot().open = taken;
+}
+
+export function endAnswerWait(id: string, reason: AnswerWaitEnd) {
+	const { open } = slot();
+
+	if (open?.id === id && open.waitEnded === undefined) slot().open = { ...open, waitEnded: reason };
 }
 
 export function forgetOpenQuestion() {
