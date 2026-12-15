@@ -160,7 +160,9 @@ is gone turns off with a notification the next time the session starts, the
 lead's run settles, or you run `/swarm`. Outside the repository, a [worktree child](#the-worktree-note) can read the
 board and write its result. The lead alone edits the board, one row per task
 with its files, what it waits for, agent, child, state (`todo`, `running`,
-`done`, `failed`, `dropped`) and result. The instructions name the session's
+`done`, `failed`, `dropped`) and result. Work a child's report reveals and
+more work you ask for, even as another swarm, go on the same board: the
+instructions tell the lead never to start another board. The instructions name the session's
 spawn width limit: 16 unless `PI_SUBAGENT_MAX_SPAWN_WIDTH` raises it or
 `PI_SUBAGENT_SPAWN_WIDTH` lowers it.
 
@@ -184,12 +186,56 @@ in one notification. After the header, every line with an unescaped `|` is a
 row, with or without a leading pipe; a board it cannot read as that table
 keeps the swarm on.
 
+The lead's run does not end early while the board has work left. When a run
+of the lead has ended (not stopped with Escape, not ended by an error), the
+board can be read, has at least one row and is not finished, and no child of
+the session runs, Pi sends one short message that counts the open rows
+(`todo`, `running`, `failed`) and asks the lead to go on with them, drop them
+with a reason, or ask you and end its turn. When rows are marked `running`,
+the message adds that no subagent this Pi process started still runs, and
+that the lead checks that such a row's child ended before it resumes it with
+`subagent_resume` or relaunches it: a child can outlive a crash of the lead,
+and a `parent-close-policy: continue` child runs on after its parent exits.
+
+A child counts as running when this Pi process started it and it has not
+ended, or, only when this process runs none, when its record in the session's
+tree folder says it runs and one `ps` call lists its process as no zombie,
+started at most 2 seconds after the record was written; a process id reused
+later than that does not count. When `ps` cannot be read, every such record
+counts. While children that this Pi process did not start still run (after a
+restart of the lead, or a `parent-close-policy: continue` child), Pi does not
+ask the lead to go on and leaves the swarm on; it tells you once, and looks
+again when a later run of the lead ends. With `PI_SUBAGENT_DISABLE_MESSAGING=1`
+children keep no record, so Pi cannot see one that outlived the lead.
+
+Pi asks at most once per board state, the state of every row in order, for
+each swarm on the branch you are on: the message itself, stored in the
+session, is the record, so a crash before Pi stores it spends no ask, and Pi
+does not ask again for a state it asked about since the swarm started, also
+after the session is resumed in a new process; neither a lead that will not go
+on, nor one that moves rows back and forth, nor an outer loop that restarts Pi
+makes it ask forever. A `/tree` move to a point before an ask leaves a branch
+without that record, and Pi can ask there again. A message can reach the lead
+after it went stale: a child's report finished the board, `/swarm stop` came,
+or a `/tree` move made another swarm active. Pi judges it at the first model
+request that carries it, and a stale one gets a short note right after it in
+every request, which tells the lead it no longer applies. When the lead stops on
+a state Pi already asked about, Pi tells you once and leaves the swarm on: give
+it more work with `/swarm <task>` or end it with `/swarm stop`.
+
+A reboot ends the lead and its children; a crash of the lead alone can leave
+children running. Nothing starts Pi again: resume the session
+(`pi --session <file>` or `pi -c`) yourself or from a service or job that you
+set up. The swarm state, the board, the results and each child's session are
+files that survive it.
+
 Swarm mode survives `/reload`, resuming the session and `/tree` navigation:
 the session records each change, and the branch you are on decides whether a
 swarm is active. When the instructions are no longer in the conversation of an
 active swarm, after a compaction, a `/tree` move onto a compaction, or a
-session start, one copy comes back with the line "The swarm is still active.
-Read the board again before you act."; this starts no run. A compaction
+session start, one copy comes back with the lines "The swarm is still active.
+Read the board again before you act. A row marked running whose child no
+longer runs needs subagent_resume or a relaunch."; this starts no run. A compaction
 summary is text the model wrote and can quote the instructions, so the lead or
 a forked child may meet them a second time there. A forked child never sees
 the swarm instructions, the restart message or the stop message in its copy of

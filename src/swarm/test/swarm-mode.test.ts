@@ -1,129 +1,31 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { TestContext } from "node:test";
-import { contentText } from "@earendil-works/pi-ai";
 import { initializeSpawnWidthForSession, resetSpawnWidthForTest } from "../../runtime/spawn-width.ts";
 import { getSessionCacheDir } from "../../cache-paths.ts";
-import { registerSwarmMode } from "../swarm-mode.ts";
 import { setKeyTextPlatformForTest } from "../../runtime/extension-keybindings.ts";
 import { assert, createTestDir, describe, it, waitUntil } from "../../../test/support/index.ts";
 import { createCommittedRepository, isolateGitForSuite } from "../../../test/support/git-repository.ts";
-import { receiverSdkSession } from "../../../test/support/receiver-sdk-session.ts";
+import {
+	BOARD_HEADER,
+	boardPathOf,
+	contextMessages,
+	INSTRUCTIONS,
+	messagesOfType,
+	onState,
+	RESTART,
+	startSwarm,
+	stateEntries,
+	STOP,
+	type SwarmSession,
+	swarmSession,
+	WAIT_MS,
+	writeBoardRows,
+} from "./swarm-session.fixture.ts";
 
 // WARNING: Pi names alt "option" on macOS; these expectations are written for the other platforms, whatever machine runs them.
 setKeyTextPlatformForTest("linux");
 
 isolateGitForSuite();
-
-const INSTRUCTIONS = "pi-subagents:swarm-instructions";
-
-const STOP = "pi-subagents:swarm-stop";
-
-const RESTART = "pi-subagents:swarm-restart";
-
-const STATE = "pi-subagents:swarm";
-
-const WAIT_MS = 5000;
-
-const BOARD_HEADER = [
-	"| # | Task | Files | Waits for | Agent | Child | State | Result |",
-	"|---|------|-------|-----------|-------|-------|-------|--------|",
-];
-
-interface SwarmSessionOptions {
-	persisted?: boolean;
-	orchestrator?: boolean;
-	environment?: Record<string, string>;
-	dir?: string;
-	skillPaths?: string[];
-}
-
-async function swarmSession(t: TestContext, options: SwarmSessionOptions = {}) {
-	const notices: string[] = [];
-	const control = { running: 0 };
-
-	const receiver = await receiverSdkSession(t, {
-		persisted: options.persisted ?? true,
-		dir: options.dir,
-		skillPaths: options.skillPaths,
-		notify: (message) => notices.push(message),
-		after: [
-			(pi) =>
-				registerSwarmMode(pi, {
-					environment: options.environment ?? {},
-					isOrchestratorMode: () => options.orchestrator === true,
-					getRunningChildCount: () => control.running,
-				}),
-		],
-	});
-
-	const { session } = receiver;
-
-	async function settle(replies: number) {
-		await waitUntil(() => receiver.replies >= replies && session.isIdle, `${replies} replies`, WAIT_MS);
-		await session.waitForIdle();
-	}
-
-	return { receiver, session, notices, control, settle };
-}
-
-type SwarmSession = Awaited<ReturnType<typeof swarmSession>>;
-
-function contextMessages(h: SwarmSession) {
-	const messages = h.session.sessionManager
-		.buildSessionProjection()
-		.messages.filter((message) => message.role !== "system");
-
-	return messages.map((message) => {
-		if (message.role === "custom")
-			return { role: "custom", customType: message.customType, text: contentText(message.content) };
-
-		if (message.role === "user") return { role: "user", text: contentText(message.content) };
-
-		return { role: message.role, text: "" };
-	});
-}
-
-function messagesOfType(h: SwarmSession, customType: string) {
-	return contextMessages(h).filter((message) => message.customType === customType);
-}
-
-function stateEntries(h: SwarmSession) {
-	return h.session.sessionManager
-		.getBranch()
-		.flatMap((entry) => (entry.type === "custom" && entry.customType === STATE ? [entry.data] : []));
-}
-
-function onState(h: SwarmSession, boardFile: string) {
-	return {
-		version: 1,
-		active: true,
-		sessionId: h.session.sessionManager.getSessionId(),
-		boardFile,
-		resultsFolder: join(boardFile, "..", "results"),
-	};
-}
-
-function boardPathOf(h: SwarmSession) {
-	const [first] = messagesOfType(h, INSTRUCTIONS);
-	const match = first?.text.match(/Keep the plan in (\S+),/);
-	assert.ok(match?.[1], "the instructions name the board file");
-
-	return match[1];
-}
-
-function writeBoardRows(boardFile: string, states: readonly string[]) {
-	const rows = states.map(
-		(state, index) => `| ${index + 1} | piece ${index + 1} | a.ts | - | worker | piece-${index + 1} | ${state} | ok |`,
-	);
-
-	writeFileSync(boardFile, ["# Swarm board", "Task: x", "", ...BOARD_HEADER, ...rows, ""].join("\n"));
-}
-
-async function startSwarm(h: SwarmSession, task = "Fix the parser\nand its tests") {
-	await h.session.prompt(`/swarm ${task}`);
-	await h.settle(1);
-}
 
 void describe("/swarm", () => {
 	void it("turns swarm mode on: a new board, the instructions once, then the user's task as their own message", async (t) => {
@@ -581,7 +483,10 @@ void describe("swarm state across the session", () => {
 
 			const copies = messagesOfType(h, INSTRUCTIONS);
 			assert.equal(copies.length, 1, `one copy after compaction ${round}`);
-			assert.match(copies[0]?.text ?? "", /\n\nThe swarm is still active\. Read the board again before you act\.$/);
+			assert.match(
+				copies[0]?.text ?? "",
+				/\n\nThe swarm is still active\. Read the board again before you act\. A row marked running whose child no longer runs needs subagent_resume or a relaunch\.$/,
+			);
 			assert.equal(h.receiver.replies, repliesBefore, "the compaction started no run");
 			assert.ok(h.session.isIdle, "the session stays idle after the compaction");
 			// oxlint-disable-next-line no-await-in-loop -- compactions run one after another
@@ -625,7 +530,10 @@ void describe("swarm state across the session", () => {
 
 		const copies = messagesOfType(h, INSTRUCTIONS);
 		assert.equal(copies.length, 1);
-		assert.match(copies[0]?.text ?? "", /The swarm is still active\. Read the board again before you act\.$/);
+		assert.match(
+			copies[0]?.text ?? "",
+			/The swarm is still active\. Read the board again before you act\. A row marked running whose child no longer runs needs subagent_resume or a relaunch\.$/,
+		);
 		assert.equal(h.receiver.replies, 1, "the restore started no run");
 	});
 

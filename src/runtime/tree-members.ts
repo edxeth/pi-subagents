@@ -1,6 +1,7 @@
 import { parseMessageRule } from "../agents/message-rule-syntax.ts";
 import { launchedRule } from "./message-rules.ts";
 import { type MemberRecord, memberIdForInbox, readMemberRecords, ROOT_MEMBER_ID } from "../session/tree-directory.ts";
+import type { ProcessLivenessReader } from "./process-liveness-rows.ts";
 import type { TreeMember } from "./tree-view.ts";
 
 export interface FamilyMember {
@@ -85,6 +86,29 @@ function fromFamily(child: FamilyMember, parentInbox: string, known: TreeMember 
 
 export function directoryMembers(directory: string, alive: (pid: number) => boolean) {
 	return readMemberRecords(directory).map((record) => fromRecord(record, alive));
+}
+
+const START_SLACK_MS = 2000;
+
+// WARNING: a record outlives its process, and the kernel reuses pids: a process counts only when it started before its record was written, is no zombie, and ps lists it; a table that cannot be read counts every candidate, which errs toward waiting.
+export async function countLiveChildRecords(directory: string | undefined, readRows: ProcessLivenessReader) {
+	if (!directory) return 0;
+
+	const candidates = readMemberRecords(directory).filter(
+		(record) => record.id !== ROOT_MEMBER_ID && record.state === "running",
+	);
+
+	if (candidates.length === 0) return 0;
+	const rows = await readRows([...new Set(candidates.map((record) => record.pid))]);
+
+	if (!rows) return candidates.length;
+	const byPid = new Map(rows.map((row) => [row.pid, row]));
+
+	return candidates.filter((record) => {
+		const row = byPid.get(record.pid);
+
+		return row !== undefined && !row.zombie && row.startedAt <= record.updatedAt + START_SLACK_MS;
+	}).length;
 }
 
 export function loadTreeMembers(sources: TreeSources) {

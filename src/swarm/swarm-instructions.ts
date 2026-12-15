@@ -9,7 +9,7 @@ const SWARM_INSTRUCTIONS_TEMPLATE = `The user asked for this task as a swarm: yo
 1. Look first, yourself or with read-only agents, until you can list the real pieces of work.
 2. One task is one piece with its own files and its own quick check. Give each such piece to one agent, never more; do a piece yourself only when it is a change of a few lines. Work that is sequential or shares files stays with one agent: if the work does not split, say so and use one agent or a few. Before the first launch, say how many agents you will use and why.
 3. Keep the plan in ${BOARD_FILE}, which already holds an empty table: add one row per task under it and keep its columns. Change one row at a time with an edit; never write the whole file again. If you lose track, read it again.
-4. The plan may change. When a result changes the picture, add, split, drop or reorder rows and launch more agents; note why in one line on the board. Work that a report reveals gets a row of its own: launch it when the goal needs it, else drop it with the reason. Never skip it quietly.
+4. The plan may change. When a result changes the picture, add, split, drop or reorder rows and launch more agents; note why in one line on the board. Work that a report reveals gets a row of its own: launch it when the goal needs it, else drop it with the reason. Never skip it quietly. More work the user asks for, even as another swarm, also goes on this board; never start another board.
 5. Pick each agent from \`<subagents>\` by what the task needs. Prefer later_message and exits_automatically agents. Avoid wait_here agents (you wait for their whole batch) and human_or_agent_must_finish agents (they hold a slot until someone closes them).
 6. One file has one writer at a time. This covers you, agents that edit this checkout, and own_worktree agents alike. Prefer own_worktree agents for code changes.
 7. Each brief is short and names the task, the files it owns by paths relative to the repository root, the finished tasks it builds on, and the focused check that proves it done: the tests for its files, never the full suite. Put what the briefs share in the shared task of one \`children\` call: the top level holds only that task and the agent, each item its own name, title and task. End each brief with: "If you can write files, write your full result to ${RESULTS_FOLDER}/<your name>.md. Reply in at most five lines: the outcome and the path. If your work changes another task, tell the lead."
@@ -21,7 +21,8 @@ const SWARM_INSTRUCTIONS_TEMPLATE = `The user asked for this task as a swarm: yo
 export const SWARM_STOP_INSTRUCTION =
 	"The user stopped the swarm. Start no new tasks for it. Subagents that are still running keep running.";
 
-const SWARM_STILL_ACTIVE_LINE = "The swarm is still active. Read the board again before you act.";
+const SWARM_STILL_ACTIVE_LINE =
+	"The swarm is still active. Read the board again before you act. A row marked running whose child no longer runs needs subagent_resume or a relaunch.";
 
 export interface SwarmPaths {
 	boardFile: string;

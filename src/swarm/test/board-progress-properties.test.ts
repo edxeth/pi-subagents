@@ -124,7 +124,7 @@ function render(board: Table) {
 }
 
 void describe("reading the swarm board", () => {
-	void it("is finished exactly when every row is done or dropped, and never reads a malformed row as finished", (t) => {
+	void it("is finished exactly when every row is done or dropped, reads each row's state in order, and never reads a malformed row as finished", (t) => {
 		const dir = mkdtempSync(join(tmpdir(), "swarm-board-properties-"));
 		t.after(() => rmSync(dir, { recursive: true, force: true }));
 		const boardFile = join(dir, "board.md");
@@ -146,6 +146,7 @@ void describe("reading the swarm board", () => {
 					parsed: true,
 					rows: states.length,
 					finished: states.length > 0 && states.every((state) => FINISHED.has(state)),
+					states,
 				});
 			}),
 		);

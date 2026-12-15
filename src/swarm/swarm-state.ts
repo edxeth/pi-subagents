@@ -46,6 +46,12 @@ function parseState(entry: SessionEntry, sessionId: string) {
 	return { active: true, paths: { boardFile, resultsFolder } } as const;
 }
 
+export function isSwarmStart(entry: SessionEntry) {
+	return (
+		entry.type === "custom" && entry.customType === SWARM_STATE_ENTRY_TYPE && Value.Check(SWARM_ON_SCHEMA, entry.data)
+	);
+}
+
 export function readSwarmOnBranch(branch: readonly SessionEntry[], sessionId: string) {
 	let paths: SwarmPaths | undefined;
 

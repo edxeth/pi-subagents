@@ -8,6 +8,16 @@ import type {
 import { isSubagentChildEnvironment } from "../runtime/child-environment.ts";
 import { getSpawnWidthConfigError, getSpawnWidthLimit } from "../runtime/spawn-width.ts";
 import { createSwarmBoard, readBoardProgress } from "./swarm-board.ts";
+import {
+	hasContinuedBoardState,
+	isStaleAsk,
+	readContinueDetails,
+	SWARM_CONTINUE_STALE_ENTRY_TYPE,
+	staleAskNote,
+	staleAskRecord,
+	staleAskTimestamps,
+	swarmContinueMessage,
+} from "./swarm-continuation.ts";
 import { checkoutHoldingSwarmRoot, swarmRootOf } from "./swarm-folder.ts";
 import {
 	SWARM_STOP_INSTRUCTION,
@@ -49,6 +59,7 @@ export interface SwarmModeOptions {
 	environment: Readonly<Record<string, string | undefined>>;
 	isOrchestratorMode: () => boolean;
 	getRunningChildCount: () => number;
+	countEarlierChildren: () => Promise<number>;
 }
 
 function holdsSwarmInstructions(messages: readonly { role: string; customType?: string }[]) {
@@ -74,6 +85,10 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 	let instructionsSent = false;
 	// WARNING: Pi delivers queued context-only messages before queued steers, so a second start or stop in one busy run would reach the lead out of order.
 	let switchQueuedInRun = false;
+	let warnedStalledBoard: string | undefined;
+	let warnedEarlierChildren: number | undefined;
+	let queuedAsk: string | undefined;
+	let runCompleted = false;
 
 	function refusesSecondSwitch(ctx: ExtensionCommandContext) {
 		if (ctx.isIdle() || !switchQueuedInRun) return false;
@@ -297,6 +312,7 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 	});
 
 	pi.on("session_start", (_event, ctx) => {
+		queuedAsk = undefined;
 		rebuild(ctx);
 		restoreInstructions(ctx);
 	});
@@ -314,13 +330,48 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 		restoreInstructions(ctx);
 	});
 
+	// WARNING: a queued ask can reach the lead after a report finished the board, after /swarm stop or after a /tree move to another swarm, also inside a run another message started; it is judged once, at the first request that carries it unanswered, and a stale one gets a note right after it in every request.
+	function judgeUnansweredAsks(
+		messages: readonly { role: string; customType?: string; details?: unknown; timestamp?: number }[],
+		stale: Set<number>,
+	) {
+		const lastAnswer = messages.findLastIndex((message) => message.role === "assistant");
+
+		for (const message of messages.slice(lastAnswer + 1)) {
+			const sent = message.role === "custom" ? readContinueDetails(message) : undefined;
+
+			if (!sent) continue;
+
+			if (queuedAsk === JSON.stringify([sent.boardFile, sent.states])) queuedAsk = undefined;
+
+			if (message.timestamp === undefined || stale.has(message.timestamp)) continue;
+
+			if (active?.boardFile === sent.boardFile && !readBoardProgress(sent.boardFile).finished) continue;
+			stale.add(message.timestamp);
+			pi.appendEntry(SWARM_CONTINUE_STALE_ENTRY_TYPE, staleAskRecord(message.timestamp));
+		}
+	}
+
 	// WARNING: a reminder sent while a run streams lands only after the turn; until then each request carries a copy that is not stored.
-	pi.on("context", (event) => {
-		if (!active || getSpawnWidthConfigError() !== undefined || holdsSwarmInstructions(event.messages)) return undefined;
+	pi.on("context", (event, ctx) => {
+		const stale = staleAskTimestamps(readBranch(ctx));
+
+		judgeUnansweredAsks(event.messages, stale);
+
+		// WARNING: add, never remove: a removed message can leave a request that ends on the lead's own answer, which providers refuse, and it comes back once the lead answers anything.
+		const messages = event.messages.some((message) => isStaleAsk(message, stale))
+			? event.messages.flatMap((message) =>
+					isStaleAsk(message, stale) ? [message, staleAskNote(message.timestamp)] : [message],
+				)
+			: event.messages;
+
+		if (!active || getSpawnWidthConfigError() !== undefined || holdsSwarmInstructions(messages)) {
+			return messages === event.messages ? undefined : { messages };
+		}
 
 		return {
 			messages: [
-				...event.messages,
+				...messages,
 				{
 					role: "custom" as const,
 					customType: SWARM_INSTRUCTIONS_MESSAGE_TYPE,
@@ -332,15 +383,81 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 		};
 	});
 
-	pi.on("agent_settled", (_event, ctx) => {
+	// WARNING: decided at agent_settled, not agent_before_settle: only there has the lead read every queued report, and an Escape shows as aborted; a boundary draft is committed even when a late Escape suppresses its continuation.
+	function askLeadToGoOn(ctx: ExtensionContext, boardFile: string, states: readonly string[]) {
+		const ask = JSON.stringify([boardFile, states]);
+
+		// WARNING: Pi delivers the message only after the runs queued before it in the same settle, and such a run can settle on the same board first; the first request that carries the message clears this.
+		if (queuedAsk === ask) return;
+
+		if (hasContinuedBoardState(readBranch(ctx), boardFile, states)) {
+			const stalled = JSON.stringify([boardFile, states]);
+
+			if (warnedStalledBoard !== stalled) {
+				warnedStalledBoard = stalled;
+				ctx.ui.notify(
+					`The swarm board ${boardFile} is not finished, and the lead stopped again on a board state Pi already asked it to go on from. Swarm mode stays on: /swarm <task> gives it more work, /swarm stop ends it.`,
+					"warning",
+				);
+			}
+
+			return;
+		}
+
+		queuedAsk = ask;
+		pi.sendMessage(swarmContinueMessage(boardFile, states), { triggerTurn: true });
+	}
+
+	function noteEarlierChildren(ctx: ExtensionContext, count: number) {
+		if (warnedEarlierChildren === count) return;
+		warnedEarlierChildren = count;
+		ctx.ui.notify(
+			`${count} subagent(s) of this session that this Pi process did not start still run, so Pi does not ask the lead to go on and keeps the swarm on. When a run of the lead ends after they finish, Pi looks again; /swarm <task> gives the lead work now, /swarm stop ends the swarm.`,
+			"warning",
+		);
+	}
+
+	pi.on("agent_start", () => {
+		runCompleted = false;
+	});
+
+	pi.on("agent_before_settle", (event) => {
+		runCompleted = event.outcome === "completed";
+
+		return undefined;
+	});
+
+	pi.on("agent_settled", async (event, ctx) => {
 		instructionsSent = false;
 		switchQueuedInRun = false;
 
 		if (turnOffWithoutBoard(ctx) || !active || options.getRunningChildCount() > 0) return;
+		const swarm = active;
+		const earlierChildren = await options.countEarlierChildren();
+
+		// WARNING: Pi reports idle before it awaits settle handlers, so a /tree move or a session switch can replace the swarm during the ps read.
+		if (active !== swarm) return;
+
+		if (earlierChildren > 0) {
+			noteEarlierChildren(ctx, earlierChildren);
+
+			return;
+		}
+
+		warnedEarlierChildren = undefined;
 		const { boardFile } = active;
 		const progress = readBoardProgress(boardFile);
 
-		if (!progress.parsed || !progress.finished) return;
+		if (!progress.parsed) return;
+
+		if (!progress.finished) {
+			if (!event.aborted && runCompleted && progress.rows > 0 && getSpawnWidthConfigError() === undefined) {
+				askLeadToGoOn(ctx, boardFile, progress.states);
+			}
+
+			return;
+		}
+
 		turnOff();
 		ctx.ui.notify(`The swarm is finished: every row of ${boardFile} is done or dropped. Swarm mode is off.`, "info");
 	});

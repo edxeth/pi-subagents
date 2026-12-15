@@ -113,6 +113,9 @@ import { adoptVerifiedRuns } from "./vf/run/adopt.ts";
 import { createOrchestratorController } from "./runtime/orchestrator-controller.ts";
 import { registerSwarmMode } from "./swarm/swarm-mode.ts";
 import { outstandingWork } from "./runtime/outstanding-work.ts";
+import { countLiveChildRecords } from "./runtime/tree-members.ts";
+import { readProcessLivenessRows } from "./runtime/process-liveness-rows.ts";
+import { topLevelTreeDirectory } from "./runtime/tree-identity.ts";
 
 export * from "./testing/test-helpers.ts";
 
@@ -280,6 +283,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 		environment: process.env,
 		isOrchestratorMode: () => orchestrator.getSnapshot().currentMode,
 		getRunningChildCount: () => outstandingWork.count,
+		countEarlierChildren: () => countLiveChildRecords(topLevelTreeDirectory(), readProcessLivenessRows),
 	});
 
 	let latestContext: ExtensionContext | undefined;

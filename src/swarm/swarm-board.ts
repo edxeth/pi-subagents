@@ -95,7 +95,9 @@ function rowState(cell: string) {
 	return ROW_STATES.has(word) ? word : undefined;
 }
 
-type BoardProgress = { parsed: false; reason: string } | { parsed: true; rows: number; finished: boolean };
+type BoardProgress =
+	| { parsed: false; reason: string }
+	| { parsed: true; rows: number; finished: boolean; states: string[] };
 
 function readTable(lines: readonly string[]) {
 	const headerIndex = lines.findIndex((line) => {
@@ -109,8 +111,7 @@ function readTable(lines: readonly string[]) {
 	const header = tableCells(lines[headerIndex] ?? "");
 	const stateColumn = header.findIndex((cell) => cell.toLowerCase() === "state");
 
-	let rows = 0;
-	let finished = true;
+	const states: string[] = [];
 
 	// WARNING: Markdown makes the leading pipe optional, so every later line with an unescaped pipe is a row; a skipped row could end the swarm early.
 	for (const line of lines.slice(headerIndex + 1)) {
@@ -129,12 +130,12 @@ function readTable(lines: readonly string[]) {
 		const state = rowState(cells[stateColumn] ?? "");
 
 		if (!state) return { parsed: false, reason: `a row has no known state: ${line.trim()}` } satisfies BoardProgress;
-		rows += 1;
-
-		if (!FINISHED_STATES.has(state)) finished = false;
+		states.push(state);
 	}
 
-	return { parsed: true, rows, finished: finished && rows > 0 } satisfies BoardProgress;
+	const finished = states.length > 0 && states.every((state) => FINISHED_STATES.has(state));
+
+	return { parsed: true, rows: states.length, finished, states } satisfies BoardProgress;
 }
 
 export function readBoardProgress(boardFile: string) {
