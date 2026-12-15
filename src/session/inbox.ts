@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import {
 	isJsonObject,
 	type JsonObject,
@@ -225,10 +225,6 @@ export function claimLetter(inbox: string, fileName: string) {
 	}
 
 	return { id, path } satisfies ClaimedLetter | undefined;
-}
-
-export function returnClaimedLetter(inbox: string, claimed: ClaimedLetter) {
-	renameSync(claimed.path, join(inbox, basename(claimed.path)));
 }
 
 export function listClaimedLetters(inbox: string) {

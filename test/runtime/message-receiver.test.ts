@@ -50,6 +50,7 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 				relation: "parent",
 				from: { name: "root", agent: "" },
 				replyTo: undefined,
+				deliveredAs: "note",
 			});
 			assert.ok(textOf(message.content).includes("\n\n/cmd and /skill:x stay text\n\n"));
 			assert.equal(h.recorder.sentUserMessages.length, 0, "a user message would run slash commands");
@@ -307,6 +308,7 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 				relation: "parent",
 				from: { name: "root", agent: "" },
 				replyTo: undefined,
+				deliveredAs: "request",
 			});
 			await pollRounds(t, 3, NO_POLL_MS);
 			assert.equal(h.recorder.sentMessages.length, 0, "the letter is shown once, in the boundary");
@@ -345,6 +347,7 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 				relation: "parent",
 				from: { name: "root", agent: "" },
 				replyTo: undefined,
+				deliveredAs: "note",
 			});
 		} finally {
 			h.stop();

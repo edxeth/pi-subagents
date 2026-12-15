@@ -13,7 +13,6 @@ import {
 	listPendingLetters,
 	pendingLetterReader,
 	removeInbox,
-	returnClaimedLetter,
 	writeInterruptAck,
 	writeReceipt,
 } from "../session/inbox.ts";
@@ -26,7 +25,7 @@ import {
 	type RecoverySlot,
 	trackClaimedLetters,
 } from "./claimed-letter-recovery.ts";
-import { drainUnderWindow, isPriorityLetter, windowSpent } from "./delivery-window.ts";
+import { drainUnderWindow, windowSpent } from "./delivery-window.ts";
 import { type DuplicateSlot, duplicateRefusal, endDuplicateWindow } from "./duplicate-letters.ts";
 import { dropLetter } from "./letter-drop.ts";
 import { incomingLetter } from "./incoming-letter.ts";
@@ -34,20 +33,24 @@ import { type SenderLookup, senderLookup } from "./letter-sender-identity.ts";
 import { SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
 import type { MessageRule } from "../agents/message-rule-syntax.ts";
 import { launchedParentAgent, readOwnMessageRules } from "./message-rules.ts";
-import { type DeliveryState, type DeliveryStateSlot, trackDeliveryState } from "./receiver-delivery-state.ts";
+import {
+	type DeliveryState,
+	type DeliveryStateSlot,
+	type ReceiverActivity,
+	trackDeliveryState,
+} from "./receiver-delivery-state.ts";
 import { launchedTreeDirectory } from "./tree-membership.ts";
 import * as receiptState from "./receipt-state.ts";
-import {
-	answerWakes,
-	answersOpenQuestion,
-	awaitedQuestionId,
-	deliveryKind,
-	noteShownLetter,
-	wakesAnswerWait,
-} from "./open-question.ts";
+import { awaitedQuestionId, noteShownLetter, openQuestion } from "./open-question.ts";
 import { noteChildQuestionShown } from "./unanswered-child-questions.ts";
 import { declineQuestion, noteAcceptedQuestion, recoveredLetter } from "./question-intake.ts";
-import { type DrainPhase, isOneShot, receiverTurns, wouldWake } from "./receiver-wake-rule.ts";
+import {
+	decideDelivery,
+	type DrainPhase,
+	isOneShot,
+	type ReceiverWakeState,
+	receiverTurns,
+} from "./receiver-wake-rule.ts";
 import { durableTurnEnabled, reportingWork, subscribeReportingWork, wakeDurableTurn } from "./durable-turn.ts";
 import {
 	holdInterrupt,
@@ -115,18 +118,26 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 	const delivery: DeliveryState = trackDeliveryState(pi, slot);
 
+	const wakeState = (phase: DrainPhase, activity: "cutoff" | ReceiverActivity, current: ExtensionContext) =>
+		({
+			phase,
+			activity,
+			stopped: delivery.stopped(),
+			oneShot: isOneShot(current),
+			openQuestionId: openQuestion()?.id,
+			awaitingAnswer: awaitedQuestionId() !== undefined,
+		}) satisfies ReceiverWakeState;
+
 	const recovery = trackClaimedLetters(slot, {
 		pi,
 		runs: () => delivery.runs(),
 		wakes: (message, current) =>
-			wouldWake(
-				message.details.kind,
+			decideDelivery(
+				message.details,
 				message.details.relation,
-				"live",
-				delivery.activity(current),
-				current,
-				delivery.stopped(),
-			),
+				wakeState("live", delivery.activity(current), current),
+				message.details.deliveredAs ?? message.details.kind,
+			).wakes,
 	});
 
 	const openTools = new Map<string, { name: string; startedAt: number }>();
@@ -140,6 +151,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 	let cutOff = false;
 	let cutoffDeferred = false;
 	let unsubscribeRunning: (() => void) | undefined;
+	let reloadPass: ReturnType<typeof setImmediate> | undefined;
 
 	function stopWatching() {
 		watching?.close();
@@ -154,6 +166,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		drafts: CustomMessageEntryDraft[],
 		wakes: boolean,
 		kind: IncomingMessageDetails["kind"],
+		quietState: string,
 	) {
 		if (state === "cutoff") {
 			drafts.push({ type: "custom_message", ...message });
@@ -176,7 +189,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 		pi.sendMessage(message, { triggerTurn: false });
 
-		return delivery.stopped() ? receiptState.STOPPED_STATE : receiptState.IDLE_STATE;
+		return quietState;
 	}
 
 	function interruptRun(message: IncomingMessage, envelope: string, current: ExtensionContext) {
@@ -214,17 +227,14 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 			return 0;
 		}
 
-		const { message, content, letter, sender } = rebuilt;
-
-		if (phase === "start" && answerWakes(letter, sender.relation)) {
-			returnClaimedLetter(here.inbox, claimed);
-
-			return "stop";
-		}
+		const { content, letter, sender } = rebuilt;
 
 		if (declineQuestion(here.inbox, claimed, letter, sender, receiverTurns(current))) return 0;
 
-		const asked = deliveryKind(letter, sender.relation);
+		const question = openQuestion()?.id;
+		const decision = decideDelivery(letter, sender.relation, wakeState(phase, activity, current));
+		const asked = decision.deliveredAs;
+		const message = { ...rebuilt.message, details: { ...rebuilt.message.details, deliveredAs: asked } };
 		const runActive = activity === "running" && current.signal !== undefined && !current.signal.aborted;
 
 		const background =
@@ -238,7 +248,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 				: undefined;
 
 		const kind = background ? "request" : asked;
-		const wakes = wouldWake(kind, sender.relation, phase, activity, current, delivery.stopped());
+		const { wakes, answers } = decision;
 		const duplicate = duplicateRefusal(slot, letter);
 
 		if (duplicate) {
@@ -271,14 +281,14 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 		noteAcceptedQuestion(claimed, letter);
 		const awaited = awaitedQuestionId();
-		const answers = answersOpenQuestion(letter, sender.relation);
 
 		const interrupted =
 			kind === "interrupt" && activity === "running" && interruptible(current)
 				? interruptRun(message, content, current)
 				: undefined;
 
-		let state = interrupted?.state ?? show(message, activity, drafts, wakes, letter.kind);
+		const quiet = receiptState.quietState(delivery.stopped(), letter, sender.relation, question, answers);
+		let state = interrupted?.state ?? show(message, activity, drafts, wakes, letter.kind, quiet);
 
 		if (awaited !== undefined) state = receiptState.waitingState(awaited, sender.relation, letter, answers);
 
@@ -322,13 +332,10 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 			const sender = letter && senders(letter);
 
 			if (!letter || !sender) return undefined;
-			const kind = deliveryKind(letter, sender.relation);
-			const wakes = wouldWake(kind, sender.relation, phase, activity, current, delivery.stopped());
-			const endsWait = answersOpenQuestion(letter, sender.relation) || wakesAnswerWait(letter, sender.relation);
 
 			return {
 				sender: letter.from.inbox,
-				priority: isPriorityLetter(kind, sender.relation, endsWait, wakes),
+				priority: decideDelivery(letter, sender.relation, wakeState(phase, activity, current)).priority,
 			};
 		};
 
@@ -367,6 +374,11 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 	}
 
 	function start() {
+		begin(false);
+	}
+
+	// WARNING: after a /reload no prompt follows, so a letter the start drain would show quietly never starts a turn: an interactive receiver takes nothing there and leaves every letter to one live pass.
+	function begin(afterReload: boolean) {
 		const here = place;
 		const current = ctx;
 
@@ -388,7 +400,12 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 				),
 			(claimed, reason) => dropLetter(here.inbox, claimed, reason),
 		);
-		drain("start");
+
+		if (afterReload && !isOneShot(current)) {
+			if (reloadPass) clearImmediate(reloadPass);
+			reloadPass = setImmediate(drainLive).unref();
+		} else drain("start");
+
 		watching = watchInboxFolder(here.inbox, drainLive, backstop, pollIntervalMs);
 	}
 
@@ -428,7 +445,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		unsubscribeRunning?.();
 		unsubscribeRunning = subscribeReportingWork(() => runInBackground(reopenAfterCutoff));
 
-		if (options.startsAtSessionStart(startCtx)) start();
+		if (options.startsAtSessionStart(startCtx)) begin(event.reason === "reload");
 	});
 
 	pi.on("tool_execution_start", (event: ToolExecutionStartEvent) => {
@@ -509,6 +526,9 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 	pi.on("session_shutdown", (event, shutdownCtx) => {
 		stopWatching();
+
+		if (reloadPass) clearImmediate(reloadPass);
+		reloadPass = undefined;
 		unsubscribeRunning?.();
 		unsubscribeRunning = undefined;
 

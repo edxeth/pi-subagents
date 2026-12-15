@@ -16,6 +16,13 @@ export interface DeliveryState {
 	runs(): number;
 }
 
+// WARNING: Escape in an answer hold stops mail as Escape on a run does: the one quiet state of the receiver's slot, which typed operator input clears.
+export function stopInboxDelivery() {
+	const slot: DeliveryStateSlot | undefined = globalThis.piSubagentsMessageReceiverV1;
+
+	if (slot) slot.stopped = true;
+}
+
 export function trackDeliveryState(pi: ExtensionAPI, slot: DeliveryStateSlot) {
 	const run = trackUnsettledRun(pi, slot, (event) => {
 		if (event.aborted && !settledByInterrupt(event)) slot.stopped = true;

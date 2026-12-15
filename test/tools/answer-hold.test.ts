@@ -3,12 +3,7 @@ import { once } from "node:events";
 import type { TestContext } from "node:test";
 import type { TerminalInputHandler } from "@earendil-works/pi-coding-agent";
 import { publishLetter } from "../../src/runtime/message-sender.ts";
-import {
-	answersAwaitedQuestion,
-	deliveryKind,
-	noteShownLetter,
-	openQuestion,
-} from "../../src/runtime/open-question.ts";
+import { answersAwaitedQuestion, noteShownLetter, openQuestion } from "../../src/runtime/open-question.ts";
 import { createLetterId, inboxPathForSession, takeReceipt } from "../../src/session/inbox.ts";
 import { isEscapeKey } from "../../src/tools/answer-hold.ts";
 import { readAnswerWaitSidecar } from "../../src/session/answer-wait-sidecar.ts";
@@ -101,6 +96,56 @@ async function paneWithOpenQuestion(
 	t.mock.timers.enable({ apis, now: Date.now() });
 
 	return { ...runtime, child, id: ids[0] };
+}
+
+async function receivingPaneWithOpenQuestion(t: TestContext, env: ChildEnv = {}) {
+	const child = loadChild(t, { env: { ...INTERACTIVE_AUTO_EXIT, ...env } });
+	const runtime = paneRuntime(child.recorder);
+	child.recorder.emit({ type: "session_start", reason: "startup" }, runtime.ctx);
+	child.recorder.emit(agentStartEvent(), runtime.ctx);
+	const ids: string[] = [];
+	const parent = setInterval(() => ids.push(...answerLetters(child.parentInbox, "accepted", "idle")), 5);
+
+	try {
+		await child.ask({});
+	} finally {
+		clearInterval(parent);
+	}
+
+	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+
+	return { ...runtime, child, id: ids[0] };
+}
+
+async function nthShown(runtime: Runtime, count: number) {
+	const limit = performance.now() + ANSWER_WAIT_LIMIT_MS;
+
+	while (runtime.recorder.sentMessages.length < count && performance.now() < limit) {
+		// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature; setTimeout is mocked here
+		await new Promise((done) => setImmediate(done));
+	}
+
+	const shown = runtime.recorder.sentMessages[count - 1];
+	assert.ok(shown, `the receiver showed letter ${count}`);
+
+	return shown;
+}
+
+function publishLetterOf(pane: Pane, kind: "note" | "request", replyTo: string | undefined) {
+	const id = createLetterId();
+	const parent = { inbox: pane.child.parentInbox, name: "root", agent: "", cwd: "/repo" };
+	publishLetter(
+		{ label: "scout", inbox: inboxPathForSession(pane.child.sessionFile) },
+		parent,
+		{ kind, body: "Use schema v2.", replyTo },
+		id,
+	);
+
+	return id;
+}
+
+function receiptOf(pane: Pane, id: string) {
+	return takeReceipt(inboxPathForSession(pane.child.sessionFile), id)?.detail;
 }
 
 function endTurn(t: TestContext, pane: Runtime, text = REPORT) {
@@ -297,6 +342,7 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 			relation: "parent",
 			from: { name: "root", agent: "" },
 			replyTo: pane.id,
+			deliveredAs: "request",
 		});
 		assert.deepEqual(answer.options, { deliverAs: "steer", triggerTurn: true }, "the answer wakes the child");
 		assert.equal(
@@ -365,27 +411,60 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 		assert.equal(sidecar(pane.child.sessionFile)?.type, "ping");
 	});
 
-	void it("an Escape takeover keeps a note answer quiet until /auto-exit or a reload re-arms auto-exit; a request still wakes", async (t) => {
-		const pane = await paneWithOpenQuestion(t);
+	void it("Escape during the hold stops mail: the answer starts no turn, and its receipt names Escape and what helps", async (t) => {
+		const pane = await receivingPaneWithOpenQuestion(t);
 		endTurn(t, pane);
-		const note = { kind: "note" as const, replyTo: pane.id };
 		pane.input()?.("\x1b");
 
-		assert.equal(deliveryKind(note, "parent"), "note", "the operator holds the pane");
-		assert.equal(deliveryKind({ ...note, kind: "request" }, "parent"), "request");
+		const answerId = publishLetterOf(pane, "note", pane.id);
+		const shown = await nthShown(pane, 1);
 
-		const command = pane.child.recorder.commands.get("auto-exit");
-		assert.ok(command);
-		await command.handler("", commandContext());
-		assert.equal(deliveryKind(note, "parent"), "request", "/auto-exit ends the takeover");
+		assert.deepEqual(shown.options, { triggerTurn: false }, "the operator stopped the session");
+		assert.equal(
+			receiptOf(pane, answerId),
+			`recorded without a turn: the session was stopped with Escape, so this answer to ${pane.id} starts no turn; it goes on when someone types in its pane`,
+		);
+		assert.equal(openQuestion(), undefined, "the shown answer still answers the question");
+	});
 
+	void it("after Escape in the hold a request starts no turn either; operator input ends the stop, and the answer wakes the child", async (t) => {
+		const pane = await receivingPaneWithOpenQuestion(t);
 		endTurn(t, pane);
-		assert.ok(pane.input(), "the next end holds again");
 		pane.input()?.("\x1b");
-		assert.equal(deliveryKind(note, "parent"), "note", "a second Escape takes over again");
-		reload(t, pane);
-		assert.equal(openQuestion()?.id, pane.id, "the question survives the reload");
-		assert.equal(deliveryKind(note, "parent"), "request", "a reload re-arms auto-exit, and with it the wake");
+
+		const requestId = publishLetterOf(pane, "request", undefined);
+		assert.deepEqual((await nthShown(pane, 1)).options, { triggerTurn: false });
+		assert.equal(receiptOf(pane, requestId), "recorded without a turn because the session was stopped");
+
+		pane.recorder.emit(inputEvent(undefined), pane.ctx);
+		const answerId = publishLetterOf(pane, "note", pane.id);
+		assert.deepEqual((await nthShown(pane, 2)).options, { deliverAs: "steer", triggerTurn: true });
+		assert.equal(receiptOf(pane, answerId), "idle; this note starts a turn");
+	});
+
+	void it("an operator who typed into the running child before it asked does not keep its note answer quiet (review F7)", async (t) => {
+		const child = loadChild(t, { env: INTERACTIVE_AUTO_EXIT });
+		const runtime = paneRuntime(child.recorder);
+		child.recorder.emit({ type: "session_start", reason: "startup" }, runtime.ctx);
+		child.recorder.emit(agentStartEvent(), runtime.ctx);
+		child.recorder.emit(inputEvent("steer"), runtime.ctx);
+		const ids: string[] = [];
+		const parent = setInterval(() => ids.push(...answerLetters(child.parentInbox, "accepted", "idle")), 5);
+
+		try {
+			await child.ask({});
+		} finally {
+			clearInterval(parent);
+		}
+
+		const pane = { ...runtime, child, id: ids[0] };
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+		endTurn(t, pane);
+		assert.equal(pane.input(), undefined, "the taken-over child holds no answer wait");
+
+		const answerId = publishLetterOf(pane, "note", pane.id);
+		assert.deepEqual((await nthShown(pane, 1)).options, { deliverAs: "steer", triggerTurn: true });
+		assert.equal(receiptOf(pane, answerId), "idle; this note starts a turn");
 	});
 
 	void it("operator input during the hold is a takeover too", async (t) => {

@@ -217,6 +217,7 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 				relation: "child",
 				from: { name: "scout", agent: "worker" },
 				replyTo: undefined,
+				deliveredAs: "note",
 			});
 			assert.match(textOf(message.content), /^Message m-[0-9a-f]{8} from your child scout \(worker\) · note\n/);
 		} finally {
@@ -241,6 +242,7 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 				relation: "child",
 				from: { name: "scout", agent: "worker" },
 				replyTo: undefined,
+				deliveredAs: "note",
 			});
 			assert.match(textOf(message.content), /^Message m-[0-9a-f]{8} from your child scout \(worker\) · note\n/);
 		} finally {

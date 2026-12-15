@@ -11,6 +11,7 @@ import { replyStanding } from "../../src/runtime/reply-standing.ts";
 import { takeReceipt, writeLetter } from "../../src/session/inbox.ts";
 import { afterEach, assert, describe, it } from "../support/index.ts";
 import { letter, receiverHarness, textOf, waitFor } from "../support/message-receiver-harness.ts";
+import { agentStartEvent } from "../tools/extension-events.ts";
 
 const QUESTION_ID = "m-0a0b0c0d";
 
@@ -132,7 +133,7 @@ void describe("the child's receiver and its questions (ticket 14)", () => {
 		}
 	});
 
-	void it("without the hold (an interactive child without auto-exit), the answer still starts a turn as a note; a note replying to another id does not", async () => {
+	void it("with no answer wait, the answer still starts a turn as a note; a note replying to another id does not", async () => {
 		const h = receiverHarness();
 		h.start();
 
@@ -142,6 +143,11 @@ void describe("the child's receiver and its questions (ticket 14)", () => {
 			writeLetter(h.inbox, other);
 			await waitFor(() => h.recorder.sentMessages.length === 1, "the unrelated reply");
 			assert.deepEqual(h.recorder.sentMessages[0].options, { triggerTurn: false });
+			assert.equal(
+				takeReceipt(h.inbox, other.id)?.detail,
+				`idle; this note does not answer question ${QUESTION_ID} and starts no turn: reply with reply_to ${QUESTION_ID}, or send a request`,
+				"the receipt says the note answers nothing and starts no turn",
+			);
 
 			const answer = letter({ replyTo: QUESTION_ID });
 			writeLetter(h.inbox, answer);
@@ -156,11 +162,41 @@ void describe("the child's receiver and its questions (ticket 14)", () => {
 					relation: "parent",
 					from: { name: "root", agent: "" },
 					replyTo: QUESTION_ID,
+					deliveredAs: "request",
 				},
-				"the envelope keeps the sent kind",
+				"the envelope keeps the sent kind and records the kind it was delivered as",
 			);
 			assert.equal(takeReceipt(h.inbox, answer.id)?.detail, "idle; this note starts a turn");
 			assert.equal(replyStanding(reply(SECOND_ID), "parent", []), "answered-before", "the answer was noted");
+		} finally {
+			h.stop();
+		}
+	});
+
+	void it("replays a note answer whose wake was lost as the request it was delivered as, after the answer closed the question (review F9)", async () => {
+		const h = receiverHarness();
+		h.start();
+
+		try {
+			open();
+			const answer = letter({ replyTo: QUESTION_ID });
+			writeLetter(h.inbox, answer);
+			await waitFor(() => h.recorder.sentMessages.length === 1, "the first show");
+			assert.deepEqual(h.recorder.sentMessages[0].options, { deliverAs: "steer", triggerTurn: true });
+
+			h.recorder.emit(agentStartEvent(), h.ctx);
+			h.recorder.emit({ type: "agent_settled", aborted: false }, h.ctx);
+			await waitFor(() => h.recorder.sentMessages.length === 2, "the replay");
+
+			assert.deepEqual(h.recorder.sentMessages[1].options, { deliverAs: "steer", triggerTurn: true });
+			assert.deepEqual(h.recorder.sentMessages[1].message.details, {
+				letterId: answer.id,
+				kind: "note",
+				relation: "parent",
+				from: { name: "root", agent: "" },
+				replyTo: QUESTION_ID,
+				deliveredAs: "request",
+			});
 		} finally {
 			h.stop();
 		}

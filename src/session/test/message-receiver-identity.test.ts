@@ -60,6 +60,7 @@ void describe("the parent's identity at intake comes from the launch, not the le
 			relation: "parent",
 			from: { name: "boss", agent: "worker" },
 			replyTo: undefined,
+			deliveredAs: "note",
 		});
 		assert.match(
 			textOf(subagentParent.shown?.content ?? ""),
@@ -71,6 +72,7 @@ void describe("the parent's identity at intake comes from the launch, not the le
 			relation: "parent",
 			from: { name: "root", agent: "" },
 			replyTo: undefined,
+			deliveredAs: "note",
 		});
 		assert.match(
 			textOf(topLevelParent.shown?.content ?? ""),

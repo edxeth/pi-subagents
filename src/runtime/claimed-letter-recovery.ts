@@ -11,6 +11,8 @@ export interface IncomingMessageDetails {
 	relation: EnvelopeRelation;
 	from: { name: string; agent: string };
 	replyTo: string | undefined;
+	// WARNING: the kind the receiver delivered the letter as; recovery replays that kind. Absent in messages an older runtime showed, which read as their sent kind.
+	deliveredAs?: Letter["kind"];
 }
 
 export type IncomingMessage = Omit<CustomMessageEntryDraft, "type"> & { details: IncomingMessageDetails };

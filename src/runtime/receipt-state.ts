@@ -10,6 +10,33 @@ export const CUTOFF_STATE = "finishing; it reads this before its run ends";
 
 export const IDLE_STATE = "idle; it reads this at its next turn";
 
+const STOPPED_ANSWER =
+	/^recorded without a turn: the session was stopped with Escape, so this answer to (\S+) starts no turn; it goes on when someone types in its pane$/;
+
+const UNANSWERING_NOTE =
+	/^idle; this note does not answer question (\S+) and starts no turn: reply with reply_to \S+, or send a request$/;
+
+// WARNING: the receipt of a letter shown without a turn names why and the one move that helps, so a reply never reads as a success while the receiver stays idle.
+export function quietState(
+	stopped: boolean,
+	letter: Pick<Letter, "kind">,
+	relation: EnvelopeRelation,
+	openQuestionId: string | undefined,
+	answers: boolean,
+) {
+	if (stopped) {
+		return answers
+			? `recorded without a turn: the session was stopped with Escape, so this answer to ${openQuestionId} starts no turn; it goes on when someone types in its pane`
+			: STOPPED_STATE;
+	}
+
+	if (openQuestionId !== undefined && !answers && relation === "parent" && letter.kind === "note") {
+		return `idle; this note does not answer question ${openQuestionId} and starts no turn: reply with reply_to ${openQuestionId}, or send a request`;
+	}
+
+	return IDLE_STATE;
+}
+
 export function wakeState(kind: MessageKind) {
 	return kind === "note" ? "idle; this note starts a turn" : "idle; this request starts a turn";
 }
@@ -178,6 +205,13 @@ function plainOrdinaryState(state: string) {
 	const busy = /^running ([\s\S]*) for (\d+m \d+s|\d+s)$/.exec(state);
 
 	if (busy) return `reads it after its ${busy[1] || "current tool"} call (${busy[2]} so far)`;
+
+	const stoppedAnswer = STOPPED_ANSWER.exec(state);
+
+	if (stoppedAnswer) return `stopped with Escape; reads the answer to ${stoppedAnswer[1]} when someone types there`;
+	const unanswering = UNANSWERING_NOTE.exec(state);
+
+	if (unanswering) return `idle; this note does not answer ${unanswering[1]} and starts no turn`;
 
 	const waiting = /^waiting for (your|its parent's) answer to \S+; (.+)$/.exec(state);
 

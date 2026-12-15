@@ -1,4 +1,3 @@
-import type { MessageKind } from "../session/inbox.ts";
 import type { MessageRecipient } from "./message-sender.ts";
 import type { EnvelopeRelation } from "./tree-view.ts";
 
@@ -30,9 +29,6 @@ export interface WakeLetter {
 declare global {
 	var piSubagentsOpenQuestionV2: OpenQuestionSlot | undefined;
 }
-
-// WARNING: module state on purpose, unlike the slot: it mirrors auto-exit's operator takeover, which a /reload resets, and subagent-done resets it at install.
-let operatorHeld = false;
 
 function slot() {
 	return (globalThis.piSubagentsOpenQuestionV2 ??= { open: undefined });
@@ -89,7 +85,6 @@ export function forgetOpenQuestion() {
 	current.unreportedAnswer = undefined;
 	current.withdrawn = undefined;
 	current.ended = undefined;
-	operatorHeld = false;
 }
 
 export function releaseAnswerWaits() {
@@ -104,7 +99,7 @@ export function endOpenQuestion() {
 	settle();
 }
 
-export function answersOpenQuestion(letter: { replyTo: string | undefined }, relation: EnvelopeRelation) {
+function answersOpenQuestion(letter: { replyTo: string | undefined }, relation: EnvelopeRelation) {
 	const open = slot().open;
 
 	return open !== undefined && relation === "parent" && letter.replyTo === open.id;
@@ -181,22 +176,6 @@ export function answersAwaitedQuestion(letter: { replyTo: string | undefined }, 
 	const current = slot();
 
 	return current.waiting === true && relation === "parent" && letter.replyTo === current.open?.id;
-}
-
-export function setOperatorHeld(held: boolean) {
-	operatorHeld = held;
-}
-
-// WARNING: a note that answers the open question is delivered as a request, so it starts an idle receiver's turn: a child that ended its turn with the question open and holds no answer wait (an interactive pane without auto-exit) never reads a plain note. An operator takeover keeps such a note quiet.
-export function deliveryKind(letter: { kind: MessageKind; replyTo: string | undefined }, relation: EnvelopeRelation) {
-	if (answersAwaitedQuestion(letter, relation)) return "request";
-	const quiet = operatorHeld || letter.kind !== "note";
-
-	return !quiet && answersOpenQuestion(letter, relation) ? "request" : letter.kind;
-}
-
-export function answerWakes(letter: { kind: MessageKind; replyTo: string | undefined }, relation: EnvelopeRelation) {
-	return answersOpenQuestion(letter, relation) && deliveryKind(letter, relation) === "request";
 }
 
 export function resetOpenQuestionForTest() {
