@@ -16,6 +16,7 @@ import {
 	sidecar,
 } from "../support/child-question.ts";
 import { toolContext } from "../support/extension-context.ts";
+import { sessionShutdownEvent } from "../tools/extension-events.ts";
 import { afterEach, assert, describe, it } from "../support/index.ts";
 
 type UsageRecord = Parameters<ExtensionAPI["appendUsage"]>[0];
@@ -86,7 +87,27 @@ void describe("a child's usage report before it publishes its outcome", () => {
 		resetRunUsageReportForTest();
 	});
 
-	void it("counts the turn that asked, when the parent's pane watch ends on the question", async (t) => {
+	void it("counts the turn that asked, when the parent's pane watch ends on the question of an auto-exit pane", async (t) => {
+		mockForcedExitTimer(t);
+		const { child, reportFile } = childInToolCall(t, { PI_SUBAGENT_SURFACE: "pane-1", PI_SUBAGENT_AUTO_EXIT: "1" });
+
+		const running = runningChild(child.sessionFile, reportFile);
+
+		const watched = watchSubagentWithRuntime(
+			running,
+			{ cleanupNoSessionSessionFile() {}, async closeRunningSurface() {} },
+			new AbortController().signal,
+		);
+
+		await drive(t, child.ask({}));
+		const result = await drive(t, watched);
+
+		assert.ok(result.ping, "the watch ended on the question");
+		assert.deepEqual(inputs(running), [["m1", 12]]);
+		assert.equal(existsSync(reportFile), false, "the parent took the report");
+	});
+
+	void it("counts the turn that asked, when a held pane without auto-exit ends on its question at the operator's close", async (t) => {
 		mockForcedExitTimer(t);
 		const { child, reportFile } = childInToolCall(t, { PI_SUBAGENT_SURFACE: "pane-1" });
 
@@ -99,6 +120,9 @@ void describe("a child's usage report before it publishes its outcome", () => {
 		);
 
 		await drive(t, child.ask({}));
+		assert.equal(sidecar(child.sessionFile), undefined, "the held pane records no outcome while it stays open");
+
+		child.recorder.emit(sessionShutdownEvent(), child.ctx);
 		const result = await drive(t, watched);
 
 		assert.ok(result.ping, "the watch ended on the question");
