@@ -26,7 +26,7 @@ import { lazyTypeboxSchemas } from "./optional-dependency.ts";
 import { ProviderErrorRecoveryController, resolveProviderRecoveryDelaysMs } from "./provider-error-recovery.ts";
 import { type CompactionAbortTakeover, installPiNativeRecovery } from "./pi-native-recovery.ts";
 import { installQuestionOutcome } from "./question-outcome.ts";
-import { openQuestion } from "../runtime/open-question.ts";
+import { openQuestion, setOperatorHeld } from "../runtime/open-question.ts";
 import { SUBAGENT_DONE_TOOL_NAME, SUBAGENT_LAUNCH_TOOL_NAMES, SUBAGENT_TOOL_EXPOSURE } from "./tool-names.ts";
 import { installWorktreeChild } from "./worktree-child-hooks.ts";
 import { installChildMessaging } from "./child-messaging.ts";
@@ -228,6 +228,7 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 	if (autoExit) {
 		let operatorInputHoldCount = 0;
 		let autoExitDisabledByOperator = false;
+		setOperatorHeld(false);
 		let autoExitReArmed = false;
 		let agentStarted = false;
 		let successPending = false;
@@ -275,6 +276,7 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 		}) => {
 			const alreadyDisabled = autoExitDisabledByOperator;
 			autoExitDisabledByOperator = true;
+			setOperatorHeld(true);
 			questions.suppressForcedExit();
 			answerHold.release();
 
@@ -475,6 +477,7 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 				}
 
 				autoExitDisabledByOperator = false;
+				setOperatorHeld(false);
 				autoExitReArmed = true;
 				questions.rearmForcedExit();
 				ctx.ui.setStatus(AUTO_EXIT_STATUS_KEY, undefined);

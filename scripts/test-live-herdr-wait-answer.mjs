@@ -32,6 +32,7 @@ import {
 } from "./live-comms-matrix-common.mjs";
 import { getUserText, listJsonlFiles, parseJsonl, setup, writeAgent } from "./live-test-common.mjs";
 import {
+	closePaneOf,
 	descendantTerminals,
 	footerOf,
 	isShownPane,
@@ -71,6 +72,10 @@ const WAIT_AGENT = "wait-pane-child";
 const DEADLINE_AGENT = "wait-deadline-child";
 
 const IDLE_AGENT = "wait-idle-child";
+
+const OPEN_AGENT = "wait-open-child";
+
+const OPEN_RUN_TIMEOUT_MS = 90_000;
 
 const IDLE_BUDGET_S = 20;
 
@@ -117,6 +122,14 @@ const SCENARIOS = {
 	},
 	off: { agent: WAIT_AGENT, name: "wait-off", code: "GODWIT-" + process.pid, messaging: false, answers: true },
 	"idle-answer": { agent: IDLE_AGENT, name: "wait-idl", code: "CURLEW-" + process.pid, messaging: true, answers: true },
+	"no-auto-exit-note": {
+		agent: OPEN_AGENT,
+		name: "wait-open",
+		code: "SANDERLING-" + process.pid,
+		messaging: true,
+		answers: true,
+		noteReply: true,
+	},
 };
 
 function recordChildTerminals(run) {
@@ -291,7 +304,9 @@ function launchPrompt(run, scenario) {
 			scenario.name +
 			'", reply_to the id of its question, and message "The code word is ' +
 			scenario.code +
-			'.". Then end your turn.'
+			'."' +
+			(scenario.noteReply ? ", and pass no kind argument" : "") +
+			". Then end your turn."
 		: "When that subagent asks you a question, do not answer it and call no tool for it: end your turn.";
 
 	return [
@@ -444,10 +459,12 @@ async function askAndSettle(run, checks, scenario) {
 			question.text?.startsWith("Accepted by parent (idle;") === true,
 		question.text,
 	);
-	checks.check(
-		"the tool told the interactive child to end its turn and wait",
-		question.text?.includes("end your turn: this session stays open until the answer arrives") === true,
-	);
+
+	if (!scenario.noteReply)
+		checks.check(
+			"the tool told the interactive child to end its turn and wait",
+			question.text?.includes("end your turn: this session stays open until the answer arrives") === true,
+		);
 
 	return { question, questionId: question.details?.messageId, asked, settled };
 }
@@ -1203,6 +1220,151 @@ async function scenarioOff(_ctx, run, checks, scenario) {
 	return { parent, child, summary: { report, tools, ...timelines(run, { parent, child }) } };
 }
 
+async function scenarioNoAutoExitNote(_ctx, run, checks, scenario) {
+	const { agent, code } = scenario;
+	const start = await askAndSettle(run, checks, scenario);
+	await waitFor(
+		"the parent to hold in parent_hold",
+		() => parentEvents(run).find((event) => event.event === "parent_hold_started"),
+		run,
+	);
+	const { samples } = await watchWait(run, scenario, start.settled.at, WAIT_WATCH_MS);
+	const idle = samples.every((facts) => facts.tabOpen && !facts.shutdown && facts.runs === 0 && !facts.outcome);
+
+	checks.check(
+		"while the question is open the child is idle with its pane open: no run, no exit, no outcome, no answer hold",
+		idle && samples.every((facts) => !facts.footerWaits && facts.declared !== true),
+		JSON.stringify({ last: samples.at(-1), samples: samples.length }),
+	);
+	const releasedAt = Date.now();
+	releaseParent(run);
+
+	const reply = await waitFor(
+		"the parent's reply to be accepted",
+		() => messageCalls(findParent(run).events).find((call) => call.result?.details?.verdict === "accepted"),
+		run,
+	);
+
+	const childRun = await waitUntil(
+		() => childEventsAfter(run, agent, "agent_start", releasedAt)[0],
+		undefined,
+		OPEN_RUN_TIMEOUT_MS,
+	);
+
+	const childSettled = childRun
+		? await waitUntil(() => childEventsAfter(run, agent, "agent_settled", childRun.at)[0], undefined, STEP_TIMEOUT_MS)
+		: undefined;
+
+	await waitFor("the parent to settle after its reply", () => (isIdle(parentEvents(run)) ? true : undefined), run);
+	const child = childSession(run, agent);
+	const replyId = reply.result?.details?.messageId;
+	const replyText = reply.result ? resultText(reply.result) : "";
+	const replies = envelopeEntries(child.events).filter((entry) => entry.details?.replyTo === start.questionId);
+
+	const seen = readAgentEvents(run.markers, agent).some(
+		(event) => event.event === "context-envelope" && event.letterId === replyId,
+	);
+
+	const report = lastAssistantText(child.events);
+	const pids = readSessionMarkers(run.markers, agent).map((marker) => marker.pid);
+
+	const openBeforeClose =
+		pids.length === 1 &&
+		(await holdsFor(() => isPidAlive(pids[0]) && childPane(run) !== undefined && outcomeRecorded(run) === undefined, {
+			windowMs: WAIT_WATCH_MS,
+			intervalMs: POLL_MS,
+		}));
+
+	checks.check(
+		"the parent's reply names the question in reply_to and passes no kind (a note)",
+		reply.args.reply_to === start.questionId && reply.args.kind === undefined,
+		JSON.stringify(reply.args),
+	);
+	checks.check(
+		"the child shows one reply to its question: kind note, relation parent, reply_to the question id",
+		replies.length === 1 &&
+			replies[0].details?.kind === "note" &&
+			replies[0].details?.relation === "parent" &&
+			replies[0].details?.letterId === replyId,
+		JSON.stringify(replies.map((entry) => entry.details)),
+	);
+	checks.check(
+		"the child starts a run after the release",
+		childRun !== undefined,
+		childEventsAfter(run, agent, "agent_start", releasedAt).length +
+			" child runs within " +
+			OPEN_RUN_TIMEOUT_MS / 1000 +
+			" s of the release",
+	);
+	checks.check("the child's model saw the reply", seen);
+	checks.check(
+		"the reply's receipt says the note starts the idle child's turn",
+		replyText.includes("idle; this note starts a turn"),
+		replyText,
+	);
+	checks.check(
+		"the child's next assistant text quotes the code word",
+		childSettled !== undefined && report.includes(code),
+		report,
+	);
+	checks.check(
+		"the child stays open for " +
+			WAIT_WATCH_MS / 1000 +
+			" s after its answer (auto-exit off): its Pi process runs, its pane is open, no result reaches the parent, no subagent_done",
+		openBeforeClose && !toolCallNames(child.events).includes("subagent_done"),
+		"pids " + pids.join(","),
+	);
+
+	const pane = childPane(run);
+
+	const closedAt = Date.now();
+
+	if (pane) closePaneOf(pane);
+	const paneClosed = await waitUntil(() => (childRemoved(run) ? true : undefined), undefined, PANE_CLOSE_TIMEOUT_MS);
+
+	const childExited = await waitUntil(
+		() => (pids.every((pid) => !isPidAlive(pid)) ? true : undefined),
+		undefined,
+		PROCESS_EXIT_TIMEOUT_MS * 4,
+	);
+
+	await waitFor("the parent to settle after the close", () => (isIdle(parentEvents(run)) ? true : undefined), run);
+	const parent = findParent(run);
+
+	checks.check(
+		"the scenario closed the child's pane, its terminal is gone and its Pi process exited",
+		pane !== undefined && paneClosed === true && childExited === true,
+		JSON.stringify({ pane, paneClosed, childExited, pids }),
+	);
+	checks.record("the parent's reply", { args: reply.args, result: replyText });
+	checks.record(
+		"parent outcome entries after the close",
+		customEntries(parent.events, "subagent_result")
+			.concat(customEntries(parent.events, "subagent_ping"))
+			.map((entry) => ({ type: entry.customType, status: entry.details?.status ?? null })),
+	);
+	checks.record(
+		"pair",
+		classifyPair(withoutParentHold(parent.events), childToolNames(run.markers, agent), CHILD_TOOLS),
+	);
+
+	return {
+		parent,
+		child,
+		summary: {
+			...start,
+			waitSample: samples.at(-1),
+			releasedAt,
+			replyId,
+			replyText,
+			childRunAt: childRun?.at ?? null,
+			closedAt,
+			report,
+			...timelines(run, { parent, child }),
+		},
+	};
+}
+
 function withoutParentHold(entries) {
 	return entries.map((entry) =>
 		entry.type === "message" && Array.isArray(entry.message?.content)
@@ -1257,6 +1419,15 @@ function writeScenarioAgents(ctx) {
 	);
 	writeAgent(
 		ctx.agentsDir,
+		OPEN_AGENT,
+		agentFrontmatter(ctx, OPEN_AGENT, "Live interactive probe without auto-exit that asks its parent.", {
+			...interactive,
+			"auto-exit": "false",
+		}),
+		body,
+	);
+	writeAgent(
+		ctx.agentsDir,
 		IDLE_AGENT,
 		agentFrontmatter(ctx, IDLE_AGENT, "Live interactive probe with an idle budget shorter than its wait.", {
 			...interactive,
@@ -1305,6 +1476,7 @@ const RUNNERS = {
 	"reload-window": scenarioReloadWindow,
 	off: scenarioOff,
 	"idle-answer": scenarioIdleAnswer,
+	"no-auto-exit-note": scenarioNoAutoExitNote,
 };
 
 async function runScenario(ctx, space, name) {

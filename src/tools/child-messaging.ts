@@ -42,6 +42,10 @@ function waitHint(env: NodeJS.ProcessEnv, waitTool: boolean, deadlineMs: number)
 		return `When you cannot go on without the answer, end your turn: this session stays open until the answer arrives and starts your next turn, and ${deadline} your run ends as "needs input" with this question.`;
 	}
 
+	if (env.PI_SUBAGENT_SURFACE) {
+		return "When you cannot go on without the answer, end your turn: this session stays open, and the answer starts your next turn when it arrives.";
+	}
+
 	return 'If your run ends before it arrives, the run ends as "needs input" with this question.';
 }
 

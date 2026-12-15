@@ -132,17 +132,35 @@ void describe("the child's receiver and its questions (ticket 14)", () => {
 		}
 	});
 
-	void it("without the hold, the same note answers the question without a turn", async () => {
+	void it("without the hold (an interactive child without auto-exit), the answer still starts a turn as a note; a note replying to another id does not", async () => {
 		const h = receiverHarness();
 		h.start();
 
 		try {
 			open();
+			const other = letter({ replyTo: SECOND_ID });
+			writeLetter(h.inbox, other);
+			await waitFor(() => h.recorder.sentMessages.length === 1, "the unrelated reply");
+			assert.deepEqual(h.recorder.sentMessages[0].options, { triggerTurn: false });
+
 			const answer = letter({ replyTo: QUESTION_ID });
 			writeLetter(h.inbox, answer);
-			await waitFor(() => h.recorder.sentMessages.length === 1, "the answer");
+			await waitFor(() => h.recorder.sentMessages.length === 2, "the answer");
 
-			assert.deepEqual(h.recorder.sentMessages[0].options, { triggerTurn: false });
+			assert.deepEqual(h.recorder.sentMessages[1].options, { deliverAs: "steer", triggerTurn: true });
+			assert.deepEqual(
+				h.recorder.sentMessages[1].message.details,
+				{
+					letterId: answer.id,
+					kind: "note",
+					relation: "parent",
+					from: { name: "root", agent: "" },
+					replyTo: QUESTION_ID,
+				},
+				"the envelope keeps the sent kind",
+			);
+			assert.equal(takeReceipt(h.inbox, answer.id)?.detail, "idle; this note starts a turn");
+			assert.equal(replyStanding(reply(SECOND_ID), "parent", []), "answered-before", "the answer was noted");
 		} finally {
 			h.stop();
 		}

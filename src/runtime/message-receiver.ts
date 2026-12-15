@@ -38,9 +38,10 @@ import { type DeliveryState, type DeliveryStateSlot, trackDeliveryState } from "
 import { launchedTreeDirectory } from "./tree-membership.ts";
 import * as receiptState from "./receipt-state.ts";
 import {
-	answersAwaitedQuestion,
+	answerWakes,
 	answersOpenQuestion,
 	awaitedQuestionId,
+	deliveryKind,
 	noteShownLetter,
 	wakesAnswerWait,
 } from "./open-question.ts";
@@ -215,7 +216,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 		const { message, content, letter, sender } = rebuilt;
 
-		if (phase === "start" && answersAwaitedQuestion(letter, sender.relation)) {
+		if (phase === "start" && answerWakes(letter, sender.relation)) {
 			returnClaimedLetter(here.inbox, claimed);
 
 			return "stop";
@@ -223,7 +224,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 
 		if (declineQuestion(here.inbox, claimed, letter, sender, receiverTurns(current))) return 0;
 
-		const asked = answersAwaitedQuestion(letter, sender.relation) ? "request" : letter.kind;
+		const asked = deliveryKind(letter, sender.relation);
 		const runActive = activity === "running" && current.signal !== undefined && !current.signal.aborted;
 
 		const background =
@@ -277,7 +278,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 				? interruptRun(message, content, current)
 				: undefined;
 
-		let state = interrupted?.state ?? show(message, activity, drafts, wakes, kind);
+		let state = interrupted?.state ?? show(message, activity, drafts, wakes, letter.kind);
 
 		if (awaited !== undefined) state = receiptState.waitingState(awaited, sender.relation, letter, answers);
 
@@ -321,7 +322,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 			const sender = letter && senders(letter);
 
 			if (!letter || !sender) return undefined;
-			const kind = answersAwaitedQuestion(letter, sender.relation) ? "request" : letter.kind;
+			const kind = deliveryKind(letter, sender.relation);
 			const wakes = wouldWake(kind, sender.relation, phase, activity, current, delivery.stopped());
 			const endsWait = answersOpenQuestion(letter, sender.relation) || wakesAnswerWait(letter, sender.relation);
 

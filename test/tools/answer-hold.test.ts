@@ -3,7 +3,12 @@ import { once } from "node:events";
 import type { TestContext } from "node:test";
 import type { TerminalInputHandler } from "@earendil-works/pi-coding-agent";
 import { publishLetter } from "../../src/runtime/message-sender.ts";
-import { answersAwaitedQuestion, noteShownLetter, openQuestion } from "../../src/runtime/open-question.ts";
+import {
+	answersAwaitedQuestion,
+	deliveryKind,
+	noteShownLetter,
+	openQuestion,
+} from "../../src/runtime/open-question.ts";
 import { createLetterId, inboxPathForSession, takeReceipt } from "../../src/session/inbox.ts";
 import { isEscapeKey } from "../../src/tools/answer-hold.ts";
 import { readAnswerWaitSidecar } from "../../src/session/answer-wait-sidecar.ts";
@@ -108,6 +113,33 @@ function endTurn(t: TestContext, pane: Runtime, text = REPORT) {
 
 function lastStatus(pane: Runtime) {
 	return pane.ctx.ui.statuses.at(-1)?.text;
+}
+
+function publishAnswer(pane: Pane, replyTo: string) {
+	const id = createLetterId();
+	const parent = { inbox: pane.child.parentInbox, name: "root", agent: "", cwd: "/repo" };
+	publishLetter(
+		{ label: "scout", inbox: inboxPathForSession(pane.child.sessionFile) },
+		parent,
+		{ kind: "note", body: "Use schema v2.", replyTo },
+		id,
+	);
+
+	return id;
+}
+
+async function firstShown(runtime: Runtime) {
+	const limit = performance.now() + ANSWER_WAIT_LIMIT_MS;
+
+	while (runtime.recorder.sentMessages.length === 0 && performance.now() < limit) {
+		// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature; setTimeout is mocked here
+		await new Promise((done) => setImmediate(done));
+	}
+
+	const shown = runtime.recorder.sentMessages[0];
+	assert.ok(shown, "the receiver showed the letter");
+
+	return shown;
 }
 
 void describe("an interactive auto-exit child waits for its answer (ticket 14)", () => {
@@ -320,7 +352,7 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 
 		assert.equal(lastStatus(pane), "Auto-exit disabled — close manually or /auto-exit to re-enable");
 		assert.equal(pane.input(), undefined, "the listener is gone with the hold");
-		assert.equal(answersAwaitedQuestion({ replyTo: pane.id }, "parent"), false, "the answer no longer wakes it");
+		assert.equal(answersAwaitedQuestion({ replyTo: pane.id }, "parent"), false, "the hold is gone");
 		t.mock.timers.tick(DEADLINE_SECONDS * 1000);
 		assert.equal(pane.shutdowns(), 0, "the operator holds the pane");
 		assert.equal(sidecar(pane.child.sessionFile), undefined);
@@ -331,6 +363,29 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 		endTurn(t, pane);
 		assert.equal(pane.shutdowns(), 1, "after /auto-exit the normal-end rules apply: the deadline has passed");
 		assert.equal(sidecar(pane.child.sessionFile)?.type, "ping");
+	});
+
+	void it("an Escape takeover keeps a note answer quiet until /auto-exit or a reload re-arms auto-exit; a request still wakes", async (t) => {
+		const pane = await paneWithOpenQuestion(t);
+		endTurn(t, pane);
+		const note = { kind: "note" as const, replyTo: pane.id };
+		pane.input()?.("\x1b");
+
+		assert.equal(deliveryKind(note, "parent"), "note", "the operator holds the pane");
+		assert.equal(deliveryKind({ ...note, kind: "request" }, "parent"), "request");
+
+		const command = pane.child.recorder.commands.get("auto-exit");
+		assert.ok(command);
+		await command.handler("", commandContext());
+		assert.equal(deliveryKind(note, "parent"), "request", "/auto-exit ends the takeover");
+
+		endTurn(t, pane);
+		assert.ok(pane.input(), "the next end holds again");
+		pane.input()?.("\x1b");
+		assert.equal(deliveryKind(note, "parent"), "note", "a second Escape takes over again");
+		reload(t, pane);
+		assert.equal(openQuestion()?.id, pane.id, "the question survives the reload");
+		assert.equal(deliveryKind(note, "parent"), "request", "a reload re-arms auto-exit, and with it the wake");
 	});
 
 	void it("operator input during the hold is a takeover too", async (t) => {
@@ -592,5 +647,31 @@ void describe("an interactive auto-exit child with its own children still runnin
 			"a dropped question is no reason to end before its own child",
 		);
 		assert.equal(pane.shutdowns(), 0);
+	});
+});
+
+void describe("an interactive child without auto-exit gets its answer", () => {
+	void it("an answer that arrives during a reload, with no hold to restore, still wakes the child", async (t) => {
+		const pane = await paneWithOpenQuestion(t, { PI_SUBAGENT_AUTO_EXIT: "" });
+		endTurn(t, pane);
+		assert.equal(pane.shutdowns(), 0, "the pane stays open");
+		assert.equal(openQuestion()?.id, pane.id, "the question stays open with no hold");
+		assert.equal(answersAwaitedQuestion({ replyTo: pane.id }, "parent"), false);
+
+		let answerId = "";
+
+		const next = reload(t, pane, () => {
+			answerId = publishAnswer(pane, pane.id);
+		});
+
+		const shown = await firstShown(next);
+
+		assert.equal(JSON.stringify(shown.message.details).includes(answerId), true);
+		assert.deepEqual(shown.options, { deliverAs: "steer", triggerTurn: true }, "the answer wakes the child");
+		assert.equal(
+			takeReceipt(inboxPathForSession(pane.child.sessionFile), answerId)?.detail,
+			"idle; this note starts a turn",
+		);
+		assert.equal(openQuestion(), undefined, "it answers the question");
 	});
 });
