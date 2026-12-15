@@ -79,6 +79,8 @@ const OPEN_RUN_TIMEOUT_MS = 90_000;
 
 const IDLE_BUDGET_S = 20;
 
+const OPEN_IDLE_BUDGET_S = 300;
+
 const IDLE_WATCH_MS = (IDLE_BUDGET_S + 4) * 1000;
 
 const QUESTION = "What is the code word?";
@@ -460,7 +462,15 @@ async function askAndSettle(run, checks, scenario) {
 		question.text,
 	);
 
-	if (!scenario.noteReply)
+	if (scenario.noteReply)
+		checks.check(
+			"the tool told the child without auto-exit to end its turn: its session stays open, and the answer starts its next turn",
+			question.text?.includes(
+				"end your turn: this session stays open, and the answer starts your next turn when it arrives",
+			) === true && question.text?.includes("you are told that no answer came") === true,
+			question.text,
+		);
+	else
 		checks.check(
 			"the tool told the interactive child to end its turn and wait",
 			question.text?.includes("end your turn: this session stays open until the answer arrives") === true,
@@ -534,6 +544,12 @@ async function checkAnswered(run, checks, scenario, start, releasedAt) {
 		replies.length + " envelopes with reply_to " + start.questionId,
 	);
 	checks.check("the child's model saw the reply", seen);
+	const afterAnswer = waitFacts(run, scenario, releasedAt);
+	checks.check(
+		"the answer ended the hold: the child's footer no longer shows the wait",
+		!afterAnswer.footerWaits,
+		afterAnswer.footer,
+	);
 	checks.check(
 		"the reply started a run in the child",
 		childRunsAfterRelease.length >= 1,
@@ -1232,8 +1248,8 @@ async function scenarioNoAutoExitNote(_ctx, run, checks, scenario) {
 	const idle = samples.every((facts) => facts.tabOpen && !facts.shutdown && facts.runs === 0 && !facts.outcome);
 
 	checks.check(
-		"while the question is open the child is idle with its pane open: no run, no exit, no outcome, no answer hold",
-		idle && samples.every((facts) => !facts.footerWaits && facts.declared !== true),
+		"while the question is open the child is idle with its pane open (no run, no exit, no outcome) and holds for the answer: its footer shows the wait and the wait is declared",
+		idle && samples.every((facts) => facts.footerWaits && facts.declared === true),
 		JSON.stringify({ last: samples.at(-1), samples: samples.length }),
 	);
 	const releasedAt = Date.now();
@@ -1423,6 +1439,7 @@ function writeScenarioAgents(ctx) {
 		agentFrontmatter(ctx, OPEN_AGENT, "Live interactive probe without auto-exit that asks its parent.", {
 			...interactive,
 			"auto-exit": "false",
+			"idle-timeout": String(OPEN_IDLE_BUDGET_S),
 		}),
 		body,
 	);
