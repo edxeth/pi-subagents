@@ -319,11 +319,11 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 			const sessionFile = makeSession();
 			let restarts = 0;
 			let surfaceClosed = false;
-			let releasePoll: (() => void) | undefined;
 
 			const running = makeRunning(sessionFile, {
 				mode: "interactive",
 				surface: "pi-subagents-nonexistent-surface",
+				startTime: Date.now() - 1500,
 				timeoutBudget: { timeoutSeconds: 2 },
 				timeoutWarnThreshold: 50,
 			});
@@ -334,21 +334,15 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 					{
 						cleanupNoSessionSessionFile() {},
 						async closeRunningSurface() {
-							if (sidecar) writeSubagentExitSidecar(sessionFile, NEEDS_INPUT);
 							surfaceClosed = true;
-							releasePoll?.();
 						},
 						async restartForTimeoutWrapUp() {
 							restarts += 1;
 						},
 						async waitForExit(_surface: string, _signal: AbortSignal, options: { onTick?: (elapsed: number) => void }) {
-							if (!surfaceClosed) {
-								const closed = new Promise<void>((resolve) => {
-									releasePoll = resolve;
-								});
-
+							if (sidecar) {
+								writeSubagentExitSidecar(sessionFile, NEEDS_INPUT);
 								options.onTick?.(0);
-								await closed;
 							}
 
 							return read();
@@ -360,7 +354,8 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 				`pane child with a question at the soft threshold (${label})`,
 			);
 
-			assert.equal(surfaceClosed, true, "the soft threshold still closes the pane");
+			assert.equal(surfaceClosed, true, "the watch closes the pane of the child that asked");
+			assert.equal(running.timeoutWrapUp, undefined, "the soft threshold opens no wrap-up window");
 			assert.equal(restarts, 0, "no report-only wrap-up run starts");
 			assert.equal(result.ping?.message, NEEDS_INPUT.message);
 			assert.equal(result.timedOut, undefined);

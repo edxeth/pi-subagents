@@ -88,7 +88,7 @@ async function closeSurfaceRecordingFailure(running: RunningSubagent, runtime: I
 }
 
 function buildInteractiveRestartTimeoutResult(running: RunningSubagent, expiry: ExpiredTimeoutBudget) {
-	const timeoutFields = recordTimeoutOutcome(running);
+	const timeoutFields = recordTimeoutOutcome(running, false);
 	const result = buildInteractiveTimeoutExitResult(running, timeoutFields);
 
 	if (!timeoutFields.timedOut) {
@@ -103,12 +103,20 @@ export function pickFinalUsageSource(pollResult: PollResult, exitSignal: PollRes
 	return pollResult.contextTokens === undefined ? (exitSignal ?? pollResult) : pollResult;
 }
 
-function recordTimeoutOutcome(running: RunningSubagent, pollResult?: PollResult) {
+function childPingedBeforeTimeLimit(
+	timeLimitClosedPane: boolean,
+	pollResult: PollResult,
+	exitSignal: PollResult | null | undefined,
+) {
+	return !timeLimitClosedPane && (pollResult.reason === "ping" || exitSignal?.reason === "ping");
+}
+
+function recordTimeoutOutcome(running: RunningSubagent, childPinged: boolean) {
 	const expiry = running.timeoutExpiry;
 
 	if (!expiry) return {} satisfies TimeoutOutcomeFields;
 
-	if (pollResult?.reason === "ping") return {} satisfies TimeoutOutcomeFields;
+	if (childPinged) return {} satisfies TimeoutOutcomeFields;
 
 	if (!running.noSession) writeTimeoutVerdict(running, expiry.kind);
 
@@ -265,13 +273,14 @@ async function buildInteractiveGenerationResult(
 	runtime: InteractiveWatchRuntime,
 	pollResult: PollResult,
 	exitSignal: PollResult | null | undefined,
+	childPinged: boolean,
 ) {
 	const { name, task, startTime, sessionFile } = running;
 	const elapsed = Math.floor((Date.now() - startTime) / 1000);
 	const { summary, summarySource } = getSummary(running, pollResult);
 	const errorMessage = pollResult.reason === "error" ? pollResult.errorMessage : undefined;
 	const finalContextUsage = resolveFinalContextUsage(running, pickFinalUsageSource(pollResult, exitSignal));
-	const timeoutFields = recordTimeoutOutcome(running, pollResult);
+	const timeoutFields = recordTimeoutOutcome(running, childPinged);
 	cleanupDoneSentinel(running);
 
 	await closeSurfaceRecordingFailure(running, runtime);
@@ -289,7 +298,7 @@ async function buildInteractiveGenerationResult(
 			outputTokens: preferPollValue(pollResult.outputTokens, exitSignal?.outputTokens),
 			...finalContextUsage,
 			...timeoutFields,
-			ping: preferPollValue(pollResult.ping, exitSignal?.ping),
+			ping: timeoutFields.timedOut ? undefined : preferPollValue(pollResult.ping, exitSignal?.ping),
 			errorMessage,
 		}),
 	} satisfies InteractiveGenerationOutcome;
@@ -331,7 +340,7 @@ async function handleInteractiveWatchError(
 
 	if (wrapUpRestartPending(running, signal)) return { kind: "restart" } satisfies InteractiveGenerationOutcome;
 
-	const timeoutFields = recordTimeoutOutcome(running);
+	const timeoutFields = recordTimeoutOutcome(running, false);
 
 	if (timeoutFields.timedOut)
 		return {
@@ -386,10 +395,9 @@ async function finishForWrapUpRestartIfDue(
 	running: RunningSubagent,
 	runtime: InteractiveWatchRuntime,
 	signal: AbortSignal,
-	pollResult: PollResult,
-	exitSignal: PollResult | null | undefined,
+	childPinged: boolean,
 ) {
-	if (!(wrapUpRestartPending(running, signal) && pollResult.reason !== "ping" && exitSignal?.reason !== "ping")) {
+	if (!wrapUpRestartPending(running, signal) || childPinged) {
 		return false;
 	}
 
@@ -412,10 +420,18 @@ async function watchInteractiveGeneration(
 	const closeSurface: CloseInteractiveSurface = (abortOnFailure) =>
 		void closeTimedOutSurface(running, runtime, abortOnFailure);
 
+	let timeLimitClosedPane = false;
+
 	const clock = createInteractiveDeadlineClock(
 		running,
-		() => closeSurface(true),
-		(wrapUp) => openInteractiveWrapUpWindow(running, closeSurface, wrapUp),
+		() => {
+			timeLimitClosedPane = true;
+			closeSurface(true);
+		},
+		(wrapUp) => {
+			timeLimitClosedPane = true;
+			openInteractiveWrapUpWindow(running, closeSurface, wrapUp);
+		},
 	);
 
 	let detached = false;
@@ -435,11 +451,13 @@ async function watchInteractiveGeneration(
 		const exitSignal =
 			pollResult.outputTokens === undefined ? consumeSubagentExitSignal(running.sessionFile) : undefined;
 
-		if (await finishForWrapUpRestartIfDue(running, runtime, signal, pollResult, exitSignal)) {
+		const childPinged = childPingedBeforeTimeLimit(timeLimitClosedPane, pollResult, exitSignal);
+
+		if (await finishForWrapUpRestartIfDue(running, runtime, signal, childPinged)) {
 			return { kind: "restart" } satisfies InteractiveGenerationOutcome;
 		}
 
-		return await buildInteractiveGenerationResult(running, runtime, pollResult, exitSignal);
+		return await buildInteractiveGenerationResult(running, runtime, pollResult, exitSignal, childPinged);
 	} catch (err: unknown) {
 		if (err instanceof InteractiveWatchDetachedError) {
 			detached = true;
