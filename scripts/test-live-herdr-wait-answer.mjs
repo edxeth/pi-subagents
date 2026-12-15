@@ -1305,6 +1305,8 @@ async function scenarioNoAutoExitNote(_ctx, run, checks, scenario) {
 			intervalMs: POLL_MS,
 		}));
 
+	const afterAnswer = waitFacts(run, scenario, releasedAt);
+
 	checks.check(
 		"the parent's reply names the question in reply_to and passes no kind (a note)",
 		reply.args.reply_to === start.questionId && reply.args.kind === undefined,
@@ -1343,6 +1345,11 @@ async function scenarioNoAutoExitNote(_ctx, run, checks, scenario) {
 			" s after its answer (auto-exit off): its Pi process runs, its pane is open, no result reaches the parent, no subagent_done",
 		openBeforeClose && !toolCallNames(child.events).includes("subagent_done"),
 		"pids " + pids.join(","),
+	);
+	checks.check(
+		"the answer ended the hold: with its pane still open, the child's footer no longer shows the wait",
+		afterAnswer.tabOpen && !afterAnswer.footerWaits,
+		afterAnswer.footer,
 	);
 
 	const pane = childPane(run);
@@ -1389,6 +1396,7 @@ async function scenarioNoAutoExitNote(_ctx, run, checks, scenario) {
 			replyText,
 			childRunAt: childRun?.at ?? null,
 			closedAt,
+			footerAfterAnswer: afterAnswer.footer,
 			report,
 			...timelines(run, { parent, child }),
 		},
