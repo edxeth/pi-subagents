@@ -1,15 +1,13 @@
 import { awaitInterruptAck } from "../interrupt-ack.ts";
 import { isInterruptingState } from "../receipt-state.ts";
 import { sendLetter } from "../message-sender.ts";
-import { assert, describe, it, waitUntil } from "../../../test/support/index.ts";
+import { assert, describe, it } from "../../../test/support/index.ts";
 import { CONTINUED_REPLY, type InterruptChild, startInterruptChild } from "../../../test/support/interrupt-child.ts";
-
-const START_LIMIT_MS = 30_000;
 
 const BODY = "Stop waiting for the build; check the lint output instead.";
 
 async function interrupt(child: InterruptChild) {
-	await waitUntil(() => child.stalled(), "the stalled call", START_LIMIT_MS);
+	await child.untilStalled();
 
 	return sendLetter(
 		{ label: "scout", inbox: child.inbox },

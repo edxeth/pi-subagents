@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { inboxPathForSession } from "../../src/session/inbox.ts";
 import { isJsonObject, parseJson, readJsonBoolean } from "../../src/session/session-json.ts";
 import { createTestDir } from "./fixture-kit.ts";
@@ -93,6 +94,20 @@ export default function (pi) {
 `;
 }
 
+const STALL_POLL_MS = 20;
+
+async function untilStalled(stalledFile: string, exited: Promise<unknown>, stderr: () => string) {
+	let gone = false;
+	void exited.then(() => (gone = true));
+
+	while (!existsSync(stalledFile)) {
+		if (gone && !existsSync(stalledFile))
+			throw new Error(`The interrupt child exited before its stall call started: ${stderr()}`);
+		// oxlint-disable-next-line no-await-in-loop -- polling: each check follows the previous delay
+		await delay(STALL_POLL_MS);
+	}
+}
+
 function settleRecord(line: string) {
 	const value = parseJson(line);
 
@@ -112,7 +127,7 @@ export interface InterruptChild {
 	inbox: string;
 	parentInbox: string;
 	exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
-	stalled(): boolean;
+	untilStalled(): Promise<void>;
 	release(): void;
 	requests(): string[];
 	settles(): Array<{ aborted: boolean | undefined; marker: boolean | undefined }>;
@@ -195,7 +210,7 @@ export function startInterruptChild(options: InterruptChildOptions) {
 		inbox: inboxPathForSession(sessionFile),
 		parentInbox,
 		exited,
-		stalled: () => existsSync(files.stalled),
+		untilStalled: () => untilStalled(files.stalled, exited, () => stderr),
 		release: () => writeFileSync(files.release, ""),
 		requests: () => lines(files.requests),
 		settles: () => lines(files.settles).map(settleRecord),
