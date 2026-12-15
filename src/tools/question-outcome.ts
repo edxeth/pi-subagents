@@ -25,7 +25,7 @@ export interface QuestionOutcomeDeps {
 }
 
 export interface QuestionOutcome {
-	askAndEnd(question: string, reason: string, ctx: { shutdown: () => void }): string;
+	askAndEnd(question: { id: string; body: string }, reason: string, ctx: { shutdown: () => void }): string;
 	recordOpenQuestionAtEnd(): boolean;
 	endAtReplyDeadline(ctx: { shutdown: () => void }): string;
 	endWithoutParent(ctx: { shutdown: () => void }): string;
@@ -144,7 +144,7 @@ export function installQuestionOutcome(pi: ExtensionAPI, deps: QuestionOutcomeDe
 		if (!open) return "Your question is no longer open. Go on with your task.";
 
 		if (exitSuppressed) {
-			return `${cause} The operator holds this session, so it stays open and your question stays open: a later answer still reaches you, and when the session ends with the question open, the question is its outcome, "needs input". Stop here.`;
+			return `${cause} The operator holds this session, so it stays open and your question stays open: a later answer still reaches you, and when the session ends with the question open, the question is its outcome, "needs input", unless a time limit ends it. Stop here.`;
 		}
 
 		const written = writeOpenQuestion(open);
@@ -180,9 +180,11 @@ export function installQuestionOutcome(pi: ExtensionAPI, deps: QuestionOutcomeDe
 		});
 	}
 
-	// WARNING: runs before subagent-done's own session_shutdown handler, whose plain "done" then finds this record and leaves it.
+	// WARNING: runs before subagent-done's own session_shutdown handler, whose plain "done" then finds this record and leaves it. A declined question is written also when a /reload reset exitSuppressed: its mark survives the reload, the flag does not.
 	pi.on("session_shutdown", (event) => {
-		if (event.reason !== "reload" && exitSuppressed && !shutDown) recordOpenQuestionAtEnd();
+		const held = exitSuppressed || openQuestion()?.waitEnded === "declined";
+
+		if (event.reason !== "reload" && held && !shutDown) recordOpenQuestionAtEnd();
 
 		shutDown = true;
 
@@ -195,14 +197,12 @@ export function installQuestionOutcome(pi: ExtensionAPI, deps: QuestionOutcomeDe
 
 			if (exitSuppressed) {
 				// WARNING: while the operator holds the pane, "needs input" is written only when the session ends: the parent's watcher settles on any exit record and closes the pane (interactive-exit-wait.ts). Both callers leave this question open.
-				const open = openQuestion();
+				if (openQuestion()?.id === question.id) endAnswerWait(question.id, "declined");
 
-				if (open) endAnswerWait(open.id, "declined");
-
-				return `Your parent cannot answer while you run (${reason}). The operator holds this session, so it stays open; when the session ends, your question is the outcome of this run, "needs input", and your parent reads it then. Stop here.`;
+				return `Your parent cannot answer while you run (${reason}). The operator holds this session, so it stays open; when the session ends, your question is the outcome of this run, "needs input", unless a time limit ends it, and your parent reads it then. Stop here.`;
 			}
 
-			const written = writeNeedsInput(question);
+			const written = writeNeedsInput(question.body);
 			outcomeDurable = true;
 
 			deps.requestShutdown(ctx);

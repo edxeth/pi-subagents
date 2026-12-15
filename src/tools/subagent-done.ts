@@ -474,6 +474,9 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 		pi.registerCommand?.("auto-exit", {
 			description: "Re-enable auto-exit after operator interaction",
 			handler: async (_args, ctx) => {
+				// WARNING: before the guard: the Escape stop survives a /reload, the closure flag below does not.
+				resumeInboxDelivery();
+
 				if (!autoExitDisabledByOperator) {
 					ctx.ui.notify("Auto-exit is already enabled.", "info");
 
@@ -481,7 +484,6 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 				}
 
 				autoExitDisabledByOperator = false;
-				resumeInboxDelivery();
 				autoExitReArmed = true;
 				questions.rearmForcedExit();
 				ctx.ui.setStatus(AUTO_EXIT_STATUS_KEY, undefined);
@@ -547,7 +549,7 @@ function installAttendedAnswerHold(pi: ExtensionAPI, deadlineMs: number, declara
 			pi.sendMessage(
 				{
 					customType: ANSWER_WAIT_ENDED_TYPE,
-					content: `${cause} Your question ${open.id} stays open: an answer that still arrives starts your next turn. This session stays open; when it ends with the question open, the question is its outcome, "needs input".`,
+					content: `${cause} Your question ${open.id} stays open: an answer that still arrives starts your next turn. This session stays open; when it ends with the question open, the question is its outcome, "needs input", unless a time limit ends it.`,
 					display: true,
 				},
 				{ triggerTurn: false },

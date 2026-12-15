@@ -495,7 +495,9 @@ async function checkAnswered(run, checks, scenario, start, releasedAt) {
 			if (!facts.tabOpen)
 				return { paneOpen: false, footer: "(the pane closed before a footer without the wait was read)" };
 
-			if (childEventsAfter(run, agent, "agent_start", releasedAt).length === 0 || facts.footerWaits) return undefined;
+			const started = childEventsAfter(run, agent, "agent_start", releasedAt).length > 0;
+
+			if (!started || facts.footer === "" || facts.footerWaits) return undefined;
 
 			return { paneOpen: true, footer: facts.footer };
 		},
@@ -1348,8 +1350,8 @@ async function scenarioNoAutoExitNote(_ctx, run, checks, scenario) {
 	);
 	checks.check(
 		"the answer ended the hold: with its pane still open, the child's footer no longer shows the wait",
-		afterAnswer.tabOpen && !afterAnswer.footerWaits,
-		afterAnswer.footer,
+		afterAnswer.tabOpen && afterAnswer.footer !== "" && !afterAnswer.footerWaits,
+		afterAnswer.footer || "(no footer read: the screen had no footer rule)",
 	);
 
 	const pane = childPane(run);

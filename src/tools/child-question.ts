@@ -120,7 +120,7 @@ export function createAskParent(
 			);
 		}
 
-		const text = outcome.askAndEnd(question.body, path.reason, ctx);
+		const text = outcome.askAndEnd({ id, body: question.body }, path.reason, ctx);
 
 		return {
 			...textResult(text, { verdict: "needs-input", messageId: path.messageId, to, kind: "question" }),
@@ -131,7 +131,7 @@ export function createAskParent(
 
 export type LateReceiptCheck = (ctx: ExtensionContext) => Promise<void>;
 
-export function createLateReceiptCheck(outcome: QuestionOutcome) {
+export function createLateReceiptCheck(outcome: QuestionOutcome, show: (text: string) => void) {
 	return (async (ctx) => {
 		const open = openQuestion();
 
@@ -147,6 +147,6 @@ export function createLateReceiptCheck(outcome: QuestionOutcome) {
 				open.id,
 				`Not sent: the call was stopped, and your parent declined the question (${path.reason}).`,
 			);
-		} else outcome.askAndEnd(open.body, path.reason, ctx);
+		} else show(outcome.askAndEnd(open, path.reason, ctx));
 	}) satisfies LateReceiptCheck;
 }

@@ -31,6 +31,8 @@ import { installLateReceiptWatch } from "./late-receipt-watch.ts";
 
 const MS_PER_SECOND = 1000;
 
+const LATE_DECLINE_TYPE = "pi-subagent-question-declined";
+
 function waitHint(env: NodeJS.ProcessEnv, waitTool: boolean, deadlineMs: number) {
 	const deadline = `at the reply deadline (${Math.round(deadlineMs / MS_PER_SECOND)} s after you asked)`;
 
@@ -113,7 +115,13 @@ export function installChildMessaging(
 		});
 	}
 
-	const lateReceipts = installLateReceiptWatch(pi, createLateReceiptCheck(outcome));
+	const lateReceipts = installLateReceiptWatch(
+		pi,
+		createLateReceiptCheck(outcome, (text) =>
+			pi.sendMessage({ customType: LATE_DECLINE_TYPE, content: text, display: true }, { triggerTurn: false }),
+		),
+	);
+
 	const parent = parentInbox ? { inbox: parentInbox, agent: launchedParentAgent(env) } : undefined;
 
 	const sources = () =>

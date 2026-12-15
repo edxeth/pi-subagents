@@ -133,7 +133,7 @@ function outcomeWithJobs(t: TestContext, stopForExit: () => Promise<void>) {
 
 	const outcome = installQuestionOutcome(new ExtensionRecorder().api, deps, { autoExit: true, isInteractive: true });
 
-	outcome.askAndEnd(QUESTION, "the parent waits for this child", { shutdown: () => {} });
+	outcome.askAndEnd({ id: "m-0a0b0c0d", body: QUESTION }, "the parent waits for this child", { shutdown: () => {} });
 
 	return { outcome, reopen, exit };
 }

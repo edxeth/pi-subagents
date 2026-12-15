@@ -62,7 +62,7 @@ void describe("the forced exit after ask-and-end writes the child's state file f
 		};
 
 		t.mock.timers.tick(300);
-		outcome.askAndEnd(QUESTION, "the parent waits for this child", { shutdown: () => {} });
+		outcome.askAndEnd({ id: "m-0a0b0c0d", body: QUESTION }, "the parent waits for this child", { shutdown: () => {} });
 		t.mock.timers.tick(PAST_FORCED_EXIT_MS - 150);
 		jobEvent();
 		job.state = "exited";
