@@ -33,7 +33,14 @@ function* states() {
 			for (const oneShot of [false, true]) {
 				for (const openQuestionId of [undefined, QUESTION]) {
 					for (const awaitingAnswer of openQuestionId ? [false, true] : [false]) {
-						yield { phase, activity, stopped, oneShot, openQuestionId, awaitingAnswer } satisfies ReceiverWakeState;
+						yield {
+							phase,
+							activity,
+							stopped,
+							oneShot,
+							openQuestionId,
+							awaitingAnswer,
+						} satisfies ReceiverWakeState;
 					}
 				}
 			}
@@ -49,6 +56,10 @@ function* rows() {
 			}
 		}
 	}
+}
+
+function row(deliveredAs: MessageKind, answers: boolean, wakes: boolean, endsWait: boolean, priority: boolean) {
+	return { deliveredAs, answers, wakes, endsWait, priority };
 }
 
 void describe("the receiver's one wake decision (ADR 0006, Delivery by receiver state)", () => {
@@ -91,38 +102,151 @@ void describe("the receiver's one wake decision (ADR 0006, Delivery by receiver 
 		assert.equal(decideDelivery({ kind: "note", replyTo: QUESTION }, "sibling", open).deliveredAs, "note");
 	});
 
-	void it("follows the delivery table for every kind, relation, reply and receiver state", () => {
-		for (const { state, letter, relation } of rows()) {
-			const decision = decideDelivery(letter, relation, state);
+	void it("follows the documented delivery table row by row, each expected row written from README (Messages, Limits) and ADR 0006 (Delivery by receiver state) (review F19)", () => {
+		const open = { ...IDLE, openQuestionId: QUESTION };
+		const running = { ...IDLE, activity: "running" } satisfies ReceiverWakeState;
+		const waiting = { ...running, openQuestionId: QUESTION, awaitingAnswer: true };
+		const other = "m-ffffffff";
 
-			const answers =
-				relation === "parent" && state.openQuestionId !== undefined && letter.replyTo === state.openQuestionId;
+		const table: Array<
+			[
+				string,
+				ReceiverWakeState,
+				MessageKind,
+				EnvelopeRelation,
+				string | undefined,
+				{
+					deliveredAs: MessageKind;
+					answers: boolean;
+					wakes: boolean;
+					endsWait: boolean;
+					priority: boolean;
+				},
+			]
+		> = [
+			["idle, parent's note", IDLE, "note", "parent", undefined, row("note", false, false, false, false)],
+			["idle, sibling's note", IDLE, "note", "sibling", undefined, row("note", false, false, false, false)],
+			["idle, descendant's note", IDLE, "note", "descendant", undefined, row("note", false, false, false, false)],
+			["idle, child's note", IDLE, "note", "child", undefined, row("note", false, true, false, true)],
+			["idle, sibling's request", IDLE, "request", "sibling", undefined, row("request", false, true, false, true)],
+			["idle, parent's question", IDLE, "question", "parent", undefined, row("question", false, true, false, true)],
+			["idle, child's question", IDLE, "question", "child", undefined, row("question", false, true, false, true)],
+			["idle, parent's interrupt", IDLE, "interrupt", "parent", undefined, row("interrupt", false, true, false, true)],
+			["idle, parent's answer as a note", open, "note", "parent", QUESTION, row("request", true, true, true, true)],
+			[
+				"idle and waiting, parent's answer as a note",
+				{ ...open, awaitingAnswer: true },
+				"note",
+				"parent",
+				QUESTION,
+				row("request", true, true, true, true),
+			],
+			[
+				"idle, parent's answer as a request",
+				open,
+				"request",
+				"parent",
+				QUESTION,
+				row("request", true, true, true, true),
+			],
+			[
+				"idle, parent's interrupt answer",
+				open,
+				"interrupt",
+				"parent",
+				QUESTION,
+				row("interrupt", true, true, true, true),
+			],
+			[
+				"idle, sibling's note naming the question",
+				open,
+				"note",
+				"sibling",
+				QUESTION,
+				row("note", false, false, false, false),
+			],
+			["idle, parent's note to another letter", open, "note", "parent", other, row("note", false, false, false, false)],
+			[
+				"stopped, request",
+				{ ...IDLE, stopped: true },
+				"request",
+				"parent",
+				undefined,
+				row("request", false, false, false, false),
+			],
+			[
+				"stopped, child's note",
+				{ ...IDLE, stopped: true },
+				"note",
+				"child",
+				undefined,
+				row("note", false, false, false, false),
+			],
+			[
+				"stopped, parent's answer",
+				{ ...open, stopped: true },
+				"note",
+				"parent",
+				QUESTION,
+				row("request", true, false, true, true),
+			],
+			["running, request", running, "request", "parent", undefined, row("request", false, false, false, false)],
+			[
+				"running, child's question",
+				running,
+				"question",
+				"child",
+				undefined,
+				row("question", false, false, false, true),
+			],
+			["running, background", running, "background", "parent", undefined, row("background", false, false, false, true)],
+			[
+				"waiting, sibling's request",
+				waiting,
+				"request",
+				"sibling",
+				undefined,
+				row("request", false, false, true, true),
+			],
+			["waiting, child's question", waiting, "question", "child", undefined, row("question", false, false, true, true)],
+			["waiting, child's note", waiting, "note", "child", undefined, row("note", false, false, false, false)],
+			["waiting, parent's answer", waiting, "note", "parent", QUESTION, row("request", true, false, true, true)],
+			[
+				"run ending, request",
+				{ ...IDLE, activity: "held" },
+				"request",
+				"parent",
+				undefined,
+				row("request", false, false, false, false),
+			],
+			[
+				"start drain, request",
+				{ ...IDLE, phase: "start" },
+				"request",
+				"parent",
+				undefined,
+				row("request", false, false, false, false),
+			],
+			[
+				"cutoff, request",
+				{ ...IDLE, phase: "cutoff", activity: "cutoff" },
+				"request",
+				"parent",
+				undefined,
+				row("request", false, false, false, false),
+			],
+			[
+				"print mode, request",
+				{ ...IDLE, oneShot: true },
+				"request",
+				"parent",
+				undefined,
+				row("request", false, false, false, false),
+			],
+		];
 
-			const deliveredAs = answers && letter.kind === "note" ? "request" : letter.kind;
-
-			const wakes =
-				state.phase === "live" &&
-				state.activity === "idle" &&
-				!state.stopped &&
-				!state.oneShot &&
-				(deliveredAs !== "note" || relation === "child");
-
-			const endsWait = answers || (state.awaitingAnswer && letter.kind !== "note");
-			const what = JSON.stringify({ state, letter, relation });
-
-			assert.equal(decision.answers, answers, what);
-			assert.equal(decision.deliveredAs, deliveredAs, what);
-			assert.equal(decision.wakes, wakes, what);
-			assert.equal(decision.endsWait, endsWait, what);
-			assert.equal(
-				decision.priority,
-				endsWait ||
-					wakes ||
-					letter.kind === "interrupt" ||
-					letter.kind === "background" ||
-					(letter.kind === "question" && relation === "child"),
-				what,
-			);
+		for (const [what, state, kind, relation, replyTo, expected] of table) {
+			assert.deepEqual(decideDelivery({ kind, replyTo }, relation, state), expected, what);
 		}
 	});
 
