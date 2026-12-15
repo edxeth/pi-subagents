@@ -377,7 +377,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		begin(false);
 	}
 
-	// WARNING: after a /reload no prompt follows, so a letter the start drain would show quietly never starts a turn: an interactive receiver takes nothing there and leaves every letter to one live pass.
+	// WARNING: after a /reload no prompt follows, so a letter the start drain would show quietly never starts a turn: an interactive receiver takes nothing there and leaves every letter to one live pass. That pass runs on the next loop turn (setImmediate), not after the session start: a later extension's async session_start handler can still run when it starts a turn (accepted, review F18).
 	function begin(afterReload: boolean) {
 		const here = place;
 		const current = ctx;
