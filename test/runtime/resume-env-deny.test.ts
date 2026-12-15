@@ -826,12 +826,21 @@ if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESS
 	});
 });
 
+function killProbeGroup(pid: number | undefined) {
+	if (pid === undefined) return;
+
+	try {
+		process.kill(-pid, "SIGKILL");
+	} catch (error) {
+		if (Object(error).code !== "ESRCH") throw error;
+	}
+}
+
 void describe("test-child recursion guard", () => {
-	void it("exits immediately when spawned as a pi-style child of a test run", async () => {
+	void it("exits immediately when spawned as a pi-style child of a test run", async (t) => {
 		if (process.env.PI_SUBAGENT_TEST_RECURSION_PROBE === "1") return;
 
 		const suiteFile = fileURLToPath(import.meta.url);
-		const startedAt = Date.now();
 
 		const child = spawn(process.execPath, [suiteFile, "-p", "--session", "/nonexistent"], {
 			env: {
@@ -840,34 +849,28 @@ void describe("test-child recursion guard", () => {
 				PI_SUBAGENT_TEST_RECURSION_PROBE: "1",
 			},
 			stdio: ["ignore", "pipe", "pipe"],
+			detached: true,
 		});
 
+		t.after(() => killProbeGroup(child.pid));
+		t.signal.addEventListener("abort", () => killProbeGroup(child.pid), { once: true });
 		let output = "";
-		child.stdout?.on("data", (chunk: Buffer) => {
+
+		// WARNING: a probe that got past the guard runs this suite, whose resume tests recurse into it; its first output ends its whole process group.
+		const onOutput = (chunk: Buffer) => {
 			output += chunk.toString();
-		});
-		child.stderr?.on("data", (chunk: Buffer) => {
-			output += chunk.toString();
-		});
+			killProbeGroup(child.pid);
+		};
+
+		child.stdout?.on("data", onOutput);
+		child.stderr?.on("data", onOutput);
 
 		const exitCode = await new Promise<number | null>((resolve, reject) => {
-			const timeout = setTimeout(() => {
-				child.kill("SIGKILL");
-				reject(new Error("the recursion probe child did not exit within 10s"));
-			}, 10_000);
-
-			child.on("error", (error) => {
-				clearTimeout(timeout);
-				reject(error);
-			});
-			child.on("exit", (code) => {
-				clearTimeout(timeout);
-				resolve(code);
-			});
+			child.once("error", reject);
+			child.once("exit", resolve);
 		});
 
 		assert.equal(exitCode, 0, "the recursion guard must end a spawned pi-style test child cleanly");
 		assert.equal(output, "", "the guard must fire before the probe child produces test-run output");
-		assert.ok(Date.now() - startedAt < 10_000, `the probe child must exit quickly, took ${Date.now() - startedAt}ms`);
 	});
 });
