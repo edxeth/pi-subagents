@@ -8,8 +8,6 @@ import { assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } f
 
 const RUNTIME = pathToFileURL(resolve(import.meta.dirname, "..")).href;
 
-const RUN_LIMIT_MS = 15_000;
-
 const FAKE_HERDR_CORE = `#!/bin/sh
 case "$1" in
 run) printf '{"address":"t7"}\\n';;
@@ -53,7 +51,7 @@ running.childProcess?.stopWatching();
 `,
 };
 
-function runUnheldParent(fixture: keyof typeof FIXTURES, argument = "") {
+function runUnheldParent(testSignal: AbortSignal, fixture: keyof typeof FIXTURES, argument = "") {
 	const dir = createTestDir();
 	const bin = join(dir, "bin");
 	const script = join(dir, `${fixture}.mjs`);
@@ -66,7 +64,7 @@ function runUnheldParent(fixture: keyof typeof FIXTURES, argument = "") {
 	const child = spawn(process.execPath, [script, argument], {
 		env: { HOME: dir, TMPDIR: dir, HC_TERMINAL_ID: "t1", PATH: `${bin}:${process.env.PATH ?? ""}` },
 		stdio: ["ignore", "pipe", "pipe"],
-		timeout: RUN_LIMIT_MS,
+		signal: testSignal,
 		killSignal: "SIGKILL",
 	});
 
@@ -74,28 +72,29 @@ function runUnheldParent(fixture: keyof typeof FIXTURES, argument = "") {
 	child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
 	child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
 
-	return new Promise<{ output: string; code: number | null; elapsedMs: number }>((done) => {
+	return new Promise<{ output: string; code: number | null; elapsedMs: number }>((done, fail) => {
+		child.once("error", fail);
 		child.once("close", (code) => done({ output, code, elapsedMs: Date.now() - started }));
 	});
 }
 
 void describe("a parent process that nothing else keeps alive, while a hosted child starts", () => {
-	void it("stays alive until a resumed hosted child confirms its start", async () => {
-		const run = await runUnheldParent("resume");
+	void it("stays alive until a resumed hosted child confirms its start", async (t) => {
+		const run = await runUnheldParent(t.signal, "resume");
 
 		assert.match(run.output, /CONFIRMED t7/, run.output);
 		assert.equal(run.code, 0);
 	});
 
-	void it("stays alive until the report-only restart of a hosted child has started", async () => {
-		const run = await runUnheldParent("restart");
+	void it("stays alive until the report-only restart of a hosted child has started", async (t) => {
+		const run = await runUnheldParent(t.signal, "restart");
 
 		assert.match(run.output, /RESULT started/, run.output);
 		assert.equal(run.code, 0);
 	});
 
-	void it("stops a starting hosted restart as soon as the parent cancels, not at the start timeout", async () => {
-		const run = await runUnheldParent("restart", "abort");
+	void it("stops a starting hosted restart as soon as the parent cancels, not at the start timeout", async (t) => {
+		const run = await runUnheldParent(t.signal, "restart", "abort");
 		const stoppedAfterMs = Number(/STOPPED_AFTER_MS (\d+)/.exec(run.output)?.[1] ?? Number.NaN);
 
 		assert.match(run.output, /RESULT cancelled/, run.output);
