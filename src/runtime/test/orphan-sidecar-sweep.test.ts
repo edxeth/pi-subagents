@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { scheduleOrphanSidecarSweep, sweepsOrphanSidecars } from "../orphan-sidecar-sweep.ts";
-import { assert, createTestDir, describe, it, waitUntil } from "../../../test/support/index.ts";
+import { assert, createTestDir, describe, it } from "../../../test/support/index.ts";
 import { extensionContext } from "../../../test/support/extension-context.ts";
 
 const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
@@ -37,11 +37,14 @@ void describe("orphan side file sweep at session start", () => {
 		const topLevelOrphan = oldOrphan(other);
 		const notices: string[] = [];
 
-		scheduleOrphanSidecarSweep(extensionContext({ sessionManager: sessionIn(own) }), (message) =>
+		const sweep = scheduleOrphanSidecarSweep(extensionContext({ sessionManager: sessionIn(own) }), (message) =>
 			notices.push(message),
 		);
+
 		assert.equal(existsSync(topLevelOrphan), true, "nothing runs on the startup path");
-		await waitUntil(() => !existsSync(topLevelOrphan), "the top-level sweep", 5000);
+		assert.ok(sweep, "a long-lived top-level session schedules the sweep");
+		await sweep;
+		assert.equal(existsSync(topLevelOrphan), false, "the sweep removed the orphan side file");
 		assert.deepEqual(notices, []);
 	});
 

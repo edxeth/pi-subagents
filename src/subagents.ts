@@ -313,7 +313,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 			if (ctx.hasUI) showSessionStartNotice(ctx, message, level, "background-job-sweep");
 			else warn(`[pi-subagents] ${message}`);
 		});
-		scheduleOrphanSidecarSweep(ctx, (message, level) => {
+		void scheduleOrphanSidecarSweep(ctx, (message, level) => {
 			if (ctx.hasUI) showSessionStartNotice(ctx, message, level, "orphan-sidecar-sweep");
 			else warn(`[pi-subagents] ${message}`);
 		});

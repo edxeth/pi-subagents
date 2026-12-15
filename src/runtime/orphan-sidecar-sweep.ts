@@ -23,10 +23,12 @@ export function sweepsOrphanSidecars(mode: ExtensionContext["mode"], env: NodeJS
 }
 
 export function scheduleOrphanSidecarSweep(ctx: ExtensionContext, notify: SweepNotify) {
-	if (!sweepsOrphanSidecars(ctx.mode)) return;
+	if (!sweepsOrphanSidecars(ctx.mode)) return undefined;
 	const sessionFile = ctx.sessionManager.getSessionFile() ?? undefined;
 
-	setTimeout(() => {
-		void runOrphanSidecarSweep(sessionFile, notify);
-	}, 0);
+	return new Promise<void>((resolve) => {
+		setTimeout(() => {
+			void runOrphanSidecarSweep(sessionFile, notify).then(resolve);
+		}, 0);
+	});
 }
