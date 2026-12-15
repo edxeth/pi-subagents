@@ -1314,8 +1314,8 @@ async function scenarioNoAutoExitNote(_ctx, run, checks, scenario) {
 	);
 	checks.check("the child's model saw the reply", seen);
 	checks.check(
-		"the reply's receipt says the note starts the idle child's turn",
-		replyText.includes("idle; this note starts a turn"),
+		"the reply's receipt names the wait it ends in the waiting child",
+		replyText.includes(`waiting for your answer to ${start.questionId}; this reply ends its wait`),
 		replyText,
 	);
 	checks.check(
