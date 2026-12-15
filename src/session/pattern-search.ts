@@ -131,6 +131,7 @@ export function mayReachBeyondContext(pattern: SearchPattern) {
 export interface SearchLimits {
 	callMs?: number;
 	signal?: AbortSignal;
+	now?: () => number;
 }
 
 export interface SearchClock {
@@ -142,10 +143,12 @@ export interface SearchClock {
 	runs: number;
 	callMs: number;
 	signal: AbortSignal | undefined;
+	now: () => number;
 }
 
 export function startSearchClock(limits: SearchLimits = {}) {
-	const now = performance.now();
+	const clockNow = limits.now ?? (() => performance.now());
+	const now = clockNow();
 
 	return {
 		started: now,
@@ -156,18 +159,19 @@ export function startSearchClock(limits: SearchLimits = {}) {
 		runs: 0,
 		callMs: limits.callMs ?? SEARCH_CALL_MS,
 		signal: limits.signal,
+		now: clockNow,
 	} satisfies SearchClock;
 }
 
 function sliceLeft(clock: SearchClock) {
-	return Math.min(SEARCH_SLICE_MS, clock.callMs - clock.workMs) - (performance.now() - clock.sliceStart);
+	return Math.min(SEARCH_SLICE_MS, clock.callMs - clock.workMs) - (clock.now() - clock.sliceStart);
 }
 
 function endSlice(clock: SearchClock) {
-	const slice = performance.now() - clock.sliceStart;
+	const slice = clock.now() - clock.sliceStart;
 	clock.workMs += slice;
 	clock.longestSliceMs = Math.max(clock.longestSliceMs, slice);
-	clock.sliceStart = performance.now();
+	clock.sliceStart = clock.now();
 }
 
 export async function searchTime(clock: SearchClock) {
@@ -177,9 +181,9 @@ export async function searchTime(clock: SearchClock) {
 	clock.yieldNow = false;
 	endSlice(clock);
 
-	if (clock.workMs >= clock.callMs || performance.now() - clock.started >= SEARCH_CALL_WALL_MS) return false;
+	if (clock.workMs >= clock.callMs || clock.now() - clock.started >= SEARCH_CALL_WALL_MS) return false;
 	await new Promise((resolve) => setImmediate(resolve));
-	clock.sliceStart = performance.now();
+	clock.sliceStart = clock.now();
 
 	return !clock.signal?.aborted;
 }
@@ -187,7 +191,7 @@ export async function searchTime(clock: SearchClock) {
 export function stopSearchClock(clock: SearchClock) {
 	endSlice(clock);
 
-	return performance.now() - clock.started;
+	return clock.now() - clock.started;
 }
 
 export interface ThrownValue {
@@ -255,8 +259,7 @@ export async function scanItems(pattern: SearchPattern, request: ScanRequest, cl
 		const startItem = job.item;
 		const startAt = Math.max(job.at, job.from[job.item]);
 
-		const fresh =
-			clock.runs === 0 || (performance.now() - clock.sliceStart < 1 && clock.callMs - clock.workMs >= PIECE_MS);
+		const fresh = clock.runs === 0 || (clock.now() - clock.sliceStart < 1 && clock.callMs - clock.workMs >= PIECE_MS);
 
 		clock.runs++;
 		const timeout = fresh ? PIECE_MS : Math.max(1, Math.floor(sliceLeft(clock)));

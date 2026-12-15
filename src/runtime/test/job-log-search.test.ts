@@ -7,6 +7,8 @@ import { writeChildJobLog } from "../../../test/support/observation-sessions.ts"
 
 let sessions = 0;
 
+const FROZEN_CLOCK = { now: () => 0 };
+
 function freshSession() {
 	sessions++;
 
@@ -42,7 +44,7 @@ async function search(
 			context: options.context ?? 0,
 		},
 		16_384,
-		{},
+		FROZEN_CLOCK,
 	);
 
 	if (result.kind === "error") throw new Error(result.message);
