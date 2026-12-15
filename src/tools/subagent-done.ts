@@ -27,7 +27,7 @@ import { ProviderErrorRecoveryController, resolveProviderRecoveryDelaysMs } from
 import { type CompactionAbortTakeover, installPiNativeRecovery } from "./pi-native-recovery.ts";
 import { installQuestionOutcome } from "./question-outcome.ts";
 import { openQuestion } from "../runtime/open-question.ts";
-import { stopInboxDelivery } from "../runtime/receiver-delivery-state.ts";
+import { resumeInboxDelivery, stopInboxDelivery } from "../runtime/receiver-delivery-state.ts";
 import { SUBAGENT_DONE_TOOL_NAME, SUBAGENT_LAUNCH_TOOL_NAMES, SUBAGENT_TOOL_EXPOSURE } from "./tool-names.ts";
 import { installWorktreeChild } from "./worktree-child-hooks.ts";
 import { installChildMessaging } from "./child-messaging.ts";
@@ -481,6 +481,7 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 				}
 
 				autoExitDisabledByOperator = false;
+				resumeInboxDelivery();
 				autoExitReArmed = true;
 				questions.rearmForcedExit();
 				ctx.ui.setStatus(AUTO_EXIT_STATUS_KEY, undefined);

@@ -448,6 +448,19 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 		assert.equal(receiptOf(pane, answerId), "idle; this note starts a turn");
 	});
 
+	void it("Escape in the hold, then /auto-exit: the stop ends, and the parent's answer wakes the re-armed child (review F15)", async (t) => {
+		const pane = await receivingPaneWithOpenQuestion(t);
+		endTurn(t, pane);
+		pane.input()?.("\x1b");
+		const command = pane.child.recorder.commands.get("auto-exit");
+		assert.ok(command);
+		await command.handler("", commandContext());
+
+		const answerId = publishLetterOf(pane, "note", pane.id);
+		assert.deepEqual((await nthShown(pane, 1)).options, { deliverAs: "steer", triggerTurn: true });
+		assert.equal(receiptOf(pane, answerId), "idle; this note starts a turn");
+	});
+
 	void it("an operator who typed into the running child before it asked does not keep its note answer quiet (review F7)", async (t) => {
 		const child = loadChild(t, { env: INTERACTIVE_AUTO_EXIT });
 		const runtime = paneRuntime(child.recorder);

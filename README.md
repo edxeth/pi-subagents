@@ -869,7 +869,7 @@ The wait also ends when the parent goes away. While a child waits, in `subagent_
 Stopping the wait:
 
 - SIGTERM to a background child during the wait (a `subagent_kill`, the parent's shutdown policy, or a time limit) ends the process at once. A stopped wait records no "needs input"; the parent's own facts decide the outcome.
-- In an interactive child, Escape or typed input during the wait is an operator takeover: the wait ends and the deadline no longer ends the run. Escape also stops the session's mail, as Escape on a run does: no message starts a turn, the answer included, until someone types in the pane, and the receipt says so. After typed input the answer starts a turn as usual. `/auto-exit` re-arms the normal-end rules: at the next normal end, the child waits again while the deadline has not passed, and ends as "needs input" when it has.
+- In an interactive child, Escape or typed input during the wait is an operator takeover: the wait ends and the deadline no longer ends the run. Escape also stops the session's mail, as Escape on a run does: no message starts a turn, the answer included, until someone types in the pane or runs `/auto-exit`, and the receipt says so. After typed input the answer starts a turn as usual. `/auto-exit` re-arms the normal-end rules: at the next normal end, the child waits again while the deadline has not passed, and ends as "needs input" when it has.
 
 Late and repeated replies:
 

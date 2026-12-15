@@ -23,6 +23,13 @@ export function stopInboxDelivery() {
 	if (slot) slot.stopped = true;
 }
 
+// WARNING: an operator handback that is no typed input (/auto-exit; Pi emits no input event for an extension command) must clear the stop too, or nothing can wake the session again.
+export function resumeInboxDelivery() {
+	const slot: DeliveryStateSlot | undefined = globalThis.piSubagentsMessageReceiverV1;
+
+	if (slot) slot.stopped = false;
+}
+
 export function trackDeliveryState(pi: ExtensionAPI, slot: DeliveryStateSlot) {
 	const run = trackUnsettledRun(pi, slot, (event) => {
 		if (event.aborted && !settledByInterrupt(event)) slot.stopped = true;
