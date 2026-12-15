@@ -488,6 +488,21 @@ async function checkAnswered(run, checks, scenario, start, releasedAt) {
 		run,
 	);
 
+	const afterAnswer = await waitUntil(
+		() => {
+			const facts = waitFacts(run, scenario, releasedAt);
+
+			if (!facts.tabOpen)
+				return { paneOpen: false, footer: "(the pane closed before a footer without the wait was read)" };
+
+			if (childEventsAfter(run, agent, "agent_start", releasedAt).length === 0 || facts.footerWaits) return undefined;
+
+			return { paneOpen: true, footer: facts.footer };
+		},
+		undefined,
+		STEP_TIMEOUT_MS,
+	);
+
 	await waitFor("the parent to record the child's result", () => outcomeRecorded(run), run);
 
 	const paneClosed = await waitUntil(() => (childRemoved(run) ? true : undefined), undefined, PANE_CLOSE_TIMEOUT_MS);
@@ -544,11 +559,10 @@ async function checkAnswered(run, checks, scenario, start, releasedAt) {
 		replies.length + " envelopes with reply_to " + start.questionId,
 	);
 	checks.check("the child's model saw the reply", seen);
-	const afterAnswer = waitFacts(run, scenario, releasedAt);
 	checks.check(
-		"the answer ended the hold: the child's footer no longer shows the wait",
-		!afterAnswer.footerWaits,
-		afterAnswer.footer,
+		"the answer ended the hold: while its pane is open, the child's footer no longer shows the wait",
+		afterAnswer?.paneOpen === true,
+		afterAnswer?.footer ?? "timed out with the footer still showing the wait",
 	);
 	checks.check(
 		"the reply started a run in the child",
