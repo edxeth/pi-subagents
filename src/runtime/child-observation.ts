@@ -23,7 +23,7 @@ import {
 	type StateHealth,
 	stateHealth,
 } from "./child-state-health.ts";
-import { formatElapsed, formatElapsedSince as age } from "./elapsed-format.ts";
+import { formatCountingElapsed, formatElapsed, formatElapsedSince as age } from "./elapsed-format.ts";
 import { displayCallFromText } from "../tools/subagent-status-display-build.ts";
 import type { DisplayRosterRow, StatusDisplay } from "../tools/subagent-status-display.ts";
 
@@ -209,7 +209,7 @@ export function interruptStatusLine(interrupt: ChildInterrupt | undefined, now: 
 		return `interrupt: stopped ${stoppedCall(interrupt)} after ${formatElapsed(ranMs / 1000)}, message delivered`;
 	}
 
-	return `interrupt: not stopped yet (${stoppedCall(interrupt)} still running ${formatElapsed((ranMs + Math.max(0, now - interrupt.at)) / 1000)})`;
+	return `interrupt: not stopped yet (${stoppedCall(interrupt)} still running ${formatCountingElapsed((ranMs + Math.max(0, now - interrupt.at)) / 1000)})`;
 }
 
 function contextLine(state: ChildStateSnapshot) {

@@ -1,5 +1,5 @@
 import type { ChildCallStreak, ChildRunState, ChildStateSnapshot } from "../session/child-state-sidecar.ts";
-import { formatElapsed } from "./elapsed-format.ts";
+import { formatCountingElapsed } from "./elapsed-format.ts";
 
 const SAME_RESULT_SIGN = 3;
 
@@ -53,7 +53,7 @@ export function stuckSigns(state: ChildStateSnapshot, now: number) {
 	const limitMs = NO_ACTIVITY_MS * thinkingScale(state.thinkingLevel);
 
 	if (IN_RUN_STATES.has(state.state) && state.runningTools.length === 0 && quietMs > limitMs) {
-		signs.push(`no activity ${formatElapsed(quietMs / 1000)}`);
+		signs.push(`no activity ${formatCountingElapsed(quietMs / 1000)}`);
 	}
 
 	const percent = state.context?.percent;

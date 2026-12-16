@@ -1,5 +1,6 @@
 import type { Letter, MessageKind } from "../session/inbox.ts";
 import { inlinePlain } from "../tools/jobs/jobs-plain-text.ts";
+import { formatElapsedSince } from "./elapsed-format.ts";
 import type { EnvelopeRelation } from "./tree-view.ts";
 
 export const AWAITED_STATE = "waiting for your result; your parent reads this after you finish";
@@ -43,22 +44,12 @@ export function wakeState(kind: MessageKind) {
 
 const WORKING_STATE = "working";
 
-const BUSY_UNIT_SECONDS = 60;
-
-function formatAge(ms: number) {
-	const seconds = Math.max(0, Math.round(ms / 1000));
-
-	if (seconds < BUSY_UNIT_SECONDS) return `${seconds}s`;
-
-	return `${Math.floor(seconds / BUSY_UNIT_SECONDS)}m ${seconds % BUSY_UNIT_SECONDS}s`;
-}
-
 export function busyState(openTools: Iterable<{ name: string; startedAt: number }>, now = Date.now()) {
 	let oldest: { name: string; startedAt: number } | undefined;
 
 	for (const tool of openTools) if (!oldest || tool.startedAt < oldest.startedAt) oldest = tool;
 
-	return oldest ? `running ${oldest.name} for ${formatAge(now - oldest.startedAt)}` : WORKING_STATE;
+	return oldest ? `running ${oldest.name} for ${formatElapsedSince(oldest.startedAt, now)}` : WORKING_STATE;
 }
 
 const INTERRUPTING_PREFIX = "stopping its run to read this";
