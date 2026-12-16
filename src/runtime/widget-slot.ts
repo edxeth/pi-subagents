@@ -1,5 +1,6 @@
 import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
-import { Container, Text, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { Container, Text, type TUI, type TuiMouseEvent, visibleWidth } from "@earendil-works/pi-tui";
+import { PANEL_TOGGLE_MARKS } from "./panel-collapse.ts";
 
 type Draw = (width: number) => readonly string[];
 
@@ -24,12 +25,26 @@ type Placed = { rank: number; ui: ExtensionUIContext; place: () => void };
 const placed = new Set<Placed>();
 
 // WARNING: Pi's setWidget deletes the key and adds it back last, so a panel set again on each refresh swaps places with the other panels above the editor. A slot sets its panel once and then redraws it in place.
-// WARNING: a left click on the panel's first row calls onHeaderClick. Pi routes mouse events to components only in its fullscreen mode; an older Pi ignores handleMouse. A click on another row stays unhandled, so text selection keeps working.
-export function createWidgetSlot(key: PanelKey, options: { onHeaderClick?: () => void } = {}) {
+function onToggleMark(line: string | undefined, column: number) {
+	if (line === undefined) return false;
+
+	return Object.values(PANEL_TOGGLE_MARKS).some((mark) => {
+		const at = line.lastIndexOf(mark);
+
+		if (at < 0) return false;
+		const start = visibleWidth(line.slice(0, at));
+
+		return column >= start && column < start + visibleWidth(mark);
+	});
+}
+
+// WARNING: a left click on the [-] or [+] mark of the panel's first row calls onToggleClick. Pi routes mouse events to components only in its fullscreen mode; an older Pi ignores handleMouse. A click anywhere else stays unhandled, so text selection keeps working.
+export function createWidgetSlot(key: PanelKey, options: { onToggleClick?: () => void } = {}) {
 	const rank = PANEL_ORDER.indexOf(key);
 	let draw = drawNothing;
 	let current: Placed | undefined;
 	let tui: TUI | undefined;
+	let drawn: readonly string[] = [];
 
 	const drop = () => {
 		if (current) placed.delete(current);
@@ -57,12 +72,18 @@ export function createWidgetSlot(key: PanelKey, options: { onHeaderClick?: () =>
 						tui = owner;
 
 						return {
-							render: (width: number) => [...draw(width)],
+							render: (width: number) => {
+								drawn = [...draw(width)];
+
+								return drawn;
+							},
 							invalidate() {},
 							handleMouse(event: TuiMouseEvent) {
-								if (!options.onHeaderClick || event.type !== "click" || event.button !== "left" || event.y !== 0)
+								if (!options.onToggleClick || event.type !== "click" || event.button !== "left" || event.y !== 0)
 									return undefined;
-								options.onHeaderClick();
+
+								if (!onToggleMark(drawn[0], event.x)) return undefined;
+								options.onToggleClick();
 
 								return { handled: true };
 							},

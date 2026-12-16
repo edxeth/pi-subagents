@@ -56,13 +56,13 @@ function isolatedCollapse() {
 	return createPanelCollapse(() => dir);
 }
 
-function click(y: number, button: TuiMouseEvent["button"] = "left") {
+function click(y: number, button: TuiMouseEvent["button"] = "left", x = 3) {
 	return {
 		type: "click",
 		button,
-		x: 3,
+		x,
 		y,
-		screenX: 3,
+		screenX: x,
 		screenY: 20 + y,
 		width: 80,
 		height: 3,
@@ -95,7 +95,7 @@ void describe("background jobs widget", () => {
 		);
 
 		assert.deepEqual(lines, [
-			"■ Jobs · 2 running",
+			"■ Jobs · 2 running [-]",
 			"├─ ▸ Dev server · j-0001 · 34s of 30m",
 			"└─ ▸ Watcher · j-0002 · 12s",
 		]);
@@ -117,14 +117,14 @@ void describe("background jobs widget", () => {
 		);
 
 		assert.deepEqual(lines, [
-			"■ Jobs · 3 running",
+			"■ Jobs · 3 running [-]",
 			"├─ ▸ Bundle watcher · j-0003 · 12s",
 			`└─ ▸ cargo build --release ${"x".repeat(34)}… · j-0004 · 62m 0s`,
 			"... (+1 more job — Alt+J to show all)",
 		]);
 		assert.deepEqual(
 			jobWidgetLines(plainTheme, [titledJob("j-0001", now - 130_000, "PHP dev server for the login tests")], now, 80),
-			["■ Jobs · 1 running", "└─ ▸ PHP dev server for the login tests · j-0001 · 2m 10s"],
+			["■ Jobs · 1 running [-]", "└─ ▸ PHP dev server for the login tests · j-0001 · 2m 10s"],
 		);
 		assert.deepEqual(jobWidgetLines(plainTheme, [], now, 80), []);
 	});
@@ -165,7 +165,7 @@ void describe("background jobs widget", () => {
 
 		const lines = jobWidgetLines(plainTheme, jobs, now, 80);
 
-		assert.equal(lines[0], "■ Jobs · 8 running");
+		assert.equal(lines[0], "■ Jobs · 8 running [-]");
 		assert.deepEqual(
 			lines.slice(1, 3).map((line) => line.split(" · ")[1]),
 			["j-0006", "j-0007"],
@@ -367,16 +367,16 @@ void describe("background jobs widget", () => {
 		assert.equal(findJob(started.id)?.state, "running", "the job's start has notified the widget");
 		assert.deepEqual(ui.widgets, []);
 	});
-	void it("draws only the header with the hidden tag when collapsed, the overflow row gone too", () => {
+	void it("draws only the header with the [+] mark when collapsed, the overflow row gone too", () => {
 		const now = Date.parse("2026-10-30T12:00:00Z");
 		const jobs = Array.from({ length: 3 }, (_, index) => titledJob(`j-000${index}`, now - 1000, `Job ${index}`));
 
-		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, 80, true), ["■ Jobs · 3 running · hidden"]);
+		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, 80, true), ["■ Jobs · 3 running [+]"]);
 		assert.equal(jobWidgetLines(plainTheme, jobs, now, 80).length, 4, "expanded keeps its rows");
 		assert.deepEqual(jobWidgetLines(plainTheme, [], now, 80, true), []);
 	});
 
-	void it("collapses and expands in place on a header click, keeps counting while collapsed, and ignores a click on another row", async () => {
+	void it("collapses and expands in place on a click on the header's [-] or [+] mark, keeps counting while collapsed, and ignores a click anywhere else", async () => {
 		const recorder = new ExtensionRecorder();
 		const cwd = createTestDir();
 		const ui = recordingUi({ theme: rendererTheme() });
@@ -394,32 +394,39 @@ void describe("background jobs widget", () => {
 		const panel = content(tui, rendererTheme());
 		const text = () => panel.render(80).map(stripAnsi);
 
+		const mark = () => Math.max(text()[0]?.lastIndexOf("[-]") ?? -1, text()[0]?.lastIndexOf("[+]") ?? -1);
+
 		assert.equal(panel.handleMouse?.(click(1)), undefined, "a click on a job row is not handled");
-		assert.equal(panel.handleMouse?.(click(0, "right")), undefined, "a right click is not handled");
+		assert.equal(
+			panel.handleMouse?.(click(0)),
+			undefined,
+			"a click on the header's text, off its mark, is not handled",
+		);
+		assert.equal(panel.handleMouse?.(click(0, "right", mark())), undefined, "a right click is not handled");
 		assert.equal(collapse.isCollapsed("jobs"), false);
 		const requests = tui.renderRequests;
 
-		assert.deepEqual(panel.handleMouse?.(click(0)), { handled: true });
+		assert.deepEqual(panel.handleMouse?.(click(0, "left", mark() + 2)), { handled: true });
 		assert.equal(collapse.isCollapsed("jobs"), true);
-		assert.deepEqual(text(), [" ■ Jobs · 1 running · hidden"]);
+		assert.deepEqual(text(), [" ■ Jobs · 1 running [+]"]);
 		assert.ok(tui.renderRequests > requests, "the toggle redraws");
 
 		sleepJob(cwd);
-		await waitUntil(() => text()[0] === " ■ Jobs · 2 running · hidden", "the live count while collapsed", WAIT_MS);
+		await waitUntil(() => text()[0] === " ■ Jobs · 2 running [+]", "the live count while collapsed", WAIT_MS);
 
-		panel.handleMouse?.(click(0));
+		panel.handleMouse?.(click(0, "left", mark()));
 		assert.equal(text().length, 3, "expanded again: the header and both job rows");
 		assert.equal(sets().length, 1, "no second setWidget, so the panel keeps its place");
 		assert.deepEqual(ui.notifications, []);
 	});
-	void it("keeps the whole hidden tag at a narrow width and cuts the header before it, and cuts the joined line only when the tag cannot fit", () => {
+	void it("keeps the whole mark at a narrow width and cuts the header before it, and cuts the joined line only when the mark cannot fit", () => {
 		const now = Date.parse("2026-10-30T12:00:00Z");
 		const jobs = [titledJob("j-0001", now - 1000, "Job")];
 		const header = "■ Jobs · 1 running";
-		const tag = " · hidden";
+		const tag = " [+]";
 		const fitted = (width: number) => `${header.slice(0, width - tag.length - 1)}…${tag}`;
 
-		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, 23, true), [fitted(23)]);
+		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, 20, true), [fitted(20)]);
 		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, 11, true), [fitted(11)]);
 		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, header.length + tag.length, true), [header + tag]);
 		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, tag.length, true), [
@@ -459,7 +466,7 @@ void describe("background jobs widget", () => {
 		assert.ok(tui.renderRequests > requests, "the toggle still redraws the panel");
 		sleepJob(cwd);
 		await waitUntil(
-			() => panel.render(80).map(stripAnsi)[0] === " ■ Jobs · 2 running · hidden",
+			() => panel.render(80).map(stripAnsi)[0] === " ■ Jobs · 2 running [+]",
 			"the panel follows new jobs",
 			WAIT_MS,
 		);

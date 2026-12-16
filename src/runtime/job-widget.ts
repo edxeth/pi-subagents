@@ -3,12 +3,12 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import { shownTitle } from "../tools/job-title.ts";
 import type { WidgetThemeLike } from "../types.ts";
 import { type BackgroundJob, listJobs, subscribeJobs } from "./background-jobs.ts";
-import { cutToCells, fitKeepingTail } from "./cell-fit.ts";
+import { cutToCells } from "./cell-fit.ts";
 import { isCoordinatorOnlyTurnStop } from "./coordinator-turn-stop.ts";
 import { shortcutLabel } from "./extension-keybindings.ts";
 import { runningTime } from "./child-jobs-view.ts";
 import { escapeControl } from "./document-pages.ts";
-import { COLLAPSED_TAG, installPanelCollapse, type PanelCollapse, panelCollapse } from "./panel-collapse.ts";
+import { installPanelCollapse, type PanelCollapse, panelCollapse, panelHeader } from "./panel-collapse.ts";
 import { createWidgetSlot } from "./widget-slot.ts";
 import { WORKING_MARK } from "./working-mark.ts";
 
@@ -82,12 +82,14 @@ export function jobWidgetLines(
 	const header =
 		theme.fg("accent", "■") + " " + theme.fg("accent", "Jobs") + theme.fg("dim", " · " + running.length + " running");
 
-	// WARNING: README (Jobs widget): a collapsed panel keeps only its header, tagged, and drops the rows and the row for the rest; a narrow width cuts the header, not the tag.
-	if (collapsed) return [fitKeepingTail(header, theme.fg("muted", COLLAPSED_TAG), width)];
+	const top = panelHeader(header, collapsed, width, (text) => theme.fg("muted", text));
+
+	// WARNING: README (Jobs widget): a collapsed panel keeps only its header and drops the rows and the row for the rest; a narrow width cuts the header, not the mark.
+	if (collapsed) return [top];
 
 	const rest = more === 0 ? [] : [cutToCells(theme.fg("muted", moreText(more)), width)];
 
-	return [cutToCells(header, width), ...jobRows(theme, shown, now, width), ...rest];
+	return [top, ...jobRows(theme, shown, now, width), ...rest];
 }
 
 export function installJobWidget(pi: ExtensionAPI, collapse: PanelCollapse = panelCollapse) {
@@ -97,7 +99,7 @@ export function installJobWidget(pi: ExtensionAPI, collapse: PanelCollapse = pan
 	let unwatchCollapse: (() => void) | undefined;
 
 	const slot = createWidgetSlot("background-jobs", {
-		onHeaderClick: () => {
+		onToggleClick: () => {
 			if (ctx) collapse.toggle("jobs", ctx.ui);
 		},
 	});

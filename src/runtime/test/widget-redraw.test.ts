@@ -368,13 +368,13 @@ function isolatedCollapse() {
 	return createPanelCollapse(() => dir);
 }
 
-function leftClick(y: number) {
+function leftClick(y: number, x = 2) {
 	return {
 		type: "click",
 		button: "left",
-		x: 2,
+		x,
 		y,
-		screenX: 2,
+		screenX: x,
 		screenY: 30 + y,
 		width: 120,
 		height: 4,
@@ -394,7 +394,7 @@ function panelOf(ui: ReturnType<typeof recordingUi>) {
 }
 
 void describe("the Agents panel collapses to its header", () => {
-	void it("collapses and expands in place on a header click, and keeps the header's time running while collapsed", (t) => {
+	void it("collapses and expands in place on a click on the header's [-] or [+] mark, and keeps the header's time running while collapsed", (t) => {
 		t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: T0 });
 		const file = join(createTestDir(), "child.jsonl");
 		writeFileSync(file, `${reply("working", 10)}\n`);
@@ -408,16 +408,24 @@ void describe("the Agents panel collapses to its header", () => {
 			const expanded = lastText(ui);
 
 			assert.equal(expanded.split("\n").length, 4, "the header and the agent's three rows");
+			const mark = () => Math.max(stripAnsi(lastText(ui)).indexOf("[-]"), stripAnsi(lastText(ui)).indexOf("[+]"));
+
+			assert.ok(stripAnsi(expanded).split("\n")[0]?.trimEnd().endsWith(" [-]"), "an expanded header ends with [-]");
 			assert.equal(panel.handleMouse?.(leftClick(1)), undefined, "a click on an agent row is not handled");
+			assert.equal(
+				panel.handleMouse?.(leftClick(0)),
+				undefined,
+				"a click on the header's text, off its mark, is not handled",
+			);
 			assert.equal(collapse.isCollapsed("agents"), false);
 
-			assert.deepEqual(panel.handleMouse?.(leftClick(0)), { handled: true });
-			assert.equal(lastText(ui).trimEnd(), " ● Agents · 1 running · 10s · hidden");
+			assert.deepEqual(panel.handleMouse?.(leftClick(0, mark() + 1)), { handled: true });
+			assert.equal(lastText(ui).trimEnd(), " ● Agents · 1 running · 10s [+]");
 
 			t.mock.timers.tick(500);
-			assert.equal(lastText(ui).trimEnd(), " ● Agents · 1 running · 11s · hidden", "the time runs on while collapsed");
+			assert.equal(lastText(ui).trimEnd(), " ● Agents · 1 running · 11s [+]", "the time runs on while collapsed");
 
-			panel.handleMouse?.(leftClick(0));
+			panel.handleMouse?.(leftClick(0, mark()));
 			assert.equal(lastText(ui).split("\n").length, 4, "expanded again");
 			assert.equal(shown(ui).length, 1, "no second setWidget, so the panel keeps its place");
 		} finally {
@@ -436,12 +444,12 @@ void describe("the Agents panel collapses to its header", () => {
 		widget.attachContext(extensionContext({ ui, mode: "rpc" }));
 
 		try {
-			assert.equal(stripAnsi(lastText(ui)), "● Agents · 1 running · 10s · hidden");
+			assert.equal(stripAnsi(lastText(ui)), "● Agents · 1 running · 10s [+]");
 		} finally {
 			widget.reset();
 		}
 	});
-	void it("keeps the whole hidden tag on a narrow terminal and cuts the header before it", (t) => {
+	void it("keeps the whole [+] mark on a narrow terminal and cuts the header before it", (t) => {
 		t.mock.timers.enable({ apis: ["Date"], now: T0 });
 		const collapse = isolatedCollapse();
 
@@ -453,10 +461,10 @@ void describe("the Agents panel collapses to its header", () => {
 		);
 
 		const header = "● Agents · 1 running · 12m 40s";
-		const tag = " · hidden";
-		const lineWidth = 40 - 4;
+		const tag = " [+]";
+		const lineWidth = 30 - 4;
 
-		assert.deepEqual(widget.renderForTest(40), [`${header.slice(0, lineWidth - tag.length - 1)}…${tag}`]);
+		assert.deepEqual(widget.renderForTest(30), [`${header.slice(0, lineWidth - tag.length - 1)}…${tag}`]);
 		assert.deepEqual(widget.renderForTest(header.length + tag.length + 4), [header + tag]);
 	});
 });

@@ -2,10 +2,10 @@ import { existsSync } from "node:fs";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { type AppendedLinesCursor, readAppendedLines } from "./appended-lines.ts";
-import { fitKeepingTail, fitWithTail } from "./cell-fit.ts";
+import { fitWithTail } from "./cell-fit.ts";
 import { formatElapsedSince, nextElapsedChangeAt } from "./elapsed-format.ts";
 import { rosterChanged } from "./roster-change.ts";
-import { COLLAPSED_TAG, type PanelCollapse, panelCollapse } from "./panel-collapse.ts";
+import { type PanelCollapse, panelCollapse, panelHeader } from "./panel-collapse.ts";
 import { createWidgetRefresh } from "./widget-refresh.ts";
 import { createWidgetSlot, textPanel } from "./widget-slot.ts";
 import { WORKING_MARK } from "./working-mark.ts";
@@ -116,7 +116,7 @@ export class SubagentWidgetManager {
 	private unwatchCollapse: (() => void) | undefined;
 
 	private readonly slot = createWidgetSlot("subagent-status", {
-		onHeaderClick: () => {
+		onToggleClick: () => {
 			if (this.latestCtx) this.collapse.toggle("agents", this.latestCtx.ui);
 		},
 	});
@@ -406,10 +406,11 @@ export class SubagentWidgetManager {
 			theme.fg("accent", "Agents") +
 			theme.fg("dim", ` · ${agents.length} running · ${elapsedLabel(frame, oldestStartTime)}`);
 
-		// WARNING: README (subagent widget): a collapsed panel keeps only its header, tagged, and drops every other row, the overflow row too; a narrow width cuts the header, not the tag.
-		if (this.collapse.isCollapsed("agents")) {
-			return [fitKeepingTail(header, theme.fg("muted", COLLAPSED_TAG), frame.lineWidth)];
-		}
+		const collapsed = this.collapse.isCollapsed("agents");
+		const top = panelHeader(header, collapsed, frame.lineWidth, (text) => theme.fg("muted", text));
+
+		// WARNING: README (subagent widget): a collapsed panel keeps only its header and drops every other row, the overflow row too; a narrow width cuts the header, not the mark.
+		if (collapsed) return [top];
 
 		const lines: string[] = [];
 		const maxVisibleAgents = Math.floor((MAX_WIDGET_LINES - 2) / LINES_PER_AGENT);
@@ -428,7 +429,7 @@ export class SubagentWidgetManager {
 		let verifiedBudgetUsed = 0;
 		let candidatesTruncated = false;
 
-		lines.push(header);
+		lines.push(top);
 
 		for (const [i, agent] of visibleAgents.entries()) {
 			const { connector, childConnector } = agentConnectors(i, visibleAgents.length);
