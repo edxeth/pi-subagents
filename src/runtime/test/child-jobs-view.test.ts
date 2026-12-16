@@ -85,7 +85,7 @@ void describe("a child's background jobs in subagent_status", () => {
 					"  | compiling 4",
 					"  | compiling 5",
 					"  | compiling 6",
-					"✓ job j-2b1c npm test · exited 0 after 4m 0s · ended 10m 0s ago",
+					"✓ job j-2b1c npm test · exited 0 after 4m · ended 10m 0s ago",
 					"✗ job j-1a0d npm run lint · exited 1 after 12s · ended 1m 0s ago",
 				].join("\n"),
 			),
@@ -116,10 +116,10 @@ void describe("a child's background jobs in subagent_status", () => {
 
 		const text = formatSummary(child(), ok(idleWithJobs(jobs)), clock);
 
-		assert.ok(text.includes("✗ job j-0001 npm test · stopped after 4m 0s · ended 10m 0s ago"), text);
-		assert.ok(text.includes("✗ job j-0002 npm test · timed out after 4m 0s · ended 10m 0s ago"), text);
+		assert.ok(text.includes("✗ job j-0001 npm test · stopped after 4m · ended 10m 0s ago"), text);
+		assert.ok(text.includes("✗ job j-0002 npm test · timed out after 4m · ended 10m 0s ago"), text);
 		assert.ok(text.includes("✗ job j-0003 npm test · failed: spawn ENOENT · ended 10m 0s ago"), text);
-		assert.ok(text.includes("✗ job j-0004 npm test · ended by SIGKILL after 4m 0s · ended 10m 0s ago"), text);
+		assert.ok(text.includes("✗ job j-0004 npm test · ended by SIGKILL after 4m · ended 10m 0s ago"), text);
 	});
 
 	void it("summary: a running job that has not printed says so", () => {
@@ -196,7 +196,7 @@ void describe("a child's background jobs in subagent_status", () => {
 			text.includes("⏵ job j-3f2a (Production build): npm run build · running 112m 0s · last output 3s ago"),
 			text,
 		);
-		assert.ok(text.includes("✓ job j-2b1c npm test · exited 0 after 4m 0s · ended 10m 0s ago"), text);
+		assert.ok(text.includes("✓ job j-2b1c npm test · exited 0 after 4m · ended 10m 0s ago"), text);
 		const display = summaryDisplay(child(), ok(idleWithJobs([titled, passed])), clock);
 
 		assert.equal(display.kind, "summary");

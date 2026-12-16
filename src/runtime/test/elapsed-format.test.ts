@@ -8,6 +8,12 @@ void describe("elapsed formatting", () => {
 		assert.equal(formatElapsed(65), "1m 5s");
 	});
 
+	void it("leaves the zero seconds out of a fixed time such as a limit, and keeps them in a time that still counts", () => {
+		assert.equal(formatElapsed(90 * 60), "90m");
+		assert.equal(formatElapsed(0), "0s");
+		assert.equal(formatElapsedSince(0, 3 * 60_000), "3m 0s");
+	});
+
 	void it("names the first moment the label text changes (the widget's one label timer), for any start and any now", () => {
 		fc.assert(
 			fc.property(

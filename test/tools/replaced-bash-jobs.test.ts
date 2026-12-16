@@ -106,7 +106,7 @@ void describe("a background start through another extension's bash", () => {
 			onEnd: (ended) => ends.push({ ...ended }),
 		});
 
-		assert.match(stateText(job), /^running for 0s of its 30m 0s limit$/);
+		assert.match(stateText(job), /^running for 0s of its 30m limit$/);
 		await waitUntil(() => ends.length > 0, "the job's end", WAIT_MS);
 	});
 });

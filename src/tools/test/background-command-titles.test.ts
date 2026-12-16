@@ -93,7 +93,7 @@ void describe("exec_command operator view: job titles", () => {
 	void it("puts the title after Start job in the subject style, then the command inline as before", () => {
 		const rows = call({ action: "start", title: TITLE, command: COMMAND, timeout: 60 }, 110);
 
-		assert.equal(plain(rows)[0], `▸ Start job ${TITLE}  ${COMMAND} · time limit 1m 0s`);
+		assert.equal(plain(rows)[0], `▸ Start job ${TITLE}  ${COMMAND} · time limit 1m`);
 		assert.ok(rows[0].includes(theme.fg("accent", theme.bold(TITLE))), "the title in bold accent");
 		assert.equal(plain(call({ action: "start", title: "PHP d" }, 110))[0], "▸ Start job PHP d", "a title streaming in");
 		assert.equal(
@@ -202,18 +202,18 @@ void describe("exec_command operator view: job titles", () => {
 
 		assert.equal(plain(call(args, 40))[0], "▸ Start job PHP dev server for the logi…");
 		assert.equal(plain(call(args, 60))[0], "▸ Start job PHP dev server for the login tests");
-		assert.ok(flat(call(args, 60, true)).includes("time limit 10m 0s"));
+		assert.ok(flat(call(args, 60, true)).includes("time limit 10m"));
 		const short = { ...args, command: "true" };
 
 		assert.equal(plain(call(short, 60))[0], "▸ Start job PHP dev server for the login tests  true");
-		assert.ok(flat(call(short, 60, true)).includes("time limit 10m 0s"), "the expanded view keeps the limit");
+		assert.ok(flat(call(short, 60, true)).includes("time limit 10m"), "the expanded view keeps the limit");
 		assert.deepEqual(plain(call(short, 40, true)), [
 			"▸ Start job PHP dev server for the",
-			"  login tests · time limit 10m 0s",
+			"  login tests · time limit 10m",
 			"  true",
 			"",
 		]);
-		assert.equal(plain(call(args, 80))[0], "▸ Start job PHP dev server for the login tests · time limit 10m 0s");
+		assert.equal(plain(call(args, 80))[0], "▸ Start job PHP dev server for the login tests · time limit 10m");
 		assertOneHint(
 			toolRow(args, { display: startDisplay(job({ title: args.title }), NOW) }, "x", { width: 60 }),
 			"a start whose limit only Ctrl+O shows",
@@ -224,12 +224,12 @@ void describe("exec_command operator view: job titles", () => {
 		assert.deepEqual(listOf(110), [
 			"  ⏵ PHP dev server for the login tests (j-5e1f)  running 2m 10s · last output 3s ago",
 			"  ⏵ Bundle watcher (j-f975)                      running 12s · no output yet",
-			"  ✗ Unit tests after the retry fix (j-07fe)      exited 1 after 12m 0s · ended 50m 0s ago",
+			"  ✗ Unit tests after the retry fix (j-07fe)      exited 1 after 12m · ended 50m 0s ago",
 		]);
 		assert.deepEqual(listOf(80), [
 			"  ⏵ PHP dev server for the login tests (j-5e1f)  running 2m 10s",
 			"  ⏵ Bundle watcher (j-f975)                      running 12s",
-			"  ✗ Unit tests after the retry fix (j-07fe)      exited 1 after 12m 0s",
+			"  ✗ Unit tests after the retry fix (j-07fe)      exited 1 after 12m",
 		]);
 		assert.deepEqual(listOf(80, true), [
 			"  ⏵ PHP dev server for the login tests",
@@ -239,13 +239,13 @@ void describe("exec_command operator view: job titles", () => {
 			"    (j-f975)  running 12s · no output yet",
 			"    npm run watch",
 			"  ✗ Unit tests after the retry fix",
-			"    (j-07fe)  exited 1 after 12m 0s · ended 50m 0s ago",
+			"    (j-07fe)  exited 1 after 12m · ended 50m 0s ago",
 			"    npm test -- --reporter dot",
 		]);
 		assert.deepEqual(listOf(60), [
-			"  ⏵ PHP dev server for th… (j-5e1f)  running 2m 10s",
-			"  ⏵ Bundle watcher (j-f975)          running 12s",
-			"  ✗ Unit tests after the… (j-07fe)   exited 1 after 12m 0s",
+			"  ⏵ PHP dev server for the l… (j-5e1f)  running 2m 10s",
+			"  ⏵ Bundle watcher (j-f975)             running 12s",
+			"  ✗ Unit tests after the ret… (j-07fe)  exited 1 after 12m",
 		]);
 		assert.deepEqual(listOf(44), [
 			"  ⏵ PHP dev server for the login tests",
@@ -253,7 +253,7 @@ void describe("exec_command operator view: job titles", () => {
 			"  ⏵ Bundle watcher",
 			"    (j-f975)  running 12s",
 			"  ✗ Unit tests after the retry fix",
-			"    (j-07fe)  exited 1 after 12m 0s",
+			"    (j-07fe)  exited 1 after 12m",
 		]);
 	});
 

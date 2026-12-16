@@ -40,7 +40,7 @@ export function runningTime(job: Pick<JobStateFacts, "startedAt" | "timeLimitMs"
 export type FailureReason = "compact" | "whole" | "none";
 
 export function endText(job: JobStateFacts, reason: FailureReason = "compact") {
-	const after = `after ${age(job.startedAt, job.endedAt ?? job.startedAt)}`;
+	const after = `after ${formatElapsed(((job.endedAt ?? job.startedAt) - job.startedAt) / MS_PER_SECOND)}`;
 
 	switch (job.state) {
 		case "stopped":

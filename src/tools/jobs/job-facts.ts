@@ -1,4 +1,4 @@
-import { formatElapsed } from "../../runtime/elapsed-format.ts";
+import { formatElapsed, formatElapsedSince } from "../../runtime/elapsed-format.ts";
 import type { ListedJob } from "./jobs-tree.ts";
 
 const MS_PER_SECOND = 1000;
@@ -11,7 +11,9 @@ export function isoTime(at: number) {
 }
 
 function took(job: ListedJob, now: number) {
-	return formatElapsed(((job.endedAt ?? now) - job.startedAt) / MS_PER_SECOND);
+	return job.endedAt === undefined
+		? formatElapsedSince(job.startedAt, now)
+		: formatElapsed((job.endedAt - job.startedAt) / MS_PER_SECOND);
 }
 
 function runningFor(job: ListedJob, now: number) {

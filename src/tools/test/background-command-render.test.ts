@@ -195,7 +195,7 @@ void describe("exec_command operator view", () => {
 		assert.deepEqual(plain(call({})), ["▸ Background job"]);
 		assertRowsSafe(call({ action: "stop", id: "ok\tthere\nnext" }), 100);
 		assert.deepEqual(plain(call({ action: "start", command: "make", timeout: 600 })), [
-			"▸ Start job  make · time limit 10m 0s",
+			"▸ Start job  make · time limit 10m",
 		]);
 
 		const odd = join(homedir(), "logs\tand\nlines", "j-1a2b.log");
@@ -633,7 +633,7 @@ void describe("exec_command operator view", () => {
 			}),
 		);
 
-		assert.equal(limited[0], "▸ Start job · time limit 10m 0s");
+		assert.equal(limited[0], "▸ Start job · time limit 10m");
 		assert.equal(limited[1], `  ${SHORT_HINT.trimStart()}`);
 	});
 

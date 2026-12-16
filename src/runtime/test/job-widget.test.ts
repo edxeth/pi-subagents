@@ -96,7 +96,7 @@ void describe("background jobs widget", () => {
 
 		assert.deepEqual(lines, [
 			"■ Jobs · 2 running",
-			"├─ ▸ Dev server · j-0001 · 34s of 30m 0s",
+			"├─ ▸ Dev server · j-0001 · 34s of 30m",
 			"└─ ▸ Watcher · j-0002 · 12s",
 		]);
 	});

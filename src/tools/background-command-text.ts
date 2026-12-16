@@ -1,11 +1,13 @@
 import type { BackgroundJob } from "../runtime/background-jobs.ts";
-import { formatElapsed } from "../runtime/elapsed-format.ts";
+import { formatElapsed, formatElapsedSince } from "../runtime/elapsed-format.ts";
 import { named } from "./background-exit-text.ts";
 
 const MS_PER_SECOND = 1000;
 
 function elapsed(job: BackgroundJob) {
-	return formatElapsed(((job.endedAt ?? Date.now()) - job.startedAt) / MS_PER_SECOND);
+	return job.endedAt === undefined
+		? formatElapsedSince(job.startedAt, Date.now())
+		: formatElapsed((job.endedAt - job.startedAt) / MS_PER_SECOND);
 }
 
 export function stateText(job: BackgroundJob) {

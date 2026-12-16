@@ -225,7 +225,7 @@ void describe("idle alerts: a child silent in a foreground call wakes its parent
 		assert.equal(details.tool, "bash");
 		assert.equal(details.alert, 1);
 		assert.equal(details.alertsPerTask, 4);
-		assert.match(textOf(taken[0]), /^Subagent builder-\d+ \[i\d+\] \(worker\): no activity for 10m 0s/);
+		assert.match(textOf(taken[0]), /^Subagent builder-\d+ \[i\d+\] \(worker\): no activity for 10m/);
 	});
 
 	void it("restarts the count on any progress: activity, a new output line, or a new call", () => {
@@ -604,10 +604,7 @@ void describe("idle alerts: text and delivery", () => {
 		writeState(child, { runningTools: [bashCall({ declaredLimitMs: 15 * MINUTE })] });
 		const taken = pollsFrom(T0, T0 + 17 * MINUTE);
 
-		assert.match(
-			textOf(taken[0]),
-			/no activity for 16m 0s \(the alert limit is 16m; the call set its own limit of 15m\)/,
-		);
+		assert.match(textOf(taken[0]), /no activity for 16m \(the alert limit is 16m; the call set its own limit of 15m\)/);
 		const details = detailsOf(taken[0]);
 		assert.equal(details.reason === "idle" ? details.declaredLimitMs : undefined, 15 * MINUTE);
 	});

@@ -101,10 +101,10 @@ void describe("exec_command time limit of a running job", () => {
 
 		assert.match(
 			text(limitedStatus),
-			new RegExp(`^Job ${limited} \\(Test job\\) running for \\d+s of its 30m 0s limit\\. `),
+			new RegExp(`^Job ${limited} \\(Test job\\) running for \\d+s of its 30m limit\\. `),
 		);
 		assert.ok(Value.Check(NOTE, limitedStatus.details));
-		assert.match(limitedStatus.details.display.job.note, /^running \d+s of 30m 0s · /);
+		assert.match(limitedStatus.details.display.job.note, /^running \d+s of 30m · /);
 		const plainStatus = await tool.execute("s2", { action: "status", id: plain }, undefined, undefined, ctx);
 
 		assert.match(text(plainStatus), new RegExp(`^Job ${plain} \\(Test job\\) running for \\d+s\\. `));
@@ -112,7 +112,7 @@ void describe("exec_command time limit of a running job", () => {
 		assert.match(plainStatus.details.display.job.note, /^running \d+s · /);
 		const list = text(await tool.execute("list", { action: "status" }, undefined, undefined, ctx));
 
-		assert.match(list, new RegExp(`^${limited} \\(Test job\\) running for \\d+s of its 30m 0s limit: sleep 30$`, "m"));
+		assert.match(list, new RegExp(`^${limited} \\(Test job\\) running for \\d+s of its 30m limit: sleep 30$`, "m"));
 		assert.match(list, new RegExp(`^${plain} \\(Test job\\) running for \\d+s: sleep 30$`, "m"));
 	});
 });

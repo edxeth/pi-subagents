@@ -4,7 +4,7 @@ import { isJsonObject, parseJson, readJsonString } from "../session/session-json
 import { EXEC_COMMAND_TOOL_NAME, PI_SUBAGENTS_TOOL_NAMES } from "../tools/tool-names.ts";
 import type { RunningSubagent } from "../types.ts";
 import { escapeControl } from "./document-pages.ts";
-import { formatElapsed } from "./elapsed-format.ts";
+import { formatElapsed, formatElapsedSince } from "./elapsed-format.ts";
 
 export const PI_SUBAGENT_IDLE_ALERT = "PI_SUBAGENT_IDLE_ALERT";
 
@@ -140,7 +140,7 @@ function formatLimit(ms: number) {
 
 	if (seconds % 3600 === 0) return `${seconds / 3600}h`;
 
-	return seconds % 60 === 0 ? `${seconds / 60}m` : formatElapsed(seconds);
+	return formatElapsed(seconds);
 }
 
 function oneLine(text: string) {
@@ -183,7 +183,7 @@ function latestOutput(call: ChildRunningTool, running: ChildRunningTool[]) {
 
 function outputText(facts: IdleAlertFacts) {
 	const { call, state, now } = facts;
-	const ran = `running ${formatElapsed(Math.max(0, now - call.startedAt) / 1000)}`;
+	const ran = `running ${formatElapsedSince(call.startedAt, now)}`;
 	const latest = latestOutput(call, state.runningTools);
 
 	if (latest?.output === undefined || latest.outputAt === undefined) return [`  ${ran}; no output yet.`];
@@ -193,7 +193,7 @@ function outputText(facts: IdleAlertFacts) {
 		.filter((line) => line.trim() !== "")
 		.slice(-OUTPUT_LINES);
 
-	const ago = formatElapsed(Math.max(0, now - latest.outputAt) / 1000);
+	const ago = formatElapsedSince(latest.outputAt, now);
 
 	return [`  ${ran}; last output ${ago} ago:`, ...lines.map((line) => `  | ${oneLine(line)}`)];
 }

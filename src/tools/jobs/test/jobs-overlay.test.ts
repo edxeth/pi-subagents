@@ -718,11 +718,11 @@ void describe("/jobs overlay", () => {
 
 		const list = view.text();
 
-		assert.match(list, /Job j-0001 +34s of 30m 0s /);
+		assert.match(list, /Job j-0001 +34s of 30m /);
 		assert.match(list, /Job j-0002 +9s /);
 		view.press(KEYS.down);
 		view.press(KEYS.enter);
-		assert.match(view.text(), /j-0001 · running 34s of 30m 0s/);
+		assert.match(view.text(), /j-0001 · running 34s of 30m/);
 	});
 
 	void it("draws member paths, ids, commands, errors and log lines as plain text: no escape reaches the terminal", () => {
