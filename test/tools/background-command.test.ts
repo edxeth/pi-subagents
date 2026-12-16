@@ -470,7 +470,7 @@ void describe("exec_command", () => {
 
 		assert.match(
 			String(message.content),
-			new RegExp(`^Background job ${id} \\(Test job\\) timed out at its 1 s limit: sleep 30\\. The log is empty\\.$`),
+			new RegExp(`^Background job ${id} \\(Test job\\) timed out at its 1s limit: sleep 30\\. The log is empty\\.$`),
 		);
 	});
 

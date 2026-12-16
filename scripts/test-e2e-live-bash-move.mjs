@@ -230,7 +230,7 @@ async function run(ctx) {
 	);
 	checks.check(
 		`the job ended at its ${JOB_TIMEOUT_SECONDS} s timeout and its exit message reached the child`,
-		exits.length === 1 && String(exits[0].content).includes(`timed out at its ${JOB_TIMEOUT_SECONDS} s limit`),
+		exits.length === 1 && String(exits[0].content).includes(`timed out at its ${JOB_TIMEOUT_SECONDS}s limit`),
 		exits.map((entry) => String(entry.content).slice(0, 200)).join(" | "),
 	);
 	checks.check(

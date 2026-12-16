@@ -97,7 +97,7 @@ void describe("a moved command after its call returned (ADR 0011)", () => {
 		await waitUntil(() => job.state !== "running", "the job's end", WAIT_MS);
 		assert.equal(job.state, "timed-out");
 		await waitUntil(() => h.customMessages("background_command_exit").length > 0, "the exit message", WAIT_MS);
-		assert.match(h.customMessages("background_command_exit")[0] ?? "", /timed out at its 2 s limit/);
+		assert.match(h.customMessages("background_command_exit")[0] ?? "", /timed out at its 2s limit/);
 	});
 
 	void it("stops with the session's end and sends no exit message", async (t) => {

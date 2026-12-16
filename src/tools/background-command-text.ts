@@ -28,12 +28,9 @@ export function stateText(job: BackgroundJob) {
 		return `${job.operatorStop ? "was stopped by the operator" : "stopped"} after ${elapsed(job)}`;
 
 	if (job.state === "timed-out") {
-		const limit =
-			job.timeLimitMs === undefined
-				? Math.round(((job.endedAt ?? job.startedAt) - job.startedAt) / MS_PER_SECOND)
-				: job.timeLimitMs / MS_PER_SECOND;
+		const limit = job.timeLimitMs === undefined ? (job.endedAt ?? job.startedAt) - job.startedAt : job.timeLimitMs;
 
-		return `timed out at its ${limit} s limit`;
+		return `timed out at its ${formatElapsed(limit / MS_PER_SECOND)} limit`;
 	}
 
 	if (job.failedWhileRunning) return `failed after ${elapsed(job)}: ${job.error}`;
