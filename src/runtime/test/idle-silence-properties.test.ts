@@ -1,5 +1,13 @@
 import * as fc from "fast-check";
-import { advanceSilence, MAX_SILENCE_STEP_MS, parseIdleAlertSetting, type SilenceClock } from "../idle-alerts.ts";
+import {
+	advanceSilence,
+	dueIdleAlertStep,
+	IDLE_ALERTS_PER_CALL,
+	MAX_SILENCE_STEP_MS,
+	nextIdleAlertThresholdMs,
+	parseIdleAlertSetting,
+	type SilenceClock,
+} from "../idle-alerts.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 
 type Poll = { gapMs: number; progress: "same" | "new" | "unwatched" };
@@ -85,6 +93,40 @@ void describe("the silence clock of an idle alert (plan 3.2)", () => {
 				else if (trimmed === "off") assert.deepEqual(setting, { kind: "off" });
 				else if (!/^\d+$/.test(trimmed)) assert.deepEqual(setting, { kind: "invalid", raw: trimmed });
 			}),
+		);
+	});
+
+	void it("sends at most 3 alerts per call, each only once the silence reached its step, and announces the next step truly, for any silence and limit", () => {
+		fc.assert(
+			fc.property(
+				fc.integer({ min: 1000, max: 4 * 3_600_000 }),
+				fc.array(fc.integer({ min: 0, max: 30 * 3_600_000 }), { maxLength: 40 }),
+				(firstMs, silences) => {
+					let sent = 0;
+					let announced: number | undefined = firstMs;
+
+					for (const silenceMs of silences.toSorted((a, b) => a - b)) {
+						const step = dueIdleAlertStep(silenceMs, firstMs, sent);
+
+						if (step === undefined) {
+							assert.ok(announced === undefined || silenceMs < announced, "a due alert is never missed");
+							continue;
+						}
+
+						assert.ok(step >= sent, "steps never repeat");
+						assert.ok(silenceMs >= firstMs * 3 ** step, "an alert waits for its step");
+						assert.ok(announced !== undefined && silenceMs >= announced, "no alert before the announced time");
+						assert.ok(
+							step + 1 === IDLE_ALERTS_PER_CALL || silenceMs < firstMs * 3 ** (step + 1),
+							"one alert for the latest step reached, not a burst",
+						);
+						sent = step + 1;
+						announced = nextIdleAlertThresholdMs(firstMs, step);
+					}
+
+					assert.ok(sent <= IDLE_ALERTS_PER_CALL);
+				},
+			),
 		);
 	});
 

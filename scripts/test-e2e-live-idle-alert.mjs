@@ -43,6 +43,9 @@ const LIMIT_MS = LIMIT_SECONDS * 1000;
 // WARNING: the parent polls every 2 s and a busy machine delays model turns; an alert later than this is a finding.
 const ALERT_LATE_MS = 30_000;
 
+// WARNING: mirrors IDLE_ALERTS_PER_CALL and the 3x backoff in src/runtime/idle-alerts.ts; change both together.
+const ALERT_STEP_FACTORS = [1, 3, 9];
+
 const DECLARED_TIMEOUT_SECONDS = 180;
 
 const DECLARED_SLEEP_SECONDS = 130;
@@ -269,6 +272,43 @@ function childResult(entries) {
 	return entries.findLast((entry) => entry.type === "custom_message" && entry.customType === "subagent_result");
 }
 
+function checkAlertSteps(checks, alerts, span, reaction) {
+	const quietMs = span.start !== undefined && span.end !== undefined ? span.end - span.start : undefined;
+	const reached = ALERT_STEP_FACTORS.filter((factor) => quietMs !== undefined && factor * LIMIT_MS <= quietMs);
+	checks.record("quiet call length and alert steps it reached", { quietMs, reached, alerts: alerts.length });
+	checks.check(
+		"at most one idle alert per step the quiet call reached",
+		alerts.length >= 1 && alerts.length <= reached.length,
+		JSON.stringify({ quietMs, alerts: alerts.length }),
+	);
+
+	// WARNING: a parent that messaged, interrupted or stopped the child may have ended or reset its silence.
+	if (reaction !== "wait" && reaction !== "status-poll") return;
+	const clear = reached.filter((factor) => factor * LIMIT_MS + ALERT_LATE_MS <= quietMs);
+	checks.check(
+		"an idle alert for each step the quiet call clearly passed",
+		alerts.length >= clear.length,
+		JSON.stringify({ clear, alerts: alerts.length }),
+	);
+
+	for (const [index, alert] of alerts.entries()) {
+		if (index === 0) continue;
+		const afterMs = alert.at - span.start;
+		const dueMs = ALERT_STEP_FACTORS[index] * LIMIT_MS;
+		checks.check(
+			"idle alert " +
+				(index + 1) +
+				" came after " +
+				ALERT_STEP_FACTORS[index] +
+				"x the limit and within " +
+				ALERT_LATE_MS / 1000 +
+				" s of it",
+			afterMs >= dueMs - 2000 && afterMs <= dueMs + ALERT_LATE_MS,
+			JSON.stringify({ afterMs, dueMs }),
+		);
+	}
+}
+
 function checkSpan(events) {
 	const start = events.find((event) => event.event === "check-start");
 	const end = events.find((event) => event.event === "check-end");
@@ -401,7 +441,7 @@ function verifyAlerted(spec, { checks, parent, child }) {
 	const stopped = reaction === "kill" || reaction === "interrupt";
 
 	checks.check("the child's quiet call started", span.start !== undefined, JSON.stringify(span));
-	checks.check("the parent got exactly one idle alert", alerts.length === 1, String(alerts.length));
+	checkAlertSteps(checks, alerts, span, reaction);
 	checks.check(
 		"the alert came after the limit and within " + ALERT_LATE_MS / 1000 + " s of it",
 		afterMs !== undefined && afterMs >= LIMIT_MS - 2000 && afterMs <= LIMIT_MS + ALERT_LATE_MS,
@@ -412,8 +452,14 @@ function verifyAlerted(spec, { checks, parent, child }) {
 		first !== undefined && first.text.includes(spec.mentions) && first.text.includes(spec.child),
 		"",
 	);
-	checks.record("alert text", first?.text ?? null);
-	checks.record("alert details", first?.details ?? null);
+	checks.record(
+		"alert texts",
+		alerts.map((alert) => alert.text),
+	);
+	checks.record(
+		"alert details",
+		alerts.map((alert) => alert.details),
+	);
 	checks.record("parent reaction", reaction);
 	checks.record("parent steps after the alert", steps);
 	checks.check(
@@ -644,7 +690,7 @@ async function runIdleParent(ctx, _baseEnv, _teardown, spec) {
 	const first = alerts[0];
 	const afterMs = first && span.start ? first.at - span.start : undefined;
 
-	checks.check("the idle parent got exactly one idle alert", alerts.length === 1, String(alerts.length));
+	checkAlertSteps(checks, alerts, span, "wait");
 	checks.check(
 		"the alert woke the idle parent (sent with triggerTurn: true)",
 		first?.options?.triggerTurn === true,

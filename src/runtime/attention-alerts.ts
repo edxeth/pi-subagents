@@ -22,10 +22,12 @@ import { currentChildState, type ProcessProbe } from "./child-state-health.ts";
 import { type FolderWatch, watchFolders } from "./folder-watch.ts";
 import {
 	advanceSilence,
+	dueIdleAlertStep,
 	dueIdleCalls,
 	idleAlertLimitMs,
 	type IdleAlertSetting,
 	idleAlertText,
+	nextIdleAlertThresholdMs,
 	parseIdleAlertSetting,
 	PI_SUBAGENT_IDLE_ALERT,
 	progressMark,
@@ -76,6 +78,7 @@ interface IdleAlertDetails extends AlertDetailsBase {
 	reason: "idle";
 	silenceMs: number;
 	thresholdMs: number;
+	nextThresholdMs?: number;
 	declaredLimitMs?: number;
 }
 
@@ -85,16 +88,18 @@ type AttentionAlertMessage = Parameters<ParentMessageSink["sendMessage"]>[0] & {
 
 interface AttentionAlertSlot extends UnsettledRunSlot {
 	alerted: Set<string>;
+	idleAlertsSent: Map<string, number>;
 	stoppedByEscape: boolean;
 	silence: Map<string, SilenceClock>;
 }
 
 declare global {
-	var piSubagentsAttentionAlertsV4: AttentionAlertSlot | undefined;
+	var piSubagentsAttentionAlertsV5: AttentionAlertSlot | undefined;
 }
 
-const slot: AttentionAlertSlot = (globalThis.piSubagentsAttentionAlertsV4 ??= {
+const slot: AttentionAlertSlot = (globalThis.piSubagentsAttentionAlertsV5 ??= {
 	alerted: new Set(),
+	idleAlertsSent: new Map(),
 	stoppedByEscape: false,
 	silence: new Map(),
 });
@@ -167,15 +172,21 @@ function idleAlert(child: RunningSubagent, state: ChildStateSnapshot, options: I
 	const keyOf = (call: ChildRunningTool) =>
 		[child.sessionFile, state.generation, "idle", call.name, call.argsHash ?? call.args].join("\n");
 
-	const due = (limitMs === undefined ? [] : dueIdleCalls(state, clock, limitMs)).find(
-		(each) => !slot.alerted.has(keyOf(each.call)),
-	);
+	if (limitMs === undefined || !clock || remainingIdleAlerts() === 0) return undefined;
 
-	if (!due || !clock || remainingIdleAlerts() === 0) return undefined;
-	const { call, thresholdMs } = due;
-	const key = keyOf(call);
+	const due = dueIdleCalls(state, clock, limitMs)
+		.map(({ call, thresholdMs }) => {
+			const sent = slot.idleAlertsSent.get(keyOf(call)) ?? 0;
+
+			return { call, thresholdMs, step: dueIdleAlertStep(clock.silenceMs, thresholdMs, sent) };
+		})
+		.find((each) => each.step !== undefined);
+
+	if (due?.step === undefined) return undefined;
+	const { call, thresholdMs, step } = due;
+	const nextThresholdMs = nextIdleAlertThresholdMs(thresholdMs, step);
 	const used = chargeIdleAlert();
-	slot.alerted.add(key);
+	slot.idleAlertsSent.set(keyOf(call), step + 1);
 
 	const details: IdleAlertDetails = {
 		alertId: randomUUID(),
@@ -194,6 +205,8 @@ function idleAlert(child: RunningSubagent, state: ChildStateSnapshot, options: I
 
 	if (child.agent) details.agent = child.agent;
 
+	if (nextThresholdMs !== undefined) details.nextThresholdMs = nextThresholdMs;
+
 	if (call.declaredLimitMs !== undefined) details.declaredLimitMs = call.declaredLimitMs;
 
 	const content = idleAlertText({
@@ -202,6 +215,7 @@ function idleAlert(child: RunningSubagent, state: ChildStateSnapshot, options: I
 		call,
 		silenceMs: clock.silenceMs,
 		thresholdMs,
+		nextThresholdMs,
 		alert: used,
 		alertsPerTask: IDLE_ALERTS_PER_TASK,
 		canMessage: options.canMessage,

@@ -17,6 +17,10 @@ const DECLARED_LIMIT_GRACE_MS = 60_000;
 
 const DECLARED_LIMIT_CAP_MS = 60 * 60_000;
 
+const IDLE_ALERT_BACKOFF = 3;
+
+export const IDLE_ALERTS_PER_CALL = 3;
+
 const CALL_LINES = 3;
 
 const CALL_LINE_CHARS = 200;
@@ -123,12 +127,32 @@ export function dueIdleCalls(state: ChildStateSnapshot, clock: SilenceClock | un
 		.toSorted((a, b) => a.call.startedAt - b.call.startedAt);
 }
 
+function stepThresholdMs(firstThresholdMs: number, step: number) {
+	return firstThresholdMs * IDLE_ALERT_BACKOFF ** step;
+}
+
+// WARNING: returns the latest step the silence reached, so a silence held back past several steps (a sync wait, a spent budget) sends one alert, not a burst.
+export function dueIdleAlertStep(silenceMs: number, firstThresholdMs: number, sentForCall: number) {
+	let due: number | undefined;
+
+	for (let step = sentForCall; step < IDLE_ALERTS_PER_CALL; step++) {
+		if (silenceMs >= stepThresholdMs(firstThresholdMs, step)) due = step;
+	}
+
+	return due;
+}
+
+export function nextIdleAlertThresholdMs(firstThresholdMs: number, step: number) {
+	return step + 1 < IDLE_ALERTS_PER_CALL ? stepThresholdMs(firstThresholdMs, step + 1) : undefined;
+}
+
 export interface IdleAlertFacts {
 	child: Pick<RunningSubagent, "id" | "name" | "agent" | "mode">;
 	state: ChildStateSnapshot;
 	call: ChildRunningTool;
 	silenceMs: number;
 	thresholdMs: number;
+	nextThresholdMs: number | undefined;
 	alert: number;
 	alertsPerTask: number;
 	canMessage: boolean;
@@ -240,7 +264,10 @@ export function idleAlertText(facts: IdleAlertFacts) {
 		`Subagent ${child.name} [${child.id}]${agent}: no activity for ${formatElapsed(facts.silenceMs / 1000)} (${limit}) while it runs:`,
 		...callText(call),
 		...outputText(facts),
-		"It is still running; nothing was stopped. This is the only alert for this call. Quiet is not proof of a hang: builds, downloads and pipes can be silent.",
+		"It is still running; nothing was stopped. Quiet is not proof of a hang: builds, downloads and pipes can be silent.",
+		facts.nextThresholdMs === undefined
+			? "This is the last idle alert for this call."
+			: `If it stays silent, the next idle alert for this call comes after ${formatLimit(facts.nextThresholdMs)} of silence.`,
 		...(child.mode === "interactive" ? ["It runs in a visible terminal: a person may be answering it there."] : []),
 		...actionLines(facts),
 		"- If it may take longer: do nothing; its result arrives by itself. Do not poll, and do not report a result of your own before it arrives.",

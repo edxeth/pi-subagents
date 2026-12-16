@@ -211,21 +211,84 @@ function recordedChild(t: TestContext) {
 void describe("idle alerts: a child silent in a foreground call wakes its parent", () => {
 	afterEach(() => resetSubagentStateForTest());
 
-	void it("alerts once on a bash call silent for the limit, never before, and never again for that call", () => {
+	void it("alerts on a bash call silent for 10, 30 and 90 minutes, never before, and never again for that call", () => {
 		startObservationTask(undefined);
 		const child = runningChild();
 		writeState(child, { runningTools: [bashCall()] });
 
 		assert.equal(pollsFrom(T0, T0 + 10 * MINUTE - POLL_MS).length, 0, "nothing before 10 minutes of silence");
-		const taken = pollsFrom(T0 + 10 * MINUTE, T0 + 30 * MINUTE);
+		const alertedAt: number[] = [];
+		const taken: Sent[] = [];
 
-		assert.equal(taken.length, 1);
+		for (let now = T0 + 10 * MINUTE; now <= T0 + 5 * 60 * MINUTE; now += POLL_MS) {
+			for (const sent of pollsFrom(now, now)) {
+				alertedAt.push(now - T0);
+				taken.push(sent);
+			}
+		}
+
+		assert.deepEqual(alertedAt, [10 * MINUTE, 30 * MINUTE, 90 * MINUTE]);
 		const details = detailsOf(taken[0]);
 		assert.equal(details.reason, "idle");
 		assert.equal(details.tool, "bash");
-		assert.equal(details.alert, 1);
+		assert.deepEqual(
+			taken.map((sent) => detailsOf(sent).alert),
+			[1, 2, 3],
+			"each follow-up counts against the task budget",
+		);
 		assert.equal(details.alertsPerTask, 4);
 		assert.match(textOf(taken[0]), /^Subagent builder-\d+ \[i\d+\] \(worker\): no activity for 10m \(/);
+		assert.match(
+			textOf(taken[0]),
+			/If it stays silent, the next idle alert for this call comes after 30m of silence\./,
+		);
+		assert.match(textOf(taken[1]), /no activity for 30m \(the alert limit is 10m\)/);
+		assert.match(textOf(taken[1]), /the next idle alert for this call comes after 90m of silence\./);
+		assert.match(textOf(taken[2]), /This is the last idle alert for this call\./);
+	});
+
+	void it("waits 3 times longer for each follow-up, from whatever limit the first alert used", () => {
+		const alertTimes = (child: RunningSubagent, call: ChildRunningTool) => {
+			resetSubagentStateForTest();
+			startObservationTask(undefined);
+			setRunningSubagentForTest(child);
+			writeState(child, { runningTools: [call] });
+			const alertedAt: number[] = [];
+
+			for (let now = T0; now <= T0 + 200 * MINUTE; now += POLL_MS) {
+				if (pollsFrom(now, now, { setting: parseIdleAlertSetting("120") }).length > 0) alertedAt.push(now - T0);
+			}
+
+			return alertedAt;
+		};
+
+		assert.deepEqual(
+			[
+				alertTimes(runningChild({ idleAlertSeconds: 60 }), bashCall()),
+				alertTimes(runningChild(), bashCall()),
+				alertTimes(runningChild(), bashCall({ declaredLimitMs: 20 * MINUTE })),
+				alertTimes(runningChild({ idleAlertSeconds: 0 }), bashCall()),
+			],
+			[
+				[MINUTE, 3 * MINUTE, 9 * MINUTE],
+				[2 * MINUTE, 6 * MINUTE, 18 * MINUTE],
+				[21 * MINUTE, 63 * MINUTE, 189 * MINUTE],
+				[],
+			],
+		);
+	});
+
+	void it("sends one alert, the latest step reached, for a silence held back past several steps", () => {
+		startObservationTask(undefined);
+		const awaited = runningChild({ allowSteerDelivery: false });
+		writeState(awaited, { runningTools: [bashCall()] });
+		assert.equal(pollsFrom(T0, T0 + 2 * 60 * MINUTE).length, 0, "held while the parent waits for the result");
+
+		awaited.allowSteerDelivery = true;
+		const taken = pollsFrom(T0 + 2 * 60 * MINUTE + POLL_MS, T0 + 6 * 60 * MINUTE);
+
+		assert.equal(taken.length, 1, "not a burst of the steps it passed");
+		assert.match(textOf(taken[0]), /This is the last idle alert for this call\./);
 	});
 
 	void it("restarts the count on any progress: activity, a new output line, or a new call", () => {
@@ -369,7 +432,8 @@ void describe("idle alerts: a child silent in a foreground call wakes its parent
 		const firstAlert = new Map<string, number>();
 
 		for (let now = T0; now <= T0 + 61 * MINUTE; now += POLL_MS) {
-			for (const sent of pollsFrom(now, now)) firstAlert.set(detailsOf(sent).id, now - T0);
+			for (const sent of pollsFrom(now, now))
+				if (!firstAlert.has(detailsOf(sent).id)) firstAlert.set(detailsOf(sent).id, now - T0);
 		}
 
 		assert.deepEqual(
@@ -378,7 +442,7 @@ void describe("idle alerts: a child silent in a foreground call wakes its parent
 		);
 	});
 
-	void it("alerts once per command and generation: the same quiet command run again does not alert twice", () => {
+	void it("counts a command's alerts per generation: the same quiet command run again waits for its next, longer step", () => {
 		startObservationTask(undefined);
 		const child = runningChild();
 		writeState(child, { runningTools: [bashCall()] });
@@ -456,7 +520,7 @@ void describe("idle alerts: a child silent in a foreground call wakes its parent
 			for (const child of [off, ownMinute, byDefault])
 				writeState(child, { generation: String(Math.random()), runningTools: [bashCall()] });
 
-			return taken.map((sent) => detailsOf(sent).id).toSorted();
+			return [...new Set(taken.map((sent) => detailsOf(sent).id))].toSorted();
 		};
 
 		assert.deepEqual(alerted(parseIdleAlertSetting(undefined)), [ownMinute.id, byDefault.id].toSorted());
