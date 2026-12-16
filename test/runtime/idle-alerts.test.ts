@@ -225,7 +225,7 @@ void describe("idle alerts: a child silent in a foreground call wakes its parent
 		assert.equal(details.tool, "bash");
 		assert.equal(details.alert, 1);
 		assert.equal(details.alertsPerTask, 4);
-		assert.match(textOf(taken[0]), /^Subagent builder-\d+ \[i\d+\] \(worker\): no activity for 10m/);
+		assert.match(textOf(taken[0]), /^Subagent builder-\d+ \[i\d+\] \(worker\): no activity for 10m \(/);
 	});
 
 	void it("restarts the count on any progress: activity, a new output line, or a new call", () => {
