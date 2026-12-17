@@ -1,6 +1,5 @@
 import { type ExtensionAPI, type ExtensionUIContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { isJsonObject, type JsonObject, type JsonValue } from "../session/session-json.ts";
-import { fitKeepingTail } from "./cell-fit.ts";
 import { keysOf } from "./extension-keybindings.ts";
 import { readSubagentsSettings, writeSubagentsSettings } from "./subagents-settings-file.ts";
 
@@ -23,12 +22,6 @@ const DEFAULT_COLLAPSED = true;
 
 // WARNING: README (Jobs widget, subagent widget) shows these marks; a click toggles a panel only on its mark, which widget-slot.ts finds by this text.
 export const PANEL_TOGGLE_MARKS = { expanded: "[-]", collapsed: "[+]" } as const;
-
-export function panelHeader(header: string, collapsed: boolean, width: number, muted: (text: string) => string) {
-	const mark = collapsed ? PANEL_TOGGLE_MARKS.collapsed : PANEL_TOGGLE_MARKS.expanded;
-
-	return fitKeepingTail(header, ` ${muted(mark)}`, width);
-}
 
 type Notify = Pick<ExtensionUIContext, "notify">;
 

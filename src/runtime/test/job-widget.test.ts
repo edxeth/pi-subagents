@@ -38,6 +38,12 @@ class ThrowingTheme extends Theme {
 
 		return super.fg(color, text);
 	}
+
+	override style(text: string, options: Parameters<Theme["style"]>[1]) {
+		if (this.failing) throw new Error("theme draw failed");
+
+		return super.style(text, options);
+	}
 }
 
 function drawn(content: RecordingUi["widgets"][number]["content"], width: number) {

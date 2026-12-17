@@ -7,9 +7,9 @@ export function cutToCells(text: string, cells: number) {
 	return visibleWidth(text) <= cells ? text : truncateToWidth(text, Math.max(1, cells), "…").replaceAll(SGR_RESET, "");
 }
 
-// WARNING: keeps the whole tail and cuts the text before it; a width that cannot hold the tail and one cell of text cuts the joined line instead.
-export function fitKeepingTail(text: string, tail: string, cells: number) {
-	return visibleWidth(tail) < cells ? fitWithTail(text, tail, cells) : cutToCells(`${text}${tail}`, cells);
+// WARNING: a cut of styled text keeps the reset pi-tui adds at the cut, so no color runs on past the ellipsis.
+export function cutStyledToCells(text: string, cells: number) {
+	return visibleWidth(text) <= cells ? text : truncateToWidth(text, Math.max(1, cells), "…");
 }
 
 export function fitWithTail(text: string, tail: string, cells: number) {

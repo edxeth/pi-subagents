@@ -55,7 +55,10 @@ const panels = new WeakMap<object, Component>();
 function lastText(ui: ReturnType<typeof recordingUi>) {
 	const content = shown(ui).at(-1)?.content;
 
-	if (content === undefined || Array.isArray(content)) return String(content);
+	// WARNING: the panel styles each part of a line on its own, so its text is read without the escapes, also in RPC's text lines.
+	if (content === undefined) return String(content);
+
+	if (Array.isArray(content)) return String(content.map(stripAnsi));
 
 	if (!panels.has(content)) {
 		const tui = new FixtureTui(120);

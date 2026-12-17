@@ -3,13 +3,14 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import { shownTitle } from "../tools/job-title.ts";
 import type { WidgetThemeLike } from "../types.ts";
 import { type BackgroundJob, listJobs, subscribeJobs } from "./background-jobs.ts";
-import { cutToCells } from "./cell-fit.ts";
+import { cutStyledToCells, cutToCells } from "./cell-fit.ts";
 import { isCoordinatorOnlyTurnStop } from "./coordinator-turn-stop.ts";
 import { shortcutLabel } from "./extension-keybindings.ts";
 import { jobsBusySince } from "./busy-span.ts";
 import { runningTime } from "./child-jobs-view.ts";
 import { escapeControl } from "./document-pages.ts";
-import { installPanelCollapse, type PanelCollapse, panelCollapse, panelHeader } from "./panel-collapse.ts";
+import { installPanelCollapse, type PanelCollapse, panelCollapse } from "./panel-collapse.ts";
+import { type PanelPalette, panelPalette } from "./panel-palette.ts";
 import { formatElapsedSince } from "./elapsed-format.ts";
 import { createWidgetSlot } from "./widget-slot.ts";
 import { WORKING_MARK } from "./working-mark.ts";
@@ -44,27 +45,30 @@ export function hideJobPanel() {
 	};
 }
 
+// WARNING: DESIGN.md (Typography): a title is bold, a command (a job without a title) regular.
 function labelOf(job: BackgroundJob) {
 	return job.title === undefined
-		? { text: escapeControl(job.command.replace(/\s+/g, " ").trim()), tone: "dim" }
-		: { text: shownTitle(job.title), tone: "muted" };
+		? { text: escapeControl(job.command.replace(/\s+/g, " ").trim()), bold: false }
+		: { text: shownTitle(job.title), bold: true };
 }
 
 // WARNING: README (Jobs widget): the title takes what the id and the time leave; under 12 cells for a title, the id goes.
-function jobRows(theme: WidgetThemeLike, shown: readonly BackgroundJob[], now: number, width: number) {
+function jobRows(palette: PanelPalette, shown: readonly BackgroundJob[], now: number, width: number) {
 	return shown.map((job, index) => {
 		const connector = index === shown.length - 1 ? "└─" : "├─";
-		const lead = `${theme.fg("dim", connector)} ${theme.fg("accent", WORKING_MARK)} `;
+		const lead = `${palette.secondary(connector)} ${palette.accent(WORKING_MARK, true)} `;
 		const label = labelOf(job);
-		const time = `${SEPARATOR}${runningTime(job, now)}`;
+		const elapsed = runningTime(job, now);
+		const time = `${SEPARATOR}${elapsed}`;
 		const id = `${SEPARATOR}${job.id}`;
 		const room = width - visibleWidth(`${connector} ${WORKING_MARK} `) - visibleWidth(time);
 		const withId = room - visibleWidth(id);
 		const showId = withId >= Math.min(MIN_TITLE_CELLS, visibleWidth(label.text));
 		const title = cutToCells(label.text, Math.max(1, showId ? withId : room));
-		const row = `${lead}${theme.fg(label.tone, title)}${theme.fg("dim", `${showId ? id : ""}${time}`)}`;
+		const facts = `${palette.secondary(`${showId ? id : ""}${SEPARATOR}`)}${palette.text(elapsed)}`;
+		const row = `${lead}${palette.text(title, label.bold)}${facts}`;
 
-		return cutToCells(row, width);
+		return cutStyledToCells(row, width);
 	});
 }
 
@@ -82,20 +86,16 @@ export function jobWidgetLines(
 	const shown = running.slice(-SHOWN_JOBS);
 	const more = running.length - shown.length;
 
-	const header =
-		theme.fg("accent", "■") +
-		" " +
-		theme.fg("accent", "Jobs") +
-		theme.fg("dim", ` · ${running.length} running · ${formatElapsedSince(busySince, now)}`);
-
-	const top = panelHeader(header, collapsed, width, (text) => theme.fg("muted", text));
+	const palette = panelPalette(theme, "jobs");
+	const facts = [`${running.length} running`, formatElapsedSince(busySince, now)];
+	const top = palette.heading("■", "Jobs", facts, collapsed, width);
 
 	// WARNING: README (Jobs widget): a collapsed panel keeps only its header and drops the rows and the row for the rest; a narrow width cuts the header, not the mark.
 	if (collapsed) return [top];
 
-	const rest = more === 0 ? [] : [cutToCells(theme.fg("muted", moreText(more)), width)];
+	const rest = more === 0 ? [] : [palette.secondary(cutToCells(moreText(more), width))];
 
-	return [top, ...jobRows(theme, shown, now, width), ...rest];
+	return [top, ...jobRows(palette, shown, now, width), ...rest];
 }
 
 export function installJobWidget(pi: ExtensionAPI, collapse: PanelCollapse = panelCollapse) {
@@ -136,7 +136,7 @@ export function installJobWidget(pi: ExtensionAPI, collapse: PanelCollapse = pan
 			return;
 		}
 
-		// WARNING: SAFETY: the SDK theme's fg accepts its ThemeColor names; this widget passes only "accent", "dim" and "muted".
+		// WARNING: SAFETY: the SDK theme's fg and style accept its ThemeColor and ThemeBg names; this widget colors only through panel-palette.ts, which passes the Pi theme tokens it lists (toneTokens, TINT_BASE) and colors mixed from them.
 		const theme = current.ui.theme as WidgetThemeLike;
 
 		const jobs = listJobs();

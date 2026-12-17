@@ -1,4 +1,3 @@
-import { agentTag } from "../agents/agent-tag.ts";
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
 import {
@@ -39,6 +38,7 @@ import { requestShutdown } from "./child-shutdown.ts";
 import { registerHostedTerminalStatus } from "./hosted-terminal-status.ts";
 import { childHelperOwnsSessionBash, childHelperRegistersExecCommand } from "./child-exec-command-owner.ts";
 import { installChildJobLifecycle } from "./child-job-lifecycle.ts";
+import { paneIdentityLine } from "./pane-identity.ts";
 
 type ChildExecCommandModule = Pick<typeof import("./child-exec-command.ts"), "default">;
 
@@ -158,27 +158,9 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 		ctx.ui.setWidget(
 			"subagent-tools",
 			(tui: TUI, theme: Theme) => ({
-				render: () => {
-					const avail = Math.max(1, tui.terminal.columns - 1);
-
-					const visibleLabel = subagentAgent ? `${subagentName} ${agentTag(subagentAgent)}` : subagentName;
-					const visiblePrefix = "▸ Agent ";
-
-					let displayLabel = visibleLabel;
-
-					if (visiblePrefix.length + visibleLabel.length > avail) {
-						const maxLabel = Math.max(0, avail - visiblePrefix.length - 1);
-						displayLabel = visibleLabel.slice(0, maxLabel) + "…";
-					}
-
-					const nameLen = Math.min(subagentName.length, displayLabel.length);
-					const styledName = theme.bold(displayLabel.slice(0, nameLen));
-					const styledSuffix = nameLen < displayLabel.length ? theme.fg("muted", displayLabel.slice(nameLen)) : "";
-
-					const line = `${theme.fg("accent", "▸")} ${theme.fg("accent", "Agent")} ${styledName}${styledSuffix}`;
-
-					return [line];
-				},
+				render: (width: number) => [
+					paneIdentityLine(theme, subagentName, subagentAgent, Math.min(width, tui.terminal.columns)),
+				],
 				invalidate: () => {},
 			}),
 			{ placement: "aboveEditor" },

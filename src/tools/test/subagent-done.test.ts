@@ -29,8 +29,11 @@ import {
 } from "../../../test/tools/extension-events.ts";
 import { assistantMessage, toolResultMessage, userMessage } from "../../../test/tools/agent-loop-messages.ts";
 import { FixtureTui } from "../../../test/support/tui-stub.ts";
-import { rendererTheme } from "../../../test/support/theme.ts";
+import { RENDERER_THEME_BACKGROUND, RENDERER_THEME_FOREGROUND, rendererTheme } from "../../../test/support/theme.ts";
+import { cellsOf, styledCells, truecolorOf } from "../../../test/support/styled-cells.ts";
 import { stripAnsi } from "../../../test/tools/overlay-harness.ts";
+import { Theme } from "@earendil-works/pi-coding-agent";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import { SUBAGENT_ROLE_NOTE } from "../child-system-prompt.ts";
 
 function loadChild() {
@@ -623,5 +626,122 @@ void describe("session_start subagent widget label", () => {
 		} finally {
 			restoreEnv({ PI_SUBAGENT_NAME: originalName, PI_SUBAGENT_AGENT: originalAgent });
 		}
+	});
+});
+
+function renderIdentity(
+	name: string,
+	agent: string | undefined,
+	columns: number,
+	width: number,
+	theme: Theme = rendererTheme(),
+) {
+	const originalName = process.env.PI_SUBAGENT_NAME;
+	const originalAgent = process.env.PI_SUBAGENT_AGENT;
+	process.env.PI_SUBAGENT_NAME = name;
+
+	if (agent === undefined) delete process.env.PI_SUBAGENT_AGENT;
+	else process.env.PI_SUBAGENT_AGENT = agent;
+
+	try {
+		const recorder = loadChild();
+		const ui = recordingUi();
+		recorder.emit(sessionStartEvent(), extensionContext({ ui }));
+		const factory = ui.widgets.find((entry) => entry.key === "subagent-tools")?.content;
+
+		if (!factory || Array.isArray(factory)) throw new Error("expected a custom widget factory");
+
+		return factory(new FixtureTui(columns, 24), theme).render(width);
+	} finally {
+		restoreEnv({ PI_SUBAGENT_NAME: originalName, PI_SUBAGENT_AGENT: originalAgent });
+	}
+}
+
+function shownAt(columns: number) {
+	return renderIdentity("night-scout", "scout-agent", columns, 80).map(stripAnsi);
+}
+
+void describe("session_start subagent pane identity line (DESIGN.md Components: Current pane)", () => {
+	void it("shows This pane: name · role one cell in, accent prefix, bold text name, regular text role", () => {
+		const theme = new Theme(
+			{ ...RENDERER_THEME_FOREGROUND, accent: "#d0b050", text: "#e0e0e0" },
+			RENDERER_THEME_BACKGROUND,
+			"truecolor",
+		);
+
+		const accent = truecolorOf(theme.getFgAnsi("accent"));
+		const text = truecolorOf(theme.getFgAnsi("text"));
+		const [line = ""] = renderIdentity("night-scout", "scout-agent", 80, 80, theme);
+
+		assert.deepEqual(
+			styledCells(line),
+			cellsOf([
+				[" ", undefined],
+				["This pane:", accent],
+				[" ", undefined],
+				["night-scout", text, true],
+				[" · scout-agent", text],
+			]),
+		);
+	});
+
+	void it("shows no separator when the launch names no role", () => {
+		const lines = renderIdentity("night-scout", undefined, 80, 80);
+
+		assert.deepEqual(lines.map(stripAnsi), [" This pane: night-scout"]);
+	});
+
+	void it("omits separator and role together once the full line no longer fits with its one-cell insets", () => {
+		assert.deepEqual(renderIdentity("night-scout", "scout-agent", 38, 80).map(stripAnsi), [
+			" This pane: night-scout · scout-agent",
+		]);
+		assert.deepEqual(renderIdentity("night-scout", "scout-agent", 37, 80).map(stripAnsi), [" This pane: night-scout"]);
+	});
+
+	void it("drops the prefix before cutting the name, then cuts the name with an ellipsis", () => {
+		assert.deepEqual(shownAt(24), [" This pane: night-scout"]);
+		assert.deepEqual(shownAt(23), [" night-scout"]);
+		assert.deepEqual(shownAt(13), [" night-scout"]);
+		assert.deepEqual(shownAt(12), [" night-sco…"]);
+		assert.deepEqual(shownAt(3), [" …"]);
+	});
+
+	void it("fits the lesser of the render width and the terminal columns", () => {
+		assert.deepEqual(renderIdentity("night-scout", "scout-agent", 80, 30).map(stripAnsi), [" This pane: night-scout"]);
+		assert.deepEqual(renderIdentity("night-scout", "scout-agent", 30, 80).map(stripAnsi), [" This pane: night-scout"]);
+	});
+
+	void it("never exceeds the smaller width, keeping one cell free on the right, for wide role text too", () => {
+		for (const agent of ["scout-agent", "研究者", "🔬-scout", "a\t\t\tb", "line\nbreak", undefined]) {
+			for (let columns = 1; columns <= 50; columns++) {
+				for (const width of [columns, columns + 7, Math.max(1, columns - 5)]) {
+					const limit = Math.min(columns, width);
+					const lines = renderIdentity("night-scout", agent, columns, width);
+
+					for (const line of lines) {
+						assert.ok(
+							visibleWidth(line) <= Math.max(0, limit - 1),
+							`${JSON.stringify(stripAnsi(line))} at ${limit} for ${String(agent)}`,
+						);
+					}
+				}
+			}
+		}
+	});
+
+	void it("shows tabs, newlines and control characters of a name or role as one line of plain text", () => {
+		assert.deepEqual(renderIdentity("night\tscout", "a\t\t\tb", 80, 80).map(stripAnsi), [
+			" This pane: night scout · a b",
+		]);
+		assert.deepEqual(renderIdentity("night-scout", "\u001b[2Jred\u0007", 80, 80).map(stripAnsi), [
+			" This pane: night-scout · \\u001b[2Jred\\u0007",
+		]);
+	});
+
+	void it("keeps a wide role whole when it fits, measured in cells", () => {
+		assert.deepEqual(renderIdentity("night-scout", "研究者", 33, 80).map(stripAnsi), [
+			" This pane: night-scout · 研究者",
+		]);
+		assert.deepEqual(renderIdentity("night-scout", "研究者", 32, 80).map(stripAnsi), [" This pane: night-scout"]);
 	});
 });

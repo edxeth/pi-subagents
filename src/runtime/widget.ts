@@ -3,10 +3,10 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { type AppendedLinesCursor, readAppendedLines } from "./appended-lines.ts";
 import { type BusySpan, followBusySpan } from "./busy-span.ts";
-import { fitWithTail } from "./cell-fit.ts";
 import { formatElapsedSince, nextElapsedChangeAt } from "./elapsed-format.ts";
 import { rosterChanged } from "./roster-change.ts";
-import { type PanelCollapse, panelCollapse, panelHeader } from "./panel-collapse.ts";
+import { type PanelCollapse, panelCollapse } from "./panel-collapse.ts";
+import { type PanelPalette, panelPalette } from "./panel-palette.ts";
 import { createWidgetRefresh } from "./widget-refresh.ts";
 import { createWidgetSlot, textPanel } from "./widget-slot.ts";
 import { WORKING_MARK } from "./working-mark.ts";
@@ -14,9 +14,12 @@ import {
 	firstNonEmptyLine,
 	formatCompactCount,
 	getTerminalColumns,
+	type AttemptRow,
+	attemptRowLine,
 	ordinaryStatsParts,
 	overflowHint,
 	renderAgentBadge,
+	stepLine,
 } from "./widget-format.ts";
 import {
 	contextTokensOf,
@@ -29,15 +32,8 @@ import { readVerifiedRunDisplay, type VerifiedCandidateDisplay } from "../vf/wid
 import { verifiedRunFilePaths } from "../vf/run/types.ts";
 import type { RunningSubagent, SessionUsage, WidgetThemeLike, WidgetTuiLike } from "../types.ts";
 
-interface AttemptRow {
-	label: string;
-	detail: string[];
-	stepTail?: string;
-	dim: boolean;
-}
-
 interface WidgetFrame {
-	theme: WidgetThemeLike;
+	palette: PanelPalette;
 	now: number;
 	lineWidth: number;
 	nextLabelChangeAt: number;
@@ -73,26 +69,12 @@ function elapsedLabel(frame: WidgetFrame, from: number) {
 	return formatElapsedSince(from, frame.now);
 }
 
-function elapsedTail(frame: WidgetFrame, startedAt: number | undefined) {
-	return startedAt === undefined ? "" : ` · ${elapsedLabel(frame, startedAt)}`;
+function stepElapsed(frame: WidgetFrame, startedAt: number | undefined) {
+	return startedAt === undefined ? undefined : elapsedLabel(frame, startedAt);
 }
 
 function sameLines(left: readonly string[] | undefined, right: readonly string[]) {
 	return left !== undefined && left.length === right.length && left.every((line, index) => line === right[index]);
-}
-
-function attemptRowLine(frame: WidgetFrame, childConnector: string, row: AttemptRow, isLastRow: boolean) {
-	const { theme } = frame;
-	const rowConnector = isLastRow ? "└─" : "├─";
-	const tone = row.dim ? "muted" : "dim";
-	const lead = `${theme.fg("dim", childConnector)}${theme.fg("dim", `  ${rowConnector}`)} ${theme.fg(tone, row.label)} `;
-	const [state = "", ...facts] = row.detail;
-	const room = frame.lineWidth - visibleWidth(`${lead}· `);
-	const stepTail = row.stepTail ?? "";
-	const withFacts = `${stepTail}${facts.map((fact) => ` · ${fact}`).join("")}`;
-	const tail = visibleWidth(withFacts) < room ? withFacts : stepTail;
-
-	return lead + theme.fg("dim", `· ${fitWithTail(state, tail, room)}`);
 }
 
 function agentConnectors(index: number, count: number) {
@@ -400,23 +382,23 @@ export class SubagentWidgetManager {
 		const width = tui?.terminal?.columns ?? getTerminalColumns();
 		const lineWidth = Math.max(1, width - 4);
 
-		const frame: WidgetFrame = { theme, now: Date.now(), lineWidth, nextLabelChangeAt: Number.POSITIVE_INFINITY };
-		const lines = this.renderAgentRows(agents, busySince, frame).map((line) => truncateToWidth(line, lineWidth));
+		const frame: WidgetFrame = {
+			palette: panelPalette(theme, "agents"),
+			now: Date.now(),
+			lineWidth,
+			nextLabelChangeAt: Number.POSITIVE_INFINITY,
+		};
+
+		const lines = this.renderAgentRows(agents, busySince, frame).map((line) => truncateToWidth(line, lineWidth, "…"));
 
 		return { lines, nextLabelChangeAt: frame.nextLabelChangeAt };
 	}
 
 	private renderAgentRows(agents: RunningSubagent[], busySince: number, frame: WidgetFrame) {
-		const { theme } = frame;
-
-		const header =
-			theme.fg("accent", "●") +
-			" " +
-			theme.fg("accent", "Agents") +
-			theme.fg("dim", ` · ${agents.length} running · ${elapsedLabel(frame, busySince)}`);
-
+		const { palette } = frame;
+		const facts = [`${agents.length} running`, elapsedLabel(frame, busySince)];
 		const collapsed = this.collapse.isCollapsed("agents");
-		const top = panelHeader(header, collapsed, frame.lineWidth, (text) => theme.fg("muted", text));
+		const top = palette.heading("●", "Agents", facts, collapsed, frame.lineWidth);
 
 		// WARNING: README (subagent widget): a collapsed panel keeps only its header and drops every other row, the overflow row too; a narrow width cuts the header, not the mark.
 		if (collapsed) return [top];
@@ -468,7 +450,7 @@ export class SubagentWidgetManager {
 			lines.push(...this.ordinaryAgentLines(agent, frame, connector, childConnector));
 		}
 
-		const hint = overflowHint(theme, hiddenCount, candidatesTruncated);
+		const hint = overflowHint(palette, hiddenCount, candidatesTruncated);
 
 		if (hint) lines.push(hint);
 
@@ -476,27 +458,27 @@ export class SubagentWidgetManager {
 	}
 
 	private ordinaryAgentLines(agent: RunningSubagent, frame: WidgetFrame, connector: string, childConnector: string) {
-		const { theme } = frame;
+		const { palette } = frame;
 		const stats = ordinaryStatsParts(agent);
 
 		const header =
-			theme.fg("dim", connector) +
-			` ${theme.fg("accent", WORKING_MARK)} ${theme.bold(agent.name)} ${renderAgentBadge(theme, agent)}` +
-			(stats.length > 0 ? ` ${theme.fg("dim", "·")} ${theme.fg("dim", stats.join(" · "))}` : "");
+			palette.secondary(connector) +
+			` ${palette.accent(WORKING_MARK, true)} ${palette.text(agent.name, true)} ${renderAgentBadge(palette, agent)}` +
+			(stats.length > 0 ? ` ${palette.secondary(`· ${stats.join(" · ")}`)}` : "");
 
 		const lines = [header];
 
 		const displayTitle = agent.taskPreview ?? firstNonEmptyLine(agent.title ?? agent.task, 46);
 
 		if (displayTitle) {
-			const modelSuffix = agent.modelRef ? theme.fg("dim", ` · ${agent.modelRef}`) : "";
-			lines.push(theme.fg("dim", childConnector) + theme.fg("muted", `  ${displayTitle}`) + modelSuffix);
+			const modelSuffix = agent.modelRef ? palette.secondary(` · ${agent.modelRef}`) : "";
+			lines.push(palette.secondary(childConnector) + palette.text(`  ${displayTitle}`) + modelSuffix);
 		}
 
 		const step = currentStep(agent);
 		const room = frame.lineWidth - visibleWidth(`${childConnector}  `);
-		const activity = fitWithTail(step.text, elapsedTail(frame, step.startedAt), room);
-		lines.push(theme.fg("dim", childConnector) + theme.fg("dim", `  ${activity}`));
+		const activity = stepLine(palette, step.text, stepElapsed(frame, step.startedAt), room);
+		lines.push(`${palette.secondary(childConnector)}  ${activity}`);
 
 		return lines;
 	}
@@ -510,12 +492,12 @@ export class SubagentWidgetManager {
 		childConnector: string,
 		linesLeft: number,
 	) {
-		const { theme } = frame;
+		const { palette } = frame;
 
 		const header =
-			theme.fg("dim", connector) +
-			` ${theme.fg("accent", WORKING_MARK)} ${theme.bold(agent.name)} ${renderAgentBadge(theme, agent)}` +
-			` ${theme.fg("dim", "·")} ${theme.fg("dim", `${display.candidateCount} attempts · ${verifiedPhase(display)}`)}`;
+			palette.secondary(connector) +
+			` ${palette.accent(WORKING_MARK, true)} ${palette.text(agent.name, true)} ${renderAgentBadge(palette, agent)}` +
+			` ${palette.secondary(`· ${display.candidateCount} attempts · ${verifiedPhase(display)}`)}`;
 
 		const lines = [header];
 
@@ -530,7 +512,13 @@ export class SubagentWidgetManager {
 
 		for (const [i, row] of visibleRows.entries()) {
 			lines.push(
-				attemptRowLine(frame, childConnector, row, i === visibleRows.length - 1 && visibleRows.length === rows.length),
+				attemptRowLine(
+					palette,
+					frame.lineWidth,
+					childConnector,
+					row,
+					i === visibleRows.length - 1 && visibleRows.length === rows.length,
+				),
 			);
 		}
 
@@ -538,7 +526,7 @@ export class SubagentWidgetManager {
 
 		if (hiddenRows > 0) {
 			const noun = hiddenRows === 1 ? "attempt" : "attempts";
-			lines.push(theme.fg("muted", `${childConnector}  ... (+${hiddenRows} more ${noun})`));
+			lines.push(palette.secondary(`${childConnector}  ... (+${hiddenRows} more ${noun})`));
 		}
 
 		return { lines, truncated: hiddenRows > 0 };
@@ -565,7 +553,7 @@ export class SubagentWidgetManager {
 			rows.push({
 				label: `attempt ${candidate.index}`,
 				detail,
-				stepTail: step ? elapsedTail(frame, step.startedAt) : undefined,
+				elapsed: step ? stepElapsed(frame, step.startedAt) : undefined,
 				dim: candidate.settled,
 			});
 		}
@@ -575,7 +563,7 @@ export class SubagentWidgetManager {
 
 	private renderWidgetNow() {
 		if (!this.latestCtx?.hasUI) return;
-		// WARNING: SAFETY: the SDK theme's fg takes ThemeColor names; this widget passes only "accent", "dim" and "muted".
+		// WARNING: SAFETY: the SDK theme's fg and style take ThemeColor and ThemeBg names; this widget colors only through panel-palette.ts, which passes the Pi theme tokens it lists (toneTokens, TINT_BASE) and colors mixed from them.
 		const theme = this.latestCtx.ui.theme as WidgetThemeLike;
 
 		const { lines, nextLabelChangeAt } = this.renderSubagentWidget(

@@ -1,4 +1,5 @@
 import type { Readable, Writable } from "node:stream";
+import type { Color } from "@earendil-works/pi-tui";
 import type { ModelUsage } from "./session/run-usage.ts";
 import type { StoredSubagentLaunchMetadata } from "./session/session-files.ts";
 import type { Claim, WorktreeRecord } from "./worktree/record.ts";
@@ -289,9 +290,13 @@ export interface SubagentPingMessageDetails {
 	timeoutKillFailed?: boolean;
 }
 
+// WARNING: Pi's Theme has every member; a theme without colors and style (a test double) draws with its fg tokens alone, as an indexed theme does (panel-palette.ts).
 export interface WidgetThemeLike {
 	fg(tone: string, text: string): string;
 	bold(text: string): string;
+	readonly appearance?: "dark" | "light";
+	readonly colors?: Readonly<Record<string, Color | undefined>>;
+	style?(text: string, options: { fg?: Color | string; bg?: Color | string; bold?: boolean }): string;
 }
 
 export interface WidgetTuiLike {
