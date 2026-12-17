@@ -170,7 +170,7 @@ export function withKeyDefaults(settings: JsonObject) {
 		value[action] = keys.length === 1 ? keys[0] : [...keys];
 	}
 
-	return { key: "keybindings", value, added: added.map((action) => `keybindings.${action}`) };
+	return { key: "keybindings", value };
 }
 
 export function keysOf(action: KeyAction) {

@@ -32,7 +32,7 @@ function readSettings(dir: string) {
 }
 
 void describe("defaults written into pi-subagents.json at a top-level TUI session start (README: UI, Keybindings)", () => {
-	void it("adds each keybinding action and panel the file leaves out, keeps what the operator wrote and the other keys, and says so once", () => {
+	void it("adds each keybinding action and panel the file leaves out, keeps what the operator wrote and the other keys, and shows no notice", () => {
 		const dir = createTestDir();
 		const file = join(dir, "pi-subagents.json");
 
@@ -56,14 +56,7 @@ void describe("defaults written into pi-subagents.json at a top-level TUI sessio
 			},
 			panels: { jobs: "expanded", agents: "collapsed" },
 		});
-		assert.deepEqual(
-			ui.notifications.map((note) => note.type),
-			["info"],
-		);
-		assert.match(
-			ui.notifications[0]?.message ?? "",
-			/keybindings\.agents\.list\.toggle, keybindings\.agents\.panel\.toggle, panels\.agents/,
-		);
+		assert.deepEqual(ui.notifications, [], "the defaults are added without a notice");
 
 		const written = readFileSync(file, "utf8");
 

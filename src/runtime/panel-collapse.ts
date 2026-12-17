@@ -123,7 +123,7 @@ export function withPanelDefaults(settings: JsonObject) {
 	if (added.length === 0) return undefined;
 	const value: JsonObject = { ...panels, ...Object.fromEntries(added.map((name) => [name, word])) };
 
-	return { key: SETTINGS_KEY, value, added: added.map((name) => `${SETTINGS_KEY}.${name}`) };
+	return { key: SETTINGS_KEY, value };
 }
 
 export const panelCollapse = createPanelCollapse();
