@@ -96,7 +96,7 @@ export function ordinaryStatsParts(agent: RunningSubagent) {
 
 // WARNING: README (keybindings): names the first configured key, or the command when the key is turned off.
 function showAllWith() {
-	return shortcutLabel("subagents.overlay") ?? "/subagents";
+	return shortcutLabel("agents.list.toggle") ?? "/subagents";
 }
 
 export function overflowHint(theme: WidgetThemeLike, hiddenCount: number, candidatesTruncated: boolean) {

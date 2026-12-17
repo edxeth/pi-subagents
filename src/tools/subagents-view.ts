@@ -119,7 +119,7 @@ export function registerSubagentsView(pi: ExtensionAPI, runtime: OverlayRuntime)
 		},
 	});
 
-	for (const key of keysOf("subagents.overlay")) {
+	for (const key of keysOf("agents.list.toggle")) {
 		pi.registerShortcut?.(key, {
 			description: "Toggle subagent manager",
 			handler: async (_ctx) => {

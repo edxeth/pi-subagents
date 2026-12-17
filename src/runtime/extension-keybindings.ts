@@ -1,16 +1,22 @@
 import { type ExtensionAPI, type ExtensionUIContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { KeyId } from "@earendil-works/pi-tui";
-import { isJsonObject, type JsonValue, readJsonString, readJsonStringArray } from "../session/session-json.ts";
+import {
+	isJsonObject,
+	type JsonObject,
+	type JsonValue,
+	readJsonString,
+	readJsonStringArray,
+} from "../session/session-json.ts";
 import { canonicalKey, sharesInput } from "./key-ids.ts";
 import { type ReservedKey, readReservedKeys, reservedKeyFor } from "./pi-reserved-keys.ts";
 import { readSubagentsSettings } from "./subagents-settings-file.ts";
 
 // WARNING: README (pi-subagents.json, keybindings) lists these action ids and defaults; the defaults are the keys this extension always had.
 const DEFAULT_KEYS = {
-	"subagents.overlay": ["alt+s"],
-	"jobs.overlay": ["alt+j"],
-	"agentsPanel.toggle": ["alt+shift+s"],
-	"jobsPanel.toggle": ["alt+shift+j"],
+	"agents.list.toggle": ["alt+s"],
+	"agents.panel.toggle": ["alt+shift+s"],
+	"jobs.list.toggle": ["alt+j"],
+	"jobs.panel.toggle": ["alt+shift+j"],
 } as const satisfies Record<string, readonly KeyId[]>;
 
 export type KeyAction = keyof typeof DEFAULT_KEYS;
@@ -148,6 +154,25 @@ export function loadKeybindings(agentDir = getAgentDir()) {
 	loaded = parseKeybindings(read.ok ? read.data.keybindings : undefined, read.path, reserved);
 
 	return loaded;
+}
+
+// WARNING: README (keybindings): the keybindings value with each action it leaves out added with its default key, for a value that is missing or an object; undefined when nothing is missing or the value is the operator's to fix.
+export function withKeyDefaults(settings: JsonObject) {
+	const raw = settings.keybindings;
+
+	if (raw !== undefined && !isJsonObject(raw)) return undefined;
+	const value: JsonObject = { ...raw };
+	const added = ACTIONS.filter((action) => !Object.hasOwn(value, action));
+
+	if (added.length === 0) return undefined;
+
+	for (const action of added) {
+		const keys = DEFAULT_KEYS[action];
+
+		value[action] = keys.length === 1 ? keys[0] : [...keys];
+	}
+
+	return { key: "keybindings", value, added: added.map((action) => `keybindings.${action}`) };
 }
 
 export function installKeybindings(pi: ExtensionAPI, agentDir?: string) {

@@ -1,4 +1,5 @@
 import { type JsonObject, readJsonString } from "../session-json.ts";
+import { expandSharedPanels } from "../../../test/support/expanded-panels.ts";
 import type { SubagentResult } from "../../types.ts";
 import {
 	ASSISTANT_MSG,
@@ -523,6 +524,7 @@ void describe("fork session launch behavior", () => {
 			task: "Wait here",
 			deliveryState: "awaited" as const,
 		});
+		expandSharedPanels();
 		const widget = renderSubagentWidgetForTest().join("\n");
 		assert.match(widget, /Detached child \(scout\)/);
 		assert.match(widget, /Awaited child \(researcher\)/);

@@ -10,6 +10,7 @@ import * as fc from "fast-check";
 import { SubagentWidgetManager } from "../widget.ts";
 import { createSessionStatsFold, foldSessionEntry, sessionStatsOf } from "../widget-session-stats.ts";
 import type { RunningSubagent, SessionEntryLike, SessionMessageLike } from "../../types.ts";
+import { expandedPanels } from "../../../test/support/expanded-panels.ts";
 
 const NOW = 1_800_000_000_000;
 
@@ -75,7 +76,7 @@ function sessions(t: TestContext) {
 }
 
 function activityLine(agent: RunningSubagent, width = 120) {
-	const widget = new SubagentWidgetManager(() => [agent]);
+	const widget = new SubagentWidgetManager(() => [agent], expandedPanels());
 	widget.refreshRunningSubagentStateForTest(agent);
 
 	return widget.renderForTest(width).at(-1);
@@ -84,7 +85,7 @@ function activityLine(agent: RunningSubagent, width = 120) {
 void describe("widget step time", () => {
 	void it("counts a pending call from the message that made it, live, while no result is written", (t) => {
 		const agent = sessions(t)([user(300_000), calls(125_000, ["c1", "codemode"])]);
-		const widget = new SubagentWidgetManager(() => [agent]);
+		const widget = new SubagentWidgetManager(() => [agent], expandedPanels());
 		widget.refreshRunningSubagentStateForTest(agent);
 
 		assert.equal(widget.renderForTest().at(-1), "     codemode… · 2m 5s");
@@ -120,7 +121,7 @@ void describe("widget step time", () => {
 		const session = sessions(t);
 		const earlier = [LAUNCH, user(86_500_000), reply(86_400_000, "previous run reply")];
 		const agent = { ...session(earlier, 5_000), launchEntryCount: earlier.length };
-		const widget = new SubagentWidgetManager(() => [agent]);
+		const widget = new SubagentWidgetManager(() => [agent], expandedPanels());
 		widget.refreshRunningSubagentStateForTest(agent);
 
 		assert.equal(widget.renderForTest().at(-1), "     thinking… · 5s");
@@ -204,7 +205,7 @@ void describe("widget step time", () => {
 
 	void it("re-reads an unchanged transcript after a reload, so a stuck step still gets its time", (t) => {
 		const agent = sessions(t)([user(300_000), calls(125_000, ["c1", "codemode"])]);
-		new SubagentWidgetManager(() => [agent]).refreshRunningSubagentStateForTest(agent);
+		new SubagentWidgetManager(() => [agent], expandedPanels()).refreshRunningSubagentStateForTest(agent);
 		agent.activityStartedAt = undefined;
 
 		assert.equal(activityLine(agent), "     codemode… · 2m 5s");

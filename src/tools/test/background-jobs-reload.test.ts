@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { strict as assert } from "node:assert";
@@ -93,6 +93,8 @@ const { RENDER_KEY_HINTS, rendererTheme } = await import("../../../test/support/
 
 const { stripAnsi } = await import("../../../test/tools/overlay-harness.ts");
 
+const { EXPANDED_PANELS_SETTINGS } = await import("../../../test/support/expanded-panels.ts");
+
 usePrivateAgentDir();
 
 void describe("background jobs across /reload", () => {
@@ -107,6 +109,10 @@ void describe("background jobs across /reload", () => {
 		const ui = recordingUi({ theme });
 
 		process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifact-root");
+		writeFileSync(
+			join(process.env.PI_CODING_AGENT_DIR ?? "", "pi-subagents.json"),
+			JSON.stringify(EXPANDED_PANELS_SETTINGS),
+		);
 		recorder.builtinToolNames.add("bash");
 		recorder.setActiveTools(["bash"]);
 		registerBackgroundCommandTool(recorder.api, () => true);

@@ -6,17 +6,15 @@ import { recordingUi } from "../../../test/support/extension-context.ts";
 
 usePrivateAgentDir();
 
-const KEYS = { agents: "agentsWidgetCollapsed", jobs: "jobsWidgetCollapsed" } as const;
-
 const others = fc.dictionary(
-	fc.string({ maxLength: 8 }).filter((name) => name !== KEYS.agents && name !== KEYS.jobs),
+	fc.string({ maxLength: 8 }).filter((name) => name !== "panels"),
 	fc.jsonValue({ maxDepth: 2 }),
 	{ maxKeys: 5 },
 );
 
 const saved = fc.record({
-	agents: fc.option(fc.boolean(), { nil: undefined }),
-	jobs: fc.option(fc.boolean(), { nil: undefined }),
+	agents: fc.option(fc.constantFrom("collapsed", "expanded"), { nil: undefined }),
+	jobs: fc.option(fc.constantFrom("collapsed", "expanded"), { nil: undefined }),
 });
 
 void describe("panel collapse state in pi-subagents.json (properties)", () => {
@@ -31,7 +29,7 @@ void describe("panel collapse state in pi-subagents.json (properties)", () => {
 					const file = join(dir, "pi-subagents.json");
 					const ui = recordingUi();
 
-					writeFileSync(file, JSON.stringify({ ...rest, [KEYS.agents]: start.agents, [KEYS.jobs]: start.jobs }));
+					writeFileSync(file, JSON.stringify({ ...rest, panels: start }));
 					const collapse = createPanelCollapse(() => dir);
 
 					collapse.load("agents", ui);
@@ -47,7 +45,11 @@ void describe("panel collapse state in pi-subagents.json (properties)", () => {
 					for (const panel of ["agents", "jobs"] as const) {
 						const flips = toggles.filter((toggled) => toggled === panel).length;
 
-						assert.equal(restarted.isCollapsed(panel), (start[panel] ?? false) !== (flips % 2 === 1), panel);
+						assert.equal(
+							restarted.isCollapsed(panel),
+							((start[panel] ?? "collapsed") === "collapsed") !== (flips % 2 === 1),
+							panel,
+						);
 					}
 
 					const written = JSON.parse(readFileSync(file, "utf8"));

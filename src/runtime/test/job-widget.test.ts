@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { mock } from "node:test";
 import { findJob, startJob, stopAllJobs, stopJob } from "../background-jobs.ts";
 import { hideJobPanel, installJobWidget, jobWidgetLines } from "../job-widget.ts";
-import { createPanelCollapse } from "../panel-collapse.ts";
+import { expandedPanels } from "../../../test/support/expanded-panels.ts";
 import { setKeyTextPlatformForTest } from "../extension-keybindings.ts";
 import { noteCoordinatorTurnStopRequest } from "../coordinator-turn-stop.ts";
 import type { SessionShutdownEvent } from "@earendil-works/pi-coding-agent";
@@ -47,13 +47,6 @@ function drawn(content: RecordingUi["widgets"][number]["content"], width: number
 	);
 
 	return content(new FixtureTui(width), rendererTheme()).render(width).map(stripAnsi);
-}
-
-// WARNING: a store over a temp agent dir; the default one reads the developer's ~/.pi/agent/pi-subagents.json.
-function isolatedCollapse() {
-	const dir = createTestDir();
-
-	return createPanelCollapse(() => dir);
 }
 
 function click(y: number, button: TuiMouseEvent["button"] = "left", x = 3) {
@@ -189,7 +182,7 @@ void describe("background jobs widget", () => {
 		const cwd = createTestDir();
 		const ui = recordingUi({ theme: rendererTheme() });
 
-		installJobWidget(recorder.api, isolatedCollapse());
+		installJobWidget(recorder.api, expandedPanels());
 		recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: true, ui }));
 		const started = sleepJob(cwd);
 		const last = () => ui.widgets.findLast((entry) => entry.key === "background-jobs");
@@ -219,7 +212,7 @@ void describe("background jobs widget", () => {
 		const sets = () => ui.widgets.filter((entry) => entry.key === "background-jobs");
 
 		t.mock.timers.enable({ apis: ["setInterval"] });
-		installJobWidget(recorder.api, isolatedCollapse());
+		installJobWidget(recorder.api, expandedPanels());
 		recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: true, ui }));
 		const first = sleepJob(cwd);
 
@@ -243,7 +236,7 @@ void describe("background jobs widget", () => {
 		const cwd = createTestDir();
 		const ui = recordingUi({ theme: rendererTheme() });
 
-		installJobWidget(recorder.api, isolatedCollapse());
+		installJobWidget(recorder.api, expandedPanels());
 		recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: true, ui }));
 		sleepJob(cwd);
 		const last = () => ui.widgets.findLast((entry) => entry.key === "background-jobs");
@@ -263,7 +256,7 @@ void describe("background jobs widget", () => {
 		const reported = mock.method(console, "error");
 
 		try {
-			installJobWidget(recorder.api, isolatedCollapse());
+			installJobWidget(recorder.api, expandedPanels());
 			recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: true, ui }));
 			const started = sleepJob(cwd);
 			const later = sleepJob(cwd);
@@ -298,7 +291,7 @@ void describe("background jobs widget", () => {
 		const last = () => ui.widgets.findLast((entry) => entry.key === "background-jobs");
 
 		try {
-			installJobWidget(recorder.api, isolatedCollapse());
+			installJobWidget(recorder.api, expandedPanels());
 			recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: true, ui }));
 			const first = sleepJob(cwd);
 
@@ -332,7 +325,7 @@ void describe("background jobs widget", () => {
 		const last = () => ui.widgets.findLast((entry) => entry.key === "background-jobs");
 
 		try {
-			installJobWidget(recorder.api, isolatedCollapse());
+			installJobWidget(recorder.api, expandedPanels());
 			recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: true, ui }));
 			const running = sleepJob(cwd);
 
@@ -360,7 +353,7 @@ void describe("background jobs widget", () => {
 		const cwd = createTestDir();
 		const ui = recordingUi({ theme: rendererTheme() });
 
-		installJobWidget(recorder.api, isolatedCollapse());
+		installJobWidget(recorder.api, expandedPanels());
 		recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: false, ui }));
 		const started = sleepJob(cwd);
 
@@ -380,7 +373,7 @@ void describe("background jobs widget", () => {
 		const recorder = new ExtensionRecorder();
 		const cwd = createTestDir();
 		const ui = recordingUi({ theme: rendererTheme() });
-		const collapse = isolatedCollapse();
+		const collapse = expandedPanels();
 		const sets = () => ui.widgets.filter((entry) => entry.key === "background-jobs");
 
 		installJobWidget(recorder.api, collapse);
@@ -441,7 +434,7 @@ void describe("background jobs widget", () => {
 		const recorder = new ExtensionRecorder();
 		const cwd = createTestDir();
 		const ui = recordingUi({ theme: rendererTheme() });
-		const collapse = isolatedCollapse();
+		const collapse = expandedPanels();
 		const sets = () => ui.widgets.filter((entry) => entry.key === "background-jobs");
 		const ctx = extensionContext({ cwd, hasUI: true, ui });
 

@@ -413,7 +413,7 @@ export class JobsOverlay implements Component {
 		this.repaint();
 	}
 
-	// WARNING: README (keybindings): the overlay's own controls and a focused text field take a key first; a configured jobs.overlay key closes the overlay only when none of them used it.
+	// WARNING: README (keybindings): the overlay's own controls and a focused text field take a key first; a configured jobs.list.toggle key closes the overlay only when none of them used it.
 	handleInput(data: string) {
 		if (this.finished) return;
 
@@ -423,7 +423,7 @@ export class JobsOverlay implements Component {
 				? this.handleJobInput(data)
 				: this.handleListInput(data);
 
-		if (!used && keysOf("jobs.overlay").some((key) => matchesKey(data, key))) {
+		if (!used && keysOf("jobs.list.toggle").some((key) => matchesKey(data, key))) {
 			this.close();
 
 			return;

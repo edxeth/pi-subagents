@@ -24,7 +24,7 @@ function closeWith(key: string) {
 	const dir = process.env.PI_CODING_AGENT_DIR ?? "";
 
 	writeFileSync(join(dir, "keybindings.json"), JSON.stringify(PI_KEYS_MOVED));
-	writeFileSync(join(dir, "pi-subagents.json"), JSON.stringify({ keybindings: { "jobs.overlay": key } }));
+	writeFileSync(join(dir, "pi-subagents.json"), JSON.stringify({ keybindings: { "jobs.list.toggle": key } }));
 	assert.deepEqual(loadKeybindings(dir).issues, []);
 }
 
@@ -34,13 +34,13 @@ function longCommandView() {
 	return harness({ own: [{ ...job("j-0001", "running", NOW - 5000), command }], rows: 30 });
 }
 
-// WARNING: review F10: a configured jobs.overlay key closes /jobs only when no control of the overlay and no focused text field used it.
-void describe("/jobs overlay: a configured jobs.overlay key and the overlay's own controls", () => {
+// WARNING: review F10: a configured jobs.list.toggle key closes /jobs only when no control of the overlay and no focused text field used it.
+void describe("/jobs overlay: a configured jobs.list.toggle key and the overlay's own controls", () => {
 	afterEach(() => {
 		loadKeybindings(createTestDir());
 	});
 
-	void it("opens a job with Enter when jobs.overlay is enter, and closes on Enter only where Enter does nothing", () => {
+	void it("opens a job with Enter when jobs.list.toggle is enter, and closes on Enter only where Enter does nothing", () => {
 		closeWith("enter");
 		const view = longCommandView();
 
@@ -54,7 +54,7 @@ void describe("/jobs overlay: a configured jobs.overlay key and the overlay's ow
 		assert.equal(empty.doneCalls(), 1, "an empty list has no job to open");
 	});
 
-	void it("expands a long command with Ctrl+O when jobs.overlay is ctrl+o, and closes the list, where Ctrl+O is no control, with it", () => {
+	void it("expands a long command with Ctrl+O when jobs.list.toggle is ctrl+o, and closes the list, where Ctrl+O is no control, with it", () => {
 		closeWith("ctrl+o");
 		const view = longCommandView();
 

@@ -28,7 +28,7 @@ export function renderFooter(hints: FooterHint[], theme: Theme, width: number) {
 
 export function getFooterHints(state: OverlayState) {
 	if (state.view.kind === "detail") {
-		const close = shortcutKeyText("subagents.overlay");
+		const close = shortcutKeyText("agents.list.toggle");
 
 		return [
 			{ key: "↑↓", action: "scroll" },

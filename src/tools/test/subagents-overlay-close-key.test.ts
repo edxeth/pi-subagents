@@ -16,7 +16,7 @@ const DOWN = "\u001b[B";
 function closeWith(key: string) {
 	const dir = process.env.PI_CODING_AGENT_DIR ?? "";
 
-	writeFileSync(join(dir, "pi-subagents.json"), JSON.stringify({ keybindings: { "subagents.overlay": key } }));
+	writeFileSync(join(dir, "pi-subagents.json"), JSON.stringify({ keybindings: { "agents.list.toggle": key } }));
 	assert.deepEqual(loadKeybindings(dir).issues, []);
 }
 
@@ -33,15 +33,15 @@ async function until(check: () => boolean) {
 	assert.ok(check());
 }
 
-// WARNING: review F10: a configured subagents.overlay key closes /subagents only when no control of the overlay and no focused text field used it.
-void describe("/subagents overlay: a configured subagents.overlay key and the overlay's own controls", () => {
+// WARNING: review F10: a configured agents.list.toggle key closes /subagents only when no control of the overlay and no focused text field used it.
+void describe("/subagents overlay: a configured agents.list.toggle key and the overlay's own controls", () => {
 	afterEach(() => {
 		disposeCreatedOverlays();
 		completedSubagentResults.delete("c1");
 		loadKeybindings(createTestDir());
 	});
 
-	void it("switches tabs with Right when subagents.overlay is right, and never closes with it, Right being the tab control on every tab", () => {
+	void it("switches tabs with Right when agents.list.toggle is right, and never closes with it, Right being the tab control on every tab", () => {
 		closeWith("right");
 		const h = createOverlay();
 		const running = renderText(h.overlay);

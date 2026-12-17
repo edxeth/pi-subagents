@@ -28,7 +28,7 @@ const PADDING_X = 1;
 
 // WARNING: the one place that words the row for the jobs left out; a later /jobs overlay names its shortcut here.
 function moreText(more: number) {
-	return `... (+${more} more ${more === 1 ? "job" : "jobs"} — ${shortcutLabel("jobs.overlay") ?? "/jobs"} to show all)`;
+	return `... (+${more} more ${more === 1 ? "job" : "jobs"} — ${shortcutLabel("jobs.list.toggle") ?? "/jobs"} to show all)`;
 }
 
 const panelHolds = new Set<object>();

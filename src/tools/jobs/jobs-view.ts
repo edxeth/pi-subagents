@@ -142,7 +142,7 @@ export function registerJobsView(pi: ExtensionAPI) {
 		handler: async (_args, ctx) => open(ctx),
 	});
 
-	for (const key of keysOf("jobs.overlay")) {
+	for (const key of keysOf("jobs.list.toggle")) {
 		pi.registerShortcut?.(key, {
 			description: "Toggle the background jobs view",
 			handler: async () => {

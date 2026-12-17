@@ -114,11 +114,11 @@ export class SubagentsOverlayController implements Component {
 		this.done(result);
 	}
 
-	// WARNING: README (keybindings): the overlay's own controls and the focused message field take a key first; a configured subagents.overlay key closes the overlay only when none of them used it.
+	// WARNING: README (keybindings): the overlay's own controls and the focused message field take a key first; a configured agents.list.toggle key closes the overlay only when none of them used it.
 	handleInput(data: string) {
 		if (this.finished) return;
 
-		if (!this.routeInput(data) && keysOf("subagents.overlay").some((key) => matchesKey(data, key))) {
+		if (!this.routeInput(data) && keysOf("agents.list.toggle").some((key) => matchesKey(data, key))) {
 			this.close();
 
 			return;

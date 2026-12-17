@@ -1,18 +1,25 @@
 import { type ExtensionAPI, type ExtensionUIContext, getAgentDir } from "@earendil-works/pi-coding-agent";
-import { readJsonBoolean } from "../session/session-json.ts";
+import { isJsonObject, type JsonObject, type JsonValue } from "../session/session-json.ts";
 import { fitKeepingTail } from "./cell-fit.ts";
 import { keysOf } from "./extension-keybindings.ts";
-import { mergeSubagentsSettings, readSubagentsSettings } from "./subagents-settings-file.ts";
+import { readSubagentsSettings, writeSubagentsSettings } from "./subagents-settings-file.ts";
 
 export type PanelName = "agents" | "jobs";
 
-// WARNING: README (pi-subagents.json, Jobs widget, subagent widget) names these keys and shortcuts.
+// WARNING: README (UI, Jobs widget, keybindings) names the panels object, its words and these shortcuts.
 const PANELS = {
-	agents: { key: "agentsWidgetCollapsed", label: "Agents", action: "agentsPanel.toggle", runs: "a subagent runs" },
-	jobs: { key: "jobsWidgetCollapsed", label: "Jobs", action: "jobsPanel.toggle", runs: "a background job runs" },
+	agents: { label: "Agents", action: "agents.panel.toggle", runs: "a subagent runs" },
+	jobs: { label: "Jobs", action: "jobs.panel.toggle", runs: "a background job runs" },
 } as const;
 
+const SETTINGS_KEY = "panels";
+
+const WORDS = { collapsed: "collapsed", expanded: "expanded" } as const;
+
 const ISSUE_PREFIX = "[pi-subagents] ";
+
+// WARNING: README (UI): both panels start collapsed when pi-subagents.json does not say otherwise.
+const DEFAULT_COLLAPSED = true;
 
 // WARNING: README (Jobs widget, subagent widget) shows these marks; a click toggles a panel only on its mark, which widget-slot.ts finds by this text.
 export const PANEL_TOGGLE_MARKS = { expanded: "[-]", collapsed: "[+]" } as const;
@@ -30,7 +37,7 @@ type PanelRedraw = () => boolean;
 export type PanelCollapse = ReturnType<typeof createPanelCollapse>;
 
 export function createPanelCollapse(agentDir: () => string = getAgentDir) {
-	const collapsed: Record<PanelName, boolean> = { agents: false, jobs: false };
+	const collapsed: Record<PanelName, boolean> = { agents: DEFAULT_COLLAPSED, jobs: DEFAULT_COLLAPSED };
 	const redraws: Record<PanelName, Set<PanelRedraw>> = { agents: new Set(), jobs: new Set() };
 	const reported = new Set<string>();
 
@@ -61,7 +68,7 @@ export function createPanelCollapse(agentDir: () => string = getAgentDir) {
 				redraws[panel].delete(redraw);
 			};
 		},
-		// WARNING: a file that cannot be read keeps the state in memory; a key that is not a boolean reads as expanded.
+		// WARNING: a file that cannot be read keeps the state in memory and is never written; a value that is not one of the two words reads as the default and stays as written.
 		load(panel: PanelName, ui: Notify) {
 			const read = readSubagentsSettings(agentDir());
 
@@ -71,27 +78,83 @@ export function createPanelCollapse(agentDir: () => string = getAgentDir) {
 				return;
 			}
 
-			const { key, label } = PANELS[panel];
-			const raw = read.data[key];
-			const saved = readJsonBoolean(raw);
+			const saved = savedState(read.data[SETTINGS_KEY], panel);
 
-			if (raw !== undefined && saved === undefined) {
-				reportOnce(ui, `${read.path}: ${key} must be a boolean; the ${label} panel is expanded`);
-			}
+			if (saved.issue) reportOnce(ui, `${read.path}: ${saved.issue}`);
 
-			if ((saved ?? false) !== collapsed[panel]) set(panel, saved ?? false);
+			const next = saved.collapsed ?? DEFAULT_COLLAPSED;
+
+			if (next !== collapsed[panel]) set(panel, next);
 		},
 		// WARNING: the panel flips and redraws in place even when the save fails; the failure is reported and the file kept.
 		toggle(panel: PanelName, ui: Notify) {
 			const next = !collapsed[panel];
 			const shown = set(panel, next);
-			const saved = mergeSubagentsSettings(agentDir(), { [PANELS[panel].key]: next });
+			const saved = savePanel(agentDir(), panel, next);
 
 			if (!saved.ok) ui.notify(`${ISSUE_PREFIX}Could not save the panel collapse state: ${saved.error}`, "error");
 
 			return { collapsed: next, shown };
 		},
 	};
+}
+
+function savedState(panels: JsonValue | undefined, panel: PanelName) {
+	const { label } = PANELS[panel];
+	const fallback = `the ${label} panel is ${DEFAULT_COLLAPSED ? WORDS.collapsed : WORDS.expanded}`;
+
+	if (panels === undefined) return { missing: true };
+
+	if (!isJsonObject(panels)) {
+		return {
+			issue: `${SETTINGS_KEY} must be an object that maps agents and jobs to "collapsed" or "expanded"; ${fallback}`,
+		};
+	}
+
+	const value = panels[panel];
+
+	if (value === undefined) return { missing: true };
+
+	if (value === WORDS.collapsed) return { collapsed: true };
+
+	if (value === WORDS.expanded) return { collapsed: false };
+
+	return { issue: `${SETTINGS_KEY}.${panel} must be "collapsed" or "expanded"; ${fallback}` };
+}
+
+// WARNING: keeps every other key of the file and the other panel's entry; a panels value that is not an object is the operator's to fix and is never replaced.
+function savePanel(agentDir: string, panel: PanelName, collapsedNow: boolean) {
+	const read = readSubagentsSettings(agentDir);
+
+	if (!read.ok) return { ok: false, path: read.path, error: read.error };
+	const raw = read.data[SETTINGS_KEY];
+	const panels = raw === undefined ? {} : raw;
+
+	if (!isJsonObject(panels)) {
+		return {
+			ok: false,
+			path: read.path,
+			error: `${read.path}: ${SETTINGS_KEY} is not an object, so it was not changed`,
+		};
+	}
+
+	const word = collapsedNow ? WORDS.collapsed : WORDS.expanded;
+
+	return writeSubagentsSettings(read, { ...read.data, [SETTINGS_KEY]: { ...panels, [panel]: word } });
+}
+
+// WARNING: README (UI): the panels value with each missing panel added as the default word, for a panels value that is missing or an object; undefined when nothing is missing or the value is the operator's to fix.
+export function withPanelDefaults(settings: JsonObject) {
+	const panels = settings[SETTINGS_KEY];
+
+	if (panels !== undefined && !isJsonObject(panels)) return undefined;
+	const word = DEFAULT_COLLAPSED ? WORDS.collapsed : WORDS.expanded;
+	const added = Object.keys(PANELS).filter((name) => panels?.[name] === undefined);
+
+	if (added.length === 0) return undefined;
+	const value: JsonObject = { ...panels, ...Object.fromEntries(added.map((name) => [name, word])) };
+
+	return { key: SETTINGS_KEY, value, added: added.map((name) => `${SETTINGS_KEY}.${name}`) };
 }
 
 export const panelCollapse = createPanelCollapse();

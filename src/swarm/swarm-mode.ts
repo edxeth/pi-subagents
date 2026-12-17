@@ -43,7 +43,7 @@ const PRINT_RUN_START_LIMIT_MS = 10_000;
 const TYPED_TASK = { deliverAs: "steer", expandPromptTemplates: true } as const;
 
 function orchestratorRefusal() {
-	const key = shortcutLabel("subagents.overlay");
+	const key = shortcutLabel("agents.list.toggle");
 	const open = key === undefined ? "/subagents" : `/subagents or ${key}`;
 
 	return `/swarm does not run in orchestrator mode: the lead of a swarm reads, writes and runs commands itself, and orchestrator mode takes those tools away. Turn orchestrator mode off (${open}, then Orchestrator), then run /swarm again.`;

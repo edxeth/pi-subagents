@@ -1,6 +1,5 @@
 import { appendFileSync, mkdirSync, renameSync, utimesSync, writeFileSync } from "node:fs";
 import { SubagentWidgetManager } from "../widget.ts";
-import { createPanelCollapse } from "../panel-collapse.ts";
 import type { RunningSubagent } from "../../types.ts";
 import { assert, createTestDir, describe, it, join, waitUntil } from "../../../test/support/index.ts";
 import { extensionContext, recordingUi } from "../../../test/support/extension-context.ts";
@@ -8,6 +7,7 @@ import { rendererTheme } from "../../../test/support/theme.ts";
 import { FixtureTui } from "../../../test/support/tui-stub.ts";
 import type { Component, TuiMouseEvent } from "@earendil-works/pi-tui";
 import { stripAnsi } from "../../../test/tools/overlay-harness.ts";
+import { expandedPanels } from "../../../test/support/expanded-panels.ts";
 
 const T0 = 1_800_000_000_000;
 
@@ -74,7 +74,7 @@ function renderRequests(ui: ReturnType<typeof recordingUi>) {
 
 function bound(agents: RunningSubagent[]) {
 	const ui = recordingUi({ theme: rendererTheme() });
-	const widget = new SubagentWidgetManager(() => [...agents]);
+	const widget = new SubagentWidgetManager(() => [...agents], expandedPanels());
 	widget.attachContext(extensionContext({ ui }));
 
 	return { ui, widget };
@@ -119,7 +119,7 @@ void describe("the status widget redraws only when its text changes", () => {
 		writeFileSync(file, `${reply("working", 10)}\n`);
 		const agents = [child(file, T0 - 10_000)];
 		const ui = recordingUi({ theme: rendererTheme() });
-		const widget = new SubagentWidgetManager(() => [...agents]);
+		const widget = new SubagentWidgetManager(() => [...agents], expandedPanels());
 		widget.attachContext(extensionContext({ ui, mode: "rpc" }));
 		widget.startRefresh();
 
@@ -247,7 +247,7 @@ void describe("the status widget redraws only when its text changes", () => {
 
 function reader(file: string) {
 	const running = child(file);
-	const widget = new SubagentWidgetManager(() => [running]);
+	const widget = new SubagentWidgetManager(() => [running], expandedPanels());
 
 	return { running, refresh: () => widget.refreshRunningSubagentStateForTest(running) };
 }
@@ -361,13 +361,6 @@ void describe("the status widget reads only what a transcript appended", () => {
 	});
 });
 
-// WARNING: a store over a temp agent dir; the default one reads the developer's ~/.pi/agent/pi-subagents.json.
-function isolatedCollapse() {
-	const dir = createTestDir();
-
-	return createPanelCollapse(() => dir);
-}
-
 function leftClick(y: number, x = 2) {
 	return {
 		type: "click",
@@ -399,7 +392,7 @@ void describe("the Agents panel collapses to its header", () => {
 		const file = join(createTestDir(), "child.jsonl");
 		writeFileSync(file, `${reply("working", 10)}\n`);
 		const ui = recordingUi({ theme: rendererTheme() });
-		const collapse = isolatedCollapse();
+		const collapse = expandedPanels();
 		const widget = new SubagentWidgetManager(() => [child(file, T0 - 10_000)], collapse);
 		widget.attachContext(extensionContext({ ui }));
 
@@ -438,7 +431,7 @@ void describe("the Agents panel collapses to its header", () => {
 		const file = join(createTestDir(), "child.jsonl");
 		writeFileSync(file, `${reply("working", 10)}\n`);
 		const ui = recordingUi({ theme: rendererTheme() });
-		const collapse = isolatedCollapse();
+		const collapse = expandedPanels();
 		collapse.toggle("agents", ui);
 		const widget = new SubagentWidgetManager(() => [child(file, T0 - 10_000)], collapse);
 		widget.attachContext(extensionContext({ ui, mode: "rpc" }));
@@ -451,7 +444,7 @@ void describe("the Agents panel collapses to its header", () => {
 	});
 	void it("keeps the whole [+] mark on a narrow terminal and cuts the header before it", (t) => {
 		t.mock.timers.enable({ apis: ["Date"], now: T0 });
-		const collapse = isolatedCollapse();
+		const collapse = expandedPanels();
 
 		collapse.toggle("agents", recordingUi());
 

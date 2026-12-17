@@ -4,10 +4,10 @@ import { canonicalKey, sharesInput } from "../key-ids.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 
 const DEFAULTS = {
-	"subagents.overlay": ["alt+s"],
-	"jobs.overlay": ["alt+j"],
-	"agentsPanel.toggle": ["alt+shift+s"],
-	"jobsPanel.toggle": ["alt+shift+j"],
+	"agents.list.toggle": ["alt+s"],
+	"jobs.list.toggle": ["alt+j"],
+	"agents.panel.toggle": ["alt+shift+s"],
+	"jobs.panel.toggle": ["alt+shift+j"],
 } as const;
 
 const ACTIONS = Object.keys(DEFAULTS).filter((id): id is keyof typeof DEFAULTS => id in DEFAULTS);

@@ -1,14 +1,31 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import {
+	accessSync,
+	chmodSync,
+	constants,
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	readFileSync,
+	realpathSync,
+	renameSync,
+	statSync,
+	unlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { isJsonObject, type JsonObject, parseJson } from "../session/session-json.ts";
 
 // WARNING: README (pi-subagents.json) documents this file in Pi's agent dir and its keys; every writer keeps the keys it does not own.
 const SETTINGS_FILE_NAME = "pi-subagents.json";
 
+const NEW_FILE_MODE = 0o600;
+
 type SettingsRead =
-	| { ok: true; path: string; exists: boolean; data: JsonObject }
+	| { ok: true; path: string; target: string; mode: number | undefined; exists: boolean; data: JsonObject }
 	| { ok: false; path: string; error: string };
+
+export type SettingsSnapshot = Extract<SettingsRead, { ok: true }>;
 
 type SettingsWrite = { ok: true; path: string } | { ok: false; path: string; error: string };
 
@@ -16,58 +33,67 @@ function formatError(cause: unknown) {
 	return cause instanceof Error ? cause.message : String(cause);
 }
 
+// WARNING: a settings file that is a symlink (a dotfiles setup) is read and written through to its target, so the link survives; a link whose target is gone fails the read (realpath throws), so no writer replaces it.
+function resolveTarget(path: string) {
+	let isLink: boolean;
+
+	try {
+		isLink = lstatSync(path).isSymbolicLink();
+	} catch (error) {
+		if (error instanceof Error && "code" in error && error.code === "ENOENT") return path;
+
+		throw error;
+	}
+
+	return isLink ? realpathSync(path) : path;
+}
+
 export function readSubagentsSettings(agentDir: string) {
 	const path = join(agentDir, SETTINGS_FILE_NAME);
 
 	try {
-		if (!existsSync(path)) {
+		const target = resolveTarget(path);
+
+		if (!existsSync(target)) {
 			const empty: JsonObject = {};
 
-			return { ok: true, path, exists: false, data: empty } satisfies SettingsRead;
+			return { ok: true, path, target, mode: undefined, exists: false, data: empty } satisfies SettingsRead;
 		}
 
-		const parsed = parseJson(readFileSync(path, "utf8"));
+		const mode = statSync(target).mode & 0o777;
+		const parsed = parseJson(readFileSync(target, "utf8"));
 
 		if (!isJsonObject(parsed)) throw new Error("expected a JSON object");
 
-		return { ok: true, path, exists: true, data: parsed } satisfies SettingsRead;
+		return { ok: true, path, target, mode, exists: true, data: parsed } satisfies SettingsRead;
 	} catch (error) {
 		return { ok: false, path, error: `Could not read ${path}: ${formatError(error)}` } satisfies SettingsRead;
 	}
 }
 
-// WARNING: replaces the whole file through a temp file and a rename, so a reader never sees half a file; the caller decides which keys it holds.
-export function writeSubagentsSettings(agentDir: string, data: JsonObject) {
-	const path = join(agentDir, SETTINGS_FILE_NAME);
-	const temporaryPath = join(agentDir, `.${basename(path)}.${process.pid}.${randomUUID()}.tmp`);
+// WARNING: replaces the whole file through a temp file and a rename, so a reader never sees half a file; the caller decides which keys it holds. It writes the file the snapshot was read from (a symlink's target as resolved then, so a link pointed elsewhere since never gets this data), keeps that file's permission bits (a new file gets 0600), and refuses a file the operator cannot write.
+export function writeSubagentsSettings(read: SettingsSnapshot, data: JsonObject) {
+	const { path, target } = read;
+	const mode = read.mode ?? NEW_FILE_MODE;
+	let temporaryPath = "";
 
 	try {
-		mkdirSync(agentDir, { recursive: true });
-		writeFileSync(temporaryPath, `${JSON.stringify(data, null, 2)}\n`, {
-			encoding: "utf8",
-			mode: 0o600,
-			flag: "wx",
-		});
-		chmodSync(temporaryPath, 0o600);
-		renameSync(temporaryPath, path);
+		if (read.exists) accessSync(target, constants.W_OK);
+		else mkdirSync(dirname(target), { recursive: true });
+
+		temporaryPath = join(dirname(target), `.${basename(target)}.${process.pid}.${randomUUID()}.tmp`);
+		writeFileSync(temporaryPath, `${JSON.stringify(data, null, 2)}\n`, { encoding: "utf8", mode, flag: "wx" });
+		chmodSync(temporaryPath, mode);
+		renameSync(temporaryPath, target);
 
 		return { ok: true, path } satisfies SettingsWrite;
 	} catch (error) {
 		const message = `Could not write ${path}: ${formatError(error)}`;
 
 		try {
-			unlinkSync(temporaryPath);
+			if (temporaryPath) unlinkSync(temporaryPath);
 		} catch {}
 
 		return { ok: false, path, error: message } satisfies SettingsWrite;
 	}
-}
-
-// WARNING: never overwrites a file it cannot read as a JSON object: that would drop the keys the user wrote there.
-export function mergeSubagentsSettings(agentDir: string, patch: JsonObject) {
-	const read = readSubagentsSettings(agentDir);
-
-	if (!read.ok) return { ok: false, path: read.path, error: read.error } satisfies SettingsWrite;
-
-	return writeSubagentsSettings(agentDir, { ...read.data, ...patch });
 }

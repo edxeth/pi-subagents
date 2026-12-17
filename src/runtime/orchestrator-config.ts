@@ -121,8 +121,12 @@ export function saveOrchestratorGlobalDefault(enabled: boolean, agentDir = getAg
 		return { ok: false, path: loaded.path, error: loaded.config.error } satisfies OrchestratorConfigWriteResult;
 	}
 
-	return writeSubagentsSettings(agentDir, {
-		...loaded.data,
+	const read = readSubagentsSettings(agentDir);
+
+	if (!read.ok) return { ok: false, path: read.path, error: read.error } satisfies OrchestratorConfigWriteResult;
+
+	return writeSubagentsSettings(read, {
+		...read.data,
 		[ORCHESTRATOR_DEFAULT_KEY]: enabled,
 	}) satisfies OrchestratorConfigWriteResult;
 }
