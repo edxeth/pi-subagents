@@ -93,6 +93,8 @@ function checkedSender() {
 		ownInbox: () => join(root, "root.inbox"),
 		messageTo: DEFAULT_MESSAGE_RULE,
 		ledger: createSendLedger(() => undefined, "root"),
+		groups: [],
+		resolveGroup: () => ({ refusal: "Refused: no group sends here." }),
 		resolveAddress: (to) => {
 			const inbox = join(root, `inbox-${inboxes++}`);
 
@@ -431,6 +433,8 @@ void describe("a message about a job", () => {
 			ownInbox: () => "/tmp/root.inbox",
 			messageTo: DEFAULT_MESSAGE_RULE,
 			ledger: createSendLedger(() => undefined, "root"),
+			groups: [],
+			resolveGroup: () => ({ refusal: "Refused: no group sends here." }),
 			resolveAddress: () => ({ refusal: "Refused: api-builder is not running." }),
 		});
 		const child = job("j-0002", "running", OLD, owner("api-builder", 1));

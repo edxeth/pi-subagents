@@ -171,13 +171,13 @@ function startRoot() {
 	const root = {
 		recorder,
 		...opened,
-		async send(to: string, message: string) {
+		async call(to: string, message: string, extra: { kind?: string; reply_to?: string } = {}) {
 			const tool = recorder.tools.get("subagent_message");
 			assert.ok(tool);
 
 			const result = await tool.execute(
 				"call",
-				{ to, message },
+				{ to, message, ...extra },
 				undefined,
 				undefined,
 				toolContext({ cwd, sessionManager }),
@@ -186,7 +186,22 @@ function startRoot() {
 			const [first] = result.content;
 			assert.ok(first.type === "text");
 
-			return first.text;
+			const details: unknown = result.details;
+			const listed = details instanceof Object && "receipts" in details ? details.receipts : undefined;
+
+			const receipts = Array.isArray(listed)
+				? new Map(
+						listed.map((receipt: { id: string; to: string; verdict: string }) => [
+							receipt.id,
+							`${receipt.to} ${receipt.verdict}`,
+						]),
+					)
+				: undefined;
+
+			return { text: first.text, receipts };
+		},
+		async send(to: string, message: string, extra: { kind?: string; reply_to?: string } = {}) {
+			return (await root.call(to, message, extra)).text;
 		},
 		quit() {
 			if (quit) return;
@@ -558,5 +573,220 @@ void describe("the claimed letter carries the sender's runtime identity", () => 
 		const claimed = claimLetter(quiet.inbox, name);
 		assert.ok(claimed);
 		assert.equal(readClaimedLetter(claimed)?.from.inbox, sender.inbox);
+	});
+});
+
+function recordOnlyMember(directory: string, name: string, parentInbox: string) {
+	const inbox = join(createTestDir(), `${name}.jsonl.inbox`);
+	const id = memberIdForInbox(inbox);
+	writeMemberRecord(directory, {
+		id,
+		name,
+		agent: "worker",
+		inbox,
+		parentInbox,
+		sessionFile: join(createTestDir(), `${name}.jsonl`),
+		cwd: "/x",
+		messageTo: "parent, children",
+		messageFrom: "parent, children",
+		state: "running",
+		pid: process.pid,
+		updatedAt: 1,
+	});
+
+	return { id, inbox };
+}
+
+const RECEIPT_LINE = "(Accepted by|Queued for) ";
+
+function receiptsOf(call: { receipts: Map<string, string> | undefined }) {
+	assert.ok(call.receipts, "details.receipts");
+
+	return call.receipts;
+}
+
+void describe("group addresses (one note or request to every running member a group selector matches)", () => {
+	void it("sends to all only the running members both rules allow, skipping ended members, and lists each outcome", async () => {
+		const root = startRoot();
+		const lead = startChild("lead", root.inbox, root.directory, { PI_DENY_TOOLS: "" });
+		const scout = startChild("scout", root.inbox, root.directory);
+		const fixer = startChild("fixer", lead.inbox, root.directory, { PI_SUBAGENT_PARENT_AGENT: "worker" });
+
+		const helper = startChild("helper", lead.inbox, root.directory, {
+			PI_SUBAGENT_PARENT_AGENT: "worker",
+			PI_SUBAGENT_MESSAGE_FROM: "parent, root",
+		});
+
+		const gone = startChild("gone", root.inbox, root.directory, { PI_SUBAGENT_MESSAGE_FROM: "all" });
+		gone.quit();
+
+		const sent = await root.call("all", "Stop: the schema changes.");
+		const { text } = sent;
+		const lines = text.split("\n");
+
+		assert.equal(lines[0], '"all" matched 3 running members you can reach; one message each:', text);
+		assert.deepEqual(
+			new Set(lines.slice(1).map((line) => /^- (\S+ \(id [0-9a-f]{8}\)): /.exec(line)?.[1])),
+			new Set([`helper (id ${helper.id})`, `lead (id ${lead.id})`, `scout (id ${scout.id})`]),
+			text,
+		);
+
+		for (const line of lines.slice(1)) assert.match(line, new RegExp(`^- \\S+ \\(id [0-9a-f]{8}\\): ${RECEIPT_LINE}`));
+
+		const receipts = receiptsOf(sent);
+
+		assert.deepEqual([...receipts.keys()].toSorted(), [helper.id, lead.id, scout.id].toSorted(), "one receipt each");
+		assert.match(String(receipts.get(lead.id)), /^lead (accepted|queued)$/);
+		assert.match(String(receipts.get(scout.id)), /^scout (accepted|queued)$/);
+		assert.match(String(receipts.get(helper.id)), /^helper (accepted|queued)$/);
+		assert.deepEqual(listPendingLetters(fixer.inbox), [], "fixer's message-from refuses root");
+		assert.deepEqual(listPendingLetters(gone.inbox), [], "an ended member is skipped, not written to");
+		assert.equal(fixer.recorder.sentMessages.length, 0);
+		assert.deepEqual(
+			new Set(readMessageLog(root.directory).map((entry) => entry.receiver)),
+			new Set([helper.id, lead.id, scout.id]),
+		);
+	});
+
+	void it("takes relation:agent selectors and exclusions, and refuses a group its own message-to matches nobody in", async () => {
+		const root = startRoot();
+		const reviewer = startChild("rev", root.inbox, root.directory, { PI_SUBAGENT_AGENT: "reviewer" });
+		const worker = startChild("w2", root.inbox, root.directory);
+
+		const text = await root.send("children:reviewer", "Review commit abc123.");
+		assert.match(
+			text,
+			new RegExp(
+				`^"children:reviewer" matched 1 running members? you can reach; one message each:\\n- rev \\(id ${reviewer.id}\\): ${RECEIPT_LINE}rev`,
+			),
+		);
+		assert.deepEqual(listPendingLetters(worker.inbox), []);
+
+		const excluded = await root.send("children, -children:reviewer", "Rebase on main.");
+		assert.match(excluded, new RegExp(`\\n- w2 \\(id ${worker.id}\\): ${RECEIPT_LINE}w2`));
+		assert.doesNotMatch(excluded, /- rev /);
+
+		const narrow = startChild("narrow", root.inbox, root.directory, { PI_SUBAGENT_MESSAGE_TO: "parent" });
+		await assert.rejects(
+			narrow.send("siblings", "x"),
+			/^Error: Refused: "siblings" matches no running member you can reach\. You can reach: parent\.$/,
+		);
+	});
+
+	void it("delivers to the other receivers when one refuses for its unread limit, and logs that refusal", async () => {
+		const root = startRoot();
+		const scout = startChild("scout", root.inbox, root.directory);
+		const full = recordOnlyMember(root.directory, "full", root.inbox);
+
+		for (let index = 0; index < 4; index += 1) {
+			writeLetter(full.inbox, {
+				id: createLetterId(),
+				kind: "note",
+				body: `Note ${index}`,
+				replyTo: undefined,
+				sentAt: Date.now() + index,
+				from: { inbox: root.inbox, name: "root", agent: "", cwd: "/x" },
+			});
+		}
+
+		const sent = await root.call("children", "Use schema v2.", { kind: "request" });
+		const { text } = sent;
+		const receipts = receiptsOf(sent);
+
+		assert.equal(receipts.size, 2);
+		assert.equal(receipts.get(full.id), "full refused");
+		assert.match(String(receipts.get(scout.id)), /^scout (accepted|queued)$/);
+		assert.match(text, new RegExp(`\\n- scout \\(id ${scout.id}\\): ${RECEIPT_LINE}scout`), text);
+		assert.match(
+			text,
+			new RegExp(
+				`\\n- full \\(id ${full.id}\\): Refused: full has not read your last 4 messages; it reads them at its next turn\\.`,
+			),
+			text,
+		);
+		assert.equal(listPendingLetters(full.inbox).length, 4, "the refused receiver gets no fifth letter");
+		const verdicts = new Map(readMessageLog(root.directory).map((entry) => [entry.receiver, entry.verdict]));
+
+		assert.equal(verdicts.size, 2);
+		assert.equal(verdicts.get(full.id), "refused");
+		assert.match(String(verdicts.get(scout.id)), /^(accepted|queued)$/);
+	});
+
+	void it("refuses a question, interrupt, background move or reply_to to a group before writing anything", async () => {
+		const root = startRoot();
+		const scout = startChild("scout", root.inbox, root.directory);
+
+		for (const extra of [
+			{ kind: "question" },
+			{ kind: "interrupt" },
+			{ kind: "background" },
+			{ reply_to: "m-1a2b3c4d" },
+			{ reply_to: "" },
+		]) {
+			// oxlint-disable-next-line no-await-in-loop
+			await assert.rejects(
+				root.send("children", "x", extra),
+				/^Error: Refused: a group address \("children"\) takes only kind note or request, without reply_to; send a question, interrupt, background move or reply to one member\.$/,
+				JSON.stringify(extra),
+			);
+		}
+
+		assert.deepEqual(listPendingLetters(scout.inbox), []);
+		assert.deepEqual(readMessageLog(root.directory), []);
+	});
+
+	void it("takes the whole selector-list grammar in a comma list: bare agent entries and exclusion-only lists", async () => {
+		const root = startRoot();
+		const reviewer = startChild("rev", root.inbox, root.directory, { PI_SUBAGENT_AGENT: "reviewer" });
+		const worker = startChild("w2", root.inbox, root.directory);
+
+		const bare = await root.call("children, -worker", "Review commit abc123.");
+		assert.deepEqual([...receiptsOf(bare).keys()], [reviewer.id], bare.text);
+
+		const only = await root.call("-parent, -children:reviewer", "Rebase on main.");
+		assert.deepEqual([...receiptsOf(only).keys()], [worker.id], only.text);
+	});
+
+	void it("refuses an address that reads as a group and also names a member, and sends to a member whose name only looks like one", async () => {
+		const root = startRoot();
+		const named = recordOnlyMember(root.directory, "all", root.inbox);
+		const scout = startChild("scout", root.inbox, root.directory);
+
+		for (const to of ["all", "ALL"]) {
+			// oxlint-disable-next-line no-await-in-loop
+			await assert.rejects(
+				root.send(to, "x"),
+				new RegExp(
+					`^Error: Refused: "${to}" reads as a group address and also names all \\(worker, id ${named.id}, root/all\\); nothing was sent\\. To message the member, use its id "${named.id}"; to message the group, write "all, all"\\.$`,
+				),
+			);
+		}
+
+		assert.deepEqual(listPendingLetters(named.inbox), []);
+		assert.deepEqual(listPendingLetters(scout.inbox), []);
+
+		const group = await root.call("all, all", "y");
+		assert.deepEqual([...receiptsOf(group).keys()].toSorted(), [named.id, scout.id].toSorted());
+
+		const odd = recordOnlyMember(root.directory, "fix:one", root.inbox);
+		assert.match(await root.send("fix:one", "z"), /^Queued for fix:one: no receipt yet\./);
+		assert.equal(listPendingLetters(odd.inbox).length, 1);
+	});
+
+	void it("suggests a group spelling that names no member when the shorter spellings all do", async () => {
+		const root = startRoot();
+		recordOnlyMember(root.directory, "all", root.inbox);
+		recordOnlyMember(root.directory, "all, all", root.inbox);
+
+		await assert.rejects(root.send("all", "x"), /; to message the group, write "all, all, all"\.$/);
+	});
+
+	void it("names the group addresses in the refusal of an unknown member", async () => {
+		const root = startRoot();
+		startChild("scout", root.inbox, root.directory);
+		await assert.rejects(
+			root.send("nobody", "x"),
+			/^Error: Refused: "nobody" is not a member you can reach\. You can reach: scout \(worker, id [0-9a-f]{8}, root\/scout\)\. To send one note or request to several running members at once, address a group: "all" or "children"\.$/,
+		);
 	});
 });

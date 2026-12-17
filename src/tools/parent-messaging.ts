@@ -16,7 +16,8 @@ import {
 } from "../runtime/tree-identity.ts";
 import { isPidAlive } from "../runtime/pid-liveness.ts";
 import { type FamilyMember } from "../runtime/tree-members.ts";
-import { resolveTreeRecipient } from "../runtime/tree-send.ts";
+import { advertisedGroups } from "../runtime/group-address.ts";
+import { resolveTreeGroup, resolveTreeRecipient, type TreeSendInput } from "../runtime/tree-send.ts";
 import type { TreeMember } from "../runtime/tree-view.ts";
 import { isVerifierRun } from "../runtime/verifier-children.ts";
 import { recordedChildren } from "../session/child-launch-records.ts";
@@ -174,6 +175,21 @@ export function registerParentMessaging(
 
 	const { messageTo } = readOwnMessageRules(env);
 	const ledger = createSendLedger(topLevelTreeDirectory, ROOT_MEMBER_ID);
+	const groups = advertisedGroups(messageTo, { launchesChildren: true, hasParent: false });
+
+	const treeInput = (ctx: ExtensionContext) =>
+		({
+			sources: {
+				directory: topLevelTreeDirectory(),
+				self: topLevelSelf(ctx, env),
+				parent: undefined,
+				children: familyChildren(),
+				alive: isPidAlive,
+			},
+			messageTo,
+			lastNamed: ledger.lastNamed(),
+			groups,
+		}) satisfies TreeSendInput;
 
 	registerSubagentMessageTool(pi, {
 		self: "root, the top-level session",
@@ -182,27 +198,21 @@ export function registerParentMessaging(
 		sender: { name: "root", agent: "" },
 		ownInbox: (ctx) => ownInboxPath(ctx.sessionManager.getSessionFile(), env),
 		messageTo,
+		groups,
 		ledger,
 		resolveAddress: (to, ctx, kind) => {
 			const notOwner = topLevelOwnershipRefusal();
 
 			if (notOwner) return { refusal: notOwner };
 
-			return resolveTreeRecipient(
-				{
-					sources: {
-						directory: topLevelTreeDirectory(),
-						self: topLevelSelf(ctx, env),
-						parent: undefined,
-						children: familyChildren(),
-						alive: isPidAlive,
-					},
-					messageTo,
-					lastNamed: ledger.lastNamed(),
-				},
-				to,
-				kind,
-			);
+			return resolveTreeRecipient(treeInput(ctx), to, kind);
+		},
+		resolveGroup: (to, ctx) => {
+			const notOwner = topLevelOwnershipRefusal();
+
+			if (notOwner) return { refusal: notOwner };
+
+			return resolveTreeGroup(treeInput(ctx), to);
 		},
 	});
 }

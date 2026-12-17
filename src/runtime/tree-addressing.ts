@@ -26,6 +26,7 @@ export interface TreeAddressing {
 	lastNamed: ReadonlyMap<string, string>;
 	reachable(member: TreeMember): boolean;
 	words?: AddressingWords;
+	groupHint?: string;
 }
 
 function wordsOf(addressing: TreeAddressing) {
@@ -74,12 +75,16 @@ function reachableFamilyFirst(addressing: TreeAddressing, members: readonly Tree
 		.toSorted((a, b) => a.rank - b.rank || byCodePoint(a.path, b.path) || byCodePoint(a.member.id, b.member.id));
 }
 
-export function reachableList(addressing: TreeAddressing) {
+export function reachableMembers(addressing: TreeAddressing, members: readonly TreeMember[]) {
+	return reachableFamilyFirst(addressing, members).map(({ member }) => member);
+}
+
+export function reachableList(addressing: TreeAddressing, live = (member: TreeMember) => member.running) {
 	const { members, self } = addressing;
 
 	const reachable = reachableFamilyFirst(
 		addressing,
-		members.filter((member) => member !== self && member.running),
+		members.filter((member) => member !== self && live(member)),
 	);
 
 	const entries = reachable.map(({ member, rank }) => {
@@ -93,9 +98,10 @@ export function reachableList(addressing: TreeAddressing) {
 
 function unknown(addressing: TreeAddressing, to: string) {
 	const { verb } = wordsOf(addressing);
+	const hint = addressing.groupHint ? ` ${addressing.groupHint}` : "";
 
 	return {
-		refusal: `Refused: "${to}" is not a member you can ${verb}. You can ${verb}: ${reachableList(addressing)}.`,
+		refusal: `Refused: "${to}" is not a member you can ${verb}. You can ${verb}: ${reachableList(addressing)}.${hint}`,
 	} satisfies TreeResolution;
 }
 
@@ -148,6 +154,32 @@ function matching(addressing: TreeAddressing, to: string) {
 	}
 
 	return { candidates: [], exact: true } satisfies NameMatch;
+}
+
+export function membersNamedBy(addressing: TreeAddressing, address: string) {
+	const to = address.trim();
+	const byId = addressing.members.filter((member) => member.id === to || member.aliases.includes(to));
+	const named = byId.length > 0 ? byId : matching(addressing, to).candidates;
+
+	return named.filter((member) => member !== addressing.self);
+}
+
+export function groupCollisionRefusal(
+	addressing: TreeAddressing,
+	to: string,
+	named: readonly TreeMember[],
+	groupSpelling: string | undefined,
+) {
+	const listed = bounded(named.map((member) => describeTreeMember(addressing.members, member)));
+
+	const member =
+		named.length === 1
+			? `To message the member, use its id "${shownId(named[0])}"`
+			: "To message one of them, use its id";
+
+	const group = groupSpelling ? `to message the group, write "${groupSpelling}"` : "the group has no other spelling";
+
+	return `Refused: "${to.trim()}" reads as a group address and also names ${listed}; nothing was sent. ${member}; ${group}.`;
 }
 
 function rememberedSpellings(addressing: TreeAddressing, to: string, exact: boolean) {

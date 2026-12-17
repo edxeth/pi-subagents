@@ -154,13 +154,13 @@ function describeList(selectors: readonly MessageSelector[]) {
 }
 
 export function describeMessageReach(messageTo: MessageRule) {
-	if (messageTo === "none") return "nobody (message-to: none)";
+	if (messageTo === "none") return "nobody";
 	const positives = messageTo.filter((entry) => !entry.exclude).map((entry) => entry.selector);
 	const exclusions = messageTo.filter((entry) => entry.exclude).map((entry) => entry.selector);
 	const base = describeList(positives.length > 0 ? positives : DEFAULT_SELECTORS);
 	const except = exclusions.length > 0 ? `, except ${describeList(exclusions)}` : "";
 
-	return `${base}${except} (message-to: ${formatMessageRule(messageTo)}), when the receiver's message-from allows you`;
+	return `${base}${except}, when the receiver's message-from allows you`;
 }
 
 export interface LaunchMessageRules {

@@ -14,7 +14,8 @@ import { launchedParentGone } from "../runtime/parent-presence.ts";
 import { installChildTreeMembership } from "../runtime/tree-membership.ts";
 import { isPidAlive } from "../runtime/pid-liveness.ts";
 import { type TreeSources } from "../runtime/tree-members.ts";
-import { resolveTreeRecipient } from "../runtime/tree-send.ts";
+import { advertisedGroups } from "../runtime/group-address.ts";
+import { resolveTreeGroup, resolveTreeRecipient, type TreeSendInput } from "../runtime/tree-send.ts";
 import type { TreeMember } from "../runtime/tree-view.ts";
 import { inboxPathForSession } from "../session/inbox.ts";
 import { memberIdForInbox } from "../session/tree-directory.ts";
@@ -134,6 +135,10 @@ export function installChildMessaging(
 		}) satisfies TreeSources;
 
 	const ledger = createSendLedger(() => directory, self.id);
+	const groups = advertisedGroups(messageTo, { launchesChildren: spawns, hasParent: parent !== undefined });
+
+	const treeInput = () =>
+		({ sources: sources(), messageTo, lastNamed: ledger.lastNamed(), groups, parentGone }) satisfies TreeSendInput;
 
 	registerSubagentMessageTool(pi, {
 		self: `${name} ${agentTag(agent)}`,
@@ -142,9 +147,10 @@ export function installChildMessaging(
 		messageTo,
 		launchesChildren: spawns,
 		reachesParent: parent !== undefined && ruleMatches(messageTo, parentFactsFromAgent(parent.agent)),
+		groups,
 		ledger,
-		resolveAddress: (to, _ctx, kind) =>
-			resolveTreeRecipient({ sources: sources(), messageTo, lastNamed: ledger.lastNamed() }, to, kind),
+		resolveAddress: (to, _ctx, kind) => resolveTreeRecipient(treeInput(), to, kind),
+		resolveGroup: (to) => resolveTreeGroup(treeInput(), to),
 		askParent: createAskParent(outcome, parentGone, waitHint(env, waitTool, deadlineMs), (ctx) =>
 			lateReceipts.watch(ctx),
 		),

@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -16,6 +17,8 @@ import {
 } from "../../src/session/inbox.ts";
 import { installChildMessaging } from "../../src/tools/child-messaging.ts";
 import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
+import { registerSubagentMessageTool } from "../../src/tools/subagent-message.ts";
+import { childFacts, parentFactsFromAgent, TOP_LEVEL_MESSAGE_RULE } from "../../src/runtime/message-rules.ts";
 import {
 	UNUSED_ANSWER_WAIT_DECLARATION,
 	UNUSED_QUESTION_OUTCOME,
@@ -137,6 +140,15 @@ async function sendsToChild(
 	}
 }
 
+function address(name: string, inbox: string) {
+	return {
+		recipient: { label: name, inbox },
+		relation: "child" as const,
+		rules: { messageFrom: undefined, receiver: childFacts("worker"), sender: parentFactsFromAgent("") },
+		member: { id: `id-${name}`, name, agent: "worker", byName: undefined, path: `root/${name}` },
+	};
+}
+
 async function sendFrom(env: NodeJS.ProcessEnv, to: string) {
 	const tool = loadSessionTool(env);
 	assert.ok(tool);
@@ -152,7 +164,7 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 		assert.equal(tool.exposure, "model-only");
 		assert.equal(
 			tool.description,
-			"Send a short message to another agent in your subagent tree. You are root, the top-level session. You can reach: every other member of your tree (message-to: all), when the receiver's message-from allows you. Use it only when the receiver must act before you finish: a change it depends on, a decision you need, or new direction for a child. Your final report stays the main way to report results. Send paths, commits, line ranges and the decision; put anything longer in a file and send its path. No progress updates, acknowledgements or thanks. For a back-and-forth with a background child that can ask you, brief it to ask each step with kind question and wait with subagent_wait_answer; answer with reply_to. A resume per turn restarts it.",
+			`Send a short message to another agent in your subagent tree. You are root, the top-level session. You can reach: every other member of your tree, when the receiver's message-from allows you. To send one note or request to several running members at once, address a group: "all" or "children". Use it only when the receiver must act before you finish: a change it depends on, a decision you need, or new direction for a child. Your final report stays the main way to report results. Send paths, commits, line ranges and the decision; put anything longer in a file and send its path. No progress updates, acknowledgements or thanks. For a back-and-forth with a background child that can ask you, brief it to ask each step with kind question and wait with subagent_wait_answer; answer with reply_to. A resume per turn restarts it.`,
 		);
 		assert.equal(tool.promptGuidelines, undefined);
 		const schema = JSON.parse(JSON.stringify(tool.parameters));
@@ -349,7 +361,7 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 
 			await assert.rejects(
 				call({ to: "nobody", message: "x" }),
-				/^Error: Refused: "nobody" is not a member you can reach\. You can reach: scout \(subagent, id c2, root\/scout\)\.$/,
+				/^Error: Refused: "nobody" is not a member you can reach\. You can reach: scout \(subagent, id c2, root\/scout\)\. To send one note or request to several running members at once, address a group: "all" or "children"\.$/,
 			);
 			await assert.rejects(
 				call({ to: "scout", message: "x", kind: "question" }),
@@ -418,16 +430,16 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 
 		assert.match(
 			loadSessionTool(child)?.description ?? "",
-			/ You can reach: your parent and your children \(message-to: parent, children\), when the receiver's message-from allows you\. /,
+			/ You can reach: your parent and your children, when the receiver's message-from allows you\. /,
 		);
 		assert.match(
 			loadSessionTool({ ...child, PI_SUBAGENT_MESSAGE_TO: "children:scout, root, -descendants:worker" })?.description ??
 				"",
-			/ You can reach: your children launched from the scout agent and the top-level session, except your descendants launched from the worker agent \(message-to: children:scout, root, -descendants:worker\), when/,
+			/ You can reach: your children launched from the scout agent and the top-level session, except your descendants launched from the worker agent, when/,
 		);
 		assert.match(
 			loadSessionTool({ ...child, PI_SUBAGENT_MESSAGE_TO: "-parent" })?.description ?? "",
-			/ You can reach: your parent and your children, except your parent \(message-to: -parent\), when/,
+			/ You can reach: your parent and your children, except your parent, when/,
 		);
 		assert.equal(loadSessionTool({ ...child, PI_SUBAGENT_MESSAGE_TO: "none" }), undefined);
 		assert.ok(
@@ -456,6 +468,167 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 			() => loadSessionTool({ ...child, PI_SUBAGENT_MESSAGE_TO: "parent,," }),
 			/PI_SUBAGENT_MESSAGE_TO is not a message rule/,
 		);
+	});
+
+	void it("advertises only the group addresses its message-to can match, and no rule word a model reads as an address, such as (message-to: all)", () => {
+		const child = { PI_SUBAGENT_SESSION: "/s/child.jsonl", PI_SUBAGENT_NAME: "planner", PI_SUBAGENT_AGENT: "worker" };
+		const hint = / To send one note or request to several running members at once, address a group: ([^.]+)\. /;
+
+		const groupsOf = (env: NodeJS.ProcessEnv) => hint.exec(loadSessionTool(env)?.description ?? "")?.[1];
+
+		const leafGroups = (messageTo: string) => {
+			const leaf = new ExtensionRecorder();
+			installChildMessaging(
+				leaf.api,
+				{ ...child, PI_SUBAGENT_PARENT_INBOX: "/s/root.jsonl.inbox", PI_SUBAGENT_MESSAGE_TO: messageTo },
+				["subagent"],
+				UNUSED_QUESTION_OUTCOME,
+				UNUSED_REPLY_DEADLINE_MS,
+				UNUSED_ANSWER_WAIT_DECLARATION,
+			);
+
+			return hint.exec(leaf.tools.get("subagent_message")?.description ?? "")?.[1];
+		};
+
+		assert.equal(groupsOf({}), '"all" or "children"', "the top-level session");
+		assert.equal(groupsOf(child), '"children"', "a child that launches children under the default rule");
+		assert.equal(leafGroups("parent, siblings"), '"siblings"');
+		assert.equal(leafGroups("parent"), undefined, "message-to: parent matches no group");
+		assert.equal(leafGroups("parent, children"), undefined, "a leaf has no children to address");
+		assert.equal(
+			groupsOf({ ...child, PI_SUBAGENT_MESSAGE_TO: "children:scout, root, -descendants:worker" }),
+			'"children:scout"',
+		);
+		assert.equal(leafGroups("parent, siblings, -siblings"), undefined, "an excluded relation is never advertised");
+		assert.equal(leafGroups("all, -siblings"), '"all"');
+		assert.equal(leafGroups("worker"), '"siblings:worker" or "ancestors:worker"', "a bare agent rule");
+		assert.equal(
+			groupsOf({ ...child, PI_SUBAGENT_MESSAGE_TO: "worker" }),
+			'"children:worker" or "descendants:worker"',
+			"no parent, so no siblings or ancestors",
+		);
+
+		for (const env of [{}, child, { ...child, PI_SUBAGENT_MESSAGE_TO: "all, -siblings" }]) {
+			assert.doesNotMatch(loadSessionTool(env)?.description ?? "", /\(message-to:/);
+		}
+	});
+
+	void it("reports a receiver whose send failed, says whether its letter may be written, and still reports the others", async () => {
+		const recorder = new ExtensionRecorder();
+		const dir = createTestDir();
+		const badInbox = join(dir, "bad.inbox");
+		writeFileSync(badInbox, "not a directory");
+
+		const good = address("good-one", join(dir, "good.inbox"));
+		const late = address("late-one", join(dir, "late.inbox"));
+		const bad = address("bad-one", badInbox);
+
+		registerSubagentMessageTool(recorder.api, {
+			self: "root",
+			launchesChildren: true,
+			reachesParent: false,
+			sender: { name: "root", agent: "" },
+			ownInbox: () => join(dir, "root.inbox"),
+			messageTo: TOP_LEVEL_MESSAGE_RULE,
+			groups: ["all", "children"],
+			ledger: {
+				lastNamed: () => new Map(),
+				record(member, message) {
+					if (member.id === late.member.id && message.verdict !== "refused") throw new Error("ledger disk full");
+				},
+			},
+			resolveAddress: () => ({ refusal: "Refused: single sends are not part of this test." }),
+			resolveGroup: () => ({ addresses: [good, bad, late] }),
+		});
+		const tool = recorder.tools.get("subagent_message");
+		assert.ok(tool);
+
+		const result = await tool.execute(
+			"call",
+			{ to: "children", message: "Stop." },
+			AbortSignal.abort(),
+			undefined,
+			parentContext(),
+		);
+
+		const lines = textOf(result.content).split("\n");
+
+		assert.equal(lines[0], '"children" matched 3 running members you can reach; one message each:');
+		assert.match(lines[1], /^- good-one \(id id-good-one\): Queued for good-one: no receipt yet\./);
+		assert.match(lines[2], /^- bad-one \(id id-bad-one\): Failed before writing: .*ENOTDIR.*\. Nothing was written\.$/);
+		assert.equal(
+			lines[3],
+			"- late-one (id id-late-one): Failed: ledger disk full. The letter may already have been written; check with the receiver before you send it again.",
+		);
+		const details: unknown = result.details;
+		assert.ok(details instanceof Object && "receipts" in details && Array.isArray(details.receipts));
+		assert.deepEqual(
+			details.receipts.map((receipt: { id: string; verdict: string; possiblyWritten?: boolean }) => [
+				receipt.id,
+				receipt.verdict,
+				receipt.possiblyWritten,
+			]),
+			[
+				["id-good-one", "queued", undefined],
+				["id-bad-one", "failed", false],
+				["id-late-one", "failed", true],
+			],
+		);
+		assert.equal(listPendingLetters(good.recipient.inbox).length, 1);
+		assert.equal(listPendingLetters(late.recipient.inbox).length, 1);
+	});
+
+	void it("skips a parent proven gone in a group, also without a tree directory", async () => {
+		const dead = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" });
+		const parentInbox = join(createTestDir(), "parent.inbox");
+
+		const child = {
+			PI_SUBAGENT_SESSION: join(createTestDir(), "orphan.jsonl"),
+			PI_SUBAGENT_NAME: "orphan-worker",
+			PI_SUBAGENT_AGENT: "worker",
+			PI_SUBAGENT_PARENT_INBOX: parentInbox,
+			PI_SUBAGENT_PARENT_AGENT: "",
+			PI_SUBAGENT_MESSAGE_TO: "all",
+		};
+
+		const toolWith = (parentPid: string) => {
+			const recorder = new ExtensionRecorder();
+			installChildMessaging(
+				recorder.api,
+				{ ...child, PI_SUBAGENT_PARENT_PID: parentPid },
+				["subagent"],
+				UNUSED_QUESTION_OUTCOME,
+				UNUSED_REPLY_DEADLINE_MS,
+				UNUSED_ANSWER_WAIT_DECLARATION,
+			);
+			const tool = recorder.tools.get("subagent_message");
+			assert.ok(tool);
+
+			return tool;
+		};
+
+		await assert.rejects(
+			toolWith(dead.stdout).execute(
+				"call",
+				{ to: "ancestors", message: "x" },
+				AbortSignal.abort(),
+				undefined,
+				parentContext(),
+			),
+			/^Error: Refused: "ancestors" matches no running member you can reach\. You can reach: nobody\.$/,
+		);
+		assert.deepEqual(listPendingLetters(parentInbox), [], "nothing reaches a dead parent's inbox");
+
+		const live = await toolWith(String(process.pid)).execute(
+			"call",
+			{ to: "ancestors", message: "x" },
+			AbortSignal.abort(),
+			undefined,
+			parentContext(),
+		);
+
+		assert.match(textOf(live.content), /\n- parent \(id root\): Queued for parent: no receipt yet\./);
+		assert.equal(listPendingLetters(parentInbox).length, 1);
 	});
 
 	void it("refuses under its own message-to or the child's message-from before writing, and sends when both allow", async () => {

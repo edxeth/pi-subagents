@@ -112,7 +112,7 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 
 		assert.match(
 			leaf.tool?.description ?? "",
-			/^Send a short message to another agent in your subagent tree\. You are scout \(worker\)\. You can reach: your parent and your children \(message-to: parent, children\), when the receiver's message-from allows you\. Your final report reaches your parent in full, so findings, results and status go there, not in messages\. Message your parent only when/,
+			/^Send a short message to another agent in your subagent tree\. You are scout \(worker\)\. You can reach: your parent and your children, when the receiver's message-from allows you\. Your final report reaches your parent in full, so findings, results and status go there, not in messages\. Message your parent only when/,
 		);
 		assert.match(
 			noParent.tool?.description ?? "",
@@ -121,7 +121,7 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 		assert.doesNotMatch(noParent.tool?.description ?? "", /Message your parent/);
 		assert.match(
 			narrowed.tool?.description ?? "",
-			/ You are scout \(worker\)\. You can reach: your parent \(message-to: parent\), when the receiver's message-from allows you\. /,
+			/ You are scout \(worker\)\. You can reach: your parent, when the receiver's message-from allows you\. Your final /,
 		);
 		assert.equal(leaf.tool?.exposure, "model-only");
 	});
