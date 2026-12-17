@@ -63,9 +63,6 @@ interface SweptChild {
 	worktreePath: string;
 }
 
-const CAPTURED_KEPT_REASON =
-	"this child was captured before and its worktree stays: the child had left its child branch, or the folder holds content its branch cannot save; check the folder, then remove it by hand";
-
 async function findCheckout(cwd: string) {
 	try {
 		return await describeCheckout(cwd);
@@ -262,11 +259,7 @@ async function sweepClaimedChild(run: SweepRun, child: SweptChild, folder: strin
 		return false;
 	}
 
-	if (record.state === "captured") {
-		keep(run, child, CAPTURED_KEPT_REASON);
-
-		return false;
-	}
+	if (record.state === "captured") return false;
 
 	const identity = (await readChildIdentity(folder)) ?? attemptRun?.attempt?.identity ?? null;
 

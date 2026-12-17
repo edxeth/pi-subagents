@@ -604,7 +604,7 @@ void describe("leftover worktree sweep", () => {
 		assert.equal(claimFree(badIdentity), true);
 	});
 
-	void it("saves a child that left its branch on a rescue branch once, and lists the kept folder afterwards", async () => {
+	void it("saves a child that left its branch on a rescue branch once, and keeps the folder silently afterwards", async () => {
 		const repository = startRepository();
 		const child = await leaveChild(repository, "c00000000091");
 		gitOut(child.worktree, ["switch", "--quiet", "--detach"]);
@@ -623,11 +623,10 @@ void describe("leftover worktree sweep", () => {
 
 		const second = await sweep(repository);
 
-		assert.deepEqual(
-			second?.kept.map(({ childId, worktreePath }) => ({ childId, worktreePath })),
-			[{ childId: child.childId, worktreePath: child.worktree }],
-		);
-		assert.deepEqual(second?.saved, []);
+		assert.deepEqual(second, NOTHING_TO_REPORT);
+		assert.equal(readFileSync(join(child.worktree, "a.txt"), "utf8"), "edited by c00000000091\n", "the folder stays");
+		assert.equal(isRegistered(repository, child.worktree), true);
+		assert.deepEqual(await readRecord(child.folder), { ...child.record, state: "captured" }, "resume keeps its record");
 		assert.equal(branchTip(repository, rescueBranchName(AGENT, child.childId, 2)), undefined, "no second rescue");
 	});
 
