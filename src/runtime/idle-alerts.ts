@@ -146,13 +146,50 @@ export function nextIdleAlertThresholdMs(firstThresholdMs: number, step: number)
 	return step + 1 < IDLE_ALERTS_PER_CALL ? stepThresholdMs(firstThresholdMs, step + 1) : undefined;
 }
 
+// WARNING: follow-ups never take the task's last idle alert, so a call that starts hanging later in the task still gets its first alert.
+const FIRST_ALERT_RESERVE = 1;
+
+export function idleFollowUpAllowed(sentForCall: number, remainingInTask: number) {
+	return sentForCall === 0 || remainingInTask > FIRST_ALERT_RESERVE;
+}
+
+export type IdleAlertNext =
+	| { kind: "after"; thresholdMs: number }
+	| { kind: "last-for-call" }
+	| { kind: "reserved" }
+	| { kind: "last-of-task" };
+
+export function nextIdleAlert(firstThresholdMs: number, step: number, remainingInTask: number) {
+	const thresholdMs = nextIdleAlertThresholdMs(firstThresholdMs, step);
+
+	if (remainingInTask === 0) return { kind: "last-of-task" } satisfies IdleAlertNext;
+
+	if (thresholdMs === undefined) return { kind: "last-for-call" } satisfies IdleAlertNext;
+
+	if (!idleFollowUpAllowed(step + 1, remainingInTask)) return { kind: "reserved" } satisfies IdleAlertNext;
+
+	return { kind: "after", thresholdMs } satisfies IdleAlertNext;
+}
+
+function nextAlertLine(next: IdleAlertNext) {
+	if (next.kind === "after")
+		return `If it stays silent, the next idle alert for this call comes after ${formatLimit(next.thresholdMs)} of silence, if this task has an idle alert left for it.`;
+
+	if (next.kind === "last-for-call") return "This is the last idle alert for this call.";
+
+	if (next.kind === "reserved")
+		return "No more idle alerts come for this call in this task: the last one is kept for a call that has not had one.";
+
+	return "This is the last idle alert of this task: no more come for this call or any other.";
+}
+
 export interface IdleAlertFacts {
 	child: Pick<RunningSubagent, "id" | "name" | "agent" | "mode">;
 	state: ChildStateSnapshot;
 	call: ChildRunningTool;
 	silenceMs: number;
 	thresholdMs: number;
-	nextThresholdMs: number | undefined;
+	next: IdleAlertNext;
 	alert: number;
 	alertsPerTask: number;
 	canMessage: boolean;
@@ -265,11 +302,7 @@ export function idleAlertText(facts: IdleAlertFacts) {
 		...callText(call),
 		...outputText(facts),
 		"It is still running; nothing was stopped. Quiet is not proof of a hang: builds, downloads and pipes can be silent.",
-		facts.alert >= facts.alertsPerTask
-			? "This is the last idle alert of this task: no more come for this call or any other."
-			: facts.nextThresholdMs === undefined
-				? "This is the last idle alert for this call."
-				: `If it stays silent, the next idle alert for this call comes after ${formatLimit(facts.nextThresholdMs)} of silence.`,
+		nextAlertLine(facts.next),
 		...(child.mode === "interactive" ? ["It runs in a visible terminal: a person may be answering it there."] : []),
 		...actionLines(facts),
 		"- If it may take longer: do nothing; its result arrives by itself. Do not poll, and do not report a result of your own before it arrives.",

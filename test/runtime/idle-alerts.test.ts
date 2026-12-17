@@ -240,10 +240,10 @@ void describe("idle alerts: a child silent in a foreground call wakes its parent
 		assert.match(textOf(taken[0]), /^Subagent builder-\d+ \[i\d+\] \(worker\): no activity for 10m \(/);
 		assert.match(
 			textOf(taken[0]),
-			/If it stays silent, the next idle alert for this call comes after 30m of silence\./,
+			/If it stays silent, the next idle alert for this call comes after 30m of silence, if this task has an idle alert left for it\./,
 		);
 		assert.match(textOf(taken[1]), /no activity for 30m \(the alert limit is 10m\)/);
-		assert.match(textOf(taken[1]), /the next idle alert for this call comes after 90m of silence\./);
+		assert.match(textOf(taken[1]), /the next idle alert for this call comes after 90m of silence, if/);
 		assert.match(textOf(taken[2]), /This is the last idle alert for this call\./);
 	});
 
@@ -536,6 +536,43 @@ void describe("idle alerts: a child silent in a foreground call wakes its parent
 		assert.match(
 			textOf(taken[0]),
 			/This is the last idle alert of this task: no more come for this call or any other\./,
+		);
+	});
+
+	void it("keeps the task's last idle alert for a call that has not had one: follow-ups never take it (review F2)", () => {
+		startObservationTask(undefined);
+		const first = runningChild();
+		const second = runningChild();
+		writeState(first, { runningTools: [bashCall()] });
+		writeState(second, { runningTools: [bashCall({ args: '{"command":"second"}' })] });
+		const together = pollsFrom(T0, T0 + 3 * 60 * MINUTE);
+
+		assert.deepEqual(
+			together.map((sent) => [detailsOf(sent).id, detailsOf(sent).alert]),
+			[
+				[first.id, 1],
+				[second.id, 2],
+				[first.id, 3],
+			],
+			"the second call's 30m follow-up would take the last alert, so it is held back",
+		);
+		assert.match(
+			textOf(together[2]),
+			/No more idle alerts come for this call in this task: the last one is kept for a call that has not had one\./,
+		);
+
+		const third = runningChild();
+		const later = T0 + 3 * 60 * MINUTE + POLL_MS;
+		writeState(third, {
+			lastActivityAt: later,
+			runningTools: [bashCall({ args: '{"command":"third"}', startedAt: later })],
+		});
+		const late = pollsFrom(later, later + 11 * MINUTE);
+
+		assert.deepEqual(
+			late.map((sent) => [detailsOf(sent).id, detailsOf(sent).alert]),
+			[[third.id, 4]],
+			"a call that starts hanging later still gets its first alert",
 		);
 	});
 

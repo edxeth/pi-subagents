@@ -27,7 +27,8 @@ import {
 	idleAlertLimitMs,
 	type IdleAlertSetting,
 	idleAlertText,
-	nextIdleAlertThresholdMs,
+	idleFollowUpAllowed,
+	nextIdleAlert,
 	parseIdleAlertSetting,
 	PI_SUBAGENT_IDLE_ALERT,
 	progressMark,
@@ -178,14 +179,14 @@ function idleAlert(child: RunningSubagent, state: ChildStateSnapshot, options: I
 		.map(({ call, thresholdMs }) => {
 			const sent = slot.idleAlertsSent.get(keyOf(call)) ?? 0;
 
-			return { call, thresholdMs, step: dueIdleAlertStep(clock.silenceMs, thresholdMs, sent) };
+			return { call, thresholdMs, sent, step: dueIdleAlertStep(clock.silenceMs, thresholdMs, sent) };
 		})
-		.find((each) => each.step !== undefined);
+		.find((each) => each.step !== undefined && idleFollowUpAllowed(each.sent, remainingIdleAlerts()));
 
 	if (due?.step === undefined) return undefined;
 	const { call, thresholdMs, step } = due;
 	const used = chargeIdleAlert();
-	const nextThresholdMs = used < IDLE_ALERTS_PER_TASK ? nextIdleAlertThresholdMs(thresholdMs, step) : undefined;
+	const next = nextIdleAlert(thresholdMs, step, remainingIdleAlerts());
 	slot.idleAlertsSent.set(keyOf(call), step + 1);
 
 	const details: IdleAlertDetails = {
@@ -205,7 +206,7 @@ function idleAlert(child: RunningSubagent, state: ChildStateSnapshot, options: I
 
 	if (child.agent) details.agent = child.agent;
 
-	if (nextThresholdMs !== undefined) details.nextThresholdMs = nextThresholdMs;
+	if (next.kind === "after") details.nextThresholdMs = next.thresholdMs;
 
 	if (call.declaredLimitMs !== undefined) details.declaredLimitMs = call.declaredLimitMs;
 
@@ -215,7 +216,7 @@ function idleAlert(child: RunningSubagent, state: ChildStateSnapshot, options: I
 		call,
 		silenceMs: clock.silenceMs,
 		thresholdMs,
-		nextThresholdMs,
+		next,
 		alert: used,
 		alertsPerTask: IDLE_ALERTS_PER_TASK,
 		canMessage: options.canMessage,
