@@ -7,6 +7,8 @@ import type { CompletedSubagentResult, RunningSubagent, SubagentResult } from ".
 import { noteCoordinatorTurnStopRequest } from "./coordinator-turn-stop.ts";
 import { resetParentDeliveryForTest } from "./parent-delivery.ts";
 import { releaseSpawnWidthSlot, resetSpawnWidthForTest } from "./spawn-width.ts";
+import { agentsBusySpan } from "./busy-span.ts";
+import { panelCollapse } from "./panel-collapse.ts";
 import { SubagentWidgetManager } from "./widget.ts";
 
 export const runningSubagents = outstandingWork.running;
@@ -77,7 +79,8 @@ export function clearSubagentShutdownTimer(running: RunningSubagent) {
 	running.shutdownTimer = undefined;
 }
 
-export const widgetManager = new SubagentWidgetManager(() => runningSubagents.values());
+// WARNING: agentsBusySpan follows the running map between draws and survives /reload; a manager built without it keeps a span of its own.
+export const widgetManager = new SubagentWidgetManager(() => runningSubagents.values(), panelCollapse, agentsBusySpan);
 
 const WIDGET_MANAGER_KEY = Symbol.for("pi-subagents/widget-manager");
 

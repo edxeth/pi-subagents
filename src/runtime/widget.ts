@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { type AppendedLinesCursor, readAppendedLines } from "./appended-lines.ts";
+import { type BusySpan, followBusySpan } from "./busy-span.ts";
 import { fitWithTail } from "./cell-fit.ts";
 import { formatElapsedSince, nextElapsedChangeAt } from "./elapsed-format.ts";
 import { rosterChanged } from "./roster-change.ts";
@@ -113,6 +114,7 @@ export class SubagentWidgetManager {
 	private shownLines: string[] | undefined;
 	private shownRoster = "";
 	private readonly collapse: PanelCollapse;
+	private readonly busySpan: BusySpan;
 	private unwatchCollapse: (() => void) | undefined;
 
 	private readonly slot = createWidgetSlot("subagent-status", {
@@ -121,9 +123,14 @@ export class SubagentWidgetManager {
 		},
 	});
 
-	constructor(getAgents: () => Iterable<RunningSubagent>, collapse: PanelCollapse = panelCollapse) {
+	constructor(
+		getAgents: () => Iterable<RunningSubagent>,
+		collapse: PanelCollapse = panelCollapse,
+		busySpan: BusySpan = { since: undefined },
+	) {
 		this.getAgents = getAgents;
 		this.collapse = collapse;
+		this.busySpan = busySpan;
 	}
 
 	reset() {
@@ -385,26 +392,28 @@ export class SubagentWidgetManager {
 	private renderSubagentWidget(tui: WidgetTuiLike, theme: WidgetThemeLike) {
 		const agents = [...this.getAgents()];
 
-		if (agents.length === 0) return { lines: [], nextLabelChangeAt: Number.POSITIVE_INFINITY };
+		const starts = agents.map((agent) => agent.startTime);
+		const busySince = followBusySpan(this.busySpan, starts);
+
+		if (busySince === undefined) return { lines: [], nextLabelChangeAt: Number.POSITIVE_INFINITY };
 
 		const width = tui?.terminal?.columns ?? getTerminalColumns();
 		const lineWidth = Math.max(1, width - 4);
 
 		const frame: WidgetFrame = { theme, now: Date.now(), lineWidth, nextLabelChangeAt: Number.POSITIVE_INFINITY };
-		const lines = this.renderAgentRows(agents, frame).map((line) => truncateToWidth(line, lineWidth));
+		const lines = this.renderAgentRows(agents, busySince, frame).map((line) => truncateToWidth(line, lineWidth));
 
 		return { lines, nextLabelChangeAt: frame.nextLabelChangeAt };
 	}
 
-	private renderAgentRows(agents: RunningSubagent[], frame: WidgetFrame) {
+	private renderAgentRows(agents: RunningSubagent[], busySince: number, frame: WidgetFrame) {
 		const { theme } = frame;
-		const oldestStartTime = Math.min(...agents.map((agent) => agent.startTime));
 
 		const header =
 			theme.fg("accent", "●") +
 			" " +
 			theme.fg("accent", "Agents") +
-			theme.fg("dim", ` · ${agents.length} running · ${elapsedLabel(frame, oldestStartTime)}`);
+			theme.fg("dim", ` · ${agents.length} running · ${elapsedLabel(frame, busySince)}`);
 
 		const collapsed = this.collapse.isCollapsed("agents");
 		const top = panelHeader(header, collapsed, frame.lineWidth, (text) => theme.fg("muted", text));

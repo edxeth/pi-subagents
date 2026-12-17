@@ -6,9 +6,11 @@ import { type BackgroundJob, listJobs, subscribeJobs } from "./background-jobs.t
 import { cutToCells } from "./cell-fit.ts";
 import { isCoordinatorOnlyTurnStop } from "./coordinator-turn-stop.ts";
 import { shortcutLabel } from "./extension-keybindings.ts";
+import { jobsBusySince } from "./busy-span.ts";
 import { runningTime } from "./child-jobs-view.ts";
 import { escapeControl } from "./document-pages.ts";
 import { installPanelCollapse, type PanelCollapse, panelCollapse, panelHeader } from "./panel-collapse.ts";
+import { formatElapsedSince } from "./elapsed-format.ts";
 import { createWidgetSlot } from "./widget-slot.ts";
 import { WORKING_MARK } from "./working-mark.ts";
 
@@ -74,13 +76,17 @@ export function jobWidgetLines(
 	collapsed = false,
 ) {
 	const running = jobs.filter((job) => job.state === "running");
+	const busySince = jobsBusySince(jobs);
 
-	if (running.length === 0) return [];
+	if (busySince === undefined) return [];
 	const shown = running.slice(-SHOWN_JOBS);
 	const more = running.length - shown.length;
 
 	const header =
-		theme.fg("accent", "■") + " " + theme.fg("accent", "Jobs") + theme.fg("dim", " · " + running.length + " running");
+		theme.fg("accent", "■") +
+		" " +
+		theme.fg("accent", "Jobs") +
+		theme.fg("dim", ` · ${running.length} running · ${formatElapsedSince(busySince, now)}`);
 
 	const top = panelHeader(header, collapsed, width, (text) => theme.fg("muted", text));
 

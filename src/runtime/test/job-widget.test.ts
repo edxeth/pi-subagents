@@ -95,7 +95,7 @@ void describe("background jobs widget", () => {
 		);
 
 		assert.deepEqual(lines, [
-			"■ Jobs · 2 running [-]",
+			"■ Jobs · 2 running · 34s [-]",
 			"├─ ▸ Dev server · j-0001 · 34s of 30m",
 			"└─ ▸ Watcher · j-0002 · 12s",
 		]);
@@ -117,14 +117,14 @@ void describe("background jobs widget", () => {
 		);
 
 		assert.deepEqual(lines, [
-			"■ Jobs · 3 running [-]",
+			"■ Jobs · 3 running · 62m 0s [-]",
 			"├─ ▸ Bundle watcher · j-0003 · 12s",
 			`└─ ▸ cargo build --release ${"x".repeat(34)}… · j-0004 · 62m 0s`,
 			"... (+1 more job — Alt+J to show all)",
 		]);
 		assert.deepEqual(
 			jobWidgetLines(plainTheme, [titledJob("j-0001", now - 130_000, "PHP dev server for the login tests")], now, 80),
-			["■ Jobs · 1 running [-]", "└─ ▸ PHP dev server for the login tests · j-0001 · 2m 10s"],
+			["■ Jobs · 1 running · 2m 10s [-]", "└─ ▸ PHP dev server for the login tests · j-0001 · 2m 10s"],
 		);
 		assert.deepEqual(jobWidgetLines(plainTheme, [], now, 80), []);
 	});
@@ -165,7 +165,7 @@ void describe("background jobs widget", () => {
 
 		const lines = jobWidgetLines(plainTheme, jobs, now, 80);
 
-		assert.equal(lines[0], "■ Jobs · 8 running [-]");
+		assert.equal(lines[0], "■ Jobs · 8 running · 8s [-]");
 		assert.deepEqual(
 			lines.slice(1, 3).map((line) => line.split(" · ")[1]),
 			["j-0006", "j-0007"],
@@ -371,7 +371,7 @@ void describe("background jobs widget", () => {
 		const now = Date.parse("2026-10-30T12:00:00Z");
 		const jobs = Array.from({ length: 3 }, (_, index) => titledJob(`j-000${index}`, now - 1000, `Job ${index}`));
 
-		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, 80, true), ["■ Jobs · 3 running [+]"]);
+		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, 80, true), ["■ Jobs · 3 running · 1s [+]"]);
 		assert.equal(jobWidgetLines(plainTheme, jobs, now, 80).length, 4, "expanded keeps its rows");
 		assert.deepEqual(jobWidgetLines(plainTheme, [], now, 80, true), []);
 	});
@@ -408,11 +408,15 @@ void describe("background jobs widget", () => {
 
 		assert.deepEqual(panel.handleMouse?.(click(0, "left", mark() + 2)), { handled: true });
 		assert.equal(collapse.isCollapsed("jobs"), true);
-		assert.deepEqual(text(), [" ■ Jobs · 1 running [+]"]);
+		assert.match(text().join("|"), /^ ■ Jobs · 1 running · \d+s \[\+\]$/);
 		assert.ok(tui.renderRequests > requests, "the toggle redraws");
 
 		sleepJob(cwd);
-		await waitUntil(() => text()[0] === " ■ Jobs · 2 running [+]", "the live count while collapsed", WAIT_MS);
+		await waitUntil(
+			() => /^ ■ Jobs · 2 running · \d+s \[\+\]$/.test(text()[0] ?? ""),
+			"the live count while collapsed",
+			WAIT_MS,
+		);
 
 		panel.handleMouse?.(click(0, "left", mark()));
 		assert.equal(text().length, 3, "expanded again: the header and both job rows");
@@ -422,7 +426,7 @@ void describe("background jobs widget", () => {
 	void it("keeps the whole mark at a narrow width and cuts the header before it, and cuts the joined line only when the mark cannot fit", () => {
 		const now = Date.parse("2026-10-30T12:00:00Z");
 		const jobs = [titledJob("j-0001", now - 1000, "Job")];
-		const header = "■ Jobs · 1 running";
+		const header = "■ Jobs · 1 running · 1s";
 		const tag = " [+]";
 		const fitted = (width: number) => `${header.slice(0, width - tag.length - 1)}…${tag}`;
 
@@ -466,7 +470,7 @@ void describe("background jobs widget", () => {
 		assert.ok(tui.renderRequests > requests, "the toggle still redraws the panel");
 		sleepJob(cwd);
 		await waitUntil(
-			() => panel.render(80).map(stripAnsi)[0] === " ■ Jobs · 2 running [+]",
+			() => /^ ■ Jobs · 2 running · \d+s \[\+\]$/.test(panel.render(80).map(stripAnsi)[0] ?? ""),
 			"the panel follows new jobs",
 			WAIT_MS,
 		);
