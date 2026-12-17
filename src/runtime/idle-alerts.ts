@@ -204,11 +204,12 @@ function formatLimit(ms: number) {
 	return formatElapsed(seconds);
 }
 
-// WARNING: polls land a little late, so the count passes the limit by a second or two: show whole minutes, never below the limit.
-export function formatAlertSilence(silenceMs: number, thresholdMs: number) {
+// WARNING: polls land a little late, so the count passes a step by a second or two: show whole minutes, never below the latest step reached, which is the step alerted.
+export function formatAlertSilence(silenceMs: number, firstThresholdMs: number) {
+	const crossedMs = stepThresholdMs(firstThresholdMs, dueIdleAlertStep(silenceMs, firstThresholdMs, 0) ?? 0);
 	const wholeMinutesMs = Math.floor(silenceMs / 60_000) * 60_000;
 
-	return formatElapsed(Math.max(thresholdMs, wholeMinutesMs) / 1000);
+	return formatElapsed(Math.max(crossedMs, wholeMinutesMs) / 1000);
 }
 
 function oneLine(text: string) {

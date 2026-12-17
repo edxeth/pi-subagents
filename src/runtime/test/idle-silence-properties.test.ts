@@ -154,22 +154,30 @@ void describe("the silence clock of an idle alert (plan 3.2)", () => {
 		);
 	});
 
-	void it("shows an alert's silence in whole minutes, never below the crossed limit, above the count, or a minute short", () => {
+	void it("shows an alert's silence in whole minutes, never below the step it crossed, above the count, or a minute short", () => {
 		fc.assert(
 			fc.property(
 				fc.integer({ min: 1, max: 4 * 3600 }),
+				fc.integer({ min: 0, max: IDLE_ALERTS_PER_CALL - 1 }),
 				fc.oneof(fc.integer({ min: 0, max: 4000 }), fc.integer({ min: 0, max: 8 * 3_600_000 })),
-				(limitSeconds, overMs) => {
-					const thresholdMs = limitSeconds * 1000;
-					const silenceMs = thresholdMs + overMs;
-					const shown = shownSeconds(formatAlertSilence(silenceMs, thresholdMs));
+				(limitSeconds, step, overMs) => {
+					const firstMs = limitSeconds * 1000;
+					const silenceMs = firstMs * 3 ** step + overMs;
+					const steps = Array.from({ length: IDLE_ALERTS_PER_CALL }, (_, each) => firstMs * 3 ** each);
+					const crossedSeconds = Math.max(...steps.filter((each) => each <= silenceMs)) / 1000;
+					const shown = shownSeconds(formatAlertSilence(silenceMs, firstMs));
 
-					assert.ok(shown >= limitSeconds, "never below the limit it crossed");
+					assert.ok(shown >= crossedSeconds, "never below the step it crossed");
 					assert.ok(shown * 1000 <= silenceMs, "never more than the counted silence");
 					assert.ok(silenceMs - shown * 1000 < 60_000, "at most a minute short");
-					assert.ok(shown === limitSeconds || shown % 60 === 0, "whole minutes unless it is the limit");
+					assert.ok(shown === crossedSeconds || shown % 60 === 0, "whole minutes unless it is the crossed step");
 				},
 			),
 		);
+	});
+
+	void it("shows a 90 s limit's first follow-up a second late as its own step, 4m30s, not 4m", () => {
+		assert.equal(formatAlertSilence(271_000, 90_000), formatAlertSilence(270_000, 270_000));
+		assert.equal(shownSeconds(formatAlertSilence(271_000, 90_000)), 270);
 	});
 });
