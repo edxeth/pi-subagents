@@ -126,6 +126,7 @@ export default function (pi) {
 
 const CHECK_BODY =
 	"You run the project's check. Call the run_check tool exactly once and wait for it, however long it takes. " +
+	"Set no time limit on it: if you call it from a codemode script, leave out timeout_ms. " +
 	"When it returns, reply with its result in one line. Do nothing else.";
 
 const SILENT_BASH_BODY =
@@ -270,6 +271,15 @@ function reactionOf(steps) {
 
 function childResult(entries) {
 	return entries.findLast((entry) => entry.type === "custom_message" && entry.customType === "subagent_result");
+}
+
+// WARNING: a declared limit (bash timeout, codemode timeout_ms) moves the first idle alert to that limit plus 60 s, past these scenarios' quiet calls.
+function checkNoDeclaredLimit(checks, running) {
+	const declared = running.filter((entry) => entry.includes(" top-level ") && !entry.endsWith("declaredLimitMs=none"));
+	const ok = running.length > 0 && declared.length === 0;
+	checks.check("precondition: the child's quiet call declared no time limit of its own", ok, JSON.stringify(running));
+
+	return ok;
 }
 
 function checkAlertSteps(checks, alerts, span, reaction) {
@@ -431,7 +441,7 @@ async function runHeld(ctx, baseEnv, teardown, spec) {
 	return finish({ ctx, spec, checks, parent, child, files, extra: { exit, stderr: run.stderr.slice(-2000) } });
 }
 
-function verifyAlerted(spec, { checks, parent, child }) {
+function verifyAlerted(spec, { checks, parent, child, running }) {
 	const alerts = idleAlertsIn(parent.entries);
 	const span = spec.span(child);
 	const first = alerts[0];
@@ -441,6 +451,8 @@ function verifyAlerted(spec, { checks, parent, child }) {
 	const stopped = reaction === "kill" || reaction === "interrupt";
 
 	checks.check("the child's quiet call started", span.start !== undefined, JSON.stringify(span));
+
+	if (!checkNoDeclaredLimit(checks, running)) return;
 	checkAlertSteps(checks, alerts, span, reaction);
 	checks.check(
 		"the alert came after the limit and within " + ALERT_LATE_MS / 1000 + " s of it",
@@ -662,10 +674,12 @@ async function runIdleParent(ctx, _baseEnv, _teardown, spec) {
 
 	const exits = { childGoneAt: undefined };
 	const resultOf = () => sent.find((message) => message.customType === "subagent_result");
+	const running = new Set();
 
 	if (started) {
 		await waitUntil(
 			() => {
+				watchRunningCalls(files, spec.agent, running);
 				const pid = childOf(files, spec.agent).pids[0];
 				exits.childGoneAt ??= pid !== undefined && processGone(pid) ? Date.now() : undefined;
 
@@ -690,22 +704,25 @@ async function runIdleParent(ctx, _baseEnv, _teardown, spec) {
 	const first = alerts[0];
 	const afterMs = first && span.start ? first.at - span.start : undefined;
 
-	checkAlertSteps(checks, alerts, span, "wait");
-	checks.check(
-		"the alert woke the idle parent (sent with triggerTurn: true)",
-		first?.options?.triggerTurn === true,
-		JSON.stringify(first?.options ?? null),
-	);
-	checks.check(
-		"the alert came after the limit and within " + ALERT_LATE_MS / 1000 + " s of it",
-		afterMs !== undefined && afterMs >= LIMIT_MS - 2000 && afterMs <= LIMIT_MS + ALERT_LATE_MS,
-		JSON.stringify({ afterMs }),
-	);
-	checks.check(
-		"the alert offers the interrupt (the parent has subagent_message)",
-		first?.text.includes('kind: "interrupt"') === true,
-		"",
-	);
+	if (checkNoDeclaredLimit(checks, [...running])) {
+		checkAlertSteps(checks, alerts, span, "wait");
+		checks.check(
+			"the alert woke the idle parent (sent with triggerTurn: true)",
+			first?.options?.triggerTurn === true,
+			JSON.stringify(first?.options ?? null),
+		);
+		checks.check(
+			"the alert came after the limit and within " + ALERT_LATE_MS / 1000 + " s of it",
+			afterMs !== undefined && afterMs >= LIMIT_MS - 2000 && afterMs <= LIMIT_MS + ALERT_LATE_MS,
+			JSON.stringify({ afterMs }),
+		);
+		checks.check(
+			"the alert offers the interrupt (the parent has subagent_message)",
+			first?.text.includes('kind: "interrupt"') === true,
+			"",
+		);
+	}
+
 	checks.record("alert text", first?.text ?? null);
 	checks.check(
 		"the runtime did not stop the child: run_check ended on its own",
@@ -790,12 +807,6 @@ const SCENARIOS = {
 		mentions: "sleep " + SILENT_SLEEP_SECONDS,
 		mustComplete: true,
 		verify(context) {
-			const timeout = silentBashSpan(context.child).args?.timeout;
-			context.checks.check(
-				"precondition: the child's bash call declared no timeout",
-				timeout === undefined || timeout === null,
-				JSON.stringify({ timeout }),
-			);
 			verifyAlerted(this, context);
 		},
 	},
