@@ -204,6 +204,13 @@ function formatLimit(ms: number) {
 	return formatElapsed(seconds);
 }
 
+// WARNING: polls land a little late, so the count passes the limit by a second or two: show whole minutes, never below the limit.
+export function formatAlertSilence(silenceMs: number, thresholdMs: number) {
+	const wholeMinutesMs = Math.floor(silenceMs / 60_000) * 60_000;
+
+	return formatElapsed(Math.max(thresholdMs, wholeMinutesMs) / 1000);
+}
+
 function oneLine(text: string) {
 	const line = escapeControl(text.replace(/\r(?=\n)/g, ""));
 
@@ -298,7 +305,7 @@ export function idleAlertText(facts: IdleAlertFacts) {
 	const limit = `the alert limit is ${formatLimit(facts.thresholdMs)}${declared}`;
 
 	return [
-		`Subagent ${child.name} [${child.id}]${agent}: no activity for ${formatElapsed(facts.silenceMs / 1000)} (${limit}) while it runs:`,
+		`Subagent ${child.name} [${child.id}]${agent}: no activity for ${formatAlertSilence(facts.silenceMs, facts.thresholdMs)} (${limit}) while it runs:`,
 		...callText(call),
 		...outputText(facts),
 		"It is still running; nothing was stopped. Quiet is not proof of a hang: builds, downloads and pipes can be silent.",

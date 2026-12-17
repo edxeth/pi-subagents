@@ -2,6 +2,7 @@ import * as fc from "fast-check";
 import {
 	advanceSilence,
 	dueIdleAlertStep,
+	formatAlertSilence,
 	IDLE_ALERTS_PER_CALL,
 	MAX_SILENCE_STEP_MS,
 	nextIdleAlertThresholdMs,
@@ -11,6 +12,14 @@ import {
 import { assert, describe, it } from "../../../test/support/index.ts";
 
 type Poll = { gapMs: number; progress: "same" | "new" | "unwatched" };
+
+function shownSeconds(text: string) {
+	const match = /^(?:(\d+)m)?(?: ?(\d+)s)?$/.exec(text);
+
+	if (!match || text === "") throw new Error(`not an elapsed time: ${JSON.stringify(text)}`);
+
+	return Number(match[1] ?? 0) * 60 + Number(match[2] ?? 0);
+}
 
 const poll = fc.record(
 	{
@@ -140,6 +149,25 @@ void describe("the silence clock of an idle alert (plan 3.2)", () => {
 
 					for (let index = 1; index <= polls; index++) clock = advanceSilence(clock, "p", index * gapMs);
 					assert.equal(clock?.silenceMs, polls * gapMs);
+				},
+			),
+		);
+	});
+
+	void it("shows an alert's silence in whole minutes, never below the crossed limit, above the count, or a minute short", () => {
+		fc.assert(
+			fc.property(
+				fc.integer({ min: 1, max: 4 * 3600 }),
+				fc.oneof(fc.integer({ min: 0, max: 4000 }), fc.integer({ min: 0, max: 8 * 3_600_000 })),
+				(limitSeconds, overMs) => {
+					const thresholdMs = limitSeconds * 1000;
+					const silenceMs = thresholdMs + overMs;
+					const shown = shownSeconds(formatAlertSilence(silenceMs, thresholdMs));
+
+					assert.ok(shown >= limitSeconds, "never below the limit it crossed");
+					assert.ok(shown * 1000 <= silenceMs, "never more than the counted silence");
+					assert.ok(silenceMs - shown * 1000 < 60_000, "at most a minute short");
+					assert.ok(shown === limitSeconds || shown % 60 === 0, "whole minutes unless it is the limit");
 				},
 			),
 		);

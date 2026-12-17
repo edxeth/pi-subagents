@@ -600,7 +600,7 @@ void describe("subagent message renderers", () => {
 			role: "custom",
 			customType: "subagent_attention",
 			content:
-				"Subagent build\u0007er [c1] (worker): no activity for 10m 2s (the alert limit is 10m) while it runs:\n  bash  make",
+				"Subagent build\u0007er [c1] (worker): no activity for 10m (the alert limit is 10m) while it runs:\n  bash  make",
 			display: true,
 			details: {
 				name: "build\u0007er",
@@ -609,6 +609,7 @@ void describe("subagent message renderers", () => {
 				tool: "bash",
 				args: JSON.stringify({ command: "make test \u001b[2J\nsecond line" }),
 				silenceMs: 602_000,
+				thresholdMs: 600_000,
 			},
 			timestamp: 1_700_000_000_000,
 		};
@@ -623,10 +624,10 @@ void describe("subagent message renderers", () => {
 
 		const collapsed = render(false);
 
-		assert.equal(collapsed?.[0], "! build\\u0007er (worker) — no activity 10m 2s");
+		assert.equal(collapsed?.[0], "! build\\u0007er (worker) — no activity 10m", "a late poll's seconds do not show");
 		assert.equal(collapsed?.[1], "bash  make test \\u001b[2J");
 		assert.equal(collapsed?.length, 3, "collapsed: the header, the command and the expand hint");
-		assert.ok(render(true)?.some((line) => line.includes("no activity for 10m 2s")));
+		assert.ok(render(true)?.some((line) => line.includes("no activity for 10m (the alert limit is 10m)")));
 		assert.deepEqual(highlighted[0], ["make test \\u001b[2J", "bash"], "the escaped first line is highlighted as bash");
 	});
 

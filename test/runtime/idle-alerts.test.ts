@@ -108,10 +108,10 @@ function options(now: number, overrides: Partial<IdleAlertOptions> = {}) {
 	return { setting: TEN_MINUTES, canMessage: true, now, ...overrides } satisfies IdleAlertOptions;
 }
 
-function pollsFrom(fromMs: number, toMs: number, overrides: Partial<IdleAlertOptions> = {}) {
+function pollsFrom(fromMs: number, toMs: number, overrides: Partial<IdleAlertOptions> = {}, stepMs = POLL_MS) {
 	const taken: Sent[] = [];
 
-	for (let now = fromMs; now <= toMs; now += POLL_MS) {
+	for (let now = fromMs; now <= toMs; now += stepMs) {
 		tickIdleClocks(ALIVE, now);
 
 		for (const message of takeDueAttentionAlerts(ALIVE, Number.POSITIVE_INFINITY, options(now, overrides))) {
@@ -289,6 +289,23 @@ void describe("idle alerts: a child silent in a foreground call wakes its parent
 
 		assert.equal(taken.length, 1, "not a burst of the steps it passed");
 		assert.match(textOf(taken[0]), /This is the last idle alert for this call\./);
+	});
+
+	void it("shows the crossed limit, not the extra second of polls that each land 3 ms late (600.9 s at the alert)", () => {
+		startObservationTask(undefined);
+		const child = runningChild();
+		writeState(child, { runningTools: [bashCall()] });
+		const lateEachPollMs = 3;
+		const taken = pollsFrom(T0, T0 + 11 * MINUTE, {}, POLL_MS + lateEachPollMs);
+
+		assert.equal(taken.length, 1);
+		const details = detailsOf(taken[0]);
+		assert.equal(
+			details.reason === "idle" ? details.silenceMs : undefined,
+			600_900,
+			"the details keep the exact count",
+		);
+		assert.match(textOf(taken[0]), /no activity for 10m \(/);
 	});
 
 	void it("restarts the count on any progress: activity, a new output line, or a new call", () => {

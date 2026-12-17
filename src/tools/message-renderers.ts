@@ -10,6 +10,7 @@ import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import { formatElapsed as formatElapsedDefault } from "../runtime/elapsed-format.ts";
 import { formatFinalContextUsage } from "../runtime/final-context-usage.ts";
+import { formatAlertSilence } from "../runtime/idle-alerts.ts";
 import { envelopeBody } from "../runtime/message-envelope.ts";
 import { untrustedText } from "./subagent-status-safe-display.ts";
 
@@ -76,6 +77,7 @@ const IDLE_ALERT_DETAILS_SCHEMA = Type.Object({
 	tool: Type.String(),
 	args: Type.String(),
 	silenceMs: Type.Number(),
+	thresholdMs: Type.Number(),
 });
 
 const INCOMING_MESSAGE_DETAILS_SCHEMA = Type.Object({
@@ -374,7 +376,7 @@ function renderIdleAlert(
 		options,
 		() => {
 			const agentLabel = details.agent ? theme.fg("dim", ` ${agentTag(untrustedText(details.agent))}`) : "";
-			const silence = formatElapsedDefault(details.silenceMs / 1000);
+			const silence = formatAlertSilence(details.silenceMs, details.thresholdMs);
 			const name = theme.fg("toolTitle", theme.bold(untrustedText(details.name)));
 			const header = `${theme.fg("warning", "!")} ${name}${agentLabel} ${theme.fg("dim", "—")} no activity ${silence}`;
 			const call = idleAlertCall(details.args);
