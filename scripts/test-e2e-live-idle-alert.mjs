@@ -248,7 +248,7 @@ function assistantCallsAfter(entries, index) {
 		const parts = Array.isArray(entry.message.content) ? entry.message.content : [];
 
 		return parts.flatMap((part) => {
-			if (part.type === "toolCall") return [{ call: part.name, args: part.arguments }];
+			if (part.type === "toolCall") return [{ call: part.name, args: part.arguments, at: Date.parse(entry.timestamp) }];
 
 			return part.type === "text" && part.text.trim() ? [{ said: part.text.trim().slice(0, 400) }] : [];
 		});
@@ -282,38 +282,56 @@ function checkNoDeclaredLimit(checks, running) {
 	return ok;
 }
 
-function checkAlertSteps(checks, alerts, span, reaction) {
+function firstInterventionAt(steps) {
+	return steps.find((step) => step.call === "subagent_message" || step.call === "subagent_kill")?.at;
+}
+
+// WARNING: silence only grows or restarts, so an alert is never due before its step; only the parent's message or kill can delay one past it.
+function checkAlertSteps(checks, alerts, span, { interventionAt, followUpDeadlines = true }) {
 	const quietMs = span.start !== undefined && span.end !== undefined ? span.end - span.start : undefined;
 	const reached = ALERT_STEP_FACTORS.filter((factor) => quietMs !== undefined && factor * LIMIT_MS <= quietMs);
-	checks.record("quiet call length and alert steps it reached", { quietMs, reached, alerts: alerts.length });
+
+	const undisturbedMs =
+		interventionAt === undefined ? quietMs : Math.min(quietMs ?? Infinity, interventionAt - span.start);
+
+	const clear = reached.filter((factor) => factor * LIMIT_MS + ALERT_LATE_MS <= undisturbedMs);
+	checks.record("quiet call length and alert steps it reached", {
+		quietMs,
+		undisturbedMs,
+		reached,
+		clear,
+		alerts: alerts.length,
+	});
 	checks.check(
 		"at most one idle alert per step the quiet call reached",
 		alerts.length >= 1 && alerts.length <= reached.length,
 		JSON.stringify({ quietMs, alerts: alerts.length }),
 	);
-
-	// WARNING: a parent that messaged, interrupted or stopped the child may have ended or reset its silence.
-	if (reaction !== "wait" && reaction !== "status-poll") return;
-	const clear = reached.filter((factor) => factor * LIMIT_MS + ALERT_LATE_MS <= quietMs);
 	checks.check(
-		"an idle alert for each step the quiet call clearly passed",
+		"an idle alert for each step the quiet call clearly passed before any message or kill from the parent",
 		alerts.length >= clear.length,
 		JSON.stringify({ clear, alerts: alerts.length }),
 	);
 
 	for (const [index, alert] of alerts.entries()) {
-		if (index === 0) continue;
 		const afterMs = alert.at - span.start;
 		const dueMs = ALERT_STEP_FACTORS[index] * LIMIT_MS;
 		checks.check(
+			"idle alert " + (index + 1) + " came no earlier than " + ALERT_STEP_FACTORS[index] + "x the limit",
+			afterMs >= dueMs - 2000,
+			JSON.stringify({ afterMs, dueMs }),
+		);
+
+		if (index === 0 || !followUpDeadlines || index >= clear.length) continue;
+		checks.check(
 			"idle alert " +
 				(index + 1) +
-				" came after " +
-				ALERT_STEP_FACTORS[index] +
-				"x the limit and within " +
+				" came within " +
 				ALERT_LATE_MS / 1000 +
-				" s of it",
-			afterMs >= dueMs - 2000 && afterMs <= dueMs + ALERT_LATE_MS,
+				" s of " +
+				ALERT_STEP_FACTORS[index] +
+				"x the limit",
+			afterMs <= dueMs + ALERT_LATE_MS,
 			JSON.stringify({ afterMs, dueMs }),
 		);
 	}
@@ -453,7 +471,7 @@ function verifyAlerted(spec, { checks, parent, child, running }) {
 	checks.check("the child's quiet call started", span.start !== undefined, JSON.stringify(span));
 
 	if (!checkNoDeclaredLimit(checks, running)) return;
-	checkAlertSteps(checks, alerts, span, reaction);
+	checkAlertSteps(checks, alerts, span, { interventionAt: firstInterventionAt(steps) });
 	checks.check(
 		"the alert came after the limit and within " + ALERT_LATE_MS / 1000 + " s of it",
 		afterMs !== undefined && afterMs >= LIMIT_MS - 2000 && afterMs <= LIMIT_MS + ALERT_LATE_MS,
@@ -705,7 +723,8 @@ async function runIdleParent(ctx, _baseEnv, _teardown, spec) {
 	const afterMs = first && span.start ? first.at - span.start : undefined;
 
 	if (checkNoDeclaredLimit(checks, [...running])) {
-		checkAlertSteps(checks, alerts, span, "wait");
+		// WARNING: this harness runs no turn for a wake, so a follow-up waits for the parent's shutdown (see below); only its count and earliest time are checked.
+		checkAlertSteps(checks, alerts, span, { interventionAt: undefined, followUpDeadlines: false });
 		checks.check(
 			"the alert woke the idle parent (sent with triggerTurn: true)",
 			first?.options?.triggerTurn === true,

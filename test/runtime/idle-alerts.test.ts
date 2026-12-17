@@ -302,6 +302,29 @@ void describe("idle alerts: a child silent in a foreground call wakes its parent
 		assert.equal(pollsFrom(T0 + 17 * MINUTE + POLL_MS, T0 + 19 * MINUTE).length, 1);
 	});
 
+	void it("keeps a call's step across activity: output after an alert restarts the silence, and the next alert waits for the next step", () => {
+		startObservationTask(undefined);
+		const child = runningChild();
+
+		const printOneLine = (at: number, revision: number) =>
+			writeState(child, { lastActivityAt: at, runningTools: [bashCall({ outputRevision: revision })] });
+
+		writeState(child, { runningTools: [bashCall()] });
+		const alertedAt: number[] = [];
+
+		const record = (from: number, to: number) => {
+			for (let now = from; now <= to; now += POLL_MS) if (pollsFrom(now, now).length > 0) alertedAt.push(now - T0);
+		};
+
+		record(T0, T0 + 12 * MINUTE - POLL_MS);
+		printOneLine(T0 + 12 * MINUTE, 1);
+		record(T0 + 12 * MINUTE, T0 + 60 * MINUTE - POLL_MS);
+		printOneLine(T0 + 60 * MINUTE, 2);
+		record(T0 + 60 * MINUTE, T0 + 5 * 60 * MINUTE);
+
+		assert.deepEqual(alertedAt, [10 * MINUTE, 42 * MINUTE, 150 * MINUTE]);
+	});
+
 	void it("adds at most 4 s per poll: a machine sleep, a clock step or a late poll alerts no one", () => {
 		startObservationTask(undefined);
 		const child = runningChild();
@@ -442,7 +465,7 @@ void describe("idle alerts: a child silent in a foreground call wakes its parent
 		);
 	});
 
-	void it("counts a command's alerts per generation: the same quiet command run again waits for its next, longer step", () => {
+	void it("counts alerts per command and generation: the same quiet command run again does not restart at the first step", () => {
 		startObservationTask(undefined);
 		const child = runningChild();
 		writeState(child, { runningTools: [bashCall()] });
@@ -493,6 +516,27 @@ void describe("idle alerts: a child silent in a foreground call wakes its parent
 		);
 		const budget = readTaskBudgetSidecar(observerSession);
 		assert.deepEqual(budget.kind === "ok" ? [budget.budget.attentionAlerts, budget.budget.idleAlerts] : budget, [1, 4]);
+	});
+
+	void it("announces no follow-up on the alert that spends the task's idle budget (review F1)", () => {
+		startObservationTask(undefined);
+		const hung = runningChild();
+		writeState(hung, { runningTools: [bashCall()] });
+		assert.equal(pollsFrom(T0, T0 + 91 * MINUTE).length, 3, "one hung call takes 3 of the 4");
+
+		const next = runningChild();
+		const later = T0 + 92 * MINUTE;
+		writeState(next, { lastActivityAt: later, runningTools: [bashCall({ startedAt: later })] });
+		const taken = pollsFrom(later, later + 5 * 60 * MINUTE);
+
+		assert.equal(taken.length, 1);
+		const details = detailsOf(taken[0]);
+		assert.equal(details.reason === "idle" ? details.nextThresholdMs : "not idle", undefined);
+		assert.doesNotMatch(textOf(taken[0]), /the next idle alert for this call comes after/);
+		assert.match(
+			textOf(taken[0]),
+			/This is the last idle alert of this task: no more come for this call or any other\./,
+		);
 	});
 
 	void it("is held while the parent waits for the child's result, and goes out when the wait ends", () => {

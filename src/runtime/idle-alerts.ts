@@ -265,9 +265,11 @@ export function idleAlertText(facts: IdleAlertFacts) {
 		...callText(call),
 		...outputText(facts),
 		"It is still running; nothing was stopped. Quiet is not proof of a hang: builds, downloads and pipes can be silent.",
-		facts.nextThresholdMs === undefined
-			? "This is the last idle alert for this call."
-			: `If it stays silent, the next idle alert for this call comes after ${formatLimit(facts.nextThresholdMs)} of silence.`,
+		facts.alert >= facts.alertsPerTask
+			? "This is the last idle alert of this task: no more come for this call or any other."
+			: facts.nextThresholdMs === undefined
+				? "This is the last idle alert for this call."
+				: `If it stays silent, the next idle alert for this call comes after ${formatLimit(facts.nextThresholdMs)} of silence.`,
 		...(child.mode === "interactive" ? ["It runs in a visible terminal: a person may be answering it there."] : []),
 		...actionLines(facts),
 		"- If it may take longer: do nothing; its result arrives by itself. Do not poll, and do not report a result of your own before it arrives.",

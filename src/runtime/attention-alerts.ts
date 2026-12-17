@@ -184,8 +184,8 @@ function idleAlert(child: RunningSubagent, state: ChildStateSnapshot, options: I
 
 	if (due?.step === undefined) return undefined;
 	const { call, thresholdMs, step } = due;
-	const nextThresholdMs = nextIdleAlertThresholdMs(thresholdMs, step);
 	const used = chargeIdleAlert();
+	const nextThresholdMs = used < IDLE_ALERTS_PER_TASK ? nextIdleAlertThresholdMs(thresholdMs, step) : undefined;
 	slot.idleAlertsSent.set(keyOf(call), step + 1);
 
 	const details: IdleAlertDetails = {
