@@ -32,15 +32,15 @@ void describe("panel collapse state in pi-subagents.json (properties)", () => {
 					writeFileSync(file, JSON.stringify({ ...rest, panels: start }));
 					const collapse = createPanelCollapse(() => dir);
 
-					collapse.load("agents", ui);
-					collapse.load("jobs", ui);
+					collapse.load("agents");
+					collapse.load("jobs");
 
 					for (const panel of toggles) collapse.toggle(panel, ui);
 
 					const restarted = createPanelCollapse(() => dir);
 
-					restarted.load("agents", ui);
-					restarted.load("jobs", ui);
+					restarted.load("agents");
+					restarted.load("jobs");
 
 					for (const panel of ["agents", "jobs"] as const) {
 						const flips = toggles.filter((toggled) => toggled === panel).length;

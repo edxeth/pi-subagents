@@ -28,11 +28,8 @@ export function installSettingsDefaults(pi: ExtensionAPI, agentDir = getAgentDir
 
 		if (!result) return;
 
-		if (!result.write.ok) {
-			ctx.ui.notify(`[pi-subagents] Could not add the default settings: ${result.write.error}`, "error");
-
-			return;
-		}
+		// WARNING: README (UI): a file pi-subagents cannot write (read-only, a dangling link) is the operator's choice; the defaults are not added and nothing is said.
+		if (!result.write.ok) return;
 
 		ctx.ui.notify(
 			`[pi-subagents] Added the defaults of ${result.added.join(", ")} to ${result.write.path}; change them there (README: UI, Keybindings).`,

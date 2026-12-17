@@ -693,8 +693,18 @@ void describe("orchestrator runtime persistence", () => {
 
 		controller.handleSessionStart(runtime.ctx, "startup");
 		assert.equal(controller.getSnapshot(runtime.ctx).currentMode, false);
-		assert.ok(controller.getSnapshot(runtime.ctx).globalConfigError);
-		assert.equal(notices.length, 1);
+		assert.ok(controller.getSnapshot(runtime.ctx).globalConfigError, "the overlay can still show the problem");
+		assert.deepEqual(notices, [], "a bad pi-subagents.json shows no notice");
+
+		const envNotices: string[] = [];
+		const envRuntime = createRuntime(["read"]);
+		envRuntime.ctx.ui.notify = (message) => envNotices.push(message);
+		createOrchestratorController(envRuntime.pi, {
+			agentDir,
+			environment: { PI_ORCHESTRATOR_MODE: "yes" },
+		}).handleSessionStart(envRuntime.ctx, "startup");
+		assert.equal(envNotices.length, 1, "a bad PI_ORCHESTRATOR_MODE is still said");
+		assert.match(envNotices[0] ?? "", /PI_ORCHESTRATOR_MODE must be "1" or "0"/);
 
 		const fileAgentDir = join(createTestDir(), "not-a-directory");
 		writeFileSync(fileAgentDir, "file");

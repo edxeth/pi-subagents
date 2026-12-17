@@ -151,8 +151,9 @@ export function createOrchestratorController(api: OrchestratorRuntimeAPI, option
 		ctx?.ui.notify?.(message, type);
 	}
 
+	// WARNING: README (orchestrator mode): only a bad PI_ORCHESTRATOR_MODE is said; a bad orchestratorDefault in pi-subagents.json falls back to off without a notice, like every other setting in that file.
 	function notifyConfigurationIssue(ctx: OrchestratorContext | undefined) {
-		const issue = effectiveDefault.error ?? globalConfig.error;
+		const issue = effectiveDefault.source === "invalid-env" ? effectiveDefault.error : undefined;
 
 		if (!issue || issue === lastNotifiedIssue) return;
 		lastNotifiedIssue = issue;

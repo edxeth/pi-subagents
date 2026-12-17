@@ -5,8 +5,6 @@ import { createTestDir } from "./index.ts";
 
 export const EXPANDED_PANELS_SETTINGS = { panels: { agents: "expanded", jobs: "expanded" } };
 
-const quiet = { notify: () => {} };
-
 function expandedSettingsDir() {
 	const dir = createTestDir();
 
@@ -20,8 +18,8 @@ export function expandedPanels() {
 	const dir = expandedSettingsDir();
 	const collapse = createPanelCollapse(() => dir);
 
-	collapse.load("agents", quiet);
-	collapse.load("jobs", quiet);
+	collapse.load("agents");
+	collapse.load("jobs");
 
 	return collapse;
 }
@@ -33,8 +31,8 @@ export function expandSharedPanels() {
 	process.env.PI_CODING_AGENT_DIR = expandedSettingsDir();
 
 	try {
-		panelCollapse.load("agents", quiet);
-		panelCollapse.load("jobs", quiet);
+		panelCollapse.load("agents");
+		panelCollapse.load("jobs");
 	} finally {
 		if (before === undefined) delete process.env.PI_CODING_AGENT_DIR;
 		else process.env.PI_CODING_AGENT_DIR = before;

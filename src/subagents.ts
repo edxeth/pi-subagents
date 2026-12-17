@@ -103,7 +103,7 @@ import { registerSubagentCoreTools } from "./tools/subagent-tools.ts";
 import { registerSubagentsView } from "./tools/subagents-view.ts";
 import { registerJobsView } from "./tools/jobs/jobs-view.ts";
 import { installPanelCollapse } from "./runtime/panel-collapse.ts";
-import { installKeybindings } from "./runtime/extension-keybindings.ts";
+import { loadKeybindings } from "./runtime/extension-keybindings.ts";
 import { installSettingsDefaults } from "./runtime/settings-defaults.ts";
 import { childHelperOwnsExecCommand, childHelperOwnsSessionBash } from "./tools/child-exec-command-owner.ts";
 import { registerSessionBash } from "./tools/session-bash.ts";
@@ -277,7 +277,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 		getRunningSubagentCount: () => runningSubagents.size,
 	});
 
-	installKeybindings(pi);
+	loadKeybindings();
 	installSettingsDefaults(pi);
 	installPanelCollapse(pi, "agents");
 

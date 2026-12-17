@@ -19,8 +19,8 @@ void describe("panel collapse state in pi-subagents.json", () => {
 		writeFileSync(settingsFile(dir), JSON.stringify({ orchestratorDefault: true, other: { kept: [1, 2] } }));
 		const collapse = createPanelCollapse(() => dir);
 
-		collapse.load("agents", ui);
-		collapse.load("jobs", ui);
+		collapse.load("agents");
+		collapse.load("jobs");
 		assert.equal(collapse.isCollapsed("agents"), true);
 		assert.equal(collapse.isCollapsed("jobs"), true);
 		assert.deepEqual(
@@ -52,61 +52,52 @@ void describe("panel collapse state in pi-subagents.json", () => {
 		createPanelCollapse(() => dir).toggle("agents", ui);
 		const restarted = createPanelCollapse(() => dir);
 
-		restarted.load("agents", ui);
-		restarted.load("jobs", ui);
+		restarted.load("agents");
+		restarted.load("jobs");
 		assert.equal(restarted.isCollapsed("agents"), false);
 		assert.equal(restarted.isCollapsed("jobs"), true);
 		assert.deepEqual(readSettings(dir), { panels: { agents: "expanded" } });
 	});
 
-	void it("keeps a malformed file as it is, reports it once, and keeps the state in memory", () => {
+	void it("keeps a malformed file as it is without a notice, keeps the state in memory, and says when a toggle cannot be saved", () => {
 		const dir = createTestDir();
 		const ui = recordingUi();
 		const broken = '{"orchestratorDefault": true,';
 		writeFileSync(settingsFile(dir), broken);
 		const collapse = createPanelCollapse(() => dir);
 
-		collapse.load("agents", ui);
-		collapse.load("jobs", ui);
-		assert.equal(ui.notifications.length, 1, "one report for both panels");
-		assert.match(
-			ui.notifications[0]?.message ?? "",
-			/^\[pi-subagents\] Could not load the panel collapse state: Could not read .*pi-subagents\.json: /,
-		);
-		assert.equal(ui.notifications[0]?.type, "error");
+		collapse.load("agents");
+		collapse.load("jobs");
+		assert.equal(collapse.isCollapsed("agents"), true, "the default");
 
 		const result = collapse.toggle("jobs", ui);
 
 		assert.deepEqual(result, { collapsed: false, shown: false });
 		assert.equal(collapse.isCollapsed("jobs"), false, "the toggle holds in memory");
 		assert.equal(readFileSync(settingsFile(dir), "utf8"), broken, "the file is not overwritten");
+		assert.equal(ui.notifications.length, 1, "only the failed save is said");
 		assert.match(
-			ui.notifications[1]?.message ?? "",
+			ui.notifications[0]?.message ?? "",
 			/^\[pi-subagents\] Could not save the panel collapse state: Could not read /,
 		);
+		assert.equal(ui.notifications[0]?.type, "error");
 
-		collapse.load("jobs", ui);
+		collapse.load("jobs");
 		assert.equal(collapse.isCollapsed("jobs"), false, "a later load keeps the state in memory");
 	});
 
-	void it("reports a panel value that is neither word and shows that panel collapsed, the default", () => {
+	void it("shows a panel whose value is neither word collapsed, the default", () => {
 		const dir = createTestDir();
-		const ui = recordingUi();
 		writeFileSync(settingsFile(dir), JSON.stringify({ panels: { agents: true, jobs: "expanded" } }));
 		const collapse = createPanelCollapse(() => dir);
 
-		collapse.load("agents", ui);
-		collapse.load("jobs", ui);
+		collapse.load("agents");
+		collapse.load("jobs");
 		assert.equal(collapse.isCollapsed("agents"), true);
 		assert.equal(collapse.isCollapsed("jobs"), false);
-		assert.equal(ui.notifications.length, 1);
-		assert.match(
-			ui.notifications[0]?.message ?? "",
-			/panels\.agents must be "collapsed" or "expanded"; the Agents panel is collapsed/,
-		);
 	});
 
-	void it("reports a panels value that is not an object, null included, shows both panels collapsed, and never replaces it on a toggle", () => {
+	void it("shows both panels collapsed for a panels value that is not an object, null included, and never replaces it on a toggle", () => {
 		for (const value of ["expanded", null, [], 1, true]) {
 			const dir = createTestDir();
 			const ui = recordingUi();
@@ -115,11 +106,10 @@ void describe("panel collapse state in pi-subagents.json", () => {
 			writeFileSync(settingsFile(dir), content);
 			const collapse = createPanelCollapse(() => dir);
 
-			collapse.load("agents", ui);
-			collapse.load("jobs", ui);
+			collapse.load("agents");
+			collapse.load("jobs");
 			assert.equal(collapse.isCollapsed("agents"), true, content);
 			assert.equal(collapse.isCollapsed("jobs"), true, content);
-			assert.match(ui.notifications[0]?.message ?? "", /panels must be an object/, content);
 
 			collapse.toggle("jobs", ui);
 			collapse.toggle("agents", ui);

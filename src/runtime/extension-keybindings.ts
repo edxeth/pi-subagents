@@ -1,4 +1,4 @@
-import { type ExtensionAPI, type ExtensionUIContext, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { KeyId } from "@earendil-works/pi-tui";
 import {
 	isJsonObject,
@@ -145,9 +145,7 @@ function withoutSharedKeys(bindings: Bindings, where: string, issues: string[]) 
 
 let loaded = parseKeybindings(undefined, "", []);
 
-const reported = new Set<string>();
-
-// WARNING: read once when the extension loads, so a change applies after /reload or a restart. A file that cannot be read gives the defaults and is reported by the panel collapse load at session start.
+// WARNING: read once when the extension loads, so a change applies after /reload or a restart. README (keybindings): a file that cannot be read, or a bad entry, gives the default without a notice; the issues explain each fallback to code and tests only.
 export function loadKeybindings(agentDir = getAgentDir()) {
 	const read = readSubagentsSettings(agentDir);
 	const reserved = readReservedKeys(agentDir);
@@ -173,20 +171,6 @@ export function withKeyDefaults(settings: JsonObject) {
 	}
 
 	return { key: "keybindings", value, added: added.map((action) => `keybindings.${action}`) };
-}
-
-export function installKeybindings(pi: ExtensionAPI, agentDir?: string) {
-	loadKeybindings(agentDir);
-
-	pi.on("session_start", (_event, ctx) => reportKeybindingIssues(ctx.ui));
-}
-
-function reportKeybindingIssues(ui: Pick<ExtensionUIContext, "notify">) {
-	for (const issue of loaded.issues) {
-		if (reported.has(issue)) continue;
-		reported.add(issue);
-		ui.notify(`[pi-subagents] ${issue}`, "error");
-	}
 }
 
 export function keysOf(action: KeyAction) {

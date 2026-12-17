@@ -39,7 +39,6 @@ export type PanelCollapse = ReturnType<typeof createPanelCollapse>;
 export function createPanelCollapse(agentDir: () => string = getAgentDir) {
 	const collapsed: Record<PanelName, boolean> = { agents: DEFAULT_COLLAPSED, jobs: DEFAULT_COLLAPSED };
 	const redraws: Record<PanelName, Set<PanelRedraw>> = { agents: new Set(), jobs: new Set() };
-	const reported = new Set<string>();
 
 	const set = (panel: PanelName, value: boolean) => {
 		collapsed[panel] = value;
@@ -48,13 +47,6 @@ export function createPanelCollapse(agentDir: () => string = getAgentDir) {
 		for (const redraw of redraws[panel]) shown = redraw() || shown;
 
 		return shown;
-	};
-
-	// WARNING: both panels read the same file at each session start; one broken file is reported once, as the orchestrator default does.
-	const reportOnce = (ui: Notify, issue: string) => {
-		if (reported.has(issue)) return;
-		reported.add(issue);
-		ui.notify(ISSUE_PREFIX + issue, "error");
 	};
 
 	return {
@@ -68,21 +60,13 @@ export function createPanelCollapse(agentDir: () => string = getAgentDir) {
 				redraws[panel].delete(redraw);
 			};
 		},
-		// WARNING: a file that cannot be read keeps the state in memory and is never written; a value that is not one of the two words reads as the default and stays as written.
-		load(panel: PanelName, ui: Notify) {
+		// WARNING: README (UI): no notice for the file; one that cannot be read keeps the state in memory and is never written, and a value that is not one of the two words reads as the default and stays as written.
+		load(panel: PanelName) {
 			const read = readSubagentsSettings(agentDir());
 
-			if (!read.ok) {
-				reportOnce(ui, `Could not load the panel collapse state: ${read.error}`);
+			if (!read.ok) return;
 
-				return;
-			}
-
-			const saved = savedState(read.data[SETTINGS_KEY], panel);
-
-			if (saved.issue) reportOnce(ui, `${read.path}: ${saved.issue}`);
-
-			const next = saved.collapsed ?? DEFAULT_COLLAPSED;
+			const next = savedCollapsed(read.data[SETTINGS_KEY], panel) ?? DEFAULT_COLLAPSED;
 
 			if (next !== collapsed[panel]) set(panel, next);
 		},
@@ -99,27 +83,12 @@ export function createPanelCollapse(agentDir: () => string = getAgentDir) {
 	};
 }
 
-function savedState(panels: JsonValue | undefined, panel: PanelName) {
-	const { label } = PANELS[panel];
-	const fallback = `the ${label} panel is ${DEFAULT_COLLAPSED ? WORDS.collapsed : WORDS.expanded}`;
+function savedCollapsed(panels: JsonValue | undefined, panel: PanelName) {
+	const value = isJsonObject(panels) ? panels[panel] : undefined;
 
-	if (panels === undefined) return { missing: true };
+	if (value === WORDS.collapsed) return true;
 
-	if (!isJsonObject(panels)) {
-		return {
-			issue: `${SETTINGS_KEY} must be an object that maps agents and jobs to "collapsed" or "expanded"; ${fallback}`,
-		};
-	}
-
-	const value = panels[panel];
-
-	if (value === undefined) return { missing: true };
-
-	if (value === WORDS.collapsed) return { collapsed: true };
-
-	if (value === WORDS.expanded) return { collapsed: false };
-
-	return { issue: `${SETTINGS_KEY}.${panel} must be "collapsed" or "expanded"; ${fallback}` };
+	return value === WORDS.expanded ? false : undefined;
 }
 
 // WARNING: keeps every other key of the file and the other panel's entry; a panels value that is not an object is the operator's to fix and is never replaced.
@@ -171,8 +140,8 @@ export function installPanelCollapse(pi: ExtensionAPI, panel: PanelName, collaps
 		}
 	};
 
-	pi.on("session_start", (_event, ctx) => {
-		collapse.load(panel, ctx.ui);
+	pi.on("session_start", () => {
+		collapse.load(panel);
 	});
 
 	for (const key of keysOf(action)) {

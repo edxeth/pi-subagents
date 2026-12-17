@@ -159,7 +159,7 @@ void describe("configurable keybindings in pi-subagents.json", () => {
 		]);
 	});
 
-	void it("registers the configured keys and none for a turned-off action, and reports a bad entry once at session start", async () => {
+	void it("registers the configured keys and none for a turned-off action, and shows no notice for a bad entry", async () => {
 		writeKeybindings({
 			"jobs.panel.toggle": "alt+shift+b",
 			"jobs.list.toggle": [],
@@ -185,9 +185,9 @@ void describe("configurable keybindings in pi-subagents.json", () => {
 				extensionContext({ cwd, hasUI: false, ui }),
 			);
 			assert.deepEqual(
-				ui.notifications.filter((note) => note.message.includes("bogus")).length,
-				1,
-				ui.notifications.map((note) => note.message).join("\n"),
+				ui.notifications.filter((note) => note.message.includes("bogus")),
+				[],
+				"a bad entry falls back without a notice",
 			);
 			await host.shutdownSession(extensionContext({ cwd, hasUI: false, ui }));
 		} finally {
