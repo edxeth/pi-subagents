@@ -33,7 +33,7 @@ function endEntry(entries: readonly SessionEntry[], run: UserBashRun, ended: Rea
 	return undefined;
 }
 
-// WARNING: Pi emits no event when a user `!` command ends, and ctx.isIdle() ignores it: the bashExecution entry Pi appends at its end is the end. A command whose shell fails to spawn records none and counts as running until the next session start.
+// WARNING: Pi emits no event when a user `!` command ends, and ctx.isIdle() ignores it: the bashExecution entry Pi appends at its end is the end. A command whose shell fails to spawn records none and counts as running until the operator's next prompt.
 function userBashRunning(activity: OperatorActivity, readEntries: () => readonly SessionEntry[], onEnd: () => void) {
 	if (activity.userBash.length === 0) return false;
 	const entries = readEntries();
@@ -62,6 +62,12 @@ export function trackOperatorActivity(pi: Pick<ExtensionAPI, "on">, onActivity: 
 	pi.on("user_bash", (event, bashCtx) => {
 		onActivity();
 		noteUserBashStart(activity, event.command, bashCtx.sessionManager.getEntries());
+	});
+
+	// WARNING: a `!` command whose shell fails to start, or that a handler takes over without recording it, writes no end entry: the operator's next prompt ends the wait for it.
+	pi.on("input", () => {
+		activity.userBash = [];
+		activity.ended.clear();
 	});
 
 	return {

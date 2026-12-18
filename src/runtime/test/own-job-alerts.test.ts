@@ -292,6 +292,20 @@ void describe("own-job alerts: a root session parked on its own background jobs 
 		assert.deepEqual(root.alertedAt, [30 * SECOND + 5 * MINUTE + MINUTE + POLL_MS]);
 	});
 
+	void it("waits for a ! command that never records a result only until the operator's next prompt", (t) => {
+		ownJob();
+		const root = rootSession(t, "60", "tui", { sessionManager: SessionManager.inMemory() });
+		root.elapse(30 * SECOND);
+		root.recorder.emit({ type: "user_bash", command: "missing-shell", excludeFromContext: false, cwd: "/" }, root.ctx);
+		root.elapse(5 * MINUTE);
+		assert.equal(root.alerts().length, 0, "no alert while the command may still run");
+
+		root.recorder.emit({ type: "input", text: "anything new?", source: "interactive" }, root.ctx);
+		root.elapse(2 * MINUTE);
+
+		assert.deepEqual(root.alertedAt, [30 * SECOND + 5 * MINUTE + MINUTE + POLL_MS]);
+	});
+
 	void it("restarts the count on a keystroke in the editor, before any prompt is sent", (t) => {
 		let typed: TerminalInputHandler | undefined;
 
