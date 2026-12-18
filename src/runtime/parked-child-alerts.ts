@@ -112,8 +112,8 @@ function jobText(job: ChildJob, now: number) {
 		return [
 			...command,
 			job.outputAt === undefined
-				? `  ${ran}; no output yet.`
-				: `  ${ran}; last output ${age}; its log could not be read.`,
+				? `  ${ran}; no output recorded.`
+				: `  ${ran}; last output ${age}; its last lines are not available.`,
 		];
 	}
 

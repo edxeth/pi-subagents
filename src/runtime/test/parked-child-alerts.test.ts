@@ -201,15 +201,39 @@ void describe("idle alerts: a child parked on its background jobs alerts its par
 		);
 	});
 
-	void it("shows a job's output and its age as separate facts: never 'no output yet' for a job that printed (review F2)", () => {
+	void it("keeps the first alert's limit for the follow-ups it announced: activity after an alert does not shorten the backoff (review F3)", () => {
+		startObservationTask(undefined);
+		const child = runningChild();
+		const job = sleepJob({ startedAt: T0, timeLimitMs: 20 * MINUTE });
+		writeParked(child, { jobs: [job] });
+		const first = alertMinutes(T0, T0 + 22 * MINUTE - POLL_MS);
+
+		assert.deepEqual(
+			first.map(([minute]) => minute),
+			[21],
+		);
+		assert.match(textOf(first[0][1]), /the next alert about it comes after 63m parked/);
+
+		writeParked(child, { lastActivityAt: T0 + 22 * MINUTE, jobs: [job] });
+		const followUps = alertMinutes(T0 + 22 * MINUTE, T0 + 100 * MINUTE);
+
+		assert.deepEqual(
+			followUps.map(([minute]) => minute),
+			[85],
+			"the announced 63 minutes, counted from the restart at minute 22",
+		);
+		assert.match(textOf(followUps[0][1]), /parked for 63m \(the alert limit is 21m;/);
+	});
+
+	void it("shows a job's output and its age as separate facts, and never claims a job printed nothing (review F2)", () => {
 		assert.deepEqual(jobLinesOfFirstAlert(sleepJob({ output: "deploy pending\n" })), [
 			"  running 11m 0s; last output at an unknown time:",
 			"  | deploy pending",
 		]);
 		assert.deepEqual(jobLinesOfFirstAlert(sleepJob({ outputAt: T0 + MINUTE })), [
-			"  running 11m 0s; last output 9m 0s ago; its log could not be read.",
+			"  running 11m 0s; last output 9m 0s ago; its last lines are not available.",
 		]);
-		assert.deepEqual(jobLinesOfFirstAlert(sleepJob()), ["  running 11m 0s; no output yet."]);
+		assert.deepEqual(jobLinesOfFirstAlert(sleepJob()), ["  running 11m 0s; no output recorded."]);
 	});
 
 	void it("continues one chain per child and generation: a job started again in a new parked spell does not restart the steps", () => {

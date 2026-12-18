@@ -93,17 +93,20 @@ type AttentionAlertMessage = Parameters<ParentMessageSink["sendMessage"]>[0] & {
 interface AttentionAlertSlot extends UnsettledRunSlot {
 	alerted: Set<string>;
 	idleAlertsSent: Map<string, number>;
+	// WARNING: a parked chain's first threshold, pinned when its first alert goes out; the follow-ups it announced scale from it.
+	parkedFirstThresholds: Map<string, number>;
 	stoppedByEscape: boolean;
 	silence: Map<string, SilenceClock>;
 }
 
 declare global {
-	var piSubagentsAttentionAlertsV5: AttentionAlertSlot | undefined;
+	var piSubagentsAttentionAlertsV6: AttentionAlertSlot | undefined;
 }
 
-const slot: AttentionAlertSlot = (globalThis.piSubagentsAttentionAlertsV5 ??= {
+const slot: AttentionAlertSlot = (globalThis.piSubagentsAttentionAlertsV6 ??= {
 	alerted: new Set(),
 	idleAlertsSent: new Map(),
+	parkedFirstThresholds: new Map(),
 	stoppedByEscape: false,
 	silence: new Map(),
 });
@@ -242,7 +245,7 @@ function parkedAlert(child: RunningSubagent, state: ChildStateSnapshot, options:
 
 	if (limitMs === undefined || !clock || mark === undefined || clock.progress !== mark) return undefined;
 	const key = [child.sessionFile, state.generation, "parked"].join("\n");
-	const thresholdMs = parkedThresholdMs(state, limitMs);
+	const thresholdMs = slot.parkedFirstThresholds.get(key) ?? parkedThresholdMs(state, limitMs);
 
 	const step = idleAlertStepToSend(
 		clock.silenceMs,
@@ -255,6 +258,7 @@ function parkedAlert(child: RunningSubagent, state: ChildStateSnapshot, options:
 	const used = chargeIdleAlert();
 	const next = nextIdleAlert(thresholdMs, step, remainingIdleAlerts());
 	slot.idleAlertsSent.set(key, step + 1);
+	slot.parkedFirstThresholds.set(key, thresholdMs);
 
 	const { content, details } = parkedAlertParts(randomUUID(), {
 		child,
