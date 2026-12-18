@@ -15,19 +15,30 @@ import { earliestJobDeadline, type ParkedJob, parkedJobsThresholdMs, parkedJobTe
 const OUTPUT_TAIL_BYTES = 2048;
 
 // WARNING: one chain per session: activity restarts the clock, not the step; the first threshold is pinned once its first alert goes out.
-interface OwnJobsSlot {
-	session?: string;
+interface OwnJobsChain {
 	activityAt: number;
 	clock?: SilenceClock;
+	// WARNING: the start of the current parked count, not the last activity: a count also restarts after a stretch that was not parked (a compaction, a user command).
+	clockStartAt: number;
 	sent: number;
 	firstThresholdMs?: number;
 }
 
-declare global {
-	var piSubagentsOwnJobAlertsV1: OwnJobsSlot | undefined;
+// WARNING: chains are kept per session id, so /resume back to a session continues its steps; a new or forked session has a new id and a new chain.
+interface OwnJobsSlot {
+	session?: string;
+	chains: Map<string, OwnJobsChain>;
 }
 
-const slot: OwnJobsSlot = (globalThis.piSubagentsOwnJobAlertsV1 ??= { activityAt: 0, sent: 0 });
+declare global {
+	var piSubagentsOwnJobAlertsV2: OwnJobsSlot | undefined;
+}
+
+const slot: OwnJobsSlot = (globalThis.piSubagentsOwnJobAlertsV2 ??= { chains: new Map() });
+
+function currentChain() {
+	return slot.session === undefined ? undefined : slot.chains.get(slot.session);
+}
 
 export interface OwnJobsAlertDetails {
 	alertId: string;
@@ -42,29 +53,49 @@ export interface OwnJobsAlertDetails {
 }
 
 export function startOwnJobsChain(session: string, now: number, reload: boolean) {
-	if (reload && slot.session === session) return;
+	const known = slot.chains.get(session);
 	slot.session = session;
-	slot.activityAt = now;
-	slot.clock = undefined;
-	slot.sent = 0;
-	slot.firstThresholdMs = undefined;
+
+	if (reload && known) return;
+
+	if (!known) {
+		slot.chains.set(session, { activityAt: now, clockStartAt: now, sent: 0 });
+
+		return;
+	}
+
+	known.activityAt = now;
+	known.clock = undefined;
 }
 
 export function noteOwnActivity(now: number) {
-	slot.activityAt = now;
+	const chain = currentChain();
+
+	if (chain) chain.activityAt = now;
 }
 
-function ownMark() {
-	return slot.session === undefined ? undefined : `own|${slot.session}|${slot.activityAt}`;
+function ownMark(chain: OwnJobsChain) {
+	return `own|${slot.session}|${chain.activityAt}`;
 }
 
 // WARNING: job output is not activity: a server or a watcher prints by design; only the session's own activity restarts the count.
 export function tickOwnJobsClock(parked: boolean, now: number) {
-	slot.clock = advanceSilence(slot.clock, parked && runningJobsNotEnding().length > 0 ? ownMark() : undefined, now);
+	const chain = currentChain();
+
+	if (!chain) return;
+
+	const clock = advanceSilence(
+		chain.clock,
+		parked && runningJobsNotEnding().length > 0 ? ownMark(chain) : undefined,
+		now,
+	);
+
+	if (clock && clock.progress !== chain.clock?.progress) chain.clockStartAt = now;
+	chain.clock = clock;
 }
 
 export function ownJobsClockRunning() {
-	return slot.clock !== undefined;
+	return currentChain()?.clock !== undefined;
 }
 
 function lastOutput(job: BackgroundJob) {
@@ -112,6 +143,7 @@ interface OwnJobsAlertFacts {
 	alert: number;
 	held: boolean;
 	now: number;
+	clockStartAt: number;
 }
 
 function ownJobsAlertText(facts: OwnJobsAlertFacts) {
@@ -122,7 +154,7 @@ function ownJobsAlertText(facts: OwnJobsAlertFacts) {
 	const declared =
 		deadline === undefined
 			? ""
-			: `; every job has its own time limit, the earliest ends ${formatLimit(Math.max(0, deadline - slot.activityAt))} after your last activity`;
+			: `; every job has its own time limit, the earliest ends ${formatLimit(Math.max(0, deadline - facts.clockStartAt))} after this parked count started`;
 
 	const ends = facts.held ? "; this run ends once no job and no subagent is left" : "";
 
@@ -149,20 +181,21 @@ export function takeOwnJobsAlert(
 	now: number,
 ) {
 	const running = runningJobsNotEnding();
-	const { clock } = slot;
+	const chain = currentChain();
+	const clock = chain?.clock;
 
-	if (!parked || limitMs === undefined || !clock || running.length === 0 || slot.session === undefined)
+	if (!parked || limitMs === undefined || !chain || !clock || running.length === 0 || slot.session === undefined)
 		return undefined;
 
-	if (clock.progress !== ownMark()) return undefined;
-	const thresholdMs = slot.firstThresholdMs ?? parkedJobsThresholdMs(running, slot.activityAt, limitMs);
-	const step = idleAlertStepToSend(clock.silenceMs, thresholdMs, slot.sent, remainingIdleAlerts());
+	if (clock.progress !== ownMark(chain)) return undefined;
+	const thresholdMs = chain.firstThresholdMs ?? parkedJobsThresholdMs(running, chain.clockStartAt, limitMs);
+	const step = idleAlertStepToSend(clock.silenceMs, thresholdMs, chain.sent, remainingIdleAlerts());
 
 	if (step === undefined) return undefined;
 	const alert = chargeIdleAlert();
 	const next = nextIdleAlert(thresholdMs, step, remainingIdleAlerts());
-	slot.sent = step + 1;
-	slot.firstThresholdMs = thresholdMs;
+	chain.sent = step + 1;
+	chain.firstThresholdMs = thresholdMs;
 	const jobs = running.map(parkedJob);
 
 	const details: OwnJobsAlertDetails = {
@@ -177,7 +210,17 @@ export function takeOwnJobsAlert(
 	};
 
 	if (next.kind === "after") details.nextThresholdMs = next.thresholdMs;
-	const content = ownJobsAlertText({ jobs, silenceMs: clock.silenceMs, thresholdMs, next, alert, held, now });
+
+	const content = ownJobsAlertText({
+		jobs,
+		silenceMs: clock.silenceMs,
+		thresholdMs,
+		next,
+		alert,
+		held,
+		now,
+		clockStartAt: chain.clockStartAt,
+	});
 
 	return { content, details };
 }

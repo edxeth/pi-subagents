@@ -295,6 +295,7 @@ export class ExtensionRecorder implements ExtensionAPI {
 	emit(event: ProjectTrustEvent & { type: "project_trust" }, ctx: ProjectTrustContext): void;
 	emit(event: SessionStartEvent, ctx: ExtensionContext): void;
 	emit(event: SessionShutdownEvent, ctx: ExtensionContext): void;
+	emit(event: UserBashEvent, ctx: ExtensionContext): void;
 	emit(event: BeforeAgentStartEvent, ctx: ExtensionContext): void;
 	emit(event: AgentStartEvent, ctx: ExtensionContext): void;
 	emit(event: AgentEndEvent, ctx: ExtensionContext): void;

@@ -95,6 +95,7 @@ void describe("extension registration gating", () => {
 				"tool_result",
 				"turn_end",
 				"turn_start",
+				"user_bash",
 			]);
 
 			await host.shutdownSession(extensionContext());

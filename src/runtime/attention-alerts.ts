@@ -55,6 +55,7 @@ import {
 	takeOwnJobsAlert,
 	tickOwnJobsClock,
 } from "./own-job-alerts.ts";
+import { trackOperatorActivity } from "./operator-activity.ts";
 import { trackUnsettledRun, type UnsettledRunSlot } from "./unsettled-run.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME } from "../tools/tool-names.ts";
 
@@ -351,6 +352,7 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 	let stopHoldWatch: (() => void) | undefined;
 	let stopJobWatch: (() => void) | undefined;
 	let ctx: ExtensionContext | undefined;
+	const operator = trackOperatorActivity(pi, noteActivity);
 	const injected: AttentionAlertMessage[] = [];
 	let stopped = false;
 
@@ -407,7 +409,10 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 	const ownJobsWatched = !isSubagentChildEnvironment();
 
 	const ownParked = () =>
-		ownJobsWatched && ctx !== undefined && (durableTurnHolding() || (!run.unsettled() && ctx.isIdle()));
+		ownJobsWatched &&
+		ctx !== undefined &&
+		!operator.busy() &&
+		(durableTurnHolding() || (!run.unsettled() && ctx.isIdle()));
 
 	const take = (most = Number.POSITIVE_INFINITY) => {
 		const alerts: AttentionAlertMessage[] = takeDueAttentionAlerts(PROBE, most, options());
@@ -435,7 +440,7 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 
 		if (!holding && run.unsettled()) return !runStartSeen;
 
-		if (!holding && !ctx.isIdle()) return true;
+		if (!holding && (!ctx.isIdle() || operator.busy())) return true;
 
 		if (slot.stoppedByEscape) {
 			record();
@@ -533,15 +538,16 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 		// WARNING: a pass during a run holds a due alert back for the settle; a parent that parks in the durable hold must get it then.
 		stopHoldWatch = onDurableHoldStart(passSoon);
 		stopJobWatch = subscribeJobs(passSoon);
+		operator.start(startCtx, ownJobsWatched);
 		passSoon();
 	});
 
 	pi.on("agent_end", noteActivity);
 	pi.on("message_end", noteActivity);
 	pi.on("input", noteActivity);
-	pi.on("user_bash", noteActivity);
 	pi.on("session_shutdown", () => {
 		stop();
+		operator.stop();
 		ctx = undefined;
 	});
 	pi.on("agent_start", () => {
