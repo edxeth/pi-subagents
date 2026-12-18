@@ -589,14 +589,62 @@ function rootPrompt(marker) {
 	].join("\n");
 }
 
+const PARKED_COMMAND = "sleep " + PARKED_SLEEP_SECONDS + "; echo deploy done";
+
+// WARNING: only a successful start of the intended job counts: a status call, another command or a failed start parks nothing.
 function jobStartIn(entries) {
-	const call = entries
+	const calls = entries
 		.filter((entry) => entry.type === "message" && entry.message?.role === "assistant")
-		.find((entry) =>
-			(entry.message.content ?? []).some((part) => part.type === "toolCall" && part.name === "exec_command"),
+		.flatMap((entry) =>
+			(entry.message.content ?? [])
+				.filter(
+					(part) =>
+						part.type === "toolCall" &&
+						part.name === "exec_command" &&
+						part.arguments?.action === "start" &&
+						String(part.arguments.command).includes("sleep " + PARKED_SLEEP_SECONDS),
+				)
+				.map((part) => ({ id: part.id, at: Date.parse(entry.timestamp) })),
 		);
 
-	return call ? Date.parse(call.timestamp) : undefined;
+	for (const call of calls) {
+		const result = entries.find(
+			(entry) =>
+				entry.type === "message" && entry.message?.role === "toolResult" && entry.message.toolCallId === call.id,
+		);
+
+		const details = result?.message.details;
+
+		if (result && result.message.isError !== true && details?.action === "start" && details.id !== undefined)
+			return { at: call.at, id: String(details.id) };
+	}
+
+	return undefined;
+}
+
+// WARNING: the root parks when the turn that started the job ends: the last assistant message before the job's exit message.
+function parkedRootSpan(entries, job) {
+	const exitIndex = entries.findIndex(
+		(entry) =>
+			entry.type === "custom_message" && entry.customType === "background_command_exit" && entry.details?.id === job.id,
+	);
+
+	const exit = exitIndex === -1 ? undefined : entries[exitIndex];
+
+	const turnEnd = entries
+		.slice(0, exitIndex === -1 ? entries.length : exitIndex)
+		.findLast((entry) => entry.type === "message" && entry.message?.role === "assistant");
+
+	const toolCallsWhileParked = entries
+		.slice(entries.indexOf(turnEnd) + 1, exitIndex === -1 ? entries.length : exitIndex)
+		.filter((entry) => entry.type === "message" && entry.message?.role === "toolResult").length;
+
+	return {
+		parkedMs: exit && turnEnd ? Date.parse(exit.timestamp) - Date.parse(turnEnd.timestamp) : undefined,
+		toolCallsWhileParked,
+		state: exit?.details?.state,
+		exitCode: exit?.details?.exitCode,
+	};
 }
 
 // WARNING: the root's own exec_command job parks its print run in the durable turn; only the own-job alert or the job's end wakes it.
@@ -608,15 +656,22 @@ async function runRoot(ctx, baseEnv, teardown, spec) {
 	const exit = await waitForExit(run, LIVE_PI_RUN_TIMEOUT_MS);
 	const root = findTopSession(listJsonlFiles(files.sessionDir), marker, []);
 	const alerts = idleAlertsIn(root.entries, ["own-jobs"]);
-	const startedAt = jobStartIn(root.entries);
+	const job = jobStartIn(root.entries);
+	const startedAt = job?.at;
 	const afterMs = alerts[0] && startedAt ? alerts[0].at - startedAt : undefined;
+	const errors = providerErrors(root.entries);
 
 	checks.check(
 		"the root exited with 0",
 		exit.code === 0 && run.killedBy === undefined,
 		JSON.stringify({ ...exit, killedBy: run.killedBy }),
 	);
-	checks.check("the root started its job", startedAt !== undefined, "");
+	checks.check(
+		"the root started its job: a successful exec_command start of " + JSON.stringify(PARKED_COMMAND),
+		job !== undefined,
+		JSON.stringify(job ?? null),
+	);
+	checks.check("no provider errors", errors.length === 0, JSON.stringify(errors));
 	checks.record(
 		"own-job alert texts",
 		alerts.map((alert) => alert.text),
@@ -626,8 +681,20 @@ async function runRoot(ctx, baseEnv, teardown, spec) {
 		alerts[0] ? assistantCallsAfter(root.entries, alerts[0].index) : [],
 	);
 
-	if (spec.idleAlert === "off") checks.check("the root got no own-job alert", alerts.length === 0, "");
-	else {
+	if (spec.idleAlert === "off") {
+		const span = job ? parkedRootSpan(root.entries, job) : undefined;
+		checks.check(
+			"the root stayed parked beyond the limit, without a call, until its job ended normally",
+			span !== undefined &&
+				span.parkedMs !== undefined &&
+				span.parkedMs >= LIMIT_MS + 10_000 &&
+				span.toolCallsWhileParked === 0 &&
+				span.state === "exited" &&
+				span.exitCode === 0,
+			JSON.stringify(span ?? null),
+		);
+		checks.check("the root got no own-job alert", alerts.length === 0, "");
+	} else {
 		checks.check(
 			"one own-job alert, after the limit and within " + ALERT_LATE_MS / 1000 + " s of it",
 			alerts.length === 1 && afterMs !== undefined && afterMs >= LIMIT_MS - 2000 && afterMs <= LIMIT_MS + ALERT_LATE_MS,
