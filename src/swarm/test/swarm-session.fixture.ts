@@ -34,13 +34,14 @@ interface SwarmSessionOptions {
 
 interface SwarmControl {
 	running: number;
+	jobs: number;
 	earlier: number;
 	earlierAnswer?: () => Promise<number>;
 }
 
 export async function swarmSession(t: TestContext, options: SwarmSessionOptions = {}) {
 	const notices: string[] = [];
-	const control: SwarmControl = { running: 0, earlier: 0 };
+	const control: SwarmControl = { running: 0, jobs: 0, earlier: 0 };
 
 	const receiver = await receiverSdkSession(t, {
 		persisted: options.persisted ?? true,
@@ -54,6 +55,7 @@ export async function swarmSession(t: TestContext, options: SwarmSessionOptions 
 					environment: options.environment ?? {},
 					isOrchestratorMode: () => options.orchestrator === true,
 					getRunningChildCount: () => control.running,
+					getRunningJobCount: () => control.jobs,
 					countEarlierChildren: () => control.earlierAnswer?.() ?? Promise.resolve(control.earlier),
 				}),
 			...(options.afterSwarm ?? []),

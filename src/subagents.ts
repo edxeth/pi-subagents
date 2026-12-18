@@ -42,6 +42,7 @@ import { registerSubagentStatusTool } from "./tools/subagent-status-tool.ts";
 import { registerBackgroundCommandTool } from "./tools/background-command.ts";
 import { registerBackgroundExitRenderer } from "./tools/background-exit-render.ts";
 import { stopBackgroundJobsAtSessionEnd } from "./runtime/background-jobs-session-end.ts";
+import { runningJobCount } from "./runtime/background-jobs.ts";
 import { removeSessionJobLogsAtEnd } from "./runtime/background-job-log-retention.ts";
 import { jobRecordsDir } from "./runtime/background-job-records.ts";
 import { noteJobLogSession } from "./runtime/job-log-folders.ts";
@@ -285,6 +286,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 		environment: process.env,
 		isOrchestratorMode: () => orchestrator.getSnapshot().currentMode,
 		getRunningChildCount: () => outstandingWork.count,
+		getRunningJobCount: runningJobCount,
 		countEarlierChildren: () => countLiveChildRecords(topLevelTreeDirectory(), readProcessLivenessRows),
 	});
 

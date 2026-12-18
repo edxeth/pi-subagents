@@ -59,6 +59,7 @@ export interface SwarmModeOptions {
 	environment: Readonly<Record<string, string | undefined>>;
 	isOrchestratorMode: () => boolean;
 	getRunningChildCount: () => number;
+	getRunningJobCount: () => number;
 	countEarlierChildren: () => Promise<number>;
 }
 
@@ -431,7 +432,8 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 		instructionsSent = false;
 		switchQueuedInRun = false;
 
-		if (turnOffWithoutBoard(ctx) || !active || options.getRunningChildCount() > 0) return;
+		if (turnOffWithoutBoard(ctx) || !active || options.getRunningChildCount() > 0 || options.getRunningJobCount() > 0)
+			return;
 		const swarm = active;
 		const earlierChildren = await options.countEarlierChildren();
 

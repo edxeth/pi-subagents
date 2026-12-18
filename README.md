@@ -189,8 +189,9 @@ keeps the swarm on.
 
 The lead's run does not end early while the board has work left. When a run
 of the lead has ended (not stopped with Escape, not ended by an error), the
-board can be read, has at least one row and is not finished, and no child of
-the session runs, Pi sends one short message that counts the open rows
+board can be read, has at least one row and is not finished, no child of
+the session runs and none of the lead's own background jobs
+([`exec_command`](#long-commands-while-a-child-can-ask-exec_command)) runs, Pi sends one short message that counts the open rows
 (`todo`, `running`, `failed`) and asks the lead to go on with them, drop them
 with a reason, or ask you and end its turn. When rows are marked `running`,
 the message adds that no subagent this Pi process started still runs, and

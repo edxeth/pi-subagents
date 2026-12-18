@@ -171,6 +171,26 @@ void describe("keeping the lead at work until the board is finished", () => {
 		assert.deepEqual(stateEntries(h).at(-1), { version: 1, active: false }, "the finished board ended the swarm");
 	});
 
+	void it("neither asks nor warns while the lead's own background job runs, and asks once it has ended", async (t) => {
+		const h = await swarmSession(t);
+		await startSwarm(h);
+		writeBoardRows(boardPathOf(h), ["done", "todo"]);
+		h.control.jobs = 1;
+
+		await h.session.prompt("Wait for the tests");
+		await h.settle(2);
+		await h.session.prompt("Still waiting");
+		await h.settle(3);
+
+		assert.deepEqual(messagesOfType(h, CONTINUE), []);
+		assert.equal(h.notices.filter((notice) => notice.includes("Pi already asked it to go on")).length, 0);
+
+		h.control.jobs = 0;
+		await h.session.prompt("The job ended");
+		await h.settle(5);
+		assert.equal(messagesOfType(h, CONTINUE).length, 1, "the ended job lets Pi ask the lead to go on");
+	});
+
 	void it("waits for children started before a restart, tells the user once, and asks when none runs any more", async (t) => {
 		const h = await swarmSession(t);
 		await startSwarm(h);
