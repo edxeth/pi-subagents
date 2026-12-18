@@ -667,6 +667,44 @@ void describe("subagent message renderers", () => {
 		assert.ok(render(true)?.some((line) => line.includes("waits for its 2 background jobs to end")));
 	});
 
+	void it("renders a root's own-job alert compactly: how long it is parked and its job count, the text behind the expand hint", () => {
+		const recorder = new ExtensionRecorder();
+		registerSubagentMessageRenderers(recorder.api, (seconds) => `${seconds}s`);
+
+		const message: CustomMessageLike = {
+			role: "custom",
+			customType: "subagent_attention",
+			content:
+				"Your own background jobs: you have been parked for 1m (the alert limit is 1m).\nYou finished your turn and wait for your 1 background job to end; nothing wakes you until one ends:",
+			display: true,
+			details: {
+				alertId: "a-1",
+				reason: "own-jobs",
+				sessionId: "s-1",
+				silenceMs: 60_000,
+				thresholdMs: 60_000,
+				jobIds: ["j-1"],
+				alert: 1,
+				alertsPerTask: 4,
+			},
+			timestamp: 1_700_000_000_000,
+		};
+
+		const render = (expanded: boolean) =>
+			recorder
+				.renderCustomMessage("subagent_attention", message, { expanded, outputPad: 0, ...RENDER_KEY_HINTS }, theme)
+				?.render(200)
+				.map(stripAnsi)
+				.map((line) => line.trimEnd())
+				.filter((line) => line.length > 0);
+
+		const collapsed = render(false);
+
+		assert.equal(collapsed?.[0], "! Your background jobs — parked 1m, waiting for 1 background job");
+		assert.equal(collapsed?.length, 2, "collapsed: the header and the expand hint");
+		assert.ok(render(true)?.some((line) => line.includes("nothing wakes you until one ends")));
+	});
+
 	void it("shows a received message as its sender and its body, not the envelope the model reads", () => {
 		const text = renderedIncoming(incomingMessage("note", "Use the v2 schema."));
 

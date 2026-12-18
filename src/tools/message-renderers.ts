@@ -89,6 +89,13 @@ const PARKED_ALERT_DETAILS_SCHEMA = Type.Object({
 	jobIds: Type.Array(Type.String()),
 });
 
+const OWN_JOBS_ALERT_DETAILS_SCHEMA = Type.Object({
+	reason: Type.Literal("own-jobs"),
+	silenceMs: Type.Number(),
+	thresholdMs: Type.Number(),
+	jobIds: Type.Array(Type.String()),
+});
+
 const INCOMING_MESSAGE_DETAILS_SCHEMA = Type.Object({
 	letterId: Type.Optional(Type.String()),
 	kind: Type.String(),
@@ -403,7 +410,7 @@ function renderIdleAlert(
 }
 
 function renderParkedAlert(
-	details: Static<typeof PARKED_ALERT_DETAILS_SCHEMA>,
+	details: Static<typeof PARKED_ALERT_DETAILS_SCHEMA> | Static<typeof OWN_JOBS_ALERT_DETAILS_SCHEMA>,
 	body: string,
 	options: RenderOptions,
 	theme: ThemeLike,
@@ -411,9 +418,14 @@ function renderParkedAlert(
 	return createSubagentMessageBox(
 		options,
 		() => {
-			const agentLabel = details.agent ? theme.fg("dim", ` ${agentTag(untrustedText(details.agent))}`) : "";
+			const agentLabel =
+				details.reason === "parked" && details.agent
+					? theme.fg("dim", ` ${agentTag(untrustedText(details.agent))}`)
+					: "";
+
 			const parked = formatAlertSilence(details.silenceMs, details.thresholdMs);
-			const name = theme.fg("toolTitle", theme.bold(untrustedText(details.name)));
+			const subject = details.reason === "parked" ? untrustedText(details.name) : "Your background jobs";
+			const name = theme.fg("toolTitle", theme.bold(subject));
 			const jobs = details.jobIds.length === 1 ? "1 background job" : `${details.jobIds.length} background jobs`;
 			const header = `${theme.fg("warning", "!")} ${name}${agentLabel} ${theme.fg("dim", "—")} parked ${parked}, waiting for ${jobs}`;
 			const lines = [header];
@@ -536,7 +548,10 @@ export function registerSubagentMessageRenderers(
 			return renderIdleAlert(message.details, getContentText(message.content), options, theme, highlight);
 		}
 
-		if (Value.Check(PARKED_ALERT_DETAILS_SCHEMA, message.details)) {
+		if (
+			Value.Check(PARKED_ALERT_DETAILS_SCHEMA, message.details) ||
+			Value.Check(OWN_JOBS_ALERT_DETAILS_SCHEMA, message.details)
+		) {
 			return renderParkedAlert(message.details, getContentText(message.content), options, theme);
 		}
 
