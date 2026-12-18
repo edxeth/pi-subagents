@@ -5,7 +5,7 @@ import { assert, describe, it } from "../../../test/support/index.ts";
 
 const DEFAULTS = {
 	"agents.list.toggle": ["alt+s"],
-	"jobs.list.toggle": ["alt+j"],
+	"jobs.list.toggle": ["ctrl+alt+b"],
 	"agents.panel.toggle": ["alt+shift+s"],
 	"jobs.panel.toggle": ["alt+shift+j"],
 } as const;
@@ -16,7 +16,7 @@ const ACTIONS = Object.keys(DEFAULTS).filter((id): id is keyof typeof DEFAULTS =
 const key = fc.constantFrom(
 	"alt+s",
 	"Shift+Alt+S",
-	"alt+j",
+	"ctrl+alt+b",
 	"alt+shift+j",
 	"ctrl+i",
 	"tab",

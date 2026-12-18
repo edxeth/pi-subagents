@@ -454,7 +454,7 @@ void describe("/jobs overlay", () => {
 		view.press("m");
 		view.type("why?");
 		view.press(KEYS.enter);
-		view.press(KEYS.altJ);
+		view.press(KEYS.ctrlAltB);
 		const renders = view.tui.renderRequests;
 
 		assert.equal(view.sends[0]?.signal.aborted, true);

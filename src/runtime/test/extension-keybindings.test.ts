@@ -33,7 +33,7 @@ const plainTheme = { fg: (_tone: string, text: string) => text, bold: (text: str
 
 const DEFAULTS = {
 	"agents.list.toggle": ["alt+s"],
-	"jobs.list.toggle": ["alt+j"],
+	"jobs.list.toggle": ["ctrl+alt+b"],
 	"agents.panel.toggle": ["alt+shift+s"],
 	"jobs.panel.toggle": ["alt+shift+j"],
 };
@@ -197,11 +197,11 @@ void describe("configurable keybindings in pi-subagents.json", () => {
 
 	void it("names the first configured key in the overflow rows, and the command when the key is turned off", () => {
 		assert.deepEqual(overflowRows(), {
-			jobs: "... (+1 more job — Alt+J to show all)",
+			jobs: "... (+1 more job — Ctrl+Alt+B to show all)",
 			agents: "... (+2 more subagents — Alt+S to show all)",
 		});
 		setKeyTextPlatformForTest("darwin");
-		assert.equal(shortcutLabel("jobs.list.toggle"), "Option+J", "Pi's name for alt on macOS");
+		assert.equal(shortcutLabel("jobs.list.toggle"), "Ctrl+Option+B", "Pi's name for alt on macOS");
 		setKeyTextPlatformForTest("linux");
 		loadKeybindings(writeKeybindings({ "jobs.list.toggle": ["ctrl+shift+b", "alt+j"], "agents.list.toggle": [] }));
 		assert.equal(shortcutLabel("jobs.list.toggle"), "Ctrl+Shift+B");
@@ -224,10 +224,10 @@ void describe("configurable keybindings in pi-subagents.json", () => {
 		for (const key of rejected) {
 			const parsed = parseKeybindings({ "jobs.list.toggle": key }, "f", []);
 
-			assert.deepEqual(parsed.bindings["jobs.list.toggle"], ["alt+j"], key);
+			assert.deepEqual(parsed.bindings["jobs.list.toggle"], ["ctrl+alt+b"], key);
 			assert.match(
 				parsed.issues[0] ?? "",
-				/which is not a key Pi can match; jobs\.list\.toggle uses its default alt\+j/,
+				/which is not a key Pi can match; jobs\.list\.toggle uses its default ctrl\+alt\+b/,
 				key,
 			);
 		}
@@ -290,7 +290,7 @@ void describe("configurable keybindings in pi-subagents.json", () => {
 
 		writeFileSync(
 			join(dir, "keybindings.json"),
-			JSON.stringify({ selectModel: "alt+s", "app.tools.expand": ["ctrl+o", "alt+j"] }),
+			JSON.stringify({ selectModel: "alt+s", "app.tools.expand": ["ctrl+o", "ctrl+alt+b"] }),
 		);
 		const { bindings, issues } = loadKeybindings(dir);
 

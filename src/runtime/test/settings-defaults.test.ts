@@ -8,7 +8,7 @@ const ALL_DEFAULTS = {
 	keybindings: {
 		"agents.list.toggle": "alt+s",
 		"agents.panel.toggle": "alt+shift+s",
-		"jobs.list.toggle": "alt+j",
+		"jobs.list.toggle": "ctrl+alt+b",
 		"jobs.panel.toggle": "alt+shift+j",
 	},
 	panels: { agents: "collapsed", jobs: "collapsed" },

@@ -22,7 +22,7 @@ export const KEYS = {
 	home: "\u001b[H",
 	end: "\u001b[F",
 	ctrlO: "\u000f",
-	altJ: "\u001bj",
+	ctrlAltB: "\u001b\u0002",
 };
 
 const OWN: JobOwner = { kind: "own" };

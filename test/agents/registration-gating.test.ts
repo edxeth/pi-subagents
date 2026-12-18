@@ -58,7 +58,7 @@ void describe("extension registration gating", () => {
 			}
 
 			assert.deepEqual([...host.commands.keys()], ["swarm", "subagents", "jobs"]);
-			assert.deepEqual([...host.shortcuts.keys()], ["alt+shift+s", "alt+shift+j", "alt+s", "alt+j"]);
+			assert.deepEqual([...host.shortcuts.keys()], ["alt+shift+s", "alt+shift+j", "alt+s", "ctrl+alt+b"]);
 			assert.deepEqual([...host.messageRenderers.keys()].toSorted(), [
 				"background_command_exit",
 				"jobs_operator_message",

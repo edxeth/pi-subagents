@@ -15,7 +15,7 @@ import { readSubagentsSettings } from "./subagents-settings-file.ts";
 const DEFAULT_KEYS = {
 	"agents.list.toggle": ["alt+s"],
 	"agents.panel.toggle": ["alt+shift+s"],
-	"jobs.list.toggle": ["alt+j"],
+	"jobs.list.toggle": ["ctrl+alt+b"],
 	"jobs.panel.toggle": ["alt+shift+j"],
 } as const satisfies Record<string, readonly KeyId[]>;
 

@@ -82,11 +82,11 @@ void describe("/jobs overlay: a configured jobs.list.toggle key and the overlay'
 		assert.equal(view.doneCalls(), 1);
 	});
 
-	void it("still closes with the default alt+j from the list, the job screen and an open message sheet", () => {
+	void it("still closes with the default ctrl+alt+b from the list, the job screen and an open message sheet", () => {
 		for (const keys of [[], [KEYS.enter], [KEYS.enter, "m"]]) {
 			const view = longCommandView();
 
-			view.press(...keys, KEYS.altJ);
+			view.press(...keys, KEYS.ctrlAltB);
 			assert.equal(view.doneCalls(), 1, keys.join(" "));
 		}
 	});

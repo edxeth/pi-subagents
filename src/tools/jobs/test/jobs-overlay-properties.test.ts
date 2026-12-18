@@ -243,7 +243,7 @@ void describe("the /jobs overlay's state machine (property)", () => {
 						return;
 					}
 
-					if (data === KEYS.altJ) model.closed = true;
+					if (data === KEYS.ctrlAltB) model.closed = true;
 					else if (sheet !== undefined) {
 						if (data === KEYS.escape) model.sheet = undefined;
 						else if (sheet.kind === "stop" && data === KEYS.tab) sheet.wake = !sheet.wake;
@@ -340,7 +340,7 @@ void describe("the /jobs overlay's state machine (property)", () => {
 					if (step.t === "key") pressKey(KEYS[step.key]);
 					else if (step.t === "type") {
 						for (const char of step.text) pressKey(char);
-					} else if (step.t === "close") pressKey(KEYS.altJ);
+					} else if (step.t === "close") pressKey(KEYS.ctrlAltB);
 					else if (step.t === "resolve") {
 						const index = view.sends.findIndex((send) => !send.signal.aborted || model.closed);
 						const pending = view.sends[index];

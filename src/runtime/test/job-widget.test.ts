@@ -119,7 +119,7 @@ void describe("background jobs widget", () => {
 			"[-] Jobs · 3 running · 62m 0s",
 			"├─ ▸ Bundle watcher · j-0003 · 12s",
 			`└─ ▸ cargo build --release ${"x".repeat(34)}… · j-0004 · 62m 0s`,
-			"... (+1 more job — Alt+J to show all)",
+			"... (+1 more job — Ctrl+Alt+B to show all)",
 		]);
 		assert.deepEqual(
 			jobWidgetLines(plainTheme, [titledJob("j-0001", now - 130_000, "PHP dev server for the login tests")], now, 80),
@@ -169,7 +169,7 @@ void describe("background jobs widget", () => {
 			lines.slice(1, 3).map((line) => line.split(" · ")[1]),
 			["j-0006", "j-0007"],
 		);
-		assert.equal(lines[3], "... (+6 more jobs — Alt+J to show all)");
+		assert.equal(lines[3], "... (+6 more jobs — Ctrl+Alt+B to show all)");
 		assert.equal(lines.length, 4);
 	});
 
