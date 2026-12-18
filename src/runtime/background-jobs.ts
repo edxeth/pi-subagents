@@ -551,6 +551,13 @@ export function listJobs() {
 	return [...registry.entries.values()].map((entry) => entry.job);
 }
 
+// WARNING: a job whose shell exited or whose stop was asked is still "running" until its end is reported; its exit message is due, so it is left out.
+export function runningJobsNotEnding() {
+	return [...registry.entries.values()].flatMap((entry) =>
+		entry.job.state === "running" && !entry.shellExited && entry.job.stopRequested === undefined ? [entry.job] : [],
+	);
+}
+
 export function runningJobCount() {
 	let count = 0;
 

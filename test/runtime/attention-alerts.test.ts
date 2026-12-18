@@ -3,7 +3,7 @@ import type { AgentBeforeSettleEvent, SessionBoundaryDraft } from "@earendil-wor
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import {
 	ATTENTION_ALERT_MESSAGE_TYPE,
-	type AttentionAlertDetails,
+	type ChildAlertDetails,
 	installAttentionAlerts,
 	type PassClock,
 	takeDueAttentionAlerts,
@@ -71,7 +71,7 @@ function alertsOf(recorder: ExtensionRecorder) {
 
 type Sent = Pick<ExtensionRecorder["sentMessages"][number], "message">;
 
-function isAlertDetails(value: unknown): value is AttentionAlertDetails {
+function isAlertDetails(value: unknown): value is ChildAlertDetails {
 	return value instanceof Object && "generation" in value && "reason" in value;
 }
 

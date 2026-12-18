@@ -1,6 +1,6 @@
 import type { ExtensionRecorder } from "./extension-recorder.ts";
 import {
-	type AttentionAlertDetails,
+	type ChildAlertDetails,
 	type IdleAlertOptions,
 	takeDueAttentionAlerts,
 	tickIdleClocks,
@@ -69,7 +69,7 @@ export function writeState(child: RunningSubagent, overrides: Partial<ChildState
 	writeChildStateSidecar(child.sessionFile, childStateFixture({ updatedAt: T0, lastActivityAt: T0, ...overrides }));
 }
 
-function isAlertDetails(value: unknown): value is AttentionAlertDetails {
+function isAlertDetails(value: unknown): value is ChildAlertDetails {
 	return value instanceof Object && "reason" in value && "generation" in value;
 }
 

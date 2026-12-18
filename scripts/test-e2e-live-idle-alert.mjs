@@ -406,10 +406,10 @@ function providerErrors(entries) {
 		.map((entry) => entry.message.errorMessage.slice(0, 300));
 }
 
-function startParent(ctx, baseEnv, files, prompt, teardown) {
+function startParent(ctx, baseEnv, files, prompt, teardown, idleAlert = String(LIMIT_SECONDS)) {
 	const env = buildRootPiEnv(ctx.configDir, baseEnv, {
 		PI_SUBAGENT_LIVE_MARKERS: files.markers,
-		PI_SUBAGENT_IDLE_ALERT: String(LIMIT_SECONDS),
+		PI_SUBAGENT_IDLE_ALERT: idleAlert,
 		PI_SUBAGENT_CACHE_DIR: join(ctx.tmpRoot, "cache"),
 	});
 
@@ -579,6 +579,72 @@ function proveParkedLong(minMs) {
 			JSON.stringify({ ...span, parkedMs: span.end - span.start }),
 		);
 	};
+}
+
+function rootPrompt(marker) {
+	return [
+		"Run token " + marker + ".",
+		PARKED_BODY,
+		"When you have the job's output, finish with one line: RESULT: <its output>.",
+	].join("\n");
+}
+
+function jobStartIn(entries) {
+	const call = entries
+		.filter((entry) => entry.type === "message" && entry.message?.role === "assistant")
+		.find((entry) =>
+			(entry.message.content ?? []).some((part) => part.type === "toolCall" && part.name === "exec_command"),
+		);
+
+	return call ? Date.parse(call.timestamp) : undefined;
+}
+
+// WARNING: the root's own exec_command job parks its print run in the durable turn; only the own-job alert or the job's end wakes it.
+async function runRoot(ctx, baseEnv, teardown, spec) {
+	const checks = createChecks(spec.name);
+	const files = scenarioFiles(ctx, spec.name);
+	const marker = token();
+	const run = startParent(ctx, baseEnv, files, rootPrompt(marker), teardown, spec.idleAlert);
+	const exit = await waitForExit(run, LIVE_PI_RUN_TIMEOUT_MS);
+	const root = findTopSession(listJsonlFiles(files.sessionDir), marker, []);
+	const alerts = idleAlertsIn(root.entries, ["own-jobs"]);
+	const startedAt = jobStartIn(root.entries);
+	const afterMs = alerts[0] && startedAt ? alerts[0].at - startedAt : undefined;
+
+	checks.check(
+		"the root exited with 0",
+		exit.code === 0 && run.killedBy === undefined,
+		JSON.stringify({ ...exit, killedBy: run.killedBy }),
+	);
+	checks.check("the root started its job", startedAt !== undefined, "");
+	checks.record(
+		"own-job alert texts",
+		alerts.map((alert) => alert.text),
+	);
+	checks.record(
+		"root steps after the first alert",
+		alerts[0] ? assistantCallsAfter(root.entries, alerts[0].index) : [],
+	);
+
+	if (spec.idleAlert === "off") checks.check("the root got no own-job alert", alerts.length === 0, "");
+	else {
+		checks.check(
+			"one own-job alert, after the limit and within " + ALERT_LATE_MS / 1000 + " s of it",
+			alerts.length === 1 && afterMs !== undefined && afterMs >= LIMIT_MS - 2000 && afterMs <= LIMIT_MS + ALERT_LATE_MS,
+			JSON.stringify({ alerts: alerts.length, afterMs }),
+		);
+		checks.check("the alert names the job", alerts[0]?.text.includes(PARKED_JOB_TITLE) === true, "");
+	}
+
+	return finish({
+		ctx,
+		spec,
+		checks,
+		parent: root,
+		child: { file: undefined, pids: [], entries: [], events: [] },
+		files,
+		extra: { exit, stderr: run.stderr.slice(-2000) },
+	});
 }
 
 function proveCheckRanLong(minMs) {
@@ -909,6 +975,8 @@ const SCENARIOS = {
 			verifyQuiet(this, context);
 		},
 	},
+	"root-parked": { run: runRoot },
+	"root-parked-off": { run: runRoot, idleAlert: "off" },
 	off: {
 		agent: "ia-off-runner",
 		child: "off-runner",

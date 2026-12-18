@@ -773,7 +773,7 @@ void describe("idle alerts: text and delivery", () => {
 			recorder.sentMessages.map((sent) => [textOf(sent), sent.options]),
 			[
 				[
-					'Idle alerts are off for children without their own idle-alert field: PI_SUBAGENT_IDLE_ALERT must be whole seconds, 0 or off, not "10m".',
+					'Idle alerts are off for children without their own idle-alert field and for this session\'s own jobs: PI_SUBAGENT_IDLE_ALERT must be whole seconds, 0 or off, not "10m".',
 					{ triggerTurn: false },
 				],
 			],

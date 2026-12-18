@@ -1,18 +1,8 @@
 import { agentTag } from "../agents/agent-tag.ts";
-import type { ChildJob, ChildStateSnapshot } from "../session/child-state-sidecar.ts";
+import type { ChildStateSnapshot } from "../session/child-state-sidecar.ts";
 import type { RunningSubagent } from "../types.ts";
-import { formatElapsedSince } from "./elapsed-format.ts";
-import {
-	declaredLimitThresholdMs,
-	formatAlertSilence,
-	formatLimit,
-	type IdleAlertNext,
-	oneLine,
-} from "./idle-alerts.ts";
-
-const COMMAND_LINES = 3;
-
-const OUTPUT_LINES = 5;
+import { formatAlertSilence, formatLimit, type IdleAlertNext } from "./idle-alerts.ts";
+import { earliestJobDeadline, parkedJobsThresholdMs, parkedJobText } from "./parked-job-facts.ts";
 
 // WARNING: a pane child without auto-exit waits for a person anyway; only a child whose end waits for its jobs is parked on them.
 function waitsForItsJobs(child: Pick<RunningSubagent, "mode" | "autoExit">) {
@@ -30,29 +20,13 @@ export function parkedMark(child: Pick<RunningSubagent, "mode" | "autoExit">, st
 	return `parked|${state.generation}|${state.state}|${state.lastActivityAt}`;
 }
 
-function earliestJobDeadline(jobs: ChildJob[]) {
-	let earliest = Number.POSITIVE_INFINITY;
-
-	for (const job of jobs) {
-		if (job.timeLimitMs === undefined) return undefined;
-		earliest = Math.min(earliest, job.startedAt + job.timeLimitMs);
-	}
-
-	return Number.isFinite(earliest) ? earliest : undefined;
-}
-
 // WARNING: the parked count restarts on any activity (parkedMark), also one that leaves the state idle: measure from there, not from since.
 function countStart(state: ChildStateSnapshot) {
 	return Math.max(state.since, state.lastActivityAt);
 }
 
-// WARNING: when every running job has a time limit, the earliest job end wakes the child anyway: wait for it, as for a call's declared limit.
 export function parkedThresholdMs(state: ChildStateSnapshot, limitMs: number) {
-	const deadline = earliestJobDeadline(runningJobsOf(state));
-
-	if (deadline === undefined) return limitMs;
-
-	return declaredLimitThresholdMs(limitMs, Math.max(0, deadline - countStart(state)));
+	return parkedJobsThresholdMs(runningJobsOf(state), countStart(state), limitMs);
 }
 
 export interface ParkedAlertDetails {
@@ -95,36 +69,6 @@ function nextAlertLine(next: IdleAlertNext) {
 	return "This is the last idle alert of this task: no more come about this child or any other.";
 }
 
-function jobText(job: ChildJob, now: number) {
-	const title = job.title === undefined ? "" : ` (${oneLine(job.title)})`;
-	const lines = job.command.split("\n").filter((line) => line.trim() !== "");
-
-	const command = lines
-		.slice(0, COMMAND_LINES)
-		.map((line, index) => `  ${index === 0 ? `${job.id}${title}  ` : "    "}${oneLine(line)}`);
-
-	if (lines.length > COMMAND_LINES) command.push(`    … ${lines.length - COMMAND_LINES} more lines`);
-	const ran = `running ${formatElapsedSince(job.startedAt, now)}`;
-
-	const age = job.outputAt === undefined ? "at an unknown time" : `${formatElapsedSince(job.outputAt, now)} ago`;
-
-	if (job.output === undefined) {
-		return [
-			...command,
-			job.outputAt === undefined
-				? `  ${ran}; no output recorded.`
-				: `  ${ran}; last output ${age}; its last lines are not available.`,
-		];
-	}
-
-	const output = job.output
-		.split("\n")
-		.filter((line) => line.trim() !== "")
-		.slice(-OUTPUT_LINES);
-
-	return [...command, `  ${ran}; last output ${age}:`, ...output.map((line) => `  | ${oneLine(line)}`)];
-}
-
 function declaredLine(state: ChildStateSnapshot) {
 	const deadline = earliestJobDeadline(runningJobsOf(state));
 
@@ -162,7 +106,7 @@ function parkedAlertText(facts: ParkedAlertFacts) {
 	return [
 		`Subagent ${child.name} [${child.id}]${agent}: parked for ${silence} (the alert limit is ${formatLimit(facts.thresholdMs)}${declaredLine(state)}).`,
 		`It finished its turn and waits for its ${count} to end, so its result has not arrived:`,
-		...jobs.flatMap((job) => jobText(job, now)),
+		...jobs.flatMap((job) => parkedJobText(job, now)),
 		"It is still running; nothing was stopped. A job may be meant to run this long: a server, a watcher or a long build.",
 		nextAlertLine(facts.next),
 		...(child.mode === "interactive" ? ["It runs in a visible terminal: a person may be working with it there."] : []),
