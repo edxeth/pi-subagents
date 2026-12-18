@@ -56,6 +56,19 @@ function firstAlertMinute(jobs: ChildJob[]) {
 	return first?.[0];
 }
 
+function jobLinesOfFirstAlert(job: ChildJob) {
+	resetSubagentStateForTest();
+	startObservationTask(undefined);
+	writeParked(runningChild(), { jobs: [job] });
+	const [first] = alertMinutes(T0, T0 + 10 * MINUTE);
+	const lines = textOf(first[1]).split("\n");
+
+	return lines.slice(
+		3,
+		lines.findIndex((line) => line.startsWith("It is still running")),
+	);
+}
+
 void describe("idle alerts: a child parked on its background jobs alerts its parent", () => {
 	afterEach(() => resetSubagentStateForTest());
 
@@ -165,6 +178,38 @@ void describe("idle alerts: a child parked on its background jobs alerts its par
 			],
 			[21, 10, 10, 60, 26],
 		);
+	});
+
+	void it("counts the time to a job's deadline from the count's own start: activity while parked does not delay an overdue job's alert (review F1)", () => {
+		startObservationTask(undefined);
+		const child = runningChild();
+		const job = sleepJob({ startedAt: T0, timeLimitMs: 50 * MINUTE });
+		writeParked(child, { jobs: [job] });
+		assert.equal(alertMinutes(T0, T0 + 20 * MINUTE - POLL_MS).length, 0);
+
+		writeParked(child, { lastActivityAt: T0 + 20 * MINUTE, jobs: [job] });
+		const alerted = alertMinutes(T0 + 20 * MINUTE, T0 + 80 * MINUTE);
+
+		assert.deepEqual(
+			alerted.map(([minute]) => minute),
+			[51],
+			"30 minutes to the deadline from the count's restart, plus 60 s",
+		);
+		assert.match(
+			textOf(alerted[0][1]),
+			/the alert limit is 31m; every job has its own time limit, the earliest ends 30m after/,
+		);
+	});
+
+	void it("shows a job's output and its age as separate facts: never 'no output yet' for a job that printed (review F2)", () => {
+		assert.deepEqual(jobLinesOfFirstAlert(sleepJob({ output: "deploy pending\n" })), [
+			"  running 11m 0s; last output at an unknown time:",
+			"  | deploy pending",
+		]);
+		assert.deepEqual(jobLinesOfFirstAlert(sleepJob({ outputAt: T0 + MINUTE })), [
+			"  running 11m 0s; last output 9m 0s ago; its log could not be read.",
+		]);
+		assert.deepEqual(jobLinesOfFirstAlert(sleepJob()), ["  running 11m 0s; no output yet."]);
 	});
 
 	void it("continues one chain per child and generation: a job started again in a new parked spell does not restart the steps", () => {

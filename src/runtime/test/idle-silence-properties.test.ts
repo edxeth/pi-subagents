@@ -228,40 +228,57 @@ void describe("the silence clock of an idle alert (plan 3.2)", () => {
 		);
 
 		fc.assert(
-			fc.property(fc.integer({ min: 1000, max: 4 * 3_600_000 }), fc.array(job, { maxLength: 4 }), (limitMs, specs) => {
-				const since = 1_800_000_000_000;
+			fc.property(
+				fc.integer({ min: 1000, max: 4 * 3_600_000 }),
+				fc.array(job, { maxLength: 4 }),
+				fc.integer({ min: 0, max: 2 * 3_600_000 }),
+				(limitMs, specs, activityAfterParkingMs) => {
+					const since = 1_800_000_000_000;
+					const countStart = since + activityAfterParkingMs;
 
-				const jobs = specs.map((spec, index) => {
-					const recorded: ChildJob = {
-						id: `j-${index}`,
-						command: "sleep 1",
-						state: spec.running ? "running" : "exited",
-						startedAt: since + spec.startOffsetMs,
-						logPath: "/tmp/j.log",
-					};
+					const jobs = specs.map((spec, index) => {
+						const recorded: ChildJob = {
+							id: `j-${index}`,
+							command: "sleep 1",
+							state: spec.running ? "running" : "exited",
+							startedAt: since + spec.startOffsetMs,
+							logPath: "/tmp/j.log",
+						};
 
-					if (spec.timeLimitMs !== undefined) recorded.timeLimitMs = spec.timeLimitMs;
+						if (spec.timeLimitMs !== undefined) recorded.timeLimitMs = spec.timeLimitMs;
 
-					return recorded;
-				});
+						return recorded;
+					});
 
-				const thresholdMs = parkedThresholdMs(childStateFixture({ state: "idle", since, jobs }), limitMs);
-				const running = jobs.filter((each) => each.state === "running");
-				assert.ok(thresholdMs >= limitMs, "never below the alert limit");
-				assert.ok(thresholdMs <= Math.max(limitMs, 3_600_000), "a declared part is capped at an hour");
+					const thresholdMs = parkedThresholdMs(
+						childStateFixture({ state: "idle", since, lastActivityAt: countStart, jobs }),
+						limitMs,
+					);
 
-				if (running.length === 0 || running.some((each) => each.timeLimitMs === undefined)) {
-					assert.equal(thresholdMs, limitMs, "a job without a limit may run forever: the plain limit");
+					const running = jobs.filter((each) => each.state === "running");
+					assert.ok(thresholdMs >= limitMs, "never below the alert limit");
+					assert.ok(thresholdMs <= Math.max(limitMs, 3_600_000), "a declared part is capped at an hour");
 
-					return;
-				}
+					if (running.length === 0 || running.some((each) => each.timeLimitMs === undefined)) {
+						assert.equal(thresholdMs, limitMs, "a job without a limit may run forever: the plain limit");
 
-				const untilEarliestEnd = Math.min(...running.map((each) => each.startedAt + (each.timeLimitMs ?? 0) - since));
-				assert.ok(
-					thresholdMs >= Math.min(Math.max(0, untilEarliestEnd) + 60_000, 3_600_000),
-					"no alert before the earliest job end plus 60 s, up to the cap",
-				);
-			}),
+						return;
+					}
+
+					const untilEarliestEnd = Math.min(
+						...running.map((each) => each.startedAt + (each.timeLimitMs ?? 0) - countStart),
+					);
+
+					assert.ok(
+						thresholdMs >= Math.min(Math.max(0, untilEarliestEnd) + 60_000, 3_600_000),
+						"no alert before the earliest job end plus 60 s, up to the cap",
+					);
+					assert.ok(
+						thresholdMs <= Math.max(limitMs, Math.max(0, untilEarliestEnd) + 60_000),
+						"counted from the parked count's own start: activity while parked never delays it past the job end plus 60 s (review F1)",
+					);
+				},
+			),
 		);
 	});
 

@@ -41,13 +41,18 @@ function earliestJobDeadline(jobs: ChildJob[]) {
 	return Number.isFinite(earliest) ? earliest : undefined;
 }
 
+// WARNING: the parked count restarts on any activity (parkedMark), also one that leaves the state idle: measure from there, not from since.
+function countStart(state: ChildStateSnapshot) {
+	return Math.max(state.since, state.lastActivityAt);
+}
+
 // WARNING: when every running job has a time limit, the earliest job end wakes the child anyway: wait for it, as for a call's declared limit.
 export function parkedThresholdMs(state: ChildStateSnapshot, limitMs: number) {
 	const deadline = earliestJobDeadline(runningJobsOf(state));
 
 	if (deadline === undefined) return limitMs;
 
-	return declaredLimitThresholdMs(limitMs, Math.max(0, deadline - state.since));
+	return declaredLimitThresholdMs(limitMs, Math.max(0, deadline - countStart(state)));
 }
 
 export interface ParkedAlertDetails {
@@ -101,18 +106,23 @@ function jobText(job: ChildJob, now: number) {
 	if (lines.length > COMMAND_LINES) command.push(`    … ${lines.length - COMMAND_LINES} more lines`);
 	const ran = `running ${formatElapsedSince(job.startedAt, now)}`;
 
-	if (job.output === undefined || job.outputAt === undefined) return [...command, `  ${ran}; no output yet.`];
+	const age = job.outputAt === undefined ? "at an unknown time" : `${formatElapsedSince(job.outputAt, now)} ago`;
+
+	if (job.output === undefined) {
+		return [
+			...command,
+			job.outputAt === undefined
+				? `  ${ran}; no output yet.`
+				: `  ${ran}; last output ${age}; its log could not be read.`,
+		];
+	}
 
 	const output = job.output
 		.split("\n")
 		.filter((line) => line.trim() !== "")
 		.slice(-OUTPUT_LINES);
 
-	return [
-		...command,
-		`  ${ran}; last output ${formatElapsedSince(job.outputAt, now)} ago:`,
-		...output.map((line) => `  | ${oneLine(line)}`),
-	];
+	return [...command, `  ${ran}; last output ${age}:`, ...output.map((line) => `  | ${oneLine(line)}`)];
 }
 
 function declaredLine(state: ChildStateSnapshot) {
@@ -120,7 +130,7 @@ function declaredLine(state: ChildStateSnapshot) {
 
 	if (deadline === undefined) return "";
 
-	return `; every job has its own time limit, the earliest ends ${formatLimit(Math.max(0, deadline - state.since))} after it parked`;
+	return `; every job has its own time limit, the earliest ends ${formatLimit(Math.max(0, deadline - countStart(state)))} after the child's last activity`;
 }
 
 function actionLines(facts: ParkedAlertFacts) {
