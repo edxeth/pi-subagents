@@ -567,7 +567,11 @@ void describe("subagents extension wiring", () => {
 
 			const results = await host.emitAndCollect(event, ctx);
 
-			assert.deepEqual(results, [undefined, undefined], "the parent receiver's message_end handler tolerates it too");
+			assert.deepEqual(
+				results,
+				[undefined, undefined, undefined],
+				"the parent receiver's and the own-job alerts' message_end handlers tolerate it too",
+			);
 
 			await host.shutdownSession(ctx);
 		});
