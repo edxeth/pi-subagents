@@ -4,11 +4,16 @@ import {
 	dueIdleAlertStep,
 	formatAlertSilence,
 	IDLE_ALERTS_PER_CALL,
+	idleAlertStepToSend,
 	MAX_SILENCE_STEP_MS,
 	nextIdleAlertThresholdMs,
 	parseIdleAlertSetting,
 	type SilenceClock,
 } from "../idle-alerts.ts";
+import { IDLE_ALERTS_PER_TASK } from "../observation-ledger.ts";
+import { parkedThresholdMs } from "../parked-child-alerts.ts";
+import type { ChildJob } from "../../session/child-state-sidecar.ts";
+import { childStateFixture } from "../../../test/support/observation-sessions.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 
 type Poll = { gapMs: number; progress: "same" | "new" | "unwatched" };
@@ -173,6 +178,90 @@ void describe("the silence clock of an idle alert (plan 3.2)", () => {
 					assert.ok(shown === crossedSeconds || shown % 60 === 0, "whole minutes unless it is the crossed step");
 				},
 			),
+		);
+	});
+
+	void it("shares 4 idle alerts per task among silent calls and parked children: at most 3 each, each at its step, and a first alert never refused while one is left", () => {
+		const event = fc.record(
+			{ subject: fc.nat({ max: 4 }), silenceMs: fc.integer({ min: 0, max: 30 * 3_600_000 }) },
+			{ noNullPrototype: true },
+		);
+
+		fc.assert(
+			fc.property(
+				fc.array(fc.integer({ min: 1000, max: 4 * 3_600_000 }), { minLength: 5, maxLength: 5 }),
+				fc.array(event, { maxLength: 80 }),
+				(firstMs, events) => {
+					const sent = [0, 0, 0, 0, 0];
+					let remaining = IDLE_ALERTS_PER_TASK;
+
+					for (const { subject, silenceMs } of events) {
+						const due = dueIdleAlertStep(silenceMs, firstMs[subject], sent[subject]);
+						const step = idleAlertStepToSend(silenceMs, firstMs[subject], sent[subject], remaining);
+
+						if (sent[subject] === 0 && due !== undefined && remaining > 0)
+							assert.equal(step, due, "a subject's first alert goes out while the task has one left");
+
+						if (step === undefined) continue;
+						assert.equal(step, due, "the budget only holds back, it never moves a step");
+						assert.ok(silenceMs >= firstMs[subject] * 3 ** step, "an alert waits for its step");
+						assert.ok(remaining > 0, "never past the task's budget");
+						assert.ok(sent[subject] === 0 || remaining > 1, "a follow-up never takes the task's last alert");
+						sent[subject] = step + 1;
+						remaining -= 1;
+					}
+
+					assert.ok(sent.every((each) => each <= IDLE_ALERTS_PER_CALL));
+				},
+			),
+		);
+	});
+
+	void it("waits for a parked child's earliest job deadline plus 60 s only when every running job has a time limit, never below the limit, capped at an hour", () => {
+		const job = fc.record(
+			{
+				startOffsetMs: fc.integer({ min: -3_600_000, max: 3_600_000 }),
+				timeLimitMs: fc.option(fc.integer({ min: 1, max: 4 * 3_600_000 }), { nil: undefined }),
+				running: fc.boolean(),
+			},
+			{ noNullPrototype: true },
+		);
+
+		fc.assert(
+			fc.property(fc.integer({ min: 1000, max: 4 * 3_600_000 }), fc.array(job, { maxLength: 4 }), (limitMs, specs) => {
+				const since = 1_800_000_000_000;
+
+				const jobs = specs.map((spec, index) => {
+					const recorded: ChildJob = {
+						id: `j-${index}`,
+						command: "sleep 1",
+						state: spec.running ? "running" : "exited",
+						startedAt: since + spec.startOffsetMs,
+						logPath: "/tmp/j.log",
+					};
+
+					if (spec.timeLimitMs !== undefined) recorded.timeLimitMs = spec.timeLimitMs;
+
+					return recorded;
+				});
+
+				const thresholdMs = parkedThresholdMs(childStateFixture({ state: "idle", since, jobs }), limitMs);
+				const running = jobs.filter((each) => each.state === "running");
+				assert.ok(thresholdMs >= limitMs, "never below the alert limit");
+				assert.ok(thresholdMs <= Math.max(limitMs, 3_600_000), "a declared part is capped at an hour");
+
+				if (running.length === 0 || running.some((each) => each.timeLimitMs === undefined)) {
+					assert.equal(thresholdMs, limitMs, "a job without a limit may run forever: the plain limit");
+
+					return;
+				}
+
+				const untilEarliestEnd = Math.min(...running.map((each) => each.startedAt + (each.timeLimitMs ?? 0) - since));
+				assert.ok(
+					thresholdMs >= Math.min(Math.max(0, untilEarliestEnd) + 60_000, 3_600_000),
+					"no alert before the earliest job end plus 60 s, up to the cap",
+				);
+			}),
 		);
 	});
 

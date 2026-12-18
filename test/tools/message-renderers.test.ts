@@ -631,6 +631,42 @@ void describe("subagent message renderers", () => {
 		assert.deepEqual(highlighted[0], ["make test \\u001b[2J", "bash"], "the escaped first line is highlighted as bash");
 	});
 
+	void it("renders a parked-child alert with the child, how long it is parked and its job count, child text escaped", () => {
+		const recorder = new ExtensionRecorder();
+		registerSubagentMessageRenderers(recorder.api, (seconds) => `${seconds}s`);
+
+		const message: CustomMessageLike = {
+			role: "custom",
+			customType: "subagent_attention",
+			content:
+				"Subagent deploy\u0007er [c1] (worker): parked for 10m (the alert limit is 10m).\nIt finished its turn and waits for its 2 background jobs to end, so its result has not arrived:",
+			display: true,
+			details: {
+				name: "deploy\u0007er",
+				agent: "worker",
+				reason: "parked",
+				silenceMs: 602_000,
+				thresholdMs: 600_000,
+				jobIds: ["j-1", "j-2"],
+			},
+			timestamp: 1_700_000_000_000,
+		};
+
+		const render = (expanded: boolean) =>
+			recorder
+				.renderCustomMessage("subagent_attention", message, { expanded, outputPad: 0, ...RENDER_KEY_HINTS }, theme)
+				?.render(200)
+				.map(stripAnsi)
+				.map((line) => line.trimEnd())
+				.filter((line) => line.length > 0);
+
+		const collapsed = render(false);
+
+		assert.equal(collapsed?.[0], "! deploy\\u0007er (worker) — parked 10m, waiting for 2 background jobs");
+		assert.equal(collapsed?.length, 2, "collapsed: the header and the expand hint");
+		assert.ok(render(true)?.some((line) => line.includes("waits for its 2 background jobs to end")));
+	});
+
 	void it("shows a received message as its sender and its body, not the envelope the model reads", () => {
 		const text = renderedIncoming(incomingMessage("note", "Use the v2 schema."));
 

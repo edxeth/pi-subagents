@@ -1,8 +1,13 @@
 import type { SessionShutdownEvent, SessionStartEvent } from "@earendil-works/pi-coding-agent";
-import { chmodSync, mkdirSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import type { BackgroundJob } from "../../runtime/background-jobs.ts";
-import { type ChildStateSnapshot, readChildStateSidecar } from "../child-state-sidecar.ts";
+import {
+	type ChildStateSnapshot,
+	getChildStateSidecarPath,
+	readChildStateSidecar,
+	writeChildStateSidecar,
+} from "../child-state-sidecar.ts";
 import { type ChildJobSource, installChildStateRecorder } from "../child-state-recorder.ts";
 import { assert, createTestDir, describe, it, join, writeFileSync } from "../../../test/support/index.ts";
 import { extensionContext } from "../../../test/support/extension-context.ts";
@@ -248,6 +253,41 @@ void describe("child state file: background jobs (jobs in subagent_status)", () 
 			readState(sessionFile).jobs?.map((recorded) => [recorded.id, recorded.output]),
 			[["j-0001", undefined]],
 		);
+	});
+
+	void it("records a job's own time limit (a parked child's alert waits for the earliest one), and reads a malformed one as no limit without dropping the job", (t) => {
+		t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: T0 });
+		const { sessionFile, jobs } = setup();
+		const job = jobs.start("j-0001", "sleep 600", T0);
+		job.timeLimitMs = 600_000;
+		jobs.start("j-0002", "npm run dev", T0);
+		t.mock.timers.tick(1000);
+
+		const state = readState(sessionFile);
+		assert.deepEqual(
+			state.jobs?.map((recorded) => [recorded.id, recorded.timeLimitMs]),
+			[
+				["j-0001", 600_000],
+				["j-0002", undefined],
+			],
+		);
+
+		for (const malformed of [0, -5, "600000", null]) {
+			writeChildStateSidecar(sessionFile, state);
+			const path = getChildStateSidecarPath(sessionFile);
+			const raw = JSON.parse(readFileSync(path, "utf8"));
+			raw.jobs[0].timeLimitMs = malformed;
+			writeFileSync(path, JSON.stringify(raw));
+
+			assert.deepEqual(
+				readState(sessionFile).jobs?.map((recorded) => [recorded.id, recorded.timeLimitMs]),
+				[
+					["j-0001", undefined],
+					["j-0002", undefined],
+				],
+				JSON.stringify(malformed),
+			);
+		}
 	});
 
 	void it("leaves the jobs field out when the child never started a job", (t) => {

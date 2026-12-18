@@ -112,10 +112,14 @@ export function progressMark(state: ChildStateSnapshot) {
 	return `${state.generation}|${state.lastActivityAt}|${outputs}`;
 }
 
+export function declaredLimitThresholdMs(limitMs: number, declaredLimitMs: number) {
+	return Math.max(limitMs, Math.min(declaredLimitMs + DECLARED_LIMIT_GRACE_MS, DECLARED_LIMIT_CAP_MS));
+}
+
 function alertThresholdMs(call: ChildRunningTool, limitMs: number) {
 	if (call.declaredLimitMs === undefined) return limitMs;
 
-	return Math.max(limitMs, Math.min(call.declaredLimitMs + DECLARED_LIMIT_GRACE_MS, DECLARED_LIMIT_CAP_MS));
+	return declaredLimitThresholdMs(limitMs, call.declaredLimitMs);
 }
 
 export function dueIdleCalls(state: ChildStateSnapshot, clock: SilenceClock | undefined, limitMs: number) {
@@ -149,8 +153,20 @@ export function nextIdleAlertThresholdMs(firstThresholdMs: number, step: number)
 // WARNING: follow-ups never take the task's last idle alert, so a call that starts hanging later in the task still gets its first alert.
 const FIRST_ALERT_RESERVE = 1;
 
-export function idleFollowUpAllowed(sentForCall: number, remainingInTask: number) {
+function idleFollowUpAllowed(sentForCall: number, remainingInTask: number) {
 	return sentForCall === 0 || remainingInTask > FIRST_ALERT_RESERVE;
+}
+
+// WARNING: the one step and budget rule of every idle alert, a silent call's and a parked child's; change it here, never per kind.
+export function idleAlertStepToSend(
+	silenceMs: number,
+	firstThresholdMs: number,
+	sentForSubject: number,
+	remainingInTask: number,
+) {
+	if (remainingInTask === 0 || !idleFollowUpAllowed(sentForSubject, remainingInTask)) return undefined;
+
+	return dueIdleAlertStep(silenceMs, firstThresholdMs, sentForSubject);
 }
 
 export type IdleAlertNext =
@@ -196,7 +212,7 @@ export interface IdleAlertFacts {
 	now: number;
 }
 
-function formatLimit(ms: number) {
+export function formatLimit(ms: number) {
 	const seconds = Math.round(ms / 1000);
 
 	if (seconds % 3600 === 0) return `${seconds / 3600}h`;
@@ -212,7 +228,7 @@ export function formatAlertSilence(silenceMs: number, firstThresholdMs: number) 
 	return formatElapsed(Math.max(crossedMs, wholeMinutesMs) / 1000);
 }
 
-function oneLine(text: string) {
+export function oneLine(text: string) {
 	const line = escapeControl(text.replace(/\r(?=\n)/g, ""));
 
 	return line.length > CALL_LINE_CHARS ? `${line.slice(0, CALL_LINE_CHARS - 1)}…` : line;

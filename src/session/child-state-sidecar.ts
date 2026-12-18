@@ -119,6 +119,7 @@ export interface ChildJob {
 	logCuts?: number;
 	commandCut?: boolean;
 	outputRevision?: number;
+	timeLimitMs?: number;
 }
 
 export interface ChildStateSnapshot {
@@ -302,6 +303,7 @@ function decodeJob(value: JsonValue) {
 	const commandCut = readJsonBoolean(value.commandCut);
 	const outputCut = readJsonBoolean(value.outputCut);
 	const outputRevision = readJsonNumber(value.outputRevision);
+	const timeLimitMs = readJsonNumber(value.timeLimitMs);
 
 	const kept = title === undefined ? undefined : storedTitle(title);
 
@@ -326,6 +328,8 @@ function decodeJob(value: JsonValue) {
 	if (commandCut !== undefined) job.commandCut = commandCut;
 
 	if (outputRevision !== undefined) job.outputRevision = outputRevision;
+
+	if (timeLimitMs !== undefined && timeLimitMs > 0) job.timeLimitMs = timeLimitMs;
 
 	return job satisfies ChildJob | undefined;
 }

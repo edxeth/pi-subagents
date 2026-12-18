@@ -52,6 +52,11 @@ const DECLARED_SLEEP_SECONDS = 130;
 
 const SILENT_SLEEP_SECONDS = 100;
 
+// WARNING: long enough to pass the first parked-alert step by 40 s, short enough that the second (3x) is not reached.
+const PARKED_SLEEP_SECONDS = LIMIT_SECONDS + 40;
+
+const PARKED_JOB_TITLE = "Deploy wait for the project";
+
 const START_LIMIT_MS = 5 * 60_000;
 
 const RESULT_GRACE_MS = 15_000;
@@ -141,6 +146,16 @@ const DECLARED_BODY =
 	DECLARED_TIMEOUT_SECONDS +
 	" (seconds). Wait for it, however long it takes. When it returns, reply with its output in one line. Do nothing else.";
 
+const PARKED_BODY =
+	"You start the project's slow deploy wait and hand it off. Call the exec_command tool exactly once with action " +
+	JSON.stringify("start") +
+	", title " +
+	JSON.stringify(PARKED_JOB_TITLE) +
+	" and command " +
+	JSON.stringify("sleep " + PARKED_SLEEP_SECONDS + "; echo deploy done") +
+	". Leave out its timeout. Then end your turn at once with the one line JOB STARTED, and call no other tool: do not wait for the job and do not check its status. " +
+	"When the job's exit message arrives later, reply with its output in one line. If your parent messages you, do what it asks.";
+
 const AGENTS = {
 	"ia-stall-runner": { body: CHECK_BODY, tools: "none" },
 	"ia-idle-runner": { body: CHECK_BODY, tools: "none" },
@@ -149,6 +164,8 @@ const AGENTS = {
 	"ia-off-runner": { body: CHECK_BODY, tools: "none", extra: { "idle-alert": "off" } },
 	"ia-timeout-runner": { body: DECLARED_BODY, tools: "bash" },
 	"ia-bash-runner": { body: SILENT_BASH_BODY, tools: "bash" },
+	"ia-parked-runner": { body: PARKED_BODY, tools: "bash, exec_command" },
+	"ia-parked-off-runner": { body: PARKED_BODY, tools: "bash, exec_command", extra: { "idle-alert": "off" } },
 };
 
 const registry = [];
@@ -225,14 +242,14 @@ function childOf(files, agent) {
 	};
 }
 
-function idleAlertsIn(entries) {
+function idleAlertsIn(entries, reasons = ["idle"]) {
 	return entries
 		.map((entry, index) => ({ entry, index }))
 		.filter(
 			({ entry }) =>
 				entry.type === "custom_message" &&
 				entry.customType === "subagent_attention" &&
-				entry.details?.reason === "idle",
+				reasons.includes(entry.details?.reason),
 		)
 		.map(({ entry, index }) => ({
 			index,
@@ -424,6 +441,15 @@ function watchRunningCalls(files, agent, seen) {
 
 	if (read.kind !== "ok") return;
 
+	// WARNING: a parked spell is recorded by the child's own idle time (since) and its job's end, as the parent's runtime reads them.
+	const runningJobs = (read.state.jobs ?? []).filter((job) => job.state === "running");
+
+	if (read.state.state === "idle" && runningJobs.length > 0) seen.add("parked since=" + read.state.since);
+
+	for (const job of read.state.jobs ?? []) {
+		if (job.endedAt !== undefined) seen.add("job " + job.id + " " + job.state + " ended=" + job.endedAt);
+	}
+
 	for (const call of read.state.runningTools) {
 		const top = call.parentId === undefined ? "top-level" : "nested";
 		seen.add(call.name + " " + top + " declaredLimitMs=" + (call.declaredLimitMs ?? "none"));
@@ -460,8 +486,8 @@ async function runHeld(ctx, baseEnv, teardown, spec) {
 }
 
 function verifyAlerted(spec, { checks, parent, child, running }) {
-	const alerts = idleAlertsIn(parent.entries);
-	const span = spec.span(child);
+	const alerts = idleAlertsIn(parent.entries, [spec.reason ?? "idle"]);
+	const span = spec.span(child, running);
 	const first = alerts[0];
 	const afterMs = first && span.start ? first.at - span.start : undefined;
 	const steps = first ? assistantCallsAfter(parent.entries, first.index) : [];
@@ -470,7 +496,7 @@ function verifyAlerted(spec, { checks, parent, child, running }) {
 
 	checks.check("the child's quiet call started", span.start !== undefined, JSON.stringify(span));
 
-	if (!checkNoDeclaredLimit(checks, running)) return;
+	if (!spec.parked && !checkNoDeclaredLimit(checks, running)) return;
 	checkAlertSteps(checks, alerts, span, { interventionAt: firstInterventionAt(steps) });
 	checks.check(
 		"the alert came after the limit and within " + ALERT_LATE_MS / 1000 + " s of it",
@@ -511,9 +537,13 @@ function verifyAlerted(spec, { checks, parent, child, running }) {
 }
 
 function verifyQuiet(spec, { checks, parent, child, running }) {
-	const alerts = idleAlertsIn(parent.entries);
+	const alerts = idleAlertsIn(parent.entries, ["idle", "parked"]);
 	const result = childResult(parent.entries);
-	checks.check("the parent got no idle alert", alerts.length === 0, alerts.map((alert) => alert.text).join("\n---\n"));
+	checks.check(
+		"the parent got no idle or parked alert",
+		alerts.length === 0,
+		alerts.map((alert) => alert.text).join("\n---\n"),
+	);
 	checks.check(
 		"the child completed normally",
 		result?.details?.status === "completed",
@@ -521,6 +551,34 @@ function verifyQuiet(spec, { checks, parent, child, running }) {
 	);
 	spec.proveLong({ checks, child, running });
 	checks.record("parent tools", toolCallNames(parent.entries));
+}
+
+function parkedSpan(running) {
+	const since = running
+		.filter((entry) => entry.startsWith("parked since="))
+		.map((entry) => Number(entry.split("=")[1]));
+
+	const jobs = running.filter((entry) => entry.startsWith("job "));
+	const ended = jobs.map((entry) => Number(entry.split("=")[1]));
+	const first = jobs[ended.indexOf(Math.min(...ended))];
+	const state = first?.split(" ")[2];
+
+	return {
+		start: since.length > 0 ? Math.min(...since) : undefined,
+		end: ended.length > 0 ? Math.min(...ended) : undefined,
+		reason: state === undefined ? undefined : state === "exited" ? "done" : state,
+	};
+}
+
+function proveParkedLong(minMs) {
+	return ({ checks, running }) => {
+		const span = parkedSpan(running);
+		checks.check(
+			"the child stayed parked on its job for at least " + minMs / 1000 + " s",
+			span.start !== undefined && span.end !== undefined && span.end - span.start >= minMs,
+			JSON.stringify({ ...span, parkedMs: span.end - span.start }),
+		);
+	};
 }
 
 function proveCheckRanLong(minMs) {
@@ -827,6 +885,28 @@ const SCENARIOS = {
 		mustComplete: true,
 		verify(context) {
 			verifyAlerted(this, context);
+		},
+	},
+	parked: {
+		agent: "ia-parked-runner",
+		child: "parked-runner",
+		run: runHeld,
+		parked: true,
+		reason: "parked",
+		span: (_child, running) => parkedSpan(running),
+		mentions: PARKED_JOB_TITLE,
+		mustComplete: true,
+		verify(context) {
+			verifyAlerted(this, context);
+		},
+	},
+	"parked-off": {
+		agent: "ia-parked-off-runner",
+		child: "parked-off-runner",
+		run: runHeld,
+		proveLong: proveParkedLong(LIMIT_MS + 30_000),
+		verify(context) {
+			verifyQuiet(this, context);
 		},
 	},
 	off: {

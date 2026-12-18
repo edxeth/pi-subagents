@@ -117,6 +117,8 @@ function createJobRecorder(source: ChildJobSource) {
 
 		if (job.logCuts > 0) recorded.logCuts = job.logCuts;
 
+		if (job.timeLimitMs !== undefined) recorded.timeLimitMs = job.timeLimitMs;
+
 		return recorded;
 	};
 

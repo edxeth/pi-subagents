@@ -80,6 +80,15 @@ const IDLE_ALERT_DETAILS_SCHEMA = Type.Object({
 	thresholdMs: Type.Number(),
 });
 
+const PARKED_ALERT_DETAILS_SCHEMA = Type.Object({
+	name: Type.String(),
+	agent: Type.Optional(Type.String()),
+	reason: Type.Literal("parked"),
+	silenceMs: Type.Number(),
+	thresholdMs: Type.Number(),
+	jobIds: Type.Array(Type.String()),
+});
+
 const INCOMING_MESSAGE_DETAILS_SCHEMA = Type.Object({
 	letterId: Type.Optional(Type.String()),
 	kind: Type.String(),
@@ -393,6 +402,30 @@ function renderIdleAlert(
 	);
 }
 
+function renderParkedAlert(
+	details: Static<typeof PARKED_ALERT_DETAILS_SCHEMA>,
+	body: string,
+	options: RenderOptions,
+	theme: ThemeLike,
+) {
+	return createSubagentMessageBox(
+		options,
+		() => {
+			const agentLabel = details.agent ? theme.fg("dim", ` ${agentTag(untrustedText(details.agent))}`) : "";
+			const parked = formatAlertSilence(details.silenceMs, details.thresholdMs);
+			const name = theme.fg("toolTitle", theme.bold(untrustedText(details.name)));
+			const jobs = details.jobIds.length === 1 ? "1 background job" : `${details.jobIds.length} background jobs`;
+			const header = `${theme.fg("warning", "!")} ${name}${agentLabel} ${theme.fg("dim", "—")} parked ${parked}, waiting for ${jobs}`;
+			const lines = [header];
+
+			appendExpandableLines(lines, untrustedText(body), options, theme, 0);
+
+			return lines.join("\n");
+		},
+		(text) => theme.bg("toolPendingBg", text),
+	);
+}
+
 export function createSubagentMessageBox(
 	options: RenderOptions,
 	formatContent: (width: number) => string,
@@ -501,6 +534,10 @@ export function registerSubagentMessageRenderers(
 	pi.registerMessageRenderer("subagent_attention", (message, options, theme) => {
 		if (Value.Check(IDLE_ALERT_DETAILS_SCHEMA, message.details)) {
 			return renderIdleAlert(message.details, getContentText(message.content), options, theme, highlight);
+		}
+
+		if (Value.Check(PARKED_ALERT_DETAILS_SCHEMA, message.details)) {
+			return renderParkedAlert(message.details, getContentText(message.content), options, theme);
 		}
 
 		const details = Value.Check(ATTENTION_DETAILS_SCHEMA, message.details) ? message.details : undefined;

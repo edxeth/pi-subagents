@@ -22,12 +22,11 @@ import { currentChildState, type ProcessProbe } from "./child-state-health.ts";
 import { type FolderWatch, watchFolders } from "./folder-watch.ts";
 import {
 	advanceSilence,
-	dueIdleAlertStep,
 	dueIdleCalls,
 	idleAlertLimitMs,
 	type IdleAlertSetting,
+	idleAlertStepToSend,
 	idleAlertText,
-	idleFollowUpAllowed,
 	nextIdleAlert,
 	parseIdleAlertSetting,
 	PI_SUBAGENT_IDLE_ALERT,
@@ -43,6 +42,7 @@ import {
 	remainingIdleAlerts,
 } from "./observation-ledger.ts";
 import { directChildren } from "./observable-children.ts";
+import { type ParkedAlertDetails, parkedAlertParts, parkedMark, parkedThresholdMs } from "./parked-child-alerts.ts";
 import { onRosterChange } from "./roster-change.ts";
 import { type ParentMessageSink, parentMessageSink } from "./parent-delivery.ts";
 import { settledByInterrupt } from "./run-interrupt.ts";
@@ -57,17 +57,20 @@ const CHANGE_SETTLE_MS = 100;
 
 const ALERT_ERROR_CHARS = 200;
 
-interface AlertDetailsBase {
+interface AlertSubject {
 	alertId: string;
 	id: string;
 	name: string;
 	agent?: string;
 	sessionFile: string;
 	generation: string;
-	tool: string;
-	args: string;
 	alert: number;
 	alertsPerTask: number;
+}
+
+interface AlertDetailsBase extends AlertSubject {
+	tool: string;
+	args: string;
 }
 
 interface StreakAlertDetails extends AlertDetailsBase {
@@ -83,7 +86,7 @@ interface IdleAlertDetails extends AlertDetailsBase {
 	declaredLimitMs?: number;
 }
 
-export type AttentionAlertDetails = StreakAlertDetails | IdleAlertDetails;
+export type AttentionAlertDetails = StreakAlertDetails | IdleAlertDetails | ParkedAlertDetails;
 
 type AttentionAlertMessage = Parameters<ParentMessageSink["sendMessage"]>[0] & { details: AttentionAlertDetails };
 
@@ -156,7 +159,8 @@ export function tickIdleClocks(probe: ProcessProbe, now: number) {
 
 	for (const child of directChildren()) {
 		const state = currentChildState(child, readChildStateSidecar(child.sessionFile), probe);
-		const clock = advanceSilence(slot.silence.get(child.sessionFile), state && progressMark(state), now);
+		const progress = state && (progressMark(state) ?? parkedMark(child, state));
+		const clock = advanceSilence(slot.silence.get(child.sessionFile), progress, now);
 		seen.add(child.sessionFile);
 
 		if (clock) slot.silence.set(child.sessionFile, clock);
@@ -179,9 +183,13 @@ function idleAlert(child: RunningSubagent, state: ChildStateSnapshot, options: I
 		.map(({ call, thresholdMs }) => {
 			const sent = slot.idleAlertsSent.get(keyOf(call)) ?? 0;
 
-			return { call, thresholdMs, sent, step: dueIdleAlertStep(clock.silenceMs, thresholdMs, sent) };
+			return {
+				call,
+				thresholdMs,
+				step: idleAlertStepToSend(clock.silenceMs, thresholdMs, sent, remainingIdleAlerts()),
+			};
 		})
-		.find((each) => each.step !== undefined && idleFollowUpAllowed(each.sent, remainingIdleAlerts()));
+		.find((each) => each.step !== undefined);
 
 	if (due?.step === undefined) return undefined;
 	const { call, thresholdMs, step } = due;
@@ -214,6 +222,43 @@ function idleAlert(child: RunningSubagent, state: ChildStateSnapshot, options: I
 		child,
 		state,
 		call,
+		silenceMs: clock.silenceMs,
+		thresholdMs,
+		next,
+		alert: used,
+		alertsPerTask: IDLE_ALERTS_PER_TASK,
+		canMessage: options.canMessage,
+		now: options.now,
+	});
+
+	return { customType: ATTENTION_ALERT_MESSAGE_TYPE, content, display: true, details } satisfies AttentionAlertMessage;
+}
+
+// WARNING: one chain per child and generation, so a job stopped and started again does not restart the steps.
+function parkedAlert(child: RunningSubagent, state: ChildStateSnapshot, options: IdleAlertOptions) {
+	const limitMs = idleAlertLimitMs(child, options.setting);
+	const clock = slot.silence.get(child.sessionFile);
+	const mark = parkedMark(child, state);
+
+	if (limitMs === undefined || !clock || mark === undefined || clock.progress !== mark) return undefined;
+	const key = [child.sessionFile, state.generation, "parked"].join("\n");
+	const thresholdMs = parkedThresholdMs(state, limitMs);
+
+	const step = idleAlertStepToSend(
+		clock.silenceMs,
+		thresholdMs,
+		slot.idleAlertsSent.get(key) ?? 0,
+		remainingIdleAlerts(),
+	);
+
+	if (step === undefined) return undefined;
+	const used = chargeIdleAlert();
+	const next = nextIdleAlert(thresholdMs, step, remainingIdleAlerts());
+	slot.idleAlertsSent.set(key, step + 1);
+
+	const { content, details } = parkedAlertParts(randomUUID(), {
+		child,
+		state,
 		silenceMs: clock.silenceMs,
 		thresholdMs,
 		next,
@@ -279,7 +324,7 @@ export function takeDueAttentionAlerts(
 		if (streak) taken.push(streak);
 
 		if (taken.length >= most) break;
-		const idle = idleAlert(child, state, options);
+		const idle = idleAlert(child, state, options) ?? parkedAlert(child, state, options);
 
 		if (idle) taken.push(idle);
 	}
