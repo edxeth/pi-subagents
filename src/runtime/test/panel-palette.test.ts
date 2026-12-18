@@ -139,11 +139,11 @@ function agentsPanelLines(theme: Theme, agents: RunningSubagent[]) {
 }
 
 void describe("panel palette (DESIGN.md: tinted headings over plain rows)", () => {
-	void it("tints a heading from its glyph through its mark, spaces included, and no row", () => {
+	void it("tints a heading from its mark through its last fact, spaces included, and no row", () => {
 		const lines = jobWidgetLines(concrete(), [runningJob("j-2277", "Full pre-push check")], NOW, 80);
 
-		assert.equal(stripAnsi(lines[0] ?? ""), "■ Jobs · 1 running · 6m 38s [-]");
-		assert.equal(tintedText(lines[0] ?? ""), "■ Jobs · 1 running · 6m 38s [-]");
+		assert.equal(stripAnsi(lines[0] ?? ""), "[-] Jobs · 1 running · 6m 38s");
+		assert.equal(tintedText(lines[0] ?? ""), "[-] Jobs · 1 running · 6m 38s");
 		assert.equal(tintedText(lines[1] ?? ""), "", "the rows keep the terminal background");
 	});
 
@@ -152,7 +152,7 @@ void describe("panel palette (DESIGN.md: tinted headings over plain rows)", () =
 			const [heading = ""] = jobWidgetLines(concrete(), [runningJob("j-2277", "Full pre-push check")], NOW, width);
 
 			assert.ok(visibleWidth(heading) <= width, `${JSON.stringify(stripAnsi(heading))} fits ${width}`);
-			assert.ok(stripAnsi(heading).endsWith(" [-]"), `the mark is whole at ${width}`);
+			assert.ok(stripAnsi(heading).startsWith("[-] "), `the mark is whole at ${width}`);
 			assert.deepEqual(styledCells(`${heading}x`).at(-1), PLAIN_AFTER, `nothing stays open at ${width}`);
 			assert.equal(tintedText(heading), stripAnsi(heading), `the whole cut heading is tinted at ${width}`);
 		}
@@ -168,18 +168,18 @@ void describe("panel palette (DESIGN.md: tinted headings over plain rows)", () =
 	void it("draws an indexed theme with its own tokens on the terminal background", () => {
 		const theme = systemThemeWithoutReportedColors();
 		const lines = jobWidgetLines(theme, [runningJob("j-2277", "Full pre-push check")], NOW, 80);
-		const agents = panelPalette(theme, "agents").heading("●", "Agents", ["1 running", "6m 39s"], true, 80);
+		const agents = panelPalette(theme, "agents").heading("Agents", ["1 running", "6m 39s"], true, 80);
 
 		assert.equal(tintedText(lines[0] ?? ""), "", "no background is guessed");
 		assert.ok(lines[0]?.startsWith(theme.getFgAnsi("mdHeading")), JSON.stringify(lines[0]));
 		assert.ok(agents.startsWith(theme.getFgAnsi("borderAccent")), JSON.stringify(agents));
-		assert.equal(stripAnsi(agents), "● Agents · 1 running · 6m 39s [+]");
+		assert.equal(stripAnsi(agents), "[+] Agents · 1 running · 6m 39s");
 	});
 
-	void it("keeps bold on the glyph, the label, the mark and an awaited agent's type when a theme has only palette indices", () => {
+	void it("keeps bold on the mark, the label and an awaited agent's type when a theme has only palette indices", () => {
 		const palette = panelPalette(systemThemeWithoutReportedColors(), "agents");
 
-		assert.equal(boldText(palette.heading("●", "Agents", ["1 running", "6m 39s"], false, 80)), "●Agents[-]");
+		assert.equal(boldText(palette.heading("Agents", ["1 running", "6m 39s"], false, 80)), "[-]Agents");
 		assert.equal(boldText(palette.agentType("(worker)", true)), "(worker)", "the type of an agent the parent waits on");
 		assert.equal(boldText(palette.agentType("(worker)", false)), "", "a background agent's type");
 	});
@@ -198,15 +198,13 @@ void describe("panel palette (DESIGN.md: tinted headings over plain rows)", () =
 			);
 
 			const headingParts: StyledPart[] = [
-				["■", c.accent, true],
+				["[-]", c.accent, true],
 				[" ", c.text],
 				["Jobs", c.accent, true],
 				[" · ", c.secondary],
 				["2 running", c.text],
 				[" · ", c.secondary],
 				["6m 38s", c.text],
-				[" ", c.text],
-				["[-]", c.accent, true],
 			];
 
 			assert.deepEqual(styledCells(heading), cellsOf(headingParts, c.tint), `heading on ${theme.appearance}`);
@@ -252,15 +250,13 @@ void describe("panel palette (DESIGN.md: tinted headings over plain rows)", () =
 			]);
 
 			const headingParts: StyledPart[] = [
-				["●", c.accent, true],
+				["[-]", c.accent, true],
 				[" ", c.text],
 				["Agents", c.accent, true],
 				[" · ", c.secondary],
 				["2 running", c.text],
 				[" · ", c.secondary],
 				["6m 40s", c.text],
-				[" ", c.text],
-				["[-]", c.accent, true],
 			];
 
 			const agentRows = (connector: string, childConnector: string, name: string, type: StyledPart) =>

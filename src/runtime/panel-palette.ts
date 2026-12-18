@@ -1,4 +1,4 @@
-import { type Color, mixColors, visibleWidth } from "@earendil-works/pi-tui";
+import { type Color, mixColors } from "@earendil-works/pi-tui";
 import type { WidgetThemeLike } from "../types.ts";
 import { cutToCells } from "./cell-fit.ts";
 import { PANEL_TOGGLE_MARKS, type PanelName } from "./panel-collapse.ts";
@@ -122,12 +122,12 @@ export function panelPalette(theme: WidgetThemeLike, panel: PanelName) {
 		secondary: (text: string) => paint("secondary", text, false, false),
 		// WARNING: DESIGN.md (Working rows): the type of an agent the parent waits on takes the panel accent in bold (only the Agents panel shows types), a background agent's a softer accent in regular weight; the weight tells them apart in a theme that gives the two colors alike.
 		agentType: (text: string, awaited: boolean) => paint(awaited ? "accent" : "agentType", text, awaited, false),
-		// WARNING: README (UI, Jobs widget): the heading tints from its glyph through its mark and keeps the whole mark, which widget-slot.ts finds by its text, at the end; a narrow width cuts the facts with …, and a width that cannot hold the mark and one cell cuts the joined line.
-		heading(glyph: string, label: string, facts: readonly string[], collapsed: boolean, width: number) {
+		// WARNING: README (UI, Jobs widget): the heading starts with its mark, which widget-slot.ts finds by its text, and tints from the mark to its last fact; a narrow width cuts from the end with …, so the mark stays whole while the width holds it.
+		heading(label: string, facts: readonly string[], collapsed: boolean, width: number) {
 			const mark = collapsed ? PANEL_TOGGLE_MARKS.collapsed : PANEL_TOGGLE_MARKS.expanded;
 
-			const head: Span[] = [
-				{ text: glyph, tone: "accent", bold: true },
+			const line: Span[] = [
+				{ text: mark, tone: "accent", bold: true },
 				{ text: " ", tone: "text" },
 				{ text: label, tone: "accent", bold: true },
 				...facts.flatMap((fact) => [
@@ -136,17 +136,9 @@ export function panelPalette(theme: WidgetThemeLike, panel: PanelName) {
 				]),
 			];
 
-			const tail: Span[] = [
-				{ text: " ", tone: "text" },
-				{ text: mark, tone: "accent", bold: true },
-			];
-
-			const tailCells = visibleWidth(` ${mark}`);
-
-			const line =
-				tailCells < width ? [...fitSpans(head, width - tailCells), ...tail] : fitSpans([...head, ...tail], width);
-
-			return line.map((span) => paint(span.tone, span.text, span.bold ?? false, true)).join("");
+			return fitSpans(line, width)
+				.map((span) => paint(span.tone, span.text, span.bold ?? false, true))
+				.join("");
 		},
 	};
 }

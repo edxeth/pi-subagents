@@ -55,7 +55,7 @@ function drawn(content: RecordingUi["widgets"][number]["content"], width: number
 	return content(new FixtureTui(width), rendererTheme()).render(width).map(stripAnsi);
 }
 
-function click(y: number, button: TuiMouseEvent["button"] = "left", x = 3) {
+function click(y: number, button: TuiMouseEvent["button"] = "left", x = 8) {
 	return {
 		type: "click",
 		button,
@@ -94,7 +94,7 @@ void describe("background jobs widget", () => {
 		);
 
 		assert.deepEqual(lines, [
-			"■ Jobs · 2 running · 34s [-]",
+			"[-] Jobs · 2 running · 34s",
 			"├─ ▸ Dev server · j-0001 · 34s of 30m",
 			"└─ ▸ Watcher · j-0002 · 12s",
 		]);
@@ -116,14 +116,14 @@ void describe("background jobs widget", () => {
 		);
 
 		assert.deepEqual(lines, [
-			"■ Jobs · 3 running · 62m 0s [-]",
+			"[-] Jobs · 3 running · 62m 0s",
 			"├─ ▸ Bundle watcher · j-0003 · 12s",
 			`└─ ▸ cargo build --release ${"x".repeat(34)}… · j-0004 · 62m 0s`,
 			"... (+1 more job — Alt+J to show all)",
 		]);
 		assert.deepEqual(
 			jobWidgetLines(plainTheme, [titledJob("j-0001", now - 130_000, "PHP dev server for the login tests")], now, 80),
-			["■ Jobs · 1 running · 2m 10s [-]", "└─ ▸ PHP dev server for the login tests · j-0001 · 2m 10s"],
+			["[-] Jobs · 1 running · 2m 10s", "└─ ▸ PHP dev server for the login tests · j-0001 · 2m 10s"],
 		);
 		assert.deepEqual(jobWidgetLines(plainTheme, [], now, 80), []);
 	});
@@ -164,7 +164,7 @@ void describe("background jobs widget", () => {
 
 		const lines = jobWidgetLines(plainTheme, jobs, now, 80);
 
-		assert.equal(lines[0], "■ Jobs · 8 running · 8s [-]");
+		assert.equal(lines[0], "[-] Jobs · 8 running · 8s");
 		assert.deepEqual(
 			lines.slice(1, 3).map((line) => line.split(" · ")[1]),
 			["j-0006", "j-0007"],
@@ -370,7 +370,7 @@ void describe("background jobs widget", () => {
 		const now = Date.parse("2026-10-30T12:00:00Z");
 		const jobs = Array.from({ length: 3 }, (_, index) => titledJob(`j-000${index}`, now - 1000, `Job ${index}`));
 
-		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, 80, true), ["■ Jobs · 3 running · 1s [+]"]);
+		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, 80, true), ["[+] Jobs · 3 running · 1s"]);
 		assert.equal(jobWidgetLines(plainTheme, jobs, now, 80).length, 4, "expanded keeps its rows");
 		assert.deepEqual(jobWidgetLines(plainTheme, [], now, 80, true), []);
 	});
@@ -407,12 +407,12 @@ void describe("background jobs widget", () => {
 
 		assert.deepEqual(panel.handleMouse?.(click(0, "left", mark() + 2)), { handled: true });
 		assert.equal(collapse.isCollapsed("jobs"), true);
-		assert.match(text().join("|"), /^ ■ Jobs · 1 running · \d+s \[\+\]$/);
+		assert.match(text().join("|"), /^ \[\+\] Jobs · 1 running · \d+s$/);
 		assert.ok(tui.renderRequests > requests, "the toggle redraws");
 
 		sleepJob(cwd);
 		await waitUntil(
-			() => /^ ■ Jobs · 2 running · \d+s \[\+\]$/.test(text()[0] ?? ""),
+			() => /^ \[\+\] Jobs · 2 running · \d+s$/.test(text()[0] ?? ""),
 			"the live count while collapsed",
 			WAIT_MS,
 		);
@@ -422,19 +422,15 @@ void describe("background jobs widget", () => {
 		assert.equal(sets().length, 1, "no second setWidget, so the panel keeps its place");
 		assert.deepEqual(ui.notifications, []);
 	});
-	void it("keeps the whole mark at a narrow width and cuts the header before it, and cuts the joined line only when the mark cannot fit", () => {
+	void it("keeps the leading mark whole at a narrow width and cuts the header from its end", () => {
 		const now = Date.parse("2026-10-30T12:00:00Z");
 		const jobs = [titledJob("j-0001", now - 1000, "Job")];
-		const header = "■ Jobs · 1 running · 1s";
-		const tag = " [+]";
-		const fitted = (width: number) => `${header.slice(0, width - tag.length - 1)}…${tag}`;
+		const header = "[+] Jobs · 1 running · 1s";
+		const fitted = (width: number) => `${header.slice(0, width - 1)}…`;
 
 		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, 20, true), [fitted(20)]);
-		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, 11, true), [fitted(11)]);
-		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, header.length + tag.length, true), [header + tag]);
-		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, tag.length, true), [
-			`${(header + tag).slice(0, tag.length - 1)}…`,
-		]);
+		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, 5, true), ["[+] …"]);
+		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, header.length, true), [header]);
 	});
 	void it("keeps drawing and following the collapse toggle after a coordinator-only turn stop, which leaves the session running", async () => {
 		const recorder = new ExtensionRecorder();
@@ -469,7 +465,7 @@ void describe("background jobs widget", () => {
 		assert.ok(tui.renderRequests > requests, "the toggle still redraws the panel");
 		sleepJob(cwd);
 		await waitUntil(
-			() => /^ ■ Jobs · 2 running · \d+s \[\+\]$/.test(panel.render(80).map(stripAnsi)[0] ?? ""),
+			() => /^ \[\+\] Jobs · 2 running · \d+s$/.test(panel.render(80).map(stripAnsi)[0] ?? ""),
 			"the panel follows new jobs",
 			WAIT_MS,
 		);

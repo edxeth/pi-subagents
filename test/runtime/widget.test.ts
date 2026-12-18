@@ -226,7 +226,7 @@ void describe("widget manager direct module tests", () => {
 		const widget = new SubagentWidgetManager(() => [running], expandedPanels());
 		const lines = widget.renderForTest(120).join("\n");
 
-		assert.match(lines, /^● Agents · 1 running · 1m 5s \[-\]$/m);
+		assert.match(lines, /^\[-\] Agents · 1 running · 1m 5s$/m);
 		assert.match(lines, /^└─ ▸ Research \(researcher\)/m);
 		assert.doesNotMatch(lines, /└─ [-\\|/] Research \(researcher\)/);
 		assert.match(lines, /1 tool use/);
@@ -524,7 +524,7 @@ void describe("verified fan-out widget rows", () => {
 		const widget = new SubagentWidgetManager(() => [ordinaryA, verifiedAgent(runDir), ordinaryB], expandedPanels());
 		const lines = widget.renderForTest().map(stripAnsi);
 
-		assert.match(lines.join("\n"), /● Agents · 3 running/);
+		assert.match(lines.join("\n"), /\[-\] Agents · 3 running/);
 		assert.match(lines.join("\n"), /Child 1 \(scout\)/);
 		assert.match(lines.join("\n"), /3 attempts · verifying/);
 		assert.match(lines.join("\n"), /attempt 1 · done · 9\.1K\/372K ctx/);

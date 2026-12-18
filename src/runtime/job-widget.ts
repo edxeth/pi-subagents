@@ -88,7 +88,7 @@ export function jobWidgetLines(
 
 	const palette = panelPalette(theme, "jobs");
 	const facts = [`${running.length} running`, formatElapsedSince(busySince, now)];
-	const top = palette.heading("■", "Jobs", facts, collapsed, width);
+	const top = palette.heading("Jobs", facts, collapsed, width);
 
 	// WARNING: README (Jobs widget): a collapsed panel keeps only its header and drops the rows and the row for the rest; a narrow width cuts the header, not the mark.
 	if (collapsed) return [top];

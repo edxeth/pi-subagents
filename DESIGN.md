@@ -26,16 +26,16 @@ If the system theme only has terminal palette indices, use the original accent t
 
 ## Typography
 
-Use the terminal’s own type. Bold the panel glyph and label, toggle, working mark, job title, agent name, current step and the type of an agent the parent waits on. Keep counts, times, commands and supporting text regular.
+Use the terminal’s own type. Bold the panel toggle and label, working mark, job title, agent name, current step and the type of an agent the parent waits on. Keep counts, times, commands and supporting text regular.
 
 ## Layout
 
-Tint only the cells from the first glyph through the last bracket, including spaces. Keep one cell of plain padding on each side. Preserve the existing tree, row counts, content order and fitting by visible cell width.
+Tint only the cells from the toggle mark through the last fact, including spaces. Keep one cell of plain padding on each side. Preserve the existing tree, row counts, content order and fitting by visible cell width.
 
 ## Components
 
 - **Current pane:** in a subagent’s own pane, show `This pane: name · role` without an arrow or tint. Start one cell in, in line with the panels, and reserve one cell on the right. Use the child’s native Pi `accent` for `This pane:`, bold `text` for the name and regular `text` for the separator and role. Keep this line independent of the panels and their color-mixing code. Omit the separator and role together when absent or too wide. Drop the prefix before cutting the name with `…`.
-- **Header:** use the panel accent on the glyph, name and whole `[-]` or `[+]`. Counts and times use main text. Keep the mark intact when the heading is cut.
+- **Header:** start with the whole `[-]` or `[+]`, then the name, both in the panel accent. Counts and times use main text. Cut a long heading from its end, so the mark stays intact.
 - **Working rows:** color the still `▸` and current activity with the panel accent. Use main text for names, titles, commands and elapsed times. Use secondary text for connectors, separators, IDs, statistics, model names and overflow hints. The type of an agent the parent waits on uses the Agents accent in bold; a background agent's type uses the background agent type color in regular weight, so the weight tells them apart in any theme.
 - **Verified runs:** follow the same rules for running attempts and verification. Use secondary text for settled attempts. Preserve the step time when cutting long activity text.
 

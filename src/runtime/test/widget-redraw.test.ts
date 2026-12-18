@@ -364,7 +364,7 @@ void describe("the status widget reads only what a transcript appended", () => {
 	});
 });
 
-function leftClick(y: number, x = 2) {
+function leftClick(y: number, x = 8) {
 	return {
 		type: "click",
 		button: "left",
@@ -406,7 +406,7 @@ void describe("the Agents panel collapses to its header", () => {
 			assert.equal(expanded.split("\n").length, 4, "the header and the agent's three rows");
 			const mark = () => Math.max(stripAnsi(lastText(ui)).indexOf("[-]"), stripAnsi(lastText(ui)).indexOf("[+]"));
 
-			assert.ok(stripAnsi(expanded).split("\n")[0]?.trimEnd().endsWith(" [-]"), "an expanded header ends with [-]");
+			assert.ok(stripAnsi(expanded).split("\n")[0]?.startsWith(" [-] "), "an expanded header starts with [-]");
 			assert.equal(panel.handleMouse?.(leftClick(1)), undefined, "a click on an agent row is not handled");
 			assert.equal(
 				panel.handleMouse?.(leftClick(0)),
@@ -416,10 +416,10 @@ void describe("the Agents panel collapses to its header", () => {
 			assert.equal(collapse.isCollapsed("agents"), false);
 
 			assert.deepEqual(panel.handleMouse?.(leftClick(0, mark() + 1)), { handled: true });
-			assert.equal(lastText(ui).trimEnd(), " ● Agents · 1 running · 10s [+]");
+			assert.equal(lastText(ui).trimEnd(), " [+] Agents · 1 running · 10s");
 
 			t.mock.timers.tick(500);
-			assert.equal(lastText(ui).trimEnd(), " ● Agents · 1 running · 11s [+]", "the time runs on while collapsed");
+			assert.equal(lastText(ui).trimEnd(), " [+] Agents · 1 running · 11s", "the time runs on while collapsed");
 
 			panel.handleMouse?.(leftClick(0, mark()));
 			assert.equal(lastText(ui).split("\n").length, 4, "expanded again");
@@ -440,12 +440,12 @@ void describe("the Agents panel collapses to its header", () => {
 		widget.attachContext(extensionContext({ ui, mode: "rpc" }));
 
 		try {
-			assert.equal(stripAnsi(lastText(ui)), "● Agents · 1 running · 10s [+]");
+			assert.equal(stripAnsi(lastText(ui)), "[+] Agents · 1 running · 10s");
 		} finally {
 			widget.reset();
 		}
 	});
-	void it("keeps the whole [+] mark on a narrow terminal and cuts the header before it", (t) => {
+	void it("keeps the leading [+] mark whole on a narrow terminal and cuts the header from its end", (t) => {
 		t.mock.timers.enable({ apis: ["Date"], now: T0 });
 		const collapse = expandedPanels();
 
@@ -456,11 +456,10 @@ void describe("the Agents panel collapses to its header", () => {
 			collapse,
 		);
 
-		const header = "● Agents · 1 running · 12m 40s";
-		const tag = " [+]";
+		const header = "[+] Agents · 1 running · 12m 40s";
 		const lineWidth = 30 - 4;
 
-		assert.deepEqual(widget.renderForTest(30), [`${header.slice(0, lineWidth - tag.length - 1)}…${tag}`]);
-		assert.deepEqual(widget.renderForTest(header.length + tag.length + 4), [header + tag]);
+		assert.deepEqual(widget.renderForTest(30), [`${header.slice(0, lineWidth - 1)}…`]);
+		assert.deepEqual(widget.renderForTest(header.length + 4), [header]);
 	});
 });

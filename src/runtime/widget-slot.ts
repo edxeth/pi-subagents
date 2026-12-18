@@ -29,7 +29,7 @@ function onToggleMark(line: string | undefined, column: number) {
 	if (line === undefined) return false;
 
 	return Object.values(PANEL_TOGGLE_MARKS).some((mark) => {
-		const at = line.lastIndexOf(mark);
+		const at = line.indexOf(mark);
 
 		if (at < 0) return false;
 		const start = visibleWidth(line.slice(0, at));
