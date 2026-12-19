@@ -48,7 +48,7 @@ const StatusSchema = Type.Object({
 	export: Type.Optional(
 		Type.Boolean({
 			description:
-				"With who alone: write its transcript to a file and return the path and a reading guide, to hand a long read to a reader subagent.",
+				"With who alone: write its transcript to a file and return the path, to hand a long read to a reader subagent.",
 		}),
 	),
 });

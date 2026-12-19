@@ -1,17 +1,10 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import {
-	DefaultPackageManager,
-	formatSkillsForPrompt,
-	loadSkills,
-	SessionManager,
-	SettingsManager,
-} from "@earendil-works/pi-coding-agent";
-import { fileURLToPath } from "node:url";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { chargeObservationBytes, OBSERVATION_RUN_BYTES } from "../../src/runtime/observation-ledger.ts";
 import { TRANSCRIPT_EXPORTS_MAX_BYTES } from "../../src/runtime/transcript-export-lifetime.ts";
 import { writeChildStateSidecar } from "../../src/session/child-state-sidecar.ts";
 import { registerSubagentStatusTool } from "../../src/tools/subagent-status-tool.ts";
-import { TRANSCRIPT_READING_GUIDE, transcriptView } from "../../src/tools/subagent-transcript-export.ts";
+import { transcriptView } from "../../src/tools/subagent-transcript-export.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createTestDir, describe, it, join } from "../support/index.ts";
 import { extensionContext, toolContext } from "../support/extension-context.ts";
@@ -110,7 +103,7 @@ void describe("subagent_status transcript level", () => {
 		else process.env.PI_SUBAGENT_CACHE_DIR = savedRoot;
 	});
 
-	void it("exports a running child's transcript and returns its path and the reading guide's path", async () => {
+	void it("exports a running child's transcript and returns its path", async () => {
 		const { ctx, exportsDir } = observer();
 		failedChild();
 
@@ -124,7 +117,6 @@ void describe("subagent_status transcript level", () => {
 			text,
 			/^4 records, [\d.]+ KB, JSON lines: .* tool results over 4 KiB keep their head and tail around a marker \(1 cut\)\.$/m,
 		);
-		assert.ok(text.includes(`Reading guide: ${TRANSCRIPT_READING_GUIDE}. `), text);
 		assert.match(text, /give the path and one question to a reader subagent/);
 		assert.match(text, /^The file is removed when this session ends, or after 24 hours\.$/m);
 		const exported = readFileSync(path, "utf8");
@@ -136,37 +128,6 @@ void describe("subagent_status transcript level", () => {
 		);
 		assert.doesNotMatch(exported, /PRIVATE THOUGHT|SYSTEM PROMPT TEXT/);
 		assert.match(exported, /"kind":"tool_result".*"error":true.*"capped":true/);
-	});
-
-	void it("ships the reading guide through the package's skills entry, and Pi keeps it out of system prompts", async () => {
-		const packageRoot = fileURLToPath(new URL("../..", import.meta.url));
-		const agentDir = createTestDir();
-
-		const packages = new DefaultPackageManager({
-			cwd: packageRoot,
-			agentDir,
-			settingsManager: SettingsManager.inMemory(),
-		});
-
-		const resolved = await packages.resolveExtensionSources([packageRoot], { temporary: true });
-
-		assert.deepEqual(
-			resolved.skills.map((skill) => [skill.path, skill.enabled]),
-			[[TRANSCRIPT_READING_GUIDE, true]],
-		);
-
-		const { skills } = loadSkills({
-			cwd: packageRoot,
-			agentDir,
-			skillPaths: [TRANSCRIPT_READING_GUIDE],
-			includeDefaults: false,
-		});
-
-		assert.deepEqual(
-			skills.map((skill) => [skill.name, skill.disableModelInvocation]),
-			[["pi-subagents-transcript-reading", true]],
-		);
-		assert.equal(formatSkillsForPrompt(skills), "", "a manual-only skill is listed in no system prompt");
 	});
 
 	void it("writes a new file on every export", async () => {

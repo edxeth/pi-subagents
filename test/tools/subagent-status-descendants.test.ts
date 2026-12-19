@@ -15,7 +15,6 @@ import {
 } from "../../src/session/tree-directory.ts";
 import { registerParentMessaging } from "../../src/tools/parent-messaging.ts";
 import { registerSubagentStatusTool } from "../../src/tools/subagent-status-tool.ts";
-import { TRANSCRIPT_READING_GUIDE } from "../../src/tools/subagent-transcript-export.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createTestDir, describe, it, join } from "../support/index.ts";
 import { extensionContext, toolContext } from "../support/extension-context.ts";
@@ -279,7 +278,7 @@ void describe("the top-level session observes a grandchild (ADR 0006, Observatio
 		);
 	});
 
-	void it("exports a grandchild's transcript and hands out the reading guide", async () => {
+	void it("exports a grandchild's transcript", async () => {
 		const { root, fixer } = rootLeadFixer();
 		const session = new ObservationSession();
 		session.assistant([textBlock("Done with the schema.")]);
@@ -292,7 +291,6 @@ void describe("the top-level session observes a grandchild (ADR 0006, Observatio
 			text,
 			new RegExp(`^fixer \\[${fixer.id}\\] transcript exported to .+/fixer-${fixer.id}-.+\\.jsonl$`, "m"),
 		);
-		assert.ok(text.includes(`Reading guide: ${TRANSCRIPT_READING_GUIDE}.`));
 	});
 
 	void it("gives a no-session grandchild status only", async (t) => {

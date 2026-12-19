@@ -1,5 +1,4 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { fileURLToPath } from "node:url";
 import { getTranscriptExportsRoot } from "../cache-paths.ts";
 import type { ObservedChild } from "../runtime/child-state-health.ts";
 import {
@@ -10,10 +9,6 @@ import {
 	transcriptExportPath,
 } from "../runtime/transcript-export-lifetime.ts";
 import { readChildStateSidecar } from "../session/child-state-sidecar.ts";
-
-export const TRANSCRIPT_READING_GUIDE = fileURLToPath(
-	new URL("../../skills/pi-subagents-transcript-reading/SKILL.md", import.meta.url),
-);
 
 export interface TranscriptObserver {
 	cwd: string;
@@ -94,7 +89,7 @@ export async function transcriptView(
 		`${label} transcript exported to ${path}`,
 		`${exported.records} records, ${formatSize(exported.bytes)}, JSON lines: a header line, then one record per step along the active branch. ` +
 			`Thinking and system material are left out; tool results over ${TOOL_RESULT_CAP_BYTES / 1024} KiB keep their head and tail around a marker${cut}.`,
-		`Reading guide: ${TRANSCRIPT_READING_GUIDE}. Read it before the export. For a large export, give the path and one question to a reader subagent instead of reading it yourself.`,
+		`For a large export, give the path and one question to a reader subagent instead of reading it yourself.`,
 		`The file is removed when this session ends, or after ${TRANSCRIPT_EXPORT_MAX_AGE_MS / HOUR_MS} hours.`,
 	].join("\n");
 
