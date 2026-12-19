@@ -10,6 +10,7 @@ function createResumeRuntime() {
 
 	const resumeServiceRuntime: ResumeServiceRuntime = {
 		isMuxAvailable: () => true,
+		isHerdrAppSetup: () => true,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: emptyWatch,
 		watchSubagent: emptyWatch,
@@ -123,7 +124,7 @@ void describe("subagent_resume prompt delivery", () => {
 			});
 
 			const running = await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile, task: "resume sentinel check" },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "resume sentinel check" },
 				createResumeRuntime(),
 			);
 
@@ -181,7 +182,7 @@ void describe("subagent_resume prompt delivery", () => {
 		});
 
 		const running = await resumeSubagentSession(
-			{ trustedProjectCwd: null, sessionFile, task: "resume outlive check" },
+			{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "resume outlive check" },
 			createResumeRuntime(),
 		);
 
@@ -232,7 +233,7 @@ void describe("subagent_resume prompt delivery", () => {
 		});
 
 		const running = await resumeSubagentSession(
-			{ trustedProjectCwd: null, sessionFile, task: "resume grouped check" },
+			{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "resume grouped check" },
 			{
 				...createResumeRuntime(),
 				getParentSession: () => ({ sessionId: "resuming-parent", sessionFile: undefined, sessionTitle: "Release" }),
@@ -320,7 +321,7 @@ void describe("subagent_resume prompt delivery", () => {
 		});
 
 		await resumeSubagentSession(
-			{ trustedProjectCwd: null, sessionFile, task: "Follow-up marker: !`printf resume-marker`" },
+			{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "Follow-up marker: !`printf resume-marker`" },
 			createResumeRuntime(),
 		);
 
@@ -379,7 +380,7 @@ cat > '${stdinLog}'
 			});
 
 			await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile, task: "Background marker: !`printf background-marker`" },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "Background marker: !`printf background-marker`" },
 				createResumeRuntime(),
 			);
 
@@ -442,7 +443,7 @@ awk 'BEGIN{for(i=0;i<1000;i++)printf "H"; for(i=0;i<4000;i++)printf "T"}' 1>&2
 			});
 
 			const running = await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile, task: "tail capture check" },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "tail capture check" },
 				createResumeRuntime(),
 			);
 
@@ -515,7 +516,7 @@ cat > '${stdinLog}'
 			});
 
 			const running = await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile, task: "discard check" },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "discard check" },
 				createResumeRuntime(),
 			);
 
@@ -570,7 +571,7 @@ cat > '${stdinLog}'
 			});
 
 			const running = await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile, task: "capsule contract probe" },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "capsule contract probe" },
 				createResumeRuntime(),
 			);
 
@@ -632,7 +633,7 @@ cat > '${stdinLog}'
 		});
 
 		await resumeSubagentSession(
-			{ trustedProjectCwd: null, sessionFile, task: "follow up\nwith newline" },
+			{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "follow up\nwith newline" },
 			createResumeRuntime(),
 		);
 
@@ -694,7 +695,7 @@ cat > '${stdinLog}'
 			});
 
 			const running = await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile, task: "display-name probe" },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "display-name probe" },
 				createResumeRuntime(),
 			);
 
@@ -749,7 +750,7 @@ cat > '${stdinLog}'
 			});
 
 			const running = await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile, task: "resume cwd anchor probe" },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "resume cwd anchor probe" },
 				createResumeRuntime(),
 			);
 

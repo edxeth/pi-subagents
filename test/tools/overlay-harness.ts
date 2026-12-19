@@ -24,6 +24,7 @@ export function overlayRuntime(overrides: OverlayRuntimeOverrides = {}) {
 		pi: recorder.api,
 		getShellReadyDelayMs: () => 800,
 		isMuxAvailable: () => false,
+		isHerdrAppSetup: () => false,
 		watchBackgroundSubagent: async () => emptyResult(),
 		watchSubagent: async () => emptyResult(),
 		getWatcherSignal: (_running, controller) => controller.signal,

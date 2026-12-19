@@ -151,6 +151,7 @@ function worktreeOf(running: RunningSubagent) {
 function resumeRuntime(fixture: Fixture) {
 	const resumeServiceRuntime: ResumeServiceRuntime = {
 		isMuxAvailable: () => true,
+		isHerdrAppSetup: () => true,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent,
 		watchSubagent,
@@ -166,7 +167,7 @@ function resumeRuntime(fixture: Fixture) {
 
 async function resumeToEnd(fixture: Fixture, sessionFile: string) {
 	const running = await resumeSubagentSession(
-		{ trustedProjectCwd: null, sessionFile, task: "Continue." },
+		{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "Continue." },
 		resumeRuntime(fixture),
 	);
 
@@ -205,7 +206,10 @@ async function launchKept(fixture: Fixture, body: string, identity: { pid: numbe
 
 async function assertResumeFails(fixture: Fixture, running: RunningSubagent, pattern: RegExp, named: string) {
 	await assert.rejects(
-		resumeSubagentSession({ trustedProjectCwd: null, sessionFile: running.sessionFile }, resumeRuntime(fixture)),
+		resumeSubagentSession(
+			{ hasUI: false, trustedProjectCwd: null, sessionFile: running.sessionFile },
+			resumeRuntime(fixture),
+		),
 		(error: Error) => {
 			assert.match(error.message, pattern);
 			assert.ok(error.message.includes(running.sessionFile), `the error names the session: ${error.message}`);
@@ -366,7 +370,7 @@ void describe("resuming a worktree child", () => {
 		);
 
 		const resumed = await resumeSubagentSession(
-			{ trustedProjectCwd: null, sessionFile: running.sessionFile, task: "Continue." },
+			{ hasUI: false, trustedProjectCwd: null, sessionFile: running.sessionFile, task: "Continue." },
 			resumeRuntime(fixture),
 		);
 
@@ -528,7 +532,7 @@ void describe("resuming a worktree child", () => {
 
 		await assert.rejects(
 			resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile: first.running.sessionFile },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile: first.running.sessionFile },
 				resumeRuntime(fixture),
 			),
 			(error: Error) =>
@@ -581,7 +585,7 @@ void describe("resuming a worktree child", () => {
 		delete runtime.getParentSession;
 
 		await assert.rejects(
-			resumeSubagentSession({ trustedProjectCwd: null, sessionFile: first.running.sessionFile }, runtime),
+			resumeSubagentSession({ hasUI: false, trustedProjectCwd: null, sessionFile: first.running.sessionFile }, runtime),
 			/parent session's id is not known/,
 		);
 		assert.ok(!existsSync(join(worktreeOf(first.running).recordsFolder, "claim")));
@@ -764,7 +768,7 @@ void describe("resuming a worktree child", () => {
 
 		await assert.rejects(
 			resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile: first.running.sessionFile, task: "Continue." },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile: first.running.sessionFile, task: "Continue." },
 				runtime,
 			),
 			/context window lookup failed/,
@@ -792,7 +796,7 @@ void describe("resuming a worktree child", () => {
 
 		await assert.rejects(
 			resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile: first.running.sessionFile, task: "Continue." },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile: first.running.sessionFile, task: "Continue." },
 				runtime,
 			),
 			(error: Error) => {
@@ -904,7 +908,7 @@ void describe("resuming a worktree child", () => {
 
 		await assert.rejects(
 			resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile: first.running.sessionFile },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile: first.running.sessionFile },
 				resumeRuntime(fixture),
 			),
 			/handed back changes/,

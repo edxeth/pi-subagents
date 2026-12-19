@@ -28,6 +28,7 @@ function resumeToolRuntime() {
 
 	return {
 		isMuxAvailable: () => true,
+		isHerdrAppSetup: () => true,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: emptyWatch,
 		watchSubagent: emptyWatch,

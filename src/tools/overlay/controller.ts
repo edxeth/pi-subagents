@@ -541,6 +541,7 @@ export class SubagentsOverlayController implements Component {
 				{
 					sessionFile,
 					trustedProjectCwd: trustedAgentProjectCwd(this.ctx),
+					hasUI: this.ctx.hasUI,
 					task: message,
 					name: item.name,
 					agent: item.agent,

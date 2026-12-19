@@ -31,8 +31,8 @@ function listEntries(dir: string) {
 	return getAgentListEntries(dir, null, resolveSessionMode, {
 		callerAgent: null,
 		callerSpawnable: true,
-		callerHasUI: true,
-	});
+		callerHasUI: false,
+	}).entries;
 }
 
 void describe("roster limit fields", () => {

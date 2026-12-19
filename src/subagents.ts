@@ -1,7 +1,8 @@
 import { registerOutstandingWorkReporting } from "./runtime/work-reporting.ts";
 import { registerDelegatedCacheWarming } from "./runtime/cache-warming-provider.ts";
 import type { ExtensionAPI, ExtensionContext, MessageEndEvent, ToolCallEvent } from "@earendil-works/pi-coding-agent";
-import type { AgentListEntry } from "./agents/agent-list.ts";
+import type { AgentList } from "./agents/agent-list.ts";
+import { noticeHiddenInteractiveAgents } from "./agents/herdr-app-notice.ts";
 import {
 	getAgentListEntries as getAgentListEntriesFromDefinitions,
 	renderAgentListSection,
@@ -18,6 +19,7 @@ import {
 } from "./agents/definitions.ts";
 import { type ProjectTrustSource, trustedAgentProjectCwd } from "./agents/project-agent-trust.ts";
 import {
+	getHerdrAppLaunchError,
 	getSubagentAgentRequirementError,
 	resolveSubagentBlocking,
 	resolveSubagentNoSession,
@@ -28,7 +30,7 @@ import { getSpawnWidthConfigError, initializeSpawnWidthForSession } from "./runt
 import { publishRunningSubagentCount } from "./runtime/nested-lifecycle.ts";
 import { parseSpawnEnv } from "./spawn/policy.ts";
 
-import { isMuxAvailable, releaseGroupedPlacement } from "./mux.ts";
+import { isHerdrAppSetup, isMuxAvailable, releaseGroupedPlacement } from "./mux.ts";
 import { formatElapsed } from "./runtime/elapsed-format.ts";
 import { parentMessageSink, resumeParentDelivery } from "./runtime/parent-delivery.ts";
 import { durableTurnEnabled, installDurableTurn, wakeDurableTurn } from "./runtime/durable-turn.ts";
@@ -138,7 +140,7 @@ function getAgentListEntries(ctx: ProjectTrustSource & Pick<ExtensionContext, "h
 		callerAgent: callerEnv.callerAgent,
 		callerSpawnable: callerEnv.callerSpawnable,
 		callerHasUI: ctx.hasUI,
-	}) satisfies AgentListEntry[];
+	}) satisfies AgentList;
 }
 
 function resolveEffectiveSessionMode(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null) {
@@ -187,7 +189,13 @@ function showSessionStartNotice(
 	ctx: ExtensionContext,
 	message: string,
 	level: SweepNoticeLevel,
-	source: "worktree-sweep" | "background-job-sweep" | "orphan-sidecar-sweep" | "verified-run" | "spawn-width",
+	source:
+		| "worktree-sweep"
+		| "background-job-sweep"
+		| "orphan-sidecar-sweep"
+		| "verified-run"
+		| "spawn-width"
+		| "herdr-app",
 ) {
 	try {
 		ctx.ui.notify(message, level);
@@ -201,7 +209,11 @@ function showSessionStartNotice(
 }
 
 function renderSessionRoster(pi: ExtensionAPI, ctx: ExtensionContext) {
-	const entries = getAgentListEntries(ctx);
+	const { entries, hiddenInteractive } = getAgentListEntries(ctx);
+
+	noticeHiddenInteractiveAgents(ctx.sessionManager.getSessionId(), hiddenInteractive, (message) =>
+		showSessionStartNotice(ctx, message, "warning", "herdr-app"),
+	);
 
 	if (entries.length === 0) {
 		const hasDescribedAgents = getEffectiveAgentDefinitions(ctx.cwd, {
@@ -227,7 +239,7 @@ function classifyMixedBatchAtMessageEnd(event: MessageEndEvent, ctx: ProjectTrus
 	classifyAssistantMessageForMixedBatch(message, (agent, cwd) => (agent ? loadAgentDefaults(agent, cwd, ctx) : null));
 }
 
-function classifySubagentToolCall(event: ToolCallEvent, ctx: ProjectTrustSource) {
+function classifySubagentToolCall(event: ToolCallEvent, ctx: ProjectTrustSource & Pick<ExtensionContext, "hasUI">) {
 	if (event.toolName !== SUBAGENT_TOOL_NAME) return {} satisfies Record<string, never>;
 
 	if (isBatchCallInput(event.input)) return {} satisfies Record<string, never>;
@@ -236,7 +248,8 @@ function classifySubagentToolCall(event: ToolCallEvent, ctx: ProjectTrustSource)
 	if (!input) return {} satisfies Record<string, never>;
 	const agentDefs = input.agent !== undefined ? loadAgentDefaults(input.agent, input.cwd, ctx) : null;
 
-	const agentError = getSubagentAgentRequirementError(input, agentDefs);
+	const agentError =
+		getSubagentAgentRequirementError(input, agentDefs) ?? getHerdrAppLaunchError(input, agentDefs, ctx.hasUI);
 
 	if (!agentError) {
 		if (resolveSubagentBlocking(input, agentDefs)) {
@@ -476,6 +489,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 	registerSubagentResumeTool(pi, shouldRegister, {
 		getShellReadyDelayMs,
 		isMuxAvailable,
+		isHerdrAppSetup,
 		watchBackgroundSubagent,
 		watchSubagent,
 		getWatcherSignal,
@@ -506,6 +520,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 	registerSubagentsView(pi, {
 		getShellReadyDelayMs,
 		isMuxAvailable,
+		isHerdrAppSetup,
 		watchBackgroundSubagent,
 		watchSubagent,
 		getWatcherSignal,

@@ -25,6 +25,7 @@ function resumeRuntime() {
 
 	const resumeServiceRuntime: ResumeServiceRuntime = {
 		isMuxAvailable: () => true,
+		isHerdrAppSetup: () => true,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: emptyWatch,
 		watchSubagent: emptyWatch,
@@ -80,7 +81,12 @@ void describe("resuming a background child of a herdr-core parent", () => {
 
 		try {
 			const running = await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile: await backgroundSession(dir), task: "Continue with the follow-up." },
+				{
+					hasUI: false,
+					trustedProjectCwd: null,
+					sessionFile: await backgroundSession(dir),
+					task: "Continue with the follow-up.",
+				},
 				resumeRuntime(),
 			);
 
@@ -105,7 +111,7 @@ void describe("resuming a background child of a herdr-core parent", () => {
 
 		try {
 			const running = await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile: await backgroundSession(dir), task: "Continue." },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile: await backgroundSession(dir), task: "Continue." },
 				resumeRuntime(),
 			);
 

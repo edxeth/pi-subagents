@@ -37,6 +37,9 @@ const failFastResumeRuntime: ResumeServiceRuntime = {
 	isMuxAvailable() {
 		throw new Error(RUNTIME_REACHED);
 	},
+	isHerdrAppSetup() {
+		throw new Error(RUNTIME_REACHED);
+	},
 	watchBackgroundSubagent() {
 		return Promise.reject(new Error(RUNTIME_REACHED));
 	},
@@ -191,7 +194,7 @@ void describe("verifier attempt sessions are not resumable", () => {
 		try {
 			await assert.rejects(
 				resumeSubagentSession(
-					{ trustedProjectCwd: null, sessionFile: spec.sessionFile, task: "continue" },
+					{ hasUI: false, trustedProjectCwd: null, sessionFile: spec.sessionFile, task: "continue" },
 					failFastResumeRuntime,
 				),
 				(error: Error) => {
@@ -232,7 +235,7 @@ void describe("verifier attempt sessions are not resumable", () => {
 
 			await assert.rejects(
 				resumeSubagentSession(
-					{ trustedProjectCwd: null, sessionFile: spec.sessionFile, task: "continue" },
+					{ hasUI: false, trustedProjectCwd: null, sessionFile: spec.sessionFile, task: "continue" },
 					failFastResumeRuntime,
 				),
 				(error: Error) => {
@@ -277,7 +280,7 @@ void describe("verifier attempt sessions are not resumable", () => {
 
 		await assert.rejects(
 			resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile: spec.sessionFile, task: "continue" },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile: spec.sessionFile, task: "continue" },
 				failFastResumeRuntime,
 			),
 			(error: Error) => {

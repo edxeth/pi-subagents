@@ -6,7 +6,7 @@ import { getExtensionLaunchArgs, getPersistedPromptLaunchArgs, getPersistedSessi
 import { getResumeCwd, resolveResumeLaunchMetadata, type ResumeLaunchMetadata } from "../launch/resume.ts";
 import { expandSubagentTask } from "../launch/task-expansion.ts";
 import { keepFolderWorktreeForContinuedChild } from "../launch/worktree-launch.ts";
-import { muxSetupHint } from "../mux.ts";
+import { herdrAppRequiredMessage, muxSetupHint } from "../mux.ts";
 import { mergeResumeInvocationMetadata, resolveResumeLaunchMetadataForInvocation } from "./resume-invocation.ts";
 import { clearSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import { assertStoredPolicyValid, readSubagentLaunchMetadataEntries } from "../session/launch-metadata-reader.ts";
@@ -48,6 +48,7 @@ import {
 export interface ResumeServiceRuntime {
 	getShellReadyDelayMs(): number;
 	isMuxAvailable(): boolean;
+	isHerdrAppSetup(): boolean;
 	watchBackgroundSubagent(running: RunningSubagent, signal: AbortSignal): Promise<SubagentResult>;
 	watchSubagent(running: RunningSubagent, signal: AbortSignal): Promise<SubagentResult>;
 	getWatcherSignal(running: RunningSubagent, controller: AbortController): AbortSignal;
@@ -68,6 +69,7 @@ export interface ResumeServiceRuntime {
 export interface ResumeSessionInput {
 	sessionFile: string;
 	trustedProjectCwd: string | null;
+	hasUI: boolean;
 	task?: string;
 	name?: string;
 	agent?: string;
@@ -175,11 +177,21 @@ function resolveResumeNames(
 	return { name, displayName: input.name ?? name };
 }
 
-function assertResumeMuxAvailable(
+function assertResumePaneAvailable(
 	metadata: ResumeLaunchMetadata,
-	runtime: Pick<ResumeServiceRuntime, "isMuxAvailable">,
+	input: Pick<ResumeSessionInput, "hasUI">,
+	agentName: string,
+	runtime: Pick<ResumeServiceRuntime, "isMuxAvailable" | "isHerdrAppSetup">,
 ) {
-	if (metadata.mode === "interactive" && !runtime.isMuxAvailable()) {
+	if (metadata.mode !== "interactive") return;
+
+	if (input.hasUI) {
+		if (!runtime.isHerdrAppSetup()) throw new Error(herdrAppRequiredMessage([agentName]));
+
+		return;
+	}
+
+	if (!runtime.isMuxAvailable()) {
 		throw new Error(`Interactive subagents need a herdr-core terminal. ${muxSetupHint()}`);
 	}
 }
@@ -448,7 +460,7 @@ async function resumeClaimedSession(
 
 	const { name, displayName } = resolveResumeNames(requestedMetadata, records.metadata, input);
 
-	assertResumeMuxAvailable(records.metadata, runtime);
+	assertResumePaneAvailable(records.metadata, input, targetAgent ?? displayName, runtime);
 	assertResumeSessionNotRunning(runtime, requested);
 
 	const { invocationMetadata, resumedInvocationMetadata, worktree } = await prepareResumedWorktree(

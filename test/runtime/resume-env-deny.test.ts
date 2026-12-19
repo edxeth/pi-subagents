@@ -49,6 +49,7 @@ function createResumeRuntime(overrides: Partial<ResumeServiceRuntime> = {}) {
 
 	const resumeServiceRuntime: ResumeServiceRuntime = {
 		isMuxAvailable: () => true,
+		isHerdrAppSetup: () => true,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: emptyWatch,
 		watchSubagent: emptyWatch,
@@ -121,7 +122,13 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 			});
 
 			await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile, task: "Background deny-env probe.", model: "provider/override:high" },
+				{
+					hasUI: false,
+					trustedProjectCwd: null,
+					sessionFile,
+					task: "Background deny-env probe.",
+					model: "provider/override:high",
+				},
 				createResumeRuntime({
 					modelRegistry: {
 						getAvailable: () => [{ provider: "provider", id: "override", thinkingLevelMap: { high: "high" } }],
@@ -196,7 +203,10 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 				boundarySystemPrompt: false,
 			});
 
-			const running = await resumeSubagentSession({ trustedProjectCwd: null, sessionFile }, createResumeRuntime());
+			const running = await resumeSubagentSession(
+				{ hasUI: false, trustedProjectCwd: null, sessionFile },
+				createResumeRuntime(),
+			);
 
 			assert.equal(running.mode, "background");
 			assert.equal(running.async, true);
@@ -255,7 +265,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 			});
 
 			const running = await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile, task: "Interactive deny-env probe." },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "Interactive deny-env probe." },
 				createResumeRuntime(),
 			);
 
@@ -331,7 +341,10 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 			});
 
 			await assert.rejects(
-				resumeSubagentSession({ trustedProjectCwd: null, sessionFile, task: "Failure probe." }, createResumeRuntime()),
+				resumeSubagentSession(
+					{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "Failure probe." },
+					createResumeRuntime(),
+				),
 				/herdr-core send t7 failed/,
 			);
 
@@ -394,7 +407,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 			});
 
 			await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile, task: "Deny re-arm probe." },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "Deny re-arm probe." },
 				createResumeRuntime(),
 			);
 
@@ -487,7 +500,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 			});
 
 			await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile, task: "env restore probe" },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "env restore probe" },
 				createResumeRuntime(),
 			);
 
@@ -579,7 +592,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 			});
 
 			await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile, task: "budget reset probe" },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "budget reset probe" },
 				createResumeRuntime(),
 			);
 
@@ -668,7 +681,7 @@ if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESS
 		try {
 			const granted = await writeSession("granted-single-deny", ["read"]);
 			await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile: granted, task: "granted deny probe" },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile: granted, task: "granted deny probe" },
 				createResumeRuntime(),
 			);
 			const env = await readNonEmptyFileEventually(`${join(dir, "granted-single-deny.jsonl")}.env`);
@@ -678,7 +691,7 @@ if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESS
 
 			const empty = await writeSession("granted-empty-deny", []);
 			await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile: empty, task: "empty deny probe" },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile: empty, task: "empty deny probe" },
 				createResumeRuntime(),
 			);
 			const emptyEnv = await readNonEmptyFileEventually(`${join(dir, "granted-empty-deny.jsonl")}.env`);
@@ -750,7 +763,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 			});
 
 			await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile, task: "sidecar budget probe" },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "sidecar budget probe" },
 				createResumeRuntime(),
 			);
 
@@ -803,7 +816,13 @@ if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESS
 			writeSession(fallbackSession);
 			process.env.PI_DENY_TOOLS = " write , , edit ";
 			await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile: fallbackSession, mode: "background", task: "Fallback deny probe." },
+				{
+					hasUI: false,
+					trustedProjectCwd: null,
+					sessionFile: fallbackSession,
+					mode: "background",
+					task: "Fallback deny probe.",
+				},
 				createResumeRuntime(),
 			);
 

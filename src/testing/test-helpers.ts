@@ -86,13 +86,17 @@ export function getEffectiveAgentDefinitionsForTest(baseCwd = process.cwd(), tru
 	return getEffectiveAgentDefinitions(baseCwd, { trustedProjectCwd });
 }
 
-export function getAgentListEntriesForTest(baseCwd = process.cwd(), trustedProjectCwd: string | null = null) {
+export function getAgentListEntriesForTest(
+	baseCwd = process.cwd(),
+	trustedProjectCwd: string | null = null,
+	callerHasUI = false,
+) {
 	return getAgentListEntries(
 		baseCwd,
 		trustedProjectCwd,
 		(agentDefs) => resolveTaskSessionMode(agentDefs, resolveSubagentNoSession, getNoSessionSeedMode),
-		{ callerAgent: null, callerSpawnable: true, callerHasUI: true },
-	);
+		{ callerAgent: null, callerSpawnable: true, callerHasUI },
+	).entries;
 }
 
 export function renderAgentListSectionForTest(entries: AgentListEntry[], options?: AgentListRenderOptions) {

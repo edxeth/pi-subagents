@@ -506,7 +506,7 @@ void describe("agent definitions and catalog", () => {
 			`---\nname: no-mode\ndescription: Agent with no mode field\n---\n\nBody.`,
 		);
 
-		const reminder = renderAgentListSectionForTest(getAgentListEntriesForTest(dir, dir));
+		const reminder = renderAgentListSectionForTest(getAgentListEntriesForTest(dir, dir, true));
 
 		assert.equal(rosterBehavior(reminder, "pairing", "completion"), "human_or_agent_must_finish");
 		assert.equal(rosterBehavior(reminder, "no-mode", "completion"), "human_or_agent_must_finish");

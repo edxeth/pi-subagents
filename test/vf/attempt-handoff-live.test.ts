@@ -68,6 +68,9 @@ const failFastResumeRuntime: ResumeServiceRuntime = {
 	isMuxAvailable() {
 		throw new Error("resume runtime reached; the verified-run guard must throw first");
 	},
+	isHerdrAppSetup() {
+		throw new Error("resume runtime reached; the verified-run guard must throw first");
+	},
 	watchBackgroundSubagent() {
 		return Promise.reject(new Error("resume runtime reached; the verified-run guard must throw first"));
 	},
@@ -596,7 +599,10 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 
 		try {
 			await assert.rejects(
-				resumeSubagentSession({ trustedProjectCwd: null, sessionFile, task: "continue" }, failFastResumeRuntime),
+				resumeSubagentSession(
+					{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "continue" },
+					failFastResumeRuntime,
+				),
 				(error: Error) => {
 					assert.match(error.message, /cannot be resumed/);
 					assert.match(error.message, /Start a new launch/);

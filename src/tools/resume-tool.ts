@@ -182,6 +182,7 @@ export function registerSubagentResumeTool(
 				{
 					sessionFile,
 					trustedProjectCwd: trustedAgentProjectCwd(ctx),
+					hasUI: ctx.hasUI,
 					task: params.task,
 					name: params.name,
 					agent: params.agent,

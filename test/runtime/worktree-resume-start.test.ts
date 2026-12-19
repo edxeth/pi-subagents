@@ -34,6 +34,7 @@ const RECORD_CHILD_IDENTITY =
 function resumeRuntime(fixture: Fixture) {
 	const resumeServiceRuntime: ResumeServiceRuntime = {
 		isMuxAvailable: () => true,
+		isHerdrAppSetup: () => true,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent,
 		watchSubagent,
@@ -85,7 +86,7 @@ function breakHerdrCore(fixture: Fixture, command: "run" | "send") {
 
 function resume(fixture: Fixture, running: RunningSubagent) {
 	return resumeSubagentSession(
-		{ trustedProjectCwd: null, sessionFile: running.sessionFile, task: "Continue." },
+		{ hasUI: false, trustedProjectCwd: null, sessionFile: running.sessionFile, task: "Continue." },
 		resumeRuntime(fixture),
 	);
 }
@@ -233,7 +234,13 @@ void describe("resuming a worktree child whose start fails", () => {
 		process.env.PI_SUBAGENT_PI_COMMAND = fakePi;
 		await assert.rejects(
 			resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile: running.sessionFile, task: "Continue.", model: "provider/model\u0000" },
+				{
+					hasUI: false,
+					trustedProjectCwd: null,
+					sessionFile: running.sessionFile,
+					task: "Continue.",
+					model: "provider/model\u0000",
+				},
 				resumeRuntime(fixture),
 			),
 			/null bytes/,

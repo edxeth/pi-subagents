@@ -42,8 +42,8 @@ void describe("roster filtering", () => {
 		const root = getAgentListEntries(dir, null, resolveSessionMode, {
 			callerAgent: null,
 			callerSpawnable: true,
-			callerHasUI: true,
-		});
+			callerHasUI: false,
+		}).entries;
 
 		assert.deepEqual(
 			root.map((entry) => entry.name),
@@ -53,8 +53,8 @@ void describe("roster filtering", () => {
 		const child = getAgentListEntries(dir, null, resolveSessionMode, {
 			callerAgent: "caller-agent",
 			callerSpawnable: ["public", "other-only", "root-only"],
-			callerHasUI: true,
-		});
+			callerHasUI: false,
+		}).entries;
 
 		assert.deepEqual(
 			child.map((entry) => entry.name),
@@ -68,8 +68,8 @@ void describe("roster filtering", () => {
 	void it("renders spawning grants and drops an agent from the section once it is no longer visible", () => {
 		const dir = createTestDir();
 		const agentsDir = writeAgents(dir);
-		const options = { callerAgent: "caller-agent", callerSpawnable: true as const, callerHasUI: true };
-		const before = getAgentListEntries(dir, null, resolveSessionMode, options);
+		const options = { callerAgent: "caller-agent", callerSpawnable: true as const, callerHasUI: false };
+		const before = getAgentListEntries(dir, null, resolveSessionMode, options).entries;
 		const reminder = renderAgentListSection(before);
 		assert.match(reminder, /^ {2}can launch: scout, reviewer \(2 levels deep, 3 at a time\)$/m);
 
@@ -78,7 +78,7 @@ void describe("roster filtering", () => {
 			`---\nname: other-only\ndescription: Caller worker\nvisible-to: root\nspawning: scout, reviewer\nspawn-depth: 2\nspawn-width: 3\n---\n\nCaller body.`,
 		);
 		assert.doesNotMatch(
-			renderAgentListSection(getAgentListEntries(dir, null, resolveSessionMode, options)),
+			renderAgentListSection(getAgentListEntries(dir, null, resolveSessionMode, options).entries),
 			/other-only/,
 		);
 	});

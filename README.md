@@ -48,9 +48,27 @@ Async means the parent gets a “started” result and the child answer comes ba
 
 ### Interactive children
 
-Interactive children need a herdr-core terminal. herdr-core is the runtime under the Herdr app and the Herdr phone app. Start `pi` in a Herdr app pane, or with `hc run pi`. Pi uses herdr-core when `HC_TERMINAL_ID` is set and the `herdr-core` binary is on `PATH`. See [herdr-core children](#herdr-core-children).
+Interactive children need the Herdr app setup. Start `pi` in a Herdr app pane. Pi checks three things, when it builds the agent list and when it launches or resumes a child:
 
-Outside a herdr-core terminal, Pi has no place to show a child, so a new interactive launch runs as a background child. A `subagent_resume` of an interactive child fails with this error:
+- Pi runs in a herdr-core terminal: `HC_TERMINAL_ID` is set and the `herdr-core` binary is on `PATH`. herdr-core is the runtime under the Herdr app and the Herdr phone app. See [herdr-core children](#herdr-core-children).
+- The Herdr desktop app is installed on this machine: the folder `$HERDR_APP_HOME` exists (`~/.config/herdr-app` when `HERDR_APP_HOME` is unset), or `herdr-app` is on `PATH`. On macOS the app links `~/.local/bin/herdr-app`, a folder that is often not on `PATH`, so there the app home folder is what Pi finds.
+- Pi does not run in a Herdr TUI pane: such a pane sets `TERM_PROGRAM=herdr` and `HERDR_PANE_ID`. The Herdr TUI is not supported. A Herdr app pane whose herdr-core server was started from a Herdr TUI pane inherits that pane's `HERDR_PANE_ID`, but its `TERM_PROGRAM` names the app's terminal, so it passes.
+
+An interactive agent is an agent without `mode: background`, including an agent with no `mode` line, since `interactive` is the default. `llm-as-a-verifier` agents always run in the background and are never interactive. In a session with a UI that is outside the Herdr app setup:
+
+- The agent list in the system prompt leaves interactive agents out, so the model is never offered them. The `/subagents` view still lists them for you.
+- Once per session, when Pi first builds that list and it left at least one agent out, Pi shows a warning that names those agents. A `/reload` does not show it again:
+
+  ```text
+  Interactive subagents need the Herdr app (herdr-core + herdr-app); the Herdr TUI is not supported. Start Pi in a Herdr app pane to use reviewer, scout. Get Herdr: https://herdr.dev
+  ```
+
+- A `subagent` launch of an interactive agent fails with the same text, naming that agent, and starts nothing. This holds also when the launch asks for `background: true`. Earlier versions ran such a launch as a background child instead.
+- A `subagent_resume` of an interactive child, or a resume from `/subagents`, fails with the same text.
+
+To use an agent outside the Herdr app, give it `mode: background`.
+
+A session without a UI (`pi -p`, `--mode json`, and every background child) is not affected: it lists every agent and launches each one as a background child. Its `subagent_resume` of an interactive child still needs a herdr-core terminal and otherwise fails with this error:
 
 ```text
 Interactive subagents need a herdr-core terminal. Start pi in a herdr-core terminal (a Herdr app pane, or `hc run pi`).
@@ -345,7 +363,7 @@ For a fuller example of the intended style, see the [scout agent gist by edxeth]
 | `message-from` | `parent, children` | Who may send a message to this agent. Same selectors as `message-to`. Example: `message-from: all, -siblings:worker`. A message passes only when the sender's `message-to` and the receiver's `message-from` both allow it. |
 | `visible-to` | `all` | Who may launch this agent: `all` (anyone), `root` (only the top-level session), or a comma-separated list of agent names. |
 | `async` | `true` | `false` makes the launch sync |
-| `mode` | `interactive` | `interactive` pane or `background` process |
+| `mode` | `interactive` | `interactive` pane or `background` process. An agent with no `mode` line is interactive. In a session with a UI, an interactive agent needs the Herdr app setup: outside it, the agent is left out of the model's agent list and its launch fails (see [Interactive children](#interactive-children)). Set `background` to use the agent anywhere. `llm-as-a-verifier` agents always run in the background |
 | `parent-close-policy` | `terminate` | What happens to the child when the parent session exits: `terminate` (kill) or `continue` (leave running) |
 
 Use YAML block syntax for more than one env var:
@@ -720,7 +738,7 @@ The note contains agents with `description` fields and describes each one by how
   limits: timeout 1h, idle-timeout 30m, context-warn 30%, report-context-usage false
 ```
 
-- `behavior` lists labels. `wait_here` or `later_message`: whether the tool call waits for the result. `visible_terminal` or `hidden_process`: whether a terminal opens. `fresh_chat_needs_full_brief` or `copy_of_this_chat`: whether the child starts clean, so the parent must write a self-contained task, or sees the parent transcript. `exits_automatically` or `human_or_agent_must_finish`: whether the child closes itself. These labels describe how this session will launch the agent, not only its `mode` and `auto-exit`: a session without a UI (a `pi -p` run, a background child) or outside a herdr-core terminal launches every agent as a background child, so its note says `hidden_process` and `exits_automatically` for all of them, and a session where every launch waits says `exits_automatically`. `own_worktree`: the child edits its own [child worktree](#child-worktrees), and its changes reach the parent checkout only through the handoff; it appears for agents whose launches try a worktree and for `llm-as-a-verifier` agents, and states the agent's setting, not the folder's state: the launch result says when a launch fell back.
+- `behavior` lists labels. `wait_here` or `later_message`: whether the tool call waits for the result. `visible_terminal` or `hidden_process`: whether a terminal opens. `fresh_chat_needs_full_brief` or `copy_of_this_chat`: whether the child starts clean, so the parent must write a self-contained task, or sees the parent transcript. `exits_automatically` or `human_or_agent_must_finish`: whether the child closes itself. These labels describe how this session will launch the agent, not only its `mode` and `auto-exit`: a session without a UI (a `pi -p` run, a background child) launches every agent as a background child, so its note says `hidden_process` and `exits_automatically` for all of them, and a session where every launch waits says `exits_automatically`. A session with a UI outside the Herdr app setup leaves interactive agents out of the note (see [Interactive children](#interactive-children)), so every agent it lists says `hidden_process`. `own_worktree`: the child edits its own [child worktree](#child-worktrees), and its changes reach the parent checkout only through the handoff; it appears for agents whose launches try a worktree and for `llm-as-a-verifier` agents, and states the agent's setting, not the folder's state: the launch result says when a launch fell back.
 - `models` marks the default model with `(default)` and lists the accepted overrides; `any model ref` accepts any available model. `(default; no overrides)`, or no `models` line, means the agent ignores model and thinking overrides.
 - `can launch` shows `spawning` (`any agent` for `spawning: true`), with `spawn-depth` as levels deep and `spawn-width` as how many at a time.
 - `limits` shows `timeout`, `idle-timeout`, `context-warn` and `report-context-usage: false`.
@@ -2090,7 +2108,7 @@ herdr-core is the runtime under the Herdr app and the Herdr phone app. It keeps 
 
 ### Selection
 
-Pi uses herdr-core when `HC_TERMINAL_ID` is set and the `herdr-core` binary is on `PATH`. No other variable changes this choice. Pi never calls `hc`, a name that some window managers also use. Outside a herdr-core terminal, background children run as plain processes, and interactive children work as [Interactive children](#interactive-children) describes.
+Pi uses herdr-core when `HC_TERMINAL_ID` is set and the `herdr-core` binary is on `PATH`. No other variable changes this choice for background children, which need only herdr-core. Interactive children in a session with a UI also need the Herdr desktop app installed on the same machine and no Herdr TUI, as [Interactive children](#interactive-children) describes. Pi never calls `hc`, a name that some window managers also use. Outside a herdr-core terminal, background children run as plain processes.
 
 ### Child terminals
 
@@ -2100,7 +2118,7 @@ The parent watches a pane child without polling. The child's launcher (`src/laun
 
 ### Placement
 
-The app shows a terminal as a pane when the terminal carries the labels `herdr.space` and `herdr.tab`. Pi places children with these labels only, so a launch never moves your focus, and placement works when only the phone app is open. The app adds a labeled terminal to the outer split of its tab and halves the last pane there; in a tab with one pane, that is a split to the right. A `herdr.tab` id that the app does not know becomes a new tab in the space.
+The app shows a terminal as a pane when the terminal carries the labels `herdr.space` and `herdr.tab`. Pi places children with these labels only, so a launch never moves your focus. The desktop app must be installed on the machine that runs Pi (see [Interactive children](#interactive-children)), but its window need not be open: placement also works while you follow the session from the phone app alone. The app adds a labeled terminal to the outer split of its tab and halves the last pane there; in a tab with one pane, that is a split to the right. A `herdr.tab` id that the app does not know becomes a new tab in the space.
 
 `PI_SUBAGENT_HERDR_PLACEMENT` picks the tab:
 
@@ -2125,7 +2143,7 @@ env: PI_SUBAGENT_HERDR_PLACEMENT=tab
 
 The parent reads this value before it creates the child terminal. The agent value overrides the parent default. `PI_SUBAGENT_HERDR_MIN_COLUMNS` and `PI_SUBAGENT_HERDR_MIN_ROWS` remain parent-wide settings. On resume, a persisted per-agent `env` value wins; without one, the current parent default wins, then the originally persisted policy is the fallback.
 
-A tab of its own, and a shared `grouped` tab while it holds one child, gets the child's session title through `herdr-app` once the app shows the tab; a shared tab with more children gets its parent session's title. Renaming needs the desktop window: from the phone alone, or without `herdr-app`, the tab keeps the app's own name, its number. A child of a terminal that the app does not show, such as a Pi that another agent started with `hc run`, opens where its nearest shown ancestor is. (A background child is a `pi -p` run, so its own children are background children too.) When no ancestor is shown, the child has no pane; open it from the agent list.
+A tab of its own, and a shared `grouped` tab while it holds one child, gets the child's session title through `herdr-app` once the app shows the tab; a shared tab with more children gets its parent session's title. Renaming needs the desktop window and `herdr-app` on `PATH`: from the phone alone, or when `herdr-app` is not on `PATH` (the app home folder alone passes the setup check), the tab keeps the app's own name, its number. A child of a terminal that the app does not show, such as a Pi that another agent started with `hc run`, opens where its nearest shown ancestor is. (A background child is a `pi -p` run, so its own children are background children too.) When no ancestor is shown, the child has no pane; open it from the agent list.
 
 ### Background children
 
@@ -2279,3 +2297,4 @@ Herdr validation record for this release:
 ## License
 
 MIT
+

@@ -37,8 +37,8 @@ function roster(agents: Record<string, string>, messaging = true) {
 	const entries = getAgentListEntries(dir, null, resolveSessionMode, {
 		callerAgent: null,
 		callerSpawnable: true,
-		callerHasUI: true,
-	});
+		callerHasUI: false,
+	}).entries;
 
 	return renderAgentListSection(entries, { messaging });
 }

@@ -239,6 +239,7 @@ function emptyResumeRuntime() {
 
 	const runtime: ResumeServiceRuntime = {
 		isMuxAvailable: () => true,
+		isHerdrAppSetup: () => true,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: emptyWatch,
 		watchSubagent: emptyWatch,
@@ -363,7 +364,7 @@ void describe("operator spawn width ceiling", () => {
 			);
 			// oxlint-disable-next-line no-await-in-loop -- each value is one session configuration, set process-wide in turn.
 			await assert.rejects(
-				resumeSubagentSession({ trustedProjectCwd: null, sessionFile }, emptyResumeRuntime()),
+				resumeSubagentSession({ hasUI: false, trustedProjectCwd: null, sessionFile }, emptyResumeRuntime()),
 				expected,
 				`resume with ${JSON.stringify(bad)}`,
 			);
@@ -441,7 +442,10 @@ void describe("operator spawn width ceiling", () => {
 		assert.equal(tryAcquireSlots(1, getSpawnWidthLimit()), true);
 
 		await assert.rejects(
-			resumeSubagentSession({ trustedProjectCwd: null, sessionFile: headerOnlySession() }, emptyResumeRuntime()),
+			resumeSubagentSession(
+				{ hasUI: false, trustedProjectCwd: null, sessionFile: headerOnlySession() },
+				emptyResumeRuntime(),
+			),
 			{
 				message: `Error: this launch needs 1 subagent slot, but only 0 of 1 are free. Wait for a running subagent to report; ${FULL_TAIL}`,
 			},

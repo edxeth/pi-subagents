@@ -170,12 +170,17 @@ async function withFakeHerdrCore<T>(available: boolean, run: () => Promise<T>) {
 	if (available) writeExecutable(dir, "herdr-core", "#!/bin/sh\nexit 0\n");
 	const savedPath = process.env.PATH;
 	const savedTerminal = process.env.HC_TERMINAL_ID;
+	const savedAppHome = process.env.HERDR_APP_HOME;
 	process.env.PATH = available ? `${dir}:${savedPath ?? ""}` : dir;
 	process.env.HC_TERMINAL_ID = "t1";
+	process.env.HERDR_APP_HOME = dir;
 
 	try {
 		return await run();
 	} finally {
+		if (savedAppHome === undefined) delete process.env.HERDR_APP_HOME;
+		else process.env.HERDR_APP_HOME = savedAppHome;
+
 		if (savedPath === undefined) delete process.env.PATH;
 		else process.env.PATH = savedPath;
 
@@ -197,7 +202,7 @@ function registerCoreTool(runtime: SubagentToolRuntime) {
 void describe("coordinator-turn launch hardening", () => {
 	afterEach(() => resetSubagentStateForTest());
 
-	void it("separates explicit background, verifier, UI, and mux launch causes", async () => {
+	void it("separates explicit background, verifier, and UI launch causes", async () => {
 		await withFakeHerdrCore(true, async () => {
 			assert.equal(shouldUseBackgroundLaunch({ background: false }, { mode: "background" }, true), false);
 			assert.equal(shouldUseBackgroundLaunch({ background: true }, { mode: "interactive" }, true), true);
@@ -207,9 +212,6 @@ void describe("coordinator-turn launch hardening", () => {
 			);
 			assert.equal(shouldUseBackgroundLaunch({}, { mode: "interactive" }, true), false);
 			assert.equal(shouldUseBackgroundLaunch({}, { mode: "interactive" }, false), true);
-		});
-		await withFakeHerdrCore(false, async () => {
-			assert.equal(shouldUseBackgroundLaunch({}, { mode: "interactive" }, true), true);
 		});
 	});
 
@@ -241,7 +243,7 @@ void describe("coordinator-turn launch hardening", () => {
 		assert.deepEqual({ async: params.async, blocking: params.blocking }, { async: false, blocking: true });
 	});
 
-	void it("selects interactive and fallback background launch paths and preserves launch context", async () => {
+	void it("selects the interactive and print-mode launch paths, refuses a pane outside the Herdr app, and preserves launch context", async () => {
 		const defs: AgentDefaults = { spawning: false, mode: "interactive", async: true };
 		const records: LaunchRecord[] = [];
 		const watchKinds: Array<"background" | "interactive"> = [];
@@ -278,19 +280,27 @@ void describe("coordinator-turn launch hardening", () => {
 		const unavailableRecords: LaunchRecord[] = [];
 		const unavailableWatchKinds: Array<"background" | "interactive"> = [];
 		const unavailableTool = registerCoreTool(makeLaunchRuntime(defs, unavailableRecords, unavailableWatchKinds));
-		await withFakeHerdrCore(false, async () => {
-			const result = await unavailableTool.execute(
-				"fallback-call",
-				{ agent: "ui-child", name: "ui-child", title: "Fallback child", task: "Use the background fallback" },
+
+		const refusal = {
+			message:
+				"Interactive subagents need the Herdr app (herdr-core + herdr-app); the Herdr TUI is not supported. Start Pi in a Herdr app pane to use ui-child. Get Herdr: https://herdr.dev",
+		};
+
+		const refusedCall = (background: boolean | undefined) =>
+			unavailableTool.execute(
+				"refused-call",
+				{ agent: "ui-child", name: "ui-child", title: "Refused child", task: "Use a pane", background },
 				undefined,
 				undefined,
 				context,
 			);
 
-			assert.equal(detailsOf(result).status, "started");
+		await withFakeHerdrCore(false, async () => {
+			await assert.rejects(refusedCall(undefined), refusal);
+			await assert.rejects(refusedCall(true), refusal, "background: true does not turn the refusal into a fallback");
 		});
-		assert.equal(unavailableRecords[0]?.kind, "background");
-		assert.deepEqual(unavailableWatchKinds, ["background"], "mux fallback launches must use the background watcher");
+		assert.deepEqual(unavailableRecords, [], "a refused launch starts no child");
+		assert.deepEqual(unavailableWatchKinds, []);
 
 		resetSubagentStateForTest();
 		const headlessRecords: LaunchRecord[] = [];

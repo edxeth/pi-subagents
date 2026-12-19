@@ -31,6 +31,7 @@ function createResumeRuntime() {
 
 	const resumeServiceRuntime: ResumeServiceRuntime = {
 		isMuxAvailable: () => true,
+		isHerdrAppSetup: () => true,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: emptyWatch,
 		watchSubagent: emptyWatch,
@@ -100,7 +101,7 @@ void describe("subagent_resume approval args", () => {
 			);
 
 			const running = await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile, mode: "background" },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile, mode: "background" },
 				createResumeRuntime(),
 			);
 
@@ -154,7 +155,7 @@ void describe("subagent_resume approval args", () => {
 				contextWarnThreshold: "80%",
 			});
 
-			await resumeSubagentSession({ trustedProjectCwd: null, sessionFile }, createResumeRuntime());
+			await resumeSubagentSession({ hasUI: false, trustedProjectCwd: null, sessionFile }, createResumeRuntime());
 
 			assert.equal(await readNonEmptyFileEventually(capturedThreshold), "80%");
 		} finally {
@@ -199,7 +200,10 @@ void describe("subagent_resume approval args", () => {
 				reportContextUsage: false,
 			});
 
-			const running = await resumeSubagentSession({ trustedProjectCwd: null, sessionFile }, createResumeRuntime());
+			const running = await resumeSubagentSession(
+				{ hasUI: false, trustedProjectCwd: null, sessionFile },
+				createResumeRuntime(),
+			);
 
 			assert.equal(running.reportContextUsage, false);
 		} finally {
@@ -244,7 +248,10 @@ void describe("subagent_resume approval args", () => {
 				boundarySystemPrompt: false,
 			});
 
-			const running = await resumeSubagentSession({ trustedProjectCwd: null, sessionFile }, createResumeRuntime());
+			const running = await resumeSubagentSession(
+				{ hasUI: false, trustedProjectCwd: null, sessionFile },
+				createResumeRuntime(),
+			);
 
 			const approvalArgs =
 				running.childProcess?.spawnargs.filter((arg) => arg === "--approve" || arg === "--no-approve") ?? [];
@@ -293,7 +300,7 @@ void describe("subagent_resume approval args", () => {
 			});
 
 			const running = await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile, mode: "interactive" },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile, mode: "interactive" },
 				createResumeRuntime(),
 			);
 
@@ -345,7 +352,10 @@ void describe("subagent_resume extension parity", () => {
 				boundarySystemPrompt: false,
 			});
 
-			const running = await resumeSubagentSession({ trustedProjectCwd: null, sessionFile }, createResumeRuntime());
+			const running = await resumeSubagentSession(
+				{ hasUI: false, trustedProjectCwd: null, sessionFile },
+				createResumeRuntime(),
+			);
 
 			assert.equal(running.childProcess?.spawnargs.includes("--no-extensions"), false);
 		} finally {
@@ -398,7 +408,11 @@ void describe("subagent_resume extension parity", () => {
 				boundarySystemPrompt: false,
 			});
 
-			const running = await resumeSubagentSession({ trustedProjectCwd: null, sessionFile }, createResumeRuntime());
+			const running = await resumeSubagentSession(
+				{ hasUI: false, trustedProjectCwd: null, sessionFile },
+				createResumeRuntime(),
+			);
+
 			const args = running.childProcess?.spawnargs ?? [];
 			const extensionFlag = args.indexOf("--no-extensions");
 
@@ -456,7 +470,11 @@ void describe("subagent_resume extension parity", () => {
 				boundarySystemPrompt: false,
 			});
 
-			const running = await resumeSubagentSession({ trustedProjectCwd: null, sessionFile }, createResumeRuntime());
+			const running = await resumeSubagentSession(
+				{ hasUI: false, trustedProjectCwd: null, sessionFile },
+				createResumeRuntime(),
+			);
+
 			const args = running.childProcess?.spawnargs ?? [];
 
 			assert.ok(args.includes("/ext/x.ts"));
@@ -491,7 +509,7 @@ void describe("subagent_resume extension parity", () => {
 			);
 
 			const running = await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile, mode: "background" },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile, mode: "background" },
 				createResumeRuntime(),
 			);
 
@@ -508,7 +526,12 @@ void describe("subagent_resume launch refusals and watcher wiring", () => {
 		await assert.rejects(
 			() =>
 				resumeSubagentSession(
-					{ trustedProjectCwd: null, sessionFile: "/nonexistent/pi-resume/child.jsonl", mode: "background" },
+					{
+						hasUI: false,
+						trustedProjectCwd: null,
+						sessionFile: "/nonexistent/pi-resume/child.jsonl",
+						mode: "background",
+					},
 					createResumeRuntime(),
 				),
 			/Session file not found/,
@@ -535,7 +558,10 @@ void describe("subagent_resume launch refusals and watcher wiring", () => {
 
 			await assert.rejects(
 				() =>
-					resumeSubagentSession({ trustedProjectCwd: null, sessionFile, mode: "background" }, createResumeRuntime()),
+					resumeSubagentSession(
+						{ hasUI: false, trustedProjectCwd: null, sessionFile, mode: "background" },
+						createResumeRuntime(),
+					),
 				/exhausted/,
 			);
 		} finally {
@@ -544,7 +570,7 @@ void describe("subagent_resume launch refusals and watcher wiring", () => {
 		}
 	});
 
-	void it("refuses interactive resumes without a mux but still launches background ones", async () => {
+	void it("refuses interactive resumes without a mux, or with a UI outside the Herdr app, but still launches background ones", async () => {
 		const dir = createTestDir();
 		const bin = writeExecutable(dir, "capture-pi", `#!/usr/bin/env bash\nexit 0\n`);
 		const originalCommand = process.env.PI_SUBAGENT_PI_COMMAND;
@@ -583,8 +609,21 @@ void describe("subagent_resume launch refusals and watcher wiring", () => {
 			});
 
 			await assert.rejects(
-				() => resumeSubagentSession({ trustedProjectCwd: null, sessionFile }, unmuxed),
+				() => resumeSubagentSession({ hasUI: false, trustedProjectCwd: null, sessionFile }, unmuxed),
 				/Interactive subagents need a herdr-core terminal\. Start pi in a herdr-core terminal/,
+			);
+
+			await assert.rejects(
+				() =>
+					resumeSubagentSession(
+						{ hasUI: true, trustedProjectCwd: null, sessionFile },
+						{ ...createResumeRuntime(), isHerdrAppSetup: () => false },
+					),
+				{
+					message:
+						"Interactive subagents need the Herdr app (herdr-core + herdr-app); the Herdr TUI is not supported. Start Pi in a Herdr app pane to use scout. Get Herdr: https://herdr.dev",
+				},
+				"a UI session resumes an interactive child only in the Herdr app setup, even in a herdr-core terminal",
 			);
 
 			const backgroundFile = join(dir, "background.jsonl");
@@ -600,7 +639,7 @@ void describe("subagent_resume launch refusals and watcher wiring", () => {
 			);
 
 			const running = await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile: backgroundFile, mode: "background" },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile: backgroundFile, mode: "background" },
 				unmuxed,
 			);
 
@@ -620,7 +659,7 @@ void describe("subagent_resume launch refusals and watcher wiring", () => {
 			await assert.rejects(
 				() =>
 					resumeSubagentSession(
-						{ trustedProjectCwd: null, sessionFile: join(dir, "child.jsonl"), mode: "background" },
+						{ hasUI: false, trustedProjectCwd: null, sessionFile: join(dir, "child.jsonl"), mode: "background" },
 						createResumeRuntime(),
 					),
 				/cannot be resumed/,
@@ -667,7 +706,7 @@ void describe("subagent_resume launch refusals and watcher wiring", () => {
 			);
 
 			const running = await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile, mode: "background" },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile, mode: "background" },
 				runtime,
 			);
 
@@ -744,7 +783,7 @@ void describe("subagent_resume same-session guard", () => {
 		await assert.rejects(
 			() =>
 				resumeSubagentSession(
-					{ trustedProjectCwd: null, sessionFile, model: "zai-messages/glm-5-turbo", thinking: "off" },
+					{ hasUI: false, trustedProjectCwd: null, sessionFile, model: "zai-messages/glm-5-turbo", thinking: "off" },
 					runtime,
 				),
 			/already running/,
@@ -783,7 +822,7 @@ void describe("subagent_resume same-session guard", () => {
 			await assert.rejects(
 				() =>
 					resumeSubagentSession(
-						{ trustedProjectCwd: null, sessionFile, mode: "background" },
+						{ hasUI: false, trustedProjectCwd: null, sessionFile, mode: "background" },
 						{ ...createResumeRuntime(), runningSubagents },
 					),
 				/Session "magician" \(magician\) is already running with id existing-001/,
@@ -801,7 +840,7 @@ void describe("subagent_resume same-session guard", () => {
 		await assert.rejects(
 			() =>
 				resumeSubagentSession(
-					{ trustedProjectCwd: null, sessionFile, mode: "background" },
+					{ hasUI: false, trustedProjectCwd: null, sessionFile, mode: "background" },
 					{
 						...createResumeRuntime(),
 						getParentSession: () => ({ sessionId: "s", sessionFile: `${dir}/./child.jsonl` }),
@@ -820,7 +859,7 @@ void describe("subagent_resume same-session guard", () => {
 		await assert.rejects(
 			() =>
 				resumeSubagentSession(
-					{ trustedProjectCwd: null, sessionFile: alias, mode: "background" },
+					{ hasUI: false, trustedProjectCwd: null, sessionFile: alias, mode: "background" },
 					{ ...createResumeRuntime(), getParentSession: () => ({ sessionId: "s", sessionFile }) },
 				),
 			/is this session itself, and its process is still running\./,
@@ -850,7 +889,7 @@ void describe("subagent_resume same-session guard", () => {
 
 		try {
 			const running = await resumeSubagentSession(
-				{ trustedProjectCwd: null, sessionFile, mode: "background" },
+				{ hasUI: false, trustedProjectCwd: null, sessionFile, mode: "background" },
 				{ ...createResumeRuntime(), runningSubagents },
 			);
 

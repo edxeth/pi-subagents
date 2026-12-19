@@ -1,7 +1,8 @@
 import type { ResolvedAgentDefinition } from "./definitions.ts";
 import { getEffectiveAgentDefinitions } from "./definitions.ts";
 import { buildModelRef, type IsKnownModel, parseAllowedModels } from "./model-refs.ts";
-import { resolveSubagentWorktree, shouldUseBackgroundLaunch } from "../launch/policy.ts";
+import { isInteractiveAgent, resolveSubagentWorktree, shouldUseBackgroundLaunch } from "../launch/policy.ts";
+import { isHerdrAppSetup } from "../mux/herdr-app-setup.ts";
 import { describeRosterMessaging, type MessagingParty, rosterReader, type RosterReader } from "./roster-messaging.ts";
 import { canAskParent, DEFAULT_MESSAGE_RULE } from "../runtime/message-rules.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME } from "../tools/tool-names.ts";
@@ -72,10 +73,32 @@ export function getAgentListEntries(
 						: options.callerAgent !== "root" && agent.visibleTo?.includes(options.callerAgent))),
 		);
 
+	const { offered, hiddenInteractive } = withoutPanelessInteractiveAgents(listed, options.callerHasUI);
 	const reader = rosterReader();
-	const peers = listed.map(messagingParty);
+	const peers = offered.map(messagingParty);
 
-	return listed.map((agent) => toAgentListEntry(agent, resolveSessionMode, { reader, peers }, options.callerHasUI));
+	return {
+		entries: offered.map((agent) =>
+			toAgentListEntry(agent, resolveSessionMode, { reader, peers }, options.callerHasUI),
+		),
+		hiddenInteractive,
+	} satisfies AgentList;
+}
+
+export interface AgentList {
+	entries: AgentListEntry[];
+	hiddenInteractive: string[];
+}
+
+function withoutPanelessInteractiveAgents(listed: ResolvedAgentDefinition[], callerHasUI: boolean) {
+	const interactive = callerHasUI ? listed.filter(isInteractiveAgent) : [];
+
+	if (interactive.length === 0 || isHerdrAppSetup()) return { offered: listed, hiddenInteractive: [] };
+
+	return {
+		offered: listed.filter((agent) => !isInteractiveAgent(agent)),
+		hiddenInteractive: interactive.map((agent) => agent.name),
+	};
 }
 
 function messagingParty(agent: ResolvedAgentDefinition) {

@@ -27,6 +27,7 @@ function createResumeRuntime() {
 
 	const resumeServiceRuntime: ResumeServiceRuntime = {
 		isMuxAvailable: () => true,
+		isHerdrAppSetup: () => true,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: emptyWatch,
 		watchSubagent: emptyWatch,
@@ -73,7 +74,10 @@ async function resumeLogged(sessionFile: string, childLog: string) {
 		].join("\n"),
 	);
 
-	await resumeSubagentSession({ trustedProjectCwd: null, sessionFile, task: "Continue." }, createResumeRuntime());
+	await resumeSubagentSession(
+		{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "Continue." },
+		createResumeRuntime(),
+	);
 
 	return readNonEmptyFileEventually(childLog, (text) => hasNonWhitespace(text) && text.includes("ARGV="));
 }

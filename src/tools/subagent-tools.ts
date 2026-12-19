@@ -7,6 +7,7 @@ import {
 	getSubagentAgentRequirementError,
 	resolveSubagentBlocking,
 	resolveSubagentExtensions,
+	getHerdrAppLaunchError,
 	shouldUseBackgroundLaunch,
 } from "../launch/policy.ts";
 import { addImpliedBuiltinExtensions, shouldApplyBuiltinToolPolicy } from "../launch/builtin-extensions.ts";
@@ -346,6 +347,9 @@ export function registerSubagentCoreTools(
 					const error = getLaunchError(child, agentDefs, currentAgent);
 
 					if (error) throw new Error(error);
+					const herdrAppError = getHerdrAppLaunchError(child, agentDefs, ctx.hasUI);
+
+					if (herdrAppError) throw new Error(herdrAppError);
 
 					if (!hasRequiredLaunchFields(child)) {
 						throw new Error(

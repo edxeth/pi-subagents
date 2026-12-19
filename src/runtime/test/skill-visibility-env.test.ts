@@ -39,6 +39,7 @@ function createResumeRuntime() {
 
 	const resumeServiceRuntime: ResumeServiceRuntime = {
 		isMuxAvailable: () => true,
+		isHerdrAppSetup: () => true,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: emptyWatch,
 		watchSubagent: emptyWatch,
@@ -113,7 +114,7 @@ async function resumeAndCapture(dir: string, skills: string | undefined) {
 
 		await writeSubagentLaunchMetadataEntryForTest(sessionFile, metadata);
 		await resumeSubagentSession(
-			{ trustedProjectCwd: null, sessionFile, task: "Visibility env probe." },
+			{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "Visibility env probe." },
 			createResumeRuntime(),
 		);
 

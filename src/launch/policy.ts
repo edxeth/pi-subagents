@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { AgentDefaults } from "../agents/definitions.ts";
 import { getAgentConfigDir } from "../agents/definitions.ts";
-import { isMuxAvailable } from "../mux.ts";
+import { herdrAppRequiredMessage, isHerdrAppSetup } from "../mux.ts";
 import { parseTimeoutWarnThreshold } from "../tools/timeout-reminders.ts";
 import type { ParentClosePolicy, RunningSubagent, SubagentParamsInput, SubagentTimeoutBudget } from "../types.ts";
 
@@ -49,12 +49,21 @@ export function shouldUseBackgroundLaunch(
 	agentDefs: AgentDefaults | null,
 	hasUI: boolean,
 ) {
-	return (
-		agentDefs?.llmAsVerifier === true ||
-		(params.background ?? agentDefs?.mode === "background") ||
-		!hasUI ||
-		!isMuxAvailable()
-	);
+	return agentDefs?.llmAsVerifier === true || (params.background ?? agentDefs?.mode === "background") || !hasUI;
+}
+
+export function isInteractiveAgent(agentDefs: Pick<AgentDefaults, "mode" | "llmAsVerifier"> | null) {
+	return agentDefs?.mode !== "background" && agentDefs?.llmAsVerifier !== true;
+}
+
+export function getHerdrAppLaunchError(
+	params: Partial<Pick<SubagentParamsInput, "agent">>,
+	agentDefs: AgentDefaults | null,
+	hasUI: boolean,
+) {
+	if (!agentDefs || !hasUI || !isInteractiveAgent(agentDefs) || isHerdrAppSetup()) return null;
+
+	return herdrAppRequiredMessage([params.agent ?? "this agent"]);
 }
 
 function resolveSubagentAsync(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null) {

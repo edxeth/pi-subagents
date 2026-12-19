@@ -129,6 +129,7 @@ function createRuntime(overrides: SnapshotOverrides = {}, saveGlobalDefaultError
 		pi: recorder.api,
 		getShellReadyDelayMs: () => 800,
 		isMuxAvailable: () => false,
+		isHerdrAppSetup: () => false,
 		watchBackgroundSubagent: async () => ({ name: "", task: "", summary: "", exitCode: 0, elapsed: 0 }),
 		watchSubagent: async () => ({ name: "", task: "", summary: "", exitCode: 0, elapsed: 0 }),
 		getWatcherSignal: (_running, controller) => controller.signal,

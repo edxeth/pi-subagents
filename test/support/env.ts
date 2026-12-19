@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach } from "node:test";
 import { trackTempRoot } from "./temp-roots.ts";
 
-const INHERITED_ENV_PREFIXES = ["PI_", "HC_"] as const;
+const INHERITED_ENV_PREFIXES = ["PI_", "HC_", "HERDR_"] as const;
 
 for (const key of Object.keys(process.env)) {
 	if (INHERITED_ENV_PREFIXES.some((prefix) => key.startsWith(prefix))) delete process.env[key];
@@ -17,6 +17,9 @@ process.env.PI_SUBAGENT_CACHE_DIR = cacheRoot;
 const jobLogRoot = trackTempRoot(mkdtempSync(join(tmpdir(), "pi-subagents-test-job-logs-")));
 
 process.env.PI_JOB_LOG_TEMP_ROOT = jobLogRoot;
+
+// WARNING: the developer's ~/.config/herdr-app would make the Herdr app setup check pass or fail by machine.
+process.env.HERDR_APP_HOME = join(cacheRoot, "herdr-app-not-installed");
 
 const TRACKED_ENV_KEYS = [
 	"DEEPSEEK_API_KEY",
@@ -37,6 +40,9 @@ const TRACKED_ENV_KEYS = [
 	"FAKE_HC_SCREEN",
 	"FAKE_HC_TERMINALS",
 	"HC_TERMINAL_ID",
+	"HERDR_APP_HOME",
+	"HERDR_ENV",
+	"HERDR_PANE_ID",
 	"PATH",
 	"PI_SUBAGENT_CACHE_DIR",
 	"PI_JOB_LOG_TEMP_ROOT",

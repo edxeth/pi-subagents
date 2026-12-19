@@ -130,6 +130,7 @@ export function useOnlyFakeHerdrCore(dir: string) {
 
 	process.env.PATH = `${dir}:/usr/bin:/bin`;
 	process.env.HC_TERMINAL_ID = "t1";
+	process.env.HERDR_APP_HOME = dir;
 	process.env.FAKE_HC_LOG = logFile;
 	process.env.FAKE_HC_LABELS = '{"where":"t1"}';
 

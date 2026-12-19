@@ -38,6 +38,7 @@ async function resumeWithFakePi(dir: string, input: ResumeSessionInput) {
 
 	const runtime: ResumeServiceRuntime = {
 		isMuxAvailable: () => false,
+		isHerdrAppSetup: () => false,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: emptyWatch,
 		watchSubagent: emptyWatch,
@@ -175,6 +176,7 @@ void describe("subagent_resume name identity", () => {
 		});
 
 		const running = await resumeWithFakePi(dir, {
+			hasUI: false,
 			trustedProjectCwd: null,
 			sessionFile,
 			name: "custom-label",
@@ -188,7 +190,12 @@ void describe("subagent_resume name identity", () => {
 		const dir = createTestDir();
 		const sessionFile = writeChildSession(dir, "empty-child.jsonl");
 
-		const running = await resumeWithFakePi(dir, { trustedProjectCwd: null, sessionFile, mode: "background" });
+		const running = await resumeWithFakePi(dir, {
+			hasUI: false,
+			trustedProjectCwd: null,
+			sessionFile,
+			mode: "background",
+		});
 
 		assert.equal(running.name, "Resume");
 	});

@@ -56,6 +56,7 @@ function createResumeRuntime() {
 
 	const resumeToolRuntime: ResumeToolRuntime = {
 		isMuxAvailable: () => true,
+		isHerdrAppSetup: () => true,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: emptyWatch,
 		watchSubagent: emptyWatch,
@@ -128,7 +129,10 @@ void describe("context-exhausted resume guard", () => {
 			const sessionFile = writeExhaustedSession(dir, "overlay-child.jsonl");
 
 			const running = await withoutAmbientSpawnGrant(() =>
-				resumeSubagentSession({ trustedProjectCwd: null, sessionFile, mode: "background" }, createResumeRuntime()),
+				resumeSubagentSession(
+					{ hasUI: false, trustedProjectCwd: null, sessionFile, mode: "background" },
+					createResumeRuntime(),
+				),
 			);
 
 			assert.equal(running.sessionFile, sessionFile);

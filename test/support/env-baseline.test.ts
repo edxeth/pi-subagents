@@ -11,7 +11,7 @@ import { envWithoutSubagentIdentity } from "./env.ts";
 const ENV_MODULE = new URL("./env.ts", import.meta.url).href;
 
 const PROBE = `await import(${JSON.stringify(ENV_MODULE)});
-console.log("keys=" + Object.keys(process.env).filter((key) => /^(PI|HC)_/.test(key)).sort().join(","));
+console.log("keys=" + Object.keys(process.env).filter((key) => /^(PI|HC|HERDR)_/.test(key)).sort().join(","));
 console.log("root=" + (process.env.PI_SUBAGENT_CACHE_DIR ?? ""));`;
 
 function probeLine(stdout: string, prefix: string) {
@@ -28,6 +28,8 @@ void describe("test environment baseline", () => {
 			env: {
 				...process.env,
 				HC_TERMINAL_ID: "inherited-terminal",
+				HERDR_APP_HOME: "/nonexistent/herdr-app",
+				HERDR_PANE_ID: "inherited-pane",
 				PI_SUBAGENT_CACHE_DIR: "/nonexistent/cache",
 				PI_CODING_AGENT_DIR: "/nonexistent/agent",
 				PI_ORCHESTRATOR_MODE: "1",
@@ -37,7 +39,7 @@ void describe("test environment baseline", () => {
 		});
 
 		assert.equal(result.status, 0, result.stderr);
-		assert.equal(probeLine(result.stdout, "keys="), "PI_JOB_LOG_TEMP_ROOT,PI_SUBAGENT_CACHE_DIR");
+		assert.equal(probeLine(result.stdout, "keys="), "HERDR_APP_HOME,PI_JOB_LOG_TEMP_ROOT,PI_SUBAGENT_CACHE_DIR");
 		const cacheRoot = probeLine(result.stdout, "root=");
 		assert.ok(
 			cacheRoot.startsWith(join(tmpdir(), "pi-subagents-test-cache-")),

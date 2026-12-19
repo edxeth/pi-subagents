@@ -196,6 +196,7 @@ function writeResumableSession(dir: string, metadata: JsonObject) {
 
 const RESUME_RUNTIME = {
 	isMuxAvailable: () => true,
+	isHerdrAppSetup: () => true,
 	getShellReadyDelayMs: () => 0,
 	watchBackgroundSubagent: async () => ({ name: "", task: "", summary: "", exitCode: 0, elapsed: 0 }),
 	watchSubagent: async () => ({ name: "", task: "", summary: "", exitCode: 0, elapsed: 0 }),
@@ -209,7 +210,11 @@ async function resumeWith(metadata: JsonObject) {
 	const dir = createTestDir();
 	const read = captureLaunches(dir);
 	const sessionFile = writeResumableSession(dir, metadata);
-	const running = await resumeSubagentSession({ trustedProjectCwd: null, sessionFile, task: "go" }, RESUME_RUNTIME);
+
+	const running = await resumeSubagentSession(
+		{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "go" },
+		RESUME_RUNTIME,
+	);
 
 	await exited(running.childProcess);
 
