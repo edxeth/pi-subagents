@@ -77,7 +77,7 @@ function isBlockingResume(args: LaunchArguments, refuses: RefusesInteractive) {
 
 	if ((latest?.async ?? stored().async) !== false) return false;
 
-	return !((latest?.mode ?? stored().mode) === "interactive" && refuses());
+	return !(stored().mode === "interactive" && refuses());
 }
 
 export function classifyAssistantMessageForMixedBatch(

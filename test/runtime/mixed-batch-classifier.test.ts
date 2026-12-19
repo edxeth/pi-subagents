@@ -77,17 +77,19 @@ function asyncRunning() {
 	return runningSubagent;
 }
 
-function resumeSession(asyncFlags: boolean[], mode: "background" | "interactive" = "background") {
+type ResumeMode = "background" | "interactive";
+
+function resumeSession(asyncFlags: boolean[], mode: ResumeMode | ResumeMode[] = "background") {
 	const dir = createTestDir();
 	const file = join(dir, "child.jsonl");
 	writeFileSync(
 		file,
 		asyncFlags
-			.map((async) =>
+			.map((async, index) =>
 				JSON.stringify({
 					type: "custom",
 					customType: SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE,
-					data: { version: 1, mode, async },
+					data: { version: 1, mode: Array.isArray(mode) ? mode[index] : mode, async },
 				}),
 			)
 			.join("\n") + "\n",
@@ -357,11 +359,12 @@ void describe("classifyAssistantMessageForMixedBatch", () => {
 		}
 	});
 
-	void it("leaves a sync launch that needs the Herdr app it lacks out of the wait barrier, in a batch or alone", () => {
+	void it("leaves a sync launch that needs the Herdr app it lacks out of the wait barrier, taking a resume's mode from its first launch record as the resume service does", () => {
 		for (const refused of [
 			call("subagent", { agent: "sync-pane" }),
 			call("subagent", { children: [{ agent: "sync-job" }, { agent: "sync-pane" }] }),
 			call("subagent_resume", { sessionFile: resumeSession([false], "interactive") }),
+			call("subagent_resume", { sessionFile: resumeSession([false, false], ["interactive", "background"]) }),
 		]) {
 			resetSubagentBatchStopRequest();
 			classifyAssistantMessageForMixedBatch(
