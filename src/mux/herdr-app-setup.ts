@@ -41,10 +41,9 @@ function isExecutableFile(path: string) {
 
 // WARNING: scan PATH here, never `command -v`: the check runs on every roster build and must start no process.
 function herdrAppOnPath(env: SetupEnv) {
-	return (env.PATH ?? "")
-		.split(delimiter)
-		.filter(Boolean)
-		.some((folder) => isExecutableFile(join(folder, "herdr-app")));
+	if (env.PATH === undefined) return false;
+
+	return env.PATH.split(delimiter).some((folder) => isExecutableFile(join(folder || ".", "herdr-app")));
 }
 
 function herdrAppInstalled(env: SetupEnv) {

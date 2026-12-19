@@ -86,6 +86,32 @@ void describe("notice for interactive agents left out of the roster", () => {
 		assert.deepEqual(next.notices, [{ message: NOTICE, type: "warning" }], "a new session gets its own notice");
 	});
 
+	void it("does not fall back to an earlier roster outside the Herdr app when the agent files fail to load", async () => {
+		const dir = createTestDir();
+		writeAgents(dir);
+		const sessionManager = SessionManager.inMemory(dir);
+		const earlier = await buildRosters(dir, sessionManager, false, 1);
+		assert.match(earlier.sections[0] ?? "", /pane-worker/);
+		sessionManager.appendMessage({
+			role: "system",
+			content: "",
+			sections: { subagents: earlier.sections[0] ?? null },
+			timestamp: 0,
+		});
+		writeFileSync(
+			join(dir, "agent-root", "agents", "pane-worker.md"),
+			`---\nname: pane-worker\ndescription: Pane\ntimeout: broken\n---\n\nBody.`,
+		);
+
+		const { notices, sections } = await buildRosters(dir, sessionManager, true, 1);
+
+		assert.equal(sections[0], undefined);
+		assert.match(
+			notices[0]?.message ?? "",
+			/^Could not build the agent list for the system prompt, so the model gets no agent list: /,
+		);
+	});
+
 	void it("shows no notice and hides nothing in a session without a UI", async () => {
 		const dir = createTestDir();
 		writeAgents(dir);

@@ -23,10 +23,11 @@ export function agentListInTranscript(messages: readonly TranscriptMessage[]) {
 export function agentListFailureReporter(warn: (message: string) => void) {
 	const reported = new Set<string>();
 
-	return (ctx: Pick<ExtensionContext, "hasUI" | "ui">, reason: string) => {
+	return (ctx: Pick<ExtensionContext, "hasUI" | "ui">, reason: string, keepsEarlierList: boolean) => {
 		if (reported.has(reason)) return;
 		reported.add(reason);
-		const message = `Could not build the agent list for the system prompt, so the model keeps its earlier list: ${reason}`;
+		const outcome = keepsEarlierList ? "the model keeps its earlier list" : "the model gets no agent list";
+		const message = `Could not build the agent list for the system prompt, so ${outcome}: ${reason}`;
 
 		if (ctx.hasUI) {
 			try {

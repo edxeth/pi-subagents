@@ -232,11 +232,18 @@ function renderSessionRoster(pi: ExtensionAPI, ctx: ExtensionContext) {
 	});
 }
 
-function classifyMixedBatchAtMessageEnd(event: MessageEndEvent, ctx: ProjectTrustSource) {
+function classifyMixedBatchAtMessageEnd(
+	event: MessageEndEvent,
+	ctx: ProjectTrustSource & Pick<ExtensionContext, "hasUI">,
+) {
 	const message = event?.message;
 
 	if (!message) return;
-	classifyAssistantMessageForMixedBatch(message, (agent, cwd) => (agent ? loadAgentDefaults(agent, cwd, ctx) : null));
+	classifyAssistantMessageForMixedBatch(
+		message,
+		(agent, cwd) => (agent ? loadAgentDefaults(agent, cwd, ctx) : null),
+		() => ctx.hasUI && !isHerdrAppSetup(),
+	);
 }
 
 function classifySubagentToolCall(event: ToolCallEvent, ctx: ProjectTrustSource & Pick<ExtensionContext, "hasUI">) {
@@ -352,8 +359,12 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 		try {
 			roster = shouldRegister(SUBAGENT_TOOL_NAME) ? renderSessionRoster(pi, ctx) : undefined;
 		} catch (error) {
-			reportAgentListFailure(ctx, error instanceof Error ? error.message : String(error));
-			roster = agentListInTranscript(ctx.sessionManager.buildSessionProjection().messages);
+			// WARNING: outside the Herdr app an earlier roster can name interactive agents this session must not offer.
+			const keepsEarlierList = !ctx.hasUI || isHerdrAppSetup();
+			reportAgentListFailure(ctx, error instanceof Error ? error.message : String(error), keepsEarlierList);
+			roster = keepsEarlierList
+				? agentListInTranscript(ctx.sessionManager.buildSessionProjection().messages)
+				: undefined;
 		}
 
 		return applyPromptSections(

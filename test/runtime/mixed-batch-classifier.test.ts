@@ -50,8 +50,14 @@ function loader(agent: string | undefined) {
 
 	if (agent === "default-scout") return {};
 
+	if (agent === "sync-pane") return { mode: "interactive" as const, async: false };
+
+	if (agent === "sync-job") return { mode: "background" as const, async: false };
+
 	return null;
 }
+
+const refusesPanes = () => true;
 
 function asyncRunning() {
 	const runningSubagent: RunningSubagent = {
@@ -71,7 +77,7 @@ function asyncRunning() {
 	return runningSubagent;
 }
 
-function resumeSession(asyncFlags: boolean[]) {
+function resumeSession(asyncFlags: boolean[], mode: "background" | "interactive" = "background") {
 	const dir = createTestDir();
 	const file = join(dir, "child.jsonl");
 	writeFileSync(
@@ -81,7 +87,7 @@ function resumeSession(asyncFlags: boolean[]) {
 				JSON.stringify({
 					type: "custom",
 					customType: SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE,
-					data: { version: 1, mode: "background", async },
+					data: { version: 1, mode, async },
 				}),
 			)
 			.join("\n") + "\n",
@@ -348,6 +354,35 @@ void describe("classifyAssistantMessageForMixedBatch", () => {
 				loader,
 			);
 			assert.equal(isSubagentBatchBlocking(), flags.at(-1) === false);
+		}
+	});
+
+	void it("leaves a sync launch that needs the Herdr app it lacks out of the wait barrier, in a batch or alone", () => {
+		for (const refused of [
+			call("subagent", { agent: "sync-pane" }),
+			call("subagent", { children: [{ agent: "sync-job" }, { agent: "sync-pane" }] }),
+			call("subagent_resume", { sessionFile: resumeSession([false], "interactive") }),
+		]) {
+			resetSubagentBatchStopRequest();
+			classifyAssistantMessageForMixedBatch(
+				message(refused, call("subagent", { agent: "scout" })),
+				loader,
+				refusesPanes,
+			);
+			assert.equal(shouldAwaitSubagentLaunch(asyncRunning()), false);
+		}
+	});
+
+	void it("keeps the barrier for sync launches that need no pane, and for pane launches inside the Herdr app", () => {
+		for (const [sync, refuses] of [
+			[call("subagent", { agent: "sync-job" }), refusesPanes],
+			[call("subagent_resume", { sessionFile: resumeSession([false]) }), refusesPanes],
+			[call("subagent", { agent: "sync-pane" }), () => false],
+			[call("subagent_resume", { sessionFile: resumeSession([false], "interactive") }), () => false],
+		] as const) {
+			resetSubagentBatchStopRequest();
+			classifyAssistantMessageForMixedBatch(message(sync, call("subagent", { agent: "scout" })), loader, refuses);
+			assert.equal(shouldAwaitSubagentLaunch(asyncRunning()), true);
 		}
 	});
 

@@ -2,7 +2,7 @@ import type { SessionMessageEntry } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import type { AgentDefaults } from "../agents/definitions.ts";
-import { resolveSubagentBlocking } from "../launch/policy.ts";
+import { isInteractiveAgent, resolveSubagentBlocking } from "../launch/policy.ts";
 import { resolveResumeLaunchMetadata } from "../launch/resume.ts";
 import { readSubagentLaunchMetadataEntries } from "../session/launch-metadata-reader.ts";
 import { getBatchTopLevelError } from "../tools/subagent-call-input.ts";
@@ -12,6 +12,8 @@ import { markSubagentBatchBlocking, setSubagentBatchContinuation } from "./state
 export type BatchMessage = SessionMessageEntry["message"];
 
 type AgentDefaultsLoader = (agent: string | undefined, cwd: string | undefined) => AgentDefaults | null;
+
+type RefusesInteractive = () => boolean;
 
 const TOOL_CALL_SCHEMA = Type.Object({ type: Type.Literal("toolCall"), name: Type.String() });
 
@@ -50,24 +52,39 @@ function getRequestedSubagentChildren(args: LaunchArguments) {
 	return [args] satisfies LaunchArguments[];
 }
 
-function isBlockingChild(child: LaunchArguments, loadAgentDefaults: AgentDefaultsLoader) {
+function loadChild(child: LaunchArguments, loadAgentDefaults: AgentDefaultsLoader) {
 	const agent = Value.Check(STRING_SCHEMA, child.agent) ? child.agent : undefined;
 	const cwd = Value.Check(STRING_SCHEMA, child.cwd) ? child.cwd : undefined;
-	const defaults = agent ? loadAgentDefaults(agent, cwd) : null;
 
-	return resolveSubagentBlocking({ agent, cwd }, defaults);
+	return { agent, cwd, defaults: agent ? loadAgentDefaults(agent, cwd) : null };
 }
 
-function isBlockingResume(args: LaunchArguments) {
+// WARNING: the tool refuses a whole call when one child needs a pane it cannot get; that call must not hold the barrier.
+function isBlockingLaunch(args: LaunchArguments, loadAgentDefaults: AgentDefaultsLoader, refuses: RefusesInteractive) {
+	const children = getRequestedSubagentChildren(args).map((child) => loadChild(child, loadAgentDefaults));
+
+	if (children.some(({ defaults }) => defaults && isInteractiveAgent(defaults)) && refuses()) return false;
+
+	return children.some(({ agent, cwd, defaults }) => resolveSubagentBlocking({ agent, cwd }, defaults));
+}
+
+function isBlockingResume(args: LaunchArguments, refuses: RefusesInteractive) {
 	if (!Value.Check(STRING_SCHEMA, args.sessionFile)) return false;
 
-	const entries = readSubagentLaunchMetadataEntries(args.sessionFile);
-	const async = entries.at(-1)?.async ?? resolveResumeLaunchMetadata(args.sessionFile).async;
+	const sessionFile = args.sessionFile;
+	const latest = readSubagentLaunchMetadataEntries(sessionFile).at(-1);
+	const stored = () => resolveResumeLaunchMetadata(sessionFile);
 
-	return async === false;
+	if ((latest?.async ?? stored().async) !== false) return false;
+
+	return !((latest?.mode ?? stored().mode) === "interactive" && refuses());
 }
 
-export function classifyAssistantMessageForMixedBatch(message: BatchMessage, loadAgentDefaults: AgentDefaultsLoader) {
+export function classifyAssistantMessageForMixedBatch(
+	message: BatchMessage,
+	loadAgentDefaults: AgentDefaultsLoader,
+	refusesInteractive: RefusesInteractive = () => false,
+) {
 	if (message.role !== "assistant") return;
 	const calls = message.content.filter((part) => Value.Check(TOOL_CALL_SCHEMA, part));
 
@@ -81,8 +98,8 @@ export function classifyAssistantMessageForMixedBatch(message: BatchMessage, loa
 
 		const blocking =
 			call.name === SUBAGENT_TOOL_NAME
-				? getRequestedSubagentChildren(args).some((child) => isBlockingChild(child, loadAgentDefaults))
-				: call.name === SUBAGENT_RESUME_TOOL_NAME && isBlockingResume(args);
+				? isBlockingLaunch(args, loadAgentDefaults, refusesInteractive)
+				: call.name === SUBAGENT_RESUME_TOOL_NAME && isBlockingResume(args, refusesInteractive);
 
 		if (blocking) markSubagentBatchBlocking();
 	}

@@ -9,7 +9,7 @@ function useHerdrAppPane() {
 	writeExecutable(bin, "herdr-core", "#!/bin/sh\nexit 0\n");
 	const appHome = join(createTestDir(), "herdr-app");
 	mkdirSync(appHome);
-	process.env.PATH = `${bin}:/usr/bin:/bin`;
+	process.env.PATH = bin;
 	process.env.HC_TERMINAL_ID = "t1";
 	process.env.HERDR_APP_HOME = appHome;
 	delete process.env.HERDR_ENV;
@@ -37,7 +37,7 @@ void describe("Herdr app setup check", () => {
 		assert.equal(isHerdrAppSetup(), false);
 
 		useHerdrAppPane();
-		process.env.PATH = "/usr/bin:/bin";
+		process.env.PATH = createTestDir();
 		assert.equal(isHerdrAppSetup(), false);
 	});
 
@@ -67,6 +67,23 @@ void describe("Herdr app setup check", () => {
 		writeExecutable(bin, "herdr-app", "#!/bin/sh\nexit 0\n");
 
 		assert.equal(isHerdrAppSetup(), true);
+	});
+
+	void it("reads an empty PATH entry as the current folder, as the shell does", () => {
+		const { appHome } = useHerdrAppPane();
+		const cwd = process.cwd();
+		const here = createTestDir();
+		writeExecutable(here, "herdr-core", "#!/bin/sh\nexit 0\n");
+		writeExecutable(here, "herdr-app", "#!/bin/sh\nexit 0\n");
+		process.env.HERDR_APP_HOME = join(appHome, "missing");
+		process.env.PATH = `:${createTestDir()}`;
+		process.chdir(here);
+
+		try {
+			assert.equal(isHerdrAppSetup(), true);
+		} finally {
+			process.chdir(cwd);
+		}
 	});
 
 	void it("refuses a Herdr TUI pane: TERM_PROGRAM=herdr with HERDR_PANE_ID set", () => {
