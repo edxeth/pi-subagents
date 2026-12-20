@@ -123,13 +123,13 @@ function readTable(lines: readonly string[]) {
 		if (cells.length !== header.length) {
 			return {
 				parsed: false,
-				reason: `a row has ${cells.length} cells, not ${header.length}: ${line.trim()}`,
+				reason: `a row has ${cells.length} cells, not ${header.length}`,
 			} satisfies BoardProgress;
 		}
 
 		const state = rowState(cells[stateColumn] ?? "");
 
-		if (!state) return { parsed: false, reason: `a row has no known state: ${line.trim()}` } satisfies BoardProgress;
+		if (!state) return { parsed: false, reason: "a row has an unknown state" } satisfies BoardProgress;
 		states.push(state);
 	}
 

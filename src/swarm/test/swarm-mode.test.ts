@@ -337,6 +337,35 @@ void describe("the end of a swarm", () => {
 		assert.deepEqual(stateEntries(h).at(-1), { version: 1, active: false });
 	});
 
+	void it("warns once per board problem without disclosing rows and still finishes after repair", async (t) => {
+		const h = await swarmSession(t);
+		await startSwarm(h);
+		const boardFile = boardPathOf(h);
+		const start = h.notices.length;
+
+		const check = async (turn: number, row: string) => {
+			writeFileSync(boardFile, `| Task | State |\n| --- | --- |\n${row}\n`);
+			await h.session.prompt(`Report ${turn}`);
+			await h.settle(turn);
+		};
+
+		await check(2, "| private | done | extra |");
+		await check(3, "| private changed | done | extra |");
+		assert.equal(h.notices.length - start, 1);
+		assert.ok(h.notices[start]?.includes(boardFile));
+		assert.match(h.notices[start] ?? "", /cells/);
+
+		await check(4, "| private | unknown |");
+		await check(5, "| private | done | extra |");
+		assert.equal(h.notices.length - start, 2);
+		assert.match(h.notices[start + 1] ?? "", /state/i);
+		assert.doesNotMatch(h.notices.slice(start).join("\n"), /private/);
+		assert.deepEqual(stateEntries(h).at(-1), onState(h, boardFile));
+
+		await check(6, "| repaired | done |");
+		assert.deepEqual(stateEntries(h).at(-1), { version: 1, active: false });
+	});
+
 	void it("stays on while a row is open, the board has no rows, or the board cannot be parsed", async (t) => {
 		const h = await swarmSession(t);
 		await startSwarm(h);

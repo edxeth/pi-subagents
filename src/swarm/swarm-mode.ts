@@ -86,6 +86,7 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 	let instructionsSent = false;
 	// WARNING: Pi delivers queued context-only messages before queued steers, so a second start or stop in one busy run would reach the lead out of order.
 	let switchQueuedInRun = false;
+	const warnedBoardProblems = new Set<string>();
 	let warnedStalledBoard: string | undefined;
 	let warnedEarlierChildren: number | undefined;
 	let queuedAsk: string | undefined;
@@ -450,7 +451,18 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 		const { boardFile } = active;
 		const progress = readBoardProgress(boardFile);
 
-		if (!progress.parsed) return;
+		if (!progress.parsed) {
+			const key = JSON.stringify([boardFile, progress.reason]);
+
+			if (warnedBoardProblems.has(key)) return;
+			warnedBoardProblems.add(key);
+			ctx.ui.notify(
+				`Cannot read swarm board ${boardFile}: ${progress.reason}. Swarm mode stays on. Fix the board so Pi can check for completion or ask the lead to continue.`,
+				"warning",
+			);
+
+			return;
+		}
 
 		if (!progress.finished) {
 			if (!event.aborted && runCompleted && progress.rows > 0 && getSpawnWidthConfigError() === undefined) {

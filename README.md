@@ -204,7 +204,9 @@ still runs (a verifier run of another session that this session only watches
 does not count). Pi checks that each time the lead's run settles and tells you
 in one notification. After the header, every line with an unescaped `|` is a
 row, with or without a leading pipe; a board it cannot read as that table
-keeps the swarm on.
+keeps the swarm on. Pi warns once per board and reason until you reload or
+restart Pi. Fix the table so Pi can detect completion or ask the lead to
+continue. Escape literal pipes inside cells as `\|`.
 
 The lead's run does not end early while the board has work left. When a run
 of the lead has ended (not stopped with Escape, not ended by an error), the
