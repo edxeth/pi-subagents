@@ -299,7 +299,6 @@ function childResult(entries) {
 	return entries.findLast((entry) => entry.type === "custom_message" && entry.customType === "subagent_result");
 }
 
-// WARNING: a declared limit (bash timeout, codemode timeout_ms) moves the first idle alert to that limit plus 60 s, past these scenarios' quiet calls.
 function checkNoDeclaredLimit(checks, running) {
 	const declared = running.filter((entry) => entry.includes(" top-level ") && !entry.endsWith("declaredLimitMs=none"));
 	const ok = running.length > 0 && declared.length === 0;
@@ -505,7 +504,9 @@ function verifyAlerted(spec, { checks, parent, child, running }) {
 
 	checks.check("the child's quiet call started", span.start !== undefined, JSON.stringify(span));
 
-	if (!spec.parked && !checkNoDeclaredLimit(checks, running)) return;
+	if (spec.declared) proveDeclaredBash({ checks, child, running, stopped });
+	else if (!spec.parked && !checkNoDeclaredLimit(checks, running)) return;
+
 	checkAlertSteps(checks, alerts, span, { interventionAt: firstInterventionAt(steps) });
 	checks.check(
 		"the alert came after the limit and within " + ALERT_LATE_MS / 1000 + " s of it",
@@ -783,7 +784,7 @@ function proveCheckRanLong(minMs) {
 	};
 }
 
-function proveDeclaredBash({ checks, child, running }) {
+function proveDeclaredBash({ checks, child, running, stopped }) {
 	const toolStart = child.events.find((event) => event.event === "tool-start" && event.tool === "bash");
 	const bash = bashSpan(child.entries);
 	const ranMs = bash.end && toolStart ? bash.end - toolStart.at : undefined;
@@ -792,11 +793,13 @@ function proveDeclaredBash({ checks, child, running }) {
 		Number(bash.args?.timeout) > LIMIT_SECONDS,
 		JSON.stringify(bash.args ?? null),
 	);
-	checks.check(
-		"the bash call stayed silent longer than the limit",
-		ranMs !== undefined && ranMs > LIMIT_MS + 10_000,
-		JSON.stringify({ ranMs, output: bash.output }),
-	);
+
+	if (!stopped)
+		checks.check(
+			"the bash call stayed silent longer than the limit",
+			ranMs !== undefined && ranMs > LIMIT_MS + 10_000,
+			JSON.stringify({ ranMs, output: bash.output }),
+		);
 	checks.check(
 		"the child's state file recorded the declared limit",
 		running.includes("bash top-level declaredLimitMs=" + DECLARED_TIMEOUT_SECONDS * 1000),
@@ -1062,9 +1065,12 @@ const SCENARIOS = {
 		agent: "ia-timeout-runner",
 		child: "timeout-runner",
 		run: runHeld,
-		proveLong: proveDeclaredBash,
+		declared: true,
+		span: silentBashSpan,
+		mentions: "sleep " + DECLARED_SLEEP_SECONDS,
+		mustComplete: true,
 		verify(context) {
-			verifyQuiet(this, context);
+			verifyAlerted(this, context);
 		},
 	},
 	"silent-bash": {

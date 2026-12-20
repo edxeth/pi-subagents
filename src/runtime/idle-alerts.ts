@@ -13,10 +13,6 @@ const DEFAULT_IDLE_ALERT_SECONDS = 600;
 // WARNING: a poll adds at most this much silence, so a machine sleep, a clock step or a late poll never fires an alert.
 export const MAX_SILENCE_STEP_MS = 4000;
 
-const DECLARED_LIMIT_GRACE_MS = 60_000;
-
-const DECLARED_LIMIT_CAP_MS = 60 * 60_000;
-
 const IDLE_ALERT_BACKOFF = 3;
 
 export const IDLE_ALERTS_PER_CALL = 3;
@@ -112,23 +108,12 @@ export function progressMark(state: ChildStateSnapshot) {
 	return `${state.generation}|${state.lastActivityAt}|${outputs}`;
 }
 
-function declaredLimitThresholdMs(limitMs: number, declaredLimitMs: number) {
-	return Math.max(limitMs, Math.min(declaredLimitMs + DECLARED_LIMIT_GRACE_MS, DECLARED_LIMIT_CAP_MS));
-}
-
-function alertThresholdMs(call: ChildRunningTool, limitMs: number) {
-	if (call.declaredLimitMs === undefined) return limitMs;
-
-	return declaredLimitThresholdMs(limitMs, call.declaredLimitMs);
-}
-
 export function dueIdleCalls(state: ChildStateSnapshot, clock: SilenceClock | undefined, limitMs: number) {
-	if (!clock || clock.progress !== progressMark(state)) return [];
+	if (!clock || clock.silenceMs < limitMs || clock.progress !== progressMark(state)) return [];
 
 	return watchedCalls(state)
-		.map((call) => ({ call, thresholdMs: alertThresholdMs(call, limitMs) }))
-		.filter((due) => clock.silenceMs >= due.thresholdMs)
-		.toSorted((a, b) => a.call.startedAt - b.call.startedAt);
+		.toSorted((a, b) => a.startedAt - b.startedAt)
+		.map((call) => ({ call, thresholdMs: limitMs }));
 }
 
 function stepThresholdMs(firstThresholdMs: number, step: number) {

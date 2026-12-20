@@ -179,7 +179,7 @@ void describe("idle alerts: a child silent in a foreground call wakes its parent
 		assert.match(textOf(taken[2]), /This is the last idle alert for this call\./);
 	});
 
-	void it("waits 3 times longer for each follow-up, from whatever limit the first alert used", () => {
+	void it("uses the configured silence limit and its multiples even for timed calls", () => {
 		assert.deepEqual(
 			[
 				alertTimes(runningChild({ idleAlertSeconds: 60 }), bashCall()),
@@ -190,7 +190,7 @@ void describe("idle alerts: a child silent in a foreground call wakes its parent
 			[
 				[MINUTE, 3 * MINUTE, 9 * MINUTE],
 				[2 * MINUTE, 6 * MINUTE, 18 * MINUTE],
-				[21 * MINUTE, 63 * MINUTE, 189 * MINUTE],
+				[2 * MINUTE, 6 * MINUTE, 18 * MINUTE],
 				[],
 			],
 		);
@@ -378,12 +378,12 @@ void describe("idle alerts: a child silent in a foreground call wakes its parent
 		assert.equal(idleOnly(pollsFrom(Date.now(), Date.now() + 20 * MINUTE)).length, 0);
 	});
 
-	void it("waits for a declared limit plus 60 s, and at most an hour for a unit mistake", () => {
+	void it("alerts after ten minutes of silence regardless of bash or codemode timeout", () => {
 		startObservationTask(undefined);
-		const honest = runningChild();
-		writeState(honest, { runningTools: [bashCall({ declaredLimitMs: 20 * MINUTE })] });
-		const mistaken = runningChild();
-		writeState(mistaken, { runningTools: [bashCall({ declaredLimitMs: 120_000 * SECOND })] });
+		const timedBash = runningChild();
+		writeState(timedBash, { runningTools: [bashCall({ declaredLimitMs: 180 * MINUTE })] });
+		const timedScript = runningChild();
+		writeState(timedScript, { runningTools: [bashCall({ name: "codemode", declaredLimitMs: 120_000 * SECOND })] });
 		const short = runningChild();
 		writeState(short, { runningTools: [bashCall({ declaredLimitMs: MINUTE })] });
 
@@ -395,8 +395,8 @@ void describe("idle alerts: a child silent in a foreground call wakes its parent
 		}
 
 		assert.deepEqual(
-			[honest, mistaken, short].map((child) => firstAlert.get(child.id)),
-			[21 * MINUTE, 60 * MINUTE, 10 * MINUTE],
+			[timedBash, timedScript, short].map((child) => firstAlert.get(child.id)),
+			[10 * MINUTE, 10 * MINUTE, 10 * MINUTE],
 		);
 	});
 
@@ -684,7 +684,7 @@ void describe("idle alerts: text and delivery", () => {
 		writeState(child, { runningTools: [bashCall({ declaredLimitMs: 15 * MINUTE })] });
 		const taken = pollsFrom(T0, T0 + 17 * MINUTE);
 
-		assert.match(textOf(taken[0]), /no activity for 16m \(the alert limit is 16m; the call set its own limit of 15m\)/);
+		assert.match(textOf(taken[0]), /no activity for 10m \(the alert limit is 10m; the call set its own limit of 15m\)/);
 		const details = detailsOf(taken[0]);
 		assert.equal(details.reason === "idle" ? details.declaredLimitMs : undefined, 15 * MINUTE);
 	});
