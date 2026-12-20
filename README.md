@@ -158,8 +158,9 @@ runs as a separate Pi process with its own agent definition and prompt chain.
 ### Swarm mode
 
 Swarm mode asks the top-level session to lead one task as a swarm: it looks
-first, splits the work into pieces that each own their files and a quick
-check, keeps a board on disk, and runs many subagents in parallel. Working
+first, gives each task one owner and a focused check, and keeps a board on
+disk. It runs independent tasks together unless they compete for a shared
+resource. The slot limit is a ceiling, not a target. Working
 alone stays the default, and nothing is added to the system prompt: the
 instructions arrive once, as a hidden message in front of your task.
 
@@ -179,9 +180,9 @@ is gone turns off with a notification the next time the session starts, the
 lead's run settles, or you run `/swarm`. Outside the repository, a [worktree child](#the-worktree-note) can read the
 board and write its result. The lead alone edits the board, one row per task
 with its files, what it waits for, agent, child, state (`todo`, `running`,
-`done`, `failed`, `dropped`) and result. Work a child's report reveals and
-more work you ask for, even as another swarm, go on the same board: the
-instructions tell the lead never to start another board. The instructions name the session's
+`done`, `failed`, `dropped`) and result. The lead adds newly discovered work only when your goal requires it,
+keeps related fixes with the original owner when practical, and reports
+optional follow-ups separately. Further requests go on the same board. The instructions name the session's
 spawn width limit: 16 unless `PI_SUBAGENT_MAX_SPAWN_WIDTH` raises it or
 `PI_SUBAGENT_SPAWN_WIDTH` lowers it.
 
