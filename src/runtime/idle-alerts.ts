@@ -112,7 +112,7 @@ export function progressMark(state: ChildStateSnapshot) {
 	return `${state.generation}|${state.lastActivityAt}|${outputs}`;
 }
 
-export function declaredLimitThresholdMs(limitMs: number, declaredLimitMs: number) {
+function declaredLimitThresholdMs(limitMs: number, declaredLimitMs: number) {
 	return Math.max(limitMs, Math.min(declaredLimitMs + DECLARED_LIMIT_GRACE_MS, DECLARED_LIMIT_CAP_MS));
 }
 

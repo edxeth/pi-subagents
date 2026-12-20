@@ -185,30 +185,29 @@ void describe("own-job alerts: a root session parked on its own background jobs 
 		assert.match(root.alerts()[2].text, /This is the last alert about your parked jobs\./);
 	});
 
-	void it("recalculates the first deadline for a new prompt even with the same running job", (t) => {
-		ownJob({ timeLimitMs: 30 * SECOND });
+	void it("restarts the alert schedule for a new prompt even with the same running job", (t) => {
+		ownJob({ timeLimitMs: 30 * MINUTE });
 		const root = rootSession(t);
 		root.elapse(100 * SECOND);
 		root.recorder.emit({ type: "input", text: "new task", source: "interactive" }, root.ctx);
 		root.elapse(2 * MINUTE);
-		assert.deepEqual(root.alertedAt, [90 * SECOND, 100 * SECOND + MINUTE + POLL_MS]);
+		assert.deepEqual(root.alertedAt, [MINUTE + POLL_MS, 100 * SECOND + MINUTE + POLL_MS]);
 	});
 
 	void it("keeps escalation across overlapping jobs but resets between batches even within one poll", (t) => {
-		const first = ownJob({ timeLimitMs: 30 * SECOND });
+		const first = ownJob({ timeLimitMs: 30 * MINUTE });
 		const root = rootSession(t);
 		root.elapse(100 * SECOND);
 		const second = ownJob();
 		first.state = "exited";
 		notify();
 		root.elapse(200 * SECOND);
-		const pinned = 90 * SECOND - POLL_MS;
-		assert.deepEqual(root.alertedAt, [90 * SECOND, 3 * pinned + POLL_MS]);
+		assert.deepEqual(root.alertedAt, [MINUTE + POLL_MS, 3 * MINUTE + POLL_MS]);
 		second.state = "exited";
 		notify();
 		ownJob();
 		root.elapse(2 * MINUTE);
-		assert.deepEqual(root.alertedAt, [90 * SECOND, 3 * pinned + POLL_MS, 6 * MINUTE + POLL_MS]);
+		assert.deepEqual(root.alertedAt, [MINUTE + POLL_MS, 3 * MINUTE + POLL_MS, 6 * MINUTE + POLL_MS]);
 		assert.equal(root.alerts()[2].details.alert, 3);
 	});
 
@@ -253,18 +252,13 @@ void describe("own-job alerts: a root session parked on its own background jobs 
 		assert.equal(child.alerts().length, 0);
 	});
 
-	void it("waits for the earliest job deadline plus 60 s from the count's start, and keeps that limit for the follow-ups", (t) => {
-		ownJob({ timeLimitMs: 5 * MINUTE });
-		const root = rootSession(t);
-		root.elapse(7 * MINUTE);
-		root.recorder.emit({ type: "input", text: "hm", source: "extension" }, root.ctx);
-		root.elapse(20 * MINUTE);
-
-		// WARNING: the count starts at the first poll that sees the session parked, 2 s in, not at its last activity.
-		assert.deepEqual(root.alertedAt, [6 * MINUTE, 7 * MINUTE + 3 * (6 * MINUTE - POLL_MS) + POLL_MS]);
-		assert.match(
-			root.alerts()[0].text,
-			/the alert limit is 5m 58s; every job has its own time limit, the earliest ends 4m 58s after this parked count started\)/,
+	void it("alerts after 10, 30 and 90 minutes even with a three-hour timeout", (t) => {
+		ownJob({ timeLimitMs: 180 * MINUTE });
+		const root = rootSession(t, "600");
+		root.elapse(91 * MINUTE);
+		assert.deepEqual(
+			root.alertedAt,
+			[10, 30, 90].map((minutes) => minutes * MINUTE + POLL_MS),
 		);
 	});
 
@@ -368,20 +362,19 @@ void describe("own-job alerts: a root session parked on its own background jobs 
 		assert.deepEqual(root.alertedAt, [100 * SECOND + MINUTE + POLL_MS]);
 	});
 
-	void it("measures a job deadline from the start of the current parked count, also after a compaction", (t) => {
+	void it("restarts the idle count after compaction even with a job timeout", (t) => {
 		let compacting = false;
 		ownJob({ timeLimitMs: 30 * MINUTE });
 		const root = rootSession(t, "60", "tui", { isIdle: () => !compacting });
-		root.elapse(10 * MINUTE);
+		root.elapse(30 * SECOND);
 		compacting = true;
 		root.elapse(10 * MINUTE);
 		compacting = false;
-		root.elapse(15 * MINUTE);
-
-		assert.deepEqual(root.alertedAt, [20 * MINUTE + 11 * MINUTE]);
+		root.elapse(2 * MINUTE);
+		assert.deepEqual(root.alertedAt, [30 * SECOND + 11 * MINUTE + POLL_MS]);
 		assert.match(
 			root.alerts()[0].text,
-			/the alert limit is 10m 58s; every job has its own time limit, the earliest ends 9m 58s after this parked count started\)/,
+			/the alert limit is 1m; every job has its own time limit, the earliest ends 19m 28s after this parked count started/,
 		);
 	});
 

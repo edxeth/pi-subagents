@@ -2,7 +2,7 @@ import { agentTag } from "../agents/agent-tag.ts";
 import type { ChildStateSnapshot } from "../session/child-state-sidecar.ts";
 import type { RunningSubagent } from "../types.ts";
 import { formatAlertSilence, formatLimit, type IdleAlertNext } from "./idle-alerts.ts";
-import { earliestJobDeadline, parkedJobsThresholdMs, parkedJobText } from "./parked-job-facts.ts";
+import { earliestJobDeadline, parkedJobText } from "./parked-job-facts.ts";
 
 // WARNING: a pane child without auto-exit waits for a person anyway; only a child whose end waits for its jobs is parked on them.
 function waitsForItsJobs(child: Pick<RunningSubagent, "mode" | "autoExit">) {
@@ -23,10 +23,6 @@ export function parkedMark(child: Pick<RunningSubagent, "mode" | "autoExit">, st
 // WARNING: the parked count restarts on any activity (parkedMark), also one that leaves the state idle: measure from there, not from since.
 function countStart(state: ChildStateSnapshot) {
 	return Math.max(state.since, state.lastActivityAt);
-}
-
-export function parkedThresholdMs(state: ChildStateSnapshot, limitMs: number) {
-	return parkedJobsThresholdMs(runningJobsOf(state), countStart(state), limitMs);
 }
 
 export interface ParkedAlertDetails {

@@ -40,7 +40,7 @@ import {
 	remainingIdleAlerts,
 } from "./observation-ledger.ts";
 import { directChildren } from "./observable-children.ts";
-import { type ParkedAlertDetails, parkedAlertParts, parkedMark, parkedThresholdMs } from "./parked-child-alerts.ts";
+import { type ParkedAlertDetails, parkedAlertParts, parkedMark } from "./parked-child-alerts.ts";
 import { onRosterChange } from "./roster-change.ts";
 import { type ParentMessageSink, parentMessageSink } from "./parent-delivery.ts";
 import { settledByInterrupt } from "./run-interrupt.ts";
@@ -205,7 +205,7 @@ function parkedAlert(child: RunningSubagent, state: ChildStateSnapshot, options:
 
 	if (limitMs === undefined || !clock || mark === undefined || clock.progress !== mark) return undefined;
 	const key = [child.sessionFile, state.generation, "parked"].join("\n");
-	const thresholdMs = slot.parkedFirstThresholds.get(key) ?? parkedThresholdMs(state, limitMs);
+	const thresholdMs = slot.parkedFirstThresholds.get(key) ?? limitMs;
 
 	const step = idleAlertStepToSend(
 		clock.silenceMs,

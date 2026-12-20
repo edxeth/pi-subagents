@@ -10,7 +10,7 @@ import {
 	type SilenceClock,
 } from "./idle-alerts.ts";
 import { chargeIdleAlert, IDLE_ALERTS_PER_TASK, remainingIdleAlerts } from "./observation-ledger.ts";
-import { earliestJobDeadline, type ParkedJob, parkedJobsThresholdMs, parkedJobText } from "./parked-job-facts.ts";
+import { earliestJobDeadline, type ParkedJob, parkedJobText } from "./parked-job-facts.ts";
 
 const OUTPUT_TAIL_BYTES = 2048;
 
@@ -209,7 +209,7 @@ export function takeOwnJobsAlert(
 		return undefined;
 
 	if (clock.progress !== ownMark(chain)) return undefined;
-	const thresholdMs = chain.firstThresholdMs ?? parkedJobsThresholdMs(running, chain.clockStartAt, limitMs);
+	const thresholdMs = chain.firstThresholdMs ?? limitMs;
 	const step = idleAlertStepToSend(clock.silenceMs, thresholdMs, chain.sent, remainingIdleAlerts());
 
 	if (step === undefined) return undefined;

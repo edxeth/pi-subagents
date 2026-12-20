@@ -1,6 +1,6 @@
 import type { ChildJob } from "../session/child-state-sidecar.ts";
 import { formatElapsedSince } from "./elapsed-format.ts";
-import { declaredLimitThresholdMs, oneLine } from "./idle-alerts.ts";
+import { oneLine } from "./idle-alerts.ts";
 
 const COMMAND_LINES = 3;
 
@@ -20,19 +20,6 @@ export function earliestJobDeadline(jobs: readonly Pick<ParkedJob, "startedAt" |
 	}
 
 	return Number.isFinite(earliest) ? earliest : undefined;
-}
-
-// WARNING: when every running job has a time limit, the earliest job end wakes the session anyway: wait for it, as for a call's declared limit, counted from the parked count's own start.
-export function parkedJobsThresholdMs(
-	jobs: readonly Pick<ParkedJob, "startedAt" | "timeLimitMs">[],
-	countStartMs: number,
-	limitMs: number,
-) {
-	const deadline = earliestJobDeadline(jobs);
-
-	if (deadline === undefined) return limitMs;
-
-	return declaredLimitThresholdMs(limitMs, Math.max(0, deadline - countStartMs));
 }
 
 // WARNING: absent output fields prove nothing: a job can print and lose its log before anything records it.

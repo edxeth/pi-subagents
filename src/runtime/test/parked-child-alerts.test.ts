@@ -1,3 +1,4 @@
+import * as fc from "fast-check";
 import { ATTENTION_ALERT_MESSAGE_TYPE, installAttentionAlerts } from "../attention-alerts.ts";
 import { startObservationTask } from "../observation-ledger.ts";
 import type { ChildJob, ChildStateSnapshot } from "../../session/child-state-sidecar.ts";
@@ -164,7 +165,7 @@ void describe("idle alerts: a child parked on its background jobs alerts its par
 		assert.doesNotMatch(textOf(alerted[1][1]), /visible terminal/);
 	});
 
-	void it("waits for the earliest job deadline plus 60 s when every running job has a time limit, at most an hour", () => {
+	void it("uses the default ten minutes for timed and mixed jobs", () => {
 		assert.deepEqual(
 			[
 				firstAlertMinute([sleepJob({ startedAt: T0, timeLimitMs: 20 * MINUTE })]),
@@ -176,53 +177,74 @@ void describe("idle alerts: a child parked on its background jobs alerts its par
 					sleepJob({ id: "j-2", startedAt: T0, timeLimitMs: 40 * MINUTE }),
 				]),
 			],
-			[21, 10, 10, 60, 26],
+			[10, 10, 10, 10, 10],
 		);
 	});
 
-	void it("counts the time to a job's deadline from the count's own start: activity while parked does not delay an overdue job's alert (review F1)", () => {
+	void it("uses the configured idle limit regardless of background job timeouts", () => {
+		fc.assert(
+			fc.property(
+				fc.integer({ min: 1, max: 15 }),
+				fc.array(fc.integer({ min: 60000, max: 14400000 }), { minLength: 1, maxLength: 5 }),
+				(ticks, limits) => {
+					resetSubagentStateForTest();
+					startObservationTask(undefined);
+					const child = runningChild({ idleAlertSeconds: (ticks * POLL_MS) / SECOND });
+					writeParked(child, {
+						jobs: limits.map((timeLimitMs, i) => sleepJob({ id: "j-" + i, startedAt: T0, timeLimitMs })),
+					});
+					const alerted = alertMinutes(T0, T0 + ticks * POLL_MS);
+					assert.deepEqual(
+						alerted.map(([minute]) => minute),
+						[(ticks * POLL_MS) / MINUTE],
+					);
+				},
+			),
+		);
+	});
+
+	void it("restarts the idle count on activity before the first alert", () => {
 		startObservationTask(undefined);
 		const child = runningChild();
 		const job = sleepJob({ startedAt: T0, timeLimitMs: 50 * MINUTE });
 		writeParked(child, { jobs: [job] });
-		assert.equal(alertMinutes(T0, T0 + 20 * MINUTE - POLL_MS).length, 0);
+		assert.equal(alertMinutes(T0, T0 + 5 * MINUTE - POLL_MS).length, 0);
 
-		writeParked(child, { lastActivityAt: T0 + 20 * MINUTE, jobs: [job] });
-		const alerted = alertMinutes(T0 + 20 * MINUTE, T0 + 80 * MINUTE);
+		writeParked(child, { lastActivityAt: T0 + 5 * MINUTE, jobs: [job] });
+		const alerted = alertMinutes(T0 + 5 * MINUTE, T0 + 16 * MINUTE);
 
 		assert.deepEqual(
 			alerted.map(([minute]) => minute),
-			[51],
-			"30 minutes to the deadline from the count's restart, plus 60 s",
+			[15],
 		);
 		assert.match(
 			textOf(alerted[0][1]),
-			/the alert limit is 31m; every job has its own time limit, the earliest ends 30m after/,
+			/the alert limit is 10m; every job has its own time limit, the earliest ends 45m after/,
 		);
 	});
 
 	void it("keeps the first alert's limit for the follow-ups it announced: activity after an alert does not shorten the backoff (review F3)", () => {
 		startObservationTask(undefined);
 		const child = runningChild();
-		const job = sleepJob({ startedAt: T0, timeLimitMs: 20 * MINUTE });
+		const job = sleepJob({ startedAt: T0, timeLimitMs: 180 * MINUTE });
 		writeParked(child, { jobs: [job] });
 		const first = alertMinutes(T0, T0 + 22 * MINUTE - POLL_MS);
 
 		assert.deepEqual(
 			first.map(([minute]) => minute),
-			[21],
+			[10],
 		);
-		assert.match(textOf(first[0][1]), /the next alert about it comes after 63m parked/);
+		assert.match(textOf(first[0][1]), /the next alert about it comes after 30m parked/);
 
 		writeParked(child, { lastActivityAt: T0 + 22 * MINUTE, jobs: [job] });
 		const followUps = alertMinutes(T0 + 22 * MINUTE, T0 + 100 * MINUTE);
 
 		assert.deepEqual(
 			followUps.map(([minute]) => minute),
-			[85],
-			"the announced 63 minutes, counted from the restart at minute 22",
+			[52],
+			"the announced 30 minutes, counted from the restart at minute 22",
 		);
-		assert.match(textOf(followUps[0][1]), /parked for 63m \(the alert limit is 21m;/);
+		assert.match(textOf(followUps[0][1]), /parked for 30m \(the alert limit is 10m;/);
 	});
 
 	void it("shows a job's output and its age as separate facts, and never claims a job printed nothing (review F2)", () => {

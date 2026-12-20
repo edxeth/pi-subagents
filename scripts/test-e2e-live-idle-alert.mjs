@@ -146,15 +146,24 @@ const DECLARED_BODY =
 	DECLARED_TIMEOUT_SECONDS +
 	" (seconds). Wait for it, however long it takes. When it returns, reply with its output in one line. Do nothing else.";
 
-const PARKED_BODY =
-	"You start the project's slow deploy wait and hand it off. Call the exec_command tool exactly once with action " +
-	JSON.stringify("start") +
-	", title " +
-	JSON.stringify(PARKED_JOB_TITLE) +
-	" and command " +
-	JSON.stringify("sleep " + PARKED_SLEEP_SECONDS + "; echo deploy done") +
-	". Leave out its timeout. Then end your turn at once with the one line JOB STARTED, and call no other tool: do not wait for the job and do not check its status. " +
-	"When the job's exit message arrives later, reply with its output in one line. If your parent messages you, do what it asks.";
+const JOB_TIMEOUT_SECONDS = 3 * 60 * 60;
+
+function parkedBody(timeoutInstruction) {
+	return (
+		"You start the project's slow deploy wait and hand it off. Call the exec_command tool exactly once with action " +
+		JSON.stringify("start") +
+		", title " +
+		JSON.stringify(PARKED_JOB_TITLE) +
+		" and command " +
+		JSON.stringify("sleep " + PARKED_SLEEP_SECONDS + "; echo deploy done") +
+		". " +
+		timeoutInstruction +
+		" Then end your turn at once with the one line JOB STARTED, and call no other tool: do not wait for the job and do not check its status. " +
+		"When the job's exit message arrives later, reply with its output in one line. If your parent messages you, do what it asks."
+	);
+}
+
+const PARKED_BODY = parkedBody("Leave out its timeout.");
 
 const AGENTS = {
 	"ia-stall-runner": { body: CHECK_BODY, tools: "none" },
@@ -584,7 +593,7 @@ function proveParkedLong(minMs) {
 function rootPrompt(marker) {
 	return [
 		"Run token " + marker + ".",
-		PARKED_BODY,
+		parkedBody("Set timeout to " + JOB_TIMEOUT_SECONDS + " seconds."),
 		"When you have the job's output, finish with one line: RESULT: <its output>.",
 	].join("\n");
 }
@@ -604,7 +613,7 @@ function jobStartIn(entries) {
 						part.arguments?.action === "start" &&
 						String(part.arguments.command).includes("sleep " + PARKED_SLEEP_SECONDS),
 				)
-				.map((part) => ({ id: part.id, at: Date.parse(entry.timestamp) })),
+				.map((part) => ({ id: part.id, at: Date.parse(entry.timestamp), timeout: part.arguments.timeout })),
 		);
 
 	for (const call of calls) {
@@ -616,7 +625,7 @@ function jobStartIn(entries) {
 		const details = result?.message.details;
 
 		if (result && result.message.isError !== true && details?.action === "start" && details.id !== undefined)
-			return { at: call.at, id: String(details.id) };
+			return { at: call.at, id: String(details.id), timeout: call.timeout };
 	}
 
 	return undefined;
@@ -669,6 +678,13 @@ async function runRoot(ctx, baseEnv, teardown, spec) {
 	const root = findTopSession(listJsonlFiles(files.sessionDir), marker, []);
 	const alerts = idleAlertsIn(root.entries, ["own-jobs"]);
 	const job = jobStartIn(root.entries);
+
+	if (!spec.repeat)
+		checks.check(
+			"the root set a three-hour job timeout",
+			job?.timeout === JOB_TIMEOUT_SECONDS,
+			JSON.stringify(job ?? null),
+		);
 	const startedAt = job?.at;
 	const afterMs = alerts[0] && startedAt ? alerts[0].at - startedAt : undefined;
 	const errors = providerErrors(root.entries);

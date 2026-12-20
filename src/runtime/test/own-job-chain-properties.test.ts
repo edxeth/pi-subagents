@@ -7,13 +7,7 @@ import { assert, describe, it } from "../../../test/support/index.ts";
 
 const SECOND = 1000;
 
-const MINUTE = 60 * SECOND;
-
 const LIMIT_MS = 10 * SECOND;
-
-const DEADLINE_GRACE_MS = 60 * SECOND;
-
-const DEADLINE_CAP_MS = 60 * MINUTE;
 
 const STEPS_PER_CHAIN = 3;
 
@@ -54,7 +48,6 @@ const op: fc.Arbitrary<Op> = fc.oneof(
 
 interface ModelChain {
 	sent: number;
-	pinnedMs?: number;
 	activity: number;
 }
 
@@ -90,13 +83,6 @@ function admit(startedAt: number, timeLimitMs: number | undefined) {
 	return job;
 }
 
-function firstThresholdMs(jobs: readonly BackgroundJob[], countStart: number) {
-	if (jobs.some((job) => job.timeLimitMs === undefined)) return LIMIT_MS;
-	const deadline = Math.min(...jobs.map((job) => job.startedAt + (job.timeLimitMs ?? 0)));
-
-	return Math.max(LIMIT_MS, Math.min(Math.max(0, deadline - countStart) + DEADLINE_GRACE_MS, DEADLINE_CAP_MS));
-}
-
 function latestStepReached(silenceMs: number, firstMs: number, sent: number) {
 	let due: number | undefined;
 
@@ -106,8 +92,8 @@ function latestStepReached(silenceMs: number, firstMs: number, sent: number) {
 }
 
 void describe("own-job alert chain of a root session (issue 02)", () => {
-	void it("alerts exactly when a parked count reaches its chain's next step, keeps steps and the pinned threshold per session across reloads and switches, measures a deadline from the count's start, and shares the task budget", () => {
-		const seen = { alerts: 0, followUps: 0, deadlineThresholds: 0, afterSwitch: 0 };
+	void it("alerts exactly when a parked count reaches its chain's next step, keeps steps per session across reloads and switches, ignores job timeouts, and shares the task budget", () => {
+		const seen = { alerts: 0, followUps: 0, timedJobAlerts: 0, afterSwitch: 0 };
 
 		fc.assert(
 			fc.property(
@@ -196,7 +182,7 @@ void describe("own-job alert chain of a root session (issue 02)", () => {
 
 							const remaining = IDLE_ALERTS_PER_TASK - used;
 							const budgetAllows = remaining > 0 && (chain.sent === 0 || remaining > 1);
-							const firstMs = chain.pinnedMs ?? firstThresholdMs(running, countStart);
+							const firstMs = LIMIT_MS;
 							const silenceMs = now - countStart;
 
 							const due =
@@ -213,11 +199,10 @@ void describe("own-job alert chain of a root session (issue 02)", () => {
 
 							if (chain.sent > 0) seen.followUps += 1;
 
-							if (firstMs !== LIMIT_MS) seen.deadlineThresholds += 1;
+							if (running.every((job) => job.timeLimitMs !== undefined)) seen.timedJobAlerts += 1;
 
 							if (switched) seen.afterSwitch += 1;
 							chain.sent = due + 1;
-							chain.pinnedMs = firstMs;
 							assert.deepEqual(
 								[
 									taken.details.sessionId,
@@ -239,7 +224,7 @@ void describe("own-job alert chain of a root session (issue 02)", () => {
 		);
 
 		assert.ok(
-			seen.alerts > 0 && seen.followUps > 0 && seen.deadlineThresholds > 0 && seen.afterSwitch > 0,
+			seen.alerts > 0 && seen.followUps > 0 && seen.timedJobAlerts > 0 && seen.afterSwitch > 0,
 			`the generated runs reach every kind of alert: ${JSON.stringify(seen)}`,
 		);
 	});
