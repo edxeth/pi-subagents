@@ -1,5 +1,5 @@
 import { readLogEnd } from "./background-job-log.ts";
-import { type BackgroundJob, runningJobsNotEnding } from "./background-jobs.ts";
+import { type BackgroundJob, runningJobsNotEnding, subscribeJobs } from "./background-jobs.ts";
 import {
 	advanceSilence,
 	formatAlertSilence,
@@ -14,7 +14,7 @@ import { earliestJobDeadline, type ParkedJob, parkedJobsThresholdMs, parkedJobTe
 
 const OUTPUT_TAIL_BYTES = 2048;
 
-// WARNING: one chain per session: activity restarts the clock, not the step; the first threshold is pinned once its first alert goes out.
+// WARNING: within a task and continuous batch of jobs, activity restarts the clock, not the step; the first threshold is pinned once its first alert goes out.
 interface OwnJobsChain {
 	activityAt: number;
 	clock?: SilenceClock;
@@ -59,13 +59,34 @@ export function startOwnJobsChain(session: string, now: number, reload: boolean)
 	if (reload && known) return;
 
 	if (!known) {
-		slot.chains.set(session, { activityAt: now, clockStartAt: now, sent: 0 });
+		resetOwnJobsChain(now);
 
 		return;
 	}
 
 	known.activityAt = now;
 	known.clock = undefined;
+}
+
+export function resetOwnJobsChain(now: number) {
+	if (slot.session !== undefined) slot.chains.set(slot.session, { activityAt: now, clockStartAt: now, sent: 0 });
+}
+
+export function watchJobBatches(watchOwn: boolean, onChange: () => void) {
+	if (!watchOwn) return subscribeJobs(onChange);
+
+	let previous = new Set(runningJobsNotEnding());
+
+	if (previous.size === 0) resetOwnJobsChain(Date.now());
+
+	// WARNING: A shell can exit before its cleanup reports the exit. Check overlap at admission too.
+	return subscribeJobs(() => {
+		const running = runningJobsNotEnding();
+
+		if (!running.some((job) => previous.has(job))) resetOwnJobsChain(Date.now());
+		previous = new Set(running);
+		onChange();
+	});
 }
 
 export function noteOwnActivity(now: number) {

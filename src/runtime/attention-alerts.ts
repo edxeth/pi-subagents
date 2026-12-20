@@ -45,15 +45,16 @@ import { onRosterChange } from "./roster-change.ts";
 import { type ParentMessageSink, parentMessageSink } from "./parent-delivery.ts";
 import { settledByInterrupt } from "./run-interrupt.ts";
 import { type StreakAlertDetails, streakAlertText } from "./repeated-call-alert-text.ts";
-import { subscribeJobs } from "./background-jobs.ts";
 import { isSubagentChildEnvironment } from "./child-environment.ts";
 import {
 	noteOwnActivity,
 	ownJobsClockRunning,
 	type OwnJobsAlertDetails,
+	resetOwnJobsChain,
 	startOwnJobsChain,
 	takeOwnJobsAlert,
 	tickOwnJobsClock,
+	watchJobBatches,
 } from "./own-job-alerts.ts";
 import { trackOperatorActivity } from "./operator-activity.ts";
 import { trackUnsettledRun, type UnsettledRunSlot } from "./unsettled-run.ts";
@@ -537,14 +538,17 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 		stopRosterWatch = onRosterChange(passSoon);
 		// WARNING: a pass during a run holds a due alert back for the settle; a parent that parks in the durable hold must get it then.
 		stopHoldWatch = onDurableHoldStart(passSoon);
-		stopJobWatch = subscribeJobs(passSoon);
+		stopJobWatch = watchJobBatches(ownJobsWatched, passSoon);
 		operator.start(startCtx, ownJobsWatched);
 		passSoon();
 	});
 
 	pi.on("agent_end", noteActivity);
 	pi.on("message_end", noteActivity);
-	pi.on("input", noteActivity);
+	pi.on("input", (event) => {
+		if (event.source === "extension") noteActivity();
+		else resetOwnJobsChain(Date.now());
+	});
 	pi.on("session_shutdown", () => {
 		stop();
 		operator.stop();

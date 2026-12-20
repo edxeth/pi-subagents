@@ -652,7 +652,19 @@ async function runRoot(ctx, baseEnv, teardown, spec) {
 	const checks = createChecks(spec.name);
 	const files = scenarioFiles(ctx, spec.name);
 	const marker = token();
-	const run = startParent(ctx, baseEnv, files, rootPrompt(marker), teardown, spec.idleAlert);
+
+	const prompt = spec.repeat
+		? [
+				"Run token " + marker + ".",
+				"Run two sequential background jobs. For each, use exec_command start with title " +
+					JSON.stringify(PARKED_JOB_TITLE) +
+					" and command " +
+					JSON.stringify(PARKED_COMMAND) +
+					" without timeout. End your turn immediately after each start. On any idle alert just reply WAITING, no tools. Only after the first exit message start the second job. After the second exit reply DONE. Do not poll.",
+			].join("\n")
+		: rootPrompt(marker);
+
+	const run = startParent(ctx, baseEnv, files, prompt, teardown, spec.idleAlert);
 	const exit = await waitForExit(run, LIVE_PI_RUN_TIMEOUT_MS);
 	const root = findTopSession(listJsonlFiles(files.sessionDir), marker, []);
 	const alerts = idleAlertsIn(root.entries, ["own-jobs"]);
@@ -694,6 +706,36 @@ async function runRoot(ctx, baseEnv, teardown, spec) {
 			JSON.stringify(span ?? null),
 		);
 		checks.check("the root got no own-job alert", alerts.length === 0, "");
+	} else if (spec.repeat) {
+		const firstExit = root.entries.findIndex(
+			(entry) => entry.customType === "background_command_exit" && entry.details?.id === job?.id,
+		);
+
+		const second = firstExit < 0 ? undefined : jobStartIn(root.entries.slice(firstExit + 1));
+		checks.check(
+			"two distinct sequential jobs each got a first-step alert in one task",
+			alerts.every((alert, index) => alert.details.alert === index + 1) &&
+				job &&
+				second &&
+				second.id !== job.id &&
+				[job, second].every((started) => {
+					const alert = alerts.find((candidate) => candidate.details.jobIds.includes(started.id));
+
+					if (!alert) return false;
+
+					const elapsed = alert.at - started.at;
+
+					return (
+						(started === job ? alert.index < firstExit : alert.index > firstExit) &&
+						alert.details.silenceMs >= LIMIT_MS &&
+						alert.details.silenceMs < LIMIT_MS * 3 &&
+						(alert.details.alert >= 3 || alert.details.nextThresholdMs === LIMIT_MS * 3) &&
+						elapsed >= LIMIT_MS - 2000 &&
+						elapsed <= LIMIT_MS + ALERT_LATE_MS
+					);
+				}),
+			JSON.stringify({ job, second, alerts: alerts.map((alert) => alert.details) }),
+		);
 	} else {
 		checks.check(
 			"one own-job alert, after the limit and within " + ALERT_LATE_MS / 1000 + " s of it",
@@ -1043,6 +1085,7 @@ const SCENARIOS = {
 		},
 	},
 	"root-parked": { run: runRoot },
+	"root-repeat": { run: runRoot, repeat: true },
 	"root-parked-off": { run: runRoot, idleAlert: "off" },
 	off: {
 		agent: "ia-off-runner",

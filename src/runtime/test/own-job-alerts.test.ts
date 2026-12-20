@@ -8,7 +8,7 @@ import {
 import { installAttentionAlerts } from "../attention-alerts.ts";
 import type { OwnJobsAlertDetails } from "../own-job-alerts.ts";
 import { loadProcessTools } from "../background-job-group.ts";
-import { admitJob, type BackgroundJob, noteJobOutput, stopAllJobs } from "../background-jobs.ts";
+import { admitJob, type BackgroundJob, noteJobOutput, notify, stopAllJobs } from "../background-jobs.ts";
 import { installDurableTurn } from "../durable-turn.ts";
 import { startObservationTask } from "../observation-ledger.ts";
 import { afterEach, assert, createTestDir, describe, it, join } from "../../../test/support/index.ts";
@@ -185,11 +185,49 @@ void describe("own-job alerts: a root session parked on its own background jobs 
 		assert.match(root.alerts()[2].text, /This is the last alert about your parked jobs\./);
 	});
 
-	void it("restarts the count, not the step, on the session's own activity", (t) => {
+	void it("recalculates the first deadline for a new prompt even with the same running job", (t) => {
+		ownJob({ timeLimitMs: 30 * SECOND });
+		const root = rootSession(t);
+		root.elapse(100 * SECOND);
+		root.recorder.emit({ type: "input", text: "new task", source: "interactive" }, root.ctx);
+		root.elapse(2 * MINUTE);
+		assert.deepEqual(root.alertedAt, [90 * SECOND, 100 * SECOND + MINUTE + POLL_MS]);
+	});
+
+	void it("keeps escalation across overlapping jobs but resets between batches even within one poll", (t) => {
+		const first = ownJob({ timeLimitMs: 30 * SECOND });
+		const root = rootSession(t);
+		root.elapse(100 * SECOND);
+		const second = ownJob();
+		first.state = "exited";
+		notify();
+		root.elapse(200 * SECOND);
+		const pinned = 90 * SECOND - POLL_MS;
+		assert.deepEqual(root.alertedAt, [90 * SECOND, 3 * pinned + POLL_MS]);
+		second.state = "exited";
+		notify();
+		ownJob();
+		root.elapse(2 * MINUTE);
+		assert.deepEqual(root.alertedAt, [90 * SECOND, 3 * pinned + POLL_MS, 6 * MINUTE + POLL_MS]);
+		assert.equal(root.alerts()[2].details.alert, 3);
+	});
+
+	void it("resets when the next start arrives before the previous exit notification", (t) => {
+		const first = ownJob();
+		const root = rootSession(t);
+		root.elapse(100 * SECOND);
+		first.state = "exited";
+		ownJob();
+		notify();
+		root.elapse(2 * MINUTE);
+		assert.deepEqual(root.alertedAt, [MINUTE + POLL_MS, 100 * SECOND + MINUTE + POLL_MS]);
+	});
+
+	void it("restarts the count, not the step, on extension activity", (t) => {
 		ownJob();
 		const root = rootSession(t);
 		root.elapse(100 * SECOND);
-		root.recorder.emit({ type: "input", text: "still there?", source: "interactive" }, root.ctx);
+		root.recorder.emit({ type: "input", text: "still there?", source: "extension" }, root.ctx);
 		root.elapse(5 * MINUTE);
 
 		assert.deepEqual(root.alertedAt, [MINUTE + POLL_MS, 100 * SECOND + 3 * MINUTE + POLL_MS]);
@@ -219,7 +257,7 @@ void describe("own-job alerts: a root session parked on its own background jobs 
 		ownJob({ timeLimitMs: 5 * MINUTE });
 		const root = rootSession(t);
 		root.elapse(7 * MINUTE);
-		root.recorder.emit({ type: "input", text: "hm", source: "interactive" }, root.ctx);
+		root.recorder.emit({ type: "input", text: "hm", source: "extension" }, root.ctx);
 		root.elapse(20 * MINUTE);
 
 		// WARNING: the count starts at the first poll that sees the session parked, 2 s in, not at its last activity.
@@ -347,7 +385,7 @@ void describe("own-job alerts: a root session parked on its own background jobs 
 		);
 	});
 
-	void it("continues a session's steps and pinned threshold after /resume, starts a new session at 1x, and keeps the chain over /reload", (t) => {
+	void it("starts a fresh batch after /resume, starts a new session at 1x, and keeps the chain over /reload", (t) => {
 		const first = ownJob();
 		const sessionA = SessionManager.inMemory();
 		const root = rootSession(t, "60", "tui", { sessionManager: sessionA });
@@ -383,13 +421,14 @@ void describe("own-job alerts: a root session parked on its own background jobs 
 			[
 				["A", MINUTE, "1x"],
 				["B", MINUTE, "1x"],
+				["A", MINUTE, "1x"],
 				["A", MINUTE, "3x+"],
 				["A", MINUTE, "3x+"],
 			],
 		);
 		assert.deepEqual(
 			root.alertedAt,
-			[MINUTE, 3 * MINUTE, 7 * MINUTE, 13 * MINUTE].map((ms) => ms + POLL_MS),
+			[MINUTE, 3 * MINUTE, 5 * MINUTE, 7 * MINUTE, 13 * MINUTE].map((ms) => ms + POLL_MS),
 		);
 	});
 
