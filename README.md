@@ -166,9 +166,19 @@ instructions arrive once, as a hidden message in front of your task.
 
 | Command | What it does |
 | --- | --- |
-| `/swarm <task>` | With no swarm active: turns swarm mode on, creates a new board, and sends the swarm instructions followed by your task. The task goes in as if you typed it: a `/skill:` command or prompt template at its start expands. With a swarm active: sends only the task, with one line in front that says to add it to the swarm and names the board; the instructions are not sent again. |
+| `/swarm <task>` | Starts a swarm with a new board and sends the instructions followed by your task. If a swarm is active, adds your task to the same board without repeating the instructions. In both cases Pi handles the task as typed, so a leading `/skill:` command or prompt template expands. |
 | `/swarm stop` | Turns swarm mode off and tells the lead to start no new tasks for the swarm. Subagents that still run keep running. With no swarm active it only says so. |
 | `/swarm` | Shows whether a swarm is active, its board, and the usage. Changes nothing. |
+
+After agreeing on a plan, type `/swarm go`. The word `go` is ordinary input,
+not a special command. The lead uses the conversation to understand the task
+and asks before starting work if the goal is unclear. If you invoke a skill or
+workflow, its steps, constraints and completion criteria take precedence over
+the swarm's coordination rules.
+
+The board records the initial request only if it fits on one line of at most
+100 characters without a pipe (`|`). The lead records references and decisions
+needed to resume rather than rewriting the request.
 
 The board and the children's result files are working files outside the
 repository, in the session's folder of the

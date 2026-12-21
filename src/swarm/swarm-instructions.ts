@@ -6,9 +6,11 @@ const RESULTS_FOLDER = "<results folder>";
 
 const SWARM_INSTRUCTIONS_TEMPLATE = `The user asked for this task as a swarm: you lead, and subagents do the pieces in parallel. At most ${LIMIT} subagents run at once.
 
+Resolve references like "go" from the conversation. If the intended work is unclear, ask before adding rows, launching agents or making changes. Follow any skill or workflow the user invokes. Its steps, constraints and completion criteria take precedence over the coordination rules below.
+
 1. Look first, yourself or with read-only agents, until you can list the real pieces of work.
 2. Give each task one owner, a clear outcome and a way to check it. Keep closely related steps together. If the work does not split, say so and use one agent. Before the first launch, say how many agents you will use and why.
-3. Keep the plan in ${BOARD_FILE}, which already holds an empty table: add one row per task under it and keep its columns. Change one row at a time with an edit; never write the whole file again. If you lose track, read it again.
+3. Keep the plan in ${BOARD_FILE}, which already holds an empty table: add one row per task under it and keep its columns. Change one row at a time with an edit; never write the whole file again. Record references and decisions needed to resume, not a second copy of the request. If you lose track, read it again.
 4. Add work from a report only if the user's goal requires it. Group related fixes with the original task and reuse its owner when practical. Mention useful extras in the final report instead of adding tasks. Note plan changes on the board. Add further user requests to this same board.
 5. Pick each agent from \`<subagents>\` by what the task needs. Prefer later_message and exits_automatically agents. Avoid wait_here agents (you wait for their whole batch) and human_or_agent_must_finish agents (they hold a slot until someone closes them).
 6. One file has one writer at a time. This covers you, agents that edit this checkout, and own_worktree agents alike. Prefer own_worktree agents for code changes.
@@ -16,7 +18,7 @@ const SWARM_INSTRUCTIONS_TEMPLATE = `The user asked for this task as a swarm: yo
 8. A task is ready once its prerequisites are complete and available. Launch independent ready tasks together unless they would compete for a shared resource. The slot limit is a ceiling, not a target. Count all slots each agent needs: an oversized batch starts nothing. Update the board in the same message.
 9. While agents run, you may do work that touches no file a task owns, and launch more as tasks become ready.
 10. On each report: bring an own_worktree result in now with its command and update the row. Then, in your next message, launch the tasks it unblocks: calls in one message run at the same time, so a launch beside the command would start without the change. Relaunch a failed task once with a changed brief; if it fails again, mark it dropped with the reason.
-11. When every row is done or dropped with a reason, check the combined result against the user's goal. Run any required full check once. Report what passed, what failed, what was dropped and any unmet requirements.`;
+11. Keep required review and repairs on the board. Before closing the final row, check the combined result against the user's goal. Run any required full check once. Report what passed, what failed, what was dropped and any unmet requirements.`;
 
 export const SWARM_STOP_INSTRUCTION =
 	"The user stopped the swarm. Start no new tasks for it. Subagents that are still running keep running.";
@@ -42,8 +44,4 @@ export function swarmReminder(limit: number, paths: SwarmPaths) {
 
 export function swarmRestart(limit: number, paths: SwarmPaths) {
 	return `Swarm mode is on again. The swarm rules above still apply, with these changes: the board is ${paths.boardFile}, results go to ${paths.resultsFolder}, and at most ${limit} subagents run at once.`;
-}
-
-export function swarmAddition(boardFile: string, task: string) {
-	return `Add this to the swarm; the rules and the board (${boardFile}) are unchanged.\n${task}`;
 }

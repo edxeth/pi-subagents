@@ -10,15 +10,15 @@ const ROW_STATES = new Set(["todo", "running", "done", "failed", "dropped"]);
 
 const FINISHED_STATES = new Set(["done", "dropped"]);
 
-const TITLE_LENGTH = 100;
+const MAX_REQUEST_LENGTH = 100;
 
 function boardTemplate(task: string) {
-	const firstLine = task.trim().split("\n")[0]?.trim() ?? "";
-	const title = firstLine.length > TITLE_LENGTH ? `${firstLine.slice(0, TITLE_LENGTH - 1)}…` : firstLine;
+	// WARNING: A pipe can turn the request into a table header for readBoardProgress.
+	const includeRequest = task.length <= MAX_REQUEST_LENGTH && !/[\r\n|]/.test(task);
 
 	return [
 		"# Swarm board",
-		`Task: ${title}`,
+		...(includeRequest ? [`Request: ${task}`] : []),
 		"States: todo, running, done, failed, dropped. Only the lead edits this file, one row at a time.",
 		"",
 		"| # | Task | Files | Waits for | Agent | Child | State | Result |",

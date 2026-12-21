@@ -21,7 +21,6 @@ import {
 import { checkoutHoldingSwarmRoot, swarmRootOf } from "./swarm-folder.ts";
 import {
 	SWARM_STOP_INSTRUCTION,
-	swarmAddition,
 	swarmInstructions,
 	swarmReminder,
 	swarmRestart,
@@ -298,11 +297,9 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 				return;
 			}
 
-			const current = active;
-
-			if (current) {
+			if (active) {
 				await sendAndHoldInPrintMode(ctx, () => {
-					pi.sendUserMessage(swarmAddition(current.boardFile, text), TYPED_TASK);
+					pi.sendUserMessage(text, TYPED_TASK);
 				});
 
 				return;

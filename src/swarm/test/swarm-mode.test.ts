@@ -1,5 +1,15 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+	appendFileSync,
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
+import { readBoardProgress } from "../swarm-board.ts";
 import { initializeSpawnWidthForSession, resetSpawnWidthForTest } from "../../runtime/spawn-width.ts";
 import { getSessionCacheDir } from "../../cache-paths.ts";
 import { setKeyTextPlatformForTest } from "../../runtime/extension-keybindings.ts";
@@ -56,7 +66,6 @@ void describe("/swarm", () => {
 			readFileSync(boardFile, "utf8"),
 			[
 				"# Swarm board",
-				"Task: Fix the parser",
 				"States: todo, running, done, failed, dropped. Only the lead edits this file, one row at a time.",
 				"",
 				...BOARD_HEADER,
@@ -66,7 +75,7 @@ void describe("/swarm", () => {
 		assert.deepEqual(stateEntries(h).at(-1), onState(h, boardFile));
 	});
 
-	void it("sends the task as typed input, so a skill command at its start loads the skill", async (t) => {
+	void it("expands leading skill commands on both start and addition to the same swarm", async (t) => {
 		const skillDir = join(createTestDir(), "fixture");
 		mkdirSync(skillDir, { recursive: true });
 		writeFileSync(
@@ -76,39 +85,41 @@ void describe("/swarm", () => {
 		const h = await swarmSession(t, { skillPaths: [skillDir] });
 
 		await startSwarm(h, "/skill:fixture Fix the parser");
+		await h.session.prompt("/swarm /skill:fixture Also update the docs");
+		await h.settle(2);
 
-		const task = contextMessages(h).findLast((message) => message.role === "user")?.text ?? "";
-		assert.match(task, /^<skill name="fixture"/);
-		assert.match(task, /FIXTURE-SKILL-BODY/);
-		assert.match(task, /Fix the parser$/);
+		const requests = contextMessages(h).filter((message) => message.role === "user");
+		assert.equal(requests.length, 2);
+
+		for (const { text } of requests) {
+			assert.match(text, /^<skill name="fixture"/);
+			assert.match(text, /FIXTURE-SKILL-BODY/);
+		}
+
+		assert.match(requests[0]?.text ?? "", /Fix the parser$/);
+		assert.match(requests[1]?.text ?? "", /Also update the docs$/);
+		assert.equal(messagesOfType(h, INSTRUCTIONS).length, 1);
+		assert.equal(stateEntries(h).length, 1);
+		assert.match(readFileSync(boardPathOf(h), "utf8"), /^Request: \/skill:fixture Fix the parser$/m);
 	});
 
-	void it("cuts a long first line of the task to a short board title", async (t) => {
+	void it("delivers a long request in full without a truncated board reference", async (t) => {
 		const h = await swarmSession(t);
 		const longTask = `Implement ${"every module of the repository ".repeat(8)}now`;
 
 		await startSwarm(h, longTask);
 
-		const title = readFileSync(boardPathOf(h), "utf8").split("\n")[1] ?? "";
-		assert.equal(title, `Task: ${longTask.slice(0, 99)}…`);
+		assert.equal(contextMessages(h).findLast((message) => message.role === "user")?.text, longTask);
+		assert.doesNotMatch(readFileSync(boardPathOf(h), "utf8"), /Implement/);
 	});
 
-	void it("adds a task to the active swarm with one line in front and no second copy of the instructions", async (t) => {
+	void it("does not mistake a request containing a State cell for the progress table", async (t) => {
 		const h = await swarmSession(t);
-		await startSwarm(h);
+		await startSwarm(h, "Document | State | values");
 		const boardFile = boardPathOf(h);
-
-		await h.session.prompt("/swarm Also update the docs");
-		await h.settle(2);
-
-		assert.equal(messagesOfType(h, INSTRUCTIONS).length, 1);
-		assert.deepEqual(
-			contextMessages(h).findLast((message) => message.role === "user"),
-			{
-				role: "user",
-				text: `Add this to the swarm; the rules and the board (${boardFile}) are unchanged.\nAlso update the docs`,
-			},
-		);
+		appendFileSync(boardFile, "| 1 | Document | docs | - | lead | - | done | checked |\n");
+		const progress = readBoardProgress(boardFile);
+		assert.ok(progress.parsed && progress.finished);
 	});
 
 	void it("puts the instructions right before the task, in the same turn, when the lead is busy", async (t) => {
@@ -178,9 +189,7 @@ void describe("/swarm", () => {
 		const instructionsAt = texts.indexOf(INSTRUCTIONS);
 		assert.equal(texts[instructionsAt + 1], "First task");
 
-		const additionAt = texts.indexOf(
-			`Add this to the swarm; the rules and the board (${boardFile}) are unchanged.\nSecond task`,
-		);
+		const additionAt = texts.indexOf("Second task");
 
 		assert.ok(additionAt > instructionsAt + 1, JSON.stringify(texts));
 		assert.equal(messagesOfType(h, INSTRUCTIONS).length, 1);
@@ -484,7 +493,7 @@ void describe("swarm state across the session", () => {
 		await h.session.prompt("/swarm One more piece");
 		await h.settle(2);
 		assert.equal(messagesOfType(h, INSTRUCTIONS).length, 1);
-		assert.match(contextMessages(h).at(-2)?.text ?? "", /^Add this to the swarm;/);
+		assert.equal(contextMessages(h).at(-2)?.text, "One more piece");
 	});
 
 	void it("follows the branch: navigating to before the swarm turns it off for that branch", async (t) => {
