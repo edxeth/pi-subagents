@@ -16,7 +16,7 @@ import {
 	readJsonString,
 } from "./session-json.ts";
 
-function getNonEmptyLines(sessionFile: string) {
+function getNonEmptyLines(sessionFile: string | number) {
 	return readFileSync(sessionFile, "utf8")
 		.split("\n")
 		.filter((line) => line.trim());
@@ -57,8 +57,8 @@ export function getNewEntries(sessionFile: string, afterLine: number) {
 	return readEntriesAfter(sessionFile, afterLine).newEntries satisfies JsonValue[];
 }
 
-export function readEntriesAfter(sessionFile: string, afterLine: number) {
-	const lines = getNonEmptyLines(sessionFile);
+export function readEntriesAfter(sessionFile: string, afterLine: number, fd?: number) {
+	const lines = getNonEmptyLines(fd ?? sessionFile);
 
 	return {
 		entryCount: lines.length,

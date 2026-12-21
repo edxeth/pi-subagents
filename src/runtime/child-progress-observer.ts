@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { closeSync, fstatSync, openSync } from "node:fs";
 import {
 	clearAnswerWaitSidecar,
 	clearEndedAnswerWaitSidecar,
@@ -10,21 +10,36 @@ import { readEntriesAfter } from "../session/session.ts";
 import type { RunningSubagent } from "../types.ts";
 import { childProgressAt, creditDeclaredWait, observeProgressStamp, recordProgressAt } from "./timeout-budget.ts";
 
-// WARNING: keep this count private to the idle clock: the status widget re-reads the transcript every 80 ms, and a count shared with it made busy children hit their idle limit.
-const examinedEntryCounts = new WeakMap<RunningSubagent, number>();
+// WARNING: sharing the widget's cursor with the idle clock can let a redraw consume progress and time out a busy child.
+const examined = new WeakMap<RunningSubagent, { entryCount: number; version: string }>();
+
+function transcriptVersion(fd: number) {
+	const { dev, ino, size, mtimeNs, ctimeNs } = fstatSync(fd, { bigint: true });
+
+	return `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`;
+}
 
 export function observeSessionGrowth(running: RunningSubagent, now: number, readEntries = readEntriesAfter) {
 	try {
-		if (!existsSync(running.sessionFile)) return false;
+		const fd = openSync(running.sessionFile, "r");
 
-		const previous = examinedEntryCounts.get(running);
-		const { entryCount, newEntries } = readEntries(running.sessionFile, previous ?? 0);
-		examinedEntryCounts.set(running, entryCount);
-		const progressAt = previous === undefined ? undefined : childProgressAt(newEntries, now);
+		try {
+			const previous = examined.get(running);
+			// WARNING: caching a post-read version can hide an append that landed after the last byte we read.
+			const version = transcriptVersion(fd);
 
-		if (progressAt !== undefined) recordProgressAt(running, progressAt);
+			if (previous?.version === version) return true;
 
-		return true;
+			const { entryCount, newEntries } = readEntries(running.sessionFile, previous?.entryCount ?? 0, fd);
+			const progressAt = previous === undefined ? undefined : childProgressAt(newEntries, now);
+
+			if (progressAt !== undefined) recordProgressAt(running, progressAt);
+			examined.set(running, { entryCount, version });
+
+			return true;
+		} finally {
+			closeSync(fd);
+		}
 	} catch {
 		return false;
 	}

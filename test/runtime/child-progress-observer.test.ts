@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, renameSync, utimesSync, writeFileSync } from "node:fs";
 import {
 	observeAnswerWait,
 	observeProgressSidecar,
@@ -95,13 +95,52 @@ void describe("child progress observation", () => {
 			assert.equal(running.lastProgressAt, 3000);
 		});
 
+		void it("skips full reads of unchanged transcripts but still checks for a missing file", () => {
+			const sessionFile = createSessionFile(makeDir(), [{ type: "session", id: "sess", version: 3 }]);
+			const running = makeRunning(sessionFile);
+			let reads = 0;
+
+			const countReads = (...args: Parameters<typeof readEntriesAfter>) => {
+				reads++;
+
+				return readEntriesAfter(...args);
+			};
+
+			assert.equal(observeSessionGrowth(running, 0, countReads), true);
+			assert.equal(observeSessionGrowth(running, 500, countReads), true);
+			assert.equal(reads, 1);
+			appendMessage(sessionFile, "assistant");
+			assert.equal(observeSessionGrowth(running, 900, countReads), true);
+			assert.equal(observeSessionGrowth(running, 1200, countReads), true);
+			assert.equal(reads, 2);
+			assert.equal(running.lastProgressAt, 900);
+			rmSync(sessionFile);
+			assert.equal(observeSessionGrowth(running, 1500, countReads), false);
+		});
+
+		void it("detects an equal-size replacement with the same modification time", () => {
+			const sessionFile = join(makeDir(), "child.jsonl");
+			const replacement = sessionFile + ".next";
+			const header = JSON.stringify({ type: "session", id: "sess", version: 3 });
+			const next = header + '\n{"type":"message","message":{"role":"assistant"}}\n';
+			writeFileSync(sessionFile, header.padEnd(next.length - 1) + "\n");
+			writeFileSync(replacement, next);
+			utimesSync(sessionFile, 1000, 1000);
+			utimesSync(replacement, 1000, 1000);
+			const running = makeRunning(sessionFile);
+			assert.equal(observeSessionGrowth(running, 0), true);
+			renameSync(replacement, sessionFile);
+			assert.equal(observeSessionGrowth(running, 900), true);
+			assert.equal(running.lastProgressAt, 900);
+		});
+
 		void it("credits a child record appended during an observation to the next observation", () => {
 			const sessionFile = createSessionFile(makeDir(), [{ type: "session", id: "sess", version: 3 }]);
 			const running = { ...makeRunning(sessionFile), timeoutBudget: { idleTimeoutSeconds: 1 } };
 			let appendAfterNextAccess = false;
 
-			const readThenAppend = (path: string, afterLine: number) => {
-				const read = readEntriesAfter(path, afterLine);
+			const readThenAppend = (...args: Parameters<typeof readEntriesAfter>) => {
+				const read = readEntriesAfter(...args);
 
 				if (appendAfterNextAccess) {
 					appendAfterNextAccess = false;
@@ -113,6 +152,7 @@ void describe("child progress observation", () => {
 
 			assert.equal(observeSessionGrowth(running, 0, readThenAppend), true);
 
+			appendMessage(sessionFile, "user");
 			appendAfterNextAccess = true;
 			assert.equal(observeSessionGrowth(running, 900, readThenAppend), true);
 			assert.equal(running.lastProgressAt, undefined, "the record landed after this observation read the file");
@@ -229,6 +269,7 @@ void describe("child progress observation", () => {
 			appendFileSync(sessionFile, "{not json\n");
 
 			assert.equal(observeSessionGrowth(running, 2000), false);
+			assert.equal(observeSessionGrowth(running, 2500), false, "an unreadable version is never cached as readable");
 			assert.equal(running.lastProgressAt, undefined);
 
 			writeFileSync(sessionFile, `${JSON.stringify({ type: "session", id: "sess", version: 3 })}\n`);
