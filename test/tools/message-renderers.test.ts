@@ -180,6 +180,19 @@ void describe("subagent message renderers", () => {
 		}
 	});
 
+	void it("names a failed child's exit and runtime once, in the header, not again above its output", () => {
+		const lines = formatSubagentCompletionLines(
+			{
+				content: [{ type: "text", text: 'Sub-agent "child" failed after 3s (exit 2).\n\nChild output' }],
+				details: { name: "child", exitCode: 2, elapsed: 3 },
+			},
+			{ expanded: true, ...RENDER_KEY_HINTS },
+			theme,
+		);
+
+		assert.deepEqual(lines.map(stripAnsi), ["✗ child — failed (exit 2) (3s)", "Child output"]);
+	});
+
 	void it("refreshes content, details, expansion, and padding after invalidation", () => {
 		const recorder = new ExtensionRecorder();
 		registerSubagentMessageRenderers(recorder.api, (seconds) => `${seconds}s`);

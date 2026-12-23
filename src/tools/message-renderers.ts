@@ -201,6 +201,7 @@ function extractSummary(rawContent: string, details: SubagentCompletionDetails |
 		.replace(`Sub-agent "${name}" completed (${elapsed}).\n\n`, "")
 		.replace(`Sub-agent "${name}" completed (exit code ${exitCode}).\n\n`, "")
 		.replace(`Sub-agent "${name}" failed (exit code ${exitCode}).\n\n`, "")
+		.replace(`Sub-agent "${name}" failed after ${elapsed} (exit ${exitCode}).\n\n`, "")
 		.replace(`Sub-agent "${name}" failed (status failed).\n\n`, "")
 		.replace(`Sub-agent "${name}" was cancelled (status cancelled).\n\n`, "")
 		.replace(`Sub-agent "${name}" failed after ${elapsed} (provider/agent error — auto-retry exhausted).\n\n`, "");

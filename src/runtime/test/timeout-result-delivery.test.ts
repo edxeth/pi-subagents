@@ -60,7 +60,7 @@ void describe("timeout result delivery", () => {
 
 		assert.match(content, /ran out of time, so the system stopped it after 900s/);
 		assert.match(content, /It produced no output before it stopped/);
-		assert.doesNotMatch(content, /failed \(exit 143\)/);
+		assert.doesNotMatch(content, /failed after .+ \(exit 143\)/);
 		assert.doesNotMatch(content, /Background agent exited with code 143/);
 	});
 

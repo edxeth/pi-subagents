@@ -594,7 +594,7 @@ Sub-agent context: 145K/200K tokens (72%) used at finish.
 
 The last line shows the context use when the child finished. The parent can use this number before it resumes the child.
 
-The time in the first line is how long the child ran, counted from its launch or its latest resume. A failure (`failed after 3s (exit 1)`), a cancellation, a time-limit stop and a help request name it too, and no setting removes it. Only the notice of an internal error while pi-subagents watched the child (`Sub-agent "scout" error: …`) has no time.
+The time in the first line is how long the child ran, counted from its launch or its latest resume. A failure (`failed after 3s (exit 1)`), a cancellation, a time-limit stop and a help request name it too, and no setting removes it. Two messages have no time: the notice of an internal error while pi-subagents watched the child (`Sub-agent "scout" error: …`), and the report of an [LLM-as-a-verifier](#llm-as-a-verifier) run that a session picks up after a restart or reload.
 
 Set the field to `false` to remove the last line:
 
