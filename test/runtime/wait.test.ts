@@ -236,7 +236,29 @@ void describe("subagent wait behavior", () => {
 		assert.doesNotMatch(text, /Last output before the failure/);
 	});
 
-	void it("includes the child message in ping results", async () => {
+	for (const { ending, error, headline } of [
+		{ ending: "failed", error: undefined, headline: /^Sub-agent "Ended child" failed after 2m 10s \(exit 1\)\./ },
+		{
+			ending: "cancelled",
+			error: "cancelled",
+			headline: /^Sub-agent "Ended child" was cancelled after 2m 10s \(exit 1\)\./,
+		},
+	]) {
+		void it(`tells an awaiting parent how long a ${ending} child ran`, async () => {
+			const waited = await waitForResult({
+				name: "Ended child",
+				task: "Finish work",
+				summary: "Stopped early",
+				exitCode: 1,
+				error,
+				elapsed: 130,
+			});
+
+			assert.match(textOf(waited), headline);
+		});
+	}
+
+	void it("includes the child message and its runtime in ping results", async () => {
 		const waited = await waitForResult({
 			name: "Ping child",
 			task: "Investigate",
@@ -248,6 +270,7 @@ void describe("subagent wait behavior", () => {
 		});
 
 		const text = textOf(waited);
+		assert.match(text, /^Sub-agent "Ping child" requested help and exited after 1s\./);
 		assert.match(text, /Message from the subagent:\nWhich API version should I use\?/);
 		assert.equal(detailsOf(waited).async, true, "a child launched without an explicit flag is async");
 	});

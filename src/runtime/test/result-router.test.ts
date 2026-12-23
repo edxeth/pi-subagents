@@ -320,7 +320,7 @@ void describe("result router", () => {
 		assert.equal(sent[0].details.timeoutKillFailed, true);
 	});
 
-	void it("renders an ordinary non-zero exit as a failed child result", () => {
+	void it("renders an ordinary non-zero exit as a failed child result with its runtime", () => {
 		const { pi, sent } = recordingParent();
 		const running = makeRunning();
 		setRunningSubagentForTest(running);
@@ -333,7 +333,7 @@ void describe("result router", () => {
 			updateWidget: () => {},
 		});
 
-		assert.match(sent[0].content, /Sub-agent "Result child" failed \(exit 2\)/);
+		assert.match(sent[0].content, /^Sub-agent "Result child" failed after 3s \(exit 2\)\./);
 		assert.match(sent[0].content, /Child failed/);
 		assert.doesNotMatch(sent[0].content, /completed \(/);
 	});

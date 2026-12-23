@@ -119,7 +119,7 @@ function getSubagentWaitPingResult(running: RunningSubagent, result: SubagentRes
 			{
 				type: "text",
 				text:
-					`Sub-agent "${running.name}" requested help and exited. ` +
+					`Sub-agent "${running.name}" requested help and exited after ${formatElapsed(result.elapsed)}. ` +
 					(result.sessionFile
 						? `Resume it with subagent_resume using sessionFile ${result.sessionFile}.` +
 							formatUnconfirmedResumeCaution(result)
@@ -149,7 +149,7 @@ function formatWaitPlainOutcome(cached: CompletedSubagentResult, refs: string) {
 
 	return cached.status === "completed"
 		? `Sub-agent "${cached.name}" completed (${formatElapsed(cached.elapsed)}).\n\n${cached.summary}${refs}`
-		: `Sub-agent "${cached.name}" ${verb} (exit ${cached.exitCode}).\n\n${cached.summary}${refs}`;
+		: `Sub-agent "${cached.name}" ${verb} after ${formatElapsed(cached.elapsed)} (exit ${cached.exitCode}).\n\n${cached.summary}${refs}`;
 }
 
 function getSubagentWaitSuccessResult(cached: CompletedSubagentResult) {

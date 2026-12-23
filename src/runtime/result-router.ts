@@ -282,7 +282,7 @@ function getNormalCompletionContent(
 	sessionRef: string,
 ) {
 	if (completed.exitCode !== 0) {
-		return `Sub-agent "${completed.name}" failed (exit ${completed.exitCode}).\n\n${completed.summary}${sessionRef}`;
+		return `Sub-agent "${completed.name}" failed after ${formatElapsed(completed.elapsed)} (exit ${completed.exitCode}).\n\n${completed.summary}${sessionRef}`;
 	}
 
 	return `Sub-agent "${completed.name}" completed (${formatElapsed(completed.elapsed)}).\n\n${completed.summary}${sessionRef}`;

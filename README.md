@@ -594,6 +594,8 @@ Sub-agent context: 145K/200K tokens (72%) used at finish.
 
 The last line shows the context use when the child finished. The parent can use this number before it resumes the child.
 
+The time in the first line is how long the child ran, counted from its launch or its latest resume. A failure (`failed after 3s (exit 1)`), a cancellation, a time-limit stop and a help request name it too, and no setting removes it. Only the notice of an internal error while pi-subagents watched the child (`Sub-agent "scout" error: …`) has no time.
+
 Set the field to `false` to remove the last line:
 
 ```yaml
@@ -957,7 +959,7 @@ Late and repeated replies:
 
 No wait cycle: a parent in a sync wait for the child declines its question, so the question takes the ask-and-end path and there is nothing to wait for (`subagent_wait_answer` refuses a call without an open question). In the other order, the parent's wait refuses a running child whose question the parent was shown and has not answered. This can happen in a batch with a synchronous launch: the parent starts to wait for its children only after the whole batch launched, so an earlier child can ask first. The tool result for that child is then the refusal, which tells the parent to answer with `subagent_message` (`reply_to` the question's id). Only a reply the child's receiver accepted answers the question: while the reply is still queued, and after the receiver dropped it, the wait refuses and says which of the two applies.
 
-Both paths end in the same outcome, "needs input" in [ADR 0006](docs/adr/0006-tree-members-message-through-file-inboxes.md). The parent shows it as a help request: `Sub-agent "scout" needs help (2m 10s).` for an async child, and `Sub-agent "scout" requested help and exited.` for a child it waited for. The result carries the question (when an open question decided the outcome at the end of the run, also the child's last report), the worktree handoff note of a [worktree child](#the-handoff), and the session file. To answer, resume the child with `subagent_resume` and put the answer in its task; the resumed run starts with no open question. A `no-session` child cannot be resumed, so its question can only be answered with a new launch.
+Both paths end in the same outcome, "needs input" in [ADR 0006](docs/adr/0006-tree-members-message-through-file-inboxes.md). The parent shows it as a help request: `Sub-agent "scout" needs help (2m 10s).` for an async child, and `Sub-agent "scout" requested help and exited after 2m 10s.` for a child it waited for. The result carries the question (when an open question decided the outcome at the end of the run, also the child's last report), the worktree handoff note of a [worktree child](#the-handoff), and the session file. To answer, resume the child with `subagent_resume` and put the answer in its task; the resumed run starts with no open question. A `no-session` child cannot be resumed, so its question can only be answered with a new launch.
 
 One outcome wins per run:
 
