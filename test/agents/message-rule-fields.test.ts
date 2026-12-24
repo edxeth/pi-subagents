@@ -1,5 +1,5 @@
 import { formatMessageRule } from "../../src/agents/message-rule-syntax.ts";
-import { launchMessageRules, messageRuleEnv } from "../../src/messaging/message-rules.ts";
+import { completeMessageRules, launchMessageRules } from "../../src/messaging/message-rules.ts";
 import { installChildMessaging } from "../../src/messaging/tool/child-messaging.ts";
 import {
 	UNUSED_ANSWER_WAIT_DECLARATION,
@@ -46,7 +46,8 @@ function rules(frontmatter: string) {
 function childTool(frontmatter: string) {
 	const recorder = new ExtensionRecorder();
 	const childEnv = { PI_SUBAGENT_SESSION: "/s/child.jsonl", PI_SUBAGENT_NAME: "child", PI_SUBAGENT_AGENT: "worker" };
-	const ruleEnv = messageRuleEnv(launchMessageRules(loadWorker(frontmatter) ?? null));
+	const { messageTo, messageFrom } = completeMessageRules(launchMessageRules(loadWorker(frontmatter) ?? null));
+	const ruleEnv = { PI_SUBAGENT_MESSAGE_TO: messageTo, PI_SUBAGENT_MESSAGE_FROM: messageFrom };
 	installChildMessaging(
 		recorder.api,
 		{ ...childEnv, ...ruleEnv },
@@ -139,9 +140,9 @@ void describe("message-to and message-from fields (ADR 0006, Rules in agent file
 		});
 		assert.deepEqual(rules("message-to :parent"), { to: "parent", from: undefined });
 
-		assert.deepEqual(messageRuleEnv(launchMessageRules(loadWorker("message-to : none") ?? null)), {
-			PI_SUBAGENT_MESSAGE_TO: "none",
-			PI_SUBAGENT_MESSAGE_FROM: "parent, children",
+		assert.deepEqual(completeMessageRules(launchMessageRules(loadWorker("message-to : none") ?? null)), {
+			messageTo: "none",
+			messageFrom: "parent, children",
 		});
 	});
 

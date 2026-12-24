@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, realpathSync, symlinkSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
-import { folderWorktreeEnv, keepFolderWorktreeForContinuedChild } from "../worktree-launch.ts";
+import { childFolderWorktree, keepFolderWorktreeForContinuedChild } from "../worktree-launch.ts";
 import { assert, createTestDir, join } from "../../../../test/support/index.ts";
 
 const FOLDER_KEYS = ["PI_SUBAGENT_FOLDER_WORKTREE", "PI_SUBAGENT_FOLDER_WORKTREE_RECORDS"] as const;
@@ -22,7 +22,7 @@ function inheritFolderWorktree() {
 async function launchContinued(cwd: string) {
 	await keepFolderWorktreeForContinuedChild({ name: "keeper", cwd, parentClosePolicy: "continue" });
 
-	return folderWorktreeEnv(undefined, cwd).PI_SUBAGENT_FOLDER_WORKTREE;
+	return childFolderWorktree(undefined, cwd)?.worktreePath ?? "";
 }
 
 void describe("which child folders lie inside the folder worktree", () => {
@@ -59,8 +59,8 @@ void describe("which child folders lie inside the folder worktree", () => {
 		const { worktree, outside } = inheritFolderWorktree();
 		symlinkSync(outside, join(worktree, "link"));
 
-		assert.equal(folderWorktreeEnv(undefined, join(worktree, "not-yet")).PI_SUBAGENT_FOLDER_WORKTREE, worktree);
-		assert.equal(folderWorktreeEnv(undefined, join(outside, "not-yet")).PI_SUBAGENT_FOLDER_WORKTREE, "");
-		assert.equal(folderWorktreeEnv(undefined, join(worktree, "link", "not-yet")).PI_SUBAGENT_FOLDER_WORKTREE, "");
+		assert.equal(childFolderWorktree(undefined, join(worktree, "not-yet"))?.worktreePath, worktree);
+		assert.equal(childFolderWorktree(undefined, join(outside, "not-yet")), undefined);
+		assert.equal(childFolderWorktree(undefined, join(worktree, "link", "not-yet")), undefined);
 	});
 });

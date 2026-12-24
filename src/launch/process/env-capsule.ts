@@ -27,8 +27,10 @@ const ENV_CAPSULE_FILE_NAME = "capsule.json";
 
 export const DEFAULT_ENV_CAPSULE_MAX_AGE_MS = 60 * 60 * 1000;
 
+const ENV_CAPSULE_ROOT_ENV = "PI_SUBAGENT_ENV_CAPSULE_DIR";
+
 function resolveEnvCapsuleRoot() {
-	const redirect = process.env.PI_SUBAGENT_ENV_CAPSULE_DIR?.trim();
+	const redirect = process.env[ENV_CAPSULE_ROOT_ENV]?.trim();
 
 	return redirect || tmpdir();
 }

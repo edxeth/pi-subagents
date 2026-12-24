@@ -1,7 +1,7 @@
+import { launchAddresses } from "./child-launch-env.ts";
 import type { AgentDefaults } from "../agents/definitions.ts";
 import { DEFAULT_MESSAGE_RULE, launchedRule, type MemberFacts, ruleMatches } from "../messaging/message-rules.ts";
 import { runningSubagents } from "../child-run/state.ts";
-import { PI_SUBAGENT_TREE_DIR } from "../messaging/tree/tree-membership.ts";
 import { isVerifierRun } from "../vf/verifier-children.ts";
 import { inboxPathForSession } from "../messaging/inbox.ts";
 import { memberIdForInbox } from "../messaging/tree/tree-directory.ts";
@@ -21,7 +21,8 @@ export function siblingRosterLine(
 ) {
 	const messageTo = agentDefs?.messageTo ?? DEFAULT_MESSAGE_RULE;
 
-	if (!envVars[PI_SUBAGENT_TREE_DIR] || messageTo === "none" || denySet.has(SUBAGENT_MESSAGE_TOOL_NAME)) return "";
+	if (!launchAddresses(envVars).treeDirectory || messageTo === "none" || denySet.has(SUBAGENT_MESSAGE_TOOL_NAME))
+		return "";
 
 	const reachable = [...runningSubagents.values()].filter(
 		(sibling) =>

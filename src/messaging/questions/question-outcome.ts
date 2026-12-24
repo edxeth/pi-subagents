@@ -1,3 +1,4 @@
+import { childName } from "../../launch/child-launch-env.ts";
 import type { AgentSettledEvent, ExtensionAPI, MessageEndEvent } from "@earendil-works/pi-coding-agent";
 import { STOP_ESCALATION_MS } from "../../jobs/background-job-group.ts";
 import { type ForcedExitJobs, SESSION_JOBS } from "../../jobs/background-jobs-session-end.ts";
@@ -110,7 +111,7 @@ export function installQuestionOutcome(pi: ExtensionAPI, deps: QuestionOutcomeDe
 		return deps.writeExitSignal(
 			{
 				type: "ping",
-				name: process.env.PI_SUBAGENT_NAME ?? "subagent",
+				name: childName(),
 				message,
 				outputTokens: deps.getOutputTokens(),
 			},

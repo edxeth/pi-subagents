@@ -5,7 +5,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { createTestDir } from "../../../test/support/fixture-kit.ts";
-import { buildAppendSystemInheritancePlan, PI_SUBAGENT_APPEND_SYSTEM_PROMPT } from "../append-system.ts";
+import { buildAppendSystemInheritancePlan } from "../append-system.ts";
 import { getPersistedPromptLaunchArgs } from "../prep.ts";
 
 const BOUNDARY = "Child boundary instructions.";
@@ -18,7 +18,7 @@ void describe("APPEND_SYSTEM inheritance launch policy", () => {
 	void it("suppresses discovered APPEND_SYSTEM content by default", () => {
 		assert.deepEqual(buildAppendSystemInheritancePlan({ agentDir: emptyAgentDir(), inheritAppendSystem: false }), {
 			promptArgs: ["--system-prompt", "", "--append-system-prompt", ""],
-			env: { [PI_SUBAGENT_APPEND_SYSTEM_PROMPT]: "" },
+			inheritedAppendText: "",
 			agentSystemPrompt: undefined,
 		});
 	});
@@ -35,7 +35,7 @@ void describe("APPEND_SYSTEM inheritance launch policy", () => {
 				"--append-system-prompt",
 				join(agentDir, "APPEND_SYSTEM.md"),
 			],
-			env: { [PI_SUBAGENT_APPEND_SYSTEM_PROMPT]: "" },
+			inheritedAppendText: "",
 			agentSystemPrompt: undefined,
 		});
 	});
@@ -51,9 +51,7 @@ void describe("APPEND_SYSTEM inheritance launch policy", () => {
 			}),
 			{
 				promptArgs: ["--system-prompt", "", "--append-system-prompt", ""],
-				env: {
-					[PI_SUBAGENT_APPEND_SYSTEM_PROMPT]: `Reviewer identity.\n\n${BOUNDARY}`,
-				},
+				inheritedAppendText: `Reviewer identity.\n\n${BOUNDARY}`,
 				agentSystemPrompt: undefined,
 			},
 		);
@@ -70,9 +68,7 @@ void describe("APPEND_SYSTEM inheritance launch policy", () => {
 			}),
 			{
 				promptArgs: ["--system-prompt", "Reviewer identity.", "--append-system-prompt", ""],
-				env: {
-					[PI_SUBAGENT_APPEND_SYSTEM_PROMPT]: BOUNDARY,
-				},
+				inheritedAppendText: BOUNDARY,
 				agentSystemPrompt: "Reviewer identity.",
 			},
 		);
@@ -120,7 +116,7 @@ void describe("APPEND_SYSTEM inheritance launch policy", () => {
 					"--append-system-prompt",
 					BOUNDARY,
 				],
-				env: { [PI_SUBAGENT_APPEND_SYSTEM_PROMPT]: "" },
+				inheritedAppendText: "",
 				agentSystemPrompt: undefined,
 			},
 		);

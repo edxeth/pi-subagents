@@ -1,8 +1,7 @@
+import { isWorktreeChild } from "../../launch/child-launch-env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { rendersFromPromptOptions } from "../../child/child-system-prompt.ts";
 import type { WorktreeChild } from "./worktree-child.ts";
-
-const WORKTREE_PATH_ENV = "PI_SUBAGENT_WORKTREE_PATH";
 
 export const WORKTREE_NOTE_SECTION = "subagent_worktree";
 
@@ -21,7 +20,7 @@ export function installWorktreeChild(
 	env: NodeJS.ProcessEnv = process.env,
 	load: WorktreeChildLoader = loadWorktreeChildModule,
 ) {
-	if (!env[WORKTREE_PATH_ENV]?.trim()) return false;
+	if (!isWorktreeChild(env)) return false;
 
 	let loaded: Promise<WorktreeChild> | undefined;
 	const worktreeChild = () => (loaded ??= load().then((module) => module.createWorktreeChild(env)));

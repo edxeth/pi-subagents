@@ -11,6 +11,8 @@ class SupervisorRuntimeError extends Error {
 	}
 }
 
+const SUPERVISOR_RUNTIME_ENV = "PI_SUBAGENT_SUPERVISOR_RUNTIME";
+
 interface SupervisorRuntime {
 	command: string;
 	preArgs: string[];
@@ -18,7 +20,7 @@ interface SupervisorRuntime {
 }
 
 export function resolveSupervisorRuntime(execPath: string = process.execPath) {
-	const override = process.env.PI_SUBAGENT_SUPERVISOR_RUNTIME?.trim();
+	const override = process.env[SUPERVISOR_RUNTIME_ENV]?.trim();
 
 	if (override) return runtimeFromOverride(override);
 
@@ -29,7 +31,7 @@ function runtimeFromOverride(override: string) {
 	const parts = parseCommandWords(override);
 
 	if (parts.length === 0) {
-		throw new SupervisorRuntimeError("PI_SUBAGENT_SUPERVISOR_RUNTIME did not contain a command.");
+		throw new SupervisorRuntimeError(`${SUPERVISOR_RUNTIME_ENV} did not contain a command.`);
 	}
 
 	return { command: parts[0], preArgs: parts.slice(1), label: parts[0] } satisfies SupervisorRuntime;
@@ -58,7 +60,7 @@ function bundledRuntime(execPath: string) {
 	throw new SupervisorRuntimeError(
 		`Cannot find a runtime for the detached supervisor. pi runs as a bundled binary (${execPath}), ` +
 			"and neither a usable bun nor node >= 23 was found on PATH. " +
-			"Fix: install bun, upgrade node to >= 23, or set PI_SUBAGENT_SUPERVISOR_RUNTIME to a command that runs a .ts file " +
+			`Fix: install bun, upgrade node to >= 23, or set ${SUPERVISOR_RUNTIME_ENV} to a command that runs a .ts file ` +
 			'(e.g. "bun" or "node --experimental-strip-types").',
 	);
 }

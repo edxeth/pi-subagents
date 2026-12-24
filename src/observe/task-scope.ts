@@ -1,5 +1,5 @@
+import { childSessionFile, isWrapUpRun } from "../launch/child-launch-env.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { PI_SUBAGENT_TIMEOUT_WRAP_UP } from "../child/timeout-reminders.ts";
 import { restoreObservationTask, startObservationTask } from "./observation-ledger.ts";
 
 interface TaskScopeSlot {
@@ -14,12 +14,12 @@ declare global {
 const slot = (globalThis.piSubagentsTaskScopeV1 ??= { electedAt: undefined, owner: undefined });
 
 function taskSessionFile(ctx: ExtensionContext, env: NodeJS.ProcessEnv) {
-	return ctx.sessionManager.getSessionFile() ?? (env.PI_SUBAGENT_SESSION || undefined);
+	return ctx.sessionManager.getSessionFile() ?? childSessionFile(env);
 }
 
 export function installTaskScope(pi: ExtensionAPI, env: NodeJS.ProcessEnv) {
 	const installer = {};
-	const wrapUp = env[PI_SUBAGENT_TIMEOUT_WRAP_UP] === "1";
+	const wrapUp = isWrapUpRun(env);
 
 	pi.on("session_start", (event, ctx) => {
 		if (slot.electedAt === event) return;

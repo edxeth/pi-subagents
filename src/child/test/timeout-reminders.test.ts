@@ -1,15 +1,13 @@
+import { formatTimeoutWarning, installSubagentTimeoutReminders, TIME_BUDGET_SECTION } from "../timeout-reminders.ts";
 import {
-	formatTimeoutWarning,
-	installSubagentTimeoutReminders,
-	parseTimeoutSeconds,
+	parsePositiveInteger,
 	parseTimeoutWarnThreshold,
 	PI_SUBAGENT_IDLE_TIMEOUT,
 	PI_SUBAGENT_TIMEOUT,
 	PI_SUBAGENT_TIMEOUT_STARTED_AT,
 	PI_SUBAGENT_TIMEOUT_WRAP_UP,
 	PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD,
-	TIME_BUDGET_SECTION,
-} from "../timeout-reminders.ts";
+} from "../../launch/child-launch-env.ts";
 import { afterEach, assert, describe, it } from "../../../test/support/index.ts";
 import { extensionContext } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
@@ -67,13 +65,13 @@ void describe("timeout warn threshold parsing", () => {
 
 void describe("timeout budget env parsing", () => {
 	void it("reads only whole positive seconds", () => {
-		assert.equal(parseTimeoutSeconds("30"), 30);
-		assert.equal(parseTimeoutSeconds(" 30 "), 30);
-		assert.equal(parseTimeoutSeconds("0"), null);
-		assert.equal(parseTimeoutSeconds("-1"), null);
-		assert.equal(parseTimeoutSeconds("30s"), null);
-		assert.equal(parseTimeoutSeconds(""), null);
-		assert.equal(parseTimeoutSeconds(undefined), null);
+		assert.equal(parsePositiveInteger("30"), 30);
+		assert.equal(parsePositiveInteger(" 30 "), 30);
+		assert.equal(parsePositiveInteger("0"), null);
+		assert.equal(parsePositiveInteger("-1"), null);
+		assert.equal(parsePositiveInteger("30s"), null);
+		assert.equal(parsePositiveInteger(""), null);
+		assert.equal(parsePositiveInteger(undefined), null);
 	});
 });
 

@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getAgentConfigDir } from "../agents/config-dir.ts";
-import { isSubagentChildEnvironment } from "../launch/child-environment.ts";
+import { isSubagentChildEnvironment } from "../launch/child-launch-env.ts";
 import type { SweepNotify } from "../worktree/lifecycle/worktree-leftover-sweep.ts";
 
 async function runOrphanSidecarSweep(sessionFile: string | undefined, notify: SweepNotify) {

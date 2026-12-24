@@ -1,3 +1,4 @@
+import { childSessionFile, observationOff } from "../launch/child-launch-env.ts";
 import { createHash } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { type LogEnd, readLogEnd } from "../jobs/log/background-job-log.ts";
@@ -11,7 +12,6 @@ import {
 	type ChildRunningTool,
 	type ChildRunState,
 	type ChildStateSnapshot,
-	PI_SUBAGENT_DISABLE_OBSERVATION,
 	writeChildStateSidecar,
 } from "./child-state-sidecar.ts";
 import { isJsonObject, type JsonValue, readJsonString } from "../session/session-json.ts";
@@ -241,9 +241,9 @@ export function installChildStateRecorder(
 	env: NodeJS.ProcessEnv = process.env,
 	jobSource: ChildJobSource = SESSION_JOBS,
 ) {
-	const sessionFile = env.PI_SUBAGENT_SESSION;
+	const sessionFile = childSessionFile(env);
 
-	if (!sessionFile || env[PI_SUBAGENT_DISABLE_OBSERVATION] === "1") return;
+	if (!sessionFile || observationOff(env)) return;
 	const path = sessionFile;
 	let snapshot = initialSnapshot(Date.now());
 	let streaks = createCallStreakCounter();

@@ -1,3 +1,4 @@
+import { parseSpawnEnv } from "../child-launch-env.ts";
 import { agentTag } from "../../agents/agent-tag.ts";
 import type { ExtensionAPI, KeybindingHints, ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { type Component, Text } from "@earendil-works/pi-tui";
@@ -13,7 +14,7 @@ import {
 import { addImpliedBuiltinExtensions, shouldApplyBuiltinToolPolicy } from "../builtin-extensions.ts";
 import type { SubagentLaunchContext } from "../prep.ts";
 import type { ProjectTrustSource } from "../../agents/project-agent-trust.ts";
-import { parseSpawnEnv, resolveSpawnPolicy } from "../spawn-policy.ts";
+import { resolveSpawnPolicy } from "../spawn-policy.ts";
 import { findRunningSubagent } from "../../child-run/running-registry.ts";
 import { asSubagentToolResult, getCoordinatorOnlyTurnPrompt } from "../../child-run/state.ts";
 import { getSpawnWidthLimit, spawnWidthRefusal } from "../spawn-width.ts";
@@ -234,7 +235,7 @@ function getSelfSpawnError(params: Partial<SubagentParamsInput>, currentAgent: s
 }
 
 function spawnPolicyRequest(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null) {
-	const callerEnv = parseSpawnEnv(process.env);
+	const callerEnv = parseSpawnEnv();
 
 	return {
 		callerAgent: callerEnv.callerAgent,
@@ -334,7 +335,7 @@ export function registerSubagentCoreTools(
 				if (topLevelError) throw new Error(topLevelError);
 				const children = getRequestedChildren(params);
 				const widthLimit = getSpawnWidthLimit();
-				const currentAgent = parseSpawnEnv(process.env).callerAgent ?? undefined;
+				const currentAgent = parseSpawnEnv().callerAgent ?? undefined;
 
 				const prepared: PreparedChildLaunch[] = children.map((child) => {
 					if (isBatchCall(params) && !child.agent?.trim()) {

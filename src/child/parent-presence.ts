@@ -1,7 +1,7 @@
+import { launchedParentInbox, launchedTreeDirectory } from "../launch/child-launch-env.ts";
 import { rootOwnerPid } from "../messaging/tree/root-owner.ts";
 import { readMemberRecords, ROOT_MEMBER_ID } from "../messaging/tree/tree-directory.ts";
 import { parentProcessGone } from "./parent-process.ts";
-import { launchedTreeDirectory } from "../messaging/tree/tree-membership.ts";
 import { isPidAlive } from "../process/pid-liveness.ts";
 
 export function parentSessionGone(
@@ -24,7 +24,7 @@ export function parentSessionGone(
 
 export function launchedParentGone(env: NodeJS.ProcessEnv) {
 	const directory = launchedTreeDirectory(env);
-	const parentInbox = env.PI_SUBAGENT_PARENT_INBOX || undefined;
+	const parentInbox = launchedParentInbox(env);
 
 	return () => parentSessionGone(directory, parentInbox, env);
 }

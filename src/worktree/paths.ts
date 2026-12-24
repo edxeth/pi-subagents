@@ -117,8 +117,10 @@ export async function describeCheckout(cwd: string) {
 	};
 }
 
+export const WORKTREE_DIR_ENV = "PI_SUBAGENT_WORKTREE_DIR";
+
 export function resolveWorktreeRoot(env: NodeJS.ProcessEnv = process.env) {
-	const override = env.PI_SUBAGENT_WORKTREE_DIR?.trim();
+	const override = env[WORKTREE_DIR_ENV]?.trim();
 
 	return override ? resolve(override) : join(getCacheRoot(env), "worktrees");
 }
@@ -244,7 +246,7 @@ export async function assertWorktreeRootOutsideCheckouts(root: string, checkouts
 		if (isWithin(realRoot, realCheckout)) {
 			throw new ChildWorktreeError(
 				"root-inside-checkout",
-				`the worktree root ${root} is inside the checkout ${checkout}; set PI_SUBAGENT_WORKTREE_DIR to a folder outside every checkout of the repository`,
+				`the worktree root ${root} is inside the checkout ${checkout}; set ${WORKTREE_DIR_ENV} to a folder outside every checkout of the repository`,
 			);
 		}
 	}

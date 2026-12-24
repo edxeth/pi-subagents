@@ -1,6 +1,6 @@
 import type { MessageEndEvent, ToolExecutionEndEvent } from "@earendil-works/pi-coding-agent";
 import { readSubagentProgressSidecar } from "../../src/session/progress-sidecar.ts";
-import { PI_SUBAGENT_IDLE_TIMEOUT, PI_SUBAGENT_TIMEOUT_STARTED_AT } from "../../src/child/timeout-reminders.ts";
+import { PI_SUBAGENT_IDLE_TIMEOUT, PI_SUBAGENT_TIMEOUT_STARTED_AT } from "../../src/launch/child-launch-env.ts";
 import { afterEach, assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";

@@ -22,6 +22,14 @@ import { recordContinuedChild } from "../keep-marker.ts";
 import { acquireClaim, type Claim, recordsFolder } from "../record.ts";
 import { removeRecordsFolder } from "../records-removal.ts";
 import { resolveHead, snapshotCheckout } from "../snapshot.ts";
+import {
+	type FolderWorktree,
+	INHERITED,
+	launchedFolderWorktree,
+	launchedRepositoryRoot,
+	launchedWorktreeRoot,
+	type OwnWorktree,
+} from "../../launch/child-launch-env.ts";
 import { resolveSubagentWorktree } from "../../launch/policy.ts";
 import {
 	childTrustsProject,
@@ -31,38 +39,19 @@ import {
 } from "../../launch/prep.ts";
 import { buildSourceSkillLaunchArgs } from "../../launch/skills/skills.ts";
 
-const ROOT_ENV = "PI_SUBAGENT_WORKTREE_ROOT";
-
-const PATH_ENV = "PI_SUBAGENT_WORKTREE_PATH";
-
-const PARENT_ROOT_ENV = "PI_SUBAGENT_WORKTREE_PARENT_ROOT";
-
-const RECORDS_ENV = "PI_SUBAGENT_WORKTREE_RECORDS";
-
-const BRANCH_ENV = "PI_SUBAGENT_WORKTREE_BRANCH";
-
-const REPOSITORY_ROOT_ENV = "PI_SUBAGENT_REPOSITORY_ROOT";
-
 export interface LaunchedChildWorktree {
 	claim: Claim;
 	created: CreatedWorktree;
 	childCwd: string;
 	metadata: PersistedWorktreeLaunchMetadata;
-	env: Record<string, string>;
-}
-
-function inheritedValue(name: string) {
-	const value = process.env[name]?.trim();
-
-	return value ? value : undefined;
 }
 
 function launchRepositoryRoot(parentRoot: string) {
-	return inheritedValue(REPOSITORY_ROOT_ENV) ?? parentRoot;
+	return launchedRepositoryRoot() ?? parentRoot;
 }
 
 export function launchWorktreeRoot() {
-	return resolve(inheritedValue(ROOT_ENV) ?? resolveWorktreeRoot(process.env));
+	return resolve(launchedWorktreeRoot() ?? resolveWorktreeRoot(process.env));
 }
 
 interface ChildWorktreePlacement {
@@ -199,32 +188,13 @@ async function createLaunchWorktree(
 			root,
 			repositoryRoot,
 		},
-		env: {},
 	};
-
-	worktree.env = persistedChildWorktreeEnv(worktree.metadata);
 
 	return runDiscardingOnFailure(worktree, async () => {
 		await mkdir(worktree.childCwd, { recursive: true });
 
 		return worktree;
 	});
-}
-
-export function persistedChildWorktreeEnv(
-	metadata: Pick<
-		PersistedWorktreeLaunchMetadata,
-		"root" | "worktreePath" | "parentRoot" | "recordsFolder" | "branch" | "repositoryRoot"
-	>,
-) {
-	return {
-		[ROOT_ENV]: metadata.root,
-		[PATH_ENV]: metadata.worktreePath,
-		[PARENT_ROOT_ENV]: metadata.parentRoot,
-		[RECORDS_ENV]: metadata.recordsFolder,
-		[BRANCH_ENV]: metadata.branch,
-		[REPOSITORY_ROOT_ENV]: metadata.repositoryRoot,
-	};
 }
 
 export interface ProvisionedChildWorktree {
@@ -235,8 +205,8 @@ export interface ProvisionedChildWorktree {
 	branch: string;
 }
 
-export function provisionedChildWorktreeEnv(worktree: ProvisionedChildWorktree) {
-	return persistedChildWorktreeEnv({ ...worktree, repositoryRoot: launchRepositoryRoot(worktree.parentRoot) });
+export function provisionedOwnWorktree(worktree: ProvisionedChildWorktree) {
+	return { ...worktree, repositoryRoot: launchRepositoryRoot(worktree.parentRoot) } satisfies OwnWorktree;
 }
 
 async function discardLaunchedWorktree(worktree: LaunchedChildWorktree) {
@@ -271,22 +241,15 @@ export async function runDiscardingOnFailure<T>(worktree: LaunchedChildWorktree 
 	}
 }
 
-export function childWorktreeEnv(worktree: LaunchedChildWorktree | undefined) {
-	if (worktree) return worktree.env;
-
-	const env: LaunchedChildWorktree["env"] = {
-		[ROOT_ENV]: launchWorktreeRoot(),
-		[PATH_ENV]: "",
-		[PARENT_ROOT_ENV]: "",
-		[RECORDS_ENV]: "",
-		[BRANCH_ENV]: "",
-	};
-
-	const repositoryRoot = inheritedValue(REPOSITORY_ROOT_ENV);
-
-	if (repositoryRoot !== undefined) env[REPOSITORY_ROOT_ENV] = repositoryRoot;
-
-	return env;
+export function noOwnWorktree() {
+	return {
+		root: launchWorktreeRoot(),
+		worktreePath: "",
+		parentRoot: "",
+		recordsFolder: "",
+		branch: "",
+		repositoryRoot: launchedRepositoryRoot() ?? INHERITED,
+	} satisfies OwnWorktree;
 }
 
 export async function childSkillLaunchArgs(
@@ -318,15 +281,6 @@ export function runningChildWorktree(
 		commonDir: worktree.metadata.commonDir,
 		writeRecord,
 	} satisfies RunningChildWorktree;
-}
-
-const FOLDER_WORKTREE_ENV = "PI_SUBAGENT_FOLDER_WORKTREE";
-
-const FOLDER_WORKTREE_RECORDS_ENV = "PI_SUBAGENT_FOLDER_WORKTREE_RECORDS";
-
-interface FolderWorktree {
-	worktreePath: string;
-	recordsFolder: string;
 }
 
 function realPathOrUndefined(path: string) {
@@ -362,21 +316,10 @@ function isInsideWorktree(worktreePath: string, cwd: string) {
 	return isWithin(physicalPath(worktreePath), physicalPath(cwd));
 }
 
-function inheritedFolderWorktree() {
-	const worktreePath = inheritedValue(FOLDER_WORKTREE_ENV);
-	const records = inheritedValue(FOLDER_WORKTREE_RECORDS_ENV);
+export function childFolderWorktree(own: FolderWorktree | undefined, childCwd: string) {
+	const inherited = launchedFolderWorktree();
 
-	return worktreePath && records ? ({ worktreePath, recordsFolder: records } satisfies FolderWorktree) : undefined;
-}
-
-export function folderWorktreeEnv(own: FolderWorktree | undefined, childCwd: string) {
-	const inherited = inheritedFolderWorktree();
-	const folder = own ?? (inherited && isInsideWorktree(inherited.worktreePath, childCwd) ? inherited : undefined);
-
-	return {
-		[FOLDER_WORKTREE_ENV]: folder?.worktreePath ?? "",
-		[FOLDER_WORKTREE_RECORDS_ENV]: folder?.recordsFolder ?? "",
-	};
+	return own ?? (inherited && isInsideWorktree(inherited.worktreePath, childCwd) ? inherited : undefined);
 }
 
 export async function keepFolderWorktreeForContinuedChild(child: {
@@ -384,7 +327,7 @@ export async function keepFolderWorktreeForContinuedChild(child: {
 	cwd: string;
 	parentClosePolicy: ParentClosePolicy;
 }) {
-	const folder = inheritedFolderWorktree();
+	const folder = launchedFolderWorktree();
 
 	if (child.parentClosePolicy !== "continue" || folder === undefined) return;
 

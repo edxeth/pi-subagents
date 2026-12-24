@@ -1,5 +1,5 @@
 import { type ExtensionAPI, type ExtensionContext, getAgentDir } from "@earendil-works/pi-coding-agent";
-import { isSubagentChildEnvironment } from "../launch/child-environment.ts";
+import { isSubagentChildEnvironment } from "../launch/child-launch-env.ts";
 import { withKeyDefaults } from "../keybindings/extension-keybindings.ts";
 import { withPanelDefaults } from "../panel/panel-collapse.ts";
 import { readSubagentsSettings, writeSubagentsSettings } from "./subagents-settings-file.ts";

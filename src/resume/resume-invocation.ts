@@ -8,14 +8,14 @@ import {
 import { parseEnvString } from "../launch/process/env.ts";
 import type { ModelRegistryLike } from "../launch/child-launch-plan.ts";
 import { normalizeModelRef, resolveAvailableModelRef } from "../launch/prep.ts";
-import { resolveHerdrPlacementPolicy } from "../mux.ts";
+import { herdrPlacementSetting, resolveHerdrPlacementPolicy } from "../mux.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
 
 export function resolveResumeHerdrPlacementPolicy(
 	launchMetadata: StoredSubagentLaunchMetadata | undefined,
 	parentPolicy: string | undefined,
 ) {
-	const agentPolicy = parseEnvString(launchMetadata?.env).PI_SUBAGENT_HERDR_PLACEMENT;
+	const agentPolicy = herdrPlacementSetting(parseEnvString(launchMetadata?.env));
 
 	if (agentPolicy !== undefined) return resolveHerdrPlacementPolicy(agentPolicy);
 

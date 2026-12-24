@@ -1,3 +1,4 @@
+import { childLaunchName, childSurface } from "../launch/child-launch-env.ts";
 import { createRenewingWorkReporter } from "./renewing-work-reporter.ts";
 import { labelHerdrCoreTerminalAsync } from "./herdr-core.ts";
 
@@ -18,7 +19,7 @@ export function createHerdrCoreWorkReporter(
 
 	if (ctx.mode !== "tui" || !terminal) return Promise.resolve(undefined);
 
-	if (environment.PI_SUBAGENT_NAME && environment.PI_SUBAGENT_SURFACE !== terminal) return Promise.resolve(undefined);
+	if (childLaunchName(environment) && childSurface(environment) !== terminal) return Promise.resolve(undefined);
 
 	return Promise.resolve(
 		createRenewingWorkReporter(

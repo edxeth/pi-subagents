@@ -1,3 +1,4 @@
+import { childSessionFile, launchedTreeDirectory, messagingOff } from "../../launch/child-launch-env.ts";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,7 +9,7 @@ import { claimRootOwnership, holdsRootOwnership, releaseRootOwnership, type Root
 import { readMemberRecords, ROOT_MEMBER_ID } from "./tree-directory.ts";
 import { ownInboxPath, parentInboxSlot } from "../parent-inbox.ts";
 import { isPidAlive } from "../../process/pid-liveness.ts";
-import { launchedTreeDirectory, type OwnMember, writeOwnRecord } from "./tree-membership.ts";
+import { type OwnMember, writeOwnRecord } from "./tree-membership.ts";
 
 const TREE_FOLDER = "tree";
 
@@ -140,9 +141,9 @@ export function topLevelTreeDirectory() {
 }
 
 export function openTreeDirectory(env: NodeJS.ProcessEnv = process.env) {
-	if (env.PI_SUBAGENT_DISABLE_MESSAGING === "1") return "";
+	if (messagingOff(env)) return "";
 
-	if (env.PI_SUBAGENT_SESSION) return launchedTreeDirectory(env) ?? "";
+	if (childSessionFile(env)) return launchedTreeDirectory(env) ?? "";
 	const current = slot();
 
 	if (!current.directory || !current.own) return "";

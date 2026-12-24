@@ -1,7 +1,5 @@
 import { formatSkillsForPrompt, type Skill } from "@earendil-works/pi-coding-agent";
 
-export const PI_SUBAGENT_SKILL_VISIBILITY = "PI_SUBAGENT_SKILL_VISIBILITY";
-
 export const PROJECT_SKILLS_SELECTOR = "@project";
 
 export type SkillFileReadTool = "read" | "bash";

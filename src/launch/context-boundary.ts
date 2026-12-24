@@ -6,8 +6,10 @@ export interface ChildContextBoundaryOptions {
 	spawnWidth?: number | null;
 }
 
+const DISABLE_CONTEXT_BOUNDARY_ENV = "PI_SUBAGENT_DISABLE_CHILD_CONTEXT_BOUNDARY";
+
 export function isChildContextBoundaryDisabled() {
-	return process.env.PI_SUBAGENT_DISABLE_CHILD_CONTEXT_BOUNDARY === "1";
+	return process.env[DISABLE_CONTEXT_BOUNDARY_ENV] === "1";
 }
 
 export const CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT =

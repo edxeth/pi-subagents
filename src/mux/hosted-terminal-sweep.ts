@@ -1,5 +1,5 @@
 import { traceSubagentLaunch } from "../launch/process/trace.ts";
-import { isSubagentChildEnvironment } from "../launch/child-environment.ts";
+import { isSubagentChildEnvironment } from "../launch/child-launch-env.ts";
 
 async function runHostedTerminalSweep() {
 	try {

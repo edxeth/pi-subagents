@@ -1,10 +1,10 @@
+import { launchAddresses, placeChildInSurface, stampRunStart } from "../child-launch-env.ts";
 import { renameSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getSubagentDisplayTitle } from "../../agents/titles.ts";
 import { createSurface, sendShellCommand, sendShellCommandToNewSurface } from "../../mux.ts";
 import { clearSubagentExitSidecar } from "../../session/exit-sidecar.ts";
-import { runUsageFilesOf } from "../../session/run-usage.ts";
 import { buildPiPromptArgs, getDoneSentinelFile } from "../../session/session-files.ts";
 import type { PersistedSubagentLaunchMetadata } from "../../session/session-files.ts";
 import { getSubagentToolLaunchArgs } from "../../tools/policy.ts";
@@ -14,7 +14,6 @@ import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "../context-boundary.ts";
 import { type CoordinatedSubagentLaunch, coordinateSubagentLaunch } from "../launch-coordinator.ts";
 import { forgetLauncherLink } from "./launcher-link.ts";
 import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from "./shell-command.ts";
-import { PI_SUBAGENT_TIMEOUT_STARTED_AT } from "../../child/timeout-reminders.ts";
 import {
 	resolveSubagentNoContextFiles,
 	resolveSubagentParentClosePolicy,
@@ -170,10 +169,10 @@ function interactiveEnvVars(
 	startTime: number,
 ) {
 	const envVars = { ...launch.envVars };
-	envVars.PI_SUBAGENT_SURFACE = surface;
+	placeChildInSurface(envVars, surface);
 
 	if (prepared.agentDefs?.timeout || prepared.agentDefs?.idleTimeout) {
-		envVars[PI_SUBAGENT_TIMEOUT_STARTED_AT] = String(startTime);
+		stampRunStart(envVars, startTime);
 	}
 
 	return envVars;
@@ -474,9 +473,7 @@ async function startInteractiveChild(
 		model: prepared.effectiveModel,
 		modelRef: prepared.effectiveModelRef,
 		launchMetadata: launch.launchMetadata,
-		parentInbox: launch.envVars.PI_SUBAGENT_PARENT_INBOX,
-		treeDirectory: launch.envVars.PI_SUBAGENT_TREE_DIR,
-		runUsageFiles: runUsageFilesOf(launch.envVars),
+		...launchAddresses(launch.envVars),
 		doneSentinelFile,
 		worktree: runningChildWorktree(launch.worktree),
 		worktreeFallback: launch.worktreeFallback,

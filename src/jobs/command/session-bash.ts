@@ -1,3 +1,4 @@
+import { PI_SUBAGENT_DISABLE_SESSION_BASH, sessionBashOff } from "../../launch/child-launch-env.ts";
 import {
 	type BashToolOptions,
 	createBashToolDefinition,
@@ -9,7 +10,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { type JobShell, listJobs } from "../background-jobs.ts";
 import { isCoordinatorOnlyTurnStop } from "../../child-run/coordinator-turn-stop.ts";
-import { durableTurnEnabled } from "../../child-run/durable-turn.ts";
+import { DISABLE_DURABLE_TURN_ENV, durableTurnEnabled } from "../../child-run/durable-turn.ts";
 import {
 	closeBashMoves,
 	noteRunStart,
@@ -19,8 +20,6 @@ import {
 } from "../foreground-bash-calls.ts";
 import { runMovableCall, type OpenCall } from "./movable-bash-call.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../tools/tool-names.ts";
-
-const DISABLE_ENV = "PI_SUBAGENT_DISABLE_SESSION_BASH";
 
 const BUILTIN_SOURCE_PREFIX = "builtin:";
 
@@ -35,14 +34,13 @@ export interface BackgroundStartExpectation {
 	release(): void;
 }
 
-const DISABLED_REASON = `${DISABLE_ENV}=1 turns off pi-subagents' bash in this session`;
+const DISABLED_REASON = `${PI_SUBAGENT_DISABLE_SESSION_BASH}=1 turns off pi-subagents' bash in this session`;
 
 const REPLACED_REASON = "another extension replaced this session's bash";
 
 const NO_BASH_REASON = "this session has no bash tool";
 
-const DURABLE_TURN_OFF_REASON =
-	"this pi -p session has its durable turn turned off (PI_SUBAGENT_DISABLE_DURABLE_TURN=1), so it would end before a moved command";
+const DURABLE_TURN_OFF_REASON = `this pi -p session has its durable turn turned off (${DISABLE_DURABLE_TURN_ENV}=1), so it would end before a moved command`;
 
 const loadMove = async () => (await import("./moved-bash-job.ts")).default;
 
@@ -113,7 +111,7 @@ function moveRefusalFor(mode: string) {
 
 // WARNING: one call per process (child-exec-command-owner.ts): the registry of movable calls (foreground-bash-calls.ts) is process-wide.
 export function registerSessionBash(pi: ExtensionAPI, options: SessionBashOptions = {}) {
-	const optedOut = process.env[DISABLE_ENV] === "1";
+	const optedOut = sessionBashOff();
 	let ownSource: string | undefined;
 	const pendingStarts = new Map<string, { start: BackgroundStart; turnedAway: boolean }>();
 	const openCalls = new Map<string, OpenCall>();

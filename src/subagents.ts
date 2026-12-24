@@ -1,3 +1,4 @@
+import { childParentSession, launchedDeniedTools, parseSpawnEnv } from "./launch/child-launch-env.ts";
 import { registerOutstandingWorkReporting } from "./mux/work-reporting.ts";
 import { registerDelegatedCacheWarming } from "./cache-warming/cache-warming-provider.ts";
 import type { ExtensionAPI, ExtensionContext, MessageEndEvent, ToolCallEvent } from "@earendil-works/pi-coding-agent";
@@ -28,7 +29,6 @@ import { resolveSubagentCwd } from "./launch/process/runtime-paths.ts";
 import { getNoSessionSeedMode } from "./launch/seed-child-session.ts";
 import { getSpawnWidthConfigError, initializeSpawnWidthForSession } from "./launch/spawn-width.ts";
 import { publishRunningSubagentCount } from "./child-run/nested-lifecycle.ts";
-import { parseSpawnEnv } from "./launch/spawn-policy.ts";
 
 import { isHerdrAppSetup, isMuxAvailable, releaseGroupedPlacement } from "./mux.ts";
 import { formatElapsed } from "./text/elapsed-format.ts";
@@ -134,7 +134,7 @@ function loadAgentDefaults(agentName: string, cwdHint: string | null | undefined
 }
 
 function getAgentListEntries(ctx: ProjectTrustSource & Pick<ExtensionContext, "hasUI">) {
-	const callerEnv = parseSpawnEnv(process.env);
+	const callerEnv = parseSpawnEnv();
 
 	return getAgentListEntriesFromDefinitions(ctx.cwd, trustedAgentProjectCwd(ctx), resolveTaskSessionMode, {
 		callerAgent: callerEnv.callerAgent,
@@ -160,7 +160,7 @@ function attachWidgetContext(ctx: ExtensionContext) {
 }
 
 function applySubagentLineage(ctx: ExtensionContext) {
-	const parentSession = process.env.PI_SUBAGENT_PARENT_SESSION?.trim();
+	const parentSession = childParentSession();
 
 	if (!parentSession) return;
 	const header = ctx.sessionManager.getHeader();
@@ -270,12 +270,7 @@ function classifySubagentToolCall(event: ToolCallEvent, ctx: ProjectTrustSource 
 }
 
 function deniedToolNames() {
-	return new Set(
-		(process.env.PI_DENY_TOOLS ?? "")
-			.split(",")
-			.map((s) => s.trim())
-			.filter(Boolean),
-	);
+	return new Set(launchedDeniedTools());
 }
 
 export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (message: string) => void } = {}) {

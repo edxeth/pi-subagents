@@ -1,3 +1,4 @@
+import { childSessionFile, type JobLogPlace, launchedJobLog } from "../../launch/child-launch-env.ts";
 import { randomBytes } from "node:crypto";
 import { lstatSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,10 +7,6 @@ import { formatBinaryBytes } from "./background-job-log.ts";
 import { CREATOR_HOLDER, type JobLogHolder, ownBirth, publishHolder } from "./job-log-holders.ts";
 
 const PI_JOB_LOG_TEMP_ROOT = "PI_JOB_LOG_TEMP_ROOT";
-
-export const PI_SUBAGENT_JOB_LOG_DIR = "PI_SUBAGENT_JOB_LOG_DIR";
-
-export const PI_SUBAGENT_JOB_LOG_ERROR = "PI_SUBAGENT_JOB_LOG_ERROR";
 
 export const CREATING_PREFIX = ".creating-";
 
@@ -74,7 +71,7 @@ export function subagentJobLogSession(sessionFile: string) {
 }
 
 function launchedSessionFolder(env: NodeJS.ProcessEnv) {
-	const folder = env[PI_SUBAGENT_JOB_LOG_DIR]?.trim();
+	const folder = launchedJobLog(env).folder;
 
 	return folder ? resolve(folder) : undefined;
 }
@@ -220,16 +217,10 @@ export function forgetSessionJobLogFolder() {
 	return folder;
 }
 
-function launchError(env: NodeJS.ProcessEnv) {
-	const error = env[PI_SUBAGENT_JOB_LOG_ERROR]?.trim();
+export function launchJobLog(env: NodeJS.ProcessEnv = process.env) {
+	const inherited = launchedJobLog(env).error;
 
-	return error ? error : undefined;
-}
-
-export function launchJobLogEnv(env: NodeJS.ProcessEnv = process.env) {
-	const inherited = launchError(env);
-
-	if (inherited !== undefined) return { [PI_SUBAGENT_JOB_LOG_DIR]: "", [PI_SUBAGENT_JOB_LOG_ERROR]: inherited };
+	if (inherited !== undefined) return { folder: "", error: inherited } satisfies JobLogPlace;
 	const launched = launchedSessionFolder(env);
 	const current = state.current;
 
@@ -237,19 +228,19 @@ export function launchJobLogEnv(env: NodeJS.ProcessEnv = process.env) {
 	try {
 		// WARNING: a subagent that outlived its top-level folder forwards a folder of its own, never the removed one.
 		if (launched !== undefined && current?.folder === undefined && launchedFolderThere(launched)) {
-			return { [PI_SUBAGENT_JOB_LOG_DIR]: launched, [PI_SUBAGENT_JOB_LOG_ERROR]: "" };
+			return { folder: launched, error: "" } satisfies JobLogPlace;
 		}
 
-		if (current === undefined) return { [PI_SUBAGENT_JOB_LOG_DIR]: "", [PI_SUBAGENT_JOB_LOG_ERROR]: "" };
+		if (current === undefined) return { folder: "", error: "" } satisfies JobLogPlace;
 
 		return {
-			[PI_SUBAGENT_JOB_LOG_DIR]: ensureSessionJobLogFolder(current.sessionId, current.recordsDir, env),
-			[PI_SUBAGENT_JOB_LOG_ERROR]: "",
-		};
+			folder: ensureSessionJobLogFolder(current.sessionId, current.recordsDir, env),
+			error: "",
+		} satisfies JobLogPlace;
 	} catch (error) {
 		if (!(error instanceof Error)) throw error;
 
-		return { [PI_SUBAGENT_JOB_LOG_DIR]: "", [PI_SUBAGENT_JOB_LOG_ERROR]: error.message };
+		return { folder: "", error: error.message } satisfies JobLogPlace;
 	}
 }
 
@@ -266,7 +257,7 @@ function launchedFolderThere(launched: string) {
 }
 
 export function jobLogFolderForJobs(sessionId: string, recordsDir: string, env: NodeJS.ProcessEnv = process.env) {
-	const launchFailure = launchError(env);
+	const launchFailure = launchedJobLog(env).error;
 
 	if (launchFailure !== undefined) {
 		throw new Error(`the parent session could not prepare the job log folder for this subagent: ${launchFailure}`);
@@ -281,7 +272,7 @@ export function jobLogFolderForJobs(sessionId: string, recordsDir: string, env: 
 	// WARNING: the top-level session ended and removed its folder: a subagent that outlives it keeps logs of its own.
 	if (!launchedFolderThere(launched)) return ensureSessionJobLogFolder(sessionId, recordsDir, env);
 
-	const sessionFile = env.PI_SUBAGENT_SESSION;
+	const sessionFile = childSessionFile(env);
 	const fromFile = sessionFile ? subagentJobLogSession(sessionFile) : undefined;
 	const name = fromFile ?? (isFolderName(sessionId) ? sessionId : shortSessionName(sessionId));
 	const folder = join(launched, name);

@@ -168,8 +168,10 @@ export function setSubagentBatchContinuation(continues: boolean) {
 	}
 }
 
+const DISABLE_COORDINATOR_ONLY_TURN_ENV = "PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN";
+
 function isCoordinatorOnlyTurnDisabled() {
-	return process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN === "1";
+	return process.env[DISABLE_COORDINATOR_ONLY_TURN_ENV] === "1";
 }
 
 export function requestSubagentBatchStop() {

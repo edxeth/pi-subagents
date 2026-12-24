@@ -1,8 +1,10 @@
 import { agentTag } from "./agent-tag.ts";
 import type { SessionContentBlock, SessionEntryLike, SubagentParamsInput } from "../types.ts";
 
+const DISABLE_TITLES_ENV = "PI_SUBAGENT_DISABLE_SESSION_TITLES";
+
 function areSubagentSessionTitlesDisabled() {
-	return process.env.PI_SUBAGENT_DISABLE_SESSION_TITLES === "1";
+	return process.env[DISABLE_TITLES_ENV] === "1";
 }
 
 // WARNING: keep regexes out of inline .split() arguments and chained .replace() calls, and write quotes and brackets in them as \x escapes: literal ones derail simple TS tokenizers.

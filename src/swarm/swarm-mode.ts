@@ -1,3 +1,4 @@
+import { PI_SUBAGENT_CACHE_DIR } from "../launch/child-launch-env.ts";
 import { existsSync } from "node:fs";
 import type {
 	ExtensionAPI,
@@ -5,7 +6,7 @@ import type {
 	ExtensionContext,
 	SessionEntry,
 } from "@earendil-works/pi-coding-agent";
-import { isSubagentChildEnvironment } from "../launch/child-environment.ts";
+import { isSubagentChildEnvironment } from "../launch/child-launch-env.ts";
 import { getSpawnWidthConfigError, getSpawnWidthLimit } from "../launch/spawn-width.ts";
 import { createSwarmBoard, readBoardProgress } from "./swarm-board.ts";
 import {
@@ -202,7 +203,7 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 
 		if (checkout !== undefined) {
 			ctx.ui.notify(
-				`/swarm cannot keep its board in ${swarmRoot}: that folder is inside ${checkout}, a checkout of this repository, and a worktree child would use its own copy of that folder. Set PI_SUBAGENT_CACHE_DIR to a folder outside every checkout of the repository, then run /swarm again.`,
+				`/swarm cannot keep its board in ${swarmRoot}: that folder is inside ${checkout}, a checkout of this repository, and a worktree child would use its own copy of that folder. Set ${PI_SUBAGENT_CACHE_DIR} to a folder outside every checkout of the repository, then run /swarm again.`,
 				"error",
 			);
 

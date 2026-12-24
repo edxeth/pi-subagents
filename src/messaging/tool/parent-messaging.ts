@@ -1,3 +1,4 @@
+import { childSessionFile, messagingOff } from "../../launch/child-launch-env.ts";
 import type { ExtensionAPI, ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { type FamilyChild, publishMessageFamily } from "../message-family.ts";
 import { installInboxReceiver, type MessageReceiverOptions } from "../message-receiver.ts";
@@ -165,10 +166,10 @@ export function registerParentMessaging(
 	env: NodeJS.ProcessEnv = process.env,
 	receiverOptions: MessageReceiverOptions = {},
 ) {
-	if (env.PI_SUBAGENT_DISABLE_MESSAGING === "1") return;
+	if (messagingOff(env)) return;
 	publishMessageFamily({ childByInbox, children: familyChildren });
 
-	if (env.PI_SUBAGENT_SESSION) return;
+	if (childSessionFile(env)) return;
 	installTopLevelReceiver(pi, env, receiverOptions);
 
 	if (!shouldRegister(SUBAGENT_MESSAGE_TOOL_NAME) || !shouldRegister(SUBAGENT_TOOL_NAME)) return;

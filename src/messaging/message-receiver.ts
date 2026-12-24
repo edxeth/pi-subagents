@@ -1,3 +1,4 @@
+import { childSessionFile, launchedParent, launchedTreeDirectory, messagingOff } from "../launch/child-launch-env.ts";
 import type {
 	AgentBeforeSettleEventResult,
 	CustomMessageEntryDraft,
@@ -32,14 +33,13 @@ import { incomingLetter } from "./incoming-letter.ts";
 import { type SenderLookup, senderLookup } from "./letter-sender-identity.ts";
 import { SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
 import type { MessageRule } from "../agents/message-rule-syntax.ts";
-import { launchedParentAgent, readOwnMessageRules } from "./message-rules.ts";
+import { readOwnMessageRules } from "./message-rules.ts";
 import {
 	type DeliveryState,
 	type DeliveryStateSlot,
 	type ReceiverActivity,
 	trackDeliveryState,
 } from "./receiver-delivery-state.ts";
-import { launchedTreeDirectory } from "./tree/tree-membership.ts";
 import * as receiptState from "./receipt-state.ts";
 import { awaitedQuestionId, noteShownLetter, openQuestion } from "./questions/open-question.ts";
 import { noteChildQuestionShown } from "./questions/unanswered-child-questions.ts";
@@ -557,9 +557,9 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 }
 
 export function installMessageReceiver(pi: ExtensionAPI, env: NodeJS.ProcessEnv, options: MessageReceiverOptions = {}) {
-	const sessionFile = env.PI_SUBAGENT_SESSION;
+	const sessionFile = childSessionFile(env);
 
-	if (env.PI_SUBAGENT_DISABLE_MESSAGING === "1" || !sessionFile) return undefined;
+	if (messagingOff(env) || !sessionFile) return undefined;
 
 	if (isVerifierAttemptSession(sessionFile)) {
 		installAttemptIntakeRefusal(pi, inboxPathForSession(sessionFile), options);
@@ -567,12 +567,10 @@ export function installMessageReceiver(pi: ExtensionAPI, env: NodeJS.ProcessEnv,
 		return undefined;
 	}
 
-	const parentInbox = env.PI_SUBAGENT_PARENT_INBOX || undefined;
-
 	const place: ReceiverPlace = {
 		inbox: inboxPathForSession(sessionFile),
 		transcript: sessionFile,
-		parent: parentInbox ? { inbox: parentInbox, agent: launchedParentAgent(env) } : undefined,
+		parent: launchedParent(env),
 		tree: launchedTreeDirectory(env),
 	};
 

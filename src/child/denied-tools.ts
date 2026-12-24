@@ -1,11 +1,9 @@
+import { launchedDeniedTools } from "../launch/child-launch-env.ts";
 import { SUBAGENT_DONE_TOOL_NAME } from "../tools/tool-names.ts";
 import { toolEntryMatches } from "../tools/tool-name-pattern.ts";
 
-export function getDeniedToolNames(autoExit: boolean, deniedEnv = process.env.PI_DENY_TOOLS ?? "") {
-	const denied = deniedEnv
-		.split(",")
-		.map((s) => s.trim())
-		.filter(Boolean);
+export function getDeniedToolNames(autoExit: boolean, launchedDenied: readonly string[] = launchedDeniedTools()) {
+	const denied = [...launchedDenied];
 
 	if (autoExit && !denied.includes(SUBAGENT_DONE_TOOL_NAME)) {
 		denied.push(SUBAGENT_DONE_TOOL_NAME);

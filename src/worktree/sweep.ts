@@ -1,3 +1,4 @@
+import { launchedWorktreeRoot } from "../launch/child-launch-env.ts";
 import type { Dirent } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -11,6 +12,7 @@ import {
 	realpathOfNearestExisting,
 	repositoryKey,
 	resolveWorktreeRoot,
+	WORKTREE_DIR_ENV,
 } from "./paths.ts";
 import { readBranchTip } from "./git.ts";
 import { captureRecordedWorktree } from "./recorded-capture.ts";
@@ -169,7 +171,7 @@ async function findLayoutMismatch(run: SweepRun, record: WorktreeRecord) {
 	const expected = [...new Set(expectedIn([...roots, ...realRoots]))];
 
 	if (!expected.includes(path)) {
-		return `the recorded worktree ${path} is not where this session keeps the worktree of child ${record.childId} (${expected.join(" or ")}); if it was launched under another PI_SUBAGENT_WORKTREE_DIR, start Pi with that setting to sweep it`;
+		return `the recorded worktree ${path} is not where this session keeps the worktree of child ${record.childId} (${expected.join(" or ")}); if it was launched under another ${WORKTREE_DIR_ENV}, start Pi with that setting to sweep it`;
 	}
 
 	const real = await realpathOfNearestExisting(path);
@@ -182,7 +184,7 @@ async function findLayoutMismatch(run: SweepRun, record: WorktreeRecord) {
 }
 
 function knownWorktreeRoots(env: NodeJS.ProcessEnv) {
-	const passedRoot = env.PI_SUBAGENT_WORKTREE_ROOT?.trim();
+	const passedRoot = launchedWorktreeRoot(env);
 
 	return [resolveWorktreeRoot(env), ...(passedRoot ? [resolve(passedRoot)] : [])];
 }

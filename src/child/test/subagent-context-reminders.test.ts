@@ -2,12 +2,11 @@ import { describe, it } from "node:test";
 import {
 	getContextReminderThresholds,
 	installSubagentContextReminders,
-	parseContextWarnStep,
-	parseContextWarnThreshold,
 	rearmContextThresholds,
 	SUBAGENT_CONTEXT_REMINDER_ENTRY,
 	selectContextReminder,
 } from "../context-reminders.ts";
+import { parseContextWarnStep, parseContextWarnThreshold } from "../../launch/child-launch-env.ts";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { assert, createTestDir, join, readFileSync, rmSync, writeFileSync } from "../../../test/support/index.ts";
 import { extensionContext } from "../../../test/support/extension-context.ts";

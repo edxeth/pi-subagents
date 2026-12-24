@@ -1,10 +1,10 @@
+import { parseTimeoutWarnThreshold } from "./child-launch-env.ts";
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { AgentDefaults } from "../agents/definitions.ts";
 import { getAgentConfigDir } from "../agents/definitions.ts";
 import { herdrAppRequiredMessage, isHerdrAppSetup } from "../mux.ts";
-import { parseTimeoutWarnThreshold } from "../child/timeout-reminders.ts";
 import type { ParentClosePolicy, RunningSubagent, SubagentParamsInput, SubagentTimeoutBudget } from "../types.ts";
 
 export function getSubagentAgentRequirementError(
@@ -78,13 +78,15 @@ export function resolveSubagentNoSession(agentDefs: AgentDefaults | null) {
 	return agentDefs?.noSession ?? false;
 }
 
+const WORKTREE_DEFAULT_ENV = "PI_SUBAGENT_WORKTREE";
+
 export function resolveSubagentWorktree(
 	agentDefs: Pick<AgentDefaults, "worktree" | "llmAsVerifier"> | null,
-	env: { PI_SUBAGENT_WORKTREE?: string } = process.env,
+	env: Readonly<Record<string, string | undefined>> = process.env,
 ) {
 	if (agentDefs?.llmAsVerifier === true) return false;
 
-	return agentDefs?.worktree ?? env.PI_SUBAGENT_WORKTREE === "1";
+	return agentDefs?.worktree ?? env[WORKTREE_DEFAULT_ENV] === "1";
 }
 
 export function resolveSubagentReportContextUsage(agentDefs: AgentDefaults | null) {

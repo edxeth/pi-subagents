@@ -26,7 +26,7 @@ import {
 	idleAlertStepToSend,
 	idleAlertText,
 	nextIdleAlert,
-	parseIdleAlertSetting,
+	idleAlertSetting,
 	PI_SUBAGENT_IDLE_ALERT,
 	progressMark,
 	type SilenceClock,
@@ -45,7 +45,7 @@ import { onRosterChange } from "../agents/roster-change.ts";
 import { type ParentMessageSink, parentMessageSink } from "../messaging/parent-delivery.ts";
 import { settledByInterrupt } from "../messaging/run-interrupt.ts";
 import { type StreakAlertDetails, streakAlertText } from "./repeated-call-alert-text.ts";
-import { isSubagentChildEnvironment } from "../launch/child-environment.ts";
+import { isSubagentChildEnvironment } from "../launch/child-launch-env.ts";
 import {
 	noteOwnActivity,
 	ownJobsClockRunning,
@@ -111,7 +111,7 @@ export interface IdleAlertOptions {
 
 function defaultIdleAlertOptions() {
 	return {
-		setting: parseIdleAlertSetting(process.env[PI_SUBAGENT_IDLE_ALERT]),
+		setting: idleAlertSetting(),
 		canMessage: true,
 		now: Date.now(),
 	} satisfies IdleAlertOptions;
@@ -519,7 +519,7 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 		stopped = false;
 
 		if (event.reason !== "reload") slot.stoppedByEscape = false;
-		setting = parseIdleAlertSetting(process.env[PI_SUBAGENT_IDLE_ALERT]);
+		setting = idleAlertSetting();
 		startOwnJobsChain(startCtx.sessionManager.getSessionId(), Date.now(), event.reason === "reload");
 
 		if (setting.kind === "invalid" && event.reason !== "reload") {

@@ -2,6 +2,8 @@ import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { buildParentEnvSnapshot } from "./child-env.ts";
 
+const PI_COMMAND_ENV = "PI_SUBAGENT_PI_COMMAND";
+
 export interface PiInvocation {
 	command: string;
 	args: string[];
@@ -49,7 +51,7 @@ export function parseCommandWords(command: string) {
 
 	if (escaping) current += "\\";
 
-	if (quote !== null) throw new Error("PI_SUBAGENT_PI_COMMAND has an unterminated quote");
+	if (quote !== null) throw new Error(`${PI_COMMAND_ENV} has an unterminated quote`);
 
 	if (current) words.push(current);
 
@@ -58,14 +60,18 @@ export function parseCommandWords(command: string) {
 
 type ParentProcess = Pick<NodeJS.Process, "argv" | "execPath">;
 
+function piCommandOverride() {
+	return process.env[PI_COMMAND_ENV]?.trim();
+}
+
 export function getPiInvocation(args: string[], parent: ParentProcess = process) {
-	const override = process.env.PI_SUBAGENT_PI_COMMAND?.trim();
+	const override = piCommandOverride();
 
 	if (override) {
 		const parts = parseCommandWords(override);
 
 		if (parts.length === 0) {
-			throw new Error("PI_SUBAGENT_PI_COMMAND did not contain a command");
+			throw new Error(`${PI_COMMAND_ENV} did not contain a command`);
 		}
 
 		return { command: parts[0], args: [...parts.slice(1), ...args] } satisfies PiInvocation;
@@ -92,7 +98,7 @@ function getParentPiInvocation(args: string[], parent: ParentProcess) {
 }
 
 export function childRunsParentPi(parent: ParentProcess = process) {
-	return !process.env.PI_SUBAGENT_PI_COMMAND?.trim() && getParentPiInvocation([], parent) !== undefined;
+	return !piCommandOverride() && getParentPiInvocation([], parent) !== undefined;
 }
 
 export function getSubagentChildProcessEnv(

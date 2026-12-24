@@ -48,8 +48,10 @@ interface Marker {
 	createdAt: string;
 }
 
+const VERIFIER_VENV_ENV = "PI_SUBAGENT_LLM_VERIFIER_VENV";
+
 function overriddenVerifierVenvRoot() {
-	return process.env.PI_SUBAGENT_LLM_VERIFIER_VENV?.trim() || null;
+	return process.env[VERIFIER_VENV_ENV]?.trim() || null;
 }
 
 function defaultVerifierVenvRoot() {
@@ -138,7 +140,7 @@ function installWithUv(root: string, uv: string) {
 		throw new VerifierRuntimeError(`uv venv failed to create the verifier venv:\n${tail(create.stderr)}`, [
 			`Retry manually: ${uv} venv ${venvDir}`,
 			`Then: ${uv} pip install --python ${venvPython(venvDir)} llm-verifier==${LLM_VERIFIER_VERSION}`,
-			`Or set PI_SUBAGENT_LLM_VERIFIER_VENV to a pre-provisioned venv root.`,
+			`Or set ${VERIFIER_VENV_ENV} to a pre-provisioned venv root.`,
 		]);
 	}
 
@@ -151,7 +153,7 @@ function installWithUv(root: string, uv: string) {
 			`uv pip install llm-verifier==${LLM_VERIFIER_VERSION} failed (network, index, or disk). Installer output:\n${tail(install.stderr || install.stdout)}`,
 			[
 				`Retry manually: ${uv} pip install --python ${python} llm-verifier==${LLM_VERIFIER_VERSION}`,
-				"Check network access to pypi.org, or set PI_SUBAGENT_LLM_VERIFIER_VENV to a pre-provisioned venv root.",
+				`Check network access to pypi.org, or set ${VERIFIER_VENV_ENV} to a pre-provisioned venv root.`,
 			],
 		);
 	}
@@ -186,7 +188,7 @@ function installWithPythonVenv(root: string, python3: string) {
 			`pip install llm-verifier==${LLM_VERIFIER_VERSION} failed (network, index, or disk). Installer output:\n${tail(pip.stderr || pip.stdout)}`,
 			[
 				`Retry manually: ${python} -m pip install llm-verifier==${LLM_VERIFIER_VERSION}`,
-				"Check network access to pypi.org, or set PI_SUBAGENT_LLM_VERIFIER_VENV to a pre-provisioned venv root.",
+				`Check network access to pypi.org, or set ${VERIFIER_VENV_ENV} to a pre-provisioned venv root.`,
 			],
 		);
 	}
@@ -266,7 +268,7 @@ function provisionVerifierRuntime(root: string, lockPath: string) {
 				`The verifier venv was created but the library failed validation: ${validation.error ?? "unknown error"}`,
 				[
 					`Reinstall manually: ${installed.python} -m pip install --force-reinstall llm-verifier==${LLM_VERIFIER_VERSION}`,
-					`Or set PI_SUBAGENT_LLM_VERIFIER_VENV to a pre-provisioned venv root.`,
+					`Or set ${VERIFIER_VENV_ENV} to a pre-provisioned venv root.`,
 				],
 			);
 		}

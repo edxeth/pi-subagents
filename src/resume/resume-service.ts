@@ -1,3 +1,4 @@
+import { launchAddresses, parseSpawnEnv, verifiedRunDirectory } from "../launch/child-launch-env.ts";
 import { agentTag } from "../agents/agent-tag.ts";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -12,7 +13,7 @@ import { clearSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import { assertStoredPolicyValid, readSubagentLaunchMetadataEntries } from "../session/launch-metadata-reader.ts";
 import { clearSubagentTimeoutSidecar, readSubagentTimeoutSidecar } from "../child-run/timeout/timeout-sidecar.ts";
 import { getEntryCount } from "../session/session.ts";
-import { removeRunUsageFiles, runUsageFilesOf } from "../session/run-usage.ts";
+import { removeRunUsageFiles } from "../session/run-usage.ts";
 import {
 	isResumeMode,
 	readSubagentExtensionEntry,
@@ -21,7 +22,6 @@ import {
 	writeSubagentLaunchMetadataEntry,
 	writeSubagentModelStateEntries,
 } from "../session/session-files.ts";
-import { parseSpawnEnv } from "../launch/spawn-policy.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";
 import { assertNotVerifierAttemptSession } from "../vf/run/attempt-session.ts";
 import { buildResumeEnvVars } from "./resume-env.ts";
@@ -85,9 +85,9 @@ export interface ResumeSessionInput {
 export async function resumeSubagentSession(requestedInput: ResumeSessionInput, runtime: ResumeServiceRuntime) {
 	const input = { ...requestedInput, sessionFile: resolve(requestedInput.sessionFile) };
 	assertNotVerifierAttemptSession(input.sessionFile, process.cwd());
-	const verifiedRunDir = process.env.PI_SUBAGENT_VF_RUN_DIR;
+	const verifiedRunDir = verifiedRunDirectory();
 
-	if (verifiedRunDir && verifiedRunDir.trim()) {
+	if (verifiedRunDir) {
 		throw new Error(
 			`Session ${input.sessionFile} cannot be resumed from an attempt of the llm-as-a-verifier run in ${verifiedRunDir}; ` +
 				"attempts do not resume sessions. Start a new launch of the agent for follow-up work.",
@@ -453,7 +453,7 @@ async function resumeClaimedSession(
 	const targetCwd = resolveResumeTargetCwd(records);
 	const targetDefs = loadResumeTargetDefaults(targetAgent, targetCwd, input.trustedProjectCwd);
 
-	const callerEnv = parseSpawnEnv(process.env);
+	const callerEnv = parseSpawnEnv();
 
 	const { narrowedSpawnBudget, resumeSpawnEnv } = resolveResumeSpawnAccess(
 		callerEnv,
@@ -523,9 +523,7 @@ async function resumeClaimedSession(
 			resumeStartTime,
 			runtime,
 			worktree: worktree?.worktree,
-			parentInbox: resumeEnvVars.PI_SUBAGENT_PARENT_INBOX,
-			treeDirectory: resumeEnvVars.PI_SUBAGENT_TREE_DIR,
-			runUsageFiles: runUsageFilesOf(resumeEnvVars),
+			...launchAddresses(resumeEnvVars),
 			surfaceOwner: resumeSurfaceOwner(parent),
 		});
 

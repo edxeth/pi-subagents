@@ -118,17 +118,9 @@ function hasUsage({ usage }: ModelUsage) {
 	return usage.cost.total > 0 || usage.input + usage.output + usage.cacheRead + usage.cacheWrite > 0;
 }
 
-export const PI_SUBAGENT_RUN_USAGE_FILE = "PI_SUBAGENT_RUN_USAGE_FILE";
-
 // WARNING: one file per launched process (ADR 0010): a report of an earlier or overlapping process never matches this one.
 export function newRunUsageFile(sessionFile: string) {
 	return `${sessionSidecarPath(sessionFile, "run-usage")}-${randomUUID()}`;
-}
-
-export function runUsageFilesOf(launchEnv: Readonly<Record<string, string>>) {
-	const file = launchEnv[PI_SUBAGENT_RUN_USAGE_FILE];
-
-	return file ? [file] : [];
 }
 
 // WARNING: a report that a process wrote after its parent stopped watching it is never collected; the next launch of the session removes it.

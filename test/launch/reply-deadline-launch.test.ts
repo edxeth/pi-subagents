@@ -1,8 +1,8 @@
 import type { AgentDefaults } from "../../src/agents/definitions.ts";
 import { buildPersistedSubagentLaunchMetadata } from "../../src/launch/launch-metadata.ts";
-import { getBaseSubagentEnvVars } from "../../src/launch/prep.ts";
+import { getBaseSubagentEnvVars } from "../../src/testing/base-launch-env.ts";
 import { getSkillVisibilitySpec } from "../../src/launch/skills/skill-visibility.ts";
-import { PI_SUBAGENT_REPLY_DEADLINE, replyDeadlineMs } from "../../src/messaging/questions/reply-deadline.ts";
+import { PI_SUBAGENT_REPLY_DEADLINE, replyDeadlineMs } from "../../src/launch/child-launch-env.ts";
 import { buildResumeEnvVars } from "../../src/resume/resume-env.ts";
 import type { StoredSubagentLaunchMetadata } from "../../src/session/session-files.ts";
 import { buildResumeSpawnEnv } from "../../src/launch/spawn-policy.ts";

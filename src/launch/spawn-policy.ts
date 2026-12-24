@@ -1,4 +1,5 @@
 import { SPAWNING_TOOL_NAMES } from "../tools/tool-names.ts";
+import type { SpawnGrant } from "./child-launch-env.ts";
 import { resolveSpawnWidth } from "./spawn-width.ts";
 
 export interface SpawnPolicyInput {
@@ -23,51 +24,14 @@ export interface SpawnPolicyResult {
 	effectiveWidth: number | null;
 }
 
-interface ParsedSpawnEnv {
-	callerAgent: string | null;
-	callerBudget: number | null;
-	envDepthCeiling: number | null;
-	envWidthCeiling: number | null;
-	callerSpawnable: string[] | true;
-}
-
 export interface PersistedSpawnGrant {
 	spawnableAgents?: string[] | true;
 	spawnBudget?: number | null;
 }
 
 interface ResumeSpawnEnv {
-	PI_SUBAGENT_SPAWN_BUDGET: string;
-	PI_SUBAGENT_SPAWNABLE: string;
-	PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE: string;
+	grant: SpawnGrant;
 	denyToolsToAdd: string[];
-}
-
-const SPAWNABLE_ANY = "true";
-
-function parseNonNegativeInteger(value: string | undefined) {
-	if (value === undefined || !/^\d+$/.test(value.trim())) return null;
-	const parsed = Number(value.trim());
-
-	return Number.isSafeInteger(parsed) ? parsed : null;
-}
-
-function parseSpawnBudget(value: string | undefined) {
-	if (value === undefined) return null;
-	const parsed = parseNonNegativeInteger(value);
-
-	return parsed === null ? 0 : parsed;
-}
-
-function parseSpawnable(value: string | undefined) {
-	if (value === undefined) return true satisfies string[] | true;
-
-	if (value.trim() === SPAWNABLE_ANY || value.trim() === "all") return true satisfies string[] | true;
-
-	return value
-		.split(",")
-		.map((name) => name.trim())
-		.filter(Boolean) satisfies string[] | true;
 }
 
 function isVisibleToCaller(callerAgent: string | null, targetVisibleTo: string[]) {
@@ -148,20 +112,6 @@ export function resolveSpawnPolicy(input: SpawnPolicyInput) {
 	} satisfies SpawnPolicyResult;
 }
 
-export function parseSpawnEnv(env: Record<string, string | undefined>) {
-	return {
-		callerAgent: env.PI_SUBAGENT_AGENT?.trim() || null,
-		callerBudget: parseSpawnBudget(env.PI_SUBAGENT_SPAWN_BUDGET),
-		envDepthCeiling: parseNonNegativeInteger(env.PI_SUBAGENT_SPAWN_DEPTH),
-		envWidthCeiling: parseNonNegativeInteger(
-			env.PI_SUBAGENT_AGENT?.trim() && env.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE !== undefined
-				? env.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE
-				: env.PI_SUBAGENT_SPAWN_WIDTH,
-		),
-		callerSpawnable: parseSpawnable(env.PI_SUBAGENT_SPAWNABLE),
-	} satisfies ParsedSpawnEnv;
-}
-
 export function narrowSpawnBudget(
 	persisted: Pick<PersistedSpawnGrant, "spawnBudget"> | undefined,
 	callerBudget: number | null,
@@ -180,9 +130,11 @@ export function buildResumeSpawnEnv(
 	effectiveWidth: number | null,
 ) {
 	return {
-		PI_SUBAGENT_SPAWN_BUDGET: String(narrowedBudget > 0 ? narrowedBudget : 0),
-		PI_SUBAGENT_SPAWNABLE: persisted?.spawnableAgents === true ? "true" : (persisted?.spawnableAgents ?? []).join(","),
-		PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE: effectiveWidth === null ? "" : String(effectiveWidth),
+		grant: {
+			budget: narrowedBudget > 0 ? narrowedBudget : 0,
+			spawnable: persisted?.spawnableAgents ?? [],
+			width: effectiveWidth,
+		},
 		denyToolsToAdd: narrowedBudget > 0 ? [] : [...SPAWNING_TOOL_NAMES],
 	} satisfies ResumeSpawnEnv;
 }

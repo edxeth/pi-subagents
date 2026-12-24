@@ -1,3 +1,4 @@
+import { childSessionFile } from "../launch/child-launch-env.ts";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { settledByInterrupt } from "../messaging/run-interrupt.ts";
@@ -21,7 +22,7 @@ export function clearRunOpenMarker(sessionFile: string) {
 }
 
 export function installRunOpenMarker(pi: Pick<ExtensionAPI, "on">, env: NodeJS.ProcessEnv = process.env) {
-	const sessionFile = env.PI_SUBAGENT_SESSION;
+	const sessionFile = childSessionFile(env);
 
 	if (!sessionFile) return;
 

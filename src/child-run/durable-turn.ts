@@ -2,7 +2,7 @@ import type { CustomMessageEntryDraft, ExtensionAPI } from "@earendil-works/pi-c
 import { runningJobCount, subscribeJobs } from "../jobs/background-jobs.ts";
 import { outstandingWork } from "./outstanding-work.ts";
 
-const DISABLE_ENV = "PI_SUBAGENT_DISABLE_DURABLE_TURN";
+export const DISABLE_DURABLE_TURN_ENV = "PI_SUBAGENT_DISABLE_DURABLE_TURN";
 
 interface DurableTurnSlot {
 	wakes: Set<() => void>;
@@ -17,7 +17,7 @@ declare global {
 const slot = (globalThis.piSubagentsDurableTurnV2 ??= { wakes: new Set(), holdStarts: new Set() });
 
 export function durableTurnEnabled(mode: string, env: NodeJS.ProcessEnv = process.env) {
-	return (mode === "print" || mode === "json") && env[DISABLE_ENV] !== "1";
+	return (mode === "print" || mode === "json") && env[DISABLE_DURABLE_TURN_ENV] !== "1";
 }
 
 function reportingChildren() {

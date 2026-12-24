@@ -6,13 +6,12 @@ import {
 	type RelationKeyword,
 } from "../agents/message-rule-syntax.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "../tools/tool-names.ts";
-import { parentProcessEnv } from "../child/parent-process.ts";
-
-const PI_SUBAGENT_MESSAGE_TO = "PI_SUBAGENT_MESSAGE_TO";
-
-const PI_SUBAGENT_MESSAGE_FROM = "PI_SUBAGENT_MESSAGE_FROM";
-
-const PI_SUBAGENT_PARENT_AGENT = "PI_SUBAGENT_PARENT_AGENT";
+import {
+	childAgent,
+	childSessionFile,
+	type LaunchedMessageRules,
+	launchedMessageRules,
+} from "../launch/child-launch-env.ts";
 
 export const AGENTLESS_SUBAGENT = "subagent";
 
@@ -80,20 +79,12 @@ export function parentFactsFromAgent(agent: string | undefined) {
 	return parentFacts({ root: agent === "", agent: agent || undefined });
 }
 
-function ownLetterAgent(env: NodeJS.ProcessEnv) {
-	return env.PI_SUBAGENT_SESSION ? env.PI_SUBAGENT_AGENT || AGENTLESS_SUBAGENT : "";
-}
-
-export function parentIdentityEnv(env: NodeJS.ProcessEnv = process.env) {
-	return { [PI_SUBAGENT_PARENT_AGENT]: ownLetterAgent(env), ...parentProcessEnv() };
+export function ownLetterAgent(env: NodeJS.ProcessEnv = process.env) {
+	return childSessionFile(env) ? (childAgent(env) ?? AGENTLESS_SUBAGENT) : "";
 }
 
 export function parentFactsForChildren(env: NodeJS.ProcessEnv = process.env) {
 	return parentFactsFromAgent(ownLetterAgent(env));
-}
-
-export function launchedParentAgent(env: NodeJS.ProcessEnv) {
-	return env[PI_SUBAGENT_PARENT_AGENT];
 }
 
 export function canAskParent(messageTo: MessageRule, deniedTools: readonly string[], parent: MemberFacts) {
@@ -178,29 +169,15 @@ export function launchMessageRules(definition: { messageTo?: MessageRule; messag
 	return rules;
 }
 
-export function messageRuleEnv(rules: LaunchMessageRules | undefined) {
+export function completeMessageRules(rules: LaunchMessageRules | undefined) {
 	return {
-		[PI_SUBAGENT_MESSAGE_TO]: rules?.messageTo ?? formatMessageRule(DEFAULT_MESSAGE_RULE),
-		[PI_SUBAGENT_MESSAGE_FROM]: rules?.messageFrom ?? formatMessageRule(DEFAULT_MESSAGE_RULE),
-	};
+		messageTo: rules?.messageTo ?? formatMessageRule(DEFAULT_MESSAGE_RULE),
+		messageFrom: rules?.messageFrom ?? formatMessageRule(DEFAULT_MESSAGE_RULE),
+	} satisfies LaunchedMessageRules;
 }
 
 export function launchedRule(text: string | undefined) {
 	return text === undefined ? DEFAULT_MESSAGE_RULE : parseMessageRule(text);
-}
-
-function readRuleVariable(env: NodeJS.ProcessEnv, name: string) {
-	const value = env[name];
-
-	if (value === undefined) return DEFAULT_MESSAGE_RULE;
-
-	try {
-		return parseMessageRule(value);
-	} catch (error) {
-		const reason = error instanceof Error ? error.message : String(error);
-
-		throw new Error(`${name} is not a message rule (${JSON.stringify(value)}): ${reason}.`, { cause: error });
-	}
 }
 
 interface MessageRules {
@@ -209,11 +186,13 @@ interface MessageRules {
 }
 
 export function readOwnMessageRules(env: NodeJS.ProcessEnv) {
-	if (!env.PI_SUBAGENT_SESSION)
+	if (!childSessionFile(env))
 		return { messageTo: TOP_LEVEL_MESSAGE_RULE, messageFrom: TOP_LEVEL_MESSAGE_RULE } satisfies MessageRules;
 
+	const { messageTo, messageFrom } = launchedMessageRules(env);
+
 	return {
-		messageTo: readRuleVariable(env, PI_SUBAGENT_MESSAGE_TO),
-		messageFrom: readRuleVariable(env, PI_SUBAGENT_MESSAGE_FROM),
+		messageTo: messageTo ?? DEFAULT_MESSAGE_RULE,
+		messageFrom: messageFrom ?? DEFAULT_MESSAGE_RULE,
 	} satisfies MessageRules;
 }

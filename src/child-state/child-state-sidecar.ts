@@ -16,8 +16,6 @@ import { sessionSidecarPath } from "../session/session-sidecars.ts";
 // WARNING: the form of foreground-bash-calls.ts's invocation nonce; any other marker reads as not movable.
 const MOVABLE_INVOCATION = /^[0-9a-f]{32}$/;
 
-export const PI_SUBAGENT_DISABLE_OBSERVATION = "PI_SUBAGENT_DISABLE_OBSERVATION";
-
 const CHILD_STATE_VERSION = 1;
 
 const CHILD_STATE_FILE_MODE = 0o600;

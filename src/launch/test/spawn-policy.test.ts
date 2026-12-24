@@ -1,8 +1,9 @@
 import { afterEach, assert, buildPreparedLaunch, describe, it } from "../../../test/support/index.ts";
 import { resetSubagentStateForTest } from "../../../test/support/project.ts";
 import { isolateAmbientSpawnGrant } from "../../../test/support/ambient-spawn-grant.ts";
-import { getBaseSubagentEnvVars } from "../prep.ts";
-import { parseSpawnEnv, resolveSpawnPolicy, type SpawnPolicyInput } from "../spawn-policy.ts";
+import { getBaseSubagentEnvVars } from "../../testing/base-launch-env.ts";
+import { parseSpawnEnv } from "../child-launch-env.ts";
+import { resolveSpawnPolicy, type SpawnPolicyInput } from "../spawn-policy.ts";
 import type { AgentDefaults } from "../../agents/definitions.ts";
 
 isolateAmbientSpawnGrant();

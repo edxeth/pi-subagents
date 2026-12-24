@@ -31,7 +31,6 @@ import {
 } from "../launch/policy.ts";
 import {
 	getApprovalLaunchArgs,
-	getBaseSubagentEnvVars,
 	getExtensionLaunchArgs,
 	getPersistedApprovalLaunchArgs,
 	getPersistedSessionParityArgs,
@@ -42,6 +41,7 @@ import {
 	resolveAvailableModelRef,
 } from "../launch/prep.ts";
 import { buildPersistedSubagentLaunchMetadata } from "../launch/launch-metadata.ts";
+import { getBaseSubagentEnvVars } from "./base-launch-env.ts";
 import { getSkillVisibilitySpec } from "../launch/skills/skill-visibility.ts";
 import { writeResumeTaskArtifact, writeSystemPromptArtifact } from "../launch/prompt-artifacts.ts";
 import {

@@ -1,3 +1,4 @@
+import { childSessionFile } from "../launch/child-launch-env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { writeSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import type { JsonObject } from "../session/session-json.ts";
@@ -47,7 +48,7 @@ function appendCompletionEntry(deps: ExitSignalWriterDeps, contextPressure: bool
 
 export function createExitSignalWriter(deps: ExitSignalWriterDeps) {
 	return function writeExitSignal(payload: JsonObject, opts?: { supersede?: boolean; autonomous?: boolean }) {
-		const sessionFile = process.env.PI_SUBAGENT_SESSION;
+		const sessionFile = childSessionFile();
 
 		if (!sessionFile) return "no-session" as const;
 		const { isNormalCompletion, contextPressure, failedWhileSpent } = classifyExitPayload(deps, payload, opts);

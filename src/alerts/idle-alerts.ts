@@ -38,6 +38,10 @@ export type IdleAlertSetting =
 	| { kind: "off" }
 	| { kind: "invalid"; raw: string };
 
+export function idleAlertSetting(env: NodeJS.ProcessEnv = process.env) {
+	return parseIdleAlertSetting(env[PI_SUBAGENT_IDLE_ALERT]);
+}
+
 export function parseIdleAlertSetting(raw: string | undefined) {
 	const trimmed = raw?.trim() ?? "";
 

@@ -1,13 +1,9 @@
+import { type parseSpawnEnv } from "../launch/child-launch-env.ts";
 import { loadAgentDefaults as loadAgentDefaultsFromDefinitions } from "../agents/definitions.ts";
 import type { ResumeLaunchMetadata } from "./resume.ts";
 import { resolveSubagentCwd } from "../launch/process/runtime-paths.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
-import {
-	buildResumeSpawnEnv,
-	narrowSpawnBudget,
-	type parseSpawnEnv,
-	resolveSpawnPolicy,
-} from "../launch/spawn-policy.ts";
+import { buildResumeSpawnEnv, narrowSpawnBudget, resolveSpawnPolicy } from "../launch/spawn-policy.ts";
 
 export function resolveResumeTargetAgent(
 	launchMetadata: StoredSubagentLaunchMetadata | undefined,

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { isMuxAvailable, resolveHerdrPlacementPolicy } from "../mux.ts";
+import { herdrPlacementSetting, isMuxAvailable, resolveHerdrPlacementPolicy } from "../mux.ts";
 import { ChildSessionStorage } from "../session/child-session-storage.ts";
 import { getEntryCount } from "../session/session.ts";
 import { writeVerifierAttemptSidecar } from "../vf/run/verifier-attempt-sidecar.ts";
@@ -11,30 +11,27 @@ import {
 	type SubagentSessionMode,
 } from "../session/session-files.ts";
 import type { SubagentParamsInput, WorktreeFallback } from "../types.ts";
-import { buildAppendSystemPromptEnv } from "./append-system.ts";
-import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
+import { launchedAppendSystemPrompt } from "./append-system.ts";
 import { parseEnvString } from "./process/env.ts";
 import { buildPersistedSubagentLaunchMetadata } from "./launch-metadata.ts";
 import { freezeLaunchBlueprint, type LaunchRuntimeOverrides, resolveForcedChildCwd } from "./launch-overrides.ts";
-import { PI_SUBAGENT_TREE_DIR } from "../messaging/tree/tree-membership.ts";
-import { newRunUsageFile, PI_SUBAGENT_RUN_USAGE_FILE } from "../session/run-usage.ts";
 import { resolveSubagentNoSession, resolveSubagentParentClosePolicy } from "./policy.ts";
 import {
-	getBaseSubagentEnvVars,
+	freshLaunchEnv,
 	type PreparedSubagentLaunch,
 	prepareSubagentLaunch,
 	type SubagentLaunchContext,
 } from "./prep.ts";
 import { getNoSessionSeedMode, seedPreparedSubagentSession } from "./seed-child-session.ts";
 import {
+	childFolderWorktree,
 	childSkillLaunchArgs,
-	childWorktreeEnv,
-	folderWorktreeEnv,
 	keepFolderWorktreeForContinuedChild,
 	type LaunchedChildWorktree,
+	noOwnWorktree,
 	prepareChildWorktree,
 	type ProvisionedChildWorktree,
-	provisionedChildWorktreeEnv,
+	provisionedOwnWorktree,
 	runDiscardingOnFailure,
 } from "../worktree/lifecycle/worktree-launch.ts";
 
@@ -81,7 +78,7 @@ function resolveRuntimeOverrides(params: SubagentParamsInput) {
 function resolveHerdrPlacement(mode: ResumeMode, agentEnv: Record<string, string>) {
 	if (mode !== "interactive" || !isMuxAvailable()) return undefined;
 
-	return resolveHerdrPlacementPolicy(agentEnv.PI_SUBAGENT_HERDR_PLACEMENT ?? process.env.PI_SUBAGENT_HERDR_PLACEMENT);
+	return resolveHerdrPlacementPolicy(herdrPlacementSetting(agentEnv) ?? herdrPlacementSetting());
 }
 
 async function persistLaunchMetadata(
@@ -95,34 +92,6 @@ async function persistLaunchMetadata(
 		if (seedMode === "fork") storage.writeModelState(launchMetadata);
 		await storage.writeLaunchMetadataWhenReady(launchMetadata, 0);
 	}
-}
-
-function applyChildSessionEnv(
-	prepared: PreparedSubagentLaunch,
-	params: SubagentParamsInput,
-	launchMetadata: PersistedSubagentLaunchMetadata,
-	worktreeEnv: Record<string, string>,
-) {
-	const envVars = getBaseSubagentEnvVars(prepared, params, resolveEffectiveSessionMode);
-
-	Object.assign(
-		envVars,
-		buildAppendSystemPromptEnv({
-			inheritAppendSystem: launchMetadata.inheritAppendSystem === true,
-			systemPromptMode: launchMetadata.systemPromptMode,
-			systemPrompt: launchMetadata.systemPrompt,
-			boundarySystemPrompt: launchMetadata.boundarySystemPrompt ? CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT : undefined,
-		}),
-	);
-	envVars.PI_SUBAGENT_AUTO_EXIT = prepared.agentDefs?.autoExit ? "1" : "";
-	envVars.PI_SUBAGENT_SESSION = prepared.subagentSessionFile;
-	// WARNING: always set, also blank: a child that spawns passes its own report file down otherwise.
-	envVars[PI_SUBAGENT_RUN_USAGE_FILE] = launchMetadata.verifierRun ? "" : newRunUsageFile(prepared.subagentSessionFile);
-
-	if (launchMetadata.verifierRun) envVars[PI_SUBAGENT_TREE_DIR] = "";
-	Object.assign(envVars, worktreeEnv);
-
-	return envVars;
 }
 
 export async function coordinateSubagentLaunch(
@@ -210,12 +179,16 @@ async function finishCoordinatedLaunch(
 
 	const { provisionedWorktree } = options;
 
-	const worktreeEnv = {
-		...(provisionedWorktree ? provisionedChildWorktreeEnv(provisionedWorktree) : childWorktreeEnv(worktree)),
-		...folderWorktreeEnv(worktree?.metadata ?? provisionedWorktree, childCwd),
-	};
+	const envVars = freshLaunchEnv(prepared, params, {
+		sessionMode,
+		verifierAttempt: launchMetadata.verifierRun !== undefined,
+		appendSystemPrompt: launchedAppendSystemPrompt(launchMetadata),
+		worktree: provisionedWorktree
+			? provisionedOwnWorktree(provisionedWorktree)
+			: (worktree?.metadata ?? noOwnWorktree()),
+		folderWorktree: childFolderWorktree(worktree?.metadata ?? provisionedWorktree, childCwd),
+	});
 
-	const envVars = applyChildSessionEnv(prepared, params, launchMetadata, worktreeEnv);
 	const skillLaunchArgs = await childSkillLaunchArgs(worktree ?? provisionedWorktree, prepared, options.mode, ctx.cwd);
 
 	const launchEntryCount = existsSync(prepared.subagentSessionFile) ? getEntryCount(prepared.subagentSessionFile) : 0;

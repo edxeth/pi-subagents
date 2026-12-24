@@ -1,13 +1,13 @@
+import { childSessionFile, launchedIdleTimeout } from "../launch/child-launch-env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { clearSubagentProgressSidecar, writeSubagentProgressSidecar } from "../session/progress-sidecar.ts";
-import { parseTimeoutSeconds, PI_SUBAGENT_IDLE_TIMEOUT } from "./timeout-reminders.ts";
 
 const PROGRESS_WRITE_INTERVAL_MS = 1000;
 
 export function installChildProgressStamp(pi: ExtensionAPI, env: NodeJS.ProcessEnv = process.env) {
-	const sessionFile = env.PI_SUBAGENT_SESSION;
+	const sessionFile = childSessionFile(env);
 
-	if (!sessionFile || parseTimeoutSeconds(env[PI_SUBAGENT_IDLE_TIMEOUT]) === null) return;
+	if (!sessionFile || launchedIdleTimeout(env) === null) return;
 	let completedOutputs = 0;
 	let lastWriteAt = Number.NEGATIVE_INFINITY;
 

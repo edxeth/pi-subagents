@@ -1,3 +1,4 @@
+import { placeChildInSurface } from "../launch/child-launch-env.ts";
 import { spawn, type SpawnOptions } from "node:child_process";
 import { startHostedBackgroundChild } from "../launch/process/background-host.ts";
 import { endChildInput } from "../launch/process/child-input.ts";
@@ -11,7 +12,13 @@ import {
 } from "../launch/process/spawn-acknowledgement.ts";
 import { forgetLauncherLink } from "../launch/process/launcher-link.ts";
 import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from "../launch/process/shell-command.ts";
-import { closeSurface, createSurface, resolveHerdrPlacementPolicy, sendShellCommand } from "../mux.ts";
+import {
+	closeSurface,
+	createSurface,
+	herdrPlacementSetting,
+	resolveHerdrPlacementPolicy,
+	sendShellCommand,
+} from "../mux.ts";
 import { untilChildSpawns } from "../child-run/watch/child-start-wait.ts";
 import { resolveResumeHerdrPlacementPolicy } from "./resume-invocation.ts";
 import { getDoneSentinelFile } from "../session/session-files.ts";
@@ -142,7 +149,7 @@ async function prepareResumeShell(input: ResumeInteractiveDeliveryInput) {
 	const surfaceName = input.invocationMetadata?.sessionTitle ?? input.displayName;
 
 	const policy = resolveHerdrPlacementPolicy(
-		resolveResumeHerdrPlacementPolicy(input.invocationMetadata, process.env.PI_SUBAGENT_HERDR_PLACEMENT),
+		resolveResumeHerdrPlacementPolicy(input.invocationMetadata, herdrPlacementSetting()),
 	);
 
 	input.running.herdrPlacementPolicy = policy;
@@ -155,7 +162,7 @@ async function prepareResumeShell(input: ResumeInteractiveDeliveryInput) {
 
 	const doneSentinelFile = getDoneSentinelFile(input.sessionFile, input.running.id);
 	const piArgs = buildResumeInteractivePiArgs(input);
-	input.resumeEnvVars.PI_SUBAGENT_SURFACE = surface;
+	placeChildInSurface(input.resumeEnvVars, surface);
 
 	const shellCommandInput: InteractiveShellCommandInput = {
 		cwd: input.resumeCwd ?? undefined,

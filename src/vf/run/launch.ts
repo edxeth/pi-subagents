@@ -1,3 +1,4 @@
+import { confineToVerifiedRun } from "../../launch/child-launch-env.ts";
 import { getProjectCacheDir } from "../../cache-paths.ts";
 import { readFileSync } from "node:fs";
 import { isJsonObject, parseJson, readJsonString } from "../../session/session-json.ts";
@@ -52,15 +53,6 @@ const MOCK_VERIFIER_ENV = "PI_SUBAGENT_VF_MOCK_VERIFIER";
 
 export function verifiedRunsBaseDir(cwd: string) {
 	return getProjectCacheDir(cwd);
-}
-
-function denyCandidateSpawning(env: Record<string, string>) {
-	env.PI_SUBAGENT_SPAWN_BUDGET = "0";
-	env.PI_SUBAGENT_SPAWNABLE = "";
-	const denied = new Set((env.PI_DENY_TOOLS ?? "").split(",").filter(Boolean));
-
-	for (const tool of [...SPAWNING_TOOL_NAMES, SUBAGENT_MESSAGE_TOOL_NAME]) denied.add(tool);
-	env.PI_DENY_TOOLS = [...denied].join(",");
 }
 
 interface VerifiedFanOutLaunch {
@@ -338,8 +330,7 @@ async function planVerifiedCandidates(
 			);
 		}
 
-		denyCandidateSpawning(plan.launch.envVars);
-		plan.launch.envVars.PI_SUBAGENT_VF_RUN_DIR = run.runDir;
+		confineToVerifiedRun(plan.launch.envVars, run.runDir, [...SPAWNING_TOOL_NAMES, SUBAGENT_MESSAGE_TOOL_NAME]);
 		specs.push({
 			index,
 			sessionFile: attempt.sessionFile,

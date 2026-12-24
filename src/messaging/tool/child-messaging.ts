@@ -1,10 +1,21 @@
+import {
+	childAgent,
+	childAutoExits,
+	childMaySpawn,
+	childName,
+	childSessionFile,
+	isInteractiveChild,
+	isWrapUpRun,
+	launchedParent,
+	messagingOff,
+} from "../../launch/child-launch-env.ts";
 import { agentTag } from "../../agents/agent-tag.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { messageFamily } from "../message-family.ts";
 import { installMessageReceiver } from "../message-receiver.ts";
 import {
+	AGENTLESS_SUBAGENT,
 	canAskParent,
-	launchedParentAgent,
 	parentFactsFromAgent,
 	readOwnMessageRules,
 	ruleMatches,
@@ -24,12 +35,7 @@ import { createAskParent, createLateReceiptCheck } from "../questions/child-ques
 import type { QuestionOutcome } from "../questions/question-outcome.ts";
 import { installChildMessageRulesSection } from "./message-rules-section.ts";
 import { registerSubagentMessageTool } from "./subagent-message.ts";
-import { PI_SUBAGENT_TIMEOUT_WRAP_UP } from "../../child/timeout-reminders.ts";
-import {
-	SUBAGENT_MESSAGE_TOOL_NAME,
-	SUBAGENT_TOOL_NAME,
-	SUBAGENT_WAIT_ANSWER_TOOL_NAME,
-} from "../../tools/tool-names.ts";
+import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "../../tools/tool-names.ts";
 import type { AnswerWaitDeclaration } from "../questions/answer-wait-declaration.ts";
 import { registerAnswerWaitTool } from "../questions/answer-wait-tool.ts";
 import { installLateReceiptWatch } from "../questions/late-receipt-watch.ts";
@@ -45,11 +51,11 @@ function waitHint(env: NodeJS.ProcessEnv, waitTool: boolean, deadlineMs: number)
 		return `When you cannot go on without the answer, call ${SUBAGENT_WAIT_ANSWER_TOOL_NAME}: it returns when the answer arrives, and ${deadline} it ends your run as "needs input" with this question.`;
 	}
 
-	if (env.PI_SUBAGENT_SURFACE && env.PI_SUBAGENT_AUTO_EXIT === "1") {
+	if (isInteractiveChild(env) && childAutoExits(env)) {
 		return `When you cannot go on without the answer, end your turn: this session stays open until the answer arrives and starts your next turn, and ${deadline} your run ends as "needs input" with this question.`;
 	}
 
-	if (env.PI_SUBAGENT_SURFACE) {
+	if (isInteractiveChild(env)) {
 		return `When you cannot go on without the answer, end your turn: this session stays open, and the answer starts your next turn when it arrives. ${deadline[0].toUpperCase()}${deadline.slice(1)} you are told that no answer came; the question stays open, and a later answer still starts your next turn.`;
 	}
 
@@ -66,16 +72,17 @@ export function installChildMessaging(
 ) {
 	const directory = installChildTreeMembership(pi, env);
 	const receiver = installMessageReceiver(pi, env);
-	const sessionFile = env.PI_SUBAGENT_SESSION;
+	const sessionFile = childSessionFile(env);
 
-	if (env.PI_SUBAGENT_DISABLE_MESSAGING === "1" || !sessionFile || isVerifierAttemptSession(sessionFile)) return;
+	if (messagingOff(env) || !sessionFile || isVerifierAttemptSession(sessionFile)) return;
 
 	const { messageTo, messageFrom } = readOwnMessageRules(env);
-	const parentInbox = env.PI_SUBAGENT_PARENT_INBOX || undefined;
-	const spawns = !deniedTools.includes(SUBAGENT_TOOL_NAME);
+	const parent = launchedParent(env);
+	const parentInbox = parent?.inbox;
+	const spawns = childMaySpawn(deniedTools);
 
 	const sends =
-		env[PI_SUBAGENT_TIMEOUT_WRAP_UP] !== "1" &&
+		!isWrapUpRun(env) &&
 		!deniedTools.includes(SUBAGENT_MESSAGE_TOOL_NAME) &&
 		messageTo !== "none" &&
 		(!!parentInbox || spawns);
@@ -83,15 +90,15 @@ export function installChildMessaging(
 	if (sends || (receiver && messageFrom !== "none")) installChildMessageRulesSection(pi);
 
 	if (!sends) return;
-	const name = env.PI_SUBAGENT_NAME || "subagent";
-	const agent = env.PI_SUBAGENT_AGENT || "subagent";
+	const name = childName(env);
+	const agent = childAgent(env) ?? AGENTLESS_SUBAGENT;
 	const ownInbox = inboxPathForSession(sessionFile);
 
 	const self: TreeMember = {
 		id: memberIdForInbox(ownInbox),
 		aliases: [],
 		name,
-		agent: env.PI_SUBAGENT_AGENT || undefined,
+		agent: childAgent(env),
 		inbox: ownInbox,
 		parentInbox,
 		root: false,
@@ -103,9 +110,9 @@ export function installChildMessaging(
 	};
 
 	const waitTool =
-		!!parentInbox &&
-		!env.PI_SUBAGENT_SURFACE &&
-		canAskParent(messageTo, deniedTools, parentFactsFromAgent(launchedParentAgent(env)));
+		parent !== undefined &&
+		!isInteractiveChild(env) &&
+		canAskParent(messageTo, deniedTools, parentFactsFromAgent(parent.agent));
 
 	const parentGone = launchedParentGone(env);
 
@@ -126,8 +133,6 @@ export function installChildMessaging(
 			pi.sendMessage({ customType: LATE_DECLINE_TYPE, content: text, display: true }, { triggerTurn: false }),
 		),
 	);
-
-	const parent = parentInbox ? { inbox: parentInbox, agent: launchedParentAgent(env) } : undefined;
 
 	const sources = () =>
 		({

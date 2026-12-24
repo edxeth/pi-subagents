@@ -1,6 +1,8 @@
+import { LAUNCHER_ONLY_VARIABLES } from "../child-launch-env.ts";
+
 export const PANE_IDENTITY_ENV_PATTERNS = ["COLORTERM", "HC_*", "TERM"] as const;
 
-const LAUNCHER_ONLY_ENV_KEYS = ["PI_SUBAGENT_DISABLE_SESSION_BASH"] as const;
+const ENV_DENY_ENV = "PI_SUBAGENT_ENV_DENY";
 
 const VOLATILE_SHELL_ENV_KEYS = ["OLDPWD", "PWD", "SHLVL", "_"] as const;
 
@@ -18,9 +20,9 @@ export function parseDenyEnvList(raw: string | undefined) {
 
 export function resolveDenyEnvPatterns(
 	agentDenyEnv: string | undefined,
-	env: { PI_SUBAGENT_ENV_DENY?: string | undefined } = process.env,
+	env: Readonly<Record<string, string | undefined>> = process.env,
 ) {
-	const patterns = [...parseDenyEnvList(agentDenyEnv), ...parseDenyEnvList(env.PI_SUBAGENT_ENV_DENY)];
+	const patterns = [...parseDenyEnvList(agentDenyEnv), ...parseDenyEnvList(env[ENV_DENY_ENV])];
 
 	return [...new Set(patterns)];
 }
@@ -68,11 +70,9 @@ export function buildParentEnvSnapshot(
 	env: Record<string, string | undefined> = process.env,
 	denyPatterns: string[] = [],
 ) {
-	const launcherOnly: readonly string[] = LAUNCHER_ONLY_ENV_KEYS;
-
 	const present = Object.fromEntries(
 		Object.entries(env).filter(
-			(entry): entry is [string, string] => entry[1] !== undefined && !launcherOnly.includes(entry[0]),
+			(entry): entry is [string, string] => entry[1] !== undefined && !LAUNCHER_ONLY_VARIABLES.includes(entry[0]),
 		),
 	);
 

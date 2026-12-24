@@ -65,6 +65,7 @@
 					"src/vf/run/types.ts",
 					"src/vf/flatten.ts",
 					"src/vf/model-ref.ts",
+					"src/launch/child-launch-env.ts",
 					"src/launch/process/child-input.ts",
 					"src/agents/config-dir.ts",
 					"src/cache-paths.ts",

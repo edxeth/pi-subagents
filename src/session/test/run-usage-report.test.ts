@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { installRunUsageReport, resetRunUsageReportForTest } from "../run-usage-report.ts";
-import { PI_SUBAGENT_RUN_USAGE_FILE } from "../run-usage.ts";
+import { PI_SUBAGENT_RUN_USAGE_FILE } from "../../launch/child-launch-env.ts";
 import {
 	afterEach,
 	assert,

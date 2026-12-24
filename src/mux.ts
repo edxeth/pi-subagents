@@ -2,7 +2,7 @@ export { exitStatusVar, isFishShell, isMuxAvailable, muxSetupHint, shellEscape }
 
 export { herdrAppRequiredMessage, isHerdrAppSetup } from "./mux/herdr-app-setup.ts";
 
-export { resolveHerdrPlacementPolicy } from "./mux/herdr-placement-policy.ts";
+export { herdrPlacementSetting, resolveHerdrPlacementPolicy } from "./mux/herdr-placement-policy.ts";
 
 export {
 	closeSurface,

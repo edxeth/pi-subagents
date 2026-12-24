@@ -1,16 +1,10 @@
 import { join } from "node:path";
+import { launchedWorktree } from "../../launch/child-launch-env.ts";
 import { readOwnProcessGroup } from "../../process/process-group-liveness.ts";
 import { git, splitNul } from "../git.ts";
 import { writeChildIdentity } from "../record.ts";
 
 const GITLINK_MODE = "160000";
-
-interface WorktreeChildSettings {
-	worktreePath: string;
-	parentRoot: string;
-	recordsFolder: string;
-	branch: string;
-}
 
 export interface WorktreeChild {
 	promptNote(): Promise<string>;
@@ -19,25 +13,6 @@ export interface WorktreeChild {
 
 function errorText(cause: unknown) {
 	return cause instanceof Error ? cause.message : String(cause);
-}
-
-function requiredEnv(env: NodeJS.ProcessEnv, name: string) {
-	const value = env[name]?.trim();
-
-	if (!value) {
-		throw new Error(`${name} is blank while PI_SUBAGENT_WORKTREE_PATH is set; the launch sets every worktree value`);
-	}
-
-	return value;
-}
-
-function readSettings(env: NodeJS.ProcessEnv) {
-	return {
-		worktreePath: requiredEnv(env, "PI_SUBAGENT_WORKTREE_PATH"),
-		parentRoot: requiredEnv(env, "PI_SUBAGENT_WORKTREE_PARENT_ROOT"),
-		recordsFolder: requiredEnv(env, "PI_SUBAGENT_WORKTREE_RECORDS"),
-		branch: requiredEnv(env, "PI_SUBAGENT_WORKTREE_BRANCH"),
-	} satisfies WorktreeChildSettings;
 }
 
 async function listUnsavedFolders(worktreePath: string) {
@@ -64,7 +39,7 @@ function unsavedFoldersLines(folders: readonly string[] | Error) {
 	return [`- These folders are empty here, and nothing written in them is ever saved: ${folders.join(", ")}.`];
 }
 
-function formatPromptNote(settings: WorktreeChildSettings, folders: readonly string[] | Error) {
+function formatPromptNote(settings: ReturnType<typeof launchedWorktree>, folders: readonly string[] | Error) {
 	const { worktreePath, parentRoot, branch } = settings;
 	const example = join("path", "to", "file");
 
@@ -80,7 +55,7 @@ function formatPromptNote(settings: WorktreeChildSettings, folders: readonly str
 }
 
 export function createWorktreeChild(env: NodeJS.ProcessEnv) {
-	const settings = readSettings(env);
+	const settings = launchedWorktree(env);
 	let note: Promise<string> | undefined;
 
 	return {

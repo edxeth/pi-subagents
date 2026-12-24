@@ -13,7 +13,7 @@ import {
 } from "../src/child-run/state.ts";
 import { getProjectName } from "../src/cache-paths.ts";
 import { jobRecordsDir, writeJobRecord } from "../src/jobs/background-job-records.ts";
-import { launchJobLogEnv } from "../src/jobs/log/job-log-folders.ts";
+import { launchJobLog } from "../src/jobs/log/job-log-folders.ts";
 import { readVerifiedRunDeliveryReceipt, verifiedRunFilePaths, writeVerifiedRunManifest } from "../src/vf/run/types.ts";
 import {
 	afterEach,
@@ -453,7 +453,7 @@ void describe("subagents extension wiring", () => {
 
 			process.env.PI_SUBAGENT_CACHE_DIR = join(dir, "artifacts");
 			await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
-			const folder = launchJobLogEnv().PI_SUBAGENT_JOB_LOG_DIR;
+			const folder = launchJobLog().folder;
 
 			const log = join(folder, "j-0001.log");
 
@@ -461,7 +461,7 @@ void describe("subagents extension wiring", () => {
 			await host.shutdownSession(ctx, "reload");
 			assert.ok(existsSync(log), "a /reload keeps the session's job logs");
 			await host.emitAndCollect({ type: "session_start", reason: "reload" }, ctx);
-			assert.equal(launchJobLogEnv().PI_SUBAGENT_JOB_LOG_DIR, folder, "the reloaded session keeps its folder");
+			assert.equal(launchJobLog().folder, folder, "the reloaded session keeps its folder");
 			await host.shutdownSession(ctx, "quit");
 			assert.equal(existsSync(folder), false, "the ended session's folder is gone");
 		});

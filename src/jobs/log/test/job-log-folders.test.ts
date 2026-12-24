@@ -22,12 +22,11 @@ import {
 	forgetSessionJobLogFolder,
 	jobLogDisplayPath,
 	jobLogFolderForJobs,
-	launchJobLogEnv,
+	launchJobLog,
 	noteJobLogSession,
-	PI_SUBAGENT_JOB_LOG_DIR,
-	PI_SUBAGENT_JOB_LOG_ERROR,
 	startInJobLogFolder,
 } from "../job-log-folders.ts";
+import { PI_SUBAGENT_JOB_LOG_DIR, PI_SUBAGENT_JOB_LOG_ERROR } from "../../../launch/child-launch-env.ts";
 import { type Birth, CREATOR_HOLDER, holderPathFor, type JobLogHolder } from "../job-log-holders.ts";
 import { childJobLogPlace } from "../job-log-place.ts";
 import { closeJobLog, openJobLog } from "../job-log-file.ts";
@@ -138,7 +137,7 @@ void describe("job log folders in the temp folder", () => {
 		const root = privateRoot();
 
 		noteJobLogSession(SESSION, recordsDir());
-		const top = launchJobLogEnv()[PI_SUBAGENT_JOB_LOG_DIR];
+		const top = launchJobLog().folder;
 
 		forgetSessionJobLogFolder();
 
@@ -151,7 +150,7 @@ void describe("job log folders in the temp folder", () => {
 		const folder = jobLogFolderForJobs("child-session-id", recordsDir(), env);
 
 		assert.equal(folder, join(top, "2026-11-29T10-00-00_builder"));
-		assert.equal(launchJobLogEnv(env)[PI_SUBAGENT_JOB_LOG_DIR], top, "a grandchild gets the same top-level folder");
+		assert.equal(launchJobLog(env).folder, top, "a grandchild gets the same top-level folder");
 		assert.equal(
 			jobLogDisplayPath(join(folder, "j-3f2a.log"), env),
 			`${basename(top)}/2026-11-29T10-00-00_builder/j-3f2a.log`,
@@ -164,7 +163,8 @@ void describe("job log folders in the temp folder", () => {
 		mkdirSync(unsafe, { mode: 0o755 });
 		process.env.PI_JOB_LOG_TEMP_ROOT = unsafe;
 		noteJobLogSession(SESSION, recordsDir());
-		const launched = launchJobLogEnv();
+		const { folder, error } = launchJobLog();
+		const launched = { [PI_SUBAGENT_JOB_LOG_DIR]: folder, [PI_SUBAGENT_JOB_LOG_ERROR]: error };
 
 		assert.equal(launched[PI_SUBAGENT_JOB_LOG_DIR], "");
 		assert.match(launched[PI_SUBAGENT_JOB_LOG_ERROR], /is open to other users/);
@@ -176,7 +176,7 @@ void describe("job log folders in the temp folder", () => {
 			/the parent session could not prepare the job log folder for this subagent: .*is open to other users/,
 		);
 		assert.deepEqual(readdirSync(safe), [], "the child made no folder of its own");
-		assert.equal(launchJobLogEnv(launched)[PI_SUBAGENT_JOB_LOG_ERROR], launched[PI_SUBAGENT_JOB_LOG_ERROR]);
+		assert.equal(launchJobLog(launched).error, launched[PI_SUBAGENT_JOB_LOG_ERROR]);
 	});
 
 	void it("refuses a subagent's folder, and the parent's read of its log, under a root that is a link", () => {
@@ -562,7 +562,7 @@ void describe("a subagent that outlives its top-level folder (round 3 F13)", () 
 		assert.equal((await removeSessionJobLogFolder()).kind, "removed");
 		noteJobLogSession("child-session-id", recordsDir());
 		const env = { [PI_SUBAGENT_JOB_LOG_DIR]: top, PI_SUBAGENT_SESSION: "/s/builder.jsonl", PI_JOB_LOG_TEMP_ROOT: root };
-		const forwarded = launchJobLogEnv(env)[PI_SUBAGENT_JOB_LOG_DIR];
+		const forwarded = launchJobLog(env).folder;
 
 		assert.notEqual(forwarded, top);
 		assert.equal(dirname(forwarded), root);

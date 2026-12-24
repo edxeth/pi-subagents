@@ -1,3 +1,4 @@
+import { launchedCacheRoot, launchedRepositoryRoot } from "./launch/child-launch-env.ts";
 import { existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { getAgentConfigDir } from "./agents/config-dir.ts";
@@ -26,13 +27,13 @@ export function resolveProjectRoot(cwd: string) {
 }
 
 export function getCacheRoot(env: NodeJS.ProcessEnv = process.env) {
-	const envRoot = env.PI_SUBAGENT_CACHE_DIR?.trim();
+	const envRoot = launchedCacheRoot(env);
 
 	return resolve(envRoot || join(getAgentConfigDir(env), "cache", "pi-subagents"));
 }
 
 export function getProjectName(cwd: string) {
-	const repositoryRoot = process.env.PI_SUBAGENT_REPOSITORY_ROOT?.trim();
+	const repositoryRoot = launchedRepositoryRoot();
 
 	if (repositoryRoot) return basename(resolve(repositoryRoot));
 

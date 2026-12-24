@@ -12,11 +12,8 @@ import type {
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import {
-	type ChildStateSnapshot,
-	PI_SUBAGENT_DISABLE_OBSERVATION,
-	readChildStateSidecar,
-} from "../child-state-sidecar.ts";
+import { type ChildStateSnapshot, readChildStateSidecar } from "../child-state-sidecar.ts";
+import { PI_SUBAGENT_DISABLE_OBSERVATION } from "../../launch/child-launch-env.ts";
 import type { JsonObject } from "../../session/session-json.ts";
 import { installChildStateRecorder } from "../child-state-recorder.ts";
 import { activeBranchLines, readHistoryIndex } from "../../observe/history/session-history-index.ts";

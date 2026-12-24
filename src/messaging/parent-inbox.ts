@@ -1,3 +1,4 @@
+import { childSessionFile } from "../launch/child-launch-env.ts";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -41,9 +42,9 @@ function temporaryInboxPath() {
 }
 
 export function ownInboxPath(sessionFile: string | null | undefined, env: NodeJS.ProcessEnv = process.env) {
-	if (env.PI_SUBAGENT_SESSION) return inboxPathForSession(env.PI_SUBAGENT_SESSION);
+	const ownSession = childSessionFile(env) ?? sessionFile;
 
-	return sessionFile ? inboxPathForSession(sessionFile) : temporaryInboxPath();
+	return ownSession ? inboxPathForSession(ownSession) : temporaryInboxPath();
 }
 
 export function prepareParentInbox(inbox: string) {

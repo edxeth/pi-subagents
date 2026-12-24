@@ -13,14 +13,14 @@ import {
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { PI_SUBAGENT_APPEND_SYSTEM_PROMPT } from "../../src/launch/append-system.ts";
-import { PI_SUBAGENT_SKILL_VISIBILITY } from "../../src/launch/skills/skill-visibility.ts";
 import {
+	PI_SUBAGENT_APPEND_SYSTEM_PROMPT,
+	PI_SUBAGENT_SKILL_VISIBILITY,
 	PI_SUBAGENT_TIMEOUT,
 	PI_SUBAGENT_TIMEOUT_STARTED_AT,
 	PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD,
 	PI_SUBAGENT_TIMEOUT_WRAP_UP,
-} from "../../src/child/timeout-reminders.ts";
+} from "../../src/launch/child-launch-env.ts";
 import { stripRootOnlyBlocks } from "../../src/child/child-system-prompt.ts";
 // oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
 import "../support/index.ts";

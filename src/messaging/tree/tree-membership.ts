@@ -1,3 +1,10 @@
+import {
+	childAgent,
+	childName,
+	childSessionFile,
+	launchedParentInbox,
+	launchedTreeDirectory,
+} from "../../launch/child-launch-env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { formatMessageRule } from "../../agents/message-rule-syntax.ts";
 import { inboxPathForSession } from "../inbox.ts";
@@ -5,30 +12,22 @@ import { type MemberRecord, memberIdForInbox, writeMemberRecord } from "./tree-d
 import { isVerifierAttemptSession } from "../../vf/run/verifier-attempt-marker.ts";
 import { readOwnMessageRules } from "../message-rules.ts";
 
-export const PI_SUBAGENT_TREE_DIR = "PI_SUBAGENT_TREE_DIR";
-
 export type OwnMember = Omit<MemberRecord, "state" | "pid" | "updatedAt">;
 
 export function writeOwnRecord(directory: string, own: OwnMember, state: MemberRecord["state"]) {
 	writeMemberRecord(directory, { ...own, state, pid: process.pid, updatedAt: Date.now() });
 }
 
-export function launchedTreeDirectory(env: NodeJS.ProcessEnv) {
-	if (env.PI_SUBAGENT_DISABLE_MESSAGING === "1") return undefined;
-
-	return env[PI_SUBAGENT_TREE_DIR] || undefined;
-}
-
 export function installChildTreeMembership(pi: ExtensionAPI, env: NodeJS.ProcessEnv) {
 	const directory = launchedTreeDirectory(env);
-	const sessionPath = env.PI_SUBAGENT_SESSION;
-	const parentInbox = env.PI_SUBAGENT_PARENT_INBOX || undefined;
+	const sessionPath = childSessionFile(env);
+	const parentInbox = launchedParentInbox(env);
 
 	if (!directory || !sessionPath || !parentInbox || isVerifierAttemptSession(sessionPath)) return undefined;
 	const inbox = inboxPathForSession(sessionPath);
 	const rules = readOwnMessageRules(env);
-	const name = env.PI_SUBAGENT_NAME || "subagent";
-	const agent = env.PI_SUBAGENT_AGENT || undefined;
+	const name = childName(env);
+	const agent = childAgent(env);
 	let own: OwnMember | undefined;
 
 	pi.on("session_start", (_event, ctx) => {

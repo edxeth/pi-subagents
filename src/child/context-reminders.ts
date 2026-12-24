@@ -1,3 +1,4 @@
+import { launchedContextWarning } from "../launch/child-launch-env.ts";
 import type { ContextUsage, ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { lazyTypeboxSchemas } from "../tools/optional-dependency.ts";
 
@@ -22,10 +23,6 @@ function isReminderThreshold(value: unknown): value is number {
 	return Number.isFinite(value);
 }
 
-export const PI_SUBAGENT_CONTEXT_WARN_THRESHOLD = "PI_SUBAGENT_CONTEXT_WARN_THRESHOLD";
-
-export const PI_SUBAGENT_CONTEXT_WARN_STEP = "PI_SUBAGENT_CONTEXT_WARN_STEP";
-
 export const SUBAGENT_CONTEXT_REMINDER_ENTRY = "pi-subagent-context-reminders";
 
 export const SUBAGENT_COMPLETION_ENTRY = "pi-subagent-completion";
@@ -33,8 +30,6 @@ export const SUBAGENT_COMPLETION_ENTRY = "pi-subagent-completion";
 export const SUBAGENT_CONTEXT_PRESSURE_REASON = "context-pressure";
 
 export const SUBAGENT_CONTEXT_PRESSURE_FAILURE_REASON = "context-pressure-failure";
-
-const DEFAULT_CONTEXT_WARN_STEP = 5;
 
 export interface SubagentContextUsage {
 	tokens: number;
@@ -46,29 +41,6 @@ interface SelectedContextReminder {
 	threshold: number;
 	message: string;
 	sentThresholds: number[];
-}
-
-export function parseContextWarnThreshold(raw: string | undefined) {
-	if (!raw) return null;
-	const normalized = raw.trim().toLowerCase();
-
-	if (!normalized || normalized === "off") return null;
-	const match = normalized.match(/^(\d+(?:\.\d+)?)%?$/);
-
-	if (!match) return null;
-	const threshold = Math.floor(Number.parseFloat(match[1]));
-
-	return threshold >= 1 && threshold <= 99 ? threshold : null;
-}
-
-export function parseContextWarnStep(raw: string | undefined) {
-	if (!raw) return DEFAULT_CONTEXT_WARN_STEP;
-	const match = raw.trim().match(/^(\d+(?:\.\d+)?)%?$/);
-
-	if (!match) return DEFAULT_CONTEXT_WARN_STEP;
-	const step = Math.floor(Number.parseFloat(match[1]));
-
-	return step >= 1 && step <= 99 ? step : DEFAULT_CONTEXT_WARN_STEP;
 }
 
 export function getContextReminderThresholds(startingThreshold: number, step: number) {
@@ -175,8 +147,7 @@ interface SubagentContextReminderState {
 }
 
 export function installSubagentContextReminders(pi: ExtensionAPI) {
-	const startingThreshold = parseContextWarnThreshold(process.env[PI_SUBAGENT_CONTEXT_WARN_THRESHOLD]);
-	const step = parseContextWarnStep(process.env[PI_SUBAGENT_CONTEXT_WARN_STEP]);
+	const { threshold: startingThreshold, step } = launchedContextWarning();
 	const sentThresholds = new Set<number>();
 	const pendingThresholds = new Set<number>();
 	const pendingMessages = new Map<string, number[]>();

@@ -3,7 +3,7 @@ import { trustProjectForTest } from "../../../test/support/project-trust.ts";
 import { launchBackgroundSubagentWithRuntime } from "../process/background.ts";
 import { coordinateSubagentLaunch } from "../launch-coordinator.ts";
 import { getLaunchEnvCollisions, resolveForcedChildCwd, stripInternalLaunchOverrides } from "../launch-overrides.ts";
-import { getBaseSubagentEnvVars } from "../prep.ts";
+import { getBaseSubagentEnvVars } from "../../testing/base-launch-env.ts";
 import { enforceAgentFrontmatter } from "../policy.ts";
 import { SubagentChildParams, SubagentParams } from "../tool/subagent-tools.ts";
 import {

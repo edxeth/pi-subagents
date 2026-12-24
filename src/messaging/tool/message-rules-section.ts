@@ -1,3 +1,4 @@
+import { childSessionFile, messagingOff } from "../../launch/child-launch-env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { applyPromptSections } from "../../child/prompt-sections.ts";
 
@@ -17,9 +18,7 @@ const CHILD_RULES = [
 ].join("\n");
 
 export function topLevelMessageRulesSection(env: NodeJS.ProcessEnv) {
-	return env.PI_SUBAGENT_DISABLE_MESSAGING === "1" || env.PI_SUBAGENT_SESSION
-		? {}
-		: { [MESSAGE_RULES_SECTION]: TOP_LEVEL_RULES };
+	return messagingOff(env) || childSessionFile(env) ? {} : { [MESSAGE_RULES_SECTION]: TOP_LEVEL_RULES };
 }
 
 export function installChildMessageRulesSection(pi: ExtensionAPI) {

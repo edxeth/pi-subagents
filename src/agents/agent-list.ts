@@ -9,11 +9,8 @@ import { SUBAGENT_MESSAGE_TOOL_NAME } from "../tools/tool-names.ts";
 import { formatTimeoutSeconds } from "../child-run/timeout/timeout-budget.ts";
 import { launchForcesAutoExit, resolveDenyTools } from "../tools/policy.ts";
 import { resolveVerifierCandidateCount } from "../vf/criteria.ts";
-import {
-	getContextReminderThresholds,
-	parseContextWarnStep,
-	parseContextWarnThreshold,
-} from "../child/context-reminders.ts";
+import { getContextReminderThresholds } from "../child/context-reminders.ts";
+import { parseContextWarnStep, parseContextWarnThreshold } from "../launch/child-launch-env.ts";
 
 type SubagentSessionMode = "standalone" | "lineage-only" | "fork";
 

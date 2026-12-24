@@ -3,7 +3,6 @@ import { markSubagentBatchBlocking } from "../child-run/state.ts";
 import type { SubagentParamsInput } from "../types.ts";
 import {
 	EXEC_COMMAND_TOOL_NAME,
-	PI_SUBAGENT_EXEC_COMMAND,
 	SPAWNING_TOOL_NAMES,
 	SUBAGENT_DONE_TOOL_NAME,
 	SUBAGENT_MESSAGE_TOOL_NAME,
@@ -275,8 +274,8 @@ export function execCommandOptedIn(tools: string | undefined, deniedTools: Itera
 	return mode === "modifiers" && modifiersEndWithExecCommand(entries);
 }
 
-// WARNING: set at every launch, also blank, so an inherited opt-in never reaches a child that did not opt in; a child that can spawn has the tool from pi-subagents itself.
-export function execCommandOptInEnv(
+// WARNING: a child that can spawn has the tool from pi-subagents itself.
+export function childHelperGetsExecCommand(
 	tools: string | undefined,
 	deniedTools: Iterable<string>,
 	spawningAllowed: boolean,
@@ -284,7 +283,7 @@ export function execCommandOptInEnv(
 	const denied = [...deniedTools];
 	const spawns = spawningAllowed && !denied.some((entry) => toolEntryMatches(entry, SUBAGENT_TOOL_NAME));
 
-	return { [PI_SUBAGENT_EXEC_COMMAND]: !spawns && execCommandOptedIn(tools, denied) ? "1" : "" };
+	return !spawns && execCommandOptedIn(tools, denied);
 }
 
 export function addToolModeDeniedNames(deniedTools: Set<string>, tools?: string) {

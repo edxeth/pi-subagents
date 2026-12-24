@@ -17,7 +17,7 @@ import { execCommandOptedIn, getSubagentToolsError } from "../policy.ts";
 void describe("tool policy", () => {
 	void describe("deny-tools enforcement", () => {
 		void it("adds subagent_done to denied tools for auto-exit agents", () => {
-			assert.deepEqual(getDeniedToolNames(true, "ask_user_question"), ["ask_user_question", "subagent_done"]);
+			assert.deepEqual(getDeniedToolNames(true, ["ask_user_question"]), ["ask_user_question", "subagent_done"]);
 		});
 
 		void it("filters denied tool names and de-duplicates survivors", () => {

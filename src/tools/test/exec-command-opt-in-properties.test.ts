@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import { assert, describe, it } from "../../../test/support/index.ts";
-import { execCommandOptedIn, execCommandOptInEnv } from "../policy.ts";
+import { childHelperGetsExecCommand, execCommandOptedIn } from "../policy.ts";
 
 const NAMES = ["exec_command", "Exec_command", "exec_commands", "exec", "bash", "read", "codemode", "subagent"];
 
@@ -83,9 +83,9 @@ void describe("exec_command opt-in rule over generated tools: and deny-tools val
 				(entries, denied, spawningAllowed) => {
 					const tools = entries.join(", ");
 					const spawns = spawningAllowed && !denied.some((entry) => ["*", "subagent"].includes(entry));
-					const expected = !spawns && entries.includes("exec_command") && !deniedByOracle(denied) ? "1" : "";
+					const expected = !spawns && entries.includes("exec_command") && !deniedByOracle(denied);
 
-					assert.deepEqual(execCommandOptInEnv(tools, denied, spawningAllowed), { PI_SUBAGENT_EXEC_COMMAND: expected });
+					assert.equal(childHelperGetsExecCommand(tools, denied, spawningAllowed), expected);
 				},
 			),
 		);

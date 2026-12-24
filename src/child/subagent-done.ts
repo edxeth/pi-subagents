@@ -1,3 +1,10 @@
+import {
+	childAgent,
+	childAutoExits,
+	childLaunchName,
+	isInteractiveChild,
+	replyDeadlineMs,
+} from "../launch/child-launch-env.ts";
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
 import {
@@ -36,7 +43,6 @@ import {
 	type AnswerWaitDeclaration,
 	createAnswerWaitDeclaration,
 } from "../messaging/questions/answer-wait-declaration.ts";
-import { replyDeadlineMs } from "../messaging/questions/reply-deadline.ts";
 import { requestShutdown } from "./child-shutdown.ts";
 import { registerHostedTerminalStatus } from "../mux/hosted-terminal-status.ts";
 import {
@@ -85,8 +91,8 @@ export interface SubagentDoneRuntime {
 export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRuntime = {}) {
 	const doneParams = createDoneToolParams();
 
-	const autoExit = process.env.PI_SUBAGENT_AUTO_EXIT === "1";
-	const isInteractive = !!process.env.PI_SUBAGENT_SURFACE;
+	const autoExit = childAutoExits();
+	const isInteractive = isInteractiveChild();
 	const denied: string[] = getDeniedToolNames(autoExit);
 	let outputTokens = 0;
 	let finalContextUsage: FinalContextSnapshot | undefined;
@@ -117,8 +123,8 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 	const answerWait = createAnswerWaitDeclaration(process.env);
 	installChildMessaging(pi, process.env, denied, questions, deadlineMs, answerWait);
 
-	const subagentName = process.env.PI_SUBAGENT_NAME ?? "";
-	const subagentAgent = process.env.PI_SUBAGENT_AGENT ?? "";
+	const subagentName = childLaunchName() ?? "";
+	const subagentAgent = childAgent() ?? "";
 	const recoveryStatusKey = "pi-subagent-recovery";
 
 	const providerErrorRecovery = new ProviderErrorRecoveryController(
@@ -559,7 +565,7 @@ export default function (pi: ExtensionAPI, runtime: SubagentDoneRuntime = {}) {
 	installSubagentDone(pi, runtime);
 
 	if (!childHelperOwnsSessionBash()) return undefined;
-	const registersTool = childHelperRegistersExecCommand(getDeniedToolNames(process.env.PI_SUBAGENT_AUTO_EXIT === "1"));
+	const registersTool = childHelperRegistersExecCommand(getDeniedToolNames(childAutoExits()));
 	const sessionBash = installChildJobLifecycle(pi, { exitRendererOnMove: !registersTool });
 
 	if (!registersTool) return undefined;

@@ -1,4 +1,4 @@
-import { isSubagentChildEnvironment } from "./child-environment.ts";
+import { isSubagentChildEnvironment, launchedSpawnWidth } from "./child-launch-env.ts";
 
 export const MAX_SPAWN_WIDTH = 16;
 
@@ -33,13 +33,6 @@ export function resolveSpawnWidth(scope: SpawnWidthScope, lowerings: ReadonlyArr
 	);
 }
 
-function parseConfiguredWidth(raw: string | undefined) {
-	if (raw === undefined || !/^\d+$/.test(raw.trim())) return null;
-	const parsed = Number(raw.trim());
-
-	return Number.isFinite(parsed) ? parsed : null;
-}
-
 function parseOperatorSpawnWidth(raw: string | undefined) {
 	if (raw === undefined) return { ok: true, ceiling: MAX_SPAWN_WIDTH } as const;
 	const parsed = /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : Number.NaN;
@@ -55,11 +48,7 @@ function parseOperatorSpawnWidth(raw: string | undefined) {
 function readSessionWidth(env: Record<string, string | undefined>) {
 	const isChild = isSubagentChildEnvironment(env);
 
-	const lowering = parseConfiguredWidth(
-		isChild && env.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE !== undefined
-			? env.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE
-			: env.PI_SUBAGENT_SPAWN_WIDTH,
-	);
+	const lowering = launchedSpawnWidth(isChild, env);
 
 	if (isChild) {
 		return {

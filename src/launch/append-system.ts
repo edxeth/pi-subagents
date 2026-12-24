@@ -1,8 +1,7 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
 import { expandHomeDir } from "./process/env.ts";
-
-export const PI_SUBAGENT_APPEND_SYSTEM_PROMPT = "PI_SUBAGENT_APPEND_SYSTEM_PROMPT";
 
 export interface AppendSystemInheritanceInput {
 	agentDir: string;
@@ -14,7 +13,7 @@ export interface AppendSystemInheritanceInput {
 
 export interface AppendSystemInheritancePlan {
 	promptArgs: string[];
-	env: Record<string, string>;
+	inheritedAppendText: string;
 	agentSystemPrompt: string | undefined;
 }
 
@@ -40,20 +39,36 @@ function generatedAppendTexts(input: Omit<AppendSystemInheritanceInput, "agentDi
 	);
 }
 
-export function buildAppendSystemPromptEnv(input: Omit<AppendSystemInheritanceInput, "agentDir">) {
-	const text = input.inheritAppendSystem ? generatedAppendTexts(input).join("\n\n") : "";
+function inheritedAppendText(input: Omit<AppendSystemInheritanceInput, "agentDir">) {
+	return input.inheritAppendSystem ? generatedAppendTexts(input).join("\n\n") : "";
+}
 
-	return { [PI_SUBAGENT_APPEND_SYSTEM_PROMPT]: text };
+export function launchedAppendSystemPrompt(
+	metadata:
+		| {
+				inheritAppendSystem?: boolean;
+				systemPromptMode?: "append" | "replace";
+				systemPrompt?: string;
+				boundarySystemPrompt?: boolean;
+		  }
+		| undefined,
+) {
+	return inheritedAppendText({
+		inheritAppendSystem: metadata?.inheritAppendSystem === true,
+		systemPromptMode: metadata?.systemPromptMode,
+		systemPrompt: metadata?.systemPrompt,
+		boundarySystemPrompt: metadata?.boundarySystemPrompt ? CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT : undefined,
+	});
 }
 
 export function buildAppendSystemInheritancePlan(input: AppendSystemInheritanceInput) {
 	const system = systemPromptArgs(input);
-	const env = buildAppendSystemPromptEnv(input);
+	const appendText = inheritedAppendText(input);
 
 	if (input.inheritAppendSystem) {
 		return {
 			promptArgs: [...system.args, "--append-system-prompt", agentDirPromptFile(input.agentDir, "APPEND_SYSTEM.md")],
-			env,
+			inheritedAppendText: appendText,
 			agentSystemPrompt: system.agentSystemPrompt,
 		} satisfies AppendSystemInheritancePlan;
 	}
@@ -64,7 +79,7 @@ export function buildAppendSystemInheritancePlan(input: AppendSystemInheritanceI
 
 	return {
 		promptArgs: [...system.args, ...appendArgs],
-		env,
+		inheritedAppendText: appendText,
 		agentSystemPrompt: system.agentSystemPrompt,
 	} satisfies AppendSystemInheritancePlan;
 }

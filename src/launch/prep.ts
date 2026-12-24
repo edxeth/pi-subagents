@@ -4,22 +4,23 @@ import { fileURLToPath } from "node:url";
 import type { AgentDefaults } from "../agents/definitions.ts";
 import { getAgentConfigDir, loadAgentDefaults as loadAgentDefaultsFromDefinitions } from "../agents/definitions.ts";
 import { trustedAgentProjectCwd } from "../agents/project-agent-trust.ts";
-import { getCacheRoot } from "../cache-paths.ts";
 import {
 	buildIdentityBlock,
 	type StoredSubagentLaunchMetadata,
 	type ResumeMode,
 	type SubagentSessionMode,
 } from "../session/session-files.ts";
-import { PI_SUBAGENT_CONTEXT_WARN_STEP, PI_SUBAGENT_CONTEXT_WARN_THRESHOLD } from "../child/context-reminders.ts";
-import {
-	PI_SUBAGENT_IDLE_TIMEOUT,
-	PI_SUBAGENT_TIMEOUT,
-	PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD,
-} from "../child/timeout-reminders.ts";
-import { execCommandOptInEnv, getSubagentToolLaunchArgs } from "../tools/policy.ts";
+import { childHelperGetsExecCommand, getSubagentToolLaunchArgs } from "../tools/policy.ts";
 import { SPAWNING_TOOL_NAMES } from "../tools/tool-names.ts";
-import { parseSpawnEnv, resolveSpawnPolicy, type SpawnPolicyResult } from "./spawn-policy.ts";
+import {
+	type ChildLaunchFacts,
+	childLaunchEnv,
+	INHERITED,
+	parseSpawnEnv,
+	withoutSpawnVariables,
+} from "./child-launch-env.ts";
+import { launcherFacts } from "./launcher-facts.ts";
+import { resolveSpawnPolicy, type SpawnPolicyResult } from "./spawn-policy.ts";
 import type { RunningSubagent, SubagentParamsInput } from "../types.ts";
 import { assertStoredPolicyValid } from "../session/launch-metadata-reader.ts";
 import { buildAppendSystemInheritancePlan } from "./append-system.ts";
@@ -32,14 +33,11 @@ import {
 import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
 import { parseEnvString } from "./process/env.ts";
 import { getLaunchEnvCollisions } from "./launch-overrides.ts";
-import { PI_SUBAGENT_SKILL_VISIBILITY } from "./skills/skill-visibility.ts";
 import { openParentInbox } from "../messaging/parent-inbox.ts";
 import { openTreeDirectory } from "../messaging/tree/tree-identity.ts";
-import { launchJobLogEnv } from "../jobs/log/job-log-folders.ts";
-import { PI_SUBAGENT_TREE_DIR } from "../messaging/tree/tree-membership.ts";
-import { noSessionEnv, removeEphemeralSession } from "../session/ephemeral-session.ts";
-import { launchMessageRules, messageRuleEnv, parentIdentityEnv } from "../messaging/message-rules.ts";
-import { PI_SUBAGENT_REPLY_DEADLINE } from "../messaging/questions/reply-deadline.ts";
+import { removeEphemeralSession } from "../session/ephemeral-session.ts";
+import { newRunUsageFile } from "../session/run-usage.ts";
+import { completeMessageRules, launchMessageRules } from "../messaging/message-rules.ts";
 import { resolveSubagentNoSession, shouldPersistNoSessionForTimeoutWrapUp } from "./policy.ts";
 import {
 	persistedUserAgentConfigDir,
@@ -105,7 +103,7 @@ function loadAgentDefaults(agentName: string, cwdHint: string | null | undefined
 }
 
 function resolvePreparedSpawnPolicy(params: SubagentParamsInput, agentDefs: AgentDefaults | null) {
-	const callerEnv = parseSpawnEnv(process.env);
+	const callerEnv = parseSpawnEnv();
 
 	return resolveSpawnPolicy({
 		callerAgent: callerEnv.callerAgent,
@@ -340,130 +338,94 @@ export function getPreparedDirectTask(prepared: PreparedSubagentLaunch, task: st
 	return prepared.identity && !prepared.identityInSystemPrompt ? `${prepared.identity}\n\n${task}` : task;
 }
 
-export type BaseSubagentEnvLaunch = Pick<
+export type FreshLaunchPlan = Pick<
 	PreparedSubagentLaunch,
-	"agentDefs" | "denySet" | "effectiveExtensions" | "effectiveTools" | "sessionFile" | "spawnPolicy"
+	| "agentDefs"
+	| "denySet"
+	| "effectiveExtensions"
+	| "effectiveTools"
+	| "sessionFile"
+	| "spawnPolicy"
+	| "subagentSessionFile"
 > & {
 	runtimePaths: Pick<ResolvedSubagentRuntimePaths, "localAgentConfigDir">;
 	skillLaunchPlan: Pick<SkillLaunchPlan, "visibilitySpec">;
 };
 
-type ChildEnvVars = Record<string, string>;
-
-function applyFrontmatterEnvVars(envVars: ChildEnvVars, agentDefs: AgentDefaults | null) {
-	if (!agentDefs?.env) return;
-	const configuredEnv = parseEnvString(agentDefs.env);
-	deleteReservedSpawnKeys(configuredEnv);
-	Object.assign(envVars, configuredEnv);
+export interface FreshLaunchPlacement extends Pick<
+	ChildLaunchFacts,
+	"appendSystemPrompt" | "worktree" | "folderWorktree"
+> {
+	sessionMode: SubagentSessionMode;
+	verifierAttempt: boolean;
 }
 
-function applyLaunchEnvVars(
-	envVars: ChildEnvVars,
-	agentDefs: AgentDefaults | null,
-	launchEnv: Record<string, string> | undefined,
-) {
-	if (!launchEnv || Object.keys(launchEnv).length === 0) return;
-	const copied = { ...launchEnv };
-	deleteReservedSpawnKeys(copied);
-	const collisions = getLaunchEnvCollisions(copied, agentDefs?.env);
+function configuredLaunchEnv(agentDefs: AgentDefaults | null, launchEnv: Record<string, string> | undefined) {
+	const agentEnv = withoutSpawnVariables(parseEnvString(agentDefs?.env));
+	const overrides = withoutSpawnVariables(launchEnv ?? {});
+	const collisions = getLaunchEnvCollisions(overrides, agentDefs?.env);
 
 	if (collisions.length > 0) {
 		console.warn(`[pi-subagents] launchEnv overrides frontmatter env: ${collisions.join(", ")}`);
 	}
 
-	Object.assign(envVars, copied);
+	return { ...agentEnv, ...overrides };
 }
 
-function applyAgentConfigDirEnvVar(envVars: ChildEnvVars, localAgentConfigDir: string | null) {
-	if (localAgentConfigDir) {
-		envVars.PI_CODING_AGENT_DIR = localAgentConfigDir;
-	} else if (process.env.PI_CODING_AGENT_DIR) {
-		envVars.PI_CODING_AGENT_DIR = process.env.PI_CODING_AGENT_DIR;
-	}
+function freshDeniedTools(denySet: Set<string>, spawnPolicy: SpawnPolicyResult) {
+	return spawnPolicy.childBudget === null ? new Set([...denySet, ...SPAWNING_TOOL_NAMES]) : denySet;
 }
 
-function putVerbatimEnvVar(envVars: ChildEnvVars, key: string, value: string | undefined) {
-	envVars[key] = value ?? "";
-}
-
-function putNumericEnvVar(envVars: ChildEnvVars, key: string, value: number | undefined) {
-	envVars[key] = value ? String(value) : "";
-}
-
-function applyTimeoutEnvVars(envVars: ChildEnvVars, agentDefs: AgentDefaults | null) {
-	putVerbatimEnvVar(envVars, PI_SUBAGENT_CONTEXT_WARN_THRESHOLD, agentDefs?.contextWarnThreshold);
-	putVerbatimEnvVar(envVars, PI_SUBAGENT_CONTEXT_WARN_STEP, agentDefs?.contextWarnStep);
-	putNumericEnvVar(envVars, PI_SUBAGENT_TIMEOUT, agentDefs?.timeout);
-	putNumericEnvVar(envVars, PI_SUBAGENT_IDLE_TIMEOUT, agentDefs?.idleTimeout);
-	putNumericEnvVar(envVars, PI_SUBAGENT_REPLY_DEADLINE, agentDefs?.replyDeadline);
-	putVerbatimEnvVar(envVars, PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD, agentDefs?.timeoutWarnThreshold);
-}
-
-function applySpawnEnvVars(envVars: ChildEnvVars, denySet: Set<string>, spawnPolicy: SpawnPolicyResult) {
-	envVars.PI_SUBAGENT_SPAWN_BUDGET = String(spawnPolicy.childBudget ?? 0);
-	envVars.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE =
-		spawnPolicy.effectiveWidth === null ? "" : String(spawnPolicy.effectiveWidth);
-	envVars.PI_SUBAGENT_SPAWNABLE = spawnPolicy.spawnableAgents === true ? "true" : spawnPolicy.spawnableAgents.join(",");
-	const deniedTools = new Set(denySet);
-
-	if (spawnPolicy.childBudget === null) {
-		for (const toolName of SPAWNING_TOOL_NAMES) deniedTools.add(toolName);
-	}
-
-	envVars.PI_DENY_TOOLS = [...deniedTools].join(",");
-}
-
-export function getBaseSubagentEnvVars(
-	prepared: BaseSubagentEnvLaunch,
+export function freshLaunchEnv(
+	prepared: FreshLaunchPlan,
 	params: SubagentParamsInput,
-	resolveEffectiveSessionMode: (params: SubagentParamsInput, agentDefs: AgentDefaults | null) => SubagentSessionMode,
+	placement: FreshLaunchPlacement,
 ) {
-	const envVars: ChildEnvVars = {};
-	envVars.PI_PACKAGE_DIR = "";
+	const { agentDefs, sessionFile, subagentSessionFile } = prepared;
+	const { sessionMode, verifierAttempt, appendSystemPrompt, worktree, folderWorktree } = placement;
+	const configuredEnv = configuredLaunchEnv(agentDefs, params.launchEnv);
+	const spawnPolicy = prepared.spawnPolicy ?? resolvePreparedSpawnPolicy(params, agentDefs);
+	const parentInbox = openParentInbox(sessionFile);
+	// WARNING: open the tree for a verifier attempt too: opening it is what makes the launching session a member.
+	const treeDirectory = openTreeDirectory();
 
-	applyFrontmatterEnvVars(envVars, prepared.agentDefs);
-	applyLaunchEnvVars(envVars, prepared.agentDefs, params.launchEnv);
-	applyAgentConfigDirEnvVar(envVars, prepared.runtimePaths.localAgentConfigDir);
-
-	if (prepared.effectiveExtensions !== undefined) {
-		envVars.PI_SUBAGENT_EXTENSIONS = prepared.effectiveExtensions.join(",");
-	}
-
-	// WARNING: set unconditionally: an inherited or frontmatter value must never leak child-local annotations to a grandchild.
-	envVars[PI_SUBAGENT_SKILL_VISIBILITY] = prepared.skillLaunchPlan.visibilitySpec;
-
-	applyTimeoutEnvVars(envVars, prepared.agentDefs);
-	envVars.PI_SUBAGENT_NAME = params.name;
-	envVars.PI_SUBAGENT_AGENT = params.agent ?? "";
-	const spawnPolicy = prepared.spawnPolicy ?? resolvePreparedSpawnPolicy(params, prepared.agentDefs);
-	applySpawnEnvVars(envVars, prepared.denySet, spawnPolicy);
-	Object.assign(
-		envVars,
-		execCommandOptInEnv(prepared.effectiveTools, prepared.denySet, spawnPolicy.childBudget !== null),
-	);
-	const sessionMode = resolveEffectiveSessionMode(params, prepared.agentDefs);
-
-	// WARNING: set these unconditionally: a child inherits its caller's environment, so an unset key leaks the caller's own value.
-	envVars.PI_SUBAGENT_PARENT_SESSION = sessionMode !== "standalone" && prepared.sessionFile ? prepared.sessionFile : "";
-	envVars.PI_SUBAGENT_SURFACE = "";
-	envVars.PI_SUBAGENT_PARENT_INBOX = openParentInbox(prepared.sessionFile);
-	envVars[PI_SUBAGENT_TREE_DIR] = openTreeDirectory();
-	Object.assign(envVars, launchJobLogEnv());
-	Object.assign(envVars, messageRuleEnv(launchMessageRules(prepared.agentDefs)), parentIdentityEnv());
-	envVars.PI_SUBAGENT_CACHE_DIR = getCacheRoot();
-	Object.assign(envVars, noSessionEnv(resolveSubagentNoSession(prepared.agentDefs)));
-
-	return envVars;
-}
-
-const RESERVED_SPAWN_ENV_KEYS = [
-	"PI_SUBAGENT_SPAWN_DEPTH",
-	"PI_SUBAGENT_SPAWN_WIDTH",
-	"PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE",
-	"PI_SUBAGENT_SPAWN_BUDGET",
-	"PI_SUBAGENT_SPAWNABLE",
-];
-
-function deleteReservedSpawnKeys(env: Record<string, string>) {
-	for (const key of RESERVED_SPAWN_ENV_KEYS) delete env[key];
+	return childLaunchEnv(configuredEnv, {
+		...launcherFacts(),
+		name: params.name,
+		agent: params.agent,
+		sessionFile: subagentSessionFile,
+		parentSession: sessionMode !== "standalone" && sessionFile ? sessionFile : undefined,
+		autoExit: agentDefs?.autoExit,
+		noSession: resolveSubagentNoSession(agentDefs),
+		parentInbox,
+		treeDirectory: verifierAttempt ? undefined : treeDirectory,
+		messageRules: completeMessageRules(launchMessageRules(agentDefs)),
+		replyDeadline: agentDefs?.replyDeadline,
+		timeout: agentDefs?.timeout,
+		idleTimeout: agentDefs?.idleTimeout,
+		timeoutWarnThreshold: agentDefs?.timeoutWarnThreshold,
+		runStartedAt: INHERITED,
+		wrapUp: INHERITED,
+		contextWarnThreshold: agentDefs?.contextWarnThreshold,
+		contextWarnStep: agentDefs?.contextWarnStep,
+		spawnGrant: {
+			budget: spawnPolicy.childBudget ?? 0,
+			spawnable: spawnPolicy.spawnableAgents,
+			width: spawnPolicy.effectiveWidth,
+		},
+		deniedTools: freshDeniedTools(prepared.denySet, spawnPolicy),
+		execCommand: childHelperGetsExecCommand(
+			prepared.effectiveTools,
+			prepared.denySet,
+			spawnPolicy.childBudget !== null,
+		),
+		extensions: prepared.effectiveExtensions ?? INHERITED,
+		skillVisibility: prepared.skillLaunchPlan.visibilitySpec,
+		appendSystemPrompt,
+		runUsageFile: verifierAttempt ? "" : newRunUsageFile(subagentSessionFile),
+		agentConfigDir: prepared.runtimePaths.localAgentConfigDir || process.env.PI_CODING_AGENT_DIR || INHERITED,
+		packageDir: configuredEnv.PI_PACKAGE_DIR ?? "",
+		worktree,
+		folderWorktree,
+	});
 }

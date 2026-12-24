@@ -1,3 +1,4 @@
+import { childParentSession, childSessionFile } from "../launch/child-launch-env.ts";
 import { randomBytes } from "node:crypto";
 import type { ParentClosePolicy, SurfaceOwner } from "../types.ts";
 import {
@@ -70,8 +71,7 @@ const UNTITLED_GROUP = "Pi";
 const placementGroups = new Map<string, PlacedChild[]>();
 
 function placementGroupKey(tab: string) {
-	const parentSession =
-		process.env.PI_SUBAGENT_SESSION ?? process.env.PI_SUBAGENT_PARENT_SESSION ?? `process:${process.pid}`;
+	const parentSession = childSessionFile() ?? childParentSession() ?? `process:${process.pid}`;
 
 	return `${parentSession}\0${tab}`;
 }
@@ -515,7 +515,7 @@ export function createHerdrCoreChildSurface(name: string, options: HerdrCoreSurf
 	if (!shown?.appTab)
 		return core.startHerdrCoreChild({ name, parentClosePolicy: options.parentClosePolicy, appTab: undefined });
 
-	const policy = resolveHerdrPlacementPolicy(options.policy ?? process.env.PI_SUBAGENT_HERDR_PLACEMENT);
+	const policy = resolveHerdrPlacementPolicy(options.policy);
 
 	if (policy === "tab") return startInOwnTab(placement, shown.appTab.space);
 

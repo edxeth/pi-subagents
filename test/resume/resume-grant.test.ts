@@ -92,15 +92,11 @@ void describe("resume spawn grant", () => {
 
 	void it("serializes a fail-closed resume grant without inheriting spawn state", () => {
 		assert.deepEqual(buildResumeSpawnEnv({ spawnableAgents: [] }, 0, null), {
-			PI_SUBAGENT_SPAWN_BUDGET: "0",
-			PI_SUBAGENT_SPAWNABLE: "",
-			PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE: "",
+			grant: { budget: 0, spawnable: [], width: null },
 			denyToolsToAdd: ["subagent", "subagent_resume", "subagent_kill"],
 		});
 		assert.deepEqual(buildResumeSpawnEnv({ spawnableAgents: true }, 2, 3), {
-			PI_SUBAGENT_SPAWN_BUDGET: "2",
-			PI_SUBAGENT_SPAWNABLE: "true",
-			PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE: "3",
+			grant: { budget: 2, spawnable: true, width: 3 },
 			denyToolsToAdd: [],
 		});
 	});

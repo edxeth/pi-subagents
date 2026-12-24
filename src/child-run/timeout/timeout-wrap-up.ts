@@ -2,13 +2,13 @@ import { spawn, type SpawnOptions } from "node:child_process";
 import { once } from "node:events";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { getCacheRoot } from "../../cache-paths.ts";
-import { buildAppendSystemPromptEnv } from "../../launch/append-system.ts";
+import { launchedAppendSystemPrompt } from "../../launch/append-system.ts";
+import { childLaunchEnv, INHERITED, placeChildInSurface } from "../../launch/child-launch-env.ts";
+import { launcherFacts } from "../../launch/launcher-facts.ts";
 import { startHostedBackgroundChild } from "../../launch/process/background-host.ts";
 import { endChildInput } from "../../launch/process/child-input.ts";
 import { getPiInvocation, getSubagentChildProcessEnv } from "../../launch/process/child-command.ts";
 import { resolveDenyEnvPatterns } from "../../launch/process/child-env.ts";
-import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "../../launch/context-boundary.ts";
 import { parseEnvString } from "../../launch/process/env.ts";
 import {
 	getExtensionLaunchArgs,
@@ -19,33 +19,17 @@ import { writeResumeTaskArtifact } from "../../launch/prompt-artifacts.ts";
 import { buildResumePiArgs, getResumeCwd } from "../../resume/resume.ts";
 import { persistedUserAgentConfigDir } from "../../launch/process/runtime-paths.ts";
 import { buildInteractiveShellCommand } from "../../launch/process/shell-command.ts";
-import {
-	childWorktreeEnv,
-	folderWorktreeEnv,
-	persistedChildWorktreeEnv,
-} from "../../worktree/lifecycle/worktree-launch.ts";
-import { getSkillVisibilitySpec, PI_SUBAGENT_SKILL_VISIBILITY } from "../../launch/skills/skill-visibility.ts";
+import { childFolderWorktree, noOwnWorktree } from "../../worktree/lifecycle/worktree-launch.ts";
+import { getSkillVisibilitySpec } from "../../launch/skills/skill-visibility.ts";
 import { closeSurfaceAsync } from "../../mux/io.ts";
 import { createSurface, sendShellCommand } from "../../mux.ts";
 import { clearSubagentExitSidecar } from "../../session/exit-sidecar.ts";
 import { getDoneSentinelFile, type StoredSubagentLaunchMetadata } from "../../session/session-files.ts";
-import { PI_SUBAGENT_CONTEXT_WARN_STEP, PI_SUBAGENT_CONTEXT_WARN_THRESHOLD } from "../../child/context-reminders.ts";
-import {
-	formatTimeoutWarning,
-	PI_SUBAGENT_IDLE_TIMEOUT,
-	PI_SUBAGENT_TIMEOUT,
-	PI_SUBAGENT_TIMEOUT_STARTED_AT,
-	PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD,
-	PI_SUBAGENT_TIMEOUT_WRAP_UP,
-} from "../../child/timeout-reminders.ts";
-import { PI_SUBAGENT_EXEC_COMMAND, SPAWNING_TOOL_NAMES } from "../../tools/tool-names.ts";
+import { formatTimeoutWarning } from "../../child/timeout-reminders.ts";
+import { SPAWNING_TOOL_NAMES } from "../../tools/tool-names.ts";
 import type { RunningSubagent } from "../../types.ts";
 import { untilChildSpawns } from "../watch/child-start-wait.ts";
-import { messageRuleEnv, parentIdentityEnv } from "../../messaging/message-rules.ts";
-import { noSessionEnv } from "../../session/ephemeral-session.ts";
-import { launchJobLogEnv } from "../../jobs/log/job-log-folders.ts";
-import { PI_SUBAGENT_TREE_DIR } from "../../messaging/tree/tree-membership.ts";
-import { PI_SUBAGENT_RUN_USAGE_FILE } from "../../session/run-usage.ts";
+import { completeMessageRules } from "../../messaging/message-rules.ts";
 import { openRunUsageGeneration } from "../../observe/child-run-usage.ts";
 import { setWorktreeState } from "../../worktree/lifecycle/worktree-record-writes.ts";
 import { clearStoppedGeneration } from "../../worktree/lifecycle/worktree-stop-proof.ts";
@@ -102,14 +86,6 @@ function getWrapUpPrompt(running: RunningSubagent) {
 	);
 }
 
-function collectWrapUpDeniedTools(invocationMetadata: StoredSubagentLaunchMetadata) {
-	const deniedTools = new Set(invocationMetadata.denyTools);
-
-	for (const toolName of SPAWNING_TOOL_NAMES) deniedTools.add(toolName);
-
-	return deniedTools;
-}
-
 interface WrapUpLaunchParts {
 	args: string[];
 	env: Record<string, string>;
@@ -117,84 +93,40 @@ interface WrapUpLaunchParts {
 	prompt: string;
 }
 
-function applyWrapUpInheritedEnv(env: Record<string, string>, invocationMetadata: StoredSubagentLaunchMetadata) {
-	if (invocationMetadata.env) Object.assign(env, parseEnvString(invocationMetadata.env));
-	Object.assign(
-		env,
-		buildAppendSystemPromptEnv({
-			inheritAppendSystem: invocationMetadata.inheritAppendSystem === true,
-			systemPromptMode: invocationMetadata.systemPromptMode,
-			systemPrompt: invocationMetadata.systemPrompt,
-			boundarySystemPrompt: invocationMetadata.boundarySystemPrompt ? CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT : undefined,
-		}),
-	);
-
-	const agentConfigDir = persistedUserAgentConfigDir(invocationMetadata);
-
-	if (agentConfigDir) env.PI_CODING_AGENT_DIR = agentConfigDir;
-
-	if (invocationMetadata.extensions !== undefined) {
-		env.PI_SUBAGENT_EXTENSIONS = invocationMetadata.extensions.join(",");
-	}
-}
-
-function applyWrapUpDenyEnv(env: Record<string, string>, invocationMetadata: StoredSubagentLaunchMetadata) {
-	env[PI_SUBAGENT_SKILL_VISIBILITY] = getSkillVisibilitySpec(invocationMetadata.skills);
-	const deniedTools = collectWrapUpDeniedTools(invocationMetadata);
-
-	env.PI_DENY_TOOLS = [...deniedTools].join(",");
-}
-
-function applyWrapUpBudgetEnv(env: Record<string, string>, running: RunningSubagent) {
-	env[PI_SUBAGENT_CONTEXT_WARN_THRESHOLD] = "";
-	env[PI_SUBAGENT_CONTEXT_WARN_STEP] = "";
-	env[PI_SUBAGENT_TIMEOUT] = running.timeoutBudget?.timeoutSeconds ? String(running.timeoutBudget.timeoutSeconds) : "";
-	env[PI_SUBAGENT_IDLE_TIMEOUT] = running.timeoutBudget?.idleTimeoutSeconds
-		? String(running.timeoutBudget.idleTimeoutSeconds)
-		: "";
-	env[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD] = running.timeoutWarnThreshold ? String(running.timeoutWarnThreshold) : "";
-	env[PI_SUBAGENT_TIMEOUT_STARTED_AT] = String(running.startTime);
-	env[PI_SUBAGENT_TIMEOUT_WRAP_UP] = "1";
-}
-
-function applyWrapUpIdentityEnv(env: Record<string, string>, running: RunningSubagent) {
-	env.PI_SUBAGENT_NAME = running.name;
-	env.PI_SUBAGENT_AGENT = running.agent ?? "";
-	env.PI_SUBAGENT_SESSION = running.sessionFile;
-	env.PI_SUBAGENT_PARENT_SESSION = "";
-	env.PI_SUBAGENT_SURFACE = "";
-	// WARNING: a file of its own: the previous process can outlive a failed close and still write its report.
-	env[PI_SUBAGENT_RUN_USAGE_FILE] = openRunUsageGeneration(running);
-	env.PI_SUBAGENT_AUTO_EXIT = "1";
-	env.PI_SUBAGENT_SPAWN_BUDGET = "0";
-	env.PI_SUBAGENT_SPAWNABLE = "";
-	env.PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE = "";
-	// WARNING: blank, never inherited: a wrap-up run calls no tool, so it gets no exec_command, as a spawning child's wrap-up.
-	env[PI_SUBAGENT_EXEC_COMMAND] = "";
-	env.PI_PACKAGE_DIR = "";
-	env.PI_SUBAGENT_CACHE_DIR = getCacheRoot();
-	env.PI_SUBAGENT_PARENT_INBOX = running.parentInbox ?? "";
-	env[PI_SUBAGENT_TREE_DIR] = running.treeDirectory ?? "";
-	Object.assign(env, launchJobLogEnv());
-	Object.assign(env, parentIdentityEnv(), noSessionEnv(running.noSession));
-}
-
-function buildWrapUpEnv(invocationMetadata: StoredSubagentLaunchMetadata, running: RunningSubagent) {
-	const env: Record<string, string> = {};
-
-	applyWrapUpInheritedEnv(env, invocationMetadata);
-	applyWrapUpDenyEnv(env, invocationMetadata);
-	applyWrapUpBudgetEnv(env, running);
-	applyWrapUpIdentityEnv(env, running);
-	Object.assign(env, messageRuleEnv(invocationMetadata));
-
-	Object.assign(
-		env,
-		invocationMetadata.worktree ? persistedChildWorktreeEnv(invocationMetadata.worktree) : childWorktreeEnv(undefined),
-		folderWorktreeEnv(invocationMetadata.worktree, getResumeCwd(invocationMetadata) ?? process.cwd()),
-	);
-
-	return env;
+function buildWrapUpEnv(metadata: StoredSubagentLaunchMetadata, running: RunningSubagent) {
+	return childLaunchEnv(parseEnvString(metadata.env), {
+		...launcherFacts(),
+		name: running.name,
+		agent: running.agent,
+		sessionFile: running.sessionFile,
+		parentSession: undefined,
+		autoExit: true,
+		noSession: running.noSession,
+		parentInbox: running.parentInbox,
+		treeDirectory: running.treeDirectory,
+		messageRules: completeMessageRules(metadata),
+		replyDeadline: INHERITED,
+		timeout: running.timeoutBudget?.timeoutSeconds,
+		idleTimeout: running.timeoutBudget?.idleTimeoutSeconds,
+		timeoutWarnThreshold: running.timeoutWarnThreshold,
+		runStartedAt: running.startTime,
+		wrapUp: true,
+		contextWarnThreshold: undefined,
+		contextWarnStep: undefined,
+		spawnGrant: { budget: 0, spawnable: [], width: null },
+		deniedTools: new Set([...(metadata.denyTools ?? []), ...SPAWNING_TOOL_NAMES]),
+		// WARNING: a wrap-up run calls no tool, so it gets no exec_command.
+		execCommand: false,
+		extensions: metadata.extensions ?? INHERITED,
+		skillVisibility: getSkillVisibilitySpec(metadata.skills),
+		appendSystemPrompt: launchedAppendSystemPrompt(metadata),
+		// WARNING: a file of its own: the previous process can outlive a failed close and still write its report.
+		runUsageFile: openRunUsageGeneration(running),
+		agentConfigDir: persistedUserAgentConfigDir(metadata) || INHERITED,
+		packageDir: "",
+		worktree: metadata.worktree ?? noOwnWorktree(),
+		folderWorktree: childFolderWorktree(metadata.worktree, getResumeCwd(metadata) ?? process.cwd()),
+	});
 }
 
 async function getWrapUpLaunchParts(running: RunningSubagent, signal?: AbortSignal) {
@@ -353,7 +285,7 @@ function buildWrapUpShellInput(
 	);
 
 	piArgs.push(`@${taskPath}`);
-	launch.env.PI_SUBAGENT_SURFACE = surface;
+	placeChildInSurface(launch.env, surface);
 
 	return {
 		cwd: launch.cwd ?? undefined,

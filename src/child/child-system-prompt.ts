@@ -1,10 +1,6 @@
+import { launchedPromptChanges } from "../launch/child-launch-env.ts";
 import type { BeforeAgentStartEvent } from "@earendil-works/pi-coding-agent";
-import { PI_SUBAGENT_APPEND_SYSTEM_PROMPT } from "../launch/append-system.ts";
-import {
-	applySkillVisibilityToSkills,
-	applySkillVisibilityToSystemPrompt,
-	PI_SUBAGENT_SKILL_VISIBILITY,
-} from "../launch/skills/skill-visibility.ts";
+import { applySkillVisibilityToSkills, applySkillVisibilityToSystemPrompt } from "../launch/skills/skill-visibility.ts";
 
 type ChildPromptEvent = Pick<BeforeAgentStartEvent, "systemPrompt" | "systemPromptOptions">;
 
@@ -117,8 +113,7 @@ function applyStructuredPromptOverrides(
 }
 
 export function applyChildSystemPromptOverrides(event: ChildPromptEvent, warn: (message: string) => void = () => {}) {
-	const visibilitySpec = process.env[PI_SUBAGENT_SKILL_VISIBILITY]?.trim();
-	const appendSystemPrompt = process.env[PI_SUBAGENT_APPEND_SYSTEM_PROMPT]?.trim();
+	const { skillVisibility: visibilitySpec, appendSystemPrompt } = launchedPromptChanges();
 
 	if (!rendersFromPromptOptions(event)) {
 		return applyRenderedPromptOverrides(event, visibilitySpec, appendSystemPrompt);

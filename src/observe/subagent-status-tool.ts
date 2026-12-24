@@ -1,9 +1,9 @@
+import { observationOff } from "../launch/child-launch-env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { OBSERVATION_CALL_BYTES, OBSERVATION_RUN_BYTES, startObservationTurn } from "./observation-ledger.ts";
 import { installAttentionAlerts } from "../alerts/attention-alerts.ts";
 import { installTaskScope } from "./task-scope.ts";
-import { PI_SUBAGENT_DISABLE_OBSERVATION } from "../child-state/child-state-sidecar.ts";
 import { MAX_CONTEXT_LINES, type StatusParams } from "./subagent-status-request.ts";
 import type { StatusDetails } from "./subagent-status-display.ts";
 import { renderStatusCall, renderStatusResult } from "./subagent-status-render.ts";
@@ -88,7 +88,7 @@ export function registerSubagentStatusTool(
 	shouldRegister: (name: string) => boolean,
 	env: NodeJS.ProcessEnv = process.env,
 ) {
-	if (env[PI_SUBAGENT_DISABLE_OBSERVATION] === "1") return;
+	if (observationOff(env)) return;
 
 	if (!shouldRegister(SUBAGENT_TOOL_NAME) || !shouldRegister(SUBAGENT_STATUS_TOOL_NAME)) return;
 

@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import { childSessionFile, launchedRunUsageFile } from "../launch/child-launch-env.ts";
 import { atomicWriteFileSync } from "../vf/supervisor/atomic-write.ts";
-import { type ModelUsage, PI_SUBAGENT_RUN_USAGE_FILE, sumPiCountedUsage } from "./run-usage.ts";
+import { type ModelUsage, sumPiCountedUsage } from "./run-usage.ts";
 import { parseJson } from "./session-json.ts";
 import { isVerifierAttemptSession } from "../vf/run/verifier-attempt-marker.ts";
 
@@ -55,8 +56,8 @@ function report(reportFile: string, session: RunSession) {
 }
 
 export function installRunUsageReport(pi: Pick<ExtensionAPI, "on">, env: NodeJS.ProcessEnv = process.env) {
-	const reportFile = env[PI_SUBAGENT_RUN_USAGE_FILE];
-	const sessionFile = env.PI_SUBAGENT_SESSION;
+	const reportFile = launchedRunUsageFile(env);
+	const sessionFile = childSessionFile(env);
 
 	// WARNING: no file named means a parent that collects none (an older parent, a verifier candidate): write nothing.
 	if (!reportFile || (sessionFile && isVerifierAttemptSession(sessionFile))) return { flush() {} };

@@ -1,10 +1,10 @@
+import { launchAddresses, stampRunStart } from "../child-launch-env.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getSubagentDisplayTitle } from "../../agents/titles.ts";
 import type { AgentDefaults } from "../../agents/definitions.ts";
 import { clearSubagentExitSidecar } from "../../session/exit-sidecar.ts";
-import { runUsageFilesOf } from "../../session/run-usage.ts";
 import { buildPiPromptArgs, type PersistedVerifierRunLaunchMetadata } from "../../session/session-files.ts";
 import { getSubagentToolLaunchArgs } from "../../tools/policy.ts";
 import type {
@@ -19,7 +19,6 @@ import { getPiInvocation, getSubagentChildProcessEnv } from "./child-command.ts"
 import { resolveDenyEnvPatterns } from "./child-env.ts";
 import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "../context-boundary.ts";
 import { coordinateSubagentLaunch, type CoordinatedSubagentLaunch } from "../launch-coordinator.ts";
-import { PI_SUBAGENT_TIMEOUT_STARTED_AT } from "../../child/timeout-reminders.ts";
 import {
 	resolveSubagentNoContextFiles,
 	resolveSubagentParentClosePolicy,
@@ -179,7 +178,7 @@ function stampTimeoutClock(
 	agentDefs: AgentDefaults | null | undefined,
 	startTime: number,
 ) {
-	if (agentDefs?.timeout || agentDefs?.idleTimeout) envVars[PI_SUBAGENT_TIMEOUT_STARTED_AT] = String(startTime);
+	if (agentDefs?.timeout || agentDefs?.idleTimeout) stampRunStart(envVars, startTime);
 }
 
 function resolveBackgroundAsyncFlag(params: SubagentParamsInput) {
@@ -220,9 +219,7 @@ function buildBackgroundRunningRecord(
 		model: prepared.effectiveModel,
 		modelRef: prepared.effectiveModelRef,
 		launchMetadata: launch.launchMetadata,
-		parentInbox: launch.envVars.PI_SUBAGENT_PARENT_INBOX,
-		treeDirectory: launch.envVars.PI_SUBAGENT_TREE_DIR,
-		runUsageFiles: runUsageFilesOf(launch.envVars),
+		...launchAddresses(launch.envVars),
 		worktree: runningChildWorktree(launch.worktree, runtime.writeWorktreeRecord),
 		worktreeFallback: launch.worktreeFallback,
 	};

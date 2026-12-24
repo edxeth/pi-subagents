@@ -1,3 +1,11 @@
+import {
+	childAgent,
+	childName,
+	childSessionFile,
+	launchedParentInbox,
+	launchedTreeDirectory,
+	messagingOff,
+} from "../launch/child-launch-env.ts";
 import { inboxPathForSession, sessionPathForInbox } from "../messaging/inbox.ts";
 import {
 	type MemberRecord,
@@ -13,7 +21,6 @@ import { ownInboxPath } from "../messaging/parent-inbox.ts";
 import { topLevelTreeDirectory } from "../messaging/tree/tree-identity.ts";
 import { isPidAlive } from "../process/pid-liveness.ts";
 import { type FamilyMember, loadTreeMembers } from "../messaging/tree/tree-members.ts";
-import { launchedTreeDirectory } from "../messaging/tree/tree-membership.ts";
 import { parentIn, treePath, type TreeMember } from "../messaging/tree/tree-view.ts";
 
 export interface ObserverTree {
@@ -22,16 +29,16 @@ export interface ObserverTree {
 }
 
 function observerSelf(env: NodeJS.ProcessEnv, sessionFile: string | undefined) {
-	const launched = env.PI_SUBAGENT_SESSION;
+	const launched = childSessionFile(env);
 	const inbox = launched ? inboxPathForSession(launched) : ownInboxPath(sessionFile, env);
 
 	return {
 		id: launched ? memberIdForInbox(inbox) : ROOT_MEMBER_ID,
 		aliases: [],
-		name: launched ? env.PI_SUBAGENT_NAME || "subagent" : "root",
-		agent: (launched && env.PI_SUBAGENT_AGENT) || undefined,
+		name: launched ? childName(env) : "root",
+		agent: launched ? childAgent(env) : undefined,
 		inbox,
-		parentInbox: (launched && env.PI_SUBAGENT_PARENT_INBOX) || undefined,
+		parentInbox: launched ? launchedParentInbox(env) : undefined,
 		root: !launched,
 		sessionFile,
 		running: true,
@@ -59,8 +66,8 @@ export function loadObserverTree(
 	sessionFile: string | undefined,
 	lastNamed: ReadonlyMap<string, string>,
 ) {
-	if (env.PI_SUBAGENT_DISABLE_MESSAGING === "1") return undefined;
-	const directory = env.PI_SUBAGENT_SESSION ? launchedTreeDirectory(env) : topLevelTreeDirectory();
+	if (messagingOff(env)) return undefined;
+	const directory = childSessionFile(env) ? launchedTreeDirectory(env) : topLevelTreeDirectory();
 
 	if (!directory) return undefined;
 	const self = observerSelf(env, sessionFile);

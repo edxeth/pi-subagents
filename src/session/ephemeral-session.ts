@@ -1,17 +1,12 @@
 import { rmSync } from "node:fs";
 import { parentProcessGone } from "../child/parent-process.ts";
+import { childOwnsSessionFile, childSessionFile } from "../launch/child-launch-env.ts";
 import type { BackgroundChildProcess } from "../types.ts";
 import { inboxPathForSession, removeInbox } from "../messaging/inbox.ts";
 import { removeRunUsageFiles } from "./run-usage.ts";
 
 declare global {
 	var piSubagentsEphemeralSessionExitV1: Set<string> | undefined;
-}
-
-const PI_SUBAGENT_NO_SESSION = "PI_SUBAGENT_NO_SESSION";
-
-export function noSessionEnv(noSession: boolean | undefined) {
-	return { [PI_SUBAGENT_NO_SESSION]: noSession ? "1" : "" };
 }
 
 export function removeEphemeralSession(sessionFile: string) {
@@ -40,9 +35,9 @@ export function installEphemeralSessionExit(
 	env: NodeJS.ProcessEnv = process.env,
 	onExit: (listener: () => void) => void = (listener) => process.once("exit", listener),
 ) {
-	const sessionFile = env.PI_SUBAGENT_SESSION;
+	const sessionFile = childSessionFile(env);
 
-	if (env[PI_SUBAGENT_NO_SESSION] !== "1" || !sessionFile) return;
+	if (!childOwnsSessionFile(env) || !sessionFile) return;
 	const installed = (globalThis.piSubagentsEphemeralSessionExitV1 ??= new Set());
 
 	if (installed.has(sessionFile)) return;
