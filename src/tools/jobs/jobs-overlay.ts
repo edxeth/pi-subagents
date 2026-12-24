@@ -336,7 +336,7 @@ export class JobsOverlay implements Component {
 		);
 	}
 
-	// WARNING: a moved call of this session hands the selection to its job, which takes the row's place (README, /jobs overlay).
+	// WARNING: a moved call of this session hands the selection to its job, which takes the row's place.
 	private moved(sheet: Sheet & { kind: "move" }, controller: AbortController, result: MoveResult) {
 		this.pending.delete(controller);
 
@@ -413,7 +413,7 @@ export class JobsOverlay implements Component {
 		this.repaint();
 	}
 
-	// WARNING: README (keybindings): the overlay's own controls and a focused text field take a key first; a configured jobs.list.toggle key closes the overlay only when none of them used it.
+	// WARNING: the overlay's own controls and a focused text field take a key first; a configured jobs.list.toggle key closes the overlay only when none of them used it.
 	handleInput(data: string) {
 		if (this.finished) return;
 

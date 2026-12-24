@@ -344,7 +344,7 @@ function childLog(job: ListedJob, sessionFile: string) {
 	}
 }
 
-// WARNING: what a message says about the log: its newest lines, or which of the three ways it has none (README, exec_command).
+// WARNING: what a message says about the log: its newest lines, or which of the three ways it has none.
 export type LogEvidence =
 	| { kind: "lines"; lines: readonly string[] }
 	| { kind: "empty" }

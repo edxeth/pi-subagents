@@ -151,7 +151,7 @@ export function sheetEditor(tui: TUI, theme: Theme) {
 }
 
 // WARNING: the plain-text boundary runs before the editor paints: a key or a paste that leaves a character the boundary would escape is replaced by its escaped form at once.
-// WARNING: README (keybindings): a sheet's editor takes only the keys it uses (undefined for any other), so a configured jobs.list.toggle key it leaves alone still closes the overlay.
+// WARNING: a sheet's editor takes only the keys it uses (undefined for any other), so a configured jobs.list.toggle key it leaves alone still closes the overlay.
 export function sheetKeyAction(sheet: Sheet, data: string) {
 	if (matchesKey(data, Key.escape)) return "cancel";
 

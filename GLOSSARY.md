@@ -187,7 +187,7 @@ Developer: “Can the reviewer child use `bash`?”
 Domain expert: “Only if its agent definition includes `bash` in the `tools` allowlist, or leaves tools as `all`. If `deny-tools` includes `bash`, the denylist removes it again.”
 
 Developer: “Should the child session be called `reviewer`?”
-Domain expert: “`reviewer` is the agent definition name. The session title should be a readable label such as `[reviewer agent] API change review`.”
+Domain expert: “`reviewer` is the agent definition name. The session title should be a readable label such as `(reviewer) API change review`.”
 
 Developer: “Where do we decide which tools, skills, model, and session file the child gets?”
 Domain expert: “Those are child launch plan facts. The plan is derived before the child session starts, then projected into CLI args, environment variables, metadata, and roster text.”

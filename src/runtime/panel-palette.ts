@@ -122,7 +122,7 @@ export function panelPalette(theme: WidgetThemeLike, panel: PanelName) {
 		secondary: (text: string) => paint("secondary", text, false, false),
 		// WARNING: DESIGN.md (Working rows): the type of an agent the parent waits on takes the panel accent in bold (only the Agents panel shows types), a background agent's a softer accent in regular weight; the weight tells them apart in a theme that gives the two colors alike.
 		agentType: (text: string, awaited: boolean) => paint(awaited ? "accent" : "agentType", text, awaited, false),
-		// WARNING: README (UI, Jobs widget): the heading starts with its mark, which widget-slot.ts finds by its text, and tints from the mark to its last fact; a narrow width cuts from the end with …, so the mark stays whole while the width holds it.
+		// WARNING: the heading starts with its mark, which widget-slot.ts finds by its text, and tints from the mark to its last fact; a narrow width cuts from the end with …, so the mark stays whole while the width holds it.
 		heading(label: string, facts: readonly string[], collapsed: boolean, width: number) {
 			const mark = collapsed ? PANEL_TOGGLE_MARKS.collapsed : PANEL_TOGGLE_MARKS.expanded;
 

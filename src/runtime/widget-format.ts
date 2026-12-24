@@ -91,7 +91,7 @@ export function ordinaryStatsParts(agent: RunningSubagent) {
 	return stats;
 }
 
-// WARNING: README (keybindings): names the first configured key, or the command when the key is turned off.
+// WARNING: names the first configured key, or the command when the key is turned off.
 function showAllWith() {
 	return shortcutLabel("agents.list.toggle") ?? "/subagents";
 }

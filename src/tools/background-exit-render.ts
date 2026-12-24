@@ -81,7 +81,7 @@ function stateOf(facts: ExitFacts) {
 	return (facts.state === "exited" && facts.exitCode === 0 ? "ok" : "error") satisfies DisplayState;
 }
 
-// WARNING: README (exec_command) gives the shape: one row when it fits whole, else the title on its own rows and "(id) — outcome" under it; nothing is cut.
+// WARNING: one row when it fits whole, else the title on its own rows and "(id) — outcome" under it; nothing is cut.
 function titledHeader(title: string, facts: ExitFacts, state: DisplayState, paint: Paint, hintText: string) {
 	const { theme, width } = paint;
 	const mark = icon(state, theme);

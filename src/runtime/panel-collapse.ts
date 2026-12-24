@@ -5,7 +5,7 @@ import { readSubagentsSettings, writeSubagentsSettings } from "./subagents-setti
 
 export type PanelName = "agents" | "jobs";
 
-// WARNING: README (UI, Jobs widget, keybindings) names the panels object, its words and these shortcuts.
+// WARNING: docs/reference/settings.md names the panels object, its words and these shortcuts.
 const PANELS = {
 	agents: { label: "Agents", action: "agents.panel.toggle", runs: "a subagent runs" },
 	jobs: { label: "Jobs", action: "jobs.panel.toggle", runs: "a background job runs" },
@@ -17,10 +17,10 @@ const WORDS = { collapsed: "collapsed", expanded: "expanded" } as const;
 
 const ISSUE_PREFIX = "[pi-subagents] ";
 
-// WARNING: README (UI): both panels start collapsed when pi-subagents.json does not say otherwise.
+// WARNING: docs/reference/settings.md: both panels start collapsed when pi-subagents.json does not say otherwise.
 const DEFAULT_COLLAPSED = true;
 
-// WARNING: README (Jobs widget, subagent widget) shows these marks; a click toggles a panel only on its mark, which widget-slot.ts finds by this text.
+// WARNING: docs/background-jobs.md and docs/observing.md show the collapsed mark; a click toggles a panel only on its mark, which widget-slot.ts finds by this text.
 export const PANEL_TOGGLE_MARKS = { expanded: "[-]", collapsed: "[+]" } as const;
 
 type Notify = Pick<ExtensionUIContext, "notify">;
@@ -53,7 +53,7 @@ export function createPanelCollapse(agentDir: () => string = getAgentDir) {
 				redraws[panel].delete(redraw);
 			};
 		},
-		// WARNING: README (UI): no notice for the file; one that cannot be read keeps the state in memory and is never written, and a value that is not one of the two words reads as the default and stays as written.
+		// WARNING: no notice for the file (docs/reference/settings.md); one that cannot be read keeps the state in memory and is never written, and a value that is not one of the two words reads as the default and stays as written.
 		load(panel: PanelName) {
 			const read = readSubagentsSettings(agentDir());
 
@@ -105,7 +105,7 @@ function savePanel(agentDir: string, panel: PanelName, collapsedNow: boolean) {
 	return writeSubagentsSettings(read, { ...read.data, [SETTINGS_KEY]: { ...panels, [panel]: word } });
 }
 
-// WARNING: README (UI): the panels value with each missing panel added as the default word, for a panels value that is missing or an object; undefined when nothing is missing or the value is the operator's to fix.
+// WARNING: docs/reference/settings.md: the panels value with each missing panel added as the default word, for a panels value that is missing or an object; undefined when nothing is missing or the value is the operator's to fix.
 export function withPanelDefaults(settings: JsonObject) {
 	const panels = settings[SETTINGS_KEY];
 

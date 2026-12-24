@@ -1,7 +1,7 @@
 import type { JobState } from "../../runtime/background-jobs.ts";
 import { jobRoute } from "./job-message-route.ts";
 
-// WARNING: README (/jobs overlay) and the child state file both keep 5 ended jobs per member.
+// WARNING: docs/background-jobs.md and the child state file both keep 5 ended jobs per member.
 export const ENDED_JOBS_SHOWN = 5;
 
 // WARNING: DESIGN.md "Layout": the split view starts at this width, the drill-in view below it.

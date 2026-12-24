@@ -44,7 +44,7 @@ function coveredStretchStart(jobs: readonly ReturnType<typeof ran>[], now: numbe
 	return start;
 }
 
-void describe("panel header time: the current unbroken stretch in which something ran (README UI, Jobs widget)", () => {
+void describe("panel header time: the current unbroken stretch in which something ran", () => {
 	void it("keeps counting from the first job when it ends while a later job still runs", () => {
 		assert.equal(jobsBusySince([ran(0, 10 * MINUTE), ran(5 * MINUTE)]), 0);
 	});

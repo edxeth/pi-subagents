@@ -24,7 +24,7 @@ const COMMAND_LINES_MAX = 2;
 // WARNING: "   $ " before a command row and one column of right margin after it: a wrapped row never touches the frame.
 const COMMAND_INSET = 6;
 
-// WARNING: README (/jobs overlay): a result line wraps to at most this many rows.
+// WARNING: a result line wraps to at most this many rows.
 const RESULT_ROWS_MAX = 2;
 
 const HINT_SEPARATOR = "  ·  ";

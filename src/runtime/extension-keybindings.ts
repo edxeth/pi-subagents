@@ -11,7 +11,7 @@ import { canonicalKey, sharesInput } from "./key-ids.ts";
 import { type ReservedKey, readReservedKeys, reservedKeyFor } from "./pi-reserved-keys.ts";
 import { readSubagentsSettings } from "./subagents-settings-file.ts";
 
-// WARNING: README (pi-subagents.json, keybindings) lists these action ids and defaults; the defaults are the keys this extension always had.
+// WARNING: docs/reference/settings.md lists these action ids and defaults; the defaults are the keys this extension always had.
 const DEFAULT_KEYS = {
 	"agents.list.toggle": ["alt+s"],
 	"agents.panel.toggle": ["alt+shift+s"],
@@ -77,7 +77,7 @@ function configuredKeys(raw: JsonValue | undefined, where: string, issues: strin
 	return configured;
 }
 
-// WARNING: README (keybindings): Pi skips an extension key that equals a key of its reserved actions as a string only, so another spelling of a reserved key (return, esc, ctrl+shift+p) is caught here. An action left without keys by this falls back to its default.
+// WARNING: docs/reference/settings.md: Pi skips an extension key that equals a key of its reserved actions as a string only, so another spelling of a reserved key (return, esc, ctrl+shift+p) is caught here. An action left without keys by this falls back to its default.
 function withoutReservedKeys(
 	action: KeyAction,
 	keys: readonly KeyId[],
@@ -115,7 +115,7 @@ export function parseKeybindings(raw: JsonValue | undefined, where: string, rese
 	return { bindings: withoutSharedKeys({ ...DEFAULT_KEYS, ...bindings }, where, issues), issues };
 }
 
-// WARNING: README (keybindings): a key two actions of this extension hold goes to neither, so one key press never runs two actions; two spellings pi-tui matches on one input count as one key.
+// WARNING: a key two actions of this extension hold goes to neither (docs/reference/settings.md), so one key press never runs two actions; two spellings pi-tui matches on one input count as one key.
 function withoutSharedKeys(bindings: Bindings, where: string, issues: string[]) {
 	const removed = new Map<KeyAction, Set<string>>(ACTIONS.map((action) => [action, new Set()]));
 
@@ -145,7 +145,7 @@ function withoutSharedKeys(bindings: Bindings, where: string, issues: string[]) 
 
 let loaded = parseKeybindings(undefined, "", []);
 
-// WARNING: read once when the extension loads, so a change applies after /reload or a restart. README (keybindings): a file that cannot be read, or a bad entry, gives the default without a notice; the issues explain each fallback to code and tests only.
+// WARNING: read once when the extension loads, so a change applies after /reload or a restart. docs/reference/settings.md: a file that cannot be read, or a bad entry, gives the default without a notice; the issues explain each fallback to code and tests only.
 export function loadKeybindings(agentDir = getAgentDir()) {
 	const read = readSubagentsSettings(agentDir);
 	const reserved = readReservedKeys(agentDir);
@@ -154,7 +154,7 @@ export function loadKeybindings(agentDir = getAgentDir()) {
 	return loaded;
 }
 
-// WARNING: README (keybindings): the keybindings value with each action it leaves out added with its default key, for a value that is missing or an object; undefined when nothing is missing or the value is the operator's to fix.
+// WARNING: docs/reference/settings.md: the keybindings value with each action it leaves out added with its default key, for a value that is missing or an object; undefined when nothing is missing or the value is the operator's to fix.
 export function withKeyDefaults(settings: JsonObject) {
 	const raw = settings.keybindings;
 

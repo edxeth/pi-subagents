@@ -235,7 +235,7 @@ function exitOutcome(job: BackgroundJob, reason: FailureReason) {
 	}
 }
 
-// WARNING: README (/jobs overlay): the chat's second box for an operator's cleanup heads with what really happened (only a signal reads "stopped by you") and draws neither the command nor the log, which the first box shows.
+// WARNING: the chat's second box for an operator's cleanup heads with what really happened (only a signal reads "stopped by you") and draws neither the command nor the log, which the first box shows.
 function cleanupDisplay(job: BackgroundJob, cleanup: OperatorCleanup) {
 	const what = `${counted(cleanup.pids.length, "process", "processes")} it left running`;
 	const pidText = `${cleanup.pids.length === 1 ? "pid" : "pids"} ${cleanup.pids.join(", ")}`;

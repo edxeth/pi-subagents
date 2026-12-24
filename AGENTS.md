@@ -1,6 +1,6 @@
 # AGENTS.md
 
-pi-subagents is a Pi package extension (entry `src/index.ts`) that launches named agents as separate Pi processes. `README.md` is the user contract and is long: read only the section for the behavior you touch (`grep -n '^##' README.md` indexes it) and update that section when user-facing behavior changes.
+pi-subagents is a Pi package extension (entry `src/index.ts`) that launches named agents as separate Pi processes. `README.md` is the landing page; `docs/` holds the user docs, one file per topic (map: `README.md` § Documentation). A change to user-facing behavior updates the file that owns the topic.
 
 - `src/subagents.ts` is wiring only (event hooks, tool registration); logic lives in the `src/` folder that owns the behavior. `src/mux.ts` is the public barrel of `src/mux/`; `src/types.ts` holds shared runtime types only.
 - `src/vf/supervisor/verified-main.ts` runs detached, outside Pi: its runtime import closure (`src/worktree/*.ts` included, its tests not) is the `pi-free` zone, explained in `.fallowrc.json` and enforced by `check:dead-code` and `lint` (`tools/oxlint/pi-free/`, a syntax guard, not a sandbox). To use host code from the zone, move the Pi-free part into a leaf such as `src/agents/config-dir.ts` and add it to the zone list in `.fallowrc.json` and `.oxlintrc.json`.
@@ -21,7 +21,7 @@ pi-subagents is a Pi package extension (entry `src/index.ts`) that launches name
 | `hyperfine -N 'pi -ne --offline --no-mcp --help' 'pi -ne --offline --no-mcp -e src/index.ts --help'` | Startup cost of this extension. On a loaded machine wall time is noise: add `--export-json` and compare the median `instructions`. |
 
 - Linux and macOS are both targets, with no per-machine setup: probe at runtime (`src/mux/runtime-probe.ts`), branch per platform at one boundary, and ask before a one-platform or platform-divergent solution, naming the portable alternative and its cost.
-- `git commit` runs `.githooks/pre-commit` (`format:check`, `lint`, `check:dead-code`, `size` and `test:fast` on a copy of the staged content; `lint` is also the typecheck). `git push` runs `.githooks/pre-push` (`npm run verify` on each pushed commit). Fix, restage or recommit, try again; never `--no-verify`.
+- `git commit` runs `.githooks/pre-commit` (`format:check`, `lint`, `check:dead-code`, `size` and `test:fast` on a copy of the staged content; `lint` is also the typecheck). `git push` runs `.githooks/pre-push` (`npm run verify` on the tip commit of each pushed ref). Fix, restage or recommit, try again; never `--no-verify`.
 - Run `npm run verify` alone: the suites that start real processes fail on timing when another full suite or a coverage-instrumented run shares the CPU. Measure coverage with the focused suites of the change.
 - In a Pi session that is itself a subagent, unset every inherited `PI_SUBAGENT_*` variable before any suite (`env $(env | grep -o '^PI_SUBAGENT_[A-Z_]*' | sed 's/^/-u /') node --test ...`), also in a quality-gate recipe's argv: the launch-env and wiring suites (`test/launch/parent-inbox-env.test.ts`, `test/subagents-wiring.test.ts`) fail on inherited values. Leave the `$(…)` unquoted: inside a quoted `bash -c` string it keeps its newlines, so `env -u NAME` runs alone and prints the whole environment, credentials included, into the check's log.
 - A module-level import, `require` or `createRequire` in the startup graph (`src/index.ts` and what it imports) is loaded through Pi's jiti: a natively resolved `typebox`, pi-ai or pi-tui is a second copy of Pi's bundled one and slows every start. Use static imports, `lazyTypeboxSchemas` (`src/tools/optional-dependency.ts`), or load on first use; measure with the hyperfine command above. The child extension graph (`src/tools/subagent-done.ts` and its imports) never imports them statically: a child must load without typebox.
@@ -32,7 +32,7 @@ pi-subagents is a Pi package extension (entry `src/index.ts`) that launches name
 
 ## Live checks
 
-- `npm run verify` never runs the live scripts (`scripts/test-live-*.mjs`, `scripts/test-e2e-live-*.mjs`; README § Testing says what each proves). A change to a behavior one of them asserts updates that script's scenario.
+- `npm run verify` never runs the live scripts (`scripts/test-live-*.mjs`, `scripts/test-e2e-live-*.mjs`; `docs/contributing.md` § Live scripts says what each proves). A change to a behavior one of them asserts updates that script's scenario.
 - The unit tests' fake `herdr-core` is not proof for subagent runtime changes (launch, wait/join/detach, timeouts, session/steer/resume, herdr-core terminals, env-var or frontmatter branches): run a live repro built from `scripts/live-test-common.mjs` with a model the user names (`PI_SUBAGENT_LIVE_MODEL=provider/model[:thinking]`, never hardcoded; prefer `thinking high` for orchestration changes), with the branch on and off and with two model families, and read the parent and child session JSONL.
 
 ## Agent skills
