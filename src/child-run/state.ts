@@ -5,8 +5,6 @@ import { Value } from "typebox/value";
 import { getSubagentTerminalStopReason } from "../session/session.ts";
 import type { CompletedSubagentResult, RunningSubagent, SubagentResult } from "../types.ts";
 import { noteCoordinatorTurnStopRequest } from "./coordinator-turn-stop.ts";
-import { resetParentDeliveryForTest } from "../messaging/parent-delivery.ts";
-import { releaseSpawnWidthSlot, resetSpawnWidthForTest } from "../launch/spawn-width.ts";
 import { agentsBusySpan } from "../panel/busy-span.ts";
 import { panelCollapse } from "../panel/panel-collapse.ts";
 import { SubagentWidgetManager } from "../panel/widget.ts";
@@ -124,6 +122,10 @@ export function asSubagentToolResult(result: SubagentToolResult) {
 
 export let moduleAbortController = initializeModuleReloadState();
 
+export function renewModuleReloadState() {
+	moduleAbortController = initializeModuleReloadState();
+}
+
 let parentExitController = new AbortController();
 
 export function parentExitSignal() {
@@ -200,23 +202,4 @@ export function getSubagentBatchStopMetadata() {
 
 export function getWatcherSignal(_running: RunningSubagent, watcherAbort: AbortController) {
 	return watcherAbort.signal;
-}
-
-export function resetRuntimeStateForTest(resetAmbient: () => void) {
-	resetAmbient();
-	moduleAbortController = initializeModuleReloadState();
-	renewParentExit();
-
-	for (const agent of runningSubagents.values()) {
-		clearSubagentShutdownTimer(agent);
-		agent.abortController?.abort();
-		releaseSpawnWidthSlot(agent);
-	}
-
-	runningSubagents.clear();
-	completedSubagentResults.clear();
-	resetSpawnWidthForTest();
-	resetParentDeliveryForTest();
-	resetSubagentBatchStopRequest();
-	widgetManager.reset();
 }

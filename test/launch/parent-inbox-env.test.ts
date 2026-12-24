@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { launchBackgroundSubagentWithRuntime } from "../../src/launch/process/background.ts";
-import { getBaseSubagentEnvVars } from "../../src/testing/base-launch-env.ts";
+import { getBaseSubagentEnvVars } from "../support/launch-plans.ts";
 import { getSkillVisibilitySpec } from "../../src/launch/skills/skill-visibility.ts";
 import { forgetSessionJobLogFolder, jobLogTempRoot, noteJobLogSession } from "../../src/jobs/log/job-log-folders.ts";
 import { buildResumeEnvVars } from "../../src/resume/resume-env.ts";

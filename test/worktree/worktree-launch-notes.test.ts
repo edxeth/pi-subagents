@@ -7,12 +7,9 @@ import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { afterEach, assert, describe, it } from "../support/index.ts";
 import { toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
-import {
-	getLaunchedSubagentResultForTest,
-	resetSubagentStateForTest,
-	setRunningSubagentForTest,
-} from "../support/project.ts";
 import { sampleRecord } from "../support/worktree-records.ts";
+import { getLaunchedSubagentResult } from "../../src/wiring.ts";
+import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
 
 isolateAmbientSpawnGrant();
 
@@ -73,7 +70,7 @@ function makeRuntime(defs: AgentDefaults, placements: Readonly<Record<string, Pl
 			...placement,
 		};
 
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		return running;
 	};
@@ -89,7 +86,7 @@ function makeRuntime(defs: AgentDefaults, placements: Readonly<Record<string, Pl
 		getWatcherSignal: (_running, controller) => controller.signal,
 		wireSubagentSteerBack: () => {},
 		startWidgetRefresh: () => {},
-		getLaunchedSubagentResult: (running, signal) => getLaunchedSubagentResultForTest(running, signal),
+		getLaunchedSubagentResult: (running, signal) => getLaunchedSubagentResult(running, signal),
 		stopRunningSubagent: async () => {},
 	};
 
@@ -138,7 +135,7 @@ const FALLBACK: Placement = {
 };
 
 void describe("worktree notes in subagent launch results", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("starts an async launch result with the fallback warning", async () => {
 		const text = await launchText(ASYNC_AGENT, { "notes-writer": FALLBACK }, child("notes-writer"));

@@ -2,7 +2,6 @@ import {
 	currentRunId,
 	type MoveCommitter,
 	registerForegroundCall,
-	resetForegroundBashForTest,
 	setBashUnavailable,
 } from "../../foreground-bash-calls.ts";
 import type { CheckedLetter } from "../../../messaging/letter-sender-bridge.ts";
@@ -16,6 +15,7 @@ import { refreshSheet, type Sheet, sheetEditor } from "../jobs-sheets.ts";
 import { ownJobs } from "../jobs-source.ts";
 import type { ListedJob } from "../jobs-tree.ts";
 import { job, owner } from "./jobs-overlay.fixture.ts";
+import { resetRuntimeSlots } from "../../../../test/support/runtime-slots.ts";
 
 const SAME_ID_FOR_EVERY_CALL = "call-1";
 
@@ -57,10 +57,10 @@ function stateWithCall(invocation: string) {
 }
 
 void describe("a move from the /jobs overlay binds to the invocation the row showed, not to a later call with its id and start (review F3)", () => {
-	afterEach(() => resetForegroundBashForTest());
+	afterEach(() => resetRuntimeSlots("foregroundBash"));
 
 	void it("moves nothing in this session when a later call of the same run took the row's call id in the same millisecond", async () => {
-		resetForegroundBashForTest();
+		resetRuntimeSlots("foregroundBash");
 		setBashUnavailable(undefined);
 		const commits: string[] = [];
 

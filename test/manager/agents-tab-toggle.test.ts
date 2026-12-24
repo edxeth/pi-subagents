@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createOverlay, renderText } from "../support/overlay-harness.ts";
 import { afterEach, assert, describe, it } from "../support/index.ts";
-import { resetSubagentStateForTest } from "../support/project.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
 
 interface AgentDirFixture {
 	dir: string;
@@ -23,7 +23,7 @@ function makeAgentDir(name: string, frontmatter: string) {
 
 void describe("agents tab enabled toggle", () => {
 	afterEach(() => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void it("toggles the selected agent's enabled state in its file with Space", () => {

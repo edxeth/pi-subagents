@@ -7,9 +7,10 @@ import { stripAnsi } from "../../../test/support/overlay-harness.ts";
 import { afterEach, assert, createTestDir, describe, it, writeExecutable } from "../../../test/support/index.ts";
 import { toolContext } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
-import { resetSubagentStateForTest, writeSubagentLaunchMetadataEntryForTest } from "../../../test/support/project.ts";
 import { RENDER_KEY_HINTS, rendererTheme } from "../../../test/support/theme.ts";
 import { isolateAmbientSpawnGrant } from "../../../test/support/ambient-spawn-grant.ts";
+import { resetSubagentState } from "../../../test/support/running-subagents.ts";
+import { writeLaunchMetadataEntry } from "../../../test/support/child-session-records.ts";
 
 isolateAmbientSpawnGrant();
 
@@ -114,7 +115,7 @@ async function sessionWithMetadata(name: string, agent: string) {
 		`${JSON.stringify({ type: "session", version: 3, id: "s", timestamp: "2026-01-01T00:00:00Z", cwd: dir })}\n`,
 	);
 
-	await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+	await writeLaunchMetadataEntry(sessionFile, {
 		version: 1,
 		timestamp: "2026-01-02T03:04:05.000Z",
 		name,
@@ -254,7 +255,7 @@ void describe("subagent_resume renderCall identity fallback", () => {
 			`${JSON.stringify({ type: "session", version: 3, id: "s", timestamp: "2026-01-01T00:00:00Z", cwd: badgeDir })}\n`,
 		);
 
-		await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+		await writeLaunchMetadataEntry(sessionFile, {
 			version: 1,
 			timestamp: "2026-01-02T03:04:05.000Z",
 			name: "stored-name",
@@ -347,7 +348,7 @@ void describe("subagent_resume execute happy path", () => {
 		} finally {
 			if (originalCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
 			else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
-			resetSubagentStateForTest();
+			resetSubagentState();
 		}
 	});
 
@@ -380,7 +381,7 @@ void describe("subagent_resume execute happy path", () => {
 		} finally {
 			if (originalCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
 			else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
-			resetSubagentStateForTest();
+			resetSubagentState();
 		}
 	});
 });

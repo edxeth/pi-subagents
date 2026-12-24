@@ -75,19 +75,6 @@ import {
 } from "./session/session-files.ts";
 import type { SubagentParamsInput } from "./types.ts";
 
-export {
-	getCompletedSubagentResultForTest,
-	getLaunchedSubagentResultForTest,
-	getShellReadyDelayMs,
-	getStartedSubagentDetailsForTest,
-	renderSubagentWidgetForTest,
-	resetSubagentStateForTest,
-	routeDetachedSubagentCompletionForTest,
-	setRunningSubagentForTest,
-	shutdownSubagentsForTest,
-	waitForSubagentForTest,
-} from "./wiring.ts";
-
 import { traceSubagentLaunch } from "./launch/process/trace.ts";
 import { classifyAssistantMessageForMixedBatch } from "./launch/tool/batch-classifier.ts";
 import {
@@ -120,8 +107,6 @@ import { outstandingWork } from "./child-run/outstanding-work.ts";
 import { countLiveChildRecords } from "./messaging/tree/tree-members.ts";
 import { readProcessLivenessRows } from "./process/process-liveness-rows.ts";
 import { topLevelTreeDirectory } from "./messaging/tree/tree-identity.ts";
-
-export * from "./testing/test-helpers.ts";
 
 function loadAgentDefaults(agentName: string, cwdHint: string | null | undefined, trustSource: ProjectTrustSource) {
 	return loadAgentDefaultsFromDefinitions(

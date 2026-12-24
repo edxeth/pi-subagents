@@ -1,7 +1,8 @@
 import { afterEach, assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
-import { resetSubagentStateForTest, subagentsExtension } from "../support/project.ts";
+import { subagentsExtension } from "../support/project.ts";
 import { SubagentsExtensionHost } from "../support/subagents-extension-host.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
 
 function writeGlobalAgent(configDir: string, frontmatter: string) {
 	const agentsDir = join(configDir, "agents");
@@ -10,7 +11,7 @@ function writeGlobalAgent(configDir: string, frontmatter: string) {
 }
 
 void describe("extension registration gating", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("registers no tools, commands, shortcuts, renderers, or handlers when no agent definitions exist", () => {
 		const dir = createTestDir();
@@ -130,7 +131,7 @@ void describe("extension registration gating", () => {
 				assert.equal(host.tools.has("subagent"), deny === "");
 				// oxlint-disable-next-line no-await-in-loop -- each host is closed before the next one registers
 				await host.shutdownSession(extensionContext());
-				resetSubagentStateForTest();
+				resetSubagentState();
 			}
 		} finally {
 			delete process.env.PI_DENY_TOOLS;

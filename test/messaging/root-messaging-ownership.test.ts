@@ -4,14 +4,10 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { getSessionCacheDir } from "../../src/cache-paths.ts";
-import { openParentInbox, resetParentInboxForTest } from "../../src/messaging/parent-inbox.ts";
+import { openParentInbox } from "../../src/messaging/parent-inbox.ts";
 import { getStartedSubagentDetails } from "../../src/child-run/running-registry.ts";
 import { runningSubagents } from "../../src/child-run/state.ts";
-import {
-	openTreeDirectory,
-	resetTopLevelTreeForTest,
-	topLevelTreeJoined,
-} from "../../src/messaging/tree/tree-identity.ts";
+import { openTreeDirectory, topLevelTreeJoined } from "../../src/messaging/tree/tree-identity.ts";
 import {
 	claimLetter,
 	createLetterId,
@@ -34,6 +30,7 @@ import { extensionContext, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { drive, exitedPid, loadChild, PAST_FORCED_EXIT_MS, textOf } from "../support/child-question.ts";
 import { sessionShutdownEvent } from "../support/extension-events.ts";
+import { resetRuntimeSlots } from "../support/runtime-slots.ts";
 
 const REPOSITORY = join(import.meta.dirname, "..", "..");
 
@@ -81,8 +78,8 @@ async function startOwner(sessionFile: string) {
 }
 
 function openHere(sessionFile: string, dir: string) {
-	resetParentInboxForTest();
-	resetTopLevelTreeForTest();
+	resetRuntimeSlots("parentInbox");
+	resetRuntimeSlots("topLevelTree");
 	runningSubagents.clear();
 	const recorder = new ExtensionRecorder();
 	registerParentMessaging(recorder.api, () => true, {}, { pollIntervalMs: FAST_POLL_MS });

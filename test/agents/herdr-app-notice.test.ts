@@ -3,8 +3,8 @@ import subagentsExtension from "../../src/subagents.ts";
 import { type BeforeAgentStartEvent, SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, assert, createTestDir, describe, it, join, writeFileSync } from "../support/index.ts";
 import { extensionContext, recordingUi } from "../support/extension-context.ts";
-import { resetSubagentStateForTest } from "../support/project.ts";
 import { SubagentsExtensionHost } from "../support/subagents-extension-host.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
 
 const NOTICE =
 	"Interactive subagents need the Herdr app (herdr-core + herdr-app); the Herdr TUI is not supported. Start Pi in a Herdr app pane to use default-worker, pane-worker. Get Herdr: https://herdr.dev";
@@ -67,7 +67,7 @@ async function buildRosters(dir: string, sessionManager: SessionManager, hasUI: 
 }
 
 void describe("notice for interactive agents left out of the roster", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("warns once per session with the hidden agent names, also after a reload of the extension", async () => {
 		const dir = createTestDir();

@@ -117,7 +117,3 @@ export function trackRunningCalls(pi: Pick<ExtensionAPI, "on">) {
 		},
 	};
 }
-
-export function resetRunInterruptForTest() {
-	globalThis.piSubagentsRunInterruptV1 = undefined;
-}

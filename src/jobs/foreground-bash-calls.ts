@@ -230,7 +230,3 @@ export async function moveForegroundCall(request: MoveRequest) {
 
 	return target.entry.committer.commit(request);
 }
-
-export function resetForegroundBashForTest() {
-	globalThis.piSubagentsForegroundBashV2 = undefined;
-}

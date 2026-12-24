@@ -6,9 +6,9 @@ import subagentsExtension from "../src/subagents.ts";
 import { writeVerifiedRunManifest } from "../src/vf/run/types.ts";
 import { afterEach, assert, createTestDir, describe, it, waitUntil } from "./support/index.ts";
 import { extensionContext } from "./support/extension-context.ts";
-import { resetSubagentStateForTest } from "./support/project.ts";
 import { SubagentsExtensionHost } from "./support/subagents-extension-host.ts";
 import { ADOPTION_SESSION_ID, adoptionManifest, seedSettledRun } from "./support/verified-run-adoption.ts";
+import { resetSubagentState } from "./support/running-subagents.ts";
 
 function startHost(dir: string) {
 	const agentsDir = join(dir, "agent-root", "agents");
@@ -40,7 +40,7 @@ const QUEUED_THEN_RECORDED = [
 
 void describe("Escape keeps child results in the real extension", () => {
 	afterEach(() => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 		delete process.env.PI_CODING_AGENT_DIR;
 		delete process.env.PI_SUBAGENT_CACHE_DIR;
 	});

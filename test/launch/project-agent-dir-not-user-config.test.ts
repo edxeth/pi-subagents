@@ -2,14 +2,14 @@ import { once } from "node:events";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach } from "node:test";
-import { getPersistedPromptLaunchArgs } from "../../src/launch/prep.ts";
+import { getPersistedPromptLaunchArgs, getPersistedSessionParityArgs } from "../../src/launch/prep.ts";
 import { buildResumeEnvVars } from "../../src/resume/resume-env.ts";
 import { restartSubagentForTimeoutWrapUp } from "../../src/child-run/timeout/timeout-wrap-up.ts";
 import type { StoredSubagentLaunchMetadata } from "../../src/session/session-files.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { buildResumeSpawnEnv } from "../../src/launch/spawn-policy.ts";
 import { assert, createTestDir, describe, it, writeExecutable } from "../support/index.ts";
-import { getPersistedSessionParityArgsForTest, resolveSubagentRuntimePathsForTest } from "../support/project.ts";
+import { resolveSubagentRuntimePaths } from "../../src/launch/process/runtime-paths.ts";
 
 const INERT_MARKER = "marker:";
 
@@ -136,7 +136,7 @@ async function resumedSources(metadata: StoredSubagentLaunchMetadata) {
 		agentDir: resumedAgentDirEnv(metadata),
 		system: argAfter(promptArgs, "--system-prompt"),
 		append: argAfter(promptArgs, "--append-system-prompt"),
-		skills: argAfter(await getPersistedSessionParityArgsForTest(metadata), "--skill"),
+		skills: argAfter(await getPersistedSessionParityArgs(metadata), "--skill"),
 	};
 }
 
@@ -165,7 +165,7 @@ void describe("a project-owned .pi/agent dir is never a child's user configurati
 		const f = fixture();
 
 		for (const params of [{}, { cwd: f.project }]) {
-			const paths = resolveSubagentRuntimePathsForTest(params, null, f.project, f.parentSessionDir);
+			const paths = resolveSubagentRuntimePaths(params, null, f.project, f.parentSessionDir);
 
 			assert.equal(paths.localAgentConfigDir, null);
 			assert.equal(paths.effectiveAgentConfigDir, f.globalAgentDir);
@@ -176,7 +176,7 @@ void describe("a project-owned .pi/agent dir is never a child's user configurati
 	void it("launches a child on a project .pi/agent dir that its frontmatter env names", () => {
 		const f = fixture();
 
-		const paths = resolveSubagentRuntimePathsForTest(
+		const paths = resolveSubagentRuntimePaths(
 			{},
 			{ env: `PI_CODING_AGENT_DIR=${f.projectAgentDir}` },
 			f.project,

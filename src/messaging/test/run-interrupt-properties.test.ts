@@ -1,7 +1,8 @@
 import * as fc from "fast-check";
 import { holdTestInterrupt } from "../../../test/support/pending-interrupt.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
-import { interruptPending, resetRunInterruptForTest, settledByInterrupt } from "../run-interrupt.ts";
+import { interruptPending, settledByInterrupt } from "../run-interrupt.ts";
+import { resetRuntimeSlots } from "../../../test/support/runtime-slots.ts";
 
 type Step =
 	| { kind: "hold"; letterId: string }
@@ -21,7 +22,7 @@ void describe("the interrupt-pending fact (plan section 4)", () => {
 	void it("is consumed once, by the first aborted settle after it is held, and every handler of one settle gets the same answer", () => {
 		fc.assert(
 			fc.property(fc.array(step, { maxLength: 40 }), (steps: Step[]) => {
-				resetRunInterruptForTest();
+				resetRuntimeSlots("runInterrupt");
 				let pending: string | undefined;
 				const settles: Array<{ event: { aborted: boolean }; answer: string | undefined }> = [];
 

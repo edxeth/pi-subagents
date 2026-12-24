@@ -20,7 +20,7 @@ import {
 	it,
 	rmSync,
 } from "../../../test/support/index.ts";
-import { resetSubagentStateForTest } from "../../../test/support/project.ts";
+import { resetSubagentState } from "../../../test/support/running-subagents.ts";
 
 type UsageRecord = Parameters<ExtensionAPI["appendUsage"]>[0];
 
@@ -131,7 +131,7 @@ function inputs(recorded: UsageRecord[]) {
 
 void describe("a child run's model usage in its parent's totals", () => {
 	afterEach(() => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 
 		for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 	});

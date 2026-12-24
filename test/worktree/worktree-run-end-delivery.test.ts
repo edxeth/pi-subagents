@@ -5,12 +5,7 @@ import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { routeSubagentOutcome } from "../../src/child-run/result-router.ts";
 import type { SubagentToolResult } from "../../src/child-run/state.ts";
-import {
-	launchBackgroundSubagent,
-	setRunningSubagentForTest,
-	waitForSubagentForTest,
-	watchBackgroundSubagent,
-} from "../../src/wiring.ts";
+import { launchBackgroundSubagent, watchBackgroundSubagent, waitForSubagent } from "../../src/wiring.ts";
 import { finishWorktreeRun } from "../../src/worktree/lifecycle/worktree-run-end.ts";
 import {
 	getWorktreeSidecarPath,
@@ -28,7 +23,6 @@ import {
 import { buildBatchToolResult } from "../../src/launch/tool/subagent-batch-launch.ts";
 import { assert } from "../support/index.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
-import { resetSubagentStateForTest } from "../support/project.ts";
 import { RENDER_KEY_HINTS, rendererTheme } from "../support/theme.ts";
 import { stripAnsi } from "../support/overlay-harness.ts";
 import { killFixtureGroups } from "../support/process-groups.ts";
@@ -43,6 +37,7 @@ import {
 	worktreeOf,
 } from "../support/worktree-run-end.ts";
 import { recordingParent } from "../support/parent-messages.ts";
+import { setRunningSubagent, resetSubagentState } from "../support/running-subagents.ts";
 
 const TIMED_OUT_WITHOUT_REPORT: Partial<SubagentResult> = {
 	summary: "Background agent exited with code 143",
@@ -80,7 +75,7 @@ async function waitableRun(outcome: Partial<SubagentResult>) {
 	useFakePi(CHANGE_FILES);
 	const running = await launchBackground(startWriter("background"));
 	await childExited(running);
-	setRunningSubagentForTest(running);
+	setRunningSubagent(running);
 	running.completionPromise = finishWorktreeRun(running, exitedResult(running, outcome));
 
 	return running;
@@ -97,7 +92,7 @@ function textOf(waited: SubagentToolResult) {
 }
 
 async function waitedText(running: RunningSubagent) {
-	return textOf(await waitForSubagentForTest({ id: running.id }));
+	return textOf(await waitForSubagent({ id: running.id }));
 }
 
 function assertHandoffDelivered(text: string, running: RunningSubagent) {
@@ -110,7 +105,7 @@ void describe("delivering the end of a worktree child's run", () => {
 	isolateGitForSuite();
 	afterEach(() => {
 		killFixtureGroups();
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void it("routes the handoff of a child that timed out without a report, keeping the runtime diagnostic out of the partial work", async () => {
@@ -199,7 +194,7 @@ void describe("delivering the end of a worktree child's run", () => {
 	void it("returns the handoff of a waited ping, also in the ping's message", async () => {
 		const running = await waitableRun({ ping: { name: "writer-child", message: "Need a decision." } });
 
-		const waited = await waitForSubagentForTest({ id: running.id });
+		const waited = await waitForSubagent({ id: running.id });
 
 		assertHandoffDelivered(textOf(waited), running);
 		assert.match(textOf(waited), /Need a decision\./);
@@ -231,7 +226,7 @@ void describe("delivering the end of a worktree child's run", () => {
 	void it("shows the handoff in the expanded view of a waited result and of a batch", async () => {
 		const running = await waitableRun({});
 
-		const waited = await waitForSubagentForTest({ id: running.id });
+		const waited = await waitForSubagent({ id: running.id });
 
 		const expanded = stripAnsi(
 			formatSubagentCompletionLines(waited, { expanded: true, ...RENDER_KEY_HINTS }, theme).join("\n"),

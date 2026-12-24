@@ -4,6 +4,7 @@ import { outstandingWork } from "../../child-run/outstanding-work.ts";
 import { SubagentWidgetManager } from "../widget.ts";
 import type { RunningSubagent } from "../../types.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
+import { panelLines } from "../../../test/support/panel-lines.ts";
 
 const MINUTE = 60_000;
 
@@ -80,14 +81,14 @@ void describe("panel header time: the current unbroken stretch in which somethin
 		t.mock.timers.enable({ apis: ["Date"], now: T0 });
 		const agents = [agent("first", T0 - 10 * MINUTE), agent("second", T0 - 5 * MINUTE)];
 		const widget = new SubagentWidgetManager(() => [...agents]);
-		const header = () => widget.renderForTest()[0] ?? "";
+		const header = () => panelLines(widget)[0] ?? "";
 
 		assert.match(header(), /2 running · 10m 0s/);
 		agents.shift();
 		t.mock.timers.tick(2 * MINUTE);
 		assert.match(header(), /1 running · 12m 0s/, "the first one's end leaves the time running on");
 		agents.length = 0;
-		assert.deepEqual(widget.renderForTest(), []);
+		assert.deepEqual(panelLines(widget), []);
 		agents.push(agent("third", Date.now()));
 		t.mock.timers.tick(MINUTE);
 		assert.match(header(), /1 running · 1m 0s/, "after a moment with none running the time starts over");

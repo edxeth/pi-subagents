@@ -19,8 +19,8 @@ import {
 } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
 import { runningChild, writeState } from "../../../test/support/idle-alert-polls.ts";
-import { resetSubagentStateForTest } from "../../../test/support/project.ts";
 import type { RunningSubagent } from "../../types.ts";
+import { resetSubagentState } from "../../../test/support/running-subagents.ts";
 
 const T0 = 1_800_000_000_000;
 
@@ -150,7 +150,7 @@ function idleAlertsOf(recorder: ExtensionRecorder) {
 
 void describe("own-job alerts: a root session parked on its own background jobs alerts itself", () => {
 	afterEach(async () => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 		delete process.env.PI_SUBAGENT_IDLE_ALERT;
 		delete process.env.PI_SUBAGENT_SESSION;
 		await stopAllJobs();

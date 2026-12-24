@@ -1,9 +1,10 @@
 import { afterEach, assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../support/index.ts";
 import { loadRegisteredToolNames } from "../support/extension-load.ts";
-import { resetSubagentStateForTest, subagentDoneExtension, subagentsExtension } from "../support/project.ts";
+import { subagentDoneExtension, subagentsExtension } from "../support/project.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
 
 void describe("child and full extension in one Pi session", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	for (const order of ["child extension first", "full extension first"] as const) {
 		void it(`load together, ${order}`, async () => {

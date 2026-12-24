@@ -6,8 +6,6 @@ import { loadAgentDefaults } from "../../src/agents/definitions.ts";
 import { getProjectName } from "../../src/cache-paths.ts";
 import type { SubagentLaunchContext } from "../../src/launch/prep.ts";
 import { resolveSubagentCwd } from "../../src/launch/process/runtime-paths.ts";
-import { resetSpawnWidthForTest } from "../../src/launch/spawn-width.ts";
-import { resetSubagentStateForTest } from "../../src/wiring.ts";
 import { WORKTREE_NOTE_SECTION } from "../../src/worktree/lifecycle/worktree-child-hooks.ts";
 import { cancelVerifiedRun } from "../../src/vf/run/client.ts";
 import { launchVerifiedFanOut } from "../../src/vf/run/launch.ts";
@@ -20,6 +18,8 @@ import { gitRun as run, setupVerifiedRunFixture } from "../support/verified-runs
 import { isolateGitForSuite } from "../support/git-repository.ts";
 import { trustProjectForTest } from "../support/project-trust.ts";
 import { beforeAgentStartEvent } from "../support/extension-events.ts";
+import { resetRuntimeSlots } from "../support/runtime-slots.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
 
 const RUN_TIMEOUT = 120_000;
 
@@ -37,8 +37,8 @@ const WORKTREE_ENV_KEYS = [
 let fixtureRoot = "";
 
 afterEach(() => {
-	resetSubagentStateForTest();
-	resetSpawnWidthForTest();
+	resetSubagentState();
+	resetRuntimeSlots("spawnWidth");
 	delete process.env.TEST_CAPTURE_DIR;
 	delete process.env.TEST_DELAY_BEFORE_MS;
 

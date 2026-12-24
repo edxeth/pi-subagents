@@ -1,7 +1,7 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { initializeSpawnWidthForSession, resetSpawnWidthForTest } from "../../launch/spawn-width.ts";
+import { initializeSpawnWidthForSession } from "../../launch/spawn-width.ts";
 import { assert, describe, it, waitUntil } from "../../../test/support/index.ts";
 import { createDeferred } from "../../../test/support/fixture-kit.ts";
 import { isolateGitForSuite } from "../../../test/support/git-repository.ts";
@@ -16,6 +16,7 @@ import {
 	WAIT_MS,
 	writeBoardRows,
 } from "./swarm-session.fixture.ts";
+import { resetRuntimeSlots } from "../../../test/support/runtime-slots.ts";
 
 isolateGitForSuite();
 
@@ -149,14 +150,14 @@ void describe("keeping the lead at work until the board is finished", () => {
 				initializeSpawnWidthForSession({ PI_SUBAGENT_MAX_SPAWN_WIDTH: "0" });
 			},
 			() => {
-				resetSpawnWidthForTest();
+				resetRuntimeSlots("spawnWidth");
 				writeBoardRows(boardFile, []);
 			},
 			() => writeFileSync(boardFile, "# Swarm board\nThe lead rewrote this as prose.\n"),
 			() => writeBoardRows(boardFile, ["done", "dropped"]),
 		];
 
-		t.after(() => resetSpawnWidthForTest());
+		t.after(() => resetRuntimeSlots("spawnWidth"));
 
 		for (const [index, writeBoard] of boards.entries()) {
 			writeBoard();

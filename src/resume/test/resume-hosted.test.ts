@@ -14,8 +14,8 @@ import {
 	writeExecutable,
 	writeFileSync,
 } from "../../../test/support/index.ts";
-import { writeSubagentLaunchMetadataEntryForTest } from "../../../test/support/project.ts";
 import { isolateAmbientSpawnGrant } from "../../../test/support/ambient-spawn-grant.ts";
+import { writeLaunchMetadataEntry } from "../../../test/support/child-session-records.ts";
 
 isolateAmbientSpawnGrant();
 
@@ -44,7 +44,7 @@ async function backgroundSession(dir: string) {
 		sessionFile,
 		`${JSON.stringify({ type: "session", version: 3, id: "child", timestamp: new Date().toISOString(), cwd: dir })}\n`,
 	);
-	await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+	await writeLaunchMetadataEntry(sessionFile, {
 		version: 1,
 		timestamp: new Date().toISOString(),
 		name: "resume-child",

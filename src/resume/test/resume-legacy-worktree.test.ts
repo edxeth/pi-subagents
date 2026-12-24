@@ -17,7 +17,7 @@ import {
 	writeExecutable,
 	writeFileSync,
 } from "../../../test/support/index.ts";
-import { writeSubagentLaunchMetadataEntryForTest } from "../../../test/support/project.ts";
+import { writeLaunchMetadataEntry } from "../../../test/support/child-session-records.ts";
 
 isolateAmbientSpawnGrant();
 
@@ -43,7 +43,7 @@ function createResumeRuntime() {
 async function writeLegacySession(sessionFile: string, repo: string, agentDir: string) {
 	mkdirSync(join(sessionFile, ".."), { recursive: true });
 	writeFileSync(sessionFile, `${JSON.stringify({ ...SESSION_HEADER, cwd: repo })}\n`);
-	await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+	await writeLaunchMetadataEntry(sessionFile, {
 		version: 1,
 		timestamp: new Date().toISOString(),
 		name: "legacy-child",

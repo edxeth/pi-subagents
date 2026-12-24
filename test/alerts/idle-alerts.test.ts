@@ -38,7 +38,7 @@ import {
 	textOf,
 	writeState,
 } from "../support/idle-alert-polls.ts";
-import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
+import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
 
 function start(id: string, name: string, args: JsonObject, parent?: string) {
 	const event: ToolExecutionStartEvent = { type: "tool_execution_start", toolCallId: id, toolName: name, args };
@@ -127,9 +127,9 @@ function recordedChild(t: TestContext) {
 }
 
 function alertTimes(child: RunningSubagent, call: ChildRunningTool) {
-	resetSubagentStateForTest();
+	resetSubagentState();
 	startObservationTask(undefined);
-	setRunningSubagentForTest(child);
+	setRunningSubagent(child);
 	writeState(child, { runningTools: [call] });
 	const alertedAt: number[] = [];
 
@@ -141,7 +141,7 @@ function alertTimes(child: RunningSubagent, call: ChildRunningTool) {
 }
 
 void describe("idle alerts: a child silent in a foreground call wakes its parent", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("alerts on a bash call silent for 10, 30 and 90 minutes, never before, and never again for that call", () => {
 		startObservationTask(undefined);
@@ -611,7 +611,7 @@ function alertTextFor(overrides: Partial<IdleAlertOptions> = {}) {
 
 void describe("idle alerts: text and delivery", () => {
 	afterEach(() => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 		delete process.env.PI_SUBAGENT_IDLE_ALERT;
 	});
 

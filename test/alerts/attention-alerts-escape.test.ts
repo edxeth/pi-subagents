@@ -24,10 +24,10 @@ import { trackDeliveryState } from "../../src/messaging/receiver-delivery-state.
 import { remainingAttentionAlerts, startObservationTask } from "../../src/observe/observation-ledger.ts";
 import { writeChildStateSidecar } from "../../src/child-state/child-state-sidecar.ts";
 import { afterEach, assert, createTestDir, describe, it, join } from "../support/index.ts";
-import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
 import { createDeferred, type Deferred } from "../support/fixture-kit.ts";
 import { childStateFixture } from "../support/observation-sessions.ts";
 import { offlineEndpoint } from "../support/offline-endpoint.ts";
+import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
 
 const POLL_MS = 10;
 
@@ -303,7 +303,7 @@ function waitAtSettle(pi: ExtensionAPI, pollWhileWaiting: () => Promise<void>) {
 function failingChild(id = "c1") {
 	const sessionFile = join(createTestDir(), `${id}.jsonl`);
 
-	setRunningSubagentForTest({
+	setRunningSubagent({
 		id,
 		name: `prober-${id}`,
 		task: "Probe the database",
@@ -334,7 +334,7 @@ function alertedChildren(entries: SessionEntry[]) {
 }
 
 void describe("needs-attention alerts at Pi's real boundaries", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("injects an alert due while the run is busy once before the run settles, and the run continues to read it", async (t) => {
 		startObservationTask(undefined);

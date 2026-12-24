@@ -1,10 +1,17 @@
-import { afterEach, assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../support/index.ts";
 import {
-	getAgentListEntriesForTest,
-	renderAgentListSectionForTest,
-	resetSubagentStateForTest,
-} from "../support/project.ts";
-import { rosterBlock, rosterBehavior } from "../support/roster-field.ts";
+	afterEach,
+	assert,
+	createTestDir,
+	describe,
+	it,
+	join,
+	mkdirSync,
+	writeFileSync,
+} from "../../../test/support/index.ts";
+import { rosterBlock, rosterBehavior } from "../../../test/support/roster-field.ts";
+import { agentListEntriesFor } from "../../../test/support/agent-catalog.ts";
+import { renderAgentListSection } from "../agent-list.ts";
+import { resetSubagentState } from "../../../test/support/running-subagents.ts";
 
 function createAgentRoot() {
 	const baseCwd = createTestDir();
@@ -39,7 +46,7 @@ function blockFor(reminder: string, name: string) {
 }
 
 void describe("agent-list runtime contract", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("describes explicit async contracts separately from the await-all session override", () => {
 		const { baseCwd, agentsDir } = createAgentRoot();
@@ -48,8 +55,8 @@ void describe("agent-list runtime contract", () => {
 		writeAgent(agentsDir, "default-worker", "");
 
 		withAgentRoot(agentsDir, () => {
-			const entries = getAgentListEntriesForTest(baseCwd);
-			const reminder = renderAgentListSectionForTest(entries);
+			const entries = agentListEntriesFor(baseCwd);
+			const reminder = renderAgentListSection(entries);
 			assert.equal(rosterBehavior(reminder, "sync-worker", "tool_return"), "wait_here");
 			assert.equal(rosterBehavior(reminder, "async-worker", "tool_return"), "later_message");
 			assert.equal(rosterBehavior(reminder, "default-worker", "tool_return"), "later_message");
@@ -60,7 +67,7 @@ void describe("agent-list runtime contract", () => {
 			assert.doesNotMatch(blockFor(reminder, "async-worker"), /behavior:/);
 			assert.doesNotMatch(blockFor(reminder, "default-worker"), /behavior:/);
 
-			const awaitedReminder = renderAgentListSectionForTest(entries, { awaitAllLaunches: true });
+			const awaitedReminder = renderAgentListSection(entries, { awaitAllLaunches: true });
 
 			for (const name of ["sync-worker", "async-worker", "default-worker"]) {
 				assert.equal(rosterBehavior(awaitedReminder, name, "tool_return"), "wait_here");
@@ -73,7 +80,7 @@ void describe("agent-list runtime contract", () => {
 		writeAgent(agentsDir, "only-worker", "mode: background");
 
 		withAgentRoot(agentsDir, () => {
-			const reminder = renderAgentListSectionForTest(getAgentListEntriesForTest(baseCwd));
+			const reminder = renderAgentListSection(agentListEntriesFor(baseCwd));
 
 			assert.doesNotMatch(reminder, /Shared behavior/);
 			assert.match(
@@ -88,8 +95,8 @@ void describe("agent-list runtime contract", () => {
 		writeAgent(agentsDir, "hidden-worker", "mode: background");
 
 		withAgentRoot(agentsDir, () => {
-			const entries = getAgentListEntriesForTest(baseCwd);
-			const hidden = renderAgentListSectionForTest(entries);
+			const entries = agentListEntriesFor(baseCwd);
+			const hidden = renderAgentListSection(entries);
 
 			for (const label of ["later_message", "hidden_process", "fresh_chat_needs_full_brief", "exits_automatically"]) {
 				assert.match(hidden, new RegExp(`^- ${label}: `, "m"));
@@ -105,7 +112,7 @@ void describe("agent-list runtime contract", () => {
 				assert.doesNotMatch(hidden, new RegExp(`^- ${label}: `, "m"));
 			}
 
-			const awaited = renderAgentListSectionForTest(entries, { awaitAllLaunches: true });
+			const awaited = renderAgentListSection(entries, { awaitAllLaunches: true });
 			assert.match(
 				awaited,
 				/^- wait_here: the call waits until the subagent finishes\. In this session every launch waits/m,
@@ -119,7 +126,7 @@ void describe("agent-list runtime contract", () => {
 		writeAgent(agentsDir, "open-model", "allow-model-override: true");
 
 		withAgentRoot(agentsDir, () => {
-			const reminder = renderAgentListSectionForTest(getAgentListEntriesForTest(baseCwd));
+			const reminder = renderAgentListSection(agentListEntriesFor(baseCwd));
 			assert.match(reminder, /\n {2}models: any model ref$/m);
 			assert.match(reminder, /`any model ref` accepts any available model/);
 		});
@@ -130,7 +137,7 @@ void describe("agent-list runtime contract", () => {
 		writeAgent(agentsDir, "pinned-model", "model: provider/model\nallow-model-override: false");
 
 		withAgentRoot(agentsDir, () => {
-			const reminder = renderAgentListSectionForTest(getAgentListEntriesForTest(baseCwd));
+			const reminder = renderAgentListSection(agentListEntriesFor(baseCwd));
 			assert.match(blockFor(reminder, "pinned-model"), /\n {2}models: provider\/model \(default; no overrides\)$/);
 			assert.match(reminder, /the ref marked \(default\) runs when model and thinking are omitted/);
 			assert.match(
@@ -150,8 +157,8 @@ void describe("agent-list runtime contract", () => {
 		writeAgent(agentsDir, "registered-tag", "model: synthetic/engine:high\nthinking: low");
 
 		withAgentRoot(agentsDir, () => {
-			const entries = getAgentListEntriesForTest(baseCwd);
-			const reminder = renderAgentListSectionForTest(entries);
+			const entries = agentListEntriesFor(baseCwd);
+			const reminder = renderAgentListSection(entries);
 			const tagged = blockFor(reminder, "tagged-model");
 			assert.match(
 				tagged,
@@ -160,7 +167,7 @@ void describe("agent-list runtime contract", () => {
 			assert.doesNotMatch(reminder, /split `provider\/model:thinking`/);
 			assert.match(reminder, /Copy a listed ref whole into `model`/);
 
-			const withRegistry = renderAgentListSectionForTest(entries, {
+			const withRegistry = renderAgentListSection(entries, {
 				isKnownModel: (ref) => ref === "synthetic/engine:high",
 			});
 
@@ -175,14 +182,14 @@ void describe("agent-list runtime contract", () => {
 		const marked = createAgentRoot();
 		writeAgent(marked.agentsDir, "verified-worker", "llm-as-a-verifier: true");
 		withAgentRoot(marked.agentsDir, () => {
-			const reminder = renderAgentListSectionForTest(getAgentListEntriesForTest(marked.baseCwd));
+			const reminder = renderAgentListSection(agentListEntriesFor(marked.baseCwd));
 			assert.match(reminder, /`llm-as-a-verifier: true`: one launch/);
 		});
 
 		const plain = createAgentRoot();
 		writeAgent(plain.agentsDir, "plain-worker", "");
 		withAgentRoot(plain.agentsDir, () => {
-			const reminder = renderAgentListSectionForTest(getAgentListEntriesForTest(plain.baseCwd));
+			const reminder = renderAgentListSection(agentListEntriesFor(plain.baseCwd));
 			assert.doesNotMatch(reminder, /`llm-as-a-verifier: true`: one launch/);
 		});
 	});
@@ -193,19 +200,19 @@ void describe("agent-list runtime contract", () => {
 		writeAgent(agentsDir, "silent", "mode: background\nasync: true\nmessage-to: none");
 
 		withAgentRoot(agentsDir, () => {
-			const entries = getAgentListEntriesForTest(baseCwd);
+			const entries = agentListEntriesFor(baseCwd);
 
 			const rule =
 				/\n- A subagent's message reaches you only after your whole tool batch returns\. While a subagent that can ask you runs, start a command expected to take over a minute with exec_command, do only independent work meanwhile, and rely on its result only after its exit message \(exit status and log\) arrives\.\n/;
 
-			assert.match(renderAgentListSectionForTest(entries, { messaging: true, backgroundCommand: true }), rule);
+			assert.match(renderAgentListSection(entries, { messaging: true, backgroundCommand: true }), rule);
 			assert.doesNotMatch(
-				renderAgentListSectionForTest(entries, { messaging: true }),
+				renderAgentListSection(entries, { messaging: true }),
 				/exec_command/,
 				"the tool is not active (denied, or orchestrator mode)",
 			);
 			assert.doesNotMatch(
-				renderAgentListSectionForTest(
+				renderAgentListSection(
 					entries.filter((entry) => entry.name !== "asker"),
 					{ messaging: true, backgroundCommand: true },
 				),
@@ -224,14 +231,14 @@ void describe("agent-list runtime contract", () => {
 		writeAgent(agentsDir, "verifier", "mode: background\nasync: true\nllm-as-a-verifier: true");
 
 		withAgentRoot(agentsDir, () => {
-			const entries = getAgentListEntriesForTest(baseCwd);
+			const entries = agentListEntriesFor(baseCwd);
 
 			assert.match(
-				renderAgentListSectionForTest(entries, { messaging: true }),
+				renderAgentListSection(entries, { messaging: true }),
 				/\n- For a back-and-forth with a hidden_process subagent while it runs, brief it to ask each step with subagent_message kind question and wait with subagent_wait_answer; answer with reply_to\. A resume per turn restarts it\. These agents cannot ask you: `no-parent`, `no-wait`, `silent`, `verifier`\.\n/,
 			);
 			assert.doesNotMatch(
-				renderAgentListSectionForTest(
+				renderAgentListSection(
 					entries.filter((entry) => entry.name !== "asker"),
 					{ messaging: true },
 				),

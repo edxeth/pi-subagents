@@ -83,9 +83,3 @@ export function resumeParentDelivery(pi: ParentRuntime) {
 
 	for (const record of heldUsage.splice(0)) pi.appendUsage?.(record);
 }
-
-export function resetParentDeliveryForTest() {
-	delivery.suspended.clear();
-	delivery.held.length = 0;
-	heldUsage.length = 0;
-}

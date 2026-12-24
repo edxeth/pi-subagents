@@ -15,15 +15,14 @@ import {
 	writeFileSync,
 } from "./support/index.ts";
 import {
-	buildChildContextBoundaryForTest,
-	buildChildContextBoundarySystemPromptForTest,
 	getProjectName,
 	getCacheRoot,
 	getProjectCacheDir,
 	getSessionCacheDir,
 	resolveProjectRoot,
 	resolveSessionCachePath,
-} from "./support/project.ts";
+} from "../src/cache-paths.ts";
+import { buildChildContextBoundary, CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "../src/launch/context-boundary.ts";
 
 void describe("cache paths", () => {
 	let dir: string;
@@ -147,7 +146,7 @@ void describe("cache paths", () => {
 
 void describe("child context boundary", () => {
 	void it("describes fork handoff placement and non-spawning behavior", () => {
-		const boundary = buildChildContextBoundaryForTest({
+		const boundary = buildChildContextBoundary({
 			name: "greeter",
 			spawningAllowed: false,
 		});
@@ -167,7 +166,7 @@ void describe("child context boundary", () => {
 	});
 
 	void it("describes spawning-enabled behavior without claiming tools always exist", () => {
-		const boundary = buildChildContextBoundaryForTest({
+		const boundary = buildChildContextBoundary({
 			name: "coordinator",
 			spawningAllowed: true,
 			spawnableAgents: ["scout", "reviewer"],
@@ -185,7 +184,7 @@ void describe("child context boundary", () => {
 			/You may launch only these agents: scout, reviewer\. Remaining nested launch budget: 2\. Max concurrent children: 3\./,
 		);
 
-		const unrestricted = buildChildContextBoundaryForTest({
+		const unrestricted = buildChildContextBoundary({
 			name: "root-coordinator",
 			spawningAllowed: true,
 			spawnableAgents: true,
@@ -195,7 +194,7 @@ void describe("child context boundary", () => {
 
 		assert.match(unrestricted, /You may launch any agent\./);
 
-		const denied = buildChildContextBoundaryForTest({
+		const denied = buildChildContextBoundary({
 			name: "worker",
 			spawningAllowed: false,
 			spawnableAgents: [],
@@ -208,7 +207,7 @@ void describe("child context boundary", () => {
 
 	void it("uses a small system prompt pointer to the boundary tag", () => {
 		assert.equal(
-			buildChildContextBoundarySystemPromptForTest(),
+			CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT,
 			"If this session contains a <subagent-boundary> message, treat it as the handoff point from inherited parent context to your active child-subagent task. Follow that boundary message when interpreting prior context and the next user task.",
 		);
 	});

@@ -3,7 +3,7 @@ import { formatSessionRef } from "../../observe/final-context-usage.ts";
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import { recordingParent } from "../../../test/support/parent-messages.ts";
 import { afterEach, assert, describe, it } from "../../../test/support/index.ts";
-import { resetSubagentStateForTest, setRunningSubagentForTest } from "../../../test/support/project.ts";
+import { resetSubagentState, setRunningSubagent } from "../../../test/support/running-subagents.ts";
 
 function makeRunning(overrides: Partial<RunningSubagent> = {}) {
 	const runningSubagent: RunningSubagent = {
@@ -40,7 +40,7 @@ function makeResult(overrides: Partial<SubagentResult> = {}) {
 
 function deliver(running: RunningSubagent, result: SubagentResult) {
 	const { pi, sent } = recordingParent();
-	setRunningSubagentForTest(running);
+	setRunningSubagent(running);
 	routeSubagentOutcome({
 		pi,
 		running,
@@ -53,7 +53,7 @@ function deliver(running: RunningSubagent, result: SubagentResult) {
 }
 
 void describe("timeout result delivery", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("explains the kill instead of reporting a bare non-zero exit", () => {
 		const content = deliver(makeRunning(), makeResult({ timedOut: "timeout", timedOutAfter: 900 }));

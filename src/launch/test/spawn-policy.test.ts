@@ -1,10 +1,10 @@
 import { afterEach, assert, buildPreparedLaunch, describe, it } from "../../../test/support/index.ts";
-import { resetSubagentStateForTest } from "../../../test/support/project.ts";
 import { isolateAmbientSpawnGrant } from "../../../test/support/ambient-spawn-grant.ts";
-import { getBaseSubagentEnvVars } from "../../testing/base-launch-env.ts";
+import { getBaseSubagentEnvVars } from "../../../test/support/launch-plans.ts";
 import { parseSpawnEnv } from "../child-launch-env.ts";
 import { resolveSpawnPolicy, type SpawnPolicyInput } from "../spawn-policy.ts";
 import type { AgentDefaults } from "../../agents/definitions.ts";
+import { resetSubagentState } from "../../../test/support/running-subagents.ts";
 
 isolateAmbientSpawnGrant();
 
@@ -38,7 +38,7 @@ function preparedEnv(agentDefs: AgentDefaults | null) {
 
 void describe("spawn policy", () => {
 	afterEach(() => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void it("decrements the caller budget and stops nested spawning at zero", () => {

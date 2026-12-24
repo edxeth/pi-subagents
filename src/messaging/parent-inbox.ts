@@ -78,7 +78,3 @@ export function openParentInbox(sessionFile: string | null | undefined, env: Nod
 
 	return inbox;
 }
-
-export function resetParentInboxForTest() {
-	globalThis.piSubagentsParentInboxV1 = undefined;
-}

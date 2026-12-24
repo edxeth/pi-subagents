@@ -2,7 +2,6 @@ import { mock } from "node:test";
 import { runningJobCount, startJob, stopAllJobs, stopJob } from "../background-jobs.ts";
 import { assert, createTestDir, describe, it, join, readFileSync, rmSync } from "../../../test/support/index.ts";
 import { commandContext } from "../../../test/support/extension-context.ts";
-import { publishRunningSubagentCountForTest } from "../../../test/support/project.ts";
 import {
 	assertNoExit,
 	cleanupRecoveryChild as cleanup,
@@ -23,6 +22,7 @@ import {
 	toolExecutionEndEvent,
 	turnStartEvent,
 } from "../../../test/support/extension-events.ts";
+import { publishRunningSubagentCount } from "../../child-run/nested-lifecycle.ts";
 
 const contextOverflowMessage = "Your input exceeds the context window of this model";
 
@@ -322,7 +322,7 @@ void describe("subagent-done.ts", () => {
 			const h = loadRecoveryChild();
 
 			try {
-				publishRunningSubagentCountForTest(() => 1);
+				publishRunningSubagentCount(() => 1);
 
 				h.emit(turnStartEvent(1), h.ctx);
 				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx);
@@ -352,7 +352,7 @@ void describe("subagent-done.ts", () => {
 				const h = loadRecoveryChild({ interactive });
 
 				try {
-					publishRunningSubagentCountForTest(() => 0);
+					publishRunningSubagentCount(() => 0);
 
 					h.emit(turnStartEvent(1), h.ctx);
 					h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx);
@@ -388,7 +388,7 @@ void describe("subagent-done.ts", () => {
 			const h = loadRecoveryChild();
 
 			try {
-				publishRunningSubagentCountForTest(() => 1);
+				publishRunningSubagentCount(() => 1);
 
 				h.emit(agentStartEvent(), h.ctx);
 				h.emit(inputEvent("steer"), h.ctx);
@@ -403,7 +403,7 @@ void describe("subagent-done.ts", () => {
 				assert.equal(h.shutdowns, 0);
 				assertNoExit(h);
 
-				publishRunningSubagentCountForTest(() => 0);
+				publishRunningSubagentCount(() => 0);
 				h.emit(inputEvent("steer"), h.ctx);
 				h.emit(agentStartEvent(), h.ctx);
 				h.emit(turnStartEvent(2), h.ctx);

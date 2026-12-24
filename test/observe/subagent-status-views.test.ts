@@ -5,7 +5,6 @@ import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createTestDir, describe, it, join } from "../support/index.ts";
 import { extensionContext, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
-import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
 import {
 	childStateFixture,
 	OBSERVATION_T0,
@@ -13,6 +12,7 @@ import {
 	textBlock,
 	toolCallBlock,
 } from "../support/observation-sessions.ts";
+import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
 
 function setup() {
 	const sessionFile = join(createTestDir(), "scout.jsonl");
@@ -31,7 +31,7 @@ function setup() {
 		sessionFile,
 	};
 
-	setRunningSubagentForTest(running);
+	setRunningSubagent(running);
 	const recorder = new ExtensionRecorder();
 	registerSubagentStatusTool(recorder.api, () => true, {});
 	recorder.emit({ type: "session_start", reason: "startup" }, extensionContext());
@@ -76,7 +76,7 @@ function cursorOf(text: string) {
 }
 
 void describe("subagent_status views and their closed combination table (plan 3.1)", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("answers the old detail form with an error that shows the new forms", async () => {
 		const call = setup();

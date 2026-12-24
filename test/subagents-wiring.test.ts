@@ -29,7 +29,6 @@ import {
 	writeFileSync,
 } from "./support/index.ts";
 import { extensionContext, recordingUi, toolContext } from "./support/extension-context.ts";
-import { resetSubagentStateForTest } from "./support/project.ts";
 import { SubagentsExtensionHost } from "./support/subagents-extension-host.ts";
 import {
 	beforeAgentStartEvent,
@@ -42,6 +41,7 @@ import { isolateAmbientSpawnGrant } from "./support/ambient-spawn-grant.ts";
 import { rendererTheme } from "./support/theme.ts";
 import { ADOPTION_SESSION_ID, adoptionManifest, seedSettledRun } from "./support/verified-run-adoption.ts";
 import { createCommittedRepository, isolateGitForSuite } from "./support/git-repository.ts";
+import { resetSubagentState } from "./support/running-subagents.ts";
 
 isolateAmbientSpawnGrant();
 
@@ -162,7 +162,7 @@ function makeHostWithAgent(dir: string, frontmatter: string, options: Parameters
 
 void describe("subagents extension wiring", () => {
 	afterEach(() => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 		resetSubagentBatchStopRequest();
 		delete process.env.PI_CODING_AGENT_DIR;
 		delete process.env.PI_SUBAGENT_AGENT;

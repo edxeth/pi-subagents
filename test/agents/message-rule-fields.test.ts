@@ -8,7 +8,8 @@ import {
 } from "../support/question-outcome.ts";
 import { afterEach, assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../support/index.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
-import { getEffectiveAgentDefinitionsForTest, resetSubagentStateForTest } from "../support/project.ts";
+import { effectiveAgentsFor } from "../support/agent-catalog.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
 
 function loadCatalog(files: Readonly<Record<string, string>>) {
 	const dir = createTestDir();
@@ -21,7 +22,7 @@ function loadCatalog(files: Readonly<Record<string, string>>) {
 
 	process.env.PI_CODING_AGENT_DIR = configDir;
 
-	return getEffectiveAgentDefinitionsForTest(dir);
+	return effectiveAgentsFor(dir);
 }
 
 function loadWorker(frontmatter: string) {
@@ -62,7 +63,7 @@ function childTool(frontmatter: string) {
 
 void describe("message-to and message-from fields (ADR 0006, Rules in agent files)", () => {
 	afterEach(() => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void it("leaves unset fields unset, which means the default parent, children", () => {

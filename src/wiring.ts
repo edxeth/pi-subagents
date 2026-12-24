@@ -18,8 +18,6 @@ import {
 	deliverCompletedSubagentResultViaSteer as deliverCompletedSubagentResultViaSteerWithDeps,
 	findTrackedSubagent,
 	getLaunchedSubagentResultWithDeps,
-	getStartedSubagentDetails,
-	routeDetachedSubagentCompletion as routeDetachedSubagentCompletionWithDeps,
 	stopRunningSubagentWithDeps,
 	wireSubagentSteerBackWithDeps,
 } from "./child-run/running-registry.ts";
@@ -36,7 +34,6 @@ import {
 	completedSubagentResults,
 	moduleAbortController,
 	parentExitSignal,
-	resetRuntimeStateForTest,
 	runningSubagents,
 	widgetManager,
 } from "./child-run/state.ts";
@@ -44,7 +41,6 @@ import { formatElapsed } from "./text/elapsed-format.ts";
 import { type WaitRuntime, waitForSubagentResult as waitForSubagentResultWithRuntime } from "./child-run/wait.ts";
 import { restartSubagentForTimeoutWrapUp } from "./child-run/timeout/timeout-wrap-up.ts";
 import { watchWorktreeRun } from "./worktree/lifecycle/worktree-run-end.ts";
-import { rosterChanged } from "./agents/roster-change.ts";
 import { requestVerifiedRunCancel } from "./vf/run/client.ts";
 
 export {
@@ -71,23 +67,6 @@ function updateWidget() {
 
 export function startWidgetRefresh() {
 	widgetManager.startRefresh();
-}
-
-export function getCompletedSubagentResultForTest(id: string) {
-	return completedSubagentResults.get(id);
-}
-
-export function resetSubagentStateForTest() {
-	resetRuntimeStateForTest(() => {});
-}
-
-export function setRunningSubagentForTest(running: RunningSubagent) {
-	runningSubagents.set(running.id, running);
-	rosterChanged();
-}
-
-export function renderSubagentWidgetForTest() {
-	return widgetManager.renderForTest();
 }
 
 async function closeRunningSurface(running: RunningSubagent) {
@@ -132,26 +111,10 @@ export async function getLaunchedSubagentResult(running: RunningSubagent, signal
 		{
 			formatElapsed,
 			updateWidget,
-			waitForSubagentResult,
+			waitForSubagentResult: waitForSubagent,
 		},
 		signal,
 	);
-}
-
-export function getStartedSubagentDetailsForTest(running: RunningSubagent) {
-	return getStartedSubagentDetails(running);
-}
-
-export function getLaunchedSubagentResultForTest(running: RunningSubagent, signal?: AbortSignal) {
-	return getLaunchedSubagentResult(running, signal);
-}
-
-export function routeDetachedSubagentCompletionForTest(
-	pi: Pick<ExtensionAPI, "sendMessage">,
-	running: RunningSubagent,
-	result: SubagentResult,
-) {
-	return routeDetachedSubagentCompletion(pi, running, result);
 }
 
 function deliverCompletedSubagentResultViaSteer(
@@ -159,14 +122,6 @@ function deliverCompletedSubagentResultViaSteer(
 	cached: CompletedSubagentResult,
 ) {
 	return deliverCompletedSubagentResultViaSteerWithDeps(pi, cached, formatElapsed);
-}
-
-function routeDetachedSubagentCompletion(
-	pi: Pick<ExtensionAPI, "sendMessage">,
-	running: RunningSubagent,
-	result: SubagentResult,
-) {
-	return routeDetachedSubagentCompletionWithDeps(pi, running, result, formatElapsed, updateWidget);
 }
 
 export function wireSubagentSteerBack(
@@ -191,12 +146,8 @@ function getWaitRuntime() {
 	} satisfies WaitRuntime;
 }
 
-async function waitForSubagentResult(params: WaitParams, signal?: AbortSignal) {
+export async function waitForSubagent(params: WaitParams, signal?: AbortSignal) {
 	return waitForSubagentResultWithRuntime(params, getWaitRuntime(), signal);
-}
-
-export function waitForSubagentForTest(params: WaitParams, signal?: AbortSignal) {
-	return waitForSubagentResult(params, signal);
 }
 
 function getBackgroundLaunchRuntime() {
@@ -282,8 +233,4 @@ export function keepSubagentsAcrossReload(pi: ParentMessageSink) {
 	suspendParentDelivery(pi);
 	widgetManager.detachContext();
 	releaseVerifiedRunsForReload(runningSubagents);
-}
-
-export function shutdownSubagentsForTest(options?: ShutdownSubagentsOptions) {
-	return shutdownSubagentsForParentExit(options);
 }

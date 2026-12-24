@@ -10,7 +10,7 @@ import {
 	SESSION_HEADER,
 	writeFileSync,
 } from "../../../../test/support/index.ts";
-import { getPersistedSessionParityArgsForTest } from "../../../../test/support/project.ts";
+import { getPersistedSessionParityArgs } from "../../prep.ts";
 
 const SPAWNING_DENIED = ["subagent", "subagent_resume", "subagent_kill"];
 
@@ -79,9 +79,9 @@ void describe("subagent_message in a narrowed non-spawning child's tools allowli
 	});
 
 	void it("a resume from persisted metadata keeps subagent_message, and deny-tools still removes it", async () => {
-		const resumed = await getPersistedSessionParityArgsForTest(resumeMetadata(SPAWNING_DENIED), "background", false);
+		const resumed = await getPersistedSessionParityArgs(resumeMetadata(SPAWNING_DENIED), "background", false);
 
-		const denied = await getPersistedSessionParityArgsForTest(
+		const denied = await getPersistedSessionParityArgs(
 			resumeMetadata([...SPAWNING_DENIED, "subagent_message"]),
 			"background",
 			false,

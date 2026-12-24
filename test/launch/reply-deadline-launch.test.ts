@@ -1,6 +1,6 @@
 import type { AgentDefaults } from "../../src/agents/definitions.ts";
 import { buildPersistedSubagentLaunchMetadata } from "../../src/launch/launch-metadata.ts";
-import { getBaseSubagentEnvVars } from "../../src/testing/base-launch-env.ts";
+import { getBaseSubagentEnvVars } from "../support/launch-plans.ts";
 import { getSkillVisibilitySpec } from "../../src/launch/skills/skill-visibility.ts";
 import { PI_SUBAGENT_REPLY_DEADLINE, replyDeadlineMs } from "../../src/launch/child-launch-env.ts";
 import { buildResumeEnvVars } from "../../src/resume/resume-env.ts";
@@ -18,7 +18,7 @@ import {
 	mkdirSync,
 	writeFileSync,
 } from "../support/index.ts";
-import { resetSubagentStateForTest } from "../support/project.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
 
 function loadDefinition(frontmatter: string) {
 	const dir = createTestDir();
@@ -71,7 +71,7 @@ function resumeEnv(first: StoredSubagentLaunchMetadata | undefined) {
 
 void describe("reply-deadline (ADR 0006, Questions; ticket 14)", () => {
 	afterEach(() => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void it("reads reply-deadline in whole seconds, and leaves it unset when the agent sets none", () => {

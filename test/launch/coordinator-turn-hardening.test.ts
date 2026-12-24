@@ -25,15 +25,12 @@ import {
 } from "../support/index.ts";
 import { extensionContext, recordingUi, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
-import {
-	getLaunchedSubagentResultForTest,
-	resetSubagentStateForTest,
-	setRunningSubagentForTest,
-	subagentsExtension,
-} from "../support/project.ts";
+import { subagentsExtension } from "../support/project.ts";
 import { rendererTheme } from "../support/theme.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { gitRun, setupVerifiedRunFixture } from "../support/verified-runs.ts";
+import { getLaunchedSubagentResult } from "../../src/wiring.ts";
+import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
 
 isolateAmbientSpawnGrant();
 
@@ -95,7 +92,7 @@ function makeLaunchRuntime(
 	) => {
 		records.push({ kind, params: { ...params }, context });
 		const running = makeRunning(params, kind);
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		return running;
 	};
@@ -127,7 +124,7 @@ function makeLaunchRuntime(
 		getWatcherSignal: (_running, controller) => controller.signal,
 		wireSubagentSteerBack: () => {},
 		startWidgetRefresh: () => {},
-		getLaunchedSubagentResult: (running, signal) => getLaunchedSubagentResultForTest(running, signal),
+		getLaunchedSubagentResult: (running, signal) => getLaunchedSubagentResult(running, signal),
 		stopRunningSubagent: async () => {},
 	};
 
@@ -200,7 +197,7 @@ function registerCoreTool(runtime: SubagentToolRuntime) {
 }
 
 void describe("coordinator-turn launch hardening", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("separates explicit background, verifier, and UI launch causes", async () => {
 		await withFakeHerdrCore(true, async () => {
@@ -276,7 +273,7 @@ void describe("coordinator-turn launch hardening", () => {
 		assert.equal(records[0]?.context.parentThinking, "off");
 		assert.equal(records[0]?.context.autoExit, undefined);
 
-		resetSubagentStateForTest();
+		resetSubagentState();
 		const unavailableRecords: LaunchRecord[] = [];
 		const unavailableWatchKinds: Array<"background" | "interactive"> = [];
 		const unavailableTool = registerCoreTool(makeLaunchRuntime(defs, unavailableRecords, unavailableWatchKinds));
@@ -302,7 +299,7 @@ void describe("coordinator-turn launch hardening", () => {
 		assert.deepEqual(unavailableRecords, [], "a refused launch starts no child");
 		assert.deepEqual(unavailableWatchKinds, []);
 
-		resetSubagentStateForTest();
+		resetSubagentState();
 		const headlessRecords: LaunchRecord[] = [];
 		const headlessWatchKinds: Array<"background" | "interactive"> = [];
 
@@ -332,7 +329,7 @@ void describe("coordinator-turn launch hardening", () => {
 		assert.equal(detailsOf(result).status, "completed");
 		assert.equal(result.terminate, undefined);
 
-		resetSubagentStateForTest();
+		resetSubagentState();
 		const forcedAutoExitRecords: LaunchRecord[] = [];
 		const forcedAutoExitTool = registerCoreTool(makeLaunchRuntime({ ...defs, autoExit: false }, forcedAutoExitRecords));
 		await forcedAutoExitTool.execute(

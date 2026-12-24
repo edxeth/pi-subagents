@@ -174,7 +174,7 @@ void describe("child progress observation", () => {
 
 				rmSync(sessionFile);
 				mkdirSync(sessionFile);
-				widget.refreshRunningSubagentStateForTest(running);
+				widget.refreshRunningSubagentState(running);
 				rmSync(sessionFile, { recursive: true });
 				writeFileSync(sessionFile, `${JSON.stringify({ type: "session", id: "sess", version: 3 })}\n`);
 				appendMessage(sessionFile, "assistant");
@@ -210,13 +210,13 @@ void describe("child progress observation", () => {
 				assert.equal(observeSessionGrowth(running, 0), true);
 
 				appendMessage(sessionFile, "assistant");
-				widget.refreshRunningSubagentStateForTest(running);
+				widget.refreshRunningSubagentState(running);
 				assert.equal(observeSessionGrowth(running, 900), true);
 				assert.equal(running.lastProgressAt, 900);
 				assert.equal(checkSubagentTimeout(running, 1000), null);
 
 				appendMessage(sessionFile, "toolResult");
-				widget.refreshRunningSubagentStateForTest(running);
+				widget.refreshRunningSubagentState(running);
 				assert.equal(observeSessionGrowth(running, 1800), true);
 				assert.equal(running.lastProgressAt, 1800);
 				assert.equal(checkSubagentTimeout(running, 2000), null);
@@ -234,10 +234,10 @@ void describe("child progress observation", () => {
 				assert.equal(observeSessionGrowth(running, 0), true);
 
 				appendMessage(sessionFile, "user");
-				widget.refreshRunningSubagentStateForTest(running);
+				widget.refreshRunningSubagentState(running);
 				assert.equal(observeSessionGrowth(running, 500), true);
 
-				widget.refreshRunningSubagentStateForTest(running);
+				widget.refreshRunningSubagentState(running);
 				assert.equal(observeSessionGrowth(running, 1000), true);
 				assert.equal(running.lastProgressAt, undefined);
 				assert.deepEqual(checkSubagentTimeout(running, 1000), { kind: "idle-timeout", seconds: 1 });

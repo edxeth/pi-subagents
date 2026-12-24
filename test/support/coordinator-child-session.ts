@@ -16,7 +16,7 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import subagentsExtension from "../../src/index.ts";
-import { resetRuntimeStateForTest, runningSubagents } from "../../src/child-run/state.ts";
+import { runningSubagents } from "../../src/child-run/state.ts";
 import { wireSubagentSteerBack } from "../../src/wiring.ts";
 import { getSubagentExitSidecarPath } from "../../src/session/exit-sidecar.ts";
 import { isJsonObject, type JsonObject, parseJson } from "../../src/session/session-json.ts";
@@ -24,6 +24,7 @@ import subagentDoneExtension from "../../src/child/subagent-done.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { createDeferred } from "./fixture-kit.ts";
 import { offlineEndpoint } from "./offline-endpoint.ts";
+import { resetSubagentState } from "./running-subagents.ts";
 
 const OFFLINE_MODEL: Omit<Model<Api>, "baseUrl"> = {
 	id: "offline",
@@ -77,7 +78,7 @@ interface CoordinatorChild {
 export async function coordinatorChild(t: TestContext) {
 	const endpoint = await offlineEndpoint(t, "a coordinator child test");
 	const offlineModel = { ...OFFLINE_MODEL, baseUrl: endpoint.baseUrl };
-	resetRuntimeStateForTest(() => {});
+	resetSubagentState();
 	const dir = await mkdtemp(join(tmpdir(), "pi-coordinator-child-"));
 	const savedEnv = new Map(CHILD_ENV_KEYS.map((key) => [key, process.env[key]]));
 	let stopSession: (() => Promise<void>) | undefined;
@@ -223,7 +224,7 @@ export async function coordinatorChild(t: TestContext) {
 	stopSession = async () => {
 		await session.extensionRunner?.emit({ type: "session_shutdown", reason: "quit" });
 		session.dispose();
-		resetRuntimeStateForTest(() => {});
+		resetSubagentState();
 	};
 
 	await session.bindExtensions({

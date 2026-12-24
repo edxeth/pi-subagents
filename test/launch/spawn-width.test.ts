@@ -16,9 +16,9 @@ import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/resu
 import { afterEach, assert, createTestDir, describe, it, join, writeFileSync } from "../support/index.ts";
 import { toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
-import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { textOf } from "../support/report-details.ts";
+import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
 
 isolateAmbientSpawnGrant();
 
@@ -90,7 +90,7 @@ const child = (name: string) => ({
 });
 
 void describe("spawn width semaphore", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("counts acquired slots and releases them without going below zero", () => {
 		assert.equal(tryAcquireSlots(2, 3), true);
@@ -221,7 +221,7 @@ void describe("spawn width semaphore", () => {
 		assert.equal(tryAcquireSlots(1, 1), true);
 		const running = makeRunning("completed-child");
 		claimSpawnWidthSlot(running);
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 		routeSubagentOutcome({
 			pi: { sendMessage() {} },
 			running,
@@ -286,7 +286,7 @@ const FULL_TAIL =
 	"subagent_kill frees a slot at once. Interactive children with auto-exit: false keep their slot until the pane closes.";
 
 void describe("operator spawn width ceiling", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("raises the top-level limit to the operator ceiling", async () => {
 		process.env.PI_SUBAGENT_MAX_SPAWN_WIDTH = "40";

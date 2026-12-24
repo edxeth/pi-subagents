@@ -4,11 +4,9 @@ import { assert } from "./node.ts";
 import { extensionContext, recordingUi } from "./extension-context.ts";
 import { ExtensionRecorder } from "./extension-recorder.ts";
 import { createTestDir } from "./fixture-kit.ts";
-import {
-	clearPublishedRunningSubagentCountForTest,
-	resetSubagentStateForTest,
-	subagentDoneExtension,
-} from "./project.ts";
+import { subagentDoneExtension } from "./project.ts";
+import { resetRuntimeSlots } from "./runtime-slots.ts";
+import { resetSubagentState } from "./running-subagents.ts";
 
 export function loadRecoveryChild(options: { interactive?: boolean } = {}) {
 	const statusUpdates: Array<{ key: string; text: string | undefined }> = [];
@@ -73,8 +71,8 @@ export function loadRecoveryChild(options: { interactive?: boolean } = {}) {
 export type RecoveryChild = ReturnType<typeof loadRecoveryChild>;
 
 export function cleanupRecoveryChild(dir: string) {
-	clearPublishedRunningSubagentCountForTest();
-	resetSubagentStateForTest();
+	resetRuntimeSlots("runningSubagentCount");
+	resetSubagentState();
 	delete process.env.PI_SUBAGENT_SESSION;
 	delete process.env.PI_SUBAGENT_AUTO_EXIT;
 	delete process.env.PI_SUBAGENT_SURFACE;

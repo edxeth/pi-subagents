@@ -17,7 +17,6 @@ import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createTestDir, describe, it, join, writeFileSync } from "../support/index.ts";
 import { extensionContext, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
-import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
 import {
 	childStateFixture,
 	OBSERVATION_T0,
@@ -27,6 +26,7 @@ import {
 } from "../support/observation-sessions.ts";
 import { RENDER_KEY_HINTS, rendererTheme } from "../support/theme.ts";
 import { stripAnsi } from "../support/overlay-harness.ts";
+import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
 
 const executeContext = toolContext({ hasUI: false, cwd: process.cwd() });
 
@@ -48,7 +48,7 @@ function runningChild(id: string, name: string, overrides: Partial<RunningSubage
 		...overrides,
 	};
 
-	setRunningSubagentForTest(running);
+	setRunningSubagent(running);
 
 	return running;
 }
@@ -122,7 +122,7 @@ function budgetSpent(view: Awaited<ReturnType<typeof call>>) {
 }
 
 void describe("subagent_status", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("is a model-only tool registered with the spawning tools, allowed in orchestrator mode", () => {
 		const tool = statusTool(registered());

@@ -1,6 +1,7 @@
 import { assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../../../../test/support/index.ts";
-import { buildSkillLaunchPlanForTest, getBaseSubagentEnvVarsForTest } from "../../../../test/support/project.ts";
+import { buildSkillLaunchPlanForTest } from "../../../../test/support/project.ts";
 import { getSkillVisibilitySpec } from "../skill-visibility.ts";
+import { baseLaunchEnvOf } from "../../../../test/support/launch-plans.ts";
 
 function writeSkill(root: string, name: string, description = `${name} skill.`) {
 	const skillDir = join(root, "skills", name);
@@ -88,7 +89,7 @@ void describe("skill visibility annotations", () => {
 	});
 
 	void it("forwards resolved visibility to the child environment", () => {
-		const env = getBaseSubagentEnvVarsForTest({
+		const env = baseLaunchEnvOf({
 			skills: "context7=auto, torpathy=manual, tdd",
 		});
 
@@ -96,9 +97,9 @@ void describe("skill visibility annotations", () => {
 	});
 
 	void it("clears the visibility env var without annotations", () => {
-		const env = getBaseSubagentEnvVarsForTest({ skills: "tdd, torpathy" });
+		const env = baseLaunchEnvOf({ skills: "tdd, torpathy" });
 		assert.equal(env.PI_SUBAGENT_SKILL_VISIBILITY, "");
-		assert.equal(getBaseSubagentEnvVarsForTest(null).PI_SUBAGENT_SKILL_VISIBILITY, "");
+		assert.equal(baseLaunchEnvOf(null).PI_SUBAGENT_SKILL_VISIBILITY, "");
 	});
 
 	void it("drops malformed persisted visibility instead of throwing", () => {
@@ -109,7 +110,7 @@ void describe("skill visibility annotations", () => {
 	});
 
 	void it("overrides an inherited or frontmatter-injected visibility env value", () => {
-		const env = getBaseSubagentEnvVarsForTest({
+		const env = baseLaunchEnvOf({
 			skills: "tdd",
 			env: "PI_SUBAGENT_SKILL_VISIBILITY=context7=auto",
 		});

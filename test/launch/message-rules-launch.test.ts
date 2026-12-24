@@ -1,7 +1,7 @@
 import { formatMessageRule, parseMessageRule } from "../../src/agents/message-rule-syntax.ts";
 import type { AgentDefaults } from "../../src/agents/definitions.ts";
 import { buildPersistedSubagentLaunchMetadata } from "../../src/launch/launch-metadata.ts";
-import { getBaseSubagentEnvVars } from "../../src/testing/base-launch-env.ts";
+import { getBaseSubagentEnvVars } from "../support/launch-plans.ts";
 import { getSkillVisibilitySpec } from "../../src/launch/skills/skill-visibility.ts";
 import { readOwnMessageRules } from "../../src/messaging/message-rules.ts";
 import { buildResumeEnvVars } from "../../src/resume/resume-env.ts";

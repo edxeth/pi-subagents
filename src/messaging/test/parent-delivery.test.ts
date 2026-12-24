@@ -1,12 +1,8 @@
 import { afterEach, describe, it } from "node:test";
-import {
-	parentMessageSink,
-	resetParentDeliveryForTest,
-	resumeParentDelivery,
-	suspendParentDelivery,
-} from "../parent-delivery.ts";
+import { parentMessageSink, resumeParentDelivery, suspendParentDelivery } from "../parent-delivery.ts";
 import { assert } from "../../../test/support/index.ts";
 import { recordingParent } from "../../../test/support/parent-messages.ts";
+import { resetRuntimeSlots } from "../../../test/support/runtime-slots.ts";
 
 function report(content: string) {
 	return { customType: "subagent_result", content, display: true };
@@ -32,7 +28,7 @@ function usageRecordingParent() {
 
 void describe("parent delivery across a reload", () => {
 	afterEach(() => {
-		resetParentDeliveryForTest();
+		resetRuntimeSlots("parentDelivery");
 	});
 
 	void it("sends through the launching runtime while no reload replaced it", () => {

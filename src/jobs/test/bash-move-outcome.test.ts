@@ -3,18 +3,13 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import type { AgentToolResult, AgentToolUpdateCallback, BashToolDetails } from "@earendil-works/pi-coding-agent";
 import { type BackgroundJob, findJob, stopAllJobs } from "../background-jobs.ts";
-import {
-	currentRunId,
-	listForegroundCalls,
-	moveForegroundCall,
-	resetForegroundBashForTest,
-	setBashUnavailable,
-} from "../foreground-bash-calls.ts";
+import { currentRunId, listForegroundCalls, moveForegroundCall, setBashUnavailable } from "../foreground-bash-calls.ts";
 import { listDisplay, statusDisplay } from "../command/background-command-display.ts";
 import { runMovableCall } from "../command/movable-bash-call.ts";
 import moveModule from "../command/moved-bash-job.ts";
 import { toolContext } from "../../../test/support/extension-context.ts";
 import { assert, createTestDir, waitUntil } from "../../../test/support/index.ts";
+import { resetRuntimeSlots } from "../../../test/support/runtime-slots.ts";
 
 type Details = BashToolDetails | undefined;
 
@@ -24,7 +19,7 @@ const WAIT_MS = 5000;
 
 afterEach(async () => {
 	await stopAllJobs();
-	resetForegroundBashForTest();
+	resetRuntimeSlots("foregroundBash");
 });
 
 let dir = "";

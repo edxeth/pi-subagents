@@ -42,7 +42,3 @@ export function getPublishedRunningSubagentCount() {
 
 	return isLiveSubagentCount(count) ? count : 0;
 }
-
-export function clearPublishedRunningSubagentCountForTest() {
-	Reflect.deleteProperty(globalThis, RUNNING_SUBAGENT_COUNT_KEY);
-}

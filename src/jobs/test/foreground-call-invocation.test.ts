@@ -6,10 +6,10 @@ import {
 	moveForegroundCall,
 	registerForegroundCall,
 	registrationsSoFar,
-	resetForegroundBashForTest,
 	setBashUnavailable,
 } from "../foreground-bash-calls.ts";
 import { afterEach, assert, beforeEach, describe, it } from "../../../test/support/index.ts";
+import { resetRuntimeSlots } from "../../../test/support/runtime-slots.ts";
 
 const SENT_AT = 500;
 
@@ -42,10 +42,10 @@ function invocationOfOnlyCall() {
 
 void describe("a move names one invocation of a call, which a later call with the same id and start cannot alias (review F3)", () => {
 	beforeEach(() => {
-		resetForegroundBashForTest();
+		resetRuntimeSlots("foregroundBash");
 		setBashUnavailable(undefined);
 	});
-	afterEach(() => resetForegroundBashForTest());
+	afterEach(() => resetRuntimeSlots("foregroundBash"));
 
 	void it("commits nothing for the invocation of an earlier call whose id and start the running call repeats", async () => {
 		const commits: string[] = [];

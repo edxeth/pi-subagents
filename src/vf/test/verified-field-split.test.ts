@@ -9,12 +9,10 @@ import {
 	mkdirSync,
 	writeFileSync,
 } from "../../../test/support/index.ts";
-import {
-	getAgentListEntriesForTest,
-	renderAgentListSectionForTest,
-	resetSubagentStateForTest,
-} from "../../../test/support/project.ts";
 import { VERIFIER_CANDIDATES_ENV_VAR } from "../criteria.ts";
+import { agentListEntriesFor } from "../../../test/support/agent-catalog.ts";
+import { renderAgentListSection } from "../../agents/agent-list.ts";
+import { resetSubagentState } from "../../../test/support/running-subagents.ts";
 
 function loadDefinition(frontmatter: string) {
 	const dir = createTestDir();
@@ -38,8 +36,8 @@ function writeRosterAgent(frontmatter: string) {
 }
 
 function rosterTesterBlock() {
-	const entries = getAgentListEntriesForTest("/tmp");
-	const reminder = renderAgentListSectionForTest(entries);
+	const entries = agentListEntriesFor("/tmp");
+	const reminder = renderAgentListSection(entries);
 
 	return reminder.match(/- `tester`: Do(?:.|\n)*?(?=\n\n- `|\n\n<rules>)/)?.[0] ?? "";
 }
@@ -47,7 +45,7 @@ function rosterTesterBlock() {
 void describe("llm-as-a-verifier field split (candidates/model/criteria)", () => {
 	afterEach(() => {
 		delete process.env[VERIFIER_CANDIDATES_ENV_VAR];
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void it("parses an explicit candidate count >= 2 on its own sibling field", () => {

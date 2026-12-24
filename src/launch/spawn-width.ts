@@ -12,6 +12,7 @@ interface SpawnWidthSlots {
 
 declare global {
 	var piSubagentsSpawnWidthSlotsV1: SpawnWidthSlots | undefined;
+	var piSubagentsSessionSpawnWidthV1: SessionSpawnWidth | undefined;
 }
 
 const slots = (globalThis.piSubagentsSpawnWidthSlotsV1 ??= { live: 0, owners: new Set() });
@@ -21,8 +22,6 @@ export type SpawnWidthScope = { kind: "child" } | { kind: "top-level"; operatorC
 type SessionSpawnWidth =
 	| { topLevel: boolean; limit: number; operatorCanRaise: boolean }
 	| { topLevel: true; error: string };
-
-let sessionWidth: SessionSpawnWidth | undefined;
 
 export function resolveSpawnWidth(scope: SpawnWidthScope, lowerings: ReadonlyArray<number | null | undefined>) {
 	const ceiling = scope.kind === "child" ? MAX_SPAWN_WIDTH : scope.operatorCeiling;
@@ -72,13 +71,11 @@ function readSessionWidth(env: Record<string, string | undefined>) {
 }
 
 export function initializeSpawnWidthForSession(env: Record<string, string | undefined> = process.env) {
-	sessionWidth = readSessionWidth(env);
+	globalThis.piSubagentsSessionSpawnWidthV1 = readSessionWidth(env);
 }
 
 function currentSessionWidth() {
-	sessionWidth ??= readSessionWidth(process.env);
-
-	return sessionWidth;
+	return (globalThis.piSubagentsSessionSpawnWidthV1 ??= readSessionWidth(process.env));
 }
 
 export function getSpawnWidthLimit() {
@@ -150,11 +147,4 @@ export function releaseSpawnWidthSlot(owner: { spawnWidthSlotAcquired?: boolean 
 
 export function releaseSpawnWidthSlotOnCompletion<T>(owner: { spawnWidthSlotAcquired?: boolean }, promise: Promise<T>) {
 	return promise.finally(() => releaseSpawnWidthSlot(owner));
-}
-
-export function resetSpawnWidthForTest() {
-	for (const owner of slots.owners) owner.spawnWidthSlotAcquired = false;
-	slots.owners.clear();
-	slots.live = 0;
-	sessionWidth = undefined;
 }

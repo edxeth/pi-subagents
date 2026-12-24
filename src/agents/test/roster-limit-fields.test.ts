@@ -10,7 +10,7 @@ import {
 	mkdirSync,
 	writeFileSync,
 } from "../../../test/support/index.ts";
-import { resetSubagentStateForTest } from "../../../test/support/project.ts";
+import { resetSubagentState } from "../../../test/support/running-subagents.ts";
 
 function writeLimitedAgent(dir: string, frontmatter: string) {
 	const configDir = join(dir, "agent-root");
@@ -36,7 +36,7 @@ function listEntries(dir: string) {
 }
 
 void describe("roster limit fields", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("renders limit lines and handling rules when the fields are set", () => {
 		const dir = createTestDir();

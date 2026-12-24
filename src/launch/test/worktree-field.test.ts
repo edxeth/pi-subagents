@@ -10,11 +10,9 @@ import {
 	mkdirSync,
 	writeFileSync,
 } from "../../../test/support/index.ts";
-import {
-	getAgentListEntriesForTest,
-	renderAgentListSectionForTest,
-	resetSubagentStateForTest,
-} from "../../../test/support/project.ts";
+import { agentListEntriesFor } from "../../../test/support/agent-catalog.ts";
+import { renderAgentListSection } from "../../agents/agent-list.ts";
+import { resetSubagentState } from "../../../test/support/running-subagents.ts";
 
 function loadDefinition(frontmatter: string) {
 	const configDir = join(createTestDir(), "agent-root");
@@ -37,7 +35,7 @@ function renderRoster(agents: Readonly<Record<string, string>>) {
 		);
 	}
 
-	return renderAgentListSectionForTest(getAgentListEntriesForTest("/tmp"));
+	return renderAgentListSection(agentListEntriesFor("/tmp"));
 }
 
 function rosterBlock(roster: string, name: string) {
@@ -57,7 +55,7 @@ const WORKSPACE_RULE =
 
 void describe("worktree field", () => {
 	afterEach(() => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void it("parses the literals true and false and leaves an absent field unset", () => {
@@ -146,11 +144,11 @@ void describe("worktree field", () => {
 			join(configDir, "agents", "plain.md"),
 			"---\nname: plain\ndescription: Does plain work\n---\n\nBody.",
 		);
-		const before = renderAgentListSectionForTest(getAgentListEntriesForTest("/tmp"));
+		const before = renderAgentListSection(agentListEntriesFor("/tmp"));
 
 		process.env.PI_SUBAGENT_WORKTREE = "1";
 
-		assert.notEqual(renderAgentListSectionForTest(getAgentListEntriesForTest("/tmp")), before);
+		assert.notEqual(renderAgentListSection(agentListEntriesFor("/tmp")), before);
 	});
 
 	void it("tells the parent what an llm-as-a-verifier launch needs from Git", () => {

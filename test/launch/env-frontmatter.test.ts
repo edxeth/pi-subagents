@@ -9,37 +9,35 @@ import {
 	mkdirSync,
 	writeFileSync,
 } from "../support/index.ts";
-import {
-	getBaseSubagentEnvVarsForTest,
-	parseEnvStringForTest,
-	readSubagentLaunchMetadataForTest,
-	resetSubagentStateForTest,
-	resolveSubagentRuntimePathsForTest,
-	writeSubagentLaunchMetadataEntryForTest,
-} from "../support/project.ts";
+import { baseLaunchEnvOf } from "../support/launch-plans.ts";
+import { parseEnvString } from "../../src/launch/process/env.ts";
+import { readSubagentLaunchMetadata } from "../../src/session/launch-metadata-reader.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
+import { resolveSubagentRuntimePaths } from "../../src/launch/process/runtime-paths.ts";
+import { writeLaunchMetadataEntry } from "../support/child-session-records.ts";
 
 void describe("env frontmatter field", () => {
 	afterEach(() => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void it("parses block KEY=VALUE pairs without splitting commas or equals in values", () => {
-		assert.deepEqual(parseEnvStringForTest("FOO=bar\nBAZ=qux"), {
+		assert.deepEqual(parseEnvString("FOO=bar\nBAZ=qux"), {
 			FOO: "bar",
 			BAZ: "qux",
 		});
-		assert.deepEqual(parseEnvStringForTest("FOO=value,with,commas\nTOKEN=a=b=c"), {
+		assert.deepEqual(parseEnvString("FOO=value,with,commas\nTOKEN=a=b=c"), {
 			FOO: "value,with,commas",
 			TOKEN: "a=b=c",
 		});
-		assert.deepEqual(parseEnvStringForTest(undefined), {});
-		assert.deepEqual(parseEnvStringForTest(""), {});
-		assert.deepEqual(parseEnvStringForTest("  "), {});
+		assert.deepEqual(parseEnvString(undefined), {});
+		assert.deepEqual(parseEnvString(""), {});
+		assert.deepEqual(parseEnvString("  "), {});
 	});
 
 	void it("rejects malformed env key=value pairs", () => {
-		assert.throws(() => parseEnvStringForTest("=bar"), /Empty env key/);
-		assert.throws(() => parseEnvStringForTest("FOO"), /Missing '='/);
+		assert.throws(() => parseEnvString("=bar"), /Empty env key/);
+		assert.throws(() => parseEnvString("FOO"), /Missing '='/);
 	});
 
 	void it("parses block env from agent frontmatter", () => {
@@ -91,7 +89,7 @@ void describe("env frontmatter field", () => {
 	});
 
 	void it("merges env vars into base subagent env vars", () => {
-		const env = getBaseSubagentEnvVarsForTest({
+		const env = baseLaunchEnvOf({
 			env: "FOO=bar\nBAZ=value,with,commas",
 		});
 
@@ -107,7 +105,7 @@ void describe("env frontmatter field", () => {
 		const childConfigDir = join(dir, "child-agent");
 		mkdirSync(childConfigDir, { recursive: true });
 
-		const paths = resolveSubagentRuntimePathsForTest(
+		const paths = resolveSubagentRuntimePaths(
 			{},
 			{ env: `PI_CODING_AGENT_DIR=${childConfigDir}` },
 			dir,
@@ -125,7 +123,7 @@ void describe("env frontmatter field", () => {
 	void it("persists env in launch metadata", async () => {
 		const dir = createTestDir();
 		const child = join(dir, "child.jsonl");
-		await writeSubagentLaunchMetadataEntryForTest(child, {
+		await writeLaunchMetadataEntry(child, {
 			version: 1,
 			timestamp: "2026-05-08T00:00:00.000Z",
 			name: "env-child",
@@ -142,12 +140,12 @@ void describe("env frontmatter field", () => {
 			boundarySystemPrompt: true,
 			env: "FOO=bar,BAZ=qux",
 		});
-		const metadata = readSubagentLaunchMetadataForTest(child);
+		const metadata = readSubagentLaunchMetadata(child);
 		assert.equal(metadata?.env, "FOO=bar,BAZ=qux");
 	});
 
 	void it("does not let user env override internal PI_SUBAGENT_NAME", () => {
-		const env = getBaseSubagentEnvVarsForTest({
+		const env = baseLaunchEnvOf({
 			env: "PI_SUBAGENT_NAME=evil",
 		});
 
@@ -156,7 +154,7 @@ void describe("env frontmatter field", () => {
 	});
 
 	void it("passes context-warn-threshold and step as child-owned internal env vars", () => {
-		const env = getBaseSubagentEnvVarsForTest({
+		const env = baseLaunchEnvOf({
 			contextWarnThreshold: "80%",
 			contextWarnStep: "10%",
 			env: "PI_SUBAGENT_CONTEXT_WARN_THRESHOLD=5%\nPI_SUBAGENT_CONTEXT_WARN_STEP=1%",
@@ -167,7 +165,7 @@ void describe("env frontmatter field", () => {
 	});
 
 	void it("clears an inherited parent context threshold when the child does not opt in", () => {
-		const env = getBaseSubagentEnvVarsForTest(null);
+		const env = baseLaunchEnvOf(null);
 		assert.equal(env.PI_SUBAGENT_CONTEXT_WARN_THRESHOLD, "");
 		assert.equal(env.PI_SUBAGENT_CONTEXT_WARN_STEP, "");
 	});

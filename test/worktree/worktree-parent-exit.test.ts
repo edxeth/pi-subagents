@@ -6,7 +6,7 @@ import {
 	terminateBackgroundChildProcess,
 } from "../../src/child-run/shutdown.ts";
 import { restartSubagentForTimeoutWrapUp } from "../../src/child-run/timeout/timeout-wrap-up.ts";
-import { launchBackgroundSubagent, shutdownSubagentsForTest, watchBackgroundSubagent } from "../../src/wiring.ts";
+import { launchBackgroundSubagent, watchBackgroundSubagent, shutdownSubagentsForParentExit } from "../../src/wiring.ts";
 import {
 	handOverWorktreeRun,
 	limitWorktreeRunEnd,
@@ -17,7 +17,6 @@ import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { acquireClaim, readRecord, writeChildIdentity, writeRecord } from "../../src/worktree/record.ts";
 import { gitLine, gitOut, isolateGitForSuite } from "../support/git-repository.ts";
 import { assert, createTestDir, join, writeExecutable } from "../support/index.ts";
-import { resetSubagentStateForTest } from "../support/project.ts";
 import { adoptFixtureGroup, killFixtureGroups, reapedIdentity } from "../support/process-groups.ts";
 import {
 	type Fixture,
@@ -42,6 +41,7 @@ import {
 	worktreeOf,
 } from "../support/worktree-run-end.ts";
 import { readOwnerFile } from "../support/worktree-records.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
 
 async function launchWatched(fixture: Fixture, body: string) {
 	process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(createTestDir(), "fake-pi", `#!/bin/sh\n${body}\n`);
@@ -125,7 +125,7 @@ void describe("worktree children at parent exit", () => {
 	isolateGitForSuite();
 	afterEach(() => {
 		killFixtureGroups();
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void it("captures a terminated child within the shutdown budget and keeps its changed branch", async () => {
@@ -136,7 +136,7 @@ void describe("worktree children at parent exit", () => {
 		const worktree = running.worktree;
 		assert.ok(worktree);
 
-		await shutdownSubagentsForTest();
+		await shutdownSubagentsForParentExit();
 
 		const { record, recordsFolder } = worktree;
 		const tip = gitLine(fixture.repo, ["rev-parse", record.branch]);
@@ -163,7 +163,7 @@ void describe("worktree children at parent exit", () => {
 		const worktree = running.worktree;
 		assert.ok(worktree);
 
-		await shutdownSubagentsForTest({ worktreeCaptureBudgetMs: 300 });
+		await shutdownSubagentsForParentExit({ worktreeCaptureBudgetMs: 300 });
 
 		const { record, recordsFolder } = worktree;
 		assert.ok(existsSync(record.worktreePath), "the folder stays");
@@ -187,7 +187,7 @@ void describe("worktree children at parent exit", () => {
 		running.completionPromise = watchWorktreeRun(running, () => watcher.promise);
 		const { recordsFolder } = worktreeOf(running);
 
-		await shutdownSubagentsForTest();
+		await shutdownSubagentsForParentExit();
 		const sweep = await acquireClaim(recordsFolder, { pid: process.pid, pgid: process.pid, sessionId: "sweep" });
 		watcher.resolve(exitedResult(running));
 		const result = await running.completionPromise;
@@ -211,7 +211,7 @@ void describe("worktree children at parent exit", () => {
 		});
 		const { recordsFolder } = worktreeOf(running);
 
-		await shutdownSubagentsForTest({ worktreeCaptureBudgetMs: 50 });
+		await shutdownSubagentsForParentExit({ worktreeCaptureBudgetMs: 50 });
 
 		assert.ok(!existsSync(join(recordsFolder, "claim")), "the claim is released when shutdown returns");
 		assert.equal((await readRecord(recordsFolder)).state, "stopping");
@@ -245,7 +245,7 @@ void describe("worktree children at parent exit", () => {
 		let shutdownReturned = false;
 
 		const shutdown = (async () => {
-			await shutdownSubagentsForTest({ worktreeCaptureBudgetMs: 50 });
+			await shutdownSubagentsForParentExit({ worktreeCaptureBudgetMs: 50 });
 			shutdownReturned = true;
 		})();
 

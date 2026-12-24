@@ -5,8 +5,7 @@ import type { TestContext } from "node:test";
 import { join } from "node:path";
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { openQuestion, withdrawalReason } from "../../src/messaging/questions/open-question.ts";
-import { resetMessageReceiverForTest } from "../../src/messaging/message-receiver.ts";
-import { openParentInbox, resetParentInboxForTest } from "../../src/messaging/parent-inbox.ts";
+import { openParentInbox } from "../../src/messaging/parent-inbox.ts";
 import { runningSubagents } from "../../src/child-run/state.ts";
 import {
 	claimLetter,
@@ -37,6 +36,7 @@ import { afterEach, assert, createTestDir, describe, it } from "../support/index
 import { extensionContext, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "../support/extension-events.ts";
+import { resetRuntimeSlots } from "../support/runtime-slots.ts";
 
 function newParentSession() {
 	const dir = createTestDir();
@@ -46,8 +46,8 @@ function newParentSession() {
 
 function crashParentProcess() {
 	globalThis.piSubagentsMessageReceiverV1?.active?.close();
-	resetMessageReceiverForTest();
-	resetParentInboxForTest();
+	resetRuntimeSlots("messageReceiver");
+	resetRuntimeSlots("parentInbox");
 }
 
 function realParent(

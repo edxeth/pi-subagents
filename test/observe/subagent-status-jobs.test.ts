@@ -7,13 +7,13 @@ import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createTestDir, describe, it, join } from "../support/index.ts";
 import { extensionContext, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
-import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
 import {
 	childStateFixture,
 	OBSERVATION_T0,
 	ObservationSession,
 	writeChildJobLog,
 } from "../support/observation-sessions.ts";
+import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
 
 const LOG_LINES = 3000;
 
@@ -37,7 +37,7 @@ function setup(jobOverrides: Partial<ChildJob> = {}) {
 		sessionFile,
 	};
 
-	setRunningSubagentForTest(running);
+	setRunningSubagent(running);
 	const recorder = new ExtensionRecorder();
 	registerSubagentStatusTool(recorder.api, () => true, {});
 	recorder.emit({ type: "session_start", reason: "startup" }, extensionContext());
@@ -86,7 +86,7 @@ function cursorOf(text: string) {
 }
 
 void describe("subagent_status: opening a child's background job (jobs in subagent_status)", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("opens a job as a line-numbered document, command first, then its log as head and tail with a cursor", async () => {
 		const { call, logPath } = setup();

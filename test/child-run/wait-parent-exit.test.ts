@@ -5,11 +5,12 @@ import { test } from "node:test";
 import subagentsExtension from "../../src/subagents.ts";
 import type { WaitRuntime } from "../../src/child-run/wait.ts";
 import { waitForSubagentResult } from "../../src/child-run/wait-result.ts";
-import { resetSubagentStateForTest, setRunningSubagentForTest, waitForSubagentForTest } from "../../src/wiring.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { createTestDir } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
+import { waitForSubagent } from "../../src/wiring.ts";
 
 function waitingChild(parentExit: AbortSignal) {
 	const child: RunningSubagent = {
@@ -89,7 +90,7 @@ void test("a replacement session that reuses the extension still waits for its r
 	writeFileSync(join(dir, "agents", "worker.md"), "---\nname: worker\ndescription: Worker\n---\nWork.");
 
 	t.after(() => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 
 		if (previousConfig === undefined) delete process.env.PI_CODING_AGENT_DIR;
 		else process.env.PI_CODING_AGENT_DIR = previousConfig;
@@ -103,7 +104,7 @@ void test("a replacement session that reuses the extension still waits for its r
 	subagentsExtension(replacement.api);
 	t.after(() => replacement.emitAndCollect({ type: "session_shutdown", reason: "quit" }, ctx));
 
-	setRunningSubagentForTest({
+	setRunningSubagent({
 		id: "child",
 		name: "child",
 		task: "work",
@@ -117,7 +118,7 @@ void test("a replacement session that reuses the extension still waits for its r
 	});
 
 	const outcome = await Promise.race([
-		waitForSubagentForTest({ id: "child" }).then(() => "ended"),
+		waitForSubagent({ id: "child" }).then(() => "ended"),
 		new Promise((resolve) => {
 			setTimeout(() => resolve("still waiting"), 50);
 		}),

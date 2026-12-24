@@ -22,8 +22,8 @@ import {
 	writeExecutable,
 	writeFileSync,
 } from "../support/index.ts";
-import { resetSubagentStateForTest } from "../support/project.ts";
 import { createOverlay, disposeCreatedOverlays } from "../support/overlay-harness.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
 
 isolateAmbientSpawnGrant();
 
@@ -37,7 +37,7 @@ afterEach(() => {
 
 	savedHerdrEnv.clear();
 	disposeCreatedOverlays();
-	resetSubagentStateForTest();
+	resetSubagentState();
 
 	if (savedCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
 	else process.env.PI_SUBAGENT_PI_COMMAND = savedCommand;

@@ -4,7 +4,6 @@ import {
 	listForegroundCalls,
 	type MoveCommitter,
 	registerForegroundCall,
-	resetForegroundBashForTest,
 	setBashUnavailable,
 	setMoveRefusal,
 } from "../../jobs/foreground-bash-calls.ts";
@@ -15,6 +14,7 @@ import { afterEach, assert, createTestDir, describe, it, join, writeFileSync } f
 import { extensionContext } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
 import { childStateFixture } from "../../../test/support/observation-sessions.ts";
+import { resetRuntimeSlots } from "../../../test/support/runtime-slots.ts";
 
 const T0 = 1_800_000_000_000;
 
@@ -62,11 +62,11 @@ function register(callId: string, command: string) {
 }
 
 void describe("the state file's movable marker (review item 7)", () => {
-	afterEach(() => resetForegroundBashForTest());
+	afterEach(() => resetRuntimeSlots("foregroundBash"));
 
 	void it("marks a running call movable while pi-subagents' bash wrapper holds it, not by the tool's name, and drops the mark when the call leaves the registry", (t) => {
 		t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: T0 });
-		resetForegroundBashForTest();
+		resetRuntimeSlots("foregroundBash");
 		setBashUnavailable(undefined);
 		const { recorder, movable } = recorded();
 		const ctx = extensionContext();
@@ -93,7 +93,7 @@ void describe("the state file's movable marker (review item 7)", () => {
 
 	void it("marks nothing while a move would be refused or pi-subagents does not run the session's bash", (t) => {
 		t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: T0 });
-		resetForegroundBashForTest();
+		resetRuntimeSlots("foregroundBash");
 		const { recorder, movable } = recorded();
 		const ctx = extensionContext();
 

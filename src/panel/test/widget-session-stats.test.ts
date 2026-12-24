@@ -66,7 +66,7 @@ void describe("widget transcript-derived stats", () => {
 
 		try {
 			const running = sessionAgent(sessionFile);
-			new SubagentWidgetManager(() => [running]).refreshRunningSubagentStateForTest(running);
+			new SubagentWidgetManager(() => [running]).refreshRunningSubagentState(running);
 
 			assert.equal(running.totalTokens, 100);
 			assert.equal(running.contextTokens, 100);
@@ -85,9 +85,9 @@ void describe("widget transcript-derived stats", () => {
 
 		try {
 			const widget = new SubagentWidgetManager(() => [aborted, failed, bareError]);
-			widget.refreshRunningSubagentStateForTest(aborted);
-			widget.refreshRunningSubagentStateForTest(failed);
-			widget.refreshRunningSubagentStateForTest(bareError);
+			widget.refreshRunningSubagentState(aborted);
+			widget.refreshRunningSubagentState(failed);
+			widget.refreshRunningSubagentState(bareError);
 
 			assert.equal(aborted.activity, "interrupted");
 			assert.equal(failed.activity, "error: disk full");
@@ -111,7 +111,7 @@ void describe("widget transcript-derived stats", () => {
 
 		try {
 			const running = sessionAgent(sessionFile);
-			new SubagentWidgetManager(() => [running]).refreshRunningSubagentStateForTest(running);
+			new SubagentWidgetManager(() => [running]).refreshRunningSubagentState(running);
 
 			assert.equal(running.messageCount, 3);
 			assert.equal(running.pendingToolCount, 1);
@@ -154,7 +154,7 @@ void describe("widget transcript-derived stats", () => {
 
 		try {
 			const running = sessionAgent(sessionFile);
-			new SubagentWidgetManager(() => [running]).refreshRunningSubagentStateForTest(running);
+			new SubagentWidgetManager(() => [running]).refreshRunningSubagentState(running);
 
 			assert.equal(running.toolUses, 3, "every tool result is a tool use, not a message");
 			assert.equal(running.messageCount, 3);
@@ -185,8 +185,8 @@ void describe("widget transcript-derived stats", () => {
 
 		try {
 			const widget = new SubagentWidgetManager(() => [noContent, userOnly]);
-			widget.refreshRunningSubagentStateForTest(noContent);
-			widget.refreshRunningSubagentStateForTest(userOnly);
+			widget.refreshRunningSubagentState(noContent);
+			widget.refreshRunningSubagentState(userOnly);
 
 			assert.equal(noContent.messageCount, 2);
 			assert.equal(noContent.pendingToolCount, 0);
@@ -220,7 +220,7 @@ void describe("widget transcript-derived stats", () => {
 
 		try {
 			const running = sessionAgent(sessionFile);
-			new SubagentWidgetManager(() => [running]).refreshRunningSubagentStateForTest(running);
+			new SubagentWidgetManager(() => [running]).refreshRunningSubagentState(running);
 
 			assert.equal(running.messageCount, 2);
 			assert.equal(running.totalTokens, 110);
@@ -258,8 +258,8 @@ void describe("widget transcript guard rails", () => {
 
 		try {
 			const widget = new SubagentWidgetManager(() => [inputOnly, outputOnly]);
-			widget.refreshRunningSubagentStateForTest(inputOnly);
-			widget.refreshRunningSubagentStateForTest(outputOnly);
+			widget.refreshRunningSubagentState(inputOnly);
+			widget.refreshRunningSubagentState(outputOnly);
 
 			assert.equal(inputOnly.totalTokens, 10);
 			assert.equal(outputOnly.totalTokens, 20);
@@ -279,7 +279,7 @@ void describe("widget transcript guard rails", () => {
 		const running = sessionAgent(file);
 
 		try {
-			new SubagentWidgetManager(() => [running]).refreshRunningSubagentStateForTest(running);
+			new SubagentWidgetManager(() => [running]).refreshRunningSubagentState(running);
 
 			assert.equal(running.lastAssistantText, "real answer");
 			assert.equal(running.messageCount, 2);
@@ -297,9 +297,9 @@ void describe("widget transcript guard rails", () => {
 
 		try {
 			const widget = new SubagentWidgetManager(() => [objectContent, ghostCall, badId]);
-			widget.refreshRunningSubagentStateForTest(objectContent);
-			widget.refreshRunningSubagentStateForTest(ghostCall);
-			widget.refreshRunningSubagentStateForTest(badId);
+			widget.refreshRunningSubagentState(objectContent);
+			widget.refreshRunningSubagentState(ghostCall);
+			widget.refreshRunningSubagentState(badId);
 
 			assert.equal(objectContent.activity, "thinking…");
 			assert.equal(objectContent.pendingToolCount, 0);
@@ -325,8 +325,8 @@ void describe("widget transcript guard rails", () => {
 
 		try {
 			const widget = new SubagentWidgetManager(() => [sneaky, numeric]);
-			widget.refreshRunningSubagentStateForTest(sneaky);
-			widget.refreshRunningSubagentStateForTest(numeric);
+			widget.refreshRunningSubagentState(sneaky);
+			widget.refreshRunningSubagentState(numeric);
 
 			assert.equal(sneaky.lastAssistantText, "answer");
 			assert.equal(numeric.lastAssistantText, "");

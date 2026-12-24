@@ -15,12 +15,13 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { parentMessageSink, resetParentDeliveryForTest } from "../../src/messaging/parent-delivery.ts";
+import { parentMessageSink } from "../../src/messaging/parent-delivery.ts";
 import { deliverCompletedSubagentResult } from "../../src/child-run/result-router.ts";
-import { resetRuntimeStateForTest } from "../../src/child-run/state.ts";
 import { watchEscapeForSteers } from "../../src/messaging/steer-survives-escape.ts";
 import type { CompletedSubagentResult } from "../../src/types.ts";
 import { offlineEndpoint } from "./offline-endpoint.ts";
+import { resetRuntimeSlots } from "./runtime-slots.ts";
+import { resetSubagentState } from "./running-subagents.ts";
 
 function completed(id: string) {
 	return {
@@ -129,8 +130,8 @@ export async function parentSession(
 		phaseHandlersFirst?: boolean;
 	},
 ) {
-	resetRuntimeStateForTest(() => {});
-	resetParentDeliveryForTest();
+	resetSubagentState();
+	resetRuntimeSlots("parentDelivery");
 	const dir = await mkdtemp(join(tmpdir(), "pi-steer-survives-escape-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	const endpoint = await offlineEndpoint(t, "a steer-survives-escape test");
@@ -345,8 +346,8 @@ export async function parentSession(
 	t.after(async () => {
 		await session.extensionRunner?.emit({ type: "session_shutdown", reason: "quit" });
 		session.dispose();
-		resetRuntimeStateForTest(() => {});
-		resetParentDeliveryForTest();
+		resetSubagentState();
+		resetRuntimeSlots("parentDelivery");
 	});
 	await session.bindExtensions({ mode: options.mode });
 	await session.extensionRunner?.emit({ type: "session_start", reason: "startup" });

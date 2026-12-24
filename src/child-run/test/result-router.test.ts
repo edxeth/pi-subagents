@@ -4,10 +4,10 @@ import { buildCompletedSubagentResult, requestSubagentBatchStop } from "../state
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import { afterEach, assert, describe, it } from "../../../test/support/index.ts";
 import {
-	getCompletedSubagentResultForTest,
-	resetSubagentStateForTest,
-	setRunningSubagentForTest,
-} from "../../../test/support/project.ts";
+	getCompletedSubagentResult,
+	resetSubagentState,
+	setRunningSubagent,
+} from "../../../test/support/running-subagents.ts";
 
 function makeRunning(overrides: Partial<RunningSubagent> = {}) {
 	const runningSubagent: RunningSubagent = {
@@ -43,7 +43,7 @@ function makeResult(overrides: Partial<SubagentResult> = {}) {
 }
 
 void describe("result router", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("delivers watcher reap provenance with the report and unchanged status", () => {
 		const { pi, sent } = recordingParent();
@@ -62,7 +62,7 @@ void describe("result router", () => {
 	void it("tells the parent an early stop was instructed and not to resume it", () => {
 		const { pi, sent } = recordingParent();
 		const running = makeRunning();
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		routeSubagentOutcome({
 			pi,
@@ -88,7 +88,7 @@ void describe("result router", () => {
 	void it("keeps the plain context line when no warning was delivered", () => {
 		const { pi, sent } = recordingParent();
 		const running = makeRunning();
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		routeSubagentOutcome({
 			pi,
@@ -106,7 +106,7 @@ void describe("result router", () => {
 	void it("still explains an instructed stop when usage reporting is off", () => {
 		const { pi, sent } = recordingParent();
 		const running = makeRunning({ reportContextUsage: false });
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		routeSubagentOutcome({
 			pi,
@@ -131,7 +131,7 @@ void describe("result router", () => {
 	void it("warns that context is spent when a failure follows the final warning", () => {
 		const { pi, sent } = recordingParent();
 		const running = makeRunning();
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		routeSubagentOutcome({
 			pi,
@@ -158,7 +158,7 @@ void describe("result router", () => {
 	void it("explains an instructed stop even without a usable token snapshot", () => {
 		const { pi, sent } = recordingParent();
 		const running = makeRunning();
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		routeSubagentOutcome({
 			pi,
@@ -181,7 +181,7 @@ void describe("result router", () => {
 		const { pi, sent } = recordingParent();
 		let widgetUpdates = 0;
 		const running = makeRunning();
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		const routed = routeSubagentOutcome({
 			pi,
@@ -196,7 +196,7 @@ void describe("result router", () => {
 		assert.equal(routed.kind, "completion");
 		assert.equal(routed.completed.status, "completed");
 		assert.equal(routed.completed.deliveredTo, "steer");
-		assert.equal(getCompletedSubagentResultForTest(running.id)?.deliveredTo, "steer");
+		assert.equal(getCompletedSubagentResult(running.id)?.deliveredTo, "steer");
 		assert.equal(widgetUpdates, 1);
 		assert.equal(sent.length, 1);
 		assert.equal(sent[0].customType, "subagent_result");
@@ -238,7 +238,7 @@ void describe("result router", () => {
 
 		running.shutdownTimer?.unref?.();
 
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		routeSubagentOutcome({
 			pi,
@@ -259,7 +259,7 @@ void describe("result router", () => {
 	void it("keeps optional delivery facts in structured completion details", () => {
 		const { pi, sent } = recordingParent();
 		const running = makeRunning();
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		routeSubagentOutcome({
 			pi,
@@ -288,7 +288,7 @@ void describe("result router", () => {
 	void it("warns the parent that processes may still run when no budget expired", () => {
 		const { pi, sent } = recordingParent();
 		const running = makeRunning();
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		routeSubagentOutcome({
 			pi,
@@ -300,13 +300,13 @@ void describe("result router", () => {
 
 		assert.match(sent[0].content, /could not confirm that this sub-agent's processes stopped/);
 		assert.equal(sent[0].details.timeoutKillFailed, true);
-		assert.equal(getCompletedSubagentResultForTest(running.id)?.status, "cancelled");
+		assert.equal(getCompletedSubagentResult(running.id)?.status, "cancelled");
 	});
 
 	void it("warns once for an unconfirmed stop that also hit a timeout budget", () => {
 		const { pi, sent } = recordingParent();
 		const running = makeRunning();
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		routeSubagentOutcome({
 			pi,
@@ -323,7 +323,7 @@ void describe("result router", () => {
 	void it("renders an ordinary non-zero exit as a failed child result with its runtime", () => {
 		const { pi, sent } = recordingParent();
 		const running = makeRunning();
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		routeSubagentOutcome({
 			pi,
@@ -341,7 +341,7 @@ void describe("result router", () => {
 	void it("appends final child context usage after the session reference", () => {
 		const { pi, sent } = recordingParent();
 		const running = makeRunning();
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		routeSubagentOutcome({
 			pi,
@@ -365,7 +365,7 @@ void describe("result router", () => {
 	void it("keeps final context telemetry structured when the agent definition hides it from the parent message", () => {
 		const { pi, sent } = recordingParent();
 		const running = makeRunning({ reportContextUsage: false });
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		routeSubagentOutcome({
 			pi,
@@ -386,7 +386,7 @@ void describe("result router", () => {
 	void it("delivers salvaged child output with provider errors", () => {
 		const { pi, sent } = recordingParent();
 		const running = makeRunning();
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		routeSubagentOutcome({
 			pi,
@@ -414,7 +414,7 @@ void describe("result router", () => {
 	void it("does not present runtime diagnostics as salvaged child output", () => {
 		const { pi, sent } = recordingParent();
 		const running = makeRunning();
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		routeSubagentOutcome({
 			pi,
@@ -440,7 +440,7 @@ void describe("result router", () => {
 			delete process.env.PI_SUBAGENT_AUTO_EXIT;
 			const { pi: nextTurnParent, sent: nextTurnSent } = recordingParent();
 			const nextTurnRunning = makeRunning({ id: "live-parent-child" });
-			setRunningSubagentForTest(nextTurnRunning);
+			setRunningSubagent(nextTurnRunning);
 			requestSubagentBatchStop();
 			routeSubagentOutcome({
 				pi: nextTurnParent,
@@ -451,11 +451,11 @@ void describe("result router", () => {
 			});
 			assert.equal(nextTurnSent[0]?.options?.deliverAs, "steer");
 
-			resetSubagentStateForTest();
+			resetSubagentState();
 			process.env.PI_SUBAGENT_AUTO_EXIT = "1";
 			const { pi: steerParent, sent: steerSent } = recordingParent();
 			const autoExitRunning = makeRunning({ id: "auto-exit-parent-child" });
-			setRunningSubagentForTest(autoExitRunning);
+			setRunningSubagent(autoExitRunning);
 			requestSubagentBatchStop();
 			routeSubagentOutcome({
 				pi: steerParent,
@@ -474,7 +474,7 @@ void describe("result router", () => {
 	void it("derives a ping's async flag from the blocking flag when the child sets none", () => {
 		const { pi, sent } = recordingParent();
 		const running = makeRunning({ async: undefined, blocking: true });
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		routeSubagentOutcome({
 			pi,
@@ -501,7 +501,7 @@ void describe("result router", () => {
 	void it("warns in a help request that the child's last run was a plain process instead of a herdr-core terminal", () => {
 		const { pi, sent } = recordingParent();
 		const running = makeRunning();
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		routeSubagentOutcome({
 			pi,
@@ -526,7 +526,7 @@ void describe("result router", () => {
 	void it("keeps a ping whose child could not be confirmed stopped, and warns before any resume", () => {
 		const { pi, sent } = recordingParent();
 		const running = makeRunning();
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		const routed = routeSubagentOutcome({
 			pi,
@@ -557,7 +557,7 @@ void describe("result router", () => {
 	void it("adds no cleanup warning to an ordinary ping", () => {
 		const { pi, sent } = recordingParent();
 		const running = makeRunning();
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		routeSubagentOutcome({
 			pi,
@@ -575,7 +575,7 @@ void describe("result router", () => {
 		const { pi, sent } = recordingParent();
 		let widgetUpdates = 0;
 		const running = makeRunning({ allowSteerDelivery: false });
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		const routed = routeSubagentOutcome({
 			pi,
@@ -590,7 +590,7 @@ void describe("result router", () => {
 		assert.deepEqual(routed, { kind: "ping", delivered: false });
 		assert.equal(sent.length, 0, "the awaiting call reports the ping, so no steer message may duplicate it");
 		assert.equal(widgetUpdates, 1);
-		assert.equal(getCompletedSubagentResultForTest(running.id), undefined);
+		assert.equal(getCompletedSubagentResult(running.id), undefined);
 	});
 
 	void it("names the session to resume in a ping only when the child has one", () => {
@@ -600,7 +600,7 @@ void describe("result router", () => {
 		] as const) {
 			const { pi, sent } = recordingParent();
 			const running = makeRunning({ sessionFile: sessionFile ?? "/tmp/unused.jsonl" });
-			setRunningSubagentForTest(running);
+			setRunningSubagent(running);
 
 			routeSubagentOutcome({
 				pi,
@@ -627,7 +627,7 @@ void describe("result router", () => {
 		const { pi, sent } = recordingParent();
 		let widgetUpdates = 0;
 		const running = makeRunning();
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		const routed = routeSubagentOutcome({
 			pi,
@@ -645,7 +645,7 @@ void describe("result router", () => {
 		});
 
 		assert.equal(routed.kind, "ping");
-		assert.equal(getCompletedSubagentResultForTest(running.id), undefined);
+		assert.equal(getCompletedSubagentResult(running.id), undefined);
 		assert.equal(widgetUpdates, 1);
 		assert.equal(sent.length, 1);
 		assert.equal(sent[0].customType, "subagent_ping");

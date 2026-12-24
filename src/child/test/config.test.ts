@@ -13,39 +13,35 @@ import {
 	mkdirSync,
 	writeFileSync,
 } from "../../../test/support/index.ts";
+import { buildSkillLaunchPlanForTest, getFlagsLaunchArgs } from "../../../test/support/project.ts";
+import { isHeadlessLaunchSession, isOneShotPromptInvocation } from "../startup-invocation.ts";
+import { buildPersistedSubagentLaunchMetadata } from "../../launch/launch-metadata.ts";
 import {
-	buildPersistedSubagentLaunchMetadataForTest,
-	buildResumePiArgsForTest,
-	buildShellChangeDirectoryPrefixForTest,
-	buildSkillLaunchPlanForTest,
-	enforceAgentFrontmatterForTest,
-	getApprovalLaunchArgsForTest,
-	getBaseSubagentEnvVarsForTest,
-	getFlagsLaunchArgs,
-	getNoSessionSeedModeForTest,
-	getPersistedApprovalLaunchArgsForTest,
-	getPersistedSessionParityArgsForTest,
-	getPiInvocationForTest,
-	getPreparedSessionLaunchArgsForTest,
-	getResumeCwdForTest,
-	getSubagentChildProcessEnvForTest,
-	getSubagentToolLaunchArgsForTest,
-	isOneShotPromptInvocationForTest,
-	readSubagentLaunchMetadataForTest,
-	resetSubagentStateForTest,
-	resolveResumeLaunchMetadataForTest,
-	resolveSubagentBlockingForTest,
-	resolveSubagentNoContextFilesForTest,
-	resolveSubagentNoSessionForTest,
-	resolveSubagentReportContextUsageForTest,
-	writeSubagentLaunchMetadataEntryForTest,
-	writeSubagentModelStateEntriesForTest,
-} from "../../../test/support/project.ts";
-import { isHeadlessLaunchSession } from "../startup-invocation.ts";
+	buildResumePiArgs,
+	buildShellChangeDirectoryPrefix,
+	getResumeCwd,
+	resolveResumeLaunchMetadata,
+} from "../../resume/resume.ts";
+import {
+	enforceAgentFrontmatter,
+	resolveSubagentBlocking,
+	resolveSubagentNoContextFiles,
+	resolveSubagentNoSession,
+	resolveSubagentReportContextUsage,
+} from "../../launch/policy.ts";
+import { getApprovalLaunchArgs, getPersistedApprovalLaunchArgs } from "../../launch/process/child-project-trust.ts";
+import { baseLaunchEnvOf, sessionLaunchArgsFor, toolLaunchArgsFor } from "../../../test/support/launch-plans.ts";
+import { getNoSessionSeedMode } from "../../launch/seed-child-session.ts";
+import { getPersistedSessionParityArgs } from "../../launch/prep.ts";
+import { getPiInvocation, getSubagentChildProcessEnv } from "../../launch/process/child-command.ts";
+import { readSubagentLaunchMetadata } from "../../session/launch-metadata-reader.ts";
+import { resetSubagentState } from "../../../test/support/running-subagents.ts";
+import { writeLaunchMetadataEntry } from "../../../test/support/child-session-records.ts";
+import { writeSubagentModelStateEntries } from "../../session/session-files.ts";
 
 void describe("agent launch configuration", () => {
 	afterEach(() => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void it("parses trust-project frontmatter", () => {
@@ -85,8 +81,8 @@ void describe("agent launch configuration", () => {
 
 		const defs = loadAgentDefaultsForTest("quiet-context", undefined, dir, dir);
 		assert.equal(defs?.reportContextUsage, false);
-		assert.equal(resolveSubagentReportContextUsageForTest(defs), false);
-		assert.equal(resolveSubagentReportContextUsageForTest(null), true);
+		assert.equal(resolveSubagentReportContextUsage(defs), false);
+		assert.equal(resolveSubagentReportContextUsage(null), true);
 	});
 
 	void it("parses allow-model-override frontmatter", () => {
@@ -110,12 +106,9 @@ void describe("agent launch configuration", () => {
 			model: "provider/requested:high",
 		};
 
+		assert.equal(enforceAgentFrontmatter(params, { model: "provider/default" }).model, "provider/requested:high");
 		assert.equal(
-			enforceAgentFrontmatterForTest(params, { model: "provider/default" }).model,
-			"provider/requested:high",
-		);
-		assert.equal(
-			enforceAgentFrontmatterForTest(params, {
+			enforceAgentFrontmatter(params, {
 				model: "provider/default",
 				allowModelOverride: false,
 			}).model,
@@ -124,7 +117,7 @@ void describe("agent launch configuration", () => {
 	});
 
 	void it("persists effective launch model override metadata", () => {
-		const metadata = buildPersistedSubagentLaunchMetadataForTest(
+		const metadata = buildPersistedSubagentLaunchMetadata(
 			buildPreparedLaunch({
 				agentDefs: {
 					trustProject: true,
@@ -175,7 +168,7 @@ void describe("agent launch configuration", () => {
 			}) + "\n",
 		);
 
-		writeSubagentModelStateEntriesForTest(sessionFile, {
+		writeSubagentModelStateEntries(sessionFile, {
 			model: "zai-messages/glm-5-turbo",
 			thinking: "off",
 		});
@@ -192,10 +185,10 @@ void describe("agent launch configuration", () => {
 	void it("forces synchronous child launches only for parents that cannot take a later report, not for a startup-prompt or print-mode parent", () => {
 		const printArgv = ["node", "pi", "-p", "task"];
 		const startupPromptArgv = ["node", "pi", "--model", "deepseek", "task"];
-		assert.equal(isOneShotPromptInvocationForTest(printArgv), true);
-		assert.equal(isOneShotPromptInvocationForTest(["node", "pi", "--print", "task"]), true);
-		assert.equal(isOneShotPromptInvocationForTest(["node", "pi", "--mode", "json", "task"]), true);
-		assert.equal(isOneShotPromptInvocationForTest(startupPromptArgv), false);
+		assert.equal(isOneShotPromptInvocation(printArgv), true);
+		assert.equal(isOneShotPromptInvocation(["node", "pi", "--print", "task"]), true);
+		assert.equal(isOneShotPromptInvocation(["node", "pi", "--mode", "json", "task"]), true);
+		assert.equal(isOneShotPromptInvocation(startupPromptArgv), false);
 		const tui = { hasUI: true, mode: "tui" };
 		const print = { hasUI: false, mode: "print" };
 		assert.equal(isHeadlessLaunchSession(print, printArgv), false);
@@ -221,20 +214,20 @@ void describe("agent launch configuration", () => {
 	});
 
 	void it("defaults child approval to no-approve unless interactive frontmatter trusts the project", () => {
-		assert.deepEqual(getApprovalLaunchArgsForTest(undefined, "interactive"), ["--no-approve"]);
-		assert.deepEqual(getApprovalLaunchArgsForTest({ trustProject: true }, "interactive"), ["--approve"]);
-		assert.deepEqual(getApprovalLaunchArgsForTest({ trustProject: true }, "background"), ["--no-approve"]);
+		assert.deepEqual(getApprovalLaunchArgs(undefined, "interactive"), ["--no-approve"]);
+		assert.deepEqual(getApprovalLaunchArgs({ trustProject: true }, "interactive"), ["--approve"]);
+		assert.deepEqual(getApprovalLaunchArgs({ trustProject: true }, "background"), ["--no-approve"]);
 	});
 
 	void it("restores persisted approval policy for resume with background safety", () => {
-		assert.deepEqual(getPersistedApprovalLaunchArgsForTest({ trustProject: true }, "interactive"), ["--approve"]);
-		assert.deepEqual(getPersistedApprovalLaunchArgsForTest({ trustProject: true }, "background"), ["--no-approve"]);
-		assert.deepEqual(getPersistedApprovalLaunchArgsForTest(undefined, "interactive"), ["--no-approve"]);
+		assert.deepEqual(getPersistedApprovalLaunchArgs({ trustProject: true }, "interactive"), ["--approve"]);
+		assert.deepEqual(getPersistedApprovalLaunchArgs({ trustProject: true }, "background"), ["--no-approve"]);
+		assert.deepEqual(getPersistedApprovalLaunchArgs(undefined, "interactive"), ["--no-approve"]);
 	});
 
 	void it("keeps approval args before persisted flags so flags remain the escape hatch", async () => {
 		assert.deepEqual(
-			await getPersistedSessionParityArgsForTest({
+			await getPersistedSessionParityArgs({
 				version: 1,
 				timestamp: "2026-05-08T00:00:00.000Z",
 				name: "trusted-child",
@@ -280,12 +273,12 @@ void describe("agent launch configuration", () => {
 			boundarySystemPrompt: true,
 		};
 
-		assert.deepEqual(await getPersistedSessionParityArgsForTest(metadata, "background", true), [
+		assert.deepEqual(await getPersistedSessionParityArgs(metadata, "background", true), [
 			"--tools",
 			"exec,subagent_done,subagent_message,subagent_wait_answer,subagent,subagent_resume,subagent_kill,subagent_status,exec_command",
 			"--no-approve",
 		]);
-		assert.deepEqual(await getPersistedSessionParityArgsForTest(metadata, "background", false), [
+		assert.deepEqual(await getPersistedSessionParityArgs(metadata, "background", false), [
 			"--tools",
 			"exec,subagent_done,subagent_message,subagent_wait_answer",
 			"--no-approve",
@@ -409,14 +402,14 @@ void describe("agent launch configuration", () => {
 		delete process.env.PI_SUBAGENT_PI_COMMAND;
 		delete process.env.PI_PACKAGE_DIR;
 		delete process.env.PI_CODING_AGENT_DIR;
-		const invocation = getPiInvocationForTest(["--session", "/tmp/session.jsonl"]);
+		const invocation = getPiInvocation(["--session", "/tmp/session.jsonl"]);
 		assert.equal(invocation.command, process.execPath);
 		assert.deepEqual(invocation.args.slice(-2), ["--session", "/tmp/session.jsonl"]);
 	});
 
 	void it("uses PI_SUBAGENT_PI_COMMAND as an opt-in wrapper for child pi launches", () => {
 		process.env.PI_SUBAGENT_PI_COMMAND = "wrapper pi";
-		assert.deepEqual(getPiInvocationForTest(["--session", "/tmp/session.jsonl"]), {
+		assert.deepEqual(getPiInvocation(["--session", "/tmp/session.jsonl"]), {
 			command: "wrapper",
 			args: ["pi", "--session", "/tmp/session.jsonl"],
 		});
@@ -424,7 +417,7 @@ void describe("agent launch configuration", () => {
 
 	void it("parses quoted PI_SUBAGENT_PI_COMMAND values", () => {
 		process.env.PI_SUBAGENT_PI_COMMAND = "'/opt/wrapper bin/pi-wrapper' pi";
-		assert.deepEqual(getPiInvocationForTest(["--session", "/tmp/session.jsonl"]), {
+		assert.deepEqual(getPiInvocation(["--session", "/tmp/session.jsonl"]), {
 			command: "/opt/wrapper bin/pi-wrapper",
 			args: ["pi", "--session", "/tmp/session.jsonl"],
 		});
@@ -433,7 +426,7 @@ void describe("agent launch configuration", () => {
 	void it("preserves child process environment while applying launch vars", () => {
 		process.env.PI_PACKAGE_DIR = "/tmp/pi-package";
 		process.env.PI_CODING_AGENT_DIR = "/tmp/pi-agent";
-		const env = getSubagentChildProcessEnvForTest({ command: "pi", args: [] }, { PI_SUBAGENT_NAME: "x" });
+		const env = getSubagentChildProcessEnv({ command: "pi", args: [] }, { PI_SUBAGENT_NAME: "x" });
 		assert.equal(env.PI_PACKAGE_DIR, "/tmp/pi-package");
 		assert.equal(env.PI_CODING_AGENT_DIR, "/tmp/pi-agent");
 		assert.equal(env.PI_SUBAGENT_NAME, "x");
@@ -443,7 +436,7 @@ void describe("agent launch configuration", () => {
 		process.env.PI_PACKAGE_DIR = "/tmp/pi-package";
 		process.env.PI_CODING_AGENT_DIR = "/tmp/pi-agent";
 
-		const env = getSubagentChildProcessEnvForTest(
+		const env = getSubagentChildProcessEnv(
 			{ command: "pi", args: [] },
 			{ PI_CODING_AGENT_DIR: "/tmp/project/.pi/agent", PI_SUBAGENT_NAME: "x" },
 		);
@@ -455,7 +448,7 @@ void describe("agent launch configuration", () => {
 
 	void it("clears inherited package-dir override for child launches", () => {
 		process.env.PI_PACKAGE_DIR = "/tmp/pi-package";
-		const env = getBaseSubagentEnvVarsForTest(null);
+		const env = baseLaunchEnvOf(null);
 
 		assert.equal(env.PI_PACKAGE_DIR, "");
 	});
@@ -463,10 +456,7 @@ void describe("agent launch configuration", () => {
 	void it("clears a parent child's generated append prompt before launching a nested child", () => {
 		process.env.PI_SUBAGENT_APPEND_SYSTEM_PROMPT = "parent identity";
 
-		const env = getSubagentChildProcessEnvForTest(
-			{ command: "pi", args: [] },
-			{ PI_SUBAGENT_APPEND_SYSTEM_PROMPT: "" },
-		);
+		const env = getSubagentChildProcessEnv({ command: "pi", args: [] }, { PI_SUBAGENT_APPEND_SYSTEM_PROMPT: "" });
 
 		assert.equal(env.PI_SUBAGENT_APPEND_SYSTEM_PROMPT, "");
 	});
@@ -488,7 +478,7 @@ void describe("agent launch configuration", () => {
 		assert.equal(defs?.cwdBase, configDir);
 		assert.equal(defs?.mode, "background");
 		assert.equal(defs?.async, false);
-		assert.equal(resolveSubagentBlockingForTest({}, defs), true);
+		assert.equal(resolveSubagentBlocking({}, defs), true);
 	});
 
 	void it("defaults APPEND_SYSTEM inheritance off and parses an explicit opt-in", () => {
@@ -522,14 +512,14 @@ void describe("agent launch configuration", () => {
 
 		const defs = loadAgentDefaultsForTest("tester");
 		assert.equal(defs?.noContextFiles, true);
-		assert.equal(resolveSubagentNoContextFilesForTest(defs), true);
-		assert.equal(resolveSubagentNoContextFilesForTest(null), false);
+		assert.equal(resolveSubagentNoContextFiles(defs), true);
+		assert.equal(resolveSubagentNoContextFiles(null), false);
 
 		writeFileSync(join(agentsDir, "tester.md"), `---\nname: tester\n---\n\nYou are the tester.`);
 
 		const defaults = loadAgentDefaultsForTest("tester");
 		assert.equal(defaults?.noContextFiles, undefined);
-		assert.equal(resolveSubagentNoContextFilesForTest(defaults), false);
+		assert.equal(resolveSubagentNoContextFiles(defaults), false);
 	});
 
 	void it("defaults session storage on and can disable it in agent frontmatter", () => {
@@ -543,21 +533,21 @@ void describe("agent launch configuration", () => {
 
 		const defs = loadAgentDefaultsForTest("tester");
 		assert.equal(defs?.noSession, true);
-		assert.equal(resolveSubagentNoSessionForTest(defs), true);
-		assert.equal(resolveSubagentNoSessionForTest(null), false);
-		assert.deepEqual(getPreparedSessionLaunchArgsForTest(defs), ["--session", "child.jsonl", "--no-session"]);
+		assert.equal(resolveSubagentNoSession(defs), true);
+		assert.equal(resolveSubagentNoSession(null), false);
+		assert.deepEqual(sessionLaunchArgsFor(defs), ["--session", "child.jsonl", "--no-session"]);
 
 		writeFileSync(join(agentsDir, "tester.md"), `---\nname: tester\n---\n\nYou are the tester.`);
 
 		const defaults = loadAgentDefaultsForTest("tester");
 		assert.equal(defaults?.noSession, undefined);
-		assert.equal(resolveSubagentNoSessionForTest(defaults), false);
-		assert.deepEqual(getPreparedSessionLaunchArgsForTest(defaults), ["--session", "child.jsonl"]);
+		assert.equal(resolveSubagentNoSession(defaults), false);
+		assert.deepEqual(sessionLaunchArgsFor(defaults), ["--session", "child.jsonl"]);
 	});
 
 	void it("keeps an ephemeral timeout-warned child persisted only for its internal wrap-up", () => {
 		assert.deepEqual(
-			getPreparedSessionLaunchArgsForTest({
+			sessionLaunchArgsFor({
 				noSession: true,
 				timeout: 60,
 				timeoutWarnThreshold: "80%",
@@ -568,7 +558,7 @@ void describe("agent launch configuration", () => {
 
 	void it("adds native session names for prepared child launches", () => {
 		assert.deepEqual(
-			getPreparedSessionLaunchArgsForTest({
+			sessionLaunchArgsFor({
 				subagentSessionFile: "child.jsonl",
 				sessionTitle: "(reviewer) Code review",
 				agentDefs: {},
@@ -576,7 +566,7 @@ void describe("agent launch configuration", () => {
 			["--session", "child.jsonl", "--name", "(reviewer) Code review"],
 		);
 		assert.deepEqual(
-			getPreparedSessionLaunchArgsForTest({
+			sessionLaunchArgsFor({
 				subagentSessionFile: "child.jsonl",
 				sessionTitle: "(reviewer) Disposable review",
 				agentDefs: { noSession: true },
@@ -586,22 +576,19 @@ void describe("agent launch configuration", () => {
 	});
 
 	void it("adds native exclude-tools for the resolved deny set", () => {
-		assert.deepEqual(getSubagentToolLaunchArgsForTest("all", ["subagent", "bash"]), [
-			"--exclude-tools",
-			"subagent,bash",
-		]);
-		assert.deepEqual(getSubagentToolLaunchArgsForTest("none", ["read", "bash", "subagent"]), [
+		assert.deepEqual(toolLaunchArgsFor("all", ["subagent", "bash"]), ["--exclude-tools", "subagent,bash"]);
+		assert.deepEqual(toolLaunchArgsFor("none", ["read", "bash", "subagent"]), [
 			"--no-builtin-tools",
 			"--exclude-tools",
 			"read,bash,subagent",
 		]);
-		assert.deepEqual(getSubagentToolLaunchArgsForTest("read,grep", ["grep", "subagent"]), [
+		assert.deepEqual(toolLaunchArgsFor("read,grep", ["grep", "subagent"]), [
 			"--tools",
 			"read,grep,subagent_done,subagent_message,subagent_wait_answer",
 			"--exclude-tools",
 			"grep,subagent",
 		]);
-		assert.deepEqual(getSubagentToolLaunchArgsForTest("bash", ["bash"]), [
+		assert.deepEqual(toolLaunchArgsFor("bash", ["bash"]), [
 			"--tools",
 			"bash,subagent_done,subagent_message,subagent_wait_answer",
 			"--exclude-tools",
@@ -642,30 +629,30 @@ void describe("agent launch configuration", () => {
 
 	void it("launches no-session children through an ephemeral session path", () => {
 		assert.deepEqual(
-			getPreparedSessionLaunchArgsForTest({
+			sessionLaunchArgsFor({
 				noSession: true,
 				sessionMode: "fork",
 			}),
 			["--session", "child.jsonl", "--no-session"],
 		);
 		assert.deepEqual(
-			getPreparedSessionLaunchArgsForTest({
+			sessionLaunchArgsFor({
 				noSession: true,
 				sessionMode: "lineage-only",
 			}),
 			["--session", "child.jsonl", "--no-session"],
 		);
-		assert.equal(getNoSessionSeedModeForTest("standalone"), null);
-		assert.equal(getNoSessionSeedModeForTest("fork"), "fork");
-		assert.equal(getNoSessionSeedModeForTest("lineage-only"), "fork");
+		assert.equal(getNoSessionSeedMode("standalone"), null);
+		assert.equal(getNoSessionSeedMode("fork"), "fork");
+		assert.equal(getNoSessionSeedMode("lineage-only"), "fork");
 	});
 
 	void it("restores persisted resume cwd without putting task text in CLI argv", () => {
 		const weirdTask = "--help @not-a-file ' \" ` ; | && $(echo bad) $HOME\nこんにちは 🚀";
-		assert.deepEqual(buildResumePiArgsForTest("child.jsonl", "background"), ["-p", "--session", "child.jsonl"]);
-		assert.deepEqual(buildResumePiArgsForTest("child.jsonl", "interactive"), ["--session", "child.jsonl"]);
-		assert.equal(buildResumePiArgsForTest("child.jsonl", "background").includes(weirdTask), false);
-		assert.equal(buildResumePiArgsForTest("child.jsonl", "interactive").includes(weirdTask), false);
+		assert.deepEqual(buildResumePiArgs("child.jsonl", "background"), ["-p", "--session", "child.jsonl"]);
+		assert.deepEqual(buildResumePiArgs("child.jsonl", "interactive"), ["--session", "child.jsonl"]);
+		assert.equal(buildResumePiArgs("child.jsonl", "background").includes(weirdTask), false);
+		assert.equal(buildResumePiArgs("child.jsonl", "interactive").includes(weirdTask), false);
 
 		const metadata = {
 			version: 1 as const,
@@ -684,8 +671,8 @@ void describe("agent launch configuration", () => {
 			boundarySystemPrompt: true,
 		};
 
-		assert.equal(getResumeCwdForTest(metadata), "/tmp/child cwd/with spaces");
-		assert.equal(buildShellChangeDirectoryPrefixForTest(metadata.cwd), "cd '/tmp/child cwd/with spaces' && ");
+		assert.equal(getResumeCwd(metadata), "/tmp/child cwd/with spaces");
+		assert.equal(buildShellChangeDirectoryPrefix(metadata.cwd), "cd '/tmp/child cwd/with spaces' && ");
 	});
 
 	void it("infers resume mode from parent launch metadata", () => {
@@ -720,7 +707,7 @@ void describe("agent launch configuration", () => {
 			`${JSON.stringify({ type: "session", timestamp: new Date().toISOString(), cwd: dir, parentSession: parent })}\n`,
 		);
 
-		assert.deepEqual(resolveResumeLaunchMetadataForTest(child), {
+		assert.deepEqual(resolveResumeLaunchMetadata(child), {
 			mode: "background",
 			modeSource: "metadata",
 			agent: "bg-mode",
@@ -730,7 +717,7 @@ void describe("agent launch configuration", () => {
 			blocking: undefined,
 			async: undefined,
 		});
-		assert.deepEqual(resolveResumeLaunchMetadataForTest(child, "interactive"), {
+		assert.deepEqual(resolveResumeLaunchMetadata(child, "interactive"), {
 			mode: "background",
 			modeSource: "metadata",
 			agent: "bg-mode",
@@ -745,7 +732,7 @@ void describe("agent launch configuration", () => {
 	void it("keeps persisted interactive metadata when resumed with an explicit background mode", async () => {
 		const dir = createTestDir();
 		const child = join(dir, "interactive-metadata-child.jsonl");
-		await writeSubagentLaunchMetadataEntryForTest(child, {
+		await writeLaunchMetadataEntry(child, {
 			version: 1,
 			timestamp: "2026-05-08T00:00:00.000Z",
 			name: "interactive-child",
@@ -762,7 +749,7 @@ void describe("agent launch configuration", () => {
 			boundarySystemPrompt: true,
 		});
 
-		assert.deepEqual(resolveResumeLaunchMetadataForTest(child), {
+		assert.deepEqual(resolveResumeLaunchMetadata(child), {
 			mode: "interactive",
 			modeSource: "metadata",
 			agent: undefined,
@@ -772,7 +759,7 @@ void describe("agent launch configuration", () => {
 			blocking: undefined,
 			async: false,
 		});
-		assert.deepEqual(resolveResumeLaunchMetadataForTest(child, "background"), {
+		assert.deepEqual(resolveResumeLaunchMetadata(child, "background"), {
 			mode: "interactive",
 			modeSource: "metadata",
 			agent: undefined,
@@ -787,7 +774,7 @@ void describe("agent launch configuration", () => {
 	void it("falls back to interactive resume mode when metadata is unavailable", () => {
 		const dir = createTestDir();
 		const child = createSessionFile(dir, [{ type: "session", timestamp: new Date().toISOString(), cwd: dir }]);
-		assert.deepEqual(resolveResumeLaunchMetadataForTest(child), {
+		assert.deepEqual(resolveResumeLaunchMetadata(child), {
 			mode: "interactive",
 			modeSource: "fallback",
 		});
@@ -796,7 +783,7 @@ void describe("agent launch configuration", () => {
 	void it("prefers direct launch metadata when inferring resume mode", async () => {
 		const dir = createTestDir();
 		const child = join(dir, "direct-metadata-child.jsonl");
-		await writeSubagentLaunchMetadataEntryForTest(child, {
+		await writeLaunchMetadataEntry(child, {
 			version: 1,
 			timestamp: "2026-05-08T00:00:00.000Z",
 			name: "direct-child",
@@ -814,7 +801,7 @@ void describe("agent launch configuration", () => {
 			boundarySystemPrompt: true,
 		});
 
-		assert.deepEqual(resolveResumeLaunchMetadataForTest(child), {
+		assert.deepEqual(resolveResumeLaunchMetadata(child), {
 			mode: "background",
 			modeSource: "metadata",
 			agent: undefined,
@@ -829,7 +816,7 @@ void describe("agent launch configuration", () => {
 	void it("persists launch metadata as non-message JSONL custom state even for missing session files", async () => {
 		const dir = createTestDir();
 		const child = join(dir, "standalone-child.jsonl");
-		await writeSubagentLaunchMetadataEntryForTest(child, {
+		await writeLaunchMetadataEntry(child, {
 			version: 1,
 			timestamp: "2026-05-08T00:00:00.000Z",
 			name: "standalone-child",
@@ -854,6 +841,6 @@ void describe("agent launch configuration", () => {
 		assert.equal(entries[1].type, "custom");
 		assert.equal(entries[1].customType, "pi-subagents_launch_metadata");
 		assert.equal(JSON.stringify(entries).includes("custom_message"), false);
-		assert.equal(readSubagentLaunchMetadataForTest(child)?.systemPrompt, "STANDALONE_CHILD_PROMPT_TOKEN");
+		assert.equal(readSubagentLaunchMetadata(child)?.systemPrompt, "STANDALONE_CHILD_PROMPT_TOKEN");
 	});
 });

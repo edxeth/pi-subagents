@@ -11,8 +11,9 @@ import { noteChildQuestionShown } from "../../src/messaging/questions/unanswered
 import { inboxPathForSession } from "../../src/messaging/inbox.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { afterEach, assert, describe, it } from "../support/index.ts";
-import { resetSubagentStateForTest, setRunningSubagentForTest, waitForSubagentForTest } from "../support/project.ts";
 import { PARENT_INBOX, receiverHarness, textOf, waitFor } from "../support/message-receiver-harness.ts";
+import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
+import { waitForSubagent } from "../../src/wiring.ts";
 
 const QUESTION_ID = "m-0a0b0c0d";
 
@@ -66,7 +67,7 @@ function busyChildWithQuestion(t: { after(fn: () => void): void }) {
 	h.start();
 	recordOpenQuestion({ id: QUESTION_ID, body: "Which schema?", askedAt: Date.now() });
 	const running = runningChild(h.sessionFile);
-	setRunningSubagentForTest(running);
+	setRunningSubagent(running);
 	noteChildQuestionShown(
 		{ id: QUESTION_ID, kind: "question", from: { inbox: inboxPathForSession(h.sessionFile) } },
 		"child",
@@ -99,7 +100,7 @@ function reloadedOldEntry(inbox: string) {
 
 void describe("a wait for a child's result after a queued reply to its question", () => {
 	afterEach(() => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 		forgetOpenQuestion();
 		startObservationTask(undefined);
 	});
@@ -108,14 +109,14 @@ void describe("a wait for a child's result after a queued reply to its question"
 		const { h, running } = busyChildWithQuestion(t);
 		const replyId = await queuedReply(h);
 
-		const early = await waitForSubagentForTest({ id: running.id });
+		const early = await waitForSubagent({ id: running.id });
 
 		assert.equal(errorOf(early), "question_open");
 		assert.match(textOf(early.content), new RegExp(`reply ${replyId} has no receipt yet`));
 		assert.equal(running.resultOwner, undefined);
 
 		await lateReceiptWritten(h, replyId);
-		const waited = await waitForSubagentForTest({ id: running.id });
+		const waited = await waitForSubagent({ id: running.id });
 
 		assert.equal(errorOf(waited), undefined);
 		assert.equal(openQuestion(), undefined, "the child's receiver took the reply as the answer");
@@ -126,7 +127,7 @@ void describe("a wait for a child's result after a queued reply to its question"
 
 		reloadedOldEntry(h.inbox);
 
-		assert.equal(errorOf(await waitForSubagentForTest({ id: running.id })), "question_open");
+		assert.equal(errorOf(await waitForSubagent({ id: running.id })), "question_open");
 	});
 
 	void it("keeps a queued reply to such an entry unresolved until the receiver accepts it", async (t) => {
@@ -135,14 +136,14 @@ void describe("a wait for a child's result after a queued reply to its question"
 		reloadedOldEntry(h.inbox);
 
 		const replyId = await queuedReply(h);
-		const queued = await waitForSubagentForTest({ id: running.id });
+		const queued = await waitForSubagent({ id: running.id });
 
 		assert.equal(errorOf(queued), "question_open");
 		assert.match(textOf(queued.content), new RegExp(`reply ${replyId} has no receipt yet`));
 
 		await lateReceiptWritten(h, replyId);
 
-		assert.equal(errorOf(await waitForSubagentForTest({ id: running.id })), undefined);
+		assert.equal(errorOf(await waitForSubagent({ id: running.id })), undefined);
 	});
 
 	void it("keeps refusing the wait when the receiver dropped the reply late, with the receiver's reason", async (t) => {
@@ -162,7 +163,7 @@ void describe("a wait for a child's result after a queued reply to its question"
 		const replyId = await queuedReply(h);
 
 		await lateReceiptWritten(h, replyId);
-		const waited = await waitForSubagentForTest({ id: running.id });
+		const waited = await waitForSubagent({ id: running.id });
 
 		assert.equal(errorOf(waited), "question_open");
 		assert.ok(
@@ -172,7 +173,7 @@ void describe("a wait for a child's result after a queued reply to its question"
 		assert.equal(running.resultOwner, undefined, "no wait owns the child");
 		assert.equal(openQuestion()?.id, QUESTION_ID, "the child still waits for an answer");
 
-		const again = await waitForSubagentForTest({ id: running.id });
+		const again = await waitForSubagent({ id: running.id });
 
 		assert.equal(errorOf(again), "question_open", "the dropped reply stays unanswered on the next call");
 	});

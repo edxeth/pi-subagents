@@ -1,16 +1,11 @@
 import { afterEach, beforeEach, describe, it } from "node:test";
 import type { AgentToolResult, BashToolDetails } from "@earendil-works/pi-coding-agent";
 import { listJobs, stopAllJobs } from "../background-jobs.ts";
-import {
-	currentRunId,
-	listForegroundCalls,
-	moveForegroundCall,
-	resetForegroundBashForTest,
-	setBashUnavailable,
-} from "../foreground-bash-calls.ts";
+import { currentRunId, listForegroundCalls, moveForegroundCall, setBashUnavailable } from "../foreground-bash-calls.ts";
 import { runMovableCall } from "../command/movable-bash-call.ts";
 import { toolContext } from "../../../test/support/extension-context.ts";
 import { assert, createTestDir } from "../../../test/support/index.ts";
+import { resetRuntimeSlots } from "../../../test/support/runtime-slots.ts";
 
 type Result = AgentToolResult<BashToolDetails | undefined>;
 
@@ -18,7 +13,7 @@ const OWN_RESULT: Result = { content: [{ type: "text", text: "own output" }], de
 
 afterEach(async () => {
 	await stopAllJobs();
-	resetForegroundBashForTest();
+	resetRuntimeSlots("foregroundBash");
 });
 
 beforeEach(() => setBashUnavailable(undefined));

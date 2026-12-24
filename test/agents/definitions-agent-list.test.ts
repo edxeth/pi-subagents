@@ -11,21 +11,16 @@ import {
 	writeFileSync,
 } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
-import {
-	getAgentListEntriesForTest,
-	getEffectiveAgentDefinitionsForTest,
-	getExtensionLaunchArgsForTest,
-	renderAgentListSectionForTest,
-	resetSubagentStateForTest,
-	resolveDenyToolsForTest,
-	resolveEffectiveSessionModeForTest,
-	resolveSubagentBlockingForTest,
-	resolveSubagentExtensionsForTest,
-	resolveTaskSessionModeForTest,
-	subagentsExtension,
-} from "../support/project.ts";
+import { subagentsExtension } from "../support/project.ts";
 import { SubagentsExtensionHost } from "../support/subagents-extension-host.ts";
 import { rosterBehavior } from "../support/roster-field.ts";
+import { agentListEntriesFor, effectiveAgentsFor, taskSessionModeOf } from "../support/agent-catalog.ts";
+import { getExtensionLaunchArgs } from "../../src/launch/prep.ts";
+import { renderAgentListSection } from "../../src/agents/agent-list.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
+import { resolveDenyTools } from "../../src/tools/policy.ts";
+import { resolveEffectiveSessionMode } from "../../src/session/session-files.ts";
+import { resolveSubagentBlocking, resolveSubagentExtensions } from "../../src/launch/policy.ts";
 
 function useAgentDirWithOneAgent() {
 	const configDir = join(createTestDir(), "agent-root");
@@ -36,7 +31,7 @@ function useAgentDirWithOneAgent() {
 
 void describe("agent definitions and catalog", () => {
 	afterEach(() => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void it("reads extensions from extensions frontmatter", () => {
@@ -52,12 +47,12 @@ void describe("agent definitions and catalog", () => {
 
 		const defs = loadAgentDefaultsForTest("tester");
 		assert.equal(defs?.extensions, "./extensions/caveman.ts, npm:@foo/bar, https://example.com/ext.ts");
-		assert.deepEqual(resolveSubagentExtensionsForTest(defs), [
+		assert.deepEqual(resolveSubagentExtensions(defs), [
 			join(configDir, "extensions", "caveman.ts"),
 			"npm:@foo/bar",
 			"https://example.com/ext.ts",
 		]);
-		assert.deepEqual(getExtensionLaunchArgsForTest(resolveSubagentExtensionsForTest(defs), "/tmp/subagent-done.ts"), [
+		assert.deepEqual(getExtensionLaunchArgs(resolveSubagentExtensions(defs), "/tmp/subagent-done.ts"), [
 			"--no-extensions",
 			"-e",
 			"/tmp/subagent-done.ts",
@@ -83,8 +78,8 @@ void describe("agent definitions and catalog", () => {
 
 		const defs = loadAgentDefaultsForTest("tester");
 		assert.equal(defs?.extensions, "none");
-		assert.deepEqual(resolveSubagentExtensionsForTest(defs), []);
-		assert.deepEqual(getExtensionLaunchArgsForTest(resolveSubagentExtensionsForTest(defs), "/tmp/subagent-done.ts"), [
+		assert.deepEqual(resolveSubagentExtensions(defs), []);
+		assert.deepEqual(getExtensionLaunchArgs(resolveSubagentExtensions(defs), "/tmp/subagent-done.ts"), [
 			"--no-extensions",
 			"-e",
 			"/tmp/subagent-done.ts",
@@ -101,8 +96,8 @@ void describe("agent definitions and catalog", () => {
 
 		const defs = loadAgentDefaultsForTest("tester");
 		assert.equal(defs?.extensions, "all");
-		assert.equal(resolveSubagentExtensionsForTest(defs), undefined);
-		assert.deepEqual(getExtensionLaunchArgsForTest(resolveSubagentExtensionsForTest(defs), "/tmp/subagent-done.ts"), [
+		assert.equal(resolveSubagentExtensions(defs), undefined);
+		assert.deepEqual(getExtensionLaunchArgs(resolveSubagentExtensions(defs), "/tmp/subagent-done.ts"), [
 			"-e",
 			"/tmp/subagent-done.ts",
 		]);
@@ -112,7 +107,7 @@ void describe("agent definitions and catalog", () => {
 		for (const value of ["false", "off", "[]"]) {
 			assert.throws(
 				() =>
-					resolveSubagentExtensionsForTest({
+					resolveSubagentExtensions({
 						extensions: value,
 					}),
 				/Use "all", "none", or a comma-separated extension allowlist/,
@@ -150,13 +145,13 @@ void describe("agent definitions and catalog", () => {
 
 		const defs = loadAgentDefaultsForTest("tester");
 		assert.equal(defs?.sessionMode, "lineage-only");
-		assert.equal(resolveEffectiveSessionModeForTest({ agent: "tester" }, defs), "lineage-only");
-		assert.equal(resolveTaskSessionModeForTest(defs), "lineage-only");
+		assert.equal(resolveEffectiveSessionMode({ agent: "tester" }, defs), "lineage-only");
+		assert.equal(taskSessionModeOf(defs), "lineage-only");
 
-		assert.equal(resolveEffectiveSessionModeForTest({ agent: "default" }, null), "lineage-only");
-		assert.equal(resolveTaskSessionModeForTest(null), "lineage-only");
+		assert.equal(resolveEffectiveSessionMode({ agent: "default" }, null), "lineage-only");
+		assert.equal(taskSessionModeOf(null), "lineage-only");
 		assert.equal(
-			resolveTaskSessionModeForTest({
+			taskSessionModeOf({
 				sessionMode: "lineage-only",
 				noSession: true,
 			}),
@@ -208,9 +203,9 @@ void describe("agent definitions and catalog", () => {
 		const defs = loadAgentDefaultsForTest("legacy");
 		assert.ok(defs);
 		assert.equal(defs?.sessionMode, undefined);
-		assert.equal(resolveEffectiveSessionModeForTest({ agent: "legacy" }, defs), "lineage-only");
+		assert.equal(resolveEffectiveSessionMode({ agent: "legacy" }, defs), "lineage-only");
 		assert.equal(
-			resolveSubagentBlockingForTest({}, defs),
+			resolveSubagentBlocking({}, defs),
 			false,
 			"a leftover blocking key does not make the child synchronous",
 		);
@@ -261,7 +256,7 @@ void describe("agent definitions and catalog", () => {
 		}
 
 		const descriptions = Object.fromEntries(
-			getEffectiveAgentDefinitionsForTest(dir, dir).map((entry) => [entry.name, entry.description]),
+			effectiveAgentsFor(dir, dir).map((entry) => [entry.name, entry.description]),
 		);
 
 		assert.deepEqual(descriptions, {
@@ -293,7 +288,7 @@ void describe("agent definitions and catalog", () => {
 			`---\nname: local\ndescription: Project local\nmode: background\n---\n\nYou are local.`,
 		);
 
-		const defs = getEffectiveAgentDefinitionsForTest(dir, dir);
+		const defs = effectiveAgentsFor(dir, dir);
 		assert.deepEqual(
 			defs.map((entry) => entry.name),
 			["local"],
@@ -328,7 +323,7 @@ void describe("agent definitions and catalog", () => {
 			`---\nname: zeta\ndescription: Project zeta\nmode: interactive\n---\n\nYou are project zeta.`,
 		);
 
-		const defs = getEffectiveAgentDefinitionsForTest(dir, dir);
+		const defs = effectiveAgentsFor(dir, dir);
 		assert.deepEqual(
 			defs.map((entry) => entry.name),
 			["alpha", "middle", "zeta"],
@@ -375,7 +370,7 @@ void describe("agent definitions and catalog", () => {
 			`---\nname: lenient-enabled\nenabled: maybe\ndescription: Lenient enabled fallback\n---\n\nLenient body.`,
 		);
 
-		const defs = getEffectiveAgentDefinitionsForTest(dir, dir);
+		const defs = effectiveAgentsFor(dir, dir);
 		assert.equal(defs.find((entry) => entry.name === "project-agent")?.description, "Project description");
 		assert.equal(defs.find((entry) => entry.name === "global-agent")?.description, "Use the global route");
 		assert.equal(
@@ -387,7 +382,7 @@ void describe("agent definitions and catalog", () => {
 			true,
 		);
 
-		const ambient = getAgentListEntriesForTest(dir, dir);
+		const ambient = agentListEntriesFor(dir, dir);
 		assert.deepEqual(
 			ambient.map((entry) => entry.name),
 			["description-only", "global-agent", "lenient-enabled", "project-agent"],
@@ -422,8 +417,8 @@ void describe("agent definitions and catalog", () => {
 		const defs = loadAgentDefaultsForTest("reviewer");
 		assert.equal(defs?.allowedModels, "openai-ws/gpt-5.5:low, nahcrof/glm-5.1:off");
 
-		const entries = getAgentListEntriesForTest(dir, dir);
-		const reminder = renderAgentListSectionForTest(entries);
+		const entries = agentListEntriesFor(dir, dir);
+		const reminder = renderAgentListSection(entries);
 		assert.match(
 			reminder,
 			/\n {2}models: zai-messages\/glm-5\.1:high \(default\) \| openai-ws\/gpt-5\.5:low \| nahcrof\/glm-5\.1:off\n/,
@@ -431,12 +426,12 @@ void describe("agent definitions and catalog", () => {
 		assert.match(reminder, /- `scout`: Inspect files\n {2}models: any model ref/);
 		assert.match(reminder, /the ref marked \(default\) runs when model and thinking are omitted/);
 
-		const firstSection = renderAgentListSectionForTest(entries);
+		const firstSection = renderAgentListSection(entries);
 		writeFileSync(
 			join(agentsDir, "reviewer.md"),
 			`---\nname: reviewer\ndescription: Review changes\nmode: background\nmodel: zai-messages/glm-5.1:high\nallow-model-override: true\nallowed-models: anthropic-kiro/claude-opus-4-8-thinking:xhigh\n---\n\nReviewer body.`,
 		);
-		assert.notEqual(firstSection, renderAgentListSectionForTest(getAgentListEntriesForTest(dir, dir)));
+		assert.notEqual(firstSection, renderAgentListSection(agentListEntriesFor(dir, dir)));
 	});
 
 	void it("renders open model overrides when allow-model-override is true without allowed-models", () => {
@@ -451,7 +446,7 @@ void describe("agent definitions and catalog", () => {
 			`---\nname: debugger\ndescription: Diagnose failures\nmodel: openai-cpa/gpt-5.6-sol\nthinking: max\nallow-model-override: true\n---\n\nDebugger body.`,
 		);
 
-		const reminder = renderAgentListSectionForTest(getAgentListEntriesForTest(dir, dir));
+		const reminder = renderAgentListSection(agentListEntriesFor(dir, dir));
 		assert.match(reminder, /\n {2}models: openai-cpa\/gpt-5\.6-sol:max \(default\) \| any model ref\n/);
 		assert.match(reminder, /`any model ref` accepts any available model/);
 	});
@@ -468,7 +463,7 @@ void describe("agent definitions and catalog", () => {
 			`---\nname: reviewer\ndescription: Review changes\nmode: background\nmodel: zai-messages/glm-5.1:high\nallow-model-override: false\nallowed-models: openai-ws/gpt-5.5:low\n---\n\nReviewer body.`,
 		);
 
-		const reminder = renderAgentListSectionForTest(getAgentListEntriesForTest(dir, dir));
+		const reminder = renderAgentListSection(agentListEntriesFor(dir, dir));
 		assert.match(reminder, /\n {2}models: zai-messages\/glm-5\.1:high \(default; no overrides\)\n/);
 		assert.doesNotMatch(reminder, /openai-ws/);
 		assert.match(
@@ -506,7 +501,7 @@ void describe("agent definitions and catalog", () => {
 			`---\nname: no-mode\ndescription: Agent with no mode field\n---\n\nBody.`,
 		);
 
-		const reminder = renderAgentListSectionForTest(getAgentListEntriesForTest(dir, dir, true));
+		const reminder = renderAgentListSection(agentListEntriesFor(dir, dir, true));
 
 		assert.equal(rosterBehavior(reminder, "pairing", "completion"), "human_or_agent_must_finish");
 		assert.equal(rosterBehavior(reminder, "no-mode", "completion"), "human_or_agent_must_finish");
@@ -528,17 +523,17 @@ void describe("agent definitions and catalog", () => {
 			`---\nname: coordinator\ndescription: Coordinate work\nspawning: true\n---\n\nCoordinator body.`,
 		);
 
-		const defs = getEffectiveAgentDefinitionsForTest(dir, dir);
+		const defs = effectiveAgentsFor(dir, dir);
 		const worker = defs.find((entry) => entry.name === "worker");
 		const coordinator = defs.find((entry) => entry.name === "coordinator");
 		assert.equal(worker?.spawning, false);
 		assert.equal(coordinator?.spawning, true);
-		assert.deepEqual([...resolveDenyToolsForTest(worker ?? null)].toSorted(), [
+		assert.deepEqual([...resolveDenyTools(worker ?? null)].toSorted(), [
 			"subagent",
 			"subagent_kill",
 			"subagent_resume",
 		]);
-		assert.deepEqual([...resolveDenyToolsForTest(coordinator ?? null)], []);
+		assert.deepEqual([...resolveDenyTools(coordinator ?? null)], []);
 	});
 
 	void it("keeps the agent list section unchanged until the effective ambient catalog changes", () => {
@@ -553,17 +548,17 @@ void describe("agent definitions and catalog", () => {
 			`---\nname: reviewer\ndescription: Review changes for regressions\nmode: background\n---\n\nReviewer body.`,
 		);
 
-		const first = getAgentListEntriesForTest(dir, dir);
-		const second = getAgentListEntriesForTest(dir, dir);
-		assert.equal(renderAgentListSectionForTest(first), renderAgentListSectionForTest(second));
+		const first = agentListEntriesFor(dir, dir);
+		const second = agentListEntriesFor(dir, dir);
+		assert.equal(renderAgentListSection(first), renderAgentListSection(second));
 
 		writeFileSync(
 			join(agentsDir, "reviewer.md"),
 			`---\nname: reviewer\ndescription: Review critical changes for regressions\nmode: background\n---\n\nReviewer body.`,
 		);
 
-		const changed = getAgentListEntriesForTest(dir, dir);
-		assert.notEqual(renderAgentListSectionForTest(first), renderAgentListSectionForTest(changed));
+		const changed = agentListEntriesFor(dir, dir);
+		assert.notEqual(renderAgentListSection(first), renderAgentListSection(changed));
 	});
 
 	void it("registers conservative delegation guidance on the subagent tool", async () => {

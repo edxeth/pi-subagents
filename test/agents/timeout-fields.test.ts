@@ -10,7 +10,7 @@ import {
 	writeFileSync,
 } from "../support/index.ts";
 import * as fc from "fast-check";
-import { resetSubagentStateForTest } from "../support/project.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
 
 function loadDefinition(frontmatter: string) {
 	const dir = createTestDir();
@@ -24,7 +24,7 @@ function loadDefinition(frontmatter: string) {
 
 void describe("timeout agent fields", () => {
 	afterEach(() => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void it("leaves both budgets unset when the agent configures neither", () => {

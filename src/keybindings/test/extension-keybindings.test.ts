@@ -1,11 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { matchesKey, setKittyProtocolActive } from "@earendil-works/pi-tui";
-import {
-	loadKeybindings,
-	parseKeybindings,
-	setKeyTextPlatformForTest,
-	shortcutLabel,
-} from "../extension-keybindings.ts";
+import { loadKeybindings, parseKeybindings, shortcutLabel, setKeyTextPlatform } from "../extension-keybindings.ts";
 import { jobWidgetLines } from "../../jobs/overlay/job-widget.ts";
 import { SubagentWidgetManager } from "../../panel/widget.ts";
 import type { RunningSubagent } from "../../types.ts";
@@ -21,13 +16,15 @@ import {
 } from "../../../test/support/index.ts";
 import { extensionContext, recordingUi } from "../../../test/support/extension-context.ts";
 import { piMatchesKey } from "./pi-key-match.fixture.ts";
-import { resetSubagentStateForTest, subagentsExtension } from "../../../test/support/project.ts";
+import { subagentsExtension } from "../../../test/support/project.ts";
 import { SubagentsExtensionHost } from "../../../test/support/subagents-extension-host.ts";
 import { expandedPanels } from "../../../test/support/expanded-panels.ts";
+import { resetSubagentState } from "../../../test/support/running-subagents.ts";
+import { panelLines } from "../../../test/support/panel-lines.ts";
 
 usePrivateAgentDir({ withAgent: true });
 
-setKeyTextPlatformForTest("linux");
+setKeyTextPlatform("linux");
 
 const plainTheme = { fg: (_tone: string, text: string) => text, bold: (text: string) => text };
 
@@ -81,14 +78,14 @@ function overflowRows() {
 
 	return {
 		jobs: jobWidgetLines(plainTheme, jobs, now, 120).at(-1),
-		agents: new SubagentWidgetManager(() => agents, expandedPanels()).renderForTest(140).at(-1),
+		agents: panelLines(new SubagentWidgetManager(() => agents, expandedPanels()), 140).at(-1),
 	};
 }
 
 void describe("configurable keybindings in pi-subagents.json", () => {
 	afterEach(() => {
 		loadKeybindings(createTestDir());
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void it("keeps the defaults for a missing object or action, and takes a key, a list and an empty list", () => {
@@ -200,9 +197,9 @@ void describe("configurable keybindings in pi-subagents.json", () => {
 			jobs: "... (+1 more job — Ctrl+Alt+B to show all)",
 			agents: "... (+2 more subagents — Alt+S to show all)",
 		});
-		setKeyTextPlatformForTest("darwin");
+		setKeyTextPlatform("darwin");
 		assert.equal(shortcutLabel("jobs.list.toggle"), "Ctrl+Option+B", "Pi's name for alt on macOS");
-		setKeyTextPlatformForTest("linux");
+		setKeyTextPlatform("linux");
 		loadKeybindings(writeKeybindings({ "jobs.list.toggle": ["ctrl+shift+b", "alt+j"], "agents.list.toggle": [] }));
 		assert.equal(shortcutLabel("jobs.list.toggle"), "Ctrl+Shift+B");
 		assert.deepEqual(overflowRows(), {

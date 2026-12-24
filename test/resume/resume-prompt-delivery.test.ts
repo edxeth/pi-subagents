@@ -39,8 +39,9 @@ import {
 	sentHerdrCoreCommand,
 	HERDR_CORE_APP_LABELS,
 } from "../support/index.ts";
-import { writeResumeTaskArtifactForTest, writeSubagentLaunchMetadataEntryForTest } from "../support/project.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
+import { writeResumeTaskArtifact } from "../../src/launch/prompt-artifacts.ts";
+import { writeLaunchMetadataEntry } from "../support/child-session-records.ts";
 
 isolateAmbientSpawnGrant();
 
@@ -104,7 +105,7 @@ void describe("subagent_resume prompt delivery", () => {
 					cwd: dir,
 				}) + "\n",
 			);
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name: "resume-child",
@@ -162,7 +163,7 @@ void describe("subagent_resume prompt delivery", () => {
 			sessionFile,
 			`${JSON.stringify({ type: "session", version: 3, id: "child-session", timestamp: new Date().toISOString(), cwd: dir })}\n`,
 		);
-		await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+		await writeLaunchMetadataEntry(sessionFile, {
 			version: 1,
 			timestamp: new Date().toISOString(),
 			name: "resume-child",
@@ -212,7 +213,7 @@ void describe("subagent_resume prompt delivery", () => {
 			sessionFile,
 			`${JSON.stringify({ type: "session", version: 3, id: "child-session", timestamp: new Date().toISOString(), cwd: dir })}\n`,
 		);
-		await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+		await writeLaunchMetadataEntry(sessionFile, {
 			version: 1,
 			timestamp: new Date().toISOString(),
 			name: "resume-child",
@@ -260,7 +261,7 @@ void describe("subagent_resume prompt delivery", () => {
 		);
 
 		const task = "  preserve leading space\n\nand trailing space  \n";
-		const artifactPath = writeResumeTaskArtifactForTest("resume-child", task, sessionFile, dir);
+		const artifactPath = writeResumeTaskArtifact("resume-child", task, sessionFile, dir);
 
 		assert.equal(readFileSync(artifactPath, "utf8"), task);
 		assert.match(artifactPath, /child-session\/prompts\/resume-child-/);
@@ -280,7 +281,7 @@ void describe("subagent_resume prompt delivery", () => {
 			}) + "\n",
 		);
 
-		const artifactPath = writeResumeTaskArtifactForTest("resume-child", "safe", sessionFile, dir);
+		const artifactPath = writeResumeTaskArtifact("resume-child", "safe", sessionFile, dir);
 
 		assert.doesNotMatch(artifactPath, /\.\.\/\.\.\/evil\/session|evil\/session/);
 		assert.match(artifactPath, /\.\.-\.\.-evil-session\/prompts\/resume-child-/);
@@ -301,7 +302,7 @@ void describe("subagent_resume prompt delivery", () => {
 				cwd: dir,
 			}) + "\n",
 		);
-		await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+		await writeLaunchMetadataEntry(sessionFile, {
 			version: 1,
 			timestamp: new Date().toISOString(),
 			name: "resume-child",
@@ -360,7 +361,7 @@ cat > '${stdinLog}'
 					cwd: dir,
 				}) + "\n",
 			);
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name: "resume-child",
@@ -424,7 +425,7 @@ awk 'BEGIN{for(i=0;i<1000;i++)printf "H"; for(i=0;i<4000;i++)printf "T"}' 1>&2
 					cwd: dir,
 				}) + "\n",
 			);
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name: "resume-child",
@@ -497,7 +498,7 @@ cat > '${stdinLog}'
 					cwd: dir,
 				}) + "\n",
 			);
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name: "resume-child",
@@ -550,7 +551,7 @@ cat > '${stdinLog}'
 					timestamp: new Date().toISOString(),
 				}) + "\n",
 			);
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name: "resume-child",
@@ -613,7 +614,7 @@ cat > '${stdinLog}'
 				cwd: dir,
 			}) + "\n",
 		);
-		await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+		await writeLaunchMetadataEntry(sessionFile, {
 			version: 1,
 			timestamp: new Date().toISOString(),
 			name: "resume-child",
@@ -675,7 +676,7 @@ cat > '${stdinLog}'
 					timestamp: new Date().toISOString(),
 				}) + "\n",
 			);
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name: "resume-child",
@@ -730,7 +731,7 @@ cat > '${stdinLog}'
 					timestamp: new Date().toISOString(),
 				}) + "\n",
 			);
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name: "resume-child",

@@ -20,7 +20,7 @@ import {
 } from "../../src/session/launch-metadata-reader.ts";
 // oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
 import "../support/index.ts";
-import { getPersistedSessionParityArgsForTest } from "../support/project.ts";
+import { getPersistedSessionParityArgs } from "../../src/launch/prep.ts";
 
 const temporaryDirectories: string[] = [];
 
@@ -125,7 +125,7 @@ void describe("resume spawn grant", () => {
 
 		assert.equal(narrowedGranted > 0, true);
 		assert.deepEqual(buildResumeSpawnEnv({ spawnableAgents: true }, narrowedGranted, null).denyToolsToAdd, []);
-		assert.deepEqual(await getPersistedSessionParityArgsForTest(metadata, "background", narrowedGranted > 0), [
+		assert.deepEqual(await getPersistedSessionParityArgs(metadata, "background", narrowedGranted > 0), [
 			"--tools",
 			"exec,subagent_done,subagent_message,subagent_wait_answer,subagent,subagent_resume,subagent_kill,subagent_status,exec_command",
 			"--no-approve",
@@ -137,7 +137,7 @@ void describe("resume spawn grant", () => {
 			"subagent_resume",
 			"subagent_kill",
 		]);
-		assert.deepEqual(await getPersistedSessionParityArgsForTest(metadata, "background", narrowedExhausted > 0), [
+		assert.deepEqual(await getPersistedSessionParityArgs(metadata, "background", narrowedExhausted > 0), [
 			"--tools",
 			"exec,subagent_done,subagent_message,subagent_wait_answer",
 			"--no-approve",
@@ -317,10 +317,7 @@ void describe("resume refuses an undecodable stored execution policy", () => {
 		const metadata = readSubagentLaunchMetadata(sessionFile);
 
 		assert.deepEqual(metadata?.invalidPolicyFields, ["skills"]);
-		await assert.rejects(
-			getPersistedSessionParityArgsForTest(metadata, "background", false),
-			/invalid skills policy field/,
-		);
+		await assert.rejects(getPersistedSessionParityArgs(metadata, "background", false), /invalid skills policy field/);
 	});
 });
 

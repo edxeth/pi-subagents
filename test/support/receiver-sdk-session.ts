@@ -13,12 +13,13 @@ import {
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { installMessageReceiver, resetMessageReceiverForTest } from "../../src/messaging/message-receiver.ts";
+import { installMessageReceiver } from "../../src/messaging/message-receiver.ts";
 import { inboxPathForSession } from "../../src/messaging/inbox.ts";
 import { isJsonObject, type JsonValue, parseJson, readJsonString } from "../../src/session/session-json.ts";
 import { createDeferred, type Deferred } from "./fixture-kit.ts";
 import { PARENT_INBOX } from "./message-receiver-harness.ts";
 import { offlineEndpoint } from "./offline-endpoint.ts";
+import { resetRuntimeSlots } from "./runtime-slots.ts";
 
 const OFFLINE_MODEL: Omit<Model<Api>, "baseUrl"> = {
 	id: "offline",
@@ -334,7 +335,7 @@ export async function receiverSdkSession(t: TestContext, options: ReceiverSdkOpt
 			const transcript = existsSync(childSession) ? readFileSync(childSession) : undefined;
 			const inboxCopy = join(dir, "inbox-at-crash");
 			cpSync(inbox, inboxCopy, { recursive: true });
-			resetMessageReceiverForTest();
+			resetRuntimeSlots("messageReceiver");
 			session.dispose();
 			rmSync(childSession, { force: true });
 

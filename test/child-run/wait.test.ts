@@ -6,13 +6,12 @@ import { holdTestInterrupt } from "../support/pending-interrupt.ts";
 import { detailsOf, textOf } from "../support/report-details.ts";
 import { afterEach, assert, describe, it, waitUntil } from "../support/index.ts";
 import {
-	getCompletedSubagentResultForTest,
-	resetSubagentStateForTest,
-	routeDetachedSubagentCompletionForTest,
-	setRunningSubagentForTest,
-	shutdownSubagentsForTest,
-	waitForSubagentForTest,
-} from "../support/project.ts";
+	getCompletedSubagentResult,
+	resetSubagentState,
+	routeDetachedCompletion,
+	setRunningSubagent,
+} from "../support/running-subagents.ts";
+import { shutdownSubagentsForParentExit, waitForSubagent } from "../../src/wiring.ts";
 
 function waitForResult(
 	result: SubagentResult,
@@ -34,9 +33,9 @@ function waitForResult(
 		...runningOverrides,
 	};
 
-	setRunningSubagentForTest(running);
+	setRunningSubagent(running);
 
-	return waitForSubagentForTest({ id: running.id });
+	return waitForSubagent({ id: running.id });
 }
 
 function countActiveTimers() {
@@ -78,7 +77,7 @@ function pendingChild(id: string) {
 
 void describe("subagent wait behavior", () => {
 	afterEach(() => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void it("exposes watcher reap provenance without changing completion status", async () => {
@@ -382,7 +381,7 @@ void describe("subagent wait behavior", () => {
 			sessionFile: "/tmp/child-wait-2.jsonl",
 		};
 
-		routeDetachedSubagentCompletionForTest(pi, running, {
+		routeDetachedCompletion(pi, running, {
 			name: running.name,
 			task: running.task,
 			summary: "Detached completion summary",
@@ -391,7 +390,7 @@ void describe("subagent wait behavior", () => {
 			elapsed: 1,
 		});
 
-		const waited = await waitForSubagentForTest({ id: running.id });
+		const waited = await waitForSubagent({ id: running.id });
 		assert.equal(sent.length, 1);
 		assert.equal(detailsOf(waited).id, running.id);
 		assert.equal(detailsOf(waited).name, running.name);
@@ -421,10 +420,10 @@ void describe("subagent wait behavior", () => {
 			completionPromise,
 		};
 
-		setRunningSubagentForTest(running);
-		void completionPromise.then((result) => routeDetachedSubagentCompletionForTest(pi, running, result));
+		setRunningSubagent(running);
+		void completionPromise.then((result) => routeDetachedCompletion(pi, running, result));
 
-		const waited = await waitForSubagentForTest({
+		const waited = await waitForSubagent({
 			id: running.id,
 			timeout: 0.01,
 			onTimeout: "detach",
@@ -447,7 +446,7 @@ void describe("subagent wait behavior", () => {
 		assert.equal(sent.length, 1);
 		assert.equal(sent[0].details.id, running.id);
 		assert.equal(sent[0].details.deliveryState, "detached");
-		assert.equal(getCompletedSubagentResultForTest(running.id)?.deliveredTo, "steer");
+		assert.equal(getCompletedSubagentResult(running.id)?.deliveredTo, "steer");
 	});
 
 	void it("returns timeout errors for wait and restores detached delivery", async () => {
@@ -471,10 +470,10 @@ void describe("subagent wait behavior", () => {
 			completionPromise,
 		};
 
-		setRunningSubagentForTest(running);
-		void completionPromise.then((result) => routeDetachedSubagentCompletionForTest(pi, running, result));
+		setRunningSubagent(running);
+		void completionPromise.then((result) => routeDetachedCompletion(pi, running, result));
 
-		const waited = await waitForSubagentForTest({
+		const waited = await waitForSubagent({
 			id: running.id,
 			timeout: 0.01,
 		});
@@ -495,7 +494,7 @@ void describe("subagent wait behavior", () => {
 
 		assert.equal(sent.length, 1);
 		assert.equal(sent[0].details.id, running.id);
-		assert.equal(getCompletedSubagentResultForTest(running.id)?.deliveredTo, "steer");
+		assert.equal(getCompletedSubagentResult(running.id)?.deliveredTo, "steer");
 	});
 
 	void it("refuses to wait on a running child another synchronization call owns", async () => {
@@ -520,9 +519,9 @@ void describe("subagent wait behavior", () => {
 			resultOwner: { kind: "wait", ownerId: "wait:other-call" },
 		};
 
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
-		const waited = await waitForSubagentForTest({ id: running.id });
+		const waited = await waitForSubagent({ id: running.id });
 
 		assert.equal(detailsOf(waited).error, "already_owned");
 		assert.equal(detailsOf(waited).id, running.id);
@@ -544,8 +543,8 @@ void describe("subagent wait behavior", () => {
 			sessionFile: "/tmp/child-wait-cached-owned.jsonl",
 		};
 
-		setRunningSubagentForTest(running);
-		routeDetachedSubagentCompletionForTest(pi, running, {
+		setRunningSubagent(running);
+		routeDetachedCompletion(pi, running, {
 			name: "Cached owned child",
 			task: "Cached work",
 			summary: "already finished elsewhere",
@@ -554,12 +553,12 @@ void describe("subagent wait behavior", () => {
 			elapsed: 3,
 		});
 
-		const cached = getCompletedSubagentResultForTest(running.id);
+		const cached = getCompletedSubagentResult(running.id);
 		assert.ok(cached, "the routed completion must be cached");
 		cached.deliveryState = "awaited";
 		cached.deliveredTo = null;
 
-		const waited = await waitForSubagentForTest({ id: running.id });
+		const waited = await waitForSubagent({ id: running.id });
 
 		assert.equal(detailsOf(waited).error, "already_owned");
 		assert.equal(cached.deliveryState, "awaited", "the losing call must not flip delivery state");
@@ -581,8 +580,8 @@ void describe("subagent wait behavior", () => {
 				sessionFile: `/tmp/${id}.jsonl`,
 			};
 
-			setRunningSubagentForTest(running);
-			routeDetachedSubagentCompletionForTest(pi, running, {
+			setRunningSubagent(running);
+			routeDetachedCompletion(pi, running, {
 				name: "Duplicate child",
 				task: "Duplicated work",
 				summary: `finished as ${id}`,
@@ -592,7 +591,7 @@ void describe("subagent wait behavior", () => {
 			});
 		}
 
-		const waited = await waitForSubagentForTest({ id: "Duplicate child" });
+		const waited = await waitForSubagent({ id: "Duplicate child" });
 
 		assert.equal(detailsOf(waited).error, "not_found");
 		assert.match(textOf(waited), /Multiple completed subagents match/);
@@ -602,9 +601,9 @@ void describe("subagent wait behavior", () => {
 		void it(`${interrupted ? "stops" : "keeps"} a synchronous child when its call is aborted ${interrupted ? "by a parent's interrupt" : "by Escape"} (plan section 4)`, async () => {
 			const { running, finish } = pendingChild(`child-sync-${interrupted}`);
 			running.async = false;
-			setRunningSubagentForTest(running);
+			setRunningSubagent(running);
 			const toolCall = new AbortController();
-			const waitPromise = waitForSubagentForTest({ id: running.id }, getToolWaitSignal(running, toolCall.signal));
+			const waitPromise = waitForSubagent({ id: running.id }, getToolWaitSignal(running, toolCall.signal));
 
 			if (interrupted) holdTestInterrupt();
 			toolCall.abort();
@@ -638,11 +637,11 @@ void describe("subagent wait behavior", () => {
 			completionPromise,
 		};
 
-		setRunningSubagentForTest(running);
-		void completionPromise.then((result) => routeDetachedSubagentCompletionForTest(pi, running, result));
+		setRunningSubagent(running);
+		void completionPromise.then((result) => routeDetachedCompletion(pi, running, result));
 
 		const abort = new AbortController();
-		const waitPromise = waitForSubagentForTest({ id: running.id }, abort.signal);
+		const waitPromise = waitForSubagent({ id: running.id }, abort.signal);
 		assert.equal(running.deliveryState, "awaited");
 
 		abort.abort();
@@ -663,7 +662,7 @@ void describe("subagent wait behavior", () => {
 
 		assert.equal(sent.length, 1);
 		assert.equal(sent[0].options?.deliverAs, "steer");
-		assert.equal(getCompletedSubagentResultForTest(running.id)?.deliveredTo, "steer");
+		assert.equal(getCompletedSubagentResult(running.id)?.deliveredTo, "steer");
 	});
 
 	void it("explains a context-driven stop and withholds the resume command", async () => {
@@ -755,9 +754,9 @@ void describe("subagent wait behavior", () => {
 			}),
 		};
 
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
-		const waited = await waitForSubagentForTest({ id: running.id, timeout: 5 });
+		const waited = await waitForSubagent({ id: running.id, timeout: 5 });
 
 		assert.equal(detailsOf(waited).status, "completed");
 		assert.equal(countActiveTimers(), timersBefore, "the wait timeout must not outlive the wait");
@@ -776,9 +775,9 @@ void describe("subagent wait behavior", () => {
 			sessionFile: "/tmp/child-wait-untracked.jsonl",
 		};
 
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
-		const waited = await waitForSubagentForTest({ id: running.id });
+		const waited = await waitForSubagent({ id: running.id });
 
 		assert.equal(detailsOf(waited).error, "not_found");
 		assert.equal(detailsOf(waited).id, running.id);
@@ -790,10 +789,10 @@ void describe("subagent wait behavior", () => {
 	void describe("a wait that gives up after parent shutdown cleared its claim", () => {
 		void it("does not re-enable steer delivery for a child that parent shutdown closed", async () => {
 			const { running } = pendingChild("child-wait-closed");
-			setRunningSubagentForTest(running);
+			setRunningSubagent(running);
 
-			const waiting = waitForSubagentForTest({ id: running.id, timeout: 0.05, onTimeout: "detach" });
-			await shutdownSubagentsForTest();
+			const waiting = waitForSubagent({ id: running.id, timeout: 0.05, onTimeout: "detach" });
+			await shutdownSubagentsForParentExit();
 			const waited = await waiting;
 
 			assert.equal(detailsOf(waited).status, "pending");
@@ -803,11 +802,11 @@ void describe("subagent wait behavior", () => {
 
 		void it("leaves a child that the session re-registered without a claim unclaimed", async () => {
 			const { running } = pendingChild("child-wait-reregistered");
-			setRunningSubagentForTest(running);
+			setRunningSubagent(running);
 
-			const waiting = waitForSubagentForTest({ id: running.id, timeout: 0.05, onTimeout: "detach" });
-			await shutdownSubagentsForTest();
-			setRunningSubagentForTest(running);
+			const waiting = waitForSubagent({ id: running.id, timeout: 0.05, onTimeout: "detach" });
+			await shutdownSubagentsForParentExit();
+			setRunningSubagent(running);
 			const waited = await waiting;
 
 			assert.equal(detailsOf(waited).status, "pending");
@@ -817,12 +816,12 @@ void describe("subagent wait behavior", () => {
 
 		void it("keeps the claim of a later wait on the same child", async () => {
 			const { running, finish } = pendingChild("child-wait-reclaimed");
-			setRunningSubagentForTest(running);
+			setRunningSubagent(running);
 
-			const first = waitForSubagentForTest({ id: running.id, timeout: 0.05, onTimeout: "detach" });
-			await shutdownSubagentsForTest();
-			setRunningSubagentForTest(running);
-			const second = waitForSubagentForTest({ id: running.id });
+			const first = waitForSubagent({ id: running.id, timeout: 0.05, onTimeout: "detach" });
+			await shutdownSubagentsForParentExit();
+			setRunningSubagent(running);
+			const second = waitForSubagent({ id: running.id });
 			const claim = running.resultOwner;
 			assert.ok(claim, "the later wait must have claimed the child");
 

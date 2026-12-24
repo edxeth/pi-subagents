@@ -8,12 +8,10 @@ import {
 	loadAgentDefaultsForTest,
 	mkdirSync,
 	writeFileSync,
-} from "../support/index.ts";
-import {
-	getAgentListEntriesForTest,
-	renderAgentListSectionForTest,
-	resetSubagentStateForTest,
-} from "../support/project.ts";
+} from "../../../test/support/index.ts";
+import { agentListEntriesFor } from "../../../test/support/agent-catalog.ts";
+import { renderAgentListSection } from "../agent-list.ts";
+import { resetSubagentState } from "../../../test/support/running-subagents.ts";
 
 function loadDefinition(frontmatter: string) {
 	const dir = createTestDir();
@@ -44,7 +42,7 @@ function writeRosterAgents(markTester: boolean) {
 
 void describe("llm-as-a-verifier field", () => {
 	afterEach(() => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void it("marks a definition verified only on an explicit true", () => {
@@ -73,13 +71,13 @@ void describe("llm-as-a-verifier field", () => {
 
 	void it("surfaces a verified marker in the ambient roster only for marked definitions", () => {
 		writeRosterAgents(true);
-		const entries = getAgentListEntriesForTest("/tmp");
+		const entries = agentListEntriesFor("/tmp");
 		const tester = entries.find((entry) => entry.name === "tester");
 		const plain = entries.find((entry) => entry.name === "plain");
 		assert.equal(tester?.llmAsVerifier, true);
 		assert.equal(plain?.llmAsVerifier, undefined);
 
-		const reminder = renderAgentListSectionForTest(entries);
+		const reminder = renderAgentListSection(entries);
 		const plainBlock = reminder.match(/- `plain`: Do(?:.|\n)*?(?=\n\n- `|\n\n<rules>)/)?.[0] ?? "";
 		assert.match(reminder, /- `tester`: Does verified work\n(?:[^\n]*\n)* {2}llm-as-a-verifier: true/);
 		assert.match(plainBlock, /^- `plain`: Does ordinary work/);
@@ -87,8 +85,8 @@ void describe("llm-as-a-verifier field", () => {
 		assert.match(reminder, /`llm-as-a-verifier: true`: one launch/);
 
 		writeRosterAgents(false);
-		const unmarkedEntries = getAgentListEntriesForTest("/tmp");
-		assert.doesNotMatch(renderAgentListSectionForTest(unmarkedEntries), /llm-as-a-verifier/);
-		assert.notEqual(renderAgentListSectionForTest(unmarkedEntries), reminder);
+		const unmarkedEntries = agentListEntriesFor("/tmp");
+		assert.doesNotMatch(renderAgentListSection(unmarkedEntries), /llm-as-a-verifier/);
+		assert.notEqual(renderAgentListSection(unmarkedEntries), reminder);
 	});
 });

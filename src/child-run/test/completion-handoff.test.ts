@@ -18,9 +18,10 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { deliverCompletedSubagentResult } from "../result-router.ts";
-import { requestSubagentBatchStop, resetRuntimeStateForTest } from "../state.ts";
+import { requestSubagentBatchStop } from "../state.ts";
 import type { CompletedSubagentResult } from "../../types.ts";
 import { offlineEndpoint } from "../../../test/support/offline-endpoint.ts";
+import { resetSubagentState } from "../../../test/support/running-subagents.ts";
 
 function completed(id: string) {
 	const completedSubagentResult: CompletedSubagentResult = {
@@ -44,7 +45,7 @@ function completed(id: string) {
 }
 
 async function parentSession(t: TestContext) {
-	resetRuntimeStateForTest(() => {});
+	resetSubagentState();
 	const dir = await mkdtemp(join(tmpdir(), "pi-completion-handoff-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
 	const endpoint = await offlineEndpoint(t, "the completion handoff test");
@@ -185,7 +186,7 @@ async function parentSession(t: TestContext) {
 
 	t.after(() => {
 		session.dispose();
-		resetRuntimeStateForTest(() => {});
+		resetSubagentState();
 	});
 	await session.bindExtensions({ mode: "print" });
 	const pi = api;

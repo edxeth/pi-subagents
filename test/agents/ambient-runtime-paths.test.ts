@@ -15,24 +15,22 @@ import {
 	writeFileSync,
 } from "../support/index.ts";
 import { extensionContext, toolContext } from "../support/extension-context.ts";
-import {
-	buildSubagentSessionTitleForTest,
-	getSessionCacheDir,
-	getSubagentAgentRequirementErrorForTest,
-	getSubagentDisplayTitleForTest,
-	getSubagentNameErrorForTest,
-	getTerminalAssistantSummaryForTest,
-	resetSubagentStateForTest,
-	resolveEffectiveSessionModeForTest,
-	resolveSubagentBlockingForTest,
-	resolveSubagentRuntimePathsForTest,
-	seedSubagentSessionFileForTest,
-	shouldReapStableTerminalSummaryForTest,
-	subagentsExtension,
-	writeSystemPromptArtifactForTest,
-} from "../support/project.ts";
+import { getSessionCacheDir, subagentsExtension } from "../support/project.ts";
 import { SubagentsExtensionHost } from "../support/subagents-extension-host.ts";
 import { isolateAmbientSpawnGrant, withoutAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
+import {
+	buildSubagentSessionTitle,
+	getSubagentDisplayTitle,
+	getTerminalAssistantSummary,
+	shouldReapStableTerminalSummary,
+} from "../../src/agents/titles.ts";
+import { getSubagentAgentRequirementError, resolveSubagentBlocking } from "../../src/launch/policy.ts";
+import { getSubagentNameError } from "../../src/launch/tool/subagent-tools.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
+import { resolveEffectiveSessionMode } from "../../src/session/session-files.ts";
+import { resolveSubagentRuntimePaths } from "../../src/launch/process/runtime-paths.ts";
+import { seedChildSession } from "../support/child-session-records.ts";
+import { writeSystemPromptArtifact } from "../../src/launch/prompt-artifacts.ts";
 
 isolateAmbientSpawnGrant();
 
@@ -45,7 +43,7 @@ function startRecordedSubagentsExtension() {
 
 void describe("ambient agents and runtime paths", () => {
 	afterEach(() => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void it("skips startup catalog injection for child or denied-spawning sessions", async () => {
@@ -92,13 +90,10 @@ void describe("ambient agents and runtime paths", () => {
 	});
 
 	void it("rejects missing or unknown named agents", () => {
-		const missing = getSubagentAgentRequirementErrorForTest({ name: "No agent", task: "Work" }, null);
+		const missing = getSubagentAgentRequirementError({ name: "No agent", task: "Work" }, null);
 		assert.equal(missing?.details.error, "agent_required");
 
-		const unknown = getSubagentAgentRequirementErrorForTest(
-			{ name: "Unknown", task: "Work", agent: "does-not-exist" },
-			null,
-		);
+		const unknown = getSubagentAgentRequirementError({ name: "Unknown", task: "Work", agent: "does-not-exist" }, null);
 
 		assert.equal(unknown?.details.error, "agent_not_found");
 		assert.equal(unknown?.details.agent, "does-not-exist");
@@ -112,30 +107,24 @@ void describe("ambient agents and runtime paths", () => {
 			sessionMode: "lineage-only" as const,
 		};
 
-		assert.equal(resolveEffectiveSessionModeForTest({ agent: "reviewer" }, defs), "lineage-only");
+		assert.equal(resolveEffectiveSessionMode({ agent: "reviewer" }, defs), "lineage-only");
+		assert.equal(resolveEffectiveSessionMode({ agent: "reviewer" }, { ...defs, sessionMode: "fork" as const }), "fork");
 		assert.equal(
-			resolveEffectiveSessionModeForTest({ agent: "reviewer" }, { ...defs, sessionMode: "fork" as const }),
-			"fork",
-		);
-		assert.equal(
-			resolveEffectiveSessionModeForTest(
-				{ agent: "reviewer" },
-				{ path: "/tmp/reviewer.md", mode: "interactive" as const },
-			),
+			resolveEffectiveSessionMode({ agent: "reviewer" }, { path: "/tmp/reviewer.md", mode: "interactive" as const }),
 			"lineage-only",
 		);
 	});
 
 	void it("ignores launch-time async/blocking; only agent frontmatter async controls sync policy", () => {
-		assert.equal(resolveSubagentBlockingForTest({ async: false }, { async: true }), false);
-		assert.equal(resolveSubagentBlockingForTest({ async: true }, { async: false }), true);
-		assert.equal(resolveSubagentBlockingForTest({ async: false }, null), false);
-		assert.equal(resolveSubagentBlockingForTest({}, { async: false }), true);
-		assert.equal(resolveSubagentBlockingForTest({}, { async: true }), false);
-		assert.equal(resolveSubagentBlockingForTest({}, null), false);
-		assert.equal(resolveSubagentBlockingForTest({ blocking: true }, { async: true }), false);
-		assert.equal(resolveSubagentBlockingForTest({ blocking: false }, { async: false }), true);
-		assert.equal(resolveSubagentBlockingForTest({ blocking: true }, {}), false);
+		assert.equal(resolveSubagentBlocking({ async: false }, { async: true }), false);
+		assert.equal(resolveSubagentBlocking({ async: true }, { async: false }), true);
+		assert.equal(resolveSubagentBlocking({ async: false }, null), false);
+		assert.equal(resolveSubagentBlocking({}, { async: false }), true);
+		assert.equal(resolveSubagentBlocking({}, { async: true }), false);
+		assert.equal(resolveSubagentBlocking({}, null), false);
+		assert.equal(resolveSubagentBlocking({ blocking: true }, { async: true }), false);
+		assert.equal(resolveSubagentBlocking({ blocking: false }, { async: false }), true);
+		assert.equal(resolveSubagentBlocking({ blocking: true }, {}), false);
 	});
 
 	void it("ignores named-agent duplicate fields before session checks", async () => {
@@ -207,7 +196,7 @@ void describe("ambient agents and runtime paths", () => {
 
 		try {
 			const parentSessionDir = join(dir, "parent-sessions");
-			const paths = resolveSubagentRuntimePathsForTest({ cwd: "missing-child" }, null, dir, parentSessionDir);
+			const paths = resolveSubagentRuntimePaths({ cwd: "missing-child" }, null, dir, parentSessionDir);
 			assert.equal(paths.localAgentConfigDir, null);
 			assert.equal(paths.effectiveAgentConfigDir, globalAgentDir);
 			assert.equal(paths.targetCwdForSession, join(dir, "missing-child"));
@@ -223,7 +212,7 @@ void describe("ambient agents and runtime paths", () => {
 		const sessionId = "session-123";
 		const systemPrompt = `You are a specialist.\n\nQuotes: ' " $HOME`;
 
-		const artifactPath = writeSystemPromptArtifactForTest("Spec Agent", systemPrompt, {
+		const artifactPath = writeSystemPromptArtifact("Spec Agent", systemPrompt, {
 			cwd: dir,
 			sessionManager: { getSessionId: () => sessionId },
 		});
@@ -235,7 +224,7 @@ void describe("ambient agents and runtime paths", () => {
 
 	void it("detects terminal assistant summaries only after final non-tool-use output", () => {
 		assert.equal(
-			getTerminalAssistantSummaryForTest([
+			getTerminalAssistantSummary([
 				{
 					type: "message",
 					message: {
@@ -249,7 +238,7 @@ void describe("ambient agents and runtime paths", () => {
 		);
 
 		assert.equal(
-			getTerminalAssistantSummaryForTest([
+			getTerminalAssistantSummary([
 				{
 					type: "message",
 					message: {
@@ -263,7 +252,7 @@ void describe("ambient agents and runtime paths", () => {
 		);
 
 		assert.equal(
-			getTerminalAssistantSummaryForTest([
+			getTerminalAssistantSummary([
 				{
 					type: "message",
 					message: {
@@ -285,14 +274,14 @@ void describe("ambient agents and runtime paths", () => {
 	});
 
 	void it("only reaps stable terminal summaries for auto-exit background agents", () => {
-		assert.equal(shouldReapStableTerminalSummaryForTest({ autoExit: true }), true);
-		assert.equal(shouldReapStableTerminalSummaryForTest({ autoExit: false }), false);
-		assert.equal(shouldReapStableTerminalSummaryForTest({}), false);
+		assert.equal(shouldReapStableTerminalSummary({ autoExit: true }), true);
+		assert.equal(shouldReapStableTerminalSummary({ autoExit: false }), false);
+		assert.equal(shouldReapStableTerminalSummary({}), false);
 	});
 
 	void it("validates lower-kebab scope-role subagent names", () => {
 		for (const name of ["auth-scout", "diff-reviewer", "session-resume-tester", "api-v2-fixer"]) {
-			assert.equal(getSubagentNameErrorForTest(name), null);
+			assert.equal(getSubagentNameError(name), null);
 		}
 
 		for (const name of [
@@ -303,13 +292,13 @@ void describe("ambient agents and runtime paths", () => {
 			"this-name-is-way-too-long-for-a-subagent-handle",
 			" scout-auth",
 		]) {
-			assert.match(getSubagentNameErrorForTest(name) ?? "", /Error: subagent name|Error: name is required/);
+			assert.match(getSubagentNameError(name) ?? "", /Error: subagent name|Error: name is required/);
 		}
 	});
 
 	void it("builds deterministic child session titles", () => {
 		assert.equal(
-			buildSubagentSessionTitleForTest({
+			buildSubagentSessionTitle({
 				name: "Auth Scout",
 				agent: "scout",
 				title: "Auth flow reconnaissance",
@@ -319,7 +308,7 @@ void describe("ambient agents and runtime paths", () => {
 		);
 
 		assert.equal(
-			buildSubagentSessionTitleForTest({
+			buildSubagentSessionTitle({
 				name: "Reviewer",
 				title: "Local diff bug review",
 				task: "Objective: Review the local diff for high-confidence bugs and summarize findings in detail",
@@ -328,7 +317,7 @@ void describe("ambient agents and runtime paths", () => {
 		);
 
 		assert.equal(
-			getSubagentDisplayTitleForTest({
+			getSubagentDisplayTitle({
 				title: "Fix Login Button On Mobile!!!",
 				task: "Task: respond with ok",
 			}),
@@ -342,7 +331,7 @@ void describe("ambient agents and runtime paths", () => {
 		const child = join(dir, "child.jsonl");
 		writeFileSync(parent, `${JSON.stringify(SESSION_HEADER)}\n`);
 
-		seedSubagentSessionFileForTest("lineage-only", parent, child, dir);
+		seedChildSession("lineage-only", parent, child, dir);
 
 		assert.equal(existsSync(child), true);
 		const entries = JSON.parse(readFileSync(child, "utf8").split("\n")[0]);
@@ -356,7 +345,7 @@ void describe("ambient agents and runtime paths", () => {
 		const child = join(dir, "child.jsonl");
 		writeFileSync(parent, `${JSON.stringify(SESSION_HEADER)}\n`);
 
-		seedSubagentSessionFileForTest("lineage-only", parent, child, dir, {
+		seedChildSession("lineage-only", parent, child, dir, {
 			sessionName: "(reviewer) Review sync resume blocking fix",
 		});
 
@@ -371,7 +360,7 @@ void describe("ambient agents and runtime paths", () => {
 		const child = join(dir, "child.jsonl");
 		writeFileSync(parent, `${[SESSION_HEADER, MODEL_CHANGE].map((entry) => JSON.stringify(entry)).join("\n")}\n`);
 
-		seedSubagentSessionFileForTest("fork", parent, child, dir, {
+		seedChildSession("fork", parent, child, dir, {
 			sessionName: "(reviewer) Gilfoyle-level review of all changes",
 		});
 
@@ -386,7 +375,7 @@ void describe("ambient agents and runtime paths", () => {
 		const child = join(dir, "child.jsonl");
 		writeFileSync(parent, `${[SESSION_HEADER, MODEL_CHANGE].map((entry) => JSON.stringify(entry)).join("\n")}\n`);
 
-		seedSubagentSessionFileForTest("fork", parent, child, dir);
+		seedChildSession("fork", parent, child, dir);
 		const header = JSON.parse(readFileSync(child, "utf8").split("\n")[0]);
 		assert.equal(header.parentSession, parent);
 	});

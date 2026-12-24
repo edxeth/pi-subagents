@@ -9,9 +9,9 @@ import { wrapPlainText } from "../../src/manager/render-helpers.ts";
 import { registerSubagentsView, SubagentsOverlay } from "../../src/manager/subagents-view.ts";
 import { afterEach, assert, createTestDir, describe, it } from "../support/index.ts";
 import { commandContext, customResolving, extensionContext, recordingUi } from "../support/extension-context.ts";
-import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
 import { createOverlay, disposeCreatedOverlays, overlayRuntime, stripAnsi } from "../support/overlay-harness.ts";
 import { sessionShutdownEvent } from "../support/extension-events.ts";
+import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
 
 function simulateKey(overlay: SubagentsOverlay, key: string) {
 	overlay.handleInput(key);
@@ -50,7 +50,7 @@ function pressRight(overlay: SubagentsOverlay) {
 }
 
 function runningScout(id: string, name: string) {
-	const scout: Parameters<typeof setRunningSubagentForTest>[0] = {
+	const scout: Parameters<typeof setRunningSubagent>[0] = {
 		id,
 		name,
 		task: "Explore codebase",
@@ -84,7 +84,7 @@ function useAgentDir(name: string) {
 void describe("subagents-view overlay", () => {
 	afterEach(() => {
 		disposeCreatedOverlays();
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void describe("empty states", () => {
@@ -145,7 +145,7 @@ void describe("subagents-view overlay", () => {
 		void it("kills the selected running subagent with k instead of moving selection", async () => {
 			const firstAbort = new AbortController();
 			const secondAbort = new AbortController();
-			setRunningSubagentForTest({
+			setRunningSubagent({
 				id: "test-1",
 				name: "first-scout",
 				task: "Explore first area",
@@ -157,7 +157,7 @@ void describe("subagents-view overlay", () => {
 				sessionFile: "/tmp/test-1.jsonl",
 				abortController: firstAbort,
 			});
-			setRunningSubagentForTest({
+			setRunningSubagent({
 				id: "test-2",
 				name: "second-scout",
 				task: "Explore second area",
@@ -187,7 +187,7 @@ void describe("subagents-view overlay", () => {
 
 		void it("cancels the built-in kill confirmation with Escape", async () => {
 			const abortController = new AbortController();
-			setRunningSubagentForTest({
+			setRunningSubagent({
 				id: "test-1",
 				name: "scout",
 				task: "Explore codebase",
@@ -213,7 +213,7 @@ void describe("subagents-view overlay", () => {
 		});
 
 		void it("renders running subagents in the list", () => {
-			setRunningSubagentForTest({
+			setRunningSubagent({
 				id: "test-1",
 				name: "scout",
 				task: "Explore codebase",
@@ -233,7 +233,7 @@ void describe("subagents-view overlay", () => {
 		});
 
 		void it("uses the per-message context snapshot, not cumulative totalTokens, for the ctx ratio", () => {
-			setRunningSubagentForTest({
+			setRunningSubagent({
 				id: "ctx-snapshot",
 				name: "ctx-scout",
 				task: "Check ctx",
@@ -288,7 +288,7 @@ void describe("subagents-view overlay", () => {
 					},
 				}) + "\n",
 			);
-			setRunningSubagentForTest({
+			setRunningSubagent({
 				id: "test-override",
 				name: "scout",
 				task: "Explore codebase",
@@ -319,8 +319,8 @@ void describe("subagents-view overlay", () => {
 		});
 
 		void it("marks the selected item and moves the mark down with the down arrow", () => {
-			setRunningSubagentForTest(runningScout("test-1", "scout"));
-			setRunningSubagentForTest(runningScout("test-2", "reviewer"));
+			setRunningSubagent(runningScout("test-1", "scout"));
+			setRunningSubagent(runningScout("test-2", "reviewer"));
 
 			const { overlay } = createOverlay();
 			assert.deepEqual(selectedRows(overlay), ["scout"], "the first item starts selected");
@@ -332,8 +332,8 @@ void describe("subagents-view overlay", () => {
 		});
 
 		void it("does not go above the first item", () => {
-			setRunningSubagentForTest(runningScout("test-1", "scout"));
-			setRunningSubagentForTest(runningScout("test-2", "reviewer"));
+			setRunningSubagent(runningScout("test-1", "scout"));
+			setRunningSubagent(runningScout("test-2", "reviewer"));
 
 			const { overlay } = createOverlay();
 			pressUp(overlay);
@@ -354,7 +354,7 @@ void describe("subagents-view overlay", () => {
 
 	void describe("detail view", () => {
 		void it("opens detail view with i key", () => {
-			setRunningSubagentForTest({
+			setRunningSubagent({
 				id: "test-1",
 				name: "scout",
 				task: "Explore codebase",
@@ -376,7 +376,7 @@ void describe("subagents-view overlay", () => {
 		});
 
 		void it("keeps running detail visible after the agent leaves the running list", () => {
-			setRunningSubagentForTest({
+			setRunningSubagent({
 				id: "test-1",
 				name: "scout",
 				task: "Explore codebase",
@@ -399,7 +399,7 @@ void describe("subagents-view overlay", () => {
 		});
 
 		void it("closes detail view with Escape", () => {
-			setRunningSubagentForTest({
+			setRunningSubagent({
 				id: "test-1",
 				name: "scout",
 				task: "Explore codebase",
@@ -425,7 +425,7 @@ void describe("subagents-view overlay", () => {
 
 	void describe("footer hints", () => {
 		void it("shows k:kill hint on Running tab", () => {
-			setRunningSubagentForTest({
+			setRunningSubagent({
 				id: "test-1",
 				name: "scout",
 				task: "Explore codebase",
@@ -503,7 +503,7 @@ void describe("subagents-view overlay", () => {
 	void describe("runtime stats rendering", () => {
 		void it("shows elapsed time for running agents", (t) => {
 			t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
-			setRunningSubagentForTest({
+			setRunningSubagent({
 				id: "test-1",
 				name: "scout",
 				task: "",
@@ -523,7 +523,7 @@ void describe("subagents-view overlay", () => {
 		});
 
 		void it("shows the resolved model ref in the running list row", () => {
-			setRunningSubagentForTest({
+			setRunningSubagent({
 				id: "test-model",
 				name: "scout",
 				task: "Explore codebase",
@@ -697,11 +697,11 @@ void describe("subagents-view overlay", () => {
 void describe("subagents-view registration", () => {
 	afterEach(() => {
 		disposeCreatedOverlays();
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void it("opens the manager as an editor replacement instead of a chat overlay", async () => {
-		setRunningSubagentForTest({
+		setRunningSubagent({
 			id: "test-1",
 			name: "scout",
 			task: "Explore codebase",
@@ -809,7 +809,7 @@ void describe("resume editor submission and fresh-session failure reporting", ()
 		} finally {
 			h.overlay.dispose();
 			completedSubagentResults.delete("c1");
-			resetSubagentStateForTest();
+			resetSubagentState();
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});

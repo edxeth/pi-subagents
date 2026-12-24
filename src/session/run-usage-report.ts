@@ -86,7 +86,3 @@ export function installRunUsageReport(pi: Pick<ExtensionAPI, "on">, env: NodeJS.
 		},
 	};
 }
-
-export function resetRunUsageReportForTest() {
-	globalThis.piSubagentsChildRunUsageV2 = undefined;
-}

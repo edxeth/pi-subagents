@@ -5,7 +5,6 @@ import {
 	type MoveRequest,
 	noteRunStart,
 	registerForegroundCall,
-	resetForegroundBashForTest,
 	setBashUnavailable,
 } from "../../foreground-bash-calls.ts";
 import type { CheckedLetter } from "../../../messaging/letter-sender-bridge.ts";
@@ -20,6 +19,7 @@ import { type MoveDeps, moveForegroundRow } from "../foreground-move-route.ts";
 import { ownJobs } from "../jobs-source.ts";
 import type { ListedJob } from "../jobs-tree.ts";
 import { job, owner } from "./jobs-overlay.fixture.ts";
+import { resetRuntimeSlots } from "../../../../test/support/runtime-slots.ts";
 
 const QUICK = { timeoutMs: 50, pollMs: 5 };
 
@@ -67,10 +67,10 @@ function childInbox() {
 }
 
 void describe("a move from the /jobs overlay", () => {
-	afterEach(() => resetForegroundBashForTest());
+	afterEach(() => resetRuntimeSlots("foregroundBash"));
 
 	void it("moves this session's call through the registry with the operator as actor, naming the call id, run and invocation the row showed", async () => {
-		resetForegroundBashForTest();
+		resetRuntimeSlots("foregroundBash");
 		setBashUnavailable(undefined);
 		const requests: MoveRequest[] = [];
 
@@ -116,7 +116,7 @@ void describe("a move from the /jobs overlay", () => {
 	});
 
 	void it("moves nothing for a stale row of this session, whose run has ended, and says so", async () => {
-		resetForegroundBashForTest();
+		resetRuntimeSlots("foregroundBash");
 		setBashUnavailable(undefined);
 		let commits = 0;
 

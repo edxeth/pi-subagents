@@ -15,14 +15,11 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { stopAllJobs } from "../../src/jobs/background-jobs.ts";
-import {
-	type ForegroundBashCall,
-	listForegroundCalls,
-	resetForegroundBashForTest,
-} from "../../src/jobs/foreground-bash-calls.ts";
+import { type ForegroundBashCall, listForegroundCalls } from "../../src/jobs/foreground-bash-calls.ts";
 import { installChildJobLifecycle } from "../../src/jobs/command/child-job-lifecycle.ts";
 import { assert, waitUntil } from "./index.ts";
 import { offlineEndpoint } from "./offline-endpoint.ts";
+import { resetRuntimeSlots } from "./runtime-slots.ts";
 
 const MODEL: Omit<Model<Api>, "baseUrl"> = {
 	id: "offline",
@@ -103,7 +100,7 @@ interface ToolResultSeen {
 }
 
 export async function movableBashSession(t: TestContext, script: ModelScript, options: MovableBashOptions = {}) {
-	resetForegroundBashForTest();
+	resetRuntimeSlots("foregroundBash");
 	const endpoint = await offlineEndpoint(t, "a movable bash session");
 	const model = { ...MODEL, baseUrl: endpoint.baseUrl };
 	const dir = await mkdtemp(join(tmpdir(), "pi-movable-bash-"));
@@ -201,7 +198,7 @@ export async function movableBashSession(t: TestContext, script: ModelScript, op
 
 		if (savedRoot === undefined) delete process.env.PI_JOB_LOG_TEMP_ROOT;
 		else process.env.PI_JOB_LOG_TEMP_ROOT = savedRoot;
-		resetForegroundBashForTest();
+		resetRuntimeSlots("foregroundBash");
 		await rm(dir, { recursive: true, force: true });
 	});
 	await session.bindExtensions({ mode: options.mode ?? "tui" });

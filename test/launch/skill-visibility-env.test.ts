@@ -15,8 +15,8 @@ import {
 	readFileSync,
 	writeExecutable,
 } from "../support/index.ts";
-import { writeSubagentLaunchMetadataEntryForTest } from "../support/project.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
+import { writeLaunchMetadataEntry } from "../support/child-session-records.ts";
 
 function createSkillFixtureDir() {
 	const dir = createTestDir();
@@ -112,7 +112,7 @@ async function resumeAndCapture(dir: string, skills: string | undefined) {
 
 		if (skills) metadata.skills = skills;
 
-		await writeSubagentLaunchMetadataEntryForTest(sessionFile, metadata);
+		await writeLaunchMetadataEntry(sessionFile, metadata);
 		await resumeSubagentSession(
 			{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "Visibility env probe." },
 			createResumeRuntime(),

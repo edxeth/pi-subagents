@@ -3,8 +3,8 @@ import type { RunningSubagent } from "../../../types.ts";
 import { afterEach, assert, describe, it } from "../../../../test/support/index.ts";
 import { toolContext } from "../../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../../test/support/extension-recorder.ts";
-import { resetSubagentStateForTest, setRunningSubagentForTest } from "../../../../test/support/project.ts";
 import { isolateAmbientSpawnGrant } from "../../../../test/support/ambient-spawn-grant.ts";
+import { resetSubagentState, setRunningSubagent } from "../../../../test/support/running-subagents.ts";
 
 isolateAmbientSpawnGrant();
 
@@ -65,7 +65,7 @@ function registerKillTool() {
 }
 
 void describe("subagent kill tool", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("reports the registry's not-found error for an unknown id without stopping anything", async () => {
 		const { stopped, tool } = registerKillTool();
@@ -83,7 +83,7 @@ void describe("subagent kill tool", () => {
 		const { stopped, tool } = registerKillTool();
 		const running = makeRunning("run-1", "scout-one");
 
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
 		const result = await tool.execute("call-kill-2", { id: "run-1" }, undefined, undefined, executeContext);
 

@@ -22,8 +22,8 @@ import { SubagentWidgetManager } from "../../src/panel/widget.ts";
 import { extensionContext, recordingUi } from "../support/extension-context.ts";
 import { rendererTheme } from "../support/theme.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
-import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
 import { childStateFixture } from "../support/observation-sessions.ts";
+import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
 
 const ALIVE = { isProcessAlive: () => true };
 
@@ -49,7 +49,7 @@ function runningChild(overrides: Partial<RunningSubagent> = {}) {
 		...overrides,
 	};
 
-	setRunningSubagentForTest(running);
+	setRunningSubagent(running);
 
 	return running;
 }
@@ -150,7 +150,7 @@ function fakePassClock() {
 }
 
 void describe("needs-attention alerts to the direct parent", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("alerts once when the same call failed 4 times in a row, listing the options", () => {
 		startObservationTask(undefined);

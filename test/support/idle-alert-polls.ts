@@ -13,8 +13,8 @@ import {
 } from "../../src/child-state/child-state-sidecar.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { createTestDir, join } from "./index.ts";
-import { setRunningSubagentForTest } from "./project.ts";
 import { childStateFixture } from "./observation-sessions.ts";
+import { setRunningSubagent } from "./running-subagents.ts";
 
 export const ALIVE = { isProcessAlive: () => true };
 
@@ -50,7 +50,7 @@ export function runningChild(overrides: Partial<RunningSubagent> = {}) {
 		...overrides,
 	};
 
-	setRunningSubagentForTest(running);
+	setRunningSubagent(running);
 
 	return running;
 }

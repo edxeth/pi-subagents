@@ -53,12 +53,7 @@ import {
 
 export { normalizeModelRef, resolveAvailableModelRef } from "./child-launch-plan.ts";
 
-export {
-	childTrustsProject,
-	getApprovalLaunchArgs,
-	getFlagsLaunchArgs,
-	getPersistedApprovalLaunchArgs,
-} from "./process/child-project-trust.ts";
+export { childTrustsProject, getApprovalLaunchArgs, getFlagsLaunchArgs } from "./process/child-project-trust.ts";
 
 export interface SubagentLaunchContext {
 	sessionManager: {

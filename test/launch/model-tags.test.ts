@@ -3,10 +3,8 @@ import { registeredModelCheck } from "../../src/agents/model-refs.ts";
 import { buildChildLaunchPlan, normalizeModelRef } from "../../src/launch/child-launch-plan.ts";
 import type { StoredSubagentLaunchMetadata } from "../../src/session/session-files.ts";
 import { assert, createTestDir, describe, it, join } from "../support/index.ts";
-import {
-	getPersistedSessionParityArgsForTest,
-	resolveResumeLaunchMetadataForInvocationForTest,
-} from "../support/project.ts";
+import { getPersistedSessionParityArgs } from "../../src/launch/prep.ts";
+import { resumeLaunchMetadataFor } from "../support/child-session-records.ts";
 
 const taggedRegistry = {
 	getAvailable: () => [
@@ -188,7 +186,7 @@ void describe("tagged model IDs in the roster", () => {
 
 void describe("tagged model IDs at resume", () => {
 	void it("applies a thinking override to a tagged resume model and passes the tagged ID to Pi intact", async () => {
-		const resumed = resolveResumeLaunchMetadataForInvocationForTest(
+		const resumed = resumeLaunchMetadataFor(
 			{ ...storedLaunch, allowedModels: "synthetic/engine:1017" },
 			"synthetic/engine:1017",
 			taggedRegistry,
@@ -198,7 +196,7 @@ void describe("tagged model IDs at resume", () => {
 		assert.equal(resumed?.model, "synthetic/engine:1017");
 		assert.equal(resumed?.thinking, "high");
 		assert.equal(resumed?.modelRef, "synthetic/engine:1017:high");
-		assert.deepEqual(await getPersistedSessionParityArgsForTest(resumed), [
+		assert.deepEqual(await getPersistedSessionParityArgs(resumed), [
 			"--model",
 			"synthetic/engine:1017",
 			"--thinking",
@@ -208,7 +206,7 @@ void describe("tagged model IDs at resume", () => {
 	});
 
 	void it("keeps the tagged agent default allowed on resume", () => {
-		const resumed = resolveResumeLaunchMetadataForInvocationForTest(
+		const resumed = resumeLaunchMetadataFor(
 			{ ...storedLaunch, allowedModels: "synthetic/engine:1017" },
 			"synthetic/engine:latest:low",
 			taggedRegistry,
@@ -218,7 +216,7 @@ void describe("tagged model IDs at resume", () => {
 	});
 
 	void it("passes an untagged resume model and its thinking level to Pi as separate flags", async () => {
-		const resumed = resolveResumeLaunchMetadataForInvocationForTest(
+		const resumed = resumeLaunchMetadataFor(
 			{ ...storedLaunch, allowedModels: "synthetic/engine" },
 			"synthetic/engine",
 			taggedRegistry,
@@ -227,7 +225,7 @@ void describe("tagged model IDs at resume", () => {
 
 		assert.equal(resumed?.model, "synthetic/engine");
 		assert.equal(resumed?.modelRef, "synthetic/engine:high");
-		assert.deepEqual(await getPersistedSessionParityArgsForTest(resumed), [
+		assert.deepEqual(await getPersistedSessionParityArgs(resumed), [
 			"--model",
 			"synthetic/engine",
 			"--thinking",
@@ -245,12 +243,12 @@ void describe("tagged model IDs at resume", () => {
 			allowedModels: "synthetic/engine",
 		};
 
-		const resumed = resolveResumeLaunchMetadataForInvocationForTest(collisionLaunch, undefined, taggedRegistry, "low");
+		const resumed = resumeLaunchMetadataFor(collisionLaunch, undefined, taggedRegistry, "low");
 
 		assert.equal(resumed?.model, "synthetic/engine");
 		assert.equal(resumed?.thinking, "low");
 		assert.equal(resumed?.modelRef, "synthetic/engine:low");
-		assert.deepEqual(await getPersistedSessionParityArgsForTest(resumed), [
+		assert.deepEqual(await getPersistedSessionParityArgs(resumed), [
 			"--model",
 			"synthetic/engine",
 			"--thinking",
@@ -260,7 +258,7 @@ void describe("tagged model IDs at resume", () => {
 	});
 
 	void it("applies a thinking-only resume override over the thinking level of the stored ref", () => {
-		const resumed = resolveResumeLaunchMetadataForInvocationForTest(storedLaunch, undefined, taggedRegistry, "high");
+		const resumed = resumeLaunchMetadataFor(storedLaunch, undefined, taggedRegistry, "high");
 
 		assert.equal(resumed?.model, "synthetic/engine:latest");
 		assert.equal(resumed?.modelRef, "synthetic/engine:latest:high");
@@ -269,7 +267,7 @@ void describe("tagged model IDs at resume", () => {
 	void it("rejects a tagged resume model when allowed-models lists only the untagged model", () => {
 		assert.throws(
 			() =>
-				resolveResumeLaunchMetadataForInvocationForTest(
+				resumeLaunchMetadataFor(
 					{ ...storedLaunch, allowedModels: "synthetic/engine" },
 					"synthetic/engine:1017",
 					taggedRegistry,

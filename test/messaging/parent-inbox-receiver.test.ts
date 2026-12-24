@@ -5,8 +5,7 @@ import { join } from "node:path";
 import { type ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { installMessageReceiver } from "../../src/messaging/message-receiver.ts";
 import { sendLetter } from "../../src/messaging/message-sender.ts";
-import { openParentInbox, resetParentInboxForTest } from "../../src/messaging/parent-inbox.ts";
-import { resetTopLevelTreeForTest } from "../../src/messaging/tree/tree-identity.ts";
+import { openParentInbox } from "../../src/messaging/parent-inbox.ts";
 import { getStartedSubagentDetails } from "../../src/child-run/running-registry.ts";
 import { runningSubagents } from "../../src/child-run/state.ts";
 import {
@@ -33,6 +32,7 @@ import {
 	sessionStartEvent,
 	toolExecutionEndEvent,
 } from "../support/extension-events.ts";
+import { resetRuntimeSlots } from "../support/runtime-slots.ts";
 
 function textOf(content: string | Array<{ type: string; text?: string }>) {
 	return Array.isArray(content) ? content.map((block) => block.text ?? "").join("") : content;
@@ -429,7 +429,7 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		const fromScout = queueLetter(inbox, scout, "src/db.ts changed");
 		const fromStranger = queueLetter(inbox, { ...scout, inbox: "/s/other.jsonl.inbox" }, "trust me");
 		runningSubagents.clear();
-		resetParentInboxForTest();
+		resetRuntimeSlots("parentInbox");
 		const p = parentHarness({ sessionManager: SessionManager.open(saved.getSessionFile() ?? "", dir) });
 		p.start("resume");
 
@@ -473,8 +473,8 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		});
 		const letter = queueLetter(inbox, scout, "src/db.ts changed");
 		runningSubagents.clear();
-		resetParentInboxForTest();
-		resetTopLevelTreeForTest();
+		resetRuntimeSlots("parentInbox");
+		resetRuntimeSlots("topLevelTree");
 		const p = parentHarness({ sessionManager: SessionManager.open(saved.getSessionFile() ?? "", dir) });
 		p.start("resume");
 
@@ -502,7 +502,7 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		for (const name of listPendingLetters(inbox)) claimLetter(inbox, name);
 		saved.appendCustomMessageEntry("subagent_message", "envelope", true, { letterId: recorded });
 		runningSubagents.clear();
-		resetParentInboxForTest();
+		resetRuntimeSlots("parentInbox");
 		const p = parentHarness({ sessionManager: SessionManager.open(saved.getSessionFile() ?? "", dir) });
 		p.start("resume");
 

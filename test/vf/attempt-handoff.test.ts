@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { resetSubagentStateForTest, runningSubagents } from "../../src/wiring.ts";
+import { runningSubagents } from "../../src/wiring.ts";
 import { adoptVerifiedRuns } from "../../src/vf/run/adopt.ts";
 import { verifiedRunToSubagentResult } from "../../src/vf/run/launch-delivery.ts";
 import { verifiedRunsBaseDir } from "../../src/vf/run/launch.ts";
@@ -15,6 +15,7 @@ import { type ParentRuntime, reloadParentRuntime, startParentRuntime } from "../
 import { reapedIdentity } from "../support/process-groups.ts";
 import { writeAgent } from "../support/worktree-launch.ts";
 import { storedLegacyManifest, writeStoredVerifiedRun } from "../support/verified-runs.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
 
 function writeLegacyRun(mutate: (record: ReturnType<typeof storedLegacyManifest>) => void) {
 	const runId = "vf-legacy-run-0001";
@@ -40,7 +41,7 @@ const legacyError = (action: RegExp) => (error: Error) => {
 };
 
 afterEach(() => {
-	resetSubagentStateForTest();
+	resetSubagentState();
 });
 
 function refusals(runtime: ParentRuntime) {

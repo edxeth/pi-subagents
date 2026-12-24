@@ -1,7 +1,10 @@
 import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/resume/resume-service.ts";
 import { symlinkSync } from "node:fs";
 import type { RunningSubagent } from "../../src/types.ts";
-import { readSubagentLaunchMetadataEntries } from "../../src/session/launch-metadata-reader.ts";
+import {
+	readSubagentLaunchMetadataEntries,
+	readSubagentLaunchMetadata,
+} from "../../src/session/launch-metadata-reader.ts";
 import {
 	afterEach,
 	assert,
@@ -14,14 +17,15 @@ import {
 	writeExecutable,
 	writeFileSync,
 } from "../support/index.ts";
-import {
-	getSubagentBatchStopMetadataForTest,
-	readSubagentLaunchMetadataForTest,
-	requestSubagentBatchStopForTest,
-	resetSubagentStateForTest,
-	writeSubagentLaunchMetadataEntryForTest,
-} from "../support/project.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
+import { shouldAwaitSubagentLaunch } from "../../src/child-run/running-registry.ts";
+import {
+	getSubagentBatchStopMetadata,
+	markSubagentBatchBlocking,
+	requestSubagentBatchStop,
+} from "../../src/child-run/state.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
+import { writeLaunchMetadataEntry } from "../support/child-session-records.ts";
 
 isolateAmbientSpawnGrant();
 
@@ -57,26 +61,23 @@ function writeChildSession(dir: string) {
 void describe("subagent_resume coordinator-only-turn", () => {
 	afterEach(() => {
 		delete process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN;
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void it("respects coordinator-only-turn opt-out for async resumes", () => {
 		process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN = "1";
-		requestSubagentBatchStopForTest();
-		const meta = getSubagentBatchStopMetadataForTest();
+		requestSubagentBatchStop();
+		const meta = getSubagentBatchStopMetadata();
 		assert.equal(meta.terminate, undefined);
 	});
 
-	void it("awaits an async resume when the batch contains a sync subagent", async () => {
-		const { shouldAwaitSubagentLaunchForTest, markSubagentBatchBlockingForTest } =
-			await import("../support/project.ts");
-
+	void it("awaits an async resume when the batch contains a sync subagent", () => {
 		const asyncRunning = { blocking: false, async: true };
 
-		assert.equal(shouldAwaitSubagentLaunchForTest(asyncRunning), false);
+		assert.equal(shouldAwaitSubagentLaunch(asyncRunning), false);
 
-		markSubagentBatchBlockingForTest();
-		assert.equal(shouldAwaitSubagentLaunchForTest(asyncRunning), true);
+		markSubagentBatchBlocking();
+		assert.equal(shouldAwaitSubagentLaunch(asyncRunning), true);
 	});
 });
 
@@ -137,7 +138,7 @@ void describe("subagent_resume approval args", () => {
 					cwd: dir,
 				}) + "\n",
 			);
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name: "context-aware-child",
@@ -182,7 +183,7 @@ void describe("subagent_resume approval args", () => {
 					cwd: dir,
 				}) + "\n",
 			);
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name: "quiet-context-child",
@@ -230,7 +231,7 @@ void describe("subagent_resume approval args", () => {
 					cwd: dir,
 				}) + "\n",
 			);
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name: "resume-child",
@@ -281,7 +282,7 @@ void describe("subagent_resume approval args", () => {
 					cwd: dir,
 				}) + "\n",
 			);
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name: "trusted-background",
@@ -335,7 +336,7 @@ void describe("subagent_resume extension parity", () => {
 					cwd: dir,
 				}) + "\n",
 			);
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name: "resume-child",
@@ -388,7 +389,7 @@ void describe("subagent_resume extension parity", () => {
 				"---\nname: mcp-probe\ntools: read\nextensions: none\n---\nProbe.",
 			);
 
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name: "resume-child",
@@ -451,7 +452,7 @@ void describe("subagent_resume extension parity", () => {
 				}) + "\n",
 			);
 
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name: "resume-child",
@@ -589,7 +590,7 @@ void describe("subagent_resume launch refusals and watcher wiring", () => {
 					cwd: dir,
 				}) + "\n",
 			);
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name: "resume-child",
@@ -734,7 +735,7 @@ void describe("subagent_resume same-session guard", () => {
 				cwd: dir,
 			}) + "\n",
 		);
-		await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+		await writeLaunchMetadataEntry(sessionFile, {
 			version: 1,
 			timestamp: "2026-05-08T00:00:00.000Z",
 			name: "scout",
@@ -789,7 +790,7 @@ void describe("subagent_resume same-session guard", () => {
 			/already running/,
 		);
 
-		const metadata = readSubagentLaunchMetadataForTest(sessionFile);
+		const metadata = readSubagentLaunchMetadata(sessionFile);
 		assert.equal(metadata?.modelRef, "zai-messages/glm-5.1");
 		assert.equal(metadata?.requestedModelOverride, undefined);
 		assert.equal(metadata?.requestedThinkingOverride, undefined);

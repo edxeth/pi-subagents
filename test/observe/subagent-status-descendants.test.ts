@@ -4,7 +4,7 @@ import { takeDueAttentionAlerts } from "../../src/alerts/attention-alerts.ts";
 import { chargeObservationBytes, OBSERVATION_RUN_BYTES } from "../../src/observe/observation-ledger.ts";
 import type { StatusParams } from "../../src/observe/subagent-status-request.ts";
 import { openParentInbox } from "../../src/messaging/parent-inbox.ts";
-import { openTreeDirectory, resetTopLevelTreeForTest } from "../../src/messaging/tree/tree-identity.ts";
+import { openTreeDirectory } from "../../src/messaging/tree/tree-identity.ts";
 import { writeChildStateSidecar } from "../../src/child-state/child-state-sidecar.ts";
 import { inboxPathForSession } from "../../src/messaging/inbox.ts";
 import {
@@ -19,9 +19,10 @@ import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createTestDir, describe, it, join } from "../support/index.ts";
 import { extensionContext, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
-import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
 import { childStateFixture, OBSERVATION_T0, ObservationSession, textBlock } from "../support/observation-sessions.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "../support/extension-events.ts";
+import { resetRuntimeSlots } from "../support/runtime-slots.ts";
+import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
 
 const NOW = OBSERVATION_T0 + 65_000;
 
@@ -33,7 +34,7 @@ const cleanups: Array<() => void> = [];
 
 afterEach(() => {
 	for (const cleanup of cleanups.splice(0).toReversed()) cleanup();
-	resetSubagentStateForTest();
+	resetSubagentState();
 });
 
 interface Observer {
@@ -85,7 +86,7 @@ function startTopLevel(env: NodeJS.ProcessEnv = {}) {
 
 	cleanups.push(() => {
 		recorder.emit(sessionShutdownEvent(), ctx);
-		resetTopLevelTreeForTest();
+		resetRuntimeSlots("topLevelTree");
 
 		if (savedRoot === undefined) delete process.env.PI_SUBAGENT_CACHE_DIR;
 		else process.env.PI_SUBAGENT_CACHE_DIR = savedRoot;
@@ -155,7 +156,7 @@ function asRunningChild(member: Placed, runId: string, overrides: Partial<Runnin
 		...overrides,
 	};
 
-	setRunningSubagentForTest(running);
+	setRunningSubagent(running);
 
 	return running;
 }

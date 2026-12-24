@@ -10,11 +10,9 @@ import {
 	writeExecutable,
 	writeFileSync,
 } from "../../../test/support/index.ts";
-import {
-	readSubagentLaunchMetadataForTest,
-	resolveResumeLaunchMetadataForTest,
-	writeSubagentLaunchMetadataEntryForTest,
-} from "../../../test/support/project.ts";
+import { readSubagentLaunchMetadata } from "../../session/launch-metadata-reader.ts";
+import { resolveResumeLaunchMetadata } from "../resume.ts";
+import { writeLaunchMetadataEntry } from "../../../test/support/child-session-records.ts";
 
 isolateAmbientSpawnGrant();
 
@@ -124,7 +122,7 @@ void describe("subagent_resume name identity", () => {
 
 		writeFileSync(sessionFile, `${JSON.stringify(header)}\n`);
 
-		await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+		await writeLaunchMetadataEntry(sessionFile, {
 			version: 1,
 			timestamp: new Date().toISOString(),
 			name: "magician",
@@ -144,11 +142,11 @@ void describe("subagent_resume name identity", () => {
 			boundarySystemPrompt: false,
 		});
 
-		const launchMetadata = readSubagentLaunchMetadataForTest(sessionFile);
+		const launchMetadata = readSubagentLaunchMetadata(sessionFile);
 		assert.ok(launchMetadata);
 		assert.equal(launchMetadata.name, "magician");
 
-		const metadata = resolveResumeLaunchMetadataForTest(sessionFile);
+		const metadata = resolveResumeLaunchMetadata(sessionFile);
 		assert.equal(metadata.name, "magician");
 	});
 
@@ -156,7 +154,7 @@ void describe("subagent_resume name identity", () => {
 		const dir = createTestDir();
 		const sessionFile = writeChildSession(dir, "child.jsonl");
 
-		await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+		await writeLaunchMetadataEntry(sessionFile, {
 			version: 1,
 			timestamp: new Date().toISOString(),
 			name: "scout",

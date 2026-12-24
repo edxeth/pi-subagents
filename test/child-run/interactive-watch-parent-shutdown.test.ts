@@ -7,7 +7,6 @@ import {
 	claimSpawnWidthSlot,
 	getLiveSlotCount,
 	releaseSpawnWidthSlotOnCompletion,
-	resetSpawnWidthForTest,
 	tryAcquireSlots,
 } from "../../src/launch/spawn-width.ts";
 import { writeAnswerWaitSidecar } from "../../src/messaging/questions/answer-wait-sidecar.ts";
@@ -23,6 +22,7 @@ import {
 	join,
 	rmSync,
 } from "../support/index.ts";
+import { resetRuntimeSlots } from "../support/runtime-slots.ts";
 
 const dirs: string[] = [];
 
@@ -47,7 +47,7 @@ async function linkedLauncher(doneSentinelFile: string) {
 
 void describe("interactive watch at parent shutdown", () => {
 	afterEach(() => {
-		resetSpawnWidthForTest();
+		resetRuntimeSlots("spawnWidth");
 
 		for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 	});

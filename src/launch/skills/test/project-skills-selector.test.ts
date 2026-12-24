@@ -1,6 +1,7 @@
 import { assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../../../../test/support/index.ts";
-import { buildSkillLaunchPlanForTest, getPersistedSessionParityArgsForTest } from "../../../../test/support/project.ts";
+import { buildSkillLaunchPlanForTest } from "../../../../test/support/project.ts";
 import { buildSourceSkillLaunchArgs } from "../skills.ts";
+import { getPersistedSessionParityArgs } from "../../prep.ts";
 
 function writeSkill(skillsDir: string, name: string) {
 	const skillDir = join(skillsDir, name);
@@ -233,7 +234,7 @@ void describe("skills: @project selector", () => {
 		const review = f.projectPi("review");
 
 		const resumeArgs = (mode: "background" | "interactive", trustProject: boolean) =>
-			getPersistedSessionParityArgsForTest({
+			getPersistedSessionParityArgs({
 				version: 1,
 				mode,
 				trustProject,
@@ -259,7 +260,7 @@ void describe("skills: @project selector", () => {
 		const projectReview = f.projectPi("review");
 
 		const resumeArgs = (mode: "background" | "interactive", trustProject: boolean) =>
-			getPersistedSessionParityArgsForTest({
+			getPersistedSessionParityArgs({
 				version: 1,
 				mode,
 				trustProject,

@@ -180,7 +180,7 @@ export function keysOf(action: KeyAction) {
 // WARNING: mirrors formatKeyText in Pi's keybinding-hints.js, which Pi does not export from its package root: Pi names alt "option" on macOS, and capitalizes each part for prose.
 let keyTextPlatform: NodeJS.Platform | undefined;
 
-export function setKeyTextPlatformForTest(platform: NodeJS.Platform | undefined) {
+export function setKeyTextPlatform(platform: NodeJS.Platform | undefined) {
 	keyTextPlatform = platform;
 }
 

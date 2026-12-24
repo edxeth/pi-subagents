@@ -9,7 +9,6 @@ import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createTestDir, describe, it, join } from "../support/index.ts";
 import { extensionContext, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
-import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
 import {
 	childStateFixture,
 	OBSERVATION_T0,
@@ -18,6 +17,7 @@ import {
 	thinkingBlock,
 	toolCallBlock,
 } from "../support/observation-sessions.ts";
+import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
 
 let savedRoot: string | undefined;
 
@@ -50,7 +50,7 @@ function runningChild(id: string, name: string, overrides: Partial<RunningSubage
 		...overrides,
 	};
 
-	setRunningSubagentForTest(running);
+	setRunningSubagent(running);
 
 	return running;
 }
@@ -97,7 +97,7 @@ function exportPathIn(text: string) {
 
 void describe("subagent_status transcript level", () => {
 	afterEach(() => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 
 		if (savedRoot === undefined) delete process.env.PI_SUBAGENT_CACHE_DIR;
 		else process.env.PI_SUBAGENT_CACHE_DIR = savedRoot;

@@ -5,7 +5,6 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { collectChildRunUsage, recordChildRunUsage } from "../../src/observe/child-run-usage.ts";
 import { watchSubagentWithRuntime } from "../../src/child-run/watch/interactive-watch.ts";
 import { newRunUsageFile } from "../../src/session/run-usage.ts";
-import { resetRunUsageReportForTest } from "../../src/session/run-usage-report.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import {
 	childSessionFile,
@@ -18,6 +17,7 @@ import {
 import { toolContext } from "../support/extension-context.ts";
 import { sessionShutdownEvent } from "../support/extension-events.ts";
 import { afterEach, assert, describe, it } from "../support/index.ts";
+import { resetRuntimeSlots } from "../support/runtime-slots.ts";
 
 type UsageRecord = Parameters<ExtensionAPI["appendUsage"]>[0];
 
@@ -84,7 +84,7 @@ function childInToolCall(t: TestContext, env: Record<string, string>) {
 
 void describe("a child's usage report before it publishes its outcome", () => {
 	afterEach(() => {
-		resetRunUsageReportForTest();
+		resetRuntimeSlots("runUsageReport");
 	});
 
 	void it("counts the turn that asked, when the parent's pane watch ends on the question of an auto-exit pane", async (t) => {

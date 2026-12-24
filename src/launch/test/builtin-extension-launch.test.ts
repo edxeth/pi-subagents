@@ -14,7 +14,7 @@ import {
 	SESSION_HEADER,
 	writeFileSync,
 } from "../../../test/support/index.ts";
-import { getPersistedSessionParityArgsForTest } from "../../../test/support/project.ts";
+import { getPersistedSessionParityArgs } from "../prep.ts";
 
 function runWithParentPi() {
 	delete process.env.PI_SUBAGENT_PI_COMMAND;
@@ -368,7 +368,7 @@ void describe("implied built-in extensions in the launched child", () => {
 
 void describe("persisted launch arguments", () => {
 	void it("AC6: a resume keeps a narrowed tools list and then the flags: --tools override, with no --no-mcp", async () => {
-		const args = await getPersistedSessionParityArgsForTest({
+		const args = await getPersistedSessionParityArgs({
 			version: 1,
 			timestamp: "2026-10-15T00:00:00.000Z",
 			name: "narrowed-child",

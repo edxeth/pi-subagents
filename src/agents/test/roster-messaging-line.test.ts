@@ -10,7 +10,7 @@ import {
 	mkdirSync,
 	writeFileSync,
 } from "../../../test/support/index.ts";
-import { resetSubagentStateForTest } from "../../../test/support/project.ts";
+import { resetSubagentState } from "../../../test/support/running-subagents.ts";
 
 function writeAgents(dir: string, agents: Record<string, string>) {
 	const configDir = join(dir, "agent-root");
@@ -66,7 +66,7 @@ function asSubagentReader<T>(env: Record<string, string>, read: () => T) {
 const MESSAGING_RULE = /^- messaging: /m;
 
 void describe("roster messaging line: the parent learns how messages with an agent it may launch differ from the usual case", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("says when you cannot message it or it cannot message you, with the rule that explains the line", () => {
 		const reminder = roster({ quiet: "message-to: none\nmessage-from: children" });

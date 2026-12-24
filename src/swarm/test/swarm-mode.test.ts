@@ -10,9 +10,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { readBoardProgress } from "../swarm-board.ts";
-import { initializeSpawnWidthForSession, resetSpawnWidthForTest } from "../../launch/spawn-width.ts";
+import { initializeSpawnWidthForSession } from "../../launch/spawn-width.ts";
 import { getSessionCacheDir } from "../../cache-paths.ts";
-import { setKeyTextPlatformForTest } from "../../keybindings/extension-keybindings.ts";
 import { assert, createTestDir, describe, it, waitUntil } from "../../../test/support/index.ts";
 import { createCommittedRepository, isolateGitForSuite } from "../../../test/support/git-repository.ts";
 import {
@@ -31,9 +30,11 @@ import {
 	WAIT_MS,
 	writeBoardRows,
 } from "./swarm-session.fixture.ts";
+import { resetRuntimeSlots } from "../../../test/support/runtime-slots.ts";
+import { setKeyTextPlatform } from "../../keybindings/extension-keybindings.ts";
 
 // WARNING: Pi names alt "option" on macOS; these expectations are written for the other platforms, whatever machine runs them.
-setKeyTextPlatformForTest("linux");
+setKeyTextPlatform("linux");
 
 isolateGitForSuite();
 
@@ -434,7 +435,7 @@ void describe("what /swarm refuses", () => {
 	void it("refuses while PI_SUBAGENT_MAX_SPAWN_WIDTH is invalid, since no subagent could launch", async (t) => {
 		const h = await swarmSession(t);
 		initializeSpawnWidthForSession({ PI_SUBAGENT_MAX_SPAWN_WIDTH: "0" });
-		t.after(() => resetSpawnWidthForTest());
+		t.after(() => resetRuntimeSlots("spawnWidth"));
 
 		await assertRefused(h, /PI_SUBAGENT_MAX_SPAWN_WIDTH must be a whole number from 1 to 256/);
 	});

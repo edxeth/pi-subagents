@@ -10,10 +10,11 @@ import { buildBatchToolResult } from "../../src/launch/tool/subagent-batch-launc
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { assert } from "../support/index.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
-import { resetSubagentStateForTest, setRunningSubagentForTest, waitForSubagentForTest } from "../support/project.ts";
 import { RENDER_KEY_HINTS, rendererTheme } from "../support/theme.ts";
 import { stripAnsi } from "../support/overlay-harness.ts";
 import { recordingParent } from "../support/parent-messages.ts";
+import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
+import { waitForSubagent } from "../../src/wiring.ts";
 
 type ParentMessage = ReturnType<typeof recordingParent>["sent"][number];
 
@@ -62,7 +63,7 @@ function child(name: string, result: Partial<SubagentResult>) {
 
 function routed(name: string, result: Partial<SubagentResult>) {
 	const { running, result: full } = child(name, result);
-	setRunningSubagentForTest(running);
+	setRunningSubagent(running);
 	const parent = recordingParent();
 	routeSubagentOutcome({ pi: parent.pi, running, result: full, formatElapsed: String, updateWidget: () => {} });
 	const [sent] = parent.sent;
@@ -95,13 +96,13 @@ function renderedMessage(sent: ParentMessage) {
 
 function awaited(name: string, result: Partial<SubagentResult>) {
 	const { running } = child(name, result);
-	setRunningSubagentForTest(running);
+	setRunningSubagent(running);
 
-	return waitForSubagentForTest({ id: running.id });
+	return waitForSubagent({ id: running.id });
 }
 
 void describe("the plain-process warning in the parent's terminal", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("shows it once in a detached help request", () => {
 		const sent = routed("ping-child", {

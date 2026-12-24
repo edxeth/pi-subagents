@@ -9,11 +9,11 @@ import { readRecord } from "../../src/worktree/record.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { gitOut, isolateGitForSuite } from "../support/git-repository.ts";
 import { assert, join } from "../support/index.ts";
-import { resetSubagentStateForTest } from "../support/project.ts";
 import { type ParentRuntime, reloadParentRuntime, startParentRuntime } from "../support/pi-parent-runtime.ts";
 import { type Fixture, startFixture, writeAgent } from "../support/worktree-launch.ts";
 import { useFakePi } from "../support/worktree-run-end.ts";
 import { readOwnerFile } from "../support/worktree-records.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
 
 isolateAmbientSpawnGrant();
 
@@ -196,7 +196,7 @@ void describe("worktree children across a parent reload", () => {
 
 		runtimes.length = 0;
 		await runtime?.runner.emit({ type: "session_shutdown", reason: "quit" });
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	for (const policy of ["terminate", "continue"] as const) {

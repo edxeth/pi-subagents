@@ -11,6 +11,7 @@ import { SubagentWidgetManager } from "../widget.ts";
 import { createSessionStatsFold, foldSessionEntry, sessionStatsOf } from "../widget-session-stats.ts";
 import type { RunningSubagent, SessionEntryLike, SessionMessageLike } from "../../types.ts";
 import { expandedPanels } from "../../../test/support/expanded-panels.ts";
+import { panelLines } from "../../../test/support/panel-lines.ts";
 
 const NOW = 1_800_000_000_000;
 
@@ -77,20 +78,20 @@ function sessions(t: TestContext) {
 
 function activityLine(agent: RunningSubagent, width = 120) {
 	const widget = new SubagentWidgetManager(() => [agent], expandedPanels());
-	widget.refreshRunningSubagentStateForTest(agent);
+	widget.refreshRunningSubagentState(agent);
 
-	return widget.renderForTest(width).at(-1);
+	return panelLines(widget, width).at(-1);
 }
 
 void describe("widget step time", () => {
 	void it("counts a pending call from the message that made it, live, while no result is written", (t) => {
 		const agent = sessions(t)([user(300_000), calls(125_000, ["c1", "codemode"])]);
 		const widget = new SubagentWidgetManager(() => [agent], expandedPanels());
-		widget.refreshRunningSubagentStateForTest(agent);
+		widget.refreshRunningSubagentState(agent);
 
-		assert.equal(widget.renderForTest().at(-1), "     codemode… · 2m 5s");
+		assert.equal(panelLines(widget).at(-1), "     codemode… · 2m 5s");
 		t.mock.timers.tick(5_000);
-		assert.equal(widget.renderForTest().at(-1), "     codemode… · 2m 10s", "the time counts up between renders");
+		assert.equal(panelLines(widget).at(-1), "     codemode… · 2m 10s", "the time counts up between renders");
 	});
 
 	void it("counts the model's next reply from the newest result", (t) => {
@@ -122,12 +123,12 @@ void describe("widget step time", () => {
 		const earlier = [LAUNCH, user(86_500_000), reply(86_400_000, "previous run reply")];
 		const agent = { ...session(earlier, 5_000), launchEntryCount: earlier.length };
 		const widget = new SubagentWidgetManager(() => [agent], expandedPanels());
-		widget.refreshRunningSubagentStateForTest(agent);
+		widget.refreshRunningSubagentState(agent);
 
-		assert.equal(widget.renderForTest().at(-1), "     thinking… · 5s");
+		assert.equal(panelLines(widget).at(-1), "     thinking… · 5s");
 		writeFileSync(agent.sessionFile, [...earlier, user(4_000)].map((line) => JSON.stringify(line)).join("\n") + "\n");
-		widget.refreshRunningSubagentStateForTest(agent);
-		assert.equal(widget.renderForTest().at(-1), "     thinking… · 4s");
+		widget.refreshRunningSubagentState(agent);
+		assert.equal(panelLines(widget).at(-1), "     thinking… · 4s");
 	});
 
 	void it("counts a resume whose launch marker came after its first call from that call", (t) => {
@@ -205,7 +206,7 @@ void describe("widget step time", () => {
 
 	void it("re-reads an unchanged transcript after a reload, so a stuck step still gets its time", (t) => {
 		const agent = sessions(t)([user(300_000), calls(125_000, ["c1", "codemode"])]);
-		new SubagentWidgetManager(() => [agent], expandedPanels()).refreshRunningSubagentStateForTest(agent);
+		new SubagentWidgetManager(() => [agent], expandedPanels()).refreshRunningSubagentState(agent);
 		agent.activityStartedAt = undefined;
 
 		assert.equal(activityLine(agent), "     codemode… · 2m 5s");

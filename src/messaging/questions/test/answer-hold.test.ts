@@ -18,7 +18,7 @@ import {
 import { assert, describe, it } from "../../../../test/support/index.ts";
 import { commandContext, extensionContext, recordingUi } from "../../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../../test/support/extension-recorder.ts";
-import { publishRunningSubagentCountForTest, subagentDoneExtension } from "../../../../test/support/project.ts";
+import { subagentDoneExtension } from "../../../../test/support/project.ts";
 import { assistantMessage } from "../../../../test/support/agent-loop-messages.ts";
 import {
 	agentEndEvent,
@@ -27,6 +27,7 @@ import {
 	messageEndEvent,
 	sessionShutdownEvent,
 } from "../../../../test/support/extension-events.ts";
+import { publishRunningSubagentCount } from "../../../child-run/nested-lifecycle.ts";
 
 const DEADLINE_SECONDS = 60;
 
@@ -536,8 +537,8 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 			PI_SUBAGENT_TIMEOUT_STARTED_AT: String(Date.now()),
 		});
 
-		publishRunningSubagentCountForTest(() => 1);
-		t.after(() => publishRunningSubagentCountForTest(() => 0));
+		publishRunningSubagentCount(() => 1);
+		t.after(() => publishRunningSubagentCount(() => 0));
 		endTurn(t, pane);
 
 		assert.equal(readAnswerWaitSidecar(pane.child.sessionFile)?.questionId, pane.id, "the hold is declared");
@@ -646,8 +647,8 @@ void describe("an interactive auto-exit child with its own children still runnin
 	void it("a late drop of the queued question leaves the pane open until its own child reports", async (t) => {
 		const pane = await paneWithQueuedQuestion(t);
 
-		publishRunningSubagentCountForTest(() => 1);
-		t.after(() => publishRunningSubagentCountForTest(() => 0));
+		publishRunningSubagentCount(() => 1);
+		t.after(() => publishRunningSubagentCount(() => 0));
 		endTurn(t, pane);
 		assert.match(lastStatus(pane) ?? "", /^Waiting for your parent's answer/);
 
@@ -665,8 +666,8 @@ void describe("an interactive auto-exit child with its own children still runnin
 			PI_SUBAGENT_TIMEOUT_STARTED_AT: String(Date.now()),
 		});
 
-		publishRunningSubagentCountForTest(() => 1);
-		t.after(() => publishRunningSubagentCountForTest(() => 0));
+		publishRunningSubagentCount(() => 1);
+		t.after(() => publishRunningSubagentCount(() => 0));
 		endTurn(t, pane);
 		assert.ok(readAnswerWaitSidecar(pane.child.sessionFile), "the first end holds");
 
@@ -684,8 +685,8 @@ void describe("an interactive auto-exit child with its own children still runnin
 			PI_SUBAGENT_TIMEOUT_STARTED_AT: String(Date.now()),
 		});
 
-		publishRunningSubagentCountForTest(() => 1);
-		t.after(() => publishRunningSubagentCountForTest(() => 0));
+		publishRunningSubagentCount(() => 1);
+		t.after(() => publishRunningSubagentCount(() => 0));
 		endTurn(t, pane);
 		pane.recorder.emit(agentStartEvent(), pane.ctx);
 		assert.equal(readAnswerWaitSidecar(pane.child.sessionFile), undefined, "the new run released the hold");
@@ -716,8 +717,8 @@ void describe("an interactive auto-exit child with its own children still runnin
 
 		const ctx = extensionContext({ ui: pane.ctx.ui, isIdle: () => !runStarting, shutdown: () => (shutdowns += 1) });
 
-		publishRunningSubagentCountForTest(() => runningChildren);
-		t.after(() => publishRunningSubagentCountForTest(() => 0));
+		publishRunningSubagentCount(() => runningChildren);
+		t.after(() => publishRunningSubagentCount(() => 0));
 		pane.recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
 		pane.recorder.emit({ type: "agent_settled", aborted: false }, ctx);
 		assert.match(lastStatus(pane) ?? "", /^Waiting for your parent's answer/);
@@ -735,8 +736,8 @@ void describe("an interactive auto-exit child with its own children still runnin
 	void it("a late drop after the deadline passed and before the run settled keeps the pane open while its own child runs", async (t) => {
 		const pane = await paneWithQueuedQuestion(t);
 
-		publishRunningSubagentCountForTest(() => 1);
-		t.after(() => publishRunningSubagentCountForTest(() => 0));
+		publishRunningSubagentCount(() => 1);
+		t.after(() => publishRunningSubagentCount(() => 0));
 		t.mock.timers.tick(DEADLINE_SECONDS * 1000);
 		pane.recorder.emit(agentEndEvent([assistantMessage("stop")]), pane.ctx);
 		assert.ok(openQuestion(), "the expired question is still open at the end of the turn");

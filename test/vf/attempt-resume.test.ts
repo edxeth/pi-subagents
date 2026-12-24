@@ -6,8 +6,7 @@ import { loadAgentDefaults } from "../../src/agents/definitions.ts";
 import type { SubagentLaunchContext } from "../../src/launch/prep.ts";
 import { resolveSubagentCwd } from "../../src/launch/process/runtime-paths.ts";
 import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/resume/resume-service.ts";
-import { getLiveSlotCount, resetSpawnWidthForTest } from "../../src/launch/spawn-width.ts";
-import { resetSubagentStateForTest } from "../../src/wiring.ts";
+import { getLiveSlotCount } from "../../src/launch/spawn-width.ts";
 import { readSubagentLaunchMetadata } from "../../src/session/launch-metadata-reader.ts";
 import { assertNotVerifierAttemptSession } from "../../src/vf/run/attempt-session.ts";
 import { cancelVerifiedRun, waitForVerifiedRunResult } from "../../src/vf/run/client.ts";
@@ -23,6 +22,8 @@ import {
 } from "../support/verified-runs.ts";
 import { isolateGitForSuite } from "../support/git-repository.ts";
 import { trustProjectForTest } from "../support/project-trust.ts";
+import { resetRuntimeSlots } from "../support/runtime-slots.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
 
 const RUN_TIMEOUT = 120_000;
 
@@ -62,8 +63,8 @@ const failFastResumeRuntime: ResumeServiceRuntime = {
 let fixtureRoot = "";
 
 afterEach(() => {
-	resetSubagentStateForTest();
-	resetSpawnWidthForTest();
+	resetSubagentState();
+	resetRuntimeSlots("spawnWidth");
 	delete process.env.TEST_CAPTURE_DIR;
 	delete process.env.TEST_DELAY_BEFORE_MS;
 

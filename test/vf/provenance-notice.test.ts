@@ -2,14 +2,14 @@ import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { isJsonObject } from "../../src/session/session-json.ts";
-import { resetSpawnWidthForTest } from "../../src/launch/spawn-width.ts";
-import { resetSubagentStateForTest } from "../../src/wiring.ts";
 import { adoptVerifiedRuns } from "../../src/vf/run/adopt.ts";
 import { verifiedRunsBaseDir } from "../../src/vf/run/launch.ts";
 import { writeVerifiedRunManifest } from "../../src/vf/run/types.ts";
 import { recordingParent } from "../support/parent-messages.ts";
 import { assert, createTestDir, waitUntil } from "../support/index.ts";
 import { storedHandedBackManifest, storedLegacyManifest, writeStoredVerifiedRun } from "../support/verified-runs.ts";
+import { resetRuntimeSlots } from "../support/runtime-slots.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
 
 const STORED_RUN_ID = "vf-stored-notice";
 
@@ -18,8 +18,8 @@ const WINNER_BRANCH = "pi-subagents/vf/stored-notice/w1";
 const cleanup: string[] = [];
 
 afterEach(() => {
-	resetSubagentStateForTest();
-	resetSpawnWidthForTest();
+	resetSubagentState();
+	resetRuntimeSlots("spawnWidth");
 
 	for (const dir of cleanup.splice(0)) rmSync(dir, { recursive: true, force: true });
 });

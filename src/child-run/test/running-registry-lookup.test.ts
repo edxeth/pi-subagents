@@ -2,7 +2,7 @@ import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import { cacheCompletedSubagentResult } from "../state.ts";
 import { findRunningSubagent, findTrackedSubagent } from "../running-registry.ts";
 import { afterEach, assert, describe, it } from "../../../test/support/index.ts";
-import { resetSubagentStateForTest, setRunningSubagentForTest } from "../../../test/support/project.ts";
+import { resetSubagentState, setRunningSubagent } from "../../../test/support/running-subagents.ts";
 
 function makeRunning(id: string, name: string, overrides: Partial<RunningSubagent> = {}) {
 	const runningSubagent: RunningSubagent = {
@@ -36,11 +36,11 @@ function cacheFinished(running: RunningSubagent, result: Partial<SubagentResult>
 
 void describe("subagent lookup resolution", () => {
 	afterEach(() => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void it("finds a running child by id before any name pass", () => {
-		setRunningSubagentForTest(makeRunning("id-1", "other"));
+		setRunningSubagent(makeRunning("id-1", "other"));
 
 		assert.equal(findRunningSubagent("id-1").running?.name, "other");
 		assert.equal(findTrackedSubagent("id-1").running?.id, "id-1");
@@ -49,7 +49,7 @@ void describe("subagent lookup resolution", () => {
 	void it("resolves a unique exact name for running and completed children", () => {
 		const finished = makeRunning("done-1", "sweeper");
 		cacheFinished(finished);
-		setRunningSubagentForTest(makeRunning("run-1", "watcher"));
+		setRunningSubagent(makeRunning("run-1", "watcher"));
 
 		assert.equal(findRunningSubagent("watcher").running?.id, "run-1");
 		assert.equal(findRunningSubagent("sweeper").error, 'No running subagent matches "sweeper".');
@@ -62,7 +62,7 @@ void describe("subagent lookup resolution", () => {
 
 	void it("prefers a completed match over a same-named running child", () => {
 		cacheFinished(makeRunning("done-2", "dual"));
-		setRunningSubagentForTest(makeRunning("run-2", "dual"));
+		setRunningSubagent(makeRunning("run-2", "dual"));
 
 		const tracked = findTrackedSubagent("dual");
 
@@ -71,8 +71,8 @@ void describe("subagent lookup resolution", () => {
 	});
 
 	void it("refuses ambiguous exact names in both registries", () => {
-		setRunningSubagentForTest(makeRunning("a", "twin"));
-		setRunningSubagentForTest(makeRunning("b", "twin"));
+		setRunningSubagent(makeRunning("a", "twin"));
+		setRunningSubagent(makeRunning("b", "twin"));
 
 		assert.match(findRunningSubagent("twin").error ?? "", /Multiple subagents named "twin"/);
 
@@ -83,7 +83,7 @@ void describe("subagent lookup resolution", () => {
 	});
 
 	void it("falls back to case-insensitive names and refuses ambiguity", () => {
-		setRunningSubagentForTest(makeRunning("ci-1", "Sweeper"));
+		setRunningSubagent(makeRunning("ci-1", "Sweeper"));
 
 		assert.equal(findRunningSubagent("sweeper").running?.id, "ci-1");
 
@@ -91,7 +91,7 @@ void describe("subagent lookup resolution", () => {
 
 		assert.equal(tracked.running?.id, "ci-1");
 
-		setRunningSubagentForTest(makeRunning("ci-2", "SWEEPER"));
+		setRunningSubagent(makeRunning("ci-2", "SWEEPER"));
 
 		assert.match(findRunningSubagent("sweeper").error ?? "", /Multiple subagents named "sweeper"/);
 		assert.match(findTrackedSubagent("sweeper").error ?? "", /Multiple running subagents match "sweeper"/);

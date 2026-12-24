@@ -163,20 +163,6 @@ export class SubagentWidgetManager {
 		return model?.contextWindow;
 	}
 
-	renderForTest(width = 120) {
-		return this.renderSubagentWidget(
-			{ terminal: { columns: width } },
-			{
-				fg: (_tone: string, text: string) => text,
-				bold: (text: string) => text,
-			},
-		).lines;
-	}
-
-	refreshRunningSubagentStateForTest(agent: RunningSubagent) {
-		this.refreshRunningSubagentState(agent);
-	}
-
 	update() {
 		const agents = [...this.getAgents()];
 		const roster = agents.map((agent) => `${agent.id}\t${agent.sessionFile}`).join("\n");
@@ -316,7 +302,7 @@ export class SubagentWidgetManager {
 		return `${formatCompactCount(contextTokens)}/${formatCompactCount(contextWindow)} ctx (${pct.toFixed(1)}%)`;
 	}
 
-	private refreshRunningSubagentState(agent: RunningSubagent) {
+	refreshRunningSubagentState(agent: RunningSubagent) {
 		agent.taskPreview = firstNonEmptyLine(agent.title ?? agent.task, 46);
 
 		try {
@@ -371,7 +357,7 @@ export class SubagentWidgetManager {
 		agent.activityStartedAt = step.startedAt;
 	}
 
-	private renderSubagentWidget(tui: WidgetTuiLike, theme: WidgetThemeLike) {
+	renderSubagentWidget(tui: WidgetTuiLike, theme: WidgetThemeLike) {
 		const agents = [...this.getAgents()];
 
 		const starts = agents.map((agent) => agent.startTime);

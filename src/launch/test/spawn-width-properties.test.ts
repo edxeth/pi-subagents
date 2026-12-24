@@ -2,11 +2,11 @@ import * as fc from "fast-check";
 import {
 	getSpawnWidthLimit,
 	initializeSpawnWidthForSession,
-	resetSpawnWidthForTest,
 	resolveSpawnWidth,
 	type SpawnWidthScope,
 } from "../spawn-width.ts";
 import { afterEach, assert, describe, it } from "../../../test/support/index.ts";
+import { resetRuntimeSlots } from "../../../test/support/runtime-slots.ts";
 
 const widthText = fc.oneof(
 	fc.integer({ min: 0, max: 400 }).map(String),
@@ -40,7 +40,7 @@ function wholeNumber(text: string | undefined) {
 }
 
 void describe("the spawn width rule", () => {
-	afterEach(() => resetSpawnWidthForTest());
+	afterEach(() => resetRuntimeSlots("spawnWidth"));
 
 	void it("never lets a lowering raise the width, for any scope and lowerings", () => {
 		fc.assert(

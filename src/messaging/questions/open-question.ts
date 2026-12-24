@@ -191,7 +191,3 @@ export function answersAwaitedQuestion(letter: { replyTo: string | undefined }, 
 
 	return current.waiting === true && relation === "parent" && letter.replyTo === current.open?.id;
 }
-
-export function resetOpenQuestionForTest() {
-	globalThis.piSubagentsOpenQuestionV2 = undefined;
-}

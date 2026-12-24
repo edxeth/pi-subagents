@@ -29,7 +29,8 @@ import {
 	writeFileSync,
 } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
-import { enforceAgentFrontmatterForTest, readSubagentLaunchMetadataForTest } from "../support/project.ts";
+import { enforceAgentFrontmatter } from "../../src/launch/policy.ts";
+import { readSubagentLaunchMetadata } from "../../src/session/launch-metadata-reader.ts";
 
 function clearLaunchEnv() {
 	delete process.env.PI_SUBAGENT_HERDR_PLACEMENT;
@@ -228,7 +229,7 @@ void describe("interactive launch parity", () => {
 		assert.equal(running.noSession, true);
 		assert.equal(running.modelContextWindow, 4096);
 
-		const metadata = readSubagentLaunchMetadataForTest(running.sessionFile);
+		const metadata = readSubagentLaunchMetadata(running.sessionFile);
 		assert.equal(metadata?.mode, "interactive");
 		assert.equal(metadata?.sessionMode, "fork");
 		assert.equal(metadata?.noSession, true);
@@ -314,7 +315,7 @@ void describe("interactive launch parity", () => {
 		assert.equal(toolFlags[1], "read,codemode");
 		assert.equal(args.includes("--no-mcp"), false);
 
-		assert.deepEqual(readSubagentLaunchMetadataForTest(running.sessionFile)?.extensions, [
+		assert.deepEqual(readSubagentLaunchMetadata(running.sessionFile)?.extensions, [
 			join(cwd, "x.ts"),
 			"builtin:codemode",
 			"builtin:mcp",
@@ -363,7 +364,7 @@ void describe("interactive launch parity", () => {
 		);
 
 		assert.equal(running.surface, "t7");
-		assert.equal(readSubagentLaunchMetadataForTest(running.sessionFile)?.herdrPlacementPolicy, "tab");
+		assert.equal(readSubagentLaunchMetadata(running.sessionFile)?.herdrPlacementPolicy, "tab");
 		assert.match(childRun(logFile), / --label herdr\.space=spa1 --label herdr\.tab=pi-subagents-[0-9a-f]{12}$/);
 	});
 
@@ -433,7 +434,7 @@ void describe("interactive launch parity", () => {
 		};
 
 		const agentDefs = loadAgentDefaultsForTest("blocking-child", undefined, cwd, cwd);
-		const effectiveParams = enforceAgentFrontmatterForTest(baseParams, agentDefs);
+		const effectiveParams = enforceAgentFrontmatter(baseParams, agentDefs);
 		assert.equal(effectiveParams.async, false);
 		assert.equal(effectiveParams.blocking, true);
 
@@ -460,7 +461,7 @@ void describe("interactive launch parity", () => {
 		assert.equal(running.blocking, true);
 		assert.equal(running.autoExit, true);
 
-		const metadata = readSubagentLaunchMetadataForTest(running.sessionFile);
+		const metadata = readSubagentLaunchMetadata(running.sessionFile);
 		assert.equal(metadata?.mode, "interactive");
 		assert.equal(metadata?.autoExit, true);
 		assert.equal(metadata?.async, false);
@@ -491,7 +492,7 @@ void describe("interactive launch parity", () => {
 		const parentSession = writeParentSession(cwd);
 		const agentDefs = loadAgentDefaultsForTest("forked-interactive", undefined, cwd);
 
-		const params = enforceAgentFrontmatterForTest(
+		const params = enforceAgentFrontmatter(
 			{ name: "forked-child", title: "Forked child", task: "Check the forked task.", agent: "forked-interactive" },
 			agentDefs,
 		);
@@ -510,7 +511,7 @@ void describe("interactive launch parity", () => {
 			{ getContextWindow: () => 4096, getShellReadyDelayMs: () => 0 },
 		);
 
-		assert.equal(readSubagentLaunchMetadataForTest(running.sessionFile)?.sessionMode, "fork");
+		assert.equal(readSubagentLaunchMetadata(running.sessionFile)?.sessionMode, "fork");
 		const capsule = readLaunchCapsule(readLaunchScript(logFile));
 		const taskArg = capsule.args.find((arg: string) => arg.startsWith("@"));
 		assert.ok(taskArg, "expected capsule argv to carry the @task artifact");
@@ -557,7 +558,7 @@ void describe("interactive launch parity", () => {
 			const parentSession = writeParentSession(cwd);
 			const agentDefs = loadAgentDefaultsForTest("forked-interactive", undefined, cwd);
 
-			const params = enforceAgentFrontmatterForTest(
+			const params = enforceAgentFrontmatter(
 				{ name: "forked-child", title: "Forked child", task: "Check the forked task.", agent: "forked-interactive" },
 				agentDefs,
 			);
@@ -638,7 +639,7 @@ void describe("interactive launch parity", () => {
 		};
 
 		const agentDefs = loadAgentDefaultsForTest("capability-lifecycle", undefined, cwd, cwd);
-		const effectiveParams = enforceAgentFrontmatterForTest(baseParams, agentDefs);
+		const effectiveParams = enforceAgentFrontmatter(baseParams, agentDefs);
 		assert.equal(effectiveParams.async, false);
 		assert.equal(effectiveParams.blocking, true);
 		const contextWindowRefs: Array<string | undefined> = [];
@@ -677,7 +678,7 @@ void describe("interactive launch parity", () => {
 		assert.equal(running.modelContextWindow, 8192);
 		assert.deepEqual(contextWindowRefs, ["zai-messages/glm-5-turbo"]);
 
-		const metadata = readSubagentLaunchMetadataForTest(running.sessionFile);
+		const metadata = readSubagentLaunchMetadata(running.sessionFile);
 		assert.equal(metadata?.mode, "interactive");
 		assert.equal(metadata?.autoExit, true);
 		assert.equal(metadata?.async, false);
@@ -760,7 +761,7 @@ void describe("interactive launch parity", () => {
 		const agentDefs = loadAgentDefaultsForTest("keeps-running", undefined, cwd);
 
 		const running = await launchInteractiveSubagent(
-			enforceAgentFrontmatterForTest(
+			enforceAgentFrontmatter(
 				{ name: "kept-child", title: "Kept child", task: "Keep running.", agent: "keeps-running" },
 				agentDefs,
 			),
@@ -896,7 +897,7 @@ void describe("interactive launch parity", () => {
 		assert.equal(running.surface, undefined);
 		assert.equal(running.modelContextWindow, 2048);
 		assert.equal(running.reportContextUsage, false);
-		assert.equal(readSubagentLaunchMetadataForTest(running.sessionFile)?.reportContextUsage, false);
+		assert.equal(readSubagentLaunchMetadata(running.sessionFile)?.reportContextUsage, false);
 		const expectedChildCwd = realpathSync(childCwd);
 		const escapedChildCwd = expectedChildCwd.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 		assert.match(childLog, new RegExp(`PWD=${escapedChildCwd}`));

@@ -45,7 +45,3 @@ export function publishMessageFamily(family: MessageFamily) {
 export function messageFamily() {
 	return globalThis.piSubagentsMessageFamilyV1;
 }
-
-export function resetMessageFamilyForTest() {
-	globalThis.piSubagentsMessageFamilyV1 = undefined;
-}

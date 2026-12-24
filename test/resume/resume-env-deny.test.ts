@@ -17,8 +17,8 @@ import {
 	useOnlyFakeHerdrCore,
 	sentHerdrCoreCommand,
 } from "../support/index.ts";
-import { writeSubagentLaunchMetadataEntryForTest } from "../support/project.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
+import { writeLaunchMetadataEntry } from "../support/child-session-records.ts";
 
 isolateAmbientSpawnGrant();
 
@@ -99,7 +99,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 					cwd: dir,
 				}) + "\n",
 			);
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name: "resume-child",
@@ -186,7 +186,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 					cwd: dir,
 				}) + "\n",
 			);
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name: "legacy-background",
@@ -246,7 +246,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 					cwd: dir,
 				}) + "\n",
 			);
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name: "resume-child",
@@ -322,7 +322,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 					cwd: dir,
 				}) + "\n",
 			);
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name: "resume-child",
@@ -388,7 +388,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 					cwd: dir,
 				}) + "\n",
 			);
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name: "deny-rearm-child",
@@ -473,7 +473,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 					cwd: dir,
 				}) + "\n",
 			);
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name: "resume-child",
@@ -574,7 +574,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 					cwd: dir,
 				}) + "\n",
 			);
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name: "resume-child",
@@ -655,7 +655,7 @@ if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESS
 					cwd: dir,
 				}) + "\n",
 			);
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name,
@@ -739,7 +739,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 					cwd: dir,
 				}) + "\n",
 			);
-			await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+			await writeLaunchMetadataEntry(sessionFile, {
 				version: 1,
 				timestamp: new Date().toISOString(),
 				name: "resume-child",

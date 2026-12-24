@@ -5,11 +5,8 @@ import { claimLetter, ensureInbox, inboxPathForSession, listPendingLetters, writ
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import { detailsOf, textOf } from "../../../test/support/report-details.ts";
 import { afterEach, assert, createTestDir, describe, it } from "../../../test/support/index.ts";
-import {
-	resetSubagentStateForTest,
-	setRunningSubagentForTest,
-	waitForSubagentForTest,
-} from "../../../test/support/project.ts";
+import { resetSubagentState, setRunningSubagent } from "../../../test/support/running-subagents.ts";
+import { waitForSubagent } from "../../wiring.ts";
 
 const QUESTION_ID = "m-0a0b0c0d";
 
@@ -74,15 +71,15 @@ async function reply(running: RunningSubagent, verdict: "accepted" | "dropped") 
 
 void describe("a wait for a child's result and its open question (ticket 14)", () => {
 	afterEach(() => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void it("refuses to wait for a child whose question it has not answered, and takes no ownership", async () => {
 		const running = runningChild(Date.now());
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 		showQuestion(running);
 
-		const waited = await waitForSubagentForTest({ id: running.id });
+		const waited = await waitForSubagent({ id: running.id });
 
 		assert.equal(detailsOf(waited).error, "question_open");
 		assert.match(textOf(waited), new RegExp(`asked you question ${QUESTION_ID}`));
@@ -93,7 +90,7 @@ void describe("a wait for a child's result and its open question (ticket 14)", (
 
 	void it("waits once the reply is out, and refuses again while the reply was dropped", async () => {
 		const running = runningChild(Date.now());
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 		showQuestion(running);
 
 		assert.equal((await reply(running, "dropped")).verdict, "dropped");
@@ -103,16 +100,16 @@ void describe("a wait for a child's result and its open question (ticket 14)", (
 		);
 
 		assert.equal((await reply(running, "accepted")).verdict, "accepted");
-		const waited = await waitForSubagentForTest({ id: running.id });
+		const waited = await waitForSubagent({ id: running.id });
 		assert.equal(detailsOf(waited).error, undefined);
 	});
 
 	void it("a question from an earlier run of the child refuses no wait on its resumed run", async () => {
 		const running = runningChild(Date.now() + 60_000);
 		showQuestion(running);
-		setRunningSubagentForTest(running);
+		setRunningSubagent(running);
 
-		const waited = await waitForSubagentForTest({ id: running.id });
+		const waited = await waitForSubagent({ id: running.id });
 		assert.equal(detailsOf(waited).error, undefined);
 	});
 

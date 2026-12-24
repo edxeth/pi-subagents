@@ -10,7 +10,6 @@ import type { StatusParams } from "../../src/observe/subagent-status-request.ts"
 import { afterEach, assert, createTestDir, describe, it, join } from "../support/index.ts";
 import { extensionContext, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
-import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
 import {
 	childStateFixture,
 	OBSERVATION_T0,
@@ -18,6 +17,7 @@ import {
 	textBlock,
 	toolCallBlock,
 } from "../support/observation-sessions.ts";
+import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
 
 const MIN_ALLOWANCE = 4096;
 
@@ -52,7 +52,7 @@ function observedChild(output: string) {
 	session.toolResultWith("c1", "bash", [textBlock(output)]);
 	session.write(sessionFile);
 	writeChildStateSidecar(sessionFile, childStateFixture());
-	setRunningSubagentForTest({
+	setRunningSubagent({
 		id: `child${runs}`,
 		name: `child-${runs}`,
 		task: "t",
@@ -111,7 +111,7 @@ function rebuilt(pieces: Shown[], total: number) {
 }
 
 void describe("opening a step through subagent_status (plan 3.3)", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("following the cursors it hands out shows every character of the step, escaped, and no result exceeds the call cap or what the run has left", async () => {
 		const recorder = new ExtensionRecorder();

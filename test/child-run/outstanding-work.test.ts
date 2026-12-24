@@ -13,13 +13,13 @@ import {
 	requestSubagentBatchStop,
 	resetSubagentBatchStopRequest,
 	runningSubagents,
-	resetRuntimeStateForTest,
 } from "../../src/child-run/state.ts";
 import {
 	getLaunchedSubagentResultWithDeps,
 	wireSubagentSteerBackWithDeps,
 } from "../../src/child-run/running-registry.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
 
 function child(id: string) {
 	const runningSubagent: RunningSubagent = {
@@ -66,7 +66,7 @@ function transcriptOf(sent: ExtensionRecorder["sentMessages"]) {
 }
 
 void test("async launch publishes before yielding and falls to zero when the child terminalizes, even with its report queued unread", async () => {
-	resetRuntimeStateForTest(() => {});
+	resetSubagentState();
 	const pi = new ExtensionRecorder();
 	const ctx = extensionContext();
 	const counts: number[] = [];
@@ -124,12 +124,12 @@ void test("async launch publishes before yielding and falls to zero when the chi
 		if (savedAutoExit === undefined) delete process.env.PI_SUBAGENT_AUTO_EXIT;
 		else process.env.PI_SUBAGENT_AUTO_EXIT = savedAutoExit;
 		await reporting.stop();
-		resetRuntimeStateForTest(() => {});
+		resetSubagentState();
 	}
 });
 
 void test("a second start while connected opens no second connection (single-flight)", async () => {
-	resetRuntimeStateForTest(() => {});
+	resetSubagentState();
 	const pi = new ExtensionRecorder();
 	const ctx = extensionContext();
 	let connects = 0;
@@ -156,7 +156,7 @@ void test("a second start while connected opens no second connection (single-fli
 });
 
 async function harness(connect?: (ctx: ExtensionContext) => Promise<WorkReporter | undefined>) {
-	resetRuntimeStateForTest(() => {});
+	resetSubagentState();
 	const pi = new ExtensionRecorder();
 	const ctx = extensionContext();
 	const counts: number[] = [];
@@ -185,7 +185,7 @@ async function harness(connect?: (ctx: ExtensionContext) => Promise<WorkReporter
 		emitContextFromSent: () => pi.emitAndCollect({ type: "context", messages: transcriptOf(pi.sentMessages) }, ctx),
 		stop: async () => {
 			await reporting.stop();
-			resetRuntimeStateForTest(() => {});
+			resetSubagentState();
 		},
 	};
 }
@@ -231,7 +231,7 @@ void test("a transient connect failure heals on the retry timer with no further 
 });
 
 void test("a stop during a pending connect shuts down the in-flight reporter before it publishes", async () => {
-	resetRuntimeStateForTest(() => {});
+	resetSubagentState();
 	let connects = 0;
 	const writes: string[] = [];
 	let release: ((reporter: WorkReporter) => void) | undefined;
@@ -267,7 +267,7 @@ void test("a stop during a pending connect shuts down the in-flight reporter bef
 		assert.deepEqual(writes, ["stop"], "the late reporter is stopped exactly once and never publishes");
 	} finally {
 		await reporting.stop();
-		resetRuntimeStateForTest(() => {});
+		resetSubagentState();
 	}
 });
 
@@ -291,7 +291,7 @@ void test("a watcher that rejects with a non-Error still names the thrown value"
 
 void test("a registry change during a pending connect cannot fork a second reporter", async (t) => {
 	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
-	resetRuntimeStateForTest(() => {});
+	resetSubagentState();
 	let connects = 0;
 	const writes: string[] = [];
 	let release: ((reporter: WorkReporter) => void) | undefined;
@@ -333,7 +333,7 @@ void test("a registry change during a pending connect cannot fork a second repor
 		assert.equal(writes.length - (writes.lastIndexOf("stop") + 1), 0, "no orphan writes after stop");
 	} finally {
 		await reporting.stop();
-		resetRuntimeStateForTest(() => {});
+		resetSubagentState();
 	}
 });
 

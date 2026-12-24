@@ -7,18 +7,18 @@ import type { StatusDisplay } from "../../src/observe/subagent-status-display.ts
 import { afterEach, assert, createTestDir, describe, it, join } from "../support/index.ts";
 import { extensionContext, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
-import { resetSubagentStateForTest, setRunningSubagentForTest } from "../support/project.ts";
 import {
 	childStateFixture,
 	OBSERVATION_T0,
 	ObservationSession,
 	toolCallBlock,
 } from "../support/observation-sessions.ts";
+import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
 
 function scout() {
 	const sessionFile = join(createTestDir(), "auth-scout.jsonl");
 
-	setRunningSubagentForTest({
+	setRunningSubagent({
 		id: "a1b2",
 		name: "auth-scout",
 		task: "Task",
@@ -58,7 +58,7 @@ async function call(recorder: ExtensionRecorder, params: StatusParams) {
 }
 
 void describe("user view keeps what the agent's view says (review F4, F5)", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("shows the roster to the user once the observation cap is spent (F5)", async () => {
 		const recorder = registered();

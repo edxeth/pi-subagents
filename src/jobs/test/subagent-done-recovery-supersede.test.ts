@@ -2,7 +2,6 @@ import { mock } from "node:test";
 import { startJob, stopAllJobs } from "../background-jobs.ts";
 import { assert, createTestDir, describe, it, join, rmSync } from "../../../test/support/index.ts";
 import { commandContext } from "../../../test/support/extension-context.ts";
-import { publishRunningSubagentCountForTest } from "../../../test/support/project.ts";
 import {
 	assertNoExit,
 	cleanupRecoveryChild,
@@ -12,6 +11,7 @@ import {
 } from "../../../test/support/recovery-child.ts";
 import { assistantMessage } from "../../../test/support/agent-loop-messages.ts";
 import { agentEndEvent, agentStartEvent, sessionShutdownEvent } from "../../../test/support/extension-events.ts";
+import { publishRunningSubagentCount } from "../../child-run/nested-lifecycle.ts";
 
 const PAST_RECOVERY_WINDOW_MS = 10_000;
 
@@ -105,7 +105,7 @@ void describe("subagent-done.ts recovery ownership", () => {
 		void it(
 			"supersedes the error while a live child holds the run (interactive pane)",
 			withFakeTimers(true, (h) => {
-				publishRunningSubagentCountForTest(() => 1);
+				publishRunningSubagentCount(() => 1);
 				recoverAfterRetryableError(h);
 				h.emit({ type: "agent_settled", aborted: false }, h.ctx);
 
@@ -130,7 +130,7 @@ void describe("subagent-done.ts recovery ownership", () => {
 
 			try {
 				await withFakeTimers(false, (h) => {
-					publishRunningSubagentCountForTest(() => 0);
+					publishRunningSubagentCount(() => 0);
 					recoverAfterRetryableError(h);
 					h.emit({ type: "agent_settled", aborted: false }, h.ctx);
 
@@ -161,7 +161,7 @@ void describe("subagent-done.ts recovery ownership", () => {
 		void it(
 			"restarts the tool-use boundary chain after a held successful turn",
 			withFakeTimers(true, (h) => {
-				publishRunningSubagentCountForTest(() => 1);
+				publishRunningSubagentCount(() => 1);
 				h.emit(agentEndEvent([assistantMessage("toolUse")]), h.ctx);
 				h.emit(agentEndEvent([assistantMessage("toolUse")]), h.ctx);
 				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx);

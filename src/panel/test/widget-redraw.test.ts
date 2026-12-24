@@ -8,6 +8,7 @@ import { FixtureTui } from "../../../test/support/tui-stub.ts";
 import type { Component, TuiMouseEvent } from "@earendil-works/pi-tui";
 import { stripAnsi } from "../../../test/support/overlay-harness.ts";
 import { expandedPanels } from "../../../test/support/expanded-panels.ts";
+import { panelLines } from "../../../test/support/panel-lines.ts";
 
 const T0 = 1_800_000_000_000;
 
@@ -252,7 +253,7 @@ function reader(file: string) {
 	const running = child(file);
 	const widget = new SubagentWidgetManager(() => [running], expandedPanels());
 
-	return { running, refresh: () => widget.refreshRunningSubagentStateForTest(running) };
+	return { running, refresh: () => widget.refreshRunningSubagentState(running) };
 }
 
 void describe("the status widget reads only what a transcript appended", () => {
@@ -459,7 +460,7 @@ void describe("the Agents panel collapses to its header", () => {
 		const header = "[+] Agents · 1 running · 12m 40s";
 		const lineWidth = 30 - 4;
 
-		assert.deepEqual(widget.renderForTest(30), [`${header.slice(0, lineWidth - 1)}…`]);
-		assert.deepEqual(widget.renderForTest(header.length + 4), [header]);
+		assert.deepEqual(panelLines(widget, 30), [`${header.slice(0, lineWidth - 1)}…`]);
+		assert.deepEqual(panelLines(widget, header.length + 4), [header]);
 	});
 });

@@ -20,7 +20,7 @@ import {
 	textOf,
 	writeState,
 } from "../../../test/support/idle-alert-polls.ts";
-import { resetSubagentStateForTest } from "../../../test/support/project.ts";
+import { resetSubagentState } from "../../../test/support/running-subagents.ts";
 
 function sleepJob(overrides: Partial<ChildJob> = {}) {
 	return {
@@ -49,7 +49,7 @@ function alertMinutes(from: number, to: number, overrides: Partial<IdleAlertOpti
 }
 
 function firstAlertMinute(jobs: ChildJob[]) {
-	resetSubagentStateForTest();
+	resetSubagentState();
 	startObservationTask(undefined);
 	writeParked(runningChild(), { jobs });
 	const [first] = alertMinutes(T0, T0 + 61 * MINUTE);
@@ -58,7 +58,7 @@ function firstAlertMinute(jobs: ChildJob[]) {
 }
 
 function jobLinesOfFirstAlert(job: ChildJob) {
-	resetSubagentStateForTest();
+	resetSubagentState();
 	startObservationTask(undefined);
 	writeParked(runningChild(), { jobs: [job] });
 	const [first] = alertMinutes(T0, T0 + 10 * MINUTE);
@@ -71,7 +71,7 @@ function jobLinesOfFirstAlert(job: ChildJob) {
 }
 
 void describe("idle alerts: a child parked on its background jobs alerts its parent", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("alerts after 10, 30 and 90 minutes parked, never before, and job output does not restart the count", () => {
 		startObservationTask(undefined);
@@ -187,7 +187,7 @@ void describe("idle alerts: a child parked on its background jobs alerts its par
 				fc.integer({ min: 1, max: 15 }),
 				fc.array(fc.integer({ min: 60000, max: 14400000 }), { minLength: 1, maxLength: 5 }),
 				(ticks, limits) => {
-					resetSubagentStateForTest();
+					resetSubagentState();
 					startObservationTask(undefined);
 					const child = runningChild({ idleAlertSeconds: (ticks * POLL_MS) / SECOND });
 					writeParked(child, {

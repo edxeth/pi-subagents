@@ -10,10 +10,10 @@ import { isolateGitForSuite } from "../support/git-repository.ts";
 import { assert } from "../support/index.ts";
 import { toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
-import { resetSubagentStateForTest } from "../support/project.ts";
 import { killFixtureGroups, reapedIdentity } from "../support/process-groups.ts";
 import type { Fixture } from "../support/worktree-launch.ts";
 import { childExited, launchBackground, startWriter, useFakePi, worktreeOf } from "../support/worktree-run-end.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
 
 isolateAmbientSpawnGrant();
 
@@ -39,7 +39,7 @@ void describe("subagent_resume result of a worktree child", () => {
 
 	afterEach(() => {
 		killFixtureGroups();
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void it("names the child branch when the resume returns before the child ends", async () => {

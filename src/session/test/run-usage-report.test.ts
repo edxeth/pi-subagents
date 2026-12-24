@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { installRunUsageReport, resetRunUsageReportForTest } from "../run-usage-report.ts";
+import { installRunUsageReport } from "../run-usage-report.ts";
 import { PI_SUBAGENT_RUN_USAGE_FILE } from "../../launch/child-launch-env.ts";
 import {
 	afterEach,
@@ -17,6 +17,7 @@ import {
 import { extensionContext } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
 import { sessionShutdownEvent, sessionStartEvent, turnEndEvent } from "../../../test/support/extension-events.ts";
+import { resetRuntimeSlots } from "../../../test/support/runtime-slots.ts";
 
 const dirs: string[] = [];
 
@@ -86,7 +87,7 @@ function inputsByModel(sessionFile: string) {
 
 void describe("a child's report of its own run's usage", () => {
 	beforeEach(() => {
-		resetRunUsageReportForTest();
+		resetRuntimeSlots("runUsageReport");
 	});
 
 	afterEach(() => {

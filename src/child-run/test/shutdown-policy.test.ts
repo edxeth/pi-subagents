@@ -13,12 +13,12 @@ import {
 	writeFileSync,
 } from "../../../test/support/index.ts";
 import {
-	getCompletedSubagentResultForTest,
-	resetSubagentStateForTest,
-	routeDetachedSubagentCompletionForTest,
-	setRunningSubagentForTest,
-	shutdownSubagentsForTest,
-} from "../../../test/support/project.ts";
+	getCompletedSubagentResult,
+	resetSubagentState,
+	routeDetachedCompletion,
+	setRunningSubagent,
+} from "../../../test/support/running-subagents.ts";
+import { shutdownSubagentsForParentExit } from "../../wiring.ts";
 
 class RecordingKillChild extends ChildProcess {
 	readonly kills: Array<NodeJS.Signals | number> = [];
@@ -36,7 +36,7 @@ class GroupGoneChild extends RecordingKillChild {
 
 void describe("subagent shutdown policy", () => {
 	afterEach(() => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void it("falls back to killing the child directly when its process group is gone", async () => {
@@ -55,8 +55,8 @@ void describe("subagent shutdown policy", () => {
 			childProcess: fakeChild,
 		};
 
-		setRunningSubagentForTest(running);
-		await shutdownSubagentsForTest();
+		setRunningSubagent(running);
+		await shutdownSubagentsForParentExit();
 
 		assert.deepEqual(fakeChild.kills, ["SIGTERM"], "an ESRCH group kill must fall back to killing the child");
 	});
@@ -82,8 +82,8 @@ void describe("subagent shutdown policy", () => {
 			},
 		};
 
-		setRunningSubagentForTest(running);
-		await shutdownSubagentsForTest();
+		setRunningSubagent(running);
+		await shutdownSubagentsForParentExit();
 
 		assert.equal(detached, 1, "the watch let go of its handles");
 		assert.equal(abortController.signal.aborted, false, "the continuing child was not cancelled");
@@ -105,8 +105,8 @@ void describe("subagent shutdown policy", () => {
 			childProcess: fakeChild,
 		};
 
-		setRunningSubagentForTest(running);
-		await shutdownSubagentsForTest();
+		setRunningSubagent(running);
+		await shutdownSubagentsForParentExit();
 
 		assert.deepEqual(fakeChild.kills, [], "a child without a pid has nothing to signal");
 	});
@@ -187,10 +187,10 @@ void describe("subagent shutdown policy", () => {
 		};
 
 		for (const running of [terminate, abandon]) {
-			setRunningSubagentForTest(running);
+			setRunningSubagent(running);
 		}
 
-		const actions = await shutdownSubagentsForTest({
+		const actions = await shutdownSubagentsForParentExit({
 			escalationMs: 10,
 		});
 
@@ -207,7 +207,7 @@ void describe("subagent shutdown policy", () => {
 		assert.equal(existsSync(abandon.sessionFile), true);
 
 		const { pi, sent } = recordingParent();
-		routeDetachedSubagentCompletionForTest(pi, abandon, {
+		routeDetachedCompletion(pi, abandon, {
 			name: abandon.name,
 			task: abandon.task,
 			summary: "Finished after parent shutdown",
@@ -217,7 +217,7 @@ void describe("subagent shutdown policy", () => {
 		});
 
 		assert.equal(sent.length, 0);
-		assert.equal(getCompletedSubagentResultForTest(abandon.id), undefined);
+		assert.equal(getCompletedSubagentResult(abandon.id), undefined);
 	});
 
 	void it("lets only the verified fan-outs go at a parent reload, as a real exit would, and keeps every other child", () => {

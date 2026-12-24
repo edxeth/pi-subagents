@@ -8,9 +8,10 @@ import { detailsOf } from "../support/report-details.ts";
 import { assert, createTestDir, writeExecutable, writeFileSync } from "../support/index.ts";
 import { toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder, type RecordedTool } from "../support/extension-recorder.ts";
-import { getSubagentBatchStopMetadataForTest, resetSubagentStateForTest } from "../support/project.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { holdTestInterrupt } from "../support/pending-interrupt.ts";
+import { getSubagentBatchStopMetadata } from "../../src/child-run/state.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
 
 process.argv = originalArgv;
 
@@ -101,7 +102,7 @@ function withFakePi<T>(bin: string, run: () => Promise<T>) {
 }
 
 void describe("subagent_resume from a headless parent", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("awaits an async resume and does not end the turn when the parent has no UI", async () => {
 		const dir = createTestDir();
@@ -115,7 +116,7 @@ void describe("subagent_resume from a headless parent", () => {
 			assert.equal(awaited.length, 1, "a headless parent must wait for the resumed child");
 			assert.equal(awaited[0].blocking, true);
 			assert.equal(awaited[0].async, false);
-			assert.deepEqual(getSubagentBatchStopMetadataForTest(), {});
+			assert.deepEqual(getSubagentBatchStopMetadata(), {});
 			assert.equal(detailsOf(result).status, "completed");
 			assert.equal(result.terminate, undefined);
 		});

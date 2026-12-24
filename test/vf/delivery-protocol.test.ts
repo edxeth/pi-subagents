@@ -19,10 +19,9 @@ import {
 	getLiveSlotCount,
 	getSpawnWidthLimit,
 	initializeSpawnWidthForSession,
-	resetSpawnWidthForTest,
 	tryAcquireSlots,
 } from "../../src/launch/spawn-width.ts";
-import { resetSubagentStateForTest, runningSubagents, stopRunningSubagent } from "../../src/wiring.ts";
+import { runningSubagents, stopRunningSubagent } from "../../src/wiring.ts";
 import { moduleAbortController } from "../../src/child-run/state.ts";
 import { isPidAlive } from "../../src/process/pid-liveness.ts";
 import { recordingParent } from "../support/parent-messages.ts";
@@ -38,14 +37,16 @@ import {
 } from "../support/verified-runs.ts";
 import { isolateGitForSuite } from "../support/git-repository.ts";
 import { ADOPTION_SESSION_ID, adoptionManifest } from "../support/verified-run-adoption.ts";
+import { resetRuntimeSlots } from "../support/runtime-slots.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
 
 const RUN_TIMEOUT = 120_000;
 
 let fixtureRoot = "";
 
 afterEach(() => {
-	resetSubagentStateForTest();
-	resetSpawnWidthForTest();
+	resetSubagentState();
+	resetRuntimeSlots("spawnWidth");
 
 	if (fixtureRoot) {
 		rmSync(fixtureRoot, { recursive: true, force: true });

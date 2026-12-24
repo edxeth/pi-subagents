@@ -8,7 +8,7 @@ import {
 import type { JsonObject, JsonValue } from "../session-json.ts";
 import { type PersistedSubagentLaunchMetadata, writeSubagentLaunchMetadataEntry } from "../session-files.ts";
 import { assert, createTestDir, rmSync, SESSION_HEADER, writeFileSync } from "../../../test/support/index.ts";
-import { resolveResumeLaunchMetadataForTest } from "../../../test/support/project.ts";
+import { resolveResumeLaunchMetadata } from "../../resume/resume.ts";
 
 const LAUNCH_METADATA_CUSTOM_TYPE = "pi-subagents_launch_metadata";
 
@@ -544,7 +544,7 @@ void describe("resume metadata inferred from historical records", () => {
 					.join("\n")}\n`,
 			);
 
-			assert.deepEqual(resolveResumeLaunchMetadataForTest(file), {
+			assert.deepEqual(resolveResumeLaunchMetadata(file), {
 				mode: "background",
 				modeSource: "metadata",
 				agent: "scout",
@@ -565,11 +565,11 @@ void describe("resume metadata inferred from historical records", () => {
 		try {
 			const file = writeSessionLines(dir, [SESSION_HEADER]);
 
-			assert.deepEqual(resolveResumeLaunchMetadataForTest(file, "background"), {
+			assert.deepEqual(resolveResumeLaunchMetadata(file, "background"), {
 				mode: "background",
 				modeSource: "explicit",
 			});
-			assert.deepEqual(resolveResumeLaunchMetadataForTest(file), { mode: "interactive", modeSource: "fallback" });
+			assert.deepEqual(resolveResumeLaunchMetadata(file), { mode: "interactive", modeSource: "fallback" });
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

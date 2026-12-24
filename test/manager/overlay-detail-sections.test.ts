@@ -13,7 +13,7 @@ import {
 } from "../../src/manager/data.ts";
 import { assert, createTestDir, describe, it } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
-import { resetSubagentStateForTest } from "../support/project.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
 
 let dir: string | undefined;
 
@@ -29,7 +29,7 @@ function writeSession(name: string, lines: unknown[]) {
 function cleanup() {
 	if (dir) rmSync(dir, { recursive: true, force: true });
 	dir = undefined;
-	resetSubagentStateForTest();
+	resetSubagentState();
 }
 
 const baseRunning: RunningSubagent = {

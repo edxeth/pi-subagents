@@ -9,13 +9,13 @@ import {
 	listForegroundCalls,
 	type MoveOutcome,
 	moveForegroundCall,
-	resetForegroundBashForTest,
 	setBashUnavailable,
 } from "../foreground-bash-calls.ts";
 import { runMovableCall } from "../command/movable-bash-call.ts";
 import moveModule from "../command/moved-bash-job.ts";
 import { toolContext } from "../../../test/support/extension-context.ts";
 import { assert, createTestDir } from "../../../test/support/index.ts";
+import { resetRuntimeSlots } from "../../../test/support/runtime-slots.ts";
 
 type Result = AgentToolResult<BashToolDetails | undefined>;
 
@@ -33,7 +33,7 @@ const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 afterEach(async () => {
 	await stopAllJobs();
-	resetForegroundBashForTest();
+	resetRuntimeSlots("foregroundBash");
 });
 
 function scenario(failing: boolean) {
@@ -74,7 +74,7 @@ void describe("the single owner of a bash call's command", () => {
 				boolean(),
 				constantFrom<Listener>("none", "throwing", "aborting"),
 				async (order, withAbort, failing, listener) => {
-					resetForegroundBashForTest();
+					resetRuntimeSlots("foregroundBash");
 					setBashUnavailable(undefined);
 					await stopAllJobs();
 					const steps = withAbort ? order : order.filter((step) => step !== "abort");

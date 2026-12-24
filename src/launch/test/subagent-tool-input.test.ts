@@ -1,7 +1,6 @@
 import { afterEach, assert, describe, it } from "../../../test/support/index.ts";
 import { toolContext } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
-import { resetSubagentStateForTest } from "../../../test/support/project.ts";
 import { isolateAmbientSpawnGrant } from "../../../test/support/ambient-spawn-grant.ts";
 
 isolateAmbientSpawnGrant();
@@ -11,6 +10,7 @@ import type { AgentDefaults } from "../../agents/definitions.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../tool/subagent-tools.ts";
 import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../../types.ts";
 import { initializeSpawnWidthForSession, releaseSlots, tryAcquireSlots } from "../spawn-width.ts";
+import { resetSubagentState } from "../../../test/support/running-subagents.ts";
 
 const deniedTools = new Set(["subagent"]);
 
@@ -134,7 +134,7 @@ async function launchWithAgentDefaults(agentDefaults: AgentDefaults) {
 }
 
 void describe("subagent tool input boundary", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("drops privileged launch overrides smuggled onto a single launch", async () => {
 		const { launched, tool } = registerSubagentTool();

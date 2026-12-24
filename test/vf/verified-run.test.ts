@@ -14,12 +14,8 @@ import type { SubagentLaunchContext } from "../../src/launch/prep.ts";
 import { getPackagedCriteriaDir } from "../../src/vf/criteria.ts";
 import { VerifierProfileError } from "../../src/vf/verifier-profile.ts";
 import { readVerifiedRunManifest, verifiedRunFilePaths } from "../../src/vf/run/types.ts";
-import {
-	getLiveSlotCount,
-	initializeSpawnWidthForSession,
-	resetSpawnWidthForTest,
-} from "../../src/launch/spawn-width.ts";
-import { resetSubagentStateForTest, runningSubagents } from "../../src/wiring.ts";
+import { getLiveSlotCount, initializeSpawnWidthForSession } from "../../src/launch/spawn-width.ts";
+import { runningSubagents } from "../../src/wiring.ts";
 import { isPidAlive } from "../../src/process/pid-liveness.ts";
 import { assert, createTestDir, waitUntil } from "../support/index.ts";
 import {
@@ -31,6 +27,8 @@ import {
 } from "../support/verified-runs.ts";
 import { isolateGitForSuite } from "../support/git-repository.ts";
 import { trustProjectForTest } from "../support/project-trust.ts";
+import { resetRuntimeSlots } from "../support/runtime-slots.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
 
 const RUN_TIMEOUT = 120_000;
 
@@ -78,8 +76,8 @@ function setupProject(agentFrontmatter: string) {
 }
 
 afterEach(() => {
-	resetSubagentStateForTest();
-	resetSpawnWidthForTest();
+	resetSubagentState();
+	resetRuntimeSlots("spawnWidth");
 
 	if (fixtureRoot) {
 		rmSync(fixtureRoot, { recursive: true, force: true });

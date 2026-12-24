@@ -3,7 +3,6 @@ import {
 	type MoveCommitter,
 	type MoveOutcome,
 	registerForegroundCall,
-	resetForegroundBashForTest,
 	setBashUnavailable,
 } from "../../foreground-bash-calls.ts";
 import type { ParentMessageSink } from "../../../messaging/parent-delivery.ts";
@@ -11,6 +10,7 @@ import { afterEach, assert, describe, it } from "../../../../test/support/index.
 import { type MoveDeps, moveForegroundRow } from "../foreground-move-route.ts";
 import { OPERATOR_MESSAGE_TYPE } from "../job-message-route.ts";
 import { ownJobs } from "../jobs-source.ts";
+import { resetRuntimeSlots } from "../../../../test/support/runtime-slots.ts";
 
 const MOVED: MoveOutcome = {
 	moved: true,
@@ -25,7 +25,7 @@ const MOVED: MoveOutcome = {
 };
 
 function ownRow(outcome: MoveOutcome) {
-	resetForegroundBashForTest();
+	resetRuntimeSlots("foregroundBash");
 	setBashUnavailable(undefined);
 
 	const committer: MoveCommitter = { prepare: async () => {}, commit: () => outcome };
@@ -57,7 +57,7 @@ function lettersThatFail() {
 }
 
 void describe("the operator's note with a move of this session's call reaches its agent once, whole (review F6)", () => {
-	afterEach(() => resetForegroundBashForTest());
+	afterEach(() => resetRuntimeSlots("foregroundBash"));
 
 	void it("is steered to this session once, whole, also past the 500 bytes the call's text quotes", async () => {
 		const note = `${"é".repeat(400)} look at the lock`;
@@ -111,7 +111,7 @@ void describe("the operator's note with a move of this session's call reaches it
 		let commits = 0;
 		const row = ownRow(MOVED);
 
-		resetForegroundBashForTest();
+		resetRuntimeSlots("foregroundBash");
 		setBashUnavailable(undefined);
 		registerForegroundCall(
 			{ callId: "call-1", runId: currentRunId(), command: "npm test", startedAt: 0, parentId: undefined },

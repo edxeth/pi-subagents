@@ -11,14 +11,15 @@ import {
 } from "../../../test/support/index.ts";
 import { extensionContext } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
-import { resetSubagentStateForTest, subagentsExtension } from "../../../test/support/project.ts";
+import { subagentsExtension } from "../../../test/support/project.ts";
+import { resetSubagentState } from "../../../test/support/running-subagents.ts";
 
 function settleHandlers(recorder: ExtensionRecorder) {
 	return recorder.handlers.get("agent_before_settle")?.length ?? 0;
 }
 
 void describe("cache warming across cached extension factories", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 	void it("a previous parent's module shutdown does not disable the replacement parent's warmer", () => {
 		const dir = createTestDir();
 		mkdirSync(join(dir, "agents"), { recursive: true });

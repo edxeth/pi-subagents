@@ -1,13 +1,11 @@
-import { afterEach, assert, createTestDir, describe, it, join, writeFileSync } from "../support/index.ts";
-import {
-	readSubagentLaunchMetadataForTest,
-	resetSubagentStateForTest,
-	writeSubagentLaunchMetadataEntryForTest,
-} from "../support/project.ts";
+import { afterEach, assert, createTestDir, describe, it, join, writeFileSync } from "../../../test/support/index.ts";
+import { readSubagentLaunchMetadata } from "../launch-metadata-reader.ts";
+import { resetSubagentState } from "../../../test/support/running-subagents.ts";
+import { writeLaunchMetadataEntry } from "../../../test/support/child-session-records.ts";
 
 void describe("auto-exit persistence (legacy background metadata)", () => {
 	afterEach(() => {
-		resetSubagentStateForTest();
+		resetSubagentState();
 	});
 
 	void it("preserves auto-exit: false in persisted metadata", async () => {
@@ -25,7 +23,7 @@ void describe("auto-exit persistence (legacy background metadata)", () => {
 			}) + "\n",
 		);
 
-		await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+		await writeLaunchMetadataEntry(sessionFile, {
 			version: 1,
 			timestamp: new Date().toISOString(),
 			name: "test-child",
@@ -47,7 +45,7 @@ void describe("auto-exit persistence (legacy background metadata)", () => {
 			boundarySystemPrompt: false,
 		});
 
-		const metadata = readSubagentLaunchMetadataForTest(sessionFile);
+		const metadata = readSubagentLaunchMetadata(sessionFile);
 		assert.ok(metadata, "metadata should be readable");
 		assert.equal(metadata.autoExit, false, "autoExit should be false in persisted metadata");
 		assert.equal(metadata.model, "nahcrof/deepseek-v4-flash", "model should be preserved");
@@ -70,7 +68,7 @@ void describe("auto-exit persistence (legacy background metadata)", () => {
 			}) + "\n",
 		);
 
-		await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+		await writeLaunchMetadataEntry(sessionFile, {
 			version: 1,
 			timestamp: new Date().toISOString(),
 			name: "resume-child",
@@ -91,7 +89,7 @@ void describe("auto-exit persistence (legacy background metadata)", () => {
 			boundarySystemPrompt: true,
 		});
 
-		const metadata = readSubagentLaunchMetadataForTest(sessionFile);
+		const metadata = readSubagentLaunchMetadata(sessionFile);
 		assert.ok(metadata, "metadata should be readable");
 
 		assert.equal(metadata.mode, "background");
@@ -115,7 +113,7 @@ void describe("auto-exit persistence (legacy background metadata)", () => {
 			}) + "\n",
 		);
 
-		await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+		await writeLaunchMetadataEntry(sessionFile, {
 			version: 1,
 			timestamp: new Date().toISOString(),
 			name: "no-autoexit-child",
@@ -132,7 +130,7 @@ void describe("auto-exit persistence (legacy background metadata)", () => {
 			boundarySystemPrompt: false,
 		});
 
-		const metadata = readSubagentLaunchMetadataForTest(sessionFile);
+		const metadata = readSubagentLaunchMetadata(sessionFile);
 		assert.ok(metadata, "metadata should be readable even without autoExit");
 		assert.equal(metadata.autoExit, undefined, "autoExit should be undefined when not in metadata");
 	});
@@ -152,7 +150,7 @@ void describe("auto-exit persistence (legacy background metadata)", () => {
 			}) + "\n",
 		);
 
-		await writeSubagentLaunchMetadataEntryForTest(sessionFile, {
+		await writeLaunchMetadataEntry(sessionFile, {
 			version: 1,
 			timestamp: new Date().toISOString(),
 			name: "autoexit-child",
@@ -172,7 +170,7 @@ void describe("auto-exit persistence (legacy background metadata)", () => {
 			boundarySystemPrompt: true,
 		});
 
-		const metadata = readSubagentLaunchMetadataForTest(sessionFile);
+		const metadata = readSubagentLaunchMetadata(sessionFile);
 		assert.ok(metadata, "metadata should be readable");
 		assert.equal(metadata.autoExit, true, "autoExit should be true");
 		assert.equal(metadata.model, "nahcrof/deepseek-v4-flash", "model preserved");

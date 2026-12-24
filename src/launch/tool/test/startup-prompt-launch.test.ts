@@ -4,15 +4,12 @@ import { afterEach, assert, describe, it } from "../../../../test/support/index.
 import { isolateAmbientSpawnGrant } from "../../../../test/support/ambient-spawn-grant.ts";
 import { toolContext } from "../../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../../test/support/extension-recorder.ts";
-import {
-	getLaunchedSubagentResultForTest,
-	resetSubagentStateForTest,
-	setRunningSubagentForTest,
-} from "../../../../test/support/project.ts";
 import { trustProjectForTest } from "../../../../test/support/project-trust.ts";
 import type { RunningSubagent, SubagentParamsInput } from "../../../types.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../subagent-tools.ts";
 import { detailsOf } from "../../../../test/support/report-details.ts";
+import { getLaunchedSubagentResult } from "../../../wiring.ts";
+import { resetSubagentState, setRunningSubagent } from "../../../../test/support/running-subagents.ts";
 
 process.argv = originalArgv;
 
@@ -40,7 +37,7 @@ function backgroundRuntime(watched: string[]) {
 				sessionFile: "/tmp/background-child.jsonl",
 			};
 
-			setRunningSubagentForTest(running);
+			setRunningSubagent(running);
 
 			return running;
 		},
@@ -66,7 +63,7 @@ function backgroundRuntime(watched: string[]) {
 		getWatcherSignal: (_running, controller) => controller.signal,
 		wireSubagentSteerBack: () => {},
 		startWidgetRefresh: () => {},
-		getLaunchedSubagentResult: (running, signal) => getLaunchedSubagentResultForTest(running, signal),
+		getLaunchedSubagentResult: (running, signal) => getLaunchedSubagentResult(running, signal),
 		stopRunningSubagent: async () => {},
 	};
 
@@ -74,7 +71,7 @@ function backgroundRuntime(watched: string[]) {
 }
 
 void describe("launches from a TUI session started as pi @<task file>, the way an interactive subagent starts", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("returns at once with a later report, as the roster's later_message promises", async () => {
 		const recorder = new ExtensionRecorder();

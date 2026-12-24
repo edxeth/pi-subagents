@@ -4,8 +4,8 @@ import subagentsExtension from "../../src/subagents.ts";
 import { type BeforeAgentStartEvent, SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
-import { resetSubagentStateForTest } from "../support/project.ts";
 import { SubagentsExtensionHost } from "../support/subagents-extension-host.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
 
 function writeAgents(dir: string) {
 	const configDir = join(dir, "agent-root");
@@ -33,7 +33,7 @@ function resolveSessionMode(agent: ReturnType<typeof getEffectiveAgentDefinition
 }
 
 void describe("roster filtering", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("filters root and child rosters by visibility and caller whitelist", () => {
 		const dir = createTestDir();

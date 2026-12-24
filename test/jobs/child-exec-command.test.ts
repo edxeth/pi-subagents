@@ -13,7 +13,8 @@ import childExtension from "../../src/child/subagent-done.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
 import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../support/index.ts";
 import { startRun, startSession, stopSession } from "../support/extension-load.ts";
-import { resetSubagentStateForTest, subagentsExtension } from "../support/project.ts";
+import { subagentsExtension } from "../support/project.ts";
+import { resetSubagentState } from "../support/running-subagents.ts";
 
 const WAIT_MS = 5000;
 
@@ -25,7 +26,7 @@ afterEach(async () => {
 	await stopAllJobs();
 
 	for (const key of CHILD_ENV_KEYS) delete process.env[key];
-	resetSubagentStateForTest();
+	resetSubagentState();
 });
 
 function childDir(withCatalog: boolean) {

@@ -1,5 +1,5 @@
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import subagentsExtension, { setRunningSubagentForTest } from "../src/subagents.ts";
+import subagentsExtension from "../src/subagents.ts";
 import {
 	afterEach,
 	assert,
@@ -11,13 +11,13 @@ import {
 	usePrivateAgentDir,
 } from "./support/index.ts";
 import { extensionContext } from "./support/extension-context.ts";
-import { resetSubagentStateForTest } from "./support/project.ts";
 import { SubagentsExtensionHost } from "./support/subagents-extension-host.ts";
+import { setRunningSubagent, resetSubagentState } from "./support/running-subagents.ts";
 
 usePrivateAgentDir({ withAgent: true });
 
 void describe("swarm mode wiring", () => {
-	afterEach(() => resetSubagentStateForTest());
+	afterEach(() => resetSubagentState());
 
 	void it("turns a finished swarm off while only another session's adopted verifier run is running", async () => {
 		const dir = createTestDir();
@@ -38,7 +38,7 @@ void describe("swarm mode wiring", () => {
 		subagentsExtension(host.api);
 		await host.emitAndCollect({ type: "session_start", reason: "startup" }, ctx);
 
-		setRunningSubagentForTest({
+		setRunningSubagent({
 			id: "foreign",
 			name: "foreign",
 			task: "verify",

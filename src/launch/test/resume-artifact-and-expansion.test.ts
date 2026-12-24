@@ -10,7 +10,7 @@ import {
 	join,
 	writeFileSync,
 } from "../../../test/support/index.ts";
-import { writeResumeTaskArtifactForTest } from "../../../test/support/project.ts";
+import { writeResumeTaskArtifact } from "../prompt-artifacts.ts";
 
 function artifactSessionDir(artifactPath: string) {
 	const match = artifactPath.match(/\/([^/]+)\/prompts\/[^/]+\.md$/);
@@ -51,12 +51,7 @@ void describe("resume task artifact session header", () => {
 		void it(`falls back to the file name for the session id when the header is ${label}`, () => {
 			const dir = createTestDir();
 
-			const artifactPath = writeResumeTaskArtifactForTest(
-				"resume-child",
-				"task",
-				writeSessionFirstLine(dir, firstLine),
-				dir,
-			);
+			const artifactPath = writeResumeTaskArtifact("resume-child", "task", writeSessionFirstLine(dir, firstLine), dir);
 
 			assert.equal(artifactSessionDir(artifactPath), "fallback-id");
 		});
@@ -73,8 +68,8 @@ void describe("resume task artifact session header", () => {
 			"bad-cwd.jsonl",
 		);
 
-		const fromHeader = writeResumeTaskArtifactForTest("resume-child", "task", withHeaderCwd, dir);
-		const fromCaller = writeResumeTaskArtifactForTest("resume-child", "task", withBadCwd, dir);
+		const fromHeader = writeResumeTaskArtifact("resume-child", "task", withHeaderCwd, dir);
+		const fromCaller = writeResumeTaskArtifact("resume-child", "task", withBadCwd, dir);
 
 		assert.equal(artifactSessionDir(fromHeader), "abc");
 		assert.equal(artifactSessionDir(fromCaller), "abc");
@@ -85,12 +80,7 @@ void describe("resume task artifact session header", () => {
 	void it("falls back to the file name when the session file does not exist", () => {
 		const dir = createTestDir();
 
-		const artifactPath = writeResumeTaskArtifactForTest(
-			"resume-child",
-			"task",
-			join(dir, "missing-session.jsonl"),
-			dir,
-		);
+		const artifactPath = writeResumeTaskArtifact("resume-child", "task", join(dir, "missing-session.jsonl"), dir);
 
 		assert.equal(artifactSessionDir(artifactPath), "missing-session");
 	});

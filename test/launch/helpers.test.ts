@@ -1,5 +1,6 @@
 import { assert, describe, it } from "../support/index.ts";
-import { buildPiPromptArgsForTest, getShellReadyDelayMs } from "../support/project.ts";
+import { getShellReadyDelayMs } from "../../src/wiring.ts";
+import { buildPiPromptArgs } from "../../src/session/session-files.ts";
 
 void describe("launch helpers", () => {
 	void it("uses a configurable shell-ready delay", () => {
@@ -14,18 +15,18 @@ void describe("launch helpers", () => {
 	});
 
 	void it("inserts a separator before skill prompts for artifact-backed launches", () => {
-		assert.deepEqual(buildPiPromptArgsForTest(["debugger", "pua"], "@/tmp/task.md", false), [
+		assert.deepEqual(buildPiPromptArgs(["debugger", "pua"], "@/tmp/task.md", false), [
 			"",
 			"/skill:debugger",
 			"/skill:pua",
 			"@/tmp/task.md",
 		]);
-		assert.deepEqual(buildPiPromptArgsForTest(["debugger"], "do work", true), ["/skill:debugger", "do work"]);
-		assert.deepEqual(buildPiPromptArgsForTest(["research"], "@/tmp/fork-task.md", true), [
+		assert.deepEqual(buildPiPromptArgs(["debugger"], "do work", true), ["/skill:debugger", "do work"]);
+		assert.deepEqual(buildPiPromptArgs(["research"], "@/tmp/fork-task.md", true), [
 			"",
 			"/skill:research",
 			"@/tmp/fork-task.md",
 		]);
-		assert.deepEqual(buildPiPromptArgsForTest([], "@/tmp/task.md", true), ["", "@/tmp/task.md"]);
+		assert.deepEqual(buildPiPromptArgs([], "@/tmp/task.md", true), ["", "@/tmp/task.md"]);
 	});
 });
