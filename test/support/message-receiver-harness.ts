@@ -1,9 +1,9 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { dirname, join } from "node:path";
 import { type ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
-import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
-import { createLetterId, inboxPathForSession, type Letter } from "../../src/session/inbox.ts";
-import { sessionShutdownEvent, sessionStartEvent } from "../tools/extension-events.ts";
+import { installMessageReceiver } from "../../src/messaging/message-receiver.ts";
+import { createLetterId, inboxPathForSession, type Letter } from "../../src/messaging/inbox.ts";
+import { sessionShutdownEvent, sessionStartEvent } from "./extension-events.ts";
 import { extensionContext } from "./extension-context.ts";
 import { ExtensionRecorder } from "./extension-recorder.ts";
 import { createTestDir } from "./fixture-kit.ts";

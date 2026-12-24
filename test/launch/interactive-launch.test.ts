@@ -1,11 +1,11 @@
 import { spawn, spawnSync } from "node:child_process";
 import { trustProjectForTest } from "../support/project-trust.ts";
 import { realpathSync, rmSync } from "node:fs";
-import { launchBackgroundSubagentWithRuntime } from "../../src/launch/background.ts";
+import { launchBackgroundSubagentWithRuntime } from "../../src/launch/process/background.ts";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { launchInteractiveSubagent } from "../../src/launch/interactive.ts";
-import { runningSubagents } from "../../src/runtime/state.ts";
-import { bindTopLevelTree, leaveTopLevelTree } from "../../src/runtime/tree-identity.ts";
+import { launchInteractiveSubagent } from "../../src/launch/process/interactive.ts";
+import { runningSubagents } from "../../src/child-run/state.ts";
+import { bindTopLevelTree, leaveTopLevelTree } from "../../src/messaging/tree/tree-identity.ts";
 import {
 	ASSISTANT_MSG,
 	assert,
@@ -720,7 +720,7 @@ void describe("interactive launch parity", () => {
 		const noExtIndex = capsule.args.indexOf("--no-extensions");
 		assert.notEqual(noExtIndex, -1);
 		assert.equal(capsule.args[noExtIndex + 1], "-e");
-		assert.ok(capsule.args[noExtIndex + 2].endsWith("/tools/subagent-done.ts"));
+		assert.ok(capsule.args[noExtIndex + 2].endsWith("/child/subagent-done.ts"));
 		const toolsIndex = capsule.args.indexOf("--tools");
 		assert.notEqual(toolsIndex, -1);
 		assert.equal(capsule.args[toolsIndex + 1], "read,grep,subagent_done,subagent_message,subagent_wait_answer");

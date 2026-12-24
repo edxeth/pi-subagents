@@ -130,22 +130,22 @@ void describe("pi-free zone (detached verifier supervisors load no Pi package)",
 
 	void it("reports value imports from the zone into any other file, src or not, and lets type-only imports through", () => {
 		const violations = boundaryViolations({
-			"src/worktree/value.ts": 'import { widget } from "../runtime/widget.ts";\n\nexport const value = widget;\n',
-			"src/worktree/lazy.ts": 'export async function lazy() {\n\treturn import("../runtime/widget.ts");\n}\n',
+			"src/worktree/value.ts": 'import { widget } from "../panel/widget.ts";\n\nexport const value = widget;\n',
+			"src/worktree/lazy.ts": 'export async function lazy() {\n\treturn import("../panel/widget.ts");\n}\n',
 			"src/worktree/types.ts":
-				'import type { Widget } from "../runtime/widget.ts";\n\nexport const types: Widget | null = null;\n',
+				'import type { Widget } from "../panel/widget.ts";\n\nexport const types: Widget | null = null;\n',
 			"src/worktree/helper.ts":
 				'import { helper } from "../../scripts/helper.ts";\n\nexport const viaScripts = helper;\n',
 			"src/worktree/decoys.ts":
-				'// import { x } from "../runtime/widget.ts";\n/* import { y } from "../../scripts/helper.ts"; */\nexport const decoys = \'import("../runtime/widget.ts")\';\n',
-			"src/runtime/widget.ts": "export type Widget = { n: number };\n\nexport const widget: Widget = { n: 1 };\n",
+				'// import { x } from "../panel/widget.ts";\n/* import { y } from "../../scripts/helper.ts"; */\nexport const decoys = \'import("../panel/widget.ts")\';\n',
+			"src/panel/widget.ts": "export type Widget = { n: number };\n\nexport const widget: Widget = { n: 1 };\n",
 			"scripts/helper.ts": "export const helper = 1;\n",
 		});
 
 		assert.deepEqual(violations, [
 			"src/worktree/helper.ts -> scripts/helper.ts",
-			"src/worktree/lazy.ts -> src/runtime/widget.ts",
-			"src/worktree/value.ts -> src/runtime/widget.ts",
+			"src/worktree/lazy.ts -> src/panel/widget.ts",
+			"src/worktree/value.ts -> src/panel/widget.ts",
 		]);
 	});
 

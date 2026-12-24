@@ -14,13 +14,13 @@ import {
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { stopAllJobs } from "../../src/runtime/background-jobs.ts";
+import { stopAllJobs } from "../../src/jobs/background-jobs.ts";
 import {
 	type ForegroundBashCall,
 	listForegroundCalls,
 	resetForegroundBashForTest,
-} from "../../src/runtime/foreground-bash-calls.ts";
-import { installChildJobLifecycle } from "../../src/tools/child-job-lifecycle.ts";
+} from "../../src/jobs/foreground-bash-calls.ts";
+import { installChildJobLifecycle } from "../../src/jobs/command/child-job-lifecycle.ts";
 import { assert, waitUntil } from "./index.ts";
 import { offlineEndpoint } from "./offline-endpoint.ts";
 

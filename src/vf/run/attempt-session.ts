@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { readSubagentLaunchMetadataEntries } from "../../session/launch-metadata-reader.ts";
 import type { PersistedVerifierRunLaunchMetadata } from "../../session/session-files.ts";
-import { readVerifierAttemptSidecar } from "../../session/verifier-attempt-sidecar.ts";
+import { readVerifierAttemptSidecar } from "./verifier-attempt-sidecar.ts";
 import { listVerifiedRuns } from "./client.ts";
 import { verifiedRunsBaseDir } from "./launch.ts";
 import { readVerifiedRunManifest } from "./types.ts";

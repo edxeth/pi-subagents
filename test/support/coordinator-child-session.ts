@@ -16,11 +16,11 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import subagentsExtension from "../../src/index.ts";
-import { resetRuntimeStateForTest, runningSubagents } from "../../src/runtime/state.ts";
-import { wireSubagentSteerBack } from "../../src/runtime/wiring.ts";
+import { resetRuntimeStateForTest, runningSubagents } from "../../src/child-run/state.ts";
+import { wireSubagentSteerBack } from "../../src/wiring.ts";
 import { getSubagentExitSidecarPath } from "../../src/session/exit-sidecar.ts";
 import { isJsonObject, type JsonObject, parseJson } from "../../src/session/session-json.ts";
-import subagentDoneExtension from "../../src/tools/subagent-done.ts";
+import subagentDoneExtension from "../../src/child/subagent-done.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { createDeferred } from "./fixture-kit.ts";
 import { offlineEndpoint } from "./offline-endpoint.ts";

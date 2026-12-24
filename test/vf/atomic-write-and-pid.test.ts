@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { assert, createTestDir } from "../support/index.ts";
 import { atomicWriteFileSync } from "../../src/vf/supervisor/atomic-write.ts";
-import { isPidAlive } from "../../src/runtime/pid-liveness.ts";
+import { isPidAlive } from "../../src/process/pid-liveness.ts";
 
 void describe("atomic file write", () => {
 	void it("atomic writes leave no temp files behind", () => {

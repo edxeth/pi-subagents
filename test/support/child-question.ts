@@ -9,14 +9,14 @@ import {
 	listPendingLetters,
 	type ReceiptVerdict,
 	writeReceipt,
-} from "../../src/session/inbox.ts";
+} from "../../src/messaging/inbox.ts";
 import { isJsonObject, parseJson } from "../../src/session/session-json.ts";
 import { assert } from "./node.ts";
 import { extensionContext, toolContext } from "./extension-context.ts";
 import { ExtensionRecorder } from "./extension-recorder.ts";
 import { createTestDir } from "./fixture-kit.ts";
 import { subagentDoneExtension } from "./project.ts";
-import { sessionShutdownEvent, sessionStartEvent } from "../tools/extension-events.ts";
+import { sessionShutdownEvent, sessionStartEvent } from "./extension-events.ts";
 
 const CHILD_KEYS = [
 	"PI_SUBAGENT_SESSION",

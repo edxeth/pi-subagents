@@ -1,5 +1,5 @@
 import type { AgentDefaults } from "../agents/definitions.ts";
-import { markSubagentBatchBlocking } from "../runtime/state.ts";
+import { markSubagentBatchBlocking } from "../child-run/state.ts";
 import type { SubagentParamsInput } from "../types.ts";
 import {
 	EXEC_COMMAND_TOOL_NAME,

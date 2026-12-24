@@ -1,7 +1,7 @@
 import { join } from "node:path";
-import { writeJobRecord } from "../../src/runtime/background-job-records.ts";
-import { startJob } from "../../src/runtime/background-jobs.ts";
-import { readProcessStart } from "../../src/runtime/process-group-liveness.ts";
+import { writeJobRecord } from "../../src/jobs/background-job-records.ts";
+import { startJob } from "../../src/jobs/background-jobs.ts";
+import { readProcessStart } from "../../src/process/process-group-liveness.ts";
 
 const [recordsDir, dir] = process.argv.slice(2);
 

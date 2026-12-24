@@ -1,6 +1,9 @@
 import { once } from "node:events";
-import { type BackgroundLaunchRuntime, launchBackgroundSubagentWithRuntime } from "../../src/launch/background.ts";
-import { type InteractiveLaunchRuntime, launchInteractiveSubagent } from "../../src/launch/interactive.ts";
+import {
+	type BackgroundLaunchRuntime,
+	launchBackgroundSubagentWithRuntime,
+} from "../../src/launch/process/background.ts";
+import { type InteractiveLaunchRuntime, launchInteractiveSubagent } from "../../src/launch/process/interactive.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { type WorktreeRecord, writeRecord } from "../../src/worktree/record.ts";
 import { assert, createTestDir, writeExecutable } from "./index.ts";

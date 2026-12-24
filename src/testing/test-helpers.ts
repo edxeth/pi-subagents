@@ -13,13 +13,13 @@ import {
 	type SubagentTitleParams,
 	shouldReapStableTerminalSummary,
 } from "../agents/titles.ts";
-import { getPiInvocation, getSubagentChildProcessEnv } from "../launch/child-command.ts";
+import { getPiInvocation, getSubagentChildProcessEnv } from "../launch/process/child-command.ts";
 import {
 	buildChildContextBoundary,
 	CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT,
 	type ChildContextBoundaryOptions,
 } from "../launch/context-boundary.ts";
-import { parseEnvString } from "../launch/env.ts";
+import { parseEnvString } from "../launch/process/env.ts";
 import {
 	enforceAgentFrontmatter,
 	getSubagentAgentRequirementError,
@@ -42,18 +42,18 @@ import {
 	resolveAvailableModelRef,
 } from "../launch/prep.ts";
 import { buildPersistedSubagentLaunchMetadata } from "../launch/launch-metadata.ts";
-import { getSkillVisibilitySpec } from "../launch/skill-visibility.ts";
+import { getSkillVisibilitySpec } from "../launch/skills/skill-visibility.ts";
 import { writeResumeTaskArtifact, writeSystemPromptArtifact } from "../launch/prompt-artifacts.ts";
 import {
 	buildResumePiArgs,
 	buildShellChangeDirectoryPrefix,
 	getResumeCwd,
 	resolveResumeLaunchMetadata,
-} from "../launch/resume.ts";
-import { resolveSubagentRuntimePaths } from "../launch/runtime-paths.ts";
+} from "../resume/resume.ts";
+import { resolveSubagentRuntimePaths } from "../launch/process/runtime-paths.ts";
 import { getNoSessionSeedMode } from "../launch/seed-child-session.ts";
-import { publishRunningSubagentCount } from "../runtime/nested-lifecycle.ts";
-import { resolveResumeLaunchMetadataForInvocation } from "../runtime/resume-invocation.ts";
+import { publishRunningSubagentCount } from "../child-run/nested-lifecycle.ts";
+import { resolveResumeLaunchMetadataForInvocation } from "../resume/resume-invocation.ts";
 import { ChildSessionStorage } from "../session/child-session-storage.ts";
 import { readSubagentLaunchMetadata } from "../session/launch-metadata-reader.ts";
 import {
@@ -74,8 +74,8 @@ import {
 	getSubagentToolsWarning,
 	resolveDenyTools,
 } from "../tools/policy.ts";
-import { isOneShotPromptInvocation } from "../tools/startup-invocation.ts";
-import { getSubagentNameError, withToolWarning } from "../tools/subagent-tools.ts";
+import { isOneShotPromptInvocation } from "../child/startup-invocation.ts";
+import { getSubagentNameError, withToolWarning } from "../launch/tool/subagent-tools.ts";
 import type { RunningSubagent, SessionEntryLike, SubagentParamsInput } from "../types.ts";
 
 export function resolveDenyToolsForTest(agentDefs: AgentDefaults | null) {

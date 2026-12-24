@@ -1,7 +1,7 @@
 import { type PackageSource, SettingsManager } from "@earendil-works/pi-coding-agent";
 import type { AgentDefaults } from "../agents/definitions.ts";
 import type { ResumeMode } from "../session/session-files.ts";
-import { parseCommandWords } from "./child-command.ts";
+import { parseCommandWords } from "./process/child-command.ts";
 import { createInstalledPackageLookup, type PackageScope, parsePackageEntry } from "./installed-packages.ts";
 
 interface NpmSource {

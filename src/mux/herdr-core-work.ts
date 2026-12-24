@@ -1,4 +1,4 @@
-import { createRenewingWorkReporter } from "../runtime/renewing-work-reporter.ts";
+import { createRenewingWorkReporter } from "./renewing-work-reporter.ts";
 import { labelHerdrCoreTerminalAsync } from "./herdr-core.ts";
 
 export const HERDR_CORE_WORK_LABEL = "pi-subagents.work.v1";

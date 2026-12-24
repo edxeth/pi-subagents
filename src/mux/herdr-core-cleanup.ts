@@ -2,8 +2,8 @@ import { accessSync, constants as fsConstants } from "node:fs";
 import { hostname } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { nodeScriptArgv } from "../launch/script-argv.ts";
-import { traceSubagentLaunch } from "../launch/trace.ts";
+import { nodeScriptArgv } from "../launch/process/script-argv.ts";
+import { traceSubagentLaunch } from "../launch/process/trace.ts";
 import { isCliJsonObject, stringField } from "./cli-json.ts";
 import {
 	HOSTED_BACKGROUND_LABEL,

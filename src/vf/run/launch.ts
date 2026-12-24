@@ -2,12 +2,12 @@ import { getProjectCacheDir } from "../../cache-paths.ts";
 import { readFileSync } from "node:fs";
 import { isJsonObject, parseJson, readJsonString } from "../../session/session-json.ts";
 import type { AgentDefaults } from "../../agents/definitions.ts";
-import { buildParentEnvSnapshot } from "../../launch/child-env.ts";
-import { buildBackgroundLaunchPlan } from "../../launch/background.ts";
+import { buildParentEnvSnapshot } from "../../launch/process/child-env.ts";
+import { buildBackgroundLaunchPlan } from "../../launch/process/background.ts";
 import type { SubagentLaunchContext } from "../../launch/prep.ts";
 import { ChildWorktreeError } from "../../worktree/errors.ts";
 import type { Checkout } from "../../worktree/paths.ts";
-import { runningSubagents } from "../../runtime/state.ts";
+import { runningSubagents } from "../../child-run/state.ts";
 import {
 	claimSpawnWidthSlot,
 	getSpawnWidthLimit,
@@ -15,7 +15,7 @@ import {
 	releaseSpawnWidthSlotOnCompletion,
 	spawnWidthRefusal,
 	tryAcquireSlots,
-} from "../../runtime/spawn-width.ts";
+} from "../../launch/spawn-width.ts";
 import { SPAWNING_TOOL_NAMES, SUBAGENT_MESSAGE_TOOL_NAME } from "../../tools/tool-names.ts";
 import type { RunningSubagent, SubagentParamsInput } from "../../types.ts";
 import { trustedAgentProjectCwd } from "../../agents/project-agent-trust.ts";

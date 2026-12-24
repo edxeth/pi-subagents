@@ -1,7 +1,7 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanupNoSessionSessionFile } from "../../src/launch/prep.ts";
-import { createLetterId, inboxPathForSession, writeLetter } from "../../src/session/inbox.ts";
+import { createLetterId, inboxPathForSession, writeLetter } from "../../src/messaging/inbox.ts";
 import { assert, createTestDir, describe, it } from "../support/index.ts";
 
 function childWithLetter() {

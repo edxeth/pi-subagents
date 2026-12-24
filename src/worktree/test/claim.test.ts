@@ -13,7 +13,7 @@ import { lstat, readdir } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { after, describe, it } from "node:test";
 import { Type } from "typebox";
-import type { ProcessProbe } from "../../runtime/process-group-liveness.ts";
+import type { ProcessProbe } from "../../process/process-group-liveness.ts";
 import { ChildWorktreeError } from "../errors.ts";
 import { isProcessProvenGone } from "../liveness.ts";
 import { acquireClaim, writeChildIdentity, writeRecord } from "../record.ts";

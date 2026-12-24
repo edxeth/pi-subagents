@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import type { AgentDefaults } from "../agents/definitions.ts";
 import { getAgentConfigDir } from "../agents/definitions.ts";
 import { herdrAppRequiredMessage, isHerdrAppSetup } from "../mux.ts";
-import { parseTimeoutWarnThreshold } from "../tools/timeout-reminders.ts";
+import { parseTimeoutWarnThreshold } from "../child/timeout-reminders.ts";
 import type { ParentClosePolicy, RunningSubagent, SubagentParamsInput, SubagentTimeoutBudget } from "../types.ts";
 
 export function getSubagentAgentRequirementError(

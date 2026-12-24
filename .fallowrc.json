@@ -21,7 +21,7 @@
 	// Oxlint runs the tsrs binary for its type-aware rules (`options.typeAware` in .oxlintrc.json); nothing imports it.
 	"ignoreDependencies": ["tsrs"],
 	"dynamicallyLoaded": [
-		"src/launch/run-child.mjs",
+		"src/launch/process/run-child.mjs",
 		"src/mux/herdr-core-reaper.mjs",
 		"scripts/live-vf-candidate-router.mjs",
 		"scripts/live-slow-check.fixture.mjs",
@@ -47,6 +47,8 @@
 		"zones": [
 			// Tests next to zone files load in the test runner, not in the supervisor.
 			{ "name": "tests", "patterns": ["src/**/test/**"] },
+			// Fallow's `*` also matches `/`, so `src/worktree/*.ts` below would take in this folder, which runs inside Pi.
+			{ "name": "worktree-lifecycle", "patterns": ["src/worktree/lifecycle/**"] },
 			{
 				"name": "pi-free",
 				"patterns": [
@@ -63,16 +65,16 @@
 					"src/vf/run/types.ts",
 					"src/vf/flatten.ts",
 					"src/vf/model-ref.ts",
-					"src/launch/child-input.ts",
+					"src/launch/process/child-input.ts",
 					"src/agents/config-dir.ts",
 					"src/cache-paths.ts",
 					"src/agents/definitions.ts",
 					"src/agents/message-rule-fields.ts",
 					"src/agents/message-rule-syntax.ts",
 					"src/agents/model-refs.ts",
-					"src/runtime/pid-liveness.ts",
-					"src/runtime/process-group-liveness.ts",
-					"src/runtime/process-identity-rows.ts",
+					"src/process/pid-liveness.ts",
+					"src/process/process-group-liveness.ts",
+					"src/process/process-identity-rows.ts",
 					"src/session/session-json.ts",
 					"src/session/session.ts",
 					"src/tools/optional-dependency.ts",
@@ -81,7 +83,7 @@
 			},
 			{ "name": "pi-host", "patterns": ["**"] }
 		],
-		"rules": [{ "from": "pi-free", "allow": ["pi-free"], "allowTypeOnly": ["pi-host"] }]
+		"rules": [{ "from": "pi-free", "allow": ["pi-free"], "allowTypeOnly": ["pi-host", "worktree-lifecycle"] }]
 	},
 	"rules": {
 		"unused-files": "error",

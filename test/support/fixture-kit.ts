@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { loadAgentDefaults as loadAgentDefaultsFromDefinitions } from "../../src/agents/definitions.ts";
-import { resolveSubagentCwd } from "../../src/launch/runtime-paths.ts";
+import { resolveSubagentCwd } from "../../src/launch/process/runtime-paths.ts";
 import { getEntries } from "../../src/session/session.ts";
 import { isJsonObject, type JsonValue } from "../../src/session/session-json.ts";
 import { removeTempRoot, trackTempRoot } from "./temp-roots.ts";

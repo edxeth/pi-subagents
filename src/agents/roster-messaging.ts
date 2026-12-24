@@ -6,7 +6,7 @@ import {
 	parentFactsForChildren,
 	readOwnMessageRules,
 	ruleMatches,
-} from "../runtime/message-rules.ts";
+} from "../messaging/message-rules.ts";
 
 export interface MessagingParty {
 	agent: string;

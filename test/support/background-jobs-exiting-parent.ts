@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { startJob, stopAllJobs } from "../../src/runtime/background-jobs.ts";
+import { startJob, stopAllJobs } from "../../src/jobs/background-jobs.ts";
 import { waitUntil } from "./fixture-kit.ts";
 
 const PID_FILE_WAIT_MS = 5000;

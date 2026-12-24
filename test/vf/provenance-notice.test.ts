@@ -2,12 +2,12 @@ import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { isJsonObject } from "../../src/session/session-json.ts";
-import { resetSpawnWidthForTest } from "../../src/runtime/spawn-width.ts";
-import { resetSubagentStateForTest } from "../../src/runtime/wiring.ts";
+import { resetSpawnWidthForTest } from "../../src/launch/spawn-width.ts";
+import { resetSubagentStateForTest } from "../../src/wiring.ts";
 import { adoptVerifiedRuns } from "../../src/vf/run/adopt.ts";
 import { verifiedRunsBaseDir } from "../../src/vf/run/launch.ts";
 import { writeVerifiedRunManifest } from "../../src/vf/run/types.ts";
-import { recordingParent } from "../runtime/parent-messages.ts";
+import { recordingParent } from "../support/parent-messages.ts";
 import { assert, createTestDir, waitUntil } from "../support/index.ts";
 import { storedHandedBackManifest, storedLegacyManifest, writeStoredVerifiedRun } from "../support/verified-runs.ts";
 

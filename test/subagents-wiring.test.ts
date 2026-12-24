@@ -10,10 +10,10 @@ import {
 	isSubagentBatchBlocking,
 	requestSubagentBatchStop,
 	resetSubagentBatchStopRequest,
-} from "../src/runtime/state.ts";
+} from "../src/child-run/state.ts";
 import { getProjectName } from "../src/cache-paths.ts";
-import { jobRecordsDir, writeJobRecord } from "../src/runtime/background-job-records.ts";
-import { launchJobLogEnv } from "../src/runtime/job-log-folders.ts";
+import { jobRecordsDir, writeJobRecord } from "../src/jobs/background-job-records.ts";
+import { launchJobLogEnv } from "../src/jobs/log/job-log-folders.ts";
 import { readVerifiedRunDeliveryReceipt, verifiedRunFilePaths, writeVerifiedRunManifest } from "../src/vf/run/types.ts";
 import {
 	afterEach,
@@ -37,7 +37,7 @@ import {
 	messageEndEvent,
 	toolCallEvent,
 	turnStartEvent,
-} from "./tools/extension-events.ts";
+} from "./support/extension-events.ts";
 import { isolateAmbientSpawnGrant } from "./support/ambient-spawn-grant.ts";
 import { rendererTheme } from "./support/theme.ts";
 import { ADOPTION_SESSION_ID, adoptionManifest, seedSettledRun } from "./support/verified-run-adoption.ts";
@@ -944,7 +944,7 @@ void describe("subagents extension wiring", () => {
 
 		void it("keeps the background job sweep module out of every static import below src", () => {
 			const sourceRoot = join(import.meta.dirname, "..", "src");
-			const sweepModule = join(sourceRoot, "runtime", "background-job-sweep.ts");
+			const sweepModule = join(sourceRoot, "jobs", "background-job-sweep.ts");
 
 			assert.deepEqual(
 				listSourceFiles(sourceRoot).filter((file) =>

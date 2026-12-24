@@ -2,13 +2,13 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runningIds } from "../src/runtime/child-history-entries.ts";
-import { listPage } from "../src/runtime/child-history-list.ts";
-import { openPage } from "../src/runtime/child-history-open.ts";
-import { formatSummary } from "../src/runtime/child-observation.ts";
-import { parseSteps } from "../src/runtime/step-range.ts";
-import { compileSearch } from "../src/session/search-pattern.ts";
-import { activeBranchLines, readHistoryIndex } from "../src/session/session-history-index.ts";
+import { runningIds } from "../src/observe/history/child-history-entries.ts";
+import { listPage } from "../src/observe/history/child-history-list.ts";
+import { openPage } from "../src/observe/history/child-history-open.ts";
+import { formatSummary } from "../src/observe/child-observation.ts";
+import { parseSteps } from "../src/observe/history/step-range.ts";
+import { compileSearch } from "../src/observe/history/search-pattern.ts";
+import { activeBranchLines, readHistoryIndex } from "../src/observe/history/session-history-index.ts";
 
 const LARGE_EVERY = 200;
 const TARGET_BYTES = Number(process.env.BENCH_SESSION_MB ?? 50) * 1024 * 1024;

@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, wr
 import { join } from "node:path";
 import { after, afterEach, describe, it } from "node:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/runtime/resume-service.ts";
+import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/resume/resume-service.ts";
 import { getPackagedCriteriaDir } from "../../src/vf/criteria.ts";
 import { adoptVerifiedRuns } from "../../src/vf/run/adopt.ts";
 import { verifiedRunToSubagentResult } from "../../src/vf/run/launch-delivery.ts";
@@ -25,7 +25,7 @@ import {
 	type VerifiedRunManifest,
 } from "../../src/vf/run/types.ts";
 import { releaseAttemptClaims } from "../../src/vf/supervisor/attempt-worktrees.ts";
-import { isPidAlive } from "../../src/runtime/pid-liveness.ts";
+import { isPidAlive } from "../../src/process/pid-liveness.ts";
 import { sweepLeftoverWorktrees } from "../../src/worktree/sweep.ts";
 import { assert, createTestDir } from "../support/index.ts";
 import { provisionAttemptRun } from "../support/attempt-runs.ts";

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { isMuxAvailable, resolveHerdrPlacementPolicy } from "../mux.ts";
 import { ChildSessionStorage } from "../session/child-session-storage.ts";
 import { getEntryCount } from "../session/session.ts";
-import { writeVerifierAttemptSidecar } from "../session/verifier-attempt-sidecar.ts";
+import { writeVerifierAttemptSidecar } from "../vf/run/verifier-attempt-sidecar.ts";
 import {
 	type PersistedSubagentLaunchMetadata,
 	type PersistedVerifierRunLaunchMetadata,
@@ -13,10 +13,10 @@ import {
 import type { SubagentParamsInput, WorktreeFallback } from "../types.ts";
 import { buildAppendSystemPromptEnv } from "./append-system.ts";
 import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
-import { parseEnvString } from "./env.ts";
+import { parseEnvString } from "./process/env.ts";
 import { buildPersistedSubagentLaunchMetadata } from "./launch-metadata.ts";
 import { freezeLaunchBlueprint, type LaunchRuntimeOverrides, resolveForcedChildCwd } from "./launch-overrides.ts";
-import { PI_SUBAGENT_TREE_DIR } from "../runtime/tree-membership.ts";
+import { PI_SUBAGENT_TREE_DIR } from "../messaging/tree/tree-membership.ts";
 import { newRunUsageFile, PI_SUBAGENT_RUN_USAGE_FILE } from "../session/run-usage.ts";
 import { resolveSubagentNoSession, resolveSubagentParentClosePolicy } from "./policy.ts";
 import {
@@ -36,7 +36,7 @@ import {
 	type ProvisionedChildWorktree,
 	provisionedChildWorktreeEnv,
 	runDiscardingOnFailure,
-} from "./worktree-launch.ts";
+} from "../worktree/lifecycle/worktree-launch.ts";
 
 interface CoordinationOptions {
 	mode: ResumeMode;

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseEnvString } from "../launch/env.ts";
+import { parseEnvString } from "../launch/process/env.ts";
 import { getAgentConfigDir, trustedProjectAgentsDir } from "../agents/definitions.ts";
 import { Type } from "typebox";
 import { Value } from "typebox/value";

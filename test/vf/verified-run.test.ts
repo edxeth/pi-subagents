@@ -9,7 +9,7 @@ import {
 	waitForVerifiedRunResult,
 } from "../../src/vf/run/client.ts";
 import { launchVerifiedFanOut, VerifiedLaunchError, verifiedRunsBaseDir } from "../../src/vf/run/launch.ts";
-import { resolveSubagentCwd } from "../../src/launch/runtime-paths.ts";
+import { resolveSubagentCwd } from "../../src/launch/process/runtime-paths.ts";
 import type { SubagentLaunchContext } from "../../src/launch/prep.ts";
 import { getPackagedCriteriaDir } from "../../src/vf/criteria.ts";
 import { VerifierProfileError } from "../../src/vf/verifier-profile.ts";
@@ -18,9 +18,9 @@ import {
 	getLiveSlotCount,
 	initializeSpawnWidthForSession,
 	resetSpawnWidthForTest,
-} from "../../src/runtime/spawn-width.ts";
-import { resetSubagentStateForTest, runningSubagents } from "../../src/runtime/wiring.ts";
-import { isPidAlive } from "../../src/runtime/pid-liveness.ts";
+} from "../../src/launch/spawn-width.ts";
+import { resetSubagentStateForTest, runningSubagents } from "../../src/wiring.ts";
+import { isPidAlive } from "../../src/process/pid-liveness.ts";
 import { assert, createTestDir, waitUntil } from "../support/index.ts";
 import {
 	buildSupervisedRun,

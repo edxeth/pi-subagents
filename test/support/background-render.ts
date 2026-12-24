@@ -3,25 +3,25 @@ import { Theme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { BackgroundJob, Leftovers } from "../../src/runtime/background-jobs.ts";
+import type { BackgroundJob, Leftovers } from "../../src/jobs/background-jobs.ts";
 import { assert } from "./index.ts";
 import { ExtensionRecorder } from "./extension-recorder.ts";
 import { RENDER_KEY_HINTS, RENDERER_THEME_BACKGROUND, RENDERER_THEME_FOREGROUND, rendererTheme } from "./theme.ts";
-import { stripAnsi } from "../tools/overlay-harness.ts";
+import { stripAnsi } from "./overlay-harness.ts";
 import {
 	type BackgroundDisplay,
 	endedStopDisplay,
 	type LeftoverStop,
 	exitDisplay,
 	statusDisplay,
-} from "../../src/tools/background-command-display.ts";
+} from "../../src/jobs/command/background-command-display.ts";
 import {
 	type BackgroundCallArgs,
 	renderBackgroundCall,
 	renderBackgroundResult,
-} from "../../src/tools/background-command-render.ts";
-import { registerBackgroundExitRenderer } from "../../src/tools/background-exit-render.ts";
-import type { Paint } from "../../src/tools/subagent-status-paint.ts";
+} from "../../src/jobs/command/background-command-render.ts";
+import { registerBackgroundExitRenderer } from "../../src/jobs/command/background-exit-render.ts";
+import type { Paint } from "../../src/observe/subagent-status-paint.ts";
 
 export const theme = rendererTheme();
 

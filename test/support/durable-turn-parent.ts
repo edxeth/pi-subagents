@@ -10,7 +10,7 @@ import {
 	startBackgroundParent,
 } from "./background-parent-process.ts";
 import { assert } from "./index.ts";
-import { watchBackgroundSubagentWithRuntime } from "../../src/runtime/background-watch.ts";
+import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 
 export const SIGTERM_EXIT_CODE = 143;

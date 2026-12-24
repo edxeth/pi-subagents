@@ -5,10 +5,10 @@ import { afterEach, describe, it } from "node:test";
 import { loadAgentDefaults } from "../../src/agents/definitions.ts";
 import { getProjectName } from "../../src/cache-paths.ts";
 import type { SubagentLaunchContext } from "../../src/launch/prep.ts";
-import { resolveSubagentCwd } from "../../src/launch/runtime-paths.ts";
-import { resetSpawnWidthForTest } from "../../src/runtime/spawn-width.ts";
-import { resetSubagentStateForTest } from "../../src/runtime/wiring.ts";
-import { WORKTREE_NOTE_SECTION } from "../../src/tools/worktree-child-hooks.ts";
+import { resolveSubagentCwd } from "../../src/launch/process/runtime-paths.ts";
+import { resetSpawnWidthForTest } from "../../src/launch/spawn-width.ts";
+import { resetSubagentStateForTest } from "../../src/wiring.ts";
+import { WORKTREE_NOTE_SECTION } from "../../src/worktree/lifecycle/worktree-child-hooks.ts";
 import { cancelVerifiedRun } from "../../src/vf/run/client.ts";
 import { launchVerifiedFanOut } from "../../src/vf/run/launch.ts";
 import { readVerifiedRunManifest, type VerifiedCandidateSpec } from "../../src/vf/run/types.ts";
@@ -19,7 +19,7 @@ import { subagentDoneExtension } from "../support/project.ts";
 import { gitRun as run, setupVerifiedRunFixture } from "../support/verified-runs.ts";
 import { isolateGitForSuite } from "../support/git-repository.ts";
 import { trustProjectForTest } from "../support/project-trust.ts";
-import { beforeAgentStartEvent } from "../tools/extension-events.ts";
+import { beforeAgentStartEvent } from "../support/extension-events.ts";
 
 const RUN_TIMEOUT = 120_000;
 

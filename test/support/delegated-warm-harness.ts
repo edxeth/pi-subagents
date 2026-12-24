@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import type { Api, Model, Usage } from "@earendil-works/pi-ai";
-import { createCacheWarmPlanner } from "../../src/runtime/cache-warming-policy.ts";
-import { loadNativeCacheSupport } from "../../src/runtime/cache-warming-runtime.ts";
+import { createCacheWarmPlanner } from "../../src/cache-warming/cache-warming-policy.ts";
+import { loadNativeCacheSupport } from "../../src/cache-warming/cache-warming-runtime.ts";
 import {
 	DelegatedCacheWarmer,
 	type DelegatedWarmRequest,
 	type DelegatedWarmUsage,
-} from "../../src/runtime/delegated-cache-warmer.ts";
-import { outstandingWork } from "../../src/runtime/outstanding-work.ts";
+} from "../../src/cache-warming/delegated-cache-warmer.ts";
+import { outstandingWork } from "../../src/child-run/outstanding-work.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 
 const compatibility = loadNativeCacheSupport();

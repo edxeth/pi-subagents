@@ -5,8 +5,8 @@ import type {
 	ExtensionContext,
 	SessionEntry,
 } from "@earendil-works/pi-coding-agent";
-import { isSubagentChildEnvironment } from "../runtime/child-environment.ts";
-import { getSpawnWidthConfigError, getSpawnWidthLimit } from "../runtime/spawn-width.ts";
+import { isSubagentChildEnvironment } from "../launch/child-environment.ts";
+import { getSpawnWidthConfigError, getSpawnWidthLimit } from "../launch/spawn-width.ts";
 import { createSwarmBoard, readBoardProgress } from "./swarm-board.ts";
 import {
 	hasContinuedBoardState,
@@ -32,7 +32,7 @@ import {
 	SWARM_STOP_MESSAGE_TYPE,
 } from "./swarm-message-types.ts";
 import { readSwarmOnBranch, SWARM_STATE_ENTRY_TYPE, swarmOffState, swarmOnState } from "./swarm-state.ts";
-import { shortcutLabel } from "../runtime/extension-keybindings.ts";
+import { shortcutLabel } from "../keybindings/extension-keybindings.ts";
 
 const USAGE =
 	"Usage: /swarm <task> starts a swarm, or adds the task to the active one; /swarm stop stops it; /swarm alone shows this.";

@@ -1,6 +1,6 @@
 import { coordinateSubagentLaunch } from "../launch-coordinator.ts";
 import { trustProjectForTest } from "../../../test/support/project-trust.ts";
-import { buildBackgroundLaunchPlan } from "../background.ts";
+import { buildBackgroundLaunchPlan } from "../process/background.ts";
 import {
 	ASSISTANT_MSG,
 	assert,

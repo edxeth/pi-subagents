@@ -16,7 +16,7 @@ import {
 } from "../../../test/support/index.ts";
 import { extensionContext } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
-import { sessionShutdownEvent, sessionStartEvent, turnEndEvent } from "../../../test/tools/extension-events.ts";
+import { sessionShutdownEvent, sessionStartEvent, turnEndEvent } from "../../../test/support/extension-events.ts";
 
 const dirs: string[] = [];
 

@@ -1,5 +1,5 @@
 import type { AgentDefaults } from "../agents/definitions.ts";
-import { launchMessageRules } from "../runtime/message-rules.ts";
+import { launchMessageRules } from "../messaging/message-rules.ts";
 import {
 	type PersistedSubagentLaunchMetadata,
 	type PersistedWorktreeLaunchMetadata,

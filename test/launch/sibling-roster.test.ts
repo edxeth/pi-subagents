@@ -2,11 +2,11 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { trustProjectForTest } from "../support/project-trust.ts";
 import { parseMessageRule } from "../../src/agents/message-rule-syntax.ts";
 import type { AgentDefaults } from "../../src/agents/definitions.ts";
-import { buildBackgroundLaunchPlan } from "../../src/launch/background.ts";
+import { buildBackgroundLaunchPlan } from "../../src/launch/process/background.ts";
 import { siblingRosterLine } from "../../src/launch/sibling-roster.ts";
-import { runningSubagents } from "../../src/runtime/state.ts";
-import { bindTopLevelTree, leaveTopLevelTree } from "../../src/runtime/tree-identity.ts";
-import { memberIdForInbox } from "../../src/session/tree-directory.ts";
+import { runningSubagents } from "../../src/child-run/state.ts";
+import { bindTopLevelTree, leaveTopLevelTree } from "../../src/messaging/tree/tree-identity.ts";
+import { memberIdForInbox } from "../../src/messaging/tree/tree-directory.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import {
 	afterEach,

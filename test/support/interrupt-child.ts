@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { inboxPathForSession } from "../../src/session/inbox.ts";
+import { inboxPathForSession } from "../../src/messaging/inbox.ts";
 import { isJsonObject, parseJson, readJsonBoolean } from "../../src/session/session-json.ts";
 import { createTestDir } from "./fixture-kit.ts";
 import { envWithoutSubagentIdentity } from "./env.ts";
@@ -11,7 +11,7 @@ const repoRoot = resolve(import.meta.dirname, "..", "..");
 
 const PI_CLI = join(repoRoot, "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli.js");
 
-const CHILD_EXTENSION = join(repoRoot, "src", "tools", "subagent-done.ts");
+const CHILD_EXTENSION = join(repoRoot, "src", "child", "subagent-done.ts");
 
 const EVENT_STREAM = join(repoRoot, "node_modules", "@earendil-works", "pi-ai", "dist", "utils", "event-stream.js");
 

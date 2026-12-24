@@ -26,11 +26,11 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import subagentsExtension from "../../src/index.ts";
-import { type AdoptedJob, adoptJob } from "../../src/runtime/adopted-jobs.ts";
-import { stopAllJobs } from "../../src/runtime/background-jobs.ts";
-import { registerDelegatedCacheWarming } from "../../src/runtime/cache-warming-provider.ts";
-import type { CacheRuntimeHosts } from "../../src/runtime/cache-warming-runtime.ts";
-import { outstandingWork } from "../../src/runtime/outstanding-work.ts";
+import { type AdoptedJob, adoptJob } from "../../src/jobs/adopted-jobs.ts";
+import { stopAllJobs } from "../../src/jobs/background-jobs.ts";
+import { registerDelegatedCacheWarming } from "../../src/cache-warming/cache-warming-provider.ts";
+import type { CacheRuntimeHosts } from "../../src/cache-warming/cache-warming-runtime.ts";
+import { outstandingWork } from "../../src/child-run/outstanding-work.ts";
 import { offlineEndpoint } from "./offline-endpoint.ts";
 
 interface CacheWarmingFixtureState {

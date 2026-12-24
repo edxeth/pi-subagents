@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
-import { isPidAlive } from "../src/runtime/pid-liveness.ts";
+import { isPidAlive } from "../src/process/pid-liveness.ts";
 import {
 	agentFrontmatter,
 	childToolNames,

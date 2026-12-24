@@ -13,8 +13,8 @@ import {
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { installMessageReceiver, resetMessageReceiverForTest } from "../../src/runtime/message-receiver.ts";
-import { inboxPathForSession } from "../../src/session/inbox.ts";
+import { installMessageReceiver, resetMessageReceiverForTest } from "../../src/messaging/message-receiver.ts";
+import { inboxPathForSession } from "../../src/messaging/inbox.ts";
 import { isJsonObject, type JsonValue, parseJson, readJsonString } from "../../src/session/session-json.ts";
 import { createDeferred, type Deferred } from "./fixture-kit.ts";
 import { PARENT_INBOX } from "./message-receiver-harness.ts";

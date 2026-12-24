@@ -127,7 +127,7 @@ if (mode === "exit-sidecar-supersede") {
 		positiveRejected: values.map((value) => readPositiveJsonNumber(value) === undefined),
 	}));
 } else if (mode === "child-job-lifecycle") {
-	const { installChildJobLifecycle } = await import(new URL("child-job-lifecycle.ts", srcUrl));
+	const { installChildJobLifecycle } = await import(new URL("jobs/command/child-job-lifecycle.ts", srcRootUrl));
 	const sessionBash = installChildJobLifecycle({ ...pi, getAllTools: () => [], getActiveTools: () => [] });
 	process.stdout.write(JSON.stringify({ lifecycle: "installed", owned: sessionBash.owned() }));
 } else if (mode === "loader-failure") {
@@ -149,7 +149,7 @@ if (mode === "exit-sidecar-supersede") {
 	}
 	process.stdout.write(JSON.stringify(outcome));
 } else {
-	const registerSubagentDone = (await import(new URL("subagent-done.ts", srcUrl))).default;
+	const registerSubagentDone = (await import(new URL("child/subagent-done.ts", srcRootUrl))).default;
 	registerSubagentDone(pi);
 }
 

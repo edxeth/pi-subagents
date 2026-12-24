@@ -1,5 +1,5 @@
-import { registerOutstandingWorkReporting } from "./runtime/work-reporting.ts";
-import { registerDelegatedCacheWarming } from "./runtime/cache-warming-provider.ts";
+import { registerOutstandingWorkReporting } from "./mux/work-reporting.ts";
+import { registerDelegatedCacheWarming } from "./cache-warming/cache-warming-provider.ts";
 import type { ExtensionAPI, ExtensionContext, MessageEndEvent, ToolCallEvent } from "@earendil-works/pi-coding-agent";
 import type { AgentList } from "./agents/agent-list.ts";
 import { noticeHiddenInteractiveAgents } from "./agents/herdr-app-notice.ts";
@@ -8,8 +8,8 @@ import {
 	renderAgentListSection,
 } from "./agents/agent-list.ts";
 import { agentListFailureReporter, agentListInTranscript, SUBAGENTS_SECTION } from "./agents/roster-section.ts";
-import { topLevelMessageRulesSection } from "./tools/message-rules-section.ts";
-import { applyPromptSections } from "./tools/prompt-sections.ts";
+import { topLevelMessageRulesSection } from "./messaging/tool/message-rules-section.ts";
+import { applyPromptSections } from "./child/prompt-sections.ts";
 import type { AgentDefaults } from "./agents/definitions.ts";
 import { registeredModelCheck } from "./agents/model-refs.ts";
 import {
@@ -24,31 +24,31 @@ import {
 	resolveSubagentBlocking,
 	resolveSubagentNoSession,
 } from "./launch/policy.ts";
-import { resolveSubagentCwd } from "./launch/runtime-paths.ts";
+import { resolveSubagentCwd } from "./launch/process/runtime-paths.ts";
 import { getNoSessionSeedMode } from "./launch/seed-child-session.ts";
-import { getSpawnWidthConfigError, initializeSpawnWidthForSession } from "./runtime/spawn-width.ts";
-import { publishRunningSubagentCount } from "./runtime/nested-lifecycle.ts";
-import { parseSpawnEnv } from "./spawn/policy.ts";
+import { getSpawnWidthConfigError, initializeSpawnWidthForSession } from "./launch/spawn-width.ts";
+import { publishRunningSubagentCount } from "./child-run/nested-lifecycle.ts";
+import { parseSpawnEnv } from "./launch/spawn-policy.ts";
 
 import { isHerdrAppSetup, isMuxAvailable, releaseGroupedPlacement } from "./mux.ts";
-import { formatElapsed } from "./runtime/elapsed-format.ts";
-import { parentMessageSink, resumeParentDelivery } from "./runtime/parent-delivery.ts";
-import { durableTurnEnabled, installDurableTurn, wakeDurableTurn } from "./runtime/durable-turn.ts";
-import { onExitSignal } from "./runtime/exit-signals.ts";
-import { watchEscapeForSteers } from "./runtime/steer-survives-escape.ts";
-import { scheduleLeftoverJobSweep } from "./runtime/background-job-leftover-sweep.ts";
-import { scheduleOrphanSidecarSweep } from "./runtime/orphan-sidecar-sweep.ts";
-import { scheduleHostedTerminalSweep } from "./runtime/hosted-terminal-sweep.ts";
-import { scheduleLeftoverWorktreeSweep, type SweepNoticeLevel } from "./runtime/worktree-leftover-sweep.ts";
-import { registerSubagentStatusTool } from "./tools/subagent-status-tool.ts";
-import { registerBackgroundCommandTool } from "./tools/background-command.ts";
-import { registerBackgroundExitRenderer } from "./tools/background-exit-render.ts";
-import { stopBackgroundJobsAtSessionEnd } from "./runtime/background-jobs-session-end.ts";
-import { runningJobCount } from "./runtime/background-jobs.ts";
-import { removeSessionJobLogsAtEnd } from "./runtime/background-job-log-retention.ts";
-import { jobRecordsDir } from "./runtime/background-job-records.ts";
-import { noteJobLogSession } from "./runtime/job-log-folders.ts";
-import { confirmDeliveryInTranscript } from "./runtime/transcript-delivery.ts";
+import { formatElapsed } from "./text/elapsed-format.ts";
+import { parentMessageSink, resumeParentDelivery } from "./messaging/parent-delivery.ts";
+import { durableTurnEnabled, installDurableTurn, wakeDurableTurn } from "./child-run/durable-turn.ts";
+import { onExitSignal } from "./child-run/exit-signals.ts";
+import { watchEscapeForSteers } from "./messaging/steer-survives-escape.ts";
+import { scheduleLeftoverJobSweep } from "./jobs/background-job-leftover-sweep.ts";
+import { scheduleOrphanSidecarSweep } from "./session/orphan-sidecar-sweep.ts";
+import { scheduleHostedTerminalSweep } from "./mux/hosted-terminal-sweep.ts";
+import { scheduleLeftoverWorktreeSweep, type SweepNoticeLevel } from "./worktree/lifecycle/worktree-leftover-sweep.ts";
+import { registerSubagentStatusTool } from "./observe/subagent-status-tool.ts";
+import { registerBackgroundCommandTool } from "./jobs/command/background-command.ts";
+import { registerBackgroundExitRenderer } from "./jobs/command/background-exit-render.ts";
+import { stopBackgroundJobsAtSessionEnd } from "./jobs/background-jobs-session-end.ts";
+import { runningJobCount } from "./jobs/background-jobs.ts";
+import { removeSessionJobLogsAtEnd } from "./jobs/log/background-job-log-retention.ts";
+import { jobRecordsDir } from "./jobs/background-job-records.ts";
+import { noteJobLogSession } from "./jobs/log/job-log-folders.ts";
+import { confirmDeliveryInTranscript } from "./vf/run/transcript-delivery.ts";
 import {
 	getLaunchedSubagentResult,
 	getShellReadyDelayMs,
@@ -67,7 +67,7 @@ import {
 	watchSubagent,
 	widgetManager,
 	wireSubagentSteerBack,
-} from "./runtime/wiring.ts";
+} from "./wiring.ts";
 import {
 	resolveEffectiveSessionMode as resolveEffectiveSessionModeFromSessionFiles,
 	resolveTaskSessionMode as resolveTaskSessionModeFromSessionFiles,
@@ -86,40 +86,40 @@ export {
 	setRunningSubagentForTest,
 	shutdownSubagentsForTest,
 	waitForSubagentForTest,
-} from "./runtime/wiring.ts";
+} from "./wiring.ts";
 
-import { traceSubagentLaunch } from "./launch/trace.ts";
-import { classifyAssistantMessageForMixedBatch } from "./runtime/batch-classifier.ts";
+import { traceSubagentLaunch } from "./launch/process/trace.ts";
+import { classifyAssistantMessageForMixedBatch } from "./launch/tool/batch-classifier.ts";
 import {
 	markSubagentBatchBlocking,
 	requestSubagentBatchStop,
 	resetSubagentBatchStopRequest,
 	stopAfterCurrentSubagentBatch,
-} from "./runtime/state.ts";
-import { registerSubagentMessageRenderers } from "./tools/message-renderers.ts";
-import { registerSubagentMessageToolRenderer } from "./tools/subagent-message-render.ts";
-import { registerParentMessaging } from "./tools/parent-messaging.ts";
-import { registerSubagentResumeTool } from "./tools/resume-tool.ts";
-import { isHeadlessLaunchSession } from "./tools/startup-invocation.ts";
-import { isBatchCallInput, readSubagentCallInput } from "./tools/subagent-call-input.ts";
-import { registerSubagentCoreTools } from "./tools/subagent-tools.ts";
-import { registerSubagentsView } from "./tools/subagents-view.ts";
-import { registerJobsView } from "./tools/jobs/jobs-view.ts";
-import { installPanelCollapse } from "./runtime/panel-collapse.ts";
-import { loadKeybindings } from "./runtime/extension-keybindings.ts";
-import { installSettingsDefaults } from "./runtime/settings-defaults.ts";
-import { childHelperOwnsExecCommand, childHelperOwnsSessionBash } from "./tools/child-exec-command-owner.ts";
-import { registerSessionBash } from "./tools/session-bash.ts";
-import { closeBashMoves } from "./runtime/foreground-bash-calls.ts";
-import { isCoordinatorOnlyTurnStop } from "./runtime/coordinator-turn-stop.ts";
+} from "./child-run/state.ts";
+import { registerSubagentMessageRenderers } from "./messaging/tool/message-renderers.ts";
+import { registerSubagentMessageToolRenderer } from "./messaging/tool/subagent-message-render.ts";
+import { registerParentMessaging } from "./messaging/tool/parent-messaging.ts";
+import { registerSubagentResumeTool } from "./resume/resume-tool.ts";
+import { isHeadlessLaunchSession } from "./child/startup-invocation.ts";
+import { isBatchCallInput, readSubagentCallInput } from "./launch/tool/subagent-call-input.ts";
+import { registerSubagentCoreTools } from "./launch/tool/subagent-tools.ts";
+import { registerSubagentsView } from "./manager/subagents-view.ts";
+import { registerJobsView } from "./jobs/overlay/jobs-view.ts";
+import { installPanelCollapse } from "./panel/panel-collapse.ts";
+import { loadKeybindings } from "./keybindings/extension-keybindings.ts";
+import { installSettingsDefaults } from "./settings/settings-defaults.ts";
+import { childHelperOwnsExecCommand, childHelperOwnsSessionBash } from "./jobs/command/child-exec-command-owner.ts";
+import { registerSessionBash } from "./jobs/command/session-bash.ts";
+import { closeBashMoves } from "./jobs/foreground-bash-calls.ts";
+import { isCoordinatorOnlyTurnStop } from "./child-run/coordinator-turn-stop.ts";
 import { EXEC_COMMAND_TOOL_NAME, SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tools/tool-names.ts";
 import { adoptVerifiedRuns } from "./vf/run/adopt.ts";
-import { createOrchestratorController } from "./runtime/orchestrator-controller.ts";
+import { createOrchestratorController } from "./orchestrator/orchestrator-controller.ts";
 import { registerSwarmMode } from "./swarm/swarm-mode.ts";
-import { outstandingWork } from "./runtime/outstanding-work.ts";
-import { countLiveChildRecords } from "./runtime/tree-members.ts";
-import { readProcessLivenessRows } from "./runtime/process-liveness-rows.ts";
-import { topLevelTreeDirectory } from "./runtime/tree-identity.ts";
+import { outstandingWork } from "./child-run/outstanding-work.ts";
+import { countLiveChildRecords } from "./messaging/tree/tree-members.ts";
+import { readProcessLivenessRows } from "./process/process-liveness-rows.ts";
+import { topLevelTreeDirectory } from "./messaging/tree/tree-identity.ts";
 
 export * from "./testing/test-helpers.ts";
 

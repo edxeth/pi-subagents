@@ -1,7 +1,7 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { initializeSpawnWidthForSession, resetSpawnWidthForTest } from "../../runtime/spawn-width.ts";
+import { initializeSpawnWidthForSession, resetSpawnWidthForTest } from "../../launch/spawn-width.ts";
 import { assert, describe, it, waitUntil } from "../../../test/support/index.ts";
 import { createDeferred } from "../../../test/support/fixture-kit.ts";
 import { isolateGitForSuite } from "../../../test/support/git-repository.ts";

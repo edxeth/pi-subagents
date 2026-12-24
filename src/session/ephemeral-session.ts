@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
-import { parentProcessGone } from "../runtime/parent-process.ts";
+import { parentProcessGone } from "../child/parent-process.ts";
 import type { BackgroundChildProcess } from "../types.ts";
-import { inboxPathForSession, removeInbox } from "./inbox.ts";
+import { inboxPathForSession, removeInbox } from "../messaging/inbox.ts";
 import { removeRunUsageFiles } from "./run-usage.ts";
 
 declare global {

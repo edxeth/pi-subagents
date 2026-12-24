@@ -1,8 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { jobLogTempRoot, subagentJobLogSession } from "../../src/runtime/job-log-folders.ts";
+import { jobLogTempRoot, subagentJobLogSession } from "../../src/jobs/log/job-log-folders.ts";
 import type { JsonObject, JsonValue } from "../../src/session/session-json.ts";
-import type { ChildStateSnapshot } from "../../src/session/child-state-sidecar.ts";
+import type { ChildStateSnapshot } from "../../src/child-state/child-state-sidecar.ts";
 
 export const OBSERVATION_T0 = Date.parse("2026-10-26T12:00:00.000Z");
 

@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 import * as fc from "fast-check";
-import { isInboxFileName } from "../inbox-names.ts";
+import { isInboxFileName } from "../../messaging/inbox-names.ts";
 import {
 	claimLetter,
 	inboxPathForSession,
@@ -10,7 +10,7 @@ import {
 	writeLetter,
 	writeMoveReceipt,
 	writeReceipt,
-} from "../inbox.ts";
+} from "../../messaging/inbox.ts";
 import { parseSidecarName, sessionSidecarPath } from "../session-sidecars.ts";
 import { assert, createTestDir, describe, it, join } from "../../../test/support/index.ts";
 

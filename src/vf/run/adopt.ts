@@ -1,12 +1,12 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { resolveProjectRoot } from "../../cache-paths.ts";
-import { runningSubagents, moduleAbortController } from "../../runtime/state.ts";
+import { runningSubagents, moduleAbortController } from "../../child-run/state.ts";
 import {
 	claimSpawnWidthSlot,
 	releaseSlots,
 	releaseSpawnWidthSlotOnCompletion,
 	tryAcquireSlots,
-} from "../../runtime/spawn-width.ts";
+} from "../../launch/spawn-width.ts";
 import {
 	attachVerifiedRun,
 	isVerifiedRunOrphaned,

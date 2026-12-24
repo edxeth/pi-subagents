@@ -1,6 +1,6 @@
 # test/AGENTS.md
 
-- A suite whose subject is one source directory lives in that directory's `test/` folder (`src/runtime/test/`, enforced by `landmines/colocated-tests`); a suite that spans several stays here, mirroring `src/`. Name a suite after the behavior it tests. `test/support/` holds shared fixtures, split by fixture domain. These rules apply to tests in `src/**/test/` too.
+- A suite whose subject is one source directory lives in that directory's `test/` folder (`src/messaging/test/`, enforced by `landmines/colocated-tests`); a suite that spans several stays here, mirroring `src/`. Name a suite after the behavior it tests. `test/support/` holds shared fixtures, split by fixture domain. These rules apply to tests in `src/**/test/` too.
 - `npm test` runs every `test/**/*.test.ts` and `src/**/test/*.test.ts` file, each in its own process, several at a time. A suite must not depend on the state or the order of another file, and a file with another name does not run.
 
 ## Environment and isolation
@@ -17,22 +17,22 @@
 
 ## Pi behavior that tests depend on
 
-- A fixture that starts a real `pi -p` child passes `--session <PI_SUBAGENT_SESSION>` as `src/launch/prep.ts` does (pattern: `test/support/answer-wait-child.ts`); with `--session-dir` alone the transcript lands elsewhere and the receiver's transcript checks (`src/runtime/claimed-letter-recovery.ts`) see nothing.
+- A fixture that starts a real `pi -p` child passes `--session <PI_SUBAGENT_SESSION>` as `src/launch/prep.ts` does (pattern: `test/support/answer-wait-child.ts`); with `--session-dir` alone the transcript lands elsewhere and the receiver's transcript checks (`src/messaging/claimed-letter-recovery.ts`) see nothing.
 - A letter written into a `pi -p` child's inbox while its model runs is a steer, so the run never reaches the closing cutoff; a cutoff test writes it from a fixture extension loaded before the child extension, in that extension's `agent_before_settle` handler (pattern: `cutoffLetterSource` in `test/support/answer-wait-child.ts`).
-- A fixture that starts a process in its own process group must keep a parent alive to reap it (pattern: `useDetachedHerdrCore` in `test/runtime/worktree-resume-start.test.ts`). `src/worktree/liveness.ts` counts a zombie as a live group member, so an unreaped fixture keeps a worktree "not proven stopped" and the test fails under a runner that reaps orphans late.
-- Under a runner that reaps orphans late (the quality gate's supervisor), a killed grandchild stays a zombie, and `process.kill(pid, 0)` still succeeds for it: assert that a process is gone with `ps -o stat= -p <pid>` (`isLive` in `src/runtime/test/background-jobs.test.ts`), never with `kill(pid, 0)`.
+- A fixture that starts a process in its own process group must keep a parent alive to reap it (pattern: `useDetachedHerdrCore` in `test/worktree/worktree-resume-start.test.ts`). `src/worktree/liveness.ts` counts a zombie as a live group member, so an unreaped fixture keeps a worktree "not proven stopped" and the test fails under a runner that reaps orphans late.
+- Under a runner that reaps orphans late (the quality gate's supervisor), a killed grandchild stays a zombie, and `process.kill(pid, 0)` still succeeds for it: assert that a process is gone with `ps -o stat= -p <pid>` (`isLive` in `src/jobs/test/background-jobs.test.ts`), never with `kill(pid, 0)`.
 - A renderer test spreads `RENDER_KEY_HINTS` (`test/support/theme.ts`) into the render options or tool render context: Pi's contexts carry `keyHint`, and Pi's exported `keyHint` throws without an initialized theme.
 - A test of which extension's tool registration is in effect uses a real SDK session from `test/support/extension-load.ts`, because `ExtensionRecorder` keeps one tool map that the last registration overwrites. Pi's resource loader refuses an extension that registers, while it loads, a tool name an earlier extension registered (`detectExtensionConflicts`); test that with `loadRegisteredToolNames`, which never starts the session. Use `startSession` and `startRun` for registration at session start, where Pi keeps the first registration of a tool name in load order.
 - A session-file fixture that `SessionManager.open` reads starts with the session header entry; Pi rejects a headerless file.
 - A fixture that resolves a module by its `import.meta.url` (the packaged launcher of `buildInteractiveShellCommand`) imports the real module at runtime from the fixture process, never a copy.
 - A test that awaits `exit` or `close` of a child the runtime spawned with `unref()` (the timeout wrap-up child) calls `child.ref()` first: an unref'd child does not keep the loop alive, so node:test can cancel the still-pending test.
-- To let a queued `spawn` error surface before asserting, a test yields twice with `setImmediate` (`src/runtime/test/timeout-wrap-up-failed-spawn.test.ts`); one yield is not enough.
-- Pi runs an event's handlers in extension load order and awaits each, and reports idle before it awaits the `agent_settled` handlers of a run; a wake sent while they run starts its run after the last of them (pattern: `src/session/test/claimed-letter-recovery.test.ts`).
-- Pi's `isIdle` is false while a manual compaction runs too, but only a run takes a steer: a `triggerTurn: true` message during a compaction without a run starts a run (`src/session/test/message-receiver-delivery-state.test.ts`).
+- To let a queued `spawn` error surface before asserting, a test yields twice with `setImmediate` (`src/child-run/timeout/test/timeout-wrap-up-failed-spawn.test.ts`); one yield is not enough.
+- Pi runs an event's handlers in extension load order and awaits each, and reports idle before it awaits the `agent_settled` handlers of a run; a wake sent while they run starts its run after the last of them (pattern: `src/messaging/test/claimed-letter-recovery.test.ts`).
+- Pi's `isIdle` is false while a manual compaction runs too, but only a run takes a steer: a `triggerTurn: true` message during a compaction without a run starts a run (`src/messaging/test/message-receiver-delivery-state.test.ts`).
 
 ## Doubles and waits (ADR 0009)
 
-- A test that sends `kind: "question"` through the real child extension on the ask-and-end path arms the 750 ms forced exit of `src/tools/question-outcome.ts`. `loadChild` (`test/support/child-question.ts`) injects a fake exit through `subagentDoneExtension(pi, { exit })` and exposes it as `child.exit`; move the timers with `mockForcedExitTimer` and `drive`. Never replace `process.exit`.
+- A test that sends `kind: "question"` through the real child extension on the ask-and-end path arms the 750 ms forced exit of `src/messaging/questions/question-outcome.ts`. `loadChild` (`test/support/child-question.ts`) injects a fake exit through `subagentDoneExtension(pi, { exit })` and exposes it as `child.exit`; move the timers with `mockForcedExitTimer` and `drive`. Never replace `process.exit`.
 - Never patch a method or property on one real object instance (a session manager, a context, an agent, a `ChildProcess`): no lint rule sees it. Use `liveSignal` of `extensionContext` for a signal that follows the run state, `SessionManager.open(sessionFile, dirname(sessionFile), cwd)` for a child whose session has a file, `failNextReply` of `test/support/receiver-sdk-session.ts` to fail a model request, and `ChildWithPid` (`test/support/child-with-pid.ts`) or another `ChildProcess` subclass for a child process with a given pid or `kill`.
 - To fail a file operation or a process probe in a launch, pass a fake through the module's own seam (`runtime.launchFiles`, the hosted gate argument, `claimFolderReader`, the poll `probes`) instead of patching `node:fs` or `process`.
 - To hold or fail a worktree record write, launch with `RECORD_HOLDING_RUNTIME` from `test/support/worktree-run-end.ts` and use `holdRecordWrite`.
@@ -41,5 +41,5 @@
 - To prove that shutdown waits for a worktree run end in flight, await `onTakeOver` of the `watchWorktreeRun` options and assert the phase it found; never wait a fixed time.
 - To prove that a poller does nothing, mock `setInterval` and tick the poll instead of sleeping.
 - A single `mock.timers.tick(ms)` does not run a timer that its own callback re-arms; tick in 1 ms steps.
-- Tick the steer idle poll with `mock.timers` and `IDLE_POLL_MS` (`src/runtime/steer-survives-escape.ts`).
+- Tick the steer idle poll with `mock.timers` and `IDLE_POLL_MS` (`src/messaging/steer-survives-escape.ts`).
 - Fire a background job's time limit with `startJob({ armTimeLimit })`: faking `setTimeout` globally would also freeze `waitUntil`.

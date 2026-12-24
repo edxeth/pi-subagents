@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { isCliJsonObject, numberField, parseCliJson, stringField, type CliJsonObject } from "./cli-json.ts";
-import { traceSubagentLaunch } from "../launch/trace.ts";
+import { traceSubagentLaunch } from "../launch/process/trace.ts";
 import type { ParentClosePolicy } from "../types.ts";
 import { tailLines } from "./core.ts";
 import { defaultMuxRuntimeProbe } from "./runtime-probe.ts";

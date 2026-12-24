@@ -4,13 +4,13 @@ import {
 	type IdleAlertOptions,
 	takeDueAttentionAlerts,
 	tickIdleClocks,
-} from "../../src/runtime/attention-alerts.ts";
-import type { IdleAlertSetting } from "../../src/runtime/idle-alerts.ts";
+} from "../../src/alerts/attention-alerts.ts";
+import type { IdleAlertSetting } from "../../src/alerts/idle-alerts.ts";
 import {
 	type ChildRunningTool,
 	type ChildStateSnapshot,
 	writeChildStateSidecar,
-} from "../../src/session/child-state-sidecar.ts";
+} from "../../src/child-state/child-state-sidecar.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { createTestDir, join } from "./index.ts";
 import { setRunningSubagentForTest } from "./project.ts";

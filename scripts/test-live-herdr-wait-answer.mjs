@@ -2,10 +2,10 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
-import { publishLetter } from "../src/runtime/message-sender.ts";
-import { isPidAlive } from "../src/runtime/pid-liveness.ts";
+import { publishLetter } from "../src/messaging/message-sender.ts";
+import { isPidAlive } from "../src/process/pid-liveness.ts";
 import { getSubagentExitSidecarPath } from "../src/session/exit-sidecar.ts";
-import { createLetterId, inboxPathForSession, listPendingLetters, takeReceipt } from "../src/session/inbox.ts";
+import { createLetterId, inboxPathForSession, listPendingLetters, takeReceipt } from "../src/messaging/inbox.ts";
 import { readJsonString } from "../src/session/session-json.ts";
 import {
 	agentFrontmatter,

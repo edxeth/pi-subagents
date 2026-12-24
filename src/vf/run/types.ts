@@ -5,7 +5,7 @@ import { Value } from "typebox/value";
 import type { TSchema } from "typebox";
 import { parseJson, readJsonObject, isJsonObject, type JsonObject } from "../../session/session-json.ts";
 import { atomicWriteFileSync } from "../supervisor/atomic-write.ts";
-import { isPidAlive } from "../../runtime/pid-liveness.ts";
+import { isPidAlive } from "../../process/pid-liveness.ts";
 import type { MockVerifierConfig } from "../verifier/bridge-contract.ts";
 import type {
 	VerifiedAttemptCapture,

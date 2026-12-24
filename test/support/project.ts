@@ -1,4 +1,4 @@
-import { buildSkillLaunchPlan } from "../../src/launch/skills.ts";
+import { buildSkillLaunchPlan } from "../../src/launch/skills/skills.ts";
 
 export {
 	getProjectName,
@@ -9,7 +9,7 @@ export {
 	resolveSessionCachePath,
 } from "../../src/cache-paths.ts";
 
-export { shouldAutoExitOnAgentEnd, shouldMarkUserTookOver } from "../../src/auto-exit.ts";
+export { shouldAutoExitOnAgentEnd, shouldMarkUserTookOver } from "../../src/child/auto-exit.ts";
 
 export {
 	closeSurface,
@@ -41,15 +41,15 @@ export function buildSkillLaunchPlanForTest(
 	return buildSkillLaunchPlan(rawSkills, rawInjectSkills, cwd, agentDir, extensionSpecs, projectTrusted);
 }
 
-export { shouldAwaitSubagentLaunch as shouldAwaitSubagentLaunchForTest } from "../../src/runtime/running-registry.ts";
+export { shouldAwaitSubagentLaunch as shouldAwaitSubagentLaunchForTest } from "../../src/child-run/running-registry.ts";
 
-export { clearPublishedRunningSubagentCountForTest } from "../../src/runtime/nested-lifecycle.ts";
+export { clearPublishedRunningSubagentCountForTest } from "../../src/child-run/nested-lifecycle.ts";
 
 export {
 	getSubagentBatchStopMetadata as getSubagentBatchStopMetadataForTest,
 	markSubagentBatchBlocking as markSubagentBatchBlockingForTest,
 	requestSubagentBatchStop as requestSubagentBatchStopForTest,
-} from "../../src/runtime/state.ts";
+} from "../../src/child-run/state.ts";
 
 export {
 	findLastSubagentOutputWithSource,
@@ -129,6 +129,6 @@ export {
 	writeSystemPromptArtifactForTest,
 } from "../../src/subagents.ts";
 
-export { filterToolNames, getDeniedToolNames, shouldRegisterSubagentDone } from "../../src/tools/denied-tools.ts";
+export { filterToolNames, getDeniedToolNames, shouldRegisterSubagentDone } from "../../src/child/denied-tools.ts";
 
-export { installSubagentDone as subagentDoneExtension } from "../../src/tools/subagent-done.ts";
+export { installSubagentDone as subagentDoneExtension } from "../../src/child/subagent-done.ts";

@@ -4,16 +4,16 @@ import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { loadAgentDefaults } from "../../src/agents/definitions.ts";
 import type { SubagentLaunchContext } from "../../src/launch/prep.ts";
-import { resolveSubagentCwd } from "../../src/launch/runtime-paths.ts";
-import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/runtime/resume-service.ts";
-import { getLiveSlotCount, resetSpawnWidthForTest } from "../../src/runtime/spawn-width.ts";
-import { resetSubagentStateForTest } from "../../src/runtime/wiring.ts";
+import { resolveSubagentCwd } from "../../src/launch/process/runtime-paths.ts";
+import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/resume/resume-service.ts";
+import { getLiveSlotCount, resetSpawnWidthForTest } from "../../src/launch/spawn-width.ts";
+import { resetSubagentStateForTest } from "../../src/wiring.ts";
 import { readSubagentLaunchMetadata } from "../../src/session/launch-metadata-reader.ts";
 import { assertNotVerifierAttemptSession } from "../../src/vf/run/attempt-session.ts";
 import { cancelVerifiedRun, waitForVerifiedRunResult } from "../../src/vf/run/client.ts";
 import { launchVerifiedFanOut, verifiedRunsBaseDir } from "../../src/vf/run/launch.ts";
 import { readVerifiedRunManifest, type VerifiedCandidateSpec } from "../../src/vf/run/types.ts";
-import { isPidAlive } from "../../src/runtime/pid-liveness.ts";
+import { isPidAlive } from "../../src/process/pid-liveness.ts";
 import { assert, createTestDir } from "../support/index.ts";
 import {
 	buildSupervisedRun,

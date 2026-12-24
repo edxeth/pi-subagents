@@ -15,10 +15,10 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { parentMessageSink, resetParentDeliveryForTest } from "../../src/runtime/parent-delivery.ts";
-import { deliverCompletedSubagentResult } from "../../src/runtime/result-router.ts";
-import { resetRuntimeStateForTest } from "../../src/runtime/state.ts";
-import { watchEscapeForSteers } from "../../src/runtime/steer-survives-escape.ts";
+import { parentMessageSink, resetParentDeliveryForTest } from "../../src/messaging/parent-delivery.ts";
+import { deliverCompletedSubagentResult } from "../../src/child-run/result-router.ts";
+import { resetRuntimeStateForTest } from "../../src/child-run/state.ts";
+import { watchEscapeForSteers } from "../../src/messaging/steer-survives-escape.ts";
 import type { CompletedSubagentResult } from "../../src/types.ts";
 import { offlineEndpoint } from "./offline-endpoint.ts";
 

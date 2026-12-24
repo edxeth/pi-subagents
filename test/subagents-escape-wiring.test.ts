@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { parentMessageSink } from "../src/runtime/parent-delivery.ts";
+import { parentMessageSink } from "../src/messaging/parent-delivery.ts";
 import subagentsExtension from "../src/subagents.ts";
 import { writeVerifiedRunManifest } from "../src/vf/run/types.ts";
 import { afterEach, assert, createTestDir, describe, it, waitUntil } from "./support/index.ts";

@@ -1,4 +1,4 @@
-import { getRequestedChildren } from "../src/tools/subagent-call-input.ts";
+import { getRequestedChildren } from "../src/launch/tool/subagent-call-input.ts";
 import { findSubagentChild } from "./live-test-common.mjs";
 
 export const PROBE_AGENT = "role-probe";

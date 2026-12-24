@@ -2,12 +2,12 @@ import { formatMessageRule, parseMessageRule } from "../../src/agents/message-ru
 import type { AgentDefaults } from "../../src/agents/definitions.ts";
 import { buildPersistedSubagentLaunchMetadata } from "../../src/launch/launch-metadata.ts";
 import { getBaseSubagentEnvVars } from "../../src/launch/prep.ts";
-import { getSkillVisibilitySpec } from "../../src/launch/skill-visibility.ts";
-import { readOwnMessageRules } from "../../src/runtime/message-rules.ts";
-import { buildResumeEnvVars } from "../../src/runtime/resume-env.ts";
-import { mergeResumeInvocationMetadata } from "../../src/runtime/resume-invocation.ts";
+import { getSkillVisibilitySpec } from "../../src/launch/skills/skill-visibility.ts";
+import { readOwnMessageRules } from "../../src/messaging/message-rules.ts";
+import { buildResumeEnvVars } from "../../src/resume/resume-env.ts";
+import { mergeResumeInvocationMetadata } from "../../src/resume/resume-invocation.ts";
 import type { StoredSubagentLaunchMetadata } from "../../src/session/session-files.ts";
-import { buildResumeSpawnEnv } from "../../src/spawn/policy.ts";
+import { buildResumeSpawnEnv } from "../../src/launch/spawn-policy.ts";
 import { assert, buildPreparedLaunch, describe, it } from "../support/index.ts";
 
 const WORKER: AgentDefaults = {

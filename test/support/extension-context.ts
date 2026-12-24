@@ -6,7 +6,7 @@ import type {
 	ExtensionUIContext,
 	Theme,
 } from "@earendil-works/pi-coding-agent";
-import type { SubagentsOverlayResult } from "../../src/tools/overlay/index.ts";
+import type { SubagentsOverlayResult } from "../../src/manager/index.ts";
 import { ModelRegistry, SessionManager } from "@earendil-works/pi-coding-agent";
 import { KeybindingsManager as TuiKeybindingsManager, type Component, type TUI } from "@earendil-works/pi-tui";
 import { createIsolatedModelRuntime } from "./model-runtime.ts";

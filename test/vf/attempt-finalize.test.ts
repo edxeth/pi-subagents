@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { after, describe, it } from "node:test";
-import { readOwnProcessGroup } from "../../src/runtime/process-group-liveness.ts";
+import { readOwnProcessGroup } from "../../src/process/process-group-liveness.ts";
 import { discardAttemptWorktrees } from "../../src/vf/run/attempt-provision.ts";
 import { attachVerifiedRun, isVerifiedRunOrphaned } from "../../src/vf/run/client.ts";
 import { handOverClaim } from "../../src/worktree/claim-handover.ts";

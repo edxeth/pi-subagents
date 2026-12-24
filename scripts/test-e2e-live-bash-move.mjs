@@ -3,8 +3,8 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
-import { publishLetter } from "../src/runtime/message-sender.ts";
-import { createLetterId, inboxPathForSession } from "../src/session/inbox.ts";
+import { publishLetter } from "../src/messaging/message-sender.ts";
+import { createLetterId, inboxPathForSession } from "../src/messaging/inbox.ts";
 import {
 	agentFrontmatter,
 	createChecks,

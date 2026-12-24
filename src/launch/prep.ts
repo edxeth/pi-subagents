@@ -11,15 +11,15 @@ import {
 	type ResumeMode,
 	type SubagentSessionMode,
 } from "../session/session-files.ts";
-import { PI_SUBAGENT_CONTEXT_WARN_STEP, PI_SUBAGENT_CONTEXT_WARN_THRESHOLD } from "../tools/context-reminders.ts";
+import { PI_SUBAGENT_CONTEXT_WARN_STEP, PI_SUBAGENT_CONTEXT_WARN_THRESHOLD } from "../child/context-reminders.ts";
 import {
 	PI_SUBAGENT_IDLE_TIMEOUT,
 	PI_SUBAGENT_TIMEOUT,
 	PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD,
-} from "../tools/timeout-reminders.ts";
+} from "../child/timeout-reminders.ts";
 import { execCommandOptInEnv, getSubagentToolLaunchArgs } from "../tools/policy.ts";
 import { SPAWNING_TOOL_NAMES } from "../tools/tool-names.ts";
-import { parseSpawnEnv, resolveSpawnPolicy, type SpawnPolicyResult } from "../spawn/policy.ts";
+import { parseSpawnEnv, resolveSpawnPolicy, type SpawnPolicyResult } from "./spawn-policy.ts";
 import type { RunningSubagent, SubagentParamsInput } from "../types.ts";
 import { assertStoredPolicyValid } from "../session/launch-metadata-reader.ts";
 import { buildAppendSystemInheritancePlan } from "./append-system.ts";
@@ -28,26 +28,30 @@ import {
 	getFlagsLaunchArgs,
 	getPersistedApprovalLaunchArgs,
 	persistedChildTrustsProject,
-} from "./child-project-trust.ts";
+} from "./process/child-project-trust.ts";
 import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
-import { parseEnvString } from "./env.ts";
+import { parseEnvString } from "./process/env.ts";
 import { getLaunchEnvCollisions } from "./launch-overrides.ts";
-import { PI_SUBAGENT_SKILL_VISIBILITY } from "./skill-visibility.ts";
-import { openParentInbox } from "../runtime/parent-inbox.ts";
-import { openTreeDirectory } from "../runtime/tree-identity.ts";
-import { launchJobLogEnv } from "../runtime/job-log-folders.ts";
-import { PI_SUBAGENT_TREE_DIR } from "../runtime/tree-membership.ts";
+import { PI_SUBAGENT_SKILL_VISIBILITY } from "./skills/skill-visibility.ts";
+import { openParentInbox } from "../messaging/parent-inbox.ts";
+import { openTreeDirectory } from "../messaging/tree/tree-identity.ts";
+import { launchJobLogEnv } from "../jobs/log/job-log-folders.ts";
+import { PI_SUBAGENT_TREE_DIR } from "../messaging/tree/tree-membership.ts";
 import { noSessionEnv, removeEphemeralSession } from "../session/ephemeral-session.ts";
-import { launchMessageRules, messageRuleEnv, parentIdentityEnv } from "../runtime/message-rules.ts";
-import { PI_SUBAGENT_REPLY_DEADLINE } from "../runtime/reply-deadline.ts";
+import { launchMessageRules, messageRuleEnv, parentIdentityEnv } from "../messaging/message-rules.ts";
+import { PI_SUBAGENT_REPLY_DEADLINE } from "../messaging/questions/reply-deadline.ts";
 import { resolveSubagentNoSession, shouldPersistNoSessionForTimeoutWrapUp } from "./policy.ts";
-import { persistedUserAgentConfigDir, type ResolvedSubagentRuntimePaths, resolveSubagentCwd } from "./runtime-paths.ts";
+import {
+	persistedUserAgentConfigDir,
+	type ResolvedSubagentRuntimePaths,
+	resolveSubagentCwd,
+} from "./process/runtime-paths.ts";
 import {
 	buildSkillLaunchPlan,
 	buildSourceSkillLaunchArgs,
 	formatInjectedSkills,
 	type SkillLaunchPlan,
-} from "./skills.ts";
+} from "./skills/skills.ts";
 
 export { normalizeModelRef, resolveAvailableModelRef } from "./child-launch-plan.ts";
 
@@ -56,7 +60,7 @@ export {
 	getApprovalLaunchArgs,
 	getFlagsLaunchArgs,
 	getPersistedApprovalLaunchArgs,
-} from "./child-project-trust.ts";
+} from "./process/child-project-trust.ts";
 
 export interface SubagentLaunchContext {
 	sessionManager: {

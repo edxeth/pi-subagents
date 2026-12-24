@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { after, describe, it } from "node:test";
-import type { ProcessProbe } from "../../runtime/process-group-liveness.ts";
+import type { ProcessProbe } from "../../process/process-group-liveness.ts";
 import { isProcessProvenGone } from "../liveness.ts";
 import {
 	killFixtureGroups,

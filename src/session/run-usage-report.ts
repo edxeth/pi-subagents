@@ -2,7 +2,7 @@ import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-wor
 import { atomicWriteFileSync } from "../vf/supervisor/atomic-write.ts";
 import { type ModelUsage, PI_SUBAGENT_RUN_USAGE_FILE, sumPiCountedUsage } from "./run-usage.ts";
 import { parseJson } from "./session-json.ts";
-import { isVerifierAttemptSession } from "./verifier-attempt-marker.ts";
+import { isVerifierAttemptSession } from "../vf/run/verifier-attempt-marker.ts";
 
 interface ChildRunUsage {
 	sessionId: string;

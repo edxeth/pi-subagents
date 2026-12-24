@@ -1,9 +1,9 @@
 import type { AgentDefaults } from "../../agents/definitions.ts";
 import { trustProjectForTest } from "../../../test/support/project-trust.ts";
-import { buildBackgroundLaunchPlan } from "../background.ts";
+import { buildBackgroundLaunchPlan } from "../process/background.ts";
 import { shouldApplyBuiltinToolPolicy } from "../builtin-extensions.ts";
 import { buildChildLaunchPlan, type ChildLaunchPlanOptions } from "../child-launch-plan.ts";
-import { childRunsParentPi, getPiInvocation } from "../child-command.ts";
+import { childRunsParentPi, getPiInvocation } from "../process/child-command.ts";
 import {
 	assert,
 	createTestDir,

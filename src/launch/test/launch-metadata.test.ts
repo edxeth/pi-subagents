@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { buildPersistedSubagentLaunchMetadata } from "../launch-metadata.ts";
 import type { AgentDefaults } from "../../agents/definitions.ts";
-import type { SkillLaunchPlan } from "../skills.ts";
+import type { SkillLaunchPlan } from "../skills/skills.ts";
 import type { PreparedSubagentLaunch } from "../prep.ts";
 import type { SubagentParamsInput } from "../../types.ts";
 

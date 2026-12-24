@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs";
-import { isPidAlive } from "../../runtime/pid-liveness.ts";
+import { isPidAlive } from "../../process/pid-liveness.ts";
 import { CARE_LEASE_SCHEMA } from "./manifest-schema.ts";
 import { readCheckedJsonFile, verifiedRunFilePaths } from "./types.ts";
 

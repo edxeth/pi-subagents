@@ -2,9 +2,9 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { AgentToolResult, ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { installMessageReceiver } from "../../src/runtime/message-receiver.ts";
-import { installChildStateRecorder } from "../../src/session/child-state-recorder.ts";
-import { notMovedParts } from "../../src/runtime/receipt-state.ts";
+import { installMessageReceiver } from "../../src/messaging/message-receiver.ts";
+import { installChildStateRecorder } from "../../src/child-state/child-state-recorder.ts";
+import { notMovedParts } from "../../src/messaging/receipt-state.ts";
 import {
 	inboxPathForSession,
 	type Letter,
@@ -12,7 +12,7 @@ import {
 	takeMoveReceipt,
 	takeReceipt,
 	writeLetter,
-} from "../../src/session/inbox.ts";
+} from "../../src/messaging/inbox.ts";
 import { createTestDir, waitUntil } from "./index.ts";
 import { letter, PARENT_INBOX } from "./message-receiver-harness.ts";
 import { type ModelScript, type MovableBashOptions, movableBashSession } from "./movable-bash-session.ts";

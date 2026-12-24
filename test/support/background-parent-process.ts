@@ -17,7 +17,7 @@ const PI_CLI = join(repoRoot, "node_modules", "@earendil-works", "pi-coding-agen
 
 const PARENT_EXTENSION = join(repoRoot, "src", "index.ts");
 
-const CHILD_EXTENSION = join(repoRoot, "src", "tools", "subagent-done.ts");
+const CHILD_EXTENSION = join(repoRoot, "src", "child", "subagent-done.ts");
 
 const EVENT_STREAM = join(repoRoot, "node_modules", "@earendil-works", "pi-ai", "dist", "utils", "event-stream.js");
 

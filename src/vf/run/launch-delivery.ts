@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { SubagentParamsInput, SubagentResult } from "../../types.ts";
-import { releaseSlots } from "../../runtime/spawn-width.ts";
+import { releaseSlots } from "../../launch/spawn-width.ts";
 import { waitForVerifiedRunResult } from "./client.ts";
 import { isVerifiedRunFinal } from "./run-finality.ts";
 import {

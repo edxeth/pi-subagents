@@ -2,11 +2,19 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type EnvCapsule, writeEnvCapsule } from "../../src/launch/env-capsule.ts";
-import type { LauncherLinkAddress } from "../../src/launch/launcher-link.ts";
+import { type EnvCapsule, writeEnvCapsule } from "../../src/launch/process/env-capsule.ts";
+import type { LauncherLinkAddress } from "../../src/launch/process/launcher-link.ts";
 import { createTestDir, waitUntil } from "./fixture-kit.ts";
 
-const LAUNCHER_PATH = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "src", "launch", "run-child.mjs");
+const LAUNCHER_PATH = join(
+	dirname(fileURLToPath(import.meta.url)),
+	"..",
+	"..",
+	"src",
+	"launch",
+	"process",
+	"run-child.mjs",
+);
 
 export interface LinkedLauncher {
 	launcher: ChildProcess;

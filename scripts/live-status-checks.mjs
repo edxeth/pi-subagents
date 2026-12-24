@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { publishLetter } from "../src/runtime/message-sender.ts";
-import { createLetterId, inboxPathForSession } from "../src/session/inbox.ts";
+import { publishLetter } from "../src/messaging/message-sender.ts";
+import { createLetterId, inboxPathForSession } from "../src/messaging/inbox.ts";
 import { agentFrontmatter, readSessionMarkers, resultText, toolResults } from "./live-comms-matrix-common.mjs";
 import { writeAgent } from "./live-test-common.mjs";
 

@@ -1,0 +1,37 @@
+import type { TUI } from "@earendil-works/pi-tui";
+import type { Theme } from "@earendil-works/pi-coding-agent";
+import type { OperatorStop } from "../background-jobs.ts";
+import type { Highlight } from "../../observe/subagent-status-paint.ts";
+import type { MoveResult } from "./foreground-move-route.ts";
+import type { SendResult } from "./job-message-route.ts";
+import type { LogEvidence, LogSnapshot } from "./jobs-source.ts";
+import type { ListedJob, MemberJobs } from "./jobs-tree.ts";
+
+export interface JobsSignals {
+	jobs: () => void;
+	output: () => void;
+}
+
+export interface JobsData {
+	own(): ListedJob[];
+	members(): MemberJobs[];
+	log(job: ListedJob): LogSnapshot;
+	stop(job: ListedJob, reason: OperatorStop | undefined): "stopping" | "ended";
+	send(job: ListedJob, text: string, evidence: LogEvidence, signal: AbortSignal): Promise<SendResult>;
+	move(job: ListedJob, note: string, signal: AbortSignal): Promise<MoveResult>;
+	subscribe(signals: JobsSignals): () => void;
+	now(): number;
+}
+
+export interface JobsScheduler {
+	every(ms: number, run: () => void): () => void;
+	after(ms: number, run: () => void): () => void;
+}
+
+export interface JobsUi {
+	tui: TUI;
+	theme: Theme;
+	highlight: Highlight;
+	schedule: JobsScheduler;
+	done: () => void;
+}

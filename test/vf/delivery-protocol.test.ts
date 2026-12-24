@@ -21,11 +21,11 @@ import {
 	initializeSpawnWidthForSession,
 	resetSpawnWidthForTest,
 	tryAcquireSlots,
-} from "../../src/runtime/spawn-width.ts";
-import { resetSubagentStateForTest, runningSubagents, stopRunningSubagent } from "../../src/runtime/wiring.ts";
-import { moduleAbortController } from "../../src/runtime/state.ts";
-import { isPidAlive } from "../../src/runtime/pid-liveness.ts";
-import { recordingParent } from "../runtime/parent-messages.ts";
+} from "../../src/launch/spawn-width.ts";
+import { resetSubagentStateForTest, runningSubagents, stopRunningSubagent } from "../../src/wiring.ts";
+import { moduleAbortController } from "../../src/child-run/state.ts";
+import { isPidAlive } from "../../src/process/pid-liveness.ts";
+import { recordingParent } from "../support/parent-messages.ts";
 import { assert, createTestDir, waitUntil } from "../support/index.ts";
 import {
 	buildSupervisedRun,

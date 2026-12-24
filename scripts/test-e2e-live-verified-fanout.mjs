@@ -231,7 +231,7 @@ const { launchVerifiedFanOut } = await import("../src/vf/run/launch.ts");
 
 const { loadAgentDefaults } = await import("../src/agents/definitions.ts");
 
-const { resolveSubagentCwd } = await import("../src/launch/runtime-paths.ts");
+const { resolveSubagentCwd } = await import("../src/launch/process/runtime-paths.ts");
 
 const { readVerifiedRunManifest } = await import("../src/vf/run/types.ts");
 

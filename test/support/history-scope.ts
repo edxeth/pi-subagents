@@ -1,6 +1,6 @@
-import { runningIds, type HistoryScope } from "../../src/runtime/child-history-entries.ts";
-import type { ChildStateSnapshot } from "../../src/session/child-state-sidecar.ts";
-import { activeBranchLines, readHistoryIndex } from "../../src/session/session-history-index.ts";
+import { runningIds, type HistoryScope } from "../../src/observe/history/child-history-entries.ts";
+import type { ChildStateSnapshot } from "../../src/child-state/child-state-sidecar.ts";
+import { activeBranchLines, readHistoryIndex } from "../../src/observe/history/session-history-index.ts";
 import { createTestDir } from "./fixture-kit.ts";
 import { join } from "node:path";
 import type { ObservationSession } from "./observation-sessions.ts";

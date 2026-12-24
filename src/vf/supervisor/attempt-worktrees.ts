@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { readOwnProcessGroup } from "../../runtime/process-group-liveness.ts";
+import { readOwnProcessGroup } from "../../process/process-group-liveness.ts";
 import { adoptClaim } from "../../worktree/claim-handover.ts";
 import { ChildWorktreeError } from "../../worktree/errors.ts";
 import { git, stripFinalNewline } from "../../worktree/git.ts";

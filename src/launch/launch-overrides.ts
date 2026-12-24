@@ -1,9 +1,9 @@
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import type { SubagentParamsInput } from "../types.ts";
-import { parseEnvString } from "./env.ts";
+import { parseEnvString } from "./process/env.ts";
 import type { PreparedSubagentLaunch } from "./prep.ts";
-import { resolveSubagentCwd } from "./runtime-paths.ts";
+import { resolveSubagentCwd } from "./process/runtime-paths.ts";
 
 export interface LaunchRuntimeOverrides {
 	forcedCwd?: string;

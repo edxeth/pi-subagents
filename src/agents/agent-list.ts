@@ -4,16 +4,16 @@ import { buildModelRef, type IsKnownModel, parseAllowedModels } from "./model-re
 import { isInteractiveAgent, resolveSubagentWorktree, shouldUseBackgroundLaunch } from "../launch/policy.ts";
 import { isHerdrAppSetup } from "../mux/herdr-app-setup.ts";
 import { describeRosterMessaging, type MessagingParty, rosterReader, type RosterReader } from "./roster-messaging.ts";
-import { canAskParent, DEFAULT_MESSAGE_RULE } from "../runtime/message-rules.ts";
+import { canAskParent, DEFAULT_MESSAGE_RULE } from "../messaging/message-rules.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME } from "../tools/tool-names.ts";
-import { formatTimeoutSeconds } from "../runtime/timeout-budget.ts";
+import { formatTimeoutSeconds } from "../child-run/timeout/timeout-budget.ts";
 import { launchForcesAutoExit, resolveDenyTools } from "../tools/policy.ts";
 import { resolveVerifierCandidateCount } from "../vf/criteria.ts";
 import {
 	getContextReminderThresholds,
 	parseContextWarnStep,
 	parseContextWarnThreshold,
-} from "../tools/context-reminders.ts";
+} from "../child/context-reminders.ts";
 
 type SubagentSessionMode = "standalone" | "lineage-only" | "fork";
 

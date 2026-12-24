@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { join } from "node:path";
-import { parseCommandWords } from "../../launch/child-command.ts";
+import { parseCommandWords } from "../../launch/process/child-command.ts";
 
 class SupervisorRuntimeError extends Error {
 	constructor(message: string) {

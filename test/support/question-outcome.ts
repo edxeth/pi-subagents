@@ -1,5 +1,5 @@
-import type { AnswerWaitDeclaration } from "../../src/tools/answer-wait-declaration.ts";
-import type { QuestionOutcome } from "../../src/tools/question-outcome.ts";
+import type { AnswerWaitDeclaration } from "../../src/messaging/questions/answer-wait-declaration.ts";
+import type { QuestionOutcome } from "../../src/messaging/questions/question-outcome.ts";
 
 function unused(): never {
 	throw new Error("This test asks no question; the question outcome must not be used.");

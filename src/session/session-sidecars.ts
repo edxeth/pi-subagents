@@ -1,7 +1,7 @@
 import type { Stats } from "node:fs";
 import { lstat, open, readdir, rmdir, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { type InboxFolder, isInboxFileName } from "./inbox-names.ts";
+import { type InboxFolder, isInboxFileName } from "../messaging/inbox-names.ts";
 import { isJsonObject, parseJson, readJsonString } from "./session-json.ts";
 
 const SIDECAR_KINDS = [

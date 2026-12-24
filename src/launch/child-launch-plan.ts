@@ -13,11 +13,11 @@ import { generateSubagentSessionFile, type ResumeMode } from "../session/session
 import { addToolModeDeniedNames, resolveDenyTools } from "../tools/policy.ts";
 import type { SubagentParamsInput } from "../types.ts";
 import { addImpliedBuiltinExtensions } from "./builtin-extensions.ts";
-import { childTrustsProject } from "./child-project-trust.ts";
+import { childTrustsProject } from "./process/child-project-trust.ts";
 import { resolveConfiguredExtensionSources } from "./extensions.ts";
 import { resolveSubagentExtensions, resolveSubagentNoSession } from "./policy.ts";
-import { type ResolvedSubagentRuntimePaths, resolveSubagentRuntimePaths } from "./runtime-paths.ts";
-import { buildSkillLaunchPlan, type SkillLaunchPlan } from "./skills.ts";
+import { type ResolvedSubagentRuntimePaths, resolveSubagentRuntimePaths } from "./process/runtime-paths.ts";
+import { buildSkillLaunchPlan, type SkillLaunchPlan } from "./skills/skills.ts";
 
 export interface ModelRegistryLike {
 	getAvailable(): Array<{

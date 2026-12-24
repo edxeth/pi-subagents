@@ -11,7 +11,7 @@ import {
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { readChildStateSidecar } from "../src/session/child-state-sidecar.ts";
+import { readChildStateSidecar } from "../src/child-state/child-state-sidecar.ts";
 import { createIsolatedModelRuntime } from "../test/support/model-runtime.ts";
 import { rendererTheme } from "../test/support/theme.ts";
 import {
@@ -43,7 +43,7 @@ const LIMIT_MS = LIMIT_SECONDS * 1000;
 // WARNING: the parent polls every 2 s and a busy machine delays model turns; an alert later than this is a finding.
 const ALERT_LATE_MS = 30_000;
 
-// WARNING: mirrors IDLE_ALERTS_PER_CALL and the 3x backoff in src/runtime/idle-alerts.ts; change both together.
+// WARNING: mirrors IDLE_ALERTS_PER_CALL and the 3x backoff in src/alerts/idle-alerts.ts; change both together.
 const ALERT_STEP_FACTORS = [1, 3, 9];
 
 const DECLARED_TIMEOUT_SECONDS = 180;

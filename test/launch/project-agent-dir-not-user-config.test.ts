@@ -3,11 +3,11 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach } from "node:test";
 import { getPersistedPromptLaunchArgs } from "../../src/launch/prep.ts";
-import { buildResumeEnvVars } from "../../src/runtime/resume-env.ts";
-import { restartSubagentForTimeoutWrapUp } from "../../src/runtime/timeout-wrap-up.ts";
+import { buildResumeEnvVars } from "../../src/resume/resume-env.ts";
+import { restartSubagentForTimeoutWrapUp } from "../../src/child-run/timeout/timeout-wrap-up.ts";
 import type { StoredSubagentLaunchMetadata } from "../../src/session/session-files.ts";
 import type { RunningSubagent } from "../../src/types.ts";
-import { buildResumeSpawnEnv } from "../../src/spawn/policy.ts";
+import { buildResumeSpawnEnv } from "../../src/launch/spawn-policy.ts";
 import { assert, createTestDir, describe, it, writeExecutable } from "../support/index.ts";
 import { getPersistedSessionParityArgsForTest, resolveSubagentRuntimePathsForTest } from "../support/project.ts";
 

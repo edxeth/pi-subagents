@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { join } from "node:path";
-import { endChildInput } from "../../launch/child-input.ts";
+import { endChildInput } from "../../launch/process/child-input.ts";
 import { parseJson, readJsonObject, readJsonString, type JsonValue } from "../../session/session-json.ts";
 import {
 	assertProbeRequest,

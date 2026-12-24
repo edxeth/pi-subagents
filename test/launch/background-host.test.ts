@@ -4,12 +4,12 @@ import { hostname } from "node:os";
 import { existsSync, mkdirSync, mkdtempSync, renameSync } from "node:fs";
 import { mock } from "node:test";
 import { HerdrCoreTerminalProcess } from "../../src/mux/herdr-core-process.ts";
-import { startHostedBackgroundChild } from "../../src/launch/background-host.ts";
-import { launchBackgroundSubagentWithRuntime } from "../../src/launch/background.ts";
-import { formatBackgroundHostFallbackNote } from "../../src/runtime/background-host-note.ts";
-import { watchBackgroundSubagentWithRuntime } from "../../src/runtime/background-watch.ts";
-import { terminateBackgroundChildProcess } from "../../src/runtime/shutdown.ts";
-import { restartSubagentForTimeoutWrapUp } from "../../src/runtime/timeout-wrap-up.ts";
+import { startHostedBackgroundChild } from "../../src/launch/process/background-host.ts";
+import { launchBackgroundSubagentWithRuntime } from "../../src/launch/process/background.ts";
+import { formatBackgroundHostFallbackNote } from "../../src/child-run/background-host-note.ts";
+import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
+import { terminateBackgroundChildProcess } from "../../src/child-run/shutdown.ts";
+import { restartSubagentForTimeoutWrapUp } from "../../src/child-run/timeout/timeout-wrap-up.ts";
 import type { BackgroundChildProcess, RunningSubagent } from "../../src/types.ts";
 import {
 	assert,

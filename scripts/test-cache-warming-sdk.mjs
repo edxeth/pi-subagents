@@ -170,8 +170,8 @@ ${
 import { builtinProviders } from "@earendil-works/pi-ai/providers/all";`
 		: ""
 }
-import { registerDelegatedCacheWarming } from ${JSON.stringify(join(repo, "src/runtime/cache-warming-provider.ts"))};
-import { outstandingWork } from ${JSON.stringify(join(repo, "src/runtime/outstanding-work.ts"))};
+import { registerDelegatedCacheWarming } from ${JSON.stringify(join(repo, "src/cache-warming/cache-warming-provider.ts"))};
+import { outstandingWork } from ${JSON.stringify(join(repo, "src/child-run/outstanding-work.ts"))};
 export default function(pi) {
  pi.registerFlag("cache-offline-smoke", {type:"boolean", description:"Run only the offline cache test"});
  const lifetime = new AbortController();

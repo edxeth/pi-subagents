@@ -1,6 +1,6 @@
 import { formatMessageRule } from "../../src/agents/message-rule-syntax.ts";
-import { launchMessageRules, messageRuleEnv } from "../../src/runtime/message-rules.ts";
-import { installChildMessaging } from "../../src/tools/child-messaging.ts";
+import { launchMessageRules, messageRuleEnv } from "../../src/messaging/message-rules.ts";
+import { installChildMessaging } from "../../src/messaging/tool/child-messaging.ts";
 import {
 	UNUSED_ANSWER_WAIT_DECLARATION,
 	UNUSED_QUESTION_OUTCOME,

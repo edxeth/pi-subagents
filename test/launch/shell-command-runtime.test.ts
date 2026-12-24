@@ -8,7 +8,7 @@ import { shellEscape } from "../../src/mux.ts";
 import { createTestDir, removeCreatedTestDir } from "../support/fixture-kit.ts";
 import { assert, describe, it } from "../support/node.ts";
 
-const BUILDER_PATH = fileURLToPath(new URL("../../src/launch/shell-command.ts", import.meta.url));
+const BUILDER_PATH = fileURLToPath(new URL("../../src/launch/process/shell-command.ts", import.meta.url));
 
 const PROCESS_TIMEOUT_MS = 30_000;
 

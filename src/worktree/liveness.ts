@@ -5,7 +5,7 @@ import {
 	PS_ARGS,
 	readGroupStats,
 	readProcessTableWithPs,
-} from "../runtime/process-group-liveness.ts";
+} from "../process/process-group-liveness.ts";
 
 export interface ProcessIdentity {
 	pid: number;

@@ -2,8 +2,8 @@ import { lutimesSync, mkdirSync, renameSync, symlinkSync, utimesSync, writeFileS
 import { readdir } from "node:fs/promises";
 import { basename, join, relative } from "node:path";
 import { getSubagentExitSidecarPath } from "../exit-sidecar.ts";
-import { inboxPathForSession, takeReceipt, writeReceipt } from "../inbox.ts";
-import { writeRunOpenMarker } from "../run-open-marker.ts";
+import { inboxPathForSession, takeReceipt, writeReceipt } from "../../messaging/inbox.ts";
+import { writeRunOpenMarker } from "../../child-run/run-open-marker.ts";
 import { newRunUsageFile } from "../run-usage.ts";
 import { ORPHAN_SIDECAR_MIN_AGE_MS, removeOrphanSidecars, sweepOrphanSidecars } from "../session-sidecars.ts";
 import { assert, createTestDir, describe, it } from "../../../test/support/index.ts";

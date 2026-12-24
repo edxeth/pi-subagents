@@ -1,6 +1,6 @@
 import { VERSION } from "@earendil-works/pi-coding-agent";
 import { getImpliedBuiltinExtensions, supportsBuiltinToolPolicy } from "../tools/builtin-extension-policy.ts";
-import { childRunsParentPi } from "./child-command.ts";
+import { childRunsParentPi } from "./process/child-command.ts";
 
 export function shouldApplyBuiltinToolPolicy(piVersion: string = VERSION) {
 	return childRunsParentPi() && supportsBuiltinToolPolicy(piVersion);

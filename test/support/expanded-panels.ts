@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createPanelCollapse, panelCollapse } from "../../src/runtime/panel-collapse.ts";
+import { createPanelCollapse, panelCollapse } from "../../src/panel/panel-collapse.ts";
 import { createTestDir } from "./index.ts";
 
 export const EXPANDED_PANELS_SETTINGS = { panels: { agents: "expanded", jobs: "expanded" } };

@@ -1,9 +1,9 @@
 import { once } from "node:events";
 import { join } from "node:path";
-import { launchBackgroundSubagentWithRuntime } from "../../src/launch/background.ts";
+import { launchBackgroundSubagentWithRuntime } from "../../src/launch/process/background.ts";
 import { getSubagentsExtensionPath } from "../../src/launch/prep.ts";
-import { resumeSubagentSession } from "../../src/runtime/resume-service.ts";
-import { restartSubagentForTimeoutWrapUp } from "../../src/runtime/timeout-wrap-up.ts";
+import { resumeSubagentSession } from "../../src/resume/resume-service.ts";
+import { restartSubagentForTimeoutWrapUp } from "../../src/child-run/timeout/timeout-wrap-up.ts";
 import type { JsonObject } from "../../src/session/session-json.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import {

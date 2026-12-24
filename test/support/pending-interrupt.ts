@@ -1,4 +1,4 @@
-import { holdInterrupt } from "../../src/runtime/run-interrupt.ts";
+import { holdInterrupt } from "../../src/messaging/run-interrupt.ts";
 
 export function holdTestInterrupt(letterId = "m-0000a1b2") {
 	holdInterrupt({

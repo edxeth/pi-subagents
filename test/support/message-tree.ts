@@ -1,5 +1,5 @@
 import type { RelationKeyword } from "../../src/agents/message-rule-syntax.ts";
-import type { MemberFacts } from "../../src/runtime/message-rules.ts";
+import type { MemberFacts } from "../../src/messaging/message-rules.ts";
 
 export interface FixtureMember {
 	id: string;

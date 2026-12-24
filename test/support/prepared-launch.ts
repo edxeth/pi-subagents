@@ -1,5 +1,5 @@
 import type { PreparedSubagentLaunch } from "../../src/launch/prep.ts";
-import type { ResolvedSubagentRuntimePaths } from "../../src/launch/runtime-paths.ts";
+import type { ResolvedSubagentRuntimePaths } from "../../src/launch/process/runtime-paths.ts";
 
 interface PreparedLaunchOverrides extends Partial<Omit<PreparedSubagentLaunch, "runtimePaths">> {
 	runtimePaths?: Partial<ResolvedSubagentRuntimePaths>;
