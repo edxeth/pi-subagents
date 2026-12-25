@@ -2,10 +2,12 @@ import { closeSync, openSync, readSync, statSync } from "node:fs";
 import type { ChildBranchMove } from "../../child-state/child-state-sidecar.ts";
 import { type JsonObject, type JsonValue } from "../../session/session-json.ts";
 import { isPlainObject, plainBoolean, plainNumber, plainString } from "../../session/plain-json-checks.ts";
-import { scanSessionLine } from "./session-line-scan.ts";
+import { activeBranch, type BranchLine, branchLine } from "./active-branch.ts";
+import { type ScannedLine, scanSessionLine } from "./session-line-scan.ts";
 
 const READ_BLOCK_BYTES = 4 * 1024 * 1024;
 
+// WARNING: Pi only appends to a session file, except when it migrates one to a newer version; the header holds the version in these bytes.
 const FIRST_BYTES = 64;
 
 const PREVIEW_CHARS = 300;
@@ -65,15 +67,16 @@ export interface ContextEdit {
 	omitted: boolean;
 }
 
+interface IndexedLine extends BranchLine {
+	start: number;
+	end: number;
+}
+
 export interface HistoryIndex {
 	file: string;
 	generation: number;
 	size: number;
-	lineIds: Array<string | undefined>;
-	lineParents: Array<string | null | undefined>;
-	lineAt: Array<number | undefined>;
-	lineStart: number[];
-	lineEnd: number[];
+	lines: IndexedLine[];
 	entries: HistoryEntry[];
 	byNumber: Map<string, HistoryEntry>;
 	edits: ContextEdit[];
@@ -122,11 +125,7 @@ function emptyIndex(file: string) {
 		file,
 		generation: builds,
 		size: 0,
-		lineIds: [],
-		lineParents: [],
-		lineAt: [],
-		lineStart: [],
-		lineEnd: [],
+		lines: [],
 		entries: [],
 		byNumber: new Map(),
 		edits: [],
@@ -142,7 +141,7 @@ function newEntry(state: IndexState, kind: HistoryEntryKind, line: number, label
 		number: String(index.entries.length + 1),
 		kind,
 		line,
-		at: index.lineAt[line],
+		at: index.lines[line].at,
 		label,
 		children: [],
 	};
@@ -153,43 +152,43 @@ function newEntry(state: IndexState, kind: HistoryEntryKind, line: number, label
 	return entry;
 }
 
-function nestedSuffix(callId: string, nestedId: string | undefined, position: number) {
+export function nestedNumber(parentNumber: string, callId: string | undefined, nestedId: string | undefined) {
 	const prefix = `${callId}/`;
 
-	if (nestedId?.startsWith(prefix)) return nestedId.slice(prefix.length).split("/").join(".");
-
-	return String(position + 1);
+	return nestedId?.startsWith(prefix)
+		? `${parentNumber}.${nestedId.slice(prefix.length).split("/").join(".")}`
+		: undefined;
 }
 
-export function nestedNumber(parentNumber: string, callId: string, nestedId: string) {
-	return `${parentNumber}.${nestedSuffix(callId, nestedId, 0)}`;
+export function nestedCallRecords(message: JsonObject) {
+	const record = message.nestedCalls;
+
+	return isPlainObject(record) && Array.isArray(record.calls) ? record.calls.filter(isPlainObject) : [];
 }
 
 function argsPreview(args: JsonValue | undefined) {
 	return preview(JSON.stringify(args ?? {}));
 }
 
-function addNested(state: IndexState, call: HistoryEntry, record: JsonValue | undefined) {
-	const calls = isPlainObject(record) && Array.isArray(record.calls) ? record.calls.filter(isPlainObject) : [];
-
-	call.children = calls.map((nested, position) => {
-		const argumentsBytes = plainNumber(nested.argumentsBytes);
+function addNested(state: IndexState, call: HistoryEntry, message: JsonObject) {
+	call.children = nestedCallRecords(message).map((nested, position) => {
+		const callId = plainString(nested.id);
 
 		const entry: HistoryEntry = {
-			number: `${call.number}.${nestedSuffix(call.callId ?? "", plainString(nested.id), position)}`,
+			number: nestedNumber(call.number, call.callId, callId) ?? `${call.number}.${position + 1}`,
 			kind: "nested",
 			line: call.line,
 			at: call.at,
 			label: nested.arguments === undefined ? "(arguments omitted)" : argsPreview(nested.arguments),
 			name: plainString(nested.name) ?? "tool",
-			callId: plainString(nested.id),
+			callId,
 			children: [],
 			nested: {
 				index: position,
 				status: plainString(nested.status) ?? "unknown",
 				durationMs: plainNumber(nested.durationMs),
 				error: plainString(nested.error),
-				argumentsBytes,
+				argumentsBytes: plainNumber(nested.argumentsBytes),
 			},
 		};
 
@@ -199,12 +198,7 @@ function addNested(state: IndexState, call: HistoryEntry, record: JsonValue | un
 	});
 }
 
-function attachResult(
-	state: IndexState,
-	line: number,
-	message: JsonObject,
-	scanned: { contentBytes: number; images: number; exact: boolean },
-) {
+function attachResult(state: IndexState, line: number, message: JsonObject, scanned: ScannedLine) {
 	const callId = plainString(message.toolCallId);
 	const call = callId === undefined ? undefined : state.byCallId.get(callId);
 
@@ -228,7 +222,7 @@ function attachResult(
 
 	if (call.result.isError && message.content !== undefined)
 		call.result.errorPreview = preview(contentText(message.content));
-	addNested(state, call, nestedCalls);
+	addNested(state, call, message);
 }
 
 function addAssistant(state: IndexState, line: number, message: JsonObject) {
@@ -252,12 +246,8 @@ function addAssistant(state: IndexState, line: number, message: JsonObject) {
 	}
 }
 
-function addEntries(
-	state: IndexState,
-	line: number,
-	entry: JsonObject,
-	scanned: { contentBytes: number; images: number; exact: boolean },
-) {
+function addEntries(state: IndexState, line: number, scanned: ScannedLine) {
+	const entry = scanned.entry;
 	const message = isPlainObject(entry.message) ? entry.message : undefined;
 
 	switch (entry.type) {
@@ -323,7 +313,6 @@ function addEntries(
 function addLine(state: IndexState, buf: Buffer, start: number, end: number) {
 	const index = state.index;
 	const scanned = scanSessionLine(buf.subarray(start, end));
-	const line = index.lineStart.length;
 
 	if (!scanned) {
 		index.malformed++;
@@ -331,14 +320,9 @@ function addLine(state: IndexState, buf: Buffer, start: number, end: number) {
 		return;
 	}
 
-	const entry = scanned.entry;
-	const at = Date.parse(plainString(entry.timestamp) ?? "");
-	index.lineStart.push(index.size + start);
-	index.lineEnd.push(index.size + end);
-	index.lineIds.push(plainString(entry.id));
-	index.lineParents.push(plainString(entry.parentId) ?? (entry.parentId === null ? null : undefined));
-	index.lineAt.push(Number.isNaN(at) ? undefined : at);
-	addEntries(state, line, entry, scanned);
+	const line = index.lines.length;
+	index.lines.push({ ...branchLine(scanned.entry), start: index.size + start, end: index.size + end });
+	addEntries(state, line, scanned);
 }
 
 function readBytes(fd: number, position: number, length: number) {
@@ -429,43 +413,22 @@ export function readHistoryIndex(file: string) {
 }
 
 export function readIndexedLine(index: HistoryIndex, line: number) {
+	const { start, end } = index.lines[line];
 	const fd = openSync(index.file, "r");
 
 	try {
-		return readBytes(fd, index.lineStart[line], index.lineEnd[line] - index.lineStart[line]).toString("utf8");
+		return readBytes(fd, start, end - start).toString("utf8");
 	} finally {
 		closeSync(fd);
 	}
 }
 
-function leafLine(index: HistoryIndex, branchMove: ChildBranchMove | undefined, byId: Map<string, number>) {
-	let last = index.lineIds.length - 1;
-
-	while (last >= 0 && index.lineIds[last] === undefined) last--;
-
-	if (last < 0) return undefined;
-	const lastAt = index.lineAt[last];
-
-	if (!branchMove || (lastAt !== undefined && lastAt > branchMove.at)) return last;
-
-	return branchMove.leafId === null ? undefined : byId.get(branchMove.leafId);
-}
-
 export function activeBranchLines(index: HistoryIndex, branchMove: ChildBranchMove | undefined) {
 	const state = cache.get(index.file);
-	const key = `${index.lineIds.length}|${branchMove?.leafId}|${branchMove?.at}`;
+	const key = `${index.lines.length}|${branchMove?.leafId}|${branchMove?.at}`;
 
 	if (state?.index === index && state.branch?.key === key) return state.branch.lines;
-	const byId = new Map<string, number>();
-
-	for (const [line, id] of index.lineIds.entries()) if (id !== undefined) byId.set(id, line);
-	const lines = new Set<number>();
-
-	for (let line = leafLine(index, branchMove, byId); line !== undefined && !lines.has(line);) {
-		lines.add(line);
-		const parent = index.lineParents[line];
-		line = parent === null || parent === undefined ? undefined : byId.get(parent);
-	}
+	const lines = activeBranch(index.lines, branchMove);
 
 	if (state?.index === index) state.branch = { key, lines };
 

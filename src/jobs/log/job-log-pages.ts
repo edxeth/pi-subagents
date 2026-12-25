@@ -1,4 +1,4 @@
-import { formatSize } from "../../observe/history/child-history-entries.ts";
+import { formatSize } from "../../observe/history/size-format.ts";
 import { escapeControl } from "../../text/document-pages.ts";
 import { encodeCursor } from "../../text/history-cursor.ts";
 import { logIdentity, type OpenJobLog, readLogBytes } from "./job-log-file.ts";

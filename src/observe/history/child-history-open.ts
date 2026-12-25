@@ -1,26 +1,9 @@
-import {
-	itemPosition,
-	MAY_MISS_NOTE,
-	mayReachBeyondContext,
-	resumePosition,
-	type ScanOutcome,
-	scanItems,
-	type SearchItem,
-	type SearchLimits,
-	SLOW_SEARCH_MS,
-	startSearchClock,
-	stopSearchClock,
-} from "./pattern-search.ts";
+import { searchDocument, searchNotes, type SearchLimits, skippedPieceNote } from "./pattern-search.ts";
 import { type EntryDocument, searchItems } from "./entry-document.ts";
 import type { SearchPattern } from "./search-pattern.ts";
-import {
-	availability,
-	entrySummary,
-	formatSize,
-	type HistoryScope,
-	isAbandoned,
-	stepDocument,
-} from "./child-history-entries.ts";
+import { availability, entrySummary, type HistoryScope, isAbandoned, stepDocument } from "./child-history-entries.ts";
+import type { HistoryEntry } from "./session-history-index.ts";
+import { formatSize } from "./size-format.ts";
 import {
 	comparePositions,
 	type DocPosition,
@@ -33,8 +16,6 @@ import { type CursorPosition, encodeCursor } from "../../text/history-cursor.ts"
 const OPEN_DEFAULT_BYTES = 4096;
 
 const CUT_LINE_BYTES = 200;
-
-const SEARCH_BATCH_ITEMS = 32;
 
 export const OPEN_PAGE_BYTES = 16 * 1024;
 
@@ -69,13 +50,10 @@ function documentBytes(lines: string[]) {
 	return lines.reduce((sum, line) => sum + Buffer.byteLength(line) + 1, 0);
 }
 
-function headerLine(scope: HistoryScope, number: string, lines: string[]) {
-	const entry = scope.index.byNumber.get(number);
-
-	if (!entry) return "";
+function headerLine(scope: HistoryScope, entry: HistoryEntry, lines: string[]) {
 	const abandoned = isAbandoned(scope, entry) ? " · abandoned: off the active branch" : "";
 
-	return `${scope.label} entry ${number}: ${entrySummary(entry, scope.running)} · ${availability(entry, scope.running).join(", ")}${abandoned} · ${lines.length} lines, ${formatSize(documentBytes(lines))}`;
+	return `${scope.label} entry ${entry.number}: ${entrySummary(entry, scope.running)} · ${availability(entry, scope.running).join(", ")}${abandoned} · ${lines.length} lines, ${formatSize(documentBytes(lines))}`;
 }
 
 function cursorFor(number: string, position: DocPosition) {
@@ -122,61 +100,7 @@ function contextLine(lines: string[], line: number) {
 	return renderSegment(lines, { line, from: 0, to });
 }
 
-interface FoundHit extends DocPosition {
-	length: number;
-}
-
-interface DocumentScan {
-	hits: FoundHit[];
-	reached?: DocPosition;
-	skipped: DocPosition[];
-	partial: boolean;
-	ms: number;
-}
-
-async function scanDocument(document: EntryDocument, pattern: SearchPattern, start: DocPosition, limits: SearchLimits) {
-	const clock = startSearchClock(limits);
-	const items = searchItems(document, start);
-	const found: DocumentScan = { hits: [], skipped: [], partial: false, ms: 0 };
-
-	for (;;) {
-		const batch: SearchItem[] = [];
-
-		for (let next = items.next(); !next.done; next = items.next()) {
-			batch.push(next.value);
-			found.partial ||= next.value.origin.partial;
-
-			if (batch.length >= SEARCH_BATCH_ITEMS) break;
-		}
-
-		if (batch.length === 0) break;
-
-		// oxlint-disable-next-line no-await-in-loop -- one batch after the other, each within the call's search time
-		const scan: ScanOutcome = await scanItems(
-			pattern,
-			{
-				items: batch,
-				groups: batch.map((_, item) => item),
-				firstPerGroup: false,
-				maxHits: MAX_HITS - found.hits.length,
-			},
-			clock,
-		);
-
-		for (const hit of scan.hits) found.hits.push({ ...itemPosition(batch[hit.item], hit.index), length: hit.length });
-
-		for (const piece of scan.skipped) found.skipped.push(itemPosition(batch[piece.item], piece.at));
-		found.reached = resumePosition(batch, scan.reached);
-
-		if (found.reached) break;
-	}
-
-	found.ms = stopSearchClock(clock);
-
-	return found;
-}
-
-function hitWindow(lines: string[], number: string, hit: FoundHit, budget: number) {
+function hitWindow(lines: string[], number: string, hit: DocPosition & { length: number }, budget: number) {
 	const line = lines[hit.line];
 	const from = Math.max(0, hit.char - MATCH_WINDOW_CHARS);
 	const cursor = `  [cursor "${cursorFor(number, { line: hit.line, char: from })}" reads on from here]`;
@@ -189,7 +113,6 @@ function hitWindow(lines: string[], number: string, hit: FoundHit, budget: numbe
 }
 
 async function searchPage(
-	lines: string[],
 	document: EntryDocument,
 	request: OpenRequest,
 	pattern: SearchPattern,
@@ -197,7 +120,8 @@ async function searchPage(
 	budget: number,
 	limits: SearchLimits,
 ) {
-	const scan = await scanDocument(document, pattern, start, limits);
+	const lines = document.lines;
+	const scan = await searchDocument(searchItems(document, start), pattern, MAX_HITS, limits);
 	const page: OpenPage = { lines: [], notes: [] };
 	let used = 0;
 	let shownThrough = start.line - 1;
@@ -252,24 +176,14 @@ async function searchPage(
 
 	if (next && next.line < lines.length) page.next = cursorFor(request.number, next);
 
-	for (const piece of scan.skipped) {
-		page.notes.push(
-			`the pattern took over 50 ms at line ${piece.line + 1}, char ${piece.char}; the rest of that 8 KB piece was skipped`,
-		);
-	}
-
-	const mayMiss = scan.partial && mayReachBeyondContext(pattern);
-
-	if (mayMiss) page.notes.push(MAY_MISS_NOTE);
-
-	if (scan.ms > SLOW_SEARCH_MS)
-		page.notes.push("the search took over 1 s: matches may be missing (this runtime may not stop a slow pattern)");
+	for (const piece of scan.skipped) page.notes.push(skippedPieceNote(`line ${piece.line + 1}, char ${piece.char}`));
+	page.notes.push(...searchNotes(scan));
 
 	if (scan.hits.length === 0) {
 		if (page.next) page.lines.push("no line matches so far");
 		else
 			page.lines.push(
-				mayMiss ? "no line matches in the searched pieces; a match may have been missed" : "no line matches",
+				scan.mayMiss ? "no line matches in the searched pieces; a match may have been missed" : "no line matches",
 			);
 	}
 
@@ -293,39 +207,23 @@ export async function openPage(scope: HistoryScope, request: OpenRequest, budget
 		} satisfies OpenResult;
 	}
 
-	const running = entry.callId !== undefined && scope.running.has(entry.callId);
-	const document = stepDocument(scope, entry, running);
-
-	return openDocument(document, `entry ${request.number}`, request, budget, limits, (lines) =>
-		headerLine(scope, request.number, lines),
-	);
-}
-
-async function openDocument(
-	document: EntryDocument,
-	what: string,
-	request: OpenRequest,
-	budget: number,
-	limits: SearchLimits,
-	headerFor: (lines: string[]) => string,
-) {
+	const document = stepDocument(scope, entry);
 	const lines = document.lines;
 	const start = request.cursor ?? { line: 0, char: 0 };
 
 	if (start.line > lines.length) {
 		return {
 			kind: "error",
-			message: `The cursor points past the end of ${what} (${lines.length} lines).`,
+			message: `The cursor points past the end of entry ${request.number} (${lines.length} lines).`,
 		} satisfies OpenResult;
 	}
 
-	const header = headerFor(lines);
+	const header = headerLine(scope, entry, lines);
 	const room = budget - Buffer.byteLength(header) - 1;
 	let page: OpenPage;
 
-	if (request.pattern) {
-		page = await searchPage(lines, document, request, request.pattern, start, room, limits);
-	} else if (request.cursor) page = readPage(lines, request.number, start, Math.min(OPEN_PAGE_BYTES, room));
+	if (request.pattern) page = await searchPage(document, request, request.pattern, start, room, limits);
+	else if (request.cursor) page = readPage(lines, request.number, start, Math.min(OPEN_PAGE_BYTES, room));
 	else page = defaultPage(lines, request.number, room);
 
 	page.lines.unshift(header);

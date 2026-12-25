@@ -1,12 +1,6 @@
 import * as fc from "fast-check";
-import {
-	type DocumentPosition,
-	documentItems,
-	itemPosition,
-	mayReachBeyondContext,
-	scanItems,
-	startSearchClock,
-} from "../pattern-search.ts";
+import type { DocPosition } from "../../../text/document-pages.ts";
+import { documentItems, itemPosition, mayReachBeyondContext, scanItems, startSearchClock } from "../pattern-search.ts";
 import { compileSearch } from "../search-pattern.ts";
 import { assert, describe, it } from "../../../../test/support/index.ts";
 
@@ -18,7 +12,7 @@ const line = fc.array(run, { maxLength: 4 }).map((runs) => runs.map((part) => pa
 
 const document = fc.array(line, { minLength: 1, maxLength: 10 });
 
-function wholeTextHits(source: string, flags: string, lines: string[], start: DocumentPosition) {
+function wholeTextHits(source: string, flags: string, lines: string[], start: DocPosition) {
 	const text = lines.join("\n");
 	const lineStarts: number[] = [];
 	let at = 0;
@@ -29,7 +23,7 @@ function wholeTextHits(source: string, flags: string, lines: string[], start: Do
 	}
 
 	const re = new RegExp(source, flags);
-	const hits: DocumentPosition[] = [];
+	const hits: DocPosition[] = [];
 	re.lastIndex = lineStarts[start.line] + start.char;
 
 	for (let match = re.exec(text); match !== null; match = re.exec(text)) {

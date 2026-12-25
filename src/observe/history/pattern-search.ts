@@ -1,4 +1,5 @@
 import { createContext, Script } from "node:vm";
+import type { DocPosition } from "../../text/document-pages.ts";
 import type { SearchPattern } from "./search-pattern.ts";
 
 const SEARCH_SLICE_MS = 30;
@@ -9,24 +10,19 @@ const SEARCH_CALL_MS = 50;
 
 const SEARCH_CALL_WALL_MS = 2000;
 
-export const SLOW_SEARCH_MS = 1000;
+const SLOW_SEARCH_MS = 1000;
 
 export const CHUNK_CHARS = 8192;
 
 const CONTEXT_CHARS = 1024;
 
+const DOCUMENT_BATCH_ITEMS = 32;
+
 const FAR_QUANTIFIER = /[*+]|\{\d+(?:,\d*)?\}|\(\?<?[=!]/;
 
 const BACKREFERENCE = /\\[1-9]|\\k</;
 
-export interface DocumentPosition {
-	line: number;
-	char: number;
-}
-
-export interface ItemOrigin {
-	line: number;
-	char: number;
+interface ItemOrigin extends DocPosition {
 	lineStarts: number[];
 	partial: boolean;
 }
@@ -39,13 +35,13 @@ export interface SearchItem {
 	origin: ItemOrigin;
 }
 
-export interface SearchHit {
+interface SearchHit {
 	item: number;
 	index: number;
 	length: number;
 }
 
-export interface ScanPosition {
+interface ScanPosition {
 	item: number;
 	at: number;
 }
@@ -119,8 +115,31 @@ function searchSandbox() {
 	return sandbox;
 }
 
-export const MAY_MISS_NOTE =
-	"the text was searched in 8 KB pieces with 1 KB of it on each side, and this pattern can reach further (a quantifier, a lookaround, a backreference or a long pattern): a match that needs more than that may have been missed";
+const PIECE_KB = `${CHUNK_CHARS / 1024} KB`;
+
+const SLOW_PATTERN = `the pattern took over ${PIECE_MS} ms`;
+
+export const PARTLY_SEARCHED_NOTE = `partly searched: ${SLOW_PATTERN} on one ${PIECE_KB} piece of it`;
+
+export function skippedPieceNote(where: string) {
+	return `${SLOW_PATTERN} at ${where}; the rest of that ${PIECE_KB} piece was skipped`;
+}
+
+export function searchNotes(search: { mayMiss: boolean; ms: number }) {
+	const notes: string[] = [];
+
+	if (search.mayMiss)
+		notes.push(
+			`the text was searched in ${PIECE_KB} pieces with ${CONTEXT_CHARS / 1024} KB of it on each side, and this pattern can reach further (a quantifier, a lookaround, a backreference or a long pattern): a match that needs more than that may have been missed`,
+		);
+
+	if (search.ms > SLOW_SEARCH_MS)
+		notes.push(
+			`the search took over ${SLOW_SEARCH_MS / 1000} s: matches may be missing (this runtime may not stop a slow pattern)`,
+		);
+
+	return notes;
+}
 
 export function mayReachBeyondContext(pattern: SearchPattern) {
 	if (pattern.source.length * 2 > CONTEXT_CHARS || BACKREFERENCE.test(pattern.source)) return true;
@@ -134,11 +153,10 @@ export interface SearchLimits {
 	now?: () => number;
 }
 
-export interface SearchClock {
+interface SearchClock {
 	started: number;
 	sliceStart: number;
 	workMs: number;
-	longestSliceMs: number;
 	yieldNow: boolean;
 	runs: number;
 	callMs: number;
@@ -154,7 +172,6 @@ export function startSearchClock(limits: SearchLimits = {}) {
 		started: now,
 		sliceStart: now,
 		workMs: 0,
-		longestSliceMs: 0,
 		yieldNow: false,
 		runs: 0,
 		callMs: limits.callMs ?? SEARCH_CALL_MS,
@@ -170,7 +187,6 @@ function sliceLeft(clock: SearchClock) {
 function endSlice(clock: SearchClock) {
 	const slice = clock.now() - clock.sliceStart;
 	clock.workMs += slice;
-	clock.longestSliceMs = Math.max(clock.longestSliceMs, slice);
 	clock.sliceStart = clock.now();
 }
 
@@ -194,7 +210,7 @@ export function stopSearchClock(clock: SearchClock) {
 	return clock.now() - clock.started;
 }
 
-export interface ThrownValue {
+interface ThrownValue {
 	readonly code?: unknown;
 }
 
@@ -219,14 +235,14 @@ function runOnce(job: ScanJob, timeout: number) {
 	}
 }
 
-export interface ScanRequest {
+interface ScanRequest {
 	items: SearchItem[];
 	groups: number[];
 	firstPerGroup: boolean;
 	maxHits: number;
 }
 
-export interface ScanOutcome {
+interface ScanOutcome {
 	hits: SearchHit[];
 	reached: ScanPosition;
 	skipped: ScanPosition[];
@@ -349,7 +365,7 @@ function textBetween(doc: DocumentText, from: number, to: number) {
 	return { text: parts.join("\n"), origin: { line: first, char: from - doc.starts[first], lineStarts } };
 }
 
-export function* documentItems(lines: string[], start: DocumentPosition) {
+export function* documentItems(lines: string[], start: DocPosition) {
 	if (start.line < 0 || start.line >= lines.length) return;
 	const doc = documentText(lines);
 	let at = doc.starts[start.line] + Math.max(0, start.char);
@@ -406,13 +422,64 @@ export function itemPosition(item: SearchItem, index: number) {
 	return {
 		line: origin.line + low,
 		char: index - origin.lineStarts[low] + (low === 0 ? origin.char : 0),
-	} satisfies DocumentPosition;
+	} satisfies DocPosition;
 }
 
-export function resumePosition(items: SearchItem[], reached: ScanPosition) {
-	const item = items[reached.item];
+interface DocumentSearch {
+	hits: Array<DocPosition & { length: number }>;
+	skipped: DocPosition[];
+	reached?: DocPosition;
+	mayMiss: boolean;
+	ms: number;
+}
 
-	if (!item) return undefined;
+export async function searchDocument(
+	items: Iterator<SearchItem>,
+	pattern: SearchPattern,
+	maxHits: number,
+	limits: SearchLimits,
+) {
+	const clock = startSearchClock(limits);
+	const found: DocumentSearch = { hits: [], skipped: [], mayMiss: false, ms: 0 };
+	let partial = false;
 
-	return itemPosition(item, Math.max(reached.at, item.from));
+	for (;;) {
+		const batch: SearchItem[] = [];
+
+		for (let next = items.next(); !next.done; next = items.next()) {
+			batch.push(next.value);
+			partial ||= next.value.origin.partial;
+
+			if (batch.length >= DOCUMENT_BATCH_ITEMS) break;
+		}
+
+		if (batch.length === 0) break;
+
+		// oxlint-disable-next-line no-await-in-loop -- one batch after the other, each within the call's search time
+		const scan = await scanItems(
+			pattern,
+			{
+				items: batch,
+				groups: batch.map((_, item) => item),
+				firstPerGroup: false,
+				maxHits: maxHits - found.hits.length,
+			},
+			clock,
+		);
+
+		for (const hit of scan.hits) found.hits.push({ ...itemPosition(batch[hit.item], hit.index), length: hit.length });
+
+		for (const piece of scan.skipped) found.skipped.push(itemPosition(batch[piece.item], piece.at));
+		const stopped = batch[scan.reached.item];
+
+		if (stopped) {
+			found.reached = itemPosition(stopped, Math.max(scan.reached.at, stopped.from));
+			break;
+		}
+	}
+
+	found.ms = stopSearchClock(clock);
+	found.mayMiss = partial && mayReachBeyondContext(pattern);
+
+	return found;
 }

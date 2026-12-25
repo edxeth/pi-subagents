@@ -1,10 +1,10 @@
 import {
-	MAY_MISS_NOTE,
 	mayReachBeyondContext,
 	scanItems,
 	type SearchItem,
 	type SearchLimits,
-	SLOW_SEARCH_MS,
+	searchNotes,
+	skippedPieceNote,
 	startSearchClock,
 	stopSearchClock,
 } from "../../observe/history/pattern-search.ts";
@@ -438,16 +438,10 @@ export async function searchLogRows(
 
 	if (next && next.offset < log.size) page.next = next;
 
-	for (const piece of scan.skipped) {
-		page.notes.push(`the pattern took over 50 ms at line ${piece.line + 1}; the rest of that 8 KB piece was skipped`);
-	}
+	for (const piece of scan.skipped) page.notes.push(skippedPieceNote(`line ${piece.line + 1}`));
 
 	const mayMiss = scan.partial && mayReachBeyondContext(request.pattern);
-
-	if (mayMiss) page.notes.push(MAY_MISS_NOTE);
-
-	if (scan.ms > SLOW_SEARCH_MS)
-		page.notes.push("the search took over 1 s: matches may be missing (this runtime may not stop a slow pattern)");
+	page.notes.push(...searchNotes({ mayMiss, ms: scan.ms }));
 
 	if (scan.hits.length === 0 && request.earlierHits === 0) {
 		if (page.next) page.rows.push(plainRow("no line matches so far"));

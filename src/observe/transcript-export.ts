@@ -9,7 +9,7 @@ import {
 	readJsonNumber,
 	readJsonString,
 } from "../session/session-json.ts";
-import { readActiveBranch } from "./history/session-steps.ts";
+import { readActiveBranch } from "./history/active-branch.ts";
 
 const EXPORT_FORMAT = "pi-subagents-transcript-export";
 

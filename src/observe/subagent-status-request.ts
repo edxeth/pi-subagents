@@ -2,7 +2,7 @@ import { type Static, Type } from "typebox";
 import { JOB_ID } from "../jobs/log/job-log-place.ts";
 import { type CursorPosition, decodeCursor } from "../text/history-cursor.ts";
 import { SUBAGENT_STATUS_TOOL_NAME } from "../tools/tool-names.ts";
-import { parseSteps, type StepRange } from "./history/step-range.ts";
+import { parseSteps, type StepRange } from "./history/child-history-list.ts";
 import { clip, compileSearch, IGNORE_CASE_PREFIX, type SearchPattern } from "./history/search-pattern.ts";
 
 const MAX_CONTEXT_LINES = 20;

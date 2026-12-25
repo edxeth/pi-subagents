@@ -1,6 +1,7 @@
 import type { ChildStateSnapshot } from "../../child-state/child-state-sidecar.ts";
 import { entryDocument, type EntryDocument } from "./entry-document.ts";
 import type { HistoryEntry, HistoryIndex } from "./session-history-index.ts";
+import { formatSize } from "./size-format.ts";
 
 const DOCUMENT_CACHE_CHARS = 32 * 1024 * 1024;
 
@@ -16,10 +17,8 @@ export function runningIds(state: Pick<ChildStateSnapshot, "runningTools"> | und
 	return new Set((state?.runningTools ?? []).map((tool) => tool.id));
 }
 
-export function formatSize(bytes: number) {
-	if (bytes < 1024) return `${bytes} B`;
-
-	return bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+function isRunning(entry: HistoryEntry, running: Set<string>) {
+	return entry.callId !== undefined && running.has(entry.callId);
 }
 
 function seconds(ms: number | undefined) {
@@ -28,6 +27,10 @@ function seconds(ms: number | undefined) {
 
 function clock(at: number | undefined) {
 	return at === undefined ? "--:--:--" : new Date(at).toISOString().slice(11, 19);
+}
+
+function pendingState(entry: HistoryEntry, running: Set<string>) {
+	return isRunning(entry, running) ? "running" : "no result yet";
 }
 
 export function availability(entry: HistoryEntry, running: Set<string>) {
@@ -41,10 +44,9 @@ export function availability(entry: HistoryEntry, running: Set<string>) {
 
 	if (entry.kind !== "tool") return ["complete"];
 
-	if (entry.callId !== undefined && running.has(entry.callId)) return ["running"];
 	const result = entry.result;
 
-	if (!result) return ["no result yet"];
+	if (!result || isRunning(entry, running)) return [pendingState(entry, running)];
 	const states: string[] = [];
 
 	if (result.cut)
@@ -58,7 +60,7 @@ export function availability(entry: HistoryEntry, running: Set<string>) {
 function outcome(entry: HistoryEntry, running: Set<string>) {
 	const result = entry.result;
 
-	if (!result) return entry.callId !== undefined && running.has(entry.callId) ? "running" : "no result yet";
+	if (!result) return pendingState(entry, running);
 	const size = `${result.exact ? "" : "~"}${formatSize(result.outputBytes)}`;
 	const images = result.images > 0 ? `, ${result.images} image${result.images === 1 ? "" : "s"}` : "";
 
@@ -118,7 +120,8 @@ function activeEdits(scope: HistoryScope) {
 }
 
 export function editMark(scope: HistoryScope, entry: HistoryEntry) {
-	const ids = [scope.index.lineIds[entry.line], entry.result ? scope.index.lineIds[entry.result.line] : undefined];
+	const lines = scope.index.lines;
+	const ids = [lines[entry.line].id, entry.result && lines[entry.result.line].id];
 	const marks = activeEdits(scope);
 	const edit = ids.map((id) => (id === undefined ? undefined : marks.get(id))).find((mark) => mark !== undefined);
 
@@ -130,10 +133,10 @@ export function entryLine(scope: HistoryScope, entry: HistoryEntry) {
 	const abandoned = isAbandoned(scope, entry) ? " · abandoned" : "";
 
 	const summary = entrySummary(entry, scope.running);
-	const states = availability(entry, scope.running).join(", ");
-	const shown = summary.endsWith(`→ ${states}`) ? "" : ` · ${states}`;
+	const summaryNamesState = entry.kind === "tool" && !entry.result;
+	const states = summaryNamesState ? "" : ` · ${availability(entry, scope.running).join(", ")}`;
 
-	return `${"  ".repeat(depth)}${entry.number} ${clock(entry.at)} ${summary}${shown}${abandoned}${editMark(scope, entry)}`;
+	return `${"  ".repeat(depth)}${entry.number} ${clock(entry.at)} ${summary}${states}${abandoned}${editMark(scope, entry)}`;
 }
 
 interface CachedDocument {
@@ -145,7 +148,8 @@ const documents = new Map<string, CachedDocument>();
 
 let cachedChars = 0;
 
-export function stepDocument(scope: HistoryScope, entry: HistoryEntry, running: boolean) {
+export function stepDocument(scope: HistoryScope, entry: HistoryEntry) {
+	const running = isRunning(entry, scope.running);
 	const key = `${scope.index.generation}|${entry.number}|${entry.result?.line ?? -1}|${running}`;
 	const cached = documents.get(key);
 

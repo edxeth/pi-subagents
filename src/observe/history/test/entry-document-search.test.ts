@@ -1,12 +1,13 @@
 import * as fc from "fast-check";
 import { type EntryDocument, searchItems } from "../entry-document.ts";
-import { type DocumentPosition, itemPosition, scanItems, startSearchClock } from "../pattern-search.ts";
+import type { DocPosition } from "../../../text/document-pages.ts";
+import { itemPosition, scanItems, startSearchClock } from "../pattern-search.ts";
 import { compileSearch } from "../search-pattern.ts";
 import { assert, describe, it } from "../../../../test/support/index.ts";
 
 const PATTERNS = ["^$", "a\\nb", "^b", "a$", "b\\n\\na", "^", "rguments", "output"];
 
-async function hits(document: EntryDocument, search: string, start: DocumentPosition) {
+async function hits(document: EntryDocument, search: string, start: DocPosition) {
 	const compiled = compileSearch(search);
 
 	if (compiled.kind !== "ok") throw new Error(compiled.message);
@@ -23,9 +24,9 @@ async function hits(document: EntryDocument, search: string, start: DocumentPosi
 	return scan.hits.map((hit) => itemPosition(items[hit.item], hit.index));
 }
 
-function contentHits(document: EntryDocument, search: string, start: DocumentPosition) {
+function contentHits(document: EntryDocument, search: string, start: DocPosition) {
 	const labels = new Set(document.labels);
-	const found: DocumentPosition[] = [];
+	const found: DocPosition[] = [];
 	let line = 0;
 
 	while (line < document.lines.length) {

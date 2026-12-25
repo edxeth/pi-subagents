@@ -1,15 +1,38 @@
-import { contentText, type HistoryEntry, type HistoryIndex, readIndexedLine } from "./session-history-index.ts";
+import {
+	contentText,
+	type HistoryEntry,
+	type HistoryIndex,
+	nestedCallRecords,
+	type NestedCallFacts,
+	readIndexedLine,
+} from "./session-history-index.ts";
 import { type JsonObject, type JsonValue, parseJson } from "../../session/session-json.ts";
 import { isPlainObject, plainString } from "../../session/plain-json-checks.ts";
-import { type DocumentPosition, documentItems } from "./pattern-search.ts";
+import type { DocPosition } from "../../text/document-pages.ts";
+import { documentItems } from "./pattern-search.ts";
+import { formatSize } from "./size-format.ts";
+
+const PI_ARGUMENTS_PER_CALL_KIB = 8;
+
+const PI_ARGUMENTS_PER_SCRIPT_KIB = 32;
+
+export interface ArgumentLines {
+	key: string;
+	from: number;
+	value: DocPosition;
+	to: number;
+}
 
 export interface EntryDocument {
 	lines: string[];
 	labels: number[];
+	arguments?: ArgumentLines[];
 }
 
 function plainDocument(lines: string[]) {
-	return { lines, labels: [] } satisfies EntryDocument;
+	const document: EntryDocument = { lines, labels: [] };
+
+	return document;
 }
 
 function addLabel(document: EntryDocument, label: string) {
@@ -27,7 +50,7 @@ function* contentRuns(document: EntryDocument) {
 	}
 }
 
-export function* searchItems(document: EntryDocument, start: DocumentPosition) {
+export function* searchItems(document: EntryDocument, start: DocPosition) {
 	for (const run of contentRuns(document)) {
 		if (run.to <= start.line) continue;
 		const local = start.line >= run.from ? { line: start.line - run.from, char: start.char } : { line: 0, char: 0 };
@@ -36,12 +59,6 @@ export function* searchItems(document: EntryDocument, start: DocumentPosition) {
 			yield { ...item, origin: { ...item.origin, line: item.origin.line + run.from } };
 		}
 	}
-}
-
-function formatSize(bytes: number) {
-	if (bytes < 1024) return `${bytes} B`;
-
-	return bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
 function imagePlaceholder(block: JsonObject) {
@@ -75,16 +92,22 @@ function addArguments(document: EntryDocument, args: JsonValue | undefined) {
 		return;
 	}
 
-	for (const [key, value] of Object.entries(args)) {
-		const text = plainString(value);
+	document.arguments = Object.entries(args).map(([key, value]) => {
+		const text = plainString(value) ?? JSON.stringify(value ?? null);
+		const from = document.lines.length;
 
-		if (text === undefined) document.lines.push(`${key}: ${JSON.stringify(value ?? null)}`);
-		else if (!text.includes("\n")) document.lines.push(`${key}: ${text}`);
-		else {
-			addLabel(document, `${key}:`);
-			document.lines.push(...text.split("\n"));
+		if (!text.includes("\n")) {
+			const name = `${key}: `;
+			document.lines.push(`${name}${text}`);
+
+			return { key, from, value: { line: from, char: name.length }, to: from + 1 };
 		}
-	}
+
+		addLabel(document, `${key}:`);
+		document.lines.push(...text.split("\n"));
+
+		return { key, from, value: { line: from + 1, char: 0 }, to: document.lines.length };
+	});
 }
 
 function lineEntry(index: HistoryIndex, line: number) {
@@ -128,36 +151,28 @@ function toolLines(index: HistoryIndex, entry: HistoryEntry, running: boolean) {
 	return document;
 }
 
-export function entryArguments(index: HistoryIndex, entry: HistoryEntry) {
-	if (entry.kind === "tool") return toolCallArguments(index, entry);
+function nestedArguments(index: HistoryIndex, entry: HistoryEntry, nested: NestedCallFacts) {
+	const result = index.byNumber.get(entry.number.split(".")[0])?.result;
 
-	if (entry.kind !== "nested" || !entry.nested) return undefined;
-	const resultLine = callerOf(index, entry)?.result?.line;
-
-	if (resultLine === undefined) return undefined;
-	const record = messageOf(lineEntry(index, resultLine)).nestedCalls;
-	const calls = isPlainObject(record) && Array.isArray(record.calls) ? record.calls.filter(isPlainObject) : [];
-
-	return calls[entry.nested.index]?.arguments;
+	return result && nestedCallRecords(messageOf(lineEntry(index, result.line)))[nested.index]?.arguments;
 }
 
-function nestedLines(index: HistoryIndex, entry: HistoryEntry, parent: HistoryEntry) {
-	const nested = entry.nested;
-	const resultLine = parent.result?.line;
+export function entryArguments(index: HistoryIndex, entry: HistoryEntry) {
+	if (entry.nested) return nestedArguments(index, entry, entry.nested);
 
-	if (!nested || resultLine === undefined) return plainDocument(["no record"]);
-	const record = messageOf(lineEntry(index, resultLine)).nestedCalls;
-	const calls = isPlainObject(record) && Array.isArray(record.calls) ? record.calls.filter(isPlainObject) : [];
-	const call = calls[nested.index] ?? {};
+	return entry.kind === "tool" ? toolCallArguments(index, entry) : undefined;
+}
 
+function nestedLines(index: HistoryIndex, entry: HistoryEntry, nested: NestedCallFacts) {
+	const args = nestedArguments(index, entry, nested);
 	const document = plainDocument([]);
 
-	if (call.arguments === undefined) {
+	if (args === undefined) {
 		addLabel(
 			document,
-			`arguments: omitted by Pi (${formatSize(nested.argumentsBytes ?? 0)}); Pi keeps at most 8 KiB of arguments per nested call and 32 KiB per script`,
+			`arguments: omitted by Pi (${formatSize(nested.argumentsBytes ?? 0)}); Pi keeps at most ${PI_ARGUMENTS_PER_CALL_KIB} KiB of arguments per nested call and ${PI_ARGUMENTS_PER_SCRIPT_KIB} KiB per script`,
 		);
-	} else addArguments(document, call.arguments);
+	} else addArguments(document, args);
 
 	document.lines.push(`status: ${nested.status}`);
 
@@ -198,20 +213,12 @@ function plainLines(index: HistoryIndex, entry: HistoryEntry) {
 	}
 }
 
-function callerOf(index: HistoryIndex, entry: HistoryEntry) {
-	return index.byNumber.get(entry.number.split(".")[0]);
-}
-
 export function entryDocument(index: HistoryIndex, entry: HistoryEntry, running: boolean) {
+	if (entry.nested) return nestedLines(index, entry, entry.nested);
+
 	switch (entry.kind) {
 		case "tool":
 			return toolLines(index, entry, running);
-		case "nested": {
-			const caller = callerOf(index, entry);
-
-			return caller ? nestedLines(index, entry, caller) : plainDocument(["no record"]);
-		}
-
 		case "reply":
 			return plainDocument(replyLines(index, entry));
 		default:

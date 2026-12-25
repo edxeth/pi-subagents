@@ -1,12 +1,12 @@
 import {
 	availability,
 	editMark,
-	formatSize,
 	type HistoryScope,
 	isAbandoned,
 	stepDocument,
 } from "./history/child-history-entries.ts";
 import type { PageCut } from "./history/child-history-open.ts";
+import { formatSize } from "./history/size-format.ts";
 import { entryArguments } from "./history/entry-document.ts";
 import { isPlainObject, plainString } from "../session/plain-json-checks.ts";
 import type { HistoryEntry } from "./history/session-history-index.ts";
@@ -266,8 +266,8 @@ function markedList(shown: Visible) {
 	return [...shown.lines.slice(0, shown.cutAt), CUT_NOTE, ...shown.lines.slice(shown.cutAt)];
 }
 
-function toolOpen(scope: HistoryScope, entry: HistoryEntry, pageCut: PageCut | undefined, running: boolean) {
-	const document = stepDocument(scope, entry, running);
+function toolOpen(scope: HistoryScope, entry: HistoryEntry, pageCut: PageCut | undefined) {
+	const document = stepDocument(scope, entry);
 	const lines = document.lines;
 	const outputLabel = document.labels.at(-1) ?? lines.length;
 	const recorded = entryArguments(scope.index, entry);
@@ -308,10 +308,9 @@ function displayOutput(shown: Visible | undefined, total: number, path?: string)
 export function openDisplay(scope: HistoryScope, entry: HistoryEntry, name: string, pageCut?: PageCut) {
 	const step = displayStep(scope, entry);
 	const calls = entry.children.map((child) => displayStep(scope, child));
-	const running = entry.callId !== undefined && scope.running.has(entry.callId);
 
 	if (entry.kind !== "tool") {
-		const document = stepDocument(scope, entry, running);
+		const document = stepDocument(scope, entry);
 		const output = visibleSpans(document.lines, lineSpans(document.lines, 0, document.lines.length), pageCut);
 
 		return {
@@ -323,7 +322,7 @@ export function openDisplay(scope: HistoryScope, entry: HistoryEntry, name: stri
 		} satisfies StatusDisplay;
 	}
 
-	const opened = toolOpen(scope, entry, pageCut, running);
+	const opened = toolOpen(scope, entry, pageCut);
 	const path = entry.name === "read" && !entry.result?.isError ? step.call.path : undefined;
 	const args = markedList(opened.args);
 

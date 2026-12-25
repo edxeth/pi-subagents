@@ -34,6 +34,7 @@ export function compileSearch(search: string) {
 
 		return { kind: "ok", pattern: { search, source, flags: unicode.flags } } satisfies CompiledSearch;
 	} catch {
+		// WARNING: the u flag refuses needless escapes such as `\-`; such a pattern runs without it and matches UTF-16 units.
 		try {
 			const plain = compiled(source, flags);
 

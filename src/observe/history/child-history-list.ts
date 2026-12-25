@@ -1,14 +1,13 @@
 import type { HistoryEntry } from "./session-history-index.ts";
 import {
 	itemPosition,
-	MAY_MISS_NOTE,
 	mayReachBeyondContext,
-	type ScanOutcome,
+	PARTLY_SEARCHED_NOTE,
 	scanItems,
+	searchNotes,
 	searchTime,
 	type SearchItem,
 	type SearchLimits,
-	SLOW_SEARCH_MS,
 	startSearchClock,
 	stopSearchClock,
 } from "./pattern-search.ts";
@@ -16,11 +15,31 @@ import type { SearchPattern } from "./search-pattern.ts";
 import { searchItems } from "./entry-document.ts";
 import { entryLine, type HistoryScope, isAbandoned, stepDocument } from "./child-history-entries.ts";
 import { escapeControl } from "../../text/document-pages.ts";
-import type { StepRange } from "./step-range.ts";
 
 const SNIPPET_CHARS = 120;
 
 const SEARCH_BATCH_CHARS = 256 * 1024;
+
+export type StepRange =
+	| { kind: "last"; count: number }
+	| { kind: "range"; from: number; fromMember?: string; to: number | undefined };
+
+export function parseSteps(text: string) {
+	const range = /^\s*(\d{1,9}(?:\.\d{1,9})*)?\s*-\s*(\d{1,9})?\s*$/.exec(text);
+	const single = /^\s*(\d{1,9})\s*$/.exec(text);
+
+	if (single) return { kind: "range", from: Number(single[1]), to: Number(single[1]) } satisfies StepRange;
+
+	if (!range || (range[1] === undefined && range[2] === undefined)) return undefined;
+
+	if (range[1] === undefined) return { kind: "last", count: Number(range[2]) } satisfies StepRange;
+	const from = Number(range[1].split(".")[0]);
+	const to = range[2] === undefined ? undefined : Number(range[2]);
+
+	return range[1].includes(".")
+		? ({ kind: "range", from, fromMember: range[1], to } satisfies StepRange)
+		: ({ kind: "range", from, to } satisfies StepRange);
+}
 
 function inRange(entry: HistoryEntry, range: StepRange | undefined) {
 	if (!range || range.kind === "last") return true;
@@ -100,7 +119,7 @@ function snippet(lines: string[], line: number, char: number, length: number) {
 
 const PARTIAL_NOTE = " · not fully searched: the search time ran out in it; open it with search to search inside";
 
-const SKIPPED_NOTE = " · partly searched: the pattern took over 50 ms on one 8 KB piece of it";
+const SKIPPED_NOTE = ` · ${PARTLY_SEARCHED_NOTE}`;
 
 interface UnitFinding {
 	match?: string;
@@ -143,7 +162,7 @@ function unitItems(scope: HistoryScope, units: ListUnit[]) {
 			if (unit >= units.length) return undefined;
 
 			if (!items) {
-				const document = stepDocument(scope, units[unit].entry, false);
+				const document = stepDocument(scope, units[unit].entry);
 				decoded[unit] = document.lines;
 				items = searchItems(document, { line: 0, char: 0 });
 			}
@@ -221,11 +240,7 @@ async function searchList(
 		}
 
 		// oxlint-disable-next-line no-await-in-loop -- one batch after the other, each within the call's search time
-		const scan: ScanOutcome = await scanItems(
-			pattern,
-			{ items, groups, firstPerGroup: true, maxHits: Infinity },
-			clock,
-		);
+		const scan = await scanItems(pattern, { items, groups, firstPerGroup: true, maxHits: Infinity }, clock);
 
 		for (const hit of scan.hits) {
 			const unit = groups[hit.item];
@@ -258,12 +273,7 @@ async function searchList(
 	const ms = stopSearchClock(clock);
 
 	const mayMiss = source.partial && mayReachBeyondContext(pattern);
-
-	if (mayMiss) page.notes.push(MAY_MISS_NOTE);
-
-	if (ms > SLOW_SEARCH_MS) {
-		page.notes.push("the search took over 1 s: matches may be missing (this runtime may not stop a slow pattern)");
-	}
+	page.notes.push(...searchNotes({ mayMiss, ms }));
 
 	if (page.lines.length === 0 && page.more !== undefined) page.lines.push("no match so far");
 	else if (page.lines.length === 0)

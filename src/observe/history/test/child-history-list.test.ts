@@ -1,6 +1,5 @@
-import { listPage } from "../child-history-list.ts";
+import { listPage, parseSteps } from "../child-history-list.ts";
 import { openPage } from "../child-history-open.ts";
-import { parseSteps } from "../step-range.ts";
 import { compileSearch, type SearchPattern } from "../search-pattern.ts";
 import { assert, describe, it } from "../../../../test/support/index.ts";
 import { historyScope } from "../../../../test/support/history-scope.ts";

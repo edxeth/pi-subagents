@@ -18,7 +18,8 @@ const SKIPPED_MEMBERS: ReadonlySet<string> = new Set(["content", "data"]);
 
 const IMAGE_MARK = Buffer.from('"type":"image"');
 
-interface ScannedLine {
+export interface ScannedLine {
+	// WARNING: a tool result over FULL_PARSE_BYTES comes without its message.content, and `exact` is then false.
 	entry: JsonObject;
 	contentBytes: number;
 	images: number;
