@@ -5,7 +5,6 @@ import {
 	type PersistedSubagentLaunchMetadata,
 	type PersistedVerifierRunLaunchMetadata,
 	type ResumeMode,
-	resolveEffectiveSessionMode,
 	type SubagentSessionMode,
 	writeSubagentLaunchMetadataEntry,
 	writeSubagentModelStateEntries,
@@ -15,7 +14,12 @@ import { launchedAppendSystemPrompt } from "./append-system.ts";
 import { parseEnvString } from "../agents/agent-env.ts";
 import { buildPersistedSubagentLaunchMetadata } from "./launch-metadata.ts";
 import { freezeLaunchBlueprint, resolveForcedChildCwd } from "./launch-overrides.ts";
-import { resolveSubagentNoSession, resolveSubagentParentClosePolicy, resolveSubagentWorktree } from "./policy.ts";
+import {
+	resolveEffectiveSessionMode,
+	resolveSubagentNoSession,
+	resolveSubagentParentClosePolicy,
+	resolveSubagentWorktree,
+} from "./policy.ts";
 import {
 	freshLaunchEnv,
 	type PreparedSubagentLaunch,
@@ -149,7 +153,7 @@ async function finishCoordinatedLaunch(
 		parentClosePolicy: resolveSubagentParentClosePolicy(prepared.agentDefs),
 	});
 
-	const { seedMode, boundarySystemPrompt } = seedPreparedSubagentSession(prepared, params, ctx, noSession, childCwd);
+	const { seedMode, boundarySystemPrompt } = seedPreparedSubagentSession(prepared, params, ctx, childCwd);
 
 	const agentEnv = parseEnvString(prepared.agentDefs?.env);
 

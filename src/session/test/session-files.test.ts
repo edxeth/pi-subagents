@@ -9,8 +9,6 @@ import {
 	isResumeMode,
 	type PersistedSubagentLaunchMetadata,
 	readSubagentExtensionEntry,
-	resolveEffectiveSessionMode,
-	resolveTaskSessionMode,
 	seedSubagentSessionFile,
 	SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE,
 	writeChildContextBoundaryEntry,
@@ -262,17 +260,6 @@ void describe("subagent session file helpers", () => {
 
 		writeFileSync(`${path}.ext`, '{"extensions":"not-a-list"}');
 		assert.equal(readSubagentExtensionEntry(path), undefined);
-	});
-
-	void it("resolves the task session mode from the no-session gate and its seed mode", () => {
-		assert.equal(resolveTaskSessionMode(null, false), "lineage-only");
-		assert.equal(resolveTaskSessionMode(null, true), "fork");
-		assert.equal(resolveTaskSessionMode({ sessionMode: "standalone" }, true), "standalone");
-	});
-
-	void it("prefers the agent's session mode over the lineage default", () => {
-		assert.equal(resolveEffectiveSessionMode(null), "lineage-only");
-		assert.equal(resolveEffectiveSessionMode({ sessionMode: "fork" }), "fork");
 	});
 
 	void it("classifies resume modes exactly", () => {

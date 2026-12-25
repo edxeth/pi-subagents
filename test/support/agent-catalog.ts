@@ -1,14 +1,13 @@
 import { getAgentListEntries } from "../../src/roster/agent-list.ts";
 import { type AgentDefaults, getEffectiveAgentDefinitions } from "../../src/agents/definitions.ts";
-import { resolveSubagentNoSession } from "../../src/launch/policy.ts";
-import { resolveTaskSessionMode } from "../../src/session/session-files.ts";
+import { resolveTaskSessionMode } from "../../src/launch/policy.ts";
 
 export function effectiveAgentsFor(baseCwd = process.cwd(), trustedProjectCwd: string | null = null) {
 	return getEffectiveAgentDefinitions(baseCwd, { trustedProjectCwd });
 }
 
 export function taskSessionModeOf(agentDefs: AgentDefaults | null) {
-	return resolveTaskSessionMode(agentDefs, resolveSubagentNoSession(agentDefs));
+	return resolveTaskSessionMode(agentDefs);
 }
 
 export function agentListEntriesFor(

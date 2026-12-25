@@ -6,13 +6,12 @@ import {
 import { rosterMessaging } from "./roster-messaging.ts";
 import {
 	isInteractiveAgent,
-	resolveSubagentNoSession,
+	resolveTaskSessionMode,
 	resolveSubagentWorktree,
 	shouldUseBackgroundLaunch,
 } from "../launch/policy.ts";
 import { isCallerAllowedToSpawn, isVisibleToCaller } from "../launch/spawn-policy.ts";
 import { isHerdrAppSetup } from "../mux.ts";
-import { resolveTaskSessionMode } from "../session/session-files.ts";
 
 export interface AgentListEntry extends ResolvedAgentDefinition {
 	sessionMode: NonNullable<AgentDefaults["sessionMode"]>;
@@ -60,7 +59,7 @@ function agentListEntry(
 	return {
 		...agent,
 		...messaging,
-		sessionMode: resolveTaskSessionMode(agent, resolveSubagentNoSession(agent)),
+		sessionMode: resolveTaskSessionMode(agent),
 		backgroundLaunch: shouldUseBackgroundLaunch({}, agent, callerHasUI),
 		// WARNING: the launch policy makes no worktree for a verifier agent, because the supervisor makes one per attempt.
 		ownWorktree: resolveSubagentWorktree(agent) || agent.llmAsVerifier === true,

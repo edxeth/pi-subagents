@@ -1,6 +1,6 @@
 import { launchAddresses } from "../launch-contract/child-launch-env.ts";
 import type { AgentDefaults } from "../agents/definitions.ts";
-import { DEFAULT_MESSAGE_RULE, launchedRule, type MemberFacts, ruleMatches } from "../messaging/message-rules.ts";
+import { DEFAULT_MESSAGE_RULE, launchedRule, ruleMatches, siblingFacts } from "../messaging/message-rules.ts";
 import { runningSubagents } from "../child-run/state.ts";
 import { isVerifierRun } from "../child-run/verifier-children.ts";
 import { inboxPathForSession } from "../messaging/inbox.ts";
@@ -8,10 +8,6 @@ import { memberIdForInbox } from "../messaging/tree/tree-directory.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME } from "../tools/tool-names.ts";
 
 const ROSTER_LIMIT = 20;
-
-export function siblingFacts(agent: string | undefined) {
-	return { self: false, root: false, agent, relations: ["siblings"] } satisfies MemberFacts;
-}
 
 export function siblingRosterLine(
 	agentDefs: AgentDefaults | null,

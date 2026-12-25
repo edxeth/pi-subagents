@@ -23,10 +23,13 @@ import {
 	getTerminalAssistantSummary,
 	shouldReapStableTerminalSummary,
 } from "../../src/child-run/watch/terminal-summary.ts";
-import { enforceAgentFrontmatter, getSubagentAgentRequirementError } from "../../src/launch/policy.ts";
+import {
+	enforceAgentFrontmatter,
+	getSubagentAgentRequirementError,
+	resolveEffectiveSessionMode,
+} from "../../src/launch/policy.ts";
 import { getSubagentNameError } from "../../src/subagent-tool/subagent-tools.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
-import { resolveEffectiveSessionMode } from "../../src/session/session-files.ts";
 import { resolveSubagentRuntimePaths } from "../../src/launch/process/runtime-paths.ts";
 import { seedChildSession } from "../support/child-session-records.ts";
 import { writeSystemPromptArtifact } from "../../src/launch/prompt-artifacts.ts";

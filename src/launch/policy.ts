@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { AgentDefaults } from "../agents/definitions.ts";
 import { getAgentConfigDir } from "../agents/config-dir.ts";
 import { herdrAppRequiredMessage, isHerdrAppSetup } from "../mux.ts";
-import type { ResumeMode } from "../session/session-files.ts";
+import type { ResumeMode, SubagentSessionMode } from "../session/session-files.ts";
 import type { ParentClosePolicy, RunningSubagent, SubagentParamsInput, SubagentTimeoutBudget } from "../types.ts";
 
 export function getSubagentAgentRequirementError(
@@ -62,6 +62,17 @@ export function resolveSubagentNoContextFiles(agentDefs: AgentDefaults | null) {
 
 export function resolveSubagentNoSession(agentDefs: AgentDefaults | null) {
 	return agentDefs?.noSession ?? false;
+}
+
+export function resolveEffectiveSessionMode(agentDefs: AgentDefaults | null) {
+	return (agentDefs?.sessionMode ?? "lineage-only") satisfies SubagentSessionMode;
+}
+
+export function resolveTaskSessionMode(agentDefs: AgentDefaults | null) {
+	const sessionMode = resolveEffectiveSessionMode(agentDefs);
+	const forksForNoSession = resolveSubagentNoSession(agentDefs) && sessionMode !== "standalone";
+
+	return (forksForNoSession ? "fork" : sessionMode) satisfies SubagentSessionMode;
 }
 
 const WORKTREE_DEFAULT_ENV = "PI_SUBAGENT_WORKTREE";

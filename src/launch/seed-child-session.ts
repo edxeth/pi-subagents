@@ -1,12 +1,12 @@
 import {
 	type ChildSessionSeedOptions,
-	resolveTaskSessionMode,
 	seedSubagentSessionFile,
 	type SubagentSessionMode,
 	writeChildContextBoundaryEntry,
 	writeSubagentExtensionEntry,
 } from "../session/session-files.ts";
 import type { SubagentParamsInput } from "../types.ts";
+import { resolveTaskSessionMode } from "./policy.ts";
 import {
 	buildChildContextBoundary,
 	type ChildContextBoundaryOptions,
@@ -71,10 +71,9 @@ export function seedPreparedSubagentSession(
 	prepared: PreparedSubagentLaunch,
 	params: Pick<SubagentParamsInput, "name">,
 	ctx: Pick<SubagentLaunchContext, "sessionManager">,
-	noSession: boolean,
 	childCwd: string,
 ) {
-	const taskMode = resolveTaskSessionMode(prepared.agentDefs, noSession);
+	const taskMode = resolveTaskSessionMode(prepared.agentDefs);
 	const seedMode = taskMode === "standalone" ? null : taskMode;
 	const boundarySystemPrompt = shouldWriteChildContextBoundary(seedMode);
 

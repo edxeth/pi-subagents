@@ -6,7 +6,6 @@ import { basename, dirname, join } from "node:path";
 import { type SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
-import type { AgentDefaults } from "../agents/definitions.ts";
 import { parseMessageRule } from "../agents/message-rule-syntax.ts";
 import { SUBAGENTS_SECTION } from "../agents/roster-section.ts";
 import { HERDR_PLACEMENT_POLICIES } from "../mux/herdr-placement-policy.ts";
@@ -384,18 +383,4 @@ export function readSubagentExtensionEntry(path: string) {
 	} catch {
 		return undefined;
 	}
-}
-
-export function resolveEffectiveSessionMode(agentDefs: AgentDefaults | null) {
-	return (agentDefs?.sessionMode ?? "lineage-only") satisfies SubagentSessionMode;
-}
-
-export function getNoSessionSeedMode(sessionMode: SubagentSessionMode) {
-	return sessionMode === "standalone" ? null : "fork";
-}
-
-export function resolveTaskSessionMode(agentDefs: AgentDefaults | null, noSession: boolean) {
-	const sessionMode = resolveEffectiveSessionMode(agentDefs);
-
-	return ((noSession ? getNoSessionSeedMode(sessionMode) : null) ?? sessionMode) satisfies SubagentSessionMode;
 }

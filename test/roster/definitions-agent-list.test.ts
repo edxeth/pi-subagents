@@ -23,8 +23,7 @@ import {
 import { renderAgentListSection } from "../../src/roster/agent-list-prompt.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
 import { resolveDenyTools } from "../../src/tools/policy.ts";
-import { resolveEffectiveSessionMode } from "../../src/session/session-files.ts";
-import { resolveSubagentBlocking } from "../../src/launch/policy.ts";
+import { resolveEffectiveSessionMode, resolveSubagentBlocking } from "../../src/launch/policy.ts";
 
 function useAgentDirWithOneAgent() {
 	const configDir = join(createTestDir(), "agent-root");

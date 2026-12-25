@@ -98,6 +98,10 @@ export function childFacts(agent: string | undefined) {
 	return { self: false, root: false, agent, relations: ["children", "descendants"] } satisfies MemberFacts;
 }
 
+export function siblingFacts(agent: string | undefined) {
+	return { self: false, root: false, agent, relations: ["siblings"] } satisfies MemberFacts;
+}
+
 export interface ReceiverRuleFacts {
 	messageFrom: MessageRule | undefined;
 	receiver: MemberFacts;

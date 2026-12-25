@@ -8,8 +8,8 @@ import {
 	parentFactsForChildren,
 	readOwnMessageRules,
 	ruleMatches,
+	siblingFacts,
 } from "../messaging/message-rules.ts";
-import { siblingFacts } from "../launch/sibling-roster.ts";
 import { resolveDenyTools } from "../tools/policy.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME } from "../tools/tool-names.ts";
 

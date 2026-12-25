@@ -25,11 +25,11 @@ import {
 	resolveSubagentNoContextFiles,
 	resolveSubagentNoSession,
 	resolveSubagentReportContextUsage,
+	resolveTaskSessionMode,
 } from "../../launch/policy.ts";
 import { getApprovalLaunchArgs } from "../../launch/process/child-project-trust.ts";
 import { buildShellChangeDirectoryPrefix } from "../../launch/process/shell-command.ts";
 import { baseLaunchEnvOf, sessionLaunchArgsFor, toolLaunchArgsFor } from "../../../test/support/launch-plans.ts";
-import { getNoSessionSeedMode } from "../../session/session-files.ts";
 import { getPersistedSessionParityArgs } from "../../launch/prep.ts";
 import { startBackgroundChild } from "../../launch/process/background-child.ts";
 import { getPiInvocation } from "../../launch/process/child-command.ts";
@@ -692,9 +692,9 @@ void describe("agent launch configuration", () => {
 			}),
 			["--session", "child.jsonl", "--no-session"],
 		);
-		assert.equal(getNoSessionSeedMode("standalone"), null);
-		assert.equal(getNoSessionSeedMode("fork"), "fork");
-		assert.equal(getNoSessionSeedMode("lineage-only"), "fork");
+		assert.equal(resolveTaskSessionMode({ noSession: true, sessionMode: "standalone" }), "standalone");
+		assert.equal(resolveTaskSessionMode({ noSession: true, sessionMode: "fork" }), "fork");
+		assert.equal(resolveTaskSessionMode({ noSession: true, sessionMode: "lineage-only" }), "fork");
 	});
 
 	void it("restores persisted resume cwd without putting task text in CLI argv", () => {
