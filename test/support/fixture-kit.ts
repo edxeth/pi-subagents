@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -57,35 +57,6 @@ export async function waitUntil(condition: () => boolean, what: string, timeoutM
 		// oxlint-disable-next-line no-await-in-loop -- polling: each attempt must follow the previous delay
 		await delay(WAIT_UNTIL_POLL_MS);
 	}
-}
-
-const FILE_POLL_ATTEMPTS = 50;
-
-const FILE_POLL_INTERVAL_MS = 10;
-
-export function hasNonWhitespace(text: string) {
-	return text.trim().length > 0;
-}
-
-function hasAnyText(text: string) {
-	return text.length > 0;
-}
-
-export async function readNonEmptyFileEventually(path: string, isReady: (text: string) => boolean = hasAnyText) {
-	let lastText = "";
-
-	for (let attempt = 0; attempt < FILE_POLL_ATTEMPTS; attempt++) {
-		if (existsSync(path)) {
-			lastText = readFileSync(path, "utf8");
-
-			if (isReady(lastText)) return lastText;
-		}
-
-		// oxlint-disable-next-line no-await-in-loop -- polling: each attempt must follow the previous delay
-		await delay(FILE_POLL_INTERVAL_MS);
-	}
-
-	throw new Error(`Timed out waiting for ${path}; last content: ${lastText}`);
 }
 
 export function writeExecutable(dir: string, name: string, content: string) {
