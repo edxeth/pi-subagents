@@ -103,7 +103,7 @@ async function launchOneSubagent(call: LaunchCall, entry: PreparedChildLaunch) {
 	const launchCtx = buildSubagentLaunchContext(call, autoExit);
 
 	if (verified) {
-		const { running } = await launchVerifiedFanOut(params, agentDefs, launchCtx, { slotsPreReserved: true });
+		const { running } = await launchVerifiedFanOut(params, agentDefs, launchCtx);
 
 		return running;
 	}

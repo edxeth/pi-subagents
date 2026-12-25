@@ -2,12 +2,8 @@ import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:
 import { basename, join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { retryVerifiedRunVerification, waitForVerifiedRunResult } from "../../src/vf/run/client.ts";
-import {
-	acquireVerifiedRunDeliveryLease,
-	readVerifiedRunManifest,
-	verifiedRunFilePaths,
-	type VerifiedRunManifest,
-} from "../../src/vf/run/types.ts";
+import { acquireVerifiedRunDeliveryLease } from "../../src/vf/run/run-leases.ts";
+import { readVerifiedRunManifest, verifiedRunFilePaths, type VerifiedRunManifest } from "../../src/vf/run/types.ts";
 import { defaultVerifierCachePath } from "../../src/vf/verifier/bridge.ts";
 import { fakeVerifierRuntimeRoot } from "../support/fake-verifier-runtime.ts";
 import { assert, createTestDir, waitUntil } from "../support/index.ts";
@@ -214,7 +210,7 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 		}
 
 		assert.throws(() => retryVerifiedRunVerification(runDir), /already completed/);
-		const lease = acquireVerifiedRunDeliveryLease(runDir, { sessionId: "session-origin" });
+		const lease = acquireVerifiedRunDeliveryLease(runDir, { sessionId: "session-origin", expectedGeneration: 2 });
 		assert.equal(lease.acquired, true);
 		assert.equal(lease.deliveryId, `${runId}-g2`);
 	});

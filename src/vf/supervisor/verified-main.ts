@@ -14,7 +14,7 @@ import {
 } from "./attempt-worktrees.ts";
 import { runVerifierProbe } from "../verifier/bridge.ts";
 import { VerifierBridgeError } from "../verifier/bridge-contract.ts";
-import { isFinalCleanupPending, isRetryableFailureCode, isVerifiedRunFinal } from "../run/run-finality.ts";
+import { isRetryableFailureCode, isVerifiedRunFinal, verifiedRunPhase } from "../run/run-finality.ts";
 import {
 	collapseDuplicates,
 	failureResult,
@@ -72,7 +72,7 @@ try {
 	fail(`cannot read manifest: ${error instanceof Error ? error.message : String(error)}`);
 }
 
-const cleanupOnly = !isLegacyVerifiedRun(manifest) && isFinalCleanupPending(manifest);
+const cleanupOnly = verifiedRunPhase(manifest) === "cleaning";
 
 if (isTerminalRunState(manifest.state) && !cleanupOnly) {
 	log(runDir, `run ${manifest.runId} already ${manifest.state}; nothing to own`);

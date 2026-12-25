@@ -9,8 +9,13 @@ import { renderHandoff } from "../../worktree/handoff.ts";
 import { isProcessProvenGone, type ProcessIdentity } from "../../worktree/liveness.ts";
 import { readBranchTip } from "../../worktree/git.ts";
 import { captureRecordedWorktree } from "../../worktree/recorded-capture.ts";
-import type { VerifiedAttemptCapture, VerifiedRunHandoff } from "../run/attempt-types.ts";
-import type { VerifiedCandidateRuntime, VerifiedCandidateSpec, VerifiedRunManifest } from "../run/types.ts";
+import type {
+	VerifiedAttemptCapture,
+	VerifiedCandidateRuntime,
+	VerifiedCandidateSpec,
+	VerifiedRunHandoff,
+	VerifiedRunManifest,
+} from "../run/types.ts";
 
 const CLAIM_POLL_MS = 100;
 

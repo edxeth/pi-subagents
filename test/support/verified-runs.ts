@@ -12,11 +12,11 @@ import {
 	planAttempts,
 	takeAttemptLaunchSnapshot,
 } from "../../src/vf/run/attempt-provision.ts";
-import type { VerifiedAttemptCapture } from "../../src/vf/run/attempt-types.ts";
 import { startVerifiedRun, verifiedRunDirFor } from "../../src/vf/run/client.ts";
 import {
 	isTerminalRunState,
 	readVerifiedRunManifest,
+	type VerifiedAttemptCapture,
 	type VerifiedCandidateSpec,
 	type VerifiedRunManifest,
 } from "../../src/vf/run/types.ts";

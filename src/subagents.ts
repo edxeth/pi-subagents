@@ -41,7 +41,6 @@ import { runningJobCount } from "./jobs/background-jobs.ts";
 import { removeSessionJobLogsAtEnd } from "./jobs/log/background-job-log-retention.ts";
 import { jobRecordsDir } from "./jobs/background-job-records.ts";
 import { noteJobLogSession } from "./jobs/log/job-log-folders.ts";
-import { confirmDeliveryInTranscript } from "./vf/run/transcript-delivery.ts";
 import {
 	getLaunchedSubagentResult,
 	getShellReadyDelayMs,
@@ -138,12 +137,11 @@ function applySubagentLineage(ctx: ExtensionContext) {
 }
 
 function adoptVerifiedRunsAtSessionStart(pi: ExtensionAPI, ctx: ExtensionContext, warn: (message: string) => void) {
-	const sessionFile = ctx.sessionManager.getSessionFile?.() ?? "";
 	const { cwd, hasUI } = ctx;
 	adoptVerifiedRuns(parentMessageSink(pi), cwd, {
 		sessionId: ctx.sessionManager.getSessionId?.() ?? "",
 		triggerTurn: ctx.mode !== "print",
-		confirmPersisted: sessionFile ? (deliveryId) => confirmDeliveryInTranscript(sessionFile, deliveryId) : undefined,
+		sessionFile: ctx.sessionManager.getSessionFile?.() || undefined,
 		updateWidget: () => widgetManager.update(),
 		notify: (message) => showSessionStartNotice(ctx, message, "warning", "verified-run"),
 	}).catch((error: Error) => {

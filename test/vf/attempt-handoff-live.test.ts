@@ -7,14 +7,13 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/resume/resume-service.ts";
 import { getPackagedCriteriaDir } from "../../src/vf/criteria.ts";
 import { adoptVerifiedRuns } from "../../src/vf/run/adopt.ts";
-import { verifiedRunToSubagentResult } from "../../src/vf/run/launch-delivery.ts";
-import { verifiedRunsBaseDir } from "../../src/vf/run/launch.ts";
+import { verifiedRunToSubagentResult } from "../../src/vf/run/run-report.ts";
 import {
 	cancelVerifiedRun,
 	isVerifiedRunOrphaned,
-	attachVerifiedRun,
 	respawnVerifiedSupervisor,
 	retryVerifiedRunVerification,
+	verifiedRunsBaseDir,
 	waitForVerifiedRunResult,
 } from "../../src/vf/run/client.ts";
 import {
@@ -489,7 +488,7 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 			cut.request.candidates.map((spec) => existsSync(spec.worktree)),
 			[false, true],
 		);
-		assert.equal(isVerifiedRunOrphaned(attachVerifiedRun(runDir)), true);
+		assert.equal(isVerifiedRunOrphaned(readVerifiedRunManifest(runDir)), true);
 
 		respawnVerifiedSupervisor(runDir);
 		const stoppedPid = cut.lease?.pid;

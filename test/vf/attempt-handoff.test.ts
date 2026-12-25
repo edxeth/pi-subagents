@@ -4,9 +4,12 @@ import { afterEach, describe, it } from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { runningSubagents } from "../../src/wiring.ts";
 import { adoptVerifiedRuns } from "../../src/vf/run/adopt.ts";
-import { verifiedRunToSubagentResult } from "../../src/vf/run/launch-delivery.ts";
-import { verifiedRunsBaseDir } from "../../src/vf/run/launch.ts";
-import { respawnVerifiedSupervisor, retryVerifiedRunVerification } from "../../src/vf/run/client.ts";
+import { verifiedRunToSubagentResult } from "../../src/vf/run/run-report.ts";
+import {
+	respawnVerifiedSupervisor,
+	retryVerifiedRunVerification,
+	verifiedRunsBaseDir,
+} from "../../src/vf/run/client.ts";
 import { isJsonObject } from "../../src/session/session-json.ts";
 import { readVerifiedRunManifest } from "../../src/vf/run/types.ts";
 import { recordingParent } from "../support/parent-messages.ts";

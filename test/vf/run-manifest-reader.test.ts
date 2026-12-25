@@ -3,16 +3,18 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { assert, createTestDir } from "../support/index.ts";
 import {
-	acquireVerifiedRunDeliveryLease,
-	authorizedRecipientIds,
-	isVerifiedRunDelivered,
 	readVerifiedRunManifest,
 	verifiedRunFilePaths,
 	verifiedRunResultGeneration,
 	writeVerifiedRunManifest,
 	type VerifiedRunManifest,
 } from "../../src/vf/run/types.ts";
-import { takeVerifiedRunCareLease } from "../../src/vf/run/care-lease.ts";
+import {
+	acquireVerifiedRunDeliveryLease,
+	readVerifiedRunDeliveryReceipt,
+	takeVerifiedRunCareLease,
+} from "../../src/vf/run/run-leases.ts";
+import { authorizedRecipientIds } from "../../src/vf/run/run-recipients.ts";
 import { isJsonObject, type JsonObject } from "../../src/session/session-json.ts";
 import { storedLegacyManifest } from "../support/verified-runs.ts";
 
@@ -238,13 +240,16 @@ void describe("verified-run lease and receipt readers", () => {
 	void it("a receipt without its delivery id proves nothing", () => {
 		const runDir = newRunDir();
 		writeVerifiedRunManifest(runDir, manifestFixture());
-		writeFileSync(verifiedRunFilePaths(runDir).deliveryReceipt, JSON.stringify({ sessionId: "s" }));
-		assert.equal(isVerifiedRunDelivered(runDir), false);
+		writeFileSync(
+			verifiedRunFilePaths(runDir).deliveryReceipt,
+			JSON.stringify({ sessionId: "s", expectedGeneration: 1 }),
+		);
+		assert.equal(readVerifiedRunDeliveryReceipt(runDir), null);
 		writeFileSync(
 			verifiedRunFilePaths(runDir).deliveryReceipt,
 			JSON.stringify({ sessionId: "s", deliveryId: `${RUN_ID}-g1` }),
 		);
-		assert.equal(isVerifiedRunDelivered(runDir), true);
+		assert.equal(readVerifiedRunDeliveryReceipt(runDir)?.deliveryId, `${RUN_ID}-g1`);
 	});
 
 	void it("a live holder blocks delivery even when its lease carries only pid and generation", () => {
@@ -253,7 +258,7 @@ void describe("verified-run lease and receipt readers", () => {
 		const leasePath = verifiedRunFilePaths(runDir).deliveryLease;
 
 		writeFileSync(leasePath, JSON.stringify({ pid: process.pid, generation: 1 }));
-		assert.deepEqual(acquireVerifiedRunDeliveryLease(runDir, { sessionId: "s" }), {
+		assert.deepEqual(acquireVerifiedRunDeliveryLease(runDir, { sessionId: "s", expectedGeneration: 1 }), {
 			acquired: false,
 			reason: "live-lease",
 		});
@@ -265,16 +270,16 @@ void describe("verified-run lease and receipt readers", () => {
 		const leasePath = verifiedRunFilePaths(runDir).deliveryLease;
 
 		writeFileSync(leasePath, JSON.stringify({ pid: process.pid, generation: 99 }));
-		assert.deepEqual(acquireVerifiedRunDeliveryLease(runDir, { sessionId: "s" }), {
+		assert.deepEqual(acquireVerifiedRunDeliveryLease(runDir, { sessionId: "s", expectedGeneration: 1 }), {
 			acquired: true,
 			deliveryId: `${RUN_ID}-g1`,
 		});
 
 		rmSync(leasePath);
 		writeFileSync(leasePath, "{");
-		assert.equal(acquireVerifiedRunDeliveryLease(runDir, { sessionId: "s" }).acquired, true);
+		assert.equal(acquireVerifiedRunDeliveryLease(runDir, { sessionId: "s", expectedGeneration: 1 }).acquired, true);
 		writeFileSync(leasePath, JSON.stringify({ pid: "not-a-pid", generation: 1 }));
-		assert.equal(acquireVerifiedRunDeliveryLease(runDir, { sessionId: "s" }).acquired, true);
+		assert.equal(acquireVerifiedRunDeliveryLease(runDir, { sessionId: "s", expectedGeneration: 1 }).acquired, true);
 	});
 
 	void it("serializes respawn on a live care lease and takes over an unowned or unreadable one", () => {

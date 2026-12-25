@@ -2,8 +2,7 @@ import { resolve } from "node:path";
 import { readSubagentLaunchMetadataEntries } from "../../session/launch-metadata-reader.ts";
 import type { PersistedVerifierRunLaunchMetadata } from "../../session/session-files.ts";
 import { readVerifierAttemptSidecar } from "./verifier-attempt-sidecar.ts";
-import { listVerifiedRuns } from "./client.ts";
-import { verifiedRunsBaseDir } from "./launch.ts";
+import { listVerifiedRuns, verifiedRunsBaseDir } from "./client.ts";
 import { readVerifiedRunManifest } from "./types.ts";
 
 function markedAttempt(sessionFile: string) {

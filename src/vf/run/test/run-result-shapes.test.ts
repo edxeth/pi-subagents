@@ -2,10 +2,10 @@ import { chmodSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import type { JsonObject } from "../../../session/session-json.ts";
-import { acquireVerifiedRunDeliveryLease, writeVerifiedRunManifest, type VerifiedRunManifest } from "../types.ts";
-import { waitForVerifiedOutcome } from "../launch-delivery.ts";
-import { verifiedRunToSubagentResult } from "../launch-delivery.ts";
-import { verifiedRunFilePaths } from "../types.ts";
+import { awaitLaunchedRun } from "../launched-run-watch.ts";
+import { acquireVerifiedRunDeliveryLease } from "../run-leases.ts";
+import { verifiedRunToSubagentResult } from "../run-report.ts";
+import { verifiedRunFilePaths, writeVerifiedRunManifest, type VerifiedRunManifest } from "../types.ts";
 import { assert, createTestDir } from "../../../../test/support/index.ts";
 
 const MANIFEST_TIME = "2026-08-22T00:00:00.000Z";
@@ -94,7 +94,7 @@ void describe("verifiedRunToSubagentResult shapes", () => {
 	});
 });
 
-void describe("waitForVerifiedOutcome abort grace", () => {
+void describe("launched run abort grace", () => {
 	let root = "";
 	let lastRunDir = "";
 
@@ -116,16 +116,11 @@ void describe("waitForVerifiedOutcome abort grace", () => {
 
 		const controller = new AbortController();
 
-		const waited = waitForVerifiedOutcome(
+		const waited = awaitLaunchedRun(
+			{ name: "vf-run", task: "t", startTime: Date.now() },
 			runDir,
-			"vf-abort",
-			{ name: "vf-run", title: "VF abort", agent: "tester", task: "t" },
-			Date.now(),
-			{
-				signal: controller.signal,
-				reservedSlots: 0,
-				origin: { sessionId: null, sessionFile: null },
-			},
+			{ sessionId: "", sessionFile: undefined },
+			controller.signal,
 		);
 
 		writeVerifiedRunManifest(runDir, minimalManifest("vf-abort", { state: "completed" }));
@@ -145,16 +140,11 @@ void describe("waitForVerifiedOutcome abort grace", () => {
 
 		const controller = new AbortController();
 
-		const waited = waitForVerifiedOutcome(
+		const waited = awaitLaunchedRun(
+			{ name: "vf-run", task: "t", startTime: Date.now() },
 			runDir,
-			"vf-abort2",
-			{ name: "vf-run", title: "VF abort", agent: "tester", task: "t" },
-			Date.now(),
-			{
-				signal: controller.signal,
-				reservedSlots: 0,
-				origin: { sessionId: null, sessionFile: null },
-			},
+			{ sessionId: "", sessionFile: undefined },
+			controller.signal,
 		);
 
 		controller.abort();
@@ -185,7 +175,7 @@ void describe("delivery lease exclusive-create", () => {
 		chmodSync(runDir, 0o555);
 
 		assert.throws(
-			() => acquireVerifiedRunDeliveryLease(runDir, { sessionId: "session-origin" }),
+			() => acquireVerifiedRunDeliveryLease(runDir, { sessionId: "session-origin", expectedGeneration: 1 }),
 			/EACCES|permission denied/i,
 		);
 	});

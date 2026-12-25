@@ -1,15 +1,16 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, openSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { getProjectCacheDir } from "../../cache-paths.ts";
 import { isPidAlive } from "../../process/pid-liveness.ts";
 import { resolveSupervisorRuntime } from "../supervisor/spawn.ts";
 import { defaultVerifierCachePath } from "../verifier/bridge.ts";
 import {
 	isLegacyVerifiedRun,
 	isTerminalRunState,
-	isVerifiedRunDelivered,
-	newVerifiedRunLeaseId,
 	readVerifiedRunManifest,
 	VERIFIED_RUN_MANIFEST_VERSION,
 	verifiedRunFilePaths,
@@ -17,16 +18,17 @@ import {
 	writeVerifiedRunManifest,
 	type VerifiedRunManifest,
 } from "./types.ts";
-import { takeVerifiedRunCareLease } from "./care-lease.ts";
-import {
-	isFinalCleanupPending,
-	isRetryableFailureCode,
-	isVerifiedRunFinal,
-	RETRYABLE_VERIFICATION_FAILURE_CODES,
-} from "./run-finality.ts";
+import { takeVerifiedRunCareLease } from "./run-leases.ts";
+import { isRetryableFailureCode, RETRYABLE_VERIFICATION_FAILURE_CODES, verifiedRunPhase } from "./run-finality.ts";
+
+const RUN_POLL_MS = 250;
 
 function getVerifiedSupervisorEntry() {
 	return fileURLToPath(new URL("../supervisor/verified-main.ts", import.meta.url));
+}
+
+export function verifiedRunsBaseDir(cwd: string) {
+	return getProjectCacheDir(cwd);
 }
 
 function resolveVerifiedRunsRoot(baseDir: string) {
@@ -37,24 +39,14 @@ export function verifiedRunDirFor(baseDir: string, runId: string) {
 	return join(resolveVerifiedRunsRoot(baseDir), runId);
 }
 
-interface StartedVerifiedRun {
-	runId: string;
-	runDir: string;
-	leaseId: string;
-	manifestPath: string;
-	supervisorPid: number;
+function newLeaseId() {
+	return randomUUID().replace(/-/g, "").slice(0, 16);
 }
 
-export function startVerifiedRun(options: {
-	baseDir: string;
-	runId: string;
-	request: VerifiedRunManifest["request"];
-	env?: NodeJS.ProcessEnv;
-}) {
+export function startVerifiedRun(options: { baseDir: string; runId: string; request: VerifiedRunManifest["request"] }) {
 	const runDir = verifiedRunDirFor(options.baseDir, options.runId);
-	const paths = verifiedRunFilePaths(runDir);
-	mkdirSync(paths.runDir, { recursive: true });
-	const leaseId = newVerifiedRunLeaseId();
+	mkdirSync(runDir, { recursive: true });
+	const leaseId = newLeaseId();
 	const now = new Date().toISOString();
 	writeVerifiedRunManifest(runDir, {
 		version: VERIFIED_RUN_MANIFEST_VERSION,
@@ -69,34 +61,29 @@ export function startVerifiedRun(options: {
 		result: null,
 		launchIntents: [],
 	});
-	const supervisorPid = spawnVerifiedSupervisor(runDir, leaseId, options.env);
 
-	return {
-		runId: options.runId,
-		runDir,
-		leaseId,
-		manifestPath: paths.manifest,
-		supervisorPid,
-	} satisfies StartedVerifiedRun;
+	return { runDir, supervisorPid: spawnVerifiedSupervisor(runDir, leaseId) };
 }
 
-function isVerifiedRunCleanupPending(manifest: VerifiedRunManifest) {
-	return !isLegacyVerifiedRun(manifest) && isFinalCleanupPending(manifest);
+function startNextGeneration(runDir: string, manifest: VerifiedRunManifest) {
+	const { deliveryClaim, deliveryLease, deliveryReceipt } = verifiedRunFilePaths(runDir);
+
+	manifest.resultGeneration = verifiedRunResultGeneration(manifest) + 1;
+	manifest.leaseId = newLeaseId();
+	manifest.lease = null;
+	writeVerifiedRunManifest(runDir, manifest);
+
+	for (const path of [deliveryClaim, deliveryLease, deliveryReceipt]) rmSync(path, { force: true });
+	spawnVerifiedSupervisor(runDir, manifest.leaseId);
 }
 
-function isHaltedRun(manifest: VerifiedRunManifest) {
-	return !isLegacyVerifiedRun(manifest) && isTerminalRunState(manifest.state) && !isVerifiedRunFinal(manifest);
-}
-
-function spawnVerifiedSupervisor(runDir: string, leaseId: string, env?: NodeJS.ProcessEnv) {
+function spawnVerifiedSupervisor(runDir: string, leaseId: string) {
 	const runtime = resolveSupervisorRuntime();
-	const paths = verifiedRunFilePaths(runDir);
-	const logFd = openSync(paths.supervisorLog, "a");
+	const logFd = openSync(verifiedRunFilePaths(runDir).supervisorLog, "a");
 
 	const child = spawn(runtime.command, [...runtime.preArgs, getVerifiedSupervisorEntry(), runDir, leaseId], {
 		detached: true,
 		stdio: ["ignore", logFd, logFd],
-		env: env ?? process.env,
 	});
 
 	child.unref();
@@ -126,10 +113,16 @@ function assertNotLegacyRun(manifest: VerifiedRunManifest, action: string) {
 	);
 }
 
-export function respawnVerifiedSupervisor(runDir: string, options: { env?: NodeJS.ProcessEnv } = {}) {
+function needsSupervisor(manifest: VerifiedRunManifest) {
+	const phase = verifiedRunPhase(manifest);
+
+	return phase === "live" || phase === "cleaning";
+}
+
+export function respawnVerifiedSupervisor(runDir: string) {
 	const manifest = readVerifiedRunManifest(runDir);
 
-	if (isTerminalRunState(manifest.state) && !isVerifiedRunCleanupPending(manifest)) {
+	if (!needsSupervisor(manifest)) {
 		throw new Error(`Cannot respawn supervisor: run ${manifest.runId} is already ${manifest.state}.`);
 	}
 
@@ -143,17 +136,17 @@ export function respawnVerifiedSupervisor(runDir: string, options: { env?: NodeJ
 
 	if (!care.taken) {
 		throw new Error(
-			`Cannot respawn supervisor for run ${manifest.runId}: pid ${care.holderPid} holds the care lease ` +
+			`Cannot respawn supervisor for run ${manifest.runId}: pid ${care.holderPid ?? "unknown"} holds the care lease ` +
 				"(a concurrent session is already replacing this supervisor).",
 		);
 	}
 
-	spawnVerifiedSupervisor(runDir, manifest.leaseId, options.env);
+	spawnVerifiedSupervisor(runDir, manifest.leaseId);
 }
 
 export function retryVerifiedRunVerification(
 	runDir: string,
-	options: { verifier?: Partial<VerifiedRunManifest["request"]["verifier"]>; env?: NodeJS.ProcessEnv } = {},
+	options: { verifier?: Partial<VerifiedRunManifest["request"]["verifier"]> } = {},
 ) {
 	const manifest = readVerifiedRunManifest(runDir);
 
@@ -164,32 +157,9 @@ export function retryVerifiedRunVerification(
 	applyRetryVerifierOverride(manifest, options.verifier);
 
 	rmSync(defaultVerifierCachePath(runDir), { force: true });
-	const leaseId = newVerifiedRunLeaseId();
-	manifest.resultGeneration = verifiedRunResultGeneration(manifest) + 1;
 	manifest.state = "verifying";
 	manifest.result = null;
-	manifest.leaseId = leaseId;
-	manifest.lease = null;
-	writeVerifiedRunManifest(runDir, manifest);
-	resetDeliveryArtifacts(runDir);
-	const paths = verifiedRunFilePaths(runDir);
-	const supervisorPid = spawnVerifiedSupervisor(runDir, leaseId, options.env);
-
-	return {
-		runId: manifest.runId,
-		runDir,
-		leaseId,
-		manifestPath: paths.manifest,
-		supervisorPid,
-	} satisfies StartedVerifiedRun;
-}
-
-function resetDeliveryArtifacts(runDir: string) {
-	const paths = verifiedRunFilePaths(runDir);
-
-	rmSync(paths.deliveryClaim, { force: true });
-	rmSync(paths.deliveryLease, { force: true });
-	rmSync(paths.deliveryReceipt, { force: true });
+	startNextGeneration(runDir, manifest);
 }
 
 function assertVerificationRetryAllowed(manifest: VerifiedRunManifest) {
@@ -248,107 +218,59 @@ function applyRetryVerifierOverride(
 	manifest.request.verifier = merged;
 }
 
-export interface VerifiedRunSnapshot {
-	manifest: VerifiedRunManifest;
-	supervisorAlive: boolean;
-	delivered: boolean;
+export function isVerifiedRunOrphaned(manifest: VerifiedRunManifest) {
+	return needsSupervisor(manifest) && !isPidAlive(manifest.lease?.pid);
 }
 
-export function attachVerifiedRun(runDir: string) {
-	const manifest = readVerifiedRunManifest(runDir);
-
-	return {
-		manifest,
-		supervisorAlive: isPidAlive(manifest.lease?.pid),
-		delivered: isVerifiedRunDelivered(runDir),
-	} satisfies VerifiedRunSnapshot;
+function waitAborted(signal: AbortSignal | undefined) {
+	return new Error(`verified-run wait aborted: ${signal?.reason ?? "aborted"}`);
 }
 
-export function isVerifiedRunOrphaned(snapshot: VerifiedRunSnapshot) {
-	if (isTerminalRunState(snapshot.manifest.state) && !isVerifiedRunCleanupPending(snapshot.manifest)) return false;
-
-	return !snapshot.manifest.lease || !isPidAlive(snapshot.manifest.lease.pid);
-}
-
-export function waitForVerifiedRunResult(
+export async function waitForVerifiedRunResult(
 	runDir: string,
-	options: { timeoutMs?: number; pollMs?: number; signal?: AbortSignal } = {},
+	options: { timeoutMs?: number; signal?: AbortSignal } = {},
 ) {
-	const pollMs = options.pollMs ?? 250;
-	const deadline = options.timeoutMs ? Date.now() + options.timeoutMs : Number.POSITIVE_INFINITY;
+	const { timeoutMs, signal } = options;
+	const deadline = timeoutMs ? Date.now() + timeoutMs : Number.POSITIVE_INFINITY;
 
-	return new Promise<VerifiedRunManifest>((resolve, reject) => {
-		let timer: NodeJS.Timeout | undefined;
+	for (;;) {
+		if (signal?.aborted) throw waitAborted(signal);
+		const manifest = readVerifiedRunManifest(runDir);
+		const phase = verifiedRunPhase(manifest);
+		const cleaning = phase === "cleaning" && isPidAlive(manifest.lease?.pid);
 
-		const clear = () => {
-			if (timer) clearTimeout(timer);
-		};
+		if (phase !== "live" && !cleaning) return manifest;
 
-		const poll = () => {
-			if (options.signal?.aborted) {
-				clear();
-				reject(new Error(`verified-run wait aborted: ${options.signal?.reason ?? "aborted"}`));
+		if (Date.now() > deadline) {
+			throw new Error(`Timed out waiting for verified run ${manifest.runId} (state ${manifest.state}).`);
+		}
 
-				return;
-			}
-
-			let manifest: VerifiedRunManifest;
-
-			try {
-				manifest = readVerifiedRunManifest(runDir);
-			} catch (error) {
-				clear();
-				reject(error);
-
-				return;
-			}
-
-			const cleaning = isVerifiedRunCleanupPending(manifest) && isPidAlive(manifest.lease?.pid);
-
-			if (isTerminalRunState(manifest.state) && !cleaning) {
-				clear();
-				resolve(manifest);
-
-				return;
-			}
-
-			if (Date.now() > deadline) {
-				clear();
-				reject(new Error(`Timed out waiting for verified run ${manifest.runId} (state ${manifest.state}).`));
-
-				return;
-			}
-
-			timer = setTimeout(poll, pollMs);
-		};
-
-		timer = setTimeout(poll, 0);
-		options.signal?.addEventListener(
-			"abort",
-			() => {
-				clear();
-				reject(new Error(`verified-run wait aborted: ${options.signal?.reason ?? "aborted"}`));
-			},
-			{ once: true },
-		);
-	});
+		try {
+			// oxlint-disable-next-line no-await-in-loop -- poll: each read must follow the previous sleep.
+			await sleep(RUN_POLL_MS, undefined, { signal });
+		} catch {
+			throw waitAborted(signal);
+		}
+	}
 }
 
 export function requestVerifiedRunCancel(runDir: string) {
-	const paths = verifiedRunFilePaths(runDir);
-	writeFileSync(paths.cancelSentinel, `${new Date().toISOString()}\n`);
-	const manifest = readVerifiedRunManifest(runDir);
+	writeFileSync(verifiedRunFilePaths(runDir).cancelSentinel, `${new Date().toISOString()}\n`);
+	const { lease } = readVerifiedRunManifest(runDir);
 
-	if (manifest.lease && isPidAlive(manifest.lease.pid)) {
-		try {
-			process.kill(manifest.lease.pid, "SIGTERM");
-		} catch {}
+	if (!lease || !isPidAlive(lease.pid)) return;
+
+	try {
+		process.kill(lease.pid, "SIGTERM");
+	} catch {
+		// WARNING: the supervisor can exit between the check and the signal; the sentinel alone already asks for the cancel.
 	}
 }
 
 function cancelHaltedRun(runDir: string, manifest: VerifiedRunManifest) {
-	const halted = manifest.result?.failure;
-	const leaseId = newVerifiedRunLeaseId();
+	const halted = manifest.result;
+
+	if (!halted?.failure) throw new Error(`Cannot cancel run ${manifest.runId}: it halted without a recorded failure.`);
 
 	manifest.state = "cancelled";
 	manifest.result = {
@@ -357,71 +279,64 @@ function cancelHaltedRun(runDir: string, manifest: VerifiedRunManifest) {
 		apply: null,
 		failure: {
 			code: "cancelled",
-			message: `run ${manifest.runId} was cancelled after its verification halted (${halted?.code ?? "unknown"}: ${halted?.message ?? "no message"})`,
+			message: `run ${manifest.runId} was cancelled after its verification halted (${halted.failure.code}: ${halted.failure.message})`,
 		},
-		artifacts: manifest.result?.artifacts ?? { traces: [], report: "winner-report.md", ranking: "ranking.json" },
-		elapsedMs: manifest.result?.elapsedMs ?? 0,
+		artifacts: halted.artifacts,
+		elapsedMs: halted.elapsedMs,
 		finishedAt: new Date().toISOString(),
 	};
-	manifest.resultGeneration = verifiedRunResultGeneration(manifest) + 1;
-	manifest.leaseId = leaseId;
-	manifest.lease = null;
-	writeVerifiedRunManifest(runDir, manifest);
-	resetDeliveryArtifacts(runDir);
-	spawnVerifiedSupervisor(runDir, leaseId);
+	startNextGeneration(runDir, manifest);
 }
 
-async function waitForAttemptCleanup(runDir: string, pollMs: number, deadline: number) {
+async function waitForAttemptCleanup(runDir: string, deadline: number) {
 	for (;;) {
 		const manifest = readVerifiedRunManifest(runDir);
 		const gaveUp = manifest.lease !== null && !isPidAlive(manifest.lease.pid);
 
-		if (!isVerifiedRunCleanupPending(manifest) || gaveUp) return manifest;
+		if (verifiedRunPhase(manifest) !== "cleaning" || gaveUp) return manifest;
 
 		if (Date.now() > deadline) throw new Error(`Timed out waiting for the attempt cleanup of run ${manifest.runId}.`);
 
 		// oxlint-disable-next-line no-await-in-loop -- poll: each read must follow the previous sleep.
-		await new Promise((resolve) => setTimeout(resolve, pollMs));
+		await sleep(RUN_POLL_MS);
 	}
 }
 
-export async function cancelVerifiedRun(runDir: string, options: { timeoutMs?: number; pollMs?: number } = {}) {
-	const pollMs = options.pollMs ?? 250;
+interface CancelOutcome {
+	outcome: "cancelled" | "already-terminal";
+	manifest: VerifiedRunManifest;
+}
+
+export async function cancelVerifiedRun(runDir: string, options: { timeoutMs?: number } = {}) {
 	const deadline = Date.now() + (options.timeoutMs ?? Number.POSITIVE_INFINITY);
 	let manifest = readVerifiedRunManifest(runDir);
 
-	while (isHaltedRun(manifest) && isPidAlive(manifest.lease?.pid) && Date.now() < deadline) {
-		// oxlint-disable-next-line no-await-in-loop -- poll: each read must follow the previous sleep.
-		await new Promise((resolve) => setTimeout(resolve, pollMs));
-		manifest = readVerifiedRunManifest(runDir);
-	}
-
-	if (isHaltedRun(manifest)) {
-		if (isPidAlive(manifest.lease?.pid)) {
+	while (verifiedRunPhase(manifest) === "halted" && isPidAlive(manifest.lease?.pid)) {
+		if (Date.now() >= deadline) {
 			throw new Error(`Cannot cancel run ${manifest.runId}: its supervisor (pid ${manifest.lease?.pid}) did not exit.`);
 		}
 
-		cancelHaltedRun(runDir, manifest);
-
-		return { outcome: "cancelled", manifest: await waitForAttemptCleanup(runDir, pollMs, deadline) } satisfies {
-			outcome: "cancelled" | "already-terminal";
-			manifest: VerifiedRunManifest;
-		};
-	} else if (isTerminalRunState(manifest.state)) {
-		return { outcome: "already-terminal", manifest } satisfies {
-			outcome: "cancelled" | "already-terminal";
-			manifest: VerifiedRunManifest;
-		};
-	} else {
-		requestVerifiedRunCancel(runDir);
+		// oxlint-disable-next-line no-await-in-loop -- poll: each read must follow the previous sleep.
+		await sleep(RUN_POLL_MS);
+		manifest = readVerifiedRunManifest(runDir);
 	}
 
-	const final = await waitForVerifiedRunResult(runDir, options);
+	const phase = verifiedRunPhase(manifest);
 
-	return { outcome: "cancelled", manifest: final } satisfies {
-		outcome: "cancelled" | "already-terminal";
-		manifest: VerifiedRunManifest;
-	};
+	if (phase === "halted") {
+		cancelHaltedRun(runDir, manifest);
+
+		return {
+			outcome: "cancelled",
+			manifest: await waitForAttemptCleanup(runDir, deadline),
+		} satisfies CancelOutcome;
+	}
+
+	if (phase !== "live") return { outcome: "already-terminal", manifest } satisfies CancelOutcome;
+
+	requestVerifiedRunCancel(runDir);
+
+	return { outcome: "cancelled", manifest: await waitForVerifiedRunResult(runDir, options) } satisfies CancelOutcome;
 }
 
 export function listVerifiedRuns(baseDir: string) {

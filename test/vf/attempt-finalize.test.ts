@@ -3,13 +3,13 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { after, describe, it } from "node:test";
 import { readOwnProcessGroup } from "../../src/process/process-table.ts";
-import { discardAttemptWorktrees } from "../../src/vf/run/attempt-provision.ts";
-import { attachVerifiedRun, isVerifiedRunOrphaned } from "../../src/vf/run/client.ts";
+import { discardAttemptsAndThrow } from "../../src/vf/run/attempt-provision.ts";
+import { isVerifiedRunOrphaned } from "../../src/vf/run/client.ts";
 import { handOverClaim } from "../../src/worktree/claim.ts";
 import { readRecord } from "../../src/worktree/record.ts";
-import { verifiedRunToSubagentResult } from "../../src/vf/run/launch-delivery.ts";
-import { isFinalCleanupPending } from "../../src/vf/run/run-finality.ts";
-import { writeVerifiedRunManifest, type VerifiedRunManifest } from "../../src/vf/run/types.ts";
+import { verifiedRunToSubagentResult } from "../../src/vf/run/run-report.ts";
+import { verifiedRunPhase } from "../../src/vf/run/run-finality.ts";
+import { readVerifiedRunManifest, writeVerifiedRunManifest, type VerifiedRunManifest } from "../../src/vf/run/types.ts";
 import {
 	attemptLaunch,
 	captureStoppedAttempts,
@@ -194,8 +194,12 @@ void describe("VF attempt cleanup (real git, no supervisor)", () => {
 		manifest.lease = { pid: dead.pid, label: "node", startedAt: manifest.createdAt, heartbeatAt: manifest.createdAt };
 		writeVerifiedRunManifest(fixture.runDir, manifest);
 
-		assert.equal(isFinalCleanupPending(manifest), true, "final, but no attempt is recorded as finished");
-		assert.equal(isVerifiedRunOrphaned(attachVerifiedRun(fixture.runDir)), true, "a dead supervisor left the cleanup");
+		assert.equal(verifiedRunPhase(manifest), "cleaning", "final, but no attempt is recorded as finished");
+		assert.equal(
+			isVerifiedRunOrphaned(readVerifiedRunManifest(fixture.runDir)),
+			true,
+			"a dead supervisor left the cleanup",
+		);
 
 		const [first] = await finalizeAttempts(
 			{ ...manifest, request: { ...manifest.request, candidates: [manifest.request.candidates[0]] } },
@@ -215,9 +219,9 @@ void describe("VF attempt cleanup (real git, no supervisor)", () => {
 		assert.ok(result, "the final outcome is recorded");
 		manifest.result = { ...result, attempts };
 		writeVerifiedRunManifest(fixture.runDir, manifest);
-		assert.equal(isFinalCleanupPending(manifest), false);
+		assert.equal(verifiedRunPhase(manifest), "done");
 		assert.equal(
-			isVerifiedRunOrphaned(attachVerifiedRun(fixture.runDir)),
+			isVerifiedRunOrphaned(readVerifiedRunManifest(fixture.runDir)),
 			false,
 			"a finished cleanup needs no supervisor",
 		);
@@ -266,7 +270,7 @@ void describe("VF attempt claims, stop capture, and handoff (real git, no superv
 		const fixture = await run("vf-finalize-discard", 2);
 		const cause = new Error("the supervisor could not start");
 
-		await assert.rejects(discardAttemptWorktrees(fixture.attempts, cause), (error) => error === cause);
+		await assert.rejects(discardAttemptsAndThrow(fixture.attempts, cause), (error) => error === cause);
 
 		for (const spec of fixture.manifest.request.candidates) {
 			assert.equal(existsSync(spec.worktree), false, spec.worktree);

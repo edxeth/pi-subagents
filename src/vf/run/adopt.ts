@@ -1,36 +1,23 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { resolveProjectRoot } from "../../cache-paths.ts";
-import { runningSubagents, moduleAbortController } from "../../child-run/state.ts";
+import { moduleAbortController, runningSubagents } from "../../child-run/state.ts";
+import { traceSubagentLaunch } from "../../launch/process/trace.ts";
+import { tryAcquireSlots } from "../../launch/spawn-width.ts";
+import type { SubagentResult } from "../../types.ts";
 import {
-	claimSpawnWidthSlot,
-	releaseSlots,
-	releaseSpawnWidthSlotOnCompletion,
-	tryAcquireSlots,
-} from "../../launch/spawn-width.ts";
-import {
-	attachVerifiedRun,
 	isVerifiedRunOrphaned,
 	LegacyVerifiedRunError,
 	listVerifiedRuns,
 	respawnVerifiedSupervisor,
+	verifiedRunsBaseDir,
 	waitForVerifiedRunResult,
 } from "./client.ts";
-import {
-	acquireVerifiedRunDeliveryLease,
-	authorizedRecipientIds,
-	isLegacyVerifiedRun,
-	isTerminalRunState,
-	readVerifiedRunDeliveryReceipt,
-	releaseVerifiedRunDeliveryLease,
-	verifiedRunResultGeneration,
-	writeVerifiedRunDeliveryReceipt,
-	type VerifiedRunManifest,
-} from "./types.ts";
-import { verifiedRunToSubagentResult } from "./launch-delivery.ts";
-import { verifiedRunsBaseDir } from "./launch.ts";
-import type { RunningSubagent, SubagentResult } from "../../types.ts";
-
-const adoptedRunDirs = new Set<string>();
+import { ADOPTED_REPORT_WINDOW, claimVerifiedRunDelivery, type DeliveryRecipient } from "./result-delivery.ts";
+import { readVerifiedRunDeliveryReceipt } from "./run-leases.ts";
+import { authorizedRecipientIds } from "./run-recipients.ts";
+import { provenanceNoticeText, verifiedRunToSubagentResult } from "./run-report.ts";
+import { trackVerifiedRun, verifiedRunChildId, verifiedRunRecord } from "./run-tracking.ts";
+import { isTerminalRunState, readVerifiedRunManifest, type VerifiedRunManifest } from "./types.ts";
 
 const noticedRunDirs = new Set<string>();
 
@@ -40,337 +27,222 @@ declare global {
 
 const shownLegacyRefusals = (globalThis.piSubagentsShownLegacyRefusalsV1 ??= new Set());
 
+type AdoptionAction =
+	| "delivered"
+	| "watching"
+	| "respawned"
+	| "already-delivered"
+	| "already-tracked"
+	| "awaiting-origin"
+	| "lease-held"
+	| "rotated"
+	| "unconfirmed"
+	| "foreign"
+	| "legacy-refused";
+
 interface AdoptedRunOutcome {
 	runDir: string;
 	runId: string;
-	action:
-		| "delivered"
-		| "watching"
-		| "respawned"
-		| "already-delivered"
-		| "already-tracked"
-		| "awaiting-origin"
-		| "lease-held"
-		| "rotated"
-		| "unconfirmed"
-		| "foreign"
-		| "legacy-refused";
+	action: AdoptionAction;
 }
 
-interface AdoptVerifiedRunsOptions {
-	sessionId?: string;
-	confirmPersisted?: (deliveryId: string) => Promise<boolean>;
+interface AdoptVerifiedRunsOptions extends Pick<DeliveryRecipient, "sessionId"> {
+	sessionFile?: string;
 	triggerTurn?: boolean;
 	updateWidget?: () => void;
 	notify?: (message: string) => boolean;
 }
 
-function leaseFailureAction(reason: "delivered" | "live-lease" | "rotated") {
-	return reason === "delivered" ? "already-delivered" : reason === "rotated" ? "rotated" : "lease-held";
+interface Adoption {
+	pi: Pick<ExtensionAPI, "sendMessage">;
+	options: AdoptVerifiedRunsOptions;
+	runDir: string;
+	authorized: boolean;
 }
 
-function noticeNonRecipient(
-	pi: Pick<ExtensionAPI, "sendMessage">,
-	manifest: VerifiedRunManifest,
-	runDir: string,
-	sessionId: string,
-) {
-	if (noticedRunDirs.has(runDir)) return;
-	sendProvenanceNotice(pi, manifest, runDir, sessionId);
-	noticedRunDirs.add(runDir);
-}
-
-async function adoptTerminalRun(
-	pi: Pick<ExtensionAPI, "sendMessage">,
-	manifest: VerifiedRunManifest,
-	runDir: string,
-	options: AdoptVerifiedRunsOptions,
-) {
-	const sessionId = options.sessionId ?? "";
-
-	if (readVerifiedRunDeliveryReceipt(runDir)?.sessionId === sessionId) {
-		return { runDir, runId: manifest.runId, action: "already-delivered" } satisfies AdoptedRunOutcome;
-	}
-
-	if (!authorizedRecipientIds(manifest).includes(sessionId)) {
-		noticeNonRecipient(pi, manifest, runDir, sessionId);
-
-		return { runDir, runId: manifest.runId, action: "awaiting-origin" } satisfies AdoptedRunOutcome;
-	}
-
-	const lease = acquireVerifiedRunDeliveryLease(runDir, {
-		sessionId,
-		expectedGeneration: verifiedRunResultGeneration(manifest),
-	});
-
-	if (!lease.acquired) {
-		return { runDir, runId: manifest.runId, action: leaseFailureAction(lease.reason) } satisfies AdoptedRunOutcome;
-	}
-
-	// oxlint-disable-next-line no-await-in-loop -- sequential: one run's delivery handshake completes before the next run's lease is taken.
-	const confirmed = await deliverWithReceipt(pi, manifest, runDir, {
-		sessionId,
-		deliveryId: lease.deliveryId,
-		confirmPersisted: options.confirmPersisted,
-		triggerTurn: options.triggerTurn ?? true,
-	});
-
-	if (confirmed) {
-		return { runDir, runId: manifest.runId, action: "delivered" } satisfies AdoptedRunOutcome;
-	}
-
-	releaseVerifiedRunDeliveryLease(runDir, { sessionId, deliveryId: lease.deliveryId });
-
-	return { runDir, runId: manifest.runId, action: "unconfirmed" } satisfies AdoptedRunOutcome;
-}
-
-function respawnForCleanup(runDir: string) {
-	try {
-		respawnVerifiedSupervisor(runDir);
-	} catch {}
-}
-
-function adoptLiveRun(
-	pi: Pick<ExtensionAPI, "sendMessage">,
-	manifest: VerifiedRunManifest,
-	runDir: string,
-	snapshot: Parameters<typeof isVerifiedRunOrphaned>[0],
-	options: AdoptVerifiedRunsOptions,
-) {
-	if (adoptedRunDirs.has(runDir)) {
-		return { runDir, runId: manifest.runId, action: "already-tracked" } satisfies AdoptedRunOutcome;
-	}
-
-	let respawned = false;
-
-	if (isVerifiedRunOrphaned(snapshot)) {
-		try {
-			respawnVerifiedSupervisor(runDir);
-			respawned = true;
-		} catch (error) {
-			if (error instanceof LegacyVerifiedRunError) return refuseLegacyRun(manifest, runDir, error, options);
-		}
-	}
-
-	registerAdoptedWatcher(pi, manifest, runDir, options);
-	adoptedRunDirs.add(runDir);
-
-	return { runDir, runId: manifest.runId, action: respawned ? "respawned" : "watching" } satisfies AdoptedRunOutcome;
-}
-
-function refuseLegacyRun(
-	manifest: VerifiedRunManifest,
-	runDir: string,
-	error: LegacyVerifiedRunError,
-	options: AdoptVerifiedRunsOptions,
-) {
-	const key = `${options.sessionId ?? ""}\0${runDir}`;
-
-	if (!shownLegacyRefusals.has(key) && options.notify?.(error.message)) shownLegacyRefusals.add(key);
-
-	return { runDir, runId: manifest.runId, action: "legacy-refused" } satisfies AdoptedRunOutcome;
-}
+const UNCLAIMED_ACTIONS = {
+	delivered: "already-delivered",
+	rotated: "rotated",
+	"live-lease": "lease-held",
+} as const satisfies Record<string, AdoptionAction>;
 
 export async function adoptVerifiedRuns(
 	pi: Pick<ExtensionAPI, "sendMessage">,
 	cwd: string,
-	options: AdoptVerifiedRunsOptions = {},
+	options: AdoptVerifiedRunsOptions,
 ) {
 	const outcomes: AdoptedRunOutcome[] = [];
 
 	for (const runDir of listVerifiedRuns(verifiedRunsBaseDir(cwd))) {
-		let snapshot;
+		let manifest: VerifiedRunManifest;
 
 		try {
-			snapshot = attachVerifiedRun(runDir);
-		} catch {
+			manifest = readVerifiedRunManifest(runDir);
+		} catch (error) {
+			traceSubagentLaunch("verified-run.unreadable", { runDir, error: String(error) });
 			continue;
 		}
 
-		const { manifest } = snapshot;
+		const { runId } = manifest;
 
 		if (resolveProjectRoot(manifest.request.sourceRepo) !== resolveProjectRoot(cwd)) {
-			outcomes.push({ runDir, runId: manifest.runId, action: "foreign" });
+			outcomes.push({ runDir, runId, action: "foreign" });
 			continue;
 		}
 
-		let outcome: AdoptedRunOutcome;
+		const authorized = authorizedRecipientIds(manifest).includes(options.sessionId);
+		const adoption = { pi, options, runDir, authorized };
 
-		if (isTerminalRunState(manifest.state)) {
-			if (isVerifiedRunOrphaned(snapshot)) respawnForCleanup(runDir);
+		const action = isTerminalRunState(manifest.state)
+			? // oxlint-disable-next-line no-await-in-loop -- sequential: one run's delivery handshake completes before the next run's lease is taken.
+				await adoptEndedRun(adoption, manifest)
+			: adoptLiveRun(adoption, manifest);
 
-			// oxlint-disable-next-line no-await-in-loop -- sequential: one run's delivery handshake completes before the next run's lease is taken.
-			outcome = await adoptTerminalRun(pi, manifest, runDir, options);
-		} else {
-			outcome = adoptLiveRun(pi, manifest, runDir, snapshot, options);
-		}
-
-		outcomes.push(outcome);
+		outcomes.push({ runDir, runId, action });
 	}
 
 	return outcomes;
 }
 
-function registerAdoptedWatcher(
-	pi: Pick<ExtensionAPI, "sendMessage">,
-	manifest: VerifiedRunManifest,
-	runDir: string,
-	options: {
-		sessionId?: string;
-		confirmPersisted?: (deliveryId: string) => Promise<boolean>;
-		triggerTurn?: boolean;
-		updateWidget?: () => void;
-	},
-) {
-	const authorized = authorizedRecipientIds(manifest).includes(options.sessionId ?? "");
-	const acquireCount = authorized ? manifest.request.candidateCount : 0;
-	// WARNING: running candidates are a fact, not a request: they take their slots even above a limit lowered since their launch.
-	const slotsAcquired = acquireCount > 0 && tryAcquireSlots(acquireCount, null);
-	const reserved = slotsAcquired ? manifest.request.candidateCount - 1 : 0;
+async function adoptEndedRun(adoption: Adoption, manifest: VerifiedRunManifest) {
+	const { options, runDir } = adoption;
 
-	const running: RunningSubagent = {
-		id: manifest.runId.slice(-8),
-		name: manifest.request.name,
-		task: manifest.request.taskPrompt,
-		title: manifest.request.title,
-		agent: manifest.request.agent,
-		mode: "background",
-		executionState: "running",
+	if (isVerifiedRunOrphaned(manifest)) replaceSupervisor(runDir);
+
+	if (readVerifiedRunDeliveryReceipt(runDir)?.sessionId === options.sessionId) return "already-delivered";
+
+	if (adoption.authorized) return deliverReport(adoption, manifest);
+	noticeOnce(adoption, manifest);
+
+	return "awaiting-origin";
+}
+
+function adoptLiveRun(adoption: Adoption, manifest: VerifiedRunManifest) {
+	const { options, runDir } = adoption;
+
+	if ([...runningSubagents.values()].some((running) => running.verifiedRunDir === runDir)) return "already-tracked";
+
+	const replacement = isVerifiedRunOrphaned(manifest) ? replaceSupervisor(runDir) : undefined;
+
+	if (replacement?.refusal) {
+		const key = `${options.sessionId}\0${runDir}`;
+
+		if (!shownLegacyRefusals.has(key) && options.notify?.(replacement.refusal)) shownLegacyRefusals.add(key);
+
+		return "legacy-refused";
+	}
+
+	watchAdoptedRun(adoption, manifest);
+
+	return replacement?.respawned ? "respawned" : "watching";
+}
+
+function replaceSupervisor(runDir: string) {
+	try {
+		respawnVerifiedSupervisor(runDir);
+
+		return { respawned: true, refusal: undefined };
+	} catch (error) {
+		if (error instanceof LegacyVerifiedRunError) return { respawned: false, refusal: error.message };
+
+		// WARNING: another session may have replaced the supervisor meanwhile, so the run is watched whatever this error says.
+		traceSubagentLaunch("verified-run.supervisor-not-replaced", { runDir, error: String(error) });
+
+		return { respawned: false, refusal: undefined };
+	}
+}
+
+function startTimeOf(manifest: VerifiedRunManifest) {
+	return Date.parse(manifest.createdAt) || Date.now();
+}
+
+function watchAdoptedRun(adoption: Adoption, manifest: VerifiedRunManifest) {
+	const { options, runDir, authorized } = adoption;
+	const { request, runId } = manifest;
+
+	const running = verifiedRunRecord(runId, runDir, {
+		name: request.name,
+		task: request.taskPrompt,
+		title: request.title,
+		agent: request.agent,
 		deliveryState: "detached",
-		parentClosePolicy: "continue",
 		blocking: false,
 		async: true,
-		autoExit: true,
-		noSession: false,
-		startTime: Date.parse(manifest.createdAt) || Date.now(),
-		sessionFile: manifest.request.candidates[0]?.sessionFile ?? "",
-		verifiedRunDir: runDir,
-		verifiedRunId: manifest.runId,
-		verifiedRunCancelDenied: !authorizedRecipientIds(manifest).includes(options.sessionId ?? ""),
-	};
+		startTime: startTimeOf(manifest),
+		sessionFile: request.candidates[0]?.sessionFile ?? "",
+		verifiedRunCancelDenied: !authorized,
+	});
 
-	running.completionPromise = releaseSpawnWidthSlotOnCompletion(
-		running,
-		(async () => {
-			try {
-				let final;
+	const heldSlots = authorized ? request.candidateCount : 0;
+	// WARNING: running candidates are a fact, not a request: they take their slots even above a limit lowered since their launch.
+	tryAcquireSlots(heldSlots, null);
 
-				try {
-					final = await waitForVerifiedRunResult(runDir, {
-						signal: moduleAbortController.signal,
-					});
-				} catch {
-					// WARNING: this catch is load-bearing: an unhandled rejection from the shutdown-aborted watch kills live `-p` sessions at exit.
-					return {
-						name: manifest.request.name,
-						task: manifest.request.taskPrompt,
-						summary:
-							`[llm-as-a-verifier ${manifest.runId}: this session stopped watching; ` +
-							`the detached run continues and its report stays with the run (${runDir})]`,
-						exitCode: 0,
-						elapsed: (Date.now() - running.startTime) / 1000,
-						sessionFile: manifest.request.candidates[0]?.sessionFile,
-					} satisfies SubagentResult;
-				}
+	const watch = awaitAdoptedRun(adoption, manifest, running.startTime).finally(() => {
+		runningSubagents.delete(running.id);
+		options.updateWidget?.();
+	});
 
-				const result = verifiedRunToSubagentResult(
-					final,
-					runDir,
-					{
-						name: manifest.request.name,
-						task: manifest.request.taskPrompt,
-					},
-					running.startTime,
-				);
-
-				if (authorizedRecipientIds(final).includes(options.sessionId ?? "")) {
-					const sessionId = options.sessionId ?? "";
-
-					const lease = acquireVerifiedRunDeliveryLease(runDir, {
-						sessionId,
-						expectedGeneration: verifiedRunResultGeneration(final),
-					});
-
-					if (lease.acquired) {
-						const confirmed = await deliverWithReceipt(pi, final, runDir, {
-							sessionId,
-							deliveryId: lease.deliveryId,
-							confirmPersisted: options.confirmPersisted,
-							triggerTurn: options.triggerTurn ?? true,
-						});
-
-						if (!confirmed) {
-							releaseVerifiedRunDeliveryLease(runDir, { sessionId, deliveryId: lease.deliveryId });
-						}
-					}
-				} else if (!noticedRunDirs.has(runDir) && sendProvenanceNotice(pi, final, runDir, options.sessionId ?? "")) {
-					noticedRunDirs.add(runDir);
-				}
-
-				return result;
-			} finally {
-				if (reserved > 0) releaseSlots(reserved);
-				runningSubagents.delete(running.id);
-				options.updateWidget?.();
-			}
-		})(),
-	);
-
-	if (slotsAcquired) claimSpawnWidthSlot(running);
-	runningSubagents.set(running.id, running);
+	trackVerifiedRun(running, watch, heldSlots);
 	options.updateWidget?.();
 }
 
-async function deliverWithReceipt(
-	pi: Pick<ExtensionAPI, "sendMessage">,
-	manifest: VerifiedRunManifest,
-	runDir: string,
-	info: {
-		sessionId: string;
-		deliveryId: string;
-		confirmPersisted?: (deliveryId: string) => Promise<boolean>;
-		triggerTurn?: boolean;
-	},
-) {
-	deliverVerifiedRunResult(pi, manifest, runDir, info.deliveryId, info.triggerTurn ?? true);
-	const persisted = info.confirmPersisted ? await info.confirmPersisted(info.deliveryId) : true;
+async function awaitAdoptedRun(adoption: Adoption, manifest: VerifiedRunManifest, startTime: number) {
+	const { runDir } = adoption;
+	const { request, runId } = manifest;
+	const { signal } = moduleAbortController;
+	const launched = { name: request.name, task: request.taskPrompt };
+	let final: VerifiedRunManifest;
 
-	if (persisted) {
-		try {
-			writeVerifiedRunDeliveryReceipt(runDir, { sessionId: info.sessionId, deliveryId: info.deliveryId });
-		} catch {
-			return false;
-		}
+	try {
+		final = await waitForVerifiedRunResult(runDir, { signal });
+	} catch (error) {
+		// WARNING: this catch is load-bearing: an unhandled rejection from the shutdown-aborted watch kills live `-p` sessions at exit.
+		if (!signal.aborted) traceSubagentLaunch("verified-run.watch-failed", { runDir, error: String(error) });
+
+		return {
+			...launched,
+			summary:
+				`[llm-as-a-verifier ${runId}: this session stopped watching; ` +
+				`the detached run continues and its report stays with the run (${runDir})]`,
+			exitCode: 0,
+			elapsed: (Date.now() - startTime) / 1000,
+			sessionFile: request.candidates[0]?.sessionFile,
+		} satisfies SubagentResult;
 	}
 
-	return persisted;
+	const result: SubagentResult = verifiedRunToSubagentResult(final, runDir, launched, startTime);
+
+	if (adoption.authorized) await deliverReport(adoption, final);
+	else noticeOnce(adoption, final);
+
+	return result;
 }
 
-function deliverVerifiedRunResult(
-	pi: Pick<ExtensionAPI, "sendMessage">,
-	manifest: VerifiedRunManifest,
-	runDir: string,
-	deliveryId: string,
-	triggerTurn: boolean,
-) {
-	const result = verifiedRunToSubagentResult(
-		manifest,
-		runDir,
-		{ name: manifest.request.name, task: manifest.request.taskPrompt },
-		Date.parse(manifest.createdAt) || Date.now(),
-	);
+async function deliverReport(adoption: Adoption, manifest: VerifiedRunManifest) {
+	const { options, runDir } = adoption;
+	const recipient = { sessionId: options.sessionId, sessionFile: options.sessionFile };
+	const delivery = claimVerifiedRunDelivery(runDir, manifest, recipient, ADOPTED_REPORT_WINDOW);
 
-	const selection = manifest.result?.selection ?? null;
+	if (!delivery.claimed) return UNCLAIMED_ACTIONS[delivery.reason];
+	sendReport(adoption, manifest, delivery.deliveryId);
+
+	return (await delivery.settle()) ? "delivered" : "unconfirmed";
+}
+
+function sendReport({ pi, options, runDir }: Adoption, manifest: VerifiedRunManifest, deliveryId: string) {
+	const { request, runId } = manifest;
+	const launched = { name: request.name, task: request.taskPrompt };
+	const result: SubagentResult = verifiedRunToSubagentResult(manifest, runDir, launched, startTimeOf(manifest));
+
 	pi.sendMessage(
 		{
 			customType: "subagent_result",
 			content: result.summary,
 			display: true,
 			details: {
-				id: manifest.runId.slice(-8),
-				name: manifest.request.name,
-				task: manifest.request.taskPrompt,
-				agent: manifest.request.agent,
+				...launched,
+				id: verifiedRunChildId(runId),
+				agent: request.agent,
 				mode: "background",
 				status: manifest.state === "completed" ? "completed" : "failed",
 				deliveryState: "detached",
@@ -378,47 +250,20 @@ function deliverVerifiedRunResult(
 				async: true,
 				exitCode: result.exitCode,
 				elapsed: result.elapsed,
-				sessionFile: selection?.winnerSessionFile ?? manifest.request.candidates[0]?.sessionFile,
-				verifiedRunId: manifest.runId,
+				sessionFile: manifest.result?.selection?.winnerSessionFile ?? request.candidates[0]?.sessionFile,
+				verifiedRunId: runId,
 				deliveryId,
 				errorMessage: result.errorMessage,
 			},
 		},
-		{ triggerTurn, deliverAs: "steer" },
+		{ triggerTurn: options.triggerTurn ?? true, deliverAs: "steer" },
 	);
 }
 
-function provenanceNoticeText(manifest: VerifiedRunManifest, runDir: string) {
-	const result = manifest.result;
-	const origin = `(origin session ${manifest.request.parentSessionId ?? "unknown"}; this session is not a recipient)`;
-	const tail = `The report and ranking stay with the run: ${runDir}`;
-
-	if (isLegacyVerifiedRun(manifest)) {
-		if (!result?.apply?.applied) return null;
-
-		return (
-			`[llm-as-a-verifier ${manifest.runId}] A detached supervisor staged this run's winner in this repository ` +
-			`${origin}. Inspect \`git diff --staged\`. ${tail}`
-		);
-	}
-
-	if (!result?.handoff) return null;
-
-	return (
-		`[llm-as-a-verifier ${manifest.runId}] A detached supervisor handed back this run's winner on branch ` +
-		`\`${result.handoff.branch}\` in this repository ${origin}. Nothing was staged in any checkout. ${tail}`
-	);
-}
-
-function sendProvenanceNotice(
-	pi: Pick<ExtensionAPI, "sendMessage">,
-	manifest: VerifiedRunManifest,
-	runDir: string,
-	sessionId: string,
-) {
+function noticeOnce({ pi, options, runDir }: Adoption, manifest: VerifiedRunManifest) {
 	const content = provenanceNoticeText(manifest, runDir);
 
-	if (content === null) return false;
+	if (content === null || noticedRunDirs.has(runDir)) return;
 
 	pi.sendMessage(
 		{
@@ -427,13 +272,12 @@ function sendProvenanceNotice(
 			display: true,
 			details: {
 				provenance: true,
-				id: manifest.runId.slice(-8),
+				id: verifiedRunChildId(manifest.runId),
 				verifiedRunId: manifest.runId,
-				sessionId,
+				sessionId: options.sessionId,
 			},
 		},
 		{ triggerTurn: false, deliverAs: "steer" },
 	);
-
-	return true;
+	noticedRunDirs.add(runDir);
 }

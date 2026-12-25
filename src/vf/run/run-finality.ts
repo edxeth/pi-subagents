@@ -1,8 +1,5 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { Type } from "typebox";
-import { Value } from "typebox/value";
 import type { ProcessIdentity } from "../../worktree/liveness.ts";
+import { isLegacyVerifiedRun, isTerminalRunState, readVerifiedRunManifest, type VerifiedRunManifest } from "./types.ts";
 
 export const RETRYABLE_VERIFICATION_FAILURE_CODES = [
 	"verifier-failed",
@@ -11,10 +8,9 @@ export const RETRYABLE_VERIFICATION_FAILURE_CODES = [
 	"cache",
 ] as const;
 
-interface RunOutcome {
-	state: string;
-	result: { failure: { code: string } | null } | null;
-}
+type RunOutcome = Pick<VerifiedRunManifest, "state" | "result">;
+
+type VerifiedRunPhase = "live" | "halted" | "cleaning" | "done";
 
 export function isRetryableFailureCode(code: string | undefined) {
 	return RETRYABLE_VERIFICATION_FAILURE_CODES.some((retryable) => retryable === code);
@@ -28,30 +24,17 @@ export function isVerifiedRunFinal(run: RunOutcome) {
 	return !isRetryableFailureCode(run.result?.failure?.code);
 }
 
-interface FinalRunOutcome extends RunOutcome {
-	result: (NonNullable<RunOutcome["result"]> & { attempts?: ReadonlyArray<{ index: number }> }) | null;
-}
+export function verifiedRunPhase(run: RunOutcome & Pick<VerifiedRunManifest, "version">) {
+	if (!isTerminalRunState(run.state)) return "live" satisfies VerifiedRunPhase;
 
-export function isFinalCleanupPending(run: FinalRunOutcome) {
-	return isVerifiedRunFinal(run) && run.result !== null && run.result.attempts === undefined;
-}
+	if (isLegacyVerifiedRun(run)) return "done" satisfies VerifiedRunPhase;
 
-const RUN_RECORD_VIEW_SCHEMA = Type.Object({
-	runId: Type.String(),
-	state: Type.String(),
-	request: Type.Object({
-		candidates: Type.Array(
-			Type.Object({ index: Type.Integer(), internalBranch: Type.String(), childId: Type.Optional(Type.String()) }),
-		),
-	}),
-	candidates: Type.Array(
-		Type.Object({ index: Type.Integer(), pid: Type.Union([Type.Integer(), Type.Null()]), pgid: Type.Integer() }),
-	),
-	result: Type.Union([
-		Type.Null(),
-		Type.Object({ failure: Type.Union([Type.Null(), Type.Object({ code: Type.String() })]) }),
-	]),
-});
+	if (!isVerifiedRunFinal(run)) return "halted" satisfies VerifiedRunPhase;
+
+	const cleaned = run.result === null || run.result.attempts !== undefined;
+
+	return (cleaned ? "done" : "cleaning") satisfies VerifiedRunPhase;
+}
 
 export interface RecordedAttempt {
 	index: number;
@@ -61,25 +44,25 @@ export interface RecordedAttempt {
 
 type AttemptRunState = { final: false } | { final: true; attempt: RecordedAttempt | undefined };
 
-export async function readAttemptRunState(owner: { runId: string; runDir: string }, childId: string) {
-	let parsed: unknown;
+export function readAttemptRunState(owner: { runId: string; runDir: string }, childId: string) {
+	let manifest: VerifiedRunManifest;
 
 	try {
-		parsed = JSON.parse(await readFile(join(owner.runDir, "manifest.json"), "utf8"));
+		manifest = readVerifiedRunManifest(owner.runDir);
 	} catch {
+		// WARNING: the sweep deletes the folders of a final run, so a record nobody can read counts as not final.
 		return { final: false } satisfies AttemptRunState;
 	}
 
-	if (!Value.Check(RUN_RECORD_VIEW_SCHEMA, parsed) || parsed.runId !== owner.runId)
+	if (manifest.runId !== owner.runId || !isVerifiedRunFinal(manifest)) {
 		return { final: false } satisfies AttemptRunState;
+	}
 
-	if (!isVerifiedRunFinal(parsed)) return { final: false } satisfies AttemptRunState;
-
-	const spec = parsed.request.candidates.find((candidate) => candidate.childId === childId);
+	const spec = manifest.request.candidates.find((candidate) => candidate.childId === childId);
 
 	if (spec === undefined) return { final: true, attempt: undefined } satisfies AttemptRunState;
 
-	const runtime = parsed.candidates.find((candidate) => candidate.index === spec.index);
+	const runtime = manifest.candidates.find((candidate) => candidate.index === spec.index);
 	const identity = runtime && runtime.pgid > 0 ? { pid: runtime.pid ?? runtime.pgid, pgid: runtime.pgid } : null;
 
 	return {

@@ -1,7 +1,5 @@
 import { confineToVerifiedRun } from "../../launch/child-launch-env.ts";
-import { getProjectCacheDir } from "../../cache-paths.ts";
-import { readFileSync } from "node:fs";
-import { isJsonObject, parseJson, readJsonString } from "../../session/session-json.ts";
+import { isJsonObject, parseJson } from "../../session/session-json.ts";
 import type { AgentDefaults } from "../../agents/definitions.ts";
 import { buildParentEnvSnapshot } from "../../launch/process/child-env.ts";
 import { buildBackgroundLaunchPlan } from "../../launch/process/background.ts";
@@ -9,69 +7,44 @@ import type { ChildTask } from "../../launch/process/child-pi-args.ts";
 import type { SubagentLaunchContext } from "../../launch/prep.ts";
 import { ChildWorktreeError } from "../../worktree/errors.ts";
 import type { Checkout } from "../../worktree/paths.ts";
-import { runningSubagents } from "../../child-run/state.ts";
-import {
-	claimSpawnWidthSlot,
-	getSpawnWidthLimit,
-	releaseSlots,
-	releaseSpawnWidthSlotOnCompletion,
-	spawnWidthRefusal,
-	tryAcquireSlots,
-} from "../../launch/spawn-width.ts";
 import { SPAWNING_TOOL_NAMES, SUBAGENT_MESSAGE_TOOL_NAME } from "../../tools/tool-names.ts";
 import type { RunningSubagent, SubagentParamsInput } from "../../types.ts";
 import { trustedAgentProjectCwd } from "../../agents/project-agent-trust.ts";
-import { resolveVerifiedFanOutLaunch } from "../criteria.ts";
+import { resolveVerifiedFanOutLaunch, VerifierCriteriaError } from "../criteria.ts";
 import { resolveVerifierModel, VerifierProfileError } from "../verifier-profile.ts";
-import { VerifierCriteriaError } from "../criteria.ts";
 import { newRunId } from "../supervisor/run-id.ts";
 import {
 	type AttemptLaunchSnapshot,
 	attemptWorktree,
 	createAttemptWorktrees,
 	describeAttemptSource,
-	discardAttemptWorktrees,
+	discardAttemptsAndThrow,
 	handOverAttemptClaims,
 	type PlannedAttempt,
 	planAttempts,
 	resolveAttemptPaths,
 	takeAttemptLaunchSnapshot,
 } from "./attempt-provision.ts";
-import { waitForVerifiedOutcome } from "./launch-delivery.ts";
-import { startVerifiedRun, verifiedRunDirFor } from "./client.ts";
+import { startVerifiedRun, verifiedRunDirFor, verifiedRunsBaseDir } from "./client.ts";
+import { awaitLaunchedRun } from "./launched-run-watch.ts";
+import type { DeliveryRecipient } from "./result-delivery.ts";
+import { resolveAuthorizedRecipients } from "./run-recipients.ts";
+import { trackVerifiedRun, verifiedRunRecord } from "./run-tracking.ts";
 import type { VerifiedCandidateSpec, VerifiedRunRequest } from "./types.ts";
 
-export class VerifiedLaunchError extends Error {
-	readonly code: string;
-	constructor(message: string, code: string) {
+class VerifiedLaunchError extends Error {
+	constructor(message: string) {
 		super(message);
 		this.name = "VerifiedLaunchError";
-		this.code = code;
 	}
 }
 
 const MOCK_VERIFIER_ENV = "PI_SUBAGENT_VF_MOCK_VERIFIER";
 
-export function verifiedRunsBaseDir(cwd: string) {
-	return getProjectCacheDir(cwd);
-}
-
 interface VerifiedFanOutLaunch {
 	running: RunningSubagent;
 	runId: string;
 	runDir: string;
-}
-
-const MAX_LINEAGE_DEPTH = 8;
-
-function readSessionHeader(file: string) {
-	try {
-		const header = parseJson(readFileSync(file, "utf8").split("\n", 1)[0] ?? "");
-
-		return isJsonObject(header) ? header : null;
-	} catch {
-		return null;
-	}
 }
 
 function parseMockVerifierSetting(text: string) {
@@ -80,59 +53,10 @@ function parseMockVerifierSetting(text: string) {
 	if (setting === null) return null;
 
 	if (!isJsonObject(setting)) {
-		throw new VerifiedLaunchError(`${MOCK_VERIFIER_ENV} must be a JSON object or null.`, "mock-verifier");
+		throw new VerifiedLaunchError(`${MOCK_VERIFIER_ENV} must be a JSON object or null.`);
 	}
 
 	return setting;
-}
-
-export function resolveAuthorizedRecipients(
-	originSessionFile: string | null | undefined,
-	originSessionId: string | null,
-) {
-	if (!originSessionId) return [];
-	const recipients = [originSessionId];
-
-	if (originSessionFile && trustedOriginHeader(originSessionFile, originSessionId)) {
-		walkSessionLineage(originSessionFile, recipients);
-	}
-
-	return recipients;
-}
-
-function trustedOriginHeader(originSessionFile: string, originSessionId: string) {
-	const originHeader = readSessionHeader(originSessionFile);
-
-	return originHeader?.type === "session" && originHeader.id === originSessionId;
-}
-
-function nextLineageParent(current: string) {
-	const header = readSessionHeader(current);
-	const parentSession = header ? readJsonString(header.parentSession) : undefined;
-
-	if (!parentSession) return undefined;
-	const parentHeader = readSessionHeader(parentSession);
-	const parentId = parentHeader?.type === "session" ? readJsonString(parentHeader.id) : undefined;
-
-	if (parentId === undefined) return undefined;
-
-	return { parentSession, parentId } satisfies { parentSession: string; parentId: string } | undefined;
-}
-
-function walkSessionLineage(originSessionFile: string, recipients: string[]) {
-	const visited = new Set<string>();
-	let current: string | undefined = originSessionFile;
-
-	for (let depth = 0; current && depth < MAX_LINEAGE_DEPTH; depth += 1) {
-		if (visited.has(current)) break;
-		visited.add(current);
-		const step = nextLineageParent(current);
-
-		if (!step) break;
-
-		if (!recipients.includes(step.parentId)) recipients.push(step.parentId);
-		current = step.parentSession;
-	}
 }
 
 function resolveFrozenVerifier(
@@ -150,19 +74,6 @@ function resolveFrozenVerifier(
 	if (mockVerifier !== undefined) frozen.mockVerifier = parseMockVerifierSetting(mockVerifier);
 
 	return frozen;
-}
-
-interface FrozenFanoutPlan {
-	taskArg: string;
-	baseEnv: Record<string, string>;
-}
-
-function requireFanoutPlan(taskArg: string | undefined, baseEnv: Record<string, string> | undefined) {
-	if (taskArg === undefined || baseEnv === undefined) {
-		throw new VerifiedLaunchError("verified fan-out planned no candidates", "no-candidates");
-	}
-
-	return { taskArg, baseEnv } satisfies FrozenFanoutPlan;
 }
 
 function isConfigurationFactError(
@@ -190,6 +101,7 @@ async function preflightVerifiedFanOut(
 	params: SubagentParamsInput,
 	agentDefs: AgentDefaults,
 	ctx: SubagentLaunchContext,
+	parentSessionFile: string | undefined,
 ) {
 	const trustedProjectCwd = trustedAgentProjectCwd(ctx);
 
@@ -213,11 +125,10 @@ async function preflightVerifiedFanOut(
 		if (agentDefs.noSession) {
 			throw new VerifiedLaunchError(
 				`Agent ${params.agent} sets no-session: true; llm-as-a-verifier needs saved session files to rank each attempt.`,
-				"no-session-unsupported",
 			);
 		}
 
-		const paths = resolveAttemptPaths(params, agentDefs, ctx.cwd, ctx.sessionManager.getSessionFile() ?? null);
+		const paths = resolveAttemptPaths(params, agentDefs, ctx.cwd, parentSessionFile ?? null);
 		const checkout = await describeAttemptSource(paths.targetCwdForSession);
 
 		return { fanout, verifier, checkout, sessionDir: paths.sessionDir } satisfies VerifiedFanOutPreflight;
@@ -235,38 +146,23 @@ async function preflightVerifiedFanOut(
 	}
 }
 
-interface SessionEndpoint {
-	sessionFile: string | null;
-	sessionId: string | null;
-}
-
-function sessionEndpoint(ctx: SubagentLaunchContext) {
-	return {
-		sessionFile: ctx.sessionManager.getSessionFile?.() ?? null,
-		sessionId: ctx.sessionManager.getSessionId?.() ?? null,
-	} satisfies SessionEndpoint;
-}
-
 function deriveInvocationPrefix(plan: Awaited<ReturnType<typeof buildBackgroundLaunchPlan>>) {
 	const invocationArgs = plan.invocation.args;
 
 	if (invocationArgs.slice(invocationArgs.length - plan.args.length).join("\u0000") !== plan.args.join("\u0000")) {
-		throw new VerifiedLaunchError(
-			"candidate invocation prefix could not be derived from the resolved pi command",
-			"invocation",
-		);
+		throw new VerifiedLaunchError("candidate invocation prefix could not be derived from the resolved pi command");
 	}
 
 	return invocationArgs.slice(0, invocationArgs.length - plan.args.length);
 }
 
 interface PlannedCandidates {
-	frozen: FrozenFanoutPlan;
+	task: ChildTask;
 	specs: VerifiedCandidateSpec[];
 	modelRef: string | undefined;
-	fullTask: string;
 	piCommand: string;
 	piCommandArgs: string[];
+	baseEnv: Record<string, string>;
 }
 
 interface AttemptSource {
@@ -274,80 +170,76 @@ interface AttemptSource {
 	snapshot: AttemptLaunchSnapshot;
 }
 
+async function planCandidate(
+	params: SubagentParamsInput,
+	ctx: SubagentLaunchContext,
+	run: { runId: string; runDir: string },
+	attempt: PlannedAttempt,
+	source: AttemptSource,
+	frozenTask?: ChildTask,
+) {
+	const { index, sessionFile } = attempt;
+
+	const plan = await buildBackgroundLaunchPlan(
+		{ ...params, background: true, forcedCwd: attempt.cwd, sessionFile },
+		ctx,
+		{
+			frozenTask,
+			provisionedWorktree: attemptWorktree(attempt, source.snapshot.launchSnapshot, source.checkout.topLevel),
+			verifierRun: { runId: run.runId, index },
+		},
+	);
+
+	const plannedFile = plan.launch.prepared.subagentSessionFile;
+
+	if (plannedFile !== sessionFile) {
+		throw new VerifiedLaunchError(
+			`candidate ${index} was planned with session file ${plannedFile}, not its attempt's ${sessionFile}`,
+		);
+	}
+
+	confineToVerifiedRun(plan.launch.envVars, run.runDir, [...SPAWNING_TOOL_NAMES, SUBAGENT_MESSAGE_TOOL_NAME]);
+
+	const spec: VerifiedCandidateSpec = {
+		index,
+		sessionFile,
+		worktree: attempt.worktreePath,
+		internalBranch: attempt.branch,
+		childId: attempt.childId,
+		recordsFolder: attempt.recordsFolder,
+		args: plan.args,
+		env: plan.launch.envVars,
+		launchEntryCount: plan.launch.launchEntryCount,
+	};
+
+	return { plan, spec };
+}
+
 async function planVerifiedCandidates(
 	params: SubagentParamsInput,
-	candidateCtx: SubagentLaunchContext,
+	ctx: SubagentLaunchContext,
 	run: { runId: string; runDir: string },
 	attempts: readonly PlannedAttempt[],
 	source: AttemptSource,
 ) {
-	const specs: VerifiedCandidateSpec[] = [];
-	let frozenTask: ChildTask | undefined;
-	let fullTask = "";
-	let piCommand = "";
-	let baseEnv: Record<string, string> | undefined;
-	let modelRef: string | undefined;
-	let piCommandArgs: string[] = [];
+	const [firstAttempt, ...otherAttempts] = attempts;
+	const { plan, spec } = await planCandidate(params, ctx, run, firstAttempt, source);
+	const task: ChildTask = { fullTask: plan.fullTask, taskArg: plan.taskArg };
+	const piCommandArgs = deriveInvocationPrefix(plan);
+	const specs = [spec];
 
-	for (const attempt of attempts) {
-		const { index } = attempt;
-
-		const candidateParams: SubagentParamsInput = {
-			...params,
-			background: true,
-			forcedCwd: attempt.cwd,
-			sessionFile: attempt.sessionFile,
-		};
-
-		// oxlint-disable-next-line no-await-in-loop -- sequential: each plan depends on candidate 1's frozen task.
-		const plan = await buildBackgroundLaunchPlan(candidateParams, candidateCtx, {
-			frozenTask,
-			provisionedWorktree: attemptWorktree(attempt, source.snapshot.launchSnapshot, source.checkout.topLevel),
-			verifierRun: { runId: run.runId, index },
-		});
-
-		if (plan.launch.prepared.subagentSessionFile !== attempt.sessionFile) {
-			throw new VerifiedLaunchError(
-				`candidate ${index} was planned with session file ${plan.launch.prepared.subagentSessionFile}, not its attempt's ${attempt.sessionFile}`,
-				"session-file",
-			);
-		}
-
-		if (index === 1) {
-			frozenTask = { fullTask: plan.fullTask, taskArg: plan.taskArg };
-			fullTask = plan.fullTask;
-			piCommand = plan.invocation.command;
-			piCommandArgs = deriveInvocationPrefix(plan);
-			modelRef = plan.launch.prepared.effectiveModelRef;
-			baseEnv = buildParentEnvSnapshot(process.env, plan.denyPatterns);
-		} else if (plan.fullTask !== fullTask) {
-			throw new VerifiedLaunchError(
-				`candidate ${index} prompt diverged from candidate 1 (${plan.fullTask.length} vs ${fullTask.length} chars)`,
-				"prompt-drift",
-			);
-		}
-
-		confineToVerifiedRun(plan.launch.envVars, run.runDir, [...SPAWNING_TOOL_NAMES, SUBAGENT_MESSAGE_TOOL_NAME]);
-		specs.push({
-			index,
-			sessionFile: attempt.sessionFile,
-			worktree: attempt.worktreePath,
-			internalBranch: attempt.branch,
-			childId: attempt.childId,
-			recordsFolder: attempt.recordsFolder,
-			args: plan.args,
-			env: plan.launch.envVars,
-			launchEntryCount: plan.launch.launchEntryCount,
-		});
+	for (const attempt of otherAttempts) {
+		// oxlint-disable-next-line no-await-in-loop -- in attempt order: a failed plan stops the ones after it.
+		specs.push((await planCandidate(params, ctx, run, attempt, source, task)).spec);
 	}
 
 	return {
-		frozen: requireFanoutPlan(frozenTask?.taskArg, baseEnv),
+		task,
 		specs,
-		modelRef,
-		fullTask,
-		piCommand,
+		modelRef: plan.launch.prepared.effectiveModelRef,
+		piCommand: plan.invocation.command,
 		piCommandArgs,
+		baseEnv: buildParentEnvSnapshot(process.env, plan.denyPatterns),
 	} satisfies PlannedCandidates;
 }
 
@@ -357,7 +249,7 @@ function buildVerifiedRunRequest(
 	source: AttemptSource,
 	planned: PlannedCandidates,
 	frozenVerifier: VerifiedRunRequest["verifier"],
-	endpoint: SessionEndpoint,
+	origin: DeliveryRecipient,
 ) {
 	return {
 		kind: "verified-fanout",
@@ -365,8 +257,8 @@ function buildVerifiedRunRequest(
 		title: params.title,
 		piCommand: planned.piCommand,
 		piCommandArgs: planned.piCommandArgs,
-		taskArtifact: planned.frozen.taskArg.slice(1),
-		taskPrompt: planned.fullTask,
+		taskArtifact: planned.task.taskArg.slice(1),
+		taskPrompt: planned.task.fullTask,
 		sourceRepo: source.checkout.topLevel,
 		baseCommit: source.snapshot.head,
 		launchSnapshot: source.snapshot.launchSnapshot,
@@ -374,140 +266,87 @@ function buildVerifiedRunRequest(
 		candidateCount: fanout.candidates,
 		candidates: planned.specs,
 		verifier: frozenVerifier,
-		env: planned.frozen.baseEnv,
-		parentSessionId: endpoint.sessionId,
-		authorizedRecipients: resolveAuthorizedRecipients(endpoint.sessionFile, endpoint.sessionId),
+		env: planned.baseEnv,
+		parentSessionId: origin.sessionId,
+		authorizedRecipients: resolveAuthorizedRecipients(origin.sessionFile, origin.sessionId),
 		createdAt: new Date().toISOString(),
 	} satisfies VerifiedRunRequest;
 }
 
-interface StartedRunningEntry {
-	running: RunningSubagent;
-	startTime: number;
-}
-
-function buildVerifiedRunningEntry(
-	params: SubagentParamsInput,
-	runId: string,
-	runDir: string,
-	firstSpec: VerifiedCandidateSpec,
-	modelRef: string | undefined,
-	options: { awaited?: boolean },
-) {
-	const startTime = Date.now();
-
-	const running: RunningSubagent = {
-		id: runId.slice(-8),
-		name: params.name,
-		task: params.task,
-		title: params.title,
-		agent: params.agent,
-		mode: "background",
-		executionState: "running",
-		deliveryState: options.awaited ? "awaited" : "detached",
-		parentClosePolicy: "continue",
-		blocking: params.blocking ?? false,
-		async: params.async ?? !(params.blocking ?? false),
-		autoExit: true,
-		noSession: false,
-		startTime,
-		sessionFile: firstSpec.sessionFile,
-		launchEntryCount: firstSpec.launchEntryCount,
-		modelRef,
-		verifiedRunDir: runDir,
-		verifiedRunId: runId,
-	};
-
-	return { running, startTime } satisfies StartedRunningEntry;
-}
-
+// WARNING: the caller holds one spawn slot per candidate; they pass to the run when this returns and stay with the caller when it throws.
 export async function launchVerifiedFanOut(
 	params: SubagentParamsInput,
 	agentDefs: AgentDefaults,
 	ctx: SubagentLaunchContext,
-	options: { signal?: AbortSignal; awaited?: boolean; slotsPreReserved?: boolean } = {},
 ) {
-	const { fanout, verifier, checkout, sessionDir } = await preflightVerifiedFanOut(params, agentDefs, ctx);
-
-	const runId = newRunId();
-	const runDir = verifiedRunDirFor(verifiedRunsBaseDir(ctx.cwd), runId);
-	const runName = { id: runId, title: params.title };
-
-	const limit = getSpawnWidthLimit();
-
-	if (!options.slotsPreReserved && !tryAcquireSlots(fanout.candidates, limit)) {
-		throw new VerifiedLaunchError(spawnWidthRefusal(fanout.candidates), "spawn_width");
-	}
-
-	let reservedExtra = fanout.candidates - 1;
-
-	const releaseReserved = () => {
-		if (reservedExtra > 0) {
-			releaseSlots(reservedExtra);
-			reservedExtra = 0;
-		}
+	const origin: DeliveryRecipient = {
+		sessionId: ctx.sessionManager.getSessionId(),
+		sessionFile: ctx.sessionManager.getSessionFile() ?? undefined,
 	};
 
+	const { fanout, verifier, checkout, sessionDir } = await preflightVerifiedFanOut(
+		params,
+		agentDefs,
+		ctx,
+		origin.sessionFile,
+	);
+
+	const runId = newRunId();
+	const baseDir = verifiedRunsBaseDir(ctx.cwd);
+	const runDir = verifiedRunDirFor(baseDir, runId);
+	const snapshot = await takeAttemptLaunchSnapshot(checkout);
+
+	const attempts = await planAttempts(
+		snapshot.launchSnapshot,
+		{ id: runId, title: params.title },
+		sessionDir,
+		fanout.candidates,
+	);
+
+	const source = { checkout, snapshot };
+	const planned = await planVerifiedCandidates(params, ctx, { runId, runDir }, attempts, source);
+	const frozenVerifier = resolveFrozenVerifier(verifier, fanout.criteria.path, process.env[MOCK_VERIFIER_ENV]);
+	const request = buildVerifiedRunRequest(params, fanout, source, planned, frozenVerifier, origin);
+
+	const provisioned = await createAttemptWorktrees({
+		checkout,
+		snapshot: snapshot.launchSnapshot,
+		attempts,
+		agent: params.agent,
+		owner: { runId, runDir },
+		sessionId: origin.sessionId,
+	});
+
+	let supervisorPid: number;
+
 	try {
-		const snapshot = await takeAttemptLaunchSnapshot(checkout);
-		const attempts = await planAttempts(snapshot.launchSnapshot, runName, sessionDir, fanout.candidates);
-		const candidateCtx: SubagentLaunchContext = { ...ctx, autoExit: true };
-		const source = { checkout, snapshot };
-		const planned = await planVerifiedCandidates(params, candidateCtx, { runId, runDir }, attempts, source);
-
-		const mockVerifier = process.env[MOCK_VERIFIER_ENV];
-		const frozenVerifier = resolveFrozenVerifier(verifier, fanout.criteria.path, mockVerifier);
-		const endpoint = sessionEndpoint(ctx);
-		const request = buildVerifiedRunRequest(params, fanout, source, planned, frozenVerifier, endpoint);
-
-		const provisioned = await createAttemptWorktrees({
-			checkout,
-			snapshot: snapshot.launchSnapshot,
-			attempts,
-			agent: params.agent,
-			owner: { runId, runDir },
-			sessionId: ctx.sessionManager.getSessionId(),
-		});
-
-		let started: ReturnType<typeof startVerifiedRun>;
-
-		try {
-			started = startVerifiedRun({ baseDir: verifiedRunsBaseDir(ctx.cwd), runId, request });
-		} catch (error) {
-			return await discardAttemptWorktrees(provisioned, error instanceof Error ? error : new Error(String(error)));
-		}
-
-		await handOverAttemptClaims(provisioned, runId, started.supervisorPid);
-		reservedExtra = 0;
-
-		const { running, startTime } = buildVerifiedRunningEntry(
-			params,
-			runId,
-			started.runDir,
-			planned.specs[0],
-			planned.modelRef,
-			options,
-		);
-
-		const watcherAbort = new AbortController();
-		running.abortController = watcherAbort;
-		running.completionPromise = releaseSpawnWidthSlotOnCompletion(
-			running,
-			waitForVerifiedOutcome(started.runDir, runId, params, startTime, {
-				signal: options.signal ?? watcherAbort.signal,
-				reservedSlots: fanout.candidates - 1,
-				origin: {
-					sessionId: endpoint.sessionId,
-					sessionFile: endpoint.sessionFile,
-				},
-			}),
-		);
-		claimSpawnWidthSlot(running);
-		runningSubagents.set(running.id, running);
-
-		return { running, runId, runDir: started.runDir } satisfies VerifiedFanOutLaunch;
+		({ supervisorPid } = startVerifiedRun({ baseDir, runId, request }));
 	} catch (error) {
-		releaseReserved();
-		throw error;
+		return await discardAttemptsAndThrow(provisioned, error instanceof Error ? error : new Error(String(error)));
 	}
+
+	await handOverAttemptClaims(provisioned, runId, supervisorPid);
+
+	const [firstSpec] = planned.specs;
+	const blocking = params.blocking ?? false;
+	const watcherAbort = new AbortController();
+
+	const running = verifiedRunRecord(runId, runDir, {
+		name: params.name,
+		task: params.task,
+		title: params.title,
+		agent: params.agent,
+		deliveryState: "detached",
+		blocking,
+		async: params.async ?? !blocking,
+		startTime: Date.now(),
+		sessionFile: firstSpec.sessionFile,
+		launchEntryCount: firstSpec.launchEntryCount,
+		modelRef: planned.modelRef,
+		abortController: watcherAbort,
+	});
+
+	trackVerifiedRun(running, awaitLaunchedRun(running, runDir, origin, watcherAbort.signal), fanout.candidates);
+
+	return { running, runId, runDir } satisfies VerifiedFanOutLaunch;
 }

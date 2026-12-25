@@ -107,7 +107,7 @@ type AttemptRun = { final: false } | { final: true; attempt: RecordedAttempt | u
 async function readAttemptRun(owner: WorktreeOwner, childId: string) {
 	if (owner.kind !== "vf-run") return undefined;
 
-	const state = await readAttemptRunState(owner, childId);
+	const state = readAttemptRunState(owner, childId);
 
 	return (state.final ? { ...state, runId: owner.runId } : state) satisfies AttemptRun;
 }

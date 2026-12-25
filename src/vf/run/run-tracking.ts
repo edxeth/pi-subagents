@@ -1,0 +1,39 @@
+import { runningSubagents } from "../../child-run/state.ts";
+import { claimSpawnWidthSlot, releaseSlots, releaseSpawnWidthSlotOnCompletion } from "../../launch/spawn-width.ts";
+import type { RunningSubagent, SubagentResult } from "../../types.ts";
+
+type RunFacts = Omit<
+	RunningSubagent,
+	"id" | "mode" | "executionState" | "parentClosePolicy" | "autoExit" | "noSession" | "verifiedRunDir" | "verifiedRunId"
+>;
+
+export function verifiedRunChildId(runId: string) {
+	return runId.slice(-8);
+}
+
+export function verifiedRunRecord(runId: string, runDir: string, facts: RunFacts) {
+	const running: RunningSubagent = {
+		...facts,
+		id: verifiedRunChildId(runId),
+		mode: "background",
+		executionState: "running",
+		parentClosePolicy: "continue",
+		autoExit: true,
+		noSession: false,
+		verifiedRunDir: runDir,
+		verifiedRunId: runId,
+	};
+
+	return running;
+}
+
+// WARNING: the caller reserved heldSlots; from here they belong to the run, and the end of its watch frees them.
+export function trackVerifiedRun(running: RunningSubagent, watch: Promise<SubagentResult>, heldSlots: number) {
+	running.completionPromise = releaseSpawnWidthSlotOnCompletion(
+		running,
+		watch.finally(() => releaseSlots(heldSlots - 1)),
+	);
+
+	if (heldSlots > 0) claimSpawnWidthSlot(running);
+	runningSubagents.set(running.id, running);
+}

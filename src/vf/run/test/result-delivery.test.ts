@@ -1,17 +1,31 @@
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import type { TestContext } from "node:test";
-import { confirmDeliveryInTranscript } from "../transcript-delivery.ts";
+import { adoptionManifest } from "../../../../test/support/verified-run-adoption.ts";
+import { ADOPTED_REPORT_WINDOW, claimVerifiedRunDelivery } from "../result-delivery.ts";
+import { verifiedRunFilePaths, writeVerifiedRunManifest } from "../types.ts";
 import { afterEach, assert, createTestDir, describe, it, rmSync } from "../../../../test/support/index.ts";
 
 const dirs: string[] = [];
 
 const POLL_MS = 150;
 
-function makeTranscript() {
+function sentDelivery() {
 	const dir = createTestDir();
 	dirs.push(dir);
+	const runDir = join(dir, "vf-delivery");
+	mkdirSync(runDir);
+	const manifest = adoptionManifest("vf-delivery", dir);
+	writeVerifiedRunManifest(runDir, manifest);
+	const sessionFile = join(dir, "transcript.jsonl");
+	const recipient = { sessionId: "session-origin", sessionFile };
+	const delivery = claimVerifiedRunDelivery(runDir, manifest, recipient, ADOPTED_REPORT_WINDOW);
+	assert.ok(delivery.claimed);
 
-	return `${dir}/transcript.jsonl`;
+	const persist = () =>
+		appendFileSync(sessionFile, `${JSON.stringify({ type: "message", id: delivery.deliveryId })}\n`);
+
+	return { delivery, persist, paths: verifiedRunFilePaths(runDir) };
 }
 
 interface ConfirmationOutcome {
@@ -44,34 +58,35 @@ void describe("transcript delivery confirmation", () => {
 	});
 
 	void it("confirms immediately when the transcript already carries the deliveryId", async () => {
-		const sessionFile = makeTranscript();
-		appendFileSync(sessionFile, `${JSON.stringify({ type: "message", id: "d-1" })}\n`);
+		const { delivery, persist, paths } = sentDelivery();
+		persist();
 
-		const confirmed = await confirmDeliveryInTranscript(sessionFile, "d-1");
-
-		assert.equal(confirmed, true);
+		assert.equal(await delivery.settle(), true);
+		assert.equal(existsSync(paths.deliveryReceipt), true);
 	});
 
 	void it("confirms once a late write lands, without hanging", async (t) => {
 		t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
-		const sessionFile = makeTranscript();
-		const outcome = watched(confirmDeliveryInTranscript(sessionFile, "d-late"));
+		const { delivery, persist } = sentDelivery();
+		const outcome = watched(delivery.settle());
 
 		await passPolls(t, 2);
 		assert.equal(outcome.confirmed, undefined, "nothing is confirmed before the write");
-		appendFileSync(sessionFile, `${JSON.stringify({ type: "message", id: "d-late" })}\n`);
+		persist();
 		await passPolls(t, 1);
 		assert.equal(outcome.confirmed, true);
 	});
 
 	void it("gives up false when the deliveryId never lands", async (t) => {
 		t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
-		const sessionFile = makeTranscript();
-		const outcome = watched(confirmDeliveryInTranscript(sessionFile, "d-never"));
+		const { delivery, paths } = sentDelivery();
+		const outcome = watched(delivery.settle());
 
 		await passPolls(t, 33);
 		assert.equal(outcome.confirmed, undefined, "the confirmation still waits before its five-second deadline");
 		await passPolls(t, 2);
 		assert.equal(outcome.confirmed, false);
+		assert.equal(existsSync(paths.deliveryReceipt), false);
+		assert.equal(existsSync(paths.deliveryLease), false, "another session can deliver the report");
 	});
 });

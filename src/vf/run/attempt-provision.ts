@@ -27,7 +27,7 @@ import {
 import { removeRecordsFolder } from "../../worktree/records-removal.ts";
 import { resolveHead, snapshotCheckout } from "../../worktree/snapshot.ts";
 import { supervisorClaimant } from "../supervisor/attempt-worktrees.ts";
-import type { VerifiedRunLaunchSnapshot } from "./attempt-types.ts";
+import type { VerifiedRunLaunchSnapshot } from "./types.ts";
 
 export function resolveAttemptPaths(
 	params: SubagentParamsInput,
@@ -209,13 +209,13 @@ export async function createAttemptWorktrees(input: CreateAttemptsInput) {
 			await mkdir(plan.cwd, { recursive: true });
 		}
 	} catch (error) {
-		await discardAttemptWorktrees(provisioned, error instanceof Error ? error : new Error(String(error)));
+		await discardAttemptsAndThrow(provisioned, error instanceof Error ? error : new Error(String(error)));
 	}
 
 	return provisioned;
 }
 
-export const discardAttemptWorktrees = async (provisioned: readonly ProvisionedAttempt[], cause: Error) => {
+export const discardAttemptsAndThrow = async (provisioned: readonly ProvisionedAttempt[], cause: Error) => {
 	const failures: string[] = [];
 
 	for (const attempt of provisioned) {
@@ -244,6 +244,7 @@ export async function handOverAttemptClaims(
 	supervisorPid: number,
 ) {
 	for (const attempt of provisioned) {
+		// WARNING: the supervisor is spawned detached, so its PID is its process group too.
 		// oxlint-disable-next-line no-await-in-loop -- sequential: each claim is its own folder, and a failure stops the rest.
 		await handOverClaim(attempt.claim, supervisorClaimant(runId, supervisorPid, supervisorPid));
 	}

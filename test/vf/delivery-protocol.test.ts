@@ -5,14 +5,18 @@ import { afterEach, describe, it } from "node:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { JsonObject } from "../../src/session/session-json.ts";
 import { adoptVerifiedRuns } from "../../src/vf/run/adopt.ts";
-import { cancelVerifiedRun, respawnVerifiedSupervisor, waitForVerifiedRunResult } from "../../src/vf/run/client.ts";
-import { verifiedRunsBaseDir, resolveAuthorizedRecipients } from "../../src/vf/run/launch.ts";
 import {
-	acquireVerifiedRunDeliveryLease,
+	cancelVerifiedRun,
+	respawnVerifiedSupervisor,
+	verifiedRunsBaseDir,
+	waitForVerifiedRunResult,
+} from "../../src/vf/run/client.ts";
+import { acquireVerifiedRunDeliveryLease, writeVerifiedRunDeliveryReceipt } from "../../src/vf/run/run-leases.ts";
+import { resolveAuthorizedRecipients } from "../../src/vf/run/run-recipients.ts";
+import {
 	readVerifiedRunManifest,
 	verifiedRunFilePaths,
 	verifiedRunResultGeneration,
-	writeVerifiedRunDeliveryReceipt,
 	writeVerifiedRunManifest,
 } from "../../src/vf/run/types.ts";
 import {
@@ -480,7 +484,6 @@ void describe("verified fan-out reattach", () => {
 
 		const reclaimed = await adoptVerifiedRuns(sink, repo, {
 			sessionId: "session-ancestor",
-			confirmPersisted: async () => true,
 		});
 
 		assert.equal(reclaimed.find((entry) => entry.runDir === runDir)?.action, "delivered");
@@ -491,7 +494,6 @@ void describe("verified fan-out reattach", () => {
 
 		const again = await adoptVerifiedRuns(sink, repo, {
 			sessionId: "session-ancestor",
-			confirmPersisted: async () => true,
 		});
 
 		assert.equal(again.find((entry) => entry.runDir === runDir)?.action, "already-delivered");
@@ -540,7 +542,6 @@ void describe("verified fan-out reattach", () => {
 
 		const refused = await adoptVerifiedRuns(sink, repo, {
 			sessionId: "session-ancestor",
-			confirmPersisted: async () => true,
 		});
 
 		assert.equal(refused.find((entry) => entry.runDir === runDir)?.action, "lease-held");
@@ -575,7 +576,6 @@ void describe("verified fan-out reattach", () => {
 
 		const outcome = await adoptVerifiedRuns(sink, repo, {
 			sessionId: "session-origin",
-			confirmPersisted: async () => true,
 		});
 
 		assert.equal(outcome.find((entry) => entry.runDir === runDir)?.action, "delivered");
@@ -616,7 +616,6 @@ void describe("verified fan-out reattach", () => {
 		const outcome = await adoptVerifiedRuns(sink, repo, {
 			sessionId: "session-origin",
 			triggerTurn: false,
-			confirmPersisted: async () => true,
 		});
 
 		assert.equal(outcome.find((entry) => entry.runDir === runDir)?.action, "delivered");
@@ -687,7 +686,7 @@ void describe("verified fan-out reattach", () => {
 				acquiredAt: new Date().toISOString(),
 			})}\n`,
 		);
-		const lease = acquireVerifiedRunDeliveryLease(runDir, { sessionId: "session-origin" });
+		const lease = acquireVerifiedRunDeliveryLease(runDir, { sessionId: "session-origin", expectedGeneration: 1 });
 		assert.equal(lease.acquired, false, "a live holder blocks even its own session id in another process");
 		assert.equal(lease.acquired ? "" : lease.reason, "live-lease");
 		rmSync(artifactRoot, { recursive: true, force: true });
@@ -756,7 +755,7 @@ void describe("verified fan-out reattach", () => {
 
 		const unconfirmed = await adoptVerifiedRuns(sink, repo, {
 			sessionId: "session-origin",
-			confirmPersisted: async () => false,
+			sessionFile: join(runDir, "never-written.jsonl"),
 		});
 
 		assert.equal(unconfirmed.find((entry) => entry.runDir === runDir)?.action, "unconfirmed");
@@ -765,7 +764,6 @@ void describe("verified fan-out reattach", () => {
 
 		const takeover = await adoptVerifiedRuns(sink, repo, {
 			sessionId: "session-ancestor",
-			confirmPersisted: async () => true,
 		});
 
 		assert.equal(takeover.find((entry) => entry.runDir === runDir)?.action, "delivered");
@@ -794,7 +792,6 @@ void describe("verified fan-out reattach", () => {
 
 		const first = await adoptVerifiedRuns(sink, repo, {
 			sessionId: "session-origin",
-			confirmPersisted: async () => true,
 		});
 
 		assert.equal(first.find((entry) => entry.runDir === runDir)?.action, "delivered");
@@ -805,7 +802,6 @@ void describe("verified fan-out reattach", () => {
 
 		const second = await adoptVerifiedRuns(sink, repo, {
 			sessionId: "session-origin",
-			confirmPersisted: async () => true,
 		});
 
 		assert.equal(

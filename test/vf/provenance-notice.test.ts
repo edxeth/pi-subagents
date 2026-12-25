@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { isJsonObject } from "../../src/session/session-json.ts";
 import { adoptVerifiedRuns } from "../../src/vf/run/adopt.ts";
-import { verifiedRunsBaseDir } from "../../src/vf/run/launch.ts";
+import { verifiedRunsBaseDir } from "../../src/vf/run/client.ts";
 import { writeVerifiedRunManifest } from "../../src/vf/run/types.ts";
 import { recordingParent } from "../support/parent-messages.ts";
 import { assert, createTestDir, waitUntil } from "../support/index.ts";

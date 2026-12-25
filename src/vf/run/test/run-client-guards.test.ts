@@ -101,14 +101,14 @@ void describe("verified-run client guards (manifest-only)", () => {
 		baseManifest(runDir);
 		const controller = new AbortController();
 		controller.abort();
-		await assert.rejects(waitForVerifiedRunResult(runDir, { signal: controller.signal, pollMs: 5 }), /wait aborted/);
+		await assert.rejects(waitForVerifiedRunResult(runDir, { signal: controller.signal }), /wait aborted/);
 	});
 
 	void it("wait rejects with a timeout error after timeoutMs on a never-settling run", async () => {
 		const runDir = makeRunDir("wait-timeout");
 		baseManifest(runDir);
 		const controller = new AbortController();
-		const wait = waitForVerifiedRunResult(runDir, { timeoutMs: 15, pollMs: 2, signal: controller.signal });
+		const wait = waitForVerifiedRunResult(runDir, { timeoutMs: 15, signal: controller.signal });
 		const guard = setTimeout(() => controller.abort("cleanup"), 2_000);
 		await assert.rejects(wait, (error: Error) => /Timed out waiting for verified run/.test(error.message));
 		clearTimeout(guard);
@@ -118,7 +118,7 @@ void describe("verified-run client guards (manifest-only)", () => {
 		const runDir = makeRunDir("wait-settles");
 
 		baseManifest(runDir);
-		const wait = waitForVerifiedRunResult(runDir, { timeoutMs: 5_000, pollMs: 5 });
+		const wait = waitForVerifiedRunResult(runDir, { timeoutMs: 5_000 });
 		const settle = setTimeout(() => baseManifest(runDir, { state: "completed" }), 20);
 
 		try {
@@ -139,7 +139,7 @@ void describe("verified-run client guards (manifest-only)", () => {
 	void it("cancel of a running run asks the supervisor to cancel instead of lying about terminality", async () => {
 		const runDir = makeRunDir("cancel-running");
 		baseManifest(runDir);
-		await assert.rejects(cancelVerifiedRun(runDir, { timeoutMs: 30, pollMs: 5 }), /Timed out waiting/);
+		await assert.rejects(cancelVerifiedRun(runDir, { timeoutMs: 30 }), /Timed out waiting/);
 		assert.equal(existsSync(join(runDir, "cancel")), true, "the cancel sentinel is written before waiting");
 	});
 
@@ -147,7 +147,7 @@ void describe("verified-run client guards (manifest-only)", () => {
 		const runDir = makeRunDir("orphan-detection");
 
 		const terminal = baseManifest(runDir, { state: "failed" });
-		assert.equal(isVerifiedRunOrphaned({ manifest: terminal, supervisorAlive: false, delivered: false }), false);
+		assert.equal(isVerifiedRunOrphaned(terminal), false);
 
 		const leased = baseManifest(runDir, {
 			state: "running",
@@ -159,10 +159,10 @@ void describe("verified-run client guards (manifest-only)", () => {
 			},
 		});
 
-		assert.equal(isVerifiedRunOrphaned({ manifest: leased, supervisorAlive: true, delivered: false }), false);
+		assert.equal(isVerifiedRunOrphaned(leased), false);
 
 		const leaseless = baseManifest(runDir, { state: "running", lease: null });
-		assert.equal(isVerifiedRunOrphaned({ manifest: leaseless, supervisorAlive: false, delivered: false }), true);
+		assert.equal(isVerifiedRunOrphaned(leaseless), true);
 	});
 
 	void it("listVerifiedRuns yields [] for a missing runs root and only directories otherwise", () => {

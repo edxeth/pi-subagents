@@ -14,7 +14,8 @@ import {
 import { getProjectName } from "../src/cache-paths.ts";
 import { jobRecordsDir, writeJobRecord } from "../src/jobs/background-job-records.ts";
 import { launchJobLog } from "../src/jobs/log/job-log-folders.ts";
-import { readVerifiedRunDeliveryReceipt, verifiedRunFilePaths, writeVerifiedRunManifest } from "../src/vf/run/types.ts";
+import { readVerifiedRunDeliveryReceipt } from "../src/vf/run/run-leases.ts";
+import { verifiedRunFilePaths, writeVerifiedRunManifest } from "../src/vf/run/types.ts";
 import {
 	afterEach,
 	assert,

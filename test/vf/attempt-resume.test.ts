@@ -9,8 +9,8 @@ import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/resu
 import { getLiveSlotCount } from "../../src/launch/spawn-width.ts";
 import { readSubagentLaunchMetadata } from "../../src/session/launch-metadata-reader.ts";
 import { assertNotVerifierAttemptSession } from "../../src/vf/run/attempt-session.ts";
-import { cancelVerifiedRun, waitForVerifiedRunResult } from "../../src/vf/run/client.ts";
-import { launchVerifiedFanOut, verifiedRunsBaseDir } from "../../src/vf/run/launch.ts";
+import { cancelVerifiedRun, verifiedRunsBaseDir, waitForVerifiedRunResult } from "../../src/vf/run/client.ts";
+import { launchVerifiedFanOut } from "../../src/vf/run/launch.ts";
 import { readVerifiedRunManifest, type VerifiedCandidateSpec } from "../../src/vf/run/types.ts";
 import { isPidAlive } from "../../src/process/pid-liveness.ts";
 import { assert, createTestDir } from "../support/index.ts";

@@ -6,15 +6,16 @@ import {
 	cancelVerifiedRun,
 	listVerifiedRuns,
 	respawnVerifiedSupervisor,
+	verifiedRunsBaseDir,
 	waitForVerifiedRunResult,
 } from "../../src/vf/run/client.ts";
-import { launchVerifiedFanOut, VerifiedLaunchError, verifiedRunsBaseDir } from "../../src/vf/run/launch.ts";
+import { launchVerifiedFanOut } from "../../src/vf/run/launch.ts";
 import { resolveSubagentCwd } from "../../src/launch/process/runtime-paths.ts";
 import type { SubagentLaunchContext } from "../../src/launch/prep.ts";
 import { getPackagedCriteriaDir } from "../../src/vf/criteria.ts";
 import { VerifierProfileError } from "../../src/vf/verifier-profile.ts";
 import { readVerifiedRunManifest, verifiedRunFilePaths } from "../../src/vf/run/types.ts";
-import { getLiveSlotCount, initializeSpawnWidthForSession } from "../../src/launch/spawn-width.ts";
+import { getLiveSlotCount, getSpawnWidthLimit, tryAcquireSlots } from "../../src/launch/spawn-width.ts";
 import { runningSubagents } from "../../src/wiring.ts";
 import { isPidAlive } from "../../src/process/pid-liveness.ts";
 import { assert, createTestDir, waitUntil } from "../support/index.ts";
@@ -176,6 +177,8 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 		const artifactRoot = createTestDir();
 		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 
+		assert.equal(tryAcquireSlots(3, getSpawnWidthLimit()), true, "the launch call reserves one slot per attempt");
+
 		const { running, runDir, runId } = await launchVerifiedFanOut(
 			{ name: "vf-run", title: "VF run", task: "do the thing now !`echo $$`", agent: "vf-worker" },
 			agentDefs,
@@ -241,32 +244,6 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 			"winner branch retained",
 		);
 		assert.equal(run(repo, "status", "--porcelain"), "");
-		rmSync(artifactRoot, { recursive: true, force: true });
-	});
-
-	void it("reserves all N slots atomically and fails closed before worktrees when width is short", async () => {
-		const { parent, ctx } = setupProject(
-			"description: vf test agent\nllm-as-a-verifier: true\nllm-as-a-verifier-candidates: 3\n",
-		);
-
-		const agentDefs = loadVfAgent(ctx.cwd);
-		const artifactRoot = createTestDir();
-		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
-		initializeSpawnWidthForSession({ PI_SUBAGENT_SPAWN_WIDTH: "2" });
-		await assert.rejects(
-			launchVerifiedFanOut(
-				{ name: "vf-run", title: "VF run", task: "do the thing", agent: "vf-worker" },
-				agentDefs,
-				ctx,
-			),
-			(error: VerifiedLaunchError) => {
-				assert.equal(error.code, "spawn_width");
-
-				return true;
-			},
-		);
-		assert.deepEqual(listVerifiedRuns(artifactRoot), [], "no run was started");
-		assert.equal(existsSync(join(parent, "worktrees")), false, "no worktrees created");
 		rmSync(artifactRoot, { recursive: true, force: true });
 	});
 
@@ -444,13 +421,14 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 		rmSync(artifactRoot, { recursive: true, force: true });
 	});
 
-	void it("rolls back the attempt worktrees and their branches when the supervisor cannot start", async () => {
+	void it("rolls back the attempt worktrees and their branches, and leaves the spawn slots with the caller, when the supervisor cannot start", async () => {
 		const { repo, ctx } = setupProject("description: vf test agent\nllm-as-a-verifier: true\n");
 		const agentDefs = loadVfAgent(repo);
 		const artifactRoot = createTestDir();
 		process.env.PI_SUBAGENT_CACHE_DIR = artifactRoot;
 		process.env.PI_SUBAGENT_SUPERVISOR_RUNTIME = '""';
 		const statusBefore = run(repo, "status", "--porcelain");
+		assert.equal(tryAcquireSlots(5, getSpawnWidthLimit()), true, "three attempts and two other children");
 
 		await assert.rejects(
 			launchVerifiedFanOut(
@@ -460,6 +438,8 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 			),
 			/PI_SUBAGENT_SUPERVISOR_RUNTIME did not contain a command/,
 		);
+
+		assert.equal(getLiveSlotCount(), 5, "the caller gives back what it reserved, so the launch frees nothing");
 
 		const [runDir] = listVerifiedRuns(verifiedRunsBaseDir(repo));
 		assert.ok(runDir, "the launch wrote its run record before starting the supervisor");
