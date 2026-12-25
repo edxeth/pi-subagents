@@ -36,7 +36,7 @@ In a script, use `pi -p "/swarm <task>"`. It prints only the final answer. If Pi
 
 Type `/swarm` to see where the board is, and open the file at any time. Each task is `todo`, `running`, `done`, `failed`, or `dropped`. The parent tries a failed task once more, then drops it and gives the reason.
 
-To change the board, ask the parent instead of editing the file. On the board and in Pi's messages, "the lead" is the parent.
+To change the board, ask the parent instead of editing the file. On the board and in Pi's messages, `lead` means the parent.
 
 Send more work as a normal message, even while the parent works.
 
@@ -48,7 +48,7 @@ Pi tells you that the swarm is finished when every task is `done` or `dropped` a
 
 If tasks are left and nothing runs, Pi asks the parent to go on. If the parent stops again without progress, Pi warns you. Tell the parent what to do, or type `/swarm stop`.
 
-A swarm stays on when you press **Escape** or close Pi. If you closed Pi, reopen the session with `pi -c`. Send `go on` to continue.
+A swarm stays on when you press **Escape** or close Pi. If you closed Pi, run `pi -r` and select the session. Send `go on` to continue.
 
 If Pi warns that it cannot read the board, ask the parent to repair the table.
 
