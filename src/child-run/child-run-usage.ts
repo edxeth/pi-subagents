@@ -4,6 +4,7 @@ import { traceSubagentLaunch } from "../trace.ts";
 import { billedUsage, newRunUsageFile, sumPiCountedUsage } from "../session/run-usage.ts";
 import { isJsonObject, parseJson } from "../session/session-json.ts";
 import type { RunningSubagent } from "../types.ts";
+import { isVerifiedRun } from "./outstanding-work.ts";
 
 export interface ChildUsageSink {
 	appendUsage?(record: Parameters<ExtensionAPI["appendUsage"]>[0]): void;
@@ -20,7 +21,7 @@ function readReport(path: string) {
 
 export function openRunUsageGeneration(running: RunningSubagent) {
 	// WARNING: a verified run's record names only its first candidate's session, not the run's other candidates.
-	if (running.verifiedRunId) return "";
+	if (isVerifiedRun(running)) return "";
 	const file = newRunUsageFile(running.sessionFile);
 	(running.runUsageFiles ??= []).push(file);
 

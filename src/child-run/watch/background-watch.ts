@@ -39,6 +39,7 @@ const POLL_MS = 1000;
 
 const STABLE_REPORT_MS = 1000;
 
+// WARNING: herdr-core reports a hosted child's exit a moment after its process group ended (src/mux/herdr-core-process.ts), and the exit code and output tail come only with that report: settling at the dead group loses both.
 const HOSTED_EXIT_REPORT_GRACE_MS = 5000;
 
 function readTerminalSummary(running: RunningSubagent, generationEntryCount: number) {

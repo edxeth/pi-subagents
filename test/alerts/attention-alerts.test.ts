@@ -279,7 +279,7 @@ void describe("needs-attention alerts to the direct parent", () => {
 		writeState(exited, { callStreak: FAILING, state: "exited" });
 		const idle = runningChild();
 		writeState(idle, { callStreak: FAILING, state: "idle" });
-		const verified = runningChild({ verifiedRunId: "run-1" });
+		const verified = runningChild({ verifiedRunDir: "/tmp/runs/run-1", verifiedRunId: "run-1" });
 		writeState(verified, { callStreak: FAILING });
 		const awaited = runningChild({ allowSteerDelivery: false });
 		writeState(awaited, { callStreak: FAILING });

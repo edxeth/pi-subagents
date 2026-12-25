@@ -91,10 +91,12 @@ export function steersReport(running: Pick<RunningSubagent, "allowSteerDelivery"
 	return running.allowSteerDelivery !== false;
 }
 
+export function isVerifiedRun(running: Pick<RunningSubagent, "verifiedRunDir">) {
+	return running.verifiedRunDir !== undefined;
+}
+
 export function directChildren() {
-	return [...outstandingWork.running.values()].filter(
-		(child) => child.verifiedRunDir === undefined && child.verifiedRunId === undefined,
-	);
+	return [...outstandingWork.running.values()].filter((child) => !isVerifiedRun(child));
 }
 
 // WARNING: a verified run this session may not cancel belongs to another session: it is shown here and is never this session's work.
@@ -117,7 +119,7 @@ export function backgroundWorkCount() {
 }
 
 export function reportingWorkCount() {
-	return countOwnWork((running) => !running.verifiedRunDir && steersReport(running));
+	return countOwnWork((running) => !isVerifiedRun(running) && steersReport(running));
 }
 
 export function delegatedWorkCount() {

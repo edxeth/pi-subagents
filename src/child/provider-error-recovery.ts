@@ -86,16 +86,21 @@ export class ProviderErrorRecoveryController {
 
 		this.stopCountdown();
 
-		if (failureNumber < this.recoveryDelaysMs.length) {
-			this.runtime.sendUserMessage(RECOVERY_NUDGE);
+		if (this.isFinalFailure(failureNumber)) {
+			this.runtime.fail(ctx, {
+				errorMessage: formatRecoveryExhaustedMessage(failureNumber, error.errorMessage),
+				stopReason: error.stopReason,
+			});
 
 			return;
 		}
 
-		this.runtime.fail(ctx, {
-			errorMessage: formatRecoveryExhaustedMessage(failureNumber, error.errorMessage),
-			stopReason: error.stopReason,
-		});
+		this.runtime.sendUserMessage(RECOVERY_NUDGE);
+	}
+
+	// WARNING: the countdown of a final failure ends in the run's failure, not in another attempt.
+	private isFinalFailure(failureNumber: number) {
+		return failureNumber >= this.recoveryDelaysMs.length;
 	}
 
 	private schedule(callback: () => void, delayMs: number) {
@@ -107,8 +112,9 @@ export class ProviderErrorRecoveryController {
 		if (!this.runtime.showCountdown) return;
 		let remaining = Math.max(1, Math.ceil(delayMs / 1000));
 
-		const paint = () =>
-			this.paintCountdown(ctx, formatCountdown(failureNumber, remaining, this.recoveryDelaysMs.length));
+		const action = this.isFinalFailure(failureNumber) ? "final recovery attempt" : "automatic retry";
+		const count = `${failureNumber}/${this.recoveryDelaysMs.length}`;
+		const paint = () => this.paintCountdown(ctx, `Provider error — ${action} in ${remaining}s (${count})`);
 
 		const interval = setInterval(() => {
 			remaining = Math.max(0, remaining - 1);
@@ -138,11 +144,4 @@ export class ProviderErrorRecoveryController {
 
 export function formatRecoveryExhaustedMessage(failureNumber: number, lastError: string) {
 	return `Provider/agent error recovery exhausted after ${failureNumber} consecutive completed-on-error failures. Last error: ${lastError}`;
-}
-
-function formatCountdown(failureNumber: number, secondsRemaining: number, totalAttempts: number) {
-	const isFinal = failureNumber >= totalAttempts;
-	const action = isFinal ? "final recovery attempt" : "automatic retry";
-
-	return `Provider error — ${action} in ${secondsRemaining}s (${failureNumber}/${totalAttempts})`;
 }

@@ -13,6 +13,10 @@ interface Limit extends ExpiredTimeoutBudget {
 	deadlineAt: number;
 }
 
+export function limitSpentAt(startedAt: number, seconds: number, percent: number) {
+	return startedAt + (seconds * 1000 * percent) / 100;
+}
+
 export function limitStartedAt(running: RunningSubagent, kind: SubagentTimeoutKind) {
 	return kind === "timeout" ? running.startTime : (running.lastProgressAt ?? running.startTime);
 }
@@ -22,7 +26,7 @@ function limitsAt(running: RunningSubagent, percent: number, fixedIdleDeadlineAt
 	const limits: Limit[] = [];
 
 	const spentAt = (kind: SubagentTimeoutKind, seconds: number) =>
-		limitStartedAt(running, kind) + (seconds * 1000 * percent) / 100;
+		limitSpentAt(limitStartedAt(running, kind), seconds, percent);
 
 	if (timeoutSeconds) {
 		limits.push({ kind: "timeout", seconds: timeoutSeconds, deadlineAt: spentAt("timeout", timeoutSeconds) });
@@ -81,7 +85,7 @@ export function getSubagentNextDeadlineAt(running: RunningSubagent) {
 }
 
 export function openWrapUpWindow(running: RunningSubagent, wrapUp: DueTimeoutWrapUp) {
-	running.timeoutWrapUpDeadlineAt = limitStartedAt(running, wrapUp.kind) + wrapUp.seconds * 1000;
+	running.timeoutWrapUpDeadlineAt = limitSpentAt(limitStartedAt(running, wrapUp.kind), wrapUp.seconds, 100);
 	running.timeoutWrapUp = wrapUp;
 }
 

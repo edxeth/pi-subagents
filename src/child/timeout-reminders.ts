@@ -1,5 +1,6 @@
 import { isWrapUpRun, launchedRunStart, launchedTimeouts } from "../launch-contract/child-launch-env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { limitSpentAt } from "../child-run/timeout/timeout-budget.ts";
 import { addPromptSection } from "../session/prompt-sections.ts";
 
 export const TIME_BUDGET_SECTION = "subagent_time_budget";
@@ -17,8 +18,8 @@ function formatTimeoutLaunchInstruction(
 	const limits: string[] = [];
 
 	if (timeoutSeconds) {
-		const warningAt = new Date(startedAt + (timeoutSeconds * 1000 * threshold) / 100).toISOString();
-		const hardStopAt = new Date(startedAt + timeoutSeconds * 1000).toISOString();
+		const warningAt = new Date(limitSpentAt(startedAt, timeoutSeconds, threshold)).toISOString();
+		const hardStopAt = new Date(limitSpentAt(startedAt, timeoutSeconds, 100)).toISOString();
 		limits.push(
 			`The whole-run limit is ${timeoutSeconds}s. The parent runtime will interrupt active work at ${threshold}% ` +
 				`(${warningAt}) and hard-stop this invocation at ${hardStopAt}.`,

@@ -1,5 +1,6 @@
 import { type ParentMessageSink, suspendParentDelivery } from "../messaging/parent-delivery.ts";
 import type { ParentClosePolicy, RunningSubagent } from "../types.ts";
+import { isVerifiedRun } from "./outstanding-work.ts";
 import { clearSubagentShutdownTimer, completedSubagentResults, runningSubagents, widgetManager } from "./state.ts";
 import { type CloseRunningSurface, closeRunningSurface } from "./stop-running.ts";
 import { createProcessGroupInspector } from "../process/process-group-liveness.ts";
@@ -73,7 +74,7 @@ function detachFromParent(running: RunningSubagent) {
 
 export function releaseVerifiedRunsForReload() {
 	for (const agent of runningSubagents.values()) {
-		if (!agent.verifiedRunDir) continue;
+		if (!isVerifiedRun(agent)) continue;
 
 		detachFromParent(agent);
 		runningSubagents.delete(agent.id);
