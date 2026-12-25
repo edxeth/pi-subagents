@@ -1,8 +1,14 @@
 import { basename } from "node:path";
-import { defaultMuxRuntimeProbe } from "./runtime-probe.ts";
+import { findOnPath } from "./runtime-probe.ts";
+
+type TerminalEnv = Readonly<Record<string, string | undefined>>;
+
+export function callerTerminal(env: TerminalEnv = process.env) {
+	return env.HC_TERMINAL_ID?.trim() || undefined;
+}
 
 export function isMuxAvailable() {
-	return !!process.env.HC_TERMINAL_ID?.trim() && defaultMuxRuntimeProbe.hasCommand("herdr-core");
+	return callerTerminal() !== undefined && findOnPath("herdr-core") !== undefined;
 }
 
 export function muxSetupHint() {
@@ -25,12 +31,4 @@ export function exitStatusVar() {
 
 export function shellEscape(s: string) {
 	return `'${s.replace(/'/g, "'\\''")}'`;
-}
-
-export function tailLines(text: string, lines: number) {
-	const split = text.split("\n");
-
-	if (split.length <= lines) return text;
-
-	return split.slice(-lines).join("\n");
 }

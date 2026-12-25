@@ -16,9 +16,7 @@ import {
 	isMuxAvailable,
 	muxSetupHint,
 	pollForExit,
-	readScreen,
 	readScreenAsync,
-	sendCommand,
 	sendShellCommand,
 	sendShellCommandToNewSurface,
 } from "../support/project.ts";
@@ -188,15 +186,6 @@ void describe("herdr-core mux backend", async () => {
 	});
 
 	void describe("io", async () => {
-		void it("pastes a command with Enter, and sends a bare Enter for an empty command", async () => {
-			const { logFile } = useFakeHerdrCore();
-
-			sendCommand("t7", "echo hi");
-			sendCommand("t7", "");
-
-			assert.deepEqual(calls(logFile), ["send t7 echo hi", "keys t7 enter"]);
-		});
-
 		void it("stages long shell commands in a script", async () => {
 			const { logFile } = useFakeHerdrCore();
 
@@ -209,31 +198,28 @@ void describe("herdr-core mux backend", async () => {
 			const { logFile, screenFile } = useFakeHerdrCore();
 			writeFileSync(screenFile, "old 1\nold 2\nold 3\nold 4\nold 5\nold 6\n__SUBAGENT_DONE_0__\n");
 
-			const sync = readScreen("t7", 5);
-			const async = await readScreenAsync("t7", 5);
+			const screen = await readScreenAsync("t7", 5);
 
-			assert.equal(sync, async);
-			assert.ok(sync.includes("__SUBAGENT_DONE_0__"));
-			assert.ok(!sync.includes("old 1"));
-			assert.deepEqual(calls(logFile), ["read t7 --lines 0", "read t7 --lines 0"]);
+			assert.ok(screen.includes("__SUBAGENT_DONE_0__"));
+			assert.ok(!screen.includes("old 1"));
+			assert.deepEqual(calls(logFile), ["read t7 --lines 0"]);
 		});
 
 		void it("keeps a done marker on the fifth line from the end of a newline-terminated screen", async () => {
 			const { screenFile } = useFakeHerdrCore();
 			writeFileSync(screenFile, "old\n__SUBAGENT_DONE_0__\nA\nB\nC\nD\n");
 
-			for (const screen of [readScreen("t7", 5), await readScreenAsync("t7", 5)]) {
-				assert.equal(screen.split("\n").length, 5, JSON.stringify(screen));
-				assert.ok(screen.includes("__SUBAGENT_DONE_0__"), JSON.stringify(screen));
-				assert.ok(!screen.includes("old"), JSON.stringify(screen));
-			}
+			const screen = await readScreenAsync("t7", 5);
+
+			assert.equal(screen.split("\n").length, 5, JSON.stringify(screen));
+			assert.ok(screen.includes("__SUBAGENT_DONE_0__"), JSON.stringify(screen));
+			assert.ok(!screen.includes("old"), JSON.stringify(screen));
 		});
 
 		void it("counts a blank last line as a line, so an older done marker stays out of the window", async () => {
 			const { screenFile } = useFakeHerdrCore();
 			writeFileSync(screenFile, "__SUBAGENT_DONE_0__\nA\nB\nC\nD\n\n");
 
-			assert.equal(readScreen("t7", 5), "A\nB\nC\nD\n");
 			assert.equal(await readScreenAsync("t7", 5), "A\nB\nC\nD\n");
 		});
 
@@ -242,7 +228,7 @@ void describe("herdr-core mux backend", async () => {
 			writeFileSync(screenFile, "working\n");
 			setTimeout(() => writeFileSync(screenFile, "working\n__SUBAGENT_DONE_7__\n"), 100);
 
-			const result = await pollForExit("t7", new AbortController().signal, { interval: 20 });
+			const result = await pollForExit("t7", new AbortController().signal, { interval: 20, readOutcome: () => null });
 
 			assert.deepEqual(result, { reason: "sentinel", exitCode: 7 });
 		});
@@ -250,7 +236,7 @@ void describe("herdr-core mux backend", async () => {
 		void it("stops polling the screen when the caller aborts", async () => {
 			useFakeHerdrCore();
 			const controller = new AbortController();
-			const pending = pollForExit("t7", controller.signal, { interval: 200 });
+			const pending = pollForExit("t7", controller.signal, { interval: 200, readOutcome: () => null });
 
 			setTimeout(() => controller.abort(), 50);
 			await assert.rejects(pending, /Aborted/);
@@ -260,7 +246,6 @@ void describe("herdr-core mux backend", async () => {
 			useFakeHerdrCore();
 			process.env.FAKE_HC_READ_EXIT = "3";
 
-			assert.throws(() => readScreen("t7", 5), /herdr-core read t7 failed: no terminal t7/);
 			await assert.rejects(readScreenAsync("t7", 5), /herdr-core read t7 failed: no terminal t7/);
 		});
 

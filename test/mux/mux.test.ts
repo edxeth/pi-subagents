@@ -1,5 +1,6 @@
 import { assert, createTestDir, describe, existsSync, it, join, rmSync, writeFileSync } from "../support/index.ts";
 import { exitStatusVar, isFishShell, pollForExit, shellEscape } from "../support/project.ts";
+import { consumeSubagentExitSignal } from "../../src/mux.ts";
 
 void describe("mux.ts", async () => {
 	void describe("shellEscape", async () => {
@@ -53,7 +54,7 @@ void describe("mux.ts", async () => {
 			try {
 				const result = await pollForExit("ignored", new AbortController().signal, {
 					interval: 10,
-					sessionFile,
+					readOutcome: () => consumeSubagentExitSignal(sessionFile),
 				});
 
 				assert.equal(result.reason, "ping");

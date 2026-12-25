@@ -1,60 +1,20 @@
-import { execFileSync, execSync } from "node:child_process";
+import { accessSync, constants, statSync } from "node:fs";
+import { delimiter, resolve } from "node:path";
 
-export interface MuxRuntimeProbeOptions {
-	getPath?: () => string;
-	commandExists?: (command: string) => boolean;
-}
-
-type CommandAvailability = {
-	path: string;
-	available: boolean;
-};
-
-export class MuxRuntimeProbe {
-	private readonly getPath: () => string;
-	private readonly commandExists: (command: string) => boolean;
-	private readonly commandAvailability = new Map<string, CommandAvailability>();
-
-	constructor(options: MuxRuntimeProbeOptions = {}) {
-		this.getPath = options.getPath ?? (() => process.env.PATH ?? "");
-		this.commandExists = options.commandExists ?? defaultCommandExists;
-	}
-
-	hasCommand(command: string) {
-		const path = this.getPath();
-		const cached = this.commandAvailability.get(command);
-
-		if (cached && cached.path === path) return cached.available;
-
-		const available = this.commandExists(command);
-		this.commandAvailability.set(command, { path, available });
-
-		return available;
-	}
-}
-
-export const defaultMuxRuntimeProbe = new MuxRuntimeProbe();
-
-function defaultCommandExists(command: string) {
-	if (process.platform === "win32") {
-		try {
-			execFileSync("where.exe", [command], { stdio: "ignore" });
-
-			return true;
-		} catch {
-			return shellCommandExists(command);
-		}
-	}
-
-	return shellCommandExists(command);
-}
-
-function shellCommandExists(command: string) {
+function isExecutableFile(path: string) {
 	try {
-		execSync(`command -v ${command}`, { stdio: "ignore" });
+		if (!statSync(path).isFile()) return false;
+		accessSync(path, constants.X_OK);
 
 		return true;
 	} catch {
 		return false;
 	}
+}
+
+// WARNING: scan PATH, never run `command -v`: roster builds and screen polls ask this, and it must start no process.
+export function findOnPath(command: string) {
+	return process.env.PATH?.split(delimiter)
+		.map((folder) => resolve(folder, command))
+		.find(isExecutableFile);
 }

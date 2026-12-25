@@ -1,6 +1,5 @@
 import { hostname } from "node:os";
-import { HOSTED_BACKGROUND_LABEL, HOSTED_OWNER_LABEL, hostedOwnerLabels } from "../herdr-core.ts";
-import { isHostedOwnerGone, type ProcessSignalProbe } from "../herdr-core-cleanup.ts";
+import { hostedOwnerLabels, isHostedOwnerGone, type ProcessSignalProbe } from "../hosted-terminal-owner.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 
 function probe(code?: string) {
@@ -22,8 +21,8 @@ function probe(code?: string) {
 void describe("hosted terminal ownership", () => {
 	void it("labels a hosted terminal as one, owned by this process on this host", () => {
 		assert.deepEqual(hostedOwnerLabels(), {
-			[HOSTED_BACKGROUND_LABEL]: "1",
-			[HOSTED_OWNER_LABEL]: `${process.pid}@${hostname()}`,
+			"pi-subagents.background.v1": "1",
+			"pi-subagents.owner.v1": `${process.pid}@${hostname()}`,
 		});
 	});
 
@@ -45,7 +44,6 @@ void describe("hosted terminal ownership", () => {
 	}
 
 	for (const owner of [
-		undefined,
 		"",
 		"4242",
 		"4242@",

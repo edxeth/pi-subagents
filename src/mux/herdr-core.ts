@@ -1,28 +1,21 @@
-import { execFile, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { hostname } from "node:os";
-import { promisify } from "node:util";
-import { Type } from "typebox";
-import { Value } from "typebox/value";
-import { isCliJsonObject, numberField, parseCliJson, stringField, type CliJsonObject } from "./cli-json.ts";
-import { traceSubagentLaunch } from "../launch/process/trace.ts";
 import type { ParentClosePolicy } from "../types.ts";
-import { tailLines } from "./core.ts";
-import { defaultMuxRuntimeProbe } from "./runtime-probe.ts";
-
-const HERDR_CORE_BIN = "herdr-core";
-
-const HERDR_APP_BIN = "herdr-app";
-
-const CLI_TIMEOUT_MS = 10_000;
+import { callerTerminal } from "./core.ts";
+import {
+	type CliJsonObject,
+	HerdrCliError,
+	isCliJsonObject,
+	numberField,
+	runCli,
+	runCliAsync,
+	runCliJson,
+	runCliJsonAsync,
+	stringField,
+} from "./herdr-cli.ts";
 
 const APP_SPACE_LABEL = "herdr.space";
 
 const APP_TAB_LABEL = "herdr.tab";
-
-export const HOSTED_BACKGROUND_LABEL = "pi-subagents.background.v1";
-
-export const HOSTED_OWNER_LABEL = "pi-subagents.owner.v1";
 
 const CHILD_LABEL = "pi-subagents.child.v1";
 
@@ -37,33 +30,6 @@ const MAX_TERMINAL_NAME_LENGTH = 32;
 const NAME_SUFFIX_BYTES = 3;
 
 const NAME_ATTEMPTS = 3;
-
-const TAB_RENAME_WAIT_MS = 3000;
-
-const TAB_RENAME_POLL_MS = 200;
-
-const EXEC_FAILURE_SCHEMA = Type.Object({
-	message: Type.String(),
-	code: Type.Optional(Type.Union([Type.Number(), Type.String()])),
-	stderr: Type.Optional(Type.String()),
-});
-
-const EXEC_EXIT_SCHEMA = Type.Object({ code: Type.Number() });
-
-const execFileAsync = promisify(execFile);
-
-class HerdrCoreCommandError extends Error {
-	readonly exitCode: number | undefined;
-
-	readonly kind: string | undefined;
-
-	constructor(program: string, operation: string, exitCode: number | undefined, detail: string, kind?: string) {
-		super(`${program} ${operation} failed: ${detail}`);
-		this.name = "HerdrCoreCommandError";
-		this.exitCode = exitCode;
-		this.kind = kind;
-	}
-}
 
 export interface AppTab {
 	space: string;
@@ -96,65 +62,12 @@ export interface HerdrCoreChildStart {
 	labels?: Readonly<Record<string, string>>;
 }
 
-export function hostedOwnerLabels() {
-	return { [HOSTED_BACKGROUND_LABEL]: "1", [HOSTED_OWNER_LABEL]: `${process.pid}@${hostname()}` };
-}
-
 export function requireCallerTerminal() {
-	const terminal = process.env.HC_TERMINAL_ID?.trim();
+	const terminal = callerTerminal();
 
 	if (!terminal) throw new Error("HC_TERMINAL_ID is not set: Pi is not running in a herdr-core terminal");
 
 	return terminal;
-}
-
-function cliError(stderr: string) {
-	try {
-		const reply = parseCliJson(stderr.trim());
-
-		return isCliJsonObject(reply) && isCliJsonObject(reply.error) ? reply.error : undefined;
-	} catch {
-		return undefined;
-	}
-}
-
-function cliErrorDetail(stderr: string, fallback: string) {
-	const text = stderr.trim();
-
-	if (!text) return fallback;
-	const error = cliError(text);
-
-	return (error && stringField(error, "message")) ?? text;
-}
-
-function cliErrorKind(stderr: string) {
-	const error = cliError(stderr);
-
-	return error ? stringField(error, "kind") : undefined;
-}
-
-function runCli(program: string, operation: string, args: string[]) {
-	const result = spawnSync(program, args, { encoding: "utf8", timeout: CLI_TIMEOUT_MS, killSignal: "SIGKILL" });
-
-	if (result.error) throw new HerdrCoreCommandError(program, operation, undefined, result.error.message);
-
-	if (result.status !== 0) {
-		const exit = result.status ?? undefined;
-
-		throw new HerdrCoreCommandError(
-			program,
-			operation,
-			exit,
-			cliErrorDetail(result.stderr, `exit ${result.status ?? result.signal}`),
-			cliErrorKind(result.stderr),
-		);
-	}
-
-	return result.stdout;
-}
-
-function runHerdrCoreJson(operation: string, args: string[]) {
-	return parseHerdrCoreJsonReply(operation, runCli(HERDR_CORE_BIN, operation, args));
 }
 
 function positiveField(record: CliJsonObject, key: string) {
@@ -164,7 +77,7 @@ function positiveField(record: CliJsonObject, key: string) {
 }
 
 export function getHerdrCoreTerminal(terminal: string) {
-	const reply = runHerdrCoreJson(`get ${terminal}`, ["get", terminal, "--json"]);
+	const reply = runCliJson("herdr-core", `get ${terminal}`, ["get", terminal, "--json"]);
 	const labels = isCliJsonObject(reply.labels) ? reply.labels : {};
 	const space = stringField(labels, APP_SPACE_LABEL);
 	const tab = stringField(labels, APP_TAB_LABEL);
@@ -181,13 +94,8 @@ export function getHerdrCoreTerminal(terminal: string) {
 }
 
 export function listHerdrCoreTerminalsInTab(tab: string) {
-	const reply = runHerdrCoreJson(`ls --label ${APP_TAB_LABEL}=${tab}`, [
-		"ls",
-		"--json",
-		"--label",
-		`${APP_TAB_LABEL}=${tab}`,
-	]);
-
+	const filter = `${APP_TAB_LABEL}=${tab}`;
+	const reply = runCliJson("herdr-core", `ls --label ${filter}`, ["ls", "--json", "--label", filter]);
 	const terminals = Array.isArray(reply.terminals) ? reply.terminals : [];
 
 	return terminals.flatMap((terminal) => {
@@ -230,7 +138,7 @@ export function startHerdrCoreChild(start: HerdrCoreChildStart) {
 		try {
 			return runHerdrCoreChild(start, childTerminalName(start.name));
 		} catch (error) {
-			if (!(error instanceof HerdrCoreCommandError && error.kind === "name_taken") || attempt >= NAME_ATTEMPTS) {
+			if (!(error instanceof HerdrCliError && error.kind === "name_taken") || attempt >= NAME_ATTEMPTS) {
 				throw error;
 			}
 		}
@@ -254,82 +162,28 @@ function runHerdrCoreChild(start: HerdrCoreChildStart, name: string) {
 	if (start.cwd) args.push("--cwd", start.cwd);
 
 	if (start.argv?.length) args.push("--", ...start.argv);
-	const address = stringField(runHerdrCoreJson("run", args), "address");
+	const address = stringField(runCliJson("herdr-core", "run", args), "address");
 
-	if (!address) throw new HerdrCoreCommandError(HERDR_CORE_BIN, "run", 0, "reply has no terminal address");
+	if (!address) throw new HerdrCliError("herdr-core", "run", 0, "reply has no terminal address");
 
 	return address;
 }
 
 export function sendHerdrCoreCommand(terminal: string, command: string) {
-	if (command.length > 0) runCli(HERDR_CORE_BIN, `send ${terminal}`, ["send", terminal, command]);
-	else runCli(HERDR_CORE_BIN, `keys ${terminal}`, ["keys", terminal, "enter"]);
-}
-
-function lastLines(text: string, count: number) {
-	return tailLines(text.endsWith("\n") ? text.slice(0, -1) : text, count);
+	runCli("herdr-core", `send ${terminal}`, ["send", terminal, command]);
 }
 
 // WARNING: never read history here: herdr-core scrolls an idle full-screen child to read it, and the 1 s poll makes the pane stutter.
 const SCREEN_ONLY_READ = ["--lines", "0"];
 
-export function readHerdrCoreScreen(terminal: string, lines: number) {
-	return lastLines(
-		runCli(HERDR_CORE_BIN, `read ${terminal}`, ["read", terminal, ...SCREEN_ONLY_READ]),
-		Math.max(1, lines),
-	);
-}
-
-async function runHerdrCoreAsync(operation: string, args: string[]) {
-	try {
-		const { stdout } = await execFileAsync(HERDR_CORE_BIN, args, {
-			encoding: "utf8",
-			timeout: CLI_TIMEOUT_MS,
-			killSignal: "SIGKILL",
-		});
-
-		return stdout;
-	} catch (error) {
-		if (!Value.Check(EXEC_FAILURE_SCHEMA, error)) {
-			throw new HerdrCoreCommandError(HERDR_CORE_BIN, operation, undefined, String(error));
-		}
-
-		const exit = Value.Check(EXEC_EXIT_SCHEMA, error) ? error.code : undefined;
-
-		throw new HerdrCoreCommandError(
-			HERDR_CORE_BIN,
-			operation,
-			exit,
-			cliErrorDetail(error.stderr ?? "", error.message),
-			cliErrorKind(error.stderr ?? ""),
-		);
-	}
-}
-
 export async function readHerdrCoreScreenAsync(terminal: string, lines: number) {
-	return lastLines(
-		await runHerdrCoreAsync(`read ${terminal}`, ["read", terminal, ...SCREEN_ONLY_READ]),
-		Math.max(1, lines),
-	);
-}
+	const screen = await runCliAsync("herdr-core", `read ${terminal}`, ["read", terminal, ...SCREEN_ONLY_READ]);
 
-function parseHerdrCoreJsonReply(operation: string, stdout: string) {
-	let reply: ReturnType<typeof parseCliJson>;
-
-	try {
-		reply = parseCliJson(stdout);
-	} catch {
-		throw new HerdrCoreCommandError(HERDR_CORE_BIN, operation, 0, `malformed JSON: ${stdout.trim().slice(0, 200)}`);
-	}
-
-	if (!isCliJsonObject(reply)) throw new HerdrCoreCommandError(HERDR_CORE_BIN, operation, 0, "expected a JSON object");
-
-	return reply;
+	return screen.replace(/\n$/, "").split("\n").slice(-lines).join("\n");
 }
 
 export async function getHerdrCoreExitAsync(terminal: string) {
-	const operation = `get ${terminal}`;
-	const reply = parseHerdrCoreJsonReply(operation, await runHerdrCoreAsync(operation, ["get", terminal, "--json"]));
+	const reply = await runCliJsonAsync("herdr-core", `get ${terminal}`, ["get", terminal, "--json"]);
 
 	return {
 		state: stringField(reply, "state"),
@@ -339,91 +193,33 @@ export async function getHerdrCoreExitAsync(terminal: string) {
 	} satisfies HerdrCoreExit;
 }
 
-export async function runHerdrCoreJsonAsync(operation: string, args: string[]) {
-	return parseHerdrCoreJsonReply(operation, await runHerdrCoreAsync(operation, args));
-}
-
 export function isHerdrCoreTerminalMissing(error: Error) {
-	return error instanceof HerdrCoreCommandError && error.exitCode === EXIT_NOT_FOUND;
+	return error instanceof HerdrCliError && error.exitCode === EXIT_NOT_FOUND;
 }
 
 export async function removeHerdrCoreTerminalAsync(terminal: string) {
 	try {
-		await runHerdrCoreAsync(`rm ${terminal}`, ["rm", terminal]);
+		await runCliAsync("herdr-core", `rm ${terminal}`, ["rm", terminal]);
 	} catch (error) {
 		if (!(error instanceof Error && isHerdrCoreTerminalMissing(error))) throw error;
 	}
 }
 
 export async function labelHerdrCoreTerminalAsync(terminal: string, assignments: string[]) {
-	await runHerdrCoreAsync(`label ${terminal}`, ["label", terminal, ...assignments]);
+	await runCliAsync("herdr-core", `label ${terminal}`, ["label", terminal, ...assignments]);
 }
 
-function runHerdrCoreTolerating(operation: string, args: string[], exitCodes: readonly number[]) {
+function runTolerating(operation: string, args: string[], exitCodes: readonly number[]) {
 	try {
-		runCli(HERDR_CORE_BIN, operation, args);
+		runCli("herdr-core", operation, args);
 	} catch (error) {
-		if (error instanceof HerdrCoreCommandError && error.exitCode !== undefined && exitCodes.includes(error.exitCode)) {
-			return;
+		if (!(error instanceof HerdrCliError && error.exitCode !== undefined && exitCodes.includes(error.exitCode))) {
+			throw error;
 		}
-
-		throw error;
 	}
 }
 
 export function closeHerdrCoreTerminal(terminal: string) {
-	runHerdrCoreTolerating(`kill ${terminal}`, ["kill", terminal], [EXIT_NOT_FOUND, EXIT_FINISHED]);
-	runHerdrCoreTolerating(`rm ${terminal}`, ["rm", terminal], [EXIT_NOT_FOUND]);
-}
-
-function sleep(ms: number) {
-	return new Promise((resolve) => setTimeout(resolve, ms).unref());
-}
-
-async function runHerdrAppAsync(args: string[]) {
-	const { stdout } = await execFileAsync(HERDR_APP_BIN, args, {
-		encoding: "utf8",
-		timeout: CLI_TIMEOUT_MS,
-		killSignal: "SIGKILL",
-	});
-
-	return stdout;
-}
-
-function listsAppTab(lsReply: string, tab: string) {
-	const reply = parseCliJson(lsReply);
-	const spaces = isCliJsonObject(reply) && Array.isArray(reply.spaces) ? reply.spaces : [];
-
-	return spaces.some(
-		(space) =>
-			isCliJsonObject(space) &&
-			Array.isArray(space.tabs) &&
-			space.tabs.some((candidate) => isCliJsonObject(candidate) && stringField(candidate, "id") === tab),
-	);
-}
-
-export async function nameHerdrAppTabWhenShown(tab: string, title: string) {
-	if (!defaultMuxRuntimeProbe.hasCommand(HERDR_APP_BIN)) {
-		traceSubagentLaunch("herdr-core.tab-title-skipped", { tab, reason: `${HERDR_APP_BIN} is not on PATH` });
-
-		return;
-	}
-
-	try {
-		const deadline = Date.now() + TAB_RENAME_WAIT_MS;
-
-		// oxlint-disable-next-line no-await-in-loop -- each look follows the previous one: the app adopts the tab asynchronously.
-		while (!listsAppTab(await runHerdrAppAsync(["ls"]), tab)) {
-			if (Date.now() >= deadline) throw new Error(`the app did not show tab ${tab} within ${TAB_RENAME_WAIT_MS} ms`);
-			// oxlint-disable-next-line no-await-in-loop -- the poll interval itself.
-			await sleep(TAB_RENAME_POLL_MS);
-		}
-
-		await runHerdrAppAsync(["do", "tab.rename", "--id", tab, "--name", title]);
-	} catch (error) {
-		traceSubagentLaunch("herdr-core.tab-title-failed", {
-			tab,
-			error: error instanceof Error ? error.message : String(error),
-		});
-	}
+	runTolerating(`kill ${terminal}`, ["kill", terminal], [EXIT_NOT_FOUND, EXIT_FINISHED]);
+	runTolerating(`rm ${terminal}`, ["rm", terminal], [EXIT_NOT_FOUND]);
 }

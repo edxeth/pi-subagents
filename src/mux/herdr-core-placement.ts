@@ -1,6 +1,7 @@
-import { childParentSession, childSessionFile } from "../launch/child-launch-env.ts";
 import { randomBytes } from "node:crypto";
 import type { ParentClosePolicy, SurfaceOwner } from "../types.ts";
+import { requireMux } from "./core.ts";
+import { nameHerdrAppTabWhenShown } from "./herdr-app-tab.ts";
 import {
 	type AppTab,
 	findShownAncestor,
@@ -9,14 +10,13 @@ import {
 	type HerdrCoreTerminal,
 	isHerdrCoreTerminalMissing,
 	listHerdrCoreTerminalsInTab,
-	nameHerdrAppTabWhenShown,
 	requireCallerTerminal,
 	startHerdrCoreChild,
 } from "./herdr-core.ts";
 import { canHalvePane, type HerdrPlacementPolicy, resolveHerdrPlacementPolicy } from "./herdr-placement-policy.ts";
 
-export interface HerdrCoreSurfaceOptions {
-	parentClosePolicy: ParentClosePolicy;
+export interface SurfaceOptions {
+	parentClosePolicy?: ParentClosePolicy;
 	policy?: HerdrPlacementPolicy;
 	owner?: SurfaceOwner;
 }
@@ -51,14 +51,9 @@ interface PlacedChild {
 	estimate: PaneSize;
 }
 
-interface ProbedChild {
-	child: PlacedChild;
-	terminal: HerdrCoreTerminal | undefined;
-}
-
 interface Placement {
 	name: string;
-	options: HerdrCoreSurfaceOptions;
+	options: SurfaceOptions;
 	core: PlacementCore;
 }
 
@@ -68,17 +63,11 @@ const HEADLESS_DEFAULT_SIZE: PaneSize = { cols: 200, rows: 120 };
 
 const UNTITLED_GROUP = "Pi";
 
-const placementGroups = new Map<string, PlacedChild[]>();
+const childrenByTab = new Map<string, PlacedChild[]>();
 
-function placementGroupKey(tab: string) {
-	const parentSession = childSessionFile() ?? childParentSession() ?? `process:${process.pid}`;
-
-	return `${parentSession}\0${tab}`;
-}
-
-function rememberGroup(key: string, placed: PlacedChild[]) {
-	if (placed.length === 0) placementGroups.delete(key);
-	else placementGroups.set(key, placed);
+function rememberChildren(tab: string, placed: PlacedChild[]) {
+	if (placed.length === 0) childrenByTab.delete(tab);
+	else childrenByTab.set(tab, placed);
 }
 
 function knownSize(terminal: HerdrCoreTerminal) {
@@ -95,35 +84,35 @@ function probeTerminal(core: PlacementCore, address: string) {
 	}
 }
 
-function probeChildrenInTab(core: PlacementCore, group: readonly PlacedChild[], tab: string) {
-	return group.map((child) => {
-		const terminal = probeTerminal(core, child.terminal);
-
-		return { child, terminal: terminal?.state === "live" && terminal.appTab?.tab === tab ? terminal : undefined };
-	});
-}
-
 function clamped(estimate: PaneSize, reported: PaneSize | undefined) {
 	return reported
 		? { cols: Math.min(reported.cols, estimate.cols), rows: Math.min(reported.rows, estimate.rows) }
 		: estimate;
 }
 
-function liveChildren(probes: readonly ProbedChild[]) {
-	return probes.flatMap(({ child, terminal }) =>
-		terminal ? [{ terminal: child.terminal, estimate: clamped(child.estimate, knownSize(terminal)) }] : [],
-	);
+function liveChildrenInTab(core: PlacementCore, tab: string) {
+	return (childrenByTab.get(tab) ?? []).flatMap((child) => {
+		const terminal = probeTerminal(core, child.terminal);
+
+		return terminal?.state === "live" && terminal.appTab?.tab === tab
+			? [{ terminal: child.terminal, estimate: clamped(child.estimate, knownSize(terminal)) }]
+			: [];
+	});
 }
 
 function newTabId() {
 	return `pi-subagents-${randomBytes(OWN_TAB_ID_BYTES).toString("hex")}`;
 }
 
-function startInOwnTab({ name, options, core }: Placement, space: string) {
-	const appTab: AppTab = { space, tab: newTabId() };
-	const terminal = core.startHerdrCoreChild({ name, parentClosePolicy: options.parentClosePolicy, appTab });
+function startIn({ name, options, core }: Placement, appTab: AppTab | undefined) {
+	return core.startHerdrCoreChild({ name, parentClosePolicy: options.parentClosePolicy ?? "terminate", appTab });
+}
 
-	void core.nameHerdrAppTabWhenShown(appTab.tab, name);
+function startInOwnTab(placement: Placement, space: string) {
+	const appTab: AppTab = { space, tab: newTabId() };
+	const terminal = startIn(placement, appTab);
+
+	void placement.core.nameHerdrAppTabWhenShown(appTab.tab, placement.name);
 
 	return terminal;
 }
@@ -161,23 +150,16 @@ function afterSplit(placed: readonly PlacedChild[], halved: PaneSize, terminal: 
 	return [...earlier, { terminal, estimate: added }];
 }
 
-function startInParentTab(
-	{ name, options, core }: Placement,
-	appTab: AppTab,
-	placed: PlacedChild[],
-	halved: PaneSize | undefined,
-) {
-	const key = placementGroupKey(appTab.tab);
-	const terminal = core.startHerdrCoreChild({ name, parentClosePolicy: options.parentClosePolicy, appTab });
+function startInParentTab(placement: Placement, appTab: AppTab, placed: PlacedChild[], halved: PaneSize | undefined) {
+	const terminal = startIn(placement, appTab);
 
-	rememberGroup(key, halved ? afterSplit(placed, halved, terminal, EXACT_HALVING) : placed);
+	rememberChildren(appTab.tab, halved ? afterSplit(placed, halved, terminal, EXACT_HALVING) : placed);
 
 	return terminal;
 }
 
 function readParentTab(core: PlacementCore, shown: HerdrCoreTerminal, appTab: AppTab) {
-	const probes = probeChildrenInTab(core, placementGroups.get(placementGroupKey(appTab.tab)) ?? [], appTab.tab);
-	const placed = liveChildren(probes);
+	const placed = liveChildrenInTab(core, appTab.tab);
 	const tabTerminals = core.listHerdrCoreTerminalsInTab(appTab.tab);
 	const known = new Set([shown.address, ...placed.map((child) => child.terminal)]);
 	const halved = placed.at(-1)?.estimate ?? knownSize(shown);
@@ -190,7 +172,7 @@ function startAuto(placement: Placement, shown: HerdrCoreTerminal, appTab: AppTa
 	const parentTab = readParentTab(placement.core, shown, appTab);
 
 	if (parentTab.halved) return startInParentTab(placement, appTab, parentTab.placed, parentTab.halved);
-	rememberGroup(placementGroupKey(appTab.tab), parentTab.placed);
+	rememberChildren(appTab.tab, parentTab.placed);
 
 	return startInOwnTab(placement, appTab.space);
 }
@@ -312,13 +294,13 @@ function memberShrank(core: PlacementCore, shown: HerdrCoreTerminal, member: Dis
 function verifyDisplay(
 	core: PlacementCore,
 	owner: GroupedOwner,
-	key: string,
+	tab: string,
 	shown: HerdrCoreTerminal,
 	tabTerminals: readonly string[],
 ) {
-	const display = owner.displays.get(key) ?? { generation: 0, verified: undefined };
+	const display = owner.displays.get(tab) ?? { generation: 0, verified: undefined };
 
-	owner.displays.set(key, display);
+	owner.displays.set(tab, display);
 
 	if (tabTerminals.length === 1 && tabTerminals[0] === shown.address) {
 		measureAlone(display, shown);
@@ -395,11 +377,10 @@ function liveSharedMembers(core: PlacementCore, shared: SharedTab, space: string
 function reusableSharedTab(
 	core: PlacementCore,
 	shared: SharedTab | undefined,
-	space: string,
-	key: string,
+	{ space, tab }: AppTab,
 	display: ParentDisplay,
 ) {
-	if (!shared || shared.display !== key || shared.generation !== display.generation || !display.verified) {
+	if (!shared || shared.display !== tab || shared.generation !== display.generation || !display.verified) {
 		return undefined;
 	}
 
@@ -425,24 +406,18 @@ function groupTitle(owner: SurfaceOwner, number: number) {
 	return number > 1 ? `${base} ${number}` : base;
 }
 
-function startInSharedTab(
-	placement: Placement,
-	owner: SurfaceOwner,
-	space: string,
-	key: string,
-	display: ParentDisplay,
-) {
-	const { name, options, core } = placement;
+function startInSharedTab(placement: Placement, owner: SurfaceOwner, parentTab: AppTab, display: ParentDisplay) {
+	const { name, core } = placement;
+	const { space } = parentTab;
 	const state = groupedOwner(owner.sessionId);
 	const spaceState = state.spaces.get(space) ?? { current: undefined, groupsNamed: 0 };
 
 	state.spaces.set(space, spaceState);
-	const reusable = reusableSharedTab(core, spaceState.current, space, key, display);
+	const reusable = reusableSharedTab(core, spaceState.current, parentTab, display);
 
 	if (reusable) {
 		const { tab } = reusable.shared;
-		const appTab = { space, tab };
-		const terminal = core.startHerdrCoreChild({ name, parentClosePolicy: options.parentClosePolicy, appTab });
+		const terminal = startIn(placement, { space, tab });
 
 		spaceState.current = {
 			...reusable.shared,
@@ -458,17 +433,12 @@ function startInSharedTab(
 	}
 
 	const tab = newTabId();
-
-	const terminal = core.startHerdrCoreChild({
-		name,
-		parentClosePolicy: options.parentClosePolicy,
-		appTab: { space, tab },
-	});
+	const terminal = startIn(placement, { space, tab });
 
 	spaceState.current = {
 		tab,
 		members: [{ terminal, estimate: display.verified?.unsplit }],
-		display: key,
+		display: parentTab.tab,
 		generation: display.generation,
 	};
 	renameTab(core, tab, name);
@@ -481,16 +451,15 @@ function startGrouped(placement: Placement, shown: HerdrCoreTerminal, appTab: Ap
 
 	if (!owner)
 		throw new Error(`grouped placement of child "${placement.name}" needs the parent session that owns its tab`);
-	const { core, name, options } = placement;
-	const key = placementGroupKey(appTab.tab);
+	const { core } = placement;
 	// WARNING: grouped decides by its durable display only; auto's module-local estimates are lost on /reload.
 	const parentTab = readParentTab(core, shown, appTab);
-	const display = verifyDisplay(core, groupedOwner(owner.sessionId), key, shown, parentTab.tabTerminals);
+	const display = verifyDisplay(core, groupedOwner(owner.sessionId), appTab.tab, shown, parentTab.tabTerminals);
 	const { verified } = display;
 	const halved = verified?.members.at(-1);
 
 	if (verified && halved && DRAWN_HALVING.fits(halved.least)) {
-		const terminal = core.startHerdrCoreChild({ name, parentClosePolicy: options.parentClosePolicy, appTab });
+		const terminal = startIn(placement, appTab);
 		const { kept, added } = DRAWN_HALVING.halves(halved.least);
 
 		verified.members = [
@@ -498,24 +467,29 @@ function startGrouped(placement: Placement, shown: HerdrCoreTerminal, appTab: Ap
 			{ terminal: halved.terminal, least: kept },
 			{ terminal, least: added },
 		];
-		rememberGroup(key, afterSplit(parentTab.placed, halved.least, terminal, DRAWN_HALVING));
+		rememberChildren(appTab.tab, afterSplit(parentTab.placed, halved.least, terminal, DRAWN_HALVING));
 
 		return terminal;
 	}
 
-	rememberGroup(key, parentTab.placed);
+	rememberChildren(appTab.tab, parentTab.placed);
 
-	return startInSharedTab(placement, owner, appTab.space, key, display);
+	return startInSharedTab(placement, owner, appTab, display);
 }
 
-export function createHerdrCoreChildSurface(name: string, options: HerdrCoreSurfaceOptions, core = HERDR_CORE) {
+export async function createSurface(name: string, options: SurfaceOptions = {}) {
+	requireMux();
+
+	return createHerdrCoreChildSurface(name, options);
+}
+
+export function createHerdrCoreChildSurface(name: string, options: SurfaceOptions, core = HERDR_CORE) {
 	const shown = core.findShownAncestor(core.requireCallerTerminal());
 	const placement: Placement = { name, options, core };
 
-	if (!shown?.appTab)
-		return core.startHerdrCoreChild({ name, parentClosePolicy: options.parentClosePolicy, appTab: undefined });
+	if (!shown?.appTab) return startIn(placement, undefined);
 
-	const policy = resolveHerdrPlacementPolicy(options.policy);
+	const policy = options.policy ?? resolveHerdrPlacementPolicy();
 
 	if (policy === "tab") return startInOwnTab(placement, shown.appTab.space);
 
@@ -523,9 +497,7 @@ export function createHerdrCoreChildSurface(name: string, options: HerdrCoreSurf
 
 	if (policy === "grouped") return startGrouped(placement, shown, shown.appTab);
 
-	const placed = liveChildren(
-		probeChildrenInTab(core, placementGroups.get(placementGroupKey(shown.appTab.tab)) ?? [], shown.appTab.tab),
-	);
+	const placed = liveChildrenInTab(core, shown.appTab.tab);
 
 	return startInParentTab(placement, shown.appTab, placed, placed.at(-1)?.estimate ?? knownSize(shown));
 }

@@ -3,7 +3,7 @@ import "../../../test/support/index.ts";
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import * as fc from "fast-check";
-import { createRenewingWorkReporter } from "../renewing-work-reporter.ts";
+import { createRenewingWorkReporter } from "../herdr-core-work.ts";
 
 const HEARTBEAT_MS = 10_000;
 

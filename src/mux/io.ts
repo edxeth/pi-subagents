@@ -1,18 +1,9 @@
 import { chmodSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { traceSubagentLaunch } from "../launch/process/trace.ts";
 import { isFishShell, requireMux, shellEscape } from "./core.ts";
-import {
-	closeHerdrCoreTerminal,
-	readHerdrCoreScreen,
-	readHerdrCoreScreenAsync,
-	sendHerdrCoreCommand,
-} from "./herdr-core.ts";
-
-export function sendCommand(surface: string, command: string) {
-	requireMux();
-	sendHerdrCoreCommand(surface, command);
-}
+import { closeHerdrCoreTerminal, readHerdrCoreScreenAsync, sendHerdrCoreCommand } from "./herdr-core.ts";
 
 function stageShellCommand(command: string) {
 	const shell = (process.env.SHELL ?? "/bin/sh").trim() || "/bin/sh";
@@ -24,19 +15,21 @@ function stageShellCommand(command: string) {
 	return scriptPath;
 }
 
-function buildStagedShellCommand(scriptPath: string) {
-	return `${shellEscape(scriptPath)}; rm -f ${shellEscape(scriptPath)}`;
-}
-
 export function sendShellCommand(surface: string, command: string) {
 	const scriptPath = stageShellCommand(command);
 
 	try {
-		sendCommand(surface, buildStagedShellCommand(scriptPath));
+		requireMux();
+		sendHerdrCoreCommand(surface, `${shellEscape(scriptPath)}; rm -f ${shellEscape(scriptPath)}`);
 	} catch (error) {
 		try {
 			rmSync(scriptPath, { force: true });
-		} catch {}
+		} catch (removeError) {
+			traceSubagentLaunch("surface.script-remove-failed", {
+				scriptPath,
+				error: removeError instanceof Error ? removeError.message : String(removeError),
+			});
+		}
 
 		throw error;
 	}
@@ -63,13 +56,7 @@ export function sendShellCommandToNewSurface(surface: string, command: string) {
 	}
 }
 
-export function readScreen(surface: string, lines = 50) {
-	requireMux();
-
-	return readHerdrCoreScreen(surface, lines);
-}
-
-export function readScreenAsync(surface: string, lines = 50) {
+export function readScreenAsync(surface: string, lines: number) {
 	requireMux();
 
 	return readHerdrCoreScreenAsync(surface, lines);

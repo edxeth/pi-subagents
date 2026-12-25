@@ -11,7 +11,7 @@ function shownText(text: string) {
 	return escapeControl(text.replace(/\s+/g, " ").trim());
 }
 
-// WARNING: the child graph must not load pi-tui, so a character outside printable ASCII counts two cells, the most pi-tui gives one code point after shownText: the line never overshoots, and a non-ASCII role can drop a few cells early.
+// WARNING: the child graph must not load pi-tui (only a hosted child loads it, on first use, in hosted-terminal-status.ts), so a character outside printable ASCII counts two cells, the most pi-tui gives one code point after shownText: the line never overshoots, and a non-ASCII role can drop a few cells early.
 function conservativeCells(text: string) {
 	let width = 0;
 

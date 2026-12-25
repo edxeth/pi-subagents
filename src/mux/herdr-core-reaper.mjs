@@ -1,22 +1,18 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
 
-const OWNER_LABEL = "pi-subagents.owner.v1";
-
-const BACKGROUND_LABEL = "pi-subagents.background.v1";
-
 const EXIT_NOT_FOUND = 3;
 
 const POLL_MS = 250;
 
 const CLI_TIMEOUT_MS = 10_000;
 
-const [binary, terminal, owner, deadlineText] = process.argv.slice(2);
+const [binary, terminal, deadlineText, ...labels] = process.argv.slice(2);
 
 const deadlineMs = Number(deadlineText);
 
-if (!binary || !terminal || !owner || !Number.isFinite(deadlineMs)) {
-	process.stderr.write("herdr-core-reaper: usage: <herdr-core binary> <terminal> <owner> <deadline ms>\n");
+if (!binary || !terminal || labels.length === 0 || !Number.isFinite(deadlineMs)) {
+	process.stderr.write("herdr-core-reaper: usage: <herdr-core binary> <terminal> <deadline ms> <label=value>...\n");
 	process.exit(2);
 }
 
@@ -26,7 +22,9 @@ if (terminal.includes("/")) {
 }
 
 function isHandedOffTerminal(facts) {
-	return facts.labels?.[BACKGROUND_LABEL] === "1" && facts.labels?.[OWNER_LABEL] === owner;
+	const carried = new Set(Object.entries(facts.labels ?? {}).map(([key, value]) => `${key}=${value}`));
+
+	return labels.every((label) => carried.has(label));
 }
 
 function readTerminal() {

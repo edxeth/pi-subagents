@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createHerdrCoreWorkReporter, HERDR_CORE_JOBS_LABEL, HERDR_CORE_WORK_LABEL } from "../herdr-core-work.ts";
+import {
+	connectWorkReporter,
+	createHerdrCoreWorkReporter,
+	HERDR_CORE_JOBS_LABEL,
+	HERDR_CORE_WORK_LABEL,
+} from "../herdr-core-work.ts";
 import { labelHerdrCoreTerminalAsync } from "../herdr-core.ts";
-import { connectWorkReporter } from "../work-reporting.ts";
 import { createTestDir, existsSync, herdrCoreCalls, useOnlyFakeHerdrCore } from "../../../test/support/index.ts";
 
 const environment = { HC_TERMINAL_ID: "t4" };
@@ -31,7 +35,7 @@ const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 void test("outstanding work is its total, its background part and an expiry on the reporting Pi's own terminal, removed on stop", async (t) => {
 	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 5000 });
 	const { writes, label } = recorder();
-	const reporter = await createHerdrCoreWorkReporter(context, environment, label);
+	const reporter = createHerdrCoreWorkReporter(context, environment, label);
 
 	assert.ok(reporter);
 	await reporter.publish(2, 1, 0);
@@ -48,7 +52,7 @@ void test("outstanding work is its total, its background part and an expiry on t
 void test("a change in background work alone is written", async (t) => {
 	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
 	const { writes, label } = recorder();
-	const reporter = await createHerdrCoreWorkReporter(context, environment, label);
+	const reporter = createHerdrCoreWorkReporter(context, environment, label);
 
 	assert.ok(reporter);
 	await reporter.publish(2, 2, 0);
@@ -64,7 +68,7 @@ void test("a change in background work alone is written", async (t) => {
 void test("a zero count removes the label once and is not renewed", async (t) => {
 	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
 	const { writes, label } = recorder();
-	const reporter = await createHerdrCoreWorkReporter(context, environment, label);
+	const reporter = createHerdrCoreWorkReporter(context, environment, label);
 
 	assert.ok(reporter);
 	await reporter.publish(0, 0, 0);
@@ -94,7 +98,7 @@ void test("the heartbeat renews positive work with a fresh expiry and retries a 
 	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
 	let fail = true;
 	const { writes, label } = recorder(() => fail);
-	const reporter = await createHerdrCoreWorkReporter(context, environment, label);
+	const reporter = createHerdrCoreWorkReporter(context, environment, label);
 
 	assert.ok(reporter);
 	await reporter.publish(3, 2, 0);
@@ -116,7 +120,7 @@ void test("the heartbeat renews positive work with a fresh expiry and retries a 
 void test("running background commands are their count and an expiry in a label of their own, renewed with no running children", async (t) => {
 	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
 	const { writes, label } = recorder();
-	const reporter = await createHerdrCoreWorkReporter(context, environment, label);
+	const reporter = createHerdrCoreWorkReporter(context, environment, label);
 
 	assert.ok(reporter);
 	assert.equal(HERDR_CORE_JOBS_LABEL, "pi-subagents.jobs.v1");
@@ -148,7 +152,7 @@ void test("stop drains an in-flight count, then removes the label", async (t) =>
 	const writes: string[] = [];
 	let release: (() => void) | undefined;
 
-	const reporter = await createHerdrCoreWorkReporter(context, environment, async (_terminal, assignments) => {
+	const reporter = createHerdrCoreWorkReporter(context, environment, async (_terminal, assignments) => {
 		const assignment = assignments.join(" ");
 
 		if (assignment !== `${HERDR_CORE_WORK_LABEL}=${noJobs}`) {
@@ -180,7 +184,7 @@ for (const [name, mode, patch] of [
 	["a child whose surface is another terminal", "tui", { PI_SUBAGENT_NAME: "scout", PI_SUBAGENT_SURFACE: "t9" }],
 ] as const) {
 	void test(`${name} reports nothing`, async () => {
-		const reporter = await createHerdrCoreWorkReporter({ mode }, { ...environment, ...patch }, async () =>
+		const reporter = createHerdrCoreWorkReporter({ mode }, { ...environment, ...patch }, async () =>
 			assert.fail("herdr-core must not run"),
 		);
 
@@ -191,7 +195,7 @@ for (const [name, mode, patch] of [
 void test("an interactive child reports from its own terminal", async () => {
 	const { writes, label } = recorder();
 
-	const reporter = await createHerdrCoreWorkReporter(
+	const reporter = createHerdrCoreWorkReporter(
 		context,
 		{ HC_TERMINAL_ID: "t9", PI_SUBAGENT_NAME: "scout", PI_SUBAGENT_SURFACE: "t9" },
 		label,
@@ -226,7 +230,7 @@ const session = { sessionManager: { getSessionFile: () => "parent.jsonl" } };
 void test("repeated shutdown callers both await the final clear", async () => {
 	let release: (() => void) | undefined;
 
-	const reporter = await createHerdrCoreWorkReporter(context, environment, async () => {
+	const reporter = createHerdrCoreWorkReporter(context, environment, async () => {
 		await new Promise<void>((resolve) => {
 			release = resolve;
 		});
@@ -250,7 +254,7 @@ void test("in a herdr-core terminal the default connection labels the terminal",
 	const dir = createTestDir();
 	const logFile = useOnlyFakeHerdrCore(dir);
 	process.env.HC_TERMINAL_ID = "t4";
-	const reporter = await connectWorkReporter({ mode: "tui", ...session });
+	const reporter = connectWorkReporter({ mode: "tui", ...session });
 
 	assert.ok(reporter);
 	await reporter.publish(1, 1, 0);
@@ -265,15 +269,11 @@ void test("outside herdr-core, and in any mode but TUI, the default connection s
 	const dir = createTestDir();
 	const logFile = useOnlyFakeHerdrCore(dir);
 
-	assert.equal(
-		await connectWorkReporter({ mode: "print", ...session }),
-		undefined,
-		"print mode in a herdr-core terminal",
-	);
+	assert.equal(connectWorkReporter({ mode: "print", ...session }), undefined, "print mode in a herdr-core terminal");
 	delete process.env.HC_TERMINAL_ID;
-	assert.equal(await connectWorkReporter({ mode: "tui", ...session }), undefined, "TUI outside herdr-core");
+	assert.equal(connectWorkReporter({ mode: "tui", ...session }), undefined, "TUI outside herdr-core");
 	process.env.HC_TERMINAL_ID = "t1";
 	process.env.PATH = "/usr/bin:/bin";
-	assert.equal(await connectWorkReporter({ mode: "tui", ...session }), undefined, "no herdr-core binary");
+	assert.equal(connectWorkReporter({ mode: "tui", ...session }), undefined, "no herdr-core binary");
 	assert.equal(existsSync(logFile), false, "no herdr-core call");
 });

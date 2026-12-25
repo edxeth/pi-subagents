@@ -3,7 +3,7 @@ import "../../../test/support/index.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { isCliJsonObject, numberField, parseCliJson, stringField } from "../cli-json.ts";
+import { isCliJsonObject, numberField, parseCliJson, stringField } from "../herdr-cli.ts";
 
 void describe("multiplexer CLI JSON readers", () => {
 	void it("treats only non-array, non-null objects as objects", () => {

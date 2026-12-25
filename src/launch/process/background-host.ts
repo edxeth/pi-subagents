@@ -2,14 +2,10 @@ import { existsSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isMuxAvailable } from "../../mux/core.ts";
-import {
-	closeHerdrCoreTerminal,
-	getHerdrCoreTerminal,
-	hostedOwnerLabels,
-	startHerdrCoreChild,
-} from "../../mux/herdr-core.ts";
+import { closeHerdrCoreTerminal, getHerdrCoreTerminal, startHerdrCoreChild } from "../../mux/herdr-core.ts";
+import { sweepOrphanedHostedTerminals } from "../../mux/herdr-core-cleanup.ts";
 import { HerdrCoreTerminalProcess, type StartMarkers } from "../../mux/herdr-core-process.ts";
-import { sweepHostedTerminalsInBackground } from "../../mux/hosted-terminal-sweep.ts";
+import { hostedOwnerLabels } from "../../mux/hosted-terminal-owner.ts";
 import type { ParentClosePolicy } from "../../types.ts";
 import type { PiInvocation } from "./child-command.ts";
 import { buildParentEnvSnapshot } from "./child-env.ts";
@@ -173,7 +169,7 @@ export function startHostedBackgroundChild(start: HostedBackgroundStart, gateOve
 	const shut = openStartGate(readyFile, gateFile, gate);
 
 	if (shut === undefined) {
-		sweepHostedTerminalsInBackground();
+		void sweepOrphanedHostedTerminals();
 
 		return { kind: "hosted", terminal: child.terminal, child } satisfies HostedBackgroundOutcome;
 	}

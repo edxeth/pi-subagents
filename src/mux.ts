@@ -4,17 +4,8 @@ export { herdrAppRequiredMessage, isHerdrAppSetup } from "./mux/herdr-app-setup.
 
 export { herdrPlacementSetting, resolveHerdrPlacementPolicy } from "./mux/herdr-placement-policy.ts";
 
-export {
-	closeSurface,
-	readScreen,
-	readScreenAsync,
-	sendCommand,
-	sendShellCommand,
-	sendShellCommandToNewSurface,
-} from "./mux/io.ts";
+export { closeSurface, sendShellCommand, sendShellCommandToNewSurface } from "./mux/io.ts";
 
 export { consumeSubagentExitSignal, pollForExit } from "./mux/poll.ts";
 
-export { createSurface } from "./mux/surfaces.ts";
-
-export { releaseGroupedPlacement } from "./mux/herdr-core-placement.ts";
+export { createSurface, releaseGroupedPlacement } from "./mux/herdr-core-placement.ts";

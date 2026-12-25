@@ -1,6 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { traceSubagentLaunch } from "../launch/process/trace.ts";
 import { settledByInterrupt } from "../messaging/run-interrupt.ts";
+import { callerTerminal } from "./core.ts";
 
 const APP_NAME = "pi";
 
@@ -13,11 +14,7 @@ export interface TerminalOutput {
 	write(text: string): boolean;
 }
 
-function isHostedTerminalChild(mode: string, output: TerminalOutput = process.stdout) {
-	return mode === "print" && output.isTTY && !!process.env.HC_TERMINAL_ID?.trim();
-}
-
-function writeHostedTerminalTitle(title: string, output: TerminalOutput = process.stdout) {
+function writeHostedTerminalTitle(title: string, output: TerminalOutput) {
 	// oxlint-disable-next-line no-control-regex -- the control characters are what this removes.
 	output.write(`\x1b]0;${title.replace(/[\u0000-\u001f\u007f]/g, " ")}\x07`);
 }
@@ -37,7 +34,7 @@ export function registerHostedTerminalStatus(
 	output: TerminalOutput = process.stdout,
 	handOff: (terminal: string) => Promise<void> = handOffWhenOwnerGone,
 ) {
-	let hosted = false;
+	let terminal: string | undefined;
 	let runResult: HostedStatus = { state: "done" };
 	let reports: Promise<FormatProgramStatus> | undefined;
 
@@ -51,9 +48,9 @@ export function registerHostedTerminalStatus(
 	};
 
 	pi.on("session_start", (_event, ctx) => {
-		hosted = isHostedTerminalChild(ctx.mode, output);
+		terminal = ctx.mode === "print" && output.isTTY ? callerTerminal() : undefined;
 
-		if (!hosted) return;
+		if (!terminal) return;
 		reports = import("@earendil-works/pi-tui").then((tui) => tui.formatProgramStatus);
 		const name = pi.getSessionName();
 
@@ -61,13 +58,13 @@ export function registerHostedTerminalStatus(
 	});
 
 	pi.on("agent_start", () => {
-		if (!hosted) return;
+		if (!terminal) return;
 		runResult = { state: "done" };
 		report({ state: "working", message: pi.getSessionName() });
 	});
 
 	pi.on("message_end", (event) => {
-		if (!hosted || event.message.role !== "assistant") return;
+		if (!terminal || event.message.role !== "assistant") return;
 		runResult =
 			event.message.stopReason === "error"
 				? { state: "error", message: firstLine(event.message.errorMessage) }
@@ -75,16 +72,14 @@ export function registerHostedTerminalStatus(
 	});
 
 	pi.on("agent_settled", (event) => {
-		if (!hosted || settledByInterrupt(event)) return;
+		if (!terminal || settledByInterrupt(event)) return;
 
 		if (event.aborted) report({ state: "idle" });
 		else report(runResult.state === "done" ? { state: "done", message: pi.getSessionName() } : runResult);
 	});
 
 	pi.on("session_shutdown", async () => {
-		const terminal = process.env.HC_TERMINAL_ID?.trim();
-
-		if (!hosted || !terminal) return;
+		if (!terminal) return;
 
 		try {
 			await handOff(terminal);

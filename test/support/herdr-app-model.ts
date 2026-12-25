@@ -3,7 +3,7 @@ import type { HerdrCoreChildStart, HerdrCoreTerminal } from "../../src/mux/herdr
 
 export const PARENT_TERMINAL = "p";
 
-export const PARENT_TAB = "parent-tab";
+let models = 0;
 
 export const PARENT_SPACE = "space";
 
@@ -46,6 +46,9 @@ class MissingTerminal extends Error {}
 export class HerdrAppModel {
 	display: Size;
 
+	// WARNING: one id per model: the placement remembers the children of a tab for the life of its module.
+	readonly parentTab = `parent-tab-${(models += 1)}`;
+
 	readonly tabs = new Map<string, ModelTab>();
 
 	readonly terminals = new Map<string, ModelTerminal>();
@@ -66,9 +69,9 @@ export class HerdrAppModel {
 
 	constructor(display: Size) {
 		this.display = display;
-		this.tabs.set(PARENT_TAB, { space: PARENT_SPACE, first: PARENT_TERMINAL, ops: [] });
-		this.seenTabs.add(PARENT_TAB);
-		this.terminals.set(PARENT_TERMINAL, { tab: PARENT_TAB, reported: display, drawn: true });
+		this.tabs.set(this.parentTab, { space: PARENT_SPACE, first: PARENT_TERMINAL, ops: [] });
+		this.seenTabs.add(this.parentTab);
+		this.terminals.set(PARENT_TERMINAL, { tab: this.parentTab, reported: display, drawn: true });
 	}
 
 	panes(tab: string) {
@@ -156,7 +159,7 @@ export class HerdrAppModel {
 	}
 
 	moveParentTab(space: string) {
-		const entry = this.tabs.get(PARENT_TAB);
+		const entry = this.tabs.get(this.parentTab);
 
 		if (entry) entry.space = space;
 	}
@@ -236,7 +239,7 @@ export class HerdrAppModel {
 
 		const { space, tab } = start.appTab;
 
-		return this.place(`c${this.next}`, tab, tab === PARENT_TAB ? "last" : "chosen", space);
+		return this.place(`c${this.next}`, tab, tab === this.parentTab ? "last" : "chosen", space);
 	}
 
 	private place(terminal: string, tab: string, target: "last" | "chosen", space = this.spaceOf(tab)) {

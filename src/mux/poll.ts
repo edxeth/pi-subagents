@@ -228,21 +228,12 @@ export async function pollForExit(
 	signal: AbortSignal,
 	options: {
 		interval: number;
-		sessionFile?: string;
+		readOutcome: () => PollResult | null;
 		doneSentinelFile?: string;
 		onTick?: (elapsed: number) => void;
 		probes?: Partial<PollProbes>;
-		readOutcome?: () => PollResult | null;
 	},
 ) {
-	const readRecordedOutcome = () => {
-		if (options.readOutcome) return options.readOutcome();
-
-		const exitSignal = options.sessionFile ? consumeSubagentExitSignal(options.sessionFile) : null;
-
-		return exitSignal ?? (options.doneSentinelFile ? readDoneSentinel(options.doneSentinelFile) : null);
-	};
-
 	const start = Date.now();
 	const probes = { ...SYSTEM_PROBES, ...options.probes };
 	let readFailures = 0;
@@ -250,7 +241,7 @@ export async function pollForExit(
 	while (true) {
 		if (signal.aborted) throw abortedError();
 
-		const recorded = readRecordedOutcome();
+		const recorded = options.readOutcome();
 
 		if (recorded) return recorded;
 
@@ -284,7 +275,7 @@ export async function pollForExit(
 			readFailures = 0;
 		} else {
 			const error = readError;
-			const recordedAfterFailure = readRecordedOutcome();
+			const recordedAfterFailure = options.readOutcome();
 
 			if (recordedAfterFailure) return recordedAfterFailure;
 

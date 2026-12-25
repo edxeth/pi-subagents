@@ -1,9 +1,13 @@
-import { createHerdrCoreWorkReporter, HERDR_CORE_WORK_LABEL } from "../../src/mux/herdr-core-work.ts";
+import {
+	createHerdrCoreWorkReporter,
+	HERDR_CORE_WORK_LABEL,
+	type WorkReporter,
+} from "../../src/mux/herdr-core-work.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { outstandingWork } from "../../src/child-run/outstanding-work.ts";
 import type { ExtensionContext, MessageRenderer, ToolResultEvent } from "@earendil-works/pi-coding-agent";
-import { registerOutstandingWorkReporting, type WorkReporter } from "../../src/mux/work-reporting.ts";
+import { registerOutstandingWorkReporting } from "../../src/mux/work-reporting.ts";
 import { join } from "node:path";
 import { findJob, startJob, stopJob } from "../../src/jobs/background-jobs.ts";
 import { createTestDir, waitUntil } from "../support/index.ts";
@@ -71,7 +75,7 @@ void test("async launch publishes before yielding and falls to zero when the chi
 	const ctx = extensionContext();
 	const counts: number[] = [];
 
-	const reporting = registerOutstandingWorkReporting(pi, async (started) =>
+	const reporting = registerOutstandingWorkReporting(pi, (started) =>
 		createHerdrCoreWorkReporter({ mode: started.mode }, { HC_TERMINAL_ID: "t1" }, async (terminal, [assignment]) => {
 			assert.equal(terminal, "t1");
 			assert.ok(assignment);
@@ -128,34 +132,26 @@ void test("async launch publishes before yielding and falls to zero when the chi
 	}
 });
 
-void test("a second start while connected opens no second connection (single-flight)", async () => {
+void test("a second start while connected opens no second connection ", async () => {
 	resetSubagentState();
 	const pi = new ExtensionRecorder();
 	const ctx = extensionContext();
 	let connects = 0;
-	let release: ((reporter: WorkReporter) => void) | undefined;
 
-	const reporting = registerOutstandingWorkReporting(
-		pi,
-		() =>
-			new Promise<WorkReporter | undefined>((resolve) => {
-				connects += 1;
-				release = resolve;
-			}),
-	);
+	const reporting = registerOutstandingWorkReporting(pi, () => {
+		connects += 1;
 
-	const started = reporting.start(ctx);
-	assert.ok(release);
-	release({ publish: async () => {}, stop: async () => {} });
-	await started;
+		return { publish: async () => {}, stop: async () => {} };
+	});
 
+	await reporting.start(ctx);
 	await reporting.start(ctx);
 
 	assert.equal(connects, 1, "a second start over a live reporter must not open a second connection");
 	await reporting.stop();
 });
 
-async function harness(connect?: (ctx: ExtensionContext) => Promise<WorkReporter | undefined>) {
+async function harness(connect?: (ctx: ExtensionContext) => WorkReporter | undefined) {
 	resetSubagentState();
 	const pi = new ExtensionRecorder();
 	const ctx = extensionContext();
@@ -164,7 +160,7 @@ async function harness(connect?: (ctx: ExtensionContext) => Promise<WorkReporter
 	const reporting = registerOutstandingWorkReporting(
 		pi,
 		connect ??
-			(async () => ({
+			(() => ({
 				publish: async (count) => {
 					counts.push(count);
 				},
@@ -190,87 +186,6 @@ async function harness(connect?: (ctx: ExtensionContext) => Promise<WorkReporter
 	};
 }
 
-void test("a transient connect failure heals on the retry timer with no further Pi events", async (t) => {
-	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
-	let connects = 0;
-	const published: number[] = [];
-
-	const h = await harness(async () => {
-		connects += 1;
-
-		if (connects === 1) throw new Error("herdr-core timed out");
-
-		return {
-			publish: async (count: number) => {
-				published.push(count);
-			},
-			stop: async () => {},
-		};
-	});
-
-	try {
-		await h.emitToolResult();
-		assert.equal(h.counts.length, 0, "no reporter yet, nothing published");
-		assert.equal(connects, 1);
-		runningSubagents.set("late", child("late"));
-		await new Promise<void>((resolve) => setImmediate(resolve));
-		assert.equal(connects, 1, "inside the throttle window no connect runs");
-		t.mock.timers.tick(9_999);
-		assert.equal(connects, 1, "the timer is armed for the full window, not 0ms");
-		t.mock.timers.tick(1);
-		await new Promise<void>((resolve) => setImmediate(resolve));
-		assert.equal(connects, 2, "the timer reconnects without any Pi event");
-		assert.equal(published.at(-1), 1);
-		await h.stop();
-		t.mock.timers.tick(30_000);
-		await new Promise<void>((resolve) => setImmediate(resolve));
-		assert.equal(connects, 2, "stop clears the retry timer");
-	} finally {
-		if (connects === 1) await h.stop();
-	}
-});
-
-void test("a stop during a pending connect shuts down the in-flight reporter before it publishes", async () => {
-	resetSubagentState();
-	let connects = 0;
-	const writes: string[] = [];
-	let release: ((reporter: WorkReporter) => void) | undefined;
-	const pi = new ExtensionRecorder();
-	const ctx = extensionContext();
-
-	const reporting = registerOutstandingWorkReporting(
-		pi,
-		() =>
-			new Promise<WorkReporter | undefined>((resolve) => {
-				connects += 1;
-				release = (reporter) => resolve(reporter);
-			}),
-	);
-
-	const started = reporting.start(ctx);
-
-	try {
-		await new Promise<void>((resolve) => setImmediate(resolve));
-		assert.equal(connects, 1, "the start connect is still in flight");
-		const stopping = reporting.stop();
-		assert.ok(release);
-		release({
-			publish: async (count: number) => {
-				writes.push(`set:${count}`);
-			},
-			stop: async () => {
-				writes.push("stop");
-			},
-		});
-		await started;
-		await stopping;
-		assert.deepEqual(writes, ["stop"], "the late reporter is stopped exactly once and never publishes");
-	} finally {
-		await reporting.stop();
-		resetSubagentState();
-	}
-});
-
 void test("a watcher that rejects with a non-Error still names the thrown value", async () => {
 	const h = await harness();
 
@@ -289,92 +204,10 @@ void test("a watcher that rejects with a non-Error still names the thrown value"
 	}
 });
 
-void test("a registry change during a pending connect cannot fork a second reporter", async (t) => {
-	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
-	resetSubagentState();
-	let connects = 0;
-	const writes: string[] = [];
-	let release: ((reporter: WorkReporter) => void) | undefined;
-	const pi = new ExtensionRecorder();
-	const ctx = extensionContext();
-
-	const reporting = registerOutstandingWorkReporting(
-		pi,
-		() =>
-			new Promise<WorkReporter | undefined>((resolve) => {
-				connects += 1;
-				release = (reporter) => resolve(reporter);
-			}),
-	);
-
-	const started = reporting.start(ctx);
-
-	try {
-		runningSubagents.set("fork", child("fork"));
-		await new Promise<void>((resolve) => setImmediate(resolve));
-		t.mock.timers.tick(0);
-		await new Promise<void>((resolve) => setImmediate(resolve));
-		assert.equal(connects, 1, "no concurrent second connect from the registry event");
-		assert.ok(release);
-		release({
-			publish: async (count: number) => {
-				writes.push(`set:${count}`);
-			},
-			stop: async () => {
-				writes.push("stop");
-			},
-		});
-		await started;
-		assert.ok(writes.includes("set:1"), "the single reporter published the outstanding work");
-		await reporting.stop();
-		assert.ok(writes.includes("stop"), "stop reached the owning reporter");
-		t.mock.timers.tick(60_000);
-		await new Promise<void>((resolve) => setImmediate(resolve));
-		assert.equal(writes.length - (writes.lastIndexOf("stop") + 1), 0, "no orphan writes after stop");
-	} finally {
-		await reporting.stop();
-		resetSubagentState();
-	}
-});
-
-void test("a dead connect keeps retrying every window while work is outstanding", async (t) => {
-	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
-	let connects = 0;
-	const published: number[] = [];
-
-	const h = await harness(async () => {
-		connects += 1;
-
-		if (connects <= 2) throw new Error("herdr-core down");
-
-		return {
-			publish: async (count: number) => {
-				published.push(count);
-			},
-			stop: async () => {},
-		};
-	});
-
-	try {
-		runningSubagents.set("gap", child("gap"));
-		await new Promise<void>((resolve) => setImmediate(resolve));
-		assert.equal(connects, 1, "start failed; the launch event armed the timer");
-		t.mock.timers.tick(10_000);
-		await new Promise<void>((resolve) => setImmediate(resolve));
-		assert.equal(connects, 2, "second failure re-armed while count > 0");
-		t.mock.timers.tick(10_000);
-		await new Promise<void>((resolve) => setImmediate(resolve));
-		assert.equal(connects, 3);
-		assert.equal(published.at(-1), 1);
-	} finally {
-		await h.stop();
-	}
-});
-
 void test("a running background command is published as jobs, and its end without any other Pi event", async () => {
 	const published: Array<[number, number, number]> = [];
 
-	const h = await harness(async () => ({
+	const h = await harness(() => ({
 		publish: async (count: number, background: number, jobs: number) => {
 			published.push([count, background, jobs]);
 		},
@@ -397,40 +230,10 @@ void test("a running background command is published as jobs, and its end withou
 	}
 });
 
-void test("a dead connect keeps retrying while only a background command runs", async (t) => {
-	const dir = createTestDir();
-	let connects = 0;
-	let job: ReturnType<typeof startJob> | undefined;
-	t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
-
-	const h = await harness(async () => {
-		connects += 1;
-
-		throw new Error("herdr-core down");
-	});
-
-	try {
-		job = startJob({ command: "sleep 30", cwd: dir, logPathFor: (id) => join(dir, `${id}.log`), onEnd: () => {} });
-		await new Promise<void>((resolve) => setImmediate(resolve));
-		assert.equal(connects, 1, "the job's start armed the retry after the failed start connect");
-		t.mock.timers.tick(10_000);
-		await new Promise<void>((resolve) => setImmediate(resolve));
-		assert.equal(connects, 2, "the job's publish ran the retry");
-		t.mock.timers.tick(10_000);
-		await new Promise<void>((resolve) => setImmediate(resolve));
-		assert.equal(connects, 3, "the failure re-armed the retry while the job runs");
-	} finally {
-		t.mock.timers.reset();
-
-		if (job && findJob(job.id)?.state === "running") stopJob(job.id);
-		await h.stop();
-	}
-});
-
 void test("a connect that returns undefined is definitive and never retried", async () => {
 	let connects = 0;
 
-	const h = await harness(async () => {
+	const h = await harness(() => {
 		connects += 1;
 
 		return undefined;
@@ -509,7 +312,7 @@ void test("after an upgrade and /reload, reporting reads a registry kept from th
 
 	Object.setPrototypeOf(outstandingWork, older);
 
-	const h = await harness(async () => ({
+	const h = await harness(() => ({
 		publish: async (count, background) => {
 			published.push([count, background]);
 		},
@@ -530,7 +333,7 @@ void test("after an upgrade and /reload, reporting reads a registry kept from th
 void test("the background part leaves out interactive children and foreign observations", async () => {
 	const published: Array<[number, number]> = [];
 
-	const h = await harness(async () => ({
+	const h = await harness(() => ({
 		publish: async (count, background) => {
 			published.push([count, background]);
 		},
@@ -554,7 +357,7 @@ void test("the background part leaves out interactive children and foreign obser
 void test("the background part leaves out a background child that a herdr-core terminal hosts", async () => {
 	const published: Array<[number, number]> = [];
 
-	const h = await harness(async () => ({
+	const h = await harness(() => ({
 		publish: async (count, background) => {
 			published.push([count, background]);
 		},

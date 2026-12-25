@@ -2,7 +2,7 @@ import * as fc from "fast-check";
 import type * as Placement from "../../src/mux/herdr-core-placement.ts";
 import type { HerdrPlacementPolicy } from "../../src/mux/herdr-placement-policy.ts";
 import type { SurfaceOwner } from "../../src/types.ts";
-import { HerdrAppModel, PARENT_SPACE, PARENT_TAB, PARENT_TERMINAL, type Size } from "../support/herdr-app-model.ts";
+import { HerdrAppModel, PARENT_SPACE, PARENT_TERMINAL, type Size } from "../support/herdr-app-model.ts";
 import { assert, describe, it } from "../support/index.ts";
 
 const MIN_COLUMNS = 50;
@@ -100,7 +100,6 @@ class Run {
 	constructor(display: Size, choices: number[], mixAuto: boolean) {
 		this.mixAuto = mixAuto;
 		runs += 1;
-		process.env.PI_SUBAGENT_SESSION = `grouped-property-${runs}`;
 		this.model = new HerdrAppModel(display);
 		this.model.splitChoices = [...choices];
 		this.owners = [0, 1, 2].map((index) => ({
@@ -189,7 +188,10 @@ class Run {
 		assert.ok(!start.reopened, `${policy} reopened the closed tab ${start.tab}`);
 
 		if (policy === "auto") {
-			assert.ok(start.tab === PARENT_TAB || !seenBefore.has(start.tab), `auto joined the existing tab ${start.tab}`);
+			assert.ok(
+				start.tab === this.model.parentTab || !seenBefore.has(start.tab),
+				`auto joined the existing tab ${start.tab}`,
+			);
 		}
 
 		if (policy === "grouped" && start.halvedBefore) {
@@ -201,12 +203,12 @@ class Run {
 		}
 
 		if (policy === "grouped") {
-			if (start.tab === PARENT_TAB) exercised.parentSplits += 1;
+			if (start.tab === this.model.parentTab) exercised.parentSplits += 1;
 			else if (start.halvedBefore) exercised.sharedJoins += 1;
 			else exercised.freshTabs += 1;
 		}
 
-		if (start.tab === PARENT_TAB) return;
+		if (start.tab === this.model.parentTab) return;
 		this.childOwner.set(terminal, this.owner.sessionId);
 
 		if (policy === "grouped" && start.halvedBefore && this.model.panes(start.tab).length === 2) {
@@ -247,9 +249,9 @@ void describe("grouped placement against a model of the Herdr app's layout", () 
 		}
 
 		const tabs = run.model.starts.map((start) => start.tab);
-		assert.equal(tabs[0], PARENT_TAB);
+		assert.equal(tabs[0], run.model.parentTab);
 		assert.deepEqual(
-			[tabs[1] === tabs[2], tabs[3] === tabs[4], tabs[2] === tabs[3], tabs[1] === PARENT_TAB],
+			[tabs[1] === tabs[2], tabs[3] === tabs[4], tabs[2] === tabs[3], tabs[1] === run.model.parentTab],
 			[true, true, false, false],
 			tabs.join(" "),
 		);
@@ -303,7 +305,6 @@ function freshModel(display: Size) {
 	delete process.env.PI_SUBAGENT_HERDR_MIN_COLUMNS;
 	delete process.env.PI_SUBAGENT_HERDR_MIN_ROWS;
 	runs += 1;
-	process.env.PI_SUBAGENT_SESSION = `grouped-regression-${runs}`;
 
 	return new HerdrAppModel(display);
 }
@@ -320,11 +321,11 @@ function shrinkAfterOverflow(placement: typeof Placement) {
 	const first = launchOn(model, placement, owner, "grouped");
 	const overflow = launchOn(model, placement, owner, "grouped");
 
-	model.drag(PARENT_TAB, 0, -40);
+	model.drag(model.parentTab, 0, -40);
 	model.resize({ cols: 90, rows: 38 });
 	assert.deepEqual(
 		[first?.tab, model.trueSize(PARENT_TERMINAL)?.cols, model.trueSize("c1")?.cols],
-		[PARENT_TAB, 84, 4],
+		[model.parentTab, 84, 4],
 	);
 
 	return { model, owner, overflowTab: overflow?.tab };
@@ -340,7 +341,7 @@ void describe("grouped placement regressions on the model of the Herdr app", () 
 			process.env.PI_SUBAGENT_HERDR_MIN_COLUMNS = minimum;
 			const start = launchOn(model, evaluations[0], regressionOwner(), "grouped");
 
-			assert.equal(start?.tab === PARENT_TAB, split, `minimum ${minimum}`);
+			assert.equal(start?.tab === model.parentTab, split, `minimum ${minimum}`);
 
 			if (split) assert.deepEqual(model.trueSize(PARENT_TERMINAL), { cols: 71, rows: 38 });
 		}
@@ -352,7 +353,10 @@ void describe("grouped placement regressions on the model of the Herdr app", () 
 		const { model, owner, overflowTab } = shrinkAfterOverflow(evaluations[0]);
 		const next = launchOn(model, evaluations[1], owner, "grouped");
 
-		assert.ok(next && next.tab !== overflowTab && next.tab !== PARENT_TAB && !next.halvedBefore, JSON.stringify(next));
+		assert.ok(
+			next && next.tab !== overflowTab && next.tab !== model.parentTab && !next.halvedBefore,
+			JSON.stringify(next),
+		);
 	});
 
 	void it("after the parent's tab shrank to 84 + 4 and an auto child was placed, gives the next grouped child a new tab instead of halving the overflow pane", () => {
@@ -361,7 +365,10 @@ void describe("grouped placement regressions on the model of the Herdr app", () 
 		launchOn(model, evaluations[0], owner, "auto");
 		const next = launchOn(model, evaluations[0], owner, "grouped");
 
-		assert.ok(next && next.tab !== overflowTab && next.tab !== PARENT_TAB && !next.halvedBefore, JSON.stringify(next));
+		assert.ok(
+			next && next.tab !== overflowTab && next.tab !== model.parentTab && !next.halvedBefore,
+			JSON.stringify(next),
+		);
 	});
 
 	void it("does not split the tab of a parent that reports herdr-core's undrawn 200x120 default, though its pane is 90 columns", () => {
@@ -373,7 +380,7 @@ void describe("grouped placement regressions on the model of the Herdr app", () 
 		parent.reported = undefined;
 		const start = launchOn(model, evaluations[0], regressionOwner(), "grouped");
 
-		assert.ok(start && start.tab !== PARENT_TAB, JSON.stringify(start));
+		assert.ok(start && start.tab !== model.parentTab, JSON.stringify(start));
 	});
 
 	void it("names a shared tab after its group even when the singleton rename from before /reload lands late", async () => {

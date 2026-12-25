@@ -37,7 +37,7 @@ import { onExitSignal } from "./child-run/exit-signals.ts";
 import { watchEscapeForSteers } from "./messaging/steer-survives-escape.ts";
 import { scheduleLeftoverJobSweep } from "./jobs/background-job-leftover-sweep.ts";
 import { scheduleOrphanSidecarSweep } from "./session/orphan-sidecar-sweep.ts";
-import { scheduleHostedTerminalSweep } from "./mux/hosted-terminal-sweep.ts";
+import { scheduleHostedTerminalSweep } from "./mux/herdr-core-cleanup.ts";
 import { scheduleLeftoverWorktreeSweep, type SweepNoticeLevel } from "./worktree/lifecycle/worktree-leftover-sweep.ts";
 import { registerSubagentStatusTool } from "./observe/subagent-status-tool.ts";
 import { registerBackgroundCommandTool } from "./jobs/command/background-command.ts";

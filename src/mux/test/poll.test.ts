@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { spawn } from "node:child_process";
 import { getEventListeners, once } from "node:events";
 import { join } from "node:path";
-import { consumeSubagentExitSignal, pollForExit } from "../poll.ts";
+import { consumeSubagentExitSignal, pollForExit, readDoneSentinel } from "../poll.ts";
 import type { JsonObject } from "../../session/session-json.ts";
 import { mock } from "node:test";
 import { assert, createTestDir, describe, existsSync, it, rmSync, writeFileSync } from "../../../test/support/index.ts";
@@ -13,6 +13,21 @@ function configureFakeHerdrCore(dir: string, screen = "__SUBAGENT_DONE_0__\n") {
 	writeFileSync(screenFile, screen);
 	useOnlyFakeHerdrCore(dir);
 	process.env.FAKE_HC_SCREEN = screenFile;
+}
+
+type PollOptions = Parameters<typeof pollForExit>[2];
+
+function pollRecords(
+	surface: string,
+	signal: AbortSignal,
+	{ sessionFile, ...options }: Omit<PollOptions, "readOutcome"> & { sessionFile?: string },
+) {
+	return pollForExit(surface, signal, {
+		...options,
+		readOutcome: () =>
+			(sessionFile ? consumeSubagentExitSignal(sessionFile) : null) ??
+			(options.doneSentinelFile ? readDoneSentinel(options.doneSentinelFile) : null),
+	});
 }
 
 void describe("pollForExit", () => {
@@ -37,7 +52,7 @@ void describe("pollForExit", () => {
 		};
 
 		try {
-			const result = await pollForExit("surface:pid-removal-race", new AbortController().signal, {
+			const result = await pollRecords("surface:pid-removal-race", new AbortController().signal, {
 				interval: 10,
 				doneSentinelFile,
 				probes: { fileExists },
@@ -65,7 +80,7 @@ void describe("pollForExit", () => {
 		});
 
 		try {
-			const result = await pollForExit("surface:pid-exit-race", new AbortController().signal, {
+			const result = await pollRecords("surface:pid-exit-race", new AbortController().signal, {
 				interval: 10,
 				doneSentinelFile,
 				probes: { probeProcess },
@@ -90,7 +105,7 @@ void describe("pollForExit", () => {
 		const abortTimer = setTimeout(() => controller.abort(), 250);
 
 		try {
-			const result = await pollForExit("surface:dead-child", controller.signal, {
+			const result = await pollRecords("surface:dead-child", controller.signal, {
 				interval: 10,
 				doneSentinelFile,
 			});
@@ -114,7 +129,7 @@ void describe("pollForExit", () => {
 		const tickTimes: number[] = [];
 
 		try {
-			const result = await pollForExit("surface:long-wait", controller.signal, {
+			const result = await pollRecords("surface:long-wait", controller.signal, {
 				interval: 60,
 				doneSentinelFile,
 				onTick: () => {
@@ -143,7 +158,7 @@ void describe("pollForExit", () => {
 		process.env.FAKE_HC_READ_FAILURES = "2";
 
 		try {
-			const result = await pollForExit("surface:transient-read", new AbortController().signal, { interval: 10 });
+			const result = await pollRecords("surface:transient-read", new AbortController().signal, { interval: 10 });
 
 			assert.deepEqual(result, { reason: "sentinel", exitCode: 0 });
 		} finally {
@@ -159,7 +174,7 @@ void describe("pollForExit", () => {
 
 		try {
 			await assert.rejects(
-				pollForExit("surface:gone", new AbortController().signal, { interval: 10 }),
+				pollRecords("surface:gone", new AbortController().signal, { interval: 10 }),
 				/Failed to read subagent surface/,
 			);
 			assert.equal(fs.readFileSync(log, "utf8").match(/^read /gm)?.length, 1);
@@ -176,7 +191,7 @@ void describe("pollForExit", () => {
 
 		try {
 			await assert.rejects(
-				pollForExit("surface:unreadable", new AbortController().signal, { interval: 10 }),
+				pollRecords("surface:unreadable", new AbortController().signal, { interval: 10 }),
 				/Failed to read subagent surface/,
 			);
 			assert.equal(fs.readFileSync(log, "utf8").match(/^read /gm)?.length, 3);
@@ -193,7 +208,7 @@ void describe("pollForExit", () => {
 		const started = Date.now();
 
 		try {
-			await assert.rejects(pollForExit("surface:abort-wait", controller.signal, { interval: 30_000 }), /Aborted/);
+			await assert.rejects(pollRecords("surface:abort-wait", controller.signal, { interval: 30_000 }), /Aborted/);
 			assert.ok(Date.now() - started < 5000, "abort must not wait out the 30s interval");
 			assert.equal(getEventListeners(controller.signal, "abort").length, 0);
 		} finally {
@@ -211,7 +226,7 @@ void describe("pollForExit", () => {
 		let ticks = 0;
 
 		try {
-			const polling = pollForExit("surface:aborted-read", controller.signal, {
+			const polling = pollRecords("surface:aborted-read", controller.signal, {
 				interval: 30_000,
 				onTick: () => {
 					ticks += 1;
@@ -247,7 +262,7 @@ void describe("pollForExit", () => {
 		controller.abort();
 
 		await assert.rejects(
-			pollForExit("surface:pre-aborted", controller.signal, { interval: 10 }),
+			pollRecords("surface:pre-aborted", controller.signal, { interval: 10 }),
 			/Aborted while waiting for subagent to finish/,
 		);
 		assert.equal(getEventListeners(controller.signal, "abort").length, 0);
@@ -260,7 +275,7 @@ void describe("pollForExit", () => {
 		writeFileSync(`${doneSentinelFile}.pid`, `${process.pid}\n`);
 
 		try {
-			const result = await pollForExit("surface:live-child", new AbortController().signal, {
+			const result = await pollRecords("surface:live-child", new AbortController().signal, {
 				interval: 10,
 				doneSentinelFile,
 			});
@@ -288,7 +303,7 @@ void describe("pollForExit", () => {
 			});
 
 			try {
-				const result = await pollForExit(`surface:probe-${probe.name}`, new AbortController().signal, {
+				const result = await pollRecords(`surface:probe-${probe.name}`, new AbortController().signal, {
 					interval: 10,
 					doneSentinelFile,
 					probes: { probeProcess },
@@ -312,7 +327,7 @@ void describe("pollForExit", () => {
 		writeFileSync(`${doneSentinelFile}.pid`, "42424244\n");
 
 		try {
-			const result = await pollForExit("surface:sidecar-priority", new AbortController().signal, {
+			const result = await pollRecords("surface:sidecar-priority", new AbortController().signal, {
 				interval: 10,
 				sessionFile,
 				doneSentinelFile,
@@ -332,7 +347,7 @@ void describe("pollForExit", () => {
 		writeFileSync(`${doneSentinelFile}.pid`, "42424245\n");
 
 		try {
-			const result = await pollForExit("surface:sentinel-priority", new AbortController().signal, {
+			const result = await pollRecords("surface:sentinel-priority", new AbortController().signal, {
 				interval: 10,
 				doneSentinelFile,
 			});

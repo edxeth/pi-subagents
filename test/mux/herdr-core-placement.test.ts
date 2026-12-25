@@ -33,7 +33,6 @@ function useFakes(caller: TerminalFacts, others: Record<string, TerminalFacts> =
 	const logFile = useOnlyFakeHerdrCore(dir);
 	const appLog = writeFakeHerdrApp(dir);
 	process.env.FAKE_HC_TERMINALS = terminals;
-	process.env.PI_SUBAGENT_SESSION = `parent-${dir}`;
 	delete process.env.PI_SUBAGENT_HERDR_PLACEMENT;
 	delete process.env.PI_SUBAGENT_HERDR_MIN_COLUMNS;
 	delete process.env.PI_SUBAGENT_HERDR_MIN_ROWS;

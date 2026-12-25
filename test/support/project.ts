@@ -12,14 +12,13 @@ export {
 	isMuxAvailable,
 	muxSetupHint,
 	pollForExit,
-	readScreen,
-	readScreenAsync,
 	releaseGroupedPlacement,
-	sendCommand,
 	sendShellCommand,
 	sendShellCommandToNewSurface,
 	shellEscape,
 } from "../../src/mux.ts";
+
+export { readScreenAsync } from "../../src/mux/io.ts";
 
 export { getFlagsLaunchArgs } from "../../src/launch/process/child-project-trust.ts";
 

@@ -1,5 +1,5 @@
 import { mock } from "node:test";
-import { scheduleHostedTerminalSweep } from "../hosted-terminal-sweep.ts";
+import { scheduleHostedTerminalSweep } from "../herdr-core-cleanup.ts";
 import {
 	assert,
 	createTestDir,
@@ -38,7 +38,7 @@ void describe("sweep of orphaned hosted terminals at session start", () => {
 	] as const) {
 		void it(`schedules the sweep ${runs} time(s) in ${name}`, (t) => {
 			t.mock.timers.enable({ apis: ["setTimeout"] });
-			const sweep = mock.fn();
+			const sweep = mock.fn(async () => {});
 
 			scheduleHostedTerminalSweep(env, sweep);
 			assert.equal(sweep.mock.callCount(), 0, "the sweep waits for the session start to finish");

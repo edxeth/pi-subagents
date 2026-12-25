@@ -7,6 +7,8 @@ const REAPER = fileURLToPath(new URL("../../src/mux/herdr-core-reaper.mjs", impo
 
 const OWNER = "4242@box";
 
+const LABELS = ["pi-subagents.background.v1=1", `pi-subagents.owner.v1=${OWNER}`];
+
 interface FakeTerminal {
 	finishAfter: number;
 	ownerOnTerminal?: string;
@@ -38,7 +40,7 @@ esac
 
 	if (terminal.missing) writeFileSync(join(dir, "missing"), "");
 
-	const result = spawnSync(process.execPath, [REAPER, ...(args ?? [binary, "t7", OWNER, String(deadlineMs)])], {
+	const result = spawnSync(process.execPath, [REAPER, ...(args ?? [binary, "t7", String(deadlineMs), ...LABELS])], {
 		encoding: "utf8",
 	});
 
@@ -77,7 +79,7 @@ void describe("hosted terminal reaper", () => {
 	});
 
 	void it("refuses a terminal of another machine without asking herdr-core", () => {
-		const { status, calls } = runReaper({ finishAfter: 1 }, 5000, ["herdr-core", "vps/t7", OWNER, "5000"]);
+		const { status, calls } = runReaper({ finishAfter: 1 }, 5000, ["herdr-core", "vps/t7", "5000", ...LABELS]);
 
 		assert.equal(status, 2);
 		assert.deepEqual(calls, []);
@@ -103,8 +105,8 @@ void describe("hosted terminal reaper", () => {
 		assert.ok(!calls.includes("rm t7"));
 	});
 
-	void it("refuses to run without its four arguments", () => {
-		const { status, stderr } = runReaper({ finishAfter: 1 }, 5000, ["herdr-core", "t7"]);
+	void it("refuses to run without the labels that name its terminal's owner", () => {
+		const { status, stderr } = runReaper({ finishAfter: 1 }, 5000, ["herdr-core", "t7", "5000"]);
 
 		assert.equal(status, 2);
 		assert.match(stderr, /usage/);
