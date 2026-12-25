@@ -842,6 +842,23 @@ void describe("the Agents panel with partial, missing or unreadable data", () =>
 		assert.equal(outputOnly.contextLabel, "200/1K ctx (20.0%)");
 	});
 
+	void it("labels the context with the window of the model that reported the usage, after a model change and a turn without usage", () => {
+		const dir = mkdtempSync(join(tmpdir(), "widget-ctxmodel-"));
+
+		const entries = [
+			assistant({ provider: "openai", model: "missing-model", usage: { totalTokens: 10 } }),
+			assistant({ provider: "openai", model: "gpt-5.1", usage: { totalTokens: 4000 } }),
+			assistant({ provider: "openai", model: "missing-model" }),
+		].map((message) => ({ type: "message", message }));
+
+		const running = sessionAgent(writeSession(dir, entries));
+		const widget = widgetOver(() => [], expandedPanels());
+		widget.attachContext(extensionContext({ ui: recordingUi({ theme: rendererTheme() }) }));
+		widget.refreshRunningSubagentState(running);
+
+		assert.equal(running.contextLabel, "4K/400K ctx (1.0%)");
+	});
+
 	void it("renders an unreadable verified manifest as an ordinary agent", () => {
 		const emptyDir = mkdtempSync(join(tmpdir(), "widget-vf-empty-"));
 

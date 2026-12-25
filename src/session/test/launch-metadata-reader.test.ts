@@ -368,7 +368,10 @@ void describe("launch metadata reader", () => {
 				{ field: "worktree", value: "/agent/worktrees/repo-0123/0123456789ab" },
 				{ field: "worktree", value: { ...sampleWorktree(), branch: 7 } },
 				{ field: "worktree", value: { ...sampleWorktree(), worktreePath: "" } },
-				{ field: "worktree", value: { childId: "0123456789ab", worktreePath: "/agent/worktrees/repo-0123" } },
+				...Object.keys(sampleWorktree()).map((missing) => ({
+					field: "worktree" as const,
+					value: Object.fromEntries(Object.entries(sampleWorktree()).filter(([key]) => key !== missing)),
+				})),
 				{ field: "verifierRun", value: "vf-20261024-000000-0123abcd" },
 				{ field: "verifierRun", value: { runId: "", index: 1 } },
 				{ field: "verifierRun", value: { runId: "vf-20261024-000000-0123abcd", index: 0 } },
@@ -384,7 +387,11 @@ void describe("launch metadata reader", () => {
 				const metadata = readSubagentLaunchMetadata(file);
 
 				if (field !== "agent") assert.equal(metadata?.agent, "scout", `${field} should not block siblings`);
-				assert.deepEqual(metadata?.invalidPolicyFields, [field], `${field} should be marked invalid`);
+				assert.deepEqual(
+					metadata?.invalidPolicyFields,
+					[field],
+					`${field}=${JSON.stringify(value)} should be marked invalid`,
+				);
 			}
 		} finally {
 			rmSync(dir, { recursive: true, force: true });

@@ -131,6 +131,40 @@ void describe("subagent launch result delivery", () => {
 		assert.equal(getCompletedSubagentResult(running.id)?.deliveredTo, "steer");
 	});
 
+	void it("records the child's mode, delivery state and parent-close policy in the launch result and in the steered report", async () => {
+		const { pi, sent } = recordingParent();
+
+		const running: RunningSubagent = {
+			id: "child-recorded-facts",
+			name: "Outliving child",
+			task: "Start work",
+			mode: "interactive",
+			executionState: "running",
+			deliveryState: "detached",
+			parentClosePolicy: "continue",
+			blocking: false,
+			async: true,
+			startTime: Date.now(),
+			sessionFile: "/tmp/child-recorded-facts.jsonl",
+		};
+
+		const facts = { id: running.id, mode: "interactive", deliveryState: "detached", parentClosePolicy: "continue" };
+
+		setRunningSubagent(running);
+		const launched = await getLaunchedSubagentResult(running);
+		routeDetachedCompletion(pi, running, {
+			name: running.name,
+			task: running.task,
+			summary: "Async done",
+			sessionFile: running.sessionFile,
+			exitCode: 0,
+			elapsed: 1,
+		});
+
+		assert.partialDeepStrictEqual(launched.details, { ...facts, status: "started" });
+		assert.partialDeepStrictEqual(sent[0]?.details, { ...facts, status: "completed" });
+	});
+
 	void it("awaits async children when the current subagent batch has a sync child", async () => {
 		markSubagentBatchBlocking();
 
