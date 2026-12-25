@@ -15,8 +15,6 @@ import {
 
 export const AGENTLESS_SUBAGENT = "subagent";
 
-export type MemberRelation = "parent" | "child" | "other";
-
 export interface MemberFacts {
 	self: boolean;
 	root: boolean;

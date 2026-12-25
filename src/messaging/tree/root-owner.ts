@@ -1,16 +1,8 @@
 import { randomBytes } from "node:crypto";
-import {
-	existsSync,
-	mkdirSync,
-	readdirSync,
-	readFileSync,
-	renameSync,
-	rmSync,
-	unlinkSync,
-	writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isJsonObject, parseJson, readPositiveJsonNumber } from "../../session/session-json.ts";
+import { readPositiveJsonNumber } from "../../session/session-json.ts";
+import { isMissingFile, readObjectFile } from "./tree-directory.ts";
 
 const LOCK_FOLDER = "root-owner.lock";
 
@@ -41,34 +33,8 @@ interface LockOwner {
 	pid: number | undefined;
 }
 
-function isMissingFile(error: unknown): error is NodeJS.ErrnoException {
-	return error instanceof Error && "code" in error && error.code === "ENOENT";
-}
-
 function isLockHeld(error: unknown): error is NodeJS.ErrnoException {
 	return error instanceof Error && "code" in error && (error.code === "ENOTEMPTY" || error.code === "EEXIST");
-}
-
-function readPid(path: string) {
-	let text: string;
-
-	try {
-		text = readFileSync(path, "utf8");
-	} catch (error) {
-		if (isMissingFile(error)) return undefined;
-
-		throw error;
-	}
-
-	try {
-		const value = parseJson(text);
-
-		return isJsonObject(value) ? readPositiveJsonNumber(value.pid) : undefined;
-	} catch (error) {
-		if (error instanceof SyntaxError) return undefined;
-
-		throw error;
-	}
 }
 
 function lockOwners(lock: string) {
@@ -82,7 +48,10 @@ function lockOwners(lock: string) {
 		throw error;
 	}
 
-	return tokens.map((token) => ({ token, pid: readPid(join(lock, token)) })) satisfies LockOwner[];
+	return tokens.map((token) => ({
+		token,
+		pid: readPositiveJsonNumber(readObjectFile(join(lock, token))?.pid),
+	})) satisfies LockOwner[];
 }
 
 function renameOut(directory: string, token: string) {

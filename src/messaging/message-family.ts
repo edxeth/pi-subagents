@@ -1,7 +1,8 @@
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { MessageRecipient } from "./message-sender.ts";
-import type { MemberRelation, ReceiverRuleFacts } from "./message-rules.ts";
+import type { ReceiverRuleFacts } from "./message-rules.ts";
 import type { FamilyMember } from "./tree/tree-members.ts";
+import type { EnvelopeRelation } from "./tree/tree-view.ts";
 
 export interface FamilyChild {
 	id: string;
@@ -22,7 +23,7 @@ export interface AddressedMember {
 export type MessageAddress =
 	| {
 			recipient: MessageRecipient;
-			relation: MemberRelation;
+			relation: EnvelopeRelation;
 			rules: ReceiverRuleFacts;
 			member: AddressedMember;
 			refusal?: undefined;

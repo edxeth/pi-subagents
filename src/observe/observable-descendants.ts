@@ -1,11 +1,4 @@
-import {
-	childAgent,
-	childName,
-	childSessionFile,
-	launchedParentInbox,
-	launchedTreeDirectory,
-	messagingOff,
-} from "../launch/child-launch-env.ts";
+import { childAgent, childName, childSessionFile, launchedParentInbox } from "../launch/child-launch-env.ts";
 import { inboxPathForSession, sessionPathForInbox } from "../messaging/inbox.ts";
 import {
 	type MemberRecord,
@@ -18,8 +11,7 @@ import type { ObservedChild } from "./child-state-health.ts";
 import { directChildren } from "../child-run/observable-children.ts";
 import { type ObserverView, observableMembers, resolveObservedMember } from "./observed-members.ts";
 import { ownInboxPath } from "../messaging/parent-inbox.ts";
-import { topLevelTreeDirectory } from "../messaging/tree/tree-identity.ts";
-import { isPidAlive } from "../process/pid-liveness.ts";
+import { ownTreeDirectory } from "../messaging/tree/tree-identity.ts";
 import { type FamilyMember, loadTreeMembers } from "../messaging/tree/tree-members.ts";
 import { parentIn, treePath, type TreeMember } from "../messaging/tree/tree-view.ts";
 
@@ -66,8 +58,7 @@ export function loadObserverTree(
 	sessionFile: string | undefined,
 	lastNamed: ReadonlyMap<string, string>,
 ) {
-	if (messagingOff(env)) return undefined;
-	const directory = childSessionFile(env) ? launchedTreeDirectory(env) : topLevelTreeDirectory();
+	const directory = ownTreeDirectory(env);
 
 	if (!directory) return undefined;
 	const self = observerSelf(env, sessionFile);
@@ -77,7 +68,6 @@ export function loadObserverTree(
 		self,
 		parent: undefined,
 		children: directChildren().map(familyMember),
-		alive: isPidAlive,
 	});
 
 	const records = new Map(readMemberRecords(directory).map((record) => [record.id, record]));

@@ -1,4 +1,4 @@
-import { parentIn, treePath, type TreeMember } from "./tree-view.ts";
+import { parentIn, relationIn, treePath, type TreeMember } from "./tree-view.ts";
 
 const CANDIDATE_LIST_LIMIT = 20;
 
@@ -37,7 +37,7 @@ export type TreeResolution =
 	| { member: TreeMember; byName: string | undefined; refusal?: undefined }
 	| { refusal: string; member?: undefined; byName?: undefined };
 
-function shownId(member: TreeMember) {
+export function shownId(member: TreeMember) {
 	return member.aliases[0] ?? member.id;
 }
 
@@ -60,9 +60,11 @@ function byCodePoint(a: string, b: string) {
 }
 
 function familyRank(addressing: TreeAddressing, member: TreeMember) {
-	if (member.inbox === addressing.self.parentInbox) return 0;
+	const relation = relationIn(addressing.members, addressing.self, member);
 
-	return member.parentInbox === addressing.self.inbox ? 1 : 2;
+	if (relation === "parent") return 0;
+
+	return relation === "child" ? 1 : 2;
 }
 
 function reachableFamilyFirst(addressing: TreeAddressing, members: readonly TreeMember[]) {

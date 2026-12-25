@@ -6,10 +6,10 @@ import { join } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getSessionCacheDir } from "../../cache-paths.ts";
 import { claimRootOwnership, holdsRootOwnership, releaseRootOwnership, type RootGrant } from "./root-owner.ts";
-import { readMemberRecords, ROOT_MEMBER_ID } from "./tree-directory.ts";
-import { ownInboxPath, parentInboxSlot } from "../parent-inbox.ts";
+import { readMemberRecords } from "./tree-directory.ts";
+import { parentInboxSlot } from "../parent-inbox.ts";
 import { isPidAlive } from "../../process/pid-liveness.ts";
-import { type OwnMember, writeOwnRecord } from "./tree-membership.ts";
+import { type OwnMember, ownRecord, ownTreeMember, writeOwnRecord } from "./tree-membership.ts";
 
 const TREE_FOLDER = "tree";
 
@@ -75,7 +75,7 @@ function becomeMember(directory: string, own: OwnMember) {
 	if (hasMembers || inbox.receiverWanted) inbox.startReceiver?.();
 }
 
-export function topLevelOwnershipRefusal() {
+export function claimTopLevelSessionToSend() {
 	if (!slot().directory || claimTopLevelSession()) return undefined;
 
 	return `Refused: another live process (pid ${slot().otherOwner}) has this session open and owns its messages; send from that process.`;
@@ -103,6 +103,12 @@ function joinTree(directory: string, own: OwnMember) {
 	slot().joined = true;
 }
 
+function joinTopLevelTree() {
+	const { directory, own, joined } = slot();
+
+	if (directory && own && !joined && claimTopLevelSession()) joinTree(directory, own);
+}
+
 export function bindTopLevelTree(ctx: ExtensionContext, env: NodeJS.ProcessEnv) {
 	const current = slot();
 	const sessionFile = ctx.sessionManager.getSessionFile() ?? undefined;
@@ -112,20 +118,10 @@ export function bindTopLevelTree(ctx: ExtensionContext, env: NodeJS.ProcessEnv) 
 		: temporaryTree();
 
 	current.directory = directory;
-	current.own = {
-		id: ROOT_MEMBER_ID,
-		name: "root",
-		agent: undefined,
-		inbox: ownInboxPath(sessionFile, env),
-		parentInbox: undefined,
-		sessionFile,
-		cwd: ctx.cwd,
-		messageTo: "all",
-		messageFrom: "all",
-	};
+	current.own = ownRecord(ownTreeMember(env, sessionFile), ctx.cwd);
 	current.joined = false;
 
-	if (readMemberRecords(directory).length > 0 && claimTopLevelSession()) joinTree(directory, current.own);
+	if (readMemberRecords(directory).length > 0) joinTopLevelTree();
 }
 
 export function topLevelTreeJoined() {
@@ -136,17 +132,18 @@ export function topLevelTreeDirectory() {
 	return slot().directory;
 }
 
+export function ownTreeDirectory(env: NodeJS.ProcessEnv) {
+	if (childSessionFile(env)) return launchedTreeDirectory(env);
+
+	return messagingOff(env) ? undefined : topLevelTreeDirectory();
+}
+
 export function openTreeDirectory(env: NodeJS.ProcessEnv = process.env) {
-	if (messagingOff(env)) return "";
+	const directory = ownTreeDirectory(env);
 
-	if (childSessionFile(env)) return launchedTreeDirectory(env) ?? "";
-	const current = slot();
+	if (directory && directory === topLevelTreeDirectory()) joinTopLevelTree();
 
-	if (!current.directory || !current.own) return "";
-
-	if (!current.joined && claimTopLevelSession()) joinTree(current.directory, current.own);
-
-	return current.directory;
+	return directory ?? "";
 }
 
 export function leaveTopLevelTree(reason: "quit" | "reload" | "new" | "resume" | "fork") {

@@ -1,6 +1,7 @@
 import { parseMessageRule } from "../../agents/message-rule-syntax.ts";
-import { launchedRule } from "../message-rules.ts";
+import { launchedRule, parentFactsFromAgent } from "../message-rules.ts";
 import { type MemberRecord, memberIdForInbox, readMemberRecords, ROOT_MEMBER_ID } from "./tree-directory.ts";
+import { isPidAlive } from "../../process/pid-liveness.ts";
 import type { ProcessLivenessReader } from "../../process/process-liveness-rows.ts";
 import type { TreeMember } from "./tree-view.ts";
 
@@ -20,7 +21,6 @@ export interface TreeSources {
 	self: TreeMember;
 	parent: { inbox: string; agent: string | undefined } | undefined;
 	children: readonly FamilyMember[];
-	alive: (pid: number) => boolean;
 }
 
 function readRule(text: string) {
@@ -31,7 +31,7 @@ function readRule(text: string) {
 	}
 }
 
-function fromRecord(record: MemberRecord, alive: (pid: number) => boolean) {
+function fromRecord(record: MemberRecord) {
 	return {
 		id: record.id,
 		aliases: [],
@@ -41,7 +41,7 @@ function fromRecord(record: MemberRecord, alive: (pid: number) => boolean) {
 		parentInbox: record.parentInbox,
 		root: record.id === ROOT_MEMBER_ID,
 		sessionFile: record.sessionFile,
-		running: record.state === "running" && alive(record.pid),
+		running: record.state === "running" && isPidAlive(record.pid),
 		verifier: false,
 		messageTo: readRule(record.messageTo),
 		messageFrom: readRule(record.messageFrom),
@@ -49,13 +49,13 @@ function fromRecord(record: MemberRecord, alive: (pid: number) => boolean) {
 }
 
 function launchedParent(parent: NonNullable<TreeSources["parent"]>) {
-	const root = parent.agent === "";
+	const { root, agent } = parentFactsFromAgent(parent.agent);
 
 	return {
 		id: root ? ROOT_MEMBER_ID : memberIdForInbox(parent.inbox),
 		aliases: [],
 		name: root ? "root" : "parent",
-		agent: parent.agent || undefined,
+		agent,
 		inbox: parent.inbox,
 		parentInbox: undefined,
 		root,
@@ -84,8 +84,8 @@ function fromFamily(child: FamilyMember, parentInbox: string, known: TreeMember 
 	} satisfies TreeMember;
 }
 
-export function directoryMembers(directory: string, alive: (pid: number) => boolean) {
-	return readMemberRecords(directory).map((record) => fromRecord(record, alive));
+export function directoryMembers(directory: string) {
+	return readMemberRecords(directory).map(fromRecord);
 }
 
 const START_SLACK_MS = 2000;
@@ -115,7 +115,7 @@ export function loadTreeMembers(sources: TreeSources) {
 	const byInbox = new Map<string, TreeMember>();
 
 	if (sources.directory) {
-		for (const member of directoryMembers(sources.directory, sources.alive)) byInbox.set(member.inbox, member);
+		for (const member of directoryMembers(sources.directory)) byInbox.set(member.inbox, member);
 	}
 
 	byInbox.set(sources.self.inbox, sources.self);

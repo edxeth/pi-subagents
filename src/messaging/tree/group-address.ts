@@ -14,7 +14,9 @@ const GROUP_RELATIONS: readonly RelationKeyword[] = ["siblings", "children", "an
 const SINGLE_KINDS_REFUSAL =
 	"takes only kind note or request, without reply_to; send a question, interrupt, background move or reply to one member.";
 
-type GroupAddress = { rule: MessageRule; refusal?: undefined } | { refusal: string; rule?: undefined };
+export type GroupRule = Exclude<MessageRule, "none">;
+
+type GroupAddress = { rule: GroupRule; refusal?: undefined } | { refusal: string; rule?: undefined };
 
 export function isGroupAddress(to: string) {
 	const text = to.trim();
@@ -41,8 +43,7 @@ export function parseGroupAddress(to: string) {
 	return parsed;
 }
 
-export function otherGroupSpellings(to: string, rule: MessageRule, count: number) {
-	if (rule === "none") return [];
+export function otherGroupSpellings(to: string, rule: GroupRule, count: number) {
 	const canonical = formatMessageRule(rule);
 	const repeated = `, ${formatMessageRule([rule[0]])}`;
 	const spellings = Array.from({ length: count + 1 }, (_, extra) => canonical + repeated.repeat(extra));
@@ -81,20 +82,15 @@ function possibleMembers(agents: readonly (string | undefined)[], place: Session
 	]);
 }
 
-function namedAgents(rule: Exclude<MessageRule, "none">) {
+function namedAgents(rule: GroupRule) {
 	return [...new Set(rule.flatMap((entry) => (entry.selector.agent === undefined ? [] : [entry.selector.agent])))];
 }
 
-function candidateForms(rule: Exclude<MessageRule, "none">) {
-	const forms: string[] = [];
+function candidateForms(rule: GroupRule, place: SessionPlace) {
+	const named = rule.filter((entry) => !entry.exclude).flatMap(({ selector }) => selectorForms(selector));
+	const reachesAnyChild = place.launchesChildren && ruleMatches(rule, childFacts(undefined));
 
-	for (const { selector } of rule.filter((entry) => !entry.exclude)) {
-		forms.push(...selectorForms(selector));
-	}
-
-	forms.push("children");
-
-	return forms;
+	return new Set(reachesAnyChild ? [...named, "children"] : named);
 }
 
 function selectorForms(selector: MessageSelector) {
@@ -112,13 +108,12 @@ export function advertisedGroups(messageTo: MessageRule, place: SessionPlace) {
 	const members = possibleMembers([undefined, ...namedAgents(messageTo)], place);
 
 	const usable = (form: string) => {
-		if (form === "children" && !(place.launchesChildren && ruleMatches(messageTo, childFacts(undefined)))) return false;
 		const group = parseMessageRule(form);
 
 		return members.some((member) => ruleMatches(group, member) && ruleMatches(messageTo, member));
 	};
 
-	return [...new Set(candidateForms(messageTo))].filter(usable);
+	return [...candidateForms(messageTo, place)].filter(usable);
 }
 
 export function groupHint(groups: readonly string[]) {

@@ -1,18 +1,20 @@
 import type { MessageRule } from "../../agents/message-rule-syntax.ts";
+import { SUBAGENT_RESUME_TOOL_NAME } from "../../tools/tool-names.ts";
 import type { MessageKind } from "../inbox.ts";
 import type { MessageAddress } from "../message-family.ts";
 import { ruleMatches } from "../message-rules.ts";
-import { groupHint, otherGroupSpellings, parseGroupAddress } from "./group-address.ts";
+import { groupHint, type GroupRule, otherGroupSpellings, parseGroupAddress } from "./group-address.ts";
 import {
 	groupCollisionRefusal,
 	membersNamedBy,
 	reachableList,
 	reachableMembers,
 	resolveTreeAddress,
+	shownId,
 	type TreeAddressing,
 } from "./tree-addressing.ts";
 import { loadTreeMembers, type TreeSources } from "./tree-members.ts";
-import { memberFactsIn, treePath, type TreeMember } from "./tree-view.ts";
+import { envelopeRelationOf, memberFactsIn, treePath, type TreeMember } from "./tree-view.ts";
 
 export interface TreeSendInput {
 	sources: TreeSources;
@@ -28,10 +30,6 @@ export type GroupRecipients =
 	| { addresses: readonly DeliverableAddress[]; refusal?: undefined }
 	| { refusal: string; addresses?: undefined };
 
-function shownId(member: TreeMember) {
-	return member.aliases[0] ?? member.id;
-}
-
 function verifierRefusal(member: TreeMember) {
 	return `Refused: ${member.name} (${shownId(member)}) is part of an llm-as-a-verifier run; its attempts stay independent and take no messages.`;
 }
@@ -44,12 +42,12 @@ function stoppedRefusal(member: TreeMember) {
 		return `${ended} It ran with no-session and kept no session file, so it cannot be resumed; launch a new subagent and put the message in its task.`;
 	}
 
-	return `${ended} Use subagent_resume with sessionFile ${member.sessionFile} and put the message in its task.`;
+	return `${ended} Use ${SUBAGENT_RESUME_TOOL_NAME} with sessionFile ${member.sessionFile} and put the message in its task.`;
 }
 
 function treeView(input: TreeSendInput) {
 	const members = loadTreeMembers(input.sources);
-	const self = members.find((member) => member.inbox === input.sources.self.inbox) ?? input.sources.self;
+	const { self } = input.sources;
 	const toward = (member: TreeMember) => memberFactsIn(members, self, member);
 	const back = (member: TreeMember) => memberFactsIn(members, member, self);
 
@@ -65,47 +63,39 @@ function treeView(input: TreeSendInput) {
 		groupHint: groupHint(input.groups),
 	};
 
-	return { members, self, toward, back, addressing };
+	return { members, toward, back, addressing };
 }
 
 function deliverableAddress(view: ReturnType<typeof treeView>, member: TreeMember, byName: string | undefined) {
-	const { members, self, toward, back } = view;
-	const isParent = member.inbox === self.parentInbox;
+	const receiver = view.toward(member);
+	const relation = envelopeRelationOf(receiver);
 
 	return {
-		recipient: { label: isParent ? "parent" : member.name, inbox: member.inbox },
-		relation: isParent ? "parent" : member.parentInbox === self.inbox ? "child" : "other",
-		rules: { messageFrom: member.messageFrom, receiver: toward(member), sender: back(member) },
-		member: { id: member.id, name: member.name, agent: member.agent, byName, path: treePath(members, member) },
+		recipient: { label: relation === "parent" ? "parent" : member.name, inbox: member.inbox },
+		relation,
+		rules: { messageFrom: member.messageFrom, receiver, sender: view.back(member) },
+		member: { id: member.id, name: member.name, agent: member.agent, byName, path: treePath(view.members, member) },
 	} satisfies DeliverableAddress;
 }
 
 // WARNING: each member name blocks at most one spelling, so one more spelling than there are members always finds a free one.
-function groupSpelling(addressing: TreeAddressing, to: string, rule: MessageRule) {
+function groupSpelling(addressing: TreeAddressing, to: string, rule: GroupRule) {
 	return otherGroupSpellings(to, rule, addressing.members.length + 1).find(
 		(spelling) => membersNamedBy(addressing, spelling).length === 0,
 	);
 }
 
-function liveness(input: TreeSendInput, self: TreeMember) {
+function liveness(input: TreeSendInput, view: ReturnType<typeof treeView>) {
 	let parentGone: boolean | undefined;
 
 	return (member: TreeMember) => {
 		if (!member.running) return false;
 
-		if (member.inbox !== self.parentInbox || !input.parentGone) return true;
+		if (!input.parentGone || envelopeRelationOf(view.toward(member)) !== "parent") return true;
 		parentGone ??= input.parentGone();
 
 		return !parentGone;
 	};
-}
-
-function selectedMembers(view: ReturnType<typeof treeView>, rule: MessageRule, live: (member: TreeMember) => boolean) {
-	const { members, self, toward } = view;
-
-	return members.filter(
-		(member) => member !== self && member.inbox !== self.inbox && ruleMatches(rule, toward(member)) && live(member),
-	);
 }
 
 export function resolveTreeGroup(input: TreeSendInput, to: string) {
@@ -124,8 +114,12 @@ export function resolveTreeGroup(input: TreeSendInput, to: string) {
 		} satisfies GroupRecipients;
 	}
 
-	const live = liveness(input, view.self);
-	const receivers = reachableMembers(addressing, selectedMembers(view, parsed.rule, live));
+	const live = liveness(input, view);
+
+	const receivers = reachableMembers(
+		addressing,
+		view.members.filter((member) => ruleMatches(parsed.rule, view.toward(member)) && live(member)),
+	);
 
 	if (receivers.length === 0) {
 		return {
@@ -140,32 +134,17 @@ export function resolveTreeGroup(input: TreeSendInput, to: string) {
 
 export function resolveTreeRecipient(input: TreeSendInput, to: string, kind: MessageKind) {
 	const view = treeView(input);
-	const { self } = view;
 	const resolved = resolveTreeAddress(view.addressing, to);
 
-	if (resolved.refusal !== undefined) {
-		const unresolved: MessageAddress = { refusal: resolved.refusal };
+	if (resolved.refusal !== undefined) return { refusal: resolved.refusal } satisfies MessageAddress;
+	const { member, byName } = resolved;
 
-		return unresolved;
+	if (member.verifier) return { refusal: verifierRefusal(member) } satisfies MessageAddress;
+	const address = deliverableAddress(view, member, byName);
+
+	if (!member.running && !(address.relation === "parent" && kind === "question")) {
+		return { refusal: stoppedRefusal(member) } satisfies MessageAddress;
 	}
-
-	const { member } = resolved;
-
-	if (member.verifier) {
-		const verifier: MessageAddress = { refusal: verifierRefusal(member) };
-
-		return verifier;
-	}
-
-	const isParent = member.inbox === self.parentInbox;
-
-	if (!member.running && !(isParent && kind === "question")) {
-		const stopped: MessageAddress = { refusal: stoppedRefusal(member) };
-
-		return stopped;
-	}
-
-	const address: MessageAddress = deliverableAddress(view, member, resolved.byName);
 
 	return address;
 }

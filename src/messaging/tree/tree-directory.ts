@@ -27,6 +27,10 @@ const MEMBER_ID = /^[0-9a-f]{8}$/;
 
 export const ROOT_MEMBER_ID = "root";
 
+const MEMBER_STATES = ["running", "exited"] as const;
+
+const MESSAGE_VERDICTS = ["accepted", "queued", "dropped", "declined", "refused"] as const;
+
 export interface MemberRecord {
 	id: string;
 	name: string;
@@ -37,7 +41,7 @@ export interface MemberRecord {
 	cwd: string;
 	messageTo: string;
 	messageFrom: string;
-	state: "running" | "exited";
+	state: (typeof MEMBER_STATES)[number];
 	pid: number;
 	updatedAt: number;
 }
@@ -49,7 +53,7 @@ export interface MessageLogEntry {
 	id: string | undefined;
 	kind: string;
 	bytes: number;
-	verdict: "accepted" | "queued" | "dropped" | "declined" | "refused";
+	verdict: (typeof MESSAGE_VERDICTS)[number];
 	detail?: string;
 }
 
@@ -69,7 +73,7 @@ function writeWhole(folder: string, name: string, value: JsonObject) {
 	renameSync(temporary, join(folder, name));
 }
 
-function isMissingFile(error: unknown): error is NodeJS.ErrnoException {
+export function isMissingFile(error: unknown): error is NodeJS.ErrnoException {
 	return error instanceof Error && "code" in error && error.code === "ENOENT";
 }
 
@@ -81,6 +85,24 @@ function readOptional(path: string) {
 
 		throw error;
 	}
+}
+
+function parseObject(text: string) {
+	try {
+		const value = parseJson(text);
+
+		return isJsonObject(value) ? value : undefined;
+	} catch (error) {
+		if (error instanceof SyntaxError) return undefined;
+
+		throw error;
+	}
+}
+
+export function readObjectFile(path: string) {
+	const text = readOptional(path);
+
+	return text === undefined ? undefined : parseObject(text);
 }
 
 function isMemberId(id: string) {
@@ -99,29 +121,17 @@ export function writeMemberRecord(directory: string, record: MemberRecord) {
 	});
 }
 
-function readState(value: string | undefined) {
-	return (value === "running" || value === "exited" ? value : undefined) satisfies MemberRecord["state"] | undefined;
-}
+function readRecord(path: string, fileId: string) {
+	const value = readObjectFile(path);
 
-function readRecord(text: string, fileId: string) {
-	let value;
-
-	try {
-		value = parseJson(text);
-	} catch (error) {
-		if (error instanceof SyntaxError) return undefined;
-
-		throw error;
-	}
-
-	if (!isJsonObject(value) || value.version !== RECORD_FORMAT_VERSION) return undefined;
+	if (value?.version !== RECORD_FORMAT_VERSION) return undefined;
 	const id = readJsonString(value.id);
 	const name = readJsonString(value.name);
 	const inbox = readJsonString(value.inbox);
 	const cwd = readJsonString(value.cwd);
 	const messageTo = readJsonString(value.messageTo);
 	const messageFrom = readJsonString(value.messageFrom);
-	const state = readState(readJsonString(value.state));
+	const state = MEMBER_STATES.find((known) => known === value.state);
 	const pid = readJsonNumber(value.pid);
 	const updatedAt = readJsonNumber(value.updatedAt);
 
@@ -166,32 +176,15 @@ export function readMemberRecords(directory: string) {
 	return names.flatMap((name) => {
 		const fileId = /^(.+)\.json$/.exec(name)?.[1];
 
-		if (!fileId || !isMemberId(fileId)) return [];
-		const text = readOptional(join(folder, name));
-
-		return (text === undefined ? undefined : readRecord(text, fileId)) ?? [];
+		return (fileId && isMemberId(fileId) ? readRecord(join(folder, name), fileId) : undefined) ?? [];
 	}) satisfies MemberRecord[];
 }
 
 export function readLastNamed(directory: string, senderId: string) {
 	assertMemberId(senderId);
-	const text = readOptional(join(directory, NAMES_FOLDER, `${senderId}.json`));
 	const named = new Map<string, string>();
 
-	if (text === undefined) return named;
-	let value;
-
-	try {
-		value = parseJson(text);
-	} catch (error) {
-		if (error instanceof SyntaxError) return named;
-
-		throw error;
-	}
-
-	if (!isJsonObject(value)) return named;
-
-	for (const [name, id] of Object.entries(value)) {
+	for (const [name, id] of Object.entries(readObjectFile(join(directory, NAMES_FOLDER, `${senderId}.json`)) ?? {})) {
 		const memberId = readJsonString(id);
 
 		if (memberId !== undefined) named.set(name, memberId);
@@ -210,32 +203,16 @@ export function appendMessageLog(directory: string, entry: MessageLogEntry) {
 	appendFileSync(join(directory, LOG_FILE), `${JSON.stringify(entry)}\n`, { mode: FILE_MODE });
 }
 
-function readVerdict(value: string | undefined) {
-	return (
-		value === "accepted" || value === "queued" || value === "dropped" || value === "declined" || value === "refused"
-			? value
-			: undefined
-	) satisfies MessageLogEntry["verdict"] | undefined;
-}
-
 function readLogLine(line: string) {
-	let value;
+	const value = parseObject(line);
 
-	try {
-		value = parseJson(line);
-	} catch (error) {
-		if (error instanceof SyntaxError) return undefined;
-
-		throw error;
-	}
-
-	if (!isJsonObject(value)) return undefined;
+	if (!value) return undefined;
 	const time = readJsonNumber(value.time);
 	const sender = readJsonString(value.sender);
 	const receiver = readJsonString(value.receiver);
 	const kind = readJsonString(value.kind);
 	const bytes = readJsonNumber(value.bytes);
-	const verdict = readVerdict(readJsonString(value.verdict));
+	const verdict = MESSAGE_VERDICTS.find((known) => known === value.verdict);
 
 	if (time === undefined || !sender || !receiver || !kind || bytes === undefined || !verdict) return undefined;
 

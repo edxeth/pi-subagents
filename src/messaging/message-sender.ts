@@ -12,8 +12,8 @@ import {
 import { noteReplySent } from "./questions/unanswered-child-questions.ts";
 import { isLetterId } from "./inbox-names.ts";
 import { KIND_DIRECTIONS } from "./kind-direction.ts";
-import type { MemberRelation } from "./message-rules.ts";
 import { pollReceipt, type ReceiptWait } from "./receipt-wait.ts";
+import type { EnvelopeRelation } from "./tree/tree-view.ts";
 
 const RECEIPT_WAIT_MS = 2000;
 
@@ -40,7 +40,7 @@ export interface SendReceipt {
 	reason?: string;
 }
 
-export function outgoingMessageRefusal(message: OutgoingMessage, relation: MemberRelation) {
+export function outgoingMessageRefusal(message: OutgoingMessage, relation: EnvelopeRelation) {
 	if (message.replyTo !== undefined && !isLetterId(message.replyTo)) {
 		return "Refused: reply_to must be the id of a message, such as m-1a2b3c4d.";
 	}

@@ -21,7 +21,6 @@ import {
 import { createSendLedger } from "../message-send-ledger.ts";
 import { launchedParentGone } from "../../child/parent-presence.ts";
 import { installChildTreeMembership } from "../tree/tree-membership.ts";
-import { isPidAlive } from "../../process/pid-liveness.ts";
 import { type TreeSources } from "../tree/tree-members.ts";
 import { advertisedGroups } from "../tree/group-address.ts";
 import { resolveTreeGroup, resolveTreeRecipient, type TreeSendInput } from "../tree/tree-send.ts";
@@ -106,7 +105,6 @@ export function installChildMessaging(
 			self,
 			parent,
 			children: spawns ? (messageFamily()?.children() ?? []) : [],
-			alive: isPidAlive,
 		}) satisfies TreeSources;
 
 	const ledger = createSendLedger(() => directory, self.id);

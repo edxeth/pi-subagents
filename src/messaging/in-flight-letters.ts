@@ -1,14 +1,14 @@
 import { countUnreadFrom } from "./inbox.ts";
 import { KIND_DIRECTIONS } from "./kind-direction.ts";
 import type { MessageRecipient } from "./message-sender.ts";
-import type { MemberRelation } from "./message-rules.ts";
+import type { EnvelopeRelation } from "./tree/tree-view.ts";
 import { unansweredChildQuestion } from "./questions/unanswered-child-questions.ts";
 
 const IN_FLIGHT_LETTERS = 4;
 
 export function inFlightRefusal(
 	recipient: MessageRecipient,
-	relation: MemberRelation,
+	relation: EnvelopeRelation,
 	message: { kind: string; replyTo: string | undefined },
 	senderInbox: string,
 ) {

@@ -4,7 +4,6 @@ import type { EnvelopeSender } from "./message-envelope.ts";
 import { messageFamily } from "./message-family.ts";
 import { formatMessageRule, type MessageRule } from "../agents/message-rule-syntax.ts";
 import { AGENTLESS_SUBAGENT, childFacts, type MemberFacts, parentFactsFromAgent } from "./message-rules.ts";
-import { isPidAlive } from "../process/pid-liveness.ts";
 import { directoryMembers } from "./tree/tree-members.ts";
 import { envelopeRelationOf, memberFactsIn, treePath, type TreeMember } from "./tree/tree-view.ts";
 
@@ -32,7 +31,7 @@ type DirectoryView = { members: TreeMember[]; self: TreeMember } | undefined;
 
 function directoryView(here: ReceiverPlace) {
 	if (!here.tree) return undefined;
-	const members = directoryMembers(here.tree, isPidAlive);
+	const members = directoryMembers(here.tree);
 	const self = members.find((member) => member.inbox === here.inbox);
 
 	return self && { members, self };

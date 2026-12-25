@@ -10,12 +10,11 @@ import { installTaskScope } from "../../observe/task-scope.ts";
 import {
 	bindTopLevelTree,
 	claimTopLevelSession,
+	claimTopLevelSessionToSend,
 	leaveTopLevelTree,
-	topLevelOwnershipRefusal,
 	topLevelTreeDirectory,
 	topLevelTreeJoined,
 } from "../tree/tree-identity.ts";
-import { isPidAlive } from "../../process/pid-liveness.ts";
 import { type FamilyMember } from "../tree/tree-members.ts";
 import { advertisedGroups } from "../tree/group-address.ts";
 import { resolveTreeGroup, resolveTreeRecipient, type TreeSendInput } from "../tree/tree-send.ts";
@@ -110,7 +109,7 @@ function wantsReceiverAtStart(ctx: ExtensionContext, env: NodeJS.ProcessEnv) {
 }
 
 function asOwner<Resolved>(resolve: () => Resolved) {
-	const refusal = topLevelOwnershipRefusal();
+	const refusal = claimTopLevelSessionToSend();
 
 	return refusal ? { refusal } : resolve();
 }
@@ -179,7 +178,6 @@ export function registerParentMessaging(
 				self: topLevelSelf(ctx, env),
 				parent: undefined,
 				children: familyChildren(),
-				alive: isPidAlive,
 			},
 			messageTo,
 			lastNamed: ledger.lastNamed(),

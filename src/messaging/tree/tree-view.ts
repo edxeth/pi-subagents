@@ -78,3 +78,7 @@ export function envelopeRelationOf(facts: MemberFacts) {
 
 	return facts.relations.includes("siblings") ? "sibling" : "other";
 }
+
+export function relationIn(members: readonly TreeMember[], owner: TreeMember, other: TreeMember) {
+	return envelopeRelationOf(memberFactsIn(members, owner, other)) satisfies EnvelopeRelation;
+}
