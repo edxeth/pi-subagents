@@ -3,7 +3,7 @@ import { JOB_ID } from "../child-state/recorded-ids.ts";
 import { type CursorPosition, decodeCursor } from "../text/history-cursor.ts";
 import { SUBAGENT_STATUS_TOOL_NAME } from "../tools/tool-names.ts";
 import { parseSteps, type StepRange } from "./history/child-history-list.ts";
-import { clip, compileSearch, IGNORE_CASE_PREFIX, type SearchPattern } from "./history/search-pattern.ts";
+import { clip, compileSearch, IGNORE_CASE_PREFIX, type SearchPattern } from "../text/search-pattern.ts";
 
 const MAX_CONTEXT_LINES = 20;
 

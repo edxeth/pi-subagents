@@ -1,3 +1,5 @@
+import { escapeCodeUnit } from "./hidden-characters.ts";
+
 export interface DocPosition {
 	line: number;
 	char: number;
@@ -23,21 +25,15 @@ const CUT = "…";
 
 const CUT_BYTES = Buffer.byteLength(CUT);
 
-export function escapeCodeUnit(char: string) {
-	if (char === "\r") return "\\r";
-
-	return `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`;
-}
-
 export function escapeControl(text: string) {
 	return text.replace(CONTROL_CHARS, escapeCodeUnit);
 }
 
-function isHighSurrogate(code: number) {
+export function isHighSurrogate(code: number) {
 	return code >= 0xd800 && code <= 0xdbff;
 }
 
-function isLowSurrogate(code: number) {
+export function isLowSurrogate(code: number) {
 	return code >= 0xdc00 && code <= 0xdfff;
 }
 

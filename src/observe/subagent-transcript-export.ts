@@ -8,7 +8,7 @@ import {
 	TRANSCRIPT_EXPORTS_MAX_BYTES,
 	transcriptExportPath,
 } from "./transcript-export-lifetime.ts";
-import { type ChildStateRead, readChildStateSidecar } from "../child-state/child-state-sidecar.ts";
+import type { ChildStateRead } from "../child-state/child-state-sidecar.ts";
 import { SUBAGENT_STATUS_TOOL_NAME } from "../tools/tool-names.ts";
 
 export interface TranscriptObserver {
@@ -43,12 +43,12 @@ function formatMiBUp(bytes: number) {
 
 export async function transcriptView(
 	child: ObservedChild,
+	read: ChildStateRead,
 	observer: TranscriptObserver,
 	now: number,
 	signal?: AbortSignal,
 ) {
 	const label = childLabel(child);
-	const read = readChildStateSidecar(child.sessionFile);
 
 	if (writesNoTranscript(child, read)) {
 		const body = `${label} transcript: ${NO_TRANSCRIPT} Use its summary, ${SUBAGENT_STATUS_TOOL_NAME}({ who }).`;

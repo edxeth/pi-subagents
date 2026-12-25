@@ -5,7 +5,7 @@ import { type ChildStateRead, readChildStateSidecar } from "../../child-state/ch
 import { awaitMoveReceipt } from "../../messaging/background-ack.ts";
 import { ACK_WAIT_MS } from "../../messaging/receipt-wait.ts";
 import { type JobLetterSend, sendJobLetter, type SendResult, steerOperatorNote } from "./job-message-route.ts";
-import { inlinePlain } from "../../text/jobs-plain-text.ts";
+import { inlinePlain } from "../../text/plain-text.ts";
 import { type ForegroundCall, isForeground, type ListedJob, type MemberOwner, moveRoute } from "./jobs-tree.ts";
 
 const MS_PER_SECOND = 1000;

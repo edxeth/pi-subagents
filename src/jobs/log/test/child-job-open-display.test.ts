@@ -1,5 +1,5 @@
 import type { ChildJob } from "../../../child-state/child-state-sidecar.ts";
-import { compileSearch } from "../../../observe/history/search-pattern.ts";
+import { compileSearch } from "../../../text/search-pattern.ts";
 import { renderStatusResult } from "../../../observe/subagent-status-render.ts";
 import { openJobPage } from "../child-job-open.ts";
 import { summaryDisplay } from "../../../observe/child-observation.ts";

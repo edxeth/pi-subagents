@@ -1,4 +1,5 @@
-import { escapeCodeUnit, escapeControl } from "./document-pages.ts";
+import { escapeControl } from "./document-pages.ts";
+import { escapeLayout, escapeLoneSurrogates } from "./hidden-characters.ts";
 
 const ESC = String.fromCharCode(27);
 
@@ -16,17 +17,18 @@ const SEQUENCES = new RegExp(
 	"g",
 );
 
-// WARNING: direction marks, overrides and isolates reorder what follows them on screen; the line and paragraph separators break a line where no newline was meant.
-const BIDI = /[\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
-
-const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
-
 const TAB = "    ";
 
 function plain(text: string) {
-	return escapeControl(text.replace(SEQUENCES, "").replace(/\t/g, TAB))
-		.replace(BIDI, escapeCodeUnit)
-		.replace(LONE_SURROGATE, escapeCodeUnit);
+	return escapeLoneSurrogates(escapeLayout(escapeControl(text.replace(SEQUENCES, "").replace(/\t/g, TAB))));
+}
+
+export function untrustedText(text: string) {
+	return escapeControl(text.replace(/\r(?=\n)/g, ""));
+}
+
+export function inlineText(text: string) {
+	return untrustedText(text).replace(/\n/g, "\\n").replace(/\t/g, "\\t");
 }
 
 // WARNING: the boundary for a field drawn or sent on one line: no character of the result moves the cursor or styles text.

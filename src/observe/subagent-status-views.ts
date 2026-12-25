@@ -1,7 +1,9 @@
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
 import { type HistoryScope, runningIds } from "./history/child-history-entries.ts";
 import { listPage } from "./history/child-history-list.ts";
-import { OPEN_PAGE_BYTES, openPage } from "./history/child-history-open.ts";
+import { openPage } from "./history/child-history-open.ts";
+import { utf8Head } from "../text/cut-text.ts";
+import { OPEN_PAGE_BYTES } from "../text/open-page.ts";
 import { openJobPage } from "../jobs/log/child-job-open.ts";
 import { jobSearchHint } from "../jobs/log/child-jobs-view.ts";
 import {
@@ -25,9 +27,9 @@ import { isPidAlive } from "../process/pid-liveness.ts";
 import { findRunningSubagent } from "../child-run/running-registry.ts";
 import { type ChildStateRead, readChildStateSidecar } from "../child-state/child-state-sidecar.ts";
 import { activeBranchLines, readHistoryIndex } from "./history/session-history-index.ts";
-import type { SearchPattern } from "./history/search-pattern.ts";
+import type { SearchPattern } from "../text/search-pattern.ts";
 import { parseStatusRequest, type StatusParams, type StatusRequest } from "./subagent-status-request.ts";
-import { subagentStatusCall } from "./subagent-status-call.ts";
+import { subagentStatusCall } from "../text/subagent-call-text.ts";
 import { NO_TRANSCRIPT, NO_TRANSCRIPT_YET, transcriptView, writesNoTranscript } from "./subagent-transcript-export.ts";
 import { OBSERVATION_HEADER, type StatusDetails, type StatusDisplay } from "./subagent-status-display.ts";
 import { displayStep, openDisplay, withPageNotes } from "./subagent-status-display-build.ts";
@@ -72,11 +74,8 @@ function cutToBytes(text: string, bytes: number) {
 	const encoded = Buffer.from(text);
 
 	if (encoded.length <= bytes) return text;
-	let end = bytes;
 
-	while (end > 0 && (encoded[end] & 0xc0) === 0x80) end--;
-
-	return `${encoded.subarray(0, end).toString()}… (cut at ${bytes} bytes)`;
+	return `${utf8Head(encoded, bytes)}… (cut at ${bytes} bytes)`;
 }
 
 function deliver(header: string, allowance: number, body: string, details: StatusDetails, outcome: Outcome = "ok") {
@@ -393,7 +392,7 @@ async function childView(
 	const target = `${child.id}:${JSON.stringify({ ...request, who: undefined })}`;
 
 	if (request.view === "export") {
-		const exported = await transcriptView(child, observer, clock.now, signal);
+		const exported = await transcriptView(child, read, observer, clock.now, signal);
 
 		return {
 			view: { target, label: `${label}: transcript`, ...exported, display: note("muted", exported.body) },

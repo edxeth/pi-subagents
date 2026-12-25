@@ -16,7 +16,7 @@ import {
 } from "./job-message-route.ts";
 import type { JobsData, JobsScheduler } from "./jobs-data.ts";
 import { JobsOverlay } from "./jobs-overlay.ts";
-import { inlinePlain, multilinePlain } from "../../text/jobs-plain-text.ts";
+import { inlinePlain, multilinePlain } from "../../text/plain-text.ts";
 import { jobLog, memberJobs, ownJobs } from "./jobs-source.ts";
 import { registerActionShortcuts } from "../../keybindings/extension-keybindings.ts";
 import { jobGroups } from "./jobs-tree.ts";

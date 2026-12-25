@@ -1,5 +1,5 @@
 import type { Letter, MessageKind } from "./inbox.ts";
-import { inlinePlain } from "../text/jobs-plain-text.ts";
+import { inlinePlain } from "../text/plain-text.ts";
 import { formatElapsedSince } from "../text/elapsed-format.ts";
 import type { EnvelopeRelation } from "./tree/tree-view.ts";
 

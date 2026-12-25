@@ -1,6 +1,6 @@
 import type { JobState } from "../background-jobs.ts";
 import { RECORDED_FINISHED_JOBS } from "../../child-state/child-state-sidecar.ts";
-import { inlinePlain } from "../../text/jobs-plain-text.ts";
+import { inlinePlain } from "../../text/plain-text.ts";
 
 // WARNING: DESIGN.md "Layout": the split view starts at this width, the drill-in view below it.
 const SPLIT_MIN_WIDTH = 100;

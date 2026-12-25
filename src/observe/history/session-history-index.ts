@@ -8,7 +8,8 @@ import {
 	readJsonNumber,
 	readJsonString,
 } from "../../session/session-json.ts";
-import { activeBranch, type BranchLine, branchLine } from "./active-branch.ts";
+import { cutChars } from "../../text/cut-text.ts";
+import { activeBranch, type BranchLine, branchLine } from "../../session/active-branch.ts";
 import { type ScannedLine, scanSessionLine } from "./session-line-scan.ts";
 
 const READ_BLOCK_BYTES = 4 * 1024 * 1024;
@@ -106,9 +107,7 @@ const cache = new Map<string, IndexState>();
 let builds = 0;
 
 function preview(text: string) {
-	const line = text.replace(/\s+/g, " ").trim();
-
-	return line.length > PREVIEW_CHARS ? `${line.slice(0, PREVIEW_CHARS - 1)}…` : line;
+	return cutChars(text.replace(/\s+/g, " ").trim(), PREVIEW_CHARS);
 }
 
 export function contentText(content: JsonValue | undefined) {

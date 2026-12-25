@@ -7,7 +7,7 @@ import { ATTENTION_ALERT_MESSAGE_TYPE } from "../../alerts/alert-message.ts";
 import type { ChildAlertDetails } from "../../alerts/child-alerts.ts";
 import { formatAlertSilence } from "../../alerts/idle-alerts.ts";
 import type { OwnJobsAlertDetails } from "../../alerts/own-job-alerts.ts";
-import { untrustedText } from "../../observe/subagent-status-safe-display.ts";
+import { untrustedText } from "../../text/plain-text.ts";
 import { envelopeBody, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "../message-envelope.ts";
 import { ENVELOPE_RELATIONS } from "../tree/tree-view.ts";
 import {

@@ -14,7 +14,7 @@ import {
 	operatorMessageBody,
 	sendJobMessage,
 } from "../job-message-route.ts";
-import { multilinePlain } from "../../../text/jobs-plain-text.ts";
+import { multilinePlain } from "../../../text/plain-text.ts";
 import type { LogEvidence } from "../jobs-source.ts";
 import { jobRoute, type ListedJob } from "../jobs-tree.ts";
 import { hasControlCharacters, job, NOW, owner } from "./jobs-overlay.fixture.ts";

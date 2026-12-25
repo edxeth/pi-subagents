@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import { assert, describe, it } from "../../../../test/support/index.ts";
-import { TAB } from "../../../observe/subagent-status-paint.ts";
+import { TAB } from "../../../text/preview-rows.ts";
 import { terminalLogLine, terminalShownLine } from "../terminal-log-text.ts";
 
 const ESC = "\u001b";

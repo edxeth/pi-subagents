@@ -2,10 +2,10 @@ import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works
 import { shownTitle } from "../../text/job-title.ts";
 import { fitLine } from "../../text/overlay-rows.ts";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { type Highlight, icon } from "../../observe/subagent-status-paint.ts";
+import { type Highlight, icon } from "../../text/preview-rows.ts";
 import { jobState } from "../log/child-jobs-view.ts";
 import { ageText, jobStateLine, jobTime } from "./job-facts.ts";
-import { inlinePlain, multilinePlain } from "../../text/jobs-plain-text.ts";
+import { inlinePlain, multilinePlain } from "../../text/plain-text.ts";
 import type { LogSnapshot } from "./jobs-source.ts";
 import { isLastKnown, isRunning, type JobGroup, jobKey, type KeyHint, type ListedJob } from "./jobs-tree.ts";
 import type { DrawnRows, LogScroll, NewOutput } from "./log-scroll.ts";

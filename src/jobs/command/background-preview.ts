@@ -1,6 +1,6 @@
 import type { KeybindingHints, Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { hint, type Paint, PREVIEW_LINES } from "../../observe/subagent-status-paint.ts";
+import { hint, type Paint, PREVIEW_LINES } from "../../text/preview-rows.ts";
 
 const ESC = String.fromCharCode(27);
 

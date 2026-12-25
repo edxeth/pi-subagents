@@ -2,7 +2,7 @@ import { JOB_STOP_ESCALATION_MS } from "../background-job-group.ts";
 import type { BackgroundJob, OperatorCleanup } from "../background-jobs.ts";
 import { formatBinaryBytes, LOG_SIZE_LIMIT_BYTES } from "../log/background-job-log.ts";
 import { formatElapsed, formatElapsedSince } from "../../text/elapsed-format.ts";
-import { multilinePlain } from "../../text/jobs-plain-text.ts";
+import { multilinePlain } from "../../text/plain-text.ts";
 
 const MS_PER_SECOND = 1000;
 

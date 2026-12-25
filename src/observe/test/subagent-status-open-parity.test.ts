@@ -1,5 +1,6 @@
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
-import { openPage, OPEN_PAGE_BYTES } from "../history/child-history-open.ts";
+import { openPage } from "../history/child-history-open.ts";
+import { OPEN_PAGE_BYTES } from "../../text/open-page.ts";
 import type { JsonObject } from "../../session/session-json.ts";
 import type { StatusDetails } from "../subagent-status-display.ts";
 import { openDisplay } from "../subagent-status-display-build.ts";

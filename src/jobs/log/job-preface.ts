@@ -1,19 +1,17 @@
-import { documentItems, searchDocument, type SearchLimits } from "../../observe/history/pattern-search.ts";
-import type { SearchPattern } from "../../observe/history/search-pattern.ts";
+import { documentItems, searchDocument, type SearchLimits } from "../../text/pattern-search.ts";
+import type { SearchPattern } from "../../text/search-pattern.ts";
 import { type ChildJob, RECORDED_COMMAND_BYTES } from "../../child-state/child-state-sidecar.ts";
 import { escapeControl } from "../../text/document-pages.ts";
+import { CONTEXT_LINE_CHARS, MATCH_WINDOW_CHARS, MAX_HITS } from "../../text/open-page.ts";
 import { formatBinaryBytes, LOG_SIZE_LIMIT_BYTES } from "./background-job-log.ts";
 import type { JobLogOpen } from "./job-log-file.ts";
 import { GONE_LOG_REASON } from "./job-log-folders.ts";
 import {
 	contextText,
-	CONTEXT_LINE_CHARS,
 	CUT,
 	CUT_BYTES,
 	fitChars,
 	type KnownPosition,
-	MATCH_WINDOW_CHARS,
-	MAX_HITS,
 	type PageRow,
 	plainRow,
 	ROW_OVERHEAD,

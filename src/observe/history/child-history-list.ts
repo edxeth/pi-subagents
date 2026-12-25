@@ -10,8 +10,8 @@ import {
 	type SearchLimits,
 	startSearchClock,
 	stopSearchClock,
-} from "./pattern-search.ts";
-import type { SearchPattern } from "./search-pattern.ts";
+} from "../../text/pattern-search.ts";
+import type { SearchPattern } from "../../text/search-pattern.ts";
 import { searchItems } from "./entry-document.ts";
 import { entryLine, type HistoryScope, isAbandoned, stepDocument } from "./child-history-entries.ts";
 import { escapeControl } from "../../text/document-pages.ts";

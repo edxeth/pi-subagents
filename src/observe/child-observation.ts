@@ -13,7 +13,9 @@ import {
 	nestedNumber,
 } from "./history/session-history-index.ts";
 import { isJsonObject, parseJson, readJsonString } from "../session/session-json.ts";
+import { cutChars as cut } from "../text/cut-text.ts";
 import { escapeControl } from "../text/document-pages.ts";
+import { formatSize } from "../text/size-format.ts";
 import { stuckSigns } from "../alerts/child-attention.ts";
 import { jobDisplayRows, jobSummaryLines, runningJobs, runningJobsText } from "../jobs/log/child-jobs-view.ts";
 import {
@@ -24,9 +26,8 @@ import {
 	stateHealth,
 } from "./child-state-health.ts";
 import { formatCountingElapsed, formatElapsed, formatElapsedSince as age } from "../text/elapsed-format.ts";
-import { SUBAGENT_MESSAGE_TOOL_NAME } from "../tools/tool-names.ts";
-import { subagentStatusCall } from "./subagent-status-call.ts";
-import { cut, displayCallFromText } from "./subagent-status-display-build.ts";
+import { subagentMessageCall, subagentStatusCall } from "../text/subagent-call-text.ts";
+import { displayCallFromText } from "./subagent-status-display-build.ts";
 import type { DisplayRosterRow, StatusDisplay } from "./subagent-status-display.ts";
 
 const NAME_CHARS = 40;
@@ -330,7 +331,7 @@ function stateLines(facts: ChildFacts, read: ChildStateRead, history: HistoryRea
 }
 
 function messageHint(purpose: string, who: string, kind: "background" | "interrupt") {
-	return ` To ${purpose}: ${SUBAGENT_MESSAGE_TOOL_NAME}({ to: ${JSON.stringify(who)}, kind: "${kind}", message: "…" }).`;
+	return ` To ${purpose}: ${subagentMessageCall({ to: who, kind, message: "…" })}.`;
 }
 
 function nextCalls({ child: { id: who }, state, tool }: ChildFacts, history: HistoryRead | undefined) {
@@ -382,10 +383,8 @@ function buildNote(history: HistoryRead | undefined) {
 		return [];
 	}
 
-	const megabytes = (history.build.bytes / 1024 / 1024).toFixed(1);
-
 	return [
-		`note: read its whole session file (${megabytes} MB) in ${Math.round(history.build.ms)} ms to number its steps; later calls read only new lines`,
+		`note: read its whole session file (${formatSize(history.build.bytes)}) in ${Math.round(history.build.ms)} ms to number its steps; later calls read only new lines`,
 	];
 }
 

@@ -1,15 +1,17 @@
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { ChildBranchMove } from "../child-state/child-state-sidecar.ts";
 import {
 	isJsonObject,
 	type JsonObject,
 	type JsonValue,
+	parseJson,
 	readJsonBoolean,
 	readJsonNumber,
 	readJsonString,
 } from "../session/session-json.ts";
-import { readActiveBranch } from "./history/active-branch.ts";
+import { utf8Head, utf8Tail } from "../text/cut-text.ts";
+import { activeBranch, branchLine } from "../session/active-branch.ts";
 
 const EXPORT_FORMAT = "pi-subagents-transcript-export";
 
@@ -112,6 +114,76 @@ type ExportRecord =
 	| ThinkingLevelRecord
 	| ContextEditRecord;
 
+interface ParsedLines {
+	entries: JsonObject[];
+	malformed: number;
+	truncatedLast: boolean;
+}
+
+function parseLines(text: string) {
+	const lines = text.split("\n");
+	const parsed: ParsedLines = { entries: [], malformed: 0, truncatedLast: false };
+
+	for (const [index, line] of lines.entries()) {
+		if (line.trim() === "") continue;
+		let value: JsonValue;
+
+		try {
+			value = parseJson(line);
+		} catch {
+			if (index === lines.length - 1) parsed.truncatedLast = true;
+			else parsed.malformed += 1;
+			continue;
+		}
+
+		if (isJsonObject(value)) parsed.entries.push(value);
+		else parsed.malformed += 1;
+	}
+
+	return parsed satisfies ParsedLines;
+}
+
+type ActiveBranchRead =
+	| { kind: "missing" }
+	| {
+			kind: "ok";
+			header?: JsonObject;
+			branch: JsonObject[];
+			offBranch: number;
+			notes: string[];
+	  };
+
+function readActiveBranch(sessionFile: string, branchMove: ChildBranchMove | undefined) {
+	let text: string;
+
+	try {
+		text = readFileSync(sessionFile, "utf8");
+	} catch (error) {
+		if (error instanceof Error && "code" in error && error.code === "ENOENT")
+			return { kind: "missing" } satisfies ActiveBranchRead;
+
+		throw error;
+	}
+
+	const { entries, malformed, truncatedLast } = parseLines(text);
+	const lines = entries.map(branchLine);
+	const branch = [...activeBranch(lines, branchMove)].toReversed().map((line) => entries[line]);
+	const withId = entries.filter((entry, line) => entry.type !== "session" && lines[line].id !== undefined).length;
+	const notes: string[] = [];
+
+	if (truncatedLast) notes.push("the last line is still being written; it was skipped");
+
+	if (malformed > 0) notes.push(`${malformed} malformed lines skipped`);
+
+	return {
+		kind: "ok",
+		header: entries.find((entry) => entry.type === "session"),
+		branch,
+		offBranch: withId - branch.length,
+		notes,
+	} satisfies ActiveBranchRead;
+}
+
 interface ExportCounts {
 	thinkingBlocks: number;
 	systemMessages: number;
@@ -124,28 +196,12 @@ interface KeptText {
 	capped: boolean;
 }
 
-function headOf(buffer: Buffer, bytes: number) {
-	let end = bytes;
-
-	while (end > 0 && (buffer[end] & 0xc0) === 0x80) end--;
-
-	return buffer.subarray(0, end).toString("utf8");
-}
-
-function tailOf(buffer: Buffer, bytes: number) {
-	let start = buffer.length - bytes;
-
-	while (start < buffer.length && (buffer[start] & 0xc0) === 0x80) start++;
-
-	return buffer.subarray(start).toString("utf8");
-}
-
 function capped(text: string) {
 	const buffer = Buffer.from(text, "utf8");
 
 	if (buffer.length <= TOOL_RESULT_CAP_BYTES) return { text, capped: false } satisfies KeptText;
-	const head = headOf(buffer, TOOL_RESULT_CAP_BYTES / 2);
-	const tail = tailOf(buffer, TOOL_RESULT_CAP_BYTES / 2);
+	const head = utf8Head(buffer, TOOL_RESULT_CAP_BYTES / 2);
+	const tail = utf8Tail(buffer, TOOL_RESULT_CAP_BYTES / 2);
 	const cut = buffer.length - Buffer.byteLength(head) - Buffer.byteLength(tail);
 
 	return { text: `${head}\n[… ${cut} bytes cut by the transcript export …]\n${tail}`, capped: true } satisfies KeptText;

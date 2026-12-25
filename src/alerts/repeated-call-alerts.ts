@@ -4,7 +4,7 @@ import {
 	chargeAttentionAlert,
 	remainingAttentionAlerts,
 } from "../observe/observation-ledger.ts";
-import { subagentStatusCall } from "../observe/subagent-status-call.ts";
+import { subagentStatusCall } from "../text/subagent-call-text.ts";
 import { SUBAGENT_KILL_TOOL_NAME, SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_RESUME_TOOL_NAME } from "../tools/tool-names.ts";
 import type { RunningSubagent } from "../types.ts";
 import { cutLine } from "./alert-excerpts.ts";

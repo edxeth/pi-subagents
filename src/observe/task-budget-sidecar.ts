@@ -1,7 +1,7 @@
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { isJsonObject, type JsonValue, parseJson, readJsonNumber, readJsonString } from "../session/session-json.ts";
-import { sessionSidecarPath } from "../session/session-sidecars.ts";
+import { readSidecar, replaceSidecar, sessionSidecarPath } from "../session/session-sidecars.ts";
 
 const TASK_BUDGET_VERSION = 1;
 
@@ -19,11 +19,9 @@ export function getTaskBudgetSidecarPath(sessionFile: string) {
 
 export function writeTaskBudgetSidecar(sessionFile: string, budget: TaskBudget) {
 	const path = getTaskBudgetSidecarPath(sessionFile);
-	const temporary = `${path}.${process.pid}.tmp`;
 
 	mkdirSync(dirname(path), { recursive: true });
-	writeFileSync(temporary, JSON.stringify({ version: TASK_BUDGET_VERSION, ...budget }), "utf8");
-	renameSync(temporary, path);
+	replaceSidecar(path, JSON.stringify({ version: TASK_BUDGET_VERSION, ...budget }));
 }
 
 export function removeTaskBudgetSidecar(sessionFile: string) {
@@ -31,19 +29,18 @@ export function removeTaskBudgetSidecar(sessionFile: string) {
 }
 
 export function readTaskBudgetSidecar(sessionFile: string) {
-	let raw: string;
+	let raw: string | undefined;
 
 	try {
-		raw = readFileSync(getTaskBudgetSidecarPath(sessionFile), "utf8");
+		raw = readSidecar(getTaskBudgetSidecarPath(sessionFile));
 	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "ENOENT")
-			return { kind: "missing" } satisfies TaskBudgetRead;
-
 		return {
 			kind: "unreadable",
 			reason: error instanceof Error ? error.message : String(error),
 		} satisfies TaskBudgetRead;
 	}
+
+	if (raw === undefined) return { kind: "missing" } satisfies TaskBudgetRead;
 
 	let parsed: JsonValue;
 

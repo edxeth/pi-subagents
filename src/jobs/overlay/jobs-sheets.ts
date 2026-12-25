@@ -10,7 +10,7 @@ import {
 import { editorTakesKey } from "../../keybindings/editor-key-use.ts";
 import { fitLine } from "../../text/overlay-rows.ts";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { inlinePlain, multilinePlain } from "../../text/jobs-plain-text.ts";
+import { inlinePlain, multilinePlain } from "../../text/plain-text.ts";
 import { cut, jobIcon, jobName } from "./jobs-render.ts";
 import {
 	jobKey,

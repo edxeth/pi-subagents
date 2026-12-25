@@ -1,5 +1,5 @@
-import { TAB } from "../../observe/subagent-status-paint.ts";
-import { untrustedText } from "../../observe/subagent-status-safe-display.ts";
+import { TAB } from "../../text/preview-rows.ts";
+import { untrustedText } from "../../text/plain-text.ts";
 
 // WARNING: the last alternative drops a stray escape or C1 introducer, so a second cleaning (the TUI's, of text the model read cleaned) finds no sequence.
 const ESCAPE_SEQUENCES = new RegExp(

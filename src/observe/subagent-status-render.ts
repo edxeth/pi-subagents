@@ -32,11 +32,12 @@ import {
 	callLanguage,
 	plainInlineCall,
 	inlineCall,
-} from "./subagent-status-paint.ts";
+} from "../text/preview-rows.ts";
 import { renderSummary } from "./subagent-status-render-summary.ts";
-import { IGNORE_CASE_PREFIX } from "./history/search-pattern.ts";
+import { IGNORE_CASE_PREFIX } from "../text/search-pattern.ts";
 import { namedJob, type StatusParams } from "./subagent-status-request.ts";
-import { safeDisplay, untrustedText } from "./subagent-status-safe-display.ts";
+import { safeDisplay } from "./subagent-status-safe-display.ts";
+import { untrustedText } from "../text/plain-text.ts";
 
 const TOOL_NAME_WIDTH = 10;
 

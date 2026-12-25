@@ -1,6 +1,7 @@
 import { formatSize } from "../../text/size-format.ts";
 import { escapeControl } from "../../text/document-pages.ts";
 import { encodeCursor } from "../../text/history-cursor.ts";
+import { CONTEXT_LINE_CHARS, CUT_LINE_BYTES, OPEN_DEFAULT_BYTES } from "../../text/open-page.ts";
 import { logIdentity, type OpenJobLog, readLogBytes } from "./job-log-file.ts";
 import { charStartAtOrAfter, decodeBytes, NEWLINE, unfinishedTail } from "./job-log-text.ts";
 
@@ -21,16 +22,6 @@ export const CUT = "…";
 export const CUT_BYTES = Buffer.byteLength(CUT);
 
 export const ROW_OVERHEAD = Buffer.byteLength("│ ") + 1;
-
-export const MAX_HITS = 200;
-
-export const CONTEXT_LINE_CHARS = 400;
-
-export const MATCH_WINDOW_CHARS = 150;
-
-const OPEN_DEFAULT_BYTES = 4096;
-
-const CUT_LINE_BYTES = 200;
 
 export function numberWidth(line: number | undefined, budget: number) {
 	return String((line ?? 0) + 1 + Math.max(0, budget)).length;

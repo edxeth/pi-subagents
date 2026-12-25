@@ -1,5 +1,5 @@
 import { createContext, Script } from "node:vm";
-import type { DocPosition } from "../../text/document-pages.ts";
+import { type DocPosition, isHighSurrogate, isLowSurrogate } from "./document-pages.ts";
 import type { SearchPattern } from "./search-pattern.ts";
 
 const SEARCH_SLICE_MS = 30;
@@ -342,10 +342,8 @@ function codeAt(doc: DocumentText, offset: number) {
 
 function isPairSplit(doc: DocumentText, at: number) {
 	if (at <= 0 || at >= doc.end) return false;
-	const high = codeAt(doc, at - 1);
-	const low = codeAt(doc, at);
 
-	return high >= 0xd800 && high <= 0xdbff && low >= 0xdc00 && low <= 0xdfff;
+	return isHighSurrogate(codeAt(doc, at - 1)) && isLowSurrogate(codeAt(doc, at));
 }
 
 function textBetween(doc: DocumentText, from: number, to: number) {

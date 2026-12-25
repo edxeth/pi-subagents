@@ -1,5 +1,5 @@
 import type { ChildStateSnapshot } from "../child-state/child-state-sidecar.ts";
-import { subagentStatusCall } from "../observe/subagent-status-call.ts";
+import { subagentStatusCall } from "../text/subagent-call-text.ts";
 import type { RunningSubagent } from "../types.ts";
 import { alertMessage } from "./alert-message.ts";
 import {

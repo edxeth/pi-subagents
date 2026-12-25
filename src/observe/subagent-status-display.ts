@@ -1,16 +1,6 @@
-export const CUT_NOTE = "… cut: the More call below reads on from here";
+import type { DisplayCall, DisplayState } from "../text/preview-rows.ts";
 
 export const OBSERVATION_HEADER = "Observation data from";
-
-export type DisplayState = "running" | "ok" | "error" | "none";
-
-export interface DisplayCall {
-	tool: string;
-	code?: string | undefined;
-	language?: string | undefined;
-	path?: string | undefined;
-	text?: string | undefined;
-}
 
 export interface DisplayStep {
 	number: string;

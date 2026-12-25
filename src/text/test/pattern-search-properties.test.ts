@@ -1,8 +1,8 @@
 import * as fc from "fast-check";
-import type { DocPosition } from "../../../text/document-pages.ts";
+import type { DocPosition } from "../document-pages.ts";
 import { documentItems, itemPosition, mayReachBeyondContext, scanItems, startSearchClock } from "../pattern-search.ts";
 import { compileSearch } from "../search-pattern.ts";
-import { assert, describe, it } from "../../../../test/support/index.ts";
+import { assert, describe, it } from "../../../test/support/index.ts";
 
 const BOUNDED = ["a\\nb", "ab", "^b", "a$", "b\\n\\na", "^$", "😀a", "a\\n😀", "(?<=b)a"];
 

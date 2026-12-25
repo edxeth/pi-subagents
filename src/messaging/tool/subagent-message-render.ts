@@ -4,7 +4,7 @@ import { type Component, Text } from "@earendil-works/pi-tui";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import { plainReceiptState, readReceiptState } from "../receipt-state.ts";
-import { inlinePlain, multilinePlain } from "../../text/jobs-plain-text.ts";
+import { inlinePlain, multilinePlain } from "../../text/plain-text.ts";
 import type { SendReceipt } from "../message-sender.ts";
 import { formatMessageBody, reuseText } from "./message-box.ts";
 import { DEFAULT_MESSAGE_KIND, messageNoun } from "./message-kinds.ts";

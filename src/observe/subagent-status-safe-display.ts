@@ -1,21 +1,13 @@
-import { escapeControl } from "../text/document-pages.ts";
 import { shownTitle } from "../text/job-title.ts";
+import { untrustedText } from "../text/plain-text.ts";
+import type { DisplayCall } from "../text/preview-rows.ts";
 import type {
-	DisplayCall,
 	DisplayJob,
 	DisplayOutput,
 	DisplayRosterRow,
 	DisplayStep,
 	StatusDisplay,
 } from "./subagent-status-display.ts";
-
-export function untrustedText(text: string) {
-	return escapeControl(text.replace(/\r(?=\n)/g, ""));
-}
-
-export function inlineText(text: string) {
-	return untrustedText(text).replace(/\n/g, "\\n").replace(/\t/g, "\\t");
-}
 
 // WARNING: name every field and spread none: a field added to a display type then fails to compile until it is escaped here.
 type EveryField<T> = { [K in keyof Required<T>]: T[K] };

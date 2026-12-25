@@ -1,6 +1,6 @@
-import { searchDocument, searchNotes, type SearchLimits, skippedPieceNote } from "./pattern-search.ts";
+import { searchDocument, searchNotes, type SearchLimits, skippedPieceNote } from "../../text/pattern-search.ts";
 import { type EntryDocument, searchItems } from "./entry-document.ts";
-import type { SearchPattern } from "./search-pattern.ts";
+import type { SearchPattern } from "../../text/search-pattern.ts";
 import { availability, entrySummary, type HistoryScope, isAbandoned, stepDocument } from "./child-history-entries.ts";
 import type { HistoryEntry } from "./session-history-index.ts";
 import { formatSize } from "../../text/size-format.ts";
@@ -11,26 +11,16 @@ import {
 	renderFrom,
 	renderSegment,
 } from "../../text/document-pages.ts";
-import { type CursorPosition, encodeCursor } from "../../text/history-cursor.ts";
-
-const OPEN_DEFAULT_BYTES = 4096;
-
-const CUT_LINE_BYTES = 200;
-
-export const OPEN_PAGE_BYTES = 16 * 1024;
-
-const MATCH_WINDOW_CHARS = 150;
-
-const CONTEXT_LINE_CHARS = 400;
-
-const MAX_HITS = 200;
-
-export interface OpenRequest {
-	number: string;
-	cursor: CursorPosition | undefined;
-	pattern: SearchPattern | undefined;
-	context: number;
-}
+import { encodeCursor } from "../../text/history-cursor.ts";
+import {
+	CONTEXT_LINE_CHARS,
+	CUT_LINE_BYTES,
+	MATCH_WINDOW_CHARS,
+	MAX_HITS,
+	OPEN_DEFAULT_BYTES,
+	OPEN_PAGE_BYTES,
+	type OpenRequest,
+} from "../../text/open-page.ts";
 
 export interface PageCut {
 	from: DocPosition;

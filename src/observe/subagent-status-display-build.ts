@@ -6,18 +6,13 @@ import {
 	stepDocument,
 } from "./history/child-history-entries.ts";
 import type { PageCut } from "./history/child-history-open.ts";
+import { cutChars as cut } from "../text/cut-text.ts";
 import { formatSize } from "../text/size-format.ts";
-import { entryArguments } from "./history/entry-document.ts";
+import { type ArgumentLines, entryArguments } from "./history/entry-document.ts";
 import type { HistoryEntry } from "./history/session-history-index.ts";
 import { isJsonObject, type JsonValue, parseJson, readJsonString } from "../session/session-json.ts";
-import {
-	CUT_NOTE,
-	type DisplayCall,
-	type DisplayOutput,
-	type DisplayState,
-	type DisplayStep,
-	type StatusDisplay,
-} from "./subagent-status-display.ts";
+import { CUT_NOTE, type DisplayCall, type DisplayState } from "../text/preview-rows.ts";
+import type { DisplayOutput, DisplayStep, StatusDisplay } from "./subagent-status-display.ts";
 
 const CALL_TEXT_CHARS = 200;
 
@@ -29,10 +24,6 @@ const REPLY_CHARS = 200;
 const SCRIPT_HEADER = /^Script (completed|failed)$/;
 
 const SCRIPT_HEADER_LINES = 3;
-
-export function cut(text: string, chars: number) {
-	return text.length > chars ? `${text.slice(0, chars - 1)}…` : text;
-}
 
 const CODE_ARGUMENTS = [
 	{ key: "command", language: "bash" },
@@ -230,33 +221,18 @@ interface ArgumentSpans {
 	value: Span[];
 }
 
-// WARNING: mirrors addArguments in entry-document.ts line for line; change both together.
-function argumentSpans(lines: string[], args: JsonValue | undefined) {
-	const found: ArgumentSpans[] = [];
-
-	if (!isJsonObject(args)) return found;
-	let at = 1;
-
-	for (const [key, value] of Object.entries(args)) {
-		const text = readJsonString(value);
-
-		if (text === undefined || !text.includes("\n")) {
-			const span = { line: at, from: 0, to: lines[at]?.length ?? 0 };
-			found.push({ key, spans: [span], value: [{ ...span, from: key.length + 2 }] });
-			at++;
-			continue;
-		}
-
-		const count = text.split("\n").length;
-		found.push({
-			key,
-			spans: [{ line: at, from: 0, to: lines[at]?.length ?? 0 }, ...lineSpans(lines, at + 1, at + 1 + count, "  ")],
-			value: lineSpans(lines, at + 1, at + 1 + count),
-		});
-		at += count + 1;
-	}
-
-	return found;
+function argumentSpans(lines: string[], args: ArgumentLines[]) {
+	return args.map(({ key, from, value, to }) => ({
+		key,
+		spans: [
+			...lineSpans(lines, from, value.line),
+			...lineSpans(lines, value.line, to, value.line > from ? "  " : undefined),
+		],
+		value: [
+			{ line: value.line, from: value.char, to: lines[value.line].length },
+			...lineSpans(lines, value.line + 1, to),
+		],
+	})) satisfies ArgumentSpans[];
 }
 
 function markedList(shown: Visible) {
@@ -269,9 +245,8 @@ function toolOpen(scope: HistoryScope, entry: HistoryEntry, pageCut: PageCut | u
 	const document = stepDocument(scope, entry);
 	const lines = document.lines;
 	const outputLabel = document.labels.at(-1) ?? lines.length;
-	const recorded = entryArguments(scope.index, entry);
-	const { call, codeKey, shownKeys }: ReadCall = readCall(entry.name ?? "tool", recorded);
-	const args = argumentSpans(lines, recorded);
+	const { call, codeKey, shownKeys }: ReadCall = readCall(entry.name ?? "tool", entryArguments(scope.index, entry));
+	const args = argumentSpans(lines, document.arguments);
 	const codeSpans = args.find((arg) => arg.key === codeKey)?.value;
 	const code = codeSpans === undefined ? undefined : visibleSpans(lines, codeSpans, pageCut);
 

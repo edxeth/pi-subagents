@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { openPage } from "../child-history-open.ts";
 import type { HistoryScope } from "../child-history-entries.ts";
 import { decodeCursor, encodeCursor } from "../../../text/history-cursor.ts";
-import { compileSearch, type SearchPattern } from "../search-pattern.ts";
+import { compileSearch, type SearchPattern } from "../../../text/search-pattern.ts";
 import { activeBranchLines, readHistoryIndex } from "../session-history-index.ts";
 import { assert, createTestDir, describe, it } from "../../../../test/support/index.ts";
 import { historyScope } from "../../../../test/support/history-scope.ts";

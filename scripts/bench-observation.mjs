@@ -6,7 +6,7 @@ import { runningIds } from "../src/observe/history/child-history-entries.ts";
 import { listPage, parseSteps } from "../src/observe/history/child-history-list.ts";
 import { openPage } from "../src/observe/history/child-history-open.ts";
 import { formatSummary } from "../src/observe/child-observation.ts";
-import { compileSearch } from "../src/observe/history/search-pattern.ts";
+import { compileSearch } from "../src/text/search-pattern.ts";
 import { activeBranchLines, readHistoryIndex } from "../src/observe/history/session-history-index.ts";
 
 const LARGE_EVERY = 200;

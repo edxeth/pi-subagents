@@ -11,7 +11,7 @@ import {
 	type Paint,
 	plainCode,
 	ROW_CALL_WIDTH,
-} from "../../observe/subagent-status-paint.ts";
+} from "../../text/preview-rows.ts";
 
 export interface JobHeadOptions {
 	name?: "job" | "id" | "none";

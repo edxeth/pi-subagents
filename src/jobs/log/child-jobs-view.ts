@@ -1,6 +1,7 @@
 import type { ChildJob, ChildStateRead, ChildStateSnapshot } from "../../child-state/child-state-sidecar.ts";
-import type { DisplayJob, DisplayState } from "../../observe/subagent-status-display.ts";
-import { subagentStatusCall } from "../../observe/subagent-status-call.ts";
+import type { DisplayJob } from "../../observe/subagent-status-display.ts";
+import type { DisplayState } from "../../text/preview-rows.ts";
+import { subagentStatusCall } from "../../text/subagent-call-text.ts";
 import { escapeControl } from "../../text/document-pages.ts";
 import { formatElapsed, formatElapsedSince as age } from "../../text/elapsed-format.ts";
 

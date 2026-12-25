@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { agentTag } from "../agents/agent-tag.ts";
 import type { ChildStateSnapshot } from "../child-state/child-state-sidecar.ts";
 import type { MessageKind } from "../messaging/inbox.ts";
-import { SUBAGENT_KILL_TOOL_NAME, SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_RESUME_TOOL_NAME } from "../tools/tool-names.ts";
+import { subagentMessageCall } from "../text/subagent-call-text.ts";
+import { SUBAGENT_KILL_TOOL_NAME, SUBAGENT_RESUME_TOOL_NAME } from "../tools/tool-names.ts";
 import type { RunningSubagent } from "../types.ts";
 import type { IdleAlertChain, SilenceClock } from "./idle-alerts.ts";
 
@@ -41,7 +42,7 @@ export function childTitle(child: RunningSubagent) {
 }
 
 export function messageCall(child: RunningSubagent, kind: MessageKind, message: string) {
-	return `${SUBAGENT_MESSAGE_TOOL_NAME}({ to: "${child.id}", kind: "${kind}", message: "<${message}>" })`;
+	return subagentMessageCall({ to: child.id, kind, message: `<${message}>` });
 }
 
 export interface SilentChild {

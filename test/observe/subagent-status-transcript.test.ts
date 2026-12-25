@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { chargeObservationBytes, OBSERVATION_RUN_BYTES } from "../../src/observe/observation-ledger.ts";
 import { TRANSCRIPT_EXPORTS_MAX_BYTES } from "../../src/observe/transcript-export-lifetime.ts";
-import { writeChildStateSidecar } from "../../src/child-state/child-state-sidecar.ts";
+import { readChildStateSidecar, writeChildStateSidecar } from "../../src/child-state/child-state-sidecar.ts";
 import { registerSubagentStatusTool } from "../../src/observe/subagent-status-tool.ts";
 import { transcriptView } from "../../src/observe/subagent-transcript-export.ts";
 import type { RunningSubagent } from "../../src/types.ts";
@@ -150,7 +150,14 @@ void describe("subagent_status transcript level", () => {
 		const abort = new AbortController();
 		abort.abort();
 		const observing = { cwd: ctx.cwd, sessionId: ctx.sessionManager.getSessionId() };
-		const view = await transcriptView(child, observing, Date.now(), abort.signal);
+
+		const view = await transcriptView(
+			child,
+			readChildStateSidecar(child.sessionFile),
+			observing,
+			Date.now(),
+			abort.signal,
+		);
 
 		assert.match(view.body, /not exported: the call was cancelled/);
 		assert.equal(existsSync(exportsDir) && readdirSync(exportsDir).length > 0, false, "no export file");

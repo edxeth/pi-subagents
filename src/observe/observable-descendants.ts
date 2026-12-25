@@ -3,6 +3,7 @@ import {
 	type AddressingWords,
 	describeTreeMember,
 	reachableList,
+	reachableMembers,
 	resolveTreeAddress,
 	type TreeAddressing,
 	type TreeResolution,
@@ -43,23 +44,13 @@ function addressingOf(view: ObserverView) {
 	} satisfies TreeAddressing;
 }
 
-function byCodePoint(a: string, b: string) {
-	return a < b ? -1 : a > b ? 1 : 0;
-}
-
 export function observableMembers(view: ObserverView) {
 	const addressing = addressingOf(view);
-	const { members, self } = addressing;
 
-	return members
-		.filter((member) => member.running && addressing.reachable(member))
-		.map((member) => ({
-			member,
-			rank: member.parentInbox === self.inbox ? 0 : 1,
-			path: treePath(members, member) ?? "",
-		}))
-		.toSorted((a, b) => a.rank - b.rank || byCodePoint(a.path, b.path) || byCodePoint(a.member.id, b.member.id))
-		.map(({ member }) => member);
+	return reachableMembers(
+		addressing,
+		addressing.members.filter((member) => member.running),
+	);
 }
 
 export function resolveObservedMember(view: ObserverView, who: string) {

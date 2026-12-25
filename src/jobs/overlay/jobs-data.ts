@@ -1,7 +1,7 @@
 import type { TUI } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import type { OperatorStop } from "../background-jobs.ts";
-import type { Highlight } from "../../observe/subagent-status-paint.ts";
+import type { Highlight } from "../../text/preview-rows.ts";
 import type { MoveResult } from "./foreground-move-route.ts";
 import type { SendResult } from "./job-message-route.ts";
 import type { LogEvidence, LogSnapshot } from "./jobs-source.ts";

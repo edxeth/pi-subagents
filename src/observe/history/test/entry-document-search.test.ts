@@ -1,8 +1,8 @@
 import * as fc from "fast-check";
 import { type EntryDocument, searchItems } from "../entry-document.ts";
 import type { DocPosition } from "../../../text/document-pages.ts";
-import { itemPosition, scanItems, startSearchClock } from "../pattern-search.ts";
-import { compileSearch } from "../search-pattern.ts";
+import { itemPosition, scanItems, startSearchClock } from "../../../text/pattern-search.ts";
+import { compileSearch } from "../../../text/search-pattern.ts";
 import { assert, describe, it } from "../../../../test/support/index.ts";
 
 const PATTERNS = ["^$", "a\\nb", "^b", "a$", "b\\n\\na", "^", "rguments", "output"];
@@ -68,7 +68,7 @@ const part = fc.oneof(
 );
 
 const entryDocument = fc.array(part, { minLength: 1, maxLength: 12 }).map((parts) => {
-	const document: EntryDocument = { lines: [], labels: [] };
+	const document: EntryDocument = { lines: [], labels: [], arguments: [] };
 
 	for (const each of parts) {
 		if ("label" in each) document.labels.push(document.lines.length);
@@ -83,6 +83,7 @@ void describe("search of an entry document skips its labels (review F2)", () => 
 		const document: EntryDocument = {
 			lines: ["arguments:", "command: echo ok", "output:", "before after"],
 			labels: [0, 2],
+			arguments: [],
 		};
 
 		assert.deepEqual(await hits(document, "^$", { line: 0, char: 0 }), []);

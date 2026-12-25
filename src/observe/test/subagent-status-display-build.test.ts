@@ -1,6 +1,6 @@
 import type { JsonObject } from "../../session/session-json.ts";
 import { listPage } from "../history/child-history-list.ts";
-import { compileSearch } from "../history/search-pattern.ts";
+import { compileSearch } from "../../text/search-pattern.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 import { historyScope } from "../../../test/support/history-scope.ts";
 import { ObservationSession, textBlock, toolCallBlock } from "../../../test/support/observation-sessions.ts";

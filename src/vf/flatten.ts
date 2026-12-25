@@ -1,12 +1,24 @@
+import { activeBranch, branchLine } from "../session/active-branch.ts";
 import { getEntries } from "../session/session.ts";
-import { activeBranch } from "../session/session-branch.ts";
-import { readJsonObject, readJsonString, type JsonObject, type JsonValue } from "../session/session-json.ts";
+import {
+	isJsonObject,
+	readJsonObject,
+	readJsonString,
+	type JsonObject,
+	type JsonValue,
+} from "../session/session-json.ts";
 
 export const TRACE_BLOCK_LIMIT = 4096;
 
 export const TRACE_TOTAL_BUDGET = 24_000;
 
 const EMPTY_TRACE_SENTINEL = "(no trajectory data)";
+
+function rootToLeaf(sessionFile: string) {
+	const entries = getEntries(sessionFile).filter(isJsonObject);
+
+	return [...activeBranch(entries.map(branchLine), undefined)].toReversed().map((line) => entries[line]);
+}
 
 function textOrEmpty(value: JsonValue | undefined) {
 	return readJsonString(value) ?? "";
@@ -118,7 +130,7 @@ function capBlock(text: string) {
 }
 
 export function flattenSessionTrace(sessionFile: string) {
-	const blocks = activeBranch(getEntries(sessionFile)).flatMap(entryBlocks).map(capBlock);
+	const blocks = rootToLeaf(sessionFile).flatMap(entryBlocks).map(capBlock);
 
 	if (blocks.length === 0) return EMPTY_TRACE_SENTINEL;
 

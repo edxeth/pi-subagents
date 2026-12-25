@@ -14,7 +14,7 @@ import {
 	readJsonString,
 } from "../../session/session-json.ts";
 import type { DocPosition } from "../../text/document-pages.ts";
-import { documentItems } from "./pattern-search.ts";
+import { documentItems } from "../../text/pattern-search.ts";
 import { formatSize } from "../../text/size-format.ts";
 
 const PI_ARGUMENTS_PER_CALL_KIB = 8;
@@ -31,11 +31,11 @@ export interface ArgumentLines {
 export interface EntryDocument {
 	lines: string[];
 	labels: number[];
-	arguments?: ArgumentLines[];
+	arguments: ArgumentLines[];
 }
 
 function plainDocument(lines: string[]) {
-	const document: EntryDocument = { lines, labels: [] };
+	const document: EntryDocument = { lines, labels: [], arguments: [] };
 
 	return document;
 }

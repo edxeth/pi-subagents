@@ -1,6 +1,18 @@
 import { getLanguageFromPath, type KeybindingHints, type Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { CUT_NOTE, type DisplayCall, type DisplayState } from "./subagent-status-display.ts";
+import { isHighSurrogate, isLowSurrogate } from "./document-pages.ts";
+
+export const CUT_NOTE = "… cut: the More call below reads on from here";
+
+export type DisplayState = "running" | "ok" | "error" | "none";
+
+export interface DisplayCall {
+	tool: string;
+	code?: string | undefined;
+	language?: string | undefined;
+	path?: string | undefined;
+	text?: string | undefined;
+}
 
 export const PREVIEW_LINES = 10;
 
@@ -102,14 +114,14 @@ export function clipLine(line: string, rows: number, fromEnd: boolean, width: nu
 	if (line.length <= chars) return line;
 
 	if (!fromEnd) {
-		const end = /[\ud800-\udbff]/.test(line[chars - 1]) ? chars - 1 : chars;
+		const end = isHighSurrogate(line.charCodeAt(chars - 1)) ? chars - 1 : chars;
 
 		return line.slice(0, end);
 	}
 
 	const start = line.length - chars;
 
-	return line.slice(/[\udc00-\udfff]/.test(line[start]) ? start + 1 : start);
+	return line.slice(isLowSurrogate(line.charCodeAt(start)) ? start + 1 : start);
 }
 
 export function preview<T>(items: T[], bound: Bound<T>, paint: Paint) {

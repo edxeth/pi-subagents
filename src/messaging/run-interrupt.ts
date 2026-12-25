@@ -1,14 +1,10 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { IncomingMessage } from "./message-envelope.ts";
-import { formatElapsed } from "../text/elapsed-format.ts";
+import { formatRan } from "../text/elapsed-format.ts";
 
 const ARGS_CHARS = 2048;
 
 const LINE_ARGS_CHARS = 200;
-
-const MS_PER_SECOND = 1000;
-
-const SECONDS_WITH_TENTHS = 60;
 
 export interface StoppedCall {
 	name: string;
@@ -73,12 +69,6 @@ export function interruptOnlySignal(signal: AbortSignal | undefined) {
 
 function cap(text: string, chars: number) {
 	return text.length > chars ? `${text.slice(0, chars - 1)}…` : text;
-}
-
-export function formatRan(ms: number) {
-	const seconds = ms / MS_PER_SECOND;
-
-	return seconds < SECONDS_WITH_TENTHS ? `${seconds.toFixed(1)}s` : formatElapsed(seconds);
 }
 
 export function describeStoppedCalls(stopped: readonly StoppedCall[]) {

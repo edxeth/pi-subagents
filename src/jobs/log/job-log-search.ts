@@ -7,20 +7,18 @@ import {
 	skippedPieceNote,
 	startSearchClock,
 	stopSearchClock,
-} from "../../observe/history/pattern-search.ts";
-import type { SearchPattern } from "../../observe/history/search-pattern.ts";
+} from "../../text/pattern-search.ts";
+import type { SearchPattern } from "../../text/search-pattern.ts";
 import { escapeControl } from "../../text/document-pages.ts";
+import { CONTEXT_LINE_CHARS, MATCH_WINDOW_CHARS, MAX_HITS } from "../../text/open-page.ts";
 import { type OpenJobLog, readLogBytes } from "./job-log-file.ts";
 import {
-	CONTEXT_LINE_CHARS,
 	contextText,
 	CUT,
 	fitChars,
 	type KnownPosition,
 	type LogPosition,
 	logCursor,
-	MATCH_WINDOW_CHARS,
-	MAX_HITS,
 	numberWidth,
 	type PageRow,
 	plainRow,

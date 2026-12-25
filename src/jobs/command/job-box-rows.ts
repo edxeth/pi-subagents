@@ -7,8 +7,8 @@ import { terminalLogLine } from "../log/terminal-log-text.ts";
 import type { DisplayWarning } from "./background-command-display.ts";
 import { type Block, blockRows, fitRow, hangingRows, wrapRows } from "./background-preview.ts";
 import { resultText } from "./pi-bash-result.ts";
-import { codeLines, type Paint, plainCode } from "../../observe/subagent-status-paint.ts";
-import { inlineText } from "../../observe/subagent-status-safe-display.ts";
+import { codeLines, type Paint, plainCode } from "../../text/preview-rows.ts";
+import { inlineText } from "../../text/plain-text.ts";
 
 const LOG_LABEL = "Log: ";
 

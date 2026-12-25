@@ -5,7 +5,8 @@ import { olderChildHint } from "./incoming-letter.ts";
 import { ACK_WAIT_MS, pollReceipt, type ReceiptWait } from "./receipt-wait.ts";
 import type { MessageRecipient, SendReceipt } from "./message-sender.ts";
 import { readReceiptState } from "./receipt-state.ts";
-import { describeStoppedCalls, formatRan } from "./run-interrupt.ts";
+import { describeStoppedCalls } from "./run-interrupt.ts";
+import { formatRan } from "../text/elapsed-format.ts";
 
 type ChildInterrupt = NonNullable<ChildStateSnapshot["interrupt"]>;
 

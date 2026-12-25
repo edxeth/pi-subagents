@@ -1,4 +1,11 @@
-// WARNING: imports nothing: the child's state file decoder loads it, and the child graph loads no pi-tui or typebox.
+// WARNING: imports only a leaf without imports: the child's state file decoder loads it, and the child graph loads no pi-tui or typebox.
+import {
+	escapeCodeUnit,
+	escapeLayout,
+	escapeLoneSurrogates,
+	LAYOUT_CHAR,
+	LONE_SURROGATE,
+} from "./hidden-characters.ts";
 
 const TITLE_MAX_CHARS = 80;
 
@@ -10,14 +17,7 @@ const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 // oxlint-disable-next-line no-control-regex -- control characters are what a title refuses
 const CONTROLS = /[\u0000-\u001f\u007f-\u009f]/;
 
-const LAYOUT_CHARS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\u2028\u2029]/;
-
-// oxlint-disable-next-line no-control-regex -- control characters are what shown text escapes
-const SHOWN_ESCAPES = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\u2028\u2029]/g;
-
-const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
-
-const LONE_SURROGATES = new RegExp(LONE_SURROGATE.source, "g");
+const SHOWN_CONTROLS = new RegExp(CONTROLS.source, "g");
 
 const LETTER_OR_DIGIT = /[\p{L}\p{Nd}]/u;
 
@@ -44,7 +44,7 @@ function titleCheck(raw: string) {
 
 	if (CONTROLS.test(raw)) return refused("a title has no line break, tab or other control character");
 
-	if (LAYOUT_CHARS.test(raw)) return refused("a title has no direction mark, direction override or line separator");
+	if (LAYOUT_CHAR.test(raw)) return refused("a title has no direction mark, direction override or line separator");
 
 	if (LONE_SURROGATE.test(raw)) return refused("a title has no lone UTF-16 surrogate");
 	const title = raw.replace(EDGE_SPACES, "");
@@ -78,17 +78,13 @@ export function storedTitle(title: string) {
 function escapeOne(char: string) {
 	if (char === "\n") return "\\n";
 
-	if (char === "\t") return "\\t";
-
-	if (char === "\r") return "\\r";
-
-	return `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`;
+	return char === "\t" ? "\\t" : escapeCodeUnit(char);
 }
 
 export function escapeHidden(text: string) {
-	return text.replace(SHOWN_ESCAPES, escapeOne);
+	return escapeLayout(text.replace(SHOWN_CONTROLS, escapeOne));
 }
 
 export function shownTitle(title: string) {
-	return escapeHidden(title.replace(LONE_SURROGATES, escapeOne)).replace(EDGE_SPACES, "");
+	return escapeHidden(escapeLoneSurrogates(title)).replace(EDGE_SPACES, "");
 }

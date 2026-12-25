@@ -22,7 +22,7 @@ import {
 	renderBackgroundResult,
 } from "../../src/jobs/command/background-command-render.ts";
 import { registerBackgroundExitRenderer } from "../../src/jobs/command/background-exit-render.ts";
-import type { Paint } from "../../src/observe/subagent-status-paint.ts";
+import type { Paint } from "../../src/text/preview-rows.ts";
 
 export const theme = rendererTheme();
 

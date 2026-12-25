@@ -5,7 +5,7 @@ import { fitLine } from "../../text/overlay-rows.ts";
 import type { MoveResult } from "./foreground-move-route.ts";
 import type { SendResult } from "./job-message-route.ts";
 import type { JobsData, JobsUi } from "./jobs-data.ts";
-import { inlinePlain, multilinePlain } from "../../text/jobs-plain-text.ts";
+import { inlinePlain, multilinePlain } from "../../text/plain-text.ts";
 import {
 	commandIsLong,
 	frameLines,

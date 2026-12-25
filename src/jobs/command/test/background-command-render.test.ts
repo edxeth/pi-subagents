@@ -49,7 +49,7 @@ import {
 	stoppingDisplay,
 } from "../background-command-display.ts";
 import { blockRows } from "../background-preview.ts";
-import { PREVIEW_LINES } from "../../../observe/subagent-status-paint.ts";
+import { PREVIEW_LINES } from "../../../text/preview-rows.ts";
 import { terminalLogLine } from "../../log/terminal-log-text.ts";
 
 function words(rows: readonly string[]) {

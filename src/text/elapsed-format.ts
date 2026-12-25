@@ -10,6 +10,14 @@ export function formatCountingElapsed(seconds: number) {
 	return m > 0 ? `${m}m ${s % 60}s` : `${s}s`;
 }
 
+const SECONDS_WITH_TENTHS = 60;
+
+export function formatRan(ms: number) {
+	const seconds = ms / 1000;
+
+	return seconds < SECONDS_WITH_TENTHS ? `${seconds.toFixed(1)}s` : formatElapsed(seconds);
+}
+
 export function formatElapsedSince(from: number, now: number) {
 	return formatCountingElapsed(Math.max(0, now - from) / 1000);
 }

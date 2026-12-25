@@ -1,5 +1,5 @@
 import { type MoveReceipt, takeMoveReceipt } from "./inbox.ts";
-import { inlinePlain } from "../text/jobs-plain-text.ts";
+import { inlinePlain } from "../text/plain-text.ts";
 import { commandPreview } from "../text/command-preview.ts";
 import { olderChildHint } from "./incoming-letter.ts";
 import type { SendReceipt } from "./message-sender.ts";
@@ -13,7 +13,7 @@ import {
 	unconfirmedState,
 } from "./receipt-state.ts";
 import { ACK_WAIT_MS, pollReceipt, type ReceiptWait } from "./receipt-wait.ts";
-import { formatRan } from "./run-interrupt.ts";
+import { formatRan } from "../text/elapsed-format.ts";
 
 const COMMAND_CHARS = 200;
 

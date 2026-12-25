@@ -23,10 +23,9 @@ import {
 } from "./background-preview.ts";
 import { EXIT_MESSAGE_TYPE } from "./exit-message-type.ts";
 import { createSubagentMessageBox } from "../../messaging/tool/message-box.ts";
-import type { DisplayState } from "../../observe/subagent-status-display.ts";
-import { codeLines, type Highlight, icon, oneLine, type Paint } from "../../observe/subagent-status-paint.ts";
+import { codeLines, type DisplayState, type Highlight, icon, oneLine, type Paint } from "../../text/preview-rows.ts";
 import { shownTitle } from "../../text/job-title.ts";
-import { inlineText, untrustedText } from "../../observe/subagent-status-safe-display.ts";
+import { inlineText, untrustedText } from "../../text/plain-text.ts";
 
 const OUTCOME_WITHOUT_DISPLAY = new Map([
 	["exited", "ended by a signal"],

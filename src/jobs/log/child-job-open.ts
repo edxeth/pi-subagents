@@ -1,10 +1,10 @@
 import { type ChildJob, RECORDED_FINISHED_JOBS } from "../../child-state/child-state-sidecar.ts";
-import type { SearchLimits } from "../../observe/history/pattern-search.ts";
-import type { SearchPattern } from "../../observe/history/search-pattern.ts";
+import type { SearchLimits } from "../../text/pattern-search.ts";
+import type { SearchPattern } from "../../text/search-pattern.ts";
 import type { DisplayOutput, StatusDisplay } from "../../observe/subagent-status-display.ts";
 import { formatSize } from "../../text/size-format.ts";
-import { OPEN_PAGE_BYTES, type OpenRequest } from "../../observe/history/child-history-open.ts";
-import { subagentStatusCall } from "../../observe/subagent-status-call.ts";
+import { OPEN_PAGE_BYTES, type OpenRequest } from "../../text/open-page.ts";
+import { subagentStatusCall } from "../../text/subagent-call-text.ts";
 import { formatBinaryBytes, LOG_SIZE_LIMIT_BYTES } from "./background-job-log.ts";
 import { jobNote, jobState } from "./child-jobs-view.ts";
 import { escapeControl } from "../../text/document-pages.ts";

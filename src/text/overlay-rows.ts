@@ -1,5 +1,6 @@
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Theme as PiTheme } from "@earendil-works/pi-coding-agent";
+import { cutChars } from "./cut-text.ts";
 
 type Theme = Pick<PiTheme, "fg" | "bg">;
 
@@ -48,7 +49,7 @@ export function firstLine(text: string, max = 60) {
 			.map((v) => v.trim())
 			.find(Boolean) ?? "";
 
-	return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+	return cutChars(line, max);
 }
 
 export function wrapPlainText(text: string, width: number, maxLines = 2) {

@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { getEntries } from "./session.ts";
-import { activeBranch } from "./session-branch.ts";
-import { type JsonObject, readJsonObject } from "./session-json.ts";
+import { activeBranch, branchLine } from "./active-branch.ts";
+import { isJsonObject, type JsonObject, readJsonObject } from "./session-json.ts";
 
 export const SUBAGENT_COMPLETION_ENTRY = "pi-subagent-completion";
 
@@ -17,7 +17,17 @@ export function endedUnderContextPressure(sessionFile: string) {
 	if (!existsSync(sessionFile)) return false;
 
 	try {
-		const latest = activeBranch(getEntries(sessionFile)).findLast(isCompletionMarker);
+		const entries = getEntries(sessionFile).filter(isJsonObject);
+
+		// WARNING: the last entry is the leaf also when it has no id; activeBranch skips a line without one.
+		const lines = entries.map((entry, index) => {
+			const { id = `line ${index}`, parentId, at } = branchLine(entry);
+
+			return { id, parentId, at };
+		});
+
+		const leafFirst = [...activeBranch(lines, undefined)].map((line) => entries[line]);
+		const latest = leafFirst.find(isCompletionMarker);
 
 		return readJsonObject(latest?.data).reason === SUBAGENT_CONTEXT_PRESSURE_REASON;
 	} catch {

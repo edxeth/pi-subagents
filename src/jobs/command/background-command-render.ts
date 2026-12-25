@@ -43,8 +43,8 @@ import {
 	type Paint,
 	plainCode,
 	PREVIEW_LINES,
-} from "../../observe/subagent-status-paint.ts";
-import { inlineText, untrustedText } from "../../observe/subagent-status-safe-display.ts";
+} from "../../text/preview-rows.ts";
+import { inlineText, untrustedText } from "../../text/plain-text.ts";
 import { FAILED_TO_START, NO_OUTPUT_YET } from "../log/child-jobs-view.ts";
 import { terminalLogLine } from "../log/terminal-log-text.ts";
 

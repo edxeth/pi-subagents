@@ -5,7 +5,7 @@ import type { ParentMessageSink } from "../../messaging/parent-delivery.ts";
 import { shownTitle } from "../../text/job-title.ts";
 import { formatBinaryBytes } from "../log/background-job-log.ts";
 import { isoTime, jobStateLine } from "./job-facts.ts";
-import { inlinePlain, multilinePlain } from "../../text/jobs-plain-text.ts";
+import { inlinePlain, multilinePlain } from "../../text/plain-text.ts";
 import { LOG_VIEW_BYTES, type LogEvidence } from "./jobs-source.ts";
 import { type JobRoute, jobRoute, type ListedJob } from "./jobs-tree.ts";
 
