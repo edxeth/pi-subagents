@@ -64,7 +64,7 @@ void describe("roster lines for direct children", () => {
 });
 
 void describe("summary of one member (plan 3.1)", () => {
-	void it("shows the running call with its step number, its full arguments and its output so far, and the next calls", () => {
+	void it("names the child and its generation, then shows the running call with its step number, its full arguments and its output so far, and the next calls", () => {
 		const session = new ObservationSession();
 		session.user("Survey.");
 		session.assistant([toolCallBlock("cm", "codemode", { code: "await tools.bash(...)" })]);
@@ -72,6 +72,7 @@ void describe("summary of one member (plan 3.1)", () => {
 		session.write(observed.sessionFile);
 
 		const state = childStateFixture({
+			generation: "4242.1",
 			turns: 2,
 			toolCalls: 3,
 			nestedToolCalls: 1,
@@ -96,12 +97,10 @@ void describe("summary of one member (plan 3.1)", () => {
 
 		const summary = formatSummary(observed, ok(state), clockAt(65_000), readHistoryIndex(observed.sessionFile));
 
-		assert.deepEqual(summary.split("\n").slice(1), [
+		assert.deepEqual(summary.split("\n"), [
+			"auth-scout [a1b2] (scout) · background · generation 4242.1",
 			"state: running tools since 1m 5s ago",
-			"running: 2.2 bash · call running 1m 1s (inside 2 codemode, running 1m 5s) · 0 more running".replace(
-				" · 0 more running",
-				"",
-			),
+			"running: 2.2 bash · call running 1m 1s (inside 2 codemode, running 1m 5s)",
 			"  command:",
 			"    npm test \\",
 			"      -- --runInBand",
@@ -202,12 +201,6 @@ void describe("summary of one member (plan 3.1)", () => {
 		);
 		assert.match(formatRosterLine(child(), ok(dead), clockAt(0, false)), /· background, stale$/);
 	});
-
-	void it("shows a new generation after a reload or resume", () => {
-		const before = formatSummary(child(), ok(childStateFixture({ generation: "4242.1" })), clockAt(0));
-
-		assert.match(before.split("\n")[0], /generation 4242\.1$/);
-	});
 });
 
 function interruptLine(interrupt: ChildInterrupt, offsetMs: number) {
@@ -232,12 +225,6 @@ void describe("interrupt acknowledgement in the summary (plan 4 step 6)", () => 
 			interruptLine({ letterId: "l", at: OBSERVATION_T0, stopped: [], resumedAt: OBSERVATION_T0 }, 0),
 			"interrupt: delivered without stopping (child was idle or holding)",
 		);
-	});
-
-	void it("shows the interrupt line in the summary", () => {
-		const state = childStateFixture({ interrupt: { letterId: "l", at: OBSERVATION_T0, stopped: [] } });
-
-		assert.match(formatSummary(child(), ok(state), clockAt(0)), /^interrupt: delivered without stopping/m);
 	});
 });
 

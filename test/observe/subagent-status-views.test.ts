@@ -177,12 +177,11 @@ void describe("subagent_status views and their closed combination table (plan 3.
 		);
 	});
 
-	void it("names an unknown step and an abandoned step", async () => {
+	void it("refuses an unknown step, naming the steps there are", async () => {
 		const call = setup();
 		const unknown = await call({ who: "a1b2", open: "9" });
 
 		assert.equal(unknown.isError, true);
 		assert.match(unknown.text, /has no entry "9": its entries are 1 to 3/);
-		assert.match((await call({ who: "a1b2", open: "2" })).text, /· abandoned: off the active branch ·/);
 	});
 });

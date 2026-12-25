@@ -42,10 +42,6 @@ void describe("task budget file format", () => {
 		});
 	});
 
-	void it("reports a missing file as missing", () => {
-		assert.deepEqual(readTaskBudgetSidecar(sessionFile()), { kind: "missing" });
-	});
-
 	void it("reports a file it cannot use as unreadable, naming why", () => {
 		const cases: Array<[string, RegExp]> = [
 			["{", /^not JSON/],

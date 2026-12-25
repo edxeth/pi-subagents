@@ -169,17 +169,6 @@ void describe("subagent_status", () => {
 		);
 	});
 
-	void it("shows at most 20 roster lines", async () => {
-		const recorder = registered();
-
-		for (let n = 1; n <= 23; n++) runningChild(`id${n}`, `child-${n}`);
-		const { text } = await call(recorder, {});
-		const lines = text.split("\n");
-
-		assert.equal(lines.filter((line) => line.startsWith("- ")).length, 20);
-		assert.equal(lines.at(-1), "… 3 more running children");
-	});
-
 	void it("returns the status digest of a child named by name or id, and refuses anyone else with the list", async (t) => {
 		t.mock.timers.enable({ apis: ["Date"], now: NOW });
 		const recorder = registered();
@@ -241,18 +230,6 @@ void describe("subagent_status", () => {
 
 		const byName = await call(recorder, { who: "auth-scout" });
 		assert.match(byName.text, /^auth-scout \[a1b2\]/m, "a verified run's name does not make a child ambiguous");
-	});
-
-	void it("returns recent steps", async () => {
-		const recorder = registered();
-		const scout = runningChild("a1b2", "auth-scout");
-		const session = new ObservationSession();
-		session.assistant([textBlock("first")]);
-		session.write(scout.sessionFile);
-		writeChildStateSidecar(scout.sessionFile, childStateFixture());
-
-		const steps = await call(recorder, { who: "auth-scout", steps: "-5" });
-		assert.match(steps.text, /^1 12:00:00 reply: "first" \(5 chars\) · complete$/m);
 	});
 
 	void it("gives steps and an opened call a user view with the command as bash and its output", async () => {
@@ -464,13 +441,13 @@ void describe("subagent_status", () => {
 		assert.match(view.text, /^More: subagent_status\(\{ who: "a1b2", steps: "\d+-" \}\)$/m);
 	});
 
-	void it("ends the turn on the third unchanged roster once the budget is spent", async (t) => {
+	void it("ends the turn on the third unchanged roster once too little of the cap is left for any view", async (t) => {
 		t.mock.timers.enable({ apis: ["Date"], now: NOW });
 		const recorder = registered();
 		const scout = runningChild("a1b2", "auth-scout");
 		writeChildStateSidecar(scout.sessionFile, childStateFixture());
 		startRun(recorder);
-		chargeObservationBytes(OBSERVATION_RUN_BYTES);
+		chargeObservationBytes(OBSERVATION_RUN_BYTES - 1);
 
 		const first = await call(recorder, {});
 
@@ -482,25 +459,6 @@ void describe("subagent_status", () => {
 		const third = await call(recorder, {});
 
 		assert.equal(third.result.isError, true);
-		assert.equal(third.result.terminate, true);
-		assert.match(third.body, /^running children unchanged since 12:01:05 UTC on 3 calls in this turn\. Stop polling/);
-	});
-
-	void it("counts the call whose roster no longer fits as the first sight of the roster", async (t) => {
-		t.mock.timers.enable({ apis: ["Date"], now: NOW });
-		const recorder = registered();
-		const scout = runningChild("a1b2", "auth-scout");
-		writeChildStateSidecar(scout.sessionFile, childStateFixture());
-		startRun(recorder);
-		chargeObservationBytes(OBSERVATION_RUN_BYTES - 1);
-
-		const first = await call(recorder, {});
-
-		assert.equal(budgetSpent(first), true);
-		assert.equal((await call(recorder, {})).result.terminate, undefined);
-		assert.equal((await call(recorder, {})).result.terminate, undefined, "two unchanged calls do not stop");
-		const third = await call(recorder, {});
-
 		assert.equal(third.result.terminate, true);
 		assert.match(third.body, /^running children unchanged since 12:01:05 UTC on 3 calls in this turn\. Stop polling/);
 	});

@@ -3,6 +3,7 @@ import { type ChildJob, writeChildStateSidecar } from "../../src/child-state/chi
 import { registerSubagentStatusTool } from "../../src/observe/subagent-status-tool.ts";
 import type { StatusParams } from "../../src/observe/subagent-status-request.ts";
 import type { StatusDisplay } from "../../src/observe/subagent-status-display.ts";
+import { encodeCursor } from "../../src/text/history-cursor.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createTestDir, describe, it, join } from "../support/index.ts";
 import { extensionContext, toolContext } from "../support/extension-context.ts";
@@ -169,6 +170,12 @@ void describe("subagent_status: opening a child's background job (jobs in subage
 
 		assert.equal(wrong.isError, true);
 		assert.match(wrong.text, /that cursor belongs to "j-3f2a", not to "1"/);
+
+		const stepCursor = encodeCursor({ entry: "1", line: 0, char: 0 });
+		const reversed = await call({ who: "a1b2", open: "j-3f2a", cursor: stepCursor });
+
+		assert.equal(reversed.isError, true);
+		assert.match(reversed.text, /that cursor belongs to "1", not to "j-3f2a"/);
 	});
 
 	void it("says when a job's log is gone", async () => {

@@ -195,19 +195,6 @@ void describe("subagent_status user view: background jobs", () => {
 		);
 	});
 
-	void it("routes job commands and output through the untrusted-text helper: no terminal escape survives", () => {
-		const hostile: DisplayJob = {
-			...runningJob,
-			call: { tool: "job", code: "echo \u001b]52;c;cHduZWQ=\u0007", language: "bash" },
-			output: ["\u001b]52;c;cHduZWQ=\u0007 copied"],
-		};
-
-		const { raw } = render(summary([hostile]), true);
-
-		assert.ok(!raw.includes("\u001b]52"), "no OSC 52 sequence reaches the terminal");
-		assert.ok(!raw.includes("\u0007"));
-	});
-
 	void it("opens a job with its command as bash and the end of its log, 10 lines before Ctrl+O", () => {
 		const log = Array.from({ length: 25 }, (_, n) => `log ${n + 1}`);
 

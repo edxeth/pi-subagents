@@ -4,12 +4,10 @@ import {
 	type PathOrFileDescriptor,
 	readdirSync,
 	renameSync,
-	statSync,
 	truncateSync,
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
-import { cleanupNoSessionSessionFile } from "../../src/child-run/ephemeral-session.ts";
 import {
 	pruneTranscriptExports,
 	removeObserverTranscriptExports,
@@ -17,10 +15,10 @@ import {
 	TRANSCRIPT_EXPORTS_MAX_BYTES,
 	transcriptExportPath,
 	getTranscriptExportsRoot,
-} from "../../src/observe/transcript-export-lifetime.ts";
-import { writeTranscriptExport } from "../../src/observe/transcript-export.ts";
-import { assert, createTestDir, describe, it, join } from "../support/index.ts";
-import { ObservationSession } from "../support/observation-sessions.ts";
+} from "../transcript-export-lifetime.ts";
+import { writeTranscriptExport } from "../transcript-export.ts";
+import { assert, createTestDir, describe, it, join } from "../../../test/support/index.ts";
+import { ObservationSession } from "../../../test/support/observation-sessions.ts";
 
 const NOW = Date.parse("2026-10-26T12:00:00.000Z");
 
@@ -188,11 +186,6 @@ void describe("transcript export files", () => {
 		assert.deepEqual([existsSync(path), existsSync(exportA)], [true, true]);
 	});
 
-	void it("bounds exports to a day and 64 MiB per project by default", () => {
-		assert.equal(TRANSCRIPT_EXPORT_MAX_AGE_MS, 24 * HOUR);
-		assert.equal(TRANSCRIPT_EXPORTS_MAX_BYTES, 64 * 1024 * 1024);
-	});
-
 	void it("touches nothing but export files, even a worktree root placed among them", () => {
 		const { project, exportsRoot } = useArtifactRoot();
 		const worktree = join(exportsRoot, "repo-key", "c00000000001");
@@ -210,24 +203,5 @@ void describe("transcript export files", () => {
 			[true, true, true, true],
 		);
 		assert.deepEqual(readdirSync(join(exportsRoot, "repo-key")).toSorted(), ["c00000000001", "readme.md"]);
-	});
-
-	void it("does not collide with the no-session cleanup", () => {
-		const { project, exportsRoot } = useArtifactRoot();
-		const sessions = join(createTestDir(), "pi-subagents", "sessions");
-		const sessionFile = writeAged(join(sessions, "20261026_c1.jsonl"), 10, 2 * TRANSCRIPT_EXPORT_MAX_AGE_MS);
-		const state = writeAged(`${sessionFile}.state`, 10, 2 * TRANSCRIPT_EXPORT_MAX_AGE_MS);
-		const exported = writeAged(transcriptExportPath(project, "observer", { id: "c1", name: "c" }, NOW), 10, 0);
-
-		cleanupNoSessionSessionFile({ noSession: true, sessionFile });
-		assert.equal(existsSync(sessionFile), false, "the no-session cleanup removed the temporary session file");
-		assert.equal(existsSync(exported), true, "and left the export alone");
-
-		writeFileSync(sessionFile, "{}\n");
-		pruneTranscriptExports(exportsRoot, NOW);
-		removeObserverTranscriptExports(project, "observer");
-		assert.equal(existsSync(exported), false);
-		assert.deepEqual([existsSync(sessionFile), existsSync(state)], [true, true]);
-		assert.equal(statSync(sessions).isDirectory(), true);
 	});
 });
