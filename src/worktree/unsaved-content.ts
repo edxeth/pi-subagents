@@ -1,6 +1,7 @@
 import type { Dirent } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { hasErrorCode } from "../error-code.ts";
 import { git, splitNul } from "./git.ts";
 
 const GITLINK_MODE = "160000";
@@ -30,7 +31,7 @@ async function isEmptyOrMissing(path: string) {
 
 		return stats.isDirectory() && (await readdir(path)).length === 0;
 	} catch (error) {
-		if (error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR")) return true;
+		if (hasErrorCode(error, "ENOENT", "ENOTDIR")) return true;
 
 		throw error;
 	}

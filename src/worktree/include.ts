@@ -1,6 +1,7 @@
 import { constants, existsSync, type Stats } from "node:fs";
 import { access, chmod, copyFile, lstat, mkdir, readlink, realpath, symlink } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
+import { hasErrorCode } from "../error-code.ts";
 import { ChildWorktreeError } from "./errors.ts";
 import { git, readStatus, splitNul } from "./git.ts";
 import { isWithin, realpathOfNearestExisting } from "./paths.ts";
@@ -133,9 +134,7 @@ async function lstatIfReachable(path: string) {
 	try {
 		return await lstat(path);
 	} catch (error) {
-		if (error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR")) {
-			return undefined;
-		}
+		if (hasErrorCode(error, "ENOENT", "ENOTDIR")) return undefined;
 
 		throw error;
 	}

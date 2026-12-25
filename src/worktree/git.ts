@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { hasErrorCode } from "../error-code.ts";
 
 const INHERITED_LOCATION_VARS = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"] as const;
 
@@ -40,7 +41,7 @@ function cleanedEnvironment(extra: Readonly<Record<string, string>> | undefined)
 }
 
 function describeStartFailure(error: Error) {
-	return "code" in error && error.code === "ENOENT" ? "git executable not found on PATH" : error.message;
+	return hasErrorCode(error, "ENOENT") ? "git executable not found on PATH" : error.message;
 }
 
 export function runGit(cwd: string, args: readonly string[], options: GitCallOptions = {}) {
@@ -69,7 +70,7 @@ export function runGit(cwd: string, args: readonly string[], options: GitCallOpt
 			});
 		});
 		child.stdin.on("error", (error) => {
-			const gitExitedBeforeReadingInput = "code" in error && error.code === "EPIPE";
+			const gitExitedBeforeReadingInput = hasErrorCode(error, "EPIPE");
 
 			if (!gitExitedBeforeReadingInput) reject(error);
 		});

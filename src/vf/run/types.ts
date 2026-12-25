@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Static } from "typebox";
 import { Value } from "typebox/value";
+import { hasErrorCode } from "../../error-code.ts";
 import { replaceFileDurablySync } from "../../replace-file.ts";
 import {
 	parseJson,
@@ -108,8 +109,7 @@ function readVerifiedManifestFile(manifest: string) {
 	try {
 		return parseJson(readFileSync(manifest, "utf8"));
 	} catch (error) {
-		const missing = error instanceof Error && "code" in error && error.code === "ENOENT";
-		const reason = missing ? "does not exist" : "is not valid JSON";
+		const reason = hasErrorCode(error, "ENOENT") ? "does not exist" : "is not valid JSON";
 		const message = error instanceof Error ? error.message : String(error);
 		throw new VerifiedRunError(`Verified-run manifest at ${manifest} ${reason} (${message}).`);
 	}

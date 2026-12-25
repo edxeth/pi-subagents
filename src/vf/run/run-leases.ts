@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { Static, TSchema } from "typebox";
 import { Value } from "typebox/value";
+import { hasErrorCode } from "../../error-code.ts";
 import { isPidAlive } from "../../process/pid-liveness.ts";
 import { parseJson } from "../../session/session-json.ts";
 import { CARE_LEASE_SCHEMA, DELIVERY_LEASE_SCHEMA, DELIVERY_RECEIPT_SCHEMA } from "./manifest-schema.ts";
@@ -44,7 +45,7 @@ function createRecord(path: string, record: Record<string, string | number>) {
 
 		return true;
 	} catch (error) {
-		if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+		if (!hasErrorCode(error, "EEXIST")) throw error;
 
 		return false;
 	}
