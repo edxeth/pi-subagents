@@ -1,6 +1,7 @@
 import { lstatSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
+import { hasErrorCode } from "../error-code.ts";
 import { getProjectCacheDir } from "../cache-paths.ts";
 import { fileNameSegment } from "../text/file-name-segment.ts";
 
@@ -44,7 +45,7 @@ function exportFilesIn(dir: string) {
 	try {
 		names = readdirSync(dir);
 	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+		if (hasErrorCode(error, "ENOENT")) return [];
 
 		throw error;
 	}
@@ -64,7 +65,7 @@ function observerDirs(root: string) {
 	try {
 		names = readdirSync(root);
 	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+		if (hasErrorCode(error, "ENOENT")) return [];
 
 		throw error;
 	}
@@ -78,7 +79,7 @@ function removeIfEmpty(dir: string) {
 	try {
 		rmdirSync(dir);
 	} catch (error) {
-		if (error instanceof Error && "code" in error && (error.code === "ENOTEMPTY" || error.code === "ENOENT")) return;
+		if (hasErrorCode(error, "ENOTEMPTY", "ENOENT")) return;
 
 		throw error;
 	}

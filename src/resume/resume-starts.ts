@@ -1,5 +1,6 @@
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
+import { hasErrorCode } from "../error-code.ts";
 import type { RunningSubagent } from "../types.ts";
 import { outstandingWork, subscribeRunning } from "../child-run/outstanding-work.ts";
 
@@ -20,8 +21,6 @@ const ownership: ResumeOwnership = (globalThis.piSubagentsResumeStartsV3 ??= {
 
 type SessionFileIdentity = { kind: "file"; key: string } | { kind: "absent" } | { kind: "unknown"; reason: string };
 
-const ABSENT_PATH_CODES = new Set(["ENOENT", "ENOTDIR"]);
-
 function observeIdentity(path: string) {
 	const stats = statSync(path, { bigint: true });
 	const key = `${stats.dev}:${stats.ino}`;
@@ -37,10 +36,9 @@ function sessionFileIdentity(path: string) {
 		identity = { kind: "file", key: observeIdentity(path) };
 	} catch (error) {
 		const seen = ownership.seenIdentities.get(resolve(path));
-		const code = error instanceof Error && "code" in error ? String(error.code) : "";
 
 		if (seen) identity = { kind: "file", key: seen };
-		else if (ABSENT_PATH_CODES.has(code)) identity = { kind: "absent" };
+		else if (hasErrorCode(error, "ENOENT", "ENOTDIR")) identity = { kind: "absent" };
 		else identity = { kind: "unknown", reason: error instanceof Error ? error.message : String(error) };
 	}
 

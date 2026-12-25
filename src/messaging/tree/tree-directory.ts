@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { appendFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { hasErrorCode } from "../../error-code.ts";
 import { isJsonObject, parseJson, readJsonNumber, readJsonString } from "../../session/session-json.ts";
 import { readSidecar } from "../../session/session-sidecars.ts";
-import { ensurePrivateFolder, isMissingFile, PRIVATE_FILE_MODE, writeWholeJson } from "../private-files.ts";
+import { ensurePrivateFolder, PRIVATE_FILE_MODE, writeWholeJson } from "../private-files.ts";
 
 const MEMBERS_FOLDER = "members";
 
@@ -132,7 +133,7 @@ export function readMemberRecords(directory: string) {
 	try {
 		names = readdirSync(folder);
 	} catch (error) {
-		if (isMissingFile(error)) return [] satisfies MemberRecord[];
+		if (hasErrorCode(error, "ENOENT")) return [] satisfies MemberRecord[];
 
 		throw error;
 	}

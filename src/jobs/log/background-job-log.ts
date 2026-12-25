@@ -1,5 +1,5 @@
 import { closeSync, existsSync, fstatSync, ftruncateSync, openSync, readSync, statSync, writeSync } from "node:fs";
-import { hasFsCode } from "./fs-errors.ts";
+import { hasErrorCode } from "../../error-code.ts";
 import { charStartAtOrAfter, unfinishedTail } from "./job-log-text.ts";
 
 export const LOG_SIZE_LIMIT_BYTES = 64 * 1024 * 1024;
@@ -47,7 +47,7 @@ export function openNewLog(logPath: string) {
 	try {
 		return openSync(logPath, "ax");
 	} catch (error) {
-		if (hasFsCode(error, "EEXIST")) return undefined;
+		if (hasErrorCode(error, "EEXIST")) return undefined;
 
 		throw error;
 	}
@@ -125,7 +125,7 @@ export function readLogEnd(logPath: string, bytes: number, ended: boolean) {
 	try {
 		fd = openSync(logPath, "r");
 	} catch (error) {
-		if (hasFsCode(error, "ENOENT")) return undefined;
+		if (hasErrorCode(error, "ENOENT")) return undefined;
 
 		throw error;
 	}

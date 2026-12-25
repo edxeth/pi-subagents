@@ -1,4 +1,5 @@
 import { closeSync, fstatSync, openSync } from "node:fs";
+import { hasErrorCode } from "../../error-code.ts";
 import { type BackgroundJob, honorsOperatorStop, listJobs } from "../background-jobs.ts";
 import { LOG_TAIL_BYTES } from "../log/background-job-log.ts";
 import { closeJobLog, type OpenJobLog, openJobLog, readLogBytes } from "../log/job-log-file.ts";
@@ -218,7 +219,7 @@ function ownLog(job: ListedJob) {
 	try {
 		fd = openSync(job.logPath, "r");
 	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+		if (hasErrorCode(error, "ENOENT")) {
 			return { kind: "lines", lines: [], ends: [], from: 0, size: 0, earlier: false } satisfies LogSnapshot;
 		}
 

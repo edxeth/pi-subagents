@@ -1,10 +1,10 @@
+import { hasErrorCode } from "../../error-code.ts";
 import { childSessionFile, type JobLogPlace, launchedJobLog } from "../../launch-contract/child-launch-env.ts";
 import { randomBytes } from "node:crypto";
 import { lstatSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { formatBinaryBytes } from "./background-job-log.ts";
-import { hasFsCode } from "./fs-errors.ts";
 import { CREATOR_HOLDER, type JobLogHolder, ownBirth, publishHolder } from "./job-log-holders.ts";
 
 const PI_JOB_LOG_TEMP_ROOT = "PI_JOB_LOG_TEMP_ROOT";
@@ -117,7 +117,7 @@ function makePrivateFolder(path: string, what: string) {
 	try {
 		mkdirSync(path, { mode: PRIVATE_MODE });
 	} catch (error) {
-		if (!hasFsCode(error, "EEXIST")) throw error;
+		if (!hasErrorCode(error, "EEXIST")) throw error;
 	}
 
 	checkPrivateFolder(path, what);
@@ -212,7 +212,7 @@ export function createSessionFolder(root: string, sessionId: string, creator: Jo
 
 				return folder;
 			} catch (error) {
-				if (!hasFsCode(error, "EEXIST", "ENOTEMPTY")) throw error;
+				if (!hasErrorCode(error, "EEXIST", "ENOTEMPTY")) throw error;
 			}
 		}
 	} catch (error) {
@@ -232,7 +232,7 @@ function stillThere(folder: string) {
 
 		return true;
 	} catch (error) {
-		if (hasFsCode(error, "ENOENT")) return false;
+		if (hasErrorCode(error, "ENOENT")) return false;
 
 		throw error;
 	}
@@ -303,7 +303,7 @@ function launchedFolderThere(launched: string) {
 	try {
 		checkPrivateFolder(dirname(launched), "the job log root");
 	} catch (error) {
-		if (hasFsCode(error, "ENOENT")) return false;
+		if (hasErrorCode(error, "ENOENT")) return false;
 
 		throw error;
 	}
@@ -339,7 +339,7 @@ export function jobLogFolderForJobs(sessionId: string, recordsDir: string, env: 
 	try {
 		makePrivateFolder(folder, "this subagent's job log folder");
 	} catch (error) {
-		if (!hasFsCode(error, "ENOENT")) throw error;
+		if (!hasErrorCode(error, "ENOENT")) throw error;
 
 		return ensureSessionJobLogFolder(sessionId, recordsDir, env);
 	}
@@ -359,7 +359,7 @@ export function startInJobLogFolder<T>(
 	try {
 		return start(first);
 	} catch (error) {
-		if (!hasFsCode(error, "ENOENT") || lstatSync(first, { throwIfNoEntry: false }) !== undefined) throw error;
+		if (!hasErrorCode(error, "ENOENT") || lstatSync(first, { throwIfNoEntry: false }) !== undefined) throw error;
 	}
 
 	return start(jobLogFolderForJobs(sessionId, recordsDir, env));

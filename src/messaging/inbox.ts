@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { hasErrorCode } from "../error-code.ts";
 import {
 	isJsonObject,
 	type JsonObject,
@@ -21,7 +22,7 @@ import {
 	RECEIPTS_FOLDER,
 	withdrawnFileName,
 } from "../session/inbox-names.ts";
-import { ensurePrivateFolder, isMissingFile, PRIVATE_FILE_MODE, writeWholeJson } from "./private-files.ts";
+import { ensurePrivateFolder, PRIVATE_FILE_MODE, writeWholeJson } from "./private-files.ts";
 
 const LETTER_FORMAT_VERSION = 1;
 
@@ -93,7 +94,7 @@ function letterNames(folder: string) {
 	try {
 		return readdirSync(folder).filter((name) => readLetterFileName(name) !== undefined);
 	} catch (error) {
-		if (isMissingFile(error)) return [];
+		if (hasErrorCode(error, "ENOENT")) return [];
 
 		throw error;
 	}
@@ -142,7 +143,7 @@ export function peekPendingLetter(inbox: string, name: string) {
 	try {
 		return readClaimedLetter({ id, path: join(inbox, name) }) satisfies Letter | undefined;
 	} catch (error) {
-		if (isMissingFile(error)) return undefined;
+		if (hasErrorCode(error, "ENOENT")) return undefined;
 
 		throw error;
 	}
@@ -192,7 +193,7 @@ export function claimLetter(inbox: string, fileName: string) {
 	try {
 		renameSync(join(inbox, fileName), path);
 	} catch (error) {
-		if (isMissingFile(error)) return undefined;
+		if (hasErrorCode(error, "ENOENT")) return undefined;
 
 		throw error;
 	}
@@ -294,7 +295,7 @@ export function withdrawLetter(inbox: string, id: string) {
 	try {
 		renameSync(join(inbox, name), withdrawn);
 	} catch (error) {
-		if (isMissingFile(error)) return false;
+		if (hasErrorCode(error, "ENOENT")) return false;
 
 		throw error;
 	}
@@ -445,7 +446,7 @@ export function pruneStaleReceipts(inbox: string, maxAgeMs: number) {
 	try {
 		names = readdirSync(folder);
 	} catch (error) {
-		if (isMissingFile(error)) return;
+		if (hasErrorCode(error, "ENOENT")) return;
 
 		throw error;
 	}

@@ -14,6 +14,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { hasErrorCode } from "../error-code.ts";
 import { isJsonObject, type JsonObject, parseJson } from "../session/session-json.ts";
 
 // WARNING: docs/reference/settings.md documents this file in Pi's agent dir and its keys; writeSubagentsSettings keeps every key a change does not name.
@@ -40,7 +41,7 @@ function resolveTarget(path: string) {
 	try {
 		isLink = lstatSync(path).isSymbolicLink();
 	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "ENOENT") return path;
+		if (hasErrorCode(error, "ENOENT")) return path;
 
 		throw error;
 	}

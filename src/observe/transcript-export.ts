@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { hasErrorCode } from "../error-code.ts";
 import type { ChildBranchMove } from "../child-state/child-state-sidecar.ts";
 import { contentBlocks } from "../session/content-blocks.ts";
 import {
@@ -160,8 +161,7 @@ function readActiveBranch(sessionFile: string, branchMove: ChildBranchMove | und
 	try {
 		text = readFileSync(sessionFile, "utf8");
 	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "ENOENT")
-			return { kind: "missing" } satisfies ActiveBranchRead;
+		if (hasErrorCode(error, "ENOENT")) return { kind: "missing" } satisfies ActiveBranchRead;
 
 		throw error;
 	}

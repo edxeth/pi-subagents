@@ -1,3 +1,4 @@
+import { hasErrorCode } from "../../error-code.ts";
 import {
 	launchedParentInbox,
 	launchedParentPid,
@@ -21,9 +22,9 @@ export function parentProcessGone(env: NodeJS.ProcessEnv) {
 
 		return false;
 	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "ESRCH") return true;
+		if (hasErrorCode(error, "ESRCH")) return true;
 
-		if (error instanceof Error && "code" in error && error.code === "EPERM") return false;
+		if (hasErrorCode(error, "EPERM")) return false;
 
 		throw new Error(`Checking the parent process ${pid} failed: ${String(error)}`, { cause: error });
 	}

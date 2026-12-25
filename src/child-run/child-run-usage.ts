@@ -1,5 +1,6 @@
 import { readFileSync, rmSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { hasErrorCode } from "../error-code.ts";
 import { traceSubagentLaunch } from "../trace.ts";
 import { billedUsage, newRunUsageFile, sumPiCountedUsage } from "../session/run-usage.ts";
 import { isJsonObject, parseJson } from "../session/session-json.ts";
@@ -14,7 +15,7 @@ function readReport(path: string) {
 	try {
 		return readFileSync(path, "utf8");
 	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+		if (hasErrorCode(error, "ENOENT")) return undefined;
 		throw error;
 	}
 }

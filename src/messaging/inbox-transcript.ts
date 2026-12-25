@@ -1,8 +1,8 @@
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { hasErrorCode } from "../error-code.ts";
 import { isJsonObject, parseJson } from "../session/session-json.ts";
 import { SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
-import { isMissingFile } from "./private-files.ts";
 
 const READ_CHUNK_BYTES = 1024 * 1024;
 
@@ -51,7 +51,7 @@ function fileSize(sessionFile: string) {
 	try {
 		return statSync(sessionFile).size;
 	} catch (error) {
-		if (isMissingFile(error)) return undefined;
+		if (hasErrorCode(error, "ENOENT")) return undefined;
 
 		throw error;
 	}

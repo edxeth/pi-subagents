@@ -1,9 +1,10 @@
 import { lstatSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
+import { hasErrorCode } from "../../error-code.ts";
 import { PROJECTS_CACHE_FOLDER } from "../../cache-paths.ts";
 import { birthState, liveMembers, readAllProcessRows } from "../background-job-group.ts";
 import { listJobs } from "../background-jobs.ts";
-import { entriesIfPresent, hasFsCode } from "./fs-errors.ts";
+import { entriesIfPresent } from "./fs-errors.ts";
 import {
 	checkPrivateFolder,
 	claimedFolderName,
@@ -231,7 +232,7 @@ function claimAndRemove(folder: string, before: HolderReads, claimer: number) {
 	try {
 		renameSync(folder, claimed);
 	} catch (error) {
-		if (hasFsCode(error, "ENOENT")) return undefined;
+		if (hasErrorCode(error, "ENOENT")) return undefined;
 
 		throw error;
 	}

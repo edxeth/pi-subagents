@@ -1,3 +1,4 @@
+import { hasErrorCode } from "../error-code.ts";
 import { createProcessGroupInspector, type ProcessGroupInspector } from "../process/process-group-liveness.ts";
 import { armGroupKill } from "../process/process-group-stop.ts";
 import {
@@ -32,7 +33,7 @@ export function signalGroup(pid: number, signal: NodeJS.Signals) {
 	try {
 		process.kill(-pid, signal);
 	} catch (error) {
-		if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+		if (!hasErrorCode(error, "ESRCH")) throw error;
 	}
 }
 

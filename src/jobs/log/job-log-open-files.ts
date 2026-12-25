@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { closeSync, openSync, readdirSync, type Stats, statSync } from "node:fs";
+import { hasErrorCode } from "../../error-code.ts";
 import { parseElapsedSeconds } from "../../process/process-table.ts";
-import { hasFsCode, isFsError } from "./fs-errors.ts";
+import { isFsError } from "./fs-errors.ts";
 import { currentUid } from "./job-log-folders.ts";
 
 const PS_TIMEOUT_MS = 2000;
@@ -66,7 +67,7 @@ function procFds(pid: string) {
 	try {
 		return readdirSync(`/proc/${pid}/fd`);
 	} catch (error) {
-		if (hasFsCode(error, "ENOENT")) return [];
+		if (hasErrorCode(error, "ENOENT")) return [];
 
 		return undefined;
 	}
@@ -85,7 +86,7 @@ function scanProcOpenFiles() {
 		try {
 			owner = statSync(`/proc/${name}`).uid;
 		} catch (error) {
-			if (hasFsCode(error, "ENOENT")) continue;
+			if (hasErrorCode(error, "ENOENT")) continue;
 			unreadable.push(Number(name));
 
 			continue;
@@ -106,7 +107,7 @@ function scanProcOpenFiles() {
 
 				open.set(`${stats.dev}:${stats.ino}`, Number(name));
 			} catch (error) {
-				if (hasFsCode(error, "ENOENT")) continue;
+				if (hasErrorCode(error, "ENOENT")) continue;
 
 				if (!unreadable.includes(Number(name))) unreadable.push(Number(name));
 			}

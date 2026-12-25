@@ -1,5 +1,6 @@
 import { mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { hasErrorCode } from "../error-code.ts";
 import { getSessionCacheDir } from "../cache-paths.ts";
 import { PI_SUBAGENT_CACHE_DIR } from "../launch-contract/child-launch-env.ts";
 import { findRepositoryCheckoutHolding } from "../worktree/paths.ts";
@@ -46,7 +47,7 @@ function createNextFolder(swarmRoot: string) {
 
 			return folder;
 		} catch (error) {
-			if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+			if (!hasErrorCode(error, "EEXIST")) throw error;
 		}
 	}
 }

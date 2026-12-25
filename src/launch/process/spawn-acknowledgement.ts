@@ -1,4 +1,5 @@
 import { readFileSync, rmSync } from "node:fs";
+import { hasErrorCode } from "../../error-code.ts";
 import { getSpawnedMarkerFile, getSpawnFailedMarkerFile } from "../../session/interactive-process.ts";
 import { forgetLauncherLink } from "../../process/launcher-link.ts";
 
@@ -25,7 +26,7 @@ function readMarker(path: string, files: LaunchFiles) {
 	try {
 		return files.read(path);
 	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+		if (hasErrorCode(error, "ENOENT")) return undefined;
 
 		throw error;
 	}

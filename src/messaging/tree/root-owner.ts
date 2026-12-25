@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { hasErrorCode } from "../../error-code.ts";
 import { readPositiveJsonNumber } from "../../session/session-json.ts";
-import { ensurePrivateFolder, isMissingFile, PRIVATE_FILE_MODE, PRIVATE_FOLDER_MODE } from "../private-files.ts";
+import { ensurePrivateFolder, PRIVATE_FILE_MODE, PRIVATE_FOLDER_MODE } from "../private-files.ts";
 import { readObjectFile } from "./tree-directory.ts";
 
 const LOCK_FOLDER = "root-owner.lock";
@@ -30,17 +31,13 @@ interface LockOwner {
 	pid: number | undefined;
 }
 
-function isLockHeld(error: unknown): error is NodeJS.ErrnoException {
-	return error instanceof Error && "code" in error && (error.code === "ENOTEMPTY" || error.code === "EEXIST");
-}
-
 function lockOwners(lock: string) {
 	let tokens: string[];
 
 	try {
 		tokens = readdirSync(lock);
 	} catch (error) {
-		if (isMissingFile(error)) return [] satisfies LockOwner[];
+		if (hasErrorCode(error, "ENOENT")) return [] satisfies LockOwner[];
 
 		throw error;
 	}
@@ -57,7 +54,7 @@ function renameOut(directory: string, token: string) {
 	try {
 		renameSync(join(directory, LOCK_FOLDER, token), removed);
 	} catch (error) {
-		if (isMissingFile(error)) return false;
+		if (hasErrorCode(error, "ENOENT")) return false;
 
 		throw error;
 	}
@@ -83,7 +80,7 @@ function install(directory: string, pid: number) {
 	} catch (error) {
 		rmSync(staged, { recursive: true, force: true });
 
-		if (isLockHeld(error)) return undefined;
+		if (hasErrorCode(error, "ENOTEMPTY", "EEXIST")) return undefined;
 
 		throw error;
 	}

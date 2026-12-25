@@ -1,4 +1,5 @@
 import { closeSync, openSync, readSync, statSync } from "node:fs";
+import { hasErrorCode } from "../../error-code.ts";
 import type { ChildBranchMove } from "../../child-state/child-state-sidecar.ts";
 import { contentBlocks } from "../../session/content-blocks.ts";
 import {
@@ -377,8 +378,7 @@ export function readHistoryIndex(file: string) {
 	try {
 		size = statSync(file).size;
 	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "ENOENT")
-			return { kind: "missing" } satisfies HistoryRead;
+		if (hasErrorCode(error, "ENOENT")) return { kind: "missing" } satisfies HistoryRead;
 
 		throw error;
 	}

@@ -11,8 +11,9 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { hasErrorCode } from "../../error-code.ts";
 import { isJsonObject, type JsonValue, parseJson, readJsonNumber, readJsonString } from "../../session/session-json.ts";
-import { entriesIfPresent, hasFsCode, isFsError } from "./fs-errors.ts";
+import { entriesIfPresent, isFsError } from "./fs-errors.ts";
 
 // WARNING: a holder exists before its log and goes only on proof of its writer's end; prune and removal rely on both.
 const HOLDER_SUFFIX = ".holder.json";
@@ -63,7 +64,7 @@ export function publishHolder(path: string, holder: JobLogHolder) {
 
 		return true;
 	} catch (error) {
-		if (hasFsCode(error, "EEXIST")) return false;
+		if (hasErrorCode(error, "EEXIST")) return false;
 
 		throw error;
 	} finally {

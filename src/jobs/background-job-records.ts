@@ -2,6 +2,7 @@ import { type Dirent, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, 
 import { join } from "node:path";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
+import { hasErrorCode } from "../error-code.ts";
 import { getProjectCacheDir } from "../cache-paths.ts";
 import { fileNameSegment } from "../text/file-name-segment.ts";
 
@@ -64,7 +65,7 @@ export function readJobRecords(dir: string) {
 	try {
 		entries = readdirSync(dir, { withFileTypes: true });
 	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "ENOENT") return [] satisfies ReadJobRecord[];
+		if (hasErrorCode(error, "ENOENT")) return [] satisfies ReadJobRecord[];
 
 		throw error;
 	}

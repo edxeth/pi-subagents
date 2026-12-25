@@ -24,10 +24,6 @@ export function writeWholeJson(folder: string, name: string, value: JsonObject) 
 	renameSync(temporary, join(folder, name));
 }
 
-export function isMissingFile(error: unknown): error is NodeJS.ErrnoException {
-	return error instanceof Error && "code" in error && error.code === "ENOENT";
-}
-
 export function temporaryFolderPath(prefix: string) {
 	return join(tmpdir(), `${prefix}${process.pid}-${randomBytes(TEMPORARY_FOLDER_RANDOM_BYTES).toString("hex")}`);
 }
