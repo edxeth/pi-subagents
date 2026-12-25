@@ -79,7 +79,6 @@ void describe("interactive watcher timeout outcome", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				async closeRunningSurface() {
 					closed += 1;
 				},
@@ -115,7 +114,6 @@ void describe("interactive watcher timeout outcome", () => {
 				running,
 				{
 					restartForTimeoutWrapUp: refuseWrapUpRestart,
-					cleanupNoSessionSessionFile() {},
 					async closeRunningSurface() {},
 					waitForExit: async (_surface, _signal, options) => {
 						ticks += 1;
@@ -154,7 +152,6 @@ void describe("interactive watcher timeout outcome", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				async closeRunningSurface() {},
 			},
 			new AbortController().signal,
@@ -182,7 +179,6 @@ void describe("interactive watcher timeout outcome", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				async closeRunningSurface() {},
 			},
 			new AbortController().signal,
@@ -210,7 +206,6 @@ void describe("interactive watcher timeout outcome", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				async closeRunningSurface() {},
 			},
 			new AbortController().signal,
@@ -229,7 +224,6 @@ void describe("interactive watcher timeout outcome", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				async closeRunningSurface() {},
 			},
 			new AbortController().signal,
@@ -257,7 +251,6 @@ void describe("interactive watcher timeout outcome", () => {
 		const result = await watchSubagentWithRuntime(
 			running,
 			{
-				cleanupNoSessionSessionFile() {},
 				async closeRunningSurface() {
 					firstSurfaceClosed = true;
 					releaseFirstPoll?.();
@@ -321,7 +314,6 @@ void describe("interactive watcher timeout outcome", () => {
 				running,
 				{
 					restartForTimeoutWrapUp: refuseWrapUpRestart,
-					cleanupNoSessionSessionFile() {},
 					async closeRunningSurface() {},
 					waitForExit: async () => ({ reason: "sentinel", exitCode: 0 }),
 				},
@@ -353,7 +345,6 @@ void describe("interactive watcher timeout outcome", () => {
 			watchSubagentWithRuntime(
 				running,
 				{
-					cleanupNoSessionSessionFile() {},
 					async closeRunningSurface() {
 						firstSurfaceClosed = true;
 						releaseFirstPoll?.();
@@ -683,7 +674,6 @@ void describe("interactive watcher timeout outcome", () => {
 				running,
 				{
 					restartForTimeoutWrapUp: refuseWrapUpRestart,
-					cleanupNoSessionSessionFile() {},
 					async closeRunningSurface() {
 						throw new Error("pane refuses to die");
 					},
@@ -731,7 +721,6 @@ void describe("interactive watcher timeout outcome", () => {
 			watchSubagentWithRuntime(
 				running,
 				{
-					cleanupNoSessionSessionFile() {},
 					async closeRunningSurface() {
 						firstSurfaceClosed = true;
 						releaseFirstPoll?.();
@@ -802,7 +791,6 @@ void describe("interactive watcher timeout outcome", () => {
 			watchSubagentWithRuntime(
 				running,
 				{
-					cleanupNoSessionSessionFile() {},
 					async closeRunningSurface(current: RunningSubagent) {
 						if (current.surface === "original-surface") {
 							originalCloseCalls += 1;
@@ -904,7 +892,6 @@ void describe("interactive watcher timeout outcome", () => {
 		const resultPromise = watchSubagentWithRuntime(
 			running,
 			{
-				cleanupNoSessionSessionFile() {},
 				closeRunningSurface: closeSurface,
 				async restartForTimeoutWrapUp(current: RunningSubagent) {
 					restartEntered();

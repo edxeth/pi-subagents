@@ -1,6 +1,6 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { cleanupNoSessionSessionFile } from "../../src/launch/prep.ts";
+import { cleanupNoSessionSessionFile } from "../../src/child-run/ephemeral-session.ts";
 import { createLetterId, inboxPathForSession, writeLetter } from "../../src/messaging/inbox.ts";
 import { assert, createTestDir, describe, it } from "../support/index.ts";
 

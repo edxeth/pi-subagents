@@ -1,5 +1,5 @@
 import { collectChildRunUsage } from "../child-run-usage.ts";
-import { removeEphemeralSessionWhenChildEnds } from "../ephemeral-session.ts";
+import { cleanupNoSessionSessionFile, removeEphemeralSessionWhenChildEnds } from "../ephemeral-session.ts";
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import { discardDeclaredWait } from "../timeout/child-progress.ts";
 import { wrapUpRestartDue } from "../timeout/timeout-budget.ts";
@@ -7,7 +7,6 @@ import { startTimeoutWrapUpWithinDeadline } from "../timeout/timeout-restart.ts"
 import { cancelledResult, detachedResult, limitStopResult, wrapUpStartupFailureResult } from "./run-result.ts";
 
 export interface RunWatchRuntime {
-	cleanupNoSessionSessionFile(running: RunningSubagent): void;
 	restartForTimeoutWrapUp(running: RunningSubagent, signal: AbortSignal): Promise<void>;
 }
 
@@ -73,11 +72,7 @@ function untilDetached(signal: AbortSignal) {
 }
 
 // WARNING: a detached child still runs and writes its session file; this process removes it only if it outlives the child.
-function leaveEphemeralSessionToChild(
-	running: RunningSubagent,
-	runtime: RunWatchRuntime,
-	restart: Promise<RestartOutcome> | undefined,
-) {
+function leaveEphemeralSessionToChild(running: RunningSubagent, restart: Promise<RestartOutcome> | undefined) {
 	if (!restart) {
 		removeEphemeralSessionWhenChildEnds(running.sessionFile, running.childProcess);
 
@@ -87,7 +82,7 @@ function leaveEphemeralSessionToChild(
 	void restart.then((outcome) =>
 		outcome.kind === "started"
 			? removeEphemeralSessionWhenChildEnds(running.sessionFile, running.childProcess)
-			: runtime.cleanupNoSessionSessionFile(running),
+			: cleanupNoSessionSessionFile(running),
 	);
 }
 
@@ -155,7 +150,7 @@ export async function watchRun(
 		// WARNING: every generation's report at once, last: an old pane whose close failed can still write its own.
 		collectChildRunUsage(running);
 
-		if (!letGo) runtime.cleanupNoSessionSessionFile(running);
-		else if (running.noSession) leaveEphemeralSessionToChild(running, runtime, handedOffRestart);
+		if (!letGo) cleanupNoSessionSessionFile(running);
+		else if (running.noSession) leaveEphemeralSessionToChild(running, handedOffRestart);
 	}
 }

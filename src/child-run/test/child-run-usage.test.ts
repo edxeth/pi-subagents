@@ -114,9 +114,6 @@ async function watchExitedBackgroundChild(running: RunningSubagent) {
 		running,
 		{
 			restartForTimeoutWrapUp: refuseWrapUpRestart,
-			cleanupNoSessionSessionFile: (current) => {
-				if (current.noSession) rmSync(current.sessionFile, { force: true });
-			},
 			terminateBackgroundChildProcess,
 		},
 		new AbortController().signal,
@@ -165,7 +162,6 @@ void describe("a child run's model usage in its parent's totals", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				async closeRunningSurface() {},
 				waitForExit: async () => ({ reason: "sentinel", exitCode: 0 }) satisfies PollResult,
 			},
@@ -212,7 +208,6 @@ void describe("a child run's model usage in its parent's totals", () => {
 		const result = await watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_current, signal) {
 					if (signal !== "SIGTERM") return;
 					childReports(launched(running), [record("m1", 10, 0.5), record("m2", 4, 0.25)]);
@@ -255,7 +250,6 @@ void describe("a child run's model usage in its parent's totals", () => {
 		const result = await watchSubagentWithRuntime(
 			running,
 			{
-				cleanupNoSessionSessionFile() {},
 				async closeRunningSurface() {
 					throw new Error("close failed, original still alive");
 				},

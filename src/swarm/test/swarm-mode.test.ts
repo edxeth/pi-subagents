@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { readBoardProgress } from "../swarm-board.ts";
-import { initializeSpawnWidthForSession } from "../../launch/spawn-width.ts";
+import { initializeSpawnWidthForSession } from "../../child-run/spawn-width.ts";
 import { getSessionCacheDir } from "../../cache-paths.ts";
 import { assert, createTestDir, describe, it, waitUntil } from "../../../test/support/index.ts";
 import { createCommittedRepository, isolateGitForSuite } from "../../../test/support/git-repository.ts";

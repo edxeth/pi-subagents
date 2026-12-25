@@ -1,8 +1,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { installAnswerHold } from "../messaging/questions/answer-hold.ts";
-import type { AnswerWaits } from "../messaging/questions/answer-wait.ts";
-import { endAnswerWait, openQuestion } from "../messaging/questions/open-question.ts";
-import { stopInboxDelivery } from "../messaging/receiver-delivery-state.ts";
+import { installAnswerHold } from "./answer-hold.ts";
+import type { AnswerWaits } from "./answer-wait.ts";
+import { endAnswerWait, openQuestion } from "./open-question.ts";
+import { stopInboxDelivery } from "../receiver-delivery-state.ts";
 
 const ANSWER_WAIT_ENDED_TYPE = "pi-subagent-answer-wait-ended";
 

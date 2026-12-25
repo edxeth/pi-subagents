@@ -1,4 +1,4 @@
-import { CHILD_RUN_RUNTIME } from "../../src/child-run/child-run-runtime.ts";
+import { CHILD_RUN_RUNTIME } from "../../src/launch/child-run-runtime.ts";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";

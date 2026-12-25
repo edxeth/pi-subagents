@@ -8,7 +8,7 @@ import {
 	releaseSlots,
 	spawnWidthRefusal,
 	tryAcquireSlots,
-} from "../../src/launch/spawn-width.ts";
+} from "../../src/child-run/spawn-width.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/launch/tool/subagent-tools.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import type { AgentDefaults } from "../../src/agents/definitions.ts";

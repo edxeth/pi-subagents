@@ -27,7 +27,7 @@
 - A session-file fixture that `SessionManager.open` reads starts with the session header entry; Pi rejects a headerless file.
 - A fixture that resolves a module by its `import.meta.url` (the packaged launcher of `buildInteractiveShellCommand`) imports the real module at runtime from the fixture process, never a copy.
 - A test that awaits `exit` or `close` of a child the runtime spawned with `unref()` (the timeout wrap-up child) calls `child.ref()` first: an unref'd child does not keep the loop alive, so node:test can cancel the still-pending test.
-- To let a queued `spawn` error surface before asserting, a test yields twice with `setImmediate` (`src/child-run/timeout/test/timeout-wrap-up-failed-spawn.test.ts`); one yield is not enough.
+- To let a queued `spawn` error surface before asserting, a test yields twice with `setImmediate` (`src/launch/process/test/timeout-wrap-up-failed-spawn.test.ts`); one yield is not enough.
 - Pi runs an event's handlers in extension load order and awaits each, and reports idle before it awaits the `agent_settled` handlers of a run; a wake sent while they run starts its run after the last of them (pattern: `src/messaging/test/claimed-letter-recovery.test.ts`).
 - Pi's `isIdle` is false while a manual compaction runs too, but only a run takes a steer: a `triggerTurn: true` message during a compaction without a run starts a run (`src/messaging/test/message-receiver-delivery-state.test.ts`).
 

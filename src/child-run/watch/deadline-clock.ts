@@ -1,7 +1,7 @@
 import { hasSubagentExitSidecar } from "../../session/exit-sidecar.ts";
 import type { RunningSubagent } from "../../types.ts";
 import { observeChildProgress } from "../timeout/child-progress.ts";
-import { armDeadline, type DeadlineTimer } from "../timeout/deadline-timer.ts";
+import { armDeadline, type DeadlineTimer } from "../../process/deadline-timer.ts";
 import {
 	checkSubagentTimeout,
 	checkSubagentTimeoutWrapUp,

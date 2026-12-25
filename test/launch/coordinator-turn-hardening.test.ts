@@ -6,7 +6,7 @@ import type { Model, TextContent } from "@earendil-works/pi-ai";
 import { type BeforeAgentStartEvent, SessionManager } from "@earendil-works/pi-coding-agent";
 import { shouldUseBackgroundLaunch } from "../../src/launch/policy.ts";
 import type { AgentDefaults } from "../../src/agents/definitions.ts";
-import { getLiveSlotCount } from "../../src/launch/spawn-width.ts";
+import { getLiveSlotCount } from "../../src/child-run/spawn-width.ts";
 import { isTerminalRunState, readVerifiedRunManifest } from "../../src/vf/run/types.ts";
 import { isPidAlive } from "../../src/process/pid-liveness.ts";
 import {

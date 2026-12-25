@@ -1,8 +1,9 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { resolveProjectRoot } from "../../cache-paths.ts";
+import { SUBAGENT_RESULT_MESSAGE_TYPE } from "../../child-run/outcome-report.ts";
 import { moduleAbortController, runningSubagents, widgetManager } from "../../child-run/state.ts";
 import { traceSubagentLaunch } from "../../trace.ts";
-import { tryAcquireSlots } from "../../launch/spawn-width.ts";
+import { tryAcquireSlots } from "../../child-run/spawn-width.ts";
 import { parentMessageSink } from "../../messaging/parent-delivery.ts";
 import { showSessionNotice, type Warn, warnOperator } from "../../session/session-notice.ts";
 import type { SubagentResult } from "../../types.ts";
@@ -238,7 +239,7 @@ function sendReport({ pi, options, runDir }: Adoption, manifest: VerifiedRunMani
 
 	pi.sendMessage(
 		{
-			customType: "subagent_result",
+			customType: SUBAGENT_RESULT_MESSAGE_TYPE,
 			content: result.summary,
 			display: true,
 			details: {
@@ -269,7 +270,7 @@ function noticeOnce({ pi, options, runDir }: Adoption, manifest: VerifiedRunMani
 
 	pi.sendMessage(
 		{
-			customType: "subagent_result",
+			customType: SUBAGENT_RESULT_MESSAGE_TYPE,
 			content,
 			display: true,
 			details: {

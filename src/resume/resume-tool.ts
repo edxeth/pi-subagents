@@ -4,7 +4,7 @@ import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { type ResumeServiceRuntime, resumeSubagentSession } from "./resume-service.ts";
 import { trustedAgentProjectCwd } from "../agents/project-agent-trust.ts";
-import type { ChildRunRuntime } from "../child-run/child-run-runtime.ts";
+import type { ChildRunRuntime } from "../launch/child-run-runtime.ts";
 import {
 	formatResumedSubagentText,
 	getChildMessagingRecord,

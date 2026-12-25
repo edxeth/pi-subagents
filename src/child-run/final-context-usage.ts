@@ -7,7 +7,12 @@ import {
 	getNewEntries,
 	type AssistantContextSnapshot,
 } from "../session/session.ts";
-import { endedUnderContextPressure } from "../session/completion-reason.ts";
+import {
+	endedUnderContextPressure,
+	SUBAGENT_CONTEXT_PRESSURE_FAILURE_REASON,
+	SUBAGENT_CONTEXT_PRESSURE_REASON,
+} from "../session/completion-reason.ts";
+import { formatWholeCompactCount } from "../text/count-format.ts";
 import { traceSubagentLaunch } from "../trace.ts";
 import type { RunningSubagent } from "../types.ts";
 
@@ -35,16 +40,6 @@ export function formatSessionRef(
 	return `${formatResumableSessionRef(result.sessionFile)}${result.timedOut ? "; the same time limit applies again." : ""}`;
 }
 
-function formatCompactTokens(tokens: number) {
-	if (tokens >= 1_000_000) {
-		return `${(tokens / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
-	}
-
-	if (tokens >= 1_000) return `${Math.round(tokens / 1_000)}K`;
-
-	return `${Math.round(tokens)}`;
-}
-
 const CONTEXT_EXIT_NOTICE =
 	"stopped early as instructed by its context-warning policy: " +
 	"check what is unfinished and launch a fresh sub-agent for it if needed. " +
@@ -69,8 +64,8 @@ export function formatFinalContextUsage(result: FinalContextUsage & { reportCont
 	const percent = Math.floor(Math.min((used / maximum) * 100, 100));
 
 	const usage =
-		`\n\nSub-agent context: ${formatCompactTokens(used)}/` +
-		`${formatCompactTokens(maximum)} tokens (${percent}%) used at finish.`;
+		`\n\nSub-agent context: ${formatWholeCompactCount(used)}/` +
+		`${formatWholeCompactCount(maximum)} tokens (${percent}%) used at finish.`;
 
 	if (!result.contextWarned) return usage;
 
@@ -128,12 +123,12 @@ function sessionContextUsage(running: RunningSubagent) {
 
 export function resolveFinalContextUsage(running: RunningSubagent, exitSignal: PollResult | null | undefined) {
 	const contextWarned =
-		exitSignal?.completionReason === "context-pressure" || endedUnderContextPressure(running.sessionFile);
+		exitSignal?.completionReason === SUBAGENT_CONTEXT_PRESSURE_REASON || endedUnderContextPressure(running.sessionFile);
 
 	const warned: { contextWarned?: true } = contextWarned ? { contextWarned: true } : {};
 
 	const exhausted: { contextExhausted?: true } =
-		exitSignal?.completionReason === "context-pressure-failure" ? { contextExhausted: true } : {};
+		exitSignal?.completionReason === SUBAGENT_CONTEXT_PRESSURE_FAILURE_REASON ? { contextExhausted: true } : {};
 
 	const counts = sidecarContextUsage(exitSignal) ?? sessionContextUsage(running);
 	const usage: FinalContextUsage = { ...counts, ...warned, ...exhausted };

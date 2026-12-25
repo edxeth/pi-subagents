@@ -24,7 +24,6 @@ function watchPane(seen: PollResult, prepare: (sessionFile: string) => void = ()
 	return watchSubagentWithRuntime(
 		running,
 		{
-			cleanupNoSessionSessionFile() {},
 			restartForTimeoutWrapUp: refuseWrapUpRestart,
 			async closeRunningSurface() {},
 			async waitForExit() {

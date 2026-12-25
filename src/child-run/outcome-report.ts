@@ -14,6 +14,10 @@ import {
 	getUnconfirmedStopDetails,
 } from "./timeout/timeout-messages.ts";
 
+export const SUBAGENT_RESULT_MESSAGE_TYPE = "subagent_result";
+
+export const SUBAGENT_PING_MESSAGE_TYPE = "subagent_ping";
+
 type OutcomeVerdict = "completed" | "failed" | "was cancelled";
 
 type CompletedRunDetails = Pick<

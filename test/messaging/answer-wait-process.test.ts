@@ -327,7 +327,6 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_running, signal) {
 					signals.push(signal);
 					child.process.kill(signal);

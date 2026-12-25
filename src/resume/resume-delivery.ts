@@ -10,10 +10,10 @@ import {
 	awaitSpawnAcknowledgement,
 	SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS,
 } from "../launch/process/spawn-acknowledgement.ts";
-import { forgetLauncherLink } from "../launch/process/launcher-link.ts";
+import { forgetLauncherLink } from "../process/launcher-link.ts";
 import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from "../launch/process/shell-command.ts";
 import { closeSurface, createSurface, herdrPlacementSetting, sendShellCommand } from "../mux.ts";
-import { untilChildSpawns } from "../child-run/watch/child-start-wait.ts";
+import { untilChildSpawns } from "../launch/process/child-start-wait.ts";
 import { resolveResumeHerdrPlacementPolicy } from "./resume-invocation.ts";
 import { ChildNotStartedError } from "../worktree/lifecycle/worktree-resume.ts";
 import { getDoneSentinelFile } from "../session/session-files.ts";

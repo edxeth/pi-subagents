@@ -107,7 +107,6 @@ async function watchWrapUpWithoutRestartCapability(noSession: boolean) {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_current, signal) {
 					signals.push(signal);
 
@@ -171,7 +170,6 @@ void describe("background shutdown deadlines", () => {
 				running,
 				{
 					restartForTimeoutWrapUp: refuseWrapUpRestart,
-					cleanupNoSessionSessionFile() {},
 					terminateBackgroundChildProcess(_current, signal) {
 						signals.push({ signal, at: Date.now() - startedAt });
 
@@ -217,7 +215,6 @@ void describe("background shutdown deadlines", () => {
 				running,
 				{
 					restartForTimeoutWrapUp: refuseWrapUpRestart,
-					cleanupNoSessionSessionFile() {},
 					terminateBackgroundChildProcess(_current, signal) {
 						signals.push(signal);
 					},
@@ -244,7 +241,6 @@ void describe("background shutdown deadlines", () => {
 			watchBackgroundSubagentWithRuntime(
 				running,
 				{
-					cleanupNoSessionSessionFile() {},
 					terminateBackgroundChildProcess() {},
 					async restartForTimeoutWrapUp() {
 						restarts += 1;
@@ -309,7 +305,6 @@ void describe("background shutdown deadlines", () => {
 			watchBackgroundSubagentWithRuntime(
 				running,
 				{
-					cleanupNoSessionSessionFile() {},
 					terminateBackgroundChildProcess(current) {
 						if (current.childProcess === first) first.emit("exit", 0);
 					},
@@ -340,7 +335,6 @@ void describe("background shutdown deadlines", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
 			controller.signal,
@@ -368,7 +362,6 @@ void describe("background shutdown deadlines", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
 			controller.signal,
@@ -405,7 +398,6 @@ void describe("background shutdown deadlines", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_current, signal) {
 					if (signal !== "SIGTERM") return;
 					exists = false;
@@ -446,7 +438,6 @@ void describe("background shutdown deadlines", () => {
 				running,
 				{
 					restartForTimeoutWrapUp: refuseWrapUpRestart,
-					cleanupNoSessionSessionFile() {},
 					terminateBackgroundChildProcess(_current, signal) {
 						if (signal === "SIGTERM") child.emit("exit", 143);
 					},
@@ -480,7 +471,6 @@ void describe("background shutdown deadlines", () => {
 				running,
 				{
 					restartForTimeoutWrapUp: refuseWrapUpRestart,
-					cleanupNoSessionSessionFile() {},
 					terminateBackgroundChildProcess() {},
 				},
 				new AbortController().signal,
@@ -558,7 +548,6 @@ void describe("background shutdown deadlines", () => {
 				running,
 				{
 					restartForTimeoutWrapUp: refuseWrapUpRestart,
-					cleanupNoSessionSessionFile() {},
 					terminateBackgroundChildProcess() {},
 				},
 				new AbortController().signal,
@@ -577,7 +566,6 @@ void describe("background shutdown deadlines", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
 			controller.signal,

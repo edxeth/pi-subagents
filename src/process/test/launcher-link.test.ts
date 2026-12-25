@@ -2,8 +2,8 @@ import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { connect } from "node:net";
-import { assert, createTestDir, describe, it, join, waitUntil } from "../../../../test/support/index.ts";
-import { readChildPid, RUN_UNTIL_KILLED, startLinkedLauncher } from "../../../../test/support/linked-launcher.ts";
+import { assert, createTestDir, describe, it, join, waitUntil } from "../../../test/support/index.ts";
+import { readChildPid, RUN_UNTIL_KILLED, startLinkedLauncher } from "../../../test/support/linked-launcher.ts";
 import { followLauncher, forgetLauncherLink, type LauncherState, openLauncherLink } from "../launcher-link.ts";
 
 function openFollowedLink() {

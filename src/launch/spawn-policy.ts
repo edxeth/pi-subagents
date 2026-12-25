@@ -1,7 +1,7 @@
 import { SPAWNING_TOOL_NAMES } from "../tools/tool-names.ts";
 import type { AgentDefaults } from "../agents/definitions.ts";
 import { parseSpawnEnv, type SpawnGrant } from "../launch-contract/child-launch-env.ts";
-import { resolveSpawnWidth } from "./spawn-width.ts";
+import { resolveSpawnWidth } from "../child-run/spawn-width.ts";
 
 export interface SpawnPolicyInput {
 	callerAgent: string | null;

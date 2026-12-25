@@ -1,6 +1,6 @@
 import { ChildProcess } from "node:child_process";
 import { mock } from "node:test";
-import { watchBackgroundSubagentWithRuntime } from "../../watch/background-watch.ts";
+import { watchBackgroundSubagentWithRuntime } from "../../../child-run/watch/background-watch.ts";
 import { signalChildGroup as terminateBackgroundChildProcess } from "../../../process/process-group-stop.ts";
 import { restartSubagentForTimeoutWrapUp } from "../timeout-wrap-up.ts";
 import type { PersistedSubagentLaunchMetadata } from "../../../session/session-files.ts";
@@ -95,7 +95,6 @@ function watchFailedWrapUpStart(hooks: FailedStartHooks) {
 	const watching = watchBackgroundSubagentWithRuntime(
 		running,
 		{
-			cleanupNoSessionSessionFile() {},
 			terminateBackgroundChildProcess,
 			async restartForTimeoutWrapUp(subagent, signal) {
 				restarts += 1;

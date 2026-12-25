@@ -153,7 +153,6 @@ async function watchKilledChild(
 		watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(current, signal) {
 					signals.push(signal);
 					options.onSignal?.(signal);
@@ -326,7 +325,6 @@ void describe("background watcher over a process group that holds only zombies",
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_current, signal) {
 					signals.push(signal);
 

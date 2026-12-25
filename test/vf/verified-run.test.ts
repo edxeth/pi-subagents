@@ -15,7 +15,7 @@ import type { SubagentLaunchContext } from "../../src/launch/prep.ts";
 import { getPackagedCriteriaDir } from "../../src/vf/criteria.ts";
 import { VerifierProfileError } from "../../src/vf/verifier-profile.ts";
 import { readVerifiedRunManifest, verifiedRunFilePaths } from "../../src/vf/run/types.ts";
-import { getLiveSlotCount, getSpawnWidthLimit, tryAcquireSlots } from "../../src/launch/spawn-width.ts";
+import { getLiveSlotCount, getSpawnWidthLimit, tryAcquireSlots } from "../../src/child-run/spawn-width.ts";
 import { isPidAlive } from "../../src/process/pid-liveness.ts";
 import { assert, createTestDir, waitUntil } from "../support/index.ts";
 import {

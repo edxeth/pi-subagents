@@ -1,7 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { type Component, Editor, type EditorTheme, Key, matchesKey, type TUI } from "@earendil-works/pi-tui";
 import { trustedAgentProjectCwd } from "../agents/project-agent-trust.ts";
-import type { ChildRunRuntime } from "../child-run/child-run-runtime.ts";
+import type { ChildRunRuntime } from "../launch/child-run-runtime.ts";
 import { completedSubagentResults } from "../child-run/state.ts";
 import { editorTakesKey } from "../keybindings/editor-key-use.ts";
 import { pressesActionKey, shortcutKeyText } from "../keybindings/extension-keybindings.ts";

@@ -121,7 +121,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 				running,
 				{
 					restartForTimeoutWrapUp: refuseWrapUpRestart,
-					cleanupNoSessionSessionFile() {},
 					terminateBackgroundChildProcess() {},
 				},
 				controller.signal,
@@ -155,7 +154,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 				running,
 				{
 					restartForTimeoutWrapUp: refuseWrapUpRestart,
-					cleanupNoSessionSessionFile() {},
 					terminateBackgroundChildProcess() {},
 				},
 				controller.signal,
@@ -187,7 +185,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 				running,
 				{
 					restartForTimeoutWrapUp: refuseWrapUpRestart,
-					cleanupNoSessionSessionFile() {},
 					terminateBackgroundChildProcess() {},
 				},
 				controller.signal,
@@ -223,7 +220,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				async closeRunningSurface() {},
 				waitForExit(_surface: string, signal: AbortSignal) {
 					return new Promise<PollResult>((_resolve, reject) => {
@@ -256,7 +252,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				cleanupNoSessionSessionFile() {},
 				async restartForTimeoutWrapUp() {
 					restarts += 1;
 				},
@@ -293,7 +288,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess: () => assert.fail("no time limit fired"),
 			},
 			new AbortController().signal,
@@ -335,7 +329,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 				watchSubagentWithRuntime(
 					running,
 					{
-						cleanupNoSessionSessionFile() {},
 						async closeRunningSurface() {
 							surfaceClosed = true;
 						},
@@ -380,7 +373,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 				running,
 				{
 					restartForTimeoutWrapUp: refuseWrapUpRestart,
-					cleanupNoSessionSessionFile() {},
 					terminateBackgroundChildProcess() {},
 				},
 				new AbortController().signal,
@@ -414,7 +406,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 					running,
 					{
 						restartForTimeoutWrapUp: refuseWrapUpRestart,
-						cleanupNoSessionSessionFile() {},
 						async closeRunningSurface() {},
 						async waitForExit() {
 							writeSubagentExitSidecar(sessionFile, recorded);

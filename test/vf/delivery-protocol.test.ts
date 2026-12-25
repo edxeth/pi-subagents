@@ -25,7 +25,7 @@ import {
 	getSpawnWidthLimit,
 	initializeSpawnWidthForSession,
 	tryAcquireSlots,
-} from "../../src/launch/spawn-width.ts";
+} from "../../src/child-run/spawn-width.ts";
 import { moduleAbortController, runningSubagents } from "../../src/child-run/state.ts";
 import { isPidAlive } from "../../src/process/pid-liveness.ts";
 import { recordingParent } from "../support/parent-messages.ts";

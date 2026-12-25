@@ -16,7 +16,7 @@ import { isJsonObject, parseJson, readJsonString } from "../session/session-json
 import { cutChars as cut } from "../text/cut-text.ts";
 import { escapeControl } from "../text/document-pages.ts";
 import { formatSize } from "../text/size-format.ts";
-import { stuckSigns } from "../alerts/child-attention.ts";
+import { stuckSigns } from "../child-state/child-attention.ts";
 import { jobDisplayRows, jobSummaryLines, runningJobs, runningJobsText } from "../jobs/log/child-jobs-view.ts";
 import {
 	type ObservationClock,

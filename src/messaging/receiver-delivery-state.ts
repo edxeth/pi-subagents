@@ -1,7 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { durableTurnEnabled, durableTurnHolding } from "../child-run/durable-turn.ts";
 import { settledByInterrupt } from "./run-interrupt.ts";
-import { trackUnsettledRun, type UnsettledRunSlot } from "../child-run/unsettled-run.ts";
+import { trackUnsettledRun, type UnsettledRunSlot } from "../session/unsettled-run.ts";
 
 export type ReceiverActivity = "running" | "held" | "idle";
 

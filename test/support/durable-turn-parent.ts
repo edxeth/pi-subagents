@@ -99,7 +99,6 @@ export function watchAsCaller(run: ParentRun) {
 		watched,
 		{
 			restartForTimeoutWrapUp: refuseWrapUpRestart,
-			cleanupNoSessionSessionFile() {},
 			terminateBackgroundChildProcess(_running, signal) {
 				signals.push({ signal, at: Date.now() });
 				run.process.kill(signal);

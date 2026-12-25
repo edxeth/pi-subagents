@@ -1,4 +1,4 @@
-import type { ChildCallStreak, ChildRunState, ChildStateSnapshot } from "../child-state/child-state-sidecar.ts";
+import type { ChildCallStreak, ChildRunState, ChildStateSnapshot } from "./child-state-sidecar.ts";
 import { formatCountingElapsed } from "../text/elapsed-format.ts";
 
 const STREAK_COUNTS: Record<ChildCallStreak["kind"], { sign: number; alert: number }> = {
@@ -36,7 +36,7 @@ export function inRun(state: ChildStateSnapshot) {
 	return IN_RUN_STATES.has(state.state);
 }
 
-function streakSign(streak: ChildCallStreak) {
+export function streakSign(streak: Pick<ChildCallStreak, "kind" | "count" | "name">) {
 	return streak.kind === "same-result"
 		? `repeated ${streak.count}x: ${streak.name}`
 		: `failing ${streak.count}x: ${streak.name}`;

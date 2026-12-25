@@ -1,5 +1,5 @@
 import * as fc from "fast-check";
-import { assert, describe, it } from "../../../../test/support/index.ts";
+import { assert, describe, it } from "../../../test/support/index.ts";
 import { createLineSplitter } from "../launcher-link.ts";
 
 const MAX = 8;

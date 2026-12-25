@@ -49,7 +49,6 @@ function closeWritesQuestion(sessionFile: string, overrides: Partial<Interactive
 
 	const runtime: InteractiveWatchRuntime = {
 		restartForTimeoutWrapUp: refuseWrapUpRestart,
-		cleanupNoSessionSessionFile() {},
 		async closeRunningSurface() {
 			closes += 1;
 

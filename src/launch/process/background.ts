@@ -1,7 +1,7 @@
 import { clearSubagentExitSidecar } from "../../session/exit-sidecar.ts";
 import type { PersistedVerifierRunLaunchMetadata } from "../../session/session-files.ts";
 import type { SubagentParamsInput } from "../../types.ts";
-import { untilChildSpawns } from "../../child-run/watch/child-start-wait.ts";
+import { untilChildSpawns } from "./child-start-wait.ts";
 import { type ProvisionedChildWorktree, runDiscardingOnFailure } from "../../worktree/lifecycle/worktree-launch.ts";
 import { coordinateSubagentLaunch } from "../launch-coordinator.ts";
 import type { SubagentLaunchContext } from "../prep.ts";

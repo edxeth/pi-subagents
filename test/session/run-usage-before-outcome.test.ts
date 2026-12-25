@@ -98,7 +98,6 @@ void describe("a child's usage report before it publishes its outcome", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				async closeRunningSurface() {},
 			},
 			new AbortController().signal,
@@ -122,7 +121,6 @@ void describe("a child's usage report before it publishes its outcome", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				async closeRunningSurface() {},
 			},
 			new AbortController().signal,

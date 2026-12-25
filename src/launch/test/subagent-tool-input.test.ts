@@ -12,7 +12,7 @@ import { hasRequiredLaunchFields } from "../tool/subagent-call-input.ts";
 import type { AgentDefaults } from "../../agents/definitions.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../tool/subagent-tools.ts";
 import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../../types.ts";
-import { initializeSpawnWidthForSession, releaseSlots, tryAcquireSlots } from "../spawn-width.ts";
+import { initializeSpawnWidthForSession, releaseSlots, tryAcquireSlots } from "../../child-run/spawn-width.ts";
 import { isSubagentBatchStopRequested, resetSubagentBatchStopRequest } from "../../child-run/coordinator-turn-stop.ts";
 import { resetSubagentState } from "../../../test/support/running-subagents.ts";
 

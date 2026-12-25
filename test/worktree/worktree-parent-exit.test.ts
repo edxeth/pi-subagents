@@ -1,11 +1,11 @@
-import { watchBackgroundSubagent } from "../../src/child-run/watch/child-watch.ts";
+import { watchBackgroundSubagent } from "../../src/launch/child-run-runtime.ts";
 import { launchBackgroundSubagent } from "../../src/launch/process/tracked-launch.ts";
 import { shutdownSubagentsForParentExit } from "../../src/child-run/shutdown.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
 import { signalChildGroup as terminateBackgroundChildProcess } from "../../src/process/process-group-stop.ts";
-import { restartSubagentForTimeoutWrapUp } from "../../src/child-run/timeout/timeout-wrap-up.ts";
+import { restartSubagentForTimeoutWrapUp } from "../../src/launch/process/timeout-wrap-up.ts";
 import {
 	handOverWorktreeRun,
 	limitWorktreeRunEnd,
@@ -303,7 +303,6 @@ void describe("worktree children at parent exit", () => {
 			return watchBackgroundSubagentWithRuntime(
 				running,
 				{
-					cleanupNoSessionSessionFile: () => {},
 					terminateBackgroundChildProcess,
 					restartForTimeoutWrapUp: (run, signal) => restartSubagentForTimeoutWrapUp(run, RESTART_RUNTIME, signal),
 				},

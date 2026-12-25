@@ -12,7 +12,7 @@ import {
 	releaseSpawnWidthSlotOnCompletion,
 	spawnWidthRefusal,
 	tryAcquireSlots,
-} from "../spawn-width.ts";
+} from "../../child-run/spawn-width.ts";
 import type { RunningSubagent, SubagentParamsInput } from "../../types.ts";
 import { resolveVerifierCandidateCount } from "../../vf/criteria.ts";
 import { launchVerifiedFanOut } from "../../vf/run/launch.ts";

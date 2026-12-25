@@ -1,9 +1,8 @@
 import { traceSubagentLaunch } from "../trace.ts";
-import { releaseSpawnWidthSlot } from "../launch/spawn-width.ts";
+import { releaseSpawnWidthSlot } from "./spawn-width.ts";
 import { closeSurface } from "../mux/io.ts";
 import { signalChildGroup } from "../process/process-group-stop.ts";
 import type { RunningSubagent } from "../types.ts";
-import { requestVerifiedRunCancel } from "../vf/run/client.ts";
 import { clearSubagentShutdownTimer, widgetManager } from "./state.ts";
 
 export type CloseRunningSurface = (running: RunningSubagent) => Promise<void>;
@@ -32,7 +31,7 @@ export async function stopChildProcesses(
 	releaseSpawnWidthSlot(running);
 }
 
-function cancelVerifiedRun(running: RunningSubagent, runDir: string, operator: boolean) {
+function cancelVerifiedRun(running: RunningSubagent, requestCancel: () => void, operator: boolean) {
 	if (running.verifiedRunCancelDenied && !operator) {
 		throw new Error(
 			`Subagent "${running.name}" is a verified fan-out this session observes but is not an authorized ` +
@@ -42,14 +41,20 @@ function cancelVerifiedRun(running: RunningSubagent, runDir: string, operator: b
 	}
 
 	try {
-		requestVerifiedRunCancel(runDir);
+		requestCancel();
 	} catch (error) {
-		traceSubagentLaunch("subagent.stop.verified-run-cancel-failed", { id: running.id, runDir, error: String(error) });
+		traceSubagentLaunch("subagent.stop.verified-run-cancel-failed", {
+			id: running.id,
+			runDir: running.verifiedRunDir,
+			error: String(error),
+		});
 	}
 }
 
 export async function stopRunningSubagent(running: RunningSubagent, options: { operator?: boolean } = {}) {
-	if (running.verifiedRunDir) cancelVerifiedRun(running, running.verifiedRunDir, options.operator === true);
+	const { requestVerifiedRunCancel } = running;
+
+	if (requestVerifiedRunCancel) cancelVerifiedRun(running, requestVerifiedRunCancel, options.operator === true);
 
 	await stopChildProcesses(running);
 	widgetManager.update();

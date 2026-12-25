@@ -70,3 +70,15 @@ export function createSubagentMessageBox(
 		},
 	};
 }
+
+export function getContentText(content: string | unknown[]) {
+	return Array.isArray(content) ? "" : content;
+}
+
+export function pendingBox(options: RenderOptions, theme: ThemeLike, draw: () => string[]) {
+	return createSubagentMessageBox(
+		options,
+		() => draw().join("\n"),
+		(text) => theme.bg("toolPendingBg", text),
+	);
+}

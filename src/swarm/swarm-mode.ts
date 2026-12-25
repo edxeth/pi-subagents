@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { shortcutLabel } from "../keybindings/extension-keybindings.ts";
 import { isSubagentChildEnvironment } from "../launch-contract/child-launch-env.ts";
-import { getSpawnWidthConfigError } from "../launch/spawn-width.ts";
+import { getSpawnWidthConfigError } from "../child-run/spawn-width.ts";
 import { isOneShot } from "../messaging/receiver-wake-rule.ts";
 import { createSwarmBoard, readBoardProgress, type SwarmPaths } from "./swarm-board.ts";
 import { registerSwarmAsks } from "./swarm-continuation.ts";

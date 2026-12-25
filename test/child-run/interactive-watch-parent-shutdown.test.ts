@@ -2,14 +2,14 @@ import { shutdownSubagentsForParentExit } from "../../src/child-run/shutdown.ts"
 import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { connect } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
-import { followLauncher, forgetLauncherLink, openLauncherLink } from "../../src/launch/process/launcher-link.ts";
+import { followLauncher, forgetLauncherLink, openLauncherLink } from "../../src/process/launcher-link.ts";
 import { watchSubagentWithRuntime } from "../../src/child-run/watch/interactive-watch.ts";
 import {
 	claimSpawnWidthSlot,
 	getLiveSlotCount,
 	releaseSpawnWidthSlotOnCompletion,
 	tryAcquireSlots,
-} from "../../src/launch/spawn-width.ts";
+} from "../../src/child-run/spawn-width.ts";
 import { writeAnswerWaitSidecar } from "../../src/messaging/questions/answer-wait-sidecar.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import {
@@ -62,7 +62,6 @@ void describe("interactive watch at parent shutdown", () => {
 		const socket = await linkedLauncher(doneSentinelFile);
 		const watcherAbort = new AbortController();
 		const closed: string[] = [];
-		const cleanedUp: string[] = [];
 
 		const running: RunningSubagent = {
 			id: "continuing-pane",
@@ -98,9 +97,6 @@ void describe("interactive watch at parent shutdown", () => {
 					closeRunningSurface: async (child) => {
 						closed.push(child.id);
 					},
-					cleanupNoSessionSessionFile: (child) => {
-						cleanedUp.push(child.id);
-					},
 				},
 				watcherAbort.signal,
 			),
@@ -128,7 +124,7 @@ void describe("interactive watch at parent shutdown", () => {
 				"the launcher link record is gone",
 			);
 			assert.deepEqual(closed, [], "the continuing pane stays open");
-			assert.deepEqual(cleanedUp, [], "the running child's session file stays");
+			assert.equal(existsSync(sessionFile), true, "the running child's session file stays");
 			assert.equal(watcherAbort.signal.aborted, false, "the child was not cancelled");
 			assert.equal(existsSync(`${sessionFile}.wait`), true, "the child's own hold record stays");
 		} finally {

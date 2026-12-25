@@ -13,7 +13,7 @@ import { type CoordinatedSubagentLaunch, coordinateSubagentLaunch } from "../lau
 import type { SubagentLaunchContext } from "../prep.ts";
 import { buildChildPiArgs, writeChildTask } from "./child-pi-args.ts";
 import { withdrawEnvCapsule } from "./env-capsule.ts";
-import { forgetLauncherLink } from "./launcher-link.ts";
+import { forgetLauncherLink } from "../../process/launcher-link.ts";
 import { type LaunchRuntime, newRunId, newRunningRecord, startRunClock } from "./running-record.ts";
 import { buildInteractiveShellCommand, type InteractiveShellCommand } from "./shell-command.ts";
 import {

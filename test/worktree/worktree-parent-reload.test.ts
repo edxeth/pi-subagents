@@ -3,7 +3,7 @@ import { afterEach, describe, it } from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { getLiveSlotCount } from "../../src/launch/spawn-width.ts";
+import { getLiveSlotCount } from "../../src/child-run/spawn-width.ts";
 import { runningSubagents } from "../../src/child-run/state.ts";
 import { readRecord } from "../../src/worktree/record.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";

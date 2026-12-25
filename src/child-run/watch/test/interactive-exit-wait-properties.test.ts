@@ -1,7 +1,7 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import * as fc from "fast-check";
-import { followLauncher, forgetLauncherLink, openLauncherLink } from "../../../launch/process/launcher-link.ts";
+import { followLauncher, forgetLauncherLink, openLauncherLink } from "../../../process/launcher-link.ts";
 import type { PollResult } from "../../../mux/poll.ts";
 import { writeSubagentExitSidecar } from "../../../session/exit-sidecar.ts";
 import {

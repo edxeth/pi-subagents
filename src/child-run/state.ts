@@ -1,9 +1,9 @@
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
-import { releaseSpawnWidthSlot } from "../launch/spawn-width.ts";
-import { agentsBusySpan } from "../panel/busy-span.ts";
+import { releaseSpawnWidthSlot } from "./spawn-width.ts";
 import { panelCollapse } from "../panel/panel-collapse.ts";
 import { SubagentWidgetManager } from "../panel/widget.ts";
 import type { CompletedSubagentResult, RunningSubagent, SubagentResult } from "../types.ts";
+import { agentsBusySpan } from "./agents-busy-span.ts";
 import { isAsyncRun, outstandingWork } from "./outstanding-work.ts";
 
 export const runningSubagents = outstandingWork.running;

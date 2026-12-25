@@ -6,7 +6,7 @@ import { getBaseSubagentEnvVars } from "../support/launch-plans.ts";
 import { getSkillVisibilitySpec } from "../../src/launch/skills/skill-visibility.ts";
 import { forgetSessionJobLogFolder, jobLogTempRoot, noteJobLogSession } from "../../src/jobs/log/job-log-folders.ts";
 import { buildResumeEnvVars } from "../../src/resume/resume-env.ts";
-import { restartSubagentForTimeoutWrapUp } from "../../src/child-run/timeout/timeout-wrap-up.ts";
+import { restartSubagentForTimeoutWrapUp } from "../../src/launch/process/timeout-wrap-up.ts";
 import { buildResumeSpawnEnv, type SpawnPolicyResult } from "../../src/launch/spawn-policy.ts";
 import type { StoredSubagentLaunchMetadata } from "../../src/session/session-files.ts";
 import type { RunningSubagent } from "../../src/types.ts";

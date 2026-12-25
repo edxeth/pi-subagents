@@ -171,6 +171,7 @@ export interface RunningSubagent {
 	verifiedRunDir?: string;
 	verifiedRunId?: string;
 	verifiedRunCancelDenied?: boolean;
+	requestVerifiedRunCancel?: () => void;
 	worktree?: RunningChildWorktree;
 	worktreeFallback?: WorktreeFallback;
 	stopUnprovenReason?: string;

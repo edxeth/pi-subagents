@@ -5,7 +5,6 @@ import { mock } from "node:test";
 import * as fc from "fast-check";
 import { watchBackgroundSubagentWithRuntime } from "../background-watch.ts";
 import { setRunningSubagent } from "../../../../test/support/running-subagents.ts";
-import { removeEphemeralSession } from "../../ephemeral-session.ts";
 import type { RunningSubagent, SubagentResult } from "../../../types.ts";
 import { assert, createSessionFile, createTestDir, describe, it, rmSync } from "../../../../test/support/index.ts";
 
@@ -77,9 +76,6 @@ async function runScenario({ noSession, detachAt, beforeDetachMs }: Scenario) {
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				cleanupNoSessionSessionFile: (current) => {
-					if (current.noSession) removeEphemeralSession(current.sessionFile);
-				},
 				terminateBackgroundChildProcess: (_running, signal) => {
 					signals.push(signal);
 				},

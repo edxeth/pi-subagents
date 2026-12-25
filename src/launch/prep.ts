@@ -20,7 +20,7 @@ import {
 } from "../launch-contract/child-launch-env.ts";
 import { launcherFacts } from "./launcher-facts.ts";
 import { launchSpawnPolicy, type SpawnPolicyResult } from "./spawn-policy.ts";
-import type { RunningSubagent, SubagentParamsInput } from "../types.ts";
+import type { SubagentParamsInput } from "../types.ts";
 import { assertStoredPolicyValid } from "../session/launch-metadata-reader.ts";
 import { buildAppendSystemInheritancePlan } from "./append-system.ts";
 import { buildChildLaunchPlan, type ChildLaunchPlan, type ModelRegistryLike } from "./child-launch-plan.ts";
@@ -30,7 +30,6 @@ import { parseEnvString } from "./process/env.ts";
 import { getLaunchEnvCollisions } from "./launch-overrides.ts";
 import { openParentInbox } from "../messaging/parent-inbox.ts";
 import { openTreeDirectory } from "../messaging/tree/tree-identity.ts";
-import { removeEphemeralSession } from "../child-run/ephemeral-session.ts";
 import { newRunUsageFile } from "../session/run-usage.ts";
 import { completeMessageRules, launchMessageRules } from "../messaging/message-rules.ts";
 import { resolveSubagentAutoExit, resolveSubagentNoSession, shouldPersistNoSessionForTimeoutWrapUp } from "./policy.ts";
@@ -198,10 +197,6 @@ async function getPersistedSkillLaunchArgs(metadata: StoredSubagentLaunchMetadat
 		extensionSpecs: metadata.extensions,
 		projectTrusted,
 	});
-}
-
-export function cleanupNoSessionSessionFile(running: Pick<RunningSubagent, "noSession" | "sessionFile">) {
-	if (running.noSession) removeEphemeralSession(running.sessionFile);
 }
 
 export function getPreparedRoleBlock(prepared: PreparedSubagentLaunch) {

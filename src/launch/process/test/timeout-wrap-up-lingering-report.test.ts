@@ -1,6 +1,6 @@
 import { ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { watchBackgroundSubagentWithRuntime } from "../../watch/background-watch.ts";
+import { watchBackgroundSubagentWithRuntime } from "../../../child-run/watch/background-watch.ts";
 import type { ProcessProbe } from "../../../process/process-group-liveness.ts";
 import { signalChildGroup as terminateBackgroundChildProcess } from "../../../process/process-group-stop.ts";
 import { restartSubagentForTimeoutWrapUp } from "../timeout-wrap-up.ts";
@@ -149,7 +149,6 @@ function watchWrapUp(running: RunningSubagent, piCommand: string) {
 	const watching: Promise<SubagentResult> = watchBackgroundSubagentWithRuntime(
 		running,
 		{
-			cleanupNoSessionSessionFile() {},
 			terminateBackgroundChildProcess(current, signal) {
 				signals.push(signal);
 				signalledAt.push(Date.now());

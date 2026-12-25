@@ -1,4 +1,4 @@
-import { watchBackgroundSubagent, watchSubagent } from "../../src/child-run/watch/child-watch.ts";
+import { watchBackgroundSubagent, watchSubagent } from "../../src/launch/child-run-runtime.ts";
 import {
 	chmodSync,
 	existsSync,

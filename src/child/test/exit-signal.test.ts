@@ -126,7 +126,7 @@ void describe("child exit signal", () => {
 		process.env.PI_SUBAGENT_SESSION = sessionFile;
 
 		try {
-			writeExitSignal({ type: "error", errorMessage: "provider down" });
+			writeExitSignal({ type: "error", errorMessage: "provider down", stopReason: "error" });
 
 			assert.equal(readSidecar().completionReason, "context-pressure-failure");
 			assert.deepEqual(entries, []);
@@ -163,7 +163,7 @@ void describe("child exit signal", () => {
 		process.env.PI_SUBAGENT_SESSION = sessionFile;
 
 		try {
-			writeExitSignal({ type: "error", errorMessage: "provider down" });
+			writeExitSignal({ type: "error", errorMessage: "provider down", stopReason: "error" });
 			writeExitSignal({ type: "done" }, { supersede: true });
 
 			assert.equal(readSidecar().type, "done");

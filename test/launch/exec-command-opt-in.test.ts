@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { launchBackgroundSubagentWithRuntime } from "../../src/launch/process/background.ts";
 import { SUBAGENTS_EXTENSION_PATH } from "../../src/launch/extensions.ts";
 import { resumeSubagentSession } from "../../src/resume/resume-service.ts";
-import { restartSubagentForTimeoutWrapUp } from "../../src/child-run/timeout/timeout-wrap-up.ts";
+import { restartSubagentForTimeoutWrapUp } from "../../src/launch/process/timeout-wrap-up.ts";
 import type { JsonObject } from "../../src/session/session-json.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import {

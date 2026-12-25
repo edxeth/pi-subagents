@@ -1,4 +1,4 @@
-import { watchBackgroundSubagent, watchSubagent } from "../../src/child-run/watch/child-watch.ts";
+import { watchBackgroundSubagent, watchSubagent } from "../../src/launch/child-run-runtime.ts";
 import type { TextContent } from "@earendil-works/pi-ai";
 import { afterEach, describe, it } from "node:test";
 import type { ResumeServiceRuntime } from "../../src/resume/resume-service.ts";

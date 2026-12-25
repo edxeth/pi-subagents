@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type EnvCapsule, writeEnvCapsule } from "../../src/launch/process/env-capsule.ts";
-import type { LauncherLinkAddress } from "../../src/launch/process/launcher-link.ts";
+import type { LauncherLinkAddress } from "../../src/process/launcher-link.ts";
 import { createTestDir, waitUntil } from "./fixture-kit.ts";
 
 const LAUNCHER_PATH = join(

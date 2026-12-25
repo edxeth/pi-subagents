@@ -1,5 +1,5 @@
 import { publishRunningSubagentCount } from "../../src/child-run/nested-lifecycle.ts";
-import { getLiveSlotCount, releaseSlots, releaseSpawnWidthSlot } from "../../src/launch/spawn-width.ts";
+import { getLiveSlotCount, releaseSlots, releaseSpawnWidthSlot } from "../../src/child-run/spawn-width.ts";
 import { clearReloadSlot } from "../../src/reload-slots.ts";
 
 const SLOT_RESETS = {
@@ -20,7 +20,7 @@ const SLOT_RESETS = {
 	runInterrupt: () => clearReloadSlot("piSubagentsRunInterruptV1"),
 	runningSubagentCount: () => publishRunningSubagentCount(() => 0),
 	runUsageReport: () => clearReloadSlot("piSubagentsChildRunUsageV2"),
-	// WARNING: src/launch/spawn-width.ts holds the slot counter from its load on: empty it, never replace it.
+	// WARNING: src/child-run/spawn-width.ts holds the slot counter from its load on: empty it, never replace it.
 	spawnWidth() {
 		for (const owner of globalThis.piSubagentsSpawnWidthSlotsV1?.owners ?? []) releaseSpawnWidthSlot(owner);
 		releaseSlots(getLiveSlotCount());

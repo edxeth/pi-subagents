@@ -134,7 +134,6 @@ function outcomeWithJobs(t: TestContext, stopForExit: () => Promise<void>) {
 	const deps = {
 		writeExitSignal: () => "accepted" as const,
 		requestShutdown: () => {},
-		getOutputTokens: () => 0,
 		jobs,
 		exit,
 	};

@@ -1,10 +1,19 @@
 import { runningSubagents } from "../../child-run/state.ts";
-import { claimSpawnWidthSlot, releaseSlots, releaseSpawnWidthSlotOnCompletion } from "../../launch/spawn-width.ts";
+import { claimSpawnWidthSlot, releaseSlots, releaseSpawnWidthSlotOnCompletion } from "../../child-run/spawn-width.ts";
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
+import { requestVerifiedRunCancel } from "./client.ts";
 
 type RunFacts = Omit<
 	RunningSubagent,
-	"id" | "mode" | "executionState" | "parentClosePolicy" | "autoExit" | "noSession" | "verifiedRunDir" | "verifiedRunId"
+	| "id"
+	| "mode"
+	| "executionState"
+	| "parentClosePolicy"
+	| "autoExit"
+	| "noSession"
+	| "verifiedRunDir"
+	| "verifiedRunId"
+	| "requestVerifiedRunCancel"
 >;
 
 export function verifiedRunChildId(runId: string) {
@@ -22,6 +31,7 @@ export function verifiedRunRecord(runId: string, runDir: string, facts: RunFacts
 		noSession: false,
 		verifiedRunDir: runDir,
 		verifiedRunId: runId,
+		requestVerifiedRunCancel: () => requestVerifiedRunCancel(runDir),
 	};
 
 	return running;

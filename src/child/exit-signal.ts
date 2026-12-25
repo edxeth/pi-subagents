@@ -16,21 +16,22 @@ export interface RunError {
 	stopReason: "error" | "toolUse";
 }
 
+type RunOutcome = { type: "done" } | ({ type: "error" } & RunError) | { type: "ping"; name: string; message: string };
+
 export interface ExitSignalDeps {
 	hasDeliveredFinalWarning(): boolean;
 	flushRunUsage(): void;
 }
 
 export interface ExitSignal {
-	write: (payload: JsonObject, opts?: { supersede?: boolean }) => "accepted" | "owned" | "no-session";
+	write: (outcome: RunOutcome, opts?: { supersede?: boolean }) => "accepted" | "owned" | "no-session";
 	finish: (ctx: ShutdownContext) => void;
 	fail: (ctx: ShutdownContext, error: RunError) => void;
 	recordShutdown: (unresolvedError: RunError | null) => void;
-	outputTokens: () => number;
 }
 
-function errorPayload({ errorMessage, stopReason }: RunError) {
-	return { type: "error", errorMessage, stopReason };
+function errorOutcome({ errorMessage, stopReason }: RunError) {
+	return { type: "error", errorMessage, stopReason } satisfies RunOutcome;
 }
 
 export function requestShutdown(ctx: ShutdownContext) {
@@ -54,7 +55,7 @@ export function installExitSignal(pi: ExtensionAPI, deps: ExitSignalDeps) {
 		finalUsage = usableContextUsage(ctx) ?? finalUsage;
 	});
 
-	function completionReason(type: JsonObject["type"], decidedByChild: boolean) {
+	function completionReason(type: RunOutcome["type"], decidedByChild: boolean) {
 		if (!deps.hasDeliveredFinalWarning()) return undefined;
 
 		if (type === "error") return SUBAGENT_CONTEXT_PRESSURE_FAILURE_REASON;
@@ -62,18 +63,18 @@ export function installExitSignal(pi: ExtensionAPI, deps: ExitSignalDeps) {
 		return type === "done" && decidedByChild ? SUBAGENT_CONTEXT_PRESSURE_REASON : undefined;
 	}
 
-	function record(payload: JsonObject, supersede: boolean, decidedByChild: boolean) {
+	function record(outcome: RunOutcome, supersede: boolean, decidedByChild: boolean) {
 		const sessionFile = childSessionFile();
 
 		if (!sessionFile) return "no-session" as const;
-		const reason = completionReason(payload.type, decidedByChild);
+		const reason = completionReason(outcome.type, decidedByChild);
 
 		// WARNING: the usage report first, and its failure never stops the outcome: a parent that sees the outcome collects at once (ADR 0010).
 		try {
 			deps.flushRunUsage();
 		} catch {}
 
-		const sidecar: JsonObject = { ...payload, outputTokens };
+		const sidecar: JsonObject = { ...outcome, outputTokens };
 
 		if (finalUsage) {
 			sidecar.contextTokens = finalUsage.tokens;
@@ -84,7 +85,7 @@ export function installExitSignal(pi: ExtensionAPI, deps: ExitSignalDeps) {
 
 		if (!writeSubagentExitSidecar(sessionFile, sidecar, { supersede })) return "owned" as const;
 
-		if (payload.type === "done") {
+		if (outcome.type === "done") {
 			// WARNING: the outcome is published by now: a marker that cannot be written must not keep the session from closing.
 			try {
 				pi.appendEntry(SUBAGENT_COMPLETION_ENTRY, { reason: reason ?? "normal" });
@@ -95,18 +96,17 @@ export function installExitSignal(pi: ExtensionAPI, deps: ExitSignalDeps) {
 	}
 
 	return {
-		write: (payload, opts?) => record(payload, opts?.supersede === true, true),
+		write: (outcome, opts?) => record(outcome, opts?.supersede === true, true),
 		finish(ctx) {
 			record({ type: "done" }, true, true);
 			requestShutdown(ctx);
 		},
 		fail(ctx, error) {
-			record(errorPayload(error), false, true);
+			record(errorOutcome(error), false, true);
 			requestShutdown(ctx);
 		},
 		recordShutdown: (unresolvedError: RunError | null) => {
-			record(unresolvedError ? errorPayload(unresolvedError) : { type: "done" }, false, false);
+			record(unresolvedError ? errorOutcome(unresolvedError) : { type: "done" }, false, false);
 		},
-		outputTokens: () => outputTokens,
 	} satisfies ExitSignal;
 }

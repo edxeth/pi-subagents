@@ -1,5 +1,6 @@
 import * as fc from "fast-check";
-import { agentsBusySpan, jobsBusySince } from "../busy-span.ts";
+import { jobsBusySince } from "../busy-span.ts";
+import { agentsBusySpan } from "../../child-run/agents-busy-span.ts";
 import { outstandingWork } from "../../child-run/outstanding-work.ts";
 import type { RunningSubagent } from "../../types.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";

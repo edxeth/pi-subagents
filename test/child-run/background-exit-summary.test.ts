@@ -114,7 +114,6 @@ void describe("background exit summary and reap", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_r: RunningSubagent, signal: NodeJS.Signals) {
 					signals.push(signal);
 				},
@@ -141,7 +140,6 @@ void describe("background exit summary and reap", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
 			new AbortController().signal,
@@ -166,7 +164,6 @@ void describe("background exit summary and reap", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
 			new AbortController().signal,
@@ -189,7 +186,6 @@ void describe("background exit summary and reap", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
 			new AbortController().signal,
@@ -212,7 +208,6 @@ void describe("background exit summary and reap", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
 			new AbortController().signal,
@@ -247,7 +242,6 @@ void describe("background exit summary and reap", () => {
 			watchBackgroundSubagentWithRuntime(
 				running,
 				{
-					cleanupNoSessionSessionFile() {},
 					terminateBackgroundChildProcess(current, signal) {
 						signals.push(signal);
 
@@ -296,7 +290,6 @@ void describe("background exit summary and reap", () => {
 			watchBackgroundSubagentWithRuntime(
 				running,
 				{
-					cleanupNoSessionSessionFile() {},
 					terminateBackgroundChildProcess(current, signal) {
 						signals.push(signal);
 
@@ -334,7 +327,6 @@ void describe("background exit summary and reap", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
 			new AbortController().signal,
@@ -358,7 +350,6 @@ void describe("background exit summary and reap", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
 			new AbortController().signal,
@@ -381,7 +372,6 @@ void describe("background exit summary and reap", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
 			new AbortController().signal,
@@ -407,7 +397,6 @@ void describe("background exit summary and reap", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess: signalChildGroup,
 			},
 			controller.signal,
@@ -434,7 +423,6 @@ void describe("background exit summary and reap", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
 			new AbortController().signal,

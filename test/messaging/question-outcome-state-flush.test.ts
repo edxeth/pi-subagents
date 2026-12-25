@@ -54,7 +54,6 @@ void describe("the forced exit after ask-and-end writes the child's state file f
 		const deps = {
 			writeExitSignal: () => "accepted" as const,
 			requestShutdown: () => {},
-			getOutputTokens: () => 0,
 			jobs: { any: () => false, stopForExit: async () => {}, reopen: () => {}, stopBackstopMs: 5000 },
 			exit,
 		};

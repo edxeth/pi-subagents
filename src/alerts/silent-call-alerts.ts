@@ -13,7 +13,7 @@ import {
 	type SilentChild,
 	STOP_AND_RESUME,
 } from "./alerted-child.ts";
-import { inRun } from "./child-attention.ts";
+import { inRun } from "../child-state/child-attention.ts";
 import {
 	formatAlertSilence,
 	formatLimit,
@@ -87,14 +87,14 @@ function recordedArgs(args: string) {
 	}
 }
 
-function callText(call: ChildRunningTool) {
-	const args = recordedArgs(call.args);
+export function recordedCallText(args: string) {
+	const fields = recordedArgs(args);
+	const command = isJsonObject(fields) ? readJsonString(fields.command) : undefined;
 
-	const body = isJsonObject(args)
-		? (readJsonString(args.command) ?? readJsonString(args.code) ?? call.args)
-		: call.args;
+	if (command !== undefined) return { text: command, language: "bash" };
+	const code = isJsonObject(fields) ? readJsonString(fields.code) : undefined;
 
-	return commandExcerpt(call.name, body);
+	return code === undefined ? { text: args, language: undefined } : { text: code, language: "javascript" };
 }
 
 function latestOutput(call: ChildRunningTool, running: ChildRunningTool[]) {
@@ -149,7 +149,7 @@ function silentCallText(silent: SilentChild, call: ChildRunningTool, step: IdleA
 
 	return [
 		`${childTitle(child)}: no activity for ${formatAlertSilence(step.silenceMs, step.thresholdMs)} (${limit}) while it runs:`,
-		...callText(call),
+		...commandExcerpt(call.name, recordedCallText(call.args).text),
 		...outputText(silent, call),
 		"It is still running; nothing was stopped. Quiet is not proof of a hang: builds, downloads and pipes can be silent.",
 		nextAlertLine(step, NEXT_ALERT),

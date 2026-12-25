@@ -143,7 +143,6 @@ void describe("interactive watcher idle clock during a declared wait", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				async closeRunningSurface() {},
 			},
 			new AbortController().signal,

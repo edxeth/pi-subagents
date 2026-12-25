@@ -9,14 +9,15 @@ import {
 	openQuestion,
 	releaseAnswerWaits,
 } from "./open-question.ts";
-import type { JsonObject } from "../../session/session-json.ts";
 
 const PARENT_READS_IT = "your parent reads it with your result and can resume you with the answer";
 
 export interface QuestionOutcomeDeps extends ForcedExitDeps {
-	writeExitSignal: (payload: JsonObject, opts?: { supersede?: boolean }) => "accepted" | "owned" | "no-session";
+	writeExitSignal: (
+		outcome: { type: "ping"; name: string; message: string },
+		opts?: { supersede?: boolean },
+	) => "accepted" | "owned" | "no-session";
 	requestShutdown: (ctx: { shutdown: () => void }) => void;
-	getOutputTokens: () => number;
 }
 
 export interface QuestionOutcome {
@@ -59,7 +60,6 @@ export function installQuestionOutcome(pi: ExtensionAPI, deps: QuestionOutcomeDe
 				type: "ping",
 				name: childName(),
 				message,
-				outputTokens: deps.getOutputTokens(),
 			},
 			{ supersede: true },
 		);

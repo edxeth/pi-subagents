@@ -130,7 +130,6 @@ function watchAbortedChild(probe: ProcessProbe, readProcessTable: ProcessTableRe
 		running,
 		{
 			restartForTimeoutWrapUp: refuseWrapUpRestart,
-			cleanupNoSessionSessionFile() {},
 			terminateBackgroundChildProcess() {},
 		},
 		controller.signal,
@@ -161,7 +160,6 @@ void describe("background watch settlement", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_current, signal) {
 					signals.push(signal);
 				},
@@ -196,7 +194,6 @@ void describe("background watch settlement", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_current, signal) {
 					signals.push(signal);
 				},
@@ -227,7 +224,6 @@ void describe("background watch settlement", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_current, signal) {
 					signals.push(signal);
 				},
@@ -254,7 +250,6 @@ void describe("background watch settlement", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_current, signal) {
 					signals.push(signal);
 				},
@@ -283,7 +278,6 @@ void describe("background watch settlement", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_current, signal) {
 					signals.push(signal);
 				},
@@ -318,7 +312,6 @@ void describe("background watch settlement", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
 			controller.signal,
@@ -388,7 +381,6 @@ void describe("background watch settlement", () => {
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(current, signal) {
 					const child = current.childProcess;
 					signals.push({ generation: child === firstChild ? "first" : "replacement", signal });
@@ -439,7 +431,6 @@ void describe("background watch settlement", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_current, signal) {
 					if (signal === "SIGTERM") child.emit("exit", 143);
 				},

@@ -1,6 +1,6 @@
 import { traceSubagentLaunch } from "../../trace.ts";
 import type { RunningSubagent } from "../../types.ts";
-import { armDeadline } from "./deadline-timer.ts";
+import { armDeadline } from "../../process/deadline-timer.ts";
 import { checkSubagentTimeout, getSubagentHardDeadlineAt, type ExpiredTimeoutBudget } from "./timeout-budget.ts";
 
 type TimeoutRestartOutcome =

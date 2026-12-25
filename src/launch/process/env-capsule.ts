@@ -1,7 +1,7 @@
 import { mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { LauncherLinkAddress } from "./launcher-link.ts";
+import type { LauncherLinkAddress } from "../../process/launcher-link.ts";
 import type { LaunchFiles } from "./spawn-acknowledgement.ts";
 import { traceSubagentLaunch } from "../../trace.ts";
 

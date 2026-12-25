@@ -1,5 +1,6 @@
 import { launchedContextWarning } from "../launch-contract/child-launch-env.ts";
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import { formatWholeCompactCount } from "../text/count-format.ts";
 import { type SubagentContextUsage, usableContextUsage } from "./context-usage.ts";
 
 function isPersistedReminderPayload(value: unknown): value is { sentThresholds: unknown[] } {
@@ -40,20 +41,8 @@ export function rearmContextThresholds(percent: number, sentThresholds: Readonly
 	return held.length === sentThresholds.size ? null : held;
 }
 
-function formatCompactTokens(tokens: number) {
-	if (tokens >= 1_000_000) {
-		return `${(tokens / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
-	}
-
-	if (tokens >= 1_000) {
-		return `${Math.round(tokens / 1_000)}K`;
-	}
-
-	return `${Math.round(tokens)}`;
-}
-
 function formatUsage(usage: SubagentContextUsage) {
-	return `${formatCompactTokens(usage.tokens)}/${formatCompactTokens(
+	return `${formatWholeCompactCount(usage.tokens)}/${formatWholeCompactCount(
 		usage.contextWindow,
 	)} tokens (${usage.percent.toFixed(1)}%)`;
 }

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import type { ChildRunRuntime } from "../child-run/child-run-runtime.ts";
+import type { ChildRunRuntime } from "../launch/child-run-runtime.ts";
 import { clearSubagentTimeoutSidecar, readSubagentTimeoutSidecar } from "../child-run/timeout/timeout-sidecar.ts";
 import type { ModelRegistryLike } from "../launch/child-launch-plan.ts";
 import { getExtensionLaunchArgs } from "../launch/extensions.ts";
@@ -12,7 +12,7 @@ import {
 	releaseSpawnWidthSlotOnCompletion,
 	spawnWidthRefusal,
 	tryAcquireSlots,
-} from "../launch/spawn-width.ts";
+} from "../child-run/spawn-width.ts";
 import { expandSubagentTask } from "../launch/task-expansion.ts";
 import { clearSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import { assertStoredPolicyValid, readSubagentLaunchMetadataEntries } from "../session/launch-metadata-reader.ts";

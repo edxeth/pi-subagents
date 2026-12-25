@@ -1,7 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { onRosterChange } from "../agents/roster-change.ts";
 import { continueHeldRun, durableTurnHolding, onDurableHoldStart } from "../child-run/durable-turn.ts";
-import { trackUnsettledRun, type UnsettledRunSlot } from "../child-run/unsettled-run.ts";
+import { trackUnsettledRun, type UnsettledRunSlot } from "../session/unsettled-run.ts";
 import { subscribeJobs } from "../jobs/background-jobs.ts";
 import { isSubagentChildEnvironment } from "../launch-contract/child-launch-env.ts";
 import { parentMessageSink } from "../messaging/parent-delivery.ts";

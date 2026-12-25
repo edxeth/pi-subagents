@@ -75,7 +75,6 @@ function hostedRunning(child: BackgroundChildProcess) {
 
 const runtime = {
 	restartForTimeoutWrapUp: refuseWrapUpRestart,
-	cleanupNoSessionSessionFile: () => {},
 	terminateBackgroundChildProcess: () => {},
 };
 

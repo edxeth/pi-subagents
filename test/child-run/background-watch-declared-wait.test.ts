@@ -42,7 +42,6 @@ function makeRunning(sessionFile: string, child: ChildProcess, idleTimeoutSecond
 function makeRuntime(child: ChildProcess, sessionFile: string, signals: NodeJS.Signals[]) {
 	const backgroundWatchRuntime: BackgroundWatchRuntime = {
 		restartForTimeoutWrapUp: refuseWrapUpRestart,
-		cleanupNoSessionSessionFile() {},
 		terminateBackgroundChildProcess(_running, signal) {
 			signals.push(signal);
 

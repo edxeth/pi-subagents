@@ -1,17 +1,19 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { hasAgentDefinitionFiles } from "./agents/definitions.ts";
 import { SUBAGENTS_SECTION } from "./agents/roster-section.ts";
+import { registerAlertRenderer } from "./alerts/alert-renderer.ts";
+import { installAttentionAlerts } from "./alerts/attention-alerts.ts";
 import { createSessionRoster } from "./roster/session-roster.ts";
 import { registerDelegatedCacheWarming } from "./cache-warming/cache-warming-provider.ts";
 import { applyPromptSections } from "./session/prompt-sections.ts";
-import { CHILD_RUN_RUNTIME } from "./child-run/child-run-runtime.ts";
+import { CHILD_RUN_RUNTIME } from "./launch/child-run-runtime.ts";
 import {
 	isCoordinatorOnlyTurnStop,
 	isSubagentBatchStopRequested,
 	resetSubagentBatchStopRequest,
 } from "./child-run/coordinator-turn-stop.ts";
 import { installDurableTurn, wakeDurableTurn } from "./child-run/durable-turn.ts";
-import { onExitSignal } from "./child-run/exit-signals.ts";
+import { onExitSignal } from "./process/exit-signals.ts";
 import { publishRunningSubagentCount } from "./child-run/nested-lifecycle.ts";
 import { outstandingWorkCount } from "./child-run/outstanding-work.ts";
 import { keepSubagentsAcrossReload, shutdownSubagentsForParentExit } from "./child-run/shutdown.ts";
@@ -40,7 +42,7 @@ import { loadLaunchAgentDefaults } from "./launch/prep.ts";
 import { getShellReadyDelayMs } from "./launch/process/shell-ready-delay.ts";
 import { traceSubagentLaunch } from "./trace.ts";
 import { launchBackgroundSubagent, launchSubagent } from "./launch/process/tracked-launch.ts";
-import { getSpawnWidthConfigError, initializeSpawnWidthForSession } from "./launch/spawn-width.ts";
+import { getSpawnWidthConfigError, initializeSpawnWidthForSession } from "./child-run/spawn-width.ts";
 import { classifyMixedBatchAtMessageEnd, classifySubagentToolCall } from "./launch/tool/batch-classifier.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "./launch/tool/subagent-tools.ts";
 import type { OverlayRuntime } from "./manager/subagents-overlay.ts";
@@ -270,7 +272,9 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: W
 	registerSubagentCoreTools(pi, shouldRegister, runtime);
 	registerSubagentResumeTool(pi, shouldRegister, runtime);
 	registerParentMessaging(pi, shouldRegister);
-	registerSubagentStatusTool(pi, shouldRegister);
+
+	// WARNING: only with the status tool, which installs the task scope: the alert budgets are counted per task.
+	if (registerSubagentStatusTool(pi, shouldRegister)) installAttentionAlerts(pi);
 
 	const sessionBash = childHelperOwnsSessionBash() ? undefined : registerSessionBash(pi);
 
@@ -279,6 +283,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: W
 	}
 
 	registerSubagentMessageRenderers(pi);
+	registerAlertRenderer(pi);
 	registerBackgroundExitRenderer(pi);
 	registerSubagentMessageToolRenderer(pi);
 

@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { chmodSync, existsSync, mkdirSync, renameSync, watch as watchFolder, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { connect } from "node:net";
-import { forgetLauncherLink, followLauncher, openLauncherLink } from "../../../launch/process/launcher-link.ts";
+import { forgetLauncherLink, followLauncher, openLauncherLink } from "../../../process/launcher-link.ts";
 import type { PollResult } from "../../../mux/poll.ts";
 import { writeSubagentExitSidecar } from "../../../session/exit-sidecar.ts";
 import {

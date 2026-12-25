@@ -7,7 +7,6 @@ import { mock } from "node:test";
 import { watchBackgroundSubagentWithRuntime } from "../background-watch.ts";
 import type { ProcessProbe } from "../../../process/process-group-liveness.ts";
 import { setRunningSubagent } from "../../../../test/support/running-subagents.ts";
-import { removeEphemeralSession } from "../../ephemeral-session.ts";
 import type { RunningSubagent, SubagentResult } from "../../../types.ts";
 import {
 	afterEach,
@@ -86,7 +85,6 @@ void describe("background watch at parent exit", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess: (_running, signal) => {
 					signals.push(signal);
 				},
@@ -136,7 +134,6 @@ void describe("background watch at parent exit", () => {
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess: (_running, signal) => {
 					signals.push(signal);
 				},
@@ -187,7 +184,6 @@ void describe("background watch at parent exit", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile: (current) => removeEphemeralSession(current.sessionFile),
 				terminateBackgroundChildProcess() {},
 			},
 			new AbortController().signal,

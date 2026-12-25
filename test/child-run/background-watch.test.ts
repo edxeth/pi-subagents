@@ -72,7 +72,6 @@ void describe("background watcher final context usage", () => {
 			makeRunning(sessionFile, child),
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
 			new AbortController().signal,
@@ -94,7 +93,6 @@ void describe("background watcher final context usage", () => {
 			makeRunning(sessionFile, child),
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
 			new AbortController().signal,
@@ -118,7 +116,6 @@ void describe("background watcher final context usage", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
 			new AbortController().signal,
@@ -143,7 +140,6 @@ void describe("background watcher final context usage", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
 			new AbortController().signal,

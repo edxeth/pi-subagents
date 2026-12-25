@@ -10,7 +10,7 @@ import {
 	runningSubagents,
 	widgetManager,
 } from "../../src/child-run/state.ts";
-import { releaseSpawnWidthSlot } from "../../src/launch/spawn-width.ts";
+import { releaseSpawnWidthSlot } from "../../src/child-run/spawn-width.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { panelLines } from "./panel-lines.ts";
 import { resetRuntimeSlots } from "./runtime-slots.ts";

@@ -35,7 +35,7 @@ console.log("CONFIRMED", running.hostedTerminal);
 running.childProcess.stopWatching();
 `,
 	restart: `
-import { restartSubagentForTimeoutWrapUp } from "${SOURCE}/child-run/timeout/timeout-wrap-up.ts";
+import { restartSubagentForTimeoutWrapUp } from "${SOURCE}/launch/process/timeout-wrap-up.ts";
 import { startTimeoutWrapUpWithinDeadline } from "${SOURCE}/child-run/timeout/timeout-restart.ts";
 const SESSION_FILE = \`\${process.env.TMPDIR}/example.jsonl\`;
 const running = ${RUNNING};

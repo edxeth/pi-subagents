@@ -152,7 +152,6 @@ function watchDeniedChild(
 	const watching = watchBackgroundSubagentWithRuntime(
 		running,
 		{
-			cleanupNoSessionSessionFile() {},
 			terminateBackgroundChildProcess,
 			restartForTimeoutWrapUp() {
 				restarts += 1;
@@ -327,7 +326,6 @@ void describe("background watch when the operating system denies the kill signal
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess,
 				restartForTimeoutWrapUp() {
 					restarts += 1;
@@ -460,7 +458,6 @@ void describe("replacement shutdown when the operating system denies the kill si
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(current, signal) {
 					if (current.childProcess === first) first.emit("exit", 0);
 					else terminateBackgroundChildProcess(current, signal);
@@ -497,7 +494,6 @@ void describe("replacement shutdown when the operating system denies the kill si
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(current, signal) {
 					if (current.childProcess === first) first.emit("exit", 0);
 					else terminateBackgroundChildProcess(current, signal);

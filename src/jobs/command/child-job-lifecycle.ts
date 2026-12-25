@@ -3,7 +3,7 @@ import { listJobs } from "../background-jobs.ts";
 import { stopBackgroundJobsAtSessionEnd } from "../background-jobs-session-end.ts";
 import { isCoordinatorOnlyTurnStop } from "../../child-run/coordinator-turn-stop.ts";
 import { installDurableTurn, wakeDurableTurn } from "../../child-run/durable-turn.ts";
-import { onExitSignal } from "../../child-run/exit-signals.ts";
+import { onExitSignal } from "../../process/exit-signals.ts";
 import { resumeParentDelivery, suspendParentDelivery } from "../../messaging/parent-delivery.ts";
 import { watchEscapeForSteers } from "../../messaging/steer-survives-escape.ts";
 import { registerSessionBash } from "./session-bash.ts";

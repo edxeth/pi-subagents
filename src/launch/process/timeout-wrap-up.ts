@@ -1,32 +1,29 @@
-import { spawn, type SpawnOptions } from "node:child_process";
-import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
-import { launchedAppendSystemPrompt } from "../../launch/append-system.ts";
+import { launchedAppendSystemPrompt } from "../append-system.ts";
 import { childLaunchEnv, INHERITED, placeChildInSurface } from "../../launch-contract/child-launch-env.ts";
-import { launcherFacts } from "../../launch/launcher-facts.ts";
-import { startHostedBackgroundChild } from "../../launch/process/background-host.ts";
-import { endChildInput } from "../../launch/process/child-input.ts";
-import { getPiInvocation, getSubagentChildProcessEnv } from "../../launch/process/child-command.ts";
-import { resolveDenyEnvPatterns } from "../../launch/process/child-env.ts";
-import { parseEnvString } from "../../launch/process/env.ts";
-import { getExtensionLaunchArgs } from "../../launch/extensions.ts";
-import { getPersistedPromptLaunchArgs, getPersistedSessionParityArgs } from "../../launch/prep.ts";
-import { writeResumeTaskArtifact } from "../../launch/prompt-artifacts.ts";
+import { launcherFacts } from "../launcher-facts.ts";
+import { startBackgroundChild } from "./background-child.ts";
+import { getPiInvocation } from "./child-command.ts";
+import { resolveDenyEnvPatterns } from "./child-env.ts";
+import { parseEnvString } from "./env.ts";
+import { getExtensionLaunchArgs } from "../extensions.ts";
+import { getPersistedPromptLaunchArgs, getPersistedSessionParityArgs } from "../prep.ts";
+import { writeResumeTaskArtifact } from "../prompt-artifacts.ts";
 import { buildResumePiArgs, getResumeCwd } from "../../session/session-resume.ts";
-import { persistedUserAgentConfigDir } from "../../launch/process/runtime-paths.ts";
-import { buildInteractiveShellCommand } from "../../launch/process/shell-command.ts";
+import { persistedUserAgentConfigDir } from "./runtime-paths.ts";
+import { buildInteractiveShellCommand } from "./shell-command.ts";
 import { childFolderWorktree, noOwnWorktree } from "../../worktree/lifecycle/worktree-launch.ts";
-import { getSkillVisibilitySpec } from "../../launch/skills/skill-visibility.ts";
+import { getSkillVisibilitySpec } from "../skills/skill-visibility.ts";
 import { closeSurface, createSurface, sendShellCommand } from "../../mux.ts";
 import { clearSubagentExitSidecar } from "../../session/exit-sidecar.ts";
 import { getDoneSentinelFile, type StoredSubagentLaunchMetadata } from "../../session/session-files.ts";
-import { formatTimeoutWarning } from "./timeout-messages.ts";
+import { formatTimeoutWarning } from "../../child-run/timeout/timeout-messages.ts";
 import { SPAWNING_TOOL_NAMES } from "../../tools/tool-names.ts";
 import type { RunningSubagent } from "../../types.ts";
-import { untilChildSpawns } from "../watch/child-start-wait.ts";
-import { limitStartedAt } from "./timeout-budget.ts";
+import { untilChildSpawns } from "./child-start-wait.ts";
+import { limitStartedAt } from "../../child-run/timeout/timeout-budget.ts";
 import { completeMessageRules } from "../../messaging/message-rules.ts";
-import { openRunUsageGeneration } from "../child-run-usage.ts";
+import { openRunUsageGeneration } from "../../child-run/child-run-usage.ts";
 import { setWorktreeState } from "../../worktree/lifecycle/worktree-record-writes.ts";
 import { clearStoppedGeneration } from "../../worktree/lifecycle/worktree-stop-proof.ts";
 import { withinWorktreeRun } from "../../worktree/lifecycle/worktree-run-end.ts";
@@ -47,10 +44,6 @@ async function waitForDelay(ms: number, signal?: AbortSignal) {
 		throwIfAborted(signal);
 		throw error;
 	}
-}
-
-function rememberTail(current: string | undefined, chunk: Buffer | string) {
-	return `${current ?? ""}${chunk.toString()}`.slice(-4000);
 }
 
 function getWrapUpPrompt(running: RunningSubagent) {
@@ -187,55 +180,18 @@ async function restartBackgroundWrapUpProcess(
 	launch: WrapUpLaunchParts,
 	signal?: AbortSignal,
 ) {
-	const invocation = getPiInvocation([...buildResumePiArgs(running.sessionFile, "background"), ...launch.args]);
-	const denyPatterns = resolveDenyEnvPatterns(launch.metadata.denyEnv);
-
-	const hosted = startHostedBackgroundChild({
+	const child = startBackgroundChild(running, {
 		name: wrapUpTitle(running, launch.metadata),
-		invocation,
+		invocation: getPiInvocation([...buildResumePiArgs(running.sessionFile, "background"), ...launch.args]),
 		cwd: launch.cwd,
 		envOverrides: launch.env,
-		denyPatterns,
+		denyPatterns: resolveDenyEnvPatterns(launch.metadata.denyEnv),
 		parentClosePolicy: running.parentClosePolicy,
 		stdinText: launch.prompt,
-		onOutput: (tail) => {
-			running.stdoutTail = tail;
-			running.stderrTail = tail;
-		},
-	});
-
-	running.hostedTerminal = hosted?.kind === "hosted" ? hosted.terminal : undefined;
-	running.backgroundHostFallback = hosted?.kind === "fallback" ? hosted.reason : undefined;
-
-	if (hosted?.kind === "hosted") {
-		running.childProcess = hosted.child;
-		await untilChildSpawns(hosted.child, signal);
-
-		return;
-	}
-
-	const spawnOptions: SpawnOptions = {
-		detached: true,
-		stdio: running.parentClosePolicy === "continue" ? ["pipe", "ignore", "ignore"] : ["pipe", "pipe", "pipe"],
-		env: getSubagentChildProcessEnv(launch.env, denyPatterns),
-	};
-
-	if (launch.cwd) spawnOptions.cwd = launch.cwd;
-
-	const child = spawn(invocation.command, invocation.args, spawnOptions);
-
-	running.childProcess = child;
-	endChildInput(child.stdin, launch.prompt);
-	child.unref();
-	child.stdout?.on("data", (chunk: Buffer) => {
-		running.stdoutTail = rememberTail(running.stdoutTail, chunk);
-	});
-	child.stderr?.on("data", (chunk: Buffer) => {
-		running.stderrTail = rememberTail(running.stderrTail, chunk);
 	});
 
 	// WARNING: await "spawn" before anyone may stop looking at this child; an unobserved spawn error ends the process.
-	await once(child, "spawn");
+	await untilChildSpawns(child, signal);
 }
 
 async function openWrapUpSurface(running: RunningSubagent, metadata: StoredSubagentLaunchMetadata) {

@@ -5,7 +5,7 @@ import { afterEach, describe, it } from "node:test";
 import { loadAgentDefaults } from "../../src/agents/definitions.ts";
 import type { SubagentLaunchContext } from "../../src/launch/prep.ts";
 import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/resume/resume-service.ts";
-import { getLiveSlotCount } from "../../src/launch/spawn-width.ts";
+import { getLiveSlotCount } from "../../src/child-run/spawn-width.ts";
 import { readSubagentLaunchMetadata } from "../../src/session/launch-metadata-reader.ts";
 import { assertNotVerifierAttemptSession } from "../../src/vf/run/attempt-session.ts";
 import { cancelVerifiedRun, verifiedRunsBaseDir, waitForVerifiedRunResult } from "../../src/vf/run/client.ts";

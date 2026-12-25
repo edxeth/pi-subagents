@@ -15,11 +15,11 @@ import { resolveSubagentExtensions } from "../extensions.ts";
 import type { SubagentLaunchContext } from "../prep.ts";
 import { launchSpawnPolicy } from "../spawn-policy.ts";
 import type { ProjectTrustSource } from "../../agents/project-agent-trust.ts";
-import type { ChildRunRuntime } from "../../child-run/child-run-runtime.ts";
+import type { ChildRunRuntime } from "../child-run-runtime.ts";
 import { findRunningSubagent } from "../../child-run/running-registry.ts";
 import { getCoordinatorOnlyTurnPrompt } from "../../child-run/coordinator-turn-stop.ts";
 import { asSubagentToolResult } from "../../child-run/state.ts";
-import { getSpawnWidthLimit } from "../spawn-width.ts";
+import { getSpawnWidthLimit } from "../../child-run/spawn-width.ts";
 import type { RunningSubagent, SubagentParamsInput } from "../../types.ts";
 
 import {

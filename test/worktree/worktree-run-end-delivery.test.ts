@@ -1,5 +1,5 @@
 import { waitForSubagent } from "../../src/child-run/wait-result.ts";
-import { watchBackgroundSubagent } from "../../src/child-run/watch/child-watch.ts";
+import { watchBackgroundSubagent } from "../../src/launch/child-run-runtime.ts";
 import { launchBackgroundSubagent } from "../../src/launch/process/tracked-launch.ts";
 import { chmodSync, existsSync } from "node:fs";
 import { dirname } from "node:path";

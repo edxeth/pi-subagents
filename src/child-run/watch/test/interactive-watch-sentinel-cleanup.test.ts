@@ -67,7 +67,6 @@ void describe("interactive watcher sentinel cleanup", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				async closeRunningSurface() {},
 				waitForExit,
 			},

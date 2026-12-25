@@ -7,7 +7,7 @@ import {
 } from "../launch-contract/child-launch-env.ts";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
-import { installAttendedAnswerHold } from "./attended-answer-hold.ts";
+import { installAttendedAnswerHold } from "../messaging/questions/attended-answer-hold.ts";
 import { installAutoExit } from "./auto-exit.ts";
 import { applyChildSystemPromptOverrides } from "./child-system-prompt.ts";
 import { filterToolNames, getDeniedToolNames, shouldRegisterSubagentDone } from "./denied-tools.ts";
@@ -65,7 +65,6 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 		{
 			writeExitSignal: exitSignal.write,
 			requestShutdown,
-			getOutputTokens: exitSignal.outputTokens,
 			jobs: SESSION_JOBS,
 			exit: runtime.exit,
 		},

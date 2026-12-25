@@ -11,7 +11,6 @@ import {
 	writeChildStateSidecar,
 } from "../../src/child-state/child-state-sidecar.ts";
 import { readTaskBudgetSidecar } from "../../src/observe/task-budget-sidecar.ts";
-import { registerSubagentStatusTool } from "../../src/observe/subagent-status-tool.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createTestDir, describe, it, join, waitUntil } from "../support/index.ts";
 import { options } from "../support/idle-alert-polls.ts";
@@ -536,30 +535,6 @@ void describe("needs-attention alerts to the direct parent", () => {
 		assert.deepEqual(
 			alertsOf(after).map((sent) => sent.options),
 			[{ triggerTurn: true }],
-		);
-	});
-
-	void it("comes with observation in the parent: on with subagent_status, off with PI_SUBAGENT_DISABLE_OBSERVATION", (t) => {
-		t.mock.timers.enable({ apis: ["setTimeout"] });
-
-		const parents = [{}, { PI_SUBAGENT_DISABLE_OBSERVATION: "1" }].map((env) => {
-			const recorder = new ExtensionRecorder();
-			registerSubagentStatusTool(recorder.api, () => true, env);
-			recorder.emit({ type: "session_start", reason: "startup" }, extensionContext());
-
-			return recorder;
-		});
-
-		try {
-			writeState(runningChild(), { callStreak: FAILING });
-			t.mock.timers.tick(DEFAULT_POLL_MS);
-		} finally {
-			for (const recorder of parents) recorder.emit({ type: "session_shutdown", reason: "quit" }, extensionContext());
-		}
-
-		assert.deepEqual(
-			parents.map((recorder) => alertsOf(recorder).length),
-			[1, 0],
 		);
 	});
 

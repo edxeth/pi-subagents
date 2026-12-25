@@ -5,6 +5,7 @@ import {
 	formatSubagentCompletionLines,
 	formatTaskPreview,
 } from "../../src/messaging/tool/completion-view.ts";
+import { registerAlertRenderer } from "../../src/alerts/alert-renderer.ts";
 import { registerSubagentMessageRenderers } from "../../src/messaging/tool/message-renderers.ts";
 import { formatSessionRef } from "../../src/child-run/final-context-usage.ts";
 import { renderMessageEnvelope } from "../../src/messaging/message-envelope.ts";
@@ -556,7 +557,7 @@ void describe("subagent message renderers", () => {
 	});
 	void it("renders a needs-attention alert with the child, the reason and the count, its options under expansion", () => {
 		const recorder = new ExtensionRecorder();
-		registerSubagentMessageRenderers(recorder.api);
+		registerAlertRenderer(recorder.api);
 
 		const body = [
 			"Subagent prober [c1] (worker) needs attention: it made the same call 4 times in a row and each one failed: flaky_probe {}.",
@@ -605,7 +606,7 @@ void describe("subagent message renderers", () => {
 		const recorder = new ExtensionRecorder();
 		const highlighted: string[][] = [];
 
-		registerSubagentMessageRenderers(recorder.api, (code, language) => {
+		registerAlertRenderer(recorder.api, (code, language) => {
 			highlighted.push([code, language]);
 
 			return [code];
@@ -648,7 +649,7 @@ void describe("subagent message renderers", () => {
 
 	void it("renders a parked-child alert with the child, how long it is parked and its job count, child text escaped", () => {
 		const recorder = new ExtensionRecorder();
-		registerSubagentMessageRenderers(recorder.api);
+		registerAlertRenderer(recorder.api);
 
 		const message: CustomMessageLike = {
 			role: "custom",
@@ -684,7 +685,7 @@ void describe("subagent message renderers", () => {
 
 	void it("renders a root's own-job alert compactly: how long it is parked and its job count, the text behind the expand hint", () => {
 		const recorder = new ExtensionRecorder();
-		registerSubagentMessageRenderers(recorder.api);
+		registerAlertRenderer(recorder.api);
 
 		const message: CustomMessageLike = {
 			role: "custom",

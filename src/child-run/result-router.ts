@@ -1,7 +1,12 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type ChildUsageSink, recordChildRunUsage } from "./child-run-usage.ts";
 import type { CompletedSubagentResult, RunningSubagent, SubagentResult } from "../types.ts";
-import { reportCompletedRun, reportSteeredPing } from "./outcome-report.ts";
+import {
+	reportCompletedRun,
+	reportSteeredPing,
+	SUBAGENT_PING_MESSAGE_TYPE,
+	SUBAGENT_RESULT_MESSAGE_TYPE,
+} from "./outcome-report.ts";
 import { steersReport } from "./outstanding-work.ts";
 import {
 	buildCompletedSubagentResult,
@@ -33,7 +38,7 @@ export function routeSubagentOutcome({ pi, running, result }: RouteSubagentOutco
 
 		if (steers) {
 			const { text, details } = reportSteeredPing(running, { ...result, ping });
-			sendSteerReport(pi, { customType: "subagent_ping", content: text, display: true, details });
+			sendSteerReport(pi, { customType: SUBAGENT_PING_MESSAGE_TYPE, content: text, display: true, details });
 		}
 
 		return { kind: "ping", delivered: steers } satisfies RoutedSubagentOutcome;
@@ -58,7 +63,7 @@ export function deliverCompletedSubagentResult(pi: ParentMessageSink, completed:
 	const { text, details } = reportCompletedRun(completed, completed.exitCode === 0 ? "completed" : "failed");
 
 	sendSteerReport(pi, {
-		customType: "subagent_result",
+		customType: SUBAGENT_RESULT_MESSAGE_TYPE,
 		content: text,
 		display: true,
 		details: { ...details, task: completed.task },
@@ -81,7 +86,7 @@ export function steerOutcomeWhenDone(
 
 			removeRunningSubagent(running);
 			sendSteerReport(pi, {
-				customType: "subagent_result",
+				customType: SUBAGENT_RESULT_MESSAGE_TYPE,
 				content: `Sub-agent "${running.name}" error: ${message ?? String(err)}`,
 				display: true,
 				details: {

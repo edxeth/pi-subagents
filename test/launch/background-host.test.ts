@@ -10,7 +10,7 @@ import { launchBackgroundSubagentWithRuntime } from "../../src/launch/process/ba
 import { formatBackgroundHostFallbackNote } from "../../src/child-run/background-host-note.ts";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
 import { signalChildGroup as terminateBackgroundChildProcess } from "../../src/process/process-group-stop.ts";
-import { restartSubagentForTimeoutWrapUp } from "../../src/child-run/timeout/timeout-wrap-up.ts";
+import { restartSubagentForTimeoutWrapUp } from "../../src/launch/process/timeout-wrap-up.ts";
 import type { BackgroundChildProcess, RunningSubagent } from "../../src/types.ts";
 import {
 	assert,
@@ -391,7 +391,6 @@ void describe("background children in herdr-core terminals", () => {
 				running,
 				{
 					restartForTimeoutWrapUp: refuseWrapUpRestart,
-					cleanupNoSessionSessionFile: () => {},
 					terminateBackgroundChildProcess,
 				},
 				new AbortController().signal,
@@ -460,7 +459,6 @@ void describe("background children in herdr-core terminals", () => {
 				running,
 				{
 					restartForTimeoutWrapUp: refuseWrapUpRestart,
-					cleanupNoSessionSessionFile: () => {},
 					terminateBackgroundChildProcess,
 				},
 				new AbortController().signal,
@@ -607,7 +605,6 @@ void describe("background children in herdr-core terminals", () => {
 			{ ...runningWith(child), hostedTerminal: run.address },
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile: () => {},
 				terminateBackgroundChildProcess,
 			},
 			controller.signal,

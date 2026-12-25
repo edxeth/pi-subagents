@@ -175,7 +175,6 @@ function makeRuntime(
 	} = {},
 ) {
 	return {
-		cleanupNoSessionSessionFile() {},
 		async restartForTimeoutWrapUp(running: RunningSubagent) {
 			if (!options.restartForTimeoutWrapUp) throw new Error("unexpected timeout wrap-up restart");
 			await options.restartForTimeoutWrapUp(running);
@@ -220,7 +219,6 @@ async function runExitSidecarRace(timerOrder: "group" | "poll") {
 		running,
 		{
 			restartForTimeoutWrapUp: refuseWrapUpRestart,
-			cleanupNoSessionSessionFile() {},
 			terminateBackgroundChildProcess() {},
 		},
 		new AbortController().signal,
@@ -267,7 +265,6 @@ void describe("background watcher timeout budgets", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
 			new AbortController().signal,
@@ -385,7 +382,6 @@ void describe("background watcher timeout budgets", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
 			new AbortController().signal,
@@ -715,7 +711,6 @@ void describe("background watcher timeout budgets", () => {
 			watchBackgroundSubagentWithRuntime(
 				running,
 				{
-					cleanupNoSessionSessionFile() {},
 					terminateBackgroundChildProcess(_current, signal) {
 						signals.push(signal);
 
@@ -762,7 +757,6 @@ void describe("background watcher timeout budgets", () => {
 			watchBackgroundSubagentWithRuntime(
 				running,
 				{
-					cleanupNoSessionSessionFile() {},
 					terminateBackgroundChildProcess(current, signal) {
 						signals.push(signal);
 
@@ -818,7 +812,6 @@ void describe("background watcher timeout budgets", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(current, signal) {
 					signals.push(signal);
 
@@ -905,7 +898,6 @@ void describe("background watcher timeout budgets", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_running: RunningSubagent, signal: NodeJS.Signals) {
 					signals.push(signal);
 
@@ -940,7 +932,6 @@ void describe("background watcher timeout budgets", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_running: RunningSubagent, signal: NodeJS.Signals) {
 					signals.push(signal);
 
@@ -980,7 +971,6 @@ void describe("background watcher timeout budgets", () => {
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_running: RunningSubagent, signal: NodeJS.Signals) {
 					signals.push(signal);
 				},

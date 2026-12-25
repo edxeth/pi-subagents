@@ -1,4 +1,4 @@
-import { watchBackgroundSubagent, watchSubagent } from "../../src/child-run/watch/child-watch.ts";
+import { watchBackgroundSubagent, watchSubagent } from "../../src/launch/child-run-runtime.ts";
 import { existsSync, writeFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/resume/resume-service.ts";

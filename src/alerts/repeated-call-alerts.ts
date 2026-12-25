@@ -10,7 +10,7 @@ import type { RunningSubagent } from "../types.ts";
 import { cutLine } from "./alert-excerpts.ts";
 import { alertMessage } from "./alert-message.ts";
 import { type AlertedChildDetails, alertedChildDetails, alertKey, childTitle } from "./alerted-child.ts";
-import { attentionStreak } from "./child-attention.ts";
+import { attentionStreak } from "../child-state/child-attention.ts";
 
 export interface StreakAlertDetails extends AlertedChildDetails {
 	reason: ChildCallStreak["kind"];

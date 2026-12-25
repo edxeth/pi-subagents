@@ -1,5 +1,5 @@
 import { basename, dirname, join } from "node:path";
-import { directChildren } from "../child-run/outstanding-work.ts";
+import { directChildren, steersReport } from "../child-run/outstanding-work.ts";
 import {
 	type ChildStateSnapshot,
 	getChildStateSidecarPath,
@@ -102,7 +102,7 @@ export function takeDueAttentionAlerts(
 	for (const child of directChildren()) {
 		if (taken.length >= most) break;
 
-		if (child.allowSteerDelivery === false) continue;
+		if (!steersReport(child)) continue;
 		const state = currentChildState(child, readChildStateSidecar(child.sessionFile), probe);
 
 		if (!state) continue;

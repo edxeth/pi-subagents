@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import { parentProcessGone } from "../messaging/tree/parent-presence.ts";
 import { childOwnsSessionFile, childSessionFile } from "../launch-contract/child-launch-env.ts";
-import type { BackgroundChildProcess } from "../types.ts";
+import type { BackgroundChildProcess, RunningSubagent } from "../types.ts";
 import { inboxPathForSession, removeInbox } from "../messaging/inbox.ts";
 import { removeRunUsageFiles } from "../session/run-usage.ts";
 
@@ -9,13 +9,17 @@ declare global {
 	var piSubagentsEphemeralSessionExitV1: Set<string> | undefined;
 }
 
-export function removeEphemeralSession(sessionFile: string) {
+function removeEphemeralSession(sessionFile: string) {
 	// WARNING: never throw here: callers run in a watcher's finally or in a process exit handler.
 	try {
 		removeInbox(inboxPathForSession(sessionFile));
 		rmSync(sessionFile, { force: true });
 		removeRunUsageFiles(sessionFile);
 	} catch {}
+}
+
+export function cleanupNoSessionSessionFile(running: Pick<RunningSubagent, "noSession" | "sessionFile">) {
+	if (running.noSession) removeEphemeralSession(running.sessionFile);
 }
 
 // WARNING: only while this process lives; once it is gone, the child removes the file itself (installEphemeralSessionExit).

@@ -1,7 +1,6 @@
 import { observationOff } from "../launch-contract/child-launch-env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { OBSERVATION_CALL_BYTES, OBSERVATION_RUN_BYTES, startObservationRun } from "./observation-ledger.ts";
-import { installAttentionAlerts } from "../alerts/attention-alerts.ts";
 import { installTaskScope } from "./task-scope.ts";
 import { type StatusParams, StatusSchema } from "./subagent-status-request.ts";
 import type { StatusDetails } from "./subagent-status-display.ts";
@@ -44,13 +43,12 @@ export function registerSubagentStatusTool(
 	shouldRegister: (name: string) => boolean,
 	env: NodeJS.ProcessEnv = process.env,
 ) {
-	if (observationOff(env)) return;
+	if (observationOff(env)) return false;
 
-	if (!shouldRegister(SUBAGENT_TOOL_NAME) || !shouldRegister(SUBAGENT_STATUS_TOOL_NAME)) return;
+	if (!shouldRegister(SUBAGENT_TOOL_NAME) || !shouldRegister(SUBAGENT_STATUS_TOOL_NAME)) return false;
 
 	installTaskScope(pi, env);
 	pi.on("agent_start", () => startObservationRun());
-	installAttentionAlerts(pi);
 	registerTranscriptExportCleanup(pi);
 	const lastNamed = new Map<string, string>();
 	pi.on("session_start", () => lastNamed.clear());
@@ -90,4 +88,6 @@ export function registerSubagentStatusTool(
 			);
 		},
 	});
+
+	return true;
 }

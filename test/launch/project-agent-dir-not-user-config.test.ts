@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach } from "node:test";
 import { getPersistedPromptLaunchArgs, getPersistedSessionParityArgs } from "../../src/launch/prep.ts";
 import { buildResumeEnvVars } from "../../src/resume/resume-env.ts";
-import { restartSubagentForTimeoutWrapUp } from "../../src/child-run/timeout/timeout-wrap-up.ts";
+import { restartSubagentForTimeoutWrapUp } from "../../src/launch/process/timeout-wrap-up.ts";
 import type { StoredSubagentLaunchMetadata } from "../../src/session/session-files.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { buildResumeSpawnEnv } from "../../src/launch/spawn-policy.ts";

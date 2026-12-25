@@ -1,4 +1,5 @@
 import type { CustomMessageEntry } from "@earendil-works/pi-coding-agent";
+import { SUBAGENT_RESULT_MESSAGE_TYPE } from "../child-run/outcome-report.ts";
 import { formatElapsed } from "../text/elapsed-format.ts";
 import {
 	getEntries,
@@ -138,7 +139,7 @@ function recoveredStatus(rawStatus: string | undefined, exitCode: JsonValue | un
 }
 
 export function recoverResultDetails(entry: StoredResult) {
-	if (entry.type !== "custom_message" || entry.customType !== "subagent_result") return undefined;
+	if (entry.type !== "custom_message" || entry.customType !== SUBAGENT_RESULT_MESSAGE_TYPE) return undefined;
 	const details: JsonValue = parseJson(JSON.stringify(entry.details ?? null));
 
 	if (!isJsonObject(details)) return undefined;

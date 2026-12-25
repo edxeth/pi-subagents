@@ -9,7 +9,7 @@ import {
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
-import { cleanupNoSessionSessionFile } from "../../src/launch/prep.ts";
+import { cleanupNoSessionSessionFile } from "../../src/child-run/ephemeral-session.ts";
 import {
 	pruneTranscriptExports,
 	removeObserverTranscriptExports,

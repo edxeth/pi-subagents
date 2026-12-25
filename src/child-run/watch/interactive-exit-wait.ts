@@ -1,4 +1,4 @@
-import { followLauncher, type LauncherState } from "../../launch/process/launcher-link.ts";
+import { followLauncher, type LauncherState } from "../../process/launcher-link.ts";
 import { pollForExit, type PollResult, readDoneSentinel, sentinelResult, vanishedResult } from "../../mux/poll.ts";
 import {
 	consumeSubagentExitSignal,
