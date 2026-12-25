@@ -8,7 +8,6 @@ export {
 	closeSurface,
 	createSurface,
 	isMuxAvailable,
-	muxSetupHint,
 	releaseGroupedPlacement,
 	sendShellCommand,
 	shellEscape,
@@ -33,13 +32,7 @@ export function buildSkillLaunchPlanForTest(
 	return buildSkillLaunchPlan(rawSkills, rawInjectSkills, cwd, agentDir, extensionSpecs, projectTrusted);
 }
 
-export {
-	findLastSubagentOutputWithSource,
-	findLatestAssistantContextSnapshot,
-	getEntries,
-	getEntryCount,
-	getNewEntries,
-} from "../../src/session/session.ts";
+export { findLastSubagentOutputWithSource, getEntries, getNewEntries } from "../../src/session/session.ts";
 
 export { default as subagentsExtension } from "../../src/subagents.ts";
 

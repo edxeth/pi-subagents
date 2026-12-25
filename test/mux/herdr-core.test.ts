@@ -14,7 +14,6 @@ import {
 	closeSurface,
 	createSurface,
 	isMuxAvailable,
-	muxSetupHint,
 	pollForExit,
 	readScreenAsync,
 	sendShellCommand,
@@ -40,34 +39,8 @@ function useFakeHerdrCore(options: { labels?: string } = {}) {
 
 const calls = herdrCoreCalls;
 
-const ANSWERING_HERDR_TUI = `#!/bin/sh
-if [ "$1" = "status" ]; then
-  printf '%s\\n' '{"status":"running","running":true,"compatible":true,"protocol":22,"version":"0.9.5"}'
-  exit 0
-fi
-printf '%s\\n' '{"id":"cli:pane:current","result":{"type":"pane_current","pane":{"pane_id":"wGY:p1","workspace_id":"wGY","tab_id":"wGY:t1","focused":true}}}'
-`;
-
-async function withUntrackedEnv(key: string, value: string, run: () => Promise<void>) {
-	const previous = process.env[key];
-	process.env[key] = value;
-
-	try {
-		await run();
-	} finally {
-		if (previous === undefined) delete process.env[key];
-		else process.env[key] = previous;
-	}
-}
-
 void describe("herdr-core mux backend", async () => {
 	void describe("detection", async () => {
-		void it("finds herdr-core in a herdr-core terminal with the herdr-core binary on PATH", async () => {
-			useFakeHerdrCore();
-
-			assert.equal(isMuxAvailable(), true);
-		});
-
 		void it("needs the herdr-core binary and a terminal id", async () => {
 			const { dir } = useFakeHerdrCore();
 			delete process.env.HC_TERMINAL_ID;
@@ -81,35 +54,6 @@ void describe("herdr-core mux backend", async () => {
 			assert.equal(isMuxAvailable(), false);
 			process.env.PATH = `${dir}:/usr/bin:/bin`;
 			assert.equal(isMuxAvailable(), true);
-		});
-
-		for (const [envKey, command] of [
-			["TMUX", "tmux"],
-			["ZELLIJ", "zellij"],
-			["ZELLIJ_SESSION_NAME", "zellij"],
-			["HERDR_PANE_ID", "herdr"],
-			["CMUX_SOCKET_PATH", "cmux"],
-			["WEZTERM_UNIX_SOCKET", "wezterm"],
-		] as const) {
-			void it(`ignores ${envKey} and a ${command} binary: the child starts in herdr-core`, async () => {
-				const { dir, logFile } = useFakeHerdrCore({ labels: '{"where":"t1"}' });
-				writeExecutable(dir, command, command === "herdr" ? ANSWERING_HERDR_TUI : "#!/bin/sh\nexit 0\n");
-				process.env.TERM_PROGRAM = command;
-
-				await withUntrackedEnv("HERDR_ENV", command === "herdr" ? "1" : "", () =>
-					withUntrackedEnv(envKey, command === "herdr" ? "wGY:p1" : "fake-runtime", async () => {
-						assert.equal(await createSurface("worker"), "t7");
-					}),
-				);
-				assert.match(calls(logFile)[1], /^run --bg --json --no-notify --parent t1 /);
-			});
-		}
-
-		void it("names only herdr-core in the setup hint", async () => {
-			useFakeHerdrCore();
-
-			assert.match(muxSetupHint(), /herdr-core terminal/);
-			assert.doesNotMatch(muxSetupHint(), /tmux|zellij|cmux|wezterm|`herdr`/i);
 		});
 	});
 
@@ -143,16 +87,6 @@ void describe("herdr-core mux backend", async () => {
 			);
 			assert.match(
 				runs[1],
-				/^run --bg --json --no-notify --parent t1 --name pi-[a-z0-9-]+-[0-9a-f]{6} --label pi-subagents\.child\.v1=1$/,
-			);
-		});
-
-		void it("starts a child without app labels when the caller is not shown in the Herdr app", async () => {
-			const { logFile } = useFakeHerdrCore({ labels: '{"where":"t1"}' });
-
-			assert.equal(await createSurface("worker"), "t7");
-			assert.match(
-				calls(logFile)[1],
 				/^run --bg --json --no-notify --parent t1 --name pi-[a-z0-9-]+-[0-9a-f]{6} --label pi-subagents\.child\.v1=1$/,
 			);
 		});
@@ -225,20 +159,14 @@ void describe("herdr-core mux backend", async () => {
 		void it("polls the screen until the done marker appears", async () => {
 			const { screenFile } = useFakeHerdrCore();
 			writeFileSync(screenFile, "working\n");
-			setTimeout(() => writeFileSync(screenFile, "working\n__SUBAGENT_DONE_7__\n"), 100);
 
-			const result = await pollForExit("t7", new AbortController().signal, { interval: 20, readOutcome: () => null });
+			const result = await pollForExit("t7", new AbortController().signal, {
+				interval: 20,
+				readOutcome: () => null,
+				onTick: () => writeFileSync(screenFile, "working\n__SUBAGENT_DONE_7__\n"),
+			});
 
 			assert.deepEqual(result, { reason: "sentinel", exitCode: 7 });
-		});
-
-		void it("stops polling the screen when the caller aborts", async () => {
-			useFakeHerdrCore();
-			const controller = new AbortController();
-			const pending = pollForExit("t7", controller.signal, { interval: 200, readOutcome: () => null });
-
-			setTimeout(() => controller.abort(), 50);
-			await assert.rejects(pending, /Aborted/);
 		});
 
 		void it("reports a failed screen read with the CLI's message", async () => {

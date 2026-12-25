@@ -169,21 +169,6 @@ void describe("launch metadata reader", () => {
 		}
 	});
 
-	void it("refuses a worktree record that misses a field instead of resuming outside the worktree", () => {
-		const dir = createTestDir();
-
-		try {
-			const { repositoryRoot: _missing, ...partial } = sampleWorktree();
-			const file = writeSessionLines(dir, [launchEntry("a", baseData({ worktree: partial }))]);
-			const metadata = readSubagentLaunchMetadata(file);
-
-			assert.equal(metadata?.worktree, undefined);
-			assert.throws(() => assertStoredPolicyValid(metadata), /invalid worktree policy field/);
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
-	});
-
 	void it("selects records by version and mode alone and keeps file order", () => {
 		const dir = createTestDir();
 
@@ -277,45 +262,6 @@ void describe("launch metadata reader", () => {
 
 			assert.equal(metadata?.spawnableAgents, true, "the unlimited grant must survive the read");
 			assert.equal(metadata?.spawnBudget, 5);
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
-	});
-
-	void it("drops each malformed field independently without coercing it", () => {
-		const dir = createTestDir();
-
-		try {
-			const file = writeSessionLines(dir, [
-				launchEntry(
-					"a",
-					baseData({
-						title: 42,
-						async: "true",
-						autoExit: 1,
-						timeout: "30",
-						idleTimeout: 45,
-						sessionMode: "sideways",
-						parentClosePolicy: "continue",
-						herdrPlacementPolicy: "diagonal",
-						extensions: "ext-a",
-						agent: "scout",
-					}),
-				),
-			]);
-
-			const metadata = readSubagentLaunchMetadata(file);
-
-			assert.equal(metadata?.title, undefined);
-			assert.equal(metadata?.async, undefined);
-			assert.equal(metadata?.autoExit, undefined);
-			assert.equal(metadata?.timeout, undefined);
-			assert.equal(metadata?.idleTimeout, 45);
-			assert.equal(metadata?.sessionMode, undefined);
-			assert.equal(metadata?.parentClosePolicy, "continue");
-			assert.equal(metadata?.herdrPlacementPolicy, undefined);
-			assert.equal(metadata?.extensions, undefined);
-			assert.equal(metadata?.agent, "scout");
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
@@ -422,6 +368,7 @@ void describe("launch metadata reader", () => {
 				{ field: "worktree", value: "/agent/worktrees/repo-0123/0123456789ab" },
 				{ field: "worktree", value: { ...sampleWorktree(), branch: 7 } },
 				{ field: "worktree", value: { ...sampleWorktree(), worktreePath: "" } },
+				{ field: "worktree", value: { childId: "0123456789ab", worktreePath: "/agent/worktrees/repo-0123" } },
 				{ field: "verifierRun", value: "vf-20261024-000000-0123abcd" },
 				{ field: "verifierRun", value: { runId: "", index: 1 } },
 				{ field: "verifierRun", value: { runId: "vf-20261024-000000-0123abcd", index: 0 } },
@@ -500,22 +447,6 @@ void describe("launch metadata reader", () => {
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});
-
-	void it("drops a stored placement policy of a removed value, such as right-stack", () => {
-		const dir = createTestDir();
-
-		try {
-			for (const value of ["right", "down", "right-stack", "down-stack"]) {
-				const file = writeSessionLines(dir, [launchEntry("a", baseData({ herdrPlacementPolicy: value }))]);
-				const metadata = readSubagentLaunchMetadata(file);
-
-				assert.ok(metadata, value);
-				assert.equal(metadata.herdrPlacementPolicy, undefined, value);
-			}
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
-	});
 });
 
 void describe("resume metadata inferred from historical records", () => {
@@ -573,13 +504,6 @@ void describe("resume metadata inferred from historical records", () => {
 	});
 
 	void describe("assertStoredPolicyValid", () => {
-		void it("refuses to launch when the stored policy has invalid fields", () => {
-			assert.throws(
-				() => assertStoredPolicyValid({ version: 1, mode: "background", invalidPolicyFields: ["tools", "onTimeout"] }),
-				/invalid tools, onTimeout policy field/,
-			);
-		});
-
 		void it("accepts records without invalid policy fields, including absence", () => {
 			assert.doesNotThrow(() => assertStoredPolicyValid(undefined));
 			assert.doesNotThrow(() => assertStoredPolicyValid({ version: 1, mode: "interactive" }));

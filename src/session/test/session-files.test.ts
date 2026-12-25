@@ -34,31 +34,13 @@ function launchMarkerEntry(id: string) {
 }
 
 void describe("getSubagentActivityStartIndex", () => {
-	void it("returns 0 for an empty entry list", () => {
-		assert.equal(getSubagentActivityStartIndex([]), 0);
-	});
-
-	void it("returns 0 when no entry carries the launch metadata marker", () => {
-		const entries = [
-			{ type: "session", id: "s1" },
-			{ type: "message", id: "m1", message: { role: "user", content: [] } },
-		];
-
-		assert.equal(getSubagentActivityStartIndex(entries), 0);
-	});
-
-	void it("returns the index just after the latest marker", () => {
-		const entries = [
-			{ type: "session", id: "s1" },
-			launchMarkerEntry("seed-1"),
-			{ type: "message", id: "m1", message: { role: "user", content: [] } },
-		];
-
-		assert.equal(getSubagentActivityStartIndex(entries), 2);
-	});
-
 	void it("prefers the last marker when several exist", () => {
-		const entries = [launchMarkerEntry("seed-1"), { type: "message", id: "m1" }, launchMarkerEntry("seed-2")];
+		const entries = [
+			launchMarkerEntry("seed-1"),
+			{ type: "message", id: "m1" },
+			launchMarkerEntry("seed-2"),
+			{ type: "message", id: "m2" },
+		];
 
 		assert.equal(getSubagentActivityStartIndex(entries), 3);
 	});

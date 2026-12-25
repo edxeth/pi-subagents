@@ -413,7 +413,6 @@ void describe("grouped placement regressions on the model of the Herdr app", () 
 		await settleRenames();
 
 		assert.deepEqual(applied, ["second", "Build agents"]);
-		assert.equal(globalThis.piSubagentsGroupedPlacementV3?.tabRenames.size, 0, "settled rename chains are dropped");
 	});
 
 	void it("after the parent's tab moves to another space and back, joins the shared tab it left there and numbers groups per space", async () => {

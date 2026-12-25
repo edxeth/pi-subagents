@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createPanelCollapse, panelCollapse } from "../../src/panel/panel-collapse.ts";
+import { createPanelCollapse } from "../../src/panel/panel-collapse.ts";
 import { createTestDir } from "./index.ts";
 
 export const EXPANDED_PANELS_SETTINGS = { panels: { agents: "expanded", jobs: "expanded" } };
@@ -22,19 +22,4 @@ export function expandedPanels() {
 	collapse.load("jobs");
 
 	return collapse;
-}
-
-// WARNING: the shared store reads Pi's agent dir when it loads; this loads it from a temp dir that saved both panels expanded and puts PI_CODING_AGENT_DIR back, so the developer's file is never read or written.
-export function expandSharedPanels() {
-	const before = process.env.PI_CODING_AGENT_DIR;
-
-	process.env.PI_CODING_AGENT_DIR = expandedSettingsDir();
-
-	try {
-		panelCollapse.load("agents");
-		panelCollapse.load("jobs");
-	} finally {
-		if (before === undefined) delete process.env.PI_CODING_AGENT_DIR;
-		else process.env.PI_CODING_AGENT_DIR = before;
-	}
 }

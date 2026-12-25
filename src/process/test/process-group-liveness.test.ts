@@ -262,7 +262,9 @@ void describe("the process group of one process", () => {
 		void it(`rejects ps output that is not one process group id: ${JSON.stringify(output)}`, async () => {
 			const { reader } = recordingReader([output]);
 
-			await assert.rejects(readProcessGroup(77, reader), /ps -o pgid= -p 77 printed .*not a process group id/);
+			await assert.rejects(readProcessGroup(77, reader), {
+				message: "ps -o pgid= -p 77 printed " + JSON.stringify(output.trim()) + ", not a process group id",
+			});
 		});
 	}
 
@@ -377,26 +379,6 @@ void describe("process group of one process", () => {
 		assert.equal(readOwnProcessGroup(), first, "one read per process");
 		assert.equal(await first, await readProcessGroup(process.pid));
 	});
-
-	void it("asks ps for one process and fails naming what it printed when that is not a process group", async () => {
-		for (const printed of ["", "   \n", "abc\n", "0\n", "12 34\n"]) {
-			const calls: Array<readonly string[]> = [];
-
-			const reader = (args: readonly string[]) => {
-				calls.push(args);
-
-				return Promise.resolve(printed);
-			};
-
-			// oxlint-disable-next-line eslint/no-await-in-loop -- Each output is one independent case.
-			await assert.rejects(readProcessGroup(4242, reader), (error: Error) => {
-				assert.ok(error.message.includes(`ps -o pgid= -p 4242 printed "${printed.trim()}"`), error.message);
-
-				return true;
-			});
-			assert.deepEqual(calls, [["-o", "pgid=", "-p", "4242"]]);
-		}
-	});
 });
 
 void describe("process identity rows", () => {
@@ -437,8 +419,9 @@ void describe("process identity rows", () => {
 		assert.equal(startedNear(row, now - 200_000, now), false, "a reused pid started at another time");
 	});
 
-	void it("reads a process's start from its elapsed time, as the sweep will compute it, and rejects what is not one", async () => {
-		const now = Date.now();
+	void it("reads a process's start from its elapsed time, as the sweep will compute it, and rejects what is not one", async (t) => {
+		const now = 1_000_000_000_000;
+		t.mock.timers.enable({ apis: ["Date"], now });
 		const calls: Array<readonly string[]> = [];
 
 		const reader = (args: readonly string[]) => {
@@ -450,7 +433,7 @@ void describe("process identity rows", () => {
 		const startedAt = await readProcessStart(4242, reader);
 
 		assert.deepEqual(calls, [["-o", "etime=", "-p", "4242"]]);
-		assert.ok(Math.abs(now - (5 * 60 + 7) * 1000 - startedAt) < 1000, String(startedAt));
+		assert.equal(startedAt, now - (5 * 60 + 7) * 1000);
 		await assert.rejects(
 			readProcessStart(4242, () => Promise.resolve("")),
 			/ps -o etime= -p 4242 printed "", not an elapsed time/,

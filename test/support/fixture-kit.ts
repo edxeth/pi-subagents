@@ -6,7 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { loadAgentDefaults as loadAgentDefaultsFromDefinitions } from "../../src/agents/definitions.ts";
 import { resolveSubagentCwd } from "../../src/launch/process/runtime-paths.ts";
 import { getEntries } from "../../src/session/session.ts";
-import { isJsonObject, type JsonValue } from "../../src/session/session-json.ts";
+import { isJsonObject } from "../../src/session/session-json.ts";
 import { removeTempRoot, trackTempRoot } from "./temp-roots.ts";
 
 export function createTestDir() {
@@ -117,30 +117,6 @@ export function readSessionEntryObjects(sessionFile: string) {
 
 		return entry;
 	});
-}
-
-function isUserMessageEntry(entry: JsonValue) {
-	if (!isJsonObject(entry) || entry.type !== "message") return false;
-
-	return isJsonObject(entry.message) && entry.message.role === "user";
-}
-
-export function createForkSessionFileForTest(parentSessionFile: string, childSessionFile: string) {
-	const entries = getEntries(parentSessionFile);
-	const lastUserIndex = entries.findLastIndex(isUserMessageEntry);
-	const cleanEntries = lastUserIndex === -1 ? entries : entries.slice(0, lastUserIndex);
-	const contentEntries = cleanEntries.filter((entry) => !isJsonObject(entry) || entry.type !== "session");
-
-	const header = {
-		type: "session",
-		version: 3,
-		id: `child-${Date.now()}`,
-		timestamp: new Date().toISOString(),
-		cwd: process.cwd(),
-		parentSession: parentSessionFile,
-	};
-
-	writeFileSync(childSessionFile, `${[header, ...contentEntries].map((entry) => JSON.stringify(entry)).join("\n")}\n`);
 }
 
 export const SESSION_HEADER = { type: "session", id: "sess-001", version: 3 };

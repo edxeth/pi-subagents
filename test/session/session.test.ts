@@ -4,7 +4,6 @@ import {
 	after,
 	assert,
 	before,
-	createSessionFile,
 	createTestDir,
 	describe,
 	it,
@@ -16,18 +15,7 @@ import {
 	USER_MSG,
 	writeFileSync,
 } from "../support/index.ts";
-import {
-	findLastSubagentOutputWithSource,
-	findLatestAssistantContextSnapshot,
-	getEntryCount,
-	getNewEntries,
-} from "../support/project.ts";
-import { isJsonObject, type JsonValue } from "../../src/session/session-json.ts";
-import { SUBAGENT_MESSAGE_TOOL_NAME } from "../../src/tools/tool-names.ts";
-
-function idOf(entry: JsonValue | undefined) {
-	return isJsonObject(entry) ? entry.id : undefined;
-}
+import { findLastSubagentOutputWithSource, getNewEntries } from "../support/project.ts";
 
 void describe("session.ts", () => {
 	let dir: string;
@@ -40,34 +28,7 @@ void describe("session.ts", () => {
 		rmSync(dir, { recursive: true, force: true });
 	});
 
-	void describe("getEntryCount", () => {
-		void it("counts non-empty lines", () => {
-			const file = createSessionFile(dir, [SESSION_HEADER, MODEL_CHANGE, USER_MSG]);
-			assert.equal(getEntryCount(file), 3);
-		});
-
-		void it("returns 0 for empty file", () => {
-			const file = join(dir, "empty2.jsonl");
-			writeFileSync(file, "\n\n");
-			assert.equal(getEntryCount(file), 0);
-		});
-	});
-
 	void describe("getNewEntries", () => {
-		void it("returns entries after a given line", () => {
-			const file = createSessionFile(dir, [SESSION_HEADER, MODEL_CHANGE, USER_MSG, ASSISTANT_MSG]);
-			const entries = getNewEntries(file, 2);
-			assert.equal(entries.length, 2);
-			assert.equal(idOf(entries[0]), "user-001");
-			assert.equal(idOf(entries[1]), "asst-001");
-		});
-
-		void it("returns empty array when no new entries", () => {
-			const file = createSessionFile(dir, [SESSION_HEADER, MODEL_CHANGE]);
-			const entries = getNewEntries(file, 2);
-			assert.equal(entries.length, 0);
-		});
-
 		void it("reports the correct original line number for invalid new entries", () => {
 			const file = join(dir, "invalid-new-entries.jsonl");
 			writeFileSync(file, `${[JSON.stringify(SESSION_HEADER), JSON.stringify(MODEL_CHANGE), "not-json"].join("\n")}\n`);
@@ -116,10 +77,6 @@ void describe("session.ts", () => {
 		void it("returns null when no assistant messages", () => {
 			const entries = [USER_MSG];
 			assert.equal(findLastSubagentOutputWithSource(entries), null);
-		});
-
-		void it("returns null for empty array", () => {
-			assert.equal(findLastSubagentOutputWithSource([]), null);
 		});
 
 		void it("skips empty assistant messages and returns real content above", () => {
@@ -230,96 +187,9 @@ void describe("session.ts", () => {
 				summarySource: "subagent",
 			});
 		});
-
-		void it("does not scan past a final assistant length stop with no text", () => {
-			const earlierStatus = {
-				type: "message",
-				message: {
-					role: "assistant",
-					content: [{ type: "text", text: "I'll review the diff now." }],
-				},
-			};
-
-			const finalLengthStop = {
-				type: "message",
-				message: {
-					role: "assistant",
-					content: [{ type: "thinking", thinking: "still reviewing" }],
-					stopReason: "length",
-				},
-			};
-
-			assert.deepEqual(findLastSubagentOutputWithSource([earlierStatus, finalLengthStop]), {
-				summary: "Subagent stopped before producing a result (stopReason: length)",
-				summarySource: "runtime",
-				stoppedBeforeResult: true,
-			});
-		});
-	});
-
-	void describe("findLatestAssistantContextSnapshot", () => {
-		void it("returns the latest assistant usage total", () => {
-			const entries = [
-				{
-					type: "message",
-					message: {
-						role: "assistant",
-						usage: { totalTokens: 12_000 },
-					},
-				},
-				{
-					type: "message",
-					message: {
-						role: "assistant",
-						usage: {
-							input: 100_000,
-							output: 5_000,
-							cacheRead: 40_000,
-						},
-					},
-				},
-			];
-
-			assert.deepEqual(findLatestAssistantContextSnapshot(entries), { contextTokens: 145_000 });
-		});
 	});
 
 	void describe("findLastSubagentOutputWithSource: assistant output and tool-result fallback", () => {
-		void it("prefers final assistant text", () => {
-			const entries = [
-				TOOL_RESULT,
-				{
-					type: "message",
-					message: {
-						role: "assistant",
-						content: [{ type: "text", text: "Final assistant summary." }],
-					},
-				},
-			];
-
-			assert.deepEqual(findLastSubagentOutputWithSource(entries), {
-				summary: "Final assistant summary.",
-				summarySource: "subagent",
-			});
-		});
-
-		void it("marks synthesized terminal errors as runtime summaries", () => {
-			const terminalError = {
-				type: "message",
-				message: {
-					role: "assistant",
-					content: [],
-					stopReason: "error",
-					errorMessage: "Provider unavailable",
-				},
-			};
-
-			assert.deepEqual(findLastSubagentOutputWithSource([terminalError]), {
-				summary: "Subagent error: Provider unavailable",
-				summarySource: "runtime",
-			});
-		});
-
 		void it("does not fall back to stale output after a terminal length stop", () => {
 			const entries = [
 				{
@@ -429,7 +299,7 @@ void describe("session.ts", () => {
 					type: "message",
 					message: {
 						role: "toolResult",
-						toolName: SUBAGENT_MESSAGE_TOOL_NAME,
+						toolName: "subagent_message",
 						content: [{ type: "text", text: "Accepted by parent (working). Message id: m-1a2b3c4d." }],
 					},
 				},

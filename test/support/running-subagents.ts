@@ -12,7 +12,6 @@ import {
 } from "../../src/child-run/state.ts";
 import { releaseSpawnWidthSlot } from "../../src/child-run/spawn-width.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
-import { panelLines } from "./panel-lines.ts";
 import { resetRuntimeSlots } from "./runtime-slots.ts";
 
 export function resetSubagentState() {
@@ -40,10 +39,6 @@ export function setRunningSubagent(running: RunningSubagent) {
 
 export function getCompletedSubagentResult(id: string) {
 	return completedSubagentResults.get(id);
-}
-
-export function renderSubagentPanel() {
-	return panelLines(widgetManager);
 }
 
 export function routeDetachedCompletion(

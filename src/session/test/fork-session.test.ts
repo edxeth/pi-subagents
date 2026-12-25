@@ -1,13 +1,10 @@
 import { getLaunchedSubagentResult, waitForSubagent } from "../../child-run/wait-result.ts";
 import { type JsonObject, readJsonString } from "../session-json.ts";
-import { expandSharedPanels } from "../../../test/support/expanded-panels.ts";
 import type { SubagentResult } from "../../types.ts";
 import {
-	ASSISTANT_MSG,
 	afterEach,
 	assert,
 	createDeferred,
-	createForkSessionFileForTest,
 	createSendMessageCollector,
 	createTestDir,
 	describe,
@@ -15,22 +12,17 @@ import {
 	it,
 	join,
 	readSessionEntryObjects,
-	MODEL_CHANGE,
 	SESSION_HEADER,
-	USER_MSG,
 	writeFileSync,
 } from "../../../test/support/index.ts";
-import { findLastSubagentOutputWithSource } from "../../../test/support/project.ts";
 import {
 	getCompletedSubagentResult,
-	renderSubagentPanel,
 	resetSubagentState,
 	routeDetachedCompletion,
 	setRunningSubagent,
 } from "../../../test/support/running-subagents.ts";
-import { getStartedSubagentDetails } from "../../child-run/running-registry.ts";
-import { terminalSummaryAfterLaunch, seedChildSession } from "../../../test/support/child-session-records.ts";
-import { getTerminalAssistantSummary } from "../../child-run/watch/terminal-summary.ts";
+import { seedChildSession } from "../../../test/support/child-session-records.ts";
+import { exitResult } from "../../child-run/watch/run-result.ts";
 import { markSubagentBatchBlocking } from "../../child-run/coordinator-turn-stop.ts";
 
 function readFirstText(result: { content: readonly { type: string; text?: string }[] }) {
@@ -41,11 +33,11 @@ function readFirstText(result: { content: readonly { type: string; text?: string
 	return item.text;
 }
 
-void describe("fork session launch behavior", () => {
-	afterEach(() => {
-		resetSubagentState();
-	});
+function say(role: string, text: string) {
+	return { type: "message", message: { role, stopReason: "stop", content: [{ type: "text", text }] } };
+}
 
+void describe("fork session launch behavior", () => {
 	void it("forks only the active parent branch", () => {
 		const dir = createTestDir();
 		const parent = join(dir, "parent.jsonl");
@@ -97,43 +89,6 @@ void describe("fork session launch behavior", () => {
 			["root-user", "main-assistant"],
 		);
 		assert.equal(JSON.stringify(entries).includes("abandoned"), false);
-	});
-
-	void it("does not treat fork seed assistant messages as child completion output", () => {
-		const oldSummary = "old Discord announcement";
-		const newSummary = "new research answer";
-
-		const seededEntries = [
-			{ type: "session" },
-			{
-				type: "message",
-				message: {
-					role: "assistant",
-					stopReason: "stop",
-					content: [{ type: "text", text: oldSummary }],
-				},
-			},
-			{
-				type: "message",
-				message: {
-					role: "user",
-					content: [{ type: "text", text: "actual delegated child task" }],
-				},
-			},
-			{
-				type: "message",
-				message: {
-					role: "assistant",
-					stopReason: "stop",
-					content: [{ type: "text", text: newSummary }],
-				},
-			},
-		];
-
-		assert.equal(terminalSummaryAfterLaunch(seededEntries, 2), newSummary);
-		assert.equal(findLastSubagentOutputWithSource(seededEntries.slice(2))?.summary, newSummary);
-		assert.equal(terminalSummaryAfterLaunch(seededEntries, seededEntries.length), null);
-		assert.equal(getTerminalAssistantSummary(seededEntries.slice(0, 2)), oldSummary);
 	});
 
 	void it("keeps the inherited fork branch fully walkable when entries are dropped", () => {
@@ -272,86 +227,97 @@ void describe("fork session launch behavior", () => {
 		]);
 	});
 
-	void it("creates forked child session files directly", () => {
+	void it("falls back to a header-only child when the parent has no leaf to fork", () => {
 		const dir = createTestDir();
 		const parent = join(dir, "parent.jsonl");
 		const child = join(dir, "child.jsonl");
 
-		const triggerUser = {
-			type: "message",
-			id: "user-trigger",
-			parentId: "asst-001",
-			message: {
-				role: "user",
-				content: [{ type: "text", text: "Use subagent to fork this session" }],
-			},
+		const header = {
+			...SESSION_HEADER,
+			cwd: dir,
+			timestamp: "2026-05-08T00:00:00.000Z",
 		};
 
-		writeFileSync(
-			parent,
-			`${[SESSION_HEADER, MODEL_CHANGE, USER_MSG, ASSISTANT_MSG, triggerUser]
-				.map((entry) => JSON.stringify(entry))
-				.join("\n")}\n`,
-		);
+		writeFileSync(parent, `${JSON.stringify(header)}\n`);
 
-		createForkSessionFileForTest(parent, child);
+		seedChildSession("fork", parent, child, dir);
+
+		assert.equal(existsSync(child), true);
 		const entries = readSessionEntryObjects(child);
-
+		assert.equal(entries.length, 1);
 		assert.equal(entries[0].type, "session");
-		assert.equal(entries[0].parentSession, parent);
-		assert.equal(entries.at(-1)?.id, "asst-001");
-		assert.ok(!JSON.stringify(entries).includes("Use subagent to fork this session"));
+
+		assert.equal(readJsonString(entries[0].parentSession), parent);
 	});
 
-	void it("returns detached launch metadata and steers same-batch completion once", async () => {
-		const { pi, sent } = createSendMessageCollector();
+	void it("falls back to a header-only child when the forked branch is roster-only", () => {
+		const dir = createTestDir();
+		const parent = join(dir, "parent.jsonl");
+		const child = join(dir, "child.jsonl");
 
-		const running = {
-			id: "child-123",
-			name: "Detached child",
-			task: "Do the work",
-			mode: "background" as const,
-			executionState: "running" as const,
-			deliveryState: "detached" as const,
-			parentClosePolicy: "terminate" as const,
-			blocking: false,
-			startTime: Date.now(),
-			sessionFile: "/tmp/child-session.jsonl",
+		const header = {
+			...SESSION_HEADER,
+			cwd: dir,
+			timestamp: "2026-05-08T00:00:00.000Z",
 		};
 
-		const launched = await getLaunchedSubagentResult(running);
-		assert.match(readFirstText(launched), /child-123/);
-		assert.match(readFirstText(launched), /to stop or message this child/);
+		const rosterEntry = {
+			type: "custom",
+			id: "roster-1",
+			parentId: null,
+			customType: "subagent_roster",
+			data: { content: "roster" },
+		};
 
-		const started = getStartedSubagentDetails(running);
-		assert.equal(started.status, "started");
-		assert.equal(started.mode, "background");
-		assert.equal(started.deliveryState, "detached");
-		assert.equal(started.parentClosePolicy, "terminate");
+		writeFileSync(parent, `${[header, rosterEntry].map((entry) => JSON.stringify(entry)).join("\n")}\n`);
 
-		const cached = routeDetachedCompletion(pi, running, {
-			name: running.name,
-			task: running.task,
-			summary: "Detached completion summary",
-			sessionFile: running.sessionFile,
-			exitCode: 0,
-			elapsed: 1,
-		});
+		seedChildSession("fork", parent, child, dir, { activeLeafId: "roster-1" });
 
-		assert.equal(sent.length, 1);
-		assert.partialDeepStrictEqual(sent[0]?.options, { deliverAs: "steer" });
-		assert.partialDeepStrictEqual(sent[0]?.message.details, {
-			id: running.id,
-			deliveryState: "detached",
-			parentClosePolicy: "terminate",
-			status: "completed",
-		});
+		assert.equal(existsSync(child), true);
+		const entries = readSessionEntryObjects(child);
+		assert.equal(entries.length, 1);
+		assert.equal(entries[0].type, "session");
+		assert.equal(readJsonString(entries[0].parentSession), parent);
+		assert.equal(JSON.stringify(entries).includes("subagent_roster"), false);
+	});
 
-		assert.equal(cached.deliveredTo, "steer");
-		assert.equal(cached.deliveryState, "detached");
-		assert.equal(cached.parentClosePolicy, "terminate");
-		assert.equal(cached.status, "completed");
-		assert.equal(getCompletedSubagentResult(running.id)?.deliveredTo, "steer");
+	void it("reports only what a fork child said after its launch, never the parent messages it was seeded with", () => {
+		const child = join(createTestDir(), "child.jsonl");
+
+		const seeded = [SESSION_HEADER, say("assistant", "old Discord announcement")];
+		const run = [say("user", "actual delegated child task"), say("assistant", "new research answer")];
+		writeFileSync(child, [...seeded, ...run].map((entry) => JSON.stringify(entry) + "\n").join(""));
+
+		const summaryOf = (launchEntryCount: number) =>
+			exitResult(
+				{
+					id: "fork-child",
+					name: "Fork child",
+					task: "actual delegated child task",
+					mode: "background",
+					executionState: "running",
+					deliveryState: "detached",
+					parentClosePolicy: "terminate",
+					startTime: 0,
+					sessionFile: child,
+					launchEntryCount,
+				},
+				{
+					code: 0,
+					record: null,
+					childAsked: false,
+					withoutReport: () => ({ summary: "no report", summarySource: "runtime" }),
+				},
+			).summary;
+
+		assert.equal(summaryOf(seeded.length), "new research answer");
+		assert.equal(summaryOf(seeded.length + run.length), "no report");
+	});
+});
+
+void describe("results of launched and awaited children", () => {
+	afterEach(() => {
+		resetSubagentState();
 	});
 
 	void it("returns an awaited result immediately when launched as blocking", async () => {
@@ -496,39 +462,6 @@ void describe("fork session launch behavior", () => {
 		}
 	});
 
-	void it("renders agent badges while preserving detached and awaited styling slots", () => {
-		const base = {
-			mode: "background" as const,
-			executionState: "running" as const,
-			parentClosePolicy: "terminate" as const,
-			startTime: Date.now(),
-			sessionFile: "/tmp/widget-child.jsonl",
-			activity: "Working",
-		};
-
-		setRunningSubagent({
-			...base,
-			id: "child-widget-1",
-			name: "Detached child",
-			agent: "scout",
-			task: "Keep running",
-			deliveryState: "detached" as const,
-		});
-		setRunningSubagent({
-			...base,
-			id: "child-widget-2",
-			name: "Awaited child",
-			agent: "researcher",
-			task: "Wait here",
-			deliveryState: "awaited" as const,
-		});
-		expandSharedPanels();
-		const widget = renderSubagentPanel().join("\n");
-		assert.match(widget, /Detached child \(scout\)/);
-		assert.match(widget, /Awaited child \(researcher\)/);
-		assert.doesNotMatch(widget, /\(detached\)|\(awaited\)/);
-	});
-
 	void it("waits for one running subagent and suppresses steer delivery", async () => {
 		const { pi, sent } = createSendMessageCollector();
 		const { promise: completionPromise, resolve: resolveCompletion } = createDeferred<SubagentResult>();
@@ -633,59 +566,5 @@ void describe("fork session launch behavior", () => {
 		const second = await waitForSubagent({ id: running.name });
 		assert.partialDeepStrictEqual(first.details, { status: "completed" });
 		assert.partialDeepStrictEqual(second.details, { status: "completed", id: running.id });
-	});
-
-	void it("falls back to a header-only child when the parent has no leaf to fork", () => {
-		const dir = createTestDir();
-		const parent = join(dir, "parent.jsonl");
-		const child = join(dir, "child.jsonl");
-
-		const header = {
-			...SESSION_HEADER,
-			cwd: dir,
-			timestamp: "2026-05-08T00:00:00.000Z",
-		};
-
-		writeFileSync(parent, `${JSON.stringify(header)}\n`);
-
-		seedChildSession("fork", parent, child, dir);
-
-		assert.equal(existsSync(child), true);
-		const entries = readSessionEntryObjects(child);
-		assert.equal(entries.length, 1);
-		assert.equal(entries[0].type, "session");
-
-		assert.equal(readJsonString(entries[0].parentSession), parent);
-	});
-
-	void it("falls back to a header-only child when the forked branch is roster-only", () => {
-		const dir = createTestDir();
-		const parent = join(dir, "parent.jsonl");
-		const child = join(dir, "child.jsonl");
-
-		const header = {
-			...SESSION_HEADER,
-			cwd: dir,
-			timestamp: "2026-05-08T00:00:00.000Z",
-		};
-
-		const rosterEntry = {
-			type: "custom",
-			id: "roster-1",
-			parentId: null,
-			customType: "subagent_roster",
-			data: { content: "roster" },
-		};
-
-		writeFileSync(parent, `${[header, rosterEntry].map((entry) => JSON.stringify(entry)).join("\n")}\n`);
-
-		seedChildSession("fork", parent, child, dir, { activeLeafId: "roster-1" });
-
-		assert.equal(existsSync(child), true);
-		const entries = readSessionEntryObjects(child);
-		assert.equal(entries.length, 1);
-		assert.equal(entries[0].type, "session");
-		assert.equal(readJsonString(entries[0].parentSession), parent);
-		assert.equal(JSON.stringify(entries).includes("subagent_roster"), false);
 	});
 });

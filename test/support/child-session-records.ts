@@ -1,6 +1,4 @@
-import type { SessionEntryLike } from "../../src/session/session.ts";
 import { existsSync, writeFileSync } from "node:fs";
-import { getTerminalAssistantSummary } from "../../src/child-run/watch/terminal-summary.ts";
 import { resolveResumeLaunchMetadataForInvocation } from "../../src/resume/resume-invocation.ts";
 import {
 	type ChildSessionSeedOptions,
@@ -28,10 +26,6 @@ export async function writeLaunchMetadataEntry(path: string, metadata: Persisted
 	}
 
 	writeSubagentLaunchMetadataEntry(path, metadata);
-}
-
-export function terminalSummaryAfterLaunch(entries: SessionEntryLike[], launchEntryCount: number) {
-	return getTerminalAssistantSummary(entries.slice(launchEntryCount));
 }
 
 export function resumeLaunchMetadataFor(

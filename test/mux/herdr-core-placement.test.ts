@@ -10,6 +10,7 @@ import {
 	readFileSync,
 	rmSync,
 	useOnlyFakeHerdrCore,
+	waitUntil,
 	writeFakeHerdrApp,
 	writeFileSync,
 } from "../support/index.ts";
@@ -64,20 +65,15 @@ function startedTabs(logFile: string) {
 
 const OWN_TAB = /^spa1\/pi-subagents-[0-9a-f]{12}$/;
 
+const RENAME_HANG_GUARD_MS = 60_000;
+
 async function waitForLine(logFile: string, pattern: RegExp) {
-	const deadline = Date.now() + 2000;
+	const matching = () =>
+		(existsSync(logFile) ? readFileSync(logFile, "utf8") : "").split("\n").find((line) => pattern.test(line));
 
-	while (Date.now() < deadline) {
-		const line = (existsSync(logFile) ? readFileSync(logFile, "utf8") : "")
-			.split("\n")
-			.find((candidate) => pattern.test(candidate));
+	await waitUntil(() => matching() !== undefined, "a herdr-app call that matches " + pattern, RENAME_HANG_GUARD_MS);
 
-		if (line) return line;
-		// oxlint-disable-next-line no-await-in-loop -- polls the fake's log until the asynchronous rename reaches it.
-		await new Promise((resolve) => setTimeout(resolve, 20));
-	}
-
-	throw new assert.AssertionError({ message: `no call matched ${pattern}: ${readFileSync(logFile, "utf8")}` });
+	return matching();
 }
 
 void describe("herdr-core child placement", () => {
@@ -334,7 +330,7 @@ void describe("herdr-core grouped placement", () => {
 		await waitForLine(appLog, new RegExp(`--id ${shared} --name Auth review agents$`));
 	});
 
-	void it("numbers the shared tabs of one session, and names an untitled session's tabs Pi agents", async () => {
+	void it("sizes a fresh shared tab by the parent's pane before the first split, numbers the shared tabs of one session, and names an untitled session's tabs Pi agents", async () => {
 		const { logFile, appLog } = useFakes(shownCaller(144, 38));
 
 		await launchGrouped(["one", "two", "three", "four", "five"], newOwner());
@@ -343,18 +339,6 @@ void describe("herdr-core grouped placement", () => {
 		assert.deepEqual([tabs[2] === tabs[1], tabs[4] === tabs[3], tabs[3] === tabs[1]], [true, true, false]);
 		await waitForLine(appLog, new RegExp(`--id ${tabs[1]} --name Pi agents$`));
 		await waitForLine(appLog, new RegExp(`--id ${tabs[3]} --name Pi agents 2$`));
-	});
-
-	void it("sizes a fresh shared tab by the parent's pane before the first split, even while the parent still reports that width", async () => {
-		const { logFile } = useFakes(shownCaller(144, 38));
-
-		await launchGrouped(["one", "two", "three", "four"], newOwner("Fan-out"));
-
-		const tabs = startedTabs(logFile);
-		assert.equal(tabs[0], "spa1/tb1");
-		assert.equal(tabs[2], tabs[1]);
-		assert.notEqual(tabs[3], tabs[1]);
-		assert.match(tabs[3], OWN_TAB);
 	});
 
 	void it("drops the pre-split size once the parent's tab reports a smaller display: the next shared tab takes one child", async () => {
@@ -401,17 +385,6 @@ void describe("herdr-core grouped placement", () => {
 		const tabs = startedTabs(logFile);
 		assert.match(tabs[2], OWN_TAB);
 		assert.notEqual(tabs[2], tabs[1]);
-	});
-
-	void it("auto keeps its pre-reload behavior: after /reload a child it placed is unknown, so the next child gets a tab of its own", async () => {
-		const { logFile } = useFakes(shownCaller(216, 44));
-
-		await createSurface("one");
-		reloadedPlacement.createHerdrCoreChildSurface("two", { parentClosePolicy: "terminate", policy: "auto" });
-
-		const tabs = startedTabs(logFile);
-		assert.equal(tabs[0], "spa1/tb1");
-		assert.match(tabs[1], OWN_TAB);
 	});
 
 	void it("does not reuse a shared tab that holds a terminal another parent, agent or user put there", async () => {

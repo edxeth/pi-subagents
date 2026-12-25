@@ -16,7 +16,6 @@ import {
 	it,
 	join,
 	MODEL_CHANGE,
-	readFileSync,
 	SESSION_HEADER,
 	USER_MSG,
 	writeFileSync,
@@ -85,56 +84,5 @@ void describe("child session seed", () => {
 		);
 		assert.deepEqual(readSubagentLaunchMetadata(child), metadata);
 		assert.deepEqual(readSubagentExtensionEntry(child), []);
-	});
-
-	void it("strips inherited subagent rosters from fork seeds", () => {
-		const dir = createTestDir();
-		const parent = join(dir, "parent-roster.jsonl");
-		const child = join(dir, "child-roster.jsonl");
-
-		const roster = {
-			type: "custom_message",
-			customType: "subagent_roster",
-			id: "roster-001",
-			parentId: "asst-001",
-			content: "hidden agent names",
-		};
-
-		writeFileSync(
-			parent,
-			`${[SESSION_HEADER, USER_MSG, ASSISTANT_MSG, roster].map((entry) => JSON.stringify(entry)).join("\n")}\n`,
-		);
-
-		seedSubagentSessionFile("fork", parent, child, dir, { activeLeafId: roster.id });
-
-		const seeded = readFileSync(child, "utf8");
-		assert.doesNotMatch(seeded, /subagent_roster/);
-	});
-
-	void it("re-chains parentId when a roster sits mid-branch so no context is truncated", () => {
-		const dir = createTestDir();
-		const parent = join(dir, "parent-mid.jsonl");
-		const child = join(dir, "child-mid.jsonl");
-		const msg1 = { type: "message", id: "m1", parentId: null, message: { role: "user", content: "first" } };
-		const roster = { type: "custom_message", customType: "subagent_roster", id: "r1", parentId: "m1", content: "x" };
-		const msg2 = { type: "message", id: "m2", parentId: "r1", message: { role: "assistant", content: "second" } };
-		const leaf = { type: "message", id: "m3", parentId: "m2", message: { role: "user", content: "third" } };
-		writeFileSync(parent, `${[SESSION_HEADER, msg1, roster, msg2, leaf].map((e) => JSON.stringify(e)).join("\n")}\n`);
-
-		seedSubagentSessionFile("fork", parent, child, dir, { activeLeafId: "m3" });
-
-		const entries = readFileSync(child, "utf8")
-			.trim()
-			.split("\n")
-			.map((l) => JSON.parse(l));
-
-		const byId = new Map(entries.filter((e) => e.id).map((e) => [e.id, e]));
-		assert.ok(!byId.has("r1"), "roster stripped");
-		assert.equal(byId.get("m2")?.parentId, "m1");
-		assert.equal(byId.get("m3")?.parentId, "m2");
-
-		for (const e of byId.values()) {
-			if (e.parentId != null) assert.ok(byId.has(e.parentId), `dangling parentId ${e.parentId}`);
-		}
 	});
 });
