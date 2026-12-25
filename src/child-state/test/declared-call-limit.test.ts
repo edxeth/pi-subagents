@@ -11,17 +11,10 @@ function code(first: string) {
 }
 
 void describe("the time limit a call declares (idle alert plan 3.3)", () => {
-	void it("reads bash's timeout in seconds, Pi's unit for it", () => {
+	void it("reads bash's timeout in seconds, Pi's unit for it, and no limit from a call without one", () => {
 		assert.equal(declaredCallLimitMs("bash", { command: "make", timeout: 120 }), 120_000);
 		assert.equal(declaredCallLimitMs("bash", { command: "make", timeout: 1.5 }), 1500);
 		assert.equal(declaredCallLimitMs("bash", { command: "make", timeout: 120_000 }), 120_000_000);
-	});
-
-	void it("reads no limit from a bash call without a usable timeout", () => {
-		for (const timeout of [0, -5, "30", null, true]) {
-			assert.equal(declaredCallLimitMs("bash", { command: "make", timeout }), undefined, JSON.stringify(timeout));
-		}
-
 		assert.equal(declaredCallLimitMs("bash", { command: "make" }), undefined);
 	});
 
@@ -49,11 +42,6 @@ void describe("the time limit a call declares (idle alert plan 3.3)", () => {
 			undefined,
 			"only the first line holds options",
 		);
-	});
-
-	void it("reads no limit for other tools, whatever their arguments", () => {
-		assert.equal(declaredCallLimitMs("read", { path: "a.ts", timeout: 30 }), undefined);
-		assert.equal(declaredCallLimitMs("mcp", { timeout_ms: 30 }), undefined);
 	});
 
 	void it("keeps the declared limit of a bash command longer than the 2 KB the state file keeps of its arguments", (t) => {

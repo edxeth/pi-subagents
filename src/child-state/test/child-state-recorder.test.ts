@@ -18,16 +18,7 @@ import type { JsonObject } from "../../session/session-json.ts";
 import { installChildStateRecorder } from "../child-state-recorder.ts";
 import { RECORDED_SESSION_WORK } from "../../jobs/recorded-session-work.ts";
 import { activeBranchLines, readHistoryIndex } from "../../observe/history/session-history-index.ts";
-import {
-	afterEach,
-	assert,
-	createTestDir,
-	describe,
-	it,
-	join,
-	waitUntil,
-	writeFileSync,
-} from "../../../test/support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, join, writeFileSync } from "../../../test/support/index.ts";
 import { extensionContext } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
 import { subagentDoneExtension } from "../../../test/support/project.ts";
@@ -503,7 +494,22 @@ void describe("child state file for observation", () => {
 		assert.equal(readState(sessionFile).state, "exited");
 	});
 
-	void it("throttles writes and flushes the latest state once the interval has passed", async () => {
+	void it("holds a change inside the 500 ms write interval back until the interval has passed", (t) => {
+		t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: T0 });
+		const sessionFile = childSessionFile();
+		const recorder = install(sessionFile);
+		const ctx = extensionContext();
+
+		recorder.emit(sessionStart(), ctx);
+		recorder.emit(toolStart("call-1", "bash", { command: "sleep 60" }), ctx);
+		t.mock.timers.tick(499);
+		assert.equal(readState(sessionFile).state, "starting", "the change inside the interval is not written yet");
+		t.mock.timers.tick(1);
+		assert.equal(readState(sessionFile).state, "tools");
+	});
+
+	void it("keeps no process alive for a write it holds back", (t) => {
+		t.mock.timers.enable({ apis: ["Date"], now: T0 });
 		const sessionFile = childSessionFile();
 		const recorder = install(sessionFile);
 		const ctx = extensionContext();
@@ -512,14 +518,9 @@ void describe("child state file for observation", () => {
 		recorder.emit(sessionStart(), ctx);
 		recorder.emit(toolStart("call-1", "bash", { command: "sleep 60" }), ctx);
 
-		assert.equal(readState(sessionFile).state, "starting", "the second event inside the interval is not written yet");
-		assert.equal(activeTimeouts(), timeoutsBefore, "the pending write keeps no process alive");
-
-		await waitUntil(
-			() => readState(sessionFile).state === "tools",
-			"the pending write lands after the interval",
-			10_000,
-		);
+		assert.equal(readState(sessionFile).state, "starting", "a write is held back");
+		assert.equal(activeTimeouts(), timeoutsBefore);
+		recorder.emit(sessionShutdown(), ctx);
 	});
 
 	void it("writes the final state at shutdown and leaves no pending write behind", (t) => {

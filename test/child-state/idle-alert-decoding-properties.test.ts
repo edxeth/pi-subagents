@@ -126,9 +126,7 @@ void describe("idle alert parsers and stored fields over any input (review F6)",
 				assert.equal(read(count), Number.isFinite(count) && count >= 0 ? count + 0 : "unreadable"),
 			),
 		);
-		fc.assert(
-			fc.property(notNumber, (count) => assert.equal(read(count), count === null ? "unreadable" : "unreadable")),
-		);
+		fc.assert(fc.property(notNumber, (count) => assert.equal(read(count), "unreadable")));
 	});
 
 	void it("keeps a stored idleAlert only as whole non-negative seconds, and never refuses the record for it", () => {

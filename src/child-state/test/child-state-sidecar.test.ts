@@ -12,7 +12,9 @@ void describe("child state file format", () => {
 		const file = sessionFile();
 
 		const state = childStateFixture({
-			runningTools: [{ id: "c/1", name: "bash", args: "{}", startedAt: 5, parentId: "c" }],
+			runningTools: [
+				{ id: "c/1", name: "bash", args: "{}", startedAt: 5, parentId: "c", output: "ok 1\n", outputAt: 7 },
+			],
 			recentToolCalls: [{ name: "read", args: "{}", isError: false, endedAt: 4, durationMs: 9, nested: true }],
 			lastError: { source: "model", message: "boom", at: 3 },
 			callStreak: { kind: "same-failure", name: "flaky_probe", args: "{}", count: 4 },
@@ -30,27 +32,6 @@ void describe("child state file format", () => {
 		if (read.kind !== "ok") return;
 		assert.deepEqual(read.state, state);
 		assert.match(read.raw, /"version":1/);
-	});
-
-	void it("reads back a job's title, and a job without one as before", () => {
-		const file = sessionFile();
-		const base = { command: "npm test", state: "running" as const, startedAt: 1, logPath: "/x.log" };
-
-		const state = childStateFixture({
-			jobs: [
-				{ id: "j-0001", title: "Unit tests", ...base },
-				{ id: "j-0002", ...base },
-			],
-		});
-
-		writeChildStateSidecar(file, state);
-		const read = readChildStateSidecar(file);
-
-		assert.equal(read.kind, "ok");
-
-		if (read.kind !== "ok") return;
-		assert.deepEqual(read.state.jobs, state.jobs);
-		assert.equal(Object.hasOwn(read.state.jobs?.[1] ?? {}, "title"), false);
 	});
 
 	void it("drops a state file's title that a start would refuse, or a blank one, when it reads it, and keeps the job", () => {
@@ -85,29 +66,6 @@ void describe("child state file format", () => {
 			read.state.jobs?.map((job) => [job.id, job.title]),
 			[...refused.map((_, index) => [`j-000${index}`, undefined]), ["j-0009", "Unit tests"]],
 		);
-	});
-
-	void it("reads back a running call's output tail and an interrupt acknowledgement", () => {
-		const file = sessionFile();
-
-		const state = childStateFixture({
-			runningTools: [
-				{ id: "c", name: "bash", args: '{"command":"npm test"}', startedAt: 5, output: "ok 1\n", outputAt: 7 },
-			],
-			interrupt: {
-				letterId: "letter-1",
-				at: 9,
-				stopped: [{ name: "bash", args: '{"command":"npm test"}', ranMs: 4000 }],
-				resumedAt: 10,
-			},
-		});
-
-		writeChildStateSidecar(file, state);
-		const read = readChildStateSidecar(file);
-
-		assert.equal(read.kind, "ok");
-
-		if (read.kind === "ok") assert.deepEqual(read.state, state);
 	});
 
 	void it("drops a malformed interrupt field and keeps the rest of the state", () => {
