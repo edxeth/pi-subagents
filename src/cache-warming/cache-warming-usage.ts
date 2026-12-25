@@ -196,13 +196,7 @@ function persistWarm(pi: WarmUsageWriter, entry: DelegatedWarmUsage) {
 	});
 }
 
-export function createCacheWarmUsageRecorder(
-	pi: WarmUsageWriter,
-	ctx: ExtensionContext,
-	writeNotice: (line: string) => void = (line) => {
-		process.stderr.write(line);
-	},
-) {
+export function createCacheWarmUsageRecorder(pi: WarmUsageWriter, ctx: ExtensionContext) {
 	const sessionId = ctx.sessionManager.getSessionId();
 
 	const lateUsagePath = join(getSessionCacheDir(ctx.cwd, sessionId), "late-cache-warming-usage.jsonl");
@@ -224,7 +218,7 @@ export function createCacheWarmUsageRecorder(
 
 			mkdirSync(dirname(lateUsagePath), { recursive: true, mode: 0o700 });
 			appendFileSync(lateUsagePath, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
-			writeNotice(`Cache refresh usage saved to ${lateUsagePath}\n`);
+			process.stderr.write(`Cache refresh usage saved to ${lateUsagePath}\n`);
 		},
 		close() {
 			closed = true;

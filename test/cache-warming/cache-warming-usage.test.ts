@@ -340,7 +340,8 @@ void test("a late response stays with its original session and is visible on res
 
 	const sessionId = ctx.sessionManager.getSessionId();
 
-	const recorder = createCacheWarmUsageRecorder(pi, ctx, (line) => notices.push(line));
+	const recorder = createCacheWarmUsageRecorder(pi, ctx);
+	const stderr = t.mock.method(process.stderr, "write");
 	recorder.close();
 	recorder.record({ ...usage, cancelled: true });
 
@@ -350,7 +351,7 @@ void test("a late response stays with its original session and is visible on res
 		...usage,
 		cancelled: true,
 	});
-	assert.ok(notices.some((notice) => notice.includes(path)));
+	assert.ok(stderr.mock.calls.some((call) => String(call.arguments[0]).includes(path)));
 	const resumed = createCacheWarmUsageRecorder(pi, ctx);
 	assert.ok(notices.at(-1)?.includes("earlier shutdown"));
 	resumed.close();

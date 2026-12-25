@@ -143,16 +143,4 @@ function harness(t: TestContext) {
 	};
 }
 
-export {
-	child,
-	harness,
-	midBudgetModel,
-	model,
-	planDelegatedCacheWarm,
-	pump,
-	shortPlan,
-	tightBudgetModel,
-	usage,
-	wideBudgetModel,
-	zeroUsage,
-};
+export { child, harness, midBudgetModel, model, pump, shortPlan, tightBudgetModel, usage, wideBudgetModel, zeroUsage };

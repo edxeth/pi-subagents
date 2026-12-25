@@ -26,11 +26,6 @@ export interface DelegatedWarmOwner {
 	isIdle(): boolean;
 }
 
-export interface CacheWarmClock {
-	now(): number;
-	after(delayMs: number, callback: () => void): () => void;
-}
-
 type DelegatedWarmStatus =
 	| { readonly state: "inactive"; readonly reason: string }
 	| {
@@ -39,15 +34,12 @@ type DelegatedWarmStatus =
 			readonly expiresAt: number;
 	  };
 
-const systemClock: CacheWarmClock = {
-	now: () => Date.now(),
-	after: (delayMs, callback) => {
-		const timer = setTimeout(callback, delayMs);
-		timer.unref?.();
+function startTimer(delayMs: number, callback: () => void) {
+	const timer = setTimeout(callback, delayMs);
+	timer.unref?.();
 
-		return () => clearTimeout(timer);
-	},
-};
+	return () => clearTimeout(timer);
+}
 
 interface WaitLedger {
 	readonly captureId: symbol;
@@ -91,14 +83,12 @@ function replayCharge(plan: EligibleCacheWarmPlan, usage: Usage) {
 
 export class DelegatedCacheWarmer {
 	private owner: DelegatedWarmOwner;
-	private clock: CacheWarmClock;
 	private run?: WarmRun;
 	private wait?: WaitLedger;
 	private inactiveReason = "no-request";
 
-	constructor(owner: DelegatedWarmOwner, clock: CacheWarmClock = systemClock) {
+	constructor(owner: DelegatedWarmOwner) {
 		this.owner = owner;
-		this.clock = clock;
 	}
 
 	get status() {
@@ -123,7 +113,7 @@ export class DelegatedCacheWarmer {
 		this.cancel("replaced");
 
 		const { plan } = request;
-		const now = this.clock.now();
+		const now = Date.now();
 
 		if (plan.kind === "ineligible") {
 			this.cancel(plan.reason);
@@ -156,7 +146,7 @@ export class DelegatedCacheWarmer {
 		run.unsubscribe = subscribeReportingWork(() => this.reconcile());
 		this.schedule(run, Math.max(request.cacheWrittenAt, run.wait.lastWarmAttemptAt ?? request.cacheWrittenAt));
 
-		if (this.run === run) run.expiryTimer = this.clock.after(run.expiresAt - now, () => this.cancel("horizon-reached"));
+		if (this.run === run) run.expiryTimer = startTimer(run.expiresAt - now, () => this.cancel("horizon-reached"));
 	}
 
 	reconcile() {
@@ -181,7 +171,7 @@ export class DelegatedCacheWarmer {
 
 		if (waitedWorkCount() === 0) return "no-owned-work";
 
-		if (this.clock.now() >= run.expiresAt) return "horizon-reached";
+		if (Date.now() >= run.expiresAt) return "horizon-reached";
 
 		return run.request.isCurrent() ? undefined : "request-changed";
 	}
@@ -203,7 +193,7 @@ export class DelegatedCacheWarmer {
 	}
 
 	private withinCacheLifetime(run: WarmRun) {
-		if (this.clock.now() < run.cacheExpiresAt) return true;
+		if (Date.now() < run.cacheExpiresAt) return true;
 		this.cancel("refresh-deadline-missed");
 
 		return false;
@@ -231,7 +221,7 @@ export class DelegatedCacheWarmer {
 	private arm(run: WarmRun) {
 		run.refreshing = false;
 		run.timer?.();
-		run.timer = this.clock.after(Math.max(0, run.nextWarmAt - this.clock.now()), () => {
+		run.timer = startTimer(Math.max(0, run.nextWarmAt - Date.now()), () => {
 			void this.refresh(run);
 		});
 	}
@@ -269,7 +259,7 @@ export class DelegatedCacheWarmer {
 
 			if (!this.admitsDispatch(run)) return;
 
-			if (this.clock.now() < run.nextWarmAt) {
+			if (Date.now() < run.nextWarmAt) {
 				this.arm(run);
 
 				return;
@@ -283,7 +273,7 @@ export class DelegatedCacheWarmer {
 
 	private async replayWarm(run: WarmRun) {
 		const { request, plan, wait } = run;
-		const attemptedAt = this.clock.now();
+		const attemptedAt = Date.now();
 		wait.pendingUsd = plan.warmCost;
 
 		let response: Awaited<ReturnType<DelegatedWarmRequest["replay"]>>;

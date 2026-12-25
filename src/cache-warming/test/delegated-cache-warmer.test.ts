@@ -3,19 +3,10 @@ import "../../../test/support/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Usage } from "@earendil-works/pi-ai";
-import type { CacheWarmClock, DelegatedWarmRequest } from "../delegated-cache-warmer.ts";
-import { DelegatedCacheWarmer } from "../delegated-cache-warmer.ts";
+import type { DelegatedWarmRequest } from "../delegated-cache-warmer.ts";
+import { planDelegatedCacheWarm } from "../cache-warming-policy.ts";
 import { outstandingWork } from "../../child-run/outstanding-work.ts";
-import {
-	child,
-	harness,
-	model,
-	planDelegatedCacheWarm,
-	pump,
-	shortPlan,
-	usage,
-	wideBudgetModel,
-} from "../../../test/support/delegated-warm-harness.ts";
+import { child, harness, model, pump, usage, wideBudgetModel } from "../../../test/support/delegated-warm-harness.ts";
 
 void test("one settled parent schedules one refresh at 270s regardless of child count", async (t) => {
 	const h = harness(t);
@@ -536,76 +527,37 @@ void test("the horizon ends a late-settled wait at startedAt plus one hour even 
 });
 
 void test("a backward clock step during the warming decision defers the dispatch to its scheduled time", async (t) => {
+	const h = harness(t);
 	outstandingWork.running.set("one", child("one"));
-	t.after(() => outstandingWork.running.clear());
-	let now = 0;
-
-	const timers: Array<{ at: number; fire: () => void; cancelled: boolean }> = [];
-
-	const clock: CacheWarmClock = {
-		now: () => now,
-		after: (delayMs, callback) => {
-			const timer = { at: now + delayMs, fire: callback, cancelled: false };
-			timers.push(timer);
-
-			return () => {
-				timer.cancelled = true;
-			};
-		},
-	};
-
-	const warmer = new DelegatedCacheWarmer(
-		{
-			getMode: () => "streaming",
-			isIdle: () => true,
-		},
-		clock,
-	);
-
-	const calls: number[] = [];
 	let firstDecision = true;
 
-	const request: DelegatedWarmRequest = {
-		captureId: Symbol("backward clock capture"),
-		startedAt: 0,
-		cacheWrittenAt: 0,
-		plan: shortPlan(model),
-		isCurrent: () => true,
+	h.warmer.start({
+		...h.request,
 		decide: async () => {
 			if (firstDecision) {
 				firstDecision = false;
-				now = 200_000;
+				t.mock.timers.setTime(200_000);
 			}
 
 			return "warm";
 		},
-		replay: async () => {
-			calls.push(now);
+	});
+	assert.deepEqual(h.warmer.status, { state: "scheduled", nextWarmAt: 270_000, expiresAt: 3_600_000 });
 
-			return { provider: "offline", model: "offline", stopReason: "stop", usage };
-		},
-		recordUsage: () => {},
-	};
+	await h.tick(270_000);
+	assert.equal(firstDecision, false, "the first dispatch asked for a decision");
+	assert.equal(h.calls.length, 0, "no dispatch while the clock reads before the scheduled time");
+	assert.deepEqual(h.warmer.status, { state: "scheduled", nextWarmAt: 270_000, expiresAt: 3_600_000 });
 
-	warmer.start(request);
-	assert.deepEqual(warmer.status, { state: "scheduled", nextWarmAt: 270_000, expiresAt: 3_600_000 });
-
-	const refresh = timers.find((timer) => timer.at === 270_000 && !timer.cancelled);
-	assert.ok(refresh);
-	now = 270_000;
-	refresh.fire();
-	await pump();
-	assert.equal(calls.length, 0, "no dispatch while the clock reads before the scheduled time");
-	assert.deepEqual(warmer.status, { state: "scheduled", nextWarmAt: 270_000, expiresAt: 3_600_000 });
-
-	const retry = timers.find((timer) => timer.at === 270_000 && !timer.cancelled && timer !== refresh);
-	assert.ok(retry, "the deferred dispatch re-arms for the scheduled time");
-	now = 270_000;
-	retry.fire();
-	await pump();
-	assert.deepEqual(calls, [270_000], "the warm dispatches once the clock reaches the scheduled time");
-	assert.equal(warmer.status.state, "scheduled");
-	warmer.cancel();
+	await h.tick(69_999);
+	assert.equal(h.calls.length, 0, "the deferred dispatch waits for the scheduled time");
+	await h.tick(1);
+	assert.deepEqual(
+		h.calls.map((call) => call.at),
+		[270_000],
+		"the warm dispatches once the clock reaches the scheduled time",
+	);
+	assert.equal(h.warmer.status.state, "scheduled");
 });
 
 void test("a request with unordered or future timestamps is rejected as invalid-request-time", async (t) => {
