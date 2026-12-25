@@ -1,15 +1,16 @@
-import { closeSync, readFileSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, readFileSync, statSync, truncateSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import {
 	cutLog,
 	LOG_CUT_MARKER_PREFIX,
-	LOG_SIZE_LIMIT_BYTES,
 	LOG_SIZE_POLL_MS,
 	openNewLog,
 	readLogEnd,
 	readLogTail,
 	watchLogSize,
 } from "../background-job-log.ts";
+import { stopAllJobs } from "../../background-jobs.ts";
+import { startBashJob } from "../../../../test/support/bash-jobs.ts";
 import { assert, createTestDir, describe, it } from "../../../../test/support/index.ts";
 
 void describe("background job log", () => {
@@ -20,11 +21,6 @@ void describe("background job log", () => {
 		assert.ok(fd !== undefined, "a new log opens");
 		closeSync(fd);
 		assert.equal(openNewLog(path), undefined, "an existing log is never reused");
-	});
-
-	void it("the production limit is 64 MiB and the poll is sub-second", () => {
-		assert.equal(LOG_SIZE_LIMIT_BYTES, 64 * 1024 * 1024);
-		assert.ok(LOG_SIZE_POLL_MS > 0 && LOG_SIZE_POLL_MS < 1000);
 	});
 
 	void it("a cut truncates the log, leaves a marker, and a writer that holds the log in append mode continues after it", () => {
@@ -81,22 +77,58 @@ void describe("background job log", () => {
 		}
 	});
 
-	void it("stopping the watcher ends the polling, and a watcher of a missing log stops by itself", (t) => {
+	void it("cuts nothing once the watch is stopped, though the writer lives on", (t) => {
 		t.mock.timers.enable({ apis: ["setInterval"] });
-		const dir = createTestDir();
+		const path = join(createTestDir(), "job.log");
 		const cuts: number[] = [];
 
-		const stop = watchLogSize(join(dir, "missing.log"), {
-			limitBytes: 1,
-			isWriterAlive: () => true,
-			onCut: (cut) => cuts.push(cut),
-		});
+		writeFileSync(path, "");
+		const stop = watchLogSize(path, { limitBytes: 1, isWriterAlive: () => true, onCut: (cut) => cuts.push(cut) });
 
 		t.mock.timers.tick(LOG_SIZE_POLL_MS);
-		writeFileSync(join(dir, "missing.log"), "late output\n");
+		writeFileSync(path, "later output\n");
+		stop();
+		t.mock.timers.tick(LOG_SIZE_POLL_MS * 3);
+		assert.deepEqual(cuts, []);
+	});
+
+	void it("a watch whose log is missing ends by itself: a file that takes the name later is not cut", (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
+		const path = join(createTestDir(), "missing.log");
+		const cuts: number[] = [];
+
+		const stop = watchLogSize(path, { limitBytes: 1, isWriterAlive: () => true, onCut: (cut) => cuts.push(cut) });
+
+		t.mock.timers.tick(LOG_SIZE_POLL_MS);
+		writeFileSync(path, "late output\n");
 		t.mock.timers.tick(LOG_SIZE_POLL_MS * 3);
 		stop();
 		assert.deepEqual(cuts, []);
+	});
+
+	void it("a job's log is cut once it passes 64 MiB, and not before", async (t) => {
+		t.mock.timers.enable({ apis: ["setInterval"] });
+		const cwd = createTestDir();
+
+		const job = startBashJob({
+			command: "sleep 30",
+			cwd,
+			logPathFor: (id) => join(cwd, `${id}.log`),
+			onEnd: () => {},
+		});
+
+		try {
+			truncateSync(job.logPath, 64 * 1024 * 1024);
+			t.mock.timers.tick(100);
+			assert.equal(job.logCuts, 0);
+			truncateSync(job.logPath, 64 * 1024 * 1024 + 1);
+			t.mock.timers.tick(100);
+			assert.equal(job.logCuts, 1);
+			assert.ok(statSync(job.logPath).size < 1024);
+		} finally {
+			t.mock.timers.reset();
+			await stopAllJobs();
+		}
 	});
 
 	void it("readLogEnd says whether earlier text was dropped, also for a short log that starts with the cut mark (live status finding 6)", () => {

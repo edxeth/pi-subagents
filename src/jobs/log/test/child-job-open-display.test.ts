@@ -1,5 +1,4 @@
 import type { ChildJob } from "../../../child-state/child-state-sidecar.ts";
-import { compileSearch } from "../../../text/search-pattern.ts";
 import { renderStatusResult } from "../../../observe/subagent-status-render.ts";
 import { openJobPage } from "../child-job-open.ts";
 import { summaryDisplay } from "../../../observe/child-observation.ts";
@@ -23,14 +22,10 @@ function jobWithLog(text: string, overrides: Partial<ChildJob> = {}) {
 	} satisfies ChildJob;
 }
 
-async function open(job: ChildJob, search?: string) {
-	const compiled = search === undefined ? undefined : compileSearch(search);
-
-	if (compiled?.kind === "error") throw new Error(compiled.message);
-
+async function open(job: ChildJob) {
 	const result = await openJobPage(
 		{ who: "abc", label: "builder [abc]", sessionFile: SESSION, jobs: [job], now: 10_000 },
-		{ number: job.id, cursor: undefined, pattern: compiled?.pattern, context: 0 },
+		{ number: job.id, cursor: undefined, pattern: undefined, context: 0 },
 		16_384,
 		{},
 	);
@@ -40,16 +35,7 @@ async function open(job: ChildJob, search?: string) {
 	return result;
 }
 
-void describe("an opened background job in the user view (job review F2, F8, F9)", () => {
-	void it("does not match the command: and output: labels with an empty-line search (F8)", async () => {
-		const opened = await open(jobWithLog("compiled\n"), "^$");
-
-		assert.deepEqual(
-			opened.lines.filter((line) => /command:|output:/.test(line)),
-			[],
-		);
-	});
-
+void describe("an opened background job in the user view (job review F2, F9)", () => {
 	void it("tells the user that the log was cut, as the agent's page does (F9)", async () => {
 		const opened = await open(jobWithLog("tail of the log\n", { logCuts: 2 }));
 

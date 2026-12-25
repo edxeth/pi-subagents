@@ -170,26 +170,25 @@ void describe("job log invariants under an evolving log (job review F6, F10)", (
 		assert.equal((await page(session, path, cursor)).kind, "error");
 	});
 
-	void it("an ended job's tail decodes its last incomplete character; a running job's waits for the rest (closure F10)", () => {
-		const path = join(createTestDir(), "j-3f2a.log");
-
-		assert.equal(logEndText(path, Buffer.from([0x41, 0xe2]), 2048, true), "A\ufffd");
-		assert.equal(logEndText(path, Buffer.from([0x41, 0xe2]), 2048, false), "A");
-	});
-
-	void it("the recorded tail is the end of the decoded log, valid UTF-8 within its byte bound, for any bytes and cut point (F10)", () => {
+	void it("the recorded tail is the end of the decoded log, valid UTF-8 within its byte bound, for any bytes, text and cut point, and only an ended job's last incomplete character is decoded (F10)", () => {
 		const path = join(createTestDir(), "j-3f2a.log");
 
 		fc.assert(
 			fc.property(
-				fc.uint8Array({ maxLength: 6000, size: "max" }),
+				fc.oneof(
+					fc.uint8Array({ maxLength: 6000, size: "max" }),
+					fc.string({ unit: "grapheme", maxLength: 2000 }).map((text) => new Uint8Array(Buffer.from(text))),
+				),
 				fc.integer({ min: 8, max: 3000 }),
 				fc.boolean(),
 				(bytes, bound, ended) => {
 					const all = Buffer.from(bytes);
 					const start = Math.max(0, all.length - bound);
 					const tail = logEndText(path, all, bound, ended);
-					const oracleDecode = (part: Buffer) => new TextDecoder().decode(part, { stream: !ended });
+
+					const oracleDecode = (part: Buffer) =>
+						new TextDecoder("utf-8", { ignoreBOM: true }).decode(part, { stream: !ended });
+
 					const whole = oracleDecode(all);
 					const fromCut = oracleDecode(all.subarray(start));
 
@@ -216,25 +215,14 @@ void describe("job log invariants under an evolving log (job review F6, F10)", (
 				},
 			),
 			// WARNING: shrinking a failure over arrays of thousands of bytes takes minutes; the limit ends it with the counterexample so far.
-			{ numRuns: 500, interruptAfterTimeLimit: 10_000 },
-		);
-	});
-
-	void it("a valid UTF-8 log keeps the end of its text exactly (F10)", () => {
-		const path = join(createTestDir(), "j-3f2a.log");
-
-		fc.assert(
-			fc.property(
-				fc.string({ unit: "grapheme", maxLength: 2000 }),
-				fc.integer({ min: 8, max: 2048 }),
-				(text, bound) => {
-					const tail = logEndText(path, Buffer.from(text), bound, true);
-
-					assert.ok(Buffer.byteLength(tail) <= bound);
-					assert.ok(text.endsWith(tail.startsWith("…") && Buffer.byteLength(text) > bound ? tail.slice(1) : tail));
-				},
-			),
-			{ numRuns: 300 },
+			{
+				numRuns: 800,
+				interruptAfterTimeLimit: 10_000,
+				examples: [
+					[Uint8Array.of(0x41, 0xe2), 2048, true],
+					[Uint8Array.of(0x41, 0xe2), 2048, false],
+				],
+			},
 		);
 	});
 });

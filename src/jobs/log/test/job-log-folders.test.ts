@@ -32,9 +32,7 @@ import { type Birth, CREATOR_HOLDER, holderPathFor, type JobLogHolder } from "..
 import { childJobLogPlace } from "../job-log-place.ts";
 import { closeJobLog, openJobLog } from "../job-log-file.ts";
 import { type OpenFiles, openFileReason, readOpenFiles, scanLsofOpenFiles } from "../job-log-open-files.ts";
-import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../../../../test/support/index.ts";
-
-const WAIT_MS = 5000;
+import { afterEach, assert, createTestDir, describe, it } from "../../../../test/support/index.ts";
 
 const SESSION = "01a22dc9-0000-7000-8000-000000000001";
 
@@ -69,6 +67,13 @@ function psRow(birth: Birth) {
 
 function table(...alive: Birth[]) {
 	return () => Promise.resolve(alive.map(psRow).join(""));
+}
+
+const NOTHING_OPEN: OpenFiles = { open: new Map(), byInodeOnly: false, unreadable: [] };
+
+// WARNING: the real scan of open files keeps a folder while any process of this user started after it and cannot be inspected, which another program on a busy machine often causes: a removal test passes its own.
+function probes(...alive: Birth[]) {
+	return { readProcessTable: table(...alive), readOpenFiles: () => NOTHING_OPEN };
 }
 
 function holder(starter: Birth, extra: Partial<JobLogHolder> = {}) {
@@ -218,7 +223,7 @@ void describe("job log folders in the temp folder", () => {
 		const root = privateRoot();
 		const top = ensureSessionJobLogFolder(SESSION, recordsDir());
 
-		assert.equal((await removeSessionJobLogFolder()).kind, "removed");
+		assert.equal((await removeSessionJobLogFolder(probes())).kind, "removed");
 		const env = { [PI_SUBAGENT_JOB_LOG_DIR]: top, PI_SUBAGENT_SESSION: "/s/builder.jsonl", PI_JOB_LOG_TEMP_ROOT: root };
 		const folder = jobLogFolderForJobs("continued-child", recordsDir(), env);
 
@@ -237,7 +242,7 @@ void describe("job log folders at a session's end", () => {
 		mkdirSync(join(folder, "builder"));
 		writeFileSync(join(folder, "builder", "j-0002.log"), "out\n");
 
-		assert.deepEqual(await removeSessionJobLogFolder({ readProcessTable: table() }), { kind: "removed", folder });
+		assert.deepEqual(await removeSessionJobLogFolder(probes()), { kind: "removed", folder });
 		assert.equal(existsSync(folder), false);
 		assert.equal(currentSessionJobLogFolder(), undefined);
 	});
@@ -249,7 +254,7 @@ void describe("job log folders at a session's end", () => {
 		const job = fakeBirth();
 		const log = startLog(join(folder, "builder"), child, { group: job });
 
-		const removal = await removeSessionJobLogFolder({ readProcessTable: table(job) });
+		const removal = await removeSessionJobLogFolder(probes(job));
 
 		assert.equal(removal.kind, "kept");
 		assert.match(removal.kind === "kept" ? removal.reason : "", new RegExp(`process group ${job.pid}`));
@@ -261,7 +266,7 @@ void describe("job log folders at a session's end", () => {
 		const folder = ensureSessionJobLogFolder(SESSION, recordsDir());
 		const log = startLog(folder, { pid: process.pid, startedAt: Date.now() }, { groupPending: true });
 
-		const removal = await removeSessionJobLogFolder({ readProcessTable: table() });
+		const removal = await removeSessionJobLogFolder(probes());
 
 		assert.equal(removal.kind, "kept");
 		assert.match(removal.kind === "kept" ? removal.reason : "", /started by this process and is not proven ended/);
@@ -273,7 +278,11 @@ void describe("job log folders at a session's end", () => {
 		const folder = ensureSessionJobLogFolder(SESSION, recordsDir());
 
 		startLog(join(folder, "builder"), fakeBirth(), { group: fakeBirth() });
-		const removal = await removeSessionJobLogFolder({ readProcessTable: () => Promise.reject(new Error("ps: no")) });
+
+		const removal = await removeSessionJobLogFolder({
+			...probes(),
+			readProcessTable: () => Promise.reject(new Error("ps: no")),
+		});
 
 		assert.equal(removal.kind, "kept");
 		assert.ok(existsSync(folder));
@@ -287,7 +296,7 @@ void describe("the sweep of job log folders at a session's start", () => {
 		const live = topFolder(root, alive);
 		const gone = topFolder(root, fakeBirth());
 
-		assert.deepEqual(await sweepJobLogFolders({ readProcessTable: table(alive) }), [gone]);
+		assert.deepEqual(await sweepJobLogFolders(probes(alive)), [gone]);
 		assert.ok(existsSync(live));
 	});
 
@@ -296,7 +305,7 @@ void describe("the sweep of job log folders at a session's start", () => {
 		const earlier = topFolder(root, { pid: process.pid, startedAt: Date.now() });
 		const own = ensureSessionJobLogFolder(SESSION, recordsDir());
 
-		assert.deepEqual(await sweepJobLogFolders({ readProcessTable: table() }), [earlier]);
+		assert.deepEqual(await sweepJobLogFolders(probes()), [earlier]);
 		assert.ok(existsSync(own));
 	});
 
@@ -310,7 +319,7 @@ void describe("the sweep of job log folders at a session's start", () => {
 		writeFileSync(join(unreadable, "j-0001.log"), "out\n");
 		startLog(join(running, "builder"), fakeBirth(), { group: job });
 
-		assert.deepEqual(await sweepJobLogFolders({ readProcessTable: table(job) }), []);
+		assert.deepEqual(await sweepJobLogFolders(probes(job)), []);
 		assert.ok(existsSync(join(unreadable, "j-0001.log")));
 		assert.ok(existsSync(running));
 	});
@@ -321,7 +330,7 @@ void describe("the sweep of job log folders at a session's start", () => {
 
 		startLog(folder, fakeBirth(), { groupPending: true });
 
-		assert.deepEqual(await sweepJobLogFolders({ readProcessTable: table() }), []);
+		assert.deepEqual(await sweepJobLogFolders(probes()), []);
 		assert.ok(existsSync(folder));
 	});
 
@@ -330,7 +339,7 @@ void describe("the sweep of job log folders at a session's start", () => {
 		const gone = topFolder(root, fakeBirth());
 
 		assert.deepEqual(
-			await sweepJobLogFolders({ readProcessTable: () => Promise.reject(new Error("ps: not found")) }),
+			await sweepJobLogFolders({ ...probes(), readProcessTable: () => Promise.reject(new Error("ps: not found")) }),
 			[],
 		);
 		assert.ok(existsSync(gone));
@@ -345,7 +354,7 @@ void describe("the sweep of job log folders at a session's start", () => {
 		mkdirSync(crashed, { mode: 0o700 });
 		mkdirSync(working, { mode: 0o700 });
 
-		assert.deepEqual(await sweepJobLogFolders({ readProcessTable: table(alive) }), [crashed]);
+		assert.deepEqual(await sweepJobLogFolders(probes(alive)), [crashed]);
 		assert.ok(existsSync(working));
 	});
 
@@ -357,6 +366,7 @@ void describe("the sweep of job log folders at a session's start", () => {
 		let log = "";
 
 		const removed = await sweepJobLogFolders({
+			...probes(),
 			readProcessTable: () => {
 				log = startLog(join(folder, "builder"), child, { group: job });
 
@@ -389,14 +399,18 @@ void describe("job log removal proves no process still has a log open (round 3 F
 
 		t.after(() => stopAllJobs());
 
-		const job = startBashJob({
-			command: `perl -MPOSIX -e 'POSIX::setsid() or die; open(my $left, ">", $ARGV[0]) or die; close($left); exec "sleep", "30"' ${leftMarker} & echo $! > ${pidFile}; while [ ! -e ${leftMarker} ] && kill -0 $! 2>/dev/null; do sleep 0.01; done`,
-			cwd: dir,
-			logPathFor: (id) => join(folder, `${id}.log`),
-			onEnd: () => {},
+		let logPath = "";
+
+		await new Promise<void>((resolve) => {
+			({ logPath } = startBashJob({
+				command: `perl -MPOSIX -e 'POSIX::setsid() or die; open(my $left, ">", $ARGV[0]) or die; close($left); exec "sleep", "30"' ${leftMarker} & echo $! > ${pidFile}; while [ ! -e ${leftMarker} ] && kill -0 $! 2>/dev/null; do sleep 0.01; done`,
+				cwd: dir,
+				logPathFor: (id) => join(folder, `${id}.log`),
+				onEnd: () => resolve(),
+			}));
 		});
 
-		await waitUntil(() => !existsSync(holderPathFor(job.logPath)), "the ended job's holder to go", WAIT_MS);
+		assert.equal(existsSync(holderPathFor(logPath)), false, "the ended job's holder is gone");
 		const escaped = Number(readFileSync(pidFile, "utf8"));
 
 		t.after(() => {
@@ -411,7 +425,7 @@ void describe("job log removal proves no process still has a log open (round 3 F
 
 		assert.equal(removal.kind, "kept");
 		assert.match(removal.kind === "kept" ? removal.reason : "", new RegExp(`process ${escaped} still has .* open`));
-		assert.ok(existsSync(job.logPath), "the escaped writer's log is still there");
+		assert.ok(existsSync(logPath), "the escaped writer's log is still there");
 	});
 
 	void it("finds a file this process holds open on this platform, or says it cannot tell", () => {
@@ -489,7 +503,7 @@ void describe("a holder that cannot be read safely keeps its folder (round 3 F11
 		mkdirSync(join(folded, "builder", "j-0002.holder.json"), { recursive: true });
 		writeFileSync(join(folded, "builder", "j-0002.log"), "out\n");
 
-		assert.deepEqual(await sweepJobLogFolders({ readProcessTable: table() }), []);
+		assert.deepEqual(await sweepJobLogFolders(probes()), []);
 		assert.ok(existsSync(join(linked, "j-0001.log")));
 		assert.ok(existsSync(join(folded, "builder", "j-0002.log")));
 	});
@@ -513,7 +527,7 @@ void describe("a claim cut short is recovered (round 3 F12)", () => {
 		const kept: string[] = [];
 
 		const removed = await sweepJobLogFolders({
-			readProcessTable: table(job),
+			...probes(job),
 			onKept: (path, reason) => kept.push(`${path}: ${reason}`),
 		});
 
@@ -529,7 +543,7 @@ void describe("a claim cut short is recovered (round 3 F12)", () => {
 		const inProgress = claimed(root, topFolder(root, fakeBirth()), claimer);
 		const crashed = claimed(root, topFolder(root, fakeBirth()), fakeBirth());
 
-		assert.deepEqual(await sweepJobLogFolders({ readProcessTable: table(claimer) }), [crashed]);
+		assert.deepEqual(await sweepJobLogFolders(probes(claimer)), [crashed]);
 		assert.ok(existsSync(inProgress));
 	});
 
@@ -546,7 +560,7 @@ void describe("a claim cut short is recovered (round 3 F12)", () => {
 		const kept: string[] = [];
 
 		await sweepJobLogFolders({
-			readProcessTable: table(job),
+			...probes(job),
 			onKept: (path, reason) => kept.push(`${path}: ${reason}`),
 		});
 
@@ -560,7 +574,7 @@ void describe("a subagent that outlives its top-level folder (round 3 F13)", () 
 		const root = privateRoot();
 		const top = ensureSessionJobLogFolder(SESSION, recordsDir());
 
-		assert.equal((await removeSessionJobLogFolder()).kind, "removed");
+		assert.equal((await removeSessionJobLogFolder(probes())).kind, "removed");
 		noteJobLogSession("child-session-id", recordsDir());
 		const env = { [PI_SUBAGENT_JOB_LOG_DIR]: top, PI_SUBAGENT_SESSION: "/s/builder.jsonl", PI_JOB_LOG_TEMP_ROOT: root };
 		const forwarded = launchJobLog(env).folder;

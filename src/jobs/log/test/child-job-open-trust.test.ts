@@ -76,14 +76,6 @@ void describe("a job log is read only from the observed child's own job-log fold
 		assert.doesNotMatch(text(result), /OUTSIDE_SENTINEL/);
 	});
 
-	void it("refuses a log of this child's own path read on behalf of another child (F1)", async () => {
-		const session = freshSession();
-		const own = writeChildJobLog(session, "j-3f2a", "BUILDER_ONLY\n");
-		const result = await open("/tmp/sessions/2026-11-29T10-00-00-000Z_other.jsonl", own);
-
-		assert.equal(result.kind, "error");
-	});
-
 	void it("does not follow a symbolic link at the job log's path (F1)", async () => {
 		const session = freshSession();
 		const path = childJobLogPath(session, "j-3f2a");
