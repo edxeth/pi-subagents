@@ -1,36 +1,28 @@
-import { existsSync } from "node:fs";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { type AppendedLinesCursor, readAppendedLines } from "../session/appended-lines.ts";
 import { type BusySpan, followBusySpan } from "./busy-span.ts";
 import { formatElapsedSince, nextElapsedChangeAt } from "../text/elapsed-format.ts";
 import { rosterChanged } from "../agents/roster-change.ts";
-import { type PanelCollapse, panelCollapse } from "./panel-collapse.ts";
-import { type PanelPalette, panelPalette } from "./panel-palette.ts";
+import type { PanelCollapse } from "./panel-collapse.ts";
+import { type PanelPalette, panelPalette, SEPARATOR } from "./panel-palette.ts";
 import { createWidgetRefresh } from "./widget-refresh.ts";
-import { createWidgetSlot, textPanel } from "./widget-slot.ts";
-import { WORKING_MARK } from "./working-mark.ts";
+import { createWidgetSlot, PANEL_KEYS, textPanel } from "./widget-slot.ts";
+import { registeredContextWindow } from "./model-context-window.ts";
 import {
-	firstNonEmptyLine,
-	formatCompactCount,
+	agentHeader,
 	getTerminalColumns,
 	type AttemptRow,
 	attemptRowLine,
 	ordinaryStatsParts,
 	overflowHint,
-	renderAgentBadge,
 	stepLine,
+	taskPreviewOf,
+	toolUseFacts,
 } from "./widget-format.ts";
-import {
-	contextTokensOf,
-	createSessionStatsFold,
-	foldSessionLine,
-	type SessionStatsFold,
-	sessionStatsOf,
-} from "./widget-session-stats.ts";
+import { createTranscriptReader, type TranscriptRun } from "./widget-session-stats.ts";
 import { readVerifiedRunDisplay, type VerifiedCandidateDisplay } from "../vf/widget.ts";
 import { verifiedRunFilePaths } from "../vf/run/types.ts";
-import type { RunningSubagent, SessionUsage, WidgetThemeLike, WidgetTuiLike } from "../types.ts";
+import type { RunningSubagent, WidgetThemeLike } from "../types.ts";
 
 interface WidgetFrame {
 	palette: PanelPalette;
@@ -39,25 +31,22 @@ interface WidgetFrame {
 	nextLabelChangeAt: number;
 }
 
-interface TranscriptRead {
-	cursor: AppendedLinesCursor;
-	fold: SessionStatsFold;
-	launchEntryCount: number;
-}
+type VerifiedRunDisplay = NonNullable<ReturnType<typeof readVerifiedRunDisplay>>;
 
 const MAX_WIDGET_LINES = 10;
 
+// WARNING: the heading and the overflow hint take the other two lines.
+const AGENT_LINES = MAX_WIDGET_LINES - 2;
+
 const LINES_PER_AGENT = 3;
 
-function verifiedPhase(display: { state: string }) {
-	return display.state === "provisioning" ? "starting" : display.state === "verifying" ? "verifying" : display.state;
-}
+const MIN_LINES_PER_VERIFIED_RUN = 2;
 
 function settledState(candidate: VerifiedCandidateDisplay) {
 	return candidate.exitCode === null || candidate.exitCode === 0 ? "done" : `exit ${candidate.exitCode}`;
 }
 
-function currentStep(agent: RunningSubagent) {
+function currentStep(agent: TranscriptRun) {
 	return agent.activity === undefined
 		? { text: "starting…", startedAt: agent.startTime }
 		: { text: agent.activity, startedAt: agent.activityStartedAt };
@@ -86,9 +75,8 @@ function agentConnectors(index: number, count: number) {
 export class SubagentWidgetManager {
 	private latestCtx: ExtensionContext | null = null;
 	private readonly getAgents: () => Iterable<RunningSubagent>;
-	private readonly verifiedCandidateStats = new Map<string, Map<number, RunningSubagent>>();
-	// WARNING: keep transcript reads here, not on the agent record a /reload keeps, or reloaded code derives nothing until the transcript grows.
-	private readonly transcriptReads = new WeakMap<RunningSubagent, TranscriptRead>();
+	private readonly verifiedCandidateStats = new Map<string, Map<number, TranscriptRun>>();
+	private readonly readTranscript = createTranscriptReader(() => this.latestCtx?.modelRegistry);
 	private readonly refresh = createWidgetRefresh(
 		() => this.update(),
 		() => this.renderWidgetNow(),
@@ -99,17 +87,13 @@ export class SubagentWidgetManager {
 	private readonly busySpan: BusySpan;
 	private unwatchCollapse: (() => void) | undefined;
 
-	private readonly slot = createWidgetSlot("subagent-status", {
+	private readonly slot = createWidgetSlot("agents", {
 		onToggleClick: () => {
 			if (this.latestCtx) this.collapse.toggle("agents", this.latestCtx.ui);
 		},
 	});
 
-	constructor(
-		getAgents: () => Iterable<RunningSubagent>,
-		collapse: PanelCollapse = panelCollapse,
-		busySpan: BusySpan = { since: undefined },
-	) {
+	constructor(getAgents: () => Iterable<RunningSubagent>, collapse: PanelCollapse, busySpan: BusySpan) {
 		this.getAgents = getAgents;
 		this.collapse = collapse;
 		this.busySpan = busySpan;
@@ -131,7 +115,7 @@ export class SubagentWidgetManager {
 		this.unwatchCollapse ??= this.collapse.watch("agents", () => {
 			this.renderWidgetNow();
 
-			return this.latestCtx?.mode === "tui" && (this.shownLines?.length ?? 0) > 0;
+			return this.slot.isShown();
 		});
 		this.update();
 	}
@@ -142,25 +126,7 @@ export class SubagentWidgetManager {
 	}
 
 	resolveModelContextWindow(modelRef: string | undefined) {
-		if (!modelRef || !this.latestCtx?.modelRegistry?.find) return undefined;
-		let provider: string | undefined;
-		let modelId = modelRef;
-
-		if (modelRef.includes("/")) {
-			const [parsedProvider, ...rest] = modelRef.split("/");
-			provider = parsedProvider;
-			modelId = rest.join("/");
-		}
-
-		if (!provider) return undefined;
-		const resolvedProvider = provider;
-		const candidates = [modelId, modelId.replace(/:[^:]+$/, "")].filter(Boolean);
-
-		const model = [...new Set(candidates)]
-			.map((candidate) => this.latestCtx?.modelRegistry.find(resolvedProvider, candidate))
-			.find(Boolean);
-
-		return model?.contextWindow;
+		return modelRef ? registeredContextWindow(this.latestCtx?.modelRegistry, modelRef) : undefined;
 	}
 
 	update() {
@@ -228,17 +194,6 @@ export class SubagentWidgetManager {
 
 		if (!stats) {
 			stats = {
-				id: `${agent.id}-w${candidate.index}`,
-				name: agent.name,
-				agent: agent.agent,
-				task: agent.task,
-				title: agent.title,
-				mode: "background",
-				executionState: "running",
-				deliveryState: "detached",
-				parentClosePolicy: "continue",
-				blocking: false,
-				async: true,
 				startTime: agent.startTime,
 				sessionFile: candidate.sessionFile,
 				modelContextWindow: agent.modelContextWindow,
@@ -246,118 +201,17 @@ export class SubagentWidgetManager {
 			byIndex.set(candidate.index, stats);
 		}
 
-		this.refreshRunningSubagentState(stats);
+		this.readTranscript(stats);
 
 		return stats;
 	}
 
-	startRefresh() {
-		this.update();
-	}
-
-	private resolveContextLabel(
-		provider: string | undefined,
-		modelId: string | undefined,
-		usage: SessionUsage | undefined,
-		fallbackContextWindow?: number,
-	) {
-		if (!modelId || !usage) {
-			return undefined;
-		}
-
-		let resolvedProvider = provider;
-		let resolvedModelId = modelId;
-
-		if (!resolvedProvider && resolvedModelId.includes("/")) {
-			const [parsedProvider, ...rest] = resolvedModelId.split("/");
-			resolvedProvider = parsedProvider;
-			resolvedModelId = rest.join("/");
-		} else if (resolvedProvider && resolvedModelId.startsWith(`${resolvedProvider}/`)) {
-			resolvedModelId = resolvedModelId.slice(resolvedProvider.length + 1);
-		}
-
-		if (!resolvedProvider && !fallbackContextWindow) return undefined;
-
-		let contextWindow = fallbackContextWindow ?? 0;
-
-		if (!contextWindow && this.latestCtx?.modelRegistry?.find && resolvedProvider) {
-			const candidates = [resolvedModelId, resolvedModelId.replace(/:[^:]+$/, "")].filter(Boolean);
-
-			const model = [...new Set(candidates)]
-				.map((candidate) => this.latestCtx?.modelRegistry.find(resolvedProvider, candidate))
-				.find(Boolean);
-
-			contextWindow = model?.contextWindow ?? 0;
-		}
-
-		if (!contextWindow) return undefined;
-
-		const contextTokens =
-			usage.totalTokens ?? (usage.input ?? 0) + (usage.output ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0);
-
-		if (!contextTokens) return undefined;
-
-		const pct = Math.min((contextTokens / contextWindow) * 100, 100);
-
-		return `${formatCompactCount(contextTokens)}/${formatCompactCount(contextWindow)} ctx (${pct.toFixed(1)}%)`;
-	}
-
 	refreshRunningSubagentState(agent: RunningSubagent) {
-		agent.taskPreview = firstNonEmptyLine(agent.title ?? agent.task, 46);
-
-		try {
-			if (!existsSync(agent.sessionFile)) return;
-			const launchEntryCount = agent.launchEntryCount ?? 0;
-			const earlier = this.transcriptReads.get(agent);
-			const resumes = earlier?.launchEntryCount === launchEntryCount;
-			let fold = resumes ? earlier.fold : createSessionStatsFold(launchEntryCount);
-			let changed = !resumes;
-
-			const cursor = readAppendedLines(agent.sessionFile, resumes ? earlier.cursor : undefined, {
-				onRestart: () => {
-					fold = createSessionStatsFold(launchEntryCount);
-					changed = true;
-				},
-				onLine: (line) => {
-					foldSessionLine(fold, line);
-					changed = true;
-				},
-			});
-
-			this.transcriptReads.set(agent, { cursor, fold, launchEntryCount });
-
-			if (changed) this.applySessionStats(agent, fold);
-		} catch {
-			this.transcriptReads.delete(agent);
-
-			if (agent.activity === undefined) {
-				agent.activity = "starting…";
-				agent.activityStartedAt = agent.startTime;
-			}
-		}
+		agent.taskPreview = taskPreviewOf(agent);
+		this.readTranscript(agent);
 	}
 
-	private applySessionStats(agent: RunningSubagent, fold: SessionStatsFold) {
-		const step = sessionStatsOf(fold, agent.startTime);
-		const contextSource = step.contextSource;
-
-		agent.messageCount = step.messageCount;
-		agent.toolUses = step.toolUses;
-		agent.totalTokens = step.totalTokens;
-		agent.contextTokens = contextTokensOf(contextSource);
-		agent.contextLabel = this.resolveContextLabel(
-			contextSource?.provider,
-			contextSource?.model,
-			contextSource?.usage,
-			agent.modelContextWindow,
-		);
-		agent.lastAssistantText = step.lastAssistantText;
-		agent.pendingToolCount = step.pendingToolCount;
-		agent.activity = step.activity;
-		agent.activityStartedAt = step.startedAt;
-	}
-
-	renderSubagentWidget(tui: WidgetTuiLike, theme: WidgetThemeLike) {
+	renderSubagentWidget(width: number, theme: WidgetThemeLike) {
 		const agents = [...this.getAgents()];
 
 		const starts = agents.map((agent) => agent.startTime);
@@ -365,7 +219,6 @@ export class SubagentWidgetManager {
 
 		if (busySince === undefined) return { lines: [], nextLabelChangeAt: Number.POSITIVE_INFINITY };
 
-		const width = tui?.terminal?.columns ?? getTerminalColumns();
 		const lineWidth = Math.max(1, width - 4);
 
 		const frame: WidgetFrame = {
@@ -390,7 +243,7 @@ export class SubagentWidgetManager {
 		if (collapsed) return [top];
 
 		const lines: string[] = [];
-		const maxVisibleAgents = Math.floor((MAX_WIDGET_LINES - 2) / LINES_PER_AGENT);
+		const maxVisibleAgents = Math.floor(AGENT_LINES / LINES_PER_AGENT);
 		const visibleAgents = agents.length > maxVisibleAgents ? agents.slice(0, maxVisibleAgents) : agents;
 		const hiddenCount = agents.length - visibleAgents.length;
 
@@ -400,7 +253,10 @@ export class SubagentWidgetManager {
 
 		const ordinaryLines = displays.filter((display) => display === null).length * LINES_PER_AGENT;
 
-		const verifiedGroupBudget = Math.max(visibleAgents.length * 2, MAX_WIDGET_LINES - 1 - 1 - ordinaryLines);
+		const verifiedGroupBudget = Math.max(
+			visibleAgents.length * MIN_LINES_PER_VERIFIED_RUN,
+			AGENT_LINES - ordinaryLines,
+		);
 
 		let verifiedGroupsLeft = displays.filter((display) => display !== null).length;
 		let verifiedBudgetUsed = 0;
@@ -413,7 +269,10 @@ export class SubagentWidgetManager {
 			const display = displays[i];
 
 			if (display && agent.verifiedRunDir) {
-				const groupBudget = Math.max(2, Math.floor((verifiedGroupBudget - verifiedBudgetUsed) / verifiedGroupsLeft));
+				const groupBudget = Math.max(
+					MIN_LINES_PER_VERIFIED_RUN,
+					Math.floor((verifiedGroupBudget - verifiedBudgetUsed) / verifiedGroupsLeft),
+				);
 
 				verifiedGroupsLeft--;
 
@@ -445,19 +304,11 @@ export class SubagentWidgetManager {
 
 	private ordinaryAgentLines(agent: RunningSubagent, frame: WidgetFrame, connector: string, childConnector: string) {
 		const { palette } = frame;
-		const stats = ordinaryStatsParts(agent);
-
-		const header =
-			palette.secondary(connector) +
-			` ${palette.accent(WORKING_MARK, true)} ${palette.text(agent.name, true)} ${renderAgentBadge(palette, agent)}` +
-			(stats.length > 0 ? ` ${palette.secondary(`· ${stats.join(" · ")}`)}` : "");
-
-		const lines = [header];
-
-		const displayTitle = agent.taskPreview ?? firstNonEmptyLine(agent.title ?? agent.task, 46);
+		const lines = [agentHeader(palette, connector, agent, ordinaryStatsParts(agent))];
+		const displayTitle = taskPreviewOf(agent);
 
 		if (displayTitle) {
-			const modelSuffix = agent.modelRef ? palette.secondary(` · ${agent.modelRef}`) : "";
+			const modelSuffix = agent.modelRef ? palette.secondary(`${SEPARATOR}${agent.modelRef}`) : "";
 			lines.push(palette.secondary(childConnector) + palette.text(`  ${displayTitle}`) + modelSuffix);
 		}
 
@@ -473,19 +324,15 @@ export class SubagentWidgetManager {
 		frame: WidgetFrame,
 		agent: RunningSubagent,
 		runDir: string,
-		display: NonNullable<ReturnType<typeof readVerifiedRunDisplay>>,
+		display: VerifiedRunDisplay,
 		connector: string,
 		childConnector: string,
 		linesLeft: number,
 	) {
 		const { palette } = frame;
 
-		const header =
-			palette.secondary(connector) +
-			` ${palette.accent(WORKING_MARK, true)} ${palette.text(agent.name, true)} ${renderAgentBadge(palette, agent)}` +
-			` ${palette.secondary(`· ${display.candidateCount} attempts · ${verifiedPhase(display)}`)}`;
-
-		const lines = [header];
+		const phase = display.state === "provisioning" ? "starting" : display.state;
+		const lines = [agentHeader(palette, connector, agent, [`${display.candidateCount} attempts`, phase])];
 
 		const baseRows = Math.max(1, linesLeft - 1);
 		const rows = this.candidateRows(agent, runDir, display, frame);
@@ -518,24 +365,15 @@ export class SubagentWidgetManager {
 		return { lines, truncated: hiddenRows > 0 };
 	}
 
-	private candidateRows(
-		agent: RunningSubagent,
-		runDir: string,
-		display: NonNullable<ReturnType<typeof readVerifiedRunDisplay>>,
-		frame: WidgetFrame,
-	) {
+	private candidateRows(agent: RunningSubagent, runDir: string, display: VerifiedRunDisplay, frame: WidgetFrame) {
 		const rows: AttemptRow[] = [];
 
 		for (const candidate of display.candidates) {
 			const stats = this.candidateStats(agent, runDir, candidate);
 			const step = candidate.settled ? undefined : currentStep(stats);
-			const detail: string[] = [step?.text ?? settledState(candidate)];
+			const context = stats.contextLabel ? [stats.contextLabel] : [];
+			const detail = [step?.text ?? settledState(candidate), ...toolUseFacts(stats), ...context];
 
-			const toolUses = stats.toolUses ?? 0;
-
-			if (toolUses > 0) detail.push(`${toolUses} tool use${toolUses === 1 ? "" : "s"}`);
-
-			if (stats.contextLabel) detail.push(stats.contextLabel);
 			rows.push({
 				label: `attempt ${candidate.index}`,
 				detail,
@@ -552,10 +390,7 @@ export class SubagentWidgetManager {
 		// WARNING: SAFETY: the SDK theme's fg and style take ThemeColor and ThemeBg names; this widget colors only through panel-palette.ts, which passes the Pi theme tokens it lists (toneTokens, TINT_BASE) and colors mixed from them.
 		const theme = this.latestCtx.ui.theme as WidgetThemeLike;
 
-		const { lines, nextLabelChangeAt } = this.renderSubagentWidget(
-			{ terminal: { columns: getTerminalColumns() } },
-			theme,
-		);
+		const { lines, nextLabelChangeAt } = this.renderSubagentWidget(getTerminalColumns(), theme);
 
 		this.refresh.armLabelChange(nextLabelChangeAt);
 
@@ -566,7 +401,7 @@ export class SubagentWidgetManager {
 
 		// WARNING: only the TUI takes a component; RPC mode forwards text lines and drops a factory without a word.
 		if (this.latestCtx.mode !== "tui") {
-			this.latestCtx.ui.setWidget("subagent-status", lines.length ? lines : undefined, { placement: "aboveEditor" });
+			this.latestCtx.ui.setWidget(PANEL_KEYS.agents, lines.length ? lines : undefined, { placement: "aboveEditor" });
 		} else if (lines.length === 0) this.slot.clear();
 		else this.slot.show(this.latestCtx.ui, textPanel(lines));
 	}

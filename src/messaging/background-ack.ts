@@ -1,6 +1,6 @@
 import { type MoveReceipt, takeMoveReceipt } from "./inbox.ts";
 import { inlinePlain } from "../text/jobs-plain-text.ts";
-import { commandPreview } from "../panel/command-preview.ts";
+import { commandPreview } from "../text/command-preview.ts";
 import { olderChildHint } from "./incoming-letter.ts";
 import type { SendReceipt } from "./message-sender.ts";
 import {

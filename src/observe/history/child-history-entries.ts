@@ -1,7 +1,7 @@
 import type { ChildStateSnapshot } from "../../child-state/child-state-sidecar.ts";
 import { entryDocument, type EntryDocument } from "./entry-document.ts";
 import type { HistoryEntry, HistoryIndex } from "./session-history-index.ts";
-import { formatSize } from "./size-format.ts";
+import { formatSize } from "../../text/size-format.ts";
 
 const DOCUMENT_CACHE_CHARS = 32 * 1024 * 1024;
 

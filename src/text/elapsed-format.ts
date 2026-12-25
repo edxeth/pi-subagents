@@ -1,10 +1,5 @@
 export function formatElapsed(seconds: number) {
-	const s = Math.round(seconds);
-	const m = Math.floor(s / 60);
-
-	if (m === 0) return `${s}s`;
-
-	return s % 60 === 0 ? `${m}m` : `${m}m ${s % 60}s`;
+	return formatCountingElapsed(seconds).replace(/ 0s$/, "");
 }
 
 // WARNING: a time still counting keeps its seconds part (`3m 0s`): a live label must not shrink to `3m` and jump each minute.

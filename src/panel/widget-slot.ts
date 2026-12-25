@@ -1,6 +1,6 @@
 import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { Container, Text, type TUI, type TuiMouseEvent, visibleWidth } from "@earendil-works/pi-tui";
-import { PANEL_TOGGLE_MARKS } from "./panel-collapse.ts";
+import { PANEL_TOGGLE_MARKS, type PanelName } from "./panel-collapse.ts";
 
 type Draw = (width: number) => readonly string[];
 
@@ -15,16 +15,18 @@ export function textPanel(lines: readonly string[]) {
 	return (width: number) => panel.render(width);
 }
 
-// WARNING: Pi stacks the panels above the editor in the order they were set; a panel shown sets again every shown panel listed after it, so this order (top first) holds whatever started first.
-const PANEL_ORDER = ["background-jobs", "subagent-status"] as const;
+// WARNING: the widget keys Pi files the panels under, top panel first. Pi stacks the panels above the editor in the order they were set; a panel shown sets again every shown panel listed after it, so this order holds whatever started first.
+export const PANEL_KEYS = { jobs: "background-jobs", agents: "subagent-status" } as const satisfies Record<
+	PanelName,
+	string
+>;
 
-type PanelKey = (typeof PANEL_ORDER)[number];
+const PANEL_ORDER = Object.values(PANEL_KEYS);
 
 type Placed = { rank: number; ui: ExtensionUIContext; place: () => void };
 
 const placed = new Set<Placed>();
 
-// WARNING: Pi's setWidget deletes the key and adds it back last, so a panel set again on each refresh swaps places with the other panels above the editor. A slot sets its panel once and then redraws it in place.
 function onToggleMark(line: string | undefined, column: number) {
 	if (line === undefined) return false;
 
@@ -38,8 +40,10 @@ function onToggleMark(line: string | undefined, column: number) {
 	});
 }
 
+// WARNING: Pi's setWidget deletes the key and adds it back last, so a panel set again on each refresh swaps places with the other panels above the editor. A slot sets its panel once and then redraws it in place.
 // WARNING: a left click on the [-] or [+] mark of the panel's first row calls onToggleClick. Pi routes mouse events to components only in its fullscreen mode; an older Pi ignores handleMouse. A click anywhere else stays unhandled, so text selection keeps working.
-export function createWidgetSlot(key: PanelKey, options: { onToggleClick?: () => void } = {}) {
+export function createWidgetSlot(panel: PanelName, options: { onToggleClick?: () => void } = {}) {
+	const key = PANEL_KEYS[panel];
 	const rank = PANEL_ORDER.indexOf(key);
 	let draw = drawNothing;
 	let current: Placed | undefined;
@@ -101,6 +105,9 @@ export function createWidgetSlot(key: PanelKey, options: { onToggleClick?: () =>
 
 			for (const other of below) other.place();
 			placed.add(current);
+		},
+		isShown() {
+			return current !== undefined;
 		},
 		clear() {
 			const ui = current?.ui;

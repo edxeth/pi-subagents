@@ -76,6 +76,7 @@ import { registerSubagentCoreTools } from "./launch/tool/subagent-tools.ts";
 import { registerSubagentsView } from "./manager/subagents-view.ts";
 import { registerJobsView } from "./jobs/overlay/jobs-view.ts";
 import { installPanelCollapse } from "./panel/panel-collapse.ts";
+import { PANEL_KEYS } from "./panel/widget-slot.ts";
 import { loadKeybindings } from "./keybindings/extension-keybindings.ts";
 import { installSettingsDefaults } from "./settings/settings-defaults.ts";
 import { childHelperOwnsExecCommand, childHelperOwnsSessionBash } from "./jobs/command/child-exec-command-owner.ts";
@@ -371,7 +372,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 		await removeSessionJobLogsAtEnd(warn);
 
 		if (ctx.hasUI) {
-			ctx.ui.setWidget("subagent-status", undefined);
+			ctx.ui.setWidget(PANEL_KEYS.agents, undefined);
 		}
 	}
 
@@ -409,7 +410,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 			resetSubagentBatchStopRequest();
 			keepSubagentsAcrossReload(pi);
 
-			if (ctx.hasUI) ctx.ui.setWidget("subagent-status", undefined);
+			if (ctx.hasUI) ctx.ui.setWidget(PANEL_KEYS.agents, undefined);
 
 			return;
 		}

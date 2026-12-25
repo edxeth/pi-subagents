@@ -76,6 +76,10 @@ export function createPanelCollapse(agentDir: () => string = getAgentDir) {
 	};
 }
 
+function wordOf(collapsed: boolean) {
+	return collapsed ? WORDS.collapsed : WORDS.expanded;
+}
+
 function savedCollapsed(panels: JsonValue | undefined, panel: PanelName) {
 	const value = isJsonObject(panels) ? panels[panel] : undefined;
 
@@ -88,7 +92,7 @@ function savedCollapsed(panels: JsonValue | undefined, panel: PanelName) {
 function savePanel(agentDir: string, panel: PanelName, collapsedNow: boolean) {
 	const read = readSubagentsSettings(agentDir);
 
-	if (!read.ok) return { ok: false, path: read.path, error: read.error };
+	if (!read.ok) return read;
 	const raw = read.data[SETTINGS_KEY];
 	const panels = raw === undefined ? {} : raw;
 
@@ -100,9 +104,10 @@ function savePanel(agentDir: string, panel: PanelName, collapsedNow: boolean) {
 		};
 	}
 
-	const word = collapsedNow ? WORDS.collapsed : WORDS.expanded;
-
-	return writeSubagentsSettings(read, { ...read.data, [SETTINGS_KEY]: { ...panels, [panel]: word } });
+	return writeSubagentsSettings(read, {
+		...read.data,
+		[SETTINGS_KEY]: { ...panels, [panel]: wordOf(collapsedNow) },
+	});
 }
 
 // WARNING: README (UI): the panels value with each missing panel added as the default word, for a panels value that is missing or an object; undefined when nothing is missing or the value is the operator's to fix.
@@ -110,7 +115,7 @@ export function withPanelDefaults(settings: JsonObject) {
 	const panels = settings[SETTINGS_KEY];
 
 	if (panels !== undefined && !isJsonObject(panels)) return undefined;
-	const word = DEFAULT_COLLAPSED ? WORDS.collapsed : WORDS.expanded;
+	const word = wordOf(DEFAULT_COLLAPSED);
 	const added = Object.keys(PANELS).filter((name) => panels?.[name] === undefined);
 
 	if (added.length === 0) return undefined;

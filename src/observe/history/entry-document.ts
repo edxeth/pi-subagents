@@ -15,7 +15,7 @@ import {
 } from "../../session/session-json.ts";
 import type { DocPosition } from "../../text/document-pages.ts";
 import { documentItems } from "./pattern-search.ts";
-import { formatSize } from "./size-format.ts";
+import { formatSize } from "../../text/size-format.ts";
 
 const PI_ARGUMENTS_PER_CALL_KIB = 8;
 

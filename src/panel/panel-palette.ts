@@ -16,6 +16,11 @@ function toneTokens(panel: PanelName) {
 // WARNING: DESIGN.md (Colors): the heading tint mixes this background token toward the panel accent.
 const TINT_BASE = "toolPendingBg";
 
+// WARNING: keep this mark still; an animated one makes Pi redraw the parent's whole screen several times a second.
+export const WORKING_MARK = "▸";
+
+export const SEPARATOR = " · ";
+
 const ACCENT_TOWARD_TEXT = { dark: 0.24, light: 0.56 } as const;
 
 const TINT_TOWARD_ACCENT = 0.07;
@@ -131,7 +136,7 @@ export function panelPalette(theme: WidgetThemeLike, panel: PanelName) {
 				{ text: " ", tone: "text" },
 				{ text: label, tone: "accent", bold: true },
 				...facts.flatMap((fact) => [
-					{ text: " · ", tone: "secondary" } as const,
+					{ text: SEPARATOR, tone: "secondary" } as const,
 					{ text: fact, tone: "text" } as const,
 				]),
 			];

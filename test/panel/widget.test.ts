@@ -5,16 +5,16 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { SubagentWidgetManager } from "../../src/panel/widget.ts";
 import { extensionContext, recordingUi } from "../support/extension-context.ts";
 import { rendererTheme } from "../support/theme.ts";
 import { FixtureTui } from "../support/tui-stub.ts";
-import { describeActivity, firstNonEmptyLine, formatCompactCount } from "../../src/panel/widget-format.ts";
+import { describeActivity, firstNonEmptyLine } from "../../src/panel/widget-format.ts";
+import { formatCompactCount } from "../../src/text/count-format.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { writeVerifiedRunManifest, type VerifiedRunManifest } from "../../src/vf/run/types.ts";
 import { expandedPanels } from "../support/expanded-panels.ts";
 import { setKeyTextPlatform } from "../../src/keybindings/extension-keybindings.ts";
-import { panelLines } from "../support/panel-lines.ts";
+import { panelLines, widgetOver } from "../support/panel-lines.ts";
 
 // WARNING: Pi names alt "option" on macOS; these expectations are written for the other platforms, whatever machine runs them.
 setKeyTextPlatform("linux");
@@ -196,7 +196,7 @@ function makeRunningSubagent(index: number) {
 
 void describe("widget manager direct module tests", () => {
 	void it("renders nothing when no subagents are running", () => {
-		const widget = new SubagentWidgetManager(() => [], expandedPanels());
+		const widget = widgetOver(() => [], expandedPanels());
 		assert.deepEqual(panelLines(widget), []);
 	});
 
@@ -224,7 +224,7 @@ void describe("widget manager direct module tests", () => {
 			modelRef: "zai-messages/glm-5.1:high",
 		};
 
-		const widget = new SubagentWidgetManager(() => [running], expandedPanels());
+		const widget = widgetOver(() => [running], expandedPanels());
 		const lines = panelLines(widget, 120).join("\n");
 
 		assert.match(lines, /^\[-\] Agents · 1 running · 1m 5s$/m);
@@ -256,7 +256,7 @@ void describe("widget manager direct module tests", () => {
 			activity: "reading a very long module path and summarizing relevant details",
 		};
 
-		const widget = new SubagentWidgetManager(() => [running], expandedPanels());
+		const widget = widgetOver(() => [running], expandedPanels());
 		const lines = panelLines(widget, 32);
 
 		assert.ok(lines.length > 0);
@@ -265,7 +265,7 @@ void describe("widget manager direct module tests", () => {
 
 	void it("shows a singular overflow hint with the subagent TUI shortcut", () => {
 		const agents = Array.from({ length: 3 }, (_, index) => makeRunningSubagent(index + 1));
-		const widget = new SubagentWidgetManager(() => agents, expandedPanels());
+		const widget = widgetOver(() => agents, expandedPanels());
 		const lines = panelLines(widget);
 
 		assert.ok(lines.length <= 10);
@@ -274,7 +274,7 @@ void describe("widget manager direct module tests", () => {
 
 	void it("shows a plural overflow hint with the hidden subagent count", () => {
 		const agents = Array.from({ length: 7 }, (_, index) => makeRunningSubagent(index + 1));
-		const widget = new SubagentWidgetManager(() => agents, expandedPanels());
+		const widget = widgetOver(() => agents, expandedPanels());
 		const lines = panelLines(widget);
 
 		assert.ok(lines.length <= 10);
@@ -314,7 +314,7 @@ void describe("widget manager direct module tests", () => {
 			modelContextWindow: 100,
 		};
 
-		const widget = new SubagentWidgetManager(() => [running], expandedPanels());
+		const widget = widgetOver(() => [running], expandedPanels());
 		widget.refreshRunningSubagentState(running);
 
 		assert.equal(running.contextLabel, "150/100 ctx (100.0%)");
@@ -377,7 +377,7 @@ void describe("widget manager direct module tests", () => {
 			sessionFile,
 		};
 
-		const widget = new SubagentWidgetManager(() => [running], expandedPanels());
+		const widget = widgetOver(() => [running], expandedPanels());
 		widget.refreshRunningSubagentState(running);
 
 		assert.equal(running.toolUses, 0);
@@ -393,7 +393,7 @@ void describe("verified fan-out widget rows", () => {
 			candidates: [{ settled: true, exitCode: 0, usage: { totalTokens: 7400 } }, { usage: { totalTokens: 5100 } }],
 		});
 
-		const widget = new SubagentWidgetManager(() => [verifiedAgent(runDir)], expandedPanels());
+		const widget = widgetOver(() => [verifiedAgent(runDir)], expandedPanels());
 		const lines = panelLines(widget).map(stripAnsi).join("\n");
 
 		const raw = panelLines(widget).map(stripAnsi);
@@ -423,7 +423,7 @@ void describe("verified fan-out widget rows", () => {
 			})}\n`,
 		);
 
-		const lines = panelLines(new SubagentWidgetManager(() => [verifiedAgent(runDir)], expandedPanels()))
+		const lines = panelLines(widgetOver(() => [verifiedAgent(runDir)], expandedPanels()))
 			.map(stripAnsi)
 			.join("\n");
 
@@ -452,7 +452,10 @@ void describe("verified fan-out widget rows", () => {
 		writeFileSync(join(runDir, "w1.jsonl"), entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
 
 		const row = (width: number) =>
-			panelLines(new SubagentWidgetManager(() => [verifiedAgent(runDir)], expandedPanels()), width)
+			panelLines(
+				widgetOver(() => [verifiedAgent(runDir)], expandedPanels()),
+				width,
+			)
 				.map(stripAnsi)
 				.find((line) => line.includes("attempt 1")) ?? "";
 
@@ -469,7 +472,7 @@ void describe("verified fan-out widget rows", () => {
 			candidates: [{ settled: true }, { settled: true }, { settled: true }],
 		});
 
-		const widget = new SubagentWidgetManager(() => [verifiedAgent(runDir)], expandedPanels());
+		const widget = widgetOver(() => [verifiedAgent(runDir)], expandedPanels());
 		const lines = panelLines(widget).map(stripAnsi).join("\n");
 
 		assert.match(lines, /3 attempts · verifying/);
@@ -483,7 +486,7 @@ void describe("verified fan-out widget rows", () => {
 			candidates: Array.from({ length: 12 }, () => ({})),
 		});
 
-		const widget = new SubagentWidgetManager(() => [verifiedAgent(runDir)], expandedPanels());
+		const widget = widgetOver(() => [verifiedAgent(runDir)], expandedPanels());
 		const lines = panelLines(widget).map(stripAnsi);
 
 		assert.ok(lines.length <= 10, `widget must stay within budget: ${lines.length}`);
@@ -499,7 +502,7 @@ void describe("verified fan-out widget rows", () => {
 	void it("renders a verified group next to an ordinary agent", () => {
 		const { runDir } = buildVerifiedRun({ state: "running", candidates: [{}, {}] });
 		const ordinary = makeRunningSubagent(9);
-		const widget = new SubagentWidgetManager(() => [ordinary, verifiedAgent(runDir)], expandedPanels());
+		const widget = widgetOver(() => [ordinary, verifiedAgent(runDir)], expandedPanels());
 		const lines = panelLines(widget).map(stripAnsi).join("\n");
 
 		assert.match(lines, /Child 9 \(scout\)/);
@@ -520,7 +523,7 @@ void describe("verified fan-out widget rows", () => {
 		const ordinaryA = makeRunningSubagent(1);
 		ordinaryA.activity = "searching 3 patterns…";
 		const ordinaryB = makeRunningSubagent(2);
-		const widget = new SubagentWidgetManager(() => [ordinaryA, verifiedAgent(runDir), ordinaryB], expandedPanels());
+		const widget = widgetOver(() => [ordinaryA, verifiedAgent(runDir), ordinaryB], expandedPanels());
 		const lines = panelLines(widget).map(stripAnsi);
 
 		assert.match(lines.join("\n"), /\[-\] Agents · 3 running/);
@@ -547,7 +550,7 @@ void describe("verified fan-out widget rows", () => {
 		);
 
 		const agents = runDirs.map((runDir) => verifiedAgent(runDir));
-		const widget = new SubagentWidgetManager(() => agents, expandedPanels());
+		const widget = widgetOver(() => agents, expandedPanels());
 		const lines = panelLines(widget).map(stripAnsi);
 
 		assert.ok(lines.length <= 10, `widget must stay within budget: ${lines.length}\n${lines.join("\n")}`);
@@ -623,7 +626,7 @@ function sessionAgent(sessionFile: string, overrides: Partial<RunningSubagent> =
 
 void describe("widget session-derived stats", () => {
 	void it("resolves the model context window through the registry", () => {
-		const widget = new SubagentWidgetManager(() => [], expandedPanels());
+		const widget = widgetOver(() => [], expandedPanels());
 
 		assert.equal(widget.resolveModelContextWindow("openai/gpt-5.1"), undefined);
 		assert.equal(widget.resolveModelContextWindow(undefined), undefined);
@@ -640,7 +643,7 @@ void describe("widget session-derived stats", () => {
 		const { runDir } = buildVerifiedRun({ state: "running", candidates: [{}, {}] });
 		const agents = [verifiedAgent(runDir)];
 		const ui = recordingUi({ theme: rendererTheme() });
-		const widget = new SubagentWidgetManager(() => [...agents], expandedPanels());
+		const widget = widgetOver(() => [...agents], expandedPanels());
 		widget.attachContext(extensionContext({ ui }));
 
 		const rendered = ui.widgets.findLast((entry) => entry.key === "subagent-status")?.content;
@@ -658,7 +661,7 @@ function growthEntry(text: string, totalTokens: number) {
 }
 
 function renderOne(agent: RunningSubagent) {
-	return panelLines(new SubagentWidgetManager(() => [agent], expandedPanels()))
+	return panelLines(widgetOver(() => [agent], expandedPanels()))
 		.map(stripAnsi)
 		.join("\n");
 }
@@ -687,13 +690,13 @@ void describe("widget hardening pins", () => {
 			candidates: [{ settled: true, rawExitCode: null }],
 		});
 
-		const nullExit = panelLines(new SubagentWidgetManager(() => [verifiedAgent(nullExitDir)], expandedPanels()))
+		const nullExit = panelLines(widgetOver(() => [verifiedAgent(nullExitDir)], expandedPanels()))
 			.map(stripAnsi)
 			.join("\n");
 
 		assert.match(nullExit, /attempt 1 · done/, "a settled candidate with no exit code is done");
 
-		const widget = new SubagentWidgetManager(() => [verifiedAgent(runDir)], expandedPanels());
+		const widget = widgetOver(() => [verifiedAgent(runDir)], expandedPanels());
 		const lines = panelLines(widget).map(stripAnsi).join("\n");
 
 		assert.match(lines, /attempt 1 · exit 3/);
@@ -734,9 +737,9 @@ void describe("widget hardening pins", () => {
 	void it("keeps hints out of renders that fit", () => {
 		const { runDir } = buildVerifiedRun({ state: "running", candidates: [{}, {}] });
 
-		const lines = panelLines(
-			new SubagentWidgetManager(() => [verifiedAgent(runDir), makeRunningSubagent(1)], expandedPanels()),
-		).map(stripAnsi);
+		const lines = panelLines(widgetOver(() => [verifiedAgent(runDir), makeRunningSubagent(1)], expandedPanels())).map(
+			stripAnsi,
+		);
 
 		assert.doesNotMatch(lines.join("\n"), /Alt\+S/);
 		assert.doesNotMatch(lines.join("\n"), /more (attempts|subagents?)\)/);
@@ -752,7 +755,7 @@ void describe("widget hardening pins", () => {
 
 		const noUiAgent = sessionAgent(file, { id: "child-noui" });
 		const ui = recordingUi({ theme: rendererTheme() });
-		const widget = new SubagentWidgetManager(() => [noUiAgent], expandedPanels());
+		const widget = widgetOver(() => [noUiAgent], expandedPanels());
 		widget.attachContext(extensionContext({ ui, hasUI: false }));
 		widget.update();
 
@@ -761,7 +764,7 @@ void describe("widget hardening pins", () => {
 
 		const uiAgent = sessionAgent(file, { id: "child-ui" });
 		const liveUi = recordingUi({ theme: rendererTheme() });
-		const live = new SubagentWidgetManager(() => [uiAgent], expandedPanels());
+		const live = widgetOver(() => [uiAgent], expandedPanels());
 		live.attachContext(extensionContext({ ui: liveUi }));
 
 		assert.equal(uiAgent.messageCount, 2);
@@ -775,7 +778,7 @@ void describe("widget hardening pins", () => {
 
 		writeFileSync(file, `${growthEntry("first", 11)}\n`);
 		const running = sessionAgent(file);
-		const widget = new SubagentWidgetManager(() => [running], expandedPanels());
+		const widget = widgetOver(() => [running], expandedPanels());
 		widget.refreshRunningSubagentState(running);
 		assert.equal(running.messageCount, 1);
 
@@ -800,7 +803,7 @@ void describe("widget hardening pins", () => {
 
 		const missing = sessionAgent(join(dir, "nope.jsonl"), { id: "child-missing", activity: "preset" });
 
-		const widget = new SubagentWidgetManager(() => [unreadable, missing], expandedPanels());
+		const widget = widgetOver(() => [unreadable, missing], expandedPanels());
 		widget.refreshRunningSubagentState(unreadable);
 		widget.refreshRunningSubagentState(missing);
 
@@ -859,7 +862,7 @@ void describe("widget hardening pins", () => {
 			{ modelContextWindow: 1000 },
 		);
 
-		const widget = new SubagentWidgetManager(() => [], expandedPanels());
+		const widget = widgetOver(() => [], expandedPanels());
 		widget.attachContext(extensionContext({ ui: recordingUi({ theme: rendererTheme() }) }));
 
 		widget.refreshRunningSubagentState(prefixed);
@@ -892,7 +895,7 @@ void describe("widget hardening pins", () => {
 	void it("renders an unreadable verified manifest as an ordinary agent", () => {
 		const emptyDir = mkdtempSync(join(tmpdir(), "widget-vf-empty-"));
 
-		const lines = panelLines(new SubagentWidgetManager(() => [verifiedAgent(emptyDir)], expandedPanels()))
+		const lines = panelLines(widgetOver(() => [verifiedAgent(emptyDir)], expandedPanels()))
 			.map(stripAnsi)
 			.join("\n");
 
@@ -916,7 +919,7 @@ void describe("widget hardening pins", () => {
 			candidates: [{ settled: true, toolUse: true }, {}],
 		});
 
-		const lines = panelLines(new SubagentWidgetManager(() => [verifiedAgent(runDir)], expandedPanels()))
+		const lines = panelLines(widgetOver(() => [verifiedAgent(runDir)], expandedPanels()))
 			.map(stripAnsi)
 			.join("\n");
 

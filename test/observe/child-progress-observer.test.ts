@@ -8,9 +8,9 @@ import { readEntriesAfter } from "../../src/session/session.ts";
 import { writeAnswerWaitSidecar } from "../../src/messaging/questions/answer-wait-sidecar.ts";
 import { writeSubagentProgressSidecar } from "../../src/session/progress-sidecar.ts";
 import { checkSubagentTimeout } from "../../src/child-run/timeout/timeout-budget.ts";
-import { SubagentWidgetManager } from "../../src/panel/widget.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createSessionFile, createTestDir, describe, it, join, rmSync } from "../support/index.ts";
+import { widgetOver } from "../support/panel-lines.ts";
 
 const dirs: string[] = [];
 
@@ -166,7 +166,7 @@ void describe("child progress observation", () => {
 			const sessionFile = join(makeDir(), "child.jsonl");
 			writeFileSync(sessionFile, "");
 			const running = { ...makeRunning(sessionFile), timeoutBudget: { idleTimeoutSeconds: 1 } };
-			const widget = new SubagentWidgetManager(() => [running]);
+			const widget = widgetOver(() => [running]);
 
 			try {
 				assert.equal(observeSessionGrowth(running, 500), true);
@@ -204,7 +204,7 @@ void describe("child progress observation", () => {
 		void it("still sees child output when the status widget refreshed the transcript first", () => {
 			const sessionFile = createSessionFile(makeDir(), [{ type: "session", id: "sess", version: 3 }]);
 			const running = { ...makeRunning(sessionFile), timeoutBudget: { idleTimeoutSeconds: 1 } };
-			const widget = new SubagentWidgetManager(() => [running]);
+			const widget = widgetOver(() => [running]);
 
 			try {
 				assert.equal(observeSessionGrowth(running, 0), true);
@@ -228,7 +228,7 @@ void describe("child progress observation", () => {
 		void it("does not let a widget refresh turn runtime traffic or silence into child progress", () => {
 			const sessionFile = createSessionFile(makeDir(), [{ type: "session", id: "sess", version: 3 }]);
 			const running = { ...makeRunning(sessionFile), timeoutBudget: { idleTimeoutSeconds: 1 } };
-			const widget = new SubagentWidgetManager(() => [running]);
+			const widget = widgetOver(() => [running]);
 
 			try {
 				assert.equal(observeSessionGrowth(running, 0), true);

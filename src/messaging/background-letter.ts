@@ -1,5 +1,5 @@
 import { type Letter, type MoveTarget, writeMoveReceipt } from "./inbox.ts";
-import { commandPreview } from "../panel/command-preview.ts";
+import { commandPreview } from "../text/command-preview.ts";
 import { formatElapsedSince } from "../text/elapsed-format.ts";
 import {
 	type ForegroundBashCall,

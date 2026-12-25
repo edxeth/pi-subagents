@@ -42,7 +42,7 @@ export function getShellReadyDelayMs() {
 }
 
 export function startWidgetRefresh() {
-	widgetManager.startRefresh();
+	widgetManager.update();
 }
 
 async function closeRunningSurface(running: RunningSubagent) {

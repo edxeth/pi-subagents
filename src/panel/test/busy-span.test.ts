@@ -1,10 +1,9 @@
 import * as fc from "fast-check";
 import { agentsBusySpan, jobsBusySince } from "../busy-span.ts";
 import { outstandingWork } from "../../child-run/outstanding-work.ts";
-import { SubagentWidgetManager } from "../widget.ts";
 import type { RunningSubagent } from "../../types.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
-import { panelLines } from "../../../test/support/panel-lines.ts";
+import { panelLines, widgetOver } from "../../../test/support/panel-lines.ts";
 
 const MINUTE = 60_000;
 
@@ -80,7 +79,7 @@ void describe("panel header time: the current unbroken stretch in which somethin
 	void it("keeps the Agents header counting from the first subagent when it ends while another runs, and starts over once none runs", (t) => {
 		t.mock.timers.enable({ apis: ["Date"], now: T0 });
 		const agents = [agent("first", T0 - 10 * MINUTE), agent("second", T0 - 5 * MINUTE)];
-		const widget = new SubagentWidgetManager(() => [...agents]);
+		const widget = widgetOver(() => [...agents]);
 		const header = () => panelLines(widget)[0] ?? "";
 
 		assert.match(header(), /2 running · 10m 0s/);

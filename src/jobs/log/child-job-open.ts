@@ -2,7 +2,7 @@ import { type ChildJob, RECORDED_FINISHED_JOBS } from "../../child-state/child-s
 import type { SearchLimits } from "../../observe/history/pattern-search.ts";
 import type { SearchPattern } from "../../observe/history/search-pattern.ts";
 import type { DisplayOutput, StatusDisplay } from "../../observe/subagent-status-display.ts";
-import { formatSize } from "../../observe/history/size-format.ts";
+import { formatSize } from "../../text/size-format.ts";
 import { OPEN_PAGE_BYTES, type OpenRequest } from "../../observe/history/child-history-open.ts";
 import { subagentStatusCall } from "../../observe/subagent-status-call.ts";
 import { formatBinaryBytes, LOG_SIZE_LIMIT_BYTES } from "./background-job-log.ts";

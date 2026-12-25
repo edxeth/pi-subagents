@@ -3,6 +3,7 @@ import type { KeyId } from "@earendil-works/pi-tui";
 // WARNING: mirrors parseKeyId and matchesKey in pi-tui's keys.js (1.10.0) and the key syntax of Pi's docs/keybindings.md; pi-tui exports no validator, and matchesKey returns false for a key it cannot parse. The canonical modifier order keeps this extension's defaults (alt+shift+s) as written.
 const MODIFIERS = ["ctrl", "alt", "shift", "super"] as const;
 
+// WARNING: each name as Pi's KeyIdSchema (core/keybindings/key-id-schema.js) spells it, with the name matchesKey knows the key by; the schema is case-sensitive, matchesKey is not.
 const NAMED_KEYS = new Map([
 	["escape", "escape"],
 	["esc", "escape"],
@@ -16,13 +17,15 @@ const NAMED_KEYS = new Map([
 	["clear", "clear"],
 	["home", "home"],
 	["end", "end"],
-	["pageup", "pageUp"],
-	["pagedown", "pageDown"],
+	["pageUp", "pageUp"],
+	["pageDown", "pageDown"],
 	["up", "up"],
 	["down", "down"],
 	["left", "left"],
 	["right", "right"],
 ]);
+
+const NAMED_KEYS_ANY_CASE = new Map([...NAMED_KEYS].map(([name, key]) => [name.toLowerCase(), key]));
 
 const SYMBOL_KEYS = new Set("`-=[]\\;',./!@#$%^&*()_+|~{}:<>?");
 
@@ -48,26 +51,40 @@ const SHARED_LEGACY_INPUTS: ReadonlyArray<readonly [input: string, keys: readonl
 	["\\x1bn", ["alt+down", "alt+n"]],
 ];
 
-function parse(text: string) {
-	let rest = text.toLowerCase();
+function splitModifiers(text: string) {
+	let base = text;
 	const modifiers = new Set<string>();
 
 	for (;;) {
-		const modifier = MODIFIERS.find((name) => rest.startsWith(`${name}+`));
+		const modifier = MODIFIERS.find((name) => base.startsWith(`${name}+`));
 
-		if (!modifier) break;
+		if (!modifier) return { base, modifiers };
 
 		if (modifiers.has(modifier)) return undefined;
 		modifiers.add(modifier);
-		rest = rest.slice(modifier.length + 1);
+		base = base.slice(modifier.length + 1);
 	}
+}
 
-	const key =
-		NAMED_KEYS.get(rest) ?? (/^[a-z0-9]$|^f([1-9]|1[0-2])$/.test(rest) || SYMBOL_KEYS.has(rest) ? rest : undefined);
+function isPlainKey(base: string) {
+	return /^[a-z0-9]$|^f([1-9]|1[0-2])$/.test(base) || SYMBOL_KEYS.has(base);
+}
 
-	if (key === undefined || !piCanMatch(key, modifiers)) return undefined;
+// WARNING: KeyIdSchema: lowercase modifiers, each at most once, and a base key spelled as pi-tui's Key names it (pageUp).
+export function isSchemaKey(text: string) {
+	const split = splitModifiers(text);
 
-	return { key, modifiers };
+	return split !== undefined && (NAMED_KEYS.has(split.base) || isPlainKey(split.base));
+}
+
+function parse(text: string) {
+	const split = splitModifiers(text.toLowerCase());
+
+	if (!split) return undefined;
+	const { base, modifiers } = split;
+	const key = NAMED_KEYS_ANY_CASE.get(base) ?? (isPlainKey(base) ? base : undefined);
+
+	return key === undefined || !piCanMatch(key, modifiers) ? undefined : { key, modifiers };
 }
 
 // WARNING: matchesKey in keys.js (1.10.0) returns false for escape with any modifier, and clear has no Kitty form, so only its legacy shift and ctrl sequences carry a modifier.

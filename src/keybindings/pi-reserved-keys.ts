@@ -1,13 +1,14 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-	isJsonObject,
+	type JsonObject,
 	type JsonValue,
 	parseJson,
+	readJsonObject,
 	readJsonString,
 	readJsonStringArray,
 } from "../session/session-json.ts";
-import { canonicalKey, sharesInput } from "./key-ids.ts";
+import { canonicalKey, isSchemaKey, sharesInput } from "./key-ids.ts";
 
 export interface ReservedKey {
 	action: string;
@@ -83,47 +84,36 @@ function detectWindowsKeys() {
 	}
 }
 
-// WARNING: KeyIdSchema in Pi's core/keybindings/key-id-schema.js: lowercase modifiers, each at most once, and a base key spelled as pi-tui's Key names it (pageUp). Pi keeps a user value only when every key passes; any other value leaves the default.
-const SCHEMA_KEY =
-	/^((?:(?:ctrl|shift|alt|super)\+){0,4})([a-z0-9]|f[1-9]|f1[0-2]|escape|esc|enter|return|tab|space|backspace|delete|insert|clear|home|end|pageUp|pageDown|up|down|left|right|[`\-=[\]\\;',./!@#$%^&*()_+|~{}:<>?])$/;
+// WARNING: README (pi-subagents.json, keybindings) and Pi's keybindings.json take the same value: one key or a list of keys.
+export function readKeyList(value: JsonValue | undefined) {
+	const one = readJsonString(value);
 
-function schemaAccepts(key: string) {
-	const match = SCHEMA_KEY.exec(key);
-	const modifiers = match?.[1]?.split("+").filter(Boolean) ?? [];
+	if (one !== undefined) return [one];
+	const many = readJsonStringArray(value);
 
-	return match !== null && new Set(modifiers).size === modifiers.length;
+	return Array.isArray(value) && many?.length === value.length ? many : undefined;
 }
 
-function userKeys(value: JsonValue | undefined) {
-	const one = readJsonString(value);
-	const many = readJsonStringArray(value);
-	const keys = one === undefined ? (Array.isArray(value) && many?.length === value.length ? many : undefined) : [one];
-
-	return keys?.every(schemaAccepts) ? keys : undefined;
+function readJsonFile(path: string) {
+	try {
+		return readJsonObject(parseJson(readFileSync(path, "utf8").replace(/^\uFEFF/, "")));
+	} catch {
+		// WARNING: as in Pi (loadRawConfig in keybindings.js), a file that is missing or cannot be read or parsed overrides nothing.
+		return {} satisfies JsonObject;
+	}
 }
 
 function readUserBindings(agentDir: string) {
-	const path = join(agentDir, "keybindings.json");
+	const file: JsonObject = readJsonFile(join(agentDir, "keybindings.json"));
+	const bindings = new Map<string, JsonValue | undefined>();
 
-	if (!existsSync(path)) return new Map<string, JsonValue | undefined>();
+	for (const [name, value] of Object.entries(file)) {
+		const action = LEGACY_NAMES.get(name) ?? name;
 
-	try {
-		const parsed = parseJson(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
-
-		if (!isJsonObject(parsed)) return new Map<string, JsonValue | undefined>();
-		const bindings = new Map<string, JsonValue | undefined>();
-
-		for (const [name, value] of Object.entries(parsed)) {
-			const action = LEGACY_NAMES.get(name) ?? name;
-
-			if (action !== name && Object.hasOwn(parsed, action)) continue;
-			bindings.set(action, value);
-		}
-
-		return bindings;
-	} catch {
-		return new Map<string, JsonValue | undefined>();
+		if (action === name || !Object.hasOwn(file, action)) bindings.set(action, value);
 	}
+
+	return bindings;
 }
 
 export function readReservedKeys(agentDir: string) {
@@ -140,9 +130,10 @@ export function readReservedKeys(agentDir: string) {
 	};
 
 	for (const [action, defaults] of Object.entries(RESERVED_DEFAULTS)) {
-		const keys = userKeys(user.get(action));
+		const keys = readKeyList(user.get(action));
 
-		if (keys) add(action, keys);
+		// WARNING: Pi keeps a user value only when every key passes its schema; any other value leaves the default.
+		if (keys?.every(isSchemaKey)) add(action, keys);
 		else if ("windows" in defaults) {
 			add(action, defaults.windows, true);
 			add(action, defaults.other, false);

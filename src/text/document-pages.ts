@@ -23,14 +23,14 @@ const CUT = "…";
 
 const CUT_BYTES = Buffer.byteLength(CUT);
 
-function escapeOne(char: string) {
+export function escapeCodeUnit(char: string) {
 	if (char === "\r") return "\\r";
 
 	return `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`;
 }
 
 export function escapeControl(text: string) {
-	return text.replace(CONTROL_CHARS, escapeOne);
+	return text.replace(CONTROL_CHARS, escapeCodeUnit);
 }
 
 function isHighSurrogate(code: number) {

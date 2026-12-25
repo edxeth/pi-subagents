@@ -2,7 +2,6 @@ import { writeFileSync } from "node:fs";
 import { matchesKey, setKittyProtocolActive } from "@earendil-works/pi-tui";
 import { loadKeybindings, parseKeybindings, shortcutLabel, setKeyTextPlatform } from "../extension-keybindings.ts";
 import { jobWidgetLines } from "../../jobs/overlay/job-widget.ts";
-import { SubagentWidgetManager } from "../../panel/widget.ts";
 import type { RunningSubagent } from "../../types.ts";
 import type { JsonValue } from "../../session/session-json.ts";
 import {
@@ -20,7 +19,7 @@ import { subagentsExtension } from "../../../test/support/project.ts";
 import { SubagentsExtensionHost } from "../../../test/support/subagents-extension-host.ts";
 import { expandedPanels } from "../../../test/support/expanded-panels.ts";
 import { resetSubagentState } from "../../../test/support/running-subagents.ts";
-import { panelLines } from "../../../test/support/panel-lines.ts";
+import { panelLines, widgetOver } from "../../../test/support/panel-lines.ts";
 
 usePrivateAgentDir({ withAgent: true });
 
@@ -78,7 +77,10 @@ function overflowRows() {
 
 	return {
 		jobs: jobWidgetLines(plainTheme, jobs, now, 120).at(-1),
-		agents: panelLines(new SubagentWidgetManager(() => agents, expandedPanels()), 140).at(-1),
+		agents: panelLines(
+			widgetOver(() => agents, expandedPanels()),
+			140,
+		).at(-1),
 	};
 }
 

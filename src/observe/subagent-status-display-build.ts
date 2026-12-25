@@ -6,7 +6,7 @@ import {
 	stepDocument,
 } from "./history/child-history-entries.ts";
 import type { PageCut } from "./history/child-history-open.ts";
-import { formatSize } from "./history/size-format.ts";
+import { formatSize } from "../text/size-format.ts";
 import { entryArguments } from "./history/entry-document.ts";
 import type { HistoryEntry } from "./history/session-history-index.ts";
 import { isJsonObject, type JsonValue, parseJson, readJsonString } from "../session/session-json.ts";

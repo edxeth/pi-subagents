@@ -1,14 +1,8 @@
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type { KeyId } from "@earendil-works/pi-tui";
-import {
-	isJsonObject,
-	type JsonObject,
-	type JsonValue,
-	readJsonString,
-	readJsonStringArray,
-} from "../session/session-json.ts";
+import { isJsonObject, type JsonObject, type JsonValue } from "../session/session-json.ts";
 import { canonicalKey, sharesInput } from "./key-ids.ts";
-import { type ReservedKey, readReservedKeys, reservedKeyFor } from "./pi-reserved-keys.ts";
+import { readKeyList, type ReservedKey, readReservedKeys, reservedKeyFor } from "./pi-reserved-keys.ts";
 import { readSubagentsSettings } from "../settings/subagents-settings-file.ts";
 
 // WARNING: README (pi-subagents.json, keybindings) lists these action ids and defaults; the defaults are the keys this extension always had.
@@ -24,15 +18,6 @@ export type KeyAction = keyof typeof DEFAULT_KEYS;
 type Bindings = Record<KeyAction, readonly KeyId[]>;
 
 const ACTIONS = Object.keys(DEFAULT_KEYS).filter((id): id is KeyAction => id in DEFAULT_KEYS);
-
-function keysFrom(value: JsonValue | undefined) {
-	const one = readJsonString(value);
-
-	if (one !== undefined) return [one];
-	const many = readJsonStringArray(value);
-
-	return Array.isArray(value) && many?.length === value.length ? many : undefined;
-}
 
 function configuredKeys(raw: JsonValue | undefined, where: string, issues: string[]) {
 	const configured: Partial<Record<KeyAction, KeyId[]>> = {};
@@ -53,7 +38,7 @@ function configuredKeys(raw: JsonValue | undefined, where: string, issues: strin
 			continue;
 		}
 
-		const keys = keysFrom(value);
+		const keys = readKeyList(value);
 		const fallback = `; ${action} uses its default ${DEFAULT_KEYS[action].join(", ")}`;
 
 		if (!keys) {
@@ -85,7 +70,7 @@ function withoutReservedKeys(
 	where: string,
 	issues: string[],
 ) {
-	const kept = keys.filter((key) => {
+	return keys.filter((key) => {
 		const hit = reservedKeyFor(key, reserved);
 
 		if (hit)
@@ -93,14 +78,12 @@ function withoutReservedKeys(
 
 		return !hit;
 	});
-
-	return kept;
 }
 
 export function parseKeybindings(raw: JsonValue | undefined, where: string, reserved: readonly ReservedKey[]) {
 	const issues: string[] = [];
 	const configured = configuredKeys(raw, where, issues);
-	const bindings: Partial<Bindings> = {};
+	const bindings: Bindings = { ...DEFAULT_KEYS };
 
 	for (const action of ACTIONS) {
 		const chosen = configured[action];
@@ -112,7 +95,7 @@ export function parseKeybindings(raw: JsonValue | undefined, where: string, rese
 				: kept;
 	}
 
-	return { bindings: withoutSharedKeys({ ...DEFAULT_KEYS, ...bindings }, where, issues), issues };
+	return { bindings: withoutSharedKeys(bindings, where, issues), issues };
 }
 
 // WARNING: README (keybindings): a key two actions of this extension hold goes to neither, so one key press never runs two actions; two spellings pi-tui matches on one input count as one key.

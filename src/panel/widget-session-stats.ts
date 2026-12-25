@@ -1,7 +1,17 @@
+import { existsSync } from "node:fs";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { isSubagentLaunchMarker } from "../session/session-files.ts";
-import type { SessionContentBlock, SessionEntryLike, SessionMessageLike, SessionUsage } from "../types.ts";
+import type {
+	RunningSubagent,
+	SessionContentBlock,
+	SessionEntryLike,
+	SessionMessageLike,
+	SessionUsage,
+} from "../types.ts";
+import { type AppendedLinesCursor, readAppendedLines } from "../session/appended-lines.ts";
+import { formatCompactCount } from "../text/count-format.ts";
+import { type ModelLookup, registeredContextWindow } from "./model-context-window.ts";
 import { describeActivity, firstNonEmptyLine } from "./widget-format.ts";
 
 const STRING_SCHEMA = Type.String();
@@ -10,10 +20,6 @@ function usageTotalTokens(usage: SessionUsage) {
 	return (
 		usage.totalTokens ?? (usage.input ?? 0) + (usage.output ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0)
 	);
-}
-
-export function contextTokensOf(message: SessionMessageLike | null | undefined) {
-	return message?.usage ? usageTotalTokens(message.usage) : undefined;
 }
 
 interface ActivityFold {
@@ -31,7 +37,7 @@ interface RunFold {
 	lastMessageAt: number | undefined;
 }
 
-export interface SessionStatsFold {
+interface SessionStatsFold {
 	entries: number;
 	// WARNING: a resume writes its launch marker after its child starts, or none; launchEntryCount is where its run began.
 	runStartIndex: number;
@@ -58,7 +64,7 @@ function emptyRun() {
 	} satisfies RunFold;
 }
 
-export function createSessionStatsFold(launchEntryCount = 0) {
+export function createSessionStatsFold(launchEntryCount: number) {
 	return {
 		entries: 0,
 		runStartIndex: launchEntryCount,
@@ -125,7 +131,7 @@ function foldRun(run: RunFold, entry: SessionEntryLike) {
 	}
 }
 
-export function foldSessionEntry(fold: SessionStatsFold, entry: SessionEntryLike | null) {
+function foldSessionEntry(fold: SessionStatsFold, entry: SessionEntryLike | null) {
 	const index = fold.entries++;
 
 	if (!entry) return;
@@ -160,7 +166,7 @@ export function foldSessionLine(fold: SessionStatsFold, line: string) {
 }
 
 function lastAssistantTextOf(message: SessionMessageLike | null) {
-	const lastAssistantText = Array.isArray(message?.content)
+	return Array.isArray(message?.content)
 		? message.content
 				.flatMap((block: SessionContentBlock) =>
 					block?.type === "text" && Value.Check(STRING_SCHEMA, block.text) ? [block.text.trim()] : [],
@@ -168,8 +174,6 @@ function lastAssistantTextOf(message: SessionMessageLike | null) {
 				.filter(Boolean)
 				.join("\n")
 		: "";
-
-	return lastAssistantText;
 }
 
 function terminalActivity(message: SessionMessageLike | null) {
@@ -198,5 +202,95 @@ export function sessionStatsOf(fold: SessionStatsFold, runStart: number) {
 		activity:
 			terminalActivity(run.lastAssistant) ?? describeActivity([...run.pendingTools.values()], lastAssistantText),
 		startedAt: run.sawMessage ? run.lastMessageAt : runStart,
+	};
+}
+
+// WARNING: what a transcript is read for, on an agent record or on the bare run of a verified attempt; the panel and the manager (src/manager/data.ts) draw from these fields.
+export type TranscriptRun = Pick<
+	RunningSubagent,
+	| "sessionFile"
+	| "startTime"
+	| "launchEntryCount"
+	| "modelContextWindow"
+	| "messageCount"
+	| "toolUses"
+	| "totalTokens"
+	| "contextTokens"
+	| "contextLabel"
+	| "lastAssistantText"
+	| "pendingToolCount"
+	| "activity"
+	| "activityStartedAt"
+>;
+
+interface TranscriptRead {
+	cursor: AppendedLinesCursor;
+	fold: SessionStatsFold;
+	launchEntryCount: number;
+}
+
+function contextLabel(
+	source: SessionMessageLike,
+	tokens: number,
+	knownWindow: number | undefined,
+	models?: ModelLookup,
+) {
+	if (!source.model || !tokens) return undefined;
+	const window = knownWindow || registeredContextWindow(models, source.model, source.provider);
+
+	if (!window) return undefined;
+	const percent = Math.min((tokens / window) * 100, 100);
+
+	return `${formatCompactCount(tokens)}/${formatCompactCount(window)} ctx (${percent.toFixed(1)}%)`;
+}
+
+function applySessionStats(run: TranscriptRun, fold: SessionStatsFold, models: ModelLookup | undefined) {
+	const { contextSource, startedAt, ...stats } = sessionStatsOf(fold, run.startTime);
+	const tokens = contextSource?.usage && usageTotalTokens(contextSource.usage);
+
+	Object.assign(run, stats, {
+		contextTokens: tokens,
+		contextLabel:
+			contextSource && tokens ? contextLabel(contextSource, tokens, run.modelContextWindow, models) : undefined,
+		activityStartedAt: startedAt,
+	} satisfies Partial<TranscriptRun>);
+}
+
+export function createTranscriptReader(models: () => ModelLookup | undefined) {
+	// WARNING: keep transcript reads here, not on the agent record a /reload keeps, or reloaded code derives nothing until the transcript grows.
+	const reads = new WeakMap<TranscriptRun, TranscriptRead>();
+
+	return (run: TranscriptRun) => {
+		// WARNING: the child owns its transcript and can replace or remove it during a read; one that cannot be read now is read whole at the next change, and must not stop the parent's refresh.
+		try {
+			if (!existsSync(run.sessionFile)) return;
+			const launchEntryCount = run.launchEntryCount ?? 0;
+			const earlier = reads.get(run);
+			const resumes = earlier?.launchEntryCount === launchEntryCount;
+			let fold = resumes ? earlier.fold : createSessionStatsFold(launchEntryCount);
+			let changed = !resumes;
+
+			const cursor = readAppendedLines(run.sessionFile, resumes ? earlier.cursor : undefined, {
+				onRestart: () => {
+					fold = createSessionStatsFold(launchEntryCount);
+					changed = true;
+				},
+				onLine: (line) => {
+					foldSessionLine(fold, line);
+					changed = true;
+				},
+			});
+
+			reads.set(run, { cursor, fold, launchEntryCount });
+
+			if (changed) applySessionStats(run, fold, models());
+		} catch {
+			reads.delete(run);
+
+			if (run.activity === undefined) {
+				run.activity = "starting…";
+				run.activityStartedAt = run.startTime;
+			}
+		}
 	};
 }

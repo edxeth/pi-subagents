@@ -1,4 +1,4 @@
-import { basename, dirname, join } from "node:path";
+import { dirname, join, normalize } from "node:path";
 import { type FolderWatch, revalidateFolderWatches, watchFolders } from "../session/folder-watch.ts";
 
 const CHANGE_SETTLE_MS = 50;
@@ -30,7 +30,7 @@ export function createWidgetRefresh(onChange: () => void, onLabelChange: () => v
 
 	return {
 		watch(files) {
-			watchedFiles = new Set(files.map((file) => join(dirname(file), basename(file))));
+			watchedFiles = new Set(files.map((file) => normalize(file)));
 
 			folders ??= watchFolders((folder, name) => {
 				if (name === null || watchedFiles.has(join(folder, name))) scheduleChange();

@@ -10,10 +10,9 @@ import { jobsBusySince } from "../../panel/busy-span.ts";
 import { runningTime } from "../log/child-jobs-view.ts";
 import { escapeControl } from "../../text/document-pages.ts";
 import { installPanelCollapse, type PanelCollapse, panelCollapse } from "../../panel/panel-collapse.ts";
-import { type PanelPalette, panelPalette } from "../../panel/panel-palette.ts";
+import { type PanelPalette, panelPalette, WORKING_MARK } from "../../panel/panel-palette.ts";
 import { formatElapsedSince } from "../../text/elapsed-format.ts";
 import { createWidgetSlot } from "../../panel/widget-slot.ts";
-import { WORKING_MARK } from "../../panel/working-mark.ts";
 
 export const JOBS_COMMAND = "jobs";
 
@@ -105,7 +104,7 @@ export function installJobWidget(pi: ExtensionAPI, collapse: PanelCollapse = pan
 	let unsubscribe: (() => void) | undefined;
 	let unwatchCollapse: (() => void) | undefined;
 
-	const slot = createWidgetSlot("background-jobs", {
+	const slot = createWidgetSlot("jobs", {
 		onToggleClick: () => {
 			if (ctx) collapse.toggle("jobs", ctx.ui);
 		},

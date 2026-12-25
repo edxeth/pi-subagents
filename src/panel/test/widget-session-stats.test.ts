@@ -5,8 +5,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { SubagentWidgetManager } from "../widget.ts";
 import type { RunningSubagent } from "../../types.ts";
+import { widgetOver } from "../../../test/support/panel-lines.ts";
 
 function writeSession(dir: string, entries: unknown[], name = "child") {
 	const sessionFile = join(dir, `${name}.jsonl`);
@@ -66,7 +66,7 @@ void describe("widget transcript-derived stats", () => {
 
 		try {
 			const running = sessionAgent(sessionFile);
-			new SubagentWidgetManager(() => [running]).refreshRunningSubagentState(running);
+			widgetOver(() => [running]).refreshRunningSubagentState(running);
 
 			assert.equal(running.totalTokens, 100);
 			assert.equal(running.contextTokens, 100);
@@ -84,7 +84,7 @@ void describe("widget transcript-derived stats", () => {
 		const bareError = sessionAgent(writeSession(dir, [stoppedTurnEntry("error")], "bare"));
 
 		try {
-			const widget = new SubagentWidgetManager(() => [aborted, failed, bareError]);
+			const widget = widgetOver(() => [aborted, failed, bareError]);
 			widget.refreshRunningSubagentState(aborted);
 			widget.refreshRunningSubagentState(failed);
 			widget.refreshRunningSubagentState(bareError);
@@ -111,7 +111,7 @@ void describe("widget transcript-derived stats", () => {
 
 		try {
 			const running = sessionAgent(sessionFile);
-			new SubagentWidgetManager(() => [running]).refreshRunningSubagentState(running);
+			widgetOver(() => [running]).refreshRunningSubagentState(running);
 
 			assert.equal(running.messageCount, 3);
 			assert.equal(running.pendingToolCount, 1);
@@ -154,7 +154,7 @@ void describe("widget transcript-derived stats", () => {
 
 		try {
 			const running = sessionAgent(sessionFile);
-			new SubagentWidgetManager(() => [running]).refreshRunningSubagentState(running);
+			widgetOver(() => [running]).refreshRunningSubagentState(running);
 
 			assert.equal(running.toolUses, 3, "every tool result is a tool use, not a message");
 			assert.equal(running.messageCount, 3);
@@ -184,7 +184,7 @@ void describe("widget transcript-derived stats", () => {
 		});
 
 		try {
-			const widget = new SubagentWidgetManager(() => [noContent, userOnly]);
+			const widget = widgetOver(() => [noContent, userOnly]);
 			widget.refreshRunningSubagentState(noContent);
 			widget.refreshRunningSubagentState(userOnly);
 
@@ -220,7 +220,7 @@ void describe("widget transcript-derived stats", () => {
 
 		try {
 			const running = sessionAgent(sessionFile);
-			new SubagentWidgetManager(() => [running]).refreshRunningSubagentState(running);
+			widgetOver(() => [running]).refreshRunningSubagentState(running);
 
 			assert.equal(running.messageCount, 2);
 			assert.equal(running.totalTokens, 110);
@@ -257,7 +257,7 @@ void describe("widget transcript guard rails", () => {
 		const outputOnly = sessionAgent(writeGuardSession(dir, "out", [{ type: "text", text: "b" }], { output: 20 }));
 
 		try {
-			const widget = new SubagentWidgetManager(() => [inputOnly, outputOnly]);
+			const widget = widgetOver(() => [inputOnly, outputOnly]);
 			widget.refreshRunningSubagentState(inputOnly);
 			widget.refreshRunningSubagentState(outputOnly);
 
@@ -279,7 +279,7 @@ void describe("widget transcript guard rails", () => {
 		const running = sessionAgent(file);
 
 		try {
-			new SubagentWidgetManager(() => [running]).refreshRunningSubagentState(running);
+			widgetOver(() => [running]).refreshRunningSubagentState(running);
 
 			assert.equal(running.lastAssistantText, "real answer");
 			assert.equal(running.messageCount, 2);
@@ -296,7 +296,7 @@ void describe("widget transcript guard rails", () => {
 		const badId = sessionAgent(writeGuardSession(dir, "badid", [{ type: "toolCall", id: 42, name: "bash" }]));
 
 		try {
-			const widget = new SubagentWidgetManager(() => [objectContent, ghostCall, badId]);
+			const widget = widgetOver(() => [objectContent, ghostCall, badId]);
 			widget.refreshRunningSubagentState(objectContent);
 			widget.refreshRunningSubagentState(ghostCall);
 			widget.refreshRunningSubagentState(badId);
@@ -324,7 +324,7 @@ void describe("widget transcript guard rails", () => {
 		const numeric = sessionAgent(writeGuardSession(dir, "numeric", [{ type: "text", text: 42 }]));
 
 		try {
-			const widget = new SubagentWidgetManager(() => [sneaky, numeric]);
+			const widget = widgetOver(() => [sneaky, numeric]);
 			widget.refreshRunningSubagentState(sneaky);
 			widget.refreshRunningSubagentState(numeric);
 

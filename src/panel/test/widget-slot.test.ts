@@ -21,8 +21,8 @@ const draw = () => ["line"];
 void describe("panels above the editor keep a fixed order", () => {
 	void it("puts the jobs panel above the agents panel when the agents panel was shown first", () => {
 		const ui = recordingUi({ theme: rendererTheme() });
-		const agents = createWidgetSlot("subagent-status");
-		const jobs = createWidgetSlot("background-jobs");
+		const agents = createWidgetSlot("agents");
+		const jobs = createWidgetSlot("jobs");
 
 		agents.show(ui, draw);
 		jobs.show(ui, draw);
@@ -34,8 +34,8 @@ void describe("panels above the editor keep a fixed order", () => {
 
 	void it("keeps the order when the jobs panel goes away and comes back", () => {
 		const ui = recordingUi({ theme: rendererTheme() });
-		const jobs = createWidgetSlot("background-jobs");
-		const agents = createWidgetSlot("subagent-status");
+		const jobs = createWidgetSlot("jobs");
+		const agents = createWidgetSlot("agents");
 
 		jobs.show(ui, draw);
 		agents.show(ui, draw);
@@ -51,8 +51,8 @@ void describe("panels above the editor keep a fixed order", () => {
 
 	void it("leaves a forgotten panel alone, so a new session context does not get a stale one set again", () => {
 		const ui = recordingUi({ theme: rendererTheme() });
-		const agents = createWidgetSlot("subagent-status");
-		const jobs = createWidgetSlot("background-jobs");
+		const agents = createWidgetSlot("agents");
+		const jobs = createWidgetSlot("jobs");
 
 		agents.show(ui, draw);
 		agents.forget();

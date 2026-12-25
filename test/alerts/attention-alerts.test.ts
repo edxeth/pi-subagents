@@ -15,12 +15,12 @@ import { registerSubagentStatusTool } from "../../src/observe/subagent-status-to
 import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createTestDir, describe, it, join, waitUntil } from "../support/index.ts";
 import { options } from "../support/idle-alert-polls.ts";
-import { SubagentWidgetManager } from "../../src/panel/widget.ts";
 import { extensionContext, recordingUi } from "../support/extension-context.ts";
 import { rendererTheme } from "../support/theme.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { childStateFixture } from "../support/observation-sessions.ts";
 import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
+import { widgetOver } from "../support/panel-lines.ts";
 
 const ALIVE = { isProcessAlive: () => true };
 
@@ -684,7 +684,7 @@ void describe("needs-attention alerts to the direct parent", () => {
 		mkdirSync(dir, { recursive: true });
 		const child = runningChild({ sessionFile: join(dir, "child.jsonl"), startTime: Date.now() });
 		writeState(child, { callStreak: { ...FAILING, count: 1 } });
-		const widget = new SubagentWidgetManager(() => [child]);
+		const widget = widgetOver(() => [child]);
 		widget.attachContext(extensionContext({ ui: recordingUi({ theme: rendererTheme() }) }));
 		recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 

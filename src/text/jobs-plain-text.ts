@@ -1,4 +1,4 @@
-import { escapeControl } from "./document-pages.ts";
+import { escapeCodeUnit, escapeControl } from "./document-pages.ts";
 
 const ESC = String.fromCharCode(27);
 
@@ -23,14 +23,10 @@ const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[
 
 const TAB = "    ";
 
-function codePoint(char: string) {
-	return `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`;
-}
-
 function plain(text: string) {
 	return escapeControl(text.replace(SEQUENCES, "").replace(/\t/g, TAB))
-		.replace(BIDI, codePoint)
-		.replace(LONE_SURROGATE, codePoint);
+		.replace(BIDI, escapeCodeUnit)
+		.replace(LONE_SURROGATE, escapeCodeUnit);
 }
 
 // WARNING: the boundary for a field drawn or sent on one line: no character of the result moves the cursor or styles text.

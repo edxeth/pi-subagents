@@ -1,5 +1,4 @@
 import { appendFileSync, mkdirSync, renameSync, utimesSync, writeFileSync } from "node:fs";
-import { SubagentWidgetManager } from "../widget.ts";
 import type { RunningSubagent } from "../../types.ts";
 import { assert, createTestDir, describe, it, join, waitUntil } from "../../../test/support/index.ts";
 import { extensionContext, recordingUi } from "../../../test/support/extension-context.ts";
@@ -8,7 +7,7 @@ import { FixtureTui } from "../../../test/support/tui-stub.ts";
 import type { Component, TuiMouseEvent } from "@earendil-works/pi-tui";
 import { stripAnsi } from "../../../test/support/overlay-harness.ts";
 import { expandedPanels } from "../../../test/support/expanded-panels.ts";
-import { panelLines } from "../../../test/support/panel-lines.ts";
+import { panelLines, widgetOver } from "../../../test/support/panel-lines.ts";
 
 const T0 = 1_800_000_000_000;
 
@@ -78,7 +77,7 @@ function renderRequests(ui: ReturnType<typeof recordingUi>) {
 
 function bound(agents: RunningSubagent[]) {
 	const ui = recordingUi({ theme: rendererTheme() });
-	const widget = new SubagentWidgetManager(() => [...agents], expandedPanels());
+	const widget = widgetOver(() => [...agents], expandedPanels());
 	widget.attachContext(extensionContext({ ui }));
 
 	return { ui, widget };
@@ -91,7 +90,7 @@ void describe("the status widget redraws only when its text changes", () => {
 		const file = join(createTestDir(), "child.jsonl");
 		writeFileSync(file, `${reply("working", 10)}\n`);
 		const { ui, widget } = bound([child(file, T0 - 10_000)]);
-		widget.startRefresh();
+		widget.update();
 
 		try {
 			assert.equal(shown(ui).length, 1, "the first update sets the panel");
@@ -123,9 +122,9 @@ void describe("the status widget redraws only when its text changes", () => {
 		writeFileSync(file, `${reply("working", 10)}\n`);
 		const agents = [child(file, T0 - 10_000)];
 		const ui = recordingUi({ theme: rendererTheme() });
-		const widget = new SubagentWidgetManager(() => [...agents], expandedPanels());
+		const widget = widgetOver(() => [...agents], expandedPanels());
 		widget.attachContext(extensionContext({ ui, mode: "rpc" }));
-		widget.startRefresh();
+		widget.update();
 
 		try {
 			t.mock.timers.tick(500);
@@ -154,7 +153,7 @@ void describe("the status widget redraws only when its text changes", () => {
 		try {
 			assert.match(lastText(ui), /1 running/);
 			widget.update();
-			widget.startRefresh();
+			widget.update();
 			widget.update();
 			assert.equal(shown(ui).length, 1);
 			assert.equal(renderRequests(ui), 0);
@@ -251,7 +250,7 @@ void describe("the status widget redraws only when its text changes", () => {
 
 function reader(file: string) {
 	const running = child(file);
-	const widget = new SubagentWidgetManager(() => [running], expandedPanels());
+	const widget = widgetOver(() => [running], expandedPanels());
 
 	return { running, refresh: () => widget.refreshRunningSubagentState(running) };
 }
@@ -397,7 +396,7 @@ void describe("the Agents panel collapses to its header", () => {
 		writeFileSync(file, `${reply("working", 10)}\n`);
 		const ui = recordingUi({ theme: rendererTheme() });
 		const collapse = expandedPanels();
-		const widget = new SubagentWidgetManager(() => [child(file, T0 - 10_000)], collapse);
+		const widget = widgetOver(() => [child(file, T0 - 10_000)], collapse);
 		widget.attachContext(extensionContext({ ui }));
 
 		try {
@@ -437,7 +436,7 @@ void describe("the Agents panel collapses to its header", () => {
 		const ui = recordingUi({ theme: rendererTheme() });
 		const collapse = expandedPanels();
 		collapse.toggle("agents", ui);
-		const widget = new SubagentWidgetManager(() => [child(file, T0 - 10_000)], collapse);
+		const widget = widgetOver(() => [child(file, T0 - 10_000)], collapse);
 		widget.attachContext(extensionContext({ ui, mode: "rpc" }));
 
 		try {
@@ -452,10 +451,7 @@ void describe("the Agents panel collapses to its header", () => {
 
 		collapse.toggle("agents", recordingUi());
 
-		const widget = new SubagentWidgetManager(
-			() => [child(join(createTestDir(), "none.jsonl"), T0 - 760_000)],
-			collapse,
-		);
+		const widget = widgetOver(() => [child(join(createTestDir(), "none.jsonl"), T0 - 760_000)], collapse);
 
 		const header = "[+] Agents · 1 running · 12m 40s";
 		const lineWidth = 30 - 4;

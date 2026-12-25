@@ -3,7 +3,7 @@ import { type EntryDocument, searchItems } from "./entry-document.ts";
 import type { SearchPattern } from "./search-pattern.ts";
 import { availability, entrySummary, type HistoryScope, isAbandoned, stepDocument } from "./child-history-entries.ts";
 import type { HistoryEntry } from "./session-history-index.ts";
-import { formatSize } from "./size-format.ts";
+import { formatSize } from "../../text/size-format.ts";
 import {
 	comparePositions,
 	type DocPosition,

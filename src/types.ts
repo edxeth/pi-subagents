@@ -297,9 +297,3 @@ export interface WidgetThemeLike {
 	readonly colors?: Readonly<Record<string, Color | undefined>>;
 	style?(text: string, options: { fg?: Color | string; bg?: Color | string; bold?: boolean }): string;
 }
-
-export interface WidgetTuiLike {
-	terminal?: {
-		columns?: number;
-	};
-}

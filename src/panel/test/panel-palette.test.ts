@@ -9,7 +9,7 @@ import { cellsOf, type StyledPart, styledCells, truecolorOf } from "../../../tes
 import type { DeliveryState, RunningSubagent } from "../../types.ts";
 import { jobWidgetLines } from "../../jobs/overlay/job-widget.ts";
 import { panelPalette } from "../panel-palette.ts";
-import { SubagentWidgetManager } from "../widget.ts";
+import { widgetOver } from "../../../test/support/panel-lines.ts";
 
 const NOW = Date.parse("2026-12-17T12:00:00Z");
 
@@ -123,7 +123,7 @@ function runningAgent(name: string, type: string, deliveryState: DeliveryState, 
 
 function agentsPanelLines(theme: Theme, agents: RunningSubagent[]) {
 	const ui = recordingUi({ theme });
-	const widget = new SubagentWidgetManager(() => agents, expandedPanels());
+	const widget = widgetOver(() => agents, expandedPanels());
 
 	widget.attachContext(extensionContext({ ui, mode: "rpc" }));
 
