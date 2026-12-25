@@ -8,8 +8,9 @@ import type { SubagentLaunchContext } from "../../launch/prep.ts";
 import { ChildWorktreeError } from "../../worktree/errors.ts";
 import type { Checkout } from "../../worktree/paths.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME } from "../../tools/tool-names.ts";
-import type { RunningSubagent, SubagentParamsInput } from "../../types.ts";
+import type { SubagentParamsInput, WatchedSubagent } from "../../types.ts";
 import { trustedAgentProjectCwd } from "../../agents/project-agent-trust.ts";
+import { VerifierCandidatesError } from "../../agents/verifier-candidates.ts";
 import { resolveVerifiedFanOutLaunch, VerifierCriteriaError } from "../criteria.ts";
 import { resolveVerifierModel, VerifierProfileError } from "../verifier-profile.ts";
 import { handOverAttemptClaims } from "./attempt-claims.ts";
@@ -43,7 +44,7 @@ class VerifiedLaunchError extends Error {
 const MOCK_VERIFIER_ENV = "PI_SUBAGENT_VF_MOCK_VERIFIER";
 
 interface VerifiedFanOutLaunch {
-	running: RunningSubagent;
+	running: WatchedSubagent;
 	runId: string;
 	runDir: string;
 }
@@ -79,12 +80,18 @@ function resolveFrozenVerifier(
 
 function isConfigurationFactError(
 	error: unknown,
-): error is VerifiedLaunchError | ChildWorktreeError | VerifierProfileError | VerifierCriteriaError {
+): error is
+	| VerifiedLaunchError
+	| ChildWorktreeError
+	| VerifierProfileError
+	| VerifierCriteriaError
+	| VerifierCandidatesError {
 	return (
 		error instanceof VerifiedLaunchError ||
 		error instanceof ChildWorktreeError ||
 		error instanceof VerifierProfileError ||
-		error instanceof VerifierCriteriaError
+		error instanceof VerifierCriteriaError ||
+		error instanceof VerifierCandidatesError
 	);
 }
 
@@ -352,7 +359,11 @@ export async function launchVerifiedFanOut(
 		abortController: watcherAbort,
 	});
 
-	trackVerifiedRun(running, awaitLaunchedRun(running, runDir, origin, watcherAbort.signal), fanout.candidates);
+	const watched = trackVerifiedRun(
+		running,
+		awaitLaunchedRun(running, runDir, origin, watcherAbort.signal),
+		fanout.candidates,
+	);
 
-	return { running, runId, runDir } satisfies VerifiedFanOutLaunch;
+	return { running: watched, runId, runDir } satisfies VerifiedFanOutLaunch;
 }

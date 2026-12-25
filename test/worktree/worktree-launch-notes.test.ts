@@ -79,6 +79,9 @@ function makeRuntime(defs: AgentDefaults, placements: Readonly<Record<string, Pl
 		loadAgentDefaults: () => defs,
 		launchBackgroundSubagent: (params) => launch(params, "background"),
 		launchSubagent: (params) => launch(params, "interactive"),
+		launchVerifiedFanOut: async () => {
+			throw new Error("this suite launches no verified run");
+		},
 		watchBackgroundSubagent: watch,
 		watchSubagent: watch,
 		wireSubagentSteerBack: () => {},

@@ -15,6 +15,7 @@ import {
 	type SubagentToolRuntime,
 } from "../../src/subagent-tool/subagent-tools.ts";
 import { resolveLaunchTerms } from "../../src/subagent-tool/subagent-batch-launch.ts";
+import { launchVerifiedFanOut } from "../../src/vf/run/launch.ts";
 import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../../src/types.ts";
 import { detailsOf, textOf } from "../support/report-details.ts";
 import {
@@ -121,6 +122,7 @@ function makeLaunchRuntime(
 		loadAgentDefaults: () => defs,
 		launchBackgroundSubagent: (params, context) => launch(params, context, "background"),
 		launchSubagent: (params, context) => launch(params, context, "interactive"),
+		launchVerifiedFanOut,
 		watchBackgroundSubagent: (running) => watch(running, "background"),
 		watchSubagent: (running) => watch(running, "interactive"),
 		wireSubagentSteerBack: () => {},

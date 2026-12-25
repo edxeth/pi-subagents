@@ -13,9 +13,8 @@ import {
 	spawnWidthRefusal,
 	tryAcquireSlots,
 } from "../child-run/spawn-width.ts";
-import type { RunningSubagent, SubagentParamsInput } from "../types.ts";
-import { resolveVerifierCandidateCount } from "../vf/criteria.ts";
-import { launchVerifiedFanOut } from "../vf/run/launch.ts";
+import type { RunningSubagent, SubagentParamsInput, WatchedSubagent } from "../types.ts";
+import { resolveVerifierCandidateCount } from "../agents/verifier-candidates.ts";
 import { durableTurnEnabled } from "../child-run/durable-turn.ts";
 import { interruptOnlySignal } from "../messaging/run-interrupt.ts";
 import { isHeadlessLaunchSession } from "../launch/startup-invocation.ts";
@@ -55,14 +54,16 @@ async function launchSubagentByMode(
 	running.abortController = watcherAbort;
 	watchCancellation(running);
 
-	running.completionPromise = releaseSpawnWidthSlotOnCompletion(
-		running,
-		background
-			? runtime.watchBackgroundSubagent(running, watcherAbort.signal)
-			: runtime.watchSubagent(running, watcherAbort.signal),
-	);
+	const watched: WatchedSubagent = Object.assign(running, {
+		completionPromise: releaseSpawnWidthSlotOnCompletion(
+			running,
+			background
+				? runtime.watchBackgroundSubagent(running, watcherAbort.signal)
+				: runtime.watchSubagent(running, watcherAbort.signal),
+		),
+	});
 
-	return running;
+	return watched;
 }
 
 function buildSubagentLaunchContext({ ctx, pi }: LaunchCall, autoExit: true | undefined) {
@@ -100,7 +101,7 @@ async function launchOneSubagent(call: LaunchCall, entry: PreparedChildLaunch) {
 	const launchCtx = buildSubagentLaunchContext(call, autoExit);
 
 	if (verified) {
-		const { running } = await launchVerifiedFanOut(params, agentDefs, launchCtx);
+		const { running } = await runtime.launchVerifiedFanOut(params, agentDefs, launchCtx);
 
 		return running;
 	}
@@ -145,8 +146,6 @@ export async function launchPreparedChildren(
 			const running = await launchOneSubagent(call, entry);
 			unlaunchedSlots -= slotCostOf(entry);
 			launched.push({ entry, running });
-
-			if (!running.completionPromise) throw new Error("Launched subagent has no completion promise to wire.");
 			call.runtime.wireSubagentSteerBack(call.pi, running, running.completionPromise);
 		}
 	} catch (error) {

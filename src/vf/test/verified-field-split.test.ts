@@ -9,7 +9,7 @@ import {
 	mkdirSync,
 	writeFileSync,
 } from "../../../test/support/index.ts";
-import { VERIFIER_CANDIDATES_ENV_VAR } from "../criteria.ts";
+import { VERIFIER_CANDIDATES_ENV_VAR } from "../../agents/verifier-candidates.ts";
 import { agentListEntriesFor } from "../../../test/support/agent-catalog.ts";
 import { renderAgentListSection } from "../../roster/agent-list-prompt.ts";
 import { resetSubagentState } from "../../../test/support/running-subagents.ts";

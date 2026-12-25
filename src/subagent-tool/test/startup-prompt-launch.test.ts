@@ -42,6 +42,9 @@ function backgroundRuntime(watched: string[]) {
 		launchSubagent: async () => {
 			throw new Error("this suite launches background agents only");
 		},
+		launchVerifiedFanOut: async () => {
+			throw new Error("this suite launches background agents only");
+		},
 		watchBackgroundSubagent: async (running) => {
 			watched.push(running.name);
 

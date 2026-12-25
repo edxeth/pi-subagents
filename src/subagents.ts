@@ -71,6 +71,7 @@ import { installSettingsDefaults } from "./settings/settings-defaults.ts";
 import { registerSwarmMode } from "./swarm/swarm-mode.ts";
 import { SUBAGENT_TOOL_NAME } from "./tools/tool-names.ts";
 import { adoptVerifiedRunsAtSessionStart } from "./vf/run/adopt.ts";
+import { launchVerifiedFanOut } from "./vf/run/launch.ts";
 import { scheduleLeftoverWorktreeSweep } from "./worktree/lifecycle/worktree-leftover-sweep.ts";
 
 function clearAgentsPanel(ctx: ExtensionContext) {
@@ -251,6 +252,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: W
 		runningSubagents,
 		launchBackgroundSubagent,
 		launchSubagent,
+		launchVerifiedFanOut,
 		stopRunningSubagent,
 		isMuxAvailable,
 		isHerdrAppSetup,

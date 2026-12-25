@@ -176,3 +176,5 @@ export interface RunningSubagent {
 	worktreeFallback?: WorktreeFallback;
 	stopUnprovenReason?: string;
 }
+
+export type WatchedSubagent = RunningSubagent & { completionPromise: Promise<SubagentResult> };

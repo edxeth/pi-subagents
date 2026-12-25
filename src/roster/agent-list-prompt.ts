@@ -12,7 +12,7 @@ import {
 	SUBAGENT_TOOL_NAME,
 	SUBAGENT_WAIT_ANSWER_TOOL_NAME,
 } from "../tools/tool-names.ts";
-import { resolveVerifierCandidateCount } from "../vf/criteria.ts";
+import { resolveVerifierCandidateCount } from "../agents/verifier-candidates.ts";
 
 export interface AgentListRenderOptions {
 	awaitAllLaunches?: boolean;

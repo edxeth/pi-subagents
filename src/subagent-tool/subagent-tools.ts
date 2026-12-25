@@ -20,7 +20,7 @@ import { findRunningSubagent } from "../child-run/running-registry.ts";
 import { getCoordinatorOnlyTurnPrompt } from "../child-run/coordinator-turn-stop.ts";
 import type { SubagentToolResult } from "../child-run/state.ts";
 import { getSpawnWidthLimit } from "../child-run/spawn-width.ts";
-import type { RunningSubagent, SubagentParamsInput } from "../types.ts";
+import type { RunningSubagent, SubagentParamsInput, WatchedSubagent } from "../types.ts";
 
 import {
 	formatSubagentBatchLines,
@@ -113,6 +113,11 @@ export interface SubagentToolRuntime extends ChildRunRuntime {
 	loadAgentDefaults(agentName: string | undefined, trustSource: ProjectTrustSource): AgentDefaults | null;
 	launchBackgroundSubagent(params: SubagentParamsInput, ctx: SubagentLaunchContext): Promise<RunningSubagent>;
 	launchSubagent(params: SubagentParamsInput, ctx: SubagentLaunchContext): Promise<RunningSubagent>;
+	launchVerifiedFanOut(
+		params: SubagentParamsInput,
+		agentDefs: AgentDefaults,
+		ctx: SubagentLaunchContext,
+	): Promise<{ running: WatchedSubagent }>;
 	stopRunningSubagent(running: RunningSubagent): Promise<void>;
 }
 

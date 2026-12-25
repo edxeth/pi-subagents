@@ -67,6 +67,9 @@ function harnessRuntime() {
 
 			return makeRunning(params);
 		},
+		launchVerifiedFanOut: async () => {
+			throw new Error("this suite launches no verified run");
+		},
 		watchBackgroundSubagent: async () => new Promise<SubagentResult>(() => {}),
 		watchSubagent: async () => new Promise<SubagentResult>(() => {}),
 		wireSubagentSteerBack: () => {},

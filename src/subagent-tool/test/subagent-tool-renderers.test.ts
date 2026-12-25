@@ -21,6 +21,9 @@ function subagentToolRuntime() {
 		launchSubagent: async () => {
 			throw new Error("renderers never launch");
 		},
+		launchVerifiedFanOut: async () => {
+			throw new Error("renderers never launch");
+		},
 		watchBackgroundSubagent: emptyWatch,
 		watchSubagent: emptyWatch,
 		wireSubagentSteerBack: () => {},

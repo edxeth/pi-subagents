@@ -10,6 +10,7 @@ import {
 	tryAcquireSlots,
 } from "../../src/child-run/spawn-width.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/subagent-tool/subagent-tools.ts";
+import { launchVerifiedFanOut } from "../../src/vf/run/launch.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import type { AgentDefaults } from "../../src/agents/definitions.ts";
 import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/resume/resume-service.ts";
@@ -61,6 +62,7 @@ function registerToolWithRuntime(runtimeOverrides: Partial<SubagentToolRuntime> 
 		loadAgentDefaults: () => ({ spawning: true }),
 		launchBackgroundSubagent: async (params) => makeRunning(params.name),
 		launchSubagent: async (params) => makeRunning(params.name),
+		launchVerifiedFanOut,
 		watchBackgroundSubagent: async () => new Promise<SubagentResult>(() => {}),
 		watchSubagent: async () => new Promise<SubagentResult>(() => {}),
 		wireSubagentSteerBack: () => {},

@@ -2,13 +2,11 @@ import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { describe, it } from "node:test";
 import { assert, createTestDir } from "../../../test/support/index.ts";
+import { DEFAULT_VERIFIER_CANDIDATES } from "../../agents/verifier-candidates.ts";
 import {
 	BUILTIN_VERIFIER_CRITERIA_NAMES,
-	DEFAULT_VERIFIER_CANDIDATES,
 	VerifierCriteriaError,
-	VERIFIER_CANDIDATES_ENV_VAR,
 	getPackagedCriteriaDir,
-	resolveVerifierCandidateCount,
 	resolveVerifierCriteria,
 	resolveVerifiedFanOutLaunch,
 } from "../criteria.ts";
@@ -107,22 +105,6 @@ void describe("verifier criteria resolution (ticket 10)", () => {
 		assert.equal(resolved, join(getPackagedCriteriaDir(), "generic.md"));
 	});
 
-	void it("resolves the candidate count as explicit > env > default, validating the env value", () => {
-		assert.equal(resolveVerifierCandidateCount(undefined), DEFAULT_VERIFIER_CANDIDATES);
-		assert.equal(resolveVerifierCandidateCount(7), 7);
-		process.env[VERIFIER_CANDIDATES_ENV_VAR] = "5";
-		assert.equal(resolveVerifierCandidateCount(undefined), 5);
-		assert.equal(resolveVerifierCandidateCount(7), 7);
-
-		for (const bad of ["1", "0", "-2", "2.5", "three"]) {
-			process.env[VERIFIER_CANDIDATES_ENV_VAR] = bad;
-			assert.throws(
-				() => resolveVerifierCandidateCount(undefined),
-				/PI_SUBAGENT_LLM_VERIFIER_CANDIDATES must be an integer >= 2/,
-			);
-		}
-	});
-
 	void it("combines count, model override, and criteria into one pre-flight seam", () => {
 		const resolved = resolveVerifiedFanOutLaunch(
 			{
@@ -180,17 +162,5 @@ void describe("criteria resolution edges", () => {
 
 		writeFileSync(join(dir, "mine.md"), "criteria body\n");
 		assert.equal(resolveVerifierCriteria("mine.md", dir, dir), join(dir, "mine.md"));
-	});
-
-	void it("candidate count keeps the >= 2 boundary on both the explicit and env paths", () => {
-		assert.equal(resolveVerifierCandidateCount(2), 2);
-		assert.throws(() => resolveVerifierCandidateCount(1), /must be an integer >= 2/);
-		process.env[VERIFIER_CANDIDATES_ENV_VAR] = "2";
-		assert.equal(resolveVerifierCandidateCount(undefined), 2);
-
-		for (const bad of ["1a", "0", "+2"]) {
-			process.env[VERIFIER_CANDIDATES_ENV_VAR] = bad;
-			assert.throws(() => resolveVerifierCandidateCount(undefined), /must be an integer >= 2/);
-		}
 	});
 });

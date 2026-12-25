@@ -39,6 +39,9 @@ function registerKillTool() {
 		launchSubagent: async () => {
 			throw new Error("kill tests never launch");
 		},
+		launchVerifiedFanOut: async () => {
+			throw new Error("kill tests never launch");
+		},
 		watchBackgroundSubagent: async () => {
 			throw new Error("kill tests never watch");
 		},

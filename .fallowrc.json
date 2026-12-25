@@ -58,6 +58,7 @@
 				"name": "pi-free",
 				"patterns": [
 					"src/worktree/*.ts",
+					"src/agents/verifier-candidates.ts",
 					"src/agents/verifier-model-ref.ts",
 					"src/launch-contract/child-launch-env.ts",
 					"src/agents/config-dir.ts",

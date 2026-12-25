@@ -395,6 +395,9 @@ void describe("subagent launch result delivery", () => {
 			launchSubagent: async () => {
 				throw new Error("headless parents never open a pane");
 			},
+			launchVerifiedFanOut: async () => {
+				throw new Error("this suite launches no verified run");
+			},
 			watchBackgroundSubagent: async () =>
 				({
 					name: "scout-1",

@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { MIN_VERIFIER_CANDIDATES } from "./verifier-candidates.ts";
 import { normalizeVerifierModelRef } from "./verifier-model-ref.ts";
 import { getAgentConfigDir, projectAgentsDir, trustedProjectAgentsDir } from "./config-dir.ts";
 import { commaSeparated, type Frontmatter, readFrontmatter, withFrontmatterField } from "./frontmatter.ts";
@@ -189,7 +190,11 @@ function parseAgentDefinition(file: DefinitionFile, frontmatter: Frontmatter) {
 		enabled: lenient("enabled", (raw) => raw !== "false"),
 
 		llmAsVerifier: strictFlag("llm-as-a-verifier"),
-		llmAsVerifierCandidates: strict("llm-as-a-verifier-candidates", integerFrom(2), "an integer >= 2"),
+		llmAsVerifierCandidates: strict(
+			"llm-as-a-verifier-candidates",
+			integerFrom(MIN_VERIFIER_CANDIDATES),
+			`an integer >= ${MIN_VERIFIER_CANDIDATES}`,
+		),
 		llmAsVerifierModel: strict(
 			"llm-as-a-verifier-model",
 			(raw) => (raw ? normalizedVerifierModel(raw, path) : undefined),
