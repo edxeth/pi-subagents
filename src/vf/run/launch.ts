@@ -305,7 +305,7 @@ export async function launchVerifiedFanOut(
 
 	const source = { checkout, snapshot };
 	const planned = await planVerifiedCandidates(params, ctx, { runId, runDir }, attempts, source);
-	const frozenVerifier = resolveFrozenVerifier(verifier, fanout.criteria.path, process.env[MOCK_VERIFIER_ENV]);
+	const frozenVerifier = resolveFrozenVerifier(verifier, fanout.criteriaPath, process.env[MOCK_VERIFIER_ENV]);
 	const request = buildVerifiedRunRequest(params, fanout, source, planned, frozenVerifier, origin);
 
 	const provisioned = await createAttemptWorktrees({

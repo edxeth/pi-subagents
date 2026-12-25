@@ -4,17 +4,14 @@ const LIBRARY_REASONING_EFFORTS = ["off", "low", "high", "max"] as const;
 
 export type LibraryReasoningEffort = (typeof LIBRARY_REASONING_EFFORTS)[number];
 
-const EFFORT_ALIASES = new Map<string, LibraryReasoningEffort>([
-	["off", "off"],
+const EFFORT_BY_WORD = new Map<string, LibraryReasoningEffort>([
+	...LIBRARY_REASONING_EFFORTS.map((effort) => [effort, effort] as const),
 	["disabled", "off"],
 	["none", "off"],
-	["low", "low"],
-	["high", "high"],
-	["max", "max"],
 ]);
 
 export function parseLibraryReasoningEffort(word: string) {
-	return EFFORT_ALIASES.get(word.toLowerCase());
+	return EFFORT_BY_WORD.get(word.toLowerCase());
 }
 
 class VerifierModelError extends Error {

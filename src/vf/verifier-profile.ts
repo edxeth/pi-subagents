@@ -1,16 +1,15 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseEnvString } from "../launch/process/env.ts";
-import { getAgentConfigDir, trustedProjectAgentsDir } from "../agents/config-dir.ts";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
+import { getAgentConfigDir } from "../agents/config-dir.ts";
+import { parseEnvString } from "../launch/process/env.ts";
 import { isJsonObject, parseJson, readJsonObject, type JsonValue } from "../session/session-json.ts";
-import { normalizeVerifierModelRef, parseLibraryReasoningEffort } from "./model-ref.ts";
-import type { LibraryReasoningEffort } from "./model-ref.ts";
+import { findAgentAsset } from "./agent-asset-lookup.ts";
+import { normalizeVerifierModelRef, parseLibraryReasoningEffort, type LibraryReasoningEffort } from "./model-ref.ts";
+import { GENERIC_DOOR, PROVIDER_DOOR_KEY_VARS } from "./verifier/bridge-contract.ts";
 
-export { normalizeVerifierModelRef } from "./model-ref.ts";
-
-export type VerifierProfileSource = "project" | "global";
+const { baseUrlVar: BASE_URL_VAR, apiKeyVar: API_KEY_VAR } = GENERIC_DOOR;
 
 export class VerifierProfileError extends Error {
 	constructor(message: string) {
@@ -20,8 +19,6 @@ export class VerifierProfileError extends Error {
 }
 
 interface VerifierProfile {
-	name: string;
-	source: VerifierProfileSource;
 	path: string;
 	model: string;
 	thinking: LibraryReasoningEffort | null;
@@ -33,13 +30,6 @@ interface ResolvedVerifierModel {
 	model: string;
 	thinking: LibraryReasoningEffort | null;
 	env: Record<string, string>;
-}
-
-function getVerifierProfileDirs(baseCwd: string, trustedProjectCwd: string | null) {
-	return {
-		project: trustedProjectAgentsDir(baseCwd, trustedProjectCwd, "verifiers"),
-		global: join(getAgentConfigDir(), "agents", "verifiers"),
-	};
 }
 
 interface ParsedFrontmatter {
@@ -97,7 +87,7 @@ const ALLOWED_PROFILE_KEYS = new Set(["model", "thinking", "env"]);
 function parseProfileThinking(path: string, thinkingRaw: string | undefined) {
 	if (!thinkingRaw) return null;
 
-	const thinking = parseLibraryReasoningEffort(thinkingRaw) ?? null;
+	const thinking = parseLibraryReasoningEffort(thinkingRaw);
 
 	if (!thinking) {
 		throw new VerifierProfileError(
@@ -132,7 +122,7 @@ function normalizeProfileModel(path: string, modelRaw: string, thinking: Library
 	}
 }
 
-export function parseVerifierProfileSource(name: string, content: string, source: VerifierProfileSource, path: string) {
+export function parseVerifierProfile(content: string, path: string) {
 	const { keys, values, envBlock } = parseFrontmatter(content);
 	const unknown = keys.filter((key) => !ALLOWED_PROFILE_KEYS.has(key));
 
@@ -150,7 +140,7 @@ export function parseVerifierProfileSource(name: string, content: string, source
 	const { provider, model, thinking: mergedThinking } = normalizeProfileModel(path, modelRaw, thinking);
 	const env = envBlock ? parseEnvString(envBlock) : {};
 
-	return { name, source, path, model, thinking: mergedThinking, provider, env } satisfies VerifierProfile;
+	return { path, model, thinking: mergedThinking, provider, env } satisfies VerifierProfile;
 }
 
 class VerifierProfileNotFoundError extends VerifierProfileError {
@@ -161,30 +151,18 @@ class VerifierProfileNotFoundError extends VerifierProfileError {
 }
 
 export function resolveVerifierProfile(name: string, baseCwd: string, trustedProjectCwd: string | null) {
-	const dirs = getVerifierProfileDirs(baseCwd, trustedProjectCwd);
-	const file = `${name}.md`;
-	const projectPath = dirs.project === null ? null : join(dirs.project, file);
+	const { path, tried } = findAgentAsset("verifiers", name, baseCwd, trustedProjectCwd);
 
-	if (projectPath !== null && existsSync(projectPath)) {
-		return parseVerifierProfileSource(name, readFileSync(projectPath, "utf8"), "project", projectPath);
-	}
-
-	const globalPath = join(dirs.global, file);
-
-	if (existsSync(globalPath)) {
-		return parseVerifierProfileSource(name, readFileSync(globalPath, "utf8"), "global", globalPath);
-	}
+	if (path !== undefined) return parseVerifierProfile(readFileSync(path, "utf8"), path);
 
 	throw new VerifierProfileNotFoundError(
-		`Verifier profile "${name}" was not found. Looked for ${[projectPath, globalPath].filter((path) => path !== null).join(" and ")}. A verifier profile is a model+credentials file with model (required), thinking (optional), and env (optional).`,
+		`Verifier profile "${name}" was not found. Looked for ${tried.join(" and ")}. A verifier profile is a model+credentials file with model (required), thinking (optional), and env (optional).`,
 	);
 }
 
-const GENERIC_DOOR_VARS = ["OPENAI_BASE_URL", "OPENAI_API_KEY"] as const;
+const DOOR_FAMILIES = [[BASE_URL_VAR, API_KEY_VAR], ...[...PROVIDER_DOOR_KEY_VARS.values()].map((keyVar) => [keyVar])];
 
-const DOOR_FAMILIES = [GENERIC_DOOR_VARS, ["DEEPSEEK_API_KEY"], ["VERTEX_API_KEY"]] as const;
-
-function assertCompleteProfileDoor(env: Record<string, string>, profilePath: string) {
+function hasProfileDoor(env: Record<string, string>, profilePath: string) {
 	const families = DOOR_FAMILIES.filter((family) => family.some((name) => env[name]));
 
 	if (families.length > 1) {
@@ -193,9 +171,9 @@ function assertCompleteProfileDoor(env: Record<string, string>, profilePath: str
 		);
 	}
 
-	if (env.OPENAI_API_KEY && !env.OPENAI_BASE_URL) {
+	if (env[API_KEY_VAR] && !env[BASE_URL_VAR]) {
 		throw new VerifierProfileError(
-			`verifier profile ${profilePath} sets OPENAI_API_KEY without OPENAI_BASE_URL; a key alone does not name an endpoint.`,
+			`verifier profile ${profilePath} sets ${API_KEY_VAR} without ${BASE_URL_VAR}; a key alone does not name an endpoint.`,
 		);
 	}
 
@@ -279,134 +257,81 @@ function authStoreKey(providerName: string) {
 	return readNonEmptyString(readJsonObject(auth?.[providerName]).key) ?? "";
 }
 
-interface SelectDoorOptions {
-	provider: string | null;
-	modelId: string;
-	profileEnv: Record<string, string>;
-	profilePath: string;
-	processEnv: NodeJS.ProcessEnv;
-}
-
 function genericDoor(baseUrl: string, apiKey: string | undefined) {
-	const entries: Array<[string, string]> = [["OPENAI_BASE_URL", baseUrl]];
+	const entries: Array<[string, string]> = [[BASE_URL_VAR, baseUrl]];
 
-	if (apiKey) entries.push(["OPENAI_API_KEY", apiKey]);
+	if (apiKey) entries.push([API_KEY_VAR, apiKey]);
 
 	return Object.fromEntries(entries);
 }
 
-function orDefault<T>(value: T | undefined, fallback: T | undefined) {
-	return value ?? fallback;
-}
-
-function specificApiKeyVar(provider: string) {
-	return provider === "deepseek" ? "DEEPSEEK_API_KEY" : provider === "gemini" ? "VERTEX_API_KEY" : null;
-}
-
-function piDoorSettings(provider: string, modelId: string, specific: string | null, processEnv: NodeJS.ProcessEnv) {
-	const ep = piEndpointFor(provider, modelId);
-
-	if (!ep) return undefined;
-
-	const exported = specific ? processEnv[specific] : undefined;
-	const key = exported ?? orDefault(ep.apiKey, authStoreKey(provider));
-
-	return genericDoor(ep.baseUrl, key);
-}
-
-function envDoorSettings(specific: string | null, processEnv: NodeJS.ProcessEnv) {
-	const specificKey = specific ? processEnv[specific] : undefined;
-
-	if (specific && specificKey) return { [specific]: specificKey } satisfies Record<string, string> | undefined;
-
-	if (!specific && processEnv.OPENAI_BASE_URL)
-		return genericDoor(processEnv.OPENAI_BASE_URL, processEnv.OPENAI_API_KEY);
-
-	return undefined;
-}
-
-function noUsableEndpointError(modelId: string, provider: string, specific: string | null, profilePath: string) {
-	const wanted = specific ?? "OPENAI_BASE_URL (and OPENAI_API_KEY if the endpoint needs one)";
-
-	return new VerifierProfileError(
-		`verifier model "${modelId}" (provider "${provider}") has no usable endpoint: pi's models.json and models-store.json have no entry for it and ${wanted} is not set. ` +
-			`Add the provider to pi (/login or models.json), export ${specific ?? "OPENAI_BASE_URL"}, or give ${profilePath} an env block with OPENAI_BASE_URL.`,
-	);
-}
-
-function selectDoor(options: SelectDoorOptions) {
-	const { provider, modelId, profileEnv, profilePath, processEnv } = options;
-
-	if (assertCompleteProfileDoor(profileEnv, profilePath)) return {};
+function selectDoor(provider: string | null, modelId: string, profileEnv: Record<string, string>, profilePath: string) {
+	if (hasProfileDoor(profileEnv, profilePath)) return {};
 
 	if (!provider) {
 		throw new VerifierProfileError(
-			`verifier profile ${profilePath} names the model without a provider; write model: provider/${modelId}, or give the profile an env block with OPENAI_BASE_URL (and key if the endpoint needs one).`,
+			`verifier profile ${profilePath} names the model without a provider; write model: provider/${modelId}, or give the profile an env block with ${BASE_URL_VAR} (and key if the endpoint needs one).`,
 		);
 	}
 
-	const specific = specificApiKeyVar(provider);
-	const piSettings = piDoorSettings(provider, modelId, specific, processEnv);
+	const keyVar = PROVIDER_DOOR_KEY_VARS.get(provider);
+	const exportedKey = keyVar === undefined ? undefined : process.env[keyVar];
+	const endpoint = piEndpointFor(provider, modelId);
 
-	if (piSettings) return piSettings;
+	if (endpoint) return genericDoor(endpoint.baseUrl, exportedKey ?? endpoint.apiKey ?? authStoreKey(provider));
 
-	const envSettings = envDoorSettings(specific, processEnv);
+	if (keyVar !== undefined && exportedKey) return { [keyVar]: exportedKey };
 
-	if (envSettings) return envSettings;
+	const exportedUrl = process.env[BASE_URL_VAR];
 
-	throw noUsableEndpointError(modelId, provider, specific, profilePath);
+	if (keyVar === undefined && exportedUrl) return genericDoor(exportedUrl, process.env[API_KEY_VAR]);
+
+	const wanted = keyVar ?? `${BASE_URL_VAR} (and ${API_KEY_VAR} if the endpoint needs one)`;
+
+	throw new VerifierProfileError(
+		`verifier model "${modelId}" (provider "${provider}") has no usable endpoint: pi's models.json and models-store.json have no entry for it and ${wanted} is not set. ` +
+			`Add the provider to pi (/login or models.json), export ${keyVar ?? BASE_URL_VAR}, or give ${profilePath} an env block with ${BASE_URL_VAR}.`,
+	);
+}
+
+function resolveConfiguredProfile(name: string | undefined, baseCwd: string, trustedProjectCwd: string | null) {
+	try {
+		return resolveVerifierProfile(name ?? "default", baseCwd, trustedProjectCwd);
+	} catch (error) {
+		if (!name && error instanceof VerifierProfileNotFoundError) {
+			throw new VerifierProfileError("the verifier model is not configured for this agent — a user setup decision.");
+		}
+
+		throw error;
+	}
 }
 
 export function resolveVerifierModel(options: {
 	override?: string | undefined;
 	baseCwd: string;
 	trustedProjectCwd: string | null;
-	env?: NodeJS.ProcessEnv;
 }) {
 	const override = options.override?.trim();
-	const processEnv = options.env ?? process.env;
 
-	if (override && override.includes("/")) {
-		const ref = normalizeVerifierModelRef(override);
+	if (override?.includes("/")) {
+		const { provider, modelId, thinking } = normalizeVerifierModelRef(override);
 
 		return {
-			model: ref.modelId,
-			thinking: ref.thinking,
-			env: selectDoor({
-				provider: ref.provider,
-				modelId: ref.modelId,
-				profileEnv: {},
-				profilePath: "the agent file",
-				processEnv,
-			}),
+			model: modelId,
+			thinking,
+			env: selectDoor(provider, modelId, {}, "the agent file"),
 		} satisfies ResolvedVerifierModel;
 	}
 
-	const profileName = override ?? "default";
-	let profile: VerifierProfile;
-
-	try {
-		profile = resolveVerifierProfile(profileName, options.baseCwd, options.trustedProjectCwd);
-	} catch (error) {
-		if (!override && error instanceof VerifierProfileNotFoundError) {
-			throw new VerifierProfileError("the verifier model is not configured for this agent — a user setup decision.");
-		}
-
-		throw error;
-	}
+	const { provider, model, thinking, env, path } = resolveConfiguredProfile(
+		override,
+		options.baseCwd,
+		options.trustedProjectCwd,
+	);
 
 	return {
-		model: profile.model,
-		thinking: profile.thinking,
-		env: {
-			...selectDoor({
-				provider: profile.provider,
-				modelId: profile.model,
-				profileEnv: profile.env,
-				profilePath: profile.path,
-				processEnv,
-			}),
-			...profile.env,
-		},
+		model,
+		thinking,
+		env: { ...selectDoor(provider, model, env, path), ...env },
 	} satisfies ResolvedVerifierModel;
 }

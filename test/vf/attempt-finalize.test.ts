@@ -22,8 +22,8 @@ import {
 } from "../../src/vf/supervisor/attempt-worktrees.ts";
 import {
 	collapseDuplicates,
+	finishedCandidates,
 	selectWinner,
-	settleCandidates,
 	SettleAbort,
 } from "../../src/vf/supervisor/verified-settle.ts";
 import { gitLine, gitOut, isolateGitForSuite } from "../support/git-repository.ts";
@@ -349,21 +349,17 @@ void describe("VF stop capture and candidate selection (real git, real processes
 		assert.ok(manifest.candidates[0].capture, manifest.candidates[0].captureError);
 		assert.equal(manifest.candidates[1].capture, undefined);
 
-		const settled = settleCandidates(manifest);
+		assert.match(manifest.candidates[1].captureError ?? "", /is not proven stopped/);
 
-		assert.equal(settled[0].completed, true);
-		assert.equal(settled[1].completed, false, "an attempt without a saved capture is not a candidate");
-		assert.equal(settled[1].distinctKey, null);
-		assert.match(settled[1].snapshotError ?? "", /is not proven stopped/);
-
-		const { distinct } = collapseDuplicates(settled);
+		const finished = finishedCandidates(manifest);
 
 		assert.deepEqual(
-			distinct.map((candidate) => candidate.spec.index),
+			finished.map((candidate) => candidate.spec.index),
 			[first.index],
+			"an attempt without a saved capture is not a candidate",
 		);
 		await assert.rejects(
-			selectWinner(manifest, fixture.runDir, distinct, [], []),
+			selectWinner(manifest, fixture.runDir, collapseDuplicates(finished), new AbortController().signal),
 			(error) => error instanceof SettleAbort && error.code === "insufficient-distinct-candidates",
 		);
 		assert.equal(existsSync(second.worktree), true, "the uncaptured attempt keeps its folder");

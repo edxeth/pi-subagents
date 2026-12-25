@@ -8,6 +8,7 @@ import { getProjectCacheDir } from "../../cache-paths.ts";
 import { isPidAlive } from "../../process/pid-liveness.ts";
 import { resolveSupervisorRuntime } from "../supervisor/spawn.ts";
 import { defaultVerifierCachePath } from "../verifier/bridge.ts";
+import { RETRYABLE_VERIFICATION_FAILURE_CODES } from "../verifier/bridge-contract.ts";
 import {
 	isLegacyVerifiedRun,
 	isTerminalRunState,
@@ -19,7 +20,7 @@ import {
 	type VerifiedRunManifest,
 } from "./types.ts";
 import { takeVerifiedRunCareLease } from "./run-leases.ts";
-import { isRetryableFailureCode, RETRYABLE_VERIFICATION_FAILURE_CODES, verifiedRunPhase } from "./run-finality.ts";
+import { isRetryableFailureCode, verifiedRunPhase } from "./run-finality.ts";
 
 const RUN_POLL_MS = 250;
 

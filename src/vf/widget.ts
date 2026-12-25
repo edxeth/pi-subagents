@@ -6,17 +6,15 @@ export interface VerifiedCandidateDisplay {
 	sessionFile: string;
 	settled: boolean;
 	exitCode: number | null;
-	exitSignal: string | null;
 }
 
 interface VerifiedRunDisplay {
-	runId: string;
 	state: VerifiedRunManifest["state"];
 	candidateCount: number;
 	candidates: VerifiedCandidateDisplay[];
 }
 
-const displayCache = new Map<string, { mtimeMs: number; display: VerifiedRunDisplay | null }>();
+const displayCache = new Map<string, { mtimeMs: number; display: VerifiedRunDisplay }>();
 
 export function readVerifiedRunDisplay(runDir: string) {
 	try {
@@ -27,7 +25,6 @@ export function readVerifiedRunDisplay(runDir: string) {
 		const manifest = readVerifiedRunManifest(runDir);
 
 		const display: VerifiedRunDisplay = {
-			runId: manifest.runId,
 			state: manifest.state,
 			candidateCount: manifest.request.candidateCount,
 			candidates: manifest.request.candidates.map((spec) => {
@@ -38,7 +35,6 @@ export function readVerifiedRunDisplay(runDir: string) {
 					sessionFile: spec.sessionFile,
 					settled: runtime?.settled ?? false,
 					exitCode: runtime?.exitCode ?? null,
-					exitSignal: runtime?.exitSignal ?? null,
 				};
 			}),
 		};
@@ -47,7 +43,7 @@ export function readVerifiedRunDisplay(runDir: string) {
 
 		return display;
 	} catch {
-		displayCache.set(runDir, { mtimeMs: -1, display: null });
+		displayCache.delete(runDir);
 
 		return null;
 	}

@@ -1,4 +1,4 @@
-import { Type } from "typebox";
+import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
 import {
 	readJsonNumber,
@@ -8,26 +8,57 @@ import {
 	type JsonValue,
 } from "../../session/session-json.ts";
 
-const VERIFIER_BRIDGE_ERROR_KINDS = [
-	"malformed-request",
-	"credentials",
-	"criteria",
-	"verifier-error",
-	"capability",
-	"degenerate-scores",
-	"comparison-count",
-	"cache",
-	"timeout",
-	"cancelled",
-	"spawn",
-	"protocol",
-	"runtime",
-] as const;
+const VERIFICATION_FAILED = { runCode: "verifier-failed", retryable: true } as const;
 
-export type VerifierBridgeErrorKind = (typeof VERIFIER_BRIDGE_ERROR_KINDS)[number];
+const VERIFIER_FAILURES = {
+	"malformed-request": VERIFICATION_FAILED,
+	credentials: { runCode: "credentials", retryable: false },
+	criteria: VERIFICATION_FAILED,
+	"verifier-error": VERIFICATION_FAILED,
+	capability: { runCode: "capability", retryable: false },
+	"degenerate-scores": { runCode: "degenerate-scores", retryable: true },
+	"comparison-count": { runCode: "comparison-count", retryable: true },
+	cache: { runCode: "cache", retryable: true },
+	timeout: VERIFICATION_FAILED,
+	cancelled: VERIFICATION_FAILED,
+	spawn: VERIFICATION_FAILED,
+	protocol: VERIFICATION_FAILED,
+	runtime: VERIFICATION_FAILED,
+} as const;
+
+export type VerifierBridgeErrorKind = keyof typeof VERIFIER_FAILURES;
+
+function isVerifierBridgeErrorKind(kind: string): kind is VerifierBridgeErrorKind {
+	return Object.hasOwn(VERIFIER_FAILURES, kind);
+}
 
 export function readVerifierBridgeErrorKind(kind: string) {
-	return VERIFIER_BRIDGE_ERROR_KINDS.find((known) => known === kind);
+	return isVerifierBridgeErrorKind(kind) ? kind : undefined;
+}
+
+export const RETRYABLE_VERIFICATION_FAILURE_CODES: readonly string[] = [
+	...new Set(Object.values(VERIFIER_FAILURES).flatMap(({ runCode, retryable }) => (retryable ? [runCode] : []))),
+];
+
+export function selectionFailureCode(kind: VerifierBridgeErrorKind) {
+	return VERIFIER_FAILURES[kind].runCode;
+}
+
+export function probeFailureCode(kind: VerifierBridgeErrorKind) {
+	const { runCode, retryable } = VERIFIER_FAILURES[kind];
+
+	return retryable ? "probe-failed" : runCode;
+}
+
+const EXIT_CODE_KINDS = new Map<number | null, VerifierBridgeErrorKind>([
+	[2, "malformed-request"],
+	[3, "credentials"],
+	[6, "capability"],
+	[22, "criteria"],
+]);
+
+export function kindOfExitCode(exitCode: number | null) {
+	return EXIT_CODE_KINDS.get(exitCode) ?? "verifier-error";
 }
 
 export interface VerifierBridgeErrorDetail {
@@ -57,6 +88,21 @@ export class VerifierBridgeError extends Error {
 	}
 }
 
+export const GENERIC_DOOR = { baseUrlVar: "OPENAI_BASE_URL", apiKeyVar: "OPENAI_API_KEY" } as const;
+
+export const PROVIDER_DOOR_KEY_VARS: ReadonlyMap<string, string> = new Map([
+	["deepseek", "DEEPSEEK_API_KEY"],
+	["gemini", "VERTEX_API_KEY"],
+]);
+
+export const VERIFIER_INTERFACE_VARS: readonly string[] = [
+	GENERIC_DOOR.baseUrlVar,
+	GENERIC_DOOR.apiKeyVar,
+	...PROVIDER_DOOR_KEY_VARS.values(),
+	"DEEPSEEK_EFFORT",
+	"DEEPSEEK_MAX_TOKENS",
+];
+
 export const MOCK_VERIFIER_SCHEMA = Type.Union([Type.Object({}), Type.Null()]);
 
 export interface MockVerifierConfig {
@@ -70,30 +116,18 @@ export interface MockVerifierConfig {
 	degradeForSelect?: boolean;
 }
 
-export interface VerifierSelectRequest {
-	problem: string;
-	candidates: string[];
-	criteriaPath: string;
+export interface VerifierSettings {
 	model: string;
 	thinking?: string | null;
-	nEvaluations?: number;
-	benchmark?: boolean;
-	pivots?: number;
-	seed?: number;
-	maxWorkers?: number | null;
-	cachePath?: string | null;
+	criteriaPath: string;
 	env?: Record<string, string>;
 	mockVerifier?: MockVerifierConfig | null;
 }
 
-export interface VerifierUsage {
-	calls: number;
-	input_tokens?: number;
-	cached_input_tokens?: number;
-	uncached_input_tokens?: number;
-	output_tokens?: number;
-	reasoning_tokens?: number;
-	cache_hit_rate?: number;
+export interface VerifierSelectRequest extends VerifierSettings {
+	problem: string;
+	candidates: string[];
+	cachePath?: string | null;
 }
 
 const USAGE_SCHEMA = Type.Object({
@@ -124,15 +158,7 @@ const SELECT_RESPONSE_SCHEMA = Type.Object({
 	elapsedMs: Type.Optional(Type.Number()),
 });
 
-const CRITERION_SCHEMA = Type.Object({ id: Type.String(), name: Type.String(), description: Type.String() });
-
-const PREVIEW_RESPONSE_SCHEMA = Type.Object({
-	ok: Type.Literal(true),
-	kind: Type.Literal("preview"),
-	criteriaPath: Type.String(),
-	groundTruthNote: Type.String(),
-	criteria: Type.Array(CRITERION_SCHEMA),
-});
+export type VerifierSelectResponse = Static<typeof SELECT_RESPONSE_SCHEMA>;
 
 const PROBE_RESPONSE_SCHEMA = Type.Object({
 	ok: Type.Literal(true),
@@ -145,250 +171,128 @@ const PROBE_RESPONSE_SCHEMA = Type.Object({
 	elapsedMs: Type.Optional(Type.Number()),
 });
 
-export interface VerifierSelectResponse {
-	ok: true;
-	kind: "select";
-	model: string;
-	thinking?: string | null;
-	winnerIndex: number;
-	ranking: number[];
-	scores: number[];
-	criteria: string[];
-	nComparisons: number;
-	expectedComparisons: number;
-	usage: VerifierUsage;
-	cache?: { path: string; bytes: number } | null;
-	elapsedMs?: number;
+function blankTextProblems(fields: Record<string, string>) {
+	return Object.entries(fields).flatMap(([name, text]) => (text?.trim() ? [] : [`${name} must be a non-empty string`]));
 }
 
-interface PreviewCriteriaResponse {
-	ok: true;
-	kind: "preview";
-	criteriaPath: string;
-	groundTruthNote: string;
-	criteria: Array<{ id: string; name: string; description: string }>;
+function candidateProblems(candidates: string[]) {
+	if (candidates.length === 0) return ["candidates must be a non-empty array"];
+
+	return candidates.flatMap((trace, index) =>
+		trace.trim() ? [] : [`candidates[${index}] must be a non-empty string`],
+	);
 }
 
-export interface VerifierProbeRequest {
-	model: string;
-	thinking?: string | null;
-	criteriaPath: string;
-	env?: Record<string, string>;
-	mockVerifier?: MockVerifierConfig | null;
+function assertRequest(kind: "select" | "probe", problems: string[]) {
+	if (problems.length === 0) return;
+
+	throw new VerifierBridgeError("malformed-request", `invalid ${kind} request: ${problems.join("; ")}`);
 }
 
-interface VerifierProbeResponse {
-	ok: true;
-	kind: "probe";
-	model: string;
-	thinking?: string | null;
-	coverage: { scoreA: string[]; scoreB: string[] };
-	canary: { goodScore: number; badScore: number; margin: number };
-	usage: VerifierUsage;
-	elapsedMs?: number;
+function verifierPayloadFields(verifier: VerifierSettings) {
+	return {
+		model: verifier.model,
+		thinking: verifier.thinking ?? null,
+		criteriaPath: verifier.criteriaPath,
+		env: verifier.env ?? {},
+		mockVerifier: verifier.mockVerifier ?? null,
+	};
 }
 
-export function assertSelectRequest(request: VerifierSelectRequest) {
-	const problems: string[] = [];
+export function buildSelectPayload(request: VerifierSelectRequest) {
+	const { problem, candidates, criteriaPath, model } = request;
 
-	if (!request.problem?.trim()) problems.push("problem must be a non-empty string");
+	assertRequest("select", [
+		...blankTextProblems({ problem }),
+		...candidateProblems(candidates),
+		...blankTextProblems({ criteriaPath, model }),
+	]);
 
-	if (!Array.isArray(request.candidates) || request.candidates.length === 0) {
-		problems.push("candidates must be a non-empty array");
-	} else {
-		request.candidates.forEach((trace, index) => {
-			if (!readJsonString(trace)?.trim()) problems.push(`candidates[${index}] must be a non-empty string`);
-		});
-	}
-
-	if (!request.criteriaPath?.trim()) problems.push("criteriaPath must be a non-empty string");
-
-	if (!request.model?.trim()) problems.push("model must be a non-empty string");
-
-	if (problems.length > 0) {
-		throw new VerifierBridgeError("malformed-request", `invalid select request: ${problems.join("; ")}`);
-	}
+	return {
+		kind: "select",
+		problem,
+		candidates,
+		cachePath: request.cachePath ?? null,
+		nEvaluations: 4,
+		pivots: 2,
+		seed: 0,
+		maxWorkers: null,
+		...verifierPayloadFields(request),
+	} as const;
 }
+
+export function buildProbePayload(verifier: VerifierSettings) {
+	const { model, criteriaPath } = verifier;
+
+	assertRequest("probe", blankTextProblems({ model, criteriaPath }));
+
+	return { kind: "probe", ...verifierPayloadFields(verifier) } as const;
+}
+
+export type VerifierRunnerPayload = ReturnType<typeof buildSelectPayload> | ReturnType<typeof buildProbePayload>;
 
 function hasText(value: JsonValue | undefined) {
 	return Boolean(readJsonString(value));
 }
 
-interface SelectResponseRule {
-	problem: string;
-	failed: (response: JsonObject, candidateCount: number) => boolean;
+function isCandidateIndex(index: number | undefined, candidateCount: number) {
+	return index !== undefined && Number.isInteger(index) && index >= 0 && index < candidateCount;
 }
 
-const SELECT_RESPONSE_RULES: readonly SelectResponseRule[] = [
-	{
-		problem: "response is not an ok select result",
-		failed: (r) => r.ok !== true || r.kind !== "select",
-	},
-	{
-		problem: "winnerIndex is not a valid candidate index",
-		failed: (r, candidateCount) => {
-			const winnerIndex = readJsonNumber(r.winnerIndex);
-
-			return (
-				winnerIndex === undefined || !Number.isInteger(winnerIndex) || winnerIndex < 0 || winnerIndex >= candidateCount
-			);
-		},
-	},
-	{
-		problem: "ranking is not a permutation of the candidate indices",
-		failed: (r, candidateCount) =>
-			!Array.isArray(r.ranking) || r.ranking.length !== candidateCount || new Set(r.ranking).size !== candidateCount,
-	},
-	{
-		problem: "scores must be one number per candidate",
-		failed: (r, candidateCount) =>
-			!Array.isArray(r.scores) ||
-			r.scores.length !== candidateCount ||
-			r.scores.some((score) => readJsonNumber(score) === undefined),
-	},
-	{
-		problem: "criteria must be a non-empty string array",
-		failed: (r) =>
-			!Array.isArray(r.criteria) || r.criteria.length === 0 || r.criteria.some((criterion) => !hasText(criterion)),
-	},
-	{
-		problem: "comparison counts missing",
-		failed: (r) => readJsonNumber(r.nComparisons) === undefined || readJsonNumber(r.expectedComparisons) === undefined,
-	},
-	{ problem: "model echo missing", failed: (r) => !hasText(r.model) },
-	{ problem: "usage block missing", failed: (r) => readJsonNumber(readJsonObject(r.usage).calls) === undefined },
-];
-
-export function validateSelectResponse(response: JsonValue, candidateCount: number) {
-	const r = readJsonObject(response);
-	const problems = SELECT_RESPONSE_RULES.flatMap((rule) => (rule.failed(r, candidateCount) ? [rule.problem] : []));
-
-	if (problems.length === 0) {
-		if (Value.Check(SELECT_RESPONSE_SCHEMA, response)) {
-			const checked: VerifierSelectResponse = response;
-
-			return checked;
-		}
-
-		problems.push("response fields have the wrong types");
-	}
-
-	throw new VerifierBridgeError("protocol", `select response failed validation: ${problems.join("; ")}`);
+function lacksCallCount(response: JsonObject) {
+	return readJsonNumber(readJsonObject(response.usage).calls) === undefined;
 }
 
-export function validatePreviewResponse(response: JsonValue) {
-	const r = readJsonObject(response);
-
-	if (r.ok !== true || r.kind !== "preview") return undefined;
-
-	if (!Array.isArray(r.criteria) || r.criteria.length === 0) {
-		throw new VerifierBridgeError("protocol", "preview response carried no criteria");
-	}
-
-	if (!Value.Check(PREVIEW_RESPONSE_SCHEMA, response)) {
-		throw new VerifierBridgeError("protocol", "preview response fields have the wrong types");
-	}
-
-	const checked: PreviewCriteriaResponse = response;
-
-	return checked;
-}
-
-export interface VerifierSelectPayload {
-	kind: "select";
-	problem: string;
-	candidates: string[];
-	criteriaPath: string;
-	model: string;
-	thinking: string | null;
-	nEvaluations: number;
-	pivots: number;
-	seed: number;
-	maxWorkers: number | null;
-	cachePath: string | null;
-	env: Record<string, string>;
-	mockVerifier: MockVerifierConfig | null;
-}
-
-export interface VerifierPreviewPayload {
-	kind: "preview";
-	criteriaPath: string;
-}
-
-export interface VerifierProbePayload {
-	kind: "probe";
-	model: string;
-	thinking: string | null;
-	criteriaPath: string;
-	env: Record<string, string>;
-	mockVerifier: MockVerifierConfig | null;
-}
-
-export type VerifierRunnerPayload = VerifierSelectPayload | VerifierPreviewPayload | VerifierProbePayload;
-
-function orDefault<T>(value: T | null | undefined, fallback: T) {
-	return value ?? fallback;
-}
-
-function selectSamplingOptions(request: VerifierSelectRequest) {
-	return {
-		nEvaluations: orDefault(request.nEvaluations, request.benchmark ? 8 : 4),
-		pivots: orDefault(request.pivots, 2),
-		seed: orDefault(request.seed, 0),
-	};
-}
-
-function selectRunnerOptions(request: VerifierSelectRequest) {
-	return {
-		thinking: orDefault(request.thinking, null),
-		maxWorkers: orDefault(request.maxWorkers, null),
-		cachePath: orDefault(request.cachePath, null),
-		env: orDefault(request.env, {}),
-		mockVerifier: orDefault(request.mockVerifier, null),
-	};
-}
-
-export function buildSelectPayload(request: VerifierSelectRequest) {
-	return {
-		kind: "select",
-		problem: request.problem,
-		candidates: request.candidates,
-		criteriaPath: request.criteriaPath,
-		model: request.model,
-		...selectSamplingOptions(request),
-		...selectRunnerOptions(request),
-	} satisfies VerifierSelectPayload;
-}
-
-export function assertProbeRequest(request: VerifierProbeRequest) {
-	const problems: string[] = [];
-
-	if (!request.model?.trim()) problems.push("model must be a non-empty string");
-
-	if (!request.criteriaPath?.trim()) problems.push("criteriaPath must be a non-empty string");
-
-	if (problems.length > 0) {
-		throw new VerifierBridgeError("malformed-request", `invalid probe request: ${problems.join("; ")}`);
-	}
-}
-
-export function buildProbePayload(request: VerifierProbeRequest) {
-	return {
-		kind: "probe",
-		model: request.model,
-		criteriaPath: request.criteriaPath,
-		thinking: orDefault(request.thinking, null),
-		env: orDefault(request.env, {}),
-		mockVerifier: orDefault(request.mockVerifier, null),
-	} satisfies VerifierProbePayload;
-}
-
-interface ProbeResponseRule {
+interface ResponseRule {
 	problem: string;
 	failed: (response: JsonObject) => boolean;
 }
 
-const PROBE_RESPONSE_RULES: readonly ProbeResponseRule[] = [
+function selectResponseRules(candidateCount: number) {
+	return [
+		{
+			problem: "response is not an ok select result",
+			failed: (r) => r.ok !== true || r.kind !== "select",
+		},
+		{
+			problem: "winnerIndex is not a valid candidate index",
+			failed: (r) => !isCandidateIndex(readJsonNumber(r.winnerIndex), candidateCount),
+		},
+		{
+			problem: "ranking is not a permutation of the candidate indices",
+			failed: (r) =>
+				!Array.isArray(r.ranking) ||
+				r.ranking.length !== candidateCount ||
+				new Set(r.ranking).size !== candidateCount ||
+				r.ranking.map(readJsonNumber).some((index) => index !== undefined && !isCandidateIndex(index, candidateCount)),
+		},
+		{
+			problem: "scores must be one number per candidate",
+			failed: (r) =>
+				!Array.isArray(r.scores) ||
+				r.scores.length !== candidateCount ||
+				r.scores.some((score) => readJsonNumber(score) === undefined),
+		},
+		{
+			problem: "criteria must be a non-empty string array",
+			failed: (r) =>
+				!Array.isArray(r.criteria) || r.criteria.length === 0 || r.criteria.some((criterion) => !hasText(criterion)),
+		},
+		{
+			problem: "comparison counts missing",
+			failed: (r) =>
+				readJsonNumber(r.nComparisons) === undefined || readJsonNumber(r.expectedComparisons) === undefined,
+		},
+		{ problem: "model echo missing", failed: (r) => !hasText(r.model) },
+		{ problem: "usage block missing", failed: lacksCallCount },
+	] satisfies ResponseRule[];
+}
+
+function lacksEntries(value: JsonValue | undefined) {
+	return !Array.isArray(value) || value.length === 0;
+}
+
+const PROBE_RESPONSE_RULES: readonly ResponseRule[] = [
 	{
 		problem: "response is not an ok probe result",
 		failed: (r) => r.ok !== true || r.kind !== "probe",
@@ -397,44 +301,44 @@ const PROBE_RESPONSE_RULES: readonly ProbeResponseRule[] = [
 	{
 		problem: "coverage block missing",
 		failed: (r) => {
-			const coverage = readJsonObject(r.coverage);
+			const { scoreA, scoreB } = readJsonObject(r.coverage);
 
-			return (
-				!Array.isArray(coverage.scoreA) ||
-				coverage.scoreA.length === 0 ||
-				!Array.isArray(coverage.scoreB) ||
-				coverage.scoreB.length === 0
-			);
+			return lacksEntries(scoreA) || lacksEntries(scoreB);
 		},
 	},
 	{
 		problem: "canary block missing",
 		failed: (r) => {
-			const canary = readJsonObject(r.canary);
+			const { goodScore, badScore, margin } = readJsonObject(r.canary);
 
-			return (
-				readJsonNumber(canary.goodScore) === undefined ||
-				readJsonNumber(canary.badScore) === undefined ||
-				readJsonNumber(canary.margin) === undefined
-			);
+			return [goodScore, badScore, margin].some((score) => readJsonNumber(score) === undefined);
 		},
 	},
-	{ problem: "usage block missing", failed: (r) => readJsonNumber(readJsonObject(r.usage).calls) === undefined },
+	{ problem: "usage block missing", failed: lacksCallCount },
 ];
 
-export function validateProbeResponse(response: JsonValue) {
-	const r = readJsonObject(response);
-	const problems = PROBE_RESPONSE_RULES.flatMap((rule) => (rule.failed(r) ? [rule.problem] : []));
+function checkedResponse<Schema extends TSchema>(
+	kind: "select" | "probe",
+	schema: Schema,
+	rules: readonly ResponseRule[],
+	response: JsonValue,
+) {
+	const fields = readJsonObject(response);
+	const problems = rules.flatMap((rule) => (rule.failed(fields) ? [rule.problem] : []));
 
 	if (problems.length === 0) {
-		if (Value.Check(PROBE_RESPONSE_SCHEMA, response)) {
-			const checked: VerifierProbeResponse = response;
-
-			return checked;
-		}
+		if (Value.Check(schema, response)) return response;
 
 		problems.push("response fields have the wrong types");
 	}
 
-	throw new VerifierBridgeError("protocol", `probe response failed validation: ${problems.join("; ")}`);
+	throw new VerifierBridgeError("protocol", `${kind} response failed validation: ${problems.join("; ")}`);
+}
+
+export function validateSelectResponse(response: JsonValue, candidateCount: number) {
+	return checkedResponse("select", SELECT_RESPONSE_SCHEMA, selectResponseRules(candidateCount), response);
+}
+
+export function validateProbeResponse(response: JsonValue) {
+	return checkedResponse("probe", PROBE_RESPONSE_SCHEMA, PROBE_RESPONSE_RULES, response);
 }

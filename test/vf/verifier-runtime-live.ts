@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { after, before, describe, it } from "node:test";
 import { parseJson, readJsonBoolean, readJsonString } from "../../src/session/session-json.ts";
 import { getPackagedCriteriaDir } from "../../src/vf/criteria.ts";
@@ -15,6 +15,7 @@ import {
 	describeVerifierBridgeContract,
 	describeVerifierCapabilityContract,
 	minimalVerifierEnv,
+	readRuntimeMarker,
 	runtimePython,
 } from "../support/verifier-runtime-contract.ts";
 
@@ -37,14 +38,14 @@ export function registerVerifierRuntimeLiveSuites() {
 		});
 
 		void it("provisions a pinned, validated venv (uv preferred, python3-venv fallback) and reports repair steps on failure", () => {
-			process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = join(root, "venv-a");
-			const info = ensureVerifierRuntime();
-			assert.strictEqual(info.version, LLM_VERIFIER_VERSION);
-			assert.ok(info.provisioner === "uv" || info.provisioner === "python3-venv");
-			assert.strictEqual(info.reused, false);
-			assert.ok(existsSync(join(info.root, "marker.json")));
+			const venvRoot = join(root, "venv-a");
+			process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = venvRoot;
+			const python = ensureVerifierRuntime();
+			const marker = readRuntimeMarker(venvRoot);
+			assert.strictEqual(marker.version, LLM_VERIFIER_VERSION);
+			assert.ok(marker.provisioner === "uv" || marker.provisioner === "python3-venv");
 
-			const probe = spawnSync(info.python, ["-c", "import llm_verifier; print(llm_verifier.__version__)"], {
+			const probe = spawnSync(python, ["-c", "import llm_verifier; print(llm_verifier.__version__)"], {
 				env: minimalVerifierEnv(),
 			});
 
@@ -53,9 +54,11 @@ export function registerVerifierRuntimeLiveSuites() {
 		});
 
 		void it("reuses the existing venv without reinstalling", () => {
-			process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = join(root, "venv-a");
-			const info = ensureVerifierRuntime();
-			assert.strictEqual(info.reused, true);
+			const venvRoot = join(root, "venv-a");
+			process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = venvRoot;
+			const installed = readRuntimeMarker(venvRoot);
+			ensureVerifierRuntime();
+			assert.deepStrictEqual(readRuntimeMarker(venvRoot), installed, "a reused runtime keeps its install marker");
 		});
 
 		void it("re-provisions on version drift (stale marker)", () => {
@@ -66,9 +69,8 @@ export function registerVerifierRuntimeLiveSuites() {
 				join(driftRoot, "marker.json"),
 				JSON.stringify({ version: "0.0.0", provisioner: "uv", createdAt: "x" }),
 			);
-			const info = ensureVerifierRuntime();
-			assert.strictEqual(info.reused, false);
-			assert.strictEqual(info.version, LLM_VERIFIER_VERSION);
+			ensureVerifierRuntime();
+			assert.strictEqual(readRuntimeMarker(driftRoot).version, LLM_VERIFIER_VERSION);
 		});
 
 		void it("reports exact repair steps when install fails", () => {

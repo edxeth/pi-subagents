@@ -2,7 +2,6 @@ import { describe, it } from "node:test";
 import { assert } from "../../../../test/support/index.ts";
 import {
 	readVerifierBridgeErrorKind,
-	validatePreviewResponse,
 	validateProbeResponse,
 	validateSelectResponse,
 	VerifierBridgeError,
@@ -73,6 +72,7 @@ void describe("select response validation", () => {
 			[{ winnerIndex: "1" }, "winnerIndex is not a valid candidate index"],
 			[{ ranking: [1, 1, 2] }, "ranking is not a permutation of the candidate indices"],
 			[{ ranking: [1, 0] }, "ranking is not a permutation of the candidate indices"],
+			[{ ranking: [1, 2, 3] }, "ranking is not a permutation of the candidate indices"],
 			[{ scores: [1, "x", 2] }, "scores must be one number per candidate"],
 			[{ scores: [1] }, "scores must be one number per candidate"],
 			[{ criteria: [] }, "criteria must be a non-empty string array"],
@@ -107,7 +107,7 @@ void describe("select response validation", () => {
 	});
 });
 
-void describe("probe and preview response validation", () => {
+void describe("probe response validation", () => {
 	void it("accepts a probe that carries the required blocks", () => {
 		assert.equal(validateProbeResponse(probeResponse()).canary.margin, 1);
 	});
@@ -127,24 +127,6 @@ void describe("probe and preview response validation", () => {
 				`probe response failed validation: ${problem}`,
 			);
 		}
-	});
-
-	void it("recognizes a preview, ignores other responses, and rejects an empty criteria list", () => {
-		const preview = {
-			ok: true,
-			kind: "preview",
-			criteriaPath: "/c.md",
-			groundTruthNote: "note",
-			criteria: [{ id: "a", name: "A", description: "d" }],
-		};
-
-		assert.equal(validatePreviewResponse(preview)?.criteria.length, 1);
-		assert.equal(validatePreviewResponse({ ok: false }), undefined);
-		assert.equal(validatePreviewResponse(null), undefined);
-		assert.equal(
-			protocolFailure(() => validatePreviewResponse({ ...preview, criteria: [] })),
-			"preview response carried no criteria",
-		);
 	});
 });
 

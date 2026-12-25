@@ -1,14 +1,14 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
-import { isJsonObject, parseJson, readJsonString } from "../../src/session/session-json.ts";
+import { isJsonObject, parseJson, readJsonObject, readJsonString } from "../../src/session/session-json.ts";
 import {
 	BUILTIN_VERIFIER_CRITERIA_NAMES,
 	getPackagedCriteriaDir,
 	resolveVerifierCriteria,
 } from "../../src/vf/criteria.ts";
 import type { RunBridgeOptions } from "../../src/vf/verifier/bridge.ts";
-import { previewVerifierCriteria, runVerifierProbe, runVerifierSelect } from "../../src/vf/verifier/bridge.ts";
+import { runVerifierProbe, runVerifierSelect } from "../../src/vf/verifier/bridge.ts";
 import { type MockVerifierConfig, VerifierBridgeError } from "../../src/vf/verifier/bridge-contract.ts";
 import { ensureVerifierRuntime } from "../../src/vf/verifier/venv.ts";
 import { assert, createTestDir, removeCreatedTestDir } from "./index.ts";
@@ -48,12 +48,16 @@ function mockConfig(extra: MockVerifierConfig = {}) {
 	return { goodMarker: "done-marker-good", midMarker: "mid-marker", ...extra };
 }
 
+export function readRuntimeMarker(root: string) {
+	return readJsonObject(parseJson(readFileSync(join(root, "marker.json"), "utf8")));
+}
+
 export function runtimePython(root: string) {
 	const saved = process.env.PI_SUBAGENT_LLM_VERIFIER_VENV;
 	process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = root;
 
 	try {
-		return ensureVerifierRuntime().python;
+		return ensureVerifierRuntime();
 	} finally {
 		if (saved === undefined) delete process.env.PI_SUBAGENT_LLM_VERIFIER_VENV;
 		else process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = saved;
@@ -63,16 +67,21 @@ export function runtimePython(root: string) {
 export function describeVerifierBridgeContract(label: string, runtimeRoot: () => string) {
 	void describe(`verifier bridge (NDJSON one-shot) on the ${label}`, () => {
 		const dir = createTestDir();
-		let python: string;
+		let root = "";
 		const criteriaPath = join(dir, "criteria.md");
 
 		before(() => {
 			writeFileSync(criteriaPath, CONTRACT_CRITERIA);
-			python = runtimePython(runtimeRoot());
+			root = runtimeRoot();
+			runtimePython(root);
+		});
+
+		beforeEach(() => {
+			process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = root;
 		});
 
 		function options(extra: RunBridgeOptions = {}) {
-			return { python, cwd: dir, baseEnv: minimalVerifierEnv(), ...extra };
+			return { cwd: dir, ...extra };
 		}
 
 		function cachePath(name: string) {
@@ -108,7 +117,7 @@ export function describeVerifierBridgeContract(label: string, runtimeRoot: () =>
 			assert.ok(response.scores[0] > response.scores[2]);
 		});
 
-		void it("sends the configured model to every backend call and honors n_evaluations", async () => {
+		void it("sends the configured model to every backend call, four evaluations per comparison and criterion", async () => {
 			const log = join(dir, "calls-model.jsonl");
 			await runVerifierSelect(
 				{
@@ -137,22 +146,6 @@ export function describeVerifierBridgeContract(label: string, runtimeRoot: () =>
 			assert.strictEqual(callsK4.length, 16);
 
 			for (const call of callsK4) assert.strictEqual(call.model, "test-model-x");
-
-			const log8 = join(dir, "calls-model-8.jsonl");
-			await runVerifierSelect(
-				{
-					problem: "p",
-					candidates: TRACES.slice(0, 2),
-					criteriaPath,
-					model: "test-model-x",
-					benchmark: true,
-					cachePath: cachePath("model-k8"),
-					mockVerifier: mockConfig({ logFile: log8 }),
-				},
-				options(),
-			);
-			const callsK8 = readFileSync(log8, "utf8").trim().split("\n");
-			assert.strictEqual(callsK8.length, 32);
 		});
 
 		void it("reuses the score cache across runs (second run makes zero calls)", async () => {
@@ -277,7 +270,9 @@ export function describeVerifierBridgeContract(label: string, runtimeRoot: () =>
 			}
 		});
 
-		void it("rejects malformed requests before starting the interpreter", async () => {
+		void it("rejects malformed requests before preparing the interpreter", async () => {
+			process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = join(dir, "no-runtime");
+			process.env.PATH = "";
 			await assert.rejects(
 				runVerifierSelect(
 					{
@@ -287,7 +282,7 @@ export function describeVerifierBridgeContract(label: string, runtimeRoot: () =>
 						model: "m",
 						mockVerifier: mockConfig(),
 					},
-					options({ python: "/nonexistent/interpreter" }),
+					options(),
 				),
 				(error: Error) => {
 					assert.ok(error instanceof VerifierBridgeError);
@@ -339,7 +334,6 @@ export function describeVerifierBridgeContract(label: string, runtimeRoot: () =>
 						criteriaPath,
 						model: "deepseek-v4-flash",
 						cachePath: cachePath("slow"),
-						maxWorkers: 1,
 						mockVerifier: mockConfig({ sleepSeconds: 30 }),
 					},
 					options({ timeoutMs: 2000 }),
@@ -364,7 +358,6 @@ export function describeVerifierBridgeContract(label: string, runtimeRoot: () =>
 						criteriaPath,
 						model: "deepseek-v4-flash",
 						cachePath: cachePath("cancel"),
-						maxWorkers: 1,
 						mockVerifier: mockConfig({ sleepSeconds: 30 }),
 					},
 					options({ signal: controller.signal }),
@@ -378,42 +371,29 @@ export function describeVerifierBridgeContract(label: string, runtimeRoot: () =>
 			);
 		});
 
-		void it("previews a criteria file (parsed ids + ground-truth note) and fails typed on a bad one", async () => {
-			const preview = await previewVerifierCriteria(criteriaPath, options());
-			assert.strictEqual(preview.kind, "preview");
-			assert.deepStrictEqual(
-				preview.criteria.map((c) => c.id),
-				["correctness", "verification"],
-			);
-			assert.match(preview.groundTruthNote, /Do NOT trust/);
-			await assert.rejects(previewVerifierCriteria(join(dir, "nope.md"), options()), (error: Error) => {
-				assert.ok(error instanceof VerifierBridgeError);
-				assert.strictEqual(error.kind, "criteria");
-
-				return true;
-			});
-		});
-
-		void it("packaged rubrics pass the criteria preview (no API key)", async () => {
+		void it("the runner accepts every packaged rubric (no API key)", async () => {
 			const cleanCwd = join(dir, "no-project-files");
 			mkdirSync(cleanCwd, { recursive: true });
 
 			for (const name of BUILTIN_VERIFIER_CRITERIA_NAMES) {
-				const { path } = resolveVerifierCriteria(name, cleanCwd, null);
+				const path = resolveVerifierCriteria(name, cleanCwd, null);
 
-				// oxlint-disable-next-line no-await-in-loop -- sequential: each preview spawns the verifier interpreter.
-				const preview = await previewVerifierCriteria(path, {
-					python,
-					cwd: dir,
-					baseEnv: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: "C.UTF-8" },
-				});
+				// oxlint-disable-next-line no-await-in-loop -- sequential: each selection spawns the verifier interpreter.
+				const response = await runVerifierSelect(
+					{
+						problem: "p",
+						candidates: TRACES.slice(0, 2),
+						criteriaPath: path,
+						model: "deepseek-v4-flash",
+						mockVerifier: mockConfig(),
+					},
+					options(),
+				);
 
-				assert.strictEqual(preview.kind, "preview");
-				assert.match(preview.groundTruthNote, /Do NOT trust the agent's self-assessment or claims of success/);
-				assert.ok(preview.criteria.length >= 2, `${name} must carry at least two narrow criteria`);
-				assert.ok(
-					preview.criteria.every((criterion) => criterion.id && criterion.description),
-					`${name} criteria must all parse with ids and instructions`,
+				assert.ok(response.criteria.length >= 2, `${name} must carry at least two narrow criteria`);
+				assert.match(
+					readFileSync(path, "utf8"),
+					/## Ground Truth Note\s+Do NOT trust the agent's self-assessment or claims of success/,
 				);
 			}
 		});

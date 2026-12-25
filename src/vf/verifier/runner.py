@@ -4,7 +4,7 @@
 Protocol: read ONE NDJSON request line on stdin, run the requested operation,
 write ONE NDJSON response line on stdout, diagnostics on stderr, exit.
 
-Exit codes (mirrored by the TypeScript side in bridge.ts):
+Exit codes (mirrored by the TypeScript side in bridge-contract.ts):
     0  ok (response line carries the result)
     2  malformed request (unreadable NDJSON, missing/invalid fields)
    22  criteria file missing or unparseable (fail closed before any spend)
@@ -35,7 +35,6 @@ EXIT_HALT = 5
 EXIT_CAPABILITY = 6
 
 N_EVALUATIONS_DEFAULT = 4
-N_EVALUATIONS_BENCHMARK = 8
 PIVOTS_DEFAULT = 2
 SEED_DEFAULT = 0
 ON_ERROR = "raise"

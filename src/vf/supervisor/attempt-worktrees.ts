@@ -4,10 +4,9 @@ import { adoptClaim, acquireClaim, type Claim, type Claimant } from "../../workt
 import { readRecord } from "../../worktree/record.ts";
 import { pathExists } from "../../worktree/record-files.ts";
 import { ChildWorktreeError } from "../../worktree/errors.ts";
-import { git, stripFinalNewline } from "../../worktree/git.ts";
+import { git, readBranchTip, stripFinalNewline } from "../../worktree/git.ts";
 import { renderHandoff } from "../../worktree/handoff.ts";
 import { isProcessProvenGone, type ProcessIdentity } from "../../worktree/liveness.ts";
-import { readBranchTip } from "../../worktree/git.ts";
 import { captureRecordedWorktree } from "../../worktree/recorded-capture.ts";
 import type {
 	VerifiedAttemptCapture,
@@ -93,6 +92,10 @@ export async function releaseAttemptClaims(claims: Map<number, Claim>) {
 	return failures;
 }
 
+export function attemptRuntime(manifest: VerifiedRunManifest, index: number) {
+	return manifest.candidates.find((candidate) => candidate.index === index);
+}
+
 function runtimeIdentity(runtime: VerifiedCandidateRuntime) {
 	return runtime.pgid > 0 ? { pid: runtime.pid ?? runtime.pgid, pgid: runtime.pgid } : null;
 }
@@ -100,7 +103,7 @@ function runtimeIdentity(runtime: VerifiedCandidateRuntime) {
 type AttemptLaunch = { kind: "never-started" } | { kind: "unknown" } | { kind: "spawned"; identity: ProcessIdentity };
 
 export function attemptLaunch(manifest: VerifiedRunManifest, index: number) {
-	const runtime = manifest.candidates.find((candidate) => candidate.index === index);
+	const runtime = attemptRuntime(manifest, index);
 
 	if (runtime !== undefined) {
 		const identity = runtimeIdentity(runtime);
@@ -118,9 +121,7 @@ export function settleUnknownLaunches(manifest: VerifiedRunManifest) {
 	const unknown = manifest.request.candidates
 		.map((spec) => spec.index)
 		.filter(
-			(index) =>
-				!manifest.candidates.some((candidate) => candidate.index === index) &&
-				attemptLaunch(manifest, index).kind === "unknown",
+			(index) => attemptRuntime(manifest, index) === undefined && attemptLaunch(manifest, index).kind === "unknown",
 		);
 
 	for (const index of unknown) {
@@ -156,6 +157,10 @@ function specFor(manifest: VerifiedRunManifest, index: number) {
 	return spec;
 }
 
+function attemptOf(manifest: VerifiedRunManifest, spec: VerifiedCandidateSpec) {
+	return { runId: manifest.runId, index: spec.index, branch: spec.internalBranch };
+}
+
 async function treeOf(commonDir: string, commit: string) {
 	return stripFinalNewline(await git(commonDir, ["rev-parse", "--verify", `${commit}^{tree}`]));
 }
@@ -167,13 +172,12 @@ async function captureStoppedAttempt(manifest: VerifiedRunManifest, runtime: Ver
 
 	try {
 		const record = await readRecord(folder);
-		const attempt = { runId: manifest.runId, index: spec.index, branch: spec.internalBranch };
 
 		const outcome = await captureRecordedWorktree({
 			commonDir: snapshot.commonDir,
 			folder,
 			record,
-			attempt,
+			attempt: attemptOf(manifest, spec),
 			keepFolder: true,
 		});
 
@@ -257,7 +261,7 @@ async function finalizeAttempt(manifest: VerifiedRunManifest, spec: VerifiedCand
 		}
 
 		const tip = await readBranchTip(snapshot.commonDir, spec.internalBranch);
-		const rescue = manifest.candidates.find((candidate) => candidate.index === spec.index)?.rescue;
+		const rescue = attemptRuntime(manifest, spec.index)?.rescue;
 
 		if (rescue !== undefined) {
 			return {
@@ -290,8 +294,12 @@ async function finalizeAttempt(manifest: VerifiedRunManifest, spec: VerifiedCand
 			);
 		}
 
-		const attempt = { runId: manifest.runId, index: spec.index, branch: spec.internalBranch };
-		const outcome = await captureRecordedWorktree({ commonDir: snapshot.commonDir, folder, record, attempt });
+		const outcome = await captureRecordedWorktree({
+			commonDir: snapshot.commonDir,
+			folder,
+			record,
+			attempt: attemptOf(manifest, spec),
+		});
 
 		if (outcome.kind === "removed")
 			return {

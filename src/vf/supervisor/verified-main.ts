@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import type { Claim } from "../../worktree/claim.ts";
 import { isPidAlive } from "../../process/pid-liveness.ts";
 import {
+	attemptRuntime,
 	captureStoppedAttempts,
 	finalizeAttempts,
 	ownAttemptClaims,
@@ -13,13 +14,14 @@ import {
 	winnerHandoff,
 } from "./attempt-worktrees.ts";
 import { runVerifierProbe } from "../verifier/bridge.ts";
-import { VerifierBridgeError } from "../verifier/bridge-contract.ts";
+import { probeFailureCode, selectionFailureCode, VerifierBridgeError } from "../verifier/bridge-contract.ts";
 import { isRetryableFailureCode, isVerifiedRunFinal, verifiedRunPhase } from "../run/run-finality.ts";
 import {
 	collapseDuplicates,
+	completedResult,
 	failureResult,
+	finishedCandidates,
 	selectWinner,
-	settleCandidates,
 	writeResultArtifacts,
 	writeTraceArtifacts,
 	SettleAbort,
@@ -46,11 +48,6 @@ const CLAIM_TIMEOUT_MS = 60_000;
 
 const STOP_PROOF_TIMEOUT_MS = 10_000;
 
-function log(runDir: string, message: string) {
-	const { supervisorLog } = verifiedRunFilePaths(runDir);
-	writeFileSync(supervisorLog, `[verified-supervisor ${new Date().toISOString()}] ${message}\n`, { flag: "a" });
-}
-
 function fail(message: string, code = 2): never {
 	process.stderr.write(`[verified-supervisor] ${message}\n`);
 	process.exit(code);
@@ -64,6 +61,12 @@ if (!runDir || !leaseId) {
 	fail(`usage: ${basename(process.argv[1] ?? "verified-main.ts")} <runDir> <leaseId>`);
 }
 
+const { supervisorLog, careLease, cancelSentinel } = verifiedRunFilePaths(runDir);
+
+function log(message: string) {
+	writeFileSync(supervisorLog, `[verified-supervisor ${new Date().toISOString()}] ${message}\n`, { flag: "a" });
+}
+
 let manifest: VerifiedRunManifest;
 
 try {
@@ -75,7 +78,7 @@ try {
 const cleanupOnly = verifiedRunPhase(manifest) === "cleaning";
 
 if (isTerminalRunState(manifest.state) && !cleanupOnly) {
-	log(runDir, `run ${manifest.runId} already ${manifest.state}; nothing to own`);
+	log(`run ${manifest.runId} already ${manifest.state}; nothing to own`);
 	process.exit(0);
 }
 
@@ -102,9 +105,9 @@ manifest.lease = {
 
 writeVerifiedRunManifest(runDir, manifest);
 
-log(runDir, `claimed run ${manifest.runId} (pid ${process.pid})`);
+log(`claimed run ${manifest.runId} (pid ${process.pid})`);
 
-rmSync(verifiedRunFilePaths(runDir).careLease, { force: true });
+rmSync(careLease, { force: true });
 
 const children = new Map<number, ChildProcess>();
 
@@ -138,11 +141,9 @@ async function killAllCandidates() {
 
 function spawnCandidates() {
 	const request = manifest.request;
-	const specs = request.candidates;
-	const recorded = new Set(manifest.candidates.map((candidate) => candidate.index));
 
-	for (const spec of specs) {
-		if (recorded.has(spec.index)) continue;
+	for (const spec of request.candidates) {
+		if (attemptRuntime(manifest, spec.index)) continue;
 
 		if (!existsSync(spec.worktree)) {
 			fail(`candidate worktree missing before spawn: ${spec.worktree}`);
@@ -167,8 +168,8 @@ function spawnCandidates() {
 		});
 		child.on("error", (error) => {
 			exits.set(spec.index, { code: null, signal: null });
-			log(runDir, `candidate w${spec.index} spawn error: ${error.message}`);
-			const record = manifest.candidates.find((candidate) => candidate.index === spec.index);
+			log(`candidate w${spec.index} spawn error: ${error.message}`);
+			const record = attemptRuntime(manifest, spec.index);
 
 			if (record) record.error = `spawn failed: ${error.message}`;
 		});
@@ -183,37 +184,27 @@ function spawnCandidates() {
 			settled: false,
 		});
 		writeVerifiedRunManifest(runDir, manifest);
-		log(runDir, `spawned candidate w${spec.index} pid ${pid} in ${spec.worktree}`);
+		log(`spawned candidate w${spec.index} pid ${pid} in ${spec.worktree}`);
 	}
 }
 
-function buildCapabilityProbePayload(verifier: VerifiedRunManifest["request"]["verifier"]) {
-	return {
-		model: verifier.model,
-		thinking: verifier.thinking,
-		criteriaPath: verifier.criteriaPath,
-		env: verifier.env,
-		mockVerifier: verifier.mockVerifier ?? null,
-	};
-}
-
 async function gateVerifierCapability() {
-	if (manifest.candidates.length > 0) return null;
+	if (manifest.candidates.length > 0) return;
 
-	const probe = await runVerifierProbe(buildCapabilityProbePayload(manifest.request.verifier), {
-		cwd: runDir,
-		signal: verifyAbort.signal,
-	});
+	try {
+		const { model, coverage, canary } = await runVerifierProbe(manifest.request.verifier, {
+			cwd: runDir,
+			signal: verifyAbort.signal,
+		});
 
-	log(
-		runDir,
-		`capability probe passed: model=${probe.model} ${probe.coverage.scoreA.length} A-T letters at <score_A>, canary ${probe.canary.goodScore.toFixed(3)} > ${probe.canary.badScore.toFixed(3)}`,
-	);
+		log(
+			`capability probe passed: model=${model} ${coverage.scoreA.length} A-T letters at <score_A>, canary ${canary.goodScore.toFixed(3)} > ${canary.badScore.toFixed(3)}`,
+		);
+	} catch (error) {
+		if (error instanceof VerifierBridgeError) throw new SettleAbort(probeFailureCode(error.kind), error.message);
 
-	return { coverage: probe.coverage.scoreA, canary: probe.canary } satisfies {
-		coverage: string[];
-		canary: { goodScore: number; badScore: number };
-	} | null;
+		throw error;
+	}
 }
 
 function persistCandidateExits() {
@@ -251,60 +242,60 @@ let lastHeartbeat = Date.now();
 
 let preservedTraceArtifacts: string[] = [];
 
-process.on("SIGTERM", () => {
+function cancel() {
 	cancelled = true;
 	verifyAbort.abort();
-});
+}
 
-process.on("SIGINT", () => {
-	cancelled = true;
-	verifyAbort.abort();
-});
+process.on("SIGTERM", cancel);
+
+process.on("SIGINT", cancel);
+
+function cancelRequested() {
+	if (!cancelled && existsSync(cancelSentinel)) {
+		log("cancel observed");
+		cancel();
+	}
+
+	return cancelled;
+}
+
+function holdsLease(current: VerifiedRunManifest) {
+	return current.leaseId === manifest.leaseId && (!current.lease || current.lease.pid === process.pid);
+}
+
+function writeDueHeartbeat() {
+	if (Date.now() - lastHeartbeat < HEARTBEAT_MS) return;
+	lastHeartbeat = Date.now();
+
+	if (manifest.lease) manifest.lease.heartbeatAt = new Date().toISOString();
+	writeVerifiedRunManifest(runDir, manifest);
+}
 
 function startWatchdog() {
 	const interval = setInterval(() => {
-		void (async () => {
-			if (!cancelled && existsSync(verifiedRunFilePaths(runDir).cancelSentinel)) {
-				cancelled = true;
-				log(runDir, "cancel observed during verification");
-				verifyAbort.abort();
-			}
+		cancelRequested();
+		const current = safeReadManifest();
 
-			const current = safeReadManifest();
+		if (current && !holdsLease(current)) {
+			log("lease lost; aborting verification");
+			verifyAbort.abort();
+		}
 
-			if (current && (current.leaseId !== manifest.leaseId || (current.lease && current.lease.pid !== process.pid))) {
-				log(runDir, "lease lost during verification; aborting selection");
-				verifyAbort.abort();
-			}
-
-			if (Date.now() - lastHeartbeat >= HEARTBEAT_MS) {
-				lastHeartbeat = Date.now();
-
-				if (manifest.lease) manifest.lease.heartbeatAt = new Date().toISOString();
-				writeVerifiedRunManifest(runDir, manifest);
-			}
-		})();
+		writeDueHeartbeat();
 	}, TICK_MS);
 
 	return () => clearInterval(interval);
 }
 
-function verifierFailureCode(error: VerifierBridgeError) {
-	if (["capability", "credentials", "degenerate-scores", "comparison-count", "cache"].includes(error.kind)) {
-		return error.kind;
-	}
-
-	return "verifier-failed";
-}
-
 if (cleanupOnly) {
-	log(runDir, `run ${manifest.runId} is ${manifest.state}; finishing the attempt cleanup a predecessor began`);
+	log(`run ${manifest.runId} is ${manifest.state}; finishing the attempt cleanup a predecessor began`);
 
 	try {
 		await ownAttemptClaims(manifest, claims, CLAIM_TIMEOUT_MS);
 		await finishAttemptCleanup();
 	} catch (error) {
-		log(runDir, `finishing the attempt cleanup failed: ${error instanceof Error ? error.message : String(error)}`);
+		log(`finishing the attempt cleanup failed: ${error instanceof Error ? error.message : String(error)}`);
 	}
 
 	await exitReleasingClaims();
@@ -316,7 +307,6 @@ try {
 
 	if (settleUnknownLaunches(manifest) > 0) {
 		log(
-			runDir,
 			"attempts that may have started without a recorded process are settled without a capture and not spawned again",
 		);
 		writeVerifiedRunManifest(runDir, manifest);
@@ -331,9 +321,8 @@ try {
 		// oxlint-disable-next-line no-await-in-loop -- sequential supervisor tick.
 		await sleep(TICK_MS);
 
-		if (cancelled || existsSync(verifiedRunFilePaths(runDir).cancelSentinel)) {
-			cancelled = true;
-			log(runDir, "cancel observed; killing candidates");
+		if (cancelRequested()) {
+			log("killing candidates");
 			// oxlint-disable-next-line no-await-in-loop -- sequential supervisor tick; the process exits after this.
 			await killAllCandidates();
 
@@ -344,7 +333,7 @@ try {
 				}
 			}
 
-			log(runDir, "run cancelled");
+			log("run cancelled");
 			// oxlint-disable-next-line no-await-in-loop -- sequential supervisor tick; the process exits after this.
 			await endRun(
 				"cancelled",
@@ -359,17 +348,10 @@ try {
 
 		if (isTerminalRunState(current.state)) process.exit(0);
 
-		if (current.leaseId !== manifest.leaseId || (current.lease && current.lease.pid !== process.pid)) {
+		if (!holdsLease(current)) {
 			// oxlint-disable-next-line no-await-in-loop -- sequential supervisor tick; the process exits after this.
 			await killAllCandidates();
 			fail("lease lost: another supervisor took over this run", 5);
-		}
-
-		if (Date.now() - lastHeartbeat >= HEARTBEAT_MS) {
-			lastHeartbeat = Date.now();
-
-			if (manifest.lease) manifest.lease.heartbeatAt = new Date().toISOString();
-			writeVerifiedRunManifest(runDir, manifest);
 		}
 
 		persistCandidateExits();
@@ -379,49 +361,27 @@ try {
 	manifest.state = "verifying";
 	writeVerifiedRunManifest(runDir, manifest);
 
-	const settled = settleCandidates(manifest);
-	const { distinct, collapsed, equivalences } = collapseDuplicates(settled);
-	const traceArtifacts = writeTraceArtifacts(runDir, settled);
-	preservedTraceArtifacts = traceArtifacts;
-	log(runDir, `settled: ${distinct.length} distinct completed (${collapsed.length} collapsed) of ${settled.length}`);
+	const finished = finishedCandidates(manifest);
+	const candidates = collapseDuplicates(finished);
+	const { distinct, equivalences } = candidates;
+	preservedTraceArtifacts = writeTraceArtifacts(runDir, finished);
+	log(
+		`settled: ${distinct.length} distinct completed (${equivalences.length} collapsed) of ${manifest.request.candidates.length}`,
+	);
 
 	if (equivalences.length > 0) {
 		log(
-			runDir,
 			`equivalent candidates (identical tree + report): ${equivalences.map((e) => `w${e.candidate}=w${e.equivalentTo}`).join(", ")}`,
 		);
 	}
 
-	let selection: Awaited<ReturnType<typeof selectWinner>>["selection"];
-	let response: Awaited<ReturnType<typeof selectWinner>>["response"];
-
-	try {
-		({ selection, response } = await selectWinner(manifest, runDir, distinct, collapsed, equivalences, {
-			signal: verifyAbort.signal,
-		}));
-	} finally {
-		stopWatchdog();
-	}
+	const { selection, response } = await selectWinner(manifest, runDir, candidates, verifyAbort.signal).finally(
+		stopWatchdog,
+	);
 
 	writeResultArtifacts(runDir, selection.winnerReport, response);
-	log(runDir, `run completed: winner w${selection.winnerIndex} (${distinct.length} distinct)`);
-	await endRun(
-		"completed",
-		{
-			ok: true,
-			selection,
-			failure: null,
-			apply: null,
-			artifacts: {
-				traces: traceArtifacts,
-				report: "winner-report.md",
-				ranking: "ranking.json",
-			},
-			elapsedMs: Date.now() - runStartedAt,
-			finishedAt: new Date().toISOString(),
-		},
-		selection.winnerIndex,
-	);
+	log(`run completed: winner w${selection.winnerIndex} (${distinct.length} distinct)`);
+	await endRun("completed", completedResult(runStartedAt, selection, preservedTraceArtifacts), selection.winnerIndex);
 } catch (error) {
 	if (cancelled) {
 		await endRun(
@@ -438,43 +398,40 @@ try {
 		message += ` Candidate traces and captures are preserved in ${runDir}, and the attempt folders stay; retry verification without re-running candidates with retryVerifiedRunVerification(${JSON.stringify(runDir)}).`;
 	}
 
-	log(runDir, `run failed (${code}): ${message}`);
+	log(`run failed (${code}): ${message}`);
 	await endRun("failed", failureResult(runStartedAt, code, message, preservedTraceArtifacts), null);
 }
 
 function runFailureCode(error: Error) {
 	if (error instanceof SettleAbort) return error.code;
 
-	if (!(error instanceof VerifierBridgeError)) return "run-failed";
+	return error instanceof VerifierBridgeError ? selectionFailureCode(error.kind) : "run-failed";
+}
 
-	const code = verifierFailureCode(error);
-
-	return isRetryableFailureCode(code) && manifest.candidates.length === 0 ? "probe-failed" : code;
+interface RunOutcome {
+	state: VerifiedRunState;
+	result: VerifiedRunResult;
 }
 
 async function withWinnerHandoff(state: VerifiedRunState, result: VerifiedRunResult, winnerIndex: number | null) {
-	if (winnerIndex === null)
-		return { state, result: { ...result, handoff: null } } satisfies {
-			state: VerifiedRunState;
-			result: VerifiedRunResult;
-		};
+	if (winnerIndex === null) return { state, result: { ...result, handoff: null } } satisfies RunOutcome;
 
 	try {
-		return { state, result: { ...result, handoff: await winnerHandoff(manifest, winnerIndex) } } satisfies {
-			state: VerifiedRunState;
-			result: VerifiedRunResult;
-		};
+		return {
+			state,
+			result: { ...result, handoff: await winnerHandoff(manifest, winnerIndex) },
+		} satisfies RunOutcome;
 	} catch (error) {
 		const message =
 			`the verifier selected w${winnerIndex}, but rendering the handoff of its branch failed: ` +
 			`${error instanceof Error ? error.message : String(error)}; every attempt branch stays`;
 
-		log(runDir, `run failed (handoff-failed): ${message}`);
+		log(`run failed (handoff-failed): ${message}`);
 
 		return {
 			state: "failed",
 			result: { ...failureResult(runStartedAt, "handoff-failed", message, result.artifacts.traces), handoff: null },
-		} satisfies { state: VerifiedRunState; result: VerifiedRunResult };
+		} satisfies RunOutcome;
 	}
 }
 
@@ -488,7 +445,7 @@ async function finishAttemptCleanup() {
 }
 
 async function exitReleasingClaims() {
-	for (const failure of await releaseAttemptClaims(claims)) log(runDir, `releasing a claim failed: ${failure}`);
+	for (const failure of await releaseAttemptClaims(claims)) log(`releasing a claim failed: ${failure}`);
 
 	process.exit(0);
 }
@@ -505,7 +462,7 @@ async function endRun(state: VerifiedRunState, result: VerifiedRunResult, winner
 		try {
 			await finishAttemptCleanup();
 		} catch (error) {
-			log(runDir, `finishing the attempts failed: ${error instanceof Error ? error.message : String(error)}`);
+			log(`finishing the attempts failed: ${error instanceof Error ? error.message : String(error)}`);
 		}
 	}
 

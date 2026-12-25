@@ -77,7 +77,6 @@ void describe("resolveSupervisorRuntime", () => {
 		assert.deepEqual(runtime, {
 			command: "node",
 			preArgs: ["--experimental-strip-types", "--no-warnings"],
-			label: "node",
 		});
 	});
 
@@ -90,10 +89,10 @@ void describe("resolveSupervisorRuntime", () => {
 
 	void it("reuses this process when it already is a plain node or bun interpreter", () => {
 		const runtime = resolveSupervisorRuntime("/usr/local/bin/node");
-		assert.deepEqual(runtime, { command: "/usr/local/bin/node", preArgs: [], label: "node" });
+		assert.deepEqual(runtime, { command: "/usr/local/bin/node", preArgs: [] });
 
 		const bun = resolveSupervisorRuntime("/opt/bun/bin/bun.exe");
-		assert.deepEqual(bun, { command: "/opt/bun/bin/bun.exe", preArgs: [], label: "bun" });
+		assert.deepEqual(bun, { command: "/opt/bun/bin/bun.exe", preArgs: [] });
 	});
 
 	void it("prefers bun on PATH for a bundled pi binary", () => {
@@ -101,7 +100,7 @@ void describe("resolveSupervisorRuntime", () => {
 			const bun = pathEntry("bun");
 
 			const runtime = resolveSupervisorRuntime("/opt/pi/pi");
-			assert.deepEqual(runtime, { command: bun, preArgs: [], label: "bun" });
+			assert.deepEqual(runtime, { command: bun, preArgs: [] });
 		});
 	});
 
@@ -110,7 +109,7 @@ void describe("resolveSupervisorRuntime", () => {
 			const node = fakeNode("v23.6.1");
 
 			const runtime = resolveSupervisorRuntime("/opt/pi/pi");
-			assert.deepEqual(runtime, { command: node, preArgs: [], label: "node" });
+			assert.deepEqual(runtime, { command: node, preArgs: [] });
 		});
 	});
 

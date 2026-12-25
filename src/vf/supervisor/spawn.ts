@@ -1,8 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import { basename } from "node:path";
-import { join } from "node:path";
 import { parseCommandWords } from "../../launch/process/child-command.ts";
+import { findOnPath } from "../../mux/runtime-probe.ts";
 
 class SupervisorRuntimeError extends Error {
 	constructor(message: string) {
@@ -16,7 +15,6 @@ const SUPERVISOR_RUNTIME_ENV = "PI_SUBAGENT_SUPERVISOR_RUNTIME";
 interface SupervisorRuntime {
 	command: string;
 	preArgs: string[];
-	label: string;
 }
 
 export function resolveSupervisorRuntime(execPath: string = process.execPath) {
@@ -34,27 +32,24 @@ function runtimeFromOverride(override: string) {
 		throw new SupervisorRuntimeError(`${SUPERVISOR_RUNTIME_ENV} did not contain a command.`);
 	}
 
-	return { command: parts[0], preArgs: parts.slice(1), label: parts[0] } satisfies SupervisorRuntime;
+	return { command: parts[0], preArgs: parts.slice(1) } satisfies SupervisorRuntime;
 }
 
 function genericRuntimeFor(execPath: string) {
-	const execName = basename(execPath).toLowerCase();
-	const isGenericRuntime = /^(node|bun)(\.exe)?$/.test(execName);
+	if (!/^(node|bun)(\.exe)?$/i.test(basename(execPath))) return null;
 
-	if (!isGenericRuntime) return null;
-
-	return { command: execPath, preArgs: [], label: execName.replace(/\.exe$/, "") } satisfies SupervisorRuntime | null;
+	return { command: execPath, preArgs: [] } satisfies SupervisorRuntime;
 }
 
 function bundledRuntime(execPath: string) {
 	const bun = findOnPath("bun");
 
-	if (bun) return { command: bun, preArgs: [], label: "bun" } satisfies SupervisorRuntime;
+	if (bun) return { command: bun, preArgs: [] } satisfies SupervisorRuntime;
 
 	const node = findOnPath("node");
 
 	if (node && nodeSupportsTypeStripping(node)) {
-		return { command: node, preArgs: [], label: "node" } satisfies SupervisorRuntime;
+		return { command: node, preArgs: [] } satisfies SupervisorRuntime;
 	}
 
 	throw new SupervisorRuntimeError(
@@ -65,31 +60,13 @@ function bundledRuntime(execPath: string) {
 	);
 }
 
-function findOnPath(binary: string) {
-	for (const dir of (process.env.PATH ?? "").split(":")) {
-		if (!dir) continue;
-
-		for (const name of [binary, `${binary}.exe`]) {
-			const candidate = join(dir, name);
-
-			if (existsSync(candidate)) return candidate;
-		}
-	}
-
-	return null;
-}
-
 function nodeSupportsTypeStripping(nodePath: string) {
-	try {
-		const result = spawnSync(nodePath, ["--version"], { encoding: "utf8", timeout: 5000 });
-		const match = result.stdout?.match(/v(\d+)\.(\d+)/);
+	const result = spawnSync(nodePath, ["--version"], { encoding: "utf8", timeout: 5000 });
+	const match = result.stdout?.match(/v(\d+)\.(\d+)/);
 
-		if (!match) return false;
-		const major = Number(match[1]);
-		const minor = Number(match[2]);
+	if (!match) return false;
+	const major = Number(match[1]);
+	const minor = Number(match[2]);
 
-		return major > 23 || (major === 23 && minor >= 6) || (major === 22 && minor >= 18);
-	} catch {
-		return false;
-	}
+	return major > 23 || (major === 23 && minor >= 6) || (major === 22 && minor >= 18);
 }

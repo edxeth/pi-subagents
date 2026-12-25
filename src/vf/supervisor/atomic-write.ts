@@ -1,9 +1,9 @@
 import { closeSync, fsyncSync, openSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 export function atomicWriteFileSync(path: string, data: string) {
-	const tmp = join(dirname(path), `.${basenameOf(path)}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`);
+	const tmp = join(dirname(path), `.${basename(path)}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`);
 	const fd = openSync(tmp, "wx");
 
 	try {
@@ -24,12 +24,6 @@ export function atomicWriteFileSync(path: string, data: string) {
 	}
 
 	syncDirBestEffort(dirname(path));
-}
-
-function basenameOf(path: string) {
-	const parts = path.split(/[\\/]/);
-
-	return parts[parts.length - 1] || "file";
 }
 
 function syncDirBestEffort(dir: string) {

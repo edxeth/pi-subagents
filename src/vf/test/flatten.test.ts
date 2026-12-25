@@ -1,13 +1,16 @@
-import { dirname } from "node:path";
-import { assert, after, before, createTestDir, describe, it, join, rmSync, writeFileSync } from "../support/index.ts";
 import {
-	DEFAULT_TRACE_BLOCK_LIMIT,
-	flattenSessionTrace,
-	walkActiveBranch,
-	type FlattenTraceOptions,
-} from "../../src/vf/flatten.ts";
-import { getEntries } from "../../src/session/session.ts";
-import type { JsonObject } from "../../src/session/session-json.ts";
+	assert,
+	after,
+	before,
+	createTestDir,
+	describe,
+	it,
+	join,
+	rmSync,
+	writeFileSync,
+} from "../../../test/support/index.ts";
+import { flattenSessionTrace, TRACE_BLOCK_LIMIT, TRACE_TOTAL_BUDGET } from "../flatten.ts";
+import type { JsonObject } from "../../session/session-json.ts";
 
 type Entry = JsonObject;
 
@@ -79,10 +82,9 @@ void describe("flattenSessionTrace", () => {
 		]);
 
 		const trace = flattenSessionTrace(fixture.file);
-		assert.match(trace.text, /retry after the bad branch/);
-		assert.match(trace.text, /Final answer: the test needed a fixture reset\./);
-		assert.doesNotMatch(trace.text, /abandoned/);
-		assert.equal(trace.branchExcludedCount, 2);
+		assert.match(trace, /retry after the bad branch/);
+		assert.match(trace, /Final answer: the test needed a fixture reset\./);
+		assert.doesNotMatch(trace, /abandoned/);
 	});
 
 	void it("maps bash calls to [Command] and tool results to [Output]", () => {
@@ -94,9 +96,9 @@ void describe("flattenSessionTrace", () => {
 		]);
 
 		const trace = flattenSessionTrace(fixture.file);
-		assert.match(trace.text, /\[Command\] rg foo src\//);
-		assert.match(trace.text, /\[Output\]\nsrc\/a\.ts:1:foo/);
-		assert.match(trace.text, /Done, one reference\./);
+		assert.match(trace, /\[Command\] rg foo src\//);
+		assert.match(trace, /\[Output\]\nsrc\/a\.ts:1:foo/);
+		assert.match(trace, /Done, one reference\./);
 	});
 
 	void it("maps script cells to the tool name plus the script, and cmd-shaped shells to the command", () => {
@@ -112,9 +114,9 @@ void describe("flattenSessionTrace", () => {
 		]);
 
 		const trace = flattenSessionTrace(fixture.file);
-		assert.match(trace.text, /\[Command\] codemode\nconst \[a, b\] = await Promise\.all/);
-		assert.match(trace.text, /\[Command\] exec\ntext\(await tools\.exec_command/);
-		assert.match(trace.text, /\[Command\] git status --short/);
+		assert.match(trace, /\[Command\] codemode\nconst \[a, b\] = await Promise\.all/);
+		assert.match(trace, /\[Command\] exec\ntext\(await tools\.exec_command/);
+		assert.match(trace, /\[Command\] git status --short/);
 	});
 
 	void it("maps edit calls to a [Command] header plus diff-shaped old/new evidence", () => {
@@ -128,9 +130,9 @@ void describe("flattenSessionTrace", () => {
 		]);
 
 		const trace = flattenSessionTrace(fixture.file);
-		assert.match(trace.text, /\[Command\] edit src\/a\.ts/);
-		assert.match(trace.text, /- const alpha = 1;/);
-		assert.match(trace.text, /\+ const beta = 2;/);
+		assert.match(trace, /\[Command\] edit src\/a\.ts/);
+		assert.match(trace, /- const alpha = 1;/);
+		assert.match(trace, /\+ const beta = 2;/);
 	});
 
 	void it("maps write calls to a [Command] header plus the new content", () => {
@@ -141,9 +143,9 @@ void describe("flattenSessionTrace", () => {
 		]);
 
 		const trace = flattenSessionTrace(fixture.file);
-		assert.match(trace.text, /\[Command\] write notes\.md/);
-		assert.match(trace.text, /\+ finding one/);
-		assert.match(trace.text, /\+ finding two/);
+		assert.match(trace, /\[Command\] write notes\.md/);
+		assert.match(trace, /\+ finding one/);
+		assert.match(trace, /\+ finding two/);
 	});
 
 	void it("marks image content with an omission marker instead of dropping it silently", () => {
@@ -153,7 +155,7 @@ void describe("flattenSessionTrace", () => {
 		]);
 
 		const trace = flattenSessionTrace(fixture.file);
-		assert.match(trace.text, /\[Image omitted: image\/png\]/);
+		assert.match(trace, /\[Image omitted: image\/png\]/);
 	});
 
 	void it("drops thinking blocks and bookkeeping entries, keeps visible assistant text", () => {
@@ -174,13 +176,12 @@ void describe("flattenSessionTrace", () => {
 		]);
 
 		const trace = flattenSessionTrace(fixture.file);
-		assert.match(trace.text, /Visible plan/);
-		assert.match(trace.text, /Visible conclusion/);
-		assert.doesNotMatch(trace.text, /secret deliberation/);
-		assert.doesNotMatch(trace.text, /compacted history/);
-		assert.doesNotMatch(trace.text, /summary of abandoned branch/);
-		assert.doesNotMatch(trace.text, /pi-subagents_launch_metadata/);
-		assert.ok(trace.droppedEntryCount >= 4, "bookkeeping entries counted as dropped");
+		assert.match(trace, /Visible plan/);
+		assert.match(trace, /Visible conclusion/);
+		assert.doesNotMatch(trace, /secret deliberation/);
+		assert.doesNotMatch(trace, /compacted history/);
+		assert.doesNotMatch(trace, /summary of abandoned branch/);
+		assert.doesNotMatch(trace, /pi-subagents_launch_metadata/);
 	});
 
 	void it("handles v3 custom_message and bashExecution entries", () => {
@@ -208,10 +209,10 @@ void describe("flattenSessionTrace", () => {
 		]);
 
 		const trace = flattenSessionTrace(fixture.file);
-		assert.match(trace.text, /You are the worker agent\. Task: run checks\./);
-		assert.match(trace.text, /\[Command\] npm test/);
-		assert.match(trace.text, /\[Output\]\nall tests passed/);
-		assert.match(trace.text, /Checks green\./);
+		assert.match(trace, /You are the worker agent\. Task: run checks\./);
+		assert.match(trace, /\[Command\] npm test/);
+		assert.match(trace, /\[Output\]\nall tests passed/);
+		assert.match(trace, /Checks green\./);
 	});
 
 	void it("head+tail samples each output block at the block limit", () => {
@@ -223,19 +224,18 @@ void describe("flattenSessionTrace", () => {
 		]);
 
 		const trace = flattenSessionTrace(fixture.file);
-		const block = trace.blocks.find((b) => b.kind === "output");
-		assert.ok(block, "output block exists");
-		assert.equal(block?.capped, true);
-		assert.equal(block?.originalChars, big.length + "[Output]\n".length);
-		assert.ok((block?.text.length ?? 0) <= DEFAULT_TRACE_BLOCK_LIMIT, "capped block fits the limit");
-		assert.match(block?.text ?? "", /block truncated: \d+ chars reduced to head\+tail/);
-		assert.match(trace.text, /h{50}/);
-		assert.match(trace.text, /t{50}/);
-		assert.doesNotMatch(trace.text, /MIDDLE/);
-		assert.equal(trace.cappedBlockCount, 1);
+		const block = trace.slice(trace.indexOf("[Output]"));
+		assert.ok(block.length <= TRACE_BLOCK_LIMIT, "capped block fits the limit");
+		assert.match(
+			block,
+			new RegExp(`block truncated: ${big.length + "[Output]\n".length} chars reduced to head\\+tail`),
+		);
+		assert.match(trace, /h{50}/);
+		assert.match(trace, /t{50}/);
+		assert.doesNotMatch(trace, /MIDDLE/);
 	});
 
-	void it("enforces the total-trace budget deterministically and records the applied cap", () => {
+	void it("enforces the total-trace budget deterministically and names the applied cap", () => {
 		const entries = [userEntry("user-1", null, "Long task")];
 		let parent = "user-1";
 
@@ -244,7 +244,7 @@ void describe("flattenSessionTrace", () => {
 			entries.push(call);
 
 			const result = toolResultEntry(`tool-${i}`, `asst-${i}`, `tc-asst-${i}`, "bash", [
-				{ type: "text", text: `output-${i}-${"x".repeat(300)}` },
+				{ type: "text", text: `output-${i}-${"x".repeat(3500)}` },
 			]);
 
 			entries.push(result);
@@ -252,14 +252,13 @@ void describe("flattenSessionTrace", () => {
 		}
 
 		const fixture = writeSession(dir, "budget.jsonl", entries);
-		const options: FlattenTraceOptions = { totalBudget: 900, blockLimit: 200 };
-		const trace = flattenSessionTrace(fixture.file, options);
-		assert.ok(trace.text.length <= 900, `trace fits budget (got ${trace.text.length})`);
-		assert.ok(trace.budgetCap, "budget cap recorded");
-		assert.ok((trace.budgetCap?.originalChars ?? 0) > (trace.budgetCap?.finalChars ?? 0));
-		assert.match(trace.text, /trace truncated: \d+ chars omitted; total budget 900 chars applied/);
-		const again = flattenSessionTrace(fixture.file, options);
-		assert.equal(again.text, trace.text, "reduction is deterministic");
+		const trace = flattenSessionTrace(fixture.file);
+		assert.ok(trace.length <= TRACE_TOTAL_BUDGET, `trace fits budget (got ${trace.length})`);
+		assert.match(
+			trace,
+			new RegExp(`trace truncated: \\d+ chars omitted; total budget ${TRACE_TOTAL_BUDGET} chars applied`),
+		);
+		assert.equal(flattenSessionTrace(fixture.file), trace, "reduction is deterministic");
 	});
 
 	void it("returns the empty sentinel for a session with no traceable entries", () => {
@@ -269,7 +268,7 @@ void describe("flattenSessionTrace", () => {
 		]);
 
 		const trace = flattenSessionTrace(fixture.file);
-		assert.equal(trace.text, "(no trajectory data)");
+		assert.equal(trace, "(no trajectory data)");
 	});
 
 	void it("skips content elements that are not blocks instead of failing the whole trace", () => {
@@ -289,61 +288,31 @@ void describe("flattenSessionTrace", () => {
 		]);
 
 		const trace = flattenSessionTrace(fixture.file);
-		assert.match(trace.text, /\[User\] real prompt/);
-		assert.match(trace.text, /^\[Command\] bash \{\}$/m);
-		assert.match(trace.text, /\[Output\]\nok output/);
-		assert.match(trace.text, /\[Image omitted: unknown\]/);
+		assert.match(trace, /\[User\] real prompt/);
+		assert.match(trace, /^\[Command\] bash \{\}$/m);
+		assert.match(trace, /\[Output\]\nok output/);
+		assert.match(trace, /\[Image omitted: unknown\]/);
 	});
 
-	void it("flattens from an explicit active leaf when provided", () => {
-		const fixture = writeSession(dir, "leaf.jsonl", [
-			userEntry("user-1", null, "First prompt"),
-			textEntry("asst-1", "user-1", "First answer"),
-			userEntry("user-2", "asst-1", "Second prompt"),
-			textEntry("asst-2", "user-2", "Second answer"),
-		]);
-
-		const trace = flattenSessionTrace(fixture.file, { activeLeafId: "asst-1" });
-		assert.match(trace.text, /First answer/);
-		assert.doesNotMatch(trace.text, /Second/);
-	});
-});
-
-void describe("walkActiveBranch", () => {
 	void it("stops at an orphaned parentId instead of throwing", () => {
-		const entries = getEntriesFrom([
+		const fixture = writeSession(dir, "orphan.jsonl", [
 			userEntry("user-1", null, "root"),
 			textEntry("orphan", "missing-parent", "orphaned leaf"),
 		]);
 
-		const path = walkActiveBranch(entries);
-		assert.equal(path.length, 1);
-		assert.equal(path[0].id, "orphan");
+		assert.equal(flattenSessionTrace(fixture.file), "orphaned leaf");
 	});
 
-	void it("returns the file order root to leaf", () => {
-		const entries = getEntriesFrom([
+	void it("renders the branch in file order, root to leaf", () => {
+		const fixture = writeSession(dir, "order.jsonl", [
 			userEntry("user-1", null, "one"),
 			textEntry("asst-1", "user-1", "two"),
 			toolResultEntry("tool-1", "asst-1", "tc", "bash", [{ type: "text", text: "three" }]),
 		]);
 
-		const path = walkActiveBranch(entries);
-		assert.deepEqual(
-			path.map((e) => e.id),
-			["user-1", "asst-1", "tool-1"],
-		);
+		assert.equal(flattenSessionTrace(fixture.file), "[User] one\ntwo\n[Output]\nthree");
 	});
 });
-
-function getEntriesFrom(entries: Entry[]) {
-	const file = join(createTestDir(), "inline.jsonl");
-	writeFileSync(file, `${entries.map((e) => JSON.stringify(e)).join("\n")}\n`);
-	const parsed = getEntries(file);
-	rmSync(dirname(file), { recursive: true, force: true });
-
-	return parsed;
-}
 
 void describe("flatten trace assistant rendering", () => {
 	let dir = "";
@@ -365,8 +334,8 @@ void describe("flatten trace assistant rendering", () => {
 		]);
 
 		const trace = flattenSessionTrace(fixture.file);
-		assert.match(trace.text, /\[Command\] apply-patch\n--- a\/src\/a\.ts/);
-		assert.match(trace.text, /\+const beta = 2;/);
+		assert.match(trace, /\[Command\] apply-patch\n--- a\/src\/a\.ts/);
+		assert.match(trace, /\+const beta = 2;/);
 	});
 
 	void it("reads a patch tool's diff from `patch` when it has no `input`", () => {
@@ -376,7 +345,7 @@ void describe("flatten trace assistant rendering", () => {
 		]);
 
 		const trace = flattenSessionTrace(fixture.file);
-		assert.match(trace.text, /\[Command\] apply-patch\n@@ -1 \+1 @@\n-old line\n\+new line/);
+		assert.match(trace, /\[Command\] apply-patch\n@@ -1 \+1 @@\n-old line\n\+new line/);
 	});
 
 	void it("shows only the name for a patch tool call that carries no diff", () => {
@@ -386,7 +355,7 @@ void describe("flatten trace assistant rendering", () => {
 		]);
 
 		const trace = flattenSessionTrace(fixture.file);
-		assert.match(trace.text, /\[Command\] apply-patch$/m);
+		assert.match(trace, /\[Command\] apply-patch$/m);
 	});
 
 	void it("renders a write call without content as a header over an empty added line", () => {
@@ -396,7 +365,7 @@ void describe("flatten trace assistant rendering", () => {
 		]);
 
 		const trace = flattenSessionTrace(fixture.file);
-		assert.match(trace.text, /\[Command\] write empty\.md\n\+$/m);
+		assert.match(trace, /\[Command\] write empty\.md\n\+$/m);
 	});
 
 	void it("drops assistant messages whose content is a bare string instead of a block array", () => {
@@ -410,8 +379,8 @@ void describe("flatten trace assistant rendering", () => {
 		]);
 
 		const trace = flattenSessionTrace(fixture.file);
-		assert.doesNotMatch(trace.text, /raw string content/);
-		assert.match(trace.text, /Visible answer\./);
+		assert.doesNotMatch(trace, /raw string content/);
+		assert.match(trace, /Visible answer\./);
 	});
 });
 
@@ -427,7 +396,7 @@ void describe("flatten output-block and budget edges", () => {
 
 		const trace = flattenSessionTrace(file);
 
-		assert.match(trace.text, /\[Output\]\nhello output/);
+		assert.match(trace, /\[Output\]\nhello output/);
 	});
 
 	void it("array-content tool results map through blockText without inventing output blocks", () => {
@@ -438,28 +407,33 @@ void describe("flatten output-block and budget edges", () => {
 
 		const trace = flattenSessionTrace(file);
 
-		assert.match(trace.text, /structured result/);
-		assert.doesNotMatch(trace.text, /undefined/);
+		assert.match(trace, /structured result/);
+		assert.doesNotMatch(trace, /undefined/);
 	});
 
-	void it("a trace exactly at its total budget is not capped", () => {
+	void it("a trace exactly at its total budget is not capped, and one more character is", () => {
 		const dir = createTestDir();
 
-		const { file } = writeSession(dir, "budget-fit.jsonl", [
-			userEntry("a", null, "start"),
-			entry("b", "a", {
-				type: "message",
-				message: { role: "toolResult", toolCallId: "tc-a", toolName: "run", content: "x".repeat(600) },
-			}),
-		]);
+		const traceWithLastOutput = (length: number) => {
+			const outputs = [4000, 4000, 4000, 4000, 4000, length];
 
-		const uncapped = flattenSessionTrace(file);
+			const { file } = writeSession(dir, `budget-${length}.jsonl`, [
+				userEntry("start", null, "start"),
+				...outputs.map((size, index) =>
+					toolResultEntry(`tool-${index}`, index === 0 ? "start" : `tool-${index - 1}`, "tc", "run", [
+						{ type: "text", text: "x".repeat(size) },
+					]),
+				),
+			]);
 
-		assert.equal(uncapped.budgetCap, null);
+			return flattenSessionTrace(file);
+		};
 
-		const atBudget = flattenSessionTrace(file, { totalBudget: uncapped.text.length });
+		const lastOutput = 1000 + TRACE_TOTAL_BUDGET - traceWithLastOutput(1000).length;
+		const atBudget = traceWithLastOutput(lastOutput);
 
-		assert.equal(atBudget.budgetCap, null, "an exactly-fitting trace must not be truncated");
-		assert.doesNotMatch(atBudget.text, /trace truncated/);
+		assert.equal(atBudget.length, TRACE_TOTAL_BUDGET);
+		assert.doesNotMatch(atBudget, /truncated/, "an exactly-fitting trace must not be truncated");
+		assert.match(traceWithLastOutput(lastOutput + 1), /trace truncated/);
 	});
 });

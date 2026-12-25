@@ -2,15 +2,25 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import { assert, createTestDir, join } from "../../../test/support/index.ts";
 import type { JsonObject } from "../../session/session-json.ts";
+import { normalizeVerifierModelRef } from "../model-ref.ts";
+import { VERIFIER_INTERFACE_VARS } from "../verifier/bridge-contract.ts";
 import {
-	normalizeVerifierModelRef,
-	parseVerifierProfileSource,
+	parseVerifierProfile,
 	resolveVerifierModel,
 	resolveVerifierProfile,
 	VerifierProfileError,
 } from "../verifier-profile.ts";
 
 const EMPTY_ENV: NodeJS.ProcessEnv = {};
+
+function resolveModelWithEnv(options: Parameters<typeof resolveVerifierModel>[0] & { env: NodeJS.ProcessEnv }) {
+	const { env, ...request } = options;
+
+	for (const name of VERIFIER_INTERFACE_VARS) delete process.env[name];
+	Object.assign(process.env, env);
+
+	return resolveVerifierModel(request);
+}
 
 interface ProfileDirsFixture {
 	baseCwd: string;
@@ -105,26 +115,23 @@ void describe("verifier profile resolution", () => {
 
 void describe("verifier profile strictness (profile, not agent)", () => {
 	void it("accepts only model, thinking, and env", () => {
+		assert.throws(() => parseVerifierProfile("---\nmodel: m\ntools: bash\n---\n", "x.md"), /unknown field\(s\) tools/);
 		assert.throws(
-			() => parseVerifierProfileSource("x", "---\nmodel: m\ntools: bash\n---\n", "project", "x.md"),
-			/unknown field\(s\) tools/,
-		);
-		assert.throws(
-			() => parseVerifierProfileSource("x", '---\nmodel: m\nspawning: "true"\n---\n', "project", "x.md"),
+			() => parseVerifierProfile('---\nmodel: m\nspawning: "true"\n---\n', "x.md"),
 			/unknown field\(s\) spawning/,
 		);
 	});
 
 	void it("rejects a thinking value outside the documented words", () => {
 		assert.throws(
-			() => parseVerifierProfileSource("x", "---\nmodel: m\nthinking: banana\n---\n", "project", "x.md"),
+			() => parseVerifierProfile("---\nmodel: m\nthinking: banana\n---\n", "x.md"),
 			/thinking must be one of off, low, high, max \(got "banana"\)/,
 		);
 	});
 
 	void it("wraps a malformed provider/model through the profile path", () => {
 		assert.throws(
-			() => parseVerifierProfileSource("x", "---\nmodel: deepseek/m:medium\n---\n", "project", "x.md"),
+			() => parseVerifierProfile("---\nmodel: deepseek/m:medium\n---\n", "x.md"),
 			(error: Error) => {
 				assert.ok(error instanceof VerifierProfileError);
 				assert.match(error.message, /verifier profile x\.md: Verifier model ref/);
@@ -135,22 +142,15 @@ void describe("verifier profile strictness (profile, not agent)", () => {
 	});
 
 	void it("ends the env block at the first dedented key line", () => {
-		const parsed = parseVerifierProfileSource(
-			"x",
-			"---\nmodel: m\nenv: |\n  A=1\n  B=2\nthinking: high\n---\n",
-			"project",
-			"x.md",
-		);
+		const parsed = parseVerifierProfile("---\nmodel: m\nenv: |\n  A=1\n  B=2\nthinking: high\n---\n", "x.md");
 
 		assert.deepEqual(parsed.env, { A: "1", B: "2" });
 		assert.equal(parsed.thinking, "high");
 	});
 
 	void it("parses cleanly past comments, blank lines, and stray indented lines", () => {
-		const parsed = parseVerifierProfileSource(
-			"x",
+		const parsed = parseVerifierProfile(
 			"---\n# note: hello\njustword\n: ghost\nmodel: m\n\n\n  stray: x\n---\n",
-			"project",
 			"x.md",
 		);
 
@@ -158,20 +158,20 @@ void describe("verifier profile strictness (profile, not agent)", () => {
 	});
 
 	void it("parses a duplicate key without crashing and still names a model", () => {
-		const parsed = parseVerifierProfileSource("x", "---\nmodel: a\nmodel: b\n---\n", "project", "x.md");
+		const parsed = parseVerifierProfile("---\nmodel: a\nmodel: b\n---\n", "x.md");
 
 		assert.ok(parsed.model.length > 0);
 	});
 
 	void it("passes a bare model through without inventing a provider", () => {
-		const parsed = parseVerifierProfileSource("x", "---\nmodel: m\n---\n", "project", "x.md");
+		const parsed = parseVerifierProfile("---\nmodel: m\n---\n", "x.md");
 
 		assert.equal(parsed.model, "m");
 		assert.equal(parsed.provider, null);
 	});
 
 	void it("keeps a bare model's :thinking suffix in the model id, unparsed", () => {
-		const parsed = parseVerifierProfileSource("x", "---\nmodel: m:high\n---\n", "project", "x.md");
+		const parsed = parseVerifierProfile("---\nmodel: m:high\n---\n", "x.md");
 
 		assert.equal(parsed.model, "m:high");
 		assert.equal(parsed.provider, null);
@@ -180,7 +180,7 @@ void describe("verifier profile strictness (profile, not agent)", () => {
 
 	void it("fails closed on content without frontmatter", () => {
 		assert.throws(
-			() => parseVerifierProfileSource("x", "no fences here", "project", "x.md"),
+			() => parseVerifierProfile("no fences here", "x.md"),
 			(error: Error) => {
 				assert.ok(error instanceof VerifierProfileError);
 				assert.match(error.message, /must set model/);
@@ -191,15 +191,10 @@ void describe("verifier profile strictness (profile, not agent)", () => {
 	});
 
 	void it("requires a model and parses env + thinking + provider refs", () => {
-		assert.throws(
-			() => parseVerifierProfileSource("x", "---\nthinking: low\n---\n", "project", "x.md"),
-			/must set model/,
-		);
+		assert.throws(() => parseVerifierProfile("---\nthinking: low\n---\n", "x.md"), /must set model/);
 
-		const parsed = parseVerifierProfileSource(
-			"x",
+		const parsed = parseVerifierProfile(
 			"---\nmodel: deepseek/m:high\nthinking: low\nenv: |\n  OPENAI_BASE_URL=http://e/v1\n---\n",
-			"project",
 			"x.md",
 		);
 
@@ -277,7 +272,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 	void it("omission with no default profile fails closed without file instructions", () => {
 		const roots = withProfileDirs({});
 		assert.throws(
-			() => resolveVerifierModel({ baseCwd: roots.baseCwd, trustedProjectCwd: roots.baseCwd, env: EMPTY_ENV }),
+			() => resolveModelWithEnv({ baseCwd: roots.baseCwd, trustedProjectCwd: roots.baseCwd, env: EMPTY_ENV }),
 			(error: Error) => {
 				assert.ok(error instanceof VerifierProfileError);
 				assert.match(error.message, /verifier model is not configured/);
@@ -288,7 +283,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 		);
 		assert.throws(
 			() =>
-				resolveVerifierModel({
+				resolveModelWithEnv({
 					baseCwd: roots.baseCwd,
 					trustedProjectCwd: roots.baseCwd,
 					env: { DEEPSEEK_API_KEY: "sk" },
@@ -300,7 +295,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 	void it("a malformed default profile propagates its real error, not 'not configured'", () => {
 		const roots = withProfileDirs({ project: "---\nthinking: low\n---\n" });
 		assert.throws(
-			() => resolveVerifierModel({ baseCwd: roots.baseCwd, trustedProjectCwd: roots.baseCwd, env: EMPTY_ENV }),
+			() => resolveModelWithEnv({ baseCwd: roots.baseCwd, trustedProjectCwd: roots.baseCwd, env: EMPTY_ENV }),
 			/must set model/,
 		);
 	});
@@ -310,7 +305,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 			project: "---\nmodel: qwen3-32b\nenv: |\n  OPENAI_BASE_URL=http://lab:8000/v1\n  OPENAI_API_KEY=k\n---\n",
 		});
 
-		const resolved = resolveVerifierModel({
+		const resolved = resolveModelWithEnv({
 			baseCwd: roots.baseCwd,
 			trustedProjectCwd: roots.baseCwd,
 			env: { OPENAI_BASE_URL: "https://shell.example/v1", OPENAI_API_KEY: "sk-shell", DEEPSEEK_API_KEY: "sk" },
@@ -325,7 +320,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 		});
 
 		assert.throws(
-			() => resolveVerifierModel({ baseCwd: keyOnly.baseCwd, trustedProjectCwd: keyOnly.baseCwd, env: EMPTY_ENV }),
+			() => resolveModelWithEnv({ baseCwd: keyOnly.baseCwd, trustedProjectCwd: keyOnly.baseCwd, env: EMPTY_ENV }),
 			/without OPENAI_BASE_URL/,
 		);
 
@@ -334,7 +329,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 		});
 
 		assert.throws(
-			() => resolveVerifierModel({ baseCwd: both.baseCwd, trustedProjectCwd: both.baseCwd, env: EMPTY_ENV }),
+			() => resolveModelWithEnv({ baseCwd: both.baseCwd, trustedProjectCwd: both.baseCwd, env: EMPTY_ENV }),
 			/more than one backend door/,
 		);
 	});
@@ -343,7 +338,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 		const roots = withProfileDirs({ project: "---\nmodel: gemini-2.5-flash\n---\n" });
 		assert.throws(
 			() =>
-				resolveVerifierModel({
+				resolveModelWithEnv({
 					baseCwd: roots.baseCwd,
 					trustedProjectCwd: roots.baseCwd,
 					env: { VERTEX_API_KEY: "vtx" },
@@ -352,7 +347,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 		);
 		const named = withProfileDirs({ project: "---\nmodel: gemini/gemini-2.5-flash\n---\n" });
 		assert.deepEqual(
-			resolveVerifierModel({
+			resolveModelWithEnv({
 				baseCwd: named.baseCwd,
 				trustedProjectCwd: named.baseCwd,
 				env: { VERTEX_API_KEY: "vtx", DEEPSEEK_API_KEY: "sk" },
@@ -370,7 +365,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 			auth: { deepseek: { key: "sk-auth" } },
 		});
 
-		const resolved = resolveVerifierModel({
+		const resolved = resolveModelWithEnv({
 			override: "deepseek/deepseek-v4-flash:high",
 			baseCwd: roots.baseCwd,
 			trustedProjectCwd: roots.baseCwd,
@@ -381,7 +376,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 		assert.equal(resolved.thinking, "high");
 		assert.deepEqual(resolved.env, { OPENAI_BASE_URL: "https://api.deepseek.com", OPENAI_API_KEY: "sk-auth" });
 		assert.deepEqual(
-			resolveVerifierModel({
+			resolveModelWithEnv({
 				override: "deepseek/deepseek-v4-flash",
 				baseCwd: roots.baseCwd,
 				trustedProjectCwd: roots.baseCwd,
@@ -403,7 +398,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 			},
 		});
 
-		const resolved = resolveVerifierModel({
+		const resolved = resolveModelWithEnv({
 			override: "vllm/Qwen/Qwen3-32B:latest:low",
 			baseCwd: roots.baseCwd,
 			trustedProjectCwd: roots.baseCwd,
@@ -421,7 +416,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 		});
 
 		assert.deepEqual(
-			resolveVerifierModel({
+			resolveModelWithEnv({
 				override: "deepseek/deepseek-v4-flash",
 				baseCwd: roots.baseCwd,
 				trustedProjectCwd: roots.baseCwd,
@@ -435,7 +430,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 		const roots = withProfileDirs({});
 		assert.throws(
 			() =>
-				resolveVerifierModel({
+				resolveModelWithEnv({
 					override: "deepseek/deepseek-v4-flash",
 					baseCwd: roots.baseCwd,
 					trustedProjectCwd: roots.baseCwd,
@@ -469,7 +464,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 		});
 
 		assert.deepEqual(
-			resolveVerifierModel({
+			resolveModelWithEnv({
 				override: "acme/model-a",
 				baseCwd: roots.baseCwd,
 				trustedProjectCwd: roots.baseCwd,
@@ -481,7 +476,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 			},
 		);
 		assert.deepEqual(
-			resolveVerifierModel({
+			resolveModelWithEnv({
 				override: "acme/model-z",
 				baseCwd: roots.baseCwd,
 				trustedProjectCwd: roots.baseCwd,
@@ -493,7 +488,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 			},
 		);
 		assert.deepEqual(
-			resolveVerifierModel({
+			resolveModelWithEnv({
 				override: "opencode/free",
 				baseCwd: roots.baseCwd,
 				trustedProjectCwd: roots.baseCwd,
@@ -505,7 +500,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 		);
 		assert.throws(
 			() =>
-				resolveVerifierModel({
+				resolveModelWithEnv({
 					override: "opencode/missing",
 					baseCwd: roots.baseCwd,
 					trustedProjectCwd: roots.baseCwd,
@@ -518,7 +513,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 	void it("an unknown provider uses the exported generic door; nothing exported fails closed", () => {
 		const roots = withProfileDirs({});
 		assert.deepEqual(
-			resolveVerifierModel({
+			resolveModelWithEnv({
 				override: "vllm/qwen-logprob",
 				baseCwd: roots.baseCwd,
 				trustedProjectCwd: roots.baseCwd,
@@ -528,7 +523,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 		);
 		assert.throws(
 			() =>
-				resolveVerifierModel({
+				resolveModelWithEnv({
 					override: "madeup/foo",
 					baseCwd: roots.baseCwd,
 					trustedProjectCwd: roots.baseCwd,
@@ -545,7 +540,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 		});
 
 		assert.deepEqual(
-			resolveVerifierModel({
+			resolveModelWithEnv({
 				baseCwd: roots.baseCwd,
 				trustedProjectCwd: roots.baseCwd,
 				env: { OPENAI_BASE_URL: "http://generic/v1" },
@@ -561,7 +556,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 		});
 
 		assert.deepEqual(
-			resolveVerifierModel({
+			resolveModelWithEnv({
 				override: "acme/anything",
 				baseCwd: roots.baseCwd,
 				trustedProjectCwd: roots.baseCwd,
@@ -595,7 +590,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 		});
 
 		const resolve = (override: string) =>
-			resolveVerifierModel({ override, baseCwd: roots.baseCwd, trustedProjectCwd: roots.baseCwd, env: EMPTY_ENV }).env;
+			resolveModelWithEnv({ override, baseCwd: roots.baseCwd, trustedProjectCwd: roots.baseCwd, env: EMPTY_ENV }).env;
 
 		assert.deepEqual(resolve("acme/m"), { OPENAI_BASE_URL: "https://good/v1" });
 		assert.deepEqual(resolve("broken/x"), { OPENAI_BASE_URL: "https://broken-default/v1" });
@@ -606,7 +601,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 		const roots = withProfileDirs({ global: "---\nmodel: deepseek/global-fast\n---\n" });
 		writeProfile(roots, "project", "fast", "---\nmodel: deepseek/proj-fast\nthinking: low\n---\n");
 
-		const resolved = resolveVerifierModel({
+		const resolved = resolveModelWithEnv({
 			override: "fast",
 			baseCwd: roots.baseCwd,
 			trustedProjectCwd: roots.baseCwd,

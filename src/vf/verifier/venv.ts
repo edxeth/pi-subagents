@@ -1,20 +1,11 @@
 import { spawnSync } from "node:child_process";
-import {
-	closeSync,
-	existsSync,
-	mkdirSync,
-	openSync,
-	readFileSync,
-	rmSync,
-	statSync,
-	writeFileSync,
-	writeSync,
-} from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
-import { getCacheRoot } from "../../cache-paths.ts";
 import { fileURLToPath } from "node:url";
-import { Type, type Static } from "typebox";
+import { Type } from "typebox";
 import { Value } from "typebox/value";
+import { getCacheRoot } from "../../cache-paths.ts";
+import { findOnPath } from "../../mux/runtime-probe.ts";
 import { parseJson } from "../../session/session-json.ts";
 
 export const LLM_VERIFIER_VERSION = "0.2.0";
@@ -31,105 +22,51 @@ export class VerifierRuntimeError extends Error {
 	}
 }
 
-interface VerifierRuntimeInfo {
-	root: string;
-	venvDir: string;
-	python: string;
-	provisioner: string;
-	version: string;
-	reused: boolean;
-}
-
 const MARKER_SCHEMA = Type.Object({ version: Type.String(), provisioner: Type.String() });
-
-interface Marker {
-	version: string;
-	provisioner: string;
-	createdAt: string;
-}
 
 const VERIFIER_VENV_ENV = "PI_SUBAGENT_LLM_VERIFIER_VENV";
 
-function overriddenVerifierVenvRoot() {
-	return process.env[VERIFIER_VENV_ENV]?.trim() || null;
+const INSTALL_TIMEOUT_MS = 300_000;
+
+const PROBE_TIMEOUT_MS = 30_000;
+
+function verifierVenvRoot() {
+	return process.env[VERIFIER_VENV_ENV]?.trim() || join(getCacheRoot(), "llm-verifier");
 }
 
-function defaultVerifierVenvRoot() {
-	return join(getCacheRoot(), "llm-verifier");
+function venvPython(root: string) {
+	return join(root, "venv", "bin", "python");
 }
 
-function venvPython(venvDir: string) {
-	return join(venvDir, "bin", "python");
+function runCaptured(command: string, args: string[], timeout = INSTALL_TIMEOUT_MS) {
+	return spawnSync(command, args, { encoding: "utf8", timeout });
 }
 
-function findBinary(name: string) {
-	for (const dir of (process.env.PATH ?? "").split(":")) {
-		if (!dir) continue;
-		const candidate = join(dir, name);
-
-		try {
-			if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
-		} catch {}
-	}
-
-	return null;
-}
-
-function runCaptured(command: string, args: string[], options: { cwd?: string; timeoutMs?: number } = {}) {
-	return spawnSync(command, args, {
-		encoding: "utf8",
-		cwd: options.cwd,
-		timeout: options.timeoutMs ?? 300_000,
-	});
-}
-
-function tail(text: string | undefined, lines = 6) {
+function tail(text: string | undefined) {
 	if (!text) return "";
 
-	return text.trim().split(/\r?\n/).slice(-lines).join("\n");
+	return text.trim().split(/\r?\n/).slice(-6).join("\n");
 }
 
-interface InstalledValidation {
-	ok: boolean;
-	version: string | null;
-	error: string | null;
-}
+function installationFault(python: string) {
+	const probe = runCaptured(python, ["-c", "import llm_verifier; print(llm_verifier.__version__)"], PROBE_TIMEOUT_MS);
 
-function validateInstalled(python: string) {
-	const probe = runCaptured(python, ["-c", "import llm_verifier; print(llm_verifier.__version__)"], {
-		timeoutMs: 30_000,
-	});
-
-	if (probe.status !== 0) {
-		return { ok: false, version: null, error: tail(probe.stderr || probe.stdout) } satisfies InstalledValidation;
-	}
-
+	if (probe.status !== 0) return tail(probe.stderr || probe.stdout);
 	const version = probe.stdout.trim();
 
-	if (version !== LLM_VERIFIER_VERSION) {
-		return {
-			ok: false,
-			version,
-			error: `installed llm-verifier ${version} != pinned ${LLM_VERIFIER_VERSION}`,
-		} satisfies InstalledValidation;
-	}
-
-	return { ok: true, version, error: null } satisfies InstalledValidation;
+	return version === LLM_VERIFIER_VERSION
+		? undefined
+		: `installed llm-verifier ${version} != pinned ${LLM_VERIFIER_VERSION}`;
 }
 
-function readMarker(root: string) {
+function hasCurrentMarker(root: string) {
 	try {
-		const parsed = parseJson(readFileSync(join(root, "marker.json"), "utf8"));
+		const marker = parseJson(readFileSync(join(root, "marker.json"), "utf8"));
 
-		if (Value.Check(MARKER_SCHEMA, parsed)) return parsed;
-	} catch {}
-
-	return null;
-}
-
-interface InstalledRuntime {
-	provisioner: string;
-	python: string;
+		return Value.Check(MARKER_SCHEMA, marker) && marker.version === LLM_VERIFIER_VERSION;
+	} catch {
+		return false;
+	}
 }
 
 function installWithUv(root: string, uv: string) {
@@ -139,12 +76,12 @@ function installWithUv(root: string, uv: string) {
 	if (create.status !== 0) {
 		throw new VerifierRuntimeError(`uv venv failed to create the verifier venv:\n${tail(create.stderr)}`, [
 			`Retry manually: ${uv} venv ${venvDir}`,
-			`Then: ${uv} pip install --python ${venvPython(venvDir)} llm-verifier==${LLM_VERIFIER_VERSION}`,
+			`Then: ${uv} pip install --python ${venvPython(root)} llm-verifier==${LLM_VERIFIER_VERSION}`,
 			`Or set ${VERIFIER_VENV_ENV} to a pre-provisioned venv root.`,
 		]);
 	}
 
-	const python = venvPython(venvDir);
+	const python = venvPython(root);
 
 	const install = runCaptured(uv, ["pip", "install", "--python", python, `llm-verifier==${LLM_VERIFIER_VERSION}`]);
 
@@ -158,7 +95,7 @@ function installWithUv(root: string, uv: string) {
 		);
 	}
 
-	return { provisioner: "uv", python } satisfies InstalledRuntime;
+	return "uv";
 }
 
 function installWithPythonVenv(root: string, python3: string) {
@@ -172,7 +109,7 @@ function installWithPythonVenv(root: string, python3: string) {
 		]);
 	}
 
-	const python = venvPython(venvDir);
+	const python = venvPython(root);
 
 	const pip = runCaptured(python, [
 		"-m",
@@ -193,106 +130,70 @@ function installWithPythonVenv(root: string, python3: string) {
 		);
 	}
 
-	return { provisioner: "python3-venv", python } satisfies InstalledRuntime;
+	return "python3-venv";
 }
 
-export function ensureVerifierRuntime(options: { timeoutMs?: number } = {}) {
+export function ensureVerifierRuntime() {
 	if (process.platform === "win32") {
 		throw new VerifierRuntimeError("Verified fan-out supports Linux and macOS only.", [
 			"Run from a Linux or macOS host.",
 		]);
 	}
 
-	const override = overriddenVerifierVenvRoot();
-
-	if (override !== null) return ensureVerifierRuntimeAt(override, options.timeoutMs);
-
-	return ensureVerifierRuntimeAt(defaultVerifierVenvRoot(), options.timeoutMs);
-}
-
-function ensureVerifierRuntimeAt(root: string, timeoutMs: number | undefined) {
-	mkdirSync(root, { recursive: true });
-	const python = venvPython(join(root, "venv"));
-	const reusable = reusableVerifierRuntime(root, python, readMarker(root));
-
-	if (reusable) return reusable;
-
+	const root = verifierVenvRoot();
+	const python = venvPython(root);
 	const lockPath = join(root, "install.lock");
+	mkdirSync(root, { recursive: true });
 
-	if (!tryCreateLock(lockPath)) {
-		if (waitForMarker(root, timeoutMs ?? 300_000)) {
-			return ensureVerifierRuntimeAt(root, timeoutMs);
+	while (!hasReusableRuntime(root)) {
+		if (tryCreateLock(lockPath)) {
+			provisionVerifierRuntime(root, lockPath);
+
+			return python;
 		}
 
-		throw new VerifierRuntimeError(
-			`Another process is provisioning the verifier venv at ${root} and did not finish in time.`,
-			[`Delete ${lockPath} if no install is actually running, then retry the launch.`],
-		);
+		if (!waitForMarker(root)) {
+			throw new VerifierRuntimeError(
+				`Another process is provisioning the verifier venv at ${root} and did not finish in time.`,
+				[`Delete ${lockPath} if no install is actually running, then retry the launch.`],
+			);
+		}
 	}
 
-	return provisionVerifierRuntime(root, lockPath);
+	return python;
 }
 
-function reusableVerifierRuntime(root: string, python: string, marker: Static<typeof MARKER_SCHEMA> | null) {
-	if (!marker || marker.version !== LLM_VERIFIER_VERSION || !existsSync(python)) return null;
+function hasReusableRuntime(root: string) {
+	const python = venvPython(root);
 
-	const validation = validateInstalled(python);
+	if (!hasCurrentMarker(root) || !existsSync(python)) return false;
 
-	if (!validation.ok) {
-		rmSync(join(root, "venv"), { recursive: true, force: true });
+	if (installationFault(python) === undefined) return true;
+	rmSync(join(root, "venv"), { recursive: true, force: true });
 
-		return null;
-	}
-
-	return {
-		root,
-		venvDir: join(root, "venv"),
-		python,
-		provisioner: marker.provisioner,
-		version: marker.version,
-		reused: true,
-	} satisfies VerifierRuntimeInfo | null;
+	return false;
 }
 
 function provisionVerifierRuntime(root: string, lockPath: string) {
 	try {
 		rmSync(join(root, "venv"), { recursive: true, force: true });
-		const uv = findBinary("uv");
+		const uv = findOnPath("uv");
+		const provisioner = uv ? installWithUv(root, uv) : installWithPythonVenv(root, findOnPath("python3") ?? "python3");
+		const python = venvPython(root);
+		const fault = installationFault(python);
 
-		const installed = uv ? installWithUv(root, uv) : installWithPythonVenv(root, findBinary("python3") ?? "python3");
-
-		const validation = validateInstalled(installed.python);
-
-		if (!validation.ok) {
-			throw new VerifierRuntimeError(
-				`The verifier venv was created but the library failed validation: ${validation.error ?? "unknown error"}`,
-				[
-					`Reinstall manually: ${installed.python} -m pip install --force-reinstall llm-verifier==${LLM_VERIFIER_VERSION}`,
-					`Or set ${VERIFIER_VENV_ENV} to a pre-provisioned venv root.`,
-				],
-			);
+		if (fault !== undefined) {
+			throw new VerifierRuntimeError(`The verifier venv was created but the library failed validation: ${fault}`, [
+				`Reinstall manually: ${python} -m pip install --force-reinstall llm-verifier==${LLM_VERIFIER_VERSION}`,
+				`Or set ${VERIFIER_VENV_ENV} to a pre-provisioned venv root.`,
+			]);
 		}
 
-		const nextMarker: Marker = {
-			version: LLM_VERIFIER_VERSION,
-			provisioner: installed.provisioner,
-			createdAt: new Date().toISOString(),
-		};
+		const marker = { version: LLM_VERIFIER_VERSION, provisioner, createdAt: new Date().toISOString() };
 
-		writeFileSync(join(root, "marker.json"), `${JSON.stringify(nextMarker, null, "\t")}\n`);
-
-		return {
-			root,
-			venvDir: join(root, "venv"),
-			python: installed.python,
-			provisioner: installed.provisioner,
-			version: LLM_VERIFIER_VERSION,
-			reused: false,
-		} satisfies VerifierRuntimeInfo;
+		writeFileSync(join(root, "marker.json"), `${JSON.stringify(marker, null, "\t")}\n`);
 	} finally {
-		try {
-			rmSync(lockPath, { force: true });
-		} catch {}
+		rmSync(lockPath, { force: true });
 	}
 }
 
@@ -308,15 +209,13 @@ function tryCreateLock(lockPath: string) {
 	}
 }
 
-function waitForMarker(root: string, timeoutMs: number) {
-	const deadline = Date.now() + timeoutMs;
+function waitForMarker(root: string) {
+	const deadline = Date.now() + INSTALL_TIMEOUT_MS;
 
 	while (Date.now() < deadline) {
-		const marker = readMarker(root);
-
-		if (marker && marker.version === LLM_VERIFIER_VERSION && existsSync(venvPython(join(root, "venv")))) return true;
+		if (hasCurrentMarker(root) && existsSync(venvPython(root))) return true;
 		Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
 	}
 
-	return readMarker(root)?.version === LLM_VERIFIER_VERSION;
+	return hasCurrentMarker(root);
 }

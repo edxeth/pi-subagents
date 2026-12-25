@@ -1,19 +1,13 @@
 import type { ProcessIdentity } from "../../worktree/liveness.ts";
 import { isLegacyVerifiedRun, isTerminalRunState, readVerifiedRunManifest, type VerifiedRunManifest } from "./types.ts";
-
-export const RETRYABLE_VERIFICATION_FAILURE_CODES = [
-	"verifier-failed",
-	"degenerate-scores",
-	"comparison-count",
-	"cache",
-] as const;
+import { RETRYABLE_VERIFICATION_FAILURE_CODES } from "../verifier/bridge-contract.ts";
 
 type RunOutcome = Pick<VerifiedRunManifest, "state" | "result">;
 
 type VerifiedRunPhase = "live" | "halted" | "cleaning" | "done";
 
 export function isRetryableFailureCode(code: string | undefined) {
-	return RETRYABLE_VERIFICATION_FAILURE_CODES.some((retryable) => retryable === code);
+	return code !== undefined && RETRYABLE_VERIFICATION_FAILURE_CODES.includes(code);
 }
 
 export function isVerifiedRunFinal(run: RunOutcome) {

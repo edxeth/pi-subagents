@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { after, before, describe, it } from "node:test";
 import { assert, createTestDir, join, removeCreatedTestDir, writeExecutable } from "../../../../test/support/index.ts";
 import { isolateAmbientSpawnGrant } from "../../../../test/support/ambient-spawn-grant.ts";
@@ -8,16 +8,22 @@ import {
 	CONTRACT_CRITERIA,
 	describeVerifierBridgeContract,
 	minimalVerifierEnv,
+	readRuntimeMarker,
 } from "../../../../test/support/verifier-runtime-contract.ts";
-import type { RunBridgeOptions } from "../bridge.ts";
 import { type MockVerifierConfig, VerifierBridgeError } from "../bridge-contract.ts";
 import { defaultVerifierCachePath, runVerifierSelect, verifierBridgeBaseEnv } from "../bridge.ts";
 import { ensureVerifierRuntime, LLM_VERIFIER_VERSION, VerifierRuntimeError } from "../venv.ts";
 
 isolateAmbientSpawnGrant();
 
-function writeFake(dir: string, name: string, body: string) {
-	return writeExecutable(dir, name, `#!${process.execPath}\n${body}`);
+function writeFakeRuntime(root: string, runnerBody: string) {
+	mkdirSync(join(root, "venv", "bin"), { recursive: true });
+	writeFileSync(join(root, "marker.json"), JSON.stringify({ version: LLM_VERIFIER_VERSION, provisioner: "fake" }));
+	writeExecutable(
+		join(root, "venv", "bin"),
+		"python",
+		`#!${process.execPath}\nif (process.argv[2] === "-c") {\n\tconsole.log(${JSON.stringify(LLM_VERIFIER_VERSION)});\n} else {\n${runnerBody}}\n`,
+	);
 }
 
 function mockConfig(extra: MockVerifierConfig = {}) {
@@ -43,14 +49,14 @@ void describe("managed verifier venv (fake installers)", () => {
 
 	void it("provisions a pinned, validated venv with uv (preferred) and reports repair steps on failure", () => {
 		process.env.PATH = `${installers}:${process.env.PATH ?? ""}`;
-		process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = join(root, "venv-a");
-		const info = ensureVerifierRuntime();
-		assert.strictEqual(info.version, LLM_VERIFIER_VERSION);
-		assert.strictEqual(info.provisioner, "uv");
-		assert.strictEqual(info.reused, false);
-		assert.ok(existsSync(join(info.root, "marker.json")));
+		const venvRoot = join(root, "venv-a");
+		process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = venvRoot;
+		const python = ensureVerifierRuntime();
+		const marker = readRuntimeMarker(venvRoot);
+		assert.strictEqual(marker.version, LLM_VERIFIER_VERSION);
+		assert.strictEqual(marker.provisioner, "uv");
 
-		const probe = spawnSync(info.python, ["-c", "import llm_verifier; print(llm_verifier.__version__)"], {
+		const probe = spawnSync(python, ["-c", "import llm_verifier; print(llm_verifier.__version__)"], {
 			env: minimalVerifierEnv(),
 		});
 
@@ -60,9 +66,12 @@ void describe("managed verifier venv (fake installers)", () => {
 
 	void it("reuses the existing venv without reinstalling", () => {
 		process.env.PATH = `${installers}:${process.env.PATH ?? ""}`;
-		process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = join(root, "venv-a");
-		const info = ensureVerifierRuntime();
-		assert.strictEqual(info.reused, true);
+		const venvRoot = join(root, "venv-a");
+		process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = venvRoot;
+		const python = ensureVerifierRuntime();
+		const installed = readRuntimeMarker(venvRoot);
+		assert.strictEqual(ensureVerifierRuntime(), python);
+		assert.deepStrictEqual(readRuntimeMarker(venvRoot), installed, "a reused runtime keeps its install marker");
 	});
 
 	void it("re-provisions on version drift (stale marker)", () => {
@@ -74,19 +83,17 @@ void describe("managed verifier venv (fake installers)", () => {
 			join(driftRoot, "marker.json"),
 			JSON.stringify({ version: "0.0.0", provisioner: "uv", createdAt: "x" }),
 		);
-		const info = ensureVerifierRuntime();
-		assert.strictEqual(info.reused, false);
-		assert.strictEqual(info.version, LLM_VERIFIER_VERSION);
+		ensureVerifierRuntime();
+		assert.strictEqual(readRuntimeMarker(driftRoot).version, LLM_VERIFIER_VERSION);
 	});
 
 	void it("falls back to python3 -m venv and pip when uv is absent", () => {
 		process.env.PATH = python3Only;
-		process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = join(root, "venv-python3");
-		const info = ensureVerifierRuntime();
-		assert.strictEqual(info.provisioner, "python3-venv");
-		assert.strictEqual(info.version, LLM_VERIFIER_VERSION);
-		assert.strictEqual(info.reused, false);
-		assert.ok(existsSync(join(info.root, "marker.json")));
+		const venvRoot = join(root, "venv-python3");
+		process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = venvRoot;
+		ensureVerifierRuntime();
+		assert.strictEqual(readRuntimeMarker(venvRoot).provisioner, "python3-venv");
+		assert.strictEqual(readRuntimeMarker(venvRoot).version, LLM_VERIFIER_VERSION);
 	});
 
 	void it("keeps the venv in the pi-subagents cache folder by default", () => {
@@ -98,9 +105,9 @@ void describe("managed verifier venv (fake installers)", () => {
 			delete process.env.PI_SUBAGENT_LLM_VERIFIER_VENV;
 			process.env.PI_SUBAGENT_CACHE_DIR = cacheDir;
 
-			const info = ensureVerifierRuntime();
-			assert.strictEqual(info.root, join(cacheDir, "llm-verifier"));
-			assert.ok(existsSync(join(info.root, "marker.json")));
+			const venvRoot = join(cacheDir, "llm-verifier");
+			assert.strictEqual(ensureVerifierRuntime(), join(venvRoot, "venv", "bin", "python"));
+			assert.strictEqual(readRuntimeMarker(venvRoot).version, LLM_VERIFIER_VERSION);
 		} finally {
 			if (savedCacheDir === undefined) delete process.env.PI_SUBAGENT_CACHE_DIR;
 			else process.env.PI_SUBAGENT_CACHE_DIR = savedCacheDir;
@@ -163,120 +170,82 @@ void describe("verifier bridge protocol guards", () => {
 		}
 	});
 
-	function options(extra: RunBridgeOptions = {}) {
-		return { cwd: dir, baseEnv: minimalVerifierEnv(), ...extra } satisfies RunBridgeOptions;
+	function selectOn(name: string, runnerBody: string, cwd = dir) {
+		const root = join(dir, name);
+		writeFakeRuntime(root, runnerBody);
+		process.env.PI_SUBAGENT_LLM_VERIFIER_VENV = root;
+
+		return runVerifierSelect(
+			{ problem: "p", candidates: ["a", "b"], criteriaPath, model: "m", mockVerifier: mockConfig() },
+			{ cwd },
+		);
 	}
 
 	void it("surfaces protocol violations from a broken bridge as typed errors", async () => {
-		const fakeDir = join(dir, "fakes");
-		mkdirSync(fakeDir, { recursive: true });
-		const garbage = writeFake(fakeDir, "garbage.cjs", 'process.stdout.write("this is not json\\n");\n');
-		await assert.rejects(
-			runVerifierSelect(
-				{ problem: "p", candidates: ["a", "b"], criteriaPath, model: "m", mockVerifier: mockConfig() },
-				options({ python: garbage }),
-			),
-			(error: Error) => {
-				assert.ok(error instanceof VerifierBridgeError);
-				assert.strictEqual(error.kind, "verifier-error");
-				assert.match(error.message, /code 0/);
-				const protocol = error.detail?.protocol;
-				assert.ok(protocol, "protocol violation detail recorded");
-				assert.match(protocol, /not one JSON line/);
+		const garbage = 'process.stdout.write("this is not json\\n");\n';
 
-				return true;
-			},
-		);
+		await assert.rejects(selectOn("garbage", garbage), (error: Error) => {
+			assert.ok(error instanceof VerifierBridgeError);
+			assert.strictEqual(error.kind, "verifier-error");
+			assert.match(error.message, /code 0/);
+			const protocol = error.detail?.protocol;
+			assert.ok(protocol, "protocol violation detail recorded");
+			assert.match(protocol, /not one JSON line/);
 
-		const multiLine = writeFake(fakeDir, "multi.cjs", 'process.stdout.write("{}\\n{}\\n");\n');
-		await assert.rejects(
-			runVerifierSelect(
-				{ problem: "p", candidates: ["a", "b"], criteriaPath, model: "m", mockVerifier: mockConfig() },
-				options({ python: multiLine }),
-			),
-			(error: Error) => {
-				assert.ok(error instanceof VerifierBridgeError);
-				assert.strictEqual(error.kind, "verifier-error");
-				const protocol = error.detail?.protocol;
-				assert.ok(protocol, "protocol violation detail recorded");
-				assert.match(protocol, /got 2/);
+			return true;
+		});
 
-				return true;
-			},
-		);
+		const multiLine = 'process.stdout.write("{}\\n{}\\n");\n';
 
-		const haltResponse = writeFake(
-			fakeDir,
-			"halt.cjs",
-			'require("node:fs").writeSync(1, JSON.stringify({"ok": false, "error": {"kind": "cache", "message": "halt: cache empty"}}) + "\\n");\nprocess.exit(5);\n',
-		);
+		await assert.rejects(selectOn("multiLine", multiLine), (error: Error) => {
+			assert.ok(error instanceof VerifierBridgeError);
+			assert.strictEqual(error.kind, "verifier-error");
+			const protocol = error.detail?.protocol;
+			assert.ok(protocol, "protocol violation detail recorded");
+			assert.match(protocol, /got 2/);
 
-		await assert.rejects(
-			runVerifierSelect(
-				{ problem: "p", candidates: ["a", "b"], criteriaPath, model: "m", mockVerifier: mockConfig() },
-				options({ python: haltResponse }),
-			),
-			(error: Error) => {
-				assert.ok(error instanceof VerifierBridgeError);
-				assert.strictEqual(error.kind, "cache");
-				assert.strictEqual(error.exitCode, 5);
+			return true;
+		});
 
-				return true;
-			},
-		);
+		const haltResponse =
+			'require("node:fs").writeSync(1, JSON.stringify({"ok": false, "error": {"kind": "cache", "message": "halt: cache empty"}}) + "\\n");\nprocess.exit(5);\n';
 
-		const unknownKind = writeFake(
-			fakeDir,
-			"unknown-kind.cjs",
-			'require("node:fs").writeSync(1, JSON.stringify({"ok": false, "error": {"kind": "made-up", "message": "x"}}) + "\\n");\nprocess.exit(3);\n',
-		);
+		await assert.rejects(selectOn("haltResponse", haltResponse), (error: Error) => {
+			assert.ok(error instanceof VerifierBridgeError);
+			assert.strictEqual(error.kind, "cache");
+			assert.strictEqual(error.exitCode, 5);
 
-		await assert.rejects(
-			runVerifierSelect(
-				{ problem: "p", candidates: ["a", "b"], criteriaPath, model: "m", mockVerifier: mockConfig() },
-				options({ python: unknownKind }),
-			),
-			(error: Error) => {
-				assert.ok(error instanceof VerifierBridgeError);
-				assert.strictEqual(error.kind, "credentials");
-				assert.strictEqual(error.exitCode, 3);
+			return true;
+		});
 
-				return true;
-			},
-		);
+		const unknownKind =
+			'require("node:fs").writeSync(1, JSON.stringify({"ok": false, "error": {"kind": "made-up", "message": "x"}}) + "\\n");\nprocess.exit(3);\n';
 
-		const badSelect = writeFake(
-			fakeDir,
-			"bad-select.cjs",
-			'require("node:fs").writeSync(1, JSON.stringify({"ok": true, "kind": "select", "model": "m", "winnerIndex": 9, "ranking": [0, 1], "scores": [0.1, 0.2], "criteria": ["c"], "nComparisons": 1, "expectedComparisons": 1, "usage": {"calls": 1}}) + "\\n");\nprocess.exit(0);\n',
-		);
+		await assert.rejects(selectOn("unknownKind", unknownKind), (error: Error) => {
+			assert.ok(error instanceof VerifierBridgeError);
+			assert.strictEqual(error.kind, "credentials");
+			assert.strictEqual(error.exitCode, 3);
 
-		await assert.rejects(
-			runVerifierSelect(
-				{ problem: "p", candidates: ["a", "b"], criteriaPath, model: "m", mockVerifier: mockConfig() },
-				options({ python: badSelect }),
-			),
-			(error: Error) => {
-				assert.ok(error instanceof VerifierBridgeError);
-				assert.strictEqual(error.kind, "protocol");
-				assert.match(error.message, /winnerIndex is not a valid candidate index/);
+			return true;
+		});
 
-				return true;
-			},
-		);
+		const badSelect =
+			'require("node:fs").writeSync(1, JSON.stringify({"ok": true, "kind": "select", "model": "m", "winnerIndex": 9, "ranking": [0, 1], "scores": [0.1, 0.2], "criteria": ["c"], "nComparisons": 1, "expectedComparisons": 1, "usage": {"calls": 1}}) + "\\n");\nprocess.exit(0);\n';
 
-		await assert.rejects(
-			runVerifierSelect(
-				{ problem: "p", candidates: ["a", "b"], criteriaPath, model: "m", mockVerifier: mockConfig() },
-				options({ python: join(fakeDir, "does-not-exist.cjs") }),
-			),
-			(error: Error) => {
-				assert.ok(error instanceof VerifierBridgeError);
-				assert.strictEqual(error.kind, "spawn");
+		await assert.rejects(selectOn("badSelect", badSelect), (error: Error) => {
+			assert.ok(error instanceof VerifierBridgeError);
+			assert.strictEqual(error.kind, "protocol");
+			assert.match(error.message, /winnerIndex is not a valid candidate index/);
 
-				return true;
-			},
-		);
+			return true;
+		});
+
+		await assert.rejects(selectOn("unstartable", "", join(dir, "missing-cwd")), (error: Error) => {
+			assert.ok(error instanceof VerifierBridgeError);
+			assert.strictEqual(error.kind, "spawn");
+
+			return true;
+		});
 	});
 
 	void it("defaults the score cache to <run-dir>/cache.json", () => {

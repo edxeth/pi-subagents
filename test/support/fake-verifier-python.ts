@@ -332,24 +332,6 @@ function usage(calls: number) {
 	};
 }
 
-function runPreview(request: JsonObject): never {
-	const path = readJsonString(request.criteriaPath);
-
-	if (path === undefined || !path.trim()) {
-		fail("malformed-request", 'field "criteriaPath" must be a non-empty string', EXIT.malformed);
-	}
-
-	const { note, criteria } = loadPrompts(path);
-	emit({
-		ok: true,
-		kind: "preview",
-		criteriaPath: path,
-		groundTruthNote: note,
-		criteria: criteria.map(({ id, name, description }) => ({ id, name, description })),
-	});
-	exitWith(EXIT.ok);
-}
-
 function runProbe(request: JsonObject): never {
 	const model = requireString(request, "model");
 	const criteriaPath = requireAbsoluteCriteria(request);
@@ -632,8 +614,6 @@ function runRunner(): never {
 	if (!isJsonObject(request)) fail("malformed-request", "request must be a JSON object", EXIT.malformed);
 
 	const kind = request.kind ?? "select";
-
-	if (kind === "preview") runPreview(request);
 
 	if (kind === "probe") runProbe(request);
 
