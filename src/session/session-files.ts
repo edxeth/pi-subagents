@@ -1,163 +1,164 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { type SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent";
-import { Type } from "typebox";
+import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import type { AgentDefaults } from "../agents/definitions.ts";
-import type { HerdrPlacementPolicy } from "../mux/herdr-placement-policy.ts";
-import type { ParentClosePolicy, SessionEntryLike, SubagentParamsInput } from "../types.ts";
-import { isJsonObject, type JsonValue, parseJson, readJsonString } from "./session-json.ts";
+import { parseMessageRule } from "../agents/message-rule-syntax.ts";
+import { SUBAGENTS_SECTION } from "../agents/roster-section.ts";
+import { HERDR_PLACEMENT_POLICIES } from "../mux/herdr-placement-policy.ts";
 import { isSwarmLeadMessageType } from "../swarm/swarm-message-types.ts";
-import { sessionSidecarPath } from "./session-sidecars.ts";
+import type { SessionEntryLike } from "../types.ts";
+import {
+	isJsonObject,
+	type JsonObject,
+	type JsonValue,
+	parseJson,
+	readJsonObject,
+	readJsonString,
+	readJsonStringArray,
+} from "./session-json.ts";
+import { readSidecar, replaceSidecar, sessionSidecarPath } from "./session-sidecars.ts";
 
-export type SubagentSessionMode = "standalone" | "lineage-only" | "fork";
+const RESUME_MODE = Type.Enum(["interactive", "background"]);
 
-export interface ChildContextBoundaryEntryOptions {
-	name: string;
-	spawningAllowed: boolean;
+const SESSION_MODE = Type.Enum(["standalone", "lineage-only", "fork"]);
+
+export type ResumeMode = Static<typeof RESUME_MODE>;
+
+export type SubagentSessionMode = Static<typeof SESSION_MODE>;
+
+export type SeededSessionMode = Exclude<SubagentSessionMode, "standalone">;
+
+const WORKTREE_PATH = Type.String({ minLength: 1 });
+
+const WORKTREE = Type.Object({
+	childId: WORKTREE_PATH,
+	recordsFolder: WORKTREE_PATH,
+	worktreePath: WORKTREE_PATH,
+	branch: WORKTREE_PATH,
+	snapshotCommit: WORKTREE_PATH,
+	parentRoot: WORKTREE_PATH,
+	relativeCwd: Type.String(),
+	commonDir: WORKTREE_PATH,
+	root: WORKTREE_PATH,
+	repositoryRoot: WORKTREE_PATH,
+});
+
+const VERIFIER_RUN = Type.Object({
+	runId: Type.String({ minLength: 1 }),
+	index: Type.Integer({ minimum: 1 }),
+});
+
+export type PersistedWorktreeLaunchMetadata = Static<typeof WORKTREE>;
+
+export type PersistedVerifierRunLaunchMetadata = Static<typeof VERIFIER_RUN>;
+
+function isMessageRule(value: string) {
+	try {
+		parseMessageRule(value);
+
+		return true;
+	} catch {
+		return false;
+	}
 }
 
-export type ResumeMode = "interactive" | "background";
+const MESSAGE_RULE = Type.Refine(Type.String(), isMessageRule);
 
-export interface PersistedSubagentLaunchMetadata {
-	version: 1;
-	timestamp: string;
-	name: string;
-	title?: string;
-	sessionTitle?: string;
-	agent?: string;
-	mode: ResumeMode;
-	sessionMode: SubagentSessionMode;
-	autoExit?: boolean;
-	parentClosePolicy: ParentClosePolicy;
+// WARNING: a malformed value of these fields is dropped and never refuses a resume.
+export const DESCRIPTIVE_LAUNCH_FIELDS = Type.Object({
+	timestamp: Type.String(),
+	name: Type.String(),
+	title: Type.Optional(Type.String()),
+	sessionTitle: Type.Optional(Type.String()),
+	sessionMode: SESSION_MODE,
+	autoExit: Type.Optional(Type.Boolean()),
+	parentClosePolicy: Type.Enum(["terminate", "continue"]),
 	// WARNING: deprecated alias; readers treat blocking: true as async: false, so prefer async.
-	blocking?: boolean;
-	async: boolean;
-	model?: string;
-	thinking?: string;
-	modelRef?: string;
-	definitionModel?: string;
-	definitionThinking?: string;
-	allowedModels?: string;
-	allowModelOverride?: boolean;
-	modelSource?: "parent" | "agent" | "launch-override" | "resume-override";
-	requestedModelOverride?: string;
-	requestedThinkingOverride?: string;
-	ignoredModelOverride?: string;
-	ignoredThinkingOverride?: string;
-	tools?: string;
-	skills?: string;
-	injectSkills?: string;
-	denyTools: string[];
-	spawnableAgents?: string[] | true;
-	spawnBudget?: number | null;
-	extensions?: string[];
-	noContextFiles: boolean;
-	inheritAppendSystem?: boolean;
-	noSession: boolean;
-	trustProject?: boolean;
-	agentConfigDir: string;
-	cwd: string;
-	systemPromptMode?: "append" | "replace";
-	systemPrompt?: string;
-	boundarySystemPrompt: boolean;
-	taskExpansion?: "shell";
-	timeout?: number;
-	idleTimeout?: number;
-	idleAlert?: number;
-	replyDeadline?: number;
-	timeoutWarnThreshold?: string;
-	onTimeout?: "report" | "block-resume";
-	contextWarnThreshold?: string;
-	contextWarnStep?: string;
-	reportContextUsage?: boolean;
-	herdrPlacementPolicy?: HerdrPlacementPolicy;
+	blocking: Type.Optional(Type.Boolean()),
+	async: Type.Boolean(),
+	modelSource: Type.Optional(Type.Enum(["parent", "agent", "launch-override", "resume-override"])),
+	requestedModelOverride: Type.Optional(Type.String()),
+	requestedThinkingOverride: Type.Optional(Type.String()),
+	ignoredModelOverride: Type.Optional(Type.String()),
+	ignoredThinkingOverride: Type.Optional(Type.String()),
+	injectSkills: Type.Optional(Type.String()),
+	spawnableAgents: Type.Optional(Type.Union([Type.Array(Type.String()), Type.Literal(true)])),
+	spawnBudget: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
+	inheritAppendSystem: Type.Optional(Type.Boolean()),
+	noSession: Type.Boolean(),
+	trustProject: Type.Optional(Type.Boolean()),
+	taskExpansion: Type.Optional(Type.Literal("shell")),
+	idleAlert: Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })),
+	reportContextUsage: Type.Optional(Type.Boolean()),
+	herdrPlacementPolicy: Type.Optional(Type.Enum(HERDR_PLACEMENT_POLICIES)),
+});
 
-	flags?: string;
-	env?: string;
-	denyEnv?: string;
-	worktree?: PersistedWorktreeLaunchMetadata;
-	verifierRun?: PersistedVerifierRunLaunchMetadata;
-	messageTo?: string;
-	messageFrom?: string;
-}
+// WARNING: a malformed value of these fields makes a resume refuse: launching without it would widen what the child may do.
+export const POLICY_LAUNCH_FIELDS = Type.Object({
+	agent: Type.Optional(Type.String()),
+	model: Type.Optional(Type.String()),
+	thinking: Type.Optional(Type.String()),
+	modelRef: Type.Optional(Type.String()),
+	definitionModel: Type.Optional(Type.String()),
+	definitionThinking: Type.Optional(Type.String()),
+	allowedModels: Type.Optional(Type.String()),
+	tools: Type.Optional(Type.String()),
+	skills: Type.Optional(Type.String()),
+	agentConfigDir: Type.String(),
+	cwd: Type.String(),
+	systemPrompt: Type.Optional(Type.String()),
+	timeoutWarnThreshold: Type.Optional(Type.String()),
+	contextWarnThreshold: Type.Optional(Type.String()),
+	contextWarnStep: Type.Optional(Type.String()),
+	flags: Type.Optional(Type.String()),
+	env: Type.Optional(Type.String()),
+	denyEnv: Type.Optional(Type.String()),
+	allowModelOverride: Type.Optional(Type.Boolean()),
+	noContextFiles: Type.Boolean(),
+	boundarySystemPrompt: Type.Boolean(),
+	timeout: Type.Optional(Type.Number()),
+	idleTimeout: Type.Optional(Type.Number()),
+	replyDeadline: Type.Optional(Type.Number()),
+	denyTools: Type.Array(Type.String()),
+	extensions: Type.Optional(Type.Array(Type.String())),
+	messageTo: Type.Optional(MESSAGE_RULE),
+	messageFrom: Type.Optional(MESSAGE_RULE),
+	systemPromptMode: Type.Optional(Type.Enum(["append", "replace"])),
+	onTimeout: Type.Optional(Type.Enum(["report", "block-resume"])),
+	worktree: Type.Optional(WORKTREE),
+	verifierRun: Type.Optional(VERIFIER_RUN),
+});
 
-export type PersistedVerifierRunLaunchMetadata = {
-	runId: string;
-	index: number;
-};
+type LaunchFields = Static<typeof DESCRIPTIVE_LAUNCH_FIELDS> & Static<typeof POLICY_LAUNCH_FIELDS>;
 
-export type PersistedWorktreeLaunchMetadata = {
-	childId: string;
-	recordsFolder: string;
-	worktreePath: string;
-	branch: string;
-	snapshotCommit: string;
-	parentRoot: string;
-	relativeCwd: string;
-	commonDir: string;
-	root: string;
-	repositoryRoot: string;
-};
+export type PersistedSubagentLaunchMetadata = { version: 1; mode: ResumeMode } & LaunchFields;
 
-export type StoredSubagentLaunchMetadata = { version: 1; mode: ResumeMode } & Partial<
-	Omit<PersistedSubagentLaunchMetadata, "version" | "mode">
-> & { invalidPolicyFields?: StoredPolicyField[] };
+export const STORED_LAUNCH_METADATA = Type.Object({
+	version: Type.Literal(1),
+	mode: RESUME_MODE,
+	...Type.Partial(DESCRIPTIVE_LAUNCH_FIELDS).properties,
+	...Type.Partial(POLICY_LAUNCH_FIELDS).properties,
+	invalidPolicyFields: Type.Optional(Type.Array(Type.String())),
+});
 
-export type StoredPolicyField =
-	| "tools"
-	| "denyTools"
-	| "skills"
-	| "extensions"
-	| "noContextFiles"
-	| "allowModelOverride"
-	| "allowedModels"
-	| "agent"
-	| "model"
-	| "thinking"
-	| "modelRef"
-	| "definitionModel"
-	| "definitionThinking"
-	| "agentConfigDir"
-	| "cwd"
-	| "systemPromptMode"
-	| "systemPrompt"
-	| "boundarySystemPrompt"
-	| "timeout"
-	| "idleTimeout"
-	| "replyDeadline"
-	| "timeoutWarnThreshold"
-	| "onTimeout"
-	| "contextWarnThreshold"
-	| "contextWarnStep"
-	| "flags"
-	| "env"
-	| "denyEnv"
-	| "worktree"
-	| "verifierRun"
-	| "messageTo"
-	| "messageFrom";
+export type StoredSubagentLaunchMetadata = Static<typeof STORED_LAUNCH_METADATA>;
 
 export const SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE = "pi-subagents_launch_metadata";
 
-const ENTRY_MARKER_SCHEMA = Type.Object({
-	type: Type.Optional(Type.Unknown()),
-	customType: Type.Optional(Type.Unknown()),
+const LAUNCH_MARKER = Type.Object({
+	type: Type.Literal("custom"),
+	customType: Type.Literal(SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE),
 });
 
 export function generateSubagentSessionFile(sessionDir: string) {
 	const ts = `${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 23)}Z`;
+	const id = randomBytes(14).toString("hex");
 
-	const uuid = [
-		Math.random().toString(16).slice(2, 10),
-		Math.random().toString(16).slice(2, 10),
-		Math.random().toString(16).slice(2, 10),
-		Math.random().toString(16).slice(2, 6),
-	].join("-");
-
-	return join(sessionDir, `${ts}_${uuid}.jsonl`);
+	return join(sessionDir, `${ts}_${id.slice(0, 8)}-${id.slice(8, 16)}-${id.slice(16, 24)}-${id.slice(24)}.jsonl`);
 }
 
 export function subagentSessionFileId(sessionFile: string) {
@@ -174,50 +175,27 @@ export function getDoneSentinelFile(sessionFile: string, id: string) {
 	return join(tmpdir(), `pi-subagent-done-${base}-${id}.txt`);
 }
 
-interface ChildSessionHeader {
-	type: "session";
-	version: 3;
-	id: string;
-	timestamp: string;
-	cwd: string;
-	name?: string;
-	parentSession?: string;
+export interface ChildSessionSeedOptions {
+	sessionName?: string;
+	activeLeafId?: string | null;
 }
 
-function buildChildSessionHeader(cwd: string, sessionName?: string, parentSession?: string) {
-	const header: ChildSessionHeader = {
+function childSessionHeader(cwd: string, parentSession: string, sessionName: string | undefined) {
+	return {
 		type: "session",
 		version: 3,
 		id: randomUUID(),
 		timestamp: new Date().toISOString(),
 		cwd,
+		...(sessionName ? { name: sessionName } : undefined),
+		parentSession,
 	};
-
-	if (sessionName) header.name = sessionName;
-
-	if (parentSession) header.parentSession = parentSession;
-
-	return header satisfies ChildSessionHeader;
-}
-
-function writeHeaderOnlySubagentSessionFile(
-	childSessionFile: string,
-	cwd = process.cwd(),
-	parentSessionFile?: string,
-	sessionName?: string,
-) {
-	if (existsSync(childSessionFile)) return;
-	mkdirSync(dirname(childSessionFile), { recursive: true });
-	writeFileSync(
-		childSessionFile,
-		`${JSON.stringify(buildChildSessionHeader(cwd, sessionName, parentSessionFile))}\n`,
-		"utf8",
-	);
 }
 
 function isParentOnlyEntry(entry: SessionEntry) {
 	if (!("customType" in entry)) return false;
 
+	// WARNING: nothing writes subagent_roster now, but sessions of earlier versions hold it.
 	return (
 		entry.customType === "subagent_roster" ||
 		(entry.type === "custom_message" && isSwarmLeadMessageType(entry.customType))
@@ -241,13 +219,11 @@ function nextKeptEntryIds(rawBranch: SessionEntry[]) {
 	return nextKept;
 }
 
-const AGENT_LIST_SECTION = "subagents";
-
 type SystemPromptPatch = { sections?: Record<string, string | null> };
 
 function withoutAgentListSection<T extends SystemPromptPatch>(message: T) {
-	if (!message.sections || !(AGENT_LIST_SECTION in message.sections)) return message;
-	const { [AGENT_LIST_SECTION]: _parentList, ...sections } = message.sections;
+	if (!message.sections || !(SUBAGENTS_SECTION in message.sections)) return message;
+	const { [SUBAGENTS_SECTION]: _parentList, ...sections } = message.sections;
 
 	return { ...message, sections };
 }
@@ -262,10 +238,14 @@ function withoutParentAgentList(entry: SessionEntry) {
 	return entry;
 }
 
-function inheritForkBranch(parentManager: SessionManager, leafId: string) {
+function inheritForkBranch(parentSessionFile: string, cwd: string, activeLeafId: string | null | undefined) {
+	const parentManager = SessionManager.open(parentSessionFile, undefined, cwd);
+	const leafId = activeLeafId ?? parentManager.getLeafId();
+	const branch: SessionEntry[] = [];
+
+	if (!leafId) return branch;
 	const rawBranch = parentManager.getBranch(leafId);
 	const nextKept = nextKeptEntryIds(rawBranch);
-	const branch: SessionEntry[] = [];
 	let prevId: string | null = null;
 
 	for (const entry of rawBranch) {
@@ -278,212 +258,105 @@ function inheritForkBranch(parentManager: SessionManager, leafId: string) {
 		prevId = entry.id;
 	}
 
-	return (branch.length > 0 ? branch : undefined) satisfies SessionEntry[] | undefined;
-}
-
-function seedForkSubagentSessionFile(
-	parentSessionFile: string,
-	childSessionFile: string,
-	cwd: string,
-	seedOptions?: {
-		sessionName?: string;
-		activeLeafId?: string | null;
-	},
-) {
-	const parentManager = SessionManager.open(parentSessionFile, undefined, cwd);
-	const leafId = seedOptions?.activeLeafId ?? parentManager.getLeafId();
-
-	if (!leafId) {
-		writeHeaderOnlySubagentSessionFile(childSessionFile, cwd, parentSessionFile, seedOptions?.sessionName);
-
-		return;
-	}
-
-	const branch = inheritForkBranch(parentManager, leafId);
-
-	if (!branch) {
-		writeHeaderOnlySubagentSessionFile(childSessionFile, cwd, parentSessionFile, seedOptions?.sessionName);
-
-		return;
-	}
-
-	const header = buildChildSessionHeader(cwd, seedOptions?.sessionName, parentSessionFile);
-
-	writeFileSync(childSessionFile, `${[header, ...branch].map((entry) => JSON.stringify(entry)).join("\n")}\n`, "utf8");
+	return branch;
 }
 
 export function seedSubagentSessionFile(
-	mode: Exclude<SubagentSessionMode, "standalone">,
+	mode: SeededSessionMode,
 	parentSessionFile: string,
 	childSessionFile: string,
-	cwd = process.cwd(),
-	seedOptions?: {
-		sessionName?: string;
-		activeLeafId?: string | null;
-	},
+	cwd: string,
+	{ sessionName, activeLeafId }: ChildSessionSeedOptions = {},
 ) {
+	const inherited = mode === "fork" ? inheritForkBranch(parentSessionFile, cwd, activeLeafId) : [];
+
+	if (inherited.length === 0 && existsSync(childSessionFile)) return;
+	const entries = [childSessionHeader(cwd, parentSessionFile, sessionName), ...inherited];
+
 	mkdirSync(dirname(childSessionFile), { recursive: true });
+	writeFileSync(childSessionFile, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`, "utf8");
+}
 
-	if (mode === "lineage-only") {
-		writeHeaderOnlySubagentSessionFile(childSessionFile, cwd, parentSessionFile, seedOptions?.sessionName);
+function entryIdOf(line: string) {
+	try {
+		const entry = parseJson(line);
 
-		return;
+		return isJsonObject(entry) && entry.type !== "session" ? readJsonString(entry.id) : undefined;
+	} catch (error) {
+		// WARNING: a child killed while it wrote leaves a torn line, and Pi drops such a line when it loads the session.
+		if (error instanceof SyntaxError) return undefined;
+
+		throw error;
 	}
-
-	seedForkSubagentSessionFile(parentSessionFile, childSessionFile, cwd, seedOptions);
 }
 
-function readScannedEntryId(entry: JsonValue) {
-	if (!isJsonObject(entry) || entry.type === "session") return undefined;
-
-	return readJsonString(entry.id);
-}
-
-function getLastSessionEntryId(sessionFile: string) {
-	if (!existsSync(sessionFile)) return null;
-
-	const lines = readFileSync(sessionFile, "utf8")
-		.split("\n")
-		.map((line) => line.trim())
-		.filter(Boolean);
+function lastEntryId(sessionFile: string) {
+	const lines = readFileSync(sessionFile, "utf8").split("\n");
 
 	for (let i = lines.length - 1; i >= 0; i--) {
-		try {
-			const id = readScannedEntryId(parseJson(lines[i]));
+		const id = entryIdOf(lines[i]);
 
-			if (id !== undefined) return id;
-		} catch {}
+		if (id !== undefined) return id;
 	}
 
 	return null;
 }
 
-export function writeChildContextBoundaryEntry(
-	childSessionFile: string,
-	options: ChildContextBoundaryEntryOptions,
-	content: string,
-) {
-	if (!existsSync(childSessionFile)) return;
-	const parentId = getLastSessionEntryId(childSessionFile);
+function appendEntries(sessionFile: string, entries: readonly JsonObject[]) {
+	let parentId = lastEntryId(sessionFile);
 
-	const line = JSON.stringify({
-		type: "custom_message",
-		customType: "subagent_boundary",
-		content,
-		display: false,
-		details: { name: options.name, spawningAllowed: options.spawningAllowed },
-		id: randomUUID().replace(/-/g, "").slice(0, 8),
-		parentId,
-		timestamp: new Date().toISOString(),
+	const lines = entries.map((entry) => {
+		const id = randomUUID().slice(0, 8);
+		const line = JSON.stringify({ ...entry, id, parentId, timestamp: new Date().toISOString() });
+		parentId = id;
+
+		return `${line}\n`;
 	});
 
-	writeFileSync(childSessionFile, `${line}\n`, { flag: "a" });
+	appendFileSync(sessionFile, lines.join(""), "utf8");
 }
 
-export function writeSubagentExtensionEntry(path: string, extensions: string[] | undefined) {
-	if (extensions === undefined) return;
-	mkdirSync(dirname(path), { recursive: true });
-	writeFileSync(
-		sessionSidecarPath(path, "ext"),
-		`${JSON.stringify({ extensions, timestamp: new Date().toISOString() })}\n`,
-	);
+export function writeChildContextBoundaryEntry(
+	childSessionFile: string,
+	details: { name: string; spawningAllowed: boolean },
+	content: string,
+) {
+	appendEntries(childSessionFile, [
+		{
+			type: "custom_message",
+			customType: "subagent_boundary",
+			content,
+			display: false,
+			details: { name: details.name, spawningAllowed: details.spawningAllowed },
+		},
+	]);
 }
 
 export function writeSubagentModelStateEntries(
 	path: string,
-	metadata: Pick<PersistedSubagentLaunchMetadata, "model" | "thinking">,
+	{ model, thinking }: Pick<PersistedSubagentLaunchMetadata, "model" | "thinking">,
 ) {
-	if (!metadata.model) return;
-	const slash = metadata.model.indexOf("/");
+	const slash = model?.indexOf("/") ?? -1;
 
-	if (slash === -1) return;
-	mkdirSync(dirname(path), { recursive: true });
+	if (model === undefined || slash === -1) return;
+	const modelChange = { type: "model_change", provider: model.slice(0, slash), modelId: model.slice(slash + 1) };
 
-	if (!existsSync(path)) writeHeaderOnlySubagentSessionFile(path);
-	let parentId = getLastSessionEntryId(path);
-	const modelId = randomUUID().slice(0, 8);
-	appendFileSync(
+	appendEntries(
 		path,
-		`${JSON.stringify({
-			type: "model_change",
-			id: modelId,
-			parentId,
-			timestamp: new Date().toISOString(),
-			provider: metadata.model.slice(0, slash),
-			modelId: metadata.model.slice(slash + 1),
-		})}\n`,
-		"utf8",
-	);
-	parentId = modelId;
-
-	if (!metadata.thinking) return;
-	appendFileSync(
-		path,
-		`${JSON.stringify({
-			type: "thinking_level_change",
-			id: randomUUID().slice(0, 8),
-			parentId,
-			timestamp: new Date().toISOString(),
-			thinkingLevel: metadata.thinking,
-		})}\n`,
-		"utf8",
+		thinking ? [modelChange, { type: "thinking_level_change", thinkingLevel: thinking }] : [modelChange],
 	);
 }
 
 export function writeSubagentLaunchMetadataEntry(path: string, metadata: StoredSubagentLaunchMetadata) {
-	if (!existsSync(path)) return;
-	const parentId = getLastSessionEntryId(path);
-
-	const line = JSON.stringify({
-		type: "custom",
-		customType: SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE,
-		data: metadata,
-		id: randomUUID().replace(/-/g, "").slice(0, 8),
-		parentId,
-		timestamp: new Date().toISOString(),
-	});
-
-	appendFileSync(path, `${line}\n`, "utf8");
-}
-
-const waitForSessionFile: (path: string, timeoutMs?: number, startedAt?: number) => Promise<boolean> = async (
-	path,
-	timeoutMs = 5000,
-	startedAt = Date.now(),
-) => {
-	if (existsSync(path)) return true;
-
-	if (Date.now() - startedAt >= timeoutMs) return false;
-	await new Promise<void>((resolve) => setTimeout(resolve, 100));
-
-	return waitForSessionFile(path, timeoutMs, startedAt);
-};
-
-export async function writeSubagentLaunchMetadataEntryWhenReady(
-	path: string,
-	metadata: PersistedSubagentLaunchMetadata,
-	timeoutMs = 5000,
-) {
-	if (await waitForSessionFile(path, timeoutMs)) {
-		writeSubagentLaunchMetadataEntry(path, metadata);
-
-		return;
-	}
-
-	writeHeaderOnlySubagentSessionFile(path, metadata.cwd, undefined, metadata.sessionTitle);
-	writeSubagentLaunchMetadataEntry(path, metadata);
+	appendEntries(path, [{ type: "custom", customType: SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE, data: metadata }]);
 }
 
 export function isResumeMode(value: unknown): value is ResumeMode {
-	return value === "interactive" || value === "background";
+	return Value.Check(RESUME_MODE, value);
 }
 
 export function isSubagentLaunchMarker(entry: JsonValue | SessionEntryLike | undefined) {
-	return (
-		Value.Check(ENTRY_MARKER_SCHEMA, entry) &&
-		entry.type === "custom" &&
-		entry.customType === SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE
-	);
+	return Value.Check(LAUNCH_MARKER, entry);
 }
 
 export function getSubagentActivityStartIndex(entries: ReadonlyArray<JsonValue | SessionEntryLike>) {
@@ -494,38 +367,37 @@ export function getSubagentActivityStartIndex(entries: ReadonlyArray<JsonValue |
 	return 0;
 }
 
+export function writeSubagentExtensionEntry(path: string, extensions: string[] | undefined) {
+	if (extensions === undefined) return;
+	mkdirSync(dirname(path), { recursive: true });
+	replaceSidecar(
+		sessionSidecarPath(path, "ext"),
+		`${JSON.stringify({ extensions, timestamp: new Date().toISOString() })}\n`,
+	);
+}
+
 export function readSubagentExtensionEntry(path: string) {
 	try {
-		const extPath = sessionSidecarPath(path, "ext");
+		const record = parseJson(readSidecar(sessionSidecarPath(path, "ext")) ?? "null");
 
-		if (!existsSync(extPath)) return undefined;
-		const content = readFileSync(extPath, "utf8");
-		const entry = JSON.parse(content.trim());
-
-		if (Array.isArray(entry?.extensions)) return entry.extensions;
-	} catch {}
-
-	return undefined;
+		return readJsonStringArray(readJsonObject(record).extensions);
+	} catch {
+		return undefined;
+	}
 }
 
-export function resolveEffectiveSessionMode(_params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null) {
-	if (agentDefs?.sessionMode) return agentDefs.sessionMode satisfies SubagentSessionMode;
-
-	return "lineage-only" satisfies SubagentSessionMode;
+export function resolveEffectiveSessionMode(agentDefs: AgentDefaults | null) {
+	return (agentDefs?.sessionMode ?? "lineage-only") satisfies SubagentSessionMode;
 }
 
-export type ResolveSubagentNoSession = (agentDefs: AgentDefaults | null) => boolean;
+export function getNoSessionSeedMode(sessionMode: SubagentSessionMode) {
+	return sessionMode === "standalone" ? null : "fork";
+}
 
-export function resolveTaskSessionMode(
-	agentDefs: AgentDefaults | null,
-	resolveSubagentNoSession: ResolveSubagentNoSession,
-	getNoSessionSeedMode: (sessionMode: SubagentSessionMode) => Exclude<SubagentSessionMode, "standalone"> | null,
-) {
-	const sessionMode = resolveEffectiveSessionMode({}, agentDefs);
+export function resolveTaskSessionMode(agentDefs: AgentDefaults | null, noSession: boolean) {
+	const sessionMode = resolveEffectiveSessionMode(agentDefs);
 
-	if (!resolveSubagentNoSession(agentDefs)) return sessionMode satisfies SubagentSessionMode;
-
-	return (getNoSessionSeedMode(sessionMode) ?? sessionMode) satisfies SubagentSessionMode;
+	return ((noSession ? getNoSessionSeedMode(sessionMode) : null) ?? sessionMode) satisfies SubagentSessionMode;
 }
 
 export function buildPiPromptArgs(skills: string[], taskArg: string, directTask: boolean) {

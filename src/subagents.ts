@@ -21,7 +21,6 @@ import {
 import { type ProjectTrustSource, trustedAgentProjectCwd } from "./agents/project-agent-trust.ts";
 import { resolveSubagentNoSession } from "./launch/policy.ts";
 import { resolveSubagentCwd } from "./launch/process/runtime-paths.ts";
-import { getNoSessionSeedMode } from "./launch/seed-child-session.ts";
 import { getSpawnWidthConfigError, initializeSpawnWidthForSession } from "./launch/spawn-width.ts";
 import { publishRunningSubagentCount } from "./child-run/nested-lifecycle.ts";
 
@@ -120,8 +119,7 @@ function getAgentListEntries(ctx: ProjectTrustSource & Pick<ExtensionContext, "h
 function resolveTaskSessionMode(agentDefs: AgentDefaults | null) {
 	return resolveTaskSessionModeFromSessionFiles(
 		agentDefs,
-		resolveSubagentNoSession,
-		getNoSessionSeedMode,
+		resolveSubagentNoSession(agentDefs),
 	) satisfies SubagentSessionMode;
 }
 

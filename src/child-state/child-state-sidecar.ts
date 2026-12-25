@@ -1,6 +1,8 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { storedTitle } from "../jobs/command/job-title.ts";
+import { INVOCATION } from "../jobs/foreground-bash-calls.ts";
+import { JOB_ID } from "../jobs/log/job-log-place.ts";
 import {
 	isJsonObject,
 	type JsonObject,
@@ -10,15 +12,17 @@ import {
 	readJsonNumber,
 	readJsonString,
 	readJsonStringArray,
+	readPositiveJsonNumber,
 } from "../session/session-json.ts";
-import { sessionSidecarPath } from "../session/session-sidecars.ts";
-
-// WARNING: the form of foreground-bash-calls.ts's invocation nonce; any other marker reads as not movable.
-const MOVABLE_INVOCATION = /^[0-9a-f]{32}$/;
+import { readSidecar, replaceSidecar, sessionSidecarPath } from "../session/session-sidecars.ts";
 
 const CHILD_STATE_VERSION = 1;
 
 const CHILD_STATE_FILE_MODE = 0o600;
+
+export const RECORDED_COMMAND_BYTES = 2048;
+
+export const RECORDED_FINISHED_JOBS = 5;
 
 const CHILD_RUN_STATES = [
 	"starting",
@@ -98,8 +102,6 @@ const CHILD_JOB_STATES = ["running", "exited", "stopped", "timed-out", "failed"]
 
 export type ChildJobState = (typeof CHILD_JOB_STATES)[number];
 
-const CHILD_JOB_ID = /^j-[0-9a-f]{1,16}$/;
-
 export interface ChildJob {
 	id: string;
 	title?: string;
@@ -122,6 +124,7 @@ export interface ChildJob {
 
 export interface ChildStateSnapshot {
 	pid: number;
+	// WARNING: new at every session start, a reload included: the parent's alerts take a new one as a new run to report on.
 	generation: string;
 	state: ChildRunState;
 	since: number;
@@ -154,327 +157,229 @@ export function getChildStateSidecarPath(sessionFile: string) {
 
 export function writeChildStateSidecar(sessionFile: string, snapshot: ChildStateSnapshot) {
 	const path = getChildStateSidecarPath(sessionFile);
-	const temporary = `${path}.${process.pid}.tmp`;
 
 	mkdirSync(dirname(path), { recursive: true });
-	writeFileSync(temporary, JSON.stringify({ version: CHILD_STATE_VERSION, ...snapshot }), {
-		encoding: "utf8",
-		mode: CHILD_STATE_FILE_MODE,
-	});
-	renameSync(temporary, path);
+	replaceSidecar(path, JSON.stringify({ version: CHILD_STATE_VERSION, ...snapshot }), CHILD_STATE_FILE_MODE);
+}
+
+function unreadable(reason: string) {
+	return { kind: "unreadable", reason } satisfies ChildStateRead;
 }
 
 export function readChildStateSidecar(sessionFile: string) {
-	const path = getChildStateSidecarPath(sessionFile);
-	let raw: string;
+	let raw: string | undefined;
 
 	try {
-		raw = readFileSync(path, "utf8");
+		raw = readSidecar(getChildStateSidecarPath(sessionFile));
 	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "ENOENT")
-			return { kind: "missing" } satisfies ChildStateRead;
-
-		return {
-			kind: "unreadable",
-			reason: error instanceof Error ? error.message : String(error),
-		} satisfies ChildStateRead;
+		return unreadable(error instanceof Error ? error.message : String(error));
 	}
 
+	if (raw === undefined) return { kind: "missing" } satisfies ChildStateRead;
 	let parsed: JsonValue;
 
 	try {
 		parsed = parseJson(raw);
 	} catch (error) {
-		return {
-			kind: "unreadable",
-			reason: `not JSON: ${error instanceof Error ? error.message : String(error)}`,
-		} satisfies ChildStateRead;
+		return unreadable(`not JSON: ${error instanceof Error ? error.message : String(error)}`);
 	}
 
-	if (!isJsonObject(parsed)) return { kind: "unreadable", reason: "not a JSON object" } satisfies ChildStateRead;
+	if (!isJsonObject(parsed)) return unreadable("not a JSON object");
 
 	if (parsed.version !== CHILD_STATE_VERSION) {
-		return {
-			kind: "unreadable",
-			reason: `unsupported version ${JSON.stringify(parsed.version ?? null)}`,
-		} satisfies ChildStateRead;
+		return unreadable(`unsupported version ${JSON.stringify(parsed.version ?? null)}`);
 	}
 
-	try {
-		return { kind: "ok", raw, state: decodeSnapshot(parsed) } satisfies ChildStateRead;
-	} catch (error) {
-		if (error instanceof MalformedChildState)
-			return { kind: "unreadable", reason: error.message } satisfies ChildStateRead;
+	const state = decodeFields(parsed, SNAPSHOT);
 
-		throw error;
-	}
+	if (!isComplete(state, SNAPSHOT)) return unreadable(malformedReason(parsed, state));
+
+	return { kind: "ok", raw, state } satisfies ChildStateRead;
 }
 
-function isChildRunState(value: string | undefined): value is ChildRunState {
-	return CHILD_RUN_STATES.some((state) => state === value);
+type Decode<T> = (value: JsonValue | undefined) => T | undefined;
+
+type Decoders<T> = { [K in keyof T]-?: Decode<T[K]> };
+
+type OptionalKey<T> = { [K in keyof T]-?: undefined extends T[K] ? K : never }[keyof T];
+
+// WARNING: typed over the record's own fields: a field added to a record above does not compile without its decoder here.
+interface RecordFields<T> {
+	required: Decoders<Omit<T, OptionalKey<T>>>;
+	optional: Decoders<Pick<T, OptionalKey<T>>>;
 }
 
-function decodeRunningTool(value: JsonValue | undefined) {
-	if (!isJsonObject(value)) return undefined;
-	const id = readJsonString(value.id);
-	const name = readJsonString(value.name);
-	const args = readJsonString(value.args);
-	const startedAt = readJsonNumber(value.startedAt);
+type DecodedFields<T> = Partial<Omit<T, OptionalKey<T>>> & Partial<Pick<T, OptionalKey<T>>>;
 
-	if (id === undefined || name === undefined || args === undefined || startedAt === undefined) return undefined;
-	const tool: ChildRunningTool = { id, name, args, startedAt };
-	const parentId = readJsonString(value.parentId);
-	const output = readJsonString(value.output);
-	const outputAt = readJsonNumber(value.outputAt);
-	const outputRevision = readJsonNumber(value.outputRevision);
-	const declaredLimitMs = readJsonNumber(value.declaredLimitMs);
-	const argsHash = readJsonString(value.argsHash);
+function decodeEach<T>(value: JsonObject, decoders: Decoders<T>) {
+	const decoded: Partial<T> = {};
 
-	if (parentId !== undefined) tool.parentId = parentId;
+	for (const field in decoders) {
+		const read = decoders[field](value[field]);
 
-	if (output !== undefined) tool.output = output;
-
-	if (outputAt !== undefined) tool.outputAt = outputAt;
-
-	if (outputRevision !== undefined) tool.outputRevision = outputRevision;
-
-	if (declaredLimitMs !== undefined && declaredLimitMs > 0) tool.declaredLimitMs = declaredLimitMs;
-
-	if (argsHash !== undefined && argsHash !== "") tool.argsHash = argsHash;
-
-	const movable = readJsonString(value.movable);
-
-	if (movable !== undefined && MOVABLE_INVOCATION.test(movable)) tool.movable = movable;
-
-	return tool satisfies ChildRunningTool | undefined;
-}
-
-function decodeInterruptStop(value: JsonValue) {
-	if (!isJsonObject(value)) return undefined;
-	const name = readJsonString(value.name);
-	const args = readJsonString(value.args);
-	const ranMs = readJsonNumber(value.ranMs);
-
-	return (
-		name === undefined || args === undefined || ranMs === undefined ? undefined : { name, args, ranMs }
-	) satisfies ChildInterruptStop | undefined;
-}
-
-function decodeInterrupt(value: JsonValue | undefined) {
-	if (!isJsonObject(value)) return undefined;
-	const letterId = readJsonString(value.letterId);
-	const at = readJsonNumber(value.at);
-	const stopped = decodeList(value.stopped, decodeInterruptStop);
-
-	if (letterId === undefined || at === undefined || stopped === undefined) return undefined;
-	const resumedAt = readJsonNumber(value.resumedAt);
-
-	return (resumedAt === undefined ? { letterId, at, stopped } : { letterId, at, stopped, resumedAt }) satisfies
-		| ChildInterrupt
-		| undefined;
-}
-
-function isChildJobState(value: string | undefined): value is ChildJobState {
-	return CHILD_JOB_STATES.some((state) => state === value);
-}
-
-function decodeJob(value: JsonValue) {
-	if (!isJsonObject(value)) return undefined;
-	const id = readJsonString(value.id);
-	const command = readJsonString(value.command);
-	const state = readJsonString(value.state);
-	const startedAt = readJsonNumber(value.startedAt);
-	const logPath = readJsonString(value.logPath);
-
-	if (id === undefined || !CHILD_JOB_ID.test(id) || command === undefined || !isChildJobState(state)) return undefined;
-
-	if (startedAt === undefined || logPath === undefined) return undefined;
-	const job: ChildJob = { id, command, state, startedAt, logPath };
-	const title = readJsonString(value.title);
-	const endedAt = readJsonNumber(value.endedAt);
-	const exitCode = value.exitCode === null ? null : readJsonNumber(value.exitCode);
-	const signal = readJsonString(value.signal);
-	const error = readJsonString(value.error);
-	const output = readJsonString(value.output);
-	const outputAt = readJsonNumber(value.outputAt);
-	const logCuts = readJsonNumber(value.logCuts);
-	const commandCut = readJsonBoolean(value.commandCut);
-	const outputCut = readJsonBoolean(value.outputCut);
-	const outputRevision = readJsonNumber(value.outputRevision);
-	const timeLimitMs = readJsonNumber(value.timeLimitMs);
-
-	const kept = title === undefined ? undefined : storedTitle(title);
-
-	if (kept !== undefined) job.title = kept;
-
-	if (endedAt !== undefined) job.endedAt = endedAt;
-
-	if (exitCode !== undefined) job.exitCode = exitCode;
-
-	if (signal !== undefined) job.signal = signal;
-
-	if (error !== undefined) job.error = error;
-
-	if (output !== undefined) job.output = output;
-
-	if (outputCut !== undefined) job.outputCut = outputCut;
-
-	if (outputAt !== undefined) job.outputAt = outputAt;
-
-	if (logCuts !== undefined) job.logCuts = logCuts;
-
-	if (commandCut !== undefined) job.commandCut = commandCut;
-
-	if (outputRevision !== undefined) job.outputRevision = outputRevision;
-
-	if (timeLimitMs !== undefined && timeLimitMs > 0) job.timeLimitMs = timeLimitMs;
-
-	return job satisfies ChildJob | undefined;
-}
-
-function decodeJobs(value: JsonValue | undefined) {
-	if (!Array.isArray(value)) return undefined;
-
-	return value.flatMap((element) => decodeJob(element) ?? []) satisfies ChildJob[] | undefined;
-}
-
-function decodeToolCall(value: JsonValue | undefined) {
-	if (!isJsonObject(value)) return undefined;
-	const name = readJsonString(value.name);
-	const args = readJsonString(value.args);
-	const isError = readJsonBoolean(value.isError);
-	const endedAt = readJsonNumber(value.endedAt);
-	const nested = readJsonBoolean(value.nested);
-
-	if (name === undefined || args === undefined || isError === undefined || endedAt === undefined) return undefined;
-
-	if (nested === undefined) return undefined;
-	const durationMs = readJsonNumber(value.durationMs);
-
-	return (
-		durationMs === undefined
-			? { name, args, isError, endedAt, nested }
-			: { name, args, isError, endedAt, durationMs, nested }
-	) satisfies ChildToolCallRecord | undefined;
-}
-
-function decodeList<T>(value: JsonValue | undefined, decode: (element: JsonValue) => T | undefined) {
-	if (!Array.isArray(value)) return undefined;
-	const decoded: T[] = [];
-
-	for (const element of value) {
-		const item = decode(element);
-
-		if (item === undefined) return undefined;
-		decoded.push(item);
+		if (read !== undefined) decoded[field] = read;
 	}
 
-	return decoded satisfies T[] | undefined;
+	return decoded;
 }
 
-function decodeError(value: JsonValue | undefined) {
-	if (!isJsonObject(value)) return undefined;
-	const source = readJsonString(value.source);
-	const message = readJsonString(value.message);
-	const at = readJsonNumber(value.at);
-
-	return (
-		source === undefined || message === undefined || at === undefined ? undefined : { source, message, at }
-	) satisfies ChildStateError | undefined;
+function decodeFields<T>(value: JsonObject, fields: RecordFields<T>) {
+	return { ...decodeEach(value, fields.required), ...decodeEach(value, fields.optional) } satisfies DecodedFields<T>;
 }
 
-function decodeCallStreak(value: JsonValue | undefined) {
-	if (!isJsonObject(value)) return undefined;
-	const kind = value.kind === "same-result" || value.kind === "same-failure" ? value.kind : undefined;
-	const name = readJsonString(value.name);
-	const args = readJsonString(value.args);
-	const count = readJsonNumber(value.count);
-
-	if (kind === undefined || name === undefined || args === undefined || count === undefined) return undefined;
-
-	return { kind, name, args, count } satisfies ChildCallStreak | undefined;
+function isComplete<T>(record: DecodedFields<T>, fields: RecordFields<T>): record is DecodedFields<T> & T {
+	return Object.keys(fields.required).every((field) => field in record);
 }
 
-function decodeContext(value: JsonValue | undefined) {
-	if (!isJsonObject(value)) return undefined;
-	const window = readJsonNumber(value.window);
+function recordOf<T>(fields: RecordFields<T>) {
+	return (value: JsonValue | undefined) => {
+		if (!isJsonObject(value)) return undefined;
+		const record = decodeFields(value, fields);
 
-	if (window === undefined) return undefined;
-
-	return {
-		tokens: readJsonNumber(value.tokens) ?? null,
-		window,
-		percent: readJsonNumber(value.percent) ?? null,
-	} satisfies ChildContextUse | undefined;
-}
-
-function decodeBranchMove(value: JsonValue | undefined) {
-	if (!isJsonObject(value)) return undefined;
-	const at = readJsonNumber(value.at);
-
-	if (at === undefined) return undefined;
-
-	return { leafId: readJsonString(value.leafId) ?? null, at } satisfies ChildBranchMove | undefined;
-}
-
-class MalformedChildState extends Error {}
-
-function requiredNumber(record: JsonObject, field: string) {
-	const value = readJsonNumber(record[field]);
-
-	if (value === undefined) throw new MalformedChildState(`field ${field} is missing or not a number`);
-
-	return value;
-}
-
-function required<T>(value: T | undefined, field: string) {
-	if (value === undefined) throw new MalformedChildState(`field ${field} is missing or malformed`);
-
-	return value satisfies T;
-}
-
-function decodeSnapshot(value: JsonObject) {
-	const state = readJsonString(value.state);
-
-	if (!isChildRunState(state)) throw new MalformedChildState(`unknown state ${JSON.stringify(value.state ?? null)}`);
-
-	const snapshot: ChildStateSnapshot = {
-		pid: requiredNumber(value, "pid"),
-		generation: required(readJsonString(value.generation), "generation"),
-		state,
-		since: requiredNumber(value, "since"),
-		updatedAt: requiredNumber(value, "updatedAt"),
-		lastActivityAt: requiredNumber(value, "lastActivityAt"),
-		turns: requiredNumber(value, "turns"),
-		toolCalls: requiredNumber(value, "toolCalls"),
-		nestedToolCalls: requiredNumber(value, "nestedToolCalls"),
-		runningTools: required(decodeList(value.runningTools, decodeRunningTool), "runningTools"),
-		recentToolCalls: required(decodeList(value.recentToolCalls, decodeToolCall), "recentToolCalls"),
-		outputLines: required(readJsonStringArray(value.outputLines), "outputLines"),
-		transcript: required(readJsonBoolean(value.transcript), "transcript"),
+		return isComplete(record, fields) ? record : undefined;
 	};
+}
 
-	const lastError = decodeError(value.lastError);
-	const callStreak = decodeCallStreak(value.callStreak);
-	const context = decodeContext(value.context);
-	const thinkingLevel = readJsonString(value.thinkingLevel);
-	const branchMove = decodeBranchMove(value.branchMove);
-	const interrupt = decodeInterrupt(value.interrupt);
-	const jobs = decodeJobs(value.jobs);
+function oneOf<const T extends string>(names: readonly T[]) {
+	return (value: JsonValue | undefined) => names.find((name) => name === value);
+}
 
-	if (lastError) snapshot.lastError = lastError;
+function matching(pattern: RegExp) {
+	return (value: JsonValue | undefined) => {
+		const text = readJsonString(value);
 
-	if (callStreak) snapshot.callStreak = callStreak;
+		return text !== undefined && pattern.test(text) ? text : undefined;
+	};
+}
 
-	if (context) snapshot.context = context;
+function listOf<T>(decode: Decode<T>) {
+	return (value: JsonValue | undefined) => {
+		if (!Array.isArray(value)) return undefined;
+		const decoded = value.flatMap((element) => decode(element) ?? []);
 
-	if (thinkingLevel !== undefined) snapshot.thinkingLevel = thinkingLevel;
+		return decoded.length === value.length ? decoded : undefined;
+	};
+}
 
-	if (branchMove) snapshot.branchMove = branchMove;
+const numberOrNull = (value: JsonValue | undefined) => readJsonNumber(value) ?? null;
 
-	if (interrupt) snapshot.interrupt = interrupt;
+const readRunningTool = recordOf<ChildRunningTool>({
+	required: { id: readJsonString, name: readJsonString, args: readJsonString, startedAt: readJsonNumber },
+	optional: {
+		parentId: readJsonString,
+		output: readJsonString,
+		outputAt: readJsonNumber,
+		outputRevision: readJsonNumber,
+		declaredLimitMs: readPositiveJsonNumber,
+		argsHash: (value) => readJsonString(value) || undefined,
+		movable: matching(INVOCATION),
+	},
+});
 
-	if (jobs && jobs.length > 0) snapshot.jobs = jobs;
+const readToolCall = recordOf<ChildToolCallRecord>({
+	required: {
+		name: readJsonString,
+		args: readJsonString,
+		isError: readJsonBoolean,
+		endedAt: readJsonNumber,
+		nested: readJsonBoolean,
+	},
+	optional: { durationMs: readJsonNumber },
+});
 
-	return snapshot;
+const readInterruptStop = recordOf<ChildInterruptStop>({
+	required: { name: readJsonString, args: readJsonString, ranMs: readJsonNumber },
+	optional: {},
+});
+
+const readJob = recordOf<ChildJob>({
+	required: {
+		id: matching(JOB_ID),
+		command: readJsonString,
+		state: oneOf(CHILD_JOB_STATES),
+		startedAt: readJsonNumber,
+		logPath: readJsonString,
+	},
+	optional: {
+		title(value) {
+			const title = readJsonString(value);
+
+			return title === undefined ? undefined : storedTitle(title);
+		},
+		endedAt: readJsonNumber,
+		exitCode: (value) => (value === null ? null : readJsonNumber(value)),
+		signal: readJsonString,
+		error: readJsonString,
+		output: readJsonString,
+		outputCut: readJsonBoolean,
+		outputAt: readJsonNumber,
+		logCuts: readJsonNumber,
+		commandCut: readJsonBoolean,
+		outputRevision: readJsonNumber,
+		timeLimitMs: readPositiveJsonNumber,
+	},
+});
+
+const SNAPSHOT: RecordFields<ChildStateSnapshot> = {
+	required: {
+		state: oneOf(CHILD_RUN_STATES),
+		pid: readJsonNumber,
+		generation: readJsonString,
+		since: readJsonNumber,
+		updatedAt: readJsonNumber,
+		lastActivityAt: readJsonNumber,
+		turns: readJsonNumber,
+		toolCalls: readJsonNumber,
+		nestedToolCalls: readJsonNumber,
+		runningTools: listOf(readRunningTool),
+		recentToolCalls: listOf(readToolCall),
+		outputLines: readJsonStringArray,
+		transcript: readJsonBoolean,
+	},
+	optional: {
+		lastError: recordOf<ChildStateError>({
+			required: { source: readJsonString, message: readJsonString, at: readJsonNumber },
+			optional: {},
+		}),
+		callStreak: recordOf<ChildCallStreak>({
+			required: {
+				kind: oneOf(["same-result", "same-failure"]),
+				name: readJsonString,
+				args: readJsonString,
+				count: readJsonNumber,
+			},
+			optional: {},
+		}),
+		context: recordOf<ChildContextUse>({
+			required: { tokens: numberOrNull, window: readJsonNumber, percent: numberOrNull },
+			optional: {},
+		}),
+		thinkingLevel: readJsonString,
+		branchMove: recordOf<ChildBranchMove>({
+			required: { leafId: (value) => readJsonString(value) ?? null, at: readJsonNumber },
+			optional: {},
+		}),
+		interrupt: recordOf<ChildInterrupt>({
+			required: { letterId: readJsonString, at: readJsonNumber, stopped: listOf(readInterruptStop) },
+			optional: { resumedAt: readJsonNumber },
+		}),
+		// WARNING: a malformed job is dropped alone: the child's other jobs and state still count.
+		jobs(value) {
+			const jobs = Array.isArray(value) ? value.flatMap((job) => readJob(job) ?? []) : [];
+
+			return jobs.length > 0 ? jobs : undefined;
+		},
+	},
+};
+
+function malformedReason(value: JsonObject, decoded: Partial<ChildStateSnapshot>) {
+	if (decoded.state === undefined) return `unknown state ${JSON.stringify(value.state ?? null)}`;
+
+	for (const [field, decode] of Object.entries(SNAPSHOT.required)) {
+		if (field in decoded) continue;
+
+		return `field ${field} is missing or ${decode === readJsonNumber ? "not a number" : "malformed"}`;
+	}
+
+	return "a field is malformed";
 }

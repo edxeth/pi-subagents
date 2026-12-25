@@ -37,18 +37,6 @@ export function getEntries(sessionFile: string) {
 	) satisfies JsonValue[];
 }
 
-export function getLeafId(sessionFile: string) {
-	const entries = getEntries(sessionFile);
-
-	return readLeafEntryId(entries[entries.length - 1]);
-}
-
-function readLeafEntryId(last: JsonValue | undefined) {
-	if (!isJsonObject(last)) return null;
-
-	return readJsonString(last.id) ?? null;
-}
-
 export function getEntryCount(sessionFile: string) {
 	return getNonEmptyLines(sessionFile).length;
 }

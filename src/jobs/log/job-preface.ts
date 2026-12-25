@@ -7,7 +7,7 @@ import {
 	stopSearchClock,
 } from "../../observe/history/pattern-search.ts";
 import type { SearchPattern } from "../../observe/history/search-pattern.ts";
-import type { ChildJob } from "../../child-state/child-state-sidecar.ts";
+import { type ChildJob, RECORDED_COMMAND_BYTES } from "../../child-state/child-state-sidecar.ts";
 import { escapeControl } from "../../text/document-pages.ts";
 import { formatBinaryBytes, LOG_SIZE_LIMIT_BYTES } from "./background-job-log.ts";
 import type { JobLogOpen } from "./job-log-file.ts";
@@ -71,7 +71,7 @@ export function jobPreface(job: ChildJob, opened: JobLogOpen) {
 	const command = job.command.split("\n");
 	const texts = ["command:", ...command];
 
-	if (job.commandCut) texts.push("(the state file keeps the first 2 KB of the command)");
+	if (job.commandCut) texts.push(`(the state file keeps the first ${RECORDED_COMMAND_BYTES / 1024} KB of the command)`);
 	texts.push(outputLabel(job, opened));
 
 	return {

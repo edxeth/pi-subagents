@@ -6,17 +6,14 @@ import {
 	readAnswerWaitSidecar,
 	readEndedAnswerWaitSidecar,
 } from "../../messaging/questions/answer-wait-sidecar.ts";
-import { readSubagentProgressSidecar } from "../../session/progress-sidecar.ts";
+import { progressStampTime, readSubagentProgressSidecar } from "../../session/progress-sidecar.ts";
 import { isJsonObject, type JsonValue, readJsonObject, readJsonString } from "../../session/session-json.ts";
 import { readEntriesAfter } from "../../session/session.ts";
 import type { RunningSubagent } from "../../types.ts";
 
 // WARNING: date a stamp by the child's own clock (same host as the parent), never by the file's mtime: a file server's clock can lag the host's.
-function progressStampTime(stamp: string, now: number) {
-	const match = /^\d+:\d+:(\d+)$/.exec(stamp.trim());
-	const at = match ? Number(match[1]) : Number.NaN;
-
-	return Number.isSafeInteger(at) ? Math.min(at, now) : now;
+function stampedProgressAt(stamp: string, now: number) {
+	return Math.min(progressStampTime(stamp) ?? now, now);
 }
 
 export function observeProgressStamp(running: RunningSubagent, stamp: string | undefined, now: number) {
@@ -25,7 +22,7 @@ export function observeProgressStamp(running: RunningSubagent, stamp: string | u
 
 	if (previous === undefined) return;
 
-	if (stamp !== undefined && stamp !== previous) recordProgressAt(running, progressStampTime(stamp, now));
+	if (stamp !== undefined && stamp !== previous) recordProgressAt(running, stampedProgressAt(stamp, now));
 }
 
 export function creditDeclaredWait(running: RunningSubagent, wait: DeclaredAnswerWait, now: number) {

@@ -8,10 +8,13 @@ import { EXEC_COMMAND_TOOL_NAME, PI_SUBAGENTS_TOOL_NAMES } from "../tools/tool-n
 import { createCallStreakCounter } from "./child-call-streak.ts";
 import { declaredCallLimitMs } from "./declared-call-limit.ts";
 import {
+	type ChildInterrupt,
 	type ChildJob,
 	type ChildRunningTool,
 	type ChildRunState,
 	type ChildStateSnapshot,
+	RECORDED_COMMAND_BYTES,
+	RECORDED_FINISHED_JOBS,
 	writeChildStateSidecar,
 } from "./child-state-sidecar.ts";
 import { isJsonObject, type JsonValue, readJsonString } from "../session/session-json.ts";
@@ -29,8 +32,6 @@ const RUNNING_ARGS_BYTES = 2048;
 const OUTPUT_TAIL_BYTES = 2048;
 
 const CUT_MARK = "…";
-
-const FINISHED_JOBS = 5;
 
 const OWN_TOOL_NAMES: ReadonlySet<string> = new Set([...PI_SUBAGENTS_TOOL_NAMES, EXEC_COMMAND_TOOL_NAME]);
 
@@ -83,7 +84,7 @@ function createJobRecorder(source: ChildJobSource) {
 	};
 
 	const record = (job: BackgroundJob) => {
-		const command = headBytes(job.command, RUNNING_ARGS_BYTES);
+		const command = headBytes(job.command, RECORDED_COMMAND_BYTES);
 
 		const recorded: ChildJob = {
 			id: job.id,
@@ -134,7 +135,7 @@ function createJobRecorder(source: ChildJobSource) {
 		const finished = jobs
 			.filter((job) => job.state !== "running")
 			.toSorted((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
-			.slice(0, FINISHED_JOBS);
+			.slice(0, RECORDED_FINISHED_JOBS);
 
 		const kept = [...running, ...finished];
 		const keptIds = new Set(kept.map((job) => job.id));
@@ -153,23 +154,19 @@ declare global {
 	var piSubagentsChildStateGenerationV1: number | undefined;
 }
 
-type ChildInterrupt = NonNullable<ChildStateSnapshot["interrupt"]>;
-
-const interruptRecorders = new WeakMap<ExtensionAPI, (interrupt: ChildInterrupt) => void>();
-
-export function recordChildInterrupt(pi: ExtensionAPI, interrupt: ChildInterrupt) {
-	interruptRecorders.get(pi)?.(interrupt);
+interface InstalledRecorder {
+	interrupted(interrupt: ChildInterrupt): void;
+	flush(): void;
 }
 
-const stateFlushers = new WeakMap<ExtensionAPI, () => void>();
+const installedRecorders = new WeakMap<ExtensionAPI, InstalledRecorder>();
+
+export function recordChildInterrupt(pi: ExtensionAPI, interrupt: ChildInterrupt) {
+	installedRecorders.get(pi)?.interrupted(interrupt);
+}
 
 export function flushChildState(pi: ExtensionAPI) {
-	try {
-		stateFlushers.get(pi)?.();
-	} catch (error) {
-		const reason = error instanceof Error ? error.message : String(error);
-		console.error(`[pi-subagents] writing the child's state file before the forced exit failed: ${reason}`);
-	}
+	installedRecorders.get(pi)?.flush();
 }
 
 function preview(text: string) {
@@ -256,10 +253,7 @@ export function installChildStateRecorder(
 	let stopJobEvents: (() => void) | undefined;
 	let stopCallEvents: (() => void) | undefined;
 
-	const writeNow = () => {
-		clearTimeout(pendingWrite);
-		pendingWrite = undefined;
-		lastWriteAt = Date.now();
+	const updateSnapshot = () => {
 		snapshot.updatedAt = lastWriteAt;
 		const movable = movableInvocations();
 
@@ -275,23 +269,34 @@ export function installChildStateRecorder(
 
 		if (jobs.length > 0) snapshot.jobs = jobs;
 		else delete snapshot.jobs;
-		writeChildStateSidecar(path, snapshot);
 	};
 
-	let stopped = false;
+	let failed = false;
 
-	const writeLater = () => {
+	// WARNING: never throws: job cleanup, the bash wrapper and a timer call it. A failure is reported once and ends the writes between two session events; the start, the end and a forced exit still try.
+	const writeNow = () => {
+		clearTimeout(pendingWrite);
+		pendingWrite = undefined;
+		lastWriteAt = Date.now();
+
 		try {
-			writeNow();
-		} catch {
-			stopped = true;
+			updateSnapshot();
+			writeChildStateSidecar(path, snapshot);
+			failed = false;
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : String(error);
+
+			if (!failed) console.error(`[pi-subagents] writing the child's state file failed: ${reason}`);
+			failed = true;
 		}
 	};
 
-	const scheduleWrite = () => {
-		if (stopped) return;
+	const writeUnlessFailed = () => {
+		if (!failed) writeNow();
+	};
 
-		if (pendingWrite) return;
+	const scheduleWrite = () => {
+		if (failed || pendingWrite) return;
 		const wait = lastWriteAt + STATE_WRITE_INTERVAL_MS - Date.now();
 
 		if (wait <= 0) {
@@ -300,7 +305,7 @@ export function installChildStateRecorder(
 			return;
 		}
 
-		pendingWrite = setTimeout(writeLater, wait);
+		pendingWrite = setTimeout(writeNow, wait);
 		pendingWrite.unref();
 	};
 
@@ -317,13 +322,14 @@ export function installChildStateRecorder(
 		scheduleWrite();
 	};
 
-	stateFlushers.set(pi, writeNow);
 	let closed = false;
 
-	interruptRecorders.set(pi, (interrupt) => {
-		snapshot.interrupt = interrupt;
-
-		if (!stopped) writeLater();
+	installedRecorders.set(pi, {
+		interrupted(interrupt) {
+			snapshot.interrupt = interrupt;
+			writeUnlessFailed();
+		},
+		flush: writeNow,
 	});
 
 	const recordContext = (ctx: ExtensionContext) => {
@@ -352,25 +358,14 @@ export function installChildStateRecorder(
 		closed = false;
 		stopJobEvents?.();
 		stopJobEvents = jobSource.subscribe(() => {
-			// WARNING: called inside job cleanup (stopAllJobs); a failed write must never throw into it.
-			try {
-				recordJobs.note();
+			recordJobs.note();
 
-				if (closed) {
-					if (!stopped) writeLater();
-				} else touch(undefined, false);
-			} catch {
-				stopped = true;
-			}
+			if (closed) writeUnlessFailed();
+			else touch(undefined, false);
 		});
 		stopCallEvents?.();
 		stopCallEvents = subscribeForegroundCalls(() => {
-			// WARNING: called inside the bash wrapper; a failed write must never throw into the call.
-			try {
-				if (!closed) touch(undefined, false);
-			} catch {
-				stopped = true;
-			}
+			if (!closed) touch(undefined, false);
 		});
 		writeNow();
 	});

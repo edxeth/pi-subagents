@@ -116,10 +116,10 @@ void describe("ambient agents and runtime paths", () => {
 			sessionMode: "lineage-only" as const,
 		};
 
-		assert.equal(resolveEffectiveSessionMode({ agent: "reviewer" }, defs), "lineage-only");
-		assert.equal(resolveEffectiveSessionMode({ agent: "reviewer" }, { ...defs, sessionMode: "fork" as const }), "fork");
+		assert.equal(resolveEffectiveSessionMode(defs), "lineage-only");
+		assert.equal(resolveEffectiveSessionMode({ ...defs, sessionMode: "fork" as const }), "fork");
 		assert.equal(
-			resolveEffectiveSessionMode({ agent: "reviewer" }, { path: "/tmp/reviewer.md", mode: "interactive" as const }),
+			resolveEffectiveSessionMode({ path: "/tmp/reviewer.md", mode: "interactive" as const }),
 			"lineage-only",
 		);
 	});

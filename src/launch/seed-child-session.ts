@@ -1,5 +1,11 @@
-import { type ChildSessionSeedOptions, ChildSessionStorage } from "../session/child-session-storage.ts";
-import type { SubagentSessionMode } from "../session/session-files.ts";
+import {
+	type ChildSessionSeedOptions,
+	getNoSessionSeedMode,
+	seedSubagentSessionFile,
+	type SubagentSessionMode,
+	writeChildContextBoundaryEntry,
+	writeSubagentExtensionEntry,
+} from "../session/session-files.ts";
 import type { SubagentParamsInput } from "../types.ts";
 import {
 	buildChildContextBoundary,
@@ -7,12 +13,6 @@ import {
 	isChildContextBoundaryDisabled,
 } from "./context-boundary.ts";
 import { isPreparedChildSpawningAllowed, type PreparedSubagentLaunch, type SubagentLaunchContext } from "./prep.ts";
-
-export function getNoSessionSeedMode(sessionMode: SubagentSessionMode) {
-	if (sessionMode === "standalone") return null;
-
-	return "fork";
-}
 
 function getChildSeedMode(sessionMode: SubagentSessionMode, noSession: boolean) {
 	if (noSession) return getNoSessionSeedMode(sessionMode);
@@ -45,7 +45,6 @@ function writeSeededChildSession(
 	prepared: PreparedSubagentLaunch,
 	params: Pick<SubagentParamsInput, "name">,
 	ctx: Pick<SubagentLaunchContext, "sessionManager">,
-	storage: ChildSessionStorage,
 	seedMode: Exclude<SubagentSessionMode, "standalone">,
 	boundarySystemPrompt: boolean,
 	childCwd: string,
@@ -61,12 +60,16 @@ function writeSeededChildSession(
 	const seedOptions: ChildSessionSeedOptions = { activeLeafId: ctx.sessionManager.getLeafId?.() };
 
 	if (prepared.sessionTitle) seedOptions.sessionName = prepared.sessionTitle;
-	storage.seed(seedMode, prepared.sessionFile, childCwd, seedOptions);
+	seedSubagentSessionFile(seedMode, prepared.sessionFile, prepared.subagentSessionFile, childCwd, seedOptions);
 
 	if (boundarySystemPrompt) {
 		const boundaryOptions = buildBoundaryOptions(prepared, params);
 
-		storage.writeBoundary(boundaryOptions, buildChildContextBoundary(boundaryOptions));
+		writeChildContextBoundaryEntry(
+			prepared.subagentSessionFile,
+			boundaryOptions,
+			buildChildContextBoundary(boundaryOptions),
+		);
 	}
 }
 
@@ -80,11 +83,10 @@ export function seedPreparedSubagentSession(
 ) {
 	const seedMode = getChildSeedMode(sessionMode, noSession);
 	const boundarySystemPrompt = shouldWriteChildContextBoundary(seedMode);
-	const storage = new ChildSessionStorage(prepared.subagentSessionFile);
 
-	if (seedMode) writeSeededChildSession(prepared, params, ctx, storage, seedMode, boundarySystemPrompt, childCwd);
+	if (seedMode) writeSeededChildSession(prepared, params, ctx, seedMode, boundarySystemPrompt, childCwd);
 
-	storage.writeExtensionEntry(prepared.effectiveExtensions);
+	writeSubagentExtensionEntry(prepared.subagentSessionFile, prepared.effectiveExtensions);
 
 	return { seedMode, boundarySystemPrompt } satisfies SeededSubagentSession;
 }

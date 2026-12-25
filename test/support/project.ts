@@ -38,7 +38,6 @@ export {
 	findLatestAssistantContextSnapshot,
 	getEntries,
 	getEntryCount,
-	getLeafId,
 	getNewEntries,
 } from "../../src/session/session.ts";
 

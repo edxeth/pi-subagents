@@ -1,7 +1,13 @@
-import { ChildSessionStorage } from "../child-session-storage.ts";
 import { isJsonObject } from "../session-json.ts";
 import { readSubagentLaunchMetadata } from "../launch-metadata-reader.ts";
-import { readSubagentExtensionEntry, type PersistedSubagentLaunchMetadata } from "../session-files.ts";
+import {
+	type PersistedSubagentLaunchMetadata,
+	readSubagentExtensionEntry,
+	seedSubagentSessionFile,
+	writeSubagentExtensionEntry,
+	writeSubagentLaunchMetadataEntry,
+	writeSubagentModelStateEntries,
+} from "../session-files.ts";
 import {
 	ASSISTANT_MSG,
 	assert,
@@ -46,8 +52,8 @@ function launchMetadata(cwd: string) {
 	} satisfies PersistedSubagentLaunchMetadata;
 }
 
-void describe("child session storage", () => {
-	void it("seeds a child session and persists launch facts through one module", async () => {
+void describe("child session seed", () => {
+	void it("seeds a child session and persists its launch facts", () => {
 		const dir = createTestDir();
 		const parent = join(dir, "parent.jsonl");
 		const child = join(dir, "child.jsonl");
@@ -55,16 +61,15 @@ void describe("child session storage", () => {
 			parent,
 			`${[SESSION_HEADER, MODEL_CHANGE, USER_MSG, ASSISTANT_MSG].map((entry) => JSON.stringify(entry)).join("\n")}\n`,
 		);
-		const storage = new ChildSessionStorage(child);
 		const metadata = launchMetadata(dir);
 
-		storage.seed("fork", parent, dir, {
+		seedSubagentSessionFile("fork", parent, child, dir, {
 			sessionName: metadata.sessionTitle,
 			activeLeafId: "asst-001",
 		});
-		storage.writeModelState(metadata);
-		await storage.writeLaunchMetadataWhenReady(metadata, 0);
-		storage.writeExtensionEntry(metadata.extensions);
+		writeSubagentModelStateEntries(child, metadata);
+		writeSubagentLaunchMetadataEntry(child, metadata);
+		writeSubagentExtensionEntry(child, metadata.extensions);
 
 		const entries = getEntries(child).filter(isJsonObject);
 		assert.equal(entries[0].type, "session");
@@ -100,7 +105,7 @@ void describe("child session storage", () => {
 			`${[SESSION_HEADER, USER_MSG, ASSISTANT_MSG, roster].map((entry) => JSON.stringify(entry)).join("\n")}\n`,
 		);
 
-		new ChildSessionStorage(child).seed("fork", parent, dir, { activeLeafId: roster.id });
+		seedSubagentSessionFile("fork", parent, child, dir, { activeLeafId: roster.id });
 
 		const seeded = readFileSync(child, "utf8");
 		assert.doesNotMatch(seeded, /subagent_roster/);
@@ -116,7 +121,7 @@ void describe("child session storage", () => {
 		const leaf = { type: "message", id: "m3", parentId: "m2", message: { role: "user", content: "third" } };
 		writeFileSync(parent, `${[SESSION_HEADER, msg1, roster, msg2, leaf].map((e) => JSON.stringify(e)).join("\n")}\n`);
 
-		new ChildSessionStorage(child).seed("fork", parent, dir, { activeLeafId: "m3" });
+		seedSubagentSessionFile("fork", parent, child, dir, { activeLeafId: "m3" });
 
 		const entries = readFileSync(child, "utf8")
 			.trim()

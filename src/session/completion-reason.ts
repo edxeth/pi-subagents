@@ -57,6 +57,7 @@ export function endedUnderContextPressure(sessionFile: string) {
 
 		return activeBranchCompletionReason(entries) === SUBAGENT_CONTEXT_PRESSURE_REASON;
 	} catch {
+		// WARNING: a child killed while it wrote leaves a torn line; its session must stay resumable, so it counts as not under pressure.
 		return false;
 	}
 }

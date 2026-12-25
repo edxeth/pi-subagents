@@ -1,144 +1,20 @@
 import { existsSync, readFileSync } from "node:fs";
-import { clearSubagentExitSidecar, getSubagentExitSidecarPath } from "../session/exit-sidecar.ts";
+import type { SubagentExitSignal } from "../session/exit-sidecar.ts";
 import { parseInteractiveSentinel } from "../launch/process/interactive-sentinel.ts";
 import { getInteractiveProcessFile } from "../session/interactive-process.ts";
-import {
-	isJsonObject,
-	type JsonObject,
-	type JsonValue,
-	parseJson,
-	readJsonNumber,
-	readJsonObject,
-	readJsonString,
-} from "../session/session-json.ts";
 import { isHerdrCoreTerminalMissing } from "./herdr-core.ts";
 import { readScreenAsync } from "./io.ts";
 
 const MAX_CONSECUTIVE_READ_FAILURES = 3;
 
-export interface PollResult {
-	reason: "done" | "ping" | "sentinel" | "error";
-	exitCode: number;
-	outputTokens?: number;
-	contextTokens?: number;
-	contextWindow?: number;
-	completionReason?: "context-pressure" | "context-pressure-failure";
-	ping?: { name: string; message: string };
-	errorMessage?: string;
+export interface PollResult extends Omit<SubagentExitSignal, "reason"> {
+	reason: SubagentExitSignal["reason"] | "sentinel";
 }
 
 function sentinelResult(exitCode: number) {
 	const result: PollResult = { reason: "sentinel", exitCode };
 
 	return result;
-}
-
-function withDefinedTokens(obj: PollResult, tokens: number | undefined) {
-	if (tokens !== undefined) {
-		obj.outputTokens = tokens;
-	}
-
-	return obj;
-}
-
-function withDefinedContextUsage(
-	obj: PollResult,
-	contextTokens: number | undefined,
-	contextWindow: number | undefined,
-) {
-	if (contextTokens !== undefined && contextWindow !== undefined) {
-		obj.contextTokens = contextTokens;
-		obj.contextWindow = contextWindow;
-	}
-
-	return obj;
-}
-
-function withDefinedCompletionReason(obj: PollResult, reason: JsonValue | undefined) {
-	if (reason === "context-pressure") {
-		obj.completionReason = "context-pressure";
-	}
-
-	if (reason === "context-pressure-failure") {
-		obj.completionReason = "context-pressure-failure";
-	}
-
-	return obj;
-}
-
-function decodePingPayload(data: JsonObject) {
-	return {
-		reason: "ping" as const,
-		exitCode: 0,
-		ping: {
-			name: readJsonString(data.name) ?? "subagent",
-			message: readJsonString(data.message) ?? "",
-		},
-	};
-}
-
-function decodeErrorPayload(data: JsonObject) {
-	const reportedMessage = readJsonString(data.errorMessage);
-
-	const errorMessage =
-		reportedMessage !== undefined && reportedMessage.trim() !== ""
-			? reportedMessage
-			: "Subagent exited with stopReason=error (no errorMessage in sidecar).";
-
-	return { reason: "error" as const, exitCode: 1, errorMessage };
-}
-
-function interpretExitSidecar(data: JsonObject) {
-	const tokens = readJsonNumber(data.outputTokens);
-	const contextTokens = readJsonNumber(data.contextTokens);
-	const contextWindow = readJsonNumber(data.contextWindow);
-
-	const withUsage = (result: PollResult) =>
-		withDefinedCompletionReason(
-			withDefinedContextUsage(withDefinedTokens(result, tokens), contextTokens, contextWindow),
-			data.completionReason,
-		);
-
-	if (data.type === "ping") return withUsage(decodePingPayload(data));
-
-	if (data.type === "error") return withUsage(decodeErrorPayload(data));
-
-	return withUsage({ reason: "done" as const, exitCode: 0 });
-}
-
-export function readSubagentExitSignal(sessionFile: string) {
-	const exitFile = getSubagentExitSidecarPath(sessionFile);
-
-	if (!existsSync(exitFile)) return null;
-
-	try {
-		const parsed = parseJson(readFileSync(exitFile, "utf8"));
-
-		if (!isJsonObject(parsed) && !Array.isArray(parsed)) return null;
-
-		return interpretExitSidecar(readJsonObject(parsed));
-	} catch {
-		return null;
-	}
-}
-
-// WARNING: never throws: exit listeners call this, and a throw there crashes the parent. The verdict counts even when its record stays.
-function discardConsumedExitRecord(sessionFile: string) {
-	try {
-		clearSubagentExitSidecar(sessionFile);
-	} catch (error) {
-		console.error(
-			`[pi-subagents] removing the consumed exit record ${getSubagentExitSidecarPath(sessionFile)} failed: ${error instanceof Error ? error.message : String(error)}`,
-		);
-	}
-}
-
-export function consumeSubagentExitSignal(sessionFile: string) {
-	const exitSignal = readSubagentExitSignal(sessionFile);
-
-	if (exitSignal) discardConsumedExitRecord(sessionFile);
-
-	return exitSignal;
 }
 
 async function waitForNextPoll(interval: number, signal: AbortSignal) {

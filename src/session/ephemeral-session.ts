@@ -31,10 +31,7 @@ export function removeEphemeralSessionWhenChildEnds(sessionFile: string, child: 
 	child.once("exit", () => removeEphemeralSession(sessionFile));
 }
 
-export function installEphemeralSessionExit(
-	env: NodeJS.ProcessEnv = process.env,
-	onExit: (listener: () => void) => void = (listener) => process.once("exit", listener),
-) {
+export function installEphemeralSessionExit(env: NodeJS.ProcessEnv = process.env) {
 	const sessionFile = childSessionFile(env);
 
 	if (!childOwnsSessionFile(env) || !sessionFile) return;
@@ -42,7 +39,7 @@ export function installEphemeralSessionExit(
 
 	if (installed.has(sessionFile)) return;
 	installed.add(sessionFile);
-	onExit(() => {
+	process.once("exit", () => {
 		let gone: boolean;
 
 		try {

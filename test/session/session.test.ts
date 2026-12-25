@@ -20,7 +20,6 @@ import {
 	findLastSubagentOutputWithSource,
 	findLatestAssistantContextSnapshot,
 	getEntryCount,
-	getLeafId,
 	getNewEntries,
 } from "../support/project.ts";
 import { isJsonObject, type JsonValue } from "../../src/session/session-json.ts";
@@ -39,19 +38,6 @@ void describe("session.ts", () => {
 
 	after(() => {
 		rmSync(dir, { recursive: true, force: true });
-	});
-
-	void describe("getLeafId", () => {
-		void it("returns last entry id", () => {
-			const file = createSessionFile(dir, [SESSION_HEADER, MODEL_CHANGE, USER_MSG, ASSISTANT_MSG]);
-			assert.equal(getLeafId(file), "asst-001");
-		});
-
-		void it("returns null for empty file", () => {
-			const file = join(dir, "empty.jsonl");
-			writeFileSync(file, "");
-			assert.equal(getLeafId(file), null);
-		});
 	});
 
 	void describe("getEntryCount", () => {

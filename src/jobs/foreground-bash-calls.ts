@@ -40,6 +40,8 @@ export type ForegroundCallFacts = Omit<ForegroundBashCall, "invocation" | "regis
 
 const INVOCATION_BYTES = 16;
 
+export const INVOCATION = new RegExp(`^[0-9a-f]{${INVOCATION_BYTES * 2}}$`);
+
 export interface MoveCommitter {
 	prepare(): Promise<void>;
 	commit(request: MoveRequest): MoveOutcome;

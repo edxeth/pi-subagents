@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import type { ChildBranchMove } from "../../child-state/child-state-sidecar.ts";
-import { isPlainObject, plainString } from "../../session/plain-json-checks.ts";
-import { type JsonObject, type JsonValue, parseJson } from "../../session/session-json.ts";
+import {
+	isJsonObject,
+	type JsonObject,
+	type JsonValue,
+	parseJson,
+	readJsonString,
+} from "../../session/session-json.ts";
 
 export interface BranchLine {
 	id: string | undefined;
@@ -10,11 +15,11 @@ export interface BranchLine {
 }
 
 export function branchLine(entry: JsonObject) {
-	const at = Date.parse(plainString(entry.timestamp) ?? "");
+	const at = Date.parse(readJsonString(entry.timestamp) ?? "");
 
 	return {
-		id: plainString(entry.id),
-		parentId: plainString(entry.parentId),
+		id: readJsonString(entry.id),
+		parentId: readJsonString(entry.parentId),
 		at: Number.isNaN(at) ? undefined : at,
 	} satisfies BranchLine;
 }
@@ -67,7 +72,7 @@ function parseLines(text: string) {
 			continue;
 		}
 
-		if (isPlainObject(value)) parsed.entries.push(value);
+		if (isJsonObject(value)) parsed.entries.push(value);
 		else parsed.malformed += 1;
 	}
 

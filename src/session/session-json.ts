@@ -1,65 +1,24 @@
-import { lazyTypeboxSchemas } from "../tools/optional-dependency.ts";
-
 export type JsonValue = null | boolean | number | string | JsonValue[] | JsonObject;
 
 export interface JsonObject {
 	[key: string]: JsonValue | undefined;
 }
 
-const jsonSchemas = lazyTypeboxSchemas((Type) => ({
-	jsonObject: Type.Object({}),
-	string: Type.String(),
-	finiteNumber: Type.Number(),
-	positiveNumber: Type.Number({ exclusiveMinimum: 0 }),
-	boolean: Type.Boolean(),
-}));
-
-function isJsonRecord(value: JsonValue | undefined): value is JsonObject {
-	const typebox = jsonSchemas();
-
-	if (typebox) return typebox.Value.Check(typebox.schemas.jsonObject, value);
-
-	return value instanceof Object && !Array.isArray(value);
+// WARNING: no typebox here: a child loads this module without it, and the session history index calls these guards per line of a large transcript.
+export function isJsonObject(value: JsonValue | undefined): value is JsonObject {
+	return Object(value) === value && !Array.isArray(value);
 }
 
 function isJsonString(value: JsonValue | undefined): value is string {
-	const typebox = jsonSchemas();
-
-	if (typebox) return typebox.Value.Check(typebox.schemas.string, value);
-
-	return value != null && Object.getPrototypeOf(value) === String.prototype;
+	return value !== null && value !== undefined && Object.getPrototypeOf(value) === String.prototype;
 }
 
 function isJsonNumber(value: JsonValue | undefined): value is number {
-	const typebox = jsonSchemas();
-
-	if (typebox) return typebox.Value.Check(typebox.schemas.finiteNumber, value);
-
-	return Number.isFinite(value) && Object.is(Number(value), value);
-}
-
-function isJsonPositiveNumber(value: JsonValue | undefined): value is number {
-	const typebox = jsonSchemas();
-
-	if (typebox) return typebox.Value.Check(typebox.schemas.positiveNumber, value);
-
-	return isJsonNumber(value) && value > 0;
-}
-
-function isJsonBoolean(value: JsonValue | undefined): value is boolean {
-	const typebox = jsonSchemas();
-
-	if (typebox) return typebox.Value.Check(typebox.schemas.boolean, value);
-
-	return value === true || value === false;
+	return Number.isFinite(value);
 }
 
 export function parseJson(text: string) {
 	return JSON.parse(text) satisfies JsonValue;
-}
-
-export function isJsonObject(value: JsonValue | undefined): value is JsonObject {
-	return isJsonRecord(value);
 }
 
 export function readJsonString(value: JsonValue | undefined) {
@@ -71,11 +30,11 @@ export function readJsonNumber(value: JsonValue | undefined) {
 }
 
 export function readPositiveJsonNumber(value: JsonValue | undefined) {
-	return isJsonPositiveNumber(value) ? value : undefined;
+	return isJsonNumber(value) && value > 0 ? value : undefined;
 }
 
 export function readJsonBoolean(value: JsonValue | undefined) {
-	return isJsonBoolean(value) ? value : undefined;
+	return value === true || value === false ? value : undefined;
 }
 
 export function readJsonStringArray(value: JsonValue | undefined) {

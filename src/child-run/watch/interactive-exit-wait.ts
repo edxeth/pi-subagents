@@ -1,12 +1,10 @@
 import { followLauncher, type LauncherState } from "../../launch/process/launcher-link.ts";
+import { pollForExit, type PollResult, readDoneSentinel } from "../../mux/poll.ts";
 import {
 	consumeSubagentExitSignal,
-	pollForExit,
-	type PollResult,
-	readDoneSentinel,
+	getSubagentExitSidecarPath,
 	readSubagentExitSignal,
-} from "../../mux/poll.ts";
-import { getSubagentExitSidecarPath } from "../../session/exit-sidecar.ts";
+} from "../../session/exit-sidecar.ts";
 import { type FolderFileWatch, watchFileInFolder } from "./folder-file-watch.ts";
 
 const LAUNCHER_LINK_GRACE_MS = 5000;

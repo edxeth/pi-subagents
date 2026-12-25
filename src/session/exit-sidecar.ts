@@ -1,6 +1,25 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { isJsonObject, type JsonObject, parseJson } from "./session-json.ts";
-import { sessionSidecarPath } from "./session-sidecars.ts";
+import { existsSync, rmSync } from "node:fs";
+import {
+	isJsonObject,
+	type JsonObject,
+	type JsonValue,
+	parseJson,
+	readJsonNumber,
+	readJsonObject,
+	readJsonString,
+} from "./session-json.ts";
+import { readSidecar, replaceSidecar, sessionSidecarPath } from "./session-sidecars.ts";
+
+export interface SubagentExitSignal {
+	reason: "done" | "ping" | "error";
+	exitCode: number;
+	outputTokens?: number;
+	contextTokens?: number;
+	contextWindow?: number;
+	completionReason?: "context-pressure" | "context-pressure-failure";
+	ping?: { name: string; message: string };
+	errorMessage?: string;
+}
 
 export function getSubagentExitSidecarPath(sessionFile: string) {
 	return sessionSidecarPath(sessionFile, "exit");
@@ -14,20 +33,93 @@ export function clearSubagentExitSidecar(sessionFile: string) {
 	rmSync(getSubagentExitSidecarPath(sessionFile), { force: true });
 }
 
+function readExitRecord(sessionFile: string) {
+	try {
+		return parseJson(readSidecar(getSubagentExitSidecarPath(sessionFile)) ?? "null") satisfies JsonValue;
+	} catch {
+		// WARNING: an exit record another version left torn or unreadable is no outcome; the process exit still gives one.
+		return null;
+	}
+}
+
 export function writeSubagentExitSidecar(sessionFile: string, payload: JsonObject, opts?: { supersede?: boolean }) {
-	const exitFile = getSubagentExitSidecarPath(sessionFile);
-
-	if (existsSync(exitFile)) {
+	if (hasSubagentExitSidecar(sessionFile)) {
 		if (!opts?.supersede) return false;
+		const existing = readExitRecord(sessionFile);
 
-		try {
-			const existing = parseJson(readFileSync(exitFile, "utf8"));
-
-			if (existing !== null && (!isJsonObject(existing) || existing.type !== "error")) return false;
-		} catch {}
+		if (existing !== null && (!isJsonObject(existing) || existing.type !== "error")) return false;
 	}
 
-	writeFileSync(exitFile, JSON.stringify(payload), "utf8");
+	replaceSidecar(getSubagentExitSidecarPath(sessionFile), JSON.stringify(payload));
 
 	return true;
+}
+
+function decodeOutcome(data: JsonObject) {
+	if (data.type === "ping") {
+		return {
+			reason: "ping",
+			exitCode: 0,
+			ping: { name: readJsonString(data.name) ?? "subagent", message: readJsonString(data.message) ?? "" },
+		} satisfies SubagentExitSignal;
+	}
+
+	if (data.type === "error") {
+		const reported = readJsonString(data.errorMessage);
+
+		return {
+			reason: "error",
+			exitCode: 1,
+			errorMessage: reported?.trim() ? reported : "Subagent exited with stopReason=error (no errorMessage in sidecar).",
+		} satisfies SubagentExitSignal;
+	}
+
+	return { reason: "done", exitCode: 0 } satisfies SubagentExitSignal;
+}
+
+function decodeExitRecord(data: JsonObject) {
+	const signal: SubagentExitSignal = decodeOutcome(data);
+	const outputTokens = readJsonNumber(data.outputTokens);
+	const contextTokens = readJsonNumber(data.contextTokens);
+	const contextWindow = readJsonNumber(data.contextWindow);
+
+	if (outputTokens !== undefined) signal.outputTokens = outputTokens;
+
+	if (contextTokens !== undefined && contextWindow !== undefined) {
+		signal.contextTokens = contextTokens;
+		signal.contextWindow = contextWindow;
+	}
+
+	if (data.completionReason === "context-pressure" || data.completionReason === "context-pressure-failure") {
+		signal.completionReason = data.completionReason;
+	}
+
+	return signal;
+}
+
+export function readSubagentExitSignal(sessionFile: string) {
+	const record = readExitRecord(sessionFile);
+
+	if (!isJsonObject(record) && !Array.isArray(record)) return null;
+
+	return decodeExitRecord(readJsonObject(record));
+}
+
+// WARNING: never throws: exit listeners call this, and a throw there crashes the parent. The verdict counts even when its record stays.
+function discardConsumedExitRecord(sessionFile: string) {
+	try {
+		clearSubagentExitSidecar(sessionFile);
+	} catch (error) {
+		console.error(
+			`[pi-subagents] removing the consumed exit record ${getSubagentExitSidecarPath(sessionFile)} failed: ${error instanceof Error ? error.message : String(error)}`,
+		);
+	}
+}
+
+export function consumeSubagentExitSignal(sessionFile: string) {
+	const exitSignal = readSubagentExitSignal(sessionFile);
+
+	if (exitSignal) discardConsumedExitRecord(sessionFile);
+
+	return exitSignal;
 }

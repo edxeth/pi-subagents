@@ -1,4 +1,4 @@
-const HERDR_PLACEMENT_POLICIES = ["auto", "tab", "same-tab", "grouped"] as const;
+export const HERDR_PLACEMENT_POLICIES = ["auto", "tab", "same-tab", "grouped"] as const;
 
 export type HerdrPlacementPolicy = (typeof HERDR_PLACEMENT_POLICIES)[number];
 

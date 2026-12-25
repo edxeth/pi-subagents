@@ -32,12 +32,15 @@ function endedPid() {
 }
 
 function childExit(env: NodeJS.ProcessEnv) {
-	let atExit: (() => void) | undefined;
-	installEphemeralSessionExit(env, (listener) => {
-		atExit = listener;
-	});
+	const earlier = process.listeners("exit");
+	installEphemeralSessionExit(env);
+	const installed = process.listeners("exit").filter((listener) => !earlier.includes(listener));
 
-	return () => atExit?.();
+	for (const listener of installed) process.off("exit", listener);
+
+	return () => {
+		for (const listener of installed) listener(0);
+	};
 }
 
 class ExitedChild extends ChildProcess {

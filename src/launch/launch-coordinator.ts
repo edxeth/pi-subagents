@@ -1,6 +1,5 @@
 import { existsSync } from "node:fs";
 import { herdrPlacementSetting, isMuxAvailable, resolveHerdrPlacementPolicy } from "../mux.ts";
-import { ChildSessionStorage } from "../session/child-session-storage.ts";
 import { getEntryCount } from "../session/session.ts";
 import { writeVerifierAttemptSidecar } from "../vf/run/verifier-attempt-sidecar.ts";
 import {
@@ -9,6 +8,8 @@ import {
 	type ResumeMode,
 	resolveEffectiveSessionMode,
 	type SubagentSessionMode,
+	writeSubagentLaunchMetadataEntry,
+	writeSubagentModelStateEntries,
 } from "../session/session-files.ts";
 import type { SubagentParamsInput, WorktreeFallback } from "../types.ts";
 import { launchedAppendSystemPrompt } from "./append-system.ts";
@@ -62,16 +63,14 @@ function resolveHerdrPlacement(mode: ResumeMode, agentEnv: Record<string, string
 	return resolveHerdrPlacementPolicy(herdrPlacementSetting(agentEnv) ?? herdrPlacementSetting());
 }
 
-async function persistLaunchMetadata(
+function persistLaunchMetadata(
 	prepared: PreparedSubagentLaunch,
 	seedMode: Exclude<SubagentSessionMode, "standalone"> | null,
 	launchMetadata: PersistedSubagentLaunchMetadata,
 ) {
-	const storage = new ChildSessionStorage(prepared.subagentSessionFile);
-
 	if (existsSync(prepared.subagentSessionFile)) {
-		if (seedMode === "fork") storage.writeModelState(launchMetadata);
-		await storage.writeLaunchMetadataWhenReady(launchMetadata, 0);
+		if (seedMode === "fork") writeSubagentModelStateEntries(prepared.subagentSessionFile, launchMetadata);
+		writeSubagentLaunchMetadataEntry(prepared.subagentSessionFile, launchMetadata);
 	}
 }
 
@@ -109,7 +108,7 @@ async function finishCoordinatedLaunch(
 	placed: PlacedLaunch,
 ) {
 	const { prepared, forcedCwd, worktree, worktreeFallback } = placed;
-	const sessionMode = resolveEffectiveSessionMode(params, prepared.agentDefs);
+	const sessionMode = resolveEffectiveSessionMode(prepared.agentDefs);
 	const noSession = resolveSubagentNoSession(prepared.agentDefs);
 	const childCwd = forcedCwd ?? prepared.runtimePaths.targetCwdForSession;
 
@@ -150,7 +149,7 @@ async function finishCoordinatedLaunch(
 		writeVerifierAttemptSidecar(prepared.subagentSessionFile, options.verifierRun);
 	}
 
-	await persistLaunchMetadata(prepared, seedMode, launchMetadata);
+	persistLaunchMetadata(prepared, seedMode, launchMetadata);
 
 	const { provisionedWorktree } = options;
 

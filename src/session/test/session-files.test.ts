@@ -9,6 +9,7 @@ import {
 	getDoneSentinelFile,
 	getSubagentActivityStartIndex,
 	isResumeMode,
+	type PersistedSubagentLaunchMetadata,
 	readSubagentExtensionEntry,
 	resolveEffectiveSessionMode,
 	resolveTaskSessionMode,
@@ -17,7 +18,6 @@ import {
 	writeChildContextBoundaryEntry,
 	writeSubagentExtensionEntry,
 	writeSubagentLaunchMetadataEntry,
-	writeSubagentLaunchMetadataEntryWhenReady,
 	writeSubagentModelStateEntries,
 } from "../session-files.ts";
 import {
@@ -36,8 +36,6 @@ import {
 function launchMarkerEntry(id: string) {
 	return { type: "custom", customType: SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE, id, parentId: null };
 }
-
-const SESSION_FILE_POLL_MS = 100;
 
 void describe("getSubagentActivityStartIndex", () => {
 	void it("returns 0 for an empty entry list", () => {
@@ -92,7 +90,7 @@ function readLines(path: string) {
 		.filter((line) => line.trim() !== "");
 }
 
-function persistedMetadata(overrides: Partial<Parameters<typeof writeSubagentLaunchMetadataEntryWhenReady>[1]> = {}) {
+function persistedMetadata(overrides: Partial<PersistedSubagentLaunchMetadata> = {}) {
 	return {
 		version: 1 as const,
 		timestamp: "2026-01-01T00:00:00.000Z",
@@ -170,33 +168,35 @@ void describe("subagent session file helpers", () => {
 		assert.equal(boundary.parentId, "m1");
 	});
 
-	void it("writes no boundary entry when the child session file does not exist", () => {
+	void it("refuses a boundary entry for a child session file that does not exist, and creates none", () => {
 		const dir = createTestDir();
 		const missing = join(dir, "missing.jsonl");
 
-		writeChildContextBoundaryEntry(missing, { name: "worker", spawningAllowed: true }, "BOUNDARY");
+		assert.throws(
+			() => writeChildContextBoundaryEntry(missing, { name: "worker", spawningAllowed: true }, "BOUNDARY"),
+			{ code: "ENOENT", path: missing },
+		);
 		assert.equal(existsSync(missing), false);
 	});
 
-	void it("writes no launch metadata entry when the session file does not exist", () => {
+	void it("refuses a launch metadata entry for a session file that does not exist, and creates none", () => {
 		const dir = createTestDir();
 		const missing = join(dir, "missing.jsonl");
 
-		writeSubagentLaunchMetadataEntry(missing, persistedMetadata());
+		assert.throws(() => writeSubagentLaunchMetadataEntry(missing, persistedMetadata()), {
+			code: "ENOENT",
+			path: missing,
+		});
 
 		assert.equal(existsSync(missing), false);
 	});
 
-	void it("appends the launch metadata entry once the session file appears", async (t) => {
-		t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+	void it("appends the launch metadata entry after the session's last entry", () => {
 		const dir = createTestDir();
 		const child = join(dir, "child.jsonl");
-		const metadata = persistedMetadata();
-
-		const pending = writeSubagentLaunchMetadataEntryWhenReady(child, metadata, 2000);
 		writeFileSync(child, '{"type":"session","version":3,"id":"hdr-1","cwd":"/w"}\n{"type":"message","id":"m1"}\n');
-		t.mock.timers.tick(SESSION_FILE_POLL_MS);
-		await pending;
+
+		writeSubagentLaunchMetadataEntry(child, persistedMetadata());
 
 		const lines = readLines(child);
 		assert.equal(lines.length, 3);
@@ -207,25 +207,10 @@ void describe("subagent session file helpers", () => {
 		assert.equal(entry.data.name, "worker");
 	});
 
-	void it("falls back to a header-only session file when the child never appears", async () => {
-		const dir = createTestDir();
-		const child = join(dir, "never", "child.jsonl");
-
-		await writeSubagentLaunchMetadataEntryWhenReady(child, persistedMetadata({ sessionTitle: "t-1" }), 250);
-
-		const lines = readLines(child);
-		assert.equal(lines.length, 2);
-		const header = JSON.parse(lines[0]);
-		assert.equal(header.type, "session");
-		assert.equal(header.name, "t-1");
-		assert.equal(header.parentSession, undefined);
-		assert.equal(JSON.parse(lines[1]).customType, SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE);
-	});
-
 	void it("records model and thinking state as a chained entry pair", () => {
 		const dir = createTestDir();
-		mkdirSync(dir, { recursive: true });
-		const child = join(dir, "model", "child.jsonl");
+		const child = join(dir, "child.jsonl");
+		writeFileSync(child, '{"type":"session","version":3,"id":"hdr-1","cwd":"/w"}\n');
 
 		writeSubagentModelStateEntries(child, { model: "anthropic/claude", thinking: "high" });
 
@@ -282,35 +267,14 @@ void describe("subagent session file helpers", () => {
 	});
 
 	void it("resolves the task session mode from the no-session gate and its seed mode", () => {
-		assert.equal(
-			resolveTaskSessionMode(
-				null,
-				() => false,
-				() => "fork",
-			),
-			"lineage-only",
-		);
-		assert.equal(
-			resolveTaskSessionMode(
-				null,
-				() => true,
-				() => "fork",
-			),
-			"fork",
-		);
-		assert.equal(
-			resolveTaskSessionMode(
-				null,
-				() => true,
-				() => null,
-			),
-			"lineage-only",
-		);
+		assert.equal(resolveTaskSessionMode(null, false), "lineage-only");
+		assert.equal(resolveTaskSessionMode(null, true), "fork");
+		assert.equal(resolveTaskSessionMode({ sessionMode: "standalone" }, true), "standalone");
 	});
 
 	void it("prefers the agent's session mode over the lineage default", () => {
-		assert.equal(resolveEffectiveSessionMode({}, null), "lineage-only");
-		assert.equal(resolveEffectiveSessionMode({}, { sessionMode: "fork" }), "fork");
+		assert.equal(resolveEffectiveSessionMode(null), "lineage-only");
+		assert.equal(resolveEffectiveSessionMode({ sessionMode: "fork" }), "fork");
 	});
 
 	void it("classifies resume modes exactly", () => {

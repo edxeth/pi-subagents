@@ -6,8 +6,13 @@ import {
 	type NestedCallFacts,
 	readIndexedLine,
 } from "./session-history-index.ts";
-import { type JsonObject, type JsonValue, parseJson } from "../../session/session-json.ts";
-import { isPlainObject, plainString } from "../../session/plain-json-checks.ts";
+import {
+	isJsonObject,
+	type JsonObject,
+	type JsonValue,
+	parseJson,
+	readJsonString,
+} from "../../session/session-json.ts";
 import type { DocPosition } from "../../text/document-pages.ts";
 import { documentItems } from "./pattern-search.ts";
 import { formatSize } from "./size-format.ts";
@@ -62,38 +67,38 @@ export function* searchItems(document: EntryDocument, start: DocPosition) {
 }
 
 function imagePlaceholder(block: JsonObject) {
-	const data = plainString(block.data) ?? "";
+	const data = readJsonString(block.data) ?? "";
 	const bytes = Math.floor((data.length * 3) / 4) - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);
-	const type = (plainString(block.mimeType) ?? "image/unknown").replace(/^image\//, "");
+	const type = (readJsonString(block.mimeType) ?? "image/unknown").replace(/^image\//, "");
 
 	return `[image, ${formatSize(Math.max(0, bytes))}, ${type}]`;
 }
 
 function contentLines(content: JsonValue | undefined) {
-	const plain = plainString(content);
+	const plain = readJsonString(content);
 
 	if (plain !== undefined) return plain.split("\n");
 
 	if (!Array.isArray(content)) return [];
 
-	return content.filter(isPlainObject).flatMap((block) => {
+	return content.filter(isJsonObject).flatMap((block) => {
 		if (block.type === "image") return [imagePlaceholder(block)];
 
-		return block.type === "text" ? (plainString(block.text) ?? "").split("\n") : [];
+		return block.type === "text" ? (readJsonString(block.text) ?? "").split("\n") : [];
 	});
 }
 
 function addArguments(document: EntryDocument, args: JsonValue | undefined) {
 	addLabel(document, "arguments:");
 
-	if (!isPlainObject(args)) {
+	if (!isJsonObject(args)) {
 		document.lines.push(JSON.stringify(args ?? {}));
 
 		return;
 	}
 
 	document.arguments = Object.entries(args).map(([key, value]) => {
-		const text = plainString(value) ?? JSON.stringify(value ?? null);
+		const text = readJsonString(value) ?? JSON.stringify(value ?? null);
 		const from = document.lines.length;
 
 		if (!text.includes("\n")) {
@@ -113,20 +118,20 @@ function addArguments(document: EntryDocument, args: JsonValue | undefined) {
 function lineEntry(index: HistoryIndex, line: number) {
 	const value = parseJson(readIndexedLine(index, line));
 
-	if (!isPlainObject(value)) throw new Error(`Session line ${line + 1} of ${index.file} is not a JSON object`);
+	if (!isJsonObject(value)) throw new Error(`Session line ${line + 1} of ${index.file} is not a JSON object`);
 
 	return value;
 }
 
 function messageOf(entry: JsonObject) {
-	return isPlainObject(entry.message) ? entry.message : {};
+	return isJsonObject(entry.message) ? entry.message : {};
 }
 
 function toolCallArguments(index: HistoryIndex, entry: HistoryEntry) {
 	const content = messageOf(lineEntry(index, entry.line)).content;
-	const blocks = Array.isArray(content) ? content.filter(isPlainObject) : [];
+	const blocks = Array.isArray(content) ? content.filter(isJsonObject) : [];
 
-	return blocks.find((block) => block.type === "toolCall" && plainString(block.id) === entry.callId)?.arguments;
+	return blocks.find((block) => block.type === "toolCall" && readJsonString(block.id) === entry.callId)?.arguments;
 }
 
 function toolLines(index: HistoryIndex, entry: HistoryEntry, running: boolean) {
@@ -190,9 +195,9 @@ function replyLines(index: HistoryIndex, entry: HistoryEntry) {
 	const message = messageOf(lineEntry(index, entry.line));
 	const text = contentText(message.content);
 	const lines = text === "" ? [] : text.split("\n");
-	const error = plainString(message.errorMessage);
+	const error = readJsonString(message.errorMessage);
 
-	if (plainString(message.stopReason) === "error") lines.push(`error: ${error ?? "error"}`);
+	if (readJsonString(message.stopReason) === "error") lines.push(`error: ${error ?? "error"}`);
 
 	return lines;
 }
@@ -207,7 +212,7 @@ function plainLines(index: HistoryIndex, entry: HistoryEntry) {
 			return contentLines(record.content);
 		case "compaction":
 		case "branch-summary":
-			return (plainString(record.summary) ?? "").split("\n");
+			return (readJsonString(record.summary) ?? "").split("\n");
 		default:
 			return [entry.label];
 	}

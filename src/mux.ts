@@ -6,6 +6,8 @@ export { herdrPlacementSetting, resolveHerdrPlacementPolicy } from "./mux/herdr-
 
 export { closeSurface, sendShellCommand, sendShellCommandToNewSurface } from "./mux/io.ts";
 
-export { consumeSubagentExitSignal, pollForExit } from "./mux/poll.ts";
+export { consumeSubagentExitSignal } from "./session/exit-sidecar.ts";
+
+export { pollForExit } from "./mux/poll.ts";
 
 export { createSurface, releaseGroupedPlacement } from "./mux/herdr-core-placement.ts";

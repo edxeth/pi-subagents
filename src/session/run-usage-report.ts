@@ -1,8 +1,8 @@
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { childSessionFile, launchedRunUsageFile } from "../launch/child-launch-env.ts";
-import { atomicWriteFileSync } from "../vf/supervisor/atomic-write.ts";
 import { type ModelUsage, sumPiCountedUsage } from "./run-usage.ts";
 import { parseJson } from "./session-json.ts";
+import { replaceSidecar } from "./session-sidecars.ts";
 import { isVerifierAttemptSession } from "../vf/run/verifier-attempt-marker.ts";
 
 interface ChildRunUsage {
@@ -27,6 +27,7 @@ function startCounting(session: RunSession) {
 	const earlier = globalThis.piSubagentsChildRunUsageV2;
 	const sessionId = session.getSessionId();
 
+	// WARNING: a new session in the same process keeps the sums: the parent collects one report per launched process (ADR 0010).
 	// WARNING: a /reload starts the same session again; restarting the count would report the run twice.
 	if (earlier?.sessionId === sessionId) return;
 
@@ -51,7 +52,7 @@ function report(reportFile: string, session: RunSession) {
 	const text = JSON.stringify({ records: run.sums });
 
 	if (text === run.written) return;
-	atomicWriteFileSync(reportFile, text);
+	replaceSidecar(reportFile, text);
 	run.written = text;
 }
 

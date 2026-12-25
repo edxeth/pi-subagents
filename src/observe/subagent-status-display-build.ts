@@ -8,9 +8,8 @@ import {
 import type { PageCut } from "./history/child-history-open.ts";
 import { formatSize } from "./history/size-format.ts";
 import { entryArguments } from "./history/entry-document.ts";
-import { isPlainObject, plainString } from "../session/plain-json-checks.ts";
 import type { HistoryEntry } from "./history/session-history-index.ts";
-import { parseJson, type JsonValue } from "../session/session-json.ts";
+import { isJsonObject, type JsonValue, parseJson, readJsonString } from "../session/session-json.ts";
 import {
 	CUT_NOTE,
 	type DisplayCall,
@@ -51,12 +50,12 @@ interface ReadCall {
 }
 
 function readCall(tool: string, args: JsonValue | undefined) {
-	if (args === undefined || (isPlainObject(args) && Object.keys(args).length === 0))
+	if (args === undefined || (isJsonObject(args) && Object.keys(args).length === 0))
 		return { call: { tool }, shownKeys: [] } satisfies ReadCall;
 
-	if (isPlainObject(args)) {
+	if (isJsonObject(args)) {
 		for (const { key, language } of CODE_ARGUMENTS) {
-			const code = plainString(args[key]);
+			const code = readJsonString(args[key]);
 
 			if (code !== undefined)
 				return {
@@ -66,10 +65,10 @@ function readCall(tool: string, args: JsonValue | undefined) {
 				} satisfies ReadCall;
 		}
 
-		const path = PATH_KEYS.map((key) => plainString(args[key])).find((value) => value !== undefined);
+		const path = PATH_KEYS.map((key) => readJsonString(args[key])).find((value) => value !== undefined);
 
 		if (path !== undefined) {
-			const content = plainString(args[CONTENT_KEY]);
+			const content = readJsonString(args[CONTENT_KEY]);
 			const shownKeys = [...PATH_KEYS, CONTENT_KEY];
 
 			return (
@@ -235,11 +234,11 @@ interface ArgumentSpans {
 function argumentSpans(lines: string[], args: JsonValue | undefined) {
 	const found: ArgumentSpans[] = [];
 
-	if (!isPlainObject(args)) return found;
+	if (!isJsonObject(args)) return found;
 	let at = 1;
 
 	for (const [key, value] of Object.entries(args)) {
-		const text = plainString(value);
+		const text = readJsonString(value);
 
 		if (text === undefined || !text.includes("\n")) {
 			const span = { line: at, from: 0, to: lines[at]?.length ?? 0 };

@@ -11,7 +11,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmdirSync, statSync } from "node:fs";
 import { type ChildStateSnapshot, readChildStateSidecar } from "../child-state-sidecar.ts";
 import { PI_SUBAGENT_DISABLE_OBSERVATION } from "../../launch/child-launch-env.ts";
 import type { JsonObject } from "../../session/session-json.ts";
@@ -534,6 +534,28 @@ void describe("child state file for observation", () => {
 		assert.equal(readState(sessionFile).state, "exited");
 		t.mock.timers.tick(PAST_THE_WRITE_INTERVAL_MS);
 		assert.equal(readFileSync(`${sessionFile}.state`, "utf8"), atShutdown, "no write after shutdown");
+	});
+
+	void it("reports a state file it cannot write once, never throws into Pi's events, and records the end once the file can be written", (t) => {
+		t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: T0 });
+		const reported = t.mock.method(console, "error");
+		const sessionFile = childSessionFile();
+		const recorder = install(sessionFile);
+		const ctx = extensionContext();
+		const statePath = `${sessionFile}.state`;
+
+		mkdirSync(statePath);
+		recorder.emit(sessionStart(), ctx);
+
+		for (let call = 1; call <= 3; call++) {
+			t.mock.timers.tick(1000);
+			recorder.emit(toolStart(`call-${call}`, "bash", { command: "ls" }), ctx);
+		}
+
+		assert.equal(reported.mock.callCount(), 1);
+		rmdirSync(statePath);
+		recorder.emit(sessionShutdown(), ctx);
+		assert.equal(readState(sessionFile).state, "exited");
 	});
 
 	void it("writes nothing when observation is off or the child has no session path", () => {

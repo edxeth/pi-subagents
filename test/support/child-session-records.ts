@@ -1,11 +1,13 @@
+import { existsSync, writeFileSync } from "node:fs";
 import { getTerminalAssistantSummary } from "../../src/agents/titles.ts";
 import { resolveResumeLaunchMetadataForInvocation } from "../../src/resume/resume-invocation.ts";
-import { ChildSessionStorage } from "../../src/session/child-session-storage.ts";
 import {
+	type ChildSessionSeedOptions,
 	type PersistedSubagentLaunchMetadata,
+	seedSubagentSessionFile,
 	type StoredSubagentLaunchMetadata,
 	type SubagentSessionMode,
-	writeSubagentLaunchMetadataEntryWhenReady,
+	writeSubagentLaunchMetadataEntry,
 } from "../../src/session/session-files.ts";
 import type { SessionEntryLike } from "../../src/types.ts";
 
@@ -14,16 +16,18 @@ export function seedChildSession(
 	parentSessionFile: string,
 	childSessionFile: string,
 	cwd = process.cwd(),
-	seedOptions?: {
-		sessionName?: string;
-		activeLeafId?: string | null;
-	},
+	seedOptions?: ChildSessionSeedOptions,
 ) {
-	new ChildSessionStorage(childSessionFile).seed(mode, parentSessionFile, cwd, seedOptions);
+	seedSubagentSessionFile(mode, parentSessionFile, childSessionFile, cwd, seedOptions);
 }
 
 export async function writeLaunchMetadataEntry(path: string, metadata: PersistedSubagentLaunchMetadata) {
-	await writeSubagentLaunchMetadataEntryWhenReady(path, metadata, 0);
+	if (!existsSync(path)) {
+		const header = { type: "session", version: 3, id: "child", timestamp: metadata.timestamp, cwd: metadata.cwd };
+		writeFileSync(path, `${JSON.stringify(header)}\n`);
+	}
+
+	writeSubagentLaunchMetadataEntry(path, metadata);
 }
 
 export function terminalSummaryAfterLaunch(entries: SessionEntryLike[], launchEntryCount: number) {

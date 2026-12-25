@@ -1,4 +1,3 @@
-import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import {
@@ -6,7 +5,6 @@ import {
 	findLatestAssistantContextSnapshot,
 	getEntries,
 	getEntryCount,
-	getLeafId,
 	getNewEntries,
 	readSessionEntryLike,
 } from "../session.ts";
@@ -78,20 +76,6 @@ void describe("session JSONL wire reader", () => {
 
 			assert.ok(thrown?.message.startsWith(`Invalid session JSONL at ${file}:2: `));
 			assert.ok(thrown?.cause instanceof SyntaxError);
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
-	});
-
-	void it("returns a null leaf when the last record carries no string id", () => {
-		const dir = createTestDir();
-
-		try {
-			const file = join(dir, "s.jsonl");
-			writeFileSync(file, '{"type":"message","id":"a"}\n{"type":"message","id":7}\n');
-			assert.equal(getLeafId(file), null);
-			appendFileSync(file, '{"type":"message","id":"b"}\n');
-			assert.equal(getLeafId(file), "b");
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

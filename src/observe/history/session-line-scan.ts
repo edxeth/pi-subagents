@@ -1,5 +1,10 @@
-import { type JsonObject, type JsonValue, parseJson } from "../../session/session-json.ts";
-import { isPlainObject, plainString } from "../../session/plain-json-checks.ts";
+import {
+	isJsonObject,
+	type JsonObject,
+	type JsonValue,
+	parseJson,
+	readJsonString,
+} from "../../session/session-json.ts";
 
 const QUOTE = 0x22;
 const BACKSLASH = 0x5c;
@@ -114,7 +119,7 @@ function objectMembers(buf: Buffer, at: number) {
 	for (;;) {
 		if (buf[index] !== QUOTE) throw new MalformedLine("no member name");
 		const keyEnd = skipString(buf, index);
-		const key = plainString(parseJson(buf.toString("utf8", index, keyEnd))) ?? "";
+		const key = readJsonString(parseJson(buf.toString("utf8", index, keyEnd))) ?? "";
 		index = skipSpace(buf, keyEnd);
 
 		if (buf[index] !== COLON) throw new MalformedLine("no colon");
@@ -155,11 +160,11 @@ function contentFacts(content: JsonValue | undefined) {
 	const blocks = Array.isArray(content) ? content : [content ?? ""];
 
 	for (const block of blocks) {
-		const text = plainString(block);
+		const text = readJsonString(block);
 
 		if (text !== undefined) bytes += Buffer.byteLength(text);
-		else if (isPlainObject(block) && block.type === "image") images++;
-		else if (isPlainObject(block)) bytes += Buffer.byteLength(plainString(block.text) ?? "");
+		else if (isJsonObject(block) && block.type === "image") images++;
+		else if (isJsonObject(block)) bytes += Buffer.byteLength(readJsonString(block.text) ?? "");
 	}
 
 	return { bytes, images };
@@ -186,7 +191,7 @@ function scanLarge(buf: Buffer) {
 }
 
 function needsContent(entry: JsonObject) {
-	const message = isPlainObject(entry.message) ? entry.message : undefined;
+	const message = isJsonObject(entry.message) ? entry.message : undefined;
 
 	return message !== undefined && message.role !== "toolResult" && message.role !== "system";
 }
@@ -201,8 +206,8 @@ export function scanSessionLine(buf: Buffer) {
 
 		const value = parseJson(buf.toString("utf8"));
 
-		if (!isPlainObject(value)) return undefined;
-		const message = isPlainObject(value.message) ? value.message : undefined;
+		if (!isJsonObject(value)) return undefined;
+		const message = isJsonObject(value.message) ? value.message : undefined;
 		const facts = contentFacts(message?.content);
 
 		return { entry: value, contentBytes: facts.bytes, images: facts.images, exact: true } satisfies ScannedLine;

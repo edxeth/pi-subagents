@@ -1,4 +1,4 @@
-import type { ChildJob } from "../../child-state/child-state-sidecar.ts";
+import { type ChildJob, RECORDED_FINISHED_JOBS } from "../../child-state/child-state-sidecar.ts";
 import type { SearchLimits } from "../../observe/history/pattern-search.ts";
 import type { SearchPattern } from "../../observe/history/search-pattern.ts";
 import type { DisplayOutput, StatusDisplay } from "../../observe/subagent-status-display.ts";
@@ -130,7 +130,7 @@ function findJob(target: JobOpenTarget, number: string) {
 
 	return {
 		kind: "error",
-		message: `${target.label} has no job "${number}" in its state file, which keeps its running jobs and its last 5 finished ones: ${known}.`,
+		message: `${target.label} has no job "${number}" in its state file, which keeps its running jobs and its last ${RECORDED_FINISHED_JOBS} finished ones: ${known}.`,
 	} satisfies JobOpenResult;
 }
 

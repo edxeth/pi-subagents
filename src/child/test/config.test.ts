@@ -27,7 +27,7 @@ import {
 import { getApprovalLaunchArgs } from "../../launch/process/child-project-trust.ts";
 import { buildShellChangeDirectoryPrefix } from "../../launch/process/shell-command.ts";
 import { baseLaunchEnvOf, sessionLaunchArgsFor, toolLaunchArgsFor } from "../../../test/support/launch-plans.ts";
-import { getNoSessionSeedMode } from "../../launch/seed-child-session.ts";
+import { getNoSessionSeedMode } from "../../session/session-files.ts";
 import { getPersistedSessionParityArgs } from "../../launch/prep.ts";
 import { getPiInvocation, getSubagentChildProcessEnv } from "../../launch/process/child-command.ts";
 import { readSubagentLaunchMetadata } from "../../session/launch-metadata-reader.ts";
@@ -814,7 +814,7 @@ void describe("agent launch configuration", () => {
 		});
 	});
 
-	void it("persists launch metadata as non-message JSONL custom state even for missing session files", async () => {
+	void it("persists launch metadata as non-message JSONL custom state", async () => {
 		const dir = createTestDir();
 		const child = join(dir, "standalone-child.jsonl");
 		await writeLaunchMetadataEntry(child, {

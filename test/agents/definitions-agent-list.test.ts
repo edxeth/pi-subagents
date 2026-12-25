@@ -146,10 +146,10 @@ void describe("agent definitions and catalog", () => {
 
 		const defs = loadAgentDefaultsForTest("tester");
 		assert.equal(defs?.sessionMode, "lineage-only");
-		assert.equal(resolveEffectiveSessionMode({ agent: "tester" }, defs), "lineage-only");
+		assert.equal(resolveEffectiveSessionMode(defs), "lineage-only");
 		assert.equal(taskSessionModeOf(defs), "lineage-only");
 
-		assert.equal(resolveEffectiveSessionMode({ agent: "default" }, null), "lineage-only");
+		assert.equal(resolveEffectiveSessionMode(null), "lineage-only");
 		assert.equal(taskSessionModeOf(null), "lineage-only");
 		assert.equal(
 			taskSessionModeOf({
@@ -204,7 +204,7 @@ void describe("agent definitions and catalog", () => {
 		const defs = loadAgentDefaultsForTest("legacy");
 		assert.ok(defs);
 		assert.equal(defs?.sessionMode, undefined);
-		assert.equal(resolveEffectiveSessionMode({ agent: "legacy" }, defs), "lineage-only");
+		assert.equal(resolveEffectiveSessionMode(defs), "lineage-only");
 		assert.equal(resolveSubagentBlocking(defs), false, "a leftover blocking key does not make the child synchronous");
 		assert.equal(defs?.timeout, 30);
 	});

@@ -5,7 +5,7 @@ import { getSubagentExitSidecarPath } from "../exit-sidecar.ts";
 import { inboxPathForSession, takeReceipt, writeReceipt } from "../../messaging/inbox.ts";
 import { writeRunOpenMarker } from "../../child-run/run-open-marker.ts";
 import { newRunUsageFile } from "../run-usage.ts";
-import { ORPHAN_SIDECAR_MIN_AGE_MS, removeOrphanSidecars, sweepOrphanSidecars } from "../session-sidecars.ts";
+import { ORPHAN_SIDECAR_MIN_AGE_MS, removeOrphanSidecars, sweepOrphanSidecars } from "../orphan-sidecar-sweep.ts";
 import { assert, createTestDir, describe, it } from "../../../test/support/index.ts";
 
 const NOW = Date.now();

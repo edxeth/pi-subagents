@@ -1,7 +1,13 @@
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import type { ChildBranchMove } from "../../child-state/child-state-sidecar.ts";
-import { type JsonObject, type JsonValue } from "../../session/session-json.ts";
-import { isPlainObject, plainBoolean, plainNumber, plainString } from "../../session/plain-json-checks.ts";
+import {
+	isJsonObject,
+	type JsonObject,
+	type JsonValue,
+	readJsonBoolean,
+	readJsonNumber,
+	readJsonString,
+} from "../../session/session-json.ts";
 import { activeBranch, type BranchLine, branchLine } from "./active-branch.ts";
 import { type ScannedLine, scanSessionLine } from "./session-line-scan.ts";
 
@@ -106,15 +112,15 @@ function preview(text: string) {
 }
 
 export function contentText(content: JsonValue | undefined) {
-	const plain = plainString(content);
+	const plain = readJsonString(content);
 
 	if (plain !== undefined) return plain;
 
 	if (!Array.isArray(content)) return "";
 
 	return content
-		.filter(isPlainObject)
-		.flatMap((block) => (block.type === "text" ? [plainString(block.text) ?? ""] : []))
+		.filter(isJsonObject)
+		.flatMap((block) => (block.type === "text" ? [readJsonString(block.text) ?? ""] : []))
 		.join("\n");
 }
 
@@ -163,7 +169,7 @@ export function nestedNumber(parentNumber: string, callId: string | undefined, n
 export function nestedCallRecords(message: JsonObject) {
 	const record = message.nestedCalls;
 
-	return isPlainObject(record) && Array.isArray(record.calls) ? record.calls.filter(isPlainObject) : [];
+	return isJsonObject(record) && Array.isArray(record.calls) ? record.calls.filter(isJsonObject) : [];
 }
 
 function argsPreview(args: JsonValue | undefined) {
@@ -172,7 +178,7 @@ function argsPreview(args: JsonValue | undefined) {
 
 function addNested(state: IndexState, call: HistoryEntry, message: JsonObject) {
 	call.children = nestedCallRecords(message).map((nested, position) => {
-		const callId = plainString(nested.id);
+		const callId = readJsonString(nested.id);
 
 		const entry: HistoryEntry = {
 			number: nestedNumber(call.number, call.callId, callId) ?? `${call.number}.${position + 1}`,
@@ -180,15 +186,15 @@ function addNested(state: IndexState, call: HistoryEntry, message: JsonObject) {
 			line: call.line,
 			at: call.at,
 			label: nested.arguments === undefined ? "(arguments omitted)" : argsPreview(nested.arguments),
-			name: plainString(nested.name) ?? "tool",
+			name: readJsonString(nested.name) ?? "tool",
 			callId,
 			children: [],
 			nested: {
 				index: position,
-				status: plainString(nested.status) ?? "unknown",
-				durationMs: plainNumber(nested.durationMs),
-				error: plainString(nested.error),
-				argumentsBytes: plainNumber(nested.argumentsBytes),
+				status: readJsonString(nested.status) ?? "unknown",
+				durationMs: readJsonNumber(nested.durationMs),
+				error: readJsonString(nested.error),
+				argumentsBytes: readJsonNumber(nested.argumentsBytes),
 			},
 		};
 
@@ -199,19 +205,19 @@ function addNested(state: IndexState, call: HistoryEntry, message: JsonObject) {
 }
 
 function attachResult(state: IndexState, line: number, message: JsonObject, scanned: ScannedLine) {
-	const callId = plainString(message.toolCallId);
+	const callId = readJsonString(message.toolCallId);
 	const call = callId === undefined ? undefined : state.byCallId.get(callId);
 
 	if (!call) return;
-	const details = isPlainObject(message.details) ? message.details : {};
-	const truncation = isPlainObject(details.truncation) ? details.truncation : {};
-	const fullOutputPath = plainString(details.fullOutputPath);
-	const nestedCalls = isPlainObject(message.nestedCalls) ? message.nestedCalls : undefined;
+	const details = isJsonObject(message.details) ? message.details : {};
+	const truncation = isJsonObject(details.truncation) ? details.truncation : {};
+	const fullOutputPath = readJsonString(details.fullOutputPath);
+	const nestedCalls = isJsonObject(message.nestedCalls) ? message.nestedCalls : undefined;
 
 	call.result = {
 		line,
-		isError: plainBoolean(message.isError) === true,
-		durationMs: plainNumber(message.durationMs),
+		isError: readJsonBoolean(message.isError) === true,
+		durationMs: readJsonNumber(message.durationMs),
 		outputBytes: scanned.contentBytes,
 		exact: scanned.exact,
 		images: scanned.images,
@@ -227,20 +233,20 @@ function attachResult(state: IndexState, line: number, message: JsonObject, scan
 
 function addAssistant(state: IndexState, line: number, message: JsonObject) {
 	const text = contentText(message.content);
-	const failed = plainString(message.stopReason) === "error";
+	const failed = readJsonString(message.stopReason) === "error";
 
 	if (text.trim() !== "" || failed) {
 		const reply = newEntry(state, "reply", line, preview(text));
 		reply.chars = text.length;
 
-		if (failed) reply.error = preview(plainString(message.errorMessage) ?? "error");
+		if (failed) reply.error = preview(readJsonString(message.errorMessage) ?? "error");
 	}
 
-	for (const block of Array.isArray(message.content) ? message.content.filter(isPlainObject) : []) {
+	for (const block of Array.isArray(message.content) ? message.content.filter(isJsonObject) : []) {
 		if (block.type !== "toolCall") continue;
 		const call = newEntry(state, "tool", line, argsPreview(block.arguments));
-		call.name = plainString(block.name) ?? "tool";
-		call.callId = plainString(block.id);
+		call.name = readJsonString(block.name) ?? "tool";
+		call.callId = readJsonString(block.id);
 
 		if (call.callId !== undefined) state.byCallId.set(call.callId, call);
 	}
@@ -248,11 +254,11 @@ function addAssistant(state: IndexState, line: number, message: JsonObject) {
 
 function addEntries(state: IndexState, line: number, scanned: ScannedLine) {
 	const entry = scanned.entry;
-	const message = isPlainObject(entry.message) ? entry.message : undefined;
+	const message = isJsonObject(entry.message) ? entry.message : undefined;
 
 	switch (entry.type) {
 		case "message": {
-			const role = plainString(message?.role) ?? "message";
+			const role = readJsonString(message?.role) ?? "message";
 
 			if (!message || role === "system") return;
 
@@ -268,14 +274,14 @@ function addEntries(state: IndexState, line: number, scanned: ScannedLine) {
 
 		case "custom_message": {
 			const text = contentText(entry.content);
-			newEntry(state, "message", line, `${plainString(entry.customType) ?? "custom"}: "${preview(text)}"`).chars =
+			newEntry(state, "message", line, `${readJsonString(entry.customType) ?? "custom"}: "${preview(text)}"`).chars =
 				text.length;
 
 			return;
 		}
 
 		case "compaction": {
-			const tokens = plainNumber(entry.tokensBefore);
+			const tokens = readJsonNumber(entry.tokensBefore);
 			newEntry(
 				state,
 				"compaction",
@@ -287,19 +293,24 @@ function addEntries(state: IndexState, line: number, scanned: ScannedLine) {
 		}
 
 		case "branch_summary":
-			newEntry(state, "branch-summary", line, `"${preview(plainString(entry.summary) ?? "")}"`);
+			newEntry(state, "branch-summary", line, `"${preview(readJsonString(entry.summary) ?? "")}"`);
 
 			return;
 		case "model_change":
-			newEntry(state, "model", line, `${plainString(entry.provider) ?? "?"}/${plainString(entry.modelId) ?? "?"}`);
+			newEntry(
+				state,
+				"model",
+				line,
+				`${readJsonString(entry.provider) ?? "?"}/${readJsonString(entry.modelId) ?? "?"}`,
+			);
 
 			return;
 		case "thinking_level_change":
-			newEntry(state, "thinking-level", line, plainString(entry.thinkingLevel) ?? "?");
+			newEntry(state, "thinking-level", line, readJsonString(entry.thinkingLevel) ?? "?");
 
 			return;
 		case "context_edit": {
-			const targetId = plainString(entry.targetId);
+			const targetId = readJsonString(entry.targetId);
 
 			if (targetId !== undefined) state.index.edits.push({ line, targetId, omitted: entry.replacement === null });
 
