@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { Static, TSchema } from "typebox";
 import { Value } from "typebox/value";
 import { hasErrorCode } from "../../error-code.ts";
@@ -73,13 +73,17 @@ export function acquireVerifiedRunDeliveryLease(
 	}
 
 	const { deliveryLease } = verifiedRunFilePaths(runDir);
-	const holder = readUsableRecord(deliveryLease, DELIVERY_LEASE_SCHEMA);
 
-	if (holder && holder.generation === generation && isPidAlive(holder.pid)) {
-		return { acquired: false, reason: "live-lease" } satisfies DeliveryLeaseOutcome;
+	// WARNING: remove only a lease seen here. Without one, the exclusive create below decides alone; a removal would delete the lease another session created since this check, and both would hold it.
+	if (existsSync(deliveryLease)) {
+		const holder = readUsableRecord(deliveryLease, DELIVERY_LEASE_SCHEMA);
+
+		if (holder && holder.generation === generation && isPidAlive(holder.pid)) {
+			return { acquired: false, reason: "live-lease" } satisfies DeliveryLeaseOutcome;
+		}
+
+		rmSync(deliveryLease, { force: true });
 	}
-
-	rmSync(deliveryLease, { force: true });
 
 	const created = createRecord(deliveryLease, {
 		sessionId: options.sessionId,
