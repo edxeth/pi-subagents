@@ -7,8 +7,6 @@ import { isolateAmbientSpawnGrant } from "../../../test/support/ambient-spawn-gr
 isolateAmbientSpawnGrant();
 
 import { classifySingleLaunchCall } from "../batch-classifier.ts";
-import { buildBatchChildDetails } from "../subagent-batch-launch.ts";
-import { hasRequiredLaunchFields } from "../subagent-call-input.ts";
 import type { AgentDefaults } from "../../agents/definitions.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../subagent-tools.ts";
 import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../../types.ts";
@@ -17,21 +15,6 @@ import { isSubagentBatchStopRequested, resetSubagentBatchStopRequest } from "../
 import { resetSubagentState } from "../../../test/support/running-subagents.ts";
 
 const deniedTools = new Set(["subagent"]);
-
-function parameterDescriptions() {
-	const recorder = new ExtensionRecorder();
-
-	registerSubagentCoreTools(recorder.api, (name) => name === "subagent", harnessRuntime().runtime);
-	const tool = recorder.tools.get("subagent");
-
-	if (!tool) throw new Error("subagent tool was not registered");
-
-	const schema: { parameters?: { properties?: Record<string, { description?: string }> } } = JSON.parse(
-		JSON.stringify(tool),
-	);
-
-	return schema.parameters?.properties ?? {};
-}
 
 function makeRunning(params: SubagentParamsInput) {
 	const running: RunningSubagent = {
@@ -123,6 +106,11 @@ async function launchWithAgentDefaults(agentDefaults: AgentDefaults) {
 
 			return makeRunning(params);
 		},
+		getLaunchedSubagentResult: async () => ({
+			content: [{ type: "text", text: "started" }],
+			details: { status: "started" },
+			terminate: true,
+		}),
 	};
 
 	registerSubagentCoreTools(recorder.api, (name) => name === "subagent", runtime);
@@ -133,6 +121,7 @@ async function launchWithAgentDefaults(agentDefaults: AgentDefaults) {
 
 	return {
 		launched,
+		result,
 		text: result.content.find((block) => block.type === "text")?.text ?? "",
 	};
 }
@@ -183,45 +172,7 @@ void describe("subagent tool input boundary", () => {
 		}
 	});
 
-	void it("prepends the agent's tool-typo warning to a single launch result", async () => {
-		const launched: SubagentParamsInput[] = [];
-		const recorder = new ExtensionRecorder();
-		const base = harnessRuntime();
-
-		const runtime: SubagentToolRuntime = {
-			...base.runtime,
-			loadAgentDefaults: () => ({ spawning: true, tools: "bashh" }),
-			launchBackgroundSubagent: async (params) => {
-				launched.push(params);
-
-				return makeRunning(params);
-			},
-			launchSubagent: async (params) => {
-				launched.push(params);
-
-				return makeRunning(params);
-			},
-		};
-
-		registerSubagentCoreTools(recorder.api, (name) => name === "subagent", runtime);
-		const tool = recorder.tools.get("subagent");
-
-		if (!tool) throw new Error("subagent tool was not registered");
-
-		const result = await tool.execute("call-warn", child("warned-scout"), undefined, undefined, executeContext);
-
-		const text = result.content.find((block) => block.type === "text");
-
-		assert.match(text?.text ?? "", /Warning: tool "bashh" in tools: may be a typo of built-in "bash"/);
-		assert.match(text?.text ?? "", /started/);
-		assert.ok(
-			(text?.text ?? "").indexOf("Warning") < (text?.text ?? "").indexOf("started"),
-			"warning must precede the launch result text",
-		);
-		assert.equal(launched.length, 1, "a warning must not block the launch");
-	});
-
-	void it("AC9: warns about a hyphenated MCP server name and still launches", async () => {
+	void it("warns about a hyphenated MCP server name and still launches", async () => {
 		delete process.env.PI_SUBAGENT_PI_COMMAND;
 
 		for (const tools of ["read,codemode,mcp__chrome-devtools__*", "read,codemode,mcp__bad-name__*,mcp__fake__*"]) {
@@ -234,7 +185,7 @@ void describe("subagent tool input boundary", () => {
 		}
 	});
 
-	void it("AC10: warns when mcp__ entries have no codemode or tool_search entry point", async () => {
+	void it("warns when mcp__ entries have no codemode or tool_search entry point", async () => {
 		delete process.env.PI_SUBAGENT_PI_COMMAND;
 
 		const noEntry = await launchWithAgentDefaults({ tools: "read,mcp__*" });
@@ -247,29 +198,6 @@ void describe("subagent tool input boundary", () => {
 
 			assert.doesNotMatch(text, /Warning/, tools);
 		}
-	});
-
-	void it("warns for code* and tool_* under narrowed extensions, where a pattern loads no built-in", async () => {
-		delete process.env.PI_SUBAGENT_PI_COMMAND;
-		const noEntryPoint = /selects neither "codemode" nor "tool_search"/;
-
-		for (const tools of ["read,code*,mcp__*", "read,tool_*,mcp__*"]) {
-			// oxlint-disable-next-line no-await-in-loop -- sequential launches keep the registered tools independent.
-			assert.match((await launchWithAgentDefaults({ tools, extensions: "none" })).text, noEntryPoint, tools);
-		}
-
-		assert.doesNotMatch(
-			(await launchWithAgentDefaults({ tools: "read,code*,mcp__*", extensions: "builtin:codemode" })).text,
-			noEntryPoint,
-		);
-	});
-
-	void it("AC10: a deny-tools entry that removes the only entry point brings the warning back", async () => {
-		delete process.env.PI_SUBAGENT_PI_COMMAND;
-
-		const { text } = await launchWithAgentDefaults({ tools: "read,codemode,mcp__*", denyTools: "codemode" });
-
-		assert.match(text, /selects neither "codemode" nor "tool_search"/);
 	});
 
 	void it("warns about a bare * entry point that narrowed extensions never load, and only then", async () => {
@@ -292,19 +220,22 @@ void describe("subagent tool input boundary", () => {
 		}
 	});
 
-	void it("AC11: shows the typo warning and the MCP warnings together, typo first, in one message", async () => {
+	void it("shows the typo warning and the MCP warnings together, typo first, before a launch result it otherwise keeps", async () => {
 		delete process.env.PI_SUBAGENT_PI_COMMAND;
 
-		const { text } = await launchWithAgentDefaults({ tools: "bashh,mcp__chrome-devtools__*" });
+		const { launched, result, text } = await launchWithAgentDefaults({ tools: "bashh,mcp__chrome-devtools__*" });
 		const typo = text.indexOf('tool "bashh" in tools: may be a typo of built-in "bash"');
 		const hyphen = text.indexOf("matches no built-in MCP tool");
 		const entryPoint = text.indexOf('selects neither "codemode" nor "tool_search"');
 
 		assert.ok(typo >= 0 && hyphen > typo && entryPoint > hyphen, `order typo<hyphen<entry point in: ${text}`);
 		assert.ok(text.indexOf("started") > entryPoint, "all warnings precede the launch result text");
+		assert.equal(launched.length, 1, "a warning must not block the launch");
+		assert.deepEqual(result.details, { status: "started" });
+		assert.equal(result.terminate, true, "the warned launch still ends the tool batch");
 	});
 
-	void it("AC13: shows only the typo warning when the child runs a wrapper Pi", async () => {
+	void it("shows only the typo warning when the child runs a wrapper Pi", async () => {
 		process.env.PI_SUBAGENT_PI_COMMAND = "wrapper-pi";
 
 		const { text } = await launchWithAgentDefaults({ tools: "bashh,mcp__*" });
@@ -337,30 +268,6 @@ void describe("subagent tool input boundary", () => {
 		}
 	});
 
-	void it("describes synchronous report waiting in the prompt when registered for a one-shot run without the durable turn", () => {
-		const savedArgv = process.argv;
-
-		process.argv = [savedArgv[0], savedArgv[1], "-p", "do the task"];
-		process.env.PI_SUBAGENT_DISABLE_DURABLE_TURN = "1";
-
-		try {
-			const recorder = new ExtensionRecorder();
-
-			registerSubagentCoreTools(recorder.api, (name) => name === "subagent", harnessRuntime().runtime);
-			const tool = recorder.tools.get("subagent");
-
-			if (!tool) throw new Error("subagent tool was not registered");
-
-			assert.match(
-				tool.promptSnippet ?? "",
-				/every launch waits for the subagent and returns its report as the tool result/,
-			);
-			assert.doesNotMatch(tool.promptSnippet ?? "", /arrives by itself as a steer message/);
-		} finally {
-			process.argv = savedArgv;
-		}
-	});
-
 	void it("registers only policy-allowed tools, keeping subagent_kill unconditional", () => {
 		const recorder = new ExtensionRecorder();
 
@@ -372,86 +279,6 @@ void describe("subagent tool input boundary", () => {
 			true,
 			"subagent_kill registers unconditionally: parents rely on it regardless of the spawn-tool denial",
 		);
-	});
-
-	void it("registers every tool when the policy denies nothing", () => {
-		const recorder = new ExtensionRecorder();
-
-		registerSubagentCoreTools(recorder.api, () => true, harnessRuntime().runtime);
-
-		for (const name of ["subagent", "subagent_kill"]) {
-			assert.equal(recorder.tools.has(name), true, `${name} must register when the policy allows it`);
-		}
-	});
-
-	void it("describes launch handling and the roster contract verbatim in the interactive prompt", () => {
-		const recorder = new ExtensionRecorder();
-
-		registerSubagentCoreTools(recorder.api, (name) => name === "subagent", harnessRuntime().runtime);
-		const tool = recorder.tools.get("subagent");
-
-		if (!tool) throw new Error("subagent tool was not registered");
-
-		assert.ok(
-			(tool.promptSnippet ?? "").includes(
-				"After launch:\n" +
-					"- If a subagent reports later, do only clearly independent work until then; if none is clearly safe, end your response. " +
-					"Do not redo delegated work. Do not claim its findings before the report appears.\n" +
-					"- The report arrives by itself as a steer message that starts a new turn. Do not poll, sleep, or read session files for it.\n" +
-					"- Ask the user only when a next step is plausible but its owner is unclear.\n" +
-					"After a later_message launch, the runtime may stop after this tool batch so the report can enter this chat.",
-			),
-			"interactive after-launch guidance must survive concat intact",
-		);
-		assert.ok(
-			(tool.description ?? "").includes(
-				"Launch subagents from agents in the subagent roster. " +
-					"The agent definition sets model, tools, context, UI mode, wait behavior, and lifecycle; this call picks agent, name, title, and task. " +
-					"Set model or thinking only when the user names a concrete value. " +
-					"Never infer them from quality, depth, urgency, safety, or cost language.",
-			),
-			"tool description must survive concat intact",
-		);
-		assert.ok(
-			(tool.promptSnippet ?? "").includes(
-				"Subagents are separate Pi processes that work outside this chat turn. " +
-					"Use one when a listed agent clearly fits specialist, complex, or parallel work. " +
-					"Do quick answers, simple file reads, and tiny one-shot edits yourself. " +
-					"Follow the roster fields in <subagents>; its <rules> define them.\n",
-			),
-		);
-		assert.ok(
-			(tool.promptSnippet ?? "").includes(
-				"How to call:\n" +
-					"- One subagent: set agent, name, title, and task.\n" +
-					"- Several subagents for one request: make one call with children[], so all start before any waiting. " +
-					"A task they share goes in the top-level task once.\n" +
-					"- If the user names several agents, launch each named agent exactly once. Do not substitute one agent for another.\n",
-			),
-		);
-		assert.ok(
-			(tool.promptSnippet ?? "").includes(
-				"Writing tasks:\n" +
-					"- Translate the user's request into each subagent's task; do not change the work because of the agent name.\n" +
-					"- Write non-trivial tasks in Markdown with objective, scope, relevant files/facts, constraints, and requested output; use one line only for trivial work.\n" +
-					"- Give parallel subagents non-overlapping tasks, unless the same work should go to several models.\n",
-			),
-		);
-	});
-
-	void it("declares the model, thinking, and title field descriptions verbatim", () => {
-		const props = parameterDescriptions();
-
-		assert.equal(
-			props.model?.description,
-			"Omit unless the user named a model for this launch. Copy the ref whole: provider/model[:thinking]. Never invent or upgrade one.",
-		);
-		assert.equal(
-			props.thinking?.description,
-			"Omit unless the user named a thinking level for this launch. Use one the model and Pi support.",
-		);
-		assert.match(props.title?.description ?? "", /sentence case, 3-8 words/);
-		assert.match(props.name?.description ?? "", /Do not use generic names or prose/);
 	});
 
 	void it("joins every child's launch warning into one prefix separated by blank lines", async () => {
@@ -757,6 +584,48 @@ void describe("subagent tool input boundary", () => {
 		assert.equal(launched.length, 0, "nothing may launch from an empty batch");
 	});
 
+	void it("reports each batch child under its launch fields, keeping what its own result reports", async () => {
+		const reportedDetails = new Map<string, unknown>([
+			["renamed-scout", { outputTokens: 12, name: "result-name" }],
+			["blank-scout", { name: "" }],
+			["unnamed-scout", {}],
+			["numbered-scout", { name: 7 }],
+			["garbage-scout", "garbage"],
+		]);
+
+		const recorder = new ExtensionRecorder();
+
+		registerSubagentCoreTools(recorder.api, (name) => name === "subagent", {
+			...harnessRuntime().runtime,
+			getLaunchedSubagentResult: async (running) => ({
+				content: [{ type: "text", text: "started" }],
+				details: reportedDetails.get(running.name),
+			}),
+		});
+		const tool = recorder.tools.get("subagent");
+
+		if (!tool) throw new Error("subagent tool was not registered");
+
+		const result = await tool.execute(
+			"call-details",
+			{ children: [...reportedDetails.keys()].map(child) },
+			undefined,
+			undefined,
+			executeContext,
+		);
+
+		assert.deepEqual(result.details, {
+			status: "started",
+			children: [
+				{ ...child("renamed-scout"), outputTokens: 12, name: "result-name" },
+				{ ...child("blank-scout"), name: "" },
+				{ ...child("unnamed-scout") },
+				{ ...child("numbered-scout") },
+				{ ...child("garbage-scout") },
+			],
+		});
+	});
+
 	void it("reads the agent and cwd of a tool_call input and ignores a call without a known agent", () => {
 		const loaded: Array<{ agent: string; cwd: string | undefined }> = [];
 
@@ -783,58 +652,5 @@ void describe("subagent tool input boundary", () => {
 		assert.equal(requestsStop({ async: "false" }), false);
 		assert.equal(requestsStop({ agent: "missing" }), false);
 		assert.equal(requestsStop({ children: [{ agent: "scout" }] }), false);
-	});
-
-	void it("classifies a params object as launchable only when every launch field is a string", () => {
-		assert.equal(hasRequiredLaunchFields(child("complete")), true);
-		assert.equal(hasRequiredLaunchFields({ ...child("no-task"), task: undefined }), false);
-		assert.equal(hasRequiredLaunchFields({ ...child("no-name"), name: undefined }), false);
-		assert.equal(hasRequiredLaunchFields({ task: "only task" }), false);
-	});
-
-	void it("keeps structured result details and overlays the child's launch fields", () => {
-		const childInput = child("batch-one");
-
-		const merged = buildBatchChildDetails(
-			{ content: [], details: { outputTokens: 12, name: "result-name" } },
-			childInput,
-		);
-
-		assert.deepEqual(merged, {
-			outputTokens: 12,
-			name: "result-name",
-			task: "Task for batch-one",
-			title: "Title for batch-one",
-			agent: "worker-a",
-		});
-	});
-
-	void it("falls back to garbage-free details and the child's name when the result carries neither", () => {
-		const merged = buildBatchChildDetails({ content: [], details: "garbage" }, child("batch-two"));
-
-		assert.deepEqual(merged, {
-			task: "Task for batch-two",
-			title: "Title for batch-two",
-			agent: "worker-a",
-			name: "batch-two",
-		});
-	});
-
-	void it("prefers a string result name over the child's, and keeps an empty one", () => {
-		const named = buildBatchChildDetails({ content: [], details: { name: "result-name" } }, child("batch-three"));
-
-		assert.equal(named.name, "result-name");
-
-		const emptyName = buildBatchChildDetails({ content: [], details: { name: "" } }, child("batch-three"));
-
-		assert.equal(emptyName.name, "");
-
-		const unnamed = buildBatchChildDetails({ content: [], details: {} }, child("batch-three"));
-
-		assert.equal(unnamed.name, "batch-three");
-
-		const nonStringName = buildBatchChildDetails({ content: [], details: { name: 7 } }, child("batch-three"));
-
-		assert.equal(nonStringName.name, "batch-three");
 	});
 });

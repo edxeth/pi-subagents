@@ -253,16 +253,6 @@ void describe("subagent spawn renderCall", () => {
 		assert.match(text, /Scout it/);
 		assert.doesNotMatch(text, /agents/);
 	});
-
-	void it("renders a single launch call with name, agent, and task preview", () => {
-		const text = renderCall({ name: "solo-scout", agent: "worker-a", task: "Scout it" });
-
-		assert.match(text, /Launch/);
-		assert.match(text, /solo-scout/);
-		assert.match(text, /\(worker-a\)/);
-		assert.match(text, /Scout it/);
-		assert.doesNotMatch(text, /agents/);
-	});
 });
 
 void describe("subagent spawn renderResult", () => {
@@ -315,17 +305,9 @@ void describe("subagent spawn renderResult", () => {
 
 			assert.match(text, /scout/);
 			assert.match(text, /Ended\./);
+
+			if (status === "completed") assert.match(text, /✓ scout — completed \(4s\)/);
 		}
-	});
-
-	void it("routes terminal single-launch statuses through the shared completion renderer", () => {
-		const text = renderResult({
-			content: [{ type: "text", text: "done" }],
-			details: { status: "completed", name: "scout", exitCode: 0, elapsed: 4, summary: "All finished." },
-		});
-
-		assert.match(text, /✓ scout — completed \(4s\)/);
-		assert.match(text, /All finished\./);
 	});
 
 	void it("reuses the caller's last Text component for batch results", () => {

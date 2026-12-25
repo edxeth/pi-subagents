@@ -174,7 +174,7 @@ const CHILD_NAME_SCHEMA = Type.Object({ name: Type.Optional(Type.String()) });
 
 const OBJECT_SCHEMA = Type.Object({});
 
-export function buildBatchChildDetails(result: SubagentToolResult, child: SubagentParamsInput) {
+function buildBatchChildDetails(result: SubagentToolResult, child: SubagentParamsInput) {
 	const details = Value.Check(OBJECT_SCHEMA, result.details) ? result.details : {};
 	const reportedName = Value.Check(CHILD_NAME_SCHEMA, result.details) ? result.details.name : undefined;
 

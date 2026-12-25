@@ -15,25 +15,30 @@ const validChild = {
 const spawnableDefs: AgentDefaults = { spawning: true };
 
 void describe("getLaunchError", () => {
-	void it("passes a fully valid launch in a root-like environment", () => {
+	void it("passes a fully valid launch with a name of two to four words in a root-like environment", () => {
 		withoutAmbientSpawnGrant(() => {
-			assert.equal(getLaunchError(validChild, spawnableDefs, undefined), null);
+			for (const name of ["auth-scout", "session-resume-tester", "api-v2-fixer", "one-two-three-four"]) {
+				assert.equal(getLaunchError({ ...validChild, name }, spawnableDefs, undefined), null, name);
+			}
 		});
 	});
 
 	void it("rejects a missing or malformed name before anything else", () => {
 		withoutAmbientSpawnGrant(() => {
-			const missingName = getLaunchError({ ...validChild, name: undefined }, spawnableDefs, undefined);
+			const missingName = getLaunchError({ title: "Some title", task: "work" }, null, undefined);
 
 			assert.match(missingName ?? "", /name is required/);
+			assert.doesNotMatch(missingName ?? "", /agent is required/);
 
 			const padded = getLaunchError({ ...validChild, name: " auth-scout " }, spawnableDefs, undefined);
 
 			assert.match(padded ?? "", /surrounding whitespace/);
 
-			const upper = getLaunchError({ ...validChild, name: "Auth Scout" }, spawnableDefs, undefined);
+			for (const name of ["Auth Scout", "react_components_ui", "scout", "one-two-three-four-five"]) {
+				const malformed = getLaunchError({ ...validChild, name }, spawnableDefs, undefined);
 
-			assert.match(upper ?? "", /lower-kebab/);
+				assert.match(malformed ?? "", /must be lower-kebab <scope>-<role> with 2-4 words/, name);
+			}
 
 			const tooLong = getLaunchError({ ...validChild, name: "a".repeat(33) }, spawnableDefs, undefined);
 
@@ -93,15 +98,6 @@ void describe("getLaunchError", () => {
 
 			assert.equal(error, 'Error: Launch whitelist does not include target agent "worker-a".');
 			delete process.env.PI_SUBAGENT_SPAWNABLE;
-		});
-	});
-
-	void it("checks required fields before the agent requirement", () => {
-		withoutAmbientSpawnGrant(() => {
-			const error = getLaunchError({ title: "Some title", task: "work" }, null, undefined);
-
-			assert.match(error ?? "", /name is required/);
-			assert.doesNotMatch(error ?? "", /agent is required/);
 		});
 	});
 
