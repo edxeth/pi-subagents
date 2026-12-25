@@ -91,10 +91,8 @@ async function createSdkHarness(
 					});
 				}
 
-				currentController = createOrchestratorController(pi, {
-					agentDir: dir,
-					environment: {},
-				});
+				process.env.PI_CODING_AGENT_DIR = dir;
+				currentController = createOrchestratorController(pi);
 				pi.on("session_start", (event, ctx) => {
 					reasons.push(event.reason);
 					currentContext = ctx;

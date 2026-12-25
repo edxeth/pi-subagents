@@ -36,7 +36,6 @@ const BUSY_SWITCH_REFUSAL =
 	"/swarm changes nothing now: the lead has not read the last /swarm yet; run the command again when its turn ends.";
 
 interface SwarmModeOptions {
-	environment: Readonly<Record<string, string | undefined>>;
 	isOrchestratorMode: () => boolean;
 	getRunningChildCount: () => number;
 	getRunningJobCount: () => number;
@@ -44,7 +43,7 @@ interface SwarmModeOptions {
 }
 
 export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
-	if (isSubagentChildEnvironment(options.environment)) return;
+	if (isSubagentChildEnvironment()) return;
 
 	let active: SwarmPaths | undefined;
 	let onRunStart: (() => void) | undefined;

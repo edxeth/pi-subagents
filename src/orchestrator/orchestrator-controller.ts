@@ -50,11 +50,6 @@ export interface OrchestratorSnapshot {
 
 type OrchestratorOperationResult = { ok: true; error?: undefined } | { ok: false; error: string };
 
-export interface OrchestratorControllerOptions {
-	agentDir?: string;
-	environment?: Readonly<Record<string, string | undefined>>;
-}
-
 export interface OrchestratorController {
 	isEnabled(): boolean;
 	getSnapshot(ctx: OrchestratorContext): OrchestratorSnapshot;
@@ -81,12 +76,8 @@ function notifyError(ctx: OrchestratorContext, message: string) {
 	ctx.ui.notify(`[pi-subagents] ${message}`, "error");
 }
 
-export function createOrchestratorController(api: OrchestratorRuntimeAPI, options: OrchestratorControllerOptions = {}) {
-	const environment = options.environment ?? process.env;
-
-	return isSubagentChildEnvironment(environment)
-		? CHILD_SESSION_CONTROLLER
-		: createParentSessionController(api, options.agentDir ?? getAgentDir(), environment);
+export function createOrchestratorController(api: OrchestratorRuntimeAPI) {
+	return isSubagentChildEnvironment() ? CHILD_SESSION_CONTROLLER : createParentSessionController(api, getAgentDir());
 }
 
 function childSessionSnapshot() {
@@ -118,12 +109,8 @@ export const CHILD_SESSION_CONTROLLER: OrchestratorController = {
 	handleToolCall: () => undefined,
 };
 
-function createParentSessionController(
-	api: OrchestratorRuntimeAPI,
-	agentDir: string,
-	environment: Readonly<Record<string, string | undefined>>,
-) {
-	let defaults: OrchestratorDefaults = loadOrchestratorDefaults(agentDir, environment);
+function createParentSessionController(api: OrchestratorRuntimeAPI, agentDir: string) {
+	let defaults: OrchestratorDefaults = loadOrchestratorDefaults(agentDir);
 	let mode: ModeState = { enabled: false, normalTools: [], modeTools: [] };
 	let started = false;
 	let baselineDirty = false;
@@ -254,13 +241,13 @@ function createParentSessionController(
 				return { ok: false, error: result.error };
 			}
 
-			defaults = loadOrchestratorDefaults(agentDir, environment);
+			defaults = loadOrchestratorDefaults(agentDir);
 			persistenceError = undefined;
 
 			return { ok: true };
 		},
 		handleSessionStart(ctx, reason) {
-			defaults = loadOrchestratorDefaults(agentDir, environment);
+			defaults = loadOrchestratorDefaults(agentDir);
 
 			try {
 				applyBranchState(ctx, reason === "reload" ? "reload" : "startup");

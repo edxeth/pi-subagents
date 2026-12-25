@@ -475,7 +475,8 @@ void describe("what /swarm refuses", () => {
 	});
 
 	void it("is not a command of a child session", async (t) => {
-		const h = await swarmSession(t, { environment: { PI_SUBAGENT_SESSION: "/tmp/child.jsonl" } });
+		process.env.PI_SUBAGENT_AGENT = "worker";
+		const h = await swarmSession(t);
 
 		assert.equal(h.session.extensionRunner.getCommand("swarm"), undefined);
 	});

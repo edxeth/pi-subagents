@@ -61,6 +61,25 @@ function createRuntime(
 	};
 }
 
+interface ControllerProcess {
+	agentDir: string;
+	environment: { PI_ORCHESTRATOR_MODE?: string; PI_SUBAGENT_AGENT?: string };
+}
+
+// WARNING: the controller reads the process environment again at each session start and save, so a test starts each controller before it creates the next one; env.ts restores these variables after each test.
+function controllerIn(pi: OrchestratorRuntimeAPI, { agentDir, environment }: ControllerProcess) {
+	process.env.PI_CODING_AGENT_DIR = agentDir;
+
+	for (const name of ["PI_ORCHESTRATOR_MODE", "PI_SUBAGENT_AGENT"] as const) {
+		const value = environment[name];
+
+		if (value === undefined) delete process.env[name];
+		else process.env[name] = value;
+	}
+
+	return createOrchestratorController(pi);
+}
+
 const RUNNING_CHILD: RunningSubagent = {
 	id: "running-child",
 	name: "running-child",
@@ -101,7 +120,7 @@ void describe("orchestrator runtime persistence", () => {
 			nested: { keep: true },
 			orchestratorDefault: true,
 		});
-		assert.deepEqual(loadOrchestratorDefaults(agentDir, {}), { saved: true, effective: true, source: "file" });
+		assert.deepEqual(loadOrchestratorDefaults(agentDir), { saved: true, effective: true, source: "file" });
 	});
 
 	void it("persists and restores the selected mode from the current session branch", () => {
@@ -121,7 +140,7 @@ void describe("orchestrator runtime persistence", () => {
 	void it("resolves startup mode from the environment, narrows tools, and restores the active baseline", () => {
 		const runtime = createRuntime(["read", "bash", "subagent", "subagent_kill", "subagent_resume"]);
 
-		const controller = createOrchestratorController(runtime.pi, {
+		const controller = controllerIn(runtime.pi, {
 			agentDir: createTestDir(),
 			environment: { PI_ORCHESTRATOR_MODE: "1" },
 		});
@@ -148,7 +167,7 @@ void describe("orchestrator runtime persistence", () => {
 			const initialTools = ["read", "bash", "subagent", "subagent_kill", "subagent_resume"];
 			const runtime = createRuntime(initialTools, undefined, [...initialTools, "codemode"]);
 
-			const controller = createOrchestratorController(runtime.pi, {
+			const controller = controllerIn(runtime.pi, {
 				agentDir: createTestDir(),
 				environment: { PI_ORCHESTRATOR_MODE: "1" },
 			});
@@ -178,10 +197,10 @@ void describe("orchestrator runtime persistence", () => {
 		const runtime = createRuntime(["read", "bash", "subagent", "subagent_kill", "subagent_resume"]);
 		const options = { agentDir: createTestDir(), environment: { PI_ORCHESTRATOR_MODE: "1" } };
 
-		createOrchestratorController(runtime.pi, options).handleSessionStart(runtime.ctx, "startup");
+		controllerIn(runtime.pi, options).handleSessionStart(runtime.ctx, "startup");
 		assert.deepEqual(runtime.getActiveTools(), ["subagent", "subagent_kill", "subagent_resume"]);
 
-		const reloaded = createOrchestratorController(runtime.pi, options);
+		const reloaded = controllerIn(runtime.pi, options);
 		reloaded.handleSessionStart(runtime.ctx, "reload");
 		assert.equal(reloaded.getSnapshot(runtime.ctx).currentMode, true);
 		assert.deepEqual(runtime.getActiveTools(), ["subagent", "subagent_kill", "subagent_resume"]);
@@ -195,7 +214,7 @@ void describe("orchestrator runtime persistence", () => {
 		appendOrchestratorSessionState(session, true, ["read", "bash", "subagent"]);
 		const runtime = createRuntime(["subagent"], session);
 
-		const controller = createOrchestratorController(runtime.pi, {
+		const controller = controllerIn(runtime.pi, {
 			agentDir: createTestDir(),
 			environment: {},
 		});
@@ -209,7 +228,7 @@ void describe("orchestrator runtime persistence", () => {
 		const session = SessionManager.inMemory(createTestDir());
 		const initial = createRuntime(["read", "subagent"], session);
 
-		const initialController = createOrchestratorController(initial.pi, {
+		const initialController = controllerIn(initial.pi, {
 			agentDir: createTestDir(),
 			environment: {},
 		});
@@ -219,7 +238,7 @@ void describe("orchestrator runtime persistence", () => {
 
 		const restarted = createRuntime(["read", "bash", "edit", "write", "subagent"], session);
 
-		const restartedController = createOrchestratorController(restarted.pi, {
+		const restartedController = controllerIn(restarted.pi, {
 			agentDir: createTestDir(),
 			environment: {},
 		});
@@ -235,7 +254,7 @@ void describe("orchestrator runtime persistence", () => {
 	void it("restores the previous tools when applying the mode change throws", () => {
 		const runtime = createRuntime(["read", "bash", "subagent"]);
 
-		const controller = createOrchestratorController(runtime.pi, {
+		const controller = controllerIn(runtime.pi, {
 			agentDir: createTestDir(),
 			environment: {},
 		});
@@ -259,7 +278,7 @@ void describe("orchestrator runtime persistence", () => {
 		const configPath = join(agentDir, "pi-subagents.json");
 		writeFileSync(configPath, JSON.stringify({ orchestratorDefault: "yes" }));
 
-		const defaults = loadOrchestratorDefaults(agentDir, {});
+		const defaults = loadOrchestratorDefaults(agentDir);
 
 		assert.equal(defaults.effective, false);
 		assert.match(defaults.fileError ?? "", /orchestratorDefault must be a boolean/);
@@ -269,7 +288,7 @@ void describe("orchestrator runtime persistence", () => {
 		const agentDir = createTestDir();
 		writeFileSync(join(agentDir, "pi-subagents.json"), '["not", "an", "object"]');
 
-		const defaults = loadOrchestratorDefaults(agentDir, {});
+		const defaults = loadOrchestratorDefaults(agentDir);
 
 		assert.equal(defaults.effective, false);
 		assert.match(defaults.fileError ?? "", /expected a JSON object/);
@@ -278,7 +297,7 @@ void describe("orchestrator runtime persistence", () => {
 	void it("persists off/on/off transitions from the live normal tool snapshot", () => {
 		const runtime = createRuntime(["read", "bash", "subagent"]);
 
-		const controller = createOrchestratorController(runtime.pi, {
+		const controller = controllerIn(runtime.pi, {
 			agentDir: createTestDir(),
 			environment: {},
 		});
@@ -298,7 +317,7 @@ void describe("orchestrator runtime persistence", () => {
 
 		const envOff = createRuntime(["read", "subagent"]);
 
-		const envController = createOrchestratorController(envOff.pi, {
+		const envController = controllerIn(envOff.pi, {
 			agentDir,
 			environment: { PI_ORCHESTRATOR_MODE: "0" },
 		});
@@ -308,7 +327,7 @@ void describe("orchestrator runtime persistence", () => {
 
 		const savedOn = createRuntime(["read", "subagent"]);
 
-		const savedController = createOrchestratorController(savedOn.pi, {
+		const savedController = controllerIn(savedOn.pi, {
 			agentDir,
 			environment: {},
 		});
@@ -319,7 +338,7 @@ void describe("orchestrator runtime persistence", () => {
 		const branchOn = createRuntime(["read", "subagent"]);
 		appendOrchestratorSessionState(branchOn.session, true, ["read", "subagent"]);
 
-		const branchController = createOrchestratorController(branchOn.pi, {
+		const branchController = controllerIn(branchOn.pi, {
 			agentDir,
 			environment: { PI_ORCHESTRATOR_MODE: "0" },
 		});
@@ -332,7 +351,7 @@ void describe("orchestrator runtime persistence", () => {
 		const runtime = createRuntime(["read"]);
 		appendOrchestratorSessionState(runtime.session, false, ["read", "bash"]);
 
-		const controller = createOrchestratorController(runtime.pi, {
+		const controller = controllerIn(runtime.pi, {
 			agentDir: createTestDir(),
 			environment: {},
 		});
@@ -358,7 +377,7 @@ void describe("orchestrator runtime persistence", () => {
 
 		for (const tools of opens) {
 			const runtime = createRuntime(tools, session);
-			const controller = createOrchestratorController(runtime.pi, options);
+			const controller = controllerIn(runtime.pi, options);
 
 			controller.handleSessionStart(runtime.ctx, "startup");
 			assert.equal(controller.getSnapshot(runtime.ctx).currentMode, false);
@@ -376,7 +395,7 @@ void describe("orchestrator runtime persistence", () => {
 	void it("restores branch state across tree navigation and session reload", () => {
 		const runtime = createRuntime(["read", "bash", "subagent"]);
 
-		const controller = createOrchestratorController(runtime.pi, {
+		const controller = controllerIn(runtime.pi, {
 			agentDir: createTestDir(),
 			environment: { PI_ORCHESTRATOR_MODE: "1" },
 		});
@@ -400,7 +419,7 @@ void describe("orchestrator runtime persistence", () => {
 		t.after(resetSubagentState);
 		const runtime = createRuntime(["read", "subagent"]);
 
-		const controller = createOrchestratorController(runtime.pi, {
+		const controller = controllerIn(runtime.pi, {
 			agentDir: createTestDir(),
 			environment: {},
 		});
@@ -413,7 +432,7 @@ void describe("orchestrator runtime persistence", () => {
 
 		const child = createRuntime(["read", "subagent"]);
 
-		const childController = createOrchestratorController(child.pi, {
+		const childController = controllerIn(child.pi, {
 			agentDir: createTestDir(),
 			environment: { PI_ORCHESTRATOR_MODE: "1", PI_SUBAGENT_AGENT: "worker" },
 		});
@@ -429,7 +448,7 @@ void describe("orchestrator runtime persistence", () => {
 	void it("rolls the runtime back when the branch state cannot be persisted", () => {
 		const runtime = createRuntime(["read", "subagent"]);
 
-		const controller = createOrchestratorController(runtime.pi, {
+		const controller = controllerIn(runtime.pi, {
 			agentDir: createTestDir(),
 			environment: {},
 		});
@@ -468,7 +487,7 @@ void describe("orchestrator runtime persistence", () => {
 			throw new Error("disk full");
 		};
 
-		const controller = createOrchestratorController(runtime.pi, { agentDir: createTestDir(), environment: {} });
+		const controller = controllerIn(runtime.pi, { agentDir: createTestDir(), environment: {} });
 
 		controller.handleSessionStart(ctx, "startup");
 
@@ -487,7 +506,7 @@ void describe("orchestrator runtime persistence", () => {
 	void it("keeps the normal baseline when navigating to a branch whose state cannot be persisted during orchestrator mode", () => {
 		const initialTools = ["read", "bash", "subagent"];
 		const runtime = createRuntime(initialTools);
-		const controller = createOrchestratorController(runtime.pi, { agentDir: createTestDir(), environment: {} });
+		const controller = controllerIn(runtime.pi, { agentDir: createTestDir(), environment: {} });
 
 		controller.handleSessionStart(runtime.ctx, "startup");
 		assert.equal(controller.setMode(true, runtime.ctx).ok, true);
@@ -513,7 +532,7 @@ void describe("orchestrator runtime persistence", () => {
 	void it("starts with the mode off and the live tools as baseline when applying the saved mode throws", () => {
 		const runtime = createRuntime(["read", "bash", "subagent"]);
 
-		const controller = createOrchestratorController(runtime.pi, {
+		const controller = controllerIn(runtime.pi, {
 			agentDir: createTestDir(),
 			environment: { PI_ORCHESTRATOR_MODE: "1" },
 		});
@@ -534,7 +553,7 @@ void describe("orchestrator runtime persistence", () => {
 	void it("refuses mode changes before a session is initialized", () => {
 		const runtime = createRuntime(["read"]);
 
-		const controller = createOrchestratorController(runtime.pi, {
+		const controller = controllerIn(runtime.pi, {
 			agentDir: createTestDir(),
 			environment: {},
 		});
@@ -550,7 +569,7 @@ void describe("orchestrator runtime persistence", () => {
 		const agentDir = createTestDir();
 		const runtime = createRuntime(["read"]);
 
-		const controller = createOrchestratorController(runtime.pi, { agentDir, environment: {} });
+		const controller = controllerIn(runtime.pi, { agentDir, environment: {} });
 
 		controller.handleSessionStart(runtime.ctx, "startup");
 
@@ -558,7 +577,7 @@ void describe("orchestrator runtime persistence", () => {
 
 		assert.equal(result.ok, true);
 		assert.equal(controller.getSnapshot(runtime.ctx).savedGlobalDefault, true);
-		assert.deepEqual(loadOrchestratorDefaults(agentDir, {}).saved, true);
+		assert.deepEqual(loadOrchestratorDefaults(agentDir).saved, true);
 
 		const off = controller.saveGlobalDefault(false, runtime.ctx);
 
@@ -569,7 +588,7 @@ void describe("orchestrator runtime persistence", () => {
 	void it("persists a dirty baseline when the parent session shuts down", () => {
 		const runtime = createRuntime(["read", "subagent"]);
 
-		const controller = createOrchestratorController(runtime.pi, {
+		const controller = controllerIn(runtime.pi, {
 			agentDir: createTestDir(),
 			environment: {},
 		});
@@ -593,7 +612,7 @@ void describe("orchestrator runtime persistence", () => {
 	void it("writes nothing at shutdown when the baseline has not changed since it was stored", () => {
 		const runtime = createRuntime(["read", "subagent"]);
 
-		const controller = createOrchestratorController(runtime.pi, {
+		const controller = controllerIn(runtime.pi, {
 			agentDir: createTestDir(),
 			environment: {},
 		});
@@ -610,7 +629,7 @@ void describe("orchestrator runtime persistence", () => {
 		const initialTools = ["read", "bash", "subagent", "subagent_kill", "subagent_resume"];
 		const runtime = createRuntime(initialTools, undefined, [...initialTools, "codemode"]);
 
-		const controller = createOrchestratorController(runtime.pi, {
+		const controller = controllerIn(runtime.pi, {
 			agentDir: createTestDir(),
 			environment: { PI_ORCHESTRATOR_MODE: "1" },
 		});
@@ -630,7 +649,7 @@ void describe("orchestrator runtime persistence", () => {
 	void it("keeps the child session shutdown free of parent persistence", () => {
 		const child = createRuntime(["read", "subagent"]);
 
-		const controller = createOrchestratorController(child.pi, {
+		const controller = controllerIn(child.pi, {
 			agentDir: createTestDir(),
 			environment: { PI_ORCHESTRATOR_MODE: "1", PI_SUBAGENT_AGENT: "worker" },
 		});
@@ -651,7 +670,7 @@ void describe("orchestrator runtime persistence", () => {
 	void it("blocks disallowed calls and preserves appended system prompt text", () => {
 		const runtime = createRuntime(["read", "subagent"]);
 
-		const controller = createOrchestratorController(runtime.pi, {
+		const controller = controllerIn(runtime.pi, {
 			agentDir: createTestDir(),
 			environment: { PI_ORCHESTRATOR_MODE: "1" },
 		});
@@ -686,7 +705,7 @@ void describe("orchestrator runtime persistence", () => {
 		const runtime = createRuntime(["read"]);
 		runtime.ctx.ui.notify = (message) => notices.push(message);
 
-		const controller = createOrchestratorController(runtime.pi, {
+		const controller = controllerIn(runtime.pi, {
 			agentDir,
 			environment: {},
 		});
@@ -699,7 +718,7 @@ void describe("orchestrator runtime persistence", () => {
 		const envNotices: string[] = [];
 		const envRuntime = createRuntime(["read"]);
 		envRuntime.ctx.ui.notify = (message) => envNotices.push(message);
-		createOrchestratorController(envRuntime.pi, {
+		controllerIn(envRuntime.pi, {
 			agentDir,
 			environment: { PI_ORCHESTRATOR_MODE: "yes" },
 		}).handleSessionStart(envRuntime.ctx, "startup");
@@ -709,7 +728,7 @@ void describe("orchestrator runtime persistence", () => {
 		const fileAgentDir = join(createTestDir(), "not-a-directory");
 		writeFileSync(fileAgentDir, "file");
 
-		const writeController = createOrchestratorController(runtime.pi, {
+		const writeController = controllerIn(runtime.pi, {
 			agentDir: fileAgentDir,
 			environment: {},
 		});
@@ -734,7 +753,7 @@ void describe("orchestrator runtime persistence", () => {
 		appendOrchestratorSessionState(session, false, ["read", "subagent"]);
 		const runtime = createRuntime(["read", "subagent"], session);
 
-		const controller = createOrchestratorController(runtime.pi, {
+		const controller = controllerIn(runtime.pi, {
 			agentDir: createTestDir(),
 			environment: {},
 		});

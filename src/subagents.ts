@@ -99,7 +99,6 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: W
 	installPanelCollapse(pi, "agents");
 
 	registerSwarmMode(pi, {
-		environment: process.env,
 		isOrchestratorMode: () => orchestrator.isEnabled(),
 		getRunningChildCount: outstandingWorkCount,
 		getRunningJobCount: runningJobCount,

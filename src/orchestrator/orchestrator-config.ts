@@ -32,9 +32,9 @@ function savedDefaultIn(read: ReturnType<typeof readSubagentsSettings>) {
 	return { saved } satisfies SavedDefault;
 }
 
-export function loadOrchestratorDefaults(agentDir: string, environment: Readonly<Record<string, string | undefined>>) {
+export function loadOrchestratorDefaults(agentDir: string) {
 	const file: SavedDefault = savedDefaultIn(readSubagentsSettings(agentDir));
-	const override = environment[ORCHESTRATOR_MODE_VARIABLE];
+	const override = process.env[ORCHESTRATOR_MODE_VARIABLE];
 
 	if (override === undefined) return { ...file, effective: file.saved, source: "file" } satisfies OrchestratorDefaults;
 

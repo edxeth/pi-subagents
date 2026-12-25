@@ -25,7 +25,6 @@ export const BOARD_HEADER = [
 interface SwarmSessionOptions {
 	persisted?: boolean;
 	orchestrator?: boolean;
-	environment?: Record<string, string>;
 	dir?: string;
 	skillPaths?: string[];
 	before?: ExtensionFactory[];
@@ -52,7 +51,6 @@ export async function swarmSession(t: TestContext, options: SwarmSessionOptions 
 		after: [
 			(pi) =>
 				registerSwarmMode(pi, {
-					environment: options.environment ?? {},
 					isOrchestratorMode: () => options.orchestrator === true,
 					getRunningChildCount: () => control.running,
 					getRunningJobCount: () => control.jobs,
