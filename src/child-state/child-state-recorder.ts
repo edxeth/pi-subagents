@@ -16,7 +16,8 @@ import {
 	RECORDED_FINISHED_JOBS,
 	writeChildStateSidecar,
 } from "./child-state-sidecar.ts";
-import { isJsonObject, type JsonValue, readJsonString } from "../session/session-json.ts";
+import { contentBlocks } from "../session/content-blocks.ts";
+import { isJsonObject, type JsonValue } from "../session/session-json.ts";
 import { cutChars, utf8Head, utf8Tail } from "../text/cut-text.ts";
 
 const STATE_WRITE_INTERVAL_MS = 500;
@@ -191,10 +192,8 @@ function tailBytes(text: string, bytes: number) {
 function resultText(result: JsonValue | undefined) {
 	if (!isJsonObject(result) || !Array.isArray(result.content)) return "";
 
-	return result.content
-		.filter(isJsonObject)
-		.filter((block) => block.type === "text")
-		.map((block) => readJsonString(block.text) ?? "")
+	return contentBlocks(result.content)
+		.flatMap((block) => (block.type === "text" ? [block.text] : []))
 		.join(" ");
 }
 

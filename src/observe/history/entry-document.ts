@@ -6,6 +6,7 @@ import {
 	type NestedCallFacts,
 	readIndexedLine,
 } from "./session-history-index.ts";
+import { contentBlocks } from "../../session/content-blocks.ts";
 import {
 	isJsonObject,
 	type JsonObject,
@@ -66,26 +67,18 @@ export function* searchItems(document: EntryDocument, start: DocPosition) {
 	}
 }
 
-function imagePlaceholder(block: JsonObject) {
-	const data = readJsonString(block.data) ?? "";
+function imagePlaceholder(image: { mimeType: string | undefined; data: string | undefined }) {
+	const data = image.data ?? "";
 	const bytes = Math.floor((data.length * 3) / 4) - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0);
-	const type = (readJsonString(block.mimeType) ?? "image/unknown").replace(/^image\//, "");
+	const type = (image.mimeType ?? "image/unknown").replace(/^image\//, "");
 
 	return `[image, ${formatSize(Math.max(0, bytes))}, ${type}]`;
 }
 
 function contentLines(content: JsonValue | undefined) {
-	const plain = readJsonString(content);
-
-	if (plain !== undefined) return plain.split("\n");
-
-	if (!Array.isArray(content)) return [];
-
-	return content.filter(isJsonObject).flatMap((block) => {
-		if (block.type === "image") return [imagePlaceholder(block)];
-
-		return block.type === "text" ? (readJsonString(block.text) ?? "").split("\n") : [];
-	});
+	return contentBlocks(content).flatMap((block) =>
+		block.type === "image" ? [imagePlaceholder(block)] : block.text.split("\n"),
+	);
 }
 
 function addArguments(document: EntryDocument, args: JsonValue | undefined) {

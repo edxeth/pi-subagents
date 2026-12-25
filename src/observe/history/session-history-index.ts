@@ -1,5 +1,6 @@
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import type { ChildBranchMove } from "../../child-state/child-state-sidecar.ts";
+import { contentBlocks } from "../../session/content-blocks.ts";
 import {
 	isJsonObject,
 	type JsonObject,
@@ -111,15 +112,8 @@ function preview(text: string) {
 }
 
 export function contentText(content: JsonValue | undefined) {
-	const plain = readJsonString(content);
-
-	if (plain !== undefined) return plain;
-
-	if (!Array.isArray(content)) return "";
-
-	return content
-		.filter(isJsonObject)
-		.flatMap((block) => (block.type === "text" ? [readJsonString(block.text) ?? ""] : []))
+	return contentBlocks(content)
+		.flatMap((block) => (block.type === "text" ? [block.text] : []))
 		.join("\n");
 }
 

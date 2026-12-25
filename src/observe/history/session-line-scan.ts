@@ -1,3 +1,4 @@
+import { contentBlocks } from "../../session/content-blocks.ts";
 import {
 	isJsonObject,
 	type JsonObject,
@@ -157,14 +158,10 @@ function memberValues(buf: Buffer, members: Member[]) {
 function contentFacts(content: JsonValue | undefined) {
 	let bytes = 0;
 	let images = 0;
-	const blocks = Array.isArray(content) ? content : [content ?? ""];
 
-	for (const block of blocks) {
-		const text = readJsonString(block);
-
-		if (text !== undefined) bytes += Buffer.byteLength(text);
-		else if (isJsonObject(block) && block.type === "image") images++;
-		else if (isJsonObject(block)) bytes += Buffer.byteLength(readJsonString(block.text) ?? "");
+	for (const block of contentBlocks(content)) {
+		if (block.type === "image") images++;
+		else bytes += Buffer.byteLength(block.text);
 	}
 
 	return { bytes, images };

@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { ChildBranchMove } from "../child-state/child-state-sidecar.ts";
+import { contentBlocks } from "../session/content-blocks.ts";
 import {
 	isJsonObject,
 	type JsonObject,
@@ -231,21 +232,8 @@ function cappedArguments(value: JsonValue | undefined) {
 }
 
 function contentText(content: JsonValue | undefined) {
-	const plain = readJsonString(content);
-
-	if (plain !== undefined) return plain;
-
-	if (!Array.isArray(content)) return "";
-
-	return content
-		.filter(isJsonObject)
-		.flatMap((block) => {
-			if (block.type === "text") return [readJsonString(block.text) ?? ""];
-
-			if (block.type === "image") return [`[image ${readJsonString(block.mimeType) ?? "?"}]`];
-
-			return [];
-		})
+	return contentBlocks(content)
+		.map((block) => (block.type === "text" ? block.text : `[image ${block.mimeType ?? "?"}]`))
 		.join("\n");
 }
 
