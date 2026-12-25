@@ -14,11 +14,8 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import {
-	ATTENTION_ALERT_MESSAGE_TYPE,
-	installAttentionAlerts,
-	type PassClock,
-} from "../../src/alerts/attention-alerts.ts";
+import { ATTENTION_ALERT_MESSAGE_TYPE } from "../../src/alerts/alert-message.ts";
+import { installAttentionAlerts, type PassClock } from "../../src/alerts/attention-alerts.ts";
 import { resumeParentDelivery, suspendParentDelivery } from "../../src/messaging/parent-delivery.ts";
 import { trackDeliveryState } from "../../src/messaging/receiver-delivery-state.ts";
 import { remainingAttentionAlerts, startObservationTask } from "../../src/observe/observation-ledger.ts";

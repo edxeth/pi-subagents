@@ -1,13 +1,9 @@
 import { chmodSync, mkdirSync, renameSync } from "node:fs";
 import type { AgentBeforeSettleEvent, SessionBoundaryDraft } from "@earendil-works/pi-coding-agent";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import {
-	ATTENTION_ALERT_MESSAGE_TYPE,
-	type ChildAlertDetails,
-	installAttentionAlerts,
-	type PassClock,
-	takeDueAttentionAlerts,
-} from "../../src/alerts/attention-alerts.ts";
+import { ATTENTION_ALERT_MESSAGE_TYPE } from "../../src/alerts/alert-message.ts";
+import { installAttentionAlerts, type PassClock } from "../../src/alerts/attention-alerts.ts";
+import { type ChildAlertDetails, takeDueAttentionAlerts } from "../../src/alerts/child-alerts.ts";
 import { remainingAttentionAlerts, startObservationTask } from "../../src/observe/observation-ledger.ts";
 import {
 	type ChildCallStreak,
@@ -18,6 +14,7 @@ import { readTaskBudgetSidecar } from "../../src/observe/task-budget-sidecar.ts"
 import { registerSubagentStatusTool } from "../../src/observe/subagent-status-tool.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createTestDir, describe, it, join, waitUntil } from "../support/index.ts";
+import { options } from "../support/idle-alert-polls.ts";
 import { SubagentWidgetManager } from "../../src/panel/widget.ts";
 import { extensionContext, recordingUi } from "../support/extension-context.ts";
 import { rendererTheme } from "../support/theme.ts";
@@ -90,7 +87,7 @@ function textOf(sent: Sent) {
 }
 
 function pass(taken: Sent[]) {
-	for (const message of takeDueAttentionAlerts(ALIVE)) taken.push({ message });
+	for (const message of takeDueAttentionAlerts(ALIVE, options(Date.now()))) taken.push({ message });
 }
 
 function beforeSettle(
@@ -291,7 +288,8 @@ void describe("needs-attention alerts to the direct parent", () => {
 
 		pass(taken);
 
-		for (const message of takeDueAttentionAlerts({ isProcessAlive: () => false })) taken.push({ message });
+		for (const message of takeDueAttentionAlerts({ isProcessAlive: () => false }, options(Date.now())))
+			taken.push({ message });
 		assert.equal(taken.length, 0);
 		assert.deepEqual({ ...awaited }, before, "the alert pass leaves the child's result delivery untouched");
 

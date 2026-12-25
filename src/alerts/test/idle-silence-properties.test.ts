@@ -1,17 +1,26 @@
 import * as fc from "fast-check";
 import {
 	advanceSilence,
-	dueIdleAlertStep,
 	formatAlertSilence,
-	IDLE_ALERTS_PER_CALL,
-	idleAlertStepToSend,
-	MAX_SILENCE_STEP_MS,
-	nextIdleAlertThresholdMs,
+	type IdleAlertChain,
 	parseIdleAlertSetting,
 	type SilenceClock,
+	takeIdleAlertStep,
 } from "../idle-alerts.ts";
-import { IDLE_ALERTS_PER_TASK } from "../../observe/observation-ledger.ts";
+import { IDLE_ALERTS_PER_TASK, remainingIdleAlerts, startObservationTask } from "../../observe/observation-ledger.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
+
+const MAX_SILENCE_STEP_MS = 4000;
+
+const IDLE_ALERTS_PER_CALL = 3;
+
+function latestStepReached(silenceMs: number, firstMs: number, sent: number) {
+	let due: number | undefined;
+
+	for (let step = sent; step < IDLE_ALERTS_PER_CALL; step++) if (silenceMs >= firstMs * 3 ** step) due = step;
+
+	return due;
+}
 
 type Poll = { gapMs: number; progress: "same" | "new" | "unwatched" };
 
@@ -113,17 +122,20 @@ void describe("the silence clock of an idle alert (plan 3.2)", () => {
 				fc.integer({ min: 1000, max: 4 * 3_600_000 }),
 				fc.array(fc.integer({ min: 0, max: 30 * 3_600_000 }), { maxLength: 40 }),
 				(firstMs, silences) => {
-					let sent = 0;
+					startObservationTask(undefined);
+					const chain: IdleAlertChain = { sent: 0 };
 					let announced: number | undefined = firstMs;
 
 					for (const silenceMs of silences.toSorted((a, b) => a - b)) {
-						const step = dueIdleAlertStep(silenceMs, firstMs, sent);
+						const { sent } = chain;
+						const taken = takeIdleAlertStep(chain, silenceMs, firstMs);
 
-						if (step === undefined) {
+						if (taken === undefined) {
 							assert.ok(announced === undefined || silenceMs < announced, "a due alert is never missed");
 							continue;
 						}
 
+						const step = chain.sent - 1;
 						assert.ok(step >= sent, "steps never repeat");
 						assert.ok(silenceMs >= firstMs * 3 ** step, "an alert waits for its step");
 						assert.ok(announced !== undefined && silenceMs >= announced, "no alert before the announced time");
@@ -131,11 +143,15 @@ void describe("the silence clock of an idle alert (plan 3.2)", () => {
 							step + 1 === IDLE_ALERTS_PER_CALL || silenceMs < firstMs * 3 ** (step + 1),
 							"one alert for the latest step reached, not a burst",
 						);
-						sent = step + 1;
-						announced = nextIdleAlertThresholdMs(firstMs, step);
+						announced = taken.next.kind === "after" ? taken.next.thresholdMs : undefined;
+						assert.equal(
+							announced,
+							step + 1 < IDLE_ALERTS_PER_CALL ? firstMs * 3 ** (step + 1) : undefined,
+							"the next step is announced while one is left",
+						);
 					}
 
-					assert.ok(sent <= IDLE_ALERTS_PER_CALL);
+					assert.ok(chain.sent <= IDLE_ALERTS_PER_CALL);
 				},
 			),
 		);
@@ -189,26 +205,34 @@ void describe("the silence clock of an idle alert (plan 3.2)", () => {
 				fc.array(fc.integer({ min: 1000, max: 4 * 3_600_000 }), { minLength: 5, maxLength: 5 }),
 				fc.array(event, { maxLength: 80 }),
 				(firstMs, events) => {
-					const sent = [0, 0, 0, 0, 0];
+					startObservationTask(undefined);
+					const chains: IdleAlertChain[] = firstMs.map(() => ({ sent: 0 }));
 					let remaining = IDLE_ALERTS_PER_TASK;
 
 					for (const { subject, silenceMs } of events) {
-						const due = dueIdleAlertStep(silenceMs, firstMs[subject], sent[subject]);
-						const step = idleAlertStepToSend(silenceMs, firstMs[subject], sent[subject], remaining);
+						const chain = chains[subject];
+						const { sent } = chain;
+						const due = latestStepReached(silenceMs, firstMs[subject], sent);
+						const taken = takeIdleAlertStep(chain, silenceMs, firstMs[subject]);
+						const step = taken && chain.sent - 1;
 
-						if (sent[subject] === 0 && due !== undefined && remaining > 0)
+						if (sent === 0 && due !== undefined && remaining > 0)
 							assert.equal(step, due, "a subject's first alert goes out while the task has one left");
 
-						if (step === undefined) continue;
+						if (step === undefined) {
+							assert.equal(chain.sent, sent, "no alert, no step used");
+							continue;
+						}
+
 						assert.equal(step, due, "the budget only holds back, it never moves a step");
 						assert.ok(silenceMs >= firstMs[subject] * 3 ** step, "an alert waits for its step");
 						assert.ok(remaining > 0, "never past the task's budget");
-						assert.ok(sent[subject] === 0 || remaining > 1, "a follow-up never takes the task's last alert");
-						sent[subject] = step + 1;
+						assert.ok(sent === 0 || remaining > 1, "a follow-up never takes the task's last alert");
 						remaining -= 1;
+						assert.equal(remainingIdleAlerts(), remaining, "each alert is charged to the task once");
 					}
 
-					assert.ok(sent.every((each) => each <= IDLE_ALERTS_PER_CALL));
+					assert.ok(chains.every((each) => each.sent <= IDLE_ALERTS_PER_CALL));
 				},
 			),
 		);

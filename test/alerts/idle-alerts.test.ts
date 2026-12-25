@@ -4,12 +4,9 @@ import type {
 	ToolExecutionStartEvent,
 	ToolExecutionUpdateEvent,
 } from "@earendil-works/pi-coding-agent";
-import {
-	ATTENTION_ALERT_MESSAGE_TYPE,
-	installAttentionAlerts,
-	takeDueAttentionAlerts,
-	tickIdleClocks,
-} from "../../src/alerts/attention-alerts.ts";
+import { ATTENTION_ALERT_MESSAGE_TYPE } from "../../src/alerts/alert-message.ts";
+import { installAttentionAlerts } from "../../src/alerts/attention-alerts.ts";
+import { takeDueAttentionAlerts, tickIdleClocks } from "../../src/alerts/child-alerts.ts";
 import { type IdleAlertSetting, parseIdleAlertSetting } from "../../src/alerts/idle-alerts.ts";
 import { startObservationTask } from "../../src/observe/observation-ledger.ts";
 import { installChildStateRecorder } from "../../src/child-state/child-state-recorder.ts";
@@ -111,7 +108,7 @@ function recordedChild(t: TestContext) {
 			const now = Date.now();
 			tickIdleClocks(ALIVE, now);
 
-			for (const message of takeDueAttentionAlerts(ALIVE, Number.POSITIVE_INFINITY, options(now))) {
+			for (const message of takeDueAttentionAlerts(ALIVE, options(now))) {
 				taken.push({ message });
 			}
 		}

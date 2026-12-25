@@ -1,15 +1,15 @@
 import type { ChildJob } from "../child-state/child-state-sidecar.ts";
 import { formatElapsedSince } from "../text/elapsed-format.ts";
-import { oneLine } from "./idle-alerts.ts";
-
-const COMMAND_LINES = 3;
-
-const OUTPUT_LINES = 5;
+import { commandExcerpt, oneLine, outputExcerpt } from "./alert-excerpts.ts";
 
 export type ParkedJob = Pick<
 	ChildJob,
 	"id" | "title" | "command" | "startedAt" | "timeLimitMs" | "output" | "outputAt"
 >;
+
+export function jobCount(count: number) {
+	return count === 1 ? "1 background job" : `${count} background jobs`;
+}
 
 export function earliestJobDeadline(jobs: readonly Pick<ParkedJob, "startedAt" | "timeLimitMs">[]) {
 	let earliest = Number.POSITIVE_INFINITY;
@@ -25,13 +25,7 @@ export function earliestJobDeadline(jobs: readonly Pick<ParkedJob, "startedAt" |
 // WARNING: absent output fields prove nothing: a job can print and lose its log before anything records it.
 export function parkedJobText(job: ParkedJob, now: number) {
 	const title = job.title === undefined ? "" : ` (${oneLine(job.title)})`;
-	const lines = job.command.split("\n").filter((line) => line.trim() !== "");
-
-	const command = lines
-		.slice(0, COMMAND_LINES)
-		.map((line, index) => `  ${index === 0 ? `${job.id}${title}  ` : "    "}${oneLine(line)}`);
-
-	if (lines.length > COMMAND_LINES) command.push(`    … ${lines.length - COMMAND_LINES} more lines`);
+	const command = commandExcerpt(`${job.id}${title}`, job.command);
 	const ran = `running ${formatElapsedSince(job.startedAt, now)}`;
 
 	const age = job.outputAt === undefined ? "at an unknown time" : `${formatElapsedSince(job.outputAt, now)} ago`;
@@ -45,10 +39,5 @@ export function parkedJobText(job: ParkedJob, now: number) {
 		];
 	}
 
-	const output = job.output
-		.split("\n")
-		.filter((line) => line.trim() !== "")
-		.slice(-OUTPUT_LINES);
-
-	return [...command, `  ${ran}; last output ${age}:`, ...output.map((line) => `  | ${oneLine(line)}`)];
+	return [...command, `  ${ran}; last output ${age}:`, ...outputExcerpt(job.output)];
 }

@@ -110,7 +110,6 @@ void describe("own-job alert chain of a root session (issue 02)", () => {
 					let used = 0;
 					let countKey: string | undefined;
 					let countStart = now;
-					let alertNumber = 0;
 					let switched = false;
 
 					const startSession = (id: string, reload: boolean) => {
@@ -176,8 +175,7 @@ void describe("own-job alert chain of a root session (issue 02)", () => {
 							if (key !== countKey && key !== undefined) countStart = now;
 							countKey = key;
 							tickOwnJobsClock(parked, now);
-							alertNumber += 1;
-							const taken = takeOwnJobsAlert(parked, LIMIT_MS, false, `a${alertNumber}`, now);
+							const taken = takeOwnJobsAlert(parked, LIMIT_MS, false, now);
 
 							const remaining = IDLE_ALERTS_PER_TASK - used;
 							const budgetAllows = remaining > 0 && (chain.sent === 0 || remaining > 1);

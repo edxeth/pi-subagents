@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { takeDueAttentionAlerts } from "../../src/alerts/attention-alerts.ts";
+import { takeDueAttentionAlerts } from "../../src/alerts/child-alerts.ts";
 import { chargeObservationBytes, OBSERVATION_RUN_BYTES } from "../../src/observe/observation-ledger.ts";
 import type { StatusParams } from "../../src/observe/subagent-status-request.ts";
 import { openParentInbox } from "../../src/messaging/parent-inbox.ts";
@@ -17,6 +17,7 @@ import { registerParentMessaging } from "../../src/messaging/tool/parent-messagi
 import { registerSubagentStatusTool } from "../../src/observe/subagent-status-tool.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createTestDir, describe, it, join } from "../support/index.ts";
+import { options as alertOptions } from "../support/idle-alert-polls.ts";
 import { extensionContext, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { childStateFixture, OBSERVATION_T0, ObservationSession, textBlock } from "../support/observation-sessions.ts";
@@ -490,10 +491,14 @@ void describe("descendants under the observation limits (ADR 0006, Budgets; tick
 		writeChildStateSidecar(fixer.sessionFile, childStateFixture(stuck));
 		const probe = { isProcessAlive: () => true };
 
-		assert.deepEqual(takeDueAttentionAlerts(probe), [], "the grandchild's own parent alerts, not the top level");
+		assert.deepEqual(
+			takeDueAttentionAlerts(probe, alertOptions(NOW)),
+			[],
+			"the grandchild's own parent alerts, not the top level",
+		);
 		writeChildStateSidecar(lead.sessionFile, childStateFixture(stuck));
 		assert.deepEqual(
-			takeDueAttentionAlerts(probe).map((alert) => alert.details.name),
+			takeDueAttentionAlerts(probe, alertOptions(NOW)).map((alert) => alert.details.name),
 			["lead"],
 		);
 	});

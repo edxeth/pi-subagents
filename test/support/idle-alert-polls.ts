@@ -4,7 +4,7 @@ import {
 	type IdleAlertOptions,
 	takeDueAttentionAlerts,
 	tickIdleClocks,
-} from "../../src/alerts/attention-alerts.ts";
+} from "../../src/alerts/child-alerts.ts";
 import type { IdleAlertSetting } from "../../src/alerts/idle-alerts.ts";
 import {
 	type ChildRunningTool,
@@ -109,7 +109,7 @@ export function pollsFrom(fromMs: number, toMs: number, overrides: Partial<IdleA
 	for (let now = fromMs; now <= toMs; now += stepMs) {
 		tickIdleClocks(ALIVE, now);
 
-		for (const message of takeDueAttentionAlerts(ALIVE, Number.POSITIVE_INFINITY, options(now, overrides))) {
+		for (const message of takeDueAttentionAlerts(ALIVE, options(now, overrides))) {
 			taken.push({ message });
 		}
 	}

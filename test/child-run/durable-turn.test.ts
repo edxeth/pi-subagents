@@ -3,11 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { ExtensionAPI, ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import {
-	ATTENTION_ALERT_MESSAGE_TYPE,
-	installAttentionAlerts,
-	type PassClock,
-} from "../../src/alerts/attention-alerts.ts";
+import { ATTENTION_ALERT_MESSAGE_TYPE } from "../../src/alerts/alert-message.ts";
+import { installAttentionAlerts, type PassClock } from "../../src/alerts/attention-alerts.ts";
 import { startJob, stopAllJobs, stopJob } from "../../src/jobs/background-jobs.ts";
 import { exitWakesAgent } from "../../src/jobs/command/background-exit-text.ts";
 import { durableTurnHolding, installDurableTurn } from "../../src/child-run/durable-turn.ts";

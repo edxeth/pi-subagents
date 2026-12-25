@@ -1,5 +1,6 @@
 import * as fc from "fast-check";
-import { ATTENTION_ALERT_MESSAGE_TYPE, installAttentionAlerts } from "../attention-alerts.ts";
+import { ATTENTION_ALERT_MESSAGE_TYPE } from "../alert-message.ts";
+import { installAttentionAlerts } from "../attention-alerts.ts";
 import { startObservationTask } from "../../observe/observation-ledger.ts";
 import type { ChildJob, ChildStateSnapshot } from "../../child-state/child-state-sidecar.ts";
 import type { RunningSubagent } from "../../types.ts";
