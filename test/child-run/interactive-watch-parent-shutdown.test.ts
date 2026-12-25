@@ -1,7 +1,6 @@
 import { shutdownSubagentsForParentExit } from "../../src/child-run/shutdown.ts";
 import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { connect } from "node:net";
-import { setTimeout as sleep } from "node:timers/promises";
 import { followLauncher, forgetLauncherLink, openLauncherLink } from "../../src/process/launcher-link.ts";
 import { watchSubagentWithRuntime } from "../../src/child-run/watch/interactive-watch.ts";
 import {
@@ -110,12 +109,7 @@ void describe("interactive watch at parent shutdown", () => {
 				},
 			});
 
-			const settled = await Promise.race([
-				completion.then(() => "settled"),
-				sleep(5000).then(() => "still pending after 5 s"),
-			]);
-
-			assert.equal(settled, "settled", "the detached watch ends its completion");
+			await completion;
 			assert.equal(getLiveSlotCount(), 0, "the spawn slot is free");
 			assert.equal(tryAcquireSlots(1, 1), true, "the next launch gets the slot");
 			assert.equal(

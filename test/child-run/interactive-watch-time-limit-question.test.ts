@@ -8,16 +8,6 @@ import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSy
 
 const dirs: string[] = [];
 
-function settleWithin<T>(promise: Promise<T>, ms: number, label: string) {
-	return Promise.race([
-		promise,
-		new Promise<never>((_resolve, reject) => {
-			const timer = setTimeout(() => reject(new Error(`watcher did not settle within ${ms}ms: ${label}`)), ms);
-			timer.unref?.();
-		}),
-	]);
-}
-
 function makeSession() {
 	const dir = createTestDir();
 	dirs.push(dir);
@@ -75,10 +65,10 @@ void describe("a time limit that closes a held pane (ADR 0006 row 3)", () => {
 			const sessionFile = makeSession();
 			const running = makeRunning(sessionFile, { startTime: Date.now() - 5000, timeoutBudget: budget });
 
-			const result = await settleWithin(
-				watchSubagentWithRuntime(running, closeWritesQuestion(sessionFile), new AbortController().signal),
-				5000,
-				kind,
+			const result = await watchSubagentWithRuntime(
+				running,
+				closeWritesQuestion(sessionFile),
+				new AbortController().signal,
 			);
 
 			assert.deepEqual(running.timeoutExpiry, { kind, seconds: 1 }, "the parent's own clock closed the pane");
@@ -101,27 +91,23 @@ void describe("a time limit that closes a held pane (ADR 0006 row 3)", () => {
 		let restarts = 0;
 		let generation = 0;
 
-		const result = await settleWithin(
-			watchSubagentWithRuntime(
-				running,
-				closeWritesQuestion(sessionFile, {
-					async restartForTimeoutWrapUp(current: RunningSubagent) {
-						restarts += 1;
-						current.surface = "wrap-up-surface";
-						clearSubagentExitSidecar(sessionFile);
-					},
-					waitForExit: (surface, signal, options) => {
-						generation += 1;
+		const result = await watchSubagentWithRuntime(
+			running,
+			closeWritesQuestion(sessionFile, {
+				async restartForTimeoutWrapUp(current: RunningSubagent) {
+					restarts += 1;
+					current.surface = "wrap-up-surface";
+					clearSubagentExitSidecar(sessionFile);
+				},
+				waitForExit: (surface, signal, options) => {
+					generation += 1;
 
-						if (generation > 1) return Promise.resolve({ reason: "done", exitCode: 0 });
+					if (generation > 1) return Promise.resolve({ reason: "done", exitCode: 0 });
 
-						return waitForInteractiveExit(surface, signal, { ...options, pollForExit: () => new Promise(() => {}) });
-					},
-				}),
-				new AbortController().signal,
-			),
-			5000,
-			"wrap-up",
+					return waitForInteractiveExit(surface, signal, { ...options, pollForExit: () => new Promise(() => {}) });
+				},
+			}),
+			new AbortController().signal,
 		);
 
 		assert.equal(restarts, 1, "the question written on the parent's close must not skip the wrap-up");

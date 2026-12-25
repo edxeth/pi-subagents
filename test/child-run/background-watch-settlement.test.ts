@@ -2,7 +2,6 @@ import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { appendFileSync, existsSync } from "node:fs";
 import { ChildProcess } from "node:child_process";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
-import { mock } from "node:test";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
 import type { ProcessProbe } from "../../src/process/process-group-liveness.ts";
 import type { ProcessTableReader } from "../../src/process/process-table.ts";
@@ -20,33 +19,19 @@ import {
 	rmSync,
 } from "../support/index.ts";
 import { ChildWithPid } from "../support/child-with-pid.ts";
-
-const UNREACHABLE_PID = 42_424_242;
-
-const ZOMBIE_ONLY_TABLE = ` ${UNREACHABLE_PID} Z\n`;
+import {
+	FAKE_GROUP_PID,
+	groupGoneAt,
+	GROUP_NEVER_ENDS,
+	groupThatExists,
+	PS_IS_MISSING,
+	ZOMBIES_ONLY_TABLE,
+} from "../support/fake-process-group.ts";
+import { mockWatchClock } from "../support/watch-clock.ts";
 
 const POLL_MS = 1000;
 
 const dirs: string[] = [];
-
-const alwaysExists: ProcessProbe = { platform: "linux", kill: () => true };
-
-function errorWithCode(code: string) {
-	return Object.assign(new Error(code), { code });
-}
-
-function groupGoneAt(stopsAt: number) {
-	const processProbe: ProcessProbe = {
-		platform: "linux",
-		kill() {
-			if (Date.now() >= stopsAt) throw errorWithCode("ESRCH");
-
-			return true;
-		},
-	};
-
-	return processProbe;
-}
 
 function countingProbe() {
 	let calls = 0;
@@ -62,12 +47,6 @@ function countingProbe() {
 	};
 
 	return result;
-}
-
-const psIsMissing: ProcessTableReader = () => Promise.reject(errorWithCode("ENOENT"));
-
-function childWithPid() {
-	return new ChildWithPid(UNREACHABLE_PID);
 }
 
 function makeSession() {
@@ -96,20 +75,6 @@ function makeRunning(child: ChildProcess, overrides: Partial<RunningSubagent> = 
 	return runningSubagent;
 }
 
-async function advanceClock(ms: number) {
-	for (let elapsed = 0; elapsed < ms; elapsed += 25) {
-		mock.timers.tick(25);
-		// oxlint-disable-next-line eslint/no-await-in-loop -- Each step must let the promise callbacks it released run first.
-		await new Promise((resolve) => setImmediate(resolve));
-	}
-}
-
-function enableFakeClock() {
-	mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
-
-	return Date.now();
-}
-
 function appendFinalReport(sessionFile: string) {
 	appendFileSync(
 		sessionFile,
@@ -122,7 +87,7 @@ function appendFinalReport(sessionFile: string) {
 }
 
 function watchAbortedChild(probe: ProcessProbe, readProcessTable: ProcessTableReader) {
-	const child = childWithPid();
+	const child = new ChildWithPid(FAKE_GROUP_PID);
 	const controller = new AbortController();
 	const running = makeRunning(child, { noSession: true });
 
@@ -144,14 +109,13 @@ function watchAbortedChild(probe: ProcessProbe, readProcessTable: ProcessTableRe
 
 void describe("background watch settlement", () => {
 	afterEach(() => {
-		mock.timers.reset();
-
 		for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 	});
 
-	void it("reaps a child whose stable terminal report outlives the grace while its group exists", async () => {
-		const startedAt = enableFakeClock();
-		const child = childWithPid();
+	void it("reaps a child whose stable terminal report outlives the grace while its group exists", async (t) => {
+		const clock = mockWatchClock(t);
+		const startedAt = Date.now();
+		const child = new ChildWithPid(FAKE_GROUP_PID);
 		const signals: NodeJS.Signals[] = [];
 		const running = makeRunning(child, { autoExit: true, startTime: startedAt });
 		appendFinalReport(running.sessionFile);
@@ -165,10 +129,10 @@ void describe("background watch settlement", () => {
 				},
 			},
 			new AbortController().signal,
-			{ processProbe: alwaysExists, readProcessTable: psIsMissing },
+			{ processProbe: GROUP_NEVER_ENDS, readProcessTable: PS_IS_MISSING },
 		);
 
-		await advanceClock(2 * POLL_MS + 500);
+		await clock.advance(2 * POLL_MS + 500);
 		assert.deepEqual(signals, ["SIGTERM"]);
 
 		writeSubagentExitSidecar(running.sessionFile, { type: "done" });
@@ -182,9 +146,10 @@ void describe("background watch settlement", () => {
 		);
 	});
 
-	void it("does not reap a child whose run is open (run-open marker), and reaps it once the marker is gone", async () => {
-		const startedAt = enableFakeClock();
-		const child = childWithPid();
+	void it("does not reap a child whose run is open (run-open marker), and reaps it once the marker is gone", async (t) => {
+		const clock = mockWatchClock(t);
+		const startedAt = Date.now();
+		const child = new ChildWithPid(FAKE_GROUP_PID);
 		const signals: NodeJS.Signals[] = [];
 		const running = makeRunning(child, { autoExit: true, startTime: startedAt });
 		appendFinalReport(running.sessionFile);
@@ -199,23 +164,24 @@ void describe("background watch settlement", () => {
 				},
 			},
 			new AbortController().signal,
-			{ processProbe: alwaysExists, readProcessTable: psIsMissing },
+			{ processProbe: GROUP_NEVER_ENDS, readProcessTable: PS_IS_MISSING },
 		);
 
-		await advanceClock(5 * POLL_MS);
+		await clock.advance(5 * POLL_MS);
 		assert.deepEqual(signals, [], "a child with an open run is not reaped");
 
 		clearRunOpenMarker(running.sessionFile);
-		await advanceClock(2 * POLL_MS + 500);
+		await clock.advance(2 * POLL_MS + 500);
 		assert.deepEqual(signals, ["SIGTERM"], "the stable report counts again once the run settled");
 
 		child.emit("exit", 0);
 		await watching;
 	});
 
-	void it("does not supervise the session file of a no-session child that has no warning threshold", async () => {
-		const startedAt = enableFakeClock();
-		const child = childWithPid();
+	void it("does not supervise the session file of a no-session child that has no warning threshold", async (t) => {
+		const clock = mockWatchClock(t);
+		const startedAt = Date.now();
+		const child = new ChildWithPid(FAKE_GROUP_PID);
 		const signals: NodeJS.Signals[] = [];
 		const running = makeRunning(child, { autoExit: true, noSession: true, startTime: startedAt });
 		appendFinalReport(running.sessionFile);
@@ -229,19 +195,20 @@ void describe("background watch settlement", () => {
 				},
 			},
 			new AbortController().signal,
-			{ processProbe: alwaysExists, readProcessTable: psIsMissing },
+			{ processProbe: GROUP_NEVER_ENDS, readProcessTable: PS_IS_MISSING },
 		);
 
-		await advanceClock(3 * POLL_MS);
+		await clock.advance(3 * POLL_MS);
 		assert.deepEqual(signals, []);
 
 		child.emit("exit", 0);
 		await watching;
 	});
 
-	void it("sends no signal to a group the watcher already found gone, even when the report is stable", async () => {
-		const startedAt = enableFakeClock();
-		const child = childWithPid();
+	void it("sends no signal to a group the watcher already found gone, even when the report is stable", async (t) => {
+		const clock = mockWatchClock(t);
+		const startedAt = Date.now();
+		const child = new ChildWithPid(FAKE_GROUP_PID);
 		const signals: NodeJS.Signals[] = [];
 		const running = makeRunning(child, { autoExit: true, startTime: startedAt });
 		appendFinalReport(running.sessionFile);
@@ -255,19 +222,20 @@ void describe("background watch settlement", () => {
 				},
 			},
 			new AbortController().signal,
-			{ processProbe: groupGoneAt(startedAt + 2 * POLL_MS), readProcessTable: psIsMissing },
+			{ processProbe: groupGoneAt(startedAt + 2 * POLL_MS), readProcessTable: PS_IS_MISSING },
 		);
 
-		await advanceClock(2 * POLL_MS + 500);
+		await clock.advance(2 * POLL_MS + 500);
 		const result = await watching;
 
 		assert.deepEqual(signals, [], "a signal now could reach a process that reused the group id");
 		assert.equal(result.name, "settlement-child");
 	});
 
-	void it("leaves a group that vanished after the leader exited to its group check, not to the reaper", async () => {
-		const startedAt = enableFakeClock();
-		const child = childWithPid();
+	void it("leaves a group that vanished after the leader exited to its group check, not to the reaper", async (t) => {
+		const clock = mockWatchClock(t);
+		const startedAt = Date.now();
+		const child = new ChildWithPid(FAKE_GROUP_PID);
 		const controller = new AbortController();
 		const signals: NodeJS.Signals[] = [];
 		const running = makeRunning(child, { autoExit: true, startTime: startedAt });
@@ -288,7 +256,7 @@ void describe("background watch settlement", () => {
 
 		controller.abort();
 		child.emit("exit", 143);
-		await advanceClock(2 * POLL_MS + 500);
+		await clock.advance(2 * POLL_MS + 500);
 
 		assert.deepEqual(
 			signals,
@@ -297,25 +265,28 @@ void describe("background watch settlement", () => {
 		);
 
 		scan.resolve("");
-		await advanceClock(100);
+		await clock.advance(100);
 		await watching;
 	});
 
-	void it("does not call the stop of a child without a process group unconfirmed", async () => {
-		enableFakeClock();
+	void it("neither escalates the stop of a child without a process group nor calls it unconfirmed", async (t) => {
+		const clock = mockWatchClock(t);
 		const child = new ChildProcess();
 		const controller = new AbortController();
 		const running = makeRunning(child, { noSession: true });
+		const signals: NodeJS.Signals[] = [];
 		let settled = false;
 
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
 				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				terminateBackgroundChildProcess() {},
+				terminateBackgroundChildProcess(_current, signal) {
+					signals.push(signal);
+				},
 			},
 			controller.signal,
-			{ timeoutKillEscalationMs: 700, processProbe: alwaysExists, readProcessTable: psIsMissing },
+			{ timeoutKillEscalationMs: 700, processProbe: GROUP_NEVER_ENDS, readProcessTable: PS_IS_MISSING },
 		).then((result) => {
 			settled = true;
 
@@ -323,52 +294,54 @@ void describe("background watch settlement", () => {
 		});
 
 		controller.abort();
-		await advanceClock(700 + STOP_CONFIRM_MS + 500);
+		await clock.advance(700 + STOP_CONFIRM_MS + 500);
 		assert.equal(settled, false, "the watcher gave a verdict before the child exited");
 
 		child.emit("exit", 143);
 		const result = await watching;
 
+		assert.deepEqual(signals, ["SIGTERM"]);
 		assert.equal(result.timeoutKillFailed, undefined);
 	});
 
-	void it("runs one group check at a time while a process-table scan is pending", async () => {
-		enableFakeClock();
+	void it("runs one group check at a time while a process-table scan is pending", async (t) => {
+		const clock = mockWatchClock(t);
 		const probe = countingProbe();
 		const scan = createDeferred<string>();
 		const { watching } = watchAbortedChild(probe, () => scan.promise);
 		const callsAfterExit = probe.calls();
 
-		await advanceClock(500);
+		await clock.advance(500);
 		assert.ok(
 			probe.calls() - callsAfterExit <= 3,
 			`${probe.calls() - callsAfterExit} group checks piled up behind one pending scan`,
 		);
 
-		scan.resolve(ZOMBIE_ONLY_TABLE);
-		await advanceClock(100);
+		scan.resolve(ZOMBIES_ONLY_TABLE);
+		await clock.advance(100);
 		await watching;
 	});
 
-	void it("stops checking the group once the watch has settled", async () => {
-		enableFakeClock();
+	void it("stops checking the group once the watch has settled", async (t) => {
+		const clock = mockWatchClock(t);
 		const probe = countingProbe();
-		const { watching } = watchAbortedChild(probe, () => Promise.resolve(ZOMBIE_ONLY_TABLE));
+		const { watching } = watchAbortedChild(probe, () => Promise.resolve(ZOMBIES_ONLY_TABLE));
 
-		await advanceClock(100);
+		await clock.advance(100);
 		const result = await watching;
 		assert.equal(result.name, "settlement-child");
 
 		const callsAtSettlement = probe.calls();
-		await advanceClock(500);
+		await clock.advance(500);
 
 		assert.equal(probe.calls(), callsAtSettlement, "a settled watch kept polling the group");
 	});
 
-	void it("stops a wrap-up replacement at its first check after the hard budget, not after the previous escalation", async () => {
-		const startedAt = enableFakeClock();
-		const firstChild = childWithPid();
-		const replacement = childWithPid();
+	void it("stops a wrap-up replacement at its first check after the hard budget, not after the previous escalation", async (t) => {
+		const clock = mockWatchClock(t);
+		const startedAt = Date.now();
+		const firstChild = new ChildWithPid(FAKE_GROUP_PID);
+		const replacement = new ChildWithPid(FAKE_GROUP_PID);
 		let groupExists = true;
 		const signals: Array<{ generation: "first" | "replacement"; signal: NodeJS.Signals }> = [];
 
@@ -396,19 +369,12 @@ void describe("background watch settlement", () => {
 			},
 			new AbortController().signal,
 			{
-				processProbe: {
-					platform: "linux",
-					kill() {
-						if (!groupExists) throw errorWithCode("ESRCH");
-
-						return true;
-					},
-				},
-				readProcessTable: psIsMissing,
+				processProbe: groupThatExists(() => groupExists),
+				readProcessTable: PS_IS_MISSING,
 			},
 		);
 
-		await advanceClock(4000 + POLL_MS + 100);
+		await clock.advance(4000 + POLL_MS + 100);
 
 		assert.deepEqual(
 			signals.map(({ generation, signal }) => [generation, signal]),
@@ -420,9 +386,10 @@ void describe("background watch settlement", () => {
 		assert.equal((await watching).timedOut, "timeout");
 	});
 
-	void it("does not rewrite a consumed timeout verdict when a late scan answer arrives", async () => {
-		const startedAt = enableFakeClock();
-		const child = childWithPid();
+	void it("does not rewrite a consumed timeout verdict when a late scan answer arrives", async (t) => {
+		const clock = mockWatchClock(t);
+		const startedAt = Date.now();
+		const child = new ChildWithPid(FAKE_GROUP_PID);
 		const scan = createDeferred<string>();
 		const escalationMs = 200;
 		const running = makeRunning(child, { timeoutBudget: { timeoutSeconds: 1 }, startTime: startedAt - 2000 });
@@ -436,10 +403,10 @@ void describe("background watch settlement", () => {
 				},
 			},
 			new AbortController().signal,
-			{ timeoutKillEscalationMs: escalationMs, processProbe: alwaysExists, readProcessTable: () => scan.promise },
+			{ timeoutKillEscalationMs: escalationMs, processProbe: GROUP_NEVER_ENDS, readProcessTable: () => scan.promise },
 		);
 
-		await advanceClock(POLL_MS + escalationMs + STOP_CONFIRM_MS + 100);
+		await clock.advance(POLL_MS + escalationMs + STOP_CONFIRM_MS + 100);
 		const result = await watching;
 		const verdictFile = `${running.sessionFile}.timeout`;
 
@@ -447,8 +414,8 @@ void describe("background watch settlement", () => {
 		assert.equal(existsSync(verdictFile), true, "the parent records the budget kill beside the session");
 
 		rmSync(verdictFile);
-		scan.resolve(ZOMBIE_ONLY_TABLE);
-		await advanceClock(100);
+		scan.resolve(ZOMBIES_ONLY_TABLE);
+		await clock.advance(100);
 
 		assert.equal(existsSync(verdictFile), false);
 	});

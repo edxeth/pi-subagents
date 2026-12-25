@@ -12,7 +12,7 @@ import { registerOutstandingWorkReporting } from "../../src/child-run/work-repor
 import { join } from "node:path";
 import { findJob, stopJob } from "../../src/jobs/background-jobs.ts";
 import { startBashJob } from "../support/bash-jobs.ts";
-import { createTestDir, waitUntil } from "../support/index.ts";
+import { createDeferred, createTestDir } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { requestSubagentBatchStop, resetSubagentBatchStopRequest } from "../../src/child-run/coordinator-turn-stop.ts";
@@ -125,7 +125,7 @@ void test("async launch publishes before yielding and falls to zero when the chi
 	}
 });
 
-void test("a second start while connected opens no second connection ", async () => {
+void test("a second start while connected opens no second connection", async () => {
 	resetSubagentState();
 	const pi = new ExtensionRecorder();
 	const ctx = extensionContext();
@@ -200,9 +200,15 @@ void test("a watcher that rejects with a non-Error still names the thrown value"
 void test("a running background command is published as jobs, and its end without any other Pi event", async () => {
 	const published: Array<[number, number, number]> = [];
 
+	const started = createDeferred<void>();
+	const ended = createDeferred<void>();
+
 	const h = await harness(() => ({
 		publish: async (count: number, background: number, jobs: number) => {
 			published.push([count, background, jobs]);
+
+			if (jobs === 1) started.resolve();
+			else if (published.some(([, , earlier]) => earlier === 1)) ended.resolve();
 		},
 		stop: async () => {},
 	}));
@@ -217,11 +223,12 @@ void test("a running background command is published as jobs, and its end withou
 	});
 
 	try {
-		await waitUntil(() => published.at(-1)?.[2] === 1, "the start of the job to be published", 5000);
+		await started.promise;
 		assert.deepEqual(published.at(-1), [0, 0, 1], "a job is not a child");
 		stopJob(job.id);
-		await waitUntil(() => findJob(job.id)?.state !== "running", "the job to stop", 5000);
-		await waitUntil(() => published.at(-1)?.[2] === 0, "the end of the job to be published", 5000);
+		await ended.promise;
+		assert.deepEqual(published.at(-1), [0, 0, 0]);
+		assert.notEqual(findJob(job.id)?.state, "running");
 	} finally {
 		if (findJob(job.id)?.state === "running") stopJob(job.id);
 		await h.stop();

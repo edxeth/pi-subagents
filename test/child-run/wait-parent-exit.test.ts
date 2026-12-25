@@ -106,7 +106,7 @@ void test("a replacement session that reuses the extension still waits for its r
 	const outcome = await Promise.race([
 		waitForSubagent({ id: "child" }).then(() => "ended"),
 		new Promise((resolve) => {
-			setTimeout(() => resolve("still waiting"), 50);
+			setImmediate(() => resolve("still waiting"));
 		}),
 	]);
 

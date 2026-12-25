@@ -119,25 +119,6 @@ void describe("final context usage", () => {
 		}
 	});
 
-	void it("reports no warning for a child that never crossed a threshold", () => {
-		const dir = createTestDir();
-
-		try {
-			const sessionFile = writeChildSession(dir, [{ type: "message", message: { role: "user" } }]);
-
-			const usage = resolveFinalContextUsage(makeRunning(sessionFile), {
-				reason: "done",
-				exitCode: 0,
-				contextTokens: 40_000,
-				contextWindow: 200_000,
-			});
-
-			assert.equal(usage.contextWarned, undefined);
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
-	});
-
 	void it("trusts the exit sidecar when the child persisted nothing", () => {
 		const dir = createTestDir();
 

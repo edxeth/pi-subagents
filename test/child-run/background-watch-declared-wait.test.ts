@@ -8,10 +8,9 @@ import { readAnswerWaitSidecar, writeAnswerWaitSidecar } from "../../src/messagi
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSync } from "../support/index.ts";
+import { mockWatchClock } from "../support/watch-clock.ts";
 
 const dirs: string[] = [];
-
-const WATCH_SETTLE_MS = 10_000;
 
 function makeSession() {
 	const dir = createTestDir();
@@ -54,26 +53,13 @@ function makeRuntime(child: ChildProcess, sessionFile: string, signals: NodeJS.S
 	return backgroundWatchRuntime;
 }
 
-function settleWithin<T>(promise: Promise<T>, label: string) {
-	return Promise.race([
-		promise,
-		new Promise<never>((_resolve, reject) => {
-			const timer = setTimeout(
-				() => reject(new Error(`watcher did not settle within ${WATCH_SETTLE_MS}ms: ${label}`)),
-				WATCH_SETTLE_MS,
-			);
-
-			timer.unref?.();
-		}),
-	]);
-}
-
 void describe("background watcher idle clock during a declared wait", () => {
 	afterEach(() => {
 		for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 	});
 
-	void it("counts a declared wait for the parent's answer as progress until its deadline, then idle again", async () => {
+	void it("counts a declared wait for the parent's answer as progress until its deadline, then idle again", async (t) => {
+		const clock = mockWatchClock(t);
 		const sessionFile = makeSession();
 		const child = new ChildProcess();
 		const signals: NodeJS.Signals[] = [];
@@ -85,20 +71,17 @@ void describe("background watcher idle clock during a declared wait", () => {
 			runStartedAt: running.startTime,
 		});
 
-		const result = await settleWithin(
-			watchBackgroundSubagentWithRuntime(
-				running,
-				makeRuntime(child, sessionFile, signals),
-				new AbortController().signal,
-			),
-			"declared wait then silence",
+		const watching = watchBackgroundSubagentWithRuntime(
+			running,
+			makeRuntime(child, sessionFile, signals),
+			new AbortController().signal,
 		);
 
+		await clock.advance((waitSeconds + 1) * 1000 - 50);
+		assert.deepEqual(signals, [], "stopped inside the declared wait or its idle grace");
+		const result = await clock.settle(watching, 2000, "declared wait then silence");
+
 		assert.equal(result.timedOut, "idle-timeout", "silence after the declared deadline still spends the idle budget");
-		assert.ok(
-			Date.now() - running.startTime >= (waitSeconds + 1) * 1000,
-			`stopped after ${Date.now() - running.startTime}ms, inside the declared wait or its idle grace`,
-		);
 	});
 
 	void it("discards the declaration a stopped run left behind, so no later run inherits it", async () => {
@@ -112,9 +95,10 @@ void describe("background watcher idle clock during a declared wait", () => {
 		});
 		writeSubagentExitSidecar(sessionFile, { type: "done" });
 
-		const watch = settleWithin(
-			watchBackgroundSubagentWithRuntime(running, makeRuntime(child, sessionFile, []), new AbortController().signal),
-			"exit with a declaration left behind",
+		const watch = watchBackgroundSubagentWithRuntime(
+			running,
+			makeRuntime(child, sessionFile, []),
+			new AbortController().signal,
 		);
 
 		child.emit("exit", 0);
@@ -124,7 +108,8 @@ void describe("background watcher idle clock during a declared wait", () => {
 		assert.equal(readAnswerWaitSidecar(sessionFile), undefined, "the record ended with the run");
 	});
 
-	void it("does not credit a wait that an earlier run of the session declared", async () => {
+	void it("does not credit a wait that an earlier run of the session declared", async (t) => {
+		const clock = mockWatchClock(t);
 		const sessionFile = makeSession();
 		const child = new ChildProcess();
 		const signals: NodeJS.Signals[] = [];
@@ -135,16 +120,16 @@ void describe("background watcher idle clock during a declared wait", () => {
 			runStartedAt: running.startTime - 30_000,
 		});
 
-		const result = await settleWithin(
+		const result = await clock.settle(
 			watchBackgroundSubagentWithRuntime(
 				running,
 				makeRuntime(child, sessionFile, signals),
 				new AbortController().signal,
 			),
+			2500,
 			"stale declared wait",
 		);
 
 		assert.equal(result.timedOut, "idle-timeout");
-		assert.ok(Date.now() - running.startTime < 3000, `stopped after ${Date.now() - running.startTime}ms`);
 	});
 });

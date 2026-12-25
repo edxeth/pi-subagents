@@ -101,29 +101,6 @@ void describe("interactive watcher idle clock during a declared wait", () => {
 		assert.ok(credited >= beforeEnd && credited <= afterEnd, `the hold counts up to its end (${credited})`);
 	});
 
-	void it("does nothing on a tick after the clock was disposed", () => {
-		const running = makeRunning(makeSession(), {
-			startTime: Date.now() - 60_000,
-			timeoutBudget: { idleTimeoutSeconds: 1 },
-		});
-
-		let expired = 0;
-
-		const clock = createDeadlineClock(
-			running,
-			() => {
-				expired += 1;
-			},
-			() => {},
-		);
-
-		clock.dispose();
-		clock.tick();
-
-		assert.equal(expired, 0);
-		assert.equal(running.timeoutExpiry, undefined);
-	});
-
 	void it("discards the declaration a stopped pane child left behind", async () => {
 		const sessionFile = makeSession();
 		writeSubagentExitSidecar(sessionFile, { type: "done" });

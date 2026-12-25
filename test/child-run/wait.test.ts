@@ -219,7 +219,7 @@ void describe("subagent wait behavior", () => {
 		assert.equal(detailsOf(waited).status, "cancelled");
 	});
 
-	void it("reports no result when a provider error has only watcher fallback output", async () => {
+	void it("reports no result, and offers a resume, when a provider error has only watcher fallback output", async () => {
 		const waited = await waitForResult({
 			name: "Failed child",
 			task: "Finish work",
@@ -234,6 +234,7 @@ void describe("subagent wait behavior", () => {
 		const text = textOf(waited);
 		assert.match(text, /The subagent did not produce a result\./);
 		assert.doesNotMatch(text, /Last output before the failure/);
+		assert.match(text, /resume the session with subagent_resume/);
 	});
 
 	for (const { ending, error, headline } of [
@@ -272,6 +273,8 @@ void describe("subagent wait behavior", () => {
 		const text = textOf(waited);
 		assert.match(text, /^Sub-agent "Ping child" requested help and exited after 1s\./);
 		assert.match(text, /Message from the subagent:\nWhich API version should I use\?/);
+		assert.doesNotMatch(text, /Warning|only after you have confirmed/);
+		assert.equal(detailsOf(waited).timeoutKillFailed, undefined);
 		assert.equal(detailsOf(waited).async, true, "a child launched without an explicit flag is async");
 	});
 
@@ -350,21 +353,6 @@ void describe("subagent wait behavior", () => {
 			/Which API version should I use\?\n\nWarning: background sub-agent ".*" runs as a plain process, not in a herdr-core terminal: herdr-core terminal t7 reports no program pid\./,
 		);
 		assert.match(detailsOf(waited).message ?? "", /runs as a plain process, not in a herdr-core terminal/);
-	});
-
-	void it("adds no cleanup warning to an ordinary awaited ping", async () => {
-		const waited = await waitForResult({
-			name: "Ping child",
-			task: "Investigate",
-			summary: "",
-			sessionFile: "/tmp/ping-child.jsonl",
-			exitCode: 0,
-			elapsed: 1,
-			ping: { name: "Ping child", message: "Which API version should I use?" },
-		});
-
-		assert.doesNotMatch(textOf(waited), /Warning|only after you have confirmed/);
-		assert.equal(detailsOf(waited).timeoutKillFailed, undefined);
 	});
 
 	void it("returns cached result when wait follows steer delivery", async () => {
@@ -836,21 +824,5 @@ void describe("subagent wait behavior", () => {
 			assert.equal(detailsOf(completed).status, "completed");
 			assert.match(textOf(completed), /Finished later\./);
 		});
-	});
-
-	void it("still offers resume for an unwarned child that failed without output", async () => {
-		const waited = await waitForResult({
-			name: "Failed child",
-			task: "Finish work",
-			summary: "Background agent exited with code 1",
-			summarySource: "runtime",
-			sessionFile: "/tmp/plain-failed-child.jsonl",
-			exitCode: 1,
-			elapsed: 2,
-			errorMessage: "Provider unavailable",
-		});
-
-		const text = textOf(waited);
-		assert.match(text, /resume the session with subagent_resume/);
 	});
 });

@@ -1,18 +1,11 @@
 import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
-import type { ChildProcess } from "node:child_process";
-import { EventEmitter } from "node:events";
+import { ChildProcess } from "node:child_process";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSync } from "../support/index.ts";
 
 const dirs: string[] = [];
-
-function manuallyDrivenChild() {
-	// WARNING: SAFETY: the watcher touches only the child's exit event, which a live EventEmitter provides.
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above; a structural EventEmitter cannot name the ChildProcess members a real spawn would own
-	return new EventEmitter() as ChildProcess;
-}
 
 function makeRunning(sessionFile: string, childProcess: ChildProcess) {
 	const runningSubagent: RunningSubagent = {
@@ -61,7 +54,7 @@ void describe("background watcher final context usage", () => {
 
 	void it("uses the exact context snapshot from the exit sidecar", async () => {
 		const sessionFile = makeSession();
-		const child = manuallyDrivenChild();
+		const child = new ChildProcess();
 		writeSubagentExitSidecar(sessionFile, {
 			type: "done",
 			contextTokens: 146_000,
@@ -86,7 +79,7 @@ void describe("background watcher final context usage", () => {
 
 	void it("falls back to the child session when the sidecar has no context snapshot", async () => {
 		const sessionFile = makeSession();
-		const child = manuallyDrivenChild();
+		const child = new ChildProcess();
 		writeSubagentExitSidecar(sessionFile, { type: "done" });
 
 		const resultPromise = watchBackgroundSubagentWithRuntime(
@@ -107,7 +100,7 @@ void describe("background watcher final context usage", () => {
 
 	void it("does not reuse assistant usage from before the current launch", async () => {
 		const sessionFile = makeSession();
-		const child = manuallyDrivenChild();
+		const child = new ChildProcess();
 		writeSubagentExitSidecar(sessionFile, { type: "done" });
 		const running = makeRunning(sessionFile, child);
 		running.launchEntryCount = 1;
@@ -130,7 +123,7 @@ void describe("background watcher final context usage", () => {
 
 	void it("omits fallback usage after a model switch", async () => {
 		const sessionFile = makeSession();
-		const child = manuallyDrivenChild();
+		const child = new ChildProcess();
 		writeSubagentExitSidecar(sessionFile, { type: "done" });
 		const running = makeRunning(sessionFile, child);
 		running.model = "openai/gpt-5.6";

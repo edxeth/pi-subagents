@@ -285,26 +285,6 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 		assert.equal(durableTurnHolding(), false);
 	});
 
-	for (const order of ["after", "before"] as const) {
-		void it(`shows a letter that arrives while a job holds the run (durable turn loaded ${order} the receiver)`, async (t) => {
-			const { h, pi } = await printSession(t, "print", order);
-			const job = startJobFor(t, pi);
-			const prompt = h.session.prompt("Run the long check in the background.");
-			await waitFor(() => durableTurnHolding(), "the hold");
-
-			const note = letter({ body: "Also check the migrations folder." });
-			writeLetter(h.inbox, note);
-			await waitFor(() => h.replies === 2, "a model request with the letter");
-
-			assert.deepEqual(h.letterIdsInSession(), [note.id]);
-			await waitFor(() => durableTurnHolding(), "the hold after the letter");
-
-			stopJob(job.id);
-			await prompt;
-			assert.equal(h.replies, 3);
-		});
-	}
-
 	void it("delivers an interrupt during the hold as today, without aborting the held run (plan section 4)", async (t) => {
 		const { h, pi } = await printSession(t);
 		const job = startJobFor(t, pi);

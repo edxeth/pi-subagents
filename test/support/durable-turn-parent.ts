@@ -18,9 +18,8 @@ export const SIGTERM_EXIT_CODE = 143;
 
 const RUN_MS = 60_000;
 
-const PROMPT_EXIT_MS = 5_000;
-
-const CHILD_STOP_MS = 5_000;
+// WARNING: compare the time the parent waited with nothing to do, never wall time: on a loaded machine its own last steps take longer than this.
+const PROMPT_EXIT_IDLE_MS = 5_000;
 
 const CHILD_TIMEOUT_SECONDS = 3;
 
@@ -31,6 +30,13 @@ async function waitUntil(done: () => boolean, ms: number, what: string) {
 
 	while (!done()) {
 		if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
+		// oxlint-disable-next-line no-await-in-loop -- polling: each attempt must follow the previous delay
+		await new Promise((resolve) => setTimeout(resolve, 50));
+	}
+}
+
+async function until(done: () => boolean) {
+	while (!done()) {
 		// oxlint-disable-next-line no-await-in-loop -- polling: each attempt must follow the previous delay
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	}
@@ -61,6 +67,10 @@ export function start(
 	});
 
 	t.after(() => {
+		if (run.process.exitCode === null && run.process.signalCode === null) {
+			t.diagnostic(`the pi -p parent was still running at the end of the test; stderr: ${run.stderr()}`);
+		}
+
 		run.process.kill("SIGKILL");
 		const pid = run.childPid();
 
@@ -120,21 +130,22 @@ export function assistantEntry(entries: SessionEntry[], text: string) {
 	return entries.findIndex((entry) => entry.role === "assistant" && entry.text === text);
 }
 
-export async function exitOf(run: ParentRun) {
-	let timer: NodeJS.Timeout | undefined;
+export function exitOf(run: ParentRun) {
+	return run.exited;
+}
 
-	const hung = new Promise<never>((_resolve, reject) => {
-		timer = setTimeout(
-			() => reject(new Error(`the pi -p parent did not exit within ${RUN_MS} ms; stderr: ${run.stderr()}`)),
-			RUN_MS,
-		);
-	});
+async function runningChildOf(run: ParentRun, durableTurn: boolean) {
+	const waits = () => run.childRequests().length > 0 && (!durableTurn || run.settleBoundaries() > 0);
+	await until(() => waits() || run.process.exitCode !== null);
+	const childPid = run.childPid();
+	assert.ok(waits() && childPid !== undefined && isLive(childPid), `the parent waits for its child; ${run.stderr()}`);
 
-	try {
-		return await Promise.race([run.exited, hung]);
-	} finally {
-		clearTimeout(timer);
-	}
+	return childPid;
+}
+
+function assertPromptExit(run: ParentRun, since: number, event: string) {
+	const idleMs = run.idleMsSince(since);
+	assert.ok(idleMs < PROMPT_EXIT_IDLE_MS, `the parent sat idle for ${idleMs} ms between ${event} and its exit`);
 }
 
 function launchResult(entries: SessionEntry[]) {
@@ -166,15 +177,14 @@ export function assertExitAfter(
 	run: ParentRun,
 	entries: SessionEntry[],
 	outcome: SessionEntry,
-	exit: { code: number | null; at: number },
+	exit: { code: number | null },
 ) {
 	assert.equal(exit.code, 0, run.stderr());
 	const last = entries.at(-1);
 	assert.ok(last && entries.indexOf(outcome) < entries.indexOf(last), "the parent answered after the outcome");
 	assert.match(last.text, new RegExp(PARENT_TURN_END));
 	assert.ok(outcome.timestamp, "the outcome entry has a timestamp");
-	const ms = exit.at - Date.parse(outcome.timestamp);
-	assert.ok(ms < PROMPT_EXIT_MS, `the parent exited ${ms} ms after the outcome`);
+	assertPromptExit(run, Date.parse(outcome.timestamp), "the outcome");
 	assert.equal(run.stdout().trim(), last.text, "print mode printed the parent's last text");
 }
 
@@ -192,42 +202,29 @@ export function registerParentLifecycleCases(label: string, durableTurn: boolean
 
 	void it(`exits promptly on SIGTERM while it waits, and its close policy stops the child (${label})`, async (t) => {
 		const run = start(t, "stall", durableTurn);
-		await waitUntil(() => run.childRequests().length > 0, RUN_MS, "the child's model request");
-
-		if (durableTurn) await waitUntil(() => run.settleBoundaries() > 0, RUN_MS, "the parent's held settle boundary");
-
-		const childPid = run.childPid();
-		assert.ok(childPid !== undefined && isLive(childPid), "the child runs");
+		const childPid = await runningChildOf(run, durableTurn);
 		const signalledAt = Date.now();
 		run.process.kill("SIGTERM");
 		const exit = await exitOf(run);
 
-		assert.ok(exit.at - signalledAt < PROMPT_EXIT_MS, `exited ${exit.at - signalledAt} ms after SIGTERM`);
 		assert.equal(exit.code, SIGTERM_EXIT_CODE, run.stderr());
-		await waitUntil(() => !isLive(childPid), CHILD_STOP_MS, "the child's stop (parent-close-policy: terminate)");
+		assertPromptExit(run, signalledAt, "SIGTERM");
+		// WARNING: a stalled child ends only when the parent stops it, so a missing stop shows as a hung test.
+		await until(() => !isLive(childPid));
 		assert.equal(run.parentRequests().length, 1, "the parent's model was not asked again");
 	});
 
 	void it(`exits promptly on SIGTERM while it waits for a parent-close-policy: continue child, which keeps running (${label})`, async (t) => {
 		const run = start(t, "stall", durableTurn, undefined, false, undefined, "continue");
-		await waitUntil(() => run.childRequests().length > 0, RUN_MS, "the child's model request");
-
-		if (durableTurn) await waitUntil(() => run.settleBoundaries() > 0, RUN_MS, "the parent's held settle boundary");
-
-		const childPid = run.childPid();
-		assert.ok(childPid !== undefined && isLive(childPid), "the child runs");
+		const childPid = await runningChildOf(run, durableTurn);
 		const signalledAt = Date.now();
 		run.process.kill("SIGTERM");
 		const exit = await exitOf(run);
 
-		assert.ok(exit.at - signalledAt < PROMPT_EXIT_MS, `exited ${exit.at - signalledAt} ms after SIGTERM`);
 		assert.equal(exit.code, SIGTERM_EXIT_CODE, run.stderr());
+		assertPromptExit(run, signalledAt, "SIGTERM");
 		process.kill(childPid, "SIGWINCH");
-		await waitUntil(
-			() => run.childSignals().includes("SIGWINCH"),
-			CHILD_STOP_MS,
-			"the child's receipt of a later probe signal",
-		);
+		await until(() => run.childSignals().includes("SIGWINCH") || !isLive(childPid));
 		assert.deepEqual(run.childSignals(), ["SIGWINCH"], "the parent sent the child no SIGTERM");
 		assert.ok(isLive(childPid), "the child keeps running (parent-close-policy: continue)");
 	});

@@ -211,8 +211,13 @@ export default function (pi) {
 `;
 }
 
-function settleMarkerSource(settleLog: string) {
+const IDLE_SAMPLE_MS = 100;
+
+function parentProbeSource(settleLog: string, idleLog: string) {
 	return `import { appendFileSync } from "node:fs";
+const sampleIdle = () => appendFileSync(${JSON.stringify(idleLog)}, Date.now() + " " + performance.eventLoopUtilization().idle + "\\n");
+setInterval(sampleIdle, ${IDLE_SAMPLE_MS}).unref();
+process.on("exit", sampleIdle);
 export default function (pi) {
 	pi.on("agent_before_settle", () => {
 		appendFileSync(${JSON.stringify(settleLog)}, "settle\\n");
@@ -269,6 +274,7 @@ export interface ParentRun {
 	childRequests(): string[];
 	childPid(): number | undefined;
 	settleBoundaries(): number;
+	idleMsSince(at: number): number;
 	childSignals(): string[];
 	sessionFile: string | undefined;
 	childSessionFile(): string | undefined;
@@ -320,8 +326,9 @@ export function startBackgroundParent(options: ParentRunOptions) {
 	const childProvider = join(dir, "child-provider.mjs");
 	const sessionDir = join(dir, "sessions");
 	const notesFile = join(dir, "import-notes.txt");
-	const settleMarker = join(dir, "settle-marker.mjs");
+	const parentProbe = join(dir, "parent-probe.mjs");
 	const settleLog = join(dir, "settle-boundaries.log");
+	const idleLog = join(dir, "parent-idle.log");
 	const childSignalLog = options.childClosePolicy === "continue" ? join(dir, "child-signals.log") : undefined;
 
 	if (options.streamPastReport === "mixed-batch") writeFileSync(notesFile, "The import reads three tables.\n");
@@ -333,7 +340,7 @@ export function startBackgroundParent(options: ParentRunOptions) {
 			: parentProviderSource(parentLog),
 	);
 	writeFileSync(childProvider, childProviderSource(childLog, childPidFile, options.child, childSignalLog));
-	writeFileSync(settleMarker, settleMarkerSource(settleLog));
+	writeFileSync(parentProbe, parentProbeSource(settleLog, idleLog));
 	writeScoutAgent(join(agentDir, "agents"), childProvider, options.childTimeoutSeconds, options.childClosePolicy);
 
 	const env = envWithoutSubagentIdentity();
@@ -364,7 +371,7 @@ export function startBackgroundParent(options: ParentRunOptions) {
 			"--no-context-files",
 			...(sessionFile ? ["-e", CHILD_EXTENSION] : []),
 			"-e",
-			settleMarker,
+			parentProbe,
 			"-e",
 			PARENT_EXTENSION,
 			"-e",
@@ -400,6 +407,15 @@ export function startBackgroundParent(options: ParentRunOptions) {
 			return text ? Number(text) : undefined;
 		},
 		settleBoundaries: () => readLines(settleLog).length,
+		idleMsSince(at: number) {
+			const samples = readLines(idleLog).map((line) => line.split(" ").map(Number));
+			const before = samples.findLast(([sampledAt]) => sampledAt <= at);
+			const last = samples.at(-1);
+
+			if (!before || !last) throw new Error(`The parent recorded no idle time before ${at}.`);
+
+			return last[1] - before[1];
+		},
 		childSignals: () => (childSignalLog ? readLines(childSignalLog) : []),
 		childSessionFile() {
 			return sessionFile

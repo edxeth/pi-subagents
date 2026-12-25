@@ -1,55 +1,39 @@
-import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
-import { setTimeout as delay } from "node:timers/promises";
-import { ChildProcess, execFileSync, spawn } from "node:child_process";
+import { ChildProcess, execFile, spawn } from "node:child_process";
 import { appendFileSync } from "node:fs";
+import type { TestContext } from "node:test";
+import { promisify } from "node:util";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
-import { createProcessGroupInspector } from "../../src/process/process-group-liveness.ts";
+import { createProcessGroupInspector, type ProcessProbe } from "../../src/process/process-group-liveness.ts";
+import type { ProcessTableReader } from "../../src/process/process-table.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
-import type { RunningSubagent, SubagentResult, SubagentTimeoutBudget } from "../../src/types.ts";
-import {
-	afterEach,
-	assert,
-	createDeferred,
-	createSessionFile,
-	createTestDir,
-	describe,
-	it,
-	rmSync,
-	waitUntil,
-} from "../support/index.ts";
+import type { RunningSubagent } from "../../src/types.ts";
 import { ChildWithPid } from "../support/child-with-pid.ts";
+import { FAKE_GROUP_PID, GROUP_NEVER_ENDS, PS_IS_MISSING, ZOMBIES_ONLY_TABLE } from "../support/fake-process-group.ts";
+import { afterEach, assert, createDeferred, createSessionFile, createTestDir, describe, it } from "../support/index.ts";
+import { killFixtureGroups, startSleeperGroup } from "../support/process-groups.ts";
+import { mockWatchClock } from "../support/watch-clock.ts";
 
 const ZOMBIE_PARENT_SOURCE = `
 const { spawn } = require("node:child_process");
 const { writeSync } = require("node:fs");
-const zombie = spawn(process.execPath, ["-e", ""], { detached: true, stdio: "ignore" });
+const zombie = spawn("true", [], { detached: true, stdio: "ignore" });
 writeSync(1, zombie.pid + "\\n");
-Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 120000);
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
 `;
 
-const dirs: string[] = [];
+const KILL_ESCALATION_MS = 200;
 
-const cleanupPids: number[] = [];
+const runFile = promisify(execFile);
 
-const cleanupGroups: number[] = [];
+// WARNING: the runtime gives ps 2 s, which a loaded machine can spend before ps starts; these tests are about what ps prints.
+const readTableWithPs: ProcessTableReader = async (args) => (await runFile("ps", [...args])).stdout;
 
-function readStat(pid: number) {
-	try {
-		return execFileSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).trim();
-	} catch {
-		return "";
-	}
-}
-
-async function spawnZombieOnlyGroup() {
+async function startZombieOnlyGroup(t: TestContext) {
 	const parent = spawn(process.execPath, ["-e", ZOMBIE_PARENT_SOURCE], { stdio: ["ignore", "pipe", "ignore"] });
-	const parentPid = parent.pid;
-
-	if (parentPid === undefined) throw new Error("The zombie parent did not start.");
-	cleanupPids.push(parentPid);
-	let output = "";
+	t.after(() => parent.kill("SIGKILL"));
 
 	const zombiePid = await new Promise<number>((resolve, reject) => {
+		let output = "";
 		parent.stdout.on("data", (chunk: Buffer) => {
 			output += chunk.toString();
 
@@ -58,53 +42,37 @@ async function spawnZombieOnlyGroup() {
 		parent.once("error", reject);
 	});
 
-	for (let attempt = 0; attempt < 200 && !readStat(zombiePid).startsWith("Z"); attempt += 1) {
-		// oxlint-disable-next-line eslint/no-await-in-loop -- Polling: ps is re-read after each delay.
-		await delay(25);
-	}
+	let stat = "";
 
-	assert.ok(
-		readStat(zombiePid).startsWith("Z"),
-		`pid ${zombiePid} should be a zombie, ps says "${readStat(zombiePid)}"`,
-	);
+	while (!stat.startsWith("Z")) {
+		// oxlint-disable-next-line eslint/no-await-in-loop -- Polling: the zombie's parent reports no end, so ps is read again until it shows one.
+		stat = (await readTableWithPs(["-o", "stat=", "-p", String(zombiePid)])).trim();
+	}
 
 	return zombiePid;
 }
 
-function spawnLiveGroup() {
-	const proc = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
-	proc.unref();
-
-	if (proc.pid === undefined) throw new Error("The live group did not start.");
-	cleanupGroups.push(proc.pid);
-
-	return proc.pid;
+interface KilledChildOptions {
+	groupPid?: number;
+	timeoutWarnThreshold?: number;
+	processProbe?: ProcessProbe;
+	readProcessTable: ProcessTableReader;
+	onSignal?: (signal: NodeJS.Signals) => void;
 }
 
-function settleWithin<T>(promise: Promise<T>, ms: number, label: string) {
-	return Promise.race([
-		promise,
-		new Promise<never>((_resolve, reject) => {
-			const timer = setTimeout(() => reject(new Error(`watcher did not settle within ${ms}ms: ${label}`)), ms);
-			timer.unref?.();
-		}),
-	]);
-}
+function watchTimedOutChild({
+	groupPid = FAKE_GROUP_PID,
+	timeoutWarnThreshold,
+	onSignal,
+	...group
+}: KilledChildOptions) {
+	const sessionFile = createSessionFile(createTestDir(), [{ type: "session", id: "sess", version: 3 }]);
+	const child = new ChildWithPid(groupPid);
+	const wrapUpChild = new ChildProcess();
+	const signals: NodeJS.Signals[] = [];
+	const run = { signals, restarts: 0 };
 
-function makeSession() {
-	const dir = createTestDir();
-	dirs.push(dir);
-
-	return createSessionFile(dir, [{ type: "session", id: "sess", version: 3 }]);
-}
-
-function makeRunning(
-	sessionFile: string,
-	childProcess: ChildProcess,
-	timeoutBudget: SubagentTimeoutBudget,
-	overrides: Partial<RunningSubagent> = {},
-) {
-	const runningSubagent: RunningSubagent = {
+	const running: RunningSubagent = {
 		id: "zombie-child",
 		name: "zombie-child",
 		task: "Run a notebook kernel",
@@ -115,235 +83,145 @@ function makeRunning(
 		async: true,
 		startTime: Date.now(),
 		sessionFile,
-		timeoutBudget,
-		childProcess,
-		...overrides,
+		timeoutBudget: { timeoutSeconds: 4 },
+		timeoutWarnThreshold,
+		childProcess: child,
 	};
 
-	return runningSubagent;
-}
+	const watching = watchBackgroundSubagentWithRuntime(
+		running,
+		{
+			terminateBackgroundChildProcess(current, signal) {
+				signals.push(signal);
+				onSignal?.(signal);
 
-interface WatchRun {
-	result: SubagentResult;
-	signals: NodeJS.Signals[];
-	restarts: number;
-}
-
-const FAST_KILL_ESCALATION_MS = 200;
-
-async function watchKilledChild(
-	groupPid: number,
-	timeoutBudget: SubagentTimeoutBudget,
-	overrides: Partial<RunningSubagent>,
-	options: {
-		readProcessTable?: () => Promise<string>;
-		settleMs: number;
-		killEscalationMs?: number;
-		onSignal?: (signal: NodeJS.Signals) => void;
-	},
-) {
-	const sessionFile = makeSession();
-	const child = new ChildWithPid(groupPid);
-	const wrapUpChild = new ChildProcess();
-	const signals: NodeJS.Signals[] = [];
-	let restarts = 0;
-	const running = makeRunning(sessionFile, child, timeoutBudget, overrides);
-
-	const result = await settleWithin(
-		watchBackgroundSubagentWithRuntime(
-			running,
-			{
-				terminateBackgroundChildProcess(current, signal) {
-					signals.push(signal);
-					options.onSignal?.(signal);
-
-					if (current.childProcess === child && signal === "SIGTERM") {
-						writeSubagentExitSidecar(sessionFile, { type: "done" });
-						child.emit("exit", 143);
-					}
-				},
-				async restartForTimeoutWrapUp(current) {
-					restarts += 1;
-					current.childProcess = wrapUpChild;
-					appendFileSync(
-						sessionFile,
-						`${JSON.stringify({ type: "message", id: "wrap-up", message: { role: "assistant", content: [{ type: "text", text: "Wrap-up report." }] } })}\n`,
-					);
+				if (current.childProcess === child && signal === "SIGTERM") {
 					writeSubagentExitSidecar(sessionFile, { type: "done" });
-					setTimeout(() => wrapUpChild.emit("exit", 0), 10);
-				},
+					child.emit("exit", 143);
+				}
 			},
-			new AbortController().signal,
-			{
-				timeoutKillEscalationMs: options.killEscalationMs ?? FAST_KILL_ESCALATION_MS,
-				readProcessTable: options.readProcessTable,
+			async restartForTimeoutWrapUp(current) {
+				run.restarts += 1;
+				current.childProcess = wrapUpChild;
+				appendFileSync(
+					sessionFile,
+					`${JSON.stringify({ type: "message", id: "wrap-up", message: { role: "assistant", content: [{ type: "text", text: "Wrap-up report." }] } })}\n`,
+				);
+				writeSubagentExitSidecar(sessionFile, { type: "done" });
+				setTimeout(() => wrapUpChild.emit("exit", 0), 10);
 			},
-		),
-		options.settleMs,
-		"watcher over a killed child",
+		},
+		new AbortController().signal,
+		{ timeoutKillEscalationMs: KILL_ESCALATION_MS, ...group },
 	);
 
-	const watchRun: WatchRun = { result, signals, restarts };
-
-	return watchRun;
+	return { run, watching };
 }
 
-const PS_IS_MISSING = () => Promise.reject(Object.assign(new Error("spawn ps ENOENT"), { code: "ENOENT" }));
-
 void describe("background watcher over a process group that holds only zombies", () => {
-	afterEach(() => {
-		for (const pid of cleanupPids.splice(0)) {
-			try {
-				process.kill(pid, "SIGKILL");
-			} catch {}
-		}
+	afterEach(() => killFixtureGroups());
 
-		for (const pid of cleanupGroups.splice(0)) {
-			try {
-				process.kill(-pid, "SIGKILL");
-			} catch {}
-		}
-
-		for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-	});
-
-	void it("tells a real zombie-only group from a live one with the real ps", async () => {
-		const inspector = createProcessGroupInspector();
-		const zombieGroup = await spawnZombieOnlyGroup();
+	void it("tells a real zombie-only group from a live one by what the real ps prints", async (t) => {
+		const inspector = createProcessGroupInspector({ readProcessTable: readTableWithPs });
+		const zombieGroup = await startZombieOnlyGroup(t);
 
 		assert.equal(inspector.groupExists(zombieGroup), true, "the kernel still reports the zombie group");
 		assert.equal(await inspector.mayHaveLiveMembers(zombieGroup), false);
-		assert.equal(await inspector.mayHaveLiveMembers(spawnLiveGroup()), true);
+		assert.equal(await inspector.mayHaveLiveMembers(startSleeperGroup().pgid), true);
 	});
 
-	void it("delivers the hard-timeout result instead of waiting on a defunct kernel", async () => {
-		const zombieGroup = await spawnZombieOnlyGroup();
+	void it("delivers the hard-timeout result once the real ps shows a defunct kernel, and signals its group only once", async (t) => {
+		const groupPid = await startZombieOnlyGroup(t);
+		const clock = mockWatchClock(t);
+		let scan: Promise<string> | undefined;
 
-		const { result, signals } = await watchKilledChild(zombieGroup, { timeoutSeconds: 1 }, {}, { settleMs: 6000 });
+		const { run, watching } = watchTimedOutChild({
+			groupPid,
+			readProcessTable: (args) => (scan = readTableWithPs(args)),
+		});
+
+		await clock.until(() => scan !== undefined, 4100, "the scan of the killed group");
+		await scan;
+		const result = await clock.settle(watching, KILL_ESCALATION_MS / 2, "the killed child");
 
 		assert.equal(result.timedOut, "timeout");
-		assert.equal(result.timedOutAfter, 1);
+		assert.equal(result.timedOutAfter, 4);
 		assert.equal(result.exitCode, 143);
 		assert.equal(result.timeoutKillFailed, undefined, "a group of zombies is confirmed stopped");
-		assert.match(signals.join(","), /^SIGTERM(,SIGKILL)?$/);
+		await clock.advance(2 * KILL_ESCALATION_MS);
+		assert.deepEqual(run.signals, ["SIGTERM"], "a signal after the proven stop could hit a reused group id");
 	});
 
-	void it("sends no signal after SIGTERM when the scan proves the zombie group stopped within the kill grace", async () => {
-		const zombieGroup = await spawnZombieOnlyGroup();
-
-		const { result, signals } = await watchKilledChild(
-			zombieGroup,
-			{ timeoutSeconds: 1 },
-			{},
-			{ readProcessTable: () => Promise.resolve(` ${zombieGroup} Z\n`), settleMs: 6000 },
-		);
-
-		assert.equal(result.timedOut, "timeout");
-		assert.equal(result.timeoutKillFailed, undefined);
-		assert.deepEqual(signals, ["SIGTERM"], "a signal after the group is proven stopped could hit a reused group id");
-	});
-
-	void it("escalates to SIGKILL when the scan answers after the grace, then reports the confirmed stop", async () => {
-		const zombieGroup = await spawnZombieOnlyGroup();
+	void it("escalates to SIGKILL when the scan answers after the grace, then reports the confirmed stop", async (t) => {
+		const clock = mockWatchClock(t);
 		const scan = createDeferred<string>();
 
-		const { result, signals } = await watchKilledChild(
-			zombieGroup,
-			{ timeoutSeconds: 1 },
-			{},
-			{
-				readProcessTable: () => scan.promise,
-				onSignal(signal) {
-					if (signal === "SIGKILL") scan.resolve(` ${zombieGroup} Z\n`);
-				},
-				settleMs: 6000,
+		const { run, watching } = watchTimedOutChild({
+			processProbe: GROUP_NEVER_ENDS,
+			readProcessTable: () => scan.promise,
+			onSignal(signal) {
+				if (signal === "SIGKILL") scan.resolve(ZOMBIES_ONLY_TABLE);
 			},
-		);
+		});
 
-		assert.deepEqual(signals, ["SIGTERM", "SIGKILL"]);
+		const result = await clock.settle(watching, 6000, "the killed child");
+
+		assert.deepEqual(run.signals, ["SIGTERM", "SIGKILL"]);
 		assert.equal(result.timedOut, "timeout");
 		assert.equal(result.exitCode, 143);
 		assert.equal(result.timeoutKillFailed, undefined, "the late scan still confirms the stop");
 	});
 
-	void it("starts the wrap-up continuation after the interrupted child leaves a defunct kernel", async () => {
-		const zombieGroup = await spawnZombieOnlyGroup();
+	void it("starts the wrap-up continuation after the interrupted child leaves a defunct kernel", async (t) => {
+		const clock = mockWatchClock(t);
 
-		const { result, restarts } = await watchKilledChild(
-			zombieGroup,
-			{ timeoutSeconds: 4 },
-			{ timeoutWarnThreshold: 25 },
-			{ settleMs: 5000 },
-		);
+		const { run, watching } = watchTimedOutChild({
+			timeoutWarnThreshold: 25,
+			processProbe: GROUP_NEVER_ENDS,
+			readProcessTable: async () => ZOMBIES_ONLY_TABLE,
+		});
 
-		assert.equal(restarts, 1);
+		const result = await clock.settle(watching, 4000, "the wrap-up");
+
+		assert.equal(run.restarts, 1);
 		assert.equal(result.timedOut, undefined);
 		assert.equal(result.summary, "Wrap-up report.");
 		assert.deepEqual(result.timeoutWrapUp, { kind: "timeout", seconds: 4, threshold: 25 });
 	});
 
-	void it("reports an unconfirmed kill instead of hanging when ps is missing", async () => {
-		const zombieGroup = await spawnZombieOnlyGroup();
+	void it("starts no wrap-up beside a group it could not confirm stopped", async (t) => {
+		const clock = mockWatchClock(t);
 
-		const { result, signals } = await watchKilledChild(
-			zombieGroup,
-			{ timeoutSeconds: 1 },
-			{},
-			{ readProcessTable: PS_IS_MISSING, settleMs: 5000 },
-		);
+		const { run, watching } = watchTimedOutChild({
+			timeoutWarnThreshold: 25,
+			processProbe: GROUP_NEVER_ENDS,
+			readProcessTable: PS_IS_MISSING,
+		});
 
-		assert.equal(result.timedOut, "timeout");
-		assert.equal(result.timeoutKillFailed, true, "Node alone cannot show the group is finished");
-		assert.ok(signals.includes("SIGKILL"), "an unconfirmed group is still escalated");
-	});
+		const result = await clock.settle(watching, 6000, "the interrupted child");
 
-	void it("starts no wrap-up beside a group it could not confirm stopped", async () => {
-		const zombieGroup = await spawnZombieOnlyGroup();
-
-		const { result, restarts } = await watchKilledChild(
-			zombieGroup,
-			{ timeoutSeconds: 4 },
-			{ timeoutWarnThreshold: 25 },
-			{ readProcessTable: PS_IS_MISSING, settleMs: 6000 },
-		);
-
-		assert.equal(restarts, 0);
+		assert.equal(run.restarts, 0);
 		assert.equal(result.timeoutKillFailed, true);
 		assert.equal(result.exitCode, 1);
 		assert.match(result.error ?? "", /could not be confirmed stopped/);
 	});
 
-	void it("keeps waiting while a live member shares the group, then reports the failed kill", async () => {
-		const liveGroup = spawnLiveGroup();
-		const sessionFile = makeSession();
-		const child = new ChildWithPid(liveGroup);
-		const running = makeRunning(sessionFile, child, { timeoutSeconds: 1 });
-		const signals: NodeJS.Signals[] = [];
+	void it("keeps waiting while a live member shares the group, then reports the failed kill", async (t) => {
+		const clock = mockWatchClock(t);
 		let settled = false;
 
-		const resultPromise = watchBackgroundSubagentWithRuntime(
-			running,
-			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				terminateBackgroundChildProcess(_current, signal) {
-					signals.push(signal);
-
-					if (signal === "SIGTERM") child.emit("exit", 143);
-				},
-			},
-			new AbortController().signal,
-			{ timeoutKillEscalationMs: 300 },
-		).then((result) => {
-			settled = true;
-
-			return result;
+		const { run, watching } = watchTimedOutChild({
+			processProbe: GROUP_NEVER_ENDS,
+			readProcessTable: async () => `${ZOMBIES_ONLY_TABLE} ${FAKE_GROUP_PID} S\n`,
 		});
 
-		await waitUntil(() => signals.includes("SIGKILL"), "the SIGKILL escalation", 5000);
+		void watching.then(() => (settled = true));
+
+		await clock.until(() => run.signals.includes("SIGKILL"), 5000, "the SIGKILL escalation");
 		assert.equal(settled, false, "a live member must hold the result back until the kill is confirmed");
 
-		const result = await settleWithin(resultPromise, 4000, "live member after SIGKILL escalation");
-		assert.deepEqual(signals, ["SIGTERM", "SIGKILL"]);
+		const result = await clock.settle(watching, 1500, "live member after SIGKILL escalation");
+		assert.deepEqual(run.signals, ["SIGTERM", "SIGKILL"]);
 		assert.equal(result.timedOut, "timeout");
 		assert.equal(result.timeoutKillFailed, true);
 	});

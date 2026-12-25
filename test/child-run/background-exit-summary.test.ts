@@ -1,6 +1,5 @@
 import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
-import { appendFileSync } from "node:fs";
-import { ChildProcess, spawn } from "node:child_process";
+import { ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { mock } from "node:test";
 import { cancelledResult, wrapUpStartupFailureResult } from "../../src/child-run/watch/run-result.ts";
@@ -9,43 +8,12 @@ import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import { readSubagentTimeoutSidecar } from "../../src/child-run/timeout/timeout-sidecar.ts";
 import { signalChildGroup } from "../../src/process/process-group-stop.ts";
 import type { RunningSubagent } from "../../src/types.ts";
-import {
-	afterEach,
-	assert,
-	createSessionFile,
-	createTestDir,
-	describe,
-	it,
-	rmSync,
-	waitUntil,
-} from "../support/index.ts";
+import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSync } from "../support/index.ts";
 import { ChildWithPid } from "../support/child-with-pid.ts";
+import { FAKE_GROUP_PID, GROUP_NEVER_ENDS, PS_IS_MISSING } from "../support/fake-process-group.ts";
+import { mockWatchClock } from "../support/watch-clock.ts";
 
 const dirs: string[] = [];
-
-const spawnedGroups: number[] = [];
-
-function pidOf(child: ChildProcess) {
-	if (child.pid === undefined) throw new Error("The spawned child has no pid.");
-
-	return child.pid;
-}
-
-function spawnDetachedGroup() {
-	const proc = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
-	proc.unref();
-	spawnedGroups.push(pidOf(proc));
-
-	return pidOf(proc);
-}
-
-function killSpawnedGroups() {
-	for (const pid of spawnedGroups.splice(0)) {
-		try {
-			process.kill(-pid, "SIGKILL");
-		} catch {}
-	}
-}
 
 function makeSession() {
 	const dir = createTestDir();
@@ -79,149 +47,101 @@ function makeRunning(
 	return runningSubagent;
 }
 
-function settleWithin<T>(promise: Promise<T>, ms: number, label: string) {
-	return Promise.race([
-		promise,
-		new Promise<never>((_resolve, reject) => {
-			const timer = setTimeout(() => reject(new Error(`watcher did not settle within ${ms}ms: ${label}`)), ms);
-			timer.unref?.();
-		}),
-	]);
+class KillCountingChild extends ChildWithPid {
+	readonly kills: Array<NodeJS.Signals | number | undefined> = [];
+
+	override kill(signal?: NodeJS.Signals | number) {
+		this.kills.push(signal);
+
+		return true;
+	}
 }
 
-void describe("background exit summary and reap", () => {
-	afterEach(() => {
-		killSpawnedGroups();
+interface OutputCase {
+	ending: string;
+	exitCode: number;
+	stdoutTail?: string;
+	stderrTail?: string;
+	noSession?: boolean;
+	summary: string;
+	summarySource: "runtime" | "subagent";
+}
 
+const OUTPUT_CASES: OutputCase[] = [
+	{
+		ending: "a failed exit from its stderr tail",
+		exitCode: 3,
+		stderrTail: "boom: disk full\n",
+		summary: "Background agent exited with code 3\n\nboom: disk full",
+		summarySource: "runtime",
+	},
+	{
+		ending: "a clean exit from its stdout tail",
+		exitCode: 0,
+		stdoutTail: "  streamed answer  \n",
+		summary: "streamed answer",
+		summarySource: "subagent",
+	},
+	{
+		ending: "a silent clean exit as without output",
+		exitCode: 0,
+		summary: "Background agent exited without output",
+		summarySource: "runtime",
+	},
+	{
+		ending: "a failed exit without stderr as a plain code, not its stdout",
+		exitCode: 2,
+		stdoutTail: "half an answer\n",
+		summary: "Background agent exited with code 2",
+		summarySource: "runtime",
+	},
+	{
+		ending: "a no-session failed exit from its stderr tail",
+		exitCode: 4,
+		stderrTail: "orphan panic\n",
+		noSession: true,
+		summary: "Background agent exited with code 4\n\norphan panic",
+		summarySource: "runtime",
+	},
+	{
+		ending: "a no-session failed exit from its stdout tail, the only output it leaves",
+		exitCode: 5,
+		stdoutTail: "headless answer\n",
+		noSession: true,
+		summary: "headless answer",
+		summarySource: "subagent",
+	},
+];
+
+void describe("background exit summary", () => {
+	afterEach(() => {
 		for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 	});
 
-	void it("reaps a background child once its terminal report stops changing", async () => {
-		const sessionFile = makeSession();
-		appendFileSync(
-			sessionFile,
-			`${JSON.stringify({
-				type: "message",
-				id: "final-report",
-				message: { role: "assistant", content: [{ type: "text", text: "Final report." }] },
-			})}\n`,
-		);
-		const child = new ChildProcess();
-		const signals: NodeJS.Signals[] = [];
-		const running = makeRunning(sessionFile, child, {}, { autoExit: true });
+	for (const { ending, exitCode, summary, summarySource, ...output } of OUTPUT_CASES) {
+		void it(`summarizes ${ending} when no transcript report exists`, async () => {
+			const child = new ChildProcess();
 
-		const resultPromise = watchBackgroundSubagentWithRuntime(
-			running,
-			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				terminateBackgroundChildProcess(_r: RunningSubagent, signal: NodeJS.Signals) {
-					signals.push(signal);
+			const watching = watchBackgroundSubagentWithRuntime(
+				makeRunning(makeSession(), child, {}, output),
+				{
+					restartForTimeoutWrapUp: refuseWrapUpRestart,
+					terminateBackgroundChildProcess() {},
 				},
-			},
-			new AbortController().signal,
-		);
+				new AbortController().signal,
+			);
 
-		await waitUntil(() => signals.length > 0, "the reap of a stable terminal summary", 6000);
+			child.emit("exit", exitCode);
+			const result = await watching;
 
-		assert.ok(signals.length >= 1, "a stable terminal summary one second apart must reap the child");
-		assert.equal(signals[0], "SIGTERM");
+			assert.equal(result.exitCode, exitCode);
+			assert.equal(result.summary, summary);
+			assert.equal(result.summarySource, summarySource);
+		});
+	}
 
-		child.emit("exit", 0);
-		await resultPromise;
-	});
-
-	void it("summarizes a failed exit from its stderr tail when the transcript is silent", async () => {
-		const sessionFile = makeSession();
-		const child = new ChildProcess();
-		const running = makeRunning(sessionFile, child, {});
-		running.stderrTail = "boom: disk full\n";
-
-		const resultPromise = watchBackgroundSubagentWithRuntime(
-			running,
-			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				terminateBackgroundChildProcess() {},
-			},
-			new AbortController().signal,
-		);
-
-		child.emit("exit", 3);
-
-		const result = await resultPromise;
-
-		assert.equal(result.exitCode, 3);
-		assert.equal(result.summary, "Background agent exited with code 3\n\nboom: disk full");
-		assert.equal(result.summarySource, "runtime");
-	});
-
-	void it("keeps stdout as the summary of a clean exit without transcript output", async () => {
-		const sessionFile = makeSession();
-		const child = new ChildProcess();
-		const running = makeRunning(sessionFile, child, {});
-		running.stdoutTail = "  streamed answer  \n";
-
-		const resultPromise = watchBackgroundSubagentWithRuntime(
-			running,
-			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				terminateBackgroundChildProcess() {},
-			},
-			new AbortController().signal,
-		);
-
-		child.emit("exit", 0);
-
-		const result = await resultPromise;
-
-		assert.equal(result.summary, "streamed answer");
-		assert.equal(result.summarySource, "subagent");
-	});
-
-	void it("reports a silent clean exit as without output", async () => {
-		const sessionFile = makeSession();
-		const child = new ChildProcess();
-		const running = makeRunning(sessionFile, child, {});
-
-		const resultPromise = watchBackgroundSubagentWithRuntime(
-			running,
-			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				terminateBackgroundChildProcess() {},
-			},
-			new AbortController().signal,
-		);
-
-		child.emit("exit", 0);
-
-		const result = await resultPromise;
-
-		assert.equal(result.summary, "Background agent exited without output");
-		assert.equal(result.summarySource, "runtime");
-	});
-
-	void it("reports a non-zero exit without stderr as a plain code", async () => {
-		const sessionFile = makeSession();
-		const child = new ChildProcess();
-		const running = makeRunning(sessionFile, child, {});
-
-		const resultPromise = watchBackgroundSubagentWithRuntime(
-			running,
-			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				terminateBackgroundChildProcess() {},
-			},
-			new AbortController().signal,
-		);
-
-		child.emit("exit", 2);
-
-		const result = await resultPromise;
-
-		assert.equal(result.summary, "Background agent exited with code 2");
-		assert.equal(result.summarySource, "runtime");
-	});
-
-	void it("carries no-session and block-resume verdicts into a restart reserve timeout", async () => {
+	void it("carries no-session and block-resume verdicts into a restart reserve timeout", async (t) => {
+		const clock = mockWatchClock(t);
 		const sessionFile = `${createTestDir()}/never-written.jsonl`;
 		const firstChild = new ChildProcess();
 		const wrapUpChild = new ChildProcess();
@@ -238,7 +158,7 @@ void describe("background exit summary and reap", () => {
 			},
 		);
 
-		const result = await settleWithin(
+		const result = await clock.settle(
 			watchBackgroundSubagentWithRuntime(
 				running,
 				{
@@ -271,10 +191,11 @@ void describe("background exit summary and reap", () => {
 		assert.equal(readSubagentTimeoutSidecar(sessionFile), null, "a no-session child has nowhere to write a verdict");
 	});
 
-	void it("records the kill failure when a timed-out replacement group survives escalation", async () => {
+	void it("records the kill failure when a timed-out replacement group survives escalation", async (t) => {
+		const clock = mockWatchClock(t);
 		const sessionFile = makeSession();
 		const firstChild = new ChildProcess();
-		const wrapUpChild = new ChildWithPid(spawnDetachedGroup());
+		const wrapUpChild = new ChildWithPid(FAKE_GROUP_PID);
 		const signals: Array<NodeJS.Signals> = [];
 
 		const running = makeRunning(
@@ -286,7 +207,7 @@ void describe("background exit summary and reap", () => {
 			},
 		);
 
-		const result = await settleWithin(
+		const result = await clock.settle(
 			watchBackgroundSubagentWithRuntime(
 				running,
 				{
@@ -306,7 +227,7 @@ void describe("background exit summary and reap", () => {
 					},
 				},
 				new AbortController().signal,
-				{ timeoutKillEscalationMs: 200 },
+				{ timeoutKillEscalationMs: 200, processProbe: GROUP_NEVER_ENDS, readProcessTable: PS_IS_MISSING },
 			),
 			8000,
 			"surviving replacement escalation",
@@ -317,78 +238,9 @@ void describe("background exit summary and reap", () => {
 		assert.deepEqual(signals, ["SIGTERM", "SIGTERM", "SIGKILL"]);
 	});
 
-	void it("summarizes a no-session failed exit from its stderr tail", async () => {
-		const sessionFile = makeSession();
-		const child = new ChildProcess();
-		const running = makeRunning(sessionFile, child, {}, { noSession: true });
-		running.stderrTail = "orphan panic\n";
-
-		const resultPromise = watchBackgroundSubagentWithRuntime(
-			running,
-			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				terminateBackgroundChildProcess() {},
-			},
-			new AbortController().signal,
-		);
-
-		child.emit("exit", 4);
-
-		const result = await resultPromise;
-
-		assert.equal(result.summary, "Background agent exited with code 4\n\norphan panic");
-		assert.equal(result.summarySource, "runtime");
-	});
-
-	void it("summarizes a no-session clean exit from its stdout tail", async () => {
-		const sessionFile = makeSession();
-		const child = new ChildProcess();
-		const running = makeRunning(sessionFile, child, {}, { noSession: true });
-		running.stdoutTail = "headless answer\n";
-
-		const resultPromise = watchBackgroundSubagentWithRuntime(
-			running,
-			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				terminateBackgroundChildProcess() {},
-			},
-			new AbortController().signal,
-		);
-
-		child.emit("exit", 0);
-
-		const result = await resultPromise;
-
-		assert.equal(result.summary, "headless answer");
-		assert.equal(result.summarySource, "subagent");
-	});
-
-	void it("summarizes a no-session non-zero exit without tails as a plain code", async () => {
-		const sessionFile = makeSession();
-		const child = new ChildProcess();
-		const running = makeRunning(sessionFile, child, {}, { noSession: true });
-
-		const resultPromise = watchBackgroundSubagentWithRuntime(
-			running,
-			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				terminateBackgroundChildProcess() {},
-			},
-			new AbortController().signal,
-		);
-
-		child.emit("exit", 5);
-
-		const result = await resultPromise;
-
-		assert.equal(result.summary, "Background agent exited with code 5");
-		assert.equal(result.summarySource, "runtime");
-	});
-
 	void it("falls back to killing the child directly when abort cannot signal the group", async () => {
 		const sessionFile = makeSession();
-		const child = new ChildWithPid(999_999_999);
-		const kill = mock.method(child, "kill");
+		const child = new KillCountingChild(999_999_999);
 
 		const running = makeRunning(sessionFile, child, {});
 		const controller = new AbortController();
@@ -403,12 +255,7 @@ void describe("background exit summary and reap", () => {
 		);
 
 		controller.abort();
-		await waitUntil(() => kill.mock.callCount() > 0, "the direct child kill", 5000);
-		assert.deepEqual(
-			kill.mock.calls.map((call) => call.arguments[0] ?? "SIGTERM"),
-			["SIGTERM"],
-			"a failed group signal must fall back to a direct child kill",
-		);
+		assert.deepEqual(child.kills, ["SIGTERM"], "a failed group signal must fall back to a direct child kill");
 
 		child.emit("exit", 0);
 		await resultPromise;

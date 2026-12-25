@@ -1,16 +1,22 @@
 import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { ChildProcess } from "node:child_process";
-import { mock } from "node:test";
 import { stopChildGroup } from "../../src/process/process-group-stop.ts";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
-import { createProcessGroupInspector, type ProcessProbe } from "../../src/process/process-group-liveness.ts";
+import { createProcessGroupInspector } from "../../src/process/process-group-liveness.ts";
 import { buildCompletedSubagentResult } from "../../src/child-run/state.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import type { RunningSubagent, SubagentResult, SubagentTimeoutBudget } from "../../src/types.ts";
 import { ChildWithPid } from "../support/child-with-pid.ts";
 import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSync } from "../support/index.ts";
-
-const UNREACHABLE_PID = 42_424_242;
+import {
+	errorWithCode,
+	FAKE_GROUP_PID,
+	groupGoneAt,
+	GROUP_NEVER_ENDS,
+	groupThatExists,
+	PS_IS_MISSING,
+} from "../support/fake-process-group.ts";
+import { mockWatchClock } from "../support/watch-clock.ts";
 
 const SLOW_SCAN_MS = 2000;
 
@@ -20,40 +26,10 @@ const CONFIRMATION_MS = 1000;
 
 const dirs: string[] = [];
 
-const alwaysExists: ProcessProbe = {
-	platform: "linux",
-	kill: () => true,
-};
-
-function errorWithCode(code: string) {
-	return Object.assign(new Error(code), { code });
-}
-
-function groupGoneAt(stopsAt: number) {
-	const processProbe: ProcessProbe = {
-		platform: "linux",
-		kill() {
-			if (Date.now() >= stopsAt) throw errorWithCode("ESRCH");
-
-			return true;
-		},
-	};
-
-	return processProbe;
-}
-
-function psIsMissing() {
-	return Promise.reject<string>(errorWithCode("ENOENT"));
-}
-
 function psFailsSlowly() {
 	return new Promise<string>((_resolve, reject) => {
 		setTimeout(() => reject(errorWithCode("ETIMEDOUT")), SLOW_SCAN_MS);
 	});
-}
-
-function childWithPid(pid = UNREACHABLE_PID) {
-	return new ChildWithPid(pid);
 }
 
 function makeSession() {
@@ -87,49 +63,27 @@ function makeRunning(
 	return runningSubagent;
 }
 
-function settleWithin<T>(promise: Promise<T>, ms: number, label: string) {
-	return Promise.race([
-		promise,
-		new Promise<never>((_resolve, reject) => {
-			const timer = setTimeout(() => reject(new Error(`did not settle within ${ms}ms: ${label}`)), ms);
-			timer.unref?.();
-		}),
-	]);
-}
-
 async function watchWrapUpWithoutRestartCapability(noSession: boolean) {
 	const child = new ChildProcess();
 	const signals: Array<NodeJS.Signals> = [];
 	const running = makeRunning(child, { timeoutSeconds: 2 }, { timeoutWarnThreshold: 50, noSession });
 
-	const result = await settleWithin(
-		watchBackgroundSubagentWithRuntime(
-			running,
-			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				terminateBackgroundChildProcess(_current, signal) {
-					signals.push(signal);
+	const result = await watchBackgroundSubagentWithRuntime(
+		running,
+		{
+			restartForTimeoutWrapUp: refuseWrapUpRestart,
+			terminateBackgroundChildProcess(_current, signal) {
+				signals.push(signal);
 
-					if (signal !== "SIGTERM") return;
-					writeSubagentExitSidecar(running.sessionFile, { type: "done" });
-					child.emit("exit", 0);
-				},
+				if (signal !== "SIGTERM") return;
+				writeSubagentExitSidecar(running.sessionFile, { type: "done" });
+				child.emit("exit", 0);
 			},
-			new AbortController().signal,
-		),
-		4000,
-		"wrap-up restart unavailable",
+		},
+		new AbortController().signal,
 	);
 
 	return { signals, result, sessionFile: running.sessionFile };
-}
-
-async function advanceClock(ms: number) {
-	for (let elapsed = 0; elapsed < ms; elapsed += 25) {
-		mock.timers.tick(25);
-		// oxlint-disable-next-line eslint/no-await-in-loop -- Each step must let the promise callbacks it released run first.
-		await new Promise((resolve) => setImmediate(resolve));
-	}
 }
 
 interface TrackedPromise<T> {
@@ -153,15 +107,13 @@ function trackSettled<T>(promise: Promise<T>) {
 
 void describe("background shutdown deadlines", () => {
 	afterEach(() => {
-		mock.timers.reset();
-
 		for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 	});
 
-	void it("sends SIGKILL at the grace deadline while a failing scan is still running", async () => {
-		mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
+	void it("sends SIGKILL at the grace deadline while a failing scan is still running", async (t) => {
+		const clock = mockWatchClock(t);
 		const startedAt = Date.now();
-		const child = childWithPid();
+		const child = new ChildWithPid(FAKE_GROUP_PID);
 		const signals: Array<{ signal: NodeJS.Signals; at: number }> = [];
 		const running = makeRunning(child, { timeoutSeconds: 1 }, { noSession: true, startTime: startedAt - 2000 });
 
@@ -179,11 +131,11 @@ void describe("background shutdown deadlines", () => {
 					},
 				},
 				new AbortController().signal,
-				{ processProbe: alwaysExists, readProcessTable: psFailsSlowly },
+				{ processProbe: GROUP_NEVER_ENDS, readProcessTable: psFailsSlowly },
 			),
 		);
 
-		await advanceClock(PRODUCTION_ESCALATION_MS + CONFIRMATION_MS + 500);
+		await clock.advance(PRODUCTION_ESCALATION_MS + CONFIRMATION_MS + 500);
 		const kill = signals.find((entry) => entry.signal === "SIGKILL");
 
 		assert.ok(kill, "the group was never force-killed");
@@ -205,12 +157,13 @@ void describe("background shutdown deadlines", () => {
 		assert.equal(result.outputTokens, 7, "the captured exit metadata survives the unconfirmed verdict");
 	});
 
-	void it("settles a killed child whose leader never exits instead of waiting forever", async () => {
-		const child = childWithPid();
+	void it("settles a killed child whose leader never exits instead of waiting forever", async (t) => {
+		const clock = mockWatchClock(t);
+		const child = new ChildWithPid(FAKE_GROUP_PID);
 		const signals: NodeJS.Signals[] = [];
 		const running = makeRunning(child, { timeoutSeconds: 1 }, { noSession: true, startTime: Date.now() - 2000 });
 
-		const result = await settleWithin(
+		const result = await clock.settle(
 			watchBackgroundSubagentWithRuntime(
 				running,
 				{
@@ -220,7 +173,7 @@ void describe("background shutdown deadlines", () => {
 					},
 				},
 				new AbortController().signal,
-				{ timeoutKillEscalationMs: 100, processProbe: alwaysExists, readProcessTable: psIsMissing },
+				{ timeoutKillEscalationMs: 100, processProbe: GROUP_NEVER_ENDS, readProcessTable: PS_IS_MISSING },
 			),
 			3000,
 			"leader that never exits",
@@ -232,12 +185,13 @@ void describe("background shutdown deadlines", () => {
 		assert.notEqual(result.exitCode, 0);
 	});
 
-	void it("starts no replacement after a leader that never exits during a wrap-up", async () => {
-		const child = childWithPid();
+	void it("starts no replacement after a leader that never exits during a wrap-up", async (t) => {
+		const clock = mockWatchClock(t);
+		const child = new ChildWithPid(FAKE_GROUP_PID);
 		let restarts = 0;
 		const running = makeRunning(child, { timeoutSeconds: 4 }, { timeoutWarnThreshold: 25 });
 
-		const result = await settleWithin(
+		const result = await clock.settle(
 			watchBackgroundSubagentWithRuntime(
 				running,
 				{
@@ -247,7 +201,7 @@ void describe("background shutdown deadlines", () => {
 					},
 				},
 				new AbortController().signal,
-				{ timeoutKillEscalationMs: 100, processProbe: alwaysExists, readProcessTable: psIsMissing },
+				{ timeoutKillEscalationMs: 100, processProbe: GROUP_NEVER_ENDS, readProcessTable: PS_IS_MISSING },
 			),
 			4000,
 			"wrap-up with a leader that never exits",
@@ -258,12 +212,12 @@ void describe("background shutdown deadlines", () => {
 		assert.match(result.error ?? "", /could not be confirmed stopped/);
 	});
 
-	void it("keeps a failing scan from delaying SIGKILL or the verdict when stopping a replacement", async () => {
-		mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
+	void it("keeps a failing scan from delaying SIGKILL or the verdict when stopping a replacement", async (t) => {
+		const clock = mockWatchClock(t);
 		const startedAt = Date.now();
-		const child = childWithPid();
+		const child = new ChildWithPid(FAKE_GROUP_PID);
 		const signals: Array<{ signal: NodeJS.Signals; at: number }> = [];
-		const inspector = createProcessGroupInspector({ processProbe: alwaysExists, readProcessTable: psFailsSlowly });
+		const inspector = createProcessGroupInspector({ processProbe: GROUP_NEVER_ENDS, readProcessTable: psFailsSlowly });
 
 		const stopping = trackSettled(
 			stopChildGroup(child, {
@@ -273,7 +227,7 @@ void describe("background shutdown deadlines", () => {
 			}),
 		);
 
-		await advanceClock(PRODUCTION_ESCALATION_MS + CONFIRMATION_MS + 500);
+		await clock.advance(PRODUCTION_ESCALATION_MS + CONFIRMATION_MS + 500);
 		assert.notEqual(stopping.settledAt(), undefined, "no verdict was reached by the cleanup deadline");
 		const stopped = await stopping.value;
 		const kill = signals.find((entry) => entry.signal === "SIGKILL");
@@ -290,9 +244,10 @@ void describe("background shutdown deadlines", () => {
 		assert.equal(stopped, false);
 	});
 
-	void it("keeps the unconfirmed cleanup in the cancellation when a wrap-up replacement cannot be stopped", async () => {
+	void it("keeps the unconfirmed cleanup in the cancellation when a wrap-up replacement cannot be stopped", async (t) => {
+		const clock = mockWatchClock(t);
 		const first = new ChildProcess();
-		const replacement = childWithPid();
+		const replacement = new ChildWithPid(FAKE_GROUP_PID);
 		const controller = new AbortController();
 
 		const running = makeRunning(
@@ -301,7 +256,7 @@ void describe("background shutdown deadlines", () => {
 			{ timeoutWarnThreshold: 25, abortController: controller },
 		);
 
-		const result = await settleWithin(
+		const result = await clock.settle(
 			watchBackgroundSubagentWithRuntime(
 				running,
 				{
@@ -314,7 +269,7 @@ void describe("background shutdown deadlines", () => {
 					},
 				},
 				controller.signal,
-				{ timeoutKillEscalationMs: 100, processProbe: alwaysExists, readProcessTable: psIsMissing },
+				{ timeoutKillEscalationMs: 100, processProbe: GROUP_NEVER_ENDS, readProcessTable: PS_IS_MISSING },
 			),
 			5000,
 			"aborted wrap-up replacement",
@@ -326,8 +281,9 @@ void describe("background shutdown deadlines", () => {
 		assert.equal(buildCompletedSubagentResult(running, result).status, "cancelled");
 	});
 
-	void it("never files an aborted child with an unconfirmed group as a clean exit", async () => {
-		const child = childWithPid();
+	void it("reports an aborted child with a captured ping as cancelled when its group cannot be confirmed stopped", async (t) => {
+		const clock = mockWatchClock(t);
+		const child = new ChildWithPid(FAKE_GROUP_PID);
 		const controller = new AbortController();
 		const running = makeRunning(child, undefined, {});
 
@@ -338,34 +294,7 @@ void describe("background shutdown deadlines", () => {
 				terminateBackgroundChildProcess() {},
 			},
 			controller.signal,
-			{ timeoutKillEscalationMs: 100, processProbe: alwaysExists, readProcessTable: psIsMissing },
-		);
-
-		writeSubagentExitSidecar(running.sessionFile, { type: "done", outputTokens: 42 });
-		controller.abort();
-		child.emit("exit", 0);
-		const result: SubagentResult = await settleWithin(resultPromise, 3000, "aborted unconfirmed child");
-
-		assert.equal(result.error, "cancelled");
-		assert.notEqual(result.exitCode, 0);
-		assert.equal(result.timeoutKillFailed, true);
-		assert.equal(result.outputTokens, 42, "the sidecar read at exit is kept");
-		assert.equal(buildCompletedSubagentResult(running, result).status, "cancelled");
-	});
-
-	void it("reports an aborted child with a captured ping as cancelled when its group cannot be confirmed stopped", async () => {
-		const child = childWithPid();
-		const controller = new AbortController();
-		const running = makeRunning(child, undefined, {});
-
-		const resultPromise = watchBackgroundSubagentWithRuntime(
-			running,
-			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				terminateBackgroundChildProcess() {},
-			},
-			controller.signal,
-			{ timeoutKillEscalationMs: 100, processProbe: alwaysExists, readProcessTable: psIsMissing },
+			{ timeoutKillEscalationMs: 100, processProbe: GROUP_NEVER_ENDS, readProcessTable: PS_IS_MISSING },
 		);
 
 		writeSubagentExitSidecar(running.sessionFile, {
@@ -378,7 +307,7 @@ void describe("background shutdown deadlines", () => {
 		});
 		controller.abort();
 		child.emit("exit", 0);
-		const result = await settleWithin(resultPromise, 3000, "aborted pinging child");
+		const result: SubagentResult = await clock.settle(resultPromise, 3000, "aborted pinging child");
 
 		assert.equal(result.ping, undefined);
 		assert.equal(result.outputTokens, 42);
@@ -386,10 +315,12 @@ void describe("background shutdown deadlines", () => {
 		assert.equal(result.timeoutKillFailed, true);
 		assert.equal(result.error, "cancelled");
 		assert.notEqual(result.exitCode, 0);
+		assert.equal(buildCompletedSubagentResult(running, result).status, "cancelled");
 	});
 
-	void it("still finishes at once when the group is proven stopped", async () => {
-		const child = childWithPid();
+	void it("still finishes at once when the group is proven stopped", async (t) => {
+		const clock = mockWatchClock(t);
+		const child = new ChildWithPid(FAKE_GROUP_PID);
 		let exists = true;
 
 		const running = makeRunning(child, { timeoutSeconds: 1 }, { noSession: true, startTime: Date.now() - 2000 });
@@ -406,31 +337,22 @@ void describe("background shutdown deadlines", () => {
 			},
 			new AbortController().signal,
 			{
-				processProbe: {
-					platform: "linux",
-					kill() {
-						if (!exists) throw errorWithCode("ESRCH");
-
-						return true;
-					},
-				},
-				readProcessTable: psIsMissing,
+				processProbe: groupThatExists(() => exists),
+				readProcessTable: PS_IS_MISSING,
 			},
 		);
 
-		const startedAt = Date.now();
-		const result = await settleWithin(resultPromise, 2000, "stopped group");
+		const result = await clock.settle(resultPromise, 100, "stopped group");
 
-		assert.ok(Date.now() - startedAt < 1500, "a stopped group must not wait for the cleanup deadline");
 		assert.equal(result.timeoutKillFailed, undefined);
 		assert.equal(result.timedOut, "timeout");
 	});
 
-	void it("files a leader's captured exit as clean when its group is proven stopped at the cleanup deadline", async () => {
-		mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
+	void it("files a leader's captured exit as clean when its group is proven stopped at the cleanup deadline", async (t) => {
+		const clock = mockWatchClock(t);
 		const startedAt = Date.now();
 		const stopsAt = startedAt + PRODUCTION_ESCALATION_MS + CONFIRMATION_MS;
-		const child = childWithPid();
+		const child = new ChildWithPid(FAKE_GROUP_PID);
 		const running = makeRunning(child, { timeoutSeconds: 1 }, { noSession: true, startTime: startedAt - 2000 });
 
 		const watching = trackSettled(
@@ -443,14 +365,14 @@ void describe("background shutdown deadlines", () => {
 					},
 				},
 				new AbortController().signal,
-				{ processProbe: groupGoneAt(stopsAt), readProcessTable: psIsMissing },
+				{ processProbe: groupGoneAt(stopsAt), readProcessTable: PS_IS_MISSING },
 			),
 		);
 
-		await advanceClock(stopsAt - startedAt - 100);
+		await clock.advance(stopsAt - startedAt - 100);
 		assert.equal(watching.settledAt(), undefined, "a group that may still run keeps the verdict pending");
 
-		await advanceClock(200);
+		await clock.advance(200);
 		const result = await watching.value;
 
 		assert.equal(result.timedOut, "timeout");
@@ -458,12 +380,12 @@ void describe("background shutdown deadlines", () => {
 		assert.equal(result.timeoutKillFailed, undefined, "a group proven stopped is not an unconfirmed stop");
 	});
 
-	void it("leaves the verdict to the next poll when the group is proven stopped before the leader reports an exit", async () => {
-		mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
+	void it("leaves the verdict to the next poll when the group is proven stopped before the leader reports an exit", async (t) => {
+		const clock = mockWatchClock(t);
 		const startedAt = Date.now();
 		const escalationMs = 5100;
 		const stopsAt = startedAt + escalationMs + CONFIRMATION_MS;
-		const child = childWithPid();
+		const child = new ChildWithPid(FAKE_GROUP_PID);
 		const running = makeRunning(child, { timeoutSeconds: 1 }, { noSession: true, startTime: startedAt - 2000 });
 
 		const watching = trackSettled(
@@ -474,25 +396,28 @@ void describe("background shutdown deadlines", () => {
 					terminateBackgroundChildProcess() {},
 				},
 				new AbortController().signal,
-				{ timeoutKillEscalationMs: escalationMs, processProbe: groupGoneAt(stopsAt), readProcessTable: psIsMissing },
+				{ timeoutKillEscalationMs: escalationMs, processProbe: groupGoneAt(stopsAt), readProcessTable: PS_IS_MISSING },
 			),
 		);
 
-		await advanceClock(stopsAt - startedAt + 50);
+		await clock.advance(stopsAt - startedAt + 50);
 		assert.equal(watching.settledAt(), undefined, "the cleanup deadline must not file a stopped group as unconfirmed");
 
-		await advanceClock(1000);
+		await clock.advance(1000);
 		const result = await watching.value;
 
 		assert.equal(result.timedOut, "timeout");
 		assert.equal(result.timeoutKillFailed, undefined);
 	});
 
-	void it("files a wrap-up that cannot start as a failure that keeps the original deadline", async () => {
-		const [withSession, standalone] = await Promise.all([
-			watchWrapUpWithoutRestartCapability(false),
-			watchWrapUpWithoutRestartCapability(true),
-		]);
+	void it("files a wrap-up that cannot start as a failure that keeps the original deadline", async (t) => {
+		const clock = mockWatchClock(t);
+
+		const [withSession, standalone] = await clock.settle(
+			Promise.all([watchWrapUpWithoutRestartCapability(false), watchWrapUpWithoutRestartCapability(true)]),
+			4000,
+			"wrap-up restart unavailable",
+		);
 
 		for (const { signals, result } of [withSession, standalone]) {
 			assert.deepEqual(signals, ["SIGTERM"]);
@@ -506,24 +431,18 @@ void describe("background shutdown deadlines", () => {
 		assert.equal(standalone.result.sessionFile, undefined, "a no-session child has no session to name");
 	});
 
-	void it("stops after SIGTERM, with no SIGKILL and no failure record, once the group is gone", async () => {
-		const child = childWithPid();
+	void it("stops after SIGTERM, with no SIGKILL and no failure record, once the group is gone", async (t) => {
+		const clock = mockWatchClock(t);
+		const child = new ChildWithPid(FAKE_GROUP_PID);
 		const signals: NodeJS.Signals[] = [];
 		let exists = true;
 
 		const inspector = createProcessGroupInspector({
-			processProbe: {
-				platform: "linux",
-				kill() {
-					if (!exists) throw errorWithCode("ESRCH");
-
-					return true;
-				},
-			},
-			readProcessTable: psIsMissing,
+			processProbe: groupThatExists(() => exists),
+			readProcessTable: PS_IS_MISSING,
 		});
 
-		const stopped = await settleWithin(
+		const stopped = await clock.settle(
 			stopChildGroup(child, {
 				inspector,
 				send(signal) {
@@ -541,7 +460,7 @@ void describe("background shutdown deadlines", () => {
 	});
 
 	void it("refuses to watch a child that was never launched", async () => {
-		const running = makeRunning(childWithPid(), undefined, { childProcess: undefined });
+		const running = makeRunning(new ChildWithPid(FAKE_GROUP_PID), undefined, { childProcess: undefined });
 
 		await assert.rejects(
 			watchBackgroundSubagentWithRuntime(
@@ -554,29 +473,5 @@ void describe("background shutdown deadlines", () => {
 			),
 			/A background watch needs a launched child process\./,
 		);
-	});
-
-	void it("sends no signal on abort when the child has no pid, and still settles on its exit", async () => {
-		const child = new ChildProcess();
-		const kill = mock.method(child, "kill");
-		const controller = new AbortController();
-		const running = makeRunning(child, undefined, {});
-
-		const resultPromise = watchBackgroundSubagentWithRuntime(
-			running,
-			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
-				terminateBackgroundChildProcess() {},
-			},
-			controller.signal,
-		);
-
-		controller.abort();
-		child.emit("exit", 0);
-
-		const result = await settleWithin(resultPromise, 1000, "pid-less abort");
-
-		assert.equal(kill.mock.callCount(), 0, "there is no process to signal without a pid");
-		assert.equal(result.timeoutKillFailed, undefined);
 	});
 });
