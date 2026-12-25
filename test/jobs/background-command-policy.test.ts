@@ -376,6 +376,44 @@ void describe("exec_command policy: a job starts as the session's bash call", ()
 			reopenJobAdmission();
 		}
 	});
+
+	void it("tells the model first that a start returns at once without output and the exit arrives later by itself, then the uses a job serves, bash and a wait otherwise, and a job whenever it is asked for one (ADR 0008)", () => {
+		const { tool } = session("builtin");
+
+		assert.match(
+			tool.description,
+			/^Starts a shell command as a background job and returns at once: it does not wait for the command or its output and does not block your turn\./,
+		);
+		assert.match(
+			tool.description,
+			/The exit status and the end of the log arrive later by themselves as a message, so keep working or end your turn; do not poll or sleep\./,
+		);
+		assert.match(tool.description, /For output you need now, use bash\./);
+		assert.doesNotMatch(tool.description, /stay short/, "no benefit that holds for every command");
+		assert.match(
+			tool.description,
+			/may run over a minute while another agent can message you \(a subagent you launched that still runs, or your parent\) or while you do other independent work/,
+		);
+		assert.match(
+			tool.description,
+			/a command you act on while it runs: one that waits for your input in a GUI, or a server or watcher you probe/,
+		);
+		assert.match(tool.description, /a wake-up when another process ends/);
+		assert.match(tool.description, /Otherwise use bash and wait, even for minutes/);
+		assert.match(tool.description, /When asked for a background job, start one\./);
+		assert.match(tool.description, /Use status only for a job that seems stuck/);
+		assert.match(tool.description, /A start runs as this session's bash call \(its permission rules apply\)/);
+		assert.match(
+			tool.promptSnippet ?? "",
+			/^Start a command as a background job that returns at once, without waiting for its output; its exit status and log tail arrive later as a message\./,
+		);
+		assert.match(tool.promptSnippet ?? "", /another agent can message you or you do other independent work/);
+		assert.match(
+			tool.promptSnippet ?? "",
+			/when you act on it while it runs, for a wake-up when another process ends, or when asked for one/,
+		);
+		assert.match(tool.promptSnippet ?? "", /otherwise use bash and wait\.$/);
+	});
 });
 
 void describe("exec_command policy in a Pi session with other extensions", () => {
