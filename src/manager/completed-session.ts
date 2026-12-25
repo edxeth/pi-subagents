@@ -1,16 +1,17 @@
+import type { CustomMessageEntry } from "@earendil-works/pi-coding-agent";
 import { formatElapsed } from "../text/elapsed-format.ts";
 import { getEntries, readSessionEntryLike } from "../session/session.ts";
 import { getSubagentActivityStartIndex } from "../session/session-files.ts";
-import {
-	isJsonObject,
-	type JsonObject,
-	type JsonValue,
-	readJsonNumber,
-	readJsonString,
-} from "../session/session-json.ts";
-import type { SessionContentBlock, SessionEntryLike, SessionMessageLike, SessionUsage } from "../types.ts";
+import { isJsonObject, type JsonValue, parseJson, readJsonNumber, readJsonString } from "../session/session-json.ts";
+import type {
+	SessionContentBlock,
+	SessionEntryLike,
+	SessionMessageLike,
+	SessionUsage,
+	SubagentCompletionStatus,
+} from "../types.ts";
+import { buildDetailSection, type DetailRow } from "./detail-section.ts";
 import { compactCount, firstLine } from "./render-helpers.ts";
-import type { DetailSection } from "./render-types.ts";
 
 export interface CompletedSessionStats {
 	messages: number;
@@ -18,8 +19,6 @@ export interface CompletedSessionStats {
 	contextTokens: number;
 	inputTokens: number;
 	outputTokens: number;
-	model?: string;
-	provider?: string;
 }
 
 function sumUsageParts(usage: SessionUsage) {
@@ -46,10 +45,6 @@ function collectUsageStats(message: SessionMessageLike, acc: CompletedSessionSta
 }
 
 function collectAssistantMessageStats(message: SessionMessageLike, acc: CompletedSessionStats) {
-	if (message.model) acc.model = message.model;
-
-	if (message.provider) acc.provider = message.provider;
-
 	collectUsageStats(message, acc);
 
 	if (Array.isArray(message.content)) {
@@ -107,7 +102,7 @@ export function compactStats(stats?: CompletedSessionStats, fallbackOutputTokens
 }
 
 export interface CompletedRuntimeArgs {
-	status: "completed" | "cancelled" | "failed";
+	status: SubagentCompletionStatus;
 	elapsed?: number;
 	exitCode?: number;
 	outputTokens?: number;
@@ -121,7 +116,7 @@ function completedOutputTokensValue(args: CompletedRuntimeArgs) {
 	return args.outputTokens ? compactCount(args.outputTokens) : undefined;
 }
 
-const COMPLETED_RUNTIME_SOURCES: Array<{ label: string; value: (args: CompletedRuntimeArgs) => string | undefined }> = [
+const EXECUTION_ROWS: ReadonlyArray<DetailRow<CompletedRuntimeArgs>> = [
 	{ label: "status", value: (args) => args.status },
 	{ label: "elapsed", value: (args) => (args.elapsed != null ? formatElapsed(args.elapsed) : undefined) },
 	{ label: "exit", value: (args) => (args.exitCode != null ? `${args.exitCode}` : undefined) },
@@ -140,50 +135,24 @@ const COMPLETED_RUNTIME_SOURCES: Array<{ label: string; value: (args: CompletedR
 ];
 
 export function completedRuntimeSection(args: CompletedRuntimeArgs) {
-	const fields: Array<{ label: string; value: string }> = [];
-
-	for (const source of COMPLETED_RUNTIME_SOURCES) {
-		const value = source.value(args);
-
-		if (value !== undefined) fields.push({ label: source.label, value });
-	}
-
-	return { title: "Execution", fields } satisfies DetailSection;
+	return buildDetailSection("Execution", EXECUTION_ROWS, args);
 }
 
-export interface RecoveredResultDetails {
-	id: string;
-	name: string;
-	agent?: string;
-	status: "completed" | "cancelled" | "failed";
-	exitCode?: number;
-	elapsed?: number;
-	sessionFile?: string;
-	errorMessage?: string;
+type StoredResult = Partial<Pick<CustomMessageEntry, "content" | "details">> & { type: string; customType?: string };
+
+function recoveredStatus(rawStatus: string | undefined, exitCode: JsonValue | undefined) {
+	if (rawStatus === "completed" || rawStatus === "cancelled" || rawStatus === "failed") return rawStatus;
+
+	return (exitCode === 0 ? "completed" : "failed") satisfies SubagentCompletionStatus;
 }
 
-function getEntryDetails(entry: JsonObject) {
-	if (isJsonObject(entry.details)) return entry.details;
-
-	return isJsonObject(entry.message) && isJsonObject(entry.message.details) ? entry.message.details : undefined;
-}
-
-function normalizeRecoveredStatus(rawStatus: string | undefined, exitCode: JsonValue | undefined) {
-	return rawStatus === "completed" || rawStatus === "cancelled" || rawStatus === "failed"
-		? rawStatus
-		: exitCode === 0
-			? "completed"
-			: "failed";
-}
-
-export function recoverResultDetails(entry: JsonObject) {
+export function recoverResultDetails(entry: StoredResult) {
 	if (entry.type !== "custom_message" || entry.customType !== "subagent_result") return undefined;
-	const details = getEntryDetails(entry);
+	const details: JsonValue = parseJson(JSON.stringify(entry.details ?? null));
 
-	if (!details) return undefined;
+	if (!isJsonObject(details)) return undefined;
 	const name = readJsonString(details.name);
 	const id = readJsonString(details.id) ?? name;
-	const status = normalizeRecoveredStatus(readJsonString(details.status), details.exitCode);
 
 	if (!id || !name) return undefined;
 
@@ -191,17 +160,17 @@ export function recoverResultDetails(entry: JsonObject) {
 		id,
 		name,
 		agent: readJsonString(details.agent),
-		status,
+		status: recoveredStatus(readJsonString(details.status), details.exitCode),
 		exitCode: readJsonNumber(details.exitCode),
 		elapsed: readJsonNumber(details.elapsed),
 		sessionFile: readJsonString(details.sessionFile),
 		errorMessage: readJsonString(details.errorMessage),
-	} satisfies RecoveredResultDetails;
+	};
 }
 
-export function recoverSummary(entry: JsonObject) {
-	const content = readJsonString(entry.content) ?? "";
-	const [, afterHeader = content] = content.split(/\n\n/, 2);
+export function recoverSummary({ content = "" }: StoredResult) {
+	if (Array.isArray(content)) return "completed";
+	const [, afterHeader = content] = content.split("\n\n", 2);
 
-	return firstLine(afterHeader.replace(/\n\nSession:[\s\S]*$/, ""), 90) || "completed";
+	return firstLine(afterHeader, 90) || "completed";
 }

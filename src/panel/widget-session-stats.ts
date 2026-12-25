@@ -205,7 +205,7 @@ export function sessionStatsOf(fold: SessionStatsFold, runStart: number) {
 	};
 }
 
-// WARNING: what a transcript is read for, on an agent record or on the bare run of a verified attempt; the panel and the manager (src/manager/data.ts) draw from these fields.
+// WARNING: what a transcript is read for, on an agent record or on the bare run of a verified attempt; the panel and the manager (src/manager/running-items.ts) draw from these fields.
 export type TranscriptRun = Pick<
 	RunningSubagent,
 	| "sessionFile"

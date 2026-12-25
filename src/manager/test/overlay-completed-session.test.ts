@@ -71,8 +71,6 @@ void describe("readCompletedSessionStats", () => {
 			contextTokens: 28,
 			inputTokens: 20,
 			outputTokens: 10,
-			model: "prov/model-b",
-			provider: "prov",
 		});
 	});
 
@@ -244,16 +242,6 @@ void describe("recoverResultDetails", () => {
 		assert.equal(completed?.status, "completed");
 		assert.equal(failed?.status, "failed");
 		assert.equal(failed?.id, "scout");
-	});
-
-	void it("reads details nested in the entry message", () => {
-		const details = recoverResultDetails({
-			type: "custom_message",
-			customType: "subagent_result",
-			message: { details: { id: "run-9", name: "scout", status: "cancelled" } },
-		});
-
-		assert.equal(details?.status, "cancelled");
 	});
 
 	void it("rejects other entry types and entries without a usable name", () => {

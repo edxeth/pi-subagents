@@ -23,11 +23,14 @@ type ReadonlySessionManagerLike = Pick<
 
 import type { OrchestratorController, OrchestratorSnapshot } from "../../src/orchestrator/orchestrator-controller.ts";
 import { readOrchestratorSessionState } from "../../src/orchestrator/orchestrator-state.ts";
-import type { OverlayRuntime } from "../../src/manager/index.ts";
-import type { SubagentsOverlayResult } from "../../src/manager/index.ts";
+import {
+	type OverlayRuntime,
+	SubagentsOverlay,
+	type SubagentsOverlayResult,
+} from "../../src/manager/subagents-overlay.ts";
 import { getOrchestratorGuardMessage } from "../../src/orchestrator/orchestrator-guard.ts";
 import { keepOrchestratorSelectionVisible, renderOrchestrator } from "../../src/orchestrator/orchestrator-view.ts";
-import { registerSubagentsView, SubagentsOverlay } from "../../src/manager/subagents-view.ts";
+import { registerSubagentsView } from "../../src/manager/subagents-view.ts";
 import { sessionShutdownEvent } from "../support/extension-events.ts";
 import { assert, createTestDir, it, describe, FixtureTui } from "../support/index.ts";
 import {

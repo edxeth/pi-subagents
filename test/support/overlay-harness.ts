@@ -1,7 +1,7 @@
 import type { SubagentResult } from "../../src/types.ts";
-import type { OverlayRuntime } from "../../src/manager/index.ts";
-import type { Theme } from "../../src/manager/render-types.ts";
-import { SubagentsOverlay } from "../../src/manager/subagents-view.ts";
+import type { OverlayRuntime } from "../../src/manager/subagents-overlay.ts";
+import type { Theme } from "../../src/manager/overlay-state.ts";
+import { SubagentsOverlay } from "../../src/manager/subagents-overlay.ts";
 import { extensionContext, recordingUi, type RecordingUi } from "./extension-context.ts";
 import { ExtensionRecorder } from "./extension-recorder.ts";
 import { FixtureTui } from "./tui-stub.ts";

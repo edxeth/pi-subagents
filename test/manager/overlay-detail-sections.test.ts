@@ -4,13 +4,9 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CompletedSubagentResult, RunningSubagent } from "../../src/types.ts";
 import { completedSubagentResults, runningSubagents } from "../../src/child-run/state.ts";
-import {
-	buildCompletedItems,
-	buildRunningItems,
-	buildRuntimeSection,
-	buildSections,
-	type AgentDetailDefaults,
-} from "../../src/manager/data.ts";
+import { buildCompletedItems } from "../../src/manager/completed-items.ts";
+import { type AgentDetailDefaults, buildSections } from "../../src/manager/launch-policy-sections.ts";
+import { buildRunningItems, buildRuntimeSection } from "../../src/manager/running-items.ts";
 import { assert, createTestDir, describe, it } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
@@ -340,8 +336,7 @@ void describe("buildRunningItems", () => {
 
 			assert.equal(item?.id, "run-1");
 			assert.equal(item?.name, "auth-scout");
-			assert.equal(item?.canKill, true);
-			assert.equal(item?.canResume, false);
+			assert.equal(item?.action.kind, "kill");
 			assert.match(item?.stats.join(" ") ?? "", /1 tool/);
 			assert.match(item?.stats.join(" ") ?? "", /1\.5K\/200K ctx/);
 			assert.deepEqual(
@@ -421,13 +416,13 @@ void describe("buildCompletedItems", () => {
 
 			const ctx = extensionContext({ cwd: "/tmp", sessionManager: sessionManagerFor(parentFile) });
 
-			const items = await buildCompletedItems(ctx);
+			const items = buildCompletedItems(ctx);
 
 			assert.deepEqual(
-				items.map((item) => [item.name, item.canResume, item.status]),
+				items.map((item) => [item.name, item.action.kind, item.status]),
 				[
-					["auth-scout", true, undefined],
-					["log-runner", true, "failed"],
+					["auth-scout", "resume", undefined],
+					["log-runner", "resume", "failed"],
 				],
 			);
 			assert.equal(items[0]?.stats[0], "12s");
@@ -473,7 +468,7 @@ void describe("buildCompletedItems", () => {
 
 			const ctx = extensionContext({ cwd: "/tmp", sessionManager: sessionManagerFor(parentFile) });
 
-			const items = await buildCompletedItems(ctx);
+			const items = buildCompletedItems(ctx);
 
 			assert.deepEqual(
 				items.map((item) => item.name),

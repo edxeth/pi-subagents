@@ -1,37 +1,20 @@
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { fitLine, renderScrollbar, wrapPlainText } from "./render-helpers.ts";
-import type { DetailField, DetailSection, OverlayItem, Theme } from "./render-types.ts";
+import { visibleWidth } from "@earendil-works/pi-tui";
+import type { DetailSection } from "./detail-section.ts";
+import type { OverlayItem, Theme } from "./overlay-state.ts";
+import { renderScrolledRows, wrapPlainText } from "./render-helpers.ts";
+
+function contentWidth(width: number) {
+	return Math.max(20, width - 2);
+}
 
 export function renderDetail(item: OverlayItem, scroll: number, theme: Theme, width: number, maxHeight: number) {
-	const gutterWidth = 2;
-	const contentWidth = Math.max(20, width - gutterWidth);
-	const contentLines = buildDetailContent(item, theme, contentWidth);
-	const visibleHeight = Math.min(maxHeight, contentLines.length);
-	const clampedScroll = clampScroll(scroll, contentLines.length, visibleHeight);
-	const visible = contentLines.slice(clampedScroll, clampedScroll + visibleHeight);
+	const rowWidth = contentWidth(width);
 
-	return visible.map((line, index) => {
-		const content = fitLine(line, contentWidth);
-		const gutter = renderScrollbar(index, visibleHeight, contentLines.length, clampedScroll, theme);
-
-		return truncateToWidth(`${content} ${gutter}`, width);
-	});
+	return renderScrolledRows(buildDetailContent(item, theme, rowWidth), scroll, theme, rowWidth, maxHeight);
 }
 
-export function getMaxScroll(item: OverlayItem, width: number, maxHeight: number) {
-	const plainTheme: Theme = {
-		fg: (_tone, text) => text,
-		bg: (_color, text) => text,
-		bold: (text) => text,
-	};
-
-	const contentLines = buildDetailContent(item, plainTheme, Math.max(20, width - 2));
-
-	return Math.max(0, contentLines.length - maxHeight);
-}
-
-function clampScroll(scroll: number, totalLines: number, visibleHeight: number) {
-	return Math.max(0, Math.min(scroll, Math.max(0, totalLines - visibleHeight)));
+export function getMaxScroll(item: OverlayItem, theme: Theme, width: number, maxHeight: number) {
+	return Math.max(0, buildDetailContent(item, theme, contentWidth(width)).length - maxHeight);
 }
 
 function buildDetailContent(item: OverlayItem, theme: Theme, width: number) {
@@ -40,7 +23,7 @@ function buildDetailContent(item: OverlayItem, theme: Theme, width: number) {
 
 	if (item.agent && item.agent !== item.name) lines.push(`   ${theme.fg("muted", item.agent)}`);
 
-	if (item.status) lines.push(`   ${theme.fg(item.statusColor ?? "dim", item.status)}`);
+	if (item.status) lines.push(`   ${theme.fg(item.iconColor, item.status)}`);
 	lines.push("");
 
 	for (const section of item.detailSections) {
@@ -80,18 +63,13 @@ function renderSection(section: DetailSection, theme: Theme, width: number) {
 }
 
 function renderSectionTitle(title: string, theme: Theme, width: number) {
-	const text = title
-		.replace(/^──\s*/, "")
-		.replace(/\s*──$/, "")
-		.trim();
-
-	const label = ` ${text} `;
+	const label = ` ${title} `;
 	const side = Math.max(2, Math.floor((width - visibleWidth(label)) / 2));
 
 	return theme.fg("accent", `${"─".repeat(side)}${label}${"─".repeat(side)}`);
 }
 
-function renderField(field: DetailField, labelWidth: number, valueWidth: number, theme: Theme) {
+function renderField(field: DetailSection["fields"][number], labelWidth: number, valueWidth: number, theme: Theme) {
 	if (!field.label) {
 		return wrapPlainText(field.value, labelWidth + valueWidth + 2, Number.MAX_SAFE_INTEGER).map(
 			(line) => `   ${theme.fg("muted", line)}`,

@@ -1,8 +1,9 @@
 import * as fc from "fast-check";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { assert, describe, it } from "../../../test/support/index.ts";
-import { getItemRowCount, renderList } from "../render-list.ts";
-import type { OverlayItem, OverlayState, TabId, Theme } from "../render-types.ts";
+import { LIST_TABS } from "../list-tabs.ts";
+import type { ListTabId, OverlayItem, Theme } from "../overlay-state.ts";
+import { type ItemList, renderList, scrollToSelection } from "../render-list.ts";
 
 const THEME: Theme = { fg: (_tone, text) => text, bg: (_color, text) => text, bold: (text) => text };
 
@@ -15,26 +16,17 @@ function listItem(activity: string, fields: Partial<OverlayItem> = {}) {
 		stats: [],
 		activity,
 		detailSections: [],
-		canKill: true,
-		canResume: false,
+		action: { kind: "kill", kill: async () => {} },
 		...fields,
 	};
 
 	return item;
 }
 
-function listOf(item: OverlayItem, tab: TabId) {
-	const state: OverlayState = {
-		activeTab: tab,
-		selectedIndex: 0,
-		view: { kind: "list" },
-		items: [item],
-		listScroll: { running: 0, completed: 0, agents: 0, orchestrator: 0 },
-		loading: false,
-		orchestrator: { selectedIndex: 0, scroll: 0 },
-	};
+function listOf(item: OverlayItem, tab: ListTabId) {
+	const list: ItemList = { tab: LIST_TABS[tab], items: [item], selectedIndex: 0, scroll: 0 };
 
-	return state;
+	return list;
 }
 
 const activity = fc
@@ -44,7 +36,7 @@ const activity = fc
 void describe("overlay list rows", () => {
 	void it("ends a running item's activity with its step time, cutting the text to keep the time whole", () => {
 		const item = listItem("word ".repeat(40).trim(), { activityElapsed: "12m 40s" });
-		const rows = renderList(listOf(item, "running"), THEME, 60, 50, 0).map((row) => row.trimEnd());
+		const rows = renderList(listOf(item, "running"), THEME, 60, 50).map((row) => row.trimEnd());
 
 		assert.match(rows.at(-1) ?? "", /^ {4}word .*… · 12m 40s$/);
 		assert.ok(
@@ -55,7 +47,7 @@ void describe("overlay list rows", () => {
 
 	void it("keeps the step time whole on a narrow list by cutting the activity to its first cell", () => {
 		const item = listItem("codemode…", { activityElapsed: "2m 5s" });
-		const rows = renderList(listOf(item, "running"), THEME, 15, 20, 0).map((row) => row.trimEnd());
+		const rows = renderList(listOf(item, "running"), THEME, 15, 20).map((row) => row.trimEnd());
 
 		assert.equal(rows.at(-1), "    … · 2m 5s");
 	});
@@ -66,13 +58,15 @@ void describe("overlay list rows", () => {
 				activity,
 				fc.option(fc.constantFrom("0s", "45s", "12m 40s", "999m 59s"), { nil: undefined }),
 				fc.constantFrom<string[]>([], ["3 tools", "54m 19s"]),
-				fc.constantFrom<TabId>("running", "completed", "agents"),
+				fc.constantFrom<ListTabId>("running", "completed", "agents"),
 				fc.integer({ min: 1, max: 160 }),
 				(text, elapsed, stats, tab, width) => {
 					const item = listItem(text, { activityElapsed: elapsed, stats });
-					const drawn = renderList(listOf(item, tab), THEME, width, 1000, 0);
+					const drawn = renderList(listOf(item, tab), THEME, width, 1000);
 
-					assert.equal(getItemRowCount(item, tab, width), drawn.length);
+					const secondSelected = { ...listOf(item, tab), items: [item, item], selectedIndex: 1 };
+
+					assert.equal(scrollToSelection(secondSelected, width, 1), 2 * drawn.length - 1);
 
 					const tail = ` · ${elapsed}`;
 					const previewCells = width - 2 - 4;

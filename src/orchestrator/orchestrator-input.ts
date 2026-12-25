@@ -3,7 +3,7 @@ import { Key, matchesKey } from "@earendil-works/pi-tui";
 import type { OrchestratorController } from "./orchestrator-controller.ts";
 import { getOrchestratorGuardMessage } from "./orchestrator-guard.ts";
 import { getOrchestratorActions } from "./orchestrator-view.ts";
-import type { OverlayState } from "../manager/render-types.ts";
+import type { OverlayState } from "../manager/overlay-state.ts";
 
 export interface OrchestratorInputHost {
 	readonly state: OverlayState;

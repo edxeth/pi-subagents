@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { loadKeybindings } from "../../keybindings/extension-keybindings.ts";
 import { completedSubagentResults } from "../../child-run/state.ts";
 import { afterEach, assert, createTestDir, describe, it, usePrivateAgentDir } from "../../../test/support/index.ts";
-import { SubagentsOverlay } from "../subagents-view.ts";
+import { SubagentsOverlay } from "../subagents-overlay.ts";
 import { createOverlay, disposeCreatedOverlays, renderText } from "../../../test/support/overlay-harness.ts";
 
 usePrivateAgentDir();

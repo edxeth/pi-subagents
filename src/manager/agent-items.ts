@@ -1,10 +1,10 @@
 import { getEffectiveAgentDefinitions, setAgentEnabled } from "../agents/definitions.ts";
 import { trustedAgentProjectCwd } from "../agents/project-agent-trust.ts";
-import { buildSections } from "./data.ts";
+import { buildSections } from "./launch-policy-sections.ts";
+import type { OverlayContext, OverlayItem } from "./overlay-state.ts";
 import { firstLine } from "./render-helpers.ts";
-import type { OverlayContext, OverlayItem } from "./render-types.ts";
 
-export function buildAgentItems(ctx: OverlayContext) {
+export function buildAgentItems(ctx: Pick<OverlayContext, "cwd" | "isProjectTrusted">) {
 	return getEffectiveAgentDefinitions(ctx.cwd, {
 		trustedProjectCwd: trustedAgentProjectCwd(ctx),
 		includeDisabled: true,
@@ -20,22 +20,17 @@ export function buildAgentItems(ctx: OverlayContext) {
 			sections.push({ title: "Agent Body", fields: bodyLines });
 		}
 
-		const isEnabled = d.enabled !== false;
+		const enabled = d.enabled !== false;
 
 		return {
 			id: d.name,
-			icon: isEnabled ? "◆" : "◇",
-			iconColor: isEnabled ? "accent" : "dim",
+			icon: enabled ? "◆" : "◇",
+			iconColor: enabled ? "accent" : "dim",
 			name: d.name,
-			agent: undefined,
-			enabled: isEnabled,
 			stats: [],
 			activity: d.description ? firstLine(d.description, 60) : "(no description)",
 			detailSections: sections,
-			canKill: false,
-			canResume: false,
-			canToggle: true,
-			onToggle: () => setAgentEnabled(d.path, !isEnabled),
+			action: { kind: "toggle", enabled, toggle: () => setAgentEnabled(d.path, !enabled) },
 		} satisfies OverlayItem;
 	});
 }

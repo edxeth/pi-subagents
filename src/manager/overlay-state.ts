@@ -1,9 +1,9 @@
 import type { ExtensionContext, Theme as PiTheme } from "@earendil-works/pi-coding-agent";
-import type { TUI } from "@earendil-works/pi-tui";
+import type { DetailSection } from "./detail-section.ts";
 
 export type ThemeTone = Parameters<PiTheme["fg"]>[0];
 
-export type ThemeBackground = Parameters<PiTheme["bg"]>[0];
+type ThemeBackground = Parameters<PiTheme["bg"]>[0];
 
 export type Theme = {
 	fg(tone: ThemeTone, text: string): string;
@@ -11,21 +11,14 @@ export type Theme = {
 	bold(text: string): string;
 };
 
-export type OverlayTui = TUI;
+export type ListTabId = "running" | "completed" | "agents";
 
-export type TabId = "running" | "completed" | "agents" | "orchestrator";
+export type TabId = ListTabId | "orchestrator";
 
-export interface TabDef {
-	id: TabId;
-	label: string;
-}
-
-export const TABS: TabDef[] = [
-	{ id: "running", label: "Running" },
-	{ id: "completed", label: "Completed" },
-	{ id: "agents", label: "Agents" },
-	{ id: "orchestrator", label: "Orchestrator" },
-];
+type ItemAction =
+	| { kind: "kill"; kill: () => Promise<void> }
+	| { kind: "resume"; sessionFile: string | undefined }
+	| { kind: "toggle"; enabled: boolean; toggle: () => void };
 
 export interface OverlayItem {
 	id: string;
@@ -35,35 +28,19 @@ export interface OverlayItem {
 	agent?: string;
 	modelRef?: string;
 	status?: string;
-	statusColor?: ThemeTone;
-	enabled?: boolean;
 	stats: string[];
 	activity: string;
 	activityElapsed?: string;
 	detailSections: DetailSection[];
-	canKill: boolean;
-	canResume: boolean;
-	canToggle?: boolean;
-	onToggle?: () => void;
-	sessionFile?: string;
-	onKill?: () => Promise<void>;
+	action: ItemAction;
 }
 
-export interface DetailSection {
-	title: string;
-	fields: DetailField[];
-}
-
-export interface DetailField {
-	label: string;
-	value: string;
-}
-
-type ViewState =
+// WARNING: a view holds what it was opened for, never a list index: the list reloads every second and its rows move.
+export type ViewState =
 	| { kind: "list" }
 	| { kind: "detail"; item: OverlayItem; scroll: number }
-	| { kind: "confirm"; item: OverlayItem; confirmed: boolean }
-	| { kind: "editor"; itemIndex: number }
+	| { kind: "confirm"; name: string; kill: () => Promise<void>; confirmed: boolean }
+	| { kind: "editor"; item: OverlayItem; sessionFile: string | undefined }
 	| { kind: "orchestrator-confirm"; targetMode: boolean; confirmed: boolean };
 
 interface OrchestratorOverlayState {
@@ -77,14 +54,8 @@ export interface OverlayState {
 	selectedIndex: number;
 	view: ViewState;
 	items: OverlayItem[];
-	listScroll: Record<TabId, number>;
-	loading: boolean;
+	scroll: number;
 	orchestrator: OrchestratorOverlayState;
-}
-
-export interface FooterHint {
-	key: string;
-	action: string;
 }
 
 export type OverlayContext = Pick<ExtensionContext, "ui" | "cwd" | "sessionManager" | "isProjectTrusted">;

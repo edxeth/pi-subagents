@@ -1,24 +1,13 @@
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { getEffectiveAgentDefinitions } from "../agents/definitions.ts";
-import { trustedAgentProjectCwd } from "../agents/project-agent-trust.ts";
 import { completedSubagentResults, runningSubagents } from "../child-run/state.ts";
-import { appendOrchestratorSessionState } from "../orchestrator/orchestrator-state.ts";
-import { type OverlayRuntime, SubagentsOverlayController, type SubagentsOverlayResult } from "./index.ts";
 import { keysOf } from "../keybindings/extension-keybindings.ts";
 import { getOrchestratorGuardMessage } from "../orchestrator/orchestrator-guard.ts";
+import { appendOrchestratorSessionState } from "../orchestrator/orchestrator-state.ts";
+import { buildAgentItems } from "./agent-items.ts";
+import { type OverlayRuntime, SubagentsOverlay, type SubagentsOverlayResult } from "./subagents-overlay.ts";
 
-export { SubagentsOverlayController as SubagentsOverlay } from "./index.ts";
-
-function getFreshSessionOptions(ctx: ExtensionCommandContext, targetMode: boolean, parentSession: string | undefined) {
-	const sessionOptions: Parameters<typeof ctx.newSession>[0] = {
-		setup: async (sessionManager) => {
-			appendOrchestratorSessionState(sessionManager, targetMode);
-		},
-	};
-
-	if (parentSession) sessionOptions.parentSession = parentSession;
-
-	return sessionOptions;
+interface OpenedOverlay {
+	overlay?: SubagentsOverlay;
 }
 
 function formatFreshSessionError(targetMode: boolean, cause: unknown) {
@@ -31,17 +20,15 @@ function formatFreshSessionError(targetMode: boolean, cause: unknown) {
 }
 
 export function registerSubagentsView(pi: ExtensionAPI, runtime: OverlayRuntime) {
-	let activeOverlay: SubagentsOverlayController | null = null;
-	let activeOverlayPromise: Promise<SubagentsOverlayResult> | null = null;
+	let active: OpenedOverlay | undefined;
 
 	async function open(ctx: ExtensionContext) {
-		if (activeOverlay || activeOverlayPromise) return null;
+		if (active) return null;
 
 		if (
 			!runningSubagents.size &&
 			!completedSubagentResults.size &&
-			!getEffectiveAgentDefinitions(ctx.cwd, { trustedProjectCwd: trustedAgentProjectCwd(ctx), includeDisabled: true })
-				.length &&
+			!buildAgentItems(ctx).length &&
 			!runtime.orchestrator
 		) {
 			ctx.ui.notify("No subagents or definitions.", "info");
@@ -49,34 +36,18 @@ export function registerSubagentsView(pi: ExtensionAPI, runtime: OverlayRuntime)
 			return null;
 		}
 
-		let overlay: SubagentsOverlayController | null = null;
+		const opened: OpenedOverlay = {};
+		active = opened;
 
-		const customPromise = ctx.ui.custom<SubagentsOverlayResult>((tui, theme, _keybindings, done) => {
-			overlay = new SubagentsOverlayController(
-				done,
-				ctx,
-				{
-					fg: (tone, text) => theme.fg(tone, text),
-					bg: (color, text) => theme.bg(color, text),
-					bold: (text) => theme.bold(text),
-				},
-				runtime,
-				tui,
-			);
-			activeOverlay = overlay;
+		try {
+			return await ctx.ui.custom<SubagentsOverlayResult>((tui, theme, _keybindings, done) => {
+				opened.overlay = new SubagentsOverlay(done, ctx, theme, runtime, tui);
 
-			return overlay;
-		});
-
-		const trackedPromise = customPromise.finally(() => {
-			if (activeOverlay === overlay) activeOverlay = null;
-
-			if (activeOverlayPromise === trackedPromise) activeOverlayPromise = null;
-		});
-
-		activeOverlayPromise = trackedPromise;
-
-		return trackedPromise;
+				return opened.overlay;
+			});
+		} finally {
+			if (active === opened) active = undefined;
+		}
 	}
 
 	async function startFreshSession(ctx: ExtensionCommandContext, targetMode: boolean) {
@@ -102,9 +73,12 @@ export function registerSubagentsView(pi: ExtensionAPI, runtime: OverlayRuntime)
 				return;
 			}
 
-			const result = await ctx.newSession(getFreshSessionOptions(ctx, targetMode, parentSession));
-
-			if (result.cancelled) return;
+			await ctx.newSession({
+				parentSession,
+				setup: async (sessionManager) => {
+					appendOrchestratorSessionState(sessionManager, targetMode);
+				},
+			});
 		} catch (error) {
 			ctx.ui.notify(formatFreshSessionError(targetMode, error), "error");
 		}
@@ -122,9 +96,10 @@ export function registerSubagentsView(pi: ExtensionAPI, runtime: OverlayRuntime)
 	for (const key of keysOf("agents.list.toggle")) {
 		pi.registerShortcut?.(key, {
 			description: "Toggle subagent manager",
-			handler: async (_ctx) => {
-				if (activeOverlay) {
-					activeOverlay.close();
+			// WARNING: Pi gives newSession, which a fresh orchestrator session needs, only to a command, so the key opens the overlay through /subagents.
+			handler: async () => {
+				if (active?.overlay) {
+					active.overlay.dispose();
 
 					return;
 				}
@@ -135,9 +110,8 @@ export function registerSubagentsView(pi: ExtensionAPI, runtime: OverlayRuntime)
 	}
 
 	pi.on("session_shutdown", async () => {
-		const overlay = activeOverlay;
-		activeOverlay = null;
-		activeOverlayPromise = null;
+		const overlay = active?.overlay;
+		active = undefined;
 		overlay?.dispose();
 	});
 }

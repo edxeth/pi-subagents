@@ -1,5 +1,5 @@
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import type { Theme } from "./render-types.ts";
+import type { Theme } from "./overlay-state.ts";
 
 function padToWidth(text: string, width: number) {
 	return `${text}${" ".repeat(Math.max(0, width - visibleWidth(text)))}`;
@@ -28,6 +28,15 @@ export function renderScrollbar(
 	const isThumb = lineIndex >= thumbStart && lineIndex < thumbStart + thumbSize;
 
 	return theme.fg(isThumb ? "accent" : "dim", isThumb ? "█" : "│");
+}
+
+export function renderScrolledRows(rows: string[], scroll: number, theme: Theme, rowWidth: number, maxHeight: number) {
+	const height = Math.max(1, Math.min(maxHeight, rows.length));
+	const start = Math.max(0, Math.min(scroll, rows.length - height));
+
+	return rows.slice(start, start + height).map((row, index) => {
+		return `${fitLine(row, rowWidth)} ${renderScrollbar(index, height, rows.length, start, theme)}`;
+	});
 }
 
 export function compactCount(n: number) {
