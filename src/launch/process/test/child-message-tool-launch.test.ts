@@ -65,7 +65,7 @@ function resumeMetadata(denyTools: string[]) {
 	};
 }
 
-void describe("subagent_message in a narrowed non-spawning child's tools allowlist (ticket 04)", () => {
+void describe("subagent_message in a narrowed non-spawning child's tools allowlist", () => {
 	void it("a background launch keeps subagent_message and leaves the spawning tools out", async () => {
 		const tools = toolsList(await backgroundArgs(["tools: read, bash", "spawning: false"]));
 

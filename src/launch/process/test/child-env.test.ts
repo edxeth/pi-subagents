@@ -5,23 +5,22 @@ import {
 	filterDeniedEnv,
 	parseDenyEnvList,
 	resolveDenyEnvPatterns,
-	stripVolatileShellEnv,
 } from "../child-env.ts";
 
 void describe("child env policy", () => {
 	void describe("parseDenyEnvList", () => {
 		void it("splits comma-separated names, trims, drops empties, and dedupes", () => {
-			assert.deepEqual(parseDenyEnvList("AWS_KEY, OPENAI_API_KEY ,,AWS_KEY,"), ["AWS_KEY", "OPENAI_API_KEY"]);
+			assert.deepEqual(parseDenyEnvList("AWS_KEY, OPENAI_API_KEY ,,AWS_KEY,FOO-BAR,"), [
+				"AWS_KEY",
+				"OPENAI_API_KEY",
+				"FOO-BAR",
+			]);
 		});
 
 		void it("returns an empty list for undefined, empty, and whitespace-only specs", () => {
 			assert.deepEqual(parseDenyEnvList(undefined), []);
 			assert.deepEqual(parseDenyEnvList(""), []);
 			assert.deepEqual(parseDenyEnvList("  "), []);
-		});
-
-		void it("keeps unusual-but-legal env names verbatim except newline, which separates", () => {
-			assert.deepEqual(parseDenyEnvList("FOO-BAR"), ["FOO-BAR"]);
 		});
 
 		void it("accepts newline-separated YAML block entries", () => {
@@ -68,37 +67,22 @@ void describe("child env policy", () => {
 
 	void describe("filterDeniedEnv", () => {
 		void it("removes denied names and keeps everything else", () => {
-			const filtered = filterDeniedEnv({ KEEP_ME: "1", OPENCODE_API_KEY: "secret", AWS_SECRET: "secret" }, [
-				"OPENCODE_API_KEY",
-				"AWS_*",
-			]);
+			const env = { KEEP_ME: "1", OPENCODE_API_KEY: "secret", AWS_SECRET: "secret" };
 
-			assert.deepEqual(filtered, { KEEP_ME: "1" });
-		});
-
-		void it("silently ignores patterns that match nothing", () => {
-			const filtered = filterDeniedEnv({ KEEP_ME: "1" }, ["DOES_NOT_EXIST", "ALSO_*"]);
-			assert.deepEqual(filtered, { KEEP_ME: "1" });
-		});
-
-		void it("does not mutate the input env", () => {
-			const env = { A: "1", B: "2" };
-			filterDeniedEnv(env, ["A"]);
-			assert.deepEqual(env, { A: "1", B: "2" });
+			assert.deepEqual(filterDeniedEnv(env, ["OPENCODE_API_KEY", "AWS_*", "DOES_NOT_EXIST"]), { KEEP_ME: "1" });
+			assert.equal(Object.keys(env).length, 3, "the caller's environment keeps its variables");
 		});
 	});
 
 	void describe("buildParentEnvSnapshot", () => {
 		void it("keeps the launcher's session-bash opt-out out of a child's environment", () => {
-			const snapshot = buildParentEnvSnapshot({ PI_SUBAGENT_DISABLE_SESSION_BASH: "1", PATH: "/bin", PWD: "/old" });
+			const snapshot = buildParentEnvSnapshot({ PI_SUBAGENT_DISABLE_SESSION_BASH: "1", PATH: "/bin" });
 
 			assert.deepEqual(snapshot, { PATH: "/bin" });
 		});
-	});
 
-	void describe("stripVolatileShellEnv", () => {
-		void it("removes shell-relative vars that are meaningless in a new pane shell", () => {
-			const stripped = stripVolatileShellEnv({
+		void it("leaves out the variables that describe the parent's own shell", () => {
+			const snapshot = buildParentEnvSnapshot({
 				PWD: "/old",
 				OLDPWD: "/older",
 				SHLVL: "3",
@@ -106,7 +90,7 @@ void describe("child env policy", () => {
 				PATH: "/bin",
 			});
 
-			assert.deepEqual(stripped, { PATH: "/bin" });
+			assert.deepEqual(snapshot, { PATH: "/bin" });
 		});
 	});
 });

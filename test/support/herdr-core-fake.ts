@@ -24,7 +24,6 @@ case "$1" in
     printf '{"address":"%s","state":"live","labels":%s}\n' "$2" "$FAKE_HC_LABELS"
     ;;
   run)
-    if [ -n "$FAKE_HC_RUN_DELAY" ]; then sleep "$FAKE_HC_RUN_DELAY"; fi
     if [ -n "$FAKE_HC_RUN_NAME_TAKEN" ] && [ ! -f "$FAKE_HC_LOG.name-taken" ]; then
       : > "$FAKE_HC_LOG.name-taken"
       printf '%s\n' '{"error":{"kind":"name_taken","message":"name taken","hint":"x"}}' >&2

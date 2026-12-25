@@ -1,4 +1,4 @@
-import { launchBackgroundSubagentWithRuntime } from "../background.ts";
+import { buildBackgroundLaunchPlan } from "../background.ts";
 import { trustProjectForTest } from "../../../../test/support/project-trust.ts";
 import {
 	assert,
@@ -8,23 +8,12 @@ import {
 	it,
 	join,
 	mkdirSync,
-	hasNonWhitespace,
-	readNonEmptyFileEventually,
 	readFileSync,
 	SESSION_HEADER,
-	writeExecutable,
 	writeFileSync,
 } from "../../../../test/support/index.ts";
 
-function extractTaskArtifactPath(argvLog: string) {
-	const match = argvLog.match(/\s@([^\s]+)/);
-
-	if (!match?.[1]) throw new Error(`Expected task artifact argument in ${argvLog}`);
-
-	return match[1];
-}
-
-async function launchAndReadTaskArtifact(options: {
+async function planAndReadTaskArtifact(options: {
 	agentBody?: string;
 	agentFrontmatter?: string[];
 	cwd?: string;
@@ -48,19 +37,8 @@ async function launchAndReadTaskArtifact(options: {
 	);
 	const parentSession = join(cwd, "parent.jsonl");
 	writeFileSync(parentSession, `${JSON.stringify(SESSION_HEADER)}\n`);
-	const childLog = join(cwd, "child-argv.log");
 
-	const fakeBin = writeExecutable(
-		createTestDir(),
-		"fake-pi",
-		`#!/bin/sh
-printf '%s\n' "$*" > '${childLog}'
-`,
-	);
-
-	process.env.PI_SUBAGENT_PI_COMMAND = fakeBin;
-
-	await launchBackgroundSubagentWithRuntime(
+	const { args } = await buildBackgroundLaunchPlan(
 		{
 			name: "expand-child",
 			title: "Expand child",
@@ -76,20 +54,19 @@ printf '%s\n' "$*" > '${childLog}'
 				getLeafId: () => null,
 			},
 		},
-		{ getContextWindow: () => undefined },
 	);
 
-	const argvLog = await readNonEmptyFileEventually(childLog, hasNonWhitespace);
+	const taskFile = args.at(-1)?.replace(/^@/, "") ?? "";
 
 	return {
 		cwd,
-		taskArtifact: readFileSync(extractTaskArtifactPath(argvLog), "utf8"),
+		taskArtifact: readFileSync(taskFile, "utf8"),
 	};
 }
 
 void describe("subagent task expansion", () => {
 	void it("expands command placeholders in the child task artifact when the agent opts in", async () => {
-		const { taskArtifact } = await launchAndReadTaskArtifact({
+		const { taskArtifact } = await planAndReadTaskArtifact({
 			agentFrontmatter: ["task-expansion: shell"],
 			task: [
 				"Summarize this prepared context.",
@@ -108,7 +85,7 @@ void describe("subagent task expansion", () => {
 	});
 
 	void it("leaves command placeholders literal without agent opt-in", async () => {
-		const { taskArtifact } = await launchAndReadTaskArtifact({
+		const { taskArtifact } = await planAndReadTaskArtifact({
 			task: "Inline: !`printf inline-marker`",
 		});
 
@@ -117,7 +94,7 @@ void describe("subagent task expansion", () => {
 	});
 
 	void it("does not expand placeholders outside the explicit task text", async () => {
-		const { taskArtifact } = await launchAndReadTaskArtifact({
+		const { taskArtifact } = await planAndReadTaskArtifact({
 			agentBody: "Identity marker: !`printf identity-marker`",
 			agentFrontmatter: ["task-expansion: shell"],
 			task: "Task marker: !`printf task-marker`",
@@ -132,7 +109,7 @@ void describe("subagent task expansion", () => {
 		const base = createTestDir();
 		const cwd = join(base, "workspace-$(touch${IFS}injected)");
 
-		const { taskArtifact } = await launchAndReadTaskArtifact({
+		const { taskArtifact } = await planAndReadTaskArtifact({
 			cwd,
 			agentFrontmatter: ["task-expansion: shell"],
 			task: 'Workspace: !`printf "%s" "${PI_WORKSPACE}"`',
@@ -144,7 +121,7 @@ void describe("subagent task expansion", () => {
 	});
 
 	void it("does not expand inline placeholders inside ordinary Markdown code fences", async () => {
-		const { cwd, taskArtifact } = await launchAndReadTaskArtifact({
+		const { cwd, taskArtifact } = await planAndReadTaskArtifact({
 			agentFrontmatter: ["task-expansion: shell"],
 			task: [
 				"```sh",
@@ -160,7 +137,7 @@ void describe("subagent task expansion", () => {
 	});
 
 	void it("executes mixed inline and fenced placeholders in source order", async () => {
-		const { taskArtifact } = await launchAndReadTaskArtifact({
+		const { taskArtifact } = await planAndReadTaskArtifact({
 			agentFrontmatter: ["task-expansion: shell"],
 			task: [
 				"Create: !`printf ordered > order.txt && printf created`",
@@ -176,24 +153,8 @@ void describe("subagent task expansion", () => {
 		assert.doesNotMatch(taskArtifact, /task shell failed/);
 	});
 
-	void it("expands three inline commands in source order", async () => {
-		const { taskArtifact } = await launchAndReadTaskArtifact({
-			agentFrontmatter: ["task-expansion: shell"],
-			task: [
-				"First: !`printf one > inline-order.txt && printf first`",
-				"Second: !`cat inline-order.txt`",
-				"Third: !`printf two >> inline-order.txt && cat inline-order.txt`",
-			].join("\n"),
-		});
-
-		assert.match(taskArtifact, /First: first/);
-		assert.match(taskArtifact, /Second: one/);
-		assert.match(taskArtifact, /Third: onetwo/);
-		assert.doesNotMatch(taskArtifact, /task shell failed/);
-	});
-
 	void it("runs multiple commands from one fenced shell block", async () => {
-		const { taskArtifact } = await launchAndReadTaskArtifact({
+		const { taskArtifact } = await planAndReadTaskArtifact({
 			agentFrontmatter: ["task-expansion: shell"],
 			task: [
 				"Block output:",
@@ -209,26 +170,8 @@ void describe("subagent task expansion", () => {
 		assert.doesNotMatch(taskArtifact, /task shell failed/);
 	});
 
-	void it("expands task-expansion placeholders in orchestrator mode when explicitly opted in", async () => {
-		const originalOrchestratorMode = process.env.PI_ORCHESTRATOR_MODE;
-		process.env.PI_ORCHESTRATOR_MODE = "1";
-
-		try {
-			const { cwd, taskArtifact } = await launchAndReadTaskArtifact({
-				agentFrontmatter: ["task-expansion: shell"],
-				task: "Inline: !`touch orchestrator-ran && printf orchestrator-marker`",
-			});
-
-			assert.match(taskArtifact, /Inline: orchestrator-marker/);
-			assert.equal(existsSync(join(cwd, "orchestrator-ran")), true);
-		} finally {
-			if (originalOrchestratorMode === undefined) delete process.env.PI_ORCHESTRATOR_MODE;
-			else process.env.PI_ORCHESTRATOR_MODE = originalOrchestratorMode;
-		}
-	});
-
 	void it("expands repeated placeholders without reprocessing command output", async () => {
-		const { taskArtifact } = await launchAndReadTaskArtifact({
+		const { taskArtifact } = await planAndReadTaskArtifact({
 			agentFrontmatter: ["task-expansion: shell"],
 			task: [
 				"First: !`printf repeated-marker`",

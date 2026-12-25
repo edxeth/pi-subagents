@@ -71,7 +71,7 @@ export function filterDeniedEnv(env: Record<string, string>, patterns: string[])
 	);
 }
 
-export function stripVolatileShellEnv(env: Record<string, string>) {
+function stripVolatileShellEnv(env: Record<string, string>) {
 	const volatileKeys: readonly string[] = VOLATILE_SHELL_ENV_KEYS;
 
 	return Object.fromEntries(Object.entries(env).filter(([key]) => !volatileKeys.includes(key)));

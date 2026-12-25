@@ -89,7 +89,7 @@ function systemPromptArgs(launch: CoordinatedSubagentLaunch, params: SubagentPar
 	}).promptArgs;
 }
 
-export function taskPromptArgs(taskArg: string, directTask: boolean) {
+function taskPromptArgs(taskArg: string, directTask: boolean) {
 	return directTask ? ["", taskArg] : [taskArg];
 }
 

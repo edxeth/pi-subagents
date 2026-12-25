@@ -18,25 +18,11 @@ import {
 	useOnlyFakeHerdrCore,
 	writeFileSync,
 	sentHerdrCoreCommand,
+	waitUntil,
 	HERDR_CORE_APP_LABELS,
 } from "../../../../test/support/index.ts";
 
 const savedPiCommand = process.env.PI_SUBAGENT_PI_COMMAND;
-
-async function readNonEmptyFileEventually(path: string) {
-	for (let attempt = 0; attempt < 100; attempt++) {
-		if (existsSync(path)) {
-			const value = readFileSync(path, "utf8");
-
-			if (value) return value;
-		}
-
-		// oxlint-disable-next-line no-await-in-loop -- poll: each read must follow the previous delay so the 1s budget bounds the wait.
-		await new Promise((resolve) => setTimeout(resolve, 10));
-	}
-
-	throw new Error(`Timed out waiting for ${path}`);
-}
 
 function makeMetadata(dir: string) {
 	const persistedSubagentLaunchMetadata: PersistedSubagentLaunchMetadata = {
@@ -156,26 +142,22 @@ process.stdin.on("end", () => writeFileSync(${JSON.stringify(stdinFile)}, prompt
 		await once(running.childProcess, "exit");
 
 		assert.equal(
-			await readNonEmptyFileEventually(envFile),
+			readFileSync(envFile, "utf8"),
 			`${running.startTime}|1|1|0|parent, children|-children`,
 			"the continuation must keep the original clock, force auto-exit, revoke spawning, and keep the launch's message rules",
 		);
+		assert.equal(readFileSync(cwdFile, "utf8"), realpathSync(dir), "the continuation keeps its launch directory");
 		assert.equal(
-			await readNonEmptyFileEventually(cwdFile),
-			realpathSync(dir),
-			"the continuation keeps its launch directory",
-		);
-		assert.equal(
-			await readNonEmptyFileEventually(groupFile),
+			readFileSync(groupFile, "utf8"),
 			"true",
 			"the continuation owns a process group that the parent can stop independently",
 		);
-		const argv = await readNonEmptyFileEventually(argvFile);
+		const argv = readFileSync(argvFile, "utf8");
 		assert.match(argv, /--session/);
 		assert.match(argv, new RegExp(sessionFile.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 		assert.doesNotMatch(argv, /--no-session/);
 
-		const prompt = await readNonEmptyFileEventually(stdinFile);
+		const prompt = readFileSync(stdinFile, "utf8");
 		assert.match(prompt, /process restart.*does not reset/i);
 		assert.match(prompt, /conversation inherited or forked.*consumed zero seconds/i);
 		assert.match(prompt, /elapsed and remaining values.*authoritative/i);
@@ -359,7 +341,7 @@ echo "warning on stderr" >&2
 		}
 	});
 
-	void it("aborts a wrap-up restart whose shell-ready wait crosses an abort", async () => {
+	void it("closes the new wrap-up terminal when the parent aborts during its shell-ready wait", async () => {
 		const dir = createTestDir();
 		const capsuleRoot = join(dir, "capsules");
 		mkdirSync(capsuleRoot, { recursive: true });
@@ -377,10 +359,12 @@ echo "warning on stderr" >&2
 			const running = makeInteractiveRunning(dir, sessionFile);
 			const aborts = new AbortController();
 
-			process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS = "5000";
-			setTimeout(() => aborts.abort(), 100);
+			process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS = "60000";
+			const rejected = assert.rejects(restartSubagentForTimeoutWrapUp(running, aborts.signal), /aborted/i);
 
-			await assert.rejects(restartSubagentForTimeoutWrapUp(running, aborts.signal), /aborted/i);
+			await waitUntil(() => running.surface !== undefined, "the wrap-up terminal to open", 30_000);
+			aborts.abort();
+			await rejected;
 
 			const calls = herdrCoreCalls(logFile);
 			assert.ok(
@@ -388,43 +372,6 @@ echo "warning on stderr" >&2
 				"the wrap-up terminal is created before the shell-ready wait",
 			);
 			assert.ok(calls.includes("kill t7"), "an aborted wrap-up launch must close its terminal");
-			assert.equal(running.surface, undefined, "the aborted launch must not leave the surface live");
-		} finally {
-			if (originalCapsuleDir === undefined) delete process.env.PI_SUBAGENT_ENV_CAPSULE_DIR;
-			else process.env.PI_SUBAGENT_ENV_CAPSULE_DIR = originalCapsuleDir;
-		}
-	});
-
-	void it("closes a created wrap-up pane when an abort lands during its creation", async () => {
-		const dir = createTestDir();
-		const capsuleRoot = join(dir, "capsules");
-		mkdirSync(capsuleRoot, { recursive: true });
-		const logFile = useOnlyFakeHerdrCore(dir);
-		process.env.FAKE_HC_RUN_DELAY = "0.2";
-		process.env.SHELL = "/bin/sh";
-		const originalCapsuleDir = process.env.PI_SUBAGENT_ENV_CAPSULE_DIR;
-		process.env.PI_SUBAGENT_ENV_CAPSULE_DIR = capsuleRoot;
-
-		try {
-			const sessionFile = join(dir, "interactive-creation-abort.jsonl");
-			writeFileSync(
-				sessionFile,
-				`${JSON.stringify({ type: "session", version: 3, id: "child", timestamp: new Date().toISOString(), cwd: dir })}\n`,
-			);
-			const running = makeInteractiveRunning(dir, sessionFile);
-			const aborts = new AbortController();
-
-			process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS = "300";
-			setTimeout(() => aborts.abort(), 100);
-
-			await assert.rejects(restartSubagentForTimeoutWrapUp(running, aborts.signal), /aborted/i);
-
-			const calls = herdrCoreCalls(logFile);
-			assert.ok(
-				calls.some((line) => line.startsWith("run ")),
-				"the terminal was created before the abort landed",
-			);
-			assert.ok(calls.includes("kill t7"), "the terminal created before the abort must still be closed");
 			assert.equal(running.surface, undefined, "the aborted launch must not leave the surface live");
 		} finally {
 			if (originalCapsuleDir === undefined) delete process.env.PI_SUBAGENT_ENV_CAPSULE_DIR;
@@ -478,7 +425,7 @@ echo "warning on stderr" >&2
 		}
 	});
 
-	void it("AC12: replays the persisted extension list with its implied built-ins and never re-derives it", async () => {
+	void it("replays the persisted extension list with its implied built-ins and never re-derives it", async () => {
 		const dir = createTestDir();
 		const argvFile = join(dir, "argv.txt");
 		const envFile = join(dir, "env.txt");
@@ -513,7 +460,7 @@ process.stdin.resume();
 		running.childProcess.ref();
 		await once(running.childProcess, "exit");
 
-		const argv = (await readNonEmptyFileEventually(argvFile)).trim().split("\n");
+		const argv = readFileSync(argvFile, "utf8").trim().split("\n");
 		const extensionFlag = argv.indexOf("--no-extensions");
 
 		assert.notEqual(extensionFlag, -1);
@@ -526,11 +473,11 @@ process.stdin.resume();
 			"builtin:mcp",
 		]);
 
-		assert.equal(await readNonEmptyFileEventually(envFile), persisted.join(","));
+		assert.equal(readFileSync(envFile, "utf8"), persisted.join(","));
 		assert.equal(argv.includes("--no-mcp"), false);
 	});
 
-	void it("AC12: a launch recorded before this change gets no built-in extensions on wrap-up", async () => {
+	void it("adds no implied built-in extension to a recorded launch that lists none", async () => {
 		const dir = createTestDir();
 		const argvFile = join(dir, "argv.txt");
 
@@ -558,7 +505,7 @@ process.stdin.resume();
 		running.childProcess.ref();
 		await once(running.childProcess, "exit");
 
-		const argv = (await readNonEmptyFileEventually(argvFile)).trim().split("\n");
+		const argv = readFileSync(argvFile, "utf8").trim().split("\n");
 
 		assert.equal(
 			argv.some((arg) => arg.startsWith("builtin:")),

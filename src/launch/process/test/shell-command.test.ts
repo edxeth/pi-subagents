@@ -1,4 +1,5 @@
 import { existsSync, statSync } from "node:fs";
+import { resolve } from "node:path";
 import {
 	assert,
 	createTestDir,
@@ -8,17 +9,11 @@ import {
 	rmSync,
 	writeExecutable,
 } from "../../../../test/support/index.ts";
-import { runChildArgv } from "../run-child-argv.ts";
 import { buildInteractiveShellCommand } from "../shell-command.ts";
 
-const LAUNCHER_PATH = runChildArgv("/capsule.json").at(-2) ?? "";
+const LAUNCHER_PATH = resolve(import.meta.dirname, "..", "run-child.mjs");
 
 void describe("interactive shell command builder", () => {
-	void it("exposes a packaged launcher path", () => {
-		assert.ok(LAUNCHER_PATH.endsWith("run-child.mjs"));
-		assert.equal(existsSync(LAUNCHER_PATH), true);
-	});
-
 	void it("builds a command that carries only paths, and a capsule that carries the launch", () => {
 		const root = createTestDir();
 		const fakePi = writeExecutable(root, "fake-pi", "#!/bin/sh\nexit 0\n");
@@ -36,7 +31,8 @@ void describe("interactive shell command builder", () => {
 
 			assert.ok(command.startsWith("trap "));
 			assert.ok(command.includes("cd '/some/cwd' && "));
-			assert.ok(command.includes(LAUNCHER_PATH));
+			assert.ok(command.includes(LAUNCHER_PATH), "the command runs the packaged launcher");
+			assert.equal(existsSync(LAUNCHER_PATH), true);
 			assert.ok(command.includes(capsulePath));
 			assert.ok(!command.includes("leaky-secret-value"));
 			assert.ok(!command.includes("override-secret"));

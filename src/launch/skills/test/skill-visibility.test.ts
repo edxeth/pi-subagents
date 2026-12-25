@@ -124,7 +124,7 @@ void describe("skill visibility annotations", () => {
 		await assert.rejects(() => buildSkillLaunchPlanForTest("none,none", undefined, dir, dir), /do not mix these forms/);
 	});
 
-	void it("preserves duplicate plain entries in launch args as before", async () => {
+	void it("passes a skill listed twice to the child twice", async () => {
 		const dir = createTestDir();
 		const tdd = writeSkill(dir, "tdd");
 		const plan = await buildSkillLaunchPlanForTest("tdd, tdd", undefined, dir, dir);

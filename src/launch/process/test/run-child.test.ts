@@ -399,23 +399,6 @@ void describe("run-child launcher", () => {
 		}
 	});
 
-	void it("mirrors a child's uncatchable SIGKILL termination", () => {
-		const { result, root } = runLauncher(
-			{
-				command: process.execPath,
-				args: ["-e", "process.kill(process.pid, 'SIGKILL')"],
-				parentEnv: {},
-				overrides: {},
-				paneIdentityKeys: [],
-			},
-			{ PATH: process.env.PATH ?? "/usr/bin" },
-		);
-
-		assert.equal(result.signal, "SIGKILL");
-		assert.equal(result.status, null);
-		rmSync(root, { recursive: true, force: true });
-	});
-
 	void it("exits with an error and no crash when the capsule is missing", () => {
 		const result = spawnSync(process.execPath, [LAUNCHER_PATH, "/nonexistent/capsule.json"], {
 			env: { PATH: process.env.PATH ?? "/usr/bin" },

@@ -39,12 +39,18 @@ import { restartSubagentForTimeoutWrapUp } from "${SOURCE}/launch/process/timeou
 import { startTimeoutWrapUpWithinDeadline } from "${SOURCE}/child-run/timeout/timeout-restart.ts";
 const SESSION_FILE = \`\${process.env.TMPDIR}/example.jsonl\`;
 const running = ${RUNNING};
-const started = Date.now();
 const parent = new AbortController();
-if (process.argv[2] === "abort") setTimeout(() => parent.abort(), 200);
+if (process.argv[2] === "abort") {
+	const starting = setInterval(() => {
+		if (!running.childProcess) return;
+		clearInterval(starting);
+		running.childProcess.once("spawn", () => console.log("START_WAIT_OVER"));
+		parent.abort();
+	}, 10);
+}
 const result = await startTimeoutWrapUpWithinDeadline(running, parent.signal, {
 	restart: (current, signal) => restartSubagentForTimeoutWrapUp(current, signal),
-	stopStarted: async (current) => { console.log("STOPPED_AFTER_MS", Date.now() - started); current.childProcess?.stopWatching(); },
+	stopStarted: async (current) => { console.log("STOPPED", current.hostedTerminal); current.childProcess?.stopWatching(); },
 	handedOff: new AbortController().signal,
 });
 console.log("RESULT", result.kind);
@@ -60,7 +66,6 @@ function runUnheldParent(testSignal: AbortSignal, fixture: keyof typeof FIXTURES
 	writeFileSync(join(bin, "herdr-core"), FAKE_HERDR_CORE);
 	chmodSync(join(bin, "herdr-core"), 0o755);
 	writeFileSync(script, FIXTURES[fixture]);
-	const started = Date.now();
 
 	const child = spawn(process.execPath, [script, argument], {
 		env: { HOME: dir, TMPDIR: dir, HC_TERMINAL_ID: "t1", PATH: `${bin}:${process.env.PATH ?? ""}` },
@@ -73,9 +78,9 @@ function runUnheldParent(testSignal: AbortSignal, fixture: keyof typeof FIXTURES
 	child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
 	child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
 
-	return new Promise<{ output: string; code: number | null; elapsedMs: number }>((done, fail) => {
+	return new Promise<{ output: string; code: number | null }>((done, fail) => {
 		child.once("error", fail);
-		child.once("close", (code) => done({ output, code, elapsedMs: Date.now() - started }));
+		child.once("close", (code) => done({ output, code }));
 	});
 }
 
@@ -96,10 +101,10 @@ void describe("a parent process that nothing else keeps alive, while a hosted ch
 
 	void it("stops a starting hosted restart as soon as the parent cancels, not at the start timeout", async (t) => {
 		const run = await runUnheldParent(t.signal, "restart", "abort");
-		const stoppedAfterMs = Number(/STOPPED_AFTER_MS (\d+)/.exec(run.output)?.[1] ?? Number.NaN);
 
 		assert.match(run.output, /RESULT cancelled/, run.output);
-		assert.ok(stoppedAfterMs < 4000, `stopped after ${stoppedAfterMs} ms: ${run.output}`);
+		assert.match(run.output, /STOPPED t7/, run.output);
+		assert.doesNotMatch(run.output, /START_WAIT_OVER/, "the stop came before the start timeout ended the wait");
 	});
 
 	void it("keeps hearing a hosted child's error after the caller cancelled the wait, so a failed stop cannot crash the parent", async () => {
