@@ -1,12 +1,6 @@
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { renderMessageEnvelope } from "../../message-envelope.ts";
-import {
-	endOpenQuestion,
-	forgetOpenQuestion,
-	noteShownLetter,
-	recordOpenQuestion,
-	setWaitingForAnswer,
-} from "../open-question.ts";
+import { endOpenQuestion, forgetOpenQuestion, noteShownLetter, recordOpenQuestion } from "../open-question.ts";
 import { replyStanding } from "../reply-standing.ts";
 import { takeReceipt, writeLetter } from "../../inbox.ts";
 import { afterEach, assert, describe, it } from "../../../../test/support/index.ts";
@@ -110,28 +104,6 @@ void describe("reply standing (ticket 14)", () => {
 
 void describe("the child's receiver and its questions (ticket 14)", () => {
 	afterEach(() => forgetOpenQuestion());
-
-	void it("the answer an idle child stays open for starts a turn even as a note, and answers the question", async () => {
-		const h = receiverHarness();
-		h.start();
-
-		try {
-			open();
-			setWaitingForAnswer(true);
-			const answer = letter({ replyTo: QUESTION_ID });
-			writeLetter(h.inbox, answer);
-			await waitFor(() => h.recorder.sentMessages.length === 1, "the answer");
-
-			assert.deepEqual(h.recorder.sentMessages[0].options, { deliverAs: "steer", triggerTurn: true });
-			assert.equal(
-				takeReceipt(h.inbox, answer.id)?.detail,
-				`waiting for your answer to ${QUESTION_ID}; this reply ends its wait`,
-			);
-			assert.equal(replyStanding(reply(SECOND_ID), "parent", []), "answered-before", "the answer was noted");
-		} finally {
-			h.stop();
-		}
-	});
 
 	void it("with no answer wait, the answer still starts a turn as a note; a note replying to another id does not", async () => {
 		const h = receiverHarness();

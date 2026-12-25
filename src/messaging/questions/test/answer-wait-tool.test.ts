@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { watch } from "node:fs";
-import { setTimeout as delay } from "node:timers/promises";
+import { setInterval as loopTurns } from "node:timers/promises";
 import type { TestContext } from "node:test";
 import { publishLetter } from "../../message-sender.ts";
 import { awaitedQuestionId, noteShownLetter, openQuestion } from "../open-question.ts";
@@ -26,7 +26,22 @@ const PRESENCE_POLL_MS = 2000;
 
 const PARENT = { inbox: "", name: "root", agent: "", cwd: "/repo" };
 
-const SHOW_MS = 3000;
+const WAIT_TURNS = 1000;
+
+const TURN_MS = 5;
+
+async function waitFor(condition: () => boolean, what: string) {
+	let turns = 0;
+
+	if (condition()) return;
+
+	for await (const _ of loopTurns(TURN_MS)) {
+		if (condition()) return;
+		turns += 1;
+
+		if (turns === WAIT_TURNS) throw new Error(`No ${what} after ${turns} turns of the event loop`);
+	}
+}
 
 function idleBudget() {
 	return { PI_SUBAGENT_IDLE_TIMEOUT: "180", PI_SUBAGENT_TIMEOUT_STARTED_AT: String(Date.now()) };
@@ -39,16 +54,6 @@ interface WaitingChild {
 	wait(): Promise<ToolResult>;
 	shutdowns(): number;
 	send(kind: "note" | "request", body: string, replyTo?: string): string;
-}
-
-async function waitFor(condition: () => boolean, what: string) {
-	const deadline = Date.now() + SHOW_MS;
-
-	while (!condition()) {
-		if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
-		// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature
-		await delay(5);
-	}
 }
 
 async function settled(pending: Promise<unknown>) {
@@ -148,9 +153,9 @@ void describe("subagent_wait_answer and letters that are not the answer (ticket 
 		const pending = asking.wait();
 
 		const note = asking.send("note", "FYI: the build is green.");
-		await waitFor(() => wasShown(asking.child, note), "the note to be shown");
+		await waitFor(() => wasShown(asking.child, note), "note shown");
 		let receipt: ReturnType<typeof takeReceipt>;
-		await waitFor(() => (receipt = takeReceipt(asking.inbox, note)) !== undefined, "the note's receipt");
+		await waitFor(() => (receipt = takeReceipt(asking.inbox, note)) !== undefined, "receipt of the note");
 		assert.equal(await settled(pending), false, "a note does not end the wait");
 		assert.equal(
 			receipt?.detail,
@@ -201,7 +206,7 @@ void describe("subagent_wait_answer and letters that are not the answer (ticket 
 	void it("a request shown before the wait and not yet in the session returns the wait at once; once the session holds it, the wait waits", async (t) => {
 		const asking = await askingChild(t, idleBudget());
 		const request = asking.send("request", "Check the build first.");
-		await waitFor(() => wasShown(asking.child, request), "the request to be shown");
+		await waitFor(() => wasShown(asking.child, request), "request shown");
 
 		const first = await asking.wait();
 		assert.match(textOf(first), /^A request from your parent is still queued for you: it follows as a message\./);
@@ -219,7 +224,7 @@ void describe("subagent_wait_answer and letters that are not the answer (ticket 
 		const pending = asking.wait();
 		await waitFor(
 			() => readAnswerWaitSidecar(asking.child.sessionFile)?.questionId === asking.id,
-			"the wait's declaration",
+			"declaration of the wait",
 		);
 		assert.equal(await settled(pending), false, "a wake the session holds was read: the wait waits");
 
@@ -239,7 +244,7 @@ void describe("subagent_wait_answer and letters that are not the answer (ticket 
 		assert.ok(!wasShown(asking.child, answer), "nothing reads the inbox after the cutoff");
 
 		const pending = asking.wait();
-		await waitFor(() => wasShown(asking.child, answer), "the reopened receiver to show the reply");
+		await waitFor(() => wasShown(asking.child, answer), "reply shown by the reopened receiver");
 		assert.equal(
 			await settled(pending),
 			true,

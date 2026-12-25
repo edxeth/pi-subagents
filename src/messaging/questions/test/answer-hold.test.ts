@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import type { TestContext } from "node:test";
+import { setInterval as loopTurns } from "node:timers/promises";
 import type { TerminalInputHandler } from "@earendil-works/pi-coding-agent";
 import { publishLetter } from "../../message-sender.ts";
 import { awaitedQuestionId, noteShownLetter, openQuestion, wakesAnswerWait } from "../open-question.ts";
@@ -33,7 +34,22 @@ const DEADLINE_SECONDS = 60;
 
 const PRESENCE_POLL_MS = 2000;
 
-const ANSWER_WAIT_LIMIT_MS = 5000;
+const WAIT_TURNS = 1000;
+
+const TURN_MS = 5;
+
+async function waitFor(condition: () => boolean, what: string) {
+	let turns = 0;
+
+	if (condition()) return;
+
+	for await (const _ of loopTurns(TURN_MS)) {
+		if (condition()) return;
+		turns += 1;
+
+		if (turns === WAIT_TURNS) throw new Error(`No ${what} after ${turns} turns of the event loop`);
+	}
+}
 
 const INTERACTIVE_AUTO_EXIT = {
 	PI_SUBAGENT_SURFACE: "pane-1",
@@ -132,17 +148,9 @@ async function receivingPaneWithOpenQuestion(t: TestContext, env: ChildEnv = {})
 }
 
 async function nthShown(runtime: Runtime, count: number) {
-	const limit = performance.now() + ANSWER_WAIT_LIMIT_MS;
+	await waitFor(() => runtime.recorder.sentMessages.length >= count, `letter ${count} from the receiver`);
 
-	while (runtime.recorder.sentMessages.length < count && performance.now() < limit) {
-		// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature; setTimeout is mocked here
-		await new Promise((done) => setImmediate(done));
-	}
-
-	const shown = runtime.recorder.sentMessages[count - 1];
-	assert.ok(shown, `the receiver showed letter ${count}`);
-
-	return shown;
+	return runtime.recorder.sentMessages[count - 1];
 }
 
 function publishLetterOf(pane: Pane, kind: "note" | "request", replyTo: string | undefined) {
@@ -172,33 +180,6 @@ function endTurn(t: TestContext, pane: Runtime, text = REPORT) {
 
 function lastStatus(pane: Runtime) {
 	return pane.ctx.ui.statuses.at(-1)?.text;
-}
-
-function publishAnswer(pane: Pane, replyTo: string) {
-	const id = createLetterId();
-	const parent = { inbox: pane.child.parentInbox, name: "root", agent: "", cwd: "/repo" };
-	publishLetter(
-		{ label: "scout", inbox: inboxPathForSession(pane.child.sessionFile) },
-		parent,
-		{ kind: "note", body: "Use schema v2.", replyTo },
-		id,
-	);
-
-	return id;
-}
-
-async function firstShown(runtime: Runtime) {
-	const limit = performance.now() + ANSWER_WAIT_LIMIT_MS;
-
-	while (runtime.recorder.sentMessages.length === 0 && performance.now() < limit) {
-		// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature; setTimeout is mocked here
-		await new Promise((done) => setImmediate(done));
-	}
-
-	const shown = runtime.recorder.sentMessages[0];
-	assert.ok(shown, "the receiver showed the letter");
-
-	return shown;
 }
 
 void describe("an interactive auto-exit child waits for its answer (ticket 14)", () => {
@@ -350,12 +331,7 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 			);
 		});
 
-		const limit = performance.now() + ANSWER_WAIT_LIMIT_MS;
-
-		while (next.recorder.sentMessages.length < 2 && performance.now() < limit) {
-			// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature; setTimeout is mocked here
-			await new Promise((done) => setImmediate(done));
-		}
+		await nthShown(next, 2);
 
 		const [answer, later] = next.recorder.sentMessages;
 		assert.deepEqual(answer.message.details, {
@@ -596,16 +572,6 @@ void describe("isEscapeKey", () => {
 	});
 });
 
-async function realWaitUntil(done: () => boolean, ms: number, what: string) {
-	const until = performance.now() + ms;
-
-	while (!done()) {
-		if (performance.now() > until) throw new Error(`Timed out waiting for ${what}`);
-		// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature
-		await new Promise((resolve) => setImmediate(resolve));
-	}
-}
-
 async function paneWithQueuedQuestion(t: TestContext) {
 	const child = loadChild(t, { env: INTERACTIVE_AUTO_EXIT });
 	const result = await child.ask({});
@@ -625,7 +591,7 @@ void describe("an interactive auto-exit child holding for a queued question read
 		assert.match(lastStatus(pane) ?? "", new RegExp(`Waiting for your parent's answer to ${pane.id}`));
 
 		answerLetters(pane.child.parentInbox, "declined", "your parent waits for your result");
-		await realWaitUntil(() => sidecar(pane.child.sessionFile) !== undefined, 3000, "the outcome");
+		await waitFor(() => sidecar(pane.child.sessionFile) !== undefined, "outcome");
 
 		assert.deepEqual(sidecar(pane.child.sessionFile), {
 			type: "ping",
@@ -642,7 +608,7 @@ void describe("an interactive auto-exit child holding for a queued question read
 		endTurn(t, pane);
 
 		answerLetters(pane.child.parentInbox, "dropped", "its reply_to is not a message id");
-		await realWaitUntil(() => sidecar(pane.child.sessionFile) !== undefined, 3000, "the outcome");
+		await waitFor(() => sidecar(pane.child.sessionFile) !== undefined, "outcome");
 
 		assert.equal(sidecar(pane.child.sessionFile)?.type, "done", "no question is open, so the run completes");
 		t.mock.timers.tick(1);
@@ -661,7 +627,7 @@ void describe("an interactive auto-exit child with its own children still runnin
 		assert.match(lastStatus(pane) ?? "", /^Waiting for your parent's answer/);
 
 		answerLetters(pane.child.parentInbox, "dropped", "its reply_to is not a message id");
-		await realWaitUntil(() => openQuestion() === undefined, 3000, "the late drop");
+		await waitFor(() => openQuestion() === undefined, "late drop");
 		t.mock.timers.tick(1);
 
 		assert.equal(sidecar(pane.child.sessionFile), undefined, "no outcome while its own child runs");
@@ -734,7 +700,7 @@ void describe("an interactive auto-exit child with its own children still runnin
 		runningChildren = 0;
 		runStarting = true;
 		answerLetters(pane.child.parentInbox, "dropped", "its reply_to is not a message id");
-		await realWaitUntil(() => openQuestion() === undefined, 3000, "the late drop");
+		await waitFor(() => openQuestion() === undefined, "late drop");
 		t.mock.timers.tick(1);
 
 		assert.equal(sidecar(pane.child.sessionFile), undefined, "the report's run decides the end");
@@ -751,7 +717,7 @@ void describe("an interactive auto-exit child with its own children still runnin
 		assert.ok(openQuestion(), "the expired question is still open at the end of the turn");
 
 		answerLetters(pane.child.parentInbox, "dropped", "its reply_to is not a message id");
-		await realWaitUntil(() => openQuestion() === undefined, 3000, "the late drop");
+		await waitFor(() => openQuestion() === undefined, "late drop");
 		pane.recorder.emit({ type: "agent_settled", aborted: false }, pane.ctx);
 		t.mock.timers.tick(1);
 
@@ -873,10 +839,10 @@ void describe("an interactive child without auto-exit waits for its answer like 
 		let answerId = "";
 
 		const next = reload(t, pane, () => {
-			answerId = publishAnswer(pane, pane.id);
+			answerId = publishLetterOf(pane, "note", pane.id);
 		});
 
-		const shown = await firstShown(next);
+		const shown = await nthShown(next, 1);
 
 		assert.equal(JSON.stringify(shown.message.details).includes(answerId), true);
 		assert.deepEqual(shown.options, { deliverAs: "steer", triggerTurn: true }, "the answer wakes the child");
