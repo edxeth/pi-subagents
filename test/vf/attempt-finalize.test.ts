@@ -25,7 +25,7 @@ import {
 	SettleAbort,
 } from "../../src/vf/supervisor/verified-settle.ts";
 import { gitLine, gitOut, isolateGitForSuite } from "../support/git-repository.ts";
-import { assert, join } from "../support/index.ts";
+import { assert, join, waitUntil } from "../support/index.ts";
 import { adoptFixtureGroup, killFixtureGroups, reapedIdentity, startSleeperGroup } from "../support/process-groups.ts";
 import { provisionAttemptRun, settledRuntime } from "../support/attempt-runs.ts";
 import { RUN_TIMEOUT } from "../support/verified-runs.ts";
@@ -327,6 +327,27 @@ void describe("VF stop capture and candidate selection (real git, real processes
 		assert.equal(gitLine(fixture.repo, ["rev-parse", spec.internalBranch]), manifest.request.launchSnapshot?.commit);
 		assert.equal((await readRecord(spec.recordsFolder ?? "")).lastCaptureCommit, null, "no capture was recorded");
 		assert.equal(existsSync(join(spec.worktree, "work.txt")), true, "the folder and its work stay");
+	});
+
+	void it("captures a stopped attempt while another one still runs, and the other one once it stopped", async () => {
+		const fixture = await run("vf-stop-one-lingers", 2);
+		const { manifest } = fixture;
+		const reaped = await reapedIdentity();
+		const live = startSleeperGroup();
+		const stopped = settledRuntime(1, reaped.pid);
+		const lingering = settledRuntime(2, live.pid);
+		manifest.launchIntents = [1, 2];
+		manifest.candidates = [stopped, lingering];
+
+		const capturing = captureStoppedAttempts(manifest, RUN_TIMEOUT);
+		await waitUntil(() => stopped.capture !== undefined, "the capture of the stopped attempt", RUN_TIMEOUT);
+
+		assert.equal(lingering.capture, undefined, "the live attempt is not captured");
+
+		process.kill(-live.pid, "SIGKILL");
+		await capturing;
+
+		assert.ok(lingering.capture, lingering.captureError);
 	});
 
 	void it("excludes a completed attempt without a saved capture from verifier selection", async () => {
