@@ -41,6 +41,20 @@ For a live script, put its own variables after `$(...)`. The Git hooks remove th
 
 `npm run format` fixes the formatting, and `npm run lint:fix` applies the safe lint fixes. The [design record on lint rules](adr/0009-lint-rules-keep-code-and-tests-honest.md) explains the rules for comments and tests.
 
+## Write the docs
+
+The README and the pages under `docs/` are for people who use pi-subagents, and for their agents. Follow these rules when you change a page:
+
+1. Say what the reader types or sets, and what happens next. Leave out how the code does it. No function names, no source files, no internal folders.
+2. Show prompts, fields, settings, and commands that the reader enters. Do not show the calls that a model makes, and do not document tool parameters.
+3. Use plain words. The names are agent, parent, child, your session, task, report, field, background job, worktree, branch, and limit. A word that Pi shows on screen or needs in a file stays in code font, explained once.
+4. Use as few words as the meaning allows. A guide has about 100 lines at most.
+5. State the normal case and stop. Add an exception only when the reader would lose work, money, or a secret, or would get stuck without a message. Put that warning before the step that carries the risk.
+6. Open a page with what the reader can do with the feature and when to use it.
+7. Give each fact one home, and link to it from other pages. Field facts belong in [Agent definition fields](reference/frontmatter.md), variables in [Environment variables](reference/environment-variables.md), and shortcuts and files in [Settings and files](reference/settings.md).
+8. Describe the present version. What changed from version 2 belongs only in [Migrate from version 2](migrating-from-v2.md).
+9. Before you commit a change to a page, check each changed statement against the code and run each changed example as written.
+
 ## Git hooks
 
 `git commit` runs the static checks and the fast tests on your staged files. `git push` runs `npm run verify` on the last commit of each branch that you push. Neither includes unstaged or untracked work.
