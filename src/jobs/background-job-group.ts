@@ -1,6 +1,6 @@
 import { hasErrorCode } from "../error-code.ts";
 import { createProcessGroupInspector, type ProcessGroupInspector } from "../process/process-group-liveness.ts";
-import { armGroupKill } from "../process/process-group-stop.ts";
+import { confirmSignalledGroupStop } from "../process/process-group-stop.ts";
 import {
 	isZombieStat,
 	type ProcessRow,
@@ -10,6 +10,7 @@ import {
 	readProcessTableWithPs,
 	startedNear,
 } from "../process/process-table.ts";
+import { traceSubagentLaunch } from "../trace.ts";
 import type { Birth } from "./log/job-log-holders.ts";
 
 export type Leftovers = { kind: "processes"; members: Birth[] } | { kind: "unconfirmed" };
@@ -23,9 +24,9 @@ export type ProcessToolsLoader = () => Promise<ProcessTools>;
 
 export const JOB_STOP_ESCALATION_MS = 2000;
 
-export const STOP_VERDICT_MS = JOB_STOP_ESCALATION_MS + 500;
+const JOB_STOP_CONFIRM_MS = 500;
 
-const GROUP_POLL_MS = 50;
+export const STOP_VERDICT_MS = JOB_STOP_ESCALATION_MS + JOB_STOP_CONFIRM_MS;
 
 const MS_PER_SECOND = 1000;
 
@@ -39,43 +40,40 @@ export function signalGroup(pid: number, signal: NodeJS.Signals) {
 
 export const { groupExists } = createProcessGroupInspector();
 
+// WARNING: the caller has sent SIGTERM: a refused signal fails the stop that asked for it, before any timer is armed.
 export async function stopGroup(pid: number, inspector: ProcessGroupInspector) {
-	let escalation: ReturnType<typeof setTimeout> | undefined;
-	let giveUp: ReturnType<typeof setTimeout> | undefined;
+	const seenStopped = await confirmSignalledGroupStop({
+		pid,
+		inspector,
+		send: (signal) => signalGroup(pid, signal),
+		escalationMs: JOB_STOP_ESCALATION_MS,
+		confirmMs: JOB_STOP_CONFIRM_MS,
+	});
 
-	try {
-		escalation = armGroupKill(pid, inspector, (signal) => signalGroup(pid, signal), JOB_STOP_ESCALATION_MS);
-
-		const deadline = new Promise<"deadline">((resolve) => {
-			giveUp = setTimeout(() => resolve("deadline"), STOP_VERDICT_MS);
-		});
-
-		while (true) {
-			// oxlint-disable-next-line no-await-in-loop -- Polling: each scan follows the previous delay.
-			const live = await Promise.race([inspector.mayHaveLiveMembers(pid), deadline]);
-
-			if (live === false) return true;
-
-			if (live === "deadline") return inspector.knownStopped(pid);
-
-			// oxlint-disable-next-line no-await-in-loop -- Polling: each wait follows the previous scan.
-			await Promise.race([new Promise((resolve) => setTimeout(resolve, GROUP_POLL_MS)), deadline]);
-		}
-	} finally {
-		clearTimeout(escalation);
-		clearTimeout(giveUp);
-	}
+	return seenStopped || inspector.knownStopped(pid);
 }
 
 type ProcessRowsRead = { rows: ProcessRow[]; error?: undefined } | { rows?: undefined; error: string };
 
+function unreadableRows(error: string) {
+	traceSubagentLaunch("background-job.process-table-unreadable", { error });
+
+	const read: ProcessRowsRead = { error };
+
+	return read;
+}
+
+// WARNING: most callers take an unreadable table as "unconfirmed" and show no reason, so the reason goes to the trace log here.
 export async function readAllProcessRows(readProcessTable: ProcessTableReader = readProcessTableWithPs) {
 	try {
 		const rows = readProcessRows(await readProcessTable(PS_IDENTITY_ARGS));
 
-		return (rows === undefined ? { error: "(ps printed a row it does not know)" } : { rows }) satisfies ProcessRowsRead;
+		if (rows === undefined) return unreadableRows("(ps printed a row it does not know)");
+		const read: ProcessRowsRead = { rows };
+
+		return read;
 	} catch (error) {
-		return { error: `(ps): ${error instanceof Error ? error.message : String(error)}` } satisfies ProcessRowsRead;
+		return unreadableRows(`(ps): ${error instanceof Error ? error.message : String(error)}`);
 	}
 }
 

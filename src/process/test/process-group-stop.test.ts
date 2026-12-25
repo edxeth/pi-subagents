@@ -1,6 +1,7 @@
 import { mock } from "node:test";
 import type { ProcessGroupInspector } from "../process-group-liveness.ts";
-import { stopProcessGroup } from "../process-group-stop.ts";
+import { stopChildGroup } from "../process-group-stop.ts";
+import { ChildWithPid } from "../../../test/support/child-with-pid.ts";
 import { afterEach, assert, describe, it } from "../../../test/support/index.ts";
 
 const GROUP = 4242;
@@ -21,7 +22,7 @@ async function advance(ms: number) {
 	}
 }
 
-void describe("stopProcessGroup", () => {
+void describe("stopChildGroup", () => {
 	afterEach(() => mock.timers.reset());
 
 	void it("kills a group that ignores SIGTERM and gives its verdict after the caller's confirm time", async () => {
@@ -29,8 +30,7 @@ void describe("stopProcessGroup", () => {
 		const sent: NodeJS.Signals[] = [];
 		const verdicts: boolean[] = [];
 
-		const stopping = stopProcessGroup({
-			pid: GROUP,
+		const stopping = stopChildGroup(new ChildWithPid(GROUP), {
 			inspector: inspectorOf(() => true),
 			send: (signal) => sent.push(signal),
 			escalationMs: 200,
@@ -52,8 +52,7 @@ void describe("stopProcessGroup", () => {
 		mock.timers.enable({ apis: ["setTimeout"] });
 		const sent: NodeJS.Signals[] = [];
 
-		const stopping = stopProcessGroup({
-			pid: GROUP,
+		const stopping = stopChildGroup(new ChildWithPid(GROUP), {
 			inspector: inspectorOf(() => sent.length === 0),
 			send: (signal) => sent.push(signal),
 			escalationMs: 200,

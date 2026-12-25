@@ -69,15 +69,20 @@ export function createGroupStop({
 		}, escalationMs + confirmMs);
 	};
 
+	const arm = () => {
+		started = true;
+
+		if (pid) kill ??= armGroupKill(pid, inspector, send, escalationMs);
+		armDeadline();
+	};
+
 	return {
 		started: () => started,
 		armDeadline,
+		arm,
 		terminate() {
 			// WARNING: arm before signalling: the exit callback may run synchronously and dispose this stop.
-			started = true;
-
-			if (pid) kill ??= armGroupKill(pid, inspector, send, escalationMs);
-			armDeadline();
+			arm();
 			send("SIGTERM");
 		},
 		async ended() {
@@ -101,8 +106,10 @@ export function createGroupStop({
 
 type ConfirmedStopOptions = Omit<GroupStopOptions, "onDeadline">;
 
+type BeginStop = (stop: ReturnType<typeof createGroupStop>) => void;
+
 // WARNING: false means only that the group was not seen stopped before the deadline.
-export function stopProcessGroup(options: ConfirmedStopOptions, child?: BackgroundChildProcess) {
+function confirmGroupStop(options: ConfirmedStopOptions, begin: BeginStop, child?: BackgroundChildProcess) {
 	return new Promise<boolean>((resolve, reject) => {
 		const settle = (finish: () => void) => {
 			stop.dispose();
@@ -117,11 +124,16 @@ export function stopProcessGroup(options: ConfirmedStopOptions, child?: Backgrou
 		const stop = createGroupStop({ ...options, onDeadline: () => settle(() => resolve(false)) });
 
 		child?.on("error", onError);
-		stop.terminate();
+		begin(stop);
 		void stop.ended().then(() => settle(() => resolve(true)));
 	});
 }
 
 export function stopChildGroup(child: BackgroundChildProcess | undefined, options: Omit<ConfirmedStopOptions, "pid">) {
-	return stopProcessGroup({ ...options, pid: child?.pid }, child);
+	return confirmGroupStop({ ...options, pid: child?.pid }, (stop) => stop.terminate(), child);
+}
+
+// WARNING: for a group the caller has just sent SIGTERM itself, so that a refused signal is the caller's to report.
+export function confirmSignalledGroupStop(options: ConfirmedStopOptions) {
+	return confirmGroupStop(options, (stop) => stop.arm());
 }
