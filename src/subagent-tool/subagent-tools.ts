@@ -302,7 +302,7 @@ export function registerSubagentCoreTools(
 				"- Give parallel subagents non-overlapping tasks, unless the same work should go to several models.\n" +
 				getAfterLaunchPrompt(),
 			parameters: SubagentParams,
-			execute: async (toolCallId, params, signal, _onUpdate, ctx) => {
+			execute: async (_toolCallId, params, signal, _onUpdate, ctx) => {
 				const topLevelError = getBatchTopLevelError(params);
 
 				if (topLevelError) throw new Error(topLevelError);
@@ -311,7 +311,7 @@ export function registerSubagentCoreTools(
 
 				const prepared = getRequestedChildren(params).map((child) => prepareChildLaunch(child, isBatch, runtime, ctx));
 
-				const outcome = await launchPreparedChildren({ toolCallId, ctx, pi, runtime }, prepared, widthLimit);
+				const outcome = await launchPreparedChildren({ ctx, pi, runtime }, prepared, widthLimit);
 
 				if (outcome.launched === undefined) return getSpawnWidthError(outcome.refusal);
 				const { launched } = outcome;

@@ -75,7 +75,7 @@ export function resolveSubagentWorktree(
 	return agentDefs?.worktree ?? env[WORKTREE_DEFAULT_ENV] === "1";
 }
 
-export function resolveSubagentReportContextUsage(agentDefs: AgentDefaults | null) {
+export function resolveSubagentReportContextUsage(agentDefs: Pick<AgentDefaults, "reportContextUsage"> | null) {
 	return agentDefs?.reportContextUsage ?? true;
 }
 
@@ -132,7 +132,7 @@ export function shouldPersistNoSessionForTimeoutWrapUp(source: SubagentTimeoutSo
 	return resolveSubagentTimeoutState(source).timeoutWarnThreshold !== undefined;
 }
 
-export function resolveSubagentParentClosePolicy(agentDefs: AgentDefaults | null) {
+export function resolveSubagentParentClosePolicy(agentDefs: Pick<AgentDefaults, "parentClosePolicy"> | null) {
 	return (agentDefs?.parentClosePolicy ?? "terminate") satisfies ParentClosePolicy;
 }
 

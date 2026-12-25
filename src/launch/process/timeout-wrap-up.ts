@@ -18,7 +18,6 @@ import { closeSurface, createSurface, sendShellCommand } from "../../mux.ts";
 import { clearSubagentExitSidecar } from "../../session/exit-sidecar.ts";
 import { getDoneSentinelFile, type StoredSubagentLaunchMetadata } from "../../session/session-files.ts";
 import { formatTimeoutWarning } from "../../child-run/timeout/timeout-messages.ts";
-import { SPAWNING_TOOL_NAMES } from "../../tools/tool-names.ts";
 import type { RunningSubagent } from "../../types.ts";
 import { untilChildSpawns } from "./child-start-wait.ts";
 import { limitStartedAt } from "../../child-run/timeout/timeout-budget.ts";
@@ -89,7 +88,7 @@ function buildWrapUpEnv(metadata: StoredSubagentLaunchMetadata, running: Running
 		contextWarnThreshold: undefined,
 		contextWarnStep: undefined,
 		spawnGrant: { budget: 0, spawnable: [], width: null },
-		deniedTools: new Set([...(metadata.denyTools ?? []), ...SPAWNING_TOOL_NAMES]),
+		deniedTools: metadata.denyTools ?? [],
 		// WARNING: a wrap-up run calls no tool, so it gets no exec_command.
 		execCommand: false,
 		extensions: metadata.extensions ?? INHERITED,

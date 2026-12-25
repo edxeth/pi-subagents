@@ -1,7 +1,12 @@
 import type { SurfaceOwner } from "../mux/herdr-core-placement.ts";
 import type { RunningChildWorktree } from "../worktree/lifecycle/worktree-record-writes.ts";
 import { launchAddresses } from "../launch-contract/child-launch-env.ts";
-import { resolveSubagentIdleAlert, resolveSubagentTimeoutState } from "../launch/policy.ts";
+import {
+	resolveSubagentIdleAlert,
+	resolveSubagentParentClosePolicy,
+	resolveSubagentReportContextUsage,
+	resolveSubagentTimeoutState,
+} from "../launch/policy.ts";
 import { newRunId } from "../launch/process/running-record.ts";
 import type { ResumeEnvPlan } from "./resume-env.ts";
 import type { ResumeLaunchMetadata } from "../session/session-resume.ts";
@@ -35,11 +40,13 @@ export function buildResumedRunningRecord(options: {
 		mode: metadata.mode,
 		executionState: "running",
 		deliveryState: "detached",
-		parentClosePolicy: invocationMetadata?.parentClosePolicy ?? metadata.parentClosePolicy ?? "terminate",
+		parentClosePolicy: resolveSubagentParentClosePolicy({
+			parentClosePolicy: invocationMetadata?.parentClosePolicy ?? metadata.parentClosePolicy,
+		}),
 		async,
 		blocking: !async,
 		autoExit: options.autoExit,
-		reportContextUsage: invocationMetadata?.reportContextUsage ?? true,
+		reportContextUsage: resolveSubagentReportContextUsage(invocationMetadata ?? null),
 		...resolveSubagentTimeoutState({
 			timeout: envPlan.resumedTimeout,
 			idleTimeout: envPlan.resumedIdleTimeout,

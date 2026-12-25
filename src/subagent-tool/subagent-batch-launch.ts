@@ -23,7 +23,6 @@ import type { SubagentToolRuntime } from "./subagent-tools.ts";
 import { worktreeFallbackWarning } from "../worktree/lifecycle/worktree-launch.ts";
 
 export interface LaunchCall {
-	toolCallId: string;
 	ctx: ExtensionContext;
 	pi: ExtensionAPI;
 	runtime: SubagentToolRuntime;
@@ -66,14 +65,13 @@ async function launchSubagentByMode(
 	return running;
 }
 
-function buildSubagentLaunchContext({ toolCallId, ctx, pi }: LaunchCall, autoExit: true | undefined) {
+function buildSubagentLaunchContext({ ctx, pi }: LaunchCall, autoExit: true | undefined) {
 	const parentModelRef = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined;
 
 	return {
 		sessionManager: ctx.sessionManager,
 		cwd: ctx.cwd,
 		isProjectTrusted: () => ctx.isProjectTrusted(),
-		launchToolCallId: toolCallId,
 		autoExit,
 		modelRegistry: ctx.modelRegistry,
 		parentModelRef,
@@ -82,11 +80,11 @@ function buildSubagentLaunchContext({ toolCallId, ctx, pi }: LaunchCall, autoExi
 }
 
 export function resolveLaunchTerms(
-	{ child, agentDefs, background }: Omit<PreparedChildLaunch, "warning">,
+	{ child, agentDefs }: Pick<PreparedChildLaunch, "child" | "agentDefs">,
 	synchronous: boolean,
 ) {
 	const params: SubagentParamsInput = synchronous ? { ...child, async: false, blocking: true } : child;
-	const forcesAutoExit = (background || synchronous) && agentDefs?.autoExit !== true;
+	const forcesAutoExit = synchronous && agentDefs?.autoExit !== true;
 
 	return { params, autoExit: forcesAutoExit ? (true as const) : undefined };
 }

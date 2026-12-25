@@ -181,8 +181,8 @@ function positive(value: number | string | undefined) {
 }
 
 // WARNING: a child without a spawn budget never sees the spawning tools, whatever its own deny list says.
-function childDeniedTools({ deniedTools, spawnGrant }: ChildLaunchFacts) {
-	return new Set([...deniedTools, ...(spawnGrant.budget > 0 ? [] : SPAWNING_TOOL_NAMES)]);
+function childDeniedTools(deniedTools: Iterable<string>, spawnBudget: number) {
+	return [...new Set([...deniedTools, ...(spawnBudget > 0 ? [] : SPAWNING_TOOL_NAMES)])].join(",");
 }
 
 function launchVariables(facts: ChildLaunchFacts) {
@@ -213,7 +213,7 @@ function launchVariables(facts: ChildLaunchFacts) {
 		[PI_SUBAGENT_SPAWN_BUDGET]: String(spawnGrant.budget),
 		[PI_SUBAGENT_SPAWNABLE]: spawnGrant.spawnable === true ? SPAWNABLE_ANY : spawnGrant.spawnable.join(","),
 		[PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE]: spawnGrant.width === null ? "" : String(spawnGrant.width),
-		[PI_DENY_TOOLS]: [...childDeniedTools(facts)].join(","),
+		[PI_DENY_TOOLS]: childDeniedTools(facts.deniedTools, spawnGrant.budget),
 		[PI_SUBAGENT_EXEC_COMMAND]: flag(facts.execCommand),
 		[PI_SUBAGENT_EXTENSIONS]: extensions === INHERITED ? INHERITED : extensions.join(","),
 		[PI_SUBAGENT_SKILL_VISIBILITY]: facts.skillVisibility,
@@ -269,7 +269,7 @@ export function stampRunStart(launchEnv: Record<string, string>, startTime: numb
 export function confineToVerifiedRun(launchEnv: Record<string, string>, runDir: string, denied: Iterable<string>) {
 	launchEnv[PI_SUBAGENT_SPAWN_BUDGET] = "0";
 	launchEnv[PI_SUBAGENT_SPAWNABLE] = "";
-	launchEnv[PI_DENY_TOOLS] = [...new Set([...launchedDeniedTools(launchEnv), ...denied])].join(",");
+	launchEnv[PI_DENY_TOOLS] = childDeniedTools([...launchedDeniedTools(launchEnv), ...denied], 0);
 	launchEnv[PI_SUBAGENT_VF_RUN_DIR] = runDir;
 }
 

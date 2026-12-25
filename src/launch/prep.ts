@@ -49,8 +49,6 @@ export interface SubagentLaunchContext {
 	cwd: string;
 	isProjectTrusted?: () => boolean;
 	modelRegistry?: ModelRegistryLike;
-
-	launchToolCallId?: string;
 	autoExit?: boolean;
 	parentModelRef?: string;
 	parentThinking?: string;

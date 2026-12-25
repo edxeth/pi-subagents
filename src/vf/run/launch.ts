@@ -7,7 +7,7 @@ import type { ChildTask } from "../../launch/process/child-pi-args.ts";
 import type { SubagentLaunchContext } from "../../launch/prep.ts";
 import { ChildWorktreeError } from "../../worktree/errors.ts";
 import type { Checkout } from "../../worktree/paths.ts";
-import { SPAWNING_TOOL_NAMES, SUBAGENT_MESSAGE_TOOL_NAME } from "../../tools/tool-names.ts";
+import { SUBAGENT_MESSAGE_TOOL_NAME } from "../../tools/tool-names.ts";
 import type { RunningSubagent, SubagentParamsInput } from "../../types.ts";
 import { trustedAgentProjectCwd } from "../../agents/project-agent-trust.ts";
 import { resolveVerifiedFanOutLaunch, VerifierCriteriaError } from "../criteria.ts";
@@ -200,7 +200,7 @@ async function planCandidate(
 	}
 
 	writeVerifierAttemptSidecar(sessionFile, { runId: run.runId, index });
-	confineToVerifiedRun(plan.launch.envVars, run.runDir, [...SPAWNING_TOOL_NAMES, SUBAGENT_MESSAGE_TOOL_NAME]);
+	confineToVerifiedRun(plan.launch.envVars, run.runDir, [SUBAGENT_MESSAGE_TOOL_NAME]);
 
 	const spec: VerifiedCandidateSpec = {
 		index,

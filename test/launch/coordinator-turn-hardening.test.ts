@@ -233,19 +233,15 @@ void describe("coordinator-turn launch hardening", () => {
 			blocking: false,
 		};
 
-		const terms = (autoExit: boolean, background: boolean, synchronous: boolean) => {
-			const { params, autoExit: forced } = resolveLaunchTerms(
-				{ child, agentDefs: { autoExit }, background },
-				synchronous,
-			);
+		const terms = (autoExit: boolean, synchronous: boolean) => {
+			const { params, autoExit: forced } = resolveLaunchTerms({ child, agentDefs: { autoExit } }, synchronous);
 
 			return { async: params.async, blocking: params.blocking, forced };
 		};
 
-		assert.deepEqual(terms(false, true, false), { async: true, blocking: false, forced: true });
-		assert.deepEqual(terms(true, true, false), { async: true, blocking: false, forced: undefined });
-		assert.deepEqual(terms(false, false, false), { async: true, blocking: false, forced: undefined });
-		assert.deepEqual(terms(false, false, true), { async: false, blocking: true, forced: true });
+		assert.deepEqual(terms(false, false), { async: true, blocking: false, forced: undefined });
+		assert.deepEqual(terms(true, false), { async: true, blocking: false, forced: undefined });
+		assert.deepEqual(terms(false, true), { async: false, blocking: true, forced: true });
 	});
 
 	void it("selects the interactive and print-mode launch paths, refuses a pane outside the Herdr app, and preserves launch context", async () => {
@@ -369,7 +365,7 @@ void describe("coordinator-turn launch hardening", () => {
 
 		assert.equal(records[0]?.kind, "background");
 		assert.equal(records[0]?.params.async, true);
-		assert.equal(records[0]?.context.autoExit, true);
+		assert.equal(records[0]?.context.autoExit, undefined, "the background launch forces auto-exit itself");
 		assert.match(
 			result.content.find((block): block is TextContent => block.type === "text")?.text ?? "",
 			/Warning: background launches always use auto-exit: true/,

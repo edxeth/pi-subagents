@@ -13,6 +13,7 @@ import {
 	spawnWidthRefusal,
 	tryAcquireSlots,
 } from "../child-run/spawn-width.ts";
+import { resolveSubagentAutoExit } from "../launch/policy.ts";
 import { expandSubagentTask } from "../launch/task-expansion.ts";
 import { clearSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import { assertStoredPolicyValid, readSubagentLaunchMetadataEntries } from "../session/launch-metadata-reader.ts";
@@ -255,8 +256,8 @@ async function resumeClaimedSession(
 	const { worktree } = prepared;
 	const recordChanged = prepared.invocationMetadata !== invocationMetadataSource;
 
-	const autoExit =
-		metadata.mode === "background" || (prepared.invocationMetadata?.autoExit ?? metadata.autoExit ?? true);
+	const storedAutoExit = { autoExit: prepared.invocationMetadata?.autoExit ?? metadata.autoExit };
+	const autoExit = resolveSubagentAutoExit(storedAutoExit, metadata.mode) ?? true;
 
 	const invocationMetadata =
 		metadata.mode === "background" && prepared.invocationMetadata

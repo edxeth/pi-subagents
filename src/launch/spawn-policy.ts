@@ -35,17 +35,18 @@ export function isCallerAllowedToSpawn(callerSpawnable: string[] | true, targetA
 	return callerSpawnable === true || callerSpawnable.includes(targetAgent);
 }
 
+export type CallerSpawnLimits = Pick<SpawnPolicyInput, "callerBudget" | "envDepthCeiling">;
+
+export function childSpawnBudget(depth: number, { callerBudget, envDepthCeiling }: CallerSpawnLimits) {
+	const unlimited = Number.POSITIVE_INFINITY;
+
+	return Math.max(0, Math.min(depth, (callerBudget ?? unlimited) - 1, envDepthCeiling ?? unlimited));
+}
+
 function getChildBudget(input: SpawnPolicyInput) {
 	if (input.targetSpawning === false) return null;
-	const callerBudget = input.callerBudget ?? Number.POSITIVE_INFINITY;
 
-	const budget = Math.min(
-		input.targetSpawnDepth ?? 1,
-		callerBudget - 1,
-		input.envDepthCeiling ?? Number.POSITIVE_INFINITY,
-	);
-
-	return budget > 0 ? budget : null;
+	return childSpawnBudget(input.targetSpawnDepth ?? 1, input) || null;
 }
 
 function getEffectiveWidth(input: SpawnPolicyInput) {
