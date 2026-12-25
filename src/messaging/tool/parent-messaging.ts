@@ -20,35 +20,24 @@ import {
 	topLevelTreeDirectory,
 	topLevelTreeJoined,
 } from "../tree/tree-identity.ts";
-import { type FamilyMember } from "../tree/tree-members.ts";
+import { type FamilyMember, ownFamilyMember } from "../tree/tree-members.ts";
 import { isVerifierRun } from "../../child-run/verifier-children.ts";
 import { recordedChildren } from "../../session/child-launch-records.ts";
-import { inboxPathForSession } from "../inbox.ts";
 import { registerOwnMessageTool } from "./own-message-tool.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "../../tools/tool-names.ts";
 
 function familyChildren() {
-	const running = [...runningSubagents.values()].map((child) => ({
-		runId: child.id,
-		name: child.name,
-		agent: child.agent,
-		inbox: inboxPathForSession(child.sessionFile),
-		sessionFile: child.noSession ? undefined : child.sessionFile,
-		running: true,
-		verifier: isVerifierRun(child),
-		messageFrom: child.launchMetadata?.messageFrom,
-	}));
+	const running = [...runningSubagents.values()].map((child) =>
+		ownFamilyMember(child, {
+			running: true,
+			verifier: isVerifierRun(child),
+			messageFrom: child.launchMetadata?.messageFrom,
+		}),
+	);
 
-	const ended = [...completedSubagentResults.values()].map((child) => ({
-		runId: child.id,
-		name: child.name,
-		agent: child.agent,
-		inbox: child.sessionFile ? inboxPathForSession(child.sessionFile) : `no-session:${child.id}`,
-		sessionFile: child.noSession ? undefined : child.sessionFile,
-		running: false,
-		verifier: false,
-		messageFrom: undefined,
-	}));
+	const ended = [...completedSubagentResults.values()].map((child) =>
+		ownFamilyMember(child, { running: false, verifier: false, messageFrom: undefined }),
+	);
 
 	return [...running, ...ended] satisfies FamilyMember[];
 }

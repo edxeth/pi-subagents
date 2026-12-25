@@ -1,4 +1,5 @@
 import { parseMessageRule } from "../../agents/message-rule-syntax.ts";
+import { inboxPathForSession } from "../inbox.ts";
 import { launchedRule, parentFactsFromAgent } from "../message-rules.ts";
 import { type MemberRecord, memberIdForInbox, readMemberRecords, ROOT_MEMBER_ID } from "./tree-directory.ts";
 import { isPidAlive } from "../../process/pid-liveness.ts";
@@ -14,6 +15,25 @@ export interface FamilyMember {
 	running: boolean;
 	verifier: boolean;
 	messageFrom: string | undefined;
+}
+
+interface OwnChild {
+	id: string;
+	name: string;
+	agent?: string;
+	sessionFile?: string;
+	noSession?: boolean;
+}
+
+export function ownFamilyMember(child: OwnChild, state: Pick<FamilyMember, "running" | "verifier" | "messageFrom">) {
+	return {
+		runId: child.id,
+		name: child.name,
+		agent: child.agent,
+		inbox: child.sessionFile ? inboxPathForSession(child.sessionFile) : `no-session:${child.id}`,
+		sessionFile: child.noSession ? undefined : child.sessionFile,
+		...state,
+	} satisfies FamilyMember;
 }
 
 export interface TreeSources {

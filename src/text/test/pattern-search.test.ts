@@ -1,14 +1,22 @@
+import { spawnSync } from "node:child_process";
 import {
-	CHUNK_CHARS,
 	documentItems,
-	isScriptTimeout,
 	itemPosition,
 	scanItems,
+	searchDocument,
 	type SearchItem,
 	startSearchClock,
 } from "../pattern-search.ts";
 import { compileSearch, type SearchPattern } from "../search-pattern.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
+
+const CHUNK_CHARS = firstPieceChars("x".repeat(100_000));
+
+function firstPieceChars(line: string) {
+	const [first] = documentItems([line], { line: 0, char: 0 });
+
+	return first.until - first.from;
+}
 
 function pattern(search: string) {
 	const compiled = compileSearch(search);
@@ -236,20 +244,34 @@ void describe("history search patterns (plan 3.4)", () => {
 	});
 });
 
+const SEARCH_UNDER_BUN = `
+const { documentItems, searchDocument } = await import(process.env.PATTERN_SEARCH_URL);
+const slow = { search: "slow", source: "^(a+)+$", flags: "gm" };
+const found = await searchDocument(documentItems(["a".repeat(24) + "!"], { line: 0, char: 0 }), slow, 10, {});
+console.log(JSON.stringify(found.skipped));
+`;
+
 void describe("recognizing a stopped search on every runtime", () => {
 	void it("takes Bun's timeout error, whose code is inherited rather than an own property, as a stopped search", () => {
-		class InheritedCodeError extends Error {
-			get code() {
-				return "ERR_SCRIPT_EXECUTION_TIMEOUT";
-			}
-		}
+		const result = spawnSync("bun", ["-e", SEARCH_UNDER_BUN], {
+			env: {
+				PATH: process.env.PATH,
+				HOME: process.env.HOME,
+				PATTERN_SEARCH_URL: new URL("../pattern-search.ts", import.meta.url).href,
+			},
+			encoding: "utf8",
+		});
 
-		assert.equal(isScriptTimeout(new InheritedCodeError("Script execution timed out after 50ms")), true);
-		assert.equal(
-			isScriptTimeout(Object.assign(new Error("timed out"), { code: "ERR_SCRIPT_EXECUTION_TIMEOUT" })),
-			true,
-		);
-		assert.equal(isScriptTimeout(Object.assign(new Error("other"), { code: "ENOENT" })), false);
-		assert.equal(isScriptTimeout({}), false);
+		assert.equal(result.error, undefined);
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(JSON.parse(result.stdout), [{ line: 0, char: 0 }], "the slow piece is skipped, not thrown");
+	});
+
+	void it("throws an error that is no timeout", async () => {
+		const broken = { search: "(", source: "(", flags: "gm" } satisfies SearchPattern;
+
+		await assert.rejects(searchDocument(documentItems(["text"], { line: 0, char: 0 }), broken, 10, {}), {
+			name: "SyntaxError",
+		});
 	});
 });

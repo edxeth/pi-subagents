@@ -1,4 +1,4 @@
-import { observableMembers, resolveObservedMember } from "../../../observe/observable-descendants.ts";
+import { observableRoster, type ObserverTree, resolveObserved } from "../../../observe/observable-descendants.ts";
 import { resolveTreeAddress, type TreeAddressing } from "../tree-addressing.ts";
 import { envelopeRelationOf, isDescendantOf, memberFactsIn, treePath, type TreeMember } from "../tree-view.ts";
 import { assert, describe, it } from "../../../../test/support/index.ts";
@@ -456,14 +456,14 @@ function oracleObserve(self: string, to: string) {
 	return ANCESTORS.has(`${self}>${found.id}`) ? found : ({ refusal: "not-below" } satisfies Observed);
 }
 
-function observerView(self: string, lastNamed: ReadonlyMap<string, string> = new Map()) {
-	return { members: MEMBERS, self: member(self), lastNamed };
+function observerTree(self: string, lastNamed: ReadonlyMap<string, string> = new Map(), members = MEMBERS) {
+	return { view: { members, self: member(self), lastNamed }, records: new Map() } satisfies ObserverTree;
 }
 
 function actualObserve(self: string, to: string) {
-	const resolved = resolveObservedMember(observerView(self), to);
+	const resolved = resolveObserved(observerTree(self), to);
 
-	if (resolved.member) return { id: resolved.member.id } satisfies Observed;
+	if (resolved.child) return { id: resolved.memberId } satisfies Observed;
 
 	if (/ is you; /.test(resolved.refusal)) return { refusal: "self" } satisfies Observed;
 
@@ -509,7 +509,7 @@ void describe("observing in the tree (ADR 0006, Observation; ticket 13)", () => 
 	void it("lists the running descendants of every observer, children first, then by tree path", () => {
 		for (const self of IDS) {
 			assert.deepEqual(
-				observableMembers(observerView(self)).map((m) => m.id),
+				observableRoster(observerTree(self)).map((child) => child.id),
 				oracleObservable(self),
 				self,
 			);
@@ -524,53 +524,53 @@ void describe("observing in the tree (ADR 0006, Observation; ticket 13)", () => 
 
 	void it("refuses a non-descendant naming the rule, with the members the observer can observe", () => {
 		assert.equal(
-			resolveObservedMember(observerView("c"), "parent").refusal,
+			resolveObserved(observerTree("c"), "parent").refusal,
 			"Refused: lead (worker, id a, root/lead) is not below you in the tree: a member observes only its own descendants (its children, their children and deeper). You can observe: fixer (worker, id e, root/lead/scout/fixer).",
 		);
 		assert.match(
-			resolveObservedMember(observerView("a"), "root").refusal ?? "",
+			resolveObserved(observerTree("a"), "root").refusal ?? "",
 			/^Refused: root \(top-level session, id root, root\) is not below you in the tree: /,
 		);
 		assert.match(
-			resolveObservedMember(observerView("b"), "c").refusal ?? "",
+			resolveObserved(observerTree("b"), "c").refusal ?? "",
 			/^Refused: scout \(scout, id c, root\/lead\/scout\) is not below you in the tree: .* You can observe: nobody\.$/,
 			"a sibling",
 		);
 		assert.equal(
-			resolveObservedMember(observerView("c"), "c").refusal,
+			resolveObserved(observerTree("c"), "c").refusal,
 			'Refused: "c" is you; you observe only the members below you.',
 		);
 		assert.equal(
-			resolveObservedMember(observerView("a"), "nobody").refusal,
+			resolveObserved(observerTree("a"), "nobody").refusal,
 			'Refused: "nobody" is not a member you can observe. You can observe: fixer (worker, id b, root/lead/fixer), scout (scout, id c, root/lead/scout), fixer (worker, id e, root/lead/scout/fixer).',
 		);
 	});
 
 	void it("lists only the observable candidates of an ambiguous name, and refuses a stale name", () => {
 		assert.equal(
-			resolveObservedMember(observerView("a"), "fixer").refusal,
+			resolveObserved(observerTree("a"), "fixer").refusal,
 			'Refused: "fixer" names 2 members; use an id: fixer (worker, id b, root/lead/fixer), fixer (worker, id e, root/lead/scout/fixer).',
 		);
 		assert.equal(
-			resolveObservedMember(observerView("d"), "fixer").refusal,
+			resolveObserved(observerTree("d"), "fixer").refusal,
 			'Refused: "fixer" names 2 members, and none of them is below you. You can observe: scout (scout, id f, root/Review/scout).',
 		);
 		assert.equal(
-			resolveObservedMember(observerView("root"), "scout").refusal,
+			resolveObserved(observerTree("root"), "scout").refusal,
 			'Refused: "scout" names 2 members; use an id: scout (scout, id f, root/Review/scout), scout (scout, id c, root/lead/scout).',
 		);
 		assert.equal(
-			resolveObservedMember(observerView("root", new Map([["Review", "h"]])), "Review").refusal,
+			resolveObserved(observerTree("root", new Map([["Review", "h"]])), "Review").refusal,
 			'Refused: "Review" now names Review (reviewer, id d, root/Review), not gone (worker, id h, root/gone), which you last observed under that name; use an id.',
 		);
 	});
 
 	void it("observes an exited descendant by id, and leaves verifier runs out", () => {
-		assert.equal(resolveObservedMember(observerView("d"), "g").member?.id, "g");
+		assert.equal(resolveObserved(observerTree("d"), "g").memberId, "g");
 		const verifier: TreeMember = { ...member("b"), id: "v", name: "best-fix", inbox: "/t/v.inbox", verifier: true };
-		const view = { members: [...MEMBERS, verifier], self: member("a"), lastNamed: new Map<string, string>() };
+		const tree = observerTree("a", new Map(), [...MEMBERS, verifier]);
 
-		assert.match(resolveObservedMember(view, "v").refusal ?? "", /^Refused: "v" is not a member you can observe\./);
-		assert.ok(!observableMembers(view).some((m) => m.id === "v"));
+		assert.match(resolveObserved(tree, "v").refusal ?? "", /^Refused: "v" is not a member you can observe\./);
+		assert.ok(!observableRoster(tree).some((child) => child.id === "v"));
 	});
 });

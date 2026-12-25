@@ -9,12 +9,11 @@ import {
 	type TreeResolution,
 } from "../messaging/tree/tree-addressing.ts";
 import { type MemberRecord, readMemberRecords } from "../messaging/tree/tree-directory.ts";
-import type { RunningSubagent } from "../types.ts";
 import type { ObservedChild } from "./child-state-health.ts";
 import { type Refusal, refused } from "../text/refusal.ts";
 import { directChildren } from "../child-run/outstanding-work.ts";
 import { ownTreeDirectory } from "../messaging/tree/tree-identity.ts";
-import { type FamilyMember, loadTreeMembers } from "../messaging/tree/tree-members.ts";
+import { loadTreeMembers, ownFamilyMember } from "../messaging/tree/tree-members.ts";
 import { ownTreeMember } from "../messaging/tree/tree-membership.ts";
 import { isDescendantOf, parentIn, treePath, type TreeMember } from "../messaging/tree/tree-view.ts";
 
@@ -45,7 +44,7 @@ function addressingOf(view: ObserverView) {
 	} satisfies TreeAddressing;
 }
 
-export function observableMembers(view: ObserverView) {
+function observableMembers(view: ObserverView) {
 	const addressing = addressingOf(view);
 
 	return reachableMembers(
@@ -54,7 +53,7 @@ export function observableMembers(view: ObserverView) {
 	);
 }
 
-export function resolveObservedMember(view: ObserverView, who: string) {
+function resolveObservedMember(view: ObserverView, who: string) {
 	const addressing = addressingOf(view);
 	const resolved = resolveTreeAddress(addressing, who);
 
@@ -72,19 +71,6 @@ export interface ObserverTree {
 	records: ReadonlyMap<string, MemberRecord>;
 }
 
-function familyMember(child: RunningSubagent) {
-	return {
-		runId: child.id,
-		name: child.name,
-		agent: child.agent,
-		inbox: inboxPathForSession(child.sessionFile),
-		sessionFile: child.noSession ? undefined : child.sessionFile,
-		running: true,
-		verifier: false,
-		messageFrom: undefined,
-	} satisfies FamilyMember;
-}
-
 export function loadObserverTree(
 	env: NodeJS.ProcessEnv,
 	sessionFile: string | undefined,
@@ -99,7 +85,9 @@ export function loadObserverTree(
 		directory,
 		self,
 		parent: undefined,
-		children: directChildren().map(familyMember),
+		children: directChildren().map((child) =>
+			ownFamilyMember(child, { running: true, verifier: false, messageFrom: undefined }),
+		),
 	});
 
 	const records = new Map(readMemberRecords(directory).map((record) => [record.id, record]));

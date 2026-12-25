@@ -12,7 +12,7 @@ const SEARCH_CALL_WALL_MS = 2000;
 
 const SLOW_SEARCH_MS = 1000;
 
-export const CHUNK_CHARS = 8192;
+const CHUNK_CHARS = 8192;
 
 const CONTEXT_CHARS = 1024;
 
@@ -214,7 +214,7 @@ interface ThrownValue {
 	readonly code?: unknown;
 }
 
-export function isScriptTimeout(thrown: ThrownValue) {
+function isScriptTimeout(thrown: ThrownValue) {
 	return thrown.code === "ERR_SCRIPT_EXECUTION_TIMEOUT";
 }
 
