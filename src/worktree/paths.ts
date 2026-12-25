@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { lstat, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 import { getCacheRoot } from "../cache-paths.ts";
 import { launchedWorktreeRoot } from "../launch-contract/child-launch-env.ts";
 import { ChildWorktreeError } from "./errors.ts";
@@ -184,12 +184,14 @@ function titleSlug(title: string) {
 	return slug;
 }
 
+const VF_ATTEMPT_BRANCH_PREFIX = "verifier/";
+
 export function vfAttemptBranchName(run: { id: string; title: string }, index: number) {
-	return `verifier/${titleSlug(run.title) || "run"}-${runSuffix(run.id)}/attempt-${index}`;
+	return `${VF_ATTEMPT_BRANCH_PREFIX}${titleSlug(run.title) || "run"}${vfAttemptBranchEnding(run.id, index)}`;
 }
 
-function runSuffix(runId: string) {
-	return safeNameSegment(runId.slice(runId.lastIndexOf("-") + 1), "run");
+function vfAttemptBranchEnding(runId: string, index: number) {
+	return `-${safeNameSegment(runId.slice(runId.lastIndexOf("-") + 1), "run")}/attempt-${index}`;
 }
 
 export function isVfAttemptBranchOf(branch: string, runId: string, index: number) {
@@ -197,7 +199,7 @@ export function isVfAttemptBranchOf(branch: string, runId: string, index: number
 
 	return (
 		branch === version4AttemptBranch ||
-		(branch.startsWith("verifier/") && branch.endsWith(`-${runSuffix(runId)}/attempt-${index}`))
+		(branch.startsWith(VF_ATTEMPT_BRANCH_PREFIX) && branch.endsWith(vfAttemptBranchEnding(runId, index)))
 	);
 }
 
@@ -237,6 +239,10 @@ function realpathOfNearestExistingSync(path: string) {
 	const { existing, missing } = splitAtNearestExisting(path);
 
 	return join(realpathSync.native(existing), ...missing);
+}
+
+export function isNormalizedAbsolutePath(path: string) {
+	return isAbsolute(path) && normalize(path) === path && (path === sep || !path.endsWith(sep));
 }
 
 export function isWithin(path: string, folder: string) {

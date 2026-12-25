@@ -1,5 +1,4 @@
 import { realpath } from "node:fs/promises";
-import { isAbsolute, normalize, sep } from "node:path";
 import { ChildWorktreeError } from "./errors.ts";
 import { git, gitFailure, readBranchTip, readStatus, runGit, splitNul } from "./git.ts";
 import {
@@ -7,8 +6,9 @@ import {
 	childBranchName,
 	describeCheckout,
 	listRepositoryCheckouts,
-	realpathOfNearestExisting,
+	isNormalizedAbsolutePath,
 	isVfAttemptBranchOf,
+	realpathOfNearestExisting,
 	rescueBranchName,
 } from "./paths.ts";
 import { keptForContinuedChildrenReason, readContinuedChildren } from "./keep-marker.ts";
@@ -118,7 +118,7 @@ async function verifyCaptureTarget(input: CaptureInput) {
 	const path = input.worktreePath;
 
 	// WARNING: lstat("link/") and lstat("link/.") follow the link, so only a normalized spelling may be inspected.
-	if (!isAbsolute(path) || normalize(path) !== path || (path.endsWith(sep) && path !== sep)) {
+	if (!isNormalizedAbsolutePath(path)) {
 		return refuse(
 			`the recorded worktree ${JSON.stringify(path)} is not a normalized absolute path (no trailing separator, dot segment, or repeated separator)`,
 		);

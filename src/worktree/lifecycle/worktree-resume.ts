@@ -1,6 +1,6 @@
 import type { RunningChildWorktree } from "./worktree-record-writes.ts";
 import { mkdir } from "node:fs/promises";
-import { isAbsolute, join, normalize } from "node:path";
+import { join } from "node:path";
 import { type PersistedWorktreeLaunchMetadata, subagentSessionFileId } from "../../session/session-files.ts";
 import { ChildMayHaveStartedError } from "./worktree-launch.ts";
 import { assertMayStartNewBranch, resetSidecarForNewBranch } from "./worktree-sidecar.ts";
@@ -18,6 +18,7 @@ import {
 	childBranchName,
 	childWorktreePath,
 	describeCheckout,
+	isNormalizedAbsolutePath,
 	realpathOfNearestExisting,
 	repositoryKey,
 } from "../paths.ts";
@@ -77,10 +78,6 @@ function assertRecordMatches(record: WorktreeRecord, metadata: PersistedWorktree
 	);
 }
 
-function isNormalizedAbsolute(path: string) {
-	return isAbsolute(path) && normalize(path) === path && !path.endsWith("/");
-}
-
 function isContainedRelativePath(path: string) {
 	return path === "" || path.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
 }
@@ -92,7 +89,9 @@ async function assertStoredLayout(metadata: PersistedWorktreeLaunchMetadata) {
 		["Git common dir", metadata.commonDir],
 		["parent checkout", metadata.parentRoot],
 	] as const) {
-		if (!isNormalizedAbsolute(path)) throw new Error(`the stored ${name} ${path} is not a normalized absolute path`);
+		if (!isNormalizedAbsolutePath(path) || path === "/") {
+			throw new Error(`the stored ${name} ${path} is not a normalized absolute path`);
+		}
 	}
 
 	if (metadata.recordsFolder !== recordsFolder(metadata.commonDir, metadata.childId)) {
