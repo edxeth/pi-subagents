@@ -81,6 +81,15 @@ void describe("implied built-in extensions", () => {
 			assert.deepEqual(implied("read,tool_*,tool_search"), ["builtin:tool-search"]);
 			assert.deepEqual(implied("read,*_mcp_*,read_mcp_resource"), ["builtin:mcp"]);
 		});
+	});
+
+	void describe("+name/-name form", () => {
+		void it("implies the built-ins that a modifier list adds", () => {
+			assert.deepEqual(implied("+codemode,-write"), ["builtin:codemode"]);
+			assert.deepEqual(implied("+tool_search"), ["builtin:tool-search"]);
+			assert.deepEqual(implied("+mcp__fake__echo_nonce"), ["builtin:mcp"]);
+			assert.deepEqual(implied("+list_mcp_resources"), ["builtin:mcp"]);
+		});
 
 		void it("implies nothing for an entry that is added and then removed", () => {
 			assert.deepEqual(implied("+codemode,-codemode"), []);
