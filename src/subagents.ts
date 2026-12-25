@@ -31,7 +31,6 @@ import { registerBackgroundCommandTool } from "./jobs/command/background-command
 import { registerBackgroundExitRenderer } from "./jobs/command/background-exit-render.ts";
 import { childHelperOwnsSessionBash } from "./jobs/command/child-exec-command-owner.ts";
 import { registerSessionBash } from "./jobs/command/session-bash.ts";
-import { closeBashMoves } from "./jobs/foreground-bash-calls.ts";
 import { removeSessionJobLogsAtEnd } from "./jobs/log/background-job-log-retention.ts";
 import { noteJobLogSession } from "./jobs/log/job-log-folders.ts";
 import { registerJobsView } from "./jobs/overlay/jobs-view.ts";
@@ -198,7 +197,6 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: W
 		startParentExit();
 		await stopSessionWork(async () => {
 			widgetManager.reset();
-			closeBashMoves();
 			wakeDurableTurn();
 			await Promise.all([shutdownSubagentsForParentExit(), stopBackgroundJobsAtSessionEnd()]);
 		});

@@ -1,7 +1,7 @@
 import { lstatSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { PROJECTS_CACHE_FOLDER } from "../../cache-paths.ts";
-import { liveMembers } from "../background-job-group.ts";
+import { birthState, liveMembers, readAllProcessRows } from "../background-job-group.ts";
 import { listJobs } from "../background-jobs.ts";
 import { entriesIfPresent, hasFsCode } from "./fs-errors.ts";
 import {
@@ -25,20 +25,11 @@ import {
 	sameHolders,
 } from "./job-log-holders.ts";
 import { type OpenFiles, type OpenFilesReader, openFileReason, readOpenFiles } from "./job-log-open-files.ts";
-import {
-	PS_IDENTITY_ARGS,
-	type ProcessRow,
-	type ProcessTableReader,
-	readProcessRows,
-	readProcessTableWithPs,
-	startedNear,
-} from "../../process/process-table.ts";
+import { isZombieStat, type ProcessRow, type ProcessTableReader } from "../../process/process-table.ts";
 
 export const JOB_LOG_PRUNE_GRACE_MS = 60 * 1000;
 
 const LOG_FILE = /\.log$/;
-
-const ZOMBIE_STAT_PREFIX = "Z";
 
 interface ProcessView {
 	rows: ProcessRow[] | undefined;
@@ -46,15 +37,8 @@ interface ProcessView {
 	ownPid: number;
 }
 
-type Liveness = "alive" | "gone" | "unproven";
-
 function processState(birth: Birth, view: ProcessView) {
-	if (view.rows === undefined) return "unproven" satisfies Liveness;
-	const row = view.rows.find((candidate) => candidate.pid === birth.pid);
-
-	if (row === undefined || row.stat.startsWith(ZOMBIE_STAT_PREFIX)) return "gone" satisfies Liveness;
-
-	return (startedNear(row, birth.startedAt, view.now) ? "alive" : "unproven") satisfies Liveness;
+	return view.rows === undefined ? "unproven" : birthState(birth, view.rows, view.now);
 }
 
 function groupGone(group: Birth, view: ProcessView) {
@@ -217,16 +201,6 @@ export function pruneAllJobLogs(keepAlso: readonly string[] = []) {
 	return pruneJobLogs(root, Date.now(), { keep });
 }
 
-async function readRows(readProcessTable: ProcessTableReader) {
-	try {
-		return readProcessRows(await readProcessTable(PS_IDENTITY_ARGS));
-	} catch (error) {
-		if (error instanceof Error) return undefined;
-
-		throw error;
-	}
-}
-
 function keepReasonOf(holders: HolderReads, view: ProcessView) {
 	for (const [name, read] of holders) {
 		const reason = holderKeepReason(name, read, view);
@@ -311,9 +285,7 @@ export async function removeEndedSessionFolder(folder: string, options: JobLogFo
 	// WARNING: holders before the process table, so every process they name existed when ps ran.
 	const before = readHolders(folder);
 
-	const rows = needsProcessTable(before, ownPid)
-		? await readRows(options.readProcessTable ?? readProcessTableWithPs)
-		: [];
+	const rows = needsProcessTable(before, ownPid) ? (await readAllProcessRows(options.readProcessTable)).rows : [];
 
 	const reason =
 		keepReasonOf(before, { rows, now: Date.now(), ownPid }) ??
@@ -352,7 +324,7 @@ function sweepCandidate(folder: string) {
 }
 
 function listedAlive(pid: number, view: ProcessView) {
-	return view.rows?.some((row) => row.pid === pid && !row.stat.startsWith(ZOMBIE_STAT_PREFIX)) !== false;
+	return view.rows?.some((row) => row.pid === pid && !isZombieStat(row.stat)) !== false;
 }
 
 type SweepOutcome = { kind: "removed" } | { kind: "left" } | { kind: "kept"; reason: string };
@@ -438,7 +410,7 @@ export async function sweepJobLogFolders(options: SweepJobLogFoldersOptions = {}
 	const candidates = sweepCandidates(root);
 
 	if (candidates.length === 0) return removed;
-	const rows = await readRows(options.readProcessTable ?? readProcessTableWithPs);
+	const rows = (await readAllProcessRows(options.readProcessTable)).rows;
 
 	if (rows === undefined) return removed;
 	const view: ProcessView = { rows, now: Date.now(), ownPid: options.ownPid ?? process.pid };

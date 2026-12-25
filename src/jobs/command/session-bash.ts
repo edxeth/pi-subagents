@@ -8,9 +8,15 @@ import {
 	getShellConfig,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { type JobShell, listJobs } from "../background-jobs.ts";
+import { listJobs } from "../background-jobs.ts";
+import type { JobShell } from "../started-jobs.ts";
 import { DISABLE_DURABLE_TURN_ENV, durableTurnEnabled } from "../../child-run/durable-turn.ts";
-import { noteRunStart, reopenBashMoves, setBashUnavailable, setMoveRefusal } from "../foreground-bash-calls.ts";
+import {
+	noteRunStart,
+	reopenBashMoves,
+	setBashUnavailable,
+	setMoveRefusal,
+} from "../../child-state/foreground-bash-calls.ts";
 import { EXIT_MESSAGE_TYPE } from "./exit-message-type.ts";
 import { runMovableCall, type OpenCall } from "./movable-bash-call.ts";
 import { BASH_TOOL_NAME, isBuiltinTool, startedResult } from "./pi-bash-result.ts";

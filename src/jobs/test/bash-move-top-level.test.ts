@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { findJob } from "../background-jobs.ts";
-import { moveForegroundCall } from "../foreground-bash-calls.ts";
+import { moveForegroundCall } from "../../child-state/foreground-bash-calls.ts";
 import { assert, waitUntil } from "../../../test/support/index.ts";
 import { bashCall, done, movableBashSession, waitingCommand } from "../../../test/support/movable-bash-session.ts";
 

@@ -1,11 +1,4 @@
-import {
-	documentItems,
-	itemPosition,
-	scanItems,
-	type SearchLimits,
-	startSearchClock,
-	stopSearchClock,
-} from "../../observe/history/pattern-search.ts";
+import { documentItems, searchDocument, type SearchLimits } from "../../observe/history/pattern-search.ts";
 import type { SearchPattern } from "../../observe/history/search-pattern.ts";
 import { type ChildJob, RECORDED_COMMAND_BYTES } from "../../child-state/child-state-sidecar.ts";
 import { escapeControl } from "../../text/document-pages.ts";
@@ -155,28 +148,16 @@ async function commandHits(search: CommandSearch, from: number, limits: SearchLi
 	const { texts, commandLines } = search.preface;
 	const lines = texts.slice(FIRST_COMMAND_ROW, FIRST_COMMAND_ROW + commandLines);
 	const start = Math.max(0, from - FIRST_COMMAND_ROW);
-	const items = [...documentItems(lines, { line: start, char: 0 })];
-	const clock = startSearchClock(limits);
-
-	const scan = await scanItems(
-		search.pattern,
-		{ items, groups: items.map((_, item) => item), firstPerGroup: false, maxHits: MAX_HITS },
-		clock,
-	);
-
-	stopSearchClock(clock);
+	const found = await searchDocument(documentItems(lines, { line: start, char: 0 }), search.pattern, MAX_HITS, limits);
 	const hits = new Map<number, { char: number; length: number }>();
 
-	for (const hit of scan.hits) {
-		const at = itemPosition(items[hit.item], hit.index);
-		const row = at.line + FIRST_COMMAND_ROW;
+	for (const hit of found.hits) {
+		const row = hit.line + FIRST_COMMAND_ROW;
 
-		if (!hits.has(row)) hits.set(row, { char: at.char, length: hit.length });
+		if (!hits.has(row)) hits.set(row, { char: hit.char, length: hit.length });
 	}
 
-	const whole = scan.skipped.length === 0 && scan.reached.item >= items.length;
-
-	return { hits, whole };
+	return { hits, whole: found.skipped.length === 0 && found.reached === undefined };
 }
 
 export async function searchCommand(

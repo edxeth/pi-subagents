@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import { findJob } from "../../src/jobs/background-jobs.ts";
-import { moveForegroundCall } from "../../src/jobs/foreground-bash-calls.ts";
+import { moveForegroundCall } from "../../src/child-state/foreground-bash-calls.ts";
 import installChildExecCommand from "../../src/jobs/command/child-exec-command.ts";
 import { installChildJobLifecycle } from "../../src/jobs/command/child-job-lifecycle.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";

@@ -1,8 +1,6 @@
 import type { JobState } from "../background-jobs.ts";
+import { RECORDED_FINISHED_JOBS } from "../../child-state/child-state-sidecar.ts";
 import { inlinePlain } from "../../text/jobs-plain-text.ts";
-
-// WARNING: README (/jobs overlay) and the child state file both keep 5 ended jobs per member.
-export const ENDED_JOBS_SHOWN = 5;
 
 // WARNING: DESIGN.md "Layout": the split view starts at this width, the drill-in view below it.
 const SPLIT_MIN_WIDTH = 100;
@@ -95,6 +93,7 @@ export function isLastKnown(job: ListedJob) {
 	return job.state === "running" && !isRunning(job);
 }
 
+// WARNING: README (/jobs overlay): as many ended jobs per member as a child state file keeps, for this session too.
 function shownJobs(jobs: readonly ListedJob[]) {
 	const calls = jobs.filter(isForeground).toSorted((a, b) => a.startedAt - b.startedAt);
 
@@ -105,7 +104,7 @@ function shownJobs(jobs: readonly ListedJob[]) {
 	const ended = jobs
 		.filter((job) => !isRunning(job) && !isForeground(job))
 		.toSorted((a, b) => (b.endedAt ?? b.startedAt) - (a.endedAt ?? a.startedAt))
-		.slice(0, ENDED_JOBS_SHOWN);
+		.slice(0, RECORDED_FINISHED_JOBS);
 
 	return [...calls, ...running, ...ended];
 }

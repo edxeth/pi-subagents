@@ -1,4 +1,4 @@
-import { birthState, liveMembers, signalGroup, stopGroup } from "./background-job-group.ts";
+import { birthState, liveMembers, readAllProcessRows, signalGroup, stopGroup } from "./background-job-group.ts";
 import { pruneAllJobLogs, recordsDirsUnderRoot, sweepJobLogFolders } from "./log/background-job-log-retention.ts";
 import { type JobRecord, jobRecordsDir, readJobRecords, removeJobRecord } from "./background-job-records.ts";
 import { formatBinaryBytes } from "./log/background-job-log.ts";
@@ -6,10 +6,8 @@ import { listJobs } from "./background-jobs.ts";
 import { JOB_LOGS_MAX_BYTES } from "./log/job-log-folders.ts";
 import { createProcessGroupInspector } from "../process/process-group-liveness.ts";
 import {
-	PS_IDENTITY_ARGS,
 	type ProcessRow,
 	type ProcessTableReader,
-	readProcessRows,
 	readProcessTableWithPs,
 	startedNear,
 } from "../process/process-table.ts";
@@ -123,16 +121,6 @@ async function sweepRecord(run: SweepRun, path: string, record: JobRecord) {
 	return !seenStopped;
 }
 
-async function readRows(readProcessTable: ProcessTableReader) {
-	try {
-		const rows = readProcessRows(await readProcessTable(PS_IDENTITY_ARGS));
-
-		return rows === undefined ? { error: "(ps printed a row it does not know)" } : { rows };
-	} catch (error) {
-		return { error: `(ps): ${error instanceof Error ? error.message : String(error)}` };
-	}
-}
-
 export async function sweepLeftoverJobs(options: JobSweepOptions) {
 	const notice: JobSweepNotice = { stopped: [], ended: [], kept: [], keptLogFolders: [], prunedLogs: [] };
 	const dirs = [...new Set([jobRecordsDir(options.cwd), ...recordsDirsUnderRoot()])];
@@ -149,7 +137,7 @@ export async function sweepLeftoverJobs(options: JobSweepOptions) {
 
 	if (entries.length > 0) {
 		const readProcessTable = options.readProcessTable ?? readProcessTableWithPs;
-		const { rows, error: unread } = await readRows(readProcessTable);
+		const { rows, error: unread } = await readAllProcessRows(readProcessTable);
 
 		if (unread !== undefined) {
 			notice.kept.push({

@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { findJob } from "../../background-jobs.ts";
-import { moveForegroundCall } from "../../foreground-bash-calls.ts";
+import { moveForegroundCall } from "../../../child-state/foreground-bash-calls.ts";
 import { installChildJobLifecycle } from "../child-job-lifecycle.ts";
 import { assert, describe, it, waitUntil } from "../../../../test/support/index.ts";
 import { bashCall, done, movableBashSession, waitingCommand } from "../../../../test/support/movable-bash-session.ts";

@@ -34,6 +34,13 @@ export function runningTime(job: Pick<JobStateFacts, "startedAt" | "timeLimitMs"
 	return job.timeLimitMs === undefined ? ran : `${ran} of ${formatElapsed(job.timeLimitMs / MS_PER_SECOND)}`;
 }
 
+// WARNING: stored exec_command rows keep a job's note as text only: their renderers look for these pieces, so writers and readers of a note share them.
+export const NOTE_CLAUSES = " · ";
+
+export const NO_OUTPUT_YET = "no output yet";
+
+export const FAILED_TO_START = "failed to start";
+
 export type FailureReason = "compact" | "whole" | "none";
 
 export function endText(job: JobStateFacts, reason: FailureReason = "compact") {
@@ -47,7 +54,7 @@ export function endText(job: JobStateFacts, reason: FailureReason = "compact") {
 		case "failed": {
 			// WARNING: a child's state file does not say whether a failed job had run (`failedAs` unset), so it reads only "failed".
 			const failed =
-				job.failedAs === "start" ? "failed to start" : job.failedAs === "running" ? `failed ${after}` : "failed";
+				job.failedAs === "start" ? FAILED_TO_START : job.failedAs === "running" ? `failed ${after}` : "failed";
 
 			if (reason === "none") return failed;
 
@@ -63,12 +70,12 @@ export function endText(job: JobStateFacts, reason: FailureReason = "compact") {
 
 export function jobNote(job: JobStateFacts, now: number, reason: FailureReason = "compact") {
 	if (job.state === "running") {
-		const output = job.outputAt === undefined ? "no output yet" : `last output ${age(job.outputAt, now)} ago`;
+		const output = job.outputAt === undefined ? NO_OUTPUT_YET : `last output ${age(job.outputAt, now)} ago`;
 
-		return `running ${runningTime(job, now)} · ${output}`;
+		return `running ${runningTime(job, now)}${NOTE_CLAUSES}${output}`;
 	}
 
-	const ended = job.endedAt === undefined ? "" : ` · ended ${age(job.endedAt, now)} ago`;
+	const ended = job.endedAt === undefined ? "" : `${NOTE_CLAUSES}ended ${age(job.endedAt, now)} ago`;
 
 	return `${endText(job, reason)}${ended}`;
 }

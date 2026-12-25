@@ -5,7 +5,8 @@ import type { TestContext } from "node:test";
 import type { ExtensionAPI, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { ATTENTION_ALERT_MESSAGE_TYPE } from "../../src/alerts/alert-message.ts";
 import { installAttentionAlerts, type PassClock } from "../../src/alerts/attention-alerts.ts";
-import { startJob, stopAllJobs, stopJob } from "../../src/jobs/background-jobs.ts";
+import { stopAllJobs, stopJob } from "../../src/jobs/background-jobs.ts";
+import { startBashJob } from "../support/bash-jobs.ts";
 import { exitWakesAgent } from "../../src/jobs/command/background-exit-report.ts";
 import { durableTurnHolding, installDurableTurn } from "../../src/child-run/durable-turn.ts";
 import { parentMessageSink } from "../../src/messaging/parent-delivery.ts";
@@ -134,7 +135,7 @@ async function printSession(
 function startJobFor(t: TestContext, pi: () => ExtensionAPI) {
 	const dir = createTestDir();
 
-	const job = startJob({
+	const job = startBashJob({
 		command: "sleep 30",
 		cwd: dir,
 		logPathFor: (id) => join(dir, `${id}.log`),

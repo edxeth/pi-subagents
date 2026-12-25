@@ -10,7 +10,7 @@ import { type MoveDeps, moveForegroundRow } from "../foreground-move-route.ts";
 import type { ListedJob } from "../jobs-tree.ts";
 import { job, owner } from "./jobs-overlay.fixture.ts";
 
-const QUICK = { timeoutMs: 50, pollMs: 5 };
+const QUICK_MS = 50;
 
 const LETTER_ID = "m-0000aaaa";
 
@@ -108,7 +108,7 @@ void describe("the result line of a move of a direct child's call says only what
 			writeFileSync(join(receipts, `${LETTER_ID}.moved.json`), "[1]\n");
 		});
 
-		const result = await moveForegroundRow(row, "", { letters, readState: READ_STATE, receiptWait: QUICK });
+		const result = await moveForegroundRow(row, "", { letters, readState: READ_STATE, receiptTimeoutMs: QUICK_MS });
 
 		assert.equal(result.kind, "error");
 		assert.match(result.text, /^Not confirmed: its move receipt could not be read: Unreadable move receipt: /);
@@ -125,7 +125,7 @@ void describe("the result line of a move of a direct child's call says only what
 			});
 
 			// oxlint-disable-next-line no-await-in-loop -- Each case is one move.
-			const result = await moveForegroundRow(row, "", { letters, readState: READ_STATE, receiptWait: QUICK });
+			const result = await moveForegroundRow(row, "", { letters, readState: READ_STATE, receiptTimeoutMs: QUICK_MS });
 
 			assert.equal(result.kind, "error");
 			assert.match(result.text, /^Not confirmed: its move receipt could not be read: /, JSON.stringify(partial));
@@ -141,7 +141,7 @@ void describe("the result line of a move of a direct child's call says only what
 		const result = await moveForegroundRow(childRow(), "", {
 			letters: moving(),
 			readState: READ_STATE,
-			receiptWait: QUICK,
+			receiptTimeoutMs: QUICK_MS,
 			signal: stopped.signal,
 		});
 
@@ -159,7 +159,7 @@ void describe("the result line of a move of a direct child's call says only what
 			const letters = moving(() => writeMoveReceipt(inboxOf(row), LETTER_ID, movedReceipt("j-9", stoppable)));
 
 			// oxlint-disable-next-line no-await-in-loop -- Each case is one move.
-			results.push(await moveForegroundRow(row, "", { letters, readState: READ_STATE, receiptWait: QUICK }));
+			results.push(await moveForegroundRow(row, "", { letters, readState: READ_STATE, receiptTimeoutMs: QUICK_MS }));
 		}
 
 		assert.deepEqual(results, [

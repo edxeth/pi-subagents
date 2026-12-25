@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, truncateSync, utimesSync, writeFileSync } from "
 import { join } from "node:path";
 import { scheduleLeftoverJobSweep } from "../background-job-leftover-sweep.ts";
 import { type JobRecord, jobRecordsDir, readJobRecords, writeJobRecord } from "../background-job-records.ts";
-import { startJob, stopAllJobs } from "../background-jobs.ts";
+import { stopAllJobs } from "../background-jobs.ts";
+import { startBashJob } from "../../../test/support/bash-jobs.ts";
 import { createSessionFolder, jobLogTempRoot } from "../log/job-log-folders.ts";
 import { holderPathFor } from "../log/job-log-holders.ts";
 import { readProcessStart, readProcessTableWithPs } from "../../process/process-table.ts";
@@ -270,7 +271,7 @@ void describe("background job sweep", () => {
 		const recordsDir = jobRecordsDir(cwd);
 		const dir = createTestDir();
 
-		const held = startJob({
+		const held = startBashJob({
 			command: "sleep 30",
 			cwd: dir,
 			logPathFor: (id) => join(dir, `${id}.log`),
@@ -515,7 +516,7 @@ void describe("background job sweep", () => {
 
 				mkdirSync(join(artifacts, "this-session"), { recursive: true });
 
-				const job = startJob({
+				const job = startBashJob({
 					command: "sleep 30",
 					cwd: dir,
 					logPathFor: (id) => join(artifacts, "this-session", `${id}.log`),

@@ -15,7 +15,7 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { stopAllJobs } from "../../src/jobs/background-jobs.ts";
-import { type ForegroundBashCall, listForegroundCalls } from "../../src/jobs/foreground-bash-calls.ts";
+import { type ForegroundBashCall, listForegroundCalls } from "../../src/child-state/foreground-bash-calls.ts";
 import { installChildJobLifecycle } from "../../src/jobs/command/child-job-lifecycle.ts";
 import { assert, waitUntil } from "./index.ts";
 import { offlineEndpoint } from "./offline-endpoint.ts";

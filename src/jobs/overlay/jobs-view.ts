@@ -2,7 +2,7 @@ import { type ExtensionAPI, type ExtensionContext, highlightCode } from "@earend
 import { Text } from "@earendil-works/pi-tui";
 import { Value } from "typebox/value";
 import { findJob, stopJob, subscribeJobOutput, subscribeJobs } from "../background-jobs.ts";
-import { subscribeForegroundCalls } from "../foreground-bash-calls.ts";
+import { subscribeForegroundCalls } from "../../child-state/foreground-bash-calls.ts";
 import { hideJobPanel, JOBS_COMMAND } from "./job-widget.ts";
 import { letterSender } from "../../messaging/letter-sender-bridge.ts";
 import { parentMessageSink } from "../../messaging/parent-delivery.ts";

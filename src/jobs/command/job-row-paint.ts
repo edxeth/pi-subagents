@@ -1,5 +1,6 @@
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { fitRow, wrapRows } from "./background-preview.ts";
+import { FAILED_TO_START, NOTE_CLAUSES } from "../log/child-jobs-view.ts";
 import { shownTitle } from "../../text/job-title.ts";
 import type { DisplayJob } from "../../observe/subagent-status-display.ts";
 import {
@@ -23,10 +24,6 @@ export interface JobHead {
 }
 
 type ListLayout = { kind: "columns"; column: number; clauses: boolean } | { kind: "stacked"; clauses: boolean };
-
-const NOTE_CLAUSES = " · ";
-
-const FAILED_START = "failed to start";
 
 const GAP = "  ";
 
@@ -120,7 +117,7 @@ function widest(cells: number[]) {
 }
 
 function listNote(job: DisplayJob, paint: Paint) {
-	return !paint.expanded && job.note.startsWith(`${FAILED_START}: `) ? FAILED_START : job.note;
+	return !paint.expanded && job.note.startsWith(`${FAILED_TO_START}: `) ? FAILED_TO_START : job.note;
 }
 
 interface Titled {

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import { listJobs } from "../background-jobs.ts";
-import { listForegroundCalls } from "../foreground-bash-calls.ts";
+import { listForegroundCalls } from "../../child-state/foreground-bash-calls.ts";
 import { readChildStateSidecar } from "../../child-state/child-state-sidecar.ts";
 import { assert, waitUntil } from "../../../test/support/index.ts";
 import { backgroundLetterChild } from "../../../test/support/background-letter-child.ts";

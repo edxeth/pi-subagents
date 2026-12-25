@@ -1,16 +1,12 @@
-import { type MoveRequest, moveForegroundCall } from "../foreground-bash-calls.ts";
+import { type MoveRequest, moveForegroundCall } from "../../child-state/foreground-bash-calls.ts";
 import type { ParentMessageSink } from "../../messaging/parent-delivery.ts";
 import { readReceiptState } from "../../messaging/receipt-state.ts";
 import { type ChildStateRead, readChildStateSidecar } from "../../child-state/child-state-sidecar.ts";
-import { type MoveReceipt, takeMoveReceipt } from "../../messaging/inbox.ts";
+import { awaitMoveReceipt } from "../../messaging/background-ack.ts";
+import { ACK_WAIT_MS } from "../../messaging/receipt-wait.ts";
 import { type JobLetterSend, sendJobLetter, type SendResult, steerOperatorNote } from "./job-message-route.ts";
 import { inlinePlain } from "../../text/jobs-plain-text.ts";
 import { type ForegroundCall, isForeground, type ListedJob, type MemberOwner, moveRoute } from "./jobs-tree.ts";
-
-// WARNING: the same wait subagent_message gives a background move (src/messaging/background-ack.ts).
-const RECEIPT_WAIT_MS = 10_000;
-
-const RECEIPT_POLL_MS = 100;
 
 const MS_PER_SECOND = 1000;
 
@@ -22,7 +18,7 @@ export interface MoveDeps {
 	sink?: ParentMessageSink;
 	signal?: AbortSignal;
 	readState?: (sessionFile: string) => ChildStateRead;
-	receiptWait?: { timeoutMs: number; pollMs: number };
+	receiptTimeoutMs?: number;
 }
 
 function notMoved(reason: string) {
@@ -37,55 +33,7 @@ function notConfirmed(name: string, why: string) {
 	} satisfies MoveResult;
 }
 
-function delay(ms: number, signal: AbortSignal | undefined) {
-	return new Promise<void>((resolve) => {
-		const timer = setTimeout(done, ms);
-
-		// WARNING: unref'd like the overlay's own timers: a wait never keeps a `pi -p` process alive.
-		timer.unref();
-
-		function done() {
-			clearTimeout(timer);
-			signal?.removeEventListener("abort", done);
-			resolve();
-		}
-
-		signal?.addEventListener("abort", done, { once: true });
-	});
-}
-
 type ForegroundRow = ListedJob & { foreground: ForegroundCall };
-
-type MoveRead =
-	| { kind: "receipt"; receipt: Exclude<MoveReceipt, { kind: "unreadable" }> }
-	| { kind: "none"; aborted: boolean }
-	| { kind: "unreadable"; reason: string };
-
-// WARNING: the letter went out before this wait: a receipt that cannot be read leaves the move unknown (review F5).
-async function awaitMoveReceipt(inbox: string, letterId: string, deps: MoveDeps) {
-	const wait = deps.receiptWait ?? { timeoutMs: RECEIPT_WAIT_MS, pollMs: RECEIPT_POLL_MS };
-	const deadline = Date.now() + wait.timeoutMs;
-
-	for (;;) {
-		let receipt;
-
-		try {
-			receipt = takeMoveReceipt(inbox, letterId);
-		} catch (error) {
-			return { kind: "unreadable", reason: error instanceof Error ? error.message : String(error) } satisfies MoveRead;
-		}
-
-		if (receipt?.kind === "unreadable") return { kind: "unreadable", reason: receipt.reason } satisfies MoveRead;
-
-		if (receipt) return { kind: "receipt", receipt } satisfies MoveRead;
-
-		if (deps.signal?.aborted) return { kind: "none", aborted: true } satisfies MoveRead;
-
-		if (Date.now() >= deadline) return { kind: "none", aborted: false } satisfies MoveRead;
-		// oxlint-disable-next-line no-await-in-loop -- Polling: each read follows the previous delay.
-		await delay(wait.pollMs, deps.signal);
-	}
-}
 
 async function moveOwn(job: ForegroundRow, note: string, deps: MoveDeps) {
 	const { runId, callId, invocation } = job.foreground;
@@ -170,19 +118,23 @@ async function moveInChild(job: ForegroundRow, member: MemberOwner, note: string
 	if (state.kind === "not-moved") return notMoved(state.reason);
 
 	if (state.kind !== "moving") return notMoved(receipt.text);
-	const read = await awaitMoveReceipt(member.inbox, receipt.messageId, deps);
 
-	if (read.kind === "none") {
+	// WARNING: closing the overlay aborts this wait (JobsOverlay.close), so its timer never outlives the overlay.
+	const moved = await awaitMoveReceipt(member.inbox, receipt.messageId, {
+		timeoutMs: deps.receiptTimeoutMs,
+		signal: deps.signal,
+	});
+
+	if (moved === undefined) {
 		return notConfirmed(
 			name,
-			read.aborted
+			deps.signal?.aborted
 				? `the wait stopped before ${name} reported a move`
-				: `${name} reported no move within ${RECEIPT_WAIT_MS / MS_PER_SECOND} s`,
+				: `${name} reported no move within ${ACK_WAIT_MS / MS_PER_SECOND} s`,
 		);
 	}
 
-	if (read.kind === "unreadable") return notConfirmed(name, `its move receipt could not be read: ${read.reason}`);
-	const moved = read.receipt;
+	if (moved.kind === "unreadable") return notConfirmed(name, `its move receipt could not be read: ${moved.reason}`);
 
 	if (moved.kind === "not moved") return notMoved(moved.reason);
 	const jobId = inlinePlain(moved.jobId);

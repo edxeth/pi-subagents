@@ -123,9 +123,7 @@ void describe("the move sheet never hides its limit while Enter moves (review F1
 			return { receipt: { verdict: "accepted", text: "ok", state: movingState([]), messageId: "m-0000aaaa" } };
 		};
 
-		move.resolve(
-			await moveForegroundRow(row, "", { letters, readState: READ_STATE, receiptWait: { timeoutMs: 50, pollMs: 5 } }),
-		);
+		move.resolve(await moveForegroundRow(row, "", { letters, readState: READ_STATE, receiptTimeoutMs: 50 }));
 		await settled();
 		const result = view.text().split("\n").slice(-3).join(" ");
 

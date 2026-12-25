@@ -7,7 +7,7 @@ import { childJobLogPlace } from "../log/job-log-place.ts";
 import { loadObserverTree, observedMember } from "../../observe/observable-descendants.ts";
 import { isPidAlive } from "../../process/pid-liveness.ts";
 import { type TreeMember, treePath } from "../../messaging/tree/tree-view.ts";
-import { listForegroundCalls } from "../foreground-bash-calls.ts";
+import { listForegroundCalls } from "../../child-state/foreground-bash-calls.ts";
 import {
 	type ChildJob,
 	type ChildRunningTool,

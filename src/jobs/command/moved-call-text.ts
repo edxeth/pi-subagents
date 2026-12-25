@@ -1,5 +1,5 @@
 import { formatElapsed } from "../../text/elapsed-format.ts";
-import type { MoveActor } from "../foreground-bash-calls.ts";
+import type { MoveActor } from "../../child-state/foreground-bash-calls.ts";
 import { terminalShownLine } from "../log/terminal-log-text.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../tools/tool-names.ts";
 import { escapeHidden } from "../../text/job-title.ts";

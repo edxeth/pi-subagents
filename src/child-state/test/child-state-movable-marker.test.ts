@@ -2,11 +2,11 @@ import type { SessionStartEvent, ToolExecutionStartEvent } from "@earendil-works
 import {
 	currentRunId,
 	listForegroundCalls,
-	type MoveCommitter,
+	type PrepareMove,
 	registerForegroundCall,
 	setBashUnavailable,
 	setMoveRefusal,
-} from "../../jobs/foreground-bash-calls.ts";
+} from "../foreground-bash-calls.ts";
 import { installChildStateRecorder } from "../child-state-recorder.ts";
 import { RECORDED_SESSION_WORK } from "../../jobs/recorded-session-work.ts";
 import { readChildStateSidecar, writeChildStateSidecar } from "../child-state-sidecar.ts";
@@ -23,10 +23,7 @@ const PAST_THE_WRITE_INTERVAL_MS = 1000;
 
 const NONCE = "0123456789abcdef0123456789abcdef";
 
-const COMMITTER: MoveCommitter = {
-	prepare: async () => {},
-	commit: () => ({ moved: false, reason: "not in this test" }),
-};
+const REFUSED_MOVE: PrepareMove = async () => () => ({ moved: false, reason: "not in this test" });
 
 function sessionStart() {
 	return { type: "session_start", reason: "startup" } satisfies SessionStartEvent;
@@ -58,7 +55,7 @@ function recorded() {
 function register(callId: string, command: string) {
 	return registerForegroundCall(
 		{ callId, runId: currentRunId(), command, startedAt: T0, parentId: undefined },
-		COMMITTER,
+		REFUSED_MOVE,
 	);
 }
 

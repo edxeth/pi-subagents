@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { adoptJob } from "../adopted-jobs.ts";
-import { type BackgroundJob, startJob, stopAllJobs, subscribeJobs } from "../background-jobs.ts";
+import { type BackgroundJob, stopAllJobs, subscribeJobs } from "../background-jobs.ts";
+import { startBashJob } from "../../../test/support/bash-jobs.ts";
 import { holderPathFor } from "../log/job-log-holders.ts";
 import { afterEach, assert, createTestDir, describe, it } from "../../../test/support/index.ts";
 
@@ -47,7 +48,7 @@ void describe("a job listener that throws", () => {
 		const dir = createTestDir();
 		const ends: string[] = [];
 
-		const job = startJob({
+		const job = startBashJob({
 			command: "exit 3",
 			cwd: dir,
 			logPathFor: (id) => join(dir, `${id}.log`),

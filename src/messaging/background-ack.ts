@@ -29,6 +29,10 @@ function readMoveReceipt(inbox: string, letterId: string) {
 	}
 }
 
+export function awaitMoveReceipt(inbox: string, letterId: string, wait: ReceiptWait) {
+	return pollReceipt(() => readMoveReceipt(inbox, letterId), wait.timeoutMs ?? ACK_WAIT_MS, wait.signal);
+}
+
 function movedText(label: string, receipt: Extract<MoveReceipt, { kind: "moved" }>, letterId: string) {
 	const jobId = inlinePlain(receipt.jobId);
 	const command = commandPreview(receipt.command, COMMAND_CHARS);
@@ -105,11 +109,7 @@ export async function backgroundResult(
 
 	if (early.kind !== "moving") return { text: receipt.text } satisfies BackgroundAck;
 
-	const moved = await pollReceipt(
-		() => readMoveReceipt(recipient.inbox, messageId),
-		wait.timeoutMs ?? ACK_WAIT_MS,
-		wait.signal,
-	);
+	const moved = await awaitMoveReceipt(recipient.inbox, messageId, wait);
 
 	const delivery = moveDelivery(body);
 	const delivered = deliverySentence(delivery);

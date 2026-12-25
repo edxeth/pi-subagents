@@ -5,14 +5,13 @@ import { removeJobRecord, writeJobRecord } from "../background-job-records.ts";
 import {
 	type BackgroundJob,
 	findJob,
-	type JobShell,
 	type JobState,
 	listJobs,
 	refreshLeftovers,
-	startJob,
 	stopJob,
 	stopLeftovers,
 } from "../background-jobs.ts";
+import { type JobShell, startJob } from "../started-jobs.ts";
 import { installJobWidget } from "../overlay/job-widget.ts";
 import { readProcessStart } from "../../process/process-table.ts";
 import { checkedTitle } from "../../text/job-title.ts";
@@ -227,7 +226,7 @@ export function registerBackgroundCommandTool(
 					command,
 					shell,
 					cwd,
-					timeoutMs: request.timeLimitMs,
+					timeLimitMs: request.timeLimitMs,
 					logPathFor,
 					onEnd: report,
 					onOperatorCleanup: reportCleanup,

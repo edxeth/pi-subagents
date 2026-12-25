@@ -6,7 +6,7 @@ import {
 	noteRunStart,
 	registerForegroundCall,
 	setBashUnavailable,
-} from "../../foreground-bash-calls.ts";
+} from "../../../child-state/foreground-bash-calls.ts";
 import type { CheckedLetter } from "../../../messaging/letter-sender-bridge.ts";
 import type { SendReceipt } from "../../../messaging/message-sender.ts";
 import type { ParentMessageSink } from "../../../messaging/parent-delivery.ts";
@@ -21,7 +21,7 @@ import type { ListedJob } from "../jobs-tree.ts";
 import { job, owner } from "./jobs-overlay.fixture.ts";
 import { resetRuntimeSlots } from "../../../../test/support/runtime-slots.ts";
 
-const QUICK = { timeoutMs: 50, pollMs: 5 };
+const QUICK_MS = 50;
 
 const INVOCATION = "0123456789abcdef0123456789abcdef";
 
@@ -76,23 +76,20 @@ void describe("a move from the /jobs overlay", () => {
 
 		registerForegroundCall(
 			{ callId: "call-1", runId: currentRunId(), command: "npm test", startedAt: 0, parentId: undefined },
-			{
-				prepare: async () => {},
-				commit: (request) => {
-					requests.push(request);
+			async () => (request) => {
+				requests.push(request);
 
-					return {
-						moved: true,
-						callId: "call-1",
-						jobId: "j-1a2b",
-						command: "npm test",
-						ranMs: 5,
-						logPath: "/l",
-						nested: false,
-						otherCalls: [],
-						stoppable: true,
-					};
-				},
+				return {
+					moved: true,
+					callId: "call-1",
+					jobId: "j-1a2b",
+					command: "npm test",
+					ranMs: 5,
+					logPath: "/l",
+					nested: false,
+					otherCalls: [],
+					stoppable: true,
+				};
 			},
 		);
 		const [row] = ownJobs();
@@ -122,7 +119,7 @@ void describe("a move from the /jobs overlay", () => {
 
 		registerForegroundCall(
 			{ callId: "call-1", runId: currentRunId(), command: "npm test", startedAt: 0, parentId: undefined },
-			{ prepare: async () => {}, commit: () => ({ moved: false, reason: String(++commits) }) },
+			async () => () => ({ moved: false, reason: String(++commits) }),
 		);
 		const [row] = ownJobs();
 
@@ -153,7 +150,7 @@ void describe("a move from the /jobs overlay", () => {
 		const result = await moveForegroundRow(childCall("call-1", member), "the lock hangs", {
 			letters: send,
 			readState: stateWith([bashTool("call-1", true)]),
-			receiptWait: QUICK,
+			receiptTimeoutMs: QUICK_MS,
 		});
 
 		assert.deepEqual(sent, [
@@ -191,7 +188,7 @@ void describe("a move from the /jobs overlay", () => {
 			const result = await moveForegroundRow(row, "", {
 				letters: letters(receipt).send,
 				readState,
-				receiptWait: QUICK,
+				receiptTimeoutMs: QUICK_MS,
 			});
 
 			assert.equal(result.text, text);
@@ -202,7 +199,7 @@ void describe("a move from the /jobs overlay", () => {
 		const late = await moveForegroundRow(row, "", {
 			letters: letters({ verdict: "accepted", text: "ok", state: movingState([]) }).send,
 			readState,
-			receiptWait: QUICK,
+			receiptTimeoutMs: QUICK_MS,
 		});
 
 		assert.deepEqual(late, { kind: "error", text: "Not moved: that bash call already ended" });

@@ -1,6 +1,13 @@
 import type { Leftovers } from "../background-job-group.ts";
 import type { BackgroundJob, JobState, OperatorCleanup } from "../background-jobs.ts";
-import { endText, type FailureReason, jobNote, type JobStateFacts, jobState } from "../log/child-jobs-view.ts";
+import {
+	endText,
+	type FailureReason,
+	jobNote,
+	type JobStateFacts,
+	jobState,
+	NOTE_CLAUSES,
+} from "../log/child-jobs-view.ts";
 import { formatElapsed } from "../../text/elapsed-format.ts";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
@@ -192,10 +199,10 @@ export function listDisplay(jobs: BackgroundJob[], now: number) {
 export function stoppingDisplay(job: BackgroundJob, now: number) {
 	const how =
 		job.exitCode !== undefined
-			? "stopping what it left running · its command already exited"
+			? `stopping what it left running${NOTE_CLAUSES}its command already exited`
 			: job.pid === undefined
-				? "stopping · its bash call is aborted"
-				: `stopping · SIGTERM now, ${KILL_AFTER_SHOWN}`;
+				? `stopping${NOTE_CLAUSES}its bash call is aborted`
+				: `stopping${NOTE_CLAUSES}SIGTERM now, ${KILL_AFTER_SHOWN}`;
 
 	return {
 		kind: "stop",
@@ -225,7 +232,7 @@ export function endedStopDisplay(
 
 	const note =
 		warnings.length === 0
-			? `nothing to stop · ${endText(stateFacts(job), "whole")}`
+			? `nothing to stop${NOTE_CLAUSES}${endText(stateFacts(job), "whole")}`
 			: jobNote(stateFacts(job), now, "whole");
 
 	return {

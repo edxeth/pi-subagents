@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { mock } from "node:test";
-import { findJob, startJob, stopAllJobs, stopJob } from "../../background-jobs.ts";
+import { findJob, stopAllJobs, stopJob } from "../../background-jobs.ts";
+import { startBashJob } from "../../../../test/support/bash-jobs.ts";
 import { hideJobPanel, installJobWidget, jobWidgetLines } from "../job-widget.ts";
 import { expandedPanels } from "../../../../test/support/expanded-panels.ts";
 import { requestSubagentBatchStop, resetSubagentBatchStopRequest } from "../../../child-run/coordinator-turn-stop.ts";
@@ -72,7 +73,7 @@ function click(y: number, button: TuiMouseEvent["button"] = "left", x = 8) {
 }
 
 function sleepJob(cwd: string, command = "sleep 30") {
-	return startJob({ command, cwd, logPathFor: (id) => join(cwd, id + ".log"), onEnd: () => {} });
+	return startBashJob({ command, cwd, logPathFor: (id) => join(cwd, id + ".log"), onEnd: () => {} });
 }
 
 void describe("background jobs widget", () => {

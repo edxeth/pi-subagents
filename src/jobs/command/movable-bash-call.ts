@@ -1,5 +1,10 @@
 import type { AgentToolUpdateCallback, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
-import { currentRunId, type MoveOutcome, type MoveRequest, registerForegroundCall } from "../foreground-bash-calls.ts";
+import {
+	currentRunId,
+	type MoveOutcome,
+	type MoveRequest,
+	registerForegroundCall,
+} from "../../child-state/foreground-bash-calls.ts";
 import type { MovedJob } from "./moved-bash-job.ts";
 import { type BashDetails, type BashResult, resultText } from "./pi-bash-result.ts";
 
@@ -61,7 +66,6 @@ export async function runMovableCall(deps: MovableCallDeps) {
 	let state: "foreground" | "settled" | "moved" = "foreground";
 	let latest: BashResult | undefined;
 	let job: MovedJob | undefined;
-	let moveModule: MoveModule | undefined;
 	let release!: (ending: Ending) => void;
 
 	const ending = new Promise<Ending>((resolve) => {
@@ -97,16 +101,14 @@ export async function runMovableCall(deps: MovableCallDeps) {
 		release("result" in end ? { kind: "result", result: end.result } : { kind: "error", error: end.error });
 	};
 
-	const commit = (request: MoveRequest) => {
+	const commit = (module: MoveModule, request: MoveRequest) => {
 		if (state !== "foreground") return { moved: false, reason: "that bash call already ended" } satisfies MoveOutcome;
 
 		if (signal?.aborted || inner.signal.aborted) {
 			return { moved: false, reason: "that bash call is being stopped" } satisfies MoveOutcome;
 		}
 
-		if (!moveModule) return { moved: false, reason: "the move code is not loaded" } satisfies MoveOutcome;
-
-		const committed = commitWith(moveModule, request, (moved) => {
+		const committed = commitWith(module, request, (moved) => {
 			state = "moved";
 			job = moved;
 			signal?.removeEventListener("abort", forward);
@@ -148,11 +150,10 @@ export async function runMovableCall(deps: MovableCallDeps) {
 	if (state === "foreground") {
 		unregister = registerForegroundCall(
 			{ callId: deps.callId, runId: currentRunId(), command: deps.params.command, startedAt, parentId },
-			{
-				prepare: async () => {
-					moveModule ??= await deps.loadMove();
-				},
-				commit,
+			async () => {
+				const module = await deps.loadMove();
+
+				return (request) => commit(module, request);
 			},
 		);
 	}

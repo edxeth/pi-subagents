@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { INVOCATION_BYTES } from "../child-state/recorded-ids.ts";
+import { INVOCATION_BYTES } from "./recorded-ids.ts";
 
 export type MoveActor = { by: "parent"; parent: string } | { by: "operator" };
 
@@ -39,13 +39,11 @@ export interface ForegroundBashCall {
 
 export type ForegroundCallFacts = Omit<ForegroundBashCall, "invocation" | "registration">;
 
-export interface MoveCommitter {
-	prepare(): Promise<void>;
-	commit(request: MoveRequest): MoveOutcome;
-}
+// WARNING: the commit it resolves to is synchronous: the registry checks the call again after this only await and then commits in the same step.
+export type PrepareMove = () => Promise<(request: MoveRequest) => MoveOutcome>;
 
 interface Entry extends ForegroundBashCall {
-	committer: MoveCommitter;
+	prepareMove: PrepareMove;
 }
 
 interface ForegroundBashSlot {
@@ -59,13 +57,13 @@ interface ForegroundBashSlot {
 }
 
 declare global {
-	var piSubagentsForegroundBashV2: ForegroundBashSlot | undefined;
+	var piSubagentsForegroundBashV3: ForegroundBashSlot | undefined;
 }
 
 const NOT_OWNED = "pi-subagents does not run this session's bash";
 
 function slot() {
-	return (globalThis.piSubagentsForegroundBashV2 ??= {
+	return (globalThis.piSubagentsForegroundBashV3 ??= {
 		calls: new Map(),
 		registrations: 0,
 		runId: 0,
@@ -121,7 +119,7 @@ export function moveUnavailableReason() {
 	return current.unavailable ?? current.refusal;
 }
 
-export function registerForegroundCall(call: ForegroundCallFacts, committer: MoveCommitter) {
+export function registerForegroundCall(call: ForegroundCallFacts, prepareMove: PrepareMove) {
 	const current = slot();
 
 	current.registrations += 1;
@@ -130,7 +128,7 @@ export function registerForegroundCall(call: ForegroundCallFacts, committer: Mov
 		...call,
 		invocation: randomBytes(INVOCATION_BYTES).toString("hex"),
 		registration: current.registrations,
-		committer,
+		prepareMove,
 	};
 
 	current.calls.set(call.callId, entry);
@@ -203,7 +201,6 @@ function stillRegistered(entry: Entry) {
 	return current.calls.get(entry.callId) === entry && current.runId === entry.runId;
 }
 
-// WARNING: the commit is synchronous and checks the call again after the only await, the load of the adoption code.
 export async function moveForegroundCall(request: MoveRequest) {
 	const unavailableBefore = moveUnavailableReason();
 
@@ -212,8 +209,10 @@ export async function moveForegroundCall(request: MoveRequest) {
 
 	if (target.entry === undefined) return { moved: false, reason: target.reason } satisfies MoveOutcome;
 
+	let commit: Awaited<ReturnType<PrepareMove>>;
+
 	try {
-		await target.entry.committer.prepare();
+		commit = await target.entry.prepareMove();
 	} catch (error) {
 		return {
 			moved: false,
@@ -227,5 +226,5 @@ export async function moveForegroundCall(request: MoveRequest) {
 
 	if (!stillRegistered(target.entry)) return { moved: false, reason: NO_LONGER_RUNNING } satisfies MoveOutcome;
 
-	return target.entry.committer.commit(request);
+	return commit(request);
 }

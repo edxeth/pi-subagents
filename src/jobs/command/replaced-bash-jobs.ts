@@ -39,11 +39,7 @@ export function startThroughReplacedBash(ctx: ExtensionToolContext, start: Repla
 		onEnd: start.onEnd,
 	});
 
-	const limit =
-		start.timeLimitMs === undefined ? undefined : setTimeout(() => adopted.stop("timed-out"), start.timeLimitMs);
-
-	limit?.unref();
-	void runAsJob(ctx, start.command, adopted, controller).finally(() => clearTimeout(limit));
+	void runAsJob(ctx, start.command, adopted, controller);
 
 	return adopted.job;
 }

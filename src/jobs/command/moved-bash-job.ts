@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type AdoptedJob, prepareAdoptedJob } from "../adopted-jobs.ts";
-import type { MovedCall, MoveRequest } from "../foreground-bash-calls.ts";
+import type { MovedCall, MoveRequest } from "../../child-state/foreground-bash-calls.ts";
 import { jobExitReporter } from "./background-exit-report.ts";
 import { movedCallText } from "./moved-call-text.ts";
 import {

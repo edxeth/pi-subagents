@@ -9,7 +9,13 @@ import { jobsBusySince } from "../../panel/busy-span.ts";
 import { runningTime } from "../log/child-jobs-view.ts";
 import { escapeControl } from "../../text/document-pages.ts";
 import { installPanelCollapse, type PanelCollapse, panelCollapse } from "../../panel/panel-collapse.ts";
-import { type PanelPalette, panelPalette, WORKING_MARK, type WidgetThemeLike } from "../../panel/panel-palette.ts";
+import {
+	type PanelPalette,
+	panelPalette,
+	SEPARATOR,
+	WORKING_MARK,
+	type WidgetThemeLike,
+} from "../../panel/panel-palette.ts";
 import { formatElapsedSince } from "../../text/elapsed-format.ts";
 import { createWidgetSlot } from "../../panel/widget-slot.ts";
 
@@ -19,8 +25,6 @@ const REFRESH_MS = 1000;
 
 // WARNING: README (Jobs panel) promises at most this many job rows, the newest, as the subagent widget shows 2 agents.
 const SHOWN_JOBS = 2;
-
-const SEPARATOR = " · ";
 
 const MIN_TITLE_CELLS = 12;
 

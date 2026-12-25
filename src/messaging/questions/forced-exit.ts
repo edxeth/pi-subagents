@@ -1,21 +1,23 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { flushChildState } from "../../child-state/child-state-recorder.ts";
-import { STOP_ESCALATION_MS } from "../../jobs/background-job-group.ts";
-import { type ForcedExitJobs, SESSION_JOBS } from "../../jobs/background-jobs-session-end.ts";
 
 const FORCED_EXIT_DELAY_MS = 750;
 
-const STOP_CONFIRMATION_MARGIN_MS = 3000;
-
-export const JOB_STOP_BACKSTOP_MS = STOP_ESCALATION_MS + STOP_CONFIRMATION_MARGIN_MS;
+// WARNING: this session's background jobs, passed in by the child's wiring: src/messaging imports nothing of src/jobs.
+export interface ForcedExitJobs {
+	any: () => boolean;
+	stopForExit: () => Promise<void>;
+	reopen: () => void;
+	stopBackstopMs: number;
+}
 
 export interface ForcedExitDeps {
-	jobs?: ForcedExitJobs;
+	jobs: ForcedExitJobs;
 	exit?: (code: number) => void;
 }
 
 export function createForcedExit(pi: ExtensionAPI, deps: ForcedExitDeps, startsSuppressed: boolean) {
-	const jobs = deps.jobs ?? SESSION_JOBS;
+	const { jobs } = deps;
 	const exitProcess = deps.exit ?? ((code: number) => process.exit(code));
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let suppressed = startsSuppressed;
@@ -28,7 +30,7 @@ export function createForcedExit(pi: ExtensionAPI, deps: ForcedExitDeps, startsS
 	}
 
 	async function stopJobsAndExit() {
-		const backstop = setTimeout(exitUnlessSuppressed, JOB_STOP_BACKSTOP_MS);
+		const backstop = setTimeout(exitUnlessSuppressed, jobs.stopBackstopMs);
 		timer = backstop;
 
 		try {

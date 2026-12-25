@@ -1,6 +1,7 @@
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { assert, describe, it } from "../../../../test/support/index.ts";
-import { jobGroups, ENDED_JOBS_SHOWN } from "../jobs-tree.ts";
+import { RECORDED_FINISHED_JOBS } from "../../../child-state/child-state-sidecar.ts";
+import { jobGroups } from "../jobs-tree.ts";
 import { stripAnsi } from "../../../../test/support/overlay-harness.ts";
 import {
 	harness,
@@ -43,7 +44,7 @@ void describe("/jobs overlay", () => {
 		const ids = groups[0]?.jobs.map((listed) => listed.id);
 
 		assert.deepEqual(ids?.slice(0, 2), ["j-0002", "j-0001"], "running first, newest first");
-		assert.equal(ids?.length, 2 + ENDED_JOBS_SHOWN);
+		assert.equal(ids?.length, 2 + RECORDED_FINISHED_JOBS);
 		assert.deepEqual(ids?.slice(2), ["j-1060", "j-1050", "j-1040", "j-1030", "j-1020"], "the newest ended ones");
 	});
 

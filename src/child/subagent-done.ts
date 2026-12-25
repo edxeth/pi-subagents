@@ -30,6 +30,7 @@ import {
 	childHelperOwnsSessionBash,
 	childHelperRegistersExecCommand,
 } from "../jobs/command/child-exec-command-owner.ts";
+import { SESSION_JOBS } from "../jobs/background-jobs-session-end.ts";
 import { RECORDED_SESSION_WORK } from "../jobs/recorded-session-work.ts";
 import { installChildJobLifecycle } from "../jobs/command/child-job-lifecycle.ts";
 import { paneIdentityLine } from "../mux/pane-identity.ts";
@@ -65,6 +66,7 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 			writeExitSignal: exitSignal.write,
 			requestShutdown,
 			getOutputTokens: exitSignal.outputTokens,
+			jobs: SESSION_JOBS,
 			exit: runtime.exit,
 		},
 		{ autoExit, isInteractive },

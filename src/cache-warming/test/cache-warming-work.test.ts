@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { join } from "node:path";
-import { findJob, startJob, stopAllJobs, stopJob } from "../../jobs/background-jobs.ts";
+import { findJob, stopAllJobs, stopJob } from "../../jobs/background-jobs.ts";
+import { startBashJob } from "../../../test/support/bash-jobs.ts";
 import { waitedWorkCount } from "../delegated-cache-warmer.ts";
 import { subscribeReportingWork } from "../../child-run/durable-turn.ts";
 import {
@@ -168,7 +169,7 @@ void test("a running background job is work a settled parent's cache is kept war
 	const unsubscribe = subscribeReportingWork(() => counts.push(waitedWorkCount()));
 
 	try {
-		const job = startJob({
+		const job = startBashJob({
 			command: "sleep 30",
 			cwd: dir,
 			logPathFor: (id) => join(dir, `${id}.log`),

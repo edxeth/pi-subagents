@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import { closeJobAdmission, listJobs, reopenJobAdmission } from "../background-jobs.ts";
-import { listForegroundCalls, moveForegroundCall } from "../foreground-bash-calls.ts";
+import { listForegroundCalls, moveForegroundCall } from "../../child-state/foreground-bash-calls.ts";
 import { assert, waitUntil } from "../../../test/support/index.ts";
 import { bashCall, done, movableBashSession, waitingCommand } from "../../../test/support/movable-bash-session.ts";
 

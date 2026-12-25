@@ -1,9 +1,9 @@
 import {
 	currentRunId,
-	type MoveCommitter,
+	type PrepareMove,
 	registerForegroundCall,
 	setBashUnavailable,
-} from "../../foreground-bash-calls.ts";
+} from "../../../child-state/foreground-bash-calls.ts";
 import type { CheckedLetter } from "../../../messaging/letter-sender-bridge.ts";
 import type { ChildStateRead } from "../../../child-state/child-state-sidecar.ts";
 import { afterEach, assert, describe, it } from "../../../../test/support/index.ts";
@@ -26,14 +26,13 @@ const FIRST = "0123456789abcdef0123456789abcdef";
 const LATER = "fedcba9876543210fedcba9876543210";
 
 function committer(commits: string[], name: string) {
-	return {
-		prepare: async () => {},
-		commit: () => {
-			commits.push(name);
+	const prepareMove: PrepareMove = async () => () => {
+		commits.push(name);
 
-			return { moved: false, reason: "test commit" };
-		},
-	} satisfies MoveCommitter;
+		return { moved: false, reason: "test commit" };
+	};
+
+	return prepareMove;
 }
 
 function childRow(invocation: string) {

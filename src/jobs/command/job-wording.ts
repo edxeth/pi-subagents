@@ -1,4 +1,4 @@
-import { STOP_ESCALATION_MS } from "../background-job-group.ts";
+import { JOB_STOP_ESCALATION_MS } from "../background-job-group.ts";
 import type { BackgroundJob, OperatorCleanup } from "../background-jobs.ts";
 import { formatBinaryBytes, LOG_SIZE_LIMIT_BYTES } from "../log/background-job-log.ts";
 import { formatElapsed, formatElapsedSince } from "../../text/elapsed-format.ts";
@@ -10,9 +10,9 @@ export const DEFAULT_TAIL_LINES = 20;
 
 const UNKNOWN_JOB_LIST_MAX = 20;
 
-export const KILL_AFTER = `SIGKILL after ${STOP_ESCALATION_MS / MS_PER_SECOND} s`;
+export const KILL_AFTER = `SIGKILL after ${JOB_STOP_ESCALATION_MS / MS_PER_SECOND} s`;
 
-export const KILL_AFTER_SHOWN = `SIGKILL after ${formatElapsed(STOP_ESCALATION_MS / MS_PER_SECOND)}`;
+export const KILL_AFTER_SHOWN = `SIGKILL after ${formatElapsed(JOB_STOP_ESCALATION_MS / MS_PER_SECOND)}`;
 
 export function named(job: BackgroundJob) {
 	return job.title === undefined ? job.id : `${job.id} (${job.title})`;

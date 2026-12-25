@@ -1,5 +1,6 @@
 import { mock } from "node:test";
-import { startJob, stopAllJobs } from "../background-jobs.ts";
+import { stopAllJobs } from "../background-jobs.ts";
+import { startBashJob } from "../../../test/support/bash-jobs.ts";
 import { assert, createTestDir, describe, it, join, rmSync } from "../../../test/support/index.ts";
 import { commandContext } from "../../../test/support/extension-context.ts";
 import {
@@ -121,7 +122,7 @@ void describe("subagent-done.ts recovery ownership", () => {
 
 		void it("supersedes the error while a background job holds the run (pi -p)", async () => {
 			const jobDir = createTestDir();
-			startJob({
+			startBashJob({
 				command: "sleep 30",
 				cwd: jobDir,
 				logPathFor: (id) => join(jobDir, `${id}.log`),

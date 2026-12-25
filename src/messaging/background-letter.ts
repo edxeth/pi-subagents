@@ -7,7 +7,7 @@ import {
 	moveForegroundCall,
 	moveUnavailableReason,
 	registrationsSoFar,
-} from "../jobs/foreground-bash-calls.ts";
+} from "../child-state/foreground-bash-calls.ts";
 
 const COMMAND_CHARS = 120;
 

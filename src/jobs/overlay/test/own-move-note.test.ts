@@ -1,10 +1,10 @@
 import {
 	currentRunId,
-	type MoveCommitter,
+	type PrepareMove,
 	type MoveOutcome,
 	registerForegroundCall,
 	setBashUnavailable,
-} from "../../foreground-bash-calls.ts";
+} from "../../../child-state/foreground-bash-calls.ts";
 import type { ParentMessageSink } from "../../../messaging/parent-delivery.ts";
 import { afterEach, assert, describe, it } from "../../../../test/support/index.ts";
 import { type MoveDeps, moveForegroundRow } from "../foreground-move-route.ts";
@@ -28,11 +28,11 @@ function ownRow(outcome: MoveOutcome) {
 	resetRuntimeSlots("foregroundBash");
 	setBashUnavailable(undefined);
 
-	const committer: MoveCommitter = { prepare: async () => {}, commit: () => outcome };
+	const prepareMove: PrepareMove = async () => () => outcome;
 
 	registerForegroundCall(
 		{ callId: "call-1", runId: currentRunId(), command: "npm test", startedAt: 0, parentId: undefined },
-		committer,
+		prepareMove,
 	);
 	const [row] = ownJobs();
 
@@ -115,7 +115,7 @@ void describe("the operator's note with a move of this session's call reaches it
 		setBashUnavailable(undefined);
 		registerForegroundCall(
 			{ callId: "call-1", runId: currentRunId(), command: "npm test", startedAt: 0, parentId: undefined },
-			{ prepare: async () => {}, commit: () => (commits++, MOVED) },
+			async () => () => (commits++, MOVED),
 		);
 
 		assert.deepEqual(await moveForegroundRow(row, "note", { letters: undefined }), {

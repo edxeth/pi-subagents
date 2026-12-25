@@ -1,5 +1,5 @@
 import { describe, it } from "node:test";
-import { moveForegroundCall } from "../foreground-bash-calls.ts";
+import { moveForegroundCall } from "../../child-state/foreground-bash-calls.ts";
 import { installChildJobLifecycle } from "../command/child-job-lifecycle.ts";
 import { assert } from "../../../test/support/index.ts";
 import { bashCall, done, movableBashSession, waitingCommand } from "../../../test/support/movable-bash-session.ts";

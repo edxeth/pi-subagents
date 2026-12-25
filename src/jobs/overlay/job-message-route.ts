@@ -3,6 +3,7 @@ import type { CheckedLetter } from "../../messaging/letter-sender-bridge.ts";
 import type { SendReceipt } from "../../messaging/message-sender.ts";
 import type { ParentMessageSink } from "../../messaging/parent-delivery.ts";
 import { shownTitle } from "../../text/job-title.ts";
+import { formatBinaryBytes } from "../log/background-job-log.ts";
 import { isoTime, jobStateLine } from "./job-facts.ts";
 import { inlinePlain, multilinePlain } from "../../text/jobs-plain-text.ts";
 import { LOG_VIEW_BYTES, type LogEvidence } from "./jobs-source.ts";
@@ -13,8 +14,6 @@ export const OPERATOR_MESSAGE_TYPE = "jobs_operator_message";
 function bytes(text: string) {
 	return Buffer.byteLength(text, "utf8");
 }
-
-const BYTES_PER_KIB = 1024;
 
 const CUT = "…";
 
@@ -116,7 +115,7 @@ function evidenceText(evidence: LogEvidence, logPath: string) {
 		case "empty":
 			return "The log is empty.";
 		case "no-line":
-			return `No complete line in the last ${LOG_VIEW_BYTES / BYTES_PER_KIB} KiB of ${logPath}.`;
+			return `No complete line in the last ${formatBinaryBytes(LOG_VIEW_BYTES)} of ${logPath}.`;
 		case "unavailable":
 			return `The log could not be read: ${inlinePlain(evidence.reason)}.`;
 		default:
@@ -153,7 +152,7 @@ export function operatorMessageBody(
 	if (over > 0) {
 		return {
 			kind: "refused",
-			reason: `shorten the message by ${over} ${over === 1 ? "byte" : "bytes"} to fit the ${JOB_LETTER_LIMIT_BYTES / BYTES_PER_KIB} KiB limit`,
+			reason: `shorten the message by ${over} ${over === 1 ? "byte" : "bytes"} to fit the ${formatBinaryBytes(JOB_LETTER_LIMIT_BYTES)} limit`,
 		} satisfies BuiltMessage;
 	}
 

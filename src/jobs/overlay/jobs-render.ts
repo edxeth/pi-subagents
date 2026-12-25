@@ -3,7 +3,7 @@ import { shownTitle } from "../../text/job-title.ts";
 import { fitLine } from "../../text/overlay-rows.ts";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { type Highlight, icon } from "../../observe/subagent-status-paint.ts";
-import type { DisplayState } from "../../observe/subagent-status-display.ts";
+import { jobState } from "../log/child-jobs-view.ts";
 import { ageText, jobStateLine, jobTime } from "./job-facts.ts";
 import { inlinePlain, multilinePlain } from "../../text/jobs-plain-text.ts";
 import type { LogSnapshot } from "./jobs-source.ts";
@@ -59,18 +59,10 @@ function selectedRow(text: string, width: number, theme: Theme) {
 	return `${open}${row}${ESC}[49m`;
 }
 
-function displayState(job: ListedJob) {
-	if (job.state === "running") return "running" satisfies DisplayState;
-
-	return job.state === "exited" && job.exitCode === 0
-		? ("ok" satisfies DisplayState)
-		: ("error" satisfies DisplayState);
-}
-
 export function jobIcon(job: ListedJob, theme: Theme) {
 	if (isLastKnown(job)) return theme.fg("muted", "?");
 
-	return job.state === "stopped" ? theme.fg("muted", "■") : icon(displayState(job), theme);
+	return job.state === "stopped" ? theme.fg("muted", "■") : icon(jobState(job), theme);
 }
 
 function commandHead(command: string) {

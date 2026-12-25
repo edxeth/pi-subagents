@@ -3,16 +3,13 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { LOG_CUT_MARKER_PREFIX, LOG_SIZE_POLL_MS } from "../log/background-job-log.ts";
-import { type ProcessTools, type ProcessToolsLoader, STOP_ESCALATION_MS } from "../background-job-group.ts";
+import { type ProcessTools, type ProcessToolsLoader, JOB_STOP_ESCALATION_MS } from "../background-job-group.ts";
 import {
 	type BackgroundJob,
 	findJob,
-	type JobRecordStore,
 	listJobs,
 	refreshLeftovers,
 	runningJobCount,
-	startJob,
-	type StartJobOptions,
 	stopAllJobs,
 	stopJob,
 	stopLeftovers,
@@ -20,6 +17,8 @@ import {
 	subscribeJobs,
 	type TimeLimitArmer,
 } from "../background-jobs.ts";
+import type { JobRecordStore, StartJobOptions } from "../started-jobs.ts";
+import { startBashJob } from "../../../test/support/bash-jobs.ts";
 import { createProcessGroupInspector } from "../../process/process-group-liveness.ts";
 import {
 	PS_IDENTITY_ARGS,
@@ -43,7 +42,7 @@ function isLive(pid: number) {
 }
 
 interface StartedOptions {
-	timeoutMs?: number;
+	timeLimitMs?: number;
 	cwd?: string;
 	dir?: string;
 	processTools?: ProcessToolsLoader;
@@ -63,10 +62,10 @@ function started(command: string, options: StartedOptions = {}) {
 		end = resolve;
 	});
 
-	const job = startJob({
+	const job = startBashJob({
 		command,
 		cwd: options.cwd ?? dir,
-		timeoutMs: options.timeoutMs,
+		timeLimitMs: options.timeLimitMs,
 		logPathFor: (id) => join(dir, "logs", `${id}.log`),
 		onEnd: end,
 		processTools: options.processTools,
@@ -315,7 +314,7 @@ void describe("background jobs", () => {
 		const stoppedAt = Date.now();
 
 		stopJob(job.id);
-		await waitUntil(() => !isLive(grandchild), "the escalation to end the grandchild", STOP_ESCALATION_MS + 500);
+		await waitUntil(() => !isLive(grandchild), "the escalation to end the grandchild", JOB_STOP_ESCALATION_MS + 500);
 		const unproven = await stopAllJobs();
 
 		assert.deepEqual(
@@ -324,7 +323,7 @@ void describe("background jobs", () => {
 			"without a scan's answer the stop cannot confirm the group stopped",
 		);
 		assert.ok(
-			Date.now() - stoppedAt < STOP_ESCALATION_MS + 1000,
+			Date.now() - stoppedAt < JOB_STOP_ESCALATION_MS + 1000,
 			`the stop returned at its deadline: ${Date.now() - stoppedAt} ms`,
 		);
 	});
@@ -344,7 +343,7 @@ void describe("background jobs", () => {
 	});
 
 	void it("a time limit stops the job and reports it as timed out", async () => {
-		const { job, ended } = started(LONG_COMMAND, { timeoutMs: 200 });
+		const { job, ended } = started(LONG_COMMAND, { timeLimitMs: 200 });
 		const end = await ended;
 
 		assert.equal(end.state, "timed-out");
@@ -366,7 +365,7 @@ void describe("background jobs", () => {
 		const unsubscribe = subscribeJobs(() => seen.push({ at: "change", running: runningJobCount() }));
 		const dir = createTestDir();
 
-		const job = startJob({
+		const job = startBashJob({
 			command: "true",
 			cwd: dir,
 			logPathFor: (id) => join(dir, `${id}.log`),
@@ -404,7 +403,7 @@ void describe("background jobs", () => {
 		const dir = createTestDir();
 		const offered: string[] = [];
 
-		const job = startJob({
+		const job = startBashJob({
 			command: "true",
 			cwd: dir,
 			logPathFor: (id) => {
@@ -589,7 +588,7 @@ void describe("background jobs", () => {
 		const limit = heldTimeLimit();
 
 		const { dir, job, ended } = started(LEAVES_SLEEPER, {
-			timeoutMs: 300,
+			timeLimitMs: 300,
 			processTools: held.loader,
 			armTimeLimit: limit.armTimeLimit,
 		});
@@ -906,7 +905,7 @@ void describe("background jobs", () => {
 		const unsubscribe = subscribeJobs(() => changes.push(runningJobCount()));
 
 		try {
-			const job = startJob({
+			const job = startBashJob({
 				command: "true",
 				cwd: dir,
 				logPathFor: (id) => join(dir, `${id}.log`),

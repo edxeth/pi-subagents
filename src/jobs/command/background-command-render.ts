@@ -45,6 +45,7 @@ import {
 	PREVIEW_LINES,
 } from "../../observe/subagent-status-paint.ts";
 import { inlineText, untrustedText } from "../../observe/subagent-status-safe-display.ts";
+import { FAILED_TO_START, NO_OUTPUT_YET } from "../log/child-jobs-view.ts";
 import { terminalLogLine } from "../log/terminal-log-text.ts";
 
 const PADDING_X = 2;
@@ -259,9 +260,9 @@ function listRows(jobs: BackgroundJobRow[], paint: Paint, width: number) {
 }
 
 function emptyLog(row: BackgroundJobRow) {
-	if (row.note.includes("no output yet") || row.note.startsWith("failed to start")) return undefined;
+	if (row.note.includes(NO_OUTPUT_YET) || row.note.startsWith(FAILED_TO_START)) return undefined;
 
-	return row.state === "running" ? "no output yet" : "no output";
+	return row.state === "running" ? NO_OUTPUT_YET : "no output";
 }
 
 function startRows(

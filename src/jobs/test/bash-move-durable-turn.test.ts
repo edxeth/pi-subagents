@@ -1,7 +1,7 @@
 import { afterEach, describe, it } from "node:test";
 import { findJob } from "../background-jobs.ts";
 import { onDurableHoldStart } from "../../child-run/durable-turn.ts";
-import { moveForegroundCall } from "../foreground-bash-calls.ts";
+import { moveForegroundCall } from "../../child-state/foreground-bash-calls.ts";
 import { assert } from "../../../test/support/index.ts";
 import { bashCall, done, movableBashSession, waitingCommand } from "../../../test/support/movable-bash-session.ts";
 

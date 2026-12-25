@@ -349,12 +349,13 @@ export function jobLogFolderForJobs(sessionId: string, recordsDir: string, env: 
 
 // WARNING: the folder can be claimed for removal between its choice and the job's first file: a start that finds it gone chooses again, once.
 export function startInJobLogFolder<T>(
-	first: string,
 	sessionId: string,
 	recordsDir: string,
 	start: (folder: string) => T,
 	env: NodeJS.ProcessEnv = process.env,
 ) {
+	const first = jobLogFolderForJobs(sessionId, recordsDir, env);
+
 	try {
 		return start(first);
 	} catch (error) {

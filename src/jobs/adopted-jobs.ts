@@ -1,6 +1,13 @@
 import { closeSync, rmSync, writeFileSync } from "node:fs";
 import { STOP_VERDICT_MS } from "./background-job-group.ts";
-import { admitJob, type BackgroundJob, noteJobOutput, openJob, releaseJobLog } from "./background-jobs.ts";
+import {
+	admitJob,
+	armTimeLimit,
+	type BackgroundJob,
+	noteJobOutput,
+	openJob,
+	releaseJobLog,
+} from "./background-jobs.ts";
 import { holderPathFor, ownBirth, releaseHolder } from "./log/job-log-holders.ts";
 
 export interface AdoptedOutcome {
@@ -36,11 +43,26 @@ interface PreparedAdoption {
 	discard: () => void;
 }
 
+// WARNING: the time limit runs here only for a job whose bash call was started without one; a moved call (prepareAdoptedJob) keeps the timeout Pi's bash enforces.
 export function adoptJob(options: AdoptJobOptions) {
-	const prepared = prepareAdoptedJob(options);
+	let limit: ReturnType<typeof armTimeLimit> | undefined;
+
+	const prepared = prepareAdoptedJob({
+		...options,
+		onEnd: (job) => {
+			limit?.clear();
+			options.onEnd(job);
+		},
+	});
 
 	try {
-		return prepared.admit();
+		const adopted = prepared.admit();
+
+		if (options.timeLimitMs !== undefined && adopted.job.state === "running") {
+			limit = armTimeLimit(() => adopted.stop("timed-out"), options.timeLimitMs);
+		}
+
+		return adopted;
 	} catch (error) {
 		prepared.discard();
 

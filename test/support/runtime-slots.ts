@@ -3,7 +3,7 @@ import { getLiveSlotCount, releaseSlots, releaseSpawnWidthSlot } from "../../src
 import { clearReloadSlot } from "../../src/reload-slots.ts";
 
 const SLOT_RESETS = {
-	foregroundBash: () => clearReloadSlot("piSubagentsForegroundBashV2"),
+	foregroundBash: () => clearReloadSlot("piSubagentsForegroundBashV3"),
 	messageFamily: () => clearReloadSlot("piSubagentsMessageFamilyV1"),
 	messageReceiver() {
 		globalThis.piSubagentsMessageReceiverV1?.active?.close();

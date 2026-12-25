@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import type { ExtensionEvent } from "@earendil-works/pi-coding-agent";
 import { findJob } from "../background-jobs.ts";
 import { requestSubagentBatchStop, resetSubagentBatchStopRequest } from "../../child-run/coordinator-turn-stop.ts";
-import { moveForegroundCall } from "../foreground-bash-calls.ts";
+import { moveForegroundCall } from "../../child-state/foreground-bash-calls.ts";
 import { installChildJobLifecycle } from "../command/child-job-lifecycle.ts";
 import { assert, waitUntil } from "../../../test/support/index.ts";
 import { bashCall, done, movableBashSession, waitingCommand } from "../../../test/support/movable-bash-session.ts";

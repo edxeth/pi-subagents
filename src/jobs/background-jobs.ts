@@ -1,28 +1,16 @@
-import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync } from "node:fs";
 import { dirname } from "node:path";
 import {
 	currentLeftovers,
-	groupExists,
 	type Leftovers,
-	loadProcessTools,
 	type ProcessTools,
 	type ProcessToolsLoader,
-	scanLeftovers,
 	signalGroup,
 	stopGroup,
 } from "./background-job-group.ts";
-import { LOG_SIZE_LIMIT_BYTES, openNewLog, watchLogSize } from "./log/background-job-log.ts";
+import { openNewLog } from "./log/background-job-log.ts";
 import { removeStaleExitKill } from "./stale-exit-kill-handler.ts";
-import {
-	holderPathFor,
-	type JobLogHolder,
-	ownBirth,
-	publishHolder,
-	releaseHolder,
-	replaceHolder,
-} from "./log/job-log-holders.ts";
+import { holderPathFor, type JobLogHolder, publishHolder, releaseHolder } from "./log/job-log-holders.ts";
 
 export type JobState = "running" | "exited" | "stopped" | "timed-out" | "failed";
 
@@ -69,43 +57,15 @@ export interface BackgroundJob {
 	logError?: string;
 }
 
-export interface JobRecordStore {
-	write: (job: BackgroundJob) => string;
-	remove: (path: string) => void;
-}
-
-export interface JobShell {
-	shell: string;
-	args: readonly string[];
-	command: string;
-	env: NodeJS.ProcessEnv;
-}
-
-export interface StartJobOptions {
-	title?: string;
-	command: string;
-	shell?: JobShell;
-	cwd: string;
-	logPathFor: (id: string) => string;
-	timeoutMs?: number;
-	onEnd: (job: BackgroundJob) => void;
-	onOperatorCleanup?: (job: BackgroundJob, cleanup: OperatorCleanup) => void;
-	records?: JobRecordStore;
-	recordsDir?: string;
-	logSizeLimitBytes?: number;
-	processTools?: ProcessToolsLoader;
-	armTimeLimit?: TimeLimitArmer;
-}
-
 export type TimeLimitArmer = (onLimit: () => void, ms: number) => { clear: () => void };
 
-function armTimeLimit(onLimit: () => void, ms: number) {
+export const armTimeLimit: TimeLimitArmer = (onLimit, ms) => {
 	const timer = setTimeout(onLimit, ms);
 
 	timer.unref();
 
 	return { clear: () => clearTimeout(timer) };
-}
+};
 
 export type OperatorCleanup = { outcome: Awaited<ReturnType<typeof stopLeftovers>>; pids: number[] };
 
@@ -143,15 +103,6 @@ const outputListeners = (globalThis.piSubagentsJobOutputListenersV1 ??= new Set(
 const ID_BYTES = 2;
 
 const ID_DRAWS = 8;
-
-function defaultShell(command: string) {
-	return {
-		shell: existsSync("/bin/bash") ? "/bin/bash" : "bash",
-		args: ["-c"],
-		command,
-		env: process.env,
-	} satisfies JobShell;
-}
 
 // WARNING: a listener runs after the transition it observes is complete; its failure is its own and never stops the next listener or the caller.
 function callEach(listeners: Set<() => void>, what: string) {
@@ -304,170 +255,8 @@ export function reopenJobAdmission() {
 	delete registry.admissionClosed;
 }
 
-function requireOpenAdmission() {
+export function requireOpenAdmission() {
 	if (registry.admissionClosed) throw new Error("Not started: this session is ending and stops its background jobs.");
-}
-
-export function startJob(options: StartJobOptions) {
-	requireOpenAdmission();
-	const holder: JobLogHolder = { version: 1, starter: ownBirth() };
-
-	if (options.recordsDir !== undefined) holder.recordsDir = options.recordsDir;
-
-	const { job, fd, entry, end } = openJob({
-		title: options.title,
-		command: options.command,
-		cwd: options.cwd,
-		logPathFor: options.logPathFor,
-		holder: { ...holder, groupPending: true },
-		timeLimitMs: options.timeoutMs,
-		startStop: (stopping) => {
-			const group = stopping.job.pid;
-
-			if (group === undefined) return;
-			signalGroup(group, "SIGTERM");
-			stopping.cleanup = stopStartedGroup(group);
-		},
-		onEnd: options.onEnd,
-	});
-
-	const { id, logPath } = job;
-	const processTools = options.processTools ?? loadProcessTools;
-	let timeout: { clear: () => void } | undefined;
-	let recordPath: string | undefined;
-	let child: ChildProcess;
-	const run = options.shell ?? defaultShell(options.command);
-
-	try {
-		// WARNING: keep this process handle referenced: it keeps a `pi -p` parent alive while the job runs (`durable-turn.ts`).
-		child = spawn(run.shell, [...run.args, run.command], {
-			cwd: options.cwd,
-			detached: true,
-			stdio: ["ignore", fd, fd],
-			env: run.env,
-		});
-	} catch (error) {
-		releaseHolder(holderPathFor(logPath));
-
-		throw error;
-	} finally {
-		closeSync(fd);
-	}
-
-	const { pid } = child;
-
-	job.pid = pid;
-
-	const forgetRecord = () => {
-		releaseJobLog(job);
-
-		if (recordPath === undefined) return;
-		const path = recordPath;
-
-		recordPath = undefined;
-
-		try {
-			options.records?.remove(path);
-		} catch (error) {
-			job.recordError = `the crash record ${path} could not be removed: ${error instanceof Error ? error.message : String(error)}`;
-		}
-	};
-
-	async function stopStartedGroup(group: number) {
-		const gone = await stopGroup(group, (await processTools()).inspector);
-
-		if (gone) forgetRecord();
-
-		return gone;
-	}
-
-	const endStopped = async (state: "stopped" | "timed-out") => {
-		if (job.agentStop === "stopping" && entry.cleanup !== undefined) {
-			const gone = await entry.cleanup.catch(() => false);
-
-			job.agentStop = gone ? "seen-stopped" : "not-seen-stopped";
-		}
-
-		end(state);
-	};
-
-	const endExited = async (group: number) => {
-		const leftovers = await scanLeftovers(group, await processTools());
-
-		if (leftovers !== undefined) job.leftovers = leftovers;
-		end("exited");
-
-		if (leftovers === undefined) forgetRecord();
-
-		// WARNING: a stop during the scan signaled nothing: only the scan proves whose the group is.
-		if (job.stopRequested === undefined || leftovers?.kind !== "processes") return;
-		const pids = leftovers.members.map((member) => member.pid);
-
-		// WARNING: this report runs detached from the stop that asked for it: it reports its own failure, as onEnd does.
-		try {
-			const outcome = await stopLeftovers(id);
-
-			if (job.operatorStop !== undefined) options.onOperatorCleanup?.(job, { outcome, pids });
-		} catch (error) {
-			console.error(
-				`[pi-subagents] the operator's cleanup of background job ${id} could not be reported: ${error instanceof Error ? error.message : String(error)}`,
-			);
-		}
-	};
-
-	child.on("error", (error) => {
-		job.error = error.message;
-		timeout?.clear();
-		end("failed");
-		forgetRecord();
-	});
-
-	if (pid !== undefined) {
-		try {
-			replaceHolder(holderPathFor(logPath), { ...holder, group: { pid, startedAt: job.startedAt } });
-		} catch (error) {
-			job.recordError = `the log's holder could not name the job, so its log is kept until removed by hand: ${error instanceof Error ? error.message : String(error)}`;
-		}
-
-		child.on("exit", (code, signal) => {
-			job.exitCode = code;
-
-			if (signal !== null) job.signal = signal;
-			entry.shellExited = true;
-			timeout?.clear();
-			void (job.stopRequested === undefined ? endExited(pid) : endStopped(job.stopRequested));
-		});
-
-		entry.stopWatch = watchLogSize(logPath, {
-			limitBytes: options.logSizeLimitBytes ?? LOG_SIZE_LIMIT_BYTES,
-			isWriterAlive: () => groupExists(pid),
-			onCut: (cut) => {
-				job.logCuts = cut;
-			},
-			onGrow: () => noteJobOutput(job),
-		});
-	}
-
-	entry.shellExited = false;
-	entry.processTools = processTools;
-	entry.forgetRecord = forgetRecord;
-
-	if (options.timeoutMs !== undefined) {
-		timeout = (options.armTimeLimit ?? armTimeLimit)(() => entry.stop("timed-out"), options.timeoutMs);
-	}
-
-	registry.entries.set(id, entry);
-	notify();
-
-	if (options.records && pid !== undefined) {
-		try {
-			recordPath = options.records.write(job);
-		} catch (error) {
-			job.recordError = `the crash record could not be written: ${error instanceof Error ? error.message : String(error)}`;
-		}
-	}
-
-	return job;
 }
 
 // WARNING: transfer runs after the registration and before any listener: ownership moves before anyone can observe or act on the job.

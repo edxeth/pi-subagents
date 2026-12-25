@@ -2,7 +2,7 @@ import { letterSightings, planBackgroundMove } from "../../messaging/background-
 import {
 	currentRunId,
 	listForegroundCalls,
-	type MoveCommitter,
+	type PrepareMove,
 	moveForegroundCall,
 	registerForegroundCall,
 	registrationsSoFar,
@@ -21,15 +21,18 @@ function facts(startedAt: number) {
 	return { callId: "same", runId: currentRunId(), command: "make", startedAt, parentId: undefined };
 }
 
-function committer(commits: string[], name: string, prepare: () => Promise<void> = async () => {}) {
-	return {
-		prepare,
-		commit: () => {
+function committer(commits: string[], name: string, loaded: () => Promise<void> = async () => {}) {
+	const prepareMove: PrepareMove = async () => {
+		await loaded();
+
+		return () => {
 			commits.push(name);
 
 			return { moved: false, reason: "test commit" };
-		},
-	} satisfies MoveCommitter;
+		};
+	};
+
+	return prepareMove;
 }
 
 function invocationOfOnlyCall() {

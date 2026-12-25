@@ -1,5 +1,6 @@
 import { mock } from "node:test";
-import { runningJobCount, startJob, stopAllJobs, stopJob } from "../background-jobs.ts";
+import { runningJobCount, stopAllJobs, stopJob } from "../background-jobs.ts";
+import { startBashJob } from "../../../test/support/bash-jobs.ts";
 import { assert, createTestDir, describe, it, join, readFileSync, rmSync } from "../../../test/support/index.ts";
 import { commandContext } from "../../../test/support/extension-context.ts";
 import {
@@ -341,7 +342,7 @@ void describe("subagent-done.ts", () => {
 			void it(`stays alive while its background job runs, and ends at the first normal end after it (${interactive ? "interactive pane" : "pi -p"})`, async () => {
 				const jobDir = createTestDir();
 
-				const job = startJob({
+				const job = startBashJob({
 					command: "sleep 30",
 					cwd: jobDir,
 					logPathFor: (id) => join(jobDir, `${id}.log`),

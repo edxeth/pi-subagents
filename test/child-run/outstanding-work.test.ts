@@ -10,7 +10,8 @@ import { outstandingWork, outstandingWorkCount } from "../../src/child-run/outst
 import type { ExtensionContext, MessageRenderer, ToolResultEvent } from "@earendil-works/pi-coding-agent";
 import { registerOutstandingWorkReporting } from "../../src/child-run/work-reporting.ts";
 import { join } from "node:path";
-import { findJob, startJob, stopJob } from "../../src/jobs/background-jobs.ts";
+import { findJob, stopJob } from "../../src/jobs/background-jobs.ts";
+import { startBashJob } from "../support/bash-jobs.ts";
 import { createTestDir, waitUntil } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
@@ -208,7 +209,12 @@ void test("a running background command is published as jobs, and its end withou
 
 	const dir = createTestDir();
 
-	const job = startJob({ command: "sleep 30", cwd: dir, logPathFor: (id) => join(dir, `${id}.log`), onEnd: () => {} });
+	const job = startBashJob({
+		command: "sleep 30",
+		cwd: dir,
+		logPathFor: (id) => join(dir, `${id}.log`),
+		onEnd: () => {},
+	});
 
 	try {
 		await waitUntil(() => published.at(-1)?.[2] === 1, "the start of the job to be published", 5000);

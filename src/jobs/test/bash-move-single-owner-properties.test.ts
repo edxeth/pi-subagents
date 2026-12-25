@@ -10,7 +10,7 @@ import {
 	type MoveOutcome,
 	moveForegroundCall,
 	setBashUnavailable,
-} from "../foreground-bash-calls.ts";
+} from "../../child-state/foreground-bash-calls.ts";
 import { runMovableCall } from "../command/movable-bash-call.ts";
 import * as moveModule from "../command/moved-bash-job.ts";
 import { toolContext } from "../../../test/support/extension-context.ts";

@@ -13,7 +13,8 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { removeSessionJobLogFolder, sweepJobLogFolders } from "../background-job-log-retention.ts";
-import { createLog, startJob, stopAllJobs } from "../../background-jobs.ts";
+import { createLog, stopAllJobs } from "../../background-jobs.ts";
+import { startBashJob } from "../../../../test/support/bash-jobs.ts";
 import {
 	CREATING_PREFIX,
 	createSessionFolder,
@@ -388,7 +389,7 @@ void describe("job log removal proves no process still has a log open (round 3 F
 
 		t.after(() => stopAllJobs());
 
-		const job = startJob({
+		const job = startBashJob({
 			command: `perl -MPOSIX -e 'POSIX::setsid() or die; open(my $left, ">", $ARGV[0]) or die; close($left); exec "sleep", "30"' ${leftMarker} & echo $! > ${pidFile}; while [ ! -e ${leftMarker} ] && kill -0 $! 2>/dev/null; do sleep 0.01; done`,
 			cwd: dir,
 			logPathFor: (id) => join(folder, `${id}.log`),
@@ -573,20 +574,23 @@ void describe("a subagent that outlives its top-level folder (round 3 F13)", () 
 		const root = privateRoot();
 		const top = topFolder(root, fakeBirth());
 		const env = { [PI_SUBAGENT_JOB_LOG_DIR]: top, PI_SUBAGENT_SESSION: "/s/builder.jsonl", PI_JOB_LOG_TEMP_ROOT: root };
-		const chosen = jobLogFolderForJobs("child-session-id", recordsDir(), env);
-
-		assert.equal(chosen, join(top, "builder"));
-		rmSync(top, { recursive: true });
+		const chosen: string[] = [];
 
 		const created = startInJobLogFolder(
-			chosen,
 			"child-session-id",
 			recordsDir(),
-			(folder) => createLog((id) => join(folder, `${id}.log`), holder(fakeBirth())),
+			(folder) => {
+				chosen.push(folder);
+
+				if (chosen.length === 1) rmSync(top, { recursive: true });
+
+				return createLog((id) => join(folder, `${id}.log`), holder(fakeBirth()));
+			},
 			env,
 		);
 
 		closeSync(created.fd);
+		assert.equal(chosen[0], join(top, "builder"));
 		assert.equal(dirname(dirname(created.logPath)), root);
 		assert.notEqual(dirname(created.logPath), top);
 		assert.ok(existsSync(created.logPath));

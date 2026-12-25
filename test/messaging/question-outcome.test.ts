@@ -2,9 +2,10 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { liveMembers } from "../../src/jobs/background-job-group.ts";
-import { findJob, reopenJobAdmission, startJob, stopAllJobs } from "../../src/jobs/background-jobs.ts";
-import type { ForcedExitJobs } from "../../src/jobs/background-jobs-session-end.ts";
-import { JOB_STOP_BACKSTOP_MS } from "../../src/messaging/questions/forced-exit.ts";
+import { findJob, reopenJobAdmission, stopAllJobs } from "../../src/jobs/background-jobs.ts";
+import { startBashJob } from "../support/bash-jobs.ts";
+import { JOB_STOP_BACKSTOP_MS } from "../../src/jobs/background-jobs-session-end.ts";
+import type { ForcedExitJobs } from "../../src/messaging/questions/forced-exit.ts";
 import { installQuestionOutcome } from "../../src/messaging/questions/question-outcome.ts";
 import { PS_IDENTITY_ARGS, readProcessRows, readProcessTableWithPs } from "../../src/process/process-table.ts";
 import {
@@ -112,7 +113,7 @@ function startTestJob(t: TestContext, command: string) {
 		await stopAllJobs();
 	});
 
-	return startJob({ command, cwd: dir, logPathFor: (id) => join(dir, `${id}.log`), onEnd: () => {} });
+	return startBashJob({ command, cwd: dir, logPathFor: (id) => join(dir, `${id}.log`), onEnd: () => {} });
 }
 
 function startTermImmuneJob(t: TestContext) {
@@ -122,7 +123,13 @@ function startTermImmuneJob(t: TestContext) {
 function outcomeWithJobs(t: TestContext, stopForExit: () => Promise<void>) {
 	const reopen = t.mock.fn();
 	const exit = t.mock.fn<(code: number) => void>();
-	const jobs: ForcedExitJobs = { any: () => true, stopForExit, reopen };
+
+	const jobs: ForcedExitJobs = {
+		any: () => true,
+		stopForExit,
+		reopen,
+		stopBackstopMs: JOB_STOP_BACKSTOP_MS,
+	};
 
 	const deps = {
 		writeExitSignal: () => "accepted" as const,

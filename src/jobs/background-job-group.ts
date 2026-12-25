@@ -1,5 +1,14 @@
-import type { ProcessGroupInspector } from "../process/process-group-liveness.ts";
-import { type ProcessRow, startedNear } from "../process/process-table.ts";
+import { createProcessGroupInspector, type ProcessGroupInspector } from "../process/process-group-liveness.ts";
+import { armGroupKill } from "../process/process-group-stop.ts";
+import {
+	isZombieStat,
+	type ProcessRow,
+	type ProcessTableReader,
+	PS_IDENTITY_ARGS,
+	readProcessRows,
+	readProcessTableWithPs,
+	startedNear,
+} from "../process/process-table.ts";
 import type { Birth } from "./log/job-log-holders.ts";
 
 export type Leftovers = { kind: "processes"; members: Birth[] } | { kind: "unconfirmed" };
@@ -11,15 +20,13 @@ export interface ProcessTools {
 
 export type ProcessToolsLoader = () => Promise<ProcessTools>;
 
-export const STOP_ESCALATION_MS = 2000;
+export const JOB_STOP_ESCALATION_MS = 2000;
 
-export const STOP_VERDICT_MS = STOP_ESCALATION_MS + 500;
+export const STOP_VERDICT_MS = JOB_STOP_ESCALATION_MS + 500;
 
 const GROUP_POLL_MS = 50;
 
 const MS_PER_SECOND = 1000;
-
-const ZOMBIE_STAT_PREFIX = "Z";
 
 export function signalGroup(pid: number, signal: NodeJS.Signals) {
 	try {
@@ -29,24 +36,14 @@ export function signalGroup(pid: number, signal: NodeJS.Signals) {
 	}
 }
 
-export function groupExists(pid: number) {
-	try {
-		process.kill(-pid, 0);
-
-		return true;
-	} catch (error) {
-		return !(error instanceof Error && "code" in error && error.code === "ESRCH");
-	}
-}
+export const { groupExists } = createProcessGroupInspector();
 
 export async function stopGroup(pid: number, inspector: ProcessGroupInspector) {
 	let escalation: ReturnType<typeof setTimeout> | undefined;
 	let giveUp: ReturnType<typeof setTimeout> | undefined;
 
 	try {
-		escalation = setTimeout(() => {
-			if (!inspector.knownStopped(pid)) signalGroup(pid, "SIGKILL");
-		}, STOP_ESCALATION_MS);
+		escalation = armGroupKill(pid, inspector, (signal) => signalGroup(pid, signal), JOB_STOP_ESCALATION_MS);
 
 		const deadline = new Promise<"deadline">((resolve) => {
 			giveUp = setTimeout(() => resolve("deadline"), STOP_VERDICT_MS);
@@ -69,37 +66,36 @@ export async function stopGroup(pid: number, inspector: ProcessGroupInspector) {
 	}
 }
 
-export const loadProcessTools: ProcessToolsLoader = async () => {
-	const { createProcessGroupInspector } = await import("../process/process-group-liveness.ts");
-	const table = await import("../process/process-table.ts");
+type ProcessRowsRead = { rows: ProcessRow[]; error?: undefined } | { rows?: undefined; error: string };
 
-	return {
-		inspector: createProcessGroupInspector(),
-		readRows: async () => {
-			try {
-				return table.readProcessRows(await table.readProcessTableWithPs(table.PS_IDENTITY_ARGS));
-			} catch {
-				return undefined;
-			}
-		},
-	};
-};
+export async function readAllProcessRows(readProcessTable: ProcessTableReader = readProcessTableWithPs) {
+	try {
+		const rows = readProcessRows(await readProcessTable(PS_IDENTITY_ARGS));
 
-function hasEnded(row: ProcessRow) {
-	return row.stat.startsWith(ZOMBIE_STAT_PREFIX);
+		return (rows === undefined ? { error: "(ps printed a row it does not know)" } : { rows }) satisfies ProcessRowsRead;
+	} catch (error) {
+		return { error: `(ps): ${error instanceof Error ? error.message : String(error)}` } satisfies ProcessRowsRead;
+	}
 }
+
+export const loadProcessTools: ProcessToolsLoader = async () => ({
+	inspector: createProcessGroupInspector(),
+	readRows: async () => (await readAllProcessRows()).rows,
+});
 
 export function birthState(birth: Birth, rows: ProcessRow[], now: number) {
 	const row = rows.find((candidate) => candidate.pid === birth.pid);
 
-	if (row === undefined || hasEnded(row)) return "gone";
+	if (row === undefined || isZombieStat(row.stat)) return "gone";
 
 	return startedNear(row, birth.startedAt, now) ? "alive" : "unproven";
 }
 
 export function liveMembers(rows: ProcessRow[], pid: number, now: number) {
 	return rows.flatMap((row) =>
-		row.pgid === pid && !hasEnded(row) ? [{ pid: row.pid, startedAt: now - row.elapsedSeconds * MS_PER_SECOND }] : [],
+		row.pgid === pid && !isZombieStat(row.stat)
+			? [{ pid: row.pid, startedAt: now - row.elapsedSeconds * MS_PER_SECOND }]
+			: [],
 	);
 }
 
