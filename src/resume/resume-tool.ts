@@ -13,7 +13,7 @@ import {
 	getSubagentBatchStopMetadata,
 	markSubagentBatchBlocking,
 	requestSubagentBatchStop,
-} from "../child-run/state.ts";
+} from "../child-run/coordinator-turn-stop.ts";
 import { readSubagentLaunchMetadata } from "../session/launch-metadata-reader.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";

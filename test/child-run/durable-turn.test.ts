@@ -8,19 +8,19 @@ import { installAttentionAlerts, type PassClock } from "../../src/alerts/attenti
 import { startJob, stopAllJobs, stopJob } from "../../src/jobs/background-jobs.ts";
 import { exitWakesAgent } from "../../src/jobs/command/background-exit-report.ts";
 import { durableTurnHolding, installDurableTurn } from "../../src/child-run/durable-turn.ts";
-import { formatElapsed } from "../../src/text/elapsed-format.ts";
 import { parentMessageSink } from "../../src/messaging/parent-delivery.ts";
-import { wireSubagentSteerBackWithDeps } from "../../src/child-run/running-registry.ts";
+import { steerOutcomeWhenDone } from "../../src/child-run/result-router.ts";
 import { remainingAttentionAlerts, startObservationTask } from "../../src/observe/observation-ledger.ts";
 import { runningSubagents } from "../../src/child-run/state.ts";
 import { interruptPending } from "../../src/messaging/run-interrupt.ts";
 import { rosterChanged } from "../../src/agents/roster-change.ts";
 import { writeChildStateSidecar } from "../../src/child-state/child-state-sidecar.ts";
-import { hasRunOpenMarker, installRunOpenMarker } from "../../src/child-run/run-open-marker.ts";
+import { hasRunOpenMarker } from "../../src/child-run/run-open-marker.ts";
 import { listPendingLetters, takeReceipt, writeLetter } from "../../src/messaging/inbox.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { assert, createDeferred, createTestDir, type Deferred, describe, it } from "../support/index.ts";
 import { letter, textOf, waitFor } from "../support/message-receiver-harness.ts";
+import { installMarkerOf } from "../support/run-open-marker.ts";
 import { childStateFixture } from "../support/observation-sessions.ts";
 import { type ReceiverSdkSession, receiverSdkSession } from "../support/receiver-sdk-session.ts";
 
@@ -75,7 +75,7 @@ function startChild(t: TestContext, pi: () => ExtensionAPI, sessionFile?: string
 	};
 
 	runningSubagents.set(id, running);
-	wireSubagentSteerBackWithDeps(parentMessageSink(pi()), running, done.promise, formatElapsed, () => {});
+	steerOutcomeWhenDone(parentMessageSink(pi()), running, done.promise);
 	t.after(() => runningSubagents.delete(id));
 
 	const fakeChild: FakeChild = {
@@ -394,7 +394,7 @@ void describe("the durable turn of a print-mode parent (ticket 15)", () => {
 		const { h, pi } = await printSession(t, "print", "after", {
 			persisted: true,
 			dir,
-			with: [(api) => installRunOpenMarker(api, { PI_SUBAGENT_SESSION: sessionFile })],
+			with: [(api) => installMarkerOf(api, sessionFile)],
 		});
 
 		t.after(() => rm(dir, { recursive: true, force: true }));

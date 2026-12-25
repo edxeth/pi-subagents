@@ -1,60 +1,5 @@
 import type { RunningSubagent } from "../types.ts";
 
-class OutstandingWork {
-	private listener?: () => void;
-	private runningListeners = new Set<() => void>();
-	readonly running = new RunningWorkMap(() => {
-		this.listener?.();
-
-		for (const listener of this.runningListeners) listener();
-	});
-
-	subscribe(listener: () => void) {
-		this.listener = listener;
-
-		return () => {
-			if (this.listener === listener) this.listener = undefined;
-		};
-	}
-
-	subscribeRunning(listener: () => void) {
-		this.runningListeners.add(listener);
-
-		return () => {
-			this.runningListeners.delete(listener);
-		};
-	}
-
-	watchCancellation(running: RunningSubagent) {
-		this.running.watchCancellation(running.id, running);
-	}
-
-	get delegatedRunningCount() {
-		let count = 0;
-
-		for (const running of this.running.values()) {
-			if (running.verifiedRunCancelDenied || running.blocking || running.async === false) continue;
-
-			if (running.deliveryState !== "detached" || running.allowSteerDelivery === false) continue;
-
-			if (running.abortController?.signal.aborted || running.timeoutExpiry) continue;
-			count++;
-		}
-
-		return count;
-	}
-
-	get count() {
-		let count = 0;
-
-		for (const running of this.running.values()) {
-			if (!running.verifiedRunCancelDenied) count++;
-		}
-
-		return count;
-	}
-}
-
 class RunningWorkMap extends Map<string, RunningSubagent> {
 	private changed: () => void;
 	private abortSubscriptions = new Map<string, () => void>();
@@ -98,20 +43,90 @@ class RunningWorkMap extends Map<string, RunningSubagent> {
 	}
 }
 
-declare global {
-	// WARNING: bump the V<n> suffix of a globalThis slot whenever its stored structure changes; /reload adopts the old value.
-	var piSubagentsOutstandingWorkV1: OutstandingWork | undefined;
+interface OutstandingWorkSlot {
+	readonly running: RunningWorkMap;
+	readonly runningListeners: Set<() => void>;
 }
 
-// WARNING: after /reload the registry may be an older evaluation's object; add behavior as functions over it, not as class members.
-export function backgroundWorkCount(work: { running: ReadonlyMap<string, RunningSubagent> } = outstandingWork) {
+declare global {
+	// WARNING: bump the V<n> suffix of a globalThis slot whenever its stored structure changes; /reload adopts the old value.
+	var piSubagentsOutstandingWorkV2: OutstandingWorkSlot | undefined;
+	// WARNING: a release before V2 kept the same two fields on an object with methods; a /reload into this version takes its running children over.
+	var piSubagentsOutstandingWorkV1: OutstandingWorkSlot | undefined;
+}
+
+function createOutstandingWork() {
+	const runningListeners = new Set<() => void>();
+
+	const running = new RunningWorkMap(() => {
+		for (const listener of runningListeners) listener();
+	});
+
+	return { running, runningListeners } satisfies OutstandingWorkSlot;
+}
+
+// WARNING: after /reload this may be an older evaluation's value: add behavior as functions over it, not as members.
+export const outstandingWork = (globalThis.piSubagentsOutstandingWorkV2 ??=
+	globalThis.piSubagentsOutstandingWorkV1 ?? createOutstandingWork());
+
+export function subscribeRunning(listener: () => void) {
+	outstandingWork.runningListeners.add(listener);
+
+	return () => {
+		outstandingWork.runningListeners.delete(listener);
+	};
+}
+
+// WARNING: a launch attaches its abort controller after the run is registered; without this call that abort notifies nobody.
+export function watchCancellation(running: RunningSubagent) {
+	outstandingWork.running.watchCancellation(running.id, running);
+}
+
+export function isAsyncRun(running: Pick<RunningSubagent, "async" | "blocking">) {
+	return running.async !== false && !running.blocking;
+}
+
+// WARNING: false while a wait owns the result, and after a parent exit let the run go: its end then sends the parent no message.
+export function steersReport(running: Pick<RunningSubagent, "allowSteerDelivery">) {
+	return running.allowSteerDelivery !== false;
+}
+
+export function directChildren() {
+	return [...outstandingWork.running.values()].filter(
+		(child) => child.verifiedRunDir === undefined && child.verifiedRunId === undefined,
+	);
+}
+
+// WARNING: a verified run this session may not cancel belongs to another session: it is shown here and is never this session's work.
+function countOwnWork(counts: (running: RunningSubagent) => boolean) {
 	let count = 0;
 
-	for (const running of work.running.values()) {
-		if (!running.verifiedRunCancelDenied && running.mode === "background" && !running.hostedTerminal) count++;
+	for (const running of outstandingWork.running.values()) {
+		if (!running.verifiedRunCancelDenied && counts(running)) count++;
 	}
 
 	return count;
 }
 
-export const outstandingWork = (globalThis.piSubagentsOutstandingWorkV1 ??= new OutstandingWork());
+export function outstandingWorkCount() {
+	return countOwnWork(() => true);
+}
+
+export function backgroundWorkCount() {
+	return countOwnWork((running) => running.mode === "background" && !running.hostedTerminal);
+}
+
+export function reportingWorkCount() {
+	return countOwnWork((running) => !running.verifiedRunDir && steersReport(running));
+}
+
+export function delegatedWorkCount() {
+	return countOwnWork(
+		(running) =>
+			isAsyncRun(running) &&
+			running.deliveryState === "detached" &&
+			steersReport(running) &&
+			!running.abortController?.signal.aborted &&
+			!running.timeoutExpiry,
+	);
+}

@@ -1,5 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { backgroundWorkCount, outstandingWork } from "../child-run/outstanding-work.ts";
+import { backgroundWorkCount, outstandingWorkCount, subscribeRunning } from "../child-run/outstanding-work.ts";
 import { runningJobCount, subscribeJobs } from "../jobs/background-jobs.ts";
 import { connectWorkReporter, type WorkReporter } from "./herdr-core-work.ts";
 
@@ -11,7 +11,7 @@ export function registerOutstandingWorkReporting(
 	let unsubscribe: (() => void) | undefined;
 
 	async function publish() {
-		await reporter?.publish(outstandingWork.count, backgroundWorkCount(), runningJobCount());
+		await reporter?.publish(outstandingWorkCount(), backgroundWorkCount(), runningJobCount());
 	}
 
 	pi.on("tool_result", publish);
@@ -22,7 +22,7 @@ export function registerOutstandingWorkReporting(
 			reporter ??= connect(ctx);
 
 			if (reporter && !unsubscribe) {
-				const unsubscribeWork = outstandingWork.subscribe(() => void publish());
+				const unsubscribeWork = subscribeRunning(() => void publish());
 				const unsubscribeJobs = subscribeJobs(() => void publish());
 
 				unsubscribe = () => {

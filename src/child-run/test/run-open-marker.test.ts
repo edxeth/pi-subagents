@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { hasRunOpenMarker, installRunOpenMarker, writeRunOpenMarker } from "../run-open-marker.ts";
+import { hasRunOpenMarker, writeRunOpenMarker } from "../run-open-marker.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
+import { installMarkerOf } from "../../../test/support/run-open-marker.ts";
 import { waitFor } from "../../../test/support/message-receiver-harness.ts";
 import { type ReceiverSdkSession, receiverSdkSession } from "../../../test/support/receiver-sdk-session.ts";
 
@@ -26,7 +27,7 @@ async function markedSession(t: TestContext, before?: (sessionFile: string) => v
 		after: [
 			(pi) => {
 				api = pi;
-				installRunOpenMarker(pi, { PI_SUBAGENT_SESSION: sessionFile });
+				installMarkerOf(pi, sessionFile);
 			},
 		],
 	});

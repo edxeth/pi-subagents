@@ -21,8 +21,8 @@ export function clearRunOpenMarker(sessionFile: string) {
 	rmSync(runOpenMarkerPath(sessionFile), { force: true });
 }
 
-export function installRunOpenMarker(pi: Pick<ExtensionAPI, "on">, env: NodeJS.ProcessEnv = process.env) {
-	const sessionFile = childSessionFile(env);
+export function installRunOpenMarker(pi: Pick<ExtensionAPI, "on">) {
+	const sessionFile = childSessionFile();
 
 	if (!sessionFile) return;
 

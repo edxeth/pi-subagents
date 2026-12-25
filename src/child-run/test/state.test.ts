@@ -1,4 +1,5 @@
-import { buildCompletedSubagentResult, getCoordinatorOnlyTurnPrompt, getWatcherSignal } from "../state.ts";
+import { getCoordinatorOnlyTurnPrompt } from "../coordinator-turn-stop.ts";
+import { buildCompletedSubagentResult, getWatcherSignal } from "../state.ts";
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 

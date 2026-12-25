@@ -4,8 +4,9 @@ import {
 	type WorkReporter,
 } from "../../src/mux/herdr-core-work.ts";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
-import { outstandingWork } from "../../src/child-run/outstanding-work.ts";
+import { outstandingWork, outstandingWorkCount } from "../../src/child-run/outstanding-work.ts";
 import type { ExtensionContext, MessageRenderer, ToolResultEvent } from "@earendil-works/pi-coding-agent";
 import { registerOutstandingWorkReporting } from "../../src/mux/work-reporting.ts";
 import { join } from "node:path";
@@ -13,15 +14,10 @@ import { findJob, startJob, stopJob } from "../../src/jobs/background-jobs.ts";
 import { createTestDir, waitUntil } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
-import {
-	requestSubagentBatchStop,
-	resetSubagentBatchStopRequest,
-	runningSubagents,
-} from "../../src/child-run/state.ts";
-import {
-	getLaunchedSubagentResultWithDeps,
-	wireSubagentSteerBackWithDeps,
-} from "../../src/child-run/running-registry.ts";
+import { requestSubagentBatchStop, resetSubagentBatchStopRequest } from "../../src/child-run/coordinator-turn-stop.ts";
+import { runningSubagents } from "../../src/child-run/state.ts";
+import { steerOutcomeWhenDone } from "../../src/child-run/result-router.ts";
+import { launchedSubagentResult } from "../../src/child-run/running-registry.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
 
@@ -97,13 +93,9 @@ void test("async launch publishes before yielding and falls to zero when the chi
 
 		const running = child("hidden-one");
 		runningSubagents.set(running.id, running);
-		wireSubagentSteerBackWithDeps(pi, running, result, String, () => {});
+		steerOutcomeWhenDone(pi, running, result);
 
-		const launch = await getLaunchedSubagentResultWithDeps(running, {
-			formatElapsed: String,
-			updateWidget() {},
-			waitForSubagentResult: async () => assert.fail("must remain async"),
-		});
+		const launch = await launchedSubagentResult(running, async () => assert.fail("must remain async"));
 
 		await pi.emitAndCollect(subagentToolResultEvent(), ctx);
 		assert.partialDeepStrictEqual(launch.details, { status: "started" });
@@ -192,7 +184,7 @@ void test("a watcher that rejects with a non-Error still names the thrown value"
 	try {
 		const running = child("throwing");
 		runningSubagents.set(running.id, running);
-		wireSubagentSteerBackWithDeps(h.pi, running, Promise.reject("registry blew up"), String, () => {});
+		steerOutcomeWhenDone(h.pi, running, Promise.reject("registry blew up"));
 		await new Promise<void>((resolve) => setImmediate(resolve));
 		assert.equal(h.sentMessages.length, 1);
 		const content = h.sentMessages[0].message.content;
@@ -277,7 +269,7 @@ for (const outcome of ["completed", "cancelled", "ping", "watcher-error"] as con
 			const result =
 				outcome === "watcher-error" ? Promise.reject(new Error("watcher failed")) : Promise.resolve(settled);
 
-			wireSubagentSteerBackWithDeps(h.pi, first, result, String, () => {});
+			steerOutcomeWhenDone(h.pi, first, result);
 			await new Promise<void>((resolve) => setImmediate(resolve));
 			await h.emitContextFromSent();
 			await h.emitSettled();
@@ -290,44 +282,33 @@ for (const outcome of ["completed", "cancelled", "ping", "watcher-error"] as con
 	});
 }
 
-const RELEASED_REGISTRY_MEMBERS = [
-	"subscribe",
-	"subscribeRunning",
-	"watchCancellation",
-	"delegatedRunningCount",
-	"count",
-];
-
-void test("after an upgrade and /reload, reporting reads a registry kept from the older evaluation", async () => {
-	const current: object = Object.getPrototypeOf(outstandingWork);
-
-	const older = Object.create(
-		Object.prototype,
-		Object.fromEntries(
-			RELEASED_REGISTRY_MEMBERS.map((name) => [name, Object.getOwnPropertyDescriptor(current, name) ?? {}]),
-		),
-	);
-
-	const published: Array<[number, number]> = [];
-
-	Object.setPrototypeOf(outstandingWork, older);
-
-	const h = await harness(() => ({
-		publish: async (count, background) => {
-			published.push([count, background]);
-		},
-		stop: async () => {},
-	}));
-
-	try {
-		runningSubagents.set("headless", child("headless"));
-		runningSubagents.set("pane", { ...child("pane"), mode: "interactive" });
-		await h.emitToolResult();
-		assert.deepEqual(published.at(-1), [2, 1]);
-	} finally {
-		await h.stop();
-		Object.setPrototypeOf(outstandingWork, current);
+const UPGRADED_PROCESS = `
+	const runningListeners = new Set();
+	class ReleasedRunningMap extends Map {
+		set(id, running) {
+			super.set(id, running);
+			for (const listener of runningListeners) listener();
+			return this;
+		}
 	}
+	const running = new ReleasedRunningMap();
+	globalThis.piSubagentsOutstandingWorkV1 = { running, runningListeners };
+	running.set("headless", { mode: "background" });
+	const reloaded = await import(process.argv[1]);
+	let changes = 0;
+	reloaded.subscribeRunning(() => changes++);
+	running.set("pane", { mode: "interactive" });
+	console.log(JSON.stringify([reloaded.outstandingWorkCount(), reloaded.backgroundWorkCount(), changes]));
+`;
+
+void test("after an upgrade and /reload, reporting reads a registry kept from the older evaluation", () => {
+	const module = new URL("../../src/child-run/outstanding-work.ts", import.meta.url).href;
+
+	const printed = execFileSync(process.execPath, ["--input-type=module", "-e", UPGRADED_PROCESS, module], {
+		encoding: "utf8",
+	});
+
+	assert.deepEqual(JSON.parse(printed), [2, 1, 1]);
 });
 
 void test("the background part leaves out interactive children and foreign observations", async () => {
@@ -392,12 +373,10 @@ void test("awaited children and manual-close children count, foreign adopted obs
 		runningSubagents.set("foreign", { ...child("foreign"), verifiedRunCancelDenied: true });
 		await h.emitToolResult();
 		assert.equal(h.counts.at(-1), 2);
-		wireSubagentSteerBackWithDeps(
+		steerOutcomeWhenDone(
 			h.pi,
 			sync,
 			Promise.resolve({ name: sync.name, task: sync.task, summary: "done", exitCode: 0, elapsed: 1 }),
-			String,
-			() => {},
 		);
 		await new Promise<void>((resolve) => setImmediate(resolve));
 		await h.emitSettled();
@@ -422,12 +401,10 @@ void test("a report delivered while the stop flag is set leaves zero outstanding
 		await h.emitToolResult();
 		assert.equal(h.counts.at(-1), 1);
 		requestSubagentBatchStop();
-		wireSubagentSteerBackWithDeps(
+		steerOutcomeWhenDone(
 			h.pi,
 			running,
 			Promise.resolve({ name: running.name, task: running.task, summary: "done", exitCode: 0, elapsed: 1 }),
-			String,
-			() => {},
 		);
 		await new Promise<void>((resolve) => setImmediate(resolve));
 		assert.equal(h.sentMessages.at(-1)?.options?.deliverAs, "steer");
@@ -452,11 +429,11 @@ void test("an aborted child stays counted until its watcher removes it from the 
 		const running = child("aborting");
 		running.abortController = new AbortController();
 		outstandingWork.running.set(running.id, running);
-		assert.equal(outstandingWork.count, 1);
+		assert.equal(outstandingWorkCount(), 1);
 		running.abortController.abort();
-		assert.equal(outstandingWork.count, 1, "cancellation alone does not terminalize the run");
+		assert.equal(outstandingWorkCount(), 1, "cancellation alone does not terminalize the run");
 		outstandingWork.running.delete(running.id);
-		assert.equal(outstandingWork.count, 0);
+		assert.equal(outstandingWorkCount(), 0);
 	} finally {
 		outstandingWork.running.clear();
 	}
@@ -470,12 +447,10 @@ void test("session stop detaches reporting before registry cleanup or late watch
 	await h.stop();
 	const count = h.counts.length;
 	running.allowSteerDelivery = false;
-	wireSubagentSteerBackWithDeps(
+	steerOutcomeWhenDone(
 		h.pi,
 		running,
 		Promise.resolve({ name: running.name, task: running.task, summary: "done", exitCode: 0, elapsed: 1 }),
-		String,
-		() => {},
 	);
 	await new Promise<void>((resolve) => setImmediate(resolve));
 	await h.emitSettled();

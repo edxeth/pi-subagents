@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import type { ExtensionEvent } from "@earendil-works/pi-coding-agent";
 import { findJob } from "../background-jobs.ts";
-import { noteCoordinatorTurnStopRequest } from "../../child-run/coordinator-turn-stop.ts";
+import { requestSubagentBatchStop, resetSubagentBatchStopRequest } from "../../child-run/coordinator-turn-stop.ts";
 import { moveForegroundCall } from "../foreground-bash-calls.ts";
 import { installChildJobLifecycle } from "../command/child-job-lifecycle.ts";
 import { assert, waitUntil } from "../../../test/support/index.ts";
@@ -17,7 +17,7 @@ void describe("moves after a coordinator-only turn stop (ADR 0011)", () => {
 			{ lifecycle: (pi) => void installChildJobLifecycle(pi) },
 		);
 
-		noteCoordinatorTurnStopRequest(true);
+		requestSubagentBatchStop();
 
 		try {
 			// WARNING: SAFETY: older Pi versions emit the coordinator-only session_shutdown without a reason, and the handlers accept that shape.
@@ -27,7 +27,7 @@ void describe("moves after a coordinator-only turn stop (ADR 0011)", () => {
 				{ type: "session_shutdown" }
 			>);
 		} finally {
-			noteCoordinatorTurnStopRequest(false);
+			resetSubagentBatchStopRequest();
 		}
 
 		const prompting = h.session.prompt("Run it.");

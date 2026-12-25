@@ -1,5 +1,5 @@
-import type { CompletedSubagentResult, ParentClosePolicy, ParentShutdownAction, RunningSubagent } from "../types.ts";
-import { clearSubagentShutdownTimer } from "./state.ts";
+import type { ParentClosePolicy, ParentShutdownAction, RunningSubagent } from "../types.ts";
+import { clearSubagentShutdownTimer, completedSubagentResults, runningSubagents, widgetManager } from "./state.ts";
 import { createProcessGroupInspector } from "../process/process-group-liveness.ts";
 import { armGroupKill, signalChildGroup, STOP_CONFIRM_MS, STOP_ESCALATION_MS } from "../process/process-group-stop.ts";
 import {
@@ -59,22 +59,20 @@ async function settleWorktreeRuns(runs: RunningSubagent[], continued: RunningSub
 		console.warn(`[pi-subagents] giving up child worktrees at parent exit failed: ${failures.join("; ")}`);
 }
 
-export interface ShutdownRuntime {
-	runningSubagents: Map<string, RunningSubagent>;
-	completedSubagentResults: Map<string, CompletedSubagentResult>;
-	parentCloseEscalationMs: number;
-	updateWidget(): void;
-	closeRunningSurface(running: RunningSubagent): Promise<void>;
+type CloseRunningSurface = (running: RunningSubagent) => Promise<void>;
+
+function detachFromParent(running: RunningSubagent) {
+	clearSubagentShutdownTimer(running);
+	running.allowSteerDelivery = false;
+	running.resultOwner = undefined;
+	running.deliveryState = "detached";
 }
 
-export function releaseVerifiedRunsForReload(runningSubagents: Map<string, RunningSubagent>) {
+export function releaseVerifiedRunsForReload() {
 	for (const agent of runningSubagents.values()) {
 		if (!agent.verifiedRunDir) continue;
 
-		clearSubagentShutdownTimer(agent);
-		agent.allowSteerDelivery = false;
-		agent.resultOwner = undefined;
-		agent.deliveryState = "detached";
+		detachFromParent(agent);
 		runningSubagents.delete(agent.id);
 	}
 }
@@ -96,21 +94,21 @@ function abortBackgroundSubagent(running: RunningSubagent, escalationMs: number)
 	running.shutdownTimer.unref();
 }
 
-async function terminateInteractiveSubagent(running: RunningSubagent, runtime: ShutdownRuntime) {
+async function terminateInteractiveSubagent(running: RunningSubagent, closeSurface: CloseRunningSurface) {
 	running.abortController?.abort();
 
 	try {
-		await runtime.closeRunningSurface(running);
+		await closeSurface(running);
 	} catch (error) {
 		running.stopUnprovenReason = `closing its pane at parent exit failed: ${error instanceof Error ? error.message : String(error)}`;
 	}
 }
 
-export async function shutdownSubagentsForParentExitWithRuntime(
-	runtime: ShutdownRuntime,
+export async function endSubagentsForParentExit(
+	closeSurface: CloseRunningSurface,
 	options: ShutdownSubagentsOptions = {},
 ) {
-	const escalationMs = options.escalationMs ?? runtime.parentCloseEscalationMs;
+	const escalationMs = options.escalationMs ?? STOP_ESCALATION_MS;
 	const worktreeRuns: RunningSubagent[] = [];
 	const continuedWorktreeRuns: RunningSubagent[] = [];
 
@@ -120,11 +118,8 @@ export async function shutdownSubagentsForParentExitWithRuntime(
 		action: ParentShutdownAction;
 	}> = [];
 
-	for (const agent of runtime.runningSubagents.values()) {
-		clearSubagentShutdownTimer(agent);
-		agent.allowSteerDelivery = false;
-		agent.resultOwner = undefined;
-		agent.deliveryState = "detached";
+	for (const agent of runningSubagents.values()) {
+		detachFromParent(agent);
 
 		if (agent.parentClosePolicy === "continue") {
 			if (agent.worktree) continuedWorktreeRuns.push(agent);
@@ -148,15 +143,15 @@ export async function shutdownSubagentsForParentExitWithRuntime(
 
 		if (agent.mode === "interactive") {
 			// oxlint-disable-next-line eslint/no-await-in-loop -- Children close one at a time; each action is recorded before its surface is closed.
-			await terminateInteractiveSubagent(agent, runtime);
+			await terminateInteractiveSubagent(agent, closeSurface);
 		} else {
 			abortBackgroundSubagent(agent, escalationMs);
 		}
 	}
 
-	runtime.runningSubagents.clear();
-	runtime.completedSubagentResults.clear();
-	runtime.updateWidget();
+	runningSubagents.clear();
+	completedSubagentResults.clear();
+	widgetManager.update();
 
 	if (worktreeRuns.length > 0 || continuedWorktreeRuns.length > 0) {
 		await settleWorktreeRuns(

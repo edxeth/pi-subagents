@@ -3,7 +3,13 @@ import { test } from "node:test";
 import { join } from "node:path";
 import { findJob, startJob, stopAllJobs, stopJob } from "../../jobs/background-jobs.ts";
 import { cacheWarmingWork } from "../cache-warming-work.ts";
-import { outstandingWork } from "../../child-run/outstanding-work.ts";
+import {
+	delegatedWorkCount,
+	outstandingWork,
+	outstandingWorkCount,
+	subscribeRunning,
+	watchCancellation,
+} from "../../child-run/outstanding-work.ts";
 import type { RunningSubagent } from "../../types.ts";
 import { createTestDir, waitUntil } from "../../../test/support/index.ts";
 
@@ -32,12 +38,12 @@ void test("running-delegation observers coexist with reporting and track termina
 	let reports = 0;
 	const counts: number[] = [];
 
-	const unsubscribeReporter = outstandingWork.subscribe(() => {
+	const unsubscribeReporter = subscribeRunning(() => {
 		reports++;
 	});
 
-	const unsubscribeRunning = outstandingWork.subscribeRunning(() => {
-		counts.push(outstandingWork.delegatedRunningCount);
+	const unsubscribeRunning = subscribeRunning(() => {
+		counts.push(delegatedWorkCount());
 	});
 
 	try {
@@ -46,10 +52,10 @@ void test("running-delegation observers coexist with reporting and track termina
 		assert.deepEqual(counts, [1, 2]);
 		assert.equal(reports, 2, "the new observer must not replace the reporter");
 		outstandingWork.running.delete("first");
-		assert.equal(outstandingWork.count, 1, "only still-running children count");
-		assert.equal(outstandingWork.delegatedRunningCount, 1);
+		assert.equal(outstandingWorkCount(), 1, "only still-running children count");
+		assert.equal(delegatedWorkCount(), 1);
 		outstandingWork.running.delete("second");
-		assert.equal(outstandingWork.count, 0, "a terminalized child is not work");
+		assert.equal(outstandingWorkCount(), 0, "a terminalized child is not work");
 		assert.deepEqual(counts, [1, 2, 1, 0]);
 	} finally {
 		unsubscribeRunning();
@@ -62,7 +68,7 @@ void test("cancelled work notifies immediately, and replaced children detach the
 	outstandingWork.running.clear();
 	const counts: number[] = [];
 
-	const unsubscribe = outstandingWork.subscribeRunning(() => counts.push(outstandingWork.delegatedRunningCount));
+	const unsubscribe = subscribeRunning(() => counts.push(delegatedWorkCount()));
 
 	try {
 		const old = child("resume");
@@ -89,7 +95,7 @@ void test("cancelled work notifies immediately, and replaced children detach the
 
 void test("only owned detached work qualifies for cache warming", () => {
 	outstandingWork.running.clear();
-	const unsubscribe = outstandingWork.subscribeRunning(() => {});
+	const unsubscribe = subscribeRunning(() => {});
 
 	try {
 		outstandingWork.running.set("foreign", {
@@ -113,14 +119,14 @@ void test("only owned detached work qualifies for cache warming", () => {
 			...child("timeout"),
 			timeoutExpiry: { kind: "timeout", seconds: 1 },
 		});
-		assert.equal(outstandingWork.delegatedRunningCount, 0);
+		assert.equal(delegatedWorkCount(), 0);
 		outstandingWork.running.set("adopted", {
 			...child("adopted"),
 			verifiedRunCancelDenied: false,
 		});
-		assert.equal(outstandingWork.delegatedRunningCount, 1);
+		assert.equal(delegatedWorkCount(), 1);
 		outstandingWork.running.clear();
-		assert.equal(outstandingWork.count, 0, "cleared running work leaves nothing outstanding");
+		assert.equal(outstandingWorkCount(), 0, "cleared running work leaves nothing outstanding");
 	} finally {
 		unsubscribe();
 		outstandingWork.running.clear();
@@ -133,17 +139,17 @@ void test("a launch's later watcher attachment is observed without reviving remo
 	running.abortController = undefined;
 	const counts: number[] = [];
 
-	const unsubscribe = outstandingWork.subscribeRunning(() => counts.push(outstandingWork.delegatedRunningCount));
+	const unsubscribe = subscribeRunning(() => counts.push(delegatedWorkCount()));
 
 	try {
 		outstandingWork.running.set(running.id, running);
 		running.abortController = new AbortController();
-		outstandingWork.watchCancellation(running);
+		watchCancellation(running);
 		running.abortController.abort();
 		assert.deepEqual(counts, [1, 0]);
 		outstandingWork.running.delete(running.id);
 		running.abortController = new AbortController();
-		outstandingWork.watchCancellation(running);
+		watchCancellation(running);
 		const beforeAbort = counts.length;
 		running.abortController.abort();
 		assert.equal(counts.length, beforeAbort);

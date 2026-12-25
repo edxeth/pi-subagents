@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
-import { shutdownSubagentsForParentExitWithRuntime } from "../../src/child-run/shutdown.ts";
+import { endSubagentsForParentExit } from "../../src/child-run/shutdown.ts";
 import { signalChildGroup as terminateBackgroundChildProcess } from "../../src/process/process-group-stop.ts";
 import { restartSubagentForTimeoutWrapUp } from "../../src/child-run/timeout/timeout-wrap-up.ts";
 import { launchBackgroundSubagent, watchBackgroundSubagent, shutdownSubagentsForParentExit } from "../../src/wiring.ts";
@@ -39,7 +39,7 @@ import {
 	worktreeOf,
 } from "../support/worktree-run-end.ts";
 import { readOwnerFile } from "../support/worktree-records.ts";
-import { resetSubagentState } from "../support/running-subagents.ts";
+import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
 
 async function launchWatched(fixture: Fixture, body: string) {
 	process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(createTestDir(), "fake-pi", `#!/bin/sh\n${body}\n`);
@@ -101,14 +101,10 @@ async function recordSays(recordsFolder: string, state: string) {
 	throw new Error(`the record in ${recordsFolder} never said ${state}`);
 }
 
-function shutdownRuntimeFor(running: RunningSubagent) {
-	return {
-		runningSubagents: new Map([[running.id, running]]),
-		completedSubagentResults: new Map(),
-		parentCloseEscalationMs: 10,
-		updateWidget: () => {},
-		closeRunningSurface: () => Promise.resolve(),
-	};
+function endParentOf(running: RunningSubagent, worktreeCaptureBudgetMs: number) {
+	setRunningSubagent(running);
+
+	return endSubagentsForParentExit(() => Promise.resolve(), { escalationMs: 10, worktreeCaptureBudgetMs });
 }
 
 function assertUntouched(fixture: Fixture, running: RunningSubagent) {
@@ -274,16 +270,11 @@ void describe("worktree children at parent exit", () => {
 				}),
 		);
 
-		await shutdownSubagentsForParentExitWithRuntime(
-			{
-				runningSubagents: new Map([[running.id, running]]),
-				completedSubagentResults: new Map(),
-				parentCloseEscalationMs: 10,
-				updateWidget: () => {},
-				closeRunningSurface: () => Promise.reject(new Error("pane busy")),
-			},
-			{ worktreeCaptureBudgetMs: 5000 },
-		);
+		setRunningSubagent(running);
+		await endSubagentsForParentExit(() => Promise.reject(new Error("pane busy")), {
+			escalationMs: 10,
+			worktreeCaptureBudgetMs: 5000,
+		});
 
 		assert.ok(existsSync(record.worktreePath), "the folder stays");
 		assert.equal(gitLine(fixture.repo, ["rev-parse", record.branch]), record.snapshotCommit, "nothing was captured");
@@ -313,7 +304,7 @@ void describe("worktree children at parent exit", () => {
 			);
 		});
 
-		await shutdownSubagentsForParentExitWithRuntime(shutdownRuntimeFor(running), { worktreeCaptureBudgetMs: 20 });
+		await endParentOf(running, 20);
 		const sweep = await acquireClaim(recordsFolder, { pid: process.pid, pgid: process.pid, sessionId: "sweep" });
 		const sweepRecord = { ...(await readRecord(recordsFolder)), state: "stopped" as const };
 		await writeRecord(recordsFolder, sweepRecord);
@@ -392,7 +383,7 @@ void describe("worktree children at parent exit", () => {
 			let shutdownReturned = false;
 
 			const shutdown = (async () => {
-				await shutdownSubagentsForParentExitWithRuntime(shutdownRuntimeFor(running), { worktreeCaptureBudgetMs: 1 });
+				await endParentOf(running, 1);
 				shutdownReturned = true;
 			})();
 

@@ -18,7 +18,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { deliverCompletedSubagentResult } from "../result-router.ts";
-import { requestSubagentBatchStop } from "../state.ts";
+import { requestSubagentBatchStop } from "../coordinator-turn-stop.ts";
 import type { CompletedSubagentResult } from "../../types.ts";
 import { offlineEndpoint } from "../../../test/support/offline-endpoint.ts";
 import { resetSubagentState } from "../../../test/support/running-subagents.ts";
@@ -195,7 +195,7 @@ async function parentSession(t: TestContext) {
 	return {
 		session,
 		requests,
-		deliver: (id: string) => deliverCompletedSubagentResult(pi, completed(id), String),
+		deliver: (id: string) => deliverCompletedSubagentResult(pi, completed(id)),
 		onLaunch(handler: () => void) {
 			duringLaunch = handler;
 		},
@@ -229,7 +229,7 @@ for (const autoExit of [false, true]) {
 			else process.env.PI_SUBAGENT_AUTO_EXIT = saved;
 		});
 		const h = await parentSession(t);
-		h.onLaunch(() => void h.deliver("during"));
+		h.onLaunch(() => h.deliver("during"));
 		await h.session.prompt("Launch.");
 		await settle(h.session);
 		assert.equal(h.requests.length, 2, "the report triggered a continuation");

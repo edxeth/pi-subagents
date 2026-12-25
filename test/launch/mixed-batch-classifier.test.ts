@@ -1,13 +1,13 @@
 import type { AssistantMessage, ToolCall, Usage } from "@earendil-works/pi-ai";
 import { type BatchMessage, classifyAssistantMessageForMixedBatch } from "../../src/launch/tool/batch-classifier.ts";
-import { getLaunchedSubagentResultWithDeps, shouldAwaitSubagentLaunch } from "../../src/child-run/running-registry.ts";
+import { launchedSubagentResult, shouldAwaitSubagentLaunch } from "../../src/child-run/running-registry.ts";
 import {
 	getSubagentBatchStopMetadata,
 	isSubagentBatchBlocking,
+	isSubagentBatchStopRequested,
 	requestSubagentBatchStop,
 	resetSubagentBatchStopRequest,
-	stopAfterCurrentSubagentBatch,
-} from "../../src/child-run/state.ts";
+} from "../../src/child-run/coordinator-turn-stop.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { SUBAGENT_LAUNCH_METADATA_CUSTOM_TYPE } from "../../src/session/session-files.ts";
 import { afterEach, assert, beforeEach, createTestDir, describe, it, join, writeFileSync } from "../support/index.ts";
@@ -112,19 +112,15 @@ void describe("classifyAssistantMessageForMixedBatch", () => {
 	void it("returns a started result beside a non-subagent sibling", async () => {
 		classifyAssistantMessageForMixedBatch(message(call("subagent", { agent: "scout" }), call("read")), loader);
 
-		const result = await getLaunchedSubagentResultWithDeps(asyncRunning(), {
-			formatElapsed: String,
-			updateWidget: () => {},
-			waitForSubagentResult: async () => {
-				throw new Error("An async launch must not enter the wait path.");
-			},
+		const result = await launchedSubagentResult(asyncRunning(), async () => {
+			throw new Error("An async launch must not enter the wait path.");
 		});
 
 		assert.equal(detailsOf(result).status, "started");
 		assert.equal(detailsOf(result).deliveryState, "detached");
 		assert.equal(detailsOf(result).async, true);
 		assert.equal(result.terminate, undefined);
-		assert.equal(stopAfterCurrentSubagentBatch, false);
+		assert.equal(isSubagentBatchStopRequested(), false);
 	});
 
 	void it("excludes every non-launch tool from the wait barrier in either order", () => {
@@ -148,7 +144,7 @@ void describe("classifyAssistantMessageForMixedBatch", () => {
 					requestSubagentBatchStop();
 					assert.equal(shouldAwaitSubagentLaunch(asyncRunning()), false, `${launch} + ${tool}`);
 					assert.deepEqual(getSubagentBatchStopMetadata(), {});
-					assert.equal(stopAfterCurrentSubagentBatch, false);
+					assert.equal(isSubagentBatchStopRequested(), false);
 				}
 			}
 		}
@@ -190,7 +186,7 @@ void describe("classifyAssistantMessageForMixedBatch", () => {
 	void it("clears an already armed stop when a mixed batch continues", () => {
 		requestSubagentBatchStop();
 		classifyAssistantMessageForMixedBatch(message(call("subagent", { agent: "scout" }), call("read")), loader);
-		assert.equal(stopAfterCurrentSubagentBatch, false);
+		assert.equal(isSubagentBatchStopRequested(), false);
 		assert.deepEqual(getSubagentBatchStopMetadata(), {});
 	});
 

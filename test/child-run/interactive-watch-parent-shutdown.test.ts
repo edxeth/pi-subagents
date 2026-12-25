@@ -3,7 +3,7 @@ import { connect } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { followLauncher, forgetLauncherLink, openLauncherLink } from "../../src/launch/process/launcher-link.ts";
 import { watchSubagentWithRuntime } from "../../src/child-run/watch/interactive-watch.ts";
-import { shutdownSubagentsForParentExitWithRuntime } from "../../src/child-run/shutdown.ts";
+import { endSubagentsForParentExit } from "../../src/child-run/shutdown.ts";
 import {
 	claimSpawnWidthSlot,
 	getLiveSlotCount,
@@ -23,6 +23,7 @@ import {
 	join,
 	rmSync,
 } from "../support/index.ts";
+import { setRunningSubagent } from "../support/running-subagents.ts";
 import { resetRuntimeSlots } from "../support/runtime-slots.ts";
 
 const dirs: string[] = [];
@@ -106,14 +107,9 @@ void describe("interactive watch at parent shutdown", () => {
 		);
 
 		try {
-			await shutdownSubagentsForParentExitWithRuntime({
-				runningSubagents: new Map([[running.id, running]]),
-				completedSubagentResults: new Map(),
-				parentCloseEscalationMs: 10,
-				updateWidget: () => {},
-				closeRunningSurface: async (child) => {
-					closed.push(child.id);
-				},
+			setRunningSubagent(running);
+			await endSubagentsForParentExit(async (child) => {
+				closed.push(child.id);
 			});
 
 			const settled = await Promise.race([

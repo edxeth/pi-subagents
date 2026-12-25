@@ -11,7 +11,7 @@ import {
 	markSubagentBatchBlocking,
 	requestSubagentBatchStop,
 	setSubagentBatchContinuation,
-} from "../../child-run/state.ts";
+} from "../../child-run/coordinator-turn-stop.ts";
 
 export type BatchMessage = SessionMessageEntry["message"];
 

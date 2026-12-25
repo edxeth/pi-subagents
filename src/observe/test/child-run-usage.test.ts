@@ -103,7 +103,7 @@ function launched(running: RunningSubagent) {
 }
 
 function route(pi: ReturnType<typeof recordingParent>["pi"], running: RunningSubagent, result: SubagentResult) {
-	routeSubagentOutcome({ pi, running, result, formatElapsed: (seconds) => `${seconds}s`, updateWidget: () => {} });
+	routeSubagentOutcome({ pi, running, result });
 }
 
 async function watchExitedBackgroundChild(running: RunningSubagent) {

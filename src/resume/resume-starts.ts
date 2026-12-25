@@ -1,7 +1,7 @@
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import type { RunningSubagent } from "../types.ts";
-import { outstandingWork } from "../child-run/outstanding-work.ts";
+import { outstandingWork, subscribeRunning } from "../child-run/outstanding-work.ts";
 
 interface ResumeOwnership {
 	starting: Set<string>;
@@ -57,7 +57,7 @@ function seeRunningSessions() {
 
 ownership.stopSeeingRunning?.();
 
-ownership.stopSeeingRunning = outstandingWork.subscribeRunning(seeRunningSessions);
+ownership.stopSeeingRunning = subscribeRunning(seeRunningSessions);
 
 export type SessionMatch = { kind: "same" } | { kind: "different" } | { kind: "unknown"; reason: string };
 

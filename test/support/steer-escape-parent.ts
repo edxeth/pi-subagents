@@ -357,7 +357,7 @@ export async function parentSession(
 		session,
 		deliver: (id: string) => {
 			assert.ok(api);
-			deliverCompletedSubagentResult(parentMessageSink(api), completed(id), String);
+			deliverCompletedSubagentResult(parentMessageSink(api), completed(id));
 		},
 		reload: async () => {
 			await session.reload();

@@ -120,7 +120,7 @@ interface EndedRun {
 function deliver(running: RunningSubagent, result: SubagentResult) {
 	const parent = recordingParent();
 
-	routeSubagentOutcome({ pi: parent.pi, running, result, formatElapsed: String, updateWidget: () => {} });
+	routeSubagentOutcome({ pi: parent.pi, running, result });
 	assert.equal(parent.sent.length, 1, "the parent receives one message");
 
 	return parent.sent[0].content;

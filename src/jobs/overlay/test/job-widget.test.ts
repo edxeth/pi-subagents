@@ -3,7 +3,7 @@ import { mock } from "node:test";
 import { findJob, startJob, stopAllJobs, stopJob } from "../../background-jobs.ts";
 import { hideJobPanel, installJobWidget, jobWidgetLines } from "../job-widget.ts";
 import { expandedPanels } from "../../../../test/support/expanded-panels.ts";
-import { noteCoordinatorTurnStopRequest } from "../../../child-run/coordinator-turn-stop.ts";
+import { requestSubagentBatchStop, resetSubagentBatchStopRequest } from "../../../child-run/coordinator-turn-stop.ts";
 import type { SessionShutdownEvent } from "@earendil-works/pi-coding-agent";
 import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../../../../test/support/index.ts";
 import { extensionContext, type RecordingUi, recordingUi } from "../../../../test/support/extension-context.ts";
@@ -449,14 +449,14 @@ void describe("background jobs widget", () => {
 		const tui = new FixtureTui(80);
 		const panel = content(tui, rendererTheme());
 
-		noteCoordinatorTurnStopRequest(true);
+		requestSubagentBatchStop();
 
 		try {
 			// WARNING: SAFETY: older Pi versions emit the coordinator-only session_shutdown without a reason, and the handlers accept that shape.
 			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above; the legacy shape predates the required reason field.
 			recorder.emit({ type: "session_shutdown" } as SessionShutdownEvent, ctx);
 		} finally {
-			noteCoordinatorTurnStopRequest(false);
+			resetSubagentBatchStopRequest();
 		}
 
 		const requests = tui.renderRequests;

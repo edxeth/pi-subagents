@@ -13,7 +13,7 @@ import type { AgentDefaults } from "../../agents/definitions.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../tool/subagent-tools.ts";
 import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../../types.ts";
 import { initializeSpawnWidthForSession, releaseSlots, tryAcquireSlots } from "../spawn-width.ts";
-import { resetSubagentBatchStopRequest, stopAfterCurrentSubagentBatch } from "../../child-run/state.ts";
+import { isSubagentBatchStopRequested, resetSubagentBatchStopRequest } from "../../child-run/coordinator-turn-stop.ts";
 import { resetSubagentState } from "../../../test/support/running-subagents.ts";
 
 const deniedTools = new Set(["subagent"]);
@@ -768,7 +768,7 @@ void describe("subagent tool input boundary", () => {
 				},
 				() => false,
 			);
-			const requested = stopAfterCurrentSubagentBatch;
+			const requested = isSubagentBatchStopRequested();
 			resetSubagentBatchStopRequest();
 
 			return requested;

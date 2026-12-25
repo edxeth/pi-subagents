@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { mock } from "node:test";
 import { watchBackgroundSubagentWithRuntime } from "../background-watch.ts";
 import type { ProcessProbe } from "../../../process/process-group-liveness.ts";
-import { shutdownSubagentsForParentExitWithRuntime } from "../../shutdown.ts";
+import { endSubagentsForParentExit } from "../../shutdown.ts";
+import { setRunningSubagent } from "../../../../test/support/running-subagents.ts";
 import { removeEphemeralSession } from "../../../session/ephemeral-session.ts";
 import type { RunningSubagent, SubagentResult } from "../../../types.ts";
 import {
@@ -29,13 +30,9 @@ const TIMEOUT_SECONDS = 50;
 const dirs: string[] = [];
 
 function exitParent(running: RunningSubagent) {
-	return shutdownSubagentsForParentExitWithRuntime({
-		runningSubagents: new Map([[running.id, running]]),
-		completedSubagentResults: new Map(),
-		parentCloseEscalationMs: 1000,
-		updateWidget() {},
-		closeRunningSurface: () => Promise.resolve(),
-	});
+	setRunningSubagent(running);
+
+	return endSubagentsForParentExit(() => Promise.resolve(), { escalationMs: 1000 });
 }
 
 function continuingChild(dir: string, child: ChildProcess, overrides: Partial<RunningSubagent> = {}) {

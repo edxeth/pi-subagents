@@ -3,13 +3,9 @@ import { Type } from "typebox";
 import { Value } from "typebox/value";
 import type { AgentDefaults } from "../../agents/definitions.ts";
 import type { SubagentLaunchContext } from "../prep.ts";
-import {
-	asSubagentToolResult,
-	getSubagentBatchStopMetadata,
-	markSubagentBatchBlocking,
-	type SubagentToolResult,
-} from "../../child-run/state.ts";
-import { outstandingWork } from "../../child-run/outstanding-work.ts";
+import { getSubagentBatchStopMetadata, markSubagentBatchBlocking } from "../../child-run/coordinator-turn-stop.ts";
+import { asSubagentToolResult, type SubagentToolResult } from "../../child-run/state.ts";
+import { watchCancellation } from "../../child-run/outstanding-work.ts";
 import {
 	claimSpawnWidthSlot,
 	releaseSlots,
@@ -59,7 +55,7 @@ async function launchSubagentByMode(
 	claimSpawnWidthSlot(running);
 	const watcherAbort = new AbortController();
 	running.abortController = watcherAbort;
-	outstandingWork.watchCancellation(running);
+	watchCancellation(running);
 
 	running.completionPromise = releaseSpawnWidthSlotOnCompletion(
 		running,

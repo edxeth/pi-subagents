@@ -1,34 +1,40 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { traceSubagentLaunch } from "../launch/process/trace.ts";
+import { releaseSpawnWidthSlot } from "../launch/spawn-width.ts";
 import { inboxPathForSession } from "../messaging/inbox.ts";
-import type { CompletedSubagentResult, RunningSubagent, StartedSubagentToolDetails, SubagentResult } from "../types.ts";
-import type { SubagentToolResult } from "./state.ts";
-import type { TrackedSubagentMatch } from "./wait.ts";
+import { signalChildGroup } from "../process/process-group-stop.ts";
+import type { CompletedSubagentResult, RunningSubagent, StartedSubagentToolDetails } from "../types.ts";
 import { formatBackgroundHostFallbackNote } from "./background-host-note.ts";
-import { deliverCompletedSubagentResult, routeSubagentOutcome } from "./result-router.ts";
 import {
-	clearSubagentShutdownTimer,
-	completedSubagentResults,
 	getSubagentBatchStopMetadata,
 	isSubagentBatchBlocking,
 	requestSubagentBatchStop,
+} from "./coordinator-turn-stop.ts";
+import { isAsyncRun } from "./outstanding-work.ts";
+import {
+	clearSubagentShutdownTimer,
+	completedSubagentResults,
 	runningSubagents,
+	type SubagentToolResult,
 } from "./state.ts";
-import { releaseSpawnWidthSlot } from "../launch/spawn-width.ts";
-import { signalChildGroup } from "../process/process-group-stop.ts";
-
-export interface RunningRegistryRuntime {
-	formatElapsed(elapsed: number): string;
-	updateWidget(): void;
-	waitForSubagentResult(params: { id: string }, signal?: AbortSignal): Promise<SubagentToolResult>;
-}
 
 interface RunningSubagentMatch {
 	running?: RunningSubagent;
 	error?: string;
 }
 
+export type TrackedSubagentMatch =
+	| { error: string; id?: undefined; cached?: undefined; running?: undefined }
+	| { id: string; cached: CompletedSubagentResult; running?: undefined; error?: undefined }
+	| { id: string; running: RunningSubagent; cached?: undefined; error?: undefined };
+
 type StartedSubagentDetails = StartedSubagentToolDetails &
 	Pick<RunningSubagent, "task" | "agent" | "noSession" | "mode"> & { sessionFile?: string };
+
+function namedLike<T extends { name: string }>(candidates: readonly T[], query: string, anyCase: boolean) {
+	return candidates.filter((candidate) =>
+		anyCase ? candidate.name.toLowerCase() === query.toLowerCase() : candidate.name === query,
+	);
+}
 
 export function findRunningSubagent(
 	query: string,
@@ -38,28 +44,21 @@ export function findRunningSubagent(
 
 	if (byId) return { running: byId } satisfies RunningSubagentMatch;
 
-	const exactNameMatches = candidates.filter((agent) => agent.name === query);
+	for (const anyCase of [false, true]) {
+		const [running, ...others] = namedLike(candidates, query, anyCase);
 
-	if (exactNameMatches.length === 1) return { running: exactNameMatches[0] } satisfies RunningSubagentMatch;
+		if (others.length > 0) {
+			return { error: `Multiple subagents named "${query}". Use the id instead.` } satisfies RunningSubagentMatch;
+		}
 
-	if (exactNameMatches.length > 1) {
-		return {
-			error: `Multiple subagents named "${query}". Use the id instead.`,
-		} satisfies RunningSubagentMatch;
-	}
-
-	const normalizedQuery = query.toLowerCase();
-	const ciMatches = candidates.filter((agent) => agent.name.toLowerCase() === normalizedQuery);
-
-	if (ciMatches.length === 1) return { running: ciMatches[0] } satisfies RunningSubagentMatch;
-
-	if (ciMatches.length > 1) {
-		return {
-			error: `Multiple subagents named "${query}". Use the id instead.`,
-		} satisfies RunningSubagentMatch;
+		if (running) return { running } satisfies RunningSubagentMatch;
 	}
 
 	return { error: `No running subagent matches "${query}".` } satisfies RunningSubagentMatch;
+}
+
+function ambiguousMatch(kind: "completed" | "running", query: string) {
+	return `Multiple ${kind} subagents match "${query}". Use the id instead.`;
 }
 
 export function findTrackedSubagent(query: string) {
@@ -70,58 +69,22 @@ export function findTrackedSubagent(query: string) {
 
 	if (runningById) return { id: runningById.id, running: runningById } satisfies TrackedSubagentMatch;
 
-	const exactCachedMatches = [...completedSubagentResults.values()].filter((agent) => agent.name === query);
+	for (const anyCase of [false, true]) {
+		const [cached, ...otherCached] = namedLike([...completedSubagentResults.values()], query, anyCase);
 
-	if (exactCachedMatches.length === 1) {
-		return { id: exactCachedMatches[0].id, cached: exactCachedMatches[0] } satisfies TrackedSubagentMatch;
-	}
+		if (otherCached.length > 0) {
+			return { error: ambiguousMatch("completed", query) } satisfies TrackedSubagentMatch;
+		}
 
-	if (exactCachedMatches.length > 1) {
-		return {
-			error: `Multiple completed subagents match "${query}". Use the id instead.`,
-		} satisfies TrackedSubagentMatch;
-	}
+		if (cached) return { id: cached.id, cached } satisfies TrackedSubagentMatch;
 
-	const exactRunningMatches = [...runningSubagents.values()].filter((agent) => agent.name === query);
+		const [running, ...otherRunning] = namedLike([...runningSubagents.values()], query, anyCase);
 
-	if (exactRunningMatches.length === 1) {
-		return { id: exactRunningMatches[0].id, running: exactRunningMatches[0] } satisfies TrackedSubagentMatch;
-	}
+		if (otherRunning.length > 0) {
+			return { error: ambiguousMatch("running", query) } satisfies TrackedSubagentMatch;
+		}
 
-	if (exactRunningMatches.length > 1) {
-		return {
-			error: `Multiple running subagents match "${query}". Use the id instead.`,
-		} satisfies TrackedSubagentMatch;
-	}
-
-	const normalizedQuery = query.toLowerCase();
-
-	const ciCachedMatches = [...completedSubagentResults.values()].filter(
-		(agent) => agent.name.toLowerCase() === normalizedQuery,
-	);
-
-	if (ciCachedMatches.length === 1) {
-		return { id: ciCachedMatches[0].id, cached: ciCachedMatches[0] } satisfies TrackedSubagentMatch;
-	}
-
-	if (ciCachedMatches.length > 1) {
-		return {
-			error: `Multiple completed subagents match "${query}". Use the id instead.`,
-		} satisfies TrackedSubagentMatch;
-	}
-
-	const ciRunningMatches = [...runningSubagents.values()].filter(
-		(agent) => agent.name.toLowerCase() === normalizedQuery,
-	);
-
-	if (ciRunningMatches.length === 1) {
-		return { id: ciRunningMatches[0].id, running: ciRunningMatches[0] } satisfies TrackedSubagentMatch;
-	}
-
-	if (ciRunningMatches.length > 1) {
-		return {
-			error: `Multiple running subagents match "${query}". Use the id instead.`,
-		} satisfies TrackedSubagentMatch;
+		if (running) return { id: running.id, running } satisfies TrackedSubagentMatch;
 	}
 
 	return { error: `No subagent matches "${query}".` } satisfies TrackedSubagentMatch;
@@ -138,7 +101,9 @@ export async function stopRunningSubagentWithDeps(
 
 	try {
 		await closeSurface(running);
-	} catch {}
+	} catch (error) {
+		traceSubagentLaunch("subagent.stop.surface-close-failed", { id: running.id, error: String(error) });
+	}
 
 	releaseSpawnWidthSlot(running);
 }
@@ -165,7 +130,7 @@ export function getStartedSubagentDetails(running: RunningSubagent) {
 		mode: running.mode,
 		deliveryState: running.deliveryState,
 		parentClosePolicy: running.parentClosePolicy,
-		async: running.async !== false,
+		async: isAsyncRun(running),
 		autoExit: running.autoExit,
 	} satisfies StartedSubagentDetails;
 }
@@ -186,10 +151,8 @@ export function formatResumedSubagentText(
 }
 
 function getStartedSubagentResult(running: RunningSubagent) {
-	const isAsync = running.async ?? !(running.blocking ?? false);
+	const isAsync = isAsyncRun(running);
 	const sentence = worktreeSentence(running);
-
-	if (isAsync) requestSubagentBatchStop();
 
 	return {
 		content: [
@@ -209,98 +172,17 @@ function getStartedSubagentResult(running: RunningSubagent) {
 	} satisfies SubagentToolResult;
 }
 
-export async function getLaunchedSubagentResultWithDeps(
+export async function launchedSubagentResult(
 	running: RunningSubagent,
-	runtime: RunningRegistryRuntime,
-	signal?: AbortSignal,
+	waitForResult: (id: string) => Promise<SubagentToolResult>,
 ) {
-	const parentShouldWait = shouldAwaitSubagentLaunch(running);
+	if (shouldAwaitSubagentLaunch(running)) return waitForResult(running.id);
 
-	if (!parentShouldWait) return getStartedSubagentResult(running);
+	if (isAsyncRun(running)) requestSubagentBatchStop();
 
-	return runtime.waitForSubagentResult({ id: running.id }, signal);
+	return getStartedSubagentResult(running);
 }
 
-export function shouldAwaitSubagentLaunch(running: Pick<RunningSubagent, "blocking" | "async">) {
+export function shouldAwaitSubagentLaunch(running: Pick<RunningSubagent, "blocking">) {
 	return (running.blocking ?? false) || isSubagentBatchBlocking();
-}
-
-export function deliverCompletedSubagentResultViaSteer(
-	pi: Pick<ExtensionAPI, "sendMessage">,
-	cached: CompletedSubagentResult,
-	formatElapsed: (elapsed: number) => string,
-) {
-	return deliverCompletedSubagentResult(pi, cached, formatElapsed);
-}
-
-export function routeDetachedSubagentCompletion(
-	pi: Pick<ExtensionAPI, "sendMessage">,
-	running: RunningSubagent,
-	result: SubagentResult,
-	formatElapsed: (elapsed: number) => string,
-	updateWidget: () => void,
-) {
-	const routed = routeSubagentOutcome({
-		pi,
-		running,
-		result,
-		formatElapsed,
-		updateWidget,
-	});
-
-	if (routed.kind !== "completion") {
-		throw new Error("routeDetachedSubagentCompletion received a child ping result");
-	}
-
-	return routed.completed;
-}
-
-function handleDetachedSubagentOutcome(
-	pi: Pick<ExtensionAPI, "sendMessage">,
-	running: RunningSubagent,
-	result: SubagentResult,
-	formatElapsed: (elapsed: number) => string,
-	updateWidget: () => void,
-) {
-	routeSubagentOutcome({
-		pi,
-		running,
-		result,
-		formatElapsed,
-		updateWidget,
-	});
-}
-
-export function wireSubagentSteerBackWithDeps(
-	pi: Pick<ExtensionAPI, "sendMessage">,
-	running: RunningSubagent,
-	watchPromise: Promise<SubagentResult>,
-	formatElapsed: (elapsed: number) => string,
-	updateWidget: () => void,
-) {
-	watchPromise
-		.then((result) => handleDetachedSubagentOutcome(pi, running, result, formatElapsed, updateWidget))
-		.catch((err) => {
-			const message = err instanceof Error ? err.message : undefined;
-
-			releaseSpawnWidthSlot(running);
-			runningSubagents.delete(running.id);
-			updateWidget();
-			pi.sendMessage(
-				{
-					customType: "subagent_result",
-					content: `Sub-agent "${running.name}" error: ${message ?? String(err)}`,
-					display: true,
-					details: {
-						id: running.id,
-						name: running.name,
-						task: running.task,
-						deliveryState: running.deliveryState,
-						parentClosePolicy: running.parentClosePolicy,
-						error: message,
-					},
-				},
-				{ triggerTurn: true, deliverAs: "steer" },
-			);
-		});
 }

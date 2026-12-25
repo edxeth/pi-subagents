@@ -1,6 +1,8 @@
 import { recordingParent } from "../../../test/support/parent-messages.ts";
 import { deliverCompletedSubagentResult, routeSubagentOutcome } from "../result-router.ts";
-import { buildCompletedSubagentResult, requestSubagentBatchStop } from "../state.ts";
+import { requestSubagentBatchStop } from "../coordinator-turn-stop.ts";
+import { buildCompletedSubagentResult, widgetManager } from "../state.ts";
+import { onRosterChange } from "../../agents/roster-change.ts";
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import { afterEach, assert, describe, it } from "../../../test/support/index.ts";
 import {
@@ -51,8 +53,6 @@ void describe("result router", () => {
 			pi,
 			running: makeRunning(),
 			result: makeResult({ summarySource: "watcher-reaped" }),
-			formatElapsed: (seconds) => `${seconds}s`,
-			updateWidget: () => {},
 		});
 		assert.equal(sent[0]?.details?.summarySource, "watcher-reaped");
 		assert.equal(sent[0]?.details?.status, "completed");
@@ -73,8 +73,6 @@ void describe("result router", () => {
 				contextWindow: 200_000,
 				contextWarned: true,
 			}),
-			formatElapsed: (seconds) => `${seconds}s`,
-			updateWidget: () => {},
 		});
 
 		const content = sent[0]?.content ?? "";
@@ -94,8 +92,6 @@ void describe("result router", () => {
 			pi,
 			running,
 			result: makeResult({ contextTokens: 40_000, contextWindow: 200_000 }),
-			formatElapsed: (seconds) => `${seconds}s`,
-			updateWidget: () => {},
 		});
 
 		const content = sent[0]?.content ?? "";
@@ -117,8 +113,6 @@ void describe("result router", () => {
 				contextWindow: 200_000,
 				contextWarned: true,
 			}),
-			formatElapsed: (seconds) => `${seconds}s`,
-			updateWidget: () => {},
 		});
 
 		const content = sent[0]?.content ?? "";
@@ -145,8 +139,6 @@ void describe("result router", () => {
 				contextWindow: 200_000,
 				contextExhausted: true,
 			}),
-			formatElapsed: (seconds) => `${seconds}s`,
-			updateWidget: () => {},
 		});
 
 		const content = sent[0]?.content ?? "";
@@ -167,8 +159,6 @@ void describe("result router", () => {
 				summary: "Partial findings so far.",
 				contextWarned: true,
 			}),
-			formatElapsed: (seconds) => `${seconds}s`,
-			updateWidget: () => {},
 		});
 
 		const content = sent[0]?.content ?? "";
@@ -177,27 +167,25 @@ void describe("result router", () => {
 		assert.doesNotMatch(content, /used at finish/);
 	});
 
-	void it("routes detached completion through one parent-visible result", () => {
+	void it("routes detached completion through one parent-visible result", (t) => {
 		const { pi, sent } = recordingParent();
-		let widgetUpdates = 0;
 		const running = makeRunning();
 		setRunningSubagent(running);
+		widgetManager.update();
+		let rosterUpdates = 0;
+		t.after(onRosterChange(() => (rosterUpdates += 1)));
 
 		const routed = routeSubagentOutcome({
 			pi,
 			running,
 			result: makeResult(),
-			formatElapsed: (seconds) => `${seconds}s`,
-			updateWidget: () => {
-				widgetUpdates += 1;
-			},
 		});
 
 		assert.equal(routed.kind, "completion");
 		assert.equal(routed.completed.status, "completed");
 		assert.equal(routed.completed.deliveredTo, "steer");
 		assert.equal(getCompletedSubagentResult(running.id)?.deliveredTo, "steer");
-		assert.equal(widgetUpdates, 1);
+		assert.equal(rosterUpdates, 1);
 		assert.equal(sent.length, 1);
 		assert.equal(sent[0].customType, "subagent_result");
 		assert.equal(sent[0].display, true, "parent-visible completion messages must be displayed");
@@ -214,14 +202,14 @@ void describe("result router", () => {
 		const { pi, sent } = recordingParent();
 
 		const awaited = buildCompletedSubagentResult(makeRunning({ deliveryState: "awaited" }), makeResult());
-		const deliveredAwaited = deliverCompletedSubagentResult(pi, awaited, (seconds) => `${seconds}s`);
-		assert.equal(deliveredAwaited, awaited);
+		deliverCompletedSubagentResult(pi, awaited);
+		assert.equal(awaited.deliveredTo, null);
 		assert.equal(sent.length, 0);
 
 		const alreadyDelivered = buildCompletedSubagentResult(makeRunning(), makeResult());
 		alreadyDelivered.deliveredTo = "steer";
-		const deliveredAgain = deliverCompletedSubagentResult(pi, alreadyDelivered, (seconds) => `${seconds}s`);
-		assert.equal(deliveredAgain, alreadyDelivered);
+		deliverCompletedSubagentResult(pi, alreadyDelivered);
+		assert.equal(alreadyDelivered.deliveredTo, "steer");
 		assert.equal(sent.length, 0);
 	});
 
@@ -244,8 +232,6 @@ void describe("result router", () => {
 			pi,
 			running,
 			result: makeResult(),
-			formatElapsed: (seconds) => `${seconds}s`,
-			updateWidget: () => {},
 		});
 
 		assert.equal(running.shutdownTimer, undefined, "routing the result must drop the escalation handle");
@@ -272,8 +258,6 @@ void describe("result router", () => {
 				timeoutWrapUp: { kind: "timeout", seconds: 20, threshold: 80 },
 				errorMessage: "provider unavailable",
 			}),
-			formatElapsed: (seconds) => `${seconds}s`,
-			updateWidget: () => {},
 		});
 
 		assert.equal(sent.length, 1);
@@ -294,8 +278,6 @@ void describe("result router", () => {
 			pi,
 			running,
 			result: makeResult({ exitCode: 1, error: "cancelled", summary: "Subagent cancelled.", timeoutKillFailed: true }),
-			formatElapsed: (seconds) => `${seconds}s`,
-			updateWidget: () => {},
 		});
 
 		assert.match(sent[0].content, /could not confirm that this sub-agent's processes stopped/);
@@ -312,8 +294,6 @@ void describe("result router", () => {
 			pi,
 			running,
 			result: makeResult({ exitCode: 143, timedOut: "timeout", timedOutAfter: 10, timeoutKillFailed: true }),
-			formatElapsed: (seconds) => `${seconds}s`,
-			updateWidget: () => {},
 		});
 
 		assert.equal(sent[0].content.match(/could not confirm/g)?.length, 1);
@@ -329,8 +309,6 @@ void describe("result router", () => {
 			pi,
 			running,
 			result: makeResult({ exitCode: 2, summary: "Child failed" }),
-			formatElapsed: (seconds) => `${seconds}s`,
-			updateWidget: () => {},
 		});
 
 		assert.match(sent[0].content, /^Sub-agent "Result child" failed after 3s \(exit 2\)\./);
@@ -350,8 +328,6 @@ void describe("result router", () => {
 				contextTokens: 145_000,
 				contextWindow: 200_000,
 			}),
-			formatElapsed: (seconds) => `${seconds}s`,
-			updateWidget: () => {},
 		});
 
 		assert.match(
@@ -374,8 +350,6 @@ void describe("result router", () => {
 				contextTokens: 145_000,
 				contextWindow: 200_000,
 			}),
-			formatElapsed: (seconds) => `${seconds}s`,
-			updateWidget: () => {},
 		});
 
 		assert.doesNotMatch(sent[0].content, /Sub-agent context:/);
@@ -397,8 +371,6 @@ void describe("result router", () => {
 				contextTokens: 145_000,
 				contextWindow: 200_000,
 			}),
-			formatElapsed: (seconds) => `${seconds}s`,
-			updateWidget: () => {},
 		});
 
 		assert.match(sent[0].content, /Last output before the failure/);
@@ -424,8 +396,6 @@ void describe("result router", () => {
 				summarySource: "runtime",
 				errorMessage: "Provider unavailable",
 			}),
-			formatElapsed: (seconds) => `${seconds}s`,
-			updateWidget: () => {},
 		});
 
 		assert.match(sent[0].content, /did not produce a result/);
@@ -446,8 +416,6 @@ void describe("result router", () => {
 				pi: nextTurnParent,
 				running: nextTurnRunning,
 				result: makeResult(),
-				formatElapsed: (seconds) => `${seconds}s`,
-				updateWidget: () => {},
 			});
 			assert.equal(nextTurnSent[0]?.options?.deliverAs, "steer");
 
@@ -461,8 +429,6 @@ void describe("result router", () => {
 				pi: steerParent,
 				running: autoExitRunning,
 				result: makeResult(),
-				formatElapsed: (seconds) => `${seconds}s`,
-				updateWidget: () => {},
 			});
 			assert.equal(steerSent[0]?.options?.deliverAs, "steer");
 		} finally {
@@ -485,8 +451,6 @@ void describe("result router", () => {
 					message: "Need parent input.",
 				},
 			}),
-			formatElapsed: (seconds) => `${seconds}s`,
-			updateWidget: () => {},
 		});
 
 		assert.equal(sent.length, 1);
@@ -510,8 +474,6 @@ void describe("result router", () => {
 				ping: { name: "Result child", message: "Need parent input." },
 				backgroundHostFallback: "herdr-core terminal t7 reports no program pid",
 			}),
-			formatElapsed: (seconds) => `${seconds}s`,
-			updateWidget: () => {},
 		});
 
 		assert.equal(sent[0].customType, "subagent_ping");
@@ -540,8 +502,6 @@ void describe("result router", () => {
 				timeoutKillFailed: true,
 				ping: { name: "Result child", message: "Need parent input." },
 			}),
-			formatElapsed: (seconds) => `${seconds}s`,
-			updateWidget: () => {},
 		});
 
 		assert.deepEqual(routed, { kind: "ping", delivered: true });
@@ -563,33 +523,29 @@ void describe("result router", () => {
 			pi,
 			running,
 			result: makeResult({ ping: { name: "Result child", message: "Need parent input." } }),
-			formatElapsed: (seconds) => `${seconds}s`,
-			updateWidget: () => {},
 		});
 
 		assert.doesNotMatch(sent[0].content, /Warning|only after you have confirmed/);
 		assert.equal(sent[0].details.timeoutKillFailed, undefined);
 	});
 
-	void it("leaves a ping to the awaiting caller when steering is off, and still drops the child", () => {
+	void it("leaves a ping to the awaiting caller when steering is off, and still drops the child", (t) => {
 		const { pi, sent } = recordingParent();
-		let widgetUpdates = 0;
 		const running = makeRunning({ allowSteerDelivery: false });
 		setRunningSubagent(running);
+		widgetManager.update();
+		let rosterUpdates = 0;
+		t.after(onRosterChange(() => (rosterUpdates += 1)));
 
 		const routed = routeSubagentOutcome({
 			pi,
 			running,
 			result: makeResult({ ping: { name: "Result child", message: "Need parent input." } }),
-			formatElapsed: (seconds) => `${seconds}s`,
-			updateWidget: () => {
-				widgetUpdates += 1;
-			},
 		});
 
 		assert.deepEqual(routed, { kind: "ping", delivered: false });
 		assert.equal(sent.length, 0, "the awaiting call reports the ping, so no steer message may duplicate it");
-		assert.equal(widgetUpdates, 1);
+		assert.equal(rosterUpdates, 1);
 		assert.equal(getCompletedSubagentResult(running.id), undefined);
 	});
 
@@ -606,8 +562,6 @@ void describe("result router", () => {
 				pi,
 				running,
 				result: makeResult({ sessionFile, ping: { name: "Result child", message: "Need parent input." } }),
-				formatElapsed: (seconds) => `${seconds}s`,
-				updateWidget: () => {},
 			});
 
 			assert.equal(sent.length, 1);
@@ -623,11 +577,13 @@ void describe("result router", () => {
 		}
 	});
 
-	void it("routes child pings without caching a completed result", () => {
+	void it("routes child pings without caching a completed result", (t) => {
 		const { pi, sent } = recordingParent();
-		let widgetUpdates = 0;
 		const running = makeRunning();
 		setRunningSubagent(running);
+		widgetManager.update();
+		let rosterUpdates = 0;
+		t.after(onRosterChange(() => (rosterUpdates += 1)));
 
 		const routed = routeSubagentOutcome({
 			pi,
@@ -638,15 +594,11 @@ void describe("result router", () => {
 					message: "Need parent input.",
 				},
 			}),
-			formatElapsed: (seconds) => `${seconds}s`,
-			updateWidget: () => {
-				widgetUpdates += 1;
-			},
 		});
 
 		assert.equal(routed.kind, "ping");
 		assert.equal(getCompletedSubagentResult(running.id), undefined);
-		assert.equal(widgetUpdates, 1);
+		assert.equal(rosterUpdates, 1);
 		assert.equal(sent.length, 1);
 		assert.equal(sent[0].customType, "subagent_ping");
 		assert.equal(sent[0].display, true, "the operator must see that a child asked for help");

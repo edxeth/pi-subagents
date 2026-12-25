@@ -16,7 +16,8 @@ import type { SubagentLaunchContext } from "../prep.ts";
 import { launchSpawnPolicy } from "../spawn-policy.ts";
 import type { ProjectTrustSource } from "../../agents/project-agent-trust.ts";
 import { findRunningSubagent } from "../../child-run/running-registry.ts";
-import { asSubagentToolResult, getCoordinatorOnlyTurnPrompt, type SubagentToolResult } from "../../child-run/state.ts";
+import { getCoordinatorOnlyTurnPrompt } from "../../child-run/coordinator-turn-stop.ts";
+import { asSubagentToolResult, type SubagentToolResult } from "../../child-run/state.ts";
 import { getSpawnWidthLimit } from "../spawn-width.ts";
 import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../../types.ts";
 

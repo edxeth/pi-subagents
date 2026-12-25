@@ -62,7 +62,7 @@ async function endedRun(fixture: Fixture, outcome: Partial<SubagentResult>) {
 function routedText(running: RunningSubagent, result: SubagentResult) {
 	const parent = recordingParent();
 
-	routeSubagentOutcome({ pi: parent.pi, running, result, formatElapsed: String, updateWidget: () => {} });
+	routeSubagentOutcome({ pi: parent.pi, running, result });
 	assert.equal(parent.sent.length, 1, "the parent receives one message");
 
 	return parent.sent[0].content;
@@ -254,7 +254,7 @@ void describe("delivering the end of a worktree child's run", () => {
 		const ping = { name: "writer-child", message: "Need a decision." };
 		const { running, result } = await endedRun(startWriter("background"), { ping });
 		const parent = recordingParent();
-		routeSubagentOutcome({ pi: parent.pi, running, result, formatElapsed: String, updateWidget: () => {} });
+		routeSubagentOutcome({ pi: parent.pi, running, result });
 		const [sent] = parent.sent;
 		assert.ok(sent);
 		const recorder = new ExtensionRecorder();

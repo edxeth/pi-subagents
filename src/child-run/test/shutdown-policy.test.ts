@@ -1,7 +1,7 @@
 import { ChildProcess } from "node:child_process";
 import type { RunningSubagent } from "../../types.ts";
 import { recordingParent } from "../../../test/support/parent-messages.ts";
-import { releaseVerifiedRunsForReload, shutdownSubagentsForParentExitWithRuntime } from "../shutdown.ts";
+import { releaseVerifiedRunsForReload, endSubagentsForParentExit } from "../shutdown.ts";
 import {
 	afterEach,
 	assert,
@@ -18,6 +18,7 @@ import {
 	routeDetachedCompletion,
 	setRunningSubagent,
 } from "../../../test/support/running-subagents.ts";
+import { runningSubagents } from "../state.ts";
 import { shutdownSubagentsForParentExit } from "../../wiring.ts";
 
 class RecordingKillChild extends ChildProcess {
@@ -128,16 +129,12 @@ void describe("subagent shutdown policy", () => {
 			surface: "pane:9",
 		};
 
-		const actions = await shutdownSubagentsForParentExitWithRuntime({
-			runningSubagents: new Map([[running.id, running]]),
-			completedSubagentResults: new Map(),
-			parentCloseEscalationMs: 10,
-			updateWidget() {},
-			async closeRunningSurface(subagent) {
-				assert.equal(subagent, running);
-				await Promise.resolve();
-				closed++;
-			},
+		setRunningSubagent(running);
+
+		const actions = await endSubagentsForParentExit(async (subagent) => {
+			assert.equal(subagent, running);
+			await Promise.resolve();
+			closed++;
 		});
 
 		assert.deepEqual(actions, [
@@ -248,14 +245,11 @@ void describe("subagent shutdown policy", () => {
 			verifiedRunDir: "/tmp/runs/vf-reload",
 		};
 
-		const registry = new Map([
-			[ordinary.id, ordinary],
-			[verified.id, verified],
-		]);
+		for (const running of [ordinary, verified]) setRunningSubagent(running);
 
-		releaseVerifiedRunsForReload(registry);
+		releaseVerifiedRunsForReload();
 
-		assert.deepEqual([...registry.keys()], ["ordinary"], "the reloaded session adopts the fan-out again");
+		assert.deepEqual([...runningSubagents.keys()], ["ordinary"], "the reloaded session adopts the fan-out again");
 		assert.equal(verified.allowSteerDelivery, false);
 		assert.equal(verified.resultOwner, undefined);
 		assert.equal(verified.deliveryState, "detached");

@@ -10,7 +10,7 @@ import {
 	isSubagentBatchBlocking,
 	requestSubagentBatchStop,
 	resetSubagentBatchStopRequest,
-} from "../src/child-run/state.ts";
+} from "../src/child-run/coordinator-turn-stop.ts";
 import { getProjectName } from "../src/cache-paths.ts";
 import { jobRecordsDir, writeJobRecord } from "../src/jobs/background-job-records.ts";
 import { launchJobLog } from "../src/jobs/log/job-log-folders.ts";

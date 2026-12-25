@@ -10,7 +10,7 @@ import { toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder, type RecordedTool } from "../support/extension-recorder.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { holdTestInterrupt } from "../support/pending-interrupt.ts";
-import { getSubagentBatchStopMetadata } from "../../src/child-run/state.ts";
+import { getSubagentBatchStopMetadata } from "../../src/child-run/coordinator-turn-stop.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
 
 process.argv = originalArgv;

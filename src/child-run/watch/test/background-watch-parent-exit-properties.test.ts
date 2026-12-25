@@ -3,7 +3,8 @@ import { existsSync, mkdirSync } from "node:fs";
 import { mock } from "node:test";
 import * as fc from "fast-check";
 import { watchBackgroundSubagentWithRuntime } from "../background-watch.ts";
-import { shutdownSubagentsForParentExitWithRuntime } from "../../shutdown.ts";
+import { endSubagentsForParentExit } from "../../shutdown.ts";
+import { setRunningSubagent } from "../../../../test/support/running-subagents.ts";
 import { removeEphemeralSession } from "../../../session/ephemeral-session.ts";
 import type { RunningSubagent, SubagentResult } from "../../../types.ts";
 import { assert, createSessionFile, createTestDir, describe, it, rmSync } from "../../../../test/support/index.ts";
@@ -33,13 +34,9 @@ async function advanceClock(ms: number) {
 }
 
 function exitParent(running: RunningSubagent) {
-	return shutdownSubagentsForParentExitWithRuntime({
-		runningSubagents: new Map([[running.id, running]]),
-		completedSubagentResults: new Map(),
-		parentCloseEscalationMs: 1000,
-		updateWidget() {},
-		closeRunningSurface: () => Promise.resolve(),
-	});
+	setRunningSubagent(running);
+
+	return endSubagentsForParentExit(() => Promise.resolve(), { escalationMs: 1000 });
 }
 
 async function runScenario({ noSession, detachAt, beforeDetachMs }: Scenario) {

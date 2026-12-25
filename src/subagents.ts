@@ -69,7 +69,6 @@ import {
 
 import { traceSubagentLaunch } from "./launch/process/trace.ts";
 import { classifyAssistantMessageForMixedBatch, classifySingleLaunchCall } from "./launch/tool/batch-classifier.ts";
-import { resetSubagentBatchStopRequest, stopAfterCurrentSubagentBatch } from "./child-run/state.ts";
 import { registerSubagentMessageRenderers } from "./messaging/tool/message-renderers.ts";
 import { registerSubagentMessageToolRenderer } from "./messaging/tool/subagent-message-render.ts";
 import { registerParentMessaging } from "./messaging/tool/parent-messaging.ts";
@@ -84,12 +83,16 @@ import { installSettingsDefaults } from "./settings/settings-defaults.ts";
 import { childHelperOwnsExecCommand, childHelperOwnsSessionBash } from "./jobs/command/child-exec-command-owner.ts";
 import { registerSessionBash } from "./jobs/command/session-bash.ts";
 import { closeBashMoves } from "./jobs/foreground-bash-calls.ts";
-import { isCoordinatorOnlyTurnStop } from "./child-run/coordinator-turn-stop.ts";
+import {
+	isCoordinatorOnlyTurnStop,
+	isSubagentBatchStopRequested,
+	resetSubagentBatchStopRequest,
+} from "./child-run/coordinator-turn-stop.ts";
 import { EXEC_COMMAND_TOOL_NAME, SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tools/tool-names.ts";
 import { adoptVerifiedRuns } from "./vf/run/adopt.ts";
 import { createOrchestratorController } from "./orchestrator/orchestrator-controller.ts";
 import { registerSwarmMode } from "./swarm/swarm-mode.ts";
-import { outstandingWork } from "./child-run/outstanding-work.ts";
+import { outstandingWorkCount } from "./child-run/outstanding-work.ts";
 import { countLiveChildRecords } from "./messaging/tree/tree-members.ts";
 import { readProcessLivenessRows } from "./process/process-table.ts";
 import { topLevelTreeDirectory } from "./messaging/tree/tree-identity.ts";
@@ -241,7 +244,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 	const workReporting = registerOutstandingWorkReporting(pi);
 	const cacheWarmingLifetime = new AbortController();
 	renewParentExit();
-	registerDelegatedCacheWarming(pi, cacheWarmingLifetime.signal, () => stopAfterCurrentSubagentBatch);
+	registerDelegatedCacheWarming(pi, cacheWarmingLifetime.signal, isSubagentBatchStopRequested);
 
 	const orchestrator = createOrchestratorController(pi, {
 		environment: process.env,
@@ -255,7 +258,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 	registerSwarmMode(pi, {
 		environment: process.env,
 		isOrchestratorMode: () => orchestrator.getSnapshot().currentMode,
-		getRunningChildCount: () => outstandingWork.count,
+		getRunningChildCount: outstandingWorkCount,
 		getRunningJobCount: runningJobCount,
 		countEarlierChildren: () => countLiveChildRecords(topLevelTreeDirectory(), readProcessLivenessRows),
 	});
@@ -388,7 +391,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 	// WARNING: Pi also emits session_shutdown for the coordinator-only turn stop, which must not kill the children it leaves running.
 	pi.on("session_shutdown", async (event, ctx) => {
 		traceSubagentLaunch("session.shutdown", {
-			coordinatorOnlyTurnStop: stopAfterCurrentSubagentBatch,
+			coordinatorOnlyTurnStop: isSubagentBatchStopRequested(),
 			eventKeys: Object.keys(event),
 			running: runningSubagents.size,
 		});

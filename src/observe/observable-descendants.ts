@@ -10,7 +10,7 @@ import {
 import { type MemberRecord, readMemberRecords } from "../messaging/tree/tree-directory.ts";
 import type { RunningSubagent } from "../types.ts";
 import type { ObservedChild } from "./child-state-health.ts";
-import { directChildren } from "../child-run/observable-children.ts";
+import { directChildren } from "../child-run/outstanding-work.ts";
 import { ownTreeDirectory } from "../messaging/tree/tree-identity.ts";
 import { type FamilyMember, loadTreeMembers } from "../messaging/tree/tree-members.ts";
 import { ownTreeMember } from "../messaging/tree/tree-membership.ts";

@@ -8,7 +8,7 @@ import {
 	type DelegatedWarmRequest,
 	type DelegatedWarmUsage,
 } from "../../src/cache-warming/delegated-cache-warmer.ts";
-import { outstandingWork } from "../../src/child-run/outstanding-work.ts";
+import { delegatedWorkCount, outstandingWork, subscribeRunning } from "../../src/child-run/outstanding-work.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 
 const compatibility = loadNativeCacheSupport();
@@ -115,7 +115,12 @@ function harness(t: TestContext) {
 	const warmer = new DelegatedCacheWarmer({
 		getMode: () => control.mode,
 		isIdle: () => control.idle,
-		work: outstandingWork,
+		work: {
+			get delegatedRunningCount() {
+				return delegatedWorkCount();
+			},
+			subscribeRunning,
+		},
 	});
 
 	const request: DelegatedWarmRequest = {

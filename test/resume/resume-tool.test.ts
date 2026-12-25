@@ -23,7 +23,7 @@ import {
 	getSubagentBatchStopMetadata,
 	markSubagentBatchBlocking,
 	requestSubagentBatchStop,
-} from "../../src/child-run/state.ts";
+} from "../../src/child-run/coordinator-turn-stop.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
 import { writeLaunchMetadataEntry } from "../support/child-session-records.ts";
 

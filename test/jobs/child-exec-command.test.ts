@@ -6,7 +6,7 @@ import type { AgentSession, ExtensionEvent, ExtensionFactory } from "@earendil-w
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { findJob, stopAllJobs } from "../../src/jobs/background-jobs.ts";
-import { requestSubagentBatchStop, resetSubagentBatchStopRequest } from "../../src/child-run/state.ts";
+import { requestSubagentBatchStop, resetSubagentBatchStopRequest } from "../../src/child-run/coordinator-turn-stop.ts";
 import installChildExecCommand from "../../src/jobs/command/child-exec-command.ts";
 import { installChildJobLifecycle } from "../../src/jobs/command/child-job-lifecycle.ts";
 import childExtension from "../../src/child/subagent-done.ts";

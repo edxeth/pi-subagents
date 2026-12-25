@@ -5,41 +5,20 @@ import type { LaunchRuntime } from "./launch/process/running-record.ts";
 import type { SubagentLaunchContext } from "./launch/prep.ts";
 import { cleanupNoSessionSessionFile } from "./launch/prep.ts";
 import { closeSurfaceAsync } from "./mux/io.ts";
-import { closeSurface } from "./mux.ts";
-import type {
-	CompletedSubagentResult,
-	RunningSubagent,
-	SubagentParamsInput,
-	SubagentResult,
-	WaitParams,
-} from "./types.ts";
+import type { RunningSubagent, SubagentParamsInput, SubagentResult, WaitParams } from "./types.ts";
 import { type BackgroundWatchRuntime, watchBackgroundSubagentWithRuntime } from "./child-run/watch/background-watch.ts";
 import { type InteractiveWatchRuntime, watchSubagentWithRuntime } from "./child-run/watch/interactive-watch.ts";
-import {
-	deliverCompletedSubagentResultViaSteer as deliverCompletedSubagentResultViaSteerWithDeps,
-	findTrackedSubagent,
-	getLaunchedSubagentResultWithDeps,
-	stopRunningSubagentWithDeps,
-	wireSubagentSteerBackWithDeps,
-} from "./child-run/running-registry.ts";
+import { launchedSubagentResult, stopRunningSubagentWithDeps } from "./child-run/running-registry.ts";
+import { steerOutcomeWhenDone } from "./child-run/result-router.ts";
 import { type ParentMessageSink, parentMessageSink, suspendParentDelivery } from "./messaging/parent-delivery.ts";
 import {
 	releaseVerifiedRunsForReload,
-	type ShutdownRuntime,
 	type ShutdownSubagentsOptions,
-	shutdownSubagentsForParentExitWithRuntime,
+	endSubagentsForParentExit,
 } from "./child-run/shutdown.ts";
 import { signalChildGroup } from "./process/process-group-stop.ts";
-import {
-	cacheCompletedSubagentResult,
-	completedSubagentResults,
-	moduleAbortController,
-	parentExitSignal,
-	runningSubagents,
-	widgetManager,
-} from "./child-run/state.ts";
-import { formatElapsed } from "./text/elapsed-format.ts";
-import { type WaitRuntime, waitForSubagentResult as waitForSubagentResultWithRuntime } from "./child-run/wait.ts";
+import { moduleAbortController, runningSubagents, widgetManager } from "./child-run/state.ts";
+import { waitForSubagentResult } from "./child-run/wait-result.ts";
 import { restartSubagentForTimeoutWrapUp } from "./child-run/timeout/timeout-wrap-up.ts";
 import { watchWorktreeRun } from "./worktree/lifecycle/worktree-run-end.ts";
 import { requestVerifiedRunCancel } from "./vf/run/client.ts";
@@ -60,10 +39,6 @@ export function getShellReadyDelayMs() {
 	const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
 
 	return Number.isFinite(parsed) && parsed >= 0 ? parsed : 500;
-}
-
-function updateWidget() {
-	widgetManager.update();
 }
 
 export function startWidgetRefresh() {
@@ -103,26 +78,11 @@ export async function stopRunningSubagent(running: RunningSubagent, options: { o
 	}
 
 	await stopRunningSubagentWithDeps(running, closeRunningSurface);
-	updateWidget();
+	widgetManager.update();
 }
 
 export async function getLaunchedSubagentResult(running: RunningSubagent, signal?: AbortSignal) {
-	return getLaunchedSubagentResultWithDeps(
-		running,
-		{
-			formatElapsed,
-			updateWidget,
-			waitForSubagentResult: waitForSubagent,
-		},
-		signal,
-	);
-}
-
-function deliverCompletedSubagentResultViaSteer(
-	pi: Pick<ExtensionAPI, "sendMessage">,
-	cached: CompletedSubagentResult,
-) {
-	return deliverCompletedSubagentResultViaSteerWithDeps(pi, cached, formatElapsed);
+	return launchedSubagentResult(running, (id) => waitForSubagent({ id }, signal));
 }
 
 export function wireSubagentSteerBack(
@@ -130,25 +90,11 @@ export function wireSubagentSteerBack(
 	running: RunningSubagent,
 	watchPromise: Promise<SubagentResult>,
 ) {
-	wireSubagentSteerBackWithDeps(parentMessageSink(pi), running, watchPromise, formatElapsed, updateWidget);
-}
-
-function getWaitRuntime() {
-	return {
-		runningSubagents,
-		completedSubagentResults,
-		findTrackedSubagent,
-		cacheCompletedSubagentResult,
-		updateWidget,
-		deliverCompletedSubagentResultViaSteer,
-		stopRunningSubagent: (running) => stopRunningSubagentWithDeps(running, closeRunningSurface),
-		closeSurface,
-		parentExitSignal: parentExitSignal(),
-	} satisfies WaitRuntime;
+	steerOutcomeWhenDone(parentMessageSink(pi), running, watchPromise);
 }
 
 export async function waitForSubagent(params: WaitParams, signal?: AbortSignal) {
-	return waitForSubagentResultWithRuntime(params, getWaitRuntime(), signal);
+	return waitForSubagentResult(params, (running) => stopRunningSubagentWithDeps(running, closeRunningSurface), signal);
 }
 
 function getBackgroundLaunchRuntime() {
@@ -212,22 +158,12 @@ export async function watchSubagent(running: RunningSubagent, signal?: AbortSign
 	);
 }
 
-function getShutdownRuntime() {
-	return {
-		runningSubagents,
-		completedSubagentResults,
-		parentCloseEscalationMs: 5000,
-		updateWidget,
-		closeRunningSurface,
-	} satisfies ShutdownRuntime;
-}
-
 export function shutdownSubagentsForParentExit(options?: ShutdownSubagentsOptions) {
-	return shutdownSubagentsForParentExitWithRuntime(getShutdownRuntime(), options);
+	return endSubagentsForParentExit(closeRunningSurface, options);
 }
 
 export function keepSubagentsAcrossReload(pi: ParentMessageSink) {
 	suspendParentDelivery(pi);
 	widgetManager.detachContext();
-	releaseVerifiedRunsForReload(runningSubagents);
+	releaseVerifiedRunsForReload();
 }

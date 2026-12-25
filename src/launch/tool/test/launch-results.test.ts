@@ -30,7 +30,7 @@ import {
 	getSubagentBatchStopMetadata,
 	markSubagentBatchBlocking,
 	requestSubagentBatchStop,
-} from "../../../child-run/state.ts";
+} from "../../../child-run/coordinator-turn-stop.ts";
 import { renderAgentListSection } from "../../../agents/agent-list.ts";
 
 isolateAmbientSpawnGrant();

@@ -45,8 +45,6 @@ function deliver(running: RunningSubagent, result: SubagentResult) {
 		pi,
 		running,
 		result,
-		formatElapsed: (seconds) => `${seconds}s`,
-		updateWidget: () => {},
 	});
 
 	return sent[0]?.content ?? "";

@@ -3,8 +3,8 @@ import { ChildProcess } from "node:child_process";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
 import { watchSubagentWithRuntime } from "../../src/child-run/watch/interactive-watch.ts";
 import { routeSubagentOutcome } from "../../src/child-run/result-router.ts";
-import { waitForSubagentResult } from "../../src/child-run/wait.ts";
-import { buildCompletedSubagentResult } from "../../src/child-run/state.ts";
+import { waitForSubagentResult } from "../../src/child-run/wait-result.ts";
+import { buildCompletedSubagentResult, cacheCompletedSubagentResult } from "../../src/child-run/state.ts";
 import type { PollResult } from "../../src/mux/poll.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import type { JsonObject } from "../../src/session/session-json.ts";
@@ -71,24 +71,11 @@ async function deliveredTexts(running: RunningSubagent, result: SubagentResult) 
 		},
 		running: { ...running },
 		result,
-		formatElapsed: (elapsed) => `${elapsed}s`,
-		updateWidget() {},
 	});
-	const cached = buildCompletedSubagentResult(running, result);
+	cacheCompletedSubagentResult(running, result);
 
-	const waited = await waitForSubagentResult(
-		{ id: running.id },
-		{
-			runningSubagents: new Map(),
-			completedSubagentResults: new Map(),
-			findTrackedSubagent: () => ({ id: cached.id, cached }),
-			cacheCompletedSubagentResult: () => assert.fail("a cached result is not cached again"),
-			updateWidget() {},
-			deliverCompletedSubagentResultViaSteer: () => assert.fail("a wait does not steer"),
-			stopRunningSubagent: () => assert.fail("a wait for a finished child stops nothing"),
-			closeSurface() {},
-			parentExitSignal: new AbortController().signal,
-		},
+	const waited = await waitForSubagentResult({ id: running.id }, () =>
+		assert.fail("a wait for a finished child stops nothing"),
 	);
 
 	return {
@@ -113,8 +100,6 @@ function routedKind(running: RunningSubagent, result: SubagentResult) {
 		pi: { sendMessage() {} },
 		running,
 		result,
-		formatElapsed: (elapsed) => `${elapsed}s`,
-		updateWidget() {},
 	});
 
 	return routed.kind === "ping" ? "needs input" : routed.completed.status;

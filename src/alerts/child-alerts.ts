@@ -1,5 +1,5 @@
 import { basename, dirname, join } from "node:path";
-import { directChildren } from "../child-run/observable-children.ts";
+import { directChildren } from "../child-run/outstanding-work.ts";
 import {
 	type ChildStateSnapshot,
 	getChildStateSidecarPath,

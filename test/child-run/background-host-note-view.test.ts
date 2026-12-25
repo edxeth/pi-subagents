@@ -6,7 +6,6 @@ import {
 	renderSubagentCompletionText,
 } from "../../src/messaging/tool/completion-view.ts";
 import { registerSubagentMessageRenderers } from "../../src/messaging/tool/message-renderers.ts";
-import { formatElapsed } from "../../src/text/elapsed-format.ts";
 import { buildBatchToolResult } from "../../src/launch/tool/subagent-batch-launch.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { assert } from "../support/index.ts";
@@ -66,7 +65,7 @@ function routed(name: string, result: Partial<SubagentResult>) {
 	const { running, result: full } = child(name, result);
 	setRunningSubagent(running);
 	const parent = recordingParent();
-	routeSubagentOutcome({ pi: parent.pi, running, result: full, formatElapsed, updateWidget: () => {} });
+	routeSubagentOutcome({ pi: parent.pi, running, result: full });
 	const [sent] = parent.sent;
 	assert.ok(sent, "the router sent a message to the parent");
 

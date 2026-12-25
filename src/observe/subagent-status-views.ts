@@ -19,7 +19,7 @@ import {
 	OBSERVATION_RUN_BYTES,
 	remainingObservationBytes,
 } from "./observation-ledger.ts";
-import { directChildren } from "../child-run/observable-children.ts";
+import { directChildren } from "../child-run/outstanding-work.ts";
 import { loadObserverTree, observableRoster, type ObserverTree, resolveObserved } from "./observable-descendants.ts";
 import { isPidAlive } from "../process/pid-liveness.ts";
 import { findRunningSubagent } from "../child-run/running-registry.ts";
