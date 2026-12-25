@@ -104,6 +104,14 @@ const OUTPUT_CASES: OutputCase[] = [
 		summarySource: "runtime",
 	},
 	{
+		ending: "a no-session clean exit from its stdout tail",
+		exitCode: 0,
+		stdoutTail: "headless answer\n",
+		noSession: true,
+		summary: "headless answer",
+		summarySource: "subagent",
+	},
+	{
 		ending: "a no-session failed exit from its stdout tail, the only output it leaves",
 		exitCode: 5,
 		stdoutTail: "headless answer\n",
