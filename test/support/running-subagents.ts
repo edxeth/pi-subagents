@@ -5,7 +5,7 @@ import { resetSubagentBatchStopRequest } from "../../src/child-run/coordinator-t
 import {
 	clearSubagentShutdownTimer,
 	completedSubagentResults,
-	renewModuleReloadState,
+	moduleEvaluation,
 	renewParentExit,
 	runningSubagents,
 	widgetManager,
@@ -16,7 +16,8 @@ import { panelLines } from "./panel-lines.ts";
 import { resetRuntimeSlots } from "./runtime-slots.ts";
 
 export function resetSubagentState() {
-	renewModuleReloadState();
+	moduleEvaluation.polls.abort();
+	moduleEvaluation.polls = new AbortController();
 	renewParentExit();
 
 	for (const agent of runningSubagents.values()) {

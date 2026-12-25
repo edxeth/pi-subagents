@@ -18,7 +18,7 @@ import { publishRunningSubagentCount } from "./child-run/nested-lifecycle.ts";
 import { outstandingWorkCount } from "./child-run/outstanding-work.ts";
 import { keepSubagentsAcrossReload, shutdownSubagentsForParentExit } from "./child-run/shutdown.ts";
 import {
-	moduleAbortController,
+	moduleEvaluation,
 	renewParentExit,
 	runningSubagents,
 	startParentExit,
@@ -189,7 +189,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: W
 		await workReporting.stop();
 		orchestrator.handleSessionShutdown();
 		// WARNING: no await between the abort and releaseChildren: a watch that the abort ends would report before its child is released.
-		moduleAbortController.abort();
+		moduleEvaluation.polls.abort();
 		resetSubagentBatchStopRequest();
 		await releaseChildren();
 	}

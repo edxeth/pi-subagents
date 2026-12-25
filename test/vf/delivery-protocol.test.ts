@@ -26,7 +26,7 @@ import {
 	initializeSpawnWidthForSession,
 	tryAcquireSlots,
 } from "../../src/child-run/spawn-width.ts";
-import { moduleAbortController, runningSubagents } from "../../src/child-run/state.ts";
+import { moduleEvaluation, runningSubagents } from "../../src/child-run/state.ts";
 import { isPidAlive } from "../../src/process/pid-liveness.ts";
 import { recordingParent } from "../support/parent-messages.ts";
 import { assert, createTestDir, waitUntil } from "../support/index.ts";
@@ -211,7 +211,7 @@ void describe("verified fan-out reattach", () => {
 			running.completionPromise ? [running.completionPromise] : [],
 		);
 
-		moduleAbortController.abort();
+		moduleEvaluation.polls.abort();
 		await Promise.all(watchers);
 		assert.equal(getLiveSlotCount(), 0, "the watcher's end frees exactly what it took");
 		rmSync(artifactRoot, { recursive: true, force: true });
@@ -648,7 +648,7 @@ void describe("verified fan-out reattach", () => {
 		assert.equal(adopted.find((entry) => entry.runDir === runDir)?.action, "watching");
 		const running = runningSubagents.get(runDir.slice(-8));
 		assert.ok(running, "the run is registered");
-		moduleAbortController.abort();
+		moduleEvaluation.polls.abort();
 		assert.ok(running.completionPromise, "the run has a completion promise");
 		const result = await running.completionPromise;
 		assert.match(result.summary, /stopped watching/);

@@ -1,7 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { resolveProjectRoot } from "../../cache-paths.ts";
 import { SUBAGENT_RESULT_MESSAGE_TYPE } from "../../child-run/outcome-report.ts";
-import { moduleAbortController, runningSubagents, widgetManager } from "../../child-run/state.ts";
+import { moduleEvaluation, runningSubagents, widgetManager } from "../../child-run/state.ts";
 import { traceSubagentLaunch } from "../../trace.ts";
 import { tryAcquireSlots } from "../../child-run/spawn-width.ts";
 import { parentMessageSink } from "../../messaging/parent-delivery.ts";
@@ -192,7 +192,7 @@ function watchAdoptedRun(adoption: Adoption, manifest: VerifiedRunManifest) {
 async function awaitAdoptedRun(adoption: Adoption, manifest: VerifiedRunManifest, startTime: number) {
 	const { runDir } = adoption;
 	const { request, runId } = manifest;
-	const { signal } = moduleAbortController;
+	const { signal } = moduleEvaluation.polls;
 	const launched = { name: request.name, task: request.taskPrompt };
 	let final: VerifiedRunManifest;
 

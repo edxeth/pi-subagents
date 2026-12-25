@@ -1,4 +1,4 @@
-import { moduleAbortController } from "../state.ts";
+import { moduleEvaluation } from "../state.ts";
 import {
 	afterEach,
 	assert,
@@ -34,7 +34,7 @@ void describe("cache warming across cached extension factories", () => {
 			subagentsExtension(previous);
 			const baseline = settleHandlers(previous);
 			assert.ok(baseline > 0, "a fresh factory handles agent_before_settle");
-			moduleAbortController.abort();
+			moduleEvaluation.polls.abort();
 
 			subagentsExtension(replacement);
 			assert.equal(settleHandlers(replacement), baseline, "the fresh factory must retain its cache lifecycle handlers");

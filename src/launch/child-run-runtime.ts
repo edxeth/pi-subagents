@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { steerOutcomeWhenDone } from "../child-run/result-router.ts";
-import { moduleAbortController, type SubagentToolResult, widgetManager } from "../child-run/state.ts";
+import { moduleEvaluation, type SubagentToolResult, widgetManager } from "../child-run/state.ts";
 import { closeRunningSurface } from "../child-run/stop-running.ts";
 import { getLaunchedSubagentResult } from "../child-run/wait-result.ts";
 import {
@@ -30,11 +30,11 @@ const WATCH_RUNTIME: BackgroundWatchRuntime & InteractiveWatchRuntime = {
 		restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs }, signal),
 };
 
-export async function watchBackgroundSubagent(running: RunningSubagent, signal = moduleAbortController.signal) {
+export async function watchBackgroundSubagent(running: RunningSubagent, signal = moduleEvaluation.polls.signal) {
 	return watchWorktreeRun(running, () => watchBackgroundSubagentWithRuntime(running, WATCH_RUNTIME, signal));
 }
 
-export async function watchSubagent(running: RunningSubagent, signal = moduleAbortController.signal) {
+export async function watchSubagent(running: RunningSubagent, signal = moduleEvaluation.polls.signal) {
 	return watchWorktreeRun(running, () => watchSubagentWithRuntime(running, WATCH_RUNTIME, signal));
 }
 

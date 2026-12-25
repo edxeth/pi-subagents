@@ -90,26 +90,23 @@ export function removeRunningSubagent(running: RunningSubagent) {
 	widgetManager.update();
 }
 
-function initializeModuleReloadState() {
+function startModuleEvaluation() {
 	const previous = globalThis.piSubagentsModuleEvaluationV1;
 	previous?.widget.reset();
 	previous?.polls.abort();
 
-	const polls = new AbortController();
-	globalThis.piSubagentsModuleEvaluationV1 = { widget: widgetManager, polls };
+	const evaluation: ModuleEvaluation = { widget: widgetManager, polls: new AbortController() };
+	globalThis.piSubagentsModuleEvaluationV1 = evaluation;
 
-	return polls;
+	return evaluation;
 }
+
+// WARNING: read this evaluation's own object, never the slot: after a /reload the slot holds the next evaluation's, whose polls still run.
+export const moduleEvaluation = startModuleEvaluation();
 
 export type SubagentToolResult = AgentToolResult<unknown> & {
 	terminate?: true;
 };
-
-export let moduleAbortController = initializeModuleReloadState();
-
-export function renewModuleReloadState() {
-	moduleAbortController = initializeModuleReloadState();
-}
 
 let parentExitController = new AbortController();
 
