@@ -15,7 +15,7 @@ import {
 	warningRows,
 } from "./background-command-render.ts";
 import { blockRows, expandHintText, fitRow, hidingOf, titleRows, wrapRows } from "./background-preview.ts";
-import { createSubagentMessageBox } from "../../messaging/tool/message-renderers.ts";
+import { createSubagentMessageBox } from "../../messaging/tool/message-box.ts";
 import type { DisplayState } from "../../observe/subagent-status-display.ts";
 import { codeLines, type Highlight, icon, oneLine, type Paint } from "../../observe/subagent-status-paint.ts";
 import { shownTitle } from "./job-title.ts";

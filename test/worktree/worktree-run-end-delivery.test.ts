@@ -15,11 +15,8 @@ import {
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { readRecord } from "../../src/worktree/record.ts";
 import { gitLine, isolateGitForSuite } from "../support/git-repository.ts";
-import {
-	formatSubagentBatchLines,
-	formatSubagentCompletionLines,
-	registerSubagentMessageRenderers,
-} from "../../src/messaging/tool/message-renderers.ts";
+import { formatSubagentBatchLines, formatSubagentCompletionLines } from "../../src/messaging/tool/completion-view.ts";
+import { registerSubagentMessageRenderers } from "../../src/messaging/tool/message-renderers.ts";
 import { buildBatchToolResult } from "../../src/launch/tool/subagent-batch-launch.ts";
 import { assert } from "../support/index.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
@@ -252,7 +249,7 @@ void describe("delivering the end of a worktree child's run", () => {
 		const [sent] = parent.sent;
 		assert.ok(sent);
 		const recorder = new ExtensionRecorder();
-		registerSubagentMessageRenderers(recorder.api, String);
+		registerSubagentMessageRenderers(recorder.api);
 
 		const message = {
 			role: "custom" as const,

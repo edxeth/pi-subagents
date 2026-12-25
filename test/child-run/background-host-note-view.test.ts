@@ -3,9 +3,10 @@ import { routeSubagentOutcome } from "../../src/child-run/result-router.ts";
 import {
 	formatSubagentBatchLines,
 	formatSubagentCompletionLines,
-	registerSubagentMessageRenderers,
 	renderSubagentCompletionText,
-} from "../../src/messaging/tool/message-renderers.ts";
+} from "../../src/messaging/tool/completion-view.ts";
+import { registerSubagentMessageRenderers } from "../../src/messaging/tool/message-renderers.ts";
+import { formatElapsed } from "../../src/text/elapsed-format.ts";
 import { buildBatchToolResult } from "../../src/launch/tool/subagent-batch-launch.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { assert } from "../support/index.ts";
@@ -65,7 +66,7 @@ function routed(name: string, result: Partial<SubagentResult>) {
 	const { running, result: full } = child(name, result);
 	setRunningSubagent(running);
 	const parent = recordingParent();
-	routeSubagentOutcome({ pi: parent.pi, running, result: full, formatElapsed: String, updateWidget: () => {} });
+	routeSubagentOutcome({ pi: parent.pi, running, result: full, formatElapsed, updateWidget: () => {} });
 	const [sent] = parent.sent;
 	assert.ok(sent, "the router sent a message to the parent");
 
@@ -74,7 +75,7 @@ function routed(name: string, result: Partial<SubagentResult>) {
 
 function renderedMessage(sent: ParentMessage) {
 	const recorder = new ExtensionRecorder();
-	registerSubagentMessageRenderers(recorder.api, String);
+	registerSubagentMessageRenderers(recorder.api);
 
 	const message = {
 		role: "custom" as const,
@@ -128,10 +129,7 @@ void describe("the plain-process warning in the parent's terminal", () => {
 
 		const subagentView = stripAnsi(formatSubagentCompletionLines(waited, EXPANDED, theme).join("\n"));
 
-		const resumeView = renderSubagentCompletionText(waited, EXPANDED, theme, undefined, true)
-			.render(400)
-			.map(stripAnsi)
-			.join("\n");
+		const resumeView = renderSubagentCompletionText(waited, EXPANDED, theme).render(400).map(stripAnsi).join("\n");
 
 		for (const view of [subagentView, resumeView]) {
 			assert.match(view, /Report line 40\./);

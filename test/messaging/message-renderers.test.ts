@@ -4,8 +4,8 @@ import {
 	formatSubagentBatchLines,
 	formatSubagentCompletionLines,
 	formatTaskPreview,
-	registerSubagentMessageRenderers,
-} from "../../src/messaging/tool/message-renderers.ts";
+} from "../../src/messaging/tool/completion-view.ts";
+import { registerSubagentMessageRenderers } from "../../src/messaging/tool/message-renderers.ts";
 import { formatSessionRef } from "../../src/observe/final-context-usage.ts";
 import { renderMessageEnvelope } from "../../src/messaging/message-envelope.ts";
 import type { MessageKind } from "../../src/messaging/inbox.ts";
@@ -51,19 +51,25 @@ void describe("subagent message renderers", () => {
 		const renderText = t.mock.method(Text.prototype, "render");
 		const renderBox = t.mock.method(Box.prototype, "render");
 		const recorder = new ExtensionRecorder();
+		registerSubagentMessageRenderers(recorder.api);
 		let formatCalls = 0;
-		registerSubagentMessageRenderers(recorder.api, (seconds) => {
-			formatCalls++;
 
-			return `${seconds}s`;
-		});
+		class CountingTheme extends Theme {
+			override fg(color: Parameters<Theme["fg"]>[0], text: string) {
+				formatCalls++;
+
+				return super.fg(color, text);
+			}
+		}
+
+		const countingTheme = new CountingTheme(RENDERER_THEME_FOREGROUND, RENDERER_THEME_BACKGROUND, "truecolor");
 
 		for (const type of ["subagent_result", "subagent_ping"]) {
 			const component = recorder.renderCustomMessage(
 				type,
 				customMessage(type, { name: "child", elapsed: 1 }, "Unicode 界 👩🏽‍💻 e\u0301 and \x1b[31mANSI\x1b[0m ".repeat(20)),
 				{ expanded: true, outputPad: 1, ...RENDER_KEY_HINTS },
-				theme,
+				countingTheme,
 			);
 
 			assert.ok(component);
@@ -101,7 +107,7 @@ void describe("subagent message renderers", () => {
 
 	void it("honors Pi output padding for custom result and ping messages", async () => {
 		const recorder = new ExtensionRecorder();
-		registerSubagentMessageRenderers(recorder.api, (seconds) => `${seconds}s`);
+		registerSubagentMessageRenderers(recorder.api);
 
 		const cases = [
 			{
@@ -142,7 +148,7 @@ void describe("subagent message renderers", () => {
 
 	void it("matches fresh layouts after narrow Unicode rendering and resizing back", () => {
 		const recorder = new ExtensionRecorder();
-		registerSubagentMessageRenderers(recorder.api, (seconds) => `${seconds}s`);
+		registerSubagentMessageRenderers(recorder.api);
 
 		for (const type of ["subagent_result", "subagent_ping"]) {
 			for (const outputPad of [0, 1]) {
@@ -166,7 +172,7 @@ void describe("subagent message renderers", () => {
 
 	void it("leaves the model's session footer out of a result drawn from its raw text", () => {
 		const recorder = new ExtensionRecorder();
-		registerSubagentMessageRenderers(recorder.api, (seconds) => `${seconds}s`);
+		registerSubagentMessageRenderers(recorder.api);
 
 		for (const timedOut of [undefined, "timeout"]) {
 			const footer = formatSessionRef({ sessionFile: "/tmp/child.jsonl", timedOut });
@@ -195,7 +201,7 @@ void describe("subagent message renderers", () => {
 
 	void it("refreshes content, details, expansion, and padding after invalidation", () => {
 		const recorder = new ExtensionRecorder();
-		registerSubagentMessageRenderers(recorder.api, (seconds) => `${seconds}s`);
+		registerSubagentMessageRenderers(recorder.api);
 
 		for (const type of ["subagent_result", "subagent_ping"]) {
 			const details: RendererDetails = { name: "child", elapsed: 1, sessionFile: "/tmp/child.jsonl" };
@@ -248,7 +254,7 @@ void describe("subagent message renderers", () => {
 
 	void it("refreshes completion status and background after invalidation", () => {
 		const recorder = new ExtensionRecorder();
-		registerSubagentMessageRenderers(recorder.api, (seconds) => `${seconds}s`);
+		registerSubagentMessageRenderers(recorder.api);
 
 		const statusTheme = new Theme(
 			RENDERER_THEME_FOREGROUND,
@@ -288,7 +294,7 @@ void describe("subagent message renderers", () => {
 
 	void it("rebuilds themed text and backgrounds after invalidation", () => {
 		const recorder = new ExtensionRecorder();
-		registerSubagentMessageRenderers(recorder.api, (seconds) => `${seconds}s`);
+		registerSubagentMessageRenderers(recorder.api);
 		let currentTheme = rendererTheme();
 
 		class LiveTheme extends Theme {
@@ -336,7 +342,7 @@ void describe("subagent message renderers", () => {
 
 	void it("follows Pi's real custom-message lifecycle for option, details, and theme changes", () => {
 		const recorder = new ExtensionRecorder();
-		registerSubagentMessageRenderers(recorder.api, (seconds) => `${seconds}s`);
+		registerSubagentMessageRenderers(recorder.api);
 
 		for (const type of ["subagent_result", "subagent_ping"]) {
 			const message = customMessage(
@@ -550,7 +556,7 @@ void describe("subagent message renderers", () => {
 	});
 	void it("renders a needs-attention alert with the child, the reason and the count, its options under expansion", () => {
 		const recorder = new ExtensionRecorder();
-		registerSubagentMessageRenderers(recorder.api, (seconds) => `${seconds}s`);
+		registerSubagentMessageRenderers(recorder.api);
 
 		const body = [
 			"Subagent prober [c1] (worker) needs attention: it made the same call 4 times in a row and each one failed: flaky_probe {}.",
@@ -599,15 +605,11 @@ void describe("subagent message renderers", () => {
 		const recorder = new ExtensionRecorder();
 		const highlighted: string[][] = [];
 
-		registerSubagentMessageRenderers(
-			recorder.api,
-			(seconds) => `${seconds}s`,
-			(code, language) => {
-				highlighted.push([code, language]);
+		registerSubagentMessageRenderers(recorder.api, (code, language) => {
+			highlighted.push([code, language]);
 
-				return [code];
-			},
-		);
+			return [code];
+		});
 
 		const message: CustomMessageLike = {
 			role: "custom",
@@ -646,7 +648,7 @@ void describe("subagent message renderers", () => {
 
 	void it("renders a parked-child alert with the child, how long it is parked and its job count, child text escaped", () => {
 		const recorder = new ExtensionRecorder();
-		registerSubagentMessageRenderers(recorder.api, (seconds) => `${seconds}s`);
+		registerSubagentMessageRenderers(recorder.api);
 
 		const message: CustomMessageLike = {
 			role: "custom",
@@ -682,7 +684,7 @@ void describe("subagent message renderers", () => {
 
 	void it("renders a root's own-job alert compactly: how long it is parked and its job count, the text behind the expand hint", () => {
 		const recorder = new ExtensionRecorder();
-		registerSubagentMessageRenderers(recorder.api, (seconds) => `${seconds}s`);
+		registerSubagentMessageRenderers(recorder.api);
 
 		const message: CustomMessageLike = {
 			role: "custom",
@@ -777,7 +779,7 @@ function incomingMessage(kind: MessageKind, body: string, replyTo?: string) {
 
 function renderedIncoming(message: CustomMessageLike) {
 	const recorder = new ExtensionRecorder();
-	registerSubagentMessageRenderers(recorder.api, (seconds) => `${seconds}s`);
+	registerSubagentMessageRenderers(recorder.api);
 
 	const component = recorder.renderCustomMessage(
 		"subagent_message",

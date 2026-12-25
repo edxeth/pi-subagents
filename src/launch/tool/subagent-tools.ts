@@ -1,6 +1,6 @@
 import { parseSpawnEnv } from "../child-launch-env.ts";
 import { agentTag } from "../../agents/agent-tag.ts";
-import type { ExtensionAPI, KeybindingHints, ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, KeybindingHints } from "@earendil-works/pi-coding-agent";
 import { type Component, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import type { AgentDefaults } from "../../agents/definitions.ts";
@@ -25,8 +25,7 @@ import {
 	formatTaskPreview,
 	getToolResultKind,
 	renderSubagentCompletionText,
-	toolResultRenderOptions,
-} from "../../messaging/tool/message-renderers.ts";
+} from "../../messaging/tool/completion-view.ts";
 import {
 	buildBatchToolResult,
 	getToolWaitSignal,
@@ -69,12 +68,11 @@ function isTerminalSubagentStatus(status: string | undefined) {
 function renderSubagentBatchResult(
 	result: Parameters<typeof formatSubagentBatchLines>[0],
 	args: Parameters<typeof formatSubagentBatchLines>[1],
-	options: ToolRenderResultOptions,
+	context: { expanded: boolean; lastComponent: Component | undefined } & Pick<KeybindingHints, "keyHint">,
 	theme: Parameters<typeof formatSubagentBatchLines>[3],
-	context: { lastComponent: Component | undefined } & Pick<KeybindingHints, "keyHint">,
 ) {
 	const component = context.lastComponent instanceof Text ? context.lastComponent : new Text("", 0, 0);
-	const lines = formatSubagentBatchLines(result, args, toolResultRenderOptions(options, context), theme);
+	const lines = formatSubagentBatchLines(result, args, context, theme);
 	component.setText(`\n${lines.join("\n")}`);
 
 	return component;
@@ -468,24 +466,18 @@ export function registerSubagentCoreTools(
 
 				return text;
 			},
-			renderResult(result, options, theme, context) {
+			renderResult(result, _options, theme, context) {
 				const { status, isBatch } = getToolResultKind(result);
 
 				if (isBatch) {
 					if (status !== "batch") return new Text("", 0, 0);
 
-					return renderSubagentBatchResult(result, context.args, options, theme, context);
+					return renderSubagentBatchResult(result, context.args, context, theme);
 				}
 
 				if (!isTerminalSubagentStatus(status)) return new Text("", 0, 0);
 
-				return renderSubagentCompletionText(
-					result,
-					toolResultRenderOptions(options, context),
-					theme,
-					context.lastComponent instanceof Text ? context.lastComponent : undefined,
-					true,
-				);
+				return renderSubagentCompletionText(result, context, theme);
 			},
 		});
 

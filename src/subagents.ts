@@ -31,7 +31,6 @@ import { getSpawnWidthConfigError, initializeSpawnWidthForSession } from "./laun
 import { publishRunningSubagentCount } from "./child-run/nested-lifecycle.ts";
 
 import { isHerdrAppSetup, isMuxAvailable, releaseGroupedPlacement } from "./mux.ts";
-import { formatElapsed } from "./text/elapsed-format.ts";
 import { parentMessageSink, resumeParentDelivery } from "./messaging/parent-delivery.ts";
 import { durableTurnEnabled, installDurableTurn, wakeDurableTurn } from "./child-run/durable-turn.ts";
 import { onExitSignal } from "./child-run/exit-signals.ts";
@@ -504,7 +503,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 		registerBackgroundCommandTool(pi, shouldRegister, sessionBash);
 	}
 
-	registerSubagentMessageRenderers(pi, formatElapsed);
+	registerSubagentMessageRenderers(pi);
 	registerBackgroundExitRenderer(pi);
 	registerSubagentMessageToolRenderer(pi);
 

@@ -27,45 +27,6 @@ import { ROOT_MEMBER_ID } from "../tree/tree-directory.ts";
 import { registerSubagentMessageTool } from "./subagent-message.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "../../tools/tool-names.ts";
 
-function childByInbox(inbox: string, session: Pick<SessionManager, "getEntries">, ownInbox: string) {
-	for (const running of runningSubagents.values()) {
-		if (inboxPathForSession(running.sessionFile) !== inbox) continue;
-
-		return {
-			id: running.id,
-			name: running.name,
-			agent: running.agent,
-			awaited: running.resultOwner?.kind === "wait",
-			running: true,
-		};
-	}
-
-	for (const ended of completedSubagentResults.values()) {
-		if (ended.sessionFile && inboxPathForSession(ended.sessionFile) === inbox) {
-			return {
-				id: ended.id,
-				name: ended.name,
-				agent: ended.agent,
-				awaited: false,
-				running: false,
-			} satisfies FamilyChild;
-		}
-	}
-
-	const recorded = recordedChildren(session.getEntries(), ownInbox).find((child) => child.inbox === inbox);
-
-	return (
-		recorded &&
-		({
-			id: recorded.id,
-			name: recorded.name,
-			agent: recorded.agent,
-			awaited: false,
-			running: false,
-		} satisfies FamilyChild)
-	);
-}
-
 function familyChildren() {
 	const running = [...runningSubagents.values()].map((child) => ({
 		runId: child.id,
@@ -90,6 +51,33 @@ function familyChildren() {
 	}));
 
 	return [...running, ...ended] satisfies FamilyMember[];
+}
+
+function childByInbox(inbox: string, session: Pick<SessionManager, "getEntries">, ownInbox: string) {
+	const child = familyChildren().find((member) => member.inbox === inbox);
+
+	if (child) {
+		return {
+			id: child.runId,
+			name: child.name,
+			agent: child.agent,
+			awaited: child.running && runningSubagents.get(child.runId)?.resultOwner?.kind === "wait",
+			running: child.running,
+		} satisfies FamilyChild;
+	}
+
+	const recorded = recordedChildren(session.getEntries(), ownInbox).find((member) => member.inbox === inbox);
+
+	return (
+		recorded &&
+		({
+			id: recorded.id,
+			name: recorded.name,
+			agent: recorded.agent,
+			awaited: false,
+			running: false,
+		} satisfies FamilyChild)
+	);
 }
 
 function topLevelSelf(ctx: ExtensionContext, env: NodeJS.ProcessEnv) {
@@ -119,6 +107,12 @@ function wantsReceiverAtStart(ctx: ExtensionContext, env: NodeJS.ProcessEnv) {
 	if (!sessionFile) return false;
 
 	return recordedChildren(ctx.sessionManager.getEntries(), ownInboxPath(sessionFile, env)).length > 0;
+}
+
+function asOwner<Resolved>(resolve: () => Resolved) {
+	const refusal = topLevelOwnershipRefusal();
+
+	return refusal ? { refusal } : resolve();
 }
 
 function installTopLevelReceiver(pi: ExtensionAPI, env: NodeJS.ProcessEnv, options: MessageReceiverOptions) {
@@ -201,19 +195,7 @@ export function registerParentMessaging(
 		messageTo,
 		groups,
 		ledger,
-		resolveAddress: (to, ctx, kind) => {
-			const notOwner = topLevelOwnershipRefusal();
-
-			if (notOwner) return { refusal: notOwner };
-
-			return resolveTreeRecipient(treeInput(ctx), to, kind);
-		},
-		resolveGroup: (to, ctx) => {
-			const notOwner = topLevelOwnershipRefusal();
-
-			if (notOwner) return { refusal: notOwner };
-
-			return resolveTreeGroup(treeInput(ctx), to);
-		},
+		resolveAddress: (to, ctx, kind) => asOwner(() => resolveTreeRecipient(treeInput(ctx), to, kind)),
+		resolveGroup: (to, ctx) => asOwner(() => resolveTreeGroup(treeInput(ctx), to)),
 	});
 }

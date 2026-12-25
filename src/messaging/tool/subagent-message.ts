@@ -11,7 +11,13 @@ import { type BackgroundAck, backgroundResult } from "../background-ack.ts";
 import type { MessageAddress } from "../message-family.ts";
 import { inFlightRefusal } from "../in-flight-letters.ts";
 import { type CheckedLetter, publishLetterSender, withdrawLetterSender } from "../letter-sender-bridge.ts";
-import { outgoingMessageRefusal, type SendReceipt, sendLetter } from "../message-sender.ts";
+import {
+	type MessageRecipient,
+	type OutgoingMessage,
+	outgoingMessageRefusal,
+	type SendReceipt,
+	sendLetter,
+} from "../message-sender.ts";
 import type { MessageRule } from "../../agents/message-rule-syntax.ts";
 import { groupHint, groupKindRefusal, isGroupAddress } from "../tree/group-address.ts";
 import type { DeliverableAddress, GroupRecipients } from "../tree/tree-send.ts";
@@ -20,6 +26,7 @@ import type { SendLedger } from "../message-send-ledger.ts";
 import { lazyTypeboxSchemas } from "../../tools/optional-dependency.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE } from "../../tools/tool-names.ts";
 import type { AskParent } from "../questions/child-question.ts";
+import { DEFAULT_MESSAGE_KIND, isMessageKind, MESSAGE_KINDS, MESSAGE_KINDS_DESCRIPTION } from "./message-kinds.ts";
 
 export interface SubagentMessageToolOptions {
 	resolveAddress(to: string, ctx: ExtensionContext, kind: MessageKind): MessageAddress;
@@ -38,11 +45,9 @@ export interface SubagentMessageToolOptions {
 const PARAMETER_DESCRIPTIONS = {
 	to: 'Whom to message, from the reach in this description: "parent", "root", a member id, a tree path such as "root/auth-scout", a name when it is unique in the tree, or a group address this description names.',
 	message: "Plain text. Send paths, commits, line ranges and the decision, not transcripts.",
-	kind: "note (default): read at the receiver's next step; does not wake an idle receiver, except your parent: a note to your parent starts its turn; a reply to your child's open question (reply_to its id) starts the child's turn as a request does. After the operator stopped the receiver with Escape, no message starts a turn until someone types there; the receipt says so. request: wakes an idle receiver to act, and ends a child's wait for an answer. question: only from a child to its own parent, when you cannot finish without the answer; one open question at a time. When your parent cannot answer while you run, a question ends your run at once as needs input, and your parent can resume you with the answer. interrupt: only to your own child, when it must read this before its current call ends (a stuck or wrong command): it stops the child's running call, not the child, and the child goes on with your message; the call waits up to 10 s for the child to confirm. background: only to your own child, when its one running bash call takes long and the child should go on: the command keeps running as a job in the child, which gets its exit message later; the call waits up to 10 s for the child to confirm.",
+	kind: MESSAGE_KINDS_DESCRIPTION,
 	reply_to: "The id of the message this one answers.",
 };
-
-const KINDS: readonly MessageKind[] = ["note", "request", "question", "interrupt", "background"];
 
 const messageSchemas = lazyTypeboxSchemas((Type) => ({
 	params: Type.Object({
@@ -50,13 +55,7 @@ const messageSchemas = lazyTypeboxSchemas((Type) => ({
 		message: Type.String({ description: PARAMETER_DESCRIPTIONS.message }),
 		kind: Type.Optional(
 			Type.Union(
-				[
-					Type.Literal("note"),
-					Type.Literal("request"),
-					Type.Literal("question"),
-					Type.Literal("interrupt"),
-					Type.Literal("background"),
-				],
+				MESSAGE_KINDS.map((kind) => Type.Literal(kind)),
 				{ description: PARAMETER_DESCRIPTIONS.kind },
 			),
 		),
@@ -74,7 +73,7 @@ function buildParams() {
 		properties: {
 			to: { type: "string", description: PARAMETER_DESCRIPTIONS.to },
 			message: { type: "string", description: PARAMETER_DESCRIPTIONS.message },
-			kind: { type: "string", enum: [...KINDS], description: PARAMETER_DESCRIPTIONS.kind },
+			kind: { type: "string", enum: MESSAGE_KINDS, description: PARAMETER_DESCRIPTIONS.kind },
 			reply_to: { type: "string", description: PARAMETER_DESCRIPTIONS.reply_to },
 		},
 		required: ["to", "message"],
@@ -118,30 +117,19 @@ function subagentMessageDescription(
 	);
 }
 
-function isText(value: unknown): value is string {
+export function isText(value: unknown): value is string {
 	return String(value) === value;
 }
 
-function readKind(value: string) {
-	return KINDS.find((kind) => kind === value);
-}
-
-interface MessageInput {
+interface MessageInput extends OutgoingMessage {
 	to: string;
-	body: string;
-	kind: MessageKind;
-	replyTo: string | undefined;
 }
 
 function invalidInput() {
-	return new Error(`subagent_message needs string to and message, and kind one of ${KINDS.join(", ")}.`);
+	return new Error(`subagent_message needs string to and message, and kind one of ${MESSAGE_KINDS.join(", ")}.`);
 }
 
-async function interruptResult(
-	recipient: { label: string; inbox: string },
-	receipt: Awaited<ReturnType<typeof sendLetter>>,
-	signal: AbortSignal | undefined,
-) {
+async function interruptResult(recipient: MessageRecipient, receipt: SendReceipt, signal: AbortSignal | undefined) {
 	if (receipt.verdict === "dropped") return receipt.text + unreadInterruptHint(receipt.reason);
 
 	if (receipt.verdict !== "accepted") return receipt.text;
@@ -155,12 +143,26 @@ async function interruptResult(
 	);
 }
 
-type LetterInput = { body: string; kind: MessageKind; replyTo: string | undefined };
+type Acknowledge = (
+	recipient: MessageRecipient,
+	receipt: SendReceipt,
+	body: string,
+	signal: AbortSignal | undefined,
+) => Promise<BackgroundAck>;
+
+const receiptOnly: Acknowledge = async (_recipient, receipt) => ({ text: receipt.text });
+
+const ACKNOWLEDGE: Record<CheckedLetter["kind"], Acknowledge> = {
+	note: receiptOnly,
+	request: receiptOnly,
+	interrupt: async (recipient, receipt, _body, signal) => ({ text: await interruptResult(recipient, receipt, signal) }),
+	background: (recipient, receipt, body, signal) => backgroundResult(recipient, receipt, body, { signal }),
+};
 
 function addressRefusal(
 	options: SubagentMessageToolOptions,
 	ctx: ExtensionContext,
-	input: LetterInput,
+	input: OutgoingMessage,
 	address: DeliverableAddress,
 ) {
 	const refusal =
@@ -175,11 +177,7 @@ function addressRefusal(
 	return refusal;
 }
 
-function checkedAddress(
-	options: SubagentMessageToolOptions,
-	ctx: ExtensionContext,
-	input: LetterInput & { to: string },
-) {
+function checkedAddress(options: SubagentMessageToolOptions, ctx: ExtensionContext, input: MessageInput) {
 	const address = options.resolveAddress(input.to, ctx, input.kind);
 
 	if (address.refusal !== undefined) throw new Error(address.refusal);
@@ -191,22 +189,17 @@ function checkedAddress(
 }
 
 function senderOf(options: SubagentMessageToolOptions, ctx: ExtensionContext) {
-	return { inbox: options.ownInbox(ctx), name: options.sender.name, agent: options.sender.agent, cwd: ctx.cwd };
+	return { inbox: options.ownInbox(ctx), ...options.sender, cwd: ctx.cwd };
 }
 
 async function deliver(
 	options: SubagentMessageToolOptions,
 	ctx: ExtensionContext,
-	input: Omit<CheckedLetter, "to" | "kind"> & LetterInput,
+	input: OutgoingMessage,
 	address: DeliverableAddress,
 	signal: AbortSignal | undefined,
 ) {
-	const receipt = await sendLetter(
-		address.recipient,
-		senderOf(options, ctx),
-		{ kind: input.kind, body: input.body, replyTo: input.replyTo, origin: input.origin, target: input.target },
-		{ signal },
-	);
+	const receipt = await sendLetter(address.recipient, senderOf(options, ctx), input, { signal });
 
 	options.ledger.record(address.member, {
 		kind: input.kind,
@@ -344,10 +337,16 @@ export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentM
 		promptSnippet: options.reachesParent ? CHILD_PROMPT_SNIPPET : PROMPT_SNIPPET,
 		parameters: buildParams(),
 		async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-			const { to, message, kind: rawKind, reply_to: replyTo } = params;
-			const kind = rawKind === undefined ? "note" : isText(rawKind) ? readKind(rawKind) : undefined;
+			const { to, message, kind = DEFAULT_MESSAGE_KIND, reply_to: replyTo } = params;
 
-			if (!isText(to) || !isText(message) || !kind || (replyTo !== undefined && !isText(replyTo))) throw invalidInput();
+			if (
+				!isText(to) ||
+				!isText(message) ||
+				!isText(kind) ||
+				!isMessageKind(kind) ||
+				(replyTo !== undefined && !isText(replyTo))
+			)
+				throw invalidInput();
 			const input: MessageInput = { to, body: message, kind, replyTo: replyTo || undefined };
 
 			const group = isGroupAddress(input.to) ? options.resolveGroup(input.to, ctx) : undefined;
@@ -374,13 +373,7 @@ export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentM
 
 			const { address, receipt } = await sendChecked(options, ctx, { ...input, kind: input.kind }, signal);
 
-			const ack: BackgroundAck =
-				input.kind === "interrupt"
-					? { text: await interruptResult(address.recipient, receipt, signal) }
-					: input.kind === "background"
-						? await backgroundResult(address.recipient, receipt, input.body, { signal })
-						: { text: receipt.text };
-
+			const ack = await ACKNOWLEDGE[input.kind](address.recipient, receipt, input.body, signal);
 			const final = { ...receipt };
 
 			// WARNING: the move's verdict replaces the receiver's provisional state (review F5).

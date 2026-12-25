@@ -6,7 +6,6 @@ import {
 	isInteractiveChild,
 	isWrapUpRun,
 	launchedParent,
-	messagingOff,
 } from "../../launch/child-launch-env.ts";
 import { agentTag } from "../../agents/agent-tag.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -29,7 +28,6 @@ import { resolveTreeGroup, resolveTreeRecipient, type TreeSendInput } from "../t
 import type { TreeMember } from "../tree/tree-view.ts";
 import { inboxPathForSession } from "../inbox.ts";
 import { memberIdForInbox } from "../tree/tree-directory.ts";
-import { isVerifierAttemptSession } from "../../vf/run/verifier-attempt-marker.ts";
 import { installAskParent } from "../questions/child-question.ts";
 import type { QuestionOutcome } from "../questions/question-outcome.ts";
 import { installChildMessageRulesSection } from "./message-rules-section.ts";
@@ -49,7 +47,7 @@ export function installChildMessaging(
 	const receiver = installMessageReceiver(pi, env);
 	const sessionFile = childSessionFile(env);
 
-	if (messagingOff(env) || !sessionFile || isVerifierAttemptSession(sessionFile)) return;
+	if (!receiver || !sessionFile) return;
 
 	const { messageTo, messageFrom } = readOwnMessageRules(env);
 	const parent = launchedParent(env);
@@ -62,7 +60,7 @@ export function installChildMessaging(
 		messageTo !== "none" &&
 		(!!parentInbox || spawns);
 
-	if (sends || (receiver && messageFrom !== "none")) installChildMessageRulesSection(pi);
+	if (sends || messageFrom !== "none") installChildMessageRulesSection(pi);
 
 	if (!sends) return;
 	const name = childName(env);
@@ -95,8 +93,8 @@ export function installChildMessaging(
 		registerAnswerWaitTool(pi, {
 			outcome,
 			waits,
-			unreadWake: () => receiver?.unreadWake(),
-			reopenInbox: () => receiver?.reopenForWait(),
+			unreadWake: () => receiver.unreadWake(),
+			reopenInbox: () => receiver.reopenForWait(),
 		});
 	}
 

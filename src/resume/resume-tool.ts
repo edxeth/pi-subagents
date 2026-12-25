@@ -22,8 +22,7 @@ import {
 	formatTaskPreview,
 	getToolResultKind,
 	renderSubagentCompletionText,
-	toolResultRenderOptions,
-} from "../messaging/tool/message-renderers.ts";
+} from "../messaging/tool/completion-view.ts";
 import { isHeadlessLaunchSession, type LaunchSession } from "../child/startup-invocation.ts";
 import { SUBAGENT_RESUME_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE } from "../tools/tool-names.ts";
 
@@ -119,7 +118,7 @@ function firstResultText(result: AgentToolResult<unknown>) {
 
 function renderResumeResult(
 	result: AgentToolResult<unknown>,
-	opts: ToolRenderResultOptions,
+	_options: ToolRenderResultOptions,
 	theme: Theme,
 	context: ResumeRenderContext,
 ) {
@@ -128,13 +127,7 @@ function renderResumeResult(
 	if (status === "started") return new Text("", 0, 0);
 
 	if (isTerminalResumeStatus(status)) {
-		return renderSubagentCompletionText(
-			result,
-			toolResultRenderOptions(opts, context),
-			theme,
-			context.lastComponent instanceof Text ? context.lastComponent : undefined,
-			true,
-		);
+		return renderSubagentCompletionText(result, context, theme);
 	}
 
 	const component = context.lastComponent instanceof Text ? context.lastComponent : new Text("", 0, 0);
