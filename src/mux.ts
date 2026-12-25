@@ -8,6 +8,6 @@ export { herdrPlacementSetting, resolveHerdrPlacementPolicy } from "./mux/herdr-
 
 export { buildInteractiveSentinelShellCommands } from "./mux/interactive-sentinel.ts";
 
-export { closeSurface, sendShellCommand, sendShellCommandToNewSurface } from "./mux/io.ts";
+export { closeSurface, sendShellCommand } from "./mux/io.ts";
 
 export { createSurface, releaseGroupedPlacement } from "./mux/herdr-core-placement.ts";

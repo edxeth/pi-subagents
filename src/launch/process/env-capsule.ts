@@ -95,7 +95,7 @@ export function disposeEnvCapsule(capsulePath: string) {
 	removeCapsuleFolder(dirname(capsulePath));
 }
 
-type CapsuleWithdrawal = { withdrawn: false } | { withdrawn: true; leftover: string | undefined };
+export type CapsuleWithdrawal = { withdrawn: false } | { withdrawn: true; leftover: string | undefined };
 
 export function withdrawEnvCapsule(capsulePath: string, files: Pick<LaunchFiles, "remove">) {
 	const withdrawn = `${capsulePath}.withdrawn`;

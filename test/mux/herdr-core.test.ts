@@ -18,7 +18,6 @@ import {
 	pollForExit,
 	readScreenAsync,
 	sendShellCommand,
-	sendShellCommandToNewSurface,
 } from "../support/project.ts";
 
 function useFakeHerdrCore(options: { labels?: string } = {}) {
@@ -271,29 +270,6 @@ void describe("herdr-core mux backend", async () => {
 				assert.deepEqual(calls(logFile), ["kill t7", "rm t7"]);
 			});
 		}
-
-		void it("closes a new surface whose launch command could not be sent, and reports the send error", async () => {
-			const { logFile } = useFakeHerdrCore();
-			process.env.FAKE_HC_SEND_EXIT = "9";
-
-			assert.throws(
-				() => sendShellCommandToNewSurface("t7", "pi --session x"),
-				/herdr-core send t7 failed: send refused/,
-			);
-			assert.deepEqual(calls(logFile).slice(-2), ["kill t7", "rm t7"]);
-		});
-
-		void it("adds a failed close of the new surface to the send error", async () => {
-			useFakeHerdrCore();
-			process.env.FAKE_HC_SEND_EXIT = "9";
-			process.env.FAKE_HC_KILL_EXIT = "1";
-			process.env.FAKE_HC_KILL_KIND = "internal";
-
-			assert.throws(
-				() => sendShellCommandToNewSurface("t7", "pi --session x"),
-				/herdr-core send t7 failed: send refused; closing the new surface t7 also failed: herdr-core kill t7 failed: kill refused/,
-			);
-		});
 
 		void it("reports any other close failure", async () => {
 			useFakeHerdrCore();

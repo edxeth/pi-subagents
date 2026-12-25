@@ -1,6 +1,5 @@
-import { setTimeout as delay } from "node:timers/promises";
 import { launchedAppendSystemPrompt } from "../append-system.ts";
-import { childLaunchEnv, INHERITED, placeChildInSurface } from "../../launch-contract/child-launch-env.ts";
+import { childLaunchEnv, INHERITED } from "../../launch-contract/child-launch-env.ts";
 import { launcherFacts } from "../launcher-facts.ts";
 import { startBackgroundChild } from "./background-child.ts";
 import { getPiInvocation } from "./child-command.ts";
@@ -11,15 +10,13 @@ import { getPersistedPromptLaunchArgs, getPersistedSessionParityArgs } from "../
 import { writeResumeTaskArtifact } from "../prompt-artifacts.ts";
 import { buildResumePiArgs, getResumeCwd } from "../../session/session-resume.ts";
 import { persistedUserAgentConfigDir } from "./runtime-paths.ts";
-import { buildInteractiveShellCommand } from "./shell-command.ts";
+import { paneStartError, startChildInPane } from "./pane-start.ts";
 import { childFolderWorktree, noOwnWorktree } from "../../worktree/lifecycle/worktree-launch.ts";
 import { getSkillVisibilitySpec } from "../skills/skill-visibility.ts";
-import { closeSurface, createSurface, sendShellCommand } from "../../mux.ts";
 import { clearSubagentExitSidecar } from "../../session/exit-sidecar.ts";
 import { getDoneSentinelFile, type StoredSubagentLaunchMetadata } from "../../session/session-files.ts";
 import { formatTimeoutWarning } from "../../child-run/timeout/timeout-messages.ts";
 import type { RunningSubagent } from "../../types.ts";
-import { getShellReadyDelayMs } from "./shell-ready-delay.ts";
 import { untilChildSpawns } from "./child-start-wait.ts";
 import { limitStartedAt } from "../../child-run/timeout/timeout-budget.ts";
 import { completeMessageRules } from "../../messaging/message-rules.ts";
@@ -28,18 +25,12 @@ import { setWorktreeState } from "../../worktree/lifecycle/worktree-record-write
 import { clearStoppedGeneration } from "../../worktree/lifecycle/worktree-stop-proof.ts";
 import { withinWorktreeRun } from "../../worktree/lifecycle/worktree-run-end.ts";
 
-function throwIfAborted(signal?: AbortSignal) {
-	if (!signal?.aborted) return;
-	throw signal.reason instanceof Error ? signal.reason : new Error("Timeout wrap-up restart aborted.");
+function abortError(signal: AbortSignal) {
+	return signal.reason instanceof Error ? signal.reason : new Error("Timeout wrap-up restart aborted.");
 }
 
-async function waitForDelay(ms: number, signal?: AbortSignal) {
-	try {
-		await delay(ms, undefined, { signal });
-	} catch (error) {
-		throwIfAborted(signal);
-		throw error;
-	}
+function throwIfAborted(signal?: AbortSignal) {
+	if (signal?.aborted) throw abortError(signal);
 }
 
 function getWrapUpPrompt(running: RunningSubagent) {
@@ -186,24 +177,7 @@ async function restartBackgroundWrapUpProcess(
 	await untilChildSpawns(child, signal);
 }
 
-async function openWrapUpSurface(running: RunningSubagent, metadata: StoredSubagentLaunchMetadata) {
-	const surface = await createSurface(wrapUpTitle(running, metadata), {
-		policy: running.herdrPlacementPolicy ?? metadata.herdrPlacementPolicy,
-		parentClosePolicy: running.parentClosePolicy,
-		owner: running.surfaceOwner,
-	});
-
-	running.surface = surface;
-
-	return surface;
-}
-
-function buildWrapUpShellInput(
-	running: RunningSubagent,
-	launch: WrapUpLaunchParts,
-	doneSentinelFile: string,
-	surface: string,
-) {
+function buildWrapUpShellInput(running: RunningSubagent, launch: WrapUpLaunchParts, doneSentinelFile: string) {
 	const piArgs = buildResumePiArgs(running.sessionFile, "interactive");
 	piArgs.push(...launch.args);
 
@@ -215,7 +189,6 @@ function buildWrapUpShellInput(
 	);
 
 	piArgs.push(`@${taskPath}`);
-	placeChildInSurface(launch.env, surface);
 
 	return {
 		cwd: launch.cwd ?? undefined,
@@ -226,55 +199,40 @@ function buildWrapUpShellInput(
 	};
 }
 
-function disposeFailedWrapUpLaunch(running: RunningSubagent, surface: string) {
-	let closeFailure: string | undefined;
-
-	try {
-		closeSurface(surface);
-	} catch (error) {
-		running.timeoutKillFailed = true;
-		closeFailure = error instanceof Error ? error.message : String(error);
-	}
-
-	if (running.surface === surface) running.surface = undefined;
-
-	return closeFailure;
-}
-
 async function restartInteractiveWrapUpSurface(
 	running: RunningSubagent,
 	launch: WrapUpLaunchParts,
 	signal?: AbortSignal,
 ) {
-	const surface = await openWrapUpSurface(running, launch.metadata);
-	let disposeCapsule: (() => void) | undefined;
+	const doneSentinelFile = getDoneSentinelFile(running.sessionFile, `${running.id}-wrap-up`);
 
-	try {
-		const doneSentinelFile = getDoneSentinelFile(running.sessionFile, `${running.id}-wrap-up`);
-		const shellInput = buildWrapUpShellInput(running, launch, doneSentinelFile, surface);
-		const { command, dispose } = buildInteractiveShellCommand(shellInput);
+	const outcome = await startChildInPane({
+		title: wrapUpTitle(running, launch.metadata),
+		placement: {
+			policy: running.herdrPlacementPolicy ?? launch.metadata.herdrPlacementPolicy,
+			parentClosePolicy: running.parentClosePolicy,
+			owner: running.surfaceOwner,
+		},
+		shellInput: (surface) => {
+			running.surface = surface;
 
-		disposeCapsule = dispose;
+			return buildWrapUpShellInput(running, launch, doneSentinelFile);
+		},
+		signal,
+	});
 
-		await waitForDelay(getShellReadyDelayMs(), signal);
-		throwIfAborted(signal);
-		sendShellCommand(surface, command);
-
+	if (outcome.kind === "started") {
 		running.doneSentinelFile = doneSentinelFile;
-	} catch (error) {
-		disposeCapsule?.();
-		const closeFailure = disposeFailedWrapUpLaunch(running, surface);
 
-		running.doneSentinelFile = undefined;
-
-		if (closeFailure !== undefined) {
-			const failure = error instanceof Error ? error.message : String(error);
-
-			throw new Error(`${failure}; closing the wrap-up surface ${surface} also failed: ${closeFailure}`, {
-				cause: error,
-			});
-		}
-
-		throw error;
+		return;
 	}
+
+	if (outcome.closeFailure !== undefined) running.timeoutKillFailed = true;
+
+	if (running.surface === outcome.surface) running.surface = undefined;
+	running.doneSentinelFile = undefined;
+
+	const abortedWait = outcome.capsule !== undefined && signal?.aborted;
+
+	throw paneStartError(outcome, "wrap-up surface", abortedWait ? abortError(signal) : outcome.error);
 }

@@ -35,27 +35,6 @@ export function sendShellCommand(surface: string, command: string) {
 	}
 }
 
-export function sendShellCommandToNewSurface(surface: string, command: string) {
-	try {
-		sendShellCommand(surface, command);
-	} catch (sendError) {
-		let closeFailure: string | undefined;
-
-		try {
-			closeSurface(surface);
-		} catch (closeError) {
-			closeFailure = closeError instanceof Error ? closeError.message : String(closeError);
-		}
-
-		if (closeFailure === undefined) throw sendError;
-		const sendFailure = sendError instanceof Error ? sendError.message : String(sendError);
-
-		throw new Error(`${sendFailure}; closing the new surface ${surface} also failed: ${closeFailure}`, {
-			cause: sendError,
-		});
-	}
-}
-
 export function readScreenAsync(surface: string, lines: number) {
 	requireMux();
 

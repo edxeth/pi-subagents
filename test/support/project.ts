@@ -11,7 +11,6 @@ export {
 	muxSetupHint,
 	releaseGroupedPlacement,
 	sendShellCommand,
-	sendShellCommandToNewSurface,
 	shellEscape,
 } from "../../src/mux.ts";
 

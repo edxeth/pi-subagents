@@ -1,5 +1,4 @@
 import type { SurfaceOwner } from "../../mux/herdr-core-placement.ts";
-import { createSurface, sendShellCommandToNewSurface } from "../../mux.ts";
 import { clearSubagentExitSidecar } from "../../session/exit-sidecar.ts";
 import { getDoneSentinelFile } from "../../session/session-files.ts";
 import type { RunningSubagent, SubagentParamsInput } from "../../types.ts";
@@ -8,15 +7,12 @@ import {
 	type LaunchedChildWorktree,
 	runDiscardingOnFailure,
 } from "../../worktree/lifecycle/worktree-launch.ts";
-import { placeChildInSurface } from "../../launch-contract/child-launch-env.ts";
 import { type CoordinatedSubagentLaunch, coordinateSubagentLaunch } from "../launch-coordinator.ts";
 import type { SubagentLaunchContext } from "../prep.ts";
 import { buildChildPiArgs, writeChildTask } from "./child-pi-args.ts";
-import { withdrawEnvCapsule } from "./env-capsule.ts";
+import { type FailedPaneStart, paneStartError, startChildInPane } from "./pane-start.ts";
 import { type LaunchRuntime, newRunId, newRunningRecord, startRunClock } from "./running-record.ts";
-import { buildInteractiveShellCommand, type InteractiveShellCommand } from "./shell-command.ts";
-import { confirmPaneStartedChild, type LaunchFiles, SYSTEM_LAUNCH_FILES } from "./spawn-acknowledgement.ts";
-import { getShellReadyDelayMs } from "./shell-ready-delay.ts";
+import { confirmPaneStartedChild, type LaunchFiles } from "./spawn-acknowledgement.ts";
 import { traceSubagentLaunch } from "../../trace.ts";
 
 export interface InteractiveLaunchRuntime extends LaunchRuntime {
@@ -24,28 +20,17 @@ export interface InteractiveLaunchRuntime extends LaunchRuntime {
 	launchFiles?: LaunchFiles;
 }
 
-interface PaneDelivery {
-	surface: string;
-	shell: InteractiveShellCommand;
-	worktree: LaunchedChildWorktree | undefined;
-	runtime: InteractiveLaunchRuntime;
-}
+function failedLaunchError(failed: FailedPaneStart, worktree: LaunchedChildWorktree | undefined) {
+	const failure = paneStartError(failed, "new surface");
+	const { capsule } = failed;
 
-function sendLaunchCommand({ surface, shell, worktree, runtime }: PaneDelivery) {
-	try {
-		sendShellCommandToNewSurface(surface, shell.command);
-	} catch (error) {
-		const sendFailure = error instanceof Error ? error.message : String(error);
-		const withdrawal = withdrawEnvCapsule(shell.capsulePath, runtime.launchFiles ?? SYSTEM_LAUNCH_FILES);
-
-		if (withdrawal.withdrawn && withdrawal.leftover !== undefined) {
-			throw new Error(`${sendFailure}; ${withdrawal.leftover}`, { cause: error });
-		}
-
-		if (withdrawal.withdrawn || !worktree) throw error;
-
-		throw new ChildMayHaveStartedError(sendFailure, { cause: error });
+	if (capsule?.withdrawn && capsule.leftover !== undefined) {
+		return new Error(`${failure.message}; ${capsule.leftover}`, { cause: failure });
 	}
+
+	if (capsule === undefined || capsule.withdrawn || !worktree) return failure;
+
+	return new ChildMayHaveStartedError(failure.message, { cause: failure });
 }
 
 export async function launchInteractiveSubagent(
@@ -87,46 +72,44 @@ async function startInteractiveChild(
 	const piArgs = buildChildPiArgs(launch, params, ctx, taskArg);
 	const startTime = startRunClock(launch);
 
-	const surface = await createSurface(prepared.sessionTitle ?? params.name, {
-		policy: launchMetadata.herdrPlacementPolicy,
-		parentClosePolicy: launchMetadata.parentClosePolicy,
-		owner: surfaceOwner,
-	});
-
-	placeChildInSurface(envVars, surface);
-	clearSubagentExitSidecar(sessionFile);
-
 	const doneSentinelFile = getDoneSentinelFile(sessionFile, id);
 
-	const shell = buildInteractiveShellCommand({
-		cwd: launch.forcedCwd ?? prepared.runtimePaths.effectiveCwd ?? undefined,
-		piArgs,
-		envOverrides: envVars,
-		denyEnv: prepared.agentDefs?.denyEnv,
-		doneSentinelFile,
-		acknowledgeSpawn: worktree !== undefined,
+	const outcome = await startChildInPane({
+		title: prepared.sessionTitle ?? params.name,
+		placement: {
+			policy: launchMetadata.herdrPlacementPolicy,
+			parentClosePolicy: launchMetadata.parentClosePolicy,
+			owner: surfaceOwner,
+		},
+		shellInput: (surface) => {
+			clearSubagentExitSidecar(sessionFile);
+			traceSubagentLaunch("interactive.surface", { ...trace, surface });
+
+			return {
+				cwd: launch.forcedCwd ?? prepared.runtimePaths.effectiveCwd ?? undefined,
+				piArgs,
+				envOverrides: envVars,
+				denyEnv: prepared.agentDefs?.denyEnv,
+				doneSentinelFile,
+				acknowledgeSpawn: worktree !== undefined,
+			};
+		},
+		beforeSend: (surface, { capsulePath }) =>
+			traceSubagentLaunch("interactive.send", {
+				...trace,
+				surface,
+				sessionFile,
+				doneSentinelFile,
+				directTask,
+				piArgs,
+				capsulePath,
+				envKeys: Object.keys(envVars).toSorted(),
+			}),
+		keepsUnbuiltPane: true,
+		launchFiles: runtime.launchFiles,
 	});
 
-	try {
-		traceSubagentLaunch("interactive.surface", { ...trace, surface });
-		await new Promise<void>((resolve) => setTimeout(resolve, getShellReadyDelayMs()));
-
-		traceSubagentLaunch("interactive.send", {
-			...trace,
-			surface,
-			sessionFile,
-			doneSentinelFile,
-			directTask,
-			piArgs,
-			capsulePath: shell.capsulePath,
-			envKeys: Object.keys(envVars).toSorted(),
-		});
-
-		sendLaunchCommand({ surface, shell, worktree, runtime });
-	} catch (error) {
-		shell.dispose();
-		throw error;
-	}
+	if (outcome.kind === "failed") throw failedLaunchError(outcome, worktree);
 
 	if (worktree) {
 		const { worktreePath, branch } = worktree.created;
@@ -145,7 +128,7 @@ async function startInteractiveChild(
 
 	const running: RunningSubagent = {
 		...newRunningRecord(params, launch, { id, startTime }, runtime),
-		surface,
+		surface: outcome.surface,
 		surfaceOwner,
 		herdrPlacementPolicy: launchMetadata.herdrPlacementPolicy,
 		doneSentinelFile,

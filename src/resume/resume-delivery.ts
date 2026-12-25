@@ -1,13 +1,11 @@
-import { placeChildInSurface } from "../launch-contract/child-launch-env.ts";
 import { startBackgroundChild } from "../launch/process/background-child.ts";
 import { getPiInvocation } from "../launch/process/child-command.ts";
 import { resolveDenyEnvPatterns } from "../launch/process/child-env.ts";
 import { writeResumeTaskArtifact } from "../launch/prompt-artifacts.ts";
 import { buildResumePiArgs } from "../session/session-resume.ts";
 import { confirmPaneStartedChild } from "../launch/process/spawn-acknowledgement.ts";
-import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from "../launch/process/shell-command.ts";
-import { closeSurface, createSurface, herdrPlacementSetting, sendShellCommand } from "../mux.ts";
-import { getShellReadyDelayMs } from "../launch/process/shell-ready-delay.ts";
+import { paneStartError, startChildInPane } from "../launch/process/pane-start.ts";
+import { herdrPlacementSetting } from "../mux.ts";
 import { untilChildSpawns } from "../launch/process/child-start-wait.ts";
 import { resolveResumeHerdrPlacementPolicy } from "./resume-invocation.ts";
 import { ChildNotStartedError } from "../worktree/lifecycle/worktree-resume.ts";
@@ -71,21 +69,31 @@ export async function deliverResumedBackground(input: ResumeDeliveryInput) {
 }
 
 export async function deliverResumedInteractive(input: ResumeInteractiveDeliveryInput) {
-	let shell: ResumeShellDelivery;
+	const { running } = input;
+	const doneSentinelFile = getDoneSentinelFile(input.sessionFile, running.id);
+	let outcome: Awaited<ReturnType<typeof startResumedPane>>;
 
 	try {
-		shell = await prepareResumeShell(input);
+		outcome = await startResumedPane(input, doneSentinelFile);
 	} catch (error) {
 		throw notStarted(error);
 	}
 
-	await deliverResumeShellCommand(input, shell);
+	if (outcome.kind === "failed") {
+		if (outcome.capsule === undefined) throw notStarted(paneStartError(outcome, "terminal"));
+
+		if (outcome.closeFailure === undefined) throw outcome.error;
+		running.startWarning = `Sending the launch command to terminal ${outcome.surface} failed (${outcome.error.message}), and closing that terminal failed too (${outcome.closeFailure}), so the child may run there or may never have started. It is tracked as running until its terminal ends; stop it with subagent_kill if it did not start.`;
+	}
+
+	running.surface = outcome.surface;
+	running.doneSentinelFile = doneSentinelFile;
 
 	if (!mustConfirmStart(input)) return;
 
 	try {
 		await confirmPaneStartedChild({
-			doneSentinelFile: shell.doneSentinelFile,
+			doneSentinelFile,
 			child: "resumed child",
 			owner: `session ${input.sessionFile}`,
 			ifUnconfirmed: "it may run",
@@ -95,53 +103,27 @@ export async function deliverResumedInteractive(input: ResumeInteractiveDelivery
 	}
 }
 
-async function prepareResumeShell(input: ResumeInteractiveDeliveryInput) {
-	const surfaceName = input.invocationMetadata?.sessionTitle ?? input.displayName;
+function startResumedPane(input: ResumeInteractiveDeliveryInput, doneSentinelFile: string) {
+	const { running, invocationMetadata } = input;
 
-	const policy = resolveResumeHerdrPlacementPolicy(input.invocationMetadata, herdrPlacementSetting());
+	running.herdrPlacementPolicy = resolveResumeHerdrPlacementPolicy(invocationMetadata, herdrPlacementSetting());
 
-	input.running.herdrPlacementPolicy = policy;
-
-	const surface = await createSurface(surfaceName, {
-		policy,
-		parentClosePolicy: input.running.parentClosePolicy,
-		owner: input.running.surfaceOwner,
+	return startChildInPane({
+		title: invocationMetadata?.sessionTitle ?? input.displayName,
+		placement: {
+			policy: running.herdrPlacementPolicy,
+			parentClosePolicy: running.parentClosePolicy,
+			owner: running.surfaceOwner,
+		},
+		shellInput: () => ({
+			cwd: input.resumeCwd ?? undefined,
+			piArgs: buildResumeInteractivePiArgs(input),
+			envOverrides: input.resumeEnvVars,
+			denyEnv: invocationMetadata?.denyEnv,
+			doneSentinelFile,
+			acknowledgeSpawn: mustConfirmStart(input),
+		}),
 	});
-
-	try {
-		return resumeShellCommand(input, surface);
-	} catch (error) {
-		try {
-			closeSurface(surface);
-		} catch (closeError) {
-			throw new Error(
-				`${error instanceof Error ? error.message : String(error)}; closing the terminal ${surface} also failed: ${closeError instanceof Error ? closeError.message : String(closeError)}`,
-				{ cause: closeError },
-			);
-		}
-
-		throw error;
-	}
-}
-
-function resumeShellCommand(input: ResumeInteractiveDeliveryInput, surface: string) {
-	const doneSentinelFile = getDoneSentinelFile(input.sessionFile, input.running.id);
-	const piArgs = buildResumeInteractivePiArgs(input);
-	placeChildInSurface(input.resumeEnvVars, surface);
-
-	const shellCommandInput: InteractiveShellCommandInput = {
-		cwd: input.resumeCwd ?? undefined,
-		piArgs,
-		envOverrides: input.resumeEnvVars,
-		denyEnv: input.invocationMetadata?.denyEnv,
-		doneSentinelFile,
-	};
-
-	if (mustConfirmStart(input)) shellCommandInput.acknowledgeSpawn = true;
-
-	const { command, dispose } = buildInteractiveShellCommand(shellCommandInput);
-
-	return { surface, command, dispose, doneSentinelFile } satisfies ResumeShellDelivery;
 }
 
 function buildResumeInteractivePiArgs(input: ResumeInteractiveDeliveryInput) {
@@ -160,43 +142,4 @@ function buildResumeInteractivePiArgs(input: ResumeInteractiveDeliveryInput) {
 	}
 
 	return piArgs;
-}
-
-interface ResumeShellDelivery {
-	surface: string;
-	command: string;
-	dispose: () => void;
-	doneSentinelFile: string;
-}
-
-async function deliverResumeShellCommand(input: ResumeInteractiveDeliveryInput, shell: ResumeShellDelivery) {
-	const { surface, command, dispose } = shell;
-
-	await new Promise<void>((settle) => setTimeout(settle, getShellReadyDelayMs()));
-
-	try {
-		sendShellCommand(surface, command);
-	} catch (sendError) {
-		dispose();
-		trackUnclosedSurface(input, shell, sendError instanceof Error ? sendError : new Error(String(sendError)));
-
-		return;
-	}
-
-	input.running.surface = surface;
-	input.running.doneSentinelFile = shell.doneSentinelFile;
-}
-
-function trackUnclosedSurface(input: ResumeInteractiveDeliveryInput, shell: ResumeShellDelivery, sendError: Error) {
-	try {
-		closeSurface(shell.surface);
-	} catch (closeError) {
-		input.running.surface = shell.surface;
-		input.running.doneSentinelFile = shell.doneSentinelFile;
-		input.running.startWarning = `Sending the launch command to terminal ${shell.surface} failed (${sendError.message}), and closing that terminal failed too (${closeError instanceof Error ? closeError.message : String(closeError)}), so the child may run there or may never have started. It is tracked as running until its terminal ends; stop it with subagent_kill if it did not start.`;
-
-		return;
-	}
-
-	throw sendError;
 }
