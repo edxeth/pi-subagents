@@ -2,7 +2,7 @@ import { observationOff } from "../launch-contract/child-launch-env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { OBSERVATION_CALL_BYTES, OBSERVATION_RUN_BYTES, startObservationRun } from "./observation-ledger.ts";
 import { installTaskScope } from "./task-scope.ts";
-import { type StatusParams, StatusSchema } from "./subagent-status-request.ts";
+import { type StatusParams, StatusSchema, VIEWS_DESCRIPTION } from "./subagent-status-request.ts";
 import type { StatusDetails } from "./subagent-status-display.ts";
 import { renderStatusCall, renderStatusResult } from "./subagent-status-render.ts";
 import { registerTranscriptExportCleanup } from "./subagent-transcript-export.ts";
@@ -58,8 +58,7 @@ export function registerSubagentStatusTool(
 		label: "Subagent Status",
 		exposure: SUBAGENT_TOOL_EXPOSURE,
 		description:
-			"See where your running subagents are without asking them. One view per call: the roster of members below you (no arguments), " +
-			"one member's summary (who), a list of its steps (who with steps and/or search), or one step or background job opened in full (who with open, then cursor or search). " +
+			`See where your running subagents are without asking them. ${VIEWS_DESCRIPTION} ` +
 			`Each call returns at most ${OBSERVATION_CALL_BYTES / 1024} KB, and ${OBSERVATION_RUN_BYTES / 1024} KB per run of yours. ` +
 			"Their results still arrive by themselves; do not poll. Output shows tool arguments and outputs, which can contain secrets.",
 		promptSnippet: "See where your running subagents are, without asking them.",

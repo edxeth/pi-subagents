@@ -82,18 +82,53 @@ export type StatusRequest =
 
 type ParsedStatusRequest = { kind: "ok"; request: StatusRequest } | { kind: "error"; message: string };
 
+interface ViewText {
+	forms: readonly string[];
+	inDescription?: string;
+}
+
+const VIEWS: Record<StatusRequest["view"], ViewText> = {
+	roster: {
+		forms: ["{}: one line per running member below you"],
+		inDescription: "the roster of members below you (no arguments)",
+	},
+	summary: {
+		forms: [
+			"{ who }: the summary of one member: state, the running call in full with its output so far, counts, next calls",
+		],
+		inDescription: "one member's summary (who)",
+	},
+	list: {
+		forms: [
+			'{ who, steps: "120-140" | "-20" | "130-" }: one line per step in that range of its history',
+			`{ who, search: "<regex>" } or { who, steps, search }: the steps whose text matches; "${IGNORE_CASE_PREFIX}" first for any case`,
+		],
+		inDescription: "a list of its steps (who with steps and/or search)",
+	},
+	open: {
+		forms: [
+			'{ who, open: "141" }: one step as a line-numbered document (head and tail); sub-numbers like "141.2" name calls inside a script',
+			"{ who, open, cursor }: that document from the cursor a previous result gave",
+			"{ who, open, search, context?, cursor? }: the matching lines of that document, with context lines around them",
+		],
+		inDescription: "one step or background job opened in full (who with open, then cursor or search)",
+	},
+	job: {
+		forms: [
+			'{ who, open: "j-3f2a" } (also "job j-3f2a"), with cursor, search and context as above: one of its background jobs, its command and its whole log',
+		],
+	},
+	export: { forms: ["{ who, export: true }: write its transcript to a file for a reader subagent"] },
+};
+
 const VALID_FORMS = [
 	`Valid forms of ${SUBAGENT_STATUS_TOOL_NAME}, one view per call:`,
-	"- {}: one line per running member below you",
-	"- { who }: the summary of one member: state, the running call in full with its output so far, counts, next calls",
-	'- { who, steps: "120-140" | "-20" | "130-" }: one line per step in that range of its history',
-	`- { who, search: "<regex>" } or { who, steps, search }: the steps whose text matches; "${IGNORE_CASE_PREFIX}" first for any case`,
-	'- { who, open: "141" }: one step as a line-numbered document (head and tail); sub-numbers like "141.2" name calls inside a script',
-	"- { who, open, cursor }: that document from the cursor a previous result gave",
-	"- { who, open, search, context?, cursor? }: the matching lines of that document, with context lines around them",
-	'- { who, open: "j-3f2a" } (also "job j-3f2a"), with cursor, search and context as above: one of its background jobs, its command and its whole log',
-	"- { who, export: true }: write its transcript to a file for a reader subagent",
+	...Object.values(VIEWS).flatMap((view) => view.forms.map((form) => `- ${form}`)),
 ].join("\n");
+
+const DESCRIBED_VIEWS = Object.values(VIEWS).flatMap((view) => view.inDescription ?? []);
+
+export const VIEWS_DESCRIPTION = `One view per call: ${DESCRIBED_VIEWS.slice(0, -1).join(", ")}, or ${DESCRIBED_VIEWS.at(-1)}.`;
 
 const OLD_FORM = `${SUBAGENT_STATUS_TOOL_NAME} has no "detail" or "limit" argument any more: detail "status" is { who }, detail "steps" is { who, steps: "-20" }, detail "transcript" is { who, export: true }.`;
 
