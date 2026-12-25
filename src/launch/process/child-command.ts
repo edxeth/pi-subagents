@@ -1,6 +1,5 @@
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
-import { buildParentEnvSnapshot } from "./child-env.ts";
 
 const PI_COMMAND_ENV = "PI_SUBAGENT_PI_COMMAND";
 
@@ -99,8 +98,4 @@ function getParentPiInvocation(args: string[], parent: ParentProcess) {
 
 export function childRunsParentPi(parent: ParentProcess = process) {
 	return !piCommandOverride() && getParentPiInvocation([], parent) !== undefined;
-}
-
-export function getSubagentChildProcessEnv(envVars: Record<string, string>, denyPatterns: string[] = []) {
-	return { ...buildParentEnvSnapshot(process.env, denyPatterns), ...envVars };
 }

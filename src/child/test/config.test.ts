@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import {
 	afterEach,
 	assert,
@@ -11,6 +12,7 @@ import {
 	join,
 	loadAgentDefaultsForTest,
 	mkdirSync,
+	readFileSync,
 	writeFileSync,
 } from "../../../test/support/index.ts";
 import { buildSkillLaunchPlanForTest, getFlagsLaunchArgs } from "../../../test/support/project.ts";
@@ -29,11 +31,47 @@ import { buildShellChangeDirectoryPrefix } from "../../launch/process/shell-comm
 import { baseLaunchEnvOf, sessionLaunchArgsFor, toolLaunchArgsFor } from "../../../test/support/launch-plans.ts";
 import { getNoSessionSeedMode } from "../../session/session-files.ts";
 import { getPersistedSessionParityArgs } from "../../launch/prep.ts";
-import { getPiInvocation, getSubagentChildProcessEnv } from "../../launch/process/child-command.ts";
+import { startBackgroundChild } from "../../launch/process/background-child.ts";
+import { getPiInvocation } from "../../launch/process/child-command.ts";
 import { readSubagentLaunchMetadata } from "../../session/launch-metadata-reader.ts";
 import { resetSubagentState } from "../../../test/support/running-subagents.ts";
 import { writeLaunchMetadataEntry } from "../../../test/support/child-session-records.ts";
 import { writeSubagentModelStateEntries } from "../../session/session-files.ts";
+import type { RunningSubagent } from "../../types.ts";
+
+async function startedChildEnv(envOverrides: Record<string, string>) {
+	const dir = createTestDir();
+	const outFile = join(dir, "env.json");
+
+	const running: RunningSubagent = {
+		id: "env-child",
+		name: "env-child",
+		task: "Task",
+		mode: "background",
+		executionState: "running",
+		deliveryState: "detached",
+		parentClosePolicy: "terminate",
+		startTime: Date.now(),
+		sessionFile: join(dir, "child.jsonl"),
+	};
+
+	const script = "require('node:fs').writeFileSync(process.argv[1], JSON.stringify(process.env))";
+
+	const child = startBackgroundChild(running, {
+		name: "env-child",
+		invocation: { command: process.execPath, args: ["-e", script, outFile] },
+		cwd: dir,
+		envOverrides,
+		denyPatterns: [],
+		parentClosePolicy: "terminate",
+	});
+
+	child.ref();
+	await once(child, "exit");
+	const env: Record<string, string> = JSON.parse(readFileSync(outFile, "utf8"));
+
+	return env;
+}
 
 void describe("agent launch configuration", () => {
 	afterEach(() => {
@@ -438,20 +476,20 @@ void describe("agent launch configuration", () => {
 		});
 	});
 
-	void it("preserves child process environment while applying launch vars", () => {
+	void it("preserves child process environment while applying launch vars", async () => {
 		process.env.PI_PACKAGE_DIR = "/tmp/pi-package";
 		process.env.PI_CODING_AGENT_DIR = "/tmp/pi-agent";
-		const env = getSubagentChildProcessEnv({ PI_SUBAGENT_NAME: "x" });
+		const env = await startedChildEnv({ PI_SUBAGENT_NAME: "x" });
 		assert.equal(env.PI_PACKAGE_DIR, "/tmp/pi-package");
 		assert.equal(env.PI_CODING_AGENT_DIR, "/tmp/pi-agent");
 		assert.equal(env.PI_SUBAGENT_NAME, "x");
 	});
 
-	void it("lets explicit child config override inherited config", () => {
+	void it("lets explicit child config override inherited config", async () => {
 		process.env.PI_PACKAGE_DIR = "/tmp/pi-package";
 		process.env.PI_CODING_AGENT_DIR = "/tmp/pi-agent";
 
-		const env = getSubagentChildProcessEnv({ PI_CODING_AGENT_DIR: "/tmp/project/.pi/agent", PI_SUBAGENT_NAME: "x" });
+		const env = await startedChildEnv({ PI_CODING_AGENT_DIR: "/tmp/project/.pi/agent", PI_SUBAGENT_NAME: "x" });
 
 		assert.equal(env.PI_PACKAGE_DIR, "/tmp/pi-package");
 		assert.equal(env.PI_CODING_AGENT_DIR, "/tmp/project/.pi/agent");
@@ -465,10 +503,10 @@ void describe("agent launch configuration", () => {
 		assert.equal(env.PI_PACKAGE_DIR, "");
 	});
 
-	void it("clears a parent child's generated append prompt before launching a nested child", () => {
+	void it("clears a parent child's generated append prompt before launching a nested child", async () => {
 		process.env.PI_SUBAGENT_APPEND_SYSTEM_PROMPT = "parent identity";
 
-		const env = getSubagentChildProcessEnv({ PI_SUBAGENT_APPEND_SYSTEM_PROMPT: "" });
+		const env = await startedChildEnv({ PI_SUBAGENT_APPEND_SYSTEM_PROMPT: "" });
 
 		assert.equal(env.PI_SUBAGENT_APPEND_SYSTEM_PROMPT, "");
 	});

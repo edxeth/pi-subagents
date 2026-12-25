@@ -5,7 +5,7 @@ import { hostname } from "node:os";
 import { existsSync, mkdirSync, mkdtempSync, renameSync } from "node:fs";
 import { mock } from "node:test";
 import { HerdrCoreTerminalProcess } from "../../src/mux/herdr-core-process.ts";
-import { startHostedBackgroundChild } from "../../src/launch/process/background-host.ts";
+import { startBackgroundChild } from "../../src/launch/process/background-child.ts";
 import { launchBackgroundSubagentWithRuntime } from "../../src/launch/process/background.ts";
 import { formatBackgroundHostFallbackNote } from "../../src/child-run/background-host-note.ts";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
@@ -118,31 +118,35 @@ function runningWith(child: BackgroundChildProcess) {
 	} satisfies RunningSubagent;
 }
 
+type BackgroundStart = Parameters<typeof startBackgroundChild>;
+
+function startChild(start: BackgroundStart[1], gate?: BackgroundStart[2]) {
+	const running: RunningSubagent = runningWith(new HerdrCoreStandInForSpawnedChild());
+	const child = startBackgroundChild(running, start, gate);
+	child.ref();
+
+	return { child, running };
+}
+
 void describe("background children in herdr-core terminals", () => {
 	void it("runs the child in a terminal of its own under the parent's, with the launch environment and no input", async () => {
 		const { dir, logFile } = useHostedFakes();
 		const { outFile, invocation } = captureInvocation(dir, 3);
 		process.env.PI_SUBAGENT_HOST_TEST_PARENT = "from-parent";
 		process.env.PI_SUBAGENT_HOST_TEST_DENIED = "secret";
-		let tail = "";
 
 		try {
-			const outcome = startHostedBackgroundChild({
+			const { child, running } = startChild({
 				name: "(worker) Background task",
 				invocation,
 				cwd: dir,
 				envOverrides: { PI_SUBAGENT_NAME: "worker" },
 				denyPatterns: ["PI_SUBAGENT_HOST_TEST_DENIED"],
 				parentClosePolicy: "terminate",
-				onOutput: (output) => {
-					tail = output;
-				},
 			});
 
-			assert.equal(outcome?.kind, "hosted");
-			assert.ok(outcome?.kind === "hosted");
-			assert.equal(outcome.terminal, "t7");
-			const [code] = await exitOf(outcome.child);
+			assert.equal(running.hostedTerminal, "t7");
+			const [code] = await exitOf(child);
 
 			assert.equal(code, 3);
 			const run = herdrCoreCalls(logFile).find((line) => line.startsWith("run ")) ?? "";
@@ -153,14 +157,14 @@ void describe("background children in herdr-core terminals", () => {
 				),
 			);
 			assert.match(run, /run-child\.mjs /);
-			assert.equal(outcome.child.spawnargs.at(-2)?.endsWith("run-child.mjs"), true);
+			assert.equal(child.spawnargs.at(-2)?.endsWith("run-child.mjs"), true);
 			const captured = readCaptured(outFile);
 			assert.equal(captured.env.HC_TERMINAL_ID, "t7", "its own terminal, not the parent's");
 			assert.equal(captured.env.PI_SUBAGENT_NAME, "worker");
 			assert.equal(captured.env.PI_SUBAGENT_HOST_TEST_PARENT, "from-parent");
 			assert.equal(captured.env.PI_SUBAGENT_HOST_TEST_DENIED, undefined);
 			assert.equal(captured.stdin, "");
-			assert.match(tail, /stand-in output/);
+			assert.match(running.stdoutTail ?? "", /stand-in output/);
 			assert.ok(herdrCoreCalls(logFile).includes("rm t7"), "the finished terminal is removed");
 		} finally {
 			delete process.env.PI_SUBAGENT_HOST_TEST_PARENT;
@@ -172,7 +176,7 @@ void describe("background children in herdr-core terminals", () => {
 		const { dir } = useHostedFakes();
 		const { outFile, invocation } = captureInvocation(dir, 0);
 
-		const outcome = startHostedBackgroundChild({
+		const { child, running } = startChild({
 			name: "resumed",
 			invocation,
 			cwd: dir,
@@ -180,11 +184,10 @@ void describe("background children in herdr-core terminals", () => {
 			denyPatterns: [],
 			parentClosePolicy: "terminate",
 			stdinText: "Follow-up task\n",
-			onOutput: () => {},
 		});
 
-		assert.ok(outcome?.kind === "hosted");
-		await exitOf(outcome.child);
+		assert.equal(running.hostedTerminal, "t7");
+		await exitOf(child);
 		assert.equal(readCaptured(outFile).stdin, "Follow-up task\n");
 	});
 
@@ -192,19 +195,17 @@ void describe("background children in herdr-core terminals", () => {
 		const { dir, logFile } = useHostedFakes();
 		const { invocation } = captureInvocation(dir, 0);
 
-		const outcome = startHostedBackgroundChild({
+		const { child, running } = startChild({
 			name: "sweeping child",
 			invocation,
 			cwd: dir,
 			envOverrides: {},
 			denyPatterns: [],
 			parentClosePolicy: "terminate",
-			onOutput: () => {},
 		});
 
-		assert.equal(outcome?.kind, "hosted");
-		assert.ok(outcome?.kind === "hosted");
-		await exitOf(outcome.child);
+		assert.equal(running.hostedTerminal, "t7");
+		await exitOf(child);
 		await waitUntil(
 			() => herdrCoreCalls(logFile).includes("ls --all --json --label pi-subagents.background.v1=1"),
 			"the sweep's listing of hosted terminals",
@@ -216,18 +217,17 @@ void describe("background children in herdr-core terminals", () => {
 		const { dir, logFile } = useHostedFakes();
 		const { invocation } = captureInvocation(dir, 0);
 
-		const outcome = startHostedBackgroundChild({
+		const { child, running } = startChild({
 			name: "kept",
 			invocation,
 			cwd: dir,
 			envOverrides: {},
 			denyPatterns: [],
 			parentClosePolicy: "continue",
-			onOutput: () => {},
 		});
 
-		assert.ok(outcome?.kind === "hosted");
-		await exitOf(outcome.child);
+		assert.equal(running.hostedTerminal, "t7");
+		await exitOf(child);
 		assert.match(herdrCoreCalls(logFile).find((line) => line.startsWith("run ")) ?? "", / --outlive-parent /);
 	});
 
@@ -239,22 +239,21 @@ void describe("background children in herdr-core terminals", () => {
 		const script =
 			"const fs = require('node:fs'); let n = 0; process.on('SIGTERM', () => { if (++n === 1) setTimeout(() => { fs.writeFileSync(process.argv[1], String(n)); process.exit(143); }, 300); }); fs.writeFileSync(process.argv[2], ''); setInterval(() => {}, 1000);";
 
-		const outcome = startHostedBackgroundChild({
+		const { child, running } = startChild({
 			name: "stopped",
 			invocation: { command: process.execPath, args: ["-e", script, countFile, readyFile] },
 			cwd: dir,
 			envOverrides: {},
 			denyPatterns: [],
 			parentClosePolicy: "terminate",
-			onOutput: () => {},
 		});
 
-		assert.ok(outcome?.kind === "hosted");
-		const exited = exitOf(outcome.child);
+		assert.equal(running.hostedTerminal, "t7");
+		const exited = exitOf(child);
 
 		await waitUntil(() => existsSync(readyFile), "the stand-in to install its handler", 10_000);
 
-		terminateBackgroundChildProcess(runningWith(outcome.child), "SIGTERM");
+		terminateBackgroundChildProcess(running, "SIGTERM");
 		await exited;
 
 		assert.equal(readFileSync(countFile, "utf8"), "1");
@@ -263,19 +262,21 @@ void describe("background children in herdr-core terminals", () => {
 	void it("falls back to a plain process, closing the terminal, when the terminal cannot be tracked", async () => {
 		const dir = createTestDir();
 		const logFile = useOnlyFakeHerdrCore(dir);
-		const { invocation } = captureInvocation(dir, 0);
+		const { outFile, invocation } = captureInvocation(dir, 0);
 
-		const outcome = startHostedBackgroundChild({
+		const { child, running } = startChild({
 			name: "untracked",
 			invocation,
 			cwd: dir,
 			envOverrides: {},
 			denyPatterns: [],
 			parentClosePolicy: "terminate",
-			onOutput: () => {},
 		});
 
-		assert.deepEqual(outcome, { kind: "fallback", reason: "herdr-core terminal t7 reports no program pid" });
+		assert.equal(running.hostedTerminal, undefined);
+		assert.equal(running.backgroundHostFallback, "herdr-core terminal t7 reports no program pid");
+		await exitOf(child);
+		assert.ok(existsSync(outFile), "the plain process ran");
 		const calls = herdrCoreCalls(logFile);
 		assert.deepEqual(calls.slice(-2), ["kill t7", "rm t7"]);
 		const capsule = /run-child\.mjs (\S+)$/.exec(calls.find((line) => line.startsWith("run ")) ?? "")?.[1];
@@ -288,28 +289,30 @@ void describe("background children in herdr-core terminals", () => {
 		process.env.FAKE_HC_GET_NO_PID = "1";
 		process.env.FAKE_HC_KILL_FAIL = "1";
 		process.env.FAKE_HC_GET_DELAY_MS = "1000";
-		const ranFile = join(dir, "ran");
+		const countFile = join(dir, "runs");
 
-		const outcome = startHostedBackgroundChild(
+		const { child, running } = startChild(
 			{
 				name: "untracked",
-				invocation: {
-					command: process.execPath,
-					args: ["-e", "require('node:fs').writeFileSync(process.argv[1], '')", ranFile],
-				},
+				invocation: countingInvocation(countFile),
 				cwd: dir,
 				envOverrides: {},
 				denyPatterns: [],
 				parentClosePolicy: "terminate",
-				onOutput: () => {},
 			},
 			{ timeoutMs: 3000 },
 		);
 
-		assert.deepEqual(outcome, { kind: "fallback", reason: "herdr-core terminal t7 reports no program pid" });
+		const exited = exitOf(child);
+		assert.equal(running.backgroundHostFallback, "herdr-core terminal t7 reports no program pid");
 		assert.ok(herdrCoreCalls(logFile).includes("kill t7"), "the untracked terminal is asked to end");
 		const launcherEnd = await terminalEnd(dir, "t7");
-		assert.equal(existsSync(ranFile), false, "the child never ran there, so a plain start runs it only once");
+		await exited;
+		assert.equal(
+			readFileSync(countFile, "utf8"),
+			"1",
+			"the child never ran there, so the plain start runs it only once",
+		);
 		assert.equal(launcherEnd, "3", "the launcher gave up at its start gate");
 	});
 
@@ -320,18 +323,17 @@ void describe("background children in herdr-core terminals", () => {
 		process.env.PI_SUBAGENT_HOST_TEST_DENIED = "from-parent";
 
 		try {
-			const outcome = startHostedBackgroundChild({
+			const { child, running } = startChild({
 				name: "identity",
 				invocation,
 				cwd: dir,
 				envOverrides: {},
 				denyPatterns: ["HERDR_TEST_SECRET", "PI_SUBAGENT_HOST_TEST_DENIED"],
 				parentClosePolicy: "terminate",
-				onOutput: () => {},
 			});
 
-			assert.ok(outcome?.kind === "hosted");
-			await exitOf(outcome.child);
+			assert.equal(running.hostedTerminal, "t7");
+			await exitOf(child);
 			const captured = readCaptured(outFile).env;
 			assert.equal(captured.HC_TERMINAL_ID, "t7");
 			assert.equal(captured.TERM_PROGRAM, "ghostty");
@@ -346,19 +348,18 @@ void describe("background children in herdr-core terminals", () => {
 	void it("reports a child its launcher could not start as a failed start, as a spawned child reports it", async () => {
 		const { dir } = useHostedFakes();
 
-		const outcome = startHostedBackgroundChild({
+		const { child, running } = startChild({
 			name: "missing",
 			invocation: { command: join(dir, "no-such-pi"), args: [] },
 			cwd: dir,
 			envOverrides: {},
 			denyPatterns: [],
 			parentClosePolicy: "terminate",
-			onOutput: () => {},
 		});
 
-		assert.ok(outcome?.kind === "hosted");
-		const exited = exitOf(outcome.child);
-		await assert.rejects(once(outcome.child, "spawn"), /the launcher could not start the child: .*ENOENT/);
+		assert.equal(running.hostedTerminal, "t7");
+		const exited = exitOf(child);
+		await assert.rejects(once(child, "spawn"), /the launcher could not start the child: .*ENOENT/);
 		await exited;
 	});
 
@@ -407,23 +408,24 @@ void describe("background children in herdr-core terminals", () => {
 		}
 	});
 
-	void it("hosts nothing outside a herdr-core terminal, even with herdr-core on PATH", () => {
+	void it("hosts nothing outside a herdr-core terminal, even with herdr-core on PATH", async () => {
 		const dir = createTestDir();
 		const logFile = useOnlyFakeHerdrCore(dir);
 		delete process.env.HC_TERMINAL_ID;
 		const { invocation } = captureInvocation(dir, 0);
 
-		const outcome = startHostedBackgroundChild({
+		const { child, running } = startChild({
 			name: "plain",
 			invocation,
 			cwd: dir,
 			envOverrides: {},
 			denyPatterns: [],
 			parentClosePolicy: "terminate",
-			onOutput: () => {},
 		});
 
-		assert.equal(outcome, undefined);
+		assert.equal(running.hostedTerminal, undefined);
+		assert.equal(running.backgroundHostFallback, undefined);
+		await exitOf(child);
 		assert.equal(existsSync(logFile), false, "no herdr-core call is made");
 	});
 
@@ -539,7 +541,7 @@ void describe("background children in herdr-core terminals", () => {
 			throw Object.assign(new Error("EIO: i/o error, rename"), { code: "EIO" });
 		});
 
-		const outcome = startHostedBackgroundChild(
+		const { child, running } = startChild(
 			{
 				name: "published",
 				invocation: countingInvocation(countFile),
@@ -547,19 +549,17 @@ void describe("background children in herdr-core terminals", () => {
 				envOverrides: {},
 				denyPatterns: [],
 				parentClosePolicy: "terminate",
-				onOutput: () => {},
 			},
 			{ rename },
 		);
 
 		assert.equal(rename.mock.callCount(), 1);
-		assert.equal(outcome?.kind, "hosted");
-		assert.ok(outcome?.kind === "hosted");
-		await exitOf(outcome.child);
+		assert.equal(running.hostedTerminal, "t7");
+		await exitOf(child);
 		assert.equal(readFileSync(countFile, "utf8"), "1");
 	});
 
-	void it("falls back without starting the child when the gate's rename fails and its ready file stays", async () => {
+	void it("falls back to a plain process that alone runs the child when the gate's rename fails and its ready file stays", async () => {
 		const { dir } = useHostedFakes();
 		const countFile = join(dir, "runs");
 
@@ -567,7 +567,7 @@ void describe("background children in herdr-core terminals", () => {
 			throw Object.assign(new Error("EIO: i/o error, rename"), { code: "EIO" });
 		});
 
-		const outcome = startHostedBackgroundChild(
+		const { child, running } = startChild(
 			{
 				name: "shut",
 				invocation: countingInvocation(countFile),
@@ -575,15 +575,16 @@ void describe("background children in herdr-core terminals", () => {
 				envOverrides: {},
 				denyPatterns: [],
 				parentClosePolicy: "terminate",
-				onOutput: () => {},
 			},
 			{ rename },
 		);
 
 		assert.equal(rename.mock.callCount(), 1);
-		assert.deepEqual(outcome, { kind: "fallback", reason: "EIO: i/o error, rename" });
+		const exited = exitOf(child);
+		assert.equal(running.backgroundHostFallback, "EIO: i/o error, rename");
 		await terminalEnd(dir, "t7");
-		assert.equal(existsSync(countFile), false, "the shut gate never let the child run");
+		await exited;
+		assert.equal(readFileSync(countFile, "utf8"), "1", "the shut gate never let the child run in the terminal");
 	});
 
 	void it("reports a hosted child stopped before its launcher reported the start as cancelled", async () => {
