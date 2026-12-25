@@ -88,7 +88,8 @@ function cursorOf(text: string) {
 void describe("subagent_status: opening a child's background job (jobs in subagent_status)", () => {
 	afterEach(() => resetSubagentState());
 
-	void it("opens a job as a line-numbered document, command first, then its log as head and tail with a cursor", async () => {
+	void it("opens a job as a line-numbered document, command first, then its log as head and tail with a cursor", async (t) => {
+		t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
 		const { call, logPath } = setup();
 		const result = await call({ who: "a1b2", open: "j-3f2a" });
 
@@ -179,7 +180,8 @@ void describe("subagent_status: opening a child's background job (jobs in subage
 		assert.match(result.text, /output: its log is gone/);
 	});
 
-	void it("names an opened job's title after its id in the text, and hands the title to the view", async () => {
+	void it("names an opened job's title after its id in the text, and hands the title to the view", async (t) => {
+		t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
 		const { call } = setup({ title: "Production build of the web bundle" });
 		const result = await call({ who: "a1b2", open: "j-3f2a" });
 
