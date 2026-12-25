@@ -5,7 +5,7 @@ import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { readAppendedLines, type AppendedLinesCursor } from "../../session/appended-lines.ts";
 import { describeActivity } from "../widget-format.ts";
-import { createSessionStatsFold, foldSessionLine, sessionStatsOf } from "../widget-session-stats.ts";
+import { createTranscriptReader, type TranscriptRun } from "../widget-session-stats.ts";
 import { assert, createTestDir, describe, it, join } from "../../../test/support/index.ts";
 
 const STRING = Type.String();
@@ -101,11 +101,12 @@ function wholeTranscriptReading(lines: string[], launchEntryCount: number, runSt
 		messageCount: summary.messageCount,
 		toolUses: summary.toolUses,
 		totalTokens: summary.totalTokens,
-		contextSource: summary.lastAssistantWithUsage ?? summary.lastAssistant,
+		contextTokens: summary.lastAssistantWithUsage?.usage?.totalTokens,
+		contextLabel: undefined,
 		lastAssistantText: text,
 		pendingToolCount: pending.size,
 		activity: describeActivity([...pending.values()], text),
-		startedAt,
+		activityStartedAt: startedAt,
 	};
 }
 
@@ -143,18 +144,33 @@ const line = fc.oneof(
 );
 
 void describe("the incremental transcript fold", () => {
-	void it("shows what the whole-transcript reading showed, for any lines and run start", () => {
+	void it("shows what the whole-transcript reading showed, for any lines, run start and earlier read", () => {
+		const dir = createTestDir();
+		let count = 0;
+
 		fc.assert(
 			fc.property(
 				fc.array(line, { maxLength: 30 }),
 				fc.nat({ max: 32 }),
 				fc.nat(),
-				(lines, launchEntryCount, runStart) => {
-					const fold = createSessionStatsFold(launchEntryCount);
+				fc.nat({ max: 30 }),
+				(lines, launchEntryCount, startTime, readAfter) => {
+					const sessionFile = join(dir, `child-${count++}.jsonl`);
+					const run: TranscriptRun = { sessionFile, startTime, launchEntryCount };
+					const readTranscript = createTranscriptReader(() => undefined);
+					const written = lines.map((each) => `${each}\n`);
 
-					for (const each of lines) foldSessionLine(fold, each);
+					writeFileSync(sessionFile, written.slice(0, readAfter).join(""));
+					readTranscript(run);
+					appendFileSync(sessionFile, written.slice(readAfter).join(""));
+					readTranscript(run);
 
-					assert.deepEqual(sessionStatsOf(fold, runStart), wholeTranscriptReading(lines, launchEntryCount, runStart));
+					assert.deepEqual(run, {
+						sessionFile,
+						startTime,
+						launchEntryCount,
+						...wholeTranscriptReading(lines, launchEntryCount, startTime),
+					});
 				},
 			),
 		);

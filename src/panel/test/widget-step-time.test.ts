@@ -1,5 +1,4 @@
-// oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
-import "../../../test/support/index.ts";
+import { createTestDir } from "../../../test/support/index.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,7 +6,7 @@ import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import * as fc from "fast-check";
-import { createSessionStatsFold, foldSessionLine, sessionStatsOf } from "../widget-session-stats.ts";
+import { createTranscriptReader, type TranscriptRun } from "../widget-session-stats.ts";
 import type { SessionEntryLike, SessionMessageLike } from "../../session/session.ts";
 import type { RunningSubagent } from "../../types.ts";
 import { expandedPanels } from "../../../test/support/expanded-panels.ts";
@@ -163,6 +162,9 @@ void describe("widget step time", () => {
 	});
 
 	void it("starts the step at the newest message of the run, at the run's start without one, unknown without a readable stamp", () => {
+		const dir = createTestDir();
+		let count = 0;
+
 		const stamp = fc.oneof(
 			fc
 				.integer({ min: 946_684_800_000, max: 4_102_444_800_000 })
@@ -194,11 +196,13 @@ void describe("widget step time", () => {
 
 					const newest = specs.slice(start).findLast((written) => written.type === "message");
 
-					const fold = createSessionStatsFold(start);
+					const sessionFile = join(dir, `child-${count++}.jsonl`);
+					const run: TranscriptRun = { sessionFile, startTime: runStart, launchEntryCount: start };
 
-					for (const written of entries) foldSessionLine(fold, JSON.stringify(written));
+					writeFileSync(sessionFile, entries.map((written) => `${JSON.stringify(written)}\n`).join(""));
+					createTranscriptReader(() => undefined)(run);
 
-					assert.equal(sessionStatsOf(fold, runStart).startedAt, newest ? newest.stamp.ms : runStart);
+					assert.equal(run.activityStartedAt, newest ? newest.stamp.ms : runStart);
 				},
 			),
 		);

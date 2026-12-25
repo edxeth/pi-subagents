@@ -6,7 +6,7 @@ import type { CompletedSubagentResult, RunningSubagent } from "../../src/types.t
 import { completedSubagentResults, runningSubagents } from "../../src/child-run/state.ts";
 import { buildCompletedItems } from "../../src/manager/completed-items.ts";
 import { type AgentDetailDefaults, buildSections } from "../../src/manager/launch-policy-sections.ts";
-import { buildRunningItems, buildRuntimeSection } from "../../src/manager/running-items.ts";
+import { buildRunningItems } from "../../src/manager/running-items.ts";
 import { assert, createTestDir, describe, it } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
@@ -266,9 +266,21 @@ void describe("buildSections", () => {
 	});
 });
 
-void describe("buildRuntimeSection", () => {
+function runtimeSectionOf(running: RunningSubagent) {
+	runningSubagents.set(running.id, running);
+
+	try {
+		const [item] = buildRunningItems(extensionContext({ cwd: "/tmp" }));
+
+		return item?.detailSections.at(-1);
+	} finally {
+		cleanup();
+	}
+}
+
+void describe("the live runtime section of a running item", () => {
 	void it("renders the live runtime rows in order", () => {
-		const section = buildRuntimeSection({
+		const section = runtimeSectionOf({
 			...baseRunning,
 			startTime: Date.now() - 65_000,
 			messageCount: 4,
@@ -281,42 +293,42 @@ void describe("buildRuntimeSection", () => {
 			childProcess: spawn("true"),
 		});
 
-		assert.equal(section.title, "Runtime");
+		assert.equal(section?.title, "Runtime");
 		assert.deepEqual(
-			section.fields.map((field) => field.label),
+			section?.fields.map((field) => field.label),
 			["elapsed", "messages", "tool uses", "context", "activity", "session", "pane", "PID"],
 		);
 		assert.deepEqual(
-			section.fields.find((field) => field.label === "context"),
+			section?.fields.find((field) => field.label === "context"),
 			{ label: "context", value: "1.5K/200K" },
 		);
 	});
 
 	void it("keeps the token ratio even when the child publishes a context label", () => {
-		const section = buildRuntimeSection({
+		const section = runtimeSectionOf({
 			...baseRunning,
 			contextTokens: 1500,
 			modelContextWindow: 200_000,
 			contextLabel: "warming up",
 		});
 
-		assert.deepEqual(section.fields, [{ label: "context", value: "1.5K/200K" }]);
+		assert.deepEqual(section?.fields, [{ label: "context", value: "1.5K/200K" }]);
 	});
 
 	void it("shows the child's context label when no window gives a ratio", () => {
-		const section = buildRuntimeSection({ ...baseRunning, contextLabel: "warming up" });
+		const section = runtimeSectionOf({ ...baseRunning, contextLabel: "warming up" });
 
-		assert.deepEqual(section.fields, [{ label: "context", value: "warming up" }]);
+		assert.deepEqual(section?.fields, [{ label: "context", value: "warming up" }]);
 	});
 
 	void it("falls back to a bare token count without a window or label", () => {
-		const section = buildRuntimeSection({ ...baseRunning, contextTokens: 1500 });
+		const section = runtimeSectionOf({ ...baseRunning, contextTokens: 1500 });
 
-		assert.deepEqual(section.fields, [{ label: "tokens", value: "1.5K" }]);
+		assert.deepEqual(section?.fields, [{ label: "tokens", value: "1.5K" }]);
 	});
 
 	void it("omits every row for a bare running subagent", () => {
-		assert.deepEqual(buildRuntimeSection(baseRunning), { title: "Runtime", fields: [] });
+		assert.deepEqual(runtimeSectionOf(baseRunning), { title: "Runtime", fields: [] });
 	});
 });
 

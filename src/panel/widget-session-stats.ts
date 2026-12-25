@@ -58,7 +58,7 @@ function emptyRun() {
 	} satisfies RunFold;
 }
 
-export function createSessionStatsFold(launchEntryCount: number) {
+function createSessionStatsFold(launchEntryCount: number) {
 	return {
 		entries: 0,
 		runStartIndex: launchEntryCount,
@@ -145,7 +145,7 @@ function foldSessionEntry(fold: SessionStatsFold, entry: SessionEntryLike | null
 }
 
 // WARNING: Pi's session loader skips a malformed line, and launchEntryCount counts it; skip it here too, never stop at it.
-export function foldSessionLine(fold: SessionStatsFold, line: string) {
+function foldSessionLine(fold: SessionStatsFold, line: string) {
 	if (!line.trim()) return;
 	let entry: SessionEntryLike | null;
 
@@ -182,7 +182,7 @@ function terminalActivity(message: SessionMessageLike | null) {
 			: undefined;
 }
 
-export function sessionStatsOf(fold: SessionStatsFold, runStart: number) {
+function sessionStatsOf(fold: SessionStatsFold, runStart: number) {
 	const { activity, run } = fold;
 	const lastAssistantText = lastAssistantTextOf(run.lastAssistant);
 

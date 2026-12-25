@@ -34,7 +34,7 @@ const RUNTIME_ROWS: ReadonlyArray<DetailRow<RunningSubagent>> = [
 	{ label: "PID", value: (running) => running.childProcess?.pid?.toString() },
 ];
 
-export function buildRuntimeSection(running: RunningSubagent) {
+function buildRuntimeSection(running: RunningSubagent) {
 	return buildDetailSection("Runtime", RUNTIME_ROWS, running);
 }
 
