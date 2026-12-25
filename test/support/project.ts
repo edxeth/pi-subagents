@@ -21,7 +21,7 @@ export {
 	shellEscape,
 } from "../../src/mux.ts";
 
-export { getFlagsLaunchArgs } from "../../src/launch/prep.ts";
+export { getFlagsLaunchArgs } from "../../src/launch/process/child-project-trust.ts";
 
 export function buildSkillLaunchPlanForTest(
 	rawSkills: string | undefined,

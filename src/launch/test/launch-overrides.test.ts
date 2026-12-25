@@ -98,9 +98,9 @@ void describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 	});
 
 	void it("reports frontmatter env keys a launchEnv override replaces", () => {
-		assert.deepEqual(getLaunchEnvCollisions({ A: "1", C: "3", NEW: "x" }, "A=1\nB=2\nC=3"), ["A", "C"]);
-		assert.deepEqual(getLaunchEnvCollisions(undefined, "A=1"), []);
-		assert.deepEqual(getLaunchEnvCollisions({ A: "1" }, undefined), []);
+		assert.deepEqual(getLaunchEnvCollisions({ A: "1", C: "3", NEW: "x" }, { A: "1", B: "2", C: "3" }), ["A", "C"]);
+		assert.deepEqual(getLaunchEnvCollisions({}, { A: "1" }), []);
+		assert.deepEqual(getLaunchEnvCollisions({ A: "1" }, {}), []);
 	});
 
 	void it("freezes the resolved blueprint and keeps it resolved against the source cwd", async () => {

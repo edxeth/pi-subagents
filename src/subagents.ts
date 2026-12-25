@@ -243,7 +243,7 @@ function classifySubagentToolCall(event: ToolCallEvent, ctx: ProjectTrustSource 
 		getSubagentAgentRequirementError(input, agentDefs) ?? getHerdrAppLaunchError(input, agentDefs, ctx.hasUI);
 
 	if (!agentError) {
-		if (resolveSubagentBlocking(input, agentDefs)) {
+		if (resolveSubagentBlocking(agentDefs)) {
 			markSubagentBatchBlocking();
 		} else {
 			requestSubagentBatchStop();

@@ -177,13 +177,13 @@ void describe("spawn width semaphore", () => {
 	void it("names the operator variable only when it is what sets the limit", () => {
 		initializeSpawnWidthForSession({ PI_SUBAGENT_MAX_SPAWN_WIDTH: "2" });
 		assert.equal(
-			spawnWidthRefusal(3, 2),
+			spawnWidthRefusal(3),
 			"Error: this launch needs 3 subagent slots, but the limit is 2. Launch fewer children in one call. The operator can raise the limit with PI_SUBAGENT_MAX_SPAWN_WIDTH.",
 		);
 
 		initializeSpawnWidthForSession({ PI_SUBAGENT_MAX_SPAWN_WIDTH: "256" });
 		assert.equal(
-			spawnWidthRefusal(300, 256),
+			spawnWidthRefusal(300),
 			"Error: this launch needs 300 subagent slots, but the limit is 256. Launch fewer children in one call.",
 		);
 	});

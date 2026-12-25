@@ -7,6 +7,7 @@ import {
 	isPreparedChildSpawningAllowed,
 	type PreparedSubagentLaunch,
 } from "../../src/launch/prep.ts";
+import { launchSpawnPolicy } from "../../src/launch/spawn-policy.ts";
 import { getSkillVisibilitySpec } from "../../src/launch/skills/skill-visibility.ts";
 import type { SubagentSessionMode } from "../../src/session/session-files.ts";
 import { addToolModeDeniedNames, getSubagentToolAllowlist, getSubagentToolLaunchArgs } from "../../src/tools/policy.ts";
@@ -14,11 +15,18 @@ import type { SubagentParamsInput } from "../../src/types.ts";
 import { noOwnWorktree } from "../../src/worktree/lifecycle/worktree-launch.ts";
 
 export function getBaseSubagentEnvVars(
-	prepared: Omit<FreshLaunchPlan, "subagentSessionFile"> & Partial<Pick<FreshLaunchPlan, "subagentSessionFile">>,
+	prepared: Omit<FreshLaunchPlan, "subagentSessionFile" | "spawnPolicy"> &
+		Partial<Pick<FreshLaunchPlan, "subagentSessionFile" | "spawnPolicy">>,
 	params: SubagentParamsInput,
 	resolveEffectiveSessionMode: (params: SubagentParamsInput, agentDefs: AgentDefaults | null) => SubagentSessionMode,
 ) {
-	return freshLaunchEnv({ ...prepared, subagentSessionFile: prepared.subagentSessionFile ?? "child.jsonl" }, params, {
+	const plan: FreshLaunchPlan = {
+		...prepared,
+		subagentSessionFile: prepared.subagentSessionFile ?? "child.jsonl",
+		spawnPolicy: prepared.spawnPolicy ?? launchSpawnPolicy(params.agent, prepared.agentDefs),
+	};
+
+	return freshLaunchEnv(plan, params, {
 		sessionMode: resolveEffectiveSessionMode(params, prepared.agentDefs),
 		verifierAttempt: false,
 		appendSystemPrompt: "",
@@ -86,9 +94,7 @@ export function toolModeDeniedNames(tools?: string, deniedTools: Iterable<string
 	return [...addToolModeDeniedNames(new Set(deniedTools), tools)];
 }
 
-export function isSpawningAllowedWithBudget(childBudget: number | null | undefined) {
-	if (childBudget === undefined) return isPreparedChildSpawningAllowed({});
-
+export function isSpawningAllowedWithBudget(childBudget: number | null) {
 	return isPreparedChildSpawningAllowed({
 		spawnPolicy: { allowed: true, childBudget, spawnableAgents: true, effectiveWidth: null },
 	});

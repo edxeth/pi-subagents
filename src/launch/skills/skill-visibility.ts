@@ -2,6 +2,10 @@ import { formatSkillsForPrompt, type Skill } from "@earendil-works/pi-coding-age
 
 export const PROJECT_SKILLS_SELECTOR = "@project";
 
+export const ALL_SKILLS = "all";
+
+export const NO_SKILLS = "none";
+
 export type SkillFileReadTool = "read" | "bash";
 
 type SkillVisibility = "auto" | "manual";
@@ -18,14 +22,18 @@ function splitSkillToken(trimmed: string) {
 	return { name, annotation: separator === -1 ? null : trimmed.slice(separator + 1) };
 }
 
+function isVisibility(annotation: string | null) {
+	return annotation === "auto" || annotation === "manual";
+}
+
 function validatedAnnotation(name: string, annotation: string | null, trimmed: string) {
 	if (annotation === null) return null;
 
-	if (annotation !== "auto" && annotation !== "manual") {
+	if (!isVisibility(annotation)) {
 		throw new Error(`Invalid skill visibility annotation "${annotation}" in "${trimmed}". Use "=auto" or "=manual".`);
 	}
 
-	if (name === "all" || name === "none" || name === PROJECT_SKILLS_SELECTOR) {
+	if (name === ALL_SKILLS || name === NO_SKILLS || name === PROJECT_SKILLS_SELECTOR) {
 		throw new Error(`Visibility annotations are only valid on named skills in an allowlist (got "${trimmed}").`);
 	}
 
@@ -81,21 +89,15 @@ function parseVisibilitySpec(raw: string) {
 	const map = new Map<string, SkillVisibility>();
 
 	for (const token of raw.split(",")) {
-		const trimmed = token.trim();
+		const { name, annotation } = splitSkillToken(token.trim());
 
-		if (!trimmed) continue;
-		const separator = trimmed.indexOf("=");
-
-		if (separator === -1) continue;
-		const name = trimmed.slice(0, separator);
-		const value = trimmed.slice(separator + 1);
-
-		if (!name || (value !== "auto" && value !== "manual")) continue;
-		map.set(name, value);
+		if (name && isVisibility(annotation)) map.set(name, annotation);
 	}
 
 	return map;
 }
+
+const SKILL_LIST_OPEN = "<available_skills>";
 
 const flagsBeforeFirstCorrection = new WeakMap<Skill, boolean>();
 
@@ -144,9 +146,16 @@ function replaceExactSkillSection(systemPrompt: string, current: string, next: s
 	return systemPrompt.replaceAll(current, () => next);
 }
 
-function replaceDriftedSkillSections(systemPrompt: string, next: string) {
-	const section =
-		/(?:\n\nThe following skills provide specialized instructions for specific tasks\.\n[^\n]*\n[^\n]*\n\n)?<available_skills>[\s\S]*?<\/available_skills>/g;
+// WARNING: only Pi's first intro line is fixed: the line after it names the read tool of the session that rendered it.
+function skillSectionPattern(rendered: string) {
+	const [introLine, ...introRest] = rendered.slice(0, rendered.indexOf(SKILL_LIST_OPEN)).trim().split("\n");
+	const intro = [introLine.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), ...introRest.map(() => "[^\\n]*")].join("\\n");
+
+	return new RegExp(`(?:\\n\\n${intro}\\n\\n)?${SKILL_LIST_OPEN}[\\s\\S]*?</available_skills>`, "g");
+}
+
+function replaceDriftedSkillSections(systemPrompt: string, current: string, next: string) {
+	const section = skillSectionPattern(current || next);
 
 	if (section.test(systemPrompt)) {
 		return systemPrompt.replace(section, () => next);
@@ -168,7 +177,7 @@ function reconcileSkillSections(
 
 	if (!skillFileTool) return systemPrompt;
 
-	return replaceDriftedSkillSections(systemPrompt, next);
+	return replaceDriftedSkillSections(systemPrompt, current, next);
 }
 
 export function applySkillVisibilityToSystemPrompt(

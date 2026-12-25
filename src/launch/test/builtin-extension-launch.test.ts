@@ -1,8 +1,8 @@
 import type { AgentDefaults } from "../../agents/definitions.ts";
 import { trustProjectForTest } from "../../../test/support/project-trust.ts";
 import { buildBackgroundLaunchPlan } from "../process/background.ts";
-import { shouldApplyBuiltinToolPolicy } from "../builtin-extensions.ts";
-import { buildChildLaunchPlan, type ChildLaunchPlanOptions } from "../child-launch-plan.ts";
+import { addImpliedBuiltinExtensions, shouldApplyBuiltinToolPolicy } from "../builtin-extensions.ts";
+import { buildChildLaunchPlan } from "../child-launch-plan.ts";
 import { childRunsParentPi, getPiInvocation } from "../process/child-command.ts";
 import {
 	assert,
@@ -20,24 +20,23 @@ function runWithParentPi() {
 	delete process.env.PI_SUBAGENT_PI_COMMAND;
 }
 
-async function plan(agentDefs: AgentDefaults, options: Partial<ChildLaunchPlanOptions> = {}, cwd = createTestDir()) {
+async function plan(agentDefs: AgentDefaults, cwd = createTestDir()) {
 	const launch = await buildChildLaunchPlan({
 		params: { name: "probe-child", task: "probe", title: "Probe", agent: "probe" },
 		agentDefs: { cwdBase: cwd, ...agentDefs },
 		parentCwd: cwd,
 		parentSessionDir: join(cwd, "parent-sessions"),
-		...options,
 	});
 
 	return {
 		cwd,
-		extensions: launch.capability.extensions,
-		skillLaunchArgs: launch.capability.skillLaunchPlan.launchArgs,
+		extensions: launch.effectiveExtensions,
+		skillLaunchArgs: launch.skillLaunchPlan.launchArgs,
 	};
 }
 
-async function extensionsFor(agentDefs: AgentDefaults, options: Partial<ChildLaunchPlanOptions> = {}) {
-	return (await plan(agentDefs, options)).extensions;
+async function extensionsFor(agentDefs: AgentDefaults) {
+	return (await plan(agentDefs)).extensions;
 }
 
 async function withoutParentEntrypoint(body: () => void | Promise<void>) {
@@ -174,23 +173,14 @@ void describe("implied built-in extensions in the child launch plan", () => {
 	});
 
 	void describe("AC13: gate", () => {
-		void it("keeps the list for a Pi older than 1.0.4, prereleases of 1.0.4 included", async () => {
+		void it("keeps the list for a Pi older than 1.0.4, prereleases of 1.0.4 included", () => {
 			runWithParentPi();
 
-			const versions = ["0.99.2", "1.0.3", "1.0.4-rc.1"];
+			for (const piVersion of ["0.99.2", "1.0.3", "1.0.4-rc.1"]) {
+				assert.deepEqual(addImpliedBuiltinExtensions([], "read,codemode,mcp__*", new Set(), piVersion), [], piVersion);
+			}
 
-			const results = await Promise.all(
-				versions.map(async (piVersion) => ({
-					piVersion,
-					planned: await extensionsFor({ extensions: "none", tools: "read,codemode,mcp__*" }, { piVersion }),
-				})),
-			);
-
-			for (const { piVersion, planned } of results) assert.deepEqual(planned, [], piVersion);
-
-			assert.deepEqual(await extensionsFor({ extensions: "none", tools: "read,codemode" }, { piVersion: "1.0.4" }), [
-				"builtin:codemode",
-			]);
+			assert.deepEqual(addImpliedBuiltinExtensions([], "read,codemode", new Set(), "1.0.4"), ["builtin:codemode"]);
 		});
 
 		void it("keeps the list when PI_SUBAGENT_PI_COMMAND selects a wrapper", async () => {
@@ -207,19 +197,19 @@ void describe("implied built-in extensions in the child launch plan", () => {
 			});
 		});
 
-		void it("throws an error that names a malformed Pi version", async () => {
+		void it("throws an error that names a malformed Pi version", () => {
 			runWithParentPi();
 
-			await assert.rejects(
-				extensionsFor({ extensions: "none", tools: "read,codemode" }, { piVersion: "not-a-version" }),
+			assert.throws(
+				() => addImpliedBuiltinExtensions([], "read,codemode", new Set(), "not-a-version"),
 				/"not-a-version"/,
 			);
 		});
 
-		void it("does not read the version when extensions: is omitted", async () => {
+		void it("does not read the version when extensions: is omitted", () => {
 			runWithParentPi();
 
-			assert.equal(await extensionsFor({ tools: "read,codemode" }, { piVersion: "not-a-version" }), undefined);
+			assert.equal(addImpliedBuiltinExtensions(undefined, "read,codemode", new Set(), "not-a-version"), undefined);
 		});
 	});
 });

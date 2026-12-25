@@ -1,45 +1,53 @@
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { type PackageSource, SettingsManager } from "@earendil-works/pi-coding-agent";
 import type { AgentDefaults } from "../agents/definitions.ts";
-import type { ResumeMode } from "../session/session-files.ts";
-import { parseCommandWords } from "./process/child-command.ts";
-import { createInstalledPackageLookup, type PackageScope, parsePackageEntry } from "./installed-packages.ts";
+import {
+	createInstalledPackageLookup,
+	isRemotePackageSource,
+	type PackageScope,
+	parseNpmSource,
+	parsePackageEntry,
+} from "./installed-packages.ts";
+import { expandHomeDir } from "./process/env.ts";
 
-interface NpmSource {
-	name: string;
-	version?: string;
+const SOURCE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+
+export const SUBAGENTS_EXTENSION_PATH = join(SOURCE_ROOT, "index.ts");
+
+export const CHILD_EXTENSION_PATH = join(SOURCE_ROOT, "child", "subagent-done.ts");
+
+function isSchemeLikePath(value: string) {
+	return /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value) && !/^[a-zA-Z]:[\\/]/.test(value);
 }
 
-function isGitSource(source: string) {
-	return /^(?:git:|https?:\/\/|ssh:\/\/|git:\/\/)/.test(source);
+function resolveSubagentExtensionSource(source: string, baseDir: string) {
+	return isSchemeLikePath(source) ? source : resolve(baseDir, expandHomeDir(source));
 }
 
-function parseNpmSource(source: string) {
-	if (!source.startsWith("npm:")) return undefined;
-	const spec = source.slice("npm:".length).trim();
+export function resolveSubagentExtensions(agentDefs: AgentDefaults | null) {
+	if (!agentDefs?.extensions) return undefined;
+	const raw = agentDefs.extensions.trim().toLowerCase();
 
-	if (!spec) return undefined;
-	const versionSeparator = spec.lastIndexOf("@");
+	if (raw === "all") return undefined;
 
-	if (versionSeparator > 0) {
-		return {
-			name: spec.slice(0, versionSeparator),
-			version: spec.slice(versionSeparator + 1),
-		} satisfies NpmSource;
+	if (raw === "none") return [];
+
+	if (raw === "false" || raw === "off" || raw === "[]") {
+		throw new Error(
+			`Invalid extensions value "${agentDefs.extensions}". Use "all", "none", or a comma-separated extension allowlist.`,
+		);
 	}
 
-	return { name: spec } satisfies NpmSource;
-}
+	const baseDir = agentDefs.cwdBase ?? process.cwd();
 
-function isProjectTrustedForLaunch(agentDefs: AgentDefaults | null, mode: ResumeMode) {
-	let trusted = mode !== "background" && agentDefs?.trustProject === true;
+	const resolved = agentDefs.extensions
+		.split(",")
+		.map((source) => source.trim())
+		.filter(Boolean)
+		.map((source) => resolveSubagentExtensionSource(source, baseDir));
 
-	for (const flag of parseCommandWords(agentDefs?.flags ?? "")) {
-		if (flag === "--approve") trusted = true;
-
-		if (flag === "--no-approve") trusted = false;
-	}
-
-	return trusted;
+	return [...new Set(resolved)];
 }
 
 export function resolveConfiguredExtensionSources(
@@ -47,19 +55,14 @@ export function resolveConfiguredExtensionSources(
 	options: {
 		cwd: string;
 		agentDir: string;
-		agentDefs: AgentDefaults | null;
-		mode: ResumeMode;
+		projectTrusted: boolean;
 	},
 ) {
 	if (sources === undefined || sources.length === 0) return sources;
 
-	const projectTrusted = isProjectTrustedForLaunch(options.agentDefs, options.mode);
-
-	const settingsManager = SettingsManager.create(options.cwd, options.agentDir, {
-		projectTrusted,
-	});
-
-	const installedPath = createInstalledPackageLookup(options.cwd, options.agentDir);
+	const { cwd, agentDir, projectTrusted } = options;
+	const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted });
+	const installedPath = createInstalledPackageLookup(cwd, agentDir);
 
 	const configuredIn = (packages: PackageSource[] | undefined, scope: Exclude<PackageScope, "temporary">) =>
 		(packages ?? []).map((pkg) => {
@@ -79,11 +82,9 @@ export function resolveConfiguredExtensionSources(
 		const npmSource = parseNpmSource(source);
 
 		const matches = configured.filter((entry) => {
-			if (npmSource && !npmSource.version) {
-				return parseNpmSource(entry.source)?.name === npmSource.name;
-			}
+			if (npmSource) return !npmSource.version && parseNpmSource(entry.source)?.name === npmSource.name;
 
-			return isGitSource(source) && entry.source === source;
+			return isRemotePackageSource(source) && entry.source === source;
 		});
 
 		const match = matches.find((entry) => entry.scope === "project") ?? matches[0];
@@ -97,4 +98,32 @@ export function resolveConfiguredExtensionSources(
 	}
 
 	return [...new Set(resolved)];
+}
+
+function includesSubagentsExtension(extensionSpecs: string[]) {
+	return extensionSpecs.some((spec) => {
+		const source = spec.trim();
+
+		if (!source.startsWith("npm:")) return /(^|[/@:])pi-subagents(\b|[/@])/.test(source);
+
+		const target = source.slice(source.lastIndexOf("npm:") + "npm:".length).trim();
+
+		return /^pi-subagents(?:@|$)/.test(target);
+	});
+}
+
+// WARNING: load pi-subagents after the listed extensions, so a later one cannot drop the spawning tools.
+export function getExtensionLaunchArgs(extensionSpecs: string[] | undefined, spawningAllowed: boolean) {
+	const args: string[] = [];
+
+	if (extensionSpecs !== undefined) args.push("--no-extensions");
+	args.push("-e", CHILD_EXTENSION_PATH);
+
+	for (const extension of extensionSpecs ?? []) args.push("-e", extension);
+
+	if (spawningAllowed && extensionSpecs !== undefined && !includesSubagentsExtension(extensionSpecs)) {
+		args.push("-e", SUBAGENTS_EXTENSION_PATH);
+	}
+
+	return args;
 }

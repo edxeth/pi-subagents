@@ -24,13 +24,22 @@ import {
 	getTerminalAssistantSummary,
 	shouldReapStableTerminalSummary,
 } from "../../src/agents/titles.ts";
-import { getSubagentAgentRequirementError, resolveSubagentBlocking } from "../../src/launch/policy.ts";
+import { enforceAgentFrontmatter, getSubagentAgentRequirementError } from "../../src/launch/policy.ts";
 import { getSubagentNameError } from "../../src/launch/tool/subagent-tools.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
 import { resolveEffectiveSessionMode } from "../../src/session/session-files.ts";
 import { resolveSubagentRuntimePaths } from "../../src/launch/process/runtime-paths.ts";
 import { seedChildSession } from "../support/child-session-records.ts";
 import { writeSystemPromptArtifact } from "../../src/launch/prompt-artifacts.ts";
+import type { SubagentParamsInput } from "../../src/types.ts";
+
+function launchedBlocking(
+	input: Pick<SubagentParamsInput, "async" | "blocking">,
+	agentDefs: Parameters<typeof enforceAgentFrontmatter>[1],
+) {
+	return enforceAgentFrontmatter({ name: "child", title: "Child", task: "Task", agent: "tester", ...input }, agentDefs)
+		.blocking;
+}
 
 isolateAmbientSpawnGrant();
 
@@ -116,15 +125,15 @@ void describe("ambient agents and runtime paths", () => {
 	});
 
 	void it("ignores launch-time async/blocking; only agent frontmatter async controls sync policy", () => {
-		assert.equal(resolveSubagentBlocking({ async: false }, { async: true }), false);
-		assert.equal(resolveSubagentBlocking({ async: true }, { async: false }), true);
-		assert.equal(resolveSubagentBlocking({ async: false }, null), false);
-		assert.equal(resolveSubagentBlocking({}, { async: false }), true);
-		assert.equal(resolveSubagentBlocking({}, { async: true }), false);
-		assert.equal(resolveSubagentBlocking({}, null), false);
-		assert.equal(resolveSubagentBlocking({ blocking: true }, { async: true }), false);
-		assert.equal(resolveSubagentBlocking({ blocking: false }, { async: false }), true);
-		assert.equal(resolveSubagentBlocking({ blocking: true }, {}), false);
+		assert.equal(launchedBlocking({ async: false }, { async: true }), false);
+		assert.equal(launchedBlocking({ async: true }, { async: false }), true);
+		assert.equal(launchedBlocking({ async: false }, null), false);
+		assert.equal(launchedBlocking({}, { async: false }), true);
+		assert.equal(launchedBlocking({}, { async: true }), false);
+		assert.equal(launchedBlocking({}, null), false);
+		assert.equal(launchedBlocking({ blocking: true }, { async: true }), false);
+		assert.equal(launchedBlocking({ blocking: false }, { async: false }), true);
+		assert.equal(launchedBlocking({ blocking: true }, {}), false);
 	});
 
 	void it("ignores named-agent duplicate fields before session checks", async () => {

@@ -1,9 +1,9 @@
 import { launchAddresses, parseSpawnEnv, verifiedRunDirectory } from "../launch/child-launch-env.ts";
 import { agentTag } from "../agents/agent-tag.ts";
 import { existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { getExtensionLaunchArgs, getPersistedPromptLaunchArgs, getPersistedSessionParityArgs } from "../launch/prep.ts";
+import { resolve } from "node:path";
+import { getExtensionLaunchArgs } from "../launch/extensions.ts";
+import { getPersistedPromptLaunchArgs, getPersistedSessionParityArgs } from "../launch/prep.ts";
 import { getResumeCwd, resolveResumeLaunchMetadata, type ResumeLaunchMetadata } from "./resume.ts";
 import { expandSubagentTask } from "../launch/task-expansion.ts";
 import { keepFolderWorktreeForContinuedChild } from "../worktree/lifecycle/worktree-launch.ts";
@@ -96,7 +96,7 @@ export async function resumeSubagentSession(requestedInput: ResumeSessionInput, 
 
 	const widthLimit = getSpawnWidthLimit();
 
-	if (!tryAcquireSlots(1, widthLimit)) throw new Error(spawnWidthRefusal(1, widthLimit));
+	if (!tryAcquireSlots(1, widthLimit)) throw new Error(spawnWidthRefusal(1));
 
 	let claimedRunning: RunningSubagent | undefined;
 
@@ -269,12 +269,10 @@ async function buildResumeLaunchArgs(options: {
 	narrowedSpawnBudget: number;
 	task: string | undefined;
 }) {
-	const subagentDonePath = join(dirname(fileURLToPath(import.meta.url)), "..", "child", "subagent-done.ts");
-
 	const extensionArgs =
 		options.invocationMetadata !== undefined || options.savedExtensions !== undefined
-			? getExtensionLaunchArgs(options.savedExtensions, subagentDonePath, options.narrowedSpawnBudget > 0)
-			: ["--no-extensions", "-e", subagentDonePath];
+			? getExtensionLaunchArgs(options.savedExtensions, options.narrowedSpawnBudget > 0)
+			: getExtensionLaunchArgs([], false);
 
 	const parityArgs = [
 		...getPersistedPromptLaunchArgs(options.invocationMetadata),

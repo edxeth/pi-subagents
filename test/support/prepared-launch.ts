@@ -1,4 +1,5 @@
 import type { PreparedSubagentLaunch } from "../../src/launch/prep.ts";
+import { launchSpawnPolicy } from "../../src/launch/spawn-policy.ts";
 import type { ResolvedSubagentRuntimePaths } from "../../src/launch/process/runtime-paths.ts";
 
 interface PreparedLaunchOverrides extends Partial<Omit<PreparedSubagentLaunch, "runtimePaths">> {
@@ -9,6 +10,8 @@ export function buildPreparedLaunch({ runtimePaths, ...overrides }: PreparedLaun
 	const launch: PreparedSubagentLaunch = {
 		agentDefs: null,
 		denySet: new Set<string>(),
+		projectTrusted: false,
+		spawnPolicy: launchSpawnPolicy("tester", overrides.agentDefs ?? null),
 		runtimePaths: {
 			rawCwd: null,
 			cwdBase: "/parent",

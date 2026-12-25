@@ -14,7 +14,7 @@ import type { SubagentParamsInput, WorktreeFallback } from "../types.ts";
 import { launchedAppendSystemPrompt } from "./append-system.ts";
 import { parseEnvString } from "./process/env.ts";
 import { buildPersistedSubagentLaunchMetadata } from "./launch-metadata.ts";
-import { freezeLaunchBlueprint, type LaunchRuntimeOverrides, resolveForcedChildCwd } from "./launch-overrides.ts";
+import { freezeLaunchBlueprint, resolveForcedChildCwd } from "./launch-overrides.ts";
 import { resolveSubagentNoSession, resolveSubagentParentClosePolicy } from "./policy.ts";
 import {
 	freshLaunchEnv,
@@ -22,7 +22,7 @@ import {
 	prepareSubagentLaunch,
 	type SubagentLaunchContext,
 } from "./prep.ts";
-import { getNoSessionSeedMode, seedPreparedSubagentSession } from "./seed-child-session.ts";
+import { seedPreparedSubagentSession } from "./seed-child-session.ts";
 import {
 	childFolderWorktree,
 	childSkillLaunchArgs,
@@ -37,42 +37,23 @@ import {
 
 interface CoordinationOptions {
 	mode: ResumeMode;
-	systemPrompt?: string;
 	provisionedWorktree?: ProvisionedChildWorktree;
 	verifierRun?: PersistedVerifierRunLaunchMetadata;
 }
 
-interface CoordinatedSystemPrompt {
-	flag: "--system-prompt" | "--append-system-prompt";
-	text: string;
-}
-
 export interface CoordinatedSubagentLaunch {
 	prepared: PreparedSubagentLaunch;
-	runtimeOverrides: LaunchRuntimeOverrides;
 	forcedCwd: string | undefined;
+	childCwd: string;
 	sessionMode: SubagentSessionMode;
 	noSession: boolean;
 	directTask: boolean;
-	seedMode: Exclude<SubagentSessionMode, "standalone"> | null;
-	boundarySystemPrompt: boolean;
-	systemPrompt?: CoordinatedSystemPrompt;
 	launchMetadata: PersistedSubagentLaunchMetadata;
 	envVars: Record<string, string>;
 	skillLaunchArgs: string[];
 	launchEntryCount: number;
 	worktree: LaunchedChildWorktree | undefined;
 	worktreeFallback: WorktreeFallback | undefined;
-}
-
-function resolveRuntimeOverrides(params: SubagentParamsInput) {
-	const runtimeOverrides: LaunchRuntimeOverrides = {};
-
-	if (params.forcedCwd) runtimeOverrides.forcedCwd = params.forcedCwd;
-
-	if (params.launchEnv) runtimeOverrides.launchEnv = params.launchEnv;
-
-	return runtimeOverrides;
 }
 
 function resolveHerdrPlacement(mode: ResumeMode, agentEnv: Record<string, string>) {
@@ -99,16 +80,14 @@ export async function coordinateSubagentLaunch(
 	ctx: SubagentLaunchContext,
 	options: CoordinationOptions,
 ) {
-	const runtimeOverrides = resolveRuntimeOverrides(params);
 	const prepared = await prepareSubagentLaunch(params, ctx, options.mode);
 	freezeLaunchBlueprint(prepared);
 	const { worktree, fallback } = await prepareChildWorktree(params, prepared, ctx);
-	const forcedCwd = worktree?.childCwd ?? resolveForcedChildCwd(runtimeOverrides, ctx.cwd);
+	const forcedCwd = worktree?.childCwd ?? resolveForcedChildCwd(params, ctx.cwd);
 
 	return runDiscardingOnFailure(worktree, () =>
 		finishCoordinatedLaunch(params, ctx, options, {
 			prepared,
-			runtimeOverrides,
 			forcedCwd,
 			worktree,
 			worktreeFallback: fallback,
@@ -118,7 +97,6 @@ export async function coordinateSubagentLaunch(
 
 interface PlacedLaunch {
 	prepared: PreparedSubagentLaunch;
-	runtimeOverrides: LaunchRuntimeOverrides;
 	forcedCwd: string | undefined;
 	worktree: LaunchedChildWorktree | undefined;
 	worktreeFallback: WorktreeFallback | undefined;
@@ -130,12 +108,10 @@ async function finishCoordinatedLaunch(
 	options: CoordinationOptions,
 	placed: PlacedLaunch,
 ) {
-	const { prepared, runtimeOverrides, forcedCwd, worktree, worktreeFallback } = placed;
+	const { prepared, forcedCwd, worktree, worktreeFallback } = placed;
 	const sessionMode = resolveEffectiveSessionMode(params, prepared.agentDefs);
 	const noSession = resolveSubagentNoSession(prepared.agentDefs);
-	const noSessionSeedMode = noSession ? getNoSessionSeedMode(sessionMode) : null;
-	const directTask = sessionMode === "fork" || noSessionSeedMode === "fork";
-	const childCwd = forcedCwd ?? prepared.runtimePaths.effectiveCwd ?? ctx.cwd;
+	const childCwd = forcedCwd ?? prepared.runtimePaths.targetCwdForSession;
 
 	// WARNING: before seeding: a refused launch must leave no copied transcript behind.
 	await keepFolderWorktreeForContinuedChild({
@@ -150,10 +126,9 @@ async function finishCoordinatedLaunch(
 		ctx,
 		sessionMode,
 		noSession,
-		forcedCwd,
+		childCwd,
 	);
 
-	const systemPrompt = getCoordinatedSystemPrompt(prepared);
 	const agentEnv = parseEnvString(prepared.agentDefs?.env);
 
 	const herdrPlacementPolicy = resolveHerdrPlacement(options.mode, agentEnv);
@@ -165,7 +140,7 @@ async function finishCoordinatedLaunch(
 		options.mode,
 		sessionMode,
 		boundarySystemPrompt,
-		systemPrompt?.text ?? (prepared.identityInSystemPrompt ? prepared.identity : options.systemPrompt),
+		prepared.identityInSystemPrompt ? prepared.identity : undefined,
 		placement,
 		worktree?.metadata,
 	);
@@ -189,20 +164,17 @@ async function finishCoordinatedLaunch(
 		folderWorktree: childFolderWorktree(worktree?.metadata ?? provisionedWorktree, childCwd),
 	});
 
-	const skillLaunchArgs = await childSkillLaunchArgs(worktree ?? provisionedWorktree, prepared, options.mode, ctx.cwd);
+	const skillLaunchArgs = await childSkillLaunchArgs(worktree ?? provisionedWorktree, prepared);
 
 	const launchEntryCount = existsSync(prepared.subagentSessionFile) ? getEntryCount(prepared.subagentSessionFile) : 0;
 
 	const launch: CoordinatedSubagentLaunch = {
 		prepared,
-		runtimeOverrides,
 		forcedCwd,
+		childCwd,
 		sessionMode,
 		noSession,
-		directTask,
-		seedMode,
-		boundarySystemPrompt,
-		systemPrompt,
+		directTask: seedMode === "fork",
 		launchMetadata,
 		envVars,
 		skillLaunchArgs,
@@ -212,17 +184,4 @@ async function finishCoordinatedLaunch(
 	};
 
 	return launch;
-}
-
-function getCoordinatedSystemPrompt(prepared: PreparedSubagentLaunch) {
-	if (!prepared.identityInSystemPrompt || !prepared.identity) return undefined;
-
-	if (prepared.agentDefs?.systemPromptMode === "append" && prepared.agentDefs.inheritAppendSystem) {
-		return undefined;
-	}
-
-	return {
-		flag: prepared.agentDefs?.systemPromptMode === "replace" ? "--system-prompt" : "--append-system-prompt",
-		text: prepared.identity,
-	} satisfies CoordinatedSystemPrompt;
 }

@@ -9,13 +9,17 @@ import {
 	splitModelRefThinking,
 } from "../agents/model-refs.ts";
 import { buildSubagentSessionTitle } from "../agents/titles.ts";
-import { generateSubagentSessionFile, type ResumeMode } from "../session/session-files.ts";
+import {
+	generateSubagentSessionFile,
+	type PersistedSubagentLaunchMetadata,
+	type ResumeMode,
+} from "../session/session-files.ts";
 import { addToolModeDeniedNames, resolveDenyTools } from "../tools/policy.ts";
 import type { SubagentParamsInput } from "../types.ts";
 import { addImpliedBuiltinExtensions } from "./builtin-extensions.ts";
 import { childTrustsProject } from "./process/child-project-trust.ts";
-import { resolveConfiguredExtensionSources } from "./extensions.ts";
-import { resolveSubagentExtensions, resolveSubagentNoSession } from "./policy.ts";
+import { resolveConfiguredExtensionSources, resolveSubagentExtensions } from "./extensions.ts";
+import { resolveSubagentNoSession } from "./policy.ts";
 import { type ResolvedSubagentRuntimePaths, resolveSubagentRuntimePaths } from "./process/runtime-paths.ts";
 import { buildSkillLaunchPlan, type SkillLaunchPlan } from "./skills/skills.ts";
 
@@ -28,24 +32,22 @@ export interface ModelRegistryLike {
 	}>;
 }
 
-interface ChildCapabilityPlan {
-	tools?: string;
-	skills?: string;
-	injectSkills?: string;
-	extensions?: string[];
-	denySet: Set<string>;
-	skillLaunchPlan: SkillLaunchPlan;
-}
-
-interface ChildLaunchPlan {
+export interface ChildLaunchPlan {
 	agentDefs: AgentDefaults | null;
 	effectiveModel?: string;
 	effectiveThinking?: string;
 	effectiveModelRef?: string;
+	modelSource?: ModelSource;
+	projectTrusted: boolean;
 	runtimePaths: ResolvedSubagentRuntimePaths;
 	subagentSessionFile: string;
 	sessionTitle?: string;
-	capability: ChildCapabilityPlan;
+	effectiveTools?: string;
+	effectiveSkills?: string;
+	effectiveInjectSkills?: string;
+	effectiveExtensions?: string[];
+	denySet: Set<string>;
+	skillLaunchPlan: SkillLaunchPlan;
 }
 
 export interface ChildLaunchPlanOptions {
@@ -57,8 +59,9 @@ export interface ChildLaunchPlanOptions {
 	parentModelRef?: string;
 	parentThinking?: string;
 	mode?: ResumeMode;
-	piVersion?: string;
 }
+
+type ModelSource = PersistedSubagentLaunchMetadata["modelSource"];
 
 interface NormalizedModelRef {
 	effectiveModel: string | undefined;
@@ -169,10 +172,22 @@ export function resolveAvailableModelRef(
 	return resolveSupportedThinking(resolved, thinking, explicitThinking, available);
 }
 
-export async function buildChildLaunchPlan(options: ChildLaunchPlanOptions) {
-	const { params, agentDefs, parentCwd, parentSessionDir } = options;
+function resolveModelSource(
+	params: SubagentParamsInput,
+	agentDefs: AgentDefaults | null,
+	effectiveModel: string | undefined,
+) {
+	if (params.model || params.thinking) return "launch-override";
+
+	if (agentDefs?.model) return "agent";
+
+	return effectiveModel ? "parent" : undefined;
+}
+
+function resolveLaunchModel(options: ChildLaunchPlanOptions) {
+	const { params, agentDefs, modelRegistry, parentModelRef } = options;
 	const hasAllowedModels = !!agentDefs?.allowedModels?.trim();
-	const isKnownModel = registeredModelCheck(options.modelRegistry);
+	const isKnownModel = registeredModelCheck(modelRegistry);
 
 	const resolveRef = (
 		model: string | undefined,
@@ -184,88 +199,83 @@ export async function buildChildLaunchPlan(options: ChildLaunchPlanOptions) {
 		const shouldResolve = !!split.model && (opts.resolveAlways || (hasAllowedModels && !split.model.includes("/")));
 
 		const available = shouldResolve
-			? resolveAvailableModelRef(split.model, split.thinking, explicit, options.modelRegistry, options.parentModelRef)
+			? resolveAvailableModelRef(split.model, split.thinking, explicit, modelRegistry, parentModelRef)
 			: split;
 
 		return normalizeModelRef(available.model, available.thinking);
 	};
 
-	const requestedModel = params.model ?? agentDefs?.model ?? options.parentModelRef;
+	const defaultModel = agentDefs?.model ?? parentModelRef;
+	const defaultThinking = agentDefs?.thinking ?? options.parentThinking;
 
-	const { effectiveModel, effectiveThinking, effectiveModelRef } = resolveRef(
-		requestedModel,
-		params.thinking ?? agentDefs?.thinking ?? options.parentThinking,
-		{
-			resolveAlways: params.model != null,
-			explicitThinking: params.thinking != null,
-		},
-	);
+	const launched = resolveRef(params.model ?? defaultModel, params.thinking ?? defaultThinking, {
+		resolveAlways: params.model != null,
+		explicitThinking: params.thinking != null,
+	});
 
 	if (hasAllowedModels) {
-		const defaultModel = resolveRef(
-			agentDefs?.model ?? options.parentModelRef,
-			agentDefs?.thinking ?? options.parentThinking,
-			{ resolveAlways: false, explicitThinking: false },
-		);
-
-		const defaultParts = modelRefParts(defaultModel.effectiveModel, defaultModel.effectiveThinking);
+		const fallback = resolveRef(defaultModel, defaultThinking, { resolveAlways: false, explicitThinking: false });
+		const fallbackParts = modelRefParts(fallback.effectiveModel, fallback.effectiveThinking);
 
 		assertModelAllowed(
-			modelRefParts(effectiveModel, effectiveThinking),
+			modelRefParts(launched.effectiveModel, launched.effectiveThinking),
 			agentDefs?.allowedModels,
 			params.agent,
-			defaultParts ? [defaultParts] : [],
+			fallbackParts ? [fallbackParts] : [],
 			isKnownModel,
 		);
 	}
 
-	const runtimePaths = resolveSubagentRuntimePaths(params, agentDefs, parentCwd, parentSessionDir);
+	const modelSource: ModelSource = resolveModelSource(params, agentDefs, launched.effectiveModel);
 
-	const subagentSessionFile = generateSubagentSessionFile(
-		resolveSubagentNoSession(agentDefs) ? join(tmpdir(), "pi-subagents", "sessions") : runtimePaths.sessionDir,
+	return { ...launched, modelSource };
+}
+
+export async function buildChildLaunchPlan(options: ChildLaunchPlanOptions) {
+	const { params, agentDefs, parentCwd, parentSessionDir } = options;
+	const model = resolveLaunchModel(options);
+	const projectTrusted = childTrustsProject(agentDefs, options.mode ?? "background");
+	const runtimePaths = resolveSubagentRuntimePaths(params, agentDefs, parentCwd, parentSessionDir);
+	const { targetCwdForSession: cwd, effectiveAgentConfigDir: agentDir } = runtimePaths;
+
+	const subagentSessionFile =
+		params.sessionFile ??
+		generateSubagentSessionFile(
+			resolveSubagentNoSession(agentDefs) ? join(tmpdir(), "pi-subagents", "sessions") : runtimePaths.sessionDir,
+		);
+
+	const effectiveTools = params.tools ?? agentDefs?.tools;
+	const effectiveSkills = params.skills ?? agentDefs?.skills;
+	const effectiveInjectSkills = agentDefs?.injectSkills;
+	const denySet = addToolModeDeniedNames(resolveDenyTools(agentDefs), effectiveTools);
+
+	const effectiveExtensions = addImpliedBuiltinExtensions(
+		resolveConfiguredExtensionSources(resolveSubagentExtensions(agentDefs), { cwd, agentDir, projectTrusted }),
+		effectiveTools,
+		denySet,
 	);
 
-	const tools = params.tools ?? agentDefs?.tools;
-	const skills = params.skills ?? agentDefs?.skills;
-	const injectSkills = agentDefs?.injectSkills;
-	const extensionSources = resolveSubagentExtensions(agentDefs);
-	const mode = options.mode ?? "background";
-
-	const configuredExtensions = resolveConfiguredExtensionSources(extensionSources, {
-		cwd: runtimePaths.effectiveCwd ?? parentCwd,
-		agentDir: runtimePaths.effectiveAgentConfigDir,
-		agentDefs,
-		mode,
-	});
-
-	const denySet = addToolModeDeniedNames(resolveDenyTools(agentDefs), tools);
-
-	const extensions = addImpliedBuiltinExtensions(configuredExtensions, tools, denySet, options.piVersion);
-
 	const skillLaunchPlan = await buildSkillLaunchPlan(
-		skills,
-		injectSkills,
-		runtimePaths.effectiveCwd ?? parentCwd,
-		runtimePaths.effectiveAgentConfigDir,
-		extensions,
-		childTrustsProject(agentDefs, mode),
+		effectiveSkills,
+		effectiveInjectSkills,
+		cwd,
+		agentDir,
+		effectiveExtensions,
+		projectTrusted,
 	);
 
 	return {
 		agentDefs,
-		effectiveModel,
-		effectiveThinking,
-		effectiveModelRef,
+		...model,
+		projectTrusted,
 		runtimePaths,
 		subagentSessionFile,
 		sessionTitle: buildSubagentSessionTitle(params),
-		capability: {
-			tools,
-			skills,
-			injectSkills,
-			extensions,
-			denySet,
-			skillLaunchPlan,
-		},
+		effectiveTools,
+		effectiveSkills,
+		effectiveInjectSkills,
+		effectiveExtensions,
+		denySet,
+		skillLaunchPlan,
 	} satisfies ChildLaunchPlan;
 }

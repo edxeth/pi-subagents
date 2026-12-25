@@ -1,3 +1,4 @@
+import { buildAppendSystemInheritancePlan } from "../append-system.ts";
 import { coordinateSubagentLaunch } from "../launch-coordinator.ts";
 import { trustProjectForTest } from "../../../test/support/project-trust.ts";
 import { buildBackgroundLaunchPlan } from "../process/background.ts";
@@ -46,7 +47,7 @@ void describe("launch coordinator", () => {
 			},
 		);
 
-		assert.equal(plan.launch.prepared.agentDefs?.autoExit, true);
+		assert.equal(plan.launch.prepared.autoExit, true);
 		assert.equal(plan.launch.envVars.PI_SUBAGENT_AUTO_EXIT, "1");
 		assert.equal(plan.launch.launchMetadata.autoExit, true);
 		assert.match(plan.fullTask, /Complete your task autonomously\./);
@@ -139,8 +140,7 @@ void describe("launch coordinator", () => {
 		assert.equal(launch.sessionMode, "fork");
 		assert.equal(launch.noSession, false);
 		assert.equal(launch.directTask, true);
-		assert.equal(launch.seedMode, "fork");
-		assert.equal(launch.boundarySystemPrompt, true);
+		assert.equal(launch.launchMetadata.boundarySystemPrompt, true);
 		assert.equal(launch.launchMetadata.mode, "background");
 		assert.equal(launch.launchMetadata.sessionMode, "fork");
 		assert.equal(launch.launchMetadata.modelRef, "provider/model:high");
@@ -303,10 +303,15 @@ void describe("launch coordinator", () => {
 			{ mode: "background" },
 		);
 
-		assert.equal(launch.systemPrompt?.flag, "--append-system-prompt");
-		assert.match(launch.systemPrompt?.text ?? "", /You are the reviewer identity/);
-		assert.match(launch.systemPrompt?.text ?? "", /Focus on material findings/);
-		assert.equal(launch.launchMetadata.systemPrompt, launch.systemPrompt?.text);
+		const { systemPrompt } = launch.launchMetadata;
+		assert.match(systemPrompt ?? "", /You are the reviewer identity/);
+		assert.match(systemPrompt ?? "", /Focus on material findings/);
+		assert.deepEqual(buildAppendSystemInheritancePlan(cwd, launch.launchMetadata).promptArgs, [
+			"--system-prompt",
+			"",
+			"--append-system-prompt",
+			systemPrompt,
+		]);
 		assert.equal(launch.launchMetadata.inheritAppendSystem, false);
 		assert.equal(launch.envVars.PI_SUBAGENT_APPEND_SYSTEM_PROMPT, "");
 		assert.equal(launch.envVars.PI_SUBAGENT_SESSION, launch.prepared.subagentSessionFile);
@@ -354,7 +359,12 @@ void describe("launch coordinator", () => {
 			{ mode: "background" },
 		);
 
-		assert.equal(launch.systemPrompt, undefined);
+		assert.deepEqual(buildAppendSystemInheritancePlan(cwd, launch.launchMetadata).promptArgs, [
+			"--system-prompt",
+			"",
+			"--append-system-prompt",
+			"",
+		]);
 		assert.equal(launch.launchMetadata.inheritAppendSystem, true);
 		assert.equal(launch.envVars.PI_SUBAGENT_APPEND_SYSTEM_PROMPT, "You are the reviewer identity.");
 		assert.equal(launch.launchMetadata.systemPrompt, "You are the reviewer identity.");

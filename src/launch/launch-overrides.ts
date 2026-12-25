@@ -1,15 +1,8 @@
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import type { SubagentParamsInput } from "../types.ts";
-import { parseEnvString } from "./process/env.ts";
 import type { PreparedSubagentLaunch } from "./prep.ts";
 import { resolveSubagentCwd } from "./process/runtime-paths.ts";
-
-export interface LaunchRuntimeOverrides {
-	forcedCwd?: string;
-	launchEnv?: Record<string, string>;
-	sessionFile?: string;
-}
 
 export function stripInternalLaunchOverrides(params: Partial<SubagentParamsInput>) {
 	if (params.forcedCwd === undefined && params.launchEnv === undefined && params.sessionFile === undefined) {
@@ -22,21 +15,15 @@ export function stripInternalLaunchOverrides(params: Partial<SubagentParamsInput
 	return stripped;
 }
 
-export function resolveForcedChildCwd(overrides: LaunchRuntimeOverrides, sourceCwd: string) {
+export function resolveForcedChildCwd(overrides: Pick<SubagentParamsInput, "forcedCwd">, sourceCwd: string) {
 	if (!overrides.forcedCwd) return undefined;
 
 	return resolveSubagentCwd(overrides.forcedCwd, sourceCwd);
 }
 
-export function getLaunchEnvCollisions(
-	launchEnv: Record<string, string> | undefined,
-	frontmatterEnv: string | undefined,
-) {
-	if (!launchEnv || Object.keys(launchEnv).length === 0) return [];
-	const frontmatterKeys = new Set(Object.keys(parseEnvString(frontmatterEnv)));
-
+export function getLaunchEnvCollisions(launchEnv: Record<string, string>, agentEnv: Record<string, string>) {
 	return Object.keys(launchEnv)
-		.filter((key) => frontmatterKeys.has(key))
+		.filter((key) => Object.hasOwn(agentEnv, key))
 		.toSorted();
 }
 

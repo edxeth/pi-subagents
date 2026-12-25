@@ -127,6 +127,7 @@ void describe("agent launch configuration", () => {
 				effectiveModel: "provider/requested",
 				effectiveThinking: "high",
 				effectiveModelRef: "provider/requested:high",
+				modelSource: "launch-override",
 				runtimePaths: {
 					effectiveAgentConfigDir: "/tmp",
 					targetCwdForSession: "/tmp",
@@ -478,7 +479,7 @@ void describe("agent launch configuration", () => {
 		assert.equal(defs?.cwdBase, configDir);
 		assert.equal(defs?.mode, "background");
 		assert.equal(defs?.async, false);
-		assert.equal(resolveSubagentBlocking({}, defs), true);
+		assert.equal(resolveSubagentBlocking(defs), true);
 	});
 
 	void it("defaults APPEND_SYSTEM inheritance off and parses an explicit opt-in", () => {

@@ -1,13 +1,16 @@
 import { isSubagentChildEnvironment, launchedSpawnWidth } from "./child-launch-env.ts";
+import type { RunningSubagent } from "../types.ts";
 
 export const MAX_SPAWN_WIDTH = 16;
 
 const MAX_OPERATOR_SPAWN_WIDTH = 256;
 const OPERATOR_SPAWN_WIDTH_ENV = "PI_SUBAGENT_MAX_SPAWN_WIDTH";
 
+type SlotOwner = Pick<RunningSubagent, "id">;
+
 interface SpawnWidthSlots {
 	live: number;
-	owners: Set<{ spawnWidthSlotAcquired?: boolean }>;
+	owners: Set<SlotOwner>;
 }
 
 declare global {
@@ -92,7 +95,8 @@ export function getSpawnWidthConfigError() {
 	return "error" in width ? width.error : undefined;
 }
 
-export function spawnWidthRefusal(needed: number, limit: number) {
+export function spawnWidthRefusal(needed: number) {
+	const limit = getSpawnWidthLimit();
 	const needs = `this launch needs ${needed} subagent ${needed === 1 ? "slot" : "slots"}`;
 
 	if (needed > limit) {
@@ -134,17 +138,14 @@ export function getLiveSlotCount() {
 	return slots.live;
 }
 
-export function claimSpawnWidthSlot(owner: { spawnWidthSlotAcquired?: boolean }) {
-	owner.spawnWidthSlotAcquired = true;
+export function claimSpawnWidthSlot(owner: SlotOwner) {
 	slots.owners.add(owner);
 }
 
-export function releaseSpawnWidthSlot(owner: { spawnWidthSlotAcquired?: boolean }) {
-	if (!slots.owners.delete(owner)) return;
-	owner.spawnWidthSlotAcquired = false;
-	releaseSlots(1);
+export function releaseSpawnWidthSlot(owner: SlotOwner) {
+	if (slots.owners.delete(owner)) releaseSlots(1);
 }
 
-export function releaseSpawnWidthSlotOnCompletion<T>(owner: { spawnWidthSlotAcquired?: boolean }, promise: Promise<T>) {
+export function releaseSpawnWidthSlotOnCompletion<T>(owner: SlotOwner, promise: Promise<T>) {
 	return promise.finally(() => releaseSpawnWidthSlot(owner));
 }

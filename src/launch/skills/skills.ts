@@ -2,11 +2,15 @@ import { readFileSync } from "node:fs";
 import { type Skill, stripFrontmatter } from "@earendil-works/pi-coding-agent";
 import { discoverPlanningSkills } from "./skill-discovery.ts";
 import {
+	ALL_SKILLS,
+	NO_SKILLS,
 	PROJECT_SKILLS_SELECTOR,
 	parseSkillListEntries,
 	serializeSkillVisibility,
 	type SkillListEntry,
 } from "./skill-visibility.ts";
+
+type SkillSelection = { mode: "all" } | { mode: "none" } | { mode: "only"; names: string[] };
 
 type SkillAvailability = { mode: "all" } | { mode: "none" } | { mode: "only"; names: string[]; skills: Skill[] };
 
@@ -82,30 +86,26 @@ function expandAllowlist(names: string[], skills: Skill[], projectSkills: Skill[
 	return [...expanded.values()];
 }
 
-function resolveAvailability(entries: SkillListEntry[], skills: Skill[], projectSkills: Skill[]) {
-	const names = splitSkillNames(entries);
+function isKeyword(name: string) {
+	return name === ALL_SKILLS || name === NO_SKILLS;
+}
 
-	if (names.length === 0 || (names.length === 1 && names[0] === "all")) {
-		return { mode: "all" } satisfies SkillAvailability;
+function selectSkills(names: string[]) {
+	if (names.length === 0 || (names.length === 1 && names[0] === ALL_SKILLS)) {
+		return { mode: "all" } satisfies SkillSelection;
 	}
 
-	if (names.length === 1 && names[0] === "none") return { mode: "none" } satisfies SkillAvailability;
+	if (names.length === 1 && names[0] === NO_SKILLS) return { mode: "none" } satisfies SkillSelection;
 
-	if (names.includes("all") || names.includes("none")) {
+	if (names.some(isKeyword)) {
 		throw new Error("Use `skills: all`, `skills: none`, or a comma-separated skill name list; do not mix these forms.");
 	}
 
-	const expanded = expandAllowlist(names, skills, projectSkills);
-
-	return {
-		mode: "only",
-		names: expanded.map((skill) => skill.name),
-		skills: expanded,
-	} satisfies SkillAvailability;
+	return { mode: "only", names } satisfies SkillSelection;
 }
 
-function assertPlainInjectEntries(injectEntries: SkillListEntry[]) {
-	const annotated = injectEntries.filter((entry) => entry.visibility);
+function selectInjectNames(entries: SkillListEntry[], selection: SkillSelection) {
+	const annotated = entries.filter((entry) => entry.visibility);
 
 	if (annotated.length > 0) {
 		throw new Error(
@@ -114,10 +114,32 @@ function assertPlainInjectEntries(injectEntries: SkillListEntry[]) {
 				.join(", ")}"). Put them in the skills list instead.`,
 		);
 	}
+
+	const names = splitSkillNames(entries);
+
+	if (names.some(isSelector)) {
+		throw new Error(
+			`inject-skills does not accept selectors (got "${names.filter(isSelector).join(", ")}"). Name each skill to inject.`,
+		);
+	}
+
+	if (names.length === 0 || (names.length === 1 && names[0] === NO_SKILLS)) return [];
+
+	if (names.some(isKeyword)) {
+		throw new Error("Use `inject-skills: none` or a comma-separated skill name list.");
+	}
+
+	if (selection.mode === "none") {
+		throw new Error("Cannot inject skills when `skills: none` disables skill loading.");
+	}
+
+	return names;
 }
 
-function resolveInjectSkillsWithinAllowlist(names: string[], allowlist: Extract<SkillAvailability, { mode: "only" }>) {
-	const byName = new Map(allowlist.skills.map((skill) => [skill.name, skill]));
+function resolveInjectSkills(names: string[], availability: SkillAvailability, skills: Skill[]) {
+	if (availability.mode !== "only") return resolveSkillNames(names, skills);
+
+	const byName = new Map(availability.skills.map((skill) => [skill.name, skill]));
 	const blocked = names.filter((name) => !byName.has(name));
 
 	if (blocked.length > 0) {
@@ -127,36 +149,14 @@ function resolveInjectSkillsWithinAllowlist(names: string[], allowlist: Extract<
 	return pickSkillsByName(names, byName);
 }
 
-function resolveInjectSkills(injectEntries: SkillListEntry[], availability: SkillAvailability, skills: Skill[]) {
-	assertPlainInjectEntries(injectEntries);
-
-	const names = splitSkillNames(injectEntries);
-
-	if (names.some(isSelector)) {
-		throw new Error(
-			`inject-skills does not accept selectors (got "${names.filter(isSelector).join(", ")}"). Name each skill to inject.`,
-		);
-	}
-
-	if (names.length === 0 || (names.length === 1 && names[0] === "none")) return [];
-
-	if (names.includes("all") || names.includes("none")) {
-		throw new Error("Use `inject-skills: none` or a comma-separated skill name list.");
-	}
-
-	if (availability.mode === "none") {
-		throw new Error("Cannot inject skills when `skills: none` disables skill loading.");
-	}
-
-	if (availability.mode === "only") return resolveInjectSkillsWithinAllowlist(names, availability);
-
-	return resolveSkillNames(names, skills);
-}
-
 async function discoverProjectDirectorySkills(cwd: string, agentDir: string | undefined) {
 	const discovered = await discoverPlanningSkills({ cwd, agentDir, extensionSpecs: [], project: "directories" });
 
 	return discovered.skills.filter((skill) => skill.sourceInfo.scope === "project");
+}
+
+function onlySkillsArgs(skills: Skill[]) {
+	return ["--no-skills", ...skills.flatMap((skill) => ["--skill", skill.filePath])];
 }
 
 export async function buildSkillLaunchPlan(
@@ -172,27 +172,16 @@ export async function buildSkillLaunchPlan(
 
 	assertKnownSelectors(skillNames);
 	const injectEntries = parseSkillListEntries(rawInjectSkills);
-	const injectNamesInput = splitSkillNames(injectEntries);
-	const noInject = injectNamesInput.length === 0 || (injectNamesInput.length === 1 && injectNamesInput[0] === "none");
+	const selection = selectSkills(skillNames);
+	const injectNames = selectInjectNames(injectEntries, selection);
 
-	if (noInject && (skillNames.length === 0 || (skillNames.length === 1 && skillNames[0] === "all"))) {
+	if (selection.mode !== "only" && injectNames.length === 0) {
 		return {
-			availability: { mode: "all" },
-			injectNames: [],
+			availability: selection,
+			injectNames,
 			injectSkills: [],
 			betterSkillsActive: false,
-			launchArgs: [],
-			visibilitySpec: "",
-		} satisfies SkillLaunchPlan;
-	}
-
-	if (noInject && skillNames.length === 1 && skillNames[0] === "none") {
-		return {
-			availability: { mode: "none" },
-			injectNames: [],
-			injectSkills: [],
-			betterSkillsActive: false,
-			launchArgs: ["--no-skills"],
+			launchArgs: selection.mode === "none" ? onlySkillsArgs([]) : [],
 			visibilitySpec: "",
 		} satisfies SkillLaunchPlan;
 	}
@@ -204,27 +193,23 @@ export async function buildSkillLaunchPlan(
 		project: projectTrusted ? "trusted" : "none",
 	});
 
-	const projectSkills = skillNames.includes(PROJECT_SKILLS_SELECTOR)
-		? await discoverProjectDirectorySkills(cwd, agentDir)
-		: [];
+	let availability: SkillAvailability = { mode: "all" };
+	let launchArgs: string[] = [];
 
-	const availability = resolveAvailability(skillEntries, discovered.skills, projectSkills);
-	const injectSkills = resolveInjectSkills(injectEntries, availability, discovered.skills);
-	const injectNames = injectSkills.map((skill) => skill.name);
-	const launchArgs: string[] = [];
+	if (selection.mode === "only") {
+		const projectSkills = selection.names.includes(PROJECT_SKILLS_SELECTOR)
+			? await discoverProjectDirectorySkills(cwd, agentDir)
+			: [];
 
-	if (availability.mode === "none") launchArgs.push("--no-skills");
-
-	if (availability.mode === "only") {
-		launchArgs.push("--no-skills");
-
-		for (const skill of availability.skills) launchArgs.push("--skill", skill.filePath);
+		const skills = expandAllowlist(selection.names, discovered.skills, projectSkills);
+		availability = { mode: "only", names: skills.map((skill) => skill.name), skills };
+		launchArgs = onlySkillsArgs(skills);
 	}
 
 	return {
 		availability,
 		injectNames,
-		injectSkills,
+		injectSkills: resolveInjectSkills(injectNames, availability, discovered.skills),
 		betterSkillsActive: discovered.betterSkillsActive,
 		launchArgs,
 		visibilitySpec: serializeSkillVisibility(skillEntries),
@@ -251,7 +236,7 @@ export async function buildSourceSkillLaunchArgs(
 		project: source.projectTrusted ? "trusted" : "none",
 	});
 
-	return ["--no-skills", ...discovered.skills.flatMap((skill) => ["--skill", skill.filePath])];
+	return onlySkillsArgs(discovered.skills);
 }
 
 function formatSkillContext(skill: Skill, workspace: string) {

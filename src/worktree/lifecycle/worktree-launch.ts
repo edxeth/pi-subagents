@@ -2,11 +2,7 @@ import { realpathSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { readOwnProcessGroup } from "../../process/process-table.ts";
-import {
-	type PersistedWorktreeLaunchMetadata,
-	type ResumeMode,
-	subagentSessionFileId,
-} from "../../session/session-files.ts";
+import { type PersistedWorktreeLaunchMetadata, subagentSessionFileId } from "../../session/session-files.ts";
 import type { ParentClosePolicy, RunningChildWorktree, SubagentParamsInput, WorktreeFallback } from "../../types.ts";
 import { createChildWorktree, type CreatedWorktree, discardCreatedWorktree } from "../create.ts";
 import { ChildWorktreeError, type ChildWorktreeErrorCode } from "../errors.ts";
@@ -31,12 +27,7 @@ import {
 	type OwnWorktree,
 } from "../../launch/child-launch-env.ts";
 import { resolveSubagentWorktree } from "../../launch/policy.ts";
-import {
-	childTrustsProject,
-	getPreparedSkillLaunchArgs,
-	type PreparedSubagentLaunch,
-	type SubagentLaunchContext,
-} from "../../launch/prep.ts";
+import type { PreparedSubagentLaunch, SubagentLaunchContext } from "../../launch/prep.ts";
 import { buildSourceSkillLaunchArgs } from "../../launch/skills/skills.ts";
 
 export interface LaunchedChildWorktree {
@@ -255,16 +246,14 @@ export function noOwnWorktree() {
 export async function childSkillLaunchArgs(
 	worktree: LaunchedChildWorktree | ProvisionedChildWorktree | undefined,
 	prepared: PreparedSubagentLaunch,
-	mode: ResumeMode,
-	parentCwd: string,
 ) {
-	if (!worktree) return getPreparedSkillLaunchArgs(prepared);
+	if (!worktree) return prepared.skillLaunchPlan.launchArgs;
 
 	return buildSourceSkillLaunchArgs(prepared.skillLaunchPlan, {
-		cwd: prepared.runtimePaths.effectiveCwd ?? parentCwd,
+		cwd: prepared.runtimePaths.targetCwdForSession,
 		agentDir: prepared.runtimePaths.effectiveAgentConfigDir,
 		extensionSpecs: prepared.effectiveExtensions,
-		projectTrusted: childTrustsProject(prepared.agentDefs, mode),
+		projectTrusted: prepared.projectTrusted,
 	});
 }
 

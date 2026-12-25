@@ -21,26 +21,32 @@ const skillPlan: SkillLaunchPlan = {
 	visibilitySpec: "",
 };
 
-const prepared = (over: PreparedOver = {}) => ({
-	agentDefs: null,
-	skillLaunchPlan: skillPlan,
-	sessionFile: null,
-	subagentSessionFile: "/run/child.jsonl",
-	denySet: new Set(["write"]),
-	sessionTitle: "s-title",
-	identity: "worker",
-	identityInSystemPrompt: false,
-	runtimePaths: {
-		rawCwd: null,
-		cwdBase: "/work",
-		effectiveCwd: "/work",
-		localAgentConfigDir: null,
-		effectiveAgentConfigDir: "/cfg",
-		targetCwdForSession: "/work",
-		sessionDir: "/run",
-	},
-	...over,
-});
+function prepared(over: PreparedOver = {}) {
+	const launch: PreparedSubagentLaunch = {
+		agentDefs: null,
+		skillLaunchPlan: skillPlan,
+		sessionFile: null,
+		subagentSessionFile: "/run/child.jsonl",
+		denySet: new Set(["write"]),
+		projectTrusted: false,
+		spawnPolicy: { allowed: true, spawnableAgents: [], childBudget: null, effectiveWidth: null },
+		sessionTitle: "s-title",
+		identity: "worker",
+		identityInSystemPrompt: false,
+		runtimePaths: {
+			rawCwd: null,
+			cwdBase: "/work",
+			effectiveCwd: "/work",
+			localAgentConfigDir: null,
+			effectiveAgentConfigDir: "/cfg",
+			targetCwdForSession: "/work",
+			sessionDir: "/run",
+		},
+		...over,
+	};
+
+	return launch;
+}
 
 const params = (over: Partial<SubagentParamsInput> = {}) => ({
 	name: "worker",
@@ -92,8 +98,6 @@ void describe("launch metadata serialization", () => {
 		assert.equal("model" in md, false);
 		assert.equal("modelSource" in md, false);
 		assert.equal("autoExit" in md, false);
-		assert.equal("spawnableAgents" in md, false);
-		assert.equal("spawnBudget" in md, false);
 		assert.equal("extensions" in md, false);
 		assert.equal("contextWarnThreshold" in md, false);
 	});
@@ -126,49 +130,16 @@ void describe("launch metadata serialization", () => {
 		assert.equal("agent" in md, false);
 	});
 
-	void it("resolves modelSource: launch-override, agent, parent, or omitted", () => {
-		const override = buildPersistedSubagentLaunchMetadata(
-			prepared({ effectiveModel: "/parent" }),
-			params({ model: "m1" }),
-			"interactive",
-			"fork",
-			false,
-		);
-
-		assert.equal(override.modelSource, "launch-override");
-
-		const viaThinking = buildPersistedSubagentLaunchMetadata(
-			prepared({ effectiveModel: "/parent" }),
-			params({ thinking: "high" }),
-			"interactive",
-			"fork",
-			false,
-		);
-
-		assert.equal(viaThinking.modelSource, "launch-override");
-
-		const fromAgent = buildPersistedSubagentLaunchMetadata(
-			prepared({ agentDefs: { model: "/agent" }, effectiveModel: "/parent" }),
+	void it("stores the model source the launch plan decided", () => {
+		const md = buildPersistedSubagentLaunchMetadata(
+			prepared({ effectiveModel: "/parent", modelSource: "parent" }),
 			params(),
 			"interactive",
 			"fork",
 			false,
 		);
 
-		assert.equal(fromAgent.modelSource, "agent");
-
-		const fromParent = buildPersistedSubagentLaunchMetadata(
-			prepared({ effectiveModel: "/parent" }),
-			params(),
-			"interactive",
-			"fork",
-			false,
-		);
-
-		assert.equal(fromParent.modelSource, "parent");
-
-		const undecided = buildPersistedSubagentLaunchMetadata(prepared(), params(), "interactive", "fork", false);
-		assert.equal("modelSource" in undecided, false);
+		assert.equal(md.modelSource, "parent");
 	});
 
 	void it("writes contextWarnStep only alongside its threshold", () => {
@@ -212,7 +183,7 @@ void describe("launch metadata serialization", () => {
 		assert.equal(bg.autoExit, true);
 
 		const fgDecided = buildPersistedSubagentLaunchMetadata(
-			prepared({ agentAutoExit: false }),
+			prepared({ agentDefs: { autoExit: false } }),
 			params(),
 			"interactive",
 			"fork",
@@ -225,7 +196,7 @@ void describe("launch metadata serialization", () => {
 		assert.equal("autoExit" in fgUndecided, false);
 	});
 
-	void it("writes the spawn grant numbers only when a spawn policy was resolved", () => {
+	void it("writes the spawn grant of the resolved spawn policy, no grant included", () => {
 		const granted = buildPersistedSubagentLaunchMetadata(
 			prepared({ spawnPolicy: { allowed: true, spawnableAgents: ["a"], childBudget: 3, effectiveWidth: 2 } }),
 			params(),
@@ -238,7 +209,7 @@ void describe("launch metadata serialization", () => {
 		assert.equal(granted.spawnBudget, 3);
 
 		const none = buildPersistedSubagentLaunchMetadata(prepared(), params(), "interactive", "fork", false);
-		assert.equal("spawnableAgents" in none, false);
-		assert.equal("spawnBudget" in none, false);
+		assert.deepEqual(none.spawnableAgents, []);
+		assert.equal(none.spawnBudget, null);
 	});
 });

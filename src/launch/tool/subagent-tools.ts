@@ -7,11 +7,11 @@ import type { AgentDefaults } from "../../agents/definitions.ts";
 import {
 	getSubagentAgentRequirementError,
 	resolveSubagentBlocking,
-	resolveSubagentExtensions,
 	getHerdrAppLaunchError,
 	shouldUseBackgroundLaunch,
 } from "../policy.ts";
 import { addImpliedBuiltinExtensions, shouldApplyBuiltinToolPolicy } from "../builtin-extensions.ts";
+import { resolveSubagentExtensions } from "../extensions.ts";
 import type { SubagentLaunchContext } from "../prep.ts";
 import type { ProjectTrustSource } from "../../agents/project-agent-trust.ts";
 import { resolveSpawnPolicy } from "../spawn-policy.ts";
@@ -361,7 +361,7 @@ export function registerSubagentCoreTools(
 					return {
 						child,
 						agentDefs,
-						blocking: resolveSubagentBlocking(child, agentDefs),
+						blocking: resolveSubagentBlocking(agentDefs),
 						warning:
 							getLaunchToolsWarning(agentDefs) ??
 							getBackgroundAutoExitWarning(agentDefs, shouldUseBackgroundLaunch(child, agentDefs, ctx.hasUI)),
@@ -370,7 +370,7 @@ export function registerSubagentCoreTools(
 
 				const neededSlots = preparedSlotCount(prepared);
 
-				if (neededSlots > widthLimit) return getSpawnWidthError(spawnWidthRefusal(neededSlots, widthLimit));
+				if (neededSlots > widthLimit) return getSpawnWidthError(spawnWidthRefusal(neededSlots));
 				const hasBlockingChild = prepared.some((entry) => entry.blocking);
 
 				const launched = await launchPreparedChildren(
@@ -383,7 +383,7 @@ export function registerSubagentCoreTools(
 					hasBlockingChild,
 				);
 
-				if (!launched) return getSpawnWidthError(spawnWidthRefusal(neededSlots, widthLimit));
+				if (!launched) return getSpawnWidthError(spawnWidthRefusal(neededSlots));
 
 				runtime.startWidgetRefresh();
 

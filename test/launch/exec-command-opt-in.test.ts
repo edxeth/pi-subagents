@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { join } from "node:path";
 import { launchBackgroundSubagentWithRuntime } from "../../src/launch/process/background.ts";
-import { getSubagentsExtensionPath } from "../../src/launch/prep.ts";
+import { SUBAGENTS_EXTENSION_PATH } from "../../src/launch/extensions.ts";
 import { resumeSubagentSession } from "../../src/resume/resume-service.ts";
 import { restartSubagentForTimeoutWrapUp } from "../../src/child-run/timeout/timeout-wrap-up.ts";
 import type { JsonObject } from "../../src/session/session-json.ts";
@@ -73,7 +73,7 @@ async function exited(child: RunningSubagent["childProcess"]) {
 }
 
 function loadsSubagentsExtension(argv: string[]) {
-	return argv.some((arg, index) => arg === getSubagentsExtensionPath() && argv[index - 1] === "-e");
+	return argv.some((arg, index) => arg === SUBAGENTS_EXTENSION_PATH && argv[index - 1] === "-e");
 }
 
 async function launchAgent(frontmatter: string) {

@@ -8,6 +8,7 @@ import {
 } from "../session/session-files.ts";
 import type { SubagentParamsInput } from "../types.ts";
 import {
+	resolveSubagentAutoExit,
 	resolveSubagentNoContextFiles,
 	resolveSubagentNoSession,
 	resolveSubagentParentClosePolicy,
@@ -29,14 +30,6 @@ function putDefined<K extends keyof PersistedSubagentLaunchMetadata>(
 	value: PersistedSubagentLaunchMetadata[K] | undefined,
 ) {
 	if (value !== undefined) metadata[field] = value;
-}
-
-function resolveMetadataModelSource(params: SubagentParamsInput, prepared: PreparedSubagentLaunch) {
-	if (params.model || params.thinking) return "launch-override";
-
-	if (prepared.agentDefs?.model) return "agent";
-
-	return prepared.effectiveModel ? "parent" : undefined;
 }
 
 function putContextWarning(defs: AgentDefaults | null, metadata: PersistedSubagentLaunchMetadata) {
@@ -93,13 +86,10 @@ function requiredPolicyDecisions(
 	mode: ResumeMode,
 	metadata: PersistedSubagentLaunchMetadata,
 ) {
-	if (mode === "background") metadata.autoExit = true;
-	else if (prepared.agentAutoExit !== undefined) metadata.autoExit = prepared.agentAutoExit;
-
-	if (prepared.spawnPolicy) {
-		metadata.spawnableAgents = prepared.spawnPolicy.spawnableAgents;
-		metadata.spawnBudget = prepared.spawnPolicy.childBudget;
-	}
+	// WARNING: a resume reads this value, so a one-run override of the launching context (prepared.autoExit) stays out of it.
+	putDefined(metadata, "autoExit", resolveSubagentAutoExit(prepared.agentDefs, mode));
+	metadata.spawnableAgents = prepared.spawnPolicy.spawnableAgents;
+	metadata.spawnBudget = prepared.spawnPolicy.childBudget;
 }
 
 function putModelIdentityFields(
@@ -114,7 +104,7 @@ function putModelIdentityFields(
 	putTruthy(metadata, "definitionModel", defs?.model);
 	putTruthy(metadata, "definitionThinking", defs?.thinking);
 	putTruthy(metadata, "allowedModels", defs?.allowedModels);
-	putTruthy(metadata, "modelSource", resolveMetadataModelSource(params, prepared));
+	putTruthy(metadata, "modelSource", prepared.modelSource);
 	putTruthy(metadata, "requestedModelOverride", params.model);
 	putTruthy(metadata, "requestedThinkingOverride", params.thinking);
 }

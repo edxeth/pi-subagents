@@ -439,7 +439,7 @@ export async function launchVerifiedFanOut(
 	const limit = getSpawnWidthLimit();
 
 	if (!options.slotsPreReserved && !tryAcquireSlots(fanout.candidates, limit)) {
-		throw new VerifiedLaunchError(spawnWidthRefusal(fanout.candidates, limit), "spawn_width");
+		throw new VerifiedLaunchError(spawnWidthRefusal(fanout.candidates), "spawn_width");
 	}
 
 	let reservedExtra = fanout.candidates - 1;

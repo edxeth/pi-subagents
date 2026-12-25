@@ -1,7 +1,5 @@
 import { launchAddresses, placeChildInSurface, stampRunStart } from "../child-launch-env.ts";
 import { renameSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { getSubagentDisplayTitle } from "../../agents/titles.ts";
 import { createSurface, sendShellCommand, sendShellCommandToNewSurface } from "../../mux.ts";
 import { clearSubagentExitSidecar } from "../../session/exit-sidecar.ts";
@@ -10,8 +8,8 @@ import type { PersistedSubagentLaunchMetadata } from "../../session/session-file
 import { getSubagentToolLaunchArgs } from "../../tools/policy.ts";
 import type { RunningSubagent, SubagentParamsInput, SurfaceOwner } from "../../types.ts";
 import { buildAppendSystemInheritancePlan, type AppendSystemInheritancePlan } from "../append-system.ts";
-import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "../context-boundary.ts";
 import { type CoordinatedSubagentLaunch, coordinateSubagentLaunch } from "../launch-coordinator.ts";
+import { getApprovalLaunchArgs, getFlagsLaunchArgs } from "./child-project-trust.ts";
 import { forgetLauncherLink } from "./launcher-link.ts";
 import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from "./shell-command.ts";
 import {
@@ -22,15 +20,12 @@ import {
 	resolveSubagentIdleAlert,
 } from "../policy.ts";
 import {
-	getApprovalLaunchArgs,
-	getFlagsLaunchArgs,
 	getPreparedExtensionLaunchArgs,
 	getPreparedModelArgs,
 	getPreparedDirectTask,
 	getPreparedRoleBlock,
 	getPreparedSessionLaunchArgs,
 	getPreparedSkillInjection,
-	getPreparedSkillList,
 	isPreparedChildSpawningAllowed,
 	type PreparedSubagentLaunch,
 	type SubagentLaunchContext,
@@ -65,7 +60,7 @@ interface PanePromptInstructions {
 }
 
 function interactiveLifecycleInstructions(prepared: PreparedSubagentLaunch) {
-	if (prepared.agentDefs?.autoExit) {
+	if (prepared.autoExit) {
 		return {
 			modeHint: "Complete your task autonomously.",
 			summaryInstruction: "Your FINAL assistant message should summarize what you accomplished.",
@@ -131,25 +126,20 @@ function interactivePiArgs(
 	prepared: PreparedSubagentLaunch,
 	params: SubagentParamsInput,
 	ctx: SubagentLaunchContext,
-	launch: Pick<CoordinatedSubagentLaunch, "launchMetadata" | "boundarySystemPrompt" | "skillLaunchArgs">,
+	launch: Pick<CoordinatedSubagentLaunch, "launchMetadata" | "skillLaunchArgs">,
 ) {
-	const { launchMetadata, boundarySystemPrompt } = launch;
 	const piArgs = getPreparedSessionLaunchArgs(prepared);
-	const subagentDonePath = join(dirname(dirname(dirname(fileURLToPath(import.meta.url)))), "child", "subagent-done.ts");
 
-	piArgs.push(...getPreparedExtensionLaunchArgs(prepared, subagentDonePath));
+	piArgs.push(...getPreparedExtensionLaunchArgs(prepared));
 
 	piArgs.push(...getPreparedModelArgs(prepared));
 
 	if (resolveSubagentNoContextFiles(prepared.agentDefs)) piArgs.push("--no-context-files");
 
-	const appendSystemPlan = buildAppendSystemInheritancePlan({
-		agentDir: prepared.runtimePaths.effectiveAgentConfigDir,
-		inheritAppendSystem: launchMetadata.inheritAppendSystem === true,
-		systemPromptMode: launchMetadata.systemPromptMode,
-		systemPrompt: launchMetadata.systemPrompt,
-		boundarySystemPrompt: boundarySystemPrompt ? CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT : undefined,
-	});
+	const appendSystemPlan = buildAppendSystemInheritancePlan(
+		prepared.runtimePaths.effectiveAgentConfigDir,
+		launch.launchMetadata,
+	);
 
 	pushAppendSystemPromptArgs(piArgs, appendSystemPlan, params, ctx);
 	piArgs.push(...getApprovalLaunchArgs(prepared.agentDefs, "interactive"));
@@ -281,7 +271,7 @@ function interactiveDeliveryFlags(params: SubagentParamsInput, prepared: Prepare
 	return {
 		blocking: params.blocking ?? false,
 		async: isAsyncLaunch(params),
-		autoExit: prepared.agentDefs?.autoExit ?? false,
+		autoExit: prepared.autoExit ?? false,
 	};
 }
 
@@ -406,7 +396,7 @@ async function startInteractiveChild(
 
 	const envVars = interactiveEnvVars(launch, prepared, resolvedSurface, startTime);
 	const taskArg = `@${writeTaskArtifact(params.name, fullTask, ctx)}`;
-	const promptArgs = buildPiPromptArgs(getPreparedSkillList(prepared), taskArg, directTask);
+	const promptArgs = buildPiPromptArgs([], taskArg, directTask);
 	traceSubagentLaunch("interactive.promptArgs", {
 		id,
 		name: params.name,

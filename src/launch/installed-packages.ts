@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DefaultPackageManager, type PackageSource, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { expandHomeDir } from "./process/env.ts";
 
 export type PackageScope = "user" | "project" | "temporary";
 
@@ -26,10 +26,16 @@ export function isBuiltinSource(source: string) {
 	return source.trim().startsWith("builtin:");
 }
 
-function npmPackageName(source: string) {
-	const spec = source.trim().slice("npm:".length).trim();
+export function parseNpmSource(source: string) {
+	const trimmed = source.trim();
 
-	return /^(@?[^@]+(?:\/[^@]+)?)(?:@.+)?$/.exec(spec)?.[1] ?? spec;
+	if (!trimmed.startsWith("npm:")) return undefined;
+	const spec = trimmed.slice("npm:".length).trim();
+
+	if (!spec) return undefined;
+	const [, name = spec, version] = /^(@?[^@]+(?:\/[^@]+)?)(?:@(.+))?$/.exec(spec) ?? [];
+
+	return { name, version };
 }
 
 function temporaryNpmRoot(agentDir: string) {
@@ -49,11 +55,7 @@ function resolveLocalPath(source: string, baseDir: string) {
 
 	if (trimmed.startsWith("file://")) return fileURLToPath(trimmed);
 
-	if (trimmed === "~") return homedir();
-
-	if (trimmed.startsWith("~/")) return join(homedir(), trimmed.slice(2));
-
-	return resolve(baseDir, trimmed);
+	return resolve(baseDir, expandHomeDir(trimmed));
 }
 
 function existing(path: string | undefined) {
@@ -78,8 +80,10 @@ export function createInstalledPackageLookup(cwd: string, agentDir: string) {
 	return (source: string, scope: PackageScope) => {
 		if (isBuiltinSource(source)) return undefined;
 
-		if (source.trim().startsWith("npm:")) {
-			return existing(join(npmInstallRoot(cwd, agentDir, scope), "node_modules", npmPackageName(source)));
+		const npmSource = parseNpmSource(source);
+
+		if (npmSource) {
+			return existing(join(npmInstallRoot(cwd, agentDir, scope), "node_modules", npmSource.name));
 		}
 
 		if (isRemotePackageSource(source)) {

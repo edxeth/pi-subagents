@@ -1,9 +1,12 @@
 import { type ChildSessionSeedOptions, ChildSessionStorage } from "../session/child-session-storage.ts";
-import { type ChildContextBoundaryOptions } from "./context-boundary.ts";
 import type { SubagentSessionMode } from "../session/session-files.ts";
 import type { SubagentParamsInput } from "../types.ts";
-import { buildChildContextBoundary, isChildContextBoundaryDisabled } from "./context-boundary.ts";
-import type { PreparedSubagentLaunch, SubagentLaunchContext } from "./prep.ts";
+import {
+	buildChildContextBoundary,
+	type ChildContextBoundaryOptions,
+	isChildContextBoundaryDisabled,
+} from "./context-boundary.ts";
+import { isPreparedChildSpawningAllowed, type PreparedSubagentLaunch, type SubagentLaunchContext } from "./prep.ts";
 
 export function getNoSessionSeedMode(sessionMode: SubagentSessionMode) {
 	if (sessionMode === "standalone") return null;
@@ -26,40 +29,26 @@ interface SeededSubagentSession {
 	boundarySystemPrompt: boolean;
 }
 
-function childSpawningAllowed(prepared: PreparedSubagentLaunch) {
-	const spawnPolicy = prepared.spawnPolicy;
-
-	return spawnPolicy ? spawnPolicy.childBudget !== null : !!prepared.agentDefs?.spawning;
-}
-
 function buildBoundaryOptions(prepared: PreparedSubagentLaunch, params: Pick<SubagentParamsInput, "name">) {
-	const spawnPolicy = prepared.spawnPolicy;
+	const { spawnableAgents, childBudget, effectiveWidth } = prepared.spawnPolicy;
 
 	return {
 		name: params.name,
-		spawningAllowed: childSpawningAllowed(prepared),
-		spawnableAgents: spawnPolicy?.spawnableAgents ?? [],
-		spawnBudget: spawnPolicy?.childBudget ?? null,
-		spawnWidth: spawnPolicy?.effectiveWidth ?? null,
+		spawningAllowed: isPreparedChildSpawningAllowed(prepared),
+		spawnableAgents,
+		spawnBudget: childBudget,
+		spawnWidth: effectiveWidth,
 	} satisfies ChildContextBoundaryOptions;
-}
-
-function resolveSeedCwd(
-	forcedCwd: string | undefined,
-	prepared: PreparedSubagentLaunch,
-	ctx: Pick<SubagentLaunchContext, "cwd">,
-) {
-	return forcedCwd ?? prepared.runtimePaths.effectiveCwd ?? ctx.cwd;
 }
 
 function writeSeededChildSession(
 	prepared: PreparedSubagentLaunch,
 	params: Pick<SubagentParamsInput, "name">,
-	ctx: Pick<SubagentLaunchContext, "cwd" | "sessionManager">,
+	ctx: Pick<SubagentLaunchContext, "sessionManager">,
 	storage: ChildSessionStorage,
 	seedMode: Exclude<SubagentSessionMode, "standalone">,
 	boundarySystemPrompt: boolean,
-	forcedCwd: string | undefined,
+	childCwd: string,
 ) {
 	if (!prepared.sessionFile) {
 		throw new Error(
@@ -72,7 +61,7 @@ function writeSeededChildSession(
 	const seedOptions: ChildSessionSeedOptions = { activeLeafId: ctx.sessionManager.getLeafId?.() };
 
 	if (prepared.sessionTitle) seedOptions.sessionName = prepared.sessionTitle;
-	storage.seed(seedMode, prepared.sessionFile, resolveSeedCwd(forcedCwd, prepared, ctx), seedOptions);
+	storage.seed(seedMode, prepared.sessionFile, childCwd, seedOptions);
 
 	if (boundarySystemPrompt) {
 		const boundaryOptions = buildBoundaryOptions(prepared, params);
@@ -84,16 +73,16 @@ function writeSeededChildSession(
 export function seedPreparedSubagentSession(
 	prepared: PreparedSubagentLaunch,
 	params: Pick<SubagentParamsInput, "name">,
-	ctx: Pick<SubagentLaunchContext, "cwd" | "sessionManager">,
+	ctx: Pick<SubagentLaunchContext, "sessionManager">,
 	sessionMode: SubagentSessionMode,
 	noSession: boolean,
-	forcedCwd?: string,
+	childCwd: string,
 ) {
 	const seedMode = getChildSeedMode(sessionMode, noSession);
 	const boundarySystemPrompt = shouldWriteChildContextBoundary(seedMode);
 	const storage = new ChildSessionStorage(prepared.subagentSessionFile);
 
-	if (seedMode) writeSeededChildSession(prepared, params, ctx, storage, seedMode, boundarySystemPrompt, forcedCwd);
+	if (seedMode) writeSeededChildSession(prepared, params, ctx, storage, seedMode, boundarySystemPrompt, childCwd);
 
 	storage.writeExtensionEntry(prepared.effectiveExtensions);
 

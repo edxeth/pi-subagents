@@ -61,7 +61,7 @@ void describe("a trusted project never replaces a child's global system prompts"
 
 		void it(`keeps the agent dir's SYSTEM.md and APPEND_SYSTEM.md on launch (${label})`, async () => {
 			const f = fixture({ globalFiles: true });
-			const { promptArgs } = buildAppendSystemInheritancePlan({ agentDir: f.agentDir, inheritAppendSystem });
+			const { promptArgs } = buildAppendSystemInheritancePlan(f.agentDir, { inheritAppendSystem });
 
 			const prompts = await childPiPrompts(f, promptArgs, noContextFiles);
 
@@ -89,7 +89,7 @@ void describe("a trusted project never replaces a child's global system prompts"
 
 	void it("falls back to Pi's built-in base prompt, not the project's, when the agent dir has no prompt files", async () => {
 		const f = fixture({ globalFiles: false });
-		const { promptArgs } = buildAppendSystemInheritancePlan({ agentDir: f.agentDir, inheritAppendSystem: true });
+		const { promptArgs } = buildAppendSystemInheritancePlan(f.agentDir, { inheritAppendSystem: true });
 
 		const prompts = await childPiPrompts(f, promptArgs, true);
 
@@ -100,8 +100,7 @@ void describe("a trusted project never replaces a child's global system prompts"
 	void it("lets a replace-mode agent prompt replace the base prompt while keeping the global APPEND_SYSTEM.md", async () => {
 		const f = fixture({ globalFiles: true });
 
-		const { promptArgs } = buildAppendSystemInheritancePlan({
-			agentDir: f.agentDir,
+		const { promptArgs } = buildAppendSystemInheritancePlan(f.agentDir, {
 			inheritAppendSystem: true,
 			systemPromptMode: "replace",
 			systemPrompt: "Reviewer identity.",

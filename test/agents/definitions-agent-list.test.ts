@@ -15,12 +15,16 @@ import { subagentsExtension } from "../support/project.ts";
 import { SubagentsExtensionHost } from "../support/subagents-extension-host.ts";
 import { rosterBehavior } from "../support/roster-field.ts";
 import { agentListEntriesFor, effectiveAgentsFor, taskSessionModeOf } from "../support/agent-catalog.ts";
-import { getExtensionLaunchArgs } from "../../src/launch/prep.ts";
+import {
+	CHILD_EXTENSION_PATH,
+	getExtensionLaunchArgs,
+	resolveSubagentExtensions,
+} from "../../src/launch/extensions.ts";
 import { renderAgentListSection } from "../../src/agents/agent-list.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
 import { resolveDenyTools } from "../../src/tools/policy.ts";
 import { resolveEffectiveSessionMode } from "../../src/session/session-files.ts";
-import { resolveSubagentBlocking, resolveSubagentExtensions } from "../../src/launch/policy.ts";
+import { resolveSubagentBlocking } from "../../src/launch/policy.ts";
 
 function useAgentDirWithOneAgent() {
 	const configDir = join(createTestDir(), "agent-root");
@@ -52,10 +56,10 @@ void describe("agent definitions and catalog", () => {
 			"npm:@foo/bar",
 			"https://example.com/ext.ts",
 		]);
-		assert.deepEqual(getExtensionLaunchArgs(resolveSubagentExtensions(defs), "/tmp/subagent-done.ts"), [
+		assert.deepEqual(getExtensionLaunchArgs(resolveSubagentExtensions(defs), false), [
 			"--no-extensions",
 			"-e",
-			"/tmp/subagent-done.ts",
+			CHILD_EXTENSION_PATH,
 			"-e",
 			join(configDir, "extensions", "caveman.ts"),
 			"-e",
@@ -79,10 +83,10 @@ void describe("agent definitions and catalog", () => {
 		const defs = loadAgentDefaultsForTest("tester");
 		assert.equal(defs?.extensions, "none");
 		assert.deepEqual(resolveSubagentExtensions(defs), []);
-		assert.deepEqual(getExtensionLaunchArgs(resolveSubagentExtensions(defs), "/tmp/subagent-done.ts"), [
+		assert.deepEqual(getExtensionLaunchArgs(resolveSubagentExtensions(defs), false), [
 			"--no-extensions",
 			"-e",
-			"/tmp/subagent-done.ts",
+			CHILD_EXTENSION_PATH,
 		]);
 	});
 
@@ -97,10 +101,7 @@ void describe("agent definitions and catalog", () => {
 		const defs = loadAgentDefaultsForTest("tester");
 		assert.equal(defs?.extensions, "all");
 		assert.equal(resolveSubagentExtensions(defs), undefined);
-		assert.deepEqual(getExtensionLaunchArgs(resolveSubagentExtensions(defs), "/tmp/subagent-done.ts"), [
-			"-e",
-			"/tmp/subagent-done.ts",
-		]);
+		assert.deepEqual(getExtensionLaunchArgs(resolveSubagentExtensions(defs), false), ["-e", CHILD_EXTENSION_PATH]);
 	});
 
 	void it("rejects legacy extensions disable aliases", () => {
@@ -204,11 +205,7 @@ void describe("agent definitions and catalog", () => {
 		assert.ok(defs);
 		assert.equal(defs?.sessionMode, undefined);
 		assert.equal(resolveEffectiveSessionMode({ agent: "legacy" }, defs), "lineage-only");
-		assert.equal(
-			resolveSubagentBlocking({}, defs),
-			false,
-			"a leftover blocking key does not make the child synchronous",
-		);
+		assert.equal(resolveSubagentBlocking(defs), false, "a leftover blocking key does not make the child synchronous");
 		assert.equal(defs?.timeout, 30);
 	});
 

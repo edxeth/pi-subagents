@@ -56,7 +56,7 @@ function loadChild(child: LaunchArguments, loadAgentDefaults: AgentDefaultsLoade
 	const agent = Value.Check(STRING_SCHEMA, child.agent) ? child.agent : undefined;
 	const cwd = Value.Check(STRING_SCHEMA, child.cwd) ? child.cwd : undefined;
 
-	return { agent, cwd, defaults: agent ? loadAgentDefaults(agent, cwd) : null };
+	return { defaults: agent ? loadAgentDefaults(agent, cwd) : null };
 }
 
 // WARNING: the tool refuses a whole call when one child needs a pane it cannot get; that call must not hold the barrier.
@@ -65,7 +65,7 @@ function isBlockingLaunch(args: LaunchArguments, loadAgentDefaults: AgentDefault
 
 	if (children.some(({ defaults }) => defaults && isInteractiveAgent(defaults)) && refuses()) return false;
 
-	return children.some(({ agent, cwd, defaults }) => resolveSubagentBlocking({ agent, cwd }, defaults));
+	return children.some(({ defaults }) => resolveSubagentBlocking(defaults));
 }
 
 function isBlockingResume(args: LaunchArguments, refuses: RefusesInteractive) {

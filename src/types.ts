@@ -149,7 +149,6 @@ export interface RunningSubagent {
 	timeoutKillFailed?: boolean;
 	resultOwner?: { kind: CompletedDelivery; ownerId: string };
 	completionPromise?: Promise<SubagentResult>;
-	spawnWidthSlotAcquired?: boolean;
 	surface?: string;
 	surfaceOwner?: SurfaceOwner;
 	herdrPlacementPolicy?: HerdrPlacementPolicy;

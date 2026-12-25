@@ -55,12 +55,12 @@ void describe("child launch plan", () => {
 		assert.equal(plan.runtimePaths.targetCwdForSession, join(cwd, "launch-cwd"));
 		assert.ok(plan.subagentSessionFile.startsWith(`${parentSessionDir}/`));
 
-		assert.equal(plan.capability.tools, "read,bash");
-		assert.equal(plan.capability.skills, "none");
-		assert.equal(plan.capability.injectSkills, undefined);
-		assert.deepEqual(plan.capability.extensions, []);
-		assert.deepEqual([...plan.capability.denySet].toSorted(), ["bash", "subagent", "subagent_kill", "subagent_resume"]);
-		assert.deepEqual(plan.capability.skillLaunchPlan.launchArgs, ["--no-skills"]);
+		assert.equal(plan.effectiveTools, "read,bash");
+		assert.equal(plan.effectiveSkills, "none");
+		assert.equal(plan.effectiveInjectSkills, undefined);
+		assert.deepEqual(plan.effectiveExtensions, []);
+		assert.deepEqual([...plan.denySet].toSorted(), ["bash", "subagent", "subagent_kill", "subagent_resume"]);
+		assert.deepEqual(plan.skillLaunchPlan.launchArgs, ["--no-skills"]);
 	});
 
 	void it("reuses an unfiltered configured npm package from the child Pi root", async () => {
@@ -100,7 +100,7 @@ void describe("child launch plan", () => {
 			mode: "background",
 		});
 
-		assert.deepEqual(plan.capability.extensions, [packageRoot]);
+		assert.deepEqual(plan.effectiveExtensions, [packageRoot]);
 	});
 
 	void it("reuses an exactly configured Git package from the child Pi root", async () => {
@@ -137,7 +137,7 @@ void describe("child launch plan", () => {
 			mode: "background",
 		});
 
-		assert.deepEqual(plan.capability.extensions, [packageRoot]);
+		assert.deepEqual(plan.effectiveExtensions, [packageRoot]);
 	});
 
 	void it("keeps Git on temporary resolution when the requested ref differs", async () => {
@@ -169,7 +169,7 @@ void describe("child launch plan", () => {
 			mode: "background",
 		});
 
-		assert.deepEqual(plan.capability.extensions, ["git:github.com/example/footer-extension@v1"]);
+		assert.deepEqual(plan.effectiveExtensions, ["git:github.com/example/footer-extension@v1"]);
 	});
 
 	void it("keeps temporary resolution when a configured npm package is not installed", async () => {
@@ -194,7 +194,7 @@ void describe("child launch plan", () => {
 			mode: "background",
 		});
 
-		assert.deepEqual(plan.capability.extensions, ["npm:missing-footer"]);
+		assert.deepEqual(plan.effectiveExtensions, ["npm:missing-footer"]);
 	});
 
 	void it("does not reuse project packages for an untrusted background child", async () => {
@@ -231,14 +231,14 @@ void describe("child launch plan", () => {
 			mode: "background",
 		});
 
-		assert.deepEqual(background.capability.extensions, ["npm:project-footer"]);
+		assert.deepEqual(background.effectiveExtensions, ["npm:project-footer"]);
 
 		const interactive = await buildChildLaunchPlan({
 			...base,
 			mode: "interactive",
 		});
 
-		assert.deepEqual(interactive.capability.extensions, [projectPackageRoot]);
+		assert.deepEqual(interactive.effectiveExtensions, [projectPackageRoot]);
 	});
 
 	void it("resolves a named skill by the launched child's project trust, flags included", async () => {
@@ -256,7 +256,7 @@ void describe("child launch plan", () => {
 					parentSessionDir: join(cwd, "parent-sessions"),
 					mode,
 				})
-			).capability.skillLaunchPlan.launchArgs.at(-1);
+			).skillLaunchPlan.launchArgs.at(-1);
 
 		assert.equal(await skillPath("interactive", true), projectReview);
 		assert.equal(await skillPath("interactive", false), globalReview);
@@ -294,7 +294,7 @@ void describe("child launch plan", () => {
 			mode: "background",
 		});
 
-		assert.deepEqual(plan.capability.extensions, [projectPackageRoot]);
+		assert.deepEqual(plan.effectiveExtensions, [projectPackageRoot]);
 	});
 
 	void it("keeps explicitly versioned npm sources on Pi's temporary resolver", async () => {
@@ -321,7 +321,7 @@ void describe("child launch plan", () => {
 			mode: "background",
 		});
 
-		assert.deepEqual(plan.capability.extensions, ["npm:pi-fancy-footer@1.3.2"]);
+		assert.deepEqual(plan.effectiveExtensions, ["npm:pi-fancy-footer@1.3.2"]);
 	});
 
 	void it("accepts Pi thinking levels and reads any other suffix as part of the model id", async () => {
@@ -646,5 +646,30 @@ void describe("child launch plan", () => {
 		});
 
 		assert.equal(plan.effectiveModelRef, "ext-provider/custom-model");
+	});
+
+	void it("resolves modelSource: launch-override, agent, parent, or omitted", async () => {
+		const cwd = createTestDir();
+
+		const modelSource = async (
+			override: { model?: string; thinking?: string },
+			agentModel: string | undefined,
+			parentModelRef: string | undefined,
+		) =>
+			(
+				await buildChildLaunchPlan({
+					params: { name: "child", task: "t", title: "T", agent: "helper", ...override },
+					agentDefs: { model: agentModel },
+					parentCwd: cwd,
+					parentSessionDir: join(cwd, "parent-sessions"),
+					parentModelRef,
+				})
+			).modelSource;
+
+		assert.equal(await modelSource({ model: "p/m1" }, "p/agent", "p/parent"), "launch-override");
+		assert.equal(await modelSource({ thinking: "high" }, undefined, "p/parent"), "launch-override");
+		assert.equal(await modelSource({}, "p/agent", "p/parent"), "agent");
+		assert.equal(await modelSource({}, undefined, "p/parent"), "parent");
+		assert.equal(await modelSource({}, undefined, undefined), undefined);
 	});
 });

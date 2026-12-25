@@ -8,7 +8,7 @@ import {
 	toolLaunchArgsFor,
 	isSpawningAllowedWithBudget,
 } from "../../../test/support/launch-plans.ts";
-import { getExtensionLaunchArgs, getSubagentsExtensionPath } from "../../launch/prep.ts";
+import { CHILD_EXTENSION_PATH, getExtensionLaunchArgs, SUBAGENTS_EXTENSION_PATH } from "../../launch/extensions.ts";
 import { withToolWarning } from "../../launch/tool/subagent-tools.ts";
 
 void describe("tool policy", () => {
@@ -321,9 +321,8 @@ void describe("tool policy", () => {
 			assert.equal(isSpawningAllowedWithBudget(1), true);
 		});
 
-		void it("treats a null budget or a missing spawn policy as no grant", () => {
+		void it("treats a null budget as no grant", () => {
 			assert.equal(isSpawningAllowedWithBudget(null), false);
-			assert.equal(isSpawningAllowedWithBudget(undefined), false);
 		});
 	});
 
@@ -342,10 +341,10 @@ void describe("tool policy", () => {
 							`npm:pi-subagents@npm:${name}@3`,
 							`npm:alias@npm:${name}`,
 						]) {
-							const expected = ["--no-extensions", "-e", "/tmp/done.ts", "-e", spec];
+							const expected = ["--no-extensions", "-e", CHILD_EXTENSION_PATH, "-e", spec];
 
-							if (needsSpawning) expected.push("-e", getSubagentsExtensionPath());
-							assert.deepEqual(getExtensionLaunchArgs([spec], "/tmp/done.ts", true), expected);
+							if (needsSpawning) expected.push("-e", SUBAGENTS_EXTENSION_PATH);
+							assert.deepEqual(getExtensionLaunchArgs([spec], true), expected);
 						}
 					}
 				}),
@@ -353,46 +352,46 @@ void describe("tool policy", () => {
 		});
 
 		void it("force-loads pi-subagents when an extensions list would drop it from a granted child", () => {
-			assert.deepEqual(getExtensionLaunchArgs(["npm:pi-fancy-footer"], "/tmp/subagent-done.ts", true), [
+			assert.deepEqual(getExtensionLaunchArgs(["npm:pi-fancy-footer"], true), [
 				"--no-extensions",
 				"-e",
-				"/tmp/subagent-done.ts",
+				CHILD_EXTENSION_PATH,
 				"-e",
 				"npm:pi-fancy-footer",
 				"-e",
-				getSubagentsExtensionPath(),
+				SUBAGENTS_EXTENSION_PATH,
 			]);
 		});
 
 		void it("leaves the extension list alone for a child without a spawn grant", () => {
-			assert.deepEqual(getExtensionLaunchArgs(["npm:pi-fancy-footer"], "/tmp/subagent-done.ts", false), [
+			assert.deepEqual(getExtensionLaunchArgs(["npm:pi-fancy-footer"], false), [
 				"--no-extensions",
 				"-e",
-				"/tmp/subagent-done.ts",
+				CHILD_EXTENSION_PATH,
 				"-e",
 				"npm:pi-fancy-footer",
 			]);
 		});
 
 		void it("does not force-load pi-subagents twice when the list already names it", () => {
-			assert.deepEqual(getExtensionLaunchArgs(["npm:pi-subagents"], "/tmp/subagent-done.ts", true), [
+			assert.deepEqual(getExtensionLaunchArgs(["npm:pi-subagents"], true), [
 				"--no-extensions",
 				"-e",
-				"/tmp/subagent-done.ts",
+				CHILD_EXTENSION_PATH,
 				"-e",
 				"npm:pi-subagents",
 			]);
-			assert.deepEqual(
-				getExtensionLaunchArgs(["/home/u/.pi/agent/extensions/pi-subagents/src/index.ts"], "/tmp/done.ts", true),
-				["--no-extensions", "-e", "/tmp/done.ts", "-e", "/home/u/.pi/agent/extensions/pi-subagents/src/index.ts"],
-			);
+			assert.deepEqual(getExtensionLaunchArgs(["/home/u/.pi/agent/extensions/pi-subagents/src/index.ts"], true), [
+				"--no-extensions",
+				"-e",
+				CHILD_EXTENSION_PATH,
+				"-e",
+				"/home/u/.pi/agent/extensions/pi-subagents/src/index.ts",
+			]);
 		});
 
 		void it("keeps inherited extensions untouched when the agent sets no extensions list", () => {
-			assert.deepEqual(getExtensionLaunchArgs(undefined, "/tmp/subagent-done.ts", true), [
-				"-e",
-				"/tmp/subagent-done.ts",
-			]);
+			assert.deepEqual(getExtensionLaunchArgs(undefined, true), ["-e", CHILD_EXTENSION_PATH]);
 		});
 	});
 });

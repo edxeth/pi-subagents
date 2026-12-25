@@ -1,5 +1,6 @@
 import { SPAWNING_TOOL_NAMES } from "../tools/tool-names.ts";
-import type { SpawnGrant } from "./child-launch-env.ts";
+import type { AgentDefaults } from "../agents/definitions.ts";
+import { parseSpawnEnv, type SpawnGrant } from "./child-launch-env.ts";
 import { resolveSpawnWidth } from "./spawn-width.ts";
 
 export interface SpawnPolicyInput {
@@ -18,7 +19,6 @@ export interface SpawnPolicyInput {
 export interface SpawnPolicyResult {
 	allowed: boolean;
 	reason?: string;
-	failingSide?: "whitelist" | "visible-to" | "budget";
 	childBudget: number | null;
 	spawnableAgents: string[] | true;
 	effectiveWidth: number | null;
@@ -63,53 +63,40 @@ function getEffectiveWidth(input: SpawnPolicyInput) {
 	return resolveSpawnWidth({ kind: "child" }, [input.targetSpawnWidth, input.envWidthCeiling]);
 }
 
-export function resolveSpawnPolicy(input: SpawnPolicyInput) {
-	const childBudget = getChildBudget(input);
-
-	const spawnableAgents =
-		input.targetSpawning === false ? [] : input.targetSpawning === true ? true : [...input.targetSpawning];
-
-	const effectiveWidth = getEffectiveWidth(input);
-
+function spawnRefusal(input: SpawnPolicyInput) {
 	if (!isCallerAllowedToSpawn(input.callerSpawnable, input.targetAgent)) {
-		return {
-			allowed: false,
-			reason: `Launch whitelist does not include target agent "${input.targetAgent}".`,
-			failingSide: "whitelist",
-			childBudget,
-			spawnableAgents,
-			effectiveWidth,
-		} satisfies SpawnPolicyResult;
+		return `Launch whitelist does not include target agent "${input.targetAgent}".`;
 	}
 
 	if (!isVisibleToCaller(input.callerAgent, input.targetVisibleTo)) {
-		return {
-			allowed: false,
-			reason: `Target visible-to policy does not include this caller for agent "${input.targetAgent}".`,
-			failingSide: "visible-to",
-			childBudget,
-			spawnableAgents,
-			effectiveWidth,
-		} satisfies SpawnPolicyResult;
+		return `Target visible-to policy does not include this caller for agent "${input.targetAgent}".`;
 	}
 
-	if (input.callerBudget !== null && input.callerBudget <= 0) {
-		return {
-			allowed: false,
-			reason: "Launch budget is exhausted.",
-			failingSide: "budget",
-			childBudget,
-			spawnableAgents,
-			effectiveWidth,
-		} satisfies SpawnPolicyResult;
-	}
+	return input.callerBudget !== null && input.callerBudget <= 0 ? "Launch budget is exhausted." : undefined;
+}
+
+export function resolveSpawnPolicy(input: SpawnPolicyInput) {
+	const reason = spawnRefusal(input);
 
 	return {
-		allowed: true,
-		childBudget,
-		spawnableAgents,
-		effectiveWidth,
+		allowed: reason === undefined,
+		reason,
+		childBudget: getChildBudget(input),
+		spawnableAgents:
+			input.targetSpawning === false ? [] : input.targetSpawning === true ? true : [...input.targetSpawning],
+		effectiveWidth: getEffectiveWidth(input),
 	} satisfies SpawnPolicyResult;
+}
+
+export function launchSpawnPolicy(targetAgent: string, agentDefs: AgentDefaults | null) {
+	return resolveSpawnPolicy({
+		...parseSpawnEnv(),
+		targetAgent,
+		targetSpawning: agentDefs?.spawning ?? false,
+		targetSpawnDepth: agentDefs?.spawnDepth,
+		targetSpawnWidth: agentDefs?.spawnWidth,
+		targetVisibleTo: agentDefs?.visibleTo ?? ["all"],
+	});
 }
 
 export function narrowSpawnBudget(

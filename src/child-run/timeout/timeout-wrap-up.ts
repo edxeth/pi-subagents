@@ -1,8 +1,6 @@
 import { spawn, type SpawnOptions } from "node:child_process";
 import { once } from "node:events";
-import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 import { launchedAppendSystemPrompt } from "../../launch/append-system.ts";
 import { childLaunchEnv, INHERITED, placeChildInSurface } from "../../launch/child-launch-env.ts";
 import { launcherFacts } from "../../launch/launcher-facts.ts";
@@ -11,11 +9,8 @@ import { endChildInput } from "../../launch/process/child-input.ts";
 import { getPiInvocation, getSubagentChildProcessEnv } from "../../launch/process/child-command.ts";
 import { resolveDenyEnvPatterns } from "../../launch/process/child-env.ts";
 import { parseEnvString } from "../../launch/process/env.ts";
-import {
-	getExtensionLaunchArgs,
-	getPersistedPromptLaunchArgs,
-	getPersistedSessionParityArgs,
-} from "../../launch/prep.ts";
+import { getExtensionLaunchArgs } from "../../launch/extensions.ts";
+import { getPersistedPromptLaunchArgs, getPersistedSessionParityArgs } from "../../launch/prep.ts";
 import { writeResumeTaskArtifact } from "../../launch/prompt-artifacts.ts";
 import { buildResumePiArgs, getResumeCwd } from "../../resume/resume.ts";
 import { persistedUserAgentConfigDir } from "../../launch/process/runtime-paths.ts";
@@ -121,13 +116,11 @@ async function getWrapUpLaunchParts(running: RunningSubagent, signal?: AbortSign
 	const metadata = running.launchMetadata;
 
 	if (!metadata) throw new Error("The original launch metadata is unavailable.");
-	const subagentDonePath = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "child", "subagent-done.ts");
-
 	const invocationMetadata = { ...metadata };
 
 	if (running.modelRef) invocationMetadata.modelRef = running.modelRef;
 
-	const extensionArgs = getExtensionLaunchArgs(invocationMetadata.extensions, subagentDonePath, false);
+	const extensionArgs = getExtensionLaunchArgs(invocationMetadata.extensions, false);
 
 	const parityArgs = [
 		...getPersistedPromptLaunchArgs(invocationMetadata),

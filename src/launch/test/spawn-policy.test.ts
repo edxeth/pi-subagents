@@ -69,14 +69,14 @@ void describe("spawn policy", () => {
 		assert.equal(cycleEdge.childBudget, null);
 		const exhausted = resolvePolicy({ callerBudget: 0 });
 		assert.equal(exhausted.allowed, false);
-		assert.equal(exhausted.failingSide, "budget");
+		assert.match(exhausted.reason ?? "", /budget is exhausted/);
 	});
 
 	void it("denies a target outside the caller spawnable list", () => {
 		assert.equal(resolvePolicy({ callerSpawnable: ["agent-b"], targetAgent: "agent-b" }).allowed, true);
 		const rejected = resolvePolicy({ callerSpawnable: ["agent-b"], targetAgent: "agent-c" });
 		assert.equal(rejected.allowed, false);
-		assert.equal(rejected.failingSide, "whitelist");
+		assert.match(rejected.reason ?? "", /whitelist does not include target agent "agent-c"/);
 		assert.equal(resolvePolicy({ callerSpawnable: true, targetAgent: "agent-c" }).allowed, true);
 	});
 
@@ -84,7 +84,7 @@ void describe("spawn policy", () => {
 		assert.equal(resolvePolicy({ callerAgent: null, targetVisibleTo: ["all"] }).allowed, true);
 		const rootOnly = resolvePolicy({ callerAgent: "child", targetVisibleTo: ["root"] });
 		assert.equal(rootOnly.allowed, false);
-		assert.equal(rootOnly.failingSide, "visible-to");
+		assert.match(rootOnly.reason ?? "", /visible-to policy does not include this caller/);
 		assert.equal(resolvePolicy({ callerAgent: null, targetVisibleTo: ["root"] }).allowed, true);
 		assert.equal(resolvePolicy({ callerAgent: "agent-a", targetVisibleTo: ["agent-a"] }).allowed, true);
 		assert.equal(resolvePolicy({ callerAgent: "agent-a", targetVisibleTo: ["root", "agent-a"] }).allowed, true);

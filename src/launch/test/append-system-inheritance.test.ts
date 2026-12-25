@@ -5,10 +5,20 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { createTestDir } from "../../../test/support/fixture-kit.ts";
-import { buildAppendSystemInheritancePlan } from "../append-system.ts";
+import { buildAppendSystemInheritancePlan, launchedAppendSystemPrompt } from "../append-system.ts";
+import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "../context-boundary.ts";
 import { getPersistedPromptLaunchArgs } from "../prep.ts";
 
-const BOUNDARY = "Child boundary instructions.";
+const BOUNDARY = CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT;
+
+type PromptMetadata = Parameters<typeof launchedAppendSystemPrompt>[0];
+
+function plan(agentDir: string, metadata: PromptMetadata) {
+	return {
+		...buildAppendSystemInheritancePlan(agentDir, metadata),
+		inheritedAppendText: launchedAppendSystemPrompt(metadata),
+	};
+}
 
 function emptyAgentDir() {
 	return createTestDir();
@@ -16,7 +26,7 @@ function emptyAgentDir() {
 
 void describe("APPEND_SYSTEM inheritance launch policy", () => {
 	void it("suppresses discovered APPEND_SYSTEM content by default", () => {
-		assert.deepEqual(buildAppendSystemInheritancePlan({ agentDir: emptyAgentDir(), inheritAppendSystem: false }), {
+		assert.deepEqual(plan(emptyAgentDir(), { inheritAppendSystem: false }), {
 			promptArgs: ["--system-prompt", "", "--append-system-prompt", ""],
 			inheritedAppendText: "",
 			agentSystemPrompt: undefined,
@@ -28,7 +38,7 @@ void describe("APPEND_SYSTEM inheritance launch policy", () => {
 		writeFileSync(join(agentDir, "SYSTEM.md"), "marker: global system");
 		writeFileSync(join(agentDir, "APPEND_SYSTEM.md"), "marker: global append");
 
-		assert.deepEqual(buildAppendSystemInheritancePlan({ agentDir, inheritAppendSystem: true }), {
+		assert.deepEqual(plan(agentDir, { inheritAppendSystem: true }), {
 			promptArgs: [
 				"--system-prompt",
 				join(agentDir, "SYSTEM.md"),
@@ -42,12 +52,11 @@ void describe("APPEND_SYSTEM inheritance launch policy", () => {
 
 	void it("carries append-mode identity and boundary in the child env when inheritance is enabled", () => {
 		assert.deepEqual(
-			buildAppendSystemInheritancePlan({
-				agentDir: emptyAgentDir(),
+			plan(emptyAgentDir(), {
 				inheritAppendSystem: true,
 				systemPromptMode: "append",
 				systemPrompt: "Reviewer identity.",
-				boundarySystemPrompt: BOUNDARY,
+				boundarySystemPrompt: true,
 			}),
 			{
 				promptArgs: ["--system-prompt", "", "--append-system-prompt", ""],
@@ -59,12 +68,11 @@ void describe("APPEND_SYSTEM inheritance launch policy", () => {
 
 	void it("keeps replace-mode identity native while injecting only additional child text", () => {
 		assert.deepEqual(
-			buildAppendSystemInheritancePlan({
-				agentDir: emptyAgentDir(),
+			plan(emptyAgentDir(), {
 				inheritAppendSystem: true,
 				systemPromptMode: "replace",
 				systemPrompt: "Reviewer identity.",
-				boundarySystemPrompt: BOUNDARY,
+				boundarySystemPrompt: true,
 			}),
 			{
 				promptArgs: ["--system-prompt", "Reviewer identity.", "--append-system-prompt", ""],
@@ -100,12 +108,11 @@ void describe("APPEND_SYSTEM inheritance launch policy", () => {
 
 	void it("uses Pi append flags when inheritance is disabled", () => {
 		assert.deepEqual(
-			buildAppendSystemInheritancePlan({
-				agentDir: emptyAgentDir(),
+			plan(emptyAgentDir(), {
 				inheritAppendSystem: false,
 				systemPromptMode: "append",
 				systemPrompt: "Reviewer identity.",
-				boundarySystemPrompt: BOUNDARY,
+				boundarySystemPrompt: true,
 			}),
 			{
 				promptArgs: [

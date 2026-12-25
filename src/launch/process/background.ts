@@ -1,7 +1,5 @@
 import { launchAddresses, stampRunStart } from "../child-launch-env.ts";
 import { spawn, type ChildProcess } from "node:child_process";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { getSubagentDisplayTitle } from "../../agents/titles.ts";
 import type { AgentDefaults } from "../../agents/definitions.ts";
 import { clearSubagentExitSidecar } from "../../session/exit-sidecar.ts";
@@ -17,7 +15,7 @@ import { buildAppendSystemInheritancePlan } from "../append-system.ts";
 import { startHostedBackgroundChild } from "./background-host.ts";
 import { getPiInvocation, getSubagentChildProcessEnv } from "./child-command.ts";
 import { resolveDenyEnvPatterns } from "./child-env.ts";
-import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "../context-boundary.ts";
+import { getApprovalLaunchArgs, getFlagsLaunchArgs } from "./child-project-trust.ts";
 import { coordinateSubagentLaunch, type CoordinatedSubagentLaunch } from "../launch-coordinator.ts";
 import {
 	resolveSubagentNoContextFiles,
@@ -27,15 +25,12 @@ import {
 	resolveSubagentIdleAlert,
 } from "../policy.ts";
 import {
-	getApprovalLaunchArgs,
-	getFlagsLaunchArgs,
 	getPreparedExtensionLaunchArgs,
 	getPreparedModelArgs,
 	getPreparedDirectTask,
 	getPreparedRoleBlock,
 	getPreparedSessionLaunchArgs,
 	getPreparedSkillInjection,
-	getPreparedSkillList,
 	isPreparedChildSpawningAllowed,
 	type PreparedSubagentLaunch,
 	type SubagentLaunchContext,
@@ -74,11 +69,11 @@ export async function buildBackgroundLaunchPlan(
 		verifierRun?: PersistedVerifierRunLaunchMetadata;
 	} = {},
 ) {
-	const launch = await coordinateSubagentLaunch(
-		params,
-		{ ...ctx, autoExit: true },
-		{ mode: "background", provisionedWorktree: options.provisionedWorktree, verifierRun: options.verifierRun },
-	);
+	const launch = await coordinateSubagentLaunch(params, ctx, {
+		mode: "background",
+		provisionedWorktree: options.provisionedWorktree,
+		verifierRun: options.verifierRun,
+	});
 
 	return runDiscardingOnFailure(launch.worktree, () => planCoordinatedBackgroundLaunch(launch, params, ctx, options));
 }
@@ -90,7 +85,6 @@ async function planCoordinatedBackgroundLaunch(
 	options: { frozenTaskArg?: string; frozenFullTask?: string; spawningDenied?: boolean },
 ) {
 	const { prepared, directTask } = launch;
-	const subagentDonePath = join(dirname(dirname(dirname(fileURLToPath(import.meta.url)))), "child", "subagent-done.ts");
 	let fullTask: string;
 
 	if (options.frozenFullTask !== undefined) {
@@ -98,11 +92,11 @@ async function planCoordinatedBackgroundLaunch(
 	} else {
 		const roleBlock = getPreparedRoleBlock(prepared);
 
-		const modeHint = prepared.agentDefs?.autoExit
+		const modeHint = prepared.autoExit
 			? "Complete your task autonomously."
 			: "Manual lifecycle: do not stop after your final text. After completing the task, you MUST call the subagent_done tool unless you intentionally need the human operator to terminate this session. If operator close is required, say exactly `MANUAL CLOSE REQUIRED:` followed by the reason and wait.";
 
-		const summaryInstruction = prepared.agentDefs?.autoExit
+		const summaryInstruction = prepared.autoExit
 			? "Your FINAL assistant message should summarize what you accomplished."
 			: "Your FINAL assistant message before calling subagent_done, or before asking for manual close, should summarize what you accomplished. After that final message, immediately call subagent_done.";
 
@@ -121,23 +115,16 @@ async function planCoordinatedBackgroundLaunch(
 		if (skillInjection) fullTask = `${skillInjection}\n\n${fullTask}`;
 	}
 
-	const args: string[] = [
-		"-p",
-		...getPreparedSessionLaunchArgs(prepared),
-		...getPreparedExtensionLaunchArgs(prepared, subagentDonePath),
-	];
+	const args: string[] = ["-p", ...getPreparedSessionLaunchArgs(prepared), ...getPreparedExtensionLaunchArgs(prepared)];
 
 	args.push(...getPreparedModelArgs(prepared));
 
 	if (resolveSubagentNoContextFiles(prepared.agentDefs)) args.push("--no-context-files");
 
-	const appendSystemPlan = buildAppendSystemInheritancePlan({
-		agentDir: prepared.runtimePaths.effectiveAgentConfigDir,
-		inheritAppendSystem: launch.launchMetadata.inheritAppendSystem === true,
-		systemPromptMode: launch.launchMetadata.systemPromptMode,
-		systemPrompt: launch.launchMetadata.systemPrompt,
-		boundarySystemPrompt: launch.boundarySystemPrompt ? CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT : undefined,
-	});
+	const appendSystemPlan = buildAppendSystemInheritancePlan(
+		prepared.runtimePaths.effectiveAgentConfigDir,
+		launch.launchMetadata,
+	);
 
 	args.push(...appendSystemPlan.promptArgs);
 	args.push(...getApprovalLaunchArgs(prepared.agentDefs, "background"));
@@ -153,7 +140,7 @@ async function planCoordinatedBackgroundLaunch(
 
 	const taskArg = options.frozenTaskArg ?? `@${writeTaskArtifact(params.name, fullTask, ctx)}`;
 
-	for (const promptArg of buildPiPromptArgs(getPreparedSkillList(prepared), taskArg, directTask)) {
+	for (const promptArg of buildPiPromptArgs([], taskArg, directTask)) {
 		args.push(promptArg);
 	}
 
@@ -206,7 +193,7 @@ function buildBackgroundRunningRecord(
 		parentClosePolicy: resolveSubagentParentClosePolicy(prepared.agentDefs),
 		blocking: params.blocking ?? false,
 		async: resolveBackgroundAsyncFlag(params),
-		autoExit: prepared.agentDefs?.autoExit ?? false,
+		autoExit: prepared.autoExit ?? false,
 		noSession: launch.noSession,
 		reportContextUsage: resolveSubagentReportContextUsage(prepared.agentDefs),
 		...resolveSubagentTimeoutState(prepared.agentDefs),
@@ -259,7 +246,7 @@ export async function launchBackgroundSubagentWithRuntime(
 
 	clearSubagentExitSidecar(prepared.subagentSessionFile);
 
-	const cwd = launch.forcedCwd ?? prepared.runtimePaths.effectiveCwd ?? ctx.cwd;
+	const cwd = launch.childCwd;
 	const parentClosePolicy = resolveSubagentParentClosePolicy(prepared.agentDefs);
 	let outputSink: ((tail: string) => void) | undefined;
 

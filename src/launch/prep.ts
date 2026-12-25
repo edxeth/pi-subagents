@@ -1,6 +1,5 @@
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { AgentDefaults } from "../agents/definitions.ts";
 import { getAgentConfigDir, loadAgentDefaults as loadAgentDefaultsFromDefinitions } from "../agents/definitions.ts";
 import { trustedAgentProjectCwd } from "../agents/project-agent-trust.ts";
@@ -12,25 +11,19 @@ import {
 } from "../session/session-files.ts";
 import { childHelperGetsExecCommand, getSubagentToolLaunchArgs } from "../tools/policy.ts";
 import { SPAWNING_TOOL_NAMES } from "../tools/tool-names.ts";
-import {
-	type ChildLaunchFacts,
-	childLaunchEnv,
-	INHERITED,
-	parseSpawnEnv,
-	withoutSpawnVariables,
-} from "./child-launch-env.ts";
+import { type ChildLaunchFacts, childLaunchEnv, INHERITED, withoutSpawnVariables } from "./child-launch-env.ts";
 import { launcherFacts } from "./launcher-facts.ts";
-import { resolveSpawnPolicy, type SpawnPolicyResult } from "./spawn-policy.ts";
+import { launchSpawnPolicy, type SpawnPolicyResult } from "./spawn-policy.ts";
 import type { RunningSubagent, SubagentParamsInput } from "../types.ts";
 import { assertStoredPolicyValid } from "../session/launch-metadata-reader.ts";
 import { buildAppendSystemInheritancePlan } from "./append-system.ts";
-import { buildChildLaunchPlan, type ModelRegistryLike } from "./child-launch-plan.ts";
+import { buildChildLaunchPlan, type ChildLaunchPlan, type ModelRegistryLike } from "./child-launch-plan.ts";
+import { getExtensionLaunchArgs } from "./extensions.ts";
 import {
 	getFlagsLaunchArgs,
 	getPersistedApprovalLaunchArgs,
 	persistedChildTrustsProject,
 } from "./process/child-project-trust.ts";
-import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
 import { parseEnvString } from "./process/env.ts";
 import { getLaunchEnvCollisions } from "./launch-overrides.ts";
 import { openParentInbox } from "../messaging/parent-inbox.ts";
@@ -38,7 +31,7 @@ import { openTreeDirectory } from "../messaging/tree/tree-identity.ts";
 import { removeEphemeralSession } from "../session/ephemeral-session.ts";
 import { newRunUsageFile } from "../session/run-usage.ts";
 import { completeMessageRules, launchMessageRules } from "../messaging/message-rules.ts";
-import { resolveSubagentNoSession, shouldPersistNoSessionForTimeoutWrapUp } from "./policy.ts";
+import { resolveSubagentAutoExit, resolveSubagentNoSession, shouldPersistNoSessionForTimeoutWrapUp } from "./policy.ts";
 import {
 	persistedUserAgentConfigDir,
 	type ResolvedSubagentRuntimePaths,
@@ -50,10 +43,6 @@ import {
 	formatInjectedSkills,
 	type SkillLaunchPlan,
 } from "./skills/skills.ts";
-
-export { normalizeModelRef, resolveAvailableModelRef } from "./child-launch-plan.ts";
-
-export { childTrustsProject, getApprovalLaunchArgs, getFlagsLaunchArgs } from "./process/child-project-trust.ts";
 
 export interface SubagentLaunchContext {
 	sessionManager: {
@@ -72,109 +61,42 @@ export interface SubagentLaunchContext {
 	parentThinking?: string;
 }
 
-export interface PreparedSubagentLaunch {
-	agentDefs: AgentDefaults | null;
-	effectiveModel?: string;
-	effectiveThinking?: string;
-	effectiveModelRef?: string;
-	effectiveTools?: string;
-	effectiveSkills?: string;
-	effectiveInjectSkills?: string;
-	skillLaunchPlan: SkillLaunchPlan;
+export interface PreparedSubagentLaunch extends ChildLaunchPlan {
 	sessionFile: string | null;
-	runtimePaths: ResolvedSubagentRuntimePaths;
-	subagentSessionFile: string;
-	sessionTitle?: string;
-	denySet: Set<string>;
-	effectiveExtensions?: string[];
 	identity: string;
 	identityInSystemPrompt: boolean;
-	agentAutoExit?: boolean;
-	spawnPolicy?: SpawnPolicyResult;
+	autoExit?: boolean;
+	spawnPolicy: SpawnPolicyResult;
 }
 
 function loadAgentDefaults(agentName: string, cwdHint: string | null | undefined, ctx: SubagentLaunchContext) {
 	return loadAgentDefaultsFromDefinitions(agentName, cwdHint, ctx.cwd, resolveSubagentCwd, trustedAgentProjectCwd(ctx));
 }
 
-function resolvePreparedSpawnPolicy(params: SubagentParamsInput, agentDefs: AgentDefaults | null) {
-	const callerEnv = parseSpawnEnv();
-
-	return resolveSpawnPolicy({
-		callerAgent: callerEnv.callerAgent,
-		targetAgent: params.agent,
-		callerBudget: callerEnv.callerBudget,
-		callerSpawnable: callerEnv.callerSpawnable,
-		targetSpawning: agentDefs?.spawning ?? false,
-		targetSpawnDepth: agentDefs?.spawnDepth,
-		targetSpawnWidth: agentDefs?.spawnWidth,
-		targetVisibleTo: agentDefs?.visibleTo ?? ["all"],
-		envDepthCeiling: callerEnv.envDepthCeiling,
-		envWidthCeiling: callerEnv.envWidthCeiling,
-	});
-}
-
-export async function prepareSubagentLaunch(
-	params: SubagentParamsInput,
-	ctx: SubagentLaunchContext,
-	mode: ResumeMode = "background",
-) {
+export async function prepareSubagentLaunch(params: SubagentParamsInput, ctx: SubagentLaunchContext, mode: ResumeMode) {
 	const agentDefs = params.agent ? loadAgentDefaults(params.agent, params.cwd, ctx) : null;
-	const spawnPolicy = resolvePreparedSpawnPolicy(params, agentDefs);
-	const agentAutoExit = agentDefs?.autoExit;
-
-	if (ctx.autoExit !== undefined && agentDefs) {
-		agentDefs.autoExit = ctx.autoExit;
-	}
-
 	const sessionFile = ctx.sessionManager.getSessionFile() ?? null;
-	const parentSessionDir = sessionFile !== null ? dirname(sessionFile) : join(tmpdir(), "pi-subagents", "parentless");
 
 	const childLaunchPlan = await buildChildLaunchPlan({
 		params,
 		agentDefs,
 		parentCwd: ctx.cwd,
-		parentSessionDir,
+		parentSessionDir: sessionFile !== null ? dirname(sessionFile) : join(tmpdir(), "pi-subagents", "parentless"),
 		modelRegistry: ctx.modelRegistry,
 		parentModelRef: ctx.parentModelRef,
 		parentThinking: ctx.parentThinking,
 		mode,
 	});
 
-	const { effectiveModel, effectiveThinking, effectiveModelRef, runtimePaths, subagentSessionFile, sessionTitle } =
-		childLaunchPlan;
-
-	const {
-		tools: effectiveTools,
-		skills: effectiveSkills,
-		injectSkills: effectiveInjectSkills,
-		denySet,
-		extensions: effectiveExtensions,
-		skillLaunchPlan,
-	} = childLaunchPlan.capability;
-
 	const identity = buildIdentityBlock(agentDefs, params.systemPrompt);
-	const identityInSystemPrompt = !!(agentDefs?.systemPromptMode && identity);
 
 	return {
-		agentDefs,
-		effectiveModel,
-		effectiveThinking,
-		effectiveModelRef,
-		effectiveTools,
-		effectiveSkills,
-		effectiveInjectSkills,
-		skillLaunchPlan,
+		...childLaunchPlan,
 		sessionFile,
-		runtimePaths,
-		subagentSessionFile: params.sessionFile ?? subagentSessionFile,
-		sessionTitle,
-		denySet,
-		effectiveExtensions,
 		identity,
-		identityInSystemPrompt,
-		agentAutoExit,
-		spawnPolicy,
+		identityInSystemPrompt: !!(agentDefs?.systemPromptMode && identity),
+		autoExit: ctx.autoExit ?? resolveSubagentAutoExit(agentDefs, mode),
+		spawnPolicy: launchSpawnPolicy(params.agent, agentDefs),
 	} satisfies PreparedSubagentLaunch;
 }
 
@@ -189,66 +111,19 @@ export function getPreparedModelArgs(prepared: PreparedSubagentLaunch) {
 }
 
 export function isPreparedChildSpawningAllowed(prepared: Pick<PreparedSubagentLaunch, "spawnPolicy">) {
-	return (prepared.spawnPolicy?.childBudget ?? null) !== null;
-}
-
-export function getPreparedSkillList(_prepared: PreparedSubagentLaunch) {
-	return [];
+	return prepared.spawnPolicy.childBudget !== null;
 }
 
 export function getPreparedSkillInjection(prepared: PreparedSubagentLaunch) {
 	return formatInjectedSkills(
 		prepared.skillLaunchPlan.injectSkills,
-		prepared.runtimePaths.effectiveCwd ?? process.cwd(),
+		prepared.runtimePaths.targetCwdForSession,
 		prepared.skillLaunchPlan.betterSkillsActive,
 	);
 }
 
-export function getPreparedSkillLaunchArgs(prepared: PreparedSubagentLaunch) {
-	return prepared.skillLaunchPlan.launchArgs;
-}
-
-export function getSubagentsExtensionPath() {
-	return join(dirname(dirname(fileURLToPath(import.meta.url))), "index.ts");
-}
-
-function includesSubagentsExtension(extensionSpecs: string[]) {
-	return extensionSpecs.some((spec) => {
-		const source = spec.trim();
-
-		if (!source.startsWith("npm:")) return /(^|[/@:])pi-subagents(\b|[/@])/.test(source);
-
-		const target = source.slice(source.lastIndexOf("npm:") + "npm:".length).trim();
-
-		return /^pi-subagents(?:@|$)/.test(target);
-	});
-}
-
-export function getExtensionLaunchArgs(
-	extensionSpecs: string[] | undefined,
-	mandatoryExtensionPath: string,
-	spawningAllowed = false,
-) {
-	const args: string[] = [];
-
-	if (extensionSpecs !== undefined) args.push("--no-extensions");
-	args.push("-e", mandatoryExtensionPath);
-
-	for (const extension of extensionSpecs ?? []) args.push("-e", extension);
-
-	if (spawningAllowed && extensionSpecs !== undefined && !includesSubagentsExtension(extensionSpecs)) {
-		args.push("-e", getSubagentsExtensionPath());
-	}
-
-	return args;
-}
-
-export function getPreparedExtensionLaunchArgs(prepared: PreparedSubagentLaunch, mandatoryExtensionPath: string) {
-	return getExtensionLaunchArgs(
-		prepared.effectiveExtensions,
-		mandatoryExtensionPath,
-		isPreparedChildSpawningAllowed(prepared),
-	);
+export function getPreparedExtensionLaunchArgs(prepared: PreparedSubagentLaunch) {
+	return getExtensionLaunchArgs(prepared.effectiveExtensions, isPreparedChildSpawningAllowed(prepared));
 }
 
 export function getPreparedSessionLaunchArgs(
@@ -267,13 +142,9 @@ export function getPreparedSessionLaunchArgs(
 }
 
 export function getPersistedPromptLaunchArgs(metadata: StoredSubagentLaunchMetadata | undefined) {
-	return buildAppendSystemInheritancePlan({
-		agentDir: persistedUserAgentConfigDir(metadata) ?? getAgentConfigDir(),
-		inheritAppendSystem: metadata?.inheritAppendSystem === true,
-		systemPromptMode: metadata?.systemPromptMode,
-		systemPrompt: metadata?.systemPrompt,
-		boundarySystemPrompt: metadata?.boundarySystemPrompt ? CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT : undefined,
-	}).promptArgs;
+	const agentDir = persistedUserAgentConfigDir(metadata) ?? getAgentConfigDir();
+
+	return buildAppendSystemInheritancePlan(agentDir, metadata).promptArgs;
 }
 
 export async function getPersistedSessionParityArgs(
@@ -336,6 +207,7 @@ export function getPreparedDirectTask(prepared: PreparedSubagentLaunch, task: st
 export type FreshLaunchPlan = Pick<
 	PreparedSubagentLaunch,
 	| "agentDefs"
+	| "autoExit"
 	| "denySet"
 	| "effectiveExtensions"
 	| "effectiveTools"
@@ -358,7 +230,7 @@ export interface FreshLaunchPlacement extends Pick<
 function configuredLaunchEnv(agentDefs: AgentDefaults | null, launchEnv: Record<string, string> | undefined) {
 	const agentEnv = withoutSpawnVariables(parseEnvString(agentDefs?.env));
 	const overrides = withoutSpawnVariables(launchEnv ?? {});
-	const collisions = getLaunchEnvCollisions(overrides, agentDefs?.env);
+	const collisions = getLaunchEnvCollisions(overrides, agentEnv);
 
 	if (collisions.length > 0) {
 		console.warn(`[pi-subagents] launchEnv overrides frontmatter env: ${collisions.join(", ")}`);
@@ -367,19 +239,15 @@ function configuredLaunchEnv(agentDefs: AgentDefaults | null, launchEnv: Record<
 	return { ...agentEnv, ...overrides };
 }
 
-function freshDeniedTools(denySet: Set<string>, spawnPolicy: SpawnPolicyResult) {
-	return spawnPolicy.childBudget === null ? new Set([...denySet, ...SPAWNING_TOOL_NAMES]) : denySet;
-}
-
 export function freshLaunchEnv(
 	prepared: FreshLaunchPlan,
 	params: SubagentParamsInput,
 	placement: FreshLaunchPlacement,
 ) {
-	const { agentDefs, sessionFile, subagentSessionFile } = prepared;
+	const { agentDefs, denySet, sessionFile, spawnPolicy, subagentSessionFile } = prepared;
 	const { sessionMode, verifierAttempt, appendSystemPrompt, worktree, folderWorktree } = placement;
 	const configuredEnv = configuredLaunchEnv(agentDefs, params.launchEnv);
-	const spawnPolicy = prepared.spawnPolicy ?? resolvePreparedSpawnPolicy(params, agentDefs);
+	const spawningAllowed = isPreparedChildSpawningAllowed(prepared);
 	const parentInbox = openParentInbox(sessionFile);
 	// WARNING: open the tree for a verifier attempt too: opening it is what makes the launching session a member.
 	const treeDirectory = openTreeDirectory();
@@ -390,7 +258,7 @@ export function freshLaunchEnv(
 		agent: params.agent,
 		sessionFile: subagentSessionFile,
 		parentSession: sessionMode !== "standalone" && sessionFile ? sessionFile : undefined,
-		autoExit: agentDefs?.autoExit,
+		autoExit: prepared.autoExit,
 		noSession: resolveSubagentNoSession(agentDefs),
 		parentInbox,
 		treeDirectory: verifierAttempt ? undefined : treeDirectory,
@@ -408,12 +276,8 @@ export function freshLaunchEnv(
 			spawnable: spawnPolicy.spawnableAgents,
 			width: spawnPolicy.effectiveWidth,
 		},
-		deniedTools: freshDeniedTools(prepared.denySet, spawnPolicy),
-		execCommand: childHelperGetsExecCommand(
-			prepared.effectiveTools,
-			prepared.denySet,
-			spawnPolicy.childBudget !== null,
-		),
+		deniedTools: spawningAllowed ? denySet : new Set([...denySet, ...SPAWNING_TOOL_NAMES]),
+		execCommand: childHelperGetsExecCommand(prepared.effectiveTools, denySet, spawningAllowed),
 		extensions: prepared.effectiveExtensions ?? INHERITED,
 		skillVisibility: prepared.skillLaunchPlan.visibilitySpec,
 		appendSystemPrompt,
