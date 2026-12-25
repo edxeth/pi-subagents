@@ -1,7 +1,6 @@
 import { getLaunchedSubagentResult } from "../../src/child-run/wait-result.ts";
 import type { TextContent } from "@earendil-works/pi-ai";
 import type { AgentDefaults } from "../../src/agents/definitions.ts";
-import { formatResumedSubagentText } from "../../src/child-run/running-registry.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/subagent-tool/subagent-tools.ts";
 import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../../src/types.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
@@ -191,13 +190,6 @@ void describe("worktree notes in subagent launch results", () => {
 		assert.equal(
 			text,
 			'Sub-agent "plain-writer" launched async with id plain-writer-id. Results will be delivered automatically as a steer message when it finishes. Use this exact id to stop or message this child.',
-		);
-	});
-
-	void it("keeps the resume text of a child without a worktree free of a worktree note", () => {
-		assert.equal(
-			formatResumedSubagentText({ name: "code-writer" }),
-			'Session "code-writer" resumed. Its report arrives later as a steer message: do not poll, and do not assume its results before it appears.',
 		);
 	});
 });

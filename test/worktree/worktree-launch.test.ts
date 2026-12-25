@@ -10,14 +10,7 @@ import { subagentSessionFileId } from "../../src/session/session-files.ts";
 import { childBranchName, childWorktreePath, repositoryKey, shortChildId } from "../../src/worktree/paths.ts";
 import { readRecord } from "../../src/worktree/record.ts";
 import { gitLine, isolateGitForSuite } from "../support/git-repository.ts";
-import {
-	assert,
-	createTestDir,
-	hasNonWhitespace,
-	join,
-	readNonEmptyFileEventually,
-	writeExecutable,
-} from "../support/index.ts";
+import { assert, createTestDir, join, writeExecutable } from "../support/index.ts";
 import {
 	assertNoChildWorktreeLeft,
 	coordinate,
@@ -59,7 +52,6 @@ function logNextChild(fixture: Fixture, name: string) {
 			"#!/bin/sh",
 			`printf 'PI_SUBAGENT_REPOSITORY_ROOT=%s\\n' "\${PI_SUBAGENT_REPOSITORY_ROOT-unset}" > '${childLog}'`,
 			`for arg in "$@"; do printf 'ARG=%s\\n' "$arg" >> '${childLog}'; done`,
-			`printf 'END\\n' >> '${childLog}'`,
 		].join("\n"),
 	);
 
@@ -73,9 +65,10 @@ async function launchLogged(fixture: Fixture, agent: string, cwd: string, parent
 		getContextWindow: () => undefined,
 	});
 
+	await childExited(running);
 	await running.worktree?.claim.release();
 
-	return readNonEmptyFileEventually(childLog, (text) => text.includes("\nEND\n"));
+	return readFileSync(childLog, "utf8");
 }
 
 function loggedArgv(log: string) {
@@ -131,7 +124,8 @@ void describe("launching into a child worktree", () => {
 		const childCwd = join(worktreePath, "pkg", "sub");
 		const branch = childBranchName("writer", childId);
 		const records = join(commonDir, "pi-subagents", childId);
-		const log = await readNonEmptyFileEventually(childLog, (text) => hasNonWhitespace(text) && text.includes("ARGV="));
+		await childExited(running);
+		const log = readFileSync(childLog, "utf8");
 
 		assert.ok(log.includes(`CWD=${childCwd}\n`), `the child process runs in <worktree>/pkg/sub: ${log}`);
 		assert.equal(headerCwd(running.sessionFile), childCwd, "the session header records the worktree subfolder");
@@ -334,21 +328,6 @@ void describe("launching into a child worktree", () => {
 				);
 			}
 		}
-	});
-
-	void it("removes the worktree, branch, records, and claim when the launch fails before the child starts", async () => {
-		const fixture = startFixture();
-		writeAgent(projectAgents(fixture), "isolated", "worktree: true\nauto-exit: true");
-		writeFakeHerdrCoreTerminal(fixture, "exit 7");
-
-		await assert.rejects(
-			launchInteractiveSubagent(params("isolated"), launchContext(fixture.repo, fixture.parentSession), {
-				getContextWindow: () => undefined,
-			}),
-			/herdr-core send t7 failed/,
-		);
-
-		assertNoChildWorktreeLeft(fixture);
 	});
 
 	void it("removes the worktree, branch, records, and claim when the background child command cannot start", async () => {

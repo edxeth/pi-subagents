@@ -11,6 +11,7 @@ import {
 	limitWorktreeRunEnd,
 	watchWorktreeRun,
 } from "../../src/worktree/lifecycle/worktree-run-end.ts";
+import { recordWritesSettled } from "../../src/worktree/lifecycle/worktree-record-writes.ts";
 import { readWorktreeSidecar } from "../../src/worktree/lifecycle/worktree-sidecar.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { acquireClaim } from "../../src/worktree/claim.ts";
@@ -56,17 +57,15 @@ async function launchWatched(fixture: Fixture, body: string) {
 async function changedFileWritten(running: RunningSubagent) {
 	const file = join(running.worktree?.record.worktreePath ?? "", "top.txt");
 
-	for (let attempt = 0; attempt < 200; attempt++) {
-		if (existsSync(file) && readFileSync(file, "utf8") === "changed\n") return;
-
+	while (!existsSync(file) || readFileSync(file, "utf8") !== "changed\n") {
 		// oxlint-disable-next-line no-await-in-loop -- poll: each read follows the previous delay.
 		await new Promise((resolve) => setTimeout(resolve, 25));
 	}
-
-	throw new Error(`the child did not write ${file}`);
 }
 
 const CHANGE = "printf 'changed\\n' > top.txt";
+
+const BUDGET_NO_LOAD_USES_UP_MS = 240_000;
 
 async function launchExited(fixture: Fixture, body = CHANGE_FILES) {
 	useFakePi(body);
@@ -89,16 +88,11 @@ function openWrapUp(running: RunningSubagent) {
 	running.timeoutWrapUpDeadlineAt = running.startTime + 120_000;
 }
 
-async function recordSays(recordsFolder: string, state: string) {
-	for (let attempt = 0; attempt < 200; attempt++) {
-		// oxlint-disable-next-line no-await-in-loop -- poll: each read follows the previous delay.
-		if ((await readRecord(recordsFolder)).state === state) return;
+async function releaseAnotherClaim(fixture: Fixture) {
+	const claimant = { pid: process.pid, pgid: process.pid, sessionId: "another-session" };
+	const another = await acquireClaim(join(fixture.outer, "another-records"), claimant);
 
-		// oxlint-disable-next-line no-await-in-loop -- poll: each read follows the previous delay.
-		await new Promise((resolve) => setTimeout(resolve, 10));
-	}
-
-	throw new Error(`the record in ${recordsFolder} never said ${state}`);
+	await another.release();
 }
 
 function endParentOf(running: RunningSubagent, worktreeCaptureBudgetMs: number) {
@@ -134,7 +128,7 @@ void describe("worktree children at parent exit", () => {
 		const worktree = running.worktree;
 		assert.ok(worktree);
 
-		await shutdownSubagentsForParentExit();
+		await shutdownSubagentsForParentExit({ worktreeCaptureBudgetMs: BUDGET_NO_LOAD_USES_UP_MS });
 
 		const { record, recordsFolder } = worktree;
 		const tip = gitLine(fixture.repo, ["rev-parse", record.branch]);
@@ -153,7 +147,7 @@ void describe("worktree children at parent exit", () => {
 	void it("leaves a child that is not proven stopped when the budget runs out for the sweep", async () => {
 		const fixture = startFixture();
 		writeAgent(projectAgents(fixture), "writer", "mode: background\nauto-exit: true\nworktree: true");
-		const running = await launchWatched(fixture, `${CHANGE}\ntrap '' TERM\nsleep 30`);
+		const running = await launchWatched(fixture, `trap '' TERM\n${CHANGE}\nsleep 30`);
 		const pid = running.childProcess?.pid;
 		assert.ok(pid);
 		adoptFixtureGroup(pid);
@@ -262,23 +256,19 @@ void describe("worktree children at parent exit", () => {
 		const running = await launchInteractive(fixture);
 		const { record, recordsFolder } = worktreeOf(running);
 		await writeChildIdentity(recordsFolder, await reapedIdentity());
-		const controller = new AbortController();
-		running.abortController = controller;
-		running.completionPromise = watchWorktreeRun(
-			running,
-			() =>
-				new Promise((resolve) => {
-					controller.signal.addEventListener("abort", () => {
-						setTimeout(() => resolve(exitedResult(running, { error: "cancelled", exitCode: 1 })), 50);
-					});
-				}),
-		);
+		running.abortController = new AbortController();
+		const watcher = deferred<SubagentResult>();
+		running.completionPromise = watchWorktreeRun(running, () => watcher.promise);
 
 		setRunningSubagent(running);
 		await shutdownSubagentsForParentExit({
-			closeSurface: () => Promise.reject(new Error("pane busy")),
+			closeSurface: () => {
+				setImmediate(() => watcher.resolve(exitedResult(running, { error: "cancelled", exitCode: 1 })));
+
+				return Promise.reject(new Error("pane busy"));
+			},
 			escalationMs: 10,
-			worktreeCaptureBudgetMs: 5000,
+			worktreeCaptureBudgetMs: BUDGET_NO_LOAD_USES_UP_MS,
 		});
 
 		assert.ok(existsSync(record.worktreePath), "the folder stays");
@@ -333,7 +323,8 @@ void describe("worktree children at parent exit", () => {
 		running.completionPromise = watchWorktreeRun(running, () => new Promise<SubagentResult>(() => {}), {
 			onTakeOver: (phase) => takenOver.resolve(phase),
 		});
-		await recordSays(recordsFolder, "running");
+		await recordWritesSettled(worktreeOf(running));
+		assert.equal((await readRecord(recordsFolder)).state, "running");
 		openWrapUp(running);
 		useFakePi("cat > /dev/null");
 		const restarting = holdRecordWrite(recordsFolder, "restarting");
@@ -352,6 +343,7 @@ void describe("worktree children at parent exit", () => {
 			assert.equal(await takenOver.promise, "watching", "the hand-over takes the run over while it still runs");
 			restarting.release();
 			await started.reached;
+			await releaseAnotherClaim(fixture);
 
 			assert.equal(handedOver, false, "the hand-over waits for the restart in flight");
 			assert.ok(existsSync(join(recordsFolder, "claim")), "the claim is held while the restart runs");

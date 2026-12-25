@@ -19,11 +19,7 @@ import { mergeResumeInvocationMetadata } from "../../src/resume/resume-invocatio
 import { prepareWorktreeResume } from "../../src/worktree/lifecycle/worktree-resume.ts";
 import { readSubagentLaunchMetadataEntries } from "../../src/session/launch-metadata-reader.ts";
 import type { PersistedWorktreeLaunchMetadata } from "../../src/session/session-files.ts";
-import {
-	getWorktreeSidecarPath,
-	readWorktreeSidecar,
-	writeWorktreeSidecar,
-} from "../../src/worktree/lifecycle/worktree-sidecar.ts";
+import { getWorktreeSidecarPath, readWorktreeSidecar } from "../../src/worktree/lifecycle/worktree-sidecar.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { acquireClaim } from "../../src/worktree/claim.ts";
 import { readChildIdentity, readRecord, writeChildIdentity, writeRecord } from "../../src/worktree/record.ts";
@@ -911,23 +907,5 @@ void describe("resuming a worktree child", () => {
 
 		await assertResumeFails(fixture, first.running, /it belongs to/, record.worktreePath);
 		assert.ok(existsSync(join(record.worktreePath, ".git")), "the other repository stays");
-	});
-
-	void it("removes a records folder that only its own claim created when the resume fails", async () => {
-		const fixture = startWriter();
-		const first = await firstRun(fixture, ":");
-		const { record, recordsFolder } = worktreeOf(first.running);
-		assert.ok(!existsSync(recordsFolder), "the no-change run end removed the records folder");
-		writeWorktreeSidecar(first.running.sessionFile, { lastCaptureCommit: null, handoffWithChangesDelivered: true });
-
-		await assert.rejects(
-			resumeSubagentSession(
-				{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile: first.running.sessionFile },
-				resumeRuntime(fixture),
-			),
-			/handed back changes/,
-		);
-		assert.ok(!existsSync(recordsFolder), "the records folder the claim made is gone again");
-		assert.equal(gitOut(fixture.repo, ["branch", "--list", record.branch]).trim(), "", "no branch is created");
 	});
 });

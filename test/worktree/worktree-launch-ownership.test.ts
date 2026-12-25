@@ -52,17 +52,17 @@ async function assertKeptWithoutClaim(fixture: Fixture) {
 	assert.ok(!existsSync(join(records, "claim")), "the claim is released");
 }
 
+const UNTIL_ACKNOWLEDGED = Number.POSITIVE_INFINITY;
+
 function launchInteractive(
 	fixture: Fixture,
 	agent: string,
 	options: { spawnAcknowledgementTimeoutMs?: number; launchFiles?: LaunchFiles } = {},
 ) {
 	const runtime: InteractiveLaunchRuntime = { getContextWindow: () => undefined };
-	const { spawnAcknowledgementTimeoutMs, launchFiles } = options;
+	const { spawnAcknowledgementTimeoutMs = UNTIL_ACKNOWLEDGED, launchFiles } = options;
 
-	if (spawnAcknowledgementTimeoutMs !== undefined) {
-		runtime.getSpawnAcknowledgementTimeoutMs = () => spawnAcknowledgementTimeoutMs;
-	}
+	runtime.getSpawnAcknowledgementTimeoutMs = () => spawnAcknowledgementTimeoutMs;
 
 	if (launchFiles !== undefined) runtime.launchFiles = launchFiles;
 

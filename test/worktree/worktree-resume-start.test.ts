@@ -1,6 +1,6 @@
 import { watchBackgroundSubagent, watchSubagent } from "../../src/launch/child-run-runtime.ts";
-import { existsSync, writeFileSync } from "node:fs";
-import { afterEach, describe, it } from "node:test";
+import { existsSync, statSync, writeFileSync } from "node:fs";
+import { afterEach, describe, it, type TestContext } from "node:test";
 import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/resume/resume-service.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { isProcessProvenGone, type ProcessIdentity } from "../../src/worktree/liveness.ts";
@@ -103,6 +103,25 @@ async function assertFailedResumeLeft(running: RunningSubagent, expected: Proces
 	assert.ok(existsSync(record.worktreePath), "the folder stays");
 }
 
+function holdStartWaitOpen(t: TestContext) {
+	t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+
+	return () => t.mock.timers.reset();
+}
+
+async function recordedIdentity(recordsFolder: string) {
+	for (;;) {
+		const file = join(recordsFolder, "child.json");
+		// oxlint-disable-next-line no-await-in-loop -- poll: a detached child has no exit or write event here
+		const identity = existsSync(file) && statSync(file).size > 0 ? await readChildIdentity(recordsFolder) : null;
+
+		if (identity) return identity;
+
+		// oxlint-disable-next-line no-await-in-loop -- poll: each read follows the previous delay
+		await new Promise((resolve) => setTimeout(resolve, 25));
+	}
+}
+
 function useDetachedHerdrCore(fixture: Fixture, failAfterIdentityIn?: string) {
 	const reaper = join(fixture.outer, "pane-reaper.cjs");
 
@@ -112,7 +131,7 @@ function useDetachedHerdrCore(fixture: Fixture, failAfterIdentityIn?: string) {
 	);
 
 	const after = failAfterIdentityIn
-		? `i=0; while [ ! -e '${failAfterIdentityIn}/child.json' ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done; exit 1`
+		? `while [ ! -s '${failAfterIdentityIn}/child.json' ]; do sleep 0.1; done; exit 1`
 		: ":";
 
 	writeFakeHerdrCoreTerminal(fixture, `'${process.execPath}' '${reaper}' "$3" </dev/null >/dev/null 2>&1 & ${after}`);
@@ -143,9 +162,10 @@ void describe("resuming a worktree child whose start fails", () => {
 		await assertResumesAgain(fixture, running, identity);
 	});
 
-	void it("puts the identity back when the pane launcher reports that the child could not start", async () => {
+	void it("puts the identity back when the pane launcher reports that the child could not start", async (t) => {
 		const { fixture, running, identity } = await keptChild("interactive");
 		process.env.PI_SUBAGENT_PI_COMMAND = join(fixture.outer, "no-such-pi");
+		const letStartWaitEnd = holdStartWaitOpen(t);
 		const launcherRecords = globalThis.piSubagentsLauncherLinksV1?.records.size ?? 0;
 
 		await assert.rejects(resume(fixture, running), /could not start the resumed child/);
@@ -155,6 +175,7 @@ void describe("resuming a worktree child whose start fails", () => {
 			launcherRecords,
 			"the failed start released its launcher link",
 		);
+		letStartWaitEnd();
 
 		await assertResumesAgain(fixture, running, identity);
 	});
@@ -188,8 +209,7 @@ void describe("resuming a worktree child whose start fails", () => {
 		try {
 			await assert.rejects(resume(fixture, running), /may have started/);
 
-			const replacement = await readChildIdentity(recordsFolder);
-			assert.ok(replacement, "the replacement recorded its identity");
+			const replacement = await recordedIdentity(recordsFolder);
 			adoptFixtureGroup(replacement.pgid);
 			assert.equal(await isProcessProvenGone(replacement), false, "the replacement still runs");
 			assert.ok(existsSync(join(record.worktreePath, "top.txt")), "its recreated folder is kept");

@@ -217,7 +217,7 @@ void describe("worktree child in a real Pi session", () => {
 		assert.ok(first.includes(child.branch), "the note names the branch");
 	});
 
-	void it("runs calls that name the parent checkout and the main checkout: no call is blocked", async (t) => {
+	void it("lets the child reach the parent checkout and the main checkout through bash, write and MCP tools", async (t) => {
 		const child = await startWorktreeChild();
 		const parentApp = join(child.parent, "src", "app.ts");
 		const parentNote = join(child.parent, "note.txt");

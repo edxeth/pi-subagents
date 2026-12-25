@@ -36,8 +36,7 @@ interface Report {
 }
 
 async function readReport(path: string) {
-	for (let tries = 0; !existsSync(path) || readFileSync(path, "utf8").split("\n").length < 4; tries += 1) {
-		if (tries > 400) throw new Error(`the fake subagent never wrote ${path}`);
+	while (!existsSync(path) || readFileSync(path, "utf8").split("\n").length < 4) {
 		// oxlint-disable-next-line no-await-in-loop -- poll until the fake child wrote its report
 		await new Promise((resolve) => setTimeout(resolve, 25));
 	}

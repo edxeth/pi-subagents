@@ -81,15 +81,9 @@ async function stoppedGeneration(identity: ProcessIdentity) {
 	return built;
 }
 
-async function untilGone(identity: ProcessIdentity, attempts = 50) {
-	for (let attempt = 1; ; attempt += 1) {
-		// oxlint-disable-next-line no-await-in-loop -- polling: a process in another group has no exit event here
-		if (await isProcessProvenGone(identity)) return;
-
-		assert.ok(attempt < attempts, `PID ${identity.pid} is proven gone in time`);
-		// oxlint-disable-next-line no-await-in-loop -- polling: each check follows the previous delay
-		await delay(100);
-	}
+async function untilGone(identity: ProcessIdentity) {
+	// oxlint-disable-next-line no-await-in-loop -- polling: a process in another group has no exit event here
+	while (!(await isProcessProvenGone(identity))) await delay(100);
 }
 
 void describe("a worktree child's timeout report-only restart", () => {

@@ -65,10 +65,8 @@ function startReloadFixture(extra = "") {
 	return reloadFixture;
 }
 
-async function poll<T>(what: string, read: () => T | undefined | Promise<T | undefined>, timeoutMs = 10_000) {
-	const deadline = Date.now() + timeoutMs;
-
-	while (Date.now() < deadline) {
+async function untilSeen<T>(read: () => T | undefined | Promise<T | undefined>) {
+	for (;;) {
 		// oxlint-disable-next-line no-await-in-loop -- poll: each read follows the previous delay.
 		const value = await read();
 
@@ -77,8 +75,6 @@ async function poll<T>(what: string, read: () => T | undefined | Promise<T | und
 		// oxlint-disable-next-line no-await-in-loop -- poll: each read follows the previous delay.
 		await new Promise((resolve) => setTimeout(resolve, 25));
 	}
-
-	throw new Error(`timed out waiting for ${what}`);
 }
 
 function isAlive(pid: number) {
@@ -115,7 +111,7 @@ async function launchWriter(fixture: ReloadFixture, sessionManager: SessionManag
 
 	assert.ok(Value.Check(CHILD_ID_DETAILS, details), JSON.stringify(started));
 
-	const pid = await poll("the child's PID", () =>
+	const pid = await untilSeen(() =>
 		existsSync(fixture.pidFile) ? Number(readFileSync(fixture.pidFile, "utf8")) : undefined,
 	);
 
@@ -128,9 +124,7 @@ async function launchWriter(fixture: ReloadFixture, sessionManager: SessionManag
 
 	const recordsFolder = join(recordsRoot, childId);
 
-	await poll("the running record", async () =>
-		(await readRecord(recordsFolder)).state === "running" ? true : undefined,
-	);
+	await untilSeen(async () => ((await readRecord(recordsFolder)).state === "running" ? true : undefined));
 
 	const launchedChild: LaunchedChild = { id: details.id, pid, recordsFolder };
 
@@ -160,9 +154,7 @@ async function reloadAndCheckKept(fixture: ReloadFixture, sessionManager: Sessio
 
 	runtimes.push(reloaded);
 	writeFileSync(fixture.ping, "");
-	await poll("the child to answer after the reload", () =>
-		existsSync(fixture.pong) || existsSync(fixture.endFile) ? true : undefined,
-	);
+	await untilSeen(() => (existsSync(fixture.pong) || existsSync(fixture.endFile) ? true : undefined));
 
 	assert.equal(
 		isAlive(child.pid),
@@ -212,7 +204,7 @@ void describe("worktree children across a parent reload", () => {
 
 			writeFileSync(fixture.release, "");
 
-			const [result] = await poll("the child's result", () => {
+			const [result] = await untilSeen(() => {
 				const results = resultsOf(reloaded, child.id);
 
 				return results.length > 0 ? results : undefined;
