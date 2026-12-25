@@ -3,7 +3,7 @@ import { launchedRule, parentFactsFromAgent } from "../message-rules.ts";
 import { type MemberRecord, memberIdForInbox, readMemberRecords, ROOT_MEMBER_ID } from "./tree-directory.ts";
 import { isPidAlive } from "../../process/pid-liveness.ts";
 import type { ProcessLivenessReader } from "../../process/process-table.ts";
-import type { TreeMember } from "./tree-view.ts";
+import { ROOT_NAME, type TreeMember } from "./tree-view.ts";
 
 export interface FamilyMember {
 	runId: string;
@@ -54,7 +54,7 @@ function launchedParent(parent: NonNullable<TreeSources["parent"]>) {
 	return {
 		id: root ? ROOT_MEMBER_ID : memberIdForInbox(parent.inbox),
 		aliases: [],
-		name: root ? "root" : "parent",
+		name: root ? ROOT_NAME : "parent",
 		agent,
 		inbox: parent.inbox,
 		parentInbox: undefined,

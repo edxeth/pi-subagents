@@ -15,6 +15,7 @@ import {
 	writeLetter,
 	writeReceipt,
 } from "../../src/messaging/inbox.ts";
+import { createAnswerWaits } from "../../src/messaging/questions/answer-wait.ts";
 import { installChildMessaging } from "../../src/messaging/tool/child-messaging.ts";
 import { registerParentMessaging } from "../../src/messaging/tool/parent-messaging.ts";
 import { registerSubagentMessageTool } from "../../src/messaging/tool/subagent-message.ts";
@@ -574,13 +575,8 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 
 		const toolWith = (parentPid: string) => {
 			const recorder = new ExtensionRecorder();
-			installChildMessaging(
-				recorder.api,
-				{ ...child, PI_SUBAGENT_PARENT_PID: parentPid },
-				["subagent"],
-				UNUSED_QUESTION_OUTCOME,
-				UNUSED_ANSWER_WAITS,
-			);
+			const env = { ...child, PI_SUBAGENT_PARENT_PID: parentPid };
+			installChildMessaging(recorder.api, env, ["subagent"], UNUSED_QUESTION_OUTCOME, createAnswerWaits(env));
 			const tool = recorder.tools.get("subagent_message");
 			assert.ok(tool);
 

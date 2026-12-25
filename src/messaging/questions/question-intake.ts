@@ -1,11 +1,4 @@
-import {
-	type ClaimedLetter,
-	deleteClaimedLetter,
-	isClaimAccepted,
-	type Letter,
-	markClaimAccepted,
-	writeReceipt,
-} from "../inbox.ts";
+import { type ClaimedLetter, isClaimAccepted, type Letter, markClaimAccepted, settleClaimedLetter } from "../inbox.ts";
 import type { EnvelopeRelation } from "../tree/tree-view.ts";
 
 interface QuestionSender {
@@ -38,8 +31,7 @@ export function declineQuestion(
 	const reason = questionDecline(letter, sender, turns);
 
 	if (!reason) return false;
-	deleteClaimedLetter(claimed.path);
-	writeReceipt(inbox, { id: claimed.id, verdict: "declined", detail: reason });
+	settleClaimedLetter(inbox, claimed, "declined", reason);
 
 	return true;
 }

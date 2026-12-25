@@ -121,14 +121,28 @@ export function endOpenQuestion() {
 	settle();
 }
 
-function answersOpenQuestion(letter: { replyTo: string | undefined }, relation: EnvelopeRelation) {
-	const open = slot().open;
+// WARNING: the one rule for what a letter does to an open question and the wait for its answer: the receiver decides the delivery with it before the letter is shown, and noteShownLetter applies it after.
+export function effectOnQuestion(
+	letter: { kind: string; replyTo: string | undefined },
+	relation: EnvelopeRelation,
+	question: { openQuestionId: string | undefined; awaitingAnswer: boolean },
+) {
+	const { openQuestionId, awaitingAnswer } = question;
+	const answers = openQuestionId !== undefined && relation === "parent" && letter.replyTo === openQuestionId;
 
-	return open !== undefined && relation === "parent" && letter.replyTo === open.id;
+	return { answers, endsWait: answers || (awaitingAnswer && letter.kind !== "note") };
+}
+
+function effectNow(letter: { kind: string; replyTo: string | undefined }, relation: EnvelopeRelation) {
+	const { open, waiting } = slot();
+
+	return effectOnQuestion(letter, relation, { openQuestionId: open?.id, awaitingAnswer: waiting === true });
 }
 
 export function wakesAnswerWait(letter: { kind: string; replyTo: string | undefined }, relation: EnvelopeRelation) {
-	return slot().waiting === true && letter.kind !== "note" && !answersOpenQuestion(letter, relation);
+	const { answers, endsWait } = effectNow(letter, relation);
+
+	return endsWait && !answers;
 }
 
 export function noteShownLetter(
@@ -139,7 +153,7 @@ export function noteShownLetter(
 
 	if (!open) return;
 
-	if (answersOpenQuestion(letter, relation)) {
+	if (effectNow(letter, relation).answers) {
 		(slot().answered ??= new Map()).set(open.id, letter.id);
 		slot().unreportedAnswer = open.id;
 		settle();

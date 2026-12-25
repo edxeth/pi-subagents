@@ -87,7 +87,10 @@ void describe("the result line of a move of a direct child's call says only what
 		const row = childRow();
 
 		assert.deepEqual(
-			await moveForegroundRow(row, "", { letters: failing("Refused: worker has ended."), readState: READ_STATE }),
+			await moveForegroundRow(row, "", {
+				letters: async () => ({ refusal: "worker has ended." }),
+				readState: READ_STATE,
+			}),
 			{ kind: "error", text: "Not moved: worker has ended." },
 		);
 		assert.deepEqual(

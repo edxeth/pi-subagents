@@ -1,23 +1,9 @@
-import type { CustomMessageEntryDraft, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { type ClaimedLetter, deleteClaimedLetter, type Letter, listClaimedLetters } from "./inbox.ts";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { type ClaimedLetter, deleteClaimedLetter, listClaimedLetters } from "./inbox.ts";
 import { createRecordedLetterScanner, letterIdsInSession } from "./inbox-transcript.ts";
 import { renderedBytes } from "./delivery-window.ts";
-import type { EnvelopeRelation } from "./tree/tree-view.ts";
-
-export interface IncomingMessageDetails {
-	letterId: string;
-	kind: Letter["kind"];
-	relation: EnvelopeRelation;
-	from: { name: string; agent: string };
-	replyTo: string | undefined;
-	// WARNING: the kind the receiver delivered the letter as; recovery replays that kind. Absent in messages an older runtime showed, which read as their sent kind.
-	deliveredAs?: Letter["kind"];
-}
-
-export type IncomingMessage = Omit<CustomMessageEntryDraft, "type"> & {
-	content: string;
-	details: IncomingMessageDetails;
-};
+import type { ReceiverPlace } from "./letter-sender-identity.ts";
+import type { IncomingMessage, IncomingMessageDetails } from "./message-envelope.ts";
 
 interface ShownLetter {
 	inbox: string;
@@ -30,10 +16,7 @@ export interface RecoverySlot {
 	shown?: Map<string, ShownLetter>;
 }
 
-interface RecoveryPlace {
-	inbox: string;
-	transcript: string | undefined;
-}
+type RecoveryPlace = Pick<ReceiverPlace, "inbox" | "transcript">;
 
 type RebuiltLetter = { message: IncomingMessage } | { refusal: string } | { declined: true };
 

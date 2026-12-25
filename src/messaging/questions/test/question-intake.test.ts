@@ -1,14 +1,8 @@
 import { join } from "node:path";
 import { declineQuestion, type ReceiverTurns } from "../question-intake.ts";
 import type { EnvelopeRelation } from "../../tree/tree-view.ts";
-import {
-	claimLetter,
-	ensureInbox,
-	listClaimedLetters,
-	listPendingLetters,
-	takeReceipt,
-	writeLetter,
-} from "../../inbox.ts";
+import { claimLetter, listClaimedLetters, listPendingLetters, takeReceipt, writeLetter } from "../../inbox.ts";
+import { ensurePrivateFolder } from "../../private-files.ts";
 import { assert, createTestDir, describe, it } from "../../../../test/support/index.ts";
 import { letter } from "../../../../test/support/message-receiver-harness.ts";
 
@@ -64,7 +58,7 @@ void describe("question intake: which parent declines a child's question (ticket
 	for (const entry of CASES) {
 		void it(`${entry.label}: ${entry.declined ? "declines" : "passes it on"}`, () => {
 			const inbox = join(createTestDir(), "parent.jsonl.inbox");
-			ensureInbox(inbox);
+			ensurePrivateFolder(inbox);
 			const question = letter({ kind: entry.kind ?? "question", body: "Which schema: v1 or v2?" });
 			writeLetter(inbox, question);
 			const [name] = listPendingLetters(inbox);

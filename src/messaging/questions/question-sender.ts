@@ -1,6 +1,7 @@
 import { type LetterSender, withdrawLetter } from "../inbox.ts";
 import { awaitReceipt, type MessageRecipient, publishLetter, type SendReceipt } from "../message-sender.ts";
 import type { ReceiptWait } from "../receipt-wait.ts";
+import type { MessageLogEntry } from "../tree/tree-directory.ts";
 
 export type QuestionPath =
 	| { path: "live"; receipt: SendReceipt }
@@ -9,7 +10,7 @@ export type QuestionPath =
 	| { path: "unresolved"; messageId: string; error: unknown };
 
 export interface QuestionLog {
-	verdict: SendReceipt["verdict"] | "refused";
+	verdict: MessageLogEntry["verdict"];
 	id: string | undefined;
 	detail?: string;
 }

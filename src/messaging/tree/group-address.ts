@@ -6,6 +6,7 @@ import {
 	type RelationKeyword,
 } from "../../agents/message-rule-syntax.ts";
 import { childFacts, type MemberFacts, ruleMatches } from "../message-rules.ts";
+import { type Refusal, refused } from "../refusal.ts";
 
 const GROUP_KEYWORDS: ReadonlySet<string> = new Set(["all", "children", "siblings", "ancestors", "descendants"]);
 
@@ -16,7 +17,7 @@ const SINGLE_KINDS_REFUSAL =
 
 export type GroupRule = Exclude<MessageRule, "none">;
 
-type GroupAddress = { rule: GroupRule; refusal?: undefined } | { refusal: string; rule?: undefined };
+type GroupAddress = { rule: GroupRule; refusal?: undefined } | { refusal: Refusal; rule?: undefined };
 
 export function isGroupAddress(to: string) {
 	const text = to.trim();
@@ -31,12 +32,14 @@ export function parseGroupAddress(to: string) {
 	try {
 		const rule = parseMessageRule(GROUP_KEYWORDS.has(text.toLowerCase()) ? text.toLowerCase() : text);
 
-		parsed = rule === "none" ? { refusal: `Refused: "${text}" is not a group address: none names nobody.` } : { rule };
+		parsed = rule === "none" ? { refusal: refused(`"${text}" is not a group address: none names nobody.`) } : { rule };
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : String(error);
 
 		parsed = {
-			refusal: `Refused: "${text}" is not a group address: ${reason}. A group is a comma-separated list of message-rule selectors, such as "children, -children:reviewer".`,
+			refusal: refused(
+				`"${text}" is not a group address: ${reason}. A group is a comma-separated list of message-rule selectors, such as "children, -children:reviewer".`,
+			),
 		};
 	}
 
@@ -54,7 +57,7 @@ export function otherGroupSpellings(to: string, rule: GroupRule, count: number) 
 export function groupKindRefusal(to: string, kind: string, replySupplied: boolean) {
 	if ((kind === "note" || kind === "request") && !replySupplied) return undefined;
 
-	return `Refused: a group address ("${to.trim()}") ${SINGLE_KINDS_REFUSAL}`;
+	return refused(`a group address ("${to.trim()}") ${SINGLE_KINDS_REFUSAL}`);
 }
 
 function facts(relations: readonly RelationKeyword[], agent: string | undefined, root = false) {

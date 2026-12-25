@@ -1,14 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { MessageKind } from "../inbox.ts";
-import {
-	awaitInterruptAck,
-	deliveredWithoutStopText,
-	interruptAckText,
-	unreadInterruptHint,
-} from "../interrupt-ack.ts";
-import { readReceiptState } from "../receipt-state.ts";
+import { MESSAGE_KINDS, type MessageKind } from "../inbox.ts";
+import { interruptResult } from "../interrupt-ack.ts";
 import { type BackgroundAck, backgroundResult } from "../background-ack.ts";
-import type { MessageAddress } from "../message-family.ts";
 import { inFlightRefusal } from "../in-flight-letters.ts";
 import { type CheckedLetter, publishLetterSender, withdrawLetterSender } from "../letter-sender-bridge.ts";
 import {
@@ -20,13 +13,15 @@ import {
 } from "../message-sender.ts";
 import type { MessageRule } from "../../agents/message-rule-syntax.ts";
 import { groupHint, groupKindRefusal, isGroupAddress } from "../tree/group-address.ts";
-import type { DeliverableAddress, GroupRecipients } from "../tree/tree-send.ts";
+import type { DeliverableAddress, GroupRecipients, MessageAddress } from "../tree/tree-send.ts";
+import type { MessageLogEntry } from "../tree/tree-directory.ts";
+import { refusalReason, refused } from "../refusal.ts";
 import { describeMessageReach, sendingRuleRefusal } from "../message-rules.ts";
 import type { SendLedger } from "../message-send-ledger.ts";
 import { lazyTypeboxSchemas } from "../../tools/optional-dependency.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE } from "../../tools/tool-names.ts";
 import type { AskParent } from "../questions/child-question.ts";
-import { DEFAULT_MESSAGE_KIND, isMessageKind, MESSAGE_KINDS, MESSAGE_KINDS_DESCRIPTION } from "./message-kinds.ts";
+import { DEFAULT_MESSAGE_KIND, isMessageKind, MESSAGE_KINDS_DESCRIPTION } from "./message-kinds.ts";
 
 export interface SubagentMessageToolOptions {
 	resolveAddress(to: string, ctx: ExtensionContext, kind: MessageKind): MessageAddress;
@@ -129,20 +124,6 @@ function invalidInput() {
 	return new Error(`subagent_message needs string to and message, and kind one of ${MESSAGE_KINDS.join(", ")}.`);
 }
 
-async function interruptResult(recipient: MessageRecipient, receipt: SendReceipt, signal: AbortSignal | undefined) {
-	if (receipt.verdict === "dropped") return receipt.text + unreadInterruptHint(receipt.reason);
-
-	if (receipt.verdict !== "accepted") return receipt.text;
-
-	if (readReceiptState(receipt.state).kind !== "interrupting") return deliveredWithoutStopText(receipt.text);
-
-	return interruptAckText(
-		recipient.label,
-		receipt.messageId,
-		await awaitInterruptAck(recipient.inbox, receipt.messageId, { signal }),
-	);
-}
-
 type Acknowledge = (
 	recipient: MessageRecipient,
 	receipt: SendReceipt,
@@ -155,7 +136,9 @@ const receiptOnly: Acknowledge = async (_recipient, receipt) => ({ text: receipt
 const ACKNOWLEDGE: Record<CheckedLetter["kind"], Acknowledge> = {
 	note: receiptOnly,
 	request: receiptOnly,
-	interrupt: async (recipient, receipt, _body, signal) => ({ text: await interruptResult(recipient, receipt, signal) }),
+	interrupt: async (recipient, receipt, _body, signal) => ({
+		text: await interruptResult(recipient, receipt, { signal }),
+	}),
 	background: (recipient, receipt, body, signal) => backgroundResult(recipient, receipt, body, { signal }),
 };
 
@@ -180,12 +163,10 @@ function addressRefusal(
 function checkedAddress(options: SubagentMessageToolOptions, ctx: ExtensionContext, input: MessageInput) {
 	const address = options.resolveAddress(input.to, ctx, input.kind);
 
-	if (address.refusal !== undefined) throw new Error(address.refusal);
+	if (address.refusal !== undefined) return address;
 	const refusal = addressRefusal(options, ctx, input, address);
 
-	if (refusal) throw new Error(refusal);
-
-	return address;
+	return refusal ? { refusal } : address;
 }
 
 function senderOf(options: SubagentMessageToolOptions, ctx: ExtensionContext) {
@@ -219,6 +200,8 @@ async function sendChecked(
 ) {
 	const address = checkedAddress(options, ctx, input);
 
+	if (address.refusal !== undefined) return address;
+
 	return { address, receipt: await deliver(options, ctx, input, address, signal) };
 }
 
@@ -233,7 +216,7 @@ function failureText(reason: string, possiblyWritten: boolean) {
 }
 
 interface GroupOutcome {
-	verdict: SendReceipt["verdict"] | "refused" | "failed";
+	verdict: MessageLogEntry["verdict"] | "failed";
 	text: string;
 	messageId?: string;
 	state?: string;
@@ -319,9 +302,11 @@ async function sendToGroup(
 export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentMessageToolOptions) {
 	const owner = Symbol(SUBAGENT_MESSAGE_TOOL_NAME);
 
-	publishLetterSender(owner, (ctx, letter, signal) =>
-		sendChecked(options, ctx, { ...letter, replyTo: undefined }, signal),
-	);
+	publishLetterSender(owner, async (ctx, letter, signal) => {
+		const sent = await sendChecked(options, ctx, { ...letter, replyTo: undefined }, signal);
+
+		return "refusal" in sent ? { refusal: refusalReason(sent.refusal) } : { receipt: sent.receipt };
+	});
 	pi.on("session_shutdown", () => withdrawLetterSender(owner));
 	pi.registerTool({
 		name: SUBAGENT_MESSAGE_TOOL_NAME,
@@ -356,7 +341,9 @@ export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentM
 			if (input.kind === "question") {
 				const address = checkedAddress(options, ctx, input);
 
-				if (!options.askParent) throw new Error("Refused: this session has no parent to ask.");
+				if (address.refusal !== undefined) throw new Error(address.refusal);
+
+				if (!options.askParent) throw new Error(refused("this session has no parent to ask."));
 
 				return options.askParent(
 					{
@@ -371,7 +358,10 @@ export function registerSubagentMessageTool(pi: ExtensionAPI, options: SubagentM
 				);
 			}
 
-			const { address, receipt } = await sendChecked(options, ctx, { ...input, kind: input.kind }, signal);
+			const sent = await sendChecked(options, ctx, { ...input, kind: input.kind }, signal);
+
+			if ("refusal" in sent) throw new Error(sent.refusal);
+			const { address, receipt } = sent;
 
 			const ack = await ACKNOWLEDGE[input.kind](address.recipient, receipt, input.body, signal);
 			const final = { ...receipt };

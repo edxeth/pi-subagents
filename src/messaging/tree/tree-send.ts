@@ -1,8 +1,9 @@
 import type { MessageRule } from "../../agents/message-rule-syntax.ts";
 import { SUBAGENT_RESUME_TOOL_NAME } from "../../tools/tool-names.ts";
 import type { MessageKind } from "../inbox.ts";
-import type { MessageAddress } from "../message-family.ts";
-import { ruleMatches } from "../message-rules.ts";
+import { type ReceiverRuleFacts, ruleMatches } from "../message-rules.ts";
+import type { MessageRecipient } from "../message-sender.ts";
+import { type Refusal, refused } from "../refusal.ts";
 import { groupHint, type GroupRule, otherGroupSpellings, parseGroupAddress } from "./group-address.ts";
 import {
 	groupCollisionRefusal,
@@ -14,7 +15,7 @@ import {
 	type TreeAddressing,
 } from "./tree-addressing.ts";
 import { loadTreeMembers, type TreeSources } from "./tree-members.ts";
-import { envelopeRelationOf, memberFactsIn, treePath, type TreeMember } from "./tree-view.ts";
+import { type EnvelopeRelation, envelopeRelationOf, memberFactsIn, treePath, type TreeMember } from "./tree-view.ts";
 
 export interface TreeSendInput {
 	sources: TreeSources;
@@ -24,25 +25,47 @@ export interface TreeSendInput {
 	parentGone?: () => boolean;
 }
 
-export type DeliverableAddress = Extract<MessageAddress, { refusal?: undefined }>;
+export interface AddressedMember {
+	id: string;
+	name: string;
+	agent: string | undefined;
+	byName: string | undefined;
+	path: string | undefined;
+}
+
+export interface DeliverableAddress {
+	recipient: MessageRecipient;
+	relation: EnvelopeRelation;
+	rules: ReceiverRuleFacts;
+	member: AddressedMember;
+	refusal?: undefined;
+}
+
+export type MessageAddress = DeliverableAddress | { refusal: Refusal };
 
 export type GroupRecipients =
 	| { addresses: readonly DeliverableAddress[]; refusal?: undefined }
-	| { refusal: string; addresses?: undefined };
+	| { refusal: Refusal; addresses?: undefined };
 
 function verifierRefusal(member: TreeMember) {
-	return `Refused: ${member.name} (${shownId(member)}) is part of an llm-as-a-verifier run; its attempts stay independent and take no messages.`;
+	return refused(
+		`${member.name} (${shownId(member)}) is part of an llm-as-a-verifier run; its attempts stay independent and take no messages.`,
+	);
 }
 
 function stoppedRefusal(member: TreeMember) {
-	if (member.root) return "Refused: the top-level session (root) is not running, so no message reaches it.";
-	const ended = `Refused: ${member.name} (${shownId(member)}) has ended, so no message reaches it.`;
+	if (member.root) return refused("the top-level session (root) is not running, so no message reaches it.");
+	const ended = `${member.name} (${shownId(member)}) has ended, so no message reaches it.`;
 
 	if (!member.sessionFile) {
-		return `${ended} It ran with no-session and kept no session file, so it cannot be resumed; launch a new subagent and put the message in its task.`;
+		return refused(
+			`${ended} It ran with no-session and kept no session file, so it cannot be resumed; launch a new subagent and put the message in its task.`,
+		);
 	}
 
-	return `${ended} Use ${SUBAGENT_RESUME_TOOL_NAME} with sessionFile ${member.sessionFile} and put the message in its task.`;
+	return refused(
+		`${ended} Use ${SUBAGENT_RESUME_TOOL_NAME} with sessionFile ${member.sessionFile} and put the message in its task.`,
+	);
 }
 
 function treeView(input: TreeSendInput) {
@@ -123,7 +146,9 @@ export function resolveTreeGroup(input: TreeSendInput, to: string) {
 
 	if (receivers.length === 0) {
 		return {
-			refusal: `Refused: "${to.trim()}" matches no running member you can reach. You can reach: ${reachableList(addressing, live)}.`,
+			refusal: refused(
+				`"${to.trim()}" matches no running member you can reach. You can reach: ${reachableList(addressing, live)}.`,
+			),
 		} satisfies GroupRecipients;
 	}
 

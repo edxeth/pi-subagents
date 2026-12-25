@@ -13,6 +13,7 @@ import { noteReplySent } from "./questions/unanswered-child-questions.ts";
 import { isLetterId } from "../session/inbox-names.ts";
 import { KIND_DIRECTIONS } from "./kind-direction.ts";
 import { pollReceipt, type ReceiptWait } from "./receipt-wait.ts";
+import { refused } from "./refusal.ts";
 import type { EnvelopeRelation } from "./tree/tree-view.ts";
 
 const RECEIPT_WAIT_MS = 2000;
@@ -42,12 +43,12 @@ export interface SendReceipt {
 
 export function outgoingMessageRefusal(message: OutgoingMessage, relation: EnvelopeRelation) {
 	if (message.replyTo !== undefined && !isLetterId(message.replyTo)) {
-		return "Refused: reply_to must be the id of a message, such as m-1a2b3c4d.";
+		return refused("reply_to must be the id of a message, such as m-1a2b3c4d.");
 	}
 
 	const direction = KIND_DIRECTIONS.get(message.kind);
 
-	if (direction && relation !== direction.to) return `Refused: ${direction.rule}. ${direction.instead}`;
+	if (direction && relation !== direction.to) return refused(`${direction.rule}. ${direction.instead}`);
 
 	return undefined;
 }

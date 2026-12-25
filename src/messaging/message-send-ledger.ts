@@ -1,12 +1,11 @@
-import { appendMessageLog, readLastNamed, writeLastNamed } from "./tree/tree-directory.ts";
-import type { AddressedMember } from "./message-family.ts";
-import type { SendReceipt } from "./message-sender.ts";
+import { appendMessageLog, type MessageLogEntry, readLastNamed, writeLastNamed } from "./tree/tree-directory.ts";
+import type { AddressedMember } from "./tree/tree-send.ts";
 
 export interface SentMessage {
 	kind: string;
 	body: string;
 	id: string | undefined;
-	verdict: SendReceipt["verdict"] | "refused";
+	verdict: MessageLogEntry["verdict"];
 	detail?: string;
 }
 

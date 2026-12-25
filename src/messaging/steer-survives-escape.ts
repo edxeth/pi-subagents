@@ -31,7 +31,8 @@ const session = (globalThis.piSubagentsSteerEscapeHoldsV1 ??= {
 	heldOutsideRun: [],
 });
 
-function entersClearableQueue(options: SteerOptions) {
+// WARNING: such a message waits in the queue of the running run, which Escape clears; the other two forms are recorded without a run.
+export function entersRunQueue(options: SteerOptions) {
 	return options?.deliverAs !== "nextTurn" && options?.triggerTurn !== false;
 }
 
@@ -79,7 +80,7 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 	};
 
 	const send = (message: SteerMessage, options: SteerOptions) => {
-		if (!ctx || ctx.mode !== "tui" || !entersClearableQueue(options)) {
+		if (!ctx || ctx.mode !== "tui" || !entersRunQueue(options)) {
 			pi.sendMessage(message, options);
 
 			return;

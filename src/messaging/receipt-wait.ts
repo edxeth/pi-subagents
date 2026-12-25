@@ -1,6 +1,6 @@
 const RECEIPT_POLL_MS = 50;
 
-// WARNING: the kind description of subagent_message (src/messaging/tool/subagent-message.ts) names this wait to the model.
+// WARNING: the model reads this wait in the kind descriptions of subagent_message (src/messaging/tool/message-kinds.ts).
 export const ACK_WAIT_MS = 10_000;
 
 export interface ReceiptWait {

@@ -3,6 +3,8 @@ import { sessionPathForInbox, takeInterruptAck } from "./inbox.ts";
 import { SUBAGENT_LAUNCH_TOOL_NAMES } from "../tools/tool-names.ts";
 import { olderChildHint } from "./incoming-letter.ts";
 import { ACK_WAIT_MS, pollReceipt, type ReceiptWait } from "./receipt-wait.ts";
+import type { MessageRecipient, SendReceipt } from "./message-sender.ts";
+import { readReceiptState } from "./receipt-state.ts";
 import { describeStoppedCalls, formatRan } from "./run-interrupt.ts";
 
 type ChildInterrupt = NonNullable<ChildStateSnapshot["interrupt"]>;
@@ -73,10 +75,18 @@ export function interruptAckText(label: string, letterId: string, ack: Interrupt
 	);
 }
 
-export function deliveredWithoutStopText(receiptText: string) {
-	return `${receiptText} Delivered without stopping: the child was idle or holding, so nothing was interrupted.`;
-}
+export async function interruptResult(recipient: MessageRecipient, receipt: SendReceipt, wait: ReceiptWait = {}) {
+	if (receipt.verdict === "dropped") return receipt.text + olderChildHint(receipt.reason, "interrupt", "request");
 
-export function unreadInterruptHint(reason: string | undefined) {
-	return olderChildHint(reason, "interrupt", "request");
+	if (receipt.verdict !== "accepted") return receipt.text;
+
+	if (readReceiptState(receipt.state).kind !== "interrupting") {
+		return `${receipt.text} Delivered without stopping: the child was idle or holding, so nothing was interrupted.`;
+	}
+
+	return interruptAckText(
+		recipient.label,
+		receipt.messageId,
+		await awaitInterruptAck(recipient.inbox, receipt.messageId, wait),
+	);
 }

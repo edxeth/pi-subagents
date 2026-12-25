@@ -1,23 +1,19 @@
 import { childSessionFile, launchedTreeDirectory, messagingOff } from "../../launch-contract/child-launch-env.ts";
-import { randomBytes } from "node:crypto";
 import { mkdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getSessionCacheDir } from "../../cache-paths.ts";
 import { claimRootOwnership, holdsRootOwnership, releaseRootOwnership, type RootGrant } from "./root-owner.ts";
 import { readMemberRecords } from "./tree-directory.ts";
-import { parentInboxSlot } from "../parent-inbox.ts";
+import { parentReceiverWanted, startParentReceiver } from "../parent-inbox.ts";
+import { PRIVATE_FOLDER_MODE, temporaryFolderPath } from "../private-files.ts";
+import { refused } from "../refusal.ts";
 import { isPidAlive } from "../../process/pid-liveness.ts";
 import { type OwnMember, ownRecord, ownTreeMember, writeOwnRecord } from "./tree-membership.ts";
 
 const TREE_FOLDER = "tree";
 
 const TEMPORARY_TREE_PREFIX = "pi-subagents-tree-";
-
-const TEMPORARY_TREE_RANDOM_BYTES = 8;
-
-const PRIVATE_FOLDER_MODE = 0o700;
 
 interface TopLevelTreeSlot {
 	directory: string | undefined;
@@ -70,25 +66,23 @@ function becomeMember(directory: string, own: OwnMember) {
 	const hasMembers = readMemberRecords(directory).length > 0;
 
 	if (hasMembers) joinTree(directory, own);
-	const inbox = parentInboxSlot();
 
-	if (hasMembers || inbox.receiverWanted) inbox.startReceiver?.();
+	if (hasMembers || parentReceiverWanted()) startParentReceiver();
 }
 
 export function claimTopLevelSessionToSend() {
 	if (!slot().directory || claimTopLevelSession()) return undefined;
 
-	return `Refused: another live process (pid ${slot().otherOwner}) has this session open and owns its messages; send from that process.`;
+	return refused(
+		`another live process (pid ${slot().otherOwner}) has this session open and owns its messages; send from that process.`,
+	);
 }
 
 function temporaryTree() {
 	const current = slot();
 
 	if (current.temporary === undefined) {
-		const path = join(
-			tmpdir(),
-			`${TEMPORARY_TREE_PREFIX}${process.pid}-${randomBytes(TEMPORARY_TREE_RANDOM_BYTES).toString("hex")}`,
-		);
+		const path = temporaryFolderPath(TEMPORARY_TREE_PREFIX);
 
 		mkdirSync(path, { mode: PRIVATE_FOLDER_MODE });
 		current.temporary = path;

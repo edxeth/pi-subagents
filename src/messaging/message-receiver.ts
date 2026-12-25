@@ -10,17 +10,17 @@ import type {
 	ExtensionAPI,
 	ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { ensureInbox, inboxPathForSession, removeInbox, writeInterruptAck } from "./inbox.ts";
+import { inboxPathForSession, removeInbox, writeInterruptAck } from "./inbox.ts";
 import { letterIdOf, letterIdsInSession } from "./inbox-transcript.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
 import { installAttemptIntakeRefusal } from "./attempt-intake-refusal.ts";
-import type { IncomingMessageDetails } from "./claimed-letter-recovery.ts";
 import { endDuplicateWindow } from "./duplicate-letters.ts";
 import { type LetterDeliverySlot, trackLetterDelivery } from "./letter-delivery.ts";
 import type { ReceiverPlace } from "./letter-sender-identity.ts";
-import { SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
+import { type IncomingMessageDetails, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
 import type { MessageRule } from "../agents/message-rule-syntax.ts";
 import { readOwnMessageRules } from "./message-rules.ts";
+import { ensurePrivateFolder } from "./private-files.ts";
 import { type DrainPhase, isOneShot } from "./receiver-wake-rule.ts";
 import { durableTurnEnabled, reportingWork, subscribeReportingWork } from "../child-run/durable-turn.ts";
 import { type PendingInterrupt, settledByInterrupt } from "./run-interrupt.ts";
@@ -120,7 +120,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		if (!current || !here || watching || cutOff) return;
 		slot.active?.close();
 		slot.active = consumer;
-		(options.prepareInbox ?? ensureInbox)(here.inbox);
+		(options.prepareInbox ?? ensurePrivateFolder)(here.inbox);
 		letters.recover(current, here);
 
 		if (afterReload && !isOneShot(current)) {

@@ -9,6 +9,7 @@ import { formatAlertSilence } from "../../alerts/idle-alerts.ts";
 import type { OwnJobsAlertDetails } from "../../alerts/own-job-alerts.ts";
 import { untrustedText } from "../../observe/subagent-status-safe-display.ts";
 import { envelopeBody, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "../message-envelope.ts";
+import { ENVELOPE_RELATIONS } from "../tree/tree-view.ts";
 import {
 	completionFailed,
 	completionLines,
@@ -78,15 +79,7 @@ const OWN_JOBS_ALERT_DETAILS_SCHEMA = Type.Object({
 const INCOMING_MESSAGE_DETAILS_SCHEMA = Type.Object({
 	letterId: Type.Optional(Type.String()),
 	kind: Type.String(),
-	relation: Type.Optional(
-		Type.Union([
-			Type.Literal("parent"),
-			Type.Literal("child"),
-			Type.Literal("descendant"),
-			Type.Literal("sibling"),
-			Type.Literal("other"),
-		]),
-	),
+	relation: Type.Optional(Type.Union(ENVELOPE_RELATIONS.map((relation) => Type.Literal(relation)))),
 	from: Type.Object({ name: Type.String(), agent: Type.String() }),
 	replyTo: Type.Optional(Type.String()),
 });

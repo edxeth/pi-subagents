@@ -19,6 +19,7 @@ interface AnswerWaitOptions {
 
 export interface AnswerWaits {
 	deadlineMs: number;
+	parentGone: () => boolean;
 	deadlineOf(question: Pick<OpenQuestion, "askedAt">): number;
 	// WARNING: the function begin returns closes only the handles; the wait stays declared until end(), so a /reload can begin it again.
 	begin(question: { id: string; deadlineAt: number }, options: AnswerWaitOptions): () => void;
@@ -32,6 +33,7 @@ export function createAnswerWaits(env: NodeJS.ProcessEnv) {
 
 	return {
 		deadlineMs,
+		parentGone,
 		deadlineOf: (question) => question.askedAt + deadlineMs,
 		begin({ id, deadlineAt }, options) {
 			declaration.begin(id, deadlineAt);

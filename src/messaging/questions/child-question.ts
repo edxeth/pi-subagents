@@ -1,9 +1,11 @@
 import type { AgentToolResult, ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { childAutoExits, isInteractiveChild } from "../../launch-contract/child-launch-env.ts";
-import { isJsonObject, parseJson, readJsonString } from "../../session/session-json.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "../../tools/tool-names.ts";
 import { createLetterId, type LetterSender } from "../inbox.ts";
 import type { MessageRecipient } from "../message-sender.ts";
+import { readReceiptState } from "../receipt-state.ts";
+import { refused } from "../refusal.ts";
+import type { AnswerWaits } from "./answer-wait.ts";
 import {
 	noteQueuedQuestion,
 	noteQuestionTaken,
@@ -46,13 +48,15 @@ export function recordsAskedQuestion(entry: SessionEntry, questionId: string) {
 		return false;
 	}
 
-	const details = parseJson(JSON.stringify(entry.message.details ?? null));
+	const { details } = entry.message;
 
 	return (
-		isJsonObject(details) &&
-		readJsonString(details.kind) === "question" &&
-		readJsonString(details.messageId) === questionId &&
-		readJsonString(details.verdict) !== "refused"
+		details instanceof Object &&
+		"kind" in details &&
+		details.kind === "question" &&
+		"messageId" in details &&
+		details.messageId === questionId &&
+		!("verdict" in details && details.verdict === "refused")
 	);
 }
 
@@ -60,18 +64,16 @@ function textResult(text: string, details: QuestionResultDetails) {
 	return { content: [{ type: "text", text }], details } satisfies AgentToolResult<QuestionResultDetails>;
 }
 
-const RUNNING_TOOL_STATE = /^running /;
-
 function busyNote(receipt: { state?: string }) {
-	return receipt.state !== undefined && RUNNING_TOOL_STATE.test(receipt.state)
+	return readReceiptState(receipt.state).kind === "running"
 		? "Your parent accepted it while running a tool and reads it only when that tool batch finishes. "
 		: "";
 }
 
 const MS_PER_SECOND = 1000;
 
-function waitHint({ env, waitTool, deadlineMs }: AskParentDeps) {
-	const deadline = `at the reply deadline (${Math.round(deadlineMs / MS_PER_SECOND)} s after you asked)`;
+function waitHint({ env, waitTool, waits }: AskParentDeps) {
+	const deadline = `at the reply deadline (${Math.round(waits.deadlineMs / MS_PER_SECOND)} s after you asked)`;
 
 	if (waitTool) {
 		return `When you cannot go on without the answer, call ${SUBAGENT_WAIT_ANSWER_TOOL_NAME}: it returns when the answer arrives, and ${deadline} it ends your run as "needs input" with this question.`;
@@ -158,13 +160,12 @@ function installLateReceiptWatch(pi: ExtensionAPI, outcome: QuestionOutcome) {
 export interface AskParentDeps {
 	env: NodeJS.ProcessEnv;
 	outcome: QuestionOutcome;
-	deadlineMs: number;
+	waits: Pick<AnswerWaits, "deadlineMs" | "parentGone">;
 	waitTool: boolean;
-	parentGone: () => boolean;
 }
 
 export function installAskParent(pi: ExtensionAPI, deps: AskParentDeps) {
-	const { outcome, parentGone } = deps;
+	const { outcome, waits } = deps;
 	const hint = waitHint(deps);
 	const watchLateReceipt = installLateReceiptWatch(pi, outcome);
 
@@ -175,7 +176,9 @@ export function installAskParent(pi: ExtensionAPI, deps: AskParentDeps) {
 			question.log({ verdict: "refused", id: undefined });
 
 			throw new Error(
-				`Refused: your question ${open.id} to your parent is still open, and you can have one open question at a time. Wait for its answer, or put this question in your final report.`,
+				refused(
+					`your question ${open.id} to your parent is still open, and you can have one open question at a time. Wait for its answer, or put this question in your final report.`,
+				),
 			);
 		}
 
@@ -188,7 +191,7 @@ export function installAskParent(pi: ExtensionAPI, deps: AskParentDeps) {
 				question.recipient,
 				question.sender,
 				{ id, body: question.body, replyTo: question.replyTo },
-				parentGone,
+				waits.parentGone,
 				{ signal },
 			);
 		} catch (error) {

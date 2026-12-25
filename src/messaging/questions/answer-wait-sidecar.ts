@@ -1,4 +1,4 @@
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { childSessionFile, launchedIdleTimeout, requiredRunStart } from "../../launch-contract/child-launch-env.ts";
 import {
 	isJsonObject,
@@ -7,7 +7,7 @@ import {
 	readJsonString,
 	readPositiveJsonNumber,
 } from "../../session/session-json.ts";
-import { sessionSidecarPath } from "../../session/session-sidecars.ts";
+import { readSidecar, replaceSidecar, sessionSidecarPath } from "../../session/session-sidecars.ts";
 
 export interface DeclaredAnswerWait {
 	questionId: string;
@@ -48,7 +48,7 @@ export function createAnswerWaitDeclaration(env: NodeJS.ProcessEnv) {
 			// WARNING: write the end record before removing the wait, so a parent that looks between the two still sees the hold.
 			if (current) {
 				const ended: EndedAnswerWait = { ...current, endedAt: Date.now() };
-				writeWholeFile(endedAnswerWaitPath(sessionFile), JSON.stringify(ended));
+				replaceSidecar(endedAnswerWaitPath(sessionFile), JSON.stringify(ended));
 			}
 
 			clearAnswerWaitSidecar(sessionFile);
@@ -65,19 +65,13 @@ function endedAnswerWaitPath(sessionFile: string) {
 	return sessionSidecarPath(sessionFile, "wait-end");
 }
 
-function writeWholeFile(path: string, text: string) {
-	const staging = `${path}.${process.pid}.tmp`;
-	writeFileSync(staging, text, "utf8");
-	renameSync(staging, path);
-}
-
 export function writeAnswerWaitSidecar(sessionFile: string, wait: DeclaredAnswerWait) {
-	writeWholeFile(answerWaitPath(sessionFile), JSON.stringify(wait));
+	replaceSidecar(answerWaitPath(sessionFile), JSON.stringify(wait));
 }
 
 export function readAnswerWaitSidecar(sessionFile: string) {
 	const path = answerWaitPath(sessionFile);
-	const text = readSidecarText(path);
+	const text = readSidecar(path);
 
 	if (text === undefined) return undefined;
 	const wait = declaredWait(parseFields(text));
@@ -93,7 +87,7 @@ export function readAnswerWaitSidecar(sessionFile: string) {
 
 export function readEndedAnswerWaitSidecar(sessionFile: string) {
 	const path = endedAnswerWaitPath(sessionFile);
-	const text = readSidecarText(path);
+	const text = readSidecar(path);
 
 	if (text === undefined) return undefined;
 	const fields = parseFields(text);
@@ -107,16 +101,6 @@ export function readEndedAnswerWaitSidecar(sessionFile: string) {
 	}
 
 	return { ...wait, endedAt } satisfies EndedAnswerWait;
-}
-
-function readSidecarText(path: string) {
-	try {
-		return readFileSync(path, "utf8");
-	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
-
-		throw error;
-	}
 }
 
 function parseFields(text: string) {

@@ -2,7 +2,8 @@ import { waitForSubagent } from "../../child-run/wait-result.ts";
 import { join } from "node:path";
 import { sendLetter } from "../message-sender.ts";
 import { noteChildQuestionShown, unansweredChildQuestion } from "../questions/unanswered-child-questions.ts";
-import { claimLetter, ensureInbox, inboxPathForSession, listPendingLetters, writeReceipt } from "../inbox.ts";
+import { claimLetter, inboxPathForSession, listPendingLetters, writeReceipt } from "../inbox.ts";
+import { ensurePrivateFolder } from "../private-files.ts";
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import { detailsOf, textOf } from "../../../test/support/report-details.ts";
 import { afterEach, assert, createTestDir, describe, it } from "../../../test/support/index.ts";
@@ -59,7 +60,7 @@ function answerLetters(inbox: string, verdict: "accepted" | "dropped", detail: s
 
 async function reply(running: RunningSubagent, verdict: "accepted" | "dropped") {
 	const inbox = inboxPathForSession(running.sessionFile);
-	ensureInbox(inbox);
+	ensurePrivateFolder(inbox);
 	const child = setInterval(() => answerLetters(inbox, verdict, verdict === "dropped" ? RULE_DROP : "idle"), 5);
 
 	try {

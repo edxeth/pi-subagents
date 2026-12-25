@@ -12,6 +12,7 @@ import {
 	type LaunchedMessageRules,
 	launchedMessageRules,
 } from "../launch-contract/child-launch-env.ts";
+import { refused } from "./refusal.ts";
 
 export const AGENTLESS_SUBAGENT = "subagent";
 
@@ -105,7 +106,7 @@ export interface ReceiverRuleFacts {
 
 export function sendingRuleRefusal(messageTo: MessageRule, label: string, target: ReceiverRuleFacts) {
 	const { messageFrom } = target;
-	const ownRefusal = `Refused: your message-to rule (${formatMessageRule(messageTo)}) does not allow ${label}.`;
+	const ownRefusal = refused(`your message-to rule (${formatMessageRule(messageTo)}) does not allow ${label}.`);
 
 	if (messageFrom === undefined) return ruleMatches(messageTo, target.receiver) ? undefined : ownRefusal;
 	const refusedBy = refusingRule(messageTo, messageFrom, target.receiver, target.sender);
@@ -113,7 +114,7 @@ export function sendingRuleRefusal(messageTo: MessageRule, label: string, target
 	if (refusedBy === "message-to") return ownRefusal;
 
 	if (refusedBy === "message-from") {
-		return `Refused: the message-from rule of ${label} (${formatMessageRule(messageFrom)}) does not allow you.`;
+		return refused(`the message-from rule of ${label} (${formatMessageRule(messageFrom)}) does not allow you.`);
 	}
 
 	return undefined;

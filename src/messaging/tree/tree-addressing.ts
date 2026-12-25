@@ -1,3 +1,4 @@
+import { type Refusal, refused } from "../refusal.ts";
 import { parentIn, relationIn, treePath, type TreeMember } from "./tree-view.ts";
 
 const CANDIDATE_LIST_LIMIT = 20;
@@ -35,7 +36,7 @@ function wordsOf(addressing: TreeAddressing) {
 
 export type TreeResolution =
 	| { member: TreeMember; byName: string | undefined; refusal?: undefined }
-	| { refusal: string; member?: undefined; byName?: undefined };
+	| { refusal: Refusal; member?: undefined; byName?: undefined };
 
 export function shownId(member: TreeMember) {
 	return member.aliases[0] ?? member.id;
@@ -103,7 +104,7 @@ function unknown(addressing: TreeAddressing, to: string) {
 	const hint = addressing.groupHint ? ` ${addressing.groupHint}` : "";
 
 	return {
-		refusal: `Refused: "${to}" is not a member you can ${verb}. You can ${verb}: ${reachableList(addressing)}.${hint}`,
+		refusal: refused(`"${to}" is not a member you can ${verb}. You can ${verb}: ${reachableList(addressing)}.${hint}`),
 	} satisfies TreeResolution;
 }
 
@@ -118,17 +119,20 @@ function ambiguous(addressing: TreeAddressing, to: string, candidates: readonly 
 		const why = running.length === 0 ? "none of them is running" : words.noneAllowed;
 
 		return {
-			refusal: `Refused: "${to}" names ${count} members, and ${why}. You can ${words.verb}: ${reachableList(addressing)}.`,
+			refusal: refused(
+				`"${to}" names ${count} members, and ${why}. You can ${words.verb}: ${reachableList(addressing)}.`,
+			),
 		} satisfies TreeResolution;
 	}
 
 	const listed = bounded(reachable.map(({ member }) => describeTreeMember(addressing.members, member)));
 
 	return {
-		refusal:
+		refusal: refused(
 			reachable.length === count
-				? `Refused: "${to}" names ${count} members; use an id: ${listed}.`
-				: `Refused: "${to}" names ${count} members; you can ${words.verb}: ${listed}.`,
+				? `"${to}" names ${count} members; use an id: ${listed}.`
+				: `"${to}" names ${count} members; you can ${words.verb}: ${listed}.`,
+		),
 	} satisfies TreeResolution;
 }
 
@@ -181,7 +185,9 @@ export function groupCollisionRefusal(
 
 	const group = groupSpelling ? `to message the group, write "${groupSpelling}"` : "the group has no other spelling";
 
-	return `Refused: "${to.trim()}" reads as a group address and also names ${listed}; nothing was sent. ${member}; ${group}.`;
+	return refused(
+		`"${to.trim()}" reads as a group address and also names ${listed}; nothing was sent. ${member}; ${group}.`,
+	);
 }
 
 function rememberedSpellings(addressing: TreeAddressing, to: string, exact: boolean) {
@@ -202,7 +208,9 @@ function staleName(addressing: TreeAddressing, to: string, member: TreeMember, e
 	const was = last ? describeTreeMember(addressing.members, last) : `a member no longer in the tree (id ${lastId})`;
 
 	return {
-		refusal: `Refused: "${to}" now names ${describeTreeMember(addressing.members, member)}, not ${was}, which you last ${wordsOf(addressing).pastVerb} under that name; use an id.`,
+		refusal: refused(
+			`"${to}" now names ${describeTreeMember(addressing.members, member)}, not ${was}, which you last ${wordsOf(addressing).pastVerb} under that name; use an id.`,
+		),
 	} satisfies TreeResolution;
 }
 
@@ -242,7 +250,7 @@ export function resolveTreeAddress(addressing: TreeAddressing, address: string) 
 	let resolution: TreeResolution = to ? find(addressing, to) : unknown(addressing, to);
 
 	if (resolution.member === addressing.self) {
-		resolution = { refusal: `Refused: "${to}" is you; ${wordsOf(addressing).notSelf}.` };
+		resolution = { refusal: refused(`"${to}" is you; ${wordsOf(addressing).notSelf}.`) };
 	}
 
 	return resolution;

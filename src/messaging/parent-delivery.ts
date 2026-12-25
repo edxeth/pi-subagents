@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { wakeDurableTurn } from "../child-run/durable-turn.ts";
-import { sendSteerSurvivingEscape } from "./steer-survives-escape.ts";
+import { entersRunQueue, sendSteerSurvivingEscape } from "./steer-survives-escape.ts";
 
 export type ParentMessageSink = Pick<ExtensionAPI, "sendMessage">;
 
@@ -40,10 +40,6 @@ function newestRuntimeOf(pi: ParentRuntime) {
 	return current;
 }
 
-function queuesForRun(options: ParentMessage[1]) {
-	return options?.triggerTurn !== false && options?.deliverAs !== "nextTurn";
-}
-
 export function parentMessageSink(pi: ParentRuntime) {
 	return {
 		sendMessage: (...message) => {
@@ -57,7 +53,7 @@ export function parentMessageSink(pi: ParentRuntime) {
 
 			sendSteerSurvivingEscape(current, ...message);
 
-			if (queuesForRun(message[1])) wakeDurableTurn();
+			if (entersRunQueue(message[1])) wakeDurableTurn();
 		},
 		appendUsage: (record) => {
 			const current = newestRuntimeOf(pi);

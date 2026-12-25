@@ -3,10 +3,15 @@ import type { ExtensionAPI, ExtensionContext, SessionManager } from "@earendil-w
 import { type FamilyChild, publishMessageFamily } from "../message-family.ts";
 import { installInboxReceiver, type MessageReceiverOptions } from "../message-receiver.ts";
 import { readOwnMessageRules } from "../message-rules.ts";
-import { createSendLedger } from "../message-send-ledger.ts";
-import { ownInboxPath, parentInboxSlot, prepareParentInbox, removeTemporaryInbox } from "../parent-inbox.ts";
+import {
+	ownInboxPath,
+	parentReceiverWanted,
+	prepareParentInbox,
+	publishParentReceiver,
+	removeTemporaryInbox,
+	withdrawParentReceiver,
+} from "../parent-inbox.ts";
 import { completedSubagentResults, runningSubagents } from "../../child-run/state.ts";
-import { installTaskScope } from "../../observe/task-scope.ts";
 import {
 	bindTopLevelTree,
 	claimTopLevelSession,
@@ -16,14 +21,10 @@ import {
 	topLevelTreeJoined,
 } from "../tree/tree-identity.ts";
 import { type FamilyMember } from "../tree/tree-members.ts";
-import { advertisedGroups } from "../tree/group-address.ts";
-import { resolveTreeGroup, resolveTreeRecipient, type TreeSendInput } from "../tree/tree-send.ts";
-import type { TreeMember } from "../tree/tree-view.ts";
 import { isVerifierRun } from "../../child-run/verifier-children.ts";
 import { recordedChildren } from "../../session/child-launch-records.ts";
 import { inboxPathForSession } from "../inbox.ts";
-import { ROOT_MEMBER_ID } from "../tree/tree-directory.ts";
-import { registerSubagentMessageTool } from "./subagent-message.ts";
+import { registerOwnMessageTool } from "./own-message-tool.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "../../tools/tool-names.ts";
 
 function familyChildren() {
@@ -79,43 +80,17 @@ function childByInbox(inbox: string, session: Pick<SessionManager, "getEntries">
 	);
 }
 
-function topLevelSelf(ctx: ExtensionContext, env: NodeJS.ProcessEnv) {
-	const rules = readOwnMessageRules(env);
-
-	return {
-		id: ROOT_MEMBER_ID,
-		aliases: [],
-		name: "root",
-		agent: undefined,
-		inbox: ownInboxPath(ctx.sessionManager.getSessionFile(), env),
-		parentInbox: undefined,
-		root: true,
-		sessionFile: ctx.sessionManager.getSessionFile() ?? undefined,
-		running: true,
-		verifier: false,
-		messageTo: rules.messageTo,
-		messageFrom: rules.messageFrom,
-	} satisfies TreeMember;
-}
-
 function wantsReceiverAtStart(ctx: ExtensionContext, env: NodeJS.ProcessEnv) {
 	const sessionFile = ctx.sessionManager.getSessionFile();
 
-	if (parentInboxSlot().receiverWanted || topLevelTreeJoined()) return true;
+	if (parentReceiverWanted() || topLevelTreeJoined()) return true;
 
 	if (!sessionFile) return false;
 
 	return recordedChildren(ctx.sessionManager.getEntries(), ownInboxPath(sessionFile, env)).length > 0;
 }
 
-function asOwner<Resolved>(resolve: () => Resolved) {
-	const refusal = claimTopLevelSessionToSend();
-
-	return refusal ? { refusal } : resolve();
-}
-
 function installTopLevelReceiver(pi: ExtensionAPI, env: NodeJS.ProcessEnv, options: MessageReceiverOptions) {
-	installTaskScope(pi, env);
 	pi.on("session_start", (_event, ctx) => bindTopLevelTree(ctx, env));
 
 	const receiver = installInboxReceiver(pi, {
@@ -139,14 +114,10 @@ function installTopLevelReceiver(pi: ExtensionAPI, env: NodeJS.ProcessEnv, optio
 		if (claimTopLevelSession()) receiver.start();
 	};
 
-	pi.on("session_start", () => {
-		parentInboxSlot().startReceiver = startReceiver;
-	});
+	pi.on("session_start", () => publishParentReceiver(startReceiver));
 
 	pi.on("session_shutdown", (event) => {
-		const slot = parentInboxSlot();
-
-		if (slot.startReceiver === startReceiver) slot.startReceiver = undefined;
+		withdrawParentReceiver(startReceiver);
 		leaveTopLevelTree(event.reason);
 
 		if (event.reason === "quit") removeTemporaryInbox();
@@ -167,33 +138,11 @@ export function registerParentMessaging(
 
 	if (!shouldRegister(SUBAGENT_MESSAGE_TOOL_NAME) || !shouldRegister(SUBAGENT_TOOL_NAME)) return;
 
-	const { messageTo } = readOwnMessageRules(env);
-	const ledger = createSendLedger(topLevelTreeDirectory, ROOT_MEMBER_ID);
-	const groups = advertisedGroups(messageTo, { launchesChildren: true, hasParent: false });
-
-	const treeInput = (ctx: ExtensionContext) =>
-		({
-			sources: {
-				directory: topLevelTreeDirectory(),
-				self: topLevelSelf(ctx, env),
-				parent: undefined,
-				children: familyChildren(),
-			},
-			messageTo,
-			lastNamed: ledger.lastNamed(),
-			groups,
-		}) satisfies TreeSendInput;
-
-	registerSubagentMessageTool(pi, {
-		self: "root, the top-level session",
+	registerOwnMessageTool(pi, env, {
+		directory: topLevelTreeDirectory,
+		parent: undefined,
 		launchesChildren: true,
-		reachesParent: false,
-		sender: { name: "root", agent: "" },
-		ownInbox: (ctx) => ownInboxPath(ctx.sessionManager.getSessionFile(), env),
-		messageTo,
-		groups,
-		ledger,
-		resolveAddress: (to, ctx, kind) => asOwner(() => resolveTreeRecipient(treeInput(ctx), to, kind)),
-		resolveGroup: (to, ctx) => asOwner(() => resolveTreeGroup(treeInput(ctx), to)),
+		children: familyChildren,
+		claimToSend: claimTopLevelSessionToSend,
 	});
 }

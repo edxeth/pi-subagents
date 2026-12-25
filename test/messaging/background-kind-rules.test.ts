@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { parseMessageRule } from "../../src/agents/message-rule-syntax.ts";
 import { isPriorityLetter } from "../../src/messaging/delivery-window.ts";
 import { inFlightRefusal } from "../../src/messaging/in-flight-letters.ts";
-import { intakeRefusal } from "../../src/messaging/letter-intake-rules.ts";
+import { intakeRefusal } from "../../src/messaging/incoming-letter.ts";
 import type { KnownSender } from "../../src/messaging/letter-sender-identity.ts";
 import { outgoingMessageRefusal, publishLetter } from "../../src/messaging/message-sender.ts";
 import { childFacts, parentFactsFromAgent } from "../../src/messaging/message-rules.ts";

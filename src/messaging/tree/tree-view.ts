@@ -16,7 +16,11 @@ export interface TreeMember {
 	messageFrom: MessageRule | undefined;
 }
 
-export type EnvelopeRelation = "parent" | "child" | "descendant" | "sibling" | "other";
+export const ENVELOPE_RELATIONS = ["parent", "child", "descendant", "sibling", "other"] as const;
+
+export type EnvelopeRelation = (typeof ENVELOPE_RELATIONS)[number];
+
+export const ROOT_NAME = "root";
 
 export function parentIn(members: readonly TreeMember[], member: TreeMember) {
 	if (member.parentInbox === undefined) return undefined;
@@ -46,7 +50,7 @@ export function treePath(members: readonly TreeMember[], member: TreeMember) {
 
 	return chain
 		.toReversed()
-		.map((step) => (step.root ? "root" : step.name))
+		.map((step) => (step.root ? ROOT_NAME : step.name))
 		.join("/");
 }
 

@@ -417,9 +417,7 @@ void describe("a message about a job", () => {
 			"hi",
 			NO_LINES,
 			deps({
-				letters: async () => {
-					throw new Error("Refused: api-builder has 8 unread messages from you.");
-				},
+				letters: async () => ({ refusal: "api-builder has 8 unread messages from you." }),
 			}),
 		);
 

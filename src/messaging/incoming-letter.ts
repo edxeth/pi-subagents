@@ -1,10 +1,11 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { MessageRule } from "../agents/message-rule-syntax.ts";
+import { formatMessageRule, type MessageRule } from "../agents/message-rule-syntax.ts";
+import { isLetterId } from "../session/inbox-names.ts";
 import { type ClaimedLetter, type Letter, readClaimedLetter } from "./inbox.ts";
-import type { IncomingMessage } from "./claimed-letter-recovery.ts";
-import { intakeRefusal } from "./letter-intake-rules.ts";
-import { type KnownSender, type SenderLookup, unknownSenderRefusal } from "./letter-sender-identity.ts";
-import { renderMessageEnvelope, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
+import { KIND_DIRECTIONS } from "./kind-direction.ts";
+import type { KnownSender, SenderLookup } from "./letter-sender-identity.ts";
+import { type IncomingMessage, renderMessageEnvelope, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
+import { ruleMatches } from "./message-rules.ts";
 import { replyStanding } from "./questions/reply-standing.ts";
 
 type IncomingLetter = { message: IncomingMessage; letter: Letter; sender: KnownSender } | { refusal: string };
@@ -16,6 +17,28 @@ export function olderChildHint(dropReason: string | undefined, kind: Letter["kin
 	return dropReason === UNREADABLE_LETTER
 		? ` The child may run an older pi-subagents that does not know kind ${kind}: send kind ${instead} instead.`
 		: "";
+}
+
+function unknownSenderRefusal(messageFrom: MessageRule) {
+	return `the sender is neither this agent's parent nor one of its children, and its message-from rule (${formatMessageRule(messageFrom)}) does not allow it`;
+}
+
+export function intakeRefusal(letter: Letter, sender: KnownSender, messageFrom: MessageRule) {
+	if (!ruleMatches(messageFrom, sender.facts)) {
+		const who = sender.relation === "other" ? "this member of its tree" : `its ${sender.relation}`;
+
+		return `its message-from rule (${formatMessageRule(messageFrom)}) does not allow ${who}`;
+	}
+
+	const direction = KIND_DIRECTIONS.get(letter.kind);
+
+	if (direction && sender.relation !== direction.from) return direction.rule;
+
+	if (letter.replyTo !== undefined && !isLetterId(letter.replyTo)) {
+		return "its reply_to is not a message id (m- and 8 hex digits)";
+	}
+
+	return undefined;
 }
 
 export function incomingLetter(

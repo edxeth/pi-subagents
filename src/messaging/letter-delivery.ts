@@ -3,17 +3,13 @@ import type { MessageRule } from "../agents/message-rule-syntax.ts";
 import { wakeDurableTurn } from "../child-run/durable-turn.ts";
 import { recordChildInterrupt } from "../child-state/child-state-recorder.ts";
 import { letterSightings, planBackgroundMove, startBackgroundMove } from "./background-letter.ts";
-import {
-	type IncomingMessage,
-	type IncomingMessageDetails,
-	type RecoverySlot,
-	trackClaimedLetters,
-} from "./claimed-letter-recovery.ts";
+import { type RecoverySlot, trackClaimedLetters } from "./claimed-letter-recovery.ts";
 import { drainUnderWindow, windowSpent } from "./delivery-window.ts";
 import { type DuplicateSlot, duplicateRefusal } from "./duplicate-letters.ts";
 import { claimLetter, listPendingLetters, pendingLetterReader, settleClaimedLetter, writeReceipt } from "./inbox.ts";
 import { incomingLetter } from "./incoming-letter.ts";
 import { type ReceiverPlace, type SenderLookup, senderLookup } from "./letter-sender-identity.ts";
+import type { IncomingMessage, IncomingMessageDetails } from "./message-envelope.ts";
 import { awaitedQuestionId, noteShownLetter, openQuestion } from "./questions/open-question.ts";
 import { declineQuestion, noteAcceptedQuestion, recoveredLetter } from "./questions/question-intake.ts";
 import { noteChildQuestionShown } from "./questions/unanswered-child-questions.ts";

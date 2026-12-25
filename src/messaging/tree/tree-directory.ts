@@ -1,17 +1,9 @@
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import {
-	isJsonObject,
-	type JsonObject,
-	parseJson,
-	readJsonNumber,
-	readJsonString,
-} from "../../session/session-json.ts";
-
-const FOLDER_MODE = 0o700;
-
-const FILE_MODE = 0o600;
+import { isJsonObject, parseJson, readJsonNumber, readJsonString } from "../../session/session-json.ts";
+import { readSidecar } from "../../session/session-sidecars.ts";
+import { ensurePrivateFolder, isMissingFile, PRIVATE_FILE_MODE, writeWholeJson } from "../private-files.ts";
 
 const MEMBERS_FOLDER = "members";
 
@@ -61,32 +53,6 @@ export function memberIdForInbox(inbox: string) {
 	return createHash("sha256").update(inbox).digest("hex").slice(0, MEMBER_ID_HEX_LENGTH);
 }
 
-function ensureFolder(path: string) {
-	mkdirSync(path, { recursive: true, mode: FOLDER_MODE });
-}
-
-function writeWhole(folder: string, name: string, value: JsonObject) {
-	ensureFolder(folder);
-	const temporary = join(folder, `.${name}.${process.pid}.tmp`);
-
-	writeFileSync(temporary, `${JSON.stringify(value)}\n`, { mode: FILE_MODE });
-	renameSync(temporary, join(folder, name));
-}
-
-export function isMissingFile(error: unknown): error is NodeJS.ErrnoException {
-	return error instanceof Error && "code" in error && error.code === "ENOENT";
-}
-
-function readOptional(path: string) {
-	try {
-		return readFileSync(path, "utf8");
-	} catch (error) {
-		if (isMissingFile(error)) return undefined;
-
-		throw error;
-	}
-}
-
 function parseObject(text: string) {
 	try {
 		const value = parseJson(text);
@@ -100,7 +66,7 @@ function parseObject(text: string) {
 }
 
 export function readObjectFile(path: string) {
-	const text = readOptional(path);
+	const text = readSidecar(path);
 
 	return text === undefined ? undefined : parseObject(text);
 }
@@ -115,7 +81,7 @@ function assertMemberId(id: string) {
 
 export function writeMemberRecord(directory: string, record: MemberRecord) {
 	assertMemberId(record.id);
-	writeWhole(join(directory, MEMBERS_FOLDER), `${record.id}.json`, {
+	writeWholeJson(join(directory, MEMBERS_FOLDER), `${record.id}.json`, {
 		version: RECORD_FORMAT_VERSION,
 		...record,
 	});
@@ -195,12 +161,12 @@ export function readLastNamed(directory: string, senderId: string) {
 
 export function writeLastNamed(directory: string, senderId: string, named: ReadonlyMap<string, string>) {
 	assertMemberId(senderId);
-	writeWhole(join(directory, NAMES_FOLDER), `${senderId}.json`, Object.fromEntries(named));
+	writeWholeJson(join(directory, NAMES_FOLDER), `${senderId}.json`, Object.fromEntries(named));
 }
 
 export function appendMessageLog(directory: string, entry: MessageLogEntry) {
-	ensureFolder(directory);
-	appendFileSync(join(directory, LOG_FILE), `${JSON.stringify(entry)}\n`, { mode: FILE_MODE });
+	ensurePrivateFolder(directory);
+	appendFileSync(join(directory, LOG_FILE), `${JSON.stringify(entry)}\n`, { mode: PRIVATE_FILE_MODE });
 }
 
 function readLogLine(line: string) {
@@ -225,7 +191,7 @@ function readLogLine(line: string) {
 }
 
 export function readMessageLog(directory: string) {
-	const text = readOptional(join(directory, LOG_FILE)) ?? "";
+	const text = readSidecar(join(directory, LOG_FILE)) ?? "";
 
 	return text
 		.split("\n")

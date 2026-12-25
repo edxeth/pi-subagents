@@ -9,7 +9,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { formatMessageRule } from "../../agents/message-rule-syntax.ts";
 import { ownInboxPath } from "../parent-inbox.ts";
 import { type MemberRecord, memberIdForInbox, ROOT_MEMBER_ID, writeMemberRecord } from "./tree-directory.ts";
-import type { TreeMember } from "./tree-view.ts";
+import { ROOT_NAME, type TreeMember } from "./tree-view.ts";
 import { isVerifierAttemptSession } from "../../session/verifier-attempt-marker.ts";
 import { readOwnMessageRules } from "../message-rules.ts";
 
@@ -23,7 +23,7 @@ export function ownTreeMember(env: NodeJS.ProcessEnv, sessionFile: string | unde
 	return {
 		id: launched ? memberIdForInbox(inbox) : ROOT_MEMBER_ID,
 		aliases: [],
-		name: launched ? childName(env) : "root",
+		name: launched ? childName(env) : ROOT_NAME,
 		agent: launched ? childAgent(env) : undefined,
 		inbox,
 		parentInbox: launched ? launchedParentInbox(env) : undefined,

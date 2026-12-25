@@ -1,8 +1,24 @@
+import type { CustomMessageEntryDraft } from "@earendil-works/pi-coding-agent";
 import type { Letter } from "./inbox.ts";
 import type { ReplyStanding } from "./questions/reply-standing.ts";
 import type { EnvelopeRelation } from "./tree/tree-view.ts";
 
 export const SUBAGENT_MESSAGE_CUSTOM_TYPE = "subagent_message";
+
+export interface IncomingMessageDetails {
+	letterId: string;
+	kind: Letter["kind"];
+	relation: EnvelopeRelation;
+	from: { name: string; agent: string };
+	replyTo: string | undefined;
+	// WARNING: the kind the receiver delivered the letter as; recovery replays that kind. Absent in messages an older runtime showed, which read as their sent kind.
+	deliveredAs?: Letter["kind"];
+}
+
+export type IncomingMessage = Omit<CustomMessageEntryDraft, "type"> & {
+	content: string;
+	details: IncomingMessageDetails;
+};
 
 export interface EnvelopeSender {
 	relation: EnvelopeRelation;
@@ -83,12 +99,7 @@ export function renderMessageEnvelope(
 	return lines.join("\n");
 }
 
-export interface EnvelopeFacts {
-	letterId: string;
-	relation: EnvelopeRelation;
-	from: { name: string; agent: string };
-	replyTo: string | undefined;
-}
+export type EnvelopeFacts = Pick<IncomingMessageDetails, "letterId" | "relation" | "from" | "replyTo">;
 
 export function envelopeBody(content: string, facts: EnvelopeFacts) {
 	const boundary = `\n\n${BOUNDARY[facts.relation]}`;

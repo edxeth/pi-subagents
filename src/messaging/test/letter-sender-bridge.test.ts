@@ -77,20 +77,14 @@ async function overlaySendsThroughTheBridge() {
 
 	assert.ok(send, "a sender is published");
 	const ctx = extensionContext();
-	let refusal = "";
-
-	try {
-		await send(ctx, { to: "m-api-builder", body: "probe", kind: "request" }, undefined);
-	} catch (error) {
-		refusal = error instanceof Error ? error.message : String(error);
-	}
+	const { refusal } = await send(ctx, { to: "m-api-builder", body: "probe", kind: "request" }, undefined);
 
 	const data = jobsData(new ExtensionRecorder().api, ctx);
 	const child = job("j-0002", "running", Date.now(), owner("api-builder", 1));
 	const result = await data.send(child, "probe", { kind: "empty" }, new AbortController().signal);
 
-	assert.notEqual(refusal, "", "the probe reached the published sender's checks");
-	assert.deepEqual(result, { kind: "error", text: `Not sent: ${refusal.replace(/^Refused: /, "")}` });
+	assert.ok(refusal, "the probe reached the published sender's checks");
+	assert.deepEqual(result, { kind: "error", text: `Not sent: ${refusal}` });
 }
 
 void describe("the letter sender the /jobs overlay uses, across extension entries Pi loads with separate module caches", () => {

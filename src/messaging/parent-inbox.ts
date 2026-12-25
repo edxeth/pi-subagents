@@ -1,15 +1,9 @@
 import { childSessionFile } from "../launch-contract/child-launch-env.ts";
-import { randomBytes } from "node:crypto";
 import { mkdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { ensureInbox, inboxPathForSession } from "./inbox.ts";
+import { inboxPathForSession } from "./inbox.ts";
+import { ensurePrivateFolder, PRIVATE_FOLDER_MODE, temporaryFolderPath } from "./private-files.ts";
 
 const TEMPORARY_INBOX_PREFIX = "pi-subagents-inbox-";
-
-const TEMPORARY_INBOX_RANDOM_BYTES = 8;
-
-const PRIVATE_FOLDER_MODE = 0o700;
 
 interface ParentInboxSlot {
 	temporaryInbox: string | undefined;
@@ -22,7 +16,7 @@ declare global {
 	var piSubagentsParentInboxV1: ParentInboxSlot | undefined;
 }
 
-export function parentInboxSlot() {
+function parentInboxSlot() {
 	return (globalThis.piSubagentsParentInboxV1 ??= {
 		temporaryInbox: undefined,
 		temporaryInboxCreated: false,
@@ -33,10 +27,7 @@ export function parentInboxSlot() {
 
 function temporaryInboxPath() {
 	const slot = parentInboxSlot();
-	slot.temporaryInbox ??= join(
-		tmpdir(),
-		`${TEMPORARY_INBOX_PREFIX}${process.pid}-${randomBytes(TEMPORARY_INBOX_RANDOM_BYTES).toString("hex")}`,
-	);
+	slot.temporaryInbox ??= temporaryFolderPath(TEMPORARY_INBOX_PREFIX);
 
 	return slot.temporaryInbox;
 }
@@ -51,7 +42,7 @@ export function prepareParentInbox(inbox: string) {
 	const slot = parentInboxSlot();
 
 	if (inbox !== slot.temporaryInbox) {
-		ensureInbox(inbox);
+		ensurePrivateFolder(inbox);
 
 		return;
 	}
@@ -70,11 +61,28 @@ export function removeTemporaryInbox() {
 	slot.receiverWanted = false;
 }
 
+export function publishParentReceiver(start: () => void) {
+	parentInboxSlot().startReceiver = start;
+}
+
+export function withdrawParentReceiver(start: () => void) {
+	const slot = parentInboxSlot();
+
+	if (slot.startReceiver === start) slot.startReceiver = undefined;
+}
+
+export function parentReceiverWanted() {
+	return parentInboxSlot().receiverWanted;
+}
+
+export function startParentReceiver() {
+	parentInboxSlot().startReceiver?.();
+}
+
 export function openParentInbox(sessionFile: string | null | undefined, env: NodeJS.ProcessEnv = process.env) {
 	const inbox = ownInboxPath(sessionFile, env);
-	const slot = parentInboxSlot();
-	slot.receiverWanted = true;
-	slot.startReceiver?.();
+	parentInboxSlot().receiverWanted = true;
+	startParentReceiver();
 
 	return inbox;
 }

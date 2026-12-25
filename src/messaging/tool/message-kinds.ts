@@ -1,4 +1,7 @@
-import type { MessageKind } from "../inbox.ts";
+import { MESSAGE_KINDS, type MessageKind } from "../inbox.ts";
+import { ACK_WAIT_MS } from "../receipt-wait.ts";
+
+const ACK_WAIT = `the call waits up to ${ACK_WAIT_MS / 1000} s for the child to confirm.`;
 
 interface KindFacts {
 	noun: string;
@@ -22,13 +25,11 @@ const KIND_FACTS: Record<MessageKind, KindFacts> = {
 	},
 	interrupt: {
 		noun: "Interrupt",
-		description:
-			"interrupt: only to your own child, when it must read this before its current call ends (a stuck or wrong command): it stops the child's running call, not the child, and the child goes on with your message; the call waits up to 10 s for the child to confirm.",
+		description: `interrupt: only to your own child, when it must read this before its current call ends (a stuck or wrong command): it stops the child's running call, not the child, and the child goes on with your message; ${ACK_WAIT}`,
 	},
 	background: {
 		noun: "Background move",
-		description:
-			"background: only to your own child, when its one running bash call takes long and the child should go on: the command keeps running as a job in the child, which gets its exit message later; the call waits up to 10 s for the child to confirm.",
+		description: `background: only to your own child, when its one running bash call takes long and the child should go on: the command keeps running as a job in the child, which gets its exit message later; ${ACK_WAIT}`,
 	},
 };
 
@@ -38,11 +39,7 @@ export function isMessageKind(value: string): value is MessageKind {
 	return Object.hasOwn(KIND_FACTS, value);
 }
 
-export const MESSAGE_KINDS = Object.keys(KIND_FACTS).filter(isMessageKind);
-
-export const MESSAGE_KINDS_DESCRIPTION = Object.values(KIND_FACTS)
-	.map((facts) => facts.description)
-	.join(" ");
+export const MESSAGE_KINDS_DESCRIPTION = MESSAGE_KINDS.map((kind) => KIND_FACTS[kind].description).join(" ");
 
 export function messageNoun(kind: string, replyTo: string | undefined) {
 	if (kind !== "question" && replyTo) return "Reply";

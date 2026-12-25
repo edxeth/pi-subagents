@@ -2,10 +2,9 @@ import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { Letter } from "./inbox.ts";
 import type { EnvelopeSender } from "./message-envelope.ts";
 import { messageFamily } from "./message-family.ts";
-import { formatMessageRule, type MessageRule } from "../agents/message-rule-syntax.ts";
 import { AGENTLESS_SUBAGENT, childFacts, type MemberFacts, parentFactsFromAgent } from "./message-rules.ts";
 import { directoryMembers } from "./tree/tree-members.ts";
-import { envelopeRelationOf, memberFactsIn, treePath, type TreeMember } from "./tree/tree-view.ts";
+import { envelopeRelationOf, memberFactsIn, ROOT_NAME, treePath, type TreeMember } from "./tree/tree-view.ts";
 
 export interface ReceiverPlace {
 	inbox: string;
@@ -14,18 +13,12 @@ export interface ReceiverPlace {
 	tree: string | undefined;
 }
 
-const TOP_LEVEL_NAME = "root";
-
 export type KnownSender = EnvelopeSender & {
 	facts: MemberFacts;
 	shownAs: Letter["from"];
 	awaited: boolean;
 	running: boolean;
 };
-
-export function unknownSenderRefusal(messageFrom: MessageRule) {
-	return `the sender is neither this agent's parent nor one of its children, and its message-from rule (${formatMessageRule(messageFrom)}) does not allow it`;
-}
 
 type DirectoryView = { members: TreeMember[]; self: TreeMember } | undefined;
 
@@ -90,7 +83,7 @@ function knownSender(
 
 	if (parent !== undefined && letter.from.inbox === parent.inbox) {
 		const facts = parentFactsFromAgent(parent.agent);
-		const name = facts.root ? TOP_LEVEL_NAME : letter.from.name;
+		const name = facts.root ? ROOT_NAME : letter.from.name;
 
 		return {
 			relation: "parent",

@@ -5,6 +5,7 @@ import {
 	SUBAGENT_TOOL_EXPOSURE,
 	SUBAGENT_WAIT_ANSWER_TOOL_NAME,
 } from "../../tools/tool-names.ts";
+import { refused } from "../refusal.ts";
 import type { AnswerWaits, OwnWaitEnd } from "./answer-wait.ts";
 import {
 	onWakeLetter,
@@ -174,7 +175,9 @@ export function registerAnswerWaitTool(pi: ExtensionAPI, deps: AnswerWaitDeps) {
 			}
 
 			throw new Error(
-				'Refused: you have no open question to wait for. Its answer already arrived as a message, your run is ending with it as "needs input" (your parent waits for your result and cannot answer while you run), or you asked none. Go on with your task.',
+				refused(
+					'you have no open question to wait for. Its answer already arrived as a message, your run is ending with it as "needs input" (your parent waits for your result and cannot answer while you run), or you asked none. Go on with your task.',
+				),
 			);
 		},
 	});

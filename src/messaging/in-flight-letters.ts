@@ -1,6 +1,7 @@
 import { countUnreadFrom } from "./inbox.ts";
 import { KIND_DIRECTIONS } from "./kind-direction.ts";
 import type { MessageRecipient } from "./message-sender.ts";
+import { refused } from "./refusal.ts";
 import type { EnvelopeRelation } from "./tree/tree-view.ts";
 import { unansweredChildQuestion } from "./questions/unanswered-child-questions.ts";
 
@@ -27,5 +28,7 @@ export function inFlightRefusal(
 			? " If your parent must act before you can go on, ask a question (kind question): it is never refused for this reason and wakes an idle parent."
 			: "";
 
-	return `Refused: ${recipient.label} has not read your last ${unread} messages; it reads them at its next turn. Send it nothing more until then, and do not poll: go on with your task, and put what you meant to send in your final report.${ask}`;
+	return refused(
+		`${recipient.label} has not read your last ${unread} messages; it reads them at its next turn. Send it nothing more until then, and do not poll: go on with your task, and put what you meant to send in your final report.${ask}`,
+	);
 }

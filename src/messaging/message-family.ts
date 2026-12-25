@@ -1,8 +1,5 @@
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
-import type { MessageRecipient } from "./message-sender.ts";
-import type { ReceiverRuleFacts } from "./message-rules.ts";
 import type { FamilyMember } from "./tree/tree-members.ts";
-import type { EnvelopeRelation } from "./tree/tree-view.ts";
 
 export interface FamilyChild {
 	id: string;
@@ -11,24 +8,6 @@ export interface FamilyChild {
 	awaited: boolean;
 	running: boolean;
 }
-
-export interface AddressedMember {
-	id: string;
-	name: string;
-	agent: string | undefined;
-	byName: string | undefined;
-	path: string | undefined;
-}
-
-export type MessageAddress =
-	| {
-			recipient: MessageRecipient;
-			relation: EnvelopeRelation;
-			rules: ReceiverRuleFacts;
-			member: AddressedMember;
-			refusal?: undefined;
-	  }
-	| { refusal: string; recipient?: undefined; relation?: undefined; rules?: undefined; member?: undefined };
 
 export interface MessageFamily {
 	childByInbox(inbox: string, session: Pick<SessionManager, "getEntries">, ownInbox: string): FamilyChild | undefined;

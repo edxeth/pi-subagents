@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { IncomingMessage } from "./claimed-letter-recovery.ts";
+import type { IncomingMessage } from "./message-envelope.ts";
 import { formatElapsed } from "../text/elapsed-format.ts";
 
 const ARGS_CHARS = 2048;

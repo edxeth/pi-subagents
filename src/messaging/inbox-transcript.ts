@@ -2,6 +2,7 @@ import { closeSync, openSync, readSync, statSync } from "node:fs";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { isJsonObject, parseJson } from "../session/session-json.ts";
 import { SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
+import { isMissingFile } from "./private-files.ts";
 
 const READ_CHUNK_BYTES = 1024 * 1024;
 
@@ -23,24 +24,34 @@ function isText(value: unknown): value is string {
 	return String(value) === value;
 }
 
-export function letterIdsInSession(entries: readonly SessionEntry[]) {
-	const held = new Set<string>();
-
+function* lettersInSession(entries: readonly SessionEntry[]) {
 	for (const entry of entries) {
 		if (entry.type !== "custom_message" || entry.customType !== SUBAGENT_MESSAGE_CUSTOM_TYPE) continue;
 		const letterId = letterIdOf(entry);
 
-		if (letterId !== undefined) held.add(letterId);
+		if (letterId !== undefined) yield { letterId, details: entry.details };
+	}
+}
+
+export function letterIdsInSession(entries: readonly SessionEntry[]) {
+	return new Set(Array.from(lettersInSession(entries), ({ letterId }) => letterId));
+}
+
+export function firstReplyFromParent(entries: readonly SessionEntry[], questionId: string) {
+	for (const { letterId, details } of lettersInSession(entries)) {
+		if (!(details instanceof Object) || !("relation" in details) || !("replyTo" in details)) continue;
+
+		if (details.relation === "parent" && details.replyTo === questionId) return letterId;
 	}
 
-	return held;
+	return undefined;
 }
 
 function fileSize(sessionFile: string) {
 	try {
 		return statSync(sessionFile).size;
 	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+		if (isMissingFile(error)) return undefined;
 
 		throw error;
 	}

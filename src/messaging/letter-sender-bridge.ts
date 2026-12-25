@@ -10,11 +10,14 @@ export interface CheckedLetter {
 	target?: MoveTarget;
 }
 
+// WARNING: a refusal is a value and comes before the letter is written; a thrown error can come after it. It is a plain field, not an error class: the slot crosses module caches, where instanceof fails.
+export type LetterSendResult = { receipt: SendReceipt; refusal?: undefined } | { refusal: string; receipt?: undefined };
+
 export type LetterSend = (
 	ctx: ExtensionContext,
 	letter: CheckedLetter,
 	signal: AbortSignal | undefined,
-) => Promise<{ receipt: SendReceipt }>;
+) => Promise<LetterSendResult>;
 
 interface LetterSenderSlot {
 	owner: symbol;
@@ -23,17 +26,17 @@ interface LetterSenderSlot {
 
 // WARNING: Pi loads each extension entry with its own module cache: a nested session registers subagent_message from src/child/subagent-done.ts, and the /jobs overlay of src/index.ts reaches it only through this slot.
 declare global {
-	var piSubagentsLetterSenderV1: LetterSenderSlot | undefined;
+	var piSubagentsLetterSenderV2: LetterSenderSlot | undefined;
 }
 
 export function publishLetterSender(owner: symbol, send: LetterSend) {
-	globalThis.piSubagentsLetterSenderV1 = { owner, send };
+	globalThis.piSubagentsLetterSenderV2 = { owner, send };
 }
 
 export function withdrawLetterSender(owner: symbol) {
-	if (globalThis.piSubagentsLetterSenderV1?.owner === owner) globalThis.piSubagentsLetterSenderV1 = undefined;
+	if (globalThis.piSubagentsLetterSenderV2?.owner === owner) globalThis.piSubagentsLetterSenderV2 = undefined;
 }
 
 export function letterSender() {
-	return globalThis.piSubagentsLetterSenderV1?.send;
+	return globalThis.piSubagentsLetterSenderV2?.send;
 }

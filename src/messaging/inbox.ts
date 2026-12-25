@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	isJsonObject,
@@ -9,7 +9,7 @@ import {
 	readJsonNumber,
 	readJsonString,
 } from "../session/session-json.ts";
-import { sessionSidecarPath } from "../session/session-sidecars.ts";
+import { readSidecar, sessionSidecarPath } from "../session/session-sidecars.ts";
 import {
 	acceptedMarkerName,
 	CLAIMED_FOLDER,
@@ -19,20 +19,18 @@ import {
 	readLetterFileName,
 	receiptFileName,
 	RECEIPTS_FOLDER,
-	temporaryFileName,
 	withdrawnFileName,
 } from "../session/inbox-names.ts";
-
-const INBOX_FOLDER_MODE = 0o700;
-
-const LETTER_FILE_MODE = 0o600;
+import { ensurePrivateFolder, isMissingFile, PRIVATE_FILE_MODE, writeWholeJson } from "./private-files.ts";
 
 const LETTER_FORMAT_VERSION = 1;
 
 let writeSequence = 0;
 
 // WARNING: a reader before "interrupt" or "background" existed drops such a letter as unreadable and writes a "dropped" receipt.
-export type MessageKind = "note" | "request" | "question" | "interrupt" | "background";
+export const MESSAGE_KINDS = ["note", "request", "question", "interrupt", "background"] as const;
+
+export type MessageKind = (typeof MESSAGE_KINDS)[number];
 
 // WARNING: written by the runtime of a sender (the operator's overlay), never from a model's tool arguments.
 export type LetterOrigin = "operator";
@@ -67,7 +65,9 @@ export interface ClaimedLetter {
 	path: string;
 }
 
-export type ReceiptVerdict = "accepted" | "dropped" | "declined";
+const RECEIPT_VERDICTS = ["accepted", "dropped", "declined"] as const;
+
+export type ReceiptVerdict = (typeof RECEIPT_VERDICTS)[number];
 
 export interface Receipt {
 	id: string;
@@ -75,7 +75,7 @@ export interface Receipt {
 	detail: string;
 }
 
-const INBOX_SUFFIX = ".inbox";
+const INBOX_SUFFIX = sessionSidecarPath("", "inbox");
 
 export function inboxPathForSession(sessionFile: string) {
 	return sessionSidecarPath(sessionFile, "inbox");
@@ -87,26 +87,6 @@ export function sessionPathForInbox(inbox: string) {
 
 export function createLetterId() {
 	return `${LETTER_ID_PREFIX}${randomBytes(LETTER_ID_BYTES).toString("hex")}`;
-}
-
-function ensureFolder(path: string) {
-	mkdirSync(path, { recursive: true, mode: INBOX_FOLDER_MODE });
-}
-
-export function ensureInbox(inbox: string) {
-	ensureFolder(inbox);
-}
-
-function writeWhole(folder: string, name: string, value: JsonObject) {
-	ensureFolder(folder);
-	const temporary = join(folder, temporaryFileName(name));
-
-	writeFileSync(temporary, `${JSON.stringify(value)}\n`, { mode: LETTER_FILE_MODE, flag: "wx" });
-	renameSync(temporary, join(folder, name));
-}
-
-function isMissingFile(error: unknown): error is NodeJS.ErrnoException {
-	return error instanceof Error && "code" in error && error.code === "ENOENT";
 }
 
 function letterNames(folder: string) {
@@ -147,7 +127,7 @@ export function writeLetter(inbox: string, letter: Letter) {
 	if (letter.origin !== undefined) value.origin = letter.origin;
 
 	if (letter.target !== undefined) value.target = { ...letter.target };
-	writeWhole(inbox, letterFileName(orderTime, writeSequence, letter.id), value);
+	writeWholeJson(inbox, letterFileName(orderTime, writeSequence, letter.id), value);
 }
 
 export function listPendingLetters(inbox: string) {
@@ -206,7 +186,7 @@ export function claimLetter(inbox: string, fileName: string) {
 
 	if (!id) return undefined;
 	const claimedFolder = join(inbox, CLAIMED_FOLDER);
-	ensureFolder(claimedFolder);
+	ensurePrivateFolder(claimedFolder);
 	const path = join(claimedFolder, fileName);
 
 	try {
@@ -230,14 +210,6 @@ export function listClaimedLetters(inbox: string) {
 
 			return id ? [{ id, path: join(folder, name) }] : [];
 		}) satisfies ClaimedLetter[];
-}
-
-function readKind(value: string | undefined) {
-	return (
-		value === "note" || value === "request" || value === "question" || value === "interrupt" || value === "background"
-			? value
-			: undefined
-	) satisfies MessageKind | undefined;
 }
 
 function readSender(value: JsonObject[string]) {
@@ -274,7 +246,7 @@ export function readClaimedLetter(claimed: ClaimedLetter) {
 	}
 
 	if (!isJsonObject(value) || value.version !== LETTER_FORMAT_VERSION) return undefined;
-	const kind = readKind(readJsonString(value.kind));
+	const kind = MESSAGE_KINDS.find((known) => known === value.kind);
 	const body = readJsonString(value.body);
 	const sentAt = readJsonNumber(value.sentAt);
 	const from = readSender(value.from);
@@ -306,7 +278,7 @@ export function deleteClaimedLetter(path: string) {
 }
 
 export function markClaimAccepted(claimed: ClaimedLetter) {
-	writeFileSync(acceptedMarkerName(claimed.path), "", { mode: LETTER_FILE_MODE });
+	writeFileSync(acceptedMarkerName(claimed.path), "", { mode: PRIVATE_FILE_MODE });
 }
 
 export function isClaimAccepted(claimed: ClaimedLetter) {
@@ -333,7 +305,7 @@ export function withdrawLetter(inbox: string, id: string) {
 }
 
 export function writeReceipt(inbox: string, receipt: Receipt) {
-	writeWhole(join(inbox, RECEIPTS_FOLDER), receiptFileName("letter", receipt.id), { ...receipt });
+	writeWholeJson(join(inbox, RECEIPTS_FOLDER), receiptFileName("letter", receipt.id), { ...receipt });
 }
 
 export function settleClaimedLetter(inbox: string, claimed: ClaimedLetter, verdict: ReceiptVerdict, detail: string) {
@@ -342,17 +314,9 @@ export function settleClaimedLetter(inbox: string, claimed: ClaimedLetter, verdi
 }
 
 function takeReceiptFile(path: string) {
-	let text;
+	const text = readSidecar(path);
 
-	try {
-		text = readFileSync(path, "utf8");
-	} catch (error) {
-		if (isMissingFile(error)) return undefined;
-
-		throw error;
-	}
-
-	rmSync(path, { force: true });
+	if (text !== undefined) rmSync(path, { force: true });
 
 	return text;
 }
@@ -382,7 +346,7 @@ function encodeMoveReceipt(id: string, verdict: MoveVerdict) {
 }
 
 export function writeMoveReceipt(inbox: string, id: string, verdict: MoveVerdict) {
-	writeWhole(join(inbox, RECEIPTS_FOLDER), receiptFileName("move", id), encodeMoveReceipt(id, verdict));
+	writeWholeJson(join(inbox, RECEIPTS_FOLDER), receiptFileName("move", id), encodeMoveReceipt(id, verdict));
 }
 
 export function takeMoveReceipt(inbox: string, id: string) {
@@ -444,7 +408,7 @@ function decodeMoveReceipt(text: string, path: string) {
 }
 
 export function writeInterruptAck(inbox: string, id: string, resumedAt: number) {
-	writeWhole(join(inbox, RECEIPTS_FOLDER), receiptFileName("interrupt", id), { id, resumedAt });
+	writeWholeJson(join(inbox, RECEIPTS_FOLDER), receiptFileName("interrupt", id), { id, resumedAt });
 }
 
 export function takeInterruptAck(inbox: string, id: string) {
@@ -460,19 +424,13 @@ export function takeInterruptAck(inbox: string, id: string) {
 	return resumedAt;
 }
 
-function readVerdict(value: string | undefined) {
-	return (value === "accepted" || value === "dropped" || value === "declined" ? value : undefined) satisfies
-		| ReceiptVerdict
-		| undefined;
-}
-
 export function takeReceipt(inbox: string, id: string) {
 	const path = join(inbox, RECEIPTS_FOLDER, receiptFileName("letter", id));
 	const text = takeReceiptFile(path);
 
 	if (text === undefined) return undefined;
 	const value = parseJson(text);
-	const verdict = isJsonObject(value) ? readVerdict(readJsonString(value.verdict)) : undefined;
+	const verdict = isJsonObject(value) ? RECEIPT_VERDICTS.find((known) => known === value.verdict) : undefined;
 	const detail = isJsonObject(value) ? readJsonString(value.detail) : undefined;
 
 	if (!verdict || detail === undefined) throw new Error(`Unreadable message receipt: ${path}`);

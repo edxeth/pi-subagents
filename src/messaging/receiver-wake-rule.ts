@@ -2,6 +2,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { MessageKind } from "./inbox.ts";
 import { isPriorityLetter } from "./delivery-window.ts";
 import { durableTurnEnabled } from "../child-run/durable-turn.ts";
+import { effectOnQuestion } from "./questions/open-question.ts";
 import type { ReceiverActivity } from "./receiver-delivery-state.ts";
 import type { EnvelopeRelation } from "./tree/tree-view.ts";
 
@@ -41,13 +42,10 @@ export function decideDelivery(
 	state: ReceiverWakeState,
 	firstDeliveredAs?: MessageKind,
 ) {
-	const answers =
-		state.openQuestionId !== undefined && relation === "parent" && letter.replyTo === state.openQuestionId;
-
+	const { answers, endsWait } = effectOnQuestion(letter, relation, state);
 	const deliveredAs = firstDeliveredAs ?? (answers && letter.kind === "note" ? "request" : letter.kind);
 	const wakingKind = deliveredAs !== "note" || relation === "child";
 	const wakes = state.phase === "live" && wakingKind && state.activity === "idle" && !state.stopped && !state.oneShot;
-	const endsWait = answers || (state.awaitingAnswer && letter.kind !== "note");
 
 	return {
 		deliveredAs,

@@ -7,6 +7,7 @@ function unused(): never {
 
 export const UNUSED_ANSWER_WAITS: AnswerWaits = {
 	deadlineMs: 600_000,
+	parentGone: unused,
 	deadlineOf: unused,
 	begin: unused,
 	end: unused,

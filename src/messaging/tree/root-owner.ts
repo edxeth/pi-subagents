@@ -2,17 +2,14 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readPositiveJsonNumber } from "../../session/session-json.ts";
-import { isMissingFile, readObjectFile } from "./tree-directory.ts";
+import { ensurePrivateFolder, isMissingFile, PRIVATE_FILE_MODE, PRIVATE_FOLDER_MODE } from "../private-files.ts";
+import { readObjectFile } from "./tree-directory.ts";
 
 const LOCK_FOLDER = "root-owner.lock";
 
 const STAGING_FOLDER = "root-owner.staging";
 
 const TOKEN_BYTES = 16;
-
-const FOLDER_MODE = 0o700;
-
-const FILE_MODE = 0o600;
 
 const CLAIM_ATTEMPTS = 10;
 
@@ -74,8 +71,10 @@ function install(directory: string, pid: number) {
 	const token = randomBytes(TOKEN_BYTES).toString("hex");
 	const staged = join(directory, STAGING_FOLDER, `claim-${token}`);
 
-	mkdirSync(staged, { mode: FOLDER_MODE });
-	writeFileSync(join(staged, token), `${JSON.stringify({ pid, token, time: Date.now() })}\n`, { mode: FILE_MODE });
+	mkdirSync(staged, { mode: PRIVATE_FOLDER_MODE });
+	writeFileSync(join(staged, token), `${JSON.stringify({ pid, token, time: Date.now() })}\n`, {
+		mode: PRIVATE_FILE_MODE,
+	});
 
 	try {
 		renameSync(staged, join(directory, LOCK_FOLDER));
@@ -92,7 +91,7 @@ function install(directory: string, pid: number) {
 
 export function claimRootOwnership(directory: string, claimant: RootClaimant) {
 	const lock = join(directory, LOCK_FOLDER);
-	mkdirSync(join(directory, STAGING_FOLDER), { recursive: true, mode: FOLDER_MODE });
+	ensurePrivateFolder(join(directory, STAGING_FOLDER));
 
 	for (let attempt = 0; attempt < CLAIM_ATTEMPTS; attempt += 1) {
 		const owners = lockOwners(lock);
@@ -123,7 +122,7 @@ export function holdsRootOwnership(directory: string, grant: RootGrant) {
 }
 
 export function releaseRootOwnership(directory: string, grant: RootGrant) {
-	mkdirSync(join(directory, STAGING_FOLDER), { recursive: true, mode: FOLDER_MODE });
+	ensurePrivateFolder(join(directory, STAGING_FOLDER));
 
 	return renameOut(directory, grant.token);
 }

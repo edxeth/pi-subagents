@@ -1,5 +1,5 @@
 import { type Static, Type } from "typebox";
-import type { CheckedLetter } from "../../messaging/letter-sender-bridge.ts";
+import type { CheckedLetter, LetterSendResult } from "../../messaging/letter-sender-bridge.ts";
 import type { SendReceipt } from "../../messaging/message-sender.ts";
 import type { ParentMessageSink } from "../../messaging/parent-delivery.ts";
 import { shownTitle } from "../../text/job-title.ts";
@@ -206,30 +206,31 @@ export function steerOperatorNote(sink: ParentMessageSink, details: OperatorMess
 export type SendResult = { kind: "sent" | "queued" | "error"; text: string };
 
 // WARNING: the published letter sender (src/messaging/letter-sender-bridge.ts), bound to the session that shows the overlay.
-export type JobLetterSend = (
-	letter: CheckedLetter,
-	signal: AbortSignal | undefined,
-) => Promise<{ receipt: SendReceipt }>;
+export type JobLetterSend = (letter: CheckedLetter, signal: AbortSignal | undefined) => Promise<LetterSendResult>;
 
 type LetterOutcome =
 	| { kind: "receipt"; receipt: SendReceipt }
 	| { kind: "refused"; reason: string }
 	| { kind: "failed"; reason: string };
 
-const REFUSAL_PREFIX = "Refused: ";
-
-// WARNING: the published sender throws its refusals as text with this prefix, before it writes the letter; any other failure may come after the letter went out. Only this function reads that text.
+// WARNING: the published sender returns a refusal before it writes the letter; a thrown failure may come after the letter went out.
 export async function sendJobLetter(send: JobLetterSend, letter: CheckedLetter, signal: AbortSignal | undefined) {
 	try {
-		return { kind: "receipt", receipt: (await send(letter, signal)).receipt } satisfies LetterOutcome;
-	} catch (error) {
-		const reason = error instanceof Error ? error.message : String(error);
+		const sent = await send(letter, signal);
 
-		return (
-			reason.startsWith(REFUSAL_PREFIX)
-				? { kind: "refused", reason: reason.slice(REFUSAL_PREFIX.length) }
-				: { kind: "failed", reason }
-		) satisfies LetterOutcome;
+		const outcome: LetterOutcome =
+			sent.refusal === undefined
+				? { kind: "receipt", receipt: sent.receipt }
+				: { kind: "refused", reason: sent.refusal };
+
+		return outcome;
+	} catch (error) {
+		const failed: LetterOutcome = {
+			kind: "failed",
+			reason: error instanceof Error ? error.message : String(error),
+		};
+
+		return failed;
 	}
 }
 
