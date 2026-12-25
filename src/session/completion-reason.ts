@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { SUBAGENT_COMPLETION_ENTRY, SUBAGENT_CONTEXT_PRESSURE_REASON } from "../child/context-reminders.ts";
+import { SUBAGENT_COMPLETION_ENTRY, SUBAGENT_CONTEXT_PRESSURE_REASON } from "../child/exit-signal.ts";
 import { getEntries } from "./session.ts";
 import { isJsonObject, type JsonObject, type JsonValue, readJsonObject, readJsonString } from "./session-json.ts";
 

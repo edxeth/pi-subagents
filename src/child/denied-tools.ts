@@ -12,23 +12,14 @@ export function getDeniedToolNames(autoExit: boolean, launchedDenied: readonly s
 	return denied;
 }
 
-export function filterToolNames(toolNames: string[], deniedTools: string[]) {
-	const seen = new Set<string>();
-
-	return toolNames.filter((name) => {
-		if (!name || deniedTools.some((entry) => toolEntryMatches(entry, name)) || seen.has(name)) return false;
-		seen.add(name);
-
-		return true;
-	});
+function isDenied(name: string, deniedTools: readonly string[]) {
+	return deniedTools.some((entry) => toolEntryMatches(entry, name));
 }
 
-export function shouldRegisterSubagentDone(autoExit: boolean, deniedTools: string[], isInteractive = false) {
-	if (deniedTools.includes(SUBAGENT_DONE_TOOL_NAME)) return false;
+export function filterToolNames(toolNames: readonly string[], deniedTools: readonly string[]) {
+	return [...new Set(toolNames)].filter((name) => name && !isDenied(name, deniedTools));
+}
 
-	if (autoExit) return false;
-
-	if (isInteractive) return false;
-
-	return true;
+export function shouldRegisterSubagentDone(deniedTools: readonly string[], isInteractive: boolean) {
+	return !isInteractive && !isDenied(SUBAGENT_DONE_TOOL_NAME, deniedTools);
 }

@@ -1,7 +1,7 @@
 import { isWrapUpRun, launchedRunStart, launchedTimeouts } from "../launch/child-launch-env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { SubagentTimeoutKind } from "../types.ts";
-import { rendersFromPromptOptions } from "./child-system-prompt.ts";
+import { addPromptSection } from "./prompt-sections.ts";
 
 export const TIME_BUDGET_SECTION = "subagent_time_budget";
 
@@ -91,15 +91,7 @@ export function installSubagentTimeoutReminders(pi: ExtensionAPI) {
 
 	const instructions = wrapUpMode ? `${contract}\n\n${TIMEOUT_WRAP_UP_NOTICE}` : contract;
 
-	pi.on("before_agent_start", (event) => {
-		if (rendersFromPromptOptions(event)) {
-			event.systemPromptOptions.sections[TIME_BUDGET_SECTION] = instructions;
-
-			return undefined;
-		}
-
-		return { systemPrompt: `${event.systemPrompt}\n\n${instructions}` };
-	});
+	pi.on("before_agent_start", (event) => addPromptSection(event, TIME_BUDGET_SECTION, instructions));
 
 	if (!wrapUpMode) return;
 	pi.on("tool_call", () => ({

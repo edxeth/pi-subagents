@@ -1,7 +1,17 @@
 import type { BeforeAgentStartEvent } from "@earendil-works/pi-coding-agent";
-import { rendersFromPromptOptions } from "./child-system-prompt.ts";
 
-type SectionPromptEvent = Pick<BeforeAgentStartEvent, "systemPrompt" | "systemPromptOptions">;
+export type SectionPromptEvent = Pick<BeforeAgentStartEvent, "systemPrompt" | "systemPromptOptions">;
+
+export function rendersFromPromptOptions(event: SectionPromptEvent) {
+	return event.systemPromptOptions instanceof Object && "sections" in event.systemPromptOptions;
+}
+
+export function addPromptSection(event: SectionPromptEvent, name: string, text: string) {
+	if (!rendersFromPromptOptions(event)) return { systemPrompt: `${event.systemPrompt}\n\n${text}` };
+	event.systemPromptOptions.sections[name] = text;
+
+	return undefined;
+}
 
 function wrapAsPiRendersSection(name: string, content: string) {
 	return `<${name}>\n${content}\n</${name}>`;

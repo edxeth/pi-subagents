@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { createExitSignalWriter } from "../exit-signal.ts";
+import { installExitSignal } from "../exit-signal.ts";
 import { assert, createTestDir, readFileSync, rmSync, writeFileSync } from "../../../test/support/index.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
 
@@ -10,9 +10,7 @@ function setup(flushRunUsage: () => void = () => {}) {
 	writeFileSync(sessionFile, "");
 	const recorder = new ExtensionRecorder();
 
-	const writeExitSignal = createExitSignalWriter({
-		pi: recorder.api,
-		getFinalContextUsage: () => undefined,
+	const { write: writeExitSignal, recordShutdown } = installExitSignal(recorder.api, {
 		hasDeliveredFinalWarning: () => true,
 		flushRunUsage,
 	});
@@ -20,7 +18,7 @@ function setup(flushRunUsage: () => void = () => {}) {
 	const entries = recorder.appendedEntries;
 	const readSidecar = () => JSON.parse(readFileSync(`${sessionFile}.exit`, "utf8"));
 
-	return { dir, sessionFile, entries, writeExitSignal, readSidecar };
+	return { dir, sessionFile, entries, writeExitSignal, recordShutdown, readSidecar };
 }
 
 void describe("child exit signal", () => {
@@ -30,7 +28,7 @@ void describe("child exit signal", () => {
 		process.env.PI_SUBAGENT_SESSION = sessionFile;
 
 		try {
-			const done = writeExitSignal({ type: "done", outputTokens: 3 });
+			const done = writeExitSignal({ type: "done" });
 			assert.equal(done, "accepted");
 			assert.equal(entries.length, 1);
 
@@ -75,7 +73,7 @@ void describe("child exit signal", () => {
 		delete process.env.PI_SUBAGENT_SESSION;
 
 		try {
-			assert.equal(writeExitSignal({ type: "done", outputTokens: 0 }), "no-session");
+			assert.equal(writeExitSignal({ type: "done" }), "no-session");
 		} finally {
 			if (originalSession == null) delete process.env.PI_SUBAGENT_SESSION;
 			else process.env.PI_SUBAGENT_SESSION = originalSession;
@@ -89,7 +87,7 @@ void describe("child exit signal", () => {
 		process.env.PI_SUBAGENT_SESSION = sessionFile;
 
 		try {
-			writeExitSignal({ type: "done", outputTokens: 3 });
+			writeExitSignal({ type: "done" });
 
 			assert.equal(readSidecar().completionReason, "context-pressure");
 			assert.deepEqual(entries.at(-1), {
@@ -110,7 +108,7 @@ void describe("child exit signal", () => {
 
 		try {
 			writeExitSignal({ type: "ping", name: "child", message: "need help" });
-			writeExitSignal({ type: "done", outputTokens: 0 });
+			writeExitSignal({ type: "done" });
 
 			assert.equal(readSidecar().type, "ping");
 			assert.equal(readSidecar().completionReason, undefined);
@@ -140,12 +138,12 @@ void describe("child exit signal", () => {
 	});
 
 	void it("does not mark a shutdown the child did not decide", () => {
-		const { dir, sessionFile, entries, writeExitSignal, readSidecar } = setup();
+		const { dir, sessionFile, entries, recordShutdown, readSidecar } = setup();
 		const originalSession = process.env.PI_SUBAGENT_SESSION;
 		process.env.PI_SUBAGENT_SESSION = sessionFile;
 
 		try {
-			writeExitSignal({ type: "done", outputTokens: 0 }, { autonomous: false });
+			recordShutdown(null);
 
 			assert.equal(readSidecar().completionReason, undefined);
 			assert.deepEqual(entries.at(-1), {
@@ -166,7 +164,7 @@ void describe("child exit signal", () => {
 
 		try {
 			writeExitSignal({ type: "error", errorMessage: "provider down" });
-			writeExitSignal({ type: "done", outputTokens: 1 }, { supersede: true });
+			writeExitSignal({ type: "done" }, { supersede: true });
 
 			assert.equal(readSidecar().type, "done");
 			assert.equal(readSidecar().completionReason, "context-pressure");

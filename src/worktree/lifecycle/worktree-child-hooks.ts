@@ -1,6 +1,6 @@
 import { isWorktreeChild } from "../../launch/child-launch-env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { rendersFromPromptOptions } from "../../child/child-system-prompt.ts";
+import { addPromptSection } from "../../child/prompt-sections.ts";
 import type { WorktreeChild } from "./worktree-child.ts";
 
 export const WORKTREE_NOTE_SECTION = "subagent_worktree";
@@ -37,17 +37,9 @@ export function installWorktreeChild(
 		if (notice) ctx.ui.notify(notice, "warning");
 	});
 
-	pi.on("before_agent_start", async (event) => {
-		const note = await (await worktreeChild()).promptNote();
-
-		if (rendersFromPromptOptions(event)) {
-			event.systemPromptOptions.sections[WORKTREE_NOTE_SECTION] = note;
-
-			return undefined;
-		}
-
-		return { systemPrompt: `${event.systemPrompt}\n\n${note}` };
-	});
+	pi.on("before_agent_start", async (event) =>
+		addPromptSection(event, WORKTREE_NOTE_SECTION, await (await worktreeChild()).promptNote()),
+	);
 
 	return true;
 }

@@ -1,8 +1,6 @@
 import { launchedPromptChanges } from "../launch/child-launch-env.ts";
-import type { BeforeAgentStartEvent } from "@earendil-works/pi-coding-agent";
 import { applySkillVisibilityToSkills, applySkillVisibilityToSystemPrompt } from "../launch/skills/skill-visibility.ts";
-
-type ChildPromptEvent = Pick<BeforeAgentStartEvent, "systemPrompt" | "systemPromptOptions">;
+import { rendersFromPromptOptions, type SectionPromptEvent } from "./prompt-sections.ts";
 
 const SUBAGENT_ROLE_SECTION = "subagent_role";
 
@@ -64,12 +62,8 @@ function composeChildSystemPrompt(systemPrompt: string, appendSystemPrompt: stri
 	return { systemPrompt: parts.join("\n\n") };
 }
 
-export function rendersFromPromptOptions(event: ChildPromptEvent) {
-	return event.systemPromptOptions instanceof Object && "sections" in event.systemPromptOptions;
-}
-
 function applyRenderedPromptOverrides(
-	event: ChildPromptEvent,
+	event: SectionPromptEvent,
 	visibilitySpec: string | undefined,
 	appendSystemPrompt: string | undefined,
 ) {
@@ -88,7 +82,7 @@ function applyRenderedPromptOverrides(
 }
 
 function applyStructuredPromptOverrides(
-	options: ChildPromptEvent["systemPromptOptions"],
+	options: SectionPromptEvent["systemPromptOptions"],
 	visibilitySpec: string | undefined,
 	appendSystemPrompt: string | undefined,
 	warn: (message: string) => void,
@@ -112,7 +106,7 @@ function applyStructuredPromptOverrides(
 	}
 }
 
-export function applyChildSystemPromptOverrides(event: ChildPromptEvent, warn: (message: string) => void = () => {}) {
+export function applyChildSystemPromptOverrides(event: SectionPromptEvent, warn: (message: string) => void) {
 	const { skillVisibility: visibilitySpec, appendSystemPrompt } = launchedPromptChanges();
 
 	if (!rendersFromPromptOptions(event)) {

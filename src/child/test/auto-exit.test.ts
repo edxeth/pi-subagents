@@ -1,11 +1,9 @@
+import { endedAtToolUseBoundary, isOperatorInput, shouldAutoExitOnAgentEnd } from "../auto-exit.ts";
 import {
-	endedAtToolUseBoundary,
 	findLatestAssistantError,
-	isOperatorInput,
 	shouldDeferErrorForPiRecovery,
-	shouldAutoExitOnAgentEnd,
 	shouldRecoverProviderErrorMessage,
-} from "../auto-exit.ts";
+} from "../run-error-recovery.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 import {
 	assistantMessage,
@@ -25,7 +23,6 @@ void describe("findLatestAssistantError", () => {
 
 		assert.deepEqual(findLatestAssistantError(messages), {
 			errorMessage: "Anthropic 529 Overloaded",
-			isRetryable: true,
 			recoveryKind: "provider",
 			stopReason: "error",
 		});
@@ -47,7 +44,6 @@ void describe("findLatestAssistantError", () => {
 		const info = findLatestAssistantError(messages);
 		assert.ok(info);
 		assert.equal(info.stopReason, "error");
-		assert.equal(info.isRetryable, false);
 		assert.equal(info.recoveryKind, "none");
 		assert.match(info.errorMessage, /stopReason=error/);
 	});
@@ -76,7 +72,6 @@ void describe("findLatestAssistantError", () => {
 
 		assert.deepEqual(findLatestAssistantError(messages), {
 			errorMessage: "Your input exceeds the context window of this model",
-			isRetryable: true,
 			recoveryKind: "pi",
 			stopReason: "error",
 		});

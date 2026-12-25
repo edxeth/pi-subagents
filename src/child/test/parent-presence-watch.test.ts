@@ -1,4 +1,4 @@
-import { watchParentPresence } from "../parent-presence-watch.ts";
+import { watchParentPresence } from "../parent-presence.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 
 const POLL_MS = 2000;

@@ -1,85 +1,54 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { JsonObject } from "../session/session-json.ts";
+import type { ExitSignal, RunError, ShutdownContext } from "./exit-signal.ts";
 
 const NO_COMPACTION_GRACE_MS = 180_000;
 
 const COMPACTION_TIMEOUT_MS = 180_000;
 
-type ShutdownContext = { shutdown: () => void };
-
 export type CompactionAbortTakeover = (ctx: ExtensionContext) => boolean;
 
-export interface PiNativeRecoveryDeps {
-	writeExitSignal: (payload: JsonObject) => "accepted" | "owned" | "no-session";
-	requestShutdown: (ctx: ShutdownContext) => void;
-	getOutputTokens: () => number;
-}
-
 interface PiNativeRecovery {
-	defer(
-		errorInfo: { errorMessage: string; stopReason: "error" },
-		ctx: ShutdownContext,
-		takeOverAbortedCompaction: CompactionAbortTakeover,
-	): void;
+	defer(error: RunError, ctx: ShutdownContext, takeOverAbortedCompaction: CompactionAbortTakeover): void;
 	cancel(): void;
 }
 
-type PendingPiRecovery = {
-	token: number;
-	errorMessage: string;
-	stopReason: "error";
+interface PendingPiRecovery {
+	error: RunError;
 	ctx: ShutdownContext;
 	takeOverAbortedCompaction: CompactionAbortTakeover;
 	timer?: ReturnType<typeof setTimeout>;
-};
+}
 
-export function installPiNativeRecovery(pi: ExtensionAPI, deps: PiNativeRecoveryDeps) {
-	let pending: PendingPiRecovery | null = null;
-	let generation = 0;
+export function installPiNativeRecovery(pi: ExtensionAPI, fail: ExitSignal["fail"]) {
+	let pending: PendingPiRecovery | undefined;
 
 	function cancel() {
-		generation++;
-
-		if (pending?.timer) clearTimeout(pending.timer);
-		pending = null;
+		clearTimeout(pending?.timer);
+		pending = undefined;
 	}
 
-	function fail(token: number) {
-		const current = pending;
-
-		if (!current || current.token !== token) return;
-		pending = null;
-		deps.writeExitSignal({
-			type: "error",
-			errorMessage: current.errorMessage,
-			stopReason: current.stopReason,
-			outputTokens: deps.getOutputTokens(),
-		});
-		deps.requestShutdown(current.ctx);
+	function giveUp({ ctx, error }: PendingPiRecovery) {
+		cancel();
+		fail(ctx, error);
 	}
 
 	function armFailureTimer(current: PendingPiRecovery, delayMs: number) {
-		const token = current.token;
-
-		if (current.timer) clearTimeout(current.timer);
-		const timer = setTimeout(() => fail(token), delayMs);
-		timer.unref?.();
-		current.timer = timer;
+		clearTimeout(current.timer);
+		current.timer = setTimeout(() => giveUp(current), delayMs);
+		current.timer.unref();
 	}
 
 	function onCompactionAbort(current: PendingPiRecovery, ctx: ExtensionContext) {
-		if (pending?.token !== current.token) return;
+		if (pending !== current) return;
 
 		if (current.takeOverAbortedCompaction(ctx)) cancel();
-		else fail(current.token);
+		else giveUp(current);
 	}
 
 	pi.on("session_before_compact", (event, ctx) => {
 		const current = pending;
 
-		if (!current) return;
-
-		if (event.reason !== "overflow" || !event.willRetry) return;
+		if (!current || event.reason !== "overflow" || !event.willRetry) return;
 		armFailureTimer(current, COMPACTION_TIMEOUT_MS);
 
 		// WARNING: Escape can abort the compaction before this handler runs; keep this check.
@@ -88,19 +57,14 @@ export function installPiNativeRecovery(pi: ExtensionAPI, deps: PiNativeRecovery
 	});
 
 	pi.on("session_compact", (event) => {
-		if (!pending) return;
-
-		if (event.reason !== "overflow" || !event.willRetry) return;
-		cancel();
+		if (event.reason === "overflow" && event.willRetry) cancel();
 	});
 
 	return {
-		defer(errorInfo, ctx, takeOverAbortedCompaction) {
+		defer(error, ctx, takeOverAbortedCompaction) {
 			cancel();
-			const current: PendingPiRecovery = { token: generation, ...errorInfo, ctx, takeOverAbortedCompaction };
-
-			pending = current;
-			armFailureTimer(current, NO_COMPACTION_GRACE_MS);
+			pending = { error, ctx, takeOverAbortedCompaction };
+			armFailureTimer(pending, NO_COMPACTION_GRACE_MS);
 		},
 		cancel,
 	} satisfies PiNativeRecovery;

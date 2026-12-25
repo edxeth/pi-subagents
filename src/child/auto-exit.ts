@@ -1,78 +1,33 @@
-import { type AssistantMessage, isContextOverflow } from "@earendil-works/pi-ai";
-import type { InputSource, SessionMessageEntry } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, InputSource } from "@earendil-works/pi-coding-agent";
+import { getPublishedRunningSubagentCount } from "../child-run/nested-lifecycle.ts";
+import { runningJobCount } from "../jobs/background-jobs.ts";
+import { installAnswerHold } from "../messaging/questions/answer-hold.ts";
+import type { AnswerWaits } from "../messaging/questions/answer-wait.ts";
+import { openQuestion } from "../messaging/questions/open-question.ts";
+import type { QuestionOutcome } from "../messaging/questions/question-outcome.ts";
+import { resumeInboxDelivery, stopInboxDelivery } from "../messaging/receiver-delivery-state.ts";
+import { interruptPending, settledByInterrupt } from "../messaging/run-interrupt.ts";
+import { SUBAGENT_LAUNCH_TOOL_NAMES } from "../tools/tool-names.ts";
+import type { ExitSignal } from "./exit-signal.ts";
+import type { CompactionAbortTakeover } from "./pi-native-recovery.ts";
+import { RECOVERY_NUDGE } from "./provider-error-recovery.ts";
+import {
+	type AgentLoopMessage,
+	findLatestAssistantError,
+	lastAssistantMessage,
+	type RunErrorRecovery,
+} from "./run-error-recovery.ts";
 
-export type AgentLoopMessage = SessionMessageEntry["message"];
+const MAX_CONSECUTIVE_TOOL_BOUNDARY_ENDS = 3;
 
-type SubagentErrorRecoveryKind = "none" | "provider" | "pi";
+const AUTO_EXIT_STATUS_KEY = "pi-subagent-auto-exit";
 
-export interface SubagentErrorInfo {
-	errorMessage: string;
-	isRetryable: boolean;
-	recoveryKind: SubagentErrorRecoveryKind;
-	stopReason: "error";
-}
-
-const PERMANENT_PROVIDER_ERROR_PATTERNS = [
-	/\busage limit\b|\binsufficient quota\b|\bout of budget\b|\bquota exceeded\b|\bcredit balance too low\b|\binsufficient(?: available)? balance\b|\bavailable balance (?:is )?(?:too low|zero|exhausted)\b|\bbilling\b|\bpayment method required\b|\baccount suspended\b/,
-	/\bno api key\b|\bapi (?:key|token) (?:is )?(?:invalid|incorrect|expired|not valid|missing|required)\b|\b(?:invalid|incorrect|expired|missing) api (?:key|token)\b|\btoken (?:is )?(?:invalid|expired)\b|\bauth(?:entication|orization) (?:failed|failure|error|required)\b|\bunauthorized\b|\bforbidden\b|\baccess denied(?: exception)?\b|\baccessdeniedexception\b|\bdon t have access\b|\b(?:401|403)\b/,
-	/\bmodel not found\b|\bunknown model\b|\bmodel\b.{0,100}\bdoes not exist\b/,
-	/\bhttp (?:404|422)\b|\b404 not found\b|\b422 unprocessable entity\b|\bcontent filter\b|\bsafety filter\b|\bmoderation (?:blocked|failed|rejected|triggered)\b/,
-] as const;
-
-function normalizeProviderErrorMessage(errorMessage: string) {
-	return errorMessage
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, " ")
-		.trim()
-		.replace(/\s+/g, " ");
-}
-
-export function shouldRecoverProviderErrorMessage(errorMessage: string) {
-	const normalized = normalizeProviderErrorMessage(errorMessage);
-
-	return !PERMANENT_PROVIDER_ERROR_PATTERNS.some((pattern) => pattern.test(normalized));
-}
-
-export function shouldDeferErrorForPiRecovery(message: AssistantMessage) {
-	return isContextOverflow(message);
-}
-
-function resolveSubagentErrorRecoveryKind(msg: AssistantMessage, raw: string) {
-	if (raw && shouldDeferErrorForPiRecovery(msg)) return "pi" satisfies SubagentErrorRecoveryKind;
-
-	if (raw && shouldRecoverProviderErrorMessage(raw)) return "provider" satisfies SubagentErrorRecoveryKind;
-
-	return "none" satisfies SubagentErrorRecoveryKind;
-}
-
-export function findLatestAssistantError(messages: readonly AgentLoopMessage[] | undefined) {
-	if (!messages) return null;
-
-	for (let i = messages.length - 1; i >= 0; i--) {
-		const msg = messages[i];
-
-		if (msg.role !== "assistant") continue;
-
-		if (msg.stopReason !== "error") return null;
-		const raw = msg.errorMessage?.trim() ?? "";
-		const errorMessage = raw || "Subagent agent loop ended with stopReason=error (no errorMessage field).";
-		const recoveryKind = resolveSubagentErrorRecoveryKind(msg, raw);
-
-		return {
-			errorMessage,
-			isRetryable: recoveryKind !== "none",
-			recoveryKind,
-			stopReason: "error",
-		} satisfies SubagentErrorInfo | null;
-	}
-
-	return null;
-}
+const AUTO_EXIT_DISABLED_MSG = "Auto-exit disabled — close manually or /auto-exit to re-enable";
 
 export type InputStreamingBehavior = "steer" | "followUp" | undefined;
 
 export function shouldMarkUserTookOver(agentStarted: boolean, streamingBehavior?: InputStreamingBehavior) {
-	return agentStarted || streamingBehavior === "steer" || streamingBehavior === "followUp";
+	return agentStarted || streamingBehavior !== undefined;
 }
 
 export function isOperatorInput(source: InputSource | undefined) {
@@ -80,29 +35,225 @@ export function isOperatorInput(source: InputSource | undefined) {
 }
 
 export function endedAtToolUseBoundary(messages: readonly AgentLoopMessage[] | undefined) {
-	if (!messages) return false;
-
-	for (let i = messages.length - 1; i >= 0; i--) {
-		const message = messages[i];
-
-		if (message.role !== "assistant") continue;
-
-		return message.stopReason.replace(/[-_]/g, "").toLowerCase() === "tooluse";
-	}
-
-	return false;
+	return lastAssistantMessage(messages)?.stopReason === "toolUse";
 }
 
 export function shouldAutoExitOnAgentEnd(messages: readonly AgentLoopMessage[] | undefined) {
-	if (messages) {
-		for (let i = messages.length - 1; i >= 0; i--) {
-			const msg = messages[i];
+	return lastAssistantMessage(messages)?.stopReason !== "aborted";
+}
 
-			if (msg.role === "assistant") {
-				return msg.stopReason !== "aborted";
+function isTerminatingToolResult(result: unknown): result is { terminate: true } {
+	return result instanceof Object && "terminate" in result && result.terminate === true;
+}
+
+function ownWorkRuns() {
+	return getPublishedRunningSubagentCount() > 0 || runningJobCount() > 0;
+}
+
+export interface AutoExitDeps {
+	exitSignal: ExitSignal;
+	recovery: RunErrorRecovery;
+	questions: QuestionOutcome;
+	waits: AnswerWaits;
+	isInteractive: boolean;
+	endRun: (ctx: ExtensionContext) => void;
+}
+
+export function installAutoExit(pi: ExtensionAPI, deps: AutoExitDeps) {
+	const { exitSignal, recovery, questions, waits, isInteractive, endRun } = deps;
+	let operatorInputHoldCount = 0;
+	let disabledByOperator = false;
+	let reArmed = false;
+	let agentStarted = false;
+	let endAtSettle: { expiredQuestionId: string | undefined } | undefined;
+	let consecutiveToolBoundaryEnds = 0;
+	let turnTools = { ended: 0, terminating: 0, terminatingLaunches: 0 };
+
+	const answerHold = installAnswerHold(pi, {
+		waits,
+		isInteractive,
+		onUnanswered: (ctx, end) => {
+			if (end === "escape") {
+				stopInboxDelivery();
+				disableByOperator(ctx);
+
+				return;
 			}
-		}
+
+			if (end === "withdrawn" && (ownWorkRuns() || ctx.hasPendingMessages() || !ctx.isIdle())) return;
+			endRun(ctx);
+		},
+	});
+
+	// WARNING: settle an open question at every idle end, also while children run, or the parent's idle clock never sees the wait.
+	function settleOpenQuestionAtEnd(ctx: ExtensionContext) {
+		const hold = answerHold.holdAtEnd(ctx);
+
+		if (hold === "expired") endAtSettle = { expiredQuestionId: openQuestion()?.id };
+
+		return hold !== "none";
 	}
 
-	return true;
+	function disableByOperator(ctx: ExtensionContext) {
+		const alreadyDisabled = disabledByOperator;
+		disabledByOperator = true;
+		questions.suppressForcedExit();
+		answerHold.release();
+
+		if (alreadyDisabled || !isInteractive) return;
+		ctx.ui.setStatus(AUTO_EXIT_STATUS_KEY, AUTO_EXIT_DISABLED_MSG);
+		ctx.ui.notify(AUTO_EXIT_DISABLED_MSG, "warning");
+	}
+
+	const takeOverAbortedCompaction: CompactionAbortTakeover = (ctx) => {
+		if (isInteractive) disableByOperator(ctx);
+
+		return isInteractive;
+	};
+
+	function endAtToolBoundary(ctx: ExtensionContext) {
+		recovery.settle(null);
+		consecutiveToolBoundaryEnds += 1;
+
+		if (consecutiveToolBoundaryEnds < MAX_CONSECUTIVE_TOOL_BOUNDARY_ENDS) {
+			pi.sendUserMessage(RECOVERY_NUDGE, { deliverAs: "steer" });
+
+			return;
+		}
+
+		exitSignal.fail(ctx, {
+			errorMessage: `Subagent recovery exhausted after ${consecutiveToolBoundaryEnds} consecutive tool-use boundary endings.`,
+			stopReason: "toolUse",
+		});
+	}
+
+	pi.on("agent_start", () => {
+		agentStarted = true;
+		endAtSettle = undefined;
+		operatorInputHoldCount = 0;
+	});
+
+	pi.on("turn_start", () => {
+		if (operatorInputHoldCount > 0) operatorInputHoldCount -= 1;
+		turnTools = { ended: 0, terminating: 0, terminatingLaunches: 0 };
+	});
+
+	pi.on("tool_execution_end", (event) => {
+		turnTools.ended += 1;
+
+		if (!isTerminatingToolResult(event.result)) return;
+		turnTools.terminating += 1;
+
+		if (SUBAGENT_LAUNCH_TOOL_NAMES.has(event.toolName)) turnTools.terminatingLaunches += 1;
+	});
+
+	pi.on("input", (event, ctx) => {
+		// WARNING: recovery nudges arrive as extension input; reading them as an operator takeover resets the failure chain and loops forever.
+		if (!isOperatorInput(event.source)) return;
+
+		if (!shouldMarkUserTookOver(agentStarted, event.streamingBehavior)) return;
+
+		if (reArmed) {
+			if (event.streamingBehavior === undefined) reArmed = false;
+			else operatorInputHoldCount += 1;
+		} else if (!disabledByOperator) {
+			operatorInputHoldCount += 1;
+			disableByOperator(ctx);
+		}
+
+		recovery.cancel(true);
+	});
+
+	pi.on("agent_end", ({ messages }, ctx) => {
+		if (operatorInputHoldCount > 0) operatorInputHoldCount -= 1;
+		const finished = shouldAutoExitOnAgentEnd(messages);
+
+		if (!finished || operatorInputHoldCount > 0) {
+			if (!finished && isInteractive && !interruptPending()) disableByOperator(ctx);
+			recovery.cancel(operatorInputHoldCount > 0);
+
+			return;
+		}
+
+		const error = findLatestAssistantError(messages);
+
+		if (disabledByOperator && isInteractive) {
+			consecutiveToolBoundaryEnds = 0;
+			recovery.settle(error, true);
+
+			return;
+		}
+
+		if (endedAtToolUseBoundary(messages)) {
+			const stoppedByTools = turnTools.ended > 0 && turnTools.ended === turnTools.terminating;
+
+			if (!stoppedByTools) {
+				endAtToolBoundary(ctx);
+
+				return;
+			}
+
+			if (turnTools.terminatingLaunches > 0) {
+				consecutiveToolBoundaryEnds = 0;
+				recovery.settle(null);
+
+				if (!disabledByOperator && !ctx.hasPendingMessages()) settleOpenQuestionAtEnd(ctx);
+
+				return;
+			}
+		}
+
+		if (error) {
+			recovery.recover(error, ctx, takeOverAbortedCompaction);
+
+			return;
+		}
+
+		consecutiveToolBoundaryEnds = 0;
+		recovery.settle(null, true);
+
+		if (ctx.hasPendingMessages()) return;
+
+		if (disabledByOperator || settleOpenQuestionAtEnd(ctx) || ownWorkRuns()) return;
+		endAtSettle = { expiredQuestionId: undefined };
+	});
+
+	pi.on("agent_settled", (event, ctx) => {
+		if (event.aborted) {
+			endAtSettle = undefined;
+			recovery.cancel();
+
+			if (isInteractive && !settledByInterrupt(event)) disableByOperator(ctx);
+
+			return;
+		}
+
+		if (!endAtSettle || disabledByOperator) return;
+		const { expiredQuestionId } = endAtSettle;
+		const expiredQuestionStillOpen = expiredQuestionId !== undefined && openQuestion()?.id === expiredQuestionId;
+
+		if (!expiredQuestionStillOpen && ownWorkRuns()) return;
+		endAtSettle = undefined;
+		endRun(ctx);
+	});
+
+	pi.registerCommand("auto-exit", {
+		description: "Re-enable auto-exit after operator interaction",
+		handler: async (_args, ctx) => {
+			// WARNING: before the guard: the Escape stop survives a /reload, the closure flag below does not.
+			resumeInboxDelivery();
+
+			if (!disabledByOperator) {
+				ctx.ui.notify("Auto-exit is already enabled.", "info");
+
+				return;
+			}
+
+			disabledByOperator = false;
+			reArmed = true;
+			questions.rearmForcedExit();
+			ctx.ui.setStatus(AUTO_EXIT_STATUS_KEY, undefined);
+			ctx.ui.notify("Auto-exit re-enabled — will close after next response.", "info");
+		},
+	});
 }

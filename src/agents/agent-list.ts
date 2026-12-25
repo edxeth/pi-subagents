@@ -9,7 +9,7 @@ import { SUBAGENT_MESSAGE_TOOL_NAME } from "../tools/tool-names.ts";
 import { formatTimeoutSeconds } from "../child-run/timeout/timeout-messages.ts";
 import { launchForcesAutoExit, resolveDenyTools } from "../tools/policy.ts";
 import { resolveVerifierCandidateCount } from "../vf/criteria.ts";
-import { getContextReminderThresholds } from "../child/context-reminders.ts";
+import { finalContextWarningThreshold } from "../child/context-reminders.ts";
 import { parseContextWarnStep, parseContextWarnThreshold } from "../launch/child-launch-env.ts";
 
 type SubagentSessionMode = "standalone" | "lineage-only" | "fork";
@@ -243,7 +243,7 @@ function getContextWarnPercent(entry: AgentListEntry) {
 	if (percent === null) return undefined;
 	const step = parseContextWarnStep(entry.contextWarnStep);
 
-	return getContextReminderThresholds(percent, step).length === 3 ? percent : undefined;
+	return finalContextWarningThreshold(percent, step) === undefined ? undefined : percent;
 }
 
 function renderVerifiedFanOutLine(entry: AgentListEntry) {

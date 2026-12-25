@@ -1,5 +1,5 @@
 import type { AssistantMessage, StopReason, ToolResultMessage, UserMessage } from "@earendil-works/pi-ai";
-import type { AgentLoopMessage } from "../../src/child/auto-exit.ts";
+import type { AgentLoopMessage } from "../../src/child/run-error-recovery.ts";
 
 type CustomMessage = Extract<AgentLoopMessage, { role: "custom" }>;
 

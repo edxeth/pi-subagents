@@ -6,7 +6,7 @@ import {
 	formatSessionRef,
 	resolveFinalContextUsage,
 } from "../../src/observe/final-context-usage.ts";
-import { SUBAGENT_COMPLETION_ENTRY } from "../../src/child/context-reminders.ts";
+import { SUBAGENT_COMPLETION_ENTRY } from "../../src/child/exit-signal.ts";
 import type { RunningSubagent, SessionUsage } from "../../src/types.ts";
 import { assert, createTestDir } from "../support/index.ts";
 

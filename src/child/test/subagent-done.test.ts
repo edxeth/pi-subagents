@@ -12,6 +12,7 @@ import {
 import { commandContext, extensionContext, recordingUi, toolContext } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
 import {
+	getDeniedToolNames,
 	shouldAutoExitOnAgentEnd,
 	shouldMarkUserTookOver,
 	shouldRegisterSubagentDone,
@@ -108,23 +109,23 @@ void describe("subagent-done.ts", () => {
 
 	void describe("shouldRegisterSubagentDone", () => {
 		void it("hides subagent_done for auto-exit agents", () => {
-			assert.equal(shouldRegisterSubagentDone(true, []), false);
+			assert.equal(shouldRegisterSubagentDone(getDeniedToolNames(true, []), false), false);
 		});
 
 		void it("respects explicit deny lists", () => {
-			assert.equal(shouldRegisterSubagentDone(false, ["subagent_done"]), false);
+			assert.equal(shouldRegisterSubagentDone(["subagent_done"], false), false);
 		});
 
 		void it("keeps subagent_done for manual-close background agents", () => {
-			assert.equal(shouldRegisterSubagentDone(false, []), true);
+			assert.equal(shouldRegisterSubagentDone([], false), true);
 		});
 
 		void it("hides subagent_done for manual-close interactive agents", () => {
-			assert.equal(shouldRegisterSubagentDone(false, [], true), false);
+			assert.equal(shouldRegisterSubagentDone([], true), false);
 		});
 
 		void it("hides subagent_done for auto-exit interactive agents", () => {
-			assert.equal(shouldRegisterSubagentDone(true, [], true), false);
+			assert.equal(shouldRegisterSubagentDone(getDeniedToolNames(true, []), true), false);
 		});
 	});
 

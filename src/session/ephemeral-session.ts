@@ -1,5 +1,5 @@
 import { rmSync } from "node:fs";
-import { parentProcessGone } from "../child/parent-process.ts";
+import { parentProcessGone } from "../child/parent-presence.ts";
 import { childOwnsSessionFile, childSessionFile } from "../launch/child-launch-env.ts";
 import type { BackgroundChildProcess } from "../types.ts";
 import { inboxPathForSession, removeInbox } from "../messaging/inbox.ts";

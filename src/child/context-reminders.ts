@@ -1,41 +1,16 @@
 import { launchedContextWarning } from "../launch/child-launch-env.ts";
-import type { ContextUsage, ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
-import { lazyTypeboxSchemas } from "../tools/optional-dependency.ts";
-
-const reminderSchemas = lazyTypeboxSchemas((Type) => ({
-	persistedReminder: Type.Object({ sentThresholds: Type.Array(Type.Unknown()) }),
-	number: Type.Number(),
-}));
+import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import { type SubagentContextUsage, usableContextUsage } from "./context-usage.ts";
 
 function isPersistedReminderPayload(value: unknown): value is { sentThresholds: unknown[] } {
-	const typebox = reminderSchemas();
-
-	if (typebox) return typebox.Value.Check(typebox.schemas.persistedReminder, value);
-
 	return value instanceof Object && "sentThresholds" in value && Array.isArray(value.sentThresholds);
 }
 
 function isReminderThreshold(value: unknown): value is number {
-	const typebox = reminderSchemas();
-
-	if (typebox) return typebox.Value.Check(typebox.schemas.number, value);
-
 	return Number.isFinite(value);
 }
 
 export const SUBAGENT_CONTEXT_REMINDER_ENTRY = "pi-subagent-context-reminders";
-
-export const SUBAGENT_COMPLETION_ENTRY = "pi-subagent-completion";
-
-export const SUBAGENT_CONTEXT_PRESSURE_REASON = "context-pressure";
-
-export const SUBAGENT_CONTEXT_PRESSURE_FAILURE_REASON = "context-pressure-failure";
-
-export interface SubagentContextUsage {
-	tokens: number;
-	contextWindow: number;
-	percent: number;
-}
 
 interface SelectedContextReminder {
 	threshold: number;
@@ -43,18 +18,20 @@ interface SelectedContextReminder {
 	sentThresholds: number[];
 }
 
+const REMINDER_STAGES = 3;
+
+const HIGHEST_THRESHOLD = 99;
+
 export function getContextReminderThresholds(startingThreshold: number, step: number) {
-	const scheduled = [startingThreshold, startingThreshold + step, startingThreshold + 2 * step].map((threshold) =>
-		Math.min(threshold, 99),
+	const scheduled = Array.from({ length: REMINDER_STAGES }, (_, stage) =>
+		Math.min(startingThreshold + stage * step, HIGHEST_THRESHOLD),
 	);
 
-	const unique: number[] = [];
+	return [...new Set(scheduled)];
+}
 
-	for (const threshold of scheduled) {
-		if (!unique.includes(threshold)) unique.push(threshold);
-	}
-
-	return unique;
+export function finalContextWarningThreshold(startingThreshold: number, step: number) {
+	return getContextReminderThresholds(startingThreshold, step).at(REMINDER_STAGES - 1);
 }
 
 export function rearmContextThresholds(percent: number, sentThresholds: ReadonlySet<number>) {
@@ -104,24 +81,12 @@ function getReminderMessage(stage: number, usage: SubagentContextUsage) {
 	);
 }
 
-function hasUsableContextUsage(usage: ContextUsage | undefined): usage is SubagentContextUsage {
-	if (!usage) return false;
-
-	return (
-		Number.isFinite(usage.tokens) &&
-		Number.isFinite(usage.contextWindow) &&
-		Number.isFinite(usage.percent) &&
-		usage.contextWindow > 0
-	);
-}
-
 export function selectContextReminder(
-	startingThreshold: number | null,
+	startingThreshold: number,
 	step: number,
 	usage: SubagentContextUsage,
 	sentThresholds: ReadonlySet<number>,
 ) {
-	if (startingThreshold === null) return null;
 	const thresholds = getContextReminderThresholds(startingThreshold, step);
 	const crossed = thresholds.filter((threshold) => usage.percent >= threshold && !sentThresholds.has(threshold));
 
@@ -187,9 +152,9 @@ export function installSubagentContextReminders(pi: ExtensionAPI) {
 
 	const queueReminder = (ctx: ExtensionContext) => {
 		if (startingThreshold === null) return;
-		const usage = ctx.getContextUsage();
+		const usage = usableContextUsage(ctx);
 
-		if (!hasUsableContextUsage(usage)) return;
+		if (!usage) return;
 		rearmSentThresholds(usage.percent);
 
 		const reminder = selectContextReminder(
@@ -210,7 +175,7 @@ export function installSubagentContextReminders(pi: ExtensionAPI) {
 	};
 
 	pi.on("session_start", (_event, ctx) => {
-		restoreSentThresholds(ctx.sessionManager?.getEntries?.() ?? []);
+		restoreSentThresholds(ctx.sessionManager.getEntries());
 	});
 
 	pi.on("message_end", (event) => {
@@ -262,10 +227,9 @@ export function installSubagentContextReminders(pi: ExtensionAPI) {
 		queueReminder(ctx);
 	});
 
-	const scheduled = startingThreshold === null ? [] : getContextReminderThresholds(startingThreshold, step);
-	const finalThreshold = scheduled.length === 3 ? scheduled[2] : null;
+	const finalThreshold = startingThreshold === null ? undefined : finalContextWarningThreshold(startingThreshold, step);
 
 	return {
-		hasDeliveredFinalWarning: () => finalThreshold !== null && sentThresholds.has(finalThreshold),
+		hasDeliveredFinalWarning: () => finalThreshold !== undefined && sentThresholds.has(finalThreshold),
 	} satisfies SubagentContextReminderState;
 }

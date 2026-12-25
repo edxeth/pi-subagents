@@ -13,9 +13,8 @@ import {
 
 function createHarness(options: { idle?: boolean } = {}) {
 	const sentMessages: string[] = [];
-	const exitSignals: object[] = [];
+	const failures: object[] = [];
 	const statusUpdates: Array<{ key: string; text: string | undefined }> = [];
-	let shutdowns = 0;
 	let idle = options.idle ?? true;
 
 	const ctx = extensionContext({
@@ -28,26 +27,18 @@ function createHarness(options: { idle?: boolean } = {}) {
 	const controller = new ProviderErrorRecoveryController(
 		{
 			sendUserMessage: (message) => sentMessages.push(message),
-			requestShutdown: () => {
-				shutdowns++;
-			},
-			writeExitSignal: (payload) => exitSignals.push(payload),
-			getOutputTokens: () => 42,
-			showRecoveryCountdown: (c, message) => c.ui.setStatus("pi-subagent-recovery", message),
-			clearRecoveryCountdown: (c) => c.ui.setStatus("pi-subagent-recovery", undefined),
+			fail: (_ctx, error) => failures.push(error),
+			showCountdown: (c, message) => c.ui.setStatus("pi-subagent-recovery", message),
 		},
-		{ recoveryDelaysMs: [30, 60, 90], idlePollMs: 5 },
+		[30, 60, 90],
 	);
 
 	return {
 		ctx,
 		controller,
-		exitSignals,
+		failures,
 		sentMessages,
 		statusUpdates,
-		get shutdowns() {
-			return shutdowns;
-		},
 		setIdle(value: boolean) {
 			idle = value;
 		},
@@ -56,8 +47,6 @@ function createHarness(options: { idle?: boolean } = {}) {
 				{
 					stopReason: "error",
 					errorMessage: message,
-					isRetryable: true,
-					recoveryKind: "provider",
 				},
 				ctx,
 			);
@@ -92,17 +81,7 @@ void describe("constructor guard", () => {
 	void it("rejects an empty delays list", () => {
 		assert.throws(
 			() =>
-				new ProviderErrorRecoveryController(
-					{
-						sendUserMessage: () => {},
-						requestShutdown: () => {},
-						writeExitSignal: () => {},
-						getOutputTokens: () => 0,
-						showRecoveryCountdown: () => {},
-						clearRecoveryCountdown: () => {},
-					},
-					{ recoveryDelaysMs: [] },
-				),
+				new ProviderErrorRecoveryController({ sendUserMessage: () => {}, fail: () => {}, showCountdown: () => {} }, []),
 			/Provider error recovery needs at least one delay/,
 		);
 	});
@@ -119,8 +98,7 @@ void describe("provider error recovery", () => {
 			mock.timers.tick(29);
 
 			assert.deepEqual(h.sentMessages, []);
-			assert.deepEqual(h.exitSignals, []);
-			assert.equal(h.shutdowns, 0);
+			assert.deepEqual(h.failures, []);
 		} finally {
 			mock.timers.reset();
 		}
@@ -143,7 +121,7 @@ void describe("provider error recovery", () => {
 
 			mock.timers.tick(200);
 			assert.deepEqual(h.sentMessages, ["continue"]);
-			assert.deepEqual(h.exitSignals, []);
+			assert.deepEqual(h.failures, []);
 		} finally {
 			mock.timers.reset();
 		}
@@ -182,20 +160,13 @@ void describe("provider error recovery", () => {
 			h.error("third stable failure");
 			mock.timers.tick(89);
 
-			assert.deepEqual(h.exitSignals, []);
-			assert.equal(h.shutdowns, 0);
+			assert.deepEqual(h.failures, []);
 
 			mock.timers.tick(1);
 
 			assert.deepEqual(h.sentMessages, ["continue", "continue"]);
-			assert.equal(h.shutdowns, 1);
-			assert.deepEqual(h.exitSignals, [
-				{
-					type: "error",
-					errorMessage: formatRecoveryExhaustedMessage(3, "third stable failure"),
-					stopReason: "error",
-					outputTokens: 42,
-				},
+			assert.deepEqual(h.failures, [
+				{ errorMessage: formatRecoveryExhaustedMessage(3, "third stable failure"), stopReason: "error" },
 			]);
 		} finally {
 			mock.timers.reset();
@@ -213,7 +184,7 @@ void describe("provider error recovery", () => {
 			assert.deepEqual(h.sentMessages, []);
 
 			h.setIdle(true);
-			mock.timers.tick(5);
+			mock.timers.tick(250);
 			assert.deepEqual(h.sentMessages, ["continue"]);
 		} finally {
 			mock.timers.reset();
@@ -241,8 +212,6 @@ void describe("provider error recovery", () => {
 				{
 					stopReason: "error",
 					errorMessage: "Connection error.",
-					isRetryable: true,
-					recoveryKind: "provider",
 				},
 				ctx,
 			);
@@ -251,7 +220,7 @@ void describe("provider error recovery", () => {
 
 			assert.doesNotThrow(() => mock.timers.tick(30));
 			assert.deepEqual(h.sentMessages, []);
-			assert.deepEqual(h.exitSignals, []);
+			assert.deepEqual(h.failures, []);
 		} finally {
 			mock.timers.reset();
 		}
@@ -275,15 +244,13 @@ void describe("provider error recovery", () => {
 				{
 					stopReason: "error",
 					errorMessage: "Connection error.",
-					isRetryable: true,
-					recoveryKind: "provider",
 				},
 				ctx,
 			);
 
 			assert.doesNotThrow(() => mock.timers.tick(30));
 			assert.deepEqual(h.sentMessages, []);
-			assert.deepEqual(h.exitSignals, []);
+			assert.deepEqual(h.failures, []);
 		} finally {
 			mock.timers.reset();
 		}

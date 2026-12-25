@@ -4,10 +4,10 @@ import { clearSubagentProgressSidecar, writeSubagentProgressSidecar } from "../s
 
 const PROGRESS_WRITE_INTERVAL_MS = 1000;
 
-export function installChildProgressStamp(pi: ExtensionAPI, env: NodeJS.ProcessEnv = process.env) {
-	const sessionFile = childSessionFile(env);
+export function installChildProgressStamp(pi: ExtensionAPI) {
+	const sessionFile = childSessionFile();
 
-	if (!sessionFile || launchedIdleTimeout(env) === null) return;
+	if (!sessionFile || launchedIdleTimeout() === null) return;
 	let completedOutputs = 0;
 	let lastWriteAt = Number.NEGATIVE_INFINITY;
 
