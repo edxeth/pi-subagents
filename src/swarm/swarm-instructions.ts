@@ -1,6 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getSpawnWidthConfigError, getSpawnWidthLimit } from "../child-run/spawn-width.ts";
-import type { SwarmPaths } from "./swarm-board.ts";
+import { DROPPED_STATE, RUNNING_STATE, type SwarmPaths } from "./swarm-board.ts";
 import { type RosterLabel, SUBAGENTS_SECTION } from "../agents/roster-section.ts";
 import { SWARM_MESSAGE_TYPE } from "../session/swarm-entry-types.ts";
 
@@ -31,11 +31,10 @@ Resolve references like "go" from the conversation. If the intended work is uncl
 7. Keep briefs short. Name the outcome, any inputs and files the agent owns, and a focused check for its part, not the whole result. Put shared instructions in the top-level task of one \`children\` call and only the differences in each child. End each brief with: "If you can write files, write your full result to ${RESULTS_FOLDER}/<your name>.md. Reply in at most five lines: the outcome and the path. If your work changes another task, tell the lead."
 8. A task is ready once its prerequisites are complete and available. Launch independent ready tasks together unless they would compete for a shared resource. The slot limit is a ceiling, not a target. Count all slots each agent needs: an oversized batch starts nothing. Update the board in the same message.
 9. While agents run, you may do work that touches no file a task owns, and launch more as tasks become ready.
-10. On each report: bring an ${ROSTER_LABEL.worktree} result in now with its command and update the row. Then, in your next message, launch the tasks it unblocks: calls in one message run at the same time, so a launch beside the command would start without the change. Relaunch a failed task once with a changed brief; if it fails again, mark it dropped with the reason.
+10. On each report: bring an ${ROSTER_LABEL.worktree} result in now with its command and update the row. Then, in your next message, launch the tasks it unblocks: calls in one message run at the same time, so a launch beside the command would start without the change. Relaunch a failed task once with a changed brief; if it fails again, mark it ${DROPPED_STATE} with the reason.
 11. Keep required review and repairs on the board. Before closing the final row, check the combined result against the user's goal. Run any required full check once. Report what passed, what failed, what was dropped and any unmet requirements.`;
 
-const SWARM_STILL_ACTIVE_LINE =
-	"The swarm is still active. Read the board again before you act. A row marked running whose child no longer runs needs subagent_resume or a relaunch.";
+const SWARM_STILL_ACTIVE_LINE = `The swarm is still active. Read the board again before you act. A row marked ${RUNNING_STATE} whose child no longer runs needs subagent_resume or a relaunch.`;
 
 function swarmInstructions(limit: number, paths: SwarmPaths) {
 	// WARNING: replace through functions: a replacement string reads `$&` and the like in a path as patterns.

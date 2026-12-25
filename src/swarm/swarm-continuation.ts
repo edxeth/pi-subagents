@@ -1,7 +1,7 @@
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { countOpenRows, readBoardProgress, type SwarmPaths } from "./swarm-board.ts";
+import { countOpenRows, DROPPED_STATE, readBoardProgress, RUNNING_STATE, type SwarmPaths } from "./swarm-board.ts";
 import { SWARM_ENTRY_TYPE, SWARM_MESSAGE_TYPE } from "../session/swarm-entry-types.ts";
 import { isSwarmStart } from "./swarm-state.ts";
 
@@ -54,11 +54,11 @@ function wasAsked(branch: readonly SessionEntry[], key: string) {
 
 // WARNING: never call a child lost: one that outlived a crash of the lead can run without any record this process can see.
 function askText(boardFile: string, states: readonly string[]) {
-	const runningRows = states.includes("running")
-		? " No subagent that this Pi process started still runs: check that a running row's child ended before you resume it with subagent_resume or relaunch it."
+	const runningRows = states.includes(RUNNING_STATE)
+		? ` No subagent that this Pi process started still runs: check that a ${RUNNING_STATE} row's child ended before you resume it with subagent_resume or relaunch it.`
 		: "";
 
-	return `The swarm board ${boardFile} is not finished: ${countOpenRows(states).join(", ")}.${runningRows} Go on with the open rows, or mark a row dropped with the reason. If you need the user, ask and end your turn.`;
+	return `The swarm board ${boardFile} is not finished: ${countOpenRows(states).join(", ")}.${runningRows} Go on with the open rows, or mark a row ${DROPPED_STATE} with the reason. If you need the user, ask and end your turn.`;
 }
 
 function staleAskTimestamps(branch: readonly SessionEntry[]) {

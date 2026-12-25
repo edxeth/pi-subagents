@@ -5,12 +5,16 @@ const BOARD_FILE_NAME = "board.md";
 
 const RESULTS_FOLDER_NAME = "results";
 
+export const RUNNING_STATE = "running";
+
+export const DROPPED_STATE = "dropped";
+
 const ROW_STATES: ReadonlyMap<string, "open" | "finished"> = new Map([
 	["todo", "open"],
-	["running", "open"],
+	[RUNNING_STATE, "open"],
 	["done", "finished"],
 	["failed", "open"],
-	["dropped", "finished"],
+	[DROPPED_STATE, "finished"],
 ]);
 
 const MAX_REQUEST_LENGTH = 100;
