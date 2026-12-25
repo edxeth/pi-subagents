@@ -303,7 +303,7 @@ Replaced: per-run counting, the 8-per-30-s rate window, the 250 ms merge window,
 
 - The first release is tickets 02 to 08: the parent and child slice with durability, budgets and rules.
 - Ticket 08 removes `caller_ping` with no alias and sets version 3.0.0 locally (nothing is pushed). The README gets a migration note; `deny-tools: caller_ping` is documented as having no effect. Ticket 08 also updates the user's `worker.md` and `browser-checker.md` agent files, approved by the user.
-- New code lives in new typebox-free files; `src/tools/subagent-done.ts` is near the 600-line size limit, and the child extension graph must not load typebox, pi-ai or pi-tui at module level.
+- New code lives in new typebox-free files; the child extension entry (now `src/child/subagent-done.ts`) was near the 600-line size limit, and the child extension graph must not load typebox, pi-ai or pi-tui at module level.
 
 ## Out of scope
 
