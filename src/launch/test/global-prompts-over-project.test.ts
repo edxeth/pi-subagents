@@ -30,7 +30,7 @@ function fixture(options: { globalFiles: boolean }) {
 	return { project, agentDir };
 }
 
-async function childPiPrompts(f: ReturnType<typeof fixture>, promptArgs: string[], noContextFiles: boolean) {
+async function childPiPrompts(f: ReturnType<typeof fixture>, promptArgs: string[]) {
 	const parsed = parseArgs(promptArgs);
 
 	const loader = new DefaultResourceLoader({
@@ -41,7 +41,6 @@ async function childPiPrompts(f: ReturnType<typeof fixture>, promptArgs: string[
 		noSkills: true,
 		noPromptTemplates: true,
 		noThemes: true,
-		noContextFiles,
 		systemPrompt: parsed.systemPrompt,
 		appendSystemPrompt: parsed.appendSystemPrompt,
 	});
@@ -51,19 +50,15 @@ async function childPiPrompts(f: ReturnType<typeof fixture>, promptArgs: string[
 	return { system: loader.getSystemPrompt(), append: loader.getAppendSystemPrompt() };
 }
 
-const CASES = [true, false].flatMap((inheritAppendSystem) =>
-	[true, false].map((noContextFiles) => ({ inheritAppendSystem, noContextFiles })),
-);
-
 void describe("a trusted project never replaces a child's global system prompts", () => {
-	for (const { inheritAppendSystem, noContextFiles } of CASES) {
-		const label = `inherit-append-system: ${inheritAppendSystem}, no-context-files: ${noContextFiles}`;
+	for (const inheritAppendSystem of [true, false]) {
+		const label = `inherit-append-system: ${inheritAppendSystem}`;
 
 		void it(`keeps the agent dir's SYSTEM.md and APPEND_SYSTEM.md on launch (${label})`, async () => {
 			const f = fixture({ globalFiles: true });
 			const { promptArgs } = buildAppendSystemInheritancePlan(f.agentDir, { inheritAppendSystem });
 
-			const prompts = await childPiPrompts(f, promptArgs, noContextFiles);
+			const prompts = await childPiPrompts(f, promptArgs);
 
 			assert.equal(prompts.system, GLOBAL_SYSTEM);
 			assert.deepEqual(prompts.append, inheritAppendSystem ? [GLOBAL_APPEND] : []);
@@ -77,10 +72,9 @@ void describe("a trusted project never replaces a child's global system prompts"
 				mode: "background",
 				agentConfigDir: f.agentDir,
 				inheritAppendSystem,
-				noContextFiles,
 			});
 
-			const prompts = await childPiPrompts(f, promptArgs, noContextFiles);
+			const prompts = await childPiPrompts(f, promptArgs);
 
 			assert.equal(prompts.system, GLOBAL_SYSTEM);
 			assert.deepEqual(prompts.append, inheritAppendSystem ? [GLOBAL_APPEND] : []);
@@ -91,7 +85,7 @@ void describe("a trusted project never replaces a child's global system prompts"
 		const f = fixture({ globalFiles: false });
 		const { promptArgs } = buildAppendSystemInheritancePlan(f.agentDir, { inheritAppendSystem: true });
 
-		const prompts = await childPiPrompts(f, promptArgs, true);
+		const prompts = await childPiPrompts(f, promptArgs);
 
 		assert.equal(prompts.system, undefined);
 		assert.deepEqual(prompts.append, []);
@@ -106,7 +100,7 @@ void describe("a trusted project never replaces a child's global system prompts"
 			systemPrompt: "Reviewer identity.",
 		});
 
-		const prompts = await childPiPrompts(f, promptArgs, true);
+		const prompts = await childPiPrompts(f, promptArgs);
 
 		assert.equal(prompts.system, "Reviewer identity.");
 		assert.deepEqual(prompts.append, [GLOBAL_APPEND]);

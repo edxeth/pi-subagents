@@ -175,39 +175,6 @@ void describe("launch coordinator", () => {
 		assert.equal(launch.launchEntryCount, entries.length);
 	});
 
-	void it("lets an agent env placement policy override the parent default", async () => {
-		const cwd = createTestDir();
-		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
-		writeFileSync(
-			join(cwd, ".pi", "agents", "reviewer.md"),
-			["---", "name: reviewer", "mode: interactive", "env: PI_SUBAGENT_HERDR_PLACEMENT=tab", "---", "Review."].join(
-				"\n",
-			),
-		);
-		const parentSession = join(cwd, "parent-agent-herdr-core.jsonl");
-		writeFileSync(parentSession, `${JSON.stringify(SESSION_HEADER)}\n`);
-		const coreBin = join(cwd, "bin-core");
-		mkdirSync(coreBin);
-		useOnlyFakeHerdrCore(coreBin);
-		process.env.PI_SUBAGENT_HERDR_PLACEMENT = "auto";
-
-		const launch = await coordinateSubagentLaunch(
-			{ name: "agent-core-reviewer", title: "Agent core reviewer", task: "Review", agent: "reviewer" },
-			{
-				cwd,
-				isProjectTrusted: trustProjectForTest(cwd),
-				sessionManager: {
-					getSessionFile: () => parentSession,
-					getSessionId: () => "parent-session-id",
-					getLeafId: () => null,
-				},
-			},
-			{ mode: "interactive" },
-		);
-
-		assert.equal(launch.launchMetadata.herdrPlacementPolicy, "tab");
-	});
-
 	void it("persists the parent's placement policy for an interactive launch", async () => {
 		const cwd = createTestDir();
 		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });

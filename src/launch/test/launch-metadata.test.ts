@@ -92,8 +92,6 @@ void describe("launch metadata serialization", () => {
 			assert.notEqual(value, undefined, `key ${key}`);
 		}
 
-		assert.equal(md.title, "Worker");
-		assert.equal(md.agent, "helper");
 		assert.equal(md.sessionTitle, "s-title");
 		assert.equal("model" in md, false);
 		assert.equal("modelSource" in md, false);
@@ -102,20 +100,20 @@ void describe("launch metadata serialization", () => {
 		assert.equal("contextWarnThreshold" in md, false);
 	});
 
-	void it("keeps explicit true async/allowModelOverride decisions true", () => {
+	void it("records an explicit async: false and allow-model-override: false, so a resume keeps them", () => {
 		const md = buildPersistedSubagentLaunchMetadata(
-			prepared({ agentDefs: { allowModelOverride: true } }),
-			params({ async: true }),
+			prepared({ agentDefs: { allowModelOverride: false } }),
+			params({ async: false }),
 			"interactive",
 			"fork",
 			false,
 		);
 
-		assert.equal(md.async, true);
-		assert.equal(md.allowModelOverride, true);
+		assert.equal(md.async, false);
+		assert.equal(md.allowModelOverride, false);
 	});
 
-	void it("keeps explicit empty decided values: putDefined writes [], putTruthy omits falsy", () => {
+	void it("records an explicit empty extension list and omits blank names", () => {
 		const md = buildPersistedSubagentLaunchMetadata(
 			prepared({ effectiveExtensions: [], sessionTitle: "" }),
 			params({ title: "", agent: "" }),

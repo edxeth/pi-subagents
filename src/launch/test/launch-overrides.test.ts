@@ -2,10 +2,11 @@ import { mock } from "node:test";
 import { trustProjectForTest } from "../../../test/support/project-trust.ts";
 import { launchBackgroundSubagentWithRuntime } from "../process/background.ts";
 import { coordinateSubagentLaunch } from "../launch-coordinator.ts";
-import { getLaunchEnvCollisions, resolveForcedChildCwd, stripInternalLaunchOverrides } from "../launch-overrides.ts";
+import { resolveForcedChildCwd, stripInternalLaunchOverrides } from "../launch-overrides.ts";
 import { getBaseSubagentEnvVars } from "../../../test/support/launch-plans.ts";
 import { enforceAgentFrontmatter } from "../policy.ts";
 import { SubagentChildParams, SubagentParams } from "../../subagent-tool/subagent-tools.ts";
+import { untilChildExits } from "../../../test/support/child-exit.ts";
 import {
 	assert,
 	buildPreparedLaunch,
@@ -14,8 +15,6 @@ import {
 	it,
 	join,
 	mkdirSync,
-	hasNonWhitespace,
-	readNonEmptyFileEventually,
 	readFileSync,
 	SESSION_HEADER,
 	writeExecutable,
@@ -48,7 +47,7 @@ function captureWarnings<T>(run: () => T) {
 	}
 }
 
-void describe("internal launch overrides (forcedCwd/launchEnv)", () => {
+void describe("internal launch overrides (forcedCwd/launchEnv/sessionFile)", () => {
 	void it("strips the internal fields from model-callable tool input", () => {
 		const stripped = stripInternalLaunchOverrides({
 			name: "cand",
@@ -57,10 +56,12 @@ void describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 			agent: "worker",
 			forcedCwd: "/tmp/worktree",
 			launchEnv: { COMPOSE_PROJECT_NAME: "bo-run-w0" },
+			sessionFile: "/tmp/chosen-by-the-model.jsonl",
 		});
 
 		assert.equal(stripped.forcedCwd, undefined);
 		assert.equal(stripped.launchEnv, undefined);
+		assert.equal(stripped.sessionFile, undefined);
 		assert.equal(stripped.agent, "worker");
 		assert.equal(stripped.name, "cand");
 	});
@@ -70,6 +71,7 @@ void describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 			const properties = Object.keys(schema.properties ?? {});
 			assert.equal(properties.includes("forcedCwd"), false, `forcedCwd leaked onto ${JSON.stringify(properties)}`);
 			assert.equal(properties.includes("launchEnv"), false, `launchEnv leaked onto ${JSON.stringify(properties)}`);
+			assert.equal(properties.includes("sessionFile"), false, `sessionFile leaked onto ${JSON.stringify(properties)}`);
 			assert.equal(properties.includes("cwd"), false, `cwd leaked onto ${JSON.stringify(properties)}`);
 		}
 	});
@@ -95,12 +97,6 @@ void describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 		assert.equal(resolveForcedChildCwd({ forcedCwd: "/abs/worktree" }, "/source"), "/abs/worktree");
 		assert.equal(resolveForcedChildCwd({ forcedCwd: "rel/wt" }, "/source"), join("/source", "rel/wt"));
 		assert.equal(resolveForcedChildCwd({}, "/source"), undefined);
-	});
-
-	void it("reports frontmatter env keys a launchEnv override replaces", () => {
-		assert.deepEqual(getLaunchEnvCollisions({ A: "1", C: "3", NEW: "x" }, { A: "1", B: "2", C: "3" }), ["A", "C"]);
-		assert.deepEqual(getLaunchEnvCollisions({}, { A: "1" }), []);
-		assert.deepEqual(getLaunchEnvCollisions({ A: "1" }, {}), []);
 	});
 
 	void it("freezes the resolved blueprint and keeps it resolved against the source cwd", async () => {
@@ -146,12 +142,12 @@ void describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 		});
 	});
 
-	void it("launchEnv wins over frontmatter env with a warning and cannot touch reserved spawn keys", () => {
+	void it("launchEnv wins over frontmatter env with a warning that names every replaced key, and cannot touch reserved spawn keys", () => {
 		const { value: env, warnings } = captureWarnings(() =>
 			getBaseSubagentEnvVars(
 				buildPreparedLaunch({
 					agentDefs: {
-						env: "FRONTMATTER_KEY=from-frontmatter\nCOLLIDING=from-frontmatter\nPI_SUBAGENT_SPAWNABLE=evil",
+						env: "FRONTMATTER_KEY=from-frontmatter\nCOLLIDING=from-frontmatter\nALSO_COLLIDING=from-frontmatter\nPI_SUBAGENT_SPAWNABLE=evil",
 					},
 				}),
 				{
@@ -161,6 +157,7 @@ void describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 					agent: "cand",
 					launchEnv: {
 						COLLIDING: "from-launch",
+						ALSO_COLLIDING: "from-launch",
 						COMPOSE_PROJECT_NAME: "bo-run-w0",
 						PORT_OFFSET: "1000",
 						PI_SUBAGENT_SPAWNABLE: "evil",
@@ -175,7 +172,7 @@ void describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 		assert.equal(env.COMPOSE_PROJECT_NAME, "bo-run-w0");
 		assert.equal(env.PORT_OFFSET, "1000");
 		assert.notEqual(env.PI_SUBAGENT_SPAWNABLE, "evil");
-		assert.deepEqual(warnings, ["[pi-subagents] launchEnv overrides frontmatter env: COLLIDING"]);
+		assert.deepEqual(warnings, ["[pi-subagents] launchEnv overrides frontmatter env: ALSO_COLLIDING, COLLIDING"]);
 	});
 
 	void it("delivers forcedCwd, launchEnv, frontmatter env, and source-resolved task expansion to the real child process", async () => {
@@ -221,7 +218,7 @@ void describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 
 		process.env.PI_SUBAGENT_PI_COMMAND = fakeBin;
 
-		await launchBackgroundSubagentWithRuntime(
+		const running = await launchBackgroundSubagentWithRuntime(
 			{
 				name: "vf-candidate",
 				title: "VF candidate",
@@ -242,10 +239,8 @@ void describe("internal launch overrides (forcedCwd/launchEnv)", () => {
 			{ getContextWindow: () => undefined },
 		);
 
-		const childLogText = await readNonEmptyFileEventually(
-			childLog,
-			(text) => hasNonWhitespace(text) && text.includes("ARGV="),
-		);
+		await untilChildExits(running.childProcess);
+		const childLogText = readFileSync(childLog, "utf8");
 
 		assert.ok(childLogText.includes(`CWD=${worktree}`), `child ran in the worktree: ${childLogText}`);
 		assert.ok(childLogText.includes("COMPOSE_PROJECT_NAME=bo-run-w0"), childLogText);

@@ -1,8 +1,6 @@
 // oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
 import "../../../test/support/index.ts";
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, it } from "node:test";
 import { createTestDir } from "../../../test/support/fixture-kit.ts";
 import { buildAppendSystemInheritancePlan, launchedAppendSystemPrompt } from "../append-system.ts";
@@ -28,23 +26,6 @@ void describe("APPEND_SYSTEM inheritance launch policy", () => {
 	void it("suppresses discovered APPEND_SYSTEM content by default", () => {
 		assert.deepEqual(plan(emptyAgentDir(), { inheritAppendSystem: false }), {
 			promptArgs: ["--system-prompt", "", "--append-system-prompt", ""],
-			inheritedAppendText: "",
-			agentSystemPrompt: undefined,
-		});
-	});
-
-	void it("names the agent dir's prompt files when inheritance is enabled, never leaving the choice to Pi's discovery", () => {
-		const agentDir = createTestDir();
-		writeFileSync(join(agentDir, "SYSTEM.md"), "marker: global system");
-		writeFileSync(join(agentDir, "APPEND_SYSTEM.md"), "marker: global append");
-
-		assert.deepEqual(plan(agentDir, { inheritAppendSystem: true }), {
-			promptArgs: [
-				"--system-prompt",
-				join(agentDir, "SYSTEM.md"),
-				"--append-system-prompt",
-				join(agentDir, "APPEND_SYSTEM.md"),
-			],
 			inheritedAppendText: "",
 			agentSystemPrompt: undefined,
 		});

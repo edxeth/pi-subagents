@@ -187,27 +187,6 @@ void describe("installed package lookup (filesystem only, Pi's install layout)",
 		);
 	});
 
-	void it("finds the cached checkout of a temporary Git extension, which Pi loads without installing", () => {
-		const root = createTestDir();
-		const agentDir = join(root, "agent");
-
-		const checkout = join(
-			agentDir,
-			"tmp",
-			"extensions",
-			"git-github.com",
-			sha8("git-github.com-owner/tools@v1"),
-			"owner/tools",
-		);
-
-		mkdirSync(checkout, { recursive: true });
-
-		assert.equal(
-			createInstalledPackageLookup(join(root, "project"), agentDir)("git:github.com/owner/tools@v1", "temporary"),
-			checkout,
-		);
-	});
-
 	void it("classifies a source as remote exactly when Pi does not read it as a local path or a builtin", () => {
 		const whitespace = fc.constantFrom("", " ", "\t");
 

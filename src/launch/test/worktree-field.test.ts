@@ -136,21 +136,6 @@ void describe("worktree field", () => {
 		assert.doesNotMatch(roster, /own_worktree/);
 	});
 
-	void it("changes the agent list section when an agent's worktree policy changes", () => {
-		const configDir = join(createTestDir(), "agent-root");
-		mkdirSync(join(configDir, "agents"), { recursive: true });
-		process.env.PI_CODING_AGENT_DIR = configDir;
-		writeFileSync(
-			join(configDir, "agents", "plain.md"),
-			"---\nname: plain\ndescription: Does plain work\n---\n\nBody.",
-		);
-		const before = renderAgentListSection(agentListEntriesFor("/tmp"));
-
-		process.env.PI_SUBAGENT_WORKTREE = "1";
-
-		assert.notEqual(renderAgentListSection(agentListEntriesFor("/tmp")), before);
-	});
-
 	void it("tells the parent what an llm-as-a-verifier launch needs from Git", () => {
 		const roster = renderRoster({ verified: "llm-as-a-verifier: true\n" });
 

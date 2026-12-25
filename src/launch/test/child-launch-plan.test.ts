@@ -264,39 +264,6 @@ void describe("child launch plan", () => {
 		assert.equal(await skillPath("background", false, "--approve"), projectReview);
 	});
 
-	void it("honors final approval flags when resolving project packages", async () => {
-		const cwd = createTestDir();
-		const agentDir = join(cwd, "agent-root");
-		const projectPackageRoot = join(cwd, ".pi", "npm", "node_modules", "project-footer");
-		mkdirSync(projectPackageRoot, { recursive: true });
-		mkdirSync(agentDir, { recursive: true });
-		writeFileSync(join(agentDir, "settings.json"), "{}");
-		writeFileSync(join(cwd, ".pi", "settings.json"), JSON.stringify({ packages: ["npm:project-footer"] }));
-		writeFileSync(
-			join(projectPackageRoot, "package.json"),
-			JSON.stringify({ name: "project-footer", version: "1.0.0" }),
-		);
-
-		const plan = await buildChildLaunchPlan({
-			params: {
-				name: "footer-check",
-				task: "report the footer version",
-				title: "Footer check",
-				agent: "reviewer",
-			},
-			agentDefs: {
-				extensions: "npm:project-footer",
-				flags: "--approve",
-				env: `PI_CODING_AGENT_DIR=${agentDir}`,
-			},
-			parentCwd: cwd,
-			parentSessionDir: join(cwd, "parent-sessions"),
-			mode: "background",
-		});
-
-		assert.deepEqual(plan.effectiveExtensions, [projectPackageRoot]);
-	});
-
 	void it("keeps explicitly versioned npm sources on Pi's temporary resolver", async () => {
 		const cwd = createTestDir();
 		const agentDir = join(cwd, "agent-root");

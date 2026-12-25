@@ -2,12 +2,12 @@ import type { AgentDefaults } from "../../agents/definitions.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 import { sessionLaunchArgsFor } from "../../../test/support/launch-plans.ts";
 
-void describe("getPreparedSessionLaunchArgs", () => {
-	void it("accepts null agent defaults", () => {
+void describe("session arguments of a fresh child", () => {
+	void it("starts a child without agent file or title on its session file alone", () => {
 		assert.deepEqual(sessionLaunchArgsFor(null), ["--session", "child.jsonl"]);
 	});
 
-	void it("propagates the session title as the child --name argument", () => {
+	void it("names the child's session after its title", () => {
 		const agentDefs: AgentDefaults = {};
 
 		assert.deepEqual(sessionLaunchArgsFor({ agentDefs, subagentSessionFile: "kid.jsonl", sessionTitle: "Kid task" }), [

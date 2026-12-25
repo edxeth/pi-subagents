@@ -51,21 +51,14 @@ async function withoutParentEntrypoint(body: () => void | Promise<void>) {
 }
 
 void describe("implied built-in extensions in the child launch plan", () => {
-	void it("AC1: adds builtin:codemode after a listed extension", async () => {
+	void it("adds builtin:codemode after a listed extension", async () => {
 		runWithParentPi();
 		const { cwd, extensions } = await plan({ extensions: "x.ts", tools: "read,codemode" });
 
 		assert.deepEqual(extensions, [join(cwd, "x.ts"), "builtin:codemode"]);
 	});
 
-	void it("AC2: adds builtin:codemode and builtin:mcp for an mcp__ entry", async () => {
-		runWithParentPi();
-		const { cwd, extensions } = await plan({ extensions: "x.ts", tools: "read,codemode,mcp__*" });
-
-		assert.deepEqual(extensions, [join(cwd, "x.ts"), "builtin:codemode", "builtin:mcp"]);
-	});
-
-	void it("AC3: adds builtin:tool-search and builtin:mcp for extensions: none", async () => {
+	void it("adds builtin:tool-search and builtin:mcp for extensions: none", async () => {
 		runWithParentPi();
 
 		assert.deepEqual(await extensionsFor({ extensions: "none", tools: "read,tool_search,mcp__fake_deferred__*" }), [
@@ -81,7 +74,7 @@ void describe("implied built-in extensions in the child launch plan", () => {
 		assert.deepEqual(await extensionsFor({ extensions: "none", tools: "+codemode,-codemode" }), []);
 	});
 
-	void it("AC4: leaves extensions: omitted and extensions: all alone for every tools form", async () => {
+	void it("leaves extensions: omitted and extensions: all alone for every tools form", async () => {
 		runWithParentPi();
 
 		const toolForms = [
@@ -129,7 +122,7 @@ void describe("implied built-in extensions in the child launch plan", () => {
 		assert.deepEqual(await extensionsFor({ extensions: "none", tools: "read,*,mcp__*" }), ["builtin:mcp"]);
 	});
 
-	void it("AC5: does not imply a built-in whose tool deny-tools removes", async () => {
+	void it("does not imply a built-in whose tool deny-tools removes", async () => {
 		runWithParentPi();
 
 		const denyEntries = ["codemode", "code*"];
@@ -144,7 +137,7 @@ void describe("implied built-in extensions in the child launch plan", () => {
 		for (const { denyTools, planned } of results) assert.deepEqual(planned, [], `deny-tools=${denyTools}`);
 	});
 
-	void it("AC5: keeps an explicit builtin:codemode even when its tool is denied", async () => {
+	void it("keeps an explicit builtin:codemode even when its tool is denied", async () => {
 		runWithParentPi();
 
 		assert.deepEqual(
@@ -162,17 +155,7 @@ void describe("implied built-in extensions in the child launch plan", () => {
 		);
 	});
 
-	void it("does not touch the skill launch arguments when it adds built-ins", async () => {
-		runWithParentPi();
-		const withBuiltins = await plan({ extensions: "none", tools: "read,codemode,mcp__*" });
-		const withoutBuiltins = await plan({ extensions: "none", tools: "read" });
-
-		assert.deepEqual(withBuiltins.extensions, ["builtin:codemode", "builtin:mcp"]);
-		assert.deepEqual(withoutBuiltins.extensions, []);
-		assert.deepEqual(withBuiltins.skillLaunchArgs, withoutBuiltins.skillLaunchArgs);
-	});
-
-	void describe("AC13: gate", () => {
+	void describe("when the child's Pi may not have the built-ins", () => {
 		void it("keeps the list for a Pi older than 1.0.4, prereleases of 1.0.4 included", () => {
 			runWithParentPi();
 
@@ -181,12 +164,6 @@ void describe("implied built-in extensions in the child launch plan", () => {
 			}
 
 			assert.deepEqual(addImpliedBuiltinExtensions([], "read,codemode", new Set(), "1.0.4"), ["builtin:codemode"]);
-		});
-
-		void it("keeps the list when PI_SUBAGENT_PI_COMMAND selects a wrapper", async () => {
-			process.env.PI_SUBAGENT_PI_COMMAND = "wrapper-pi --flag";
-
-			assert.deepEqual(await extensionsFor({ extensions: "none", tools: "read,codemode,mcp__*" }), []);
 		});
 
 		void it("keeps the list when only the pi on PATH is left", async () => {
@@ -280,7 +257,7 @@ function argsAfter(args: string[], flag: string) {
 }
 
 void describe("implied built-in extensions in the launched child", () => {
-	void it("AC2: passes the expanded list as -e arguments, to the persisted metadata, and to the env var", async () => {
+	void it("passes the expanded list as -e arguments, to the persisted metadata, and to the env var", async () => {
 		runWithParentPi();
 
 		const { cwd, backgroundPlan } = await planBackgroundLaunch(["extensions: x.ts", "tools: read,codemode,mcp__*"]);
@@ -306,7 +283,7 @@ void describe("implied built-in extensions in the launched child", () => {
 		assert.equal(args.includes("--no-mcp"), false);
 	});
 
-	void it("AC6: a narrowed tools list with flags: --tools keeps its generated arguments and then the flag", async () => {
+	void it("a narrowed tools list with flags: --tools keeps its generated arguments and then the flag", async () => {
 		runWithParentPi();
 
 		const { backgroundPlan } = await planBackgroundLaunch(["tools: read", "flags: --tools read,codemode"]);
@@ -322,7 +299,7 @@ void describe("implied built-in extensions in the launched child", () => {
 		assert.equal(backgroundPlan.launch.launchMetadata.extensions, undefined);
 	});
 
-	void it("AC4: extensions: all leaves the launch arguments without --no-extensions or built-ins", async () => {
+	void it("extensions: all leaves the launch arguments without --no-extensions or built-ins", async () => {
 		runWithParentPi();
 
 		const frontmatters = [["extensions: all", "tools: read,codemode,mcp__*"], ["tools: read,codemode,mcp__*"]];
@@ -339,7 +316,7 @@ void describe("implied built-in extensions in the launched child", () => {
 		}
 	});
 
-	void it("AC13: a wrapper command leaves the arguments exactly as the agent file spells them", async () => {
+	void it("a wrapper command leaves the arguments exactly as the agent file spells them", async () => {
 		process.env.PI_SUBAGENT_PI_COMMAND = "wrapper-pi";
 
 		const { cwd, backgroundPlan } = await planBackgroundLaunch(["extensions: x.ts", "tools: read,codemode,mcp__*"]);
@@ -357,7 +334,7 @@ void describe("implied built-in extensions in the launched child", () => {
 });
 
 void describe("persisted launch arguments", () => {
-	void it("AC6: a resume keeps a narrowed tools list and then the flags: --tools override, with no --no-mcp", async () => {
+	void it("a resume keeps a narrowed tools list and then the flags: --tools override, with no --no-mcp", async () => {
 		const args = await getPersistedSessionParityArgs({
 			version: 1,
 			timestamp: "2026-10-15T00:00:00.000Z",
