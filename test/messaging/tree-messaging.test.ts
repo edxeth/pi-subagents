@@ -12,17 +12,13 @@ import {
 	createLetterId,
 	takeReceipt,
 } from "../../src/messaging/inbox.ts";
-import {
-	memberIdForInbox,
-	readMemberRecords,
-	readMessageLog,
-	writeMemberRecord,
-} from "../../src/messaging/tree/tree-directory.ts";
+import { memberIdForInbox, readMemberRecords, writeMemberRecord } from "../../src/messaging/tree/tree-directory.ts";
 import { getVerifierAttemptSidecarPath } from "../../src/session/verifier-attempt-marker.ts";
 import { registerParentMessaging } from "../../src/messaging/tool/parent-messaging.ts";
 import { afterEach, assert, createTestDir, describe, it, join, waitUntil } from "../support/index.ts";
 import { extensionContext, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { readMessageLog } from "../support/message-log.ts";
 import { subagentDoneExtension } from "../support/project.ts";
 import { drive, mockForcedExitTimer, PAST_FORCED_EXIT_MS } from "../support/child-question.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "../support/extension-events.ts";

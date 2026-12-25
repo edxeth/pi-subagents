@@ -5,11 +5,11 @@ import {
 	memberIdForInbox,
 	readLastNamed,
 	readMemberRecords,
-	readMessageLog,
 	writeLastNamed,
 	writeMemberRecord,
 } from "../tree-directory.ts";
 import { assert, createTestDir, describe, it, join } from "../../../../test/support/index.ts";
+import { readMessageLog } from "../../../../test/support/message-log.ts";
 
 const PRIVATE_FILE = 0o600;
 

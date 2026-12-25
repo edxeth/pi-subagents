@@ -17,7 +17,6 @@ import {
 	takeReceipt,
 	writeReceipt,
 } from "../../src/messaging/inbox.ts";
-import { readMessageLog } from "../../src/messaging/tree/tree-directory.ts";
 import { registerParentMessaging } from "../../src/messaging/tool/parent-messaging.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import {
@@ -35,6 +34,7 @@ import {
 import { afterEach, assert, createTestDir, describe, it } from "../support/index.ts";
 import { extensionContext, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { readMessageLog } from "../support/message-log.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "../support/extension-events.ts";
 import { resetRuntimeSlots } from "../support/runtime-slots.ts";
 

@@ -21,8 +21,6 @@ export const ROOT_MEMBER_ID = "root";
 
 const MEMBER_STATES = ["running", "exited"] as const;
 
-const MESSAGE_VERDICTS = ["accepted", "queued", "dropped", "declined", "refused"] as const;
-
 export interface MemberRecord {
 	id: string;
 	name: string;
@@ -45,7 +43,7 @@ export interface MessageLogEntry {
 	id: string | undefined;
 	kind: string;
 	bytes: number;
-	verdict: (typeof MESSAGE_VERDICTS)[number];
+	verdict: "accepted" | "queued" | "dropped" | "declined" | "refused";
 	detail?: string;
 }
 
@@ -167,34 +165,4 @@ export function writeLastNamed(directory: string, senderId: string, named: Reado
 export function appendMessageLog(directory: string, entry: MessageLogEntry) {
 	ensurePrivateFolder(directory);
 	appendFileSync(join(directory, LOG_FILE), `${JSON.stringify(entry)}\n`, { mode: PRIVATE_FILE_MODE });
-}
-
-function readLogLine(line: string) {
-	const value = parseObject(line);
-
-	if (!value) return undefined;
-	const time = readJsonNumber(value.time);
-	const sender = readJsonString(value.sender);
-	const receiver = readJsonString(value.receiver);
-	const kind = readJsonString(value.kind);
-	const bytes = readJsonNumber(value.bytes);
-	const verdict = MESSAGE_VERDICTS.find((known) => known === value.verdict);
-
-	if (time === undefined || !sender || !receiver || !kind || bytes === undefined || !verdict) return undefined;
-
-	const entry: MessageLogEntry = { time, sender, receiver, id: readJsonString(value.id), kind, bytes, verdict };
-	const detail = readJsonString(value.detail);
-
-	if (detail !== undefined) entry.detail = detail;
-
-	return entry satisfies MessageLogEntry | undefined;
-}
-
-export function readMessageLog(directory: string) {
-	const text = readSidecar(join(directory, LOG_FILE)) ?? "";
-
-	return text
-		.split("\n")
-		.filter(Boolean)
-		.flatMap((line) => readLogLine(line) ?? []) satisfies MessageLogEntry[];
 }
