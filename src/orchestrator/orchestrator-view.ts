@@ -1,8 +1,10 @@
+import type { Theme } from "@earendil-works/pi-coding-agent";
 import { ORCHESTRATOR_MODE_VARIABLE } from "./orchestrator-config.ts";
 import type { OrchestratorSnapshot } from "./orchestrator-controller.ts";
 import { blockedStatusSuffix, blockedStatusText } from "./orchestrator-guard.ts";
 import { fitLine, renderScrollbar, wrapPlainText } from "../text/overlay-rows.ts";
-import type { Theme, ThemeTone } from "../manager/overlay-state.ts";
+
+export type OrchestratorTheme = Pick<Theme, "fg" | "bg">;
 
 type OrchestratorActionId = "session-toggle" | "session-fresh" | "default-toggle";
 
@@ -18,7 +20,7 @@ interface SessionAction extends OrchestratorAction {
 }
 
 interface LineStyle {
-	tone?: ThemeTone;
+	tone?: Parameters<Theme["fg"]>[0];
 	actionId?: OrchestratorActionId;
 }
 
@@ -71,18 +73,20 @@ export function getOrchestratorActions(snapshot: OrchestratorSnapshot) {
 	return [...getSessionActions(snapshot), getDefaultAction(snapshot)] satisfies OrchestratorAction[];
 }
 
+// WARNING: draws from the nearest scroll offset that shows the selected action, and returns it for the next draw.
 export function renderOrchestrator(
 	snapshot: OrchestratorSnapshot,
 	selectedIndex: number,
-	scroll: number,
-	theme: Theme,
+	previousScroll: number,
+	theme: OrchestratorTheme,
 	width: number,
 	maxHeight: number,
 	localError?: string,
 ) {
 	const { statusLines, lines, actionHeight } = buildLayout(snapshot, width, maxHeight, localError);
-	const clampedScroll = clampScroll(scroll, lines.length, actionHeight);
 	const selectedId = getOrchestratorActions(snapshot)[selectedIndex]?.id;
+	const scroll = scrollToAction(lines, selectedId, previousScroll, actionHeight);
+	const clampedScroll = clampScroll(scroll, lines.length, actionHeight);
 	const contentWidth = Math.max(1, width - 2);
 
 	const renderLine = (line: LayoutLine, gutter: string) => {
@@ -92,24 +96,22 @@ export function renderOrchestrator(
 		return fitLine((selected ? theme.bg("selectedBg", text) : text) + " " + gutter, width);
 	};
 
-	return [
+	const drawn = [
 		...statusLines.map((line) => renderLine(line, " ")),
 		...lines
 			.slice(clampedScroll, clampedScroll + actionHeight)
 			.map((line, index) => renderLine(line, renderScrollbar(index, actionHeight, lines.length, clampedScroll, theme))),
 	];
+
+	return { lines: drawn, scroll };
 }
 
-export function keepOrchestratorSelectionVisible(
-	snapshot: OrchestratorSnapshot,
-	selectedIndex: number,
+function scrollToAction(
+	lines: readonly LayoutLine[],
+	selectedId: OrchestratorActionId | undefined,
 	scroll: number,
-	width: number,
-	maxHeight: number,
-	localError?: string,
+	actionHeight: number,
 ) {
-	const { lines, actionHeight } = buildLayout(snapshot, width, maxHeight, localError);
-	const selectedId = getOrchestratorActions(snapshot)[selectedIndex]?.id;
 	const start = lines.findIndex((line) => line.actionId !== undefined && line.actionId === selectedId);
 
 	if (start < 0) return 0;
@@ -124,7 +126,7 @@ export function keepOrchestratorSelectionVisible(
 export function renderOrchestratorConfirmation(
 	targetMode: boolean,
 	confirmed: boolean,
-	theme: Theme,
+	theme: OrchestratorTheme,
 	width: number,
 	maxHeight: number,
 ) {

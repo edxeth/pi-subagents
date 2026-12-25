@@ -41,14 +41,6 @@ export function renderScrolledRows(rows: string[], scroll: number, theme: Theme,
 	});
 }
 
-export function compactCount(n: number) {
-	if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
-
-	if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
-
-	return `${n}`;
-}
-
 export function firstLine(text: string, max = 60) {
 	const line =
 		text

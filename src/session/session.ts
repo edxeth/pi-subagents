@@ -156,12 +156,8 @@ export interface AssistantContextSnapshot {
 
 const CONTEXT_USAGE_PARTS = ["input", "output", "cacheRead", "cacheWrite"] as const;
 
-function contextTokensFromUsage(usage: JsonObject) {
-	const total = readJsonNumber(usage.totalTokens);
-
-	if (total !== undefined) return total;
-
-	return CONTEXT_USAGE_PARTS.reduce((sum, part) => sum + (readJsonNumber(usage[part]) ?? 0), 0);
+export function usageTotalTokens(usage: SessionUsage) {
+	return usage.totalTokens ?? CONTEXT_USAGE_PARTS.reduce((sum, part) => sum + (usage[part] ?? 0), 0);
 }
 
 export function findLatestAssistantContextSnapshot(entries: readonly JsonValue[]) {
@@ -174,7 +170,7 @@ export function findLatestAssistantContextSnapshot(entries: readonly JsonValue[]
 
 		if (!isJsonObject(usage)) continue;
 
-		const snapshot: AssistantContextSnapshot = { contextTokens: contextTokensFromUsage(usage) };
+		const snapshot: AssistantContextSnapshot = { contextTokens: usageTotalTokens(readSessionUsage(usage)) };
 		const provider = readJsonString(message.provider);
 		const model = readJsonString(message.model);
 

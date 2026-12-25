@@ -1,4 +1,9 @@
-import type { SessionContentBlock, SessionEntryLike, SessionMessageLike, SessionUsage } from "../session/session.ts";
+import {
+	type SessionContentBlock,
+	type SessionEntryLike,
+	type SessionMessageLike,
+	usageTotalTokens,
+} from "../session/session.ts";
 import { existsSync } from "node:fs";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
@@ -10,12 +15,6 @@ import { type ModelLookup, registeredContextWindow } from "./model-context-windo
 import { describeActivity, firstNonEmptyLine } from "./widget-format.ts";
 
 const STRING_SCHEMA = Type.String();
-
-function usageTotalTokens(usage: SessionUsage) {
-	return (
-		usage.totalTokens ?? (usage.input ?? 0) + (usage.output ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0)
-	);
-}
 
 interface ActivityFold {
 	messageCount: number;

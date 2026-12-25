@@ -44,7 +44,6 @@ export interface OrchestratorSnapshot {
 	runningSubagents: number;
 	parentIdle: boolean;
 	blockedReason: OrchestratorBlockedReason | null;
-	isChildSession: boolean;
 	globalConfigError?: string;
 	persistenceError?: string;
 }
@@ -100,7 +99,6 @@ function childSessionSnapshot() {
 		runningSubagents: runningSubagents.size,
 		parentIdle: false,
 		blockedReason: "child-session",
-		isChildSession: true,
 	} satisfies OrchestratorSnapshot;
 }
 
@@ -108,7 +106,7 @@ function refuseInChildSession() {
 	return { ok: false, error: blockedMessage("child-session") } satisfies OrchestratorOperationResult;
 }
 
-const CHILD_SESSION_CONTROLLER: OrchestratorController = {
+export const CHILD_SESSION_CONTROLLER: OrchestratorController = {
 	isEnabled: () => false,
 	getSnapshot: childSessionSnapshot,
 	setMode: refuseInChildSession,
@@ -217,7 +215,6 @@ function createParentSessionController(
 				runningSubagents: runningSubagents.size,
 				parentIdle: ctx.isIdle(),
 				blockedReason: getBlockedReason(ctx),
-				isChildSession: false,
 				globalConfigError: defaults.fileError ?? defaults.environmentError,
 				persistenceError,
 			};

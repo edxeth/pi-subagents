@@ -58,5 +58,5 @@ export function saveOrchestratorDefault(enabled: boolean, agentDir: string) {
 
 	if (fileError !== undefined) return { ok: false as const, path: read.path, error: fileError };
 
-	return writeSubagentsSettings(read, { ...read.data, [ORCHESTRATOR_DEFAULT_KEY]: enabled });
+	return writeSubagentsSettings(read, { [ORCHESTRATOR_DEFAULT_KEY]: enabled });
 }

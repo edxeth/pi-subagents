@@ -6,13 +6,14 @@ import {
 	type SessionContentBlock,
 	type SessionEntryLike,
 	type SessionMessageLike,
-	type SessionUsage,
+	usageTotalTokens,
 } from "../session/session.ts";
 import { getSubagentActivityStartIndex } from "../session/session-files.ts";
 import { isJsonObject, type JsonValue, parseJson, readJsonNumber, readJsonString } from "../session/session-json.ts";
 import type { SubagentCompletionStatus } from "../types.ts";
 import { buildDetailSection, type DetailRow } from "./detail-section.ts";
-import { compactCount, firstLine } from "../text/overlay-rows.ts";
+import { formatCompactCount } from "../text/count-format.ts";
+import { firstLine } from "../text/overlay-rows.ts";
 
 export interface CompletedSessionStats {
 	messages: number;
@@ -22,17 +23,6 @@ export interface CompletedSessionStats {
 	outputTokens: number;
 }
 
-function sumUsageParts(usage: SessionUsage) {
-	return [usage.input, usage.output, usage.cacheRead, usage.cacheWrite].reduce<number>(
-		(sum, part) => sum + (part ?? 0),
-		0,
-	);
-}
-
-function usageTotal(usage: SessionUsage) {
-	return usage.totalTokens ?? sumUsageParts(usage);
-}
-
 function getSessionMessage(entry: SessionEntryLike) {
 	return entry.type === "message" ? entry.message : undefined;
 }
@@ -40,7 +30,7 @@ function getSessionMessage(entry: SessionEntryLike) {
 function collectUsageStats(message: SessionMessageLike, acc: CompletedSessionStats) {
 	if (!message.usage) return;
 
-	acc.contextTokens = usageTotal(message.usage);
+	acc.contextTokens = usageTotalTokens(message.usage);
 	acc.inputTokens += message.usage.input ?? 0;
 	acc.outputTokens += message.usage.output ?? 0;
 }
@@ -89,15 +79,15 @@ export function readCompletedSessionStats(sessionFile?: string) {
 }
 
 export function compactStats(stats?: CompletedSessionStats, fallbackOutputTokens?: number) {
-	if (!stats) return fallbackOutputTokens ? [`${compactCount(fallbackOutputTokens)} output`] : [];
+	if (!stats) return fallbackOutputTokens ? [`${formatCompactCount(fallbackOutputTokens)} output`] : [];
 	const result: string[] = [];
 
 	if (stats.messages > 0) result.push(`${stats.messages} msg`);
 
 	if (stats.toolUses > 0) result.push(`${stats.toolUses} tool${stats.toolUses === 1 ? "" : "s"}`);
 
-	if (stats.contextTokens > 0) result.push(`${compactCount(stats.contextTokens)} ctx`);
-	else if (fallbackOutputTokens) result.push(`${compactCount(fallbackOutputTokens)} output`);
+	if (stats.contextTokens > 0) result.push(`${formatCompactCount(stats.contextTokens)} ctx`);
+	else if (fallbackOutputTokens) result.push(`${formatCompactCount(fallbackOutputTokens)} output`);
 
 	return result;
 }
@@ -112,9 +102,9 @@ export interface CompletedRuntimeArgs {
 }
 
 function completedOutputTokensValue(args: CompletedRuntimeArgs) {
-	if (args.stats?.outputTokens) return compactCount(args.stats.outputTokens);
+	if (args.stats?.outputTokens) return formatCompactCount(args.stats.outputTokens);
 
-	return args.outputTokens ? compactCount(args.outputTokens) : undefined;
+	return args.outputTokens ? formatCompactCount(args.outputTokens) : undefined;
 }
 
 const EXECUTION_ROWS: ReadonlyArray<DetailRow<CompletedRuntimeArgs>> = [
@@ -125,11 +115,11 @@ const EXECUTION_ROWS: ReadonlyArray<DetailRow<CompletedRuntimeArgs>> = [
 	{ label: "tool calls", value: (args) => (args.stats?.toolUses ? `${args.stats.toolUses}` : undefined) },
 	{
 		label: "context tokens",
-		value: (args) => (args.stats?.contextTokens ? compactCount(args.stats.contextTokens) : undefined),
+		value: (args) => (args.stats?.contextTokens ? formatCompactCount(args.stats.contextTokens) : undefined),
 	},
 	{
 		label: "input tokens",
-		value: (args) => (args.stats?.inputTokens ? compactCount(args.stats.inputTokens) : undefined),
+		value: (args) => (args.stats?.inputTokens ? formatCompactCount(args.stats.inputTokens) : undefined),
 	},
 	{ label: "output tokens", value: completedOutputTokensValue },
 	{ label: "session", value: (args) => args.sessionFile || undefined },

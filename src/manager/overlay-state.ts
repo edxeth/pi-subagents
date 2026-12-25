@@ -3,13 +3,7 @@ import type { DetailSection } from "./detail-section.ts";
 
 export type ThemeTone = Parameters<PiTheme["fg"]>[0];
 
-type ThemeBackground = Parameters<PiTheme["bg"]>[0];
-
-export type Theme = {
-	fg(tone: ThemeTone, text: string): string;
-	bg(color: ThemeBackground, text: string): string;
-	bold(text: string): string;
-};
+export type Theme = Pick<PiTheme, "fg" | "bg" | "bold">;
 
 export type ListTabId = "running" | "completed" | "agents";
 
@@ -40,14 +34,7 @@ export type ViewState =
 	| { kind: "list" }
 	| { kind: "detail"; item: OverlayItem; scroll: number }
 	| { kind: "confirm"; name: string; kill: () => Promise<void>; confirmed: boolean }
-	| { kind: "editor"; item: OverlayItem; sessionFile: string | undefined }
-	| { kind: "orchestrator-confirm"; targetMode: boolean; confirmed: boolean };
-
-interface OrchestratorOverlayState {
-	selectedIndex: number;
-	scroll: number;
-	error?: string;
-}
+	| { kind: "editor"; item: OverlayItem; sessionFile: string | undefined };
 
 export interface OverlayState {
 	activeTab: TabId;
@@ -55,7 +42,6 @@ export interface OverlayState {
 	view: ViewState;
 	items: OverlayItem[];
 	scroll: number;
-	orchestrator: OrchestratorOverlayState;
 }
 
 export type OverlayContext = Pick<ExtensionContext, "ui" | "cwd" | "sessionManager" | "isProjectTrusted">;

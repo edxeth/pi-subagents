@@ -5,17 +5,17 @@ import type { RunningSubagent } from "../types.ts";
 import { buildDetailSection, type DetailRow } from "./detail-section.ts";
 import { launchPolicyReader } from "./launch-policy-sections.ts";
 import type { OverlayContext, OverlayItem } from "./overlay-state.ts";
-import { compactCount } from "../text/overlay-rows.ts";
+import { formatCompactCount } from "../text/count-format.ts";
 
 function contextRatio(running: RunningSubagent) {
 	return running.contextTokens && running.modelContextWindow
-		? `${compactCount(running.contextTokens)}/${compactCount(running.modelContextWindow)}`
+		? `${formatCompactCount(running.contextTokens)}/${formatCompactCount(running.modelContextWindow)}`
 		: undefined;
 }
 
 function bareTokens(running: RunningSubagent) {
 	return running.contextTokens && !running.modelContextWindow && !running.contextLabel
-		? compactCount(running.contextTokens)
+		? formatCompactCount(running.contextTokens)
 		: undefined;
 }
 

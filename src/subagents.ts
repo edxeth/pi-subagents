@@ -35,7 +35,7 @@ import { closeBashMoves } from "./jobs/foreground-bash-calls.ts";
 import { removeSessionJobLogsAtEnd } from "./jobs/log/background-job-log-retention.ts";
 import { noteJobLogSession } from "./jobs/log/job-log-folders.ts";
 import { registerJobsView } from "./jobs/overlay/jobs-view.ts";
-import { loadKeybindings, withKeyDefaults } from "./keybindings/extension-keybindings.ts";
+import { KEYBINDING_DEFAULTS, loadKeybindings } from "./keybindings/extension-keybindings.ts";
 import { launchedDeniedTools } from "./launch-contract/child-launch-env.ts";
 import { loadLaunchAgentDefaults } from "./launch/prep.ts";
 import { getShellReadyDelayMs } from "./launch/process/shell-ready-delay.ts";
@@ -59,7 +59,7 @@ import { registerOutstandingWorkReporting } from "./child-run/work-reporting.ts"
 import { isHerdrAppSetup, isMuxAvailable, releaseGroupedPlacement } from "./mux.ts";
 import { registerSubagentStatusTool } from "./observe/subagent-status-tool.ts";
 import { createOrchestratorController } from "./orchestrator/orchestrator-controller.ts";
-import { installPanelCollapse, withPanelDefaults } from "./panel/panel-collapse.ts";
+import { installPanelCollapse, PANEL_DEFAULTS } from "./panel/panel-collapse.ts";
 import { PANEL_KEYS } from "./panel/widget-slot.ts";
 import { readProcessLivenessRows } from "./process/process-table.ts";
 import { registerSubagentResumeTool, type ResumeToolRuntime } from "./resume/resume-tool.ts";
@@ -94,7 +94,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: W
 	const orchestrator = createOrchestratorController(pi);
 
 	loadKeybindings();
-	installSettingsDefaults(pi, [withKeyDefaults, withPanelDefaults]);
+	installSettingsDefaults(pi, [KEYBINDING_DEFAULTS, PANEL_DEFAULTS]);
 	installPanelCollapse(pi, "agents");
 
 	registerSwarmMode(pi, {

@@ -18,7 +18,7 @@ import type { JobsData, JobsScheduler } from "./jobs-data.ts";
 import { JobsOverlay } from "./jobs-overlay.ts";
 import { inlinePlain, multilinePlain } from "../../text/jobs-plain-text.ts";
 import { jobLog, memberJobs, ownJobs } from "./jobs-source.ts";
-import { keysOf } from "../../keybindings/extension-keybindings.ts";
+import { registerActionShortcuts } from "../../keybindings/extension-keybindings.ts";
 import { jobGroups } from "./jobs-tree.ts";
 
 // WARNING: the overlay reaches the letter sender only through the bridge's slot (src/messaging/letter-sender-bridge.ts), read at each send.
@@ -145,15 +145,13 @@ export function registerJobsView(pi: ExtensionAPI) {
 		handler: async (_args, ctx) => open(ctx),
 	});
 
-	for (const key of keysOf("jobs.list.toggle")) {
-		pi.registerShortcut?.(key, {
-			description: "Toggle the background jobs view",
-			handler: async (ctx) => {
-				if (mount.active) mount.active.close();
-				else await open(ctx);
-			},
-		});
-	}
+	registerActionShortcuts(pi, "jobs.list.toggle", {
+		description: "Toggle the background jobs view",
+		handler: async (ctx) => {
+			if (mount.active) mount.active.close();
+			else await open(ctx);
+		},
+	});
 
 	pi.on("session_shutdown", async () => {
 		unmount(mount)?.close();

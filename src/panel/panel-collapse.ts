@@ -1,6 +1,7 @@
 import { type ExtensionAPI, type ExtensionUIContext, getAgentDir } from "@earendil-works/pi-coding-agent";
-import { isJsonObject, type JsonObject, type JsonValue } from "../session/session-json.ts";
-import { keysOf } from "../keybindings/extension-keybindings.ts";
+import { isJsonObject, type JsonValue } from "../session/session-json.ts";
+import { registerActionShortcuts } from "../keybindings/extension-keybindings.ts";
+import type { SettingDefaults } from "../settings/settings-defaults.ts";
 import { readSubagentsSettings, writeSubagentsSettings } from "../settings/subagents-settings-file.ts";
 
 export type PanelName = "agents" | "jobs";
@@ -88,7 +89,7 @@ function savedCollapsed(panels: JsonValue | undefined, panel: PanelName) {
 	return value === WORDS.expanded ? false : undefined;
 }
 
-// WARNING: keeps every other key of the file and the other panel's entry; a panels value that is not an object is the operator's to fix and is never replaced.
+// WARNING: keeps the other panel's entry; a panels value that is not an object is the operator's to fix and is never replaced.
 function savePanel(agentDir: string, panel: PanelName, collapsedNow: boolean) {
 	const read = readSubagentsSettings(agentDir);
 
@@ -104,25 +105,13 @@ function savePanel(agentDir: string, panel: PanelName, collapsedNow: boolean) {
 		};
 	}
 
-	return writeSubagentsSettings(read, {
-		...read.data,
-		[SETTINGS_KEY]: { ...panels, [panel]: wordOf(collapsedNow) },
-	});
+	return writeSubagentsSettings(read, { [SETTINGS_KEY]: { ...panels, [panel]: wordOf(collapsedNow) } });
 }
 
-// WARNING: README (UI): the panels value with each missing panel added as the default word, for a panels value that is missing or an object; undefined when nothing is missing or the value is the operator's to fix.
-export function withPanelDefaults(settings: JsonObject) {
-	const panels = settings[SETTINGS_KEY];
-
-	if (panels !== undefined && !isJsonObject(panels)) return undefined;
-	const word = wordOf(DEFAULT_COLLAPSED);
-	const added = Object.keys(PANELS).filter((name) => panels?.[name] === undefined);
-
-	if (added.length === 0) return undefined;
-	const value: JsonObject = { ...panels, ...Object.fromEntries(added.map((name) => [name, word])) };
-
-	return { key: SETTINGS_KEY, value };
-}
+export const PANEL_DEFAULTS: SettingDefaults = {
+	key: SETTINGS_KEY,
+	entries: Object.fromEntries(Object.keys(PANELS).map((name) => [name, wordOf(DEFAULT_COLLAPSED)])),
+};
 
 export const panelCollapse = createPanelCollapse();
 
@@ -142,12 +131,10 @@ export function installPanelCollapse(pi: ExtensionAPI, panel: PanelName, collaps
 		collapse.load(panel);
 	});
 
-	for (const key of keysOf(action)) {
-		pi.registerShortcut?.(key, {
-			description: `Collapse or expand the ${label} panel`,
-			handler: async (ctx) => {
-				toggleFromKey(ctx.ui);
-			},
-		});
-	}
+	registerActionShortcuts(pi, action, {
+		description: `Collapse or expand the ${label} panel`,
+		handler: async (ctx) => {
+			toggleFromKey(ctx.ui);
+		},
+	});
 }

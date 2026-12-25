@@ -1,9 +1,12 @@
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import type { KeyId } from "@earendil-works/pi-tui";
-import { isJsonObject, type JsonObject, type JsonValue } from "../session/session-json.ts";
+import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { type KeyId, matchesKey } from "@earendil-works/pi-tui";
+import { isJsonObject, type JsonValue } from "../session/session-json.ts";
 import { canonicalKey, sharesInput } from "./key-ids.ts";
 import { readKeyList, type ReservedKey, readReservedKeys, reservedKeyFor } from "./pi-reserved-keys.ts";
+import type { SettingDefaults } from "../settings/settings-defaults.ts";
 import { readSubagentsSettings } from "../settings/subagents-settings-file.ts";
+
+const SETTINGS_KEY = "keybindings";
 
 // WARNING: README (pi-subagents.json, keybindings) lists these action ids and defaults; the defaults are the keys this extension always had.
 const DEFAULT_KEYS = {
@@ -132,32 +135,36 @@ let loaded = parseKeybindings(undefined, "", []);
 export function loadKeybindings(agentDir = getAgentDir()) {
 	const read = readSubagentsSettings(agentDir);
 	const reserved = readReservedKeys(agentDir);
-	loaded = parseKeybindings(read.ok ? read.data.keybindings : undefined, read.path, reserved);
+	loaded = parseKeybindings(read.ok ? read.data[SETTINGS_KEY] : undefined, read.path, reserved);
 
 	return loaded;
 }
 
-// WARNING: README (keybindings): the keybindings value with each action it leaves out added with its default key, for a value that is missing or an object; undefined when nothing is missing or the value is the operator's to fix.
-export function withKeyDefaults(settings: JsonObject) {
-	const raw = settings.keybindings;
+export const KEYBINDING_DEFAULTS: SettingDefaults = {
+	key: SETTINGS_KEY,
+	entries: Object.fromEntries(
+		ACTIONS.map((action) => {
+			const keys = DEFAULT_KEYS[action];
 
-	if (raw !== undefined && !isJsonObject(raw)) return undefined;
-	const value: JsonObject = { ...raw };
-	const added = ACTIONS.filter((action) => !Object.hasOwn(value, action));
+			return [action, keys.length === 1 ? keys[0] : [...keys]];
+		}),
+	),
+};
 
-	if (added.length === 0) return undefined;
-
-	for (const action of added) {
-		const keys = DEFAULT_KEYS[action];
-
-		value[action] = keys.length === 1 ? keys[0] : [...keys];
-	}
-
-	return { key: "keybindings", value };
+function keysOf(action: KeyAction) {
+	return loaded.bindings[action];
 }
 
-export function keysOf(action: KeyAction) {
-	return loaded.bindings[action];
+export function registerActionShortcuts(
+	pi: ExtensionAPI,
+	action: KeyAction,
+	shortcut: Parameters<ExtensionAPI["registerShortcut"]>[1],
+) {
+	for (const key of keysOf(action)) pi.registerShortcut?.(key, shortcut);
+}
+
+export function pressesActionKey(data: string, action: KeyAction) {
+	return keysOf(action).some((key) => matchesKey(data, key));
 }
 
 // WARNING: mirrors formatKeyText in Pi's keybinding-hints.js, which Pi does not export from its package root: Pi names alt "option" on macOS, and capitalizes each part for prose.

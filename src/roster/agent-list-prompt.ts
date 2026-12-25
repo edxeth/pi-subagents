@@ -30,7 +30,7 @@ const LABEL_RULES = {
 		"the subagent edits its own Git worktree; its result says how to bring its changes over, committed or not.",
 };
 
-type BehaviorLabel = keyof typeof LABEL_RULES;
+export type BehaviorLabel = keyof typeof LABEL_RULES;
 
 const BEHAVIOR_FIELDS = ["tool_return", "runs_as", "context", "completion"] as const;
 

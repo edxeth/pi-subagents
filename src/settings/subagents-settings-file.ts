@@ -16,7 +16,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import { isJsonObject, type JsonObject, parseJson } from "../session/session-json.ts";
 
-// WARNING: README (pi-subagents.json) documents this file in Pi's agent dir and its keys; every writer keeps the keys it does not own.
+// WARNING: README (pi-subagents.json) documents this file in Pi's agent dir and its keys; writeSubagentsSettings keeps every key a change does not name.
 const SETTINGS_FILE_NAME = "pi-subagents.json";
 
 const NEW_FILE_MODE = 0o600;
@@ -71,8 +71,8 @@ export function readSubagentsSettings(agentDir: string) {
 	}
 }
 
-// WARNING: replaces the whole file through a temp file and a rename, so a reader never sees half a file; the caller decides which keys it holds. It writes the file the snapshot was read from (a symlink's target as resolved then, so a link pointed elsewhere since never gets this data), keeps that file's permission bits (a new file gets 0600), and refuses a file the operator cannot write.
-export function writeSubagentsSettings(read: SettingsSnapshot, data: JsonObject) {
+// WARNING: replaces the whole file through a temp file and a rename, so a reader never sees half a file; it holds what the snapshot read plus the changed keys. It writes the file the snapshot was read from (a symlink's target as resolved then, so a link pointed elsewhere since never gets this data), keeps that file's permission bits (a new file gets 0600), and refuses a file the operator cannot write.
+export function writeSubagentsSettings(read: SettingsSnapshot, changes: JsonObject) {
 	const { path, target } = read;
 	const mode = read.mode ?? NEW_FILE_MODE;
 	let temporaryPath = "";
@@ -82,7 +82,11 @@ export function writeSubagentsSettings(read: SettingsSnapshot, data: JsonObject)
 		else mkdirSync(dirname(target), { recursive: true });
 
 		temporaryPath = join(dirname(target), `.${basename(target)}.${process.pid}.${randomUUID()}.tmp`);
-		writeFileSync(temporaryPath, `${JSON.stringify(data, null, 2)}\n`, { encoding: "utf8", mode, flag: "wx" });
+		writeFileSync(temporaryPath, `${JSON.stringify({ ...read.data, ...changes }, null, 2)}\n`, {
+			encoding: "utf8",
+			mode,
+			flag: "wx",
+		});
 		chmodSync(temporaryPath, mode);
 		renameSync(temporaryPath, target);
 

@@ -4,19 +4,9 @@ import { trustedAgentProjectCwd } from "../agents/project-agent-trust.ts";
 import type { ChildRunRuntime } from "../child-run/child-run-runtime.ts";
 import { completedSubagentResults } from "../child-run/state.ts";
 import { editorTakesKey } from "../keybindings/editor-key-use.ts";
-import { keysOf, shortcutKeyText } from "../keybindings/extension-keybindings.ts";
-import type { OrchestratorController } from "../orchestrator/orchestrator-controller.ts";
-import {
-	getOrchestratorSnapshot,
-	handleOrchestratorConfirmInput,
-	handleOrchestratorInput,
-	type OrchestratorInputHost,
-} from "../orchestrator/orchestrator-input.ts";
-import {
-	keepOrchestratorSelectionVisible,
-	renderOrchestrator,
-	renderOrchestratorConfirmation,
-} from "../orchestrator/orchestrator-view.ts";
+import { pressesActionKey, shortcutKeyText } from "../keybindings/extension-keybindings.ts";
+import { CHILD_SESSION_CONTROLLER, type OrchestratorController } from "../orchestrator/orchestrator-controller.ts";
+import { createOrchestratorTab, type OrchestratorTab } from "../orchestrator/orchestrator-tab.ts";
 import { type ResumeServiceRuntime, resumeSubagentSession } from "../resume/resume-service.ts";
 import { LIST_TABS } from "./list-tabs.ts";
 import type { ListTabId, OverlayItem, OverlayState, Theme, ViewState } from "./overlay-state.ts";
@@ -45,7 +35,7 @@ type OpenView<Kind extends ViewState["kind"]> = Extract<ViewState, { kind: Kind 
 
 const MAX_BODY_HEIGHT = 24;
 
-const LIST_HINTS: FooterHint[] = [
+const TAB_HINTS: FooterHint[] = [
 	{ key: "↑↓", action: "navigate" },
 	{ key: "←→", action: "tabs" },
 ];
@@ -60,7 +50,7 @@ export class SubagentsOverlay implements Component {
 	private runtime: OverlayRuntime;
 	private theme: Theme;
 	private tui: TUI;
-	private readonly orchestratorHost: OrchestratorInputHost;
+	private readonly orchestratorTab: OrchestratorTab;
 	private finished = false;
 	private state: OverlayState = {
 		activeTab: "running",
@@ -68,7 +58,6 @@ export class SubagentsOverlay implements Component {
 		view: { kind: "list" },
 		items: [],
 		scroll: 0,
-		orchestrator: { selectedIndex: 0, scroll: 0 },
 	};
 
 	constructor(
@@ -83,16 +72,12 @@ export class SubagentsOverlay implements Component {
 		this.theme = theme;
 		this.runtime = runtime;
 		this.tui = tui;
-		this.orchestratorHost = {
-			state: this.state,
+		this.orchestratorTab = createOrchestratorTab(
+			runtime.orchestrator ?? CHILD_SESSION_CONTROLLER,
 			ctx,
-			get orchestrator() {
-				return runtime.orchestrator;
-			},
-			close: () => this.dispose(),
-			switchTab: (direction) => this.switchTab(direction),
-			finishWithFreshSession: (targetMode) => this.finish({ kind: "fresh-session", targetMode }),
-		};
+			theme,
+			(targetMode) => this.finish({ kind: "fresh-session", targetMode }),
+		);
 		this.editor = new Editor(tui, createEditorTheme(theme), { paddingX: 1 });
 		this.editor.onSubmit = this.submitResume.bind(this);
 		runtime.startWidgetRefresh();
@@ -118,7 +103,7 @@ export class SubagentsOverlay implements Component {
 	handleInput(data: string) {
 		if (this.finished) return;
 
-		if (!this.currentView().handleInput(data) && keysOf("agents.list.toggle").some((key) => matchesKey(data, key))) {
+		if (!this.currentView().handleInput(data) && pressesActionKey(data, "agents.list.toggle")) {
 			this.dispose();
 
 			return;
@@ -153,9 +138,6 @@ export class SubagentsOverlay implements Component {
 			case "editor":
 				opened = this.resumeEditorView(view);
 				break;
-			case "orchestrator-confirm":
-				opened = this.freshSessionConfirmView(view);
-				break;
 			case "list":
 				opened = activeTab === "orchestrator" ? this.orchestratorView() : this.listView(activeTab);
 				break;
@@ -172,21 +154,39 @@ export class SubagentsOverlay implements Component {
 		return { header, footer, bodyHeight: Math.max(1, Math.min(MAX_BODY_HEIGHT, room)) };
 	}
 
-	private listView(tab: ListTabId) {
-		const item = this.state.items[this.state.selectedIndex];
-
+	private tabView(content: OverlayView) {
 		return {
-			hints: [...LIST_HINTS, ...(item ? [itemActionHint(item), { key: "Enter", action: "details" }] : []), CLOSE_HINT],
-			handleInput: (data) => this.handleListInput(data) || (item !== undefined && this.handleItemInput(item, data)),
-			render: (width, bodyHeight) => renderList(this.itemList(tab), this.theme, width, bodyHeight),
+			hints: [...TAB_HINTS, ...content.hints, CLOSE_HINT],
+			handleInput: (data) => this.handleTabInput(data) || content.handleInput(data),
+			render: (width, bodyHeight) => content.render(width, bodyHeight),
 		} satisfies OverlayView;
 	}
 
-	private handleListInput(data: string) {
+	private handleTabInput(data: string) {
 		if (matchesKey(data, Key.escape)) this.dispose();
 		else if (matchesKey(data, Key.left)) this.switchTab(-1);
 		else if (matchesKey(data, Key.right)) this.switchTab(1);
-		else if (matchesKey(data, Key.up)) this.select(this.state.selectedIndex - 1);
+		else return false;
+
+		return true;
+	}
+
+	private orchestratorView() {
+		return this.orchestratorTab.confirmation() ?? this.tabView(this.orchestratorTab.actionList);
+	}
+
+	private listView(tab: ListTabId) {
+		const item = this.state.items[this.state.selectedIndex];
+
+		return this.tabView({
+			hints: item ? [itemActionHint(item), { key: "Enter", action: "details" }] : [],
+			handleInput: (data) => this.handleListInput(data) || (item !== undefined && this.handleItemInput(item, data)),
+			render: (width, bodyHeight) => renderList(this.itemList(tab), this.theme, width, bodyHeight),
+		});
+	}
+
+	private handleListInput(data: string) {
+		if (matchesKey(data, Key.up)) this.select(this.state.selectedIndex - 1);
 		else if (matchesKey(data, Key.down)) this.select(this.state.selectedIndex + 1);
 		else return false;
 
@@ -367,51 +367,6 @@ export class SubagentsOverlay implements Component {
 		}
 	}
 
-	private orchestratorView() {
-		return {
-			hints: [...LIST_HINTS, { key: "Enter", action: "select" }, CLOSE_HINT],
-			handleInput: (data) => handleOrchestratorInput(this.orchestratorHost, data),
-			render: (width, bodyHeight) => {
-				const snapshot = getOrchestratorSnapshot(this.orchestratorHost);
-
-				if (!snapshot) return [];
-				const { orchestrator } = this.state;
-
-				orchestrator.scroll = keepOrchestratorSelectionVisible(
-					snapshot,
-					orchestrator.selectedIndex,
-					orchestrator.scroll,
-					width,
-					bodyHeight,
-					orchestrator.error,
-				);
-
-				return renderOrchestrator(
-					snapshot,
-					orchestrator.selectedIndex,
-					orchestrator.scroll,
-					this.theme,
-					width,
-					bodyHeight,
-					orchestrator.error,
-				);
-			},
-		} satisfies OverlayView;
-	}
-
-	private freshSessionConfirmView(view: OpenView<"orchestrator-confirm">) {
-		return {
-			hints: [
-				{ key: "←→", action: "choose" },
-				{ key: "Enter", action: "select" },
-				{ key: "Esc", action: "cancel" },
-			],
-			handleInput: (data) => handleOrchestratorConfirmInput(this.orchestratorHost, data),
-			render: (width, bodyHeight) =>
-				renderOrchestratorConfirmation(view.targetMode, view.confirmed, this.theme, width, bodyHeight),
-		} satisfies OverlayView;
-	}
-
 	private visibleTabs() {
 		const tabs: TabDef[] = [
 			{ id: "running", label: LIST_TABS.running.label },
@@ -419,12 +374,9 @@ export class SubagentsOverlay implements Component {
 			{ id: "agents", label: LIST_TABS.agents.label },
 		];
 
-		const snapshot = getOrchestratorSnapshot(this.orchestratorHost);
+		const orchestrator = this.orchestratorTab.label();
 
-		if (snapshot && !snapshot.isChildSession) {
-			const mode = snapshot.currentMode ? "On" : "Off";
-			tabs.push({ id: "orchestrator", label: `Orchestrator: ${mode}`, shorterLabels: [`Orch. ${mode}`, mode] });
-		}
+		if (orchestrator) tabs.push({ id: "orchestrator", ...orchestrator });
 
 		return tabs;
 	}

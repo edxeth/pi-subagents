@@ -29,7 +29,7 @@ import {
 	type SubagentsOverlayResult,
 } from "../../src/manager/subagents-overlay.ts";
 import { getOrchestratorGuardMessage } from "../../src/orchestrator/orchestrator-guard.ts";
-import { keepOrchestratorSelectionVisible, renderOrchestrator } from "../../src/orchestrator/orchestrator-view.ts";
+import { renderOrchestrator } from "../../src/orchestrator/orchestrator-view.ts";
 import { registerSubagentsView } from "../../src/manager/subagents-view.ts";
 import { sessionShutdownEvent } from "../support/extension-events.ts";
 import { assert, createTestDir, it, describe, FixtureTui } from "../support/index.ts";
@@ -54,7 +54,6 @@ const baseSnapshot: OrchestratorSnapshot = {
 	runningSubagents: 0,
 	parentIdle: true,
 	blockedReason: null,
-	isChildSession: false,
 };
 
 function guardSnapshot(blockedReason: OrchestratorSnapshot["blockedReason"]) {
@@ -389,16 +388,16 @@ void describe("orchestrator overlay", () => {
 		for (const reason of reasons) {
 			const snap = guardSnapshot(reason);
 
-			const narrowOut = renderOrchestrator(snap, 0, 0, plainTheme, 18, 24).join("\n");
+			const narrowOut = renderOrchestrator(snap, 0, 0, plainTheme, 18, 24).lines.join("\n");
 			assert.ok(narrowOut.includes(narrow[reason]), `narrow band must render the ${reason} banner`);
 
-			const midOut = renderOrchestrator(snap, 0, 0, plainTheme, 39, 24).join("\n");
+			const midOut = renderOrchestrator(snap, 0, 0, plainTheme, 39, 24).lines.join("\n");
 			assert.ok(midOut.includes(mid[reason]), `mid band must render the ${reason} banner`);
 
-			const wideOut = renderOrchestrator(snap, 0, 0, plainTheme, 80, 24).join("\n");
+			const wideOut = renderOrchestrator(snap, 0, 0, plainTheme, 80, 24).lines.join("\n");
 			assert.ok(wideOut.length > 0, "wide band must render");
 
-			const compactOut = renderOrchestrator(snap, 0, 0, plainTheme, 31, 4).join("\n");
+			const compactOut = renderOrchestrator(snap, 0, 0, plainTheme, 31, 4).lines.join("\n");
 
 			const compactVisible = new Map([
 				["parent-busy", "par"],
@@ -416,16 +415,13 @@ void describe("orchestrator overlay", () => {
 	void it("keeps a selected action label visible when a compact body scrolls", () => {
 		const selectedIndex = 1;
 
-		const scroll = keepOrchestratorSelectionVisible(baseSnapshot, selectedIndex, 0, 80, 2);
-
-		const lines = renderOrchestrator(
+		const { lines } = renderOrchestrator(
 			baseSnapshot,
 			selectedIndex,
-			scroll,
+			0,
 			{
 				fg: (_tone, text) => text,
 				bg: (_color, text) => `[${text}]`,
-				bold: (text) => text,
 			},
 			80,
 			2,
@@ -475,7 +471,6 @@ void describe("orchestrator overlay", () => {
 
 	void it("hides the orchestration tab for child sessions", () => {
 		const { overlay } = createOverlay({
-			isChildSession: true,
 			blockedReason: "child-session",
 		});
 
@@ -575,7 +570,6 @@ void describe("subagents command bridge", () => {
 			},
 			{
 				blockedReason: "child-session" as const,
-				isChildSession: true,
 				message: /child session|parent.*global/i,
 			},
 		];
