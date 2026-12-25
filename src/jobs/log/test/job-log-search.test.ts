@@ -36,7 +36,7 @@ async function search(
 	if (compiled.kind === "error") throw new Error(compiled.message);
 
 	const result = await openJobPage(
-		{ who: "abc", label: "builder [abc]", name: "builder", sessionFile, jobs: [job], now: 0 },
+		{ who: "abc", label: "builder [abc]", sessionFile, jobs: [job], now: 0 },
 		{
 			number: job.id,
 			cursor: options.cursor === undefined ? undefined : decodeCursor(options.cursor),

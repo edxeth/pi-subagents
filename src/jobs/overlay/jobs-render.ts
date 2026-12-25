@@ -3,7 +3,7 @@ import { shownTitle } from "../../text/job-title.ts";
 import { fitLine } from "../../text/overlay-rows.ts";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { type Highlight, icon } from "../../text/preview-rows.ts";
-import { jobState } from "../log/child-jobs-view.ts";
+import { jobState } from "../job-note.ts";
 import { ageText, jobStateLine, jobTime } from "./job-facts.ts";
 import { inlinePlain, multilinePlain } from "../../text/plain-text.ts";
 import type { LogSnapshot } from "./jobs-source.ts";

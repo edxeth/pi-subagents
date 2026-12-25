@@ -23,7 +23,7 @@ function job(logPath: string) {
 
 async function open(sessionFile: string, logPath: string, number = "j-3f2a") {
 	return openJobPage(
-		{ who: "abc", label: "builder [abc]", name: "builder", sessionFile, jobs: [job(logPath)], now: 10_000 },
+		{ who: "abc", label: "builder [abc]", sessionFile, jobs: [job(logPath)], now: 10_000 },
 		{ number, cursor: undefined, pattern: undefined, context: 0 },
 		16_384,
 		{},

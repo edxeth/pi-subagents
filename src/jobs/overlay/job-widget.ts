@@ -6,7 +6,7 @@ import { cutStyledToCells, cutToCells } from "../../text/cell-fit.ts";
 import { isCoordinatorOnlyTurnStop } from "../../child-run/coordinator-turn-stop.ts";
 import { shortcutLabel } from "../../keybindings/extension-keybindings.ts";
 import { jobsBusySince } from "../../panel/busy-span.ts";
-import { runningTime } from "../log/child-jobs-view.ts";
+import { runningTime } from "../job-note.ts";
 import { escapeControl } from "../../text/document-pages.ts";
 import { installPanelCollapse, type PanelCollapse, panelCollapse } from "../../panel/panel-collapse.ts";
 import {

@@ -1,5 +1,5 @@
 import { formatElapsed } from "../../text/elapsed-format.ts";
-import { endText, runningTime } from "../log/child-jobs-view.ts";
+import { endText, runningTime } from "../job-note.ts";
 import type { ListedJob } from "./jobs-tree.ts";
 
 const MS_PER_SECOND = 1000;

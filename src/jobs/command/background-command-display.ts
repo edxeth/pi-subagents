@@ -1,13 +1,6 @@
 import type { Leftovers } from "../background-job-group.ts";
 import type { BackgroundJob, JobState, OperatorCleanup } from "../background-jobs.ts";
-import {
-	endText,
-	type FailureReason,
-	jobNote,
-	type JobStateFacts,
-	jobState,
-	NOTE_CLAUSES,
-} from "../log/child-jobs-view.ts";
+import { endText, type FailureReason, jobNote, type JobStateFacts, jobState, NOTE_CLAUSES } from "../job-note.ts";
 import { formatElapsed } from "../../text/elapsed-format.ts";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";

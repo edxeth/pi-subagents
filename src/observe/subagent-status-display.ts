@@ -1,3 +1,4 @@
+import type { DisplayJob } from "../jobs/command/job-row-paint.ts";
 import type { DisplayCall, DisplayState } from "../text/preview-rows.ts";
 
 export const OBSERVATION_HEADER = "Observation data from";
@@ -9,15 +10,6 @@ export interface DisplayStep {
 	state: DisplayState;
 	note: string;
 	match?: string | undefined;
-}
-
-export interface DisplayJob {
-	id: string;
-	title?: string | undefined;
-	state: DisplayState;
-	call: DisplayCall;
-	note: string;
-	output?: string[] | undefined;
 }
 
 export interface DisplayRosterRow {

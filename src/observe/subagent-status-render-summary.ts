@@ -1,5 +1,5 @@
 import { truncateToWidth } from "@earendil-works/pi-tui";
-import type { DisplayJob, StatusDisplay } from "./subagent-status-display.ts";
+import type { StatusDisplay } from "./subagent-status-display.ts";
 import {
 	type DisplayCall,
 	PREVIEW_LINES,
@@ -20,7 +20,7 @@ import {
 	callLanguage,
 	inlineCall,
 } from "../text/preview-rows.ts";
-import { jobCommandRows, jobHeadParts } from "../jobs/command/job-row-paint.ts";
+import { type DisplayJob, jobCommandRows, jobHeadParts } from "../jobs/command/job-row-paint.ts";
 
 function jobOutputBound(paint: Paint) {
 	return {

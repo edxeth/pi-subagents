@@ -6,7 +6,8 @@ import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
 import { job, NOW, plain, render } from "../support/background-render.ts";
 import { RENDER_KEY_HINTS, rendererTheme } from "../support/theme.ts";
 import { listDisplay } from "../../src/jobs/command/background-command-display.ts";
-import type { DisplayJob, StatusDetails } from "../../src/observe/subagent-status-display.ts";
+import type { DisplayJob } from "../../src/jobs/command/job-row-paint.ts";
+import type { StatusDetails } from "../../src/observe/subagent-status-display.ts";
 import { renderStatusResult } from "../../src/observe/subagent-status-render.ts";
 
 let checks: { jobRowIds: (screen: string) => string[] };

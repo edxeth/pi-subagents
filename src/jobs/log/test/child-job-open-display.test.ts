@@ -29,7 +29,7 @@ async function open(job: ChildJob, search?: string) {
 	if (compiled?.kind === "error") throw new Error(compiled.message);
 
 	const result = await openJobPage(
-		{ who: "abc", label: "builder [abc]", name: "builder", sessionFile: SESSION, jobs: [job], now: 10_000 },
+		{ who: "abc", label: "builder [abc]", sessionFile: SESSION, jobs: [job], now: 10_000 },
 		{ number: job.id, cursor: undefined, pattern: compiled?.pattern, context: 0 },
 		16_384,
 		{},
@@ -54,7 +54,7 @@ void describe("an opened background job in the user view (job review F2, F8, F9)
 		const opened = await open(jobWithLog("tail of the log\n", { logCuts: 2 }));
 
 		assert.match(opened.lines.join("\n"), /log cut 2 times/);
-		assert.match(JSON.stringify(opened.display), /log cut 2 times/);
+		assert.match(JSON.stringify(opened.output), /log cut 2 times/);
 	});
 
 	void it("sends no terminal sequence from a job's signal to the terminal (F2)", () => {

@@ -5,7 +5,7 @@ import { openPage } from "./history/child-history-open.ts";
 import { utf8Head } from "../text/cut-text.ts";
 import { OPEN_PAGE_BYTES } from "../text/open-page.ts";
 import { openJobPage } from "../jobs/log/child-job-open.ts";
-import { jobSearchHint } from "../jobs/log/child-jobs-view.ts";
+import { jobSearchHint, openedJobDisplay } from "./child-jobs-view.ts";
 import {
 	formatRosterLine,
 	formatSummary,
@@ -357,13 +357,14 @@ async function jobView(
 	const jobs = read.kind === "ok" ? read.state.jobs : undefined;
 
 	const opened = await openJobPage(
-		{ who: child.id, label: view.label, name: child.name, sessionFile: child.sessionFile, jobs, now: view.now },
+		{ who: child.id, label: view.label, sessionFile: child.sessionFile, jobs, now: view.now },
 		{ ...request, context: request.context ?? 0 },
 		openRoom(pageRoom(budget, view.label, request.pattern)),
 		{ signal },
 	);
 
 	if (opened.kind === "error") return { refusal: opened.message } satisfies ViewOutcome;
+	const display = openedJobDisplay(opened.job, child.name, view.now, opened.output);
 	const more = openMore(child.id, request, opened.next);
 	const body = [...opened.lines, ...noteLines(opened.notes), ...more].join("\n");
 
@@ -372,7 +373,7 @@ async function jobView(
 			target: view.target,
 			label: `${view.label}: job ${request.number}`,
 			body,
-			display: withPageNotes(opened.display, opened.notes, more[0]),
+			display: withPageNotes(display, opened.notes, more[0]),
 			fingerprint: `${view.progress}|${Buffer.byteLength(body)}`,
 		},
 	} satisfies ViewOutcome;

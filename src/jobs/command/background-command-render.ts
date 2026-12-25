@@ -31,9 +31,15 @@ import {
 	tailLines,
 	warningRows,
 } from "./job-box-rows.ts";
-import { cutTitle, type JobHead, type JobHeadOptions, jobHeadParts, listHeads } from "./job-row-paint.ts";
+import {
+	cutTitle,
+	type DisplayJob,
+	type JobHead,
+	type JobHeadOptions,
+	jobHeadParts,
+	listHeads,
+} from "./job-row-paint.ts";
 import { shownTitle } from "../../text/job-title.ts";
-import type { DisplayJob } from "../../observe/subagent-status-display.ts";
 import {
 	codeLines,
 	type Highlight,
@@ -45,7 +51,7 @@ import {
 	PREVIEW_LINES,
 } from "../../text/preview-rows.ts";
 import { inlineText, untrustedText } from "../../text/plain-text.ts";
-import { FAILED_TO_START, NO_OUTPUT_YET } from "../log/child-jobs-view.ts";
+import { FAILED_TO_START, NO_OUTPUT_YET } from "../job-note.ts";
 import { terminalLogLine } from "../log/terminal-log-text.ts";
 
 const PADDING_X = 2;

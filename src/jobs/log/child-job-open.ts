@@ -1,12 +1,11 @@
 import { type ChildJob, RECORDED_FINISHED_JOBS } from "../../child-state/child-state-sidecar.ts";
 import type { SearchLimits } from "../../text/pattern-search.ts";
 import type { SearchPattern } from "../../text/search-pattern.ts";
-import type { DisplayOutput, StatusDisplay } from "../../observe/subagent-status-display.ts";
 import { formatSize } from "../../text/size-format.ts";
 import { OPEN_PAGE_BYTES, type OpenRequest } from "../../text/open-page.ts";
 import { subagentStatusCall } from "../../text/subagent-call-text.ts";
 import { formatBinaryBytes, LOG_SIZE_LIMIT_BYTES } from "./background-job-log.ts";
-import { jobNote, jobState } from "./child-jobs-view.ts";
+import { jobNote } from "../job-note.ts";
 import { escapeControl } from "../../text/document-pages.ts";
 import { type CursorPosition, encodeCursor } from "../../text/history-cursor.ts";
 import { closeJobLog, type JobLogOpen, logIdentity, openJobLog, readLogBytes } from "./job-log-file.ts";
@@ -48,17 +47,10 @@ function sizeText(opened: JobLogOpen) {
 	return opened.kind === "unavailable" ? `log unavailable: ${opened.reason}` : formatSize(opened.log.size);
 }
 
-function jobDisplay(job: ChildJob, name: string, now: number, output: DisplayOutput) {
-	const call = { tool: `job ${job.id}`, code: escapeControl(job.command), language: "bash" };
-
-	return {
-		kind: "open",
-		name,
-		title: job.title,
-		step: { number: job.id, depth: 0, call, state: jobState(job), note: jobNote(job, now) },
-		code: call,
-		output,
-	} satisfies StatusDisplay;
+export interface JobOutput {
+	lines: string[];
+	tail?: boolean;
+	more?: string | undefined;
 }
 
 function clipLine(line: string) {
@@ -81,10 +73,10 @@ function searchForm(who: string, job: ChildJob) {
 
 function tailOutput(job: ChildJob, opened: JobLogOpen, who: string) {
 	if (opened.kind === "gone")
-		return { lines: [], more: "its log is gone: removed when its session ended" } satisfies DisplayOutput;
+		return { lines: [], more: "its log is gone: removed when its session ended" } satisfies JobOutput;
 
 	if (opened.kind === "unavailable")
-		return { lines: [], more: `log unavailable: ${opened.reason}` } satisfies DisplayOutput;
+		return { lines: [], more: `log unavailable: ${opened.reason}` } satisfies JobOutput;
 	const log = opened.log;
 	const from = Math.max(0, log.size - DISPLAY_BYTES);
 	const raw = readLogBytes(log, from, log.size - from);
@@ -106,13 +98,12 @@ function tailOutput(job: ChildJob, opened: JobLogOpen, who: string) {
 			.map((line, index, shown) => (index === shown.length - 1 ? clipLastLine : clipLine)(line)),
 		tail: true,
 		more: more.length > 0 ? more.join("; ") : undefined,
-	} satisfies DisplayOutput;
+	} satisfies JobOutput;
 }
 
 export interface JobOpenTarget {
 	who: string;
 	label: string;
-	name: string;
 	sessionFile: string;
 	jobs: ChildJob[] | undefined;
 	now: number;
@@ -120,7 +111,7 @@ export interface JobOpenTarget {
 
 type JobOpenResult =
 	| { kind: "error"; message: string }
-	| { kind: "ok"; lines: string[]; next: string | undefined; notes: string[]; display: StatusDisplay };
+	| { kind: "ok"; lines: string[]; next: string | undefined; notes: string[]; job: ChildJob; output: JobOutput };
 
 function findJob(target: JobOpenTarget, number: string) {
 	const jobs = target.jobs ?? [];
@@ -298,7 +289,8 @@ async function openedPage(
 		lines: [header, ...body],
 		next,
 		notes: [...page.notes, ...searchNote],
-		display: jobDisplay(job, target.name, target.now, output),
+		job,
+		output,
 	} satisfies JobOpenResult;
 }
 

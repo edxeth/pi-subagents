@@ -42,7 +42,7 @@ async function open(sessionFile: string, logged: ChildJob, options: OpenOptions 
 	if (compiled?.kind === "error") throw new Error(compiled.message);
 
 	const result = await openJobPage(
-		{ who: "abc", label: "builder [abc]", name: "builder", sessionFile, jobs: [logged], now: 10_000 },
+		{ who: "abc", label: "builder [abc]", sessionFile, jobs: [logged], now: 10_000 },
 		{ number: logged.id, cursor: options.cursor, pattern: compiled?.pattern, context: 0 },
 		options.budget ?? 16_384,
 		{},
@@ -97,9 +97,8 @@ void describe("job log pages read bounded windows of the log (job review F3, F11
 	void it("hands the user view at most 400 lines of at most 1000 characters from the end (F3)", async () => {
 		const session = freshSession();
 		const opened = await open(session, job(sparseLog(session, 64 * MIB)));
-		const output = opened.display.kind === "open" ? opened.display.output : undefined;
+		const { output } = opened;
 
-		assert.ok(output);
 		assert.ok(output.lines.length <= 400);
 		assert.ok(output.lines.every((line) => line.length <= 1000));
 		assert.match(output.more ?? "", /the log has earlier lines/);
@@ -148,8 +147,7 @@ void describe("job log pages read bounded windows of the log (job review F3, F11
 			job(writeChildJobLog(session, "j-3f2a", `${"x".repeat(50_000)}LATEST_SENTINEL`)),
 		);
 
-		const output = opened.display.kind === "open" ? opened.display.output : undefined;
-		const last = output?.lines.at(-1) ?? "";
+		const last = opened.output.lines.at(-1) ?? "";
 
 		assert.ok(last.length <= 1000);
 		assert.ok(last.startsWith("…"), last.slice(0, 20));

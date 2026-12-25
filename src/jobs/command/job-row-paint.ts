@@ -1,10 +1,11 @@
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { fitRow, wrapRows } from "./background-preview.ts";
-import { FAILED_TO_START, NOTE_CLAUSES } from "../log/child-jobs-view.ts";
+import { FAILED_TO_START, NOTE_CLAUSES } from "../job-note.ts";
 import { shownTitle } from "../../text/job-title.ts";
-import type { DisplayJob } from "../../observe/subagent-status-display.ts";
 import {
 	codeLines,
+	type DisplayCall,
+	type DisplayState,
 	icon,
 	MIN_HEADER_CALL_WIDTH,
 	oneLine,
@@ -12,6 +13,15 @@ import {
 	plainCode,
 	ROW_CALL_WIDTH,
 } from "../../text/preview-rows.ts";
+
+export interface DisplayJob {
+	id: string;
+	title?: string | undefined;
+	state: DisplayState;
+	call: DisplayCall;
+	note: string;
+	output?: string[] | undefined;
+}
 
 export interface JobHeadOptions {
 	name?: "job" | "id" | "none";

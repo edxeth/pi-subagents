@@ -32,7 +32,7 @@ async function page(sessionFile: string, logPath: string, cursor?: string) {
 	const job = { id: "j-3f2a", command: "make", state: "running", startedAt: 0, logPath } satisfies ChildJob;
 
 	return openJobPage(
-		{ who: "abc", label: "builder [abc]", name: "builder", sessionFile, jobs: [job], now: 0 },
+		{ who: "abc", label: "builder [abc]", sessionFile, jobs: [job], now: 0 },
 		{ number: job.id, cursor: cursor === undefined ? undefined : decodeCursor(cursor), pattern: undefined, context: 0 },
 		4096,
 		{},
