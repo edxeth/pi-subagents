@@ -2,7 +2,12 @@ import { once } from "node:events";
 import { chmodSync, existsSync, mkdirSync, renameSync, watch as watchFolder, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { connect } from "node:net";
-import { forgetLauncherLink, followLauncher, openLauncherLink } from "../../../process/launcher-link.ts";
+import {
+	forgetLauncherLink,
+	followLauncher,
+	type LauncherState,
+	openLauncherLink,
+} from "../../../process/launcher-link.ts";
 import type { PollResult } from "../../../mux/poll.ts";
 import { writeSubagentExitSidecar } from "../../../session/exit-sidecar.ts";
 import {
@@ -14,7 +19,6 @@ import {
 	it,
 	join,
 	rmSync,
-	waitUntil,
 } from "../../../../test/support/index.ts";
 import { readChildPid, RUN_UNTIL_KILLED, startLinkedLauncher } from "../../../../test/support/linked-launcher.ts";
 import { InteractiveWatchDetachedError, waitForInteractiveExit } from "../interactive-exit-wait.ts";
@@ -43,9 +47,12 @@ function makeLaunch() {
 function recordingPoll() {
 	const polls: AbortSignal[] = [];
 	let answer: ((result: PollResult) => void) | undefined;
+	let startFirst!: (signal: AbortSignal) => void;
+	const started = new Promise<AbortSignal>((resolve) => (startFirst = resolve));
 
 	const pollForExit = (_surface: string, signal: AbortSignal) => {
 		polls.push(signal);
+		startFirst(signal);
 
 		return new Promise<PollResult>((resolve, reject) => {
 			answer = resolve;
@@ -53,34 +60,45 @@ function recordingPoll() {
 		});
 	};
 
-	return { polls, pollForExit, answer: (result: PollResult) => answer?.(result) };
+	return { polls, started, pollForExit, answer: (result: PollResult) => answer?.(result) };
 }
 
 type PollOptions = Parameters<NonNullable<Parameters<typeof waitForInteractiveExit>[2]["pollForExit"]>>[2];
 
 function pollThatIgnoresAbort() {
 	const calls: Array<{ signal: AbortSignal; options: PollOptions; answer: (result: PollResult) => void }> = [];
+	let startFirst!: (signal: AbortSignal) => void;
+	const started = new Promise<AbortSignal>((resolve) => (startFirst = resolve));
 
 	const pollForExit = (_surface: string, signal: AbortSignal, options: PollOptions) =>
 		new Promise<PollResult>((resolve) => {
 			calls.push({ signal, options, answer: resolve });
+			startFirst(signal);
 		});
 
-	return { calls, pollForExit };
+	return { calls, started, pollForExit };
 }
 
 function referencedFolderWatches() {
 	return process.getActiveResourcesInfo().filter((kind) => kind === "FSEventWrap").length;
 }
 
-function linkedOnce(token: string) {
+function launcherReaches(token: string, kind: LauncherState["kind"]) {
 	return new Promise<void>((resolve) => {
 		const follow = followLauncher(token, (state) => {
-			if (state.kind !== "linked") return;
+			if (state.kind !== kind) return;
 			follow?.stop();
 			resolve();
 		});
 	});
+}
+
+function linkedOnce(token: string) {
+	return launcherReaches(token, "linked");
+}
+
+async function aborted(signal: AbortSignal) {
+	if (!signal.aborted) await once(signal, "abort");
 }
 
 void describe("interactive exit wait", () => {
@@ -116,6 +134,7 @@ void describe("interactive exit wait", () => {
 
 		const waiting = waitForInteractiveExit("t1", watchSignal(), {
 			...launch,
+			linkGraceMs: 600_000,
 			pollForExit: poll.pollForExit,
 		});
 
@@ -130,14 +149,13 @@ void describe("interactive exit wait", () => {
 	void it("reports a launcher that died without an exit status as an error, as when its pane is killed", async () => {
 		const launch = makeLaunch();
 		const link = openLauncherLink(launch.doneSentinelFile);
+		const linked = linkedOnce(launch.doneSentinelFile);
 		const launched = startLinkedLauncher(link, RUN_UNTIL_KILLED);
+		await linked;
 		const childPid = await readChildPid(launched);
 
 		try {
 			const waiting = waitForInteractiveExit("t1", watchSignal(), launch);
-			const follow = followLauncher(launch.doneSentinelFile, () => {});
-			await waitUntil(() => follow?.state().kind === "linked", "the launcher to link", 10_000);
-			follow?.stop();
 			launched.launcher.kill("SIGKILL");
 
 			assert.deepEqual(await waiting, {
@@ -182,10 +200,10 @@ void describe("interactive exit wait", () => {
 			pollForExit: poll.pollForExit,
 		});
 
-		await waitUntil(() => poll.polls.length === 1, "the fallback poll", 10_000);
+		const fallback = await poll.started;
 		const late = connect(link.socketPath);
 		late.write(`${launch.doneSentinelFile}\n`);
-		await waitUntil(() => poll.polls[0]?.aborted ?? false, "the fallback poll to stop", 10_000);
+		await aborted(fallback);
 		late.end("exit 0\n");
 
 		assert.deepEqual(await waiting, { reason: "sentinel", exitCode: 0 });
@@ -275,10 +293,10 @@ void describe("interactive exit wait", () => {
 			},
 		});
 
-		await waitUntil(() => poll.calls.length === 1, "the fallback poll", 10_000);
+		const fallback = await poll.started;
 		const late = connect(link.socketPath);
 		late.write(`${launch.doneSentinelFile}\n`);
-		await waitUntil(() => poll.calls[0]?.signal.aborted ?? false, "the fallback poll to stop", 10_000);
+		await aborted(fallback);
 		poll.calls[0]?.options.onTick?.(1);
 		poll.calls[0]?.answer({ reason: "sentinel", exitCode: 0 });
 		await new Promise((resolve) => setImmediate(resolve));
@@ -456,13 +474,12 @@ void describe("interactive exit wait", () => {
 
 		const waiting = waitForInteractiveExit("t1", watchSignal(), { ...launch, detach: detach.signal });
 		const rejected = assert.rejects(waiting, InteractiveWatchDetachedError);
+		const closed = launcherReaches(launch.doneSentinelFile, "gone");
 
 		detach.abort();
 		writeSubagentExitSidecar(launch.sessionFile, { type: "done" });
 		socket.end("exit 0\n");
-		const follow = followLauncher(launch.doneSentinelFile, () => {});
-		await waitUntil(() => follow?.state().kind === "gone", "the link to close", 10_000);
-		follow?.stop();
+		await closed;
 
 		await rejected;
 		assert.equal(existsSync(`${launch.sessionFile}.exit`), true, "the child's exit record was not taken");

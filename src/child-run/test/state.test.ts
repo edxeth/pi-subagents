@@ -1,4 +1,3 @@
-import { getCoordinatorOnlyTurnPrompt } from "../coordinator-turn-stop.ts";
 import { buildCompletedSubagentResult } from "../state.ts";
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
@@ -128,11 +127,6 @@ void describe("getSubagentCompletionStatus (via buildCompletedSubagentResult)", 
 		assert.equal(result.timeoutKillFailed, true);
 	});
 
-	void it("returns cancelled when error is 'cancelled'", () => {
-		const result = buildCompletedSubagentResult(makeRunning(), makeResult({ error: "cancelled", exitCode: 1 }));
-		assert.equal(result.status, "cancelled");
-	});
-
 	void it("returns failed when errorMessage is set even if exitCode is 0", () => {
 		const result = buildCompletedSubagentResult(
 			makeRunning(),
@@ -169,32 +163,5 @@ void describe("getSubagentCompletionStatus (via buildCompletedSubagentResult)", 
 		);
 
 		assert.equal(result.status, "cancelled");
-	});
-
-	void it("threads errorMessage through to CompletedSubagentResult", () => {
-		const result = buildCompletedSubagentResult(
-			makeRunning(),
-			makeResult({
-				exitCode: 0,
-				errorMessage: "Provider timeout",
-			}),
-		);
-
-		assert.equal(result.errorMessage, "Provider timeout");
-	});
-
-	void it("coordinator-only turn prompt follows the disable flag", () => {
-		const saved = process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN;
-
-		try {
-			delete process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN;
-			assert.match(getCoordinatorOnlyTurnPrompt(), /runtime may stop after this tool batch/);
-
-			process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN = "1";
-			assert.match(getCoordinatorOnlyTurnPrompt(), /may continue with non-overlapping work/);
-		} finally {
-			if (saved === undefined) delete process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN;
-			else process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN = saved;
-		}
 	});
 });

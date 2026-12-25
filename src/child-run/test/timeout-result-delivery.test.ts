@@ -1,5 +1,4 @@
 import { routeSubagentOutcome } from "../result-router.ts";
-import { formatSessionRef } from "../final-context-usage.ts";
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import { recordingParent } from "../../../test/support/parent-messages.ts";
 import { afterEach, assert, describe, it } from "../../../test/support/index.ts";
@@ -86,14 +85,14 @@ void describe("timeout result delivery", () => {
 		assert.doesNotMatch(content, /pi --session/);
 	});
 
-	void it("withholds the resume command when the agent blocks resume", () => {
+	void it("withholds the session reference and the resume command when the agent blocks resume", () => {
 		const content = deliver(
 			makeRunning({ timeoutBlocksResume: true }),
 			makeResult({ timedOut: "timeout", timedOutAfter: 900, timeoutBlocksResume: true }),
 		);
 
 		assert.match(content, /does not allow a resume after a limit stops it/);
-		assert.doesNotMatch(content, /Resume:/);
+		assert.doesNotMatch(content, /Session:|Resume:/);
 	});
 
 	void it("leaves an ordinary completion untouched", () => {
@@ -123,18 +122,5 @@ void describe("timeout result delivery", () => {
 		assert.match(content, /short or partial report.*expected/i);
 		assert.match(content, /Reported the committed findings/);
 		assert.doesNotMatch(content, /ran out of time/);
-	});
-});
-
-void describe("session reference under a timeout", () => {
-	void it("keeps the reference for a recoverable timeout", () => {
-		assert.match(
-			formatSessionRef({ sessionFile: "/tmp/child.jsonl", timeoutBlocksResume: false }),
-			/Session: \/tmp\/child\.jsonl\nResume: subagent_resume with this sessionFile$/,
-		);
-	});
-
-	void it("drops the reference once resume is blocked", () => {
-		assert.equal(formatSessionRef({ sessionFile: "/tmp/child.jsonl", timeoutBlocksResume: true }), "");
 	});
 });

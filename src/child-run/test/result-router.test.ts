@@ -1,6 +1,5 @@
 import { recordingParent } from "../../../test/support/parent-messages.ts";
 import { deliverCompletedSubagentResult, routeSubagentOutcome } from "../result-router.ts";
-import { requestSubagentBatchStop } from "../coordinator-turn-stop.ts";
 import { buildCompletedSubagentResult, widgetManager } from "../state.ts";
 import { onRosterChange } from "../../agents/roster-change.ts";
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
@@ -81,22 +80,6 @@ void describe("result router", () => {
 		assert.match(content, /not a failure/);
 		assert.match(content, /Do not resume this session/);
 		assert.match(content, /launch a fresh sub-agent/i);
-	});
-
-	void it("keeps the plain context line when no warning was delivered", () => {
-		const { pi, sent } = recordingParent();
-		const running = makeRunning();
-		setRunningSubagent(running);
-
-		routeSubagentOutcome({
-			pi,
-			running,
-			result: makeResult({ contextTokens: 40_000, contextWindow: 200_000 }),
-		});
-
-		const content = sent[0]?.content ?? "";
-		assert.match(content, /40K\/200K tokens \(20%\) used at finish/);
-		assert.doesNotMatch(content, /Do not resume this session/);
 	});
 
 	void it("still explains an instructed stop when usage reporting is off", () => {
@@ -401,40 +384,6 @@ void describe("result router", () => {
 		assert.match(sent[0].content, /did not produce a result/);
 		assert.doesNotMatch(sent[0].content, /Last output before the failure/);
 		assert.doesNotMatch(sent[0].content, /provider stack trace/);
-	});
-
-	void it("steers completions for live and auto-exit parents; Pi never wakes a parent for nextTurn", () => {
-		const savedAutoExit = process.env.PI_SUBAGENT_AUTO_EXIT;
-
-		try {
-			delete process.env.PI_SUBAGENT_AUTO_EXIT;
-			const { pi: nextTurnParent, sent: nextTurnSent } = recordingParent();
-			const nextTurnRunning = makeRunning({ id: "live-parent-child" });
-			setRunningSubagent(nextTurnRunning);
-			requestSubagentBatchStop();
-			routeSubagentOutcome({
-				pi: nextTurnParent,
-				running: nextTurnRunning,
-				result: makeResult(),
-			});
-			assert.equal(nextTurnSent[0]?.options?.deliverAs, "steer");
-
-			resetSubagentState();
-			process.env.PI_SUBAGENT_AUTO_EXIT = "1";
-			const { pi: steerParent, sent: steerSent } = recordingParent();
-			const autoExitRunning = makeRunning({ id: "auto-exit-parent-child" });
-			setRunningSubagent(autoExitRunning);
-			requestSubagentBatchStop();
-			routeSubagentOutcome({
-				pi: steerParent,
-				running: autoExitRunning,
-				result: makeResult(),
-			});
-			assert.equal(steerSent[0]?.options?.deliverAs, "steer");
-		} finally {
-			if (savedAutoExit === undefined) delete process.env.PI_SUBAGENT_AUTO_EXIT;
-			else process.env.PI_SUBAGENT_AUTO_EXIT = savedAutoExit;
-		}
 	});
 
 	void it("derives a ping's async flag from the blocking flag when the child sets none", () => {

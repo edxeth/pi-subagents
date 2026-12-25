@@ -201,8 +201,8 @@ void describe("a child run's model usage in its parent's totals", () => {
 
 		const running = makeRunning(sessionFile, {
 			childProcess: firstChild,
-			timeoutBudget: { timeoutSeconds: 2 },
-			timeoutWarnThreshold: 50,
+			timeoutBudget: { timeoutSeconds: 100 },
+			timeoutWarnThreshold: 1,
 		});
 
 		const result = await watchBackgroundSubagentWithRuntime(

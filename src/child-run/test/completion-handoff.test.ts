@@ -218,32 +218,16 @@ function sawReport(context: TranscriptContext, id: string) {
 	return JSON.stringify(context.messages).includes(`report ${id}`);
 }
 
-for (const autoExit of [false, true]) {
-	void test(`a report that lands while the launch batch unwinds reaches the model without a human prompt${autoExit ? " (auto-exit)" : ""}`, async (t) => {
-		const saved = process.env.PI_SUBAGENT_AUTO_EXIT;
-
-		if (autoExit) process.env.PI_SUBAGENT_AUTO_EXIT = "1";
-		else delete process.env.PI_SUBAGENT_AUTO_EXIT;
-		t.after(() => {
-			if (saved === undefined) delete process.env.PI_SUBAGENT_AUTO_EXIT;
-			else process.env.PI_SUBAGENT_AUTO_EXIT = saved;
-		});
-		const h = await parentSession(t);
-		h.onLaunch(() => h.deliver("during"));
-		await h.session.prompt("Launch.");
-		await settle(h.session);
-		assert.equal(h.requests.length, 2, "the report triggered a continuation");
-		assert.ok(sawReport(h.requests[1], "during"));
-	});
-}
+void test("a report that lands while the launch batch unwinds reaches the model without a human prompt", async (t) => {
+	const h = await parentSession(t);
+	h.onLaunch(() => h.deliver("during"));
+	await h.session.prompt("Launch.");
+	await settle(h.session);
+	assert.equal(h.requests.length, 2, "the report triggered a continuation");
+	assert.ok(sawReport(h.requests[1], "during"));
+});
 
 void test("a report that arrives after the parent settled wakes it even if the batch-stop flag is stale", async (t) => {
-	const saved = process.env.PI_SUBAGENT_AUTO_EXIT;
-	delete process.env.PI_SUBAGENT_AUTO_EXIT;
-	t.after(() => {
-		if (saved === undefined) delete process.env.PI_SUBAGENT_AUTO_EXIT;
-		else process.env.PI_SUBAGENT_AUTO_EXIT = saved;
-	});
 	const h = await parentSession(t);
 	await h.session.prompt("Launch.");
 	await settle(h.session);

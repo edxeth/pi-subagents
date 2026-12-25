@@ -16,7 +16,7 @@ import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 
 export const SIGTERM_EXIT_CODE = 143;
 
-export const RUN_MS = 60_000;
+const RUN_MS = 60_000;
 
 const PROMPT_EXIT_MS = 5_000;
 
@@ -26,7 +26,7 @@ const CHILD_TIMEOUT_SECONDS = 3;
 
 export const WATCHED_POLLS = 4;
 
-export async function waitUntil(done: () => boolean, ms: number, what: string) {
+async function waitUntil(done: () => boolean, ms: number, what: string) {
 	const deadline = Date.now() + ms;
 
 	while (!done()) {
