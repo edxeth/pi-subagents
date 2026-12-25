@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { lstat, open, rename, unlink } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
+import { replaceFileDurably } from "../replace-file.ts";
 
 export const MANUAL_REMEDY = "only when no Pi session uses this repository";
 
@@ -35,22 +36,7 @@ export function finishedName(name: string) {
 }
 
 export async function replaceFile(path: string, content: string) {
-	const temporary = temporaryName(path);
-	const handle = await open(temporary, "wx");
-
-	try {
-		try {
-			await handle.writeFile(content, "utf8");
-			await handle.sync();
-		} finally {
-			await handle.close();
-		}
-
-		await rename(temporary, path);
-	} catch (error) {
-		await unlink(temporary);
-		throw error;
-	}
+	await replaceFileDurably(path, temporaryName(path), content);
 }
 
 export function describeSchemaError(first: { instancePath: string; message: string } | undefined) {

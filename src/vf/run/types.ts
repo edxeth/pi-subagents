@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Static } from "typebox";
 import { Value } from "typebox/value";
+import { replaceFileDurablySync } from "../../replace-file.ts";
 import {
 	parseJson,
 	readJsonNumber,
@@ -9,7 +10,6 @@ import {
 	isJsonObject,
 	type JsonObject,
 } from "../../session/session-json.ts";
-import { atomicWriteFileSync } from "./atomic-write.ts";
 import { VERIFIED_RUN_MANIFEST_SCHEMA } from "./manifest-schema.ts";
 
 export const VERIFIED_RUN_MANIFEST_VERSION = 4;
@@ -156,7 +156,7 @@ export function readVerifiedRunManifest(runDir: string) {
 export function writeVerifiedRunManifest(runDir: string, manifest: VerifiedRunManifest) {
 	const paths = verifiedRunFilePaths(runDir);
 	const next: VerifiedRunManifest = { ...manifest, updatedAt: new Date().toISOString() };
-	atomicWriteFileSync(paths.manifest, `${JSON.stringify(next, null, "\t")}\n`);
+	replaceFileDurablySync(paths.manifest, `${JSON.stringify(next, null, "\t")}\n`);
 }
 
 export function verifiedRunResultGeneration(manifest: VerifiedRunManifest) {

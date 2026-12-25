@@ -2,15 +2,15 @@ import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { assert, createTestDir } from "../support/index.ts";
-import { atomicWriteFileSync } from "../../src/vf/run/atomic-write.ts";
+import { replaceFileDurablySync } from "../../src/replace-file.ts";
 import { isPidAlive } from "../../src/process/pid-liveness.ts";
 
 void describe("atomic file write", () => {
 	void it("atomic writes leave no temp files behind", () => {
 		const dir = createTestDir();
 		const path = join(dir, "f.json");
-		atomicWriteFileSync(path, '{"a":1}');
-		atomicWriteFileSync(path, '{"a":2}');
+		replaceFileDurablySync(path, '{"a":1}');
+		replaceFileDurablySync(path, '{"a":2}');
 		assert.equal(readFileSync(path, "utf8"), '{"a":2}');
 		assert.deepEqual(readdirSync(dir), ["f.json"]);
 	});
@@ -21,7 +21,7 @@ void describe("atomic file write", () => {
 		mkdirSync(blocked);
 		writeFileSync(join(blocked, "occupant"), "a directory cannot be renamed over");
 
-		assert.throws(() => atomicWriteFileSync(blocked, "{}"), /rename|is a directory|EISDIR|ENOTEMPTY|EPERM/i);
+		assert.throws(() => replaceFileDurablySync(blocked, "{}"), /rename|is a directory|EISDIR|ENOTEMPTY|EPERM/i);
 		assert.deepEqual(readdirSync(dir), ["blocked.json"], "no temp file may survive the failure");
 	});
 
@@ -31,7 +31,7 @@ void describe("atomic file write", () => {
 		chmodSync(dir, 0o300);
 
 		try {
-			atomicWriteFileSync(join(dir, "f.json"), '{"a":1}');
+			replaceFileDurablySync(join(dir, "f.json"), '{"a":1}');
 			assert.equal(readFileSync(join(dir, "f.json"), "utf8"), '{"a":1}', "the write must still land");
 		} finally {
 			chmodSync(dir, 0o700);
