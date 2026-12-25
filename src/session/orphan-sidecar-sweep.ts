@@ -2,7 +2,7 @@ import type { Stats } from "node:fs";
 import { lstat, open, readdir, rmdir, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { getAgentConfigDir } from "../agents/config-dir.ts";
+import { getAgentConfigDir, piSessionsFolder } from "../agents/config-dir.ts";
 import { hasErrorCode } from "../error-code.ts";
 import { isSubagentChildEnvironment } from "../launch-contract/child-launch-env.ts";
 import { CLAIMED_FOLDER, type InboxFolder, isInboxFileName, RECEIPTS_FOLDER } from "./inbox-names.ts";
@@ -164,7 +164,6 @@ async function removeInspected(items: readonly Inspected[]) {
 }
 
 export interface RemoveOrphanSidecarsOptions {
-	now?: number;
 	keep?: string;
 	beforeRemove?: (sessionFile: string) => Promise<void> | void;
 }
@@ -187,7 +186,7 @@ function groupBySession(folder: string, names: readonly string[], keep: string |
 // WARNING: Pi writes a session file only after its first message, so a young side file without one may belong to a session that is starting; a session's side files go together, and only when none changed for a day.
 // WARNING: another process can still write between the last check and a removal; only side files of a session without a session file for a day are at stake.
 export async function removeOrphanSidecars(folder: string, options: RemoveOrphanSidecarsOptions = {}) {
-	const now = options.now ?? Date.now();
+	const now = Date.now();
 	const keep = options.keep === undefined ? undefined : resolve(options.keep);
 	const listing = await exactNames(folder);
 	const removed: string[] = [];
@@ -238,7 +237,7 @@ async function subfolders(root: string) {
 }
 
 // WARNING: only Pi's sessions folder is swept, and only by a session stored there; a session elsewhere (tests, --session, --session-dir) sweeps nothing.
-export async function sweepOrphanSidecars(sessionFile: string | undefined, sessionsRoot: string, now = Date.now()) {
+export async function sweepOrphanSidecars(sessionFile: string | undefined, sessionsRoot: string) {
 	const root = resolve(sessionsRoot);
 
 	if (sessionFile === undefined || resolve(dirname(dirname(sessionFile))) !== root) return [];
@@ -246,7 +245,7 @@ export async function sweepOrphanSidecars(sessionFile: string | undefined, sessi
 
 	for (const folder of await subfolders(root)) {
 		// oxlint-disable-next-line no-await-in-loop -- one folder at a time keeps the sweep's file use small
-		removed.push(...(await removeOrphanSidecars(folder, { now, keep: sessionFile })));
+		removed.push(...(await removeOrphanSidecars(folder, { keep: sessionFile })));
 	}
 
 	return removed;
@@ -254,7 +253,7 @@ export async function sweepOrphanSidecars(sessionFile: string | undefined, sessi
 
 async function runOrphanSidecarSweep(sessionFile: string | undefined, notify: SweepNotify) {
 	try {
-		await sweepOrphanSidecars(sessionFile, join(getAgentConfigDir(), "sessions"));
+		await sweepOrphanSidecars(sessionFile, piSessionsFolder(getAgentConfigDir()));
 	} catch (error) {
 		notify(
 			`The cleanup of side files of deleted sessions failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -264,8 +263,8 @@ async function runOrphanSidecarSweep(sessionFile: string | undefined, notify: Sw
 }
 
 // WARNING: a one-shot run (print, json) would wait for the scan before it exits, so only long-lived top-level sessions sweep.
-export function sweepsOrphanSidecars(mode: ExtensionContext["mode"], env: NodeJS.ProcessEnv = process.env) {
-	return !isSubagentChildEnvironment(env) && !isOneShotMode(mode);
+function sweepsOrphanSidecars(mode: ExtensionContext["mode"]) {
+	return !isSubagentChildEnvironment() && !isOneShotMode(mode);
 }
 
 export function scheduleOrphanSidecarSweep(ctx: ExtensionContext, notify: SweepNotify) {

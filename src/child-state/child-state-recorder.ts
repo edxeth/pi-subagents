@@ -223,14 +223,10 @@ function initialSnapshot(now: number) {
 	return snapshot;
 }
 
-export function installChildStateRecorder(
-	pi: ExtensionAPI,
-	work: ChildWorkSource,
-	env: NodeJS.ProcessEnv = process.env,
-) {
-	const sessionFile = childSessionFile(env);
+export function installChildStateRecorder(pi: ExtensionAPI, work: ChildWorkSource) {
+	const sessionFile = childSessionFile();
 
-	if (!sessionFile || observationOff(env)) return;
+	if (!sessionFile || observationOff()) return;
 	const path = sessionFile;
 	let snapshot = initialSnapshot(Date.now());
 	let streaks = createCallStreakCounter();

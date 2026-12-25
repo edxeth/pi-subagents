@@ -56,9 +56,9 @@ function report(reportFile: string, session: RunSession) {
 	run.written = text;
 }
 
-export function installRunUsageReport(pi: Pick<ExtensionAPI, "on">, env: NodeJS.ProcessEnv = process.env) {
-	const reportFile = launchedRunUsageFile(env);
-	const sessionFile = childSessionFile(env);
+export function installRunUsageReport(pi: Pick<ExtensionAPI, "on">) {
+	const reportFile = launchedRunUsageFile();
+	const sessionFile = childSessionFile();
 
 	// WARNING: no file named means a parent that collects none (an older parent, a verifier candidate): write nothing.
 	if (!reportFile || (sessionFile && isVerifierAttemptSession(sessionFile))) return { flush() {} };

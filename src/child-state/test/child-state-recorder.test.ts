@@ -37,6 +37,7 @@ import {
 	sessionCompactEvent,
 	turnStartEvent,
 } from "../../../test/support/extension-events.ts";
+import { recordChildState } from "../../../test/support/recorded-child-state.ts";
 
 const CHILD_ENV = ["PI_SUBAGENT_SESSION", PI_SUBAGENT_DISABLE_OBSERVATION] as const;
 
@@ -119,9 +120,9 @@ function childSessionFile() {
 	return sessionFile;
 }
 
-function install(sessionFile: string, env: NodeJS.ProcessEnv = { PI_SUBAGENT_SESSION: sessionFile }) {
+function install(sessionFile: string) {
 	const recorder = new ExtensionRecorder();
-	installChildStateRecorder(recorder.api, RECORDED_SESSION_WORK, env);
+	recordChildState(recorder.api, sessionFile);
 
 	return recorder;
 }
@@ -562,11 +563,13 @@ void describe("child state file for observation", () => {
 	void it("writes nothing when observation is off or the child has no session path", () => {
 		const sessionFile = childSessionFile();
 
-		install(sessionFile, { PI_SUBAGENT_SESSION: sessionFile, [PI_SUBAGENT_DISABLE_OBSERVATION]: "1" }).emit(
-			sessionStart(),
-			extensionContext(),
-		);
-		install(sessionFile, {}).emit(sessionStart(), extensionContext());
+		process.env[PI_SUBAGENT_DISABLE_OBSERVATION] = "1";
+		install(sessionFile).emit(sessionStart(), extensionContext());
+		delete process.env[PI_SUBAGENT_DISABLE_OBSERVATION];
+
+		const withoutSession = new ExtensionRecorder();
+		installChildStateRecorder(withoutSession.api, RECORDED_SESSION_WORK);
+		withoutSession.emit(sessionStart(), extensionContext());
 
 		assert.equal(existsSync(`${sessionFile}.state`), false);
 	});

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { scheduleOrphanSidecarSweep, sweepsOrphanSidecars } from "../orphan-sidecar-sweep.ts";
+import { type ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
+import { scheduleOrphanSidecarSweep } from "../orphan-sidecar-sweep.ts";
 import { assert, createTestDir, describe, it } from "../../../test/support/index.ts";
 import { extensionContext } from "../../../test/support/extension-context.ts";
 
@@ -48,11 +48,28 @@ void describe("orphan side file sweep at session start", () => {
 		assert.deepEqual(notices, []);
 	});
 
-	void it("never sweeps in a subagent or in a one-shot run, which would wait for the scan before it exits", () => {
-		assert.equal(sweepsOrphanSidecars("tui", {}), true);
-		assert.equal(sweepsOrphanSidecars("rpc", {}), true);
-		assert.equal(sweepsOrphanSidecars("print", {}), false);
-		assert.equal(sweepsOrphanSidecars("json", {}), false);
-		assert.equal(sweepsOrphanSidecars("tui", { PI_SUBAGENT_SESSION: "/tmp/child.jsonl" }), false);
+	void it("never sweeps in a subagent or in a one-shot run, which would wait for the scan before it exits", async () => {
+		const agentDir = join(createTestDir(), "agent");
+		process.env.PI_CODING_AGENT_DIR = agentDir;
+		const own = join(agentDir, "sessions", "--work--");
+		mkdirSync(own, { recursive: true });
+		const sessionManager = sessionIn(own);
+
+		const schedule = (mode: ExtensionContext["mode"]) =>
+			scheduleOrphanSidecarSweep(extensionContext({ mode, sessionManager }), () => {});
+
+		assert.equal(schedule("print"), undefined);
+		assert.equal(schedule("json"), undefined);
+
+		for (const mode of ["tui", "rpc"] as const) {
+			const sweep = schedule(mode);
+			assert.ok(sweep, `a ${mode} session sweeps`);
+			// oxlint-disable-next-line no-await-in-loop -- one sweep at a time over the same folder
+			await sweep;
+		}
+
+		process.env.PI_SUBAGENT_SESSION = "/tmp/child.jsonl";
+		assert.equal(schedule("tui"), undefined);
+		delete process.env.PI_SUBAGENT_SESSION;
 	});
 });

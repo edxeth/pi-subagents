@@ -65,7 +65,7 @@ void describe("orphan side files of session files", () => {
 		file(join(folder, "other.jsonl.lock"), OLD);
 		file(join(folder, "notes.txt"), OLD);
 
-		const removed = await removeOrphanSidecars(folder, { now: NOW });
+		const removed = await removeOrphanSidecars(folder);
 
 		assert.deepEqual(
 			removed.map((path) => basename(path)).toSorted(),
@@ -89,7 +89,7 @@ void describe("orphan side files of session files", () => {
 		file(`${busy}.ext`, OLD);
 		file(`${busy}.state`, 60_000);
 
-		assert.deepEqual(await removeOrphanSidecars(folder, { now: NOW }), []);
+		assert.deepEqual(await removeOrphanSidecars(folder), []);
 		assert.deepEqual(await names(folder), ["busy.jsonl.ext", "busy.jsonl.state", "starting.jsonl.ext"]);
 	});
 
@@ -100,7 +100,7 @@ void describe("orphan side files of session files", () => {
 		writeReceipt(box, { id: RECEIPT_ID, verdict: "accepted", detail: "now" });
 		age(box, OLD);
 
-		assert.deepEqual(await removeOrphanSidecars(folder, { now: NOW }), []);
+		assert.deepEqual(await removeOrphanSidecars(folder), []);
 	});
 
 	void it("keeps the side files of a session whose run-open marker names a live process, and removes a dead one's", async () => {
@@ -114,7 +114,7 @@ void describe("orphan side files of session files", () => {
 		file(`${dead}.durable-wait`, OLD, "999999999");
 
 		assert.deepEqual(
-			(await removeOrphanSidecars(folder, { now: NOW })).map((path) => basename(path)),
+			(await removeOrphanSidecars(folder)).map((path) => basename(path)),
 			["dead.jsonl.durable-wait"],
 		);
 		assert.deepEqual(await names(folder), ["live.jsonl.durable-wait", "live.jsonl.ext"]);
@@ -137,7 +137,7 @@ void describe("orphan side files of session files", () => {
 		file(join(archived, "archive.jsonl"), OLD, `${JSON.stringify({ type: "session", version: 3, id: "a" })}\n`);
 		age(archived, OLD);
 
-		assert.deepEqual(await removeOrphanSidecars(folder, { now: NOW }), []);
+		assert.deepEqual(await removeOrphanSidecars(folder), []);
 	});
 
 	void it("keeps an inbox holding a name that is not valid UTF-8, since it decodes to another path", async (t) => {
@@ -153,14 +153,14 @@ void describe("orphan side files of session files", () => {
 		writeFileSync(raw, "keep\n");
 		age(join(box, "claimed"), OLD);
 
-		assert.deepEqual(await removeOrphanSidecars(folder, { now: NOW }), []);
+		assert.deepEqual(await removeOrphanSidecars(folder), []);
 	});
 
 	void it("never removes the open session's own file, whatever its name or spelling", async () => {
 		const folder = createTestDir();
 		const own = file(join(folder, "log.jsonl.state"), OLD, "{}\n");
 
-		assert.deepEqual(await removeOrphanSidecars(folder, { now: NOW, keep: relative(process.cwd(), own) }), []);
+		assert.deepEqual(await removeOrphanSidecars(folder, { keep: relative(process.cwd(), own) }), []);
 		assert.deepEqual(await names(folder), ["log.jsonl.state"]);
 	});
 
@@ -177,7 +177,7 @@ void describe("orphan side files of session files", () => {
 		lutimesSync(join(box, "receipts", "m-0000000b.json"), new Date(NOW - OLD), new Date(NOW - OLD));
 		age(join(box, "receipts"), OLD);
 
-		assert.deepEqual(await removeOrphanSidecars(folder, { now: NOW }), []);
+		assert.deepEqual(await removeOrphanSidecars(folder), []);
 		assert.deepEqual(await names(target), ["keep.txt"]);
 	});
 
@@ -187,7 +187,6 @@ void describe("orphan side files of session files", () => {
 		file(`${gone}.ext`, OLD);
 
 		const removed = await removeOrphanSidecars(folder, {
-			now: NOW,
 			beforeRemove: (sessionFile) => writeFileSync(sessionFile, "{}\n"),
 		});
 
@@ -201,7 +200,6 @@ void describe("orphan side files of session files", () => {
 		file(`${gone}.ext`, OLD);
 
 		await removeOrphanSidecars(folder, {
-			now: NOW,
 			beforeRemove: () => {
 				file(`${gone}.ext.new`, OLD, "y\n");
 				renameSync(`${gone}.ext.new`, `${gone}.ext`);
@@ -218,7 +216,6 @@ void describe("orphan side files of session files", () => {
 		oldReceipt(box);
 
 		await removeOrphanSidecars(folder, {
-			now: NOW,
 			beforeRemove: () => writeReceipt(box, { id: "m-0000000c", verdict: "accepted", detail: "new" }),
 		});
 
@@ -234,7 +231,6 @@ void describe("orphan side files of session files", () => {
 		const decoy = file(join(elsewhere, "gone.jsonl.ext"), OLD);
 
 		await removeOrphanSidecars(folder, {
-			now: NOW,
 			beforeRemove: () => {
 				renameSync(folder, `${folder}.moved`);
 				symlinkSync(elsewhere, folder);
@@ -257,16 +253,16 @@ void describe("orphan side files of session files", () => {
 		const elsewhereSession = file(join(elsewhere, "s.jsonl"), 0);
 		file(join(elsewhere, "gone.jsonl.state"), OLD);
 
-		assert.deepEqual(await sweepOrphanSidecars(elsewhereSession, root, NOW), [], "a session elsewhere sweeps nothing");
+		assert.deepEqual(await sweepOrphanSidecars(elsewhereSession, root), [], "a session elsewhere sweeps nothing");
 		assert.deepEqual(await names(elsewhere), ["gone.jsonl.state", "s.jsonl"]);
-		assert.deepEqual(await sweepOrphanSidecars(undefined, root, NOW), [], "a session without a file sweeps nothing");
+		assert.deepEqual(await sweepOrphanSidecars(undefined, root), [], "a session without a file sweeps nothing");
 		assert.deepEqual(
-			(await sweepOrphanSidecars(session, relative(process.cwd(), root), NOW)).toSorted(),
+			(await sweepOrphanSidecars(session, relative(process.cwd(), root))).toSorted(),
 			[ownOrphan, otherOrphan].toSorted(),
 		);
 	});
 
 	void it("finds nothing in a folder that does not exist", async () => {
-		assert.deepEqual(await removeOrphanSidecars(join(createTestDir(), "missing"), { now: NOW }), []);
+		assert.deepEqual(await removeOrphanSidecars(join(createTestDir(), "missing")), []);
 	});
 });

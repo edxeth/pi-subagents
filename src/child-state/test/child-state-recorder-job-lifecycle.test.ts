@@ -2,11 +2,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { adoptJob } from "../../jobs/adopted-jobs.ts";
 import { type BackgroundJob, noteJobOutput, reopenJobAdmission, stopAllJobs } from "../../jobs/background-jobs.ts";
 import { readChildStateSidecar } from "../child-state-sidecar.ts";
-import { type ChildJobSource, flushChildState, installChildStateRecorder } from "../child-state-recorder.ts";
+import { type ChildJobSource, flushChildState } from "../child-state-recorder.ts";
 import { RECORDED_SESSION_WORK } from "../../jobs/recorded-session-work.ts";
 import { assert, createTestDir, describe, it, join } from "../../../test/support/index.ts";
 import { extensionContext } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
+import { recordChildState } from "../../../test/support/recorded-child-state.ts";
 
 const T0 = 1_800_000_000_000;
 
@@ -20,11 +21,7 @@ function child(source: ChildJobSource = RECORDED_SESSION_WORK.jobs) {
 	const dir = createTestDir();
 	const sessionFile = join(dir, "child.jsonl");
 	const recorder = new ExtensionRecorder();
-	installChildStateRecorder(
-		recorder.api,
-		{ ...RECORDED_SESSION_WORK, jobs: source },
-		{ PI_SUBAGENT_SESSION: sessionFile },
-	);
+	recordChildState(recorder.api, sessionFile, { jobs: source });
 	recorder.emit({ type: "session_start", reason: "startup" }, extensionContext());
 	mkdirSync(join(dir, "background-command"));
 

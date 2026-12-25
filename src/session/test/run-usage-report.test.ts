@@ -56,13 +56,11 @@ function reportFileOf(sessionFile: string) {
 	return `${sessionFile}.run-usage-launch`;
 }
 
-function childEnv(sessionFile: string) {
-	return { PI_SUBAGENT_SESSION: sessionFile, [PI_SUBAGENT_RUN_USAGE_FILE]: reportFileOf(sessionFile) };
-}
-
-function startChild(sessionFile: string, sessionManager: SessionManager, env = childEnv(sessionFile)) {
+function startChild(sessionFile: string, sessionManager: SessionManager, reportFile = reportFileOf(sessionFile)) {
+	process.env.PI_SUBAGENT_SESSION = sessionFile;
+	process.env[PI_SUBAGENT_RUN_USAGE_FILE] = reportFile;
 	const pi = new ExtensionRecorder();
-	installRunUsageReport(pi, env);
+	installRunUsageReport(pi);
 	const ctx = extensionContext({ sessionManager });
 	pi.emit(sessionStartEvent(), ctx);
 
@@ -91,6 +89,9 @@ void describe("a child's report of its own run's usage", () => {
 	});
 
 	afterEach(() => {
+		delete process.env.PI_SUBAGENT_SESSION;
+		delete process.env[PI_SUBAGENT_RUN_USAGE_FILE];
+
 		for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 	});
 
@@ -148,7 +149,7 @@ void describe("a child's report of its own run's usage", () => {
 		before.pi.emit({ type: "session_shutdown", reason: "reload" }, before.ctx);
 
 		const reloaded = new ExtensionRecorder();
-		installRunUsageReport(reloaded, childEnv(sessionFile));
+		installRunUsageReport(reloaded);
 		reloaded.emit({ type: "session_start", reason: "reload" }, before.ctx);
 		const after = { pi: reloaded, ctx: before.ctx };
 		endTurn(after, sessionManager, reply("m1", 3, 0.25));
@@ -161,10 +162,7 @@ void describe("a child's report of its own run's usage", () => {
 		const sessionFile = join(dir, "child.jsonl");
 		const sessionManager = SessionManager.inMemory(dir);
 
-		const child = startChild(sessionFile, sessionManager, {
-			PI_SUBAGENT_SESSION: sessionFile,
-			[PI_SUBAGENT_RUN_USAGE_FILE]: "",
-		});
+		const child = startChild(sessionFile, sessionManager, "");
 
 		endTurn(child, sessionManager, reply("m1", 10, 0.5));
 		child.pi.emit(sessionShutdownEvent(), child.ctx);

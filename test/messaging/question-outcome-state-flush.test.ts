@@ -1,13 +1,13 @@
 import { writeFileSync } from "node:fs";
 import type { BackgroundJob } from "../../src/jobs/background-jobs.ts";
 import { readChildStateSidecar } from "../../src/child-state/child-state-sidecar.ts";
-import { type ChildJobSource, installChildStateRecorder } from "../../src/child-state/child-state-recorder.ts";
-import { RECORDED_SESSION_WORK } from "../../src/jobs/recorded-session-work.ts";
+import type { ChildJobSource } from "../../src/child-state/child-state-recorder.ts";
 import { installQuestionOutcome } from "../../src/messaging/questions/question-outcome.ts";
 import { PAST_FORCED_EXIT_MS, QUESTION } from "../support/child-question.ts";
 import { assert, createTestDir, describe, it, join } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { recordChildState } from "../support/recorded-child-state.ts";
 
 void describe("the forced exit after ask-and-end writes the child's state file first (job review F4)", () => {
 	void it("a job that ended inside the write throttle is recorded as ended when the process exits", (t) => {
@@ -39,11 +39,7 @@ void describe("the forced exit after ask-and-end writes the child's state file f
 		};
 
 		const recorder = new ExtensionRecorder();
-		installChildStateRecorder(
-			recorder.api,
-			{ ...RECORDED_SESSION_WORK, jobs: source },
-			{ PI_SUBAGENT_SESSION: sessionFile },
-		);
+		recordChildState(recorder.api, sessionFile, { jobs: source });
 		const states: string[] = [];
 
 		const exit = () => {

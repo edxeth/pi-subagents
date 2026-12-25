@@ -9,8 +9,6 @@ import { installAttentionAlerts } from "../../src/alerts/attention-alerts.ts";
 import { takeDueAttentionAlerts, tickIdleClocks } from "../../src/alerts/child-alerts.ts";
 import { type IdleAlertSetting, parseIdleAlertSetting } from "../../src/alerts/idle-alerts.ts";
 import { startObservationTask } from "../../src/observe/observation-ledger.ts";
-import { installChildStateRecorder } from "../../src/child-state/child-state-recorder.ts";
-import { RECORDED_SESSION_WORK } from "../../src/jobs/recorded-session-work.ts";
 import type { ChildRunningTool } from "../../src/child-state/child-state-sidecar.ts";
 import type { JsonObject } from "../../src/session/session-json.ts";
 import { readTaskBudgetSidecar } from "../../src/observe/task-budget-sidecar.ts";
@@ -37,6 +35,7 @@ import {
 	writeState,
 } from "../support/idle-alert-polls.ts";
 import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
+import { recordChildState } from "../support/recorded-child-state.ts";
 
 function start(id: string, name: string, args: JsonObject, parent?: string) {
 	const event: ToolExecutionStartEvent = { type: "tool_execution_start", toolCallId: id, toolName: name, args };
@@ -92,7 +91,7 @@ function recordedChild(t: TestContext) {
 	const child = runningChild();
 	writeFileSync(child.sessionFile, "");
 	const recorder = new ExtensionRecorder();
-	installChildStateRecorder(recorder.api, RECORDED_SESSION_WORK, { PI_SUBAGENT_SESSION: child.sessionFile });
+	recordChildState(recorder.api, child.sessionFile);
 	const ctx = extensionContext();
 	recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 	recorder.emit({ type: "agent_start" }, ctx);

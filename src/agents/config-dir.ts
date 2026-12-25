@@ -18,6 +18,11 @@ export function getAgentConfigDir(env: NodeJS.ProcessEnv = process.env) {
 	return dir.startsWith("file://") ? fileURLToPath(dir) : expandHomeDir(dir);
 }
 
+// WARNING: Pi's own layout: the launcher files a child's session here, and the orphan sweep cleans the same folder.
+export function piSessionsFolder(agentConfigDir: string) {
+	return join(agentConfigDir, "sessions");
+}
+
 export function projectAgentsDir(baseCwd: string, ...subdirs: string[]) {
 	return join(baseCwd, ".pi", "agents", ...subdirs);
 }

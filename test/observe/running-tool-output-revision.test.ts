@@ -5,12 +5,12 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { statusFingerprint } from "../../src/observe/child-observation.ts";
 import type { ObservedChild } from "../../src/observe/child-state-health.ts";
-import { flushChildState, installChildStateRecorder } from "../../src/child-state/child-state-recorder.ts";
-import { RECORDED_SESSION_WORK } from "../../src/jobs/recorded-session-work.ts";
+import { flushChildState } from "../../src/child-state/child-state-recorder.ts";
 import { readChildStateSidecar } from "../../src/child-state/child-state-sidecar.ts";
 import { assert, createTestDir, describe, it, join, writeFileSync } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
+import { recordChildState } from "../support/recorded-child-state.ts";
 
 const T0 = 1_800_000_000_000;
 
@@ -30,7 +30,7 @@ void describe("a running tool's output counts as changed by revision, not by clo
 		const sessionFile = join(createTestDir(), "child.jsonl");
 		writeFileSync(sessionFile, "");
 		const recorder = new ExtensionRecorder();
-		installChildStateRecorder(recorder.api, RECORDED_SESSION_WORK, { PI_SUBAGENT_SESSION: sessionFile });
+		recordChildState(recorder.api, sessionFile);
 		const ctx = extensionContext();
 
 		const child: ObservedChild = {
