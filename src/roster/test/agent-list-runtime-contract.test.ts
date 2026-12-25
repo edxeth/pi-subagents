@@ -205,6 +205,14 @@ void describe("agent-list runtime contract", () => {
 				renderAgentListSection(entries, { messaging: true }),
 				/\n- For a back-and-forth with a hidden_process subagent while it runs, brief it to ask each step with subagent_message kind question and wait with subagent_wait_answer; answer with reply_to\. A resume per turn restarts it\. These agents cannot ask you: `no-parent`, `no-wait`, `silent`, `verifier`\.\n/,
 			);
+			assert.match(
+				renderAgentListSection(
+					entries.filter((entry) => entry.name === "asker"),
+					{ messaging: true },
+				),
+				/answer with reply_to\. A resume per turn restarts it\.\n/,
+				"every hidden agent can ask, so the rule names none that cannot",
+			);
 			assert.doesNotMatch(
 				renderAgentListSection(
 					entries.filter((entry) => entry.name !== "asker"),

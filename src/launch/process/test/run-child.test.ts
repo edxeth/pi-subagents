@@ -421,21 +421,24 @@ void describe("run-child launcher", () => {
 		assert.match(result.stderr, /missing capsule path/);
 	});
 
-	void it("mirrors child termination by signal", () => {
-		const { result, root } = runLauncher(
-			{
-				command: process.execPath,
-				args: ["-e", "process.kill(process.pid, 'SIGTERM')"],
-				parentEnv: {},
-				overrides: {},
-				paneIdentityKeys: [],
-			},
-			{ PATH: process.env.PATH ?? "/usr/bin" },
-		);
+	void it("ends with the signal that killed its child, also one no process can catch", () => {
+		for (const signal of ["SIGTERM", "SIGKILL"]) {
+			const { result, root } = runLauncher(
+				{
+					command: process.execPath,
+					args: ["-e", `process.kill(process.pid, '${signal}')`],
+					parentEnv: {},
+					overrides: {},
+					paneIdentityKeys: [],
+				},
+				{ PATH: process.env.PATH ?? "/usr/bin" },
+			);
 
-		assert.equal(result.signal, "SIGTERM");
-		assert.notEqual(result.status, 0);
-		rmSync(root, { recursive: true, force: true });
+			assert.equal(result.error, undefined, "the launcher ends by itself, not by the time limit");
+			assert.equal(result.signal, signal);
+			assert.equal(result.status, null);
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 
 	void it("unlinks a malformed capsule before exiting with an error", () => {
