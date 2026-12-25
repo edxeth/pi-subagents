@@ -1,6 +1,7 @@
 import { type Letter, type MoveTarget, writeMoveReceipt } from "./inbox.ts";
 import { commandPreview } from "../text/command-preview.ts";
 import { formatElapsedSince } from "../text/elapsed-format.ts";
+import { noCallReason } from "./receipt-state.ts";
 import {
 	type ForegroundBashCall,
 	listForegroundCalls,
@@ -67,7 +68,7 @@ export function planBackgroundMove(
 	if (letter.target !== undefined) return planTargetedMove(letter.target, calls);
 	const [only, ...others] = calls;
 
-	if (!only) return { reason: `no bash call of its run is running (${busy})` } satisfies Plan;
+	if (!only) return { reason: noCallReason(busy) } satisfies Plan;
 
 	if (others.length > 0)
 		return { reason: `${calls.length} bash calls run: ${calls.map(describeCall).join(", ")}` } satisfies Plan;

@@ -175,7 +175,7 @@ void describe("the receipt states of a background letter (plan section 3)", () =
 			for (const delivery of deliveries) {
 				const state = notMovedState(reason, delivery);
 
-				assert.deepEqual(readReceiptState(state), { kind: "not-moved", reason, delivery }, state);
+				assert.deepEqual(readReceiptState(state), { kind: "not-moved", reason, noCall: false, delivery }, state);
 
 				const delivered =
 					delivery === SILENT_DELIVERY

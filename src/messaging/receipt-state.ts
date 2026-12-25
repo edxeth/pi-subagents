@@ -6,7 +6,7 @@ import type { EnvelopeRelation } from "./tree/tree-view.ts";
 type MoveState =
 	| { kind: "moving" }
 	| { kind: "moved"; jobId: string; delivery: string }
-	| { kind: "not-moved"; reason: string; delivery: string }
+	| { kind: "not-moved"; reason: string; noCall: boolean; delivery: string }
 	| { kind: "unconfirmed"; delivery: string };
 
 type OrdinaryState =
@@ -156,6 +156,8 @@ const MOVING_PREFIX = "moving its bash call to the background";
 
 const NOT_MOVED_PREFIX = "nothing moved: ";
 
+const NO_CALL_PREFIX = "no bash call";
+
 const MOVED_PREFIX = "moved its bash call to the background: job ";
 
 const UNCONFIRMED_STATE = "move not confirmed";
@@ -171,6 +173,11 @@ export function moveDelivery(body: string) {
 
 export function movingState(openTools: Iterable<OpenTool>, now = Date.now()) {
 	return `${MOVING_PREFIX} (${busyState(openTools, now)})`;
+}
+
+// WARNING: the reason of a move that found no bash call to move: readReceiptState reads it back as `noCall`.
+export function noCallReason(busy: string) {
+	return `${NO_CALL_PREFIX} of its run is running (${busy})`;
 }
 
 // WARNING: a reason and a delivery state can each hold "; ", never a line break: the line break parts them.
@@ -199,7 +206,9 @@ function readMove(state: string) {
 	}
 
 	if (head.startsWith(NOT_MOVED_PREFIX)) {
-		return { kind: "not-moved", reason: head.slice(NOT_MOVED_PREFIX.length), delivery } satisfies MoveState;
+		const reason = head.slice(NOT_MOVED_PREFIX.length);
+
+		return { kind: "not-moved", reason, noCall: reason.startsWith(NO_CALL_PREFIX), delivery } satisfies MoveState;
 	}
 
 	return head === UNCONFIRMED_STATE ? ({ kind: "unconfirmed", delivery } satisfies MoveState) : undefined;

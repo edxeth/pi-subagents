@@ -81,6 +81,10 @@ function standingLine(standing: ReplyStanding, question: string) {
 		: `Your question ${question} was already answered by an earlier message: this is another reply, not a new answer.`;
 }
 
+function headerStart(letterId: string) {
+	return `Message ${letterId} from `;
+}
+
 export function renderMessageEnvelope(
 	letter: Letter,
 	receiverCwd: string,
@@ -88,7 +92,7 @@ export function renderMessageEnvelope(
 	standing?: ReplyStanding,
 ) {
 	const reply = letter.replyTo ? `, reply to ${letter.replyTo}` : "";
-	const header = `Message ${letter.id} from ${describeEnvelopeSender(letter, sender)} · ${letter.kind}${reply}`;
+	const header = `${headerStart(letter.id)}${describeEnvelopeSender(letter, sender)} · ${letter.kind}${reply}`;
 	const marker = standing && letter.replyTo ? [standingLine(standing, letter.replyTo)] : [];
 	const lines = [header, ...marker, "", letter.body, "", BOUNDARY[sender.relation]];
 
@@ -107,7 +111,7 @@ export function envelopeBody(content: string, facts: EnvelopeFacts) {
 	const start = content.indexOf("\n\n") + 2;
 	const headerFacts = `${facts.from.name}${facts.from.agent}${facts.replyTo ?? ""}`;
 
-	if (!content.startsWith(`Message ${facts.letterId} from `) || headerFacts.includes("\n")) return undefined;
+	if (!content.startsWith(headerStart(facts.letterId)) || headerFacts.includes("\n")) return undefined;
 
 	if (end < 0 || end !== content.lastIndexOf(boundary) || start > end) return undefined;
 

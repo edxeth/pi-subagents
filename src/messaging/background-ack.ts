@@ -65,8 +65,10 @@ function deliverySentence(delivery: string) {
 	return `Your note is delivered as a request (${inlinePlain(delivery)}).`;
 }
 
-function notMovedText(label: string, reason: string, delivery: string, letterId: string) {
-	const interrupt = reason.startsWith("no bash call") ? ' To stop that call instead, send kind "interrupt".' : "";
+type NotMoved = Extract<ReturnType<typeof readReceiptState>, { kind: "not-moved" }>;
+
+function notMovedText(label: string, { reason, noCall, delivery }: NotMoved, letterId: string) {
+	const interrupt = noCall ? ' To stop that call instead, send kind "interrupt".' : "";
 
 	return `Nothing moved in ${label}: ${inlinePlain(reason)}. ${deliverySentence(delivery)}${interrupt} Message id: ${letterId}.`;
 }
@@ -104,7 +106,7 @@ export async function backgroundResult(
 	const early = readReceiptState(receipt.state);
 
 	if (early.kind === "not-moved") {
-		return { text: notMovedText(recipient.label, early.reason, early.delivery, messageId) } satisfies BackgroundAck;
+		return { text: notMovedText(recipient.label, early, messageId) } satisfies BackgroundAck;
 	}
 
 	if (early.kind !== "moving") return { text: receipt.text } satisfies BackgroundAck;
