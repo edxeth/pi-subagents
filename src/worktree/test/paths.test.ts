@@ -1,7 +1,6 @@
 import { mkdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { describe, it } from "node:test";
-import { ChildWorktreeError } from "../errors.ts";
 import {
 	assertWorktreeRootOutsideCheckouts,
 	childBranchName,
@@ -17,17 +16,7 @@ import {
 } from "../paths.ts";
 import { createCommittedRepository, gitOut, isolateGitForSuite } from "../../../test/support/git-repository.ts";
 import { assert, createTestDir, join } from "../../../test/support/index.ts";
-
-function assertChildWorktreeError(error: Error, code: string, namedPath: string) {
-	assert.ok(
-		error instanceof ChildWorktreeError,
-		`expected ChildWorktreeError, got ${error.constructor.name}: ${error.message}`,
-	);
-	assert.equal(error.code, code);
-	assert.ok(error.message.includes(namedPath), `expected the message to name ${namedPath}: ${error.message}`);
-
-	return true;
-}
+import { assertChildWorktreeError } from "../../../test/support/worktree-records.ts";
 
 void describe("worktree paths: checkouts", () => {
 	isolateGitForSuite();

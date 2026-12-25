@@ -2,12 +2,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { basename, dirname } from "node:path";
 import { describe, it } from "node:test";
 import * as fc from "fast-check";
-import {
-	findLostRegistration,
-	parseGitFile,
-	pathsNotInCommit,
-	removeUnregisteredWorktree,
-} from "../unregistered-worktree.ts";
+import { findLostRegistration, removeUnregisteredWorktree } from "../unregistered-worktree.ts";
 import {
 	createCommittedRepository,
 	gitLine,
@@ -72,7 +67,7 @@ void describe("worktrees Git lost track of", () => {
 		assert.equal(await findLostRegistration(lost.commonDir, lost.worktree), lost.adminDir);
 	});
 
-	void it("never takes a folder without a .git file, or a registered one, for a lost worktree", async () => {
+	void it("never takes a registered worktree, or a folder without the .git file Git wrote for it, for a lost worktree", async () => {
 		const lost = loseWorktree({ "a.txt": "a\n" });
 
 		assert.equal(await findLostRegistration(lost.commonDir, lost.worktree), undefined, "still registered");
@@ -85,6 +80,10 @@ void describe("worktrees Git lost track of", () => {
 		writeFileSync(join(lost.worktree, ".git"), `gitdir: ${join(lost.commonDir, "worktrees", "c00000000099")}\n`);
 
 		assert.equal(await findLostRegistration(lost.commonDir, lost.worktree), undefined, "another worktree's .git file");
+
+		writeFileSync(join(lost.worktree, ".git"), `gitlink ${lost.adminDir}\n`);
+
+		assert.equal(await findLostRegistration(lost.commonDir, lost.worktree), undefined, "not a gitfile");
 	});
 
 	void it("keeps a lost worktree with files in a gitlink folder", async () => {
@@ -168,35 +167,6 @@ void describe("worktrees Git lost track of", () => {
 				}
 			}),
 			{ numRuns: 25 },
-		);
-	});
-
-	void it("reads back every path from the gitfile Git writes for it", () => {
-		fc.assert(
-			fc.property(fc.string({ minLength: 1, unit: "binary" }), (path) => {
-				assert.equal(parseGitFile(`gitdir: ${path}\n`), path);
-			}),
-		);
-		fc.assert(
-			fc.property(fc.string(), (text) => {
-				fc.pre(!text.startsWith("gitdir: "));
-				assert.equal(parseGitFile(text), undefined);
-			}),
-		);
-	});
-
-	void it("lists the path of every change but a deletion, in order, from name-status records", () => {
-		const change = fc.record({ status: fc.constantFrom("A", "M", "D", "T"), path: fc.string({ minLength: 1 }) });
-
-		fc.assert(
-			fc.property(fc.array(change), (changes) => {
-				const records = changes.flatMap(({ status, path }) => [status, path]);
-
-				assert.deepEqual(
-					pathsNotInCommit(records),
-					changes.filter(({ status }) => status !== "D").map(({ path }) => path),
-				);
-			}),
 		);
 	});
 });

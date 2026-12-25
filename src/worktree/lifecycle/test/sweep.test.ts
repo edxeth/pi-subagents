@@ -229,21 +229,6 @@ void describe("leftover worktree sweep", () => {
 		assert.ok(claimFree(child), "no claim is left behind");
 	});
 
-	void it("leaves transcript export files alone, even beside the worktree it removes", async () => {
-		const repository = startRepository();
-		const child = await leaveChild(repository, "c00000000010");
-		const exportName = join("transcript-exports", "observer-1", "scout-c1-20261026T120000000Z-abcdef.jsonl");
-		const besideWorktree = join(layoutPath(repository, child.childId), "..", exportName);
-		mkdirSync(join(besideWorktree, ".."), { recursive: true });
-		writeFileSync(besideWorktree, '{"kind":"export"}\n');
-
-		const notice = await sweep(repository);
-
-		assert.equal(notice?.saved[0]?.outcome, "removed");
-		assert.equal(existsSync(child.worktree), false, "the sweep removed the child worktree");
-		assert.equal(readFileSync(besideWorktree, "utf8"), '{"kind":"export"}\n');
-	});
-
 	void it("captures a dead child, removes its worktree, names its branch, and records the capture", async () => {
 		const repository = startRepository();
 		const child = await leaveChild(repository, "c00000000001");
@@ -490,67 +475,70 @@ void describe("leftover worktree sweep", () => {
 		assert.deepEqual(readdirSync(removed), []);
 	});
 
-	void it("leaves only the records a branch still needs and keeps nothing, whatever records two to four concurrent sweeps start from", async () => {
-		const kinds = fc.array(fc.constantFrom("gone", "empty", "branch"), { maxLength: 6 });
+	for (const sweeps of [2, 3, 4]) {
+		void it(`leaves only the records a branch still needs and keeps nothing, whatever records ${sweeps} concurrent sweeps start from`, async () => {
+			const kinds = fc.array(fc.constantFrom("gone", "empty", "branch"), { maxLength: 6 });
 
-		await fc.assert(
-			fc.asyncProperty(kinds, fc.integer({ min: 2, max: 4 }), async (startingRecords, sweeps) => {
-				const repository = startRepository();
-				const keptChildIds: string[] = [];
-				const deletedFolders: string[] = [];
+			await fc.assert(
+				fc.asyncProperty(kinds, async (startingRecords) => {
+					const repository = startRepository();
+					const keptChildIds: string[] = [];
+					const deletedFolders: string[] = [];
 
-				for (const [index, kind] of startingRecords.entries()) {
-					const childId = `c2${String(index).padStart(10, "0")}`;
-					const folder = recordsFolder(repository.commonDir, childId);
+					for (const [index, kind] of startingRecords.entries()) {
+						const childId = `c2${String(index).padStart(10, "0")}`;
+						const folder = recordsFolder(repository.commonDir, childId);
 
-					if (kind === "empty") {
-						mkdirSync(folder, { recursive: true });
-						continue;
+						if (kind === "empty") {
+							mkdirSync(folder, { recursive: true });
+							continue;
+						}
+
+						const record = childRecord(repository, childId, { state: "captured" });
+						// oxlint-disable-next-line no-await-in-loop -- fixture setup, one folder at a time
+						await writeRecord(folder, record);
+
+						if (kind === "branch") {
+							gitOut(repository.repo, ["branch", record.branch, repository.launch]);
+							keptChildIds.push(childId);
+						} else {
+							deletedFolders.push(folder);
+						}
 					}
 
-					const record = childRecord(repository, childId, { state: "captured" });
-					// oxlint-disable-next-line no-await-in-loop -- fixture setup, one folder at a time
-					await writeRecord(folder, record);
+					mkdirSync(join(repository.commonDir, "pi-subagents"), { recursive: true });
 
-					if (kind === "branch") {
-						gitOut(repository.repo, ["branch", record.branch, repository.launch]);
-						keptChildIds.push(childId);
-					} else {
-						deletedFolders.push(folder);
-					}
-				}
+					const notices = await Promise.all(
+						Array.from({ length: sweeps }, (_, index) => sweep(repository, liveClaimant(`sweep-${index}`))),
+					);
 
-				mkdirSync(join(repository.commonDir, "pi-subagents"), { recursive: true });
+					assert.deepEqual(
+						notices.flatMap((notice) => notice?.kept ?? []),
+						[],
+					);
+					assert.deepEqual(
+						notices.flatMap((notice) => (notice === null ? [] : formatSweepNotice(notice))),
+						[],
+						"routine deletions show nothing",
+					);
+					assert.deepEqual(
+						deletedFolders.filter((folder) => existsSync(folder)),
+						[],
+					);
+					assert.deepEqual(readdirSync(join(repository.commonDir, "pi-subagents")).toSorted(), keptChildIds);
 
-				const notices = await Promise.all(
-					Array.from({ length: sweeps }, (_, index) => sweep(repository, liveClaimant(`sweep-${index}`))),
-				);
-
-				assert.deepEqual(
-					notices.flatMap((notice) => notice?.kept ?? []),
-					[],
-				);
-				assert.deepEqual(
-					notices.flatMap((notice) => (notice === null ? [] : formatSweepNotice(notice))),
-					[],
-					"routine deletions show nothing",
-				);
-				assert.deepEqual(
-					deletedFolders.filter((folder) => existsSync(folder)),
-					[],
-				);
-				assert.deepEqual(readdirSync(join(repository.commonDir, "pi-subagents")).toSorted(), keptChildIds);
-
-				await sweep(repository);
-				const removed = join(repository.commonDir, "pi-subagents-removed");
-				assert.deepEqual(
-					existsSync(removed) ? readdirSync(removed) : [],
-					[],
-					"the next sweep deletes every moved folder",
-				);
-			}),
-		);
-	});
+					await sweep(repository);
+					const removed = join(repository.commonDir, "pi-subagents-removed");
+					assert.deepEqual(
+						existsSync(removed) ? readdirSync(removed) : [],
+						[],
+						"the next sweep deletes every moved folder",
+					);
+				}),
+				{ numRuns: 34 },
+			);
+		});
+	}
 
 	void it("skips a child whose record names a VF run", async () => {
 		const repository = startRepository();

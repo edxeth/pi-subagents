@@ -13,7 +13,7 @@ const NAMED_PATHS_LIMIT = 10;
 
 const GITFILE_PREFIX = "gitdir: ";
 
-export function parseGitFile(content: string) {
+function parseGitFile(content: string) {
 	if (!content.startsWith(GITFILE_PREFIX)) return undefined;
 
 	const path = content.slice(GITFILE_PREFIX.length);
@@ -22,7 +22,7 @@ export function parseGitFile(content: string) {
 	return withoutNewline === "" ? undefined : withoutNewline;
 }
 
-export function pathsNotInCommit(records: readonly string[]) {
+function pathsNotInCommit(records: readonly string[]) {
 	const paths: string[] = [];
 
 	for (let i = 0; i + 1 < records.length; i += 2) {

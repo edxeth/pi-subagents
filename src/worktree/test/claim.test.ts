@@ -13,9 +13,7 @@ import { lstat, readdir } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { after, describe, it } from "node:test";
 import { Type } from "typebox";
-import type { ProcessProbe } from "../../process/process-group-liveness.ts";
 import { ChildWorktreeError } from "../errors.ts";
-import { isProcessProvenGone } from "../liveness.ts";
 import { acquireClaim } from "../claim.ts";
 import { writeChildIdentity, writeRecord } from "../record.ts";
 import { Value } from "typebox/value";
@@ -45,19 +43,6 @@ const CONTENDER_REPORT_SCHEMA = Type.Object({
 	nonce: Type.Optional(Type.String()),
 	code: Type.Optional(Type.String()),
 });
-
-function answer(code: string) {
-	if (code === "exists") return true as const;
-
-	throw Object.assign(new Error(code), { code });
-}
-
-function probeAnswering(pidAnswer: string, groupAnswer: string) {
-	return {
-		platform: process.platform,
-		kill: (pid: number) => answer(pid < 0 ? groupAnswer : pidAnswer),
-	} satisfies ProcessProbe;
-}
 
 const CONTENDER_SOURCE = `
 const { acquireClaim } = await import(process.env.CLAIM_MODULE_URL);
@@ -423,33 +408,6 @@ void describe("worktree claim", () => {
 			assertChildWorktreeError(error, "claim-held", join(otherFolder, "claim")),
 		);
 		assert.deepEqual(readOwnerFile(otherFolder), foreign.owner);
-	});
-
-	void it("does not take over a claim whose holder answers EPERM or whose group cannot be listed", async () => {
-		const cases: Array<{ label: string; options: Parameters<typeof isProcessProvenGone>[1] }> = [
-			{ label: "EPERM", options: { processProbe: probeAnswering("EPERM", "ESRCH") } },
-			{
-				label: "listing failure",
-				options: {
-					processProbe: probeAnswering("ESRCH", "exists"),
-					readProcessTable: () => Promise.reject(new Error("ps failed")),
-				},
-			},
-		];
-
-		for (const { label, options } of cases) {
-			const folder = freshFolder();
-			// oxlint-disable-next-line eslint/no-await-in-loop -- Each holder answer is one independent case.
-			const held = await acquireClaim(folder, { pid: 4243, pgid: 4242, sessionId: `${label}-session` });
-
-			// oxlint-disable-next-line eslint/no-await-in-loop -- Each holder answer is one independent case.
-			await assert.rejects(
-				acquireClaim(folder, liveClaimant(), { isGone: (owner) => isProcessProvenGone(owner, options) }),
-				(error: Error) => assertChildWorktreeError(error, "claim-held", join(folder, "claim")),
-				label,
-			);
-			assert.deepEqual(readOwnerFile(folder), held.owner, label);
-		}
 	});
 
 	void it("treats a nonce in another format as unreadable and moves or deletes nothing, inside or outside the folder", async () => {

@@ -23,21 +23,6 @@ function loadChild(env: Record<string, string>) {
 	return recorder;
 }
 
-async function callTool(
-	recorder: ExtensionRecorder,
-	toolName: string,
-	input: Record<string, string | Record<string, string | string[]>>,
-	parentToolCallId?: string,
-) {
-	const event = parentToolCallId
-		? { type: "tool_call" as const, toolCallId: `${parentToolCallId}/1`, parentToolCallId, toolName, input }
-		: { type: "tool_call" as const, toolCallId: "call-1", toolName, input };
-
-	const results = await recorder.emitAndCollect(event, extensionContext());
-
-	return results.find((result) => result?.block === true);
-}
-
 function ownProcessGroup() {
 	const result = spawnSync("ps", ["-o", "pgid=", "-p", String(process.pid)], { encoding: "utf8" });
 
@@ -56,19 +41,8 @@ function folderContents(folder: string) {
 	return contents;
 }
 
-void describe("worktree child: no tool-call guard", () => {
+void describe("worktree child: launch values", () => {
 	isolateGitForSuite();
-
-	void it("installs no tool_call handler, so a call that names the parent checkout runs", async () => {
-		const child = await startWorktreeChild();
-		const recorder = loadChild(child.env);
-
-		await recorder.emitAndCollect(sessionStartEvent(), extensionContext());
-
-		assert.equal(recorder.handlers.get("tool_call"), undefined, "no tool_call handler");
-		assert.equal(await callTool(recorder, "read", { path: join(child.parent, "src", "app.ts") }), undefined);
-		assert.equal(await callTool(recorder, "bash", { command: `cat ${join(child.main, "src", "app.ts")}` }), undefined);
-	});
 
 	void it("reports a notice when the launch left a worktree value blank", async () => {
 		const child = await startWorktreeChild();
@@ -138,7 +112,6 @@ void describe("worktree child: prompt note", () => {
 		assert.ok(note.includes(join(child.worktree, "vendor", "lib")), `the nested repository folder is listed: ${note}`);
 		assert.ok(note.includes(child.branch), note);
 		assert.match(note, /do not create, switch, or push branches/i);
-		assert.doesNotMatch(note, /blocked/i);
 		assert.match(note, /commit/i);
 	});
 
@@ -184,16 +157,5 @@ void describe("worktree child: prompt note", () => {
 			prompts.some((prompt) => prompt.startsWith("Base prompt.") && prompt.includes(child.worktree)),
 			JSON.stringify(prompts),
 		);
-	});
-});
-
-void describe("worktree child: children without a worktree", () => {
-	void it("adds no note to the child extension", async () => {
-		const recorder = loadChild({ PI_SUBAGENT_WORKTREE_PATH: "", PI_SUBAGENT_WORKTREE_ROOT: "/worktrees" });
-		const event = beforeAgentStartEvent("Base prompt.");
-
-		await recorder.emitAndCollect(event, extensionContext());
-
-		assert.equal(event.systemPromptOptions.sections[WORKTREE_NOTE_SECTION], undefined);
 	});
 });

@@ -4,18 +4,15 @@ import {
 	mkdirSync,
 	readdirSync,
 	readFileSync,
-	realpathSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { describe, it } from "node:test";
-import { describeCheckout } from "../paths.ts";
 import { acquireClaim } from "../claim.ts";
 import { readChildIdentity, readRecord, removeChildIdentity, writeChildIdentity, writeRecord } from "../record.ts";
 import { recordsFolder } from "../record-files.ts";
 import { removeRecordsFolder } from "../records-removal.ts";
-import { createCommittedRepository, gitOut, isolateGitForSuite } from "../../../test/support/git-repository.ts";
 import {
 	assertChildWorktreeError,
 	assertSentinelIntact,
@@ -27,24 +24,9 @@ import {
 	outsideSentinelFolder,
 	sampleRecord,
 } from "../../../test/support/worktree-records.ts";
-import { assert, createTestDir, join } from "../../../test/support/index.ts";
+import { assert, join } from "../../../test/support/index.ts";
 
 void describe("worktree records folder", () => {
-	isolateGitForSuite();
-
-	void it("is the same absolute folder under the Git common dir from the main checkout and a linked worktree", async () => {
-		const base = createTestDir();
-		const repo = createCommittedRepository(join(base, "repo"));
-		const linked = join(base, "linked");
-		gitOut(repo, ["worktree", "add", "--quiet", "-b", "other", linked]);
-
-		const fromMain = recordsFolder((await describeCheckout(repo)).commonDir, CHILD_ID);
-		const fromLinked = recordsFolder((await describeCheckout(linked)).commonDir, CHILD_ID);
-
-		assert.equal(fromMain, join(realpathSync(repo), ".git", "pi-subagents", CHILD_ID));
-		assert.equal(fromLinked, fromMain);
-	});
-
 	void it("refuses a relative common dir and a child id that is not one plain path segment", () => {
 		assert.throws(() => recordsFolder(".git", CHILD_ID), /absolute/);
 

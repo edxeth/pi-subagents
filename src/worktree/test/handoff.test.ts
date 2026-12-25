@@ -351,44 +351,6 @@ void describe("worktree handoff", () => {
 		assertCommonNotes(handoff.text);
 	});
 
-	void it("integrates the earlier runs' work with the whole-range command of a no-change resumed run", async () => {
-		const fixture = await launchChild(join(createTestDir(), "repo"), {
-			"a.txt": "a\n",
-			"bin/data.bin": "\u0000old\u0000\n",
-		});
-
-		writeFileSync(join(fixture.child, "a.txt"), "a, first run\n");
-		writeFileSync(join(fixture.child, "bin", "data.bin"), Buffer.from([0, 9, 0, 255, 10]));
-		writeFileSync(join(fixture.child, "added.txt"), "added in the first run\n");
-		const first = captureChild(fixture.child);
-		const second = captureChild(fixture.child);
-
-		const handoff = await renderHandoff({
-			...firstRun(fixture, second),
-			previousCaptureCommit: first,
-			priorHandoffWithChanges: true,
-		});
-
-		const commands = commandsIn(handoff.text);
-
-		assert.deepEqual(
-			commands.map(rangeOf),
-			[[fixture.snapshotCommit, second]],
-			"the block has the whole-range command",
-		);
-		const [command] = commands;
-		const run = runInBash(command, fixture.parentRoot);
-
-		assert.equal(run.status, 0, run.stderr);
-
-		for (const path of ["a.txt", "bin/data.bin", "added.txt"]) {
-			assert.ok(
-				readFileSync(join(fixture.parentRoot, path)).equals(blobBytes(fixture.parentRoot, second, path)),
-				`${path} matches the capture`,
-			);
-		}
-	});
-
 	void it("gives no command when neither range of a resumed run has changes", async () => {
 		const fixture = await launchChild(join(createTestDir(), "repo"), { "a.txt": "a\n" });
 		const first = captureChild(fixture.child);

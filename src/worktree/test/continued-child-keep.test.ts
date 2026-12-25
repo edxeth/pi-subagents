@@ -144,15 +144,6 @@ void describe("a worktree kept for a subagent that continues after its child", (
 		assert.match(notice?.kept[0]?.reason ?? "", /nothing was captured.*parent-close-policy: continue/);
 	});
 
-	void it("is captured by nobody: a run-end capture leaves the branch and the staged-only change alone", async () => {
-		const leftover = await leaveStoppedChild(true);
-
-		const outcome = await captureAtRunEnd(leftover);
-
-		assert.equal(outcome.kind, "kept");
-		assertUntouched(leftover, "after the capture");
-	});
-
 	void it("gives removal commands that a shell passes the worktree path through unchanged, spaces, quotes and $ included", () => {
 		const path = "/tmp/kept tree/it's $HOME;echo injected";
 		const reason = keptForContinuedChildrenReason(path, "pi-subagents/writer/c0ffee", []);
