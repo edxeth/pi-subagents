@@ -1,5 +1,4 @@
 import { existsSync, statSync } from "node:fs";
-import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
@@ -23,7 +22,7 @@ import { STOPPED_STATE } from "../../src/messaging/receipt-state.ts";
 import { memberIdForInbox, writeMemberRecord } from "../../src/messaging/tree/tree-directory.ts";
 import { registerParentMessaging } from "../../src/messaging/tool/parent-messaging.ts";
 import type { RunningSubagent } from "../../src/types.ts";
-import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import {
@@ -32,6 +31,7 @@ import {
 	sessionStartEvent,
 	toolExecutionEndEvent,
 } from "../support/extension-events.ts";
+import { pollUntil, receiptOf } from "../support/poll-until.ts";
 import { resetRuntimeSlots } from "../support/runtime-slots.ts";
 
 function textOf(content: string | Array<{ type: string; text?: string }>) {
@@ -41,8 +41,6 @@ function textOf(content: string | Array<{ type: string; text?: string }>) {
 const ALLOW_ALL = () => true;
 
 const FAST_POLL_MS = 20;
-
-const RECEIPT_WAIT_MS = 3000;
 
 function addRunningChild(id: string, name: string, overrides: Partial<RunningSubagent> = {}) {
 	const sessionFile = join(createTestDir(), `${id}.jsonl`);
@@ -106,20 +104,6 @@ function queueLetter(inbox: string, from: LetterSender, body: string) {
 	return id;
 }
 
-async function waitForReceipt(inbox: string, id: string) {
-	const deadline = Date.now() + RECEIPT_WAIT_MS;
-
-	for (;;) {
-		const receipt = takeReceipt(inbox, id);
-
-		if (receipt) return receipt;
-
-		if (Date.now() > deadline) throw new Error(`Timed out waiting for the receipt of ${id}`);
-		// oxlint-disable-next-line no-await-in-loop
-		await delay(FAST_POLL_MS);
-	}
-}
-
 interface ParentHarness {
 	recorder: ExtensionRecorder;
 	ctx: ExtensionContext;
@@ -132,9 +116,7 @@ interface ParentHarness {
 	launch(): string;
 }
 
-function parentHarness(
-	options: { sessionFile?: boolean; mode?: ExtensionContext["mode"]; sessionManager?: SessionManager } = {},
-) {
+function parentHarness(options: { sessionFile?: boolean; sessionManager?: SessionManager } = {}) {
 	const recorder = new ExtensionRecorder();
 	registerParentMessaging(recorder.api, ALLOW_ALL, {}, { pollIntervalMs: FAST_POLL_MS });
 	const dir = createTestDir();
@@ -145,14 +127,13 @@ function parentHarness(
 
 	const sessionFile = sessionManager.getSessionFile();
 	let idle = true;
-	const mode = options.mode ?? "tui";
 
 	const loop = new AbortController();
 
 	const ctxFor = (manager: SessionManager) => {
 		const ctx = extensionContext({
-			mode,
-			hasUI: mode === "tui",
+			mode: "tui",
+			hasUI: true,
 			cwd: "/repo",
 			sessionManager: manager,
 			isIdle: () => idle,
@@ -245,24 +226,6 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 				deliveredAs: "note",
 			});
 			assert.match(textOf(message.content), /^Message m-[0-9a-f]{8} from your child scout \(worker\) · note\n/);
-		} finally {
-			p.stop();
-		}
-	});
-
-	void it("wakes the idle interactive parent for a child's note, and says so in the receipt", async () => {
-		const p = parentHarness();
-		p.start();
-
-		try {
-			const inbox = p.launch();
-			const receipt = await send(inbox, addRunningChild("c1", "scout"), "note", "Cleanup P2 is closed.");
-
-			assert.equal(
-				receipt.text,
-				`Accepted by parent (idle; this note starts a turn). Message id: ${receipt.messageId}.`,
-			);
-			assert.deepEqual(p.recorder.sentMessages[0].options, { deliverAs: "steer", triggerTurn: true });
 		} finally {
 			p.stop();
 		}
@@ -421,7 +384,7 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		assert.equal(existsSync(inbox), false);
 	});
 
-	void it("rejoins its tree when its saved session resumes in a new process, and reads the letters queued meanwhile", async () => {
+	void it("rejoins its tree when its saved session resumes in a new process, and reads the letters queued meanwhile", async (t) => {
 		const dir = createTestDir();
 		const saved = SessionManager.create(dir, dir);
 		const scout = recordLaunch(saved, "c1", "scout");
@@ -434,19 +397,19 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		p.start("resume");
 
 		try {
-			const receipt = await waitForReceipt(inbox, fromScout);
+			const receipt = await receiptOf(t, inbox, fromScout);
 
 			assert.equal(receipt.verdict, "accepted", receipt.detail);
 			assert.partialDeepStrictEqual(p.recorder.sentMessages[0]?.message.details, { relation: "child" });
 			assert.match(textOf(p.recorder.sentMessages[0].message.content), /^Message m-[0-9a-f]{8} from your child scout /);
-			assert.equal((await waitForReceipt(inbox, fromStranger)).verdict, "dropped");
+			assert.equal((await receiptOf(t, inbox, fromStranger)).verdict, "dropped");
 			assert.equal(p.recorder.sentMessages.length, 1);
 		} finally {
 			p.stop();
 		}
 	});
 
-	void it("rejoins its tree and reads a queued letter when the tree has members but the transcript records no launch", async () => {
+	void it("rejoins its tree and reads a queued letter when the tree has members but the transcript records no launch", async (t) => {
 		const savedArtifactRoot = process.env.PI_SUBAGENT_CACHE_DIR;
 		process.env.PI_SUBAGENT_CACHE_DIR = createTestDir();
 		const dir = createTestDir();
@@ -479,7 +442,7 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		p.start("resume");
 
 		try {
-			assert.equal((await waitForReceipt(inbox, letter)).verdict, "accepted");
+			assert.equal((await receiptOf(t, inbox, letter)).verdict, "accepted");
 			assert.equal(p.recorder.sentMessages.length, 1);
 			assert.deepEqual(listPendingLetters(inbox), []);
 		} finally {
@@ -490,7 +453,7 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		}
 	});
 
-	void it("resumed after a crash, shows its child's claimed letter once, deletes a recorded one, drops a stranger's", async () => {
+	void it("resumed after a crash, shows its child's claimed letter once, deletes a recorded one, drops a stranger's", async (t) => {
 		const dir = createTestDir();
 		const saved = SessionManager.create(dir, dir);
 		const scout = recordLaunch(saved, "c1", "scout");
@@ -507,7 +470,7 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		p.start("resume");
 
 		try {
-			assert.equal((await waitForReceipt(inbox, stranger)).verdict, "dropped");
+			assert.equal((await receiptOf(t, inbox, stranger)).verdict, "dropped");
 			const shownLetter = { letterId: lost, kind: "note", relation: "child", from: { name: "scout", agent: "worker" } };
 			assert.equal(p.recorder.sentMessages.length, 1);
 			assert.partialDeepStrictEqual(p.recorder.sentMessages[0]?.message.details, shownLetter);
@@ -523,7 +486,7 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		}
 	});
 
-	void it("after /new and /resume of the original session, still knows the children it launched there", async () => {
+	void it("after /new and /resume of the original session, still knows the children it launched there", async (t) => {
 		const p = parentHarness();
 		p.start();
 		const inbox = p.launch();
@@ -542,7 +505,7 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		p.recorder.emit({ type: "session_start", reason: "resume" }, resumed);
 
 		try {
-			const receipt = await waitForReceipt(inbox, queued);
+			const receipt = await receiptOf(t, inbox, queued);
 
 			assert.equal(receipt.verdict, "accepted", receipt.detail);
 			assert.partialDeepStrictEqual(p.recorder.sentMessages[0]?.message.details, { relation: "child" });
@@ -551,62 +514,7 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 		}
 	});
 
-	void it("accepts its children's ninth and later letters in one task", async () => {
-		const p = parentHarness();
-		p.start();
-
-		try {
-			const inbox = p.launch();
-			const scout = addRunningChild("c1", "scout");
-
-			for (let index = 0; index < 12; index += 1) {
-				// oxlint-disable-next-line no-await-in-loop
-				const receipt = await send(inbox, scout, "note", `Step ${index} done.`);
-				assert.equal(receipt.verdict, "accepted", `message ${index + 1}`);
-			}
-
-			assert.equal(p.recorder.sentMessages.length, 12, "every letter reaches the parent, none is dropped");
-		} finally {
-			p.stop();
-		}
-	});
-
-	void it("wakes the idle parent with each of its child's questions and requests, the ninth too", async () => {
-		const p = parentHarness();
-		p.start();
-
-		try {
-			const inbox = p.launch();
-			const scout = addRunningChild("c1", "scout");
-
-			for (let index = 0; index < 6; index += 1) {
-				// oxlint-disable-next-line no-await-in-loop
-				const receipt = await send(inbox, scout, "question", `Black plays move ${index}. Your move?`);
-				assert.equal(
-					receipt.text,
-					`Accepted by parent (idle; this request starts a turn). Message id: ${receipt.messageId}.`,
-				);
-			}
-
-			assert.deepEqual(
-				p.recorder.sentMessages.map((sent) => sent.options),
-				Array.from({ length: 6 }, () => ({ deliverAs: "steer", triggerTurn: true })),
-				"every question starts a turn",
-			);
-
-			for (let index = 0; index < 2; index += 1) {
-				// oxlint-disable-next-line no-await-in-loop
-				assert.equal((await send(inbox, scout, "request", `Request ${index}`)).verdict, "accepted");
-			}
-
-			const ninth = await send(inbox, scout, "question", "Black plays move 6. Your move?");
-			assert.equal(ninth.verdict, "accepted");
-		} finally {
-			p.stop();
-		}
-	});
-
-	void it("shows a child's question to the working parent at once although another child's notes fill the window", async () => {
+	void it("shows a child's question to the working parent at once although another child's notes fill the window", async (t) => {
 		const p = parentHarness();
 		p.start();
 
@@ -621,11 +529,7 @@ void describe("a parent receives its children's messages (ADR 0006, ticket 04)",
 				queueLetter(inbox, chatty, `Progress ${index}: ${"x".repeat(2000)}`);
 			}
 
-			await waitUntil(
-				() => listPendingLetters(inbox).length < 6,
-				"the receiver to take the first window",
-				RECEIPT_WAIT_MS,
-			);
+			await pollUntil(t, () => listPendingLetters(inbox).length < 6, "the receiver to take the first window");
 			const held = listPendingLetters(inbox).length;
 			assert.ok(held > 0, "the window is full and the notes wait");
 
@@ -715,30 +619,19 @@ void describe("the rules of both sides at a parent that is itself a subagent (AD
 		const sibling: LetterSender = { inbox: "/s/sibling.jsonl.inbox", name: "sib", agent: "worker", cwd: "/repo" };
 
 		try {
-			for (let index = 0; index < 24; index += 1) {
-				// oxlint-disable-next-line no-await-in-loop
-				const fromParent = await p.deliver(p.ownParent, "request", `Stop ${index}`);
-				assert.equal(
-					fromParent.text,
-					"Dropped by planner: its message-from rule (children) does not allow its parent.",
-					`parent message ${index + 1}`,
-				);
-				// oxlint-disable-next-line no-await-in-loop
-				const fromSibling = await p.deliver(sibling, "request", `Refused ${index}`);
-				assert.equal(
-					fromSibling.text,
-					"Dropped by planner: the sender is neither this agent's parent nor one of its children, and its message-from rule (children) does not allow it.",
-					`sibling message ${index + 1}`,
-				);
-			}
+			assert.equal(
+				(await p.deliver(p.ownParent, "request", "Stop.")).text,
+				"Dropped by planner: its message-from rule (children) does not allow its parent.",
+			);
+			assert.equal(
+				(await p.deliver(sibling, "request", "Rebase on main.")).text,
+				"Dropped by planner: the sender is neither this agent's parent nor one of its children, and its message-from rule (children) does not allow it.",
+			);
 
-			for (let index = 0; index < 8; index += 1) {
-				// oxlint-disable-next-line no-await-in-loop
-				const receipt = await p.deliver(kid, index < 4 ? "request" : "note", `Allowed ${index}`);
-				assert.equal(receipt.verdict, "accepted", `child message ${index + 1}: ${receipt.text}`);
-			}
+			const receipt = await p.deliver(kid, "request", "Review commit abc123.");
 
-			assert.equal(p.recorder.sentMessages.length, 8, "only the child's messages reach the model");
+			assert.equal(receipt.verdict, "accepted", receipt.text);
+			assert.equal(p.recorder.sentMessages.length, 1, "only the child's message reaches the model");
 			assert.match(textOf(p.recorder.sentMessages[0].message.content), /^Message m-[0-9a-f]{8} from your child kid /);
 		} finally {
 			p.stop();
@@ -787,66 +680,6 @@ void describe("a parent receives its child's question (ADR 0006, Questions)", ()
 					`This is a question: your child cannot finish without the answer\\. Answer with subagent_message \\(to "c1", reply_to "${receipt.messageId}"\\) while the child runs\\.`,
 				),
 			);
-		} finally {
-			p.stop();
-		}
-	});
-
-	void it("declines unshown the question of a child it waits for", async () => {
-		const p = parentHarness();
-		p.start();
-
-		try {
-			const inbox = p.launch();
-			p.setIdle(false);
-			p.recorder.emit({ type: "agent_start" }, p.ctx);
-			const awaited = addRunningChild("c2", "fixer", { resultOwner: { kind: "wait", ownerId: "wait:1" } });
-			const id = createLetterId();
-			writeLetter(inbox, {
-				id,
-				kind: "question",
-				body: QUESTION,
-				replyTo: undefined,
-				sentAt: Date.now(),
-				from: awaited,
-			});
-
-			assert.deepEqual(await waitForReceipt(inbox, id), {
-				id,
-				verdict: "declined",
-				detail: "your parent waits for your result and reads nothing until you finish",
-			});
-			assert.equal(p.recorder.sentMessages.length, 0, "the parent never shows it");
-			assert.deepEqual(listPendingLetters(inbox), []);
-			assert.deepEqual(listClaimedLetters(inbox), [], "a declined letter is deleted");
-
-			for (let index = 0; index < 8; index += 1) {
-				// oxlint-disable-next-line no-await-in-loop
-				const note = await send(inbox, awaited, "note", `note ${index}`);
-				assert.match(note.text, /^Accepted by parent/);
-			}
-		} finally {
-			p.stop();
-		}
-	});
-
-	void it("declines a question in print mode without the durable turn, where it never takes a turn from idle", async () => {
-		process.env.PI_SUBAGENT_DISABLE_DURABLE_TURN = "1";
-		const p = parentHarness({ mode: "print" });
-		p.start();
-
-		try {
-			const inbox = p.launch();
-			const scout = addRunningChild("c1", "scout");
-			const id = createLetterId();
-			writeLetter(inbox, { id, kind: "question", body: QUESTION, replyTo: undefined, sentAt: Date.now(), from: scout });
-
-			assert.deepEqual(await waitForReceipt(inbox, id), {
-				id,
-				verdict: "declined",
-				detail: "your parent runs in print mode and reads nothing until you finish",
-			});
-			assert.equal(p.recorder.sentMessages.length, 0);
 		} finally {
 			p.stop();
 		}

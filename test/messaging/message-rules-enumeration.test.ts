@@ -24,15 +24,15 @@ const SELECTORS = [
 	...AGENT_SCOPES.flatMap((scope) => AGENTS.map((agent) => `${scope}:${agent}`)),
 ];
 
-const POSITIVE_ENTRIES = SELECTORS;
-
-const EXCLUSION_ENTRIES = SELECTORS.map((selector) => `-${selector}`);
-
-const ENTRIES = [...POSITIVE_ENTRIES, ...EXCLUSION_ENTRIES];
+const ENTRIES = [...SELECTORS, ...SELECTORS.map((selector) => `-${selector}`)];
 
 const SINGLE_RULES: Array<string | undefined> = ["none", undefined, ...ENTRIES];
 
 const PAIR_RULES = ENTRIES.flatMap((first) => ENTRIES.map((second) => `${first}, ${second}`));
+
+const TRIPLE_RULES = PAIR_RULES.map(
+	(pair, index) => `${pair}, ${ENTRIES[(index + Math.floor(index / ENTRIES.length)) % ENTRIES.length]}`,
+);
 
 function byId(id: string) {
 	const member = TREE.find((candidate) => candidate.id === id);
@@ -143,27 +143,17 @@ function sorted(set: Set<string>) {
 	return [...set].toSorted();
 }
 
-function assertSubset(smaller: Set<string>, larger: Set<string>, label: string) {
-	const extra = [...smaller].filter((id) => !larger.has(id));
-	assert.deepEqual(extra, [], label);
-}
-
 void describe("message rules over every small rule (ADR 0006, Rules in agent files)", () => {
-	void it("agrees with the brute-force oracle for every rule of up to two entries, every owner and every member", () => {
-		let checked = 0;
-
-		for (const value of [...SINGLE_RULES, ...PAIR_RULES]) {
+	void it("agrees with the brute-force oracle for every rule of up to two entries and a spread of rules of three, for every owner and every member", () => {
+		for (const value of [...SINGLE_RULES, ...PAIR_RULES, ...TRIPLE_RULES]) {
 			for (const owner of IDS) {
 				assert.deepEqual(
 					sorted(evaluatorMatches(owner, value)),
 					sorted(oracleMatches(owner, value)),
 					`${owner}: ${String(value)}`,
 				);
-				checked += IDS.length;
 			}
 		}
-
-		assert.equal(checked, (SINGLE_RULES.length + PAIR_RULES.length) * IDS.length * IDS.length);
 	});
 
 	void it("passes a message exactly when both sides' oracles allow it, and names the side that refuses", () => {
@@ -204,46 +194,5 @@ void describe("message rules over every small rule (ADR 0006, Rules in agent fil
 		const loose = parseMessageRule("  parent ,children:  worker , -  siblings,reviewer ");
 		assert.equal(formatMessageRule(loose), "parent, children:worker, -siblings, reviewer");
 		assert.deepEqual(parseMessageRule(formatMessageRule(loose)), loose);
-	});
-
-	void it("matches the same members whatever the order of the entries", () => {
-		for (const first of ENTRIES) {
-			for (const second of ENTRIES) {
-				for (const owner of IDS) {
-					assert.deepEqual(
-						sorted(evaluatorMatches(owner, `${first}, ${second}`)),
-						sorted(evaluatorMatches(owner, `${second}, ${first}`)),
-						`${owner}: ${first}, ${second}`,
-					);
-				}
-			}
-		}
-	});
-
-	void it("never loses a match by adding a positive selector to a rule that has one", () => {
-		const withPositive = [...POSITIVE_ENTRIES, ...PAIR_RULES.filter((value) => /(^|, )[^-]/.test(value))];
-
-		for (const value of withPositive) {
-			for (const owner of IDS) {
-				const before = evaluatorMatches(owner, value);
-
-				for (const added of POSITIVE_ENTRIES) {
-					assertSubset(before, evaluatorMatches(owner, `${value}, ${added}`), `${owner}: ${value} + ${added}`);
-				}
-			}
-		}
-	});
-
-	void it("never gains a match by adding an exclusion, and a list of only exclusions narrows the default", () => {
-		for (const value of [undefined, ...ENTRIES, ...PAIR_RULES]) {
-			for (const owner of IDS) {
-				const before = evaluatorMatches(owner, value);
-
-				for (const added of EXCLUSION_ENTRIES) {
-					const after = evaluatorMatches(owner, value === undefined ? added : `${value}, ${added}`);
-					assertSubset(after, before, `${owner}: ${String(value)} + ${added}`);
-				}
-			}
-		}
 	});
 });

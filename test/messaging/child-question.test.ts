@@ -32,10 +32,11 @@ import {
 	textOf,
 } from "../support/child-question.ts";
 import { afterEach, assert, createTestDir, describe, it } from "../support/index.ts";
-import { extensionContext, toolContext } from "../support/extension-context.ts";
+import { extensionContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { readMessageLog } from "../support/message-log.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "../support/extension-events.ts";
+import { pollUntil } from "../support/poll-until.ts";
 import { resetRuntimeSlots } from "../support/runtime-slots.ts";
 
 function newParentSession() {
@@ -194,6 +195,7 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.equal(result.terminate, true);
 		assert.deepEqual(parent.sentMessages, [], "the parent never shows the declined question");
 		assert.deepEqual(listPendingLetters(child.parentInbox), []);
+		assert.deepEqual(listClaimedLetters(child.parentInbox), [], "a declined letter is deleted");
 		assert.deepEqual(sidecar(child.sessionFile), { type: "ping", name: "scout", message: QUESTION, outputTokens: 0 });
 		t.mock.timers.tick(0);
 		assert.equal(child.shutdowns(), 1, "the session is asked to shut down");
@@ -529,12 +531,7 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		assert.match(textOf(queued), /^Queued for parent: no receipt yet\./);
 
 		answerLetters(child.parentInbox, "declined", "your parent waits for your result");
-		const until = performance.now() + 3000;
-
-		while (sidecar(child.sessionFile) === undefined && performance.now() < until) {
-			// oxlint-disable-next-line no-await-in-loop -- The late-receipt watch polls on a real interval; only setTimeout is mocked here
-			await new Promise((resolve) => setImmediate(resolve));
-		}
+		await pollUntil(t, () => sidecar(child.sessionFile), "the outcome after the late decline");
 
 		assert.deepEqual(sidecar(child.sessionFile), { type: "ping", name: "scout", message: QUESTION, outputTokens: 0 });
 		t.mock.timers.tick(0);
@@ -596,14 +593,7 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 			verdict: "declined",
 			detail: "your parent waits for your result",
 		});
-		const until = performance.now() + 3000;
-
-		while (openQuestion() !== undefined && performance.now() < until) {
-			// oxlint-disable-next-line no-await-in-loop
-			await new Promise((resolve) => setImmediate(resolve));
-		}
-
-		assert.equal(openQuestion(), undefined, "the decline withdrew the question");
+		await pollUntil(t, () => openQuestion() === undefined, "the late decline to withdraw the question");
 		const settlement = settlementOf(id ?? "");
 		assert.match(
 			settlement?.as === "withdrawn" ? (settlement.reason ?? "") : "",
@@ -815,30 +805,5 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 
 		const next = await drive(t, child.ask({}), () => answerLetters(child.parentInbox, "accepted", "idle"));
 		assert.match(textOf(next), /^Accepted by parent/);
-	});
-
-	void it("the top-level session has no parent: its question to a child is refused before writing", async () => {
-		const top = new ExtensionRecorder();
-		registerParentMessaging(top.api, () => true, {});
-		const childSession = join(createTestDir(), "fixer.jsonl");
-		runningSubagents.set("c9", {
-			id: "c9",
-			name: "fixer",
-			task: "t",
-			mode: "background",
-			executionState: "running",
-			deliveryState: "detached",
-			parentClosePolicy: "terminate",
-			startTime: 0,
-			sessionFile: childSession,
-		});
-		const tool = top.tools.get("subagent_message");
-		assert.ok(tool);
-
-		await assert.rejects(
-			tool.execute("call", { to: "fixer", message: QUESTION, kind: "question" }, undefined, undefined, toolContext()),
-			/^Error: Refused: a question goes only from a child to its own parent\. Use kind "request" to ask for an answer\.$/,
-		);
-		assert.deepEqual(listPendingLetters(inboxPathForSession(childSession)), []);
 	});
 });

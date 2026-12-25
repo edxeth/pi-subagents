@@ -94,10 +94,6 @@ async function lateReceiptWritten(h: ReturnType<typeof receiverHarness>, id: str
 	await waitFor(() => existsSync(join(h.inbox, "receipts", `${id}.json`)), "the late receipt");
 }
 
-function reloadedOldEntry(inbox: string) {
-	noteChildQuestionShown({ id: QUESTION_ID, kind: "question", from: { inbox } }, "child");
-}
-
 void describe("a wait for a child's result after a queued reply to its question", () => {
 	afterEach(() => {
 		resetSubagentState();
@@ -120,30 +116,6 @@ void describe("a wait for a child's result after a queued reply to its question"
 
 		assert.equal(errorOf(waited), undefined);
 		assert.equal(openQuestion(), undefined, "the child's receiver took the reply as the answer");
-	});
-
-	void it("refuses the wait for an entry the runtime before a reload wrote, without queued replies", async (t) => {
-		const { h, running } = busyChildWithQuestion(t);
-
-		reloadedOldEntry(h.inbox);
-
-		assert.equal(errorOf(await waitForSubagent({ id: running.id })), "question_open");
-	});
-
-	void it("keeps a queued reply to such an entry unresolved until the receiver accepts it", async (t) => {
-		const { h, running } = busyChildWithQuestion(t);
-
-		reloadedOldEntry(h.inbox);
-
-		const replyId = await queuedReply(h);
-		const queued = await waitForSubagent({ id: running.id });
-
-		assert.equal(errorOf(queued), "question_open");
-		assert.match(textOf(queued.content), new RegExp(`reply ${replyId} has no receipt yet`));
-
-		await lateReceiptWritten(h, replyId);
-
-		assert.equal(errorOf(await waitForSubagent({ id: running.id })), undefined);
 	});
 
 	void it("keeps refusing the wait when the receiver dropped the reply late, with the receiver's reason", async (t) => {

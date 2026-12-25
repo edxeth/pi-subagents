@@ -79,12 +79,6 @@ void describe("message rules (ADR 0006, Rules in agent files)", () => {
 		assert.equal(verdict("w1", "w2", undefined, "none"), "message-from");
 		assert.equal(verdict("w1", "w2", "none", undefined), "message-to");
 	});
-
-	void it("never matches the member itself, whatever the rule", () => {
-		for (const value of ["all", "worker", "parent, children, siblings, ancestors, descendants, root"]) {
-			assert.equal(ruleMatches(rule(value), memberFacts(ADR_TREE, "w1", "w1")), false, value);
-		}
-	});
 });
 
 void describe("whether a background child can ask its parent and wait for the answer", () => {

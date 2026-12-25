@@ -276,7 +276,7 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 		}
 	});
 
-	void it("refuses before writing: an unknown address, an oversized body", async () => {
+	void it("refuses an address it cannot reach before writing", async () => {
 		const parentInbox = inboxPathForSession(join(createTestDir(), "parent.jsonl"));
 		const child = loadChild(childEnv(childSessionFile(), parentInbox));
 		child.close();

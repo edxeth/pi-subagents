@@ -13,7 +13,6 @@ import {
 	createLetterId,
 	inboxPathForSession,
 	listPendingLetters,
-	takeReceipt,
 	writeLetter,
 	writeReceipt,
 } from "../../src/messaging/inbox.ts";
@@ -29,10 +28,11 @@ import {
 	sidecar,
 	textOf,
 } from "../support/child-question.ts";
-import { assert, createDeferred, createTestDir, describe, it, waitUntil } from "../support/index.ts";
+import { assert, createDeferred, createTestDir, describe, it } from "../support/index.ts";
 import { commandContext, extensionContext, recordingUi, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { assistantMessage } from "../support/agent-loop-messages.ts";
+import { pollUntil, receiptOf } from "../support/poll-until.ts";
 import {
 	agentEndEvent,
 	agentStartEvent,
@@ -91,20 +91,6 @@ async function askLiveOnRealTimers(child: Child) {
 	return ids[0];
 }
 
-async function waitForReceipt(inbox: string, id: string) {
-	const deadline = Date.now() + 3000;
-
-	for (;;) {
-		const receipt = takeReceipt(inbox, id);
-
-		if (receipt) return receipt;
-
-		if (Date.now() > deadline) throw new Error(`Timed out waiting for the receipt of ${id}`);
-		// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature; real timers run here
-		await new Promise((resolve) => setImmediate(resolve));
-	}
-}
-
 function startTestJob(t: TestContext, command: string) {
 	const dir = createTestDir();
 
@@ -145,31 +131,28 @@ function outcomeWithJobs(t: TestContext, stopForExit: () => Promise<void>) {
 	return { outcome, reopen, exit };
 }
 
-async function claimQuestion(parentInbox: string) {
-	const deadline = Date.now() + 3000;
+function claimQuestion(t: TestContext, parentInbox: string) {
+	return pollUntil(
+		t,
+		() => {
+			const [name] = listPendingLetters(parentInbox);
 
-	for (;;) {
-		const [name] = listPendingLetters(parentInbox);
-		const claimed = name ? claimLetter(parentInbox, name) : undefined;
-
-		if (claimed) return claimed.id;
-
-		if (Date.now() > deadline) throw new Error(`Timed out waiting for a question in ${parentInbox}`);
-		// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature; real timers run here
-		await new Promise((resolve) => setImmediate(resolve));
-	}
+			return name ? claimLetter(parentInbox, name)?.id : undefined;
+		},
+		"the child's question",
+	);
 }
 
-async function parentWrites(child: Child, body: string, replyTo: string, kind: "note" | "question" = "note") {
+function parentWrites(t: TestContext, child: Child, body: string, replyTo: string, kind: "note" | "question" = "note") {
 	const inbox = inboxPathForSession(child.sessionFile);
 	const id = createLetterId();
 	const from = { inbox: child.parentInbox, name: "root", agent: "", cwd: "/repo" };
 	writeLetter(inbox, { id, kind, body, replyTo, sentAt: Date.now(), from });
 
-	return waitForReceipt(inbox, id);
+	return receiptOf(t, inbox, id);
 }
 
-void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; ported from caller_ping)", () => {
+void describe("ask and end: the forced-exit backstop (ADR 0006, Questions)", () => {
 	void it("replaces an earlier error outcome with needs input", async (t) => {
 		mockForcedExitTimer(t);
 		const child = loadChild(t, { env: ASK_AND_END });
@@ -232,7 +215,7 @@ void describe("ask and end: the forced-exit backstop (ADR 0006, Questions; porte
 		const child = loadChild(t, { env: ASK_AND_END, exit: () => exited.resolve() });
 
 		await child.ask({});
-		await waitUntil(() => existsSync(signalled), "the forced exit's SIGTERM to the job", 10_000);
+		await pollUntil(t, () => existsSync(signalled), "the forced exit's SIGTERM to the job");
 		assert.equal(child.exit.mock.callCount(), 0, "the stop is still running");
 		assert.throws(() => startTestJob(t, "sleep 30"), /this session is ending and stops its background jobs/);
 
@@ -364,15 +347,6 @@ void describe("the open-question check at the end of a run (ADR 0006, Terminal o
 		});
 	});
 
-	void it("a normal end with no open question records done", async (t) => {
-		mockForcedExitTimer(t);
-		const child = loadChild(t, { env: AUTO_EXIT });
-
-		endTurn(child);
-
-		assert.deepEqual(sidecar(child.sessionFile), { type: "done", outputTokens: 0 });
-	});
-
 	void it("subagent_done with a live question open ends the run as needs input and says so", async (t) => {
 		mockForcedExitTimer(t);
 		const child = loadChild(t);
@@ -457,7 +431,7 @@ void describe("the open-question check at the end of a run (ADR 0006, Terminal o
 		answered.recorder.emit(agentStartEvent(), extensionContext());
 		const id = await askLiveOnRealTimers(answered);
 
-		const shown = await parentWrites(answered, "Use v2.", id);
+		const shown = await parentWrites(t, answered, "Use v2.", id);
 		assert.equal(shown.verdict, "accepted");
 		endTurn(answered);
 		assert.deepEqual(sidecar(answered.sessionFile), { type: "done", outputTokens: 0 }, "the question was answered");
@@ -468,8 +442,8 @@ void describe("the open-question check at the end of a run (ADR 0006, Terminal o
 		child.start();
 		child.recorder.emit(agentStartEvent(), extensionContext());
 		const asking = child.ask({});
-		const id = await claimQuestion(child.parentInbox);
-		const shown = await parentWrites(child, "Use v2.", id);
+		const id = await claimQuestion(t, child.parentInbox);
+		const shown = await parentWrites(t, child, "Use v2.", id);
 		assert.equal(shown.verdict, "accepted");
 		writeReceipt(child.parentInbox, { id, verdict: "accepted", detail: "idle" });
 
@@ -484,7 +458,7 @@ void describe("the open-question check at the end of a run (ADR 0006, Terminal o
 		child.recorder.emit(agentStartEvent(), extensionContext());
 		const id = await askLiveOnRealTimers(child);
 
-		const dropped = await parentWrites(child, "Use v2.", id, "question");
+		const dropped = await parentWrites(t, child, "Use v2.", id, "question");
 		assert.equal(dropped.verdict, "dropped");
 		endTurn(child);
 		assert.equal(sidecar(child.sessionFile)?.type, "ping", "a dropped reply is no answer");

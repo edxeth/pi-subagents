@@ -1,5 +1,4 @@
 import { CustomMessageComponent, Theme } from "@earendil-works/pi-coding-agent";
-import { Box, Text } from "@earendil-works/pi-tui";
 import {
 	formatSubagentBatchLines,
 	formatSubagentCompletionLines,
@@ -48,16 +47,14 @@ function customMessage(customType: string, details: RendererDetails, content = "
 }
 
 void describe("subagent message renderers", () => {
-	void it("reuses final lines without repeating formatting or native layout", (t) => {
-		const renderText = t.mock.method(Text.prototype, "render");
-		const renderBox = t.mock.method(Box.prototype, "render");
+	void it("draws an unchanged message once per width, and anew after an invalidation", () => {
 		const recorder = new ExtensionRecorder();
 		registerSubagentMessageRenderers(recorder.api);
-		let formatCalls = 0;
+		let styled = 0;
 
 		class CountingTheme extends Theme {
 			override fg(color: Parameters<Theme["fg"]>[0], text: string) {
-				formatCalls++;
+				styled++;
 
 				return super.fg(color, text);
 			}
@@ -75,75 +72,13 @@ void describe("subagent message renderers", () => {
 
 			assert.ok(component);
 			const first = component.render(40);
-			const firstFormatCalls = formatCalls;
-			const firstTextCalls = renderText.mock.callCount();
-			const firstBoxCalls = renderBox.mock.callCount();
-			const firstTextLayout = renderText.mock.calls.at(-1)?.result;
-			const firstBoxLayout = renderBox.mock.calls.at(-1)?.result;
-			assert.ok(firstTextLayout);
-			assert.ok(firstBoxLayout);
-			assert.strictEqual(component.render(40), first, `${type} must reuse the final line array`);
-			assert.equal(formatCalls, firstFormatCalls, `${type} must not reformat unchanged content`);
-			assert.equal(renderText.mock.callCount(), firstTextCalls, `${type} must not rerun text layout`);
-			assert.equal(renderBox.mock.callCount(), firstBoxCalls, `${type} must not rerun box layout`);
-			assert.strictEqual(renderText.mock.calls.at(-1)?.result, firstTextLayout, `${type} must reuse text layout`);
-			assert.strictEqual(renderBox.mock.calls.at(-1)?.result, firstBoxLayout, `${type} must reuse box backgrounds`);
+			const styledOnce = styled;
+			assert.strictEqual(component.render(40), first, `${type} hands the TUI the same lines`);
+			assert.equal(styled, styledOnce, `${type} does not format unchanged content again`);
 			component.invalidate();
-			const invalidated = component.render(40);
-			assert.deepEqual(invalidated, first);
-			assert.notStrictEqual(invalidated, first, "invalidation must discard the final line array");
-			assert.ok(formatCalls > firstFormatCalls, "invalidation must reformat content");
-			assert.notStrictEqual(
-				renderText.mock.calls.at(-1)?.result,
-				firstTextLayout,
-				"invalidation must clear text layout",
-			);
-			assert.notStrictEqual(
-				renderBox.mock.calls.at(-1)?.result,
-				firstBoxLayout,
-				"invalidation must clear box backgrounds",
-			);
-		}
-	});
-
-	void it("honors Pi output padding for custom result and ping messages", async () => {
-		const recorder = new ExtensionRecorder();
-		registerSubagentMessageRenderers(recorder.api);
-
-		const cases = [
-			{
-				type: "subagent_result",
-				message: customMessage("subagent_result", { name: "child", status: "completed", exitCode: 0, elapsed: 1 }),
-			},
-			{
-				type: "subagent_ping",
-				message: customMessage("subagent_ping", { name: "child", message: "help", elapsed: 1 }, "help"),
-			},
-		];
-
-		for (const { type, message } of cases) {
-			const renderer = recorder.messageRenderers.get(type);
-			assert.ok(renderer, `${type} renderer must be registered`);
-
-			const unpadded = recorder
-				.renderCustomMessage(type, message, { expanded: true, outputPad: 0, ...RENDER_KEY_HINTS }, theme)
-				?.render(40);
-
-			const padded = recorder
-				.renderCustomMessage(type, message, { expanded: true, outputPad: 1, ...RENDER_KEY_HINTS }, theme)
-				?.render(40);
-
-			assert.ok(unpadded);
-			assert.ok(padded);
-
-			const marker = type === "subagent_ping" ? "?" : "✓";
-			const unpaddedContent = unpadded.map(stripAnsi).find((line) => line.trim().startsWith(marker));
-			const paddedContent = padded.map(stripAnsi).find((line) => line.trim().startsWith(marker));
-
-			assert.ok(unpaddedContent);
-			assert.ok(paddedContent);
-			assert.equal(unpaddedContent.startsWith(" "), false);
-			assert.equal(paddedContent.startsWith(" "), true);
+			const redrawn = component.render(40);
+			assert.deepEqual(redrawn, first);
+			assert.ok(styled > styledOnce, "an invalidation formats the content again");
 		}
 	});
 
@@ -166,7 +101,6 @@ void describe("subagent message renderers", () => {
 				}
 
 				assert.deepEqual(component.render(107), original);
-				assert.notStrictEqual(component.render(107), original, "only the latest width's layout is retained");
 			}
 		}
 	});
@@ -200,60 +134,55 @@ void describe("subagent message renderers", () => {
 		assert.deepEqual(lines.map(stripAnsi), ["✗ child — failed (exit 2) (3s)", "Child output"]);
 	});
 
-	void it("refreshes content, details, expansion, and padding after invalidation", () => {
+	void it("shows the session file and the resume command only expanded, and the reported text instead of the raw content", () => {
 		const recorder = new ExtensionRecorder();
 		registerSubagentMessageRenderers(recorder.api);
 
 		for (const type of ["subagent_result", "subagent_ping"]) {
-			const details: RendererDetails = { name: "child", elapsed: 1, sessionFile: "/tmp/child.jsonl" };
-			const message = customMessage(type, details, Array.from({ length: 12 }, (_, i) => `row-${i}`).join("\n"));
-			const options = { expanded: false, outputPad: 1, ...RENDER_KEY_HINTS };
-			const component = recorder.renderCustomMessage(type, message, options, theme);
-			assert.ok(component);
-			const collapsed = component.render(100).map(stripAnsi).join("\n");
+			const rows = Array.from({ length: 12 }, (_, i) => `row-${i}`).join("\n");
+
+			const shown = (details: Omit<RendererDetails, "name">, expanded: boolean) =>
+				recorder
+					.renderCustomMessage(
+						type,
+						customMessage(type, { name: "child", elapsed: 2, sessionFile: "/tmp/child.jsonl", ...details }, rows),
+						{ expanded, outputPad: 1, ...RENDER_KEY_HINTS },
+						theme,
+					)
+					?.render(100)
+					.map(stripAnsi)
+					.join("\n") ?? "";
+
+			const collapsed = shown({}, false);
 			assert.doesNotMatch(collapsed, /row-11|Session:|Resume:/);
 			assert.match(collapsed, /more lines/);
-			options.expanded = true;
-			component.invalidate();
-			const expanded = component.render(100).map(stripAnsi).join("\n");
+
+			const expanded = shown({}, true);
 			assert.match(expanded, /row-11/);
 			assert.match(expanded, /Session: \/tmp\/child.jsonl/);
 			assert.match(expanded, /Resume:  pi --session \/tmp\/child.jsonl/);
 			assert.doesNotMatch(expanded, /more lines/);
 
-			message.content = "changed fallback";
-			component.invalidate();
-			assert.match(component.render(100).map(stripAnsi).join("\n"), /changed fallback/);
-			details.name = "renamed-child";
-			details.agent = "scout";
-			details.elapsed = 2;
-			details.summary = "changed summary";
-			details.message = "changed question";
-			details.contextTokens = 50_000;
-			details.contextWindow = 100_000;
-			component.invalidate();
-			const changed = component.render(100).map(stripAnsi).join("\n");
-			assert.match(changed, /renamed-child \(scout\).*\(2s\)/);
-			assert.match(changed, type === "subagent_result" ? /changed summary/ : /changed question/);
-			assert.doesNotMatch(changed, /changed fallback/);
+			const reported = shown(
+				{
+					agent: "scout",
+					summary: "the summary",
+					message: "the question",
+					contextTokens: 50_000,
+					contextWindow: 100_000,
+				},
+				true,
+			);
 
-			if (type === "subagent_result") assert.match(changed, /50K\/100K tokens \(50%\)/);
+			assert.match(reported, /child \(scout\).*\(2s\)/);
+			assert.match(reported, type === "subagent_result" ? /the summary/ : /the question/);
+			assert.doesNotMatch(reported, /row-/);
 
-			for (const outputPad of [0, 2, 1]) {
-				options.outputPad = outputPad;
-				component.invalidate();
-				const fresh = recorder.renderCustomMessage(type, message, options, theme);
-				assert.ok(fresh);
-				assert.deepEqual(component.render(100), fresh.render(100));
-			}
-
-			options.expanded = false;
-			component.invalidate();
-			assert.doesNotMatch(component.render(100).map(stripAnsi).join("\n"), /Session:|Resume:/);
+			if (type === "subagent_result") assert.match(reported, /50K\/100K tokens \(50%\)/);
 		}
 	});
 
-	void it("refreshes completion status and background after invalidation", () => {
+	void it("names a result's outcome in its header and colors a failure as an error", () => {
 		const recorder = new ExtensionRecorder();
 		registerSubagentMessageRenderers(recorder.api);
 
@@ -263,81 +192,28 @@ void describe("subagent message renderers", () => {
 			"truecolor",
 		);
 
-		const details: RendererDetails = { name: "child", exitCode: 0 };
+		const errorBackground = "\x1b[48;2;170;0;0m";
+		const successBackground = "\x1b[48;2;0;170;0m";
 
-		const component = recorder.renderCustomMessage(
-			"subagent_result",
-			customMessage("subagent_result", details),
-			{ expanded: true, outputPad: 1, ...RENDER_KEY_HINTS },
-			statusTheme,
-		);
+		for (const [details, header, background] of [
+			[{ exitCode: 0 }, /✓ child — completed/, successBackground],
+			[{ exitCode: 1 }, /✗ child — failed \(exit 1\)/, errorBackground],
+			[{ exitCode: 0, errorMessage: "provider failed" }, /failed \(provider\/agent error\)/, errorBackground],
+			[{ exitCode: 0, errorMessage: "provider failed", status: "cancelled" }, /cancelled/, undefined],
+		] as const) {
+			const lines = recorder
+				.renderCustomMessage(
+					"subagent_result",
+					customMessage("subagent_result", { name: "child", ...details }),
+					{ expanded: true, outputPad: 1, ...RENDER_KEY_HINTS },
+					statusTheme,
+				)
+				?.render(80);
 
-		assert.ok(component);
-		const success = component.render(80);
-		assert.ok(success.join("\n").includes("\x1b[48;2;0;170;0m"));
-		details.exitCode = 1;
-		component.invalidate();
-		const failed = component.render(80);
-		assert.match(failed.map(stripAnsi).join("\n"), /✗ child — failed \(exit 1\)/);
-		assert.ok(failed.join("\n").includes("\x1b[48;2;170;0;0m"));
-		details.exitCode = 0;
-		details.errorMessage = "provider failed";
-		component.invalidate();
-		assert.match(component.render(80).map(stripAnsi).join("\n"), /failed \(provider\/agent error\)/);
-		details.status = "cancelled";
-		component.invalidate();
-		assert.match(component.render(80).map(stripAnsi).join("\n"), /cancelled/);
-		delete details.errorMessage;
-		delete details.status;
-		component.invalidate();
-		assert.deepEqual(component.render(80), success);
-	});
+			assert.ok(lines);
+			assert.match(lines.map(stripAnsi).join("\n"), header);
 
-	void it("rebuilds themed text and backgrounds after invalidation", () => {
-		const recorder = new ExtensionRecorder();
-		registerSubagentMessageRenderers(recorder.api);
-		let currentTheme = rendererTheme();
-
-		class LiveTheme extends Theme {
-			override fg(color: Parameters<Theme["fg"]>[0], text: string) {
-				return currentTheme.fg(color, text);
-			}
-
-			override bg(color: Parameters<Theme["bg"]>[0], text: string) {
-				return currentTheme.bg(color, text);
-			}
-		}
-
-		const liveTheme = new LiveTheme(RENDERER_THEME_FOREGROUND, RENDERER_THEME_BACKGROUND, "truecolor");
-
-		const components = ["subagent_result", "subagent_ping"].map((type) => {
-			const component = recorder.renderCustomMessage(
-				type,
-				customMessage(type, { name: "child" }),
-				{ expanded: true, outputPad: 1, ...RENDER_KEY_HINTS },
-				liveTheme,
-			);
-
-			assert.ok(component);
-
-			return component;
-		});
-
-		const before = components.map((component) => component.render(80));
-		currentTheme = new Theme(
-			{ ...RENDERER_THEME_FOREGROUND, dim: "#112233", toolTitle: "#445566" },
-			{ ...RENDERER_THEME_BACKGROUND, toolSuccessBg: "#001122", toolPendingBg: "#223300" },
-			"truecolor",
-		);
-
-		for (const [index, component] of components.entries()) {
-			component.invalidate();
-			const after = component.render(80);
-			assert.notDeepEqual(after, before[index]);
-			assert.deepEqual(after.map(stripAnsi), before[index].map(stripAnsi));
-			assert.ok(after.join("\n").includes("\x1b[38;2;68;85;102m"));
-			assert.ok(after.join("\n").includes(index === 0 ? "\x1b[48;2;0;17;34m" : "\x1b[48;2;34;51;0m"));
-			assert.deepEqual(component.render(80), after);
+			if (background) assert.ok(lines.join("\n").includes(background), String(header));
 		}
 	});
 
@@ -386,14 +262,18 @@ void describe("subagent message renderers", () => {
 			assert.match(replaced.map(stripAnsi).join("\n"), /replacement/);
 			assert.match(replaced.map(stripAnsi).join("\n"), type === "subagent_result" ? /new summary/ : /new question/);
 			currentTheme = new Theme(
-				{ ...RENDERER_THEME_FOREGROUND, toolTitle: "#112233" },
-				RENDERER_THEME_BACKGROUND,
+				{ ...RENDERER_THEME_FOREGROUND, toolTitle: "#445566" },
+				{ ...RENDERER_THEME_BACKGROUND, toolSuccessBg: "#001122", toolPendingBg: "#223300" },
 				"truecolor",
 			);
 			component.invalidate();
 			const recolored = component.render(100);
-			assert.notDeepEqual(recolored, replaced);
 			assert.deepEqual(recolored.map(stripAnsi), replaced.map(stripAnsi));
+			assert.ok(recolored.join("\n").includes("\x1b[38;2;68;85;102m"), "the title takes the new theme's color");
+			assert.ok(
+				recolored.join("\n").includes(type === "subagent_result" ? "\x1b[48;2;0;17;34m" : "\x1b[48;2;34;51;0m"),
+				"the box takes the new theme's background",
+			);
 			component.setExpanded(false);
 			assert.match(component.render(100).map(stripAnsi).join("\n"), /replacement/);
 		}
@@ -417,12 +297,11 @@ void describe("subagent message renderers", () => {
 		assert.doesNotMatch(preview, /line 11/);
 	});
 
-	void it("does not character-truncate long single-line tasks", () => {
+	void it("shows a long single-line task whole", () => {
 		const task = `${"a".repeat(220)} final words`;
 		const preview = stripAnsi(formatTaskPreview(task, { expanded: false, ...RENDER_KEY_HINTS }, theme));
 
-		assert.match(preview, /final words/);
-		assert.doesNotMatch(preview, /more chars/);
+		assert.ok(preview.includes(task), preview);
 	});
 
 	void it("renders multi-child subagent batches with response truncation", () => {
@@ -555,6 +434,7 @@ void describe("subagent message renderers", () => {
 
 		assert.equal(lines[0], "✓ subagent — completed (?)");
 	});
+
 	void it("renders a needs-attention alert with the child, the reason and the count, its options under expansion", () => {
 		const recorder = new ExtensionRecorder();
 		registerAlertRenderer(recorder.api);

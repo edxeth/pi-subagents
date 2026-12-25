@@ -337,7 +337,7 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 		await sendsToChild(ctx, parentInbox);
 	});
 
-	void it("refuses before writing anything: unknown child, question, oversized body, bad reply_to", async () => {
+	void it("refuses before writing anything: an unknown child, a question to a child, a reply_to that is not a message id", async () => {
 		const tool = loadTool();
 		const childSession = addRunningChild("c2", "scout");
 
@@ -355,7 +355,7 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 			);
 			await assert.rejects(
 				call({ to: "scout", message: "x", kind: "question" }),
-				/a question goes only from a child to its own parent/,
+				/^Error: Refused: a question goes only from a child to its own parent\. Use kind "request" to ask for an answer\.$/,
 			);
 			await assert.rejects(
 				call({ to: "scout", message: "x", reply_to: "the message above" }),
@@ -366,6 +366,7 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 			runningSubagents.delete("c2");
 		}
 	});
+
 	void it("refuses a fifth unread note or request to one receiver without writing it; a reply to its open question passes", async () => {
 		const tool = loadTool();
 		assert.ok(tool);

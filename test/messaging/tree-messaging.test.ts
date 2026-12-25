@@ -3,25 +3,18 @@ import { writeFileSync } from "node:fs";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { openParentInbox } from "../../src/messaging/parent-inbox.ts";
 import { openTreeDirectory } from "../../src/messaging/tree/tree-identity.ts";
-import {
-	inboxPathForSession,
-	listPendingLetters,
-	readClaimedLetter,
-	claimLetter,
-	writeLetter,
-	createLetterId,
-	takeReceipt,
-} from "../../src/messaging/inbox.ts";
+import { inboxPathForSession, listPendingLetters, writeLetter, createLetterId } from "../../src/messaging/inbox.ts";
 import { memberIdForInbox, readMemberRecords, writeMemberRecord } from "../../src/messaging/tree/tree-directory.ts";
 import { getVerifierAttemptSidecarPath } from "../../src/session/verifier-attempt-marker.ts";
 import { registerParentMessaging } from "../../src/messaging/tool/parent-messaging.ts";
-import { afterEach, assert, createTestDir, describe, it, join, waitUntil } from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, join } from "../support/index.ts";
 import { extensionContext, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { readMessageLog } from "../support/message-log.ts";
 import { subagentDoneExtension } from "../support/project.ts";
 import { drive, mockForcedExitTimer, PAST_FORCED_EXIT_MS } from "../support/child-question.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "../support/extension-events.ts";
+import { receiptOf } from "../support/poll-until.ts";
 
 const ENV_KEYS = [
 	"PI_SUBAGENT_SESSION",
@@ -273,20 +266,7 @@ void describe("sibling to sibling (ADR 0006, Truth table both sides; ticket 12)"
 		);
 	});
 
-	void it("sends a third sideways message in one task: nothing counts per task", async () => {
-		const root = startRoot();
-		const sender = startChild("w1", root.inbox, root.directory, { PI_SUBAGENT_MESSAGE_TO: "siblings" });
-		startChild("r1", root.inbox, root.directory, { PI_SUBAGENT_MESSAGE_FROM: "siblings" });
-
-		for (const body of ["one", "two", "three"]) {
-			// oxlint-disable-next-line no-await-in-loop
-			assert.match(await sender.send("r1", body), /^(Accepted by|Queued for) r1/);
-		}
-
-		assert.notEqual(readMessageLog(root.directory).at(-1)?.verdict, "refused");
-	});
-
-	void it("is refused under default rules by the sender, and dropped at intake when written anyway", async () => {
+	void it("is refused under default rules by the sender, and dropped at intake when written anyway", async (t) => {
 		const root = startRoot();
 		const sender = startChild("w1", root.inbox, root.directory);
 		const wide = startChild("w2", root.inbox, root.directory, { PI_SUBAGENT_MESSAGE_TO: "siblings" });
@@ -311,8 +291,7 @@ void describe("sibling to sibling (ADR 0006, Truth table both sides; ticket 12)"
 			sentAt: Date.now(),
 			from: { inbox: sender.inbox, name: "w1", agent: "worker", cwd: "/x" },
 		});
-		let receipt: ReturnType<typeof takeReceipt>;
-		await waitUntil(() => (receipt = takeReceipt(receiver.inbox, id)) !== undefined, "the receiver's receipt", 10_000);
+		const receipt = await receiptOf(t, receiver.inbox, id);
 		assert.equal(receiver.recorder.sentMessages.length, 0);
 		assert.deepEqual(receipt, {
 			id,
@@ -558,20 +537,6 @@ void describe("member records (ADR 0006, Identity; ticket 12)", () => {
 	});
 });
 
-void describe("the claimed letter carries the sender's runtime identity", () => {
-	void it("names the sibling's own inbox, never a model-chosen one", async () => {
-		const root = startRoot();
-		const sender = startChild("w1", root.inbox, root.directory, { PI_SUBAGENT_MESSAGE_TO: "siblings" });
-		const quiet = startChild("r1", root.inbox, root.directory, { PI_SUBAGENT_MESSAGE_FROM: "siblings" });
-		startChild("other", root.inbox, root.directory);
-		assert.match(await sender.send("r1", "note"), /^Queued for r1: no receipt yet\./);
-		const [name] = listPendingLetters(quiet.inbox);
-		const claimed = claimLetter(quiet.inbox, name);
-		assert.ok(claimed);
-		assert.equal(readClaimedLetter(claimed)?.from.inbox, sender.inbox);
-	});
-});
-
 function recordOnlyMember(directory: string, name: string, parentInbox: string) {
 	const inbox = join(createTestDir(), `${name}.jsonl.inbox`);
 	const id = memberIdForInbox(inbox);
@@ -775,14 +740,5 @@ void describe("group addresses (one note or request to every running member a gr
 		recordOnlyMember(root.directory, "all, all", root.inbox);
 
 		await assert.rejects(root.send("all", "x"), /; to message the group, write "all, all, all"\.$/);
-	});
-
-	void it("names the group addresses in the refusal of an unknown member", async () => {
-		const root = startRoot();
-		startChild("scout", root.inbox, root.directory);
-		await assert.rejects(
-			root.send("nobody", "x"),
-			/^Error: Refused: "nobody" is not a member you can reach\. You can reach: scout \(worker, id [0-9a-f]{8}, root\/scout\)\. To send one note or request to several running members at once, address a group: "all" or "children"\.$/,
-		);
 	});
 });

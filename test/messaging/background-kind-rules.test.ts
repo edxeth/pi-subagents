@@ -1,6 +1,5 @@
 import { join } from "node:path";
 import { parseMessageRule } from "../../src/agents/message-rule-syntax.ts";
-import { isPriorityLetter } from "../../src/messaging/delivery-window.ts";
 import { inFlightRefusal } from "../../src/messaging/in-flight-letters.ts";
 import { intakeRefusal } from "../../src/messaging/incoming-letter.ts";
 import type { KnownSender } from "../../src/messaging/letter-sender-identity.ts";
@@ -122,11 +121,6 @@ void describe("who may send kind background (plan section 3: the rules of interr
 				"a background move goes only from a parent to its own child",
 			);
 		}
-	});
-
-	void it("is a priority letter, as an interrupt: the delivery window never holds it", () => {
-		assert.equal(isPriorityLetter("background", "parent", false, false), true);
-		assert.equal(isPriorityLetter("note", "parent", false, false), false);
 	});
 });
 

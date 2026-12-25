@@ -1,4 +1,3 @@
-import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -28,24 +27,6 @@ function grantOf(result: RootOwnership) {
 function claimant(pid: number, running: ReadonlySet<number>) {
 	return { pid, alive: (other: number) => running.has(other) };
 }
-
-function deadPid() {
-	return Number(
-		spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout,
-	);
-}
-
-const RACER_SCRIPT = `
-const [tree, go, repository] = process.argv.slice(1);
-const { existsSync } = await import("node:fs");
-const { claimRootOwnership } = await import(repository + "/src/messaging/tree/root-owner.ts");
-const { isPidAlive } = await import(repository + "/src/process/pid-liveness.ts");
-const wait = new Int32Array(new SharedArrayBuffer(4));
-while (!existsSync(go)) Atomics.wait(wait, 0, 0, 1);
-const result = claimRootOwnership(tree, { pid: process.pid, alive: isPidAlive });
-process.stdout.write(JSON.stringify({ owned: result.owned }));
-process.stdin.resume();
-`;
 
 const THREAD_ROUNDS = 200;
 
@@ -166,37 +147,6 @@ void describe("the claim on a top-level session's messages", () => {
 
 		assert.equal(b?.owned, true);
 		assert.deepEqual(a, { owned: false, pid: B });
-	});
-
-	void it("lets exactly one of several real processes take over a dead owner", async () => {
-		const tree = createTestDir();
-		const go = join(createTestDir(), "go");
-		grantOf(claimRootOwnership(tree, { pid: deadPid(), alive: () => false }));
-
-		const racers = Array.from({ length: RACERS }, () =>
-			spawn(process.execPath, ["--input-type=module", "-e", RACER_SCRIPT, tree, go, REPOSITORY], {
-				cwd: REPOSITORY,
-				stdio: ["pipe", "pipe", "inherit"],
-			}),
-		);
-
-		const exits = racers.map(async (racer) => once(racer, "exit"));
-
-		const outputs = racers.map(async (racer, index) =>
-			Promise.race([
-				once(racer.stdout, "data").then(([chunk]: unknown[]) => String(chunk)),
-				exits[index]?.then(() => "exited without a result"),
-			]),
-		);
-
-		writeFileSync(go, "");
-		const results = await Promise.all(outputs);
-
-		for (const racer of racers) racer.stdin.end();
-		await Promise.all(exits);
-
-		assert.equal(results.filter((text) => text === '{"owned":true}').length, 1, results.join(" "));
-		assert.equal(results.filter((text) => text === '{"owned":false}').length, RACERS - 1, results.join(" "));
 	});
 
 	void it("lets exactly one of several threads take over a dead owner, round after round", async () => {

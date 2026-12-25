@@ -42,7 +42,7 @@ function isValidInterrupt(value: JsonValue | undefined) {
 }
 
 void describe("decoding the interrupt in stored formats (plan section 4)", () => {
-	void it("reads a letter's kind only when it is one of the four kinds, and drops any other letter whole", () => {
+	void it("reads a letter's kind only when it is a known kind, and drops any other letter whole", () => {
 		const dir = createTestDir();
 		const path = join(dir, `000000000000001-000000000001-${LETTER_ID}.json`);
 
