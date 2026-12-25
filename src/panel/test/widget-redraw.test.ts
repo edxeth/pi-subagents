@@ -267,7 +267,7 @@ void describe("the status widget reads only what a transcript appended", () => {
 		refresh();
 		assert.equal(running.totalTokens, 104, "the rewritten first reply counts as rewritten, not as it was");
 		assert.equal(running.messageCount, 2);
-		assert.equal(running.lastAssistantText, "second");
+		assert.equal(running.activity, "second");
 	});
 
 	void it("reads the whole transcript again when it changed without growing, also when only its middle changed", () => {
@@ -284,17 +284,17 @@ void describe("the status widget reads only what a transcript appended", () => {
 
 		const { running, refresh } = reader(file);
 		refresh();
-		assert.equal(running.lastAssistantText, "old");
+		assert.equal(running.activity, "old");
 
 		writeFileSync(file, body("new"));
 		utimesSync(file, 200, 200);
 		refresh();
-		assert.equal(running.lastAssistantText, "new", "a same-size rewrite with a new mtime is read again");
+		assert.equal(running.activity, "new", "a same-size rewrite with a new mtime is read again");
 		assert.equal(running.messageCount, 3);
 
 		appendFileSync(file, `${reply("later", 1)}\n`);
 		refresh();
-		assert.equal(running.lastAssistantText, "later");
+		assert.equal(running.activity, "later");
 		assert.equal(running.messageCount, 4);
 	});
 
@@ -309,7 +309,7 @@ void describe("the status widget reads only what a transcript appended", () => {
 		refresh();
 		appendFileSync(file, `${reply("later", 1)}\n`);
 		refresh();
-		assert.equal(running.lastAssistantText, "later");
+		assert.equal(running.activity, "later");
 		assert.equal(running.messageCount, 3);
 	});
 
@@ -318,11 +318,11 @@ void describe("the status widget reads only what a transcript appended", () => {
 		writeFileSync(file, `${reply("first", 11)}\n{torn\n`);
 		const { running, refresh } = reader(file);
 		refresh();
-		assert.equal(running.lastAssistantText, "first");
+		assert.equal(running.activity, "first");
 
 		appendFileSync(file, `${reply("second", 5)}\n`);
 		refresh();
-		assert.equal(running.lastAssistantText, "second");
+		assert.equal(running.activity, "second");
 		assert.equal(running.totalTokens, 16);
 	});
 
@@ -360,7 +360,7 @@ void describe("the status widget reads only what a transcript appended", () => {
 		renameSync(replacement, file);
 		refresh();
 		assert.equal(running.totalTokens, 7, "a replaced file is read from its start");
-		assert.equal(running.lastAssistantText, "newer");
+		assert.equal(running.activity, "newer");
 	});
 });
 

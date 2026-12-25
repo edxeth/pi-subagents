@@ -219,7 +219,6 @@ void describe("widget manager direct module tests", () => {
 			sessionFile: "/tmp/child-1.jsonl",
 			messageCount: 3,
 			toolUses: 1,
-			pendingToolCount: 1,
 			activity: "reading auth module",
 			modelRef: "zai-messages/glm-5.1:high",
 		};
@@ -382,7 +381,7 @@ void describe("widget manager direct module tests", () => {
 
 		assert.equal(running.toolUses, 0);
 		assert.equal(running.totalTokens, 25);
-		assert.equal(running.lastAssistantText, "child work");
+		assert.equal(running.activity, "child work");
 	});
 });
 
@@ -790,7 +789,7 @@ void describe("widget hardening pins", () => {
 		widget.refreshRunningSubagentState(running);
 		assert.equal(running.messageCount, 2);
 		assert.equal(running.totalTokens, 16);
-		assert.equal(running.lastAssistantText, "second");
+		assert.equal(running.activity, "second");
 	});
 
 	void it("unreadable or missing transcripts fail soft", (t) => {

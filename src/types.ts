@@ -161,8 +161,6 @@ export interface RunningSubagent {
 	activity?: string;
 	activityStartedAt?: number;
 	taskPreview?: string;
-	lastAssistantText?: string;
-	pendingToolCount?: number;
 	abortController?: AbortController;
 	detachWatch?: () => void;
 	allowSteerDelivery?: boolean;

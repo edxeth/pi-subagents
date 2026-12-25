@@ -70,7 +70,7 @@ void describe("widget transcript-derived stats", () => {
 
 			assert.equal(running.totalTokens, 100);
 			assert.equal(running.contextTokens, 100);
-			assert.equal(running.lastAssistantText, "part sums");
+			assert.equal(running.activity, "part sums");
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
@@ -114,7 +114,6 @@ void describe("widget transcript-derived stats", () => {
 			widgetOver(() => [running]).refreshRunningSubagentState(running);
 
 			assert.equal(running.messageCount, 3);
-			assert.equal(running.pendingToolCount, 1);
 			assert.equal(running.activity, "running command…");
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
@@ -158,7 +157,6 @@ void describe("widget transcript-derived stats", () => {
 
 			assert.equal(running.toolUses, 3, "every tool result is a tool use, not a message");
 			assert.equal(running.messageCount, 3);
-			assert.equal(running.pendingToolCount, 1);
 			assert.equal(running.activity, "tool…");
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
@@ -189,12 +187,9 @@ void describe("widget transcript-derived stats", () => {
 			widget.refreshRunningSubagentState(userOnly);
 
 			assert.equal(noContent.messageCount, 2);
-			assert.equal(noContent.pendingToolCount, 0);
-			assert.equal(noContent.lastAssistantText, "");
 			assert.equal(noContent.activity, "thinking…");
 
 			assert.equal(userOnly.messageCount, 1);
-			assert.equal(userOnly.pendingToolCount, 0);
 			assert.equal(userOnly.totalTokens, 0);
 			assert.equal(userOnly.activity, "thinking…");
 		} finally {
@@ -224,7 +219,7 @@ void describe("widget transcript-derived stats", () => {
 
 			assert.equal(running.messageCount, 2);
 			assert.equal(running.totalTokens, 110);
-			assert.equal(running.lastAssistantText, "later");
+			assert.equal(running.activity, "later");
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
@@ -281,9 +276,8 @@ void describe("widget transcript guard rails", () => {
 		try {
 			widgetOver(() => [running]).refreshRunningSubagentState(running);
 
-			assert.equal(running.lastAssistantText, "real answer");
+			assert.equal(running.activity, "real answer");
 			assert.equal(running.messageCount, 2);
-			assert.equal(running.pendingToolCount, 0);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
@@ -302,10 +296,8 @@ void describe("widget transcript guard rails", () => {
 			widget.refreshRunningSubagentState(badId);
 
 			assert.equal(objectContent.activity, "thinking…");
-			assert.equal(objectContent.pendingToolCount, 0);
-			assert.equal(ghostCall.pendingToolCount, 0, "a text block is not a tool call even with an id");
-			assert.equal(badId.pendingToolCount, 0, "a non-string tool-call id is ignored");
-			assert.equal(badId.activity, "thinking…");
+			assert.equal(ghostCall.activity, "hi", "a text block is not a tool call even with an id");
+			assert.equal(badId.activity, "thinking…", "a non-string tool-call id is ignored");
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
@@ -316,8 +308,8 @@ void describe("widget transcript guard rails", () => {
 
 		const sneaky = sessionAgent(
 			writeGuardSession(dir, "sneaky", [
+				{ type: "toolCall", text: "sneaky" },
 				{ type: "text", text: "answer" },
-				{ type: "toolCall", id: "t1", text: "sneaky" },
 			]),
 		);
 
@@ -328,8 +320,7 @@ void describe("widget transcript guard rails", () => {
 			widget.refreshRunningSubagentState(sneaky);
 			widget.refreshRunningSubagentState(numeric);
 
-			assert.equal(sneaky.lastAssistantText, "answer");
-			assert.equal(numeric.lastAssistantText, "");
+			assert.equal(sneaky.activity, "answer");
 			assert.equal(numeric.activity, "thinking…");
 		} finally {
 			rmSync(dir, { recursive: true, force: true });

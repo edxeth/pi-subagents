@@ -103,8 +103,6 @@ function wholeTranscriptReading(lines: string[], launchEntryCount: number, runSt
 		totalTokens: summary.totalTokens,
 		contextTokens: summary.lastAssistantWithUsage?.usage?.totalTokens,
 		contextLabel: undefined,
-		lastAssistantText: text,
-		pendingToolCount: pending.size,
 		activity: describeActivity([...pending.values()], text),
 		activityStartedAt: startedAt,
 	};

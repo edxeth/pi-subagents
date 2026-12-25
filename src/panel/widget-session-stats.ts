@@ -184,17 +184,15 @@ function terminalActivity(message: SessionMessageLike | null) {
 
 function sessionStatsOf(fold: SessionStatsFold, runStart: number) {
 	const { activity, run } = fold;
-	const lastAssistantText = lastAssistantTextOf(run.lastAssistant);
 
 	return {
 		messageCount: activity.messageCount,
 		toolUses: activity.toolUses,
 		totalTokens: activity.totalTokens,
 		contextSource: activity.lastAssistantWithUsage ?? activity.lastAssistant,
-		lastAssistantText,
-		pendingToolCount: run.pendingTools.size,
 		activity:
-			terminalActivity(run.lastAssistant) ?? describeActivity([...run.pendingTools.values()], lastAssistantText),
+			terminalActivity(run.lastAssistant) ??
+			describeActivity([...run.pendingTools.values()], lastAssistantTextOf(run.lastAssistant)),
 		startedAt: run.sawMessage ? run.lastMessageAt : runStart,
 	};
 }
@@ -211,8 +209,6 @@ export type TranscriptRun = Pick<
 	| "totalTokens"
 	| "contextTokens"
 	| "contextLabel"
-	| "lastAssistantText"
-	| "pendingToolCount"
 	| "activity"
 	| "activityStartedAt"
 >;
