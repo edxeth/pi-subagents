@@ -12,10 +12,15 @@ import type { SearchPattern } from "../../observe/history/search-pattern.ts";
 import { escapeControl } from "../../text/document-pages.ts";
 import { type OpenJobLog, readLogBytes } from "./job-log-file.ts";
 import {
+	CONTEXT_LINE_CHARS,
+	contextText,
 	CUT,
 	fitChars,
+	type KnownPosition,
 	type LogPosition,
 	logCursor,
+	MATCH_WINDOW_CHARS,
+	MAX_HITS,
 	numberWidth,
 	type PageRow,
 	plainRow,
@@ -29,6 +34,7 @@ import {
 	type DecodedBytes,
 	decodeBytes,
 	NEWLINE,
+	textCharStart,
 	unfinishedTail,
 } from "./job-log-text.ts";
 
@@ -38,19 +44,9 @@ const CONTEXT_BYTES = 1024;
 
 const BATCH_PIECES = 8;
 
-const MAX_HITS = 200;
-
-const CONTEXT_LINE_CHARS = 400;
-
 const LINE_PROBE_BYTES = CONTEXT_LINE_CHARS * 4 + 1;
 
-const MATCH_WINDOW_CHARS = 150;
-
 const MATCH_WINDOW_BYTES = MATCH_WINDOW_CHARS * 4;
-
-interface KnownPosition extends LogPosition {
-	line: number;
-}
 
 interface Piece {
 	item: SearchItem;
@@ -180,7 +176,9 @@ async function scanLog(log: OpenJobLog, pattern: SearchPattern, start: KnownPosi
 	return found;
 }
 
-const LINE_SEEK_BYTES = 256 * 1024;
+const LINE_SEEK_KB = 256;
+
+const LINE_SEEK_BYTES = LINE_SEEK_KB * 1024;
 
 const SEEK_CHUNK_BYTES = 8192;
 
@@ -212,19 +210,15 @@ function lineRow(log: OpenJobLog, line: number, from: number, to: number | undef
 	const read = readLogBytes(log, from, Math.min(to ?? Infinity, from + LINE_PROBE_BYTES) - from);
 	const lineCut = to === undefined || read.length < to - from;
 	const text = decodeBytes(read.subarray(0, read.length - (lineCut ? unfinishedTail(read) : 0))).text;
-	const shown = text.slice(0, CONTEXT_LINE_CHARS);
-	const cut = shown.length < text.length || lineCut;
 
-	return { kind: "line", number: line + 1, text: `${escapeControl(shown)}${cut ? CUT : ""}` } satisfies PageRow;
+	return { kind: "line", number: line + 1, text: contextText(text, lineCut) } satisfies PageRow;
 }
 
 function lineEndRow(log: OpenJobLog, line: number, to: number) {
 	const from = Math.max(0, to - LINE_PROBE_BYTES);
 	const read = readLogBytes(log, from, to - from);
 	const text = decodeBytes(read.subarray(charStartAtOrAfter(read, 0))).text;
-	let first = Math.max(0, text.length - CONTEXT_LINE_CHARS);
-
-	if ((text.charCodeAt(first) & 0xfc00) === 0xdc00) first++;
+	const first = textCharStart(text, Math.max(0, text.length - CONTEXT_LINE_CHARS));
 
 	return { kind: "line", number: line + 1, text: `${CUT}${escapeControl(text.slice(first))}` } satisfies PageRow;
 }
@@ -233,7 +227,7 @@ function farNote(count: number, side: "before" | "after", line: number) {
 	const lines = count === 1 ? "1 line" : `${count} lines`;
 
 	return plainRow(
-		`(${lines} ${side} line ${line + 1} ${count === 1 ? "is" : "are"} not shown: line ${line + 1} is longer than the search reads, 256 KB)`,
+		`(${lines} ${side} line ${line + 1} ${count === 1 ? "is" : "are"} not shown: line ${line + 1} is longer than the search reads, ${LINE_SEEK_KB} KB)`,
 	);
 }
 
@@ -325,9 +319,7 @@ function matchRow(job: string, log: OpenJobLog, window: HitWindow, hit: LogHit, 
 	const region = window.raw.subarray(regionFrom, regionTo - unfinished);
 	const decoded = decodeBytes(region);
 	const hitIndex = decoded.indexAt(window.rel - regionFrom);
-	let first = Math.max(0, hitIndex - MATCH_WINDOW_CHARS);
-
-	if (first > 0 && first < decoded.text.length && (decoded.text.charCodeAt(first) & 0xfc00) === 0xdc00) first++;
+	const first = textCharStart(decoded.text, Math.max(0, hitIndex - MATCH_WINDOW_CHARS));
 	const offset = window.from + regionFrom + decoded.byteAt(first);
 	const mid = window.start === undefined || offset > window.from + window.start;
 	const cursor = `  [cursor "${logCursor(job, log, { offset, line: hit.line, mid })}" reads on from here]`;

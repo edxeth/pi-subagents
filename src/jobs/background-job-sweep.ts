@@ -183,7 +183,7 @@ export async function sweepLeftoverJobs(options: JobSweepOptions) {
 		readProcessTable: options.readProcessTable,
 		onKept: (path, reason) => notice.keptLogFolders.push({ path, reason }),
 	});
-	notice.prunedLogs = pruneAllJobLogs(Date.now());
+	notice.prunedLogs = pruneAllJobLogs();
 
 	return notice;
 }

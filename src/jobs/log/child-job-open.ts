@@ -4,6 +4,8 @@ import type { SearchPattern } from "../../observe/history/search-pattern.ts";
 import type { DisplayOutput, StatusDisplay } from "../../observe/subagent-status-display.ts";
 import { formatSize } from "../../observe/history/child-history-entries.ts";
 import { OPEN_PAGE_BYTES, type OpenRequest } from "../../observe/history/child-history-open.ts";
+import { subagentStatusCall } from "../../observe/subagent-status-call.ts";
+import { formatBinaryBytes, LOG_SIZE_LIMIT_BYTES } from "./background-job-log.ts";
 import { jobNote, jobState } from "./child-jobs-view.ts";
 import { escapeControl } from "../../text/document-pages.ts";
 import { type CursorPosition, encodeCursor } from "../../text/history-cursor.ts";
@@ -11,6 +13,7 @@ import { closeJobLog, type JobLogOpen, logIdentity, openJobLog, readLogBytes } f
 import {
 	defaultLogRows,
 	formatRows,
+	type KnownPosition,
 	type LogPosition,
 	logCursor,
 	numberWidth,
@@ -18,11 +21,17 @@ import {
 	plainRow,
 	renderLog,
 } from "./job-log-pages.ts";
-import { GONE_LOG_REASON } from "./job-log-folders.ts";
 import { childJobLogPlace, JOB_ID } from "./job-log-place.ts";
 import { searchLogRows } from "./job-log-search.ts";
-import { type PrefacePosition, prefaceRows, searchCommand } from "./job-preface.ts";
-import { NEWLINE, unfinishedTail } from "./job-log-text.ts";
+import {
+	jobPreface,
+	type JobPreface,
+	logCutText,
+	type PrefacePosition,
+	prefaceRows,
+	searchCommand,
+} from "./job-preface.ts";
+import { NEWLINE, textCharStart, unfinishedTail } from "./job-log-text.ts";
 
 const DISPLAY_LINES = 400;
 
@@ -31,34 +40,6 @@ const DISPLAY_BYTES = 32 * 1024;
 const DISPLAY_LINE_CHARS = 1000;
 
 const LOG_ROOM_BYTES = 512;
-
-function logCutText(job: ChildJob) {
-	if (!job.logCuts) return undefined;
-
-	return `log cut ${job.logCuts} time${job.logCuts === 1 ? "" : "s"} at 64 MiB: earlier output was dropped`;
-}
-
-function outputLabel(job: ChildJob, opened: JobLogOpen) {
-	if (opened.kind === "gone") {
-		return `output: its log is gone: ${GONE_LOG_REASON}`;
-	}
-
-	if (opened.kind === "unavailable") return `output: log unavailable: ${opened.reason}`;
-
-	if (opened.log.size === 0) return "output: none yet";
-	const cut = logCutText(job);
-
-	return cut === undefined ? "output:" : `output (${cut}):`;
-}
-
-function prefaceTexts(job: ChildJob, opened: JobLogOpen) {
-	const texts = ["command:", ...job.command.split("\n")];
-
-	if (job.commandCut) texts.push("(the state file keeps the first 2 KB of the command)");
-	texts.push(outputLabel(job, opened));
-
-	return texts;
-}
 
 function sizeText(opened: JobLogOpen) {
 	if (opened.kind === "gone") return "log gone";
@@ -89,15 +70,12 @@ function clipLastLine(line: string) {
 	const text = escapeControl(line);
 
 	if (text.length <= DISPLAY_LINE_CHARS) return text;
-	let from = text.length - (DISPLAY_LINE_CHARS - 1);
 
-	if ((text.charCodeAt(from) & 0xfc00) === 0xdc00) from++;
-
-	return `…${text.slice(from)}`;
+	return `…${text.slice(textCharStart(text, text.length - (DISPLAY_LINE_CHARS - 1)))}`;
 }
 
 function searchForm(who: string, job: ChildJob) {
-	return `subagent_status({ who: ${JSON.stringify(who)}, open: ${JSON.stringify(job.id)}, search: "<pattern>" })`;
+	return subagentStatusCall({ who, open: job.id, search: "<pattern>" });
 }
 
 function tailOutput(job: ChildJob, opened: JobLogOpen, who: string) {
@@ -158,11 +136,11 @@ function findJob(target: JobOpenTarget, number: string) {
 
 type PageStart =
 	| { kind: "preface"; at: PrefacePosition; fromCursor: boolean }
-	| { kind: "log"; at: LogPosition }
+	| { kind: "log"; at: KnownPosition }
 	| { kind: "error"; message: string };
 
 function startOver(target: JobOpenTarget, job: ChildJob) {
-	return `start over with subagent_status({ who: ${JSON.stringify(target.who)}, open: ${JSON.stringify(job.id)} })`;
+	return `start over with ${subagentStatusCall({ who: target.who, open: job.id })}`;
 }
 
 function pageStart(target: JobOpenTarget, job: ChildJob, opened: JobLogOpen, texts: string[], cursor?: CursorPosition) {
@@ -188,7 +166,7 @@ function pageStart(target: JobOpenTarget, job: ChildJob, opened: JobLogOpen, tex
 	if (log.size < cursor.log.size || logIdentity(log, cursor.log.offset) !== cursor.log.identity) {
 		return {
 			kind: "error",
-			message: `The log of ${job.id} changed since that cursor was given (it was cut at 64 MiB, replaced or rewritten), so the cursor no longer points where it did: ${startOver(target, job)}.`,
+			message: `The log of ${job.id} changed since that cursor was given (it was cut at ${formatBinaryBytes(LOG_SIZE_LIMIT_BYTES)}, replaced or rewritten), so the cursor no longer points where it did: ${startOver(target, job)}.`,
 		} satisfies PageStart;
 	}
 
@@ -205,7 +183,7 @@ interface JobPage {
 interface PageContext {
 	job: ChildJob;
 	opened: JobLogOpen;
-	texts: string[];
+	preface: JobPreface;
 	room: number;
 	width: number;
 }
@@ -221,9 +199,8 @@ function readPage(page: PageContext, start: Exclude<PageStart, { kind: "error" }
 		return { ...rendered, notes } satisfies JobPage;
 	}
 
-	const preface = prefaceRows(page.texts, start.at, page.room, page.width);
-
-	const first = { offset: 0, line: page.texts.length, mid: false };
+	const first = page.preface.log;
+	const preface = prefaceRows(page.preface.texts, start.at, page.room, page.width);
 	const left = page.room - preface.used;
 
 	if (preface.next || !log || left < LOG_ROOM_BYTES) {
@@ -255,14 +232,7 @@ async function searchPage(
 	let shown = 0;
 
 	if (start.kind === "preface") {
-		const search = {
-			texts: page.texts,
-			firstLine: 1,
-			lines: page.job.command.split("\n").length,
-			pattern: request.pattern,
-			context: request.context,
-		};
-
+		const search = { preface: page.preface, pattern: request.pattern, context: request.context };
 		const command = await searchCommand(search, start.at.row, page, limits);
 
 		result.rows.push(...command.rows);
@@ -274,7 +244,7 @@ async function searchPage(
 	}
 
 	const log = page.opened.kind === "ok" ? page.opened.log : undefined;
-	const from = start.kind === "log" ? start.at : { offset: 0, line: page.texts.length, mid: false };
+	const from = start.kind === "log" ? start.at : page.preface.log;
 
 	if (!log || log.size === 0) {
 		if (shown === 0) result.rows.push(plainRow("no line matches"));
@@ -284,13 +254,7 @@ async function searchPage(
 
 	const search = { job: page.job.id, pattern: request.pattern, context: request.context, earlierHits: shown };
 
-	const found = await searchLogRows(
-		log,
-		search,
-		{ ...from, line: from.line ?? page.texts.length },
-		page.room - used,
-		limits,
-	);
+	const found = await searchLogRows(log, search, from, page.room - used, limits);
 
 	return {
 		rows: [...result.rows, ...found.rows],
@@ -310,11 +274,11 @@ async function openedPage(
 	const named = job.title === undefined ? job.id : `${job.id} (${job.title})`;
 	const header = `${target.label} job ${named} · ${jobNote(job, target.now)} · log ${job.logPath} · ${sizeText(opened)}`;
 	const room = budget - Buffer.byteLength(header) - 1;
-	const texts = prefaceTexts(job, opened);
-	const start = pageStart(target, job, opened, texts, request.cursor);
+	const preface = jobPreface(job, opened);
+	const start = pageStart(target, job, opened, preface.texts, request.cursor);
 
 	if (start.kind === "error") return start;
-	const context = { job, opened, texts, room, width: numberWidth(texts.length, room) };
+	const context = { job, opened, preface, room, width: numberWidth(preface.texts.length, room) };
 	const pattern = request.pattern;
 	const page = pattern ? await searchPage(context, start, { ...request, pattern }, limits) : readPage(context, start);
 	const body = formatRows(page.rows);

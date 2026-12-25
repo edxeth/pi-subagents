@@ -1,4 +1,5 @@
 import { closeSync, existsSync, fstatSync, ftruncateSync, openSync, readSync, statSync, writeSync } from "node:fs";
+import { hasFsCode } from "./fs-errors.ts";
 import { charStartAtOrAfter, unfinishedTail } from "./job-log-text.ts";
 
 export const LOG_SIZE_LIMIT_BYTES = 64 * 1024 * 1024;
@@ -8,6 +9,10 @@ export const LOG_SIZE_POLL_MS = 100;
 export const LOG_TAIL_BYTES = 64 * 1024;
 
 export const LOG_CUT_MARKER_PREFIX = "[pi-subagents] log cut at ";
+
+export const LOG_CUT_MARKER_MAX_BYTES = 160;
+
+const CUT_NUMBER = /\(cut (\d+)\)\n/;
 
 const BYTES_PER_KIB = 1024;
 
@@ -21,7 +26,7 @@ export function openNewLog(logPath: string) {
 	try {
 		return openSync(logPath, "ax");
 	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "EEXIST") return undefined;
+		if (hasFsCode(error, "EEXIST")) return undefined;
 
 		throw error;
 	}
@@ -29,6 +34,12 @@ export function openNewLog(logPath: string) {
 
 function cutMarker(limitBytes: number, cut: number) {
 	return `${LOG_CUT_MARKER_PREFIX}${formatBinaryBytes(limitBytes)}: earlier output was dropped (cut ${cut})\n`;
+}
+
+export function readCutNumber(logHead: Buffer) {
+	const head = logHead.toString("latin1");
+
+	return head.startsWith(LOG_CUT_MARKER_PREFIX) ? Number(CUT_NUMBER.exec(head)?.[1] ?? 0) : 0;
 }
 
 export function cutLog(logPath: string, limitBytes: number, cut: number) {
@@ -93,7 +104,7 @@ export function readLogEnd(logPath: string, bytes: number, ended: boolean) {
 	try {
 		fd = openSync(logPath, "r");
 	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+		if (hasFsCode(error, "ENOENT")) return undefined;
 
 		throw error;
 	}
@@ -122,10 +133,6 @@ function logEnd(end: Buffer, earlierDropped: boolean, bytes: number, ended: bool
 	const kept = encoded.subarray(charStartAtOrAfter(encoded, Math.max(0, encoded.length - room)));
 
 	return { text: `${CUT_MARK}${kept.toString("utf8")}`, cut: true } satisfies LogEnd;
-}
-
-export function boundedTail(end: Buffer, earlierDropped: boolean, bytes: number, ended: boolean) {
-	return logEnd(end, earlierDropped, bytes, ended).text;
 }
 
 export interface LogTail {

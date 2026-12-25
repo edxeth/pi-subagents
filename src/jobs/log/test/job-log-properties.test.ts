@@ -11,7 +11,7 @@ import {
 import { join } from "node:path";
 import * as fc from "fast-check";
 import type { ChildJob } from "../../../child-state/child-state-sidecar.ts";
-import { boundedTail, cutLog } from "../background-job-log.ts";
+import { cutLog, readLogEnd } from "../background-job-log.ts";
 import { openJobPage } from "../child-job-open.ts";
 import { decodeCursor } from "../../../text/history-cursor.ts";
 import { type LogPosition, renderLog } from "../job-log-pages.ts";
@@ -64,6 +64,12 @@ function apply(path: string, applied: Change, cuts: number) {
 		writeFileSync(`${path}.new`, applied.text);
 		renameSync(`${path}.new`, path);
 	}
+}
+
+function logEndText(path: string, log: Buffer, bound: number, ended: boolean) {
+	writeFileSync(path, log);
+
+	return readLogEnd(path, bound, ended)?.text ?? "";
 }
 
 void describe("job log invariants under an evolving log (job review F6, F10)", () => {
@@ -165,21 +171,24 @@ void describe("job log invariants under an evolving log (job review F6, F10)", (
 	});
 
 	void it("an ended job's tail decodes its last incomplete character; a running job's waits for the rest (closure F10)", () => {
-		assert.equal(boundedTail(Buffer.from([0x41, 0xe2]), false, 2048, true), "A\ufffd");
-		assert.equal(boundedTail(Buffer.from([0x41, 0xe2]), false, 2048, false), "A");
+		const path = join(createTestDir(), "j-3f2a.log");
+
+		assert.equal(logEndText(path, Buffer.from([0x41, 0xe2]), 2048, true), "A\ufffd");
+		assert.equal(logEndText(path, Buffer.from([0x41, 0xe2]), 2048, false), "A");
 	});
 
 	void it("the recorded tail is the end of the decoded log, valid UTF-8 within its byte bound, for any bytes and cut point (F10)", () => {
+		const path = join(createTestDir(), "j-3f2a.log");
+
 		fc.assert(
 			fc.property(
 				fc.uint8Array({ maxLength: 6000, size: "max" }),
-				fc.nat(),
 				fc.integer({ min: 8, max: 3000 }),
 				fc.boolean(),
-				(bytes, at, bound, ended) => {
+				(bytes, bound, ended) => {
 					const all = Buffer.from(bytes);
-					const start = all.length === 0 ? 0 : at % (all.length + 1);
-					const tail = boundedTail(all.subarray(start), start > 0, bound, ended);
+					const start = Math.max(0, all.length - bound);
+					const tail = logEndText(path, all, bound, ended);
 					const oracleDecode = (part: Buffer) => new TextDecoder().decode(part, { stream: !ended });
 					const whole = oracleDecode(all);
 					const fromCut = oracleDecode(all.subarray(start));
@@ -212,12 +221,14 @@ void describe("job log invariants under an evolving log (job review F6, F10)", (
 	});
 
 	void it("a valid UTF-8 log keeps the end of its text exactly (F10)", () => {
+		const path = join(createTestDir(), "j-3f2a.log");
+
 		fc.assert(
 			fc.property(
 				fc.string({ unit: "grapheme", maxLength: 2000 }),
 				fc.integer({ min: 8, max: 2048 }),
 				(text, bound) => {
-					const tail = boundedTail(Buffer.from(text), false, bound, true);
+					const tail = logEndText(path, Buffer.from(text), bound, true);
 
 					assert.ok(Buffer.byteLength(tail) <= bound);
 					assert.ok(text.endsWith(tail.startsWith("…") && Buffer.byteLength(text) > bound ? tail.slice(1) : tail));

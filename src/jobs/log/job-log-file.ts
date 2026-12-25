@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { LOG_CUT_MARKER_PREFIX } from "./background-job-log.ts";
+import { LOG_CUT_MARKER_MAX_BYTES, readCutNumber } from "./background-job-log.ts";
+import { isFsError } from "./fs-errors.ts";
 import type { TrustedJobLog } from "./job-log-place.ts";
 
 export interface OpenJobLog {
@@ -20,15 +21,9 @@ const REASONS = new Map([
 	["EISDIR", "it is a folder"],
 ]);
 
-const MARKER_BYTES = 160;
-
 const FINGERPRINT_BYTES = 4096;
 
 const FINGERPRINT_CHARS = 16;
-
-function fsCode(error: Error) {
-	return "code" in error ? String(error.code) : undefined;
-}
 
 function unavailable(reason: string) {
 	return { kind: "unavailable", reason } satisfies JobLogOpen;
@@ -52,7 +47,7 @@ function stillAtPath(trusted: TrustedJobLog, fd: number) {
 
 		return folderIsReal(trusted) && now.dev === opened.dev && now.ino === opened.ino;
 	} catch (error) {
-		if (error instanceof Error && fsCode(error) !== undefined) return false;
+		if (isFsError(error)) return false;
 
 		throw error;
 	}
@@ -74,9 +69,6 @@ function inspect(trusted: TrustedJobLog, fd: number) {
 export type OpenFile = (path: string, flags: number) => number;
 
 export function openJobLog(trusted: TrustedJobLog, open: OpenFile = openSync) {
-	// WARNING: Linux and macOS define O_NOFOLLOW; without it, refuse rather than follow a link.
-	if (constants.O_NOFOLLOW === undefined)
-		return unavailable("this platform cannot open a file without following links");
 	let fd: number;
 
 	try {
@@ -84,13 +76,11 @@ export function openJobLog(trusted: TrustedJobLog, open: OpenFile = openSync) {
 
 		fd = open(trusted.path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
 	} catch (error) {
-		const code = error instanceof Error ? fsCode(error) : undefined;
+		if (!isFsError(error)) throw error;
 
-		if (code === undefined) throw error;
+		if (error.code === "ENOENT") return { kind: "gone" } satisfies JobLogOpen;
 
-		if (code === "ENOENT") return { kind: "gone" } satisfies JobLogOpen;
-
-		return unavailable(REASONS.get(code) ?? code);
+		return unavailable(REASONS.get(error.code) ?? error.code);
 	}
 
 	try {
@@ -126,20 +116,13 @@ export function readLogBytes(log: OpenJobLog, position: number, length: number) 
 	return buffer.subarray(0, filled);
 }
 
-function cutGeneration(log: OpenJobLog) {
-	const head = readLogBytes(log, 0, MARKER_BYTES).toString("latin1");
-
-	if (!head.startsWith(LOG_CUT_MARKER_PREFIX)) return 0;
-	const cut = /\(cut (\d+)\)\n/.exec(head);
-
-	return cut ? Number(cut[1]) : 0;
-}
-
 // WARNING: the identity covers the log's first 4 KiB and the 4 KiB before the offset, not a same-user rewrite between.
 export function logIdentity(log: OpenJobLog, offset: number) {
 	const head = readLogBytes(log, 0, Math.min(offset, FINGERPRINT_BYTES));
 	const before = readLogBytes(log, Math.max(0, offset - FINGERPRINT_BYTES), Math.min(offset, FINGERPRINT_BYTES));
 	const fingerprint = createHash("sha256").update(head).update(before).digest("hex").slice(0, FINGERPRINT_CHARS);
 
-	return `${log.ino}.${cutGeneration(log)}.${fingerprint}`;
+	const cutNumber = readCutNumber(readLogBytes(log, 0, LOG_CUT_MARKER_MAX_BYTES));
+
+	return `${log.ino}.${cutNumber}.${fingerprint}`;
 }

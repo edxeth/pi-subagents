@@ -1,23 +1,23 @@
-import { randomBytes } from "node:crypto";
-import { type Dirent, lstatSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { lstatSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
-import { Type } from "typebox";
-import { Value } from "typebox/value";
 import { liveMembers } from "../background-job-group.ts";
 import { listJobs } from "../background-jobs.ts";
+import { entriesIfPresent, hasFsCode } from "./fs-errors.ts";
 import {
 	checkPrivateFolder,
-	CREATING_PREFIX,
+	claimedFolderName,
 	currentSessionJobLogFolder,
-	DELETING_PREFIX,
 	forgetSessionJobLogFolder,
-	isFolderName,
 	JOB_LOGS_MAX_BYTES,
 	jobLogTempRoot,
+	readRootFolderName,
+	type RootFolderName,
 } from "./job-log-folders.ts";
 import {
 	type Birth,
 	CREATOR_HOLDER,
+	type HolderRead,
+	type HolderReads,
 	holderPathFor,
 	type JobLogHolder,
 	readHolders,
@@ -38,32 +38,6 @@ export const JOB_LOG_PRUNE_GRACE_MS = 60 * 1000;
 const LOG_FILE = /\.log$/;
 
 const ZOMBIE_STAT_PREFIX = "Z";
-
-const CLAIM_BYTES = 4;
-
-const BIRTH = Type.Object({ pid: Type.Integer({ minimum: 1 }), startedAt: Type.Number() });
-
-const JOB_LOG_HOLDER = Type.Object({
-	version: Type.Literal(1),
-	starter: BIRTH,
-	group: Type.Optional(BIRTH),
-	groupPending: Type.Optional(Type.Literal(true)),
-	recordsDir: Type.Optional(Type.String()),
-});
-
-function parseHolder(raw: string) {
-	let parsed: unknown;
-
-	try {
-		parsed = JSON.parse(raw);
-	} catch (error) {
-		if (error instanceof SyntaxError) return undefined;
-
-		throw error;
-	}
-
-	return Value.Check(JOB_LOG_HOLDER, parsed) ? (parsed satisfies JobLogHolder) : undefined;
-}
 
 interface ProcessView {
 	rows: ProcessRow[] | undefined;
@@ -106,10 +80,9 @@ function writerKeepReason(name: string, holder: JobLogHolder, view: ProcessView)
 	return undefined;
 }
 
-function holderKeepReason(name: string, raw: string, view: ProcessView) {
-	const holder = parseHolder(raw);
-
-	if (holder === undefined) return `the holder ${name} cannot be read, so its writer is not proven gone`;
+function holderKeepReason(name: string, read: HolderRead, view: ProcessView) {
+	if (read.kind === "unreadable") return `the holder ${name} cannot be read, so its writer is not proven gone`;
+	const { holder } = read;
 
 	if (holder.starter.pid !== view.ownPid) return writerKeepReason(name, holder, view);
 
@@ -124,9 +97,9 @@ function isCacheRecordsDir(dir: string) {
 	return isAbsolute(dir) && basename(dir) === "background-jobs" && basename(dirname(dirname(dir))) === "projects";
 }
 
-function recordsDirsOf(holders: ReadonlyMap<string, string>) {
-	return [...holders.values()].flatMap((raw) => {
-		const dir = parseHolder(raw)?.recordsDir;
+function recordsDirsOf(holders: HolderReads) {
+	return [...holders.values()].flatMap((read) => {
+		const dir = read.kind === "holder" ? read.holder.recordsDir : undefined;
 
 		return dir !== undefined && isCacheRecordsDir(dir) ? [dir] : [];
 	});
@@ -147,26 +120,14 @@ interface JobLogFile {
 	birthtimeMs: number;
 }
 
-function entriesOf(dir: string) {
-	try {
-		return readdirSync(dir, { withFileTypes: true });
-	} catch (error) {
-		if (error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR")) {
-			return [] satisfies Dirent[];
-		}
-
-		throw error;
-	}
-}
-
 function subfolders(dir: string) {
-	return entriesOf(dir)
+	return entriesIfPresent(dir)
 		.filter((entry) => entry.isDirectory())
 		.map((entry) => join(dir, entry.name));
 }
 
 function logsIn(folder: string) {
-	return entriesOf(folder).flatMap((entry) => {
+	return entriesIfPresent(folder).flatMap((entry) => {
 		if (!entry.isFile() || !LOG_FILE.test(entry.name)) return [];
 		const path = join(folder, entry.name);
 		const stats = lstatSync(path, { throwIfNoEntry: false });
@@ -239,7 +200,7 @@ export function pruneJobLogs(root: string, now: number, options: PruneJobLogsOpt
 	return removed;
 }
 
-export function pruneAllJobLogs(now: number, keepAlso: readonly string[] = []) {
+export function pruneAllJobLogs(keepAlso: readonly string[] = []) {
 	const root = jobLogTempRoot();
 
 	if (!rootExists(root)) return [];
@@ -250,7 +211,7 @@ export function pruneAllJobLogs(now: number, keepAlso: readonly string[] = []) {
 
 	for (const path of keepAlso) keep.add(path);
 
-	return pruneJobLogs(root, now, { keep });
+	return pruneJobLogs(root, Date.now(), { keep });
 }
 
 async function readRows(readProcessTable: ProcessTableReader) {
@@ -263,36 +224,14 @@ async function readRows(readProcessTable: ProcessTableReader) {
 	}
 }
 
-function keepReasonOf(holders: ReadonlyMap<string, string>, view: ProcessView) {
-	for (const [name, raw] of holders) {
-		const reason = holderKeepReason(name, raw, view);
+function keepReasonOf(holders: HolderReads, view: ProcessView) {
+	for (const [name, read] of holders) {
+		const reason = holderKeepReason(name, read, view);
 
 		if (reason !== undefined) return reason;
 	}
 
 	return undefined;
-}
-
-function isFsCode(error: Error, code: string) {
-	return "code" in error && error.code === code;
-}
-
-// WARNING: `.deleting-<claimer pid>-<folder>-<8 hex>`: a sweep leaves the claim of a claimer that still runs alone.
-const CLAIMED_NAME = /^(\d+)-(.+)-[0-9a-f]{8}$/;
-
-function claimedName(folder: string, claimer: number) {
-	return `${DELETING_PREFIX}${claimer}-${basename(folder)}-${randomBytes(CLAIM_BYTES).toString("hex")}`;
-}
-
-function parseClaimed(name: string) {
-	const match = CLAIMED_NAME.exec(name.slice(DELETING_PREFIX.length));
-	const claimer = Number(match?.[1]);
-	const original = match?.[2];
-
-	return {
-		claimer: Number.isSafeInteger(claimer) && claimer > 0 ? claimer : undefined,
-		original: original !== undefined && isFolderName(original) && !original.startsWith(".") ? original : undefined,
-	};
 }
 
 // WARNING: a claimed folder goes back only to a free name (rename never replaces a folder with content).
@@ -309,18 +248,18 @@ function putBack(claimed: string, folder: string, why: string) {
 }
 
 // WARNING: claim by rename, then compare the holders: a holder published before the claim shows, and none can be after it.
-function claimAndRemove(folder: string, before: ReadonlyMap<string, string>, claimer: number) {
-	const claimed = join(dirname(folder), claimedName(folder, claimer));
+function claimAndRemove(folder: string, before: HolderReads, claimer: number) {
+	const claimed = join(dirname(folder), claimedFolderName(folder, claimer));
 
 	try {
 		renameSync(folder, claimed);
 	} catch (error) {
-		if (error instanceof Error && isFsCode(error, "ENOENT")) return undefined;
+		if (hasFsCode(error, "ENOENT")) return undefined;
 
 		throw error;
 	}
 
-	let after: Map<string, string>;
+	let after: HolderReads;
 
 	try {
 		after = readHolders(claimed);
@@ -350,8 +289,10 @@ type SessionEndRemoval =
 	| { kind: "removed"; folder: string }
 	| { kind: "kept"; folder: string; reason: string };
 
-function needsProcessTable(holders: ReadonlyMap<string, string>, ownPid: number) {
-	return [...holders].some(([name, raw]) => name !== CREATOR_HOLDER || parseHolder(raw)?.starter.pid !== ownPid);
+function needsProcessTable(holders: HolderReads, ownPid: number) {
+	return [...holders].some(
+		([name, read]) => name !== CREATOR_HOLDER || read.kind !== "holder" || read.holder.starter.pid !== ownPid,
+	);
 }
 
 export async function removeSessionJobLogFolder(options: JobLogFolderOptions = {}) {
@@ -391,26 +332,20 @@ export async function removeSessionJobLogsAtEnd(warn: (message: string) => void,
 	}
 }
 
-type SweepCandidate =
-	| { kind: "creating"; folder: string; pid: number | undefined }
-	| { kind: "deleting" | "session"; folder: string; holders: Map<string, string> };
+type Claim = Extract<RootFolderName, { kind: "deleting" }>;
+
+type SweepCandidate = { folder: string } & (
+	| Extract<RootFolderName, { kind: "creating" }>
+	| (Claim & { holders: HolderReads })
+	| { kind: "session"; holders: HolderReads }
+);
 
 function sweepCandidate(folder: string) {
-	const name = basename(folder);
+	const name = readRootFolderName(basename(folder));
 
-	if (name.startsWith(CREATING_PREFIX)) {
-		const pid = Number(/^(\d+)-/.exec(name.slice(CREATING_PREFIX.length))?.[1]);
+	if (name.kind === "creating") return { ...name, folder } satisfies SweepCandidate;
 
-		return {
-			kind: "creating",
-			folder,
-			pid: Number.isSafeInteger(pid) && pid > 0 ? pid : undefined,
-		} satisfies SweepCandidate;
-	}
-
-	const kind = name.startsWith(DELETING_PREFIX) ? "deleting" : "session";
-
-	return { kind, folder, holders: readHolders(folder) } satisfies SweepCandidate;
+	return { ...name, folder, holders: readHolders(folder) } satisfies SweepCandidate;
 }
 
 function listedAlive(pid: number, view: ProcessView) {
@@ -420,9 +355,11 @@ function listedAlive(pid: number, view: ProcessView) {
 type SweepOutcome = { kind: "removed" } | { kind: "left" } | { kind: "kept"; reason: string };
 
 // WARNING: a claim of a gone claimer (or of this process, whose claims span no await) was cut short: removed when nothing holds it, else put back under its name.
-function sweepClaimed(folder: string, holders: ReadonlyMap<string, string>, view: ProcessView, files: () => OpenFiles) {
-	const { claimer, original } = parseClaimed(basename(folder));
-
+function sweepClaimed(
+	{ folder, holders, claimer, original }: Extract<SweepCandidate, { kind: "deleting" }>,
+	view: ProcessView,
+	files: () => OpenFiles,
+) {
 	if (claimer !== undefined && claimer !== view.ownPid && listedAlive(claimer, view)) {
 		return { kind: "left" } satisfies SweepOutcome;
 	}
@@ -456,7 +393,7 @@ function sweepOne(candidate: SweepCandidate, view: ProcessView, files: () => Ope
 		return { kind: "removed" } satisfies SweepOutcome;
 	}
 
-	if (candidate.kind === "deleting") return sweepClaimed(candidate.folder, candidate.holders, view, files);
+	if (candidate.kind === "deleting") return sweepClaimed(candidate, view, files);
 
 	if (!candidate.holders.has(CREATOR_HOLDER)) return { kind: "left" } satisfies SweepOutcome;
 

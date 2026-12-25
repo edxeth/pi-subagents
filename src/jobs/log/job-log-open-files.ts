@@ -1,5 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { closeSync, openSync, readdirSync, type Stats, statSync } from "node:fs";
+import { parseElapsedSeconds } from "../../process/process-identity-rows.ts";
+import { hasFsCode, isFsError } from "./fs-errors.ts";
+import { currentUid } from "./job-log-folders.ts";
 
 const PS_TIMEOUT_MS = 2000;
 
@@ -11,14 +14,6 @@ const MS_PER_SECOND = 1000;
 
 // WARNING: `ps` rounds elapsed time down to whole seconds: a process counts as older than a file only beyond this margin.
 const START_MARGIN_MS = 2000;
-
-const ELAPSED = /^(?:(?:(\d+)-)?(\d{2,}):)?(\d{2,}):(\d{2})$/;
-
-const SECONDS_PER_MINUTE = 60;
-
-const SECONDS_PER_HOUR = 3600;
-
-const SECONDS_PER_DAY = 86_400;
 
 interface UnreadableProcess {
 	pid: number;
@@ -33,33 +28,6 @@ export interface OpenFiles {
 }
 
 export type OpenFilesReader = (scope: string) => OpenFiles;
-
-function fsCode(error: Error) {
-	return "code" in error ? String(error.code) : undefined;
-}
-
-function currentUid() {
-	const uid = process.getuid?.();
-
-	if (uid === undefined) throw new Error("job logs: this platform reports no user id (process.getuid)");
-
-	return uid;
-}
-
-function parseElapsedMs(text: string) {
-	const match = ELAPSED.exec(text);
-
-	if (!match) return undefined;
-	const [, days, hours, minutes, seconds] = match;
-
-	return (
-		(Number(days ?? 0) * SECONDS_PER_DAY +
-			Number(hours ?? 0) * SECONDS_PER_HOUR +
-			Number(minutes) * SECONDS_PER_MINUTE +
-			Number(seconds)) *
-		MS_PER_SECOND
-	);
-}
 
 // WARNING: a pid ps does not list, or a ps that fails, keeps no start time, so that process stays an uncertainty.
 function processStarts(pids: readonly number[]) {
@@ -77,9 +45,11 @@ function processStarts(pids: readonly number[]) {
 
 	for (const line of result.stdout.split("\n")) {
 		const [pid, elapsed] = line.trim().split(/\s+/);
-		const elapsedMs = elapsed === undefined ? undefined : parseElapsedMs(elapsed);
+		const elapsedSeconds = elapsed === undefined ? undefined : parseElapsedSeconds(elapsed);
 
-		if (pid !== undefined && /^\d+$/.test(pid) && elapsedMs !== undefined) starts.set(Number(pid), now - elapsedMs);
+		if (pid !== undefined && /^\d+$/.test(pid) && elapsedSeconds !== undefined) {
+			starts.set(Number(pid), now - elapsedSeconds * MS_PER_SECOND);
+		}
 	}
 
 	return starts;
@@ -96,7 +66,7 @@ function procFds(pid: string) {
 	try {
 		return readdirSync(`/proc/${pid}/fd`);
 	} catch (error) {
-		if ((error instanceof Error ? fsCode(error) : undefined) === "ENOENT") return [];
+		if (hasFsCode(error, "ENOENT")) return [];
 
 		return undefined;
 	}
@@ -115,7 +85,7 @@ function scanProcOpenFiles() {
 		try {
 			owner = statSync(`/proc/${name}`).uid;
 		} catch (error) {
-			if ((error instanceof Error ? fsCode(error) : undefined) === "ENOENT") continue;
+			if (hasFsCode(error, "ENOENT")) continue;
 			unreadable.push(Number(name));
 
 			continue;
@@ -136,7 +106,7 @@ function scanProcOpenFiles() {
 
 				open.set(`${stats.dev}:${stats.ino}`, Number(name));
 			} catch (error) {
-				if ((error instanceof Error ? fsCode(error) : undefined) === "ENOENT") continue;
+				if (hasFsCode(error, "ENOENT")) continue;
 
 				if (!unreadable.includes(Number(name))) unreadable.push(Number(name));
 			}
@@ -210,7 +180,7 @@ function procReadable() {
 
 		return true;
 	} catch (error) {
-		if (error instanceof Error && "code" in error) return false;
+		if (isFsError(error)) return false;
 
 		throw error;
 	}

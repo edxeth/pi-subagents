@@ -1,5 +1,6 @@
 import type { ChildJob, ChildStateRead, ChildStateSnapshot } from "../../child-state/child-state-sidecar.ts";
 import type { DisplayJob, DisplayState } from "../../observe/subagent-status-display.ts";
+import { subagentStatusCall } from "../../observe/subagent-status-call.ts";
 import { escapeControl } from "../../text/document-pages.ts";
 import { formatElapsed, formatElapsedSince as age } from "../../text/elapsed-format.ts";
 
@@ -13,10 +14,6 @@ function oneLine(text: string, chars: number) {
 	const line = escapeControl(text.replace(/\s+/g, " ").trim());
 
 	return line.length > chars ? `${line.slice(0, chars - 1)}…` : line;
-}
-
-function counted(count: number, noun: string) {
-	return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
 export function runningJobs(state: ChildStateSnapshot) {
@@ -124,7 +121,7 @@ export function jobSearchHint(who: string, read: ChildStateRead, search: string 
 	const job = jobs?.find((candidate) => candidate.state === "running") ?? jobs?.[0];
 
 	if (search === undefined || !jobs || !job) return [];
-	const call = `subagent_status({ who: ${JSON.stringify(who)}, open: ${JSON.stringify(job.id)}, search: ${JSON.stringify(search)} })`;
+	const call = subagentStatusCall({ who, open: job.id, search });
 
 	return [
 		`this searched its session only, not the logs of its background jobs (${jobs.map((one) => one.id).join(", ")}); to search a job's log: ${call}`,
@@ -134,7 +131,7 @@ export function jobSearchHint(who: string, read: ChildStateRead, search: string 
 export function runningJobsText(state: ChildStateSnapshot) {
 	const live = runningJobs(state).length;
 
-	return live > 0 ? counted(live, "job") + " running" : undefined;
+	return live > 0 ? `${live} job${live === 1 ? "" : "s"} running` : undefined;
 }
 
 export function jobDisplayRows(state: ChildStateSnapshot, now: number, live: boolean) {

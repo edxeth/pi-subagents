@@ -63,7 +63,7 @@ export function logExcerpt(job: BackgroundJob, tail: LogTail, pathWhenMore: bool
 
 function pruneAtJobEnd(job: BackgroundJob) {
 	try {
-		pruneAllJobLogs(Date.now(), [job.logPath]);
+		pruneAllJobLogs([job.logPath]);
 
 		return undefined;
 	} catch (error) {

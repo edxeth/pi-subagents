@@ -4,13 +4,14 @@ import { lstatSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { formatBinaryBytes } from "./background-job-log.ts";
+import { hasFsCode } from "./fs-errors.ts";
 import { CREATOR_HOLDER, type JobLogHolder, ownBirth, publishHolder } from "./job-log-holders.ts";
 
 const PI_JOB_LOG_TEMP_ROOT = "PI_JOB_LOG_TEMP_ROOT";
 
 export const CREATING_PREFIX = ".creating-";
 
-export const DELETING_PREFIX = ".deleting-";
+const DELETING_PREFIX = ".deleting-";
 
 export const JOB_LOGS_MAX_BYTES = 256 * 1024 * 1024;
 
@@ -25,6 +26,14 @@ const SHORT_ID_CHARS = 8;
 const SUFFIX_BYTES = 3;
 
 const LOG_NAME_BYTES = 8;
+
+const CLAIM_BYTES = 4;
+
+const CLAIMED_NAME = new RegExp(`^(\\d+)-(.+)-${hexDigits(CLAIM_BYTES)}$`);
+
+const SESSION_FOLDER_SUFFIX = new RegExp(`^-${hexDigits(SUFFIX_BYTES)}$`);
+
+const LOG_NAME_SUFFIX = new RegExp(`^-${hexDigits(LOG_NAME_BYTES)}\\.log$`);
 
 const NAME_DRAWS = 8;
 
@@ -48,11 +57,7 @@ declare global {
 
 const state: JobLogSessionState = (globalThis.piSubagentsJobLogSessionV1 ??= {});
 
-function fsCode(error: Error) {
-	return "code" in error ? String(error.code) : undefined;
-}
-
-function currentUid() {
+export function currentUid() {
 	const uid = process.getuid?.();
 
 	if (uid === undefined) throw new Error("job logs: this platform reports no user id (process.getuid)");
@@ -112,10 +117,14 @@ function makePrivateFolder(path: string, what: string) {
 	try {
 		mkdirSync(path, { mode: PRIVATE_MODE });
 	} catch (error) {
-		if (!(error instanceof Error) || fsCode(error) !== "EEXIST") throw error;
+		if (!hasFsCode(error, "EEXIST")) throw error;
 	}
 
 	checkPrivateFolder(path, what);
+}
+
+function hexDigits(bytes: number) {
+	return `[0-9a-f]{${bytes * 2}}`;
 }
 
 export function shortSessionName(sessionId: string) {
@@ -133,9 +142,60 @@ export function jobLogFileName(id: string) {
 	return `${id}-${randomHex(LOG_NAME_BYTES)}.log`;
 }
 
+export function jobLogNameForm(id: string) {
+	return `${id}-<${LOG_NAME_BYTES * 2} hex digits>.log`;
+}
+
+export function isJobLogFileName(name: string, id: string) {
+	return name === `${id}.log` || (name.startsWith(id) && LOG_NAME_SUFFIX.test(name.slice(id.length)));
+}
+
+function sessionFolderName(sessionId: string) {
+	return `${shortSessionName(sessionId)}-${randomHex(SUFFIX_BYTES)}`;
+}
+
+export function isSessionFolderName(name: string, sessionId: string) {
+	const short = shortSessionName(sessionId);
+
+	return name.startsWith(short) && SESSION_FOLDER_SUFFIX.test(name.slice(short.length));
+}
+
+// WARNING: `.deleting-<claimer pid>-<folder>-<8 hex>`: a sweep leaves the claim of a claimer that still runs alone.
+export function claimedFolderName(folder: string, claimer: number) {
+	return `${DELETING_PREFIX}${claimer}-${basename(folder)}-${randomHex(CLAIM_BYTES)}`;
+}
+
+export type RootFolderName =
+	| { kind: "creating"; pid: number | undefined }
+	| { kind: "deleting"; claimer: number | undefined; original: string | undefined }
+	| { kind: "session" };
+
+function readPid(digits: string | undefined) {
+	const pid = Number(digits);
+
+	return Number.isSafeInteger(pid) && pid > 0 ? pid : undefined;
+}
+
+export function readRootFolderName(name: string) {
+	if (name.startsWith(CREATING_PREFIX)) {
+		const pid = readPid(/^(\d+)-/.exec(name.slice(CREATING_PREFIX.length))?.[1]);
+
+		return { kind: "creating", pid } satisfies RootFolderName;
+	}
+
+	if (!name.startsWith(DELETING_PREFIX)) return { kind: "session" } satisfies RootFolderName;
+	const claim = CLAIMED_NAME.exec(name.slice(DELETING_PREFIX.length));
+	const original = claim?.[2];
+
+	return {
+		kind: "deleting",
+		claimer: readPid(claim?.[1]),
+		original: original !== undefined && isFolderName(original) && !original.startsWith(".") ? original : undefined,
+	} satisfies RootFolderName;
+}
+
 // WARNING: published by rename with its creator's holder inside; a `.creating-<pid>-` folder of a gone pid is a crashed creation.
 export function createSessionFolder(root: string, sessionId: string, creator: JobLogHolder) {
-	const short = shortSessionName(sessionId);
 	const creating = join(root, `${CREATING_PREFIX}${creator.starter.pid}-${randomHex(SUFFIX_BYTES)}`);
 
 	mkdirSync(creating, { mode: PRIVATE_MODE });
@@ -145,16 +205,14 @@ export function createSessionFolder(root: string, sessionId: string, creator: Jo
 		publishHolder(join(creating, CREATOR_HOLDER), creator);
 
 		for (let draw = 0; draw < NAME_DRAWS; draw++) {
-			const folder = join(root, `${short}-${randomHex(SUFFIX_BYTES)}`);
+			const folder = join(root, sessionFolderName(sessionId));
 
 			try {
 				renameSync(creating, folder);
 
 				return folder;
 			} catch (error) {
-				const code = error instanceof Error ? fsCode(error) : undefined;
-
-				if (code !== "EEXIST" && code !== "ENOTEMPTY") throw error;
+				if (!hasFsCode(error, "EEXIST", "ENOTEMPTY")) throw error;
 			}
 		}
 	} catch (error) {
@@ -174,16 +232,18 @@ function stillThere(folder: string) {
 
 		return true;
 	} catch (error) {
-		if (error instanceof Error && fsCode(error) === "ENOENT") return false;
+		if (hasFsCode(error, "ENOENT")) return false;
 
 		throw error;
 	}
 }
 
 export function noteJobLogSession(sessionId: string, recordsDir: string) {
-	if (state.current?.sessionId === sessionId) return;
+	const slot: SessionSlot = state.current?.sessionId === sessionId ? state.current : { sessionId, recordsDir };
 
-	state.current = { sessionId, recordsDir };
+	state.current = slot;
+
+	return slot;
 }
 
 export function currentSessionJobLogFolder() {
@@ -191,9 +251,7 @@ export function currentSessionJobLogFolder() {
 }
 
 export function ensureSessionJobLogFolder(sessionId: string, recordsDir: string, env: NodeJS.ProcessEnv = process.env) {
-	noteJobLogSession(sessionId, recordsDir);
-	const current: SessionSlot = state.current ?? { sessionId, recordsDir };
-
+	const current = noteJobLogSession(sessionId, recordsDir);
 	const root = ownTempRoot(env);
 
 	if (current.folder !== undefined && dirname(current.folder) === root && stillThere(current.folder)) {
@@ -204,7 +262,6 @@ export function ensureSessionJobLogFolder(sessionId: string, recordsDir: string,
 	const folder = createSessionFolder(root, sessionId, { version: 1, starter: ownBirth(), recordsDir });
 
 	current.folder = folder;
-	state.current = current;
 
 	return folder;
 }
@@ -221,15 +278,13 @@ export function launchJobLog(env: NodeJS.ProcessEnv = process.env) {
 	const inherited = launchedJobLog(env).error;
 
 	if (inherited !== undefined) return { folder: "", error: inherited } satisfies JobLogPlace;
-	const launched = launchedSessionFolder(env);
 	const current = state.current;
 
 	// WARNING: a launch never fails on the job log folder: the child's own job start fails with this reason.
 	try {
-		// WARNING: a subagent that outlived its top-level folder forwards a folder of its own, never the removed one.
-		if (launched !== undefined && current?.folder === undefined && launchedFolderThere(launched)) {
-			return { folder: launched, error: "" } satisfies JobLogPlace;
-		}
+		const launched = usableLaunchedFolder(env);
+
+		if (launched !== undefined) return { folder: launched, error: "" } satisfies JobLogPlace;
 
 		if (current === undefined) return { folder: "", error: "" } satisfies JobLogPlace;
 
@@ -248,12 +303,21 @@ function launchedFolderThere(launched: string) {
 	try {
 		checkPrivateFolder(dirname(launched), "the job log root");
 	} catch (error) {
-		if (error instanceof Error && fsCode(error) === "ENOENT") return false;
+		if (hasFsCode(error, "ENOENT")) return false;
 
 		throw error;
 	}
 
 	return stillThere(launched);
+}
+
+// WARNING: the top-level session can end and remove its folder: a subagent that outlives it keeps, and forwards, a folder of its own.
+function usableLaunchedFolder(env: NodeJS.ProcessEnv) {
+	const launched = launchedSessionFolder(env);
+
+	return launched !== undefined && state.current?.folder === undefined && launchedFolderThere(launched)
+		? launched
+		: undefined;
 }
 
 export function jobLogFolderForJobs(sessionId: string, recordsDir: string, env: NodeJS.ProcessEnv = process.env) {
@@ -263,14 +327,9 @@ export function jobLogFolderForJobs(sessionId: string, recordsDir: string, env: 
 		throw new Error(`the parent session could not prepare the job log folder for this subagent: ${launchFailure}`);
 	}
 
-	const launched = launchedSessionFolder(env);
+	const launched = usableLaunchedFolder(env);
 
-	if (launched === undefined || state.current?.folder !== undefined) {
-		return ensureSessionJobLogFolder(sessionId, recordsDir, env);
-	}
-
-	// WARNING: the top-level session ended and removed its folder: a subagent that outlives it keeps logs of its own.
-	if (!launchedFolderThere(launched)) return ensureSessionJobLogFolder(sessionId, recordsDir, env);
+	if (launched === undefined) return ensureSessionJobLogFolder(sessionId, recordsDir, env);
 
 	const sessionFile = childSessionFile(env);
 	const fromFile = sessionFile ? subagentJobLogSession(sessionFile) : undefined;
@@ -280,7 +339,7 @@ export function jobLogFolderForJobs(sessionId: string, recordsDir: string, env: 
 	try {
 		makePrivateFolder(folder, "this subagent's job log folder");
 	} catch (error) {
-		if (!(error instanceof Error) || fsCode(error) !== "ENOENT") throw error;
+		if (!hasFsCode(error, "ENOENT")) throw error;
 
 		return ensureSessionJobLogFolder(sessionId, recordsDir, env);
 	}
@@ -299,31 +358,14 @@ export function startInJobLogFolder<T>(
 	try {
 		return start(first);
 	} catch (error) {
-		if (
-			!(error instanceof Error) ||
-			fsCode(error) !== "ENOENT" ||
-			lstatSync(first, { throwIfNoEntry: false }) !== undefined
-		) {
-			throw error;
-		}
+		if (!hasFsCode(error, "ENOENT") || lstatSync(first, { throwIfNoEntry: false }) !== undefined) throw error;
 	}
 
 	return start(jobLogFolderForJobs(sessionId, recordsDir, env));
 }
 
 export function jobLogDisplayPath(path: string, env: NodeJS.ProcessEnv = process.env) {
-	const launched = launchedSessionFolder(env);
-	const override = env[PI_JOB_LOG_TEMP_ROOT]?.trim();
-	const uid = process.getuid?.();
+	const root = jobLogTempRoot(env);
 
-	const root =
-		launched !== undefined
-			? dirname(launched)
-			: override
-				? resolve(override)
-				: uid === undefined
-					? undefined
-					: join(tmpdir(), `pi-jobs-${uid}`);
-
-	return root !== undefined && path.startsWith(`${root}${sep}`) ? path.slice(root.length + 1) : path;
+	return path.startsWith(`${root}${sep}`) ? path.slice(root.length + 1) : path;
 }

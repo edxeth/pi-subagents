@@ -10,13 +10,23 @@ export interface LogPosition {
 	mid: boolean;
 }
 
+export interface KnownPosition extends LogPosition {
+	line: number;
+}
+
 export type PageRow = { kind: "line"; number: number | undefined; text: string } | { kind: "plain"; text: string };
 
 export const CUT = "…";
 
-const CUT_BYTES = Buffer.byteLength(CUT);
+export const CUT_BYTES = Buffer.byteLength(CUT);
 
-const ROW_OVERHEAD = Buffer.byteLength("│ ") + 1;
+export const ROW_OVERHEAD = Buffer.byteLength("│ ") + 1;
+
+export const MAX_HITS = 200;
+
+export const CONTEXT_LINE_CHARS = 400;
+
+export const MATCH_WINDOW_CHARS = 150;
 
 const OPEN_DEFAULT_BYTES = 4096;
 
@@ -53,6 +63,12 @@ export function formatRows(rows: PageRow[]) {
 			? row.text
 			: `${row.number === undefined ? " ".repeat(width) : String(row.number).padStart(width)}│ ${row.text}`,
 	);
+}
+
+export function contextText(text: string, goesOn = false) {
+	const shown = text.slice(0, CONTEXT_LINE_CHARS);
+
+	return `${escapeControl(shown)}${goesOn || shown.length < text.length ? CUT : ""}`;
 }
 
 function escapedBytes(text: string) {

@@ -28,6 +28,10 @@ export function charStartAtOrBefore(bytes: Buffer, at: number) {
 	return start;
 }
 
+export function textCharStart(text: string, at: number) {
+	return (text.charCodeAt(at) & 0xfc00) === 0xdc00 ? at + 1 : at;
+}
+
 function sequenceLength(lead: number) {
 	if (lead >= 0xc2 && lead <= 0xdf) return 2;
 

@@ -7,8 +7,33 @@ import {
 	stopSearchClock,
 } from "../../observe/history/pattern-search.ts";
 import type { SearchPattern } from "../../observe/history/search-pattern.ts";
+import type { ChildJob } from "../../child-state/child-state-sidecar.ts";
 import { escapeControl } from "../../text/document-pages.ts";
-import { CUT, fitChars, type PageRow, plainRow, rowBytes, rowsBytes } from "./job-log-pages.ts";
+import { formatBinaryBytes, LOG_SIZE_LIMIT_BYTES } from "./background-job-log.ts";
+import type { JobLogOpen } from "./job-log-file.ts";
+import { GONE_LOG_REASON } from "./job-log-folders.ts";
+import {
+	contextText,
+	CONTEXT_LINE_CHARS,
+	CUT,
+	CUT_BYTES,
+	fitChars,
+	type KnownPosition,
+	MATCH_WINDOW_CHARS,
+	MAX_HITS,
+	type PageRow,
+	plainRow,
+	ROW_OVERHEAD,
+	rowBytes,
+	rowsBytes,
+} from "./job-log-pages.ts";
+import { textCharStart } from "./job-log-text.ts";
+
+export interface JobPreface {
+	texts: string[];
+	commandLines: number;
+	log: KnownPosition;
+}
 
 export interface PrefacePosition {
 	row: number;
@@ -21,20 +46,50 @@ interface PrefaceRows {
 	next?: PrefacePosition;
 }
 
-const CUT_BYTES = Buffer.byteLength(CUT);
+const FIRST_COMMAND_ROW = 1;
 
-const ROW_OVERHEAD = rowBytes({ kind: "line", number: 0, text: "" }, 0);
+export function logCutText(job: ChildJob) {
+	if (!job.logCuts) return undefined;
 
-const CONTEXT_LINE_CHARS = 400;
+	return `log cut ${job.logCuts} time${job.logCuts === 1 ? "" : "s"} at ${formatBinaryBytes(LOG_SIZE_LIMIT_BYTES)}: earlier output was dropped`;
+}
 
-const MATCH_WINDOW_CHARS = 150;
+function outputLabel(job: ChildJob, opened: JobLogOpen) {
+	if (opened.kind === "gone") {
+		return `output: its log is gone: ${GONE_LOG_REASON}`;
+	}
 
-const MAX_HITS = 200;
+	if (opened.kind === "unavailable") return `output: log unavailable: ${opened.reason}`;
+
+	if (opened.log.size === 0) return "output: none yet";
+	const cut = logCutText(job);
+
+	return cut === undefined ? "output:" : `output (${cut}):`;
+}
+
+export function jobPreface(job: ChildJob, opened: JobLogOpen) {
+	const command = job.command.split("\n");
+	const texts = ["command:", ...command];
+
+	if (job.commandCut) texts.push("(the state file keeps the first 2 KB of the command)");
+	texts.push(outputLabel(job, opened));
+
+	return {
+		texts,
+		commandLines: command.length,
+		log: { offset: 0, line: texts.length, mid: false },
+	} satisfies JobPreface;
+}
 
 function charEnd(text: string, at: number) {
 	const code = text.charCodeAt(at);
 
 	return code >= 0xd800 && code <= 0xdbff && at + 1 < text.length ? at + 2 : at + 1;
+}
+
+// WARNING: take at least one character, or a page too small for one never moves on.
+function fitAtLeastOne(text: string, from: number, avail: number) {
+	return Math.max(fitChars(text, from, avail), charEnd(text, from));
 }
 
 export function prefaceRows(texts: string[], from: PrefacePosition, room: number, width: number) {
@@ -57,8 +112,7 @@ export function prefaceRows(texts: string[], from: PrefacePosition, room: number
 		}
 
 		const avail = room - width - ROW_OVERHEAD - Buffer.byteLength(head) - CUT_BYTES;
-		// WARNING: take at least one character, or a page too small for one never moves on.
-		const to = Math.max(fitChars(text, char, avail), charEnd(text, char));
+		const to = fitAtLeastOne(text, char, avail);
 
 		const part: PageRow = {
 			kind: "line",
@@ -75,26 +129,16 @@ export function prefaceRows(texts: string[], from: PrefacePosition, room: number
 	return page;
 }
 
-function clipped(text: string) {
-	const shown = text.slice(0, CONTEXT_LINE_CHARS);
-
-	return `${escapeControl(shown)}${shown.length < text.length ? CUT : ""}`;
-}
-
 function excerpt(text: string, hit: { char: number; length: number }) {
 	if (text.length <= CONTEXT_LINE_CHARS) return escapeControl(text);
-	let first = Math.max(0, hit.char - MATCH_WINDOW_CHARS);
-
-	if ((text.charCodeAt(first) & 0xfc00) === 0xdc00) first++;
+	const first = textCharStart(text, Math.max(0, hit.char - MATCH_WINDOW_CHARS));
 	const last = Math.min(text.length, hit.char + Math.max(1, hit.length) + MATCH_WINDOW_CHARS);
 
 	return `${first > 0 ? CUT : ""}${escapeControl(text.slice(first, last))}${last < text.length ? CUT : ""}`;
 }
 
 export interface CommandSearch {
-	texts: string[];
-	firstLine: number;
-	lines: number;
+	preface: JobPreface;
 	pattern: SearchPattern;
 	context: number;
 }
@@ -108,8 +152,9 @@ interface CommandHits {
 }
 
 async function commandHits(search: CommandSearch, from: number, limits: SearchLimits) {
-	const lines = search.texts.slice(search.firstLine, search.firstLine + search.lines);
-	const start = Math.max(0, from - search.firstLine);
+	const { texts, commandLines } = search.preface;
+	const lines = texts.slice(FIRST_COMMAND_ROW, FIRST_COMMAND_ROW + commandLines);
+	const start = Math.max(0, from - FIRST_COMMAND_ROW);
 	const items = [...documentItems(lines, { line: start, char: 0 })];
 	const clock = startSearchClock(limits);
 
@@ -124,7 +169,7 @@ async function commandHits(search: CommandSearch, from: number, limits: SearchLi
 
 	for (const hit of scan.hits) {
 		const at = itemPosition(items[hit.item], hit.index);
-		const row = at.line + search.firstLine;
+		const row = at.line + FIRST_COMMAND_ROW;
 
 		if (!hits.has(row)) hits.set(row, { char: at.char, length: hit.length });
 	}
@@ -140,6 +185,7 @@ export async function searchCommand(
 	page: { room: number; width: number },
 	limits: SearchLimits,
 ) {
+	const { texts } = search.preface;
 	const found = await commandHits(search, from, limits);
 	const result: CommandHits = { rows: [], used: 0, hits: found.hits.size, notes: [] };
 	let shownThrough = from - 1;
@@ -149,11 +195,11 @@ export async function searchCommand(
 	for (const [row, hit] of found.hits) {
 		if (row <= shownThrough) continue;
 		const first = Math.max(shownThrough + 1, row - search.context);
-		const last = Math.min(search.texts.length - 1, row + search.context);
+		const last = Math.min(texts.length - 1, row + search.context);
 		let block: PageRow[] = first > shownThrough + 1 && result.rows.length > 0 ? [plainRow("--")] : [];
 
 		for (let context = first; context <= last; context++) {
-			const text = context === row ? excerpt(search.texts[row], hit) : clipped(search.texts[context]);
+			const text = context === row ? excerpt(texts[row], hit) : contextText(texts[context]);
 			block.push({ kind: "line", number: context + 1, text });
 		}
 
@@ -163,9 +209,8 @@ export async function searchCommand(
 				break;
 			}
 
-			const text = excerpt(search.texts[row], hit);
-			const room = page.room - page.width - ROW_OVERHEAD - CUT_BYTES;
-			const to = Math.max(fitChars(text, 0, room), charEnd(text, 0));
+			const text = excerpt(texts[row], hit);
+			const to = fitAtLeastOne(text, 0, page.room - page.width - ROW_OVERHEAD - CUT_BYTES);
 			block = [{ kind: "line", number: row + 1, text: `${text.slice(0, to)}${to < text.length ? CUT : ""}` }];
 		}
 
