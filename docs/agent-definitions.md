@@ -1,128 +1,88 @@
-# Write an agent definition
+# Write an agent
 
-An agent definition is a Markdown file that names an agent and says what it does and how it runs.
+Write an agent for a job you often repeat, such as searching code or reviewing a change. Your session, the parent, can then start a child to do it whenever a task fits.
 
-## The parts of a definition
+## Start with four fields
 
-The [quick start](../README.md#quick-start) creates an agent. This longer version of it shows the parts of a definition:
+An agent is one Markdown file. The [pi-subagents](../README.md) quick start creates an agent called `scout`, and its file begins like this:
 
 ```markdown
 ---
 name: scout
-description: Finds the files, symbols, and call paths behind a question about this repository. Use before a change in unfamiliar code. Not for edits or web research.
+description: Finds where the code does something without changing files.
 mode: background
 tools: read,grep,find,ls
 ---
-
-You are a codebase scout. Find the code that answers the task.
-
-- Read enough of each file to be sure what it does.
-- Do not propose changes.
-- Report each relevant file with its path, the line numbers, and one sentence on its role.
-- Say what you looked for and did not find.
 ```
 
-The block between the `---` lines is the frontmatter. A first agent needs four fields:
+The fields between the `---` lines are called frontmatter:
 
 | Field | What to write |
 | --- | --- |
-| `name` | The name the parent uses to launch the agent. Without it, the file name without `.md` is the name. |
-| `description` | What the agent does and when to use it. The parent reads it to pick an agent. |
-| `mode` | `background` runs the child without a terminal. The default is an interactive child, which needs the [Herdr app](herdr.md). |
-| `tools` | The built-in tools the child may use. |
+| `name` | The name you use in prompts. |
+| `description` | What the agent does and when the parent should choose it. |
+| `mode` | `background` runs the child out of sight. Without this line, the child opens in its own terminal, where you can type to it. That needs the setup in [Watch children in the Herdr app](herdr.md). |
+| `tools` | The tools the child may use. The four in `scout` read and search files. |
 
-The child runs on the parent's model unless you set `model` or the parent picks another model for a launch. The [frontmatter reference](reference/frontmatter.md) lists every field, and [Launch and resume children](launching.md) explains when to choose an interactive child.
+Below the second `---`, write the agent's body, the instructions that the child follows. For a complete file, copy [`scout`](examples/agents/scout.md) or another of the [Example agents](examples/README.md).
 
-A format mistake often gives no error. pi-subagents then skips the file or ignores the field. See [Format](reference/frontmatter.md#format).
+Check each field you add against [Agent definition fields](reference/frontmatter.md), because some mistakes give no error.
 
 ## Choose where the file lives
 
-| Folder | Who gets the agent |
-| --- | --- |
-| `~/.pi/agent/agents/` | You, in every project |
-| `.pi/agents/` in a project | Everyone who works in that project and trusts it |
+Save the file in `~/.pi/agent/agents/` to use the agent in all projects, or in a project's `.pi/agents/` to use it only there. Subfolders are ignored. To use project agents, start Pi in the folder that contains `.pi/`.
 
-The global folder is `agents/` in Pi's [agent dir](reference/settings.md#agent-dir), which is `~/.pi/agent` by default.
+A project agent replaces your own agent of the same name completely, so repeat every field you want to keep.
 
-pi-subagents reads `.md` files directly in these folders, not in subfolders. It looks for `.pi/agents/` only in the folder where you start Pi, not in the folders above it.
-
-A project agent replaces a global agent of the same name. The two files are not merged, so repeat every field you want to keep.
-
-To switch an agent off without deleting its file, set `enabled: false` or toggle it in [`/subagents`](observing.md). Switching off a project agent brings back the global agent of the same name.
+After you add your first agent, run `/reload`. Later edits apply from your next message.
 
 ## Trust a project to use its agents
 
-A repository that you cloned can contain agents with any instructions, so project agents stay off until you approve the project. Global agents work without an approval. Approve a project in one of two ways:
+Project agents stay off until you trust the project. Read its `.pi/` folder first, because trust also lets the project's extensions run with your permissions.
 
-- Run `/trust` in Pi, choose `Trust` or `Trust parent folder`, and restart Pi. Pi saves the decision.
-- Start Pi with `pi --approve` to approve the project for that process only.
+- To save your decision, run `/trust`, choose **Trust**, and restart Pi.
+- To trust the project for one run, start Pi with `pi --approve`.
 
-Pi does not ask about trust when `.pi/agents/` is the only project configuration. Run `/trust` yourself in that case.
+If the project has agents but no other Pi configuration, Pi does not ask about trust, so run `/trust` yourself. Neither **Trust (this session only)** nor `defaultProjectTrust` set to `always` turns project agents on.
 
-The choice `Trust (this session only)` does not enable project agents. Neither does `"defaultProjectTrust": "always"` in Pi's settings.
-
-Your approval does not extend to children. A child that launches agents finds the ones in `.pi/agents/` only when its own definition approves the project. Set `flags: --approve` for a background child, or `trust-project: true` for an interactive child. Either setting also [loads the project's extensions](child-capabilities.md#project-extensions-need-project-trust).
+Trust does not extend to children. A child that launches project agents must trust the project too, and the project's extensions can then run in that child. To allow this, add `flags: --approve` to the definition of the agent that launches the others.
 
 ## Write a description the parent can act on
 
-The roster is the list of agents in the parent's system prompt. It shows the name, the description, and the limits of each agent, and how the agent runs. It does not show the body.
-
-The parent picks an agent from the roster, so put three things in the description:
-
-- What the agent does and what it returns.
-- When to use it.
-- What it is not for, when another agent covers that work.
-
-| Description | What the parent can conclude |
-| --- | --- |
-| `Helps with code.` | Nothing that separates this agent from the others |
-| `Reviews a finished diff for bugs and missing tests. Use after a change is complete. Not for style.` | When to launch it, and what to keep for another agent |
-
-Give every agent a description. An agent without one is missing from the roster, and the parent is told not to launch an agent that is missing there.
+The parent sees the description, not the body. Without a description, it does not see the agent at all. Name a specific job on one line, such as `Reviews a finished change for bugs and missing tests without commenting on style.`
 
 ## Write the body for the child
 
-The body holds the standing instructions for the child: its role, its rules, and the report you expect. The parent writes the task for each launch, so keep one-time details out of the body.
+Write what holds for every task. The parent adds the task at each launch. For example:
 
-- State the limits, such as "Do not edit files".
-- Describe the report. The child's final message is what the parent receives.
-- Leave out rules that your `AGENTS.md` already states. A child loads the same context files as any Pi session in that folder.
-- Do not explain that it is a child. pi-subagents tells every child that a parent wrote its task and that its final message is its result.
+```text
+Do not edit files. In your final message, give the path and line of each bug and explain how to reproduce it.
+```
 
-By default, the body comes before the task in the child's first message. To make it part of the child's system prompt, set `system-prompt: append`. To replace Pi's system prompt with it, set `system-prompt: replace`.
+The parent gets the final message as the report.
 
 ## Fix an agent that the parent does not use
 
-The roster is built again each time you send a message, so an edited definition applies from your next message. If Pi started without any definition, run `/reload` after you add the first one.
+To see what the parent can use, ask it: `Which agents can you launch? Use no tools.`
 
-If an agent is missing from the roster, check these causes:
+If an agent is missing from the answer, check these causes:
 
-- It has no `description`, or it has `enabled: false`.
-- It is a project agent and the project is not approved.
-- It is interactive and Pi does not run in a Herdr app pane. Pi shows a notice that names the agent.
-- Its `visible-to` field excludes this session. See [what a child may launch](child-capabilities.md).
-
-One invalid value can stop every launch. See [Bad values](reference/frontmatter.md#bad-values).
+- It has no `description`, or it is switched off. To switch it on or off, select it on the **Agents** tab of `/subagents` and press **Space**.
+- It is a project agent and you have not trusted the project.
+- It is interactive, and Pi does not run in a terminal of the Herdr app. Pi shows a warning that names the agent. Follow [Watch children in the Herdr app](herdr.md) or set `mode: background`.
+- Its `visible-to` field leaves out your session.
+- An agent file has a wrong value, such as `timeout: soon`. One such file can stop all agents. Pi shows a warning that names the file.
 
 ## Tell a session when to delegate
 
-The parent is told to launch a listed agent for specialist, complex, or parallel work. It is also told to do small tasks itself. You can direct it further:
+Name an agent in a prompt to choose who does that task. For rules that hold in every session, use `AGENTS.md`. To delegate all work, use [Make the parent delegate everything](orchestrator-mode.md).
 
-- For one task, name the agent in your message.
-- For every session, write your rules in a context file such as `AGENTS.md`.
-- For a parent that delegates all work, use [orchestrator mode](orchestrator-mode.md).
-
-Children load the same context files. Without a marker, a child also reads the rules you wrote for the parent. Wrap those rules in root-only markers, each alone on its line:
+Children read the same `AGENTS.md`. Put rules that only the parent should follow between these two markers, each on its own line:
 
 ```markdown
 <!-- pi-subagents:root-only -->
-## Delegation
-
-Launch scout before you change code you have not read.
-Launch reviewer after every change to src/billing/.
+Launch scout before you change code that you have not read.
 <!-- /pi-subagents:root-only -->
 ```
 
-The session you type in keeps the text. Every child drops the block before its model reads the file. If one of the two markers is missing, the text stays in the child.
-
-A child with `session-mode: fork` can still see the block, because it starts from a copy of the parent's conversation.
+If either marker is missing, children read the rules too. A child with `session-mode: fork` also sees them in the copied conversation.

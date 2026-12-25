@@ -20,7 +20,7 @@ const ISSUE_PREFIX = "[pi-subagents] ";
 // WARNING: docs/reference/settings.md: both panels start collapsed when pi-subagents.json does not say otherwise.
 const DEFAULT_COLLAPSED = true;
 
-// WARNING: docs/background-jobs.md and docs/observing.md show the collapsed mark; a click toggles a panel only on its mark, which widget-slot.ts finds by this text.
+// WARNING: a click toggles a panel only on its mark, which widget-slot.ts finds by this text.
 export const PANEL_TOGGLE_MARKS = { expanded: "[-]", collapsed: "[+]" } as const;
 
 type Notify = Pick<ExtensionUIContext, "notify">;
@@ -105,7 +105,7 @@ function savePanel(agentDir: string, panel: PanelName, collapsedNow: boolean) {
 	return writeSubagentsSettings(read, { ...read.data, [SETTINGS_KEY]: { ...panels, [panel]: word } });
 }
 
-// WARNING: docs/reference/settings.md: the panels value with each missing panel added as the default word, for a panels value that is missing or an object; undefined when nothing is missing or the value is the operator's to fix.
+// WARNING: the panels value with each missing panel added as the default word, for a panels value that is missing or an object; undefined when nothing is missing or the value is the operator's to fix.
 export function withPanelDefaults(settings: JsonObject) {
 	const panels = settings[SETTINGS_KEY];
 

@@ -1,74 +1,40 @@
-# Show children in the Herdr app
+# Watch children in the Herdr app
 
-Interactive children open as terminal panes in the Herdr app.
+Use the [Herdr app](https://herdr.dev) to open a child in its own terminal, watch it work, and type to it. Such a child is called interactive. Children that run in the background do not need the app. The version of Herdr that runs inside a terminal, the Herdr TUI, cannot open interactive children.
 
-## Open interactive children as panes
+## Open a child in its own pane
 
-1. Install the [Herdr app](https://herdr.dev) on the machine that runs Pi.
-2. Make sure that `herdr-core` is on your `PATH`. It is the program that runs the app's terminals.
-3. Open a pane in the Herdr app and start `pi` there.
-4. Ask Pi to launch an interactive agent.
+1. Install the Herdr app on the machine that runs Pi.
+2. Open a pane in the app and run `command -v herdr-core`. If it prints nothing, add the folder of `herdr-core` to your `PATH` and open a new pane.
+3. Install the [`pair`](examples/agents/pair.md) agent from [Example agents](examples/README.md).
+4. Start `pi` in the pane and type:
 
-An agent is interactive unless its definition sets `mode: background` or uses [LLM-as-a-verifier](llm-as-a-verifier.md).
+```text
+Use the pair agent to plan the new settings page with me.
+```
 
-The child opens beside the parent, or in a new tab when the parent's pane is too small to split. The launch does not move your focus.
+The child opens beside the parent, or in a new tab if there is no room. Your cursor stays in the parent.
 
-The app window can stay closed, for example when you follow the session from the Herdr phone app. The app must still be installed on the machine that runs Pi.
+When you are done, ask the child for its report. Then quit Pi in the child's pane to send the report to the parent.
 
-The Herdr TUI is a different program. Interactive children do not work in its panes.
+## Work without the app
 
-Pi names the child's session after the agent and the title of the launch, such as `(reviewer) Auth review`. While the app is open, a tab that holds only this child gets the same name.
-
-## Work without the Herdr app
-
-Background children work in any terminal. To use an agent outside the Herdr app, set its mode in the [agent definition](agent-definitions.md):
+Outside the app, Pi shows a warning that names the interactive agents you cannot use. To use one in any terminal, set this field in its definition:
 
 ```yaml
 mode: background
 ```
 
-When Pi's UI runs outside a Herdr app pane, interactive agents are unavailable:
+## Choose where children open
 
-- Pi leaves them out of the [roster](agent-definitions.md#write-a-description-the-parent-can-act-on) and shows one warning per session that names them.
-- A launch or a resume of an interactive child fails with a message that starts with `Interactive subagents need the Herdr app`.
-
-## Choose where panes open
-
-Set `PI_SUBAGENT_HERDR_PLACEMENT` before you start Pi:
+To keep extra children together when the parent's tab is full, start Pi with:
 
 ```bash
 PI_SUBAGENT_HERDR_PLACEMENT=grouped pi
 ```
 
-| Value | Where an interactive child opens |
-| --- | --- |
-| `auto` | In the parent's tab while the panes stay large enough, then in a tab of its own. This is the default. |
-| `tab` | Always in a tab of its own. |
-| `same-tab` | Always in the parent's tab, however small the panes become. |
-| `grouped` | In the parent's tab while the panes stay large enough, then in a tab shared with other children of the same parent. |
-
-If you add a pane of your own to the parent's tab, `auto` stops splitting that tab. The next child gets its own tab.
-
-To override the placement for one agent, set the variable in its definition:
-
-```yaml
-env: PI_SUBAGENT_HERDR_PLACEMENT=tab
-```
-
-## Set the minimum pane size
-
-`auto` and `grouped` split a pane only when both halves keep at least 50 columns and the pane has at least 12 rows. To keep wider panes, raise the minimum before you start Pi:
-
-```bash
-PI_SUBAGENT_HERDR_MIN_COLUMNS=80 PI_SUBAGENT_HERDR_MIN_ROWS=20 pi
-```
-
-These two variables apply to the whole parent session. An agent definition cannot change them. Pi checks the size when it launches a child and does not move the child later.
-
-See [environment variables](reference/environment-variables.md) for every variable.
+For one agent, add `env: PI_SUBAGENT_HERDR_PLACEMENT=tab` to its definition instead. That agent then opens in its own tab. The other values are in [Environment variables](reference/environment-variables.md).
 
 ## Find background children
 
-A background child never opens a pane. When the parent runs in a Herdr app pane, the child gets a terminal of its own. The Herdr apps list that terminal under the parent. Open it from the agent list there to watch it. Pi removes the terminal after the child finishes.
-
-To follow children from Pi itself, see [observing children](observing.md).
+Background children open no pane. While they run, the app lists them under the parent. Their terminals do not show the work, so follow it in Pi. [See what your children are doing](observing.md) explains how.

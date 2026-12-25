@@ -1,141 +1,63 @@
-# Observing children
+# See what your children are doing
 
-You can see what each running child does without asking it.
+Check on a child while it works, and step in when it is stuck. Its report arrives by itself.
 
-A child's result arrives by itself when the child finishes. Look at a child to decide whether to step in, not to wait for it.
+## Watch the Agents panel
 
-Tool arguments and command output appear in these views and in transcript exports. They can contain secrets, such as a token in a command line, and nothing removes them.
+While children run, the Agents panel above the editor shows how many there are and how long they have been running. Press **Alt+Shift+S** to see the current step of up to two children and how long it has taken. You also see how much room each child has used for its conversation.
 
-## Check children from the parent
+## Open `/subagents`
 
-The parent's model calls `subagent_status`. You can ask for it in a prompt: "Check where auth-builder is." Each call returns one view. These are three of them:
+Type `/subagents` or press **Alt+S** to see the children that your session launched and to act on them. The bottom line shows which keys to press. You can change both shortcuts under [Keybindings](reference/settings.md#keybindings).
 
-| Arguments | What it shows |
+| Tab | What you can do |
 | --- | --- |
-| `{}` | One line for each running child and each running member below it, at most 20 |
-| `{ "who": "auth-builder" }` | The summary of one member: its state, the running call with its latest output, its background jobs, its context use, its last failure, and its last reply |
-| `{ "who": "auth-builder", "steps": "-20" }` | The last 20 steps, one line each |
+| **Running** | See a child's current step and settings, or stop it |
+| **Completed** | See how a child ended, or send it a follow-up message |
+| **Agents** | Read an agent, or switch it off or on in its file |
+| **Orchestrator** | [Make the parent delegate everything](orchestrator-mode.md), or turn that off |
 
-A line of the first view looks like this:
+To stop a child, select it on the **Running** tab, press **k**, and confirm with **Enter**. The parent is told that it was cancelled. Do not rely on **Escape** in the parent, because it can leave children running.
+
+## Ask the parent
+
+The parent can tell you more than the panel shows. Its answers can contain secrets from the child's commands and files, and so can alerts and exported files. Check them before you share them.
+
+Ask in your own words:
+
+- "What is auth-builder doing right now?"
+- "Show me the last 20 steps of auth-builder."
+- "Read the output of auth-builder's background job."
+- "What are the children of auth-builder doing?"
+
+## Study a long run
+
+Reading a long run leaves the parent less room for its own work. Have another child read it instead:
 
 ```text
-- auth-builder [a1b2c3d4] (worker) · root/auth-builder · running tools 10m 10s · bash running 10m 10s · 1 job running · ctx 41% · background
+Export the transcript of auth-builder. Then launch a scout to read the file and find out why auth-builder changed the login test.
 ```
 
-In `who`, give the child's name, its id, or its tree path. Start with the summary. It gives the numbers of the steps and the ids of the jobs that you can pass in `open`, and it names the next calls to make. A long step or log opens with its start and its end. Pass the `cursor` from the result to read on, or add `search` to see only the matching lines. The [tools reference](reference/tools.md#subagent_status) lists every view and parameter.
+The file leaves out the model's thinking and shortens long output. If you need it later, copy it at once, because pi-subagents deletes it when your session ends, or sooner.
 
-A session sees only the members below it: its children, their children, and deeper. It cannot look at its own parent or at a sibling. An [LLM-as-a-verifier](llm-as-a-verifier.md) run does not appear in `subagent_status`. A child with `no-session` has a summary and job logs, but no steps and no transcript.
+## Get an alert about a stuck child
 
-### Do not poll
+You and the parent get an alert in your session when a child does one of these things:
 
-Repeated calls that find nothing new return "unchanged". The third such call for the same view in one run ends the parent's turn.
+- It repeats the same step and gets the same result, or an error, every time.
+- It runs a command that prints nothing for 10 minutes.
+- It waits for 10 minutes with only background jobs left. This alert says `parked`.
 
-### Signs that a child may be stuck
+An alert does not stop the child. The parent decides whether to wait, redirect the child, or stop it. To redirect it yourself, use [Talk to a running child](messaging.md).
 
-The list and the summary add these signs to a child. A sign is a fact about the child, not proof of a problem.
+A parent that waits for its child (`async: false`) gets no alerts during the wait. Use [Limit a child's time and context](limits.md) so that a stuck child cannot hold up the parent forever.
 
-| Sign | Meaning |
-| --- | --- |
-| `repeated 3x: read` | The child made the same call with the same result 3 or more times in a row |
-| `failing 3x: bash` | The same call failed 3 or more times in a row |
-| `no activity 1m 5s` | No tool runs and the child has been silent for over a minute, or for longer when its thinking level is `medium` or higher |
-| `context 92%` | The child has used 90% or more of its context window |
+### Allow longer silence
 
-## Alerts about a stuck child
-
-A parent does not have to look. pi-subagents sends it a message when a child looks stuck:
-
-| Alert | Sent when |
-| --- | --- |
-| Repeated call | The child makes the same call with the same result 5 times in a row, or the same call fails 4 times in a row |
-| Idle | A tool call of the child runs and the child shows no activity for 10 minutes |
-| Parked | The child ended its turn 10 minutes ago and still waits for its own [background jobs](background-jobs.md) |
-| Own jobs | A top-level session ended its turn 10 minutes ago and still waits for its own background jobs |
-
-An alert never stops anything. It names the call or the jobs and lists what the parent can do:
-
-- Do nothing, because a build or a download can be silent for a long time.
-- Interrupt the call and give new direction with `subagent_message`. See [Messaging](messaging.md).
-- Stop the child with `subagent_kill`, then continue it with `subagent_resume`.
-
-An alert about a child goes only to its direct parent.
-
-These cases send no idle or parked alert:
-
-- The parent waits for the child inside its tool call. It gets no alert of any kind until the wait ends. Set a time limit on such a child instead. See [Limits](limits.md).
-- The command prints output all the time, such as `tail -f`. Each new line counts as activity.
-
-### Change the time before an alert
-
-Set `idle-alert` in the agent definition when one agent runs long, silent commands. The value is in seconds:
+A long build can print nothing and still be fine. If an agent runs such commands, raise the time in its definition, here to 30 minutes:
 
 ```yaml
 idle-alert: 1800
 ```
 
-To change the time for every agent without that field, set `PI_SUBAGENT_IDLE_ALERT` before you start Pi:
-
-```sh
-PI_SUBAGENT_IDLE_ALERT=1800 pi
-```
-
-The value applies to idle and parked alerts. The environment variable also applies to a top-level session's own jobs.
-
-### Turn the alerts off
-
-- For the idle and parked alerts of one agent, set `idle-alert: off` in its definition.
-- For all agents without that field, set `PI_SUBAGENT_IDLE_ALERT=off`.
-- For every alert, repeated calls included, [turn observation off](#turn-observation-off).
-
-## Watch children yourself
-
-### The Agents panel
-
-While a child runs, Pi shows the Agents panel above the editor. By default, it starts collapsed to one line with the number of running children and the elapsed time:
-
-```text
-[+] Agents · 2 running · 12m 40s
-```
-
-Expand it to see each child's name, agent, title, model, context use, and current step with the time spent on that step. The expanded panel shows two children and counts the rest.
-
-Toggle the panel with its key, or click the `[+]` mark in Pi's fullscreen mode. The [settings reference](reference/settings.md) lists the default keys and how to change them. Background jobs have [their own panel](background-jobs.md).
-
-### The `/subagents` overlay
-
-Type `/subagents` to see the children of this session and act on them. The footer names the key for each action.
-
-| Tab | What it lists | What you can do |
-| --- | --- | --- |
-| Running | The children that run now | Open the details, or kill the child after a confirmation |
-| Completed | The finished, cancelled, and failed children | Open the details, or resume the child with a follow-up message |
-| Agents | The agent definitions that Pi found | Read a definition, or enable or disable it |
-| Orchestrator | The state of [orchestrator mode](orchestrator-mode.md), in a top-level session only | Turn the mode on or off |
-
-The details show the settings the child runs with and the path of its session file. When you kill a child, the parent gets a cancelled result. When you disable an agent, pi-subagents writes `enabled: false` into its definition file.
-
-## Export a child's transcript
-
-Use an export when the question needs a long read of a child's work. The parent calls `subagent_status` with `export`:
-
-```json
-{ "who": "auth-builder", "export": true }
-```
-
-The call returns the path of a new file. The parent can then give that path and one question to another child, so the long read does not fill its own context.
-
-The file has one JSON record per line: prompts, replies, tool calls, and tool results in order. The export leaves out the model's thinking and the system prompt. It cuts the middle out of each tool result or argument over 4 KB.
-
-pi-subagents [deletes the file later](reference/settings.md#files). Copy it if you want to keep it.
-
-## Turn observation off
-
-Set `PI_SUBAGENT_DISABLE_OBSERVATION=1` before you start Pi:
-
-```sh
-PI_SUBAGENT_DISABLE_OBSERVATION=1 pi
-```
-
-The parent and every session below it then have no `subagent_status` tool and get no alerts. The Agents panel and `/subagents` keep working.
-
-To remove the tool and the alerts from one agent that launches its own children, add `deny-tools: subagent_status` to its definition.
+Write `off` to get no alerts about silence or waiting from that agent.

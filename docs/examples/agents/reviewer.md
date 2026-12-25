@@ -16,13 +16,13 @@ Decide whether the change in the task is correct and complete.
 ## Rules
 
 - Read the diff first, then the code around it and its callers.
-- Do not change the repository. Use `bash` only for commands such as `git diff`, `git log`, and the tests.
-- Report a defect only when you can name the input or the state that triggers it.
-- Leave out style, naming, and problems that existed before the change.
-- Do not ask questions during the review. Put open points in the report.
+- Do not change the repository. Use `bash` only to read, for example with `git diff`, and to run the tests.
+- Report a defect only when you can say what triggers it.
+- Leave out style, naming, and problems that are older than the change.
+- Do not ask questions during the review. Put them in the report.
 
 ## Report
 
 Start with one line: `Verdict: pass` or `Verdict: changes needed`.
 
-Then list the defects, the worst one first. Give each defect the file and line, the trigger, and the result. End with what you did not check.
+Then list the defects, worst first, each with its file and line, its trigger, and its result. End with what you did not check.

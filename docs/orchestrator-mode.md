@@ -1,75 +1,40 @@
-# Orchestrator mode
+# Make the parent delegate everything
 
-Orchestrator mode turns the parent into a session that can only delegate.
+Use orchestrator mode when children should do all the work, for example on several research questions or in repeated rounds of changes and reviews. The parent manages the children and combines their reports, so files and command output do not fill its conversation.
 
-A model that can do the work itself often does it, and fills its context with file contents and command output. Orchestrator mode takes the work tools away, so the parent plans, delegates, and combines the results.
+Even reading one file takes a child, so stay in a normal session for a small change. If the parent should work alongside its children, use [Split a large task with `/swarm`](swarm-mode.md) instead.
 
-## Decide whether you need it
+## Prepare your agents
 
-Use orchestrator mode when a whole conversation is coordination:
+You need at least one agent. After you [write an agent](agent-definitions.md), run `/reload`. For work on code, define agents that explore, change code, and check the result.
 
-- several independent research questions
-- changes in several places that different children can make
-- repeated rounds of implementation and independent review
+- Tell your agents to put their findings in the report, because the parent cannot open files.
+- The parent cannot apply the changes of a child that has [its own copy of the code](worktrees.md). Apply them yourself, or let an agent with `worktree: false` do it.
 
-Stay in a normal session for a small change or a quick question about the code. An orchestrator must launch a child even to read one file.
+## What changes for the parent
 
-If the parent should also read, edit, and run commands while children work, use [swarm mode](swarm-mode.md). The two modes do not combine: `/swarm` refuses to start in orchestrator mode.
+The parent keeps only the tools that manage children. All its other tools, such as `read` and `bash`, are gone until you turn the mode off.
 
-## Turn it on or off in a session
+The parent does not see your `AGENTS.md`, your `SYSTEM.md`, or the list of your skills. Put rules for it in `~/.pi/agent/APPEND_SYSTEM.md`. Normal sessions read that file too.
 
-1. Type `/subagents` or press `Alt+S`.
-2. Press the right arrow key until you reach the **Orchestrator** tab.
-3. Select one of the session actions and press Enter.
+Children keep the tools and instructions of their own agents.
 
-| Action | Result |
-| --- | --- |
-| **Enable in this session** or **Disable in this session** | Switches now and keeps the conversation. |
-| **Start a fresh orchestrator session** or **Start a fresh normal session** | Asks you to confirm, then opens an empty conversation in the other mode. The old one stays available through `/resume`. |
+## Turn it on or off
 
-The switch is unavailable while the parent works, while children run, or while messages are queued. Wait for them to finish or stop them, then switch.
+If a swarm is on, type `/swarm stop` first, because the switch takes away the tools that the swarm needs. Then wait until the parent and its children finish, or stop them.
 
-Pi saves the mode with the conversation. When you reopen the conversation, the mode is the same as when you left it.
+1. Type `/subagents` or press **Alt+S**.
+2. Press **Right Arrow** until you reach the **Orchestrator** tab.
+3. Select **Enable in this session** to keep your conversation, or **Start a fresh orchestrator session** for an empty one. Press **Enter**. To confirm a fresh session, press **y** and then **Enter**.
 
-You can change the `Alt+S` key. See [settings](reference/settings.md).
+The tab then shows `Orchestrator: On`. To go back, select **Disable in this session** or **Start a fresh normal session** in the same tab. After a fresh start, `/resume` brings back the old conversation.
 
-## Set the default for new conversations
+A conversation that you reopen keeps its mode.
 
-To start one new conversation in orchestrator mode, set the environment variable:
+## Make it the default
+
+In the **Orchestrator** tab, select **Default for new sessions** and press **Enter**. To use the mode only for new conversations in one run of Pi, set a variable instead:
 
 ```bash
 PI_ORCHESTRATOR_MODE=1 pi
 ```
-
-To make it the default for every new conversation, select **Default for new sessions** in the **Orchestrator** tab and press Enter. This saves `orchestratorDefault` in [`pi-subagents.json`](reference/settings.md).
-
-A changed default or variable does not affect a conversation that you reopen. To switch that conversation, use the session actions. For the values of the variable, see [environment variables](reference/environment-variables.md#orchestrator-mode).
-
-## What changes
-
-The **Orchestrator** tab shows `Orchestrator: On`.
-
-The parent keeps only these [tools](reference/tools.md):
-
-- `subagent`
-- `subagent_resume`
-- `subagent_kill`
-- `subagent_message`
-- `subagent_status`
-
-All other tools are gone, including `read`, `bash`, `edit`, `write`, `exec_command`, and the tools of other extensions. They come back when you turn the mode off.
-
-The parent also gets another system prompt. Your `AGENTS.md`, the list of skills, and the path of the working directory are not in it. Your `APPEND_SYSTEM.md` is.
-
-Put rules that the orchestrator itself must follow in `APPEND_SYSTEM.md`.
-
-Children do not inherit the mode. Each child gets the tools and the prompt of its own [agent definition](agent-definitions.md).
-
-## Prepare agents for an orchestrator
-
-The parent can only do what your agents can do. Define at least one agent that explores, one that changes code, and one that checks the result.
-
-Two habits need a change, because the parent has no file or shell tools:
-
-- Let agents put their findings in the final message. The parent cannot open a report file.
-- Have a child apply the changes from a [child worktree](worktrees.md), or apply them yourself. The parent cannot run the handoff command. The child that applies them must work in your checkout, not in its own worktree.

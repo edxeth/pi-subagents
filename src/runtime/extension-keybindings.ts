@@ -77,7 +77,7 @@ function configuredKeys(raw: JsonValue | undefined, where: string, issues: strin
 	return configured;
 }
 
-// WARNING: docs/reference/settings.md: Pi skips an extension key that equals a key of its reserved actions as a string only, so another spelling of a reserved key (return, esc, ctrl+shift+p) is caught here. An action left without keys by this falls back to its default.
+// WARNING: Pi skips an extension key that equals a key of its reserved actions as a string only, so another spelling of a reserved key (return, esc, ctrl+shift+p) is caught here. An action left without keys by this falls back to its default.
 function withoutReservedKeys(
 	action: KeyAction,
 	keys: readonly KeyId[],
@@ -145,7 +145,7 @@ function withoutSharedKeys(bindings: Bindings, where: string, issues: string[]) 
 
 let loaded = parseKeybindings(undefined, "", []);
 
-// WARNING: read once when the extension loads, so a change applies after /reload or a restart. docs/reference/settings.md: a file that cannot be read, or a bad entry, gives the default without a notice; the issues explain each fallback to code and tests only.
+// WARNING: read once when the extension loads, so a change applies after /reload or a restart. A file that cannot be read, or a bad entry, gives the default without a notice; the issues explain each fallback to code and tests only.
 export function loadKeybindings(agentDir = getAgentDir()) {
 	const read = readSubagentsSettings(agentDir);
 	const reserved = readReservedKeys(agentDir);
@@ -154,7 +154,7 @@ export function loadKeybindings(agentDir = getAgentDir()) {
 	return loaded;
 }
 
-// WARNING: docs/reference/settings.md: the keybindings value with each action it leaves out added with its default key, for a value that is missing or an object; undefined when nothing is missing or the value is the operator's to fix.
+// WARNING: the keybindings value with each action it leaves out added with its default key, for a value that is missing or an object; undefined when nothing is missing or the value is the operator's to fix.
 export function withKeyDefaults(settings: JsonObject) {
 	const raw = settings.keybindings;
 

@@ -1,14 +1,12 @@
-# Settings
+# Settings and files
 
-pi-subagents has one settings file, `pi-subagents.json`, and keeps its working files in a cache folder.
-
-## Agent dir
-
-The agent dir is Pi's configuration folder. It is `~/.pi/agent` unless [`PI_CODING_AGENT_DIR`](environment-variables.md#folders) names another folder.
+Change keyboard shortcuts, how the panels start, and whether new conversations start in orchestrator mode. The settings apply to all your projects and need at least one agent. After you [write an agent](../agent-definitions.md), run `/reload`.
 
 ## `pi-subagents.json`
 
-The file is `<agent dir>/pi-subagents.json`. There is no project-level version of this file. The settings and keys work only when you have at least one [agent definition](../agent-definitions.md), because pi-subagents stays off without one.
+The settings are in `~/.pi/agent/pi-subagents.json`. To move Pi's folder `~/.pi/agent`, set [`PI_CODING_AGENT_DIR`](environment-variables.md).
+
+This example shows every setting with its default:
 
 ```json
 {
@@ -26,29 +24,29 @@ The file is `<agent dir>/pi-subagents.json`. There is no project-level version o
 }
 ```
 
-| Key | Values | Default | Effect | Read |
-| --- | --- | --- | --- | --- |
-| `orchestratorDefault` | `true` or `false` | `false` | Starts new sessions in [orchestrator mode](../orchestrator-mode.md). `PI_ORCHESTRATOR_MODE` wins over it. `/subagents` can change it. | At session start |
-| `panels.agents` | `"collapsed"` or `"expanded"` | `"collapsed"` | How the [Agents panel](../observing.md) starts. Toggling the panel saves the new state. | At session start |
-| `panels.jobs` | `"collapsed"` or `"expanded"` | `"collapsed"` | How the [Jobs panel](../background-jobs.md) starts. Toggling the panel saves the new state. | At session start |
-| `keybindings` | Object of action ids and keys | See [Keybindings](#keybindings) | Changes the keys that pi-subagents adds to Pi. | When Pi loads the extension |
+| Setting | Values | What it does |
+| --- | --- | --- |
+| `orchestratorDefault` | `true` or `false` | `true` starts new conversations in orchestrator mode, where the parent delegates all work. You can also change it in `/subagents`. |
+| `panels.agents` | `"collapsed"` or `"expanded"` | How the Agents panel starts |
+| `panels.jobs` | `"collapsed"` or `"expanded"` | How the Jobs panel starts |
+| `keybindings` | See [Keybindings](#keybindings) | The shortcuts for lists and panels |
 
-Run `/reload` or restart Pi after you edit the file.
+When you collapse or expand a panel, its new state is saved in this file.
 
-pi-subagents adds missing `panels` and `keybindings` entries with their defaults. A later change of a default does not reach you until you delete the entry.
+Run `/reload` after you edit the file. To restore a default, delete the entry.
 
-pi-subagents uses the default for a value that it does not accept, and shows no notice. The same holds for a file that is not a valid JSON object. When a setting has no effect, check its spelling here.
+Mistakes in the file give no message when Pi starts. If a setting has no effect, check the spelling and the JSON syntax.
 
 ## Keybindings
 
-| Action id | Default key | What the key does |
+| Name | Default shortcut | What it does |
 | --- | --- | --- |
 | `agents.list.toggle` | `alt+s` | Opens or closes `/subagents` |
 | `agents.panel.toggle` | `alt+shift+s` | Collapses or expands the Agents panel |
 | `jobs.list.toggle` | `ctrl+alt+b` | Opens or closes `/jobs` |
 | `jobs.panel.toggle` | `alt+shift+j` | Collapses or expands the Jobs panel |
 
-A value is one key, a list of keys, or an empty list that turns the action off:
+Give a name one shortcut, a list of shortcuts, or an empty list for none:
 
 ```json
 {
@@ -60,43 +58,18 @@ A value is one key, a list of keys, or an empty list that turns the action off:
 }
 ```
 
-Keys use the syntax of Pi's own `keybindings.json`, which Pi's `docs/keybindings.md` describes.
+Pi's [Keybindings Reference](https://pi.dev/docs/latest/keybindings) shows how to write each shortcut. You cannot use a shortcut that Pi reserves, such as `ctrl+c`. A shortcut that you give to two names works for neither.
 
-An action keeps its default key when you leave it out, or when its value is not a key or is reserved by Pi, such as `ctrl+c`. A key that two actions share works for neither.
-
-Your terminal or multiplexer can catch a key before Pi sees it. In that case, bind the action to another key. On macOS, `alt` keys work only when the terminal sends Option as Alt. Alt+Shift keys also need a terminal that sends extended keys. See Pi's `docs/terminal-setup.md`.
+If a shortcut does nothing, your terminal may use it or may not support it. Choose another, or follow Pi's guide [Configure your terminal](https://pi.dev/docs/latest/terminal-setup).
 
 ## Files
 
-pi-subagents keeps its working files in the cache folder, `<agent dir>/cache/pi-subagents`. [`PI_SUBAGENT_CACHE_DIR`](environment-variables.md#folders) names another folder.
+pi-subagents keeps its working files in `~/.pi/agent/cache/pi-subagents`. Set [`PI_SUBAGENT_CACHE_DIR`](environment-variables.md) to move this folder. Do not share it. It holds your prompts, and the records of agents that [run several attempts](../llm-as-a-verifier.md) can contain API keys.
 
-| Path in the cache folder | Content | Removed by pi-subagents |
-| --- | --- | --- |
-| `worktrees/<repo>-<hash>/<child id>/` | [Child worktrees](../worktrees.md) | When the child branch holds all of the work |
-| `projects/<project>/sessions/<session id>/prompts/` | The tasks and system prompts that launches wrote | Never |
-| `projects/<project>/sessions/<session id>/tree/` | The [message](../messaging.md) log, and a record of the session and each child below it | Never |
-| `projects/<project>/sessions/<session id>/swarm/<n>/` | `board.md` and `results/` of a [swarm](../swarm-mode.md) | Never |
-| `projects/<project>/background-jobs/` | Records of running [background jobs](../background-jobs.md) | When the job's processes are gone |
-| `projects/<project>/transcript-exports/` | [Transcript exports](../observing.md) | When the session that made them ends, or after 24 hours |
-| `projects/<project>/verified-runs/<run id>/` | Runs of [LLM-as-a-verifier](../llm-as-a-verifier.md) | Never |
-| `llm-verifier/` | Python environment of LLM-as-a-verifier | Never |
+A child's session file is beside the one of its parent, usually in `~/.pi/agent/sessions`. To resume the child later, keep that file and the files beside it that start with the same name.
 
-`<project>` is the name of the folder that holds `.git`. Outside a repository it is the name of the nearest folder with a `package.json`, or else of the current folder.
+### Free disk space
 
-Other files live outside the cache folder:
+In the folder of working files, you can delete `projects` and `llm-verifier` when no Pi session, child, background job, or run with several attempts is active. First copy the swarm boards and reports that you want to keep. You cannot continue an unfinished run with several attempts afterward.
 
-| Path | Content |
-| --- | --- |
-| The folder of the parent's session file | Session files of the children |
-| `<session file>.<kind>`, such as `.inbox` or `.state` | Side files that carry messages and state between sessions |
-| `<temp folder>/pi-subagents/sessions/` | Session files of children with `no-session: true`, removed when the child ends |
-| `<temp folder>/pi-jobs-<uid>/` | Logs of background jobs. [`PI_JOB_LOG_TEMP_ROOT`](environment-variables.md#folders) names another folder. |
-| `.git/pi-subagents/` in your repository | Records of child worktrees |
-
-### What you can delete
-
-Never delete `worktrees/` or the worktree records by hand. A worktree that is still there can hold work that is on no branch. [Worktrees](../worktrees.md) explains how to recover it.
-
-You can delete everything else in the cache folder when nothing uses it any more. Before you delete it, check that no Pi session, child, background job, or LLM-as-a-verifier run is still active. You then lose the swarm boards and results, the ability to message children of old sessions, and any unfinished verifier run. The next LLM-as-a-verifier launch installs its Python environment again.
-
-Leave side files alone while their session file exists, because a resume reads some of them. After you delete a session file in `<agent dir>/sessions`, pi-subagents removes its side files. It does so at the start of a later interactive session, once they are a day old.
+Do not delete `worktrees` by hand, because it can hold work that is on no branch. [Give a child its own copy of the code](../worktrees.md) explains how to remove a worktree safely.

@@ -1,97 +1,77 @@
 # pi-subagents
 
-pi-subagents is an extension for the [Pi coding agent](https://github.com/earendil-works/pi). It lets your Pi session, the parent, hand tasks to named agents that you define in Markdown files. Each agent runs as a child, also called a subagent. A child is a separate Pi session with its own context and tools. Its report comes back to the parent.
+pi-subagents lets your [Pi](https://github.com/earendil-works/pi) session hand work to other Pi sessions while you keep typing. One can search the code while another reviews a change, and what they read stays out of your conversation.
 
-Use it to run work in parallel, to get an independent review, or to keep a long search out of your main conversation. You do not need it for a small task that one session can finish, because each child makes its own model calls.
+Your session is the parent. Each session that it starts is a child, which sends back a report. Every child makes its own model requests, so do small jobs in your own session.
 
 https://github.com/user-attachments/assets/e0b97493-6c9b-4710-ba26-a6c08230ba28
 
 ## Install
 
+For an existing version 2 setup, follow [Migrate from version 2](docs/migrating-from-v2.md) before you install anything.
+
+You need Pi 1.5.1 or later on Linux or macOS.
+
 ```bash
 pi install git:github.com/edxeth/pi-subagents
 ```
 
-You need Pi 1.5.1 or later. The tests run against Pi 1.8.0.
-
 ## Quick start
 
-pi-subagents does nothing until you have an agent definition, so write one first.
-
-Create the folder `~/.pi/agent/agents/` if it does not exist. Save this file in it as `scout.md`:
+pi-subagents needs at least one agent. Create the folder `~/.pi/agent/agents/` if necessary, and save this file there as `scout.md`:
 
 ```markdown
 ---
 name: scout
-description: Finds the files and call paths behind a question about this repository. Not for edits.
+description: Finds where the code does something without changing files.
 mode: background
 tools: read,grep,find,ls
 ---
 
-You are a codebase scout. Find the code that answers the task.
-Report each relevant file with its path, the line numbers, and one sentence on its role.
+Find the code that answers the question.
+Report each file's path, the relevant lines, and what the code does.
 ```
-
-Then try it:
 
 1. Start `pi` in a repository. If Pi is already open, run `/reload`.
 2. Name the agent in your prompt: `Use the scout agent to find where we parse the config file.`
 
-The parent launches the child, and the Agents panel above the editor shows that it runs. You can keep typing. When the child finishes, its report appears in the conversation, and then the parent answers you.
+Watch the Agents panel above the editor while you keep working. The report appears in your conversation, and then the parent replies.
 
-The same prompt works without the Pi interface. This command waits for the child, then prints the parent's answer:
-
-```bash
-pi -p "Use the scout agent to find where we parse the config file."
-```
-
-Two things need more setup:
-
-- Interactive children, which you can watch and type to, need the [Herdr app](docs/herdr.md). An agent without `mode: background` is interactive.
-- Agents in a project's `.pi/agents/` folder stay off until you [trust the project](docs/agent-definitions.md#trust-a-project-to-use-its-agents).
-
-Next, [write your own agent definition](docs/agent-definitions.md).
+Keep `mode: background` in your agents unless you use the Herdr app. Without that line, a child opens in its own terminal, which needs the app.
 
 ## Documentation
 
-If you are an agent, start with the file for your job:
-
-- To write an agent definition, read [docs/agent-definitions.md](docs/agent-definitions.md). Then look up each field in [docs/reference/frontmatter.md](docs/reference/frontmatter.md), because some wrong values give no error.
-- To launch subagents, read [docs/launching.md](docs/launching.md). The parameters of each tool are in [docs/reference/tools.md](docs/reference/tools.md).
+To create or change an agent, start with [Write an agent](docs/agent-definitions.md). Then check each field in [Agent definition fields](docs/reference/frontmatter.md), because some wrong values give no error.
 
 ### Guides
 
-| Goal | Where to read |
+| Page | What it covers |
 | --- | --- |
-| Write an agent, choose its folder, and describe it so that the parent picks it | [Agent definitions](docs/agent-definitions.md) |
-| Choose the tools, extensions, MCP servers, and skills of a child | [Child capabilities](docs/child-capabilities.md) |
-| Let a child launch agents of its own | [Let a child launch agents](docs/child-capabilities.md#let-a-child-launch-agents) |
-| Launch an agent and choose what it knows | [Launching](docs/launching.md) |
-| Run several agents at once | [Launch several children in one call](docs/launching.md#launch-several-children-in-one-call) |
-| Give a finished child more work | [Resume a child](docs/launching.md#resume-a-child) |
-| Use agents from a script | [Launch from `pi -p`](docs/launching.md#launch-from-pi--p) |
-| Watch and type to a child in a terminal pane | [Herdr](docs/herdr.md) |
-| See what a child does, or stop it | [Observing children](docs/observing.md) |
-| Redirect a running child, or let it ask its parent a question | [Messages](docs/messaging.md) |
-| Limit how long a child runs and how full its context gets | [Limits](docs/limits.md) |
-| Let a child edit code without touching your checkout | [Child worktrees](docs/worktrees.md) |
-| Keep working while a test suite or a server runs | [Background jobs](docs/background-jobs.md) |
-| Split one large task among several children | [Swarm mode](docs/swarm-mode.md) |
-| Make the parent delegate everything | [Orchestrator mode](docs/orchestrator-mode.md) |
-| Run several attempts at a task and keep the best one | [LLM-as-a-verifier](docs/llm-as-a-verifier.md) |
+| [Write an agent](docs/agent-definitions.md) | Folders, descriptions, instructions, and project trust |
+| [Example agents](docs/examples/README.md) | Agents to copy, each with a prompt to try |
+| [Launch and resume children](docs/launching.md) | Run several at once, choose a model, make the parent wait for a reviewer, and use `pi -p` in scripts |
+| [Talk to a running child](docs/messaging.md) | New instructions, and questions from a child to its parent |
+| [See what your children are doing](docs/observing.md) | Progress, alerts, and how to stop a child |
+| [Watch children in the Herdr app](docs/herdr.md) | Children in terminals that you can type in |
+| [Choose what a child can use](docs/child-capabilities.md) | Tools, extensions, MCP servers, skills, other agents, and how many children run at once |
+| [Limit a child's time and context](docs/limits.md) | Stop a child that runs too long, and still get a report |
+| [Give a child its own copy of the code](docs/worktrees.md) | Edits on a separate Git branch |
+| [Run commands in the background](docs/background-jobs.md) | Test suites and servers that run while you keep working |
+| [Split a large task with `/swarm`](docs/swarm-mode.md) | One large task, divided among several children |
+| [Make the parent delegate everything](docs/orchestrator-mode.md) | A parent that only coordinates its children |
+| [Run several attempts and keep the best one](docs/llm-as-a-verifier.md) | A model picks the best result for a hard task, at a higher cost |
 
 ### Reference
 
-- [Frontmatter](docs/reference/frontmatter.md): every field of an agent definition, with its values and default.
-- [Tools and slash commands](docs/reference/tools.md): every tool parameter and every command.
-- [Environment variables](docs/reference/environment-variables.md): every variable that you can set.
-- [Settings](docs/reference/settings.md): `pi-subagents.json`, keybindings, and file locations.
+| Page | What it covers |
+| --- | --- |
+| [Agent definition fields](docs/reference/frontmatter.md) | Every field, its values, and its default |
+| [Slash commands and tools](docs/reference/tools.md) | The commands that you type, and the tool names for an agent definition |
+| [Settings and files](docs/reference/settings.md) | Keyboard shortcuts, file locations, and `pi-subagents.json` |
+| [Environment variables](docs/reference/environment-variables.md) | Defaults and limits for all agents, and where terminals open |
+| [Verifier models](docs/reference/verifier-models.md) | Models that can compare attempts, and their servers and API keys |
 
-### Examples and development
-
-- [Examples](docs/examples/): agent definitions and recipes to copy.
-- [Contributing](docs/contributing.md): test commands, static checks, Git hooks, and live scripts.
-- [Glossary](GLOSSARY.md): the terms that the code and the design records use.
+To work on pi-subagents itself, read [Contributing](docs/contributing.md).
 
 ## Community
 

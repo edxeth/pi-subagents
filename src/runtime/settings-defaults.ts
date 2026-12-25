@@ -4,7 +4,7 @@ import { withKeyDefaults } from "./extension-keybindings.ts";
 import { withPanelDefaults } from "./panel-collapse.ts";
 import { readSubagentsSettings, writeSubagentsSettings } from "./subagents-settings-file.ts";
 
-// WARNING: docs/reference/settings.md: fills in what pi-subagents.json leaves out, so the file shows every setting the operator can change; one read and one write for all of them, without a notice. A file that cannot be read or written, and a keybindings or panels value that is not an object, keep what the operator wrote.
+// WARNING: fills in what pi-subagents.json leaves out, so the file shows every setting the operator can change; one read and one write for all of them, without a notice. A file that cannot be read or written, and a keybindings or panels value that is not an object, keep what the operator wrote.
 function addMissingDefaults(agentDir: string) {
 	const read = readSubagentsSettings(agentDir);
 

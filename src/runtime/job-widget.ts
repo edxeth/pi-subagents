@@ -90,7 +90,7 @@ export function jobWidgetLines(
 	const facts = [`${running.length} running`, formatElapsedSince(busySince, now)];
 	const top = palette.heading("Jobs", facts, collapsed, width);
 
-	// WARNING: a collapsed panel keeps only its header (docs/background-jobs.md) and drops the rows and the row for the rest; a narrow width cuts the header, not the mark.
+	// WARNING: a collapsed panel keeps only its header and drops the rows and the row for the rest; a narrow width cuts the header, not the mark.
 	if (collapsed) return [top];
 
 	const rest = more === 0 ? [] : [palette.secondary(cutToCells(moreText(more), width))];

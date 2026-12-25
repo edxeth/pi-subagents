@@ -1,181 +1,106 @@
-# Child worktrees
+# Give a child its own copy of the code
 
-A child worktree is a separate copy of the repository's files on its own branch. The parent checkout is the Git working tree that the parent works in.
+Give a child a Git worktree, a separate folder with its own branch, when it edits code while you or other children work in the same repository. You or the parent then applies its changes to your files.
 
-## Decide when to use one
+## Decide which children need a worktree
 
-By default a child edits files in the parent's folder. Two children that run at the same time can then overwrite each other's work, or yours. A child with a worktree hands back its branch when the run ends, and nothing in the parent checkout has changed.
+Without a worktree, a child edits your files directly. Children that run at the same time can overwrite your changes or each other's.
 
-- Use a worktree for children that edit code while the parent or another child also edits.
-- Skip it for children that only read, and for the child that must edit the parent checkout directly.
+Skip the worktree for a child that only reads, and for one that applies the changes of other children, such as [`feature-lead`](examples/agents/feature-lead.md).
 
-A worktree separates files only. It is not a sandbox. The child can still reach paths outside its worktree, the network, and shared services such as a local database.
+Even with worktrees turned on, a child edits your files directly outside a Git repository or on a branch with no commits. With `pi --no-session`, only agents with `session-mode: standalone` can launch, and they also edit your files directly. In each case the parent gets a warning.
+
+A worktree separates files only. The child can still reach your other folders, the network, and your local database.
 
 ## Turn it on
 
-Set `worktree: true` in the agent definition:
+The child's branch contains your uncommitted changes and untracked files. Never push it, and do not use `git push --all`, which pushes it too. Before you launch the child, add large or private untracked files to `.gitignore`.
+
+Set this field in the agent definition, as the example agent [`worker`](examples/agents/worker.md) does:
 
 ```yaml
 worktree: true
 ```
 
-The [`worker` example](examples/agents/worker.md) is a whole definition that uses it.
-
-To use worktrees for every agent that has no `worktree` field, start Pi with the environment variable:
+To use worktrees for every agent that does not set the field, start Pi like this:
 
 ```sh
 PI_SUBAGENT_WORKTREE=1 pi
 ```
 
-An agent with `worktree: false` still works in the parent checkout. No launch parameter turns worktrees on or off.
+## Know what the child starts with
 
-See the [frontmatter reference](reference/frontmatter.md) for the field and the [environment variable reference](reference/environment-variables.md) for `PI_SUBAGENT_WORKTREE` and `PI_SUBAGENT_WORKTREE_DIR`.
+The child sees your files as they were at launch, uncommitted changes included. Apply one child's changes before you launch another that needs them.
 
-## What the child starts with
+- Files that Git ignores, such as `.env` and `node_modules/`, are missing unless you list them as shown below.
+- Submodule folders are empty. For work in a submodule, use an agent with `worktree: false`.
+- An `AGENTS.md` in a folder above your repository may not load, because the worktree is in another place.
 
-The child starts from a launch snapshot of the parent checkout. You do not have to commit first.
+## Copy ignored files with `.worktreeinclude`
 
-| In the parent checkout at launch | In the child worktree |
-| --- | --- |
-| Committed files | Present |
-| Staged, unstaged, and untracked changes | Present |
-| Ignored files, such as `.env` or `node_modules/` | Missing, unless `.worktreeinclude` lists them |
-| Submodules and nested repositories | Empty or missing |
+List only the ignored files that a child needs. It gets copies, and its changes to them do not come back. A symbolic link to a file outside the repository stays a link, so the child can change the original.
 
-Later edits in the parent checkout do not reach a running child. The child works on the branch `pi-subagents/<agent>/<child id>` and may commit there. You get its uncommitted work too. The handoff names the exact branch. The id in the branch name is not the id from the launch result.
-
-Pi loads context files such as `AGENTS.md` from the child's folder and the folders above it. An `AGENTS.md` in a folder above your repository usually does not load, because the worktree lives in the [pi-subagents cache folder](reference/settings.md).
-
-## Copy ignored files with .worktreeinclude
-
-Create `.worktreeinclude` at the top level of the parent checkout and list the ignored files that a child needs, in `.gitignore` syntax:
+Create `.worktreeinclude` at the top of your repository, with patterns like those in `.gitignore`:
 
 ```gitignore
-.env
-.env.local
 node_modules/
 ```
 
-pi-subagents copies a file only when this list matches it and Git ignores it. The child gets copies, and its changes to them are never handed back.
+## Apply the changes
 
-The launch fails when a listed file cannot be read, or when a listed symbolic link points into another checkout of the repository.
+The child's report has a section titled `Worktree handoff`. It names the child's branch, lists the changed files, and gives the command that applies them. You also get the changes of a child that failed or that you stopped.
 
-## Bring the changes into the parent checkout
+Use that command instead of merging or cherry-picking the branch, which can contain your own uncommitted files.
 
-When the run ends, pi-subagents commits the child's files to the child branch. The parent receives the child's report with a handoff block after it. The block also comes after a timeout, an error, or a kill. This example is shortened:
-
-````md
-## Worktree handoff
-
-- Child branch: `pi-subagents/worker/3f2a9c1d7e04`
-- Launch snapshot: `b6f7fa6ce87261e90d5d3e79234732c0d80377be`
-- Capture commit: `7fc63d2d744bbf3b08bb58472e3440fef16bf8c9`
-
-Changes from the launch snapshot to the capture commit:
+Ask the parent to apply the changes:
 
 ```text
- src/auth.ts    | 2 +-
- src/session.ts | 1 +
- 2 files changed, 2 insertions(+), 1 deletion(-)
+Show me the worker's changes. When I agree, apply them with the command from its report and run the tests.
 ```
 
-To integrate them into the parent checkout, run this command exactly as written (it works from any folder):
+You can also run the command yourself, exactly as written. The changes arrive uncommitted, next to your own. If one of them conflicts, the command applies nothing. Then make the edits by hand, or launch a new child, which starts from your current files.
 
-```sh
-git -C '/home/me/project' diff ... | git -C '/home/me/project' apply ...
-```
-````
+If the title is `Worktree handoff: rescue`, the child switched away from its branch. The section names a second branch with the child's files and gives no command. Look at both branches before you take anything from them.
 
-The parent model integrates the changes, or you do:
+## Resume the child
 
-1. Read the changes. For the example, run `git diff b6f7fa6 7fc63d2` in the repository.
-2. Run the command from the block exactly as written. It leaves the child's changes uncommitted in the parent checkout, on top of your own uncommitted work.
-3. Run `git status` and your tests.
-4. Delete the branch with `git branch -D <child branch>` when you no longer need to resume the child.
+Ask the parent to resume the child to build on the child's earlier changes. Launch a new child to use newer changes in your files.
 
-If a change conflicts, the command applies nothing. Check `git status`, then make the conflicting edits by hand from the diff.
+The next report can give two commands. Run only one: "All runs" if you applied none of the child's earlier changes, or "This run" if you applied all of them. If you applied only some, compare the files and make the edits by hand.
 
-When the child changed nothing, the block says so and has no command.
+## Recover work after Pi closed
 
-### Handle child branches safely
-
-- Do not use `git merge` or `git cherry-pick` on a child branch. The branch can start with a commit that holds your uncommitted files, and a merge puts that commit into your history.
-- Never push a child branch. It can hold uncommitted and untracked files that you never meant to publish. `git push --all` and `git push --mirror` push child branches too.
-- Integrate one child's changes before you launch a child that needs them. A new worktree starts with the parent checkout's files at launch.
-- Keep the branch until you have checked the result. The branch holds the only copy of the child's work once the folder is gone.
-
-### Let a child integrate
-
-The integrating child must run in the parent checkout, so set this field in its agent definition:
-
-```yaml
-worktree: false
-```
-
-Put the full handoff blocks in its task. Tell it to run the commands one at a time, exactly as written, with `git status` and the tests after each one. Run one integrating child at a time.
-
-## Resume a worktree child
-
-Resume the child as usual with `subagent_resume`. See [Launching](launching.md). The child continues on its own branch with its earlier work. pi-subagents creates the folder again when it was removed.
-
-A child that handed back changes does not get newer changes from the parent checkout when it resumes. Launch a new child when the work depends on them. If pi-subagents deleted the branch because the child changed no file, the child starts from a new launch snapshot.
-
-The next handoff can show two commands. Run only one of them:
-
-| Parent checkout | Command to run |
-| --- | --- |
-| Holds none of this child's earlier changes | The one under "All runs" |
-| Already holds the earlier handoffs' changes | The one under "This run" |
-
-You cannot resume a child after you deleted a branch that handed back changes. Launch a new child instead.
-
-## Clean up branches and folders
-
-pi-subagents removes the worktree folder after the run when the child branch holds all of its work. Ignored files in the folder are deleted with it. The branch stays until you delete it, with one exception. If the child changed no file in any of its runs, pi-subagents deletes the branch too.
-
-List the child branches that are left:
+If Pi closed or you switched sessions before the report arrived, start Pi in the repository again. Pi then saves the work of children that have stopped. List their branches:
 
 ```sh
 git branch --list 'pi-subagents/*'
 ```
 
-A folder stays when removal could lose work or when the child may still run. The result then says `The child worktree <folder> was kept` and gives the reason.
+Resuming such a child to get its report can delete its branch. First save the work under a second branch name, and do not push that branch either. Replace `<child branch>` with the name from the list:
 
-After a crash, start Pi in the repository again. pi-subagents then saves the work of stopped children to their branches and shows a notice for each child it saved or kept. To get a handoff for saved work, resume the child.
+```sh
+git branch saved-work '<child branch>'
+```
 
-To remove a kept folder yourself:
+The restarted parent no longer knows the child. Give it the first eight characters of the id at the end of the branch name. For the branch `pi-subagents/worker/11abf2d829fe`, type:
 
-1. Make sure that no process of the child still runs.
-2. Save what you need from the folder.
-3. Run these commands in the repository:
+```text
+Find the session file in ~/.pi/agent/sessions whose name contains 11abf2d8. Resume that child and get its report.
+```
+
+## Clean up
+
+When a child ends, pi-subagents normally saves its work on the branch and deletes the worktree. The branch can then be the only copy of that work, and you cannot resume the child without it. Check the applied changes before you delete the branch:
+
+```sh
+git branch -D '<child branch>'
+```
+
+If a message says that a worktree was kept, the folder can hold the only copy of the child's work. Do not delete it with `rm`. Make sure that the child no longer runs, and copy the files you need to another place. Then run these commands with the folder from the message:
 
 ```sh
 git worktree unlock '<folder>'
 git worktree remove '<folder>'
 ```
 
-If Git refuses to remove the folder, it still holds files that are not on the branch. Copy out what you need, delete those files, then try again. Do not delete worktree folders with `rm`. A kept folder can hold work that is on no branch, and `rm` gives no warning.
-
-If the block is titled "Worktree handoff: rescue", the child switched away from its branch. Its work is on the rescue branch that the block names, and there is no command to run. Inspect that branch before you take anything from it.
-
-## Cases that do not work
-
-In three cases the child runs without a worktree. It then edits its normal working folder directly, and the parent gets a warning and no handoff:
-
-- The folder is not inside a Git repository.
-- The current branch has no commits yet.
-- The parent has no session file, for example under `pi --no-session`.
-
-In these cases the launch fails:
-
-- The parent checkout uses sparse checkout. Run `git sparse-checkout disable` first.
-- The folder for worktrees lies inside a checkout of the same repository. Set `PI_SUBAGENT_WORKTREE_DIR` to a folder outside every checkout.
-- Git cannot read the repository, or the agent's `cwd` does not exist.
-- Git is older than 2.36.
-
-Plan around these limits:
-
-- Work inside a submodule or a nested repository is not handed back. Run such a child with `worktree: false`.
-- Do not combine worktrees with [`parent-close-policy: continue`](launching.md). If the parent exits first, no handoff arrives. After the child ends, start Pi in the repository again to save its work to the branch.
-- Every launch copies large untracked files into the repository's Git objects. Add such files to `.gitignore`.
-- Your `post-checkout` hook and filters such as Git LFS run for every new worktree, so slow ones delay each launch.
+If Git reports modified or untracked files, `--force` deletes them. Check your copy before you add it to the second command.

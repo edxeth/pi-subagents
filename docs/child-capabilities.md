@@ -1,174 +1,103 @@
 # Choose what a child can use
 
-An [agent definition](agent-definitions.md) sets the tools, extensions, MCP servers, and skills of a child, and the agents that the child may launch. The parent cannot change these choices when it launches the child. [The frontmatter reference](reference/frontmatter.md) lists every field.
-
-Most agent definitions need only a `tools` line:
+Limit a child to the tools it needs, with the [agent definition fields](reference/frontmatter.md) on this page. For a child that only searches files, start with this list:
 
 ```yaml
 tools: read, grep, find, ls
 ```
 
-This child can read and search files. It cannot edit files or run shell commands, and it cannot launch other agents. [`scout`](examples/agents/scout.md) is a whole definition with this line.
+The child can read and search files. It cannot edit them, run commands, or launch other agents, and the parent cannot grant extra tools at launch.
 
-The fields on this page limit what the model is offered. They are not a sandbox. Loaded extensions run with your permissions, and a child with `bash` can do anything your account can do. Run Pi in a container when you need a security boundary.
+Commands and extensions still run with your permissions. To restrict access to your machine, run Pi in a container.
 
 ## Choose the tools
 
-Without a `tools` line, a child gets the default tools of Pi and the tools of every extension that it loads. The defaults are `read`, `bash`, `edit`, and `write`, unless your Pi setting `defaultTools` changes them.
+Without a `tools` line, a child gets the tools of its extensions and Pi's default tools, normally `read`, `bash`, `edit`, and `write`.
 
 | You want | Write |
 | --- | --- |
-| The default tools | No `tools` line, or `tools: all` |
 | Only the tools you name | `tools: read, grep, web_search` |
-| The defaults with small changes | `tools: +grep, -write` |
-| Extension tools without the built-in tools | `tools: none` |
-| Everything except some tools | `deny-tools: bash, mcp__*` |
+| The default tools plus `grep`, without `write` | `tools: +grep, -write` |
+| Exclude the tools you name | `deny-tools: bash, web_*` |
+| Extension tools without Pi's built-in tools | `tools: none` |
 
-Follow these rules when you write a list:
-
-- An allowlist also removes extension tools that it does not name. Name every tool that the child needs, including tools that an extension calls from inside its own tools.
-- An allowlist accepts `*` patterns, such as `web_*`. Entries with `+` or `-` take exact names only.
-- Do not mix plain names with `+` or `-` entries. The launch fails.
-- `deny-tools` wins over `tools`. It accepts `*` patterns too.
-- Check the spelling. Pi ignores a tool name that it does not know. The launch result warns you when a name looks like a misspelled built-in tool, but not when you misspell an extension tool.
-
-You do not list the tools that a child uses to talk to its parent. An allowlist keeps them. To take messaging away, see [message a running child](messaging.md).
-
-To give a child `exec_command`, see [background jobs](background-jobs.md#opt-an-agent-in).
-
-## Choose the extensions
-
-A child loads the extensions that Pi finds for it. Write `extensions` to load fewer:
-
-```yaml
-extensions: npm:@acme/pi-web-search, ./extensions/citations.ts
-```
-
-`extensions: none` loads no extensions. A list loads only the entries in it. An entry is a path, an `npm:` or `git:` source, or a built-in extension of Pi such as `builtin:mcp`. You never list pi-subagents itself.
-
-For the folder that a relative path starts at, see [relative paths](reference/frontmatter.md#relative-paths).
-
-An extension and its tools are separate choices. With `extensions: npm:@acme/pi-web-search` and `tools: read`, the extension loads but the model cannot call its tools. Omit `tools` when the extension list already limits the child enough.
-
-### Project extensions need project trust
-
-Children do not [trust the project](agent-definitions.md#trust-a-project-to-use-its-agents) by default, even when the parent does. A child therefore skips the extensions in `.pi/extensions/`. You have two ways to load them:
-
-- Name the extension file in `extensions`. This works without project trust.
-- Trust the project. Set `trust-project: true` for an interactive child, or `flags: --approve` for a background child. The child then also loads project settings, project MCP servers, and project skills.
-
-### Built-in extensions of Pi
-
-`extensions: none` and an extension list also turn off `codemode`, `tool_search`, and MCP support. Name the tool in `tools` to get its extension back:
-
-```yaml
-extensions: none
-tools: read, codemode, mcp__github__*
-```
-
-This child loads codemode and MCP support, and no other extension. The exact names `codemode` and `tool_search` load their extension. A pattern such as `code*` does not. Any entry that starts with `mcp__` loads MCP support.
-
-If you launch children through a [wrapper command](launching.md), pi-subagents does not add these extensions. List `builtin:codemode`, `builtin:tool-search`, or `builtin:mcp` in `extensions` yourself.
+- In a list without `+` or `-`, include each extension tool that the child needs. The tools for talking to its parent need no entry.
+- Do not mix names with and without `+` or `-`, or the launch fails.
+- Use `*` only in lists without `+` or `-`, or in `deny-tools`.
+- Check the spelling, because Pi ignores unknown names.
 
 ## Control MCP servers
 
-A child with MCP support connects to every enabled server in `mcp.json`. A short `tools` list does not prevent this. The child at the top of this page starts every server, although it has no use for them.
-
-Turn MCP off for an agent that does not need it:
+MCP servers give a child tools from outside Pi, such as a browser. By default, a child starts all enabled servers in your `mcp.json`, even if its `tools` list names none of their tools. To turn them off, write:
 
 ```yaml
 flags: --no-mcp
 ```
 
-`extensions: none` also stops the servers, unless `tools` or `extensions` brings MCP support back. `--no-mcp` does not affect an extension that replaces the MCP support of Pi, such as `pi-mcp-adapter`.
+An extension that replaces Pi's MCP support, such as `pi-mcp-adapter`, can still start its own.
 
-To give a child the tools of one server, name them with the server name. Name `codemode` or `tool_search` too, because the model reaches most MCP tools through one of them:
+To give a child only one server, such as `chrome-devtools`, name that server's tools and `codemode`, the tool that calls most of them. With `codemode` alone, the child can use every server. Write `_` for each character of the server name that is not a letter or a digit:
 
 ```yaml
 tools: read, codemode, mcp__chrome_devtools__*
 ```
 
-Write `_` for each character of the server name that is not a letter or a digit. The server `chrome-devtools` becomes `mcp__chrome_devtools__*`. An `mcp__` entry in an allowlist removes the MCP tools that no entry matches. The child still connects to the other servers.
+## Choose the extensions
+
+By default, a child loads your extensions. To load fewer, list only the ones it needs, including any that provides its model:
+
+```yaml
+extensions: npm:@acme/pi-web-search
+```
+
+An entry is a path, an `npm:` or `git:` source, or a built-in extension such as `builtin:mcp`. You do not list pi-subagents. To load no other extensions, write `extensions: none`.
+
+If you also write a `tools` list, name the extension's tools there, or the child cannot use them.
+
+If you limit the extensions, the child also loses its MCP servers. To keep the tools of one server, name them in `tools`, as in `tools: read, codemode, mcp__github__*`.
+
+By default, a child skips the extensions in a project's `.pi/extensions/`, even when you trust the project. An agent in that project can load one by its path, as in `extensions: .pi/extensions/deploy.ts`. To load all of them, leave `extensions` out and follow [Trust a project to use its agents](agent-definitions.md#trust-a-project-to-use-its-agents) for the child.
 
 ## Choose the skills
 
-A child sees the skills that Pi finds for it. Because children do not trust the project by default, these are your global skills without the project's skills.
-
-| You want | Write |
-| --- | --- |
-| Every skill that Pi finds for the child | No `skills` line, or `skills: all` |
-| No skills | `skills: none` |
-| Some skills | `skills: tdd, release-notes` |
-| The skills of the project | `skills: @project` |
-| Some skills and the skills of the project | `skills: tdd, @project` |
-
-`@project` adds the skills in `.pi/skills/` and `.agents/skills/` of the project. It reads the folders at each launch and resume, so a new skill needs no change to the agent definition. It works without project trust. You cannot combine it with `all` or `none`.
-
-A name that Pi cannot find makes the launch fail. This has two common causes:
-
-- The skill belongs to the project, and the child does not trust the project. Add `@project`.
-- The skill belongs to a package that is not installed. Install the package first. If `extensions` is `none` or a list, a package listed there adds its skills too.
-
-Keep `read` or `bash` in a `tools` allowlist. Without one of them, Pi does not show the skill list to the model.
-
-### Show or hide a skill
-
-Add `=auto` or `=manual` to a named skill to change whether the model of this child sees it:
+By default, a child sees your personal skills but not the project's. To allow just `tdd` and all skills in the project's `.pi/skills/` and `.agents/skills/`, write:
 
 ```yaml
-skills: release-notes=auto, tdd=manual
+skills: tdd, @project
 ```
 
-`=auto` shows the skill even when its `SKILL.md` sets `disable-model-invocation: true`. `=manual` hides it from the model, and a person can still run it with `/skill:tdd` in an interactive child.
+For no personal or project skills, write `skills: none`. The launch fails when Pi cannot find a skill that you name. A child with neither `read` nor `bash` sees no skills, because it cannot open them.
 
-### Put a skill in the task
-
-A child decides itself when to read a skill that it sees. Use `inject-skills` when the child must follow a skill from the start:
+To put a skill's full text before the task, instead of waiting for the child to read it, write:
 
 ```yaml
-skills: tdd, release-notes
 inject-skills: tdd
 ```
 
-The child gets the full text of `tdd` before its task. The skill must be available under `skills`, or the launch fails. `inject-skills` does not accept `@project`, so name each skill.
+If you also write a `skills` list, it must include that skill.
 
 ## Let a child launch agents
 
-A child cannot launch agents unless its definition sets `spawning`. Name the agents that it may launch:
+By default, a child cannot launch agents. Name the ones it can launch, as the example agent [`feature-lead`](examples/agents/feature-lead.md) does:
 
 ```yaml
 spawning: scout, worker
-spawn-width: 4
 ```
 
-`spawning: true` allows any agent. This child can launch, resume, stop, and observe its children. A `tools` allowlist does not remove the tools for that. [`feature-lead`](examples/agents/feature-lead.md) is a whole definition of an agent that launches others.
+To allow any agent, write `spawning: true`. You do not add anything to `tools`.
 
-Three more conditions apply to each launch:
+Before a child can launch agents from a project's `.pi/agents/`, follow [Trust a project to use its agents](agent-definitions.md#trust-a-project-to-use-its-agents) for the child.
 
-- The [`visible-to` field](reference/frontmatter.md) of the target agent must include the launching agent. The default includes everyone.
-- An agent cannot launch itself.
-- A child finds the agents in `.pi/agents/` only when it [trusts the project](#project-extensions-need-project-trust).
+By default, `scout` and `worker` cannot launch agents themselves here. To let `worker` do so, add `spawn-depth: 2` to this definition and a `spawning` line to the definition of `worker`.
 
-### Limit the depth
+## Limit how many children run at once
 
-`spawn-depth` sets how many levels of children may run below a child. The default is 1. The child above can launch `worker`, but `worker` cannot launch anything, even if it sets `spawning`.
+By default, a session can run 16 children at once. An interactive child counts until its terminal closes. If a launch fails because of the limit, launch fewer children or wait for one to finish.
 
-For a chain of two levels, set `spawn-depth: 2` on the first agent and `spawning` on both. Each level has one less than the level above it, so agents that launch each other always stop.
+To limit an agent, and each agent below it, to four children at once, write `spawn-width: 4` in its definition.
 
-### Limit the width
-
-Each session may run 16 children at the same time. `spawn-width` lowers this number for one agent. It cannot raise it.
-
-A launch that exceeds the limit fails. Pi does not queue it, and a call with several children launches none of them. Launch fewer children, or wait until one reports. An interactive child with `auto-exit: false` counts until you close it.
-
-### Set limits for every agent
-
-Set these limits with environment variables when you start Pi. To raise the limit of 16 for the session that you start, set `PI_SUBAGENT_MAX_SPAWN_WIDTH`. To lower the depth for every agent, set `PI_SUBAGENT_SPAWN_DEPTH`. To lower the width for every session, set `PI_SUBAGENT_SPAWN_WIDTH`. See [environment variables](reference/environment-variables.md).
-
-For example, this session may run 32 children at once:
+To raise the limit for your own session, start Pi with a higher number. Raise it in small steps, because each child can load its own extensions and MCP servers:
 
 ```sh
 PI_SUBAGENT_MAX_SPAWN_WIDTH=32 pi
 ```
-
-Raise the width in small steps. Each child is a separate Pi process with its own extensions and MCP servers, and children that use the same provider share its rate limits.

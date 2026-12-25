@@ -263,7 +263,7 @@ function modifiersEndWithExecCommand(entries: string[]) {
 	return named;
 }
 
-// WARNING: docs/background-jobs.md gives the rule: the exact name in an allowlist, or +exec_command; a pattern never opts in, and deny-tools wins. A later -exec_command undoes +exec_command, and any deny-tools entry that matches the name counts.
+// WARNING: only the exact name in an allowlist, or +exec_command, opts in; a pattern never opts in, and deny-tools wins. A later -exec_command undoes +exec_command, and any deny-tools entry that matches the name counts.
 export function execCommandOptedIn(tools: string | undefined, deniedTools: Iterable<string>) {
 	for (const entry of deniedTools) if (toolEntryMatches(entry, EXEC_COMMAND_TOOL_NAME)) return false;
 
