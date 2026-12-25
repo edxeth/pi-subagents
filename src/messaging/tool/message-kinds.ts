@@ -1,4 +1,5 @@
 import { MESSAGE_KINDS, type MessageKind } from "../inbox.ts";
+import { directionClause, ONE_WAY_KINDS, senderClause } from "../kind-direction.ts";
 import { ACK_WAIT_MS } from "../receipt-wait.ts";
 
 const ACK_WAIT = `the call waits up to ${ACK_WAIT_MS / 1000} s for the child to confirm.`;
@@ -20,16 +21,15 @@ const KIND_FACTS: Record<MessageKind, KindFacts> = {
 	},
 	question: {
 		noun: "Question",
-		description:
-			"question: only from a child to its own parent, when you cannot finish without the answer; one open question at a time. When your parent cannot answer while you run, a question ends your run at once as needs input, and your parent can resume you with the answer.",
+		description: `question: ${directionClause(ONE_WAY_KINDS.question)}, when you cannot finish without the answer; one open question at a time. When your parent cannot answer while you run, a question ends your run at once as needs input, and your parent can resume you with the answer.`,
 	},
 	interrupt: {
 		noun: "Interrupt",
-		description: `interrupt: only to your own child, when it must read this before its current call ends (a stuck or wrong command): it stops the child's running call, not the child, and the child goes on with your message; ${ACK_WAIT}`,
+		description: `interrupt: ${senderClause(ONE_WAY_KINDS.interrupt)}, when it must read this before its current call ends (a stuck or wrong command): it stops the child's running call, not the child, and the child goes on with your message; ${ACK_WAIT}`,
 	},
 	background: {
 		noun: "Background move",
-		description: `background: only to your own child, when its one running bash call takes long and the child should go on: the command keeps running as a job in the child, which gets its exit message later; ${ACK_WAIT}`,
+		description: `background: ${senderClause(ONE_WAY_KINDS.background)}, when its one running bash call takes long and the child should go on: the command keeps running as a job in the child, which gets its exit message later; ${ACK_WAIT}`,
 	},
 };
 
