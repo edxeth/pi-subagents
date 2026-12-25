@@ -249,14 +249,15 @@ void describe("worktree children at parent exit", () => {
 		}
 	});
 
-	void it("keeps the folder of an interactive child whose pane could not be closed at parent exit", async () => {
+	void it("ends the watch of an interactive child whose pane could not be closed at parent exit, and keeps its folder", async () => {
 		const fixture = startWriter("interactive");
 		useFakeHerdrCoreTerminal(fixture, true);
 		useFakePi(CHANGE_FILES);
 		const running = await launchInteractive(fixture);
 		const { record, recordsFolder } = worktreeOf(running);
 		await writeChildIdentity(recordsFolder, await reapedIdentity());
-		running.abortController = new AbortController();
+		const controller = new AbortController();
+		running.abortController = controller;
 		const watcher = deferred<SubagentResult>();
 		running.completionPromise = watchWorktreeRun(running, () => watcher.promise);
 
@@ -271,6 +272,7 @@ void describe("worktree children at parent exit", () => {
 			worktreeCaptureBudgetMs: BUDGET_NO_LOAD_USES_UP_MS,
 		});
 
+		assert.equal(controller.signal.aborted, true, "the watch is told to end");
 		assert.ok(existsSync(record.worktreePath), "the folder stays");
 		assert.equal(gitLine(fixture.repo, ["rev-parse", record.branch]), record.snapshotCommit, "nothing was captured");
 		assert.equal((await readRecord(recordsFolder)).state, "stopping");

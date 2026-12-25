@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	readlinkSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { basename, dirname } from "node:path";
 import { describe, it } from "node:test";
 import * as fc from "fast-check";
@@ -123,6 +132,19 @@ void describe("worktrees Git lost track of", () => {
 
 		assert.equal(outcome.kind, "kept", JSON.stringify(outcome));
 		assert.equal(readFileSync(join(lost.worktree, "NOTES.txt"), "utf8"), "only here\n");
+	});
+
+	void it("keeps a lost worktree whose only unsaved change replaced a tracked file by a symlink", async () => {
+		const lost = loseWorktree({ "a.txt": "a\n" });
+		const replaced = join(lost.worktree, "a.txt");
+		rmSync(replaced);
+		symlinkSync("only-here.txt", replaced);
+		dropRegistration(lost);
+
+		const outcome = await removeLost(lost);
+
+		assert.equal(outcome.kind, "kept", JSON.stringify(outcome));
+		assert.equal(readlinkSync(replaced), "only-here.txt");
 	});
 
 	void it("deletes a lost worktree exactly when the branch holds all of its files that are not ignored", async () => {

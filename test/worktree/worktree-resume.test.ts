@@ -422,14 +422,23 @@ void describe("resuming a worktree child", () => {
 		assert.ok(existsSync(record.worktreePath), "the folder stays");
 	});
 
-	void it("fails clearly when the integrator deleted a branch that holds handed-back changes", async () => {
+	void it("fails clearly when the integrator deleted a branch that holds handed-back changes, also after the sweep removed its records", async () => {
 		const fixture = startWriter();
 		const first = await firstRun(fixture, CHANGE_TOP);
-		const { record } = worktreeOf(first.running);
+		const { record, recordsFolder } = worktreeOf(first.running);
 		gitOut(fixture.repo, ["branch", "-D", record.branch]);
 
 		await assertResumeFails(fixture, first.running, /deleted after this child handed back changes/, record.branch);
 
+		await sweepLeftoverWorktrees({
+			cwd: fixture.repo,
+			claimant: () => Promise.resolve({ pid: process.pid, pgid: process.pid, sessionId: "sweeping-session" }),
+		});
+		assert.ok(!existsSync(recordsFolder), "the sweep removed the records folder");
+
+		await assertResumeFails(fixture, first.running, /deleted after this child handed back changes/, record.branch);
+
+		assert.ok(!existsSync(recordsFolder), "the failed resume leaves no records folder");
 		assert.ok(!existsSync(record.worktreePath), "no folder is created");
 		assert.equal(gitOut(fixture.repo, ["branch", "--list", record.branch]).trim(), "", "no branch is created");
 	});
