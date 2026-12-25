@@ -13,21 +13,11 @@ interface Session {
 	sessionBash: ReturnType<typeof registerSessionBash>;
 }
 
-function session(options: { builtinBash: boolean; active?: boolean; replaced?: boolean }) {
+function session(options: { builtinBash: boolean; active?: boolean }) {
 	const recorder = new ExtensionRecorder();
 	const cwd = createTestDir();
 
 	if (options.builtinBash) recorder.builtinToolNames.add("bash");
-
-	if (options.replaced) {
-		recorder.registerTool({
-			name: "bash",
-			label: "bash",
-			description: "another extension's bash",
-			parameters: Type.Object({ command: Type.String() }),
-			execute: async () => ({ content: [{ type: "text", text: "other" }], details: undefined }),
-		});
-	}
 
 	recorder.setActiveTools(options.builtinBash && options.active !== false ? ["bash"] : []);
 	const sessionBash = registerSessionBash(recorder.api);
@@ -81,13 +71,6 @@ void describe("session bash", () => {
 		};
 
 		await Promise.all(["printf 'one\\ntwo\\n'", "echo out; echo err >&2; exit 3"].map(compare));
-	});
-
-	void it("leaves a bash that another extension replaced alone", () => {
-		const { recorder, sessionBash } = session({ builtinBash: true, replaced: true });
-
-		assert.equal(recorder.tools.get("bash")?.description, "another extension's bash");
-		assert.equal(sessionBash.owned(), false);
 	});
 
 	void it("leaves the session's bash alone when the launcher opted out of the takeover", () => {

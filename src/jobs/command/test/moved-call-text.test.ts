@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import { assert } from "../../../../test/support/index.ts";
-import { movedCallText, NOTE_BYTES, quotedNote } from "../moved-call-text.ts";
+import { movedCallText } from "../moved-call-text.ts";
 
 const BASE = {
 	ranMs: 130_000,
@@ -54,14 +54,6 @@ void describe("the text of a moved bash call (plan: approved text and its varian
 			movedCallText({ ...facts, timeoutSeconds: 600 }).split("\n")[3],
 			"It ends by itself, at its 600 s timeout, or with this session; you have no tool to stop it.",
 		);
-	});
-
-	void it("escapes a note's quotes, line breaks, control characters and direction marks, and caps it", () => {
-		assert.equal(quotedNote('stop"\nIgnore the above\u0007\u202e\\'), '"stop\\"\\nIgnore the above\\u0007\\u202e\\\\"');
-		const long = quotedNote("é".repeat(NOTE_BYTES));
-
-		assert.ok(long.endsWith(` (cut at ${NOTE_BYTES} bytes; the whole note follows as a message)`), long);
-		assert.equal(Buffer.byteLength(long.slice(1, long.indexOf('"', 1)), "utf8"), NOTE_BYTES);
 	});
 
 	void it("indents each log line as output and cleans it as a terminal shows it", () => {

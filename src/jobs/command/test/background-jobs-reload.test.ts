@@ -4,8 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { strict as assert } from "node:assert";
 
-const WAIT_MS = 5000;
-
 const COMMAND = "sleep 30";
 
 interface LegacyJob {
@@ -68,15 +66,14 @@ function seedLegacyJob(cwd: string) {
 	// oxlint-disable-next-line test-honesty/no-replaced-dependencies -- the V1 slot is the /reload contract under test: an earlier build left exactly this in it.
 	Object.assign(globalThis, { piSubagentsBackgroundJobsV1: { entries: new Map([[job.id, entry]]), listeners } });
 
-	return { job, stops, child };
+	return { job, stops, child, ended };
 }
 
 const cwd = mkdtempSync(join(tmpdir(), "jobs-reload-"));
 
 const legacy = seedLegacyJob(cwd);
 
-const { after, describe, FixtureTui, it, usePrivateAgentDir, waitUntil } =
-	await import("../../../../test/support/index.ts");
+const { after, describe, FixtureTui, it, usePrivateAgentDir } = await import("../../../../test/support/index.ts");
 
 const { registerBackgroundCommandTool } = await import("../background-command.ts");
 
@@ -105,7 +102,8 @@ void describe("background jobs across /reload", () => {
 		rmSync(cwd, { recursive: true, force: true });
 	});
 
-	void it("lists, draws and stops through the new code a job an earlier build left in the V1 slot", async () => {
+	void it("lists, draws and stops through the new code a job an earlier build left in the V1 slot", async (t) => {
+		t.mock.timers.enable({ apis: ["Date"], now: legacy.job.startedAt + 65_000 });
 		const theme = rendererTheme();
 		const recorder = new ExtensionRecorder();
 		const ui = recordingUi({ theme });
@@ -139,7 +137,7 @@ void describe("background jobs across /reload", () => {
 		const list = await tool.execute("c1", { action: "status" }, undefined, undefined, ctx);
 		const said = list.content.map((block) => (block.type === "text" ? block.text : "")).join("");
 
-		assert.match(said, new RegExp(`^${legacy.job.id} running for \\d+m \\d+s: ${COMMAND}$`));
+		assert.match(said, new RegExp(`^${legacy.job.id} running for 1m 5s: ${COMMAND}$`));
 
 		const drawn = renderBackgroundResult(list, { expanded: false }, theme, RENDER_KEY_HINTS, (code) => code.split("\n"))
 			.render(100)
@@ -151,7 +149,7 @@ void describe("background jobs across /reload", () => {
 		assert.ok(shown !== undefined && !Array.isArray(shown), "the installed Jobs panel is a component");
 		const panel = shown(new FixtureTui(102), theme).render(102).map(stripAnsi);
 
-		assert.match(panel[1] ?? "", new RegExp(`^ └─ ▸ ${COMMAND} · ${legacy.job.id} · 1m \\d+s$`), panel.join("|"));
+		assert.match(panel[1] ?? "", new RegExp(`^ └─ ▸ ${COMMAND} · ${legacy.job.id} · 1m 5s$`), panel.join("|"));
 		const stopped = await tool.execute("c2", { action: "stop", id: legacy.job.id }, undefined, undefined, ctx);
 
 		assert.match(
@@ -159,6 +157,7 @@ void describe("background jobs across /reload", () => {
 			new RegExp(`^Stopping job ${legacy.job.id}: SIGTERM now`),
 		);
 		assert.deepEqual(legacy.stops, ["stopped"], "the earlier build's own stop callback ran");
-		await waitUntil(() => legacy.job.state === "stopped", "the legacy job stopped", WAIT_MS);
+		await legacy.ended;
+		assert.equal(legacy.job.state, "stopped");
 	});
 });
