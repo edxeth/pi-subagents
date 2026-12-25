@@ -82,6 +82,16 @@ export const loadProcessTools: ProcessToolsLoader = async () => ({
 	readRows: async () => (await readAllProcessRows()).rows,
 });
 
+export async function jobProcessTools(load: ProcessToolsLoader) {
+	try {
+		return await load();
+	} catch (error) {
+		unreadableRows(`loading process tools: ${error instanceof Error ? error.message : String(error)}`);
+
+		return { inspector: createProcessGroupInspector(), readRows: async () => undefined };
+	}
+}
+
 export function birthState(birth: Birth, rows: ProcessRow[], now: number) {
 	const row = rows.find((candidate) => candidate.pid === birth.pid);
 

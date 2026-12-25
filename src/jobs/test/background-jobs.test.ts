@@ -3,12 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { LOG_CUT_MARKER_PREFIX, LOG_SIZE_POLL_MS } from "../log/background-job-log.ts";
-import {
-	JOB_STOP_ESCALATION_MS,
-	type ProcessTools,
-	type ProcessToolsLoader,
-	STOP_VERDICT_MS,
-} from "../background-job-group.ts";
+import { JOB_STOP_ESCALATION_MS, type ProcessToolsLoader, STOP_VERDICT_MS } from "../background-job-group.ts";
 import {
 	type BackgroundJob,
 	findJob,
@@ -24,11 +19,17 @@ import {
 } from "../background-jobs.ts";
 import type { JobRecordStore, StartJobOptions } from "../started-jobs.ts";
 import { startBashJob } from "../../../test/support/bash-jobs.ts";
-import { createProcessGroupInspector } from "../../process/process-group-liveness.ts";
-import { PS_IDENTITY_ARGS, type ProcessTableReader, readProcessRows } from "../../process/process-table.ts";
+import {
+	patientTools,
+	stalledTools,
+	failingTools,
+	unavailableTools,
+	gatedTools,
+	heldTools,
+} from "./job-process-probes.ts";
 import { mock, type TestContext } from "node:test";
 import { afterEach, assert, createTestDir, describe, it } from "../../../test/support/index.ts";
-import { eventually, isLive, jobsReach, LONG_COMMAND, psWithoutTimeLimit } from "../../../test/support/job-waits.ts";
+import { eventually, isLive, jobsReach, LONG_COMMAND } from "../../../test/support/job-waits.ts";
 import { endStartedJobs, killGroupNamedIn } from "../../../test/support/started-processes.ts";
 
 const TERM_IMMUNE_GRANDCHILD = `(trap '' TERM; exec sh -c 'echo $$ > child.pid; exec ${LONG_COMMAND}') & true; wait`;
@@ -70,95 +71,9 @@ function started(command: string, options: StartedOptions = {}) {
 	return { dir, job, ended };
 }
 
-function toolsReading(readProcessTable: ProcessTableReader) {
-	const processTools: ProcessTools = {
-		inspector: createProcessGroupInspector({ readProcessTable }),
-		readRows: () =>
-			readProcessTable(PS_IDENTITY_ARGS).then(
-				(table) => readProcessRows(table),
-				() => undefined,
-			),
-	};
-
-	return processTools;
-}
-
-const patientTools: ProcessToolsLoader = async () => toolsReading(psWithoutTimeLimit);
-
-const stalledTools: ProcessToolsLoader = async () => ({
-	inspector: { groupExists: () => true, knownStopped: () => false, mayHaveLiveMembers: () => new Promise(() => {}) },
-	readRows: () => new Promise(() => {}),
-});
-
-const failingTools: ProcessToolsLoader = async () => toolsReading(() => Promise.reject(new Error("ps failed")));
-
-function gatedTools() {
-	let listings = 0;
-	let open!: () => void;
-
-	const gate = new Promise<void>((resolve) => {
-		open = resolve;
-	});
-
-	const loader: ProcessToolsLoader = async () =>
-		toolsReading(async (args) => {
-			listings++;
-			await gate;
-
-			return psWithoutTimeLimit(args);
-		});
-
-	return { loader, listings: () => listings, open: () => open() };
-}
-
 async function drainQueuedCallbacks() {
 	await new Promise((resolve) => setImmediate(resolve));
 	await new Promise((resolve) => setImmediate(resolve));
-}
-
-function heldTools(options: { scriptedStop?: boolean } = {}) {
-	const pending: Array<{ resolve: (table: string) => void; reject: (error: Error) => void; args: readonly string[] }> =
-		[];
-
-	let openStopGate!: () => void;
-
-	const stopGate = new Promise<false>((resolve) => {
-		openStopGate = () => resolve(false);
-	});
-
-	const loader: ProcessToolsLoader = async () => {
-		const tools = toolsReading(
-			(args) =>
-				new Promise<string>((resolve, reject) => {
-					pending.push({ resolve, reject, args });
-				}),
-		);
-
-		if (!options.scriptedStop) return tools;
-
-		return {
-			...tools,
-			inspector: { groupExists: () => true, knownStopped: () => false, mayHaveLiveMembers: () => stopGate },
-		};
-	};
-
-	return {
-		loader,
-		pending,
-		openStopGate: () => openStopGate(),
-		release: async () => {
-			const read = pending.shift();
-
-			assert.ok(read, "a listing is pending");
-			read.resolve(await psWithoutTimeLimit(read.args));
-		},
-		fail: () => {
-			const read = pending.shift();
-
-			assert.ok(read, "a listing is pending");
-			read.reject(new Error("ps failed"));
-		},
-	};
 }
 
 function recordStore(dir: string) {
@@ -650,18 +565,40 @@ void describe("background jobs", () => {
 		}
 	});
 
-	void it("says when the group after the exit could not be read, and never signals what it could not confirm", async () => {
-		const { dir, job, ended } = started(LEAVES_SLEEPER, { processTools: failingTools });
-		const sleeper = await grandchildPid(dir);
+	void it("a timeout still stops the command when loading process tools fails", async () => {
+		const limit = heldTimeLimit();
 
-		try {
-			assert.deepEqual((await ended).leftovers, { kind: "unconfirmed" });
-			assert.equal(await stopLeftovers(job.id), "unconfirmed");
-			assert.ok(isLive(sleeper), "nothing was signaled");
-		} finally {
-			process.kill(sleeper, "SIGKILL");
-		}
+		const { ended } = started(LONG_COMMAND, {
+			processTools: unavailableTools,
+			timeLimitMs: 1000,
+			armTimeLimit: limit.armTimeLimit,
+		});
+
+		limit.fireIfArmed();
+		assert.equal((await ended).state, "timed-out");
+		await stopAllJobs();
 	});
+
+	for (const [failure, processTools] of [
+		["reading ps", failingTools],
+		["loading process tools", unavailableTools],
+	] as const) {
+		void it(`reports the exit without signaling unconfirmed processes when ${failure} fails`, async () => {
+			const { dir, job, ended } = started(LEAVES_SLEEPER, { processTools });
+			const sleeper = await grandchildPid(dir);
+
+			try {
+				const result = await ended;
+				assert.equal(result.exitCode, 0);
+				assert.deepEqual(result.leftovers, { kind: "unconfirmed" });
+				assert.deepEqual(await refreshLeftovers(job.id), { kind: "unconfirmed" });
+				assert.equal(await stopLeftovers(job.id), "unconfirmed");
+				assert.ok(isLive(sleeper), "nothing was signaled");
+			} finally {
+				process.kill(sleeper, "SIGKILL");
+			}
+		});
+	}
 
 	void it("the time limit does not fire during the exit scan: the command's own exit is its end", async () => {
 		const held = heldTools();

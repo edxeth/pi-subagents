@@ -2,6 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { closeSync } from "node:fs";
 import {
 	groupExists,
+	jobProcessTools,
 	loadProcessTools,
 	type ProcessToolsLoader,
 	scanLeftovers,
@@ -75,7 +76,8 @@ export function startJob(options: StartJobOptions) {
 	});
 
 	const { id, logPath } = job;
-	const processTools = options.processTools ?? loadProcessTools;
+	const load = options.processTools ?? loadProcessTools;
+	const processTools = () => jobProcessTools(load);
 	let timeout: { clear: () => void } | undefined;
 	let recordPath: string | undefined;
 	let child: ChildProcess;
