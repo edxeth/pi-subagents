@@ -1,30 +1,30 @@
 import { lstat, mkdir, readdir, rename, rmdir, unlink } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, join } from "node:path";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
+import { inspectClaimFolder, leftoverTakeover, removeClaimFolder, removeTakeoverFolder } from "./claim.ts";
 import { isKeepEntryName } from "./keep-marker.ts";
-import { CLAIM_DIR, OWNER_FILE, removeOwnedFolder } from "./record.ts";
 import {
 	assertAbsolute,
-	type ClaimFolderContents,
-	inspectClaimFolder,
-	isOwnedClaimFolder,
-	isOwnedRecordsFile,
-	KEEP_DIR,
+	commonDirOfRecords,
 	MISSING_ENTRY_SCHEMA,
 	newNonce,
+	recordsEntryKind,
+	removedRecordsRoot,
+	TAKEOVER_DIR,
 } from "./record-files.ts";
-import { leftoverTakeover, TAKEOVER_DIR, TAKER_FILE } from "./takeover-marker.ts";
-
-const REMOVED_RECORDS_NAMESPACE = "pi-subagents-removed";
 
 const UNFINISHED_DELETE_SCHEMA = Type.Object({ code: Type.Union([Type.Literal("ENOENT"), Type.Literal("ENOTEMPTY")]) });
 
-async function inspectClaimFolderInTransit(path: string) {
+async function isRealFolder(path: string) {
+	return (await lstat(path)).isDirectory();
+}
+
+async function foreignClaimEntries(claim: string) {
 	try {
-		return await inspectClaimFolder(path, OWNER_FILE);
+		return (await inspectClaimFolder(claim)).foreign;
 	} catch (error) {
-		if (Value.Check(MISSING_ENTRY_SCHEMA, error)) return { owned: [], foreign: [] } satisfies ClaimFolderContents;
+		if (Value.Check(MISSING_ENTRY_SCHEMA, error)) return [];
 
 		throw error;
 	}
@@ -39,7 +39,7 @@ async function foreignKeepEntries(keep: string) {
 async function removeKeepFolder(keep: string) {
 	const foreign = await foreignKeepEntries(keep);
 
-	if (foreign.length > 0) return foreign.map((name) => join(KEEP_DIR, name));
+	if (foreign.length > 0) return foreign;
 
 	for (const name of await readdir(keep)) {
 		// oxlint-disable-next-line no-await-in-loop -- one entry at a time keeps the first failure deterministic
@@ -51,36 +51,36 @@ async function removeKeepFolder(keep: string) {
 	return [];
 }
 
-async function listForeignEntries(folder: string, entries: readonly string[]) {
-	const foreign: string[] = [];
+async function foreignPartsOf(folder: string, name: string) {
+	const path = join(folder, name);
+	const kind = recordsEntryKind(name);
 
-	for (const name of entries) {
-		if (name === KEEP_DIR) {
-			// oxlint-disable-next-line no-await-in-loop -- the list keeps the order of the entries
-			foreign.push(...(await foreignKeepEntries(join(folder, name))).map((inner) => join(name, inner)));
-		} else if (name === CLAIM_DIR || isOwnedClaimFolder(name)) {
-			// oxlint-disable-next-line no-await-in-loop -- the list keeps the order of the entries
-			const contents = await inspectClaimFolderInTransit(join(folder, name));
+	if (kind === "record-file") return [];
 
-			foreign.push(...contents.foreign.map((inner) => join(name, inner)));
-		} else if (!isOwnedRecordsFile(name)) {
-			foreign.push(name);
-		}
-	}
+	if (kind === "claim") return (await foreignClaimEntries(path)).map((inner) => join(name, inner));
 
-	return foreign;
+	if (kind === "keep") return (await foreignKeepEntries(path)).map((inner) => join(name, inner));
+
+	return [name];
+}
+
+async function deleteMovedEntry(folder: string, name: string) {
+	const path = join(folder, name);
+	const kind = recordsEntryKind(name);
+
+	if (kind === "foreign" || (kind === "record-file" && !(await lstat(path)).isFile())) return [name];
+
+	if (kind === "keep") return (await removeKeepFolder(path)).map((inner) => join(name, inner));
+
+	if (kind === "record-file") await unlink(path);
+	else if (kind === "claim") await removeClaimFolder(path);
+	else await removeTakeoverFolder(path);
+
+	return [];
 }
 
 export async function holdsOnlyClaim(folder: string) {
-	return (await readdir(folder)).every((name) => name === CLAIM_DIR || isOwnedClaimFolder(name));
-}
-
-function removedRecordsRoot(commonDir: string) {
-	return join(commonDir, REMOVED_RECORDS_NAMESPACE);
-}
-
-async function isRealFolder(path: string) {
-	return (await lstat(path)).isDirectory();
+	return (await readdir(folder)).every((name) => recordsEntryKind(name) === "claim");
 }
 
 async function deleteMovedRecords(moved: string) {
@@ -90,17 +90,8 @@ async function deleteMovedRecords(moved: string) {
 	const foreign: string[] = [];
 
 	for (const name of await readdir(moved)) {
-		const path = join(moved, name);
-
 		// oxlint-disable-next-line no-await-in-loop -- one entry at a time keeps the first failure deterministic
-		if (isOwnedRecordsFile(name) && (await lstat(path)).isFile()) await unlink(path);
-		// oxlint-disable-next-line no-await-in-loop
-		else if (name === CLAIM_DIR || isOwnedClaimFolder(name)) await removeOwnedFolder(path);
-		// oxlint-disable-next-line no-await-in-loop
-		else if (name === TAKEOVER_DIR) await removeOwnedFolder(path, TAKER_FILE);
-		// oxlint-disable-next-line no-await-in-loop
-		else if (name === KEEP_DIR) foreign.push(...(await removeKeepFolder(path)));
-		else foreign.push(name);
+		foreign.push(...(await deleteMovedEntry(moved, name)));
 	}
 
 	if (foreign.length > 0) return `it holds ${JSON.stringify(foreign)}, which pi-subagents did not write`;
@@ -156,9 +147,14 @@ export async function removeRecordsFolder(folder: string) {
 
 	const entries = await readdir(folder);
 
-	if (entries.includes(TAKEOVER_DIR)) throw leftoverTakeover(join(folder, TAKEOVER_DIR));
+	if (entries.includes(TAKEOVER_DIR)) throw leftoverTakeover(folder);
 
-	const foreign = await listForeignEntries(folder, entries);
+	const foreign: string[] = [];
+
+	for (const name of entries) {
+		// oxlint-disable-next-line no-await-in-loop -- the list keeps the order of the entries
+		foreign.push(...(await foreignPartsOf(folder, name)));
+	}
 
 	if (foreign.length > 0) {
 		throw new Error(
@@ -166,7 +162,7 @@ export async function removeRecordsFolder(folder: string) {
 		);
 	}
 
-	const root = removedRecordsRoot(dirname(dirname(folder)));
+	const root = removedRecordsRoot(commonDirOfRecords(folder));
 	const moved = join(root, `${basename(folder)}.${newNonce()}`);
 
 	await mkdir(root, { recursive: true });

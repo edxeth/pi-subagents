@@ -12,7 +12,8 @@ import {
 } from "../../src/worktree/lifecycle/worktree-run-end.ts";
 import { readWorktreeSidecar } from "../../src/worktree/lifecycle/worktree-sidecar.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
-import { acquireClaim, readRecord, writeChildIdentity, writeRecord } from "../../src/worktree/record.ts";
+import { acquireClaim } from "../../src/worktree/claim.ts";
+import { readRecord, writeChildIdentity, writeRecord } from "../../src/worktree/record.ts";
 import { gitLine, gitOut, isolateGitForSuite } from "../support/git-repository.ts";
 import { assert, createTestDir, join, writeExecutable } from "../support/index.ts";
 import { adoptFixtureGroup, killFixtureGroups, reapedIdentity } from "../support/process-groups.ts";

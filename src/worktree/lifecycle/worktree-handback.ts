@@ -219,8 +219,6 @@ export async function captureAndHandBack(context: HandBackContext) {
 	const outcome = await captureWorktree({
 		worktreePath: record.worktreePath,
 		branch: record.branch,
-		// WARNING: start from the tip, never from lastCaptureCommit: a child may commit on its branch.
-		expectedTip: await readBranchTip(worktree.commonDir, record.branch),
 		agent: record.agent,
 		childId: record.childId,
 		commonDir: worktree.commonDir,

@@ -2,8 +2,16 @@ import { mkdir, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { quoteForShell } from "./handoff.ts";
-import { assertAbsolute, KEEP_DIR, MISSING_ENTRY_SCHEMA, newNonce, replaceFile } from "./record-files.ts";
+import { quoteForShell } from "./git.ts";
+import {
+	assertAbsolute,
+	finishedName,
+	KEEP_DIR,
+	MISSING_ENTRY_SCHEMA,
+	NONCE_SOURCE,
+	newNonce,
+	replaceFile,
+} from "./record-files.ts";
 
 export interface ContinuedChild {
 	name: string;
@@ -12,7 +20,7 @@ export interface ContinuedChild {
 
 const CONTINUED_CHILD_SCHEMA = Type.Object({ name: Type.String({ minLength: 1 }), cwd: Type.String() });
 
-const ENTRY_PATTERN = /^[0-9a-f]{32}\.json$/;
+const ENTRY_PATTERN = new RegExp(`^${NONCE_SOURCE}\\.json$`);
 
 async function readEntry(path: string) {
 	try {
@@ -53,7 +61,7 @@ export async function recordContinuedChild(folder: string, child: ContinuedChild
 }
 
 export function isKeepEntryName(name: string) {
-	return ENTRY_PATTERN.test(name) || /^[0-9a-f]{32}\.json\.[0-9a-f]{32}\.tmp$/.test(name);
+	return ENTRY_PATTERN.test(finishedName(name));
 }
 
 export function keptForContinuedChildrenReason(worktreePath: string, branch: string, names: readonly string[]) {

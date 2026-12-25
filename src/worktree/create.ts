@@ -1,21 +1,21 @@
-import { lstat, mkdir, realpath } from "node:fs/promises";
+import { mkdir, realpath } from "node:fs/promises";
 import { dirname } from "node:path";
-import { Value } from "typebox/value";
 import { ChildWorktreeError } from "./errors.ts";
-import { git, runGit, splitNul } from "./git.ts";
+import { readBranchTip, runGit } from "./git.ts";
 import { copyWorktreeIncludes } from "./include.ts";
 import {
 	assertWorktreeRootOutsideCheckouts,
 	type Checkout,
 	childBranchName,
 	childWorktreePath,
+	listRegistrations,
 	listRepositoryCheckouts,
 	realpathOfNearestExisting,
 	repositoryKey,
 } from "./paths.ts";
-import { MISSING_ENTRY_SCHEMA } from "./record-files.ts";
-import { recordsFolder, removeRecord, type WorktreeRecord, writeRecord } from "./record.ts";
-import { removeEmptyRepositoryFolder } from "./unregistered-worktree.ts";
+import { pathExists, recordsFolder } from "./record-files.ts";
+import { removeRecord, type WorktreeRecord, writeRecord } from "./record.ts";
+import { addLockedWorktree, removeRegisteredWorktree } from "./worktree-registration.ts";
 
 export interface CreateWorktreeInput {
 	checkout: Checkout;
@@ -36,8 +36,6 @@ export interface CreatedWorktree {
 	copiedIncludes: string[];
 }
 
-const LOCK_REASON = "pi-subagents";
-
 interface CreatedParts {
 	topLevel: string;
 	worktreePaths: string[];
@@ -47,24 +45,6 @@ interface CreatedParts {
 	recordWritten: boolean;
 }
 
-async function entryExists(path: string) {
-	try {
-		await lstat(path);
-
-		return true;
-	} catch (error) {
-		if (Value.Check(MISSING_ENTRY_SCHEMA, error)) return false;
-
-		throw error;
-	}
-}
-
-async function branchExists(topLevel: string, branch: string) {
-	const outcome = await runGit(topLevel, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]);
-
-	return outcome.status === 0;
-}
-
 async function findOwnRegistration(parts: CreatedParts) {
 	const registered = await listRepositoryCheckouts(parts.topLevel);
 
@@ -72,25 +52,20 @@ async function findOwnRegistration(parts: CreatedParts) {
 }
 
 async function removeOwnCheckout(parts: CreatedParts, path: string) {
-	await runGit(parts.topLevel, ["worktree", "unlock", path]);
+	const refusal = await removeRegisteredWorktree(parts.topLevel, path);
 
-	try {
-		await git(parts.topLevel, ["worktree", "remove", path]);
-		await removeEmptyRepositoryFolder(path);
+	if (refusal === undefined) return [];
 
-		return [];
-	} catch (error) {
-		const refusal = error instanceof Error ? error.message : String(error);
-
-		await runGit(parts.topLevel, ["worktree", "lock", "--reason", LOCK_REASON, path]);
-
-		if (!parts.recordWritten) {
-			await writeRecord(parts.recordsFolder, { ...parts.record, worktreePath: path });
-			parts.recordWritten = true;
-		}
-
-		return [`the worktree ${path} (${refusal})`, `the branch ${parts.branch}`, `the record in ${parts.recordsFolder}`];
+	if (!parts.recordWritten) {
+		await writeRecord(parts.recordsFolder, { ...parts.record, worktreePath: path });
+		parts.recordWritten = true;
 	}
+
+	return [
+		`the worktree ${path} (${refusal.error.message})`,
+		`the branch ${parts.branch}`,
+		`the record in ${parts.recordsFolder}`,
+	];
 }
 
 async function removeCreatedParts(parts: CreatedParts) {
@@ -104,13 +79,13 @@ async function removeCreatedParts(parts: CreatedParts) {
 
 	const leftovers: string[] = [];
 
-	if (await branchExists(parts.topLevel, parts.branch)) {
+	if ((await readBranchTip(parts.topLevel, parts.branch)) !== null) {
 		const outcome = await runGit(parts.topLevel, ["branch", "-D", parts.branch]);
 
 		if (outcome.status !== 0) leftovers.push(`the branch ${parts.branch} (${outcome.stderr.trim()})`);
 	}
 
-	if (await entryExists(parts.worktreePaths[0])) leftovers.push(`the folder ${parts.worktreePaths[0]}`);
+	if (await pathExists(parts.worktreePaths[0])) leftovers.push(`the folder ${parts.worktreePaths[0]}`);
 
 	if (parts.recordWritten) await removeRecord(parts.recordsFolder);
 
@@ -138,14 +113,14 @@ async function rollBackFailure(parts: CreatedParts, cause: Error) {
 }
 
 async function rejectTakenTargets(topLevel: string, worktreePath: string, branch: string) {
-	if (await entryExists(worktreePath)) {
+	if (await pathExists(worktreePath)) {
 		throw new ChildWorktreeError(
 			"worktree-folder-exists",
 			`the child worktree folder ${worktreePath} already exists; pi-subagents never reuses or touches a folder it did not create`,
 		);
 	}
 
-	if (await branchExists(topLevel, branch)) {
+	if ((await readBranchTip(topLevel, branch)) !== null) {
 		throw new ChildWorktreeError(
 			"child-branch-exists",
 			`the child branch ${branch} already exists in ${topLevel}; pi-subagents never reuses or deletes a branch it did not create`,
@@ -180,18 +155,7 @@ export async function createChildWorktree(input: CreateWorktreeInput) {
 	};
 
 	try {
-		await git(checkout.topLevel, [
-			"worktree",
-			"add",
-			"--quiet",
-			"--lock",
-			"--reason",
-			LOCK_REASON,
-			"-b",
-			branch,
-			folder,
-			input.snapshotCommit,
-		]);
+		await addLockedWorktree(checkout.topLevel, ["-b", branch, folder, input.snapshotCommit]);
 		const worktreePath = await realpath(folder);
 		const record: WorktreeRecord = { ...parts.record, worktreePath };
 		parts.record = record;
@@ -219,53 +183,21 @@ export interface RecreateWorktreeInput {
 	protectedRoots: readonly string[];
 }
 
-interface Registration {
-	path: string;
-	branchRef: string | undefined;
-	locked: boolean;
-}
-
-async function listRegistrations(cwd: string) {
-	const registrations: Registration[] = [];
-	let current: Registration | undefined;
-
-	for (const line of splitNul(await git(cwd, ["worktree", "list", "--porcelain", "-z"]))) {
-		if (line.startsWith("worktree ")) {
-			current = { path: line.slice("worktree ".length), branchRef: undefined, locked: false };
-			registrations.push(current);
-		} else if (current && line.startsWith("branch ")) {
-			current.branchRef = line.slice("branch ".length);
-		} else if (current && (line === "locked" || line.startsWith("locked "))) {
-			current.locked = true;
-		}
-	}
-
-	return registrations;
-}
-
 export async function removeRecreatedWorktree(commonDir: string, worktreePath: string) {
-	await runGit(commonDir, ["worktree", "unlock", worktreePath]);
+	const refusal = await removeRegisteredWorktree(commonDir, worktreePath);
 
-	const outcome = await runGit(commonDir, ["worktree", "remove", worktreePath]);
-
-	if (outcome.status === 0) {
-		await removeEmptyRepositoryFolder(worktreePath);
-
-		return;
-	}
-
-	await runGit(commonDir, ["worktree", "lock", "--reason", LOCK_REASON, worktreePath]);
+	if (refusal === undefined) return;
 
 	throw new ChildWorktreeError(
 		"rollback-incomplete",
-		`removing the unused child worktree ${worktreePath} failed (${outcome.stderr.trim()}), so it stays, locked`,
+		`removing the unused child worktree ${worktreePath} failed (${refusal.error.stderr.trim()}), so it stays, locked`,
 	);
 }
 
 export async function recreateChildWorktree(input: RecreateWorktreeInput) {
 	const { commonDir, worktreePath, branch } = input;
 
-	if (await entryExists(worktreePath)) {
+	if (await pathExists(worktreePath)) {
 		throw new ChildWorktreeError(
 			"worktree-folder-exists",
 			`the child worktree folder ${worktreePath} already exists, so it is not recreated`,
@@ -289,15 +221,15 @@ export async function recreateChildWorktree(input: RecreateWorktreeInput) {
 	const stale = registrations.find((registration) => ownPaths.has(registration.path));
 
 	if (stale) {
-		if (stale.locked) await git(commonDir, ["worktree", "unlock", stale.path]);
+		const refusal = await removeRegisteredWorktree(commonDir, stale.path);
 
-		await git(commonDir, ["worktree", "remove", stale.path]);
+		if (refusal !== undefined) throw refusal.error;
 	}
 
 	await mkdir(dirname(worktreePath), { recursive: true });
 
 	try {
-		await git(commonDir, ["worktree", "add", "--quiet", "--lock", "--reason", LOCK_REASON, worktreePath, branch]);
+		await addLockedWorktree(commonDir, [worktreePath, branch]);
 
 		return await copyWorktreeIncludes({
 			parentRoot: input.parentRoot,
@@ -312,7 +244,7 @@ export async function recreateChildWorktree(input: RecreateWorktreeInput) {
 		try {
 			if ((await listRegistrations(commonDir)).some((registration) => ownPaths.has(registration.path))) {
 				await removeRecreatedWorktree(commonDir, worktreePath);
-			} else if (await entryExists(worktreePath)) {
+			} else if (await pathExists(worktreePath)) {
 				leftover = `the folder ${worktreePath} stays: Git did not register it, so it is never deleted`;
 			}
 		} catch (cleanup) {

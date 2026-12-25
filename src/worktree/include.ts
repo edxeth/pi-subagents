@@ -2,14 +2,14 @@ import { constants, existsSync, type Stats } from "node:fs";
 import { access, chmod, copyFile, lstat, mkdir, readlink, realpath, symlink } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, parse, resolve, sep } from "node:path";
 import { ChildWorktreeError } from "./errors.ts";
-import { git, splitNul } from "./git.ts";
+import { git, readStatus, splitNul } from "./git.ts";
 import { isWithin, realpathOfNearestExisting } from "./paths.ts";
 
 const INCLUDE_LIST_FILE = ".worktreeinclude";
 
 const COPY_BATCH_SIZE = 32;
 
-const LINUX_MAXSYMLINKS = 40;
+const MAX_LINK_HOPS = 40;
 
 const PERMISSION_BITS = 0o7777;
 
@@ -180,10 +180,10 @@ async function resolutionTrail(path: string) {
 
 		hops += 1;
 
-		if (hops > LINUX_MAXSYMLINKS) {
+		if (hops > MAX_LINK_HOPS) {
 			throw new ChildWorktreeError(
 				"include-link-escapes",
-				`the link ${path} copied for ${INCLUDE_LIST_FILE} cannot be resolved: it passes more than ${LINUX_MAXSYMLINKS} links (a link loop)`,
+				`the link ${path} copied for ${INCLUDE_LIST_FILE} cannot be resolved: it passes more than ${MAX_LINK_HOPS} links (a link loop)`,
 			);
 		}
 
@@ -268,15 +268,7 @@ function untrackedPaths(statusOutput: string) {
 }
 
 async function rejectUntrackedCopies(worktreePath: string) {
-	const status = await git(worktreePath, [
-		"status",
-		"--porcelain",
-		"--untracked-files=all",
-		"--ignore-submodules=none",
-		"-z",
-	]);
-
-	const untracked = untrackedPaths(status);
+	const untracked = untrackedPaths(await readStatus(worktreePath));
 
 	if (untracked.length > 0) {
 		throw new ChildWorktreeError(

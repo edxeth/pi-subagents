@@ -9,7 +9,7 @@ import {
 } from "../../src/vf/run/attempt-provision.ts";
 import { verifiedRunDirFor } from "../../src/vf/run/client.ts";
 import { writeVerifiedRunManifest, type VerifiedRunManifest } from "../../src/vf/run/types.ts";
-import type { Claim } from "../../src/worktree/record.ts";
+import type { Claim } from "../../src/worktree/claim.ts";
 import { createCommittedRepository } from "./git-repository.ts";
 import { createTestDir } from "./fixture-kit.ts";
 

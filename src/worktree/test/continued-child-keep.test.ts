@@ -5,10 +5,10 @@ import { basename } from "node:path";
 import { after, describe, it } from "node:test";
 import * as fc from "fast-check";
 import { captureWorktree } from "../capture.ts";
-import { readBranchTip } from "../git.ts";
 import { keptForContinuedChildrenReason, recordContinuedChild } from "../keep-marker.ts";
 import { childBranchName, childWorktreePath, repositoryKey } from "../paths.ts";
-import { recordsFolder, writeChildIdentity, writeRecord } from "../record.ts";
+import { writeChildIdentity, writeRecord } from "../record.ts";
+import { recordsFolder } from "../record-files.ts";
 import { sweepLeftoverWorktrees } from "../sweep.ts";
 import {
 	createCommittedRepository,
@@ -79,10 +79,11 @@ async function leaveStoppedChild(flagged: boolean) {
 }
 
 function sweep(leftover: Leftover) {
+	process.env.PI_SUBAGENT_WORKTREE_DIR = leftover.root;
+
 	return sweepLeftoverWorktrees({
 		cwd: leftover.repo,
 		claimant: () => Promise.resolve(liveClaimant()),
-		env: { PI_SUBAGENT_WORKTREE_DIR: leftover.root },
 	});
 }
 
@@ -90,7 +91,6 @@ async function captureAtRunEnd(leftover: Leftover) {
 	return captureWorktree({
 		worktreePath: leftover.worktree,
 		branch: leftover.branch,
-		expectedTip: await readBranchTip(leftover.commonDir, leftover.branch),
 		agent: AGENT,
 		childId: CHILD_ID,
 		commonDir: leftover.commonDir,

@@ -14,19 +14,17 @@ import {
 	realpathOfNearestExisting,
 	repositoryKey,
 } from "../paths.ts";
-import { CHILD_FILE, pathExists, RECORD_FILE } from "../record-files.ts";
+import { acquireClaim, type Claim } from "../claim.ts";
 import {
-	acquireClaim,
-	type Claim,
 	readChildIdentity,
 	readRecord,
-	recordsFolder,
 	removeChildIdentity,
 	writeChildIdentity,
 	writeRecord,
 	type WorktreeOwner,
 	type WorktreeRecord,
 } from "../record.ts";
+import { CHILD_FILE, pathExists, RECORD_FILE, recordsFolder } from "../record-files.ts";
 import { removeRecordsFolder } from "../records-removal.ts";
 
 export interface WorktreeResumeParent {

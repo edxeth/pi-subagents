@@ -113,10 +113,9 @@ void describe("launch snapshot", () => {
 		assert.match(tags, /^S skip-gone\.txt$/m);
 		assert.doesNotMatch(tags, /removed\.txt/, "the staged removal stands");
 		assert.match(tags, /^H deleted\.txt$/m, "the unstaged deletion is still only on disk");
-		assert.deepEqual(snapshot.unsavedFolders, [], "no nested repository, nothing listed");
 	});
 
-	void it("leaves out an untracked nested repository without commits, saves the rest, and lists it", async () => {
+	void it("leaves out an untracked nested repository without commits and saves the rest", async () => {
 		const repo = createCommittedRepository(join(createTestDir(), "repo"), {
 			"tracked.txt": "one\n",
 			"deleted.txt": "to be deleted\n",
@@ -136,10 +135,9 @@ void describe("launch snapshot", () => {
 		assert.deepEqual(treePaths(repo, snapshot.commit), ["sub-notes.txt", "tracked.txt", "untracked.txt"]);
 		assert.equal(treeEntry(repo, snapshot.commit, "sub"), "", "the nested folder is absent from the tree");
 		assert.equal(blob(repo, snapshot.commit, "tracked.txt"), "one edited\n");
-		assert.deepEqual(snapshot.unsavedFolders, ["sub"]);
 	});
 
-	void it("finds a nested repository without commits inside an untracked folder", async () => {
+	void it("leaves out a nested repository without commits inside an untracked folder", async () => {
 		const repo = createCommittedRepository(join(createTestDir(), "repo"));
 		writeFileSync(join(repo, "a.txt"), "edited\n");
 		mkdirSync(join(repo, "new"));
@@ -150,10 +148,9 @@ void describe("launch snapshot", () => {
 		const snapshot = await snapshotCheckout(await describeCheckout(repo), LAUNCH_SNAPSHOT);
 
 		assert.deepEqual(treePaths(repo, snapshot.commit), ["a.txt", "new/file.txt"]);
-		assert.deepEqual(snapshot.unsavedFolders, ["new/deep/inner"]);
 	});
 
-	void it("records an untracked nested repository with a commit as a gitlink and lists it", async () => {
+	void it("records an untracked nested repository with a commit as a gitlink", async () => {
 		const repo = createCommittedRepository(join(createTestDir(), "repo"));
 		const nested = createCommittedRepository(join(repo, "lib"), { "inside.txt": "never saved\n" });
 		const nestedHead = gitLine(nested, ["rev-parse", "HEAD"]);
@@ -163,10 +160,9 @@ void describe("launch snapshot", () => {
 
 		assert.equal(treeEntry(repo, snapshot.commit, "lib"), `160000 commit ${nestedHead}\tlib`);
 		assert.deepEqual(treePaths(repo, snapshot.commit), ["a.txt", "lib"]);
-		assert.deepEqual(snapshot.unsavedFolders, ["empty", "lib"], "both kinds, sorted");
 	});
 
-	void it("does not list a nested repository inside an ignored folder", async () => {
+	void it("leaves the tree unchanged for a nested repository inside an ignored folder", async () => {
 		const repo = createCommittedRepository(join(createTestDir(), "repo"), { ".gitignore": "ignored/\n" });
 		initRepositoryWithoutCommits(join(repo, "ignored", "hidden"));
 		writeFileSync(join(repo, "ignored", "hidden", "x.txt"), "ignored\n");
@@ -175,10 +171,9 @@ void describe("launch snapshot", () => {
 		const snapshot = await snapshotCheckout(await describeCheckout(repo), LAUNCH_SNAPSHOT);
 
 		assert.equal(snapshot.commit, head);
-		assert.deepEqual(snapshot.unsavedFolders, []);
 	});
 
-	void it("does not list a submodule recorded in HEAD, and a dirty one leaves the tree unchanged", async () => {
+	void it("leaves the tree unchanged for a dirty submodule recorded in HEAD", async () => {
 		const repo = createCommittedRepository(join(createTestDir(), "repo"));
 		createCommittedRepository(join(repo, "mod"), { "m.txt": "m\n" });
 		gitOut(repo, ["add", "mod"]);
@@ -190,7 +185,6 @@ void describe("launch snapshot", () => {
 		const snapshot = await snapshotCheckout(await describeCheckout(repo), LAUNCH_SNAPSHOT);
 
 		assert.equal(snapshot.commit, head);
-		assert.deepEqual(snapshot.unsavedFolders, []);
 	});
 
 	void it("excludes a nested folder whose name holds wildcard characters as a literal path", async () => {
@@ -201,7 +195,6 @@ void describe("launch snapshot", () => {
 		const snapshot = await snapshotCheckout(await describeCheckout(repo), LAUNCH_SNAPSHOT);
 
 		assert.deepEqual(treePaths(repo, snapshot.commit), ["a.txt", "library.txt"]);
-		assert.deepEqual(snapshot.unsavedFolders, ["lib*"]);
 	});
 
 	void it("leaves out the pi-subagents cache folder when it lies inside the checkout, since it holds prompts and run environments", async (t) => {
@@ -283,7 +276,6 @@ void describe("launch snapshot", () => {
 			const snapshot = await snapshotCheckout(await describeCheckout(repo), LAUNCH_SNAPSHOT);
 
 			assert.deepEqual(treePaths(repo, snapshot.commit), expected);
-			assert.deepEqual(snapshot.unsavedFolders, ["sub"]);
 		} finally {
 			delete process.env.GIT_LITERAL_PATHSPECS;
 			delete process.env.GIT_ICASE_PATHSPECS;

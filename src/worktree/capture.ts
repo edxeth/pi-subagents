@@ -1,8 +1,7 @@
-import { existsSync } from "node:fs";
-import { lstat, realpath } from "node:fs/promises";
-import { isAbsolute, join, normalize, sep } from "node:path";
+import { realpath } from "node:fs/promises";
+import { isAbsolute, normalize, sep } from "node:path";
 import { ChildWorktreeError } from "./errors.ts";
-import { git, GitError, runGit, splitNul } from "./git.ts";
+import { git, gitFailure, readBranchTip, readStatus, runGit, splitNul } from "./git.ts";
 import {
 	type Checkout,
 	childBranchName,
@@ -13,20 +12,15 @@ import {
 	rescueBranchName,
 } from "./paths.ts";
 import { keptForContinuedChildrenReason, readContinuedChildren } from "./keep-marker.ts";
-import { recordsFolder } from "./record.ts";
-import { snapshotCheckout } from "./snapshot.ts";
-import {
-	describeLostRegistration,
-	findFilledGitlinkFolders,
-	findLostRegistration,
-	findNestedGitEntries,
-	removeEmptyRepositoryFolder,
-} from "./unregistered-worktree.ts";
+import { lstatIfPresent, recordsFolder } from "./record-files.ts";
+import { isSparseCheckout, snapshotCheckout } from "./snapshot.ts";
+import { describeLostRegistration, findLostRegistration } from "./unregistered-worktree.ts";
+import { findContentGitCannotSave, type UnsavableContent } from "./unsaved-content.ts";
+import { removeRegisteredWorktree } from "./worktree-registration.ts";
 
 export interface CaptureInput {
 	worktreePath: string;
 	branch: string;
-	expectedTip: string | null;
 	agent: string;
 	childId: string;
 	commonDir: string;
@@ -40,8 +34,6 @@ export type CaptureOutcome =
 	| { kind: "kept"; captureCommit: string | null; changed: boolean; reason: string }
 	| { kind: "rescued"; rescueBranch: string; rescueCommit: string; reason: string };
 
-const LOCK_REASON = "pi-subagents";
-
 async function headBranchRef(topLevel: string) {
 	const args = ["symbolic-ref", "-q", "HEAD"];
 	const outcome = await runGit(topLevel, args);
@@ -52,19 +44,7 @@ async function headBranchRef(topLevel: string) {
 
 	if (quietSymbolicRefFoundDetachedHead) return undefined;
 
-	throw new GitError(
-		`git ${args.join(" ")} failed (exit ${outcome.status}) in ${topLevel}: ${outcome.stderr.trim()}`,
-		topLevel,
-		args,
-		outcome.status,
-		outcome.stderr,
-	);
-}
-
-async function isSparseCheckout(topLevel: string) {
-	const outcome = await runGit(topLevel, ["config", "--type=bool", "--get", "core.sparseCheckout"]);
-
-	return outcome.status === 0 && outcome.stdout.trim() === "true";
+	throw gitFailure(topLevel, args, outcome);
 }
 
 async function storeAtRescueBranch(topLevel: string, input: CaptureInput, commit: string) {
@@ -74,9 +54,7 @@ async function storeAtRescueBranch(topLevel: string, input: CaptureInput, commit
 			: rescueBranchName(input.agent, input.childId, n);
 
 		// oxlint-disable-next-line no-await-in-loop -- each name is tried only when the previous one is taken
-		const existing = await runGit(topLevel, ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`]);
-
-		if (existing.status === 0) continue;
+		if ((await readBranchTip(topLevel, name)) !== null) continue;
 
 		const refusedIfItAppearedMeanwhile = "";
 
@@ -87,6 +65,11 @@ async function storeAtRescueBranch(topLevel: string, input: CaptureInput, commit
 	}
 }
 
+const UNSAVABLE_CONTENT_REASONS: Record<UnsavableContent, string> = {
+	"nested-repositories": "holds repositories that the child branch cannot save and removal would delete",
+	"filled-gitlink-folders": "has content in gitlink folders, which Git does not see and removal would delete",
+};
+
 async function findUnsavedContent(checkout: Checkout, captureTree: string) {
 	const { topLevel } = checkout;
 	const fresh = await snapshotCheckout(checkout, { message: "pi-subagents capture check" });
@@ -95,70 +78,35 @@ async function findUnsavedContent(checkout: Checkout, captureTree: string) {
 		return `the worktree ${topLevel} changed after the capture: a fresh snapshot has tree ${fresh.tree}, the capture has tree ${captureTree}`;
 	}
 
-	const status = await git(topLevel, [
-		"status",
-		"--porcelain",
-		"--untracked-files=all",
-		"--ignore-submodules=none",
-		"-z",
-	]);
+	const status = await readStatus(topLevel);
 
 	if (status !== "") {
 		return `git status in ${topLevel} shows entries the capture did not save: ${splitNul(status).join("; ")}`;
 	}
 
-	const nested = await findNestedGitEntries(topLevel);
+	const unsavable = await findContentGitCannotSave({ gitCwd: topLevel, folder: topLevel, tree: captureTree });
 
-	if (nested.length > 0) {
-		return `the worktree ${topLevel} holds repositories that the child branch cannot save and removal would delete: ${nested.join(", ")}`;
-	}
-
-	const filled = await findFilledGitlinkFolders(topLevel, topLevel, captureTree);
-
-	if (filled.length > 0) {
-		return `the worktree ${topLevel} has content in gitlink folders, which Git does not see and removal would delete: ${filled.join(", ")}`;
-	}
-
-	return undefined;
+	return (
+		unsavable && `the worktree ${topLevel} ${UNSAVABLE_CONTENT_REASONS[unsavable.kind]}: ${unsavable.paths.join(", ")}`
+	);
 }
 
 async function removeThroughGit(checkout: Checkout) {
 	const { topLevel, commonDir } = checkout;
-	const adminDir = (await git(topLevel, ["rev-parse", "--absolute-git-dir"])).trim();
-	const wasLocked = existsSync(join(adminDir, "locked"));
+	const refused = await removeRegisteredWorktree(commonDir, topLevel);
 
-	if (wasLocked) await git(commonDir, ["worktree", "unlock", topLevel]);
+	if (refused === undefined) return undefined;
 
-	const removal = await runGit(commonDir, ["worktree", "remove", topLevel]);
-
-	if (removal.status === 0) {
-		await removeEmptyRepositoryFolder(topLevel);
-
-		return undefined;
-	}
-
-	const refusal = `git worktree remove refused to remove ${topLevel}: ${removal.stderr.trim()}`;
+	const refusal = `git worktree remove refused to remove ${topLevel}: ${refused.error.stderr.trim()}`;
 	const lostAdminDir = await findLostRegistration(commonDir, topLevel);
 
 	if (lostAdminDir !== undefined) {
 		return `${refusal}; ${describeLostRegistration(topLevel, lostAdminDir)}. A process probably still writes into it (\`lsof +D ${topLevel}\` names it). Stop that process: the leftover sweep at the next Pi start deletes the folder when the child branch holds all of its content`;
 	}
 
-	if (!wasLocked) return refusal;
-
-	const relock = await runGit(commonDir, ["worktree", "lock", "--reason", LOCK_REASON, topLevel]);
-
-	return relock.status === 0 ? refusal : `${refusal}; locking it again failed: ${relock.stderr.trim()}`;
-}
-
-async function lstatIfPresent(path: string) {
-	try {
-		return await lstat(path);
-	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
-
-		throw error;
-	}
+	return refused.relockFailure === undefined
+		? refusal
+		: `${refusal}; locking it again failed: ${refused.relockFailure}`;
 }
 
 type CaptureTarget = { kind: "verified"; checkout: Checkout } | { kind: "refused"; reason: string };
@@ -241,55 +189,41 @@ async function verifyCaptureTarget(input: CaptureInput) {
 	return { kind: "verified", checkout } satisfies CaptureTarget;
 }
 
+function nothingCaptured(reason: string) {
+	return { kind: "kept", captureCommit: null, changed: false, reason } satisfies CaptureOutcome;
+}
+
 export async function captureWorktree(input: CaptureInput) {
 	// WARNING: before any Git command: a snapshot, a branch move or a read-tree would change the index a running subagent uses.
 	const continued = await readContinuedChildren(recordsFolder(input.commonDir, input.childId));
 
 	if (continued !== undefined) {
-		return {
-			kind: "kept",
-			captureCommit: null,
-			changed: false,
-			reason: keptForContinuedChildrenReason(input.worktreePath, input.branch, continued),
-		} satisfies CaptureOutcome;
+		return nothingCaptured(keptForContinuedChildrenReason(input.worktreePath, input.branch, continued));
 	}
 
+	// WARNING: the compare-and-swap starts where the stopped child left its branch, never from a recorded commit: a child may commit on its branch.
+	const expectedTip = await readBranchTip(input.commonDir, input.branch);
 	const target = await verifyCaptureTarget(input);
 
-	if (target.kind === "refused") {
-		return {
-			kind: "kept",
-			captureCommit: null,
-			changed: false,
-			reason: `${target.reason}; nothing was captured and nothing changed`,
-		} satisfies CaptureOutcome;
-	}
+	if (target.kind === "refused") return nothingCaptured(`${target.reason}; nothing was captured and nothing changed`);
 
 	const { checkout } = target;
 
 	const { topLevel } = checkout;
 
-	if (await isSparseCheckout(topLevel)) {
-		return {
-			kind: "kept",
-			captureCommit: null,
-			changed: false,
-			reason: `the worktree ${topLevel} has sparse checkout enabled, which a capture does not support; nothing was captured and the folder stays (run \`git sparse-checkout disable\` in it, then capture again)`,
-		} satisfies CaptureOutcome;
+	if (await isSparseCheckout(checkout)) {
+		return nothingCaptured(
+			`the worktree ${topLevel} has sparse checkout enabled, which a capture does not support; nothing was captured and the folder stays (run \`git sparse-checkout disable\` in it, then capture again)`,
+		);
 	}
 
 	const childRef = `refs/heads/${input.branch}`;
 	const headRef = await headBranchRef(topLevel);
 
-	const { expectedTip } = input;
-
 	if (headRef === childRef && expectedTip === null) {
-		return {
-			kind: "kept",
-			captureCommit: null,
-			changed: false,
-			reason: `HEAD of ${topLevel} is on the child branch ${input.branch}, which does not exist; nothing was captured and nothing changed`,
-		} satisfies CaptureOutcome;
+		return nothingCaptured(
+			`HEAD of ${topLevel} is on the child branch ${input.branch}, which does not exist; nothing was captured and nothing changed`,
+		);
 	}
 
 	const capture = await snapshotCheckout(checkout, { message: "pi-subagents capture" });

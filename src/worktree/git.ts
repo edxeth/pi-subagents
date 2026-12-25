@@ -77,28 +77,29 @@ export function runGit(cwd: string, args: readonly string[], options: GitCallOpt
 	});
 }
 
-function failureDetail(outcome: GitOutcome) {
+export function gitFailure(cwd: string, args: readonly string[], outcome: GitOutcome) {
+	const ending = outcome.status === null ? "was ended by a signal" : `failed (exit ${outcome.status})`;
 	const detail = outcome.stderr.trim() || outcome.stdout.trim();
 
-	return detail ? `: ${detail}` : "";
+	return new GitError(
+		`git ${args.join(" ")} ${ending} in ${cwd}${detail ? `: ${detail}` : ""}`,
+		cwd,
+		args,
+		outcome.status,
+		outcome.stderr,
+	);
 }
 
 export async function git(cwd: string, args: readonly string[], options: GitCallOptions = {}) {
 	const outcome = await runGit(cwd, args, options);
 
-	if (outcome.status !== 0) {
-		const ending = outcome.status === null ? "was ended by a signal" : `failed (exit ${outcome.status})`;
-
-		throw new GitError(
-			`git ${args.join(" ")} ${ending} in ${cwd}${failureDetail(outcome)}`,
-			cwd,
-			args,
-			outcome.status,
-			outcome.stderr,
-		);
-	}
+	if (outcome.status !== 0) throw gitFailure(cwd, args, outcome);
 
 	return outcome.stdout;
+}
+
+export function quoteForShell(word: string) {
+	return `'${word.replaceAll("'", "'\\''")}'`;
 }
 
 export function stripFinalNewline(output: string) {
@@ -123,11 +124,9 @@ export async function readBranchTip(cwd: string, branch: string) {
 
 	if (quietVerifyFoundNoRef) return null;
 
-	throw new GitError(
-		`git ${args.join(" ")} failed (exit ${outcome.status}) in ${cwd}: ${outcome.stderr.trim()}`,
-		cwd,
-		args,
-		outcome.status,
-		outcome.stderr,
-	);
+	throw gitFailure(cwd, args, outcome);
+}
+
+export function readStatus(topLevel: string) {
+	return git(topLevel, ["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none", "-z"]);
 }

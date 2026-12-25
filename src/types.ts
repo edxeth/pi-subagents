@@ -2,7 +2,8 @@ import type { Readable, Writable } from "node:stream";
 import type { Color } from "@earendil-works/pi-tui";
 import type { ModelUsage } from "./session/run-usage.ts";
 import type { StoredSubagentLaunchMetadata } from "./session/session-files.ts";
-import type { Claim, WorktreeRecord } from "./worktree/record.ts";
+import type { Claim } from "./worktree/claim.ts";
+import type { WorktreeRecord } from "./worktree/record.ts";
 import type { HerdrPlacementPolicy } from "./mux/herdr-placement-policy.ts";
 
 export type DeliveryState = "detached" | "awaited";

@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { Claim } from "../../worktree/record.ts";
+import type { Claim } from "../../worktree/claim.ts";
 import { isPidAlive } from "../../process/pid-liveness.ts";
 import {
 	captureStoppedAttempts,

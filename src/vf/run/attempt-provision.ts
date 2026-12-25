@@ -7,7 +7,8 @@ import { launchWorktreeRoot, type ProvisionedChildWorktree } from "../../worktre
 import { readOwnProcessGroup } from "../../process/process-table.ts";
 import { generateSubagentSessionFile, subagentSessionFileId } from "../../session/session-files.ts";
 import type { SubagentParamsInput } from "../../types.ts";
-import { handOverClaim } from "../../worktree/claim-handover.ts";
+import { handOverClaim, acquireClaim, type Claim } from "../../worktree/claim.ts";
+import { recordsFolder } from "../../worktree/record-files.ts";
 import { createChildWorktree, type CreatedWorktree, discardCreatedWorktree } from "../../worktree/create.ts";
 import { ChildWorktreeError } from "../../worktree/errors.ts";
 import {
@@ -23,7 +24,6 @@ import {
 	shortChildId,
 	vfAttemptBranchName,
 } from "../../worktree/paths.ts";
-import { acquireClaim, type Claim, recordsFolder } from "../../worktree/record.ts";
 import { removeRecordsFolder } from "../../worktree/records-removal.ts";
 import { resolveHead, snapshotCheckout } from "../../worktree/snapshot.ts";
 import { supervisorClaimant } from "../supervisor/attempt-worktrees.ts";

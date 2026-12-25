@@ -3,7 +3,8 @@ import { dirname, join } from "node:path";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { ChildWorktreeError } from "../../src/worktree/errors.ts";
-import type { Claimant, ClaimOwner, WorktreeRecord } from "../../src/worktree/record.ts";
+import type { Claimant, ClaimOwner } from "../../src/worktree/claim.ts";
+import type { WorktreeRecord } from "../../src/worktree/record.ts";
 import { createTestDir } from "./fixture-kit.ts";
 import { assert } from "./node.ts";
 

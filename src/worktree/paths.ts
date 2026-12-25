@@ -225,15 +225,27 @@ export function isWithin(path: string, folder: string) {
 	return path === folder || path.startsWith(folder.endsWith(sep) ? folder : folder + sep);
 }
 
-export async function listRepositoryCheckouts(cwd: string) {
-	const output = await git(cwd, ["worktree", "list", "--porcelain", "-z"]);
-	const checkouts: string[] = [];
+interface Registration {
+	path: string;
+	branchRef: string | undefined;
+}
 
-	for (const record of splitNul(output)) {
-		if (record.startsWith("worktree ")) checkouts.push(record.slice("worktree ".length));
+export async function listRegistrations(cwd: string) {
+	const registrations: Registration[] = [];
+
+	for (const line of splitNul(await git(cwd, ["worktree", "list", "--porcelain", "-z"]))) {
+		const current = registrations.at(-1);
+
+		if (line.startsWith("worktree "))
+			registrations.push({ path: line.slice("worktree ".length), branchRef: undefined });
+		else if (current && line.startsWith("branch ")) current.branchRef = line.slice("branch ".length);
 	}
 
-	return checkouts;
+	return registrations;
+}
+
+export async function listRepositoryCheckouts(cwd: string) {
+	return (await listRegistrations(cwd)).map((registration) => registration.path);
 }
 
 export async function assertWorktreeRootOutsideCheckouts(root: string, checkouts: readonly string[]) {

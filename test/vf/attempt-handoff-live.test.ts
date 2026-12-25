@@ -108,10 +108,11 @@ function assertBranchesKeptAndClaimsReleased(repo: string, manifest: VerifiedRun
 }
 
 function sweepRepo(repo: string, parent: string) {
+	process.env.PI_SUBAGENT_WORKTREE_DIR = join(parent, "worktrees");
+
 	return sweepLeftoverWorktrees({
 		cwd: repo,
 		claimant: () => Promise.resolve(liveClaimant()),
-		env: { PI_SUBAGENT_WORKTREE_DIR: join(parent, "worktrees") },
 	});
 }
 

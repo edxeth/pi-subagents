@@ -19,7 +19,9 @@ import {
 	listProtectedRoots,
 	repositoryKey,
 } from "../paths.ts";
-import { acquireClaim, readRecord, recordsFolder } from "../record.ts";
+import { acquireClaim } from "../claim.ts";
+import { readRecord } from "../record.ts";
+import { recordsFolder } from "../record-files.ts";
 import { snapshotCheckout } from "../snapshot.ts";
 import {
 	createCommittedRepository,

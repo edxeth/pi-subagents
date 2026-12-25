@@ -11,15 +11,9 @@ import {
 } from "node:fs";
 import { describe, it } from "node:test";
 import { describeCheckout } from "../paths.ts";
-import {
-	acquireClaim,
-	readChildIdentity,
-	readRecord,
-	recordsFolder,
-	removeChildIdentity,
-	writeChildIdentity,
-	writeRecord,
-} from "../record.ts";
+import { acquireClaim } from "../claim.ts";
+import { readChildIdentity, readRecord, removeChildIdentity, writeChildIdentity, writeRecord } from "../record.ts";
+import { recordsFolder } from "../record-files.ts";
 import { removeRecordsFolder } from "../records-removal.ts";
 import { createCommittedRepository, gitOut, isolateGitForSuite } from "../../../test/support/git-repository.ts";
 import {

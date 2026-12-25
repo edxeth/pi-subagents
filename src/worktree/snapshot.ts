@@ -24,7 +24,6 @@ interface CheckoutSnapshot {
 	commit: string;
 	tree: string;
 	head: string;
-	unsavedFolders: string[];
 }
 
 export async function resolveHead(checkout: Checkout) {
@@ -54,10 +53,14 @@ async function isUnbornHead(topLevel: string) {
 	return branch.status === 1;
 }
 
-async function rejectSparseCheckout(checkout: Checkout) {
+export async function isSparseCheckout(checkout: Checkout) {
 	const outcome = await runGit(checkout.topLevel, ["config", "--type=bool", "--get", "core.sparseCheckout"]);
 
-	if (outcome.status === 0 && outcome.stdout.trim() === "true") {
+	return outcome.status === 0 && outcome.stdout.trim() === "true";
+}
+
+async function rejectSparseCheckout(checkout: Checkout) {
+	if (await isSparseCheckout(checkout)) {
 		throw new ChildWorktreeError(
 			"sparse-checkout",
 			`${checkout.topLevel} has sparse checkout enabled; sparse checkout is not supported for child worktrees (run \`git sparse-checkout disable\` first)`,
@@ -85,22 +88,19 @@ async function listFlaggedEntries(topLevel: string) {
 	return flagged;
 }
 
-interface NestedRepository {
-	folder: string;
-	hasCommit: boolean;
-}
-
-async function listNestedRepositories(topLevel: string, env: Readonly<Record<string, string>>) {
+async function listRepositoriesWithoutCommits(topLevel: string, env: Readonly<Record<string, string>>) {
 	const untracked = splitNul(await git(topLevel, ["ls-files", "-z", "-o", "--exclude-standard"], { env }));
-	const folders = untracked.flatMap((path) => (path.endsWith("/") ? [path.slice(0, -1)] : []));
+	const nested = untracked.flatMap((path) => (path.endsWith("/") ? [path.slice(0, -1)] : []));
 
-	return Promise.all(
-		folders.map(async (folder) => {
+	const withoutCommits = await Promise.all(
+		nested.map(async (folder) => {
 			const outcome = await runGit(join(topLevel, folder), ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
 
-			return { folder, hasCommit: outcome.status === 0 };
+			return outcome.status === 0 ? [] : [folder];
 		}),
 	);
+
+	return withoutCommits.flat();
 }
 
 const CACHE_CONTENT_FOLDERS = ["projects", "llm-verifier"] as const;
@@ -117,19 +117,13 @@ async function cacheFoldersInside(topLevel: string) {
 	});
 }
 
-function addAllArgs(nested: readonly NestedRepository[], excludedFolders: readonly string[]) {
-	const folders = [...nested.flatMap(({ folder, hasCommit }) => (hasCommit ? [] : [folder])), ...excludedFolders];
-	const excludes = folders.map((folder) => `:(exclude,literal)${folder}`);
+function addAllArgs(excludedFolders: readonly string[]) {
+	const excludes = excludedFolders.map((folder) => `:(exclude,literal)${folder}`);
 
 	return excludes.length === 0 ? ["add", "-A"] : ["add", "-A", "--", ".", ...excludes];
 }
 
 const PATHSPEC_ENV = { GIT_LITERAL_PATHSPECS: "0", GIT_ICASE_PATHSPECS: "0" } as const;
-
-interface SnapshotTree {
-	tree: string;
-	unsavedFolders: string[];
-}
 
 async function writeSnapshotTree(topLevel: string) {
 	const indexPath = resolve(topLevel, stripFinalNewline(await git(topLevel, ["rev-parse", "--git-path", "index"])));
@@ -157,7 +151,7 @@ async function writeSnapshotTree(topLevel: string) {
 			});
 		}
 
-		const nested = await listNestedRepositories(topLevel, env);
+		const withoutCommits = await listRepositoriesWithoutCommits(topLevel, env);
 		const cacheFolders = await cacheFoldersInside(topLevel);
 
 		if (cacheFolders.length > 0) {
@@ -167,10 +161,9 @@ async function writeSnapshotTree(topLevel: string) {
 			});
 		}
 
-		await git(topLevel, addAllArgs(nested, cacheFolders), { env: { ...env, ...PATHSPEC_ENV } });
-		const tree = (await git(topLevel, ["write-tree"], { env })).trim();
+		await git(topLevel, addAllArgs([...withoutCommits, ...cacheFolders]), { env: { ...env, ...PATHSPEC_ENV } });
 
-		return { tree, unsavedFolders: nested.map(({ folder }) => folder).toSorted() } satisfies SnapshotTree;
+		return (await git(topLevel, ["write-tree"], { env })).trim();
 	} finally {
 		await rm(privateDir, { recursive: true, force: true });
 	}
@@ -179,10 +172,10 @@ async function writeSnapshotTree(topLevel: string) {
 export async function snapshotCheckout(checkout: Checkout, options: SnapshotOptions) {
 	const head = await resolveHead(checkout);
 	await rejectSparseCheckout(checkout);
-	const { tree, unsavedFolders } = await writeSnapshotTree(checkout.topLevel);
+	const tree = await writeSnapshotTree(checkout.topLevel);
 	const headTree = (await git(checkout.topLevel, ["rev-parse", `${head}^{tree}`])).trim();
 
-	if (tree === headTree) return { commit: head, tree, head, unsavedFolders } satisfies CheckoutSnapshot;
+	if (tree === headTree) return { commit: head, tree, head } satisfies CheckoutSnapshot;
 
 	const commit = await git(
 		checkout.topLevel,
@@ -190,5 +183,5 @@ export async function snapshotCheckout(checkout: Checkout, options: SnapshotOpti
 		{ env: SNAPSHOT_IDENTITY_ENV },
 	);
 
-	return { commit: commit.trim(), tree, head, unsavedFolders } satisfies CheckoutSnapshot;
+	return { commit: commit.trim(), tree, head } satisfies CheckoutSnapshot;
 }

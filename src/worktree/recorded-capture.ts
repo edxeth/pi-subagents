@@ -12,13 +12,10 @@ export interface RecordedCaptureInput {
 
 export async function captureRecordedWorktree(input: RecordedCaptureInput) {
 	const { commonDir, folder, record } = input;
-	// WARNING: the compare-and-swap starts where the stopped child left its branch, never from lastCaptureCommit: a child may commit on its branch.
-	const tipBefore = await readBranchTip(commonDir, record.branch);
 
 	const outcome = await captureWorktree({
 		worktreePath: record.worktreePath,
 		branch: record.branch,
-		expectedTip: tipBefore,
 		agent: record.agent,
 		childId: record.childId,
 		commonDir,
@@ -38,10 +35,10 @@ export async function captureRecordedWorktree(input: RecordedCaptureInput) {
 		return outcome;
 	}
 
-	const tipAfter = await readBranchTip(commonDir, record.branch);
+	const { captureCommit, changed } = outcome;
 
-	if (outcome.captureCommit !== null && tipAfter === outcome.captureCommit && tipAfter !== tipBefore) {
-		await writeRecord(folder, { ...record, lastCaptureCommit: outcome.captureCommit });
+	if (captureCommit !== null && changed && (await readBranchTip(commonDir, record.branch)) === captureCommit) {
+		await writeRecord(folder, { ...record, lastCaptureCommit: captureCommit });
 	}
 
 	return outcome;

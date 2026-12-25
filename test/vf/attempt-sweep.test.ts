@@ -149,10 +149,11 @@ const NOTHING_TO_REPORT: SweepNotice = {
 };
 
 function sweep(fixture: Fixture) {
+	process.env.PI_SUBAGENT_WORKTREE_DIR = fixture.root;
+
 	return sweepLeftoverWorktrees({
 		cwd: fixture.repo,
 		claimant: () => Promise.resolve(liveClaimant()),
-		env: { PI_SUBAGENT_WORKTREE_DIR: fixture.root },
 	});
 }
 

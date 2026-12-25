@@ -63,11 +63,10 @@ function write(root: string, relativePath: string, content: string) {
 	writeFileSync(file, content);
 }
 
-function captureInput(child: Child, expectedTip: string = child.launch) {
+function captureInput(child: Child) {
 	return {
 		worktreePath: child.worktree,
 		branch: BRANCH,
-		expectedTip,
 		agent: AGENT,
 		childId: CHILD_ID,
 		commonDir: join(child.parent, ".git"),
@@ -237,17 +236,26 @@ void describe("worktree capture and removal", () => {
 		assert.ok(!existsSync(child.worktree));
 	});
 
-	void it("does not move a child branch that is not at the expected tip, and keeps the folder", async () => {
+	void it("does not move a child branch that moved while its capture was taken, and keeps the folder", async () => {
 		const child = startChild({ "a.txt": "a\n", "b.txt": "b\n" });
-		writeFileSync(join(child.worktree, "a.txt"), "committed by the child\n");
-		gitOut(child.worktree, ["commit", "--quiet", "--no-gpg-sign", "-am", "child commit"]);
-		const childCommit = branchTip(child.parent, BRANCH);
 		writeFileSync(join(child.worktree, "b.txt"), "left uncommitted\n");
+		const movedTo = gitLine(child.parent, ["commit-tree", `${child.launch}^{tree}`, "-p", child.launch, "-m", "moved"]);
+		const hooks = join(child.outer, "hooks");
+		mkdirSync(hooks);
+		writeFileSync(
+			join(hooks, "post-index-change"),
+			`#!/bin/sh
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
+git -C '${child.parent}' update-ref 'refs/heads/${BRANCH}' ${movedTo}
+`,
+			{ mode: 0o755 },
+		);
+		gitOut(child.parent, ["config", "core.hooksPath", hooks]);
 
 		const outcome = await captureWorktree(captureInput(child));
 
-		assertKept(outcome, child, BRANCH);
-		assert.equal(branchTip(child.parent, BRANCH), childCommit, "the branch is not moved");
+		assertKept(outcome, child, `not at the expected commit ${child.launch}`);
+		assert.equal(branchTip(child.parent, BRANCH), movedTo, "the branch is not moved again");
 		assert.equal(readFileSync(join(child.worktree, "b.txt"), "utf8"), "left uncommitted\n");
 	});
 
@@ -360,7 +368,7 @@ void describe("worktree capture and removal", () => {
 		assert.equal(readFileSync(join(child.worktree, "a.txt"), "utf8"), "edited\n");
 
 		rmdirSync(modules);
-		const retried = await captureWorktree(captureInput(child, capture));
+		const retried = await captureWorktree(captureInput(child));
 
 		assert.deepEqual(retried, { kind: "removed", captureCommit: capture, changed: false });
 		assert.ok(!existsSync(child.worktree));
@@ -497,7 +505,6 @@ git status --porcelain --untracked-files=all > '${statusAfterEdit}'`,
 		writeFileSync(join(parent, "a.txt"), "staged-only\n");
 		gitOut(parent, ["add", "a.txt"]);
 		writeFileSync(join(parent, "a.txt"), "working-copy\n");
-		const launch = gitLine(parent, ["rev-parse", "HEAD"]);
 
 		const state = () => repositoryState(parent, [join(parent, ".git", "index")], [join(parent, "a.txt")]);
 
@@ -506,7 +513,6 @@ git status --porcelain --untracked-files=all > '${statusAfterEdit}'`,
 		const outcome = await captureWorktree({
 			worktreePath: parent,
 			branch: BRANCH,
-			expectedTip: launch,
 			agent: AGENT,
 			childId: CHILD_ID,
 			commonDir: join(parent, ".git"),
@@ -557,15 +563,17 @@ git status --porcelain --untracked-files=all > '${statusAfterEdit}'`,
 
 		const state = () => repositoryState(child.parent, [indexFileOf(child.worktree)], [join(child.worktree, "a.txt")]);
 
+		gitOut(child.parent, ["update-ref", "-d", `refs/heads/${BRANCH}`]);
 		const before = state();
 
-		assertRefused(await captureWorktree({ ...captureInput(child), expectedTip: null }), "does not exist");
+		assertRefused(await captureWorktree(captureInput(child)), "does not exist");
 		assert.deepEqual(state(), before);
 
+		gitOut(child.parent, ["update-ref", `refs/heads/${BRANCH}`, child.launch]);
 		gitOut(child.worktree, ["switch", "--quiet", "--detach"]);
 		gitOut(child.parent, ["branch", "-D", BRANCH]);
 
-		const outcome = await captureWorktree({ ...captureInput(child), expectedTip: null });
+		const outcome = await captureWorktree(captureInput(child));
 
 		assert.equal(outcome.kind, "rescued", JSON.stringify(outcome));
 		assert.ok(outcome.kind === "rescued");

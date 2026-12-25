@@ -1,74 +1,17 @@
-import type { Dirent } from "node:fs";
-import { lstat, mkdtemp, readdir, readFile, rm, rmdir } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { git, readBranchTip, splitNul } from "./git.ts";
 import { listRepositoryCheckouts, realpathOfNearestExisting } from "./paths.ts";
-import { pathExists } from "./record-files.ts";
+import { lstatIfPresent, pathExists } from "./record-files.ts";
+import { findContentGitCannotSave, type UnsavableContent } from "./unsaved-content.ts";
+import { removeEmptyRepositoryFolder } from "./worktree-registration.ts";
 
 type UnregisteredRemoval = { kind: "removed" } | { kind: "kept"; reason: string };
 
 const NAMED_PATHS_LIMIT = 10;
 
-const GITLINK_MODE = "160000";
-
 const GITFILE_PREFIX = "gitdir: ";
-
-export async function findNestedGitEntries(topLevel: string) {
-	const found: string[] = [];
-	const folders = [""];
-
-	for (let folder = folders.pop(); folder !== undefined; folder = folders.pop()) {
-		// oxlint-disable-next-line no-await-in-loop -- one folder at a time keeps the walk's open handles bounded on huge trees
-		const entries: Dirent[] = await readdir(join(topLevel, folder), { withFileTypes: true });
-
-		for (const entry of entries) {
-			const path = folder === "" ? entry.name : join(folder, entry.name);
-
-			if (entry.name === ".git" && folder !== "") found.push(path);
-			else if (entry.isDirectory()) folders.push(path);
-		}
-	}
-
-	return found.toSorted();
-}
-
-async function isEmptyOrMissing(path: string) {
-	try {
-		const stats = await lstat(path);
-
-		return stats.isDirectory() && (await readdir(path)).length === 0;
-	} catch (error) {
-		if (error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR")) return true;
-
-		throw error;
-	}
-}
-
-export async function findFilledGitlinkFolders(gitCwd: string, topLevel: string, tree: string) {
-	const filled: string[] = [];
-
-	for (const record of splitNul(await git(gitCwd, ["ls-tree", "-r", "-z", tree]))) {
-		const tab = record.indexOf("\t");
-		const mode = record.slice(0, record.indexOf(" "));
-		const path = record.slice(tab + 1);
-
-		// oxlint-disable-next-line no-await-in-loop -- gitlinks are few, and the reason lists them in tree order
-		if (mode === GITLINK_MODE && !(await isEmptyOrMissing(join(topLevel, path)))) filled.push(path);
-	}
-
-	return filled;
-}
-
-export async function removeFolderIfEmpty(folder: string) {
-	try {
-		await rmdir(folder);
-	} catch {}
-}
-
-export async function removeEmptyRepositoryFolder(worktreePath: string) {
-	await removeFolderIfEmpty(dirname(worktreePath));
-}
 
 export function parseGitFile(content: string) {
 	if (!content.startsWith(GITFILE_PREFIX)) return undefined;
@@ -94,7 +37,7 @@ export function pathsNotInCommit(records: readonly string[]) {
 export async function findLostRegistration(commonDir: string, worktreePath: string) {
 	const gitPath = join(worktreePath, ".git");
 
-	if (!(await pathExists(gitPath)) || !(await lstat(gitPath)).isFile()) return undefined;
+	if (!(await lstatIfPresent(gitPath))?.isFile()) return undefined;
 
 	const named = parseGitFile(await readFile(gitPath, "utf8"));
 
@@ -149,6 +92,11 @@ async function findContentOutsideCommit(commonDir: string, folder: string, commi
 	}
 }
 
+const UNSAVABLE_CONTENT_REASONS: Record<UnsavableContent, string> = {
+	"nested-repositories": "it holds repositories that the child branch cannot save",
+	"filled-gitlink-folders": "it has content in gitlink folders, which Git does not see",
+};
+
 async function findUnsavedContent(commonDir: string, worktreePath: string, branch: string) {
 	const tip = await readBranchTip(commonDir, branch);
 
@@ -158,15 +106,9 @@ async function findUnsavedContent(commonDir: string, worktreePath: string, branc
 
 	if (changed.length > 0) return `it holds content that the child branch ${branch} lacks: ${namePaths(changed)}`;
 
-	const nested = await findNestedGitEntries(worktreePath);
+	const unsavable = await findContentGitCannotSave({ gitCwd: commonDir, folder: worktreePath, tree: tip });
 
-	if (nested.length > 0) return `it holds repositories that the child branch cannot save: ${namePaths(nested)}`;
-
-	const filled = await findFilledGitlinkFolders(commonDir, worktreePath, tip);
-
-	if (filled.length > 0) return `it has content in gitlink folders, which Git does not see: ${namePaths(filled)}`;
-
-	return undefined;
+	return unsavable && `${UNSAVABLE_CONTENT_REASONS[unsavable.kind]}: ${namePaths(unsavable.paths)}`;
 }
 
 export async function removeUnregisteredWorktree(input: {

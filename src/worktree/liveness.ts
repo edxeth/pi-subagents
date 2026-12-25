@@ -8,11 +8,17 @@ export interface ProcessIdentity {
 	pgid: number;
 }
 
-const MISSING_PROCESS_SCHEMA = Type.Object({ code: Type.Literal("ESRCH") });
+const PROCESS_NUMBER = Type.Integer({ minimum: 1 });
 
-function namesOneProcess(value: number) {
-	return Number.isInteger(value) && value > 0;
+export const PROCESS_IDENTITY_SCHEMA = Type.Object({ pid: PROCESS_NUMBER, pgid: PROCESS_NUMBER });
+
+export function assertProcessIdentity(identity: ProcessIdentity, what: string) {
+	if (!Value.Check(PROCESS_IDENTITY_SCHEMA, identity)) {
+		throw new Error(`${what} needs a positive integer PID and process group, got ${JSON.stringify(identity)}`);
+	}
 }
+
+const MISSING_PROCESS_SCHEMA = Type.Object({ code: Type.Literal("ESRCH") });
 
 function reportsMissing(probe: () => true) {
 	try {
@@ -27,7 +33,7 @@ function reportsMissing(probe: () => true) {
 export async function isProcessProvenGone(identity: ProcessIdentity, options: ProcessGroupInspectorOptions = {}) {
 	const { pid, pgid } = identity;
 
-	if (!namesOneProcess(pid) || !namesOneProcess(pgid)) return false;
+	if (!Value.Check(PROCESS_IDENTITY_SCHEMA, identity)) return false;
 
 	const processProbe = options.processProbe ?? process;
 

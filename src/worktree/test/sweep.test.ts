@@ -14,15 +14,9 @@ import { basename, dirname } from "node:path";
 import { after, describe, it } from "node:test";
 import * as fc from "fast-check";
 import { childBranchName, childWorktreePath, describeCheckout, repositoryKey, rescueBranchName } from "../paths.ts";
-import {
-	acquireClaim,
-	type Claimant,
-	readRecord,
-	recordsFolder,
-	writeChildIdentity,
-	writeRecord,
-	type WorktreeRecord,
-} from "../record.ts";
+import { acquireClaim, type Claimant } from "../claim.ts";
+import { readRecord, writeChildIdentity, writeRecord, type WorktreeRecord } from "../record.ts";
+import { recordsFolder } from "../record-files.ts";
 import { formatSweepNotice, type SweepNotice, sweepLeftoverWorktrees } from "../sweep.ts";
 import {
 	createCommittedRepository,
@@ -136,10 +130,11 @@ function isRegistered(repository: Repository, worktree: string) {
 }
 
 function sweep(repository: Repository, claimant: Claimant = liveClaimant()) {
+	process.env.PI_SUBAGENT_WORKTREE_DIR = repository.root;
+
 	return sweepLeftoverWorktrees({
 		cwd: repository.repo,
 		claimant: () => Promise.resolve(claimant),
-		env: { PI_SUBAGENT_WORKTREE_DIR: repository.root },
 	});
 }
 
@@ -426,6 +421,8 @@ void describe("leftover worktree sweep", () => {
 		const folder = recordsFolder(repository.commonDir, "c00000000064");
 		await writeRecord(folder, childRecord(repository, "c00000000064", { state: "captured" }));
 
+		process.env.PI_SUBAGENT_WORKTREE_DIR = repository.root;
+
 		const late = sweepLeftoverWorktrees({
 			cwd: repository.repo,
 			claimant: async () => {
@@ -433,7 +430,6 @@ void describe("leftover worktree sweep", () => {
 
 				return liveClaimant("second");
 			},
-			env: { PI_SUBAGENT_WORKTREE_DIR: repository.root },
 		});
 
 		assert.deepEqual(await late, NOTHING_TO_REPORT);

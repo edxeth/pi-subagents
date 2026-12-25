@@ -5,7 +5,8 @@ import { join, resolve } from "node:path";
 import { Value } from "typebox/value";
 import { readAttemptRunState, type RecordedAttempt } from "../vf/run/run-finality.ts";
 import { ChildWorktreeError } from "./errors.ts";
-import { isProcessProvenGone, type ProcessIdentity } from "./liveness.ts";
+import { acquireClaim, type Claim, type Claimant, findLeftoverTakeover } from "./claim.ts";
+import { isProcessProvenGone } from "./liveness.ts";
 import {
 	childWorktreePath,
 	describeCheckout,
@@ -16,18 +17,8 @@ import {
 } from "./paths.ts";
 import { readBranchTip } from "./git.ts";
 import { captureRecordedWorktree } from "./recorded-capture.ts";
-import { isOwnedRecordsFile, MISSING_ENTRY_SCHEMA, pathExists } from "./record-files.ts";
-import {
-	acquireClaim,
-	type Claim,
-	type Claimant,
-	readChildIdentity,
-	readRecord,
-	recordsFolder,
-	recordsNamespace,
-	type WorktreeOwner,
-	type WorktreeRecord,
-} from "./record.ts";
+import { MISSING_ENTRY_SCHEMA, pathExists, recordsEntryKind, recordsFolder, recordsNamespace } from "./record-files.ts";
+import { readChildIdentity, readRecord, type WorktreeOwner, type WorktreeRecord } from "./record.ts";
 import {
 	deleteRemovedRecords,
 	holdsOnlyClaim,
@@ -35,8 +26,8 @@ import {
 	type UnfinishedRemoval,
 } from "./records-removal.ts";
 import { keptForContinuedChildrenReason, readContinuedChildren } from "./keep-marker.ts";
-import { findLeftoverTakeover } from "./takeover-marker.ts";
-import { findLostRegistration, removeFolderIfEmpty, removeUnregisteredWorktree } from "./unregistered-worktree.ts";
+import { findLostRegistration, removeUnregisteredWorktree } from "./unregistered-worktree.ts";
+import { removeFolderIfEmpty } from "./worktree-registration.ts";
 
 export interface SweepNotice {
 	saved: Array<{ childId: string; branch: string; worktreePath: string; outcome: "removed" | "rescued" }>;
@@ -48,15 +39,11 @@ export interface SweepNotice {
 export interface SweepOptions {
 	cwd: string;
 	claimant: () => Promise<Claimant>;
-	isGone?: (identity: ProcessIdentity) => Promise<boolean>;
-	env?: NodeJS.ProcessEnv;
 }
 
 interface SweepRun {
 	commonDir: string;
-	env: NodeJS.ProcessEnv;
 	claimant: Claimant;
-	isGone: (identity: ProcessIdentity) => Promise<boolean>;
 	notice: SweepNotice;
 }
 
@@ -138,11 +125,7 @@ async function peekRecord(folder: string) {
 async function takeClaim(run: SweepRun, folder: string, takeOverStale: boolean) {
 	try {
 		// WARNING: never create the folder: another sweep may have deleted it after this one listed it.
-		return await acquireClaim(folder, run.claimant, {
-			createFolder: false,
-			takeOverStale,
-			isGone: (holder) => run.isGone({ pid: holder.pid, pgid: holder.pgid }),
-		});
+		return await acquireClaim(folder, run.claimant, { createFolder: false, takeOverStale });
 	} catch (error) {
 		if (
 			error instanceof ChildWorktreeError &&
@@ -162,7 +145,7 @@ async function findLayoutMismatch(run: SweepRun, record: WorktreeRecord) {
 		return `the record names its parent checkout ${record.parentRoot} as the child worktree`;
 	}
 
-	const roots = knownWorktreeRoots(run.env);
+	const roots = knownWorktreeRoots();
 	const realRoots = await Promise.all(roots.map((root) => realpathOfNearestExisting(root)));
 	const key = repositoryKey(run.commonDir);
 
@@ -183,16 +166,16 @@ async function findLayoutMismatch(run: SweepRun, record: WorktreeRecord) {
 	return undefined;
 }
 
-function knownWorktreeRoots(env: NodeJS.ProcessEnv) {
-	const passedRoot = launchedWorktreeRoot(env);
+function knownWorktreeRoots() {
+	const passedRoot = launchedWorktreeRoot();
 
-	return [resolveWorktreeRoot(env), ...(passedRoot ? [resolve(passedRoot)] : [])];
+	return [resolveWorktreeRoot(), ...(passedRoot ? [resolve(passedRoot)] : [])];
 }
 
-async function removeEmptyRepositoryFolders(commonDir: string, env: NodeJS.ProcessEnv) {
+async function removeEmptyRepositoryFolders(commonDir: string) {
 	const key = repositoryKey(commonDir);
 
-	await Promise.all(knownWorktreeRoots(env).map((root) => removeFolderIfEmpty(join(root, key))));
+	await Promise.all(knownWorktreeRoots().map((root) => removeFolderIfEmpty(join(root, key))));
 }
 
 async function captureStoppedChild(
@@ -271,7 +254,7 @@ async function sweepClaimedChild(run: SweepRun, child: SweptChild, folder: strin
 		return false;
 	}
 
-	if (!(await run.isGone(identity))) {
+	if (!(await isProcessProvenGone(identity))) {
 		keep(
 			run,
 			child,
@@ -342,7 +325,11 @@ async function sweepChild(run: SweepRun, child: SweptChild) {
 	let claim: Claim | undefined;
 
 	try {
-		claim = await takeClaim(run, folder, entries.some(isOwnedRecordsFile));
+		claim = await takeClaim(
+			run,
+			folder,
+			entries.some((name) => recordsEntryKind(name) === "record-file"),
+		);
 	} catch (error) {
 		if (!(error instanceof ChildWorktreeError && error.code === "claim-stale")) throw error;
 
@@ -382,18 +369,12 @@ export async function sweepLeftoverWorktrees(options: SweepOptions) {
 	if (childIds === undefined) return notice.unfinishedRemovals.length > 0 ? notice : null;
 
 	if (childIds.length === 0) {
-		await removeEmptyRepositoryFolders(checkout.commonDir, options.env ?? process.env);
+		await removeEmptyRepositoryFolders(checkout.commonDir);
 
 		return notice;
 	}
 
-	const run: SweepRun = {
-		commonDir: checkout.commonDir,
-		env: options.env ?? process.env,
-		claimant: await options.claimant(),
-		isGone: options.isGone ?? ((identity) => isProcessProvenGone(identity)),
-		notice,
-	};
+	const run: SweepRun = { commonDir: checkout.commonDir, claimant: await options.claimant(), notice };
 
 	for (const childId of childIds) {
 		const child: SweptChild = { childId, worktreePath: join(namespace, childId) };
@@ -406,7 +387,7 @@ export async function sweepLeftoverWorktrees(options: SweepOptions) {
 		}
 	}
 
-	await removeEmptyRepositoryFolders(run.commonDir, run.env);
+	await removeEmptyRepositoryFolders(run.commonDir);
 
 	return notice;
 }

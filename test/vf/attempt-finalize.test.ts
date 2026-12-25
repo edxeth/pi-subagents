@@ -5,7 +5,8 @@ import { after, describe, it } from "node:test";
 import { readOwnProcessGroup } from "../../src/process/process-table.ts";
 import { discardAttemptWorktrees } from "../../src/vf/run/attempt-provision.ts";
 import { attachVerifiedRun, isVerifiedRunOrphaned } from "../../src/vf/run/client.ts";
-import { handOverClaim } from "../../src/worktree/claim-handover.ts";
+import { handOverClaim } from "../../src/worktree/claim.ts";
+import { readRecord } from "../../src/worktree/record.ts";
 import { verifiedRunToSubagentResult } from "../../src/vf/run/launch-delivery.ts";
 import { isFinalCleanupPending } from "../../src/vf/run/run-finality.ts";
 import { writeVerifiedRunManifest, type VerifiedRunManifest } from "../../src/vf/run/types.ts";
@@ -25,7 +26,6 @@ import {
 	settleCandidates,
 	SettleAbort,
 } from "../../src/vf/supervisor/verified-settle.ts";
-import { readRecord } from "../../src/worktree/record.ts";
 import { gitLine, gitOut, isolateGitForSuite } from "../support/git-repository.ts";
 import { assert, join } from "../support/index.ts";
 import { adoptFixtureGroup, killFixtureGroups, reapedIdentity, startSleeperGroup } from "../support/process-groups.ts";

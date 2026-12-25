@@ -16,7 +16,8 @@ import { Type } from "typebox";
 import type { ProcessProbe } from "../../process/process-group-liveness.ts";
 import { ChildWorktreeError } from "../errors.ts";
 import { isProcessProvenGone } from "../liveness.ts";
-import { acquireClaim, writeChildIdentity, writeRecord } from "../record.ts";
+import { acquireClaim } from "../claim.ts";
+import { writeChildIdentity, writeRecord } from "../record.ts";
 import { Value } from "typebox/value";
 import {
 	adoptFixtureGroup,
@@ -59,7 +60,7 @@ function probeAnswering(pidAnswer: string, groupAnswer: string) {
 }
 
 const CONTENDER_SOURCE = `
-const { acquireClaim } = await import(process.env.RECORD_MODULE_URL);
+const { acquireClaim } = await import(process.env.CLAIM_MODULE_URL);
 let claim;
 let input = "";
 process.stdin.setEncoding("utf8");
@@ -129,7 +130,7 @@ function startContender(folder: string, sessionId: string) {
 		stdio: ["pipe", "pipe", "pipe"],
 		env: {
 			...process.env,
-			RECORD_MODULE_URL: pathToFileURL(join(import.meta.dirname, "../record.ts")).href,
+			CLAIM_MODULE_URL: pathToFileURL(join(import.meta.dirname, "../claim.ts")).href,
 			CLAIM_FOLDER: folder,
 			CLAIM_SESSION: sessionId,
 		},

@@ -1,7 +1,8 @@
 import { readOwnProcessGroup } from "../../process/process-table.ts";
 import { createChildWorktree } from "../create.ts";
 import { type Checkout, listProtectedRoots, pathForms } from "../paths.ts";
-import type { Claimant, WorktreeOwner } from "../record.ts";
+import type { Claimant } from "../claim.ts";
+import type { WorktreeOwner } from "../record.ts";
 import { snapshotCheckout } from "../snapshot.ts";
 
 export async function ownClaimant(sessionId: string) {

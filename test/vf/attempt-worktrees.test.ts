@@ -169,13 +169,11 @@ void describe("VF attempt worktrees (real git)", () => {
 	void it("captures a stopped attempt on its attempt branch and removes the folder, keeping the branch", async () => {
 		const parent = startParent();
 		const created = await createAttempt(parent, 1);
-		const snapshotCommit = created.record.snapshotCommit;
 		writeFileSync(join(created.worktreePath, "change.txt"), "attempt change\n");
 
 		const outcome = await captureWorktree({
 			worktreePath: created.worktreePath,
 			branch: created.branch,
-			expectedTip: snapshotCommit,
 			agent: AGENT,
 			childId: CHILD_ID,
 			commonDir: join(parent.repo, ".git"),
@@ -196,7 +194,6 @@ void describe("VF attempt worktrees (real git)", () => {
 		const input = {
 			worktreePath: created.worktreePath,
 			branch: created.branch,
-			expectedTip: created.record.snapshotCommit,
 			agent: AGENT,
 			childId: CHILD_ID,
 			commonDir: join(parent.repo, ".git"),
@@ -231,7 +228,6 @@ void describe("VF attempt worktrees (real git)", () => {
 		const outcome = await captureWorktree({
 			worktreePath: created.worktreePath,
 			branch: created.branch,
-			expectedTip: created.record.snapshotCommit,
 			agent: AGENT,
 			childId: CHILD_ID,
 			commonDir: join(parent.repo, ".git"),

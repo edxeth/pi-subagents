@@ -1,14 +1,14 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { readOwnProcessGroup } from "../../process/process-table.ts";
-import { adoptClaim } from "../../worktree/claim-handover.ts";
+import { adoptClaim, acquireClaim, type Claim, type Claimant } from "../../worktree/claim.ts";
+import { readRecord } from "../../worktree/record.ts";
+import { pathExists } from "../../worktree/record-files.ts";
 import { ChildWorktreeError } from "../../worktree/errors.ts";
 import { git, stripFinalNewline } from "../../worktree/git.ts";
 import { renderHandoff } from "../../worktree/handoff.ts";
 import { isProcessProvenGone, type ProcessIdentity } from "../../worktree/liveness.ts";
-import { pathExists } from "../../worktree/record-files.ts";
 import { readBranchTip } from "../../worktree/git.ts";
 import { captureRecordedWorktree } from "../../worktree/recorded-capture.ts";
-import { acquireClaim, type Claim, type Claimant, readRecord } from "../../worktree/record.ts";
 import type { VerifiedAttemptCapture, VerifiedRunHandoff } from "../run/attempt-types.ts";
 import type { VerifiedCandidateRuntime, VerifiedCandidateSpec, VerifiedRunManifest } from "../run/types.ts";
 

@@ -1,4 +1,4 @@
-import { GitError, git, runGit, stripFinalNewline } from "./git.ts";
+import { git, gitFailure, quoteForShell, runGit, stripFinalNewline } from "./git.ts";
 
 export interface HandoffInput {
 	parentRoot: string;
@@ -35,10 +35,6 @@ const FULL_OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 const DIFF_QUIET_DIFFERS = 1;
 
-export function quoteForShell(word: string) {
-	return `'${word.replaceAll("'", "'\\''")}'`;
-}
-
 function requireObjectId(label: string, value: string) {
 	if (!FULL_OBJECT_ID.test(value)) {
 		throw new TypeError(`renderHandoff needs the ${label} as a full commit id, got ${JSON.stringify(value)}`);
@@ -63,15 +59,7 @@ async function describeRange(root: string, from: string, to: string) {
 
 	if (outcome.status === 0) return { from, to, stat: null };
 
-	if (outcome.status !== DIFF_QUIET_DIFFERS) {
-		throw new GitError(
-			`git ${args.join(" ")} ${outcome.status === null ? "was ended by a signal" : `failed (exit ${outcome.status})`} in ${root}: ${outcome.stderr.trim()}`,
-			root,
-			args,
-			outcome.status,
-			outcome.stderr,
-		);
-	}
+	if (outcome.status !== DIFF_QUIET_DIFFERS) throw gitFailure(root, args, outcome);
 
 	const stat = await git(root, ["diff", `--stat=${STAT_WIDTH}`, ...NEUTRAL_DIFF_OPTIONS, from, to]);
 

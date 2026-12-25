@@ -25,13 +25,8 @@ import {
 	writeWorktreeSidecar,
 } from "../../src/worktree/lifecycle/worktree-sidecar.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
-import {
-	acquireClaim,
-	readChildIdentity,
-	readRecord,
-	writeChildIdentity,
-	writeRecord,
-} from "../../src/worktree/record.ts";
+import { acquireClaim } from "../../src/worktree/claim.ts";
+import { readChildIdentity, readRecord, writeChildIdentity, writeRecord } from "../../src/worktree/record.ts";
 import { sweepLeftoverWorktrees } from "../../src/worktree/sweep.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { gitLine, gitOut, isolateGitForSuite } from "../support/git-repository.ts";
