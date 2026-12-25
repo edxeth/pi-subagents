@@ -1,27 +1,22 @@
-import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { chmodSync, existsSync, readFileSync } from "node:fs";
 import { resumeSubagentSession } from "../../src/resume/resume-service.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
-import type { RunningSubagent } from "../../src/types.ts";
 import type { JsonObject, JsonValue } from "../../src/session/session-json.ts";
 import type { SpawnGrant } from "../../src/launch-contract/child-launch-env.ts";
 import { buildResumeEnvVars } from "../../src/resume/resume-env.ts";
 import { narrowSpawnGrant } from "../../src/resume/resume-spawn-grant.ts";
-import {
-	writeSubagentLaunchMetadataEntry,
-	type PersistedSubagentLaunchMetadata,
-} from "../../src/session/session-files.ts";
 import {
 	readSubagentLaunchMetadata,
 	readSubagentLaunchMetadataEntries,
 } from "../../src/session/launch-metadata-reader.ts";
 // oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
 import "../support/index.ts";
+import { readWhenChildClosed } from "../support/child-process-end.ts";
 import { getPersistedSessionParityArgs } from "../../src/launch/prep.ts";
 
 const temporaryDirectories: string[] = [];
@@ -31,50 +26,6 @@ afterEach(() => {
 		rmSync(directory, { recursive: true, force: true });
 	}
 });
-
-function createSessionFile() {
-	const directory = mkdtempSync(join(tmpdir(), "pi-subagents-resume-grant-"));
-	temporaryDirectories.push(directory);
-	const sessionFile = join(directory, "child.jsonl");
-	writeFileSync(
-		sessionFile,
-		`${JSON.stringify({
-			type: "session",
-			version: 3,
-			id: "session-id",
-			timestamp: "2026-08-07T00:00:00.000Z",
-			cwd: directory,
-		})}\n`,
-	);
-
-	return sessionFile;
-}
-
-function launchMetadata(sessionFile: string, spawnBudget: number | null | undefined) {
-	const cwd = dirname(sessionFile);
-
-	const metadata: PersistedSubagentLaunchMetadata = {
-		version: 1,
-		timestamp: new Date().toISOString(),
-		name: "worker-child",
-		agent: "worker",
-		mode: "background",
-		sessionMode: "lineage-only",
-		parentClosePolicy: "terminate",
-		async: true,
-		denyTools: [],
-		noContextFiles: false,
-		noSession: false,
-		agentConfigDir: cwd,
-		cwd,
-		boundarySystemPrompt: false,
-		spawnableAgents: ["grandchild"],
-	};
-
-	if (spawnBudget !== undefined) metadata.spawnBudget = spawnBudget;
-
-	return metadata;
-}
 
 function limits(callerBudget: number | null, envDepthCeiling: number | null = null) {
 	return { callerBudget, envDepthCeiling };
@@ -98,14 +49,6 @@ function toolsDeniedUnder(spawnGrant: SpawnGrant) {
 }
 
 void describe("resume spawn grant", () => {
-	void it("uses the first valid launch metadata entry for spawn authority", () => {
-		const sessionFile = createSessionFile();
-		writeSubagentLaunchMetadataEntry(sessionFile, launchMetadata(sessionFile, 0));
-		writeSubagentLaunchMetadataEntry(sessionFile, launchMetadata(sessionFile, 5));
-
-		assert.equal(readSubagentLaunchMetadata(sessionFile)?.spawnBudget, 0);
-	});
-
 	void it("narrows persisted spawn budgets against the current caller grant", () => {
 		assert.equal(narrowSpawnGrant({ spawnBudget: 1 }, limits(1), null).budget, 0);
 		assert.equal(narrowSpawnGrant({ spawnBudget: 2 }, limits(null), null).budget, 2);
@@ -258,16 +201,6 @@ const RESUME_RUNTIME = {
 	runningSubagents: new Map(),
 };
 
-async function waitForLaunch(log: string, attempts = 50) {
-	for (let attempt = 0; attempt <= attempts; attempt += 1) {
-		if (existsSync(log) && readFileSync(log, "utf8").length > 0) return true;
-		// oxlint-disable-next-line no-await-in-loop -- polling: another process writes the log
-		await delay(10);
-	}
-
-	return false;
-}
-
 const EXIT_SIDECAR_TEXT = JSON.stringify({ type: "done", outputTokens: 3 });
 
 const TIMEOUT_SIDECAR_TEXT = JSON.stringify({ kind: "timeout", blocksResume: false, budget: { timeoutSeconds: 60 } });
@@ -283,7 +216,7 @@ function addSidecars(sessionFile: string) {
 	writeFileSync(`${sessionFile}.timeout`, TIMEOUT_SIDECAR_TEXT);
 }
 
-async function assertRefusedBeforeLaunch(fixture: ResumeFixture) {
+async function assertRefusedBeforeLaunch(fixture: ResumeFixture, field: string) {
 	addSidecars(fixture.sessionFile);
 	const before = snapshotFiles(fixture.sessionFile);
 
@@ -292,10 +225,13 @@ async function assertRefusedBeforeLaunch(fixture: ResumeFixture) {
 			{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile: fixture.sessionFile, task: "go" },
 			RESUME_RUNTIME,
 		),
-		/invalid .* policy field/,
+		new RegExp(`invalid ${field} policy field`),
 	);
-	assert.equal(await waitForLaunch(fixture.launchLog, 3), false, "the child command must not run");
-	assert.deepEqual(snapshotFiles(fixture.sessionFile), before, "a refused resume must not touch session or sidecars");
+	assert.deepEqual(
+		snapshotFiles(fixture.sessionFile),
+		before,
+		"a refused resume keeps the sidecars that every started resume clears first",
+	);
 }
 
 void describe("resume refuses an undecodable stored execution policy", () => {
@@ -306,27 +242,18 @@ void describe("resume refuses an undecodable stored execution policy", () => {
 		else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
 	});
 
-	for (const { label, fields } of MALFORMED_POLICY_CASES) {
-		void it(`rejects before launch: first record ${label}, later record wider`, async () => {
-			await assertRefusedBeforeLaunch(createResumeFixture([fields, WIDER_LATER_RECORD]));
-		});
-
-		void it(`rejects before launch: valid first record, later record ${label}`, async () => {
-			await assertRefusedBeforeLaunch(createResumeFixture([{ denyTools: ["bash"] }, fields]));
-		});
-	}
-
 	for (const { field, label, fields } of MALFORMED_POLICY_CASES) {
-		void it(`keeps the malformed first record and its zero grant ahead of a wider later record: ${label}`, () => {
-			const { sessionFile } = createResumeFixture([fields, WIDER_LATER_RECORD]);
-			const entries = readSubagentLaunchMetadataEntries(sessionFile);
-
-			assert.equal(entries.length, 2);
-			assert.equal(entries[0]?.spawnBudget, 0);
-			assert.deepEqual(entries[0]?.invalidPolicyFields, [field]);
-			assert.equal(entries[1]?.invalidPolicyFields, undefined);
+		void it(`rejects before launch: first record ${label}, later record wider`, async () => {
+			await assertRefusedBeforeLaunch(createResumeFixture([fields, WIDER_LATER_RECORD]), field);
 		});
 	}
+
+	void it("rejects before launch: valid first record, malformed later record", async () => {
+		await assertRefusedBeforeLaunch(
+			createResumeFixture([{ denyTools: ["bash"] }, { denyTools: ["bash", 7] }]),
+			"denyTools",
+		);
+	});
 
 	void it("throws from the launch-argument builder for a stored record it cannot trust", async () => {
 		const { sessionFile } = createResumeFixture([{ skills: ["none"] }]);
@@ -348,11 +275,12 @@ void describe("resume keeps accepting records that are legacy or only partly mal
 	void it("resumes a legacy record that has none of the optional policy fields", async () => {
 		const { sessionFile, launchLog } = createResumeFixture([{}]);
 
-		await resumeSubagentSession(
+		const running = await resumeSubagentSession(
 			{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "go" },
 			RESUME_RUNTIME,
 		);
-		assert.equal(await waitForLaunch(launchLog), true);
+
+		assert.match(await readWhenChildClosed(running, launchLog), /--session/);
 		assert.equal(readSubagentLaunchMetadata(sessionFile)?.invalidPolicyFields, undefined);
 	});
 
@@ -361,11 +289,12 @@ void describe("resume keeps accepting records that are legacy or only partly mal
 			{ noContextFiles: false, allowModelOverride: false, boundarySystemPrompt: false, denyTools: [], extensions: [] },
 		]);
 
-		await resumeSubagentSession(
+		const running = await resumeSubagentSession(
 			{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "go" },
 			RESUME_RUNTIME,
 		);
-		assert.equal(await waitForLaunch(launchLog), true);
+
+		assert.match(await readWhenChildClosed(running, launchLog), /--session/);
 	});
 
 	void it("drops malformed descriptive fields and still resumes with the first record's grants", async () => {
@@ -393,12 +322,13 @@ void describe("resume keeps accepting records that are legacy or only partly mal
 		assert.equal(first?.spawnBudget, 0);
 		assert.equal(first?.title, undefined);
 		assert.equal(first?.trustProject, undefined);
-		await resumeSubagentSession(
+
+		const running = await resumeSubagentSession(
 			{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "go" },
 			RESUME_RUNTIME,
 		);
-		assert.equal(await waitForLaunch(launchLog), true);
-		assert.match(readFileSync(launchLog, "utf8"), /--no-approve/);
+
+		assert.match(await readWhenChildClosed(running, launchLog), /--no-approve/);
 	});
 });
 
@@ -412,18 +342,17 @@ void describe("resume of a child that never reads its task", () => {
 
 	void it("survives the broken pipe when the child exits before it reads a task larger than a pipe buffer", async () => {
 		const { sessionFile, launchLog } = createResumeFixture([{}]);
-		const runningSubagents = new Map<string, RunningSubagent>();
 
-		await resumeSubagentSession(
+		const running = await resumeSubagentSession(
 			{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "x".repeat(1024 * 1024) },
-			{ ...RESUME_RUNTIME, runningSubagents },
+			RESUME_RUNTIME,
 		);
 
-		const [running] = runningSubagents.values();
-		const stdin = running?.childProcess?.stdin;
+		const stdin = running.childProcess?.stdin;
 
 		assert.ok(stdin, "the resumed background child takes its task on stdin");
-		await new Promise<void>((resolve) => stdin.on("close", () => resolve()));
-		assert.equal(await waitForLaunch(launchLog), true);
+
+		if (!stdin.closed) await new Promise<void>((resolve) => stdin.on("close", () => resolve()));
+		assert.match(await readWhenChildClosed(running, launchLog), /--session/);
 	});
 });

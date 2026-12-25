@@ -10,7 +10,7 @@ import { toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder, type RecordedTool } from "../support/extension-recorder.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { holdTestInterrupt } from "../support/pending-interrupt.ts";
-import { getSubagentBatchStopMetadata } from "../../src/child-run/coordinator-turn-stop.ts";
+import { getSubagentBatchStopMetadata, markSubagentBatchBlocking } from "../../src/child-run/coordinator-turn-stop.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
 
 process.argv = originalArgv;
@@ -99,8 +99,11 @@ function withFakePi<T>(bin: string, run: () => Promise<T>) {
 	});
 }
 
-void describe("subagent_resume from a headless parent", () => {
-	afterEach(() => resetSubagentState());
+void describe("whether subagent_resume waits for its child or ends the turn", () => {
+	afterEach(() => {
+		delete process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN;
+		resetSubagentState();
+	});
 
 	void it("awaits an async resume and does not end the turn when the parent has no UI", async () => {
 		const dir = createTestDir();
@@ -120,7 +123,7 @@ void describe("subagent_resume from a headless parent", () => {
 		});
 	});
 
-	void it("ends a synchronous resume's wait when a parent's interrupt aborts the call, so the grandchild stops with it (plan section 4)", async () => {
+	void it("ends a synchronous resume's wait when a parent's interrupt aborts the call, so the grandchild stops with it", async () => {
 		const dir = createTestDir();
 		const bin = writeExecutable(dir, "quiet-pi", "#!/usr/bin/env bash\nexit 0\n");
 		await withFakePi(bin, async () => {
@@ -149,6 +152,38 @@ void describe("subagent_resume from a headless parent", () => {
 			assert.equal(awaited.length, 0);
 			assert.equal(detailsOf(result).status, "started");
 			assert.equal(result.terminate, true);
+		});
+	});
+
+	void it("lets the turn go on after an async resume when the coordinator-only turn is disabled", async () => {
+		process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN = "1";
+		const dir = createTestDir();
+		const bin = writeExecutable(dir, "quiet-pi", "#!/usr/bin/env bash\nexit 0\n");
+		await withFakePi(bin, async () => {
+			const sessionFile = writeAsyncChildSession(dir);
+			const { tool, awaited } = registerResumeTool();
+
+			const result = await tool.execute("call-1", { sessionFile }, undefined, undefined, toolContext({ hasUI: true }));
+
+			assert.equal(awaited.length, 0);
+			assert.equal(detailsOf(result).status, "started");
+			assert.equal(result.terminate, undefined);
+		});
+	});
+
+	void it("waits for an async resume when its batch holds a sync subagent", async () => {
+		const dir = createTestDir();
+		const bin = writeExecutable(dir, "quiet-pi", "#!/usr/bin/env bash\nexit 0\n");
+		await withFakePi(bin, async () => {
+			const sessionFile = writeAsyncChildSession(dir);
+			const { tool, awaited } = registerResumeTool();
+			markSubagentBatchBlocking();
+
+			const result = await tool.execute("call-1", { sessionFile }, undefined, undefined, toolContext({ hasUI: true }));
+
+			assert.equal(awaited.length, 1);
+			assert.equal(detailsOf(result).status, "completed");
+			assert.equal(result.terminate, undefined);
 		});
 	});
 });

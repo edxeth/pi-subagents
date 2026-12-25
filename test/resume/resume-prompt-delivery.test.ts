@@ -2,7 +2,6 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/resume/resume-service.ts";
 import { getSessionCacheDir } from "../../src/cache-paths.ts";
-import type { RunningSubagent } from "../../src/types.ts";
 
 function createResumeRuntime() {
 	const emptyResult = { name: "", task: "", summary: "", exitCode: 0, elapsed: 0 };
@@ -30,7 +29,6 @@ import {
 	join,
 	mkdirSync,
 	readFileSync,
-	readNonEmptyFileEventually,
 	writeExecutable,
 	useOnlyFakeHerdrCore,
 	writeFileSync,
@@ -39,35 +37,10 @@ import {
 } from "../support/index.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { writeResumeTaskArtifact } from "../../src/launch/prompt-artifacts.ts";
+import { childClosed, readWhenChildClosed } from "../support/child-process-end.ts";
 import { writeLaunchMetadataEntry } from "../support/child-session-records.ts";
 
 isolateAmbientSpawnGrant();
-
-async function pollTail(get: () => string | undefined, settled: (value: string) => boolean) {
-	const deadline = Date.now() + 5000;
-
-	for (;;) {
-		const value = get();
-
-		if (value !== undefined && settled(value)) return value;
-
-		if (Date.now() > deadline) return value;
-
-		// oxlint-disable-next-line no-await-in-loop -- poll: each tail check must follow the previous delay so the 5s budget bounds the wait.
-		await new Promise((resolve) => setTimeout(resolve, 50));
-	}
-}
-
-async function childClosed(running: RunningSubagent) {
-	const child = running.childProcess;
-	assert.ok(child, "the resume started a child process");
-	const exited = child.exitCode !== null || child.signalCode !== null;
-	const streamsClosed = [child.stdout, child.stderr].every((stream) => stream === null || stream.destroyed);
-
-	if (exited && streamsClosed) return;
-	child.ref();
-	await once(child, "close");
-}
 
 function readResumeCapsule(logFile: string) {
 	const match = sentHerdrCoreCommand(logFile).match(/run-child\.mjs' '([^']+)'/);
@@ -136,13 +109,10 @@ void describe("subagent_resume prompt delivery", () => {
 			const doneSentinelFile = running.doneSentinelFile;
 			assert.ok(doneSentinelFile, "the resumed child carries a done sentinel path");
 
-			try {
-				shell.stdin.write(`${command}\n`);
-				const sentinel = await readNonEmptyFileEventually(doneSentinelFile);
-				assert.match(sentinel, /__SUBAGENT_DONE_0__/);
-			} finally {
-				shell.stdin.end("exit\n");
-			}
+			shell.stdin.end(`${command}\nexit\n`);
+			await once(shell, "close");
+
+			assert.match(readFileSync(doneSentinelFile, "utf8"), /__SUBAGENT_DONE_0__/);
 		} finally {
 			if (originalPiCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
 			else process.env.PI_SUBAGENT_PI_COMMAND = originalPiCommand;
@@ -384,7 +354,7 @@ cat > '${stdinLog}'
 				taskExpansion: "shell",
 			});
 
-			await resumeSubagentSession(
+			const running = await resumeSubagentSession(
 				{
 					requestedBy: "operator",
 					hasUI: false,
@@ -395,7 +365,7 @@ cat > '${stdinLog}'
 				createResumeRuntime(),
 			);
 
-			const stdin = await readNonEmptyFileEventually(stdinLog);
+			const stdin = await readWhenChildClosed(running, stdinLog);
 			assert.match(stdin, /Background marker: background-marker/);
 			assert.doesNotMatch(stdin, /!`printf background-marker`/);
 		} finally {
@@ -458,19 +428,12 @@ awk 'BEGIN{for(i=0;i<1000;i++)printf "H"; for(i=0;i<4000;i++)printf "T"}' 1>&2
 				createResumeRuntime(),
 			);
 
-			await readNonEmptyFileEventually(stdinLog);
-
-			const stdoutTail = await pollTail(
-				() => running.stdoutTail,
-				(value) => value.endsWith("B"),
-			);
-
 			await childClosed(running);
 
 			assert.match(
-				stdoutTail ?? "",
+				running.stdoutTail ?? "",
 				/^A{2000}B{1000}$/,
-				`expected accumulated stdout tail, got prefix ${JSON.stringify(stdoutTail?.slice(0, 40))}`,
+				`expected accumulated stdout tail, got prefix ${JSON.stringify(running.stdoutTail?.slice(0, 40))}`,
 			);
 			assert.equal(running.stderrTail, "T".repeat(4000));
 		} finally {
@@ -531,8 +494,7 @@ cat > '${stdinLog}'
 				createResumeRuntime(),
 			);
 
-			await readNonEmptyFileEventually(stdinLog);
-			await childClosed(running);
+			assert.match(await readWhenChildClosed(running, stdinLog), /discard check/);
 			assert.equal(running.stdoutTail, undefined);
 			assert.equal(running.stderrTail, undefined);
 		} finally {

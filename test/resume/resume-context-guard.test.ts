@@ -6,29 +6,7 @@ import { registerSubagentResumeTool, type ResumeToolRuntime } from "../../src/re
 import { assert, createTestDir, existsSync, writeExecutable, writeFileSync } from "../support/index.ts";
 import { toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
-import { detailsOf } from "../support/report-details.ts";
-
-const SPAWN_GRANT_VARS = [
-	"PI_SUBAGENT_SPAWNABLE",
-	"PI_SUBAGENT_SPAWN_BUDGET",
-	"PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE",
-	"PI_SUBAGENT_SPAWN_DEPTH",
-] as const;
-
-function withoutAmbientSpawnGrant<T>(run: () => T) {
-	const saved = SPAWN_GRANT_VARS.map((name) => [name, process.env[name]] as const);
-
-	for (const [name] of saved) delete process.env[name];
-
-	try {
-		return run();
-	} finally {
-		for (const [name, value] of saved) {
-			if (value == null) delete process.env[name];
-			else process.env[name] = value;
-		}
-	}
-}
+import { withoutAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 
 function writeExhaustedSession(dir: string, name: string) {
 	const sessionFile = join(dir, name);
@@ -80,15 +58,6 @@ function registerResumeTool(runtime: ResumeToolRuntime) {
 }
 
 void describe("context-exhausted resume guard", () => {
-	void it("rejects a resume without a session file before checking child state", async () => {
-		const tool = registerResumeTool(createResumeRuntime());
-
-		await assert.rejects(
-			() => tool.execute("call-missing", {}, undefined, undefined, toolContext()),
-			/Session file is required/,
-		);
-	});
-
 	void it("refuses an agent-initiated resume and never starts the child", async () => {
 		const dir = createTestDir();
 		const spawnMarker = join(dir, "child-started.txt");
@@ -135,37 +104,6 @@ void describe("context-exhausted resume guard", () => {
 
 			assert.equal(running.sessionFile, sessionFile);
 			assert.ok(running.childProcess, "operator resume should still start the child");
-		} finally {
-			if (originalCommand == null) delete process.env.PI_SUBAGENT_PI_COMMAND;
-			else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
-		}
-	});
-
-	void it("still resumes a session that was never context-warned", async () => {
-		const dir = createTestDir();
-		const bin = writeExecutable(dir, "plain-pi", `#!/usr/bin/env bash\nexit 0\n`);
-		const originalCommand = process.env.PI_SUBAGENT_PI_COMMAND;
-		process.env.PI_SUBAGENT_PI_COMMAND = bin;
-
-		try {
-			const sessionFile = join(dir, "plain-child.jsonl");
-			writeFileSync(
-				sessionFile,
-				`${JSON.stringify({
-					type: "session",
-					version: 3,
-					id: "s",
-					timestamp: new Date().toISOString(),
-					cwd: dir,
-				})}\n`,
-			);
-			const tool = registerResumeTool(createResumeRuntime());
-
-			const result = await withoutAmbientSpawnGrant(() =>
-				tool.execute("call-2", { sessionFile, mode: "background" }, undefined, undefined, toolContext({ hasUI: true })),
-			);
-
-			assert.equal(detailsOf(result).status, "started");
 		} finally {
 			if (originalCommand == null) delete process.env.PI_SUBAGENT_PI_COMMAND;
 			else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;

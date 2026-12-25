@@ -8,31 +8,11 @@ import {
 	writeSubagentTimeoutSidecar,
 } from "../../src/child-run/timeout/timeout-sidecar.ts";
 import { registerSubagentResumeTool, type ResumeToolRuntime } from "../../src/resume/resume-tool.ts";
-import { assert, createTestDir, existsSync, readFileSync, writeExecutable, writeFileSync } from "../support/index.ts";
+import { assert, createTestDir, existsSync, writeExecutable, writeFileSync } from "../support/index.ts";
+import { withoutAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
+import { readWhenChildClosed } from "../support/child-process-end.ts";
 import { toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
-
-const SPAWN_GRANT_VARS = [
-	"PI_SUBAGENT_SPAWNABLE",
-	"PI_SUBAGENT_SPAWN_BUDGET",
-	"PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE",
-	"PI_SUBAGENT_SPAWN_DEPTH",
-] as const;
-
-function withoutAmbientSpawnGrant<T>(run: () => T) {
-	const saved = SPAWN_GRANT_VARS.map((name) => [name, process.env[name]] as const);
-
-	for (const [name] of saved) delete process.env[name];
-
-	try {
-		return run();
-	} finally {
-		for (const [name, value] of saved) {
-			if (value == null) delete process.env[name];
-			else process.env[name] = value;
-		}
-	}
-}
 
 function writeTimedOutSession(
 	dir: string,
@@ -198,8 +178,7 @@ void describe("timeout resume guard", () => {
 			assert.equal(running.idleAlertSeconds, 300, "the parent watches the resumed child with the agent's idle-alert");
 			assert.equal(running.timeoutBlocksResume, undefined);
 
-			await new Promise((resolve) => running.childProcess?.once("exit", resolve));
-			const childEnv = readFileSync(envDump, "utf8");
+			const childEnv = await readWhenChildClosed(running, envDump);
 			assert.match(childEnv, /^PI_SUBAGENT_IDLE_TIMEOUT=20$/m);
 			assert.match(childEnv, /^PI_SUBAGENT_TIMEOUT=45$/m);
 			assert.match(childEnv, /^PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD=80%$/m);

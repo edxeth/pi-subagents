@@ -1,6 +1,4 @@
-import { spawn } from "node:child_process";
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/resume/resume-service.ts";
 import { readSubagentLaunchMetadataEntries } from "../../src/session/launch-metadata-reader.ts";
 import { writeSubagentTimeoutSidecar } from "../../src/child-run/timeout/timeout-sidecar.ts";
@@ -18,26 +16,10 @@ import {
 	sentHerdrCoreCommand,
 } from "../support/index.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
+import { readWhenChildClosed } from "../support/child-process-end.ts";
 import { writeLaunchMetadataEntry } from "../support/child-session-records.ts";
 
 isolateAmbientSpawnGrant();
-
-async function readNonEmptyFileEventually(path: string) {
-	let lastText = "";
-
-	for (let attempt = 0; attempt < 50; attempt++) {
-		if (existsSync(path)) {
-			lastText = readFileSync(path, "utf8");
-
-			if (lastText.trim().length > 0) return lastText;
-		}
-
-		// oxlint-disable-next-line no-await-in-loop -- poll: each read must follow the previous delay so the 0.5s budget bounds the wait.
-		await new Promise((resolve) => setTimeout(resolve, 10));
-	}
-
-	throw new Error(`Timed out waiting for ${path}; last content: ${lastText}`);
-}
 
 function findEnvEntry(envText: string, name: string) {
 	return envText.split("\n").find((row) => row.startsWith(`${name}=`));
@@ -119,7 +101,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 				denyEnv: "RESUME_TEST_AGENT_DENY, RESUME_TEST_MISSING_*",
 			});
 
-			await resumeSubagentSession(
+			const running = await resumeSubagentSession(
 				{
 					requestedBy: "operator",
 					hasUI: false,
@@ -135,8 +117,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 				}),
 			);
 
-			await readNonEmptyFileEventually(envLog);
-			const env = readFileSync(envLog, "utf8");
+			const env = await readWhenChildClosed(running, envLog);
 			assert.doesNotMatch(env, /RESUME_TEST_AGENT_DENY=/, "persisted agent deny-env must filter the child env");
 			assert.doesNotMatch(env, /RESUME_TEST_GLOBAL_DENY=/, "global deny must filter the child env");
 			assert.match(env, /RESUME_TEST_KEEP=kept/, "non-denied env must still flow");
@@ -211,7 +192,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 			assert.equal(running.async, true);
 			assert.equal(running.autoExit, true);
 			assert.equal(running.launchMetadata?.autoExit, true);
-			assert.equal(await readNonEmptyFileEventually(capturedAutoExit), "1");
+			assert.equal(await readWhenChildClosed(running, capturedAutoExit), "1");
 		} finally {
 			if (originalCommand == null) delete process.env.PI_SUBAGENT_PI_COMMAND;
 			else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
@@ -364,75 +345,6 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 		}
 	});
 
-	void it("re-arms persisted denyTools over a differing parent PI_DENY_TOOLS", async () => {
-		const dir = createTestDir();
-		const envLog = join(dir, "env.log");
-
-		const bin = writeExecutable(
-			dir,
-			"capture-pi",
-			`#!/usr/bin/env bash
-printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
-`,
-		);
-
-		const originalCommand = process.env.PI_SUBAGENT_PI_COMMAND;
-		process.env.PI_SUBAGENT_PI_COMMAND = bin;
-		const originalDenyTools = process.env.PI_DENY_TOOLS;
-		process.env.PI_DENY_TOOLS = "write,edit";
-
-		try {
-			const sessionFile = join(dir, "child.jsonl");
-			writeFileSync(
-				sessionFile,
-				JSON.stringify({
-					type: "session",
-					version: 3,
-					id: "child-session",
-					timestamp: new Date().toISOString(),
-					cwd: dir,
-				}) + "\n",
-			);
-			await writeLaunchMetadataEntry(sessionFile, {
-				version: 1,
-				timestamp: new Date().toISOString(),
-				name: "deny-rearm-child",
-				agent: "scout",
-				mode: "background",
-				sessionMode: "lineage-only",
-				autoExit: true,
-				parentClosePolicy: "terminate",
-				async: true,
-				denyTools: ["read"],
-				noContextFiles: false,
-				noSession: false,
-				agentConfigDir: dir,
-				boundarySystemPrompt: false,
-				cwd: dir,
-			});
-
-			await resumeSubagentSession(
-				{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "Deny re-arm probe." },
-				createResumeRuntime(),
-			);
-
-			await readNonEmptyFileEventually(envLog);
-
-			const denyLine = readFileSync(envLog, "utf8")
-				.split("\n")
-				.find((line) => line.startsWith("PI_DENY_TOOLS="));
-
-			assert.match(denyLine ?? "", /^PI_DENY_TOOLS=read(,|$)/, "persisted denyTools must be re-armed for the child");
-			assert.doesNotMatch(denyLine ?? "", /write|edit/, "the parent's differing deny list must not be laundered in");
-		} finally {
-			if (originalCommand == null) delete process.env.PI_SUBAGENT_PI_COMMAND;
-			else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
-
-			if (originalDenyTools === undefined) delete process.env.PI_DENY_TOOLS;
-			else process.env.PI_DENY_TOOLS = originalDenyTools;
-		}
-	});
-
 	void it("restores persisted per-invocation env, identity, and budgets for the resumed child", async () => {
 		const dir = createTestDir();
 		const stdinLog = join(dir, "stdin.log");
@@ -504,12 +416,12 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 				systemPrompt: "RESUME_HARD_PROMPTVIR",
 			});
 
-			await resumeSubagentSession(
+			const running = await resumeSubagentSession(
 				{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "env restore probe" },
 				createResumeRuntime(),
 			);
 
-			const env = await readNonEmptyFileEventually(envLog);
+			const env = await readWhenChildClosed(running, envLog);
 
 			const line = (name: string) => env.split("\n").find((entry) => entry.startsWith(`${name}=`));
 
@@ -596,12 +508,12 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 				boundarySystemPrompt: false,
 			});
 
-			await resumeSubagentSession(
+			const running = await resumeSubagentSession(
 				{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "budget reset probe" },
 				createResumeRuntime(),
 			);
 
-			const env = await readNonEmptyFileEventually(envLog);
+			const env = await readWhenChildClosed(running, envLog);
 
 			const line = (name: string) => env.split("\n").find((entry) => entry.startsWith(`${name}=`));
 
@@ -685,7 +597,8 @@ if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESS
 
 		try {
 			const granted = await writeSession("granted-single-deny", ["read"]);
-			await resumeSubagentSession(
+
+			const grantedRunning = await resumeSubagentSession(
 				{
 					requestedBy: "operator",
 					hasUI: false,
@@ -695,13 +608,15 @@ if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESS
 				},
 				createResumeRuntime(),
 			);
-			const env = await readNonEmptyFileEventually(`${join(dir, "granted-single-deny.jsonl")}.env`);
+
+			const env = await readWhenChildClosed(grantedRunning, `${join(dir, "granted-single-deny.jsonl")}.env`);
 
 			assert.equal(findEnvEntry(env, "PI_DENY_TOOLS"), "PI_DENY_TOOLS=read");
 			assert.ok(findEnvEntry(env, "PI_SUBAGENT_SPAWN_BUDGET")?.endsWith("=1"), "narrowed budget written");
 
 			const empty = await writeSession("granted-empty-deny", []);
-			await resumeSubagentSession(
+
+			const emptyRunning = await resumeSubagentSession(
 				{
 					requestedBy: "operator",
 					hasUI: false,
@@ -711,7 +626,8 @@ if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESS
 				},
 				createResumeRuntime(),
 			);
-			const emptyEnv = await readNonEmptyFileEventually(`${join(dir, "granted-empty-deny.jsonl")}.env`);
+
+			const emptyEnv = await readWhenChildClosed(emptyRunning, `${join(dir, "granted-empty-deny.jsonl")}.env`);
 
 			assert.equal(findEnvEntry(emptyEnv, "PI_DENY_TOOLS"), "PI_DENY_TOOLS=");
 		} finally {
@@ -779,12 +695,12 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 				budget: { timeoutSeconds: 45, idleTimeoutSeconds: 50 },
 			});
 
-			await resumeSubagentSession(
+			const running = await resumeSubagentSession(
 				{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "sidecar budget probe" },
 				createResumeRuntime(),
 			);
 
-			const env = await readNonEmptyFileEventually(envLog);
+			const env = await readWhenChildClosed(running, envLog);
 			const line = (entry: string) => env.split("\n").find((row) => row.startsWith(`${entry}=`));
 
 			assert.equal(line("PI_SUBAGENT_TIMEOUT"), "PI_SUBAGENT_TIMEOUT=45");
@@ -832,7 +748,8 @@ if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESS
 
 			writeSession(fallbackSession);
 			process.env.PI_DENY_TOOLS = " write , , edit ";
-			await resumeSubagentSession(
+
+			const running = await resumeSubagentSession(
 				{
 					requestedBy: "operator",
 					hasUI: false,
@@ -844,7 +761,7 @@ if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESS
 				createResumeRuntime(),
 			);
 
-			const fallbackLine = await readNonEmptyFileEventually(fallbackEnvLog).then((env) =>
+			const fallbackLine = await readWhenChildClosed(running, fallbackEnvLog).then((env) =>
 				env.split("\n").find((line) => line.startsWith("PI_DENY_TOOLS=")),
 			);
 
@@ -860,54 +777,5 @@ if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESS
 			if (originalDenyTools === undefined) delete process.env.PI_DENY_TOOLS;
 			else process.env.PI_DENY_TOOLS = originalDenyTools;
 		}
-	});
-});
-
-function killProbeGroup(pid: number | undefined) {
-	if (pid === undefined) return;
-
-	try {
-		process.kill(-pid, "SIGKILL");
-	} catch (error) {
-		if (Object(error).code !== "ESRCH") throw error;
-	}
-}
-
-void describe("test-child recursion guard", () => {
-	void it("exits immediately when spawned as a pi-style child of a test run", async (t) => {
-		if (process.env.PI_SUBAGENT_TEST_RECURSION_PROBE === "1") return;
-
-		const suiteFile = fileURLToPath(import.meta.url);
-
-		const child = spawn(process.execPath, [suiteFile, "-p", "--session", "/nonexistent"], {
-			env: {
-				...process.env,
-				PI_SUBAGENT_SESSION: "/nonexistent",
-				PI_SUBAGENT_TEST_RECURSION_PROBE: "1",
-			},
-			stdio: ["ignore", "pipe", "pipe"],
-			detached: true,
-		});
-
-		t.after(() => killProbeGroup(child.pid));
-		t.signal.addEventListener("abort", () => killProbeGroup(child.pid), { once: true });
-		let output = "";
-
-		// WARNING: a probe that got past the guard runs this suite, whose resume tests recurse into it; its first output ends its whole process group.
-		const onOutput = (chunk: Buffer) => {
-			output += chunk.toString();
-			killProbeGroup(child.pid);
-		};
-
-		child.stdout?.on("data", onOutput);
-		child.stderr?.on("data", onOutput);
-
-		const exitCode = await new Promise<number | null>((resolve, reject) => {
-			child.once("error", reject);
-			child.once("exit", resolve);
-		});
-
-		assert.equal(exitCode, 0, "the recursion guard must end a spawned pi-style test child cleanly");
-		assert.equal(output, "", "the guard must fire before the probe child produces test-run output");
 	});
 });

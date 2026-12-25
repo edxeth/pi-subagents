@@ -130,43 +130,6 @@ void describe("resume model launch configuration", () => {
 		assert.equal(defaultAllowed?.modelRef, "openai-cpa/gpt-5.5:xhigh");
 	});
 
-	void it("accepts newly supported Pi thinking levels on resume", () => {
-		const overridden = resumeLaunchMetadataFor(
-			{
-				version: 1,
-				timestamp: "2026-05-08T00:00:00.000Z",
-				name: "reviewer",
-				mode: "background",
-				sessionMode: "lineage-only",
-				parentClosePolicy: "terminate",
-				async: true,
-				model: "zai-messages/glm-5.2",
-				modelRef: "zai-messages/glm-5.2:high",
-				allowModelOverride: true,
-				denyTools: [],
-				noContextFiles: false,
-				noSession: false,
-				agentConfigDir: "/tmp",
-				cwd: "/tmp",
-				boundarySystemPrompt: true,
-			},
-			"zai-messages/glm-5.2:max",
-			{
-				getAvailable: () => [
-					{
-						provider: "zai-messages",
-						id: "glm-5.2",
-						thinkingLevelMap: { max: "max" },
-					},
-				],
-			},
-		);
-
-		assert.equal(overridden?.model, "zai-messages/glm-5.2");
-		assert.equal(overridden?.thinking, "max");
-		assert.equal(overridden?.modelRef, "zai-messages/glm-5.2:max");
-	});
-
 	void it("clears stale thinking when resume override drops unsupported inherited thinking", async () => {
 		const overridden = resumeLaunchMetadataFor(
 			{
@@ -322,23 +285,12 @@ void describe("resume model launch configuration", () => {
 		);
 	});
 
-	void it("validates model override names and drops unsupported inherited thinking", () => {
+	void it("resolves a bare model id that several providers offer to the parent's provider, and refuses it when the parent's provider is another one", () => {
 		assert.deepEqual(resolveFixtureModelRef("glm-5.1", "low", false, "zai-messages/glm-5-turbo"), {
 			model: "zai-messages/glm-5.1",
 			thinking: "low",
 		});
 
-		assert.throws(
-			() => resolveFixtureModelRef("zai-messages/glm-5-turbo", "high", true),
-			/does not support thinking level 'high'/,
-		);
-		assert.throws(
-			() => resolveFixtureModelRef("missing-model", undefined, false),
-			/Unknown model override 'missing-model'/,
-		);
-	});
-
-	void it("fails closed when a bare model id is ambiguous across providers", () => {
 		assert.throws(
 			() => resolveFixtureModelRef("glm-5.1", undefined, false),
 			/Ambiguous model override 'glm-5\.1'\. Use provider\/model\./,

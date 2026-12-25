@@ -54,9 +54,11 @@ export function disposeCreatedOverlays() {
 	for (const overlay of createdOverlays.splice(0)) overlay.dispose();
 }
 
-export function createOverlay(options: { cwd?: string; runtime?: OverlayRuntimeOverrides; rows?: number } = {}) {
+export function createOverlay(
+	options: { cwd?: string; runtime?: OverlayRuntimeOverrides; rows?: number; ui?: RecordingUi } = {},
+) {
 	let closeCount = 0;
-	const ui = recordingUi();
+	const ui = options.ui ?? recordingUi();
 	const runtime = overlayRuntime(options.runtime);
 	const tui = new FixtureTui(80, options.rows ?? 24);
 	const ctx = extensionContext({ cwd: options.cwd ?? "/tmp", ui });

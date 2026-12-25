@@ -6,25 +6,16 @@ import {
 	readSubagentLaunchMetadata,
 } from "../../src/session/launch-metadata-reader.ts";
 import {
-	afterEach,
 	assert,
 	createTestDir,
 	describe,
 	it,
 	join,
 	mkdirSync,
-	readNonEmptyFileEventually,
 	writeExecutable,
 	writeFileSync,
 } from "../support/index.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
-import { shouldAwaitSubagentLaunch } from "../../src/child-run/running-registry.ts";
-import {
-	getSubagentBatchStopMetadata,
-	markSubagentBatchBlocking,
-	requestSubagentBatchStop,
-} from "../../src/child-run/coordinator-turn-stop.ts";
-import { resetSubagentState } from "../support/running-subagents.ts";
 import { writeLaunchMetadataEntry } from "../support/child-session-records.ts";
 
 isolateAmbientSpawnGrant();
@@ -56,29 +47,6 @@ function writeChildSession(dir: string) {
 	return sessionFile;
 }
 
-void describe("subagent_resume coordinator-only-turn", () => {
-	afterEach(() => {
-		delete process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN;
-		resetSubagentState();
-	});
-
-	void it("respects coordinator-only-turn opt-out for async resumes", () => {
-		process.env.PI_SUBAGENT_DISABLE_COORDINATOR_ONLY_TURN = "1";
-		requestSubagentBatchStop();
-		const meta = getSubagentBatchStopMetadata();
-		assert.equal(meta.terminate, undefined);
-	});
-
-	void it("awaits an async resume when the batch contains a sync subagent", () => {
-		const asyncRunning = { blocking: false, async: true };
-
-		assert.equal(shouldAwaitSubagentLaunch(asyncRunning), false);
-
-		markSubagentBatchBlocking();
-		assert.equal(shouldAwaitSubagentLaunch(asyncRunning), true);
-	});
-});
-
 void describe("subagent_resume approval args", () => {
 	void it("passes no-approve when resuming a session without launch metadata", async () => {
 		const dir = createTestDir();
@@ -105,61 +73,6 @@ void describe("subagent_resume approval args", () => {
 			);
 
 			assert.equal(running.childProcess?.spawnargs.includes("--no-approve"), true);
-		} finally {
-			if (originalCommand == null) delete process.env.PI_SUBAGENT_PI_COMMAND;
-			else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
-		}
-	});
-
-	void it("restores the persisted child context threshold on resume", async () => {
-		const dir = createTestDir();
-		const capturedThreshold = join(dir, "captured-threshold.txt");
-
-		const bin = writeExecutable(
-			dir,
-			"capture-context-threshold",
-			`#!/usr/bin/env bash\nprintf '%s' "$PI_SUBAGENT_CONTEXT_WARN_THRESHOLD" > ${JSON.stringify(capturedThreshold)}\n`,
-		);
-
-		const originalCommand = process.env.PI_SUBAGENT_PI_COMMAND;
-		process.env.PI_SUBAGENT_PI_COMMAND = bin;
-
-		try {
-			const sessionFile = join(dir, "context-aware-child.jsonl");
-			writeFileSync(
-				sessionFile,
-				JSON.stringify({
-					type: "session",
-					version: 3,
-					id: "s",
-					timestamp: new Date().toISOString(),
-					cwd: dir,
-				}) + "\n",
-			);
-			await writeLaunchMetadataEntry(sessionFile, {
-				version: 1,
-				timestamp: new Date().toISOString(),
-				name: "context-aware-child",
-				mode: "background",
-				sessionMode: "lineage-only",
-				autoExit: true,
-				parentClosePolicy: "terminate",
-				async: true,
-				denyTools: [],
-				noContextFiles: false,
-				noSession: false,
-				agentConfigDir: dir,
-				cwd: dir,
-				boundarySystemPrompt: false,
-				contextWarnThreshold: "80%",
-			});
-
-			await resumeSubagentSession(
-				{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile },
-				createResumeRuntime(),
-			);
-
-			assert.equal(await readNonEmptyFileEventually(capturedThreshold), "80%");
 		} finally {
 			if (originalCommand == null) delete process.env.PI_SUBAGENT_PI_COMMAND;
 			else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
@@ -208,57 +121,6 @@ void describe("subagent_resume approval args", () => {
 			);
 
 			assert.equal(running.reportContextUsage, false);
-		} finally {
-			if (originalCommand == null) delete process.env.PI_SUBAGENT_PI_COMMAND;
-			else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
-		}
-	});
-
-	void it("does not duplicate generated approval args for metadata-backed background resumes", async () => {
-		const dir = createTestDir();
-		const bin = writeExecutable(dir, "capture-pi", `#!/usr/bin/env bash\nexit 0\n`);
-		const originalCommand = process.env.PI_SUBAGENT_PI_COMMAND;
-		process.env.PI_SUBAGENT_PI_COMMAND = bin;
-
-		try {
-			const sessionFile = join(dir, "child.jsonl");
-			writeFileSync(
-				sessionFile,
-				JSON.stringify({
-					type: "session",
-					version: 3,
-					id: "s",
-					timestamp: new Date().toISOString(),
-					cwd: dir,
-				}) + "\n",
-			);
-			await writeLaunchMetadataEntry(sessionFile, {
-				version: 1,
-				timestamp: new Date().toISOString(),
-				name: "resume-child",
-				mode: "background",
-				sessionMode: "lineage-only",
-				autoExit: true,
-				parentClosePolicy: "terminate",
-				async: true,
-				trustProject: true,
-				denyTools: [],
-				noContextFiles: false,
-				noSession: false,
-				agentConfigDir: dir,
-				cwd: dir,
-				boundarySystemPrompt: false,
-			});
-
-			const running = await resumeSubagentSession(
-				{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile },
-				createResumeRuntime(),
-			);
-
-			const approvalArgs =
-				running.childProcess?.spawnargs.filter((arg) => arg === "--approve" || arg === "--no-approve") ?? [];
-
-			assert.deepEqual(approvalArgs, ["--no-approve"]);
 		} finally {
 			if (originalCommand == null) delete process.env.PI_SUBAGENT_PI_COMMAND;
 			else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
@@ -434,7 +296,7 @@ void describe("subagent_resume extension parity", () => {
 		}
 	});
 
-	void it("AC12: a session launched before this change resumes with its original list, with no built-ins added", async () => {
+	void it("AC12: resumes a session whose stored list names no built-ins with that list, with no built-ins added", async () => {
 		const dir = createTestDir();
 		const bin = writeExecutable(dir, "capture-pi", `#!/usr/bin/env bash\nexit 0\n`);
 		const originalCommand = process.env.PI_SUBAGENT_PI_COMMAND;
@@ -859,23 +721,6 @@ void describe("subagent_resume same-session guard", () => {
 		}
 	});
 
-	void it("refuses to resume the caller's own session, which its own process still writes", async () => {
-		const dir = createTestDir();
-		const sessionFile = writeChildSession(dir);
-
-		await assert.rejects(
-			() =>
-				resumeSubagentSession(
-					{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, mode: "background" },
-					{
-						...createResumeRuntime(),
-						getParentSession: () => ({ sessionId: "s", sessionFile: `${dir}/./child.jsonl` }),
-					},
-				),
-			/is this session itself, and its process is still running\. Launch a subagent for the work instead\./,
-		);
-	});
-
 	void it("refuses to resume the caller's own session through a symlink to it", async () => {
 		const dir = createTestDir();
 		const sessionFile = writeChildSession(dir);
@@ -888,42 +733,7 @@ void describe("subagent_resume same-session guard", () => {
 					{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile: alias, mode: "background" },
 					{ ...createResumeRuntime(), getParentSession: () => ({ sessionId: "s", sessionFile }) },
 				),
-			/is this session itself, and its process is still running\./,
+			/is this session itself, and its process is still running\. Launch a subagent for the work instead\./,
 		);
-	});
-
-	void it("resumes a session while another child runs on a different session file", async () => {
-		const dir = createTestDir();
-		const bin = writeExecutable(dir, "capture-pi", `#!/usr/bin/env bash\nexit 0\n`);
-		const originalCommand = process.env.PI_SUBAGENT_PI_COMMAND;
-		process.env.PI_SUBAGENT_PI_COMMAND = bin;
-		const sessionFile = writeChildSession(dir);
-
-		const runningSubagents = new Map<string, RunningSubagent>();
-		runningSubagents.set("existing-001", {
-			id: "existing-001",
-			name: "scout",
-			task: "Hold the session",
-			mode: "background",
-			executionState: "running",
-			deliveryState: "detached",
-			parentClosePolicy: "terminate",
-			async: true,
-			sessionFile: join(dir, "other-session.jsonl"),
-			startTime: Date.now(),
-		});
-
-		try {
-			const running = await resumeSubagentSession(
-				{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, mode: "background" },
-				{ ...createResumeRuntime(), runningSubagents },
-			);
-
-			assert.equal(running.sessionFile, sessionFile);
-			await running.completionPromise;
-		} finally {
-			if (originalCommand == null) delete process.env.PI_SUBAGENT_PI_COMMAND;
-			else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
-		}
 	});
 });

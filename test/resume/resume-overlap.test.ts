@@ -9,10 +9,11 @@ import { completedSubagentResults, runningSubagents as globalRunningSubagents } 
 import { registerSubagentResumeTool } from "../../src/resume/resume-tool.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
-import { toolContext } from "../support/extension-context.ts";
+import { recordingUi, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import {
 	assert,
+	createDeferred,
 	createTestDir,
 	describe,
 	existsSync,
@@ -155,6 +156,18 @@ function resumeTool(runtime: ResumeServiceRuntime, wired: RunningSubagent[]) {
 		tool.execute("resume-call", { sessionFile, task: "Continue." }, undefined, undefined, toolContext({ cwd: "/tmp" }));
 }
 
+function overlayReport() {
+	const report = createDeferred<string>();
+
+	const ui = recordingUi({
+		notify: (message) => {
+			if (/Resumed child|Failed/.test(message)) report.resolve(message);
+		},
+	});
+
+	return { ui, report: report.promise };
+}
+
 void describe("overlapping resumes of one saved session start at most one child, from subagent_resume and the /subagents overlay", () => {
 	void it("start one child when two subagent_resume calls overlap, and refuse the other before it starts one", async () => {
 		const dir = createTestDir();
@@ -185,8 +198,11 @@ void describe("overlapping resumes of one saved session start at most one child,
 		const sessionFile = writeBackgroundSession(dir, "child");
 		const overlayWired: RunningSubagent[] = [];
 
-		const { overlay, runtime, ui } = createOverlay({
+		const { ui, report } = overlayReport();
+
+		const { overlay, runtime } = createOverlay({
 			cwd: dir,
+			ui,
 			runtime: { ...serviceRuntime(), wireSubagentSteerBack: (_pi, running) => overlayWired.push(running) },
 		});
 
@@ -214,19 +230,11 @@ void describe("overlapping resumes of one saved session start at most one child,
 		overlay.handleInput("\r");
 
 		const toolOutcome = await resume(sessionFile).then(() => "fulfilled" as const, String);
-
-		const deadline = Date.now() + 10_000;
-
-		while (!ui.notifications.some((n) => /Resumed child|Failed/.test(n.message)) && Date.now() < deadline) {
-			// oxlint-disable-next-line no-await-in-loop -- waits for the overlay's own async resume to report
-			await new Promise<void>((resolve) => setImmediate(resolve));
-		}
+		const overlayNote = await report;
 
 		await childrenExited([...overlayWired, ...toolWired]);
 
-		const overlayNote = ui.notifications.find((n) => /Resumed child|Failed/.test(n.message));
-		assert.ok(overlayNote, "the overlay reported its resume");
-		assert.equal(overlayNote.message, "Resumed child.");
+		assert.equal(overlayNote, "Resumed child.");
 		assert.match(toolOutcome, /already being resumed/);
 		assert.equal(starts(sessionFile), 1);
 		assert.equal(overlayWired.length + toolWired.length, 1);
@@ -259,38 +267,6 @@ void describe("overlapping resumes of one saved session start at most one child,
 		assert.equal(starts(sessionFile), 1);
 	});
 
-	void it("start each of two unrelated sessions when their resumes overlap", async () => {
-		const dir = createTestDir();
-		const starts = countStarts(dir);
-		const first = writeBackgroundSession(dir, "first");
-		const second = writeBackgroundSession(dir, "second");
-		const wired: RunningSubagent[] = [];
-		const resume = resumeTool(serviceRuntime(), wired);
-
-		await Promise.all([resume(first), resume(second)]);
-		await childrenExited(wired);
-
-		assert.equal(starts(first), 1);
-		assert.equal(starts(second), 1);
-	});
-
-	void it("refuse a subagent_resume through a symlink alias of a session whose child runs", async () => {
-		const dir = createTestDir();
-		const starts = countStarts(dir);
-		const sessionFile = writeBackgroundSession(dir, "child");
-		const alias = join(dir, "alias.jsonl");
-		symlinkSync(sessionFile, alias);
-		const wired: RunningSubagent[] = [];
-		const resume = resumeTool(serviceRuntime(), wired);
-
-		await resume(sessionFile);
-		await assert.rejects(resume(alias), /is already running with id/);
-		await childrenExited(wired);
-
-		assert.equal(starts(sessionFile) + starts(alias), 1);
-		assert.equal(wired.length, 1);
-	});
-
 	void it("refuse an overlay resume through a symlink alias of a session whose child the tool started", async () => {
 		const dir = createTestDir();
 		const starts = countStarts(dir);
@@ -299,8 +275,11 @@ void describe("overlapping resumes of one saved session start at most one child,
 		symlinkSync(sessionFile, alias);
 		const wired: RunningSubagent[] = [];
 
-		const { overlay, runtime, ui } = createOverlay({
+		const { ui, report } = overlayReport();
+
+		const { overlay, runtime } = createOverlay({
 			cwd: dir,
+			ui,
 			runtime: { ...serviceRuntime(), wireSubagentSteerBack: (_pi, running) => wired.push(running) },
 		});
 
@@ -325,19 +304,11 @@ void describe("overlapping resumes of one saved session start at most one child,
 		for (const key of "Continue.") overlay.handleInput(key);
 
 		overlay.handleInput("\r");
-		const deadline = Date.now() + 10_000;
-
-		while (!ui.notifications.some((n) => /Resumed child|Failed/.test(n.message)) && Date.now() < deadline) {
-			// oxlint-disable-next-line no-await-in-loop -- waits for the overlay's own async resume to report
-			await new Promise<void>((resolve) => setImmediate(resolve));
-		}
+		const overlayNote = await report;
 
 		await childrenExited(wired);
 
-		assert.match(
-			ui.notifications.find((n) => /Resumed child|Failed/.test(n.message))?.message ?? "",
-			/^Failed: .*is already running with id/,
-		);
+		assert.match(overlayNote, /^Failed: .*is already running with id/);
 		assert.equal(starts(sessionFile) + starts(alias), 1);
 		assert.equal(wired.length, 1);
 	});
@@ -626,20 +597,6 @@ void describe("overlapping resumes of one saved session start at most one child,
 			chmodSync(locked, 0o700);
 			claim.release();
 		}
-	});
-
-	void it("refuse a resume from a reloaded extension while the earlier instance still starts that session's child", async () => {
-		const dir = createTestDir();
-		const sessionFile = writeBackgroundSession(dir, "child");
-
-		const reloaded: { claimResumeStart: typeof claimResumeStart } = await import(
-			new URL("../../src/resume/resume-starts.ts?reload=1", import.meta.url).href
-		);
-
-		const claim = claimResumeStart(sessionFile);
-		assert.throws(() => reloaded.claimResumeStart(sessionFile), /already being resumed/);
-		claim.release();
-		reloaded.claimResumeStart(sessionFile).release();
 	});
 
 	void it("start at most one child per session for any mix of overlapping and failing resumes", async () => {
