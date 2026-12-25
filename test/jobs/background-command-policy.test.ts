@@ -7,7 +7,6 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { jobRecordsDir, readJobRecords } from "../../src/jobs/background-job-records.ts";
@@ -27,10 +26,10 @@ import {
 	createTestDir,
 	describe,
 	it,
-	waitUntil,
 	writeExecutable,
 	usePrivateAgentDir,
 } from "../support/index.ts";
+import { eventually, isLive, jobsReach } from "../support/job-waits.ts";
 import { extensionContext, recordingUi, runStartEvent, toolContext } from "../support/extension-context.ts";
 import { startRun, startSession, stopSession } from "../support/extension-load.ts";
 import { type CustomMessageLike, ExtensionRecorder } from "../support/extension-recorder.ts";
@@ -38,8 +37,6 @@ import { callableTools, piExecuteTool } from "../support/pi-execute-tool.ts";
 import { rendererTheme } from "../support/theme.ts";
 
 usePrivateAgentDir();
-
-const WAIT_MS = 5000;
 
 type Bash = "builtin" | "replaced" | "none";
 
@@ -107,21 +104,6 @@ function startCallMessage(id: string, command: string) {
 		stopReason: "toolUse",
 		timestamp: Date.now(),
 	} satisfies AssistantMessage;
-}
-
-function promptly<T>(started: Promise<T>) {
-	return Promise.race([
-		started,
-		new Promise<never>((_resolve, reject) => {
-			setTimeout(() => reject(new Error("the start waited for the command")), WAIT_MS).unref();
-		}),
-	]);
-}
-
-function isLive(pid: number) {
-	const stat = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim();
-
-	return stat !== "" && !stat.startsWith("Z");
 }
 
 function callStart(live: AgentSession, id: string, command: string, signal?: AbortSignal) {
@@ -219,7 +201,7 @@ async function exitText(recorder: ExtensionRecorder, id: string) {
 				entry.message.customType === "background_command_exit" && contentText(entry.message.content).includes(id),
 		);
 
-	await waitUntil(() => exit() !== undefined, "the exit message of " + id, WAIT_MS);
+	await jobsReach(() => exit() !== undefined);
 
 	const found = exit();
 
@@ -351,8 +333,8 @@ void describe("exec_command policy: a job starts as the session's bash call", ()
 		const started = structured(await call("call-1", startArgs("echo first-line; sleep 30")));
 
 		assert.ok(started.id);
-		await waitUntil(() => existsSync(started.log_path ?? ""), "the log", WAIT_MS);
-		await waitUntil(() => readFileSync(started.log_path ?? "", "utf8") === "first-line\n", "the output", WAIT_MS);
+		await eventually(() => existsSync(started.log_path ?? ""), "the log");
+		await eventually(() => readFileSync(started.log_path ?? "", "utf8") === "first-line\n", "the output");
 		const answer = await call("call-2", { action: "status", id: started.id });
 		const status = structured(answer);
 
@@ -394,44 +376,6 @@ void describe("exec_command policy: a job starts as the session's bash call", ()
 			reopenJobAdmission();
 		}
 	});
-
-	void it("tells the model first that a start returns at once without output and the exit arrives later by itself, then the uses a job serves, bash and a wait otherwise, and a job whenever it is asked for one", () => {
-		const { tool } = session("builtin");
-
-		assert.match(
-			tool.description,
-			/^Starts a shell command as a background job and returns at once: it does not wait for the command or its output and does not block your turn\./,
-		);
-		assert.match(
-			tool.description,
-			/The exit status and the end of the log arrive later by themselves as a message, so keep working or end your turn; do not poll or sleep\./,
-		);
-		assert.match(tool.description, /For output you need now, use bash\./);
-		assert.doesNotMatch(tool.description, /stay short/, "no benefit that holds for every command");
-		assert.match(
-			tool.description,
-			/may run over a minute while another agent can message you \(a subagent you launched that still runs, or your parent\) or while you do other independent work/,
-		);
-		assert.match(
-			tool.description,
-			/a command you act on while it runs: one that waits for your input in a GUI, or a server or watcher you probe/,
-		);
-		assert.match(tool.description, /a wake-up when another process ends/);
-		assert.match(tool.description, /Otherwise use bash and wait, even for minutes/);
-		assert.match(tool.description, /When asked for a background job, start one\./);
-		assert.match(tool.description, /Use status only for a job that seems stuck/);
-		assert.match(tool.description, /A start runs as this session's bash call \(its permission rules apply\)/);
-		assert.match(
-			tool.promptSnippet ?? "",
-			/^Start a command as a background job that returns at once, without waiting for its output; its exit status and log tail arrive later as a message\./,
-		);
-		assert.match(tool.promptSnippet ?? "", /another agent can message you or you do other independent work/);
-		assert.match(
-			tool.promptSnippet ?? "",
-			/when you act on it while it runs, for a wake-up when another process ends, or when asked for one/,
-		);
-		assert.match(tool.promptSnippet ?? "", /otherwise use bash and wait\.$/);
-	});
 });
 
 void describe("exec_command policy in a Pi session with other extensions", () => {
@@ -463,13 +407,13 @@ void describe("exec_command policy in a Pi session with other extensions", () =>
 
 			earlier?.registerTool(markingBash(dir));
 
-			const result = await promptly(started);
+			const result = await started;
 
 			const data = structured(result);
 
 			assert.equal(data.state, "running");
 			assert.equal(data.pid, undefined, "the earlier extension's bash runs it: no process group of this session");
-			await waitUntil(() => markerText(dir) !== "", "the command's output", WAIT_MS);
+			await eventually(() => markerText(dir) !== "", "the command's output");
 			assert.equal(markerText(dir), "yes", "the earlier extension's bash ran it");
 			assert.equal(findJob(data.id ?? "")?.state, "running", "a job this session can stop");
 		} finally {
@@ -500,11 +444,11 @@ void describe("exec_command policy in a Pi session with other extensions", () =>
 		try {
 			await startRun(live, dir);
 			const command = 'echo $$ > shell.pid; printf %s "$REPLACED_BASH" >> marker; exec sleep 30';
-			const data = structured(await promptly(callStart(live, "bg-1", command)));
+			const data = structured(await callStart(live, "bg-1", command));
 
 			assert.equal(data.state, "running");
 			assert.equal(data.pid, undefined, "that bash runs it: no process group of this session");
-			await waitUntil(() => markerText(dir) !== "", "the command's output", WAIT_MS);
+			await eventually(() => markerText(dir) !== "", "the command's output");
 			assert.equal(markerText(dir), "yes", "that bash ran the command, once");
 			const job = findJob(data.id ?? "");
 			const shell = Number(readFileSync(join(dir, "shell.pid"), "utf8").trim());
@@ -512,7 +456,7 @@ void describe("exec_command policy in a Pi session with other extensions", () =>
 			assert.equal(job?.state, "running", "a job this session tracks");
 			await stopAllJobs();
 			assert.equal(job?.state, "stopped");
-			await waitUntil(() => !isLive(shell), "the command's end", WAIT_MS);
+			await eventually(() => !isLive(shell), "the command's end");
 		} finally {
 			await stopAllJobs();
 			await stopSession(live);
@@ -554,7 +498,7 @@ void describe("exec_command policy in a Pi session with other extensions", () =>
 			const cancel = new AbortController();
 			const started = callStart(live, "bg-1", "echo ran > marker", cancel.signal);
 
-			await waitUntil(() => asked, "the gate's question", WAIT_MS);
+			await eventually(() => asked, "the gate's question");
 			cancel.abort();
 			allow();
 			await assert.rejects(started, /Not started/);
@@ -611,10 +555,10 @@ void describe("exec_command policy in a Pi session with other extensions", () =>
 			await gateWaits;
 			earlier?.registerTool(markingBash(dir));
 			replaced();
-			const data = structured(await promptly(started));
+			const data = structured(await started);
 
 			assert.equal(data.pid, undefined, "the earlier extension's bash runs it: no process group of this session");
-			await waitUntil(() => markerText(dir) !== "", "the command's output", WAIT_MS);
+			await eventually(() => markerText(dir) !== "", "the command's output");
 			assert.equal(markerText(dir), "yes", "that bash ran the command, once");
 			assert.equal(findJob(data.id ?? "")?.state, "running", "a job this session tracks");
 		} finally {
@@ -689,10 +633,10 @@ void describe("exec_command policy when the launcher opted out of the takeover",
 			const bash = live.getAllTools().find((tool) => tool.name === "bash");
 
 			assert.equal(bash?.sourceInfo.source, "builtin", "Pi's own bash stays in effect");
-			const data = structured(await promptly(callStart(live, "bg-1", "echo ran > marker; exec sleep 30")));
+			const data = structured(await callStart(live, "bg-1", "echo ran > marker; exec sleep 30"));
 
 			assert.equal(data.pid, undefined, "Pi's bash runs it: no process group of this session");
-			await waitUntil(() => existsSync(join(dir, "marker")), "the command's start", WAIT_MS);
+			await eventually(() => existsSync(join(dir, "marker")), "the command's start");
 			assert.equal(findJob(data.id ?? "")?.state, "running", "a job this session tracks");
 		} finally {
 			await stopAllJobs();

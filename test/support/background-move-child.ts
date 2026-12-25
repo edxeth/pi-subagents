@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { createLetterId, inboxPathForSession, takeMoveReceipt, writeLetter } from "../../src/messaging/inbox.ts";
 import { createTestDir } from "./fixture-kit.ts";
 import { envWithoutSubagentIdentity } from "./env.ts";
+import { eventually } from "./job-waits.ts";
 
 const repoRoot = resolve(import.meta.dirname, "..", "..");
 
@@ -118,6 +119,20 @@ export function startBackgroundMoveChild() {
 		child.once("exit", (code) => done({ code, at: Date.now() }));
 	});
 
+	const hasExited = () => child.exitCode !== null || child.signalCode !== null;
+
+	const shows = async (condition: () => boolean, what: string) => {
+		await eventually(() => {
+			const ended = hasExited();
+
+			if (condition()) return true;
+
+			if (ended) throw new Error(`the child ended before ${what}: ${stderr}`);
+
+			return false;
+		}, what);
+	};
+
 	const inbox = inboxPathForSession(sessionFile);
 
 	return {
@@ -141,6 +156,7 @@ export function startBackgroundMoveChild() {
 		takeMoveReceipt: (id: string) => takeMoveReceipt(inbox, id),
 		parentInbox,
 		exited,
+		shows,
 		started: () => existsSync(join(dir, "started")),
 		release: () => writeFileSync(join(dir, "release"), ""),
 		requests: () => lines(requests),

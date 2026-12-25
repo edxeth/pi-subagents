@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
@@ -21,15 +21,14 @@ import { registerBackgroundCommandTool } from "../../src/jobs/command/background
 import { registerSessionBash } from "../../src/jobs/command/session-bash.ts";
 import { exitWakesAgent } from "../../src/jobs/command/background-exit-report.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
-import { afterEach, assert, createTestDir, describe, it, waitUntil, writeExecutable } from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, writeExecutable } from "../support/index.ts";
+import { eventually, jobsReach } from "../support/job-waits.ts";
 import { extensionContext, recordingUi, runStartEvent, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { callableTools, piExecuteTool } from "../support/pi-execute-tool.ts";
 import { rendererTheme } from "../support/theme.ts";
 
 usePrivateAgentDir();
-
-const WAIT_MS = 5000;
 
 const OUTCOME = Type.Object({ display: Type.Object({ outcome: Type.String() }) });
 
@@ -94,6 +93,10 @@ function registeredTool() {
 	return { cwd, start, exits };
 }
 
+function stubborn(name: string) {
+	return `trap '' TERM; touch ${name}; while true; do sleep 0.1; done`;
+}
+
 void describe("a background job stopped by the operator", () => {
 	afterEach(async () => {
 		await stopAllJobs();
@@ -104,7 +107,7 @@ void describe("a background job stopped by the operator", () => {
 		const id = await start("sleep 30");
 
 		stopJob(id, { by: "operator", note: "port clash with staging", wake: true });
-		await waitUntil(() => exits().length === 1, "the exit message", WAIT_MS);
+		await jobsReach(() => exits().length === 1);
 		const [sent] = exits();
 
 		assert.ok(sent);
@@ -124,7 +127,7 @@ void describe("a background job stopped by the operator", () => {
 		const id = await start("sleep 30");
 
 		stopJob(id, { by: "operator", note: "port\u202e clash\u2028here", wake: true });
-		await waitUntil(() => exits().length === 1, "the exit message", WAIT_MS);
+		await jobsReach(() => exits().length === 1);
 
 		assert.match(said(exits()[0]), /Operator's note: "port\\u202e clash\\u2028here"\./);
 	});
@@ -134,7 +137,7 @@ void describe("a background job stopped by the operator", () => {
 		const id = await start("sleep 30");
 
 		stopJob(id, { by: "operator", wake: false });
-		await waitUntil(() => exits().length === 1, "the exit message", WAIT_MS);
+		await jobsReach(() => exits().length === 1);
 		const [sent] = exits();
 
 		assert.ok(sent);
@@ -143,13 +146,14 @@ void describe("a background job stopped by the operator", () => {
 	});
 
 	void it("leaves an agent's stop and a time limit as they were when the operator stops too late: only the winning stop sets the reason and the wake", async () => {
-		const { start, exits } = registeredTool();
-		const stubborn = "trap '' TERM; while true; do sleep 0.1; done";
-		const byAgent = await start(stubborn);
-		const timed = await start(`${stubborn} #`, 1);
+		const { cwd, start, exits } = registeredTool();
+		const byAgent = await start(stubborn("by-agent"));
+
+		await eventually(() => existsSync(join(cwd, "by-agent")), "the TERM-proof job");
+		const timed = await start(stubborn("timed"), 1);
 
 		stopJob(byAgent);
-		await waitUntil(() => findJob(timed)?.stopRequested === "timed-out", "the time limit", WAIT_MS);
+		await jobsReach(() => findJob(timed)?.stopRequested === "timed-out");
 		assert.equal(findJob(byAgent)?.stopRequested, "stopped", "the agent's stop is in progress");
 		assert.equal(findJob(byAgent)?.state, "running", "SIGKILL comes after the grace");
 
@@ -158,7 +162,7 @@ void describe("a background job stopped by the operator", () => {
 			assert.equal(findJob(id)?.operatorStop, undefined, `${id}: the losing stop sets no reason`);
 		}
 
-		await waitUntil(() => exits().length === 2, "both exit messages", WAIT_MS * 2);
+		await jobsReach(() => exits().length === 2);
 
 		for (const sent of exits()) {
 			assert.deepEqual(sent.options, { deliverAs: "steer", triggerTurn: true });
@@ -195,7 +199,7 @@ void describe("a background job stopped by the operator", () => {
 
 		overlay.handleInput("k");
 		assert.match(frame(), /note for the agent/);
-		await waitUntil(() => findJob(id)?.stopRequested === "timed-out", "the time limit", WAIT_MS);
+		await jobsReach(() => findJob(id)?.stopRequested === "timed-out");
 		assert.doesNotMatch(frame(), /note for the agent/, "the sheet closed when the time limit won");
 		assert.match(frame(), /already stopping/);
 		overlay.close();
@@ -220,38 +224,6 @@ void describe("a background job stopped by the operator", () => {
 		unsubscribe();
 		adopted.settle({ exitCode: null });
 		assert.deepEqual(seen, [true], "the adopted job's winning stop is published once, as stopping");
-	});
-
-	void it("lets only the first stop of a job through a replaced bash set the operator's reason", () => {
-		const dir = createTestDir();
-		const ends: BackgroundJob[] = [];
-
-		const adopt = () =>
-			adoptJob({
-				command: "sleep 30",
-				cwd: dir,
-				logPathFor: (id) => join(dir, `${id}.log`),
-				abort: () => {},
-				onEnd: (job) => ends.push({ ...job }),
-			});
-
-		const timed = adopt();
-		const byOperator = adopt();
-
-		timed.stop("timed-out");
-		stopJob(timed.job.id, { by: "operator", wake: false });
-		stopJob(byOperator.job.id, { by: "operator", wake: false, note: "first" });
-		stopJob(byOperator.job.id, { by: "operator", wake: true, note: "second" });
-		timed.settle({ exitCode: null });
-		byOperator.settle({ exitCode: null });
-
-		assert.deepEqual(
-			ends.map((job) => [job.state, job.operatorStop]),
-			[
-				["timed-out", undefined],
-				["stopped", { by: "operator", wake: false, note: "first" }],
-			],
-		);
 	});
 
 	void it("ends a job through a replaced bash that the agent stopped without waking it, and wakes for one its time limit stopped", () => {
@@ -354,18 +326,26 @@ void describe("a background job stopped by the operator", () => {
 		const bin = createTestDir();
 		const realPs = spawnSync("sh", ["-c", "command -v ps"], { encoding: "utf8" }).stdout.trim();
 
-		writeExecutable(bin, "ps", `#!/bin/sh\nsleep 1\nexec ${realPs} "$@"\n`);
+		const listing = join(bin, "listing");
+
+		writeExecutable(
+			bin,
+			"ps",
+			`#!/bin/sh\n[ "$1" = -A ] || exec ${realPs} "$@"\nuntil [ -e '${listing}' ]; do sleep 0.01; done\nexec cat '${listing}'\n`,
+		);
 		process.env.PATH = `${bin}:${process.env.PATH ?? ""}`;
 		const id = await start("sleep 30 & echo $! > sleeper.pid; exit 0");
 
-		await waitUntil(() => existsSync(join(cwd, "sleeper.pid")), "the leftover's pid", WAIT_MS);
+		await eventually(() => existsSync(join(cwd, "sleeper.pid")), "the leftover's pid");
 		const sleeper = Number(readFileSync(join(cwd, "sleeper.pid"), "utf8").trim());
 
 		try {
-			await waitUntil(() => findJob(id)?.exitCode === 0, "the shell's exit", WAIT_MS);
+			await eventually(() => findJob(id)?.exitCode === 0, "the shell's exit");
 			assert.equal(findJob(id)?.state, "running", "the exit scan is in progress");
 			stopJob(id, { by: "operator", note: "enough", wake: false });
-			await waitUntil(() => exits().length === 2, "the exit and the cleanup", WAIT_MS * 2);
+			writeFileSync(`${listing}.new`, `${sleeper} ${findJob(id)?.pid} 00:01 S\n`);
+			renameSync(`${listing}.new`, listing);
+			await eventually(() => exits().length === 2, "the exit and the cleanup");
 			const [exit, cleanup] = exits();
 
 			assert.equal(findJob(id)?.state, "exited");

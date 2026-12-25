@@ -16,7 +16,7 @@ import { jobRecordsDir, readJobRecords } from "../../src/jobs/background-job-rec
 import { sweepLeftoverJobs } from "../../src/jobs/background-job-sweep.ts";
 import { admitJob, findJob, runningJobCount, stopAllJobs } from "../../src/jobs/background-jobs.ts";
 import { jobLogTempRoot } from "../../src/jobs/log/job-log-folders.ts";
-import { readProcessStart } from "../../src/process/process-table.ts";
+import { START_TIME_TOLERANCE_MS } from "../../src/process/process-table.ts";
 import { stopBackgroundJobsAtSessionEnd } from "../../src/jobs/background-jobs-session-end.ts";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
@@ -34,18 +34,16 @@ import {
 	createTestDir,
 	describe,
 	it,
-	waitUntil,
 	writeExecutable,
 	usePrivateAgentDir,
 } from "../support/index.ts";
+import { eventually, isLive, jobsReach } from "../support/job-waits.ts";
 import { extensionContext, recordingUi, runStartEvent, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { callableTools, piExecuteTool } from "../support/pi-execute-tool.ts";
 import { rendererTheme } from "../support/theme.ts";
 
 usePrivateAgentDir();
-
-const WAIT_MS = 5000;
 
 const ELAPSED_DETAILS = Type.Object({ display: Type.Object({ elapsedSeconds: Type.Number() }) });
 
@@ -178,7 +176,7 @@ function text(result: { content: Array<{ type: string; text?: string }> }) {
 async function exitMessage(recorder: ExtensionRecorder) {
 	const exit = () => recorder.sentMessages.find((entry) => entry.message.customType === "background_command_exit");
 
-	await waitUntil(() => exit() !== undefined, "the exit message", WAIT_MS);
+	await jobsReach(() => exit() !== undefined);
 	const sent = exit();
 
 	assert.ok(sent);
@@ -227,32 +225,24 @@ void describe("exec_command", () => {
 
 	void it("start returns at once with only the id, pid and log path, and the exit status, command and log arrive as a steer that starts a turn", async () => {
 		const { recorder, cwd, ctx, tool } = registeredTool();
-		const startedAt = Date.now();
-
-		const result = await tool.execute(
-			"call-1",
-			startArgs("echo one; echo two; echo three 1>&2; exit 2"),
-			undefined,
-			undefined,
-			ctx,
-		);
-
+		const command = `${UNTIL_RELEASED}; echo one; echo two; echo three 1>&2; exit 2`;
+		const result = await tool.execute("call-1", startArgs(command), undefined, undefined, ctx);
 		const id = idOf(text(result));
 
-		assert.ok(Date.now() - startedAt < 1000, "the start call does not wait for the command");
+		assert.equal(findJob(id)?.state, "running", "the start call does not wait for the command");
 		assert.equal(
 			text(result),
 			`Started job ${id} (pid ${findJob(id)?.pid}). Log: ${findJob(id)?.logPath}. Its exit status and log tail arrive as a message by themselves: keep working, or end your turn.`,
 		);
 		assert.match(text(result), /Log: \/.*\/j-[0-9a-f]+-[0-9a-f]{16}\.log\./);
 		assert.equal(findJob(id)?.cwd, cwd);
+		release(cwd);
 		const message = await exitMessage(recorder);
+		const outcome = `exited 2 after ${formatElapsed(elapsedOf(message))}`;
 
-		assert.match(
-			String(message.content),
-			new RegExp(
-				`^Background job ${id} \\(Test job\\) exited 2 after \\d+s: echo one; echo two; echo three 1>&2; exit 2\\. Whole log:\\none\\ntwo\\nthree$`,
-			),
+		assert.equal(
+			message.content,
+			`Background job ${id} (Test job) ${outcome}: ${command}. Whole log:\none\ntwo\nthree`,
 		);
 		assert.deepEqual(message.details, {
 			id,
@@ -261,9 +251,9 @@ void describe("exec_command", () => {
 			logPath: findJob(id)?.logPath,
 			display: {
 				title: "Test job",
-				command: "echo one; echo two; echo three 1>&2; exit 2",
+				command,
 				ok: false,
-				outcome: `exited 2 after ${formatElapsed(elapsedOf(message))}`,
+				outcome,
 				elapsedSeconds: elapsedOf(message),
 				logLines: 3,
 				logMore: false,
@@ -272,34 +262,6 @@ void describe("exec_command", () => {
 			},
 		});
 		assert.equal(runningJobCount(), 0);
-	});
-
-	void it("status shows a running job's log so far, every job without an id, and the end of an ended job", async () => {
-		const { ctx, tool } = registeredTool();
-
-		const first = idOf(text(await tool.execute("c1", startArgs("echo hello; sleep 30"), undefined, undefined, ctx)));
-
-		const second = idOf(text(await tool.execute("c2", startArgs("echo bye; exit 4"), undefined, undefined, ctx)));
-
-		await waitUntil(() => findJob(second)?.state === "exited", "the second job's end", WAIT_MS);
-		await waitUntil(
-			() => readFileSync(findJob(first)?.logPath ?? "", "utf8") === "hello\n",
-			"the first job's output",
-			WAIT_MS,
-		);
-		const running = text(await tool.execute("c3", { action: "status", id: first, tail: 5 }, undefined, undefined, ctx));
-
-		assert.match(running, new RegExp(`^Job ${first} \\(Test job\\) running for \\d+s\\. Whole log:\\nhello$`));
-		const ended = text(await tool.execute("c4", { action: "status", id: second }, undefined, undefined, ctx));
-
-		assert.match(ended, new RegExp(`^Job ${second} \\(Test job\\) exited 4 after \\d+s\\. Whole log:\\nbye$`));
-		const all = text(await tool.execute("c5", { action: "status" }, undefined, undefined, ctx));
-
-		const lines = all.split("\n");
-
-		assert.equal(lines.length, 2);
-		assert.ok(lines[0].startsWith(`${first} (Test job) running for `), lines[0]);
-		assert.ok(lines[1].startsWith(`${second} (Test job) exited 4 after `), lines[1]);
 	});
 
 	void it("refuses a start whose title is missing, too long, has a control, direction or separator character anywhere, is ill-formed or has no letter or digit, and starts nothing", async () => {
@@ -415,11 +377,7 @@ void describe("exec_command", () => {
 		assert.ok(
 			Value.Check(Type.Object({ display: Type.Object({ title: Type.Literal("Failing probe") }) }), message.details),
 		);
-		await waitUntil(
-			() => readFileSync(findJob(first)?.logPath ?? "", "utf8") === "hello\n",
-			"the first job's output",
-			WAIT_MS,
-		);
+		await jobsReach(() => readFileSync(findJob(first)?.logPath ?? "", "utf8") === "hello\n");
 		const status = await tool.execute("c3", { action: "status", id: first }, undefined, undefined, ctx);
 
 		assert.match(
@@ -427,12 +385,18 @@ void describe("exec_command", () => {
 			new RegExp(`^Job ${first} \\(PHP dev server\\) running for \\d+s\\. Whole log:\\nhello$`),
 		);
 		assert.equal(Value.Check(schema, status.structuredContent), true);
+		assert.match(
+			text(await tool.execute("c5", { action: "status", id: second }, undefined, undefined, ctx)),
+			new RegExp(`^Job ${second} \\(Failing probe\\) exited 4 after \\d+s\\. Whole log:\\nbye$`),
+		);
 		assert.ok(
 			Value.Check(titled("PHP dev server"), status.structuredContent),
 			JSON.stringify(status.structuredContent),
 		);
 		const list = await tool.execute("c4", { action: "status" }, undefined, undefined, ctx);
 		const lines = text(list).split("\n");
+
+		assert.equal(lines.length, 2);
 
 		assert.match(lines[0] ?? "", new RegExp(`^${first} \\(PHP dev server\\) running for \\d+s: echo hello; sleep 30$`));
 		assert.match(lines[1] ?? "", new RegExp(`^${second} \\(Failing probe\\) exited 4 after \\d+s: echo bye; exit 4$`));
@@ -528,7 +492,7 @@ void describe("exec_command", () => {
 		await stopBackgroundJobsAtSessionEnd();
 		assert.equal(findJob(id), undefined, "the next session in this process does not see it");
 		assert.equal(runningJobCount(), 0);
-		await waitUntil(() => job.state !== "running", "the job's end", WAIT_MS);
+		await jobsReach(() => job.state !== "running");
 		assert.equal(recorder.sentMessages.length, 0, "nobody reads a job's end at the session's end");
 		assert.equal(
 			text(await tool.execute("c2", { action: "status" }, undefined, undefined, ctx)),
@@ -573,7 +537,7 @@ void describe("exec_command", () => {
 		assert.match(basename(logPath), new RegExp(`^${id}-[0-9a-f]{16}\\.log$`), "a log name is never reused");
 		assert.match(basename(dirname(logPath)), /^[0-9a-f]{8}-[0-9a-f]{6}$/);
 		assert.equal(statSync(dirname(logPath)).mode & 0o777, 0o700);
-		await waitUntil(() => findJob(id)?.state === "exited", "the job's end", WAIT_MS);
+		await jobsReach(() => findJob(id)?.state === "exited");
 		assert.ok(existsSync(logPath));
 		assert.equal(readFileSync(logPath, "utf8"), "logged\n");
 	});
@@ -621,13 +585,8 @@ void describe("exec_command", () => {
 			stopped,
 			`Stopping the 1 process job ${id} left behind (pid ${sleeper}): SIGTERM now, SIGKILL after 2 s. No exit message follows.`,
 		);
-		const deadline = Date.now() + WAIT_MS;
-		let shown: string;
-
-		do {
-			// oxlint-disable-next-line no-await-in-loop -- each status is one look at the group; the loop ends when it shows the leftover gone.
-			shown = text(await tool.execute("c4", { action: "status", id }, undefined, undefined, ctx));
-		} while (shown.includes("still runs") && Date.now() < deadline);
+		await eventually(() => !isLive(sleeper), "the leftover to end");
+		const shown = text(await tool.execute("c4", { action: "status", id }, undefined, undefined, ctx));
 
 		assert.match(
 			shown,
@@ -648,7 +607,7 @@ void describe("exec_command", () => {
 		const job = findJob(id);
 
 		assert.ok(job);
-		await waitUntil(() => readFileSync(job.logPath, "utf8").endsWith("25\n"), "the output", WAIT_MS);
+		await eventually(() => readFileSync(job.logPath, "utf8").endsWith("25\n"), "the output");
 		const lastFive = [21, 22, 23, 24, 25].join("\n");
 		const status = text(await tool.execute("c2", { action: "status", id, tail: 5 }, undefined, undefined, ctx));
 
@@ -707,8 +666,6 @@ void describe("exec_command", () => {
 
 	void it("writes the crash record of a job under the project's folder, with the births of the job and this process, and removes it at the end", async () => {
 		const { recorder, cwd, ctx, tool } = registeredTool();
-		const startedAt = Date.now();
-
 		const id = idOf(text(await tool.execute("c1", startArgs(UNTIL_RELEASED), undefined, undefined, ctx)));
 
 		const records = readJobRecords(jobRecordsDir(cwd));
@@ -723,11 +680,11 @@ void describe("exec_command", () => {
 		assert.equal(record.cwd, cwd);
 		assert.equal(record.logPath, findJob(id)?.logPath);
 		assert.equal(record.job.pid, findJob(id)?.pid);
-		assert.ok(Math.abs(record.job.startedAt - startedAt) < 1000);
+		assert.equal(record.job.startedAt, findJob(id)?.startedAt);
 		assert.equal(record.owner.pid, process.pid);
 		assert.ok(
-			Math.abs(record.owner.startedAt - (await readProcessStart(process.pid))) <= 2000,
-			"the owner's birth as ps sees it",
+			Math.abs(record.owner.startedAt - performance.timeOrigin) <= START_TIME_TOLERANCE_MS,
+			"the owner's birth, near enough for a sweep to know this process again",
 		);
 		release(ctx.cwd);
 		await exitMessage(recorder);
@@ -795,17 +752,23 @@ void describe("exec_command", () => {
 		const { recorder, ctx, tool } = registeredTool();
 		const bin = createTestDir();
 		const realPs = spawnSync("sh", ["-c", "command -v ps"], { encoding: "utf8" }).stdout.trim();
+		const held = join(bin, "held");
 
-		writeExecutable(bin, "ps", `#!/bin/sh\nsleep 1\nexec ${realPs} "$@"\n`);
+		writeFileSync(held, "");
+		writeExecutable(
+			bin,
+			"ps",
+			`#!/bin/sh\nif [ "$1" = -A ]; then while [ -e '${held}' ]; do sleep 0.01; done; fi\nexec ${realPs} "$@"\n`,
+		);
 		process.env.PATH = `${bin}:${process.env.PATH ?? ""}`;
 		const command = `${LONG_COMMAND} & echo $! > sleeper.pid; exit 0`;
 		const id = idOf(text(await tool.execute("c1", startArgs(command), undefined, undefined, ctx)));
 
-		await waitUntil(() => existsSync(join(ctx.cwd, "sleeper.pid")), "the leftover's pid", WAIT_MS);
+		await eventually(() => existsSync(join(ctx.cwd, "sleeper.pid")), "the leftover's pid");
 		const sleeper = Number(readFileSync(join(ctx.cwd, "sleeper.pid"), "utf8").trim());
 
 		try {
-			await waitUntil(() => findJob(id)?.exitCode === 0, "the shell's exit to be recorded", WAIT_MS);
+			await eventually(() => findJob(id)?.exitCode === 0, "the shell's exit to be recorded");
 			assert.equal(findJob(id)?.state, "running", "the exit scan is in progress");
 			const stop = await tool.execute("c2", { action: "stop", id }, undefined, undefined, ctx);
 
@@ -823,6 +786,7 @@ void describe("exec_command", () => {
 			assert.ok(tool.outputSchema, "the tool declares its output schema");
 			assert.ok(Value.Check(tool.outputSchema, stop.structuredContent), JSON.stringify(stop.structuredContent));
 			assert.ok(Value.Check(stopping, stop.structuredContent), JSON.stringify(stop.structuredContent));
+			rmSync(held);
 			await exitMessage(recorder);
 		} finally {
 			spawnSync("kill", ["-KILL", String(sleeper)]);
@@ -883,7 +847,7 @@ void describe("exec_command", () => {
 		const job = findJob(id);
 
 		assert.ok(job);
-		await waitUntil(() => readFileSync(job.logPath, "utf8") === "early\n", "the early output", WAIT_MS);
+		await eventually(() => readFileSync(job.logPath, "utf8") === "early\n", "the early output");
 
 		for (const entry of readJobRecords(jobRecordsDir(cwd))) if ("record" in entry) rmSync(entry.path);
 		ageFile(job.logPath, 2 * TWO_HOURS_MS);
@@ -908,7 +872,7 @@ void describe("exec_command", () => {
 
 		ageFile(log, 2 * TWO_HOURS_MS);
 		idOf(text(await tool.execute("c2", startArgs("true"), undefined, undefined, ctx)));
-		await waitUntil(() => recorder.sentMessages.length === 2, "the second exit message", WAIT_MS);
+		await jobsReach(() => recorder.sentMessages.length === 2);
 		assert.equal(existsSync(log), true, "a leftover may still write to it");
 		assert.equal(existsSync(big), false, "the prune ran and took the next oldest log");
 		await tool.execute("c3", { action: "stop", id: withLeftover }, undefined, undefined, ctx);
@@ -938,7 +902,7 @@ void describe("exec_command", () => {
 		assert.ok(job);
 		const raw = "\u001b[1;31ma\u001b[0m\n\n10%\r50%\rb\n";
 
-		await waitUntil(() => readFileSync(job.logPath, "utf8") === raw, "the raw output in the log", WAIT_MS);
+		await eventually(() => readFileSync(job.logPath, "utf8") === raw, "the raw output in the log");
 		const whole = await tool.execute("c2", { action: "status", id }, undefined, undefined, ctx);
 
 		assertCountedTail(text(whole), whole, ["a", "", "b"], false);
@@ -972,7 +936,7 @@ void describe("exec_command", () => {
 		const job = findJob(id);
 
 		assert.ok(job);
-		await waitUntil(() => readFileSync(job.logPath, "utf8").length === 70_000, "the output", WAIT_MS);
+		await eventually(() => readFileSync(job.logPath, "utf8").length === 70_000, "the output");
 		const status = await tool.execute("c2", { action: "status", id }, undefined, undefined, ctx);
 
 		assert.match(

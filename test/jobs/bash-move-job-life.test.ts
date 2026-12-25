@@ -4,12 +4,11 @@ import { moveForegroundCall } from "../../src/child-state/foreground-bash-calls.
 import installChildExecCommand from "../../src/jobs/command/child-exec-command.ts";
 import { installChildJobLifecycle } from "../../src/child/child-job-lifecycle.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
-import { assert, usePrivateAgentDir, waitUntil } from "../support/index.ts";
+import { assert, usePrivateAgentDir } from "../support/index.ts";
+import { jobsReach } from "../support/job-waits.ts";
 import { bashCall, done, movableBashSession, waitingCommand } from "../support/movable-bash-session.ts";
 
 usePrivateAgentDir();
-
-const WAIT_MS = 10_000;
 
 const OPERATOR = { by: "operator" as const };
 
@@ -53,7 +52,7 @@ void describe("a moved command after its call returned (ADR 0011)", () => {
 		await prompting;
 		assert.equal(job.state, "running", "Escape no longer reaches the moved command");
 		h.release("go");
-		await waitUntil(() => job.state === "exited", "the job's end", WAIT_MS);
+		await jobsReach(() => job.state === "exited");
 		assert.equal(job.exitCode, 0, "the command finished its own work");
 	});
 
@@ -86,7 +85,7 @@ void describe("a moved command after its call returned (ADR 0011)", () => {
 		const stopping = await tool.execute("stop-1", { action: "stop", id: moved.jobId }, undefined, undefined, context);
 
 		assert.match(JSON.stringify(stopping.content), /Stopping job .*: its bash call is aborted/);
-		await waitUntil(() => job.state === "stopped", "the stopped job", WAIT_MS);
+		await jobsReach(() => job.state === "stopped");
 	});
 
 	void it("ends at the call's own timeout and says so", async (t) => {
@@ -94,14 +93,19 @@ void describe("a moved command after its call returned (ADR 0011)", () => {
 			index === 0 ? [bashCall("call-1", waitingCommand("never"), 2)] : done(),
 		);
 
+		t.mock.timers.enable({ apis: ["setTimeout"] });
 		const prompting = h.session.prompt("Run it.");
 		const { job } = await moveTheCall(h);
 
 		await prompting;
+		t.mock.timers.tick(1999);
+		assert.equal(job.state, "running");
+		t.mock.timers.tick(1);
+		t.mock.timers.reset();
 		assert.match(h.results()[0]?.text ?? "", /It ends by itself, at its 2 s timeout, or with this session;/);
-		await waitUntil(() => job.state !== "running", "the job's end", WAIT_MS);
+		await jobsReach(() => job.state !== "running");
 		assert.equal(job.state, "timed-out");
-		await waitUntil(() => h.customMessages("background_command_exit").length > 0, "the exit message", WAIT_MS);
+		await h.until(() => h.customMessages("background_command_exit").length > 0);
 		assert.match(h.customMessages("background_command_exit")[0] ?? "", /timed out at its 2s limit/);
 	});
 

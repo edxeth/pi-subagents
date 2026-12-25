@@ -5,11 +5,10 @@ import { readChildStateSidecar } from "../../src/child-state/child-state-sidecar
 import { moveForegroundRow } from "../../src/jobs/overlay/foreground-move-route.ts";
 import { ownJobs } from "../../src/jobs/overlay/jobs-source.ts";
 import { canStop, jobKey } from "../../src/jobs/overlay/jobs-tree.ts";
-import { assert, createTestDir, waitUntil, writeFileSync } from "../support/index.ts";
+import { assert, createTestDir, writeFileSync } from "../support/index.ts";
+import { eventually, jobsReach } from "../support/job-waits.ts";
 import { bashCall, done, movableBashSession, waitingCommand } from "../support/movable-bash-session.ts";
 import { recordChildState } from "../support/recorded-child-state.ts";
-
-const WAIT_MS = 10_000;
 
 void describe("the /jobs overlay's move of this session's running bash call (plan section 4)", () => {
 	void it("lists the running call from the wrapper's registry, marks it movable in the state file, and turns the row into a stoppable job on a move, steering a long note whole (review F6)", async (t) => {
@@ -34,18 +33,14 @@ void describe("the /jobs overlay's move of this session's running bash call (pla
 
 		assert.ok(row, "the foreground row");
 		assert.match(row.command, /echo started/);
-		await waitUntil(
-			() => {
-				const read = readChildStateSidecar(stateSession);
+		await eventually(() => {
+			const read = readChildStateSidecar(stateSession);
 
-				return (
-					read.kind === "ok" &&
-					read.state.runningTools.some((tool) => tool.id === "call-1" && tool.movable === row.foreground?.invocation)
-				);
-			},
-			"the movable marker in the state file",
-			WAIT_MS,
-		);
+			return (
+				read.kind === "ok" &&
+				read.state.runningTools.some((tool) => tool.id === "call-1" && tool.movable === row.foreground?.invocation)
+			);
+		}, "the movable marker in the state file");
 
 		const note = `${"n".repeat(600)} look at the lock`;
 		const steered: unknown[] = [];
@@ -82,7 +77,7 @@ void describe("the /jobs overlay's move of this session's running bash call (pla
 			"the stale row moves nothing",
 		);
 		h.release("go");
-		await waitUntil(() => findJob(result.jobId ?? "")?.state === "exited", "the job's own end", WAIT_MS);
+		await jobsReach(() => findJob(result.jobId ?? "")?.state === "exited");
 		h.assertOffline();
 	});
 });

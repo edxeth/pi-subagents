@@ -11,12 +11,11 @@ import installChildExecCommand from "../../src/jobs/command/child-exec-command.t
 import { installChildJobLifecycle } from "../../src/child/child-job-lifecycle.ts";
 import childExtension from "../../src/child/subagent-done.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
-import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it } from "../support/index.ts";
+import { eventually, isLive } from "../support/job-waits.ts";
 import { startRun, startSession, stopSession } from "../support/extension-load.ts";
 import { subagentsExtension } from "../support/project.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
-
-const WAIT_MS = 5000;
 
 const STARTED = Type.Object({ id: Type.String() });
 
@@ -45,12 +44,6 @@ function childDir(withCatalog: boolean) {
 	mkdirSync(process.env.PI_JOB_LOG_TEMP_ROOT, { mode: 0o700 });
 
 	return dir;
-}
-
-function isLive(pid: number) {
-	const stat = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim();
-
-	return stat !== "" && !stat.startsWith("Z");
 }
 
 function startCallMessage(id: string, args: { action: "start"; title: string; command: string }) {
@@ -204,13 +197,13 @@ void describe("exec_command from the child helper on the launch's opt-in (no cat
 			const job = findJob(id);
 
 			assert.equal(job?.state, "running");
-			await waitUntil(() => spawnSync("test", ["-s", join(dir, "shell.pid")]).status === 0, "the shell's pid", WAIT_MS);
+			await eventually(() => spawnSync("test", ["-s", join(dir, "shell.pid")]).status === 0, "the shell's pid");
 			const shell = Number(spawnSync("cat", [join(dir, "shell.pid")], { encoding: "utf8" }).stdout.trim());
 
 			await stopSession(live);
 			stopped = true;
 			assert.equal(job?.state, "stopped");
-			await waitUntil(() => !isLive(shell), "the job's end", WAIT_MS);
+			await eventually(() => !isLive(shell), "the job's end");
 		} finally {
 			if (!stopped) await stopSession(live);
 		}

@@ -4,7 +4,8 @@ import { findJob, stopAllJobs } from "../../src/jobs/background-jobs.ts";
 import { registerBackgroundCommandTool } from "../../src/jobs/command/background-command.ts";
 import { registerSessionBash } from "../../src/jobs/command/session-bash.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
-import { afterEach, assert, createTestDir, describe, it, waitUntil, usePrivateAgentDir } from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, usePrivateAgentDir } from "../support/index.ts";
+import { jobsReach } from "../support/job-waits.ts";
 import { extensionContext, recordingUi, runStartEvent, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { callableTools, piExecuteTool } from "../support/pi-execute-tool.ts";
@@ -12,7 +13,6 @@ import { rendererTheme } from "../support/theme.ts";
 
 usePrivateAgentDir();
 
-const WAIT_MS = 5000;
 const LONG_COMMAND = "sleep 30";
 
 function registered(shouldRegister: (name: string) => boolean = () => true) {
@@ -96,7 +96,7 @@ void describe("exec_command unknown jobs", () => {
 		);
 		const ended = idOf(text(await tool.execute("ended", startArgs("exit 4"), undefined, undefined, ctx)));
 
-		await waitUntil(() => findJob(ended)?.state === "exited", "ended job", WAIT_MS);
+		await jobsReach(() => findJob(ended)?.state === "exited");
 		const running = idOf(text(await tool.execute("running", startArgs(LONG_COMMAND), undefined, undefined, ctx)));
 
 		await Promise.all(

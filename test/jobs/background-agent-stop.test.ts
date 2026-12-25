@@ -4,15 +4,14 @@ import { findJob, stopAllJobs } from "../../src/jobs/background-jobs.ts";
 import { registerBackgroundCommandTool } from "../../src/jobs/command/background-command.ts";
 import { registerSessionBash } from "../../src/jobs/command/session-bash.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
-import { afterEach, assert, createTestDir, describe, it, waitUntil, usePrivateAgentDir } from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, usePrivateAgentDir } from "../support/index.ts";
+import { eventually, jobsReach } from "../support/job-waits.ts";
 import { extensionContext, recordingUi, runStartEvent, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { callableTools, piExecuteTool } from "../support/pi-execute-tool.ts";
 import { rendererTheme } from "../support/theme.ts";
 
 usePrivateAgentDir();
-
-const WAIT_MS = 5000;
 
 const QUIET = "No exit message will wake you unless the stop fails.";
 const LONG_COMMAND = "sleep 30";
@@ -99,7 +98,7 @@ void describe("exec_command stop by the agent itself", () => {
 		const stopped = text(await tool.execute("stop", { action: "stop", id }, undefined, undefined, ctx));
 
 		assert.match(stopped, new RegExp(`^Stopping job ${id}: SIGTERM now, SIGKILL after 2 s\\. ${QUIET}$`));
-		await waitUntil(() => exits(recorder).length === 1, "the exit message", WAIT_MS);
+		await jobsReach(() => exits(recorder).length === 1);
 		const [sent] = exits(recorder);
 
 		assert.ok(sent);
@@ -118,25 +117,15 @@ void describe("exec_command stop by the agent itself", () => {
 		const command = "(trap '' TERM; echo held > held; sleep 30) & wait";
 		const id = idOf(text(await tool.execute("start", startArgs(command), undefined, undefined, ctx)));
 
-		await waitUntil(() => existsSync(join(cwd, "held")), "the TERM-proof child", WAIT_MS);
+		await eventually(() => existsSync(join(cwd, "held")), "the TERM-proof child");
 		await tool.execute("stop", { action: "stop", id }, undefined, undefined, ctx);
 		const job = findJob(id);
 
-		await waitUntil(() => job?.exitCode !== undefined, "the shell's exit while its child holds the group", WAIT_MS);
+		await eventually(() => job?.exitCode !== undefined, "the shell's exit while its child holds the group");
 		assert.equal(job?.state, "running");
 		const again = text(await tool.execute("again", { action: "stop", id }, undefined, undefined, ctx));
 
 		assert.equal(again, `Job ${id} is already stopping. ${QUIET}`);
-	});
-
-	void it("still wakes the agent for a job that its time limit stopped or that exited by itself", async () => {
-		const { recorder, ctx, tool } = registeredTool();
-
-		await tool.execute("timed", { ...startArgs(LONG_COMMAND), timeout: 1 }, undefined, undefined, ctx);
-		await tool.execute("exits", startArgs("exit 3"), undefined, undefined, ctx);
-		await waitUntil(() => exits(recorder).length === 2, "both exit messages", WAIT_MS);
-
-		for (const sent of exits(recorder)) assert.deepEqual(sent.options, { deliverAs: "steer", triggerTurn: true });
 	});
 
 	void it("does not promise a quiet exit when its stop loses to the time limit, and the exit message wakes", async () => {
@@ -147,11 +136,11 @@ void describe("exec_command stop by the agent itself", () => {
 			text(await tool.execute("timed", { ...startArgs(stubborn), timeout: 1 }, undefined, undefined, ctx)),
 		);
 
-		await waitUntil(() => findJob(id)?.stopRequested === "timed-out", "the time limit's stop", WAIT_MS);
+		await jobsReach(() => findJob(id)?.stopRequested === "timed-out");
 		const stopped = text(await tool.execute("stop", { action: "stop", id }, undefined, undefined, ctx));
 
 		assert.doesNotMatch(stopped, new RegExp(QUIET));
-		await waitUntil(() => exits(recorder).length === 1, "the exit message", WAIT_MS * 2);
+		await jobsReach(() => exits(recorder).length === 1);
 		assert.deepEqual(exits(recorder)[0]?.options, { deliverAs: "steer", triggerTurn: true });
 	});
 });

@@ -7,14 +7,13 @@ import { stopBackgroundJobsAtSessionEnd } from "../../src/jobs/background-jobs-s
 import { registerBackgroundCommandTool } from "../../src/jobs/command/background-command.ts";
 import { registerSessionBash } from "../../src/jobs/command/session-bash.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
-import { afterEach, assert, createTestDir, describe, it, waitUntil, usePrivateAgentDir } from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, usePrivateAgentDir } from "../support/index.ts";
+import { jobsReach } from "../support/job-waits.ts";
 import { extensionContext, runStartEvent, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { callableTools, piExecuteTool } from "../support/pi-execute-tool.ts";
 
 usePrivateAgentDir();
-
-const WAIT_MS = 5000;
 
 const LONG_COMMAND = "sleep 30";
 
@@ -95,7 +94,7 @@ void describe("exec_command log lifetime", () => {
 		const { ctx, tool } = registeredTool();
 		const id = idOf(text(await tool.execute("c1", startArgs("echo logged"), undefined, undefined, ctx)));
 
-		await waitUntil(() => findJob(id)?.state === "exited", "the job's end", WAIT_MS);
+		await jobsReach(() => findJob(id)?.state === "exited");
 		const logPath = findJob(id)?.logPath ?? "";
 
 		rmSync(logPath);
