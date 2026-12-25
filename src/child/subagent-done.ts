@@ -32,7 +32,7 @@ import {
 } from "../jobs/command/child-exec-command-owner.ts";
 import { SESSION_JOBS } from "../jobs/background-jobs-session-end.ts";
 import { RECORDED_SESSION_WORK } from "../jobs/recorded-session-work.ts";
-import { installChildJobLifecycle } from "../jobs/command/child-job-lifecycle.ts";
+import { installChildJobLifecycle } from "./child-job-lifecycle.ts";
 import { paneIdentityLine } from "./pane-identity.ts";
 
 export interface SubagentDoneRuntime {
@@ -124,7 +124,7 @@ export default async function (pi: ExtensionAPI) {
 
 	if (!childHelperOwnsSessionBash()) return;
 	const registersTool = childHelperRegistersExecCommand(launchedDeniedTools());
-	const sessionBash = installChildJobLifecycle(pi, { exitRendererOnMove: !registersTool });
+	const sessionBash = installChildJobLifecycle(pi);
 
 	if (!registersTool) return;
 	const { default: installChildExecCommand } = await import("../jobs/command/child-exec-command.ts");

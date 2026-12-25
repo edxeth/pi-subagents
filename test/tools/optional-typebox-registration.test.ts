@@ -127,7 +127,7 @@ if (mode === "exit-sidecar-supersede") {
 		positiveRejected: values.map((value) => readPositiveJsonNumber(value) === undefined),
 	}));
 } else if (mode === "child-job-lifecycle") {
-	const { installChildJobLifecycle } = await import(new URL("jobs/command/child-job-lifecycle.ts", srcRootUrl));
+	const { installChildJobLifecycle } = await import(new URL("child/child-job-lifecycle.ts", srcRootUrl));
 	const sessionBash = installChildJobLifecycle({ ...pi, getAllTools: () => [], getActiveTools: () => [] });
 	process.stdout.write(JSON.stringify({ lifecycle: "installed", owned: sessionBash.owned() }));
 } else if (mode === "loader-failure") {

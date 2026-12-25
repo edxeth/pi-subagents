@@ -8,7 +8,7 @@ import { Value } from "typebox/value";
 import { findJob, stopAllJobs } from "../../src/jobs/background-jobs.ts";
 import { requestSubagentBatchStop, resetSubagentBatchStopRequest } from "../../src/child-run/coordinator-turn-stop.ts";
 import installChildExecCommand from "../../src/jobs/command/child-exec-command.ts";
-import { installChildJobLifecycle } from "../../src/jobs/command/child-job-lifecycle.ts";
+import { installChildJobLifecycle } from "../../src/child/child-job-lifecycle.ts";
 import childExtension from "../../src/child/subagent-done.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
 import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../support/index.ts";
@@ -124,8 +124,10 @@ void describe("exec_command from the child helper on the launch's opt-in (no cat
 	}
 
 	void it("registers the job tool and its exit renderer from the lifecycle module alone, without pi-subagents' catalog", async () => {
+		process.env.PI_SUBAGENT_EXEC_COMMAND = "1";
+
 		const live = await startSession(
-			[(pi) => installChildExecCommand(pi, installChildJobLifecycle(pi, { exitRendererOnMove: false }))],
+			[(pi) => installChildExecCommand(pi, installChildJobLifecycle(pi))],
 			childDir(false),
 		);
 

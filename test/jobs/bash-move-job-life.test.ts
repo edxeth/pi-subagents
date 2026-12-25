@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import { findJob } from "../../src/jobs/background-jobs.ts";
 import { moveForegroundCall } from "../../src/child-state/foreground-bash-calls.ts";
 import installChildExecCommand from "../../src/jobs/command/child-exec-command.ts";
-import { installChildJobLifecycle } from "../../src/jobs/command/child-job-lifecycle.ts";
+import { installChildJobLifecycle } from "../../src/child/child-job-lifecycle.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
 import { assert, usePrivateAgentDir, waitUntil } from "../support/index.ts";
 import { bashCall, done, movableBashSession, waitingCommand } from "../support/movable-bash-session.ts";
@@ -37,7 +37,7 @@ async function moveTheCall(h: Harness) {
 }
 
 function withExecCommand(pi: Parameters<typeof installChildJobLifecycle>[0]) {
-	installChildExecCommand(pi, installChildJobLifecycle(pi, { exitRendererOnMove: false }));
+	installChildExecCommand(pi, installChildJobLifecycle(pi));
 }
 
 void describe("a moved command after its call returned (ADR 0011)", () => {
@@ -58,6 +58,11 @@ void describe("a moved command after its call returned (ADR 0011)", () => {
 	});
 
 	void it("stops at exec_command's stop, with the stop line in the call's text", async (t) => {
+		process.env.PI_SUBAGENT_EXEC_COMMAND = "1";
+		t.after(() => {
+			delete process.env.PI_SUBAGENT_EXEC_COMMAND;
+		});
+
 		const h = await movableBashSession(
 			t,
 			(_request, index) => (index === 0 ? [bashCall("call-1", waitingCommand("never"))] : done()),
