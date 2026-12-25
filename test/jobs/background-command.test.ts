@@ -17,7 +17,7 @@ import { sweepLeftoverJobs } from "../../src/jobs/background-job-sweep.ts";
 import { admitJob, findJob, runningJobCount, stopAllJobs } from "../../src/jobs/background-jobs.ts";
 import { jobLogTempRoot } from "../../src/jobs/log/job-log-folders.ts";
 import { readProcessStart } from "../../src/process/process-table.ts";
-import { stopBackgroundJobsAtSessionEnd, unprovenStopWarning } from "../../src/jobs/background-jobs-session-end.ts";
+import { stopBackgroundJobsAtSessionEnd } from "../../src/jobs/background-jobs-session-end.ts";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { formatElapsed } from "../../src/text/elapsed-format.ts";
@@ -536,8 +536,8 @@ void describe("exec_command", () => {
 		);
 	});
 
-	void it("the session's end names a job whose process group was not seen stopped, so a user can stop it by hand", async () => {
-		const warnings: string[] = [];
+	void it("the session's end names a job whose process group was not seen stopped, so a user can stop it by hand", async (t) => {
+		const warned = t.mock.method(console, "warn");
 
 		const job = {
 			id: "j-dead",
@@ -551,11 +551,14 @@ void describe("exec_command", () => {
 		};
 
 		admitJob({ job, ended: Promise.resolve(job), stop: () => {}, cleanup: Promise.resolve(false) });
-		await stopBackgroundJobsAtSessionEnd((message) => warnings.push(message));
-		assert.deepEqual(warnings, [unprovenStopWarning(job)]);
-		assert.match(
-			warnings[0],
-			/^\[pi-subagents\] background job j-dead \(process group 4242\) was not seen stopped at the session's end; stop it by hand if it still runs: sleep 30$/,
+		await stopBackgroundJobsAtSessionEnd();
+		assert.deepEqual(
+			warned.mock.calls.map((call) => call.arguments),
+			[
+				[
+					"[pi-subagents] background job j-dead (process group 4242) was not seen stopped at the session's end; stop it by hand if it still runs: sleep 30",
+				],
+			],
 		);
 	});
 
