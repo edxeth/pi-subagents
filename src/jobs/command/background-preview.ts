@@ -4,6 +4,8 @@ import { hint, type Paint, PREVIEW_LINES } from "../../observe/subagent-status-p
 
 const ESC = String.fromCharCode(27);
 
+const EXPAND_KEY = "app.tools.expand";
+
 const STYLE = new RegExp(`${ESC}\\[[0-9;]*m`, "g");
 
 export interface Block {
@@ -37,7 +39,7 @@ export function hintRow(paint: Paint, hidden: number, noun: string, width: numbe
 	if (visibleWidth(full) <= width) return full;
 	const short = noun.split(" ")[0] ?? noun;
 
-	const key = paint.keyHint("app.tools.expand", "").trimEnd();
+	const key = paint.keyHint(EXPAND_KEY, "").trimEnd();
 	const compact = `${paint.theme.fg("muted", `… ${hidden} ${short} ·`)} ${key}`;
 
 	if (visibleWidth(compact) <= width) return compact;
@@ -72,8 +74,13 @@ export function hidingOf(draw: (expanded: boolean, keyHint: Paint["keyHint"]) =>
 	return { hidden: counted || readable(collapsed) !== readable(draw(true, keyHint)), counted } satisfies Hiding;
 }
 
+// WARNING: README (exec_command): one hint per view: a counted "… more lines" row already names the key.
+export function needsExpandHint(...parts: Hiding[]) {
+	return parts.some((part) => part.hidden) && !parts.some((part) => part.counted);
+}
+
 export function expandHintText(keyText: KeybindingHints["keyText"]) {
-	const key = keyText("app.tools.expand");
+	const key = keyText(EXPAND_KEY);
 
 	return key === "" ? "" : ` (${key} to expand)`;
 }

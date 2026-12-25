@@ -22,6 +22,7 @@ import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { formatElapsed } from "../../src/text/elapsed-format.ts";
 import { registerBackgroundCommandTool } from "../../src/jobs/command/background-command.ts";
+import { registerSessionBash } from "../../src/jobs/command/session-bash.ts";
 import {
 	EXEC_COMMAND_TOOL_NAME,
 	ORCHESTRATOR_ALLOWED_TOOL_NAMES,
@@ -70,7 +71,7 @@ function registered(shouldRegister: (name: string) => boolean = () => true) {
 
 	recorder.builtinToolNames.add("bash");
 	recorder.setActiveTools(["bash"]);
-	registerBackgroundCommandTool(recorder.api, shouldRegister);
+	registerBackgroundCommandTool(recorder.api, shouldRegister, registerSessionBash(recorder.api));
 	recorder.emit(
 		{ type: "session_start", reason: "startup" },
 		extensionContext({ cwd, ui: recordingUi({ theme: rendererTheme() }) }),

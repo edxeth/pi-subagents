@@ -1,17 +1,9 @@
-import type {
-	AgentToolResult,
-	AgentToolUpdateCallback,
-	BashToolDetails,
-	ExtensionToolContext,
-} from "@earendil-works/pi-coding-agent";
+import type { AgentToolUpdateCallback, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { currentRunId, type MoveOutcome, type MoveRequest, registerForegroundCall } from "../foreground-bash-calls.ts";
 import type { MovedJob } from "./moved-bash-job.ts";
+import { type BashDetails, type BashResult, resultText } from "./pi-bash-result.ts";
 
-type MoveModule = (typeof import("./moved-bash-job.ts"))["default"];
-
-type BashDetails = BashToolDetails | undefined;
-
-type BashResult = AgentToolResult<BashDetails>;
+type MoveModule = Pick<typeof import("./moved-bash-job.ts"), "commitMove">;
 
 export interface OpenCall {
 	name: string;
@@ -135,7 +127,7 @@ export async function runMovableCall(deps: MovableCallDeps) {
 			command: deps.params.command,
 			startedAt,
 			timeoutSeconds: deps.params.timeout,
-			output: module.partialText(latest),
+			output: resultText(latest),
 			latestDetails: latest?.details,
 			cwd: deps.ctx.cwd,
 			sessionId: deps.ctx.sessionManager.getSessionId(),

@@ -9,23 +9,12 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { type JobShell, listJobs } from "../background-jobs.ts";
-import { isCoordinatorOnlyTurnStop } from "../../child-run/coordinator-turn-stop.ts";
 import { DISABLE_DURABLE_TURN_ENV, durableTurnEnabled } from "../../child-run/durable-turn.ts";
-import {
-	closeBashMoves,
-	noteRunStart,
-	reopenBashMoves,
-	setBashUnavailable,
-	setMoveRefusal,
-} from "../foreground-bash-calls.ts";
+import { noteRunStart, reopenBashMoves, setBashUnavailable, setMoveRefusal } from "../foreground-bash-calls.ts";
+import { EXIT_MESSAGE_TYPE } from "./exit-message-type.ts";
 import { runMovableCall, type OpenCall } from "./movable-bash-call.ts";
+import { BASH_TOOL_NAME, isBuiltinTool, startedResult } from "./pi-bash-result.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../tools/tool-names.ts";
-
-const BUILTIN_SOURCE_PREFIX = "builtin:";
-
-const BASH_TOOL_NAME = "bash";
-
-const EXIT_MESSAGE_TYPE = "background_command_exit";
 
 export type BackgroundStart = (command: string, shell: JobShell) => string;
 
@@ -42,8 +31,6 @@ const NO_BASH_REASON = "this session has no bash tool";
 
 const DURABLE_TURN_OFF_REASON = `this pi -p session has its durable turn turned off (${DISABLE_DURABLE_TURN_ENV}=1), so it would end before a moved command`;
 
-const loadMove = async () => (await import("./moved-bash-job.ts")).default;
-
 export interface SessionBashOptions {
 	exitRendererOnMove?: boolean;
 }
@@ -55,6 +42,11 @@ export interface SessionBash {
 
 const TURNED_AWAY =
 	"Turned away by pi-subagents: the background start runs this command through the session's bash, which another extension replaced.";
+
+// WARNING: ADR 0008: asked again after every await of a start, so a call stopped meanwhile starts nothing.
+export function refuseStoppedStart(signal: AbortSignal | undefined) {
+	if (signal?.aborted) throw new Error("Not started: the call was stopped before the job started.");
+}
 
 function callerOf(toolCallId: string) {
 	const slash = toolCallId.lastIndexOf("/");
@@ -128,7 +120,7 @@ export function registerSessionBash(pi: ExtensionAPI, options: SessionBashOption
 	};
 
 	const loadMoveWithRenderer = async () => {
-		const module = await loadMove();
+		const module = await import("./moved-bash-job.ts");
 
 		await registerExitRenderer();
 
@@ -149,11 +141,6 @@ export function registerSessionBash(pi: ExtensionAPI, options: SessionBashOption
 		setBashUnavailable(optedOut ? DISABLED_REASON : REPLACED_REASON);
 
 		if (rendererPending && exitMessageCanShow(ctx)) await registerExitRenderer();
-	});
-
-	pi.on("session_shutdown", (event) => {
-		if (isCoordinatorOnlyTurnStop(event) || event.reason === "reload") return;
-		closeBashMoves();
 	});
 
 	pi.on("agent_start", () => noteRunStart());
@@ -186,7 +173,7 @@ export function registerSessionBash(pi: ExtensionAPI, options: SessionBashOption
 	function registerOwnBash(ctx: { cwd: string }) {
 		if (optedOut || ownSource !== undefined || !pi.getActiveTools().includes(BASH_TOOL_NAME)) return;
 
-		if (!bashInEffect()?.sourceInfo.path.startsWith(BUILTIN_SOURCE_PREFIX)) return;
+		if (!isBuiltinTool(bashInEffect())) return;
 		const settings = SettingsManager.inMemory(pi.getSettings());
 
 		const shellOptions: BashToolOptions = {
@@ -220,21 +207,14 @@ export function registerSessionBash(pi: ExtensionAPI, options: SessionBashOption
 				pendingStarts.delete(caller);
 				const shell = await jobShell(shellOptions, { toolCallId, command: params.command, signal, ctx: toolCtx });
 
-				// WARNING: the resolution awaits, and its exec ignores the signal: a call stopped meanwhile starts nothing (ADR 0008).
-				if (signal?.aborted) throw new Error("Not started: the call was stopped before the job started.");
+				refuseStoppedStart(signal);
 
 				if (!owned()) {
 					pending.turnedAway = true;
 					throw new Error(TURNED_AWAY);
 				}
 
-				const text = pending.start(params.command, shell);
-
-				return {
-					content: [{ type: "text", text }],
-					details: undefined,
-					structuredContent: { output: text, truncated: false, exit_code: 0, wall_time_seconds: 0 },
-				};
+				return startedResult(pending.start(params.command, shell));
 			},
 		});
 		ownSource = bashInEffect()?.sourceInfo.path;

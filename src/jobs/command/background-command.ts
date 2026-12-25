@@ -1,9 +1,7 @@
 import type { AgentToolResult, ExtensionAPI, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { mkdirSync } from "node:fs";
-import { join } from "node:path";
 import { type Static, Type } from "typebox";
-import { STOP_ESCALATION_MS } from "../background-job-group.ts";
-import { jobRecordsDir, removeJobRecord, writeJobRecord } from "../background-job-records.ts";
+import { removeJobRecord, writeJobRecord } from "../background-job-records.ts";
 import {
 	type BackgroundJob,
 	findJob,
@@ -15,15 +13,25 @@ import {
 	stopJob,
 	stopLeftovers,
 } from "../background-jobs.ts";
-import { listJobText, stateText, unknownJobText } from "./background-command-text.ts";
 import { installJobWidget } from "../overlay/job-widget.ts";
-import { jobLogFileName, jobLogFolderForJobs, startInJobLogFolder } from "../log/job-log-folders.ts";
 import { readProcessStart } from "../../process/process-table.ts";
 import { checkedTitle } from "./job-title.ts";
-import { leftoversText, named, pidList } from "./background-exit-text.ts";
-import { DEFAULT_TAIL_LINES, jobExitReporter, logExcerpt, shownLogTail } from "./background-exit-report.ts";
+import {
+	DEFAULT_TAIL_LINES,
+	KILL_AFTER,
+	leftoversText,
+	listJobText,
+	named,
+	pidList,
+	processCount,
+	stateText,
+	unknownJobText,
+} from "./job-wording.ts";
+import { jobExitReporter, logExcerpt, shownLogTail } from "./background-exit-report.ts";
+import { BASH_TOOL_NAME, resultText } from "./pi-bash-result.ts";
 import { startThroughReplacedBash } from "./replaced-bash-jobs.ts";
-import { registerSessionBash, type SessionBash } from "./session-bash.ts";
+import { refuseStoppedStart, type SessionBash } from "./session-bash.ts";
+import { startInSessionLogFolder } from "./session-job-start.ts";
 import {
 	type BackgroundDisplay,
 	endedStopDisplay,
@@ -178,13 +186,6 @@ interface SpawnedJob {
 	job?: BackgroundJob;
 }
 
-function resultText(result: { content?: Array<{ type: string; text?: string }> }) {
-	return (result.content ?? [])
-		.filter((block) => block.type === "text")
-		.map((block) => block.text ?? "")
-		.join("\n");
-}
-
 async function ownerBirth() {
 	try {
 		return { pid: process.pid, startedAt: await readProcessStart(process.pid) };
@@ -200,7 +201,7 @@ type OwnerBirth = Awaited<ReturnType<typeof ownerBirth>>;
 export function registerBackgroundCommandTool(
 	pi: ExtensionAPI,
 	shouldRegister: (name: string) => boolean,
-	sessionBash: SessionBash = registerSessionBash(pi),
+	sessionBash: SessionBash,
 ) {
 	if (!shouldRegister(EXEC_COMMAND_TOOL_NAME)) return;
 	const { report, reportCleanup } = jobExitReporter(pi);
@@ -211,25 +212,23 @@ export function registerBackgroundCommandTool(
 
 	async function startAsOwnBashCall(
 		toolCallId: string,
-		request: { title: string; command: string; timeout?: number },
+		request: { title: string; command: string; timeLimitMs: number | undefined },
 		owner: OwnerBirth,
 		ctx: ExtensionToolContext,
 	) {
 		const sessionId = ctx.sessionManager.getSessionId();
 		const { cwd } = ctx;
-		const recordsDir = jobRecordsDir(cwd);
-		const logFolder = jobLogFolderForJobs(sessionId, recordsDir);
 		const spawned: SpawnedJob = {};
 
 		const startOwnJob = (command: string, shell: JobShell) => {
-			spawned.job = startInJobLogFolder(logFolder, sessionId, recordsDir, (folder) =>
+			spawned.job = startInSessionLogFolder(sessionId, cwd, ({ recordsDir, logPathFor }) =>
 				startJob({
 					title: request.title,
 					command,
 					shell,
 					cwd,
-					timeoutMs: request.timeout === undefined ? undefined : request.timeout * MS_PER_SECOND,
-					logPathFor: (id) => join(folder, jobLogFileName(id)),
+					timeoutMs: request.timeLimitMs,
+					logPathFor,
 					onEnd: report,
 					onOperatorCleanup: reportCleanup,
 					recordsDir,
@@ -263,7 +262,7 @@ export function registerBackgroundCommandTool(
 		let outcome: Awaited<ReturnType<ExtensionToolContext["executeTool"]>>;
 
 		try {
-			outcome = await ctx.executeTool("bash", { command: request.command });
+			outcome = await ctx.executeTool(BASH_TOOL_NAME, { command: request.command });
 		} finally {
 			expectation.release();
 		}
@@ -279,45 +278,32 @@ export function registerBackgroundCommandTool(
 		if (!params.command) throw new Error("Refused: action start needs a command.");
 		const title = checkedTitle(params.title);
 
-		if (signal?.aborted) throw new Error("Not started: the call was stopped before the job started.");
+		refuseStoppedStart(signal);
 
-		if (!ctx.tools.some((tool) => tool.name === "bash")) {
+		if (!ctx.tools.some((tool) => tool.name === BASH_TOOL_NAME)) {
 			throw new Error("Refused: this session has no bash tool, so exec_command cannot run a shell command.");
 		}
 
-		const sessionId = ctx.sessionManager.getSessionId();
+		const { command } = params;
+		const timeLimitMs = params.timeout === undefined ? undefined : params.timeout * MS_PER_SECOND;
+
 		// WARNING: read the owner first: no later await may separate the check of the bash in effect from the bash call.
 		const owner = sessionBash.owned() ? await ownerBirth() : undefined;
 
-		if (signal?.aborted) throw new Error("Not started: the call was stopped before the job started.");
+		refuseStoppedStart(signal);
 
 		const own =
 			owner !== undefined && sessionBash.owned()
-				? await startAsOwnBashCall(toolCallId, { title, command: params.command, timeout: params.timeout }, owner, ctx)
+				? await startAsOwnBashCall(toolCallId, { title, command, timeLimitMs }, owner, ctx)
 				: undefined;
 
-		if (own === undefined && signal?.aborted) {
-			throw new Error("Not started: the call was stopped before the job started.");
-		}
+		if (own === undefined) refuseStoppedStart(signal);
 
-		const { command } = params;
-
-		const startReplaced = () => {
-			const recordsDir = jobRecordsDir(ctx.cwd);
-			const logFolder = jobLogFolderForJobs(sessionId, recordsDir);
-
-			return startInJobLogFolder(logFolder, sessionId, recordsDir, (folder) =>
-				startThroughReplacedBash(ctx, {
-					title,
-					command,
-					timeoutSeconds: params.timeout,
-					logPathFor: (id) => join(folder, jobLogFileName(id)),
-					onEnd: report,
-				}),
+		const job =
+			own ??
+			startInSessionLogFolder(ctx.sessionManager.getSessionId(), ctx.cwd, ({ logPathFor }) =>
+				startThroughReplacedBash(ctx, { title, command, timeLimitMs, logPathFor, onEnd: report }),
 			);
-		};
-
-		const job = own ?? startReplaced();
 
 		const structured: StructuredResult = {
 			action: "start",
@@ -411,12 +397,10 @@ export function registerBackgroundCommandTool(
 				const ended = { ...base, display: endedStopDisplay(job, job.leftovers ?? seen, outcome, Date.now()) };
 
 				if (outcome === "signaled" && job.leftovers?.kind === "processes") {
-					const count = job.leftovers.members.length;
-
 					return textResult(
-						`Stopping the ${count} ${count === 1 ? "process" : "processes"} job ${job.id} left behind ` +
-							`(${pidList(job.leftovers.members.map((member) => member.pid))}): SIGTERM now, SIGKILL after ` +
-							`${STOP_ESCALATION_MS / MS_PER_SECOND} s. No exit message follows.`,
+						`Stopping the ${processCount(job.leftovers.members.length)} job ${job.id} left behind ` +
+							`(${pidList(job.leftovers.members.map((member) => member.pid))}): SIGTERM now, ${KILL_AFTER}. ` +
+							`No exit message follows.`,
 						ended,
 						facts,
 					);
@@ -461,11 +445,7 @@ export function registerBackgroundCommandTool(
 				return textResult(`Stopping job ${job.id}: its bash call is aborted.${quiet}`, stopping, facts);
 			}
 
-			return textResult(
-				`Stopping job ${job.id}: SIGTERM now, SIGKILL after ${STOP_ESCALATION_MS / MS_PER_SECOND} s.${quiet}`,
-				stopping,
-				facts,
-			);
+			return textResult(`Stopping job ${job.id}: SIGTERM now, ${KILL_AFTER}.${quiet}`, stopping, facts);
 		},
 	});
 }

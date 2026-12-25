@@ -18,7 +18,8 @@ import { ownJobs } from "../../src/jobs/overlay/jobs-source.ts";
 import { FixtureTui, usePrivateAgentDir } from "../support/index.ts";
 import { stripAnsi } from "../support/overlay-harness.ts";
 import { registerBackgroundCommandTool } from "../../src/jobs/command/background-command.ts";
-import { exitWakesAgent } from "../../src/jobs/command/background-exit-text.ts";
+import { registerSessionBash } from "../../src/jobs/command/session-bash.ts";
+import { exitWakesAgent } from "../../src/jobs/command/background-exit-report.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
 import { afterEach, assert, createTestDir, describe, it, waitUntil, writeExecutable } from "../support/index.ts";
 import { extensionContext, recordingUi, runStartEvent, toolContext } from "../support/extension-context.ts";
@@ -45,7 +46,7 @@ function registeredTool() {
 	process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifact-root");
 	recorder.builtinToolNames.add("bash");
 	recorder.setActiveTools(["bash"]);
-	registerBackgroundCommandTool(recorder.api, () => true);
+	registerBackgroundCommandTool(recorder.api, () => true, registerSessionBash(recorder.api));
 	recorder.emit(
 		{ type: "session_start", reason: "startup" },
 		extensionContext({ cwd, ui: recordingUi({ theme: rendererTheme() }) }),

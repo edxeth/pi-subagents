@@ -19,7 +19,7 @@ import {
 	callLanguage,
 	inlineCall,
 } from "./subagent-status-paint.ts";
-import { jobCommandRows, jobHead } from "../jobs/command/job-row-paint.ts";
+import { jobCommandRows, jobHeadParts } from "../jobs/command/job-row-paint.ts";
 
 function jobOutputBound(paint: Paint) {
 	return {
@@ -37,7 +37,7 @@ function jobOutputLines(job: DisplayJob) {
 
 function jobRows(jobs: DisplayJob[], paint: Paint) {
 	return jobs.flatMap((job) => {
-		const lines = [...jobHead(job, paint), ...jobCommandRows(job, paint)];
+		const lines = [...jobHeadParts(job, paint).rows, ...jobCommandRows(job, paint)];
 
 		lines.push(...textPreview(job.output ?? [], "toolOutput", paint, "end", "  "));
 
@@ -104,7 +104,7 @@ function collapsedBody(
 	} satisfies Bound<string>;
 
 	const jobs = display.jobs ?? [];
-	const heads = jobs.map((job) => jobHead(job, paint).map(fit));
+	const heads = jobs.map((job) => jobHeadParts(job, paint).rows.map(fit));
 	const tail = summaryTail(display, paint).map(fit);
 	const fixed = top.length + (call ? 1 : 0) + heads.reduce((sum, head) => sum + head.length, 0) + tail.length;
 	const codeRows = code ? rowsOf(code, paint.width).length - 1 : 0;

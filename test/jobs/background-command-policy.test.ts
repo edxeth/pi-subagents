@@ -19,6 +19,7 @@ import {
 	stopAllJobs,
 } from "../../src/jobs/background-jobs.ts";
 import { registerBackgroundCommandTool } from "../../src/jobs/command/background-command.ts";
+import { registerSessionBash } from "../../src/jobs/command/session-bash.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
 import {
 	afterEach,
@@ -161,7 +162,7 @@ function session(bash: Bash, gate?: (command: string) => string | undefined, she
 
 		return reason ? { block: true, reason } : undefined;
 	});
-	registerBackgroundCommandTool(recorder.api, () => true);
+	registerBackgroundCommandTool(recorder.api, () => true, registerSessionBash(recorder.api));
 	recorder.emit(
 		{ type: "session_start", reason: "startup" },
 		extensionContext({ cwd, ui: recordingUi({ theme: rendererTheme() }) }),
@@ -450,7 +451,7 @@ void describe("exec_command policy in a Pi session with other extensions", () =>
 					earlier = pi;
 				},
 				(pi) => {
-					registerBackgroundCommandTool(pi, () => true);
+					registerBackgroundCommandTool(pi, () => true, registerSessionBash(pi));
 				},
 			],
 			dir,
@@ -490,7 +491,7 @@ void describe("exec_command policy in a Pi session with other extensions", () =>
 					});
 				},
 				(pi) => {
-					registerBackgroundCommandTool(pi, () => true);
+					registerBackgroundCommandTool(pi, () => true, registerSessionBash(pi));
 				},
 			],
 			dir,
@@ -542,7 +543,7 @@ void describe("exec_command policy in a Pi session with other extensions", () =>
 					});
 				},
 				(pi) => {
-					registerBackgroundCommandTool(pi, () => true);
+					registerBackgroundCommandTool(pi, () => true, registerSessionBash(pi));
 				},
 			],
 			dir,
@@ -588,7 +589,7 @@ void describe("exec_command policy in a Pi session with other extensions", () =>
 					earlier = pi;
 				},
 				(pi) => {
-					registerBackgroundCommandTool(pi, () => true);
+					registerBackgroundCommandTool(pi, () => true, registerSessionBash(pi));
 				},
 				(pi) => {
 					pi.on("tool_call", async (event) => {
@@ -641,7 +642,7 @@ void describe("exec_command policy in a Pi session with other extensions", () =>
 					});
 				},
 				(pi) => {
-					registerBackgroundCommandTool(pi, () => true);
+					registerBackgroundCommandTool(pi, () => true, registerSessionBash(pi));
 				},
 			],
 			dir,
@@ -677,7 +678,7 @@ void describe("exec_command policy when the launcher opted out of the takeover",
 		const live = await startSession(
 			[
 				(pi) => {
-					registerBackgroundCommandTool(pi, () => true);
+					registerBackgroundCommandTool(pi, () => true, registerSessionBash(pi));
 				},
 			],
 			dir,

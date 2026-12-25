@@ -12,7 +12,7 @@ import {
 	setBashUnavailable,
 } from "../foreground-bash-calls.ts";
 import { runMovableCall } from "../command/movable-bash-call.ts";
-import moveModule from "../command/moved-bash-job.ts";
+import * as moveModule from "../command/moved-bash-job.ts";
 import { toolContext } from "../../../test/support/extension-context.ts";
 import { assert, createTestDir } from "../../../test/support/index.ts";
 import { resetRuntimeSlots } from "../../../test/support/runtime-slots.ts";

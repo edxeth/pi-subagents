@@ -12,7 +12,7 @@ const CONTROLS = /[\u0000-\u001f\u007f-\u009f]/;
 
 const LAYOUT_CHARS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\u2028\u2029]/;
 
-// oxlint-disable-next-line no-control-regex -- control characters are what a drawn title escapes
+// oxlint-disable-next-line no-control-regex -- control characters are what shown text escapes
 const SHOWN_ESCAPES = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\u2028\u2029]/g;
 
 const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
@@ -85,6 +85,10 @@ function escapeOne(char: string) {
 	return `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`;
 }
 
+export function escapeHidden(text: string) {
+	return text.replace(SHOWN_ESCAPES, escapeOne);
+}
+
 export function shownTitle(title: string) {
-	return title.replace(LONE_SURROGATES, escapeOne).replace(SHOWN_ESCAPES, escapeOne).replace(EDGE_SPACES, "");
+	return escapeHidden(title.replace(LONE_SURROGATES, escapeOne)).replace(EDGE_SPACES, "");
 }

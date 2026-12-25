@@ -1,9 +1,7 @@
 import { type ExtensionAPI, highlightCode, type Theme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { Type } from "typebox";
-import { Value } from "typebox/value";
 import { formatElapsed } from "../../text/elapsed-format.ts";
-import { type ExitDisplay, ExitDisplaySchema, logIsUnknown } from "./background-command-display.ts";
+import { type ExitDisplay, type ExitFacts, logIsUnknown, readExitDetails } from "./background-command-display.ts";
 import {
 	codeBlock,
 	contentText,
@@ -13,35 +11,29 @@ import {
 	noteRows,
 	tailLines,
 	warningRows,
-} from "./background-command-render.ts";
-import { blockRows, expandHintText, fitRow, hidingOf, titleRows, wrapRows } from "./background-preview.ts";
+} from "./job-box-rows.ts";
+import {
+	blockRows,
+	expandHintText,
+	fitRow,
+	hidingOf,
+	needsExpandHint,
+	titleRows,
+	wrapRows,
+} from "./background-preview.ts";
+import { EXIT_MESSAGE_TYPE } from "./exit-message-type.ts";
 import { createSubagentMessageBox } from "../../messaging/tool/message-box.ts";
 import type { DisplayState } from "../../observe/subagent-status-display.ts";
 import { codeLines, type Highlight, icon, oneLine, type Paint } from "../../observe/subagent-status-paint.ts";
 import { shownTitle } from "./job-title.ts";
 import { inlineText, untrustedText } from "../../observe/subagent-status-safe-display.ts";
 
-const ID = Type.Object({ id: Type.String() });
-
-const STATE = Type.Object({ state: Type.String() });
-
-const EXIT_CODE = Type.Object({ exitCode: Type.Union([Type.Number(), Type.Null()]) });
-
-const LOG_PATH = Type.Object({ logPath: Type.String() });
-
-const DISPLAY = Type.Object({ display: ExitDisplaySchema });
-
-interface ExitFacts {
-	id: string | undefined;
-	state: string | undefined;
-	exitCode: number | null | undefined;
-	logPath: string | undefined;
-	display: ExitDisplay | undefined;
-}
-
-function told(display: ExitDisplay | undefined, prefix: string) {
-	return display?.outcome.startsWith(prefix) === true ? display.outcome : prefix;
-}
+const OUTCOME_WITHOUT_DISPLAY = new Map([
+	["exited", "ended by a signal"],
+	["stopped", "stopped"],
+	["timed-out", "timed out"],
+	["failed", "failed"],
+]);
 
 function exited(display: ExitDisplay | undefined, code: number) {
 	const after = display === undefined ? "" : ` after ${formatElapsed(display.elapsedSeconds)}`;
@@ -49,27 +41,15 @@ function exited(display: ExitDisplay | undefined, code: number) {
 	return `exited ${code}${after}`;
 }
 
-function outcomeOf(facts: ExitFacts) {
-	const { state, exitCode, display } = facts;
-
+function outcomeOf({ state, exitCode, display }: ExitFacts) {
 	if (display?.cleanup === true) return display.outcome;
 
-	switch (state) {
-		case undefined:
-			return "ended";
-		case "exited":
-			if (exitCode !== null && exitCode !== undefined) return exited(display, exitCode);
+	if (state === undefined) return "ended";
 
-			return display?.outcome.startsWith("ended by") === true ? display.outcome : "ended by a signal";
-		case "stopped":
-			return told(display, "stopped");
-		case "timed-out":
-			return told(display, "timed out");
-		case "failed":
-			return display?.outcome.startsWith("failed") === true ? display.outcome : "failed";
-		default:
-			return state;
-	}
+	if (state === "exited" && exitCode !== null && exitCode !== undefined) return exited(display, exitCode);
+	const bare = OUTCOME_WITHOUT_DISPLAY.get(state);
+
+	return bare === undefined ? state : (display?.outcome ?? bare);
 }
 
 function stateOf(facts: ExitFacts) {
@@ -167,17 +147,8 @@ function background(state: DisplayState, theme: Theme) {
 }
 
 export function registerBackgroundExitRenderer(pi: ExtensionAPI, highlight: Highlight = highlightCode) {
-	pi.registerMessageRenderer("background_command_exit", (message, options, theme) => {
-		const { details } = message;
-
-		const facts = {
-			id: Value.Check(ID, details) ? details.id : undefined,
-			state: Value.Check(STATE, details) ? details.state : undefined,
-			exitCode: Value.Check(EXIT_CODE, details) ? details.exitCode : undefined,
-			logPath: Value.Check(LOG_PATH, details) ? details.logPath : undefined,
-			display: Value.Check(DISPLAY, details) ? details.display : undefined,
-		} satisfies ExitFacts;
-
+	pi.registerMessageRenderer(EXIT_MESSAGE_TYPE, (message, options, theme) => {
+		const facts = readExitDetails(message);
 		const state = stateOf(facts);
 		const content = contentText(message.content);
 
@@ -191,9 +162,9 @@ export function registerBackgroundExitRenderer(pi: ExtensionAPI, highlight: High
 
 				if (options.expanded) return draw(true, keyHint, "").join("\n");
 				const hiding = hidingOf((expanded, hints) => draw(expanded, hints, ""), keyHint);
-				const short = hiding.hidden && !hiding.counted;
+				const hintText = needsExpandHint(hiding) ? expandHintText((binding) => options.keyText(binding)) : "";
 
-				return draw(false, keyHint, short ? expandHintText((binding) => options.keyText(binding)) : "").join("\n");
+				return draw(false, keyHint, hintText).join("\n");
 			},
 			background(state, theme),
 		);

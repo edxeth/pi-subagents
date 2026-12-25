@@ -6,7 +6,7 @@ import { type BackgroundJob, findJob, stopAllJobs } from "../background-jobs.ts"
 import { currentRunId, listForegroundCalls, moveForegroundCall, setBashUnavailable } from "../foreground-bash-calls.ts";
 import { listDisplay, statusDisplay } from "../command/background-command-display.ts";
 import { runMovableCall } from "../command/movable-bash-call.ts";
-import moveModule from "../command/moved-bash-job.ts";
+import * as moveModule from "../command/moved-bash-job.ts";
 import { toolContext } from "../../../test/support/extension-context.ts";
 import { assert, createTestDir, waitUntil } from "../../../test/support/index.ts";
 import { resetRuntimeSlots } from "../../../test/support/runtime-slots.ts";

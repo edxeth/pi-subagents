@@ -80,6 +80,8 @@ const { after, describe, FixtureTui, it, usePrivateAgentDir, waitUntil } =
 
 const { registerBackgroundCommandTool } = await import("../background-command.ts");
 
+const { registerSessionBash } = await import("../session-bash.ts");
+
 const { renderBackgroundResult } = await import("../background-command-render.ts");
 
 const { extensionContext, recordingUi, runStartEvent, toolContext } =
@@ -115,7 +117,7 @@ void describe("background jobs across /reload", () => {
 		);
 		recorder.builtinToolNames.add("bash");
 		recorder.setActiveTools(["bash"]);
-		registerBackgroundCommandTool(recorder.api, () => true);
+		registerBackgroundCommandTool(recorder.api, () => true, registerSessionBash(recorder.api));
 		recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, ui }));
 		recorder.emit(runStartEvent(cwd), extensionContext({ cwd }));
 

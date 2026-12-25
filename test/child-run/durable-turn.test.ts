@@ -6,7 +6,7 @@ import type { ExtensionAPI, ExtensionFactory } from "@earendil-works/pi-coding-a
 import { ATTENTION_ALERT_MESSAGE_TYPE } from "../../src/alerts/alert-message.ts";
 import { installAttentionAlerts, type PassClock } from "../../src/alerts/attention-alerts.ts";
 import { startJob, stopAllJobs, stopJob } from "../../src/jobs/background-jobs.ts";
-import { exitWakesAgent } from "../../src/jobs/command/background-exit-text.ts";
+import { exitWakesAgent } from "../../src/jobs/command/background-exit-report.ts";
 import { durableTurnHolding, installDurableTurn } from "../../src/child-run/durable-turn.ts";
 import { formatElapsed } from "../../src/text/elapsed-format.ts";
 import { parentMessageSink } from "../../src/messaging/parent-delivery.ts";

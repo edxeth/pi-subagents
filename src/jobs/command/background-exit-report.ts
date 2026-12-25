@@ -1,37 +1,26 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import {
-	formatBinaryBytes,
-	LOG_SIZE_LIMIT_BYTES,
-	LOG_TAIL_BYTES,
-	readLogTail,
-	type LogTail,
-} from "../log/background-job-log.ts";
+import { formatBinaryBytes, LOG_TAIL_BYTES, readLogTail, type LogTail } from "../log/background-job-log.ts";
 import { pruneAllJobLogs } from "../log/background-job-log-retention.ts";
-import type { Leftovers } from "../background-job-group.ts";
-import type { BackgroundJob, JobState, OperatorCleanup } from "../background-jobs.ts";
+import type { BackgroundJob, OperatorCleanup } from "../background-jobs.ts";
 import { GONE_LOG_REASON } from "../log/job-log-folders.ts";
 import { parentMessageSink } from "../../messaging/parent-delivery.ts";
-import { cleanupDetails, type ExitDisplay, exitDisplay } from "./background-command-display.ts";
-import { stateText } from "./background-command-text.ts";
-import { cleanupText, exitWakesAgent, leftoversText, named, operatorText } from "./background-exit-text.ts";
+import { cleanupDetails, type ExitMessageDetails, exitDisplay } from "./background-command-display.ts";
+import { EXIT_MESSAGE_TYPE } from "./exit-message-type.ts";
+import {
+	cleanupText,
+	DEFAULT_TAIL_LINES,
+	leftoversText,
+	logCutText,
+	named,
+	operatorText,
+	stateText,
+} from "./job-wording.ts";
 import { terminalShownLine } from "../log/terminal-log-text.ts";
 
-export const DEFAULT_TAIL_LINES = 20;
-
-interface ExitDetails {
-	id: string;
-	state: JobState;
-	exitCode: number | null | undefined;
-	logPath: string;
-	logCuts?: number;
-	leftovers?: Leftovers;
-	display?: ExitDisplay;
-}
-
 function cutText(job: BackgroundJob) {
-	if (job.logCuts === 0) return "";
+	const cut = logCutText(job);
 
-	return ` (cut ${job.logCuts === 1 ? "once" : `${job.logCuts} times`} at ${formatBinaryBytes(LOG_SIZE_LIMIT_BYTES)})`;
+	return cut === undefined ? "" : ` (${cut})`;
 }
 
 export function shownLogTail(logPath: string, lines: number) {
@@ -71,7 +60,7 @@ function pruneAtJobEnd(job: BackgroundJob) {
 	}
 }
 
-function movedCallText(job: BackgroundJob) {
+function savedOutputText(job: BackgroundJob) {
 	const saved = job.fullOutputPath === undefined ? "" : ` Pi saved the whole output to ${job.fullOutputPath}.`;
 	const logError = job.logError === undefined ? "" : ` The job's log could not be written: ${job.logError}.`;
 
@@ -90,6 +79,10 @@ function readExitTail(logPath: string) {
 	}
 }
 
+export function exitWakesAgent(job: BackgroundJob) {
+	return job.operatorStop?.wake ?? job.agentStop !== "seen-stopped";
+}
+
 export function jobExitReporter(pi: Pick<ExtensionAPI, "sendMessage">) {
 	const sink = parentMessageSink(pi);
 
@@ -105,16 +98,16 @@ export function jobExitReporter(pi: Pick<ExtensionAPI, "sendMessage">) {
 
 		const text =
 			`Background job ${named(job)} ${stateText(job)}: ${job.command}.` +
-			`${leftoversText(job)}${operatorText(job)}${movedCallText(job)}${prune} ${excerpt}`;
+			`${leftoversText(job)}${operatorText(job)}${savedOutputText(job)}${prune} ${excerpt}`;
 
-		const details: ExitDetails = { id: job.id, state: job.state, exitCode: job.exitCode, logPath: job.logPath };
+		const details: ExitMessageDetails = { id: job.id, state: job.state, exitCode: job.exitCode, logPath: job.logPath };
 
 		if (job.logCuts > 0) details.logCuts = job.logCuts;
 
 		if (job.leftovers !== undefined) details.leftovers = job.leftovers;
 		details.display = exitDisplay(job, { tail, pruneError, readError });
 		sink.sendMessage(
-			{ customType: "background_command_exit", content: text, display: true, details },
+			{ customType: EXIT_MESSAGE_TYPE, content: text, display: true, details },
 			{ deliverAs: "steer", triggerTurn: exitWakesAgent(job) },
 		);
 	}
@@ -122,11 +115,11 @@ export function jobExitReporter(pi: Pick<ExtensionAPI, "sendMessage">) {
 	function reportCleanup(job: BackgroundJob, cleanup: OperatorCleanup) {
 		if (job.stoppedBySessionEnd) return;
 
-		const details: ExitDetails = cleanupDetails(job, cleanup);
+		const details: ExitMessageDetails = cleanupDetails(job, cleanup);
 
 		sink.sendMessage(
-			{ customType: "background_command_exit", content: cleanupText(job, cleanup), display: true, details },
-			{ deliverAs: "steer", triggerTurn: job.operatorStop?.wake ?? true },
+			{ customType: EXIT_MESSAGE_TYPE, content: cleanupText(job, cleanup), display: true, details },
+			{ deliverAs: "steer", triggerTurn: exitWakesAgent(job) },
 		);
 	}
 

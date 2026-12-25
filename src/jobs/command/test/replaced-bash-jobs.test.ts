@@ -1,7 +1,7 @@
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { join } from "node:path";
 import { type BackgroundJob, runningJobCount, stopAllJobs } from "../../background-jobs.ts";
-import { stateText } from "../background-command-text.ts";
+import { stateText } from "../job-wording.ts";
 import { startThroughReplacedBash } from "../replaced-bash-jobs.ts";
 import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../../../../test/support/index.ts";
 import { toolContext } from "../../../../test/support/extension-context.ts";
@@ -101,7 +101,7 @@ void describe("a background start through another extension's bash", () => {
 
 		const job = startThroughReplacedBash(toolContext({ cwd, executeTool: textOnlyBash("", false) }), {
 			command: "true",
-			timeoutSeconds: 1800,
+			timeLimitMs: 1_800_000,
 			logPathFor: (id) => join(cwd, `${id}.log`),
 			onEnd: (ended) => ends.push({ ...ended }),
 		});

@@ -9,18 +9,11 @@ import { resumeParentDelivery, suspendParentDelivery } from "../../messaging/par
 import { watchEscapeForSteers } from "../../messaging/steer-survives-escape.ts";
 import { registerSessionBash } from "./session-bash.ts";
 
-export interface ChildJobLifecycleOptions {
-	warn?: (message: string) => void;
-	exitRendererOnMove?: boolean;
-}
-
 // WARNING: the job lifecycle of a subagent that cannot spawn, with or without exec_command (ADR 0011): pi-subagents' own wiring (src/subagents.ts) gives it every other session. Typebox loads only with a job: the log removal at the end comes from its own import.
-export function installChildJobLifecycle(pi: ExtensionAPI, options: ChildJobLifecycleOptions = {}) {
-	const warn = options.warn ?? console.warn;
-
+export function installChildJobLifecycle(pi: ExtensionAPI, { exitRendererOnMove = true } = {}) {
 	watchEscapeForSteers(pi);
 	installDurableTurn(pi);
-	const sessionBash = registerSessionBash(pi, { exitRendererOnMove: options.exitRendererOnMove ?? true });
+	const sessionBash = registerSessionBash(pi, { exitRendererOnMove });
 
 	let ending: Promise<void> | undefined;
 	let removeExitSignal: (() => void) | undefined;
@@ -32,12 +25,12 @@ export function installChildJobLifecycle(pi: ExtensionAPI, options: ChildJobLife
 
 			closeBashMoves();
 			wakeDurableTurn();
-			await stopBackgroundJobsAtSessionEnd(warn);
+			await stopBackgroundJobsAtSessionEnd();
 
 			if (!jobsSeen) return;
 			const { removeSessionJobLogsAtEnd } = await import("../log/background-job-log-retention.ts");
 
-			await removeSessionJobLogsAtEnd(warn);
+			await removeSessionJobLogsAtEnd(console.warn);
 		})());
 
 	pi.on("session_start", (_event, ctx) => {

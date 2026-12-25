@@ -1,9 +1,10 @@
-import { formatBinaryBytes, LOG_SIZE_LIMIT_BYTES } from "../log/background-job-log.ts";
-import { type Leftovers, STOP_ESCALATION_MS } from "../background-job-group.ts";
-import type { BackgroundJob, OperatorCleanup } from "../background-jobs.ts";
+import type { Leftovers } from "../background-job-group.ts";
+import type { BackgroundJob, JobState, OperatorCleanup } from "../background-jobs.ts";
 import { endText, type FailureReason, jobNote, type JobStateFacts, jobState } from "../log/child-jobs-view.ts";
 import { formatElapsed } from "../../text/elapsed-format.ts";
 import { type Static, Type } from "typebox";
+import { Value } from "typebox/value";
+import { KILL_AFTER_SHOWN, logCutText, pidList, processCount } from "./job-wording.ts";
 
 const MS_PER_SECOND = 1000;
 
@@ -61,7 +62,7 @@ export type BackgroundJobRow = Static<typeof JobRowSchema>;
 
 export type BackgroundDisplay = Static<typeof BackgroundDisplaySchema>;
 
-export const ExitDisplaySchema = Type.Object({
+const ExitDisplaySchema = Type.Object({
 	title: Type.Optional(Type.String()),
 	command: Type.String(),
 	ok: Type.Boolean(),
@@ -77,6 +78,39 @@ export const ExitDisplaySchema = Type.Object({
 
 export type ExitDisplay = Static<typeof ExitDisplaySchema>;
 
+export interface ExitMessageDetails {
+	id: string;
+	state: JobState;
+	exitCode: number | null | undefined;
+	logPath: string;
+	logCuts?: number;
+	leftovers?: Leftovers;
+	display?: ExitDisplay;
+}
+
+const ExitId = Type.Object({ id: Type.String() });
+
+const ExitState = Type.Object({ state: Type.String() });
+
+const ExitCode = Type.Object({ exitCode: Type.Union([Type.Number(), Type.Null()]) });
+
+const ExitLogPath = Type.Object({ logPath: Type.String() });
+
+const ExitView = Type.Object({ display: ExitDisplaySchema });
+
+// WARNING: a session file keeps the messages of every earlier version: each field is read on its own, so one that does not fit costs only itself.
+export function readExitDetails({ details }: { details?: unknown }) {
+	return {
+		id: Value.Check(ExitId, details) ? details.id : undefined,
+		state: Value.Check(ExitState, details) ? details.state : undefined,
+		exitCode: Value.Check(ExitCode, details) ? details.exitCode : undefined,
+		logPath: Value.Check(ExitLogPath, details) ? details.logPath : undefined,
+		display: Value.Check(ExitView, details) ? details.display : undefined,
+	};
+}
+
+export type ExitFacts = ReturnType<typeof readExitDetails>;
+
 export type LeftoverStop = "signaled" | "unconfirmed" | "gone" | "none";
 
 function stateFacts(job: BackgroundJob) {
@@ -91,12 +125,8 @@ function jobRow(job: BackgroundJob, now: number, note = jobNote(stateFacts(job),
 	return row;
 }
 
-function counted(count: number, noun: string, plural = `${noun}s`) {
-	return `${count} ${count === 1 ? noun : plural}`;
-}
-
-function pids(members: Array<{ pid: number }>) {
-	return `${members.length === 1 ? "pid" : "pids"} ${members.map((member) => member.pid).join(", ")}`;
+function pidsOf(members: Array<{ pid: number }>) {
+	return pidList(members.map((member) => member.pid));
 }
 
 function leftoverWarnings(leftovers: Leftovers | undefined, pgid: number | undefined) {
@@ -106,20 +136,20 @@ function leftoverWarnings(leftovers: Leftovers | undefined, pgid: number | undef
 		return [
 			{ text: `process group ${pgid} still exists; ps could not confirm what it holds` },
 		] satisfies DisplayWarning[];
-	const count = counted(leftovers.members.length, "process", "processes");
 
-	return [{ text: `${count} still running in its group`, detail: pids(leftovers.members) }] satisfies DisplayWarning[];
+	return [
+		{
+			text: `${processCount(leftovers.members.length)} still running in its group`,
+			detail: pidsOf(leftovers.members),
+		},
+	] satisfies DisplayWarning[];
 }
 
 function cutNotes(job: BackgroundJob) {
-	if (job.logCuts === 0) return [];
+	const cut = logCutText(job);
 
-	return [
-		`log cut ${job.logCuts === 1 ? "once" : `${job.logCuts} times`} at ${formatBinaryBytes(LOG_SIZE_LIMIT_BYTES)}`,
-	];
+	return cut === undefined ? [] : [`log ${cut}`];
 }
-
-const ESCALATION = formatElapsed(STOP_ESCALATION_MS / MS_PER_SECOND);
 
 export function startDisplay(job: BackgroundJob, now: number) {
 	const warnings: DisplayWarning[] =
@@ -165,7 +195,7 @@ export function stoppingDisplay(job: BackgroundJob, now: number) {
 			? "stopping what it left running · its command already exited"
 			: job.pid === undefined
 				? "stopping · its bash call is aborted"
-				: `stopping · SIGTERM now, SIGKILL after ${ESCALATION}`;
+				: `stopping · SIGTERM now, ${KILL_AFTER_SHOWN}`;
 
 	return {
 		kind: "stop",
@@ -185,10 +215,9 @@ export function endedStopDisplay(
 	const warnings: DisplayWarning[] = [];
 
 	if (outcome === "signaled" && leftovers?.kind === "processes") {
-		const count = counted(leftovers.members.length, "process", "processes");
 		warnings.push({
-			text: `stopping the ${count} it left behind · SIGTERM now, SIGKILL after ${ESCALATION}`,
-			detail: pids(leftovers.members),
+			text: `stopping the ${processCount(leftovers.members.length)} it left behind · SIGTERM now, ${KILL_AFTER_SHOWN}`,
+			detail: pidsOf(leftovers.members),
 		});
 	} else if (outcome === "unconfirmed") {
 		warnings.push({ text: "ps could not confirm what its group still holds · nothing signaled" });
@@ -208,41 +237,36 @@ export function endedStopDisplay(
 	} satisfies BackgroundDisplay;
 }
 
+function ranSeconds(job: BackgroundJob) {
+	return ((job.endedAt ?? job.startedAt) - job.startedAt) / MS_PER_SECOND;
+}
+
 function exitOutcome(job: BackgroundJob, reason: FailureReason) {
-	const after = `after ${formatElapsed(((job.endedAt ?? job.startedAt) - job.startedAt) / MS_PER_SECOND)}`;
-
-	switch (job.state) {
-		case "stopped":
-			return job.operatorStop === undefined ? `stopped ${after}` : `stopped by you ${after}`;
-		case "timed-out":
-			return job.timeLimitMs === undefined
-				? `timed out ${after}`
-				: `timed out after its ${formatElapsed(job.timeLimitMs / MS_PER_SECOND)} limit`;
-		case "failed":
-			if (job.failedWhileRunning) return reason === "none" ? `failed ${after}` : `failed ${after}: ${job.error}`;
-
-			return reason === "none" ? "failed to start" : `failed to start: ${job.error ?? "unknown error"}`;
-		case "running":
-			return "running";
-		default:
-			return job.exitCode === null || job.exitCode === undefined
-				? `ended by ${job.signal ?? "a signal"} ${after}`
-				: `exited ${job.exitCode} ${after}`;
+	if (job.state === "stopped" && job.operatorStop !== undefined) {
+		return `stopped by you after ${formatElapsed(ranSeconds(job))}`;
 	}
+
+	if (job.state === "timed-out" && job.timeLimitMs !== undefined) {
+		return `timed out after its ${formatElapsed(job.timeLimitMs / MS_PER_SECOND)} limit`;
+	}
+
+	const ended = endText(stateFacts(job), "none");
+
+	return job.state === "failed" && reason !== "none" ? `${ended}: ${job.error ?? "unknown error"}` : ended;
 }
 
 // WARNING: README (/jobs overlay): the chat's second box for an operator's cleanup heads with what really happened (only a signal reads "stopped by you") and draws neither the command nor the log, which the first box shows.
 function cleanupDisplay(job: BackgroundJob, cleanup: OperatorCleanup) {
-	const what = `${counted(cleanup.pids.length, "process", "processes")} it left running`;
-	const pidText = `${cleanup.pids.length === 1 ? "pid" : "pids"} ${cleanup.pids.join(", ")}`;
+	const what = `${processCount(cleanup.pids.length)} it left running`;
+	const pidText = pidList(cleanup.pids);
 
 	const display: ExitDisplay = {
 		command: job.command,
 		ok: false,
 		outcome: `stopped by you: ${what}`,
-		elapsedSeconds: Math.max(0, ((job.endedAt ?? job.startedAt) - job.startedAt) / MS_PER_SECOND),
+		elapsedSeconds: Math.max(0, ranSeconds(job)),
 		logLines: 0,
-		warnings: [{ text: `SIGTERM sent, SIGKILL after ${ESCALATION}`, detail: pidText }],
+		warnings: [{ text: `SIGTERM sent, ${KILL_AFTER_SHOWN}`, detail: pidText }],
 		notes: [],
 		cleanup: true,
 	};
@@ -268,7 +292,7 @@ export function cleanupDetails(job: BackgroundJob, cleanup: OperatorCleanup) {
 		exitCode: job.exitCode,
 		logPath: job.logPath,
 		display: cleanupDisplay(job, cleanup),
-	} satisfies { id: string; state: string; exitCode: number | null | undefined; logPath: string; display: ExitDisplay };
+	} satisfies ExitMessageDetails;
 }
 
 const LOG_UNREAD_WARNING = "its log could not be read";
@@ -306,7 +330,7 @@ export function exitDisplay(
 		command: job.command,
 		ok: jobState(job) === "ok",
 		outcome: exitOutcome(job, failureReason(job, end.tail)),
-		elapsedSeconds: Math.max(0, ((job.endedAt ?? job.startedAt) - job.startedAt) / MS_PER_SECOND),
+		elapsedSeconds: Math.max(0, ranSeconds(job)),
 		logLines: end.tail.lines.length,
 		logMore: end.tail.more,
 		warnings,

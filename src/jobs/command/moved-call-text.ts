@@ -1,10 +1,11 @@
 import { formatElapsed } from "../../text/elapsed-format.ts";
 import type { MoveActor } from "../foreground-bash-calls.ts";
 import { terminalShownLine } from "../log/terminal-log-text.ts";
+import { EXEC_COMMAND_TOOL_NAME } from "../../tools/tool-names.ts";
+import { escapeHidden } from "./job-title.ts";
+import { DEFAULT_TAIL_LINES } from "./job-wording.ts";
 
 const MS_PER_SECOND = 1000;
-
-const TAIL_LINES = 20;
 
 export const NOTE_BYTES = 500;
 
@@ -17,22 +18,6 @@ export interface MovedCallFacts {
 	output: string;
 	execCommand: boolean;
 	timeoutSeconds: number | undefined;
-}
-
-// WARNING: the note is text from another agent: every character that could end the quote, start a line or turn the text's direction is escaped.
-// oxlint-disable-next-line no-control-regex -- control characters are what the quote escapes
-const ESCAPED = /[\\"\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
-
-const SHORT_ESCAPES = new Map([
-	["\\", "\\\\"],
-	['"', '\\"'],
-	["\n", "\\n"],
-	["\r", "\\r"],
-	["\t", "\\t"],
-]);
-
-function escapeCharacter(character: string) {
-	return SHORT_ESCAPES.get(character) ?? `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`;
 }
 
 function headUtf8(text: string, bytes: number) {
@@ -50,12 +35,13 @@ function headUtf8(text: string, bytes: number) {
 	return text.slice(0, end);
 }
 
+// WARNING: the note is text from another agent: every character that could end the quote, start a line or turn the text's direction is escaped.
 export function quotedNote(note: string) {
 	const capped = Buffer.byteLength(note, "utf8") > NOTE_BYTES;
 	const head = capped ? headUtf8(note, NOTE_BYTES) : note;
 	const cut = capped ? ` (cut at ${NOTE_BYTES} bytes; the whole note follows as a message)` : "";
 
-	return `"${head.replace(ESCAPED, escapeCharacter)}"${cut}`;
+	return `"${escapeHidden(head.replace(/[\\"]/g, "\\$&"))}"${cut}`;
 }
 
 function outputTail(output: string) {
@@ -63,12 +49,12 @@ function outputTail(output: string) {
 
 	while (lines.length > 0 && lines.at(-1)?.trim() === "") lines.pop();
 
-	return lines.slice(-TAIL_LINES);
+	return lines.slice(-DEFAULT_TAIL_LINES);
 }
 
 function stopLine(facts: MovedCallFacts) {
 	if (facts.execCommand) {
-		return `To look now: exec_command({ action: "status", id: "${facts.jobId}" }). To end it: action "stop".`;
+		return `To look now: ${EXEC_COMMAND_TOOL_NAME}({ action: "status", id: "${facts.jobId}" }). To end it: action "stop".`;
 	}
 
 	const timeout = facts.timeoutSeconds === undefined ? "" : `, at its ${facts.timeoutSeconds} s timeout,`;
@@ -97,7 +83,7 @@ export function movedCallText(facts: MovedCallFacts) {
 	const tail = outputTail(facts.output);
 
 	if (tail.length === 0) lines.push("The log is empty.");
-	else lines.push(`Last ${TAIL_LINES} lines of the log so far:`, ...tail.map((line) => `  ${line}`));
+	else lines.push(`Last ${DEFAULT_TAIL_LINES} lines of the log so far:`, ...tail.map((line) => `  ${line}`));
 
 	return lines.join("\n");
 }

@@ -1,11 +1,8 @@
 import { type AgentToolResult, highlightCode, type KeybindingHints, type Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, visibleWidth } from "@earendil-works/pi-tui";
-import { homedir } from "node:os";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { formatBinaryBytes, LOG_TAIL_BYTES } from "../log/background-job-log.ts";
 import { formatElapsed } from "../../text/elapsed-format.ts";
-import { jobLogDisplayPath } from "../log/job-log-folders.ts";
 import {
 	type BackgroundDisplay,
 	BackgroundDisplaySchema,
@@ -20,9 +17,20 @@ import {
 	type Hiding,
 	hidingOf,
 	hintRow,
+	needsExpandHint,
 	titleRows,
 	wrapRows,
 } from "./background-preview.ts";
+import {
+	codeBlock,
+	contentText,
+	fallbackRows,
+	logPathLines,
+	logRows,
+	noteRows,
+	tailLines,
+	warningRows,
+} from "./job-box-rows.ts";
 import { cutTitle, type JobHead, type JobHeadOptions, jobHeadParts, listHeads } from "./job-row-paint.ts";
 import { shownTitle } from "./job-title.ts";
 import type { DisplayJob } from "../../observe/subagent-status-display.ts";
@@ -90,10 +98,6 @@ const OldStartSchema = Type.Object({
 	logPath: Type.Optional(Type.String()),
 });
 
-const LOG_LABEL = "Log: ";
-
-const NO_COMPLETE_LINE = `no complete line in its last ${formatBinaryBytes(LOG_TAIL_BYTES)}`;
-
 function title(theme: Theme, words: string) {
 	return `▸ ${theme.fg("toolTitle", theme.bold(words))}`;
 }
@@ -104,14 +108,6 @@ function subject(theme: Theme, words: string) {
 
 function hints(theme: Theme, parts: string[]) {
 	return parts.length === 0 ? "" : theme.fg("dim", parts.map((part) => ` · ${part}`).join(""));
-}
-
-export function codeBlock(command: string, paint: Paint) {
-	return {
-		lines: plainCode(command),
-		keep: "start" as const,
-		style: (lines: string[]) => (lines.length === 0 ? [] : codeLines(lines.join("\n"), "bash", paint)),
-	};
 }
 
 function startCallLines(args: BackgroundCallArgs, paint: Paint, width: number, hintText: string) {
@@ -204,53 +200,9 @@ export function renderBackgroundCall(
 		if (expanded || resultHiding === undefined || hintText === "") return rows(expanded, context.keyHint, "");
 		const result = resultHiding(width);
 		const own = hidingOf((open, keyHint) => rows(open, keyHint, ""), context.keyHint);
-		const short = !result.counted && !own.counted && (result.hidden || own.hidden);
 
-		return rows(false, context.keyHint, short ? hintText : "");
+		return rows(false, context.keyHint, needsExpandHint(own, result) ? hintText : "");
 	});
-}
-
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-
-function chunked(text: string, width: number, hang: number) {
-	const pad = " ".repeat(Math.min(hang, Math.max(0, width - 1)));
-	const rows: string[] = [];
-	let row = "";
-
-	for (const { segment } of graphemes.segment(text)) {
-		const room = rows.length === 0 ? width : width - pad.length;
-
-		if (row !== "" && visibleWidth(row + segment) > room) {
-			rows.push(row);
-			row = "";
-		}
-
-		row += segment;
-	}
-
-	rows.push(row);
-
-	return rows.map((part, index) => (index === 0 ? part : `${pad}${part}`));
-}
-
-export function logPathLines(logPath: string, more: boolean, paint: Paint, width: number) {
-	if (!paint.expanded) return [];
-	const { theme } = paint;
-	const parts = chunked(`${LOG_LABEL}${inlineText(tildePath(jobLogDisplayPath(logPath)))}`, width, LOG_LABEL.length);
-	const rows = parts.map((part) => theme.fg("dim", part));
-	const last = parts.at(-1) ?? "";
-	const remark = " · has earlier lines";
-
-	if (more && visibleWidth(`${last}${remark}`) <= width) rows[rows.length - 1] = theme.fg("dim", `${last}${remark}`);
-	else if (more) rows.push(theme.fg("dim", `${" ".repeat(Math.min(LOG_LABEL.length, width - 1))}has earlier lines`));
-
-	return ["", ...rows.map((row) => fitRow(row, width))];
-}
-
-function tildePath(path: string) {
-	const home = homedir();
-
-	return home !== "" && (path === home || path.startsWith(`${home}/`)) ? `~${path.slice(home.length)}` : path;
 }
 
 function displayJob(row: BackgroundJobRow) {
@@ -264,27 +216,6 @@ function displayJob(row: BackgroundJobRow) {
 	if (row.title !== undefined) job.title = row.title;
 
 	return job;
-}
-
-export function warningRows(warnings: DisplayWarning[], paint: Paint, width: number, indent = "") {
-	const { theme } = paint;
-	const inner = Math.max(1, width - visibleWidth(indent));
-	const mark = `${theme.fg("warning", "!")} `;
-
-	return warnings.flatMap((warning) => {
-		const text = `${mark}${theme.fg("warning", inlineText(warning.text))}`;
-
-		if (!paint.expanded) return [`${indent}${fitRow(text, inner)}`];
-		const detail = warning.detail === undefined ? "" : theme.fg("muted", ` · ${inlineText(warning.detail)}`);
-
-		return hangingRows(`${text}${detail}`, inner, 2).map((row) => `${indent}${row}`);
-	});
-}
-
-export function noteRows(notes: string[], paint: Paint, width: number, indent = "") {
-	const inner = Math.max(1, width - visibleWidth(indent));
-
-	return notes.map((note) => `${indent}${fitRow(paint.theme.fg("dim", inlineText(note)), inner)}`);
 }
 
 function entryRows(job: DisplayJob, head: JobHead, paint: Paint, width: number, options: JobHeadOptions) {
@@ -301,35 +232,6 @@ function jobRows(row: BackgroundJobRow, paint: Paint, width: number, options: Jo
 	const job = displayJob(row);
 
 	return entryRows(job, jobHeadParts(job, paint, options), paint, width, options);
-}
-
-export function tailLines(text: string, count: number) {
-	return count <= 0 ? [] : text.split("\n").slice(-count);
-}
-
-export function logRows(
-	log: { lines: string[]; more: boolean; empty: string | undefined },
-	paint: Paint,
-	width: number,
-	indent = "",
-) {
-	const { theme } = paint;
-
-	if (log.lines.length > 0) {
-		const block = {
-			lines: log.lines.map(terminalLogLine),
-			keep: "end" as const,
-			style: (lines: string[]) => lines.map((line) => theme.fg("toolOutput", line)),
-		};
-
-		return blockRows(block, paint, width, indent, true);
-	}
-
-	const inner = Math.max(1, width - visibleWidth(indent));
-
-	if (log.more) return wrapRows(theme.fg("muted", NO_COMPLETE_LINE), inner).map((row) => `${indent}${row}`);
-
-	return log.empty === undefined ? [] : [`${indent}${fitRow(theme.fg("muted", log.empty), inner)}`];
 }
 
 function listEntries(jobs: DisplayJob[], paint: Paint, width: number) {
@@ -416,12 +318,6 @@ function displayLines(display: BackgroundDisplay, text: string, paint: Paint, wi
 	}
 }
 
-export function contentText(content: AgentToolResult<unknown>["content"] | string) {
-	return Array.isArray(content)
-		? content.map((block) => (block.type === "text" ? block.text : "")).join("\n")
-		: content;
-}
-
 function errorLines(message: string, paint: Paint, width: number) {
 	const { theme } = paint;
 	const [first = "", ...rest] = message.split("\n").map(terminalLogLine);
@@ -435,18 +331,6 @@ function errorLines(message: string, paint: Paint, width: number) {
 	if (rest.length === 0 && shown === head) return [shown];
 
 	return [shown, hintRow(paint, rest.length + (shown === head ? 0 : 1), "more lines", width)];
-}
-
-export function fallbackRows(message: string, paint: Paint, width: number) {
-	const { theme } = paint;
-
-	const block = {
-		lines: message.split("\n").map(terminalLogLine),
-		keep: "end" as const,
-		style: (lines: string[]) => lines.map((line) => theme.fg("toolOutput", line)),
-	};
-
-	return blockRows(block, paint, width);
 }
 
 function resultLines(result: AgentToolResult<unknown>, paint: Paint, isError: boolean) {
@@ -467,32 +351,24 @@ function resultLines(result: AgentToolResult<unknown>, paint: Paint, isError: bo
 	return fallbackRows(contentText(result.content), paint, width);
 }
 
-interface ViewKey {
+interface DrawnResult {
 	content: unknown;
 	details: unknown;
 	expanded: boolean;
 	isError: boolean;
 	theme: Theme;
+	hiding: (width: number) => Hiding;
 }
 
-const views = new WeakMap<Component, ViewKey>();
+const drawnResults = new WeakMap<Component, DrawnResult>();
 
-const hidings = new WeakMap<Component, (width: number) => Hiding>();
-
-function recordHiding(state: RowState | undefined, hiding: ((width: number) => Hiding) | undefined) {
-	if (state !== undefined) state.backgroundResultHiding = hiding;
-}
-
-function sameView(component: Component | undefined, key: ViewKey) {
-	const seen = component === undefined ? undefined : views.get(component);
-
+function sameView(seen: DrawnResult, view: Omit<DrawnResult, "hiding">) {
 	return (
-		seen !== undefined &&
-		seen.content === key.content &&
-		seen.details === key.details &&
-		seen.expanded === key.expanded &&
-		seen.isError === key.isError &&
-		seen.theme === key.theme
+		seen.content === view.content &&
+		seen.details === view.details &&
+		seen.expanded === view.expanded &&
+		seen.isError === view.isError &&
+		seen.theme === view.theme
 	);
 }
 
@@ -504,12 +380,14 @@ export function renderBackgroundResult(
 	highlight: Highlight = highlightCode,
 ) {
 	const isError = context.isError ?? false;
-	const key: ViewKey = { content: result.content, details: result.details, expanded: options.expanded, isError, theme };
+	const view = { content: result.content, details: result.details, expanded: options.expanded, isError, theme };
+	const { lastComponent, state } = context;
+	const last = lastComponent && drawnResults.get(lastComponent);
 
-	if (context.lastComponent !== undefined && sameView(context.lastComponent, key)) {
-		recordHiding(context.state, hidings.get(context.lastComponent));
+	if (last && sameView(last, view)) {
+		if (state) state.backgroundResultHiding = last.hiding;
 
-		return context.lastComponent;
+		return lastComponent;
 	}
 
 	const draw = (width: number, expanded: boolean, keyHint: Paint["keyHint"]) => {
@@ -531,9 +409,9 @@ export function renderBackgroundResult(
 		return measured.hiding;
 	};
 
-	views.set(component, key);
-	hidings.set(component, hiding);
-	recordHiding(context.state, hiding);
+	drawnResults.set(component, { ...view, hiding });
+
+	if (state) state.backgroundResultHiding = hiding;
 
 	return component;
 }

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { stripAnsi } from "../../../../test/support/overlay-harness.ts";
 import { jobLogTempRoot } from "../../log/job-log-folders.ts";
 import { cleanupDetails } from "../background-command-display.ts";
-import { cleanupText } from "../background-exit-text.ts";
+import { cleanupText } from "../job-wording.ts";
 import { assert, describe, it } from "../../../../test/support/index.ts";
 import {
 	theme,

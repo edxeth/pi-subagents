@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { findJob, stopAllJobs } from "../../src/jobs/background-jobs.ts";
 import { registerBackgroundCommandTool } from "../../src/jobs/command/background-command.ts";
+import { registerSessionBash } from "../../src/jobs/command/session-bash.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
 import { afterEach, assert, createTestDir, describe, it, waitUntil, usePrivateAgentDir } from "../support/index.ts";
 import { extensionContext, recordingUi, runStartEvent, toolContext } from "../support/extension-context.ts";
@@ -24,7 +25,7 @@ function registered(shouldRegister: (name: string) => boolean = () => true) {
 
 	recorder.builtinToolNames.add("bash");
 	recorder.setActiveTools(["bash"]);
-	registerBackgroundCommandTool(recorder.api, shouldRegister);
+	registerBackgroundCommandTool(recorder.api, shouldRegister, registerSessionBash(recorder.api));
 	recorder.emit(
 		{ type: "session_start", reason: "startup" },
 		extensionContext({ cwd, ui: recordingUi({ theme: rendererTheme() }) }),

@@ -5,6 +5,7 @@ import { jobRecordsDir, readJobRecords } from "../../src/jobs/background-job-rec
 import { findJob, stopAllJobs } from "../../src/jobs/background-jobs.ts";
 import { stopBackgroundJobsAtSessionEnd } from "../../src/jobs/background-jobs-session-end.ts";
 import { registerBackgroundCommandTool } from "../../src/jobs/command/background-command.ts";
+import { registerSessionBash } from "../../src/jobs/command/session-bash.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
 import { afterEach, assert, createTestDir, describe, it, waitUntil, usePrivateAgentDir } from "../support/index.ts";
 import { extensionContext, runStartEvent, toolContext } from "../support/extension-context.ts";
@@ -26,7 +27,7 @@ function registeredTool() {
 	mkdirSync(process.env.PI_JOB_LOG_TEMP_ROOT, { mode: 0o700 });
 	recorder.builtinToolNames.add("bash");
 	recorder.setActiveTools(["bash"]);
-	registerBackgroundCommandTool(recorder.api, () => true);
+	registerBackgroundCommandTool(recorder.api, () => true, registerSessionBash(recorder.api));
 	recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd }));
 	recorder.emit(runStartEvent(cwd), extensionContext({ cwd }));
 	let caller = "";

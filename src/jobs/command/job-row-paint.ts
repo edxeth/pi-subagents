@@ -1,4 +1,4 @@
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import { fitRow, wrapRows } from "./background-preview.ts";
 import { shownTitle } from "./job-title.ts";
 import type { DisplayJob } from "../../observe/subagent-status-display.ts";
@@ -30,15 +30,11 @@ const FAILED_START = "failed to start";
 
 const GAP = "  ";
 
-const ESC = String.fromCharCode(27);
-
 // WARNING: a title that fits is drawn as it is; only a cut adds the ellipsis, on a grapheme boundary.
 export function cutTitle(title: string, cells: number) {
 	if (visibleWidth(title) <= cells) return title;
 
-	return truncateToWidth(title, Math.max(1, cells), "…")
-		.replaceAll(`${ESC}[0m`, "")
-		.replace(/ +…$/, "…");
+	return fitRow(title, cells).replace(/ +…$/, "…");
 }
 
 function titleOf(job: DisplayJob) {
@@ -204,10 +200,6 @@ export function jobHeadParts(job: DisplayJob, paint: Paint, options: JobHeadOpti
 		rows: [`${head}${gap}${inline === "" ? "" : `${inline}${GAP}`}${theme.fg("dim", job.note)}`],
 		whole: lines.length <= 1 && shown === (lines[0] ?? ""),
 	} satisfies JobHead;
-}
-
-export function jobHead(job: DisplayJob, paint: Paint, options: JobHeadOptions = {}) {
-	return jobHeadParts(job, paint, options).rows;
 }
 
 function commandBelow(job: DisplayJob) {
