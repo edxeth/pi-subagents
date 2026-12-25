@@ -119,13 +119,11 @@ const LINK_FOLDER_PREFIX = "pi-subagent-link-";
 
 const SOCKET_NAME = "launchers.sock";
 
-const DEFAULT_SOCKET_ROOTS = [tmpdir(), "/tmp"];
-
-function socketRootFor(roots: readonly string[]) {
-	return roots.find(
-		(root) => Buffer.byteLength(join(root, `${LINK_FOLDER_PREFIX}XXXXXX`, SOCKET_NAME)) <= MAX_SOCKET_PATH_BYTES,
-	);
+function fitsSocketPath(root: string) {
+	return Buffer.byteLength(join(root, `${LINK_FOLDER_PREFIX}XXXXXX`, SOCKET_NAME)) <= MAX_SOCKET_PATH_BYTES;
 }
+
+const SOCKET_ROOT = fitsSocketPath(tmpdir()) ? tmpdir() : "/tmp";
 
 function startLauncherLinks(root: string) {
 	const folder = mkdtempSync(join(root, LINK_FOLDER_PREFIX));
@@ -149,27 +147,23 @@ function startLauncherLinks(root: string) {
 	return links;
 }
 
-function launcherLinks(roots: readonly string[]) {
+function launcherLinks() {
 	const current = globalThis.piSubagentsLauncherLinksV1;
 
 	if (current && !current.broken) return current;
 
-	const root = socketRootFor(roots);
-
-	if (root === undefined) return undefined;
-
-	const links = startLauncherLinks(root);
+	const links = startLauncherLinks(SOCKET_ROOT);
 	globalThis.piSubagentsLauncherLinksV1 = links;
 
 	return links;
 }
 
-export function openLauncherLink(token: string, socketRoots: readonly string[] = DEFAULT_SOCKET_ROOTS) {
+export function openLauncherLink(token: string) {
 	if (token.includes("\n")) return undefined;
-	let links: LauncherLinks | undefined;
+	let links: LauncherLinks;
 
 	try {
-		links = launcherLinks(socketRoots);
+		links = launcherLinks();
 	} catch (error) {
 		traceSubagentLaunch("launcher-link.unavailable", {
 			token,
@@ -179,7 +173,6 @@ export function openLauncherLink(token: string, socketRoots: readonly string[] =
 		return undefined;
 	}
 
-	if (!links) return undefined;
 	links.records.set(token, { state: { kind: "waiting" }, listeners: new Set() });
 
 	return { socketPath: links.socketPath, token } satisfies LauncherLinkAddress;

@@ -1,6 +1,6 @@
 import { hasErrorCode } from "../error-code.ts";
 import { isProvenGone } from "./pid-liveness.ts";
-import { isZombieStat, type ProcessTableReader, readProcessTableWithPs } from "./process-table.ts";
+import { isZombieStat, parseTableRows, type ProcessTableReader, readProcessTableWithPs } from "./process-table.ts";
 
 export type ProcessProbe = Pick<NodeJS.Process, "platform" | "kill">;
 
@@ -25,19 +25,14 @@ const PS_PLATFORMS: ReadonlySet<NodeJS.Platform> = new Set(["linux", "darwin"]);
 
 const PS_REFRESH_MS = 250;
 
+function parseGroupRow(line: string) {
+	const row = PS_ROW.exec(line);
+
+	return row ? { pgid: Number(row[1]), stat: row[2] } : undefined;
+}
+
 export function readGroupStats(table: string, groupId: number) {
-	const stats: string[] = [];
-
-	for (const line of table.split("\n")) {
-		if (line.trim() === "") continue;
-		const row = PS_ROW.exec(line);
-
-		if (!row) return undefined;
-
-		if (Number(row[1]) === groupId) stats.push(row[2]);
-	}
-
-	return stats;
+	return parseTableRows(table, parseGroupRow)?.flatMap((row) => (row.pgid === groupId ? [row.stat] : []));
 }
 
 function classifyGroupStats(stats: readonly string[]) {

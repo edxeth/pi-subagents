@@ -84,19 +84,32 @@ export function parseElapsedSeconds(text: string) {
 	);
 }
 
-export function readProcessRows(table: string) {
-	const rows: ProcessRow[] = [];
+// WARNING: one line that does not parse makes the whole table unreadable: a skipped line could hide a live process.
+export function parseTableRows<Row>(table: string, parseRow: (line: string) => Row | undefined) {
+	const rows: Row[] = [];
 
 	for (const line of table.split("\n")) {
 		if (line.trim() === "") continue;
-		const row = PS_IDENTITY_ROW.exec(line);
-		const elapsedSeconds = row ? parseElapsedSeconds(row[3]) : undefined;
+		const row = parseRow(line);
 
-		if (!row || elapsedSeconds === undefined) return undefined;
-		rows.push({ pid: Number(row[1]), pgid: Number(row[2]), elapsedSeconds, stat: row[4] });
+		if (row === undefined) return undefined;
+		rows.push(row);
 	}
 
 	return rows;
+}
+
+function parseIdentityRow(line: string) {
+	const row = PS_IDENTITY_ROW.exec(line);
+	const elapsedSeconds = row ? parseElapsedSeconds(row[3]) : undefined;
+
+	if (!row || elapsedSeconds === undefined) return undefined;
+
+	return { pid: Number(row[1]), pgid: Number(row[2]), elapsedSeconds, stat: row[4] } satisfies ProcessRow;
+}
+
+export function readProcessRows(table: string) {
+	return parseTableRows(table, parseIdentityRow);
 }
 
 function startOf(row: ProcessRow, sampledAt: number) {

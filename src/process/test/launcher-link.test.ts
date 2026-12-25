@@ -17,38 +17,45 @@ function openFollowedLink() {
 	return { token, link, states, follow };
 }
 
-void describe("launcher link", () => {
-	void it("opens no link, folder or exit listener when every socket root makes the socket path too long", () => {
-		const longRoot = join(createTestDir(), "x".repeat(120));
-		mkdirSync(longRoot);
-		const moduleUrl = new URL("../launcher-link.ts", import.meta.url).href;
+function openLinksIn(temporaryFolder: string) {
+	const script = `
+		const { openLauncherLink } = await import(${JSON.stringify(new URL("../launcher-link.ts", import.meta.url).href)});
+		const before = process.listenerCount("exit");
+		const sockets = [];
+		for (let i = 0; i < 4; i++) sockets.push(openLauncherLink("sample")?.socketPath ?? "none");
+		console.log(JSON.stringify({ sockets, addedExitListeners: process.listenerCount("exit") - before }));
+	`;
 
-		const script = `
-			const { openLauncherLink } = await import(${JSON.stringify(moduleUrl)});
-			const before = process.listenerCount("exit");
-			const addresses = [];
-			for (let i = 0; i < 4; i++) addresses.push(openLauncherLink("sample", [${JSON.stringify(longRoot)}]) ?? null);
-			console.log(JSON.stringify({ addresses, addedExitListeners: process.listenerCount("exit") - before }));
-		`;
-
-		const output = execFileSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
-
-		assert.deepEqual(JSON.parse(output), { addresses: [null, null, null, null], addedExitListeners: 0 });
-		assert.deepEqual(readdirSync(longRoot), [], "no link folder was made");
+	const output = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
+		encoding: "utf8",
+		env: { ...process.env, TMPDIR: temporaryFolder },
 	});
 
-	void it("places the socket under the first root that keeps its path short enough", (t) => {
+	const opened: { sockets: string[]; addedExitListeners: number } = JSON.parse(output);
+
+	return opened;
+}
+
+void describe("launcher link", () => {
+	void it("falls back to /tmp, with one folder and one exit listener for all links, when the temp folder makes the socket path too long", () => {
+		const longRoot = join(createTestDir(), "x".repeat(120));
+		mkdirSync(longRoot);
+
+		const { sockets, addedExitListeners } = openLinksIn(longRoot);
+
+		assert.ok(sockets[0].startsWith("/tmp/pi-subagent-link-"), sockets[0]);
+		assert.equal(new Set(sockets).size, 1);
+		assert.equal(addedExitListeners, 1);
+		assert.deepEqual(readdirSync(longRoot), [], "no link folder was made there");
+	});
+
+	void it("places the socket under the temp folder when that keeps its path short enough", (t) => {
 		const shortRoot = mkdtempSync("/tmp/pi-ll-");
 		t.after(() => rmSync(shortRoot, { recursive: true, force: true }));
-		const moduleUrl = new URL("../launcher-link.ts", import.meta.url).href;
 
-		const script = `
-			const { openLauncherLink } = await import(${JSON.stringify(moduleUrl)});
-			console.log(openLauncherLink("sample", ["/${"x".repeat(120)}", ${JSON.stringify(shortRoot)}])?.socketPath ?? "none");
-		`;
+		const { sockets } = openLinksIn(shortRoot);
 
-		const output = execFileSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
-		assert.ok(output.trim().startsWith(join(shortRoot, "pi-subagent-link-")), output);
+		assert.ok(sockets[0].startsWith(join(shortRoot, "pi-subagent-link-")), sockets[0]);
 	});
 
 	void it("reports the child's exit status over the link before the launcher ends", async () => {
