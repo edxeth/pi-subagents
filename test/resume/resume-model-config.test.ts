@@ -285,7 +285,7 @@ void describe("resume model launch configuration", () => {
 		);
 	});
 
-	void it("resolves a bare model id that several providers offer to the parent's provider, and refuses it when the parent's provider is another one", () => {
+	void it("resolves a bare model id that several providers offer to the parent's provider, and refuses it when the parent's provider is another one or when no provider offers it", () => {
 		assert.deepEqual(resolveFixtureModelRef("glm-5.1", "low", false, "zai-messages/glm-5-turbo"), {
 			model: "zai-messages/glm-5.1",
 			thinking: "low",
@@ -298,6 +298,10 @@ void describe("resume model launch configuration", () => {
 		assert.throws(
 			() => resolveFixtureModelRef("glm-5.1", undefined, false, "nahcrof/glm-9"),
 			/Ambiguous model override 'glm-5\.1'\. Use provider\/model\./,
+		);
+		assert.throws(
+			() => resolveFixtureModelRef("missing-model", undefined, false),
+			/Unknown model override 'missing-model'/,
 		);
 	});
 });

@@ -445,7 +445,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 		}
 	});
 
-	void it("resets stale parent budget env and arms spawning deny tools when metadata carries none", async () => {
+	void it("resets stale parent budget env, and denies a child without a spawn grant its stored tools and the spawning tools", async () => {
 		const dir = createTestDir();
 		const stdinLog = join(dir, "stdin.log");
 		const envLog = join(dir, "env.log");
@@ -500,7 +500,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 				autoExit: true,
 				parentClosePolicy: "terminate",
 				async: true,
-				denyTools: [],
+				denyTools: ["read"],
 				noContextFiles: false,
 				noSession: false,
 				agentConfigDir: dir,
@@ -525,6 +525,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 			assert.equal(line("PI_SUBAGENT_AGENT"), "PI_SUBAGENT_AGENT=");
 			assert.ok(!line("PI_SUBAGENT_TIMEOUT_STARTED_AT"), "no STARTED_AT without a budget");
 			const deniedTools = (line("PI_DENY_TOOLS") ?? "").replace(/^PI_DENY_TOOLS=/, "").split(",");
+			assert.ok(deniedTools.includes("read"), deniedTools.join(","));
 			assert.ok(deniedTools.includes("subagent"), deniedTools.join(","));
 			assert.ok(!deniedTools.includes("legacytool"), "the resuming session's own denials stay out");
 		} finally {
