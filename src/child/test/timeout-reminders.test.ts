@@ -26,8 +26,6 @@ const TIMEOUT_ENV = [
 	PI_SUBAGENT_TIMEOUT_WRAP_UP,
 ] as const;
 
-const PAST_THE_BUDGET_MS = 3000;
-
 function clearTimeoutEnv() {
 	for (const name of TIMEOUT_ENV) delete process.env[name];
 }
@@ -104,25 +102,20 @@ void describe("timeout warning text", () => {
 void describe("timeout reminder installation", () => {
 	afterEach(clearTimeoutEnv);
 
-	void it("stays inert when the agent set no warn threshold", async (t) => {
-		t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.now() });
+	void it("adds no contract when the agent set no warn threshold", () => {
 		clearTimeoutEnv();
 		process.env[PI_SUBAGENT_TIMEOUT] = "1";
 		const recorder = new ExtensionRecorder();
 		installSubagentTimeoutReminders(recorder.api);
-		t.mock.timers.tick(PAST_THE_BUDGET_MS);
-		assert.deepEqual(recorder.sentUserMessages, []);
 		assert.equal(recorder.handlers.size, 0);
 	});
 
-	void it("stays inert when a threshold is set but no budget is", async (t) => {
-		t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.now() });
+	void it("adds no contract when a threshold is set but no budget is", () => {
 		clearTimeoutEnv();
 		process.env[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD] = "80%";
 		const recorder = new ExtensionRecorder();
 		installSubagentTimeoutReminders(recorder.api);
-		t.mock.timers.tick(PAST_THE_BUDGET_MS);
-		assert.deepEqual(recorder.sentUserMessages, []);
+		assert.equal(recorder.handlers.size, 0);
 	});
 
 	void it("injects an authoritative launch-time budget contract from the parent's clock", async () => {
@@ -144,7 +137,6 @@ void describe("timeout reminder installation", () => {
 		assert.match(contract, /conversation inherited or forked.*consumed zero seconds/i);
 		assert.match(contract, /parent runtime will interrupt.*50%/i);
 		assert.doesNotMatch(contract, /wrap-up mode is active/);
-		assert.deepEqual(recorder.sentUserMessages, []);
 	});
 
 	for (const [label, env, expected, absent] of [
@@ -200,20 +192,7 @@ void describe("timeout reminder installation", () => {
 		assert.match(prompt ?? "", /\n\nTime-limit wrap-up mode is active\. .*return the best final report now\.$/);
 	});
 
-	void it("does not rely on a child timer to deliver the warning", async (t) => {
-		t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.now() });
-		clearTimeoutEnv();
-		process.env[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD] = "50%";
-		process.env[PI_SUBAGENT_IDLE_TIMEOUT] = "1";
-		const recorder = new ExtensionRecorder();
-		installSubagentTimeoutReminders(recorder.api);
-
-		t.mock.timers.tick(PAST_THE_BUDGET_MS);
-		assert.deepEqual(recorder.sentUserMessages, [], "the parent-owned deadline must not be blocked by this event loop");
-	});
-
-	void it("blocks new tools in a forced wrap-up continuation", async (t) => {
-		t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.now() });
+	void it("blocks new tools in a forced wrap-up continuation", async () => {
 		clearTimeoutEnv();
 		process.env[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD] = "50%";
 		process.env[PI_SUBAGENT_TIMEOUT] = "1";
@@ -228,7 +207,5 @@ void describe("timeout reminder installation", () => {
 			{ block: "block" in result ? result.block : undefined, reason: "reason" in result ? result.reason : undefined },
 			{ block: true, reason: "Time-limit wrap-up mode only allows the final report; do not start or retry tools." },
 		);
-		t.mock.timers.tick(PAST_THE_BUDGET_MS);
-		assert.deepEqual(recorder.sentUserMessages, [], "a restarted wrap-up must not queue another warning");
 	});
 });

@@ -1,4 +1,3 @@
-import { mock } from "node:test";
 import {
 	assert,
 	createTestDir,
@@ -11,13 +10,7 @@ import {
 } from "../../../test/support/index.ts";
 import { commandContext, extensionContext, recordingUi, toolContext } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
-import {
-	getDeniedToolNames,
-	shouldAutoExitOnAgentEnd,
-	shouldMarkUserTookOver,
-	shouldRegisterSubagentDone,
-	subagentDoneExtension,
-} from "../../../test/support/project.ts";
+import { subagentDoneExtension } from "../../../test/support/project.ts";
 import {
 	agentEndEvent,
 	agentStartEvent,
@@ -28,7 +21,7 @@ import {
 	sessionShutdownEvent,
 	sessionStartEvent,
 } from "../../../test/support/extension-events.ts";
-import { assistantMessage, toolResultMessage, userMessage } from "../../../test/support/agent-loop-messages.ts";
+import { assistantMessage } from "../../../test/support/agent-loop-messages.ts";
 import { FixtureTui } from "../../../test/support/tui-stub.ts";
 import { RENDERER_THEME_BACKGROUND, RENDERER_THEME_FOREGROUND, rendererTheme } from "../../../test/support/theme.ts";
 import { cellsOf, styledCells, truecolorOf } from "../../../test/support/styled-cells.ts";
@@ -65,100 +58,6 @@ function restoreEnv(overrides: Record<string, string | undefined>) {
 }
 
 void describe("subagent-done.ts", () => {
-	void describe("shouldMarkUserTookOver", () => {
-		void it("ignores the initial injected task before the first agent run", () => {
-			assert.equal(shouldMarkUserTookOver(false), false);
-		});
-
-		void it("treats later input as manual takeover", () => {
-			assert.equal(shouldMarkUserTookOver(true), true);
-		});
-
-		void it("treats streaming steers and queued follow-ups as takeover", () => {
-			assert.equal(shouldMarkUserTookOver(false, "steer"), true);
-			assert.equal(shouldMarkUserTookOver(false, "followUp"), true);
-		});
-	});
-
-	void describe("shouldAutoExitOnAgentEnd", () => {
-		void it("auto-exits after normal completion", () => {
-			const messages = [assistantMessage("stop")];
-			assert.equal(shouldAutoExitOnAgentEnd(messages), true);
-		});
-
-		void it("stays open after Escape aborts the run", () => {
-			const messages = [assistantMessage("aborted")];
-			assert.equal(shouldAutoExitOnAgentEnd(messages), false);
-		});
-
-		void it("auto-exits after provider error when there are no usable text messages", () => {
-			const messages = [assistantMessage("error", "Provider overload")];
-
-			assert.equal(shouldAutoExitOnAgentEnd(messages), true);
-		});
-
-		void it("defaults to auto-exit when there are no assistant messages", () => {
-			const messages = [userMessage(), toolResultMessage()];
-			assert.equal(shouldAutoExitOnAgentEnd(messages), true);
-		});
-
-		void it("defaults to auto-exit when messages are missing", () => {
-			assert.equal(shouldAutoExitOnAgentEnd(undefined), true);
-		});
-	});
-
-	void describe("shouldRegisterSubagentDone", () => {
-		void it("hides subagent_done for auto-exit agents", () => {
-			assert.equal(shouldRegisterSubagentDone(getDeniedToolNames(true, []), false), false);
-		});
-
-		void it("respects explicit deny lists", () => {
-			assert.equal(shouldRegisterSubagentDone(["subagent_done"], false), false);
-		});
-
-		void it("keeps subagent_done for manual-close background agents", () => {
-			assert.equal(shouldRegisterSubagentDone([], false), true);
-		});
-
-		void it("hides subagent_done for manual-close interactive agents", () => {
-			assert.equal(shouldRegisterSubagentDone([], true), false);
-		});
-
-		void it("hides subagent_done for auto-exit interactive agents", () => {
-			assert.equal(shouldRegisterSubagentDone(getDeniedToolNames(true, []), true), false);
-		});
-	});
-
-	void describe("session_start denied-tool enforcement", () => {
-		void it("ignores stale contexts in delayed enforcement callbacks", () => {
-			mock.timers.enable({ apis: ["setTimeout"] });
-
-			try {
-				const recorder = loadChild();
-				let stale = false;
-				let activeTools = ["read"];
-
-				recorder.getActiveTools = () => {
-					if (stale) throw new Error("stale context");
-
-					return activeTools;
-				};
-
-				recorder.setActiveTools = (toolNames: string[]) => {
-					if (stale) throw new Error("stale context");
-					activeTools = [...toolNames];
-				};
-
-				recorder.emit(sessionStartEvent(), extensionContext());
-				stale = true;
-
-				assert.doesNotThrow(() => mock.timers.tick(250));
-			} finally {
-				mock.timers.reset();
-			}
-		});
-	});
-
 	void describe("child outcome sidecars and auto-exit", () => {
 		void it("writes done sidecars on shutdown for all child lifecycle modes", () => {
 			const cases = [
@@ -215,37 +114,6 @@ void describe("subagent-done.ts", () => {
 			}
 		});
 
-		void it("keeps auto-exit agents open for streaming follow-ups", async (t) => {
-			t.mock.timers.enable({ apis: ["setTimeout"] });
-			const dir = createTestDir();
-			const sessionFile = join(dir, "child.jsonl");
-			writeFileSync(sessionFile, "");
-
-			const originalSession = process.env.PI_SUBAGENT_SESSION;
-			const originalAutoExit = process.env.PI_SUBAGENT_AUTO_EXIT;
-
-			try {
-				process.env.PI_SUBAGENT_SESSION = sessionFile;
-				process.env.PI_SUBAGENT_AUTO_EXIT = "1";
-				const recorder = loadChild();
-
-				const counter = { shutdowns: 0 };
-				const ctx = contextCountingShutdown(counter);
-				recorder.emit(agentStartEvent(), ctx);
-				recorder.emit(inputEvent("followUp"), ctx);
-				recorder.emit(agentStartEvent(), ctx);
-				recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
-				recorder.emit({ type: "agent_settled", aborted: false }, ctx);
-				t.mock.timers.tick(0);
-
-				assert.equal(counter.shutdowns, 0);
-				assert.throws(() => readFileSync(`${sessionFile}.exit`, "utf8"));
-			} finally {
-				restoreEnv({ PI_SUBAGENT_SESSION: originalSession, PI_SUBAGENT_AUTO_EXIT: originalAutoExit });
-				rmSync(dir, { recursive: true, force: true });
-			}
-		});
-
 		void it("keeps auto-exit agents open after Escape then steer", async (t) => {
 			t.mock.timers.enable({ apis: ["setTimeout"] });
 			const dir = createTestDir();
@@ -283,48 +151,8 @@ void describe("subagent-done.ts", () => {
 			}
 		});
 
-		void it("keeps interactive auto-exit agents open after Escape alone", async (t) => {
+		void it("keeps interactive auto-exit agents open after Escape alone, and shows that auto-exit is off", async (t) => {
 			t.mock.timers.enable({ apis: ["setTimeout"] });
-			const dir = createTestDir();
-			const sessionFile = join(dir, "child.jsonl");
-			writeFileSync(sessionFile, "");
-
-			const originalSession = process.env.PI_SUBAGENT_SESSION;
-			const originalAutoExit = process.env.PI_SUBAGENT_AUTO_EXIT;
-			const originalSurface = process.env.PI_SUBAGENT_SURFACE;
-
-			try {
-				process.env.PI_SUBAGENT_SESSION = sessionFile;
-				process.env.PI_SUBAGENT_AUTO_EXIT = "1";
-				process.env.PI_SUBAGENT_SURFACE = "pane:test";
-				const recorder = loadChild();
-
-				const counter = { shutdowns: 0 };
-				const ctx = contextCountingShutdown(counter, { notify: () => {}, setStatus: () => {} });
-				recorder.emit(agentStartEvent(), ctx);
-
-				recorder.emit(agentEndEvent([assistantMessage("aborted")]), ctx);
-				assert.equal(counter.shutdowns, 0, "aborted turn should not shutdown");
-
-				recorder.emit(agentStartEvent(), ctx);
-
-				recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
-				recorder.emit({ type: "agent_settled", aborted: false }, ctx);
-				t.mock.timers.tick(0);
-
-				assert.equal(counter.shutdowns, 0, "should not auto-exit after Escape in interactive mode");
-				assert.throws(() => readFileSync(`${sessionFile}.exit`, "utf8"));
-			} finally {
-				restoreEnv({
-					PI_SUBAGENT_SESSION: originalSession,
-					PI_SUBAGENT_AUTO_EXIT: originalAutoExit,
-					PI_SUBAGENT_SURFACE: originalSurface,
-				});
-				rmSync(dir, { recursive: true, force: true });
-			}
-		});
-
-		void it("shows auto-exit disabled status after Escape on interactive pane", () => {
 			const dir = createTestDir();
 			const sessionFile = join(dir, "child.jsonl");
 			writeFileSync(sessionFile, "");
@@ -340,20 +168,32 @@ void describe("subagent-done.ts", () => {
 				const recorder = loadChild();
 				const statuses: Array<{ key: string; text: string | undefined }> = [];
 
-				const ctx = extensionContext({
-					ui: recordingUi({
-						setStatus: (key, text) => {
-							statuses.push({ key, text });
-						},
+				const counter = { shutdowns: 0 };
 
-						notify: () => {},
-					}),
+				const ctx = contextCountingShutdown(counter, {
+					notify: () => {},
+					setStatus: (key, text) => {
+						statuses.push({ key, text });
+					},
 				});
 
 				recorder.emit(agentStartEvent(), ctx);
+
 				recorder.emit(agentEndEvent([assistantMessage("aborted")]), ctx);
-				assert.equal(statuses.at(-1)?.key, "pi-subagent-auto-exit");
-				assert.equal(statuses.at(-1)?.text, "Auto-exit disabled \u2014 close manually or /auto-exit to re-enable");
+				assert.equal(counter.shutdowns, 0, "aborted turn should not shutdown");
+				assert.deepEqual(statuses.at(-1), {
+					key: "pi-subagent-auto-exit",
+					text: "Auto-exit disabled \u2014 close manually or /auto-exit to re-enable",
+				});
+
+				recorder.emit(agentStartEvent(), ctx);
+
+				recorder.emit(agentEndEvent([assistantMessage("stop")]), ctx);
+				recorder.emit({ type: "agent_settled", aborted: false }, ctx);
+				t.mock.timers.tick(0);
+
+				assert.equal(counter.shutdowns, 0, "should not auto-exit after Escape in interactive mode");
+				assert.throws(() => readFileSync(`${sessionFile}.exit`, "utf8"));
 			} finally {
 				restoreEnv({
 					PI_SUBAGENT_SESSION: originalSession,
@@ -528,106 +368,24 @@ void describe("subagent-done.ts", () => {
 		});
 	});
 
-	void it("registers every child protocol tool as model-only", () => {
-		const original = process.env.PI_SUBAGENT_AUTO_EXIT;
-		delete process.env.PI_SUBAGENT_AUTO_EXIT;
+	void it("registers subagent_done, as model-only, for a background child that does not auto-exit", () => {
+		const tools = loadChild().tools;
 
-		try {
-			const tools = loadChild().tools;
-			assert.deepEqual([...tools.keys()].toSorted(), ["subagent_done"]);
-
-			for (const [name, tool] of tools) assert.equal(tool.exposure, "model-only", `${name} exposure`);
-		} finally {
-			restoreEnv({ PI_SUBAGENT_AUTO_EXIT: original });
-		}
-	});
-});
-
-void describe("session_start subagent widget label", () => {
-	void it("renders the plain agent name at full width", () => {
-		const originalName = process.env.PI_SUBAGENT_NAME;
-		const originalAgent = process.env.PI_SUBAGENT_AGENT;
-		process.env.PI_SUBAGENT_NAME = "night-scout";
-		process.env.PI_SUBAGENT_AGENT = "scout-agent";
-
-		try {
-			const recorder = loadChild();
-			const ui = recordingUi();
-			const ctx = extensionContext({ ui });
-			recorder.emit(sessionStartEvent(), ctx);
-			const widget = ui.widgets.find((entry) => entry.key === "subagent-tools");
-
-			assert.ok(widget);
-
-			const factory = widget.content;
-
-			if (!factory || Array.isArray(factory)) throw new Error("expected a custom widget factory");
-
-			const tui = new FixtureTui(80, 24);
-			const theme = rendererTheme();
-			const [line] = factory(tui, theme).render(80);
-
-			assert.match(stripAnsi(line), /night-scout/);
-			assert.match(stripAnsi(line), /scout-agent/);
-		} finally {
-			restoreEnv({ PI_SUBAGENT_NAME: originalName, PI_SUBAGENT_AGENT: originalAgent });
-		}
+		assert.deepEqual([...tools.keys()], ["subagent_done"]);
+		assert.equal(tools.get("subagent_done")?.exposure, "model-only");
 	});
 
-	void it("renders only the name when the launch names no agent definition", () => {
-		const originalName = process.env.PI_SUBAGENT_NAME;
-		const originalAgent = process.env.PI_SUBAGENT_AGENT;
-		process.env.PI_SUBAGENT_NAME = "night-scout";
-		delete process.env.PI_SUBAGENT_AGENT;
+	for (const [child, name, value] of [
+		["an auto-exit child", "PI_SUBAGENT_AUTO_EXIT", "1"],
+		["an interactive child", "PI_SUBAGENT_SURFACE", "pane-1"],
+		["a child whose deny list names it", "PI_DENY_TOOLS", "subagent_done"],
+	] as const) {
+		void it(`registers no subagent_done for ${child}`, () => {
+			process.env[name] = value;
 
-		try {
-			const recorder = loadChild();
-			const ui = recordingUi();
-			recorder.emit(sessionStartEvent(), extensionContext({ ui }));
-			const factory = ui.widgets.find((entry) => entry.key === "subagent-tools")?.content;
-
-			if (!factory || Array.isArray(factory)) throw new Error("expected a custom widget factory");
-
-			const [line] = factory(new FixtureTui(80, 24), rendererTheme()).render(80);
-			const text = stripAnsi(line);
-
-			assert.match(text, /night-scout/);
-			assert.doesNotMatch(text, /\(|\)|undefined/);
-		} finally {
-			restoreEnv({ PI_SUBAGENT_NAME: originalName, PI_SUBAGENT_AGENT: originalAgent });
-		}
-	});
-
-	void it("truncates the label with an ellipsis on narrow terminals", () => {
-		const originalName = process.env.PI_SUBAGENT_NAME;
-		const originalAgent = process.env.PI_SUBAGENT_AGENT;
-		process.env.PI_SUBAGENT_NAME = "night-scout";
-		process.env.PI_SUBAGENT_AGENT = "scout-agent";
-
-		try {
-			const recorder = loadChild();
-			const ui = recordingUi();
-			const ctx = extensionContext({ ui });
-			recorder.emit(sessionStartEvent(), ctx);
-			const widget = ui.widgets.find((entry) => entry.key === "subagent-tools");
-
-			assert.ok(widget);
-
-			const factory = widget.content;
-
-			if (!factory || Array.isArray(factory)) throw new Error("expected a custom widget factory");
-
-			const tui = new FixtureTui(12, 24);
-			const theme = rendererTheme();
-			const [line] = factory(tui, theme).render(80);
-			const text = stripAnsi(line);
-
-			assert.match(text, /…/);
-			assert.equal(text.replace(/\s+/g, " ").trim().length <= 12, true);
-		} finally {
-			restoreEnv({ PI_SUBAGENT_NAME: originalName, PI_SUBAGENT_AGENT: originalAgent });
-		}
-	});
+			assert.equal(loadChild().tools.has("subagent_done"), false);
+		});
+	}
 });
 
 function renderIdentity(

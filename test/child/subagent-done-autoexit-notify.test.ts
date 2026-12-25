@@ -241,6 +241,23 @@ void describe("auto-exit operator-takeover notification", () => {
 		}
 	});
 
+	for (const streamingBehavior of ["steer", "followUp"] as const) {
+		void it(`takes a ${streamingBehavior} that arrives before the first run starts as an operator takeover`, () => {
+			const h = buildAutoExitHarness({ interactive: true });
+
+			try {
+				h.emit(inputEvent(streamingBehavior), h.ctx());
+				h.emit(agentStartEvent(), h.ctx());
+				h.emit(agentEndEvent([assistantMessage("stop")]), h.ctx());
+				h.emit({ type: "agent_settled", aborted: false }, h.ctx());
+				assert.equal(h.disabledNotifies().length, 1);
+				assert.equal(h.sidecarExists(), false, "the session stays open");
+			} finally {
+				h.restore();
+			}
+		});
+	}
+
 	void it("never touches the UI for a non-interactive (background) child", () => {
 		const h = buildAutoExitHarness({ interactive: false });
 

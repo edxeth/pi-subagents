@@ -24,9 +24,9 @@ const AUTO_EXIT_STATUS_KEY = "pi-subagent-auto-exit";
 
 const AUTO_EXIT_DISABLED_MSG = "Auto-exit disabled — close manually or /auto-exit to re-enable";
 
-export type InputStreamingBehavior = "steer" | "followUp" | undefined;
+type InputStreamingBehavior = "steer" | "followUp" | undefined;
 
-export function shouldMarkUserTookOver(agentStarted: boolean, streamingBehavior?: InputStreamingBehavior) {
+function shouldMarkUserTookOver(agentStarted: boolean, streamingBehavior?: InputStreamingBehavior) {
 	return agentStarted || streamingBehavior !== undefined;
 }
 

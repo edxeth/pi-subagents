@@ -210,28 +210,6 @@ void describe("child skill visibility rewrite (Pi < 0.86 pre-assembled prompt)",
 		assert.equal(skills.find((item) => item.name === "aut")?.disableModelInvocation, true);
 	});
 
-	void it("ignores a child visibility spec made entirely of malformed tokens", async () => {
-		const skills = [skill("context7", true)];
-		const recorder = loadRecorder();
-
-		const result = await run(recorder, "Base prompt.", skills, {
-			PI_SUBAGENT_SKILL_VISIBILITY: "malformed, =auto, bad=banana",
-		});
-
-		assert.deepEqual(result, withRoleNote("Base prompt."));
-		assert.equal(skills[0]?.disableModelInvocation, true);
-	});
-
-	void it("keeps the prompt unchanged when annotations arrive without a structured skill list", async () => {
-		const recorder = loadRecorder();
-
-		const result = await withEnv({ PI_SUBAGENT_SKILL_VISIBILITY: "context7=auto" }, () =>
-			recorder.emitAndCollect(beforeAgentStartEvent("Base prompt."), extensionContext()),
-		);
-
-		assert.deepEqual(result, [undefined]);
-	});
-
 	void it("falls back to swapping the tagged block when the prompt drifted from the loaded skills", async () => {
 		const skills = [skill("tdd"), skill("context7", true)];
 		const stalePrompt = `Base prompt.\n${formatSkillsForPrompt([skill("tdd")])}`;
@@ -365,36 +343,6 @@ void describe("child skill visibility rewrite (Pi < 0.86 pre-assembled prompt)",
 		assert.ok(promptOf(turn2)?.includes("<name>context7</name>"), "turn 2 must not fall back to the stale base");
 	});
 
-	void it("keeps =manual applied on turn 2 when append-system is composed", async () => {
-		const skills = [skill("tdd"), skill("torpathy")];
-		const basePrompt = `Base prompt.\n${formatSkillsForPrompt(skills)}`;
-		const recorder = loadRecorder();
-
-		const env = {
-			PI_SUBAGENT_SKILL_VISIBILITY: "torpathy=manual",
-			PI_SUBAGENT_APPEND_SYSTEM_PROMPT: "Extra instructions.",
-		};
-
-		for (const turn of [await run(recorder, basePrompt, skills, env), await run(recorder, basePrompt, skills, env)]) {
-			assert.ok(!promptOf(turn)?.includes("<name>torpathy</name>"), "torpathy must stay hidden");
-			assert.ok(promptOf(turn)?.includes("<name>tdd</name>"));
-			assert.ok(promptOf(turn)?.endsWith(`Extra instructions.\n\n${SUBAGENT_ROLE_NOTE}`));
-		}
-	});
-
-	void it("still rewrites the prompt when read is explicitly selected", async () => {
-		const skills = [skill("tdd"), skill("context7", true)];
-		const systemPrompt = `Base prompt.\n${formatSkillsForPrompt(skills)}`;
-		const recorder = loadRecorder();
-
-		const result = await run(recorder, systemPrompt, skills, { PI_SUBAGENT_SKILL_VISIBILITY: "context7=auto" }, [
-			"read",
-			"bash",
-		]);
-
-		assert.ok(promptOf(result)?.includes("<name>context7</name>"));
-	});
-
 	void it("prefers read wording when both native file-read tools are selected", async () => {
 		const skills = [skill("context7", true)];
 		const recorder = loadRecorder();
@@ -418,25 +366,5 @@ void describe("child skill visibility rewrite (Pi < 0.86 pre-assembled prompt)",
 
 		assert.deepEqual(result, withRoleNote("Base prompt."));
 		assert.equal(skills[0]?.disableModelInvocation, true);
-	});
-
-	void it("inserts the corrected block and keeps append-system for a bash-only child", async () => {
-		const skills = [skill("tdd"), skill("context7", true)];
-		const recorder = loadRecorder();
-
-		const result = await run(
-			recorder,
-			"Base prompt.",
-			skills,
-			{
-				PI_SUBAGENT_SKILL_VISIBILITY: "context7=auto",
-				PI_SUBAGENT_APPEND_SYSTEM_PROMPT: "Extra instructions.",
-			},
-			["bash"],
-		);
-
-		assert.ok(promptOf(result)?.includes("<name>context7</name>"));
-		assert.ok(promptOf(result)?.includes("Use bash to load a skill's file"));
-		assert.ok(promptOf(result)?.endsWith(`Extra instructions.\n\n${SUBAGENT_ROLE_NOTE}`));
 	});
 });

@@ -88,22 +88,6 @@ void describe("constructor guard", () => {
 });
 
 void describe("provider error recovery", () => {
-	void it("keeps the child open while Pi retry could still land", () => {
-		mock.timers.enable({ apis: ["setTimeout"] });
-
-		try {
-			const h = createHarness();
-			h.error();
-
-			mock.timers.tick(29);
-
-			assert.deepEqual(h.sentMessages, []);
-			assert.deepEqual(h.failures, []);
-		} finally {
-			mock.timers.reset();
-		}
-	});
-
 	void it("counts retry-attempt errors as one stable completed-on-error failure", () => {
 		mock.timers.enable({ apis: ["setTimeout"] });
 

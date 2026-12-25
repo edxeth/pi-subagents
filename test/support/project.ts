@@ -2,8 +2,6 @@ import { buildSkillLaunchPlan } from "../../src/launch/skills/skills.ts";
 
 export { getSessionCacheDir } from "../../src/cache-paths.ts";
 
-export { shouldAutoExitOnAgentEnd, shouldMarkUserTookOver } from "../../src/child/auto-exit.ts";
-
 export {
 	closeSurface,
 	createSurface,
@@ -36,6 +34,6 @@ export { findLastSubagentOutputWithSource, getEntries, getNewEntries } from "../
 
 export { default as subagentsExtension } from "../../src/subagents.ts";
 
-export { filterToolNames, getDeniedToolNames, shouldRegisterSubagentDone } from "../../src/child/denied-tools.ts";
+export { filterToolNames, getDeniedToolNames } from "../../src/child/denied-tools.ts";
 
 export { installSubagentDone as subagentDoneExtension } from "../../src/child/subagent-done.ts";
