@@ -2,46 +2,26 @@ import { mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { getSessionCacheDir } from "../cache-paths.ts";
 import { PI_SUBAGENT_CACHE_DIR } from "../launch-contract/child-launch-env.ts";
-import { ChildWorktreeError } from "../worktree/errors.ts";
-import {
-	describeCheckout,
-	findCheckoutHolding,
-	findUnrecognizedGitFolder,
-	listRepositoryCheckouts,
-} from "../worktree/paths.ts";
+import { findRepositoryCheckoutHolding } from "../worktree/paths.ts";
 
-async function repositoryCheckouts(cwd: string) {
+async function rootRefusal(swarmRoot: string, cwd: string) {
+	const cannotTell = (reason: string) =>
+		`/swarm cannot tell whether ${swarmRoot} is inside a checkout of this repository, so it keeps no board there: ${reason}. Fix that, then run /swarm again.`;
+
 	try {
-		await describeCheckout(cwd);
-	} catch (error) {
-		if (!(error instanceof ChildWorktreeError) || error.code !== "not-a-repository") throw error;
+		const holding = await findRepositoryCheckoutHolding(swarmRoot, cwd);
 
-		// WARNING: a child may run where Git does see the enclosing checkout (its cwd at the top level), so a ceiling that hides it from the lead proves nothing.
-		const { GIT_CEILING_DIRECTORIES: _ceiling, ...withoutCeiling } = process.env;
-		const hidden = await findUnrecognizedGitFolder(cwd, withoutCeiling);
+		if (holding.kind === "none") return undefined;
 
-		if (hidden !== undefined) {
-			throw new Error(
-				`${hidden} has a .git entry that Git does not see from ${cwd} (for example because of GIT_CEILING_DIRECTORIES), so the board's safety cannot be established`,
-				{ cause: error },
+		if (holding.kind === "hidden-repository") {
+			return cannotTell(
+				`${holding.gitFolder} has a .git entry that Git does not see from ${cwd} (for example because of GIT_CEILING_DIRECTORIES), so the board's safety cannot be established`,
 			);
 		}
 
-		return [];
-	}
-
-	return listRepositoryCheckouts(cwd);
-}
-
-async function rootRefusal(swarmRoot: string, cwd: string) {
-	try {
-		const checkout = await findCheckoutHolding(swarmRoot, await repositoryCheckouts(cwd));
-
-		if (checkout === undefined) return undefined;
-
-		return `/swarm cannot keep its board in ${swarmRoot}: that folder is inside ${checkout}, a checkout of this repository, and a worktree child would use its own copy of that folder. Set ${PI_SUBAGENT_CACHE_DIR} to a folder outside every checkout of the repository, then run /swarm again.`;
+		return `/swarm cannot keep its board in ${swarmRoot}: that folder is inside ${holding.checkout}, a checkout of this repository, and a worktree child would use its own copy of that folder. Set ${PI_SUBAGENT_CACHE_DIR} to a folder outside every checkout of the repository, then run /swarm again.`;
 	} catch (error) {
-		return `/swarm cannot tell whether ${swarmRoot} is inside a checkout of this repository, so it keeps no board there: ${error instanceof Error ? error.message : String(error)}. Fix that, then run /swarm again.`;
+		return cannotTell(error instanceof Error ? error.message : String(error));
 	}
 }
 

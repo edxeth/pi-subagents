@@ -57,7 +57,7 @@ async function hasGitEntry(folder: string) {
 	);
 }
 
-export async function findUnrecognizedGitFolder(cwd: string, env: NodeJS.ProcessEnv) {
+async function findUnrecognizedGitFolder(cwd: string, env: NodeJS.ProcessEnv) {
 	const ceilings = await ceilingDirectoriesAsGitCanonicalizesThem(env);
 	const acrossFilesystems = GIT_TRUE.has((env.GIT_DISCOVERY_ACROSS_FILESYSTEM ?? "").trim().toLowerCase());
 	let folder = await realpath(cwd);
@@ -277,7 +277,7 @@ export async function listRepositoryCheckouts(cwd: string) {
 	return (await listRegistrations(cwd)).map((registration) => registration.path);
 }
 
-export async function findCheckoutHolding(folder: string, checkouts: readonly string[]) {
+async function findCheckoutHolding(folder: string, checkouts: readonly string[]) {
 	const realFolder = await realpathOfNearestExisting(folder);
 
 	for (const checkout of checkouts) {
@@ -286,6 +286,33 @@ export async function findCheckoutHolding(folder: string, checkouts: readonly st
 	}
 
 	return undefined;
+}
+
+type RepositoryCheckoutHolding =
+	| { kind: "none" }
+	| { kind: "checkout"; checkout: string }
+	| { kind: "hidden-repository"; gitFolder: string };
+
+export async function findRepositoryCheckoutHolding(folder: string, cwd: string) {
+	try {
+		await describeCheckout(cwd);
+	} catch (error) {
+		if (!(error instanceof ChildWorktreeError) || error.code !== "not-a-repository") throw error;
+
+		// WARNING: a child may run where Git does see the enclosing checkout (its cwd at the top level), so a ceiling that hides it from this process proves nothing.
+		const { GIT_CEILING_DIRECTORIES: _ceiling, ...withoutCeiling } = process.env;
+		const gitFolder = await findUnrecognizedGitFolder(cwd, withoutCeiling);
+
+		return (
+			gitFolder === undefined ? { kind: "none" } : { kind: "hidden-repository", gitFolder }
+		) satisfies RepositoryCheckoutHolding;
+	}
+
+	const checkout = await findCheckoutHolding(folder, await listRepositoryCheckouts(cwd));
+
+	return (
+		checkout === undefined ? { kind: "none" } : { kind: "checkout", checkout }
+	) satisfies RepositoryCheckoutHolding;
 }
 
 export async function assertWorktreeRootOutsideCheckouts(root: string, checkouts: readonly string[]) {
