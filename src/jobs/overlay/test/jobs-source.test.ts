@@ -60,7 +60,7 @@ void describe("the jobs the overlay lists", () => {
 		add("active", self, "running");
 		add("ended", self, "exited");
 		add("survivor", session("ended"), "running");
-		const listed = memberJobs(env, self, { isProcessAlive: () => true });
+		const listed = memberJobs(env, self);
 
 		assert.deepEqual(
 			listed.map((member) => [member.owner.name, member.owner.via.name, member.owner.via.running, member.jobs.length]),
@@ -92,9 +92,7 @@ void describe("the jobs the overlay lists", () => {
 		add("api-builder", self, "running");
 		add("seed-worker", session("api-builder"), "running");
 
-		const listed = memberJobs({ ...env, PI_SUBAGENT_PARENT_INBOX: rootInbox, PI_SUBAGENT_NAME: "lead" }, self, {
-			isProcessAlive: () => true,
-		});
+		const listed = memberJobs({ ...env, PI_SUBAGENT_PARENT_INBOX: rootInbox, PI_SUBAGENT_NAME: "lead" }, self);
 
 		assert.deepEqual(
 			listed.map((member) => member.owner.address),
@@ -142,7 +140,7 @@ void describe("the jobs the overlay lists", () => {
 				],
 			}),
 		);
-		const [member] = memberJobs(env, self, { isProcessAlive: () => true });
+		const [member] = memberJobs(env, self);
 
 		const rows = (member?.jobs ?? []).map((listed) => [
 			listed.id,
@@ -160,12 +158,8 @@ void describe("the jobs the overlay lists", () => {
 
 		assert.ok(call);
 		assert.deepEqual(jobLog(call), {
-			kind: "lines",
+			kind: "tail",
 			lines: ["compiling"],
-			ends: undefined,
-			from: undefined,
-			size: undefined,
-			earlier: false,
 		});
 	});
 
@@ -188,7 +182,7 @@ void describe("the jobs the overlay lists", () => {
 				],
 			}),
 		);
-		const [member] = memberJobs(env, self, { isProcessAlive: () => true });
+		const [member] = memberJobs(env, self);
 
 		assert.ok(member?.owner.lastKnown);
 		assert.deepEqual(
@@ -209,7 +203,7 @@ void describe("the jobs the overlay lists", () => {
 		const { env, self, add } = tree();
 
 		add("old-run", self, "running", 0);
-		const [member] = memberJobs(env, self, { isProcessAlive: () => true });
+		const [member] = memberJobs(env, self);
 
 		assert.match(member?.owner.lastKnown ?? "", /earlier run/);
 	});

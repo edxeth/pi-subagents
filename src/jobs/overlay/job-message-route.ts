@@ -1,59 +1,20 @@
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { CheckedLetter, LetterSend } from "../../messaging/letter-sender-bridge.ts";
+import { type Static, Type } from "typebox";
+import type { CheckedLetter } from "../../messaging/letter-sender-bridge.ts";
+import type { SendReceipt } from "../../messaging/message-sender.ts";
 import type { ParentMessageSink } from "../../messaging/parent-delivery.ts";
 import { shownTitle } from "../command/job-title.ts";
 import { isoTime, jobStateLine } from "./job-facts.ts";
 import { inlinePlain, multilinePlain } from "../../text/jobs-plain-text.ts";
-import type { LogEvidence } from "./jobs-source.ts";
-import type { ListedJob } from "./jobs-tree.ts";
+import { LOG_VIEW_BYTES, type LogEvidence } from "./jobs-source.ts";
+import { type JobRoute, jobRoute, type ListedJob } from "./jobs-tree.ts";
 
 export const OPERATOR_MESSAGE_TYPE = "jobs_operator_message";
-
-export type JobRoute =
-	| { kind: "own"; label: string }
-	| { kind: "child"; to: string; label: string }
-	| { kind: "relay"; to: string; label: string; member: { address: string; name: string } }
-	| { kind: "none"; label: string; reason: string };
-
-export function jobRoute(job: ListedJob) {
-	const { owner } = job;
-
-	if (owner.kind === "own") return { kind: "own", label: "this session" } satisfies JobRoute;
-	const name = inlinePlain(owner.name);
-
-	if (owner.lastKnown !== undefined) {
-		return {
-			kind: "none",
-			label: name,
-			reason: `${name}'s jobs are last known: ${inlinePlain(owner.lastKnown)}`,
-		} satisfies JobRoute;
-	}
-
-	if (owner.via.memberId === owner.memberId) {
-		return { kind: "child", to: owner.memberId, label: name } satisfies JobRoute;
-	}
-
-	const via = inlinePlain(owner.via.name);
-
-	if (!owner.via.running) {
-		return {
-			kind: "none",
-			label: via,
-			reason: `${via} has ended, so no member on the branch can pass it to ${name}`,
-		} satisfies JobRoute;
-	}
-
-	return {
-		kind: "relay",
-		to: owner.via.memberId,
-		label: via,
-		member: { address: inlinePlain(owner.address), name },
-	} satisfies JobRoute;
-}
 
 function bytes(text: string) {
 	return Buffer.byteLength(text, "utf8");
 }
+
+const BYTES_PER_KIB = 1024;
 
 const CUT = "…";
 
@@ -155,15 +116,15 @@ function evidenceText(evidence: LogEvidence, logPath: string) {
 		case "empty":
 			return "The log is empty.";
 		case "no-line":
-			return `No complete line in the last 64 KiB of ${logPath}.`;
+			return `No complete line in the last ${LOG_VIEW_BYTES / BYTES_PER_KIB} KiB of ${logPath}.`;
 		case "unavailable":
 			return `The log could not be read: ${inlinePlain(evidence.reason)}.`;
 		default:
-			return linesSection(evidence.lines.map(inlinePlain), 0, logPath);
+			return linesSection(evidence.lines, 0, logPath);
 	}
 }
 
-type BuiltMessage = { kind: "body"; body: string } | { kind: "refused"; text: string };
+type BuiltMessage = { kind: "body"; body: string } | { kind: "refused"; reason: string };
 
 export const JOB_LETTER_LIMIT_BYTES = 2048;
 
@@ -174,8 +135,8 @@ export function operatorMessageBody(
 	note: string,
 	evidence: LogEvidence,
 	now: number,
-	limit = JOB_LETTER_LIMIT_BYTES,
 ) {
+	const limit = JOB_LETTER_LIMIT_BYTES;
 	const logPath = inlinePlain(job.logPath);
 	const logState = evidenceText(evidence, logPath);
 
@@ -192,7 +153,7 @@ export function operatorMessageBody(
 	if (over > 0) {
 		return {
 			kind: "refused",
-			text: `Not sent: shorten the message by ${over} ${over === 1 ? "byte" : "bytes"} to fit the 2 KiB limit`,
+			reason: `shorten the message by ${over} ${over === 1 ? "byte" : "bytes"} to fit the ${JOB_LETTER_LIMIT_BYTES / BYTES_PER_KIB} KiB limit`,
 		} satisfies BuiltMessage;
 	}
 
@@ -227,11 +188,13 @@ export function operatorMessageBody(
 	return { kind: "body", body: assemble(parts) } satisfies BuiltMessage;
 }
 
-interface OperatorMessageDetails {
-	id: string;
-	text: string;
-	title?: string;
-}
+export const OPERATOR_MESSAGE_DETAILS = Type.Object({
+	id: Type.String(),
+	title: Type.Optional(Type.String()),
+	text: Type.String(),
+});
+
+type OperatorMessageDetails = Static<typeof OPERATOR_MESSAGE_DETAILS>;
 
 // WARNING: the operator's word to this session's own agent: a steer that starts a turn, drawn as "you, about <id>" (the overlay's m, and a note with a move of this session's call).
 export function steerOperatorNote(sink: ParentMessageSink, details: OperatorMessageDetails, body: string) {
@@ -243,10 +206,41 @@ export function steerOperatorNote(sink: ParentMessageSink, details: OperatorMess
 
 export type SendResult = { kind: "sent" | "queued" | "error"; text: string };
 
+// WARNING: the published letter sender (src/messaging/letter-sender-bridge.ts), bound to the session that shows the overlay.
+export type JobLetterSend = (
+	letter: CheckedLetter,
+	signal: AbortSignal | undefined,
+) => Promise<{ receipt: SendReceipt }>;
+
+type LetterOutcome =
+	| { kind: "receipt"; receipt: SendReceipt }
+	| { kind: "refused"; reason: string }
+	| { kind: "failed"; reason: string };
+
+const REFUSAL_PREFIX = "Refused: ";
+
+// WARNING: the published sender throws its refusals as text with this prefix, before it writes the letter; any other failure may come after the letter went out. Only this function reads that text.
+export async function sendJobLetter(send: JobLetterSend, letter: CheckedLetter, signal: AbortSignal | undefined) {
+	try {
+		return { kind: "receipt", receipt: (await send(letter, signal)).receipt } satisfies LetterOutcome;
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
+
+		return (
+			reason.startsWith(REFUSAL_PREFIX)
+				? { kind: "refused", reason: reason.slice(REFUSAL_PREFIX.length) }
+				: { kind: "failed", reason }
+		) satisfies LetterOutcome;
+	}
+}
+
+function notSent(reason: string) {
+	return { kind: "error", text: `Not sent: ${reason}` } satisfies SendResult;
+}
+
 export interface RouteDeps {
-	ctx: ExtensionContext;
 	sink: ParentMessageSink;
-	letters: LetterSend | undefined;
+	letters: JobLetterSend | undefined;
 	now: number;
 	signal?: AbortSignal;
 }
@@ -254,10 +248,10 @@ export interface RouteDeps {
 async function deliver(job: ListedJob, text: string, evidence: LogEvidence, deps: RouteDeps) {
 	const route = jobRoute(job);
 
-	if (route.kind === "none") return { kind: "error", text: `Not sent: ${route.reason}` } satisfies SendResult;
+	if (route.kind === "none") return notSent(route.reason);
 	const built = operatorMessageBody(route, job, text, evidence, deps.now);
 
-	if (built.kind === "refused") return { kind: "error", text: built.text } satisfies SendResult;
+	if (built.kind === "refused") return notSent(built.reason);
 
 	if (route.kind === "own") {
 		const details: OperatorMessageDetails = { id: job.id, text };
@@ -268,18 +262,17 @@ async function deliver(job: ListedJob, text: string, evidence: LogEvidence, deps
 		return { kind: "sent", text: `Sent to ${route.label}` } satisfies SendResult;
 	}
 
-	if (deps.letters === undefined) {
-		return { kind: "error", text: "Not sent: this session cannot message its subagents" } satisfies SendResult;
-	}
+	if (deps.letters === undefined) return notSent("this session cannot message its subagents");
+	const sent = await sendJobLetter(deps.letters, { to: route.to, body: built.body, kind: "request" }, deps.signal);
 
-	const letter: CheckedLetter = { to: route.to, body: built.body, kind: "request" };
-	const { receipt } = await deps.letters(deps.ctx, letter, deps.signal);
+	if (sent.kind !== "receipt") return notSent(sent.reason);
+	const { receipt } = sent;
 
 	if (receipt.verdict === "accepted") return { kind: "sent", text: `Sent to ${route.label}` } satisfies SendResult;
 
 	if (receipt.verdict === "queued") return { kind: "queued", text: `Queued for ${route.label}` } satisfies SendResult;
 
-	return { kind: "error", text: `Not sent: ${receipt.text}` } satisfies SendResult;
+	return notSent(receipt.text);
 }
 
 // WARNING: every failure of the route, the facts, the sink or the sender becomes a "Not sent" result: the overlay keeps the draft.
@@ -287,8 +280,6 @@ export async function sendJobMessage(job: ListedJob, text: string, evidence: Log
 	try {
 		return await deliver(job, text, evidence, deps);
 	} catch (error) {
-		const reason = error instanceof Error ? error.message : String(error);
-
-		return { kind: "error", text: `Not sent: ${reason.replace(/^Refused: /, "")}` } satisfies SendResult;
+		return notSent(error instanceof Error ? error.message : String(error));
 	}
 }

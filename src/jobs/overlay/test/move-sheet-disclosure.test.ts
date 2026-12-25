@@ -35,7 +35,7 @@ const READ_STATE = () =>
 	}) satisfies ChildStateRead;
 
 function sheetOn(columns: number, rows: number) {
-	const view = harness({ columns, rows, members: [{ owner: BUILDER, running: true, jobs: [childCall()] }] });
+	const view = harness({ columns, rows, members: [{ owner: BUILDER, jobs: [childCall()] }] });
 
 	view.press("b");
 

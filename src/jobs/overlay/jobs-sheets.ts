@@ -10,24 +10,23 @@ import {
 import { editorTakesKey } from "../../keybindings/editor-key-use.ts";
 import { fitLine } from "../../manager/render-helpers.ts";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { type JobRoute, jobRoute } from "./job-message-route.ts";
 import { inlinePlain, multilinePlain } from "../../text/jobs-plain-text.ts";
 import { cut, jobIcon, jobName } from "./jobs-render.ts";
-import { jobKey, type KeyHint, type ListedJob, moveRoute, type MoveRoute } from "./jobs-tree.ts";
+import {
+	jobKey,
+	type JobRoute,
+	jobRoute,
+	type KeyHint,
+	type ListedJob,
+	moveRoute,
+	type MoveRoute,
+} from "./jobs-tree.ts";
 
 // WARNING: a sheet belongs to the job it opened on, never to the selection; its editor holds its own draft.
 export type Sheet =
 	| { kind: "stop"; serial: number; job: ListedJob; editor: Editor; wake: boolean }
 	| { kind: "message"; serial: number; job: ListedJob; editor: Editor; gone: boolean; sending: boolean }
-	| {
-			kind: "move";
-			serial: number;
-			job: ListedJob;
-			editor: Editor;
-			sending: boolean;
-			// WARNING: review F12: the size at which a render drew this sheet's whole limit; any input or resize since leaves Enter without it.
-			limitDrawnAt?: string;
-	  };
+	| { kind: "move"; serial: number; job: ListedJob; editor: Editor; sending: boolean };
 
 // WARNING: follows the sheet's job into the fresh list; returns why the sheet closes, or undefined while it stays.
 export function refreshSheet(sheet: Sheet, jobs: readonly ListedJob[]) {
@@ -79,7 +78,7 @@ const MOVE_PLACEHOLDER = "note for the agent (optional)";
 // WARNING: the user's decision after the review: a move in a subagent names the limit before Enter; the overlay cannot stop a subagent's job.
 function moveLimit(route: Exclude<MoveRoute, { kind: "none" }>) {
 	if (route.kind === "own") return "It keeps running as a job of this session, and k stops it there.";
-	const name = inlinePlain(route.name);
+	const name = inlinePlain(route.member.name);
 
 	return `It keeps running as a job of ${name}, which gets its exit message. It cannot be stopped from here, and without exec_command ${name} cannot stop it either: it ends by itself, at its own timeout, or with ${name}.`;
 }
@@ -121,14 +120,25 @@ function fittedMoveSheet(parts: ReturnType<typeof moveSheetParts>, cap: number) 
 	return { lines: [...limit, ...editor.slice(-editorRoom)], disclosed: true };
 }
 
+// WARNING: a short terminal cuts a stop or message sheet from its top, so its editor, its Wake choice and its hints stay.
 export function fittedSheet(sheet: Sheet, width: number, theme: Theme, cap: number) {
-	const route = sheet.kind === "move" ? moveRoute(sheet.job) : undefined;
+	if (sheet.kind === "stop") {
+		const lines = stopSheetLines(sheet.job, sheet.editor, sheet.wake, width, theme);
 
-	if (sheet.kind !== "move" || route === undefined || route.kind === "none") {
-		return { lines: sheetLines(sheet, width, theme).slice(-cap), disclosed: true };
+		return { lines: lines.slice(-cap), disclosed: true };
 	}
 
-	return fittedMoveSheet(moveSheetParts(sheet.job, route, sheet.editor, width, theme), cap);
+	if (sheet.kind === "message") {
+		const lines = messageSheetLines(sheet.job, jobRoute(sheet.job), sheet.editor, sheet.gone, width, theme);
+
+		return { lines: lines.slice(-cap), disclosed: true };
+	}
+
+	const route = moveRoute(sheet.job.owner);
+
+	return route.kind === "none"
+		? { lines: [], disclosed: true }
+		: fittedMoveSheet(moveSheetParts(sheet.job, route, sheet.editor, width, theme), cap);
 }
 
 export function sheetEditor(tui: TUI, theme: Theme) {
@@ -199,21 +209,6 @@ function stopSheetLines(job: ListedJob, editor: Editor, wake: boolean, width: nu
 		...editorRows(editor, STOP_PLACEHOLDER, width, theme),
 		` ${segmented(["Wake the agent", "Don't wake"], wake ? 0 : 1, theme)}`,
 	].map((line) => fitLine(line, width));
-}
-
-function sheetLines(sheet: Sheet, width: number, theme: Theme) {
-	if (sheet.kind === "stop") return stopSheetLines(sheet.job, sheet.editor, sheet.wake, width, theme);
-
-	if (sheet.kind === "message") {
-		return messageSheetLines(sheet.job, jobRoute(sheet.job), sheet.editor, sheet.gone, width, theme);
-	}
-
-	const route = moveRoute(sheet.job);
-
-	if (route.kind === "none") return [];
-	const parts = moveSheetParts(sheet.job, route, sheet.editor, width, theme);
-
-	return [...parts.head, ...parts.limit, ...parts.editor];
 }
 
 function messageSheetLines(

@@ -1,5 +1,5 @@
 import type { JobState } from "../background-jobs.ts";
-import { jobRoute } from "./job-message-route.ts";
+import { inlinePlain } from "../../text/jobs-plain-text.ts";
 
 // WARNING: README (/jobs overlay) and the child state file both keep 5 ended jobs per member.
 export const ENDED_JOBS_SHOWN = 5;
@@ -7,23 +7,23 @@ export const ENDED_JOBS_SHOWN = 5;
 // WARNING: DESIGN.md "Layout": the split view starts at this width, the drill-in view below it.
 const SPLIT_MIN_WIDTH = 100;
 
-export type JobOwner =
-	| { kind: "own" }
-	| {
-			kind: "member";
-			memberId: string;
-			name: string;
-			agent: string | undefined;
-			depth: number;
-			path: readonly string[];
-			// WARNING: the member's tree path (root/api-builder/seed-worker), which subagent_message takes as `to`; its name when the tree has no root.
-			address: string;
-			sessionFile: string;
-			via: { memberId: string; name: string; running: boolean };
-			lastKnown: string | undefined;
-			// WARNING: the member's inbox, where its runtime writes the receipt of a background move.
-			inbox: string;
-	  };
+export interface MemberOwner {
+	kind: "member";
+	memberId: string;
+	name: string;
+	agent: string | undefined;
+	depth: number;
+	path: readonly string[];
+	// WARNING: the member's tree path (root/api-builder/seed-worker), which subagent_message takes as `to`; its name when the tree has no root.
+	address: string;
+	sessionFile: string;
+	via: { memberId: string; name: string; running: boolean };
+	lastKnown: string | undefined;
+	// WARNING: the member's inbox, where its runtime writes the receipt of a background move.
+	inbox: string;
+}
+
+export type JobOwner = { kind: "own" } | MemberOwner;
 
 // WARNING: a foreground bash call that still runs, listed above its member's jobs: for this session from the registry, for a subagent from the movable marker of its state file.
 export interface ForegroundCall {
@@ -56,8 +56,7 @@ export interface ListedJob {
 }
 
 export interface MemberJobs {
-	owner: Extract<JobOwner, { kind: "member" }>;
-	running: boolean;
+	owner: MemberOwner;
 	jobs: ListedJob[];
 }
 
@@ -66,11 +65,21 @@ export interface JobGroup {
 	jobs: ListedJob[];
 }
 
+const OWN_KEY_PREFIX = "own/";
+
+export function ownJobKey(id: string) {
+	return `${OWN_KEY_PREFIX}${id}`;
+}
+
+export function isOwnJobKey(key: string) {
+	return key.startsWith(OWN_KEY_PREFIX);
+}
+
 // WARNING: a foreground call's key holds its invocation nonce: a later call that reuses the id is another row, and a sheet never follows it (review F3).
 export function jobKey(job: Pick<ListedJob, "id" | "owner" | "foreground">) {
 	const id = job.foreground === undefined ? job.id : `call/${job.id}@${job.foreground.invocation}`;
 
-	return job.owner.kind === "own" ? `own/${id}` : `${job.owner.memberId}/${id}`;
+	return job.owner.kind === "own" ? ownJobKey(id) : `${job.owner.memberId}/${id}`;
 }
 
 export function isForeground(job: ListedJob): job is ListedJob & { foreground: ForegroundCall } {
@@ -80,6 +89,10 @@ export function isForeground(job: ListedJob): job is ListedJob & { foreground: F
 // WARNING: a job from a stale state file is last known, never running: its member may have ended without recording it.
 export function isRunning(job: ListedJob) {
 	return job.state === "running" && (job.owner.kind === "own" || job.owner.lastKnown === undefined);
+}
+
+export function isLastKnown(job: ListedJob) {
+	return job.state === "running" && !isRunning(job);
 }
 
 function shownJobs(jobs: readonly ListedJob[]) {
@@ -103,8 +116,7 @@ export function jobGroups(own: readonly ListedJob[], members: readonly MemberJob
 	if (own.length > 0) groups.push({ owner: { kind: "own" }, jobs: shownJobs(own) });
 
 	for (const member of members) {
-		if (!member.running || member.jobs.length === 0) continue;
-		groups.push({ owner: member.owner, jobs: shownJobs(member.jobs) });
+		if (member.jobs.length > 0) groups.push({ owner: member.owner, jobs: shownJobs(member.jobs) });
 	}
 
 	return groups;
@@ -118,25 +130,58 @@ export function canStop(job: ListedJob) {
 	return job.owner.kind === "own" && job.state === "running" && !job.stopping && !isForeground(job);
 }
 
-export type MoveRoute =
-	| { kind: "own" }
-	| { kind: "child"; to: string; name: string; inbox: string }
-	| { kind: "none"; reason: string };
+function isDirectChild(owner: MemberOwner) {
+	return owner.via.memberId === owner.memberId;
+}
 
-// WARNING: plan "Scope of the first version": only this session and a direct child take a move; a background letter is accepted only from the direct parent.
-export function moveRoute(job: ListedJob) {
+export type JobRoute =
+	| { kind: "own"; label: string }
+	| { kind: "child"; to: string; label: string }
+	| { kind: "relay"; to: string; label: string; member: { address: string; name: string } }
+	| { kind: "none"; label: string; reason: string };
+
+export function jobRoute(job: ListedJob) {
 	const { owner } = job;
 
-	if (!isForeground(job))
-		return { kind: "none", reason: "only a foreground bash call can be moved" } satisfies MoveRoute;
+	if (owner.kind === "own") return { kind: "own", label: "this session" } satisfies JobRoute;
+	const name = inlinePlain(owner.name);
 
-	if (owner.kind === "own") return { kind: "own" } satisfies MoveRoute;
-
-	if (owner.via.memberId !== owner.memberId) {
-		return { kind: "none", reason: "only its direct parent can move a command" } satisfies MoveRoute;
+	if (owner.lastKnown !== undefined) {
+		return {
+			kind: "none",
+			label: name,
+			reason: `${name}'s jobs are last known: ${inlinePlain(owner.lastKnown)}`,
+		} satisfies JobRoute;
 	}
 
-	return { kind: "child", to: owner.memberId, name: owner.name, inbox: owner.inbox } satisfies MoveRoute;
+	if (isDirectChild(owner)) return { kind: "child", to: owner.memberId, label: name } satisfies JobRoute;
+	const via = inlinePlain(owner.via.name);
+
+	if (!owner.via.running) {
+		return {
+			kind: "none",
+			label: via,
+			reason: `${via} has ended, so no member on the branch can pass it to ${name}`,
+		} satisfies JobRoute;
+	}
+
+	return {
+		kind: "relay",
+		to: owner.via.memberId,
+		label: via,
+		member: { address: inlinePlain(owner.address), name },
+	} satisfies JobRoute;
+}
+
+export type MoveRoute = { kind: "own" } | { kind: "child"; member: MemberOwner } | { kind: "none"; reason: string };
+
+// WARNING: plan "Scope of the first version": only this session and a direct child take a move; a background letter is accepted only from the direct parent.
+export function moveRoute(owner: JobOwner) {
+	if (owner.kind === "own") return { kind: "own" } satisfies MoveRoute;
+
+	return isDirectChild(owner)
+		? ({ kind: "child", member: owner } satisfies MoveRoute)
+		: ({ kind: "none", reason: "only its direct parent can move a command" } satisfies MoveRoute);
 }
 
 function messageHint(job: ListedJob) {
@@ -145,7 +190,7 @@ function messageHint(job: ListedJob) {
 
 function moveHint(job: ListedJob) {
 	if (!isForeground(job)) return [];
-	const route = moveRoute(job);
+	const route = moveRoute(job.owner);
 
 	return route.kind === "none" ? [{ key: "", action: route.reason }] : [{ key: "b", action: "background" }];
 }

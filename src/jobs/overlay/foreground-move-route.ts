@@ -1,32 +1,26 @@
-import { type MoveOutcome, type MoveRequest, moveForegroundCall } from "../foreground-bash-calls.ts";
-import type { CheckedLetter } from "../../messaging/letter-sender-bridge.ts";
-import type { SendReceipt } from "../../messaging/message-sender.ts";
+import { type MoveRequest, moveForegroundCall } from "../foreground-bash-calls.ts";
 import type { ParentMessageSink } from "../../messaging/parent-delivery.ts";
 import { isMovingState, notMovedParts } from "../../messaging/receipt-state.ts";
 import { type ChildStateRead, readChildStateSidecar } from "../../child-state/child-state-sidecar.ts";
 import { type MoveReceipt, takeMoveReceipt } from "../../messaging/inbox.ts";
-import { type SendResult, steerOperatorNote } from "./job-message-route.ts";
+import { type JobLetterSend, sendJobLetter, type SendResult, steerOperatorNote } from "./job-message-route.ts";
 import { inlinePlain } from "../../text/jobs-plain-text.ts";
-import { type ForegroundCall, isForeground, type ListedJob, moveRoute } from "./jobs-tree.ts";
+import { type ForegroundCall, isForeground, type ListedJob, type MemberOwner, moveRoute } from "./jobs-tree.ts";
 
 // WARNING: the same wait subagent_message gives a background move (src/messaging/background-ack.ts).
 const RECEIPT_WAIT_MS = 10_000;
 
 const RECEIPT_POLL_MS = 100;
 
+const MS_PER_SECOND = 1000;
+
 export type MoveResult = SendResult & { jobId?: string };
 
-export type MoveLetterSend = (
-	letter: CheckedLetter,
-	signal: AbortSignal | undefined,
-) => Promise<{ receipt: SendReceipt }>;
-
 export interface MoveDeps {
-	letters: MoveLetterSend | undefined;
+	letters: JobLetterSend | undefined;
 	// WARNING: the steer the overlay's m uses for this session's agent; a note with a move of this session's call goes there once, whole (review F6).
 	sink?: ParentMessageSink;
 	signal?: AbortSignal;
-	move?: (request: MoveRequest) => Promise<MoveOutcome>;
 	readState?: (sessionFile: string) => ChildStateRead;
 	receiptWait?: { timeoutMs: number; pollMs: number };
 }
@@ -60,6 +54,8 @@ function delay(ms: number, signal: AbortSignal | undefined) {
 	});
 }
 
+type ForegroundRow = ListedJob & { foreground: ForegroundCall };
+
 type MoveRead =
 	| { kind: "receipt"; receipt: Exclude<MoveReceipt, { kind: "unreadable" }> }
 	| { kind: "none"; aborted: boolean }
@@ -91,7 +87,7 @@ async function awaitMoveReceipt(inbox: string, letterId: string, deps: MoveDeps)
 	}
 }
 
-async function moveOwn(job: ListedJob & { foreground: ForegroundCall }, note: string, deps: MoveDeps) {
+async function moveOwn(job: ForegroundRow, note: string, deps: MoveDeps) {
 	const { runId, callId, invocation } = job.foreground;
 
 	if (runId === undefined) return notMoved("the call's run is not known");
@@ -100,7 +96,7 @@ async function moveOwn(job: ListedJob & { foreground: ForegroundCall }, note: st
 	const request: MoveRequest = { callId, runId, invocation, actor: { by: "operator" } };
 
 	if (note !== "") request.note = note;
-	const outcome = await (deps.move ?? moveForegroundCall)(request);
+	const outcome = await moveForegroundCall(request);
 
 	if (!outcome.moved) return notMoved(outcome.reason);
 	const moved = { text: `Moved to the background: job ${outcome.jobId}`, jobId: outcome.jobId };
@@ -128,10 +124,10 @@ async function moveOwn(job: ListedJob & { foreground: ForegroundCall }, note: st
 }
 
 // WARNING: review F1: the letter names the row's call (its target), so the child moves that call or nothing. The fresh read of the state file only saves a letter for a call already known to be gone.
-function staleRow(job: ListedJob & { foreground: ForegroundCall }, name: string, sessionFile: string, deps: MoveDeps) {
-	const read = (deps.readState ?? readChildStateSidecar)(sessionFile);
+function staleRow(job: ForegroundRow, member: MemberOwner, deps: MoveDeps) {
+	const read = (deps.readState ?? readChildStateSidecar)(member.sessionFile);
 
-	if (read.kind !== "ok") return `${name}'s state file cannot be read`;
+	if (read.kind !== "ok") return `${inlinePlain(member.name)}'s state file cannot be read`;
 
 	const same = read.state.runningTools.some(
 		(tool) => tool.id === job.foreground.callId && tool.movable === job.foreground.invocation,
@@ -140,39 +136,29 @@ function staleRow(job: ListedJob & { foreground: ForegroundCall }, name: string,
 	return same ? undefined : "that bash call is no longer running";
 }
 
-async function moveInChild(
-	job: ListedJob & { foreground: ForegroundCall },
-	route: { to: string; name: string; inbox: string },
-	note: string,
-	deps: MoveDeps,
-) {
-	const name = inlinePlain(route.name);
-
-	if (job.owner.kind !== "member") return notMoved("the row has no member");
-	const stale = staleRow(job, name, job.owner.sessionFile, deps);
+async function moveInChild(job: ForegroundRow, member: MemberOwner, note: string, deps: MoveDeps) {
+	const name = inlinePlain(member.name);
+	const stale = staleRow(job, member, deps);
 
 	if (stale !== undefined) return notMoved(stale);
 
 	if (deps.letters === undefined) return notMoved("this session cannot message its subagents");
 
-	const letter: CheckedLetter = {
-		to: route.to,
-		body: note,
-		kind: "background",
-		origin: "operator",
-		target: { callId: job.foreground.callId, invocation: job.foreground.invocation },
-	};
+	const sent = await sendJobLetter(
+		deps.letters,
+		{
+			to: member.memberId,
+			body: note,
+			kind: "background",
+			origin: "operator",
+			target: { callId: job.foreground.callId, invocation: job.foreground.invocation },
+		},
+		deps.signal,
+	);
 
-	let sent;
+	if (sent.kind === "refused") return notMoved(sent.reason);
 
-	try {
-		sent = await deps.letters(letter, deps.signal);
-	} catch (error) {
-		const reason = error instanceof Error ? error.message : String(error);
-
-		// WARNING: a refusal comes before the letter is written; any other failure may come after it went out.
-		return reason.startsWith("Refused: ") ? notMoved(reason.slice("Refused: ".length)) : notConfirmed(name, reason);
-	}
+	if (sent.kind === "failed") return notConfirmed(name, sent.reason);
 
 	const { receipt } = sent;
 
@@ -184,12 +170,14 @@ async function moveInChild(
 	if (parts !== undefined) return notMoved(parts.reason);
 
 	if (!isMovingState(receipt.state)) return notMoved(receipt.text);
-	const read = await awaitMoveReceipt(route.inbox, receipt.messageId, deps);
+	const read = await awaitMoveReceipt(member.inbox, receipt.messageId, deps);
 
 	if (read.kind === "none") {
 		return notConfirmed(
 			name,
-			read.aborted ? `the wait stopped before ${name} reported a move` : `${name} reported no move within 10 s`,
+			read.aborted
+				? `the wait stopped before ${name} reported a move`
+				: `${name} reported no move within ${RECEIPT_WAIT_MS / MS_PER_SECOND} s`,
 		);
 	}
 
@@ -210,15 +198,13 @@ async function moveInChild(
 // WARNING: every failure of the route, the registry, the state file or the sender becomes a "Not moved" result: the overlay keeps the draft.
 export async function moveForegroundRow(job: ListedJob, note: string, deps: MoveDeps) {
 	try {
-		const route = moveRoute(job);
+		if (!isForeground(job)) return notMoved("only a foreground bash call can be moved");
+		const route = moveRoute(job.owner);
 
-		if (route.kind === "none" || !isForeground(job))
-			return notMoved(route.kind === "none" ? route.reason : "not a call");
+		if (route.kind === "none") return notMoved(route.reason);
 
-		return route.kind === "own" ? await moveOwn(job, note, deps) : await moveInChild(job, route, note, deps);
+		return route.kind === "own" ? await moveOwn(job, note, deps) : await moveInChild(job, route.member, note, deps);
 	} catch (error) {
-		const reason = error instanceof Error ? error.message : String(error);
-
-		return notMoved(reason.replace(/^Refused: /, ""));
+		return notMoved(error instanceof Error ? error.message : String(error));
 	}
 }

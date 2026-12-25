@@ -17,6 +17,7 @@ export interface JobsData {
 	members(): MemberJobs[];
 	log(job: ListedJob): LogSnapshot;
 	stop(job: ListedJob, reason: OperatorStop | undefined): "stopping" | "ended";
+	// WARNING: send and move never reject: their routes turn every failure into an error result.
 	send(job: ListedJob, text: string, evidence: LogEvidence, signal: AbortSignal): Promise<SendResult>;
 	move(job: ListedJob, note: string, signal: AbortSignal): Promise<MoveResult>;
 	subscribe(signals: JobsSignals): () => void;

@@ -15,6 +15,8 @@ import { formatElapsedSince } from "../../text/elapsed-format.ts";
 import { createWidgetSlot } from "../../panel/widget-slot.ts";
 import { WORKING_MARK } from "../../panel/working-mark.ts";
 
+export const JOBS_COMMAND = "jobs";
+
 const REFRESH_MS = 1000;
 
 // WARNING: README (Jobs panel) promises at most this many job rows, the newest, as the subagent widget shows 2 agents.
@@ -27,9 +29,8 @@ const MIN_TITLE_CELLS = 12;
 // WARNING: Pi pads a widget's string lines by one column on each side; this panel draws itself and pads the same.
 const PADDING_X = 1;
 
-// WARNING: the one place that words the row for the jobs left out; a later /jobs overlay names its shortcut here.
 function moreText(more: number) {
-	return `... (+${more} more ${more === 1 ? "job" : "jobs"} — ${shortcutLabel("jobs.list.toggle") ?? "/jobs"} to show all)`;
+	return `... (+${more} more ${more === 1 ? "job" : "jobs"} — ${shortcutLabel("jobs.list.toggle") ?? `/${JOBS_COMMAND}`} to show all)`;
 }
 
 const panelHolds = new Set<object>();

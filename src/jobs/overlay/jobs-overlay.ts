@@ -3,37 +3,44 @@ import type { OperatorStop } from "../background-jobs.ts";
 import { keysOf } from "../../keybindings/extension-keybindings.ts";
 import { fitLine } from "../../manager/render-helpers.ts";
 import type { MoveResult } from "./foreground-move-route.ts";
-import { jobRoute, type SendResult } from "./job-message-route.ts";
-import { bodyCap } from "./jobs-body-height.ts";
+import type { SendResult } from "./job-message-route.ts";
 import type { JobsData, JobsUi } from "./jobs-data.ts";
 import { inlinePlain, multilinePlain } from "../../text/jobs-plain-text.ts";
 import {
 	commandIsLong,
 	frameLines,
-	freshScroll,
 	hintRows,
 	type JobsPaint,
-	type JobView,
 	jobViewLines,
-	type LogScroll,
 	resultRows,
 	treeRows,
 } from "./jobs-render.ts";
-import { fittedSheet, refreshSheet, type Sheet, sheetEditor, sheetHints, sheetKeyAction } from "./jobs-sheets.ts";
-import { logEvidence, type LogSnapshot, outputSince } from "./jobs-source.ts";
+import {
+	feedEditor,
+	fittedSheet,
+	refreshSheet,
+	type Sheet,
+	sheetEditor,
+	sheetHints,
+	sheetKeyAction,
+} from "./jobs-sheets.ts";
+import { logEvidence, type LogSnapshot } from "./jobs-source.ts";
 import {
 	canStop,
 	isForeground,
+	isOwnJobKey,
 	isRunning,
 	jobGroups,
 	jobKey,
 	jobKeys,
+	jobRoute,
 	jobsLayout,
 	type ListedJob,
 	type MemberJobs,
 	moveRoute,
+	ownJobKey,
 } from "./jobs-tree.ts";
-import { feedSheet, moveDisclosureRefusal, recordMoveDisclosure } from "./move-disclosure.ts";
+import { LogScroll } from "./log-scroll.ts";
 
 // WARNING: DESIGN.md "Message": a send's result line replaces the hints for this long.
 const RESULT_MS = 3000;
@@ -42,6 +49,20 @@ const RESULT_MS = 3000;
 const TICK_MS = 1000;
 
 const LAST_LINES = 20;
+
+const BODY_MAX = 30;
+
+const BODY_MIN = 3;
+
+const FRAME_ROWS = 5;
+
+// WARNING: Pi's fullscreen dock cuts the editor slot from its bottom: leave Pi's footer (2 rows), 2 transcript rows and one spare.
+const HOST_ROWS = 5;
+
+// WARNING: DESIGN.md "spacing" body-height: sized to its content, capped so the frame, the wrapped hints, Pi's footer and a few transcript rows fit the terminal.
+function bodyCap(terminalRows: number, footerRows: number) {
+	return Math.max(BODY_MIN, Math.min(BODY_MAX, terminalRows - FRAME_ROWS - footerRows - HOST_ROWS));
+}
 
 // WARNING: a result belongs to the place it was shown in (the screen, the selected job and the open sheet); leaving that place retires it.
 interface ShownResult {
@@ -54,21 +75,20 @@ export class JobsOverlay implements Component {
 	// WARNING: Pi's fullscreen mode takes PgUp/PgDn for its transcript unless the focused component asks for them (pi-tui `capturesViewportInput`).
 	readonly capturesViewportInput = true;
 	private sheets = 0;
-	// WARNING: the paused job's log as last read, the base for counting what arrives next.
-	private seen: LogSnapshot | undefined;
 	private own: ListedJob[] = [];
 	private members: MemberJobs[] = [];
 	private selected: string | undefined;
 	private selectedIndex = 0;
 	private screen: "list" | "job" = "list";
-	private scroll: LogScroll = freshScroll();
+	private readonly scroll = new LogScroll();
 	private sheet: Sheet | undefined;
+	// WARNING: README (`b`): the move sheet whose whole limit is on screen, and the terminal's size then; undefined once its draft changes.
+	private limitDrawn: { sheet: Sheet; columns: number; rows: number } | undefined;
 	private result: ShownResult | undefined;
 	private cancelResult: (() => void) | undefined;
 	private readonly logs = new Map<string, LogSnapshot>();
 	private readonly pending = new Set<AbortController>();
 	private readonly stops: Array<() => void> = [];
-	private lastView: Pick<JobView, "rows" | "room" | "top"> = { rows: 0, room: 1, top: 0 };
 	private width: number | undefined;
 	private finished = false;
 
@@ -115,7 +135,7 @@ export class JobsOverlay implements Component {
 		if (this.finished) return;
 		this.members = this.data.members();
 
-		for (const key of this.logs.keys()) if (!key.startsWith("own/")) this.logs.delete(key);
+		for (const key of this.logs.keys()) if (!isOwnJobKey(key)) this.logs.delete(key);
 		this.reconcile();
 		this.repaint();
 	}
@@ -135,7 +155,7 @@ export class JobsOverlay implements Component {
 	}
 
 	private dropOwnLogs() {
-		for (const key of this.logs.keys()) if (key.startsWith("own/")) this.logs.delete(key);
+		for (const key of this.logs.keys()) if (isOwnJobKey(key)) this.logs.delete(key);
 	}
 
 	private groups() {
@@ -174,7 +194,7 @@ export class JobsOverlay implements Component {
 	private select(job: ListedJob | undefined) {
 		const key = job === undefined ? undefined : jobKey(job);
 
-		if (key !== this.selected) this.scroll = freshScroll();
+		if (key !== this.selected) this.scroll.follow();
 		this.selected = key;
 	}
 
@@ -195,62 +215,19 @@ export class JobsOverlay implements Component {
 
 		this.logs.set(key, read);
 
-		if (key === this.selected && !this.scroll.following && this.seen !== undefined) {
-			const arrived = outputSince(this.seen, read);
-
-			this.scroll.fresh = {
-				lines: this.scroll.fresh.lines + arrived.lines,
-				exact: this.scroll.fresh.exact && arrived.exact,
-			};
-			this.seen = read;
-		}
+		if (key === this.selected) this.scroll.noteRead(read);
 
 		return read;
 	}
 
-	private pause(job: ListedJob) {
-		const now = this.logOf(job);
-
-		this.scroll.frozen = now;
-		this.scroll.fresh = { lines: 0, exact: true };
-		this.seen = now;
-	}
-
-	private scrollLog(rows: number) {
+	private withLog(act: (latest: () => LogSnapshot) => void) {
 		const job = this.current();
 
-		if (!job) return;
-		const { top, rows: total, room } = this.lastView;
-		const maxTop = Math.max(0, total - room);
-		const next = Math.max(0, Math.min(maxTop, top + rows));
-		const atBottom = top >= maxTop;
-
-		if (rows < 0 && this.scroll.following) this.pause(job);
-		this.scroll.top = next;
-
-		// WARNING: an expanded command shows the document's last page first; a scroll past it resumes following and collapses the command.
-		if (next >= maxTop && rows > 0 && (!this.scroll.expanded || atBottom)) this.follow();
-		else if (next < maxTop) this.scroll.following = false;
+		if (job) act(() => this.logOf(job));
 	}
 
-	private follow() {
-		this.scroll.following = true;
-		this.scroll.frozen = undefined;
-		this.scroll.expanded = false;
-		this.seen = undefined;
-	}
-
-	private toggleCommand() {
-		const job = this.current();
-
-		if (!job) return;
-		this.scroll.expanded = !this.scroll.expanded;
-
-		if (this.scroll.expanded) {
-			if (this.scroll.following) this.pause(job);
-			this.scroll.following = false;
-			this.scroll.top = 0;
-		} else this.follow();
+	private page(direction: 1 | -1) {
+		this.withLog((latest) => this.scroll.page(direction, latest));
 	}
 
 	private place() {
@@ -280,40 +257,57 @@ export class JobsOverlay implements Component {
 		this.result = undefined;
 	}
 
-	private openSheet(kind: Sheet["kind"]) {
-		const job = this.current();
-
-		if (!job || (kind === "stop" && !canStop(job)) || (kind === "move") !== isForeground(job)) return;
-		const route = jobRoute(job);
-		const move = moveRoute(job);
-
-		if (kind === "move" && move.kind === "none") {
-			this.showResult({ kind: "error", text: `Not moved: ${move.reason}` });
-
-			return;
-		}
-
-		if (kind === "message" && route.kind === "none") {
-			if (isRunning(job)) this.showResult({ kind: "error", text: `Not sent: ${route.reason}` });
-
-			return;
-		}
-
-		const editor = sheetEditor(this.ui.tui, this.ui.theme);
-		const serial = ++this.sheets;
-
+	private newDraft() {
 		this.clearResult();
 
-		if (kind === "stop") this.sheet = { kind, serial, job, editor, wake: true };
-		else if (kind === "message") this.sheet = { kind, serial, job, editor, gone: false, sending: false };
-		else this.sheet = { kind, serial, job, editor, sending: false };
+		return { serial: ++this.sheets, editor: sheetEditor(this.ui.tui, this.ui.theme) };
+	}
+
+	private openStopSheet() {
+		const job = this.current();
+
+		if (job && canStop(job)) this.sheet = { kind: "stop", ...this.newDraft(), job, wake: true };
+	}
+
+	private openMessageSheet() {
+		const job = this.current();
+
+		if (!job || isForeground(job)) return;
+		const route = jobRoute(job);
+
+		if (route.kind !== "none") {
+			this.sheet = { kind: "message", ...this.newDraft(), job, gone: false, sending: false };
+		} else if (isRunning(job)) this.showResult({ kind: "error", text: `Not sent: ${route.reason}` });
+	}
+
+	private openMoveSheet() {
+		const job = this.current();
+
+		if (!job || !isForeground(job)) return;
+		const route = moveRoute(job.owner);
+
+		if (route.kind === "none") this.showResult({ kind: "error", text: `Not moved: ${route.reason}` });
+		else this.sheet = { kind: "move", ...this.newDraft(), job, sending: false };
+	}
+
+	// WARNING: README (`b`): Enter moves only while the whole limit fits beside the draft as it is now, and after a render drew it at this size: a key pressed before that render, or after a resize, moves nothing.
+	private moveRefusal(sheet: Sheet) {
+		const { columns, rows } = this.ui.tui.terminal;
+
+		if (this.frame(this.drawnWidth(), this.current()).sheet?.disclosed !== true) {
+			return "make the terminal taller to read what the move means";
+		}
+
+		const drawn = this.limitDrawn;
+
+		return drawn?.sheet === sheet && drawn.columns === columns && drawn.rows === rows
+			? undefined
+			: "what the move means was not on screen yet; read it, then press Enter";
 	}
 
 	private submitMove(sheet: Sheet & { kind: "move" }) {
 		if (sheet.sending) return;
-
-		const shown = this.frame(this.width ?? this.ui.tui.terminal.columns, this.current()).sheet?.disclosed === true;
-		const refusal = moveDisclosureRefusal(sheet, shown, this.width, this.ui.tui.terminal);
+		const refusal = this.moveRefusal(sheet);
 
 		if (refusal !== undefined) {
 			this.showResult({ kind: "error", text: `Not moved: ${refusal}` });
@@ -322,22 +316,21 @@ export class JobsOverlay implements Component {
 		}
 
 		const note = multilinePlain(sheet.editor.getExpandedText()).trim();
+
+		void this.submit(sheet, (signal) => this.data.move(sheet.job, note, signal));
+	}
+
+	// WARNING: a result belongs to the sheet that asked for it and to this mounted overlay: after close, or once its sheet is no longer shown, it does nothing. A refusal keeps the sheet, and with it the draft; a move's sheet goes once its call left the list.
+	private async submit(
+		sheet: Sheet & { kind: "message" | "move" },
+		request: (signal: AbortSignal) => Promise<MoveResult>,
+	) {
 		const controller = new AbortController();
 
 		sheet.sending = true;
 		this.pending.add(controller);
-		void this.data.move(sheet.job, note, controller.signal).then(
-			(result) => this.moved(sheet, controller, result),
-			(error) =>
-				this.moved(sheet, controller, {
-					kind: "error",
-					text: `Not moved: ${error instanceof Error ? error.message : String(error)}`,
-				}),
-		);
-	}
+		const result = await request(controller.signal);
 
-	// WARNING: a moved call of this session hands the selection to its job, which takes the row's place (README, /jobs overlay).
-	private moved(sheet: Sheet & { kind: "move" }, controller: AbortController, result: MoveResult) {
 		this.pending.delete(controller);
 
 		if (this.finished) return;
@@ -346,15 +339,16 @@ export class JobsOverlay implements Component {
 		if (this.sheet !== sheet) return;
 		const listed = this.jobs().some((job) => jobKey(job) === jobKey(sheet.job));
 
-		if (result.kind !== "error" || !listed) this.sheet = undefined;
+		if (result.kind !== "error" || (sheet.kind === "move" && !listed)) this.sheet = undefined;
 
+		// WARNING: a moved call of this session hands the selection to its job, which takes the row's place (README, /jobs overlay).
 		if (result.jobId !== undefined && sheet.job.owner.kind === "own") {
 			this.own = this.data.own();
-			this.selected = `own/${result.jobId}`;
-			this.scroll = freshScroll();
+			this.selected = ownJobKey(result.jobId);
+			this.scroll.follow();
+			this.reconcile();
 		}
 
-		this.reconcile();
 		this.showResult(result);
 		this.repaint();
 	}
@@ -385,32 +379,8 @@ export class JobsOverlay implements Component {
 		}
 
 		const evidence = logEvidence(this.logOf(sheet.job), LAST_LINES);
-		const controller = new AbortController();
 
-		sheet.sending = true;
-		this.pending.add(controller);
-		void this.data.send(sheet.job, text.trim(), evidence, controller.signal).then(
-			(result) => this.delivered(sheet, controller, result),
-			(error) =>
-				this.delivered(sheet, controller, {
-					kind: "error",
-					text: `Not sent: ${error instanceof Error ? error.message : String(error)}`,
-				}),
-		);
-	}
-
-	// WARNING: a receipt belongs to the sheet that sent it and to this mounted overlay: after close, or once its sheet is no longer shown, it does nothing.
-	private delivered(sheet: Sheet & { kind: "message" }, controller: AbortController, result: SendResult) {
-		this.pending.delete(controller);
-
-		if (this.finished) return;
-		sheet.sending = false;
-
-		if (this.sheet !== sheet) return;
-
-		if (result.kind !== "error") this.sheet = undefined;
-		this.showResult(result);
-		this.repaint();
+		void this.submit(sheet, (signal) => this.data.send(sheet.job, text.trim(), evidence, signal));
 	}
 
 	// WARNING: README (keybindings): the overlay's own controls and a focused text field take a key first; a configured jobs.list.toggle key closes the overlay only when none of them used it.
@@ -440,31 +410,34 @@ export class JobsOverlay implements Component {
 		else if (action === "submit" && sheet.kind === "move") this.submitMove(sheet);
 		else if (action === "submit" && sheet.kind === "stop") this.submitStop(sheet);
 		else if (action === "submit" && sheet.kind === "message") this.submitMessage(sheet);
-		else if (action === "edit") feedSheet(sheet, data);
+		else if (action === "edit") {
+			this.limitDrawn = undefined;
+			feedEditor(sheet.editor, data);
+		}
 
 		return action !== undefined;
 	}
 
 	private handleCommonKeys(data: string) {
-		if (matchesKey(data, "k")) this.openSheet("stop");
-		else if (matchesKey(data, "m")) this.openSheet("message");
-		else if (matchesKey(data, "b")) this.openSheet("move");
+		if (matchesKey(data, "k")) this.openStopSheet();
+		else if (matchesKey(data, "m")) this.openMessageSheet();
+		else if (matchesKey(data, "b")) this.openMoveSheet();
 		else return false;
 
 		return true;
 	}
 
 	private handleListInput(data: string) {
-		const split = jobsLayout(this.ui.tui.terminal.columns) === "split";
+		const split = jobsLayout(this.drawnWidth()) === "split";
 
 		if (matchesKey(data, Key.escape)) this.close();
 		else if (matchesKey(data, Key.up)) this.move(-1);
 		else if (matchesKey(data, Key.down)) this.move(1);
 		else if (matchesKey(data, Key.enter) && this.current()) this.screen = "job";
 		else if (matchesKey(data, Key.pageUp)) {
-			if (split) this.scrollLog(-this.lastView.room);
+			if (split) this.page(-1);
 		} else if (matchesKey(data, Key.pageDown)) {
-			if (split) this.scrollLog(this.lastView.room);
+			if (split) this.page(1);
 		} else return this.handleCommonKeys(data);
 
 		return true;
@@ -473,20 +446,26 @@ export class JobsOverlay implements Component {
 	private handleJobInput(data: string) {
 		if (matchesKey(data, Key.escape)) {
 			this.screen = "list";
-			this.scroll = freshScroll();
-		} else if (matchesKey(data, Key.up)) this.scrollLog(-1);
-		else if (matchesKey(data, Key.down)) this.scrollLog(1);
-		else if (matchesKey(data, Key.pageUp)) this.scrollLog(-this.lastView.room);
-		else if (matchesKey(data, Key.pageDown)) this.scrollLog(this.lastView.room);
-		else if (matchesKey(data, Key.end)) this.follow();
-		else if (matchesKey(data, Key.home)) this.scrollLog(-this.lastView.rows);
+			this.scroll.follow();
+		} else if (matchesKey(data, Key.up)) this.withLog((latest) => this.scroll.scroll(-1, latest));
+		else if (matchesKey(data, Key.down)) this.withLog((latest) => this.scroll.scroll(1, latest));
+		else if (matchesKey(data, Key.pageUp)) this.page(-1);
+		else if (matchesKey(data, Key.pageDown)) this.page(1);
+		else if (matchesKey(data, Key.end)) this.scroll.follow();
+		else if (matchesKey(data, Key.home)) this.withLog((latest) => this.scroll.toStart(latest));
 		else if (matchesKey(data, Key.ctrl("o"))) {
 			const job = this.current();
 
-			if (job && commandIsLong(job, this.ui.tui.terminal.columns, this.paint())) this.toggleCommand();
+			if (job && commandIsLong(job, this.drawnWidth(), this.paint())) {
+				this.scroll.toggleCommand(() => this.logOf(job));
+			}
 		} else return this.handleCommonKeys(data);
 
 		return true;
+	}
+
+	private drawnWidth() {
+		return this.width ?? this.ui.tui.terminal.columns;
 	}
 
 	private paint() {
@@ -496,7 +475,7 @@ export class JobsOverlay implements Component {
 	private jobView(job: ListedJob, width: number, height: number) {
 		const view = jobViewLines(job, this.logOf(job), width, height, this.scroll, this.paint());
 
-		this.lastView = view;
+		this.scroll.noteDrawn(view);
 
 		return view;
 	}
@@ -523,12 +502,11 @@ export class JobsOverlay implements Component {
 		const screen = this.screen === "job" ? "job" : jobsLayout(width) === "split" ? "split" : "list";
 
 		const commandCut =
-			screen === "job" && job !== undefined && !this.scroll.expanded && commandIsLong(job, width, this.paint());
+			screen === "job" && job !== undefined && (this.scroll.expanded || commandIsLong(job, width, this.paint()));
 
-		const expanded = screen === "job" && this.scroll.expanded;
-		const paused = job !== undefined && isRunning(job) && !this.scroll.following;
+		const paused = job !== undefined && isRunning(job) && this.scroll.newOutput !== undefined;
 
-		return hintRows(jobKeys(screen, job, { commandCut: commandCut || expanded, paused }), width, theme);
+		return hintRows(jobKeys(screen, job, { commandCut, paused }), width, theme);
 	}
 
 	private titleRight(job: ListedJob | undefined) {
@@ -584,7 +562,9 @@ export class JobsOverlay implements Component {
 		this.width = width;
 		const { footer, cap, sheet: fitted } = this.frame(width, job);
 
-		recordMoveDisclosure(this.sheet, fitted?.disclosed === true, width, this.ui.tui.terminal);
+		const { columns, rows } = this.ui.tui.terminal;
+
+		this.limitDrawn = this.sheet && fitted?.disclosed === true ? { sheet: this.sheet, columns, rows } : undefined;
 
 		const sheet = fitted?.lines ?? [];
 		const room = cap - sheet.length;

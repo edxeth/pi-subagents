@@ -24,7 +24,7 @@ const EDITOR_CURSOR = new RegExp(
 );
 
 void describe("/jobs overlay", () => {
-	void it("lists this session first, running jobs newest first, then at most 5 ended ones, and leaves out finished members and members without jobs", () => {
+	void it("lists this session first, running jobs newest first, then at most 5 ended ones, and leaves out members without jobs", () => {
 		const own = [
 			job("j-0001", "running", NOW - 9000),
 			job("j-0002", "running", NOW - 1000),
@@ -32,13 +32,8 @@ void describe("/jobs overlay", () => {
 		];
 
 		const groups = jobGroups(own, [
-			{ owner: owner("api-builder", 1), running: true, jobs: [job("j-2000", "running", NOW, owner("api-builder", 1))] },
-			{
-				owner: owner("done-worker", 1),
-				running: false,
-				jobs: [job("j-3000", "running", NOW, owner("done-worker", 1))],
-			},
-			{ owner: owner("idle-worker", 1), running: true, jobs: [] },
+			{ owner: owner("api-builder", 1), jobs: [job("j-2000", "running", NOW, owner("api-builder", 1))] },
+			{ owner: owner("idle-worker", 1), jobs: [] },
 		]);
 
 		assert.deepEqual(
@@ -71,7 +66,7 @@ void describe("/jobs overlay", () => {
 
 		const view = harness({
 			own: [job("j-0001", "running", OLD), job("j-0002", "exited", NOW - 9000)],
-			members: [{ owner: builder, running: true, jobs: [job("j-0003", "running", NOW - 3000, builder)] }],
+			members: [{ owner: builder, jobs: [job("j-0003", "running", NOW - 3000, builder)] }],
 		});
 
 		assert.match(view.text(), /k stop/, "own running job selected");
@@ -186,7 +181,7 @@ void describe("/jobs overlay", () => {
 
 		const view = harness({
 			own: [job("j-0001", "running", OLD)],
-			members: [{ owner: builder, running: true, jobs: [job("j-0002", "running", OLD, builder)] }],
+			members: [{ owner: builder, jobs: [job("j-0002", "running", OLD, builder)] }],
 		});
 
 		view.press(KEYS.down, "m");
@@ -205,7 +200,7 @@ void describe("/jobs overlay", () => {
 		const builder = owner("api-builder", 1);
 
 		const view = harness({
-			members: [{ owner: builder, running: true, jobs: [job("j-0002", "running", OLD, builder)] }],
+			members: [{ owner: builder, jobs: [job("j-0002", "running", OLD, builder)] }],
 		});
 
 		view.press("m");
@@ -258,14 +253,10 @@ void describe("/jobs overlay", () => {
 		let tail = Array.from({ length: 40 }, (_, index) => `row ${index}\n`).join("");
 
 		const view = harness({
-			members: [{ owner: builder, running: true, jobs: [job("j-0002", "running", OLD, builder)] }],
+			members: [{ owner: builder, jobs: [job("j-0002", "running", OLD, builder)] }],
 			log: () => ({
-				kind: "lines",
+				kind: "tail",
 				lines: tail.trim().split("\n"),
-				ends: undefined,
-				from: undefined,
-				size: undefined,
-				earlier: false,
 			}),
 		});
 
@@ -285,8 +276,8 @@ void describe("/jobs overlay", () => {
 
 		const view = harness({
 			members: [
-				{ owner: orphan, running: true, jobs: [job("j-0005", "running", OLD, orphan)] },
-				{ owner: stale, running: true, jobs: [job("j-0006", "running", OLD, stale)] },
+				{ owner: orphan, jobs: [job("j-0005", "running", OLD, orphan)] },
+				{ owner: stale, jobs: [job("j-0006", "running", OLD, stale)] },
 			],
 		});
 
@@ -319,11 +310,11 @@ void describe("/jobs overlay", () => {
 		const first = job("j-8c1e", "running", OLD, builder);
 
 		const view = harness({
-			members: [{ owner: builder, running: true, jobs: [first, job("j-0002", "running", NOW - 9000, builder)] }],
+			members: [{ owner: builder, jobs: [first, job("j-0002", "running", NOW - 9000, builder)] }],
 		});
 
 		view.press("m");
-		view.state.members = [{ owner: builder, running: true, jobs: [job("j-0002", "running", NOW - 9000, builder)] }];
+		view.state.members = [{ owner: builder, jobs: [job("j-0002", "running", NOW - 9000, builder)] }];
 		view.advance(1000);
 		const text = view.text();
 
@@ -369,7 +360,7 @@ void describe("/jobs overlay", () => {
 
 		const view = harness({
 			own: [job("j-0001", "running", OLD)],
-			members: [{ owner: builder, running: true, jobs: [job("j-0002", "running", OLD, builder)] }],
+			members: [{ owner: builder, jobs: [job("j-0002", "running", OLD, builder)] }],
 		});
 
 		view.press(KEYS.down, "m", paste(pasted), KEYS.enter);
@@ -410,7 +401,7 @@ void describe("/jobs overlay", () => {
 
 		const view = harness({
 			own: [job("j-0001", "running", OLD)],
-			members: [{ owner: builder, running: true, jobs: [job("j-0002", "running", OLD, builder)] }],
+			members: [{ owner: builder, jobs: [job("j-0002", "running", OLD, builder)] }],
 		});
 
 		view.press(KEYS.down, "m");
@@ -428,11 +419,11 @@ void describe("/jobs overlay", () => {
 		const builder = owner("api-builder", 1);
 		const first = job("j-8c1e", "running", OLD, builder);
 		const second = job("j-0002", "running", NOW - 9000, builder);
-		const view = harness({ members: [{ owner: builder, running: true, jobs: [first, second] }] });
+		const view = harness({ members: [{ owner: builder, jobs: [first, second] }] });
 
 		view.press("m");
 		view.type("is it stuck?");
-		view.state.members = [{ owner: builder, running: true, jobs: [second] }];
+		view.state.members = [{ owner: builder, jobs: [second] }];
 		view.advance(1000);
 		const sheet = view.text();
 
@@ -448,7 +439,7 @@ void describe("/jobs overlay", () => {
 		const builder = owner("api-builder", 1);
 
 		const view = harness({
-			members: [{ owner: builder, running: true, jobs: [job("j-0002", "running", OLD, builder)] }],
+			members: [{ owner: builder, jobs: [job("j-0002", "running", OLD, builder)] }],
 		});
 
 		view.press("m");
@@ -470,7 +461,7 @@ void describe("/jobs overlay", () => {
 		const builder = owner("api-builder", 1);
 
 		const view = harness({
-			members: [{ owner: builder, running: true, jobs: [job("j-0002", "running", OLD, builder)] }],
+			members: [{ owner: builder, jobs: [job("j-0002", "running", OLD, builder)] }],
 		});
 
 		view.press(KEYS.enter);
@@ -680,7 +671,7 @@ void describe("/jobs overlay", () => {
 
 		const view = harness({
 			columns: 44,
-			members: [{ owner: builder, running: true, jobs: [job("j-0002", "running", OLD, builder)] }],
+			members: [{ owner: builder, jobs: [job("j-0002", "running", OLD, builder)] }],
 		});
 
 		view.press("m");
@@ -696,7 +687,7 @@ void describe("/jobs overlay", () => {
 
 	void it("shows a stale member's running job as last known, not running, and offers no message for it", () => {
 		const stale = owner("api-builder", 1, "api-builder", { lastKnown: "process 12 ended without recording its exit" });
-		const view = harness({ members: [{ owner: stale, running: true, jobs: [job("j-0002", "running", OLD, stale)] }] });
+		const view = harness({ members: [{ owner: stale, jobs: [job("j-0002", "running", OLD, stale)] }] });
 		const list = view.text();
 
 		assert.match(list, /api-builder · worker · last known/);
@@ -737,7 +728,7 @@ void describe("/jobs overlay", () => {
 		};
 
 		const view = harness({
-			members: [{ owner: evil, running: true, jobs: [listed] }],
+			members: [{ owner: evil, jobs: [listed] }],
 			log: () => logOf([`out ${esc}]8;;http://x${esc}\\link\u009b2J\r`, "line\u2028separator\u2029paragraph"]),
 		});
 

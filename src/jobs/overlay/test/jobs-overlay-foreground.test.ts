@@ -49,7 +49,6 @@ void describe("/jobs overlay: foreground bash calls", () => {
 			members: [
 				{
 					owner: builder,
-					running: true,
 					jobs: [job("j-0002", "running", NOW - 3000, builder), call("toolu_02", "make all", NOW - 4000, builder)],
 				},
 			],
@@ -70,10 +69,7 @@ void describe("/jobs overlay: foreground bash calls", () => {
 		assert.equal(jobGroups([OWN_CALL], []).length, 1);
 		const builder = owner("api-builder", 1);
 
-		assert.equal(
-			jobGroups([], [{ owner: builder, running: true, jobs: [call("toolu_02", "ls", NOW, builder)] }]).length,
-			1,
-		);
+		assert.equal(jobGroups([], [{ owner: builder, jobs: [call("toolu_02", "ls", NOW, builder)] }]).length, 1);
 		assert.doesNotMatch(harness({ own: [OWN_CALL] }).text(), /No background jobs/);
 	});
 
@@ -84,7 +80,7 @@ void describe("/jobs overlay: foreground bash calls", () => {
 		const view = harness({
 			columns: 70,
 			own: [OWN_CALL],
-			members: [{ owner: builder, running: true, jobs: [childCall] }],
+			members: [{ owner: builder, jobs: [childCall] }],
 			log: jobLog,
 		});
 
@@ -149,7 +145,7 @@ void describe("/jobs overlay: foreground bash calls", () => {
 
 		const view = harness({
 			columns: 60,
-			members: [{ owner: builder, running: true, jobs: [call("toolu_02", "make all", NOW, builder)] }],
+			members: [{ owner: builder, jobs: [call("toolu_02", "make all", NOW, builder)] }],
 		});
 
 		view.press("b");
@@ -186,7 +182,7 @@ void describe("/jobs overlay: foreground bash calls", () => {
 
 		const view = harness({
 			columns: 90,
-			members: [{ owner: seed, running: true, jobs: [call("toolu_03", "sleep 60", NOW, seed)] }],
+			members: [{ owner: seed, jobs: [call("toolu_03", "sleep 60", NOW, seed)] }],
 		});
 
 		assert.match(view.text(90), /only its direct parent can move a command/);
@@ -236,7 +232,7 @@ void describe("/jobs overlay: foreground bash calls", () => {
 			const view = harness({
 				columns: 44,
 				rows,
-				members: [{ owner: builder, running: true, jobs: [call("toolu_02", "x".repeat(300), NOW, builder)] }],
+				members: [{ owner: builder, jobs: [call("toolu_02", "x".repeat(300), NOW, builder)] }],
 				log: () => logOf(Array.from({ length: 80 }, (_, index) => `row ${index}`)),
 			});
 

@@ -1,7 +1,6 @@
 import * as fc from "fast-check";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createSendLedger } from "../../../messaging/message-send-ledger.ts";
 import { DEFAULT_MESSAGE_RULE } from "../../../messaging/message-rules.ts";
 import { type CheckedLetter, letterSender } from "../../../messaging/letter-sender-bridge.ts";
@@ -9,10 +8,15 @@ import { extensionContext } from "../../../../test/support/extension-context.ts"
 import { ExtensionRecorder } from "../../../../test/support/extension-recorder.ts";
 import { assert, createTestDir, describe, it } from "../../../../test/support/index.ts";
 import { registerSubagentMessageTool } from "../../../messaging/tool/subagent-message.ts";
-import { JOB_LETTER_LIMIT_BYTES, jobRoute, operatorMessageBody, sendJobMessage } from "../job-message-route.ts";
+import {
+	JOB_LETTER_LIMIT_BYTES,
+	type JobLetterSend,
+	operatorMessageBody,
+	sendJobMessage,
+} from "../job-message-route.ts";
 import { multilinePlain } from "../../../text/jobs-plain-text.ts";
 import type { LogEvidence } from "../jobs-source.ts";
-import type { ListedJob } from "../jobs-tree.ts";
+import { jobRoute, type ListedJob } from "../jobs-tree.ts";
 import { hasControlCharacters, job, NOW, owner } from "./jobs-overlay.fixture.ts";
 
 const OLD = NOW - 5000;
@@ -28,7 +32,7 @@ function bytes(text: string) {
 }
 
 function answering(letters: CheckedLetter[], verdict: "accepted" | "queued") {
-	return async (_ctx: ExtensionContext, letter: CheckedLetter) => {
+	return async (letter: CheckedLetter) => {
 		letters.push(letter);
 
 		return { receipt: { verdict, messageId: "x", text: "" } };
@@ -36,7 +40,7 @@ function answering(letters: CheckedLetter[], verdict: "accepted" | "queued") {
 }
 
 function deps(overrides: Partial<Parameters<typeof sendJobMessage>[3]> = {}) {
-	return { ctx: extensionContext(), sink: { sendMessage: () => {} }, letters: undefined, now: NOW, ...overrides };
+	return { sink: { sendMessage: () => {} }, letters: undefined, now: NOW, ...overrides };
 }
 
 function bodyOf(listed: ListedJob, note: string, evidence: LogEvidence = NO_LINES) {
@@ -47,7 +51,7 @@ function bodyOf(listed: ListedJob, note: string, evidence: LogEvidence = NO_LINE
 	if (route.kind === "none") return "";
 	const built = operatorMessageBody(route, listed, note, evidence, NOW);
 
-	return built.kind === "body" ? built.body : built.text;
+	return built.kind === "body" ? built.body : `Not sent: ${built.reason}`;
 }
 
 // WARNING: what the log holds, in its shortest form: a message always says it (where the whole log is, when its lines are left out).
@@ -117,13 +121,13 @@ function checkedSender() {
 	assert.ok(send);
 	const letters: CheckedLetter[] = [];
 
-	const recording = async (ctx: ExtensionContext, letter: CheckedLetter, signal: AbortSignal | undefined) => {
+	const recording = async (letter: CheckedLetter, signal: AbortSignal | undefined) => {
 		letters.push(letter);
 		const aborted = new AbortController();
 
 		aborted.abort();
 
-		return send(ctx, letter, signal ?? aborted.signal);
+		return send(extensionContext(), letter, signal ?? aborted.signal);
 	};
 
 	return { letters, send: recording };
@@ -365,8 +369,8 @@ void describe("a message about a job", () => {
 					if (built.kind === "refused") {
 						assert.ok(core > JOB_LETTER_LIMIT_BYTES, `refused with a core of ${core} bytes`);
 						assert.equal(
-							built.text,
-							`Not sent: shorten the message by ${core - JOB_LETTER_LIMIT_BYTES} ${core - JOB_LETTER_LIMIT_BYTES === 1 ? "byte" : "bytes"} to fit the 2 KiB limit`,
+							built.reason,
+							`shorten the message by ${core - JOB_LETTER_LIMIT_BYTES} ${core - JOB_LETTER_LIMIT_BYTES === 1 ? "byte" : "bytes"} to fit the 2 KiB limit`,
 						);
 
 						return;
@@ -438,8 +442,13 @@ void describe("a message about a job", () => {
 			resolveAddress: () => ({ refusal: "Refused: api-builder is not running." }),
 		});
 		const child = job("j-0002", "running", OLD, owner("api-builder", 1));
+		const send = letterSender();
 
-		assert.deepEqual(await sendJobMessage(child, "stuck?", NO_LINES, deps({ letters: letterSender() })), {
+		assert.ok(send);
+
+		const letters: JobLetterSend = (letter, signal) => send(extensionContext(), letter, signal);
+
+		assert.deepEqual(await sendJobMessage(child, "stuck?", NO_LINES, deps({ letters })), {
 			kind: "error",
 			text: "Not sent: api-builder is not running.",
 		});

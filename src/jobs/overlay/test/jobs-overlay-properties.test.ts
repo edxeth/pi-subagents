@@ -162,7 +162,7 @@ void describe("the /jobs overlay's state machine (property)", () => {
 
 				const view = harness({
 					own: [{ ...OWN_JOB }],
-					members: [{ owner: BUILDER, running: true, jobs: [CHILD_JOB, LATE_JOB] }],
+					members: [{ owner: BUILDER, jobs: [CHILD_JOB, LATE_JOB] }],
 					columns: COLUMNS,
 				});
 
@@ -180,7 +180,6 @@ void describe("the /jobs overlay's state machine (property)", () => {
 					view.state.members = [
 						{
 							owner: BUILDER,
-							running: true,
 							jobs: [...(listed.child ? [CHILD_JOB] : []), ...(listed.late ? [LATE_JOB] : [])],
 						},
 					];

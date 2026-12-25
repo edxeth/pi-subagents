@@ -1,15 +1,19 @@
 import { type ExtensionAPI, type ExtensionContext, highlightCode } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
-import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { findJob, stopJob, subscribeJobOutput, subscribeJobs } from "../background-jobs.ts";
 import { subscribeForegroundCalls } from "../foreground-bash-calls.ts";
-import { hideJobPanel } from "./job-widget.ts";
-import { type CheckedLetter, letterSender } from "../../messaging/letter-sender-bridge.ts";
+import { hideJobPanel, JOBS_COMMAND } from "./job-widget.ts";
+import { letterSender } from "../../messaging/letter-sender-bridge.ts";
 import { parentMessageSink } from "../../messaging/parent-delivery.ts";
 import { shownTitle } from "../command/job-title.ts";
 import { moveForegroundRow } from "./foreground-move-route.ts";
-import { OPERATOR_MESSAGE_TYPE, sendJobMessage } from "./job-message-route.ts";
+import {
+	type JobLetterSend,
+	OPERATOR_MESSAGE_DETAILS,
+	OPERATOR_MESSAGE_TYPE,
+	sendJobMessage,
+} from "./job-message-route.ts";
 import type { JobsData, JobsScheduler } from "./jobs-data.ts";
 import { JobsOverlay } from "./jobs-overlay.ts";
 import { inlinePlain, multilinePlain } from "../../text/jobs-plain-text.ts";
@@ -20,6 +24,14 @@ import { jobGroups } from "./jobs-tree.ts";
 // WARNING: the overlay reaches the letter sender only through the bridge's slot (src/messaging/letter-sender-bridge.ts), read at each send.
 export function jobsData(pi: ExtensionAPI, ctx: ExtensionContext) {
 	const sink = parentMessageSink(pi);
+
+	const letters = () => {
+		const send = letterSender();
+
+		if (send === undefined) return undefined;
+
+		return ((letter, signal) => send(ctx, letter, signal)) satisfies JobLetterSend;
+	};
 
 	return {
 		own: ownJobs,
@@ -32,15 +44,8 @@ export function jobsData(pi: ExtensionAPI, ctx: ExtensionContext) {
 			return "stopping";
 		},
 		send: (job, text, evidence, signal) =>
-			sendJobMessage(job, text, evidence, { ctx, sink, letters: letterSender(), now: Date.now(), signal }),
-		move: (job, note, signal) => {
-			const send = letterSender();
-
-			const letters =
-				send === undefined ? undefined : (letter: CheckedLetter, at?: AbortSignal) => send(ctx, letter, at);
-
-			return moveForegroundRow(job, note, { letters, sink, signal });
-		},
+			sendJobMessage(job, text, evidence, { sink, letters: letters(), now: Date.now(), signal }),
+		move: (job, note, signal) => moveForegroundRow(job, note, { letters: letters(), sink, signal }),
 		subscribe: (signals) => {
 			const stopJobs = subscribeJobs(signals.jobs);
 			const stopOutput = subscribeJobOutput(signals.output);
@@ -74,11 +79,9 @@ const UNREF_TIMERS: JobsScheduler = {
 	},
 };
 
-const OPERATOR_MESSAGE = Type.Object({ id: Type.String(), title: Type.Optional(Type.String()), text: Type.String() });
-
 function registerOperatorMessageRenderer(pi: ExtensionAPI) {
 	pi.registerMessageRenderer(OPERATOR_MESSAGE_TYPE, (message, _options, theme) => {
-		const details = Value.Check(OPERATOR_MESSAGE, message.details) ? message.details : undefined;
+		const details = Value.Check(OPERATOR_MESSAGE_DETAILS, message.details) ? message.details : undefined;
 		const id = details === undefined ? "a job" : inlinePlain(details.id);
 		const title = details?.title === undefined ? "" : ` ${shownTitle(details.title)}`;
 		const text = details === undefined ? "" : multilinePlain(details.text);
@@ -137,7 +140,7 @@ export function registerJobsView(pi: ExtensionAPI) {
 		}
 	}
 
-	pi.registerCommand("jobs", {
+	pi.registerCommand(JOBS_COMMAND, {
 		description: "Show the background jobs of this session and its subagents",
 		handler: async (_args, ctx) => open(ctx),
 	});
@@ -145,14 +148,9 @@ export function registerJobsView(pi: ExtensionAPI) {
 	for (const key of keysOf("jobs.list.toggle")) {
 		pi.registerShortcut?.(key, {
 			description: "Toggle the background jobs view",
-			handler: async () => {
-				if (mount.active) {
-					mount.active.close();
-
-					return;
-				}
-
-				pi.sendUserMessage("/jobs", { expandPromptTemplates: true });
+			handler: async (ctx) => {
+				if (mount.active) mount.active.close();
+				else await open(ctx);
 			},
 		});
 	}

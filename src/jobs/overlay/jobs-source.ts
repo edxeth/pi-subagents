@@ -1,8 +1,8 @@
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { closeSync, fstatSync, openSync } from "node:fs";
 import { type BackgroundJob, honorsOperatorStop, listJobs } from "../background-jobs.ts";
-import { type ProcessProbe, stateHealth } from "../../observe/child-state-health.ts";
-import { closeJobLog, openJobLog, readLogBytes } from "../log/job-log-file.ts";
-import { unfinishedTail } from "../log/job-log-text.ts";
+import { stateHealth } from "../../observe/child-state-health.ts";
+import { closeJobLog, type OpenJobLog, openJobLog, readLogBytes } from "../log/job-log-file.ts";
+import { NEWLINE, unfinishedTail } from "../log/job-log-text.ts";
 import { childJobLogPlace } from "../log/job-log-place.ts";
 import { loadObserverTree, observedMember } from "../../observe/observable-descendants.ts";
 import { isPidAlive } from "../../process/pid-liveness.ts";
@@ -15,12 +15,10 @@ import {
 	readChildStateSidecar,
 } from "../../child-state/child-state-sidecar.ts";
 import { isJsonObject, parseJson, readJsonString } from "../../session/session-json.ts";
-import type { JobOwner, ListedJob, MemberJobs } from "./jobs-tree.ts";
+import type { JobOwner, ListedJob, MemberJobs, MemberOwner } from "./jobs-tree.ts";
 
 // WARNING: the job view reads at most this much of a log's end; it says so when earlier lines exist.
-const LOG_VIEW_BYTES = 64 * 1024;
-
-const NEWLINE = 0x0a;
+export const LOG_VIEW_BYTES = 64 * 1024;
 
 const CR = 0x0d;
 
@@ -28,14 +26,20 @@ export type LogSnapshot =
 	| {
 			kind: "lines";
 			lines: string[];
-			// WARNING: the byte offset just past each line in the log file; undefined for the state file's tail.
-			ends: number[] | undefined;
-			// WARNING: the byte offset the window starts at, and the log's size when it was read; undefined for the state file's tail.
-			from: number | undefined;
-			size: number | undefined;
+			// WARNING: the byte offset just past each line in the log file.
+			ends: number[];
+			// WARNING: the byte offset the window starts at, and the log's size when it was read.
+			from: number;
+			size: number;
 			earlier: boolean;
 	  }
+	// WARNING: the output a subagent's state file keeps, shown when its log cannot be opened; it has no place in the log.
+	| { kind: "tail"; lines: string[] }
 	| { kind: "unavailable"; reason: string };
+
+function unavailable(reason: string) {
+	return { kind: "unavailable", reason } satisfies LogSnapshot;
+}
 
 function ownListedJob(job: BackgroundJob) {
 	return {
@@ -58,7 +62,7 @@ function ownListedJob(job: BackgroundJob) {
 	} satisfies ListedJob;
 }
 
-function childListedJob(job: ChildJob, owner: Extract<JobOwner, { kind: "member" }>) {
+function childListedJob(job: ChildJob, owner: MemberOwner) {
 	return {
 		id: job.id,
 		title: job.title,
@@ -155,7 +159,7 @@ export function commandOfArgs(args: string) {
 	return "…";
 }
 
-function memberCalls(state: ChildStateSnapshot, owner: Extract<JobOwner, { kind: "member" }>) {
+function memberCalls(state: ChildStateSnapshot, owner: MemberOwner) {
 	return state.runningTools.flatMap((tool: ChildRunningTool) => {
 		const invocation = tool.movable;
 		const command = invocation !== undefined && tool.name === "bash" ? commandOfArgs(tool.args) : undefined;
@@ -177,10 +181,8 @@ function byCodePoint(a: string, b: string) {
 	return a < b ? -1 : a > b ? 1 : 0;
 }
 
-const LIVE_PROCESSES: ProcessProbe = { isProcessAlive: isPidAlive };
-
 // WARNING: the walk crosses finished members (a child can outlive its parent) but lists running ones only, with the health check subagent_status uses.
-export function memberJobs(env: NodeJS.ProcessEnv, sessionFile: string | undefined, probe = LIVE_PROCESSES) {
+export function memberJobs(env: NodeJS.ProcessEnv, sessionFile: string | undefined) {
 	const tree = loadObserverTree(env, sessionFile, new Map());
 
 	if (!tree) return [];
@@ -209,7 +211,9 @@ export function memberJobs(env: NodeJS.ProcessEnv, sessionFile: string | undefin
 			const observed = observedMember(tree, member);
 
 			if (observed !== undefined) {
-				const health = stateHealth(observed, readChildStateSidecar(observed.sessionFile), probe);
+				const health = stateHealth(observed, readChildStateSidecar(observed.sessionFile), {
+					isProcessAlive: isPidAlive,
+				});
 
 				if (health.kind !== "unknown") {
 					const owner = {
@@ -224,14 +228,13 @@ export function memberJobs(env: NodeJS.ProcessEnv, sessionFile: string | undefin
 						via: branch,
 						lastKnown: health.kind === "stale" ? health.reason : undefined,
 						inbox: member.inbox,
-					} satisfies JobOwner;
+					} satisfies MemberOwner;
 
 					// WARNING: a stale state file offers no foreground call: its member may have ended the call without recording it.
 					const calls = owner.lastKnown === undefined ? memberCalls(health.state, owner) : [];
 
 					out.push({
 						owner,
-						running: true,
 						jobs: [...calls, ...(health.state.jobs ?? []).map((job) => childListedJob(job, owner))],
 					});
 				}
@@ -273,6 +276,14 @@ function windowLines(window: Buffer, from: number, size: number, ended: boolean)
 	return { kind: "lines", lines, ends, from, size, earlier: from > 0 } satisfies LogSnapshot;
 }
 
+function readWindow(log: OpenJobLog, ended: boolean) {
+	const from = Math.max(0, log.size - LOG_VIEW_BYTES);
+	const window = readLogBytes(log, from, LOG_VIEW_BYTES);
+
+	return windowLines(window, from, from + window.length, ended);
+}
+
+// WARNING: this session's own registry names the path, so it needs no check of its place (`openJobLog` checks a subagent's); a job that wrote nothing yet can have no file.
 function ownLog(job: ListedJob) {
 	let fd: number;
 
@@ -283,62 +294,43 @@ function ownLog(job: ListedJob) {
 			return { kind: "lines", lines: [], ends: [], from: 0, size: 0, earlier: false } satisfies LogSnapshot;
 		}
 
-		return {
-			kind: "unavailable",
-			reason: error instanceof Error ? error.message : String(error),
-		} satisfies LogSnapshot;
+		return unavailable(error instanceof Error ? error.message : String(error));
 	}
 
 	try {
 		const stat = fstatSync(fd);
 
-		if (!stat.isFile()) return { kind: "unavailable", reason: "not a regular file" } satisfies LogSnapshot;
-		const from = Math.max(0, stat.size - LOG_VIEW_BYTES);
-		const window = Buffer.alloc(stat.size - from);
-		const read = readSync(fd, window, 0, window.length, from);
+		if (!stat.isFile()) return unavailable("not a regular file");
 
-		return windowLines(window.subarray(0, read), from, from + read, job.state !== "running");
+		return readWindow({ fd, size: stat.size, ino: stat.ino }, job.state !== "running");
 	} catch (error) {
-		return {
-			kind: "unavailable",
-			reason: error instanceof Error ? error.message : String(error),
-		} satisfies LogSnapshot;
+		return unavailable(error instanceof Error ? error.message : String(error));
 	} finally {
 		closeSync(fd);
 	}
 }
 
-function stateTailLines(tail: string | undefined) {
-	const text = (tail ?? "").replace(/\n$/, "");
+function stateTail(job: ListedJob) {
+	const text = (job.stateTail ?? "").replace(/\n$/, "");
 
 	return {
-		kind: "lines",
+		kind: "tail",
 		lines: text === "" ? [] : text.split("\n").map((line) => line.replace(/\r$/, "")),
-		ends: undefined,
-		from: undefined,
-		size: undefined,
-		earlier: false,
 	} satisfies LogSnapshot;
 }
 
 function childLog(job: ListedJob, sessionFile: string) {
 	const place = childJobLogPlace(sessionFile, job);
 
-	if (place.kind === "refused") return stateTailLines(job.stateTail);
+	if (place.kind === "refused") return stateTail(job);
 	const opened = openJobLog(place.log);
 
-	if (opened.kind !== "ok") return stateTailLines(job.stateTail);
+	if (opened.kind !== "ok") return stateTail(job);
 
 	try {
-		const from = Math.max(0, opened.log.size - LOG_VIEW_BYTES);
-		const window = readLogBytes(opened.log, from, LOG_VIEW_BYTES);
-
-		return windowLines(window, from, from + window.length, job.state !== "running");
+		return readWindow(opened.log, job.state !== "running");
 	} catch (error) {
-		return {
-			kind: "unavailable",
-			reason: error instanceof Error ? error.message : String(error),
-		} satisfies LogSnapshot;
+		return unavailable(error instanceof Error ? error.message : String(error));
 	} finally {
 		closeJobLog(opened.log);
 	}
@@ -356,7 +348,7 @@ export function logEvidence(log: LogSnapshot, count: number) {
 
 	if (log.lines.length > 0) return { kind: "lines", lines: log.lines.slice(-count) } satisfies LogEvidence;
 
-	if (log.ends === undefined) {
+	if (log.kind === "tail") {
 		return {
 			kind: "unavailable",
 			reason: "its log could not be opened and its state file holds no output",
@@ -366,41 +358,12 @@ export function logEvidence(log: LogSnapshot, count: number) {
 	return (log.earlier ? { kind: "no-line" } : { kind: "empty" }) satisfies LogEvidence;
 }
 
-export interface NewOutput {
-	lines: number;
-	// WARNING: false once a read could not say how many lines arrived (a cut log, a gap wider than the window, the state file's tail): the count is then a lower bound and is not shown.
-	exact: boolean;
-}
-
-// WARNING: counts the lines that ended after `before` was read, from the byte offsets of `after`, so the count never depends on how much of the log one window holds.
-export function outputSince(before: LogSnapshot, after: LogSnapshot) {
-	if (before === after) return { lines: 0, exact: true } satisfies NewOutput;
-
-	if (before.kind !== "lines" || after.kind !== "lines") {
-		return { lines: 0, exact: after.kind !== "lines" || after.lines.length === 0 } satisfies NewOutput;
-	}
-
-	if (before.size === undefined || after.size === undefined || after.ends === undefined || after.from === undefined) {
-		const same =
-			before.lines.length === after.lines.length && before.lines.every((line, at) => line === after.lines[at]);
-
-		return { lines: 0, exact: same } satisfies NewOutput;
-	}
-
-	const since = before.size;
-	const lines = after.ends.filter((end) => end > since).length;
-
-	return { lines, exact: after.size >= since && after.from <= since } satisfies NewOutput;
-}
-
 // WARNING: a foreground call has no log file: this session's output shows in the chat, a subagent's last 2 KB come from its state file.
 const OWN_CALL_OUTPUT = "its output shows in the chat";
 
 export function jobLog(job: ListedJob) {
 	if (job.foreground !== undefined) {
-		return job.owner.kind === "own"
-			? ({ kind: "unavailable", reason: OWN_CALL_OUTPUT } satisfies LogSnapshot)
-			: stateTailLines(job.stateTail);
+		return job.owner.kind === "own" ? unavailable(OWN_CALL_OUTPUT) : stateTail(job);
 	}
 
 	return job.owner.kind === "own" ? ownLog(job) : childLog(job, job.owner.sessionFile);

@@ -6,8 +6,9 @@ import { type Highlight, icon } from "../../observe/subagent-status-paint.ts";
 import type { DisplayState } from "../../observe/subagent-status-display.ts";
 import { ageText, jobStateLine, jobTime } from "./job-facts.ts";
 import { inlinePlain, multilinePlain } from "../../text/jobs-plain-text.ts";
-import type { LogSnapshot, NewOutput } from "./jobs-source.ts";
-import { isRunning, type JobGroup, jobKey, type KeyHint, type ListedJob } from "./jobs-tree.ts";
+import type { LogSnapshot } from "./jobs-source.ts";
+import { isLastKnown, isRunning, type JobGroup, jobKey, type KeyHint, type ListedJob } from "./jobs-tree.ts";
+import type { DrawnRows, LogScroll, NewOutput } from "./log-scroll.ts";
 
 const ESC = String.fromCharCode(27);
 
@@ -23,6 +24,9 @@ const COMMAND_LINES_MAX = 2;
 
 // WARNING: "   $ " before a command row and one column of right margin after it: a wrapped row never touches the frame.
 const COMMAND_INSET = 6;
+
+// WARNING: the same for a title row and the meta row under it, which start three columns in.
+const TITLE_INSET = 4;
 
 // WARNING: README (/jobs overlay): a result line wraps to at most this many rows.
 const RESULT_ROWS_MAX = 2;
@@ -64,7 +68,7 @@ function displayState(job: ListedJob) {
 }
 
 export function jobIcon(job: ListedJob, theme: Theme) {
-	if (job.state === "running" && !isRunning(job)) return theme.fg("muted", "?");
+	if (isLastKnown(job)) return theme.fg("muted", "?");
 
 	return job.state === "stopped" ? theme.fg("muted", "■") : icon(displayState(job), theme);
 }
@@ -107,7 +111,7 @@ function jobLabel(job: ListedJob, cells: number, theme: Theme) {
 }
 
 function timeText(job: ListedJob, now: number) {
-	return job.state === "running" && !isRunning(job) ? "?" : jobTime(job, now);
+	return isLastKnown(job) ? "?" : jobTime(job, now);
 }
 
 function jobRow(job: ListedJob, width: number, selected: boolean, paint: JobsPaint, timeCells: number) {
@@ -178,16 +182,10 @@ export function hintRows(hints: readonly KeyHint[], width: number, theme: Theme)
 }
 
 export function resultRows(text: string, tone: "success" | "error" | "muted", width: number, theme: Theme) {
-	const rows = wrapTextWithAnsi(inlinePlain(text), Math.max(1, width - 2));
-	const kept = rows.slice(0, RESULT_ROWS_MAX);
+	const room = Math.max(1, width - 2);
+	const rows = wrapTextWithAnsi(inlinePlain(text), room);
 
-	if (rows.length > RESULT_ROWS_MAX) {
-		const last = kept.length - 1;
-
-		kept[last] = `${clip(kept[last] ?? "", width - 3)}…`;
-	}
-
-	return kept.map((row) => fitLine(` ${theme.fg(tone, row)}`, width));
+	return cutRows(rows, RESULT_ROWS_MAX, room, "…").map((row) => fitLine(` ${theme.fg(tone, row)}`, width));
 }
 
 export function frameLines(
@@ -206,88 +204,33 @@ export function frameLines(
 	return [rule, fitLine(title, width), blank, ...body.map((line) => fitLine(line, width)), blank, ...footer, rule];
 }
 
-export interface LogScroll {
-	following: boolean;
-	top: number;
-	// WARNING: the log as it was when the operator scrolled away from its end, drawn until End or the bottom resumes following.
-	frozen: LogSnapshot | undefined;
-	// WARNING: what arrived since the pause, counted by the overlay on every read of the log, not from the window drawn.
-	fresh: NewOutput;
-	expanded: boolean;
-}
-
-export function freshScroll() {
-	return {
-		following: true,
-		top: 0,
-		frozen: undefined,
-		fresh: { lines: 0, exact: true },
-		expanded: false,
-	} satisfies LogScroll;
-}
-
-export interface JobView {
+interface JobView extends DrawnRows {
 	lines: string[];
 	natural: number;
-	commandLong: boolean;
-	rows: number;
-	room: number;
-	top: number;
 }
 
-function commandRows(job: ListedJob, width: number, expanded: boolean, paint: JobsPaint) {
-	const room = Math.max(1, width - COMMAND_INSET);
-
-	const rows = paint
-		.highlight(multilinePlain(job.command.replace(/\n+$/, "")), "bash")
-		.flatMap((line) => wrapTextWithAnsi(line, room));
-
-	const long = rows.length > COMMAND_LINES_MAX;
-	const commandCut = !expanded && long;
-	const kept = commandCut ? rows.slice(0, COMMAND_LINES_MAX) : rows;
-
-	if (commandCut) {
-		const last = kept.length - 1;
-
-		kept[last] = `${clip(kept[last] ?? "", room - 1)}${paint.theme.fg("dim", "…")}`;
-	}
-
-	return {
-		rows: kept.map((row, index) => `   ${index === 0 ? paint.theme.fg("dim", "$ ") : "  "}${row}`),
-		long,
-	};
+function commandRoom(job: ListedJob, width: number) {
+	return Math.max(1, width - (job.title === undefined ? TITLE_INSET : COMMAND_INSET));
 }
 
 // WARNING: an untitled job's command is its title: cut to the same 2 rows as a command, and whole with ctrl+o, so a long one never buries the log.
-function untitledRows(job: ListedJob, width: number, expanded: boolean, paint: JobsPaint) {
-	const { theme } = paint;
-	const room = Math.max(1, width - 4);
+function wrappedCommand(job: ListedJob, width: number, paint: JobsPaint) {
+	const lines =
+		job.title === undefined
+			? multilinePlain(job.command.trim()).split("\n")
+			: paint.highlight(multilinePlain(job.command.replace(/\n+$/, "")), "bash");
 
-	const rows = multilinePlain(job.command.trim())
-		.split("\n")
-		.flatMap((line) => wrapTextWithAnsi(line, room));
-
-	const long = rows.length > COMMAND_LINES_MAX;
-	const kept = !expanded && long ? rows.slice(0, COMMAND_LINES_MAX) : rows;
-
-	if (!expanded && long) {
-		const last = kept.length - 1;
-
-		kept[last] = `${clip(kept[last] ?? "", room - 1)}…`;
-	}
-
-	return {
-		rows: kept.map(
-			(line, index) => ` ${index === 0 ? `${jobIcon(job, theme)} ` : "  "}${theme.bold(theme.fg("text", line))}`,
-		),
-		long,
-	};
+	return lines.flatMap((line) => wrapTextWithAnsi(line, commandRoom(job, width)));
 }
 
 export function commandIsLong(job: ListedJob, width: number, paint: JobsPaint) {
-	return job.title === undefined
-		? untitledRows(job, width, false, paint).long
-		: commandRows(job, width, false, paint).long;
+	return wrappedCommand(job, width, paint).length > COMMAND_LINES_MAX;
+}
+
+function cutRows(rows: readonly string[], max: number, room: number, ellipsis: string) {
+	if (rows.length <= max) return rows;
+
+	return rows.slice(0, max).map((row, index) => (index === max - 1 ? `${clip(row, room - 1)}${ellipsis}` : row));
 }
 
 function pausedState(fresh: NewOutput, theme: Theme) {
@@ -296,15 +239,15 @@ function pausedState(fresh: NewOutput, theme: Theme) {
 	return `${theme.fg("warning", "paused")}${fresh.lines > 0 ? theme.fg("dim", ` · ${fresh.lines} new`) : ""}`;
 }
 
-function ruleState(job: ListedJob, scroll: LogScroll, theme: Theme) {
+function ruleState(job: ListedJob, newOutput: NewOutput | undefined, theme: Theme) {
 	if (job.foreground !== undefined) return theme.fg("warning", "foreground");
 
-	if (job.state === "running" && !isRunning(job)) return theme.fg("muted", "last known");
+	if (isLastKnown(job)) return theme.fg("muted", "last known");
 
 	if (job.state === "running") {
 		if (job.stopping) return theme.fg("warning", "stopping…");
 
-		if (!scroll.following) return pausedState(scroll.fresh, theme);
+		if (newOutput !== undefined) return pausedState(newOutput, theme);
 
 		return theme.fg("accent", "● live");
 	}
@@ -339,7 +282,9 @@ function logRows(log: LogSnapshot, width: number, theme: Theme) {
 		log.kind === "unavailable"
 			? [` ${theme.fg("dim", cut(`log unavailable: ${inlinePlain(log.reason)}`, room))}`]
 			: [
-					...(log.earlier ? [` ${theme.fg("dim", cut("earlier lines are in the log file", room))}`] : []),
+					...(log.kind === "lines" && log.earlier
+						? [` ${theme.fg("dim", cut("earlier lines are in the log file", room))}`]
+						: []),
 					...log.lines.flatMap((line) => {
 						const plain = inlinePlain(line);
 						const parts = plain === "" ? [""] : wrapTextWithAnsi(plain, room);
@@ -354,7 +299,7 @@ function logRows(log: LogSnapshot, width: number, theme: Theme) {
 }
 
 function metaLine(job: ListedJob, now: number) {
-	if (job.state === "running" && !isRunning(job) && job.owner.kind === "member") {
+	if (isLastKnown(job) && job.owner.kind === "member") {
 		return [job.id, job.owner.lastKnown ?? ""].map(inlinePlain).join(" · ");
 	}
 
@@ -371,29 +316,37 @@ function metaLine(job: ListedJob, now: number) {
 	return parts.map(inlinePlain).join(" · ");
 }
 
-function titleRows(title: string, job: ListedJob, width: number, theme: Theme) {
-	return wrapTextWithAnsi(title, Math.max(1, width - 4)).map(
+function titleRows(rows: readonly string[], job: ListedJob, theme: Theme) {
+	return rows.map(
 		(line, index) => ` ${index === 0 ? `${jobIcon(job, theme)} ` : "  "}${theme.bold(theme.fg("text", line))}`,
 	);
 }
 
 function metaRows(job: ListedJob, width: number, paint: JobsPaint) {
-	const rows = wrapTextWithAnsi(metaLine(job, paint.now), Math.max(1, width - 4));
+	const rows = wrapTextWithAnsi(metaLine(job, paint.now), Math.max(1, width - TITLE_INSET));
 
 	return [...rows.map((line) => `   ${paint.theme.fg("dim", line)}`), ""];
 }
 
 function headRows(job: ListedJob, width: number, expanded: boolean, paint: JobsPaint) {
-	if (job.title === undefined) {
-		const untitled = untitledRows(job, width, expanded, paint);
+	const { theme } = paint;
+	const room = commandRoom(job, width);
+	const whole = wrappedCommand(job, width, paint);
+	const meta = metaRows(job, width, paint);
 
-		return { head: [...untitled.rows, ...metaRows(job, width, paint)], commandLong: untitled.long };
+	if (job.title === undefined) {
+		return [...titleRows(expanded ? whole : cutRows(whole, COMMAND_LINES_MAX, room, "…"), job, theme), ...meta];
 	}
 
-	const command = commandRows(job, width, expanded, paint);
-	const title = titleRows(shownTitle(job.title), job, width, paint.theme);
+	const title = wrapTextWithAnsi(shownTitle(job.title), Math.max(1, width - TITLE_INSET));
+	const command = expanded ? whole : cutRows(whole, COMMAND_LINES_MAX, room, theme.fg("dim", "…"));
 
-	return { head: [...title, ...metaRows(job, width, paint), ...command.rows, ""], commandLong: command.long };
+	return [
+		...titleRows(title, job, theme),
+		...meta,
+		...command.map((row, index) => `   ${index === 0 ? theme.fg("dim", "$ ") : "  "}${row}`),
+		"",
+	];
 }
 
 // WARNING: DESIGN.md "Job view": collapsed, the head stays and the log scrolls under it; with ctrl+o the whole view (command, rule, log) scrolls as one document.
@@ -406,23 +359,23 @@ export function jobViewLines(
 	paint: JobsPaint,
 ) {
 	const { theme } = paint;
-	const shownLog = scroll.following ? latest : (scroll.frozen ?? latest);
-	const { head, commandLong } = headRows(job, width, scroll.expanded, paint);
-	const log = logRows(shownLog, width, theme);
+	const log = logRows(scroll.shownLog(latest), width, theme);
 
-	head.push(outputRule(ruleState(job, scroll, theme), width, theme));
+	const head = [
+		...headRows(job, width, scroll.expanded, paint),
+		outputRule(ruleState(job, scroll.newOutput, theme), width, theme),
+	];
 
 	const natural = head.length + log.length;
 
 	if (scroll.expanded) {
 		const doc = [...head, ...log];
 		const maxTop = Math.max(0, doc.length - height);
-		const top = scroll.following ? maxTop : Math.min(scroll.top, maxTop);
+		const top = scroll.topOf(maxTop);
 
 		return {
 			lines: doc.slice(top, top + height).map((line) => fitLine(line, width)),
 			natural,
-			commandLong,
 			rows: doc.length,
 			room: height,
 			top,
@@ -431,13 +384,12 @@ export function jobViewLines(
 
 	const room = Math.max(1, height - head.length);
 	const maxTop = Math.max(0, log.length - room);
-	const top = scroll.following ? maxTop : Math.min(scroll.top, maxTop);
+	const top = scroll.topOf(maxTop);
 	const body = [...head, ...log.slice(top, top + room)].slice(0, height);
 
 	return {
 		lines: body.map((line) => fitLine(line, width)),
 		natural,
-		commandLong,
 		rows: log.length,
 		room,
 		top,
