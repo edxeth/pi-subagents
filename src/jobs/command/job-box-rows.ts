@@ -5,8 +5,9 @@ import { formatBinaryBytes, LOG_TAIL_BYTES } from "../log/background-job-log.ts"
 import { jobLogDisplayPath } from "../log/job-log-folders.ts";
 import { terminalLogLine } from "../log/terminal-log-text.ts";
 import type { DisplayWarning } from "./background-command-display.ts";
-import { type Block, blockRows, fitRow, hangingRows, wrapRows } from "./background-preview.ts";
+import { type Block, blockRows, hangingRows, wrapRows } from "./background-preview.ts";
 import { resultText } from "./pi-bash-result.ts";
+import { cutToCells as fitRow } from "../../text/cell-fit.ts";
 import { codeLines, type Paint, plainCode } from "../../text/preview-rows.ts";
 import { inlineText } from "../../text/plain-text.ts";
 

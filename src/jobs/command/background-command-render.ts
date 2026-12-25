@@ -2,6 +2,7 @@ import { type AgentToolResult, highlightCode, type KeybindingHints, type Theme }
 import { type Component, visibleWidth } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
+import { cutToCells as fitRow } from "../../text/cell-fit.ts";
 import { formatElapsed } from "../../text/elapsed-format.ts";
 import {
 	type BackgroundDisplay,
@@ -12,7 +13,6 @@ import {
 import {
 	blockRows,
 	expandHintText,
-	fitRow,
 	hangingRows,
 	type Hiding,
 	hidingOf,

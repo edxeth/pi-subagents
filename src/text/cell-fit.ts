@@ -2,9 +2,13 @@ import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
 const SGR_RESET = `${String.fromCharCode(27)}[0m`;
 
-// WARNING: a cut drops the SGR resets pi-tui adds at the cut, or a color drawn around the result ends at the ellipsis.
+// WARNING: drops the SGR resets pi-tui adds at a cut, or a color or background drawn around the result ends at the ellipsis.
+export function truncateWithoutResets(text: string, cells: number, ellipsis = "…") {
+	return truncateToWidth(text, Math.max(0, cells), ellipsis).replaceAll(SGR_RESET, "");
+}
+
 export function cutToCells(text: string, cells: number) {
-	return visibleWidth(text) <= cells ? text : truncateToWidth(text, Math.max(1, cells), "…").replaceAll(SGR_RESET, "");
+	return visibleWidth(text) <= cells ? text : truncateWithoutResets(text, Math.max(1, cells));
 }
 
 // WARNING: a cut of styled text keeps the reset pi-tui adds at the cut, so no color runs on past the ellipsis.

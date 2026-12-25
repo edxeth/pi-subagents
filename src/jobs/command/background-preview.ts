@@ -1,5 +1,6 @@
 import type { KeybindingHints, Theme } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { cutToCells as fitRow } from "../../text/cell-fit.ts";
 import { hint, type Paint, PREVIEW_LINES } from "../../text/preview-rows.ts";
 
 const ESC = String.fromCharCode(27);
@@ -12,12 +13,6 @@ export interface Block {
 	lines: string[];
 	keep: "start" | "end";
 	style: (lines: string[]) => string[];
-}
-
-export function fitRow(row: string, width: number) {
-	if (visibleWidth(row) <= width) return row;
-
-	return truncateToWidth(row, Math.max(1, width), "…").replaceAll(`${ESC}[0m`, "");
 }
 
 export function wrapRows(line: string, width: number) {

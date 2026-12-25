@@ -1,6 +1,7 @@
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { fitRow, wrapRows } from "./background-preview.ts";
+import { wrapRows } from "./background-preview.ts";
 import { FAILED_TO_START, NOTE_CLAUSES } from "../job-note.ts";
+import { cutToCells as fitRow } from "../../text/cell-fit.ts";
 import { shownTitle } from "../../text/job-title.ts";
 import {
 	codeLines,

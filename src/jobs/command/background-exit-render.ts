@@ -1,5 +1,6 @@
 import { type ExtensionAPI, highlightCode, type Theme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
+import { cutToCells as fitRow } from "../../text/cell-fit.ts";
 import { formatElapsed } from "../../text/elapsed-format.ts";
 import { type ExitDisplay, type ExitFacts, logIsUnknown, readExitDetails } from "./background-command-display.ts";
 import {
@@ -12,15 +13,7 @@ import {
 	tailLines,
 	warningRows,
 } from "./job-box-rows.ts";
-import {
-	blockRows,
-	expandHintText,
-	fitRow,
-	hidingOf,
-	needsExpandHint,
-	titleRows,
-	wrapRows,
-} from "./background-preview.ts";
+import { blockRows, expandHintText, hidingOf, needsExpandHint, titleRows, wrapRows } from "./background-preview.ts";
 import { EXIT_MESSAGE_TYPE } from "./exit-message-type.ts";
 import { createSubagentMessageBox } from "../../messaging/tool/message-box.ts";
 import { codeLines, type DisplayState, type Highlight, icon, oneLine, type Paint } from "../../text/preview-rows.ts";

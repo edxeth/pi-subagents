@@ -1,4 +1,5 @@
-import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { truncateWithoutResets } from "../../text/cell-fit.ts";
 import { shownTitle } from "../../text/job-title.ts";
 import { fitLine } from "../../text/overlay-rows.ts";
 import type { Theme } from "@earendil-works/pi-coding-agent";
@@ -44,11 +45,11 @@ function pad(text: string, width: number) {
 }
 
 export function cut(text: string, width: number) {
-	return truncateToWidth(text, Math.max(0, width), "…").replaceAll(RESET, "");
+	return truncateWithoutResets(text, width);
 }
 
 function clip(text: string, width: number) {
-	return truncateToWidth(text, Math.max(0, width), "").replaceAll(RESET, "");
+	return truncateWithoutResets(text, width, "");
 }
 
 function selectedRow(text: string, width: number, theme: Theme) {

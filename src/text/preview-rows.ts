@@ -1,5 +1,6 @@
 import { getLanguageFromPath, type KeybindingHints, type Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { truncateWithoutResets } from "./cell-fit.ts";
 import { isHighSurrogate, isLowSurrogate } from "./document-pages.ts";
 
 export const CUT_NOTE = "… cut: the More call below reads on from here";
@@ -23,8 +24,6 @@ export const INLINE_CALL_WIDTH = 80;
 export const MIN_HEADER_CALL_WIDTH = 12;
 
 export const TAB = "   ";
-
-const ESC = String.fromCharCode(27);
 
 // WARNING: a stand-in for the cut marker among escaped lines; escaped text never holds a NUL, so it cannot collide.
 const CUT_ROW = "\u0000cut";
@@ -231,11 +230,9 @@ export function callLanguage(call: DisplayCall) {
 export function oneLine(text: string, width: number) {
 	const first = (text.split("\n")[0] ?? "").replace(/\t/g, TAB);
 	const more = first !== text.trimEnd().replace(/\t/g, TAB);
-	// WARNING: truncateToWidth adds full resets around its ellipsis, and a reset ends the row's background in a box.
-	const fit = (cells: number) => truncateToWidth(first, Math.max(0, cells), "…").replaceAll(`${ESC}[0m`, "");
 
-	if (!more) return fit(width);
-	const cut = fit(width - 2);
+	if (!more) return truncateWithoutResets(first, width);
+	const cut = truncateWithoutResets(first, width - 2);
 
 	return cut === first ? `${first} …` : cut;
 }
