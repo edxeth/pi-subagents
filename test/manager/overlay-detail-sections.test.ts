@@ -395,11 +395,18 @@ void describe("running item step time", () => {
 });
 
 void describe("buildCompletedItems", () => {
-	void it("builds resumable items from in-memory results and the parent session log", async () => {
+	void it("builds resumable items from in-memory results and the parent session log", () => {
 		try {
 			const childFile = writeSession("done-child.jsonl", [
 				{ type: "session", version: 3, id: "s", timestamp: "2026-01-01T00:00:00Z", cwd: "/tmp" },
-				{ type: "message", message: { role: "assistant", content: [{ type: "text", text: "done" }] } },
+				{
+					type: "message",
+					message: {
+						role: "assistant",
+						content: [{ type: "text", text: "done" }],
+						usage: { totalTokens: 1500, input: 1400, output: 100 },
+					},
+				},
 			]);
 
 			const recoveredFile = writeSession("recovered-child.jsonl", [
@@ -437,7 +444,11 @@ void describe("buildCompletedItems", () => {
 					["log-runner", "resume", "failed"],
 				],
 			);
-			assert.equal(items[0]?.stats[0], "12s");
+			assert.deepEqual(items[0]?.stats, ["12s", "1 msg", "1.5K ctx"]);
+			assert.deepEqual(
+				items[0]?.detailSections.at(-1)?.fields.find((field) => field.label === "input tokens"),
+				{ label: "input tokens", value: "1.4K" },
+			);
 			assert.match(items[0]?.activity ?? "", /Found the auth flow/);
 			assert.equal(items[1]?.activity, "error: killed");
 		} finally {
@@ -445,7 +456,7 @@ void describe("buildCompletedItems", () => {
 		}
 	});
 
-	void it("skips recovered runs whose session a listed item already shows or that are still running", async () => {
+	void it("skips recovered runs whose session a listed item already shows or that are still running", () => {
 		try {
 			const childFile = writeSession("shared-child.jsonl", []);
 			const runningSessionFile = writeSession("running-child.jsonl", []);
@@ -492,36 +503,26 @@ void describe("buildCompletedItems", () => {
 	});
 });
 
-void describe("runningUsageStats fallbacks", () => {
-	void it("falls back across context label and raw tokens, and pluralizes tool counts", () => {
+function statsOf(fields: Partial<RunningSubagent>) {
+	runningSubagents.set(baseRunning.id, { ...baseRunning, ...fields });
+
+	return buildRunningItems(extensionContext({ cwd: "/tmp" }))[0]?.stats;
+}
+
+void describe("running item stats", () => {
+	void it("shows the tool count, then the context ratio, the child's label or the bare token count, then the elapsed time", (t) => {
+		t.mock.timers.enable({ apis: ["Date"], now: 5_000 });
+
 		try {
-			runningSubagents.set("stats-1", {
-				...baseRunning,
-				id: "stats-1",
-				toolUses: 2,
-				contextTokens: 1500,
-				modelContextWindow: 200_000,
-			});
-			const [withRatio] = buildRunningItems(extensionContext({ cwd: "/tmp" }));
-			assert.match(withRatio?.stats.join(" ") ?? "", /2 tools/);
-			assert.match(withRatio?.stats.join(" ") ?? "", /1\.5K\/200K ctx/);
-
-			runningSubagents.set("stats-1", { ...baseRunning, id: "stats-1", contextLabel: "72% of 200K" });
-			const [withLabel] = buildRunningItems(extensionContext({ cwd: "/tmp" }));
-			assert.match(withLabel?.stats.join(" ") ?? "", /72% of 200K/);
-
-			runningSubagents.set("stats-1", { ...baseRunning, id: "stats-1", contextTokens: 900 });
-			const [rawTokens] = buildRunningItems(extensionContext({ cwd: "/tmp" }));
-			assert.match(rawTokens?.stats.join(" ") ?? "", /900 tokens/);
-
-			runningSubagents.set("stats-1", { ...baseRunning, id: "stats-1" });
-			const [bare] = buildRunningItems(extensionContext({ cwd: "/tmp" }));
-			assert.equal(
-				bare?.stats.some((stat) => stat.includes("tool")),
-				false,
-			);
+			assert.deepEqual(statsOf({ toolUses: 2, contextTokens: 1500, modelContextWindow: 200_000 }), [
+				"2 tools",
+				"1.5K/200K ctx",
+				"5s",
+			]);
+			assert.deepEqual(statsOf({ contextLabel: "72% of 200K" }), ["72% of 200K", "5s"]);
+			assert.deepEqual(statsOf({ contextTokens: 900 }), ["900 tokens", "5s"]);
+			assert.deepEqual(statsOf({}), ["5s"]);
 		} finally {
-			runningSubagents.delete("stats-1");
 			cleanup();
 		}
 	});

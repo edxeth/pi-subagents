@@ -73,16 +73,35 @@ void describe("readCompletedSessionStats", () => {
 		});
 	});
 
-	void it("counts only entries after the subagent launch marker", () => {
+	void it("counts only entries after the subagent launch marker, none of a fork's inherited messages, tool calls and usage", () => {
 		const markedFile = writeSession("marked.jsonl", [
-			{ type: "message", message: { role: "user", content: [{ type: "text", text: "inherited" }] } },
+			{
+				type: "message",
+				message: {
+					role: "assistant",
+					content: [{ type: "toolCall", id: "p1", name: "bash" }],
+					usage: { totalTokens: 900_000, input: 880_000, output: 20_000 },
+				},
+			},
+			{ type: "message", message: { role: "toolResult", toolCallId: "p1" } },
 			{ type: "custom", customType: "pi-subagents_launch_metadata" },
-			{ type: "message", message: { role: "user", content: [{ type: "text", text: "own work" }] } },
+			{
+				type: "message",
+				message: {
+					role: "assistant",
+					content: [{ type: "text", text: "own work" }],
+					usage: { totalTokens: 120, input: 110, output: 10 },
+				},
+			},
 		]);
 
-		const stats = readCompletedSessionStats(markedFile);
-
-		assert.equal(stats?.messages, 1);
+		assert.deepEqual(readCompletedSessionStats(markedFile), {
+			messages: 1,
+			toolUses: 0,
+			contextTokens: 120,
+			inputTokens: 110,
+			outputTokens: 10,
+		});
 	});
 
 	void it("returns undefined without a session file or for an unreadable one", () => {

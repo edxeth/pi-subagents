@@ -1,5 +1,4 @@
 import { writeFileSync } from "node:fs";
-import { setTimeout as delay } from "node:timers/promises";
 import { join } from "node:path";
 import { loadKeybindings } from "../../keybindings/extension-keybindings.ts";
 import { completedSubagentResults } from "../../child-run/state.ts";
@@ -22,15 +21,6 @@ function closeWith(key: string) {
 
 function press(overlay: SubagentsOverlay, ...keys: string[]) {
 	for (const key of keys) overlay.handleInput(key);
-}
-
-async function until(check: () => boolean) {
-	for (let tries = 0; tries < 80 && !check(); tries++) {
-		// oxlint-disable-next-line no-await-in-loop -- polling: each check follows the previous delay
-		await delay(25);
-	}
-
-	assert.ok(check());
 }
 
 // WARNING: review F10: a configured agents.list.toggle key closes /subagents only when no control of the overlay and no focused text field used it.
@@ -58,7 +48,7 @@ void describe("/subagents overlay: a configured agents.list.toggle key and the o
 		assert.equal(h.closed(), false, "Right is the tab control even on the last tab");
 	});
 
-	void it("types a configured printable key into the resume message, and closes with it from a list where it is no control", async () => {
+	void it("types a configured printable key into the resume message, and closes with it from a list where it is no control", () => {
 		closeWith("x");
 		const dir = createTestDir();
 
@@ -82,7 +72,7 @@ void describe("/subagents overlay: a configured agents.list.toggle key and the o
 		const h = createOverlay();
 
 		press(h.overlay, RIGHT);
-		await until(() => /scout/.test(renderText(h.overlay)));
+		assert.match(renderText(h.overlay), /scout/);
 		press(h.overlay, DOWN);
 		press(h.overlay, "m");
 

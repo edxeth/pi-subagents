@@ -20,7 +20,7 @@ void describe("/subagents resume editor", () => {
 		rmSync(dir, { recursive: true, force: true });
 	});
 
-	void it("sends to the run it was opened for when a newer result moves the rows while the operator types", async (t) => {
+	void it("sends the message, but no blank one, to the run it was opened for when a newer result moves the rows while the operator types", async (t) => {
 		t.mock.timers.enable({ apis: ["setInterval"] });
 		const parentSession = join(dir, "parent.jsonl");
 
@@ -58,6 +58,8 @@ void describe("/subagents resume editor", () => {
 			overlay.handleInput("\u001b[C");
 			await Promise.resolve();
 			overlay.handleInput("m");
+			overlay.handleInput("\r");
+			assert.match(renderText(overlay), /Resume older-scout/, "a blank message is not sent");
 
 			for (const key of "go on") overlay.handleInput(key);
 

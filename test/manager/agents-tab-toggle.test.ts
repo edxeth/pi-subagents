@@ -35,13 +35,12 @@ void describe("agents tab enabled toggle", () => {
 			overlay.handleInput("\x1b[C");
 
 			const before = renderText(overlay);
-			assert.ok(before.includes("aaa-togglable"), `Expected agent row in:\n${before}`);
-			assert.ok(!before.includes("aaa-togglable on"), `Row must not show "on" status:\n${before}`);
+			assert.ok(before.includes("◆ aaa-togglable"), `Expected the enabled mark on the agent row in:\n${before}`);
 			assert.ok(before.includes("Space disable"), `Expected disable hint in:\n${before}`);
 
 			overlay.handleInput(" ");
 			const after = renderText(overlay);
-			assert.ok(!after.includes("aaa-togglable off"), `Row must not show "off" status:\n${after}`);
+			assert.ok(after.includes("◇ aaa-togglable"), `Expected the disabled mark on the agent row in:\n${after}`);
 			assert.ok(after.includes("Space enable"), `Expected enable hint in:\n${after}`);
 			assert.match(readFileSync(agentFile, "utf8"), /^enabled: false$/m);
 
@@ -60,8 +59,7 @@ void describe("agents tab enabled toggle", () => {
 			overlay.handleInput("\x1b[C");
 			overlay.handleInput("\x1b[C");
 			const text = renderText(overlay);
-			assert.ok(text.includes("aaa-paused"), `Expected disabled agent listed in:\n${text}`);
-			assert.ok(!text.includes("aaa-paused off"), `Row must not show "off" status:\n${text}`);
+			assert.ok(text.includes("◇ aaa-paused"), `Expected disabled agent listed in:\n${text}`);
 			assert.ok(text.includes("Space enable"), `Expected enable hint in:\n${text}`);
 
 			overlay.handleInput(" ");
