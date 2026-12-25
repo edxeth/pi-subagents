@@ -5,6 +5,7 @@ import type { BackgroundJob } from "../jobs/background-jobs.ts";
 import { EXEC_COMMAND_TOOL_NAME, PI_SUBAGENTS_TOOL_NAMES } from "../tools/tool-names.ts";
 import { createCallStreakCounter } from "./child-call-streak.ts";
 import { declaredCallLimitMs } from "./declared-call-limit.ts";
+import { movableInvocations, subscribeForegroundCalls } from "./foreground-bash-calls.ts";
 import {
 	type ChildInterrupt,
 	type ChildJob,
@@ -46,8 +47,6 @@ export interface JobLogEnd {
 export interface ChildWorkSource {
 	jobs: ChildJobSource;
 	readLogEnd: (logPath: string, bytes: number, ended: boolean) => JobLogEnd | undefined;
-	movableInvocations: () => ReadonlyMap<string, string>;
-	subscribeForegroundCalls: (listener: () => void) => () => void;
 }
 
 interface JobOutputRead {
@@ -252,7 +251,7 @@ export function installChildStateRecorder(
 
 	const updateSnapshot = () => {
 		snapshot.updatedAt = lastWriteAt;
-		const movable = work.movableInvocations();
+		const movable = movableInvocations();
 
 		for (const tool of running.values()) {
 			const invocation = movable.get(tool.id);
@@ -361,7 +360,7 @@ export function installChildStateRecorder(
 			else touch(undefined, false);
 		});
 		stopCallEvents?.();
-		stopCallEvents = work.subscribeForegroundCalls(() => {
+		stopCallEvents = subscribeForegroundCalls(() => {
 			if (!closed) touch(undefined, false);
 		});
 		writeNow();
