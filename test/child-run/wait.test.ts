@@ -2,7 +2,7 @@ import { waitForSubagent } from "../../src/child-run/wait-result.ts";
 import { shutdownSubagentsForParentExit } from "../../src/child-run/shutdown.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { recordingParent } from "../support/parent-messages.ts";
-import { getToolWaitSignal } from "../../src/launch/tool/subagent-batch-launch.ts";
+import { getToolWaitSignal } from "../../src/subagent-tool/subagent-batch-launch.ts";
 import { runningSubagents } from "../../src/child-run/state.ts";
 import { holdTestInterrupt } from "../support/pending-interrupt.ts";
 import { detailsOf, textOf } from "../support/report-details.ts";

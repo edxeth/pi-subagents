@@ -2,7 +2,7 @@ import { getLaunchedSubagentResult } from "../../src/child-run/wait-result.ts";
 import type { TextContent } from "@earendil-works/pi-ai";
 import type { AgentDefaults } from "../../src/agents/definitions.ts";
 import { formatResumedSubagentText } from "../../src/child-run/running-registry.ts";
-import { registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/launch/tool/subagent-tools.ts";
+import { registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/subagent-tool/subagent-tools.ts";
 import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../../src/types.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { afterEach, assert, describe, it } from "../support/index.ts";

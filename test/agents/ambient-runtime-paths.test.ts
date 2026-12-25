@@ -24,7 +24,7 @@ import {
 	shouldReapStableTerminalSummary,
 } from "../../src/child-run/watch/terminal-summary.ts";
 import { enforceAgentFrontmatter, getSubagentAgentRequirementError } from "../../src/launch/policy.ts";
-import { getSubagentNameError } from "../../src/launch/tool/subagent-tools.ts";
+import { getSubagentNameError } from "../../src/subagent-tool/subagent-tools.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
 import { resolveEffectiveSessionMode } from "../../src/session/session-files.ts";
 import { resolveSubagentRuntimePaths } from "../../src/launch/process/runtime-paths.ts";
@@ -99,12 +99,11 @@ void describe("ambient agents and runtime paths", () => {
 
 	void it("rejects missing or unknown named agents", () => {
 		const missing = getSubagentAgentRequirementError({ name: "No agent", task: "Work" }, null);
-		assert.equal(missing?.details.error, "agent_required");
+		assert.match(missing ?? "", /agent is required/);
 
 		const unknown = getSubagentAgentRequirementError({ name: "Unknown", task: "Work", agent: "does-not-exist" }, null);
 
-		assert.equal(unknown?.details.error, "agent_not_found");
-		assert.equal(unknown?.details.agent, "does-not-exist");
+		assert.match(unknown ?? "", /agent "does-not-exist" was not found/);
 	});
 
 	void it("derives session mode from agent frontmatter alone", () => {

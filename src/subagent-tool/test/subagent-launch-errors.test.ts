@@ -1,7 +1,7 @@
 import { getLaunchError } from "../subagent-tools.ts";
-import type { AgentDefaults } from "../../../agents/definitions.ts";
-import { assert, describe, it } from "../../../../test/support/index.ts";
-import { isolateAmbientSpawnGrant, withoutAmbientSpawnGrant } from "../../../../test/support/ambient-spawn-grant.ts";
+import type { AgentDefaults } from "../../agents/definitions.ts";
+import { assert, describe, it } from "../../../test/support/index.ts";
+import { isolateAmbientSpawnGrant, withoutAmbientSpawnGrant } from "../../../test/support/ambient-spawn-grant.ts";
 
 isolateAmbientSpawnGrant();
 

@@ -1,6 +1,6 @@
 import {
 	type ChildSessionSeedOptions,
-	getNoSessionSeedMode,
+	resolveTaskSessionMode,
 	seedSubagentSessionFile,
 	type SubagentSessionMode,
 	writeChildContextBoundaryEntry,
@@ -13,12 +13,6 @@ import {
 	isChildContextBoundaryDisabled,
 } from "./context-boundary.ts";
 import { isPreparedChildSpawningAllowed, type PreparedSubagentLaunch, type SubagentLaunchContext } from "./prep.ts";
-
-function getChildSeedMode(sessionMode: SubagentSessionMode, noSession: boolean) {
-	if (noSession) return getNoSessionSeedMode(sessionMode);
-
-	return sessionMode === "standalone" ? null : sessionMode;
-}
 
 function shouldWriteChildContextBoundary(seedMode: Exclude<SubagentSessionMode, "standalone"> | null) {
 	return seedMode === "fork" && !isChildContextBoundaryDisabled();
@@ -77,11 +71,11 @@ export function seedPreparedSubagentSession(
 	prepared: PreparedSubagentLaunch,
 	params: Pick<SubagentParamsInput, "name">,
 	ctx: Pick<SubagentLaunchContext, "sessionManager">,
-	sessionMode: SubagentSessionMode,
 	noSession: boolean,
 	childCwd: string,
 ) {
-	const seedMode = getChildSeedMode(sessionMode, noSession);
+	const taskMode = resolveTaskSessionMode(prepared.agentDefs, noSession);
+	const seedMode = taskMode === "standalone" ? null : taskMode;
 	const boundarySystemPrompt = shouldWriteChildContextBoundary(seedMode);
 
 	if (seedMode) writeSeededChildSession(prepared, params, ctx, seedMode, boundarySystemPrompt, childCwd);

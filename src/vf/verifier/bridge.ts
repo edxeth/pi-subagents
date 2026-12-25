@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { endChildInput } from "../../launch/process/child-input.ts";
+import { endChildInput } from "../../process/child-input.ts";
 import { signalChildGroup, STOP_ESCALATION_MS } from "../../process/process-group-stop.ts";
 import { parseJson, readJsonObject, readJsonString, type JsonValue } from "../../session/session-json.ts";
 import {

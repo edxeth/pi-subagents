@@ -1,4 +1,4 @@
-import { getLaunchedSubagentResult, waitForSubagent } from "../../../child-run/wait-result.ts";
+import { getLaunchedSubagentResult, waitForSubagent } from "../../child-run/wait-result.ts";
 import type { BeforeAgentStartEvent, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
 	afterEach,
@@ -9,29 +9,29 @@ import {
 	join,
 	mkdirSync,
 	writeFileSync,
-} from "../../../../test/support/index.ts";
-import { extensionContext, toolContext } from "../../../../test/support/extension-context.ts";
-import { ExtensionRecorder } from "../../../../test/support/extension-recorder.ts";
-import { subagentsExtension } from "../../../../test/support/project.ts";
-import { isolateAmbientSpawnGrant } from "../../../../test/support/ambient-spawn-grant.ts";
-import { rosterBehavior } from "../../../../test/support/roster-field.ts";
+} from "../../../test/support/index.ts";
+import { extensionContext, toolContext } from "../../../test/support/extension-context.ts";
+import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
+import { subagentsExtension } from "../../../test/support/project.ts";
+import { isolateAmbientSpawnGrant } from "../../../test/support/ambient-spawn-grant.ts";
+import { rosterBehavior } from "../../../test/support/roster-field.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../subagent-tools.ts";
-import type { RunningSubagent, SubagentResult } from "../../../types.ts";
-import { recordingParent } from "../../../../test/support/parent-messages.ts";
-import { detailsOf, textOf } from "../../../../test/support/report-details.ts";
-import { agentListEntriesFor } from "../../../../test/support/agent-catalog.ts";
+import type { RunningSubagent, SubagentResult } from "../../types.ts";
+import { recordingParent } from "../../../test/support/parent-messages.ts";
+import { detailsOf, textOf } from "../../../test/support/report-details.ts";
+import { agentListEntriesFor } from "../../../test/support/agent-catalog.ts";
 import {
 	getCompletedSubagentResult,
 	resetSubagentState,
 	routeDetachedCompletion,
 	setRunningSubagent,
-} from "../../../../test/support/running-subagents.ts";
+} from "../../../test/support/running-subagents.ts";
 import {
 	getSubagentBatchStopMetadata,
 	markSubagentBatchBlocking,
 	requestSubagentBatchStop,
-} from "../../../child-run/coordinator-turn-stop.ts";
-import { renderAgentListSection } from "../../../roster/agent-list-prompt.ts";
+} from "../../child-run/coordinator-turn-stop.ts";
+import { renderAgentListSection } from "../../roster/agent-list-prompt.ts";
 
 isolateAmbientSpawnGrant();
 

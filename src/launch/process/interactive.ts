@@ -13,15 +13,9 @@ import { type CoordinatedSubagentLaunch, coordinateSubagentLaunch } from "../lau
 import type { SubagentLaunchContext } from "../prep.ts";
 import { buildChildPiArgs, writeChildTask } from "./child-pi-args.ts";
 import { withdrawEnvCapsule } from "./env-capsule.ts";
-import { forgetLauncherLink } from "../../process/launcher-link.ts";
 import { type LaunchRuntime, newRunId, newRunningRecord, startRunClock } from "./running-record.ts";
 import { buildInteractiveShellCommand, type InteractiveShellCommand } from "./shell-command.ts";
-import {
-	awaitSpawnAcknowledgement,
-	type LaunchFiles,
-	SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS,
-	SYSTEM_LAUNCH_FILES,
-} from "./spawn-acknowledgement.ts";
+import { confirmPaneStartedChild, type LaunchFiles, SYSTEM_LAUNCH_FILES } from "./spawn-acknowledgement.ts";
 import { traceSubagentLaunch } from "../../trace.ts";
 
 export interface InteractiveLaunchRuntime extends LaunchRuntime {
@@ -51,32 +45,6 @@ function sendLaunchCommand({ surface, shell, worktree, runtime }: PaneDelivery) 
 		if (withdrawal.withdrawn || !worktree) throw error;
 
 		throw new ChildMayHaveStartedError(sendFailure, { cause: error });
-	}
-}
-
-async function confirmWorktreeChildStarted(
-	worktree: LaunchedChildWorktree,
-	agent: string | undefined,
-	doneSentinelFile: string,
-	runtime: InteractiveLaunchRuntime,
-) {
-	const timeoutMs = runtime.getSpawnAcknowledgementTimeoutMs?.() ?? SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS;
-	const acknowledgement = await awaitSpawnAcknowledgement(doneSentinelFile, timeoutMs, runtime.launchFiles);
-
-	if (acknowledgement.outcome === "unconfirmed") {
-		console.warn(
-			`[pi-subagents] could not confirm that the pane started the child of agent "${agent}" (${acknowledgement.reason}); its child worktree ${worktree.created.worktreePath}, branch ${worktree.created.branch}, records, and claim are kept`,
-		);
-
-		return;
-	}
-
-	if (acknowledgement.cleanupWarning) {
-		console.warn(`[pi-subagents] spawn acknowledgement of agent "${agent}": ${acknowledgement.cleanupWarning}`);
-	}
-
-	if (acknowledgement.outcome === "failed") {
-		throw new Error(`The pane could not start the child of agent "${agent}": ${acknowledgement.error}`);
 	}
 }
 
@@ -161,12 +129,18 @@ async function startInteractiveChild(
 	}
 
 	if (worktree) {
-		try {
-			await confirmWorktreeChildStarted(worktree, params.agent, doneSentinelFile, runtime);
-		} catch (error) {
-			forgetLauncherLink(doneSentinelFile);
-			throw error;
-		}
+		const { worktreePath, branch } = worktree.created;
+
+		await confirmPaneStartedChild(
+			{
+				doneSentinelFile,
+				child: "child",
+				owner: `agent "${params.agent}"`,
+				ifUnconfirmed: `its child worktree ${worktreePath}, branch ${branch}, records, and claim are kept`,
+			},
+			runtime.getSpawnAcknowledgementTimeoutMs?.(),
+			runtime.launchFiles,
+		);
 	}
 
 	const running: RunningSubagent = {

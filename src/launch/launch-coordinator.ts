@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import { herdrPlacementSetting, isMuxAvailable, resolveHerdrPlacementPolicy } from "../mux.ts";
 import { getEntryCount } from "../session/session.ts";
-import { writeVerifierAttemptSidecar } from "../session/verifier-attempt-sidecar.ts";
 import {
 	type PersistedSubagentLaunchMetadata,
 	type PersistedVerifierRunLaunchMetadata,
@@ -13,7 +12,7 @@ import {
 } from "../session/session-files.ts";
 import type { SubagentParamsInput } from "../types.ts";
 import { launchedAppendSystemPrompt } from "./append-system.ts";
-import { parseEnvString } from "./process/env.ts";
+import { parseEnvString } from "../agents/agent-env.ts";
 import { buildPersistedSubagentLaunchMetadata } from "./launch-metadata.ts";
 import { freezeLaunchBlueprint, resolveForcedChildCwd } from "./launch-overrides.ts";
 import { resolveSubagentNoSession, resolveSubagentParentClosePolicy, resolveSubagentWorktree } from "./policy.ts";
@@ -75,24 +74,28 @@ function persistLaunchMetadata(
 	}
 }
 
-async function placeInChildWorktree(
+async function placeInWorktree(
 	params: SubagentParamsInput,
-	ctx: SubagentLaunchContext,
 	prepared: PreparedSubagentLaunch,
+	ctx: SubagentLaunchContext,
 ) {
-	if (!resolveSubagentWorktree(prepared.agentDefs) || params.forcedCwd)
+	if (params.forcedCwd || !resolveSubagentWorktree(prepared.agentDefs)) {
 		return { worktree: undefined, fallback: undefined };
+	}
 
 	return prepareChildWorktree({
 		agent: params.agent,
 		sourceCwd: prepared.runtimePaths.targetCwdForSession,
 		childSessionFile: prepared.subagentSessionFile,
-		parentSessionId: ctx.sessionManager.getSessionId(),
 		parentSessionFile: prepared.sessionFile,
+		parentSessionId: ctx.sessionManager.getSessionId(),
 	});
 }
 
-async function worktreeSkillLaunchArgs(prepared: PreparedSubagentLaunch) {
+// WARNING: a worktree child runs in another folder, so its skills are named by path from the folder it was launched for.
+async function placedSkillLaunchArgs(prepared: PreparedSubagentLaunch, inWorktree: boolean) {
+	if (!inWorktree) return prepared.skillLaunchPlan.launchArgs;
+
 	return buildSourceSkillLaunchArgs(prepared.skillLaunchPlan, {
 		cwd: prepared.runtimePaths.targetCwdForSession,
 		agentDir: prepared.runtimePaths.effectiveAgentConfigDir,
@@ -108,7 +111,7 @@ export async function coordinateSubagentLaunch(
 ) {
 	const prepared = await prepareSubagentLaunch(params, ctx, options.mode);
 	freezeLaunchBlueprint(prepared);
-	const { worktree, fallback } = await placeInChildWorktree(params, ctx, prepared);
+	const { worktree, fallback } = await placeInWorktree(params, prepared, ctx);
 	const forcedCwd = worktree?.childCwd ?? resolveForcedChildCwd(params, ctx.cwd);
 
 	return runDiscardingOnFailure(worktree, () =>
@@ -146,14 +149,7 @@ async function finishCoordinatedLaunch(
 		parentClosePolicy: resolveSubagentParentClosePolicy(prepared.agentDefs),
 	});
 
-	const { seedMode, boundarySystemPrompt } = seedPreparedSubagentSession(
-		prepared,
-		params,
-		ctx,
-		sessionMode,
-		noSession,
-		childCwd,
-	);
+	const { seedMode, boundarySystemPrompt } = seedPreparedSubagentSession(prepared, params, ctx, noSession, childCwd);
 
 	const agentEnv = parseEnvString(prepared.agentDefs?.env);
 
@@ -171,10 +167,7 @@ async function finishCoordinatedLaunch(
 		worktree?.metadata,
 	);
 
-	if (options.verifierRun) {
-		launchMetadata.verifierRun = options.verifierRun;
-		writeVerifierAttemptSidecar(prepared.subagentSessionFile, options.verifierRun);
-	}
+	if (options.verifierRun) launchMetadata.verifierRun = options.verifierRun;
 
 	persistLaunchMetadata(prepared, seedMode, launchMetadata);
 
@@ -190,8 +183,7 @@ async function finishCoordinatedLaunch(
 		folderWorktree: childFolderWorktree(worktree?.metadata ?? provisionedWorktree, childCwd),
 	});
 
-	const skillLaunchArgs =
-		worktree || provisionedWorktree ? await worktreeSkillLaunchArgs(prepared) : prepared.skillLaunchPlan.launchArgs;
+	const skillLaunchArgs = await placedSkillLaunchArgs(prepared, (worktree ?? provisionedWorktree) !== undefined);
 
 	const launchEntryCount = existsSync(prepared.subagentSessionFile) ? getEntryCount(prepared.subagentSessionFile) : 0;
 

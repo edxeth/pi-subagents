@@ -105,10 +105,6 @@ export type SubagentToolResult = AgentToolResult<unknown> & {
 	terminate?: true;
 };
 
-export function asSubagentToolResult(result: SubagentToolResult) {
-	return result;
-}
-
 export let moduleAbortController = initializeModuleReloadState();
 
 export function renewModuleReloadState() {

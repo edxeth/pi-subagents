@@ -1,3 +1,7 @@
+import type { RosterLabel } from "../agents/roster-section.ts";
+
+const LATER_MESSAGE: RosterLabel = "later_message";
+
 interface CoordinatorTurnStopSlot {
 	requested: boolean;
 	turnStops: WeakSet<object>;
@@ -57,10 +61,10 @@ export function getSubagentBatchStopMetadata() {
 
 export function getCoordinatorOnlyTurnPrompt() {
 	if (isCoordinatorOnlyTurnDisabled()) {
-		return "You may continue with non-overlapping work after launching a later_message subagent; leave the delegated work to the subagent.";
+		return `You may continue with non-overlapping work after launching a ${LATER_MESSAGE} subagent; leave the delegated work to the subagent.`;
 	}
 
-	return "After a later_message launch, the runtime may stop after this tool batch so the report can enter this chat.";
+	return `After a ${LATER_MESSAGE} launch, the runtime may stop after this tool batch so the report can enter this chat.`;
 }
 
 // WARNING: classifies one session_shutdown event once for every extension entry, in any load order: the first handler records it, so a later one still sees a turn stop after pi-subagents consumed the request.

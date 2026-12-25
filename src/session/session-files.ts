@@ -399,17 +399,3 @@ export function resolveTaskSessionMode(agentDefs: AgentDefaults | null, noSessio
 
 	return ((noSession ? getNoSessionSeedMode(sessionMode) : null) ?? sessionMode) satisfies SubagentSessionMode;
 }
-
-export function buildPiPromptArgs(skills: string[], taskArg: string, directTask: boolean) {
-	const skillPrompts = skills.map((skill) => `/skill:${skill}`);
-	const isArtifactTask = taskArg.startsWith("@");
-	const needsSeparator = isArtifactTask && (skillPrompts.length > 0 || directTask);
-
-	return [...(needsSeparator ? [""] : []), ...skillPrompts, taskArg];
-}
-
-export function buildIdentityBlock(agentDefs: AgentDefaults | null, systemPrompt?: string) {
-	return [agentDefs?.body, systemPrompt]
-		.filter((value): value is string => value !== undefined && value.trim() !== "")
-		.join("\n\n");
-}

@@ -5,7 +5,7 @@ import { coordinateSubagentLaunch } from "../launch-coordinator.ts";
 import { getLaunchEnvCollisions, resolveForcedChildCwd, stripInternalLaunchOverrides } from "../launch-overrides.ts";
 import { getBaseSubagentEnvVars } from "../../../test/support/launch-plans.ts";
 import { enforceAgentFrontmatter } from "../policy.ts";
-import { SubagentChildParams, SubagentParams } from "../tool/subagent-tools.ts";
+import { SubagentChildParams, SubagentParams } from "../../subagent-tool/subagent-tools.ts";
 import {
 	assert,
 	buildPreparedLaunch,

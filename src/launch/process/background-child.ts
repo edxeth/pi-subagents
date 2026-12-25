@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import type { RunningSubagent } from "../../types.ts";
 import { type HostedBackgroundStart, startHostedBackgroundChild } from "./background-host.ts";
 import { getSubagentChildProcessEnv } from "./child-command.ts";
-import { endChildInput } from "./child-input.ts";
+import { endChildInput } from "../../process/child-input.ts";
 
 type BackgroundChildStart = Omit<HostedBackgroundStart, "onOutput">;
 

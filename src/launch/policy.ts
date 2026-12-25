@@ -1,5 +1,4 @@
 import { parseTimeoutWarnThreshold } from "../launch-contract/child-launch-env.ts";
-import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
 import { join } from "node:path";
 import type { AgentDefaults } from "../agents/definitions.ts";
 import { getAgentConfigDir } from "../agents/config-dir.ts";
@@ -11,30 +10,12 @@ export function getSubagentAgentRequirementError(
 	params: Partial<SubagentParamsInput>,
 	agentDefs: AgentDefaults | null,
 ) {
-	if (!params.agent) {
-		return {
-			content: [
-				{
-					type: "text" as const,
-					text: "Error: agent is required for subagent launches.",
-				},
-			],
-			details: { error: "agent_required" },
-		} satisfies AgentToolResult<Record<string, string>>;
-	}
+	if (!params.agent) return "Error: agent is required for subagent launches.";
 
 	if (!agentDefs) {
 		const globalDir = join(getAgentConfigDir(), "agents");
 
-		return {
-			content: [
-				{
-					type: "text" as const,
-					text: `Error: agent "${params.agent}" was not found in ${globalDir} or, in a project this session trusts, .pi/agents/.`,
-				},
-			],
-			details: { error: "agent_not_found", agent: params.agent },
-		} satisfies AgentToolResult<Record<string, string>>;
+		return `Error: agent "${params.agent}" was not found in ${globalDir} or, in a project this session trusts, .pi/agents/.`;
 	}
 
 	return null;

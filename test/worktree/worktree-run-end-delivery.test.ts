@@ -19,7 +19,7 @@ import { readRecord } from "../../src/worktree/record.ts";
 import { gitLine, isolateGitForSuite } from "../support/git-repository.ts";
 import { formatSubagentBatchLines, formatSubagentCompletionLines } from "../../src/messaging/tool/completion-view.ts";
 import { registerSubagentMessageRenderers } from "../../src/messaging/tool/message-renderers.ts";
-import { buildBatchToolResult } from "../../src/launch/tool/subagent-batch-launch.ts";
+import { buildBatchToolResult } from "../../src/subagent-tool/subagent-batch-launch.ts";
 import { assert } from "../support/index.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { RENDER_KEY_HINTS, rendererTheme } from "../support/theme.ts";

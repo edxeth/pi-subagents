@@ -7,7 +7,6 @@ import { showSessionNotice, type Warn, warnOperator } from "../session/session-n
 import { EXEC_COMMAND_TOOL_NAME, SUBAGENT_MESSAGE_TOOL_NAME } from "../tools/tool-names.ts";
 import { renderAgentListSection } from "./agent-list-prompt.ts";
 import { getAgentListEntries } from "./agent-list.ts";
-import { getEffectiveAgentDefinitions } from "../agents/definitions.ts";
 import { noticeHiddenInteractiveAgents } from "./herdr-app-notice.ts";
 import { registeredModelCheck } from "../agents/model-refs.ts";
 import { trustedAgentProjectCwd } from "../agents/project-agent-trust.ts";
@@ -17,7 +16,7 @@ function renderRoster(pi: ExtensionAPI, ctx: ExtensionContext) {
 	const trustedProjectCwd = trustedAgentProjectCwd(ctx);
 	const { callerAgent, callerSpawnable } = parseSpawnEnv();
 
-	const { entries, hiddenInteractive } = getAgentListEntries(ctx.cwd, trustedProjectCwd, {
+	const { entries, hiddenInteractive, anyDescribed } = getAgentListEntries(ctx.cwd, trustedProjectCwd, {
 		callerAgent,
 		callerSpawnable,
 		callerHasUI: ctx.hasUI,
@@ -27,12 +26,7 @@ function renderRoster(pi: ExtensionAPI, ctx: ExtensionContext) {
 		showSessionNotice(ctx, message, "warning", "herdr-app"),
 	);
 
-	if (
-		entries.length === 0 &&
-		!getEffectiveAgentDefinitions(ctx.cwd, { trustedProjectCwd }).some((agent) => agent.description?.trim())
-	) {
-		return undefined;
-	}
+	if (!anyDescribed) return undefined;
 
 	return renderAgentListSection(entries, {
 		awaitAllLaunches: isHeadlessLaunchSession(ctx),

@@ -1,11 +1,11 @@
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { getAgentConfigDir } from "../../agents/config-dir.ts";
+import { getEnvAgentConfigDir } from "../../agents/agent-env.ts";
+import { expandHomeDir, getAgentConfigDir } from "../../agents/config-dir.ts";
 import type { AgentDefaults } from "../../agents/definitions.ts";
 import type { SubagentParamsInput } from "../../types.ts";
 import type { StoredSubagentLaunchMetadata } from "../../session/session-files.ts";
-import { expandHomeDir, getEnvAgentConfigDir } from "./env.ts";
 
 export function resolveSubagentCwd(rawCwd: string | null, baseCwd = process.cwd()) {
 	if (!rawCwd) return baseCwd;

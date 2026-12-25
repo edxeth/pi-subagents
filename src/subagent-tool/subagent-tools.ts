@@ -1,33 +1,33 @@
-import { parseSpawnEnv } from "../../launch-contract/child-launch-env.ts";
-import { agentTag } from "../../agents/agent-tag.ts";
+import { parseSpawnEnv } from "../launch-contract/child-launch-env.ts";
+import { agentTag } from "../agents/agent-tag.ts";
 import type { ExtensionAPI, ExtensionContext, KeybindingHints, Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import type { AgentDefaults } from "../../agents/definitions.ts";
+import type { AgentDefaults } from "../agents/definitions.ts";
 import {
 	enforceAgentFrontmatter,
 	getSubagentAgentRequirementError,
 	getHerdrAppLaunchError,
 	shouldUseBackgroundLaunch,
-} from "../policy.ts";
-import { addImpliedBuiltinExtensions, shouldApplyBuiltinToolPolicy } from "../builtin-extensions.ts";
-import { resolveSubagentExtensions } from "../extensions.ts";
-import type { SubagentLaunchContext } from "../prep.ts";
-import { launchSpawnPolicy } from "../spawn-policy.ts";
-import type { ProjectTrustSource } from "../../agents/project-agent-trust.ts";
-import type { ChildRunRuntime } from "../child-run-runtime.ts";
-import { findRunningSubagent } from "../../child-run/running-registry.ts";
-import { getCoordinatorOnlyTurnPrompt } from "../../child-run/coordinator-turn-stop.ts";
-import { asSubagentToolResult } from "../../child-run/state.ts";
-import { getSpawnWidthLimit } from "../../child-run/spawn-width.ts";
-import type { RunningSubagent, SubagentParamsInput } from "../../types.ts";
+} from "../launch/policy.ts";
+import { addImpliedBuiltinExtensions, shouldApplyBuiltinToolPolicy } from "../launch/builtin-extensions.ts";
+import { resolveSubagentExtensions } from "../launch/extensions.ts";
+import type { SubagentLaunchContext } from "../launch/prep.ts";
+import { launchSpawnPolicy } from "../launch/spawn-policy.ts";
+import type { ProjectTrustSource } from "../agents/project-agent-trust.ts";
+import type { ChildRunRuntime } from "../launch/child-run-runtime.ts";
+import { findRunningSubagent } from "../child-run/running-registry.ts";
+import { getCoordinatorOnlyTurnPrompt } from "../child-run/coordinator-turn-stop.ts";
+import type { SubagentToolResult } from "../child-run/state.ts";
+import { getSpawnWidthLimit } from "../child-run/spawn-width.ts";
+import type { RunningSubagent, SubagentParamsInput } from "../types.ts";
 
 import {
 	formatSubagentBatchLines,
 	formatTaskPreview,
 	getToolResultKind,
 	renderSubagentCompletionText,
-} from "../../messaging/tool/completion-view.ts";
+} from "../messaging/tool/completion-view.ts";
 import {
 	buildBatchToolResult,
 	getToolWaitSignal,
@@ -43,12 +43,12 @@ import {
 	ownTaskBeyondShared,
 	readTaskText,
 } from "./subagent-call-input.ts";
-import { getSubagentToolsError, resolveDenyTools } from "../../tools/policy.ts";
-import { getToolsValueWarnings } from "../../tools/tools-value-warnings.ts";
-import { hasDurableTurnInvocation, isOneShotPromptInvocation } from "../startup-invocation.ts";
-import { SUBAGENT_KILL_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE, SUBAGENT_TOOL_NAME } from "../../tools/tool-names.ts";
-import { backgroundHostFallbackWarning } from "../../child-run/background-host-note.ts";
-import { worktreeFallbackWarning } from "../../worktree/lifecycle/worktree-launch.ts";
+import { getSubagentToolsError, resolveDenyTools } from "../tools/policy.ts";
+import { getToolsValueWarnings } from "../tools/tools-value-warnings.ts";
+import { hasDurableTurnInvocation, isOneShotPromptInvocation } from "../launch/startup-invocation.ts";
+import { SUBAGENT_KILL_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE, SUBAGENT_TOOL_NAME } from "../tools/tool-names.ts";
+import { backgroundHostFallbackWarning } from "../child-run/background-host-note.ts";
+import { worktreeFallbackWarning } from "../worktree/lifecycle/worktree-launch.ts";
 
 const SUBAGENT_NAME_DESCRIPTION =
 	"Lower-kebab <scope>-<role> handle, 2-4 words, max 32 chars, e.g. auth-scout, diff-reviewer. Do not use generic names or prose.";
@@ -121,10 +121,10 @@ export interface SubagentToolRuntime extends ChildRunRuntime {
 }
 
 function getSpawnWidthError(text: string) {
-	return asSubagentToolResult({
+	return {
 		content: [{ type: "text" as const, text }],
 		details: { error: "spawn_width" },
-	});
+	} satisfies SubagentToolResult;
 }
 
 export function getSubagentNameError(name: string | undefined) {
@@ -160,16 +160,8 @@ function getRequiredLaunchFieldError(params: Partial<SubagentParamsInput>) {
 	return null;
 }
 
-function getAgentRequirementErrorText(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null) {
-	const agentError = getSubagentAgentRequirementError(params, agentDefs);
-
-	if (agentError) return agentError.content[0]?.text ?? "Agent requirement error";
-
-	return null;
-}
-
 function getAgentDefinitionError(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null) {
-	return getAgentRequirementErrorText(params, agentDefs) ?? getSubagentToolsError(agentDefs?.tools);
+	return getSubagentAgentRequirementError(params, agentDefs) ?? getSubagentToolsError(agentDefs?.tools);
 }
 
 function getLaunchToolsWarning(agentDefs: AgentDefaults | null) {
@@ -431,8 +423,8 @@ export function registerSubagentCoreTools(
 		execute: async (_toolCallId, params) => {
 			const match = findRunningSubagent(params.id);
 
-			if (!match.running)
-				return asSubagentToolResult({
+			if (!match.running) {
+				const refusal: SubagentToolResult = {
 					content: [
 						{
 							type: "text" as const,
@@ -440,10 +432,14 @@ export function registerSubagentCoreTools(
 						},
 					],
 					details: { error: match.error ?? "not found" },
-				});
+				};
+
+				return refusal;
+			}
+
 			await runtime.stopRunningSubagent(match.running);
 
-			return asSubagentToolResult({
+			const stopping: SubagentToolResult = {
 				content: [
 					{
 						type: "text" as const,
@@ -455,7 +451,9 @@ export function registerSubagentCoreTools(
 					name: match.running.name,
 					status: "stopping",
 				},
-			});
+			};
+
+			return stopping;
 		},
 	});
 }

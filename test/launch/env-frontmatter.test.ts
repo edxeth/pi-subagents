@@ -10,7 +10,7 @@ import {
 	writeFileSync,
 } from "../support/index.ts";
 import { baseLaunchEnvOf } from "../support/launch-plans.ts";
-import { parseEnvString } from "../../src/launch/process/env.ts";
+import { parseEnvString } from "../../src/agents/agent-env.ts";
 import { readSubagentLaunchMetadata } from "../../src/session/launch-metadata-reader.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
 import { resolveSubagentRuntimePaths } from "../../src/launch/process/runtime-paths.ts";

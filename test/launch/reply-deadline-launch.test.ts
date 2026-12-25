@@ -5,7 +5,6 @@ import { getSkillVisibilitySpec } from "../../src/launch/skills/skill-visibility
 import { PI_SUBAGENT_REPLY_DEADLINE, replyDeadlineMs } from "../../src/launch-contract/child-launch-env.ts";
 import { buildResumeEnvVars } from "../../src/resume/resume-env.ts";
 import type { StoredSubagentLaunchMetadata } from "../../src/session/session-files.ts";
-import { buildResumeSpawnEnv } from "../../src/launch/spawn-policy.ts";
 import {
 	afterEach,
 	assert,
@@ -61,7 +60,7 @@ function resumeEnv(first: StoredSubagentLaunchMetadata | undefined) {
 		invocationMetadata: first,
 		launchMetadata: first,
 		savedExtensions: undefined,
-		resumeSpawnEnv: buildResumeSpawnEnv(undefined, 0, null),
+		spawnGrant: { budget: 0, spawnable: [], width: null },
 		previousTimeout: null,
 		resumedAgent: "worker",
 		resumedAutoExit: false,

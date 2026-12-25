@@ -1,5 +1,6 @@
 import { getMcpEntries, hasMcpEntryPoint } from "./builtin-extension-policy.ts";
-import { BUILTIN_TOOL_NAMES, isToolModifier, normalizeToolMode, parseToolNames } from "./policy.ts";
+import { BUILTIN_TOOL_NAMES, isToolModifier, normalizeToolMode } from "./policy.ts";
+import { commaSeparated } from "../agents/frontmatter.ts";
 import type { DeniedTools } from "./tool-name-pattern.ts";
 import { SUBAGENT_DONE_TOOL_NAME, SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "./tool-names.ts";
 
@@ -84,7 +85,7 @@ function getFirstTypoWarning(tools: string | undefined) {
 
 	if (mode !== "list" && mode !== "modifiers") return null;
 
-	for (const entry of parseToolNames(tools)) {
+	for (const entry of commaSeparated(tools)) {
 		const warning = getEntryTypoWarning(entry);
 
 		if (warning) return warning;

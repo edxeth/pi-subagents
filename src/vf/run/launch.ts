@@ -30,6 +30,7 @@ import { awaitLaunchedRun } from "./launched-run-watch.ts";
 import type { DeliveryRecipient } from "./result-delivery.ts";
 import { resolveAuthorizedRecipients } from "./run-recipients.ts";
 import { trackVerifiedRun, verifiedRunRecord } from "./run-tracking.ts";
+import { writeVerifierAttemptSidecar } from "../../session/verifier-attempt-sidecar.ts";
 import type { VerifiedCandidateSpec, VerifiedRunRequest } from "./types.ts";
 
 class VerifiedLaunchError extends Error {
@@ -198,6 +199,7 @@ async function planCandidate(
 		);
 	}
 
+	writeVerifierAttemptSidecar(sessionFile, { runId: run.runId, index });
 	confineToVerifiedRun(plan.launch.envVars, run.runDir, [...SPAWNING_TOOL_NAMES, SUBAGENT_MESSAGE_TOOL_NAME]);
 
 	const spec: VerifiedCandidateSpec = {

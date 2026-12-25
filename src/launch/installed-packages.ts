@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DefaultPackageManager, type PackageSource, SettingsManager } from "@earendil-works/pi-coding-agent";
-import { expandHomeDir } from "./process/env.ts";
+import { expandHomeDir } from "../agents/config-dir.ts";
 
 export type PackageScope = "user" | "project" | "temporary";
 

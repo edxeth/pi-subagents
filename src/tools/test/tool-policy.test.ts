@@ -10,7 +10,7 @@ import {
 	isSpawningAllowedWithBudget,
 } from "../../../test/support/launch-plans.ts";
 import { CHILD_EXTENSION_PATH, getExtensionLaunchArgs, SUBAGENTS_EXTENSION_PATH } from "../../launch/extensions.ts";
-import { withToolWarning } from "../../launch/tool/subagent-batch-launch.ts";
+import { withToolWarning } from "../../subagent-tool/subagent-batch-launch.ts";
 
 function typoWarning(tools: string | undefined) {
 	return getToolsValueWarnings(tools, null)[0] ?? null;

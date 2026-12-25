@@ -2,6 +2,7 @@ import type { SurfaceOwner } from "../mux/herdr-core-placement.ts";
 import type { RunningChildWorktree } from "../worktree/lifecycle/worktree-record-writes.ts";
 import { launchAddresses } from "../launch-contract/child-launch-env.ts";
 import { resolveSubagentIdleAlert, resolveSubagentTimeoutState } from "../launch/policy.ts";
+import { newRunId } from "../launch/process/running-record.ts";
 import type { ResumeEnvPlan } from "./resume-env.ts";
 import type { ResumeLaunchMetadata } from "../session/session-resume.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
@@ -27,7 +28,7 @@ export function buildResumedRunningRecord(options: {
 	const async = invocationMetadata?.async ?? metadata.async ?? true;
 
 	const running: RunningSubagent = {
-		id: Math.random().toString(16).slice(2, 10),
+		id: newRunId(),
 		name: options.name,
 		task: options.task ?? "resumed session",
 		agent: options.agent,

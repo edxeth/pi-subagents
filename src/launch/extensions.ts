@@ -9,7 +9,7 @@ import {
 	parseNpmSource,
 	parsePackageEntry,
 } from "./installed-packages.ts";
-import { expandHomeDir } from "./process/env.ts";
+import { expandHomeDir } from "../agents/config-dir.ts";
 
 const SOURCE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 

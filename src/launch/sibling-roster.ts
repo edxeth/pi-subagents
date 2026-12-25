@@ -9,7 +9,7 @@ import { SUBAGENT_MESSAGE_TOOL_NAME } from "../tools/tool-names.ts";
 
 const ROSTER_LIMIT = 20;
 
-function asSibling(agent: string | undefined) {
+export function siblingFacts(agent: string | undefined) {
 	return { self: false, root: false, agent, relations: ["siblings"] } satisfies MemberFacts;
 }
 
@@ -27,8 +27,8 @@ export function siblingRosterLine(
 	const reachable = [...runningSubagents.values()].filter(
 		(sibling) =>
 			!isVerifierRun(sibling) &&
-			ruleMatches(messageTo, asSibling(sibling.agent)) &&
-			ruleMatches(launchedRule(sibling.launchMetadata?.messageFrom), asSibling(agent)),
+			ruleMatches(messageTo, siblingFacts(sibling.agent)) &&
+			ruleMatches(launchedRule(sibling.launchMetadata?.messageFrom), siblingFacts(agent)),
 	);
 
 	if (reachable.length === 0) return "";

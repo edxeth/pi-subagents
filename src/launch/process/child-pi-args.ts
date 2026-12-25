@@ -1,6 +1,6 @@
 import { getSubagentToolLaunchArgs } from "../../tools/policy.ts";
 import type { SubagentParamsInput } from "../../types.ts";
-import { buildPiPromptArgs, type ResumeMode } from "../../session/session-files.ts";
+import type { ResumeMode } from "../../session/session-files.ts";
 import { buildAppendSystemInheritancePlan } from "../append-system.ts";
 import type { CoordinatedSubagentLaunch } from "../launch-coordinator.ts";
 import { resolveSubagentNoContextFiles } from "../policy.ts";
@@ -89,6 +89,10 @@ function systemPromptArgs(launch: CoordinatedSubagentLaunch, params: SubagentPar
 	}).promptArgs;
 }
 
+export function taskPromptArgs(taskArg: string, directTask: boolean) {
+	return directTask ? ["", taskArg] : [taskArg];
+}
+
 export function buildChildPiArgs(
 	launch: CoordinatedSubagentLaunch,
 	params: SubagentParamsInput,
@@ -109,6 +113,6 @@ export function buildChildPiArgs(
 		...getSubagentToolLaunchArgs(prepared.effectiveTools, prepared.denySet, spawningTools),
 		...launch.skillLaunchArgs,
 		...getFlagsLaunchArgs(prepared.agentDefs?.flags),
-		...buildPiPromptArgs([], taskArg, launch.directTask),
+		...taskPromptArgs(taskArg, launch.directTask),
 	];
 }

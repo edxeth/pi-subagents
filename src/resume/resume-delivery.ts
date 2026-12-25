@@ -1,16 +1,10 @@
 import { placeChildInSurface } from "../launch-contract/child-launch-env.ts";
-import { spawn, type SpawnOptions } from "node:child_process";
-import { startHostedBackgroundChild } from "../launch/process/background-host.ts";
-import { endChildInput } from "../launch/process/child-input.ts";
-import { getPiInvocation, getSubagentChildProcessEnv, type PiInvocation } from "../launch/process/child-command.ts";
+import { startBackgroundChild } from "../launch/process/background-child.ts";
+import { getPiInvocation } from "../launch/process/child-command.ts";
 import { resolveDenyEnvPatterns } from "../launch/process/child-env.ts";
 import { writeResumeTaskArtifact } from "../launch/prompt-artifacts.ts";
 import { buildResumePiArgs } from "../session/session-resume.ts";
-import {
-	awaitSpawnAcknowledgement,
-	SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS,
-} from "../launch/process/spawn-acknowledgement.ts";
-import { forgetLauncherLink } from "../process/launcher-link.ts";
+import { confirmPaneStartedChild } from "../launch/process/spawn-acknowledgement.ts";
 import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from "../launch/process/shell-command.ts";
 import { closeSurface, createSurface, herdrPlacementSetting, sendShellCommand } from "../mux.ts";
 import { untilChildSpawns } from "../launch/process/child-start-wait.ts";
@@ -50,22 +44,22 @@ export async function deliverResumedBackground(input: ResumeDeliveryInput) {
 	let child: BackgroundChildProcess;
 
 	try {
-		const invocation = resumedBackgroundInvocation(input);
-		child = hostResumedBackground(input, invocation) ?? spawnResumedBackground(input, invocation);
+		child = startBackgroundChild(input.running, {
+			name: input.name,
+			invocation: getPiInvocation([
+				...buildResumePiArgs(input.sessionFile, "background"),
+				...input.extensionArgs,
+				...input.parityArgs,
+			]),
+			cwd: input.resumeCwd,
+			envOverrides: input.resumeEnvVars,
+			denyPatterns: resolveDenyEnvPatterns(input.invocationMetadata?.denyEnv),
+			parentClosePolicy: input.running.parentClosePolicy,
+			stdinText: input.expandedTask,
+		});
 	} catch (error) {
 		throw notStarted(error);
 	}
-
-	endChildInput(child.stdin, input.expandedTask);
-
-	child.unref();
-	input.running.childProcess = child;
-	child.stdout?.on("data", (chunk: Buffer) => {
-		input.running.stdoutTail = rememberTail(input.running.stdoutTail, chunk);
-	});
-	child.stderr?.on("data", (chunk: Buffer) => {
-		input.running.stderrTail = rememberTail(input.running.stderrTail, chunk);
-	});
 
 	if (!mustConfirmStart(input)) return;
 
@@ -74,47 +68,6 @@ export async function deliverResumedBackground(input: ResumeDeliveryInput) {
 	} catch (error) {
 		throw notStarted(error);
 	}
-}
-
-function resumedBackgroundInvocation(input: ResumeDeliveryInput) {
-	return getPiInvocation([
-		...buildResumePiArgs(input.sessionFile, "background"),
-		...input.extensionArgs,
-		...input.parityArgs,
-	]);
-}
-
-function hostResumedBackground(input: ResumeDeliveryInput, invocation: PiInvocation) {
-	const outcome = startHostedBackgroundChild({
-		name: input.name,
-		invocation,
-		cwd: input.resumeCwd,
-		envOverrides: input.resumeEnvVars,
-		denyPatterns: resolveDenyEnvPatterns(input.invocationMetadata?.denyEnv),
-		parentClosePolicy: input.running.parentClosePolicy,
-		stdinText: input.expandedTask,
-		onOutput: (tail) => {
-			input.running.stdoutTail = tail;
-			input.running.stderrTail = tail;
-		},
-	});
-
-	input.running.hostedTerminal = outcome?.kind === "hosted" ? outcome.terminal : undefined;
-	input.running.backgroundHostFallback = outcome?.kind === "fallback" ? outcome.reason : undefined;
-
-	return outcome?.kind === "hosted" ? outcome.child : undefined;
-}
-
-function spawnResumedBackground(input: ResumeDeliveryInput, invocation: PiInvocation) {
-	const spawnOptions: SpawnOptions = {
-		detached: true,
-		stdio: input.running.parentClosePolicy === "continue" ? ["pipe", "ignore", "ignore"] : ["pipe", "pipe", "pipe"],
-		env: getSubagentChildProcessEnv(input.resumeEnvVars, resolveDenyEnvPatterns(input.invocationMetadata?.denyEnv)),
-	};
-
-	if (input.resumeCwd) spawnOptions.cwd = input.resumeCwd;
-
-	return spawn(invocation.command, invocation.args, spawnOptions);
 }
 
 export async function deliverResumedInteractive(input: ResumeInteractiveDeliveryInput) {
@@ -131,10 +84,14 @@ export async function deliverResumedInteractive(input: ResumeInteractiveDelivery
 	if (!mustConfirmStart(input)) return;
 
 	try {
-		await confirmResumedChildStarted(input, shell.doneSentinelFile);
+		await confirmPaneStartedChild({
+			doneSentinelFile: shell.doneSentinelFile,
+			child: "resumed child",
+			owner: `session ${input.sessionFile}`,
+			ifUnconfirmed: "it may run",
+		});
 	} catch (error) {
-		forgetLauncherLink(shell.doneSentinelFile);
-		throw error;
+		throw notStarted(error);
 	}
 }
 
@@ -185,30 +142,6 @@ function resumeShellCommand(input: ResumeInteractiveDeliveryInput, surface: stri
 	const { command, dispose } = buildInteractiveShellCommand(shellCommandInput);
 
 	return { surface, command, dispose, doneSentinelFile } satisfies ResumeShellDelivery;
-}
-
-async function confirmResumedChildStarted(input: ResumeInteractiveDeliveryInput, doneSentinelFile: string) {
-	const acknowledgement = await awaitSpawnAcknowledgement(doneSentinelFile, SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS);
-
-	if (acknowledgement.outcome === "unconfirmed") {
-		console.warn(
-			`[pi-subagents] could not confirm that the pane started the resumed child of session ${input.sessionFile} (${acknowledgement.reason}); it may run`,
-		);
-
-		return;
-	}
-
-	if (acknowledgement.cleanupWarning) {
-		console.warn(
-			`[pi-subagents] spawn acknowledgement of session ${input.sessionFile}: ${acknowledgement.cleanupWarning}`,
-		);
-	}
-
-	if (acknowledgement.outcome === "failed") {
-		throw new ChildNotStartedError(
-			`The pane could not start the resumed child of session ${input.sessionFile}: ${acknowledgement.error}`,
-		);
-	}
 }
 
 function buildResumeInteractivePiArgs(input: ResumeInteractiveDeliveryInput) {
@@ -266,8 +199,4 @@ function trackUnclosedSurface(input: ResumeInteractiveDeliveryInput, shell: Resu
 	}
 
 	throw sendError;
-}
-
-function rememberTail(current: string | undefined, chunk: Buffer | string) {
-	return `${current ?? ""}${chunk.toString()}`.slice(-4000);
 }

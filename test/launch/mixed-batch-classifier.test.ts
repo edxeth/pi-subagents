@@ -1,5 +1,5 @@
 import type { AssistantMessage, ToolCall, Usage } from "@earendil-works/pi-ai";
-import { type BatchMessage, classifyAssistantMessageForMixedBatch } from "../../src/launch/tool/batch-classifier.ts";
+import { type BatchMessage, classifyAssistantMessageForMixedBatch } from "../../src/subagent-tool/batch-classifier.ts";
 import { launchedSubagentResult, shouldAwaitSubagentLaunch } from "../../src/child-run/running-registry.ts";
 import {
 	getSubagentBatchStopMetadata,

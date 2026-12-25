@@ -9,7 +9,9 @@ import { resumeSubagentSession } from "../../src/resume/resume-service.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import type { JsonObject, JsonValue } from "../../src/session/session-json.ts";
-import { buildResumeSpawnEnv, narrowSpawnBudget } from "../../src/launch/spawn-policy.ts";
+import type { SpawnGrant } from "../../src/launch-contract/child-launch-env.ts";
+import { buildResumeEnvVars } from "../../src/resume/resume-env.ts";
+import { narrowSpawnGrant } from "../../src/resume/resume-spawn-grant.ts";
 import {
 	writeSubagentLaunchMetadataEntry,
 	type PersistedSubagentLaunchMetadata,
@@ -74,6 +76,27 @@ function launchMetadata(sessionFile: string, spawnBudget: number | null | undefi
 	return metadata;
 }
 
+function limits(callerBudget: number | null, envDepthCeiling: number | null = null) {
+	return { callerBudget, envDepthCeiling };
+}
+
+function toolsDeniedUnder(spawnGrant: SpawnGrant) {
+	const { PI_DENY_TOOLS: denied } = buildResumeEnvVars({
+		sessionFile: "/s/child.jsonl",
+		name: "child",
+		invocationMetadata: undefined,
+		launchMetadata: undefined,
+		savedExtensions: undefined,
+		spawnGrant,
+		previousTimeout: null,
+		resumedAgent: "worker",
+		resumedAutoExit: false,
+		parentSessionFile: undefined,
+	}).envVars;
+
+	return denied;
+}
+
 void describe("resume spawn grant", () => {
 	void it("uses the first valid launch metadata entry for spawn authority", () => {
 		const sessionFile = createSessionFile();
@@ -84,26 +107,25 @@ void describe("resume spawn grant", () => {
 	});
 
 	void it("narrows persisted spawn budgets against the current caller grant", () => {
-		assert.equal(narrowSpawnBudget({ spawnBudget: 1 }, 1, null), 0);
-		assert.equal(narrowSpawnBudget({ spawnBudget: 2 }, null, null), 2);
-		assert.equal(narrowSpawnBudget({}, null, null), 0);
-		assert.equal(narrowSpawnBudget({ spawnBudget: 5 }, null, 3), 3);
+		assert.equal(narrowSpawnGrant({ spawnBudget: 1 }, limits(1), null).budget, 0);
+		assert.equal(narrowSpawnGrant({ spawnBudget: 2 }, limits(null), null).budget, 2);
+		assert.equal(narrowSpawnGrant({}, limits(null), null).budget, 0);
+		assert.equal(narrowSpawnGrant({ spawnBudget: 5 }, limits(null, 3), null).budget, 3);
 	});
 
 	void it("serializes a fail-closed resume grant without inheriting spawn state", () => {
-		assert.deepEqual(buildResumeSpawnEnv({ spawnableAgents: [] }, 0, null), {
-			grant: { budget: 0, spawnable: [], width: null },
-			denyToolsToAdd: ["subagent", "subagent_resume", "subagent_kill"],
-		});
-		assert.deepEqual(buildResumeSpawnEnv({ spawnableAgents: true }, 2, 3), {
-			grant: { budget: 2, spawnable: true, width: 3 },
-			denyToolsToAdd: [],
-		});
+		const exhausted = narrowSpawnGrant({ spawnableAgents: [] }, limits(0), null);
+		assert.deepEqual(exhausted, { budget: 0, spawnable: [], width: null });
+		assert.equal(toolsDeniedUnder(exhausted), "subagent,subagent_resume,subagent_kill");
+
+		const granted = narrowSpawnGrant({ spawnableAgents: true, spawnBudget: 2 }, limits(null), 3);
+		assert.deepEqual(granted, { budget: 2, spawnable: true, width: 3 });
+		assert.equal(toolsDeniedUnder(granted), "");
 	});
 
 	void it("keeps the resume deny list and the resumed tools allowlist in agreement", async () => {
-		const narrowedGranted = narrowSpawnBudget({ spawnBudget: 2 }, null, null);
-		const narrowedExhausted = narrowSpawnBudget({ spawnBudget: 1 }, 1, null);
+		const granted = narrowSpawnGrant({ spawnBudget: 2, spawnableAgents: true }, limits(null), null);
+		const exhausted = narrowSpawnGrant({ spawnBudget: 1, spawnableAgents: true }, limits(1), null);
 
 		const metadata = {
 			version: 1 as const,
@@ -123,21 +145,17 @@ void describe("resume spawn grant", () => {
 			boundarySystemPrompt: false,
 		};
 
-		assert.equal(narrowedGranted > 0, true);
-		assert.deepEqual(buildResumeSpawnEnv({ spawnableAgents: true }, narrowedGranted, null).denyToolsToAdd, []);
-		assert.deepEqual(await getPersistedSessionParityArgs(metadata, "background", narrowedGranted > 0), [
+		assert.equal(granted.budget > 0, true);
+		assert.equal(toolsDeniedUnder(granted), "");
+		assert.deepEqual(await getPersistedSessionParityArgs(metadata, "background", granted.budget > 0), [
 			"--tools",
 			"exec,subagent_done,subagent_message,subagent_wait_answer,subagent,subagent_resume,subagent_kill,subagent_status,exec_command",
 			"--no-approve",
 		]);
 
-		assert.equal(narrowedExhausted > 0, false);
-		assert.deepEqual(buildResumeSpawnEnv({ spawnableAgents: true }, narrowedExhausted, null).denyToolsToAdd, [
-			"subagent",
-			"subagent_resume",
-			"subagent_kill",
-		]);
-		assert.deepEqual(await getPersistedSessionParityArgs(metadata, "background", narrowedExhausted > 0), [
+		assert.equal(exhausted.budget > 0, false);
+		assert.equal(toolsDeniedUnder(exhausted), "subagent,subagent_resume,subagent_kill");
+		assert.deepEqual(await getPersistedSessionParityArgs(metadata, "background", exhausted.budget > 0), [
 			"--tools",
 			"exec,subagent_done,subagent_message,subagent_wait_answer",
 			"--no-approve",

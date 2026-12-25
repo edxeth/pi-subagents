@@ -1,6 +1,5 @@
-import { SPAWNING_TOOL_NAMES } from "../tools/tool-names.ts";
 import type { AgentDefaults } from "../agents/definitions.ts";
-import { parseSpawnEnv, type SpawnGrant } from "../launch-contract/child-launch-env.ts";
+import { parseSpawnEnv } from "../launch-contract/child-launch-env.ts";
 import { resolveSpawnWidth } from "../child-run/spawn-width.ts";
 
 export interface SpawnPolicyInput {
@@ -22,16 +21,6 @@ export interface SpawnPolicyResult {
 	childBudget: number | null;
 	spawnableAgents: string[] | true;
 	effectiveWidth: number | null;
-}
-
-export interface PersistedSpawnGrant {
-	spawnableAgents?: string[] | true;
-	spawnBudget?: number | null;
-}
-
-interface ResumeSpawnEnv {
-	grant: SpawnGrant;
-	denyToolsToAdd: string[];
 }
 
 export function isVisibleToCaller(callerAgent: string | null, targetVisibleTo: string[]) {
@@ -97,31 +86,4 @@ export function launchSpawnPolicy(targetAgent: string, agentDefs: AgentDefaults 
 		targetSpawnWidth: agentDefs?.spawnWidth,
 		targetVisibleTo: agentDefs?.visibleTo ?? ["all"],
 	});
-}
-
-export function narrowSpawnBudget(
-	persisted: Pick<PersistedSpawnGrant, "spawnBudget"> | undefined,
-	callerBudget: number | null,
-	envCeiling: number | null,
-) {
-	return Math.min(
-		persisted?.spawnBudget ?? 0,
-		(callerBudget ?? Number.POSITIVE_INFINITY) - 1,
-		envCeiling ?? Number.POSITIVE_INFINITY,
-	);
-}
-
-export function buildResumeSpawnEnv(
-	persisted: PersistedSpawnGrant | undefined,
-	narrowedBudget: number,
-	effectiveWidth: number | null,
-) {
-	return {
-		grant: {
-			budget: narrowedBudget > 0 ? narrowedBudget : 0,
-			spawnable: persisted?.spawnableAgents ?? [],
-			width: effectiveWidth,
-		},
-		denyToolsToAdd: narrowedBudget > 0 ? [] : [...SPAWNING_TOOL_NAMES],
-	} satisfies ResumeSpawnEnv;
 }

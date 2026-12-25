@@ -31,6 +31,7 @@ export interface AgentListOptions {
 interface AgentList {
 	entries: AgentListEntry[];
 	hiddenInteractive: string[];
+	anyDescribed: boolean;
 }
 
 function mayLaunch(caller: AgentListOptions, agent: ResolvedAgentDefinition) {
@@ -67,9 +68,11 @@ function agentListEntry(
 }
 
 export function getAgentListEntries(baseCwd: string, trustedProjectCwd: string | null, options: AgentListOptions) {
-	const listed = getEffectiveAgentDefinitions(baseCwd, { trustedProjectCwd }).filter(
-		(agent) => agent.description?.trim() && mayLaunch(options, agent),
+	const described = getEffectiveAgentDefinitions(baseCwd, { trustedProjectCwd }).filter((agent) =>
+		agent.description?.trim(),
 	);
+
+	const listed = described.filter((agent) => mayLaunch(options, agent));
 
 	const { offered, hiddenInteractive } = withoutPanelessInteractiveAgents(listed, options.callerHasUI);
 	const messagingOf = rosterMessaging(offered);
@@ -77,5 +80,6 @@ export function getAgentListEntries(baseCwd: string, trustedProjectCwd: string |
 	return {
 		entries: offered.map((agent) => agentListEntry(agent, messagingOf(agent), options.callerHasUI)),
 		hiddenInteractive,
+		anyDescribed: described.length > 0,
 	} satisfies AgentList;
 }

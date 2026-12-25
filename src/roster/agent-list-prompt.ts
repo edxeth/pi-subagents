@@ -1,10 +1,11 @@
 import type { AgentListEntry } from "./agent-list.ts";
 import { commaSeparated } from "../agents/frontmatter.ts";
 import { buildModelRef, type IsKnownModel } from "../agents/model-refs.ts";
+import type { RosterLabel } from "../agents/roster-section.ts";
 import { finalContextWarningThreshold } from "../child/context-reminders.ts";
 import { formatTimeoutSeconds } from "../child-run/timeout/timeout-messages.ts";
 import { parseContextWarnStep, parseContextWarnThreshold } from "../launch-contract/child-launch-env.ts";
-import { launchForcesAutoExit } from "../tools/policy.ts";
+import { resolveSubagentAutoExit } from "../launch/policy.ts";
 import { resolveVerifierCandidateCount } from "../vf/criteria.ts";
 
 export interface AgentListRenderOptions {
@@ -15,7 +16,7 @@ export interface AgentListRenderOptions {
 	isKnownModel?: IsKnownModel;
 }
 
-const LABEL_RULES = {
+const LABEL_RULES: Record<RosterLabel, string> = {
 	wait_here: "the call waits until the subagent finishes.",
 	later_message: "the call returns before the work is done; do not invent its findings.",
 	visible_terminal: "a human can watch or type into the subagent.",
@@ -30,11 +31,9 @@ const LABEL_RULES = {
 		"the subagent edits its own Git worktree; its result says how to bring its changes over, committed or not.",
 };
 
-export type BehaviorLabel = keyof typeof LABEL_RULES;
-
 const BEHAVIOR_FIELDS = ["tool_return", "runs_as", "context", "completion"] as const;
 
-type Behavior = Record<(typeof BEHAVIOR_FIELDS)[number], BehaviorLabel>;
+type Behavior = Record<(typeof BEHAVIOR_FIELDS)[number], RosterLabel>;
 
 type SharedBehavior = Partial<Behavior>;
 
@@ -57,7 +56,7 @@ function behaviorOf(entry: AgentListEntry, options: AgentListRenderOptions) {
 	const awaited =
 		awaitAll || entry.async === false || (options.awaitVerifierLaunches === true && entry.llmAsVerifier === true);
 
-	const exits = entry.autoExit === true || launchForcesAutoExit(entry.backgroundLaunch, awaitAll);
+	const exits = awaitAll || resolveSubagentAutoExit(entry, entry.backgroundLaunch ? "background" : "interactive");
 
 	return {
 		tool_return: awaited ? "wait_here" : "later_message",
@@ -147,8 +146,8 @@ function renderLimitsLine({ entry, contextWarnPercent }: ListedAgent) {
 	return limits.length > 0 ? `  limits: ${limits.join(", ")}` : undefined;
 }
 
-function mostCommon(labels: BehaviorLabel[]) {
-	const countOf = (label: BehaviorLabel) => labels.filter((other) => other === label).length;
+function mostCommon(labels: RosterLabel[]) {
+	const countOf = (label: RosterLabel) => labels.filter((other) => other === label).length;
 
 	return labels.toSorted((a, b) => countOf(b) - countOf(a)).at(0);
 }
@@ -172,7 +171,7 @@ function renderSharedBehaviorLine(shared: SharedBehavior) {
 }
 
 function renderBehaviorLine({ entry, behavior }: ListedAgent, shared: SharedBehavior) {
-	const labels: BehaviorLabel[] = BEHAVIOR_FIELDS.flatMap((field) =>
+	const labels: RosterLabel[] = BEHAVIOR_FIELDS.flatMap((field) =>
 		behavior[field] === shared[field] ? [] : [behavior[field]],
 	);
 

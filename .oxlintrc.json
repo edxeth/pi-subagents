@@ -51,6 +51,7 @@
 				"src/agents/message-rule-syntax.ts",
 				"src/agents/model-refs.ts",
 				"src/mux/runtime-probe.ts",
+				"src/process/child-input.ts",
 				"src/process/pid-liveness.ts",
 				"src/process/process-group-liveness.ts",
 				"src/process/process-group-stop.ts",
@@ -71,8 +72,7 @@
 				"src/vf/run/manifest-schema.ts",
 				"src/vf/run/run-finality.ts",
 				"src/vf/run/types.ts",
-				"src/vf/flatten.ts",
-				"src/launch/process/child-input.ts"
+				"src/vf/flatten.ts"
 			],
 			"rules": {
 				"eslint/no-restricted-imports": [

@@ -7,7 +7,6 @@ import { readOwnMessageRules } from "../../src/messaging/message-rules.ts";
 import { buildResumeEnvVars } from "../../src/resume/resume-env.ts";
 import { mergeResumeInvocationMetadata } from "../../src/resume/resume-invocation.ts";
 import type { StoredSubagentLaunchMetadata } from "../../src/session/session-files.ts";
-import { buildResumeSpawnEnv } from "../../src/launch/spawn-policy.ts";
 import { assert, buildPreparedLaunch, describe, it } from "../support/index.ts";
 
 const WORKER: AgentDefaults = {
@@ -46,7 +45,7 @@ function resumeEnv(first: StoredSubagentLaunchMetadata | undefined) {
 		invocationMetadata: first,
 		launchMetadata: first,
 		savedExtensions: undefined,
-		resumeSpawnEnv: buildResumeSpawnEnv(undefined, 0, null),
+		spawnGrant: { budget: 0, spawnable: [], width: null },
 		previousTimeout: null,
 		resumedAgent: "worker",
 		resumedAutoExit: false,

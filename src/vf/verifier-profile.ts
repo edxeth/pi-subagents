@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { getAgentConfigDir } from "../agents/config-dir.ts";
-import { parseEnvString } from "../launch/process/env.ts";
+import { parseEnvString } from "../agents/agent-env.ts";
 import { isJsonObject, parseJson, readJsonObject, type JsonValue } from "../session/session-json.ts";
 import { findAgentAsset } from "./agent-asset-lookup.ts";
 import {

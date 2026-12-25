@@ -5,7 +5,7 @@ import { launcherFacts } from "../launcher-facts.ts";
 import { startBackgroundChild } from "./background-child.ts";
 import { getPiInvocation } from "./child-command.ts";
 import { resolveDenyEnvPatterns } from "./child-env.ts";
-import { parseEnvString } from "./env.ts";
+import { parseEnvString } from "../../agents/agent-env.ts";
 import { getExtensionLaunchArgs } from "../extensions.ts";
 import { getPersistedPromptLaunchArgs, getPersistedSessionParityArgs } from "../prep.ts";
 import { writeResumeTaskArtifact } from "../prompt-artifacts.ts";

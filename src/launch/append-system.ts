@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
 import { CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "./context-boundary.ts";
-import { expandHomeDir } from "./process/env.ts";
+import { expandHomeDir } from "../agents/config-dir.ts";
 
 type PromptMetadata = Pick<
 	StoredSubagentLaunchMetadata,

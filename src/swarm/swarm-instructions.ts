@@ -1,9 +1,8 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getSpawnWidthConfigError, getSpawnWidthLimit } from "../child-run/spawn-width.ts";
 import type { SwarmPaths } from "./swarm-board.ts";
+import { type RosterLabel, SUBAGENTS_SECTION } from "../agents/roster-section.ts";
 import { SWARM_MESSAGE_TYPE } from "../session/swarm-entry-types.ts";
-import { SUBAGENTS_SECTION } from "../agents/roster-section.ts";
-import type { BehaviorLabel } from "../roster/agent-list-prompt.ts";
 
 const LIMIT = "<limit>";
 
@@ -17,7 +16,7 @@ const ROSTER_LABEL = {
 	endsItself: "exits_automatically",
 	staysOpen: "human_or_agent_must_finish",
 	worktree: "own_worktree",
-} as const satisfies Record<string, BehaviorLabel>;
+} as const satisfies Record<string, RosterLabel>;
 
 const SWARM_INSTRUCTIONS_TEMPLATE = `The user asked for this task as a swarm: you lead, and subagents do the pieces in parallel. At most ${LIMIT} subagents run at once.
 

@@ -41,7 +41,7 @@ import {
 	type ResumeRequester,
 } from "./resume-refusals.ts";
 import { buildResumedRunningRecord } from "./resume-running-record.ts";
-import { resolveResumeSpawnAccess } from "./resume-spawn-access.ts";
+import { resolveResumeSpawnGrant } from "./resume-spawn-grant.ts";
 import { claimResumeStart, seeRunningSession } from "./resume-starts.ts";
 import { prepareResumedWorktree, startInResumedWorktree } from "./resume-worktree.ts";
 import { getResumeCwd, resolveResumeLaunchMetadata, type ResumeLaunchMetadata } from "../session/session-resume.ts";
@@ -156,11 +156,10 @@ async function buildResumeLaunchArgs(options: {
 	savedExtensions: string[] | undefined;
 	sessionFile: string;
 	sessionMode: ResumeMode;
-	narrowedSpawnBudget: number;
+	spawningAllowed: boolean;
 	task: string | undefined;
 }) {
-	const { invocationMetadata } = options;
-	const spawningAllowed = options.narrowedSpawnBudget > 0;
+	const { invocationMetadata, spawningAllowed } = options;
 	const unrecordedSession = invocationMetadata === undefined;
 	const extensions = options.savedExtensions ?? (unrecordedSession ? [] : undefined);
 
@@ -245,11 +244,7 @@ async function resumeClaimedSession(
 
 	const agent = metadata.agent ?? input.agent;
 
-	const { narrowedSpawnBudget, resumeSpawnEnv } = resolveResumeSpawnAccess(
-		agent,
-		launchMetadata,
-		input.trustedProjectCwd,
-	);
+	const spawnGrant = resolveResumeSpawnGrant(agent, launchMetadata, input.trustedProjectCwd);
 
 	const { name, displayName } = resolveResumeNames(requestedMetadata, metadata, input);
 
@@ -277,7 +272,7 @@ async function resumeClaimedSession(
 			savedExtensions,
 			sessionFile,
 			sessionMode: metadata.mode,
-			narrowedSpawnBudget,
+			spawningAllowed: spawnGrant.budget > 0,
 			task: input.task,
 		});
 
@@ -287,7 +282,7 @@ async function resumeClaimedSession(
 			invocationMetadata,
 			launchMetadata,
 			savedExtensions,
-			resumeSpawnEnv,
+			spawnGrant,
 			previousTimeout,
 			resumedAgent: agent,
 			resumedAutoExit: autoExit,

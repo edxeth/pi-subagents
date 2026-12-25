@@ -9,6 +9,7 @@ import {
 	readOwnMessageRules,
 	ruleMatches,
 } from "../messaging/message-rules.ts";
+import { siblingFacts } from "../launch/sibling-roster.ts";
 import { resolveDenyTools } from "../tools/policy.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME } from "../tools/tool-names.ts";
 
@@ -34,10 +35,6 @@ function messagingParty(agent: ResolvedAgentDefinition) {
 		messageFrom: verifier ? "none" : (agent.messageFrom ?? DEFAULT_MESSAGE_RULE),
 		sends: !verifier && agent.messageTo !== "none" && !resolveDenyTools(agent).has(SUBAGENT_MESSAGE_TOOL_NAME),
 	} satisfies MessagingParty;
-}
-
-function siblingFacts(agent: string) {
-	return { self: false, root: false, agent, relations: ["siblings"] } satisfies MemberFacts;
 }
 
 function readerReaches(party: MessagingParty, reader: RosterReader) {

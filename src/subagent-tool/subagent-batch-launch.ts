@@ -1,27 +1,26 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import type { AgentDefaults } from "../../agents/definitions.ts";
-import type { SubagentLaunchContext } from "../prep.ts";
-import { getSubagentBatchStopMetadata, markSubagentBatchBlocking } from "../../child-run/coordinator-turn-stop.ts";
-import { asSubagentToolResult, type SubagentToolResult } from "../../child-run/state.ts";
-import { watchCancellation } from "../../child-run/outstanding-work.ts";
+import type { AgentDefaults } from "../agents/definitions.ts";
+import type { SubagentLaunchContext } from "../launch/prep.ts";
+import { getSubagentBatchStopMetadata, markSubagentBatchBlocking } from "../child-run/coordinator-turn-stop.ts";
+import type { SubagentToolResult } from "../child-run/state.ts";
+import { watchCancellation } from "../child-run/outstanding-work.ts";
 import {
 	claimSpawnWidthSlot,
 	releaseSlots,
 	releaseSpawnWidthSlotOnCompletion,
 	spawnWidthRefusal,
 	tryAcquireSlots,
-} from "../../child-run/spawn-width.ts";
-import type { RunningSubagent, SubagentParamsInput } from "../../types.ts";
-import { resolveVerifierCandidateCount } from "../../vf/criteria.ts";
-import { launchVerifiedFanOut } from "../../vf/run/launch.ts";
-import { launchForcesAutoExit } from "../../tools/policy.ts";
-import { durableTurnEnabled } from "../../child-run/durable-turn.ts";
-import { interruptOnlySignal } from "../../messaging/run-interrupt.ts";
-import { isHeadlessLaunchSession } from "../startup-invocation.ts";
+} from "../child-run/spawn-width.ts";
+import type { RunningSubagent, SubagentParamsInput } from "../types.ts";
+import { resolveVerifierCandidateCount } from "../vf/criteria.ts";
+import { launchVerifiedFanOut } from "../vf/run/launch.ts";
+import { durableTurnEnabled } from "../child-run/durable-turn.ts";
+import { interruptOnlySignal } from "../messaging/run-interrupt.ts";
+import { isHeadlessLaunchSession } from "../launch/startup-invocation.ts";
 import type { SubagentToolRuntime } from "./subagent-tools.ts";
-import { worktreeFallbackWarning } from "../../worktree/lifecycle/worktree-launch.ts";
+import { worktreeFallbackWarning } from "../worktree/lifecycle/worktree-launch.ts";
 
 export interface LaunchCall {
 	toolCallId: string;
@@ -87,7 +86,7 @@ export function resolveLaunchTerms(
 	synchronous: boolean,
 ) {
 	const params: SubagentParamsInput = synchronous ? { ...child, async: false, blocking: true } : child;
-	const forcesAutoExit = launchForcesAutoExit(background, synchronous) && agentDefs?.autoExit !== true;
+	const forcesAutoExit = (background || synchronous) && agentDefs?.autoExit !== true;
 
 	return { params, autoExit: forcesAutoExit ? (true as const) : undefined };
 }
@@ -168,10 +167,10 @@ export function withToolWarning(result: SubagentToolResult, warningPrefix: strin
 		.map((block) => block.text)
 		.join("\n\n");
 
-	return asSubagentToolResult({
+	return {
 		...result,
 		content: [{ type: "text", text: `${warningPrefix}\n\n${existingText}` }],
-	});
+	} satisfies SubagentToolResult;
 }
 
 const CHILD_NAME_SCHEMA = Type.Object({ name: Type.Optional(Type.String()) });
@@ -201,14 +200,14 @@ export function buildBatchToolResult(
 		.join("\n\n");
 
 	return withToolWarning(
-		asSubagentToolResult({
+		{
 			content: [{ type: "text", text: joined }],
 			details: {
 				status: reports.some(({ child }) => child.blocking) ? "batch" : "started",
 				children: reports.map(({ child, result }) => buildBatchChildDetails(result, child)),
 			},
 			...getSubagentBatchStopMetadata(),
-		}),
+		} satisfies SubagentToolResult,
 		warningPrefix,
 	);
 }

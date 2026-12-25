@@ -1,10 +1,10 @@
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../subagent-tools.ts";
-import type { RunningSubagent } from "../../../types.ts";
-import { afterEach, assert, describe, it } from "../../../../test/support/index.ts";
-import { toolContext } from "../../../../test/support/extension-context.ts";
-import { ExtensionRecorder } from "../../../../test/support/extension-recorder.ts";
-import { isolateAmbientSpawnGrant } from "../../../../test/support/ambient-spawn-grant.ts";
-import { resetSubagentState, setRunningSubagent } from "../../../../test/support/running-subagents.ts";
+import type { RunningSubagent } from "../../types.ts";
+import { afterEach, assert, describe, it } from "../../../test/support/index.ts";
+import { toolContext } from "../../../test/support/extension-context.ts";
+import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
+import { isolateAmbientSpawnGrant } from "../../../test/support/ambient-spawn-grant.ts";
+import { resetSubagentState, setRunningSubagent } from "../../../test/support/running-subagents.ts";
 
 isolateAmbientSpawnGrant();
 

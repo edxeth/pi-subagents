@@ -1,5 +1,6 @@
 import { readFileSync, rmSync } from "node:fs";
 import { getSpawnedMarkerFile, getSpawnFailedMarkerFile } from "../../session/interactive-process.ts";
+import { forgetLauncherLink } from "../../process/launcher-link.ts";
 
 type SpawnAcknowledgement =
 	| { outcome: "spawned"; cleanupWarning?: string }
@@ -87,13 +88,40 @@ async function pollAcknowledgement(doneSentinelFile: string, deadline: number, t
 	return pollAcknowledgement(doneSentinelFile, deadline, timeoutMs, files);
 }
 
-export function awaitSpawnAcknowledgement(doneSentinelFile: string, timeoutMs: number, files = SYSTEM_LAUNCH_FILES) {
-	const acknowledgement: Promise<SpawnAcknowledgement> = pollAcknowledgement(
+export interface PaneStart {
+	doneSentinelFile: string;
+	child: string;
+	owner: string;
+	ifUnconfirmed: string;
+}
+
+// WARNING: throws only when the launcher itself says that the child did not start; an unconfirmed child may run.
+export async function confirmPaneStartedChild(
+	{ doneSentinelFile, child, owner, ifUnconfirmed }: PaneStart,
+	timeoutMs = SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS,
+	files = SYSTEM_LAUNCH_FILES,
+) {
+	const acknowledgement: SpawnAcknowledgement = await pollAcknowledgement(
 		doneSentinelFile,
 		Date.now() + timeoutMs,
 		timeoutMs,
 		files,
 	);
 
-	return acknowledgement;
+	if (acknowledgement.outcome === "unconfirmed") {
+		console.warn(
+			`[pi-subagents] could not confirm that the pane started the ${child} of ${owner} (${acknowledgement.reason}); ${ifUnconfirmed}`,
+		);
+
+		return;
+	}
+
+	if (acknowledgement.cleanupWarning) {
+		console.warn(`[pi-subagents] spawn acknowledgement of ${owner}: ${acknowledgement.cleanupWarning}`);
+	}
+
+	if (acknowledgement.outcome === "failed") {
+		forgetLauncherLink(doneSentinelFile);
+		throw new Error(`The pane could not start the ${child} of ${owner}: ${acknowledgement.error}`);
+	}
 }

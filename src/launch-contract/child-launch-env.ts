@@ -1,5 +1,6 @@
+import { commaSeparated } from "../agents/frontmatter.ts";
 import { type MessageRule, parseMessageRule } from "../agents/message-rule-syntax.ts";
-import { SUBAGENT_TOOL_NAME } from "../tools/tool-names.ts";
+import { SPAWNING_TOOL_NAMES, SUBAGENT_TOOL_NAME } from "../tools/tool-names.ts";
 
 const PI_DENY_TOOLS = "PI_DENY_TOOLS";
 
@@ -179,6 +180,11 @@ function positive(value: number | string | undefined) {
 	return value ? String(value) : "";
 }
 
+// WARNING: a child without a spawn budget never sees the spawning tools, whatever its own deny list says.
+function childDeniedTools({ deniedTools, spawnGrant }: ChildLaunchFacts) {
+	return new Set([...deniedTools, ...(spawnGrant.budget > 0 ? [] : SPAWNING_TOOL_NAMES)]);
+}
+
 function launchVariables(facts: ChildLaunchFacts) {
 	const { spawnGrant, worktree, folderWorktree, replyDeadline, runStartedAt, extensions } = facts;
 
@@ -207,7 +213,7 @@ function launchVariables(facts: ChildLaunchFacts) {
 		[PI_SUBAGENT_SPAWN_BUDGET]: String(spawnGrant.budget),
 		[PI_SUBAGENT_SPAWNABLE]: spawnGrant.spawnable === true ? SPAWNABLE_ANY : spawnGrant.spawnable.join(","),
 		[PI_SUBAGENT_SPAWN_WIDTH_EFFECTIVE]: spawnGrant.width === null ? "" : String(spawnGrant.width),
-		[PI_DENY_TOOLS]: [...facts.deniedTools].join(","),
+		[PI_DENY_TOOLS]: [...childDeniedTools(facts)].join(","),
 		[PI_SUBAGENT_EXEC_COMMAND]: flag(facts.execCommand),
 		[PI_SUBAGENT_EXTENSIONS]: extensions === INHERITED ? INHERITED : extensions.join(","),
 		[PI_SUBAGENT_SKILL_VISIBILITY]: facts.skillVisibility,
@@ -485,14 +491,7 @@ function parseSpawnable(value: string | undefined) {
 
 	if (value.trim() === SPAWNABLE_ANY || value.trim() === "all") return true satisfies string[] | true;
 
-	return splitList(value) satisfies string[] | true;
-}
-
-function splitList(value: string | undefined) {
-	return (value ?? "")
-		.split(",")
-		.map((entry) => entry.trim())
-		.filter(Boolean);
+	return commaSeparated(value) satisfies string[] | true;
 }
 
 export function launchedSpawnWidth(launched: boolean, env: ReadableEnv = process.env) {
@@ -515,7 +514,7 @@ export function parseSpawnEnv(env: ReadableEnv = process.env) {
 }
 
 export function launchedDeniedTools(env: ReadableEnv = process.env) {
-	return splitList(env[PI_DENY_TOOLS]);
+	return commaSeparated(env[PI_DENY_TOOLS]);
 }
 
 // WARNING: a launch denies the spawning tools by exact name.

@@ -1,4 +1,5 @@
 import type { AgentDefaults } from "../agents/definitions.ts";
+import { commaSeparated } from "../agents/frontmatter.ts";
 import {
 	EXEC_COMMAND_TOOL_NAME,
 	SPAWNING_TOOL_NAMES,
@@ -12,18 +13,11 @@ import { type DeniedTools, isToolDenied } from "./tool-name-pattern.ts";
 
 export const BUILTIN_TOOL_NAMES = new Set(["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"]);
 
-export function parseToolNames(tools: string | undefined) {
-	return (tools ?? "")
-		.split(",")
-		.map((tool) => tool.trim())
-		.filter(Boolean);
-}
-
 export function resolveDenyTools(agentDefs: AgentDefaults | null, tools = agentDefs?.tools) {
 	const spawning = agentDefs && !agentDefs.spawning ? SPAWNING_TOOL_NAMES : [];
 	const builtins = normalizeToolMode(tools) === "none" ? BUILTIN_TOOL_NAMES : [];
 
-	return new Set([...spawning, ...parseToolNames(agentDefs?.denyTools), ...builtins]);
+	return new Set([...spawning, ...commaSeparated(agentDefs?.denyTools), ...builtins]);
 }
 
 export function isToolModifier(entry: string) {
@@ -42,7 +36,7 @@ export function getSubagentToolsError(tools?: string) {
 }
 
 function getMixedToolFormsError(tools: string) {
-	if (!parseToolNames(tools).some(isToolModifier)) return null;
+	if (!commaSeparated(tools).some(isToolModifier)) return null;
 
 	return (
 		`Error: tools: ${JSON.stringify(tools)} mixes tool names with +name/-name entries, which Pi rejects. ` +
@@ -51,15 +45,11 @@ function getMixedToolFormsError(tools: string) {
 }
 
 function getModifierPatternError(tools: string) {
-	const pattern = parseToolNames(tools).find((entry) => entry.includes("*"));
+	const pattern = commaSeparated(tools).find((entry) => entry.includes("*"));
 
 	if (!pattern) return null;
 
 	return `Error: tools: entry ${JSON.stringify(pattern)} is a pattern; +name and -name entries take exact tool names.`;
-}
-
-export function launchForcesAutoExit(usesBackgroundLaunch: boolean, forceSynchronousLaunch: boolean) {
-	return usesBackgroundLaunch || forceSynchronousLaunch;
 }
 
 export function normalizeToolMode(tools?: string) {
@@ -69,7 +59,7 @@ export function normalizeToolMode(tools?: string) {
 	if (normalized === "all") return "all";
 
 	if (normalized === "none") return "none";
-	const entries = parseToolNames(tools);
+	const entries = commaSeparated(tools);
 
 	return entries.length > 0 && entries.every(isToolModifier) ? "modifiers" : "list";
 }
@@ -100,9 +90,9 @@ function getNetAddedTools(modifiers: string[]) {
 export function getSelectedTools(tools: string | undefined) {
 	const mode = normalizeToolMode(tools);
 
-	if (mode === "list") return parseToolNames(tools);
+	if (mode === "list") return commaSeparated(tools);
 
-	return mode === "modifiers" ? getNetAddedTools(parseToolNames(tools)) : [];
+	return mode === "modifiers" ? getNetAddedTools(commaSeparated(tools)) : [];
 }
 
 // WARNING: README (exec_command) gives the rule: the exact name in an allowlist, or +exec_command not undone by a later -exec_command; a pattern never opts in, and any deny-tools entry that matches it wins.
@@ -132,9 +122,9 @@ export function getSubagentToolLaunchArgs(
 	if (toolMode === "none") {
 		args.push("--no-builtin-tools");
 	} else if (toolMode === "modifiers") {
-		args.push("--tools", parseToolNames(tools).join(","));
+		args.push("--tools", commaSeparated(tools).join(","));
 	} else if (toolMode === "list") {
-		const allowlist = new Set([...parseToolNames(tools), ...getChildProtocolToolNames(deniedTools, spawningAllowed)]);
+		const allowlist = new Set([...commaSeparated(tools), ...getChildProtocolToolNames(deniedTools, spawningAllowed)]);
 
 		if (allowlist.size > 0) args.push("--tools", [...allowlist].join(","));
 		else args.push("--no-tools");

@@ -7,7 +7,7 @@ import { getSkillVisibilitySpec } from "../../src/launch/skills/skill-visibility
 import { forgetSessionJobLogFolder, jobLogTempRoot, noteJobLogSession } from "../../src/jobs/log/job-log-folders.ts";
 import { buildResumeEnvVars } from "../../src/resume/resume-env.ts";
 import { restartSubagentForTimeoutWrapUp } from "../../src/launch/process/timeout-wrap-up.ts";
-import { buildResumeSpawnEnv, type SpawnPolicyResult } from "../../src/launch/spawn-policy.ts";
+import type { SpawnPolicyResult } from "../../src/launch/spawn-policy.ts";
 import type { StoredSubagentLaunchMetadata } from "../../src/session/session-files.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import {
@@ -62,7 +62,7 @@ function resumeEnv(parentSessionFile: string | undefined, launched?: Pick<Stored
 		invocationMetadata: launchMetadata,
 		launchMetadata,
 		savedExtensions: undefined,
-		resumeSpawnEnv: buildResumeSpawnEnv(undefined, 0, null),
+		spawnGrant: { budget: 0, spawnable: [], width: null },
 		previousTimeout: null,
 		resumedAgent: "tester",
 		resumedAutoExit: false,

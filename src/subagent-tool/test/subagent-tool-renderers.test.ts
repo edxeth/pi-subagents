@@ -1,11 +1,11 @@
 import type { ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { type Component, Text } from "@earendil-works/pi-tui";
-import { assert, describe, it } from "../../../../test/support/index.ts";
-import { ExtensionRecorder } from "../../../../test/support/extension-recorder.ts";
+import { assert, describe, it } from "../../../test/support/index.ts";
+import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../subagent-tools.ts";
-import type { SubagentResult } from "../../../types.ts";
-import { stripAnsi } from "../../../../test/support/overlay-harness.ts";
-import { RENDER_KEY_HINTS, rendererTheme } from "../../../../test/support/theme.ts";
+import type { SubagentResult } from "../../types.ts";
+import { stripAnsi } from "../../../test/support/overlay-harness.ts";
+import { RENDER_KEY_HINTS, rendererTheme } from "../../../test/support/theme.ts";
 
 const theme = rendererTheme();
 

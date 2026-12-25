@@ -6,11 +6,11 @@ import { isolateAmbientSpawnGrant } from "../../../test/support/ambient-spawn-gr
 
 isolateAmbientSpawnGrant();
 
-import { classifySingleLaunchCall } from "../tool/batch-classifier.ts";
-import { buildBatchChildDetails } from "../tool/subagent-batch-launch.ts";
-import { hasRequiredLaunchFields } from "../tool/subagent-call-input.ts";
+import { classifySingleLaunchCall } from "../batch-classifier.ts";
+import { buildBatchChildDetails } from "../subagent-batch-launch.ts";
+import { hasRequiredLaunchFields } from "../subagent-call-input.ts";
 import type { AgentDefaults } from "../../agents/definitions.ts";
-import { registerSubagentCoreTools, type SubagentToolRuntime } from "../tool/subagent-tools.ts";
+import { registerSubagentCoreTools, type SubagentToolRuntime } from "../subagent-tools.ts";
 import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../../types.ts";
 import { initializeSpawnWidthForSession, releaseSlots, tryAcquireSlots } from "../../child-run/spawn-width.ts";
 import { isSubagentBatchStopRequested, resetSubagentBatchStopRequest } from "../../child-run/coordinator-turn-stop.ts";

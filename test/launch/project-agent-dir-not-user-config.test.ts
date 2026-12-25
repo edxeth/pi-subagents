@@ -7,7 +7,6 @@ import { buildResumeEnvVars } from "../../src/resume/resume-env.ts";
 import { restartSubagentForTimeoutWrapUp } from "../../src/launch/process/timeout-wrap-up.ts";
 import type { StoredSubagentLaunchMetadata } from "../../src/session/session-files.ts";
 import type { RunningSubagent } from "../../src/types.ts";
-import { buildResumeSpawnEnv } from "../../src/launch/spawn-policy.ts";
 import { assert, createTestDir, describe, it, writeExecutable } from "../support/index.ts";
 import { resolveSubagentRuntimePaths } from "../../src/launch/process/runtime-paths.ts";
 
@@ -54,7 +53,7 @@ function resumedAgentDirEnv(metadata: StoredSubagentLaunchMetadata) {
 		invocationMetadata: metadata,
 		launchMetadata: metadata,
 		savedExtensions: undefined,
-		resumeSpawnEnv: buildResumeSpawnEnv(undefined, 0, null),
+		spawnGrant: { budget: 0, spawnable: [], width: null },
 		previousTimeout: null,
 		resumedAgent: "tester",
 		resumedAutoExit: false,

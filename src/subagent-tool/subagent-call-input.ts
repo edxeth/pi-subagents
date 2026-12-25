@@ -1,8 +1,8 @@
 import type { ToolCallEvent } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
-import { stripInternalLaunchOverrides } from "../launch-overrides.ts";
-import type { SubagentParamsInput } from "../../types.ts";
+import { stripInternalLaunchOverrides } from "../launch/launch-overrides.ts";
+import type { SubagentParamsInput } from "../types.ts";
 
 type SubagentToolParams = Partial<SubagentParamsInput> & {
 	children?: Array<Partial<SubagentParamsInput>>;

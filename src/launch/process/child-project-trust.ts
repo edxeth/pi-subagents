@@ -1,4 +1,4 @@
-import { parseArgs } from "@earendil-works/pi-coding-agent";
+import { trustOverrideInArgs } from "../../agents/project-agent-trust.ts";
 import type { ResumeMode } from "../../session/session-files.ts";
 import { parseCommandWords } from "./child-command.ts";
 
@@ -23,5 +23,5 @@ export function getApprovalLaunchArgs(
 export function childTrustsProject(settings: ProjectTrustSettings | null | undefined, mode: ResumeMode) {
 	const launchArgs = [...getApprovalLaunchArgs(settings, mode), ...getFlagsLaunchArgs(settings?.flags)];
 
-	return parseArgs(launchArgs).projectTrustOverride === true;
+	return trustOverrideInArgs(launchArgs) === true;
 }

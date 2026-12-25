@@ -4,14 +4,8 @@ import type { AgentDefaults } from "../agents/definitions.ts";
 import { getAgentConfigDir } from "../agents/config-dir.ts";
 import { loadAgentDefaults } from "../agents/definitions.ts";
 import { type ProjectTrustSource, trustedAgentProjectCwd } from "../agents/project-agent-trust.ts";
-import {
-	buildIdentityBlock,
-	type StoredSubagentLaunchMetadata,
-	type ResumeMode,
-	type SubagentSessionMode,
-} from "../session/session-files.ts";
+import type { StoredSubagentLaunchMetadata, ResumeMode, SubagentSessionMode } from "../session/session-files.ts";
 import { childHelperGetsExecCommand, getSubagentToolLaunchArgs } from "../tools/policy.ts";
-import { SPAWNING_TOOL_NAMES } from "../tools/tool-names.ts";
 import {
 	type ChildLaunchFacts,
 	childLaunchEnv,
@@ -26,7 +20,7 @@ import { buildAppendSystemInheritancePlan } from "./append-system.ts";
 import { buildChildLaunchPlan, type ChildLaunchPlan, type ModelRegistryLike } from "./child-launch-plan.ts";
 import { getExtensionLaunchArgs } from "./extensions.ts";
 import { childTrustsProject, getApprovalLaunchArgs, getFlagsLaunchArgs } from "./process/child-project-trust.ts";
-import { parseEnvString } from "./process/env.ts";
+import { parseEnvString } from "../agents/agent-env.ts";
 import { getLaunchEnvCollisions } from "./launch-overrides.ts";
 import { openParentInbox } from "../messaging/parent-inbox.ts";
 import { openTreeDirectory } from "../messaging/tree/tree-identity.ts";
@@ -78,6 +72,12 @@ export function loadLaunchAgentDefaults(
 	if (!agentName) return null;
 
 	return loadAgentDefaults(agentName, resolveSubagentCwd(cwdHint ?? null, ctx.cwd), trustedAgentProjectCwd(ctx));
+}
+
+export function buildIdentityBlock(agentDefs: AgentDefaults | null, systemPrompt?: string) {
+	return [agentDefs?.body, systemPrompt]
+		.filter((value): value is string => value !== undefined && value.trim() !== "")
+		.join("\n\n");
 }
 
 export async function prepareSubagentLaunch(params: SubagentParamsInput, ctx: SubagentLaunchContext, mode: ResumeMode) {
@@ -279,7 +279,7 @@ export function freshLaunchEnv(
 			spawnable: spawnPolicy.spawnableAgents,
 			width: spawnPolicy.effectiveWidth,
 		},
-		deniedTools: spawningAllowed ? denySet : new Set([...denySet, ...SPAWNING_TOOL_NAMES]),
+		deniedTools: denySet,
 		execCommand: childHelperGetsExecCommand(prepared.effectiveTools, denySet, spawningAllowed),
 		extensions: prepared.effectiveExtensions ?? INHERITED,
 		skillVisibility: prepared.skillLaunchPlan.visibilitySpec,

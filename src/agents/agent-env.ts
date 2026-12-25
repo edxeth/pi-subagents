@@ -1,13 +1,4 @@
-import { homedir } from "node:os";
-import { join } from "node:path";
-
-export function expandHomeDir(path: string) {
-	if (path === "~") return homedir();
-
-	if (path.startsWith("~/")) return join(homedir(), path.slice(2));
-
-	return path;
-}
+import { expandHomeDir } from "./config-dir.ts";
 
 export function parseEnvString(env: string | undefined) {
 	if (!env?.trim()) return {};

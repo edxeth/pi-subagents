@@ -13,8 +13,8 @@ import {
 	getBackgroundAutoExitWarning,
 	registerSubagentCoreTools,
 	type SubagentToolRuntime,
-} from "../../src/launch/tool/subagent-tools.ts";
-import { resolveLaunchTerms } from "../../src/launch/tool/subagent-batch-launch.ts";
+} from "../../src/subagent-tool/subagent-tools.ts";
+import { resolveLaunchTerms } from "../../src/subagent-tool/subagent-batch-launch.ts";
 import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../../src/types.ts";
 import { detailsOf, textOf } from "../support/report-details.ts";
 import {

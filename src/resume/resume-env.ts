@@ -4,15 +4,15 @@ import {
 	INHERITED,
 	launchedDeniedTools,
 	launchedExtensions,
+	type SpawnGrant,
 	withoutSpawnVariables,
 } from "../launch-contract/child-launch-env.ts";
 import { launcherFacts } from "../launch/launcher-facts.ts";
-import { parseEnvString } from "../launch/process/env.ts";
+import { parseEnvString } from "../agents/agent-env.ts";
 import { persistedUserAgentConfigDir } from "../launch/process/runtime-paths.ts";
 import { getSkillVisibilitySpec } from "../launch/skills/skill-visibility.ts";
 import { getResumeCwd } from "../session/session-resume.ts";
 import { childFolderWorktree, noOwnWorktree } from "../worktree/lifecycle/worktree-launch.ts";
-import type { buildResumeSpawnEnv } from "../launch/spawn-policy.ts";
 import { childHelperGetsExecCommand } from "../tools/policy.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
 import { openParentInbox } from "../messaging/parent-inbox.ts";
@@ -27,7 +27,7 @@ export interface ResumeEnvInput {
 	invocationMetadata: StoredSubagentLaunchMetadata | undefined;
 	launchMetadata: StoredSubagentLaunchMetadata | undefined;
 	savedExtensions: string[] | undefined;
-	resumeSpawnEnv: ReturnType<typeof buildResumeSpawnEnv>;
+	spawnGrant: SpawnGrant;
 	previousTimeout: SubagentTimeoutVerdict | null;
 	resumedAgent: string | undefined;
 	resumedAutoExit: boolean;
@@ -42,7 +42,7 @@ export interface ResumeEnvPlan {
 }
 
 export function buildResumeEnvVars(input: ResumeEnvInput) {
-	const { invocationMetadata, launchMetadata, resumeSpawnEnv, previousTimeout } = input;
+	const { invocationMetadata, launchMetadata, spawnGrant, previousTimeout } = input;
 	const resumeStartTime = Date.now();
 	const resumedTimeout = invocationMetadata?.timeout ?? previousTimeout?.budget?.timeoutSeconds;
 	const resumedIdleTimeout = invocationMetadata?.idleTimeout ?? previousTimeout?.budget?.idleTimeoutSeconds;
@@ -70,12 +70,12 @@ export function buildResumeEnvVars(input: ResumeEnvInput) {
 		contextWarnThreshold: invocationMetadata?.contextWarnThreshold,
 		contextWarnStep: invocationMetadata?.contextWarnStep,
 		// WARNING: never fall back to process.env for the grant; that would launder the parent's grant into the child.
-		spawnGrant: resumeSpawnEnv.grant,
-		deniedTools: new Set([...(launchMetadata?.denyTools ?? launchedDeniedTools()), ...resumeSpawnEnv.denyToolsToAdd]),
+		spawnGrant,
+		deniedTools: launchMetadata?.denyTools ?? launchedDeniedTools(),
 		execCommand: childHelperGetsExecCommand(
 			invocationMetadata?.tools,
 			invocationMetadata?.denyTools ?? [],
-			resumeSpawnEnv.denyToolsToAdd.length === 0,
+			spawnGrant.budget > 0,
 		),
 		extensions: savedExtensions ?? INHERITED,
 		skillVisibility: getSkillVisibilitySpec(invocationMetadata?.skills),

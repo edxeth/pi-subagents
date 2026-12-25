@@ -1,15 +1,15 @@
-import { getLaunchedSubagentResult } from "../../../child-run/wait-result.ts";
-import { originalArgv } from "../../../../test/support/pi-started-with-prompt.ts";
+import { getLaunchedSubagentResult } from "../../child-run/wait-result.ts";
+import { originalArgv } from "../../../test/support/pi-started-with-prompt.ts";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { afterEach, assert, describe, it } from "../../../../test/support/index.ts";
-import { isolateAmbientSpawnGrant } from "../../../../test/support/ambient-spawn-grant.ts";
-import { toolContext } from "../../../../test/support/extension-context.ts";
-import { ExtensionRecorder } from "../../../../test/support/extension-recorder.ts";
-import { trustProjectForTest } from "../../../../test/support/project-trust.ts";
-import type { RunningSubagent, SubagentParamsInput } from "../../../types.ts";
+import { afterEach, assert, describe, it } from "../../../test/support/index.ts";
+import { isolateAmbientSpawnGrant } from "../../../test/support/ambient-spawn-grant.ts";
+import { toolContext } from "../../../test/support/extension-context.ts";
+import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
+import { trustProjectForTest } from "../../../test/support/project-trust.ts";
+import type { RunningSubagent, SubagentParamsInput } from "../../types.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../subagent-tools.ts";
-import { detailsOf } from "../../../../test/support/report-details.ts";
-import { resetSubagentState, setRunningSubagent } from "../../../../test/support/running-subagents.ts";
+import { detailsOf } from "../../../test/support/report-details.ts";
+import { resetSubagentState, setRunningSubagent } from "../../../test/support/running-subagents.ts";
 
 process.argv = originalArgv;
 

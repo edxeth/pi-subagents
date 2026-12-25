@@ -5,7 +5,7 @@ import {
 	registeredModelCheck,
 	splitModelRefThinking,
 } from "../agents/model-refs.ts";
-import { parseEnvString } from "../launch/process/env.ts";
+import { parseEnvString } from "../agents/agent-env.ts";
 import { type ModelRegistryLike, normalizeModelRef, resolveAvailableModelRef } from "../launch/child-launch-plan.ts";
 import { herdrPlacementSetting, resolveHerdrPlacementPolicy } from "../mux.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";

@@ -3,8 +3,6 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { tmpdir } from "node:os";
 import { basename, dirname } from "node:path";
 import {
-	buildIdentityBlock,
-	buildPiPromptArgs,
 	generateSubagentSessionFile,
 	getDoneSentinelFile,
 	getSubagentActivityStartIndex,
@@ -282,22 +280,6 @@ void describe("subagent session file helpers", () => {
 		assert.equal(isResumeMode("background"), true);
 		assert.equal(isResumeMode("standalone"), false);
 		assert.equal(isResumeMode(undefined), false);
-	});
-
-	void it("prepends a separator only for artifact tasks followed by more arguments", () => {
-		assert.deepEqual(buildPiPromptArgs(["a", "b"], "@file.txt", false), ["", "/skill:a", "/skill:b", "@file.txt"]);
-		assert.deepEqual(buildPiPromptArgs([], "@file.txt", true), ["", "@file.txt"]);
-		assert.deepEqual(buildPiPromptArgs([], "@file.txt", false), ["@file.txt"]);
-		assert.deepEqual(buildPiPromptArgs(["a"], "task", true), ["/skill:a", "task"]);
-		assert.deepEqual(buildPiPromptArgs([], "task", false), ["task"]);
-	});
-
-	void it("joins the agent body and system prompt, dropping blank parts", () => {
-		assert.equal(buildIdentityBlock({ body: "BODY" }, "PROMPT"), "BODY\n\nPROMPT");
-		assert.equal(buildIdentityBlock({ body: "BODY" }, undefined), "BODY");
-		assert.equal(buildIdentityBlock(null, "PROMPT"), "PROMPT");
-		assert.equal(buildIdentityBlock({ body: "   " }, "PROMPT"), "PROMPT");
-		assert.equal(buildIdentityBlock(null, undefined), "");
 	});
 });
 

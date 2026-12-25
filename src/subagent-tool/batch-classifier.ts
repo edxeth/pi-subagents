@@ -6,19 +6,19 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import type { AgentDefaults } from "../../agents/definitions.ts";
-import type { ProjectTrustSource } from "../../agents/project-agent-trust.ts";
-import { isInteractiveAgent, lacksInteractivePane, resolveSubagentBlocking } from "../policy.ts";
-import { loadLaunchAgentDefaults } from "../prep.ts";
-import { resolveResumeLaunchMetadata } from "../../session/session-resume.ts";
-import { readSubagentLaunchMetadataEntries } from "../../session/launch-metadata-reader.ts";
+import type { AgentDefaults } from "../agents/definitions.ts";
+import type { ProjectTrustSource } from "../agents/project-agent-trust.ts";
+import { isInteractiveAgent, lacksInteractivePane, resolveSubagentBlocking } from "../launch/policy.ts";
+import { loadLaunchAgentDefaults } from "../launch/prep.ts";
+import { resolveResumeLaunchMetadata } from "../session/session-resume.ts";
+import { readSubagentLaunchMetadataEntries } from "../session/launch-metadata-reader.ts";
 import { type CallArguments, getBatchItems, getBatchTopLevelError, readCallArguments } from "./subagent-call-input.ts";
-import { SUBAGENT_LAUNCH_TOOL_NAMES, SUBAGENT_RESUME_TOOL_NAME, SUBAGENT_TOOL_NAME } from "../../tools/tool-names.ts";
+import { SUBAGENT_LAUNCH_TOOL_NAMES, SUBAGENT_RESUME_TOOL_NAME, SUBAGENT_TOOL_NAME } from "../tools/tool-names.ts";
 import {
 	markSubagentBatchBlocking,
 	requestSubagentBatchStop,
 	setSubagentBatchContinuation,
-} from "../../child-run/coordinator-turn-stop.ts";
+} from "../child-run/coordinator-turn-stop.ts";
 
 export type BatchMessage = SessionMessageEntry["message"];
 
