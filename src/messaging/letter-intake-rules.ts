@@ -1,5 +1,7 @@
 import { formatMessageRule, type MessageRule } from "../agents/message-rule-syntax.ts";
-import { isLetterId, type Letter } from "./inbox.ts";
+import type { Letter } from "./inbox.ts";
+import { isLetterId } from "./inbox-names.ts";
+import { KIND_DIRECTIONS } from "./kind-direction.ts";
 import type { KnownSender } from "./letter-sender-identity.ts";
 import { ruleMatches } from "./message-rules.ts";
 
@@ -10,14 +12,9 @@ export function intakeRefusal(letter: Letter, sender: KnownSender, messageFrom: 
 		return `its message-from rule (${formatMessageRule(messageFrom)}) does not allow ${who}`;
 	}
 
-	if (letter.kind === "question" && sender.relation !== "child")
-		return "a question goes only from a child to its own parent";
+	const direction = KIND_DIRECTIONS.get(letter.kind);
 
-	if (letter.kind === "interrupt" && sender.relation !== "parent")
-		return "an interrupt goes only from a parent to its own child";
-
-	if (letter.kind === "background" && sender.relation !== "parent")
-		return "a background move goes only from a parent to its own child";
+	if (direction && sender.relation !== direction.from) return direction.rule;
 
 	if (letter.replyTo !== undefined && !isLetterId(letter.replyTo)) {
 		return "its reply_to is not a message id (m- and 8 hex digits)";

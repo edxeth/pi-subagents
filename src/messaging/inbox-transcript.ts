@@ -1,6 +1,7 @@
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-import { isJsonObject, parseJson, readJsonString } from "../session/session-json.ts";
+import { isJsonObject, parseJson } from "../session/session-json.ts";
+import { SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
 
 const READ_CHUNK_BYTES = 1024 * 1024;
 
@@ -12,18 +13,22 @@ interface ScanPosition {
 	partialLine: Buffer;
 }
 
-interface RecordedLetterScanner {
-	scan(sessionFile: string, letterIds: ReadonlySet<string>): Set<string>;
-	readonly bytesRead: number;
+export function letterIdOf({ details }: { details?: unknown }) {
+	const letterId = details instanceof Object && "letterId" in details ? details.letterId : undefined;
+
+	return isText(letterId) ? letterId : undefined;
 }
 
-export function letterIdsInSession(entries: readonly SessionEntry[], customType: string) {
+function isText(value: unknown): value is string {
+	return String(value) === value;
+}
+
+export function letterIdsInSession(entries: readonly SessionEntry[]) {
 	const held = new Set<string>();
 
 	for (const entry of entries) {
-		if (entry.type !== "custom_message" || entry.customType !== customType) continue;
-		const details = parseJson(JSON.stringify(entry.details ?? null));
-		const letterId = isJsonObject(details) ? readJsonString(details.letterId) : undefined;
+		if (entry.type !== "custom_message" || entry.customType !== SUBAGENT_MESSAGE_CUSTOM_TYPE) continue;
+		const letterId = letterIdOf(entry);
 
 		if (letterId !== undefined) held.add(letterId);
 	}
@@ -41,10 +46,9 @@ function fileSize(sessionFile: string) {
 	}
 }
 
-export function createRecordedLetterScanner(customType: string) {
-	const marker = Buffer.from(customType);
+export function createRecordedLetterScanner() {
+	const marker = Buffer.from(SUBAGENT_MESSAGE_CUSTOM_TYPE);
 	let position: ScanPosition | undefined;
-	let bytesRead = 0;
 
 	function recordedLetterId(line: Buffer) {
 		if (!line.includes(marker)) return undefined;
@@ -58,16 +62,13 @@ export function createRecordedLetterScanner(customType: string) {
 			throw error;
 		}
 
-		if (!isJsonObject(entry) || entry.type !== "custom_message" || entry.customType !== customType) return undefined;
+		if (!isJsonObject(entry) || entry.type !== "custom_message") return undefined;
 
-		return isJsonObject(entry.details) ? readJsonString(entry.details.letterId) : undefined;
+		return entry.customType === SUBAGENT_MESSAGE_CUSTOM_TYPE ? letterIdOf(entry) : undefined;
 	}
 
 	return {
-		get bytesRead() {
-			return bytesRead;
-		},
-		scan(sessionFile, letterIds) {
+		scan(sessionFile: string, letterIds: ReadonlySet<string>) {
 			const found = new Set<string>();
 			const size = fileSize(sessionFile);
 
@@ -87,7 +88,6 @@ export function createRecordedLetterScanner(customType: string) {
 
 					if (read === 0) break;
 					position.offset += read;
-					bytesRead += read;
 					let text = Buffer.concat([position.partialLine, chunk.subarray(0, read)]);
 
 					for (let end = text.indexOf(NEWLINE); end !== -1; end = text.indexOf(NEWLINE)) {
@@ -105,5 +105,5 @@ export function createRecordedLetterScanner(customType: string) {
 
 			return found;
 		},
-	} satisfies RecordedLetterScanner;
+	};
 }

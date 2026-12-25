@@ -1,5 +1,6 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { letterIdsInSession } from "./inbox-transcript.ts";
+import { SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
 import type { EnvelopeRelation } from "./tree/tree-view.ts";
 
 const DELIVERY_BYTES = 8 * 1024;
@@ -10,18 +11,17 @@ export function renderedBytes(content: string | unknown[]) {
 
 export function windowSpent(
 	session: Pick<ExtensionContext["sessionManager"], "buildSessionProjection" | "getEntries">,
-	letterType: string,
 	unheld: ReadonlyMap<string, number>,
 ) {
 	let sinceAnswer = 0;
 
 	for (const message of session.buildSessionProjection().messages) {
 		if (message.role === "assistant") sinceAnswer = 0;
-		else if (message.role === "custom" && message.customType === letterType)
+		else if (message.role === "custom" && message.customType === SUBAGENT_MESSAGE_CUSTOM_TYPE)
 			sinceAnswer += renderedBytes(message.content);
 	}
 
-	const held = unheld.size === 0 ? new Set<string>() : letterIdsInSession(session.getEntries(), letterType);
+	const held = unheld.size === 0 ? new Set<string>() : letterIdsInSession(session.getEntries());
 	let queued = 0;
 
 	for (const [id, bytes] of unheld) if (!held.has(id)) queued += bytes;

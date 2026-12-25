@@ -1,5 +1,5 @@
 import { awaitInterruptAck } from "../interrupt-ack.ts";
-import { isInterruptingState } from "../receipt-state.ts";
+import { readReceiptState } from "../receipt-state.ts";
 import { sendLetter } from "../message-sender.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 import { CONTINUED_REPLY, type InterruptChild, startInterruptChild } from "../../../test/support/interrupt-child.ts";
@@ -28,7 +28,7 @@ void describe("a parent's interrupt stops a pi -p child's running call, not the 
 
 			const receipt = await interrupt(child);
 			assert.equal(receipt.verdict, "accepted", child.stderr());
-			assert.ok(isInterruptingState(receipt.state), receipt.state);
+			assert.equal(readReceiptState(receipt.state).kind, "interrupting", receipt.state);
 
 			const ack = await awaitInterruptAck(child.inbox, receipt.messageId);
 			assert.equal(ack.resumed, true, "the child confirmed a new run with the message");

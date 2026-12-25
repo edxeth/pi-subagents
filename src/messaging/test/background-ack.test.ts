@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { backgroundResult } from "../background-ack.ts";
 import { UNREADABLE_LETTER } from "../incoming-letter.ts";
+import type { SendReceipt } from "../message-sender.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 import {
 	movedState,
@@ -16,14 +17,19 @@ import { assert, createTestDir, describe, it } from "../../../test/support/index
 
 const ID = "m-0000000a";
 
-const SHORT_WAIT = { timeoutMs: 50, pollMs: 10 };
+const SHORT_WAIT = { timeoutMs: 50 };
 
 function scout() {
 	return { label: "scout", inbox: inboxPathForSession(join(createTestDir(), "scout.jsonl")) };
 }
 
 function accepted(state: string) {
-	return { verdict: "accepted", text: `Accepted by scout (${state}). Message id: ${ID}.`, state, messageId: ID };
+	return {
+		verdict: "accepted",
+		text: `Accepted by scout (${state}). Message id: ${ID}.`,
+		state,
+		messageId: ID,
+	} satisfies SendReceipt;
 }
 
 const MOVING = movingState([{ name: "bash", startedAt: 0 }], 252_000);
@@ -129,7 +135,7 @@ void describe("the sender's result for kind background (plan section 3, review F
 			text: `Dropped by scout: ${UNREADABLE_LETTER}.`,
 			reason: UNREADABLE_LETTER,
 			messageId: ID,
-		};
+		} satisfies SendReceipt;
 
 		assert.equal(
 			(await backgroundResult(scout(), dropped, NOTE)).text,
@@ -196,7 +202,10 @@ void describe("the sender's result for kind background (plan section 3, review F
 		for (const partial of [{}, { moved: true }, { moved: true, jobId: "j-3f2a" }, { moved: false }]) {
 			const recipient = scout();
 
-			writeMoveReceipt(recipient.inbox, ID, partial);
+			const receipts = join(recipient.inbox, "receipts");
+
+			mkdirSync(receipts, { recursive: true });
+			writeFileSync(join(receipts, `${ID}.moved.json`), JSON.stringify(partial));
 			// oxlint-disable-next-line no-await-in-loop -- Each case is one receipt.
 			const result = await backgroundResult(recipient, accepted(MOVING), NOTE, SHORT_WAIT);
 

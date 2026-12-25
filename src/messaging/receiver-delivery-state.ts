@@ -10,7 +10,7 @@ export interface DeliveryStateSlot extends UnsettledRunSlot {
 	runs?: number;
 }
 
-export interface DeliveryState {
+interface DeliveryState {
 	activity(ctx: ExtensionContext): ReceiverActivity;
 	stopped(): boolean;
 	runs(): number;

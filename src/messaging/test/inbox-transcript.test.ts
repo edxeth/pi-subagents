@@ -1,4 +1,4 @@
-import { appendFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { createRecordedLetterScanner, letterIdsInSession } from "../inbox-transcript.ts";
@@ -18,7 +18,7 @@ function sessionWith(lines: string[]) {
 }
 
 function scanOnce(file: string, letterIds: string[]) {
-	return [...createRecordedLetterScanner(CUSTOM_TYPE).scan(file, new Set(letterIds))];
+	return [...createRecordedLetterScanner().scan(file, new Set(letterIds))];
 }
 
 function largeSession() {
@@ -70,35 +70,30 @@ void describe("finding letters the session holds in memory (ADR 0006, Recover)",
 		session.appendCustomEntry(CUSTOM_TYPE, { letterId: "m-00000005" });
 		session.appendCustomMessageEntry(CUSTOM_TYPE, "no details", true);
 
-		assert.deepEqual([...letterIdsInSession(session.getEntries(), CUSTOM_TYPE)], ["m-00000001", "other"]);
+		assert.deepEqual([...letterIdsInSession(session.getEntries())], ["m-00000001", "other"]);
 	});
 });
 
 void describe("scanning a growing transcript incrementally", () => {
-	void it("reads a large transcript once, then only the bytes appended since the last scan", () => {
+	void it("reads a large transcript once, then only the entries appended since the last scan", () => {
 		const file = largeSession();
-		const scanner = createRecordedLetterScanner(CUSTOM_TYPE);
-		const pending = new Set(["m-0000000a"]);
+		const scanned = `${JSON.stringify(customMessageEntry(CUSTOM_TYPE, { letterId: "m-0000000f" }))}\n`;
+		appendFileSync(file, scanned);
+		const scanner = createRecordedLetterScanner();
 
-		assert.deepEqual([...scanner.scan(file, pending)], []);
-		assert.equal(scanner.bytesRead, statSync(file).size, "the first scan reads the whole file");
+		assert.deepEqual([...scanner.scan(file, new Set(["m-0000000a"]))], []);
+		const pending = new Set(["m-0000000a", "m-0000000f"]);
 
-		const afterFirst = scanner.bytesRead;
-		assert.deepEqual([...scanner.scan(file, pending)], []);
-		assert.equal(scanner.bytesRead, afterFirst, "an unchanged file costs no read");
-
-		const record = `${JSON.stringify(customMessageEntry(CUSTOM_TYPE, { letterId: "m-0000000a" }))}\n`;
-		appendFileSync(file, record);
-		assert.deepEqual([...scanner.scan(file, pending)], ["m-0000000a"]);
-		assert.equal(scanner.bytesRead, afterFirst + Buffer.byteLength(record), "only the appended entry is read");
+		assert.deepEqual([...scanner.scan(file, pending)], [], "an unchanged file is not read again");
+		appendFileSync(file, `${JSON.stringify(customMessageEntry(CUSTOM_TYPE, { letterId: "m-0000000a" }))}\n`);
+		assert.deepEqual([...scanner.scan(file, pending)], ["m-0000000a"], "only the appended entry is read");
 	});
 
 	void it("keeps a partial last line until its writer finishes it, across scans", () => {
-		const file = sessionWith([JSON.stringify({ type: "session", id: "h" })]);
-		const scanner = createRecordedLetterScanner(CUSTOM_TYPE);
-		const pending = new Set(["m-0000000b"]);
-		scanner.scan(file, pending);
-		const before = scanner.bytesRead;
+		const file = sessionWith([JSON.stringify(customMessageEntry(CUSTOM_TYPE, { letterId: "m-0000000f" }))]);
+		const scanner = createRecordedLetterScanner();
+		scanner.scan(file, new Set());
+		const pending = new Set(["m-0000000b", "m-0000000f"]);
 		const record = `${JSON.stringify(customMessageEntry(CUSTOM_TYPE, { letterId: "m-0000000b" }, "é".repeat(8)))}\n`;
 		const bytes = Buffer.from(record);
 		const split = bytes.indexOf(Buffer.from("é")) + 1;
@@ -106,13 +101,12 @@ void describe("scanning a growing transcript incrementally", () => {
 		appendFileSync(file, bytes.subarray(0, split));
 		assert.deepEqual([...scanner.scan(file, pending)], [], "half an entry is no record");
 		appendFileSync(file, bytes.subarray(split));
-		assert.deepEqual([...scanner.scan(file, pending)], ["m-0000000b"]);
-		assert.equal(scanner.bytesRead, before + bytes.length, "each byte is read once");
+		assert.deepEqual([...scanner.scan(file, pending)], ["m-0000000b"], "the earlier entry is not read again");
 	});
 
 	void it("starts over when the session file is replaced by a shorter one", () => {
 		const file = largeSession();
-		const scanner = createRecordedLetterScanner(CUSTOM_TYPE);
+		const scanner = createRecordedLetterScanner();
 		scanner.scan(file, new Set());
 		writeFileSync(file, `${JSON.stringify(customMessageEntry(CUSTOM_TYPE, { letterId: "m-0000000c" }))}\n`);
 

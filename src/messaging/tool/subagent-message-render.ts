@@ -3,7 +3,7 @@ import type { ExtensionAPI, Theme, ToolRenderers } from "@earendil-works/pi-codi
 import { type Component, Text } from "@earendil-works/pi-tui";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
-import { moveVerdict, plainReceiptState } from "../receipt-state.ts";
+import { plainReceiptState, readReceiptState } from "../receipt-state.ts";
 import { inlinePlain, multilinePlain } from "../../text/jobs-plain-text.ts";
 import type { SendReceipt } from "../message-sender.ts";
 import { formatMessageBody, reuseText } from "./message-box.ts";
@@ -110,14 +110,14 @@ function savedReason({ to }: ReceiptDetails, text: string) {
 
 // WARNING: a move's verdict is painted apart from delivery: only a move receipt makes a row read moved (review F5).
 function moveLine(state: string, theme: Theme) {
-	const move = moveVerdict(state);
+	const { kind } = readReceiptState(state);
 
-	if (move === undefined) return undefined;
+	if (kind !== "moving" && kind !== "moved" && kind !== "not-moved" && kind !== "unconfirmed") return undefined;
 	const detail = theme.fg("dim", ` · ${plainReceiptState(state)}`);
 
-	if (move.verdict === "moved") return theme.fg("success", "✓ Moved") + detail;
+	if (kind === "moved") return theme.fg("success", "✓ Moved") + detail;
 
-	if (move.verdict === "not-moved") return theme.fg("warning", "✗ Not moved") + detail;
+	if (kind === "not-moved") return theme.fg("warning", "✗ Not moved") + detail;
 
 	return theme.fg("warning", "? Not confirmed") + detail;
 }

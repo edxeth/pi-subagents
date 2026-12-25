@@ -1,6 +1,6 @@
 import { type MoveRequest, moveForegroundCall } from "../foreground-bash-calls.ts";
 import type { ParentMessageSink } from "../../messaging/parent-delivery.ts";
-import { isMovingState, notMovedParts } from "../../messaging/receipt-state.ts";
+import { readReceiptState } from "../../messaging/receipt-state.ts";
 import { type ChildStateRead, readChildStateSidecar } from "../../child-state/child-state-sidecar.ts";
 import { type MoveReceipt, takeMoveReceipt } from "../../messaging/inbox.ts";
 import { type JobLetterSend, sendJobLetter, type SendResult, steerOperatorNote } from "./job-message-route.ts";
@@ -165,11 +165,11 @@ async function moveInChild(job: ForegroundRow, member: MemberOwner, note: string
 	if (receipt.verdict === "queued") return { kind: "queued", text: `Queued for ${name}` } satisfies MoveResult;
 
 	if (receipt.verdict !== "accepted") return notMoved(receipt.text);
-	const parts = notMovedParts(receipt.state);
+	const state = readReceiptState(receipt.state);
 
-	if (parts !== undefined) return notMoved(parts.reason);
+	if (state.kind === "not-moved") return notMoved(state.reason);
 
-	if (!isMovingState(receipt.state)) return notMoved(receipt.text);
+	if (state.kind !== "moving") return notMoved(receipt.text);
 	const read = await awaitMoveReceipt(member.inbox, receipt.messageId, deps);
 
 	if (read.kind === "none") {

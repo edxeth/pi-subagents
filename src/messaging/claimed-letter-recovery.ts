@@ -2,7 +2,6 @@ import type { CustomMessageEntryDraft, ExtensionAPI, ExtensionContext } from "@e
 import { type ClaimedLetter, deleteClaimedLetter, type Letter, listClaimedLetters } from "./inbox.ts";
 import { createRecordedLetterScanner, letterIdsInSession } from "./inbox-transcript.ts";
 import { renderedBytes } from "./delivery-window.ts";
-import { SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
 import type { EnvelopeRelation } from "./tree/tree-view.ts";
 
 export interface IncomingMessageDetails {
@@ -15,7 +14,10 @@ export interface IncomingMessageDetails {
 	deliveredAs?: Letter["kind"];
 }
 
-export type IncomingMessage = Omit<CustomMessageEntryDraft, "type"> & { details: IncomingMessageDetails };
+export type IncomingMessage = Omit<CustomMessageEntryDraft, "type"> & {
+	content: string;
+	details: IncomingMessageDetails;
+};
 
 interface ShownLetter {
 	inbox: string;
@@ -59,33 +61,39 @@ export interface RecoveryDeps {
 }
 
 function held(ctx: ExtensionContext) {
-	return letterIdsInSession(ctx.sessionManager.getEntries(), SUBAGENT_MESSAGE_CUSTOM_TYPE);
+	return letterIdsInSession(ctx.sessionManager.getEntries());
 }
 
 export function trackClaimedLetters(slot: RecoverySlot, deps: RecoveryDeps) {
 	const shown = (slot.shown ??= new Map());
-	const scanner = createRecordedLetterScanner(SUBAGENT_MESSAGE_CUSTOM_TYPE);
+	const scanner = createRecordedLetterScanner();
 
-	function showAgain(letter: ShownLetter, message: IncomingMessage, ctx: ExtensionContext, quietly: boolean) {
+	function showAgain(letter: ShownLetter, ctx: ExtensionContext, quietly: boolean) {
+		const { message } = letter;
+
+		if (!message) return;
 		const wakes = !quietly && deps.wakes(message, ctx);
 		deps.pi.sendMessage(message, wakes ? { deliverAs: "steer", triggerTurn: true } : { triggerTurn: false });
 		letter.dueAtRun = deps.runs() + (wakes ? 1 : 0);
 	}
 
-	function heldLetter(id: string, ctx: ExtensionContext) {
-		if (ctx.sessionManager.getSessionFile() !== undefined) return;
-		deleteClaimedLetter(shown.get(id)?.path ?? "");
+	function forget(id: string) {
+		const letter = shown.get(id);
+
+		if (letter) deleteClaimedLetter(letter.path);
 		shown.delete(id);
+	}
+
+	// WARNING: with a session file only the transcript on disk proves the record; what memory holds can still be lost.
+	function heldLetter(id: string, ctx: ExtensionContext) {
+		if (ctx.sessionManager.getSessionFile() === undefined) forget(id);
 	}
 
 	function acknowledge(ctx: ExtensionContext, transcript: string | undefined) {
 		if (shown.size === 0) return;
 
 		if (transcript) {
-			for (const id of scanner.scan(transcript, new Set(shown.keys()))) {
-				deleteClaimedLetter(shown.get(id)?.path ?? "");
-				shown.delete(id);
-			}
+			for (const id of scanner.scan(transcript, new Set(shown.keys()))) forget(id);
 		}
 
 		releaseHeld(ctx);
@@ -141,13 +149,13 @@ export function trackClaimedLetters(slot: RecoverySlot, deps: RecoveryDeps) {
 		settled(ctx, place, aborted) {
 			for (const letter of missingDue(ctx, place)) {
 				if (aborted && ctx.mode !== "tui") letter.dueAtRun = deps.runs() + 1;
-				else if (letter.message) showAgain(letter, letter.message, ctx, aborted);
+				else showAgain(letter, ctx, aborted);
 			}
 		},
 		reloading(ctx, place) {
 			if (ctx.mode !== "tui") return;
 
-			for (const letter of missingDue(ctx, place)) if (letter.message) showAgain(letter, letter.message, ctx, true);
+			for (const letter of missingDue(ctx, place)) showAgain(letter, ctx, true);
 		},
 		recover(ctx, place, rebuild, drop) {
 			const untracked = listClaimedLetters(place.inbox).filter((claimed) => !shown.has(claimed.id));
@@ -173,7 +181,7 @@ export function trackClaimedLetters(slot: RecoverySlot, deps: RecoveryDeps) {
 
 				const letter = { inbox: place.inbox, path: claimed.path, message: rebuilt.message, dueAtRun: 0 };
 				shown.set(claimed.id, letter);
-				showAgain(letter, rebuilt.message, ctx, true);
+				showAgain(letter, ctx, true);
 			}
 
 			acknowledge(ctx, place.transcript);

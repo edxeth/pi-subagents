@@ -7,14 +7,12 @@ import type { KnownSender } from "../../src/messaging/letter-sender-identity.ts"
 import { outgoingMessageRefusal, publishLetter } from "../../src/messaging/message-sender.ts";
 import { childFacts, parentFactsFromAgent } from "../../src/messaging/message-rules.ts";
 import {
-	isMovingState,
 	movedState,
-	moveVerdict,
 	movingState,
 	NOTE_DELIVERED,
-	notMovedParts,
 	notMovedState,
 	plainReceiptState,
+	readReceiptState,
 	SILENT_DELIVERY,
 	unconfirmedState,
 	wakeState,
@@ -137,22 +135,22 @@ void describe("the receipt states of a background letter (plan section 3)", () =
 		const moving = movingState([{ name: "bash", startedAt: 0 }], 4000);
 
 		assert.equal(moving, "moving its bash call to the background (running bash for 4s)");
-		assert.equal(isMovingState(moving), true);
-		assert.equal(isMovingState(wakeState("request")), false);
+		assert.equal(readReceiptState(moving).kind, "moving");
+		assert.notEqual(readReceiptState(wakeState("request")).kind, "moving");
 		assert.equal(plainReceiptState(moving), "asked to move its bash call; the move is not confirmed");
 	});
 
 	void it("tells the sender's final verdicts apart from the provisional state, each with what was delivered (review F5)", () => {
-		assert.deepEqual(moveVerdict(movedState("j-3f2a", NOTE_DELIVERED)), {
-			verdict: "moved",
+		assert.deepEqual(readReceiptState(movedState("j-3f2a", NOTE_DELIVERED)), {
+			kind: "moved",
 			jobId: "j-3f2a",
 			delivery: NOTE_DELIVERED,
 		});
-		assert.deepEqual(moveVerdict(unconfirmedState(SILENT_DELIVERY)), {
-			verdict: "unconfirmed",
+		assert.deepEqual(readReceiptState(unconfirmedState(SILENT_DELIVERY)), {
+			kind: "unconfirmed",
 			delivery: SILENT_DELIVERY,
 		});
-		assert.equal(moveVerdict(wakeState("request")), undefined);
+		assert.equal(readReceiptState(wakeState("request")).kind, "waking");
 		assert.equal(
 			plainReceiptState(movedState("j-3f2a", SILENT_DELIVERY)),
 			"moved its bash call to the background as job j-3f2a; nothing delivered: the letter had no text",
@@ -177,7 +175,7 @@ void describe("the receipt states of a background letter (plan section 3)", () =
 			for (const delivery of deliveries) {
 				const state = notMovedState(reason, delivery);
 
-				assert.deepEqual(notMovedParts(state), { reason, delivery }, state);
+				assert.deepEqual(readReceiptState(state), { kind: "not-moved", reason, delivery }, state);
 
 				const delivered =
 					delivery === SILENT_DELIVERY
@@ -185,7 +183,6 @@ void describe("the receipt states of a background letter (plan section 3)", () =
 						: `the note is delivered as a request: ${plainReceiptState(delivery)}`;
 
 				assert.equal(plainReceiptState(state), `nothing moved: ${reason}; ${delivered}`);
-				assert.equal(isMovingState(state), false);
 			}
 		}
 	});

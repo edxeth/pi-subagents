@@ -1,6 +1,5 @@
 import {
 	createLetterId,
-	isLetterId,
 	type Letter,
 	type LetterOrigin,
 	type LetterSender,
@@ -11,11 +10,12 @@ import {
 	writeLetter,
 } from "./inbox.ts";
 import { noteReplySent } from "./questions/unanswered-child-questions.ts";
+import { isLetterId } from "./inbox-names.ts";
+import { KIND_DIRECTIONS } from "./kind-direction.ts";
 import type { MemberRelation } from "./message-rules.ts";
+import { pollReceipt, type ReceiptWait } from "./receipt-wait.ts";
 
 const RECEIPT_WAIT_MS = 2000;
-
-const RECEIPT_POLL_MS = 50;
 
 const STALE_RECEIPT_AGE_MS = 10 * 60_000;
 
@@ -40,45 +40,16 @@ export interface SendReceipt {
 	reason?: string;
 }
 
-export interface ReceiptWait {
-	timeoutMs?: number;
-	pollMs?: number;
-	signal?: AbortSignal;
-}
-
 export function outgoingMessageRefusal(message: OutgoingMessage, relation: MemberRelation) {
 	if (message.replyTo !== undefined && !isLetterId(message.replyTo)) {
 		return "Refused: reply_to must be the id of a message, such as m-1a2b3c4d.";
 	}
 
-	if (message.kind === "question" && relation !== "parent") {
-		return 'Refused: a question goes only from a child to its own parent. Use kind "request" to ask for an answer.';
-	}
+	const direction = KIND_DIRECTIONS.get(message.kind);
 
-	if (message.kind === "interrupt" && relation !== "child") {
-		return 'Refused: an interrupt goes only from a parent to its own child. Use kind "request" instead.';
-	}
-
-	if (message.kind === "background" && relation !== "child") {
-		return 'Refused: a background move goes only from a parent to its own child. Use kind "request" instead.';
-	}
+	if (direction && relation !== direction.to) return `Refused: ${direction.rule}. ${direction.instead}`;
 
 	return undefined;
-}
-
-function delay(ms: number, signal: AbortSignal | undefined) {
-	return new Promise<void>((resolve) => {
-		// WARNING: not unref'd: the tool call awaits it, and it ends within the receipt wait.
-		const timer = setTimeout(done, ms);
-
-		function done() {
-			clearTimeout(timer);
-			signal?.removeEventListener("abort", done);
-			resolve();
-		}
-
-		signal?.addEventListener("abort", done, { once: true });
-	});
 }
 
 export async function sendLetter(
@@ -117,41 +88,34 @@ export function publishLetter(recipient: MessageRecipient, sender: LetterSender,
 }
 
 export async function awaitReceipt(recipient: MessageRecipient, id: string, wait: ReceiptWait = {}) {
-	const { inbox } = recipient;
-	const deadline = Date.now() + (wait.timeoutMs ?? RECEIPT_WAIT_MS);
+	const receipt = await pollReceipt(
+		() => takeReceipt(recipient.inbox, id),
+		wait.timeoutMs ?? RECEIPT_WAIT_MS,
+		wait.signal,
+	);
 
-	for (;;) {
-		const receipt = takeReceipt(inbox, id);
-
-		if (receipt?.verdict === "accepted") {
+	switch (receipt?.verdict) {
+		case "accepted":
 			return {
 				verdict: "accepted",
 				messageId: id,
 				text: `Accepted by ${recipient.label} (${receipt.detail}). Message id: ${id}.`,
 				state: receipt.detail,
 			} satisfies SendReceipt;
-		}
-
-		if (receipt?.verdict === "dropped") {
+		case "dropped":
 			return {
 				verdict: "dropped",
 				messageId: id,
 				text: `Dropped by ${recipient.label}: ${receipt.detail}.`,
 				reason: receipt.detail,
 			} satisfies SendReceipt;
-		}
-
-		if (receipt?.verdict === "declined")
+		case "declined":
 			return { verdict: "declined", messageId: id, text: receipt.detail } satisfies SendReceipt;
-
-		if (Date.now() >= deadline || wait.signal?.aborted) break;
-		// oxlint-disable-next-line no-await-in-loop -- Polling: each read follows the previous delay.
-		await delay(wait.pollMs ?? RECEIPT_POLL_MS, wait.signal);
+		default:
+			return {
+				verdict: "queued",
+				messageId: id,
+				text: `Queued for ${recipient.label}: no receipt yet. Message id: ${id}.`,
+			} satisfies SendReceipt;
 	}
-
-	return {
-		verdict: "queued",
-		messageId: id,
-		text: `Queued for ${recipient.label}: no receipt yet. Message id: ${id}.`,
-	} satisfies SendReceipt;
 }

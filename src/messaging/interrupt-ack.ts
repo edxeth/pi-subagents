@@ -1,39 +1,15 @@
 import { type ChildStateSnapshot, readChildStateSidecar } from "../child-state/child-state-sidecar.ts";
 import { sessionPathForInbox, takeInterruptAck } from "./inbox.ts";
 import { SUBAGENT_LAUNCH_TOOL_NAMES } from "../tools/tool-names.ts";
-import { UNREADABLE_LETTER } from "./incoming-letter.ts";
+import { olderChildHint } from "./incoming-letter.ts";
+import { ACK_WAIT_MS, pollReceipt, type ReceiptWait } from "./receipt-wait.ts";
 import { describeStoppedCalls, formatRan } from "./run-interrupt.ts";
-
-const ACK_WAIT_MS = 10_000;
-
-const ACK_POLL_MS = 100;
 
 type ChildInterrupt = NonNullable<ChildStateSnapshot["interrupt"]>;
 
 export type InterruptAck =
 	| { resumed: true; interrupt?: ChildInterrupt }
 	| { resumed: false; interrupt?: ChildInterrupt; stillRunning?: { name: string; startedAt: number } };
-
-export interface InterruptAckWait {
-	timeoutMs?: number;
-	pollMs?: number;
-	signal?: AbortSignal;
-}
-
-function delay(ms: number, signal: AbortSignal | undefined) {
-	return new Promise<void>((resolve) => {
-		// WARNING: not unref'd: the tool call awaits it, and it ends within the acknowledgement wait.
-		const timer = setTimeout(done, ms);
-
-		function done() {
-			clearTimeout(timer);
-			signal?.removeEventListener("abort", done);
-			resolve();
-		}
-
-		signal?.addEventListener("abort", done, { once: true });
-	});
-}
 
 function stateOf(inbox: string, letterId: string) {
 	const sessionFile = sessionPathForInbox(inbox);
@@ -46,29 +22,21 @@ function stateOf(inbox: string, letterId: string) {
 	return { interrupt, stillRunning: oldCall && { name: oldCall.name, startedAt: oldCall.startedAt } };
 }
 
-export async function awaitInterruptAck(inbox: string, letterId: string, wait: InterruptAckWait = {}) {
-	const deadline = Date.now() + (wait.timeoutMs ?? ACK_WAIT_MS);
+export async function awaitInterruptAck(inbox: string, letterId: string, wait: ReceiptWait = {}) {
+	const resumed = await pollReceipt(
+		() => {
+			const acknowledged = takeInterruptAck(inbox, letterId) !== undefined;
+			const interrupt = stateOf(inbox, letterId)?.interrupt;
 
-	for (;;) {
-		const acknowledged = takeInterruptAck(inbox, letterId) !== undefined;
-		const state = stateOf(inbox, letterId);
+			if (!acknowledged && interrupt?.resumedAt === undefined) return undefined;
 
-		if (acknowledged || state?.interrupt.resumedAt !== undefined) {
-			return (state ? { resumed: true, interrupt: state.interrupt } : { resumed: true }) satisfies InterruptAck;
-		}
+			return (interrupt ? { resumed: true, interrupt } : { resumed: true }) satisfies InterruptAck;
+		},
+		wait.timeoutMs ?? ACK_WAIT_MS,
+		wait.signal,
+	);
 
-		if (Date.now() >= deadline || wait.signal?.aborted) {
-			if (!state) return { resumed: false } satisfies InterruptAck;
-			const { interrupt, stillRunning } = state;
-
-			return (
-				stillRunning ? { resumed: false, interrupt, stillRunning } : { resumed: false, interrupt }
-			) satisfies InterruptAck;
-		}
-
-		// oxlint-disable-next-line no-await-in-loop -- Polling: each read follows the previous delay.
-		await delay(wait.pollMs ?? ACK_POLL_MS, wait.signal);
-	}
+	return resumed ?? ({ resumed: false, ...stateOf(inbox, letterId) } satisfies InterruptAck);
 }
 
 function stoppedText(interrupt: ChildInterrupt | undefined) {
@@ -100,7 +68,7 @@ export function interruptAckText(label: string, letterId: string, ack: Interrupt
 	}
 
 	return (
-		`Interrupt sent to ${label}: not confirmed. Within 10 s the child confirmed neither the stop nor a new run with your message, and its state shows no call left from before the interrupt. ` +
+		`Interrupt sent to ${label}: not confirmed. Within ${ACK_WAIT_MS / 1000} s the child confirmed neither the stop nor a new run with your message, and its state shows no call left from before the interrupt. ` +
 		`Check it with subagent_status before you act again. Message id: ${letterId}.`
 	);
 }
@@ -110,7 +78,5 @@ export function deliveredWithoutStopText(receiptText: string) {
 }
 
 export function unreadInterruptHint(reason: string | undefined) {
-	return reason === UNREADABLE_LETTER
-		? " The child may run an older pi-subagents that does not know kind interrupt: send kind request instead."
-		: "";
+	return olderChildHint(reason, "interrupt", "request");
 }

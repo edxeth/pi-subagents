@@ -7,11 +7,16 @@ import { type KnownSender, type SenderLookup, unknownSenderRefusal } from "./let
 import { renderMessageEnvelope, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./message-envelope.ts";
 import { replyStanding } from "./questions/reply-standing.ts";
 
-type IncomingLetter =
-	| { message: IncomingMessage; content: string; letter: Letter; sender: KnownSender }
-	| { refusal: string };
+type IncomingLetter = { message: IncomingMessage; letter: Letter; sender: KnownSender } | { refusal: string };
 
 export const UNREADABLE_LETTER = "the letter could not be read";
+
+// WARNING: a child of an older version drops a kind it does not know as unreadable; the receipt names no other cause.
+export function olderChildHint(dropReason: string | undefined, kind: Letter["kind"], instead: string) {
+	return dropReason === UNREADABLE_LETTER
+		? ` The child may run an older pi-subagents that does not know kind ${kind}: send kind ${instead} instead.`
+		: "";
+}
 
 export function incomingLetter(
 	claimed: ClaimedLetter,
@@ -25,16 +30,15 @@ export function incomingLetter(
 	const sender = senders(letter);
 
 	if (!sender) return refused(unknownSenderRefusal(messageFrom));
-	const standing = replyStanding(letter, sender.relation, ctx.sessionManager.getEntries());
-	const content = renderMessageEnvelope({ ...letter, from: sender.shownAs }, ctx.cwd, sender, standing);
 	const refusal = intakeRefusal(letter, sender, messageFrom);
 
 	if (refusal) return refused(refusal);
+	const standing = replyStanding(letter, sender.relation, ctx.sessionManager.getEntries());
 
 	const shown: IncomingLetter = {
 		message: {
 			customType: SUBAGENT_MESSAGE_CUSTOM_TYPE,
-			content,
+			content: renderMessageEnvelope({ ...letter, from: sender.shownAs }, ctx.cwd, sender, standing),
 			display: true,
 			details: {
 				letterId: letter.id,
@@ -44,7 +48,6 @@ export function incomingLetter(
 				replyTo: letter.replyTo,
 			},
 		},
-		content,
 		letter,
 		sender,
 	};

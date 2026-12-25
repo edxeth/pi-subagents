@@ -15,7 +15,16 @@ const QUICK = { timeoutMs: 50, pollMs: 5 };
 const LETTER_ID = "m-0000aaaa";
 
 function movedReceipt(jobId: string, stoppable: boolean) {
-	return { moved: true, callId: "call-1", jobId, command: "make", ranMs: 5, nested: false, otherCalls: [], stoppable };
+	return {
+		moved: true as const,
+		callId: "call-1",
+		jobId,
+		command: "make",
+		ranMs: 5,
+		nested: false,
+		otherCalls: [],
+		stoppable,
+	};
 }
 
 function childRow() {
@@ -108,7 +117,13 @@ void describe("the result line of a move of a direct child's call says only what
 	void it("says Not confirmed for a receipt without a verdict or a moved one without its facts, never Not moved or a job id it does not hold (review F5)", async () => {
 		for (const partial of [{}, { moved: true }, { moved: true, jobId: "j-9" }, { moved: false }]) {
 			const row = childRow();
-			const letters = moving(() => writeMoveReceipt(inboxOf(row), LETTER_ID, partial));
+			const receipts = join(inboxOf(row), "receipts");
+
+			const letters = moving(() => {
+				mkdirSync(receipts, { recursive: true });
+				writeFileSync(join(receipts, `${LETTER_ID}.moved.json`), JSON.stringify(partial));
+			});
+
 			// oxlint-disable-next-line no-await-in-loop -- Each case is one move.
 			const result = await moveForegroundRow(row, "", { letters, readState: READ_STATE, receiptWait: QUICK });
 

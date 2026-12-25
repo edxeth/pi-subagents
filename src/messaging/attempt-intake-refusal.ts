@@ -1,9 +1,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { claimLetter, deleteClaimedLetter, listPendingLetters, writeReceipt } from "./inbox.ts";
+import { claimLetter, listPendingLetters, settleClaimedLetter } from "./inbox.ts";
+import { INBOX_POLL_INTERVAL_MS } from "./inbox-watch.ts";
 
 const VERIFIER_ATTEMPT_REFUSAL = "verifier attempts receive no messages";
-
-const ATTEMPT_POLL_INTERVAL_MS = 1000;
 
 export function installAttemptIntakeRefusal(
 	pi: ExtensionAPI,
@@ -16,9 +15,7 @@ export function installAttemptIntakeRefusal(
 		for (const name of listPendingLetters(inbox)) {
 			const claimed = claimLetter(inbox, name);
 
-			if (!claimed) continue;
-			deleteClaimedLetter(claimed.path);
-			writeReceipt(inbox, { id: claimed.id, verdict: "dropped", detail: VERIFIER_ATTEMPT_REFUSAL });
+			if (claimed) settleClaimedLetter(inbox, claimed, "dropped", VERIFIER_ATTEMPT_REFUSAL);
 		}
 	}
 
@@ -27,6 +24,7 @@ export function installAttemptIntakeRefusal(
 		poll = undefined;
 	}
 
+	// WARNING: polls instead of watching the folder: an attempt never creates its inbox, so there may be nothing to watch.
 	pi.on("session_start", () => {
 		stop();
 		poll = setInterval(() => {
@@ -35,7 +33,7 @@ export function installAttemptIntakeRefusal(
 			} catch (error) {
 				console.error(`pi-subagents: refusing letters in the attempt inbox ${inbox} failed: ${String(error)}`);
 			}
-		}, options.pollIntervalMs ?? ATTEMPT_POLL_INTERVAL_MS);
+		}, options.pollIntervalMs ?? INBOX_POLL_INTERVAL_MS);
 		poll.unref();
 	});
 

@@ -1,4 +1,5 @@
 import { countUnreadFrom } from "./inbox.ts";
+import { KIND_DIRECTIONS } from "./kind-direction.ts";
 import type { MessageRecipient } from "./message-sender.ts";
 import type { MemberRelation } from "./message-rules.ts";
 import { unansweredChildQuestion } from "./questions/unanswered-child-questions.ts";
@@ -11,9 +12,7 @@ export function inFlightRefusal(
 	message: { kind: string; replyTo: string | undefined },
 	senderInbox: string,
 ) {
-	if (message.kind === "question") return undefined;
-
-	if ((message.kind === "interrupt" || message.kind === "background") && relation === "child") return undefined;
+	if (KIND_DIRECTIONS.get(message.kind)?.to === relation) return undefined;
 
 	if (message.replyTo !== undefined && unansweredChildQuestion(recipient.inbox, 0)?.questionId === message.replyTo) {
 		return undefined;

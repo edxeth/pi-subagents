@@ -4,7 +4,7 @@ import type { TestContext } from "node:test";
 import type { AgentToolResult, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { installMessageReceiver } from "../../src/messaging/message-receiver.ts";
 import { installChildStateRecorder } from "../../src/child-state/child-state-recorder.ts";
-import { notMovedParts } from "../../src/messaging/receipt-state.ts";
+import { readReceiptState } from "../../src/messaging/receipt-state.ts";
 import {
 	inboxPathForSession,
 	type Letter,
@@ -104,11 +104,11 @@ export async function backgroundLetterChild(
 		},
 		async notMoved(id: string) {
 			const receipt = await this.receipt(id);
-			const parts = notMovedParts(receipt.detail);
+			const state = readReceiptState(receipt.detail);
 
-			if (!parts) throw new Error(`not a nothing-moved receipt: ${receipt.detail}`);
+			if (state.kind !== "not-moved") throw new Error(`not a nothing-moved receipt: ${receipt.detail}`);
 
-			return parts;
+			return { reason: state.reason, delivery: state.delivery };
 		},
 		async moveReceipt(id: string) {
 			let moved: ReturnType<typeof takeMoveReceipt>;

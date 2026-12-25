@@ -1,3 +1,4 @@
+import { mkdirSync, writeFileSync } from "node:fs";
 import * as fc from "fast-check";
 import { takeMoveReceipt, writeMoveReceipt } from "../inbox.ts";
 import type { JsonObject } from "../../session/session-json.ts";
@@ -17,10 +18,12 @@ const moved = fc.record({
 
 const REQUIRED = ["callId", "jobId", "command", "ranMs", "nested", "otherCalls", "stoppable"] as const;
 
-function roundTrip(receipt: JsonObject) {
+function readStored(receipt: JsonObject) {
 	const inbox = join(createTestDir(), "child.jsonl.inbox");
+	const receipts = join(inbox, "receipts");
 
-	writeMoveReceipt(inbox, ID, receipt);
+	mkdirSync(receipts, { recursive: true });
+	writeFileSync(join(receipts, `${ID}.moved.json`), JSON.stringify(receipt));
 
 	return takeMoveReceipt(inbox, ID);
 }
@@ -29,7 +32,10 @@ void describe("a move receipt proves only what it decodes to (review F5)", () =>
 	void it("decodes every receipt the child's runtime writes for a move to the same facts", () => {
 		fc.assert(
 			fc.property(moved, (facts) => {
-				assert.deepEqual(roundTrip({ moved: true, ...facts }), { kind: "moved", ...facts });
+				const inbox = join(createTestDir(), "child.jsonl.inbox");
+
+				writeMoveReceipt(inbox, ID, { moved: true, ...facts });
+				assert.deepEqual(takeMoveReceipt(inbox, ID), { kind: "moved", ...facts });
 			}),
 			{ numRuns: 100 },
 		);
@@ -49,7 +55,7 @@ void describe("a move receipt proves only what it decodes to (review F5)", () =>
 
 		fc.assert(
 			fc.property(broken, (receipt) => {
-				assert.equal(roundTrip(receipt)?.kind, "unreadable", JSON.stringify(receipt));
+				assert.equal(readStored(receipt)?.kind, "unreadable", JSON.stringify(receipt));
 			}),
 			{ numRuns: 100 },
 		);
@@ -57,10 +63,10 @@ void describe("a move receipt proves only what it decodes to (review F5)", () =>
 
 	void it("reads a receipt without a verdict, or a refusal without its reason, as unreadable, never as a refusal", () => {
 		for (const receipt of [{}, { moved: "yes" }, { moved: false }, { moved: false, reason: "" }, { reason: "x" }]) {
-			assert.equal(roundTrip(receipt)?.kind, "unreadable", JSON.stringify(receipt));
+			assert.equal(readStored(receipt)?.kind, "unreadable", JSON.stringify(receipt));
 		}
 
-		assert.deepEqual(roundTrip({ moved: false, reason: "that bash call already ended" }), {
+		assert.deepEqual(readStored({ moved: false, reason: "that bash call already ended" }), {
 			kind: "not moved",
 			reason: "that bash call already ended",
 		});

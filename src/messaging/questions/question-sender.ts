@@ -1,11 +1,6 @@
 import { type LetterSender, withdrawLetter } from "../inbox.ts";
-import {
-	awaitReceipt,
-	type MessageRecipient,
-	publishLetter,
-	type ReceiptWait,
-	type SendReceipt,
-} from "../message-sender.ts";
+import { awaitReceipt, type MessageRecipient, publishLetter, type SendReceipt } from "../message-sender.ts";
+import type { ReceiptWait } from "../receipt-wait.ts";
 
 export type QuestionPath =
 	| { path: "live"; receipt: SendReceipt }

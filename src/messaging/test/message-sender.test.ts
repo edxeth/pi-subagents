@@ -10,7 +10,7 @@ import { sessionShutdownEvent, sessionStartEvent } from "../../../test/support/e
 
 const SENDER: LetterSender = { inbox: "/s/root.jsonl.inbox", name: "root", agent: "", cwd: "/repo" };
 
-const SHORT_WAIT = { timeoutMs: 150, pollMs: 10 };
+const SHORT_WAIT = { timeoutMs: 150 };
 
 void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 	void it("refuses before writing a question to a child, and lets a body of any size pass", () => {
@@ -86,7 +86,7 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 				{ label: "scout", inbox: inboxPathForSession(sessionFile) },
 				SENDER,
 				{ kind: "note", body: "Use v2.", replyTo: undefined },
-				{ timeoutMs: 2000, pollMs: 10 },
+				{ timeoutMs: 2000 },
 			);
 
 			assert.equal(receipt.verdict, "accepted");
@@ -109,7 +109,6 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 			{ kind: "note", body: "x", replyTo: undefined },
 			{
 				timeoutMs: 2000,
-				pollMs: 10,
 			},
 		);
 
@@ -152,7 +151,6 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 			{ kind: "note", body: "x", replyTo: undefined },
 			{
 				timeoutMs: 60_000,
-				pollMs: 10,
 				signal: controller.signal,
 			},
 		);

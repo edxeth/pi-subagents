@@ -129,7 +129,7 @@ void describe("side file names", () => {
 				assert.ok(claimed);
 				markClaimAccepted(claimed);
 				writeReceipt(box, { id, verdict: "accepted", detail: body });
-				writeMoveReceipt(box, id, { verdict: "moved" });
+				writeMoveReceipt(box, id, { moved: false, reason: "no bash call runs" });
 				writeInterruptAck(box, id, 1);
 
 				for (const folder of ["inbox", "claimed", "receipts"] as const) {

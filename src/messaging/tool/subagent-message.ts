@@ -6,7 +6,7 @@ import {
 	interruptAckText,
 	unreadInterruptHint,
 } from "../interrupt-ack.ts";
-import { isInterruptingState } from "../receipt-state.ts";
+import { readReceiptState } from "../receipt-state.ts";
 import { type BackgroundAck, backgroundResult } from "../background-ack.ts";
 import type { MessageAddress } from "../message-family.ts";
 import { inFlightRefusal } from "../in-flight-letters.ts";
@@ -134,7 +134,7 @@ async function interruptResult(recipient: MessageRecipient, receipt: SendReceipt
 
 	if (receipt.verdict !== "accepted") return receipt.text;
 
-	if (!isInterruptingState(receipt.state)) return deliveredWithoutStopText(receipt.text);
+	if (readReceiptState(receipt.state).kind !== "interrupting") return deliveredWithoutStopText(receipt.text);
 
 	return interruptAckText(
 		recipient.label,

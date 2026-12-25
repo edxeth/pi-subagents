@@ -4,10 +4,16 @@ import type { EnvelopeSender } from "./message-envelope.ts";
 import { messageFamily } from "./message-family.ts";
 import { formatMessageRule, type MessageRule } from "../agents/message-rule-syntax.ts";
 import { AGENTLESS_SUBAGENT, childFacts, type MemberFacts, parentFactsFromAgent } from "./message-rules.ts";
-import type { ReceiverPlace } from "./message-receiver.ts";
 import { isPidAlive } from "../process/pid-liveness.ts";
 import { directoryMembers } from "./tree/tree-members.ts";
 import { envelopeRelationOf, memberFactsIn, treePath, type TreeMember } from "./tree/tree-view.ts";
+
+export interface ReceiverPlace {
+	inbox: string;
+	transcript: string | undefined;
+	parent: { inbox: string; agent: string | undefined } | undefined;
+	tree: string | undefined;
+}
 
 const TOP_LEVEL_NAME = "root";
 

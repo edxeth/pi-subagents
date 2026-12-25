@@ -1,11 +1,12 @@
 import { appendMessageLog, readLastNamed, writeLastNamed } from "./tree/tree-directory.ts";
 import type { AddressedMember } from "./message-family.ts";
+import type { SendReceipt } from "./message-sender.ts";
 
 export interface SentMessage {
 	kind: string;
 	body: string;
 	id: string | undefined;
-	verdict: "accepted" | "queued" | "dropped" | "declined" | "refused";
+	verdict: SendReceipt["verdict"] | "refused";
 	detail?: string;
 }
 

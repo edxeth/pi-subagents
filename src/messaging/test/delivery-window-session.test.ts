@@ -187,7 +187,7 @@ void describe("one model request holds at most one delivery window (real Pi sess
 
 		for (const entry of resumed.session.sessionManager.getEntries()) {
 			if (entry.type !== "custom_message" || entry.customType !== "subagent_message") continue;
-			const [id] = letterIdsInSession([entry], "subagent_message");
+			const [id] = letterIdsInSession([entry]);
 
 			if (id !== undefined && !recorded.has(id)) shownAgainBytes += Buffer.byteLength(textOf(entry.content));
 		}
@@ -235,7 +235,7 @@ void describe("the window counts what the next request holds in Pi's projection"
 		session.appendContextEdit(failed, null);
 
 		assert.equal(
-			windowSpent(session, "subagent_message", new Map()),
+			windowSpent(session, new Map()),
 			notes.reduce((sum, note) => sum + Buffer.byteLength(note), 0),
 		);
 	});

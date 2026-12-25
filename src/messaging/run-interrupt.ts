@@ -81,8 +81,10 @@ export function formatRan(ms: number) {
 	return seconds < SECONDS_WITH_TENTHS ? `${seconds.toFixed(1)}s` : formatElapsed(seconds);
 }
 
-export function describeStoppedCalls(stopped: readonly StoppedCall[], argsChars = LINE_ARGS_CHARS) {
-	return stopped.map((call) => `${call.name} ${cap(call.args, argsChars)} after ${formatRan(call.ranMs)}`).join("; ");
+export function describeStoppedCalls(stopped: readonly StoppedCall[]) {
+	return stopped
+		.map((call) => `${call.name} ${cap(call.args, LINE_ARGS_CHARS)} after ${formatRan(call.ranMs)}`)
+		.join("; ");
 }
 
 export function interruptLine(stopped: readonly StoppedCall[]) {
@@ -95,13 +97,14 @@ export function interruptLine(stopped: readonly StoppedCall[]) {
 }
 
 export function trackRunningCalls(pi: Pick<ExtensionAPI, "on">) {
-	const running = new Map<string, { name: string; args: string; startedAt: number }>();
+	const running = new Map<string, { name: string; args: string; startedAt: number; nested: boolean }>();
 
 	pi.on("tool_execution_start", (event) => {
 		running.set(event.toolCallId, {
 			name: event.toolName,
 			args: cap(JSON.stringify(event.args ?? {}), ARGS_CHARS),
 			startedAt: Date.now(),
+			nested: Boolean(event.parentToolCallId),
 		});
 	});
 	pi.on("tool_execution_end", (event) => {
@@ -110,6 +113,7 @@ export function trackRunningCalls(pi: Pick<ExtensionAPI, "on">) {
 	pi.on("agent_end", () => running.clear());
 
 	return {
+		openTools: () => [...running.values()].filter((call) => !call.nested),
 		stopped(now = Date.now()) {
 			return [...running.values()]
 				.toSorted((a, b) => a.startedAt - b.startedAt)

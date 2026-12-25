@@ -5,8 +5,7 @@ const DUPLICATE_WINDOW_MS = 10_000;
 
 const FINGERPRINT_HEX_LENGTH = 32;
 
-const DUPLICATE_DROP =
-	"the duplicate check dropped it: the same text and kind with the same reply_to from this sender within 10 s";
+const DUPLICATE_DROP = `the duplicate check dropped it: the same text and kind with the same reply_to from this sender within ${DUPLICATE_WINDOW_MS / 1000} s`;
 
 interface Mark {
 	fingerprint: string;
@@ -32,6 +31,7 @@ export function endDuplicateWindow(slot: DuplicateSlot, letterId: string, at: nu
 	}
 }
 
+// WARNING: records the letter it lets pass. The receiver acts on a background letter in the same pass, so its window ends at once and the same text sent later asks again; an interrupt's window ends when its message is shown (endDuplicateWindow).
 export function duplicateRefusal(slot: DuplicateSlot, letter: Letter) {
 	if (letter.kind === "question") return undefined;
 	const recent = (slot.recentLetters ??= new Map<string, Mark[]>());
@@ -53,7 +53,12 @@ export function duplicateRefusal(slot: DuplicateSlot, letter: Letter) {
 
 	recent.set(letter.from.inbox, [
 		...marks.filter((mark) => mark.sentAt >= newest - DUPLICATE_WINDOW_MS),
-		{ fingerprint, sentAt: letter.sentAt, letterId: letter.id },
+		{
+			fingerprint,
+			sentAt: letter.sentAt,
+			letterId: letter.id,
+			until: letter.kind === "background" ? Date.now() : undefined,
+		},
 	]);
 
 	return undefined;
