@@ -17,4 +17,16 @@ void describe("session arguments of a fresh child", () => {
 			"Kid task",
 		]);
 	});
+
+	void it("names a child without a stored session after its title too", () => {
+		const agentDefs: AgentDefaults = { noSession: true };
+
+		assert.deepEqual(sessionLaunchArgsFor({ agentDefs, subagentSessionFile: "kid.jsonl", sessionTitle: "Kid task" }), [
+			"--session",
+			"kid.jsonl",
+			"--no-session",
+			"--name",
+			"Kid task",
+		]);
+	});
 });
