@@ -1,43 +1,81 @@
-import { childAgent, childName, childSessionFile, launchedParentInbox } from "../launch/child-launch-env.ts";
 import { inboxPathForSession, sessionPathForInbox } from "../messaging/inbox.ts";
 import {
-	type MemberRecord,
-	memberIdForInbox,
-	readMemberRecords,
-	ROOT_MEMBER_ID,
-} from "../messaging/tree/tree-directory.ts";
+	type AddressingWords,
+	describeTreeMember,
+	reachableList,
+	resolveTreeAddress,
+	type TreeAddressing,
+	type TreeResolution,
+} from "../messaging/tree/tree-addressing.ts";
+import { type MemberRecord, readMemberRecords } from "../messaging/tree/tree-directory.ts";
 import type { RunningSubagent } from "../types.ts";
 import type { ObservedChild } from "./child-state-health.ts";
 import { directChildren } from "../child-run/observable-children.ts";
-import { type ObserverView, observableMembers, resolveObservedMember } from "./observed-members.ts";
-import { ownInboxPath } from "../messaging/parent-inbox.ts";
 import { ownTreeDirectory } from "../messaging/tree/tree-identity.ts";
 import { type FamilyMember, loadTreeMembers } from "../messaging/tree/tree-members.ts";
-import { parentIn, treePath, type TreeMember } from "../messaging/tree/tree-view.ts";
+import { ownTreeMember } from "../messaging/tree/tree-membership.ts";
+import { isDescendantOf, parentIn, treePath, type TreeMember } from "../messaging/tree/tree-view.ts";
+
+export interface ObserverView {
+	members: readonly TreeMember[];
+	self: TreeMember;
+	lastNamed: ReadonlyMap<string, string>;
+}
+
+const OBSERVATION_WORDS: AddressingWords = {
+	verb: "observe",
+	noneAllowed: "none of them is below you",
+	pastVerb: "observed",
+	notSelf: "you observe only the members below you",
+};
+
+const DESCENDANT_RULE = "a member observes only its own descendants (its children, their children and deeper)";
+
+function addressingOf(view: ObserverView) {
+	const members = view.members.filter((member) => !member.verifier);
+
+	return {
+		members,
+		self: view.self,
+		lastNamed: view.lastNamed,
+		reachable: (member) => isDescendantOf(members, view.self, member),
+		words: OBSERVATION_WORDS,
+	} satisfies TreeAddressing;
+}
+
+function byCodePoint(a: string, b: string) {
+	return a < b ? -1 : a > b ? 1 : 0;
+}
+
+export function observableMembers(view: ObserverView) {
+	const addressing = addressingOf(view);
+	const { members, self } = addressing;
+
+	return members
+		.filter((member) => member.running && addressing.reachable(member))
+		.map((member) => ({
+			member,
+			rank: member.parentInbox === self.inbox ? 0 : 1,
+			path: treePath(members, member) ?? "",
+		}))
+		.toSorted((a, b) => a.rank - b.rank || byCodePoint(a.path, b.path) || byCodePoint(a.member.id, b.member.id))
+		.map(({ member }) => member);
+}
+
+export function resolveObservedMember(view: ObserverView, who: string) {
+	const addressing = addressingOf(view);
+	const resolved = resolveTreeAddress(addressing, who);
+
+	if (resolved.member === undefined || addressing.reachable(resolved.member)) return resolved;
+
+	return {
+		refusal: `Refused: ${describeTreeMember(addressing.members, resolved.member)} is not below you in the tree: ${DESCENDANT_RULE}. You can observe: ${reachableList(addressing)}.`,
+	} satisfies TreeResolution;
+}
 
 export interface ObserverTree {
 	view: ObserverView;
 	records: ReadonlyMap<string, MemberRecord>;
-}
-
-function observerSelf(env: NodeJS.ProcessEnv, sessionFile: string | undefined) {
-	const launched = childSessionFile(env);
-	const inbox = launched ? inboxPathForSession(launched) : ownInboxPath(sessionFile, env);
-
-	return {
-		id: launched ? memberIdForInbox(inbox) : ROOT_MEMBER_ID,
-		aliases: [],
-		name: launched ? childName(env) : "root",
-		agent: launched ? childAgent(env) : undefined,
-		inbox,
-		parentInbox: launched ? launchedParentInbox(env) : undefined,
-		root: !launched,
-		sessionFile,
-		running: true,
-		verifier: false,
-		messageTo: undefined,
-		messageFrom: undefined,
-	} satisfies TreeMember;
 }
 
 function familyMember(child: RunningSubagent) {
@@ -61,7 +99,7 @@ export function loadObserverTree(
 	const directory = ownTreeDirectory(env);
 
 	if (!directory) return undefined;
-	const self = observerSelf(env, sessionFile);
+	const self = ownTreeMember(env, sessionFile);
 
 	const members = loadTreeMembers({
 		directory,

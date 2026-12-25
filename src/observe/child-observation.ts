@@ -24,7 +24,9 @@ import {
 	stateHealth,
 } from "./child-state-health.ts";
 import { formatCountingElapsed, formatElapsed, formatElapsedSince as age } from "../text/elapsed-format.ts";
-import { displayCallFromText } from "./subagent-status-display-build.ts";
+import { SUBAGENT_MESSAGE_TOOL_NAME } from "../tools/tool-names.ts";
+import { subagentStatusCall } from "./subagent-status-call.ts";
+import { cut, displayCallFromText } from "./subagent-status-display-build.ts";
 import type { DisplayRosterRow, StatusDisplay } from "./subagent-status-display.ts";
 
 const NAME_CHARS = 40;
@@ -50,19 +52,11 @@ const STATE_LABELS: Record<ChildRunState, string> = {
 	exited: "exited",
 };
 
-function cap(text: string, chars: number) {
-	return text.length > chars ? `${text.slice(0, chars - 1)}…` : text;
-}
-
 function identity(child: ObservedChild) {
-	const agent = child.agent ? ` ${agentTag(cap(child.agent, NAME_CHARS))}` : "";
+	const agent = child.agent ? ` ${agentTag(cut(child.agent, NAME_CHARS))}` : "";
 	const path = child.place?.path ? ` · ${child.place.path}` : "";
 
-	return `${cap(child.name, NAME_CHARS)} [${child.id}]${agent}${path}`;
-}
-
-function jobsLive(child: ObservedChild, health: StateHealth) {
-	return health.kind === "current" && health.state.state !== "exited" && child.place?.exited !== true;
+	return `${cut(child.name, NAME_CHARS)} [${child.id}]${agent}${path}`;
 }
 
 function flags(child: ObservedChild, health: StateHealth, now: number) {
@@ -84,28 +78,63 @@ function currentTool(state: ChildStateSnapshot) {
 	);
 }
 
-export function formatRosterLine(child: ObservedChild, read: ChildStateRead, clock: ObservationClock) {
+interface ChildFacts {
+	child: ObservedChild;
+	now: number;
+	health: StateHealth;
+	state: ChildStateSnapshot | undefined;
+	tool: ChildRunningTool | undefined;
+	jobsLive: boolean;
+	jobsText: string | undefined;
+	flags: string[];
+}
+
+function factsOf(child: ObservedChild, read: ChildStateRead, clock: ObservationClock) {
 	const health = stateHealth(child, read, clock);
+	const state = health.kind === "unknown" ? undefined : health.state;
+	const jobsLive = health.kind === "current" && health.state.state !== "exited" && child.place?.exited !== true;
+
+	return {
+		child,
+		now: clock.now,
+		health,
+		state,
+		tool: state && currentTool(state),
+		jobsLive,
+		jobsText: state && jobsLive ? runningJobsText(state) : undefined,
+		flags: flags(child, health, clock.now),
+	} satisfies ChildFacts;
+}
+
+function toolActivity(tool: ChildRunningTool, { health, now }: ChildFacts) {
+	return health.kind === "stale"
+		? `last known: ${tool.name}, started ${age(tool.startedAt, now)} ago`
+		: `${tool.name} running ${age(tool.startedAt, now)}`;
+}
+
+function stateFor(state: ChildStateSnapshot, now: number) {
+	return `${STATE_LABELS[state.state]} ${age(state.since, now)}`;
+}
+
+function contextPercent(state: ChildStateSnapshot) {
+	return state.context?.percent == null ? [] : [`ctx ${Math.round(state.context.percent)}%`];
+}
+
+export function formatRosterLine(child: ObservedChild, read: ChildStateRead, clock: ObservationClock) {
+	const facts = factsOf(child, read, clock);
+	const { state, tool, jobsText } = facts;
 	const parts = [identity(child)];
 
-	if (health.kind === "unknown") {
-		parts.push("state unknown");
-	} else {
-		const { state } = health;
-		parts.push(`${STATE_LABELS[state.state]} ${age(state.since, clock.now)}`);
-		const tool = currentTool(state);
+	if (state) {
+		parts.push(stateFor(state, clock.now));
 
-		if (tool && health.kind === "stale")
-			parts.push(`last known: ${tool.name}, started ${age(tool.startedAt, clock.now)} ago`);
-		else if (tool) parts.push(`${tool.name} running ${age(tool.startedAt, clock.now)}`);
-		const jobs = jobsLive(child, health) ? runningJobsText(state) : undefined;
+		if (tool) parts.push(toolActivity(tool, facts));
 
-		if (jobs) parts.push(jobs);
+		if (jobsText) parts.push(jobsText);
+		parts.push(...contextPercent(state));
+	} else parts.push("state unknown");
 
-		if (state.context?.percent != null) parts.push(`ctx ${Math.round(state.context.percent)}%`);
-	}
-
-	const shown = [...(child.mode ? [child.mode] : []), ...flags(child, health, clock.now)];
+	const shown = [...(child.mode ? [child.mode] : []), ...facts.flags];
 
 	if (shown.length > 0) parts.push(shown.join(", "));
 
@@ -113,7 +142,7 @@ export function formatRosterLine(child: ObservedChild, read: ChildStateRead, clo
 }
 
 function argumentLines(args: string) {
-	const cut = args.endsWith("…");
+	const cutByChild = args.endsWith("…");
 
 	try {
 		const value = parseJson(args);
@@ -131,7 +160,7 @@ function argumentLines(args: string) {
 		if (!(error instanceof SyntaxError)) throw error;
 	}
 
-	return cut ? [args, "(arguments cut at 2 KB: open the entry for all of them)"] : [args];
+	return cutByChild ? [args, "(arguments cut at 2 KB: open the entry for all of them)"] : [args];
 }
 
 function rootOf(state: ChildStateSnapshot, tool: ChildRunningTool) {
@@ -166,10 +195,12 @@ function outputLines(tool: ChildRunningTool, now: number) {
 	];
 }
 
-function runningLines(state: ChildStateSnapshot, history: HistoryRead | undefined, now: number) {
-	const tool = currentTool(state);
-
-	if (!tool) return [];
+function runningLines(
+	state: ChildStateSnapshot,
+	tool: ChildRunningTool,
+	history: HistoryRead | undefined,
+	now: number,
+) {
 	const parent = tool.parentId ? state.runningTools.find((candidate) => candidate.id === tool.parentId) : undefined;
 	const number = entryNumberOf(history, state, tool);
 	const parentNumber = parent ? entryNumberOf(history, state, parent) : undefined;
@@ -189,17 +220,10 @@ function runningLines(state: ChildStateSnapshot, history: HistoryRead | undefine
 }
 
 function stoppedCall(interrupt: ChildInterrupt) {
-	return interrupt.stopped
-		.map((call) => {
-			const args =
-				call.args.length > INTERRUPT_ARGS_CHARS ? `${call.args.slice(0, INTERRUPT_ARGS_CHARS - 1)}…` : call.args;
-
-			return `${call.name} ${args}`;
-		})
-		.join(" and ");
+	return interrupt.stopped.map((call) => `${call.name} ${cut(call.args, INTERRUPT_ARGS_CHARS)}`).join(" and ");
 }
 
-export function interruptStatusLine(interrupt: ChildInterrupt | undefined, now: number) {
+function interruptStatusLine(interrupt: ChildInterrupt | undefined, now: number) {
 	if (!interrupt) return undefined;
 
 	if (interrupt.stopped.length === 0) return "interrupt: delivered without stopping (child was idle or holding)";
@@ -268,31 +292,26 @@ function activityLine(child: ObservedChild, state: ChildStateSnapshot, history: 
 	return `total runtime ${age(child.startTime, now)} · last activity ${age(state.lastActivityAt, now)} ago${lastStep} · turns ${state.turns}${stepsText(history, state)} · tool calls ${state.toolCalls} (${state.nestedToolCalls} nested)`;
 }
 
-function stateLines(
-	child: ObservedChild,
-	health: StateHealth,
-	read: ChildStateRead,
-	history: HistoryRead | undefined,
-	now: number,
-) {
+function stateLines(facts: ChildFacts, read: ChildStateRead, history: HistoryRead | undefined) {
+	const { child, health, tool, jobsLive, now } = facts;
 	const exited = child.place?.exited ? exitedLine(health, read, now) : undefined;
 
 	if (health.kind === "unknown") return [exited ?? `state: unknown (${health.reason})`];
 	const { state } = health;
-	const liveJobs = jobsLive(child, health) && state.state === "idle" ? runningJobs(state).length : 0;
-	const jobsText = liveJobs > 0 ? ` · ${liveJobs} background job${liveJobs === 1 ? "" : "s"} still running` : "";
+	const liveJobs = jobsLive && state.state === "idle" ? runningJobs(state).length : 0;
+	const jobsText = liveJobs > 0 ? ` · ${counted(liveJobs, "background job")} still running` : "";
 	const stateText = `${STATE_LABELS[state.state]} since ${age(state.since, now)} ago${jobsText}`;
 
 	const lines = [
 		exited ??
 			(health.kind === "stale" ? `state: stale (${health.reason}); last known: ${stateText}` : `state: ${stateText}`),
-		...runningLines(state, history, now),
+		...(tool ? runningLines(state, tool, history, now) : []),
 	];
 
 	const interrupt = interruptStatusLine(state.interrupt, now);
 
 	if (interrupt) lines.push(interrupt);
-	lines.push(...jobSummaryLines(state, now, jobsLive(child, health)));
+	lines.push(...jobSummaryLines(state, now, jobsLive));
 	lines.push(activityLine(child, state, history, now));
 	const context = contextLine(state);
 
@@ -300,34 +319,36 @@ function stateLines(
 
 	if (state.lastError) {
 		const error = state.lastError;
-		lines.push(`last failure: ${error.source}: "${cap(error.message, ERROR_CHARS)}" (${age(error.at, now)} ago)`);
+		lines.push(`last failure: ${error.source}: "${cut(error.message, ERROR_CHARS)}" (${age(error.at, now)} ago)`);
 	}
 
 	const reply = state.outputLines.at(-1);
 
-	if (reply !== undefined) lines.push(`last reply: "${cap(reply, REPLY_CHARS)}"`);
+	if (reply !== undefined) lines.push(`last reply: "${cut(reply, REPLY_CHARS)}"`);
 
 	return lines;
 }
 
-function nextCalls(child: ObservedChild, state: ChildStateSnapshot | undefined, history: HistoryRead | undefined) {
-	const who = JSON.stringify(child.id);
-	const tool = state ? currentTool(state) : undefined;
+function messageHint(purpose: string, who: string, kind: "background" | "interrupt") {
+	return ` To ${purpose}: ${SUBAGENT_MESSAGE_TOOL_NAME}({ to: ${JSON.stringify(who)}, kind: "${kind}", message: "…" }).`;
+}
+
+function nextCalls({ child: { id: who }, state, tool }: ChildFacts, history: HistoryRead | undefined) {
 	const number = tool && state ? entryNumberOf(history, state, tool) : undefined;
 	const calls: string[] = [];
 
 	if (number !== undefined && history?.kind === "ok" && history.index.byNumber.has(number)) {
-		calls.push(`subagent_status({ who: ${who}, open: "${number}" }) shows the running call in full`);
+		calls.push(`${subagentStatusCall({ who, open: number })} shows the running call in full`);
 	}
 
 	const own = firstOwnStep(history);
 
-	if (own) calls.push(`subagent_status({ who: ${who}, open: "${own}" }) shows its first step`);
+	if (own) calls.push(`${subagentStatusCall({ who, open: own })} shows its first step`);
 
 	if (history?.kind === "ok") {
 		calls.push(
-			`subagent_status({ who: ${who}, steps: "-20" }) lists its last 20 steps`,
-			`subagent_status({ who: ${who}, search: "<pattern>" }) searches the steps of its session`,
+			`${subagentStatusCall({ who, steps: "-20" })} lists its last 20 steps`,
+			`${subagentStatusCall({ who, search: "<pattern>" })} searches the steps of its session`,
 		);
 	}
 
@@ -335,23 +356,20 @@ function nextCalls(child: ObservedChild, state: ChildStateSnapshot | undefined, 
 
 	if (job) {
 		calls.push(
-			`subagent_status({ who: ${who}, open: "${job.id}" }) shows a job's command and its log, head and tail`,
-			`subagent_status({ who: ${who}, open: "${job.id}", search: "<pattern>" }) searches that log`,
+			`${subagentStatusCall({ who, open: job.id })} shows a job's command and its log, head and tail`,
+			`${subagentStatusCall({ who, open: job.id, search: "<pattern>" })} searches that log`,
 		);
 	}
 
+	const looks = calls.length > 0 ? ` ${calls.join(" · ")}.` : "";
+	const interrupt = tool ? messageHint("stop the running call and give new direction", who, "interrupt") : "";
+
 	const background =
 		tool?.name === "bash"
-			? ` To let the command run on as a job of the child while the child goes on: subagent_message({ to: ${who}, kind: "background", message: "…" }).`
+			? messageHint("let the command run on as a job of the child while the child goes on", who, "background")
 			: "";
 
-	const interrupt = tool
-		? ` To stop the running call and give new direction: subagent_message({ to: ${who}, kind: "interrupt", message: "…" }).${background}`
-		: "";
-
-	return calls.length > 0 || interrupt !== ""
-		? [`Next: ${calls.join(" · ")}.${interrupt}`.replace("Next: .", "Next:")]
-		: [];
+	return looks !== "" || interrupt !== "" ? [`Next:${looks}${interrupt}${background}`] : [];
 }
 
 function buildNote(history: HistoryRead | undefined) {
@@ -377,8 +395,8 @@ export function formatSummary(
 	clock: ObservationClock,
 	history?: HistoryRead,
 ) {
-	const health = stateHealth(child, read, clock);
-	const generation = health.kind === "unknown" ? "" : ` · generation ${health.state.generation}`;
+	const facts = factsOf(child, read, clock);
+	const generation = facts.state ? ` · generation ${facts.state.generation}` : "";
 	const mode = child.mode ? ` · ${child.mode}` : "";
 	const alertsGoTo = child.place?.alertsGoTo;
 
@@ -386,18 +404,16 @@ export function formatSummary(
 		alertsGoTo === undefined
 			? []
 			: [
-					`alerts: none for you: needs-attention alerts about ${cap(child.name, NAME_CHARS)} go only to its parent, ${cap(alertsGoTo, NAME_CHARS)}.`,
+					`alerts: none for you: needs-attention alerts about ${cut(child.name, NAME_CHARS)} go only to its parent, ${cut(alertsGoTo, NAME_CHARS)}.`,
 				];
-
-	const extraFlags = flags(child, health, clock.now);
 
 	return [
 		`${identity(child)}${mode}${generation}`,
 		...alerts,
-		...stateLines(child, health, read, history, clock.now),
-		...(extraFlags.length > 0 ? [`flags: ${extraFlags.join(", ")}`] : []),
+		...stateLines(facts, read, history),
+		...(facts.flags.length > 0 ? [`flags: ${facts.flags.join(", ")}`] : []),
 		...buildNote(history),
-		...nextCalls(child, health.kind === "unknown" ? undefined : health.state, history),
+		...nextCalls(facts, history),
 	].join("\n");
 }
 
@@ -410,11 +426,11 @@ const RUNNING_STATES = new Set<ChildRunState>([
 	"reloading",
 ]);
 
-function displayState(child: ObservedChild, health: StateHealth) {
+function displayState({ health, jobsText }: ChildFacts) {
 	if (health.kind !== "current") return "none";
 	const { state } = health;
 
-	if (RUNNING_STATES.has(state.state) || (jobsLive(child, health) && runningJobs(state).length > 0)) return "running";
+	if (RUNNING_STATES.has(state.state) || jobsText !== undefined) return "running";
 
 	return state.state === "idle" ? "ok" : "none";
 }
@@ -441,56 +457,42 @@ function contextShort(state: ChildStateSnapshot) {
 }
 
 export function rosterDisplayRow(child: ObservedChild, read: ChildStateRead, clock: ObservationClock) {
-	const health = stateHealth(child, read, clock);
+	const facts = factsOf(child, read, clock);
+	const { health, state, tool, jobsText } = facts;
 	const parts: string[] = [];
 
-	if (health.kind === "unknown") parts.push("state unknown");
-	else {
-		const tool = currentTool(health.state);
-		const known = health.kind === "stale" ? "last known: " : "";
+	if (!state) parts.push("state unknown");
+	else if (tool) parts.push(toolActivity(tool, facts));
+	else parts.push(`${health.kind === "stale" ? "last known: " : ""}${stateFor(state, clock.now)}`);
 
-		if (tool && health.kind === "stale")
-			parts.push(`${known}${tool.name}, started ${age(tool.startedAt, clock.now)} ago`);
-		else if (tool) parts.push(`${tool.name} running ${age(tool.startedAt, clock.now)}`);
-		else parts.push(`${known}${STATE_LABELS[health.state.state]} ${age(health.state.since, clock.now)}`);
-		const jobs = jobsLive(child, health) ? runningJobsText(health.state) : undefined;
-
-		if (jobs) parts.push(jobs);
-	}
-
-	parts.push(`${age(child.startTime, clock.now)} total`);
-
-	if (health.kind !== "unknown" && health.state.context?.percent != null) {
-		parts.push(`ctx ${Math.round(health.state.context.percent)}%`);
-	}
-
-	parts.push(...flags(child, health, clock.now));
+	if (jobsText) parts.push(jobsText);
+	parts.push(`${age(child.startTime, clock.now)} total`, ...(state ? contextPercent(state) : []), ...facts.flags);
 
 	return {
-		name: cap(child.name, NAME_CHARS),
-		agent: child.agent ? cap(child.agent, NAME_CHARS) : undefined,
+		name: cut(child.name, NAME_CHARS),
+		agent: child.agent ? cut(child.agent, NAME_CHARS) : undefined,
 		path: child.place?.path || undefined,
-		state: displayState(child, health),
+		state: displayState(facts),
 		text: parts.join(" · "),
 	} satisfies DisplayRosterRow;
 }
 
-function summaryHeadline(child: ObservedChild, health: StateHealth, now: number, history: HistoryRead | undefined) {
+function summaryHeadline(facts: ChildFacts, history: HistoryRead | undefined) {
+	const { child, health, tool, jobsText, now } = facts;
+
 	if (health.kind === "unknown") return child.place?.exited ? "exited" : `state unknown (${health.reason})`;
 	const { state } = health;
-	const tool = currentTool(state);
 
 	if (tool && health.kind === "current") {
 		const output = tool.outputAt === undefined ? " · no output yet" : ` · last output ${age(tool.outputAt, now)} ago`;
 		const number = entryNumberOf(history, state, tool);
 
-		return `${number === undefined ? "" : `#${number} `}${tool.name} running ${age(tool.startedAt, now)}${output}`;
+		return `${number === undefined ? "" : `#${number} `}${toolActivity(tool, facts)}${output}`;
 	}
 
-	const text = `${STATE_LABELS[state.state]} ${age(state.since, now)}`;
-	const jobs = jobsLive(child, health) && state.state === "idle" ? runningJobsText(state) : undefined;
+	const text = stateFor(state, now);
 
-	if (jobs) return `${text} · ${jobs}`;
+	if (jobsText && state.state === "idle") return `${text} · ${jobsText}`;
 
 	if (health.kind !== "stale") return text;
 
@@ -503,10 +505,9 @@ export function summaryDisplay(
 	clock: ObservationClock,
 	history?: HistoryRead,
 ) {
-	const health = stateHealth(child, read, clock);
-	const headline = summaryHeadline(child, health, clock.now, history);
-	const state = health.kind === "unknown" ? undefined : health.state;
-	const tool = state ? currentTool(state) : undefined;
+	const observed = factsOf(child, read, clock);
+	const { state, jobsLive } = observed;
+	const tool = observed.health.kind === "current" ? observed.tool : undefined;
 	const facts = [`${age(child.startTime, clock.now)} total`];
 
 	if (state) {
@@ -516,26 +517,24 @@ export function summaryDisplay(
 		if (context) facts.push(context);
 	}
 
-	facts.push(...flags(child, health, clock.now));
+	facts.push(...observed.flags);
 	const reply = state?.outputLines.at(-1);
 	const error = state?.lastError;
 
 	return {
 		kind: "summary",
 		name: child.name,
-		state: displayState(child, health),
-		headline,
-		call: tool && health.kind === "current" ? displayCallFromText(tool.name, tool.args) : undefined,
+		state: displayState(observed),
+		headline: summaryHeadline(observed, history),
+		call: tool ? displayCallFromText(tool.name, tool.args) : undefined,
 		output:
-			tool?.output === undefined || health.kind !== "current"
-				? undefined
-				: { lines: tool.output.split("\n").map((line) => escapeControl(line)) },
+			tool?.output === undefined ? undefined : { lines: tool.output.split("\n").map((line) => escapeControl(line)) },
 		facts: facts.join(" · "),
-		reply: reply === undefined ? undefined : cap(reply, REPLY_CHARS),
+		reply: reply === undefined ? undefined : cut(reply, REPLY_CHARS),
 		failure: error
-			? `${error.source}: ${cap(error.message, ERROR_CHARS)} (${age(error.at, clock.now)} ago)`
+			? `${error.source}: ${cut(error.message, ERROR_CHARS)} (${age(error.at, clock.now)} ago)`
 			: undefined,
-		jobs: state ? jobDisplayRows(state, clock.now, jobsLive(child, health)) : undefined,
+		jobs: state ? jobDisplayRows(state, clock.now, jobsLive) : undefined,
 	} satisfies StatusDisplay;
 }
 

@@ -1,4 +1,4 @@
-const IGNORE_CASE_PREFIX = "(?i)";
+export const IGNORE_CASE_PREFIX = "(?i)";
 
 export interface SearchPattern {
 	search: string;

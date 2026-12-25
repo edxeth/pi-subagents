@@ -15,7 +15,7 @@ export const ATTENTION_ALERTS_PER_TASK = 8;
 
 export const IDLE_ALERTS_PER_TASK = 4;
 
-export const UNCHANGED_CALLS_TO_STOP = 3;
+const UNCHANGED_CALLS_TO_STOP = 3;
 
 interface SeenOutput {
 	fingerprint: string;
@@ -85,7 +85,7 @@ export function startObservationTask(sessionFile: string | undefined) {
 	if (sessionFile !== undefined) removeTaskBudgetSidecar(sessionFile);
 }
 
-export function startObservationTurn() {
+export function startObservationRun() {
 	ledger.unchangedThisTurn.clear();
 	ledger.runBytes = 0;
 }
@@ -133,7 +133,5 @@ export function noteObservedOutput(target: string, fingerprint: string, now: num
 	const unchangedCalls = (ledger.unchangedThisTurn.get(target) ?? 0) + 1;
 	ledger.unchangedThisTurn.set(target, unchangedCalls);
 
-	return { unchangedSince: seen.since, unchangedCalls } satisfies
-		| { unchangedSince: number; unchangedCalls: number }
-		| undefined;
+	return { since: seen.since, calls: unchangedCalls, stopPolling: unchangedCalls >= UNCHANGED_CALLS_TO_STOP };
 }

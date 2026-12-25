@@ -5,6 +5,7 @@ import {
 	readdirSync,
 	renameSync,
 	statSync,
+	truncateSync,
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
@@ -25,6 +26,8 @@ const NOW = Date.parse("2026-10-26T12:00:00.000Z");
 
 const HOUR = 3_600_000;
 
+const MIB = 1024 * 1024;
+
 function useArtifactRoot() {
 	const storage = createTestDir();
 	process.env.PI_SUBAGENT_CACHE_DIR = storage;
@@ -36,7 +39,8 @@ function useArtifactRoot() {
 
 function writeAged(path: string, bytes: number, ageMs: number) {
 	mkdirSync(join(path, ".."), { recursive: true });
-	writeFileSync(path, "x".repeat(bytes));
+	writeFileSync(path, "");
+	truncateSync(path, bytes);
 	const at = (NOW - ageMs) / 1000;
 	utimesSync(path, at, at);
 
@@ -117,25 +121,27 @@ void describe("transcript export files", () => {
 		const old = writeAged(join(exportsRoot, "s1", "old.jsonl"), 10, TRANSCRIPT_EXPORT_MAX_AGE_MS + 1);
 		const staleTemp = writeAged(join(exportsRoot, "s1", "half.jsonl.tmp-99"), 10, TRANSCRIPT_EXPORT_MAX_AGE_MS + 1);
 		const day = writeAged(join(exportsRoot, "s1", "day.jsonl"), 10, TRANSCRIPT_EXPORT_MAX_AGE_MS - HOUR);
-		const older = writeAged(join(exportsRoot, "s2", "older.jsonl"), 400, 3 * HOUR);
-		const newer = writeAged(join(exportsRoot, "s2", "newer.jsonl"), 400, 2 * HOUR);
-		const fresh = writeAged(join(exportsRoot, "s3", "fresh.jsonl"), 400, 0);
+		const older = writeAged(join(exportsRoot, "s2", "older.jsonl"), 20 * MIB, 3 * HOUR);
+		const newer = writeAged(join(exportsRoot, "s2", "newer.jsonl"), 20 * MIB, 2 * HOUR);
+		const fresh = writeAged(join(exportsRoot, "s3", "fresh.jsonl"), 20 * MIB, 0);
 
-		pruneTranscriptExports(exportsRoot, NOW, { keep: fresh });
+		pruneTranscriptExports(exportsRoot, NOW, fresh);
 		assert.deepEqual(
 			[old, staleTemp, day, older, newer, fresh].map((path) => existsSync(path)),
 			[false, false, true, true, true, true],
 			"over a day old: removed",
 		);
 
-		pruneTranscriptExports(exportsRoot, NOW, { keep: fresh, maxBytes: 810 });
+		writeAged(fresh, TRANSCRIPT_EXPORTS_MAX_BYTES - 20 * MIB, 0);
+		pruneTranscriptExports(exportsRoot, NOW, fresh);
 		assert.deepEqual(
 			[day, older, newer, fresh].map((path) => existsSync(path)),
 			[false, false, true, true],
 			"over the size bound: oldest first",
 		);
 
-		pruneTranscriptExports(exportsRoot, NOW, { keep: fresh, maxBytes: 400 });
+		writeAged(fresh, TRANSCRIPT_EXPORTS_MAX_BYTES + 1, 0);
+		pruneTranscriptExports(exportsRoot, NOW, fresh);
 		assert.deepEqual(
 			[newer, fresh].map((path) => existsSync(path)),
 			[false, true],
@@ -167,15 +173,14 @@ void describe("transcript export files", () => {
 	void it("never evicts an export still being written to fit the size bound", () => {
 		const { project, exportsRoot } = useArtifactRoot();
 		const exportA = transcriptExportPath(project, "observer-a", { id: "c1", name: "c" }, NOW);
-		mkdirSync(join(exportA, ".."), { recursive: true });
-		writeFileSync(exportA, "x".repeat(100));
+		writeAged(exportA, TRANSCRIPT_EXPORTS_MAX_BYTES, 0);
 		const path = transcriptExportPath(project, "observer-b", { id: "c2", name: "c" }, NOW);
 		const source = { sessionFile: childSession(), child: { id: "c2", name: "c", agent: "scout" } };
 
 		const result = between(
 			"renameSync",
 			join(path, ".."),
-			() => pruneTranscriptExports(exportsRoot, Date.now(), { keep: exportA, maxBytes: 100 }),
+			() => pruneTranscriptExports(exportsRoot, Date.now(), exportA),
 			(files) => writeTranscriptExport(source, path, NOW, TRANSCRIPT_EXPORTS_MAX_BYTES, files),
 		);
 
@@ -197,7 +202,7 @@ void describe("transcript export files", () => {
 		const loose = writeAged(join(exportsRoot, "repo-key", "readme.md"), 10, 2 * TRANSCRIPT_EXPORT_MAX_AGE_MS);
 		const top = writeAged(join(exportsRoot, "top.jsonl"), 10, 2 * TRANSCRIPT_EXPORT_MAX_AGE_MS);
 
-		pruneTranscriptExports(exportsRoot, NOW, { maxBytes: 0 });
+		pruneTranscriptExports(exportsRoot, NOW);
 		removeObserverTranscriptExports(project, "repo-key");
 
 		assert.deepEqual(
@@ -219,7 +224,7 @@ void describe("transcript export files", () => {
 		assert.equal(existsSync(exported), true, "and left the export alone");
 
 		writeFileSync(sessionFile, "{}\n");
-		pruneTranscriptExports(exportsRoot, NOW, { maxBytes: 0 });
+		pruneTranscriptExports(exportsRoot, NOW);
 		removeObserverTranscriptExports(project, "observer");
 		assert.equal(existsSync(exported), false);
 		assert.deepEqual([existsSync(sessionFile), existsSync(state)], [true, true]);

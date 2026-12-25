@@ -1,5 +1,7 @@
 export const CUT_NOTE = "… cut: the More call below reads on from here";
 
+export const OBSERVATION_HEADER = "Observation data from";
+
 export type DisplayState = "running" | "ok" | "error" | "none";
 
 export interface DisplayCall {

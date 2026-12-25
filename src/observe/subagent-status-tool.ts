@@ -1,57 +1,13 @@
 import { observationOff } from "../launch/child-launch-env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { Type } from "typebox";
-import { OBSERVATION_CALL_BYTES, OBSERVATION_RUN_BYTES, startObservationTurn } from "./observation-ledger.ts";
+import { OBSERVATION_CALL_BYTES, OBSERVATION_RUN_BYTES, startObservationRun } from "./observation-ledger.ts";
 import { installAttentionAlerts } from "../alerts/attention-alerts.ts";
 import { installTaskScope } from "./task-scope.ts";
-import { MAX_CONTEXT_LINES, type StatusParams } from "./subagent-status-request.ts";
+import { type StatusParams, StatusSchema } from "./subagent-status-request.ts";
 import type { StatusDetails } from "./subagent-status-display.ts";
 import { renderStatusCall, renderStatusResult } from "./subagent-status-render.ts";
 import { registerTranscriptExportCleanup } from "./subagent-transcript-export.ts";
 import { SUBAGENT_STATUS_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE, SUBAGENT_TOOL_NAME } from "../tools/tool-names.ts";
-
-const StatusSchema = Type.Object({
-	who: Type.Optional(
-		Type.String({
-			description:
-				"One member below you: a child, a grandchild or deeper, by id, tree path (root/lead/fixer) or unique name. Omit for one line per running member below you.",
-		}),
-	),
-	steps: Type.Optional(
-		Type.String({
-			description:
-				'With who: list steps of its history: "120-140", "-20" (the last 20) or "130-" (from 130 on). Excludes open.',
-		}),
-	),
-	search: Type.Optional(
-		Type.String({
-			description:
-				'With who: a JavaScript regular expression; "(?i)" first for any case. Alone or with steps it lists the matching steps of its session (abandoned branches included), never the log of a job; with open (a step or a job) it shows the matching lines.',
-		}),
-	),
-	context: Type.Optional(
-		Type.Integer({
-			minimum: 0,
-			maximum: MAX_CONTEXT_LINES,
-			description: `With open and search: lines shown before and after each matching line, at most ${MAX_CONTEXT_LINES}.`,
-		}),
-	),
-	open: Type.Optional(
-		Type.String({
-			description:
-				'With who: one step number from a list or summary, such as "138", or "141.2" for a call inside a script, or a background job id from its summary, such as "j-3f2a". Shows that step, or that job\'s command and whole log, as one line-numbered document.',
-		}),
-	),
-	cursor: Type.Optional(
-		Type.String({ description: "With open: the cursor a previous result gave, to read on from there." }),
-	),
-	export: Type.Optional(
-		Type.Boolean({
-			description:
-				"With who alone: write its transcript to a file and return the path, to hand a long read to a reader subagent.",
-		}),
-	),
-});
 
 // WARNING: Pi runs a turn's tool calls in parallel; status calls run one at a time so two never spend the same remaining cap.
 let queue: Promise<unknown> = Promise.resolve();
@@ -93,7 +49,7 @@ export function registerSubagentStatusTool(
 	if (!shouldRegister(SUBAGENT_TOOL_NAME) || !shouldRegister(SUBAGENT_STATUS_TOOL_NAME)) return;
 
 	installTaskScope(pi, env);
-	pi.on("agent_start", () => startObservationTurn());
+	pi.on("agent_start", () => startObservationRun());
 	installAttentionAlerts(pi);
 	registerTranscriptExportCleanup(pi);
 	const lastNamed = new Map<string, string>();
@@ -110,7 +66,7 @@ export function registerSubagentStatusTool(
 			"Their results still arrive by themselves; do not poll. Output shows tool arguments and outputs, which can contain secrets.",
 		promptSnippet: "See where your running subagents are, without asking them.",
 		parameters: StatusSchema,
-		renderCall: (args, theme) => renderStatusCall(args, theme),
+		renderCall: renderStatusCall,
 		renderResult: (result, options, theme, context) => renderStatusResult(result, options, theme, context),
 		execute(_toolCallId, params: StatusParams, signal, _onUpdate, ctx) {
 			const observer = {

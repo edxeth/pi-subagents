@@ -15,6 +15,10 @@ export interface ObservedChild extends Pick<
 	place?: ObservedPlace;
 }
 
+export function childLabel(child: Pick<ObservedChild, "id" | "name">) {
+	return `${child.name} [${child.id}]`;
+}
+
 export interface ProcessProbe {
 	isProcessAlive(pid: number): boolean;
 }

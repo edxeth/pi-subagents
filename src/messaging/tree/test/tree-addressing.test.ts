@@ -1,4 +1,4 @@
-import { observableMembers, resolveObservedMember } from "../../../observe/observed-members.ts";
+import { observableMembers, resolveObservedMember } from "../../../observe/observable-descendants.ts";
 import { resolveTreeAddress, type TreeAddressing } from "../tree-addressing.ts";
 import { envelopeRelationOf, isDescendantOf, memberFactsIn, treePath, type TreeMember } from "../tree-view.ts";
 import { assert, describe, it } from "../../../../test/support/index.ts";

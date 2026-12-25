@@ -1,7 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { CompletedSubagentResult, RunningSubagent, SubagentPingMessageDetails, SubagentResult } from "../types.ts";
 import {
-	formatContextExitNotice,
 	formatFinalContextUsage,
 	formatResumableSessionRef,
 	formatSessionRef,
@@ -122,7 +121,7 @@ export function deliverCompletedSubagentResult(
 	completed.deliveredTo = "steer";
 	const worktreeNote = deliverWorktreeNote(completed);
 	const sessionRef = formatSessionRef(completed);
-	const contextRef = getCompletedContextReference(completed);
+	const contextRef = formatFinalContextUsage(completed);
 	pi.sendMessage(
 		{
 			customType: "subagent_result",
@@ -137,12 +136,6 @@ export function deliverCompletedSubagentResult(
 	);
 
 	return completed;
-}
-
-function getCompletedContextReference(completed: CompletedSubagentResult) {
-	return completed.reportContextUsage === false
-		? formatContextExitNotice(completed)
-		: formatFinalContextUsage(completed);
 }
 
 function applyCompletedDetailExtras(details: CompletedMessageDetails, completed: CompletedSubagentResult) {

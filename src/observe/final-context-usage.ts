@@ -8,6 +8,7 @@ import {
 	type AssistantContextSnapshot,
 } from "../session/session.ts";
 import { endedUnderContextPressure } from "../session/completion-reason.ts";
+import { traceSubagentLaunch } from "../launch/process/trace.ts";
 import type { RunningSubagent } from "../types.ts";
 
 export interface FinalContextUsage {
@@ -56,7 +57,8 @@ const USED_TOKENS_SCHEMA = Type.Number({ minimum: 0 });
 
 const CONTEXT_WINDOW_SCHEMA = Type.Number({ exclusiveMinimum: 0 });
 
-export function formatFinalContextUsage(result: FinalContextUsage) {
+export function formatFinalContextUsage(result: FinalContextUsage & { reportContextUsage?: boolean }) {
+	if (result.reportContextUsage === false) return formatContextExitNotice(result);
 	const used = result.contextTokens;
 	const maximum = result.contextWindow;
 
@@ -77,7 +79,7 @@ export function formatFinalContextUsage(result: FinalContextUsage) {
 	return `${usage} It ${CONTEXT_EXIT_NOTICE}`;
 }
 
-export function formatContextExitNotice(result: FinalContextUsage) {
+function formatContextExitNotice(result: FinalContextUsage) {
 	if (!result.contextWarned || result.errorMessage) return "";
 
 	return `\n\nSub-agent ${CONTEXT_EXIT_NOTICE}`;
@@ -117,14 +119,18 @@ function sessionContextUsage(running: RunningSubagent) {
 			FinalContextUsage,
 			"contextTokens" | "contextWindow"
 		> | null;
-	} catch {
+	} catch (error) {
+		traceSubagentLaunch("context-usage.unreadable", { sessionFile: running.sessionFile, error: String(error) });
+
 		return null;
 	}
 }
 
 export function resolveFinalContextUsage(running: RunningSubagent, exitSignal: PollResult | null | undefined) {
-	const warned: { contextWarned?: true } =
-		exitSignal?.completionReason === "context-pressure" ? { contextWarned: true } : wasContextWarned(running);
+	const contextWarned =
+		exitSignal?.completionReason === "context-pressure" || endedUnderContextPressure(running.sessionFile);
+
+	const warned: { contextWarned?: true } = contextWarned ? { contextWarned: true } : {};
 
 	const exhausted: { contextExhausted?: true } =
 		exitSignal?.completionReason === "context-pressure-failure" ? { contextExhausted: true } : {};
@@ -133,10 +139,4 @@ export function resolveFinalContextUsage(running: RunningSubagent, exitSignal: P
 	const usage: FinalContextUsage = { ...counts, ...warned, ...exhausted };
 
 	return usage;
-}
-
-function wasContextWarned(running: RunningSubagent) {
-	return (endedUnderContextPressure(running.sessionFile) ? { contextWarned: true } : {}) satisfies {
-		contextWarned?: true;
-	};
 }

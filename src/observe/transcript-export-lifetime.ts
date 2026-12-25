@@ -90,20 +90,12 @@ export function removeObserverTranscriptExports(cwd: string, observerSessionId: 
 	removeIfEmpty(dir);
 }
 
-export interface PruneOptions {
-	keep?: string;
-	maxAgeMs?: number;
-	maxBytes?: number;
-}
-
-export function pruneTranscriptExports(root: string, now: number, options: PruneOptions = {}) {
-	const maxAgeMs = options.maxAgeMs ?? TRANSCRIPT_EXPORT_MAX_AGE_MS;
-	const maxBytes = options.maxBytes ?? TRANSCRIPT_EXPORTS_MAX_BYTES;
+export function pruneTranscriptExports(root: string, now: number, keep?: string) {
 	const dirs = observerDirs(root);
 	const kept: ExportFile[] = [];
 
 	for (const file of dirs.flatMap((dir) => exportFilesIn(dir))) {
-		if (file.path !== options.keep && now - file.mtimeMs > maxAgeMs) rmSync(file.path, { force: true });
+		if (file.path !== keep && now - file.mtimeMs > TRANSCRIPT_EXPORT_MAX_AGE_MS) rmSync(file.path, { force: true });
 		else kept.push(file);
 	}
 
@@ -111,9 +103,9 @@ export function pruneTranscriptExports(root: string, now: number, options: Prune
 	let total = finished.reduce((sum, file) => sum + file.size, 0);
 
 	for (const file of finished.toSorted((a, b) => a.mtimeMs - b.mtimeMs)) {
-		if (total <= maxBytes) break;
+		if (total <= TRANSCRIPT_EXPORTS_MAX_BYTES) break;
 
-		if (file.path === options.keep) continue;
+		if (file.path === keep) continue;
 		rmSync(file.path, { force: true });
 		total -= file.size;
 	}

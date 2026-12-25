@@ -1,13 +1,7 @@
-import {
-	formatRosterLine,
-	formatSummary,
-	interruptStatusLine,
-	statusFingerprint,
-	summaryDisplay,
-} from "../child-observation.ts";
+import { formatRosterLine, formatSummary, statusFingerprint, summaryDisplay } from "../child-observation.ts";
 import type { ObservedChild } from "../child-state-health.ts";
 import { readHistoryIndex } from "../history/session-history-index.ts";
-import { type ChildStateRead, type ChildStateSnapshot } from "../../child-state/child-state-sidecar.ts";
+import type { ChildInterrupt, ChildStateRead, ChildStateSnapshot } from "../../child-state/child-state-sidecar.ts";
 import { assert, createTestDir, describe, it, join } from "../../../test/support/index.ts";
 import {
 	childStateFixture,
@@ -216,26 +210,26 @@ void describe("summary of one member (plan 3.1)", () => {
 	});
 });
 
+function interruptLine(interrupt: ChildInterrupt, offsetMs: number) {
+	const summary = formatSummary(child(), ok(childStateFixture({ interrupt })), clockAt(offsetMs));
+
+	return summary.split("\n").find((line) => line.startsWith("interrupt: "));
+}
+
 void describe("interrupt acknowledgement in the summary (plan 4 step 6)", () => {
 	const stopped = [{ name: "bash", args: '{"command":"npm test"}', ranMs: 125_000 }];
 
 	void it("renders the three fixed texts", () => {
 		assert.equal(
-			interruptStatusLine(
-				{ letterId: "l", at: OBSERVATION_T0, stopped, resumedAt: OBSERVATION_T0 + 10 },
-				OBSERVATION_T0 + 60_000,
-			),
+			interruptLine({ letterId: "l", at: OBSERVATION_T0, stopped, resumedAt: OBSERVATION_T0 + 10 }, 60_000),
 			'interrupt: stopped bash {"command":"npm test"} after 2m 5s, message delivered',
 		);
 		assert.equal(
-			interruptStatusLine({ letterId: "l", at: OBSERVATION_T0, stopped }, OBSERVATION_T0 + 10_000),
+			interruptLine({ letterId: "l", at: OBSERVATION_T0, stopped }, 10_000),
 			'interrupt: not stopped yet (bash {"command":"npm test"} still running 2m 15s)',
 		);
 		assert.equal(
-			interruptStatusLine(
-				{ letterId: "l", at: OBSERVATION_T0, stopped: [], resumedAt: OBSERVATION_T0 },
-				OBSERVATION_T0,
-			),
+			interruptLine({ letterId: "l", at: OBSERVATION_T0, stopped: [], resumedAt: OBSERVATION_T0 }, 0),
 			"interrupt: delivered without stopping (child was idle or holding)",
 		);
 	});

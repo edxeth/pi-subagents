@@ -7,7 +7,7 @@ import type {
 	SubagentResult,
 	WaitParams,
 } from "../types.ts";
-import { formatContextExitNotice, formatFinalContextUsage, formatSessionRef } from "../observe/final-context-usage.ts";
+import { formatFinalContextUsage, formatSessionRef } from "../observe/final-context-usage.ts";
 import { hasRealSubagentOutput, type SubagentToolResult } from "./state.ts";
 import type { TrackedSubagentMatch, WaitRuntime } from "./wait.ts";
 import {
@@ -192,8 +192,7 @@ function getSubagentWaitSuccessResult(cached: CompletedSubagentResult) {
 function formatWaitSuccessText(cached: CompletedSubagentResult, worktreeNote: string) {
 	const noteAndSessionRef = `${worktreeNote}${formatSessionRef(cached)}`;
 
-	const contextRef =
-		cached.reportContextUsage === false ? formatContextExitNotice(cached) : formatFinalContextUsage(cached);
+	const contextRef = formatFinalContextUsage(cached);
 
 	if (cached.timedOut) {
 		return `${formatTimeoutOutcome(

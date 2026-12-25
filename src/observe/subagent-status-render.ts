@@ -11,6 +11,7 @@ import { type Component, Text, truncateToWidth, visibleWidth } from "@earendil-w
 import {
 	type DisplayRosterRow,
 	type DisplayStep,
+	OBSERVATION_HEADER,
 	type StatusDetails,
 	type StatusDisplay,
 } from "./subagent-status-display.ts";
@@ -33,7 +34,8 @@ import {
 	inlineCall,
 } from "./subagent-status-paint.ts";
 import { renderSummary } from "./subagent-status-render-summary.ts";
-import type { StatusParams } from "./subagent-status-request.ts";
+import { IGNORE_CASE_PREFIX } from "./history/search-pattern.ts";
+import { namedJob, type StatusParams } from "./subagent-status-request.ts";
 import { safeDisplay, untrustedText } from "./subagent-status-safe-display.ts";
 
 const TOOL_NAME_WIDTH = 10;
@@ -43,7 +45,7 @@ const PADDING_X = 2;
 type RenderContext = Pick<KeybindingHints, "keyHint"> & { args?: StatusParams; lastComponent?: Component | undefined };
 
 function searchText(search: string) {
-	return search.startsWith("(?i)") ? `/${search.slice(4)}/i` : `/${search}/`;
+	return search.startsWith(IGNORE_CASE_PREFIX) ? `/${search.slice(IGNORE_CASE_PREFIX.length)}/i` : `/${search}/`;
 }
 
 function viewHint(args: StatusParams) {
@@ -51,8 +53,10 @@ function viewHint(args: StatusParams) {
 
 	if (args.steps !== undefined) parts.push(`steps ${args.steps}`);
 
-	if (args.open !== undefined)
-		parts.push(/^(job )?j-/.test(args.open) ? `open job ${args.open.replace(/^job /, "")}` : `open #${args.open}`);
+	if (args.open !== undefined) {
+		const job = namedJob(args.open);
+		parts.push(job === undefined ? `open #${args.open}` : `open job ${job}`);
+	}
 
 	if (args.search !== undefined) parts.push(`search ${searchText(args.search)}`);
 
@@ -223,7 +227,7 @@ function renderNote(display: Extract<StatusDisplay, { kind: "note" }>, paint: Pa
 function fallbackLines(result: AgentToolResult<StatusDetails | undefined>, paint: Paint) {
 	const text = result.content.map((block) => (block.type === "text" ? block.text : "")).join("");
 	const lines = untrustedText(text).split("\n");
-	const body = lines[0]?.startsWith("Observation data from") ? lines.slice(1) : lines;
+	const body = lines[0]?.startsWith(OBSERVATION_HEADER) ? lines.slice(1) : lines;
 
 	return textPreview(body, "dim", paint);
 }

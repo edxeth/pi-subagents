@@ -2,7 +2,6 @@ import { join } from "node:path";
 import { rmSync, writeFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
-	formatContextExitNotice,
 	formatFinalContextUsage,
 	formatSessionRef,
 	resolveFinalContextUsage,
@@ -395,7 +394,7 @@ void describe("final context usage sources", () => {
 	});
 
 	void it("explains an instructed stop even without usable counts", () => {
-		const notice = formatContextExitNotice({ contextWarned: true });
+		const notice = formatFinalContextUsage({ contextWarned: true, reportContextUsage: false });
 		assert.match(notice, /^\n\nSub-agent stopped early as instructed/);
 
 		assert.equal(formatFinalContextUsage({ contextWarned: true }), notice);

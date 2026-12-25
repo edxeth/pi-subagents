@@ -26,38 +26,66 @@ const CODE_CHARS = 16 * 1024;
 
 const REPLY_CHARS = 200;
 
+// WARNING: Pi's codemode tool writes these three lines (outcome, wall time, "Output:") above a script's own output.
 const SCRIPT_HEADER = /^Script (completed|failed)$/;
 
-function cut(text: string, chars: number) {
+const SCRIPT_HEADER_LINES = 3;
+
+export function cut(text: string, chars: number) {
 	return text.length > chars ? `${text.slice(0, chars - 1)}…` : text;
 }
 
-function displayCall(tool: string, args: JsonValue | undefined) {
+const CODE_ARGUMENTS = [
+	{ key: "command", language: "bash" },
+	{ key: "code", language: "javascript" },
+];
+
+const PATH_KEYS = ["path", "file_path"];
+
+const CONTENT_KEY = "content";
+
+interface ReadCall {
+	call: DisplayCall;
+	codeKey?: string;
+	shownKeys: readonly string[];
+}
+
+function readCall(tool: string, args: JsonValue | undefined) {
+	if (args === undefined || (isPlainObject(args) && Object.keys(args).length === 0))
+		return { call: { tool }, shownKeys: [] } satisfies ReadCall;
+
 	if (isPlainObject(args)) {
-		const command = plainString(args.command);
+		for (const { key, language } of CODE_ARGUMENTS) {
+			const code = plainString(args[key]);
 
-		if (command !== undefined) return { tool, code: cut(command, CODE_CHARS), language: "bash" } satisfies DisplayCall;
-		const code = plainString(args.code);
+			if (code !== undefined)
+				return {
+					call: { tool, code: cut(code, CODE_CHARS), language },
+					codeKey: key,
+					shownKeys: [key],
+				} satisfies ReadCall;
+		}
 
-		if (code !== undefined) return { tool, code: cut(code, CODE_CHARS), language: "javascript" };
-		const path = plainString(args.path) ?? plainString(args.file_path);
+		const path = PATH_KEYS.map((key) => plainString(args[key])).find((value) => value !== undefined);
 
 		if (path !== undefined) {
-			const content = plainString(args.content);
+			const content = plainString(args[CONTENT_KEY]);
+			const shownKeys = [...PATH_KEYS, CONTENT_KEY];
 
-			return content === undefined ? { tool, path } : { tool, path, code: cut(content, CODE_CHARS) };
+			return (
+				content === undefined
+					? { call: { tool, path }, shownKeys }
+					: { call: { tool, path, code: cut(content, CODE_CHARS) }, codeKey: CONTENT_KEY, shownKeys }
+			) satisfies ReadCall;
 		}
 	}
 
-	if (args === undefined || (isPlainObject(args) && Object.keys(args).length === 0))
-		return { tool } satisfies DisplayCall;
-
-	return { tool, text: cut(JSON.stringify(args), CALL_TEXT_CHARS) };
+	return { call: { tool, text: cut(JSON.stringify(args), CALL_TEXT_CHARS) }, shownKeys: [] } satisfies ReadCall;
 }
 
 export function displayCallFromText(tool: string, args: string) {
 	try {
-		return displayCall(tool, parseJson(args));
+		return readCall(tool, parseJson(args)).call;
 	} catch (error) {
 		if (!(error instanceof SyntaxError)) throw error;
 
@@ -108,7 +136,7 @@ function stepCall(scope: HistoryScope, entry: HistoryEntry) {
 	switch (entry.kind) {
 		case "tool":
 		case "nested":
-			return displayCall(entry.name ?? "tool", entryArguments(scope.index, entry));
+			return readCall(entry.name ?? "tool", entryArguments(scope.index, entry)).call;
 		case "reply":
 			return { tool: "reply", text: cut(entry.label, REPLY_CHARS) };
 		case "prompt":
@@ -232,56 +260,32 @@ function argumentSpans(lines: string[], args: JsonValue | undefined) {
 	return found;
 }
 
-function shownKeys(call: DisplayCall) {
-	if (call.text !== undefined) return new Set<string>();
-
-	if (call.language === "bash") return new Set(["command"]);
-
-	if (call.language === "javascript") return new Set(["code"]);
-
-	return new Set(["path", "file_path", "content"]);
-}
-
-function codeKey(call: DisplayCall) {
-	if (call.code === undefined) return undefined;
-
-	if (call.language === "bash") return "command";
-
-	return call.language === "javascript" ? "code" : "content";
-}
-
 function markedList(shown: Visible) {
 	if (shown.cutAt === undefined) return shown.lines;
 
 	return [...shown.lines.slice(0, shown.cutAt), CUT_NOTE, ...shown.lines.slice(shown.cutAt)];
 }
 
-function toolOpen(
-	scope: HistoryScope,
-	entry: HistoryEntry,
-	call: DisplayCall,
-	pageCut: PageCut | undefined,
-	running: boolean,
-) {
+function toolOpen(scope: HistoryScope, entry: HistoryEntry, pageCut: PageCut | undefined, running: boolean) {
 	const document = stepDocument(scope, entry, running);
 	const lines = document.lines;
 	const outputLabel = document.labels.at(-1) ?? lines.length;
-	const args = argumentSpans(lines, entryArguments(scope.index, entry));
-	const hidden = shownKeys(call);
-	const key = codeKey(call);
-	const codeSpans = args.find((arg) => arg.key === key)?.value;
+	const recorded = entryArguments(scope.index, entry);
+	const { call, codeKey, shownKeys }: ReadCall = readCall(entry.name ?? "tool", recorded);
+	const args = argumentSpans(lines, recorded);
+	const codeSpans = args.find((arg) => arg.key === codeKey)?.value;
 	const code = codeSpans === undefined ? undefined : visibleSpans(lines, codeSpans, pageCut);
 
 	const rest = visibleSpans(
 		lines,
-		args.flatMap((arg) => (hidden.has(arg.key) ? [] : arg.spans)),
+		args.flatMap((arg) => (shownKeys.includes(arg.key) ? [] : arg.spans)),
 		pageCut,
 	);
 
 	if (!entry.result) return { code, args: rest, output: undefined, total: 0 };
 	let first = outputLabel + 1;
 
-	if (call.language === "javascript" && SCRIPT_HEADER.test(lines[first] ?? "")) first += 3;
+	if (call.language === "javascript" && SCRIPT_HEADER.test(lines[first] ?? "")) first += SCRIPT_HEADER_LINES;
 	const output = visibleSpans(lines, lineSpans(lines, first, lines.length), pageCut);
 
 	return { code, args: rest, output, total: lines.length - first };
@@ -319,7 +323,7 @@ export function openDisplay(scope: HistoryScope, entry: HistoryEntry, name: stri
 		} satisfies StatusDisplay;
 	}
 
-	const opened = toolOpen(scope, entry, step.call, pageCut, running);
+	const opened = toolOpen(scope, entry, pageCut, running);
 	const path = entry.name === "read" && !entry.result?.isError ? step.call.path : undefined;
 	const args = markedList(opened.args);
 

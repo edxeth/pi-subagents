@@ -1,22 +1,62 @@
+import { type Static, Type } from "typebox";
+import { JOB_ID } from "../jobs/log/job-log-place.ts";
 import { type CursorPosition, decodeCursor } from "../text/history-cursor.ts";
+import { SUBAGENT_STATUS_TOOL_NAME } from "../tools/tool-names.ts";
 import { parseSteps, type StepRange } from "./history/step-range.ts";
-import { clip, compileSearch, type SearchPattern } from "./history/search-pattern.ts";
+import { clip, compileSearch, IGNORE_CASE_PREFIX, type SearchPattern } from "./history/search-pattern.ts";
 
-export const MAX_CONTEXT_LINES = 20;
+const MAX_CONTEXT_LINES = 20;
 
 const MAX_SEARCH_CHARS = 1000;
 
-export interface StatusParams {
-	who?: string;
-	steps?: string;
-	search?: string;
-	context?: number;
-	open?: string;
-	cursor?: string;
-	export?: boolean;
+export const StatusSchema = Type.Object({
+	who: Type.Optional(
+		Type.String({
+			description:
+				"One member below you: a child, a grandchild or deeper, by id, tree path (root/lead/fixer) or unique name. Omit for one line per running member below you.",
+		}),
+	),
+	steps: Type.Optional(
+		Type.String({
+			description:
+				'With who: list steps of its history: "120-140", "-20" (the last 20) or "130-" (from 130 on). Excludes open.',
+		}),
+	),
+	search: Type.Optional(
+		Type.String({
+			description: `With who: a JavaScript regular expression; "${IGNORE_CASE_PREFIX}" first for any case. Alone or with steps it lists the matching steps of its session (abandoned branches included), never the log of a job; with open (a step or a job) it shows the matching lines.`,
+		}),
+	),
+	context: Type.Optional(
+		Type.Integer({
+			minimum: 0,
+			maximum: MAX_CONTEXT_LINES,
+			description: `With open and search: lines shown before and after each matching line, at most ${MAX_CONTEXT_LINES}.`,
+		}),
+	),
+	open: Type.Optional(
+		Type.String({
+			description:
+				'With who: one step number from a list or summary, such as "138", or "141.2" for a call inside a script, or a background job id from its summary, such as "j-3f2a". Shows that step, or that job\'s command and whole log, as one line-numbered document.',
+		}),
+	),
+	cursor: Type.Optional(
+		Type.String({ description: "With open: the cursor a previous result gave, to read on from there." }),
+	),
+	export: Type.Optional(
+		Type.Boolean({
+			description:
+				"With who alone: write its transcript to a file and return the path, to hand a long read to a reader subagent.",
+		}),
+	),
+});
+
+interface RetiredArguments {
 	detail?: string;
 	limit?: number;
 }
+
+export type StatusParams = Static<typeof StatusSchema> & RetiredArguments;
 
 interface OpenTarget {
 	who: string;
@@ -43,11 +83,11 @@ export type StatusRequest =
 type ParsedStatusRequest = { kind: "ok"; request: StatusRequest } | { kind: "error"; message: string };
 
 const VALID_FORMS = [
-	"Valid forms of subagent_status, one view per call:",
+	`Valid forms of ${SUBAGENT_STATUS_TOOL_NAME}, one view per call:`,
 	"- {}: one line per running member below you",
 	"- { who }: the summary of one member: state, the running call in full with its output so far, counts, next calls",
 	'- { who, steps: "120-140" | "-20" | "130-" }: one line per step in that range of its history',
-	'- { who, search: "<regex>" } or { who, steps, search }: the steps whose text matches; "(?i)" first for any case',
+	`- { who, search: "<regex>" } or { who, steps, search }: the steps whose text matches; "${IGNORE_CASE_PREFIX}" first for any case`,
 	'- { who, open: "141" }: one step as a line-numbered document (head and tail); sub-numbers like "141.2" name calls inside a script',
 	"- { who, open, cursor }: that document from the cursor a previous result gave",
 	"- { who, open, search, context?, cursor? }: the matching lines of that document, with context lines around them",
@@ -55,14 +95,18 @@ const VALID_FORMS = [
 	"- { who, export: true }: write its transcript to a file for a reader subagent",
 ].join("\n");
 
-const OLD_FORM =
-	'subagent_status has no "detail" or "limit" argument any more: detail "status" is { who }, detail "steps" is { who, steps: "-20" }, detail "transcript" is { who, export: true }.';
+const OLD_FORM = `${SUBAGENT_STATUS_TOOL_NAME} has no "detail" or "limit" argument any more: detail "status" is { who }, detail "steps" is { who, steps: "-20" }, detail "transcript" is { who, export: true }.`;
 
-const KNOWN: ReadonlySet<string> = new Set(["who", "steps", "search", "context", "open", "cursor", "export"]);
+const KNOWN: ReadonlySet<string> = new Set(Object.keys(StatusSchema.properties));
 
 const ENTRY_NUMBER = /^\d{1,9}(\.\d{1,9})*$/;
 
-const JOB_ID = /^(?:job )?(j-[0-9a-f]{1,16})$/;
+const JOB_TARGET = /^(?:job )?(j-.*)$/s;
+
+// WARNING: the id is not checked here: a call row shows it while the arguments still stream in.
+export function namedJob(target: string) {
+	return JOB_TARGET.exec(target)?.[1];
+}
 
 function refuse(message: string) {
 	return { kind: "error", message: `${message}\n${VALID_FORMS}` } satisfies ParsedStatusRequest;
@@ -88,12 +132,12 @@ function searchPattern(search: string | undefined) {
 }
 
 function openRequest(params: StatusParams, who: string, target: string) {
-	const job = JOB_ID.exec(target)?.[1];
+	const job = namedJob(target);
 	const open = job ?? target;
 
-	if (job === undefined && !ENTRY_NUMBER.test(open))
+	if (job === undefined ? !ENTRY_NUMBER.test(target) : !JOB_ID.test(job))
 		return refuse(
-			`open takes one step number such as "138" or "141.2", or a job id such as "j-3f2a", not ${JSON.stringify(clip(open))}.`,
+			`open takes one step number such as "138" or "141.2", or a job id such as "j-3f2a", not ${JSON.stringify(clip(target))}.`,
 		);
 
 	if (params.steps !== undefined) return refuse("steps and open exclude each other: a list or one opened step.");

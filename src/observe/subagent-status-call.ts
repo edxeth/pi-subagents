@@ -1,3 +1,4 @@
+import { SUBAGENT_STATUS_TOOL_NAME } from "../tools/tool-names.ts";
 import type { StatusParams } from "./subagent-status-request.ts";
 
 export function subagentStatusCall(params: StatusParams & { who: string }) {
@@ -5,5 +6,5 @@ export function subagentStatusCall(params: StatusParams & { who: string }) {
 		value === undefined ? [] : [`${name}: ${JSON.stringify(value)}`],
 	);
 
-	return `subagent_status({ ${fields.join(", ")} })`;
+	return `${SUBAGENT_STATUS_TOOL_NAME}({ ${fields.join(", ")} })`;
 }

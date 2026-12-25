@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getTranscriptExportsRoot } from "../cache-paths.ts";
-import type { ObservedChild } from "./child-state-health.ts";
+import { childLabel, type ObservedChild } from "./child-state-health.ts";
 import {
 	pruneTranscriptExports,
 	removeObserverTranscriptExports,
@@ -8,7 +8,8 @@ import {
 	TRANSCRIPT_EXPORTS_MAX_BYTES,
 	transcriptExportPath,
 } from "./transcript-export-lifetime.ts";
-import { readChildStateSidecar } from "../child-state/child-state-sidecar.ts";
+import { type ChildStateRead, readChildStateSidecar } from "../child-state/child-state-sidecar.ts";
+import { SUBAGENT_STATUS_TOOL_NAME } from "../tools/tool-names.ts";
 
 export interface TranscriptObserver {
 	cwd: string;
@@ -18,6 +19,14 @@ export interface TranscriptObserver {
 const HOUR_MS = 3_600_000;
 
 const MIB = 1024 * 1024;
+
+export const NO_TRANSCRIPT = "not available: this child runs with no-session and writes no transcript.";
+
+export const NO_TRANSCRIPT_YET = "no transcript yet: Pi writes the session file after the child's first reply.";
+
+export function writesNoTranscript(child: ObservedChild, read: ChildStateRead) {
+	return child.noSession || (read.kind === "ok" && !read.state.transcript);
+}
 
 interface TranscriptView {
 	body: string;
@@ -38,12 +47,11 @@ export async function transcriptView(
 	now: number,
 	signal?: AbortSignal,
 ) {
-	const label = `${child.name} [${child.id}]`;
+	const label = childLabel(child);
 	const read = readChildStateSidecar(child.sessionFile);
-	const state = read.kind === "ok" ? read.state : undefined;
 
-	if (child.noSession || state?.transcript === false) {
-		const body = `${label} transcript: not available: this child runs with no-session and writes no transcript. Use its summary, subagent_status({ who }).`;
+	if (writesNoTranscript(child, read)) {
+		const body = `${label} transcript: ${NO_TRANSCRIPT} Use its summary, ${SUBAGENT_STATUS_TOOL_NAME}({ who }).`;
 
 		return { body, fingerprint: "no-session" } satisfies TranscriptView;
 	}
@@ -60,7 +68,7 @@ export async function transcriptView(
 	const exported = writeTranscriptExport(
 		{
 			sessionFile: child.sessionFile,
-			branchMove: state?.branchMove,
+			branchMove: read.kind === "ok" ? read.state.branchMove : undefined,
 			child: { id: child.id, name: child.name, agent: child.agent },
 		},
 		path,
@@ -69,7 +77,7 @@ export async function transcriptView(
 	);
 
 	if (exported.kind === "missing") {
-		const body = `${label} transcript: no transcript yet: Pi writes the session file after the child's first reply.`;
+		const body = `${label} transcript: ${NO_TRANSCRIPT_YET}`;
 
 		return { body, fingerprint: "missing" } satisfies TranscriptView;
 	}
@@ -82,7 +90,7 @@ export async function transcriptView(
 		return { body, fingerprint: `too-large:${exported.bytes}` } satisfies TranscriptView;
 	}
 
-	pruneTranscriptExports(getTranscriptExportsRoot(observer.cwd), now, { keep: path });
+	pruneTranscriptExports(getTranscriptExportsRoot(observer.cwd), now, path);
 	const cut = exported.cappedToolResults > 0 ? ` (${exported.cappedToolResults} cut)` : "";
 
 	const body = [

@@ -133,8 +133,8 @@ export function plainRow(line: string) {
 	return [line === CUT_ROW ? CUT_NOTE : line];
 }
 
-export function styledPreview(lines: string[], paint: Paint, keep: "start" | "end" = "start", indent = "") {
-	return preview(lines, { plainOf: (line) => [line], styleOf: (shown) => shown, keep, indent, clip: clipLine }, paint);
+export function styledPreview(lines: string[], paint: Paint) {
+	return preview(lines, { plainOf: (line) => [line], styleOf: (shown) => shown, clip: clipLine }, paint);
 }
 
 export function plainCode(code: string) {

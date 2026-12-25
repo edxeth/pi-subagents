@@ -17,6 +17,9 @@ export function inlineText(text: string) {
 	return untrustedText(text).replace(/\n/g, "\\n").replace(/\t/g, "\\t");
 }
 
+// WARNING: name every field and spread none: a field added to a display type then fails to compile until it is escaped here.
+type EveryField<T> = { [K in keyof Required<T>]: T[K] };
+
 function safeList(lines: string[]) {
 	return lines.map(untrustedText);
 }
@@ -32,62 +35,71 @@ function safeCall(call: DisplayCall) {
 		language: call.language,
 		path: safeOptional(call.path),
 		text: safeOptional(call.text),
-	} satisfies DisplayCall;
+	} satisfies EveryField<DisplayCall>;
 }
 
 function safeStep(step: DisplayStep) {
 	return {
-		...step,
 		number: untrustedText(step.number),
+		depth: step.depth,
 		call: safeCall(step.call),
+		state: step.state,
 		note: untrustedText(step.note),
 		match: safeOptional(step.match),
-	} satisfies DisplayStep;
+	} satisfies EveryField<DisplayStep>;
 }
 
 function safeOutput(output: DisplayOutput | undefined) {
 	if (output === undefined) return undefined;
 
-	return { ...output, lines: safeList(output.lines), path: safeOptional(output.path), more: safeOptional(output.more) };
+	return {
+		lines: safeList(output.lines),
+		path: safeOptional(output.path),
+		more: safeOptional(output.more),
+		tail: output.tail,
+		cutAt: output.cutAt,
+		total: output.total,
+	} satisfies EveryField<DisplayOutput>;
 }
 
 function safeJob(job: DisplayJob) {
-	const safe: DisplayJob = {
-		...job,
+	return {
 		id: untrustedText(job.id),
+		title: job.title === undefined ? undefined : shownTitle(job.title),
+		state: job.state,
 		call: safeCall(job.call),
 		note: untrustedText(job.note),
 		output: job.output === undefined ? undefined : safeList(job.output),
-	};
-
-	if (job.title !== undefined) safe.title = shownTitle(job.title);
-
-	return safe;
+	} satisfies EveryField<DisplayJob>;
 }
 
 function safeRow(row: DisplayRosterRow) {
 	return {
-		...row,
 		name: untrustedText(row.name),
 		agent: safeOptional(row.agent),
 		path: safeOptional(row.path),
+		state: row.state,
 		text: untrustedText(row.text),
-	} satisfies DisplayRosterRow;
+	} satisfies EveryField<DisplayRosterRow>;
 }
+
+type EveryFieldOf<Kind extends StatusDisplay["kind"]> = EveryField<Extract<StatusDisplay, { kind: Kind }>>;
 
 export function safeDisplay(display: StatusDisplay) {
 	switch (display.kind) {
 		case "roster":
 			return {
-				...display,
+				kind: display.kind,
 				label: untrustedText(display.label),
 				rows: display.rows.map(safeRow),
+				more: display.more,
 				notes: display.notes === undefined ? undefined : safeList(display.notes),
-			} satisfies StatusDisplay;
+			} satisfies EveryFieldOf<"roster">;
 		case "summary":
 			return {
-				...display,
+				kind: display.kind,
 				name: untrustedText(display.name),
+				state: display.state,
 				headline: untrustedText(display.headline),
 				call: display.call === undefined ? undefined : safeCall(display.call),
 				output: safeOutput(display.output),
@@ -95,29 +107,35 @@ export function safeDisplay(display: StatusDisplay) {
 				reply: safeOptional(display.reply),
 				failure: safeOptional(display.failure),
 				jobs: display.jobs?.map(safeJob),
-			} satisfies StatusDisplay;
+			} satisfies EveryFieldOf<"summary">;
 		case "steps":
 			return {
-				...display,
+				kind: display.kind,
 				name: untrustedText(display.name),
+				search: display.search,
 				steps: display.steps.map(safeStep),
 				more: safeOptional(display.more),
 				notes: safeList(display.notes),
-			} satisfies StatusDisplay;
+			} satisfies EveryFieldOf<"steps">;
 		case "open":
 			return {
-				...display,
+				kind: display.kind,
 				name: untrustedText(display.name),
 				title: display.title === undefined ? undefined : shownTitle(display.title),
 				step: safeStep(display.step),
 				code: display.code === undefined ? undefined : safeCall(display.code),
+				codeCutAt: display.codeCutAt,
 				args: display.args === undefined ? undefined : safeList(display.args),
 				calls: display.calls?.map(safeStep),
 				output: safeOutput(display.output),
 				notes: display.notes === undefined ? undefined : safeList(display.notes),
 				more: safeOptional(display.more),
-			} satisfies StatusDisplay;
+			} satisfies EveryFieldOf<"open">;
 		default:
-			return { ...display, text: untrustedText(display.text) } satisfies StatusDisplay;
+			return {
+				kind: display.kind,
+				tone: display.tone,
+				text: untrustedText(display.text),
+			} satisfies EveryFieldOf<"note">;
 	}
 }
