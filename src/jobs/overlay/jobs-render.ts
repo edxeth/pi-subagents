@@ -28,7 +28,7 @@ const COMMAND_INSET = 6;
 // WARNING: the same for a title row and the meta row under it, which start three columns in.
 const TITLE_INSET = 4;
 
-// WARNING: README (/jobs overlay): a result line wraps to at most this many rows.
+// WARNING: a result line wraps to at most this many rows.
 const RESULT_ROWS_MAX = 2;
 
 const HINT_SEPARATOR = "  ·  ";

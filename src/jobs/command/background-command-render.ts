@@ -247,7 +247,7 @@ function listEntries(jobs: DisplayJob[], paint: Paint, width: number) {
 	return jobs.flatMap((job, index) => entryRows(job, heads[index], paint, width, { name: "id" }));
 }
 
-// WARNING: README (exec_command) promises at most PREVIEW_LINES rows of whole entries at the terminal's width, the newest, plus a hint.
+// WARNING: at most PREVIEW_LINES rows of whole entries at the terminal's width, the newest, plus a hint.
 function listRows(jobs: BackgroundJobRow[], paint: Paint, width: number) {
 	const all = jobs.map(displayJob);
 

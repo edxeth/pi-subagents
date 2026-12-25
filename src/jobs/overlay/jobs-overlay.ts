@@ -82,7 +82,7 @@ export class JobsOverlay implements Component {
 	private screen: "list" | "job" = "list";
 	private readonly scroll = new LogScroll();
 	private sheet: Sheet | undefined;
-	// WARNING: README (`b`): the move sheet whose whole limit is on screen, and the terminal's size then; undefined once its draft changes.
+	// WARNING: the move sheet whose whole limit is on screen, and the terminal's size then; undefined once its draft changes.
 	private limitDrawn: { sheet: Sheet; columns: number; rows: number } | undefined;
 	private result: ShownResult | undefined;
 	private cancelResult: (() => void) | undefined;
@@ -290,7 +290,7 @@ export class JobsOverlay implements Component {
 		else this.sheet = { kind: "move", ...this.newDraft(), job, sending: false };
 	}
 
-	// WARNING: README (`b`): Enter moves only while the whole limit fits beside the draft as it is now, and after a render drew it at this size: a key pressed before that render, or after a resize, moves nothing.
+	// WARNING: Enter moves only while the whole limit fits beside the draft as it is now, and after a render drew it at this size: a key pressed before that render, or after a resize, moves nothing.
 	private moveRefusal(sheet: Sheet) {
 		const { columns, rows } = this.ui.tui.terminal;
 
@@ -341,7 +341,7 @@ export class JobsOverlay implements Component {
 
 		if (result.kind !== "error" || (sheet.kind === "move" && !listed)) this.sheet = undefined;
 
-		// WARNING: a moved call of this session hands the selection to its job, which takes the row's place (README, /jobs overlay).
+		// WARNING: a moved call of this session hands the selection to its job, which takes the row's place.
 		if (result.jobId !== undefined && sheet.job.owner.kind === "own") {
 			this.own = this.data.own();
 			this.selected = ownJobKey(result.jobId);
@@ -383,7 +383,7 @@ export class JobsOverlay implements Component {
 		void this.submit(sheet, (signal) => this.data.send(sheet.job, text.trim(), evidence, signal));
 	}
 
-	// WARNING: README (keybindings): the overlay's own controls and a focused text field take a key first; a configured jobs.list.toggle key closes the overlay only when none of them used it.
+	// WARNING: the overlay's own controls and a focused text field take a key first; a configured jobs.list.toggle key closes the overlay only when none of them used it.
 	handleInput(data: string) {
 		if (this.finished) return;
 

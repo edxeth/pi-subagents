@@ -109,7 +109,7 @@ function linesSection(lines: readonly string[], kept: number, logPath: string) {
 	return `Its last ${counted} (${left} earlier left out for size; the whole log is ${logPath}):\n${shown}`;
 }
 
-// WARNING: the same three cases the exit message tells apart (README, exec_command): nothing written, no line break in the window read, a log that cannot be read.
+// WARNING: the same three cases the exit message tells apart: nothing written, no line break in the window read, a log that cannot be read.
 function evidenceText(evidence: LogEvidence, logPath: string) {
 	switch (evidence.kind) {
 		case "empty":

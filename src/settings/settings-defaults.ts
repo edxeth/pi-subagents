@@ -17,7 +17,7 @@ function withMissingEntries(value: JsonValue | undefined, entries: SettingDefaul
 	return missing.length === 0 ? undefined : { ...written, ...Object.fromEntries(missing) };
 }
 
-// WARNING: README (UI, keybindings): fills in what pi-subagents.json leaves out, so the file shows every setting the operator can change; one read and one write for all of them, without a notice. A file that cannot be read or written, and a keybindings or panels value that is not an object, keep what the operator wrote.
+// WARNING: fills in what pi-subagents.json leaves out, so the file shows every setting the operator can change; one read and one write for all of them, without a notice. A file that cannot be read or written, and a keybindings or panels value that is not an object, keep what the operator wrote.
 function addMissingDefaults(agentDir: string, defaults: readonly SettingDefaults[]) {
 	const read = readSubagentsSettings(agentDir);
 

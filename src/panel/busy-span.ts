@@ -1,6 +1,6 @@
 import type { BackgroundJob } from "../jobs/background-jobs.ts";
 
-// WARNING: README (UI, Jobs widget): a panel header's time counts from the start of the current unbroken stretch in which at least one of its items ran, so it never drops while something runs; it starts over once nothing runs.
+// WARNING: a panel header's time counts from the start of the current unbroken stretch in which at least one of its items ran, so it never drops while something runs; it starts over once nothing runs.
 
 export interface BusySpan {
 	since: number | undefined;

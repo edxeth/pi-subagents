@@ -102,7 +102,7 @@ void describe("the receiver's one wake decision (ADR 0006, Delivery by receiver 
 		assert.equal(decideDelivery({ kind: "note", replyTo: QUESTION }, "sibling", open).deliveredAs, "note");
 	});
 
-	void it("follows the documented delivery table row by row, each expected row written from README (Messages, Limits) and ADR 0006 (Delivery by receiver state) (review F19)", () => {
+	void it("follows the delivery table of ADR 0006 (Delivery by receiver state) row by row (review F19)", () => {
 		const open = { ...IDLE, openQuestionId: QUESTION };
 		const running = { ...IDLE, activity: "running" } satisfies ReceiverWakeState;
 		const waiting = { ...running, openQuestionId: QUESTION, awaitingAnswer: true };

@@ -34,7 +34,7 @@ function readSettings(dir: string) {
 	return JSON.parse(readFileSync(join(dir, "pi-subagents.json"), "utf8"));
 }
 
-void describe("defaults written into pi-subagents.json at a top-level TUI session start (README: UI, Keybindings)", () => {
+void describe("defaults written into pi-subagents.json at a top-level TUI session start", () => {
 	void it("adds each keybinding action and panel the file leaves out, keeps what the operator wrote and the other keys, and shows no notice", () => {
 		const dir = createTestDir();
 		const file = join(dir, "pi-subagents.json");

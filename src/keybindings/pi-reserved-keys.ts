@@ -84,7 +84,7 @@ function detectWindowsKeys() {
 	}
 }
 
-// WARNING: README (pi-subagents.json, keybindings) and Pi's keybindings.json take the same value: one key or a list of keys.
+// WARNING: the keybindings of pi-subagents.json (docs/reference/settings.md) and Pi's keybindings.json take the same value: one key or a list of keys.
 export function readKeyList(value: JsonValue | undefined) {
 	const one = readJsonString(value);
 

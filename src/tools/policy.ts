@@ -95,7 +95,7 @@ export function getSelectedTools(tools: string | undefined) {
 	return mode === "modifiers" ? getNetAddedTools(commaSeparated(tools)) : [];
 }
 
-// WARNING: README (exec_command) gives the rule: the exact name in an allowlist, or +exec_command not undone by a later -exec_command; a pattern never opts in, and any deny-tools entry that matches it wins.
+// WARNING: only the exact name in an allowlist, or +exec_command, opts in; a pattern never opts in, and deny-tools wins. A later -exec_command undoes +exec_command, and any deny-tools entry that matches the name counts.
 export function execCommandOptedIn(tools: string | undefined, deniedTools: DeniedTools) {
 	return !isToolDenied(deniedTools, EXEC_COMMAND_TOOL_NAME) && getSelectedTools(tools).includes(EXEC_COMMAND_TOOL_NAME);
 }

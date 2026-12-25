@@ -33,7 +33,7 @@ function heldCommand() {
 	return { execute: () => running, finish: () => finish() };
 }
 
-void describe("a session where the move code cannot load (README: moving a child's command)", () => {
+void describe("a session where the move code cannot load", () => {
 	void it("refuses the move with the load failure and keeps the command in the foreground", async () => {
 		const command = heldCommand();
 

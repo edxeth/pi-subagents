@@ -87,7 +87,7 @@ interface Body {
 	afterCall: number;
 }
 
-// WARNING: the collapsed block holds at most PREVIEW_LINES rows at the current width, hint included, and only whole job entries (README: Observing children).
+// WARNING: the collapsed block holds at most PREVIEW_LINES rows at the current width, hint included, and only whole job entries.
 function collapsedBody(
 	display: Extract<StatusDisplay, { kind: "summary" }>,
 	paint: Paint,

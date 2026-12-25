@@ -258,7 +258,7 @@ function createParentSessionController(api: OrchestratorRuntimeAPI, agentDir: st
 
 			started = true;
 
-			// WARNING: README (orchestrator mode): only a bad PI_ORCHESTRATOR_MODE is said; a bad orchestratorDefault in pi-subagents.json falls back to off without a notice, like every other setting in that file.
+			// WARNING: only a bad PI_ORCHESTRATOR_MODE is said; a bad orchestratorDefault in pi-subagents.json falls back to off without a notice, like every other setting in that file.
 			if (defaults.environmentError !== undefined) notifyError(ctx, defaults.environmentError);
 		},
 		handleSessionTree(ctx) {

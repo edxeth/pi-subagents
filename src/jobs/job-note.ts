@@ -17,7 +17,7 @@ export type JobStateFacts = Pick<
 
 const MS_PER_SECOND = 1000;
 
-// WARNING: README (exec_command): a running job with a time limit reads `running 34s of 30m 0s`; a subagent's state file records no limit.
+// WARNING: a running job with a time limit reads `running 34s of 30m 0s`; a subagent's state file records no limit.
 export function runningTime(job: Pick<JobStateFacts, "startedAt" | "timeLimitMs">, now: number) {
 	const ran = age(job.startedAt, now);
 
