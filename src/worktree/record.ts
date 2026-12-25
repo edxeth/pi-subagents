@@ -1,6 +1,6 @@
 import { mkdir, readFile, rm, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { Type } from "typebox";
+import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import { ChildWorktreeError } from "./errors.ts";
 import { assertProcessIdentity, PROCESS_IDENTITY_SCHEMA, type ProcessIdentity } from "./liveness.ts";
@@ -13,26 +13,6 @@ import {
 	RECORD_FILE,
 	replaceFile,
 } from "./record-files.ts";
-
-export type WorktreeOwner =
-	| { kind: "session"; sessionFile: string }
-	| { kind: "vf-run"; runId: string; runDir: string };
-
-export type WorktreeLifecycleState = "launching" | "running" | "restarting" | "stopping" | "stopped" | "captured";
-
-export interface WorktreeRecord {
-	childSessionId: string;
-	childId: string;
-	agent: string;
-	branch: string;
-	snapshotCommit: string;
-	lastCaptureCommit: string | null;
-	parentRoot: string;
-	relativeCwd: string;
-	worktreePath: string;
-	owner: WorktreeOwner;
-	state: WorktreeLifecycleState;
-}
 
 const NON_EMPTY_STRING = Type.String({ minLength: 1 });
 
@@ -59,6 +39,12 @@ const RECORD_SCHEMA = Type.Object({
 		Type.Literal("captured"),
 	]),
 });
+
+export type WorktreeRecord = Static<typeof RECORD_SCHEMA>;
+
+export type WorktreeOwner = WorktreeRecord["owner"];
+
+export type WorktreeLifecycleState = WorktreeRecord["state"];
 
 function malformed(file: string, reason: string) {
 	return new ChildWorktreeError("malformed-record", `the worktree record file ${file} cannot be used: ${reason}`);

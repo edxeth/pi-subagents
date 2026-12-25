@@ -1,13 +1,8 @@
-import { Type } from "typebox";
+import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import { readSidecar, replaceSidecar, sessionSidecarPath } from "../../session/session-sidecars.ts";
 import type { RunningSubagent } from "../../types.ts";
 import type { WorktreeRecord } from "../record.ts";
-
-export interface WorktreeSidecar {
-	lastCaptureCommit: string | null;
-	handoffWithChangesDelivered: boolean;
-}
 
 export interface ChangesDelivery {
 	sessionFile: string;
@@ -18,6 +13,8 @@ const SIDECAR_SCHEMA = Type.Object({
 	lastCaptureCommit: Type.Union([Type.String({ minLength: 1 }), Type.Null()]),
 	handoffWithChangesDelivered: Type.Boolean(),
 });
+
+export type WorktreeSidecar = Static<typeof SIDECAR_SCHEMA>;
 
 export function getWorktreeSidecarPath(sessionFile: string) {
 	return sessionSidecarPath(sessionFile, "worktree");
