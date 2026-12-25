@@ -1,5 +1,4 @@
 import { existsSync } from "node:fs";
-import { getTerminalAssistantSummary, shouldReapStableTerminalSummary } from "../../agents/titles.ts";
 import { consumeSubagentExitSignal } from "../../mux.ts";
 import {
 	createProcessGroupInspector,
@@ -25,6 +24,7 @@ import {
 	spawnFailureResult,
 } from "./run-result.ts";
 import { type Generation, type GenerationOutcome, type RunWatchRuntime, watchRun } from "./run-watch.ts";
+import { getTerminalAssistantSummary, shouldReapStableTerminalSummary } from "./terminal-summary.ts";
 
 export interface BackgroundWatchRuntime extends RunWatchRuntime {
 	terminateBackgroundChildProcess(running: RunningSubagent, signal: NodeJS.Signals): void;

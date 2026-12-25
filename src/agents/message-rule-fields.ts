@@ -1,3 +1,4 @@
+import type { FrontmatterField } from "./frontmatter.ts";
 import { formatMessageRule, type MessageRule, parseMessageRule, SELECTOR_KEYWORDS } from "./message-rule-syntax.ts";
 
 const MESSAGE_RULE_KEYS = ["message-to", "message-from"] as const;
@@ -6,31 +7,14 @@ type MessageRuleKey = (typeof MESSAGE_RULE_KEYS)[number];
 
 const RESERVED_KEY_PREFIXES = ["message", "observ"];
 
-const BARE_KEY_LINE = /^([^\s:#][^:]*):(.*)$/;
-
-const QUOTED_KEY_LINE = /^(?:"([^"]*)"|'([^']*)')\s*:(.*)$/;
-
-function frontmatterEntry(line: string) {
-	const quoted = QUOTED_KEY_LINE.exec(line);
-
-	if (quoted) return { key: quoted[1] ?? quoted[2], value: quoted[3].trim() };
-	const bare = BARE_KEY_LINE.exec(line);
-
-	return bare ? { key: bare[1].trim(), value: bare[2].trim() } : undefined;
-}
-
 function fail(key: MessageRuleKey, reason: string, raw: string, path: string): never {
 	throw new Error(`${key}: ${reason} (got ${JSON.stringify(raw)}) in ${path}.`);
 }
 
-function scanMessageRuleValues(frontmatter: string, path: string) {
+function messageRuleValues(fields: readonly FrontmatterField[], path: string) {
 	const values = new Map<MessageRuleKey, string>();
 
-	for (const line of frontmatter.split(/\r?\n/)) {
-		const entry = frontmatterEntry(line);
-
-		if (!entry) continue;
-		const { key, value: raw } = entry;
+	for (const { key, value: raw = "" } of fields) {
 		const known = MESSAGE_RULE_KEYS.find((messageKey) => messageKey === key);
 
 		if (known !== undefined) {
@@ -59,18 +43,13 @@ function readRule(raw: string | undefined, key: MessageRuleKey, path: string) {
 	}
 }
 
-interface MessageRuleFields {
-	messageTo: MessageRule | undefined;
-	messageFrom: MessageRule | undefined;
-}
-
-export function readMessageRuleFields(frontmatter: string, path: string) {
-	const values = scanMessageRuleValues(frontmatter, path);
+export function readMessageRuleFields(fields: readonly FrontmatterField[], path: string) {
+	const values = messageRuleValues(fields, path);
 
 	return {
 		messageTo: readRule(values.get("message-to"), "message-to", path),
 		messageFrom: readRule(values.get("message-from"), "message-from", path),
-	} satisfies MessageRuleFields;
+	};
 }
 
 export function assertAgentNameIsNotSelectorKeyword(name: string, path: string) {

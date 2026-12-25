@@ -2,7 +2,7 @@ import { parseTimeoutWarnThreshold } from "./child-launch-env.ts";
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
 import { join } from "node:path";
 import type { AgentDefaults } from "../agents/definitions.ts";
-import { getAgentConfigDir } from "../agents/definitions.ts";
+import { getAgentConfigDir } from "../agents/config-dir.ts";
 import { herdrAppRequiredMessage, isHerdrAppSetup } from "../mux.ts";
 import type { ResumeMode } from "../session/session-files.ts";
 import type { ParentClosePolicy, RunningSubagent, SubagentParamsInput, SubagentTimeoutBudget } from "../types.ts";

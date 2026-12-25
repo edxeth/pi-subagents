@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseEnvString } from "../launch/process/env.ts";
-import { getAgentConfigDir, trustedProjectAgentsDir } from "../agents/definitions.ts";
+import { getAgentConfigDir, trustedProjectAgentsDir } from "../agents/config-dir.ts";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { isJsonObject, parseJson, readJsonObject, type JsonValue } from "../session/session-json.ts";

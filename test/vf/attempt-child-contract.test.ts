@@ -5,7 +5,6 @@ import { afterEach, describe, it } from "node:test";
 import { loadAgentDefaults } from "../../src/agents/definitions.ts";
 import { getProjectName } from "../../src/cache-paths.ts";
 import type { SubagentLaunchContext } from "../../src/launch/prep.ts";
-import { resolveSubagentCwd } from "../../src/launch/process/runtime-paths.ts";
 import { WORKTREE_NOTE_SECTION } from "../../src/worktree/lifecycle/worktree-child-hooks.ts";
 import { cancelVerifiedRun } from "../../src/vf/run/client.ts";
 import { launchVerifiedFanOut } from "../../src/vf/run/launch.ts";
@@ -126,7 +125,7 @@ void describe("verified fan-out attempts get the worktree child contract", () =>
 
 	void it("gives every attempt its worktree env, the repository root, and the source skills, and the attempt's child extension gets the worktree note", async () => {
 		const { repo, parent, fakePi, captureDir, probe, ctx } = setupProject();
-		const agentDefs = loadAgentDefaults("vf-worker", undefined, repo, resolveSubagentCwd, repo);
+		const agentDefs = loadAgentDefaults("vf-worker", repo, repo);
 		assert.ok(agentDefs, "the vf-worker agent loads");
 		process.env.PI_SUBAGENT_PI_COMMAND = fakePi;
 		process.env.PI_SUBAGENT_VF_MOCK_VERIFIER = JSON.stringify({ goodMarker: "VF-GOOD", midMarker: "VF-MID" });

@@ -42,7 +42,7 @@ function useHerdrAppPane() {
 }
 
 function roster(callerHasUI: boolean) {
-	const list = getAgentListEntries(createTestDir(), null, () => "lineage-only", {
+	const list = getAgentListEntries(createTestDir(), null, {
 		callerAgent: null,
 		callerSpawnable: true,
 		callerHasUI,
@@ -76,7 +76,7 @@ void describe("roster outside the Herdr app setup", () => {
 		writeAgents();
 		process.env.PATH = "/usr/bin:/bin";
 
-		const list = getAgentListEntries(createTestDir(), null, () => "lineage-only", {
+		const list = getAgentListEntries(createTestDir(), null, {
 			callerAgent: null,
 			callerSpawnable: true,
 			callerHasUI: false,

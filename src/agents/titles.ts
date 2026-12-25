@@ -1,5 +1,5 @@
 import { agentTag } from "./agent-tag.ts";
-import type { SessionContentBlock, SessionEntryLike, SubagentParamsInput } from "../types.ts";
+import type { SubagentParamsInput } from "../types.ts";
 
 const DISABLE_TITLES_ENV = "PI_SUBAGENT_DISABLE_SESSION_TITLES";
 
@@ -60,9 +60,7 @@ function stripOuterQuotes(value: string) {
 }
 
 function collapseWhitespace(value: string) {
-	let collapsed = value.replace(/[\r\n]+/g, " ");
-
-	return collapsed.replace(/\s+/g, " ");
+	return value.replace(/\s+/g, " ");
 }
 
 function cleanSubagentSessionTitleDescription(raw: string) {
@@ -122,33 +120,4 @@ export function buildSubagentSessionTitle(params: SubagentTitleParams) {
 	const description = getSubagentDisplayTitle(params);
 
 	return description ? `${agentTag(agentType)} ${description}` : agentTag(agentType);
-}
-
-function terminalAssistantTexts(message: { content?: SessionContentBlock[] }) {
-	return (message.content ?? []).flatMap((block) =>
-		block.type === "text" && block.text !== undefined && block.text.trim() !== "" ? [block.text] : [],
-	);
-}
-
-export function getTerminalAssistantSummary(entries: SessionEntryLike[]) {
-	for (let i = entries.length - 1; i >= 0; i--) {
-		const entry = entries[i];
-
-		if (entry.type !== "message") continue;
-		const message = entry.message;
-
-		if (message?.role !== "assistant") return null;
-
-		if (message.stopReason === "toolUse") return null;
-
-		const texts = terminalAssistantTexts(message);
-
-		return texts.length > 0 ? texts.join("\n") : null;
-	}
-
-	return null;
-}
-
-export function shouldReapStableTerminalSummary(running: Pick<{ autoExit?: boolean }, "autoExit">) {
-	return running.autoExit === true;
 }

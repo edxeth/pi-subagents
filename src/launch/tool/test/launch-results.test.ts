@@ -31,7 +31,7 @@ import {
 	markSubagentBatchBlocking,
 	requestSubagentBatchStop,
 } from "../../../child-run/coordinator-turn-stop.ts";
-import { renderAgentListSection } from "../../../agents/agent-list.ts";
+import { renderAgentListSection } from "../../../agents/agent-list-prompt.ts";
 
 isolateAmbientSpawnGrant();
 

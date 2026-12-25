@@ -10,7 +10,7 @@ import {
 	writeFileSync,
 } from "../../../test/support/index.ts";
 import { agentListEntriesFor } from "../../../test/support/agent-catalog.ts";
-import { renderAgentListSection } from "../agent-list.ts";
+import { renderAgentListSection } from "../agent-list-prompt.ts";
 import { resetSubagentState } from "../../../test/support/running-subagents.ts";
 
 function loadDefinition(frontmatter: string) {

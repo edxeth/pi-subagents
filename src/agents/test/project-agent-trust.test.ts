@@ -31,9 +31,16 @@ function catalogNames(
 	trustSource: Parameters<typeof trustedAgentProjectCwd>[0],
 	cliArgs: readonly string[] = [],
 ) {
-	return getEffectiveAgentDefinitions(cwd, { trustedProjectCwd: trustedAgentProjectCwd(trustSource, cliArgs) }).map(
-		(agent) => agent.name,
-	);
+	const originalArgv = process.argv;
+	process.argv = ["node", "pi", ...cliArgs];
+
+	try {
+		return getEffectiveAgentDefinitions(cwd, { trustedProjectCwd: trustedAgentProjectCwd(trustSource) }).map(
+			(agent) => agent.name,
+		);
+	} finally {
+		process.argv = originalArgv;
+	}
 }
 
 void describe("project .pi/agents load only on Pi's runtime trust plus --approve or a saved trust decision (fail closed)", () => {

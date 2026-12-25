@@ -16,7 +16,7 @@ export function agentListEntriesFor(
 	trustedProjectCwd: string | null = null,
 	callerHasUI = false,
 ) {
-	return getAgentListEntries(baseCwd, trustedProjectCwd, taskSessionModeOf, {
+	return getAgentListEntries(baseCwd, trustedProjectCwd, {
 		callerAgent: null,
 		callerSpawnable: true,
 		callerHasUI,

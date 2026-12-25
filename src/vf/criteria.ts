@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { getAgentConfigDir, trustedProjectAgentsDir } from "../agents/definitions.ts";
+import { getAgentConfigDir, trustedProjectAgentsDir } from "../agents/config-dir.ts";
 
 export const BUILTIN_VERIFIER_CRITERIA_NAMES = ["generic", "code-change", "research"] as const;
 

@@ -1,13 +1,5 @@
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
-
-export function parseAllowedModels(raw: string | undefined) {
-	if (!raw?.trim()) return [];
-
-	return raw
-		.split(",")
-		.map((entry) => entry.trim())
-		.filter(Boolean);
-}
+import { commaSeparated } from "./frontmatter.ts";
 
 export interface ModelRefParts {
 	model: string;
@@ -111,7 +103,7 @@ export function assertModelAllowed(
 	implicitAllowed: ModelRefParts[] = [],
 	isKnownModel?: IsKnownModel,
 ) {
-	const explicitAllowedModels = parseAllowedModels(allowedModelsRaw);
+	const explicitAllowedModels = commaSeparated(allowedModelsRaw);
 
 	if (explicitAllowedModels.length === 0) return;
 

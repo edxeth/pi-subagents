@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { loadAgentDefaults } from "../../src/agents/definitions.ts";
 import type { SubagentLaunchContext } from "../../src/launch/prep.ts";
-import { resolveSubagentCwd } from "../../src/launch/process/runtime-paths.ts";
 import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/resume/resume-service.ts";
 import { getLiveSlotCount } from "../../src/launch/spawn-width.ts";
 import { readSubagentLaunchMetadata } from "../../src/session/launch-metadata-reader.ts";
@@ -171,7 +170,7 @@ void describe("verifier attempt sessions are not resumable", () => {
 
 	void it("refuses a standalone attempt from another project after its run folder is gone", async () => {
 		const { repo, fakePi, captureDir, ctx } = setupProject("session-mode: standalone\n");
-		const agentDefs = loadAgentDefaults("vf-worker", undefined, repo, resolveSubagentCwd, repo);
+		const agentDefs = loadAgentDefaults("vf-worker", repo, repo);
 		assert.ok(agentDefs, "the vf-worker agent loads");
 		useAttemptEnv(fakePi, captureDir);
 
@@ -220,7 +219,7 @@ void describe("verifier attempt sessions are not resumable", () => {
 
 	void it("refuses a live attempt of a real launch from a parent without the verifier env, and changes nothing", async () => {
 		const { repo, fakePi, captureDir, ctx } = setupProject();
-		const agentDefs = loadAgentDefaults("vf-worker", undefined, repo, resolveSubagentCwd, repo);
+		const agentDefs = loadAgentDefaults("vf-worker", repo, repo);
 		assert.ok(agentDefs, "the vf-worker agent loads");
 		useAttemptEnv(fakePi, captureDir);
 		process.env.TEST_DELAY_BEFORE_MS = ATTEMPT_WAIT_MS;

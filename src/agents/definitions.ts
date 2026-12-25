@@ -1,15 +1,14 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { normalizeVerifierModelRef } from "../vf/model-ref.ts";
-import { getAgentConfigDir } from "./config-dir.ts";
+import { getAgentConfigDir, projectAgentsDir, trustedProjectAgentsDir } from "./config-dir.ts";
+import { commaSeparated, type Frontmatter, readFrontmatter, withFrontmatterField } from "./frontmatter.ts";
 import {
 	assertAgentNameIsNotSelectorKeyword,
 	assertMessageRuleAgentsKnown,
 	readMessageRuleFields,
 } from "./message-rule-fields.ts";
 import type { MessageRule } from "./message-rule-syntax.ts";
-
-export { getAgentConfigDir } from "./config-dir.ts";
 
 export interface AgentDefaults {
 	enabled?: boolean;
@@ -63,285 +62,75 @@ export interface AgentDefaults {
 	messageFrom?: MessageRule;
 }
 
+type AgentSource = "project" | "global";
+
 export interface ResolvedAgentDefinition extends AgentDefaults {
 	name: string;
 	description?: string;
-	source: "project" | "global";
+	source: AgentSource;
 	path: string;
+	spawning: true | string[] | false;
+	visibleTo: string[];
 }
 
-function oneOf<T extends string>(raw: string | undefined, allowed: readonly T[]) {
-	return allowed.find((value) => value === raw);
+function oneOf<T extends string>(allowed: readonly T[]) {
+	return (raw: string) => allowed.find((value) => value === raw);
 }
 
-function parseDescription(raw: string | undefined) {
-	if (raw === undefined || raw.length < 2) return raw;
+function trueOrFalse(raw: string) {
+	return raw === "true" || raw === "false" ? raw === "true" : undefined;
+}
+
+function integerFrom(minimum: number) {
+	return (raw: string) => {
+		const value = Number(raw);
+
+		return /^\d+$/.test(raw) && Number.isSafeInteger(value) && value >= minimum ? value : undefined;
+	};
+}
+
+function fieldReaders(frontmatter: Frontmatter, path: string) {
+	const { value, has } = frontmatter;
+
+	function lenient<T>(key: string, parse: (raw: string) => T | undefined) {
+		const raw = value(key);
+
+		return raw === undefined ? undefined : parse(raw);
+	}
+
+	function strict<T>(key: string, parse: (raw: string) => T | undefined, expected: string) {
+		if (!has(key)) return undefined;
+		const raw = value(key) ?? "";
+		const parsed = parse(raw);
+
+		if (parsed === undefined) throw new Error(`${key} must be ${expected} (got ${JSON.stringify(raw)}) in ${path}.`);
+
+		return parsed;
+	}
+
+	return {
+		lenient,
+		strict,
+		lenientFlag: (key: string) => lenient(key, (raw) => raw === "true"),
+		strictFlag: (key: string) => strict(key, trueOrFalse, '"true" or "false"'),
+		positiveInteger: (key: string) => {
+			if (!has(key)) return undefined;
+			const parsed = integerFrom(1)(value(key) ?? "");
+
+			if (parsed === undefined) throw new Error(`${key} must be a positive safe integer greater than 0 in ${path}.`);
+
+			return parsed;
+		},
+	};
+}
+
+function withoutQuotes(raw: string) {
 	const quote = raw[0];
 
-	return (quote === '"' || quote === "'") && raw.at(-1) === quote ? raw.slice(1, -1) : raw;
+	return raw.length > 1 && (quote === '"' || quote === "'") && raw.at(-1) === quote ? raw.slice(1, -1) : raw;
 }
 
-function parseOptionalBoolean(raw: string | undefined) {
-	if (raw === undefined) return undefined;
-
-	return raw === "true";
-}
-
-function parseWorktree(raw: string | undefined, present: boolean, path: string) {
-	if (!present) return undefined;
-
-	if (raw === "true" || raw === "false") return raw === "true";
-	throw new Error(`worktree must be "true" or "false" (got ${JSON.stringify(raw ?? "")}) in ${path}.`);
-}
-
-function setOptionalField<T, K extends keyof T>(target: T, key: K, value: T[K] | undefined) {
-	if (value !== undefined) target[key] = value;
-}
-
-function parseAgentDefinition(
-	path: string,
-	source: "project" | "global",
-	cwdBase: string,
-	knownNames: Set<string>,
-	includeDisabled = false,
-) {
-	const content = readFileSync(path, "utf8");
-	const match = content.match(/^---\n([\s\S]*?)\n---/);
-
-	if (!match) return null;
-	const frontmatter = match[1];
-
-	const get = (key: string) => {
-		const m = frontmatter.match(new RegExp(`^${key}:[ \\t]*(.+)$`, "m"));
-
-		return m ? m[1].trim() : undefined;
-	};
-
-	const hasKey = (key: string) => new RegExp(`^${key}:`, "m").test(frontmatter);
-
-	const getBlock = (key: string) => {
-		const inline = get(key);
-
-		if (inline !== "|") return inline;
-		const lines = frontmatter.split(/\r?\n/);
-		const start = lines.findIndex((line) => line.match(new RegExp(`^${key}:\\s*\\|\\s*$`)));
-
-		if (start === -1) return inline;
-		const block: string[] = [];
-
-		for (let i = start + 1; i < lines.length; i++) {
-			const line = lines[i];
-
-			if (line.trim() && !line.match(/^[ \t]/)) break;
-			block.push(line.replace(/^[ \t]{1,2}/, ""));
-		}
-
-		return block.join("\n").trim();
-	};
-
-	const name = get("name") ?? basename(path, ".md");
-	knownNames.add(name);
-	const enabledRaw = get("enabled");
-
-	if (enabledRaw === "false" && !includeDisabled) return null;
-	assertAgentNameIsNotSelectorKeyword(name, path);
-	const messageRules = readMessageRuleFields(frontmatter, path);
-	const spawningRaw = get("spawning");
-	const autoExitRaw = get("auto-exit");
-	const allowModelOverrideRaw = get("allow-model-override");
-	const modeRaw = get("mode");
-	const sessionModeRaw = get("session-mode");
-	const asyncRaw = get("async");
-	const noContextFilesRaw = get("no-context-files");
-	const inheritAppendSystemRaw = get("inherit-append-system");
-	const noSessionRaw = get("no-session");
-	const trustProjectRaw = get("trust-project");
-	const taskExpansionRaw = get("task-expansion");
-	const timeoutRaw = get("timeout");
-	const idleTimeoutRaw = get("idle-timeout");
-	const timeoutWarnThresholdRaw = get("timeout-warn-threshold");
-	const onTimeoutRaw = get("on-timeout");
-	const contextWarnThresholdRaw = get("context-warn-threshold");
-	const contextWarnStepRaw = get("context-warn-step");
-	const reportContextUsageRaw = get("report-context-usage");
-	const llmAsVerifier = parseLlmAsVerifier(get("llm-as-a-verifier"), hasKey("llm-as-a-verifier"), path);
-
-	const llmAsVerifierCandidates = parseLlmAsVerifierCandidates(
-		get("llm-as-a-verifier-candidates"),
-		hasKey("llm-as-a-verifier-candidates"),
-		path,
-	);
-
-	const llmAsVerifierModel = parseLlmAsVerifierModel(
-		get("llm-as-a-verifier-model"),
-		hasKey("llm-as-a-verifier-model"),
-		path,
-	);
-
-	const llmAsVerifierCriteria = parseLlmAsVerifierCriteria(
-		get("llm-as-a-verifier-criteria"),
-		hasKey("llm-as-a-verifier-criteria"),
-		path,
-	);
-
-	const spawnDepthRaw = get("spawn-depth");
-	const spawnWidthRaw = get("spawn-width");
-
-	const systemPromptRaw = get("system-prompt");
-	const extensionsRaw = get("extensions");
-	const injectSkillsRaw = get("inject-skills");
-	const flagsRaw = get("flags");
-	const parentClosePolicyRaw = get("parent-close-policy");
-	const body = content.replace(/^---\n[\s\S]*?\n---\n*/, "").trim();
-	const spawning = parseSpawning(spawningRaw);
-	const spawnDepth = parsePositiveInteger("spawn-depth", spawnDepthRaw, hasKey("spawn-depth"));
-	const spawnWidth = parsePositiveInteger("spawn-width", spawnWidthRaw, hasKey("spawn-width"));
-	const timeout = parsePositiveInteger("timeout", timeoutRaw, hasKey("timeout"));
-	const idleTimeout = parsePositiveInteger("idle-timeout", idleTimeoutRaw, hasKey("idle-timeout"));
-	const idleAlert = parseIdleAlert(get("idle-alert"), hasKey("idle-alert"));
-	const replyDeadline = parsePositiveInteger("reply-deadline", get("reply-deadline"), hasKey("reply-deadline"));
-	const onTimeout = parseOnTimeout(onTimeoutRaw, hasKey("on-timeout"), path);
-	const visibleTo = parseVisibleTo(get("visible-to"));
-
-	const definition: ResolvedAgentDefinition = {
-		name,
-		description: parseDescription(get("description")),
-		source,
-		path,
-		enabled: enabledRaw === undefined ? undefined : enabledRaw !== "false",
-		model: get("model"),
-		allowedModels: get("allowed-models"),
-		allowModelOverride: parseOptionalBoolean(allowModelOverrideRaw),
-		tools: get("tools"),
-		skills: get("skills"),
-		injectSkills: injectSkillsRaw,
-		extensions: extensionsRaw,
-		thinking: get("thinking"),
-		denyTools: get("deny-tools"),
-		spawning,
-		visibleTo,
-		autoExit: parseOptionalBoolean(autoExitRaw),
-		systemPromptMode: oneOf(systemPromptRaw, ["append", "replace"]),
-		cwd: get("cwd"),
-		cwdBase,
-		body: body || undefined,
-		sessionMode: oneOf(sessionModeRaw, ["standalone", "lineage-only", "fork"]),
-		async: parseOptionalBoolean(asyncRaw),
-		noContextFiles: parseOptionalBoolean(noContextFilesRaw),
-		inheritAppendSystem: inheritAppendSystemRaw === "true",
-		noSession: parseOptionalBoolean(noSessionRaw),
-		trustProject: parseOptionalBoolean(trustProjectRaw),
-		mode: oneOf(modeRaw, ["background", "interactive"]),
-		taskExpansion: oneOf(taskExpansionRaw, ["shell"]),
-		timeoutWarnThreshold: timeoutWarnThresholdRaw,
-		onTimeout,
-		llmAsVerifier,
-		contextWarnThreshold: contextWarnThresholdRaw,
-		contextWarnStep: contextWarnStepRaw,
-		reportContextUsage: parseOptionalBoolean(reportContextUsageRaw),
-
-		flags: flagsRaw,
-		env: getBlock("env"),
-		denyEnv: getBlock("deny-env"),
-		parentClosePolicy: oneOf(parentClosePolicyRaw, ["terminate", "continue"]),
-	};
-
-	setOptionalField(definition, "spawnDepth", spawnDepth);
-	setOptionalField(definition, "spawnWidth", spawnWidth);
-	setOptionalField(definition, "timeout", timeout);
-	setOptionalField(definition, "idleTimeout", idleTimeout);
-	setOptionalField(definition, "idleAlert", idleAlert);
-	setOptionalField(definition, "replyDeadline", replyDeadline);
-	setOptionalField(definition, "llmAsVerifierCandidates", llmAsVerifierCandidates);
-	setOptionalField(definition, "llmAsVerifierModel", llmAsVerifierModel);
-	setOptionalField(definition, "llmAsVerifierCriteria", llmAsVerifierCriteria);
-	setOptionalField(definition, "worktree", parseWorktree(get("worktree"), hasKey("worktree"), path));
-	setOptionalField(definition, "messageTo", messageRules.messageTo);
-	setOptionalField(definition, "messageFrom", messageRules.messageFrom);
-
-	return definition;
-}
-
-const RESERVED_SPAWNING_NAMES = new Set(["root", "all", "true", "false"]);
-
-function parseCommaSeparated(value: string) {
-	return value
-		.split(",")
-		.map((token) => token.trim())
-		.filter(Boolean);
-}
-
-function parseSpawning(raw: string | undefined) {
-	if (raw === undefined || raw === "false") return false;
-
-	if (raw === "true") return true;
-	const names = parseCommaSeparated(raw);
-
-	for (const name of names) {
-		if (RESERVED_SPAWNING_NAMES.has(name)) {
-			throw new Error(`Invalid spawning value: reserved agent name "${name}" cannot appear in a spawning list.`);
-		}
-	}
-
-	return names;
-}
-
-function parsePositiveInteger(key: string, raw: string | undefined, present: boolean) {
-	if (!present) return undefined;
-
-	if (raw === undefined || !/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw) <= 0) {
-		throw new Error(`${key} must be a positive safe integer greater than 0.`);
-	}
-
-	return Number(raw);
-}
-
-function parseIdleAlert(raw: string | undefined, present: boolean) {
-	if (!present) return undefined;
-
-	if (raw === "off") return 0;
-
-	if (raw === undefined || !/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw) <= 0) {
-		throw new Error(`idle-alert must be a positive safe integer or "off" (got ${JSON.stringify(raw ?? "")}).`);
-	}
-
-	return Number(raw);
-}
-
-function parseOnTimeout(raw: string | undefined, present: boolean, path: string) {
-	if (!present) return undefined;
-
-	if (raw === "report" || raw === "block-resume") return raw;
-	throw new Error(`on-timeout must be "report" or "block-resume" (got ${JSON.stringify(raw ?? "")}) in ${path}.`);
-}
-
-function parseLlmAsVerifier(raw: string | undefined, present: boolean, path: string) {
-	if (!present) return undefined;
-
-	if (raw === "true" || raw === "false") return raw === "true";
-	throw new Error(`llm-as-a-verifier must be "true" or "false" (got ${JSON.stringify(raw ?? "")}) in ${path}.`);
-}
-
-function parseLlmAsVerifierCandidates(raw: string | undefined, present: boolean, path: string) {
-	if (!present) return undefined;
-	const message = `llm-as-a-verifier-candidates must be an integer >= 2 (got ${JSON.stringify(raw ?? "")}) in ${path}.`;
-
-	if (raw === undefined || !/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw) < 2) {
-		throw new Error(message);
-	}
-
-	return Number(raw);
-}
-
-function parseLlmAsVerifierModel(raw: string | undefined, present: boolean, path: string) {
-	if (!present) return undefined;
-
-	if (raw === undefined || !raw.trim()) {
-		throw new Error(
-			`llm-as-a-verifier-model must be a verifier profile name or provider/model[:thinking] (got ${JSON.stringify(raw ?? "")}) in ${path}.`,
-		);
-	}
-
+function normalizedVerifierModel(raw: string, path: string) {
 	try {
 		return normalizeVerifierModelRef(raw).normalizedRef;
 	} catch (error) {
@@ -350,74 +139,145 @@ function parseLlmAsVerifierModel(raw: string | undefined, present: boolean, path
 	}
 }
 
-function parseLlmAsVerifierCriteria(raw: string | undefined, present: boolean, path: string) {
-	if (!present) return undefined;
+const RESERVED_SPAWNING_NAMES = new Set(["root", "all", "true", "false"]);
 
-	if (raw === undefined || !raw.trim()) {
+function parseSpawning(raw: string | undefined, path: string) {
+	if (raw === undefined || raw === "false") return false;
+
+	if (raw === "true") return true;
+	const names = commaSeparated(raw);
+	const reserved = names.find((name) => RESERVED_SPAWNING_NAMES.has(name));
+
+	if (reserved !== undefined) {
 		throw new Error(
-			`llm-as-a-verifier-criteria must be a built-in name (generic, code-change, research) or a path (got ${JSON.stringify(raw ?? "")}) in ${path}.`,
+			`Invalid spawning value: reserved agent name "${reserved}" cannot appear in a spawning list in ${path}.`,
 		);
-	}
-
-	return raw.trim();
-}
-
-function parseVisibleTo(raw: string | undefined) {
-	if (raw === undefined) return ["all"];
-	const names = parseCommaSeparated(raw);
-
-	if (names.includes("all") && names.length > 1) {
-		throw new Error('visible-to cannot mix "all" with other agent names.');
 	}
 
 	return names;
 }
 
-export type ResolveAgentCwd = (cwdHint: string | null, baseCwd: string) => string;
+function parseVisibleTo(raw: string | undefined, path: string) {
+	if (raw === undefined) return ["all"];
+	const names = commaSeparated(raw);
 
-function parseNamedAgentDefinition(...args: Parameters<typeof parseAgentDefinition>) {
+	if (names.includes("all") && names.length > 1) {
+		throw new Error(`visible-to cannot mix "all" with other agent names in ${path}.`);
+	}
+
+	return names;
+}
+
+interface DefinitionFile {
+	name: string;
+	source: AgentSource;
+	path: string;
+	cwdBase: string;
+}
+
+function parseAgentDefinition(file: DefinitionFile, frontmatter: Frontmatter) {
+	const { path } = file;
+	const { value, block } = frontmatter;
+	const { lenient, strict, lenientFlag, strictFlag, positiveInteger } = fieldReaders(frontmatter, path);
+	assertAgentNameIsNotSelectorKeyword(file.name, path);
+
+	return {
+		...file,
+		...readMessageRuleFields(frontmatter.fields, path),
+		body: frontmatter.body || undefined,
+		description: lenient("description", withoutQuotes),
+		enabled: lenient("enabled", (raw) => raw !== "false"),
+
+		llmAsVerifier: strictFlag("llm-as-a-verifier"),
+		llmAsVerifierCandidates: strict("llm-as-a-verifier-candidates", integerFrom(2), "an integer >= 2"),
+		llmAsVerifierModel: strict(
+			"llm-as-a-verifier-model",
+			(raw) => (raw ? normalizedVerifierModel(raw, path) : undefined),
+			"a verifier profile name or provider/model[:thinking]",
+		),
+		llmAsVerifierCriteria: strict(
+			"llm-as-a-verifier-criteria",
+			(raw) => raw || undefined,
+			"a built-in name (generic, code-change, research) or a path",
+		),
+
+		spawning: parseSpawning(value("spawning"), path),
+		spawnDepth: positiveInteger("spawn-depth"),
+		spawnWidth: positiveInteger("spawn-width"),
+		timeout: positiveInteger("timeout"),
+		idleTimeout: positiveInteger("idle-timeout"),
+		idleAlert: strict(
+			"idle-alert",
+			(raw) => (raw === "off" ? 0 : integerFrom(1)(raw)),
+			'a positive safe integer or "off"',
+		),
+		replyDeadline: positiveInteger("reply-deadline"),
+		onTimeout: strict("on-timeout", oneOf(["report", "block-resume"]), '"report" or "block-resume"'),
+		visibleTo: parseVisibleTo(value("visible-to"), path),
+		worktree: strictFlag("worktree"),
+
+		mode: lenient("mode", oneOf(["background", "interactive"])),
+		sessionMode: lenient("session-mode", oneOf(["standalone", "lineage-only", "fork"])),
+		systemPromptMode: lenient("system-prompt", oneOf(["append", "replace"])),
+		parentClosePolicy: lenient("parent-close-policy", oneOf(["terminate", "continue"])),
+		taskExpansion: lenient("task-expansion", oneOf(["shell"])),
+		allowModelOverride: lenientFlag("allow-model-override"),
+		async: lenientFlag("async"),
+		autoExit: lenientFlag("auto-exit"),
+		inheritAppendSystem: lenientFlag("inherit-append-system") ?? false,
+		noContextFiles: lenientFlag("no-context-files"),
+		noSession: lenientFlag("no-session"),
+		reportContextUsage: lenientFlag("report-context-usage"),
+		trustProject: lenientFlag("trust-project"),
+
+		allowedModels: value("allowed-models"),
+		contextWarnStep: value("context-warn-step"),
+		contextWarnThreshold: value("context-warn-threshold"),
+		cwd: value("cwd"),
+		denyEnv: block("deny-env"),
+		denyTools: value("deny-tools"),
+		env: block("env"),
+		extensions: value("extensions"),
+		flags: value("flags"),
+		injectSkills: value("inject-skills"),
+		model: value("model"),
+		skills: value("skills"),
+		thinking: value("thinking"),
+		timeoutWarnThreshold: value("timeout-warn-threshold"),
+		tools: value("tools"),
+	} satisfies ResolvedAgentDefinition;
+}
+
+function readDefinitionFile(path: string) {
 	try {
-		return parseAgentDefinition(...args);
+		return readFileSync(path, "utf8");
 	} catch (error) {
-		const path = args[0];
-
+		// WARNING: Node's error names the file when an open fails, but not when a read fails (a folder called worker.md).
 		if (!(error instanceof Error) || error.message.includes(path)) throw error;
 
-		throw new Error(`${error.message.replace(/\.$/, "")} in ${path}.`, { cause: error });
+		throw new Error(`${error.message} in ${path}.`, { cause: error });
 	}
 }
 
-function canonicalDir(path: string) {
-	try {
-		return realpathSync(path);
-	} catch {
-		return resolve(path);
-	}
+function markdownFiles(dir: string) {
+	return existsSync(dir) ? readdirSync(dir).flatMap((entry) => (entry.endsWith(".md") ? [join(dir, entry)] : [])) : [];
 }
 
-export function trustedProjectAgentsDir(baseCwd: string, trustedProjectCwd: string | null, ...subdirs: string[]) {
-	if (trustedProjectCwd === null || canonicalDir(baseCwd) !== canonicalDir(trustedProjectCwd)) return null;
-
-	return join(baseCwd, ".pi", "agents", ...subdirs);
+function isDisabled(frontmatter: Frontmatter) {
+	return frontmatter.value("enabled") === "false";
 }
 
 function isEnabledDefinitionFile(path: string) {
-	const frontmatter = readFileSync(path, "utf8").match(/^---\n([\s\S]*?)\n---/)?.[1];
+	const frontmatter = readFrontmatter(readFileSync(path, "utf8"));
 
-	return frontmatter !== undefined && frontmatter.match(/^enabled:[ \t]*(.+)$/m)?.[1].trim() !== "false";
-}
-
-function markdownEntries(dir: string) {
-	return existsSync(dir) ? readdirSync(dir).filter((entry) => entry.endsWith(".md")) : [];
+	return frontmatter !== undefined && !isDisabled(frontmatter);
 }
 
 // WARNING: presence only, before project trust is known: never validate (a partial catalog) and never read a project file.
 export function hasAgentDefinitionFiles(baseCwd: string) {
-	const globalDir = join(getAgentConfigDir(), "agents");
-
 	return (
-		markdownEntries(globalDir).some((entry) => isEnabledDefinitionFile(join(globalDir, entry))) ||
-		markdownEntries(join(baseCwd, ".pi", "agents")).length > 0
+		markdownFiles(join(getAgentConfigDir(), "agents")).some(isEnabledDefinitionFile) ||
+		markdownFiles(projectAgentsDir(baseCwd)).length > 0
 	);
 }
 
@@ -426,37 +286,30 @@ export interface AgentCatalogOptions {
 	includeDisabled?: boolean;
 }
 
-export function getEffectiveAgentDefinitions(baseCwd: string, options: AgentCatalogOptions) {
+function definitionFolders(baseCwd: string, trustedProjectCwd: string | null) {
 	const configDir = getAgentConfigDir();
+	const projectDir = trustedProjectAgentsDir(baseCwd, trustedProjectCwd);
+
+	return [
+		{ dir: join(configDir, "agents"), source: "global" as const, cwdBase: configDir },
+		...(projectDir ? [{ dir: projectDir, source: "project" as const, cwdBase: baseCwd }] : []),
+	];
+}
+
+export function getEffectiveAgentDefinitions(baseCwd: string, options: AgentCatalogOptions) {
 	const agents = new Map<string, ResolvedAgentDefinition>();
 	const knownNames = new Set<string>();
-	const projectDir = trustedProjectAgentsDir(baseCwd, options.trustedProjectCwd);
 
-	const dirs = [
-		{
-			path: join(configDir, "agents"),
-			source: "global" as const,
-			cwdBase: configDir,
-		},
-		...(projectDir ? [{ path: projectDir, source: "project" as const, cwdBase: baseCwd }] : []),
-	];
+	for (const { dir, source, cwdBase } of definitionFolders(baseCwd, options.trustedProjectCwd)) {
+		for (const path of markdownFiles(dir).toSorted((a, b) => a.localeCompare(b))) {
+			const frontmatter = readFrontmatter(readDefinitionFile(path));
 
-	for (const { path: dir, source, cwdBase } of dirs) {
-		if (!existsSync(dir)) continue;
+			if (!frontmatter) continue;
+			const name = frontmatter.value("name") ?? basename(path, ".md");
+			knownNames.add(name);
 
-		for (const file of readdirSync(dir)
-			.filter((entry) => entry.endsWith(".md"))
-			.toSorted((a, b) => a.localeCompare(b))) {
-			const definition = parseNamedAgentDefinition(
-				join(dir, file),
-				source,
-				cwdBase,
-				knownNames,
-				options.includeDisabled === true,
-			);
-
-			if (!definition) continue;
-			agents.set(definition.name, definition);
+			if (isDisabled(frontmatter) && !options.includeDisabled) continue;
+			agents.set(name, parseAgentDefinition({ name, source, path, cwdBase }, frontmatter));
 		}
 	}
 
@@ -466,31 +319,12 @@ export function getEffectiveAgentDefinitions(baseCwd: string, options: AgentCata
 }
 
 export function setAgentEnabled(agentPath: string, enabled: boolean) {
-	const content = readFileSync(agentPath, "utf8");
-	const match = content.match(/^---\n([\s\S]*?)\n---/);
+	const content = withFrontmatterField(readFileSync(agentPath, "utf8"), "enabled", String(enabled));
 
-	if (!match || match.index === undefined) throw new Error(`No frontmatter block in ${agentPath}.`);
-	const value = enabled ? "true" : "false";
-	const lines = match[1].split("\n");
-	const enabledIndex = lines.findIndex((line) => line.startsWith("enabled:"));
-
-	if (enabledIndex === -1) lines.push(`enabled: ${value}`);
-	else lines[enabledIndex] = `enabled: ${value}`;
-	const block = `---\n${lines.join("\n")}\n---`;
-	writeFileSync(agentPath, content.slice(0, match.index) + block + content.slice(match.index + match[0].length));
+	if (content === undefined) throw new Error(`No frontmatter block in ${agentPath}.`);
+	writeFileSync(agentPath, content);
 }
 
-export function loadAgentDefaults(
-	agentName: string,
-	cwdHint: string | null | undefined,
-	baseCwd: string,
-	resolveAgentCwd: ResolveAgentCwd,
-	trustedProjectCwd: string | null,
-) {
-	const resolvedBaseCwd = resolveAgentCwd(cwdHint ?? null, baseCwd);
-
-	return (
-		getEffectiveAgentDefinitions(resolvedBaseCwd, { trustedProjectCwd }).find((agent) => agent.name === agentName) ??
-		null
-	);
+export function loadAgentDefaults(agentName: string, baseCwd: string, trustedProjectCwd: string | null) {
+	return getEffectiveAgentDefinitions(baseCwd, { trustedProjectCwd }).find((agent) => agent.name === agentName) ?? null;
 }

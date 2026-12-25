@@ -30,7 +30,7 @@ import {
 import { getLaunchedSubagentResult, waitForSubagent } from "../../wiring.ts";
 import { getStartedSubagentDetails } from "../../child-run/running-registry.ts";
 import { terminalSummaryAfterLaunch, seedChildSession } from "../../../test/support/child-session-records.ts";
-import { getTerminalAssistantSummary } from "../../agents/titles.ts";
+import { getTerminalAssistantSummary } from "../../child-run/watch/terminal-summary.ts";
 import { markSubagentBatchBlocking } from "../../child-run/coordinator-turn-stop.ts";
 
 function readFirstText(result: { content: readonly { type: string; text?: string }[] }) {

@@ -1,5 +1,5 @@
 import { existsSync, writeFileSync } from "node:fs";
-import { getTerminalAssistantSummary } from "../../src/agents/titles.ts";
+import { getTerminalAssistantSummary } from "../../src/child-run/watch/terminal-summary.ts";
 import { resolveResumeLaunchMetadataForInvocation } from "../../src/resume/resume-invocation.ts";
 import {
 	type ChildSessionSeedOptions,

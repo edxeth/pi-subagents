@@ -34,7 +34,7 @@ interface ResumeSpawnEnv {
 	denyToolsToAdd: string[];
 }
 
-function isVisibleToCaller(callerAgent: string | null, targetVisibleTo: string[]) {
+export function isVisibleToCaller(callerAgent: string | null, targetVisibleTo: string[]) {
 	if (targetVisibleTo.includes("all")) return true;
 
 	if (callerAgent === null) return targetVisibleTo.includes("root");
@@ -42,7 +42,7 @@ function isVisibleToCaller(callerAgent: string | null, targetVisibleTo: string[]
 	return callerAgent !== "root" && targetVisibleTo.includes(callerAgent);
 }
 
-function isCallerAllowedToSpawn(callerSpawnable: string[] | true, targetAgent: string) {
+export function isCallerAllowedToSpawn(callerSpawnable: string[] | true, targetAgent: string) {
 	return callerSpawnable === true || callerSpawnable.includes(targetAgent);
 }
 

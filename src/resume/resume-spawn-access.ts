@@ -1,6 +1,5 @@
 import { loadAgentDefaults } from "../agents/definitions.ts";
 import { parseSpawnEnv } from "../launch/child-launch-env.ts";
-import { resolveSubagentCwd } from "../launch/process/runtime-paths.ts";
 import { buildResumeSpawnEnv, narrowSpawnBudget, resolveSpawnPolicy } from "../launch/spawn-policy.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
 
@@ -10,13 +9,7 @@ export function resolveResumeSpawnAccess(
 	trustedProjectCwd: string | null,
 ) {
 	const targetDefs = targetAgent
-		? loadAgentDefaults(
-				targetAgent,
-				undefined,
-				launchMetadata?.cwd ?? process.cwd(),
-				resolveSubagentCwd,
-				trustedProjectCwd,
-			)
+		? loadAgentDefaults(targetAgent, launchMetadata?.cwd ?? process.cwd(), trustedProjectCwd)
 		: null;
 
 	const caller = parseSpawnEnv();

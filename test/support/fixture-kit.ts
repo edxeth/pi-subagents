@@ -108,7 +108,7 @@ export function loadAgentDefaultsForTest(
 	baseCwd = process.cwd(),
 	trustedProjectCwd: string | null = null,
 ) {
-	return loadAgentDefaultsFromDefinitions(agentName, cwdHint, baseCwd, resolveSubagentCwd, trustedProjectCwd);
+	return loadAgentDefaultsFromDefinitions(agentName, resolveSubagentCwd(cwdHint ?? null, baseCwd), trustedProjectCwd);
 }
 
 export function readSessionEntryObjects(sessionFile: string) {

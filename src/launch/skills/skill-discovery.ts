@@ -6,7 +6,7 @@ import {
 	SettingsManager,
 	type Skill,
 } from "@earendil-works/pi-coding-agent";
-import { getAgentConfigDir } from "../../agents/definitions.ts";
+import { getAgentConfigDir } from "../../agents/config-dir.ts";
 import {
 	createInstalledPackageLookup,
 	isBuiltinSource,

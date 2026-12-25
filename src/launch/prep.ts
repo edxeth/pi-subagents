@@ -1,7 +1,8 @@
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { AgentDefaults } from "../agents/definitions.ts";
-import { getAgentConfigDir, loadAgentDefaults as loadAgentDefaultsFromDefinitions } from "../agents/definitions.ts";
+import { getAgentConfigDir } from "../agents/config-dir.ts";
+import { loadAgentDefaults as loadAgentDefaultsFromDefinitions } from "../agents/definitions.ts";
 import { trustedAgentProjectCwd } from "../agents/project-agent-trust.ts";
 import {
 	buildIdentityBlock,
@@ -66,7 +67,11 @@ export interface PreparedSubagentLaunch extends ChildLaunchPlan {
 }
 
 function loadAgentDefaults(agentName: string, cwdHint: string | null | undefined, ctx: SubagentLaunchContext) {
-	return loadAgentDefaultsFromDefinitions(agentName, cwdHint, ctx.cwd, resolveSubagentCwd, trustedAgentProjectCwd(ctx));
+	return loadAgentDefaultsFromDefinitions(
+		agentName,
+		resolveSubagentCwd(cwdHint ?? null, ctx.cwd),
+		trustedAgentProjectCwd(ctx),
+	);
 }
 
 export async function prepareSubagentLaunch(params: SubagentParamsInput, ctx: SubagentLaunchContext, mode: ResumeMode) {

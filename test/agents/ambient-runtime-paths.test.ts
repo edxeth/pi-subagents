@@ -18,12 +18,11 @@ import { extensionContext, toolContext } from "../support/extension-context.ts";
 import { getSessionCacheDir, subagentsExtension } from "../support/project.ts";
 import { SubagentsExtensionHost } from "../support/subagents-extension-host.ts";
 import { isolateAmbientSpawnGrant, withoutAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
+import { buildSubagentSessionTitle, getSubagentDisplayTitle } from "../../src/agents/titles.ts";
 import {
-	buildSubagentSessionTitle,
-	getSubagentDisplayTitle,
 	getTerminalAssistantSummary,
 	shouldReapStableTerminalSummary,
-} from "../../src/agents/titles.ts";
+} from "../../src/child-run/watch/terminal-summary.ts";
 import { enforceAgentFrontmatter, getSubagentAgentRequirementError } from "../../src/launch/policy.ts";
 import { getSubagentNameError } from "../../src/launch/tool/subagent-tools.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";

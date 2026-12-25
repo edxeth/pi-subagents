@@ -10,7 +10,6 @@ import {
 	waitForVerifiedRunResult,
 } from "../../src/vf/run/client.ts";
 import { launchVerifiedFanOut } from "../../src/vf/run/launch.ts";
-import { resolveSubagentCwd } from "../../src/launch/process/runtime-paths.ts";
 import type { SubagentLaunchContext } from "../../src/launch/prep.ts";
 import { getPackagedCriteriaDir } from "../../src/vf/criteria.ts";
 import { VerifierProfileError } from "../../src/vf/verifier-profile.ts";
@@ -36,7 +35,7 @@ const RUN_TIMEOUT = 120_000;
 let fixtureRoot = "";
 
 function loadVfAgent(repo: string) {
-	const defs = loadAgentDefaults("vf-worker", undefined, repo, resolveSubagentCwd, repo);
+	const defs = loadAgentDefaults("vf-worker", repo, repo);
 	assert.ok(defs, "vf-worker agent definition must load for the verified fan-out fixture");
 
 	return defs;

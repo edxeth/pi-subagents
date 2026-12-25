@@ -29,8 +29,8 @@ function withoutAgentDirArg(args: readonly string[]) {
 }
 
 // WARNING: mirrors Pi's main(): it strips --agent-dir <dir> before parseArgs, so a dir named --approve is no approval.
-function cliTrustOverride(cliArgs: readonly string[]) {
-	return parseArgs(withoutAgentDirArg(cliArgs)).projectTrustOverride;
+function cliTrustOverride() {
+	return parseArgs(withoutAgentDirArg(process.argv.slice(2))).projectTrustOverride;
 }
 
 function savedTrust(cwd: string) {
@@ -42,13 +42,9 @@ function savedTrust(cwd: string) {
 }
 
 // WARNING: Pi's runtime trust also covers vacuous and session-only trust, which leave no evidence; only --approve or a saved trust.json decision counts.
-export function trustedAgentProjectCwd(
-	source: ProjectTrustSource | undefined,
-	cliArgs: readonly string[] = process.argv.slice(2),
-) {
-	if (!source || !parentReportsTrust(source)) return null;
-	const override = cliTrustOverride(cliArgs);
-	const decided = override ?? savedTrust(source.cwd);
+export function trustedAgentProjectCwd(source: ProjectTrustSource) {
+	if (!parentReportsTrust(source)) return null;
+	const decided = cliTrustOverride() ?? savedTrust(source.cwd);
 
 	return decided === true ? source.cwd : null;
 }

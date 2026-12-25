@@ -11,7 +11,7 @@ import {
 	writeFileSync,
 } from "../../../test/support/index.ts";
 import { agentListEntriesFor } from "../../../test/support/agent-catalog.ts";
-import { renderAgentListSection } from "../../agents/agent-list.ts";
+import { renderAgentListSection } from "../../agents/agent-list-prompt.ts";
 import { resetSubagentState } from "../../../test/support/running-subagents.ts";
 
 function loadDefinition(frontmatter: string) {

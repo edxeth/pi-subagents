@@ -4,10 +4,8 @@ import { registerDelegatedCacheWarming } from "./cache-warming/cache-warming-pro
 import type { ExtensionAPI, ExtensionContext, MessageEndEvent, ToolCallEvent } from "@earendil-works/pi-coding-agent";
 import type { AgentList } from "./agents/agent-list.ts";
 import { noticeHiddenInteractiveAgents } from "./agents/herdr-app-notice.ts";
-import {
-	getAgentListEntries as getAgentListEntriesFromDefinitions,
-	renderAgentListSection,
-} from "./agents/agent-list.ts";
+import { getAgentListEntries as getAgentListEntriesFromDefinitions } from "./agents/agent-list.ts";
+import { renderAgentListSection } from "./agents/agent-list-prompt.ts";
 import { agentListFailureReporter, agentListInTranscript, SUBAGENTS_SECTION } from "./agents/roster-section.ts";
 import { topLevelMessageRulesSection } from "./messaging/tool/message-rules-section.ts";
 import { applyPromptSections } from "./child/prompt-sections.ts";
@@ -19,7 +17,6 @@ import {
 	loadAgentDefaults as loadAgentDefaultsFromDefinitions,
 } from "./agents/definitions.ts";
 import { type ProjectTrustSource, trustedAgentProjectCwd } from "./agents/project-agent-trust.ts";
-import { resolveSubagentNoSession } from "./launch/policy.ts";
 import { resolveSubagentCwd } from "./launch/process/runtime-paths.ts";
 import { getSpawnWidthConfigError, initializeSpawnWidthForSession } from "./launch/spawn-width.ts";
 import { publishRunningSubagentCount } from "./child-run/nested-lifecycle.ts";
@@ -60,10 +57,6 @@ import {
 	widgetManager,
 	wireSubagentSteerBack,
 } from "./wiring.ts";
-import {
-	resolveTaskSessionMode as resolveTaskSessionModeFromSessionFiles,
-	type SubagentSessionMode,
-} from "./session/session-files.ts";
 
 import { traceSubagentLaunch } from "./launch/process/trace.ts";
 import { classifyAssistantMessageForMixedBatch, classifySingleLaunchCall } from "./launch/tool/batch-classifier.ts";
@@ -99,9 +92,7 @@ import { topLevelTreeDirectory } from "./messaging/tree/tree-identity.ts";
 function loadAgentDefaults(agentName: string, cwdHint: string | null | undefined, trustSource: ProjectTrustSource) {
 	return loadAgentDefaultsFromDefinitions(
 		agentName,
-		cwdHint,
-		trustSource.cwd,
-		resolveSubagentCwd,
+		resolveSubagentCwd(cwdHint ?? null, trustSource.cwd),
 		trustedAgentProjectCwd(trustSource),
 	) satisfies AgentDefaults | null;
 }
@@ -109,18 +100,11 @@ function loadAgentDefaults(agentName: string, cwdHint: string | null | undefined
 function getAgentListEntries(ctx: ProjectTrustSource & Pick<ExtensionContext, "hasUI">) {
 	const callerEnv = parseSpawnEnv();
 
-	return getAgentListEntriesFromDefinitions(ctx.cwd, trustedAgentProjectCwd(ctx), resolveTaskSessionMode, {
+	return getAgentListEntriesFromDefinitions(ctx.cwd, trustedAgentProjectCwd(ctx), {
 		callerAgent: callerEnv.callerAgent,
 		callerSpawnable: callerEnv.callerSpawnable,
 		callerHasUI: ctx.hasUI,
 	}) satisfies AgentList;
-}
-
-function resolveTaskSessionMode(agentDefs: AgentDefaults | null) {
-	return resolveTaskSessionModeFromSessionFiles(
-		agentDefs,
-		resolveSubagentNoSession(agentDefs),
-	) satisfies SubagentSessionMode;
 }
 
 function attachWidgetContext(ctx: ExtensionContext) {

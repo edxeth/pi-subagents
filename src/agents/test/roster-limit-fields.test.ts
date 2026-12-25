@@ -1,5 +1,5 @@
-import { getAgentListEntries, renderAgentListSection } from "../agent-list.ts";
-import { getEffectiveAgentDefinitions } from "../definitions.ts";
+import { getAgentListEntries } from "../agent-list.ts";
+import { renderAgentListSection } from "../agent-list-prompt.ts";
 import {
 	afterEach,
 	assert,
@@ -23,12 +23,8 @@ function writeLimitedAgent(dir: string, frontmatter: string) {
 	);
 }
 
-function resolveSessionMode(agent: ReturnType<typeof getEffectiveAgentDefinitions>[number]) {
-	return agent.sessionMode ?? "lineage-only";
-}
-
 function listEntries(dir: string) {
-	return getAgentListEntries(dir, null, resolveSessionMode, {
+	return getAgentListEntries(dir, null, {
 		callerAgent: null,
 		callerSpawnable: true,
 		callerHasUI: false,

@@ -1,5 +1,7 @@
+import type { ResolvedAgentDefinition } from "./definitions.ts";
 import type { MessageRule } from "./message-rule-syntax.ts";
 import {
+	canAskParent,
 	childFacts,
 	DEFAULT_MESSAGE_RULE,
 	type MemberFacts,
@@ -7,22 +9,31 @@ import {
 	readOwnMessageRules,
 	ruleMatches,
 } from "../messaging/message-rules.ts";
+import { resolveDenyTools } from "../tools/policy.ts";
+import { SUBAGENT_MESSAGE_TOOL_NAME } from "../tools/tool-names.ts";
 
-export interface MessagingParty {
+interface MessagingParty {
 	agent: string;
 	messageTo: MessageRule;
 	messageFrom: MessageRule;
 	sends: boolean;
 }
 
-export interface RosterReader {
+interface RosterReader {
 	asParent: MemberFacts;
 	messageTo: MessageRule;
 	messageFrom: MessageRule;
 }
 
-export function rosterReader(env: NodeJS.ProcessEnv = process.env) {
-	return { asParent: parentFactsForChildren(env), ...readOwnMessageRules(env) } satisfies RosterReader;
+function messagingParty(agent: ResolvedAgentDefinition) {
+	const verifier = agent.llmAsVerifier === true;
+
+	return {
+		agent: agent.name,
+		messageTo: agent.messageTo ?? DEFAULT_MESSAGE_RULE,
+		messageFrom: verifier ? "none" : (agent.messageFrom ?? DEFAULT_MESSAGE_RULE),
+		sends: !verifier && agent.messageTo !== "none" && !resolveDenyTools(agent).has(SUBAGENT_MESSAGE_TOOL_NAME),
+	} satisfies MessagingParty;
 }
 
 function siblingFacts(agent: string) {
@@ -56,7 +67,7 @@ function siblingsLaunchedFrom(agents: readonly string[], peerCount: number) {
 	return `siblings launched from ${names}`;
 }
 
-export function describeRosterMessaging(party: MessagingParty, peers: readonly MessagingParty[], reader: RosterReader) {
+function describeRosterMessaging(party: MessagingParty, peers: readonly MessagingParty[], reader: RosterReader) {
 	const standard: MessagingParty = {
 		agent: party.agent,
 		messageTo: DEFAULT_MESSAGE_RULE,
@@ -75,4 +86,18 @@ export function describeRosterMessaging(party: MessagingParty, peers: readonly M
 	].filter((effect): effect is string => effect !== undefined);
 
 	return effects.length > 0 ? effects.join("; ") : undefined;
+}
+
+export function rosterMessaging(agents: readonly ResolvedAgentDefinition[]) {
+	const reader: RosterReader = { asParent: parentFactsForChildren(), ...readOwnMessageRules(process.env) };
+	const peers = agents.map(messagingParty);
+
+	return (agent: ResolvedAgentDefinition) => {
+		const party = messagingParty(agent);
+
+		return {
+			asksParent: party.sends && canAskParent(party.messageTo, [...resolveDenyTools(agent)], reader.asParent),
+			messagingSummary: describeRosterMessaging(party, peers, reader),
+		};
+	};
 }

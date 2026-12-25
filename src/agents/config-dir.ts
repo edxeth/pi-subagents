@@ -1,5 +1,6 @@
+import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // WARNING: mirrors Pi's getAgentDir (normalizePath): an empty value is unset, a leading ~ is the home folder, a file:// URL is its path.
@@ -13,4 +14,22 @@ export function getAgentConfigDir(env: NodeJS.ProcessEnv = process.env) {
 	if (dir.startsWith("~/")) return join(homedir(), dir.slice(2));
 
 	return dir.startsWith("file://") ? fileURLToPath(dir) : dir;
+}
+
+export function projectAgentsDir(baseCwd: string, ...subdirs: string[]) {
+	return join(baseCwd, ".pi", "agents", ...subdirs);
+}
+
+function canonicalDir(path: string) {
+	try {
+		return realpathSync(path);
+	} catch {
+		return resolve(path);
+	}
+}
+
+export function trustedProjectAgentsDir(baseCwd: string, trustedProjectCwd: string | null, ...subdirs: string[]) {
+	if (trustedProjectCwd === null || canonicalDir(baseCwd) !== canonicalDir(trustedProjectCwd)) return null;
+
+	return projectAgentsDir(baseCwd, ...subdirs);
 }

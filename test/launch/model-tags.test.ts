@@ -1,4 +1,5 @@
-import { type AgentListEntry, renderAgentListSection } from "../../src/agents/agent-list.ts";
+import type { AgentListEntry } from "../../src/agents/agent-list.ts";
+import { renderAgentListSection } from "../../src/agents/agent-list-prompt.ts";
 import { registeredModelCheck } from "../../src/agents/model-refs.ts";
 import { buildChildLaunchPlan, normalizeModelRef } from "../../src/launch/child-launch-plan.ts";
 import type { StoredSubagentLaunchMetadata } from "../../src/session/session-files.ts";
@@ -129,6 +130,7 @@ void describe("tagged model IDs in the roster", () => {
 		const entry: AgentListEntry = {
 			name: "collision",
 			source: "global",
+			path: "/agents/tagged.md",
 			mode: "background",
 			backgroundLaunch: true,
 			sessionMode: "lineage-only",
@@ -164,6 +166,7 @@ void describe("tagged model IDs in the roster", () => {
 				{
 					name: "plain",
 					source: "global",
+					path: "/agents/tagged.md",
 					mode: "background",
 					backgroundLaunch: true,
 					sessionMode: "lineage-only",

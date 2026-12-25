@@ -1,5 +1,5 @@
-import { getAgentListEntries, renderAgentListSection } from "../agent-list.ts";
-import { getEffectiveAgentDefinitions } from "../definitions.ts";
+import { getAgentListEntries } from "../agent-list.ts";
+import { renderAgentListSection } from "../agent-list-prompt.ts";
 import {
 	afterEach,
 	assert,
@@ -26,15 +26,11 @@ function writeAgents(dir: string, agents: Record<string, string>) {
 	}
 }
 
-function resolveSessionMode(agent: ReturnType<typeof getEffectiveAgentDefinitions>[number]) {
-	return agent.sessionMode ?? "lineage-only";
-}
-
 function roster(agents: Record<string, string>, messaging = true) {
 	const dir = createTestDir();
 	writeAgents(dir, agents);
 
-	const entries = getAgentListEntries(dir, null, resolveSessionMode, {
+	const entries = getAgentListEntries(dir, null, {
 		callerAgent: null,
 		callerSpawnable: true,
 		callerHasUI: false,

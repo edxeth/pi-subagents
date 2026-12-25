@@ -231,8 +231,6 @@ const { launchVerifiedFanOut } = await import("../src/vf/run/launch.ts");
 
 const { loadAgentDefaults } = await import("../src/agents/definitions.ts");
 
-const { resolveSubagentCwd } = await import("../src/launch/process/runtime-paths.ts");
-
 const { readVerifiedRunManifest } = await import("../src/vf/run/types.ts");
 
 process.env.PI_SUBAGENT_WORKTREE_DIR = join(tmpRoot, "worktrees");
@@ -246,7 +244,7 @@ const ctx = {
 	},
 };
 
-const agentDefs = loadAgentDefaults("vf-fix-worker", undefined, repo, resolveSubagentCwd, repo);
+const agentDefs = loadAgentDefaults("vf-fix-worker", repo, repo);
 
 assert(agentDefs?.llmAsVerifier === true, "agent definition must parse as a verified fan-out agent");
 

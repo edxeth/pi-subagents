@@ -1,5 +1,5 @@
-import { getAgentListEntries, renderAgentListSection } from "../../src/agents/agent-list.ts";
-import { getEffectiveAgentDefinitions } from "../../src/agents/definitions.ts";
+import { getAgentListEntries } from "../../src/agents/agent-list.ts";
+import { renderAgentListSection } from "../../src/agents/agent-list-prompt.ts";
 import subagentsExtension from "../../src/subagents.ts";
 import { type BeforeAgentStartEvent, SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../support/index.ts";
@@ -28,10 +28,6 @@ function writeAgents(dir: string) {
 	return agentsDir;
 }
 
-function resolveSessionMode(agent: ReturnType<typeof getEffectiveAgentDefinitions>[number]) {
-	return agent.sessionMode ?? "lineage-only";
-}
-
 void describe("roster filtering", () => {
 	afterEach(() => resetSubagentState());
 
@@ -39,7 +35,7 @@ void describe("roster filtering", () => {
 		const dir = createTestDir();
 		writeAgents(dir);
 
-		const root = getAgentListEntries(dir, null, resolveSessionMode, {
+		const root = getAgentListEntries(dir, null, {
 			callerAgent: null,
 			callerSpawnable: true,
 			callerHasUI: false,
@@ -50,7 +46,7 @@ void describe("roster filtering", () => {
 			["public", "root-only"],
 		);
 
-		const child = getAgentListEntries(dir, null, resolveSessionMode, {
+		const child = getAgentListEntries(dir, null, {
 			callerAgent: "caller-agent",
 			callerSpawnable: ["public", "other-only", "root-only"],
 			callerHasUI: false,
@@ -69,7 +65,7 @@ void describe("roster filtering", () => {
 		const dir = createTestDir();
 		const agentsDir = writeAgents(dir);
 		const options = { callerAgent: "caller-agent", callerSpawnable: true as const, callerHasUI: false };
-		const before = getAgentListEntries(dir, null, resolveSessionMode, options).entries;
+		const before = getAgentListEntries(dir, null, options).entries;
 		const reminder = renderAgentListSection(before);
 		assert.match(reminder, /^ {2}can launch: scout, reviewer \(2 levels deep, 3 at a time\)$/m);
 
@@ -77,10 +73,7 @@ void describe("roster filtering", () => {
 			join(agentsDir, "other-only.md"),
 			`---\nname: other-only\ndescription: Caller worker\nvisible-to: root\nspawning: scout, reviewer\nspawn-depth: 2\nspawn-width: 3\n---\n\nCaller body.`,
 		);
-		assert.doesNotMatch(
-			renderAgentListSection(getAgentListEntries(dir, null, resolveSessionMode, options).entries),
-			/other-only/,
-		);
+		assert.doesNotMatch(renderAgentListSection(getAgentListEntries(dir, null, options).entries), /other-only/);
 	});
 
 	void it("sets a no-agents section when filtering empties a list of described agents", async () => {

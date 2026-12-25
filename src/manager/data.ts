@@ -262,7 +262,7 @@ function safeMeta(f: string) {
 
 function safeDefs(a: string, ctx: OverlayContext) {
 	try {
-		return loadAgentDefaults(a, undefined, ctx.cwd, (_h, b) => b, trustedAgentProjectCwd(ctx));
+		return loadAgentDefaults(a, ctx.cwd, trustedAgentProjectCwd(ctx));
 	} catch {
 		return null;
 	}

@@ -1,7 +1,6 @@
 import { afterEach, assert, createTestDir, describe, join, mkdirSync, it, writeFileSync } from "../support/index.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
 import { loadAgentDefaults } from "../../src/agents/definitions.ts";
-import { resolveSubagentCwd } from "../../src/launch/process/runtime-paths.ts";
 import { resolveDenyTools } from "../../src/tools/policy.ts";
 
 function loadDefinition(frontmatter: string) {
@@ -11,7 +10,7 @@ function loadDefinition(frontmatter: string) {
 	writeFileSync(join(configDir, "agents", "tester.md"), `---\nname: tester\n${frontmatter}\n---\n\nTester body.`);
 	process.env.PI_CODING_AGENT_DIR = configDir;
 
-	return loadAgentDefaults("tester", undefined, process.cwd(), resolveSubagentCwd, null);
+	return loadAgentDefaults("tester", process.cwd(), null);
 }
 
 void describe("spawn-related agent fields", () => {
