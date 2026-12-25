@@ -374,9 +374,11 @@ void describe("keeping the lead at work until the board is finished", () => {
 		await h.session.prompt("/swarm stop");
 		release.resolve();
 		await reporting;
+		await waitUntil(() => request.lastAsk() !== "none" && h.session.isIdle, "the continuation's run", WAIT_MS);
 		await h.session.waitForIdle();
 
 		assert.deepEqual(stateEntries(h).at(-1), { version: 1, active: false });
+		assert.equal(request.lastAsk(), "noted", "the first request that carries the continuation has the note");
 
 		await h.session.prompt("Anything else?");
 
@@ -384,11 +386,8 @@ void describe("keeping the lead at work until the board is finished", () => {
 			contextMessages(h).findLastIndex((message) => message.customType === CONTINUE) >
 			contextMessages(h).findLastIndex((message) => message.customType === STOP_TYPE);
 
-		assert.equal(
-			request.lastAsk(),
-			askedAfterStop ? "noted" : "plain",
-			"a continuation the lead reads after the stop carries the note",
-		);
+		assert.ok(askedAfterStop, "the lead reads the queued continuation after the stop");
+		assert.equal(request.lastAsk(), "noted", "a later request still carries the note");
 		assert.equal(request.endedOnAnswer(), false);
 	});
 
