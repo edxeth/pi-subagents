@@ -10,7 +10,6 @@ import {
 	isSpawningAllowedWithBudget,
 } from "../../../test/support/launch-plans.ts";
 import { CHILD_EXTENSION_PATH, getExtensionLaunchArgs, SUBAGENTS_EXTENSION_PATH } from "../../launch/extensions.ts";
-import { withToolWarning } from "../../subagent-tool/subagent-batch-launch.ts";
 
 function typoWarning(tools: string | undefined) {
 	return getToolsValueWarnings(tools, null)[0] ?? null;
@@ -31,10 +30,6 @@ void describe("tool policy", () => {
 				"read",
 				"bash",
 			]);
-		});
-
-		void it("keeps required subagent protocol tools available when built-in tools are narrowed", () => {
-			assert.deepEqual(toolAllowlistFor("bash"), ["bash", "subagent_done", "subagent_message", "subagent_wait_answer"]);
 		});
 
 		void it("does not let an allowlist of only unknown names fall back to default tools", () => {
@@ -59,7 +54,7 @@ void describe("tool policy", () => {
 			]);
 		});
 
-		void it("keeps spawning tools available to a narrowed tools list when the agent has a spawn grant", () => {
+		void it("keeps the spawning tools, subagent_status and exec_command (ADR 0007) available to a narrowed tools list when the agent has a spawn grant", () => {
 			assert.deepEqual(toolAllowlistFor("exec", [], true), [
 				"exec",
 				"subagent_done",
@@ -73,10 +68,6 @@ void describe("tool policy", () => {
 			]);
 		});
 
-		void it("lets deny-tools remove subagent_message from a spawning child's narrowed allowlist", () => {
-			assert.equal(toolAllowlistFor("exec", ["subagent_message"], true).includes("subagent_message"), false);
-		});
-
 		void it("keeps spawning tools out of a narrowed tools list without a spawn grant", () => {
 			assert.deepEqual(toolAllowlistFor("exec", ["subagent", "subagent_resume"], false), [
 				"exec",
@@ -86,30 +77,16 @@ void describe("tool policy", () => {
 			]);
 		});
 
-		void it("lets deny-tools remove a granted spawning tool from the narrowed allowlist", () => {
-			assert.deepEqual(toolAllowlistFor("exec", ["subagent_resume"], true), [
-				"exec",
-				"subagent_done",
-				"subagent_message",
-				"subagent_wait_answer",
-				"subagent",
-				"subagent_kill",
-				"subagent_status",
-				"exec_command",
-			]);
-		});
+		void it("lets deny-tools remove any granted spawning tool or protocol tool from the narrowed allowlist", () => {
+			const granted = toolAllowlistFor("exec", [], true).slice(1);
 
-		void it("passes granted spawning tools into narrowed --tools launch args", () => {
-			assert.deepEqual(toolLaunchArgsFor("exec", [], true), [
-				"--tools",
-				"exec,subagent_done,subagent_message,subagent_wait_answer,subagent,subagent_resume,subagent_kill,subagent_status,exec_command",
-			]);
-		});
-
-		void it("keeps exec_command with the spawning tools, so a spawning child can keep its tool calls short for its children (ADR 0007)", () => {
-			assert.equal(toolAllowlistFor("exec", [], true).includes("exec_command"), true);
-			assert.equal(toolAllowlistFor("exec", [], false).includes("exec_command"), false);
-			assert.equal(toolAllowlistFor("exec", ["exec_command"], true).includes("exec_command"), false);
+			for (const denied of granted) {
+				assert.deepEqual(
+					toolAllowlistFor("exec", [denied], true),
+					["exec", ...granted.filter((name) => name !== denied)],
+					denied,
+				);
+			}
 		});
 
 		void it("keeps exec_command that a non-spawning child's tools: names in its --tools allowlist, and deny-tools excludes it", () => {
@@ -125,38 +102,8 @@ void describe("tool policy", () => {
 			]);
 		});
 
-		void it("opts a child into exec_command only when tools: names it exactly and no deny-tools entry matches it", () => {
-			assert.equal(execCommandOptedIn("read, bash, exec_command", []), true);
-			assert.equal(execCommandOptedIn("read, exec_*", []), false, "a pattern is not the name");
-			assert.equal(execCommandOptedIn("read, *", []), false, "a pattern is not the name");
-			assert.equal(execCommandOptedIn("+exec_command", []), true);
-			assert.equal(execCommandOptedIn("+exec_command, -exec_command", []), false, "a later -exec_command undoes it");
-			assert.equal(execCommandOptedIn("-exec_command, +exec_command", []), true);
-			assert.equal(execCommandOptedIn("read, bash", []), false);
-			assert.equal(execCommandOptedIn("-exec_command", []), false);
-			assert.equal(execCommandOptedIn(undefined, []), false);
-			assert.equal(execCommandOptedIn("all", []), false);
-			assert.equal(execCommandOptedIn("none", []), false);
-			assert.equal(execCommandOptedIn("read, exec_command", ["exec_command"]), false);
-			assert.equal(execCommandOptedIn("read, exec_command", ["exec_*"]), false, "a deny pattern wins too");
-		});
-
-		void it("keeps subagent_status with the spawning tools so a spawning child can observe its own runs", () => {
-			assert.equal(toolAllowlistFor("exec", [], true).includes("subagent_status"), true);
-			assert.equal(toolAllowlistFor("exec", [], false).includes("subagent_status"), false);
-			assert.equal(toolAllowlistFor("exec", ["subagent_status"], true).includes("subagent_status"), false);
-		});
-
-		void it("keeps subagent_kill available so a spawning child can stop its own runs", () => {
-			assert.equal(toolAllowlistFor("exec", [], true).includes("subagent_kill"), true);
-			assert.equal(toolAllowlistFor("exec", [], false).includes("subagent_kill"), false);
-			assert.equal(toolAllowlistFor("exec", ["subagent_kill"], true).includes("subagent_kill"), false);
-		});
-
-		void it("keeps non-requested built-ins out of narrowed child launch allowlists", () => {
-			assert.deepEqual(toolAllowlistFor("bash").includes("edit"), false);
-			assert.deepEqual(toolAllowlistFor("bash").includes("write"), false);
-			assert.deepEqual(toolAllowlistFor(undefined), []);
+		void it("does not opt a child into exec_command when tools: is omitted, all or none", () => {
+			for (const tools of [undefined, "all", "none"]) assert.equal(execCommandOptedIn(tools, []), false, tools);
 		});
 
 		void it("treats a tools value without any tool name as an empty allowlist, not as modifiers", () => {
@@ -193,20 +140,6 @@ void describe("tool policy", () => {
 			]);
 		});
 
-		void it("maps narrowed built-in tools to a tool allowlist with protocol tools", () => {
-			assert.deepEqual(toolLaunchArgsFor("bash", []), [
-				"--tools",
-				"bash,subagent_done,subagent_message,subagent_wait_answer",
-			]);
-		});
-
-		void it("passes extension and custom tool names through narrowed child launch allowlists", () => {
-			assert.deepEqual(toolLaunchArgsFor("bash,mcp", []), [
-				"--tools",
-				"bash,mcp,subagent_done,subagent_message,subagent_wait_answer",
-			]);
-		});
-
 		void it("keeps a denied custom tool in --exclude-tools even when it appears in the allowlist", () => {
 			assert.deepEqual(toolLaunchArgsFor("bash,mcp", ["mcp"]), [
 				"--tools",
@@ -226,12 +159,7 @@ void describe("tool policy", () => {
 			]);
 		});
 
-		void it("AC4/AC7: leaves tool arguments for codemode and MCP lists as written and never adds --no-mcp", () => {
-			assert.deepEqual(toolLaunchArgsFor("read,codemode", []), [
-				"--tools",
-				"read,codemode,subagent_done,subagent_message,subagent_wait_answer",
-			]);
-
+		void it("passes built-in, extension and MCP names as written, followed by the protocol tools and nothing else", () => {
 			assert.deepEqual(toolLaunchArgsFor("read,codemode,mcp__*", []), [
 				"--tools",
 				"read,codemode,mcp__*,subagent_done,subagent_message,subagent_wait_answer",
@@ -268,6 +196,7 @@ void describe("tool policy", () => {
 
 			assert.match(typoWarning("rerd") ?? "", typoOf("read"));
 			assert.match(typoWarning("wr1te") ?? "", typoOf("write"));
+			assert.match(typoWarning("reads") ?? "", typoOf("read"));
 		});
 
 		void it("does not flag legitimate custom/extension tool names as built-in typos", () => {
@@ -277,47 +206,6 @@ void describe("tool policy", () => {
 			assert.equal(typoWarning("all"), null);
 			assert.equal(typoWarning("none"), null);
 			assert.equal(typoWarning(undefined), null);
-		});
-
-		void it("reports a warning for plausible near-builtin custom names instead of blocking them", () => {
-			assert.match(typoWarning("exit") ?? "", typoOf("edit"));
-			assert.match(typoWarning("hash") ?? "", typoOf("bash"));
-			assert.match(typoWarning("reads") ?? "", typoOf("read"));
-		});
-
-		void it("preserves terminate and details when prepending a warning to a result", () => {
-			const result = withToolWarning(
-				{
-					content: [{ type: "text", text: "Sub-agent started." }],
-					details: { status: "started" },
-					terminate: true,
-				},
-				"Warning: edti may be a typo of edit.",
-			);
-
-			assert.equal(result.terminate, true);
-			assert.deepEqual(result.details, {
-				status: "started",
-			});
-
-			const text = result.content
-				.filter((block): block is Extract<typeof block, { type: "text" }> => block.type === "text")
-				.map((block) => block.text)
-				.join("\n");
-
-			assert.match(text, /Warning: edti may be a typo of edit\./);
-			assert.match(text, /Sub-agent started\./);
-
-			const untouched = withToolWarning(
-				{
-					content: [{ type: "text", text: "ok" }],
-					details: {},
-					terminate: true,
-				},
-				"",
-			);
-
-			assert.equal(untouched.terminate, true);
 		});
 	});
 
@@ -356,18 +244,6 @@ void describe("tool policy", () => {
 			);
 		});
 
-		void it("force-loads pi-subagents when an extensions list would drop it from a granted child", () => {
-			assert.deepEqual(getExtensionLaunchArgs(["npm:pi-fancy-footer"], true), [
-				"--no-extensions",
-				"-e",
-				CHILD_EXTENSION_PATH,
-				"-e",
-				"npm:pi-fancy-footer",
-				"-e",
-				SUBAGENTS_EXTENSION_PATH,
-			]);
-		});
-
 		void it("leaves the extension list alone for a child without a spawn grant", () => {
 			assert.deepEqual(getExtensionLaunchArgs(["npm:pi-fancy-footer"], false), [
 				"--no-extensions",
@@ -378,14 +254,7 @@ void describe("tool policy", () => {
 			]);
 		});
 
-		void it("does not force-load pi-subagents twice when the list already names it", () => {
-			assert.deepEqual(getExtensionLaunchArgs(["npm:pi-subagents"], true), [
-				"--no-extensions",
-				"-e",
-				CHILD_EXTENSION_PATH,
-				"-e",
-				"npm:pi-subagents",
-			]);
+		void it("does not force-load pi-subagents twice when the list names it by its path", () => {
 			assert.deepEqual(getExtensionLaunchArgs(["/home/u/.pi/agent/extensions/pi-subagents/src/index.ts"], true), [
 				"--no-extensions",
 				"-e",

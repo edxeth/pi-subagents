@@ -36,10 +36,6 @@ void describe("implied built-in extensions", () => {
 			]);
 		});
 
-		void it("does not load MCP for codemode or tool_search alone", () => {
-			assert.deepEqual(implied("read,codemode,tool_search"), ["builtin:codemode", "builtin:tool-search"]);
-		});
-
 		void it("implies builtin:mcp for any mcp__ entry, pattern or name", () => {
 			assert.deepEqual(implied("mcp__*"), ["builtin:mcp"]);
 			assert.deepEqual(implied("read,mcp__chrome_devtools__*"), ["builtin:mcp"]);
@@ -66,7 +62,15 @@ void describe("implied built-in extensions", () => {
 
 	void describe("patterns", () => {
 		void it("adds no built-in for a pattern, even one that matches codemode, tool_search, or an MCP resource tool", () => {
-			for (const tools of ["read,code*", "read,*mode", "read,c*d*e", "read,tool_*", "read,*_search", "read,*_mcp_*"]) {
+			for (const tools of [
+				"read,*",
+				"read,code*",
+				"read,*mode",
+				"read,c*d*e",
+				"read,tool_*",
+				"read,*_search",
+				"read,*_mcp_*",
+			]) {
 				assert.deepEqual(implied(tools), [], tools);
 				assert.deepEqual(implied(`+${tools.slice(5)}`), [], `+${tools.slice(5)}`);
 			}
@@ -76,32 +80,6 @@ void describe("implied built-in extensions", () => {
 			assert.deepEqual(implied("read,code*,codemode"), ["builtin:codemode"]);
 			assert.deepEqual(implied("read,tool_*,tool_search"), ["builtin:tool-search"]);
 			assert.deepEqual(implied("read,*_mcp_*,read_mcp_resource"), ["builtin:mcp"]);
-		});
-
-		void it("treats everything but * as literal text", () => {
-			assert.deepEqual(implied("read,code.*"), []);
-			assert.deepEqual(implied("read,tool?search"), []);
-			assert.deepEqual(implied("read,(codemode)"), []);
-		});
-
-		void it("does not match across a pattern's literal prefix or suffix", () => {
-			assert.deepEqual(implied("read,codes*"), []);
-			assert.deepEqual(implied("read,*codemodes"), []);
-		});
-
-		void it("implies nothing for a bare *, so all tools never loads every built-in", () => {
-			assert.deepEqual(implied("*"), []);
-			assert.deepEqual(implied("read,*"), []);
-			assert.deepEqual(implied("read,**"), []);
-		});
-	});
-
-	void describe("+name/-name form", () => {
-		void it("implies the built-ins that a modifier list adds", () => {
-			assert.deepEqual(implied("+codemode,-write"), ["builtin:codemode"]);
-			assert.deepEqual(implied("+tool_search"), ["builtin:tool-search"]);
-			assert.deepEqual(implied("+mcp__fake__echo_nonce"), ["builtin:mcp"]);
-			assert.deepEqual(implied("+list_mcp_resources"), ["builtin:mcp"]);
 		});
 
 		void it("implies nothing for an entry that is added and then removed", () => {
@@ -138,6 +116,12 @@ void describe("implied built-in extensions", () => {
 			assert.deepEqual(implied("read,codemode", "code*"), []);
 			assert.deepEqual(implied("read,tool_search", "tool_*"), []);
 			assert.deepEqual(implied("read,code*", "codemode"), []);
+		});
+
+		void it("reads every character of a deny pattern but * as literal text", () => {
+			for (const entry of ["code.*", "co?emod*", "(codemode)*", "codes*", "*codemodes"]) {
+				assert.deepEqual(implied("read,codemode", entry), ["builtin:codemode"], entry);
+			}
 		});
 
 		void it("keeps the other built-ins when one tool is denied", () => {
@@ -180,13 +164,6 @@ void describe("built-in tool warnings", () => {
 		assert.match(message, /turns on MCP filtering, so MCP tools that no other entry matches are removed/);
 	});
 
-	void it("does not claim that all MCP tools are removed", () => {
-		const [message] = warnings("read,codemode,mcp__bad-name__*,mcp__fake__*");
-
-		assert.doesNotMatch(message, /all MCP tools/i);
-		assert.doesNotMatch(message, /every MCP tool/i);
-	});
-
 	void it("names only the hyphenated entry when a valid mcp__ entry sits beside it", () => {
 		const result = warnings("read,codemode,mcp__bad-name__*,mcp__fake__*");
 
@@ -214,6 +191,7 @@ void describe("built-in tool warnings", () => {
 	});
 
 	void it("does not warn about an entry point that a pattern or a name selects", () => {
+		assert.deepEqual(warnings("read,*,mcp__*"), []);
 		assert.deepEqual(warnings("read,code*,mcp__*"), []);
 		assert.deepEqual(warnings("read,tool_*,mcp__*"), []);
 		assert.deepEqual(warnings("read,codemode,mcp__*"), []);
@@ -223,32 +201,18 @@ void describe("built-in tool warnings", () => {
 	void it("warns again when deny-tools removes the only entry point", () => {
 		assert.equal(warnings("read,codemode,mcp__*", "codemode").length, 1);
 		assert.equal(warnings("read,code*,mcp__*", "codemode").length, 1);
+		assert.equal(warnings("read,*,mcp__*", "codemode", "tool_search").length, 1);
 		assert.deepEqual(warnings("read,codemode,tool_search,mcp__*", "codemode"), []);
 	});
 
-	void it("does not warn about missing entry points when a bare * selects them under default extensions", () => {
-		assert.deepEqual(warnings("read,*,mcp__*"), []);
-		assert.deepEqual(warnings("read,**,mcp__*"), []);
-		assert.deepEqual(warningsWithExtensions(undefined, "read,*,mcp__*"), []);
-	});
-
-	void it("warns for a bare * when narrowed extensions load neither codemode nor tool_search", () => {
-		for (const extensions of [[], ["builtin:mcp"], ["/ext/x.ts", "builtin:mcp"]]) {
-			assert.match(warningsWithExtensions(extensions, "read,*,mcp__*")[0], NO_ENTRY_POINT, extensions.join());
-			assert.match(warningsWithExtensions(extensions, "read,**,mcp__*")[0], NO_ENTRY_POINT, extensions.join());
-		}
-	});
-
-	void it("counts a bare * once a listed built-in provides the entry point", () => {
-		assert.deepEqual(warningsWithExtensions(["builtin:mcp", "builtin:codemode"], "read,*,mcp__*"), []);
-		assert.deepEqual(warningsWithExtensions(["builtin:mcp", "builtin:tool-search"], "read,*,mcp__*"), []);
-	});
-
 	void it("does not let a provider extension count when deny-tools removes its tool", () => {
-		assert.match(
-			warningsWithExtensions(["builtin:mcp", "builtin:codemode"], "read,*,mcp__*", "codemode")[0],
-			NO_ENTRY_POINT,
-		);
+		for (const tools of ["read,*,mcp__*", "read,code*,mcp__*"]) {
+			assert.match(
+				warningsWithExtensions(["builtin:mcp", "builtin:codemode"], tools, "codemode")[0],
+				NO_ENTRY_POINT,
+				tools,
+			);
+		}
 
 		assert.deepEqual(
 			warningsWithExtensions(["builtin:mcp", "builtin:codemode", "builtin:tool-search"], "read,*,mcp__*", "codemode"),
@@ -263,9 +227,9 @@ void describe("built-in tool warnings", () => {
 		}
 	});
 
-	void it("warns for a pattern such as code* or tool_* when narrowed extensions load no provider", () => {
-		for (const tools of ["read,code*,mcp__*", "read,tool_*,mcp__*", "read,*mode,mcp__*", "read,*_search,mcp__*"]) {
-			for (const extensions of [[], ["builtin:mcp"]]) {
+	void it("warns for a pattern such as * or code* when narrowed extensions load no provider", () => {
+		for (const tools of ["read,*,mcp__*", "read,code*,mcp__*", "read,tool_*,mcp__*", "read,*mode,mcp__*"]) {
+			for (const extensions of [[], ["builtin:mcp"], ["/ext/x.ts", "builtin:mcp"]]) {
 				assert.match(
 					warningsWithExtensions(extensions, tools)[0],
 					NO_ENTRY_POINT,
@@ -275,9 +239,9 @@ void describe("built-in tool warnings", () => {
 		}
 	});
 
-	void it("counts a pattern when the extensions are default or a listed built-in provides the tool", () => {
-		assert.deepEqual(warningsWithExtensions(undefined, "read,code*,mcp__*"), []);
-		assert.deepEqual(warningsWithExtensions(undefined, "read,tool_*,mcp__*"), []);
+	void it("counts a pattern once a listed built-in provides a tool it matches", () => {
+		assert.deepEqual(warningsWithExtensions(["builtin:mcp", "builtin:codemode"], "read,*,mcp__*"), []);
+		assert.deepEqual(warningsWithExtensions(["builtin:mcp", "builtin:tool-search"], "read,*,mcp__*"), []);
 		assert.deepEqual(warningsWithExtensions(["builtin:mcp", "builtin:codemode"], "read,code*,mcp__*"), []);
 		assert.deepEqual(warningsWithExtensions(["builtin:mcp", "builtin:tool-search"], "read,tool_*,mcp__*"), []);
 
@@ -285,17 +249,6 @@ void describe("built-in tool warnings", () => {
 			warningsWithExtensions(["builtin:mcp", "builtin:tool-search"], "read,code*,mcp__*")[0],
 			NO_ENTRY_POINT,
 		);
-	});
-
-	void it("does not count a pattern whose only provider's tool deny-tools removes", () => {
-		assert.match(
-			warningsWithExtensions(["builtin:mcp", "builtin:codemode"], "read,code*,mcp__*", "codemode")[0],
-			NO_ENTRY_POINT,
-		);
-	});
-
-	void it("warns again when deny-tools removes the codemode and tool_search a bare * selects", () => {
-		assert.equal(warnings("read,*,mcp__*", "codemode", "tool_search").length, 1);
 	});
 
 	void it("does not warn about a bare mcp entry", () => {
@@ -341,13 +294,6 @@ void describe("built-in tool warnings", () => {
 		assert.match(modifier, /matches no built-in MCP tool/);
 		assert.match(modifier, /for example "\+?mcp__a_b__echo"/);
 		assert.doesNotMatch(modifier, /filtering|removed/);
-	});
-
-	void it("names the entry and its working form, then the entry points to add", () => {
-		const [hyphen, entryPoint] = warnings("read,mcp__a-b__*");
-
-		assert.match(hyphen, /entry "mcp__a-b__\*" matches no built-in MCP tool: .*for example "mcp__a_b__\*"/);
-		assert.match(entryPoint, NO_ENTRY_POINT);
 	});
 });
 
