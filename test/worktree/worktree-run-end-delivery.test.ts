@@ -232,7 +232,16 @@ void describe("delivering the end of a worktree child's run", () => {
 		assert.match(expanded, /## Worktree handoff/);
 		assert.match(expanded, /git -C '.*' diff --no-ext-diff/, "the view shows the integration command");
 		assert.match(expanded, /Done\./, "the view still shows the child's report");
-		const batch = buildBatchToolResult([waited], [], true, "");
+
+		const batch = buildBatchToolResult(
+			[
+				{
+					child: { name: running.name, task: running.task, title: "Writer child", agent: "writer", blocking: true },
+					result: waited,
+				},
+			],
+			"",
+		);
 
 		const batchView = stripAnsi(
 			formatSubagentBatchLines(batch, undefined, { expanded: true, ...RENDER_KEY_HINTS }, theme).join("\n"),

@@ -77,13 +77,10 @@ function makeRuntime(defs: AgentDefaults, placements: Readonly<Record<string, Pl
 
 	const runtime: SubagentToolRuntime = {
 		loadAgentDefaults: () => defs,
-		resolveEffectiveSessionMode: () => "lineage-only",
-		resolveTaskSessionMode: () => "lineage-only",
 		launchBackgroundSubagent: (params) => launch(params, "background"),
 		launchSubagent: (params) => launch(params, "interactive"),
 		watchBackgroundSubagent: watch,
 		watchSubagent: watch,
-		getWatcherSignal: (_running, controller) => controller.signal,
 		wireSubagentSteerBack: () => {},
 		startWidgetRefresh: () => {},
 		getLaunchedSubagentResult: (running, signal) => getLaunchedSubagentResult(running, signal),

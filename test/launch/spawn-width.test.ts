@@ -59,13 +59,10 @@ function registerToolWithRuntime(runtimeOverrides: Partial<SubagentToolRuntime> 
 
 	const runtime: SubagentToolRuntime = {
 		loadAgentDefaults: () => ({ spawning: true }),
-		resolveEffectiveSessionMode: () => "lineage-only",
-		resolveTaskSessionMode: () => "lineage-only",
 		launchBackgroundSubagent: async (params) => makeRunning(params.name),
 		launchSubagent: async (params) => makeRunning(params.name),
 		watchBackgroundSubagent: async () => new Promise<SubagentResult>(() => {}),
 		watchSubagent: async () => new Promise<SubagentResult>(() => {}),
-		getWatcherSignal: (_running, controller) => controller.signal,
 		wireSubagentSteerBack: () => {},
 		startWidgetRefresh: () => {},
 		getLaunchedSubagentResult: async () => ({ content: [{ type: "text", text: "started" }], details: {} }),

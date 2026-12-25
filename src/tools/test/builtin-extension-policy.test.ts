@@ -1,18 +1,13 @@
-import {
-	getBuiltinToolWarnings,
-	getImpliedBuiltinExtensions,
-	supportsBuiltinToolPolicy,
-} from "../builtin-extension-policy.ts";
+import { getImpliedBuiltinExtensions, supportsBuiltinToolPolicy } from "../builtin-extension-policy.ts";
+import { getToolsValueWarnings } from "../tools-value-warnings.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
-
-const NO_DENY: ReadonlySet<string> = new Set<string>();
 
 function implied(tools: string | undefined, ...denied: string[]) {
 	return getImpliedBuiltinExtensions(tools, new Set(denied));
 }
 
 function warnings(tools: string | undefined, ...denied: string[]) {
-	return getBuiltinToolWarnings(tools, new Set(denied)).map((warning) => warning.message);
+	return warningsWithExtensions(undefined, tools, ...denied);
 }
 
 function warningsWithExtensions(
@@ -20,7 +15,7 @@ function warningsWithExtensions(
 	tools: string | undefined,
 	...denied: string[]
 ) {
-	return getBuiltinToolWarnings(tools, new Set(denied), extensions).map((warning) => warning.message);
+	return getToolsValueWarnings(tools, { denied: new Set(denied), extensions });
 }
 
 const NO_ENTRY_POINT = /selects neither "codemode" nor "tool_search"/;
@@ -348,12 +343,11 @@ void describe("built-in tool warnings", () => {
 		assert.doesNotMatch(modifier, /filtering|removed/);
 	});
 
-	void it("returns structured warnings for callers", () => {
-		const [hyphen, entryPoint] = getBuiltinToolWarnings("read,mcp__a-b__*", NO_DENY);
+	void it("names the entry and its working form, then the entry points to add", () => {
+		const [hyphen, entryPoint] = warnings("read,mcp__a-b__*");
 
-		assert.equal(hyphen.name, "mcp__a-b__*");
-		assert.equal(hyphen.suggestion, "mcp__a_b__*");
-		assert.equal(entryPoint.suggestion, "codemode");
+		assert.match(hyphen, /entry "mcp__a-b__\*" matches no built-in MCP tool: .*for example "mcp__a_b__\*"/);
+		assert.match(entryPoint, NO_ENTRY_POINT);
 	});
 });
 

@@ -18,8 +18,6 @@ isolateAmbientSpawnGrant();
 function backgroundRuntime(watched: string[]) {
 	const runtime: SubagentToolRuntime = {
 		loadAgentDefaults: () => ({ mode: "background", async: true, autoExit: true }),
-		resolveEffectiveSessionMode: () => "lineage-only",
-		resolveTaskSessionMode: () => "lineage-only",
 		launchBackgroundSubagent: async (params: SubagentParamsInput) => {
 			const running: RunningSubagent = {
 				id: "background-child",
@@ -60,7 +58,6 @@ function backgroundRuntime(watched: string[]) {
 		watchSubagent: async () => {
 			throw new Error("this suite launches background agents only");
 		},
-		getWatcherSignal: (_running, controller) => controller.signal,
 		wireSubagentSteerBack: () => {},
 		startWidgetRefresh: () => {},
 		getLaunchedSubagentResult: (running, signal) => getLaunchedSubagentResult(running, signal),

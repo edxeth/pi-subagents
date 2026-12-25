@@ -1,135 +1,52 @@
-import { normalizeToolMode, parseToolNames, type SubagentToolsWarning } from "./policy.ts";
-import { toolEntryMatches } from "./tool-name-pattern.ts";
-
-const CODEMODE_EXTENSION = "builtin:codemode";
-
-const TOOL_SEARCH_EXTENSION = "builtin:tool-search";
+import { getSelectedTools } from "./policy.ts";
+import { type DeniedTools, isToolDenied, toolEntryMatches } from "./tool-name-pattern.ts";
 
 const MCP_EXTENSION = "builtin:mcp";
 
-const CODEMODE_TOOL = "codemode";
-
-const TOOL_SEARCH_TOOL = "tool_search";
-
-const MCP_RESOURCE_TOOLS = ["list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource"];
+const MCP_RESOURCE_TOOLS = new Set(["list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource"]);
 
 const MCP_TOOL_PREFIX = "mcp__";
+
+const MCP_ENTRY_POINTS = [
+	{ tool: "codemode", extension: "builtin:codemode" },
+	{ tool: "tool_search", extension: "builtin:tool-search" },
+];
 
 const MIN_PI_VERSION = { major: 1, minor: 0, patch: 4 };
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
 
-function isDenied(denied: ReadonlySet<string>, name: string) {
-	return [...denied].some((entry) => toolEntryMatches(entry, name));
+function getAllowedEntries(tools: string | undefined, denied: DeniedTools) {
+	return getSelectedTools(tools).filter((entry) => !isToolDenied(denied, entry));
 }
 
-function getNetAddedTools(entries: string[]) {
-	const added = new Set<string>();
-
-	for (const entry of entries) {
-		const name = entry.slice(1);
-
-		if (entry.startsWith("+")) added.add(name);
-		else added.delete(name);
-	}
-
-	return [...added];
+export function getMcpEntries(tools: string | undefined, denied: DeniedTools) {
+	return getAllowedEntries(tools, denied).filter((entry) => entry.startsWith(MCP_TOOL_PREFIX));
 }
 
-interface ToolSelection {
-	form: "list" | "modifiers" | "other";
-	entries: string[];
+export function getImpliedBuiltinExtensions(tools: string | undefined, denied: DeniedTools) {
+	const entries = getAllowedEntries(tools, denied);
+
+	const implied = MCP_ENTRY_POINTS.flatMap(({ tool, extension }) => (entries.includes(tool) ? [extension] : []));
+
+	const selectsMcp = entries.some((entry) => entry.startsWith(MCP_TOOL_PREFIX) || MCP_RESOURCE_TOOLS.has(entry));
+
+	return selectsMcp ? [...implied, MCP_EXTENSION] : implied;
 }
 
-function selectToolEntries(tools: string | undefined, denied: ReadonlySet<string>) {
-	const mode = normalizeToolMode(tools);
-
-	if (!tools || (mode !== "list" && mode !== "modifiers"))
-		return { form: "other", entries: [] } satisfies ToolSelection;
-	const names = parseToolNames(tools);
-	const entries = mode === "modifiers" ? getNetAddedTools(names) : names;
-
-	return { form: mode, entries: entries.filter((entry) => !isDenied(denied, entry)) } satisfies ToolSelection;
-}
-
-function selectsByName(entries: string[], tool: string, denied: ReadonlySet<string>) {
-	return !isDenied(denied, tool) && entries.includes(tool);
-}
-
-function selectsByPattern(entries: string[], tool: string, denied: ReadonlySet<string>) {
-	return !isDenied(denied, tool) && entries.some((entry) => entry.includes("*") && toolEntryMatches(entry, tool));
-}
-
-export function getImpliedBuiltinExtensions(tools: string | undefined, denied: ReadonlySet<string>) {
-	const { entries } = selectToolEntries(tools, denied);
-	const implied: string[] = [];
-
-	if (selectsByName(entries, CODEMODE_TOOL, denied)) implied.push(CODEMODE_EXTENSION);
-
-	if (selectsByName(entries, TOOL_SEARCH_TOOL, denied)) implied.push(TOOL_SEARCH_EXTENSION);
-
-	const selectsMcp =
-		entries.some((entry) => entry.startsWith(MCP_TOOL_PREFIX)) ||
-		MCP_RESOURCE_TOOLS.some((tool) => selectsByName(entries, tool, denied));
-
-	if (selectsMcp) implied.push(MCP_EXTENSION);
-
-	return implied;
-}
-
-function getHyphenWarning(entry: string, form: "list" | "modifiers") {
-	const suggestion = entry.replaceAll("-", "_");
-
-	const filtering =
-		form === "list"
-			? ` An "mcp__" entry also turns on MCP filtering, so MCP tools that no other entry matches are removed.`
-			: "";
-
-	return {
-		name: entry,
-		suggestion,
-		message:
-			`Warning: tools: entry ${JSON.stringify(entry)} matches no built-in MCP tool: Pi writes "-" in server and tool names as "_" ` +
-			`(for example ${JSON.stringify(suggestion)}).${filtering}`,
-	} satisfies SubagentToolsWarning;
-}
-
-const NO_ENTRY_POINT_WARNING: SubagentToolsWarning = {
-	name: "mcp__",
-	suggestion: CODEMODE_TOOL,
-	message:
-		`Warning: tools: has "mcp__" entries but selects neither "codemode" nor "tool_search", the standard ways to reach MCP tools. ` +
-		`Only MCP tools with "direct" exposure are declared to the model; other MCP tools need a custom tool that calls them.`,
-};
-
-const ENTRY_POINTS = [
-	{ tool: CODEMODE_TOOL, extension: CODEMODE_EXTENSION },
-	{ tool: TOOL_SEARCH_TOOL, extension: TOOL_SEARCH_EXTENSION },
-];
-
-function hasEntryPoint(entries: string[], denied: ReadonlySet<string>, extensions: readonly string[] | undefined) {
-	return ENTRY_POINTS.some(
-		({ tool, extension }) =>
-			selectsByName(entries, tool, denied) ||
-			((extensions === undefined || extensions.includes(extension)) && selectsByPattern(entries, tool, denied)),
-	);
-}
-
-export function getBuiltinToolWarnings(
+export function hasMcpEntryPoint(
 	tools: string | undefined,
-	denied: ReadonlySet<string>,
-	extensions?: readonly string[],
+	denied: DeniedTools,
+	extensions: readonly string[] | undefined,
 ) {
-	const { form, entries } = selectToolEntries(tools, denied);
-	const mcpEntries = entries.filter((entry) => entry.startsWith(MCP_TOOL_PREFIX));
-	const hyphenated = mcpEntries.filter((entry) => entry.includes("-"));
+	const entries = getAllowedEntries(tools, denied);
 
-	const warnings = hyphenated.map((entry) => getHyphenWarning(entry, form === "modifiers" ? "modifiers" : "list"));
+	return MCP_ENTRY_POINTS.some(({ tool, extension }) => {
+		if (entries.includes(tool)) return true;
+		const providerLoads = extensions === undefined || extensions.includes(extension);
 
-	if (form === "list" && mcpEntries.length > 0 && !hasEntryPoint(entries, denied, extensions))
-		warnings.push(NO_ENTRY_POINT_WARNING);
-
-	return warnings;
+		return providerLoads && !isToolDenied(denied, tool) && entries.some((entry) => toolEntryMatches(entry, tool));
+	});
 }
 
 export function supportsBuiltinToolPolicy(piVersion: string) {

@@ -8,8 +8,12 @@ import type { AgentDefaults } from "../../src/agents/definitions.ts";
 import { getLiveSlotCount } from "../../src/launch/spawn-width.ts";
 import { isTerminalRunState, readVerifiedRunManifest } from "../../src/vf/run/types.ts";
 import { isPidAlive } from "../../src/process/pid-liveness.ts";
-import { registerSubagentCoreTools, type SubagentToolRuntime } from "../../src/launch/tool/subagent-tools.ts";
-import { applySynchronousLaunchPolicy, getBackgroundAutoExitWarning } from "../../src/tools/policy.ts";
+import {
+	getBackgroundAutoExitWarning,
+	registerSubagentCoreTools,
+	type SubagentToolRuntime,
+} from "../../src/launch/tool/subagent-tools.ts";
+import { resolveLaunchTerms } from "../../src/launch/tool/subagent-batch-launch.ts";
 import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../../src/types.ts";
 import { detailsOf, textOf } from "../support/report-details.ts";
 import {
@@ -115,13 +119,10 @@ function makeLaunchRuntime(
 
 	const subagentToolRuntime: SubagentToolRuntime = {
 		loadAgentDefaults: () => defs,
-		resolveEffectiveSessionMode: () => "lineage-only",
-		resolveTaskSessionMode: () => "lineage-only",
 		launchBackgroundSubagent: (params, context) => launch(params, context, "background"),
 		launchSubagent: (params, context) => launch(params, context, "interactive"),
 		watchBackgroundSubagent: (running) => watch(running, "background"),
 		watchSubagent: (running) => watch(running, "interactive"),
-		getWatcherSignal: (_running, controller) => controller.signal,
 		wireSubagentSteerBack: () => {},
 		startWidgetRefresh: () => {},
 		getLaunchedSubagentResult: (running, signal) => getLaunchedSubagentResult(running, signal),
@@ -216,14 +217,14 @@ void describe("coordinator-turn launch hardening", () => {
 		assert.equal(getBackgroundAutoExitWarning(null, true), null);
 		assert.equal(getBackgroundAutoExitWarning({ autoExit: true }, true), null);
 		assert.equal(getBackgroundAutoExitWarning({ autoExit: false }, false), null);
-		const warning = getBackgroundAutoExitWarning({ autoExit: false }, true);
-		assert.equal(warning?.name, "auto-exit");
-		assert.equal(warning?.suggestion, "true");
-		assert.match(warning?.message ?? "", /auto-exit: false is ignored/);
+		assert.match(
+			getBackgroundAutoExitWarning({ autoExit: false }, true) ?? "",
+			/always use auto-exit: true; auto-exit: false is ignored/,
+		);
 	});
 
 	void it("keeps asynchronous background policy unchanged and forces headless sync when requested", () => {
-		const params: SubagentParamsInput = {
+		const child: SubagentParamsInput = {
 			name: "background-child",
 			task: "Return the report",
 			title: "Background child",
@@ -232,12 +233,19 @@ void describe("coordinator-turn launch hardening", () => {
 			blocking: false,
 		};
 
-		assert.equal(applySynchronousLaunchPolicy(params, { autoExit: false }, true, false), true);
-		assert.deepEqual({ async: params.async, blocking: params.blocking }, { async: true, blocking: false });
-		assert.equal(applySynchronousLaunchPolicy(params, { autoExit: true }, true, false), undefined);
-		assert.equal(applySynchronousLaunchPolicy(params, { autoExit: false }, false, false), undefined);
-		assert.equal(applySynchronousLaunchPolicy(params, { autoExit: false }, false, true), true);
-		assert.deepEqual({ async: params.async, blocking: params.blocking }, { async: false, blocking: true });
+		const terms = (autoExit: boolean, background: boolean, synchronous: boolean) => {
+			const { params, autoExit: forced } = resolveLaunchTerms(
+				{ child, agentDefs: { autoExit }, background },
+				synchronous,
+			);
+
+			return { async: params.async, blocking: params.blocking, forced };
+		};
+
+		assert.deepEqual(terms(false, true, false), { async: true, blocking: false, forced: true });
+		assert.deepEqual(terms(true, true, false), { async: true, blocking: false, forced: undefined });
+		assert.deepEqual(terms(false, false, false), { async: true, blocking: false, forced: undefined });
+		assert.deepEqual(terms(false, false, true), { async: false, blocking: true, forced: true });
 	});
 
 	void it("selects the interactive and print-mode launch paths, refuses a pane outside the Herdr app, and preserves launch context", async () => {

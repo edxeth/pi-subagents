@@ -33,8 +33,6 @@ function registerKillTool() {
 
 	const runtime: SubagentToolRuntime = {
 		loadAgentDefaults: () => ({ spawning: true }),
-		resolveEffectiveSessionMode: () => "lineage-only",
-		resolveTaskSessionMode: () => "lineage-only",
 		launchBackgroundSubagent: async () => {
 			throw new Error("kill tests never launch");
 		},
@@ -47,7 +45,6 @@ function registerKillTool() {
 		watchSubagent: async () => {
 			throw new Error("kill tests never watch");
 		},
-		getWatcherSignal: (_running, controller) => controller.signal,
 		wireSubagentSteerBack: () => {},
 		startWidgetRefresh: () => {},
 		getLaunchedSubagentResult: async () => ({ content: [{ type: "text", text: "started" }], details: {} }),

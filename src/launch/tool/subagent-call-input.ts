@@ -1,8 +1,7 @@
 import type { ToolCallEvent } from "@earendil-works/pi-coding-agent";
-import { Type } from "typebox";
+import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import { stripInternalLaunchOverrides } from "../launch-overrides.ts";
-import type { SubagentToolResult } from "../../child-run/state.ts";
 import type { SubagentParamsInput } from "../../types.ts";
 
 type SubagentToolParams = Partial<SubagentParamsInput> & {
@@ -20,43 +19,28 @@ export function hasRequiredLaunchFields(params: Partial<SubagentParamsInput>): p
 	return Value.Check(LAUNCH_INPUT_SCHEMA, params);
 }
 
-const SUBAGENT_CALL_INPUT_SCHEMA = Type.Object({
-	name: Type.Optional(Type.String()),
-	task: Type.Optional(Type.String()),
-	title: Type.Optional(Type.String()),
-	agent: Type.Optional(Type.String()),
-	systemPrompt: Type.Optional(Type.String()),
-	model: Type.Optional(Type.String()),
-	thinking: Type.Optional(Type.String()),
-	skills: Type.Optional(Type.String()),
-	injectSkills: Type.Optional(Type.String()),
-	tools: Type.Optional(Type.String()),
-	cwd: Type.Optional(Type.String()),
-	background: Type.Optional(Type.Boolean()),
-	async: Type.Optional(Type.Boolean()),
-	blocking: Type.Optional(Type.Boolean()),
-});
-
-export function readSubagentCallInput(input: ToolCallEvent["input"]) {
-	return Value.Check(SUBAGENT_CALL_INPUT_SCHEMA, input) ? input : undefined;
-}
-
-const CHILD_NAME_SCHEMA = Type.Object({ name: Type.Optional(Type.String()) });
-
-const OBJECT_SCHEMA = Type.Object({});
-
-export function isBatchCall(params: SubagentToolParams) {
-	return Array.isArray(params.children) && params.children.length > 0;
-}
-
-const BATCH_CALL_SCHEMA = Type.Object({
-	children: Type.Union([Type.Array(Type.Unknown(), { minItems: 1 }), Type.Object({})]),
+const CALL_ARGUMENTS_SCHEMA = Type.Object({
 	name: Type.Optional(Type.Unknown()),
 	title: Type.Optional(Type.Unknown()),
+	agent: Type.Optional(Type.Unknown()),
+	cwd: Type.Optional(Type.Unknown()),
+	children: Type.Optional(Type.Unknown()),
+	sessionFile: Type.Optional(Type.Unknown()),
 });
 
-export function isBatchCallInput(args: ToolCallEvent["input"]) {
-	return Value.Check(BATCH_CALL_SCHEMA, args);
+export type CallArguments = Static<typeof CALL_ARGUMENTS_SCHEMA>;
+
+export function readCallArguments(value: CallArguments | ToolCallEvent["input"] | undefined) {
+	return (Value.Check(CALL_ARGUMENTS_SCHEMA, value) ? value : {}) satisfies CallArguments;
+}
+
+const SINGLE_CHILD_SCHEMA = Type.Object({});
+
+// WARNING: Pi makes a batch of one from a single children object, but only after it emits the assistant message.
+export function getBatchItems(args: CallArguments) {
+	if (Array.isArray(args.children)) return args.children.length > 0 ? args.children : undefined;
+
+	return Value.Check(SINGLE_CHILD_SCHEMA, args.children) ? [args.children] : undefined;
 }
 
 const TASK_TEXT_SCHEMA = Type.String();
@@ -67,13 +51,17 @@ export function readTaskText(task: string | undefined) {
 
 const CHILD_ONLY_FIELDS = ["name", "title"] as const;
 
-export function getBatchTopLevelError(args: ToolCallEvent["input"]) {
-	if (!Value.Check(BATCH_CALL_SCHEMA, args)) return null;
+const SHARED_LAUNCH_FIELDS = ["agent", "model", "thinking"] as const;
+
+export function getBatchTopLevelError(input: ToolCallEvent["input"]) {
+	const args = readCallArguments(input);
+
+	if (!getBatchItems(args)) return null;
 	const stray = CHILD_ONLY_FIELDS.filter((field) => args[field] !== undefined && args[field] !== null);
 
 	if (stray.length === 0) return null;
 
-	return `Error: with children[], the top level takes only what every child shares (task, agent, model, thinking). Move ${stray.join(", ")} into a children item.`;
+	return `Error: with children[], the top level takes only what every child shares (${["task", ...SHARED_LAUNCH_FIELDS].join(", ")}). Move ${stray.join(", ")} into a children item.`;
 }
 
 export function ownTaskBeyondShared(sharedTask: string | undefined, ownTask: string | undefined) {
@@ -93,24 +81,14 @@ export function ownTaskBeyondShared(sharedTask: string | undefined, ownTask: str
 	return /^\r?\n/.test(afterShared) ? afterShared.replace(/^[\r\n]+/, "") : own;
 }
 
-function sharedLaunchFields(params: SubagentToolParams) {
-	const shared: Partial<SubagentParamsInput> = {};
-
-	if (params.agent !== undefined) shared.agent = params.agent;
-
-	if (params.model !== undefined) shared.model = params.model;
-
-	if (params.thinking !== undefined) shared.thinking = params.thinking;
-
-	return shared;
-}
-
 function withSharedFields(child: Partial<SubagentParamsInput>, params: SubagentToolParams) {
 	const { task: ownTask, ...rest } = child;
 	const sharedTask = readTaskText(params.task);
 	const sharedPart = sharedTask?.trim() ? sharedTask : undefined;
 	const tasks = [sharedPart, ownTaskBeyondShared(sharedTask, ownTask)].filter((task) => task !== undefined);
-	const merged: Partial<SubagentParamsInput> = { ...sharedLaunchFields(params), ...rest };
+	const merged: Partial<SubagentParamsInput> = { ...rest };
+
+	for (const field of SHARED_LAUNCH_FIELDS) merged[field] ??= params[field];
 
 	if (tasks.length > 0) merged.task = tasks.join("\n\n");
 
@@ -118,22 +96,7 @@ function withSharedFields(child: Partial<SubagentParamsInput>, params: SubagentT
 }
 
 export function getRequestedChildren(params: SubagentToolParams) {
-	if (params.children && isBatchCall(params)) {
-		return params.children.map((child) => withSharedFields(stripInternalLaunchOverrides(child), params));
-	}
+	if (!params.children?.length) return [stripInternalLaunchOverrides(params)];
 
-	return [stripInternalLaunchOverrides(params)];
-}
-
-export function buildBatchChildDetails(result: SubagentToolResult, child: SubagentParamsInput | undefined) {
-	const details = Value.Check(OBJECT_SCHEMA, result.details) ? result.details : {};
-	const reportedName = Value.Check(CHILD_NAME_SCHEMA, result.details) ? result.details.name : undefined;
-
-	return {
-		...details,
-		task: child?.task,
-		title: child?.title,
-		agent: child?.agent,
-		name: reportedName ?? child?.name,
-	};
+	return params.children.map((child) => withSharedFields(stripInternalLaunchOverrides(child), params));
 }

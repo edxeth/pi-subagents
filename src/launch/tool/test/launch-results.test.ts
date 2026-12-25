@@ -369,8 +369,6 @@ void describe("subagent launch result delivery", () => {
 
 		const runtime: SubagentToolRuntime = {
 			loadAgentDefaults: () => ({ spawning: false, async: true, mode: "background" }),
-			resolveEffectiveSessionMode: () => "lineage-only",
-			resolveTaskSessionMode: () => "lineage-only",
 			launchBackgroundSubagent: async (params) => {
 				launchedParams.push({ async: params.async, blocking: params.blocking });
 
@@ -408,7 +406,6 @@ void describe("subagent launch result delivery", () => {
 					elapsed: 687,
 				}) satisfies SubagentResult,
 			watchSubagent: async () => new Promise<SubagentResult>(() => {}),
-			getWatcherSignal: (_running, controller) => controller.signal,
 			wireSubagentSteerBack: () => {},
 			startWidgetRefresh: () => {},
 			getLaunchedSubagentResult: (running, signal) => getLaunchedSubagentResult(running, signal),

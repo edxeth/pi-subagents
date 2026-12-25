@@ -1,3 +1,4 @@
+import type { ToolCallEvent } from "@earendil-works/pi-coding-agent";
 import { afterEach, assert, describe, it } from "../../../test/support/index.ts";
 import { toolContext } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
@@ -5,11 +6,14 @@ import { isolateAmbientSpawnGrant } from "../../../test/support/ambient-spawn-gr
 
 isolateAmbientSpawnGrant();
 
-import { readSubagentCallInput, buildBatchChildDetails, hasRequiredLaunchFields } from "../tool/subagent-call-input.ts";
+import { classifySingleLaunchCall } from "../tool/batch-classifier.ts";
+import { buildBatchChildDetails } from "../tool/subagent-batch-launch.ts";
+import { hasRequiredLaunchFields } from "../tool/subagent-call-input.ts";
 import type { AgentDefaults } from "../../agents/definitions.ts";
 import { registerSubagentCoreTools, type SubagentToolRuntime } from "../tool/subagent-tools.ts";
 import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../../types.ts";
 import { initializeSpawnWidthForSession, releaseSlots, tryAcquireSlots } from "../spawn-width.ts";
+import { resetSubagentBatchStopRequest, stopAfterCurrentSubagentBatch } from "../../child-run/state.ts";
 import { resetSubagentState } from "../../../test/support/running-subagents.ts";
 
 const deniedTools = new Set(["subagent"]);
@@ -53,8 +57,6 @@ function harnessRuntime() {
 
 	const runtime: SubagentToolRuntime = {
 		loadAgentDefaults: () => ({ spawning: true }),
-		resolveEffectiveSessionMode: () => "lineage-only",
-		resolveTaskSessionMode: () => "lineage-only",
 		launchBackgroundSubagent: async (params) => {
 			launched.push(params);
 
@@ -67,7 +69,6 @@ function harnessRuntime() {
 		},
 		watchBackgroundSubagent: async () => new Promise<SubagentResult>(() => {}),
 		watchSubagent: async () => new Promise<SubagentResult>(() => {}),
-		getWatcherSignal: (_running, controller) => controller.signal,
 		wireSubagentSteerBack: () => {},
 		startWidgetRefresh: () => {},
 		getLaunchedSubagentResult: async () => ({ content: [{ type: "text", text: "started" }], details: {} }),
@@ -753,16 +754,32 @@ void describe("subagent tool input boundary", () => {
 		assert.equal(launched.length, 0, "nothing may launch from an empty batch");
 	});
 
-	void it("reads launch fields of a tool_call input and rejects a wrong-typed one", () => {
-		assert.deepEqual(readSubagentCallInput({ agent: "scout", cwd: "/work", async: false }), {
-			agent: "scout",
-			cwd: "/work",
-			async: false,
-		});
+	void it("reads the agent and cwd of a tool_call input and ignores a call without a known agent", () => {
+		const loaded: Array<{ agent: string; cwd: string | undefined }> = [];
 
-		assert.equal(readSubagentCallInput({ agent: 7 }), undefined);
-		assert.equal(readSubagentCallInput({ ...child("bad-name"), name: 7 }), undefined);
-		assert.equal(readSubagentCallInput({ async: "false" }), undefined);
+		const requestsStop = (input: ToolCallEvent["input"]) => {
+			resetSubagentBatchStopRequest();
+			classifySingleLaunchCall(
+				input,
+				(agent, cwd) => {
+					loaded.push({ agent, cwd });
+
+					return agent === "scout" ? { async: true } : null;
+				},
+				() => false,
+			);
+			const requested = stopAfterCurrentSubagentBatch;
+			resetSubagentBatchStopRequest();
+
+			return requested;
+		};
+
+		assert.equal(requestsStop({ agent: "scout", cwd: "/work", async: false }), true);
+		assert.deepEqual(loaded, [{ agent: "scout", cwd: "/work" }]);
+		assert.equal(requestsStop({ agent: 7 }), false);
+		assert.equal(requestsStop({ async: "false" }), false);
+		assert.equal(requestsStop({ agent: "missing" }), false);
+		assert.equal(requestsStop({ children: [{ agent: "scout" }] }), false);
 	});
 
 	void it("classifies a params object as launchable only when every launch field is a string", () => {
@@ -800,18 +817,18 @@ void describe("subagent tool input boundary", () => {
 		});
 	});
 
-	void it("prefers a string result name over the child's, and tolerates a missing child", () => {
-		const named = buildBatchChildDetails({ content: [], details: { name: "result-name" } }, undefined);
+	void it("prefers a string result name over the child's, and keeps an empty one", () => {
+		const named = buildBatchChildDetails({ content: [], details: { name: "result-name" } }, child("batch-three"));
 
-		assert.deepEqual(named, { name: "result-name", task: undefined, title: undefined, agent: undefined });
+		assert.equal(named.name, "result-name");
 
 		const emptyName = buildBatchChildDetails({ content: [], details: { name: "" } }, child("batch-three"));
 
 		assert.equal(emptyName.name, "");
 
-		const unnamed = buildBatchChildDetails({ content: [], details: {} }, undefined);
+		const unnamed = buildBatchChildDetails({ content: [], details: {} }, child("batch-three"));
 
-		assert.deepEqual(unnamed, { name: undefined, task: undefined, title: undefined, agent: undefined });
+		assert.equal(unnamed.name, "batch-three");
 
 		const nonStringName = buildBatchChildDetails({ content: [], details: { name: 7 } }, child("batch-three"));
 

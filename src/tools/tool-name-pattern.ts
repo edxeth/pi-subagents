@@ -9,3 +9,9 @@ export function toolEntryMatches(entry: string, name: string) {
 
 	return new RegExp(`^${source}$`).test(name);
 }
+
+export type DeniedTools = ReadonlySet<string> | readonly string[];
+
+export function isToolDenied(deniedTools: DeniedTools, name: string) {
+	return [...deniedTools].some((entry) => toolEntryMatches(entry, name));
+}

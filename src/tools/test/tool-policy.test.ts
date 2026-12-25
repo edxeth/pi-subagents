@@ -1,7 +1,8 @@
 import * as fc from "fast-check";
 import { assert, describe, it } from "../../../test/support/index.ts";
 import { filterToolNames, getDeniedToolNames } from "../../../test/support/project.ts";
-import { execCommandOptedIn, getSubagentToolsError, getSubagentToolsWarning } from "../policy.ts";
+import { execCommandOptedIn, getSubagentToolsError } from "../policy.ts";
+import { getToolsValueWarnings } from "../tools-value-warnings.ts";
 import {
 	toolAllowlistFor,
 	toolModeDeniedNames,
@@ -9,7 +10,15 @@ import {
 	isSpawningAllowedWithBudget,
 } from "../../../test/support/launch-plans.ts";
 import { CHILD_EXTENSION_PATH, getExtensionLaunchArgs, SUBAGENTS_EXTENSION_PATH } from "../../launch/extensions.ts";
-import { withToolWarning } from "../../launch/tool/subagent-tools.ts";
+import { withToolWarning } from "../../launch/tool/subagent-batch-launch.ts";
+
+function typoWarning(tools: string | undefined) {
+	return getToolsValueWarnings(tools, null)[0] ?? null;
+}
+
+function typoOf(builtin: string) {
+	return new RegExp(`^Warning: .*may be a typo of built-in "${builtin}"`);
+}
 
 void describe("tool policy", () => {
 	void describe("deny-tools enforcement", () => {
@@ -249,35 +258,31 @@ void describe("tool policy", () => {
 		});
 
 		void it("does not report tool patterns or +/- entries of known tools as typos", () => {
-			assert.equal(getSubagentToolsWarning("read*,ls*"), null);
-			assert.equal(getSubagentToolsWarning("-bash,+codemode"), null);
-			assert.equal(getSubagentToolsWarning("+edti")?.suggestion, "edit");
+			assert.equal(typoWarning("read*,ls*"), null);
+			assert.equal(typoWarning("-bash,+codemode"), null);
+			assert.match(typoWarning("+edti") ?? "", typoOf("edit"));
 		});
 
 		void it("warns (non-blocking) on a likely built-in typo instead of letting Pi silently drop it", () => {
-			const transposition = getSubagentToolsWarning("read,edti");
-			assert.equal(transposition?.suggestion, "edit");
-			assert.equal(transposition?.name, "edti");
-			assert.match(transposition?.message ?? "", /may be a typo of built-in "edit"/);
-			assert.match(transposition?.message ?? "", /Warning:/);
+			assert.match(typoWarning("read,edti") ?? "", /^Warning: tool "edti" in tools: may be a typo of built-in "edit"/);
 
-			assert.equal(getSubagentToolsWarning("rerd")?.suggestion, "read");
-			assert.equal(getSubagentToolsWarning("wr1te")?.suggestion, "write");
+			assert.match(typoWarning("rerd") ?? "", typoOf("read"));
+			assert.match(typoWarning("wr1te") ?? "", typoOf("write"));
 		});
 
 		void it("does not flag legitimate custom/extension tool names as built-in typos", () => {
-			assert.equal(getSubagentToolsWarning("read,mcp"), null);
-			assert.equal(getSubagentToolsWarning("reader"), null);
-			assert.equal(getSubagentToolsWarning("subagent_message"), null);
-			assert.equal(getSubagentToolsWarning("all"), null);
-			assert.equal(getSubagentToolsWarning("none"), null);
-			assert.equal(getSubagentToolsWarning(undefined), null);
+			assert.equal(typoWarning("read,mcp"), null);
+			assert.equal(typoWarning("reader"), null);
+			assert.equal(typoWarning("subagent_message"), null);
+			assert.equal(typoWarning("all"), null);
+			assert.equal(typoWarning("none"), null);
+			assert.equal(typoWarning(undefined), null);
 		});
 
 		void it("reports a warning for plausible near-builtin custom names instead of blocking them", () => {
-			assert.equal(getSubagentToolsWarning("exit")?.suggestion, "edit");
-			assert.equal(getSubagentToolsWarning("hash")?.suggestion, "bash");
-			assert.equal(getSubagentToolsWarning("reads")?.suggestion, "read");
+			assert.match(typoWarning("exit") ?? "", typoOf("edit"));
+			assert.match(typoWarning("hash") ?? "", typoOf("bash"));
+			assert.match(typoWarning("reads") ?? "", typoOf("read"));
 		});
 
 		void it("preserves terminate and details when prepending a warning to a result", () => {

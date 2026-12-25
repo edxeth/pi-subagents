@@ -1,23 +1,23 @@
 import { parseSpawnEnv } from "../child-launch-env.ts";
 import { agentTag } from "../../agents/agent-tag.ts";
-import type { ExtensionAPI, KeybindingHints } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, KeybindingHints, Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import type { AgentDefaults } from "../../agents/definitions.ts";
 import {
+	enforceAgentFrontmatter,
 	getSubagentAgentRequirementError,
-	resolveSubagentBlocking,
 	getHerdrAppLaunchError,
 	shouldUseBackgroundLaunch,
 } from "../policy.ts";
 import { addImpliedBuiltinExtensions, shouldApplyBuiltinToolPolicy } from "../builtin-extensions.ts";
 import { resolveSubagentExtensions } from "../extensions.ts";
 import type { SubagentLaunchContext } from "../prep.ts";
+import { launchSpawnPolicy } from "../spawn-policy.ts";
 import type { ProjectTrustSource } from "../../agents/project-agent-trust.ts";
-import { resolveSpawnPolicy } from "../spawn-policy.ts";
 import { findRunningSubagent } from "../../child-run/running-registry.ts";
-import { asSubagentToolResult, getCoordinatorOnlyTurnPrompt } from "../../child-run/state.ts";
-import { getSpawnWidthLimit, spawnWidthRefusal } from "../spawn-width.ts";
+import { asSubagentToolResult, getCoordinatorOnlyTurnPrompt, type SubagentToolResult } from "../../child-run/state.ts";
+import { getSpawnWidthLimit } from "../spawn-width.ts";
 import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../../types.ts";
 
 import {
@@ -30,26 +30,19 @@ import {
 	buildBatchToolResult,
 	getToolWaitSignal,
 	launchPreparedChildren,
-	preparedSlotCount,
 	type PreparedChildLaunch,
+	withToolWarning,
 } from "./subagent-batch-launch.ts";
 import {
+	getBatchItems,
 	getBatchTopLevelError,
 	getRequestedChildren,
 	hasRequiredLaunchFields,
-	isBatchCall,
 	ownTaskBeyondShared,
 	readTaskText,
 } from "./subagent-call-input.ts";
-import { getBuiltinToolWarnings } from "../../tools/builtin-extension-policy.ts";
-import {
-	addToolModeDeniedNames,
-	getBackgroundAutoExitWarning,
-	getSubagentToolsError,
-	getSubagentToolsWarning,
-	resolveDenyTools,
-	type SubagentToolsWarning,
-} from "../../tools/policy.ts";
+import { getSubagentToolsError, resolveDenyTools } from "../../tools/policy.ts";
+import { getToolsValueWarnings } from "../../tools/tools-value-warnings.ts";
 import { hasDurableTurnInvocation, isOneShotPromptInvocation } from "../../child/startup-invocation.ts";
 import { SUBAGENT_KILL_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE, SUBAGENT_TOOL_NAME } from "../../tools/tool-names.ts";
 import { backgroundHostFallbackWarning } from "../../child-run/background-host-note.ts";
@@ -63,6 +56,10 @@ const SUBAGENT_TITLE_DESCRIPTION =
 
 function isTerminalSubagentStatus(status: string | undefined) {
 	return status === "completed" || status === "failed" || status === "cancelled";
+}
+
+function formatAgentSuffix(agent: string | undefined, theme: Pick<Theme, "fg">) {
+	return agent ? theme.fg("dim", ` ${agentTag(agent)}`) : "";
 }
 
 function renderSubagentBatchResult(
@@ -114,20 +111,15 @@ const SubagentKillParams = Type.Object({
 	id: Type.String({ description: "Subagent id or display name." }),
 });
 
-type ToolResult = ReturnType<typeof asSubagentToolResult>;
-
 export interface SubagentToolRuntime {
 	loadAgentDefaults(agentName: string | undefined, trustSource: ProjectTrustSource): AgentDefaults | null;
-	resolveEffectiveSessionMode(params: Partial<SubagentParamsInput>, defs: AgentDefaults | null): string;
-	resolveTaskSessionMode(defs: AgentDefaults): string;
 	launchBackgroundSubagent(params: SubagentParamsInput, ctx: SubagentLaunchContext): Promise<RunningSubagent>;
 	launchSubagent(params: SubagentParamsInput, ctx: SubagentLaunchContext): Promise<RunningSubagent>;
 	watchBackgroundSubagent(running: RunningSubagent, signal: AbortSignal): Promise<SubagentResult>;
 	watchSubagent(running: RunningSubagent, signal: AbortSignal): Promise<SubagentResult>;
-	getWatcherSignal(running: RunningSubagent, controller: AbortController): AbortSignal;
 	wireSubagentSteerBack(pi: ExtensionAPI, running: RunningSubagent, promise: Promise<SubagentResult>): void;
 	startWidgetRefresh(): void;
-	getLaunchedSubagentResult(running: RunningSubagent, signal?: AbortSignal): Promise<ToolResult>;
+	getLaunchedSubagentResult(running: RunningSubagent, signal?: AbortSignal): Promise<SubagentToolResult>;
 	stopRunningSubagent(running: RunningSubagent): Promise<void>;
 }
 
@@ -160,20 +152,6 @@ export function getSubagentNameError(name: string | undefined) {
 	return null;
 }
 
-export function withToolWarning(result: ToolResult, warningPrefix: string) {
-	if (!warningPrefix) return result;
-
-	const existingText = result.content
-		.filter((block): block is { type: "text"; text: string } => block.type === "text")
-		.map((block) => block.text)
-		.join("\n\n");
-
-	return asSubagentToolResult({
-		...result,
-		content: [{ type: "text", text: `${warningPrefix}\n\n${existingText}` }],
-	});
-}
-
 function getRequiredLaunchFieldError(params: Partial<SubagentParamsInput>) {
 	const nameError = getSubagentNameError(params.name);
 
@@ -197,31 +175,23 @@ function getAgentDefinitionError(params: Partial<SubagentParamsInput>, agentDefs
 	return getAgentRequirementErrorText(params, agentDefs) ?? getSubagentToolsError(agentDefs?.tools);
 }
 
-function getMcpSelectionWarnings(
-	agentDefs: AgentDefaults | null,
-	tools: string | undefined,
-	denied: ReadonlySet<string>,
-) {
-	if (!shouldApplyBuiltinToolPolicy()) return [];
-	const extensions = addImpliedBuiltinExtensions(resolveSubagentExtensions(agentDefs), tools, denied);
-
-	return getBuiltinToolWarnings(tools, denied, extensions);
-}
-
 function getLaunchToolsWarning(agentDefs: AgentDefaults | null) {
 	const tools = agentDefs?.tools;
-	const denied = addToolModeDeniedNames(resolveDenyTools(agentDefs), tools);
-	const typoWarning = getSubagentToolsWarning(tools);
-	const builtinWarnings = getMcpSelectionWarnings(agentDefs, tools, denied);
+	const denied = resolveDenyTools(agentDefs);
 
-	const warnings = typoWarning ? [typoWarning, ...builtinWarnings] : builtinWarnings;
+	const builtinSelection = shouldApplyBuiltinToolPolicy()
+		? { denied, extensions: addImpliedBuiltinExtensions(resolveSubagentExtensions(agentDefs), tools, denied) }
+		: null;
 
-	if (warnings.length <= 1) return warnings[0] ?? null;
+	const warnings = getToolsValueWarnings(tools, builtinSelection);
 
-	return {
-		...warnings[0],
-		message: warnings.map((warning) => warning.message).join("\n"),
-	} satisfies SubagentToolsWarning;
+	return warnings.length > 0 ? warnings.join("\n") : null;
+}
+
+export function getBackgroundAutoExitWarning(agentDefs: AgentDefaults | null, background: boolean) {
+	return background && agentDefs?.autoExit === false
+		? "Warning: background launches always use auto-exit: true; auto-exit: false is ignored."
+		: null;
 }
 
 function getSelfSpawnError(params: Partial<SubagentParamsInput>, currentAgent: string | undefined) {
@@ -232,25 +202,8 @@ function getSelfSpawnError(params: Partial<SubagentParamsInput>, currentAgent: s
 	return null;
 }
 
-function spawnPolicyRequest(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null) {
-	const callerEnv = parseSpawnEnv();
-
-	return {
-		callerAgent: callerEnv.callerAgent,
-		targetAgent: params.agent ?? "",
-		callerBudget: callerEnv.callerBudget,
-		callerSpawnable: callerEnv.callerSpawnable,
-		targetSpawning: agentDefs?.spawning ?? false,
-		targetSpawnDepth: agentDefs?.spawnDepth,
-		targetSpawnWidth: agentDefs?.spawnWidth,
-		targetVisibleTo: agentDefs?.visibleTo ?? ["all"],
-		envDepthCeiling: callerEnv.envDepthCeiling,
-		envWidthCeiling: callerEnv.envWidthCeiling,
-	};
-}
-
 function getSpawnPolicyError(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null) {
-	const spawnPolicy = resolveSpawnPolicy(spawnPolicyRequest(params, agentDefs));
+	const spawnPolicy = launchSpawnPolicy(params.agent ?? "", agentDefs);
 
 	if (!spawnPolicy.allowed) return `Error: ${spawnPolicy.reason ?? "Launch policy denied this target."}`;
 
@@ -296,6 +249,43 @@ function getAfterLaunchPrompt() {
 	);
 }
 
+function prepareChildLaunch(
+	child: Partial<SubagentParamsInput>,
+	isBatch: boolean,
+	runtime: Pick<SubagentToolRuntime, "loadAgentDefaults">,
+	ctx: ExtensionContext,
+) {
+	if (isBatch && !child.agent?.trim()) {
+		throw new Error(`Error: child "${child.name}" has no agent. Give it one, or set agent once at the top level.`);
+	}
+
+	const agentDefs = runtime.loadAgentDefaults(child.agent, ctx);
+
+	const error =
+		getLaunchError(child, agentDefs, parseSpawnEnv().callerAgent ?? undefined) ??
+		getHerdrAppLaunchError(child, agentDefs, ctx.hasUI);
+
+	if (error) throw new Error(error);
+
+	if (!hasRequiredLaunchFields(child)) {
+		throw new Error(
+			isBatch
+				? `Error: child "${child.name}" has no task. Give it a task, or put a shared task at the top level.`
+				: "Error: task is required for subagent launches. Provide the task for the sub-agent.",
+		);
+	}
+
+	const enforced = enforceAgentFrontmatter(child, agentDefs);
+	const background = shouldUseBackgroundLaunch(enforced, agentDefs, ctx.hasUI);
+
+	return {
+		child: enforced,
+		agentDefs,
+		background,
+		warning: getLaunchToolsWarning(agentDefs) ?? getBackgroundAutoExitWarning(agentDefs, background),
+	} satisfies PreparedChildLaunch;
+}
+
 export function registerSubagentCoreTools(
 	pi: ExtensionAPI,
 	shouldRegister: (name: string) => boolean,
@@ -331,81 +321,37 @@ export function registerSubagentCoreTools(
 				const topLevelError = getBatchTopLevelError(params);
 
 				if (topLevelError) throw new Error(topLevelError);
-				const children = getRequestedChildren(params);
 				const widthLimit = getSpawnWidthLimit();
-				const currentAgent = parseSpawnEnv().callerAgent ?? undefined;
+				const isBatch = getBatchItems(params) !== undefined;
 
-				const prepared: PreparedChildLaunch[] = children.map((child) => {
-					if (isBatchCall(params) && !child.agent?.trim()) {
-						throw new Error(
-							`Error: child "${child.name}" has no agent. Give it one, or set agent once at the top level.`,
-						);
-					}
+				const prepared = getRequestedChildren(params).map((child) => prepareChildLaunch(child, isBatch, runtime, ctx));
 
-					const agentDefs = runtime.loadAgentDefaults(child.agent, ctx);
-					const error = getLaunchError(child, agentDefs, currentAgent);
+				const outcome = await launchPreparedChildren({ toolCallId, ctx, pi, runtime }, prepared, widthLimit);
 
-					if (error) throw new Error(error);
-					const herdrAppError = getHerdrAppLaunchError(child, agentDefs, ctx.hasUI);
-
-					if (herdrAppError) throw new Error(herdrAppError);
-
-					if (!hasRequiredLaunchFields(child)) {
-						throw new Error(
-							isBatchCall(params)
-								? `Error: child "${child.name}" has no task. Give it a task, or put a shared task at the top level.`
-								: "Error: task is required for subagent launches. Provide the task for the sub-agent.",
-						);
-					}
-
-					return {
-						child,
-						agentDefs,
-						blocking: resolveSubagentBlocking(agentDefs),
-						warning:
-							getLaunchToolsWarning(agentDefs) ??
-							getBackgroundAutoExitWarning(agentDefs, shouldUseBackgroundLaunch(child, agentDefs, ctx.hasUI)),
-					};
-				});
-
-				const neededSlots = preparedSlotCount(prepared);
-
-				if (neededSlots > widthLimit) return getSpawnWidthError(spawnWidthRefusal(neededSlots));
-				const hasBlockingChild = prepared.some((entry) => entry.blocking);
-
-				const launched = await launchPreparedChildren(
-					toolCallId,
-					prepared,
-					widthLimit,
-					ctx,
-					runtime,
-					pi,
-					hasBlockingChild,
-				);
-
-				if (!launched) return getSpawnWidthError(spawnWidthRefusal(neededSlots));
+				if (outcome.launched === undefined) return getSpawnWidthError(outcome.refusal);
+				const { launched } = outcome;
 
 				runtime.startWidgetRefresh();
 
-				const warnings = prepared.flatMap((entry, index) => [
-					entry.warning?.message ?? "",
-					worktreeFallbackWarning(launched[index]) ?? "",
-					backgroundHostFallbackWarning(launched[index]) ?? "",
-				]);
+				const warningPrefix = launched
+					.flatMap(({ entry, running }) => [
+						entry.warning,
+						worktreeFallbackWarning(running),
+						backgroundHostFallbackWarning(running),
+					])
+					.filter(Boolean)
+					.join("\n\n");
 
-				const warningPrefix = warnings.filter(Boolean).join("\n\n");
-
-				if (launched.length === 1) {
-					const result = await runtime.getLaunchedSubagentResult(launched[0], getToolWaitSignal(launched[0], signal));
-
-					return withToolWarning(result, warningPrefix);
-				}
-
-				const results = await Promise.all(
-					launched.map((running) => runtime.getLaunchedSubagentResult(running, getToolWaitSignal(running, signal))),
+				const reports = await Promise.all(
+					launched.map(async ({ entry, running }) => ({
+						child: entry.child,
+						result: await runtime.getLaunchedSubagentResult(running, getToolWaitSignal(running, signal)),
+					})),
 				);
 
-				return buildBatchToolResult(results, prepared, hasBlockingChild, warningPrefix);
+				return reports.length === 1
+					? withToolWarning(reports[0].result, warningPrefix)
+					: buildBatchToolResult(reports, warningPrefix);
 			},
 			renderCall(args, theme, context) {
 				const text = context.lastComponent instanceof Text ? context.lastComponent : new Text("", 0, 0);
@@ -423,12 +369,11 @@ export function registerSubagentCoreTools(
 					const header = `▸ ${theme.fg("toolTitle", theme.bold("Launch"))} ${theme.fg("toolTitle", theme.bold(children.length === 1 ? "1 agent" : `${children.length} agents`))}`;
 
 					if (batch.every((child) => child.ownTask === undefined)) {
-						const tag = (agent: string | undefined) => (agent ? theme.fg("dim", ` ${agentTag(agent)}`) : "");
 						const oneAgent = batch.every((child) => child.agent === batch[0].agent);
 
 						const names = oneAgent
-							? batch.map((child) => child.name).join(", ") + tag(batch[0].agent)
-							: batch.map((child) => child.name + tag(child.agent)).join(", ");
+							? batch.map((child) => child.name).join(", ") + formatAgentSuffix(batch[0].agent, theme)
+							: batch.map((child) => child.name + formatAgentSuffix(child.agent, theme)).join(", ");
 
 						text.setText(`${header}\n\n${names}${formatTaskPreview(sharedTask, context, theme)}`);
 
@@ -443,8 +388,7 @@ export function registerSubagentCoreTools(
 
 					batch.forEach((child, index) => {
 						if (index > 0) lines.push("");
-						const agent = child.agent ? theme.fg("dim", ` ${agentTag(child.agent)}`) : "";
-						lines.push(`${child.name}${agent}`);
+						lines.push(child.name + formatAgentSuffix(child.agent, theme));
 						const taskPreview = formatTaskPreview(child.ownTask, context, theme).replace(/^\n/, "");
 
 						if (taskPreview) lines.push(taskPreview);
@@ -454,13 +398,12 @@ export function registerSubagentCoreTools(
 					return text;
 				}
 
-				const agent = args.agent ? theme.fg("dim", ` ${agentTag(args.agent)}`) : "";
 				text.setText(
 					"▸ " +
 						theme.fg("toolTitle", theme.bold("Launch")) +
 						" " +
 						theme.fg("accent", theme.bold(args.name ?? "subagent")) +
-						agent +
+						formatAgentSuffix(args.agent, theme) +
 						formatTaskPreview(args.task, context, theme),
 				);
 

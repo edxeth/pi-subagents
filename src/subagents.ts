@@ -19,12 +19,7 @@ import {
 	loadAgentDefaults as loadAgentDefaultsFromDefinitions,
 } from "./agents/definitions.ts";
 import { type ProjectTrustSource, trustedAgentProjectCwd } from "./agents/project-agent-trust.ts";
-import {
-	getHerdrAppLaunchError,
-	getSubagentAgentRequirementError,
-	resolveSubagentBlocking,
-	resolveSubagentNoSession,
-} from "./launch/policy.ts";
+import { resolveSubagentNoSession } from "./launch/policy.ts";
 import { resolveSubagentCwd } from "./launch/process/runtime-paths.ts";
 import { getNoSessionSeedMode } from "./launch/seed-child-session.ts";
 import { getSpawnWidthConfigError, initializeSpawnWidthForSession } from "./launch/spawn-width.ts";
@@ -68,26 +63,18 @@ import {
 	wireSubagentSteerBack,
 } from "./wiring.ts";
 import {
-	resolveEffectiveSessionMode as resolveEffectiveSessionModeFromSessionFiles,
 	resolveTaskSessionMode as resolveTaskSessionModeFromSessionFiles,
 	type SubagentSessionMode,
 } from "./session/session-files.ts";
-import type { SubagentParamsInput } from "./types.ts";
 
 import { traceSubagentLaunch } from "./launch/process/trace.ts";
-import { classifyAssistantMessageForMixedBatch } from "./launch/tool/batch-classifier.ts";
-import {
-	markSubagentBatchBlocking,
-	requestSubagentBatchStop,
-	resetSubagentBatchStopRequest,
-	stopAfterCurrentSubagentBatch,
-} from "./child-run/state.ts";
+import { classifyAssistantMessageForMixedBatch, classifySingleLaunchCall } from "./launch/tool/batch-classifier.ts";
+import { resetSubagentBatchStopRequest, stopAfterCurrentSubagentBatch } from "./child-run/state.ts";
 import { registerSubagentMessageRenderers } from "./messaging/tool/message-renderers.ts";
 import { registerSubagentMessageToolRenderer } from "./messaging/tool/subagent-message-render.ts";
 import { registerParentMessaging } from "./messaging/tool/parent-messaging.ts";
 import { registerSubagentResumeTool } from "./resume/resume-tool.ts";
 import { isHeadlessLaunchSession } from "./child/startup-invocation.ts";
-import { isBatchCallInput, readSubagentCallInput } from "./launch/tool/subagent-call-input.ts";
 import { registerSubagentCoreTools } from "./launch/tool/subagent-tools.ts";
 import { registerSubagentsView } from "./manager/subagents-view.ts";
 import { registerJobsView } from "./jobs/overlay/jobs-view.ts";
@@ -125,10 +112,6 @@ function getAgentListEntries(ctx: ProjectTrustSource & Pick<ExtensionContext, "h
 		callerSpawnable: callerEnv.callerSpawnable,
 		callerHasUI: ctx.hasUI,
 	}) satisfies AgentList;
-}
-
-function resolveEffectiveSessionMode(params: Partial<SubagentParamsInput>, agentDefs: AgentDefaults | null) {
-	return resolveEffectiveSessionModeFromSessionFiles(params, agentDefs) satisfies SubagentSessionMode;
 }
 
 function resolveTaskSessionMode(agentDefs: AgentDefaults | null) {
@@ -232,23 +215,11 @@ function classifyMixedBatchAtMessageEnd(
 
 function classifySubagentToolCall(event: ToolCallEvent, ctx: ProjectTrustSource & Pick<ExtensionContext, "hasUI">) {
 	if (event.toolName !== SUBAGENT_TOOL_NAME) return {} satisfies Record<string, never>;
-
-	if (isBatchCallInput(event.input)) return {} satisfies Record<string, never>;
-	const input = readSubagentCallInput(event.input);
-
-	if (!input) return {} satisfies Record<string, never>;
-	const agentDefs = input.agent !== undefined ? loadAgentDefaults(input.agent, input.cwd, ctx) : null;
-
-	const agentError =
-		getSubagentAgentRequirementError(input, agentDefs) ?? getHerdrAppLaunchError(input, agentDefs, ctx.hasUI);
-
-	if (!agentError) {
-		if (resolveSubagentBlocking(agentDefs)) {
-			markSubagentBatchBlocking();
-		} else {
-			requestSubagentBatchStop();
-		}
-	}
+	classifySingleLaunchCall(
+		event.input,
+		(agent, cwd) => loadAgentDefaults(agent, cwd, ctx),
+		() => ctx.hasUI && !isHerdrAppSetup(),
+	);
 
 	return {} satisfies Record<string, never>;
 }
@@ -456,13 +427,10 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 
 	registerSubagentCoreTools(pi, shouldRegister, {
 		loadAgentDefaults: (agentName, ctx) => (agentName ? loadAgentDefaults(agentName, undefined, ctx) : null),
-		resolveEffectiveSessionMode,
-		resolveTaskSessionMode,
 		launchBackgroundSubagent,
 		launchSubagent,
 		watchBackgroundSubagent,
 		watchSubagent,
-		getWatcherSignal,
 		wireSubagentSteerBack,
 		startWidgetRefresh,
 		getLaunchedSubagentResult,

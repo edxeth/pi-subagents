@@ -15,8 +15,6 @@ function subagentToolRuntime() {
 
 	return {
 		loadAgentDefaults: () => ({ spawning: true }),
-		resolveEffectiveSessionMode: () => "lineage-only",
-		resolveTaskSessionMode: () => "lineage-only",
 		launchBackgroundSubagent: async () => {
 			throw new Error("renderers never launch");
 		},
@@ -25,7 +23,6 @@ function subagentToolRuntime() {
 		},
 		watchBackgroundSubagent: emptyWatch,
 		watchSubagent: emptyWatch,
-		getWatcherSignal: (_running, controller) => controller.signal,
 		wireSubagentSteerBack: () => {},
 		startWidgetRefresh: () => {},
 		getLaunchedSubagentResult: async () => ({ content: [{ type: "text", text: "started" }], details: {} }),

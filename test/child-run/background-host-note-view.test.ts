@@ -102,6 +102,10 @@ function awaited(name: string, result: Partial<SubagentResult>) {
 	return waitForSubagent({ id: running.id });
 }
 
+function launchedChild(name: string) {
+	return { name, task: "Investigate", title: "Child report", agent: "worker", blocking: true };
+}
+
 void describe("the plain-process warning in the parent's terminal", () => {
 	afterEach(() => resetSubagentState());
 
@@ -142,11 +146,15 @@ void describe("the plain-process warning in the parent's terminal", () => {
 		const fellBack = await awaited("plain-child", { summary: "Plain report.", backgroundHostFallback: REASON });
 		const hosted = await awaited("hosted-child", { summary: "Hosted report." });
 
-		const view = stripAnsi(
-			formatSubagentBatchLines(buildBatchToolResult([fellBack, hosted], [], true, ""), undefined, EXPANDED, theme).join(
-				"\n",
-			),
+		const batch = buildBatchToolResult(
+			[
+				{ child: launchedChild("plain-child"), result: fellBack },
+				{ child: launchedChild("hosted-child"), result: hosted },
+			],
+			"",
 		);
+
+		const view = stripAnsi(formatSubagentBatchLines(batch, undefined, EXPANDED, theme).join("\n"));
 
 		assert.equal(warnings(view), 1, view);
 		assert.ok(view.indexOf(WARNING) > view.indexOf("Plain report."), "under the child that fell back");

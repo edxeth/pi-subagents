@@ -10,7 +10,7 @@ import {
 import { launchSpawnPolicy } from "../../src/launch/spawn-policy.ts";
 import { getSkillVisibilitySpec } from "../../src/launch/skills/skill-visibility.ts";
 import type { SubagentSessionMode } from "../../src/session/session-files.ts";
-import { addToolModeDeniedNames, getSubagentToolAllowlist, getSubagentToolLaunchArgs } from "../../src/tools/policy.ts";
+import { getSubagentToolLaunchArgs, resolveDenyTools } from "../../src/tools/policy.ts";
 import type { SubagentParamsInput } from "../../src/types.ts";
 import { noOwnWorktree } from "../../src/worktree/lifecycle/worktree-launch.ts";
 
@@ -83,7 +83,10 @@ export function resolveFixtureModelRef(
 }
 
 export function toolAllowlistFor(tools?: string, deniedTools: Iterable<string> = [], spawningAllowed = false) {
-	return getSubagentToolAllowlist(tools, new Set(deniedTools), spawningAllowed);
+	const args = toolLaunchArgsFor(tools, deniedTools, spawningAllowed);
+	const flag = args.indexOf("--tools");
+
+	return flag === -1 ? [] : args[flag + 1].split(",");
 }
 
 export function toolLaunchArgsFor(tools?: string, deniedTools: Iterable<string> = [], spawningAllowed = false) {
@@ -91,7 +94,7 @@ export function toolLaunchArgsFor(tools?: string, deniedTools: Iterable<string> 
 }
 
 export function toolModeDeniedNames(tools?: string, deniedTools: Iterable<string> = []) {
-	return [...addToolModeDeniedNames(new Set(deniedTools), tools)];
+	return [...resolveDenyTools({ spawning: true, denyTools: [...deniedTools].join(",") }, tools)];
 }
 
 export function isSpawningAllowedWithBudget(childBudget: number | null) {

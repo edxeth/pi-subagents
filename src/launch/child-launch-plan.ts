@@ -14,7 +14,7 @@ import {
 	type PersistedSubagentLaunchMetadata,
 	type ResumeMode,
 } from "../session/session-files.ts";
-import { addToolModeDeniedNames, resolveDenyTools } from "../tools/policy.ts";
+import { resolveDenyTools } from "../tools/policy.ts";
 import type { SubagentParamsInput } from "../types.ts";
 import { addImpliedBuiltinExtensions } from "./builtin-extensions.ts";
 import { childTrustsProject } from "./process/child-project-trust.ts";
@@ -247,7 +247,7 @@ export async function buildChildLaunchPlan(options: ChildLaunchPlanOptions) {
 	const effectiveTools = params.tools ?? agentDefs?.tools;
 	const effectiveSkills = params.skills ?? agentDefs?.skills;
 	const effectiveInjectSkills = agentDefs?.injectSkills;
-	const denySet = addToolModeDeniedNames(resolveDenyTools(agentDefs), effectiveTools);
+	const denySet = resolveDenyTools(agentDefs, effectiveTools);
 
 	const effectiveExtensions = addImpliedBuiltinExtensions(
 		resolveConfiguredExtensionSources(resolveSubagentExtensions(agentDefs), { cwd, agentDir, projectTrusted }),
