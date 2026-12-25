@@ -60,7 +60,7 @@ void describe("timeout agent fields", () => {
 		}
 	});
 
-	void it("reads any idle-alert value as positive whole seconds or off, and fails the load on anything else (review F6)", () => {
+	void it("reads any idle-alert value as positive whole seconds or off, and fails the load on anything else", () => {
 		fc.assert(
 			fc.property(fc.oneof(fc.constant(0), fc.nat({ max: 10_000_000 })), (seconds) => {
 				if (seconds > 0) assert.equal(loadDefinition(`idle-alert: ${seconds}`)?.idleAlert, seconds);

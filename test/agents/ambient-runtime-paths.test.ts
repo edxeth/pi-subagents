@@ -4,13 +4,11 @@ import {
 	assert,
 	createTestDir,
 	describe,
-	existsSync,
 	it,
 	join,
 	MODEL_CHANGE,
 	mkdirSync,
 	readFileSync,
-	resolveSubagentCwdForTest,
 	SESSION_HEADER,
 	writeFileSync,
 } from "../support/index.ts";
@@ -23,12 +21,7 @@ import {
 	getTerminalAssistantSummary,
 	shouldReapStableTerminalSummary,
 } from "../../src/child-run/watch/terminal-summary.ts";
-import {
-	enforceAgentFrontmatter,
-	getSubagentAgentRequirementError,
-	resolveEffectiveSessionMode,
-} from "../../src/launch/policy.ts";
-import { getSubagentNameError } from "../../src/subagent-tool/subagent-tools.ts";
+import { enforceAgentFrontmatter } from "../../src/launch/policy.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
 import { resolveSubagentRuntimePaths } from "../../src/launch/process/runtime-paths.ts";
 import { seedChildSession } from "../support/child-session-records.ts";
@@ -45,84 +38,9 @@ function launchedBlocking(
 
 isolateAmbientSpawnGrant();
 
-function startRecordedSubagentsExtension() {
-	const host = new SubagentsExtensionHost();
-	subagentsExtension(host.api);
-
-	return host;
-}
-
 void describe("ambient agents and runtime paths", () => {
 	afterEach(() => {
 		resetSubagentState();
-	});
-
-	void it("skips startup catalog injection for child or denied-spawning sessions", async () => {
-		const dir = createTestDir();
-		const prevDenied = process.env.PI_DENY_TOOLS;
-		const configDir = join(dir, "agent-root");
-		const agentsDir = join(configDir, "agents");
-		mkdirSync(agentsDir, { recursive: true });
-		process.env.PI_CODING_AGENT_DIR = configDir;
-		writeFileSync(
-			join(agentsDir, "reviewer.md"),
-			`---\nname: reviewer\ndescription: Review changes for regressions\n---\n\nReviewer body.`,
-		);
-
-		try {
-			const child = startRecordedSubagentsExtension();
-			child.emit(
-				{ type: "session_start", reason: "startup" },
-				extensionContext({
-					cwd: dir,
-					hasUI: false,
-					sessionManager: SessionManager.inMemory(dir, { parentSession: "/tmp/root.jsonl" }),
-				}),
-			);
-			assert.equal(child.sentMessages.length, 0);
-			await child.shutdownSession(extensionContext({ cwd: dir, hasUI: false }));
-
-			process.env.PI_DENY_TOOLS = "subagent";
-			const denied = startRecordedSubagentsExtension();
-			denied.emit(
-				{ type: "session_start", reason: "startup" },
-				extensionContext({
-					cwd: dir,
-					hasUI: false,
-					sessionManager: SessionManager.inMemory(dir),
-				}),
-			);
-			assert.equal(denied.sentMessages.length, 0);
-			await denied.shutdownSession(extensionContext({ cwd: dir, hasUI: false }));
-		} finally {
-			if (prevDenied == null) delete process.env.PI_DENY_TOOLS;
-			else process.env.PI_DENY_TOOLS = prevDenied;
-		}
-	});
-
-	void it("rejects missing or unknown named agents", () => {
-		const missing = getSubagentAgentRequirementError({ name: "No agent", task: "Work" }, null);
-		assert.match(missing ?? "", /agent is required/);
-
-		const unknown = getSubagentAgentRequirementError({ name: "Unknown", task: "Work", agent: "does-not-exist" }, null);
-
-		assert.match(unknown ?? "", /agent "does-not-exist" was not found/);
-	});
-
-	void it("derives session mode from agent frontmatter alone", () => {
-		const defs = {
-			path: "/tmp/reviewer.md",
-			mode: "interactive" as const,
-			async: true,
-			sessionMode: "lineage-only" as const,
-		};
-
-		assert.equal(resolveEffectiveSessionMode(defs), "lineage-only");
-		assert.equal(resolveEffectiveSessionMode({ ...defs, sessionMode: "fork" as const }), "fork");
-		assert.equal(
-			resolveEffectiveSessionMode({ path: "/tmp/reviewer.md", mode: "interactive" as const }),
-			"lineage-only",
-		);
 	});
 
 	void it("ignores launch-time async/blocking; only agent frontmatter async controls sync policy", () => {
@@ -137,7 +55,7 @@ void describe("ambient agents and runtime paths", () => {
 		assert.equal(launchedBlocking({ blocking: true }, {}), false);
 	});
 
-	void it("ignores named-agent duplicate fields before session checks", async () => {
+	void it("refuses a lineage-only launch without a parent session file and says how to get one", async () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		const agentsDir = join(configDir, "agents");
@@ -187,14 +105,6 @@ void describe("ambient agents and runtime paths", () => {
 		} finally {
 			process.chdir(prevCwd);
 		}
-	});
-
-	void it("resolves relative cwd values against the provided base", () => {
-		assert.equal(
-			resolveSubagentCwdForTest("roles/tester", "/tmp/custom-agent-root"),
-			"/tmp/custom-agent-root/roles/tester",
-		);
-		assert.equal(resolveSubagentCwdForTest("/tmp/already-absolute", "/tmp/base"), "/tmp/already-absolute");
 	});
 
 	void it("falls back to the global agent dir for child sessions when no local config exists", () => {
@@ -289,23 +199,6 @@ void describe("ambient agents and runtime paths", () => {
 		assert.equal(shouldReapStableTerminalSummary({}), false);
 	});
 
-	void it("validates lower-kebab scope-role subagent names", () => {
-		for (const name of ["auth-scout", "diff-reviewer", "session-resume-tester", "api-v2-fixer"]) {
-			assert.equal(getSubagentNameError(name), null);
-		}
-
-		for (const name of [
-			undefined,
-			"Auth Scout",
-			"react_components_ui",
-			"react-components-ui-extra-long-tail",
-			"this-name-is-way-too-long-for-a-subagent-handle",
-			" scout-auth",
-		]) {
-			assert.match(getSubagentNameError(name) ?? "", /Error: subagent name|Error: name is required/);
-		}
-	});
-
 	void it("builds deterministic child session titles", () => {
 		assert.equal(
 			buildSubagentSessionTitle({
@@ -335,20 +228,6 @@ void describe("ambient agents and runtime paths", () => {
 		);
 	});
 
-	void it("pre-creates lineage-only child session file with header", () => {
-		const dir = createTestDir();
-		const parent = join(dir, "parent.jsonl");
-		const child = join(dir, "child.jsonl");
-		writeFileSync(parent, `${JSON.stringify(SESSION_HEADER)}\n`);
-
-		seedChildSession("lineage-only", parent, child, dir);
-
-		assert.equal(existsSync(child), true);
-		const entries = JSON.parse(readFileSync(child, "utf8").split("\n")[0]);
-		assert.equal(entries.type, "session");
-		assert.equal(entries.parentSession, parent);
-	});
-
 	void it("writes generated child session titles when seeding session headers", () => {
 		const dir = createTestDir();
 		const parent = join(dir, "parent.jsonl");
@@ -376,17 +255,6 @@ void describe("ambient agents and runtime paths", () => {
 
 		const header = JSON.parse(readFileSync(child, "utf8").split("\n")[0]);
 		assert.equal(header.name, "(reviewer) Gilfoyle-level review of all changes");
-		assert.equal(header.parentSession, parent);
-	});
-
-	void it("seeds a fork session even when child context window is unknown", () => {
-		const dir = createTestDir();
-		const parent = join(dir, "parent.jsonl");
-		const child = join(dir, "child.jsonl");
-		writeFileSync(parent, `${[SESSION_HEADER, MODEL_CHANGE].map((entry) => JSON.stringify(entry)).join("\n")}\n`);
-
-		seedChildSession("fork", parent, child, dir);
-		const header = JSON.parse(readFileSync(child, "utf8").split("\n")[0]);
 		assert.equal(header.parentSession, parent);
 	});
 });

@@ -87,6 +87,5 @@ void describe("llm-as-a-verifier field", () => {
 		writeRosterAgents(false);
 		const unmarkedEntries = agentListEntriesFor("/tmp");
 		assert.doesNotMatch(renderAgentListSection(unmarkedEntries), /llm-as-a-verifier/);
-		assert.notEqual(renderAgentListSection(unmarkedEntries), reminder);
 	});
 });

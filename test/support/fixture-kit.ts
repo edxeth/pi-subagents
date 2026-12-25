@@ -96,12 +96,6 @@ export function writeExecutable(dir: string, name: string, content: string) {
 	return file;
 }
 
-export function resolveSubagentCwdForTest(rawCwd: string | null, baseCwd = process.cwd()) {
-	if (!rawCwd) return baseCwd;
-
-	return rawCwd.startsWith("/") ? rawCwd : join(baseCwd, rawCwd);
-}
-
 export function loadAgentDefaultsForTest(
 	agentName: string,
 	cwdHint?: string | null,

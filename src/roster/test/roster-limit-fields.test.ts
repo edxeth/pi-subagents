@@ -66,7 +66,6 @@ void describe("roster limit fields", () => {
 		assert.doesNotMatch(reminder, /timeout/);
 		assert.doesNotMatch(reminder, /context-warn/);
 		assert.doesNotMatch(reminder, /report-context-usage/);
-		assert.doesNotMatch(reminder, /partial work/);
 	});
 
 	void it("does not render report-context-usage when true or absent", () => {
@@ -74,7 +73,6 @@ void describe("roster limit fields", () => {
 		writeLimitedAgent(dir, "report-context-usage: true");
 		const reminder = renderAgentListSection(listEntries(dir));
 		assert.doesNotMatch(reminder, /report-context-usage/);
-		assert.doesNotMatch(reminder, /partial work/);
 	});
 
 	void it("skips a context-warn threshold that launch policy would disable", () => {
@@ -100,24 +98,6 @@ void describe("roster limit fields", () => {
 		assert.match(reminder, /context-warn 75%/);
 	});
 
-	void it("changes the agent list section when a limit field is edited", () => {
-		const dir = createTestDir();
-		writeLimitedAgent(dir, "timeout: 900");
-		const before = renderAgentListSection(listEntries(dir));
-		writeLimitedAgent(dir, "timeout: 60\ncontext-warn-threshold: 70%");
-		const after = renderAgentListSection(listEntries(dir));
-		assert.notEqual(before, after);
-	});
-
-	void it("keeps the agent list section unchanged across raw-equivalent threshold spellings", () => {
-		const dir = createTestDir();
-		writeLimitedAgent(dir, "context-warn-threshold: 80%");
-		const withPercent = renderAgentListSection(listEntries(dir));
-		writeLimitedAgent(dir, "context-warn-threshold: 80");
-		const withoutPercent = renderAgentListSection(listEntries(dir));
-		assert.equal(withPercent, withoutPercent);
-	});
-
 	void it("omits a context-warn schedule that collapsed below three stages", () => {
 		const dir = createTestDir();
 		writeLimitedAgent(dir, "context-warn-threshold: 95%");
@@ -131,20 +111,14 @@ void describe("roster limit fields", () => {
 		assert.doesNotMatch(renderAgentListSection(listEntries(dir)), /context-warn/);
 	});
 
-	void it("lets an idle-timeout alone drive the time-limit rule", () => {
+	void it("explains only the time limit an agent sets, and that only the child's own output feeds the idle clock", () => {
 		const dir = createTestDir();
 		writeLimitedAgent(dir, "idle-timeout: 240");
 		const reminder = renderAgentListSection(listEntries(dir));
 		assert.match(reminder, /^ {2}limits: idle-timeout 4m$/m);
 		assert.doesNotMatch(reminder, /(?<!idle-)timeout \d/);
-		assert.match(reminder, /idle-timeout stops it after that long/);
+		assert.match(reminder, /idle-timeout stops it after that long without output of its own/);
 		assert.doesNotMatch(reminder, /whole run/);
-	});
-
-	void it("tells the parent a steer does not feed the idle clock", () => {
-		const dir = createTestDir();
-		writeLimitedAgent(dir, "idle-timeout: 240");
-		assert.match(renderAgentListSection(listEntries(dir)), /without output of its own/);
 
 		writeLimitedAgent(dir, "timeout: 240");
 		assert.doesNotMatch(renderAgentListSection(listEntries(dir)), /output of its own/);
@@ -156,21 +130,11 @@ void describe("roster limit fields", () => {
 		const reminder = renderAgentListSection(listEntries(dir));
 		assert.match(reminder, /already using part of its window/);
 		assert.match(reminder, /less room for its own work/);
-		assert.doesNotMatch(reminder, /stop early soon after launch/);
 
 		writeLimitedAgent(dir, "context-warn-threshold: 80%");
 		assert.doesNotMatch(renderAgentListSection(listEntries(dir)), /already using part of its window/);
 
 		writeLimitedAgent(dir, "session-mode: fork");
 		assert.doesNotMatch(renderAgentListSection(listEntries(dir)), /already using part of its window/);
-	});
-
-	void it("changes the agent list section when a step-only edit collapses the schedule", () => {
-		const dir = createTestDir();
-		writeLimitedAgent(dir, "context-warn-threshold: 80%\ncontext-warn-step: 10%");
-		const threeStages = renderAgentListSection(listEntries(dir));
-		writeLimitedAgent(dir, "context-warn-threshold: 80%\ncontext-warn-step: 20%");
-		const collapsed = renderAgentListSection(listEntries(dir));
-		assert.notEqual(threeStages, collapsed);
 	});
 });

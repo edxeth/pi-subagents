@@ -58,13 +58,7 @@ void describe("spawn-related agent fields", () => {
 		assert.deepEqual(loadDefinition('visible-to: "all"')?.visibleTo, ['"all"']);
 	});
 
-	void it("uses the parsed spawning shape for tool denial", () => {
-		assert.deepEqual(loadDefinition("spawning: agent-b")?.spawning, ["agent-b"]);
-		assert.deepEqual([...resolveDenyTools({ spawning: ["agent-b"] })], []);
-		assert.deepEqual([...resolveDenyTools({ spawning: false })].toSorted(), [
-			"subagent",
-			"subagent_kill",
-			"subagent_resume",
-		]);
+	void it("denies no spawning tool to an agent with a spawning list", () => {
+		assert.deepEqual([...resolveDenyTools(loadDefinition("spawning: agent-b"))], []);
 	});
 });

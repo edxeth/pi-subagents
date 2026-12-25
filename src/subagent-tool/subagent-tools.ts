@@ -128,7 +128,7 @@ function getSpawnWidthError(text: string) {
 	} satisfies SubagentToolResult;
 }
 
-export function getSubagentNameError(name: string | undefined) {
+function getSubagentNameError(name: string | undefined) {
 	const trimmed = name?.trim();
 
 	if (!trimmed) {

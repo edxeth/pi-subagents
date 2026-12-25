@@ -67,13 +67,7 @@ void describe("project .pi/agents load only on Pi's runtime trust plus --approve
 		);
 	});
 
-	void it("ignores project agents under Pi's vacuous trust of a project with no trust-gated resources", () => {
-		const dir = project();
-
-		assert.deepEqual(catalogNames(dir, runtimeTrusted(dir)), []);
-	});
-
-	void it("keeps ignoring project agents when trust-gated resources appear after Pi's vacuous trust", () => {
+	void it("ignores project agents under Pi's vacuous trust of a project with no trust-gated resources, also once such resources appear", () => {
 		const dir = project();
 
 		assert.deepEqual(catalogNames(dir, runtimeTrusted(dir)), []);

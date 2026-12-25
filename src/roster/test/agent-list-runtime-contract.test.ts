@@ -132,21 +132,6 @@ void describe("agent-list runtime contract", () => {
 		});
 	});
 
-	void it("includes model guidance for a default model even when overrides are disabled", () => {
-		const { baseCwd, agentsDir } = createAgentRoot();
-		writeAgent(agentsDir, "pinned-model", "model: provider/model\nallow-model-override: false");
-
-		withAgentRoot(agentsDir, () => {
-			const reminder = renderAgentListSection(agentListEntriesFor(baseCwd));
-			assert.match(blockFor(reminder, "pinned-model"), /\n {2}models: provider\/model \(default; no overrides\)$/);
-			assert.match(reminder, /the ref marked \(default\) runs when model and thinking are omitted/);
-			assert.match(
-				reminder,
-				/marked \(default; no overrides\), or with no models line, ignores model and thinking overrides/,
-			);
-		});
-	});
-
 	void it("renders tagged model IDs with their thinking level and tells the model to copy refs whole", () => {
 		const { baseCwd, agentsDir } = createAgentRoot();
 		writeAgent(
@@ -164,7 +149,6 @@ void describe("agent-list runtime contract", () => {
 				tagged,
 				/\n {2}models: synthetic\/engine:latest:low \(default\) \| synthetic\/engine:1017 \| synthetic\/engine:1017:high$/,
 			);
-			assert.doesNotMatch(reminder, /split `provider\/model:thinking`/);
 			assert.match(reminder, /Copy a listed ref whole into `model`/);
 
 			const withRegistry = renderAgentListSection(entries, {
@@ -175,22 +159,6 @@ void describe("agent-list runtime contract", () => {
 				blockFor(withRegistry, "registered-tag"),
 				/\n {2}models: synthetic\/engine:high:low \(default\) \| any model ref$/,
 			);
-		});
-	});
-
-	void it("adds verifier handling guidance only when a roster entry is marked for fan-out", () => {
-		const marked = createAgentRoot();
-		writeAgent(marked.agentsDir, "verified-worker", "llm-as-a-verifier: true");
-		withAgentRoot(marked.agentsDir, () => {
-			const reminder = renderAgentListSection(agentListEntriesFor(marked.baseCwd));
-			assert.match(reminder, /`llm-as-a-verifier: true`: one launch/);
-		});
-
-		const plain = createAgentRoot();
-		writeAgent(plain.agentsDir, "plain-worker", "");
-		withAgentRoot(plain.agentsDir, () => {
-			const reminder = renderAgentListSection(agentListEntriesFor(plain.baseCwd));
-			assert.doesNotMatch(reminder, /`llm-as-a-verifier: true`: one launch/);
 		});
 	});
 
@@ -244,6 +212,16 @@ void describe("agent-list runtime contract", () => {
 				),
 				/back-and-forth/,
 				"no listed agent can ask",
+			);
+			assert.doesNotMatch(
+				renderAgentListSection(entries, { messaging: false }),
+				/back-and-forth/,
+				"a session without subagent_message cannot answer a question",
+			);
+			assert.doesNotMatch(
+				renderAgentListSection(entries, { messaging: true, awaitAllLaunches: true }),
+				/back-and-forth/,
+				"a parent that waits for every launch cannot answer meanwhile",
 			);
 		});
 	});

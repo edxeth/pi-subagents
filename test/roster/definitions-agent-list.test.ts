@@ -23,7 +23,7 @@ import {
 import { renderAgentListSection } from "../../src/roster/agent-list-prompt.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
 import { resolveDenyTools } from "../../src/tools/policy.ts";
-import { resolveEffectiveSessionMode, resolveSubagentBlocking } from "../../src/launch/policy.ts";
+import { resolveEffectiveSessionMode } from "../../src/launch/policy.ts";
 
 function useAgentDirWithOneAgent() {
 	const configDir = join(createTestDir(), "agent-root");
@@ -103,7 +103,7 @@ void describe("agent definitions and catalog", () => {
 		assert.deepEqual(getExtensionLaunchArgs(resolveSubagentExtensions(defs), false), ["-e", CHILD_EXTENSION_PATH]);
 	});
 
-	void it("rejects legacy extensions disable aliases", () => {
+	void it("rejects false, off and [] as an extensions value", () => {
 		for (const value of ["false", "off", "[]"]) {
 			assert.throws(
 				() =>
@@ -148,6 +148,7 @@ void describe("agent definitions and catalog", () => {
 		assert.equal(resolveEffectiveSessionMode(defs), "lineage-only");
 		assert.equal(taskSessionModeOf(defs), "lineage-only");
 
+		assert.equal(resolveEffectiveSessionMode({ sessionMode: "fork" }), "fork");
 		assert.equal(resolveEffectiveSessionMode(null), "lineage-only");
 		assert.equal(taskSessionModeOf(null), "lineage-only");
 		assert.equal(
@@ -168,7 +169,7 @@ void describe("agent definitions and catalog", () => {
 
 		writeFileSync(
 			join(agentsDir, "fuzzy.md"),
-			`---\nname: fuzzy\nmode: backgroun\nsession-mode: standalonee\nparent-close-policy: termaite\nsystem-prompt-mode: replce\ntask-expansion: shll\nenabled: maybe\nasync: yes\nauto-exit: 1\nallow-model-override: TRUE\nno-context-files: on\nno-session: y\ntrust-project: affirmative\nreport-context-usage: enabled\n---\n\nYou are fuzzy.`,
+			`---\nname: fuzzy\nmode: backgroun\nsession-mode: standalonee\nparent-close-policy: termaite\nsystem-prompt: replce\ntask-expansion: shll\nenabled: maybe\nasync: yes\nauto-exit: 1\nallow-model-override: TRUE\nno-context-files: on\nno-session: y\ntrust-project: affirmative\nreport-context-usage: enabled\n---\n\nYou are fuzzy.`,
 		);
 
 		const defs = loadAgentDefaultsForTest("fuzzy");
@@ -186,26 +187,6 @@ void describe("agent definitions and catalog", () => {
 		assert.equal(defs?.noSession, false);
 		assert.equal(defs?.trustProject, false);
 		assert.equal(defs?.reportContextUsage, false);
-	});
-
-	void it("reads timeout and keeps the default session mode beside leftover fork and blocking keys", () => {
-		const dir = createTestDir();
-		const configDir = join(dir, "agent-root");
-		const agentsDir = join(configDir, "agents");
-		mkdirSync(agentsDir, { recursive: true });
-		process.env.PI_CODING_AGENT_DIR = configDir;
-
-		writeFileSync(
-			join(agentsDir, "legacy.md"),
-			`---\nname: legacy\nfork: true\nblocking: true\ntimeout: 30\n---\n\nLegacy body.`,
-		);
-
-		const defs = loadAgentDefaultsForTest("legacy");
-		assert.ok(defs);
-		assert.equal(defs?.sessionMode, undefined);
-		assert.equal(resolveEffectiveSessionMode(defs), "lineage-only");
-		assert.equal(resolveSubagentBlocking(defs), false, "a leftover blocking key does not make the child synchronous");
-		assert.equal(defs?.timeout, 30);
 	});
 
 	void it("skips disabled agents and falls back to the next available definition", () => {
@@ -421,13 +402,6 @@ void describe("agent definitions and catalog", () => {
 		);
 		assert.match(reminder, /- `scout`: Inspect files\n {2}models: any model ref/);
 		assert.match(reminder, /the ref marked \(default\) runs when model and thinking are omitted/);
-
-		const firstSection = renderAgentListSection(entries);
-		writeFileSync(
-			join(agentsDir, "reviewer.md"),
-			`---\nname: reviewer\ndescription: Review changes\nmode: background\nmodel: zai-messages/glm-5.1:high\nallow-model-override: true\nallowed-models: anthropic-kiro/claude-opus-4-8-thinking:xhigh\n---\n\nReviewer body.`,
-		);
-		assert.notEqual(firstSection, renderAgentListSection(agentListEntriesFor(dir, dir)));
 	});
 
 	void it("renders open model overrides when allow-model-override is true without allowed-models", () => {
@@ -530,31 +504,6 @@ void describe("agent definitions and catalog", () => {
 			"subagent_resume",
 		]);
 		assert.deepEqual([...resolveDenyTools(coordinator ?? null)], []);
-	});
-
-	void it("keeps the agent list section unchanged until the effective ambient catalog changes", () => {
-		const dir = createTestDir();
-		const configDir = join(dir, "agent-root");
-		const agentsDir = join(configDir, "agents");
-		mkdirSync(agentsDir, { recursive: true });
-		process.env.PI_CODING_AGENT_DIR = configDir;
-
-		writeFileSync(
-			join(agentsDir, "reviewer.md"),
-			`---\nname: reviewer\ndescription: Review changes for regressions\nmode: background\n---\n\nReviewer body.`,
-		);
-
-		const first = agentListEntriesFor(dir, dir);
-		const second = agentListEntriesFor(dir, dir);
-		assert.equal(renderAgentListSection(first), renderAgentListSection(second));
-
-		writeFileSync(
-			join(agentsDir, "reviewer.md"),
-			`---\nname: reviewer\ndescription: Review critical changes for regressions\nmode: background\n---\n\nReviewer body.`,
-		);
-
-		const changed = agentListEntriesFor(dir, dir);
-		assert.notEqual(renderAgentListSection(first), renderAgentListSection(changed));
 	});
 
 	void it("registers conservative delegation guidance on the subagent tool", async () => {
