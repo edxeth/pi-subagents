@@ -1,16 +1,4 @@
-import { Type } from "typebox";
-import { Value } from "typebox/value";
 import { ORCHESTRATOR_ALLOWED_TOOL_NAMES } from "../tools/tool-names.ts";
-
-const NON_EMPTY_STRING_SCHEMA = Type.String({ minLength: 1 });
-
-export function isNonEmpty(value: string | undefined): value is string {
-	return Value.Check(NON_EMPTY_STRING_SCHEMA, value) && value.trim().length > 0;
-}
-
-export function normalizeOrchestratorTools(toolNames: readonly string[]) {
-	return [...new Set(toolNames.filter((name) => Value.Check(NON_EMPTY_STRING_SCHEMA, name)))];
-}
 
 export function sameOrchestratorTools(left: readonly string[], right: readonly string[]) {
 	return left.length === right.length && left.every((name, index) => name === right[index]);
@@ -23,15 +11,20 @@ function intersectOrchestratorTools(preferred: readonly string[], available: rea
 }
 
 export function filterOrchestratorTools(toolNames: readonly string[]) {
-	return normalizeOrchestratorTools(toolNames).filter((name) => ORCHESTRATOR_ALLOWED_TOOL_NAMES.has(name));
+	return toolNames.filter((name) => ORCHESTRATOR_ALLOWED_TOOL_NAMES.has(name));
 }
 
 function currentToolsAreControllerRestricted(previousMode: boolean, currentTools: readonly string[]) {
 	return previousMode && currentTools.every((name) => ORCHESTRATOR_ALLOWED_TOOL_NAMES.has(name));
 }
 
-export interface OrchestratorBaselineInput {
-	persisted: { enabled?: boolean; activeTools?: readonly string[] } | undefined;
+interface PersistedState {
+	enabled: boolean;
+	activeTools?: readonly string[];
+}
+
+interface OrchestratorBaselineInput {
+	persisted: PersistedState | undefined;
 	previousMode: boolean;
 	currentTools: readonly string[];
 	previousNormalTools: readonly string[];
@@ -41,74 +34,51 @@ export interface OrchestratorBaselineInput {
 }
 
 function chooseReloadBaseline(
-	persisted: OrchestratorBaselineInput["persisted"],
+	persisted: PersistedState | undefined,
 	currentTools: readonly string[],
 	registeredTools: readonly string[],
 ) {
-	const persistedTools = persisted?.activeTools;
+	if (!persisted?.enabled || !persisted.activeTools) return currentTools;
 
-	if (persisted?.enabled === true && persistedTools) {
-		return normalizeOrchestratorTools([
-			...intersectOrchestratorTools(persistedTools, registeredTools),
-			...currentTools,
-		]);
-	}
-
-	return [...currentTools];
+	return [...new Set([...intersectOrchestratorTools(persisted.activeTools, registeredTools), ...currentTools])];
 }
 
 function baselineFromPersistedTools(
-	persisted: OrchestratorBaselineInput["persisted"],
+	persisted: PersistedState | undefined,
 	currentTools: readonly string[],
 	freshRuntime: boolean,
 ) {
-	const persistedTools = persisted?.activeTools;
+	if (!persisted?.activeTools) return undefined;
 
-	if (!persistedTools) return undefined;
-
-	if (sameOrchestratorTools(currentTools, persistedTools)) return [...persistedTools];
+	if (sameOrchestratorTools(currentTools, persisted.activeTools)) return currentTools;
 
 	if (!freshRuntime) return undefined;
 
-	const savedWithModeOff = persisted?.enabled === false;
-
-	return savedWithModeOff ? [...currentTools] : intersectOrchestratorTools(persistedTools, currentTools);
+	return persisted.enabled ? intersectOrchestratorTools(persisted.activeTools, currentTools) : currentTools;
 }
 
 export function chooseOrchestratorBaseline(input: OrchestratorBaselineInput) {
-	const {
-		persisted,
-		previousMode,
-		currentTools,
-		previousNormalTools,
-		freshRuntime,
-		registeredTools,
-		sessionStartReason,
-	} = input;
+	const { persisted, currentTools, freshRuntime } = input;
 
-	const persistedTools = persisted?.activeTools;
-
-	if (freshRuntime && sessionStartReason === "reload") {
-		return chooseReloadBaseline(persisted, currentTools, registeredTools);
+	if (freshRuntime && input.sessionStartReason === "reload") {
+		return chooseReloadBaseline(persisted, currentTools, input.registeredTools);
 	}
 
 	const fromPersisted = baselineFromPersistedTools(persisted, currentTools, freshRuntime);
 
 	if (fromPersisted) return fromPersisted;
 
-	if (currentToolsAreControllerRestricted(previousMode, currentTools)) {
-		return [...(persistedTools ?? previousNormalTools ?? currentTools)];
-	}
-
-	return [...currentTools];
+	return currentToolsAreControllerRestricted(input.previousMode, currentTools)
+		? (persisted?.activeTools ?? input.previousNormalTools)
+		: currentTools;
 }
 
 export function baselineAtPromptStart(modeEnabled: boolean, baseline: readonly string[], liveTools: readonly string[]) {
-	return normalizeOrchestratorTools(modeEnabled ? [...baseline, ...liveTools] : liveTools);
+	return modeEnabled ? [...new Set([...baseline, ...liveTools])] : liveTools;
 }
 
 export function branchStateNeedsPersist(
-	persisted: { activeTools?: readonly string[]; enabled?: boolean } | undefined,
+	persisted: PersistedState | undefined,
 	baseline: readonly string[],
 	enabled: boolean,
 ) {
@@ -117,46 +87,26 @@ export function branchStateNeedsPersist(
 	);
 }
 
-export function normalToolsAfterFailedPersist(
-	currentMode: boolean,
-	normalActiveTools: readonly string[],
-	currentTools: readonly string[],
-) {
-	return currentMode ? [...normalActiveTools] : [...currentTools];
-}
-
 export function resolveDesiredOrchestratorTools(
 	enabled: boolean,
 	previousMode: boolean,
 	currentTools: readonly string[],
 	baseline: readonly string[],
 ) {
-	return enabled
-		? currentToolsAreControllerRestricted(previousMode, currentTools)
-			? filterOrchestratorTools(baseline)
-			: filterOrchestratorTools(currentTools)
-		: baseline;
-}
+	if (!enabled) return baseline;
 
-export function orchestratorModeActiveTools(enabled: boolean, desiredTools: readonly string[]) {
-	return enabled ? [...desiredTools] : [];
+	return filterOrchestratorTools(
+		currentToolsAreControllerRestricted(previousMode, currentTools) ? baseline : currentTools,
+	);
 }
 
 export function deriveNormalToolsOnDisable(
-	currentTools: readonly string[],
+	liveTools: readonly string[],
 	normalActiveTools: readonly string[],
 	modeActiveTools: readonly string[],
 ) {
-	const liveTools = normalizeOrchestratorTools(currentTools);
 	const expected = modeActiveTools.length > 0 ? modeActiveTools : filterOrchestratorTools(normalActiveTools);
+	const switchedOff = new Set(expected.filter((name) => !liveTools.includes(name)));
 
-	const missingAllowed = new Set(expected.filter((name) => !liveTools.includes(name)));
-
-	const next = normalActiveTools.filter((name) => !missingAllowed.has(name));
-
-	for (const name of liveTools) {
-		if (!next.includes(name)) next.push(name);
-	}
-
-	return next;
+	return [...new Set([...normalActiveTools.filter((name) => !switchedOff.has(name)), ...liveTools])];
 }

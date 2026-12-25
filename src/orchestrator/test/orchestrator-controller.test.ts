@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { SessionManager, type ToolInfo } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { loadOrchestratorGlobalConfig, saveOrchestratorGlobalDefault } from "../orchestrator-config.ts";
+import { loadOrchestratorDefaults, saveOrchestratorDefault } from "../orchestrator-config.ts";
 import {
 	createOrchestratorController,
 	type OrchestratorContext,
@@ -12,14 +12,12 @@ import {
 	deriveNormalToolsOnDisable,
 	resolveDesiredOrchestratorTools,
 } from "../orchestrator-policy.ts";
-import {
-	appendOrchestratorSessionState,
-	buildOrchestratorSessionState,
-	readOrchestratorSessionState,
-} from "../orchestrator-state.ts";
-import { afterEach, assert, createTestDir, describe, it, join } from "../../../test/support/index.ts";
+import { appendOrchestratorSessionState, readOrchestratorSessionState } from "../orchestrator-state.ts";
+import { assert, createTestDir, describe, it, join } from "../../../test/support/index.ts";
 import { ExtensionRecorder, type RecordedEntryData } from "../../../test/support/extension-recorder.ts";
 import { beforeAgentStartEvent } from "../../../test/support/extension-events.ts";
+import { resetSubagentState, setRunningSubagent } from "../../../test/support/running-subagents.ts";
+import type { RunningSubagent } from "../../types.ts";
 
 function createRuntime(
 	activeTools: string[],
@@ -63,6 +61,18 @@ function createRuntime(
 	};
 }
 
+const RUNNING_CHILD: RunningSubagent = {
+	id: "running-child",
+	name: "running-child",
+	task: "work",
+	mode: "background",
+	executionState: "running",
+	deliveryState: "detached",
+	parentClosePolicy: "terminate",
+	startTime: 0,
+	sessionFile: "/tmp/running-child.jsonl",
+};
+
 function registeredTool(name: string) {
 	const toolInfo: ToolInfo = {
 		name,
@@ -77,17 +87,12 @@ function registeredTool(name: string) {
 }
 
 void describe("orchestrator runtime persistence", () => {
-	afterEach(() => {
-		delete process.env.PI_CODING_AGENT_DIR;
-	});
-
 	void it("stores the global default beside the agent config and preserves unrelated properties", () => {
 		const agentDir = createTestDir();
-		process.env.PI_CODING_AGENT_DIR = agentDir;
 		const configPath = join(agentDir, "pi-subagents.json");
 		writeFileSync(configPath, JSON.stringify({ theme: "dark", nested: { keep: true } }));
 
-		const result = saveOrchestratorGlobalDefault(true);
+		const result = saveOrchestratorDefault(true, agentDir);
 
 		assert.equal(result.ok, true);
 		assert.equal(existsSync(configPath), true);
@@ -96,11 +101,7 @@ void describe("orchestrator runtime persistence", () => {
 			nested: { keep: true },
 			orchestratorDefault: true,
 		});
-		assert.deepEqual(loadOrchestratorGlobalConfig(), {
-			path: configPath,
-			savedDefault: true,
-			source: "saved",
-		});
+		assert.deepEqual(loadOrchestratorDefaults(agentDir, {}), { saved: true, effective: true, source: "file" });
 	});
 
 	void it("persists and restores the selected mode from the current session branch", () => {
@@ -248,7 +249,6 @@ void describe("orchestrator runtime persistence", () => {
 		const result = controller.setMode(true, runtime.ctx);
 
 		assert.equal(result.ok, false);
-		assert.equal(result.reason, "persistence-error");
 		assert.equal(result.error, "tool apply exploded");
 		assert.equal(controller.getSnapshot(runtime.ctx).currentMode, false);
 		assert.deepEqual(runtime.getActiveTools(), ["read", "bash", "subagent"]);
@@ -256,25 +256,23 @@ void describe("orchestrator runtime persistence", () => {
 
 	void it("rejects a config default that is not a boolean", () => {
 		const agentDir = createTestDir();
-		process.env.PI_CODING_AGENT_DIR = agentDir;
 		const configPath = join(agentDir, "pi-subagents.json");
 		writeFileSync(configPath, JSON.stringify({ orchestratorDefault: "yes" }));
 
-		const config = loadOrchestratorGlobalConfig();
+		const defaults = loadOrchestratorDefaults(agentDir, {});
 
-		assert.equal(config.source, "error");
-		assert.match(config.error ?? "", /orchestratorDefault must be a boolean/);
+		assert.equal(defaults.effective, false);
+		assert.match(defaults.fileError ?? "", /orchestratorDefault must be a boolean/);
 	});
 
 	void it("rejects a config file that is not a JSON object", () => {
 		const agentDir = createTestDir();
-		process.env.PI_CODING_AGENT_DIR = agentDir;
 		writeFileSync(join(agentDir, "pi-subagents.json"), '["not", "an", "object"]');
 
-		const config = loadOrchestratorGlobalConfig();
+		const defaults = loadOrchestratorDefaults(agentDir, {});
 
-		assert.equal(config.source, "error");
-		assert.match(config.error ?? "", /expected a JSON object/);
+		assert.equal(defaults.effective, false);
+		assert.match(defaults.fileError ?? "", /expected a JSON object/);
 	});
 
 	void it("persists off/on/off transitions from the live normal tool snapshot", () => {
@@ -296,7 +294,7 @@ void describe("orchestrator runtime persistence", () => {
 
 	void it("applies env, saved, and branch precedence in that order", () => {
 		const agentDir = createTestDir();
-		assert.equal(saveOrchestratorGlobalDefault(true, agentDir).ok, true);
+		assert.equal(saveOrchestratorDefault(true, agentDir).ok, true);
 
 		const envOff = createRuntime(["read", "subagent"]);
 
@@ -366,7 +364,7 @@ void describe("orchestrator runtime persistence", () => {
 			assert.equal(controller.getSnapshot(runtime.ctx).currentMode, false);
 			assert.deepEqual(runtime.getActiveTools(), tools, `reopened with ${tools.join(", ")}`);
 			assert.deepEqual(controller.getSnapshot(runtime.ctx).normalActiveTools, tools);
-			controller.handleSessionShutdown(runtime.ctx);
+			controller.handleSessionShutdown();
 		}
 
 		assert.deepEqual(readOrchestratorSessionState(session.getBranch()), {
@@ -387,7 +385,7 @@ void describe("orchestrator runtime persistence", () => {
 		const enabledEntry = runtime.session.getLeafId();
 		assert.ok(enabledEntry);
 
-		runtime.session.appendCustomEntry("pi-subagents:orchestrator", buildOrchestratorSessionState(false, ["read"]));
+		appendOrchestratorSessionState(runtime.session, false, ["read"]);
 		runtime.session.branch(enabledEntry);
 		controller.handleSessionTree(runtime.ctx);
 		assert.equal(controller.getSnapshot(runtime.ctx).currentMode, true);
@@ -398,17 +396,20 @@ void describe("orchestrator runtime persistence", () => {
 		assert.deepEqual(runtime.getActiveTools(), ["subagent"]);
 	});
 
-	void it("blocks mode changes for busy parents and all orchestration changes in children", () => {
+	void it("blocks mode changes for busy parents and all orchestration changes in children", (t) => {
+		t.after(resetSubagentState);
 		const runtime = createRuntime(["read", "subagent"]);
 
 		const controller = createOrchestratorController(runtime.pi, {
 			agentDir: createTestDir(),
 			environment: {},
-			getRunningSubagentCount: () => 1,
 		});
 
 		controller.handleSessionStart(runtime.ctx, "startup");
-		assert.equal(controller.setMode(true, runtime.ctx).reason, "running-subagents");
+		setRunningSubagent(RUNNING_CHILD);
+		assert.equal(controller.getSnapshot(runtime.ctx).blockedReason, "running-subagents");
+		assert.match(controller.setMode(true, runtime.ctx).error ?? "", /children are running/);
+		assert.equal(controller.isEnabled(), false);
 
 		const child = createRuntime(["read", "subagent"]);
 
@@ -420,8 +421,9 @@ void describe("orchestrator runtime persistence", () => {
 		childController.handleSessionStart(child.ctx, "startup");
 		assert.equal(childController.getSnapshot(child.ctx).currentMode, false);
 		assert.deepEqual(child.getActiveTools(), ["read", "subagent"]);
-		assert.equal(childController.setMode(true, child.ctx).reason, "child-session");
-		assert.equal(childController.saveGlobalDefault(true, child.ctx).reason, "child-session");
+		assert.equal(childController.getSnapshot(child.ctx).blockedReason, "child-session");
+		assert.match(childController.setMode(true, child.ctx).error ?? "", /this is a child session/);
+		assert.match(childController.saveGlobalDefault(true, child.ctx).error ?? "", /this is a child session/);
 	});
 
 	void it("rolls the runtime back when the branch state cannot be persisted", () => {
@@ -444,7 +446,6 @@ void describe("orchestrator runtime persistence", () => {
 		const result = controller.setMode(false, runtime.ctx);
 
 		assert.equal(result.ok, false);
-		assert.equal(result.reason, "persistence-error");
 		assert.match(result.error ?? "", /disk full/);
 		assert.equal(
 			controller.getSnapshot(runtime.ctx).currentMode,
@@ -541,7 +542,7 @@ void describe("orchestrator runtime persistence", () => {
 		const result = controller.setMode(true, runtime.ctx);
 
 		assert.equal(result.ok, false);
-		assert.equal(result.reason, "context-unavailable");
+		assert.equal(controller.getSnapshot(runtime.ctx).blockedReason, "context-unavailable");
 		assert.deepEqual(runtime.getActiveTools(), ["read"]);
 	});
 
@@ -556,9 +557,8 @@ void describe("orchestrator runtime persistence", () => {
 		const result = controller.saveGlobalDefault(true, runtime.ctx);
 
 		assert.equal(result.ok, true);
-		assert.equal(result.changed, true);
 		assert.equal(controller.getSnapshot(runtime.ctx).savedGlobalDefault, true);
-		assert.deepEqual(loadOrchestratorGlobalConfig(agentDir).savedDefault, true);
+		assert.deepEqual(loadOrchestratorDefaults(agentDir, {}).saved, true);
 
 		const off = controller.saveGlobalDefault(false, runtime.ctx);
 
@@ -580,7 +580,7 @@ void describe("orchestrator runtime persistence", () => {
 
 		const entriesBefore = runtime.session.getEntries().length;
 
-		controller.handleSessionShutdown(runtime.ctx);
+		controller.handleSessionShutdown();
 
 		const persisted = runtime.session
 			.getEntries()
@@ -601,7 +601,7 @@ void describe("orchestrator runtime persistence", () => {
 		controller.handleSessionStart(runtime.ctx, "startup");
 		const entriesBefore = runtime.session.getEntries().length;
 
-		controller.handleSessionShutdown(runtime.ctx);
+		controller.handleSessionShutdown();
 
 		assert.equal(runtime.session.getEntries().length, entriesBefore, "an unchanged baseline needs no new entry");
 	});
@@ -620,7 +620,7 @@ void describe("orchestrator runtime persistence", () => {
 		controller.beforeAgentStart({ systemPromptOptions: beforeAgentStartEvent("Prompt.").systemPromptOptions });
 		const entriesBefore = runtime.session.getEntries().length;
 
-		controller.handleSessionShutdown(runtime.ctx);
+		controller.handleSessionShutdown();
 
 		const written = runtime.session.getEntries().slice(entriesBefore);
 		assert.equal(written.length, 1, "the widened normal baseline must be stored for the next session");
@@ -639,7 +639,7 @@ void describe("orchestrator runtime persistence", () => {
 
 		const entriesBefore = child.session.getEntries().length;
 
-		controller.handleSessionShutdown(child.ctx);
+		controller.handleSessionShutdown();
 
 		assert.equal(
 			child.session.getEntries().length,
@@ -714,10 +714,9 @@ void describe("orchestrator runtime persistence", () => {
 			environment: {},
 		});
 
-		const failedSave = writeController.saveGlobalDefault(true);
+		const failedSave = writeController.saveGlobalDefault(true, runtime.ctx);
 
 		assert.equal(failedSave.ok, false);
-		assert.equal(failedSave.reason, "persistence-error");
 		assert.ok(failedSave.error, "the failure must carry the underlying write error");
 	});
 

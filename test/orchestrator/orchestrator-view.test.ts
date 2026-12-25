@@ -25,11 +25,8 @@ import type { OrchestratorController, OrchestratorSnapshot } from "../../src/orc
 import { readOrchestratorSessionState } from "../../src/orchestrator/orchestrator-state.ts";
 import type { OverlayRuntime } from "../../src/manager/index.ts";
 import type { SubagentsOverlayResult } from "../../src/manager/index.ts";
-import {
-	getOrchestratorGuardMessage,
-	keepOrchestratorSelectionVisible,
-	renderOrchestrator,
-} from "../../src/orchestrator/orchestrator-view.ts";
+import { getOrchestratorGuardMessage } from "../../src/orchestrator/orchestrator-guard.ts";
+import { keepOrchestratorSelectionVisible, renderOrchestrator } from "../../src/orchestrator/orchestrator-view.ts";
 import { registerSubagentsView, SubagentsOverlay } from "../../src/manager/subagents-view.ts";
 import { sessionShutdownEvent } from "../support/extension-events.ts";
 import { assert, createTestDir, it, describe, FixtureTui } from "../support/index.ts";
@@ -48,14 +45,11 @@ type SnapshotOverrides = Partial<OrchestratorSnapshot>;
 const baseSnapshot: OrchestratorSnapshot = {
 	currentMode: false,
 	savedGlobalDefault: false,
-	savedGlobalDefaultSource: "missing",
 	effectiveGlobalDefault: false,
-	effectiveGlobalDefaultSource: "missing",
-	currentActiveTools: ["read", "subagent"],
+	effectiveGlobalDefaultSource: "file",
 	normalActiveTools: ["read", "subagent"],
 	runningSubagents: 0,
 	parentIdle: true,
-	hasPendingMessages: false,
 	blockedReason: null,
 	isChildSession: false,
 };
@@ -75,12 +69,13 @@ function orchestratorController(
 	saveGlobalDefaultError?: string,
 ) {
 	return {
+		isEnabled: () => snapshotBox.current.currentMode,
 		getSnapshot: () => snapshotBox.current,
 		setMode(enabled: boolean) {
 			calls.setMode.push(enabled);
 			snapshotBox.current = { ...snapshotBox.current, currentMode: enabled, blockedReason: null };
 
-			return { ok: true, changed: true, snapshot: snapshotBox.current };
+			return { ok: true };
 		},
 		saveGlobalDefault(enabled: boolean) {
 			calls.saveGlobalDefault.push(enabled);
@@ -88,13 +83,7 @@ function orchestratorController(
 			if (saveGlobalDefaultError) {
 				snapshotBox.current = { ...snapshotBox.current, persistenceError: saveGlobalDefaultError };
 
-				return {
-					ok: false,
-					changed: false,
-					snapshot: snapshotBox.current,
-					reason: "persistence-error",
-					error: saveGlobalDefaultError,
-				};
+				return { ok: false, error: saveGlobalDefaultError };
 			}
 
 			snapshotBox.current = {
@@ -106,7 +95,7 @@ function orchestratorController(
 						: enabled,
 			};
 
-			return { ok: true, changed: true, snapshot: snapshotBox.current };
+			return { ok: true };
 		},
 		handleSessionStart() {},
 		handleSessionTree() {},
@@ -238,7 +227,6 @@ void describe("orchestrator overlay", () => {
 			{
 				currentMode: true,
 				savedGlobalDefault: true,
-				savedGlobalDefaultSource: "saved",
 				effectiveGlobalDefault: false,
 				effectiveGlobalDefaultSource: "env",
 			},

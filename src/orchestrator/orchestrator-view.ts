@@ -1,95 +1,74 @@
+import { ORCHESTRATOR_MODE_VARIABLE } from "./orchestrator-config.ts";
 import type { OrchestratorSnapshot } from "./orchestrator-controller.ts";
+import { blockedStatusSuffix, blockedStatusText } from "./orchestrator-guard.ts";
 import { fitLine, renderScrollbar, wrapPlainText } from "../manager/render-helpers.ts";
-import type { OrchestratorActionId, Theme, ThemeTone } from "../manager/render-types.ts";
+import type { Theme, ThemeTone } from "../manager/render-types.ts";
 
-export interface OrchestratorAction {
+type OrchestratorActionId = "session-toggle" | "session-fresh" | "default-toggle";
+
+interface OrchestratorAction {
 	id: OrchestratorActionId;
 	label: string;
 	disabled: boolean;
-	targetMode?: boolean;
-	description?: string;
+	targetMode: boolean;
 }
 
-interface LayoutLine {
-	text: string;
+interface SessionAction extends OrchestratorAction {
+	description: string;
+}
+
+interface LineStyle {
 	tone?: ThemeTone;
-	actionIndex?: number;
+	actionId?: OrchestratorActionId;
 }
 
-interface OrchestratorLayout {
-	statusLines: LayoutLine[];
-	lines: LayoutLine[];
-	actionRanges: Array<{ start: number; end: number }>;
+interface LayoutLine extends LineStyle {
+	text: string;
 }
+
+const MIN_WRAP_WIDTH = 8;
 
 const MAX_WRAP_LINES = Number.MAX_SAFE_INTEGER;
 
-export function getOrchestratorActions(snapshot: OrchestratorSnapshot) {
-	const sessionBlocked = snapshot.blockedReason !== null;
+const MAX_STATUS_LINES = 4;
 
-	const actions: OrchestratorAction[] = [
+function modeLabel(enabled: boolean) {
+	return enabled ? "On" : "Off";
+}
+
+function getSessionActions(snapshot: OrchestratorSnapshot) {
+	const disabled = snapshot.blockedReason !== null;
+	const targetMode = !snapshot.currentMode;
+
+	return [
 		{
 			id: "session-toggle",
 			label: snapshot.currentMode ? "Disable in this session" : "Enable in this session",
-			disabled: sessionBlocked,
-			targetMode: !snapshot.currentMode,
+			disabled,
+			targetMode,
 			description: "In-place: keeps conversation/context; prompt/tool changes may reduce cache reuse.",
 		},
 		{
 			id: "session-fresh",
 			label: snapshot.currentMode ? "Start a fresh normal session…" : "Start a fresh orchestrator session…",
-			disabled: sessionBlocked,
-			targetMode: !snapshot.currentMode,
+			disabled,
+			targetMode,
 			description: "Fresh: empty conversation; old session remains available via /resume.",
 		},
-		{
-			id: "default-toggle",
-			label: "Default for new sessions: " + modeLabel(snapshot.savedGlobalDefault),
-			disabled: false,
-		},
-	];
-
-	return actions;
+	] satisfies SessionAction[];
 }
 
-function blockedReasonLabel(reason: NonNullable<OrchestratorSnapshot["blockedReason"]>) {
-	return reason === "running-subagents"
-		? "children are running"
-		: reason === "parent-busy"
-			? "the parent is running, retrying, or compacting"
-			: reason === "pending-messages"
-				? "pending messages are queued"
-				: reason === "child-session"
-					? "this is a child session"
-					: "the session context is unavailable";
+function getDefaultAction(snapshot: OrchestratorSnapshot) {
+	return {
+		id: "default-toggle",
+		label: "Default for new sessions: " + modeLabel(snapshot.savedGlobalDefault),
+		disabled: false,
+		targetMode: !snapshot.savedGlobalDefault,
+	} satisfies OrchestratorAction;
 }
 
-function freshSessionGuardSubject(reason: NonNullable<OrchestratorSnapshot["blockedReason"]>) {
-	return reason === "running-subagents"
-		? "children are running"
-		: reason === "parent-busy"
-			? "the parent is busy"
-			: "pending messages are queued";
-}
-
-export function getOrchestratorGuardMessage(snapshot: OrchestratorSnapshot) {
-	if (!snapshot.blockedReason) return undefined;
-
-	if (snapshot.blockedReason === "child-session") {
-		return (
-			"Orchestrator controls unavailable: " +
-			blockedReasonLabel(snapshot.blockedReason) +
-			"; child sessions cannot change parent or global orchestration."
-		);
-	}
-
-	return (
-		"Session changes unavailable: " + freshSessionGuardSubject(snapshot.blockedReason) + "; wait or stop explicitly."
-	);
-}
-
-function getOrchestratorError(snapshot: OrchestratorSnapshot, localError?: string) {
-	return localError ?? snapshot.persistenceError ?? snapshot.globalConfigError;
+export function getOrchestratorActions(snapshot: OrchestratorSnapshot) {
+	return [...getSessionActions(snapshot), getDefaultAction(snapshot)] satisfies OrchestratorAction[];
 }
 
 export function renderOrchestrator(
@@ -101,33 +80,24 @@ export function renderOrchestrator(
 	maxHeight: number,
 	localError?: string,
 ) {
-	const layout = buildLayout(snapshot, Math.max(8, width - 2), localError);
-	const height = Math.max(1, maxHeight);
-
-	const statusLines = selectStatusLines(snapshot, layout.statusLines, height, width);
-
-	const actionHeight = Math.max(1, height - statusLines.length);
-	const clampedScroll = clampScroll(scroll, layout.lines.length, actionHeight);
-
-	const visible = [...statusLines, ...layout.lines.slice(clampedScroll, clampedScroll + actionHeight)];
-
+	const { statusLines, lines, actionHeight } = buildLayout(snapshot, width, maxHeight, localError);
+	const clampedScroll = clampScroll(scroll, lines.length, actionHeight);
+	const selectedId = getOrchestratorActions(snapshot)[selectedIndex]?.id;
 	const contentWidth = Math.max(1, width - 2);
 
-	return visible.map((line, index) => {
-		let text = line.text;
+	const renderLine = (line: LayoutLine, gutter: string) => {
+		const text = fitLine(line.tone ? theme.fg(line.tone, line.text) : line.text, contentWidth);
+		const selected = line.actionId !== undefined && line.actionId === selectedId;
 
-		if (line.tone) text = theme.fg(line.tone, text);
-		text = fitLine(text, contentWidth);
+		return fitLine((selected ? theme.bg("selectedBg", text) : text) + " " + gutter, width);
+	};
 
-		if (line.actionIndex === selectedIndex) text = theme.bg("selectedBg", text);
-		const isActionLine = index >= statusLines.length;
-
-		const gutter = isActionLine
-			? renderScrollbar(index - statusLines.length, actionHeight, layout.lines.length, clampedScroll, theme)
-			: " ";
-
-		return fitLine(text + " " + gutter, width);
-	});
+	return [
+		...statusLines.map((line) => renderLine(line, " ")),
+		...lines
+			.slice(clampedScroll, clampedScroll + actionHeight)
+			.map((line, index) => renderLine(line, renderScrollbar(index, actionHeight, lines.length, clampedScroll, theme))),
+	];
 }
 
 export function keepOrchestratorSelectionVisible(
@@ -138,20 +108,17 @@ export function keepOrchestratorSelectionVisible(
 	maxHeight: number,
 	localError?: string,
 ) {
-	const layout = buildLayout(snapshot, Math.max(8, width - 2), localError);
-	const range = layout.actionRanges[selectedIndex];
+	const { lines, actionHeight } = buildLayout(snapshot, width, maxHeight, localError);
+	const selectedId = getOrchestratorActions(snapshot)[selectedIndex]?.id;
+	const start = lines.findIndex((line) => line.actionId !== undefined && line.actionId === selectedId);
 
-	if (!range) return 0;
+	if (start < 0) return 0;
 
-	const statusLines = selectStatusLines(snapshot, layout.statusLines, maxHeight, width);
+	if (start < scroll) return start;
 
-	const height = Math.max(1, maxHeight - statusLines.length);
+	if (start >= scroll + actionHeight) return start - actionHeight + 1;
 
-	if (range.start < scroll) return range.start;
-
-	if (range.start >= scroll + height) return Math.max(0, range.start - height + 1);
-
-	return clampScroll(scroll, layout.lines.length, height);
+	return clampScroll(scroll, lines.length, actionHeight);
 }
 
 export function renderOrchestratorConfirmation(
@@ -159,65 +126,37 @@ export function renderOrchestratorConfirmation(
 	confirmed: boolean,
 	theme: Theme,
 	width: number,
-	maxHeight = Number.MAX_SAFE_INTEGER,
+	maxHeight: number,
 ) {
-	const contentWidth = Math.max(8, width - 2);
 	const target = targetMode ? "orchestrator" : "normal";
-
 	const selected = (text: string, isSelected: boolean) => (isSelected ? theme.bg("selectedBg", text) : text);
 
-	const buttons = "  " + selected(" Cancel ", !confirmed) + "  " + selected(" Start ", confirmed);
-
-	const lines: string[] = [
-		" " + theme.fg("warning", "Start a fresh " + target + " session?"),
-		...wrapPlainText(
-			"  Fresh session: empty conversation; this session remains available via /resume.",
-			contentWidth,
-			MAX_WRAP_LINES,
-		).map((line) => "  " + theme.fg("muted", line)),
-		"",
-		buttons,
-	];
-
-	const fitted = lines.map((line) => fitLine(line, width));
-	const height = Math.max(1, maxHeight);
-
-	if (fitted.length <= height) return fitted;
-
-	if (height === 1) {
+	if (maxHeight <= 1) {
 		return [fitLine(` ${target} session: ${selected("Cancel", !confirmed)} / ${selected("Start", confirmed)}`, width)];
 	}
 
-	return [fitted[0], fitted.at(-1) ?? buttons].slice(0, height);
+	const title = " " + theme.fg("warning", "Start a fresh " + target + " session?");
+	const buttons = "  " + selected(" Cancel ", !confirmed) + "  " + selected(" Start ", confirmed);
+
+	const explanation = wrapPlainText(
+		"  Fresh session: empty conversation; this session remains available via /resume.",
+		Math.max(MIN_WRAP_WIDTH, width - 2),
+		MAX_WRAP_LINES,
+	).map((line) => "  " + theme.fg("muted", line));
+
+	const lines = [title, ...explanation, "", buttons];
+
+	return (lines.length <= maxHeight ? lines : [title, buttons]).map((line) => fitLine(line, width));
 }
 
-function appendStatusLine(statusLines: LayoutLine[], width: number, text: string, tone?: ThemeTone) {
-	const wrapped = wrapPlainText(text, Math.max(8, width), MAX_WRAP_LINES);
-
-	for (const line of wrapped) statusLines.push({ text: line, tone });
-}
-
-function appendWrappedLine(
-	lines: LayoutLine[],
-	width: number,
-	text: string,
-	tone?: ThemeTone,
-	actionIndex?: number,
-	prefix = "",
-) {
-	const wrapped = wrapPlainText(text, Math.max(8, width - prefix.length), MAX_WRAP_LINES);
-
-	for (let i = 0; i < wrapped.length; i++) {
-		lines.push({
-			text: (i === 0 ? prefix : " ".repeat(prefix.length)) + wrapped[i],
-			tone,
-			actionIndex,
-		});
-	}
+function wrapLines(text: string, width: number, style: LineStyle = {}, indent = 0) {
+	return wrapPlainText(text, Math.max(MIN_WRAP_WIDTH, width - indent), MAX_WRAP_LINES).map(
+		(line) => ({ text: " ".repeat(indent) + line, tone: style.tone, actionId: style.actionId }) satisfies LayoutLine,
+	);
 }
 
 function parentStatusLine(snapshot: OrchestratorSnapshot, width: number) {
-	const state = snapshot.parentIdle === true ? "idle" : "busy";
+	const state = snapshot.parentIdle ? "idle" : "busy";
 
 	if (width < 20) return `P:${state} k:${snapshot.runningSubagents}`;
 
@@ -228,162 +167,88 @@ function parentStatusLine(snapshot: OrchestratorSnapshot, width: number) {
 	return "Parent: " + state + " · Running children: " + snapshot.runningSubagents;
 }
 
-type WrappedLineAppender = (text: string, tone?: ThemeTone, actionIndex?: number, prefix?: string) => void;
+function sessionActionLines(action: SessionAction, width: number) {
+	const label = action.label + (action.disabled ? " (unavailable)" : "");
 
-function appendSessionActionLines(
-	snapshot: OrchestratorSnapshot,
-	lines: LayoutLine[],
-	actionRanges: Array<{ start: number; end: number }>,
-	addWrapped: WrappedLineAppender,
-) {
-	for (const [index, action] of getOrchestratorActions(snapshot).entries()) {
-		if (action.id === "default-toggle") continue;
-		const start = lines.length;
-		const suffix = action.disabled ? " (unavailable)" : "";
-		addWrapped(action.label + suffix, action.disabled ? "dim" : "text", index, "  ");
-		const labelEnd = lines.length;
-
-		if (action.description) addWrapped(action.description, "muted", index, "    ");
-		actionRanges[index] = { start, end: labelEnd };
-	}
+	return [
+		...wrapLines(label, width, { tone: action.disabled ? "dim" : "text", actionId: action.id }, 2),
+		...wrapLines(action.description, width, { tone: "muted", actionId: action.id }, 4),
+	];
 }
 
-function appendGlobalPreferenceLines(
-	snapshot: OrchestratorSnapshot,
-	width: number,
-	lines: LayoutLine[],
-	actionRanges: Array<{ start: number; end: number }>,
-	addWrapped: WrappedLineAppender,
-) {
-	addWrapped("Global preference", "accent");
-	const globalAction = getOrchestratorActions(snapshot)[2];
+function globalPreferenceLines(snapshot: OrchestratorSnapshot, width: number, localError: string | undefined) {
+	const { id, label } = getDefaultAction(snapshot);
+	const saved = modeLabel(snapshot.savedGlobalDefault);
+	const error = localError ?? snapshot.persistenceError ?? snapshot.globalConfigError;
 
-	if (!globalAction) return;
+	const lines: LayoutLine[] = [
+		...wrapLines("Global preference", width, { tone: "accent" }),
+		...wrapLines(width < 20 ? `Default: ${saved}` : label, width, { tone: "text", actionId: id }, 2),
+	];
 
-	const start = lines.length;
+	if (error) lines.push(...wrapLines("Error: " + error, width, { tone: "error", actionId: id }));
 
-	const globalLabel = width < 20 ? `Default: ${modeLabel(snapshot.savedGlobalDefault)}` : globalAction.label;
-
-	addWrapped(globalLabel, "text", 2, "  ");
-	actionRanges[2] = { start, end: lines.length };
-}
-
-function appendPreferenceFooterLines(
-	snapshot: OrchestratorSnapshot,
-	localError: string | undefined,
-	lines: LayoutLine[],
-	addWrapped: WrappedLineAppender,
-) {
-	const error = getOrchestratorError(snapshot, localError);
-
-	if (error) addWrapped("Error: " + error, "error", 2);
-
-	addWrapped(
-		"saved: " + modeLabel(snapshot.savedGlobalDefault) + " · effective: " + modeLabel(snapshot.effectiveGlobalDefault),
-		"muted",
+	lines.push(
+		...wrapLines(`saved: ${saved} · effective: ${modeLabel(snapshot.effectiveGlobalDefault)}`, width, {
+			tone: "muted",
+		}),
 	);
 
 	if (snapshot.effectiveGlobalDefaultSource === "env") {
-		addWrapped("PI_ORCHESTRATOR_MODE override is controlling the effective default.", "warning");
+		lines.push(
+			...wrapLines(`${ORCHESTRATOR_MODE_VARIABLE} override is controlling the effective default.`, width, {
+				tone: "warning",
+			}),
+		);
 	} else if (snapshot.effectiveGlobalDefaultSource === "invalid-env") {
-		addWrapped("PI_ORCHESTRATOR_MODE override is invalid; using the safe default.", "warning");
+		lines.push(
+			...wrapLines(`${ORCHESTRATOR_MODE_VARIABLE} override is invalid; using the safe default.`, width, {
+				tone: "warning",
+			}),
+		);
 	}
 
-	addWrapped("Changing this default does not switch the current session.", "muted");
+	lines.push(...wrapLines("Changing this default does not switch the current session.", width, { tone: "muted" }));
+
+	return lines;
 }
 
-function buildLayout(snapshot: OrchestratorSnapshot, width: number, localError?: string) {
-	const statusLines: LayoutLine[] = [];
-	const lines: LayoutLine[] = [];
-	const actionRanges: Array<{ start: number; end: number }> = [];
-	const addStatus = (text: string, tone?: ThemeTone) => appendStatusLine(statusLines, width, text, tone);
+function buildStatusLines(snapshot: OrchestratorSnapshot, width: number) {
+	const { blockedReason } = snapshot;
 
-	const addWrapped: WrappedLineAppender = (text, tone, actionIndex, prefix = "") =>
-		appendWrappedLine(lines, width, text, tone, actionIndex, prefix);
-
-	addStatus("Current session: " + modeLabel(snapshot.currentMode), "accent");
-	const guard = getOrchestratorGuardMessage(snapshot);
-
-	if (guard) addStatus(renderGuardStatus(snapshot, width), "warning");
-	addStatus(parentStatusLine(snapshot, width));
-
-	if (width >= 32) addStatus("Delegate-only: coordination tools only.", "muted");
-
-	addWrapped("Session actions", "accent");
-	appendSessionActionLines(snapshot, lines, actionRanges, addWrapped);
-
-	lines.push({ text: "" });
-	appendGlobalPreferenceLines(snapshot, width, lines, actionRanges, addWrapped);
-	appendPreferenceFooterLines(snapshot, localError, lines, addWrapped);
-
-	return { statusLines, lines, actionRanges } satisfies OrchestratorLayout;
+	return [
+		...wrapLines("Current session: " + modeLabel(snapshot.currentMode), width, { tone: "accent" }),
+		...(blockedReason ? wrapLines(blockedStatusText(blockedReason, width), width, { tone: "warning" }) : []),
+		...wrapLines(parentStatusLine(snapshot, width), width),
+		...(width >= 32 ? wrapLines("Delegate-only: coordination tools only.", width, { tone: "muted" }) : []),
+	] satisfies LayoutLine[];
 }
 
 function selectStatusLines(snapshot: OrchestratorSnapshot, statusLines: LayoutLine[], height: number, width: number) {
-	const maxStatusLines = height > 1 ? Math.max(1, Math.min(4, Math.max(0, height - 3))) : 0;
+	if (height <= 1) return [];
+	const maxStatusLines = Math.max(1, Math.min(MAX_STATUS_LINES, height - 3));
 
-	if (maxStatusLines === 0) return [];
+	if (maxStatusLines === 1 && statusLines.length > 1 && snapshot.blockedReason) {
+		const text = statusLines[0].text + " · " + blockedStatusSuffix(snapshot.blockedReason, width);
 
-	if (statusLines.length <= maxStatusLines) return statusLines;
-
-	if (maxStatusLines === 1 && snapshot.blockedReason) {
-		const mode = statusLines[0]?.text ?? "Current session";
-
-		return [
-			{
-				text: mode + " · " + compactGuardStatus(snapshot, width),
-				tone: "warning",
-			},
-		] satisfies LayoutLine[];
+		return [{ text, tone: "warning" }] satisfies LayoutLine[];
 	}
 
 	return statusLines.slice(0, maxStatusLines);
 }
 
-function compactGuardStatus(snapshot: OrchestratorSnapshot, width: number) {
-	if (width < 32) {
-		if (snapshot.blockedReason === "running-subagents") return "children busy";
+function buildLayout(snapshot: OrchestratorSnapshot, width: number, maxHeight: number, localError?: string) {
+	const wrapWidth = Math.max(MIN_WRAP_WIDTH, width - 2);
+	const statusLines = selectStatusLines(snapshot, buildStatusLines(snapshot, wrapWidth), maxHeight, width);
 
-		if (snapshot.blockedReason === "parent-busy") return "parent busy";
+	const lines: LayoutLine[] = [
+		...wrapLines("Session actions", wrapWidth, { tone: "accent" }),
+		...getSessionActions(snapshot).flatMap((action) => sessionActionLines(action, wrapWidth)),
+		{ text: "" },
+		...globalPreferenceLines(snapshot, wrapWidth, localError),
+	];
 
-		if (snapshot.blockedReason === "pending-messages") return "messages queued";
-
-		if (snapshot.blockedReason === "child-session") return "child session";
-
-		return "context unavailable";
-	}
-
-	return renderGuardStatus(snapshot, width);
-}
-
-function renderGuardStatus(snapshot: OrchestratorSnapshot, width: number) {
-	if (width >= 40) return getOrchestratorGuardMessage(snapshot) ?? "";
-
-	if (width < 20) {
-		if (snapshot.blockedReason === "running-subagents") return "Busy: children";
-
-		if (snapshot.blockedReason === "parent-busy") return "Busy: parent";
-
-		if (snapshot.blockedReason === "pending-messages") return "Queued messages";
-
-		if (snapshot.blockedReason === "child-session") return "Child session";
-
-		return "No session context";
-	}
-
-	if (snapshot.blockedReason === "running-subagents") return "Blocked: children running; wait or stop.";
-
-	if (snapshot.blockedReason === "parent-busy") return "Blocked: parent busy; wait or stop.";
-
-	if (snapshot.blockedReason === "pending-messages") return "Blocked: pending messages; wait or stop.";
-
-	if (snapshot.blockedReason === "child-session") return "Blocked: child session; parent/global controls unavailable.";
-
-	return "Blocked: session context unavailable.";
-}
-
-function modeLabel(enabled: boolean) {
-	return enabled ? "On" : "Off";
+	return { statusLines, lines, actionHeight: Math.max(1, maxHeight - statusLines.length) };
 }
 
 function clampScroll(scroll: number, totalLines: number, height: number) {

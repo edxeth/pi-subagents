@@ -79,8 +79,6 @@ export class SubagentsOverlayController implements Component {
 			get orchestrator() {
 				return runtime.orchestrator;
 			},
-			columns: () => tui.terminal?.columns ?? 80,
-			bodyHeight: (width) => this.bodyHeight(width),
 			close: () => this.close(),
 			switchTab: (direction) => this.switchTab(direction),
 			finishWithFreshSession: (targetMode) => this.finish({ kind: "fresh-session", targetMode }),

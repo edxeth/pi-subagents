@@ -15,6 +15,7 @@ import {
 	ModelRuntime,
 	SessionManager,
 	SettingsManager,
+	type ExtensionContext,
 	type SessionStartEvent,
 } from "@earendil-works/pi-coding-agent";
 import { createOrchestratorController, type OrchestratorController } from "../orchestrator-controller.ts";
@@ -36,6 +37,7 @@ const OFFLINE_MODEL: Model<Api> = {
 type SdkHarness = {
 	session: Awaited<ReturnType<typeof createAgentSession>>["session"];
 	controller(): OrchestratorController;
+	ctx(): ExtensionContext;
 	reasons: SessionStartEvent["reason"][];
 };
 
@@ -66,6 +68,7 @@ async function createSdkHarness(
 
 	const reasons: SessionStartEvent["reason"][] = [];
 	let currentController: OrchestratorController | undefined;
+	let currentContext: ExtensionContext | undefined;
 
 	const resourceLoader = new DefaultResourceLoader({
 		cwd: dir,
@@ -91,10 +94,10 @@ async function createSdkHarness(
 				currentController = createOrchestratorController(pi, {
 					agentDir: dir,
 					environment: {},
-					getRunningSubagentCount: () => 0,
 				});
 				pi.on("session_start", (event, ctx) => {
 					reasons.push(event.reason);
+					currentContext = ctx;
 					currentController?.handleSessionStart(ctx, event.reason);
 				});
 			},
@@ -135,6 +138,11 @@ async function createSdkHarness(
 
 			return currentController;
 		},
+		ctx() {
+			if (!currentContext) throw new Error("The session did not start");
+
+			return currentContext;
+		},
 		reasons,
 	};
 
@@ -146,12 +154,12 @@ void test("Pi reload restores saved normal tools and keeps newly activated exten
 	const startupTools = harness.session.getActiveToolNames();
 
 	assert.ok(startupTools.includes("custom"), "the extension tool is default-active at startup");
-	assert.equal(harness.controller().setMode(true).ok, true);
+	assert.equal(harness.controller().setMode(true, harness.ctx()).ok, true);
 	await harness.session.reload();
 
 	assert.deepEqual(harness.reasons, ["startup", "reload"]);
-	assert.deepEqual(harness.controller().getSnapshot().normalActiveTools, startupTools);
-	assert.equal(harness.controller().setMode(false).ok, true);
+	assert.deepEqual(harness.controller().getSnapshot(harness.ctx()).normalActiveTools, startupTools);
+	assert.equal(harness.controller().setMode(false, harness.ctx()).ok, true);
 	assert.deepEqual(harness.session.getActiveToolNames().toSorted(), startupTools.toSorted());
 });
 
@@ -165,8 +173,8 @@ void test("fresh restricted startup does not restore registered but unselected b
 		harness.session.getAllTools().some((tool) => tool.name === "read"),
 		"the inactive read tool remains registered by Pi",
 	);
-	assert.equal(harness.controller().getSnapshot().currentMode, true);
-	assert.deepEqual(harness.controller().getSnapshot().normalActiveTools, selectedTools);
-	assert.equal(harness.controller().setMode(false).ok, true);
+	assert.equal(harness.controller().getSnapshot(harness.ctx()).currentMode, true);
+	assert.deepEqual(harness.controller().getSnapshot(harness.ctx()).normalActiveTools, selectedTools);
+	assert.equal(harness.controller().setMode(false, harness.ctx()).ok, true);
 	assert.deepEqual(harness.session.getActiveToolNames(), selectedTools);
 });

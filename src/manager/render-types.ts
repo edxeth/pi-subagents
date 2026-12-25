@@ -66,8 +66,6 @@ type ViewState =
 	| { kind: "editor"; itemIndex: number }
 	| { kind: "orchestrator-confirm"; targetMode: boolean; confirmed: boolean };
 
-export type OrchestratorActionId = "session-toggle" | "session-fresh" | "default-toggle";
-
 interface OrchestratorOverlayState {
 	selectedIndex: number;
 	scroll: number;

@@ -243,10 +243,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 	renewParentExit();
 	registerDelegatedCacheWarming(pi, cacheWarmingLifetime.signal, isSubagentBatchStopRequested);
 
-	const orchestrator = createOrchestratorController(pi, {
-		environment: process.env,
-		getRunningSubagentCount: () => runningSubagents.size,
-	});
+	const orchestrator = createOrchestratorController(pi);
 
 	loadKeybindings();
 	installSettingsDefaults(pi);
@@ -254,7 +251,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 
 	registerSwarmMode(pi, {
 		environment: process.env,
-		isOrchestratorMode: () => orchestrator.getSnapshot().currentMode,
+		isOrchestratorMode: () => orchestrator.isEnabled(),
 		getRunningChildCount: outstandingWorkCount,
 		getRunningJobCount: runningJobCount,
 		countEarlierChildren: () => countLiveChildRecords(topLevelTreeDirectory(), readProcessLivenessRows),
@@ -362,7 +359,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 		startParentExit();
 		cacheWarmingLifetime.abort();
 		await workReporting.stop();
-		orchestrator.handleSessionShutdown(ctx);
+		orchestrator.handleSessionShutdown();
 		moduleAbortController.abort();
 		widgetManager.reset();
 		resetSubagentBatchStopRequest();
@@ -405,7 +402,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 		if (event.reason === "reload") {
 			cacheWarmingLifetime.abort();
 			await workReporting.stop();
-			orchestrator.handleSessionShutdown(ctx);
+			orchestrator.handleSessionShutdown();
 			moduleAbortController.abort();
 			resetSubagentBatchStopRequest();
 			keepSubagentsAcrossReload(pi);

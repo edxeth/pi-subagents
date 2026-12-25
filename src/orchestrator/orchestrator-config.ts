@@ -1,132 +1,62 @@
-import { existsSync } from "node:fs";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { type JsonObject, readJsonBoolean } from "../session/session-json.ts";
+import { readJsonBoolean } from "../session/session-json.ts";
 import { readSubagentsSettings, writeSubagentsSettings } from "../settings/subagents-settings-file.ts";
+
+export const ORCHESTRATOR_MODE_VARIABLE = "PI_ORCHESTRATOR_MODE";
 
 const ORCHESTRATOR_DEFAULT_KEY = "orchestratorDefault";
 
-type OrchestratorSavedDefaultSource = "saved" | "missing" | "error";
-
-type OrchestratorEffectiveDefaultSource = "env" | "saved" | "missing" | "invalid-env" | "error";
-
-export interface OrchestratorGlobalConfig {
-	path: string;
-	savedDefault: boolean;
-	source: OrchestratorSavedDefaultSource;
-	error?: string;
+interface SavedDefault {
+	saved: boolean;
+	fileError?: string;
 }
 
-export interface OrchestratorEffectiveDefault {
-	value: boolean;
-	source: OrchestratorEffectiveDefaultSource;
-	error?: string;
+export interface OrchestratorDefaults extends SavedDefault {
+	effective: boolean;
+	source: "file" | "env" | "invalid-env";
+	environmentError?: string;
 }
 
-interface OrchestratorConfigWriteResult {
-	ok: boolean;
-	path: string;
-	error?: string;
-}
+function savedDefaultIn(read: ReturnType<typeof readSubagentsSettings>) {
+	if (!read.ok) return { saved: false, fileError: read.error } satisfies SavedDefault;
+	const value = read.data[ORCHESTRATOR_DEFAULT_KEY];
 
-interface LoadedConfigFile {
-	path: string;
-	data: JsonObject;
-	config: OrchestratorGlobalConfig;
-}
+	if (value === undefined) return { saved: false } satisfies SavedDefault;
+	const saved = readJsonBoolean(value);
 
-function loadConfigFile(agentDir = getAgentDir()) {
-	const read = readSubagentsSettings(agentDir);
-	const path = read.path;
+	if (saved === undefined) {
+		const fileError = `Could not read ${read.path}: ${ORCHESTRATOR_DEFAULT_KEY} must be a boolean`;
 
-	if (!read.ok) {
-		return {
-			path,
-			data: {},
-			config: { path, savedDefault: false, source: "error", error: read.error },
-		} satisfies LoadedConfigFile;
+		return { saved: false, fileError } satisfies SavedDefault;
 	}
 
-	if (!read.exists) {
-		return {
-			path,
-			data: {},
-			config: { path, savedDefault: false, source: "missing" },
-		} satisfies LoadedConfigFile;
-	}
+	return { saved } satisfies SavedDefault;
+}
 
-	const rawDefault = read.data[ORCHESTRATOR_DEFAULT_KEY];
-	const savedDefault = readJsonBoolean(rawDefault);
+export function loadOrchestratorDefaults(agentDir: string, environment: Readonly<Record<string, string | undefined>>) {
+	const file: SavedDefault = savedDefaultIn(readSubagentsSettings(agentDir));
+	const override = environment[ORCHESTRATOR_MODE_VARIABLE];
 
-	if (rawDefault !== undefined && savedDefault === undefined) {
-		const message = `Could not read ${path}: ${ORCHESTRATOR_DEFAULT_KEY} must be a boolean`;
+	if (override === undefined) return { ...file, effective: file.saved, source: "file" } satisfies OrchestratorDefaults;
 
-		return {
-			path,
-			data: {},
-			config: { path, savedDefault: false, source: "error", error: message },
-		} satisfies LoadedConfigFile;
+	if (override === "1" || override === "0") {
+		return { ...file, effective: override === "1", source: "env" } satisfies OrchestratorDefaults;
 	}
 
 	return {
-		path,
-		data: read.data,
-		config: {
-			path,
-			savedDefault: savedDefault ?? false,
-			source: savedDefault === undefined ? "missing" : "saved",
-		},
-	} satisfies LoadedConfigFile;
+		...file,
+		effective: false,
+		source: "invalid-env",
+		environmentError: `${ORCHESTRATOR_MODE_VARIABLE} must be "1" or "0" (got ${JSON.stringify(override)}).`,
+	} satisfies OrchestratorDefaults;
 }
 
-export function loadOrchestratorGlobalConfig(agentDir = getAgentDir()) {
-	return loadConfigFile(agentDir).config;
-}
-
-export function resolveOrchestratorEffectiveDefault(
-	env: Record<string, string | undefined> = process.env,
-	agentDir = getAgentDir(),
-) {
-	const config = loadOrchestratorGlobalConfig(agentDir);
-	const rawEnv = env.PI_ORCHESTRATOR_MODE;
-
-	if (rawEnv !== undefined) {
-		if (rawEnv === "1" || rawEnv === "0") {
-			const effective: OrchestratorEffectiveDefault = { value: rawEnv === "1", source: "env" };
-
-			if (config.error) effective.error = config.error;
-
-			return effective;
-		}
-
-		return {
-			value: false,
-			source: "invalid-env",
-			error: `PI_ORCHESTRATOR_MODE must be "1" or "0" (got ${JSON.stringify(rawEnv)}).`,
-		} satisfies OrchestratorEffectiveDefault;
-	}
-
-	if (config.source === "saved")
-		return { value: config.savedDefault, source: "saved" } satisfies OrchestratorEffectiveDefault;
-
-	if (config.source === "error")
-		return { value: false, source: "error", error: config.error } satisfies OrchestratorEffectiveDefault;
-
-	return { value: false, source: "missing" } satisfies OrchestratorEffectiveDefault;
-}
-
-export function saveOrchestratorGlobalDefault(enabled: boolean, agentDir = getAgentDir()) {
-	const loaded = loadConfigFile(agentDir);
-
-	if (loaded.config.source === "error" && existsSync(loaded.path)) {
-		return { ok: false, path: loaded.path, error: loaded.config.error } satisfies OrchestratorConfigWriteResult;
-	}
-
+export function saveOrchestratorDefault(enabled: boolean, agentDir: string) {
 	const read = readSubagentsSettings(agentDir);
 
-	if (!read.ok) return { ok: false, path: read.path, error: read.error } satisfies OrchestratorConfigWriteResult;
+	if (!read.ok) return read;
+	const { fileError }: SavedDefault = savedDefaultIn(read);
 
-	return writeSubagentsSettings(read, {
-		...read.data,
-		[ORCHESTRATOR_DEFAULT_KEY]: enabled,
-	}) satisfies OrchestratorConfigWriteResult;
+	if (fileError !== undefined) return { ok: false as const, path: read.path, error: fileError };
+
+	return writeSubagentsSettings(read, { ...read.data, [ORCHESTRATOR_DEFAULT_KEY]: enabled });
 }

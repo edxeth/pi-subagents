@@ -5,7 +5,7 @@ import { completedSubagentResults, runningSubagents } from "../child-run/state.t
 import { appendOrchestratorSessionState } from "../orchestrator/orchestrator-state.ts";
 import { type OverlayRuntime, SubagentsOverlayController, type SubagentsOverlayResult } from "./index.ts";
 import { keysOf } from "../keybindings/extension-keybindings.ts";
-import { getOrchestratorGuardMessage } from "../orchestrator/orchestrator-view.ts";
+import { getOrchestratorGuardMessage } from "../orchestrator/orchestrator-guard.ts";
 
 export { SubagentsOverlayController as SubagentsOverlay } from "./index.ts";
 

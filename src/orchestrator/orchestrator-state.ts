@@ -1,8 +1,8 @@
-import type { SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 
-export const ORCHESTRATOR_SESSION_CUSTOM_TYPE = "pi-subagents:orchestrator";
+const ORCHESTRATOR_SESSION_CUSTOM_TYPE = "pi-subagents:orchestrator";
 
 const ORCHESTRATOR_SESSION_STATE_VERSION = 1;
 
@@ -15,7 +15,9 @@ interface PersistedOrchestratorSessionState extends OrchestratorSessionState {
 	version: 1;
 }
 
-type SessionEntryWriter = Pick<SessionManager, "appendCustomEntry">;
+interface SessionEntryWriter {
+	appendCustomEntry(customType: string, data: PersistedOrchestratorSessionState): void;
+}
 
 const PERSISTED_STATE_SCHEMA = Type.Object({
 	version: Type.Literal(ORCHESTRATOR_SESSION_STATE_VERSION),
@@ -48,23 +50,16 @@ function parseState(entry: SessionEntry) {
 	return state satisfies OrchestratorSessionState | undefined;
 }
 
-export function buildOrchestratorSessionState(enabled: boolean, activeTools?: readonly string[]) {
+export function appendOrchestratorSessionState(
+	writer: SessionEntryWriter,
+	enabled: boolean,
+	activeTools?: readonly string[],
+) {
 	const state: PersistedOrchestratorSessionState = { version: ORCHESTRATOR_SESSION_STATE_VERSION, enabled };
 
 	if (activeTools) state.activeTools = [...new Set(activeTools)];
 
-	return state satisfies PersistedOrchestratorSessionState;
-}
-
-export function appendOrchestratorSessionState(
-	sessionManager: SessionEntryWriter,
-	enabled: boolean,
-	activeTools?: readonly string[],
-) {
-	return sessionManager.appendCustomEntry(
-		ORCHESTRATOR_SESSION_CUSTOM_TYPE,
-		buildOrchestratorSessionState(enabled, activeTools),
-	);
+	writer.appendCustomEntry(ORCHESTRATOR_SESSION_CUSTOM_TYPE, state);
 }
 
 export function readOrchestratorSessionState(branch: readonly SessionEntry[]) {

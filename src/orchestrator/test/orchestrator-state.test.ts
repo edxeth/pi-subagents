@@ -1,10 +1,6 @@
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { type SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent";
 import { describe, it } from "node:test";
-import {
-	buildOrchestratorSessionState,
-	ORCHESTRATOR_SESSION_CUSTOM_TYPE,
-	readOrchestratorSessionState,
-} from "../orchestrator-state.ts";
+import { appendOrchestratorSessionState, readOrchestratorSessionState } from "../orchestrator-state.ts";
 import type { JsonValue } from "../../session/session-json.ts";
 import { assert } from "../../../test/support/index.ts";
 
@@ -20,7 +16,7 @@ function customEntry(id: string, customType: string, data: JsonValue) {
 }
 
 function stateEntry(id: string, data: JsonValue) {
-	return customEntry(id, ORCHESTRATOR_SESSION_CUSTOM_TYPE, data) satisfies SessionEntry;
+	return customEntry(id, "pi-subagents:orchestrator", data) satisfies SessionEntry;
 }
 
 void describe("orchestrator session state", () => {
@@ -61,14 +57,27 @@ void describe("orchestrator session state", () => {
 		);
 	});
 
-	void it("builds a versioned payload the reader accepts", () => {
-		const payload = buildOrchestratorSessionState(true, ["read", "read", "bash"]);
+	void it("appends a versioned payload the reader accepts", () => {
+		const session = SessionManager.inMemory();
 
-		assert.deepEqual(payload, { version: 1, enabled: true, activeTools: ["read", "bash"] });
-		assert.deepEqual(readOrchestratorSessionState([stateEntry("a", { ...payload })]), {
+		const lastEntry = () => {
+			const entry = session.getBranch().at(-1);
+			assert.ok(entry?.type === "custom");
+
+			return { customType: entry.customType, data: entry.data };
+		};
+
+		appendOrchestratorSessionState(session, true, ["read", "read", "bash"]);
+		assert.deepEqual(lastEntry(), {
+			customType: "pi-subagents:orchestrator",
+			data: { version: 1, enabled: true, activeTools: ["read", "bash"] },
+		});
+		assert.deepEqual(readOrchestratorSessionState(session.getBranch()), {
 			enabled: true,
 			activeTools: ["read", "bash"],
 		});
-		assert.deepEqual(buildOrchestratorSessionState(false), { version: 1, enabled: false });
+
+		appendOrchestratorSessionState(session, false);
+		assert.deepEqual(lastEntry().data, { version: 1, enabled: false });
 	});
 });

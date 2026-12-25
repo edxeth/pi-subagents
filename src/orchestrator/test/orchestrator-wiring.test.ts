@@ -6,7 +6,7 @@ import {
 	SessionManager,
 	type SessionStartEvent,
 } from "@earendil-works/pi-coding-agent";
-import { buildOrchestratorSessionState } from "../orchestrator-state.ts";
+import { appendOrchestratorSessionState } from "../orchestrator-state.ts";
 import {
 	afterEach,
 	assert,
@@ -126,10 +126,13 @@ void describe("orchestrator extension wiring", () => {
 
 	void it("lets branch state override inherited env mode during reload", async () => {
 		const harness = createExtensionHarness("1");
-		harness.session.appendCustomEntry(
-			"pi-subagents:orchestrator",
-			buildOrchestratorSessionState(false, ["read", "bash", "subagent", "subagent_kill", "subagent_resume"]),
-		);
+		appendOrchestratorSessionState(harness.session, false, [
+			"read",
+			"bash",
+			"subagent",
+			"subagent_kill",
+			"subagent_resume",
+		]);
 		const reload: SessionStartEvent = { type: "session_start", reason: "reload" };
 		harness.recorder.emit(reload, harness.context);
 		assert.deepEqual(harness.activeTools(), ["read", "bash", "subagent", "subagent_kill", "subagent_resume"]);
@@ -146,7 +149,7 @@ void describe("orchestrator extension wiring", () => {
 		assert.deepEqual(harness.activeTools(), ["subagent", "subagent_kill", "subagent_resume"]);
 
 		const fullTools = ["read", "bash", "subagent", "subagent_kill", "subagent_resume"];
-		harness.session.appendCustomEntry("pi-subagents:orchestrator", buildOrchestratorSessionState(false, fullTools));
+		appendOrchestratorSessionState(harness.session, false, fullTools);
 		harness.recorder.emit({ type: "session_tree", newLeafId: "leaf-2", oldLeafId: "leaf-1" }, harness.context);
 
 		assert.deepEqual(harness.activeTools(), fullTools);
@@ -154,10 +157,7 @@ void describe("orchestrator extension wiring", () => {
 
 	void it("does not inherit orchestration mode in a child process", async () => {
 		const harness = createExtensionHarness("1", true);
-		harness.session.appendCustomEntry(
-			"pi-subagents:orchestrator",
-			buildOrchestratorSessionState(true, ["read", "bash", "subagent"]),
-		);
+		appendOrchestratorSessionState(harness.session, true, ["read", "bash", "subagent"]);
 		const startup: SessionStartEvent = { type: "session_start", reason: "startup" };
 		harness.recorder.emit(startup, harness.context);
 		assert.deepEqual(harness.activeTools(), ["read", "bash", "subagent", "subagent_kill", "subagent_resume"]);
