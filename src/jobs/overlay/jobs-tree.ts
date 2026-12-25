@@ -1,5 +1,5 @@
 import type { JobState } from "../background-jobs.ts";
-import { RECORDED_FINISHED_JOBS } from "../../child-state/child-state-sidecar.ts";
+import { type ChildStateSnapshot, RECORDED_FINISHED_JOBS } from "../../child-state/child-state-sidecar.ts";
 import { inlinePlain } from "../../text/plain-text.ts";
 
 // WARNING: DESIGN.md "Layout": the split view starts at this width, the drill-in view below it.
@@ -20,6 +20,14 @@ export interface MemberOwner {
 	// WARNING: the member's inbox, where its runtime writes the receipt of a background move.
 	inbox: string;
 }
+
+// WARNING: what the overlay needs of one running member; src/subagents.ts passes in the reader, which src/observe owns.
+export interface MemberState {
+	owner: MemberOwner;
+	state: ChildStateSnapshot;
+}
+
+export type ReadMemberStates = (env: NodeJS.ProcessEnv, sessionFile: string | undefined) => MemberState[];
 
 export type JobOwner = { kind: "own" } | MemberOwner;
 

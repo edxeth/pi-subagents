@@ -5,6 +5,7 @@ import { type ChildJob, writeChildStateSidecar } from "../../../child-state/chil
 import { memberIdForInbox, ROOT_MEMBER_ID, writeMemberRecord } from "../../../messaging/tree/tree-directory.ts";
 import { assert, createTestDir, describe, it } from "../../../../test/support/index.ts";
 import { childStateFixture } from "../../../../test/support/observation-sessions.ts";
+import { runningMemberStates } from "../../../observe/running-member-states.ts";
 import { commandOfArgs, jobLog, memberJobs } from "../jobs-source.ts";
 import { job } from "./jobs-overlay.fixture.ts";
 
@@ -60,7 +61,7 @@ void describe("the jobs the overlay lists", () => {
 		add("active", self, "running");
 		add("ended", self, "exited");
 		add("survivor", session("ended"), "running");
-		const listed = memberJobs(env, self);
+		const listed = memberJobs(runningMemberStates(env, self));
 
 		assert.deepEqual(
 			listed.map((member) => [member.owner.name, member.owner.via.name, member.owner.via.running, member.jobs.length]),
@@ -92,7 +93,9 @@ void describe("the jobs the overlay lists", () => {
 		add("api-builder", self, "running");
 		add("seed-worker", session("api-builder"), "running");
 
-		const listed = memberJobs({ ...env, PI_SUBAGENT_PARENT_INBOX: rootInbox, PI_SUBAGENT_NAME: "lead" }, self);
+		const listed = memberJobs(
+			runningMemberStates({ ...env, PI_SUBAGENT_PARENT_INBOX: rootInbox, PI_SUBAGENT_NAME: "lead" }, self),
+		);
 
 		assert.deepEqual(
 			listed.map((member) => member.owner.address),
@@ -140,7 +143,7 @@ void describe("the jobs the overlay lists", () => {
 				],
 			}),
 		);
-		const [member] = memberJobs(env, self);
+		const [member] = memberJobs(runningMemberStates(env, self));
 
 		const rows = (member?.jobs ?? []).map((listed) => [
 			listed.id,
@@ -182,7 +185,7 @@ void describe("the jobs the overlay lists", () => {
 				],
 			}),
 		);
-		const [member] = memberJobs(env, self);
+		const [member] = memberJobs(runningMemberStates(env, self));
 
 		assert.ok(member?.owner.lastKnown);
 		assert.deepEqual(
@@ -203,7 +206,7 @@ void describe("the jobs the overlay lists", () => {
 		const { env, self, add } = tree();
 
 		add("old-run", self, "running", 0);
-		const [member] = memberJobs(env, self);
+		const [member] = memberJobs(runningMemberStates(env, self));
 
 		assert.match(member?.owner.lastKnown ?? "", /earlier run/);
 	});

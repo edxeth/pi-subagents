@@ -58,6 +58,7 @@ import { countLiveChildRecords } from "./messaging/tree/tree-members.ts";
 import { scheduleHostedTerminalSweep } from "./mux/herdr-core-cleanup.ts";
 import { registerOutstandingWorkReporting } from "./child-run/work-reporting.ts";
 import { isHerdrAppSetup, isMuxAvailable, releaseGroupedPlacement } from "./mux.ts";
+import { runningMemberStates } from "./observe/running-member-states.ts";
 import { registerSubagentStatusTool } from "./observe/subagent-status-tool.ts";
 import { createOrchestratorController } from "./orchestrator/orchestrator-controller.ts";
 import { installPanelCollapse, PANEL_DEFAULTS } from "./panel/panel-collapse.ts";
@@ -287,5 +288,5 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: W
 	registerSubagentMessageToolRenderer(pi);
 
 	registerSubagentsView(pi, runtime);
-	registerJobsView(pi);
+	registerJobsView(pi, runningMemberStates);
 }

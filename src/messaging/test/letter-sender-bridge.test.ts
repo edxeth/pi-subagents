@@ -79,7 +79,7 @@ async function overlaySendsThroughTheBridge() {
 	const ctx = extensionContext();
 	const { refusal } = await send(ctx, { to: "m-api-builder", body: "probe", kind: "request" }, undefined);
 
-	const data = jobsData(new ExtensionRecorder().api, ctx);
+	const data = jobsData(new ExtensionRecorder().api, ctx, () => []);
 	const child = job("j-0002", "running", Date.now(), owner("api-builder", 1));
 	const result = await data.send(child, "probe", { kind: "empty" }, new AbortController().signal);
 

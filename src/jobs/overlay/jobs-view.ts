@@ -19,10 +19,10 @@ import { JobsOverlay } from "./jobs-overlay.ts";
 import { inlinePlain, multilinePlain } from "../../text/plain-text.ts";
 import { jobLog, memberJobs, ownJobs } from "./jobs-source.ts";
 import { registerActionShortcuts } from "../../keybindings/extension-keybindings.ts";
-import { jobGroups } from "./jobs-tree.ts";
+import { jobGroups, type ReadMemberStates } from "./jobs-tree.ts";
 
 // WARNING: the overlay reaches the letter sender only through the bridge's slot (src/messaging/letter-sender-bridge.ts), read at each send.
-export function jobsData(pi: ExtensionAPI, ctx: ExtensionContext) {
+export function jobsData(pi: ExtensionAPI, ctx: ExtensionContext, readMemberStates: ReadMemberStates) {
 	const sink = parentMessageSink(pi);
 
 	const letters = () => {
@@ -35,7 +35,7 @@ export function jobsData(pi: ExtensionAPI, ctx: ExtensionContext) {
 
 	return {
 		own: ownJobs,
-		members: () => memberJobs(process.env, ctx.sessionManager.getSessionFile() ?? undefined),
+		members: () => memberJobs(readMemberStates(process.env, ctx.sessionManager.getSessionFile() ?? undefined)),
 		log: jobLog,
 		stop: (job, reason) => {
 			if (job.owner.kind !== "own" || findJob(job.id)?.state !== "running") return "ended";
@@ -102,7 +102,7 @@ function unmount(mount: OverlayMount) {
 	return overlay;
 }
 
-export function registerJobsView(pi: ExtensionAPI) {
+export function registerJobsView(pi: ExtensionAPI, readMemberStates: ReadMemberStates) {
 	const mount: OverlayMount = { active: undefined };
 	let opening = false;
 
@@ -110,7 +110,7 @@ export function registerJobsView(pi: ExtensionAPI) {
 
 	async function open(ctx: ExtensionContext) {
 		if (mount.active || opening) return;
-		const data = jobsData(pi, ctx);
+		const data = jobsData(pi, ctx, readMemberStates);
 
 		if (jobGroups(data.own(), data.members()).length === 0) {
 			ctx.ui.notify("No background jobs.", "info");

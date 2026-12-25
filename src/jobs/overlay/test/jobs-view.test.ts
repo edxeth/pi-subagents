@@ -10,7 +10,7 @@ void describe("the operator's message about a job in the chat", () => {
 		const recorder = new ExtensionRecorder();
 		const esc = "\u001b";
 
-		registerJobsView(recorder.api);
+		registerJobsView(recorder.api, () => []);
 
 		const message = {
 			role: "custom",

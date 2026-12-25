@@ -1,21 +1,12 @@
 import { closeSync, fstatSync, openSync } from "node:fs";
 import { type BackgroundJob, honorsOperatorStop, listJobs } from "../background-jobs.ts";
-import { stateHealth } from "../../observe/child-state-health.ts";
 import { closeJobLog, type OpenJobLog, openJobLog, readLogBytes } from "../log/job-log-file.ts";
 import { NEWLINE, unfinishedTail } from "../log/job-log-text.ts";
 import { childJobLogPlace } from "../log/job-log-place.ts";
-import { loadObserverTree, observedMember } from "../../observe/observable-descendants.ts";
-import { isPidAlive } from "../../process/pid-liveness.ts";
-import { type TreeMember, treePath } from "../../messaging/tree/tree-view.ts";
 import { listForegroundCalls } from "../../child-state/foreground-bash-calls.ts";
-import {
-	type ChildJob,
-	type ChildRunningTool,
-	type ChildStateSnapshot,
-	readChildStateSidecar,
-} from "../../child-state/child-state-sidecar.ts";
+import type { ChildJob, ChildRunningTool, ChildStateSnapshot } from "../../child-state/child-state-sidecar.ts";
 import { isJsonObject, parseJson, readJsonString } from "../../session/session-json.ts";
-import type { JobOwner, ListedJob, MemberJobs, MemberOwner } from "./jobs-tree.ts";
+import type { JobOwner, ListedJob, MemberJobs, MemberOwner, MemberState } from "./jobs-tree.ts";
 
 // WARNING: the job view reads at most this much of a log's end; it says so when earlier lines exist.
 export const LOG_VIEW_BYTES = 64 * 1024;
@@ -177,76 +168,15 @@ function memberCalls(state: ChildStateSnapshot, owner: MemberOwner) {
 	});
 }
 
-function byCodePoint(a: string, b: string) {
-	return a < b ? -1 : a > b ? 1 : 0;
-}
+export function memberJobs(members: readonly MemberState[]) {
+	return members.map(({ owner, state }) => {
+		// WARNING: a stale state file offers no foreground call: its member may have ended the call without recording it.
+		const calls = owner.lastKnown === undefined ? memberCalls(state, owner) : [];
 
-// WARNING: the walk crosses finished members (a child can outlive its parent) but lists running ones only, with the health check subagent_status uses.
-export function memberJobs(env: NodeJS.ProcessEnv, sessionFile: string | undefined) {
-	const tree = loadObserverTree(env, sessionFile, new Map());
+		const jobs: ListedJob[] = [...calls, ...(state.jobs ?? []).map((job) => childListedJob(job, owner))];
 
-	if (!tree) return [];
-	const members = tree.view.members.filter((member) => !member.verifier);
-	const out: MemberJobs[] = [];
-
-	const visit = (
-		parent: TreeMember,
-		depth: number,
-		via: { memberId: string; name: string; running: boolean } | undefined,
-		path: readonly string[],
-	) => {
-		const children = members
-			.filter((candidate) => candidate.parentInbox === parent.inbox && candidate.id !== parent.id)
-			.toSorted((a, b) => byCodePoint(a.name, b.name) || byCodePoint(a.id, b.id));
-
-		for (const member of children) {
-			const branch = via ?? { memberId: member.id, name: member.name, running: member.running };
-			const memberPath = [...path, member.name];
-
-			if (!member.running) {
-				visit(member, depth, branch, memberPath);
-				continue;
-			}
-
-			const observed = observedMember(tree, member);
-
-			if (observed !== undefined) {
-				const health = stateHealth(observed, readChildStateSidecar(observed.sessionFile), {
-					isProcessAlive: isPidAlive,
-				});
-
-				if (health.kind !== "unknown") {
-					const owner = {
-						kind: "member",
-						memberId: member.id,
-						name: member.name,
-						agent: member.agent,
-						depth,
-						path: memberPath,
-						address: treePath(tree.view.members, member) ?? member.name,
-						sessionFile: observed.sessionFile,
-						via: branch,
-						lastKnown: health.kind === "stale" ? health.reason : undefined,
-						inbox: member.inbox,
-					} satisfies MemberOwner;
-
-					// WARNING: a stale state file offers no foreground call: its member may have ended the call without recording it.
-					const calls = owner.lastKnown === undefined ? memberCalls(health.state, owner) : [];
-
-					out.push({
-						owner,
-						jobs: [...calls, ...(health.state.jobs ?? []).map((job) => childListedJob(job, owner))],
-					});
-				}
-			}
-
-			visit(member, depth + 1, branch, memberPath);
-		}
-	};
-
-	visit(tree.view.self, 1, undefined, []);
-
-	return out;
+		return { owner, jobs } satisfies MemberJobs;
+	});
 }
 
 // WARNING: a window that starts inside the log drops its first, partial line; a running job's unfinished last character waits for the next read.
