@@ -26,10 +26,13 @@ export async function startTimeoutWrapUpWithinDeadline(
 	const abortAtDeadline = () =>
 		restartAbort.abort(new Error("The original sub-agent hard deadline was reached during wrap-up restart."));
 
+	const deadlinePassed = hardDeadlineAt !== undefined && hardDeadlineAt <= Date.now();
+
 	const deadline =
-		hardDeadlineAt === undefined || hardDeadlineAt <= Date.now()
-			? undefined
-			: armDeadline(hardDeadlineAt, abortAtDeadline, false);
+		hardDeadlineAt === undefined || deadlinePassed ? undefined : armDeadline(hardDeadlineAt, abortAtDeadline, false);
+
+	// WARNING: abort a passed deadline here, not through armDeadline: its first check runs on a later timer turn, after the restart began.
+	if (deadlinePassed) abortAtDeadline();
 
 	const abortFromParent = () => restartAbort.abort(parentSignal.reason);
 	const handOff = () => deadline?.clear();
