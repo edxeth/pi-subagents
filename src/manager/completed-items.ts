@@ -1,3 +1,4 @@
+import { recoverResultDetails } from "../child-run/outcome-report.ts";
 import { completedSubagentResults, runningSubagents } from "../child-run/state.ts";
 import { formatElapsed } from "../text/elapsed-format.ts";
 import type { CompletedSubagentResult, SubagentCompletionStatus } from "../types.ts";
@@ -6,7 +7,6 @@ import {
 	type CompletedRuntimeArgs,
 	completedRuntimeSection,
 	readCompletedSessionStats,
-	recoverResultDetails,
 	recoverSummary,
 } from "./completed-session.ts";
 import { launchPolicyReader, type LaunchPolicyReader } from "./launch-policy-sections.ts";

@@ -56,10 +56,6 @@ const SUBAGENT_NAME_DESCRIPTION =
 const SUBAGENT_TITLE_DESCRIPTION =
 	"Human title in sentence case, 3-8 words, naming the outcome, not an instruction, e.g. Auth implementation map.";
 
-function isTerminalSubagentStatus(status: string | undefined) {
-	return status === "completed" || status === "failed" || status === "cancelled";
-}
-
 function formatAgentSuffix(agent: string | undefined, theme: Pick<Theme, "fg">) {
 	return agent ? theme.fg("dim", ` ${agentTag(agent)}`) : "";
 }
@@ -399,7 +395,7 @@ export function registerSubagentCoreTools(
 				return text;
 			},
 			renderResult(result, _options, theme, context) {
-				const { status, isBatch } = getToolResultKind(result);
+				const { status, isBatch, isFinal } = getToolResultKind(result);
 
 				if (isBatch) {
 					if (status !== "batch") return new Text("", 0, 0);
@@ -407,7 +403,7 @@ export function registerSubagentCoreTools(
 					return renderSubagentBatchResult(result, context.args, context, theme);
 				}
 
-				if (!isTerminalSubagentStatus(status)) return new Text("", 0, 0);
+				if (!isFinal) return new Text("", 0, 0);
 
 				return renderSubagentCompletionText(result, context, theme);
 			},

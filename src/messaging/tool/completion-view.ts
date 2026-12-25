@@ -1,27 +1,18 @@
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
-import { type Static, Type } from "typebox";
+import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { formatFinalContextUsage } from "../../child-run/final-context-usage.ts";
+import { formatFinalContextUsage, stripReportFooters } from "../../child-run/final-context-usage.ts";
+import {
+	isCompletionStatus,
+	type ReadRunDetails,
+	readRunDetails,
+	stripRunHeader,
+} from "../../child-run/outcome-report.ts";
 import { formatElapsed } from "../../text/elapsed-format.ts";
 import { expandableLines, type RenderOptions, reuseText, subagentHeader, type ThemeLike } from "./message-box.ts";
 
 const PREVIEW_LINES = 10;
-
-const COMPLETION_DETAILS_SCHEMA = Type.Object({
-	name: Type.Optional(Type.String()),
-	agent: Type.Optional(Type.String()),
-	status: Type.Optional(Type.String()),
-	exitCode: Type.Optional(Type.Number()),
-	elapsed: Type.Optional(Type.Number()),
-	errorMessage: Type.Optional(Type.String()),
-	summary: Type.Optional(Type.String()),
-	sessionFile: Type.Optional(Type.String()),
-	contextTokens: Type.Optional(Type.Number()),
-	contextWindow: Type.Optional(Type.Number()),
-});
-
-type SubagentCompletionDetails = Static<typeof COMPLETION_DETAILS_SCHEMA>;
 
 const BATCH_DETAILS_SCHEMA = Type.Object({ children: Type.Array(Type.Unknown()) });
 
@@ -44,29 +35,23 @@ interface SubagentBatchArgs {
 interface ToolResultKind {
 	status: string | undefined;
 	isBatch: boolean;
+	isFinal: boolean;
 }
 
 export function getToolResultKind(result: AgentToolResult<unknown>) {
 	if (!Value.Check(RESULT_KIND_SCHEMA, result.details))
-		return { status: undefined, isBatch: false } satisfies ToolResultKind;
+		return { status: undefined, isBatch: false, isFinal: false } satisfies ToolResultKind;
+	const { status, children } = result.details;
 
-	return { status: result.details.status, isBatch: result.details.children !== undefined } satisfies ToolResultKind;
+	return { status, isBatch: children !== undefined, isFinal: isCompletionStatus(status) } satisfies ToolResultKind;
 }
 
-export function readCompletionDetails({ details }: { details?: unknown }) {
-	return Value.Check(COMPLETION_DETAILS_SCHEMA, details) ? details : undefined;
-}
-
-export function completionFailed(details: SubagentCompletionDetails) {
+export function completionFailed(details: ReadRunDetails) {
 	return !!details.errorMessage || (details.exitCode ?? 0) !== 0;
 }
 
 export function elapsedText(elapsed: number | undefined) {
 	return elapsed === undefined ? "?" : formatElapsed(elapsed);
-}
-
-export function stripSessionRef(text: string) {
-	return text.replace(/\n\nSub-agent context: .+ used at finish\.$/, "").replace(/\n\nSession: .+\nResume: .+$/, "");
 }
 
 export function sessionResumeFooter(options: RenderOptions, sessionFile: string | undefined, theme: ThemeLike) {
@@ -75,27 +60,23 @@ export function sessionResumeFooter(options: RenderOptions, sessionFile: string 
 	return ["", theme.fg("dim", `Session: ${sessionFile}`), theme.fg("dim", `Resume:  pi --session ${sessionFile}`)];
 }
 
-function contextUsageLines({ contextTokens, contextWindow }: SubagentCompletionDetails, theme: ThemeLike) {
+function contextUsageLines({ contextTokens, contextWindow }: ReadRunDetails, theme: ThemeLike) {
 	const usage = formatFinalContextUsage({ contextTokens, contextWindow }).trim();
 
 	return usage ? [theme.fg("dim", usage)] : [];
 }
 
-function completionSummary(text: string, details: SubagentCompletionDetails) {
+function completionSummary(text: string, details: ReadRunDetails) {
 	if (details.summary !== undefined) return details.summary;
-	const name = details.name ?? "subagent";
-	const exitCode = details.exitCode ?? 0;
-	const elapsed = elapsedText(details.elapsed);
 
-	// WARNING: "failed (exit code N)" is the header in sessions saved by the first releases; no current producer writes it.
-	return stripSessionRef(text)
-		.replace(`Sub-agent "${name}" completed (${elapsed}).\n\n`, "")
-		.replace(`Sub-agent "${name}" failed (exit code ${exitCode}).\n\n`, "")
-		.replace(`Sub-agent "${name}" failed after ${elapsed} (exit ${exitCode}).\n\n`, "")
-		.replace(`Sub-agent "${name}" failed after ${elapsed} (provider/agent error — auto-retry exhausted).\n\n`, "");
+	return stripRunHeader(stripReportFooters(text), {
+		name: details.name ?? "subagent",
+		elapsed: elapsedText(details.elapsed),
+		exitCode: details.exitCode ?? 0,
+	});
 }
 
-function completionStatus({ status, errorMessage, exitCode = 0 }: SubagentCompletionDetails) {
+function completionStatus({ status, errorMessage, exitCode = 0 }: ReadRunDetails) {
 	if (status === "cancelled") return "cancelled";
 
 	if (errorMessage) return "failed (provider/agent error)";
@@ -104,7 +85,7 @@ function completionStatus({ status, errorMessage, exitCode = 0 }: SubagentComple
 }
 
 function detailLines(
-	details: SubagentCompletionDetails,
+	details: ReadRunDetails,
 	summary: string,
 	options: RenderOptions,
 	theme: ThemeLike,
@@ -122,12 +103,7 @@ function detailLines(
 	];
 }
 
-export function completionLines(
-	text: string,
-	details: SubagentCompletionDetails,
-	options: RenderOptions,
-	theme: ThemeLike,
-) {
+export function completionLines(text: string, details: ReadRunDetails, options: RenderOptions, theme: ThemeLike) {
 	return detailLines(details, completionSummary(text, details), options, theme);
 }
 
@@ -138,7 +114,7 @@ export function formatSubagentCompletionLines(
 ) {
 	const first = result.content?.[0];
 
-	return completionLines(first?.type === "text" ? first.text : "", readCompletionDetails(result) ?? {}, options, theme);
+	return completionLines(first?.type === "text" ? first.text : "", readRunDetails(result) ?? {}, options, theme);
 }
 
 export function formatSubagentBatchLines(
@@ -152,7 +128,7 @@ export function formatSubagentBatchLines(
 	const lines: string[] = [];
 
 	for (const [index, rawChild] of children.entries()) {
-		const child = readCompletionDetails({ details: rawChild }) ?? {};
+		const child = readRunDetails({ details: rawChild }) ?? {};
 		const asked = Array.isArray(args?.children) ? args.children[index] : undefined;
 
 		if (index > 0) lines.push("");

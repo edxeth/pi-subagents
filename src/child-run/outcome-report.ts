@@ -1,6 +1,16 @@
+import type { CustomMessageEntry } from "@earendil-works/pi-coding-agent";
+import { type Static, type TSchema, Type } from "typebox";
+import { Value } from "typebox/value";
 import { formatFinalContextUsage, formatResumableSessionRef, formatSessionRef } from "./final-context-usage.ts";
+import { isJsonObject, type JsonValue, parseJson, readJsonNumber, readJsonString } from "../session/session-json.ts";
 import { formatElapsed } from "../text/elapsed-format.ts";
-import type { CompletedSubagentResult, RunningSubagent, SubagentResult, SubagentTimeoutKind } from "../types.ts";
+import type {
+	CompletedSubagentResult,
+	RunningSubagent,
+	SubagentCompletionStatus,
+	SubagentResult,
+	SubagentTimeoutKind,
+} from "../types.ts";
 import { deliverWorktreeNote, withWorktreeNote } from "../worktree/lifecycle/worktree-delivery.ts";
 import { formatBackgroundHostFallbackNote } from "./background-host-note.ts";
 import { isAsyncRun } from "./outstanding-work.ts";
@@ -43,10 +53,48 @@ type CompletedRunDetails = Pick<
 > &
 	ReturnType<typeof getTimeoutResultDetails>;
 
+export function isCompletionStatus(status: string | undefined): status is SubagentCompletionStatus {
+	return status === "completed" || status === "failed" || status === "cancelled";
+}
+
+interface RunHeaderFacts {
+	name: string;
+	elapsed: string;
+	exitCode: number;
+}
+
+function completedHeader({ name, elapsed }: RunHeaderFacts) {
+	return `Sub-agent "${name}" completed (${elapsed}).\n\n`;
+}
+
+function endedHeader({ name, elapsed, exitCode }: RunHeaderFacts, verdict: OutcomeVerdict) {
+	return `Sub-agent "${name}" ${verdict} after ${elapsed} (exit ${exitCode}).\n\n`;
+}
+
+function providerFailureHeader({ name, elapsed }: RunHeaderFacts) {
+	return `Sub-agent "${name}" failed after ${elapsed} (provider/agent error — auto-retry exhausted).\n\n`;
+}
+
+export function stripRunHeader(text: string, facts: RunHeaderFacts) {
+	// WARNING: "failed (exit code N)" is the header in sessions saved by the first releases; no current producer writes it.
+	const firstReleaseHeader = `Sub-agent "${facts.name}" failed (exit code ${facts.exitCode}).\n\n`;
+
+	return [
+		completedHeader(facts),
+		firstReleaseHeader,
+		endedHeader(facts, "failed"),
+		providerFailureHeader(facts),
+	].reduce((rest, header) => rest.replace(header, ""), text);
+}
+
 interface CompletedRunReport {
 	text: string;
 	summary: string;
 	details: CompletedRunDetails;
+}
+
+function headerFacts({ name, elapsed, exitCode }: CompletedSubagentResult) {
+	return { name, elapsed: formatElapsed(elapsed), exitCode } satisfies RunHeaderFacts;
 }
 
 function formatProviderFailure(completed: CompletedSubagentResult) {
@@ -58,11 +106,7 @@ function formatProviderFailure(completed: CompletedSubagentResult) {
 			: "The subagent did not produce a result. You can retry by launching a new " +
 				"subagent or resume the session with subagent_resume.";
 
-	return (
-		`Sub-agent "${completed.name}" failed after ${formatElapsed(completed.elapsed)} ` +
-		`(provider/agent error — auto-retry exhausted).\n\n` +
-		`Error: ${completed.errorMessage}\n\n${body}`
-	);
+	return `${providerFailureHeader(headerFacts(completed))}Error: ${completed.errorMessage}\n\n${body}`;
 }
 
 function hasTimedOut(
@@ -80,9 +124,9 @@ function formatOutcome(completed: CompletedSubagentResult, verdict: OutcomeVerdi
 
 	if (exitCode === 0 && timeoutWrapUp) return formatTimeoutWrapUpOutcome({ name, elapsed, summary, timeoutWrapUp });
 
-	return verdict === "completed"
-		? `Sub-agent "${name}" completed (${formatElapsed(elapsed)}).\n\n${summary}`
-		: `Sub-agent "${name}" ${verdict} after ${formatElapsed(elapsed)} (exit ${exitCode}).\n\n${summary}`;
+	const facts = headerFacts(completed);
+
+	return (verdict === "completed" ? completedHeader(facts) : endedHeader(facts, verdict)) + summary;
 }
 
 function completedRunDetails(completed: CompletedSubagentResult) {
@@ -208,4 +252,71 @@ export function reportAwaitedPing(running: RunningSubagent, result: SubagentPing
 			notes.fallback,
 		details: { ...details, name: running.name, status: "pinged" as const, deliveryState: "awaited" as const },
 	};
+}
+
+// WARNING: one wrong field makes the whole details unreadable, and Pi then draws the raw message.
+const RUN_DETAILS_SCHEMA = Type.Object({
+	name: Type.Optional(Type.String()),
+	agent: Type.Optional(Type.String()),
+	status: Type.Optional(Type.String()),
+	exitCode: Type.Optional(Type.Number()),
+	elapsed: Type.Optional(Type.Number()),
+	errorMessage: Type.Optional(Type.String()),
+	summary: Type.Optional(Type.String()),
+	sessionFile: Type.Optional(Type.String()),
+	contextTokens: Type.Optional(Type.Number()),
+	contextWindow: Type.Optional(Type.Number()),
+} satisfies Partial<Record<keyof CompletedRunDetails | "summary", TSchema>>);
+
+export type ReadRunDetails = Static<typeof RUN_DETAILS_SCHEMA>;
+
+export function readRunDetails({ details }: { details?: unknown }) {
+	return Value.Check(RUN_DETAILS_SCHEMA, details) ? details : undefined;
+}
+
+const PING_DETAILS_SCHEMA = Type.Object({
+	name: Type.Optional(Type.String()),
+	agent: Type.Optional(Type.String()),
+	elapsed: Type.Optional(Type.Number()),
+	sessionFile: Type.Optional(Type.String()),
+	message: Type.Optional(Type.String()),
+} satisfies Partial<Record<keyof ReturnType<typeof reportSteeredPing>["details"], TSchema>>);
+
+export function readPingDetails({ details }: { details?: unknown }) {
+	return Value.Check(PING_DETAILS_SCHEMA, details) ? details : undefined;
+}
+
+export type StoredResult = Partial<Pick<CustomMessageEntry, "content" | "details">> & {
+	type: string;
+	customType?: string;
+};
+
+export function recoverResultDetails(entry: StoredResult) {
+	if (entry.type !== "custom_message" || entry.customType !== SUBAGENT_RESULT_MESSAGE_TYPE) return undefined;
+	const details: JsonValue = parseJson(JSON.stringify(entry.details ?? null));
+
+	if (!isJsonObject(details)) return undefined;
+	const text = (field: keyof CompletedRunDetails) => readJsonString(details[field]);
+	const count = (field: keyof CompletedRunDetails) => readJsonNumber(details[field]);
+	const name = text("name");
+	const id = text("id") ?? name;
+
+	if (!id || !name) return undefined;
+	const status = text("status");
+	const exitCode = count("exitCode");
+
+	return {
+		id,
+		name,
+		agent: text("agent"),
+		status: isCompletionStatus(status) ? status : exitCode === 0 ? "completed" : "failed",
+		exitCode,
+		elapsed: count("elapsed"),
+		sessionFile: text("sessionFile"),
+		errorMessage: text("errorMessage"),
+	} satisfies Partial<CompletedRunDetails>;
+}
+
+export function bodyAfterHeader(text: string) {
+	return text.split("\n\n", 2)[1];
 }

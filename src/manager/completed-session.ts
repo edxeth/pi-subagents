@@ -1,5 +1,4 @@
-import type { CustomMessageEntry } from "@earendil-works/pi-coding-agent";
-import { SUBAGENT_RESULT_MESSAGE_TYPE } from "../child-run/outcome-report.ts";
+import { bodyAfterHeader, type StoredResult } from "../child-run/outcome-report.ts";
 import { formatElapsed } from "../text/elapsed-format.ts";
 import {
 	getEntries,
@@ -10,7 +9,6 @@ import {
 	usageTotalTokens,
 } from "../session/session.ts";
 import { getSubagentActivityStartIndex } from "../session/session-files.ts";
-import { isJsonObject, type JsonValue, parseJson, readJsonNumber, readJsonString } from "../session/session-json.ts";
 import type { SubagentCompletionStatus } from "../types.ts";
 import { buildDetailSection, type DetailRow } from "./detail-section.ts";
 import { formatCompactCount } from "../text/count-format.ts";
@@ -130,39 +128,8 @@ export function completedRuntimeSection(args: CompletedRuntimeArgs) {
 	return buildDetailSection("Execution", EXECUTION_ROWS, args);
 }
 
-type StoredResult = Partial<Pick<CustomMessageEntry, "content" | "details">> & { type: string; customType?: string };
-
-function recoveredStatus(rawStatus: string | undefined, exitCode: JsonValue | undefined) {
-	if (rawStatus === "completed" || rawStatus === "cancelled" || rawStatus === "failed") return rawStatus;
-
-	return (exitCode === 0 ? "completed" : "failed") satisfies SubagentCompletionStatus;
-}
-
-export function recoverResultDetails(entry: StoredResult) {
-	if (entry.type !== "custom_message" || entry.customType !== SUBAGENT_RESULT_MESSAGE_TYPE) return undefined;
-	const details: JsonValue = parseJson(JSON.stringify(entry.details ?? null));
-
-	if (!isJsonObject(details)) return undefined;
-	const name = readJsonString(details.name);
-	const id = readJsonString(details.id) ?? name;
-
-	if (!id || !name) return undefined;
-
-	return {
-		id,
-		name,
-		agent: readJsonString(details.agent),
-		status: recoveredStatus(readJsonString(details.status), details.exitCode),
-		exitCode: readJsonNumber(details.exitCode),
-		elapsed: readJsonNumber(details.elapsed),
-		sessionFile: readJsonString(details.sessionFile),
-		errorMessage: readJsonString(details.errorMessage),
-	};
-}
-
 export function recoverSummary({ content = "" }: StoredResult) {
 	if (Array.isArray(content)) return "completed";
-	const [, afterHeader = content] = content.split("\n\n", 2);
 
-	return firstLine(afterHeader, 90) || "completed";
+	return firstLine(bodyAfterHeader(content) ?? content, 90) || "completed";
 }

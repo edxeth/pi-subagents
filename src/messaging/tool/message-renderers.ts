@@ -3,17 +3,16 @@ import { mixColors } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { agentTag } from "../../agents/agent-tag.ts";
-import { SUBAGENT_PING_MESSAGE_TYPE, SUBAGENT_RESULT_MESSAGE_TYPE } from "../../child-run/outcome-report.ts";
+import { stripReportFooters } from "../../child-run/final-context-usage.ts";
+import {
+	readPingDetails,
+	readRunDetails,
+	SUBAGENT_PING_MESSAGE_TYPE,
+	SUBAGENT_RESULT_MESSAGE_TYPE,
+} from "../../child-run/outcome-report.ts";
 import { envelopeBody, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "../message-envelope.ts";
 import { ENVELOPE_RELATIONS } from "../tree/tree-view.ts";
-import {
-	completionFailed,
-	completionLines,
-	elapsedText,
-	readCompletionDetails,
-	sessionResumeFooter,
-	stripSessionRef,
-} from "./completion-view.ts";
+import { completionFailed, completionLines, elapsedText, sessionResumeFooter } from "./completion-view.ts";
 import {
 	createSubagentMessageBox,
 	expandableLines,
@@ -24,14 +23,6 @@ import {
 	type ThemeLike,
 } from "./message-box.ts";
 import { messageNoun } from "./message-kinds.ts";
-
-const PING_DETAILS_SCHEMA = Type.Object({
-	name: Type.Optional(Type.String()),
-	agent: Type.Optional(Type.String()),
-	elapsed: Type.Optional(Type.Number()),
-	sessionFile: Type.Optional(Type.String()),
-	message: Type.Optional(Type.String()),
-});
 
 const INCOMING_MESSAGE_DETAILS_SCHEMA = Type.Object({
 	letterId: Type.Optional(Type.String()),
@@ -55,7 +46,7 @@ function receivedMessageBackground(theme: ThemeLike) {
 
 export function registerSubagentMessageRenderers(pi: ExtensionAPI) {
 	pi.registerMessageRenderer(SUBAGENT_RESULT_MESSAGE_TYPE, (message, options, theme) => {
-		const details = readCompletionDetails(message);
+		const details = readRunDetails(message);
 
 		if (!details) return undefined;
 
@@ -90,13 +81,13 @@ export function registerSubagentMessageRenderers(pi: ExtensionAPI) {
 	});
 
 	pi.registerMessageRenderer(SUBAGENT_PING_MESSAGE_TYPE, (message, options, theme) => {
-		const details = Value.Check(PING_DETAILS_SCHEMA, message.details) ? message.details : undefined;
+		const details = readPingDetails(message);
 
 		if (!details) return undefined;
 
 		return pendingBox(options, theme, () => {
 			const outcome = `needs help ${theme.fg("dim", `(${elapsedText(details.elapsed)})`)}`;
-			const body = stripSessionRef(details.message ?? getContentText(message.content));
+			const body = stripReportFooters(details.message ?? getContentText(message.content));
 
 			return [
 				subagentHeader(theme, theme.fg("accent", "?"), details.name ?? "subagent", details.agent, outcome),

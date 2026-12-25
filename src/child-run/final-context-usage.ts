@@ -24,8 +24,24 @@ export interface FinalContextUsage {
 	errorMessage?: string;
 }
 
+const SESSION_LEAD = "\n\nSession: ";
+
+const RESUME_LEAD = "\nResume: ";
+
+const USAGE_LEAD = "\n\nSub-agent context: ";
+
+const USAGE_END = " used at finish";
+
+const USAGE_FOOTER = new RegExp(`${USAGE_LEAD}.+${USAGE_END}\\.$`);
+
+const SESSION_FOOTER = new RegExp(`${SESSION_LEAD}.+${RESUME_LEAD}.+$`);
+
+export function stripReportFooters(text: string) {
+	return text.replace(USAGE_FOOTER, "").replace(SESSION_FOOTER, "");
+}
+
 export function formatResumableSessionRef(sessionFile: string) {
-	return `\n\nSession: ${sessionFile}\nResume: subagent_resume with this sessionFile`;
+	return `${SESSION_LEAD}${sessionFile}${RESUME_LEAD}subagent_resume with this sessionFile`;
 }
 
 export function formatSessionRef(
@@ -64,8 +80,8 @@ export function formatFinalContextUsage(result: FinalContextUsage & { reportCont
 	const percent = Math.floor(Math.min((used / maximum) * 100, 100));
 
 	const usage =
-		`\n\nSub-agent context: ${formatWholeCompactCount(used)}/` +
-		`${formatWholeCompactCount(maximum)} tokens (${percent}%) used at finish.`;
+		`${USAGE_LEAD}${formatWholeCompactCount(used)}/` +
+		`${formatWholeCompactCount(maximum)} tokens (${percent}%)${USAGE_END}.`;
 
 	if (!result.contextWarned) return usage;
 

@@ -75,10 +75,6 @@ function renderResumeCall(args: ResumeCallArgs, theme: Theme, context: ResumeRen
 	return text;
 }
 
-function isTerminalResumeStatus(status: string | undefined) {
-	return status === "completed" || status === "failed" || status === "cancelled";
-}
-
 function firstResultText(result: AgentToolResult<unknown>) {
 	const firstContent = result.content?.[0];
 
@@ -91,11 +87,11 @@ function renderResumeResult(
 	theme: Theme,
 	context: ResumeRenderContext,
 ) {
-	const { status } = getToolResultKind(result);
+	const { status, isFinal } = getToolResultKind(result);
 
 	if (status === "started") return new Text("", 0, 0);
 
-	if (isTerminalResumeStatus(status)) {
+	if (isFinal) {
 		return renderSubagentCompletionText(result, context, theme);
 	}
 
