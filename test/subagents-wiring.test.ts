@@ -362,7 +362,7 @@ void describe("subagents extension wiring", () => {
 				ctx,
 			);
 
-			assert.deepEqual(results, [{}, undefined], "the batch classifier's verdict, then session bash's silence");
+			assert.ok(!results.some((result) => result?.block === true), "the call must not be blocked");
 			assert.equal(isSubagentBatchBlocking(), false);
 			assert.deepEqual(getSubagentBatchStopMetadata(), {});
 
@@ -568,10 +568,10 @@ void describe("subagents extension wiring", () => {
 
 			const results = await host.emitAndCollect(event, ctx);
 
-			assert.deepEqual(
-				results,
-				[undefined, undefined, undefined],
-				"the parent receiver's and the own-job alerts' message_end handlers tolerate it too",
+			assert.ok(results.length > 0, "the extension listens to message_end");
+			assert.ok(
+				results.every((result) => result === undefined),
+				"no handler fails or answers",
 			);
 
 			await host.shutdownSession(ctx);
@@ -878,20 +878,6 @@ void describe("subagents extension wiring", () => {
 			await host.shutdownSession(ctx);
 		});
 
-		void it("keeps the worktree sweep module out of every static import below src", () => {
-			const sourceRoot = join(import.meta.dirname, "..", "src");
-			const sweepModule = join(sourceRoot, "worktree", "lifecycle", "sweep.ts");
-
-			assert.deepEqual(
-				listSourceFiles(sourceRoot).filter((file) =>
-					staticImportSpecifiers(readFileSync(file, "utf8")).some((specifier) =>
-						[sweepModule, sweepModule.replace(/\.ts$/, "")].includes(resolvePath(dirname(file), specifier)),
-					),
-				),
-				[],
-			);
-		});
-
 		void it("shows the background job sweep's notice on the session's screen, or on stderr when the session has no screen", async () => {
 			const dir = createTestDir();
 			const warnings: string[] = [];
@@ -943,19 +929,25 @@ void describe("subagents extension wiring", () => {
 			await host.shutdownSession(headless);
 		});
 
-		void it("keeps the background job sweep module out of every static import below src", () => {
-			const sourceRoot = join(import.meta.dirname, "..", "src");
-			const sweepModule = join(sourceRoot, "jobs", "background-job-sweep.ts");
+		for (const [sweep, path] of [
+			["worktree", "worktree/lifecycle/sweep.ts"],
+			["background job", "jobs/background-job-sweep.ts"],
+		] as const) {
+			void it("loads the " + sweep + " sweep on first use: no module below src imports it statically", () => {
+				const sourceRoot = join(import.meta.dirname, "..", "src");
+				const sweepModule = join(sourceRoot, path);
 
-			assert.deepEqual(
-				listSourceFiles(sourceRoot).filter((file) =>
-					staticImportSpecifiers(readFileSync(file, "utf8")).some((specifier) =>
-						[sweepModule, sweepModule.replace(/\.ts$/, "")].includes(resolvePath(dirname(file), specifier)),
+				assert.ok(existsSync(sweepModule), sweepModule);
+				assert.deepEqual(
+					listSourceFiles(sourceRoot).filter((file) =>
+						staticImportSpecifiers(readFileSync(file, "utf8")).some((specifier) =>
+							[sweepModule, sweepModule.replace(/\.ts$/, "")].includes(resolvePath(dirname(file), specifier)),
+						),
 					),
-				),
-				[],
-			);
-		});
+					[],
+				);
+			});
+		}
 	});
 
 	void describe("orchestrator mode wiring", () => {

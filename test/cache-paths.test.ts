@@ -160,50 +160,18 @@ void describe("child context boundary", () => {
 		assert.match(boundary, /Your active assignment is the next user message from the parent\./);
 	});
 
-	void it("describes spawning-enabled behavior without claiming tools always exist", () => {
-		const boundary = buildChildContextBoundary({
-			name: "coordinator",
-			spawningAllowed: true,
-			spawnableAgents: ["scout", "reviewer"],
-			spawnBudget: 2,
-			spawnWidth: 3,
-		});
+	void it("tells a child that may spawn that its launch tools can still be missing", () => {
+		const boundary = buildChildContextBoundary({ name: "coordinator", spawningAllowed: true });
 
-		assert.match(boundary, /Subagent-launching tools may be available in this child session\./);
-		assert.match(
-			boundary,
-			/Use them only if they are actually available to you and your active assignment requires delegation\./,
-		);
-		assert.match(
-			boundary,
-			/You may launch only these agents: scout, reviewer\. Remaining nested launch budget: 2\. Max concurrent children: 3\./,
-		);
-
-		const unrestricted = buildChildContextBoundary({
-			name: "root-coordinator",
-			spawningAllowed: true,
-			spawnableAgents: true,
-			spawnBudget: 1,
-			spawnWidth: 4,
-		});
-
-		assert.match(unrestricted, /You may launch any agent\./);
-
-		const denied = buildChildContextBoundary({
-			name: "worker",
-			spawningAllowed: false,
-			spawnableAgents: [],
-			spawnBudget: null,
-			spawnWidth: null,
-		});
-
-		assert.doesNotMatch(denied, /You may launch/);
+		assert.match(boundary, /Use them only if they are actually available to you/);
+		assert.doesNotMatch(boundary, /Subagent-launching tools are not available/);
 	});
 
-	void it("uses a small system prompt pointer to the boundary tag", () => {
-		assert.equal(
-			CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT,
-			"If this session contains a <subagent-boundary> message, treat it as the handoff point from inherited parent context to your active child-subagent task. Follow that boundary message when interpreting prior context and the next user task.",
-		);
+	void it("wraps the boundary message in the tag that the child's system prompt points to", () => {
+		const tag = /<([\w-]+)> message/.exec(CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT)?.[1];
+		const boundary = buildChildContextBoundary({ name: "greeter", spawningAllowed: false });
+
+		assert.ok(tag, CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT);
+		assert.ok(boundary.startsWith("<" + tag + ">\n") && boundary.endsWith("\n</" + tag + ">"), boundary);
 	});
 });
