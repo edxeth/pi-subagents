@@ -1,11 +1,14 @@
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { assert } from "../../../../test/support/index.ts";
 import {
+	kindOfExitCode,
 	readVerifierBridgeErrorKind,
 	validateProbeResponse,
 	validateSelectResponse,
 	VerifierBridgeError,
 } from "../bridge-contract.ts";
+import { RUNNER_SCRIPT_PATH } from "../venv.ts";
 import type { JsonValue } from "../../../session/session-json.ts";
 
 const CANDIDATE_COUNT = 3;
@@ -130,7 +133,36 @@ void describe("probe response validation", () => {
 	});
 });
 
+function runnerKindsByExitCode() {
+	const source = readFileSync(RUNNER_SCRIPT_PATH, "utf8");
+
+	const codes = new Map(
+		[...source.matchAll(/^(EXIT_\w+) = (\d+)$/gm)].map(([, name, code]) => [name, Number(code)] as const),
+	);
+
+	const kinds = new Map<number | undefined, Set<string>>();
+
+	for (const [, kind, name] of source.matchAll(/\bfail\(\s*"([\w-]+)",.*?\b(EXIT_\w+)/gs)) {
+		const code = codes.get(name);
+		kinds.set(code, (kinds.get(code) ?? new Set()).add(kind));
+	}
+
+	return kinds;
+}
+
 void describe("runner error kinds", () => {
+	void it("reads an exit code of runner.py as the one kind the runner fails with under it, else as verifier-error", () => {
+		const kinds = runnerKindsByExitCode();
+		assert.deepEqual(new Set(kinds.keys()), new Set([2, 3, 4, 5, 6, 22]));
+
+		for (const [code, [kind, ...others]] of kinds) {
+			assert.ok(code !== undefined, `runner.py defines the exit code of ${kind}`);
+			assert.equal(kindOfExitCode(code), others.length === 0 ? kind : "verifier-error", `exit code ${code}`);
+		}
+
+		assert.equal(kindOfExitCode(null), "verifier-error", "a runner ended by a signal");
+	});
+
 	void it("maps only known kinds", () => {
 		assert.equal(readVerifierBridgeErrorKind("degenerate-scores"), "degenerate-scores");
 		assert.equal(readVerifierBridgeErrorKind("constructor"), undefined);
