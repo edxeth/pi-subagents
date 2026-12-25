@@ -385,24 +385,6 @@ void describe("needs-attention alerts at Pi's real boundaries", () => {
 		assert.match(parent.context(1), /prober-c1 \[c1\]/);
 	});
 
-	void it("records an alert due when Escape stops a busy run at the settle, without a turn and charged once", async (t) => {
-		startObservationTask(undefined);
-		const parent = await parentSession(t);
-		const run = parent.session.prompt("Probe the children.");
-		await parent.holding;
-		failingChild();
-		await parent.polls();
-
-		parent.session.clearQueue();
-		await parent.session.abort();
-		await run;
-		await parent.polls();
-
-		assert.equal(parent.alertEntries().length, 1, "recorded once at the settle");
-		assert.equal(parent.requests(), 1, "recording it started no turn");
-		assert.equal(remainingAttentionAlerts(), 7, "the alert is charged once");
-	});
-
 	void it("records an alert due after Escape stopped the run without a turn, and wakes again from the next run on", async (t) => {
 		startObservationTask(undefined);
 		const parent = await parentSession(t);

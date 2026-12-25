@@ -112,7 +112,7 @@ void describe("own-job alerts in a real Pi session: the operator's own ! command
 		release.resolve();
 		await command;
 		const endedAt = Date.now();
-		await passesUntil(() => alerts().length > 0 || Date.now() - endedAt > 5 * LIMIT_MS);
+		await passesUntil(() => alerts().length > 0);
 
 		const [alert] = alerts();
 		assert.ok(alert, `an alert after the command ended (${passes} passes)`);

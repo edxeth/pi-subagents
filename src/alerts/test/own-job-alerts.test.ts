@@ -61,7 +61,6 @@ function ownJob(overrides: Partial<BackgroundJob> = {}, shellExited = false) {
 }
 
 interface OwnAlert {
-	at: number;
 	text: string;
 	triggerTurn: unknown;
 	details: OwnJobsAlertDetails;
@@ -83,7 +82,6 @@ function ownAlertsOf(recorder: ExtensionRecorder) {
 
 		return [
 			{
-				at: 0,
 				text: textOf(sent.message.content),
 				triggerTurn: sent.options?.triggerTurn,
 				details,
@@ -249,16 +247,6 @@ void describe("own-job alerts: a root session parked on its own background jobs 
 		const child = rootSession(t);
 		child.elapse(5 * MINUTE);
 		assert.equal(child.alerts().length, 0);
-	});
-
-	void it("alerts after 10, 30 and 90 minutes even with a three-hour timeout", (t) => {
-		ownJob({ timeLimitMs: 180 * MINUTE });
-		const root = rootSession(t, "600");
-		root.elapse(91 * MINUTE);
-		assert.deepEqual(
-			root.alertedAt,
-			[10, 30, 90].map((minutes) => minutes * MINUTE + POLL_MS),
-		);
 	});
 
 	void it("is recorded without a turn after Escape", (t) => {

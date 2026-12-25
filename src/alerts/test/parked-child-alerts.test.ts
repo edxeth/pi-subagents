@@ -49,15 +49,6 @@ function alertMinutes(from: number, to: number, overrides: Partial<IdleAlertOpti
 	return alerted;
 }
 
-function firstAlertMinute(jobs: ChildJob[]) {
-	resetSubagentState();
-	startObservationTask(undefined);
-	writeParked(runningChild(), { jobs });
-	const [first] = alertMinutes(T0, T0 + 61 * MINUTE);
-
-	return first?.[0];
-}
-
 function jobLinesOfFirstAlert(job: ChildJob) {
 	resetSubagentState();
 	startObservationTask(undefined);
@@ -166,27 +157,14 @@ void describe("idle alerts: a child parked on its background jobs alerts its par
 		assert.doesNotMatch(textOf(alerted[1][1]), /visible terminal/);
 	});
 
-	void it("uses the default ten minutes for timed and mixed jobs", () => {
-		assert.deepEqual(
-			[
-				firstAlertMinute([sleepJob({ startedAt: T0, timeLimitMs: 20 * MINUTE })]),
-				firstAlertMinute([sleepJob({ startedAt: T0, timeLimitMs: 20 * MINUTE }), sleepJob({ id: "j-2" })]),
-				firstAlertMinute([sleepJob({ startedAt: T0, timeLimitMs: 2 * MINUTE })]),
-				firstAlertMinute([sleepJob({ startedAt: T0, timeLimitMs: 120_000 * SECOND })]),
-				firstAlertMinute([
-					sleepJob({ startedAt: T0 - 5 * MINUTE, timeLimitMs: 30 * MINUTE }),
-					sleepJob({ id: "j-2", startedAt: T0, timeLimitMs: 40 * MINUTE }),
-				]),
-			],
-			[10, 10, 10, 10, 10],
-		);
-	});
-
 	void it("uses the configured idle limit regardless of background job timeouts", () => {
 		fc.assert(
 			fc.property(
 				fc.integer({ min: 1, max: 15 }),
-				fc.array(fc.integer({ min: 60000, max: 14400000 }), { minLength: 1, maxLength: 5 }),
+				fc.array(fc.option(fc.integer({ min: 1000, max: 120_000_000 }), { nil: undefined }), {
+					minLength: 1,
+					maxLength: 5,
+				}),
 				(ticks, limits) => {
 					resetSubagentState();
 					startObservationTask(undefined);

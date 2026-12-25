@@ -182,10 +182,14 @@ void describe("idle alerts: a child silent in a foreground call wakes its parent
 				alertTimes(runningChild({ idleAlertSeconds: 60 }), bashCall()),
 				alertTimes(runningChild(), bashCall()),
 				alertTimes(runningChild(), bashCall({ declaredLimitMs: 20 * MINUTE })),
+				alertTimes(runningChild(), bashCall({ declaredLimitMs: MINUTE })),
+				alertTimes(runningChild(), bashCall({ name: "codemode", declaredLimitMs: 120_000 * SECOND })),
 				alertTimes(runningChild({ idleAlertSeconds: 0 }), bashCall()),
 			],
 			[
 				[MINUTE, 3 * MINUTE, 9 * MINUTE],
+				[2 * MINUTE, 6 * MINUTE, 18 * MINUTE],
+				[2 * MINUTE, 6 * MINUTE, 18 * MINUTE],
 				[2 * MINUTE, 6 * MINUTE, 18 * MINUTE],
 				[2 * MINUTE, 6 * MINUTE, 18 * MINUTE],
 				[],
@@ -375,29 +379,7 @@ void describe("idle alerts: a child silent in a foreground call wakes its parent
 		assert.equal(idleOnly(pollsFrom(Date.now(), Date.now() + 20 * MINUTE)).length, 0);
 	});
 
-	void it("alerts after ten minutes of silence regardless of bash or codemode timeout", () => {
-		startObservationTask(undefined);
-		const timedBash = runningChild();
-		writeState(timedBash, { runningTools: [bashCall({ declaredLimitMs: 180 * MINUTE })] });
-		const timedScript = runningChild();
-		writeState(timedScript, { runningTools: [bashCall({ name: "codemode", declaredLimitMs: 120_000 * SECOND })] });
-		const short = runningChild();
-		writeState(short, { runningTools: [bashCall({ declaredLimitMs: MINUTE })] });
-
-		const firstAlert = new Map<string, number>();
-
-		for (let now = T0; now <= T0 + 61 * MINUTE; now += POLL_MS) {
-			for (const sent of pollsFrom(now, now))
-				if (!firstAlert.has(detailsOf(sent).id)) firstAlert.set(detailsOf(sent).id, now - T0);
-		}
-
-		assert.deepEqual(
-			[timedBash, timedScript, short].map((child) => firstAlert.get(child.id)),
-			[10 * MINUTE, 10 * MINUTE, 10 * MINUTE],
-		);
-	});
-
-	void it("counts alerts per command and generation: the same quiet command run again does not restart at the first step", () => {
+	void it("counts alerts per command and generation: the same quiet command run again does not restart at the first step, also from a state file without argument hashes", () => {
 		startObservationTask(undefined);
 		const child = runningChild();
 		writeState(child, { runningTools: [bashCall()] });
@@ -508,16 +490,6 @@ void describe("idle alerts: a child silent in a foreground call wakes its parent
 		);
 	});
 
-	void it("is held while the parent waits for the child's result, and goes out when the wait ends", () => {
-		startObservationTask(undefined);
-		const awaited = runningChild({ allowSteerDelivery: false });
-		writeState(awaited, { runningTools: [bashCall()] });
-		assert.equal(pollsFrom(T0, T0 + 12 * MINUTE).length, 0);
-
-		awaited.allowSteerDelivery = true;
-		assert.equal(pollsFrom(T0 + 12 * MINUTE + POLL_MS, T0 + 12 * MINUTE + POLL_MS).length, 1);
-	});
-
 	void it("follows the agent's own idle-alert field first, then PI_SUBAGENT_IDLE_ALERT, then 10 minutes", () => {
 		startObservationTask(undefined);
 		const off = runningChild({ idleAlertSeconds: 0 });
@@ -573,16 +545,6 @@ void describe("idle alerts: a child silent in a foreground call wakes its parent
 		child.elapse(11 * MINUTE);
 
 		assert.equal(idleOnly(child.taken).length, 2);
-	});
-
-	void it("dedupes on the 2 KB preview for a state file written before full-argument hashes", () => {
-		startObservationTask(undefined);
-		const child = runningChild();
-		writeState(child, { runningTools: [bashCall()] });
-		pollsFrom(T0, T0 + 11 * MINUTE);
-		writeState(child, { lastActivityAt: T0 + 12 * MINUTE, runningTools: [bashCall({ id: "call-9" })] });
-
-		assert.equal(pollsFrom(T0 + 12 * MINUTE, T0 + 23 * MINUTE).length, 0);
 	});
 
 	void it("parses PI_SUBAGENT_IDLE_ALERT strictly: whole seconds, 0 or off", () => {

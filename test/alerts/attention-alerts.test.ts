@@ -12,7 +12,7 @@ import {
 } from "../../src/child-state/child-state-sidecar.ts";
 import { readTaskBudgetSidecar } from "../../src/observe/task-budget-sidecar.ts";
 import type { RunningSubagent } from "../../src/types.ts";
-import { afterEach, assert, createTestDir, describe, it, join, waitUntil } from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it, join } from "../support/index.ts";
 import { options } from "../support/idle-alert-polls.ts";
 import { extensionContext, recordingUi } from "../support/extension-context.ts";
 import { rendererTheme } from "../support/theme.ts";
@@ -143,6 +143,50 @@ function fakePassClock() {
 			for (const callback of due) callback();
 		},
 	} satisfies PassClock & { armed(): number; fire(): void };
+}
+
+const KEEP_ALIVE_MS = 1000;
+
+function observedPasses() {
+	const delays: number[] = [];
+	const checks = new Set<() => void>();
+	let passes = 0;
+
+	const clock: PassClock = {
+		arm(callback, ms) {
+			delays.push(ms);
+
+			const timer = setTimeout(() => {
+				passes += 1;
+				callback();
+
+				for (const check of checks) check();
+			}, ms);
+
+			return () => clearTimeout(timer);
+		},
+	};
+
+	return {
+		clock,
+		delays,
+		passes: () => passes,
+		until: (done: () => boolean) =>
+			new Promise<void>((resolve) => {
+				// WARNING: folder watches do not keep the process alive, so without this node:test cancels the waiting test.
+				const alive = setInterval(() => {}, KEEP_ALIVE_MS);
+
+				const check = () => {
+					if (!done()) return;
+					clearInterval(alive);
+					checks.delete(check);
+					resolve();
+				};
+
+				checks.add(check);
+				check();
+			}),
+	};
 }
 
 void describe("needs-attention alerts to the direct parent", () => {
@@ -571,34 +615,21 @@ void describe("needs-attention alerts to the direct parent", () => {
 	void it("alerts on a state file change through a watch on the child's session folder, with no poll", async () => {
 		startObservationTask(undefined);
 		const recorder = new ExtensionRecorder();
-		let passes = 0;
-		const delays: number[] = [];
-
-		installAttentionAlerts(recorder.api, DEFAULT_POLL_MS, {
-			arm(callback, ms) {
-				delays.push(ms);
-
-				const timer = setTimeout(() => {
-					passes += 1;
-					callback();
-				}, ms);
-
-				return () => clearTimeout(timer);
-			},
-		});
+		const observed = observedPasses();
+		installAttentionAlerts(recorder.api, DEFAULT_POLL_MS, observed.clock);
 		const ctx = extensionContext();
 		const child = runningChild();
 		writeState(child, { callStreak: { ...FAILING, count: 1 } });
 		recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 
 		try {
-			await waitUntil(() => passes === 1, "the start pass", 5000);
+			await observed.until(() => observed.passes() === 1);
 			assert.equal(alertsOf(recorder).length, 0);
 			writeState(child, { callStreak: FAILING });
-			await waitUntil(() => alertsOf(recorder).length === 1, "the alert after the state write", 5000);
+			await observed.until(() => alertsOf(recorder).length === 1);
 			assert.ok(
-				delays.every((ms) => ms < DEFAULT_POLL_MS),
-				`only change passes were armed, never a poll: ${delays.join(", ")}`,
+				observed.delays.every((ms) => ms < DEFAULT_POLL_MS),
+				`only change passes were armed, never a poll: ${observed.delays.join(", ")}`,
 			);
 		} finally {
 			recorder.emit({ type: "session_shutdown", reason: "quit" }, ctx);
@@ -608,18 +639,8 @@ void describe("needs-attention alerts to the direct parent", () => {
 	void it("alerts on a state file in a session folder that was renamed away and made again", async () => {
 		startObservationTask(undefined);
 		const recorder = new ExtensionRecorder();
-		let passes = 0;
-
-		installAttentionAlerts(recorder.api, DEFAULT_POLL_MS, {
-			arm(callback, ms) {
-				const timer = setTimeout(() => {
-					passes += 1;
-					callback();
-				}, ms);
-
-				return () => clearTimeout(timer);
-			},
-		});
+		const observed = observedPasses();
+		installAttentionAlerts(recorder.api, DEFAULT_POLL_MS, observed.clock);
 		const ctx = extensionContext();
 		const dir = join(createTestDir(), "session");
 		mkdirSync(dir);
@@ -628,11 +649,11 @@ void describe("needs-attention alerts to the direct parent", () => {
 		recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 
 		try {
-			await waitUntil(() => passes === 1, "the start pass", 5000);
+			await observed.until(() => observed.passes() === 1);
 			renameSync(dir, `${dir}-old`);
 			mkdirSync(dir);
 			writeState(child, { callStreak: FAILING });
-			await waitUntil(() => alertsOf(recorder).length === 1, "the alert from the new folder", 5000);
+			await observed.until(() => alertsOf(recorder).length === 1);
 		} finally {
 			recorder.emit({ type: "session_shutdown", reason: "quit" }, ctx);
 		}
@@ -641,18 +662,8 @@ void describe("needs-attention alerts to the direct parent", () => {
 	void it("alerts on a state file in a session folder whose parent folder was renamed away and made again, by the widget's next label redraw", async () => {
 		startObservationTask(undefined);
 		const recorder = new ExtensionRecorder();
-		let passes = 0;
-
-		installAttentionAlerts(recorder.api, DEFAULT_POLL_MS, {
-			arm(callback, ms) {
-				const timer = setTimeout(() => {
-					passes += 1;
-					callback();
-				}, ms);
-
-				return () => clearTimeout(timer);
-			},
-		});
+		const observed = observedPasses();
+		installAttentionAlerts(recorder.api, DEFAULT_POLL_MS, observed.clock);
 		const ctx = extensionContext();
 		const root = join(createTestDir(), "run");
 		const dir = join(root, "session");
@@ -664,11 +675,11 @@ void describe("needs-attention alerts to the direct parent", () => {
 		recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 
 		try {
-			await waitUntil(() => passes === 1, "the start pass", 5000);
+			await observed.until(() => observed.passes() === 1);
 			renameSync(root, `${root}-old`);
 			mkdirSync(dir, { recursive: true });
 			writeState(child, { callStreak: FAILING });
-			await waitUntil(() => alertsOf(recorder).length === 1, "the alert from the new folder", 5000);
+			await observed.until(() => alertsOf(recorder).length === 1);
 		} finally {
 			widget.detachContext();
 			recorder.emit({ type: "session_shutdown", reason: "quit" }, ctx);
