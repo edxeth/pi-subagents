@@ -2,14 +2,6 @@ import { getMcpEntries, hasMcpEntryPoint } from "./builtin-extension-policy.ts";
 import { BUILTIN_TOOL_NAMES, isToolModifier, normalizeToolMode } from "./policy.ts";
 import { commaSeparated } from "../agents/frontmatter.ts";
 import type { DeniedTools } from "./tool-name-pattern.ts";
-import { SUBAGENT_DONE_TOOL_NAME, SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "./tool-names.ts";
-
-const KNOWN_TOOL_NAMES = new Set<string>([
-	...BUILTIN_TOOL_NAMES,
-	SUBAGENT_DONE_TOOL_NAME,
-	SUBAGENT_MESSAGE_TOOL_NAME,
-	SUBAGENT_WAIT_ANSWER_TOOL_NAME,
-]);
 
 function isAdjacentTransposition(aChars: string[], bChars: string[], i: number, j: number) {
 	return i > 1 && j > 1 && aChars[i - 1] === bChars[j - 2] && aChars[i - 2] === bChars[j - 1];
@@ -67,8 +59,6 @@ function findLikelyBuiltinTypo(tool: string) {
 function getEntryTypoWarning(entry: string) {
 	if (entry.includes("*")) return null;
 	const name = isToolModifier(entry) ? entry.slice(1) : entry;
-
-	if (KNOWN_TOOL_NAMES.has(name)) return null;
 	const suggestion = findLikelyBuiltinTypo(name);
 
 	if (!suggestion) return null;
