@@ -57,7 +57,7 @@ function launchInteractive(
 	agent: string,
 	options: { spawnAcknowledgementTimeoutMs?: number; launchFiles?: LaunchFiles } = {},
 ) {
-	const runtime: InteractiveLaunchRuntime = { getContextWindow: () => undefined, getShellReadyDelayMs: () => 0 };
+	const runtime: InteractiveLaunchRuntime = { getContextWindow: () => undefined };
 	const { spawnAcknowledgementTimeoutMs, launchFiles } = options;
 
 	if (spawnAcknowledgementTimeoutMs !== undefined) {

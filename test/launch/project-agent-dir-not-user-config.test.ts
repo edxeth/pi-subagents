@@ -105,7 +105,7 @@ process.stdin.resume();
 	};
 
 	try {
-		await restartSubagentForTimeoutWrapUp(record, { getShellReadyDelayMs: () => 0 });
+		await restartSubagentForTimeoutWrapUp(record);
 		assert.ok(record.childProcess);
 		record.childProcess.ref();
 		await once(record.childProcess, "exit");

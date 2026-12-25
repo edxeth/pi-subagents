@@ -150,7 +150,7 @@ process.stdin.on("end", () => writeFileSync(${JSON.stringify(stdinFile)}, prompt
 		);
 		const running = makeRunning(dir, sessionFile);
 
-		await restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 });
+		await restartSubagentForTimeoutWrapUp(running);
 		assert.ok(running.childProcess);
 		running.childProcess.ref();
 		await once(running.childProcess, "exit");
@@ -201,7 +201,7 @@ echo "warning on stderr" >&2
 		writeFileSync(sessionFile, `${JSON.stringify({ type: "session", version: 3, id: "child", cwd: dir })}\n`);
 		const running = makeRunning(dir, sessionFile);
 
-		await restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 });
+		await restartSubagentForTimeoutWrapUp(running);
 		assert.ok(running.childProcess);
 		running.childProcess.ref();
 		await once(running.childProcess, "close");
@@ -217,7 +217,7 @@ echo "warning on stderr" >&2
 		writeFileSync(sessionFile, `${JSON.stringify({ type: "session", version: 3, id: "child", cwd: dir })}\n`);
 		const running = { ...makeRunning(dir, sessionFile), parentClosePolicy: "continue" as const };
 
-		await restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 });
+		await restartSubagentForTimeoutWrapUp(running);
 		assert.ok(running.childProcess);
 		running.childProcess.ref();
 		await once(running.childProcess, "exit");
@@ -247,10 +247,7 @@ echo "warning on stderr" >&2
 		assert.ok(metadata, "the interactive wrap-up runs with persisted launch metadata");
 		running.launchMetadata = { ...metadata, mode: "interactive" };
 
-		await assert.rejects(
-			restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 }),
-			/herdr-core send t7 failed: send refused/,
-		);
+		await assert.rejects(restartSubagentForTimeoutWrapUp(running), /herdr-core send t7 failed: send refused/);
 
 		const calls = herdrCoreCalls(logFile);
 		assert.ok(
@@ -277,10 +274,7 @@ echo "warning on stderr" >&2
 		const running = makeInteractiveRunning(dir, sessionFile, { herdrPlacementPolicy: "grouped" });
 		running.surfaceOwner = { sessionId: "wrap-up-parent", title: undefined };
 
-		await assert.rejects(
-			restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 }),
-			/herdr-core send t7 failed: send refused/,
-		);
+		await assert.rejects(restartSubagentForTimeoutWrapUp(running), /herdr-core send t7 failed: send refused/);
 
 		const run = herdrCoreCalls(logFile).find((line) => line.startsWith("run ")) ?? "";
 		assert.match(run, / --label herdr\.space=spa1 --label herdr\.tab=pi-subagents-[0-9a-f]{12}$/);
@@ -299,10 +293,7 @@ echo "warning on stderr" >&2
 		const running = makeInteractiveRunning(dir, sessionFile, { herdrPlacementPolicy: "same-tab" });
 		running.herdrPlacementPolicy = "tab";
 
-		await assert.rejects(
-			restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 }),
-			/herdr-core send t7 failed: send refused/,
-		);
+		await assert.rejects(restartSubagentForTimeoutWrapUp(running), /herdr-core send t7 failed: send refused/);
 
 		const run = herdrCoreCalls(logFile).find((line) => line.startsWith("run ")) ?? "";
 		assert.match(run, / --label herdr\.space=spa1 --label herdr\.tab=pi-subagents-[0-9a-f]{12}$/);
@@ -325,7 +316,7 @@ echo "warning on stderr" >&2
 		running.launchMetadata = { ...metadata, mode: "interactive" };
 
 		await assert.rejects(
-			restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 }),
+			restartSubagentForTimeoutWrapUp(running),
 			/herdr-core send t7 failed: send refused; closing the wrap-up surface t7 also failed: herdr-core kill t7 failed: kill refused/,
 		);
 		assert.equal(running.timeoutKillFailed, true, "a surface that may still run keeps its stop unproven");
@@ -349,10 +340,7 @@ echo "warning on stderr" >&2
 			);
 			const running = makeInteractiveRunning(dir, sessionFile);
 
-			await assert.rejects(
-				restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 }),
-				/herdr-core send t7 failed/,
-			);
+			await assert.rejects(restartSubagentForTimeoutWrapUp(running), /herdr-core send t7 failed/);
 
 			const calls = herdrCoreCalls(logFile);
 			assert.ok(
@@ -389,12 +377,10 @@ echo "warning on stderr" >&2
 			const running = makeInteractiveRunning(dir, sessionFile);
 			const aborts = new AbortController();
 
+			process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS = "5000";
 			setTimeout(() => aborts.abort(), 100);
 
-			await assert.rejects(
-				restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 5000 }, aborts.signal),
-				/aborted/i,
-			);
+			await assert.rejects(restartSubagentForTimeoutWrapUp(running, aborts.signal), /aborted/i);
 
 			const calls = herdrCoreCalls(logFile);
 			assert.ok(
@@ -428,12 +414,10 @@ echo "warning on stderr" >&2
 			const running = makeInteractiveRunning(dir, sessionFile);
 			const aborts = new AbortController();
 
+			process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS = "300";
 			setTimeout(() => aborts.abort(), 100);
 
-			await assert.rejects(
-				restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 300 }, aborts.signal),
-				/aborted/i,
-			);
+			await assert.rejects(restartSubagentForTimeoutWrapUp(running, aborts.signal), /aborted/i);
 
 			const calls = herdrCoreCalls(logFile);
 			assert.ok(
@@ -469,7 +453,7 @@ echo "warning on stderr" >&2
 			);
 			const running = makeInteractiveRunning(dir, sessionFile, { denyEnv: "WRAP_TEST_DENIED" });
 
-			await restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 });
+			await restartSubagentForTimeoutWrapUp(running);
 
 			const capsuleMatch = sentHerdrCoreCommand(logFile).match(/run-child\.mjs' '([^']+)'/);
 			assert.ok(capsuleMatch, "expected the wrap-up command to invoke the capsule launcher");
@@ -524,7 +508,7 @@ process.stdin.resume();
 			launchMetadata: { ...makeMetadata(dir), tools: "read,codemode,mcp__*", extensions: persisted },
 		};
 
-		await restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 });
+		await restartSubagentForTimeoutWrapUp(running);
 		assert.ok(running.childProcess);
 		running.childProcess.ref();
 		await once(running.childProcess, "exit");
@@ -569,7 +553,7 @@ process.stdin.resume();
 			launchMetadata: { ...makeMetadata(dir), tools: "read,codemode", extensions: legacyExtensions },
 		};
 
-		await restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 });
+		await restartSubagentForTimeoutWrapUp(running);
 		assert.ok(running.childProcess);
 		running.childProcess.ref();
 		await once(running.childProcess, "exit");

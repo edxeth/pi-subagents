@@ -50,7 +50,6 @@ function createResumeRuntime(overrides: Partial<ResumeServiceRuntime> = {}) {
 	const resumeServiceRuntime: ResumeServiceRuntime = {
 		isMuxAvailable: () => true,
 		isHerdrAppSetup: () => true,
-		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: emptyWatch,
 		watchSubagent: emptyWatch,
 		startWidgetRefresh: () => {},

@@ -100,7 +100,7 @@ function watchFailedWrapUpStart(hooks: FailedStartHooks) {
 				restarts += 1;
 
 				try {
-					await restartSubagentForTimeoutWrapUp(subagent, { getShellReadyDelayMs: () => 0 }, signal);
+					await restartSubagentForTimeoutWrapUp(subagent, signal);
 				} finally {
 					mock.timers.tick(hooks.clockAdvanceMs);
 				}

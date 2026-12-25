@@ -43,7 +43,7 @@ const started = Date.now();
 const parent = new AbortController();
 if (process.argv[2] === "abort") setTimeout(() => parent.abort(), 200);
 const result = await startTimeoutWrapUpWithinDeadline(running, parent.signal, {
-	restart: (current, signal) => restartSubagentForTimeoutWrapUp(current, { getShellReadyDelayMs: () => 0 }, signal),
+	restart: (current, signal) => restartSubagentForTimeoutWrapUp(current, signal),
 	stopStarted: async (current) => { console.log("STOPPED_AFTER_MS", Date.now() - started); current.childProcess?.stopWatching(); },
 	handedOff: new AbortController().signal,
 });

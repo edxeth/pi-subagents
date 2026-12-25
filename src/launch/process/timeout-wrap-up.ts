@@ -19,6 +19,7 @@ import { clearSubagentExitSidecar } from "../../session/exit-sidecar.ts";
 import { getDoneSentinelFile, type StoredSubagentLaunchMetadata } from "../../session/session-files.ts";
 import { formatTimeoutWarning } from "../../child-run/timeout/timeout-messages.ts";
 import type { RunningSubagent } from "../../types.ts";
+import { getShellReadyDelayMs } from "./shell-ready-delay.ts";
 import { untilChildSpawns } from "./child-start-wait.ts";
 import { limitStartedAt } from "../../child-run/timeout/timeout-budget.ts";
 import { completeMessageRules } from "../../messaging/message-rules.ts";
@@ -26,10 +27,6 @@ import { openRunUsageGeneration } from "../../child-run/child-run-usage.ts";
 import { setWorktreeState } from "../../worktree/lifecycle/worktree-record-writes.ts";
 import { clearStoppedGeneration } from "../../worktree/lifecycle/worktree-stop-proof.ts";
 import { withinWorktreeRun } from "../../worktree/lifecycle/worktree-run-end.ts";
-
-export interface TimeoutWrapUpRuntime {
-	getShellReadyDelayMs(): number;
-}
 
 function throwIfAborted(signal?: AbortSignal) {
 	if (!signal?.aborted) return;
@@ -130,14 +127,10 @@ async function getWrapUpLaunchParts(running: RunningSubagent, signal?: AbortSign
 	} satisfies WrapUpLaunchParts;
 }
 
-export async function restartSubagentForTimeoutWrapUp(
-	running: RunningSubagent,
-	runtime: TimeoutWrapUpRuntime,
-	signal?: AbortSignal,
-) {
+export async function restartSubagentForTimeoutWrapUp(running: RunningSubagent, signal?: AbortSignal) {
 	const { worktree } = running;
 
-	if (!worktree) return startWrapUpGeneration(running, runtime, signal);
+	if (!worktree) return startWrapUpGeneration(running, signal);
 
 	await withinWorktreeRun(running, async () => {
 		const proof = await clearStoppedGeneration(running, worktree);
@@ -149,12 +142,12 @@ export async function restartSubagentForTimeoutWrapUp(
 		}
 
 		await setWorktreeState(worktree, "restarting");
-		await startWrapUpGeneration(running, runtime, signal);
+		await startWrapUpGeneration(running, signal);
 		await setWorktreeState(worktree, "running");
 	});
 }
 
-async function startWrapUpGeneration(running: RunningSubagent, runtime: TimeoutWrapUpRuntime, signal?: AbortSignal) {
+async function startWrapUpGeneration(running: RunningSubagent, signal?: AbortSignal) {
 	const launch = await getWrapUpLaunchParts(running, signal);
 	throwIfAborted(signal);
 	clearSubagentExitSidecar(running.sessionFile);
@@ -167,7 +160,7 @@ async function startWrapUpGeneration(running: RunningSubagent, runtime: TimeoutW
 		return;
 	}
 
-	await restartInteractiveWrapUpSurface(running, launch, runtime, signal);
+	await restartInteractiveWrapUpSurface(running, launch, signal);
 }
 
 function wrapUpTitle(running: RunningSubagent, metadata: StoredSubagentLaunchMetadata) {
@@ -251,7 +244,6 @@ function disposeFailedWrapUpLaunch(running: RunningSubagent, surface: string) {
 async function restartInteractiveWrapUpSurface(
 	running: RunningSubagent,
 	launch: WrapUpLaunchParts,
-	runtime: TimeoutWrapUpRuntime,
 	signal?: AbortSignal,
 ) {
 	const surface = await openWrapUpSurface(running, launch.metadata);
@@ -264,7 +256,7 @@ async function restartInteractiveWrapUpSurface(
 
 		disposeCapsule = dispose;
 
-		await waitForDelay(runtime.getShellReadyDelayMs(), signal);
+		await waitForDelay(getShellReadyDelayMs(), signal);
 		throwIfAborted(signal);
 		sendShellCommand(surface, command);
 

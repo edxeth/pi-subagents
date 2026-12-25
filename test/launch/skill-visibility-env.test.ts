@@ -40,7 +40,6 @@ function createResumeRuntime() {
 	const resumeServiceRuntime: ResumeServiceRuntime = {
 		isMuxAvailable: () => true,
 		isHerdrAppSetup: () => true,
-		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: emptyWatch,
 		watchSubagent: emptyWatch,
 		startWidgetRefresh: () => {},
@@ -206,7 +205,7 @@ void describe("skill visibility env on resume and timeout wrap-up", () => {
 			};
 
 			// oxlint-disable-next-line no-await-in-loop -- sequential skill-variant probes: each restart owns the PI command env.
-			await restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 });
+			await restartSubagentForTimeoutWrapUp(running);
 
 			const childProcess = running.childProcess;
 			assert.ok(childProcess);

@@ -7,6 +7,7 @@ import { buildResumePiArgs } from "../session/session-resume.ts";
 import { confirmPaneStartedChild } from "../launch/process/spawn-acknowledgement.ts";
 import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from "../launch/process/shell-command.ts";
 import { closeSurface, createSurface, herdrPlacementSetting, sendShellCommand } from "../mux.ts";
+import { getShellReadyDelayMs } from "../launch/process/shell-ready-delay.ts";
 import { untilChildSpawns } from "../launch/process/child-start-wait.ts";
 import { resolveResumeHerdrPlacementPolicy } from "./resume-invocation.ts";
 import { ChildNotStartedError } from "../worktree/lifecycle/worktree-resume.ts";
@@ -36,7 +37,6 @@ function mustConfirmStart(input: ResumeDeliveryInput) {
 }
 
 export interface ResumeInteractiveDeliveryInput extends ResumeDeliveryInput {
-	runtime: { getShellReadyDelayMs(): number };
 	displayName: string;
 }
 
@@ -172,7 +172,7 @@ interface ResumeShellDelivery {
 async function deliverResumeShellCommand(input: ResumeInteractiveDeliveryInput, shell: ResumeShellDelivery) {
 	const { surface, command, dispose } = shell;
 
-	await new Promise<void>((settle) => setTimeout(settle, input.runtime.getShellReadyDelayMs()));
+	await new Promise<void>((settle) => setTimeout(settle, getShellReadyDelayMs()));
 
 	try {
 		sendShellCommand(surface, command);

@@ -261,7 +261,7 @@ void describe("launching into a child worktree", () => {
 		const interactive = await launchInteractiveSubagent(
 			params("pane"),
 			launchContext(fixture.repo, fixture.parentSession),
-			{ getContextWindow: () => undefined, getShellReadyDelayMs: () => 0 },
+			{ getContextWindow: () => undefined },
 		);
 
 		assert.deepEqual(background.worktreeFallback, fallback);
@@ -344,7 +344,6 @@ void describe("launching into a child worktree", () => {
 		await assert.rejects(
 			launchInteractiveSubagent(params("isolated"), launchContext(fixture.repo, fixture.parentSession), {
 				getContextWindow: () => undefined,
-				getShellReadyDelayMs: () => 0,
 			}),
 			/herdr-core send t7 failed/,
 		);
@@ -565,7 +564,6 @@ void describe("skills of a child in a child worktree", () => {
 		await assert.rejects(
 			launchInteractiveSubagent(params("pane"), launchContext(fixture.repo, fixture.parentSession), {
 				getContextWindow: () => undefined,
-				getShellReadyDelayMs: () => 0,
 			}),
 			/herdr-core send t7 failed/,
 		);

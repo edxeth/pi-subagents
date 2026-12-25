@@ -61,9 +61,6 @@ after(() => {
 });
 
 const failFastResumeRuntime: ResumeServiceRuntime = {
-	getShellReadyDelayMs() {
-		throw new Error("resume runtime reached; the verified-run guard must throw first");
-	},
 	isMuxAvailable() {
 		throw new Error("resume runtime reached; the verified-run guard must throw first");
 	},

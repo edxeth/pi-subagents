@@ -138,7 +138,6 @@ void describe("interactive launch parity", () => {
 				},
 				{
 					getContextWindow: () => undefined,
-					getShellReadyDelayMs: () => 0,
 				},
 			);
 
@@ -220,7 +219,6 @@ void describe("interactive launch parity", () => {
 			},
 			{
 				getContextWindow: () => 4096,
-				getShellReadyDelayMs: () => 0,
 			},
 		);
 
@@ -290,7 +288,7 @@ void describe("interactive launch parity", () => {
 					getLeafId: () => "asst-001",
 				},
 			},
-			{ getContextWindow: () => undefined, getShellReadyDelayMs: () => 0 },
+			{ getContextWindow: () => undefined },
 		);
 
 		const { args } = readLaunchCapsule(readLaunchScript(logFile));
@@ -359,7 +357,6 @@ void describe("interactive launch parity", () => {
 			},
 			{
 				getContextWindow: () => undefined,
-				getShellReadyDelayMs: () => 0,
 			},
 		);
 
@@ -398,7 +395,7 @@ void describe("interactive launch parity", () => {
 					getLeafId: () => "asst-001",
 				},
 			},
-			{ getContextWindow: () => undefined, getShellReadyDelayMs: () => 0 },
+			{ getContextWindow: () => undefined },
 		);
 
 		assert.match(childRun(logFile), / --label herdr\.space=spa1 --label herdr\.tab=pi-subagents-[0-9a-f]{12}$/);
@@ -451,7 +448,6 @@ void describe("interactive launch parity", () => {
 			},
 			{
 				getContextWindow: () => 4096,
-				getShellReadyDelayMs: () => 0,
 			},
 		);
 
@@ -508,7 +504,7 @@ void describe("interactive launch parity", () => {
 					getLeafId: () => "asst-001",
 				},
 			},
-			{ getContextWindow: () => 4096, getShellReadyDelayMs: () => 0 },
+			{ getContextWindow: () => 4096 },
 		);
 
 		assert.equal(readSubagentLaunchMetadata(running.sessionFile)?.sessionMode, "fork");
@@ -574,7 +570,7 @@ void describe("interactive launch parity", () => {
 						getLeafId: () => "asst-001",
 					},
 				},
-				{ getContextWindow: () => 4096, getShellReadyDelayMs: () => 0 },
+				{ getContextWindow: () => 4096 },
 			);
 
 			const capsule = readLaunchCapsule(readLaunchScript(logFile));
@@ -663,7 +659,6 @@ void describe("interactive launch parity", () => {
 
 					return model === "zai-messages/glm-5-turbo" ? 8192 : undefined;
 				},
-				getShellReadyDelayMs: () => 0,
 			},
 		);
 
@@ -776,7 +771,7 @@ void describe("interactive launch parity", () => {
 					getLeafId: () => "asst-001",
 				},
 			},
-			{ getContextWindow: () => undefined, getShellReadyDelayMs: () => 0 },
+			{ getContextWindow: () => undefined },
 		);
 
 		assert.equal(running.surface, "t7");
@@ -815,7 +810,7 @@ void describe("interactive launch parity", () => {
 						getLeafId: () => "asst-001",
 					},
 				},
-				{ getContextWindow: () => undefined, getShellReadyDelayMs: () => 0 },
+				{ getContextWindow: () => undefined },
 			),
 			/herdr-core send t7 failed: send refused/,
 		);

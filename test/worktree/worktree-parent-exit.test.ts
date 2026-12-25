@@ -89,8 +89,6 @@ function openWrapUp(running: RunningSubagent) {
 	running.timeoutWrapUpDeadlineAt = running.startTime + 120_000;
 }
 
-const RESTART_RUNTIME = { getShellReadyDelayMs: () => 0 };
-
 async function recordSays(recordsFolder: string, state: string) {
 	for (let attempt = 0; attempt < 200; attempt++) {
 		// oxlint-disable-next-line no-await-in-loop -- poll: each read follows the previous delay.
@@ -304,7 +302,7 @@ void describe("worktree children at parent exit", () => {
 				running,
 				{
 					terminateBackgroundChildProcess,
-					restartForTimeoutWrapUp: (run, signal) => restartSubagentForTimeoutWrapUp(run, RESTART_RUNTIME, signal),
+					restartForTimeoutWrapUp: restartSubagentForTimeoutWrapUp,
 				},
 				controller.signal,
 			);
@@ -342,7 +340,7 @@ void describe("worktree children at parent exit", () => {
 		const started = holdRecordWrite(recordsFolder, "running");
 
 		try {
-			const restart = restartSubagentForTimeoutWrapUp(running, RESTART_RUNTIME);
+			const restart = restartSubagentForTimeoutWrapUp(running);
 			await restarting.reached;
 			let handedOver = false;
 

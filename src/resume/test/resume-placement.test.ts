@@ -39,7 +39,6 @@ async function resumeWithPiCommand(command: string, input: ResumeSessionInput, i
 	const runtime: ResumeServiceRuntime = {
 		isMuxAvailable: () => isMuxAvailable,
 		isHerdrAppSetup: () => false,
-		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: emptyWatch,
 		watchSubagent: emptyWatch,
 		startWidgetRefresh: () => {},

@@ -21,6 +21,8 @@ process.env.PI_JOB_LOG_TEMP_ROOT = jobLogRoot;
 // WARNING: the developer's ~/.config/herdr-app would make the Herdr app setup check pass or fail by machine.
 process.env.HERDR_APP_HOME = join(cacheRoot, "herdr-app-not-installed");
 
+process.env.PI_SUBAGENT_SHELL_READY_DELAY_MS = "0";
+
 const TRACKED_ENV_KEYS = [
 	"DEEPSEEK_API_KEY",
 	"FAKE_HC_CORE_ENV",
@@ -62,6 +64,7 @@ const TRACKED_ENV_KEYS = [
 	"PI_SUBAGENT_LLM_VERIFIER_CANDIDATES",
 	"PI_SUBAGENT_LLM_VERIFIER_VENV",
 	"PI_SUBAGENT_PI_COMMAND",
+	"PI_SUBAGENT_SHELL_READY_DELAY_MS",
 	"PI_SUBAGENT_SUPERVISOR_RUNTIME",
 	"PI_SUBAGENT_VF_MOCK_VERIFIER",
 	"PI_SUBAGENT_VF_RUN_DIR",

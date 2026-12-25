@@ -31,9 +31,6 @@ const ATTEMPT_WAIT_MS = "60000";
 const RUNTIME_REACHED = "resume runtime reached; the attempt refusal must throw first";
 
 const failFastResumeRuntime: ResumeServiceRuntime = {
-	getShellReadyDelayMs() {
-		throw new Error(RUNTIME_REACHED);
-	},
 	isMuxAvailable() {
 		throw new Error(RUNTIME_REACHED);
 	},

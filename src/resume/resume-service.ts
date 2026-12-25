@@ -49,7 +49,6 @@ import { getResumeCwd, resolveResumeLaunchMetadata, type ResumeLaunchMetadata } 
 
 export interface ResumeServiceRuntime
 	extends PaneAvailability, Pick<ChildRunRuntime, "watchBackgroundSubagent" | "watchSubagent" | "startWidgetRefresh"> {
-	getShellReadyDelayMs(): number;
 	getContextWindow(model: string | undefined): number | undefined;
 	runningSubagents: Map<string, RunningSubagent>;
 	getParentSession?(): WorktreeResumeParent | undefined;
@@ -326,7 +325,7 @@ async function resumeClaimedSession(
 		await deliverChild(() =>
 			resumed.mode === "background"
 				? deliverResumedBackground(delivery)
-				: deliverResumedInteractive({ ...delivery, runtime, displayName }),
+				: deliverResumedInteractive({ ...delivery, displayName }),
 		);
 
 		return resumed;

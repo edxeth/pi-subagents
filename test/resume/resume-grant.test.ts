@@ -251,7 +251,6 @@ const WIDER_LATER_RECORD: JsonObject = { denyTools: [], spawnBudget: 9, spawnabl
 const RESUME_RUNTIME = {
 	isMuxAvailable: () => true,
 	isHerdrAppSetup: () => true,
-	getShellReadyDelayMs: () => 0,
 	watchBackgroundSubagent: async () => ({ name: "", task: "", summary: "", exitCode: 0, elapsed: 0 }),
 	watchSubagent: async () => ({ name: "", task: "", summary: "", exitCode: 0, elapsed: 0 }),
 	startWidgetRefresh: () => {},

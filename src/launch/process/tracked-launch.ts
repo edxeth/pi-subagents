@@ -4,11 +4,9 @@ import type { SubagentLaunchContext } from "../prep.ts";
 import { launchBackgroundSubagentWithRuntime } from "./background.ts";
 import { type InteractiveLaunchRuntime, launchInteractiveSubagent } from "./interactive.ts";
 import type { LaunchRuntime } from "./running-record.ts";
-import { getShellReadyDelayMs } from "./shell-ready-delay.ts";
 
 const LAUNCH_RUNTIME: InteractiveLaunchRuntime = {
 	getContextWindow: (modelRef) => widgetManager.resolveModelContextWindow(modelRef),
-	getShellReadyDelayMs,
 };
 
 function track(running: RunningSubagent) {

@@ -16,10 +16,10 @@ import { withdrawEnvCapsule } from "./env-capsule.ts";
 import { type LaunchRuntime, newRunId, newRunningRecord, startRunClock } from "./running-record.ts";
 import { buildInteractiveShellCommand, type InteractiveShellCommand } from "./shell-command.ts";
 import { confirmPaneStartedChild, type LaunchFiles, SYSTEM_LAUNCH_FILES } from "./spawn-acknowledgement.ts";
+import { getShellReadyDelayMs } from "./shell-ready-delay.ts";
 import { traceSubagentLaunch } from "../../trace.ts";
 
 export interface InteractiveLaunchRuntime extends LaunchRuntime {
-	getShellReadyDelayMs(): number;
 	getSpawnAcknowledgementTimeoutMs?(): number;
 	launchFiles?: LaunchFiles;
 }
@@ -109,7 +109,7 @@ async function startInteractiveChild(
 
 	try {
 		traceSubagentLaunch("interactive.surface", { ...trace, surface });
-		await new Promise<void>((resolve) => setTimeout(resolve, runtime.getShellReadyDelayMs()));
+		await new Promise<void>((resolve) => setTimeout(resolve, getShellReadyDelayMs()));
 
 		traceSubagentLaunch("interactive.send", {
 			...trace,

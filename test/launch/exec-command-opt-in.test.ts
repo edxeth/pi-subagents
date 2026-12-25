@@ -197,7 +197,6 @@ function writeResumableSession(dir: string, metadata: JsonObject) {
 const RESUME_RUNTIME = {
 	isMuxAvailable: () => true,
 	isHerdrAppSetup: () => true,
-	getShellReadyDelayMs: () => 0,
 	watchBackgroundSubagent: async () => ({ name: "", task: "", summary: "", exitCode: 0, elapsed: 0 }),
 	watchSubagent: async () => ({ name: "", task: "", summary: "", exitCode: 0, elapsed: 0 }),
 	startWidgetRefresh: () => {},
@@ -285,7 +284,7 @@ void describe("exec_command opt-in for a child that cannot spawn: timeout wrap-u
 			},
 		};
 
-		await restartSubagentForTimeoutWrapUp(record, { getShellReadyDelayMs: () => 0 });
+		await restartSubagentForTimeoutWrapUp(record);
 		await exited(record.childProcess);
 		const launch = read();
 

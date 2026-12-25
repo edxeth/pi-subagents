@@ -49,7 +49,6 @@ function serviceRuntime(runningSubagents = new Map<string, RunningSubagent>()) {
 	const runtime: ResumeServiceRuntime = {
 		isMuxAvailable: () => true,
 		isHerdrAppSetup: () => true,
-		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: async () => emptyResult(),
 		watchSubagent: async () => emptyResult(),
 		startWidgetRefresh: () => {},

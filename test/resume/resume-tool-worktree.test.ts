@@ -21,7 +21,6 @@ function resumeRuntime(fixture: Fixture) {
 	const runtime: ResumeServiceRuntime = {
 		isMuxAvailable: () => true,
 		isHerdrAppSetup: () => true,
-		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent,
 		watchSubagent,
 		startWidgetRefresh: () => {},

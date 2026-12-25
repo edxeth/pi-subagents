@@ -155,7 +155,7 @@ void describe("a worktree child's timeout report-only restart", () => {
 		const firstChild = running.childProcess;
 
 		try {
-			await restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 });
+			await restartSubagentForTimeoutWrapUp(running);
 
 			assert.notEqual(running.childProcess, firstChild, "the wrap-up child is started");
 			assert.equal(
@@ -181,7 +181,7 @@ void describe("a worktree child's timeout report-only restart", () => {
 
 		try {
 			await assert.rejects(
-				restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 }),
+				restartSubagentForTimeoutWrapUp(running),
 				new RegExp(`restart was refused because the previous child is not proven stopped.*PID ${live.pid}`),
 			);
 		} finally {
@@ -253,7 +253,7 @@ void describe("a worktree child's timeout report-only restart", () => {
 		openWrapUp(running);
 		process.env.PI_SUBAGENT_PI_COMMAND = join(fixture.outer, "no-such-pi");
 
-		await assert.rejects(restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 }), /ENOENT/);
+		await assert.rejects(restartSubagentForTimeoutWrapUp(running), /ENOENT/);
 
 		assert.equal((await readRecord(worktree.recordsFolder)).state, "restarting");
 		assert.ok(existsSync(join(worktree.recordsFolder, "claim", "owner.json")), "the claim stays held");

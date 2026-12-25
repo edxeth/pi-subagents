@@ -156,7 +156,7 @@ function watchWrapUp(running: RunningSubagent, piCommand: string) {
 			},
 			async restartForTimeoutWrapUp(current, signal) {
 				state.restarts += 1;
-				await restartSubagentForTimeoutWrapUp(current, { getShellReadyDelayMs: () => 0 }, signal);
+				await restartSubagentForTimeoutWrapUp(current, signal);
 				const replacement = current.childProcess;
 				assert.ok(replacement);
 				replacement.ref();

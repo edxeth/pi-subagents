@@ -39,7 +39,6 @@ import { registerJobsView } from "./jobs/overlay/jobs-view.ts";
 import { KEYBINDING_DEFAULTS, loadKeybindings } from "./keybindings/extension-keybindings.ts";
 import { launchedDeniedTools } from "./launch-contract/child-launch-env.ts";
 import { loadLaunchAgentDefaults } from "./launch/prep.ts";
-import { getShellReadyDelayMs } from "./launch/process/shell-ready-delay.ts";
 import { traceSubagentLaunch } from "./trace.ts";
 import { launchBackgroundSubagent, launchSubagent } from "./launch/process/tracked-launch.ts";
 import { getSpawnWidthConfigError, initializeSpawnWidthForSession } from "./child-run/spawn-width.ts";
@@ -255,7 +254,6 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: W
 		stopRunningSubagent,
 		isMuxAvailable,
 		isHerdrAppSetup,
-		getShellReadyDelayMs,
 		loadAgentDefaults: (agentName, ctx) => loadLaunchAgentDefaults(agentName, undefined, ctx),
 		getContextWindow: (modelRef) => widgetManager.resolveModelContextWindow(modelRef),
 		getParentSession: () =>

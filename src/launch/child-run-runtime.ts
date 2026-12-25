@@ -12,7 +12,6 @@ import { parentMessageSink } from "../messaging/parent-delivery.ts";
 import { signalChildGroup } from "../process/process-group-stop.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";
 import { watchWorktreeRun } from "../worktree/lifecycle/worktree-run-end.ts";
-import { getShellReadyDelayMs } from "./process/shell-ready-delay.ts";
 import { restartSubagentForTimeoutWrapUp } from "./process/timeout-wrap-up.ts";
 
 export interface ChildRunRuntime {
@@ -26,8 +25,7 @@ export interface ChildRunRuntime {
 const WATCH_RUNTIME: BackgroundWatchRuntime & InteractiveWatchRuntime = {
 	terminateBackgroundChildProcess: signalChildGroup,
 	closeRunningSurface,
-	restartForTimeoutWrapUp: (running, signal) =>
-		restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs }, signal),
+	restartForTimeoutWrapUp: restartSubagentForTimeoutWrapUp,
 };
 
 export async function watchBackgroundSubagent(running: RunningSubagent, signal = moduleEvaluation.polls.signal) {

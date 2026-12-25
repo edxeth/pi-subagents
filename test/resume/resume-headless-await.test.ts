@@ -64,7 +64,6 @@ function registerResumeTool() {
 	const runtime: ResumeToolRuntime = {
 		isMuxAvailable: () => true,
 		isHerdrAppSetup: () => true,
-		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: emptyWatch,
 		watchSubagent: emptyWatch,
 		startWidgetRefresh: () => {},

@@ -47,7 +47,7 @@ void describe("interactive launch capsule ownership", () => {
 							getLeafId: () => "asst-001",
 						},
 					},
-					{ getContextWindow: () => undefined, getShellReadyDelayMs: () => 0 },
+					{ getContextWindow: () => undefined },
 				),
 				/herdr-core send t7 failed/,
 			);

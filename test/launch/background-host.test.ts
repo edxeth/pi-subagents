@@ -512,7 +512,7 @@ void describe("background children in herdr-core terminals", () => {
 		};
 
 		try {
-			await restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs: () => 0 });
+			await restartSubagentForTimeoutWrapUp(running);
 
 			assert.equal(running.hostedTerminal, "t7");
 			assert.ok(running.childProcess);

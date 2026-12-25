@@ -22,7 +22,6 @@ export function overlayRuntime(overrides: OverlayRuntimeOverrides = {}) {
 	const runtime: OverlayRuntime & { recorder: ExtensionRecorder } = {
 		recorder,
 		pi: recorder.api,
-		getShellReadyDelayMs: () => 800,
 		isMuxAvailable: () => false,
 		isHerdrAppSetup: () => false,
 		watchBackgroundSubagent: async () => emptyResult(),

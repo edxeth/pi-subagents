@@ -118,7 +118,6 @@ function createRuntime(overrides: SnapshotOverrides = {}, saveGlobalDefaultError
 
 	const runtime: OverlayRuntime = {
 		pi: recorder.api,
-		getShellReadyDelayMs: () => 800,
 		isMuxAvailable: () => false,
 		isHerdrAppSetup: () => false,
 		watchBackgroundSubagent: async () => ({ name: "", task: "", summary: "", exitCode: 0, elapsed: 0 }),

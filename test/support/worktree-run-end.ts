@@ -35,7 +35,7 @@ export function launchBackground(fixture: Fixture) {
 }
 
 export function launchInteractive(fixture: Fixture) {
-	const runtime: InteractiveLaunchRuntime = { getContextWindow: () => undefined, getShellReadyDelayMs: () => 0 };
+	const runtime: InteractiveLaunchRuntime = { getContextWindow: () => undefined };
 
 	return launchInteractiveSubagent(params("writer"), launchContext(fixture.repo, fixture.parentSession), runtime);
 }
