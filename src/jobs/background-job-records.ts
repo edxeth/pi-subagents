@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import { getProjectCacheDir } from "../cache-paths.ts";
+import { fileNameSegment } from "../text/file-name-segment.ts";
 
 const PROCESS_BIRTH = Type.Object({ pid: Type.Integer({ minimum: 1 }), startedAt: Type.Number() });
 
@@ -22,10 +23,6 @@ export type JobRecord = Static<typeof JOB_RECORD>;
 type ReadJobRecord = { path: string; record: JobRecord } | { path: string; error: string };
 
 const RECORD_FILE = /\.json$/;
-
-function fileNameSegment(text: string) {
-	return text.replace(/[^A-Za-z0-9._-]/g, "_");
-}
 
 export function jobRecordsDir(cwd: string) {
 	return join(getProjectCacheDir(cwd), "background-jobs");

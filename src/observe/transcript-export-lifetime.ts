@@ -2,6 +2,7 @@ import { lstatSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { getProjectCacheDir } from "../cache-paths.ts";
+import { fileNameSegment } from "../text/file-name-segment.ts";
 
 export const TRANSCRIPT_EXPORT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
@@ -15,12 +16,8 @@ export function getTranscriptExportsRoot(cwd: string) {
 	return join(getProjectCacheDir(cwd), "transcript-exports");
 }
 
-function segment(text: string) {
-	return text.replace(/[^A-Za-z0-9._-]/g, "_");
-}
-
 function observerDir(cwd: string, observerSessionId: string) {
-	return join(getTranscriptExportsRoot(cwd), segment(observerSessionId));
+	return join(getTranscriptExportsRoot(cwd), fileNameSegment(observerSessionId));
 }
 
 export function transcriptExportPath(
@@ -30,7 +27,7 @@ export function transcriptExportPath(
 	now: number,
 ) {
 	const stamp = new Date(now).toISOString().replace(/[-:.]/g, "");
-	const file = `${segment(child.name)}-${segment(child.id)}-${stamp}-${randomBytes(3).toString("hex")}.jsonl`;
+	const file = `${fileNameSegment(child.name)}-${fileNameSegment(child.id)}-${stamp}-${randomBytes(3).toString("hex")}.jsonl`;
 
 	return join(observerDir(cwd, observerSessionId), file);
 }
