@@ -6,6 +6,7 @@ import { getAgentConfigDir } from "../agents/config-dir.ts";
 import { hasErrorCode } from "../error-code.ts";
 import { isSubagentChildEnvironment } from "../launch-contract/child-launch-env.ts";
 import { CLAIMED_FOLDER, type InboxFolder, isInboxFileName, RECEIPTS_FOLDER } from "./inbox-names.ts";
+import { isOneShotMode } from "./one-shot-mode.ts";
 import { isPidAlive } from "../process/pid-liveness.ts";
 import { isJsonObject, parseJson, readJsonString } from "./session-json.ts";
 import type { SweepNotify } from "./session-notice.ts";
@@ -264,7 +265,7 @@ async function runOrphanSidecarSweep(sessionFile: string | undefined, notify: Sw
 
 // WARNING: a one-shot run (print, json) would wait for the scan before it exits, so only long-lived top-level sessions sweep.
 export function sweepsOrphanSidecars(mode: ExtensionContext["mode"], env: NodeJS.ProcessEnv = process.env) {
-	return !isSubagentChildEnvironment(env) && mode !== "print" && mode !== "json";
+	return !isSubagentChildEnvironment(env) && !isOneShotMode(mode);
 }
 
 export function scheduleOrphanSidecarSweep(ctx: ExtensionContext, notify: SweepNotify) {

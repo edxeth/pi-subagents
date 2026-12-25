@@ -3,7 +3,7 @@ import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@e
 import { shortcutLabel } from "../keybindings/extension-keybindings.ts";
 import { isSubagentChildEnvironment } from "../launch-contract/child-launch-env.ts";
 import { getSpawnWidthConfigError } from "../child-run/spawn-width.ts";
-import { isOneShot } from "../messaging/receiver-wake-rule.ts";
+import { isOneShotMode } from "../session/one-shot-mode.ts";
 import { createSwarmBoard, readBoardProgress, type SwarmPaths } from "./swarm-board.ts";
 import { registerSwarmAsks } from "./swarm-continuation.ts";
 import { SWARM_ENTRY_TYPE, SWARM_MESSAGE_TYPE } from "../session/swarm-entry-types.ts";
@@ -91,7 +91,7 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 	}
 
 	async function sendAndHoldInPrintMode(ctx: ExtensionCommandContext, send: () => void) {
-		if (!isOneShot(ctx)) {
+		if (!isOneShotMode(ctx.mode)) {
 			send();
 
 			return;

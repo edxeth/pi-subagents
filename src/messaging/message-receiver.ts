@@ -12,6 +12,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { inboxPathForSession, removeInbox, writeInterruptAck } from "./inbox.ts";
 import { letterIdOf, letterIdsInSession } from "./inbox-transcript.ts";
+import { isOneShotMode } from "../session/one-shot-mode.ts";
 import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
 import { installAttemptIntakeRefusal } from "./attempt-intake-refusal.ts";
 import { endDuplicateWindow } from "./duplicate-letters.ts";
@@ -21,7 +22,7 @@ import { type IncomingMessageDetails, SUBAGENT_MESSAGE_CUSTOM_TYPE } from "./mes
 import type { MessageRule } from "../agents/message-rule-syntax.ts";
 import { readOwnMessageRules } from "./message-rules.ts";
 import { ensurePrivateFolder } from "./private-files.ts";
-import { type DrainPhase, isOneShot } from "./receiver-wake-rule.ts";
+import type { DrainPhase } from "./receiver-wake-rule.ts";
 import { durableTurnEnabled, reportingWork, subscribeReportingWork } from "../child-run/durable-turn.ts";
 import { type PendingInterrupt, settledByInterrupt } from "./run-interrupt.ts";
 import { recordChildInterrupt } from "../child-state/child-state-recorder.ts";
@@ -123,7 +124,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		(options.prepareInbox ?? ensurePrivateFolder)(here.inbox);
 		letters.recover(current, here);
 
-		if (afterReload && !isOneShot(current)) {
+		if (afterReload && !isOneShotMode(current.mode)) {
 			if (reloadPass) clearImmediate(reloadPass);
 			reloadPass = setImmediate(drainLive).unref();
 		} else drain("start");
@@ -142,7 +143,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 	function reopenAfterCutoff() {
 		const here = place;
 
-		if (!cutOff || !ctx || !here || watching || !isOneShot(ctx) || !durableTurnEnabled(ctx.mode)) return;
+		if (!cutOff || !ctx || !here || watching || !isOneShotMode(ctx.mode) || !durableTurnEnabled(ctx.mode)) return;
 
 		if (reportingWork() === 0) return;
 		reopen(here);
@@ -151,7 +152,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 	function reopenForWait() {
 		const here = place;
 
-		if (!cutOff || !ctx || !here || watching || !isOneShot(ctx)) return;
+		if (!cutOff || !ctx || !here || watching || !isOneShotMode(ctx.mode)) return;
 		reopen(here);
 	}
 
@@ -211,14 +212,14 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		acknowledgeRecorded();
 		letters.claimed.settled(settledCtx, place, event.aborted && !interrupt);
 
-		if (cutoffDeferred && isOneShot(settledCtx) && !cutOff) {
+		if (cutoffDeferred && isOneShotMode(settledCtx.mode) && !cutOff) {
 			cutOff = true;
 			stopWatching();
 		}
 	});
 
 	pi.on("agent_before_settle", (event, settleCtx) => {
-		if (!isOneShot(settleCtx) || cutOff || !watching) return undefined;
+		if (!isOneShotMode(settleCtx.mode) || cutOff || !watching) return undefined;
 
 		if (durableTurnEnabled(settleCtx.mode) && reportingWork() > 0) {
 			cutoffDeferred = true;

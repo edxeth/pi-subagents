@@ -2,18 +2,15 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { MessageKind } from "./inbox.ts";
 import { isPriorityLetter } from "./delivery-window.ts";
 import { durableTurnEnabled } from "../child-run/durable-turn.ts";
+import { isOneShotMode } from "../session/one-shot-mode.ts";
 import { effectOnQuestion } from "./questions/open-question.ts";
 import type { ReceiverActivity } from "./receiver-delivery-state.ts";
 import type { EnvelopeRelation } from "./tree/tree-view.ts";
 
 export type DrainPhase = "start" | "live" | "cutoff";
 
-export function isOneShot(ctx: ExtensionContext) {
-	return ctx.mode === "print" || ctx.mode === "json";
-}
-
 export function receiverTurns(ctx: ExtensionContext) {
-	if (!isOneShot(ctx)) return "interactive";
+	if (!isOneShotMode(ctx.mode)) return "interactive";
 
 	return durableTurnEnabled(ctx.mode) ? "durable-turn" : "one-shot";
 }

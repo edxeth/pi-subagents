@@ -1,5 +1,6 @@
 import type { CustomMessageEntryDraft, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { runningJobCount, subscribeJobs } from "../jobs/background-jobs.ts";
+import { isOneShotMode } from "../session/one-shot-mode.ts";
 import { reportingWorkCount, subscribeRunning } from "./outstanding-work.ts";
 
 export const DISABLE_DURABLE_TURN_ENV = "PI_SUBAGENT_DISABLE_DURABLE_TURN";
@@ -17,7 +18,7 @@ declare global {
 const slot = (globalThis.piSubagentsDurableTurnV2 ??= { wakes: new Set(), holdStarts: new Set() });
 
 export function durableTurnEnabled(mode: string) {
-	return (mode === "print" || mode === "json") && process.env[DISABLE_DURABLE_TURN_ENV] !== "1";
+	return isOneShotMode(mode) && process.env[DISABLE_DURABLE_TURN_ENV] !== "1";
 }
 
 export function reportingWork() {

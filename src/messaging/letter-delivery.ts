@@ -2,6 +2,7 @@ import type { CustomMessageEntryDraft, ExtensionAPI, ExtensionContext } from "@e
 import type { MessageRule } from "../agents/message-rule-syntax.ts";
 import { wakeDurableTurn } from "../child-run/durable-turn.ts";
 import { recordChildInterrupt } from "../child-state/child-state-recorder.ts";
+import { isOneShotMode } from "../session/one-shot-mode.ts";
 import { letterSightings, planBackgroundMove, startBackgroundMove } from "./background-letter.ts";
 import { type RecoverySlot, trackClaimedLetters } from "./claimed-letter-recovery.ts";
 import { drainUnderWindow, windowSpent } from "./delivery-window.ts";
@@ -15,13 +16,7 @@ import { declineQuestion, noteAcceptedQuestion, recoveredLetter } from "./questi
 import { noteChildQuestionShown } from "./questions/unanswered-child-questions.ts";
 import * as receiptState from "./receipt-state.ts";
 import { type DeliveryStateSlot, type ReceiverActivity, trackDeliveryState } from "./receiver-delivery-state.ts";
-import {
-	decideDelivery,
-	type DrainPhase,
-	isOneShot,
-	type ReceiverWakeState,
-	receiverTurns,
-} from "./receiver-wake-rule.ts";
+import { decideDelivery, type DrainPhase, type ReceiverWakeState, receiverTurns } from "./receiver-wake-rule.ts";
 import { holdInterrupt, interruptLine, trackRunningCalls } from "./run-interrupt.ts";
 
 export interface LetterDeliverySlot extends DeliveryStateSlot, RecoverySlot, DuplicateSlot {}
@@ -51,7 +46,7 @@ export function trackLetterDelivery(pi: ExtensionAPI, slot: LetterDeliverySlot, 
 			phase,
 			activity,
 			stopped: delivery.stopped(),
-			oneShot: isOneShot(ctx),
+			oneShot: isOneShotMode(ctx.mode),
 			openQuestionId: openQuestion()?.id,
 			awaitingAnswer: awaitedQuestionId() !== undefined,
 		}) satisfies ReceiverWakeState;

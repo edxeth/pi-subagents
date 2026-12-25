@@ -17,6 +17,7 @@ import {
 	setBashUnavailable,
 	setMoveRefusal,
 } from "../../child-state/foreground-bash-calls.ts";
+import { isOneShotMode } from "../../session/one-shot-mode.ts";
 import { EXIT_MESSAGE_TYPE } from "./exit-message-type.ts";
 import { runMovableCall, type OpenCall } from "./movable-bash-call.ts";
 import { BASH_TOOL_NAME, isBuiltinTool, startedResult } from "./pi-bash-result.ts";
@@ -104,7 +105,7 @@ function exitMessageCanShow(ctx: ExtensionContext) {
 }
 
 function moveRefusalFor(mode: string) {
-	return (mode === "print" || mode === "json") && !durableTurnEnabled(mode) ? DURABLE_TURN_OFF_REASON : undefined;
+	return isOneShotMode(mode) && !durableTurnEnabled(mode) ? DURABLE_TURN_OFF_REASON : undefined;
 }
 
 // WARNING: one call per process (child-exec-command-owner.ts): the registry of movable calls (foreground-bash-calls.ts) is process-wide.
