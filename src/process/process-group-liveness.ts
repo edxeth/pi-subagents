@@ -1,3 +1,5 @@
+import { hasErrorCode } from "../error-code.ts";
+import { isProvenGone } from "./pid-liveness.ts";
 import { isZombieStat, type ProcessTableReader, readProcessTableWithPs } from "./process-table.ts";
 
 export type ProcessProbe = Pick<NodeJS.Process, "platform" | "kill">;
@@ -22,10 +24,6 @@ const PS_ROW = /^\s*(\d+)\s+(\S+)\s*$/;
 const PS_PLATFORMS: ReadonlySet<NodeJS.Platform> = new Set(["linux", "darwin"]);
 
 const PS_REFRESH_MS = 250;
-
-function hasErrorCode(error: Error, code: string) {
-	return "code" in error && error.code === code;
-}
 
 export function readGroupStats(table: string, groupId: number) {
 	const stats: string[] = [];
@@ -55,15 +53,7 @@ export function createProcessGroupInspector(options: ProcessGroupInspectorOption
 	let cached: { pid: number; at: number; state: ExistingGroupState } | undefined;
 	let inFlight: { pid: number; scan: Promise<ExistingGroupState> } | undefined;
 
-	const groupExists = (pid: number) => {
-		try {
-			processProbe.kill(processProbe.platform === "win32" ? pid : -pid, 0);
-
-			return true;
-		} catch (error) {
-			return !(error instanceof Error && hasErrorCode(error, "ESRCH"));
-		}
-	};
+	const groupExists = (pid: number) => !isProvenGone(processProbe.platform === "win32" ? pid : -pid, processProbe);
 
 	const scanGroup = async (pid: number) => {
 		if (psMissing || !PS_PLATFORMS.has(processProbe.platform)) return "unconfirmed";
@@ -73,7 +63,7 @@ export function createProcessGroupInspector(options: ProcessGroupInspectorOption
 
 			return stats ? classifyGroupStats(stats) : "unconfirmed";
 		} catch (error) {
-			if (error instanceof Error && hasErrorCode(error, "ENOENT")) psMissing = true;
+			if (hasErrorCode(error, "ENOENT")) psMissing = true;
 
 			return "unconfirmed";
 		}

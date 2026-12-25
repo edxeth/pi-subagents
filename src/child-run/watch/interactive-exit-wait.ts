@@ -1,5 +1,5 @@
 import { followLauncher, type LauncherState } from "../../launch/process/launcher-link.ts";
-import { pollForExit, type PollResult, readDoneSentinel } from "../../mux/poll.ts";
+import { pollForExit, type PollResult, readDoneSentinel, sentinelResult, vanishedResult } from "../../mux/poll.ts";
 import {
 	consumeSubagentExitSignal,
 	getSubagentExitSidecarPath,
@@ -30,13 +30,7 @@ export interface InteractiveExitWaitOptions {
 function launcherOutcome(state: LauncherState) {
 	if (state.kind !== "gone") return undefined;
 
-	if (state.exitCode !== undefined) return { reason: "sentinel", exitCode: state.exitCode } satisfies PollResult;
-
-	return {
-		reason: "error",
-		exitCode: 1,
-		errorMessage: "Interactive child process exited without a completion signal.",
-	} satisfies PollResult;
+	return state.exitCode === undefined ? vanishedResult() : sentinelResult(state.exitCode);
 }
 
 export function waitForInteractiveExit(surface: string, signal: AbortSignal, options: InteractiveExitWaitOptions) {

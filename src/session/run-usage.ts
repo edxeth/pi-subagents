@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readdirSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Usage } from "@earendil-works/pi-ai";
+import { hasErrorCode } from "../error-code.ts";
 import {
 	isJsonObject,
 	type JsonObject,
@@ -131,7 +132,7 @@ export function removeRunUsageFiles(sessionFile: string) {
 	try {
 		names = readdirSync(dirname(sessionFile));
 	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "ENOENT") return;
+		if (hasErrorCode(error, "ENOENT")) return;
 		throw error;
 	}
 

@@ -74,7 +74,7 @@ void describe("pollForExit", () => {
 		configureFakeHerdrCore(dir);
 		writeFileSync(processIdFile, `${pid}\n`);
 
-		const probeProcess = mock.fn((candidatePid: number) => {
+		const kill = mock.fn((candidatePid: number) => {
 			assert.equal(candidatePid, pid);
 			rmSync(processIdFile, { force: true });
 			throw Object.assign(new Error("No such process"), { code: "ESRCH" });
@@ -84,10 +84,10 @@ void describe("pollForExit", () => {
 			const result = await pollRecords("surface:pid-exit-race", new AbortController().signal, {
 				interval: 10,
 				doneSentinelFile,
-				probes: { probeProcess },
+				probes: { kill },
 			});
 
-			assert.equal(probeProcess.mock.callCount(), 1);
+			assert.equal(kill.mock.callCount(), 1);
 			assert.deepEqual(result, { reason: "sentinel", exitCode: 0 });
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
@@ -298,7 +298,7 @@ void describe("pollForExit", () => {
 			configureFakeHerdrCore(dir);
 			writeFileSync(`${doneSentinelFile}.pid`, `${pid}\n`);
 
-			const probeProcess = mock.fn((candidatePid: number) => {
+			const kill = mock.fn((candidatePid: number) => {
 				assert.equal(candidatePid, pid);
 				throw probe.error();
 			});
@@ -307,10 +307,10 @@ void describe("pollForExit", () => {
 				const result = await pollRecords(`surface:probe-${probe.name}`, new AbortController().signal, {
 					interval: 10,
 					doneSentinelFile,
-					probes: { probeProcess },
+					probes: { kill },
 				});
 
-				assert.equal(probeProcess.mock.callCount(), 1);
+				assert.equal(kill.mock.callCount(), 1);
 				assert.deepEqual(result, { reason: "sentinel", exitCode: 0 });
 			} finally {
 				rmSync(dir, { recursive: true, force: true });

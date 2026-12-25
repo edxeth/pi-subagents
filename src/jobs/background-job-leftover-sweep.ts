@@ -1,6 +1,6 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { isSubagentChildEnvironment } from "../launch-contract/child-launch-env.ts";
-import type { SweepNotify } from "../worktree/lifecycle/worktree-leftover-sweep.ts";
+import type { SweepNotify } from "../session/session-notice.ts";
 
 async function runLeftoverJobSweep(cwd: string, notify: SweepNotify) {
 	try {

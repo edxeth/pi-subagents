@@ -86,13 +86,14 @@ export function exitResult(running: RunningSubagent, exit: RunExit) {
 	const { code, record } = exit;
 	const expiry = exit.childAsked ? undefined : running.timeoutExpiry;
 	const exitCode = expiry ? code || 1 : (record?.exitCode ?? code ?? 1);
-	const { summary, summarySource } = lastReport(running) ?? exit.withoutReport(exitCode);
+	const report = lastReport(running) ?? exit.withoutReport(exitCode);
 
 	return runResult(running, {
+		...report,
 		summary: running.terminalSummaryReaped
-			? `The caller's watcher sent SIGTERM after the child's final report stayed unchanged.\n\n${summary}`
-			: summary,
-		summarySource: running.terminalSummaryReaped ? "watcher-reaped" : summarySource,
+			? `The caller's watcher sent SIGTERM after the child's final report stayed unchanged.\n\n${report.summary}`
+			: report.summary,
+		summarySource: running.terminalSummaryReaped ? "watcher-reaped" : report.summarySource,
 		exitCode,
 		outputTokens: record?.outputTokens,
 		...resolveFinalContextUsage(running, record),

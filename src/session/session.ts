@@ -117,35 +117,31 @@ function isToolUseStopReason(stopReason: string | null) {
 	return stopReason?.replace(/[-_]/g, "").toLowerCase() === "tooluse";
 }
 
-function getTerminalStopMessage(message: JsonObject) {
+function terminalStopOutput(message: JsonObject) {
 	const stopReason = getStopReason(message);
 
 	if (!stopReason) return null;
 
-	const errorMessage = readJsonString(message.errorMessage);
-
 	if (stopReason === "error") {
-		return errorMessage !== undefined && errorMessage.trim() !== ""
-			? `Subagent error: ${errorMessage.trim()}`
-			: "Subagent error";
+		const errorMessage = readJsonString(message.errorMessage)?.trim();
+
+		return {
+			summary: errorMessage ? `Subagent error: ${errorMessage}` : "Subagent error",
+			summarySource: "runtime",
+		} satisfies SubagentOutput | null;
 	}
 
-	return getSubagentTerminalStopMessage(stopReason);
-}
-
-function getSubagentTerminalStopMessage(stopReason: string) {
-	return `Subagent stopped before producing a result (stopReason: ${stopReason})`;
-}
-
-export function getSubagentTerminalStopReason(summary: string) {
-	const match = /^Subagent stopped before producing a result \(stopReason: (.+)\)$/.exec(summary);
-
-	return match?.[1]?.trim() || null;
+	return {
+		summary: `Subagent stopped before producing a result (stopReason: ${stopReason})`,
+		summarySource: "runtime",
+		stoppedBeforeResult: true,
+	} satisfies SubagentOutput | null;
 }
 
 export interface SubagentOutput {
 	summary: string;
 	summarySource: SubagentSummarySource;
+	stoppedBeforeResult?: true;
 }
 
 export interface AssistantContextSnapshot {
@@ -205,9 +201,9 @@ function findLastAssistantOutput(entries: readonly JsonValue[]) {
 
 		if (isToolUseStopReason(getStopReason(message))) return null;
 
-		const stopMessage = getTerminalStopMessage(message);
+		const stopped = terminalStopOutput(message);
 
-		if (stopMessage) return { summary: stopMessage, summarySource: "runtime" } satisfies SubagentOutput | null;
+		if (stopped) return stopped satisfies SubagentOutput | null;
 	}
 
 	return null;

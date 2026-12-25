@@ -151,6 +151,7 @@ void describe("getSubagentCompletionStatus (via buildCompletedSubagentResult)", 
 			makeResult({
 				exitCode: 0,
 				summary: "Subagent stopped before producing a result (stopReason: length)",
+				stoppedBeforeResult: true,
 			}),
 		);
 

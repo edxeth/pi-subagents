@@ -1,4 +1,4 @@
-export { exitStatusVar, isFishShell, isMuxAvailable, muxSetupHint, shellEscape } from "./mux/core.ts";
+export { isMuxAvailable, muxSetupHint, shellEscape } from "./mux/core.ts";
 
 export { connectWorkReporter, type WorkReporter } from "./mux/herdr-core-work.ts";
 
@@ -9,9 +9,5 @@ export { herdrPlacementSetting, resolveHerdrPlacementPolicy } from "./mux/herdr-
 export { buildInteractiveSentinelShellCommands } from "./mux/interactive-sentinel.ts";
 
 export { closeSurface, sendShellCommand, sendShellCommandToNewSurface } from "./mux/io.ts";
-
-export { consumeSubagentExitSignal } from "./session/exit-sidecar.ts";
-
-export { pollForExit } from "./mux/poll.ts";
 
 export { createSurface, releaseGroupedPlacement } from "./mux/herdr-core-placement.ts";

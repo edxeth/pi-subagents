@@ -3,7 +3,8 @@ import { isSubagentChildEnvironment } from "../launch-contract/child-launch-env.
 import { nodeScriptArgv } from "../process/script-argv.ts";
 import { traceSubagentLaunch } from "../trace.ts";
 import { callerTerminal } from "./core.ts";
-import { isCliJsonObject, runCliJsonAsync, stringField } from "./herdr-cli.ts";
+import { isJsonObject } from "../session/session-json.ts";
+import { runCliJsonAsync, stringField } from "./herdr-cli.ts";
 import { isHerdrCoreTerminalMissing, removeHerdrCoreTerminalAsync } from "./herdr-core.ts";
 import {
 	HOSTED_TERMINAL_FILTER,
@@ -34,7 +35,7 @@ const REAPER_PATH = fileURLToPath(new URL("./herdr-core-reaper.mjs", import.meta
 
 export async function getHerdrCoreLabelsAsync(terminal: string) {
 	const reply = await runCliJsonAsync("herdr-core", `get ${terminal}`, ["get", terminal, "--json"]);
-	const labels = isCliJsonObject(reply.labels) ? reply.labels : {};
+	const labels = isJsonObject(reply.labels) ? reply.labels : {};
 
 	return {
 		state: stringField(reply, "state"),
@@ -60,7 +61,7 @@ export async function listFinishedHerdrCoreTerminalsAsync(label: string) {
 	const terminals = Array.isArray(reply.terminals) ? reply.terminals : [];
 
 	return terminals.flatMap((terminal) => {
-		if (!isCliJsonObject(terminal) || stringField(terminal, "state") !== "finished") return [];
+		if (!isJsonObject(terminal) || stringField(terminal, "state") !== "finished") return [];
 		const address = stringField(terminal, "address");
 
 		return address ? [address] : [];

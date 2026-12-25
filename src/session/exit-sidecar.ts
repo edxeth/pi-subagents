@@ -1,4 +1,5 @@
 import { existsSync, rmSync } from "node:fs";
+import { SUBAGENT_CONTEXT_PRESSURE_FAILURE_REASON, SUBAGENT_CONTEXT_PRESSURE_REASON } from "./completion-reason.ts";
 import {
 	isJsonObject,
 	type JsonObject,
@@ -10,13 +11,15 @@ import {
 } from "./session-json.ts";
 import { readSidecar, replaceSidecar, sessionSidecarPath } from "./session-sidecars.ts";
 
+const COMPLETION_REASONS = [SUBAGENT_CONTEXT_PRESSURE_REASON, SUBAGENT_CONTEXT_PRESSURE_FAILURE_REASON] as const;
+
 export interface SubagentExitSignal {
 	reason: "done" | "ping" | "error";
 	exitCode: number;
 	outputTokens?: number;
 	contextTokens?: number;
 	contextWindow?: number;
-	completionReason?: "context-pressure" | "context-pressure-failure";
+	completionReason?: (typeof COMPLETION_REASONS)[number];
 	ping?: { name: string; message: string };
 	errorMessage?: string;
 }
@@ -90,9 +93,9 @@ function decodeExitRecord(data: JsonObject) {
 		signal.contextWindow = contextWindow;
 	}
 
-	if (data.completionReason === "context-pressure" || data.completionReason === "context-pressure-failure") {
-		signal.completionReason = data.completionReason;
-	}
+	const completionReason = COMPLETION_REASONS.find((reason) => reason === data.completionReason);
+
+	if (completionReason !== undefined) signal.completionReason = completionReason;
 
 	return signal;
 }

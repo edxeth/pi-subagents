@@ -1,13 +1,12 @@
-import { execFile, spawnSync } from "node:child_process";
-import { promisify } from "node:util";
-import { Type } from "typebox";
-import { Value } from "typebox/value";
-
-export type CliJson = null | boolean | number | string | CliJson[] | CliJsonObject;
-
-export interface CliJsonObject {
-	[key: string]: CliJson | undefined;
-}
+import { execFile, type ExecFileException, spawnSync } from "node:child_process";
+import {
+	isJsonObject,
+	type JsonObject,
+	type JsonValue,
+	parseJson,
+	readJsonNumber,
+	readJsonString,
+} from "../session/session-json.ts";
 
 type HerdrProgram = "herdr-core" | "herdr-app";
 
@@ -15,40 +14,9 @@ const CLI_TIMEOUT_MS = 10_000;
 
 const CLI_OPTIONS = { encoding: "utf8", timeout: CLI_TIMEOUT_MS, killSignal: "SIGKILL" } as const;
 
-const JSON_OBJECT_SCHEMA = Type.Object({});
-
-const NON_EMPTY_STRING_SCHEMA = Type.String({ minLength: 1 });
-
-const FINITE_NUMBER_SCHEMA = Type.Number();
-
-const EXEC_FAILURE_SCHEMA = Type.Object({
-	message: Type.String(),
-	code: Type.Optional(Type.Union([Type.Number(), Type.String()])),
-	stderr: Type.Optional(Type.String()),
-});
-
-const EXEC_EXIT_SCHEMA = Type.Object({ code: Type.Number() });
-
-const execFileAsync = promisify(execFile);
-
-export function parseCliJson(text: string) {
-	return JSON.parse(text);
-}
-
-export function isCliJsonObject(value: CliJson | undefined): value is CliJsonObject {
-	return Value.Check(JSON_OBJECT_SCHEMA, value);
-}
-
-export function stringField(record: CliJsonObject, field: string) {
-	const value = record[field];
-
-	return Value.Check(NON_EMPTY_STRING_SCHEMA, value) ? value : undefined;
-}
-
-export function numberField(record: CliJsonObject, field: string) {
-	const value = record[field];
-
-	return Value.Check(FINITE_NUMBER_SCHEMA, value) ? value : undefined;
+// WARNING: an empty string counts as an unset field.
+export function stringField(record: JsonObject, field: string) {
+	return readJsonString(record[field]) || undefined;
 }
 
 export class HerdrCliError extends Error {
@@ -66,9 +34,9 @@ export class HerdrCliError extends Error {
 
 function errorReply(stderr: string) {
 	try {
-		const reply = parseCliJson(stderr);
+		const reply = parseJson(stderr);
 
-		return isCliJsonObject(reply) && isCliJsonObject(reply.error) ? reply.error : undefined;
+		return isJsonObject(reply) && isJsonObject(reply.error) ? reply.error : undefined;
 	} catch {
 		return undefined;
 	}
@@ -89,15 +57,15 @@ function cliFailure(
 }
 
 function parseReply(program: HerdrProgram, operation: string, stdout: string) {
-	let reply: ReturnType<typeof parseCliJson>;
+	let reply: JsonValue;
 
 	try {
-		reply = parseCliJson(stdout);
+		reply = parseJson(stdout);
 	} catch {
 		throw new HerdrCliError(program, operation, 0, `malformed JSON: ${stdout.trim().slice(0, 200)}`);
 	}
 
-	if (!isCliJsonObject(reply)) throw new HerdrCliError(program, operation, 0, "expected a JSON object");
+	if (!isJsonObject(reply)) throw new HerdrCliError(program, operation, 0, "expected a JSON object");
 
 	return reply;
 }
@@ -112,18 +80,17 @@ export function runCli(program: HerdrProgram, operation: string, args: string[])
 	return stdout;
 }
 
-export async function runCliAsync(program: HerdrProgram, operation: string, args: string[]) {
-	try {
-		return (await execFileAsync(program, args, CLI_OPTIONS)).stdout;
-	} catch (error) {
-		if (!Value.Check(EXEC_FAILURE_SCHEMA, error)) {
-			throw new HerdrCliError(program, operation, undefined, String(error));
-		}
+function exitCodeOf(error: ExecFileException) {
+	return readJsonNumber(error.code ?? undefined);
+}
 
-		const exitCode = Value.Check(EXEC_EXIT_SCHEMA, error) ? error.code : undefined;
-
-		throw cliFailure(program, operation, exitCode, error.stderr ?? "", error.message);
-	}
+export function runCliAsync(program: HerdrProgram, operation: string, args: string[]) {
+	return new Promise<string>((resolve, reject) => {
+		execFile(program, args, CLI_OPTIONS, (error, stdout, stderr) => {
+			if (error) reject(cliFailure(program, operation, exitCodeOf(error), stderr, error.message));
+			else resolve(stdout);
+		});
+	});
 }
 
 export function runCliJson(program: HerdrProgram, operation: string, args: string[]) {

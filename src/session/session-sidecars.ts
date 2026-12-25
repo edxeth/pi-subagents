@@ -1,4 +1,5 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { hasErrorCode } from "../error-code.ts";
 
 type SidecarForm = "file" | "pid-file" | "inbox" | "file-per-process";
 
@@ -57,7 +58,7 @@ export function readSidecar(path: string) {
 	try {
 		return readFileSync(path, "utf8");
 	} catch (error) {
-		if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+		if (hasErrorCode(error, "ENOENT")) return undefined;
 
 		throw error;
 	}

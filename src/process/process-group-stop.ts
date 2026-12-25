@@ -43,10 +43,18 @@ interface GroupStopOptions {
 	inspector: ProcessGroupInspector;
 	send: SendSignal;
 	escalationMs: number;
+	confirmMs?: number;
 	onDeadline: () => void;
 }
 
-export function createGroupStop({ pid, inspector, send, escalationMs, onDeadline }: GroupStopOptions) {
+export function createGroupStop({
+	pid,
+	inspector,
+	send,
+	escalationMs,
+	confirmMs = STOP_CONFIRM_MS,
+	onDeadline,
+}: GroupStopOptions) {
 	let kill: ReturnType<typeof setTimeout> | undefined;
 	let deadline: ReturnType<typeof setTimeout> | undefined;
 	let started = false;
@@ -58,7 +66,7 @@ export function createGroupStop({ pid, inspector, send, escalationMs, onDeadline
 		deadline = setTimeout(() => {
 			deadline = undefined;
 			onDeadline();
-		}, escalationMs + STOP_CONFIRM_MS);
+		}, escalationMs + confirmMs);
 	};
 
 	return {
@@ -91,10 +99,10 @@ export function createGroupStop({ pid, inspector, send, escalationMs, onDeadline
 	};
 }
 
-export function stopChildGroup(
-	child: BackgroundChildProcess | undefined,
-	options: Omit<GroupStopOptions, "pid" | "onDeadline">,
-) {
+type ConfirmedStopOptions = Omit<GroupStopOptions, "onDeadline">;
+
+// WARNING: false means only that the group was not seen stopped before the deadline.
+export function stopProcessGroup(options: ConfirmedStopOptions, child?: BackgroundChildProcess) {
 	return new Promise<boolean>((resolve, reject) => {
 		const settle = (finish: () => void) => {
 			stop.dispose();
@@ -106,14 +114,14 @@ export function stopChildGroup(
 			if (!isRefusedSignalError(error)) settle(() => reject(error));
 		};
 
-		const stop = createGroupStop({
-			...options,
-			pid: child?.pid,
-			onDeadline: () => settle(() => resolve(false)),
-		});
+		const stop = createGroupStop({ ...options, onDeadline: () => settle(() => resolve(false)) });
 
 		child?.on("error", onError);
 		stop.terminate();
 		void stop.ended().then(() => settle(() => resolve(true)));
 	});
+}
+
+export function stopChildGroup(child: BackgroundChildProcess | undefined, options: Omit<ConfirmedStopOptions, "pid">) {
+	return stopProcessGroup({ ...options, pid: child?.pid }, child);
 }

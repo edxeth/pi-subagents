@@ -252,6 +252,7 @@ void describe("session.ts", () => {
 			assert.deepEqual(findLastSubagentOutputWithSource([earlierStatus, finalLengthStop]), {
 				summary: "Subagent stopped before producing a result (stopReason: length)",
 				summarySource: "runtime",
+				stoppedBeforeResult: true,
 			});
 		});
 	});
@@ -349,6 +350,7 @@ void describe("session.ts", () => {
 			assert.deepEqual(findLastSubagentOutputWithSource(entries), {
 				summary: "Subagent stopped before producing a result (stopReason: length)",
 				summarySource: "runtime",
+				stoppedBeforeResult: true,
 			});
 		});
 

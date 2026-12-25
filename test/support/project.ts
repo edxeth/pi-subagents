@@ -7,18 +7,19 @@ export { shouldAutoExitOnAgentEnd, shouldMarkUserTookOver } from "../../src/chil
 export {
 	closeSurface,
 	createSurface,
-	exitStatusVar,
-	isFishShell,
 	isMuxAvailable,
 	muxSetupHint,
-	pollForExit,
 	releaseGroupedPlacement,
 	sendShellCommand,
 	sendShellCommandToNewSurface,
 	shellEscape,
 } from "../../src/mux.ts";
 
+export { exitStatusVar, isFishShell } from "../../src/mux/core.ts";
+
 export { readScreenAsync } from "../../src/mux/io.ts";
+
+export { pollForExit } from "../../src/mux/poll.ts";
 
 export { getFlagsLaunchArgs } from "../../src/launch/process/child-project-trust.ts";
 

@@ -7,6 +7,8 @@ type NoticeLevel = "info" | "warning" | "error";
 
 export type Warn = (message: string) => void;
 
+export type SweepNotify = (message: string, level: NoticeLevel) => void;
+
 export function showSessionNotice(
 	ctx: Pick<ExtensionContext, "ui">,
 	message: string,
@@ -34,8 +36,10 @@ export function warnOperator(ctx: NoticeContext, warn: Warn, message: string, so
 
 // WARNING: a sweep can end after its session did, and Pi refuses that session's context: such a notice goes to the trace log only.
 export function sweepNotifier(ctx: NoticeContext, warn: Warn, source: string) {
-	return (message: string, level: NoticeLevel) => {
+	const notify: SweepNotify = (message, level) => {
 		if (ctx.hasUI) showSessionNotice(ctx, message, level, source);
 		else warnOnConsole(warn, message);
 	};
+
+	return notify;
 }

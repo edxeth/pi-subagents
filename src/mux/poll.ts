@@ -1,4 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
+import { hasErrorCode } from "../error-code.ts";
+import { isProvenGone, type SignalProbe } from "../process/pid-liveness.ts";
 import type { SubagentExitSignal } from "../session/exit-sidecar.ts";
 import { parseInteractiveSentinel } from "./interactive-sentinel.ts";
 import { getInteractiveProcessFile } from "../session/interactive-process.ts";
@@ -11,8 +13,18 @@ export interface PollResult extends Omit<SubagentExitSignal, "reason"> {
 	reason: SubagentExitSignal["reason"] | "sentinel";
 }
 
-function sentinelResult(exitCode: number) {
+export function sentinelResult(exitCode: number) {
 	const result: PollResult = { reason: "sentinel", exitCode };
+
+	return result;
+}
+
+export function vanishedResult() {
+	const result: PollResult = {
+		reason: "error",
+		exitCode: 1,
+		errorMessage: "Interactive child process exited without a completion signal.",
+	};
 
 	return result;
 }
@@ -39,10 +51,6 @@ function abortedError() {
 	return new Error("Aborted while waiting for subagent to finish");
 }
 
-function hasErrorCode(error: Error, code: string) {
-	return "code" in error && error.code === code;
-}
-
 export function readDoneSentinel(doneSentinelFile: string) {
 	if (!existsSync(doneSentinelFile)) return null;
 	let fileText: string;
@@ -50,7 +58,7 @@ export function readDoneSentinel(doneSentinelFile: string) {
 	try {
 		fileText = readFileSync(doneSentinelFile, "utf8");
 	} catch (error) {
-		if (error instanceof Error && hasErrorCode(error, "ENOENT")) return null;
+		if (hasErrorCode(error, "ENOENT")) return null;
 		throw error;
 	}
 
@@ -59,14 +67,13 @@ export function readDoneSentinel(doneSentinelFile: string) {
 	return exitCode === undefined ? null : sentinelResult(exitCode);
 }
 
-export interface PollProbes {
+export interface PollProbes extends SignalProbe {
 	fileExists(path: string): boolean;
-	probeProcess(pid: number): void;
 }
 
 const SYSTEM_PROBES: PollProbes = {
 	fileExists: existsSync,
-	probeProcess: (pid) => process.kill(pid, 0),
+	kill: (pid, signal) => process.kill(pid, signal),
 };
 
 function readInteractiveProcessId(processIdFile: string, probes: PollProbes) {
@@ -77,7 +84,7 @@ function readInteractiveProcessId(processIdFile: string, probes: PollProbes) {
 
 		return Number.isInteger(pid) && pid > 0 ? pid : null;
 	} catch (error) {
-		if (error instanceof Error && hasErrorCode(error, "ENOENT")) return null;
+		if (hasErrorCode(error, "ENOENT")) return null;
 		throw error;
 	}
 }
@@ -86,18 +93,10 @@ function hasInteractiveProcessExited(doneSentinelFile: string, probes: PollProbe
 	const processIdFile = getInteractiveProcessFile(doneSentinelFile);
 	const pid = readInteractiveProcessId(processIdFile, probes);
 
-	if (pid === null) return false;
+	if (pid === null || !isProvenGone(pid, probes)) return false;
+	const markerOutlivedProcess = readInteractiveProcessId(processIdFile, probes) === pid;
 
-	try {
-		probes.probeProcess(pid);
-
-		return false;
-	} catch (error) {
-		if (!(error instanceof Error && hasErrorCode(error, "ESRCH"))) return false;
-		const markerOutlivedProcess = readInteractiveProcessId(processIdFile, probes) === pid;
-
-		return markerOutlivedProcess;
-	}
+	return markerOutlivedProcess;
 }
 
 export async function pollForExit(
@@ -122,14 +121,8 @@ export async function pollForExit(
 
 		if (recorded) return recorded;
 
-		if (options.doneSentinelFile) {
-			if (hasInteractiveProcessExited(options.doneSentinelFile, probes)) {
-				return {
-					reason: "error",
-					exitCode: 1,
-					errorMessage: "Interactive child process exited without a completion signal.",
-				} satisfies PollResult;
-			}
+		if (options.doneSentinelFile && hasInteractiveProcessExited(options.doneSentinelFile, probes)) {
+			return vanishedResult();
 		}
 
 		let screen: string | undefined;

@@ -1,6 +1,7 @@
 import { assert, createTestDir, describe, existsSync, it, join, rmSync, writeFileSync } from "../support/index.ts";
-import { exitStatusVar, isFishShell, pollForExit, shellEscape } from "../support/project.ts";
-import { consumeSubagentExitSignal } from "../../src/mux.ts";
+import { exitStatusVar, isFishShell, shellEscape } from "../support/project.ts";
+import { pollForExit } from "../../src/mux/poll.ts";
+import { consumeSubagentExitSignal } from "../../src/session/exit-sidecar.ts";
 
 void describe("mux.ts", async () => {
 	void describe("shellEscape", async () => {

@@ -1,5 +1,6 @@
 import { hostname } from "node:os";
-import { hostedOwnerLabels, isHostedOwnerGone, type ProcessSignalProbe } from "../hosted-terminal-owner.ts";
+import { hostedOwnerLabels, isHostedOwnerGone } from "../hosted-terminal-owner.ts";
+import type { SignalProbe } from "../../process/pid-liveness.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 
 function probe(code?: string) {
@@ -15,7 +16,7 @@ function probe(code?: string) {
 
 			return true;
 		},
-	} satisfies ProcessSignalProbe & { probed: number[] };
+	} satisfies SignalProbe & { probed: number[] };
 }
 
 void describe("hosted terminal ownership", () => {

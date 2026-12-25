@@ -33,7 +33,7 @@ import {
 import { SESSION_JOBS } from "../jobs/background-jobs-session-end.ts";
 import { RECORDED_SESSION_WORK } from "../jobs/recorded-session-work.ts";
 import { installChildJobLifecycle } from "../jobs/command/child-job-lifecycle.ts";
-import { paneIdentityLine } from "../mux/pane-identity.ts";
+import { paneIdentityLine } from "./pane-identity.ts";
 
 export interface SubagentDoneRuntime {
 	exit?: (code: number) => void;

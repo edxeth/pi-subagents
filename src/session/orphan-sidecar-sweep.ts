@@ -3,26 +3,23 @@ import { lstat, open, readdir, rmdir, unlink } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getAgentConfigDir } from "../agents/config-dir.ts";
+import { hasErrorCode } from "../error-code.ts";
 import { isSubagentChildEnvironment } from "../launch-contract/child-launch-env.ts";
 import { CLAIMED_FOLDER, type InboxFolder, isInboxFileName, RECEIPTS_FOLDER } from "./inbox-names.ts";
 import { isPidAlive } from "../process/pid-liveness.ts";
-import type { SweepNotify } from "../worktree/lifecycle/worktree-leftover-sweep.ts";
 import { isJsonObject, parseJson, readJsonString } from "./session-json.ts";
+import type { SweepNotify } from "./session-notice.ts";
 import { parseSidecarName, type SessionSidecarKind, sidecarForm } from "./session-sidecars.ts";
 
 export const ORPHAN_SIDECAR_MIN_AGE_MS = 24 * 60 * 60 * 1000;
 
 const HEADER_BYTES = 4096;
 
-function hasErrorCode(error: unknown, codes: readonly string[]): error is NodeJS.ErrnoException {
-	return error instanceof Error && "code" in error && codes.includes(String(error.code));
-}
-
 async function lstatIfPresent(path: string) {
 	try {
 		return await lstat(path);
 	} catch (error) {
-		if (hasErrorCode(error, ["ENOENT"])) return undefined;
+		if (hasErrorCode(error, "ENOENT")) return undefined;
 
 		throw error;
 	}
@@ -35,7 +32,7 @@ async function exactNames(folder: string) {
 	try {
 		raw = await readdir(folder, { encoding: "buffer" });
 	} catch (error) {
-		if (hasErrorCode(error, ["ENOENT"])) return undefined;
+		if (hasErrorCode(error, "ENOENT")) return undefined;
 
 		throw error;
 	}
@@ -89,7 +86,7 @@ async function firstLine(path: string) {
 	try {
 		file = await open(path, "r");
 	} catch (error) {
-		if (hasErrorCode(error, ["ENOENT"])) return undefined;
+		if (hasErrorCode(error, "ENOENT")) return undefined;
 
 		throw error;
 	}
@@ -154,7 +151,7 @@ async function removeInspected(items: readonly Inspected[]) {
 			// oxlint-disable-next-line no-await-in-loop -- see above
 			await (item.stat.isDirectory() ? rmdir(item.path) : unlink(item.path));
 		} catch (error) {
-			if (hasErrorCode(error, ["ENOENT", "ENOTEMPTY", "EEXIST"])) break;
+			if (hasErrorCode(error, "ENOENT", "ENOTEMPTY", "EEXIST")) break;
 
 			throw error;
 		}
@@ -233,7 +230,7 @@ async function subfolders(root: string) {
 
 		return entries.filter((entry) => entry.isDirectory()).map((entry) => join(root, entry.name));
 	} catch (error) {
-		if (hasErrorCode(error, ["ENOENT"])) return [];
+		if (hasErrorCode(error, "ENOENT")) return [];
 
 		throw error;
 	}

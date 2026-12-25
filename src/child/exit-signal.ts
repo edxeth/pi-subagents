@@ -1,11 +1,13 @@
 import { childSessionFile } from "../launch-contract/child-launch-env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { SUBAGENT_COMPLETION_ENTRY, SUBAGENT_CONTEXT_PRESSURE_REASON } from "../session/completion-reason.ts";
+import {
+	SUBAGENT_COMPLETION_ENTRY,
+	SUBAGENT_CONTEXT_PRESSURE_FAILURE_REASON,
+	SUBAGENT_CONTEXT_PRESSURE_REASON,
+} from "../session/completion-reason.ts";
 import { writeSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import type { JsonObject } from "../session/session-json.ts";
 import { type SubagentContextUsage, usableContextUsage } from "./context-usage.ts";
-
-const SUBAGENT_CONTEXT_PRESSURE_FAILURE_REASON = "context-pressure-failure";
 
 export type ShutdownContext = { shutdown: () => void };
 

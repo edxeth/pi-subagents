@@ -3,7 +3,6 @@ import { releaseSpawnWidthSlot } from "../launch/spawn-width.ts";
 import { agentsBusySpan } from "../panel/busy-span.ts";
 import { panelCollapse } from "../panel/panel-collapse.ts";
 import { SubagentWidgetManager } from "../panel/widget.ts";
-import { getSubagentTerminalStopReason } from "../session/session.ts";
 import type { CompletedSubagentResult, RunningSubagent, SubagentResult } from "../types.ts";
 import { isAsyncRun, outstandingWork } from "./outstanding-work.ts";
 
@@ -37,7 +36,7 @@ function getSubagentCompletionStatus(result: SubagentResult, running: Pick<Runni
 
 	if (result.errorMessage) return "failed";
 
-	if (getSubagentTerminalStopReason(result.summary)) return "failed";
+	if (result.stoppedBeforeResult) return "failed";
 
 	if (result.exitCode === 0) return "completed";
 

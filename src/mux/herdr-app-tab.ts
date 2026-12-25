@@ -1,5 +1,6 @@
 import { traceSubagentLaunch } from "../trace.ts";
-import { isCliJsonObject, runCliAsync, runCliJsonAsync, stringField } from "./herdr-cli.ts";
+import { isJsonObject } from "../session/session-json.ts";
+import { runCliAsync, runCliJsonAsync, stringField } from "./herdr-cli.ts";
 import { findOnPath } from "./runtime-probe.ts";
 
 const TAB_RENAME_WAIT_MS = 3000;
@@ -16,9 +17,9 @@ async function showsAppTab(tab: string) {
 
 	return spaces.some(
 		(space) =>
-			isCliJsonObject(space) &&
+			isJsonObject(space) &&
 			Array.isArray(space.tabs) &&
-			space.tabs.some((candidate) => isCliJsonObject(candidate) && stringField(candidate, "id") === tab),
+			space.tabs.some((candidate) => isJsonObject(candidate) && stringField(candidate, "id") === tab),
 	);
 }
 

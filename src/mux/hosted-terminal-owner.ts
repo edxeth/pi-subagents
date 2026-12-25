@@ -1,4 +1,5 @@
 import { hostname } from "node:os";
+import { isProvenGone, type SignalProbe } from "../process/pid-liveness.ts";
 
 const BACKGROUND_LABEL = "pi-subagents.background.v1";
 
@@ -7,8 +8,6 @@ const OWNER_LABEL = "pi-subagents.owner.v1";
 const OWNER_VALUE = /^([1-9][0-9]*)@(.+)$/;
 
 export const HOSTED_TERMINAL_FILTER = `${BACKGROUND_LABEL}=1`;
-
-export type ProcessSignalProbe = Pick<NodeJS.Process, "kill">;
 
 export function hostedOwnerLabels(owner = `${process.pid}@${hostname()}`) {
 	return { [BACKGROUND_LABEL]: "1", [OWNER_LABEL]: owner };
@@ -23,16 +22,8 @@ export function hostedTerminalOwner(labels: Readonly<Record<string, string | und
 	return labels[BACKGROUND_LABEL] === "1" ? labels[OWNER_LABEL] : undefined;
 }
 
-export function isHostedOwnerGone(owner: string, probe: ProcessSignalProbe = process, host: string = hostname()) {
+export function isHostedOwnerGone(owner: string, probe: SignalProbe = process, host: string = hostname()) {
 	const match = OWNER_VALUE.exec(owner);
 
-	if (!match || match[2] !== host) return false;
-
-	try {
-		probe.kill(Number(match[1]), 0);
-
-		return false;
-	} catch (error) {
-		return error instanceof Error && "code" in error && error.code === "ESRCH";
-	}
+	return match !== null && match[2] === host && isProvenGone(Number(match[1]), probe);
 }

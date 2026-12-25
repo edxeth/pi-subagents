@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { consumeSubagentExitSignal } from "../../mux.ts";
+import { consumeSubagentExitSignal } from "../../session/exit-sidecar.ts";
 import {
 	createProcessGroupInspector,
 	type ProcessGroupInspectorOptions,

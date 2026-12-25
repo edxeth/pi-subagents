@@ -1,40 +1,12 @@
 import { getEntries } from "../session/session.ts";
-import {
-	isJsonObject,
-	readJsonObject,
-	readJsonString,
-	type JsonObject,
-	type JsonValue,
-} from "../session/session-json.ts";
+import { activeBranch } from "../session/session-branch.ts";
+import { readJsonObject, readJsonString, type JsonObject, type JsonValue } from "../session/session-json.ts";
 
 export const TRACE_BLOCK_LIMIT = 4096;
 
 export const TRACE_TOTAL_BUDGET = 24_000;
 
 const EMPTY_TRACE_SENTINEL = "(no trajectory data)";
-
-function activeBranch(entries: readonly JsonValue[]) {
-	const byId = new Map<string, JsonObject>();
-	let leaf: JsonObject | undefined;
-
-	for (const entry of entries) {
-		const id = isJsonObject(entry) ? readJsonString(entry.id) : undefined;
-
-		if (!isJsonObject(entry) || id === undefined) continue;
-		byId.set(id, entry);
-		leaf = entry;
-	}
-
-	const leafFirst = new Set<JsonObject>();
-
-	for (let current = leaf; current && !leafFirst.has(current);) {
-		leafFirst.add(current);
-		const parentId = readJsonString(current.parentId);
-		current = parentId === undefined ? undefined : byId.get(parentId);
-	}
-
-	return [...leafFirst].toReversed();
-}
 
 function textOrEmpty(value: JsonValue | undefined) {
 	return readJsonString(value) ?? "";

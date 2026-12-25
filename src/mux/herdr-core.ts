@@ -1,17 +1,8 @@
 import { randomBytes } from "node:crypto";
 import type { ParentClosePolicy } from "../types.ts";
 import { callerTerminal } from "./core.ts";
-import {
-	type CliJsonObject,
-	HerdrCliError,
-	isCliJsonObject,
-	numberField,
-	runCli,
-	runCliAsync,
-	runCliJson,
-	runCliJsonAsync,
-	stringField,
-} from "./herdr-cli.ts";
+import { isJsonObject, type JsonObject, readJsonNumber } from "../session/session-json.ts";
+import { HerdrCliError, runCli, runCliAsync, runCliJson, runCliJsonAsync, stringField } from "./herdr-cli.ts";
 
 const APP_SPACE_LABEL = "herdr.space";
 
@@ -70,15 +61,15 @@ export function requireCallerTerminal() {
 	return terminal;
 }
 
-function positiveField(record: CliJsonObject, key: string) {
-	const value = numberField(record, key);
+function positiveField(record: JsonObject, key: string) {
+	const value = readJsonNumber(record[key]);
 
 	return value !== undefined && value > 0 ? value : undefined;
 }
 
 export function getHerdrCoreTerminal(terminal: string) {
 	const reply = runCliJson("herdr-core", `get ${terminal}`, ["get", terminal, "--json"]);
-	const labels = isCliJsonObject(reply.labels) ? reply.labels : {};
+	const labels = isJsonObject(reply.labels) ? reply.labels : {};
 	const space = stringField(labels, APP_SPACE_LABEL);
 	const tab = stringField(labels, APP_TAB_LABEL);
 
@@ -99,7 +90,7 @@ export function listHerdrCoreTerminalsInTab(tab: string) {
 	const terminals = Array.isArray(reply.terminals) ? reply.terminals : [];
 
 	return terminals.flatMap((terminal) => {
-		const address = isCliJsonObject(terminal) ? stringField(terminal, "address") : undefined;
+		const address = isJsonObject(terminal) ? stringField(terminal, "address") : undefined;
 
 		return address ? [address] : [];
 	});
@@ -188,8 +179,8 @@ export async function getHerdrCoreExitAsync(terminal: string) {
 	return {
 		state: stringField(reply, "state"),
 		pid: positiveField(reply, "pid"),
-		exitCode: numberField(reply, "exit_code") ?? null,
-		signal: numberField(reply, "signal") ?? null,
+		exitCode: readJsonNumber(reply.exit_code) ?? null,
+		signal: readJsonNumber(reply.signal) ?? null,
 	} satisfies HerdrCoreExit;
 }
 

@@ -69,6 +69,7 @@ export interface SubagentResult {
 	summary: string;
 	deliveryId?: string;
 	summarySource?: SubagentSummarySource;
+	stoppedBeforeResult?: true;
 	sessionFile?: string;
 	exitCode: number;
 	elapsed: number;
