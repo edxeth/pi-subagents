@@ -39,7 +39,10 @@ void describe("test environment baseline", () => {
 		});
 
 		assert.equal(result.status, 0, result.stderr);
-		assert.equal(probeLine(result.stdout, "keys="), "HERDR_APP_HOME,PI_JOB_LOG_TEMP_ROOT,PI_SUBAGENT_CACHE_DIR");
+		assert.equal(
+			probeLine(result.stdout, "keys="),
+			"HERDR_APP_HOME,PI_JOB_LOG_TEMP_ROOT,PI_SUBAGENT_CACHE_DIR,PI_SUBAGENT_SHELL_READY_DELAY_MS",
+		);
 		const cacheRoot = probeLine(result.stdout, "root=");
 		assert.ok(
 			cacheRoot.startsWith(join(tmpdir(), "pi-subagents-test-cache-")),
