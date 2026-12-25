@@ -82,20 +82,18 @@ export function observeSessionGrowth(running: RunningSubagent, now: number, read
 			// WARNING: caching a post-read version can hide an append that landed after the last byte we read.
 			const version = transcriptVersion(fd);
 
-			if (previous?.version === version) return true;
+			if (previous?.version === version) return;
 
 			const { entryCount, newEntries } = readEntries(running.sessionFile, previous?.entryCount ?? 0, fd);
 			const progressAt = previous === undefined ? undefined : childProgressAt(newEntries, now);
 
 			if (progressAt !== undefined) recordProgressAt(running, progressAt);
 			examined.set(running, { entryCount, version });
-
-			return true;
 		} finally {
 			closeSync(fd);
 		}
 	} catch {
-		return false;
+		// WARNING: a child creates its transcript after its start and appends to it while it runs: a missing file or a half-written line is no progress yet, and a throw in the poll crashes the parent.
 	}
 }
 

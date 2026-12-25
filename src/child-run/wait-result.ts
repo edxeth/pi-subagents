@@ -32,8 +32,6 @@ type WaitRaceOutcome =
 	| { kind: "interrupted" }
 	| { kind: "parent-exit" };
 
-type StopRunningSubagent = (running: RunningSubagent) => Promise<void>;
-
 function getSubagentWaitErrorResult(message: string, error: string, extra: WaitErrorExtra = {}) {
 	return {
 		content: [{ type: "text", text: message }],
@@ -131,8 +129,8 @@ function parentExitWaitResult(running: RunningSubagent) {
 	);
 }
 
-async function stopInterruptedRun(running: RunningSubagent, stopRunning: StopRunningSubagent) {
-	await stopRunning(running);
+async function stopInterruptedRun(running: RunningSubagent) {
+	await stopChildProcesses(running);
 	removeRunningSubagent(running);
 
 	return getSubagentWaitErrorResult(`Waiting for sub-agent "${running.name}" was interrupted.`, "interrupted", {
@@ -164,7 +162,6 @@ async function raceSubagentCompletion(
 	params: WaitParams,
 	running: RunningSubagent,
 	completionPromise: Promise<SubagentResult>,
-	stopRunning: StopRunningSubagent,
 	signal: AbortSignal | undefined,
 ) {
 	const ownerId = claimResult(running);
@@ -176,7 +173,7 @@ async function raceSubagentCompletion(
 		return parentExitWaitResult(running);
 	}
 
-	if (signal?.aborted) return stopInterruptedRun(running, stopRunning);
+	if (signal?.aborted) return stopInterruptedRun(running);
 
 	const raceOver = new AbortController();
 	const { timeout } = params;
@@ -201,16 +198,12 @@ async function raceSubagentCompletion(
 
 	if (outcome.kind === "parent-exit") return parentExitWaitResult(running);
 
-	if (outcome.kind === "interrupted") return stopInterruptedRun(running, stopRunning);
+	if (outcome.kind === "interrupted") return stopInterruptedRun(running);
 
 	return getWaitTimeoutResult(params, running);
 }
 
-export async function waitForSubagent(
-	params: WaitParams,
-	signal?: AbortSignal,
-	stopRunning: StopRunningSubagent = stopChildProcesses,
-) {
+export async function waitForSubagent(params: WaitParams, signal?: AbortSignal) {
 	const match = findTrackedSubagent(params.id);
 
 	if (match.error !== undefined) return getSubagentWaitErrorResult(match.error, "not_found", { id: params.id });
@@ -228,7 +221,7 @@ export async function waitForSubagent(
 		});
 	}
 
-	return raceSubagentCompletion(params, running, running.completionPromise, stopRunning, signal);
+	return raceSubagentCompletion(params, running, running.completionPromise, signal);
 }
 
 export async function getLaunchedSubagentResult(running: RunningSubagent, signal?: AbortSignal) {

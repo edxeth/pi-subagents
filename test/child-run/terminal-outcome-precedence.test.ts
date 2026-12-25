@@ -74,9 +74,7 @@ async function deliveredTexts(running: RunningSubagent, result: SubagentResult) 
 	});
 	cacheCompletedSubagentResult(running, result);
 
-	const waited = await waitForSubagent({ id: running.id }, undefined, () =>
-		assert.fail("a wait for a finished child stops nothing"),
-	);
+	const waited = await waitForSubagent({ id: running.id });
 
 	return {
 		routed: sent.join("\n"),

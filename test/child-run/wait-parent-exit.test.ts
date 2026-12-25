@@ -24,40 +24,35 @@ function waitingChild(t: TestContext) {
 		parentClosePolicy: "continue",
 		startTime: Date.now(),
 		sessionFile: "/tmp/no-such-child-session.jsonl",
+		abortController: new AbortController(),
 		completionPromise: new Promise(() => {}),
 	};
 
-	const stops: string[] = [];
-
 	setRunningSubagent(child);
 
-	const stopRunning = async (running: RunningSubagent) => {
-		stops.push(running.id);
-	};
-
-	return { child, stopRunning, stops };
+	return { child, stopped: () => child.abortController?.signal.aborted };
 }
 
 void test("a parent exit ends a wait without stopping the child, also when the call is aborted right after", async (t) => {
 	const call = new AbortController();
-	const { stopRunning, stops } = waitingChild(t);
-	const waiting = waitForSubagent({ id: "child" }, call.signal, stopRunning);
+	const { stopped } = waitingChild(t);
+	const waiting = waitForSubagent({ id: "child" }, call.signal);
 
 	startParentExit();
 	call.abort();
 	const result = await waiting;
 
-	assert.deepEqual(stops, [], "the parent-close policy, not the wait, decides about the child");
+	assert.equal(stopped(), false, "the parent-close policy, not the wait, decides about the child");
 	assert.match(JSON.stringify(result.content), /this session is ending/);
 });
 
 void test("a wait that starts after the parent exit began returns at once and leaves the child to its policy", async (t) => {
 	startParentExit();
-	const { child, stopRunning, stops } = waitingChild(t);
+	const { child, stopped } = waitingChild(t);
 
-	const result = await waitForSubagent({ id: "child" }, new AbortController().signal, stopRunning);
+	const result = await waitForSubagent({ id: "child" }, new AbortController().signal);
 
-	assert.deepEqual(stops, [], "the child is not stopped by the wait");
+	assert.equal(stopped(), false, "the child is not stopped by the wait");
 	assert.match(JSON.stringify(result.content), /this session is ending/);
 	assert.equal(child.resultOwner, undefined, "the wait releases its ownership of the child's result");
 	assert.equal(child.deliveryState, "detached");
@@ -65,12 +60,12 @@ void test("a wait that starts after the parent exit began returns at once and le
 
 void test("an aborted call without a parent exit still stops the child it waited for", async (t) => {
 	const call = new AbortController();
-	const { stopRunning, stops } = waitingChild(t);
-	const waiting = waitForSubagent({ id: "child" }, call.signal, stopRunning);
+	const { stopped } = waitingChild(t);
+	const waiting = waitForSubagent({ id: "child" }, call.signal);
 
 	call.abort();
 	await waiting;
-	assert.deepEqual(stops, ["child"]);
+	assert.equal(stopped(), true);
 });
 
 void test("a replacement session that reuses the extension still waits for its running child", async (t) => {

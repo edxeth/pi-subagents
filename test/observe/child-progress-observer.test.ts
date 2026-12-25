@@ -51,10 +51,10 @@ void describe("child progress observation", () => {
 	});
 
 	void describe("session growth", () => {
-		void it("reports no transcript and records nothing while the session file does not exist", () => {
+		void it("records nothing and does not throw while the session file does not exist", () => {
 			const running = makeRunning(join(makeDir(), "missing.jsonl"));
 
-			assert.equal(observeSessionGrowth(running, 1000), false);
+			observeSessionGrowth(running, 1000);
 			assert.equal(running.lastProgressAt, undefined);
 		});
 
@@ -62,15 +62,15 @@ void describe("child progress observation", () => {
 			const sessionFile = createSessionFile(makeDir(), [{ type: "session", id: "sess", version: 3 }]);
 			const running = makeRunning(sessionFile);
 
-			assert.equal(observeSessionGrowth(running, 1000), true);
+			observeSessionGrowth(running, 1000);
 			assert.equal(running.lastProgressAt, undefined, "the launch header is not progress");
 
 			appendMessage(sessionFile, "user");
-			assert.equal(observeSessionGrowth(running, 2000), true);
+			observeSessionGrowth(running, 2000);
 			assert.equal(running.lastProgressAt, undefined, "a prompt the runtime wrote is not child progress");
 
 			appendMessage(sessionFile, "assistant");
-			assert.equal(observeSessionGrowth(running, 3000), true);
+			observeSessionGrowth(running, 3000);
 			assert.equal(running.lastProgressAt, 3000);
 		});
 
@@ -79,7 +79,7 @@ void describe("child progress observation", () => {
 			const running = makeRunning(sessionFile);
 			appendMessage(sessionFile, "user");
 			appendMessage(sessionFile, "assistant");
-			assert.equal(observeSessionGrowth(running, 1000), true);
+			observeSessionGrowth(running, 1000);
 
 			writeFileSync(
 				sessionFile,
@@ -87,11 +87,11 @@ void describe("child progress observation", () => {
 					`${JSON.stringify({ type: "message", id: "a", message: { role: "assistant", content: [{ type: "text", text: "y".repeat(500) }] } })}\n`,
 			);
 
-			assert.equal(observeSessionGrowth(running, 2000), true);
+			observeSessionGrowth(running, 2000);
 			assert.equal(running.lastProgressAt, undefined, "no entry was added, so the child produced nothing new");
 
 			appendMessage(sessionFile, "assistant");
-			assert.equal(observeSessionGrowth(running, 3000), true);
+			observeSessionGrowth(running, 3000);
 			assert.equal(running.lastProgressAt, 3000);
 		});
 
@@ -106,16 +106,18 @@ void describe("child progress observation", () => {
 				return readEntriesAfter(...args);
 			};
 
-			assert.equal(observeSessionGrowth(running, 0, countReads), true);
-			assert.equal(observeSessionGrowth(running, 500, countReads), true);
+			observeSessionGrowth(running, 0, countReads);
+			observeSessionGrowth(running, 500, countReads);
 			assert.equal(reads, 1);
 			appendMessage(sessionFile, "assistant");
-			assert.equal(observeSessionGrowth(running, 900, countReads), true);
-			assert.equal(observeSessionGrowth(running, 1200, countReads), true);
+			observeSessionGrowth(running, 900, countReads);
+			observeSessionGrowth(running, 1200, countReads);
 			assert.equal(reads, 2);
 			assert.equal(running.lastProgressAt, 900);
 			rmSync(sessionFile);
-			assert.equal(observeSessionGrowth(running, 1500, countReads), false);
+			observeSessionGrowth(running, 1500, countReads);
+			assert.equal(reads, 2, "a missing file is not read");
+			assert.equal(running.lastProgressAt, 900);
 		});
 
 		void it("detects an equal-size replacement with the same modification time", () => {
@@ -128,9 +130,9 @@ void describe("child progress observation", () => {
 			utimesSync(sessionFile, 1000, 1000);
 			utimesSync(replacement, 1000, 1000);
 			const running = makeRunning(sessionFile);
-			assert.equal(observeSessionGrowth(running, 0), true);
+			observeSessionGrowth(running, 0);
 			renameSync(replacement, sessionFile);
-			assert.equal(observeSessionGrowth(running, 900), true);
+			observeSessionGrowth(running, 900);
 			assert.equal(running.lastProgressAt, 900);
 		});
 
@@ -150,14 +152,14 @@ void describe("child progress observation", () => {
 				return read;
 			};
 
-			assert.equal(observeSessionGrowth(running, 0, readThenAppend), true);
+			observeSessionGrowth(running, 0, readThenAppend);
 
 			appendMessage(sessionFile, "user");
 			appendAfterNextAccess = true;
-			assert.equal(observeSessionGrowth(running, 900, readThenAppend), true);
+			observeSessionGrowth(running, 900, readThenAppend);
 			assert.equal(running.lastProgressAt, undefined, "the record landed after this observation read the file");
 
-			assert.equal(observeSessionGrowth(running, 1800, readThenAppend), true);
+			observeSessionGrowth(running, 1800, readThenAppend);
 			assert.equal(running.lastProgressAt, 1800, "the next observation examines the record it missed");
 			assert.equal(checkSubagentTimeout(running, 1800), null);
 		});
@@ -169,7 +171,7 @@ void describe("child progress observation", () => {
 			const widget = widgetOver(() => [running]);
 
 			try {
-				assert.equal(observeSessionGrowth(running, 500), true);
+				observeSessionGrowth(running, 500);
 				assert.equal(running.lastProgressAt, undefined);
 
 				rmSync(sessionFile);
@@ -179,7 +181,7 @@ void describe("child progress observation", () => {
 				writeFileSync(sessionFile, `${JSON.stringify({ type: "session", id: "sess", version: 3 })}\n`);
 				appendMessage(sessionFile, "assistant");
 
-				assert.equal(observeSessionGrowth(running, 1000), true);
+				observeSessionGrowth(running, 1000);
 				assert.equal(running.lastProgressAt, 1000);
 				assert.equal(checkSubagentTimeout(running, 1000), null);
 			} finally {
@@ -191,12 +193,12 @@ void describe("child progress observation", () => {
 			const sessionFile = createSessionFile(makeDir(), [{ type: "session", id: "sess", version: 3 }]);
 			const running = { ...makeRunning(sessionFile), startTime: 1000, timeoutBudget: { idleTimeoutSeconds: 10 } };
 
-			assert.equal(observeSessionGrowth(running, 2000), true);
+			observeSessionGrowth(running, 2000);
 			assert.equal(checkSubagentTimeout(running, 10_999), null);
 			assert.deepEqual(checkSubagentTimeout(running, 11_000), { kind: "idle-timeout", seconds: 10 });
 
 			appendMessage(sessionFile, "toolResult");
-			assert.equal(observeSessionGrowth(running, 9000), true);
+			observeSessionGrowth(running, 9000);
 			assert.equal(checkSubagentTimeout(running, 18_999), null);
 			assert.deepEqual(checkSubagentTimeout(running, 19_000), { kind: "idle-timeout", seconds: 10 });
 		});
@@ -207,17 +209,17 @@ void describe("child progress observation", () => {
 			const widget = widgetOver(() => [running]);
 
 			try {
-				assert.equal(observeSessionGrowth(running, 0), true);
+				observeSessionGrowth(running, 0);
 
 				appendMessage(sessionFile, "assistant");
 				widget.refreshRunningSubagentState(running);
-				assert.equal(observeSessionGrowth(running, 900), true);
+				observeSessionGrowth(running, 900);
 				assert.equal(running.lastProgressAt, 900);
 				assert.equal(checkSubagentTimeout(running, 1000), null);
 
 				appendMessage(sessionFile, "toolResult");
 				widget.refreshRunningSubagentState(running);
-				assert.equal(observeSessionGrowth(running, 1800), true);
+				observeSessionGrowth(running, 1800);
 				assert.equal(running.lastProgressAt, 1800);
 				assert.equal(checkSubagentTimeout(running, 2000), null);
 			} finally {
@@ -231,14 +233,14 @@ void describe("child progress observation", () => {
 			const widget = widgetOver(() => [running]);
 
 			try {
-				assert.equal(observeSessionGrowth(running, 0), true);
+				observeSessionGrowth(running, 0);
 
 				appendMessage(sessionFile, "user");
 				widget.refreshRunningSubagentState(running);
-				assert.equal(observeSessionGrowth(running, 500), true);
+				observeSessionGrowth(running, 500);
 
 				widget.refreshRunningSubagentState(running);
-				assert.equal(observeSessionGrowth(running, 1000), true);
+				observeSessionGrowth(running, 1000);
 				assert.equal(running.lastProgressAt, undefined);
 				assert.deepEqual(checkSubagentTimeout(running, 1000), { kind: "idle-timeout", seconds: 1 });
 			} finally {
@@ -249,32 +251,41 @@ void describe("child progress observation", () => {
 		void it("dates child output by the transcript entry's own time, not by when the parent looked", () => {
 			const sessionFile = createSessionFile(makeDir(), [{ type: "session", id: "sess", version: 3 }]);
 			const running = { ...makeRunning(sessionFile), startTime: 1000, timeoutBudget: { idleTimeoutSeconds: 10 } };
-			assert.equal(observeSessionGrowth(running, 2000), true);
+			observeSessionGrowth(running, 2000);
 
 			appendFileSync(
 				sessionFile,
 				`${JSON.stringify({ type: "message", id: "a", timestamp: new Date(4000).toISOString(), message: { role: "assistant", content: [] } })}\n`,
 			);
 
-			assert.equal(observeSessionGrowth(running, 9000), true);
+			observeSessionGrowth(running, 9000);
 			assert.equal(running.lastProgressAt, 4000);
 			assert.deepEqual(checkSubagentTimeout(running, 14_000), { kind: "idle-timeout", seconds: 10 });
 		});
 
-		void it("reports an unparsable transcript as unreadable without throwing or advancing the clocks", () => {
+		void it("reads an unparsable transcript again each time, without throwing or advancing the clocks", () => {
 			const sessionFile = createSessionFile(makeDir(), [{ type: "session", id: "sess", version: 3 }]);
 			const running = makeRunning(sessionFile);
-			assert.equal(observeSessionGrowth(running, 1000), true);
+			let reads = 0;
+
+			const countReads = (...args: Parameters<typeof readEntriesAfter>) => {
+				reads++;
+
+				return readEntriesAfter(...args);
+			};
+
+			observeSessionGrowth(running, 1000, countReads);
 
 			appendFileSync(sessionFile, "{not json\n");
 
-			assert.equal(observeSessionGrowth(running, 2000), false);
-			assert.equal(observeSessionGrowth(running, 2500), false, "an unreadable version is never cached as readable");
+			observeSessionGrowth(running, 2000, countReads);
+			observeSessionGrowth(running, 2500, countReads);
+			assert.equal(reads, 3, "an unreadable version is never cached as readable");
 			assert.equal(running.lastProgressAt, undefined);
 
 			writeFileSync(sessionFile, `${JSON.stringify({ type: "session", id: "sess", version: 3 })}\n`);
 			appendMessage(sessionFile, "assistant");
-			assert.equal(observeSessionGrowth(running, 3000), true);
+			observeSessionGrowth(running, 3000);
 			assert.equal(running.lastProgressAt, 3000);
 		});
 	});
