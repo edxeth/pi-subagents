@@ -387,6 +387,17 @@ void describe("herdr-core grouped placement", () => {
 		assert.notEqual(tabs[2], tabs[1]);
 	});
 
+	void it("auto keeps its pre-reload behavior: after /reload a child it placed is unknown, so the next child gets a tab of its own", async () => {
+		const { logFile } = useFakes(shownCaller(216, 44));
+
+		await createSurface("one");
+		reloadedPlacement.createHerdrCoreChildSurface("two", { parentClosePolicy: "terminate", policy: "auto" });
+
+		const tabs = startedTabs(logFile);
+		assert.equal(tabs[0], "spa1/tb1");
+		assert.match(tabs[1], OWN_TAB);
+	});
+
 	void it("does not reuse a shared tab that holds a terminal another parent, agent or user put there", async () => {
 		const { logFile, terminals } = useFakes(shownCaller(144, 38));
 		const owner = newOwner("Foreign");
