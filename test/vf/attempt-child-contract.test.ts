@@ -1,5 +1,4 @@
-import { setTimeout as delay } from "node:timers/promises";
-import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { loadAgentDefaults } from "../../src/agents/definitions.ts";
@@ -13,16 +12,18 @@ import { assert, createTestDir } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { subagentDoneExtension } from "../support/project.ts";
-import { gitRun as run, setupVerifiedRunFixture } from "../support/verified-runs.ts";
+import {
+	gitRun as run,
+	holdAttempts,
+	RUN_TIMEOUT,
+	setupVerifiedRunFixture,
+	waitForAttemptCaptures,
+} from "../support/verified-runs.ts";
 import { isolateGitForSuite } from "../support/git-repository.ts";
 import { trustProjectForTest } from "../support/project-trust.ts";
 import { beforeAgentStartEvent } from "../support/extension-events.ts";
 import { resetRuntimeSlots } from "../support/runtime-slots.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
-
-const RUN_TIMEOUT = 120_000;
-
-const ATTEMPT_WAIT_MS = "60000";
 
 const WORKTREE_ENV_KEYS = [
 	"PI_SUBAGENT_WORKTREE_ROOT",
@@ -39,7 +40,7 @@ afterEach(() => {
 	resetSubagentState();
 	resetRuntimeSlots("spawnWidth");
 	delete process.env.TEST_CAPTURE_DIR;
-	delete process.env.TEST_DELAY_BEFORE_MS;
+	delete process.env.TEST_HOLD_FILE;
 
 	if (fixtureRoot) {
 		rmSync(fixtureRoot, { recursive: true, force: true });
@@ -60,30 +61,6 @@ function expectedWorktreeEnv(spec: VerifiedCandidateSpec, root: string, repoRoot
 		PI_SUBAGENT_WORKTREE_BRANCH: spec.internalBranch,
 		PI_SUBAGENT_REPOSITORY_ROOT: repoRoot,
 	};
-}
-
-interface AttemptCapture {
-	session: string;
-	worktreeEnv: Record<string, string | null>;
-}
-
-async function readCaptures(captureDir: string, count: number) {
-	for (let poll = 0; poll < 200; poll += 1) {
-		const names = readdirSync(captureDir).filter((name) => name.startsWith("argv-"));
-
-		if (names.length >= count) {
-			return names.map((name) => {
-				const capture: AttemptCapture = JSON.parse(readFileSync(join(captureDir, name), "utf8"));
-
-				return capture;
-			});
-		}
-
-		// oxlint-disable-next-line no-await-in-loop -- poll: each look follows the previous sleep.
-		await delay(100);
-	}
-
-	throw new Error(`fewer than ${count} attempts started in ${captureDir}`);
 }
 
 function setupProject() {
@@ -131,7 +108,7 @@ void describe("verified fan-out attempts get the worktree child contract", () =>
 		process.env.PI_SUBAGENT_VF_MOCK_VERIFIER = JSON.stringify({ goodMarker: "VF-GOOD", midMarker: "VF-MID" });
 		process.env.PI_SUBAGENT_CACHE_DIR = createTestDir();
 		process.env.TEST_CAPTURE_DIR = captureDir;
-		process.env.TEST_DELAY_BEFORE_MS = ATTEMPT_WAIT_MS;
+		process.env.TEST_HOLD_FILE = holdAttempts(parent);
 
 		const { running, runDir } = await launchVerifiedFanOut(
 			{ name: "vf-run", title: "VF run", task: "do the thing", agent: "vf-worker" },
@@ -154,7 +131,7 @@ void describe("verified fan-out attempts get the worktree child contract", () =>
 				assert.ok(spec.args.includes(probe), `the source-only project skill stays available: ${spec.args.join(" ")}`);
 			}
 
-			for (const capture of await readCaptures(captureDir, specs.length)) {
+			for (const capture of await waitForAttemptCaptures(captureDir, specs.length)) {
 				const spec = specs.find((candidate) => candidate.sessionFile === capture.session);
 				assert.ok(spec, `a capture belongs to an attempt: ${capture.session}`);
 				assert.deepEqual(capture.worktreeEnv, expectedWorktreeEnv(spec, root, repoRoot), `w${spec.index} process`);

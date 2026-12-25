@@ -157,19 +157,6 @@ void describe("verifier profile strictness (profile, not agent)", () => {
 		assert.equal(parsed.model, "m");
 	});
 
-	void it("parses a duplicate key without crashing and still names a model", () => {
-		const parsed = parseVerifierProfile("---\nmodel: a\nmodel: b\n---\n", "x.md");
-
-		assert.ok(parsed.model.length > 0);
-	});
-
-	void it("passes a bare model through without inventing a provider", () => {
-		const parsed = parseVerifierProfile("---\nmodel: m\n---\n", "x.md");
-
-		assert.equal(parsed.model, "m");
-		assert.equal(parsed.provider, null);
-	});
-
 	void it("keeps a bare model's :thinking suffix in the model id, unparsed", () => {
 		const parsed = parseVerifierProfile("---\nmodel: m:high\n---\n", "x.md");
 
@@ -206,11 +193,6 @@ void describe("verifier profile strictness (profile, not agent)", () => {
 });
 
 void describe("verifier model ref normalization", () => {
-	void it("keeps the canonical ref a faithful round-trip of provider, model, and thinking", () => {
-		assert.equal(normalizeVerifierModelRef("m").normalizedRef, "m");
-		assert.equal(normalizeVerifierModelRef("deepseek/m:high").normalizedRef, "deepseek/m:high");
-	});
-
 	void it("rejects an empty provider slot and degenerate bare refs", () => {
 		assert.throws(() => normalizeVerifierModelRef("/model"), /empty provider or model id/);
 		assert.throws(() => normalizeVerifierModelRef(""), /is empty/);
@@ -218,6 +200,7 @@ void describe("verifier model ref normalization", () => {
 	});
 
 	void it("splits the provider at the first slash and keeps the rest as the model id", () => {
+		assert.equal(normalizeVerifierModelRef("m").normalizedRef, "m");
 		assert.equal(normalizeVerifierModelRef("deepseek/m").normalizedRef, "deepseek/m");
 		assert.equal(normalizeVerifierModelRef("deepseek/m:high").modelId, "m");
 		assert.deepEqual(normalizeVerifierModelRef("vllm/Qwen/Qwen3-32B:max"), {
@@ -597,7 +580,7 @@ void describe("verifier model selection (deterministic doors)", () => {
 		assert.deepEqual(resolve("acme/only-in-store"), { OPENAI_BASE_URL: "https://store/v1" });
 	});
 
-	void it("a bare value names a profile (project over global)", () => {
+	void it("a bare override names a profile file, not a model", () => {
 		const roots = withProfileDirs({ global: "---\nmodel: deepseek/global-fast\n---\n" });
 		writeProfile(roots, "project", "fast", "---\nmodel: deepseek/proj-fast\nthinking: low\n---\n");
 

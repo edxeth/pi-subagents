@@ -28,6 +28,7 @@ import { gitLine, gitOut, isolateGitForSuite } from "../support/git-repository.t
 import { assert, join } from "../support/index.ts";
 import { adoptFixtureGroup, killFixtureGroups, reapedIdentity, startSleeperGroup } from "../support/process-groups.ts";
 import { provisionAttemptRun, settledRuntime } from "../support/attempt-runs.ts";
+import { RUN_TIMEOUT } from "../support/verified-runs.ts";
 
 const fixtureDirs: string[] = [];
 
@@ -153,7 +154,7 @@ void describe("VF attempt cleanup (real git, no supervisor)", () => {
 		manifest.launchIntents = [1];
 		manifest.candidates = [settledRuntime(1, reaped.pid)];
 
-		await captureStoppedAttempts(manifest, 1_000);
+		await captureStoppedAttempts(manifest, RUN_TIMEOUT);
 		const rescueBranch = `${spec.internalBranch}-rescue-1`;
 		assert.equal(manifest.candidates[0].rescue?.branch, rescueBranch);
 
@@ -245,7 +246,7 @@ void describe("VF attempt claims, stop capture, and handoff (real git, no superv
 		const reaped = await reapedIdentity();
 		manifest.launchIntents = [1];
 		manifest.candidates = [settledRuntime(1, reaped.pid)];
-		await captureStoppedAttempts(manifest, 1_000);
+		await captureStoppedAttempts(manifest, RUN_TIMEOUT);
 		const capture = manifest.candidates[0].capture;
 
 		assert.ok(capture, manifest.candidates[0].captureError);
@@ -341,9 +342,10 @@ void describe("VF stop capture and candidate selection (real git, real processes
 		const reaped = await reapedIdentity();
 		const live = startSleeperGroup();
 		manifest.launchIntents = [1, 2];
-		manifest.candidates = [settledRuntime(1, reaped.pid), settledRuntime(2, live.pid)];
-
-		await captureStoppedAttempts(manifest, 500);
+		manifest.candidates = [settledRuntime(1, reaped.pid)];
+		await captureStoppedAttempts(manifest, RUN_TIMEOUT);
+		manifest.candidates.push(settledRuntime(2, live.pid));
+		await captureStoppedAttempts(manifest, 0);
 		assert.ok(manifest.candidates[0].capture, manifest.candidates[0].captureError);
 		assert.equal(manifest.candidates[1].capture, undefined);
 

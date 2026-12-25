@@ -1,4 +1,3 @@
-import { setTimeout as delay } from "node:timers/promises";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
@@ -11,22 +10,21 @@ import { assertNotVerifierAttemptSession } from "../../src/vf/run/attempt-sessio
 import { cancelVerifiedRun, verifiedRunsBaseDir, waitForVerifiedRunResult } from "../../src/vf/run/client.ts";
 import { launchVerifiedFanOut } from "../../src/vf/run/launch.ts";
 import { readVerifiedRunManifest, type VerifiedCandidateSpec } from "../../src/vf/run/types.ts";
-import { isPidAlive } from "../../src/process/pid-liveness.ts";
 import { assert, createTestDir } from "../support/index.ts";
 import {
 	buildSupervisedRun,
 	gitRun as run,
+	holdAttempts,
+	RUN_TIMEOUT,
 	setupVerifiedRunFixture,
+	waitForAttemptCaptures,
+	waitForSupervisorExit,
 	writeStoredVerifiedRun,
 } from "../support/verified-runs.ts";
 import { isolateGitForSuite } from "../support/git-repository.ts";
 import { trustProjectForTest } from "../support/project-trust.ts";
 import { resetRuntimeSlots } from "../support/runtime-slots.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
-
-const RUN_TIMEOUT = 120_000;
-
-const ATTEMPT_WAIT_MS = "60000";
 
 const RUNTIME_REACHED = "resume runtime reached; the attempt refusal must throw first";
 
@@ -59,7 +57,7 @@ afterEach(() => {
 	resetSubagentState();
 	resetRuntimeSlots("spawnWidth");
 	delete process.env.TEST_CAPTURE_DIR;
-	delete process.env.TEST_DELAY_BEFORE_MS;
+	delete process.env.TEST_HOLD_FILE;
 
 	if (fixtureRoot) {
 		rmSync(fixtureRoot, { recursive: true, force: true });
@@ -130,33 +128,11 @@ function setupProject(frontmatter = "") {
 	return { ...fixture, ctx };
 }
 
-async function waitForCaptures(captureDir: string, count: number) {
-	for (let poll = 0; poll < 200; poll += 1) {
-		if (readdirSync(captureDir).filter((name) => name.startsWith("argv-")).length >= count) return;
-
-		// oxlint-disable-next-line no-await-in-loop -- poll: each look follows the previous sleep.
-		await delay(100);
-	}
-
-	throw new Error(`fewer than ${count} attempts started in ${captureDir}`);
-}
-
 function useAttemptEnv(fakePi: string, captureDir: string) {
 	process.env.PI_SUBAGENT_PI_COMMAND = fakePi;
 	process.env.PI_SUBAGENT_VF_MOCK_VERIFIER = JSON.stringify({ goodMarker: "VF-GOOD", midMarker: "VF-MID" });
 	process.env.PI_SUBAGENT_CACHE_DIR = createTestDir();
 	process.env.TEST_CAPTURE_DIR = captureDir;
-}
-
-async function waitForSupervisorExit(runDir: string) {
-	for (let poll = 0; poll < 300; poll += 1) {
-		if (!isPidAlive(readVerifiedRunManifest(runDir).lease?.pid)) return;
-
-		// oxlint-disable-next-line no-await-in-loop -- poll: each look follows the previous sleep.
-		await delay(100);
-	}
-
-	throw new Error(`the supervisor of ${runDir} did not exit`);
 }
 
 void describe("verifier attempt sessions are not resumable", () => {
@@ -212,11 +188,11 @@ void describe("verifier attempt sessions are not resumable", () => {
 	});
 
 	void it("refuses a live attempt of a real launch from a parent without the verifier env, and changes nothing", async () => {
-		const { repo, fakePi, captureDir, ctx } = setupProject();
+		const { repo, parent, fakePi, captureDir, ctx } = setupProject();
 		const agentDefs = loadAgentDefaults("vf-worker", repo, repo);
 		assert.ok(agentDefs, "the vf-worker agent loads");
 		useAttemptEnv(fakePi, captureDir);
-		process.env.TEST_DELAY_BEFORE_MS = ATTEMPT_WAIT_MS;
+		process.env.TEST_HOLD_FILE = holdAttempts(parent);
 
 		const { running, runDir, runId } = await launchVerifiedFanOut(
 			{ name: "vf-run", title: "VF run", task: "do the thing", agent: "vf-worker" },
@@ -227,7 +203,7 @@ void describe("verifier attempt sessions are not resumable", () => {
 		try {
 			const spec = readVerifiedRunManifest(runDir).request.candidates[1];
 			assert.equal(spec.index, 2);
-			await waitForCaptures(captureDir, 2);
+			await waitForAttemptCaptures(captureDir, 2);
 			assert.deepEqual(readSubagentLaunchMetadata(spec.sessionFile)?.verifierRun, { runId, index: 2 });
 			assert.equal(process.env.PI_SUBAGENT_VF_RUN_DIR, undefined, "the resuming parent is not an attempt");
 			const before = attemptState(repo, spec);
@@ -305,6 +281,7 @@ void describe("verifier attempt sessions are not resumable", () => {
 		assert.equal(readFileSync(spec.sessionFile, "utf8"), before, "the session is unchanged");
 		assert.doesNotThrow(() => assertNotVerifierAttemptSession(join(parent, "ordinary-child.jsonl"), process.cwd()));
 	});
+
 	void it("refuses a session whose attempt marker cannot be used instead of resuming it as an ordinary child", () => {
 		const dir = createTestDir();
 		fixtureRoot = dir;

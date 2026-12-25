@@ -25,7 +25,7 @@ void describe("atomic file write", () => {
 		assert.deepEqual(readdirSync(dir), ["blocked.json"], "no temp file may survive the failure");
 	});
 
-	void it("treats an unfyncable directory as best-effort instead of failing the write", () => {
+	void it("treats an unsyncable directory as best-effort instead of failing the write", () => {
 		const dir = createTestDir();
 
 		chmodSync(dir, 0o300);

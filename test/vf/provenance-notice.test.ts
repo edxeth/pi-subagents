@@ -1,13 +1,19 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
+import { runningSubagents } from "../../src/child-run/state.ts";
 import { isJsonObject } from "../../src/session/session-json.ts";
 import { adoptVerifiedRuns } from "../../src/vf/run/adopt.ts";
 import { verifiedRunsBaseDir } from "../../src/vf/run/client.ts";
 import { writeVerifiedRunManifest } from "../../src/vf/run/types.ts";
 import { recordingParent } from "../support/parent-messages.ts";
-import { assert, createTestDir, waitUntil } from "../support/index.ts";
-import { storedHandedBackManifest, storedLegacyManifest, writeStoredVerifiedRun } from "../support/verified-runs.ts";
+import { assert, createTestDir } from "../support/index.ts";
+import {
+	storedHandedBackManifest,
+	storedLegacyManifest,
+	storedLiveManifest,
+	writeStoredVerifiedRun,
+} from "../support/verified-runs.ts";
 import { resetRuntimeSlots } from "../support/runtime-slots.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
 
@@ -113,12 +119,8 @@ void describe("verified-run provenance notice", () => {
 		const repo = storedRunRepo();
 		const finished = storedHandedBackManifest(STORED_RUN_ID, repo);
 
-		const runDir = writeStoredVerifiedRun(verifiedRunsBaseDir(repo), STORED_RUN_ID, {
-			...finished,
-			state: "running",
-			lease: { pid: process.pid, label: "node", startedAt: finished.createdAt, heartbeatAt: finished.createdAt },
-			result: null,
-		});
+		const live = storedLiveManifest(finished, process.pid);
+		const runDir = writeStoredVerifiedRun(verifiedRunsBaseDir(repo), STORED_RUN_ID, live);
 
 		const { pi, sent } = recordingParent();
 
@@ -127,7 +129,8 @@ void describe("verified-run provenance notice", () => {
 		assert.equal(sent.length, 0, "nothing is sent while the run is live");
 
 		writeVerifiedRunManifest(runDir, finished);
-		await waitUntil(() => sent.length > 0, "the observer's notice", 10_000);
+		const [watched] = runningSubagents.values();
+		await watched?.completionPromise;
 		assert.equal(sent.length, 1, "the observer learns its watched run handed back a winner");
 		assert.equal(sent[0].options?.triggerTurn, false, "a notice never starts a turn");
 		assert.ok(sent[0].content.includes(`branch \`${WINNER_BRANCH}\``), "the notice names the handed-back branch");

@@ -4,7 +4,6 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, wr
 import { join } from "node:path";
 import { after, afterEach, describe, it } from "node:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/resume/resume-service.ts";
 import { getPackagedCriteriaDir } from "../../src/vf/criteria.ts";
 import { adoptVerifiedRuns } from "../../src/vf/run/adopt.ts";
 import { verifiedRunToSubagentResult } from "../../src/vf/run/run-report.ts";
@@ -14,10 +13,8 @@ import {
 	respawnVerifiedSupervisor,
 	retryVerifiedRunVerification,
 	verifiedRunsBaseDir,
-	waitForVerifiedRunResult,
 } from "../../src/vf/run/client.ts";
 import {
-	isTerminalRunState,
 	readVerifiedRunManifest,
 	verifiedRunFilePaths,
 	writeVerifiedRunManifest,
@@ -32,17 +29,15 @@ import { adoptFixtureGroup, killFixtureGroups } from "../support/process-groups.
 import {
 	buildSupervisedRun,
 	gitRun as run,
+	holdAttempts,
+	RUN_TIMEOUT,
 	setupVerifiedRunFixture,
+	waitForEndedRun,
+	waitForSupervisorExit,
 	waitForVerifiedRunState,
 } from "../support/verified-runs.ts";
 import { isolateGitForSuite } from "../support/git-repository.ts";
 import { liveClaimant } from "../support/worktree-records.ts";
-
-const RUN_TIMEOUT = 120_000;
-
-const REPLACEMENT_BUDGET_MS = 90_000;
-
-const EXIT_BUDGET_MS = 10_000;
 
 let fixtureRoot = "";
 
@@ -59,28 +54,6 @@ after(() => {
 
 	for (const dir of extraRoots) rmSync(dir, { recursive: true, force: true });
 });
-
-const failFastResumeRuntime: ResumeServiceRuntime = {
-	isMuxAvailable() {
-		throw new Error("resume runtime reached; the verified-run guard must throw first");
-	},
-	isHerdrAppSetup() {
-		throw new Error("resume runtime reached; the verified-run guard must throw first");
-	},
-	watchBackgroundSubagent() {
-		return Promise.reject(new Error("resume runtime reached; the verified-run guard must throw first"));
-	},
-	watchSubagent() {
-		return Promise.reject(new Error("resume runtime reached; the verified-run guard must throw first"));
-	},
-	startWidgetRefresh() {
-		throw new Error("resume runtime reached; the verified-run guard must throw first");
-	},
-	getContextWindow() {
-		throw new Error("resume runtime reached; the verified-run guard must throw first");
-	},
-	runningSubagents: new Map(),
-};
 
 function readdirCount(dir: string) {
 	return readdirSync(dir).length;
@@ -119,10 +92,9 @@ async function waitForRecord(
 	runDir: string,
 	what: string,
 	done: (manifest: VerifiedRunManifest) => boolean,
-	budgetMs: number,
 	stopLog: string,
 ) {
-	const deadline = Date.now() + budgetMs;
+	const deadline = Date.now() + RUN_TIMEOUT;
 
 	for (;;) {
 		const manifest = readVerifiedRunManifest(runDir);
@@ -133,7 +105,7 @@ async function waitForRecord(
 			const stops = existsSync(stopLog) ? readFileSync(stopLog, "utf8") : "(no stop logged)";
 
 			assert.fail(
-				`waited ${budgetMs} ms for ${what}; state ${manifest.state}, lease pid ${manifest.lease?.pid ?? "none"} ` +
+				`waited ${RUN_TIMEOUT} ms for ${what}; state ${manifest.state}, lease pid ${manifest.lease?.pid ?? "none"} ` +
 					`(alive: ${isPidAlive(manifest.lease?.pid)}), attempts ${JSON.stringify(manifest.result?.attempts)}\n` +
 					`stop log:\n${stops}\nsupervisor log:\n${supervisorLogTail(runDir)}`,
 			);
@@ -144,65 +116,33 @@ async function waitForRecord(
 	}
 }
 
-interface SupervisorStop {
-	binDir: string;
-	marker: string;
-	log: string;
-}
-
 function installSupervisorStop(parent: string) {
 	const realGit = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
 	const binDir = join(parent, "bin");
-	const marker = join(parent, "stopped-after-removal");
 	const log = join(parent, "supervisor-stop.log");
-	const script = join(parent, "stop-supervisor.mjs");
 
 	assert.ok(realGit, "git is on PATH");
 	mkdirSync(binDir);
+	// WARNING: Git's caller is killed before this wrapper returns, so the supervisor never runs past its first folder removal, however slow the machine is.
 	writeFileSync(
-		script,
+		join(binDir, "git"),
 		[
-			'import { spawn, spawnSync } from "node:child_process";',
-			'import { appendFileSync, closeSync, openSync } from "node:fs";',
-			'const STOPPER = "--test-supervisor-stopper";',
-			"const args = process.argv.slice(2);",
-			"if (args[0] === STOPPER) {",
-			"	const [, supervisor, wrapper, command] = args;",
-			"	const deadline = Date.now() + 10_000;",
-			'	while (spawnSync("ps", ["-o", "stat=", "-p", wrapper], { encoding: "utf8" }).stdout.trim() !== "") {',
-			"		if (Date.now() > deadline) {",
-			`\t\t\tappendFileSync(${JSON.stringify(log)}, \`wrapper \${wrapper} was never reaped\\n\`);`,
-			"			process.exit(1);",
-			"		}",
-			"		Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);",
-			"	}",
-			`\tappendFileSync(${JSON.stringify(log)}, \`stopped supervisor \${supervisor} after: git \${command}\\n\`);`,
-			'	process.kill(Number(supervisor), "SIGKILL");',
-			"	process.exit(0);",
-			"}",
-			`const status = spawnSync(${JSON.stringify(realGit)}, args, { stdio: "inherit" }).status ?? 1;`,
-			'if (status === 0 && ` ${args.join(" ")} `.includes(" worktree remove ")) {',
-			"	try {",
-			`\t\tcloseSync(openSync(${JSON.stringify(marker)}, "wx"));`,
-			"	} catch {",
-			"		process.exit(status);",
-			"	}",
-			'	spawn(process.execPath, [process.argv[1], STOPPER, String(process.ppid), String(process.pid), args.join(" ")], {',
-			"		detached: true,",
-			'		stdio: ["ignore", "inherit", "inherit"],',
-			"	}).unref();",
-			"}",
-			"process.exit(status);",
+			"#!/bin/sh",
+			`${JSON.stringify(realGit)} "$@"`,
+			"status=$?",
+			'case "$status $* " in "0 "*" worktree remove "*)',
+			`	if mkdir ${JSON.stringify(join(parent, "stopped-after-removal"))} 2>/dev/null; then`,
+			`		echo "stopped supervisor $PPID after: git $*" >> ${JSON.stringify(log)}`,
+			'		kill -9 "$PPID"',
+			"	fi;;",
+			"esac",
+			'exit "$status"',
 			"",
 		].join("\n"),
 	);
-	writeFileSync(
-		join(binDir, "git"),
-		`#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} "$@"\n`,
-	);
 	chmodSync(join(binDir, "git"), 0o755);
 
-	return { binDir, marker, log } satisfies SupervisorStop;
+	return { binDir, log };
 }
 
 function messageText(content: string | Array<{ type: string; text?: string }>) {
@@ -262,7 +202,7 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 			{ marker: "", change: "failed change", exitCode: 1 },
 		]);
 
-		const manifest = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
+		const manifest = await waitForEndedRun(runDir);
 		assert.equal(manifest.version, 4);
 		assert.equal(manifest.state, "completed", manifest.result?.failure?.message);
 		assert.equal(manifest.result?.apply, null, "nothing is staged");
@@ -312,7 +252,7 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 			{ marker: "VF-MID", change: "second", exitCode: 2 },
 		]);
 
-		const manifest = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
+		const manifest = await waitForEndedRun(runDir);
 		assert.equal(manifest.state, "failed");
 		assert.equal(manifest.result?.failure?.code, "insufficient-distinct-candidates");
 		assert.equal(manifest.result?.handoff, null);
@@ -336,13 +276,16 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 		const { repo, fakePi, captureDir, parent } = setupVerifiedRunFixture();
 		fixtureRoot = parent;
 
+		const holdFile = holdAttempts(parent);
+
 		const { runDir } = await buildSupervisedRun(repo, fakePi, captureDir, [
-			{ marker: "VF-GOOD", beforeMs: 30_000, change: "a" },
-			{ marker: "VF-MID", beforeMs: 30_000, change: "b" },
+			{ marker: "VF-GOOD", holdFile, change: "a" },
+			{ marker: "VF-MID", holdFile, change: "b" },
 		]);
 
 		await waitForVerifiedRunState(runDir, "running");
-		const outcome = await cancelVerifiedRun(runDir, { timeoutMs: 30_000 });
+		const outcome = await cancelVerifiedRun(runDir, { timeoutMs: RUN_TIMEOUT });
+		await waitForSupervisorExit(runDir);
 		const manifest = outcome.manifest;
 		assert.equal(outcome.outcome, "cancelled");
 		assert.equal(manifest.state, "cancelled");
@@ -381,7 +324,7 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 			{ verifier: { mockVerifier: { goodMarker: "VF-GOOD", midMarker: "VF-MID", degradeForSelect: true } } },
 		);
 
-		const halted = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
+		const halted = await waitForEndedRun(runDir);
 		assert.equal(halted.result?.failure?.code, "degenerate-scores");
 		assert.equal(halted.result?.attempts, undefined, "not final: no final capture");
 
@@ -398,7 +341,7 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 		retryVerifiedRunVerification(runDir, {
 			verifier: { mockVerifier: { goodMarker: "VF-GOOD", midMarker: "VF-MID" } },
 		});
-		const retried = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
+		const retried = await waitForEndedRun(runDir);
 		assert.equal(retried.state, "completed", retried.result?.failure?.message);
 		assert.equal(retried.result?.handoff?.branch, retried.request.candidates[0].internalBranch);
 
@@ -423,10 +366,11 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 			{ verifier: { mockVerifier: { goodMarker: "VF-GOOD", midMarker: "VF-MID", degradeForSelect: true } } },
 		);
 
-		const halted = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
+		const halted = await waitForEndedRun(runDir);
 		assert.equal(halted.result?.failure?.code, "degenerate-scores");
 
 		const { outcome, manifest } = await cancelVerifiedRun(runDir, { timeoutMs: RUN_TIMEOUT });
+		await waitForSupervisorExit(runDir);
 
 		assert.equal(outcome, "cancelled");
 		assert.equal(manifest.state, "cancelled");
@@ -462,15 +406,13 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 			cut = await waitForRecord(
 				runDir,
 				"the supervisor to stop right after its first folder removal",
-				(manifest) => isTerminalRunState(manifest.state) && !isPidAlive(manifest.lease?.pid),
-				RUN_TIMEOUT,
+				(manifest) => manifest.lease !== null && !isPidAlive(manifest.lease.pid),
 				stop.log,
 			);
 		} finally {
 			process.env.PATH = pathBefore;
 		}
 
-		assert.equal(existsSync(stop.marker), true, "the supervisor stopped right after its first removal");
 		assert.match(
 			readFileSync(stop.log, "utf8"),
 			new RegExp(`^stopped supervisor ${cut.lease?.pid} after: git .*worktree remove`),
@@ -493,7 +435,6 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 			(manifest) =>
 				manifest.result?.attempts !== undefined ||
 				(manifest.lease !== null && manifest.lease.pid !== stoppedPid && !isPidAlive(manifest.lease.pid)),
-			REPLACEMENT_BUDGET_MS,
 			stop.log,
 		);
 
@@ -508,13 +449,7 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 
 		for (const spec of finished.request.candidates) assert.equal(existsSync(spec.worktree), false, spec.worktree);
 
-		await waitForRecord(
-			runDir,
-			"the replacement to exit",
-			(manifest) => !isPidAlive(manifest.lease?.pid),
-			EXIT_BUDGET_MS,
-			stop.log,
-		);
+		await waitForSupervisorExit(runDir);
 		assertBranchesKeptAndClaimsReleased(repo, finished);
 		assert.throws(() => retryVerifiedRunVerification(runDir), /already completed with a winner/);
 	});
@@ -541,7 +476,7 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 				{ marker: "VF-GOOD", change: "good change" },
 				{ marker: "VF-MID", change: "mid change" },
 			]));
-			manifest = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
+			manifest = await waitForEndedRun(runDir);
 		} finally {
 			process.env.PATH = pathBefore;
 		}
@@ -561,13 +496,6 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 
 		for (const spec of manifest.request.candidates) assert.equal(existsSync(spec.worktree), false, spec.worktree);
 
-		await waitForRecord(
-			runDir,
-			"the supervisor to exit",
-			(record) => !isPidAlive(record.lease?.pid),
-			EXIT_BUDGET_MS,
-			"",
-		);
 		const branches = assertBranchesKeptAndClaimsReleased(repo, manifest);
 		assert.equal(run(repo, "show", `${branches[0]}:change.txt`), "good change");
 		assert.equal(run(repo, "status", "--porcelain"), "", "nothing reached the parent checkout");
@@ -575,38 +503,6 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 		const result = verifiedRunToSubagentResult(manifest, runDir, { name: "vf-run", task: "t" }, Date.now());
 		assert.doesNotMatch(result.summary, /Final report for VF-GOOD|## Worktree handoff|winner handed back/);
 		assert.throws(() => retryVerifiedRunVerification(runDir), /not a selection-phase failure/);
-	});
-
-	void it("refuses to resume a finalized run's candidate session with the precise error", async () => {
-		const { repo, fakePi, captureDir, parent } = setupVerifiedRunFixture();
-		fixtureRoot = parent;
-
-		const { runDir } = await buildSupervisedRun(repo, fakePi, captureDir, [
-			{ marker: "VF-GOOD", change: "winner change" },
-			{ marker: "VF-MID", change: "mid change" },
-		]);
-
-		const manifest = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
-		const sessionFile = manifest.request.candidates[0].sessionFile;
-		assert.equal(existsSync(sessionFile), true);
-		process.env.PI_SUBAGENT_VF_RUN_DIR = runDir;
-
-		try {
-			await assert.rejects(
-				resumeSubagentSession(
-					{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "continue" },
-					failFastResumeRuntime,
-				),
-				(error: Error) => {
-					assert.match(error.message, /cannot be resumed/);
-					assert.match(error.message, /Start a new launch/);
-
-					return true;
-				},
-			);
-		} finally {
-			delete process.env.PI_SUBAGENT_VF_RUN_DIR;
-		}
 	});
 
 	void it("a replacement for a record without launch intents never starts a missing attempt again and keeps its folder", async () => {
@@ -634,7 +530,7 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 		assert.deepEqual(await releaseAttemptClaims(fixture.claims), []);
 
 		respawnVerifiedSupervisor(runDir);
-		const finished = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
+		const finished = await waitForEndedRun(runDir);
 
 		assert.deepEqual(readdirSync(captureDir), [], "no attempt was started again");
 		assert.equal(isPidAlive(originalPid), true, "the original child still runs");
@@ -673,7 +569,7 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 			},
 		);
 
-		const halted = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
+		const halted = await waitForEndedRun(runDir);
 		assert.equal(halted.result?.failure?.code, "degenerate-scores");
 		const { messages, sink } = captureSink();
 

@@ -5,10 +5,13 @@ import { pathToFileURL } from "node:url";
 import { waitForVerifiedRunResult } from "../client.ts";
 import { resolveSupervisorRuntime } from "../supervisor-spawn.ts";
 import { assert, createTestDir } from "../../../../test/support/index.ts";
-import { buildSupervisedRun, gitRun, setupVerifiedRunFixture } from "../../../../test/support/verified-runs.ts";
+import {
+	buildSupervisedRun,
+	gitRun,
+	RUN_TIMEOUT,
+	setupVerifiedRunFixture,
+} from "../../../../test/support/verified-runs.ts";
 import { isolateGitForSuite } from "../../../../test/support/git-repository.ts";
-
-const RUN_TIMEOUT = 120_000;
 
 let fakePathDir = "";
 

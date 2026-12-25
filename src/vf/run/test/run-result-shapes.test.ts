@@ -132,11 +132,11 @@ void describe("launched run abort grace", () => {
 		assert.match(result.summary, /is completed with no recorded result\./);
 	});
 
-	void it("rethrows the original error when the grace window stays unsettled", async () => {
+	void it("rethrows the abort, not the later read error, when the run's record is gone in the grace window", async () => {
 		root = createTestDir();
 		const runDir = join(root, "vf-abort2");
 		mkdirSync(runDir, { recursive: true });
-		rmSync(verifiedRunFilePaths(runDir).manifest, { force: true });
+		writeVerifiedRunManifest(runDir, minimalManifest("vf-abort2"));
 
 		const controller = new AbortController();
 
@@ -147,9 +147,10 @@ void describe("launched run abort grace", () => {
 			controller.signal,
 		);
 
+		rmSync(verifiedRunFilePaths(runDir).manifest);
 		controller.abort();
 
-		await assert.rejects(() => waited);
+		await assert.rejects(waited, /wait aborted/);
 	});
 });
 

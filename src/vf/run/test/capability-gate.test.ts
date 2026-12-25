@@ -3,18 +3,17 @@ import { basename, join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { retryVerifiedRunVerification, waitForVerifiedRunResult } from "../client.ts";
 import { acquireVerifiedRunDeliveryLease } from "../run-leases.ts";
-import { readVerifiedRunManifest, verifiedRunFilePaths, type VerifiedRunManifest } from "../types.ts";
+import { verifiedRunFilePaths, type VerifiedRunManifest } from "../types.ts";
 import { fakeVerifierRuntimeRoot } from "../../../../test/support/fake-verifier-runtime.ts";
-import { assert, createTestDir, waitUntil } from "../../../../test/support/index.ts";
+import { assert, createTestDir } from "../../../../test/support/index.ts";
 import { describeVerifierCapabilityContract } from "../../../../test/support/verifier-runtime-contract.ts";
 import {
 	buildSupervisedRun,
 	gitRun as run,
+	RUN_TIMEOUT,
 	setupVerifiedRunFixture as setupFixture,
 } from "../../../../test/support/verified-runs.ts";
 import { isolateGitForSuite } from "../../../../test/support/git-repository.ts";
-
-const RUN_TIMEOUT = 120_000;
 
 let fixtureRoot = "";
 
@@ -44,23 +43,6 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 			],
 			{ verifier: { mockVerifier: { goodMarker: "VF-GOOD", midMarker: "VF-MID", stripLogprobs: true } } },
 		);
-
-		const readLeasePid = () => readVerifiedRunManifest(runDir).lease?.pid ?? 0;
-
-		await waitUntil(() => readLeasePid() > 0, "the supervisor's run lease", RUN_TIMEOUT);
-		const supervisorPid = readLeasePid();
-
-		assert.ok(supervisorPid > 0, "the supervisor claimed the run lease");
-		let leadsOwnGroup = false;
-
-		try {
-			process.kill(-supervisorPid, 0);
-			leadsOwnGroup = true;
-		} catch {
-			leadsOwnGroup = false;
-		}
-
-		assert.ok(leadsOwnGroup, "the supervisor must lead its own process group (detached spawn)");
 
 		const manifest = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
 		assert.equal(manifest.state, "failed");
@@ -212,40 +194,6 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 		const lease = acquireVerifiedRunDeliveryLease(runDir, { sessionId: "session-origin", expectedGeneration: 2 });
 		assert.equal(lease.acquired, true);
 		assert.equal(lease.deliveryId, `${runId}-g2`);
-	});
-
-	void it("retries a never-delivered run whose rotation targets are absent", async () => {
-		const { repo, fakePi, captureDir, parent } = setupFixture();
-		fixtureRoot = parent;
-
-		const { runDir } = await buildSupervisedRun(
-			repo,
-			fakePi,
-			captureDir,
-			[
-				{ marker: "VF-GOOD", change: "good change" },
-				{ marker: "VF-MID", change: "mid change" },
-			],
-			{ verifier: { mockVerifier: { goodMarker: "VF-GOOD", midMarker: "VF-MID", degradeForSelect: true } } },
-		);
-
-		const halted = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
-		assert.equal(halted.result?.failure?.code, "degenerate-scores");
-
-		const paths = verifiedRunFilePaths(runDir);
-
-		for (const artifact of [paths.deliveryClaim, paths.deliveryReceipt, paths.deliveryLease]) {
-			assert.equal(existsSync(artifact), false, `${artifact} must be absent before the retry`);
-		}
-
-		retryVerifiedRunVerification(runDir, {
-			verifier: { mockVerifier: { goodMarker: "VF-GOOD", midMarker: "VF-MID" } },
-		});
-
-		const retried = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
-		assert.equal(retried.state, "completed", retried.result?.failure?.message);
-		assert.equal(retried.result?.ok, true);
-		assert.equal(retried.result?.selection?.winnerIndex, 1, "VF-GOOD candidate wins after the retry");
 	});
 
 	void it("reports identical candidates as equivalent, not as a backend failure", async () => {

@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { JsonObject } from "../../src/session/session-json.ts";
 import { getPackagedCriteriaDir } from "../../src/vf/criteria.ts";
@@ -12,7 +12,8 @@ import {
 	planAttempts,
 	takeAttemptLaunchSnapshot,
 } from "../../src/vf/run/attempt-provision.ts";
-import { startVerifiedRun, verifiedRunDirFor } from "../../src/vf/run/client.ts";
+import { startVerifiedRun, verifiedRunDirFor, waitForVerifiedRunResult } from "../../src/vf/run/client.ts";
+import { isPidAlive } from "../../src/process/pid-liveness.ts";
 import {
 	isTerminalRunState,
 	readVerifiedRunManifest,
@@ -21,11 +22,11 @@ import {
 	type VerifiedRunManifest,
 } from "../../src/vf/run/types.ts";
 import { pointAtFakeVerifierRuntime } from "./fake-verifier-runtime.ts";
-import { createTestDir, writeExecutable } from "./fixture-kit.ts";
+import { createTestDir, waitUntil, writeExecutable } from "./fixture-kit.ts";
 
 const FAKE_PI = `
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const session = process.env.PI_SUBAGENT_SESSION ?? "";
@@ -40,12 +41,13 @@ try {
 // An attempt runs on verifier/<slug>-<suffix>/attempt-<i>; the slot picks its marker.
 const slot = /\\/attempt-(\\d+)$/.exec(branch);
 const marker = process.env.TEST_MARKER ?? (slot ? markerMap[slot[1]] ?? "" : "");
-const before = Number(process.env.TEST_DELAY_BEFORE_MS ?? "0");
-const after = Number(process.env.TEST_DELAY_AFTER_MS ?? "0");
+const holdFile = process.env.TEST_HOLD_FILE ?? "";
 
 if (captureDir) {
+	// A reader sees a capture only once it is complete.
+	const unfinished = join(captureDir, \`.unfinished-\${process.pid}\`);
 	writeFileSync(
-		join(captureDir, \`argv-\${process.pid}.json\`),
+		unfinished,
 		JSON.stringify(
 			{
 				argv: process.argv,
@@ -70,8 +72,9 @@ if (captureDir) {
 			2,
 		),
 	);
+	renameSync(unfinished, join(captureDir, \`argv-\${process.pid}.json\`));
 }
-if (before > 0) await new Promise((resolve) => setTimeout(resolve, before));
+while (holdFile && existsSync(holdFile)) await new Promise((resolve) => setTimeout(resolve, 50));
 if (session) {
 	mkdirSync(dirname(session), { recursive: true });
 	const e = (id, parentId, message) =>
@@ -91,7 +94,6 @@ if (session) {
 	);
 }
 if (process.env.TEST_CHANGE) writeFileSync("change.txt", process.env.TEST_CHANGE + "\\n");
-if (after > 0) await new Promise((resolve) => setTimeout(resolve, after));
 process.exit(Number(process.env.TEST_EXIT_CODE ?? "0"));
 `;
 
@@ -146,8 +148,7 @@ export function setupVerifiedRunFixture() {
 export interface CandidateFixture {
 	marker: string;
 	exitCode?: number;
-	beforeMs?: number;
-	afterMs?: number;
+	holdFile?: string;
 	change?: string;
 }
 
@@ -203,8 +204,9 @@ export async function buildSupervisedRun(
 				TEST_CAPTURE_DIR: captureDir,
 				TEST_MARKER: candidate.marker,
 				TEST_EXIT_CODE: String(candidate.exitCode ?? 0),
-				TEST_DELAY_BEFORE_MS: String(candidate.beforeMs ?? 0),
 			};
+
+			if (candidate.holdFile) env.TEST_HOLD_FILE = candidate.holdFile;
 
 			if (candidate.change) env.TEST_CHANGE = candidate.change;
 
@@ -469,6 +471,17 @@ export function storedHandedBackManifest(
 	return manifest;
 }
 
+export function storedLiveManifest(finished: VerifiedRunManifest, supervisorPid: number) {
+	const live: VerifiedRunManifest = {
+		...finished,
+		state: "running",
+		lease: { pid: supervisorPid, label: "node", startedAt: finished.createdAt, heartbeatAt: finished.createdAt },
+		result: null,
+	};
+
+	return live;
+}
+
 export function writeStoredVerifiedRun(baseDir: string, runId: string, record: VerifiedRunManifest | JsonObject) {
 	const runDir = verifiedRunDirFor(baseDir, runId);
 	mkdirSync(runDir, { recursive: true });
@@ -477,8 +490,18 @@ export function writeStoredVerifiedRun(baseDir: string, runId: string, record: V
 	return runDir;
 }
 
+// WARNING: a hang guard, not a measure: it only names a run that hangs before the runner's 300 s test limit ends the test without a reason.
+export const RUN_TIMEOUT = 240_000;
+
+export function holdAttempts(parent: string) {
+	const holdFile = join(parent, "attempts-hold");
+	writeFileSync(holdFile, "");
+
+	return holdFile;
+}
+
 export async function waitForVerifiedRunState(runDir: string, state: string) {
-	const deadline = Date.now() + 30_000;
+	const deadline = Date.now() + RUN_TIMEOUT;
 
 	for (;;) {
 		const manifest = readVerifiedRunManifest(runDir);
@@ -493,4 +516,37 @@ export async function waitForVerifiedRunState(runDir: string, state: string) {
 		// oxlint-disable-next-line no-await-in-loop -- poll: each manifest read must follow the previous sleep.
 		await delay(100);
 	}
+}
+
+export function waitForSupervisorExit(runDir: string) {
+	return waitUntil(
+		() => !isPidAlive(readVerifiedRunManifest(runDir).lease?.pid),
+		`the exit of the supervisor of ${runDir}`,
+		RUN_TIMEOUT,
+	);
+}
+
+// WARNING: the supervisor frees the attempts' claims after it wrote the result, so a claim is checked only once the supervisor is gone.
+export async function waitForEndedRun(runDir: string) {
+	const manifest = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
+	await waitForSupervisorExit(runDir);
+
+	return manifest;
+}
+
+interface AttemptCapture {
+	session: string;
+	worktreeEnv: Record<string, string | null>;
+}
+
+export async function waitForAttemptCaptures(captureDir: string, count: number) {
+	const captures = () => readdirSync(captureDir).filter((name) => name.startsWith("argv-"));
+
+	await waitUntil(() => captures().length >= count, `${count} started attempts in ${captureDir}`, RUN_TIMEOUT);
+
+	return captures().map((name) => {
+		const capture: AttemptCapture = JSON.parse(readFileSync(join(captureDir, name), "utf8"));
+
+		return capture;
+	});
 }

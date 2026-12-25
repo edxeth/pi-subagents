@@ -107,11 +107,7 @@ void describe("verified-run client guards (manifest-only)", () => {
 	void it("wait rejects with a timeout error after timeoutMs on a never-settling run", async () => {
 		const runDir = makeRunDir("wait-timeout");
 		baseManifest(runDir);
-		const controller = new AbortController();
-		const wait = waitForVerifiedRunResult(runDir, { timeoutMs: 15, signal: controller.signal });
-		const guard = setTimeout(() => controller.abort("cleanup"), 2_000);
-		await assert.rejects(wait, (error: Error) => /Timed out waiting for verified run/.test(error.message));
-		clearTimeout(guard);
+		await assert.rejects(waitForVerifiedRunResult(runDir, { timeoutMs: 15 }), /Timed out waiting for verified run/);
 	});
 
 	void it("wait resolves with the terminal manifest when the run settles before timeoutMs", async () => {

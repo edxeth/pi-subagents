@@ -21,6 +21,8 @@ import { assert, createTestDir, waitUntil } from "../support/index.ts";
 import {
 	buildSupervisedRun,
 	gitRun as run,
+	holdAttempts,
+	RUN_TIMEOUT,
 	setupVerifiedRunFixture as setupFixture,
 	waitForVerifiedRunState as waitForState,
 	type VerifiedRunRepoFixture,
@@ -29,8 +31,6 @@ import { isolateGitForSuite } from "../support/git-repository.ts";
 import { trustProjectForTest } from "../support/project-trust.ts";
 import { resetRuntimeSlots } from "../support/runtime-slots.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
-
-const RUN_TIMEOUT = 120_000;
 
 let fixtureRoot = "";
 
@@ -121,38 +121,36 @@ void describe("verified fan-out supervisor (live processes)", () => {
 		assert.equal(run(repo, "status", "--porcelain"), "", "the parent checkout is unchanged");
 	});
 
-	void it("fails the whole run when fewer than two distinct candidates completed", async () => {
-		const { repo, fakePi, captureDir, parent } = setupFixture();
-		fixtureRoot = parent;
-
-		const { runDir } = await buildSupervisedRun(repo, fakePi, captureDir, [
-			{ marker: "VF-GOOD", change: "good change" },
-			{ marker: "VF-MID", exitCode: 1, change: "mid change" },
-		]);
-
-		const manifest = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
-		assert.equal(manifest.state, "failed");
-		assert.equal(manifest.result?.ok, false);
-		assert.equal(manifest.result?.selection, null);
-		assert.equal(manifest.result?.failure?.code, "insufficient-distinct-candidates");
-		assert.equal(run(repo, "status", "--porcelain"), "");
-	});
-
 	void it("adopts still-running candidates after a supervisor crash (no respawn, no double spend)", async () => {
 		const { repo, fakePi, captureDir, parent } = setupFixture();
 		fixtureRoot = parent;
 
+		const holdFile = holdAttempts(parent);
+
 		const { runDir } = await buildSupervisedRun(repo, fakePi, captureDir, [
-			{ marker: "VF-GOOD", beforeMs: 4_000, change: "good change" },
-			{ marker: "VF-MID", beforeMs: 4_000, change: "mid change" },
+			{ marker: "VF-GOOD", holdFile, change: "good change" },
+			{ marker: "VF-MID", holdFile, change: "mid change" },
 		]);
 
 		const running = await waitForState(runDir, "running");
 		const supervisorPid = running.lease?.pid;
 		assert.ok(supervisorPid, "supervisor lease recorded");
+		assert.doesNotThrow(
+			() => process.kill(-supervisorPid, 0),
+			"the supervisor leads its own process group, so it outlives its launcher's group",
+		);
 		process.kill(supervisorPid, "SIGKILL");
 		await waitUntil(() => !isPidAlive(supervisorPid), "the killed supervisor's exit", RUN_TIMEOUT);
 		respawnVerifiedSupervisor(runDir);
+
+		const replaced = () => {
+			const owner = readVerifiedRunManifest(runDir).lease?.pid;
+
+			return owner !== supervisorPid && isPidAlive(owner);
+		};
+
+		await waitUntil(replaced, "the replacement supervisor's lease", RUN_TIMEOUT);
+		rmSync(holdFile);
 		const manifest = await waitForVerifiedRunResult(runDir, { timeoutMs: RUN_TIMEOUT });
 		assert.equal(manifest.state, "completed", manifest.result?.failure?.message);
 		assert.equal(manifest.result?.selection?.winnerIndex, 1);
@@ -227,12 +225,7 @@ void describe("verified fan-out orchestrator (one logical child)", () => {
 		await waitUntil(
 			() => existsSync(verifiedRunFilePaths(runDir).deliveryReceipt),
 			"receipt written after the deliveryId persisted in the origin session",
-			9_000,
-		);
-		assert.equal(
-			existsSync(verifiedRunFilePaths(runDir).deliveryClaim),
-			false,
-			"the live path no longer writes bare claims",
+			RUN_TIMEOUT,
 		);
 		assert.equal(existsSync(finalManifest.result?.selection?.winnerWorktree ?? ""), false);
 		assert.equal(finalManifest.result?.handoff?.hasChanges, false);

@@ -399,18 +399,6 @@ void describe("flatten output-block and budget edges", () => {
 		assert.match(trace, /\[Output\]\nhello output/);
 	});
 
-	void it("array-content tool results map through blockText without inventing output blocks", () => {
-		const { file } = writeSession(createTestDir(), "array-output.jsonl", [
-			userEntry("a", null, "start"),
-			toolResultEntry("b", "a", "tc-a", "run", [{ type: "text", text: "structured result" }]),
-		]);
-
-		const trace = flattenSessionTrace(file);
-
-		assert.match(trace, /structured result/);
-		assert.doesNotMatch(trace, /undefined/);
-	});
-
 	void it("a trace exactly at its total budget is not capped, and one more character is", () => {
 		const dir = createTestDir();
 

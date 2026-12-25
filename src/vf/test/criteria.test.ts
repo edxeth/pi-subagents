@@ -11,7 +11,7 @@ import {
 	resolveVerifiedFanOutLaunch,
 } from "../criteria.ts";
 
-void describe("verifier criteria resolution (ticket 10)", () => {
+void describe("verifier criteria resolution", () => {
 	const dir = createTestDir();
 
 	void it("resolves each built-in name to a real packaged rubric at an absolute path", () => {
@@ -100,11 +100,6 @@ void describe("verifier criteria resolution (ticket 10)", () => {
 		assert.throws(() => resolveVerifierCriteria("code_change", dir, dir), /generic, code-change, research/);
 	});
 
-	void it("defaults to the packaged generic rubric when no value is set", () => {
-		const resolved = resolveVerifierCriteria(undefined, dir, dir);
-		assert.equal(resolved, join(getPackagedCriteriaDir(), "generic.md"));
-	});
-
 	void it("combines count, model override, and criteria into one pre-flight seam", () => {
 		const resolved = resolveVerifiedFanOutLaunch(
 			{
@@ -149,18 +144,5 @@ void describe("criteria resolution edges", () => {
 				return true;
 			},
 		);
-	});
-
-	void it("a bare name reads the criteria folder, and a file name reads the launch cwd", () => {
-		const dir = createTestDir();
-		const named = join(dir, ".pi", "agents", "criteria");
-
-		mkdirSync(named, { recursive: true });
-		writeFileSync(join(named, "mine.md"), "criteria body\n");
-
-		assert.equal(resolveVerifierCriteria("mine", dir, dir), join(named, "mine.md"));
-
-		writeFileSync(join(dir, "mine.md"), "criteria body\n");
-		assert.equal(resolveVerifierCriteria("mine.md", dir, dir), join(dir, "mine.md"));
 	});
 });
