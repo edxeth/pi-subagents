@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import * as fc from "fast-check";
 import { takeMoveReceipt, writeMoveReceipt } from "../inbox.ts";
 import type { JsonObject } from "../../session/session-json.ts";
@@ -65,10 +65,14 @@ void describe("a move receipt proves only what it decodes to (review F5)", () =>
 		for (const receipt of [{}, { moved: "yes" }, { moved: false }, { moved: false, reason: "" }, { reason: "x" }]) {
 			assert.equal(readStored(receipt)?.kind, "unreadable", JSON.stringify(receipt));
 		}
+	});
 
-		assert.deepEqual(readStored({ moved: false, reason: "that bash call already ended" }), {
-			kind: "not moved",
-			reason: "that bash call already ended",
-		});
+	void it("hands a refusal to the sender once and removes it", () => {
+		const inbox = join(createTestDir(), "child.jsonl.inbox");
+
+		writeMoveReceipt(inbox, ID, { moved: false, reason: "that bash call already ended" });
+		assert.deepEqual(takeMoveReceipt(inbox, ID), { kind: "not moved", reason: "that bash call already ended" });
+		assert.equal(takeMoveReceipt(inbox, ID), undefined);
+		assert.deepEqual(readdirSync(join(inbox, "receipts")), []);
 	});
 });

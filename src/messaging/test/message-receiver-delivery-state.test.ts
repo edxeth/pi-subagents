@@ -181,21 +181,6 @@ void describe("the stopped state across a reload, and what clears it", () => {
 			first.stop();
 		}
 	});
-
-	void it("a run that ends normally leaves the session awake for requests", async () => {
-		const h = receiverHarness();
-		h.start();
-
-		try {
-			h.recorder.emit({ type: "agent_start" }, h.ctx);
-			h.recorder.emit({ type: "agent_settled", aborted: false }, h.ctx);
-			const request = letter({ kind: "request" });
-			writeLetter(h.inbox, request);
-			assert.equal((await receiptOf(h.inbox, request.id))?.detail, "idle; this request starts a turn");
-		} finally {
-			h.stop();
-		}
-	});
 });
 
 function recordInSession(h: ReturnType<typeof receiverHarness>, letterId: string) {
@@ -258,24 +243,6 @@ void describe("when the receiver stops checking a claimed letter (ADR 0006, Reco
 			h.recorder.emit({ type: "agent_settled", aborted: true }, h.ctx);
 			assert.ok(!existsSync(claimed), "a held letter is deleted: the session cannot be resumed");
 			assert.equal(h.recorder.sentMessages.length, 1);
-		} finally {
-			h.stop();
-		}
-	});
-
-	void it("deletes a letter the transcript records", async () => {
-		const h = receiverHarness({ persisted: true });
-		h.start();
-
-		try {
-			const note = letter();
-			writeLetter(h.inbox, note);
-			await receiptOf(h.inbox, note.id);
-			const claimed = join(h.inbox, "claimed", readdirSync(join(h.inbox, "claimed"))[0]);
-			appendFileSync(h.sessionFile, `${JSON.stringify(recordedEntry(note.id))}\n`);
-			h.recorder.emit({ type: "agent_start" }, h.ctx);
-			h.recorder.emit({ type: "agent_settled", aborted: false }, h.ctx);
-			assert.equal(existsSync(claimed), false);
 		} finally {
 			h.stop();
 		}

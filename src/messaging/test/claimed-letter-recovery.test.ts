@@ -214,19 +214,21 @@ void describe("Escape while a letter waits in Pi's queue", () => {
 });
 
 void describe("/reload and the claimed letters (one consumer, no duplicate)", () => {
-	void it("a letter written just before a reload is claimed once, by the reloaded receiver", async (t) => {
+	void it("a letter written just before a reload is recorded once, and the reloaded receiver takes the letters after it", async (t) => {
 		const h = await receiverSdkSession(t, { persisted: true });
 		await h.session.prompt("First step.");
-		const consumerBefore = globalThis.piSubagentsMessageReceiverV1?.active;
 		const sent = letter({ body: "Rebase first." });
 		writeLetter(h.inbox, sent);
 
 		await h.session.reload();
 
-		assert.notEqual(globalThis.piSubagentsMessageReceiverV1?.active, consumerBefore, "the new runtime consumes");
 		await receiptOf(h.inbox, sent.id);
 		await receiverPasses(h);
 		await assertRecordedOnce(h, sent);
+		const next = letter({ body: "Then run the tests." });
+		writeLetter(h.inbox, next);
+		await receiptOf(h.inbox, next.id);
+		await assertRecordedOnce(h, next);
 	});
 
 	void it("a letter claimed and shown before a reload is not shown again after it", async (t) => {

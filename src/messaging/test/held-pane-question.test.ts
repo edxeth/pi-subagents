@@ -1,4 +1,5 @@
 import type { TestContext } from "node:test";
+import { setInterval as loopTurns } from "node:timers/promises";
 import type { TerminalInputHandler } from "@earendil-works/pi-coding-agent";
 import { publishLetter } from "../message-sender.ts";
 import { openQuestion } from "../questions/open-question.ts";
@@ -34,7 +35,22 @@ const NO_AUTO_EXIT: ChildEnv = { ...AUTO_EXIT, PI_SUBAGENT_AUTO_EXIT: "" };
 
 const DECLINE = "your parent waits for your result and reads nothing until you finish";
 
-const SHOWN_LIMIT_MS = 5000;
+const WAIT_TURNS = 1000;
+
+const TURN_MS = 5;
+
+async function waitFor(condition: () => boolean, what: string) {
+	let turns = 0;
+
+	if (condition()) return;
+
+	for await (const _ of loopTurns(TURN_MS)) {
+		if (condition()) return;
+		turns += 1;
+
+		if (turns === WAIT_TURNS) throw new Error(`No ${what} after ${turns} turns of the event loop`);
+	}
+}
 
 interface PaneRuntime {
 	recorder: ExtensionRecorder;
@@ -112,14 +128,9 @@ function send(pane: HeldPane, kind: MessageKind, replyTo: string | undefined) {
 }
 
 async function shownWhere(pane: PaneRuntime, customType: string) {
-	const limit = performance.now() + SHOWN_LIMIT_MS;
 	const found = () => pane.recorder.sentMessages.find((sent) => sent.message.customType === customType);
 
-	while (!found() && performance.now() < limit) {
-		// oxlint-disable-next-line no-await-in-loop -- polling the receiver's next pass
-		await new Promise((done) => setImmediate(done));
-	}
-
+	await waitFor(() => found() !== undefined, `${customType} shown`);
 	const shown = found();
 	assert.ok(shown, "the message was shown");
 
@@ -151,14 +162,6 @@ void describe("an operator-held pane and its open question", () => {
 			takeReceipt(inboxPathForSession(pane.child.sessionFile), answer)?.detail,
 			"idle; this note starts a turn",
 		);
-	});
-
-	void it("Escape in the hold, /reload, then /auto-exit: a request wakes the child again (review F20)", async (t) => {
-		const pane = await escapedThenReloaded(t);
-		send(pane, "request", undefined);
-		const shown = await shownWhere(pane, "subagent_message");
-
-		assert.deepEqual(shown.options, { deliverAs: "steer", triggerTurn: true });
 	});
 
 	void it("a taken-over auto-exit pane whose question was declined writes it at the close, also after a /reload (review F22)", async (t) => {

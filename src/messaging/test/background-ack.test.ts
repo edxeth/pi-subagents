@@ -183,23 +183,8 @@ void describe("the sender's result for kind background (plan section 3, review F
 		assert.equal(result.state, notMovedState("the move code could not be loaded: boom", SILENT_DELIVERY));
 	});
 
-	void it("reads a move receipt that cannot be read as not confirmed, never as a failure of the send (review F5)", async () => {
-		const recipient = scout();
-		const receipts = join(recipient.inbox, "receipts");
-
-		mkdirSync(receipts, { recursive: true });
-		writeFileSync(join(receipts, `${ID}.moved.json`), "[1]\n");
-		const result = await backgroundResult(recipient, accepted(MOVING), NOTE, SHORT_WAIT);
-
-		assert.match(
-			result.text,
-			/^Move asked of scout: not confirmed\. Its move receipt could not be read: Unreadable move receipt: /,
-		);
-		assert.equal(result.state, unconfirmedState(NOTE_DELIVERED));
-	});
-
-	void it("reports a receipt without a verdict, or a moved one without its facts, as not confirmed, never as Not moved or with an invented job id (review F5)", async () => {
-		for (const partial of [{}, { moved: true }, { moved: true, jobId: "j-3f2a" }, { moved: false }]) {
+	void it("reports a receipt that is no object, has no verdict or is a moved one without its facts as not confirmed, never as Not moved or with an invented job id (review F5)", async () => {
+		for (const partial of [[1], {}, { moved: true }, { moved: true, jobId: "j-3f2a" }, { moved: false }]) {
 			const recipient = scout();
 
 			const receipts = join(recipient.inbox, "receipts");
@@ -211,7 +196,7 @@ void describe("the sender's result for kind background (plan section 3, review F
 
 			assert.match(
 				result.text,
-				/^Move asked of scout: not confirmed\. Its move receipt could not be read: /,
+				/^Move asked of scout: not confirmed\. Its move receipt could not be read: Unreadable move receipt: /,
 				JSON.stringify(partial),
 			);
 			assert.doesNotMatch(result.text, /job \?|Not moved/);

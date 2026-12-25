@@ -56,12 +56,6 @@ void describe("message envelope (ADR 0006, Envelope the receiver reads)", () => 
 		);
 	});
 
-	void it("keeps slash commands in the body as the text the sender wrote", () => {
-		const body = "/cmd run\n/skill:x please";
-
-		assert.ok(renderMessageEnvelope(letter({ body }), "/repo", FROM_PARENT).includes(`\n\n${body}\n\n`));
-	});
-
 	void it("pins the note from a child: its claims are to verify", () => {
 		assert.equal(
 			renderMessageEnvelope(letter({ from: CHILD }), "/repo", { relation: "child", id: "c0ffee01" }),

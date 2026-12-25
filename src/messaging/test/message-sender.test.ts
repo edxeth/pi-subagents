@@ -1,9 +1,10 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import type { TestContext } from "node:test";
 import { installMessageReceiver } from "../message-receiver.ts";
 import { outgoingMessageRefusal, sendLetter } from "../message-sender.ts";
 import { claimLetter, inboxPathForSession, type LetterSender, listPendingLetters, writeReceipt } from "../inbox.ts";
-import { assert, createTestDir, describe, it, waitUntil } from "../../../test/support/index.ts";
+import { assert, createTestDir, describe, it } from "../../../test/support/index.ts";
 import { extensionContext } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
 import { sessionShutdownEvent, sessionStartEvent } from "../../../test/support/extension-events.ts";
@@ -12,18 +13,13 @@ const SENDER: LetterSender = { inbox: "/s/root.jsonl.inbox", name: "root", agent
 
 const SHORT_WAIT = { timeoutMs: 150 };
 
-void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
-	void it("refuses before writing a question to a child, and lets a body of any size pass", () => {
-		assert.equal(
-			outgoingMessageRefusal({ kind: "question", body: "?", replyTo: undefined }, "child"),
-			'Refused: a question goes only from a child to its own parent. Use kind "request" to ask for an answer.',
-		);
-		assert.equal(
-			outgoingMessageRefusal({ kind: "request", body: "x".repeat(100_000), replyTo: undefined }, "child"),
-			undefined,
-		);
-	});
+const RECEIPT_WAIT = { timeoutMs: 2000 };
 
+function freezeReceiptDeadline(t: TestContext) {
+	t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+}
+
+void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 	void it("lets an interrupt go only to the sender's own child (plan section 4)", () => {
 		const interrupt = { kind: "interrupt" as const, body: "Stop.", replyTo: undefined };
 
@@ -37,16 +33,17 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 		}
 	});
 
-	void it("lets a question to the parent pass, refuses one to any other member, whatever its size", () => {
-		assert.equal(outgoingMessageRefusal({ kind: "question", body: "?", replyTo: undefined }, "parent"), undefined);
-		assert.equal(
-			outgoingMessageRefusal({ kind: "question", body: "?", replyTo: undefined }, "other"),
-			'Refused: a question goes only from a child to its own parent. Use kind "request" to ask for an answer.',
-		);
-		assert.equal(
-			outgoingMessageRefusal({ kind: "question", body: "x".repeat(2049), replyTo: undefined }, "child"),
-			'Refused: a question goes only from a child to its own parent. Use kind "request" to ask for an answer.',
-		);
+	void it("lets a question to the parent pass, and refuses one to any other member", () => {
+		const question = { kind: "question" as const, body: "?", replyTo: undefined };
+
+		assert.equal(outgoingMessageRefusal(question, "parent"), undefined);
+
+		for (const relation of ["child", "other"] as const) {
+			assert.equal(
+				outgoingMessageRefusal(question, relation),
+				'Refused: a question goes only from a child to its own parent. Use kind "request" to ask for an answer.',
+			);
+		}
 	});
 
 	void it("refuses before writing a reply_to that is not a message id", () => {
@@ -61,7 +58,8 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 		assert.equal(outgoingMessageRefusal({ kind: "note", body: "ok", replyTo: "m-1a2b3c4d" }, "child"), undefined);
 	});
 
-	void it("reports accepted with the state the child's receiver names", async () => {
+	void it("reports accepted with the state the child's receiver names", async (t) => {
+		freezeReceiptDeadline(t);
 		const sessionFile = join(createTestDir(), "child.jsonl");
 		const recorder = new ExtensionRecorder();
 		installMessageReceiver(
@@ -86,7 +84,7 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 				{ label: "scout", inbox: inboxPathForSession(sessionFile) },
 				SENDER,
 				{ kind: "note", body: "Use v2.", replyTo: undefined },
-				{ timeoutMs: 2000 },
+				RECEIPT_WAIT,
 			);
 
 			assert.equal(receipt.verdict, "accepted");
@@ -107,12 +105,8 @@ void describe("sending a letter to a child (ADR 0006, Receipts)", () => {
 			{ label: "scout", inbox: inboxPathForSession(sessionFile) },
 			SENDER,
 			{ kind: "note", body: "x", replyTo: undefined },
-			{
-				timeoutMs: 2000,
-			},
+			RECEIPT_WAIT,
 		);
-
-		await waitUntil(() => listPendingLetters(inbox).length > 0, "the sender's letter", 2000);
 
 		const claimed = claimLetter(inbox, listPendingLetters(inbox)[0]);
 		assert.ok(claimed);

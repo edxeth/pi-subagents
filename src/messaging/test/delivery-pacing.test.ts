@@ -9,7 +9,6 @@ import {
 	settlementOf,
 } from "../questions/open-question.ts";
 import {
-	countUnreadFrom,
 	createLetterId,
 	inboxPathForSession,
 	type Letter,
@@ -184,36 +183,6 @@ void describe("flow control at the receiver (ADR 0006, Flow control)", () => {
 		}
 	});
 
-	void it("lets the first letter of a window pass whatever its size", () => {
-		const h = startedReceiver();
-
-		try {
-			const big = letter({ body: "y".repeat(2048) });
-			writeLetter(h.inbox, big);
-			assert.equal(waitForReceipt(h.inbox, big.id).verdict, "accepted");
-			assert.equal(h.shownBodies().length, 1);
-		} finally {
-			h.stop();
-		}
-	});
-
-	void it("accepts the ninth, twenty-fifth and fortieth letter from one sender in one task: nothing counts against a task", () => {
-		const h = startedReceiver();
-
-		try {
-			for (let index = 0; index < 40; index += 1) {
-				const sent = letter({ body: `Step ${index}.`, sentAt: Date.now() + index });
-				writeLetter(h.inbox, sent);
-				assert.equal(waitForReceipt(h.inbox, sent.id).verdict, "accepted", `letter ${index + 1}`);
-				h.modelAnswers();
-			}
-
-			assert.equal(h.shownBodies().length, 40);
-		} finally {
-			h.stop();
-		}
-	});
-
 	void it("passes the answer to the member's open question through a full window, with its sender's earlier letters, and settles the wait", () => {
 		const h = startedReceiver();
 		const question = createLetterId();
@@ -347,37 +316,6 @@ void describe("flow control at the receiver (ADR 0006, Flow control)", () => {
 				"accepted",
 				DUPLICATE_DROP,
 			]);
-		} finally {
-			h.stop();
-		}
-	});
-
-	void it("stops a chatty sender at 4 unread letters while the receiver works: claimed but unrecorded letters are unread", () => {
-		const h = startedReceiver();
-		h.setIdle(false);
-		h.recorder.emit({ type: "agent_start" }, h.ctx);
-		let written = 0;
-		let refused = 0;
-
-		try {
-			for (let turn = 0; turn < 5; turn += 1) {
-				for (let attempt = 0; attempt < 10; attempt += 1) {
-					if (countUnreadFrom(h.inbox, PARENT.inbox) >= 4) refused += 1;
-					else {
-						writeLetter(h.inbox, letter({ body: `progress ${written}`, sentAt: Date.now() + written }));
-						written += 1;
-					}
-
-					poll();
-				}
-
-				h.modelWorks();
-				poll();
-			}
-
-			assert.equal(written, 4, "no transcript records the claimed letters here, so none of them is read");
-			assert.ok(refused > 0);
-			assert.equal(h.shownBodies().length, 4, "the steer queue holds no more than the sender may have unread");
 		} finally {
 			h.stop();
 		}

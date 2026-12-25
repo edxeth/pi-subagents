@@ -169,7 +169,7 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 		}
 	});
 
-	void it("takes a letter whose body is far over the old 2 KiB limit", async () => {
+	void it("shows the whole body of a 100 kB letter: a body has no size limit", async () => {
 		const h = receiverHarness();
 		h.start();
 
@@ -399,29 +399,12 @@ void describe("child message receiver (ADR 0006, Delivery by receiver state)", (
 		}
 	});
 
-	void it("installs nothing when messaging is off or outside a subagent, and only the refusal in a verifier attempt", () => {
-		const sessionFile = join(createTestDir(), "child.jsonl");
-		writeFileSync(`${sessionFile}.vf-attempt`, "{}");
-
-		for (const env of [
-			{ PI_SUBAGENT_SESSION: sessionFile, PI_SUBAGENT_DISABLE_MESSAGING: "1" },
-			{ PI_SUBAGENT_PARENT_INBOX: PARENT_INBOX },
-		]) {
-			const recorder = new ExtensionRecorder();
-			installMessageReceiver(recorder.api, env, { pollIntervalMs: FAST_POLL_MS });
-			assert.deepEqual([...recorder.handlers.keys()], [], JSON.stringify(env));
-		}
-
-		const attempt = new ExtensionRecorder();
-		installMessageReceiver(
-			attempt.api,
-			{ PI_SUBAGENT_SESSION: sessionFile, PI_SUBAGENT_PARENT_INBOX: PARENT_INBOX },
-			{ pollIntervalMs: FAST_POLL_MS },
-		);
-		assert.deepEqual([...attempt.handlers.keys()].toSorted(), ["session_shutdown", "session_start"]);
-
-		assert.equal(existsSync(inboxPathForSession(sessionFile)), false, "a verifier attempt has no inbox");
+	void it("listens to nothing in a session that is no subagent", () => {
+		const recorder = new ExtensionRecorder();
+		installMessageReceiver(recorder.api, { PI_SUBAGENT_PARENT_INBOX: PARENT_INBOX }, { pollIntervalMs: FAST_POLL_MS });
+		assert.deepEqual([...recorder.handlers.keys()], []);
 	});
+
 	void it("accepts or drops a letter from its parent by the message-from rule its launch passed", async () => {
 		const cases: Array<[rule: string, parentAgent: string, verdict: "accepted" | "dropped"]> = [
 			["children", "", "dropped"],

@@ -89,7 +89,8 @@ void describe("a wait for a child's result and its open question (ticket 14)", (
 		assert.equal(running.resultOwner, undefined);
 	});
 
-	void it("waits once the reply is out, and refuses again while the reply was dropped", async () => {
+	void it("waits once the reply is out, and refuses again while the reply was dropped", async (t) => {
+		t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
 		const running = runningChild(Date.now());
 		setRunningSubagent(running);
 		showQuestion(running);

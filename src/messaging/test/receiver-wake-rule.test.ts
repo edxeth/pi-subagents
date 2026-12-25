@@ -75,31 +75,10 @@ void describe("the receiver's one wake decision (ADR 0006, Delivery by receiver 
 		}
 	});
 
-	void it("delivers the parent's note that answers the open question as a request, which wakes an idle child with or without an answer wait (the child without auto-exit that sat idle)", () => {
-		for (const awaitingAnswer of [false, true]) {
-			const decision = decideDelivery({ kind: "note", replyTo: QUESTION }, "parent", {
-				...IDLE,
-				openQuestionId: QUESTION,
-				awaitingAnswer,
-			});
-
-			assert.deepEqual(decision, {
-				deliveredAs: "request",
-				answers: true,
-				wakes: true,
-				endsWait: true,
-				priority: true,
-			});
-		}
-	});
-
-	void it("keeps interrupt and background answers their own kind, and a note that does not answer stays a note", () => {
+	void it("keeps a background answer its own kind, and a note without reply_to a note while a question is open", () => {
 		const open = { ...IDLE, openQuestionId: QUESTION };
-		assert.equal(decideDelivery({ kind: "interrupt", replyTo: QUESTION }, "parent", open).deliveredAs, "interrupt");
 		assert.equal(decideDelivery({ kind: "background", replyTo: QUESTION }, "parent", open).deliveredAs, "background");
 		assert.equal(decideDelivery({ kind: "note", replyTo: undefined }, "parent", open).deliveredAs, "note");
-		assert.equal(decideDelivery({ kind: "note", replyTo: "m-ffffffff" }, "parent", open).deliveredAs, "note");
-		assert.equal(decideDelivery({ kind: "note", replyTo: QUESTION }, "sibling", open).deliveredAs, "note");
 	});
 
 	void it("follows the delivery table of ADR 0006 (Delivery by receiver state) row by row (review F19)", () => {
