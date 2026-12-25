@@ -1,3 +1,4 @@
+import type { SessionEntryLike } from "../../src/session/session.ts";
 import { existsSync, writeFileSync } from "node:fs";
 import { getTerminalAssistantSummary } from "../../src/child-run/watch/terminal-summary.ts";
 import { resolveResumeLaunchMetadataForInvocation } from "../../src/resume/resume-invocation.ts";
@@ -9,7 +10,6 @@ import {
 	type SubagentSessionMode,
 	writeSubagentLaunchMetadataEntry,
 } from "../../src/session/session-files.ts";
-import type { SessionEntryLike } from "../../src/types.ts";
 
 export function seedChildSession(
 	mode: Exclude<SubagentSessionMode, "standalone">,

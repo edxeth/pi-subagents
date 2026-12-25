@@ -1,3 +1,4 @@
+import { waitForSubagent } from "../../src/child-run/wait-result.ts";
 import { afterEach, describe, it } from "node:test";
 import { routeSubagentOutcome } from "../../src/child-run/result-router.ts";
 import {
@@ -14,7 +15,6 @@ import { RENDER_KEY_HINTS, rendererTheme } from "../support/theme.ts";
 import { stripAnsi } from "../support/overlay-harness.ts";
 import { recordingParent } from "../support/parent-messages.ts";
 import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
-import { waitForSubagent } from "../../src/wiring.ts";
 
 type ParentMessage = ReturnType<typeof recordingParent>["sent"][number];
 

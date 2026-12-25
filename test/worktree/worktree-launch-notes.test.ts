@@ -1,3 +1,4 @@
+import { getLaunchedSubagentResult } from "../../src/child-run/wait-result.ts";
 import type { TextContent } from "@earendil-works/pi-ai";
 import type { AgentDefaults } from "../../src/agents/definitions.ts";
 import { formatResumedSubagentText } from "../../src/child-run/running-registry.ts";
@@ -8,7 +9,6 @@ import { afterEach, assert, describe, it } from "../support/index.ts";
 import { toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { sampleRecord } from "../support/worktree-records.ts";
-import { getLaunchedSubagentResult } from "../../src/wiring.ts";
 import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
 
 isolateAmbientSpawnGrant();

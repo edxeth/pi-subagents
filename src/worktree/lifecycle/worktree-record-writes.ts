@@ -1,5 +1,13 @@
-import type { RunningChildWorktree } from "../../types.ts";
-import { type WorktreeLifecycleState, writeRecord } from "../record.ts";
+import type { Claim } from "../claim.ts";
+import { type WorktreeLifecycleState, type WorktreeRecord, writeRecord } from "../record.ts";
+
+export interface RunningChildWorktree {
+	claim: Claim;
+	record: WorktreeRecord;
+	recordsFolder: string;
+	commonDir: string;
+	writeRecord?: (folder: string, record: WorktreeRecord) => Promise<void>;
+}
 
 declare global {
 	var piSubagentsWorktreeRecordWritesV1: WeakMap<RunningChildWorktree, Promise<void>> | undefined;

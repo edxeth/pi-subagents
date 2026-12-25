@@ -1,9 +1,9 @@
+import { waitForSubagent } from "../../src/child-run/wait-result.ts";
 import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { ChildProcess } from "node:child_process";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
 import { watchSubagentWithRuntime } from "../../src/child-run/watch/interactive-watch.ts";
 import { routeSubagentOutcome } from "../../src/child-run/result-router.ts";
-import { waitForSubagentResult } from "../../src/child-run/wait-result.ts";
 import { buildCompletedSubagentResult, cacheCompletedSubagentResult } from "../../src/child-run/state.ts";
 import type { PollResult } from "../../src/mux/poll.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
@@ -74,7 +74,7 @@ async function deliveredTexts(running: RunningSubagent, result: SubagentResult) 
 	});
 	cacheCompletedSubagentResult(running, result);
 
-	const waited = await waitForSubagentResult({ id: running.id }, () =>
+	const waited = await waitForSubagent({ id: running.id }, undefined, () =>
 		assert.fail("a wait for a finished child stops nothing"),
 	);
 

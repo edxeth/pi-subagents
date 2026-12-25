@@ -4,7 +4,7 @@ import { type BusySpan, followBusySpan } from "./busy-span.ts";
 import { formatElapsedSince, nextElapsedChangeAt } from "../text/elapsed-format.ts";
 import { rosterChanged } from "../agents/roster-change.ts";
 import type { PanelCollapse } from "./panel-collapse.ts";
-import { type PanelPalette, panelPalette, SEPARATOR } from "./panel-palette.ts";
+import { type PanelPalette, panelPalette, SEPARATOR, type WidgetThemeLike } from "./panel-palette.ts";
 import { createWidgetRefresh } from "./widget-refresh.ts";
 import { createWidgetSlot, PANEL_KEYS, textPanel } from "./widget-slot.ts";
 import { registeredContextWindow } from "./model-context-window.ts";
@@ -22,7 +22,7 @@ import {
 import { createTranscriptReader, type TranscriptRun } from "./widget-session-stats.ts";
 import { readVerifiedRunDisplay, type VerifiedCandidateDisplay } from "../vf/widget.ts";
 import { verifiedRunFilePaths } from "../vf/run/types.ts";
-import type { RunningSubagent, WidgetThemeLike } from "../types.ts";
+import type { RunningSubagent } from "../types.ts";
 
 interface WidgetFrame {
 	palette: PanelPalette;

@@ -2,7 +2,7 @@ import { copyFile, mkdtemp, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
-import { getCacheRoot } from "../cache-paths.ts";
+import { CACHE_CONTENT_FOLDERS, getCacheRoot } from "../cache-paths.ts";
 import { ChildWorktreeError } from "./errors.ts";
 import { git, runGit, splitNul, stripFinalNewline } from "./git.ts";
 import { type Checkout, isWithin, realpathOfNearestExisting } from "./paths.ts";
@@ -102,8 +102,6 @@ async function listRepositoriesWithoutCommits(topLevel: string, env: Readonly<Re
 
 	return withoutCommits.flat();
 }
-
-const CACHE_CONTENT_FOLDERS = ["projects", "llm-verifier"] as const;
 
 // WARNING: the cache holds copies of prompts and verified-run environments, which a snapshot must never commit.
 async function cacheFoldersInside(topLevel: string) {

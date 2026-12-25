@@ -1,8 +1,9 @@
+import type { WorktreeRunEndReport } from "./worktree-handback.ts";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { sessionSidecarPath } from "../../session/session-sidecars.ts";
-import type { RunningSubagent, WorktreeRunEndReport } from "../../types.ts";
+import type { RunningSubagent } from "../../types.ts";
 import type { WorktreeRecord } from "../record.ts";
 
 export interface WorktreeSidecar {

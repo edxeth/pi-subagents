@@ -1,5 +1,5 @@
 import { formatElapsed } from "../../text/elapsed-format.ts";
-import type { SubagentResult, SubagentResultMessageDetails, SubagentTimeoutKind } from "../../types.ts";
+import type { SubagentResult, SubagentTimeoutKind } from "../../types.ts";
 
 export function formatTimeoutSeconds(seconds: number) {
 	if (seconds >= 3600 && seconds % 3600 === 0) return `${seconds / 3600}h`;
@@ -10,7 +10,7 @@ export function formatTimeoutSeconds(seconds: number) {
 }
 
 export function getUnconfirmedStopDetails(result: Pick<SubagentResult, "timeoutKillFailed">) {
-	const details: Pick<SubagentResultMessageDetails, "timeoutKillFailed"> = result.timeoutKillFailed
+	const details: Pick<SubagentResult, "timeoutKillFailed"> = result.timeoutKillFailed
 		? { timeoutKillFailed: true }
 		: {};
 
@@ -20,10 +20,8 @@ export function getUnconfirmedStopDetails(result: Pick<SubagentResult, "timeoutK
 export function getTimeoutResultDetails(
 	result: Pick<SubagentResult, "timedOut" | "timedOutAfter" | "timeoutBlocksResume" | "timeoutKillFailed">,
 ) {
-	const details: Pick<
-		SubagentResultMessageDetails,
-		"timedOut" | "timedOutAfter" | "timeoutBlocksResume" | "timeoutKillFailed"
-	> = getUnconfirmedStopDetails(result);
+	const details: Pick<SubagentResult, "timedOut" | "timedOutAfter" | "timeoutBlocksResume" | "timeoutKillFailed"> =
+		getUnconfirmedStopDetails(result);
 
 	if (!result.timedOut) return details;
 	details.timedOut = result.timedOut;

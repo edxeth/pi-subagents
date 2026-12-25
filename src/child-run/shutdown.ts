@@ -1,5 +1,7 @@
-import type { ParentClosePolicy, ParentShutdownAction, RunningSubagent } from "../types.ts";
+import { type ParentMessageSink, suspendParentDelivery } from "../messaging/parent-delivery.ts";
+import type { ParentClosePolicy, RunningSubagent } from "../types.ts";
 import { clearSubagentShutdownTimer, completedSubagentResults, runningSubagents, widgetManager } from "./state.ts";
+import { type CloseRunningSurface, closeRunningSurface } from "./stop-running.ts";
 import { createProcessGroupInspector } from "../process/process-group-liveness.ts";
 import { armGroupKill, signalChildGroup, STOP_CONFIRM_MS, STOP_ESCALATION_MS } from "../process/process-group-stop.ts";
 import {
@@ -8,10 +10,13 @@ import {
 	limitWorktreeRunEnd,
 } from "../worktree/lifecycle/worktree-run-end.ts";
 
-export type ShutdownSubagentsOptions = {
+type ParentShutdownAction = "terminate" | "continue";
+
+interface ShutdownSubagentsOptions {
 	escalationMs?: number;
 	worktreeCaptureBudgetMs?: number;
-};
+	closeSurface?: CloseRunningSurface;
+}
 
 const WORKTREE_CAPTURE_BUDGET_MS = STOP_ESCALATION_MS + STOP_CONFIRM_MS + 4000;
 
@@ -59,8 +64,6 @@ async function settleWorktreeRuns(runs: RunningSubagent[], continued: RunningSub
 		console.warn(`[pi-subagents] giving up child worktrees at parent exit failed: ${failures.join("; ")}`);
 }
 
-type CloseRunningSurface = (running: RunningSubagent) => Promise<void>;
-
 function detachFromParent(running: RunningSubagent) {
 	clearSubagentShutdownTimer(running);
 	running.allowSteerDelivery = false;
@@ -75,6 +78,12 @@ export function releaseVerifiedRunsForReload() {
 		detachFromParent(agent);
 		runningSubagents.delete(agent.id);
 	}
+}
+
+export function keepSubagentsAcrossReload(pi: ParentMessageSink) {
+	suspendParentDelivery(pi);
+	widgetManager.detachContext();
+	releaseVerifiedRunsForReload();
 }
 
 function abortBackgroundSubagent(running: RunningSubagent, escalationMs: number) {
@@ -104,11 +113,8 @@ async function terminateInteractiveSubagent(running: RunningSubagent, closeSurfa
 	}
 }
 
-export async function endSubagentsForParentExit(
-	closeSurface: CloseRunningSurface,
-	options: ShutdownSubagentsOptions = {},
-) {
-	const escalationMs = options.escalationMs ?? STOP_ESCALATION_MS;
+export async function shutdownSubagentsForParentExit(options: ShutdownSubagentsOptions = {}) {
+	const { escalationMs = STOP_ESCALATION_MS, closeSurface = closeRunningSurface } = options;
 	const worktreeRuns: RunningSubagent[] = [];
 	const continuedWorktreeRuns: RunningSubagent[] = [];
 

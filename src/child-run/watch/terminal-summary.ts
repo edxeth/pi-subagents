@@ -1,4 +1,4 @@
-import type { SessionContentBlock, SessionEntryLike } from "../../types.ts";
+import type { SessionContentBlock, SessionEntryLike } from "../../session/session.ts";
 
 function terminalAssistantTexts(message: { content?: SessionContentBlock[] }) {
 	return (message.content ?? []).flatMap((block) =>

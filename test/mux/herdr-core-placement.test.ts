@@ -1,3 +1,4 @@
+import type { SurfaceOwner } from "../../src/mux/herdr-core-placement.ts";
 import { existsSync, mkdirSync } from "node:fs";
 import {
 	assert,
@@ -13,7 +14,6 @@ import {
 	writeFileSync,
 } from "../support/index.ts";
 import type * as Placement from "../../src/mux/herdr-core-placement.ts";
-import type { SurfaceOwner } from "../../src/types.ts";
 import { createSurface, releaseGroupedPlacement } from "../support/project.ts";
 
 const APP_LABELS = { "herdr.space": "spa1", "herdr.tab": "tb1" };

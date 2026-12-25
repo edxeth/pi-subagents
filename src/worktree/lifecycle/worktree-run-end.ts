@@ -1,14 +1,15 @@
 import { readRunSidecar, type WorktreeSidecar } from "./worktree-sidecar.ts";
 import { keptForContinuedChildrenReason, readContinuedChildren } from "../keep-marker.ts";
-import type { RunningChildWorktree, RunningSubagent, SubagentResult, WorktreeRunEndReport } from "../../types.ts";
+import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import {
 	captureAndHandBack,
 	type HandedBack,
 	keptFolderNote,
 	runEndFailureNote,
 	unprovenNote,
+	type WorktreeRunEndReport,
 } from "./worktree-handback.ts";
-import { recordWritesSettled, setWorktreeState } from "./worktree-record-writes.ts";
+import { recordWritesSettled, setWorktreeState, type RunningChildWorktree } from "./worktree-record-writes.ts";
 import { proveStopped } from "./worktree-stop-proof.ts";
 
 type RunEndPhase =

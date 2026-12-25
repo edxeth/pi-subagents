@@ -56,12 +56,16 @@ export function isInteractiveAgent(agentDefs: Pick<AgentDefaults, "mode" | "llmA
 	return agentDefs?.mode !== "background" && agentDefs?.llmAsVerifier !== true;
 }
 
+export function lacksInteractivePane(hasUI: boolean) {
+	return hasUI && !isHerdrAppSetup();
+}
+
 export function getHerdrAppLaunchError(
 	params: Partial<Pick<SubagentParamsInput, "agent">>,
 	agentDefs: AgentDefaults | null,
 	hasUI: boolean,
 ) {
-	if (!agentDefs || !hasUI || !isInteractiveAgent(agentDefs) || isHerdrAppSetup()) return null;
+	if (!agentDefs || !isInteractiveAgent(agentDefs) || !lacksInteractivePane(hasUI)) return null;
 
 	return herdrAppRequiredMessage([params.agent ?? "this agent"]);
 }

@@ -1,15 +1,16 @@
 import type { CustomMessageEntry } from "@earendil-works/pi-coding-agent";
 import { formatElapsed } from "../text/elapsed-format.ts";
-import { getEntries, readSessionEntryLike } from "../session/session.ts";
+import {
+	getEntries,
+	readSessionEntryLike,
+	type SessionContentBlock,
+	type SessionEntryLike,
+	type SessionMessageLike,
+	type SessionUsage,
+} from "../session/session.ts";
 import { getSubagentActivityStartIndex } from "../session/session-files.ts";
 import { isJsonObject, type JsonValue, parseJson, readJsonNumber, readJsonString } from "../session/session-json.ts";
-import type {
-	SessionContentBlock,
-	SessionEntryLike,
-	SessionMessageLike,
-	SessionUsage,
-	SubagentCompletionStatus,
-} from "../types.ts";
+import type { SubagentCompletionStatus } from "../types.ts";
 import { buildDetailSection, type DetailRow } from "./detail-section.ts";
 import { compactCount, firstLine } from "./render-helpers.ts";
 

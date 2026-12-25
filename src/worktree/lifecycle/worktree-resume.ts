@@ -1,9 +1,9 @@
+import type { RunningChildWorktree } from "./worktree-record-writes.ts";
 import { mkdir } from "node:fs/promises";
 import { isAbsolute, join, normalize } from "node:path";
 import { type PersistedWorktreeLaunchMetadata, subagentSessionFileId } from "../../session/session-files.ts";
 import { createFromLaunchSnapshot, failureAfterCleanup, ownClaimant, protectedRootsOf } from "./worktree-creation.ts";
 import { assertMayStartNewBranch, resetSidecarForNewBranch } from "./worktree-sidecar.ts";
-import type { RunningChildWorktree } from "../../types.ts";
 import { discardCreatedWorktree, recreateChildWorktree, removeRecreatedWorktree } from "../create.ts";
 import { readBranchTip, runGit, stripFinalNewline } from "../git.ts";
 import { isProcessProvenGone } from "../liveness.ts";

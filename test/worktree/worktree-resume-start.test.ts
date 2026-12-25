@@ -1,7 +1,7 @@
+import { watchBackgroundSubagent, watchSubagent } from "../../src/child-run/watch/child-watch.ts";
 import { existsSync, writeFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/resume/resume-service.ts";
-import { watchBackgroundSubagent, watchSubagent } from "../../src/wiring.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { isProcessProvenGone, type ProcessIdentity } from "../../src/worktree/liveness.ts";
 import { readChildIdentity, writeChildIdentity } from "../../src/worktree/record.ts";
@@ -38,7 +38,6 @@ function resumeRuntime(fixture: Fixture) {
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent,
 		watchSubagent,
-		getWatcherSignal: (_running, controller) => controller.signal,
 		startWidgetRefresh: () => {},
 		getContextWindow: () => undefined,
 		runningSubagents: new Map(),

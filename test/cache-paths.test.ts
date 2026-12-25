@@ -20,7 +20,6 @@ import {
 	getProjectCacheDir,
 	getSessionCacheDir,
 	resolveProjectRoot,
-	resolveSessionCachePath,
 } from "../src/cache-paths.ts";
 import { buildChildContextBoundary, CHILD_CONTEXT_BOUNDARY_SYSTEM_PROMPT } from "../src/launch/context-boundary.ts";
 
@@ -113,10 +112,6 @@ void describe("cache paths", () => {
 		assert.equal(getCacheRoot(), join(agentDir, "cache", "pi-subagents"));
 		assert.equal(getProjectCacheDir(nested), projectDir);
 		assert.equal(getSessionCacheDir(nested, "session-123"), join(projectDir, "sessions", "session-123"));
-		assert.equal(
-			resolveSessionCachePath(nested, "session-123", "prompts/notes.md"),
-			join(projectDir, "sessions", "session-123", "prompts", "notes.md"),
-		);
 	});
 
 	void it("keeps the repo-derived project name when PI_SUBAGENT_CACHE_DIR is set", () => {

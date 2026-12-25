@@ -1,3 +1,4 @@
+import { getLaunchedSubagentResult, waitForSubagent } from "../../child-run/wait-result.ts";
 import { type JsonObject, readJsonString } from "../session-json.ts";
 import { expandSharedPanels } from "../../../test/support/expanded-panels.ts";
 import type { SubagentResult } from "../../types.ts";
@@ -27,7 +28,6 @@ import {
 	routeDetachedCompletion,
 	setRunningSubagent,
 } from "../../../test/support/running-subagents.ts";
-import { getLaunchedSubagentResult, waitForSubagent } from "../../wiring.ts";
 import { getStartedSubagentDetails } from "../../child-run/running-registry.ts";
 import { terminalSummaryAfterLaunch, seedChildSession } from "../../../test/support/child-session-records.ts";
 import { getTerminalAssistantSummary } from "../../child-run/watch/terminal-summary.ts";

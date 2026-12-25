@@ -1,3 +1,6 @@
+import { waitForSubagent } from "../../src/child-run/wait-result.ts";
+import { watchBackgroundSubagent } from "../../src/child-run/watch/child-watch.ts";
+import { launchBackgroundSubagent } from "../../src/launch/process/tracked-launch.ts";
 import { chmodSync, existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { afterEach, describe, it } from "node:test";
@@ -5,7 +8,6 @@ import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { routeSubagentOutcome } from "../../src/child-run/result-router.ts";
 import type { SubagentToolResult } from "../../src/child-run/state.ts";
-import { launchBackgroundSubagent, watchBackgroundSubagent, waitForSubagent } from "../../src/wiring.ts";
 import { finishWorktreeRun } from "../../src/worktree/lifecycle/worktree-run-end.ts";
 import {
 	getWorktreeSidecarPath,

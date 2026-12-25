@@ -1,7 +1,7 @@
+import type { SurfaceOwner } from "../../src/mux/herdr-core-placement.ts";
 import * as fc from "fast-check";
 import type * as Placement from "../../src/mux/herdr-core-placement.ts";
 import type { HerdrPlacementPolicy } from "../../src/mux/herdr-placement-policy.ts";
-import type { SurfaceOwner } from "../../src/types.ts";
 import { HerdrAppModel, PARENT_SPACE, PARENT_TERMINAL, type Size } from "../support/herdr-app-model.ts";
 import { assert, describe, it } from "../support/index.ts";
 

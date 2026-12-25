@@ -1,7 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { shownTitle } from "../command/job-title.ts";
-import type { WidgetThemeLike } from "../../types.ts";
 import { type BackgroundJob, listJobs, subscribeJobs } from "../background-jobs.ts";
 import { cutStyledToCells, cutToCells } from "../../text/cell-fit.ts";
 import { isCoordinatorOnlyTurnStop } from "../../child-run/coordinator-turn-stop.ts";
@@ -10,7 +9,7 @@ import { jobsBusySince } from "../../panel/busy-span.ts";
 import { runningTime } from "../log/child-jobs-view.ts";
 import { escapeControl } from "../../text/document-pages.ts";
 import { installPanelCollapse, type PanelCollapse, panelCollapse } from "../../panel/panel-collapse.ts";
-import { type PanelPalette, panelPalette, WORKING_MARK } from "../../panel/panel-palette.ts";
+import { type PanelPalette, panelPalette, WORKING_MARK, type WidgetThemeLike } from "../../panel/panel-palette.ts";
 import { formatElapsedSince } from "../../text/elapsed-format.ts";
 import { createWidgetSlot } from "../../panel/widget-slot.ts";
 

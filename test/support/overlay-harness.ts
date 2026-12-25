@@ -27,7 +27,6 @@ export function overlayRuntime(overrides: OverlayRuntimeOverrides = {}) {
 		isHerdrAppSetup: () => false,
 		watchBackgroundSubagent: async () => emptyResult(),
 		watchSubagent: async () => emptyResult(),
-		getWatcherSignal: (_running, controller) => controller.signal,
 		startWidgetRefresh: () => {},
 		getContextWindow: () => undefined,
 		runningSubagents: new Map(),

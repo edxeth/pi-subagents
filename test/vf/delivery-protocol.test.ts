@@ -1,3 +1,4 @@
+import { stopRunningSubagent } from "../../src/child-run/stop-running.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -25,8 +26,7 @@ import {
 	initializeSpawnWidthForSession,
 	tryAcquireSlots,
 } from "../../src/launch/spawn-width.ts";
-import { runningSubagents, stopRunningSubagent } from "../../src/wiring.ts";
-import { moduleAbortController } from "../../src/child-run/state.ts";
+import { moduleAbortController, runningSubagents } from "../../src/child-run/state.ts";
 import { isPidAlive } from "../../src/process/pid-liveness.ts";
 import { recordingParent } from "../support/parent-messages.ts";
 import { assert, createTestDir, waitUntil } from "../support/index.ts";

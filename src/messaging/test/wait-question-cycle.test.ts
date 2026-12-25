@@ -1,3 +1,4 @@
+import { waitForSubagent } from "../../child-run/wait-result.ts";
 import { join } from "node:path";
 import { sendLetter } from "../message-sender.ts";
 import { noteChildQuestionShown, unansweredChildQuestion } from "../questions/unanswered-child-questions.ts";
@@ -6,7 +7,6 @@ import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import { detailsOf, textOf } from "../../../test/support/report-details.ts";
 import { afterEach, assert, createTestDir, describe, it } from "../../../test/support/index.ts";
 import { resetSubagentState, setRunningSubagent } from "../../../test/support/running-subagents.ts";
-import { waitForSubagent } from "../../wiring.ts";
 
 const QUESTION_ID = "m-0a0b0c0d";
 

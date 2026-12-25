@@ -1,12 +1,6 @@
 import { readFileSync } from "node:fs";
 import { SUBAGENT_DONE_TOOL_NAME, SUBAGENT_MESSAGE_TOOL_NAME } from "../tools/tool-names.ts";
-import type {
-	SessionContentBlock,
-	SessionEntryLike,
-	SessionMessageLike,
-	SessionUsage,
-	SubagentSummarySource,
-} from "../types.ts";
+import type { SubagentSummarySource } from "../types.ts";
 import {
 	isJsonObject,
 	type JsonObject,
@@ -15,6 +9,38 @@ import {
 	readJsonNumber,
 	readJsonString,
 } from "./session-json.ts";
+
+export interface SessionUsage {
+	totalTokens?: number;
+	input?: number;
+	output?: number;
+	cacheRead?: number;
+	cacheWrite?: number;
+}
+
+export interface SessionContentBlock {
+	type?: string;
+	id?: string;
+	name?: string;
+	text?: string;
+}
+
+export interface SessionMessageLike {
+	role?: string;
+	content?: SessionContentBlock[];
+	usage?: SessionUsage;
+	stopReason?: string;
+	errorMessage?: string;
+	toolCallId?: string;
+	provider?: string;
+	model?: string;
+}
+
+export interface SessionEntryLike {
+	type?: string;
+	timestamp?: unknown;
+	message?: SessionMessageLike;
+}
 
 function getNonEmptyLines(sessionFile: string | number) {
 	return readFileSync(sessionFile, "utf8")

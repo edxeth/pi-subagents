@@ -1,5 +1,6 @@
 import { lstatSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
+import { PROJECTS_CACHE_FOLDER } from "../../cache-paths.ts";
 import { liveMembers } from "../background-job-group.ts";
 import { listJobs } from "../background-jobs.ts";
 import { entriesIfPresent, hasFsCode } from "./fs-errors.ts";
@@ -94,7 +95,9 @@ function holderKeepReason(name: string, read: HolderRead, view: ProcessView) {
 
 // WARNING: a holder in the shared temp folder names its records folder; only <cache folder>/projects/<project>/background-jobs counts, in any cache folder.
 function isCacheRecordsDir(dir: string) {
-	return isAbsolute(dir) && basename(dir) === "background-jobs" && basename(dirname(dirname(dir))) === "projects";
+	return (
+		isAbsolute(dir) && basename(dir) === "background-jobs" && basename(dirname(dirname(dir))) === PROJECTS_CACHE_FOLDER
+	);
 }
 
 function recordsDirsOf(holders: HolderReads) {

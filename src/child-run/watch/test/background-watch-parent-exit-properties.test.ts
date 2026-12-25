@@ -1,9 +1,9 @@
+import { shutdownSubagentsForParentExit } from "../../shutdown.ts";
 import { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { mock } from "node:test";
 import * as fc from "fast-check";
 import { watchBackgroundSubagentWithRuntime } from "../background-watch.ts";
-import { endSubagentsForParentExit } from "../../shutdown.ts";
 import { setRunningSubagent } from "../../../../test/support/running-subagents.ts";
 import { removeEphemeralSession } from "../../../session/ephemeral-session.ts";
 import type { RunningSubagent, SubagentResult } from "../../../types.ts";
@@ -36,7 +36,7 @@ async function advanceClock(ms: number) {
 function exitParent(running: RunningSubagent) {
 	setRunningSubagent(running);
 
-	return endSubagentsForParentExit(() => Promise.resolve(), { escalationMs: 1000 });
+	return shutdownSubagentsForParentExit({ closeSurface: () => Promise.resolve(), escalationMs: 1000 });
 }
 
 async function runScenario({ noSession, detachAt, beforeDetachMs }: Scenario) {

@@ -1,3 +1,4 @@
+import { waitForSubagent } from "../../src/child-run/wait-result.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
@@ -13,7 +14,6 @@ import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { afterEach, assert, describe, it } from "../support/index.ts";
 import { PARENT_INBOX, receiverHarness, textOf, waitFor } from "../support/message-receiver-harness.ts";
 import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
-import { waitForSubagent } from "../../src/wiring.ts";
 
 const QUESTION_ID = "m-0a0b0c0d";
 

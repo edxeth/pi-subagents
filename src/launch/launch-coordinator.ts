@@ -11,7 +11,7 @@ import {
 	writeSubagentLaunchMetadataEntry,
 	writeSubagentModelStateEntries,
 } from "../session/session-files.ts";
-import type { SubagentParamsInput, WorktreeFallback } from "../types.ts";
+import type { SubagentParamsInput } from "../types.ts";
 import { launchedAppendSystemPrompt } from "./append-system.ts";
 import { parseEnvString } from "./process/env.ts";
 import { buildPersistedSubagentLaunchMetadata } from "./launch-metadata.ts";
@@ -34,6 +34,7 @@ import {
 	type ProvisionedChildWorktree,
 	provisionedOwnWorktree,
 	runDiscardingOnFailure,
+	type WorktreeFallback,
 } from "../worktree/lifecycle/worktree-launch.ts";
 
 interface CoordinationOptions {

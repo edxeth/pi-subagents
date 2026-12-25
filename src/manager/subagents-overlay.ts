@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { type Component, Editor, type EditorTheme, Key, matchesKey, type TUI } from "@earendil-works/pi-tui";
 import { trustedAgentProjectCwd } from "../agents/project-agent-trust.ts";
+import type { ChildRunRuntime } from "../child-run/child-run-runtime.ts";
 import { completedSubagentResults } from "../child-run/state.ts";
 import { editorTakesKey } from "../keybindings/editor-key-use.ts";
 import { keysOf, shortcutKeyText } from "../keybindings/extension-keybindings.ts";
@@ -17,7 +18,6 @@ import {
 	renderOrchestratorConfirmation,
 } from "../orchestrator/orchestrator-view.ts";
 import { type ResumeServiceRuntime, resumeSubagentSession } from "../resume/resume-service.ts";
-import type { RunningSubagent, SubagentResult } from "../types.ts";
 import { LIST_TABS } from "./list-tabs.ts";
 import type { ListTabId, OverlayItem, OverlayState, Theme, ViewState } from "./overlay-state.ts";
 import { getMaxScroll, renderDetail } from "./render-detail.ts";
@@ -25,9 +25,8 @@ import { type FooterHint, renderFooter, renderHeader, type TabDef } from "./rend
 import { fitLine } from "./render-helpers.ts";
 import { type ItemList, renderList, scrollToSelection } from "./render-list.ts";
 
-export interface OverlayRuntime extends ResumeServiceRuntime {
+export interface OverlayRuntime extends ResumeServiceRuntime, Pick<ChildRunRuntime, "wireSubagentSteerBack"> {
 	pi: ExtensionAPI;
-	wireSubagentSteerBack: (pi: ExtensionAPI, r: RunningSubagent, p: Promise<SubagentResult>) => void;
 	orchestrator?: OrchestratorController;
 }
 

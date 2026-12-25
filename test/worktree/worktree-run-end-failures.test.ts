@@ -1,8 +1,8 @@
+import { watchBackgroundSubagent } from "../../src/child-run/watch/child-watch.ts";
 import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { routeSubagentOutcome } from "../../src/child-run/result-router.ts";
-import { watchBackgroundSubagent } from "../../src/wiring.ts";
 import { runEndFailureNote } from "../../src/worktree/lifecycle/worktree-handback.ts";
 import { finishWorktreeRun, watchWorktreeRun } from "../../src/worktree/lifecycle/worktree-run-end.ts";
 import { getWorktreeSidecarPath, readWorktreeSidecar } from "../../src/worktree/lifecycle/worktree-sidecar.ts";

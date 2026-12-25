@@ -52,7 +52,6 @@ function serviceRuntime(runningSubagents = new Map<string, RunningSubagent>()) {
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: async () => emptyResult(),
 		watchSubagent: async () => emptyResult(),
-		getWatcherSignal: (_running, controller) => controller.signal,
 		startWidgetRefresh: () => {},
 		getContextWindow: () => undefined,
 		runningSubagents,

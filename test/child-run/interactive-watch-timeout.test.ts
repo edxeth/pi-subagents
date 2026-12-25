@@ -1,9 +1,9 @@
+import { stopChildProcesses } from "../../src/child-run/stop-running.ts";
 import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { createDeadlineClock } from "../../src/child-run/watch/deadline-clock.ts";
 import { watchSubagentWithRuntime } from "../../src/child-run/watch/interactive-watch.ts";
-import { stopRunningSubagentWithDeps } from "../../src/child-run/running-registry.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import { writeSubagentProgressSidecar } from "../../src/session/progress-sidecar.ts";
 import { readSubagentTimeoutSidecar } from "../../src/child-run/timeout/timeout-sidecar.ts";
@@ -942,7 +942,7 @@ void describe("interactive watcher timeout outcome", () => {
 		);
 
 		await settleWithin(entered, 2500, "interactive restart entry");
-		const stopping = stopRunningSubagentWithDeps(running, closeSurface);
+		const stopping = stopChildProcesses(running, closeSurface);
 		releaseRestart();
 		await stopping;
 		const result = await settleWithin(resultPromise, 3000, "interactive manual stop during restart");

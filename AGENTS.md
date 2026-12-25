@@ -8,7 +8,7 @@ pi-subagents is a Pi package extension (entry `src/index.ts`) that launches name
 - Name files after the behavior they own, never after history or shape (shared, helpers2, part-1, utils). A barrel is a public entrypoint only.
 - State that must survive Pi's `/reload` lives in a versioned `globalThis.piSubagents…V<n>` slot; bump `<n>` when its structure changes, and add behavior as functions over the slot value, not as class members.
 - Add a timer, file watcher or socket to the child extension graph with `unref()` and close it in `session_shutdown`; the one exception is a wait's own deadline timer in a tool call (`src/messaging/questions/answer-wait-tool.ts`). Pi's print mode returns without `process.exit`, so a live handle keeps a `pi -p` child running, and its parent, which waits for the child's `exit` event (`src/child-run/watch/background-watch.ts`), never gets the result.
-- A message steered at session start in print mode does not trigger a turn (`triggerTurn: ctx.mode !== "print"` in `src/subagents.ts`): the `-p` process has its own prompt, and a second turn at start crashes extensions that hold stale contexts.
+- A message steered at session start in print mode does not trigger a turn (`triggerTurn: ctx.mode !== "print"` in `src/vf/run/adopt.ts`): the `-p` process has its own prompt, and a second turn at start crashes extensions that hold stale contexts.
 
 ## Commands
 

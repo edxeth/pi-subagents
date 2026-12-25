@@ -1,10 +1,12 @@
+import type { SurfaceOwner } from "../mux/herdr-core-placement.ts";
+import type { RunningChildWorktree } from "../worktree/lifecycle/worktree-record-writes.ts";
 import { launchAddresses } from "../launch/child-launch-env.ts";
 import { resolveSubagentIdleAlert, resolveSubagentTimeoutState } from "../launch/policy.ts";
 import type { ResumeEnvPlan } from "./resume-env.ts";
 import type { ResumeLaunchMetadata } from "./resume.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
 import type { SubagentTimeoutVerdict } from "../child-run/timeout/timeout-sidecar.ts";
-import type { RunningChildWorktree, RunningSubagent, SurfaceOwner } from "../types.ts";
+import type { RunningSubagent } from "../types.ts";
 
 export function buildResumedRunningRecord(options: {
 	sessionFile: string;

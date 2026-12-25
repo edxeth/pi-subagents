@@ -1,3 +1,4 @@
+import { CHILD_RUN_RUNTIME } from "../../src/child-run/child-run-runtime.ts";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -17,7 +18,6 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import subagentsExtension from "../../src/index.ts";
 import { runningSubagents } from "../../src/child-run/state.ts";
-import { wireSubagentSteerBack } from "../../src/wiring.ts";
 import { getSubagentExitSidecarPath } from "../../src/session/exit-sidecar.ts";
 import { isJsonObject, type JsonObject, parseJson } from "../../src/session/session-json.ts";
 import subagentDoneExtension from "../../src/child/subagent-done.ts";
@@ -267,7 +267,7 @@ export async function coordinatorChild(t: TestContext) {
 
 			const watch = createDeferred<SubagentResult>();
 			runningSubagents.set(id, running);
-			wireSubagentSteerBack(api, running, watch.promise);
+			CHILD_RUN_RUNTIME.wireSubagentSteerBack(api, running, watch.promise);
 
 			return {
 				finish: (summary) =>

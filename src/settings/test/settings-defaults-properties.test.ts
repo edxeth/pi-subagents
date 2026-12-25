@@ -1,5 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import * as fc from "fast-check";
+import { withKeyDefaults } from "../../keybindings/extension-keybindings.ts";
+import { withPanelDefaults } from "../../panel/panel-collapse.ts";
 import { installSettingsDefaults } from "../settings-defaults.ts";
 import { assert, createTestDir, describe, it, join } from "../../../test/support/index.ts";
 import { extensionContext, recordingUi } from "../../../test/support/extension-context.ts";
@@ -24,7 +26,7 @@ const otherSettings = fc.dictionary(
 function startTuiSession(dir: string) {
 	const recorder = new ExtensionRecorder();
 
-	installSettingsDefaults(recorder.api, dir);
+	installSettingsDefaults(recorder.api, [withKeyDefaults, withPanelDefaults], dir);
 	recorder.emit(
 		{ type: "session_start", reason: "startup" },
 		extensionContext({ hasUI: true, mode: "tui", ui: recordingUi() }),

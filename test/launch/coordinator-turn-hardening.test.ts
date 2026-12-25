@@ -1,3 +1,4 @@
+import { getLaunchedSubagentResult } from "../../src/child-run/wait-result.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { trustProjectForTest } from "../support/project-trust.ts";
 import { existsSync, readdirSync, rmSync } from "node:fs";
@@ -33,7 +34,6 @@ import { subagentsExtension } from "../support/project.ts";
 import { rendererTheme } from "../support/theme.ts";
 import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
 import { gitRun, setupVerifiedRunFixture } from "../support/verified-runs.ts";
-import { getLaunchedSubagentResult } from "../../src/wiring.ts";
 import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
 
 isolateAmbientSpawnGrant();

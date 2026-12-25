@@ -8,7 +8,8 @@ import { describe, it, type TestContext } from "node:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import * as fc from "fast-check";
 import { createSessionStatsFold, foldSessionLine, sessionStatsOf } from "../widget-session-stats.ts";
-import type { RunningSubagent, SessionEntryLike, SessionMessageLike } from "../../types.ts";
+import type { SessionEntryLike, SessionMessageLike } from "../../session/session.ts";
+import type { RunningSubagent } from "../../types.ts";
 import { expandedPanels } from "../../../test/support/expanded-panels.ts";
 import { panelLines, widgetOver } from "../../../test/support/panel-lines.ts";
 

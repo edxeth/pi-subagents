@@ -8,7 +8,7 @@ import { toolEntryMatches } from "../../tools/tool-name-pattern.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../tools/tool-names.ts";
 
 // WARNING: one owner per process: with the opt-in the child helper registers exec_command and its job lifecycle, and pi-subagents itself registers neither, so Pi never sees the tool name twice.
-export function childHelperOwnsExecCommand() {
+function childHelperOwnsExecCommand() {
 	return optedIntoExecCommand();
 }
 

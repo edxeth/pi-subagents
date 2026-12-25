@@ -1,11 +1,12 @@
+import { watchBackgroundSubagent } from "../../src/child-run/watch/child-watch.ts";
+import type { RunningChildWorktree } from "../../src/worktree/lifecycle/worktree-record-writes.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { once } from "node:events";
 import { afterEach, describe, it } from "node:test";
 import { launchBackgroundSubagentWithRuntime } from "../../src/launch/process/background.ts";
 import { restartSubagentForTimeoutWrapUp } from "../../src/child-run/timeout/timeout-wrap-up.ts";
-import { watchBackgroundSubagent } from "../../src/wiring.ts";
-import type { RunningChildWorktree, RunningSubagent } from "../../src/types.ts";
+import type { RunningSubagent } from "../../src/types.ts";
 import { isProcessProvenGone, type ProcessIdentity } from "../../src/worktree/liveness.ts";
 import { readChildIdentity, readRecord, writeChildIdentity } from "../../src/worktree/record.ts";
 import { sweepLeftoverWorktrees } from "../../src/worktree/sweep.ts";

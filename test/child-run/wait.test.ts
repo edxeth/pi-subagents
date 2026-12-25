@@ -1,3 +1,5 @@
+import { waitForSubagent } from "../../src/child-run/wait-result.ts";
+import { shutdownSubagentsForParentExit } from "../../src/child-run/shutdown.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { recordingParent } from "../support/parent-messages.ts";
 import { getToolWaitSignal } from "../../src/launch/tool/subagent-batch-launch.ts";
@@ -11,7 +13,6 @@ import {
 	routeDetachedCompletion,
 	setRunningSubagent,
 } from "../support/running-subagents.ts";
-import { shutdownSubagentsForParentExit, waitForSubagent } from "../../src/wiring.ts";
 
 function waitForResult(
 	result: SubagentResult,

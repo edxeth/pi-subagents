@@ -1,10 +1,10 @@
+import { watchBackgroundSubagent, watchSubagent } from "../../src/child-run/watch/child-watch.ts";
 import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
 import { watchSubagentWithRuntime } from "../../src/child-run/watch/interactive-watch.ts";
 import { routeSubagentOutcome } from "../../src/child-run/result-router.ts";
-import { watchBackgroundSubagent, watchSubagent } from "../../src/wiring.ts";
 import { finishWorktreeRun } from "../../src/worktree/lifecycle/worktree-run-end.ts";
 import { readWorktreeSidecar } from "../../src/worktree/lifecycle/worktree-sidecar.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";

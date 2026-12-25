@@ -1,9 +1,9 @@
+import { shutdownSubagentsForParentExit } from "../../src/child-run/shutdown.ts";
 import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { connect } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { followLauncher, forgetLauncherLink, openLauncherLink } from "../../src/launch/process/launcher-link.ts";
 import { watchSubagentWithRuntime } from "../../src/child-run/watch/interactive-watch.ts";
-import { endSubagentsForParentExit } from "../../src/child-run/shutdown.ts";
 import {
 	claimSpawnWidthSlot,
 	getLiveSlotCount,
@@ -108,8 +108,10 @@ void describe("interactive watch at parent shutdown", () => {
 
 		try {
 			setRunningSubagent(running);
-			await endSubagentsForParentExit(async (child) => {
-				closed.push(child.id);
+			await shutdownSubagentsForParentExit({
+				async closeSurface(child) {
+					closed.push(child.id);
+				},
 			});
 
 			const settled = await Promise.race([

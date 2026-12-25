@@ -62,10 +62,6 @@ export function readScreenAsync(surface: string, lines: number) {
 	return readHerdrCoreScreenAsync(surface, lines);
 }
 
-export async function closeSurfaceAsync(surface: string) {
-	closeSurface(surface);
-}
-
 export function closeSurface(surface: string) {
 	requireMux();
 	closeHerdrCoreTerminal(surface);

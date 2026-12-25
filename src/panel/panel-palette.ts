@@ -1,7 +1,15 @@
 import { type Color, mixColors } from "@earendil-works/pi-tui";
-import type { WidgetThemeLike } from "../types.ts";
 import { cutToCells } from "../text/cell-fit.ts";
 import { PANEL_TOGGLE_MARKS, type PanelName } from "./panel-collapse.ts";
+
+// WARNING: Pi's Theme has every member; a theme without colors and style (a test double) draws with its fg tokens alone, as an indexed theme does.
+export interface WidgetThemeLike {
+	fg(tone: string, text: string): string;
+	bold(text: string): string;
+	readonly appearance?: "dark" | "light";
+	readonly colors?: Readonly<Record<string, Color | undefined>>;
+	style?(text: string, options: { fg?: Color | string; bg?: Color | string; bold?: boolean }): string;
+}
 
 // WARNING: DESIGN.md (Colors): the Pi theme token behind each tone; each panel's accent starts from its own token, and an indexed theme draws these tokens as they are. SAFETY comments of the widgets refer to this list.
 function toneTokens(panel: PanelName) {

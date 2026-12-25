@@ -4,6 +4,7 @@ import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { type ResumeServiceRuntime, resumeSubagentSession } from "./resume-service.ts";
 import { trustedAgentProjectCwd } from "../agents/project-agent-trust.ts";
+import type { ChildRunRuntime } from "../child-run/child-run-runtime.ts";
 import {
 	formatResumedSubagentText,
 	getChildMessagingRecord,
@@ -16,7 +17,7 @@ import {
 } from "../child-run/coordinator-turn-stop.ts";
 import { readSubagentLaunchMetadata } from "../session/launch-metadata-reader.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
-import type { RunningSubagent, SubagentResult } from "../types.ts";
+import type { RunningSubagent } from "../types.ts";
 import {
 	formatTaskPreview,
 	getToolResultKind,
@@ -25,10 +26,7 @@ import {
 import { isHeadlessLaunchSession, type LaunchSession } from "../child/startup-invocation.ts";
 import { SUBAGENT_RESUME_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE } from "../tools/tool-names.ts";
 
-export interface ResumeToolRuntime extends ResumeServiceRuntime {
-	wireSubagentSteerBack(pi: ExtensionAPI, running: RunningSubagent, promise: Promise<SubagentResult>): void;
-	getLaunchedSubagentResult(running: RunningSubagent, signal?: AbortSignal): Promise<AgentToolResult<unknown>>;
-}
+export type ResumeToolRuntime = ResumeServiceRuntime & ChildRunRuntime;
 
 function forceSynchronousResumeIfNeeded(running: RunningSubagent, session: LaunchSession) {
 	if (!isHeadlessLaunchSession(session)) return;

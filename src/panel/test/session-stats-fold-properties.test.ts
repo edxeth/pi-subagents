@@ -1,3 +1,4 @@
+import type { SessionEntryLike, SessionMessageLike } from "../../session/session.ts";
 import { appendFileSync, writeFileSync } from "node:fs";
 import * as fc from "fast-check";
 import { Type } from "typebox";
@@ -5,7 +6,6 @@ import { Value } from "typebox/value";
 import { readAppendedLines, type AppendedLinesCursor } from "../../session/appended-lines.ts";
 import { describeActivity } from "../widget-format.ts";
 import { createSessionStatsFold, foldSessionLine, sessionStatsOf } from "../widget-session-stats.ts";
-import type { SessionEntryLike, SessionMessageLike } from "../../types.ts";
 import { assert, createTestDir, describe, it, join } from "../../../test/support/index.ts";
 
 const STRING = Type.String();

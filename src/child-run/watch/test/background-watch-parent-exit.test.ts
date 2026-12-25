@@ -1,3 +1,4 @@
+import { shutdownSubagentsForParentExit } from "../../shutdown.ts";
 import { refuseWrapUpRestart } from "../../../../test/support/wrap-up-restart.ts";
 import { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -5,7 +6,6 @@ import { join } from "node:path";
 import { mock } from "node:test";
 import { watchBackgroundSubagentWithRuntime } from "../background-watch.ts";
 import type { ProcessProbe } from "../../../process/process-group-liveness.ts";
-import { endSubagentsForParentExit } from "../../shutdown.ts";
 import { setRunningSubagent } from "../../../../test/support/running-subagents.ts";
 import { removeEphemeralSession } from "../../../session/ephemeral-session.ts";
 import type { RunningSubagent, SubagentResult } from "../../../types.ts";
@@ -32,7 +32,7 @@ const dirs: string[] = [];
 function exitParent(running: RunningSubagent) {
 	setRunningSubagent(running);
 
-	return endSubagentsForParentExit(() => Promise.resolve(), { escalationMs: 1000 });
+	return shutdownSubagentsForParentExit({ closeSurface: () => Promise.resolve(), escalationMs: 1000 });
 }
 
 function continuingChild(dir: string, child: ChildProcess, overrides: Partial<RunningSubagent> = {}) {

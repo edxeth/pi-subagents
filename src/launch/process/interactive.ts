@@ -1,7 +1,8 @@
+import type { SurfaceOwner } from "../../mux/herdr-core-placement.ts";
 import { createSurface, sendShellCommandToNewSurface } from "../../mux.ts";
 import { clearSubagentExitSidecar } from "../../session/exit-sidecar.ts";
 import { getDoneSentinelFile } from "../../session/session-files.ts";
-import type { RunningSubagent, SubagentParamsInput, SurfaceOwner } from "../../types.ts";
+import type { RunningSubagent, SubagentParamsInput } from "../../types.ts";
 import {
 	ChildMayHaveStartedError,
 	type LaunchedChildWorktree,

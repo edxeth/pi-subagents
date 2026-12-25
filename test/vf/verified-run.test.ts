@@ -1,3 +1,4 @@
+import { runningSubagents } from "../../src/child-run/state.ts";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
@@ -15,7 +16,6 @@ import { getPackagedCriteriaDir } from "../../src/vf/criteria.ts";
 import { VerifierProfileError } from "../../src/vf/verifier-profile.ts";
 import { readVerifiedRunManifest, verifiedRunFilePaths } from "../../src/vf/run/types.ts";
 import { getLiveSlotCount, getSpawnWidthLimit, tryAcquireSlots } from "../../src/launch/spawn-width.ts";
-import { runningSubagents } from "../../src/wiring.ts";
 import { isPidAlive } from "../../src/process/pid-liveness.ts";
 import { assert, createTestDir, waitUntil } from "../support/index.ts";
 import {

@@ -1,5 +1,5 @@
 import { getCoordinatorOnlyTurnPrompt } from "../coordinator-turn-stop.ts";
-import { buildCompletedSubagentResult, getWatcherSignal } from "../state.ts";
+import { buildCompletedSubagentResult } from "../state.ts";
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
 
@@ -36,19 +36,6 @@ function makeResult(overrides: Partial<SubagentResult> = {}) {
 
 	return subagentResult;
 }
-
-void describe("getWatcherSignal", () => {
-	void it("is scoped to the child watcher controller", () => {
-		const watcherAbort = new AbortController();
-
-		const signal = getWatcherSignal(makeRunning(), watcherAbort);
-
-		assert.equal(signal, watcherAbort.signal);
-		assert.equal(signal.aborted, false);
-		watcherAbort.abort();
-		assert.equal(signal.aborted, true);
-	});
-});
 
 void describe("getSubagentCompletionStatus (via buildCompletedSubagentResult)", () => {
 	void it("returns completed when exitCode is 0 and no errorMessage", () => {

@@ -1,8 +1,5 @@
-import { traceSubagentLaunch } from "../launch/process/trace.ts";
-import { releaseSpawnWidthSlot } from "../launch/spawn-width.ts";
 import { inboxPathForSession } from "../messaging/inbox.ts";
-import { signalChildGroup } from "../process/process-group-stop.ts";
-import type { CompletedSubagentResult, RunningSubagent, StartedSubagentToolDetails } from "../types.ts";
+import type { CompletedSubagentResult, RunningSubagent } from "../types.ts";
 import { formatBackgroundHostFallbackNote } from "./background-host-note.ts";
 import {
 	getSubagentBatchStopMetadata,
@@ -10,12 +7,7 @@ import {
 	requestSubagentBatchStop,
 } from "./coordinator-turn-stop.ts";
 import { isAsyncRun } from "./outstanding-work.ts";
-import {
-	clearSubagentShutdownTimer,
-	completedSubagentResults,
-	runningSubagents,
-	type SubagentToolResult,
-} from "./state.ts";
+import { completedSubagentResults, runningSubagents, type SubagentToolResult } from "./state.ts";
 
 interface RunningSubagentMatch {
 	running?: RunningSubagent;
@@ -26,9 +18,6 @@ export type TrackedSubagentMatch =
 	| { error: string; id?: undefined; cached?: undefined; running?: undefined }
 	| { id: string; cached: CompletedSubagentResult; running?: undefined; error?: undefined }
 	| { id: string; running: RunningSubagent; cached?: undefined; error?: undefined };
-
-type StartedSubagentDetails = StartedSubagentToolDetails &
-	Pick<RunningSubagent, "task" | "agent" | "noSession" | "mode"> & { sessionFile?: string };
 
 function namedLike<T extends { name: string }>(candidates: readonly T[], query: string, anyCase: boolean) {
 	return candidates.filter((candidate) =>
@@ -90,30 +79,12 @@ export function findTrackedSubagent(query: string) {
 	return { error: `No subagent matches "${query}".` } satisfies TrackedSubagentMatch;
 }
 
-export async function stopRunningSubagentWithDeps(
-	running: RunningSubagent,
-	closeSurface: (running: RunningSubagent) => Promise<void>,
-) {
-	clearSubagentShutdownTimer(running);
-	running.abortController?.abort();
-
-	signalChildGroup(running, "SIGTERM");
-
-	try {
-		await closeSurface(running);
-	} catch (error) {
-		traceSubagentLaunch("subagent.stop.surface-close-failed", { id: running.id, error: String(error) });
-	}
-
-	releaseSpawnWidthSlot(running);
-}
-
 export function getChildMessagingRecord(running: Pick<RunningSubagent, "sessionFile" | "parentInbox" | "agent">) {
 	return {
 		inbox: inboxPathForSession(running.sessionFile),
 		parentInbox: running.parentInbox,
 		agent: running.agent,
-	} satisfies Pick<StartedSubagentToolDetails, "inbox" | "parentInbox" | "agent">;
+	};
 }
 
 export function getStartedSubagentDetails(running: RunningSubagent) {
@@ -132,7 +103,7 @@ export function getStartedSubagentDetails(running: RunningSubagent) {
 		parentClosePolicy: running.parentClosePolicy,
 		async: isAsyncRun(running),
 		autoExit: running.autoExit,
-	} satisfies StartedSubagentDetails;
+	};
 }
 
 function worktreeSentence(running: Pick<RunningSubagent, "worktree">) {

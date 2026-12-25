@@ -1,4 +1,5 @@
-import type { SubagentResult, WorktreeRunEndReport } from "../../types.ts";
+import type { WorktreeRunEndReport } from "./worktree-handback.ts";
+import type { SubagentResult } from "../../types.ts";
 import { getWorktreeSidecarPath, recordDelivery } from "./worktree-sidecar.ts";
 
 function recordChangesDelivered({ changesDelivery }: WorktreeRunEndReport) {

@@ -1,11 +1,16 @@
 import { existsSync } from "node:fs";
 import { getWorktreeSidecarPath, pendingDelivery, recordCapture, type WorktreeSidecar } from "./worktree-sidecar.ts";
-import type { RunningChildWorktree, RunningSubagent, WorktreeRunEndReport } from "../../types.ts";
+import type { RunningSubagent } from "../../types.ts";
 import { captureWorktree, type CaptureOutcome } from "../capture.ts";
 import { git, readBranchTip } from "../git.ts";
 import { type Handoff, renderHandoff } from "../handoff.ts";
 import { removeRecordsFolder } from "../records-removal.ts";
-import { setWorktreeState } from "./worktree-record-writes.ts";
+import { setWorktreeState, type RunningChildWorktree } from "./worktree-record-writes.ts";
+
+export interface WorktreeRunEndReport {
+	note: string;
+	changesDelivery?: { sessionFile: string; lastCaptureCommit: string | null };
+}
 
 export interface HandBackContext {
 	running: RunningSubagent;

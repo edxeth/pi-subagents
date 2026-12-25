@@ -76,9 +76,6 @@ const failFastResumeRuntime: ResumeServiceRuntime = {
 	watchSubagent() {
 		return Promise.reject(new Error("resume runtime reached; the verified-run guard must throw first"));
 	},
-	getWatcherSignal() {
-		throw new Error("resume runtime reached; the verified-run guard must throw first");
-	},
 	startWidgetRefresh() {
 		throw new Error("resume runtime reached; the verified-run guard must throw first");
 	},

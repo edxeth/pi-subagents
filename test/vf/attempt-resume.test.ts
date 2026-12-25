@@ -46,9 +46,6 @@ const failFastResumeRuntime: ResumeServiceRuntime = {
 	watchSubagent() {
 		return Promise.reject(new Error(RUNTIME_REACHED));
 	},
-	getWatcherSignal() {
-		throw new Error(RUNTIME_REACHED);
-	},
 	startWidgetRefresh() {
 		throw new Error(RUNTIME_REACHED);
 	},

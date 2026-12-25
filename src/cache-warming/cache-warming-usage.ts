@@ -1,5 +1,5 @@
 import { appendFileSync, existsSync, mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import type {
 	CustomEntry,
 	ExtensionAPI,
@@ -11,7 +11,7 @@ import type { Usage } from "@earendil-works/pi-ai";
 import type { Component } from "@earendil-works/pi-tui";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
-import { resolveSessionCachePath } from "../cache-paths.ts";
+import { getSessionCacheDir } from "../cache-paths.ts";
 import type { NativeCacheSupport } from "./cache-warming-runtime.ts";
 
 const USAGE_ENTRY = "subagent_cache_warm_usage";
@@ -205,7 +205,7 @@ export function createCacheWarmUsageRecorder(
 ) {
 	const sessionId = ctx.sessionManager.getSessionId();
 
-	const lateUsagePath = resolveSessionCachePath(ctx.cwd, sessionId, "late-cache-warming-usage.jsonl");
+	const lateUsagePath = join(getSessionCacheDir(ctx.cwd, sessionId), "late-cache-warming-usage.jsonl");
 
 	let closed = false;
 

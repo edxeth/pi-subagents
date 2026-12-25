@@ -1,3 +1,4 @@
+import { stopChildProcesses } from "../../src/child-run/stop-running.ts";
 import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -7,7 +8,6 @@ import { type MockTimers, mock } from "node:test";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
 import { STOP_ESCALATION_MS } from "../../src/process/process-group-stop.ts";
 import { createProcessGroupInspector } from "../../src/process/process-group-liveness.ts";
-import { stopRunningSubagentWithDeps } from "../../src/child-run/running-registry.ts";
 import { hasSubagentExitSidecar, writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import { writeSubagentProgressSidecar } from "../../src/session/progress-sidecar.ts";
 import type { JsonObject } from "../../src/session/session-json.ts";
@@ -843,7 +843,7 @@ void describe("background watcher timeout budgets", () => {
 		);
 
 		await settleWithin(entered, 2500, "restart entry");
-		await stopRunningSubagentWithDeps(running, async () => {});
+		await stopChildProcesses(running, async () => {});
 		const result = await settleWithin(resultPromise, 3000, "manual stop during restart");
 
 		assert.equal(result.error, "cancelled");

@@ -236,7 +236,6 @@ const RESUME_RUNTIME = {
 	getShellReadyDelayMs: () => 0,
 	watchBackgroundSubagent: async () => ({ name: "", task: "", summary: "", exitCode: 0, elapsed: 0 }),
 	watchSubagent: async () => ({ name: "", task: "", summary: "", exitCode: 0, elapsed: 0 }),
-	getWatcherSignal: (_running: RunningSubagent, controller: AbortController) => controller.signal,
 	startWidgetRefresh: () => {},
 	getContextWindow: () => undefined,
 	runningSubagents: new Map(),

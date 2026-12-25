@@ -1,4 +1,6 @@
 import { existsSync, lstatSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { withKeyDefaults } from "../../keybindings/extension-keybindings.ts";
+import { withPanelDefaults } from "../../panel/panel-collapse.ts";
 import { installSettingsDefaults } from "../settings-defaults.ts";
 import { assert, createTestDir, describe, it, join } from "../../../test/support/index.ts";
 import { extensionContext, recordingUi } from "../../../test/support/extension-context.ts";
@@ -18,7 +20,7 @@ function start(dir: string, ctx: Parameters<typeof extensionContext>[0] = {}) {
 	const recorder = new ExtensionRecorder();
 	const ui = recordingUi();
 
-	installSettingsDefaults(recorder.api, dir);
+	installSettingsDefaults(recorder.api, [withKeyDefaults, withPanelDefaults], dir);
 	recorder.emit(
 		{ type: "session_start", reason: "startup" },
 		extensionContext({ hasUI: true, mode: "tui", ui, ...ctx }),

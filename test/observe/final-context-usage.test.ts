@@ -1,3 +1,4 @@
+import type { SessionUsage } from "../../src/session/session.ts";
 import { join } from "node:path";
 import { rmSync, writeFileSync } from "node:fs";
 import { describe, it } from "node:test";
@@ -7,7 +8,7 @@ import {
 	resolveFinalContextUsage,
 } from "../../src/observe/final-context-usage.ts";
 import { SUBAGENT_COMPLETION_ENTRY } from "../../src/child/exit-signal.ts";
-import type { RunningSubagent, SessionUsage } from "../../src/types.ts";
+import type { RunningSubagent } from "../../src/types.ts";
 import { assert, createTestDir } from "../support/index.ts";
 
 function writeChildSession(dir: string, entries: object[]) {

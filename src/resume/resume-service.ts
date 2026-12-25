@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import type { ChildRunRuntime } from "../child-run/child-run-runtime.ts";
 import { clearSubagentTimeoutSidecar, readSubagentTimeoutSidecar } from "../child-run/timeout/timeout-sidecar.ts";
 import type { ModelRegistryLike } from "../launch/child-launch-plan.ts";
 import { getExtensionLaunchArgs } from "../launch/extensions.ts";
@@ -24,7 +25,7 @@ import {
 	writeSubagentModelStateEntries,
 } from "../session/session-files.ts";
 import { getEntryCount } from "../session/session.ts";
-import type { RunningSubagent, SubagentResult } from "../types.ts";
+import type { RunningSubagent } from "../types.ts";
 import { keepFolderWorktreeForContinuedChild } from "../worktree/lifecycle/worktree-launch.ts";
 import type { WorktreeResumeParent } from "../worktree/lifecycle/worktree-resume.ts";
 import { deliverResumedBackground, deliverResumedInteractive } from "./resume-delivery.ts";
@@ -45,12 +46,9 @@ import { claimResumeStart, seeRunningSession } from "./resume-starts.ts";
 import { prepareResumedWorktree, startInResumedWorktree } from "./resume-worktree.ts";
 import { getResumeCwd, resolveResumeLaunchMetadata, type ResumeLaunchMetadata } from "./resume.ts";
 
-export interface ResumeServiceRuntime extends PaneAvailability {
+export interface ResumeServiceRuntime
+	extends PaneAvailability, Pick<ChildRunRuntime, "watchBackgroundSubagent" | "watchSubagent" | "startWidgetRefresh"> {
 	getShellReadyDelayMs(): number;
-	watchBackgroundSubagent(running: RunningSubagent, signal: AbortSignal): Promise<SubagentResult>;
-	watchSubagent(running: RunningSubagent, signal: AbortSignal): Promise<SubagentResult>;
-	getWatcherSignal(running: RunningSubagent, controller: AbortController): AbortSignal;
-	startWidgetRefresh(): void;
 	getContextWindow(model: string | undefined): number | undefined;
 	runningSubagents: Map<string, RunningSubagent>;
 	getParentSession?(): WorktreeResumeParent | undefined;
@@ -202,13 +200,12 @@ function watchResumedChild(runtime: ResumeServiceRuntime, running: RunningSubage
 	running.abortController = watcherAbort;
 	runtime.runningSubagents.set(running.id, running);
 	runtime.startWidgetRefresh();
-	const signal = runtime.getWatcherSignal(running, watcherAbort);
 
 	return Object.assign(running, {
 		completionPromise:
 			running.mode === "background"
-				? runtime.watchBackgroundSubagent(running, signal)
-				: runtime.watchSubagent(running, signal),
+				? runtime.watchBackgroundSubagent(running, watcherAbort.signal)
+				: runtime.watchSubagent(running, watcherAbort.signal),
 	});
 }
 

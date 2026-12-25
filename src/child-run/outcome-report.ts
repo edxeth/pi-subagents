@@ -4,13 +4,7 @@ import {
 	formatSessionRef,
 } from "../observe/final-context-usage.ts";
 import { formatElapsed } from "../text/elapsed-format.ts";
-import type {
-	CompletedSubagentResult,
-	RunningSubagent,
-	SubagentPingMessageDetails,
-	SubagentResult,
-	SubagentTimeoutKind,
-} from "../types.ts";
+import type { CompletedSubagentResult, RunningSubagent, SubagentResult, SubagentTimeoutKind } from "../types.ts";
 import { deliverWorktreeNote, withWorktreeNote } from "../worktree/lifecycle/worktree-delivery.ts";
 import { formatBackgroundHostFallbackNote } from "./background-host-note.ts";
 import { isAsyncRun } from "./outstanding-work.ts";
@@ -159,7 +153,7 @@ function pingReport(running: RunningSubagent, result: SubagentPingResult) {
 		}),
 	};
 
-	const details: SubagentPingMessageDetails = {
+	const details = {
 		id: running.id,
 		agent: running.agent,
 		async: isAsyncRun(running),

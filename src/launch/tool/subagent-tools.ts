@@ -15,11 +15,12 @@ import { resolveSubagentExtensions } from "../extensions.ts";
 import type { SubagentLaunchContext } from "../prep.ts";
 import { launchSpawnPolicy } from "../spawn-policy.ts";
 import type { ProjectTrustSource } from "../../agents/project-agent-trust.ts";
+import type { ChildRunRuntime } from "../../child-run/child-run-runtime.ts";
 import { findRunningSubagent } from "../../child-run/running-registry.ts";
 import { getCoordinatorOnlyTurnPrompt } from "../../child-run/coordinator-turn-stop.ts";
-import { asSubagentToolResult, type SubagentToolResult } from "../../child-run/state.ts";
+import { asSubagentToolResult } from "../../child-run/state.ts";
 import { getSpawnWidthLimit } from "../spawn-width.ts";
-import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../../types.ts";
+import type { RunningSubagent, SubagentParamsInput } from "../../types.ts";
 
 import {
 	formatSubagentBatchLines,
@@ -112,15 +113,10 @@ const SubagentKillParams = Type.Object({
 	id: Type.String({ description: "Subagent id or display name." }),
 });
 
-export interface SubagentToolRuntime {
+export interface SubagentToolRuntime extends ChildRunRuntime {
 	loadAgentDefaults(agentName: string | undefined, trustSource: ProjectTrustSource): AgentDefaults | null;
 	launchBackgroundSubagent(params: SubagentParamsInput, ctx: SubagentLaunchContext): Promise<RunningSubagent>;
 	launchSubagent(params: SubagentParamsInput, ctx: SubagentLaunchContext): Promise<RunningSubagent>;
-	watchBackgroundSubagent(running: RunningSubagent, signal: AbortSignal): Promise<SubagentResult>;
-	watchSubagent(running: RunningSubagent, signal: AbortSignal): Promise<SubagentResult>;
-	wireSubagentSteerBack(pi: ExtensionAPI, running: RunningSubagent, promise: Promise<SubagentResult>): void;
-	startWidgetRefresh(): void;
-	getLaunchedSubagentResult(running: RunningSubagent, signal?: AbortSignal): Promise<SubagentToolResult>;
 	stopRunningSubagent(running: RunningSubagent): Promise<void>;
 }
 

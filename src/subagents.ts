@@ -1,218 +1,82 @@
-import { childParentSession, launchedDeniedTools, parseSpawnEnv } from "./launch/child-launch-env.ts";
-import { registerOutstandingWorkReporting } from "./mux/work-reporting.ts";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { hasAgentDefinitionFiles } from "./agents/definitions.ts";
+import { SUBAGENTS_SECTION } from "./agents/roster-section.ts";
+import { createSessionRoster } from "./agents/session-roster.ts";
 import { registerDelegatedCacheWarming } from "./cache-warming/cache-warming-provider.ts";
-import type { ExtensionAPI, ExtensionContext, MessageEndEvent, ToolCallEvent } from "@earendil-works/pi-coding-agent";
-import type { AgentList } from "./agents/agent-list.ts";
-import { noticeHiddenInteractiveAgents } from "./agents/herdr-app-notice.ts";
-import { getAgentListEntries as getAgentListEntriesFromDefinitions } from "./agents/agent-list.ts";
-import { renderAgentListSection } from "./agents/agent-list-prompt.ts";
-import { agentListFailureReporter, agentListInTranscript, SUBAGENTS_SECTION } from "./agents/roster-section.ts";
-import { topLevelMessageRulesSection } from "./messaging/tool/message-rules-section.ts";
 import { applyPromptSections } from "./child/prompt-sections.ts";
-import type { AgentDefaults } from "./agents/definitions.ts";
-import { registeredModelCheck } from "./agents/model-refs.ts";
-import {
-	getEffectiveAgentDefinitions,
-	hasAgentDefinitionFiles,
-	loadAgentDefaults as loadAgentDefaultsFromDefinitions,
-} from "./agents/definitions.ts";
-import { type ProjectTrustSource, trustedAgentProjectCwd } from "./agents/project-agent-trust.ts";
-import { resolveSubagentCwd } from "./launch/process/runtime-paths.ts";
-import { getSpawnWidthConfigError, initializeSpawnWidthForSession } from "./launch/spawn-width.ts";
-import { publishRunningSubagentCount } from "./child-run/nested-lifecycle.ts";
-
-import { isHerdrAppSetup, isMuxAvailable, releaseGroupedPlacement } from "./mux.ts";
-import { parentMessageSink, resumeParentDelivery } from "./messaging/parent-delivery.ts";
-import { durableTurnEnabled, installDurableTurn, wakeDurableTurn } from "./child-run/durable-turn.ts";
-import { onExitSignal } from "./child-run/exit-signals.ts";
-import { watchEscapeForSteers } from "./messaging/steer-survives-escape.ts";
-import { scheduleLeftoverJobSweep } from "./jobs/background-job-leftover-sweep.ts";
-import { scheduleOrphanSidecarSweep } from "./session/orphan-sidecar-sweep.ts";
-import { scheduleHostedTerminalSweep } from "./mux/herdr-core-cleanup.ts";
-import { scheduleLeftoverWorktreeSweep, type SweepNoticeLevel } from "./worktree/lifecycle/worktree-leftover-sweep.ts";
-import { registerSubagentStatusTool } from "./observe/subagent-status-tool.ts";
-import { registerBackgroundCommandTool } from "./jobs/command/background-command.ts";
-import { registerBackgroundExitRenderer } from "./jobs/command/background-exit-render.ts";
-import { stopBackgroundJobsAtSessionEnd } from "./jobs/background-jobs-session-end.ts";
-import { runningJobCount } from "./jobs/background-jobs.ts";
-import { removeSessionJobLogsAtEnd } from "./jobs/log/background-job-log-retention.ts";
-import { jobRecordsDir } from "./jobs/background-job-records.ts";
-import { noteJobLogSession } from "./jobs/log/job-log-folders.ts";
-import {
-	getLaunchedSubagentResult,
-	getShellReadyDelayMs,
-	getWatcherSignal,
-	keepSubagentsAcrossReload,
-	launchBackgroundSubagent,
-	launchSubagent,
-	moduleAbortController,
-	renewParentExit,
-	runningSubagents,
-	shutdownSubagentsForParentExit,
-	startParentExit,
-	startWidgetRefresh,
-	stopRunningSubagent,
-	watchBackgroundSubagent,
-	watchSubagent,
-	widgetManager,
-	wireSubagentSteerBack,
-} from "./wiring.ts";
-
-import { traceSubagentLaunch } from "./launch/process/trace.ts";
-import { classifyAssistantMessageForMixedBatch, classifySingleLaunchCall } from "./launch/tool/batch-classifier.ts";
-import { registerSubagentMessageRenderers } from "./messaging/tool/message-renderers.ts";
-import { registerSubagentMessageToolRenderer } from "./messaging/tool/subagent-message-render.ts";
-import { registerParentMessaging } from "./messaging/tool/parent-messaging.ts";
-import { registerSubagentResumeTool } from "./resume/resume-tool.ts";
-import { isHeadlessLaunchSession } from "./child/startup-invocation.ts";
-import { registerSubagentCoreTools } from "./launch/tool/subagent-tools.ts";
-import { registerSubagentsView } from "./manager/subagents-view.ts";
-import { registerJobsView } from "./jobs/overlay/jobs-view.ts";
-import { installPanelCollapse } from "./panel/panel-collapse.ts";
-import { PANEL_KEYS } from "./panel/widget-slot.ts";
-import { loadKeybindings } from "./keybindings/extension-keybindings.ts";
-import { installSettingsDefaults } from "./settings/settings-defaults.ts";
-import { childHelperOwnsExecCommand, childHelperOwnsSessionBash } from "./jobs/command/child-exec-command-owner.ts";
-import { registerSessionBash } from "./jobs/command/session-bash.ts";
-import { closeBashMoves } from "./jobs/foreground-bash-calls.ts";
+import { CHILD_RUN_RUNTIME } from "./child-run/child-run-runtime.ts";
 import {
 	isCoordinatorOnlyTurnStop,
 	isSubagentBatchStopRequested,
 	resetSubagentBatchStopRequest,
 } from "./child-run/coordinator-turn-stop.ts";
-import { EXEC_COMMAND_TOOL_NAME, SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_TOOL_NAME } from "./tools/tool-names.ts";
-import { adoptVerifiedRuns } from "./vf/run/adopt.ts";
-import { createOrchestratorController } from "./orchestrator/orchestrator-controller.ts";
-import { registerSwarmMode } from "./swarm/swarm-mode.ts";
+import { installDurableTurn, wakeDurableTurn } from "./child-run/durable-turn.ts";
+import { onExitSignal } from "./child-run/exit-signals.ts";
+import { publishRunningSubagentCount } from "./child-run/nested-lifecycle.ts";
 import { outstandingWorkCount } from "./child-run/outstanding-work.ts";
-import { countLiveChildRecords } from "./messaging/tree/tree-members.ts";
-import { readProcessLivenessRows } from "./process/process-table.ts";
+import { keepSubagentsAcrossReload, shutdownSubagentsForParentExit } from "./child-run/shutdown.ts";
+import {
+	moduleAbortController,
+	renewParentExit,
+	runningSubagents,
+	startParentExit,
+	widgetManager,
+} from "./child-run/state.ts";
+import { stopRunningSubagent } from "./child-run/stop-running.ts";
+import { jobRecordsDir } from "./jobs/background-job-records.ts";
+import { scheduleLeftoverJobSweep } from "./jobs/background-job-leftover-sweep.ts";
+import { stopBackgroundJobsAtSessionEnd } from "./jobs/background-jobs-session-end.ts";
+import { runningJobCount } from "./jobs/background-jobs.ts";
+import { registerBackgroundCommandTool } from "./jobs/command/background-command.ts";
+import { registerBackgroundExitRenderer } from "./jobs/command/background-exit-render.ts";
+import { childHelperOwnsSessionBash } from "./jobs/command/child-exec-command-owner.ts";
+import { registerSessionBash } from "./jobs/command/session-bash.ts";
+import { closeBashMoves } from "./jobs/foreground-bash-calls.ts";
+import { removeSessionJobLogsAtEnd } from "./jobs/log/background-job-log-retention.ts";
+import { noteJobLogSession } from "./jobs/log/job-log-folders.ts";
+import { registerJobsView } from "./jobs/overlay/jobs-view.ts";
+import { loadKeybindings, withKeyDefaults } from "./keybindings/extension-keybindings.ts";
+import { launchedDeniedTools } from "./launch/child-launch-env.ts";
+import { loadLaunchAgentDefaults } from "./launch/prep.ts";
+import { getShellReadyDelayMs } from "./launch/process/shell-ready-delay.ts";
+import { traceSubagentLaunch } from "./launch/process/trace.ts";
+import { launchBackgroundSubagent, launchSubagent } from "./launch/process/tracked-launch.ts";
+import { getSpawnWidthConfigError, initializeSpawnWidthForSession } from "./launch/spawn-width.ts";
+import { classifyMixedBatchAtMessageEnd, classifySubagentToolCall } from "./launch/tool/batch-classifier.ts";
+import { registerSubagentCoreTools, type SubagentToolRuntime } from "./launch/tool/subagent-tools.ts";
+import type { OverlayRuntime } from "./manager/subagents-overlay.ts";
+import { registerSubagentsView } from "./manager/subagents-view.ts";
+import { resumeParentDelivery } from "./messaging/parent-delivery.ts";
+import { watchEscapeForSteers } from "./messaging/steer-survives-escape.ts";
+import { registerSubagentMessageRenderers } from "./messaging/tool/message-renderers.ts";
+import { topLevelMessageRulesSection } from "./messaging/tool/message-rules-section.ts";
+import { registerParentMessaging } from "./messaging/tool/parent-messaging.ts";
+import { registerSubagentMessageToolRenderer } from "./messaging/tool/subagent-message-render.ts";
 import { topLevelTreeDirectory } from "./messaging/tree/tree-identity.ts";
+import { countLiveChildRecords } from "./messaging/tree/tree-members.ts";
+import { scheduleHostedTerminalSweep } from "./mux/herdr-core-cleanup.ts";
+import { registerOutstandingWorkReporting } from "./mux/work-reporting.ts";
+import { isHerdrAppSetup, isMuxAvailable, releaseGroupedPlacement } from "./mux.ts";
+import { registerSubagentStatusTool } from "./observe/subagent-status-tool.ts";
+import { createOrchestratorController } from "./orchestrator/orchestrator-controller.ts";
+import { installPanelCollapse, withPanelDefaults } from "./panel/panel-collapse.ts";
+import { PANEL_KEYS } from "./panel/widget-slot.ts";
+import { readProcessLivenessRows } from "./process/process-table.ts";
+import { registerSubagentResumeTool, type ResumeToolRuntime } from "./resume/resume-tool.ts";
+import { scheduleOrphanSidecarSweep } from "./session/orphan-sidecar-sweep.ts";
+import { recordParentSession } from "./session/session-lineage.ts";
+import { showSessionNotice, sweepNotifier, type Warn, warnOperator } from "./session/session-notice.ts";
+import { installSettingsDefaults } from "./settings/settings-defaults.ts";
+import { registerSwarmMode } from "./swarm/swarm-mode.ts";
+import { SUBAGENT_TOOL_NAME } from "./tools/tool-names.ts";
+import { adoptVerifiedRunsAtSessionStart } from "./vf/run/adopt.ts";
+import { scheduleLeftoverWorktreeSweep } from "./worktree/lifecycle/worktree-leftover-sweep.ts";
 
-function loadAgentDefaults(agentName: string, cwdHint: string | null | undefined, trustSource: ProjectTrustSource) {
-	return loadAgentDefaultsFromDefinitions(
-		agentName,
-		resolveSubagentCwd(cwdHint ?? null, trustSource.cwd),
-		trustedAgentProjectCwd(trustSource),
-	) satisfies AgentDefaults | null;
+function clearAgentsPanel(ctx: ExtensionContext) {
+	if (ctx.hasUI) ctx.ui.setWidget(PANEL_KEYS.agents, undefined);
 }
 
-function getAgentListEntries(ctx: ProjectTrustSource & Pick<ExtensionContext, "hasUI">) {
-	const callerEnv = parseSpawnEnv();
-
-	return getAgentListEntriesFromDefinitions(ctx.cwd, trustedAgentProjectCwd(ctx), {
-		callerAgent: callerEnv.callerAgent,
-		callerSpawnable: callerEnv.callerSpawnable,
-		callerHasUI: ctx.hasUI,
-	}) satisfies AgentList;
-}
-
-function attachWidgetContext(ctx: ExtensionContext) {
-	widgetManager.attachContext(ctx);
-}
-
-function applySubagentLineage(ctx: ExtensionContext) {
-	const parentSession = childParentSession();
-
-	if (!parentSession) return;
-	const header = ctx.sessionManager.getHeader();
-
-	if (!header || header.parentSession) return;
-	header.parentSession = parentSession;
-}
-
-function adoptVerifiedRunsAtSessionStart(pi: ExtensionAPI, ctx: ExtensionContext, warn: (message: string) => void) {
-	const { cwd, hasUI } = ctx;
-	adoptVerifiedRuns(parentMessageSink(pi), cwd, {
-		sessionId: ctx.sessionManager.getSessionId?.() ?? "",
-		triggerTurn: ctx.mode !== "print",
-		sessionFile: ctx.sessionManager.getSessionFile?.() || undefined,
-		updateWidget: () => widgetManager.update(),
-		notify: (message) => showSessionStartNotice(ctx, message, "warning", "verified-run"),
-	}).catch((error: Error) => {
-		const message = `Could not adopt verified runs in ${cwd}: ${error.message}`;
-
-		if (!hasUI || !showSessionStartNotice(ctx, message, "warning", "verified-run")) warn(`[pi-subagents] ${message}`);
-	});
-}
-
-function showSessionStartNotice(
-	ctx: ExtensionContext,
-	message: string,
-	level: SweepNoticeLevel,
-	source:
-		| "worktree-sweep"
-		| "background-job-sweep"
-		| "orphan-sidecar-sweep"
-		| "verified-run"
-		| "spawn-width"
-		| "herdr-app",
-) {
-	try {
-		ctx.ui.notify(message, level);
-
-		return true;
-	} catch (error) {
-		traceSubagentLaunch(`${source}.notice-undelivered`, { message, level, error: String(error) });
-
-		return false;
-	}
-}
-
-function renderSessionRoster(pi: ExtensionAPI, ctx: ExtensionContext) {
-	const { entries, hiddenInteractive } = getAgentListEntries(ctx);
-
-	noticeHiddenInteractiveAgents(ctx.sessionManager.getSessionId(), hiddenInteractive, (message) =>
-		showSessionStartNotice(ctx, message, "warning", "herdr-app"),
-	);
-
-	if (entries.length === 0) {
-		const hasDescribedAgents = getEffectiveAgentDefinitions(ctx.cwd, {
-			trustedProjectCwd: trustedAgentProjectCwd(ctx),
-		}).some((agent) => agent.description?.trim());
-
-		if (!hasDescribedAgents) return undefined;
-	}
-
-	return renderAgentListSection(entries, {
-		awaitAllLaunches: isHeadlessLaunchSession(ctx),
-		awaitVerifierLaunches: durableTurnEnabled(ctx.mode),
-		isKnownModel: registeredModelCheck(ctx.modelRegistry),
-		messaging: pi.getActiveTools().includes(SUBAGENT_MESSAGE_TOOL_NAME),
-		backgroundCommand: pi.getActiveTools().includes(EXEC_COMMAND_TOOL_NAME),
-	});
-}
-
-function classifyMixedBatchAtMessageEnd(
-	event: MessageEndEvent,
-	ctx: ProjectTrustSource & Pick<ExtensionContext, "hasUI">,
-) {
-	const message = event?.message;
-
-	if (!message) return;
-	classifyAssistantMessageForMixedBatch(
-		message,
-		(agent, cwd) => (agent ? loadAgentDefaults(agent, cwd, ctx) : null),
-		() => ctx.hasUI && !isHerdrAppSetup(),
-	);
-}
-
-function classifySubagentToolCall(event: ToolCallEvent, ctx: ProjectTrustSource & Pick<ExtensionContext, "hasUI">) {
-	if (event.toolName !== SUBAGENT_TOOL_NAME) return {} satisfies Record<string, never>;
-	classifySingleLaunchCall(
-		event.input,
-		(agent, cwd) => loadAgentDefaults(agent, cwd, ctx),
-		() => ctx.hasUI && !isHerdrAppSetup(),
-	);
-
-	return {} satisfies Record<string, never>;
-}
-
-function deniedToolNames() {
-	return new Set(launchedDeniedTools());
-}
-
-export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (message: string) => void } = {}) {
+export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: Warn } = {}) {
 	const warn = options.warn ?? console.warn;
 
 	if (!hasAgentDefinitionFiles(process.cwd())) return;
@@ -230,7 +94,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 	const orchestrator = createOrchestratorController(pi);
 
 	loadKeybindings();
-	installSettingsDefaults(pi);
+	installSettingsDefaults(pi, [withKeyDefaults, withPanelDefaults]);
 	installPanelCollapse(pi, "agents");
 
 	registerSwarmMode(pi, {
@@ -247,56 +111,35 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 		initializeSpawnWidthForSession();
 		const spawnWidthError = getSpawnWidthConfigError();
 
-		if (
-			spawnWidthError !== undefined &&
-			(!ctx.hasUI || !showSessionStartNotice(ctx, spawnWidthError, "warning", "spawn-width"))
-		) {
-			warn(`[pi-subagents] ${spawnWidthError}`);
-		}
+		if (spawnWidthError !== undefined) warnOperator(ctx, warn, spawnWidthError, "spawn-width");
 
 		noteJobLogSession(ctx.sessionManager.getSessionId(), jobRecordsDir(ctx.cwd));
 		void workReporting.start(ctx);
 		latestContext = ctx;
 		resetSubagentBatchStopRequest();
-		applySubagentLineage(ctx);
-		attachWidgetContext(ctx);
+		recordParentSession(ctx.sessionManager);
+		widgetManager.attachContext(ctx);
 		resumeParentDelivery(pi);
 
-		if (event.reason === "reload" && ctx.hasUI && runningSubagents.size > 0) startWidgetRefresh();
+		if (event.reason === "reload" && ctx.hasUI && runningSubagents.size > 0) widgetManager.update();
 		orchestrator.handleSessionStart(ctx, event.reason);
 		adoptVerifiedRunsAtSessionStart(pi, ctx, warn);
-		scheduleLeftoverWorktreeSweep(ctx, (message, level) =>
-			showSessionStartNotice(ctx, message, level, "worktree-sweep"),
-		);
-		scheduleLeftoverJobSweep(ctx, (message, level) => {
-			if (ctx.hasUI) showSessionStartNotice(ctx, message, level, "background-job-sweep");
-			else warn(`[pi-subagents] ${message}`);
-		});
-		void scheduleOrphanSidecarSweep(ctx, (message, level) => {
-			if (ctx.hasUI) showSessionStartNotice(ctx, message, level, "orphan-sidecar-sweep");
-			else warn(`[pi-subagents] ${message}`);
-		});
+		scheduleLeftoverWorktreeSweep(ctx, (message, level) => showSessionNotice(ctx, message, level, "worktree-sweep"));
+		scheduleLeftoverJobSweep(ctx, sweepNotifier(ctx, warn, "background-job-sweep"));
+		void scheduleOrphanSidecarSweep(ctx, sweepNotifier(ctx, warn, "orphan-sidecar-sweep"));
 		scheduleHostedTerminalSweep();
 	});
 
-	const reportAgentListFailure = agentListFailureReporter(warn);
+	const deniedTools = new Set(launchedDeniedTools());
+
+	const shouldRegister = (name: string) => !deniedTools.has(name);
+
+	const sessionRoster = createSessionRoster(pi, warn);
 
 	// WARNING: the orchestrator must run first: it narrows the active tools that the roster's rules name.
 	pi.on("before_agent_start", (event, ctx) => {
 		const orchestratorResult = orchestrator.beforeAgentStart(event);
-		let roster: string | undefined;
-
-		// WARNING: a throw here would make Pi discard the whole result, the orchestrator's forced prompt included.
-		try {
-			roster = shouldRegister(SUBAGENT_TOOL_NAME) ? renderSessionRoster(pi, ctx) : undefined;
-		} catch (error) {
-			// WARNING: outside the Herdr app an earlier roster can name interactive agents this session must not offer.
-			const keepsEarlierList = !ctx.hasUI || isHerdrAppSetup();
-			reportAgentListFailure(ctx, error instanceof Error ? error.message : String(error), keepsEarlierList);
-			roster = keepsEarlierList
-				? agentListInTranscript(ctx.sessionManager.buildSessionProjection().messages)
-				: undefined;
-		}
+		const roster = shouldRegister(SUBAGENT_TOOL_NAME) ? sessionRoster(ctx) : undefined;
 
 		return applyPromptSections(
 			event,
@@ -320,7 +163,9 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 
 		if (orchestratorResult) return orchestratorResult;
 
-		return classifySubagentToolCall(event, ctx);
+		classifySubagentToolCall(event, ctx);
+
+		return {};
 	});
 
 	pi.on("session_tree", (_event, ctx) => {
@@ -338,23 +183,27 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 	let parentExit: Promise<void> | undefined;
 	let removeExitSignal: (() => void) | undefined;
 
-	async function endParentSession(ctx: ExtensionContext) {
-		// WARNING: synchronously first, or Pi's signal handler aborts a running wait before it ends as a parent exit.
-		startParentExit();
+	async function stopSessionWork(releaseChildren: () => Promise<void> | void) {
 		cacheWarmingLifetime.abort();
 		await workReporting.stop();
 		orchestrator.handleSessionShutdown();
+		// WARNING: no await between the abort and releaseChildren: a watch that the abort ends would report before its child is released.
 		moduleAbortController.abort();
-		widgetManager.reset();
 		resetSubagentBatchStopRequest();
-		closeBashMoves();
-		wakeDurableTurn();
-		await Promise.all([shutdownSubagentsForParentExit(), stopBackgroundJobsAtSessionEnd()]);
-		await removeSessionJobLogsAtEnd(warn);
+		await releaseChildren();
+	}
 
-		if (ctx.hasUI) {
-			ctx.ui.setWidget(PANEL_KEYS.agents, undefined);
-		}
+	async function endParentSession(ctx: ExtensionContext) {
+		// WARNING: synchronously first, or Pi's signal handler aborts a running wait before it ends as a parent exit.
+		startParentExit();
+		await stopSessionWork(async () => {
+			widgetManager.reset();
+			closeBashMoves();
+			wakeDurableTurn();
+			await Promise.all([shutdownSubagentsForParentExit(), stopBackgroundJobsAtSessionEnd()]);
+		});
+		await removeSessionJobLogsAtEnd(warn);
+		clearAgentsPanel(ctx);
 	}
 
 	pi.on("session_start", (_event, ctx) => {
@@ -384,14 +233,8 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 		removeExitSignal = undefined;
 
 		if (event.reason === "reload") {
-			cacheWarmingLifetime.abort();
-			await workReporting.stop();
-			orchestrator.handleSessionShutdown();
-			moduleAbortController.abort();
-			resetSubagentBatchStopRequest();
-			keepSubagentsAcrossReload(pi);
-
-			if (ctx.hasUI) ctx.ui.setWidget(PANEL_KEYS.agents, undefined);
+			await stopSessionWork(() => keepSubagentsAcrossReload(pi));
+			clearAgentsPanel(ctx);
 
 			return;
 		}
@@ -402,53 +245,38 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 		await (started ?? endParentSession(ctx));
 	});
 
-	const deniedTools = deniedToolNames();
-
-	const shouldRegister = (name: string) => !deniedTools.has(name);
-
-	registerSubagentCoreTools(pi, shouldRegister, {
-		loadAgentDefaults: (agentName, ctx) => (agentName ? loadAgentDefaults(agentName, undefined, ctx) : null),
+	const runtime: SubagentToolRuntime & ResumeToolRuntime & OverlayRuntime = {
+		...CHILD_RUN_RUNTIME,
+		pi,
+		orchestrator,
+		runningSubagents,
 		launchBackgroundSubagent,
 		launchSubagent,
-		watchBackgroundSubagent,
-		watchSubagent,
-		wireSubagentSteerBack,
-		startWidgetRefresh,
-		getLaunchedSubagentResult,
 		stopRunningSubagent,
-	});
-
-	const getParentSession = () =>
-		latestContext && {
-			sessionId: latestContext.sessionManager.getSessionId(),
-			sessionFile: latestContext.sessionManager.getSessionFile(),
-			sessionTitle: latestContext.sessionManager.getSessionName(),
-		};
-
-	registerSubagentResumeTool(pi, shouldRegister, {
-		getShellReadyDelayMs,
 		isMuxAvailable,
 		isHerdrAppSetup,
-		watchBackgroundSubagent,
-		watchSubagent,
-		getWatcherSignal,
-		wireSubagentSteerBack,
-		startWidgetRefresh,
-		getLaunchedSubagentResult,
-		runningSubagents,
-		getParentSession,
+		getShellReadyDelayMs,
+		loadAgentDefaults: (agentName, ctx) => loadLaunchAgentDefaults(agentName, undefined, ctx),
 		getContextWindow: (modelRef) => widgetManager.resolveModelContextWindow(modelRef),
+		getParentSession: () =>
+			latestContext && {
+				sessionId: latestContext.sessionManager.getSessionId(),
+				sessionFile: latestContext.sessionManager.getSessionFile(),
+				sessionTitle: latestContext.sessionManager.getSessionName(),
+			},
 		modelRegistry: {
 			getAvailable: () => latestContext?.modelRegistry.getAvailable() ?? [],
 		},
-	});
+	};
 
+	registerSubagentCoreTools(pi, shouldRegister, runtime);
+	registerSubagentResumeTool(pi, shouldRegister, runtime);
 	registerParentMessaging(pi, shouldRegister);
 	registerSubagentStatusTool(pi, shouldRegister);
 
 	const sessionBash = childHelperOwnsSessionBash() ? undefined : registerSessionBash(pi);
 
-	if (sessionBash && shouldRegister(SUBAGENT_TOOL_NAME) && !childHelperOwnsExecCommand()) {
+	if (sessionBash && shouldRegister(SUBAGENT_TOOL_NAME)) {
 		registerBackgroundCommandTool(pi, shouldRegister, sessionBash);
 	}
 
@@ -456,20 +284,6 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: (
 	registerBackgroundExitRenderer(pi);
 	registerSubagentMessageToolRenderer(pi);
 
-	registerSubagentsView(pi, {
-		getShellReadyDelayMs,
-		isMuxAvailable,
-		isHerdrAppSetup,
-		watchBackgroundSubagent,
-		watchSubagent,
-		getWatcherSignal,
-		startWidgetRefresh,
-		getContextWindow: (modelRef: string) => widgetManager.resolveModelContextWindow(modelRef),
-		runningSubagents,
-		getParentSession,
-		pi,
-		wireSubagentSteerBack,
-		orchestrator,
-	});
+	registerSubagentsView(pi, runtime);
 	registerJobsView(pi);
 }

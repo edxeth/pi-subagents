@@ -1,16 +1,15 @@
+import { waitForSubagent } from "../../src/child-run/wait-result.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import subagentsExtension from "../../src/subagents.ts";
 import { startParentExit } from "../../src/child-run/state.ts";
-import { waitForSubagentResult } from "../../src/child-run/wait-result.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { createTestDir } from "../support/index.ts";
 import { extensionContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { resetSubagentState, setRunningSubagent } from "../support/running-subagents.ts";
-import { waitForSubagent } from "../../src/wiring.ts";
 
 function waitingChild(t: TestContext) {
 	t.after(resetSubagentState);
@@ -42,7 +41,7 @@ function waitingChild(t: TestContext) {
 void test("a parent exit ends a wait without stopping the child, also when the call is aborted right after", async (t) => {
 	const call = new AbortController();
 	const { stopRunning, stops } = waitingChild(t);
-	const waiting = waitForSubagentResult({ id: "child" }, stopRunning, call.signal);
+	const waiting = waitForSubagent({ id: "child" }, call.signal, stopRunning);
 
 	startParentExit();
 	call.abort();
@@ -56,7 +55,7 @@ void test("a wait that starts after the parent exit began returns at once and le
 	startParentExit();
 	const { child, stopRunning, stops } = waitingChild(t);
 
-	const result = await waitForSubagentResult({ id: "child" }, stopRunning, new AbortController().signal);
+	const result = await waitForSubagent({ id: "child" }, new AbortController().signal, stopRunning);
 
 	assert.deepEqual(stops, [], "the child is not stopped by the wait");
 	assert.match(JSON.stringify(result.content), /this session is ending/);
@@ -67,7 +66,7 @@ void test("a wait that starts after the parent exit began returns at once and le
 void test("an aborted call without a parent exit still stops the child it waited for", async (t) => {
 	const call = new AbortController();
 	const { stopRunning, stops } = waitingChild(t);
-	const waiting = waitForSubagentResult({ id: "child" }, stopRunning, call.signal);
+	const waiting = waitForSubagent({ id: "child" }, call.signal, stopRunning);
 
 	call.abort();
 	await waiting;

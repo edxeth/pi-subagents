@@ -1,7 +1,7 @@
 import { ChildProcess } from "node:child_process";
 import type { RunningSubagent } from "../../types.ts";
 import { recordingParent } from "../../../test/support/parent-messages.ts";
-import { releaseVerifiedRunsForReload, endSubagentsForParentExit } from "../shutdown.ts";
+import { releaseVerifiedRunsForReload, shutdownSubagentsForParentExit } from "../shutdown.ts";
 import {
 	afterEach,
 	assert,
@@ -19,7 +19,6 @@ import {
 	setRunningSubagent,
 } from "../../../test/support/running-subagents.ts";
 import { runningSubagents } from "../state.ts";
-import { shutdownSubagentsForParentExit } from "../../wiring.ts";
 
 class RecordingKillChild extends ChildProcess {
 	readonly kills: Array<NodeJS.Signals | number> = [];
@@ -131,10 +130,12 @@ void describe("subagent shutdown policy", () => {
 
 		setRunningSubagent(running);
 
-		const actions = await endSubagentsForParentExit(async (subagent) => {
-			assert.equal(subagent, running);
-			await Promise.resolve();
-			closed++;
+		const actions = await shutdownSubagentsForParentExit({
+			async closeSurface(subagent) {
+				assert.equal(subagent, running);
+				await Promise.resolve();
+				closed++;
+			},
 		});
 
 		assert.deepEqual(actions, [

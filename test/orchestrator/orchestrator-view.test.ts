@@ -124,7 +124,6 @@ function createRuntime(overrides: SnapshotOverrides = {}, saveGlobalDefaultError
 		isHerdrAppSetup: () => false,
 		watchBackgroundSubagent: async () => ({ name: "", task: "", summary: "", exitCode: 0, elapsed: 0 }),
 		watchSubagent: async () => ({ name: "", task: "", summary: "", exitCode: 0, elapsed: 0 }),
-		getWatcherSignal: (_running, controller) => controller.signal,
 		startWidgetRefresh: () => {},
 		getContextWindow: () => undefined,
 		runningSubagents: new Map(),

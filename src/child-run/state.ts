@@ -129,7 +129,3 @@ export function startParentExit() {
 export function renewParentExit() {
 	if (parentExitController.signal.aborted) parentExitController = new AbortController();
 }
-
-export function getWatcherSignal(_running: RunningSubagent, watcherAbort: AbortController) {
-	return watcherAbort.signal;
-}

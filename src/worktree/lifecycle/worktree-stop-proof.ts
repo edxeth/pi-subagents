@@ -1,4 +1,5 @@
-import type { RunningChildWorktree, RunningSubagent, SubagentResult } from "../../types.ts";
+import type { RunningChildWorktree } from "./worktree-record-writes.ts";
+import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import { isProcessProvenGone, type ProcessIdentity } from "../liveness.ts";
 import { CHILD_FILE } from "../record-files.ts";
 import { readChildIdentity, removeChildIdentity } from "../record.ts";

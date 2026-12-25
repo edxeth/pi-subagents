@@ -1,7 +1,7 @@
+import { watchBackgroundSubagent } from "../../src/child-run/watch/child-watch.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import { launchBackgroundSubagentWithRuntime } from "../../src/launch/process/background.ts";
-import { watchBackgroundSubagent } from "../../src/wiring.ts";
 import { finishWorktreeRun } from "../../src/worktree/lifecycle/worktree-run-end.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { recordContinuedChild } from "../../src/worktree/keep-marker.ts";

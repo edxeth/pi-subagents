@@ -3,6 +3,11 @@ import { existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { getAgentConfigDir } from "./agents/config-dir.ts";
 
+export const PROJECTS_CACHE_FOLDER = "projects";
+
+// WARNING: these folders of the cache hold copies of prompts and verified-run environments (src/vf/verifier/venv.ts names the second); add every new top folder with such content.
+export const CACHE_CONTENT_FOLDERS = [PROJECTS_CACHE_FOLDER, "llm-verifier"] as const;
+
 export function resolveProjectRoot(cwd: string) {
 	let dir = resolve(cwd);
 	let packageRoot: string | null = null;
@@ -41,17 +46,9 @@ export function getProjectName(cwd: string) {
 }
 
 export function getProjectCacheDir(cwd: string) {
-	return join(getCacheRoot(), "projects", getProjectName(cwd));
-}
-
-export function getTranscriptExportsRoot(cwd: string) {
-	return join(getProjectCacheDir(cwd), "transcript-exports");
+	return join(getCacheRoot(), PROJECTS_CACHE_FOLDER, getProjectName(cwd));
 }
 
 export function getSessionCacheDir(cwd: string, sessionId: string) {
 	return join(getProjectCacheDir(cwd), "sessions", sessionId);
-}
-
-export function resolveSessionCachePath(cwd: string, sessionId: string, name: string) {
-	return resolve(getSessionCacheDir(cwd, sessionId), name);
 }

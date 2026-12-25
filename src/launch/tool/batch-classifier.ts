@@ -1,8 +1,15 @@
-import type { SessionMessageEntry, ToolCallEvent } from "@earendil-works/pi-coding-agent";
+import type {
+	ExtensionContext,
+	MessageEndEvent,
+	SessionMessageEntry,
+	ToolCallEvent,
+} from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import type { AgentDefaults } from "../../agents/definitions.ts";
-import { isInteractiveAgent, resolveSubagentBlocking } from "../policy.ts";
+import type { ProjectTrustSource } from "../../agents/project-agent-trust.ts";
+import { isInteractiveAgent, lacksInteractivePane, resolveSubagentBlocking } from "../policy.ts";
+import { loadLaunchAgentDefaults } from "../prep.ts";
 import { resolveResumeLaunchMetadata } from "../../resume/resume.ts";
 import { readSubagentLaunchMetadataEntries } from "../../session/launch-metadata-reader.ts";
 import { type CallArguments, getBatchItems, getBatchTopLevelError, readCallArguments } from "./subagent-call-input.ts";
@@ -23,17 +30,17 @@ const TOOL_CALL_SCHEMA = Type.Object({ type: Type.Literal("toolCall"), name: Typ
 
 const STRING_SCHEMA = Type.String();
 
-function loadChild(child: CallArguments, loadAgentDefaults: AgentDefaultsLoader) {
+function loadChild(child: CallArguments, loadDefaults: AgentDefaultsLoader) {
 	const agent = Value.Check(STRING_SCHEMA, child.agent) ? child.agent : undefined;
 	const cwd = Value.Check(STRING_SCHEMA, child.cwd) ? child.cwd : undefined;
 
-	return agent ? loadAgentDefaults(agent, cwd) : null;
+	return agent ? loadDefaults(agent, cwd) : null;
 }
 
-function loadChildren(args: CallArguments, loadAgentDefaults: AgentDefaultsLoader) {
+function loadChildren(args: CallArguments, loadDefaults: AgentDefaultsLoader) {
 	const items = getBatchItems(args)?.map((item) => readCallArguments(item)) ?? [args];
 
-	return items.map((child) => loadChild({ agent: child.agent ?? args.agent, cwd: child.cwd }, loadAgentDefaults));
+	return items.map((child) => loadChild({ agent: child.agent ?? args.agent, cwd: child.cwd }, loadDefaults));
 }
 
 // WARNING: the tool refuses a whole call when one child needs a pane it cannot get; that call must not hold the barrier.
@@ -57,13 +64,13 @@ function isBlockingResume(args: CallArguments, refuses: RefusesInteractive) {
 
 export function classifySingleLaunchCall(
 	input: ToolCallEvent["input"],
-	loadAgentDefaults: AgentDefaultsLoader,
+	loadDefaults: AgentDefaultsLoader,
 	refusesInteractive: RefusesInteractive,
 ) {
 	const args = readCallArguments(input);
 
 	if (getBatchItems(args)) return;
-	const children = loadChildren(args, loadAgentDefaults);
+	const children = loadChildren(args, loadDefaults);
 
 	if (children.includes(null)) return;
 	const wait = resolveLaunchWait(children, refusesInteractive);
@@ -74,7 +81,7 @@ export function classifySingleLaunchCall(
 
 export function classifyAssistantMessageForMixedBatch(
 	message: BatchMessage,
-	loadAgentDefaults: AgentDefaultsLoader,
+	loadDefaults: AgentDefaultsLoader,
 	refusesInteractive: RefusesInteractive = () => false,
 ) {
 	if (message.role !== "assistant") return;
@@ -90,9 +97,26 @@ export function classifyAssistantMessageForMixedBatch(
 
 		const blocking =
 			call.name === SUBAGENT_TOOL_NAME
-				? resolveLaunchWait(loadChildren(args, loadAgentDefaults), refusesInteractive) === "blocking"
+				? resolveLaunchWait(loadChildren(args, loadDefaults), refusesInteractive) === "blocking"
 				: call.name === SUBAGENT_RESUME_TOOL_NAME && isBlockingResume(args, refusesInteractive);
 
 		if (blocking) markSubagentBatchBlocking();
 	}
+}
+
+type LaunchingSession = ProjectTrustSource & Pick<ExtensionContext, "hasUI">;
+
+function agentDefaultsLoader(ctx: LaunchingSession) {
+	return ((agent, cwd) => loadLaunchAgentDefaults(agent, cwd, ctx)) satisfies AgentDefaultsLoader;
+}
+
+export function classifyMixedBatchAtMessageEnd({ message }: MessageEndEvent, ctx: LaunchingSession) {
+	if (!message) return;
+	classifyAssistantMessageForMixedBatch(message, agentDefaultsLoader(ctx), () => lacksInteractivePane(ctx.hasUI));
+}
+
+export function classifySubagentToolCall(event: ToolCallEvent, ctx: LaunchingSession) {
+	if (event.toolName !== SUBAGENT_TOOL_NAME) return;
+
+	classifySingleLaunchCall(event.input, agentDefaultsLoader(ctx), () => lacksInteractivePane(ctx.hasUI));
 }

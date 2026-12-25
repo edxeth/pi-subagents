@@ -1,8 +1,8 @@
+import { runningSubagents } from "../../src/child-run/state.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { runningSubagents } from "../../src/wiring.ts";
 import { adoptVerifiedRuns } from "../../src/vf/run/adopt.ts";
 import { verifiedRunToSubagentResult } from "../../src/vf/run/run-report.ts";
 import {

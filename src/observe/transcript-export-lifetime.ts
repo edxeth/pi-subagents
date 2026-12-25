@@ -1,7 +1,7 @@
 import { lstatSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
-import { getTranscriptExportsRoot } from "../cache-paths.ts";
+import { getProjectCacheDir } from "../cache-paths.ts";
 
 export const TRANSCRIPT_EXPORT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
@@ -10,6 +10,10 @@ export const TRANSCRIPT_EXPORTS_MAX_BYTES = 64 * 1024 * 1024;
 const EXPORT_FILE = /\.jsonl(?:\.tmp-\d+)?$/;
 
 const TEMPORARY_FILE = /\.tmp-\d+$/;
+
+export function getTranscriptExportsRoot(cwd: string) {
+	return join(getProjectCacheDir(cwd), "transcript-exports");
+}
 
 function segment(text: string) {
 	return text.replace(/[^A-Za-z0-9._-]/g, "_");

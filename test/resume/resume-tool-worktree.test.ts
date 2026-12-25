@@ -1,7 +1,7 @@
+import { watchBackgroundSubagent, watchSubagent } from "../../src/child-run/watch/child-watch.ts";
 import type { TextContent } from "@earendil-works/pi-ai";
 import { afterEach, describe, it } from "node:test";
 import type { ResumeServiceRuntime } from "../../src/resume/resume-service.ts";
-import { watchBackgroundSubagent, watchSubagent } from "../../src/wiring.ts";
 import { registerSubagentResumeTool } from "../../src/resume/resume-tool.ts";
 import type { SubagentResult } from "../../src/types.ts";
 import { writeChildIdentity } from "../../src/worktree/record.ts";
@@ -24,7 +24,6 @@ function resumeRuntime(fixture: Fixture) {
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent,
 		watchSubagent,
-		getWatcherSignal: (_running, controller) => controller.signal,
 		startWidgetRefresh: () => {},
 		getContextWindow: () => undefined,
 		runningSubagents: new Map(),

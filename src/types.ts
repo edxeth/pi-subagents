@@ -1,10 +1,12 @@
 import type { Readable, Writable } from "node:stream";
-import type { Color } from "@earendil-works/pi-tui";
+import type { DueTimeoutWrapUp, ExpiredTimeoutBudget } from "./child-run/timeout/timeout-budget.ts";
 import type { ModelUsage } from "./session/run-usage.ts";
 import type { StoredSubagentLaunchMetadata } from "./session/session-files.ts";
-import type { Claim } from "./worktree/claim.ts";
-import type { WorktreeRecord } from "./worktree/record.ts";
+import type { SurfaceOwner } from "./mux/herdr-core-placement.ts";
 import type { HerdrPlacementPolicy } from "./mux/herdr-placement-policy.ts";
+import type { WorktreeRunEndReport } from "./worktree/lifecycle/worktree-handback.ts";
+import type { WorktreeFallback } from "./worktree/lifecycle/worktree-launch.ts";
+import type { RunningChildWorktree } from "./worktree/lifecycle/worktree-record-writes.ts";
 
 export type DeliveryState = "detached" | "awaited";
 
@@ -23,18 +25,11 @@ export interface BackgroundChildProcess extends NodeJS.EventEmitter {
 
 export type ParentClosePolicy = "terminate" | "continue";
 
-export interface SurfaceOwner {
-	sessionId: string;
-	title: string | undefined;
-}
-
 type CompletedDelivery = "steer" | "wait";
 
 export type SubagentCompletionStatus = "completed" | "failed" | "cancelled";
 
 export type SubagentSummarySource = "subagent" | "runtime" | "watcher-reaped";
-
-export type ParentShutdownAction = "terminate" | "continue";
 
 export type SubagentTimeoutKind = "timeout" | "idle-timeout";
 
@@ -63,12 +58,6 @@ export interface SubagentParamsInput {
 	sessionFile?: string;
 }
 
-export interface WaitParams {
-	id: string;
-	timeout?: number;
-	onTimeout?: "error" | "return_pending" | "detach" | "return";
-}
-
 interface SubagentPing {
 	name: string;
 	message: string;
@@ -92,17 +81,12 @@ export interface SubagentResult {
 	timedOutAfter?: number;
 	timeoutBlocksResume?: boolean;
 	timeoutKillFailed?: boolean;
-	timeoutWrapUp?: { kind: SubagentTimeoutKind; seconds: number; threshold: number };
+	timeoutWrapUp?: DueTimeoutWrapUp;
 	error?: string;
 	errorMessage?: string;
 	ping?: SubagentPing;
 	worktreeRunEnd?: WorktreeRunEndReport;
 	backgroundHostFallback?: string;
-}
-
-export interface WorktreeRunEndReport {
-	note: string;
-	changesDelivery?: { sessionFile: string; lastCaptureCommit: string | null };
 }
 
 export interface CompletedSubagentResult extends SubagentResult {
@@ -112,8 +96,6 @@ export interface CompletedSubagentResult extends SubagentResult {
 	status: SubagentCompletionStatus;
 	deliveryState: DeliveryState;
 	parentClosePolicy: ParentClosePolicy;
-	// WARNING: deprecated alias; readers treat blocking: true as async: false, so prefer async.
-	blocking?: boolean;
 	async: boolean;
 	autoExit?: boolean;
 	noSession?: boolean;
@@ -141,12 +123,12 @@ export interface RunningSubagent {
 	idleAlertSeconds?: number;
 	timeoutBlocksResume?: boolean;
 	timeoutWarnThreshold?: number;
-	timeoutWrapUp?: { kind: SubagentTimeoutKind; seconds: number; threshold: number };
+	timeoutWrapUp?: DueTimeoutWrapUp;
 	timeoutWrapUpMode?: boolean;
 	timeoutWrapUpDeadlineAt?: number;
 	lastProgressAt?: number;
 	progressStamp?: string;
-	timeoutExpiry?: { kind: SubagentTimeoutKind; seconds: number };
+	timeoutExpiry?: ExpiredTimeoutBudget;
 	timeoutKillFailed?: boolean;
 	resultOwner?: { kind: CompletedDelivery; ownerId: string };
 	completionPromise?: Promise<SubagentResult>;
@@ -188,112 +170,7 @@ export interface RunningSubagent {
 	verifiedRunDir?: string;
 	verifiedRunId?: string;
 	verifiedRunCancelDenied?: boolean;
-	surfaceClosePromise?: Promise<void>;
 	worktree?: RunningChildWorktree;
 	worktreeFallback?: WorktreeFallback;
 	stopUnprovenReason?: string;
-}
-
-export interface WorktreeFallback {
-	folder: string;
-	reason: string;
-}
-
-export interface RunningChildWorktree {
-	claim: Claim;
-	record: WorktreeRecord;
-	recordsFolder: string;
-	commonDir: string;
-	writeRecord?: (folder: string, record: WorktreeRecord) => Promise<void>;
-}
-
-export interface StartedSubagentToolDetails {
-	inbox?: string;
-	parentInbox?: string;
-	agent?: string;
-	id?: string;
-	name?: string;
-	title?: string;
-	status?: string;
-	error?: string;
-	deliveryState?: string;
-	parentClosePolicy?: string;
-	async?: boolean;
-	autoExit?: boolean;
-}
-
-export interface SessionUsage {
-	totalTokens?: number;
-	input?: number;
-	output?: number;
-	cacheRead?: number;
-	cacheWrite?: number;
-}
-
-export interface SessionContentBlock {
-	type?: string;
-	id?: string;
-	name?: string;
-	text?: string;
-}
-
-export interface SessionMessageLike {
-	role?: string;
-	content?: SessionContentBlock[];
-	usage?: SessionUsage;
-	stopReason?: string;
-	errorMessage?: string;
-	toolCallId?: string;
-	provider?: string;
-	model?: string;
-}
-
-export interface SessionEntryLike {
-	type?: string;
-	timestamp?: unknown;
-	message?: SessionMessageLike;
-}
-
-export interface SubagentResultMessageDetails {
-	name?: string;
-	agent?: string;
-	exitCode?: number;
-	elapsed?: number;
-	sessionFile?: string;
-	outputTokens?: number;
-	contextTokens?: number;
-	contextWindow?: number;
-	timedOut?: SubagentTimeoutKind;
-	timedOutAfter?: number;
-	timeoutBlocksResume?: boolean;
-	timeoutKillFailed?: boolean;
-	timeoutWrapUp?: { kind: SubagentTimeoutKind; seconds: number; threshold: number };
-	error?: string;
-	errorMessage?: string;
-}
-
-export interface SubagentPingMessageDetails {
-	id?: string;
-	name?: string;
-	task?: string;
-	agent?: string;
-	mode?: "interactive" | "background";
-	deliveryState?: DeliveryState;
-	parentClosePolicy?: ParentClosePolicy;
-	blocking?: boolean;
-	async?: boolean;
-	elapsed?: number;
-	sessionFile?: string;
-	outputTokens?: number;
-	message?: string;
-	timeoutKillFailed?: boolean;
-}
-
-// WARNING: Pi's Theme has every member; a theme without colors and style (a test double) draws with its fg tokens alone, as an indexed theme does (panel-palette.ts).
-export interface WidgetThemeLike {
-	fg(tone: string, text: string): string;
-	bold(text: string): string;
-	readonly appearance?: "dark" | "light";
-	readonly colors?: Readonly<Record<string, Color | undefined>>;
-	style?(text: string, options: { fg?: Color | string; bg?: Color | string; bold?: boolean }): string;
 }

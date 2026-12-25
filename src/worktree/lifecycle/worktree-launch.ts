@@ -1,14 +1,9 @@
+import type { RunningChildWorktree } from "./worktree-record-writes.ts";
 import { realpathSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { type PersistedWorktreeLaunchMetadata, subagentSessionFileId } from "../../session/session-files.ts";
-import type {
-	ParentClosePolicy,
-	RunningChildWorktree,
-	RunningSubagent,
-	SubagentParamsInput,
-	WorktreeFallback,
-} from "../../types.ts";
+import type { ParentClosePolicy, RunningSubagent, SubagentParamsInput } from "../../types.ts";
 import { type CreatedWorktree, discardCreatedWorktree } from "../create.ts";
 import { ChildWorktreeError, type ChildWorktreeErrorCode } from "../errors.ts";
 import { type Checkout, describeCheckout, isWithin, resolveWorktreeRoot, shortChildId } from "../paths.ts";
@@ -29,6 +24,11 @@ import {
 import { resolveSubagentWorktree } from "../../launch/policy.ts";
 import type { PreparedSubagentLaunch, SubagentLaunchContext } from "../../launch/prep.ts";
 import { buildSourceSkillLaunchArgs } from "../../launch/skills/skills.ts";
+
+export interface WorktreeFallback {
+	folder: string;
+	reason: string;
+}
 
 export interface LaunchedChildWorktree {
 	claim: Claim;

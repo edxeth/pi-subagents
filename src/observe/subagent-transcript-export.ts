@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { getTranscriptExportsRoot } from "../cache-paths.ts";
 import { childLabel, type ObservedChild } from "./child-state-health.ts";
 import {
+	getTranscriptExportsRoot,
 	pruneTranscriptExports,
 	removeObserverTranscriptExports,
 	TRANSCRIPT_EXPORT_MAX_AGE_MS,

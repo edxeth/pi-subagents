@@ -17,8 +17,7 @@ import { persistedUserAgentConfigDir } from "../../launch/process/runtime-paths.
 import { buildInteractiveShellCommand } from "../../launch/process/shell-command.ts";
 import { childFolderWorktree, noOwnWorktree } from "../../worktree/lifecycle/worktree-launch.ts";
 import { getSkillVisibilitySpec } from "../../launch/skills/skill-visibility.ts";
-import { closeSurfaceAsync } from "../../mux/io.ts";
-import { createSurface, sendShellCommand } from "../../mux.ts";
+import { closeSurface, createSurface, sendShellCommand } from "../../mux.ts";
 import { clearSubagentExitSidecar } from "../../session/exit-sidecar.ts";
 import { getDoneSentinelFile, type StoredSubagentLaunchMetadata } from "../../session/session-files.ts";
 import { formatTimeoutWarning } from "../../child/timeout-reminders.ts";
@@ -168,7 +167,6 @@ async function startWrapUpGeneration(running: RunningSubagent, runtime: TimeoutW
 	throwIfAborted(signal);
 	clearSubagentExitSidecar(running.sessionFile);
 	running.autoExit = true;
-	running.surfaceClosePromise = undefined;
 	running.timeoutKillFailed = undefined;
 
 	if (running.mode === "background") {
@@ -280,11 +278,11 @@ function buildWrapUpShellInput(
 	};
 }
 
-async function disposeFailedWrapUpLaunch(running: RunningSubagent, surface: string) {
+function disposeFailedWrapUpLaunch(running: RunningSubagent, surface: string) {
 	let closeFailure: string | undefined;
 
 	try {
-		await closeSurfaceAsync(surface);
+		closeSurface(surface);
 	} catch (error) {
 		running.timeoutKillFailed = true;
 		closeFailure = error instanceof Error ? error.message : String(error);
@@ -318,7 +316,7 @@ async function restartInteractiveWrapUpSurface(
 		running.doneSentinelFile = doneSentinelFile;
 	} catch (error) {
 		disposeCapsule?.();
-		const closeFailure = await disposeFailedWrapUpLaunch(running, surface);
+		const closeFailure = disposeFailedWrapUpLaunch(running, surface);
 
 		running.doneSentinelFile = undefined;
 

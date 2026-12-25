@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { ParentClosePolicy, SurfaceOwner } from "../types.ts";
+import type { ParentClosePolicy } from "../types.ts";
 import { requireMux } from "./core.ts";
 import { nameHerdrAppTabWhenShown } from "./herdr-app-tab.ts";
 import {
@@ -14,6 +14,11 @@ import {
 	startHerdrCoreChild,
 } from "./herdr-core.ts";
 import { canHalvePane, type HerdrPlacementPolicy, resolveHerdrPlacementPolicy } from "./herdr-placement-policy.ts";
+
+export interface SurfaceOwner {
+	sessionId: string;
+	title: string | undefined;
+}
 
 export interface SurfaceOptions {
 	parentClosePolicy?: ParentClosePolicy;

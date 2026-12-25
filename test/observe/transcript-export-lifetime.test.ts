@@ -9,7 +9,6 @@ import {
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
-import { getTranscriptExportsRoot } from "../../src/cache-paths.ts";
 import { cleanupNoSessionSessionFile } from "../../src/launch/prep.ts";
 import {
 	pruneTranscriptExports,
@@ -17,6 +16,7 @@ import {
 	TRANSCRIPT_EXPORT_MAX_AGE_MS,
 	TRANSCRIPT_EXPORTS_MAX_BYTES,
 	transcriptExportPath,
+	getTranscriptExportsRoot,
 } from "../../src/observe/transcript-export-lifetime.ts";
 import { writeTranscriptExport } from "../../src/observe/transcript-export.ts";
 import { assert, createTestDir, describe, it, join } from "../support/index.ts";

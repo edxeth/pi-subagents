@@ -24,7 +24,7 @@ export interface AgentListOptions {
 	callerHasUI: boolean;
 }
 
-export interface AgentList {
+interface AgentList {
 	entries: AgentListEntry[];
 	hiddenInteractive: string[];
 }

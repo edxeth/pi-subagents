@@ -2,7 +2,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { isSubagentChildEnvironment } from "../../launch/child-launch-env.ts";
 import { ownClaimant } from "./worktree-creation.ts";
 
-export type SweepNoticeLevel = "info" | "warning" | "error";
+type SweepNoticeLevel = "info" | "warning" | "error";
 
 export type SweepNotify = (message: string, level: SweepNoticeLevel) => void;
 

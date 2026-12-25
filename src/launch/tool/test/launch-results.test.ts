@@ -1,3 +1,4 @@
+import { getLaunchedSubagentResult, waitForSubagent } from "../../../child-run/wait-result.ts";
 import type { BeforeAgentStartEvent, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
 	afterEach,
@@ -25,7 +26,6 @@ import {
 	routeDetachedCompletion,
 	setRunningSubagent,
 } from "../../../../test/support/running-subagents.ts";
-import { getLaunchedSubagentResult, waitForSubagent } from "../../../wiring.ts";
 import {
 	getSubagentBatchStopMetadata,
 	markSubagentBatchBlocking,

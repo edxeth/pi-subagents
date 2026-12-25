@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { inboxPathForSession } from "../messaging/inbox.ts";
 import { unansweredChildQuestion } from "../messaging/questions/unanswered-child-questions.ts";
-import type { CompletedSubagentResult, RunningSubagent, SubagentResult, WaitParams } from "../types.ts";
+import type { CompletedSubagentResult, RunningSubagent, SubagentResult } from "../types.ts";
 import { reportAwaitedPing, reportCompletedRun } from "./outcome-report.ts";
-import { findTrackedSubagent, type TrackedSubagentMatch } from "./running-registry.ts";
+import { findTrackedSubagent, launchedSubagentResult, type TrackedSubagentMatch } from "./running-registry.ts";
 import {
 	cacheCompletedSubagentResult,
 	completedSubagentResults,
@@ -13,6 +13,13 @@ import {
 	type SubagentToolResult,
 	widgetManager,
 } from "./state.ts";
+import { stopChildProcesses } from "./stop-running.ts";
+
+interface WaitParams {
+	id: string;
+	timeout?: number;
+	onTimeout?: "error" | "return_pending" | "detach" | "return";
+}
 
 interface WaitErrorExtra {
 	id?: string;
@@ -199,10 +206,10 @@ async function raceSubagentCompletion(
 	return getWaitTimeoutResult(params, running);
 }
 
-export async function waitForSubagentResult(
+export async function waitForSubagent(
 	params: WaitParams,
-	stopRunning: StopRunningSubagent,
 	signal?: AbortSignal,
+	stopRunning: StopRunningSubagent = stopChildProcesses,
 ) {
 	const match = findTrackedSubagent(params.id);
 
@@ -222,4 +229,8 @@ export async function waitForSubagentResult(
 	}
 
 	return raceSubagentCompletion(params, running, running.completionPromise, stopRunning, signal);
+}
+
+export async function getLaunchedSubagentResult(running: RunningSubagent, signal?: AbortSignal) {
+	return launchedSubagentResult(running, (id) => waitForSubagent({ id }, signal));
 }

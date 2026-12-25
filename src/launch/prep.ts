@@ -2,8 +2,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { AgentDefaults } from "../agents/definitions.ts";
 import { getAgentConfigDir } from "../agents/config-dir.ts";
-import { loadAgentDefaults as loadAgentDefaultsFromDefinitions } from "../agents/definitions.ts";
-import { trustedAgentProjectCwd } from "../agents/project-agent-trust.ts";
+import { loadAgentDefaults } from "../agents/definitions.ts";
+import { type ProjectTrustSource, trustedAgentProjectCwd } from "../agents/project-agent-trust.ts";
 import {
 	buildIdentityBlock,
 	type StoredSubagentLaunchMetadata,
@@ -66,16 +66,18 @@ export interface PreparedSubagentLaunch extends ChildLaunchPlan {
 	spawnPolicy: SpawnPolicyResult;
 }
 
-function loadAgentDefaults(agentName: string, cwdHint: string | null | undefined, ctx: SubagentLaunchContext) {
-	return loadAgentDefaultsFromDefinitions(
-		agentName,
-		resolveSubagentCwd(cwdHint ?? null, ctx.cwd),
-		trustedAgentProjectCwd(ctx),
-	);
+export function loadLaunchAgentDefaults(
+	agentName: string | undefined,
+	cwdHint: string | undefined,
+	ctx: ProjectTrustSource,
+) {
+	if (!agentName) return null;
+
+	return loadAgentDefaults(agentName, resolveSubagentCwd(cwdHint ?? null, ctx.cwd), trustedAgentProjectCwd(ctx));
 }
 
 export async function prepareSubagentLaunch(params: SubagentParamsInput, ctx: SubagentLaunchContext, mode: ResumeMode) {
-	const agentDefs = params.agent ? loadAgentDefaults(params.agent, params.cwd, ctx) : null;
+	const agentDefs = loadLaunchAgentDefaults(params.agent, params.cwd, ctx);
 	const sessionFile = ctx.sessionManager.getSessionFile() ?? null;
 
 	const childLaunchPlan = await buildChildLaunchPlan({

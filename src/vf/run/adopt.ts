@@ -1,8 +1,10 @@
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { resolveProjectRoot } from "../../cache-paths.ts";
-import { moduleAbortController, runningSubagents } from "../../child-run/state.ts";
+import { moduleAbortController, runningSubagents, widgetManager } from "../../child-run/state.ts";
 import { traceSubagentLaunch } from "../../launch/process/trace.ts";
 import { tryAcquireSlots } from "../../launch/spawn-width.ts";
+import { parentMessageSink } from "../../messaging/parent-delivery.ts";
+import { showSessionNotice, type Warn, warnOperator } from "../../session/session-notice.ts";
 import type { SubagentResult } from "../../types.ts";
 import {
 	isVerifiedRunOrphaned,
@@ -280,4 +282,21 @@ function noticeOnce({ pi, options, runDir }: Adoption, manifest: VerifiedRunMani
 		{ triggerTurn: false, deliverAs: "steer" },
 	);
 	noticedRunDirs.add(runDir);
+}
+
+const NOTICE_SOURCE = "verified-run";
+
+export function adoptVerifiedRunsAtSessionStart(pi: ExtensionAPI, ctx: ExtensionContext, warn: Warn) {
+	const { cwd, sessionManager } = ctx;
+
+	adoptVerifiedRuns(parentMessageSink(pi), cwd, {
+		sessionId: sessionManager.getSessionId(),
+		// WARNING: a `pi -p` process has its own prompt; a second turn at its start crashes extensions that hold stale contexts.
+		triggerTurn: ctx.mode !== "print",
+		sessionFile: sessionManager.getSessionFile(),
+		updateWidget: () => widgetManager.update(),
+		notify: (message) => showSessionNotice(ctx, message, "warning", NOTICE_SOURCE),
+	}).catch((error: Error) => {
+		warnOperator(ctx, warn, `Could not adopt verified runs in ${cwd}: ${error.message}`, NOTICE_SOURCE);
+	});
 }

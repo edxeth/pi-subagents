@@ -1,10 +1,11 @@
+import { watchBackgroundSubagent } from "../../src/child-run/watch/child-watch.ts";
+import { launchBackgroundSubagent } from "../../src/launch/process/tracked-launch.ts";
+import { shutdownSubagentsForParentExit } from "../../src/child-run/shutdown.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
-import { endSubagentsForParentExit } from "../../src/child-run/shutdown.ts";
 import { signalChildGroup as terminateBackgroundChildProcess } from "../../src/process/process-group-stop.ts";
 import { restartSubagentForTimeoutWrapUp } from "../../src/child-run/timeout/timeout-wrap-up.ts";
-import { launchBackgroundSubagent, watchBackgroundSubagent, shutdownSubagentsForParentExit } from "../../src/wiring.ts";
 import {
 	handOverWorktreeRun,
 	limitWorktreeRunEnd,
@@ -105,7 +106,11 @@ async function recordSays(recordsFolder: string, state: string) {
 function endParentOf(running: RunningSubagent, worktreeCaptureBudgetMs: number) {
 	setRunningSubagent(running);
 
-	return endSubagentsForParentExit(() => Promise.resolve(), { escalationMs: 10, worktreeCaptureBudgetMs });
+	return shutdownSubagentsForParentExit({
+		closeSurface: () => Promise.resolve(),
+		escalationMs: 10,
+		worktreeCaptureBudgetMs,
+	});
 }
 
 function assertUntouched(fixture: Fixture, running: RunningSubagent) {
@@ -272,7 +277,8 @@ void describe("worktree children at parent exit", () => {
 		);
 
 		setRunningSubagent(running);
-		await endSubagentsForParentExit(() => Promise.reject(new Error("pane busy")), {
+		await shutdownSubagentsForParentExit({
+			closeSurface: () => Promise.reject(new Error("pane busy")),
 			escalationMs: 10,
 			worktreeCaptureBudgetMs: 5000,
 		});

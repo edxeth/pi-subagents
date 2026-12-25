@@ -1,7 +1,7 @@
 import { runningSubagents } from "../child-run/state.ts";
+import { stopRunningSubagent } from "../child-run/stop-running.ts";
 import { formatElapsedSince } from "../text/elapsed-format.ts";
 import type { RunningSubagent } from "../types.ts";
-import { stopRunningSubagent } from "../wiring.ts";
 import { buildDetailSection, type DetailRow } from "./detail-section.ts";
 import { launchPolicyReader } from "./launch-policy-sections.ts";
 import type { OverlayContext, OverlayItem } from "./overlay-state.ts";

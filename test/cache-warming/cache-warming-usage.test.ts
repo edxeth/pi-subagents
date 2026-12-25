@@ -1,3 +1,4 @@
+import { getSessionCacheDir } from "../../src/cache-paths.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,7 +8,6 @@ import * as fc from "fast-check";
 import { stripVTControlCharacters } from "node:util";
 import { type ExtensionAPI, InteractiveMode, SessionManager, Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, Spacer } from "@earendil-works/pi-tui";
-import { resolveSessionCachePath } from "../../src/cache-paths.ts";
 import { loadNativeCacheSupport } from "../../src/cache-warming/cache-warming-runtime.ts";
 import {
 	createCacheWarmUsageRecorder,
@@ -344,7 +344,7 @@ void test("a late response stays with its original session and is visible on res
 	recorder.close();
 	recorder.record({ ...usage, cancelled: true });
 
-	const path = resolveSessionCachePath(dir, sessionId, "late-cache-warming-usage.jsonl");
+	const path = join(getSessionCacheDir(dir, sessionId), "late-cache-warming-usage.jsonl");
 
 	assert.deepEqual(JSON.parse(readFileSync(path, "utf8")), {
 		...usage,
