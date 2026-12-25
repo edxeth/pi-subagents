@@ -66,8 +66,8 @@ async function changedFileWritten(running: RunningSubagent) {
 
 const CHANGE = "printf 'changed\\n' > top.txt";
 
-async function launchExited(fixture: Fixture) {
-	useFakePi(CHANGE_FILES);
+async function launchExited(fixture: Fixture, body = CHANGE_FILES) {
+	useFakePi(body);
 
 	const running = await launchBackgroundSubagent(
 		params("writer"),
@@ -201,19 +201,19 @@ void describe("worktree children at parent exit", () => {
 
 	void it("gives up a run end still waiting for proof when the budget runs out; the late proof captures nothing", async () => {
 		const fixture = startWriter("background");
-		const running = await launchExited(fixture);
+		const running = await launchExited(fixture, `${CHANGE_FILES}\nsleep 30 >/dev/null 2>&1 &`);
+		const pid = running.childProcess?.pid;
+		assert.ok(pid);
+		adoptFixtureGroup(pid);
 		running.abortController = new AbortController();
-		const proof = deferred<boolean>();
-		running.completionPromise = watchWorktreeRun(running, () => Promise.resolve(exitedResult(running)), {
-			isGone: () => proof.promise,
-		});
+		running.completionPromise = watchWorktreeRun(running, () => Promise.resolve(exitedResult(running)));
 		const { recordsFolder } = worktreeOf(running);
 
 		await shutdownSubagentsForParentExit({ worktreeCaptureBudgetMs: 50 });
 
 		assert.ok(!existsSync(join(recordsFolder, "claim")), "the claim is released when shutdown returns");
 		assert.equal((await readRecord(recordsFolder)).state, "stopping");
-		proof.resolve(true);
+		process.kill(-pid, "SIGKILL");
 		const note = runEndNote(await running.completionPromise);
 		assertUntouched(fixture, running);
 		assert.equal((await readRecord(recordsFolder)).state, "stopping", "the late run end writes nothing");
@@ -224,38 +224,35 @@ void describe("worktree children at parent exit", () => {
 		const fixture = startWriter("background");
 		const running = await launchExited(fixture);
 		running.abortController = new AbortController();
-		const indexUpdated = deferred<undefined>();
-		const resumeCapture = deferred<undefined>();
 		const takenOver = deferred<string>();
-		running.completionPromise = watchWorktreeRun(running, () => Promise.resolve(exitedResult(running)), {
-			captureHooks: {
-				afterIndexUpdate: () => {
-					indexUpdated.resolve(undefined);
-
-					return resumeCapture.promise;
-				},
-			},
-			onTakeOver: (phase) => takenOver.resolve(phase),
-		});
 		const { record, recordsFolder } = worktreeOf(running);
-		await indexUpdated.promise;
+		const capturing = holdRecordWrite(recordsFolder, "stopped");
 
-		let shutdownReturned = false;
+		try {
+			running.completionPromise = watchWorktreeRun(running, () => Promise.resolve(exitedResult(running)), {
+				onTakeOver: (phase) => takenOver.resolve(phase),
+			});
+			await capturing.reached;
 
-		const shutdown = (async () => {
-			await shutdownSubagentsForParentExit({ worktreeCaptureBudgetMs: 50 });
-			shutdownReturned = true;
-		})();
+			let shutdownReturned = false;
 
-		assert.equal(await takenOver.promise, "capturing", "shutdown takes the run over while its capture runs");
-		assert.equal(shutdownReturned, false, "shutdown waits for the capture in flight");
-		assert.ok(existsSync(join(recordsFolder, "claim")), "the claim is held while the capture runs");
-		resumeCapture.resolve(undefined);
-		await shutdown;
-		assert.ok(!existsSync(record.worktreePath), "the capture finished and removed the folder");
-		assert.equal((await readRecord(recordsFolder)).state, "captured");
-		assert.ok(!existsSync(join(recordsFolder, "claim")), "the claim is released after the capture");
-		assert.match(runEndNote(await running.completionPromise), /## Worktree handoff/);
+			const shutdown = (async () => {
+				await shutdownSubagentsForParentExit({ worktreeCaptureBudgetMs: 50 });
+				shutdownReturned = true;
+			})();
+
+			assert.equal(await takenOver.promise, "capturing", "shutdown takes the run over while its capture runs");
+			assert.equal(shutdownReturned, false, "shutdown waits for the capture in flight");
+			assert.ok(existsSync(join(recordsFolder, "claim")), "the claim is held while the capture runs");
+			capturing.release();
+			await shutdown;
+			assert.ok(!existsSync(record.worktreePath), "the capture finished and removed the folder");
+			assert.equal((await readRecord(recordsFolder)).state, "captured");
+			assert.ok(!existsSync(join(recordsFolder, "claim")), "the claim is released after the capture");
+			assert.match(runEndNote(await running.completionPromise), /## Worktree handoff/);
+		} finally {
+			capturing.restore();
+		}
 	});
 
 	void it("keeps the folder of an interactive child whose pane could not be closed at parent exit", async () => {
@@ -388,7 +385,6 @@ void describe("worktree children at parent exit", () => {
 
 		try {
 			running.completionPromise = watchWorktreeRun(running, () => Promise.resolve(exitedResult(running)), {
-				isGone: () => Promise.resolve(true),
 				onTakeOver: (phase) => takenOver.resolve(phase),
 			});
 			limitWorktreeRunEnd(running, Date.now() - 1, "the parent exited and its shutdown budget ran out");
@@ -420,9 +416,7 @@ void describe("worktree children at parent exit", () => {
 		const held = holdRecordWrite(recordsFolder, "stopping");
 
 		try {
-			const completion = watchWorktreeRun(running, () => Promise.resolve(exitedResult(running)), {
-				isGone: () => Promise.resolve(true),
-			});
+			const completion = watchWorktreeRun(running, () => Promise.resolve(exitedResult(running)));
 
 			limitWorktreeRunEnd(running, Date.now() - 1, "the parent exited and its shutdown budget ran out");
 			await held.reached;

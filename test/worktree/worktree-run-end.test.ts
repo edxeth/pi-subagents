@@ -201,7 +201,7 @@ void describe("the end of a worktree child's run", () => {
 			new AbortController().signal,
 		);
 
-		const result = await finishWorktreeRun(running, watched, { proofGraceMs: 300 });
+		const result = await finishWorktreeRun(running, watched);
 
 		await assertKeptUncaptured(
 			fixture,

@@ -1,28 +1,20 @@
-import { lstat, mkdir } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { isAbsolute, join, normalize } from "node:path";
-import { Value } from "typebox/value";
 import { type PersistedWorktreeLaunchMetadata, subagentSessionFileId } from "../../session/session-files.ts";
-import { readWorktreeSidecar, writeWorktreeSidecar } from "./worktree-sidecar.ts";
+import { createFromLaunchSnapshot, failureAfterCleanup, ownClaimant, protectedRootsOf } from "./worktree-creation.ts";
+import { assertMayStartNewBranch, resetSidecarForNewBranch } from "./worktree-sidecar.ts";
 import type { RunningChildWorktree } from "../../types.ts";
-import {
-	createChildWorktree,
-	type CreatedWorktree,
-	discardCreatedWorktree,
-	recreateChildWorktree,
-	removeRecreatedWorktree,
-} from "../create.ts";
+import { discardCreatedWorktree, recreateChildWorktree, removeRecreatedWorktree } from "../create.ts";
 import { readBranchTip, runGit, stripFinalNewline } from "../git.ts";
-import { isProcessProvenGone, type ProcessIdentity } from "../liveness.ts";
+import { isProcessProvenGone } from "../liveness.ts";
 import {
 	childBranchName,
 	childWorktreePath,
 	describeCheckout,
-	listProtectedRoots,
-	pathForms,
 	realpathOfNearestExisting,
 	repositoryKey,
 } from "../paths.ts";
-import { CHILD_FILE, MISSING_ENTRY_SCHEMA, pathExists, RECORD_FILE } from "../record-files.ts";
+import { CHILD_FILE, pathExists, RECORD_FILE } from "../record-files.ts";
 import {
 	acquireClaim,
 	type Claim,
@@ -36,8 +28,6 @@ import {
 	type WorktreeRecord,
 } from "../record.ts";
 import { removeRecordsFolder } from "../records-removal.ts";
-import { snapshotCheckout } from "../snapshot.ts";
-import { readOwnProcessGroup } from "../../process/process-table.ts";
 
 export interface WorktreeResumeParent {
 	sessionId: string;
@@ -60,28 +50,7 @@ export interface PreparedWorktreeResume {
 	invalidateChildIdentity(): Promise<void>;
 }
 
-interface ResumeProgress {
-	made: boolean;
-	provenGone: ProcessIdentity | null;
-	created: CreatedWorktree | undefined;
-	replacedRecord: WorktreeRecord | null;
-}
-
-function resumeError(sessionFile: string, reason: string, cause?: Error) {
-	return new Error(`Cannot resume the worktree child of session ${sessionFile}: ${reason}`, { cause });
-}
-
-async function entryExists(path: string) {
-	try {
-		await lstat(path);
-
-		return true;
-	} catch (error) {
-		if (Value.Check(MISSING_ENTRY_SCHEMA, error)) return false;
-
-		throw error;
-	}
-}
+type UndoStep = () => Promise<void>;
 
 async function readExistingRecord(folder: string) {
 	if (!(await pathExists(join(folder, RECORD_FILE)))) return null;
@@ -204,26 +173,6 @@ async function assertOnChildBranch(metadata: PersistedWorktreeLaunchMetadata, ti
 	}
 }
 
-async function protectedRoots(metadata: PersistedWorktreeLaunchMetadata) {
-	return [...(await listProtectedRoots(metadata.commonDir)), ...(await pathForms(metadata.root))];
-}
-
-function assertNoChangesDelivered(sessionFile: string, record: WorktreeRecord | null, branch: string) {
-	const sidecar = readWorktreeSidecar(sessionFile);
-
-	if (sidecar?.handoffWithChangesDelivered === true) {
-		throw new Error(
-			`the child branch ${branch} was deleted after this child handed back changes on it (an integrator deletes the branch to end the child); start a new launch for follow-up work`,
-		);
-	}
-
-	if (sidecar === null && record?.lastCaptureCommit !== null) {
-		throw new Error(
-			`the child branch ${branch} was deleted, and neither a worktree sidecar nor a record without a capture shows that this child never handed back changes`,
-		);
-	}
-}
-
 function recordOwner(record: WorktreeRecord | null, parent: WorktreeResumeParent) {
 	if (record) return record.owner;
 
@@ -252,11 +201,11 @@ async function createFromNewSnapshot(
 	input: WorktreeResumeInput,
 	parent: WorktreeResumeParent,
 	record: WorktreeRecord | null,
-	progress: ResumeProgress,
+	undo: UndoStep[],
 ) {
 	const { metadata, sessionFile } = input;
 
-	assertNoChangesDelivered(sessionFile, record, metadata.branch);
+	assertMayStartNewBranch(sessionFile, record, metadata.branch);
 
 	const agent = await assertSameNames(metadata, record?.agent ?? input.agent);
 	const checkout = await describeCheckout(metadata.parentRoot);
@@ -267,54 +216,50 @@ async function createFromNewSnapshot(
 
 	const owner = recordOwner(record, parent);
 
-	writeWorktreeSidecar(sessionFile, { lastCaptureCommit: null, handoffWithChangesDelivered: false });
+	resetSidecarForNewBranch(sessionFile);
 
-	const snapshot = await snapshotCheckout(checkout, { message: "pi-subagents launch snapshot" });
-
-	const created = await createChildWorktree({
+	const created = await createFromLaunchSnapshot({
 		checkout,
-		snapshotCommit: snapshot.commit,
 		root: metadata.root,
+		relativeCwd: metadata.relativeCwd,
+		childSessionId: record?.childSessionId ?? subagentSessionFileId(sessionFile),
 		childId: metadata.childId,
 		agent,
-		record: {
-			childSessionId: record?.childSessionId ?? subagentSessionFileId(sessionFile),
-			childId: metadata.childId,
-			agent,
-			parentRoot: metadata.parentRoot,
-			relativeCwd: metadata.relativeCwd,
-			owner,
-		},
-		protectedRoots: await protectedRoots(metadata),
+		owner,
 	});
 
-	progress.made = true;
-	progress.created = created;
-	progress.replacedRecord = record;
+	undo.push(async () => {
+		await discardCreatedWorktree(created);
+
+		if (record) await writeRecord(metadata.recordsFolder, record);
+	});
 
 	return created.record;
 }
 
-async function readyWorktree(input: WorktreeResumeInput, parent: WorktreeResumeParent, progress: ResumeProgress) {
+async function readyWorktree(input: WorktreeResumeInput, parent: WorktreeResumeParent, undo: UndoStep[]) {
 	const { metadata } = input;
 	const record = await readExistingRecord(metadata.recordsFolder);
 
 	if (record) assertRecordMatches(record, metadata);
 
-	if (record || (await readChildIdentity(metadata.recordsFolder)))
-		progress.provenGone = await assertChildStopped(metadata);
+	if (record || (await readChildIdentity(metadata.recordsFolder))) {
+		const provenGone = await assertChildStopped(metadata);
+
+		undo.push(() => writeChildIdentity(metadata.recordsFolder, provenGone));
+	}
 
 	const tip = await readBranchTip(metadata.commonDir, metadata.branch);
 
-	if (await entryExists(metadata.worktreePath)) {
+	if (await pathExists(metadata.worktreePath)) {
 		const existing = requireRecord(record, metadata);
 
 		await assertOnChildBranch(metadata, tip);
 
-		return existing;
+		return { record: existing, made: false };
 	}
 
-	if (tip === null) return createFromNewSnapshot(input, parent, record, progress);
+	if (tip === null) return { record: await createFromNewSnapshot(input, parent, record, undo), made: true };
 
 	const existing = requireRecord(record, metadata);
 
@@ -323,32 +268,20 @@ async function readyWorktree(input: WorktreeResumeInput, parent: WorktreeResumeP
 		worktreePath: metadata.worktreePath,
 		branch: metadata.branch,
 		parentRoot: metadata.parentRoot,
-		protectedRoots: await protectedRoots(metadata),
+		protectedRoots: await protectedRootsOf(metadata.commonDir, metadata.root),
 	});
 
-	progress.made = true;
+	undo.push(() => removeRecreatedWorktree(metadata.commonDir, metadata.worktreePath));
 
-	return existing;
+	return { record: existing, made: true };
 }
 
-async function rollBackResume(
-	claim: Claim,
-	metadata: PersistedWorktreeLaunchMetadata,
-	progress: ResumeProgress,
-	recordsExisted: boolean,
-) {
+async function rollBackResume(claim: Claim, undo: readonly UndoStep[], recordsExisted: boolean) {
 	let recordsFolderIsOurs: boolean;
 
 	try {
-		if (progress.created) {
-			await discardCreatedWorktree(progress.created);
-
-			if (progress.replacedRecord) await writeRecord(metadata.recordsFolder, progress.replacedRecord);
-		} else if (progress.made) {
-			await removeRecreatedWorktree(metadata.commonDir, metadata.worktreePath);
-		}
-
-		if (progress.provenGone) await writeChildIdentity(metadata.recordsFolder, progress.provenGone);
+		// oxlint-disable-next-line no-await-in-loop -- the steps are undone last to first
+		for (const step of undo.toReversed()) await step();
 
 		recordsFolderIsOurs = !recordsExisted && !(await pathExists(join(claim.folder, RECORD_FILE)));
 	} catch (error) {
@@ -361,66 +294,43 @@ async function rollBackResume(
 	else await claim.release();
 }
 
-async function failureUnderClaim(input: WorktreeResumeInput, undo: () => Promise<void>, cause: Error) {
+async function takeWorktreeBack(input: WorktreeResumeInput) {
+	const { metadata, parent } = input;
+
+	if (!parent) throw new Error("the parent session's id is not known yet, so the claim cannot be taken");
+
+	await assertStoredLayout(metadata);
+
+	const recordsExisted = await pathExists(metadata.recordsFolder);
+	const claim = await acquireClaim(metadata.recordsFolder, await ownClaimant(parent.sessionId));
+	const undo: UndoStep[] = [];
+	const abandon = () => rollBackResume(claim, undo, recordsExisted);
+
 	try {
-		await undo();
+		const { record, made } = await readyWorktree(input, parent, undo);
+
+		if (made) await mkdir(join(metadata.worktreePath, metadata.relativeCwd), { recursive: true });
+
+		return {
+			worktree: { claim, record, recordsFolder: metadata.recordsFolder, commonDir: metadata.commonDir },
+			metadata: { ...metadata, snapshotCommit: record.snapshotCommit },
+			abandon,
+			releaseAfterUncertainStart: () => claim.release(),
+			invalidateChildIdentity: () => removeChildIdentity(metadata.recordsFolder),
+		} satisfies PreparedWorktreeResume;
 	} catch (error) {
-		const failure = error instanceof Error ? error.message : String(error);
+		const cause = error instanceof Error ? error : new Error(String(error));
 
-		return resumeError(input.sessionFile, `${cause.message}; undoing the resume also failed: ${failure}`, cause);
+		throw await failureAfterCleanup(cause, "undoing the resume", abandon);
 	}
-
-	return resumeError(input.sessionFile, cause.message, cause);
 }
 
 export async function prepareWorktreeResume(input: WorktreeResumeInput) {
-	const { metadata, sessionFile, parent } = input;
-
-	if (!parent) {
-		throw resumeError(sessionFile, "the parent session's id is not known yet, so the claim cannot be taken");
-	}
-
 	try {
-		await assertStoredLayout(metadata);
+		return await takeWorktreeBack(input);
 	} catch (error) {
-		const cause = error instanceof Error ? error : new Error(String(error));
+		const reason = error instanceof Error ? error.message : String(error);
 
-		throw resumeError(sessionFile, cause.message, cause);
+		throw new Error(`Cannot resume the worktree child of session ${input.sessionFile}: ${reason}`, { cause: error });
 	}
-
-	const recordsExisted = await pathExists(metadata.recordsFolder);
-	let claim: Claim;
-
-	try {
-		claim = await acquireClaim(metadata.recordsFolder, {
-			pid: process.pid,
-			pgid: await readOwnProcessGroup(),
-			sessionId: parent.sessionId,
-		});
-	} catch (error) {
-		const cause = error instanceof Error ? error : new Error(String(error));
-
-		throw resumeError(sessionFile, cause.message, cause);
-	}
-
-	const progress: ResumeProgress = { made: false, provenGone: null, created: undefined, replacedRecord: null };
-	let record: WorktreeRecord;
-
-	try {
-		record = await readyWorktree(input, parent, progress);
-
-		if (progress.made) await mkdir(join(metadata.worktreePath, metadata.relativeCwd), { recursive: true });
-	} catch (error) {
-		const cause = error instanceof Error ? error : new Error(String(error));
-
-		throw await failureUnderClaim(input, () => rollBackResume(claim, metadata, progress, recordsExisted), cause);
-	}
-
-	return {
-		worktree: { claim, record, recordsFolder: metadata.recordsFolder, commonDir: metadata.commonDir },
-		metadata: { ...metadata, snapshotCommit: record.snapshotCommit },
-		abandon: () => rollBackResume(claim, metadata, progress, recordsExisted),
-		releaseAfterUncertainStart: () => claim.release(),
-		invalidateChildIdentity: () => removeChildIdentity(metadata.recordsFolder),
-	} satisfies PreparedWorktreeResume;
 }

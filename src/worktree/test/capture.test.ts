@@ -124,6 +124,27 @@ function unreferencedChildCommits(repo: string, parent: string) {
 		.toSorted();
 }
 
+function runInFirstIndexChangeAfterBranchMoved(child: Child, body: string) {
+	const hooks = join(child.outer, "hooks");
+	const ran = join(child.outer, "index-update-seen");
+	mkdirSync(hooks);
+	writeFileSync(
+		join(hooks, "post-index-change"),
+		`#!/bin/sh
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
+[ -e '${ran}' ] && exit 0
+[ "$(git -C '${child.parent}' rev-parse 'refs/heads/${BRANCH}')" = '${child.launch}' ] && exit 0
+: > '${ran}'
+cd '${child.worktree}' || exit 1
+${body}
+`,
+		{ mode: 0o755 },
+	);
+	gitOut(child.parent, ["config", "core.hooksPath", hooks]);
+
+	return ran;
+}
+
 function registration(parent: string, worktree: string) {
 	const records = gitOut(parent, ["worktree", "list", "--porcelain"]).split("\n\n");
 	const record = records.find((entry) => entry.startsWith(`worktree ${worktree}\n`));
@@ -383,17 +404,19 @@ void describe("worktree capture and removal", () => {
 		const child = startChild({ "a.txt": "a\n", "b.txt": "b\n" });
 		writeFileSync(join(child.worktree, "b.txt"), "captured\n");
 
-		const lateEdit = async () => {
-			gitOut(child.worktree, ["update-index", "--assume-unchanged", "a.txt"]);
-			writeFileSync(join(child.worktree, "a.txt"), "written after the capture\n");
-			assert.equal(
-				gitOut(child.worktree, ["status", "--porcelain", "--untracked-files=all"]),
-				"",
-				"status sees nothing",
-			);
-		};
+		const statusAfterEdit = join(child.outer, "status-after-edit");
 
-		const outcome = await captureWorktree({ ...captureInput(child), hooks: { afterIndexUpdate: lateEdit } });
+		const edited = runInFirstIndexChangeAfterBranchMoved(
+			child,
+			`git update-index --assume-unchanged a.txt
+printf 'written after the capture\\n' > a.txt
+git status --porcelain --untracked-files=all > '${statusAfterEdit}'`,
+		);
+
+		const outcome = await captureWorktree(captureInput(child));
+
+		assert.ok(existsSync(edited), "the edit came after the capture's index update");
+		assert.equal(readFileSync(statusAfterEdit, "utf8"), "", "status sees nothing");
 
 		const capture = assertKept(outcome, child, "fresh snapshot");
 		assert.equal(branchTip(child.parent, BRANCH), capture, "the capture is saved on the branch");

@@ -46,7 +46,7 @@ import { getToolsValueWarnings } from "../../tools/tools-value-warnings.ts";
 import { hasDurableTurnInvocation, isOneShotPromptInvocation } from "../../child/startup-invocation.ts";
 import { SUBAGENT_KILL_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE, SUBAGENT_TOOL_NAME } from "../../tools/tool-names.ts";
 import { backgroundHostFallbackWarning } from "../../child-run/background-host-note.ts";
-import { worktreeFallbackWarning } from "../../worktree/lifecycle/worktree-fallback-warning.ts";
+import { worktreeFallbackWarning } from "../../worktree/lifecycle/worktree-launch.ts";
 
 const SUBAGENT_NAME_DESCRIPTION =
 	"Lower-kebab <scope>-<role> handle, 2-4 words, max 32 chars, e.g. auth-scout, diff-reviewer. Do not use generic names or prose.";

@@ -10,13 +10,13 @@ const recordWrites = (globalThis.piSubagentsWorktreeRecordWritesV1 ??= new WeakM
 export function setWorktreeState(
 	worktree: RunningChildWorktree,
 	state: WorktreeLifecycleState,
-	lastCaptureCommit?: string | null,
+	lastCaptureCommit?: string,
 ) {
 	const write = async () => {
 		const record = {
 			...worktree.record,
 			state,
-			lastCaptureCommit: lastCaptureCommit === undefined ? worktree.record.lastCaptureCommit : lastCaptureCommit,
+			lastCaptureCommit: lastCaptureCommit ?? worktree.record.lastCaptureCommit,
 		};
 
 		await (worktree.writeRecord ?? writeRecord)(worktree.recordsFolder, record);

@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { createWorktreeChild } from "../worktree-child.ts";
-import { installWorktreeChild, WORKTREE_NOTE_SECTION } from "../worktree-child-hooks.ts";
+import { WORKTREE_NOTE_SECTION } from "../worktree-child-hooks.ts";
 import { createCommittedRepository, isolateGitForSuite } from "../../../../test/support/git-repository.ts";
 import { assert, createTestDir, join } from "../../../../test/support/index.ts";
 import { extensionContext } from "../../../../test/support/extension-context.ts";
@@ -188,42 +188,6 @@ void describe("worktree child: prompt note", () => {
 });
 
 void describe("worktree child: children without a worktree", () => {
-	void it("installs nothing and never loads the worktree module when the worktree path is blank", () => {
-		const recorder = new ExtensionRecorder();
-		let loads = 0;
-
-		const installed = installWorktreeChild(
-			recorder.api,
-			{ PI_SUBAGENT_WORKTREE_PATH: "", PI_SUBAGENT_WORKTREE_ROOT: "/worktrees" },
-			() => {
-				loads += 1;
-
-				return import("../worktree-child.ts");
-			},
-		);
-
-		assert.equal(installed, false);
-		assert.equal(loads, 0, "the dynamic import boundary is never crossed");
-		assert.equal(recorder.handlers.size, 0, "no handler is installed");
-	});
-
-	void it("loads the worktree module only on the first event of a worktree child", async () => {
-		const child = await startWorktreeChild();
-		const recorder = new ExtensionRecorder();
-		let loads = 0;
-
-		installWorktreeChild(recorder.api, child.env, () => {
-			loads += 1;
-
-			return import("../worktree-child.ts");
-		});
-		assert.equal(loads, 0, "installing does not load the module");
-
-		await recorder.emitAndCollect(sessionStartEvent(), extensionContext());
-		await recorder.emitAndCollect(beforeAgentStartEvent("Base prompt."), extensionContext());
-		assert.equal(loads, 1, "the module loads once");
-	});
-
 	void it("adds no note to the child extension", async () => {
 		const recorder = loadChild({ PI_SUBAGENT_WORKTREE_PATH: "", PI_SUBAGENT_WORKTREE_ROOT: "/worktrees" });
 		const event = beforeAgentStartEvent("Base prompt.");

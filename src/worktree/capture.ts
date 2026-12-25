@@ -32,11 +32,6 @@ export interface CaptureInput {
 	commonDir: string;
 	attempt?: { runId: string; index: number; branch: string };
 	keepFolder?: boolean;
-	hooks?: CaptureHooks;
-}
-
-export interface CaptureHooks {
-	afterIndexUpdate?: () => Promise<void>;
 }
 
 export type CaptureOutcome =
@@ -328,7 +323,6 @@ export async function captureWorktree(input: CaptureInput) {
 	// WARNING: the branch has moved, so every later failure must become a kept outcome with the new tip, or the caller's next compare-and-swap fails forever.
 	try {
 		await git(topLevel, ["read-tree", capture.commit]);
-		await input.hooks?.afterIndexUpdate?.();
 		unsaved = input.keepFolder
 			? `the capture ${capture.commit} is on the child branch ${input.branch}, and the folder stays until its run is final`
 			: ((await findUnsavedContent(checkout, capture.tree)) ?? (await removeThroughGit(checkout)));

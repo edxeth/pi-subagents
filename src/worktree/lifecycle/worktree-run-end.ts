@@ -1,21 +1,15 @@
-import { readWorktreeSidecar } from "./worktree-sidecar.ts";
+import { readRunSidecar, type WorktreeSidecar } from "./worktree-sidecar.ts";
 import { keptForContinuedChildrenReason, readContinuedChildren } from "../keep-marker.ts";
 import type { RunningChildWorktree, RunningSubagent, SubagentResult, WorktreeRunEndReport } from "../../types.ts";
-import type { CaptureHooks } from "../capture.ts";
 import {
 	captureAndHandBack,
-	type HandBackContext,
+	type HandedBack,
 	keptFolderNote,
 	runEndFailureNote,
 	unprovenNote,
 } from "./worktree-handback.ts";
 import { recordWritesSettled, setWorktreeState } from "./worktree-record-writes.ts";
-import { proveStopped, type StopProofOptions } from "./worktree-stop-proof.ts";
-
-export interface WorktreeRunEndOptions extends StopProofOptions {
-	captureHooks?: CaptureHooks;
-	onTakeOver?: (phase: RunEndPhaseKind) => void;
-}
+import { proveStopped } from "./worktree-stop-proof.ts";
 
 type RunEndPhase =
 	| { kind: "watching" }
@@ -52,18 +46,11 @@ function runEndOf(worktree: RunningChildWorktree) {
 	return created;
 }
 
-function phaseOf(runEnd: RunEnd) {
-	return runEnd.phase.kind;
-}
+// WARNING: answers without an await: a give-up must not come between this answer and the phase its caller sets.
+function givenUpReport({ phase }: RunEnd) {
+	if (phase.kind !== "given-up") return undefined;
 
-async function givenUpNote(runEnd: RunEnd) {
-	const { phase } = runEnd;
-
-	return phase.kind === "given-up" ? `${phase.note}${await phase.relinquished}` : undefined;
-}
-
-function withReport(result: SubagentResult, report: WorktreeRunEndReport) {
-	return { ...result, worktreeRunEnd: report } satisfies SubagentResult;
+	return phase.relinquished.then((failure) => ({ note: `${phase.note}${failure}` }) satisfies WorktreeRunEndReport);
 }
 
 async function relinquishRecords(runEnd: RunEnd, worktree: RunningChildWorktree, writeStopping: boolean) {
@@ -99,28 +86,21 @@ function giveUp(runEnd: RunEnd, worktree: RunningChildWorktree, note: string, wr
 	return relinquished;
 }
 
-async function releaseClaim(context: HandBackContext) {
-	if (context.claimEnded) return "";
-
+async function releaseClaim(worktree: RunningChildWorktree) {
 	try {
-		await context.worktree.claim.release();
+		await worktree.claim.release();
 
 		return "";
 	} catch (error) {
-		return `\n\nReleasing the claim of ${context.worktree.recordsFolder} failed: ${error instanceof Error ? error.message : String(error)}`;
+		return `\n\nReleasing the claim of ${worktree.recordsFolder} failed: ${error instanceof Error ? error.message : String(error)}`;
 	}
 }
 
-type Verdict = { capture: true } | { capture: false; note: string };
+type Verdict = { capture: true; sidecar: WorktreeSidecar | null } | { capture: false; note: string };
 
-async function unprovenStopReason(
-	running: RunningSubagent,
-	worktree: RunningChildWorktree,
-	result: SubagentResult,
-	options: StopProofOptions,
-) {
+async function unprovenStopReason(running: RunningSubagent, worktree: RunningChildWorktree, result: SubagentResult) {
 	try {
-		const proof = await proveStopped(running, worktree, result, options);
+		const proof = await proveStopped(running, worktree, result);
 
 		return proof.proven ? undefined : proof.reason;
 	} catch (error) {
@@ -128,25 +108,25 @@ async function unprovenStopReason(
 	}
 }
 
-async function judgeRunEnd(context: HandBackContext, result: SubagentResult, options: StopProofOptions) {
-	const { running, worktree } = context;
+async function judgeRunEnd(running: RunningSubagent, worktree: RunningChildWorktree, result: SubagentResult) {
+	let sidecar: WorktreeSidecar | null;
 
 	try {
-		context.sidecar = running.noSession ? null : readWorktreeSidecar(running.sessionFile);
+		sidecar = readRunSidecar(running);
 	} catch (error) {
 		const reason = `nothing was captured, because the worktree sidecar cannot be used: ${error instanceof Error ? error.message : String(error)}`;
 
 		return { capture: false, note: keptFolderNote(worktree, reason) } satisfies Verdict;
 	}
 
-	const unproven = await unprovenStopReason(running, worktree, result, options);
+	const unproven = await unprovenStopReason(running, worktree, result);
 
 	try {
 		const continued = await readContinuedChildren(worktree.recordsFolder);
 
 		if (continued === undefined) {
 			return unproven === undefined
-				? ({ capture: true } satisfies Verdict)
+				? ({ capture: true, sidecar } satisfies Verdict)
 				: ({ capture: false, note: unprovenNote(worktree, unproven) } satisfies Verdict);
 		}
 
@@ -185,65 +165,80 @@ async function giveUpAtDeadline(runEnd: RunEnd, worktree: RunningChildWorktree, 
 	return `${note}${await giveUp(runEnd, worktree, note, true)}`;
 }
 
-async function settleRunEnd(context: HandBackContext, verdict: Verdict, options: WorktreeRunEndOptions) {
-	let report: WorktreeRunEndReport;
+async function settleRunEnd(running: RunningSubagent, worktree: RunningChildWorktree, verdict: Verdict) {
+	let handedBack: HandedBack;
 
 	try {
-		report = verdict.capture
-			? await captureAndHandBack(context, options.captureHooks)
-			: await keepUncaptured(context.worktree, verdict.note);
+		handedBack = verdict.capture
+			? await captureAndHandBack({ running, worktree, sidecar: verdict.sidecar })
+			: { report: await keepUncaptured(worktree, verdict.note), claimEnded: false };
 	} catch (error) {
-		report = { note: runEndFailureNote(context.worktree, error instanceof Error ? error.message : String(error)) };
+		const note = runEndFailureNote(worktree, error instanceof Error ? error.message : String(error));
+
+		handedBack = { report: { note }, claimEnded: false };
 	}
 
-	return { ...report, note: `${report.note}${await releaseClaim(context)}` } satisfies WorktreeRunEndReport;
+	const { report, claimEnded } = handedBack;
+
+	if (claimEnded) return report;
+
+	return { ...report, note: `${report.note}${await releaseClaim(worktree)}` } satisfies WorktreeRunEndReport;
 }
 
-export async function finishWorktreeRun(
+async function endRun(
+	runEnd: RunEnd,
 	running: RunningSubagent,
+	worktree: RunningChildWorktree,
 	result: SubagentResult,
-	options: WorktreeRunEndOptions = {},
 ) {
-	const { worktree } = running;
+	const givenUpBefore = givenUpReport(runEnd);
 
-	if (!worktree) return result;
-
-	const runEnd = runEndOf(worktree);
-	const startNote = runEnd.startFailure ? `\n\n${runEnd.startFailure}` : "";
-
-	if (phaseOf(runEnd) === "given-up") return withReport(result, { note: `${await givenUpNote(runEnd)}${startNote}` });
+	if (givenUpBefore) return givenUpBefore;
 
 	runEnd.phase = { kind: "awaiting-proof" };
 
-	const context: HandBackContext = { running, worktree, sidecar: null, claimEnded: false };
-	const verdict = await judgeRunEnd(context, result, options);
+	const verdict = await judgeRunEnd(running, worktree, result);
+	const givenUpMeanwhile = givenUpReport(runEnd);
 
-	if (phaseOf(runEnd) === "given-up") return withReport(result, { note: `${await givenUpNote(runEnd)}${startNote}` });
+	if (givenUpMeanwhile) return givenUpMeanwhile;
 
 	if (verdict.capture && runEnd.deadline && Date.now() >= runEnd.deadline.at) {
-		return withReport(result, {
-			note: `${await giveUpAtDeadline(runEnd, worktree, runEnd.deadline.reason)}${startNote}`,
-		});
+		return {
+			note: await giveUpAtDeadline(runEnd, worktree, runEnd.deadline.reason),
+		} satisfies WorktreeRunEndReport;
 	}
 
-	const settling = settleRunEnd(context, verdict, options);
+	const settling = settleRunEnd(running, worktree, verdict);
 
 	// WARNING: set the phase before any await, or a give-up releases the claim under the running capture.
 	runEnd.phase = { kind: "capturing", settled: settling };
 
 	try {
-		const report = await settling;
-
-		return withReport(result, { ...report, note: `${report.note}${startNote}` });
+		return await settling;
 	} finally {
 		runEnd.phase = { kind: "done" };
 	}
 }
 
+export async function finishWorktreeRun(running: RunningSubagent, result: SubagentResult) {
+	const { worktree } = running;
+
+	if (!worktree) return result;
+
+	const runEnd = runEndOf(worktree);
+	const report = await endRun(runEnd, running, worktree, result);
+	const startNote = runEnd.startFailure ? `\n\n${runEnd.startFailure}` : "";
+
+	return {
+		...result,
+		worktreeRunEnd: { ...report, note: `${report.note}${startNote}` },
+	} satisfies SubagentResult;
+}
+
 export async function watchWorktreeRun(
 	running: RunningSubagent,
 	watch: () => Promise<SubagentResult>,
-	options: WorktreeRunEndOptions = {},
+	options: Pick<RunEnd, "onTakeOver"> = {},
 ) {
 	const { worktree } = running;
 
@@ -274,7 +269,7 @@ export async function watchWorktreeRun(
 
 	await marking;
 
-	return finishWorktreeRun(running, result, options);
+	return finishWorktreeRun(running, result);
 }
 
 async function takeOver(worktree: RunningChildWorktree, note: string, writeStopping: boolean) {

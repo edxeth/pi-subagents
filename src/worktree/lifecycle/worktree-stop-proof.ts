@@ -1,11 +1,7 @@
 import type { RunningChildWorktree, RunningSubagent, SubagentResult } from "../../types.ts";
 import { isProcessProvenGone, type ProcessIdentity } from "../liveness.ts";
+import { CHILD_FILE } from "../record-files.ts";
 import { readChildIdentity, removeChildIdentity } from "../record.ts";
-
-export interface StopProofOptions {
-	isGone?: (identity: ProcessIdentity) => Promise<boolean>;
-	proofGraceMs?: number;
-}
 
 const PROOF_GRACE_MS = 2000;
 
@@ -32,9 +28,8 @@ async function stopIdentities(running: RunningSubagent, worktree: RunningChildWo
 	return identities;
 }
 
-async function allGone(identities: readonly ProcessIdentity[], isGone: StopProofOptions["isGone"]) {
-	const probe = isGone ?? ((identity: ProcessIdentity) => isProcessProvenGone(identity));
-	const answers = await Promise.all(identities.map((identity) => probe(identity)));
+async function allGone(identities: readonly ProcessIdentity[]) {
+	const answers = await Promise.all(identities.map((identity) => isProcessProvenGone(identity)));
 
 	return answers.every(Boolean);
 }
@@ -43,7 +38,6 @@ export async function proveStopped(
 	running: RunningSubagent,
 	worktree: RunningChildWorktree,
 	result: Pick<SubagentResult, "timeoutKillFailed">,
-	options: StopProofOptions,
 ) {
 	if (result.timeoutKillFailed === true || running.timeoutKillFailed === true) {
 		return {
@@ -59,15 +53,14 @@ export async function proveStopped(
 	if (identities.length === 0) {
 		return {
 			proven: false,
-			reason:
-				"the child never recorded its process identity (child.json is missing) and the parent did not spawn it, so no proof of stop exists",
+			reason: `the child never recorded its process identity (${CHILD_FILE} is missing) and the parent did not spawn it, so no proof of stop exists`,
 		} satisfies StopProof;
 	}
 
-	const deadline = Date.now() + (options.proofGraceMs ?? PROOF_GRACE_MS);
+	const deadline = Date.now() + PROOF_GRACE_MS;
 
 	// oxlint-disable-next-line no-await-in-loop -- each probe must follow the previous one
-	while (!(await allGone(identities, options.isGone))) {
+	while (!(await allGone(identities))) {
 		if (Date.now() >= deadline) {
 			const named = identities.map((identity) => `PID ${identity.pid} / process group ${identity.pgid}`).join(", ");
 
@@ -84,12 +77,8 @@ export async function proveStopped(
 	return { proven: true } satisfies StopProof;
 }
 
-export async function clearStoppedGeneration(
-	running: RunningSubagent,
-	worktree: RunningChildWorktree,
-	options: StopProofOptions = {},
-) {
-	const proof = await proveStopped(running, worktree, { timeoutKillFailed: running.timeoutKillFailed }, options);
+export async function clearStoppedGeneration(running: RunningSubagent, worktree: RunningChildWorktree) {
+	const proof = await proveStopped(running, worktree, running);
 
 	if (proof.proven) await removeChildIdentity(worktree.recordsFolder);
 

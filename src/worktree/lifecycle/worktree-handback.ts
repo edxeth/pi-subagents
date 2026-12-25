@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
-import { getWorktreeSidecarPath, type WorktreeSidecar, writeWorktreeSidecar } from "./worktree-sidecar.ts";
+import { getWorktreeSidecarPath, pendingDelivery, recordCapture, type WorktreeSidecar } from "./worktree-sidecar.ts";
 import type { RunningChildWorktree, RunningSubagent, WorktreeRunEndReport } from "../../types.ts";
-import { captureWorktree, type CaptureHooks, type CaptureOutcome } from "../capture.ts";
+import { captureWorktree, type CaptureOutcome } from "../capture.ts";
 import { git, readBranchTip } from "../git.ts";
 import { type Handoff, renderHandoff } from "../handoff.ts";
 import { removeRecordsFolder } from "../records-removal.ts";
@@ -11,6 +11,10 @@ export interface HandBackContext {
 	running: RunningSubagent;
 	worktree: RunningChildWorktree;
 	sidecar: WorktreeSidecar | null;
+}
+
+export interface HandedBack {
+	report: WorktreeRunEndReport;
 	claimEnded: boolean;
 }
 
@@ -73,61 +77,69 @@ async function renderRunHandoff(
 	}
 }
 
-function updateSidecar(context: HandBackContext, lastCaptureCommit: string | null) {
-	if (context.running.noSession) return;
+async function recordHandback(
+	context: HandBackContext,
+	state: "captured" | "stopped",
+	commitOnChildBranch: string | undefined,
+) {
+	const { running, worktree, sidecar } = context;
+	const lastCaptureCommit = commitOnChildBranch ?? sidecar?.lastCaptureCommit ?? null;
+	const failures: string[] = [];
 
-	writeWorktreeSidecar(context.running.sessionFile, {
-		lastCaptureCommit,
-		handoffWithChangesDelivered: context.sidecar?.handoffWithChangesDelivered ?? false,
-	});
-}
+	await bookkeep(failures, `Writing the record in ${worktree.recordsFolder} as ${state}`, () =>
+		setWorktreeState(worktree, state, commitOnChildBranch),
+	);
+	await bookkeep(
+		failures,
+		`Recording the capture in the worktree sidecar ${getWorktreeSidecarPath(running.sessionFile)}`,
+		() => recordCapture(running, sidecar, lastCaptureCommit),
+	);
 
-function sidecarLabel(context: HandBackContext) {
-	return `Recording the capture in the worktree sidecar ${getWorktreeSidecarPath(context.running.sessionFile)}`;
+	return { failures, lastCaptureCommit };
 }
 
 function report(context: HandBackContext, note: string, handoff: Handoff, lastCaptureCommit: string | null) {
-	const { running } = context;
 	const result: WorktreeRunEndReport = { note };
+	const delivery = handoff.hasChanges ? pendingDelivery(context.running, lastCaptureCommit) : undefined;
 
-	if (handoff.hasChanges && !running.noSession)
-		result.changesDelivery = { sessionFile: running.sessionFile, lastCaptureCommit };
+	if (delivery) result.changesDelivery = delivery;
 
 	return result;
 }
 
-async function deleteUnhandedBranch(context: HandBackContext) {
-	const { worktree } = context;
+async function deleteUnhandedBranch(worktree: RunningChildWorktree) {
 	const { branch } = worktree.record;
 	const reason = "No handoff with changes was ever delivered for this child";
 
 	try {
 		await git(worktree.commonDir, ["branch", "-D", branch]);
 	} catch (error) {
-		return `${reason}, but deleting its branch \`${branch}\` failed: ${error instanceof Error ? error.message : String(error)}. The branch and the records stay.`;
+		return {
+			text: `${reason}, but deleting its branch \`${branch}\` failed: ${error instanceof Error ? error.message : String(error)}. The branch and the records stay.`,
+			claimEnded: false,
+		};
 	}
 
 	try {
 		await removeRecordsFolder(worktree.recordsFolder);
 	} catch (error) {
-		return `${reason}, so its worktree and its branch \`${branch}\` were removed, but removing its records ${worktree.recordsFolder} failed: ${error instanceof Error ? error.message : String(error)}.`;
+		return {
+			text: `${reason}, so its worktree and its branch \`${branch}\` were removed, but removing its records ${worktree.recordsFolder} failed: ${error instanceof Error ? error.message : String(error)}.`,
+			claimEnded: false,
+		};
 	}
 
-	context.claimEnded = true;
-
-	return `${reason}, so its worktree, its branch \`${branch}\`, and its records were removed.`;
+	return {
+		text: `${reason}, so its worktree, its branch \`${branch}\`, and its records were removed.`,
+		claimEnded: true,
+	};
 }
 
 async function handBackRemoved(context: HandBackContext, captureCommit: string) {
 	const { worktree } = context;
 	const { branch, worktreePath } = worktree.record;
 	const handoff = await renderRunHandoff(context, captureCommit, null);
-	const failures: string[] = [];
-
-	await bookkeep(failures, `Writing the record in ${worktree.recordsFolder} as captured`, () =>
-		setWorktreeState(worktree, "captured", captureCommit),
-	);
-	await bookkeep(failures, sidecarLabel(context), () => updateSidecar(context, captureCommit));
+	const { failures, lastCaptureCommit } = await recordHandback(context, "captured", captureCommit);
 
 	if (failures.length > 0) {
 		const kept = handoff.mayDeleteBranch
@@ -139,25 +151,28 @@ async function handBackRemoved(context: HandBackContext, captureCommit: string) 
 			`The capture itself is complete: the worktree folder ${worktreePath} was removed, and the branch \`${branch}\` holds the capture commit \`${captureCommit}\`.${kept}`,
 		]);
 
-		return report(context, note, handoff, captureCommit);
+		return { report: report(context, note, handoff, lastCaptureCommit), claimEnded: false } satisfies HandedBack;
 	}
 
-	const note = handoff.mayDeleteBranch ? `${handoff.text}\n\n${await deleteUnhandedBranch(context)}` : handoff.text;
+	if (!handoff.mayDeleteBranch) {
+		return {
+			report: report(context, handoff.text, handoff, lastCaptureCommit),
+			claimEnded: false,
+		} satisfies HandedBack;
+	}
 
-	return report(context, note, handoff, captureCommit);
+	const { text, claimEnded } = await deleteUnhandedBranch(worktree);
+
+	return {
+		report: report(context, `${handoff.text}\n\n${text}`, handoff, lastCaptureCommit),
+		claimEnded,
+	} satisfies HandedBack;
 }
 
 async function handBackRescued(context: HandBackContext, outcome: Extract<CaptureOutcome, { kind: "rescued" }>) {
-	const { worktree } = context;
-	const rescue = { branch: outcome.rescueBranch, keptFolder: worktree.record.worktreePath };
+	const rescue = { branch: outcome.rescueBranch, keptFolder: context.worktree.record.worktreePath };
 	const handoff = await renderRunHandoff(context, outcome.rescueCommit, rescue);
-	const lastCaptureCommit = context.sidecar?.lastCaptureCommit ?? null;
-	const failures: string[] = [];
-
-	await bookkeep(failures, `Writing the record in ${worktree.recordsFolder} as captured`, () =>
-		setWorktreeState(worktree, "captured"),
-	);
-	await bookkeep(failures, sidecarLabel(context), () => updateSidecar(context, lastCaptureCommit));
+	const { failures, lastCaptureCommit } = await recordHandback(context, "captured", undefined);
 
 	return report(context, withFailures(handoff.text, failures), handoff, lastCaptureCommit);
 }
@@ -166,11 +181,11 @@ async function handBackKept(context: HandBackContext, outcome: Extract<CaptureOu
 	const { worktree } = context;
 	const { captureCommit } = outcome;
 
-	if (captureCommit === null) {
-		return {
-			note: keptFolderNote(worktree, `the capture did not reach the child branch: ${outcome.reason}`),
-		} satisfies WorktreeRunEndReport;
-	}
+	const notLanded = {
+		note: keptFolderNote(worktree, `the capture did not reach the child branch: ${outcome.reason}`),
+	} satisfies WorktreeRunEndReport;
+
+	if (captureCommit === null) return notLanded;
 
 	let tipAfter: string | null;
 
@@ -185,46 +200,36 @@ async function handBackKept(context: HandBackContext, outcome: Extract<CaptureOu
 		} satisfies WorktreeRunEndReport;
 	}
 
-	if (tipAfter !== captureCommit) {
-		return {
-			note: keptFolderNote(worktree, `the capture did not reach the child branch: ${outcome.reason}`),
-		} satisfies WorktreeRunEndReport;
-	}
+	if (tipAfter !== captureCommit) return notLanded;
 
 	const handoff = await renderRunHandoff(context, captureCommit, null);
-	const failures: string[] = [];
-
-	await bookkeep(failures, `Writing the record in ${worktree.recordsFolder} as stopped`, () =>
-		setWorktreeState(worktree, "stopped", captureCommit),
-	);
-	await bookkeep(failures, sidecarLabel(context), () => updateSidecar(context, captureCommit));
-
+	const { failures, lastCaptureCommit } = await recordHandback(context, "stopped", captureCommit);
 	const note = withFailures(`${handoff.text}\n\n${keptFolderNote(worktree, outcome.reason)}`, failures);
 
-	return report(context, note, handoff, captureCommit);
+	return report(context, note, handoff, lastCaptureCommit);
 }
 
-export async function captureAndHandBack(context: HandBackContext, hooks: CaptureHooks | undefined) {
+export async function captureAndHandBack(context: HandBackContext) {
 	const { worktree } = context;
 
 	await setWorktreeState(worktree, "stopped");
 
 	const { record } = worktree;
-	const tipBefore = await readBranchTip(worktree.commonDir, record.branch);
 
 	const outcome = await captureWorktree({
 		worktreePath: record.worktreePath,
 		branch: record.branch,
-		expectedTip: tipBefore,
+		// WARNING: start from the tip, never from lastCaptureCommit: a child may commit on its branch.
+		expectedTip: await readBranchTip(worktree.commonDir, record.branch),
 		agent: record.agent,
 		childId: record.childId,
 		commonDir: worktree.commonDir,
-		hooks,
 	});
 
 	if (outcome.kind === "removed") return handBackRemoved(context, outcome.captureCommit);
 
-	if (outcome.kind === "rescued") return handBackRescued(context, outcome);
-
-	return handBackKept(context, outcome);
+	return {
+		report: await (outcome.kind === "rescued" ? handBackRescued(context, outcome) : handBackKept(context, outcome)),
+		claimEnded: false,
+	} satisfies HandedBack;
 }

@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { launchedWorktree } from "../../launch/child-launch-env.ts";
 import { readOwnProcessGroup } from "../../process/process-table.ts";
 import { git, splitNul } from "../git.ts";
+import { CHILD_FILE } from "../record-files.ts";
 import { writeChildIdentity } from "../record.ts";
 
 const GITLINK_MODE = "160000";
@@ -69,7 +70,7 @@ export function createWorktreeChild(env: NodeJS.ProcessEnv) {
 		},
 
 		async recordIdentity() {
-			const file = join(settings.recordsFolder, "child.json");
+			const file = join(settings.recordsFolder, CHILD_FILE);
 
 			try {
 				await writeChildIdentity(settings.recordsFolder, { pid: process.pid, pgid: await readOwnProcessGroup() });

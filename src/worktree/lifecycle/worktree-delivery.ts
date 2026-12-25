@@ -1,24 +1,15 @@
-import { getWorktreeSidecarPath, readWorktreeSidecar, writeWorktreeSidecar } from "./worktree-sidecar.ts";
 import type { SubagentResult, WorktreeRunEndReport } from "../../types.ts";
+import { getWorktreeSidecarPath, recordDelivery } from "./worktree-sidecar.ts";
 
-function recordChangesDelivered(report: WorktreeRunEndReport) {
-	const delivery = report.changesDelivery;
-
-	if (!delivery) return "";
+function recordChangesDelivered({ changesDelivery }: WorktreeRunEndReport) {
+	if (!changesDelivery) return "";
 
 	try {
-		const current = readWorktreeSidecar(delivery.sessionFile);
-
-		if (current?.handoffWithChangesDelivered === true) return "";
-
-		writeWorktreeSidecar(delivery.sessionFile, {
-			lastCaptureCommit: current === null ? delivery.lastCaptureCommit : current.lastCaptureCommit,
-			handoffWithChangesDelivered: true,
-		});
+		recordDelivery(changesDelivery);
 
 		return "";
 	} catch (error) {
-		return `\n\nRecording the delivery of this handoff in ${getWorktreeSidecarPath(delivery.sessionFile)} failed: ${error instanceof Error ? error.message : String(error)}. Keep the branch until its changes are integrated: a later run of this child without changes could otherwise delete it.`;
+		return `\n\nRecording the delivery of this handoff in ${getWorktreeSidecarPath(changesDelivery.sessionFile)} failed: ${error instanceof Error ? error.message : String(error)}. Keep the branch until its changes are integrated: a later run of this child without changes could otherwise delete it.`;
 	}
 }
 

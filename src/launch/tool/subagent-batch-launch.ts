@@ -25,7 +25,7 @@ import { durableTurnEnabled } from "../../child-run/durable-turn.ts";
 import { interruptOnlySignal } from "../../messaging/run-interrupt.ts";
 import { isHeadlessLaunchSession } from "../../child/startup-invocation.ts";
 import type { SubagentToolRuntime } from "./subagent-tools.ts";
-import { worktreeFallbackWarning } from "../../worktree/lifecycle/worktree-fallback-warning.ts";
+import { worktreeFallbackWarning } from "../../worktree/lifecycle/worktree-launch.ts";
 
 export interface LaunchCall {
 	toolCallId: string;

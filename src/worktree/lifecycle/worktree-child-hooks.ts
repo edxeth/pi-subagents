@@ -5,25 +5,17 @@ import type { WorktreeChild } from "./worktree-child.ts";
 
 export const WORKTREE_NOTE_SECTION = "subagent_worktree";
 
-type WorktreeChildModule = Pick<typeof import("./worktree-child.ts"), "createWorktreeChild">;
-
-type WorktreeChildLoader = () => Promise<WorktreeChildModule>;
-
-const loadWorktreeChildModule: WorktreeChildLoader = () => import("./worktree-child.ts");
-
 function errorText(cause: unknown) {
 	return cause instanceof Error ? cause.message : String(cause);
 }
 
-export function installWorktreeChild(
-	pi: ExtensionAPI,
-	env: NodeJS.ProcessEnv = process.env,
-	load: WorktreeChildLoader = loadWorktreeChildModule,
-) {
-	if (!isWorktreeChild(env)) return false;
+export function installWorktreeChild(pi: ExtensionAPI) {
+	if (!isWorktreeChild()) return;
 
 	let loaded: Promise<WorktreeChild> | undefined;
-	const worktreeChild = () => (loaded ??= load().then((module) => module.createWorktreeChild(env)));
+
+	const worktreeChild = () =>
+		(loaded ??= import("./worktree-child.ts").then((module) => module.createWorktreeChild(process.env)));
 
 	pi.on("session_start", async (_event, ctx) => {
 		let notice: string | undefined;
@@ -40,6 +32,4 @@ export function installWorktreeChild(
 	pi.on("before_agent_start", async (event) =>
 		addPromptSection(event, WORKTREE_NOTE_SECTION, await (await worktreeChild()).promptNote()),
 	);
-
-	return true;
 }

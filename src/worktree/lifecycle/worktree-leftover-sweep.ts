@@ -1,36 +1,24 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { isSubagentChildEnvironment } from "../../launch/child-launch-env.ts";
-import { readOwnProcessGroup } from "../../process/process-table.ts";
+import { ownClaimant } from "./worktree-creation.ts";
 
 export type SweepNoticeLevel = "info" | "warning" | "error";
 
 export type SweepNotify = (message: string, level: SweepNoticeLevel) => void;
 
-async function sweepLeftoverWorktreesOf(cwd: string, sessionId: string) {
-	const { formatSweepNotice, sweepLeftoverWorktrees } = await import("../sweep.ts");
-
-	const notice = await sweepLeftoverWorktrees({
-		cwd,
-		claimant: async () => ({ pid: process.pid, pgid: await readOwnProcessGroup(), sessionId }),
-	});
-
-	return notice === null ? [] : formatSweepNotice(notice);
-}
-
 async function runLeftoverWorktreeSweep(cwd: string, sessionId: string, notify: SweepNotify) {
-	let notices: Awaited<ReturnType<typeof sweepLeftoverWorktreesOf>>;
-
 	try {
-		notices = await sweepLeftoverWorktreesOf(cwd, sessionId);
+		const { formatSweepNotice, sweepLeftoverWorktrees } = await import("../sweep.ts");
+		const notice = await sweepLeftoverWorktrees({ cwd, claimant: () => ownClaimant(sessionId) });
+
+		if (notice === null) return;
+
+		for (const { message, level } of formatSweepNotice(notice)) notify(message, level);
 	} catch (error) {
 		const reason = error instanceof Error ? error.message : String(error);
 
 		notify(`The leftover worktree sweep in ${cwd} failed: ${reason}`, "error");
-
-		return;
 	}
-
-	for (const notice of notices) notify(notice.message, notice.level);
 }
 
 export function scheduleLeftoverWorktreeSweep(ctx: ExtensionContext, notify: SweepNotify) {
@@ -39,6 +27,7 @@ export function scheduleLeftoverWorktreeSweep(ctx: ExtensionContext, notify: Swe
 	const { cwd } = ctx;
 	const sessionId = ctx.sessionManager.getSessionId();
 
+	// WARNING: neither the sweep nor its modules may slow down session_start, which Pi awaits before the first prompt.
 	setTimeout(() => {
 		void runLeftoverWorktreeSweep(cwd, sessionId, notify);
 	}, 0);

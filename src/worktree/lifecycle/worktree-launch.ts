@@ -1,23 +1,22 @@
 import { realpathSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { readOwnProcessGroup } from "../../process/process-table.ts";
+import { basename, dirname, join, resolve } from "node:path";
 import { type PersistedWorktreeLaunchMetadata, subagentSessionFileId } from "../../session/session-files.ts";
-import type { ParentClosePolicy, RunningChildWorktree, SubagentParamsInput, WorktreeFallback } from "../../types.ts";
-import { createChildWorktree, type CreatedWorktree, discardCreatedWorktree } from "../create.ts";
+import type {
+	ParentClosePolicy,
+	RunningChildWorktree,
+	RunningSubagent,
+	SubagentParamsInput,
+	WorktreeFallback,
+} from "../../types.ts";
+import { type CreatedWorktree, discardCreatedWorktree } from "../create.ts";
 import { ChildWorktreeError, type ChildWorktreeErrorCode } from "../errors.ts";
-import {
-	type Checkout,
-	describeCheckout,
-	listProtectedRoots,
-	pathForms,
-	resolveWorktreeRoot,
-	shortChildId,
-} from "../paths.ts";
+import { type Checkout, describeCheckout, isWithin, resolveWorktreeRoot, shortChildId } from "../paths.ts";
 import { recordContinuedChild } from "../keep-marker.ts";
 import { acquireClaim, type Claim, recordsFolder } from "../record.ts";
 import { removeRecordsFolder } from "../records-removal.ts";
-import { resolveHead, snapshotCheckout } from "../snapshot.ts";
+import { resolveHead } from "../snapshot.ts";
+import { createFromLaunchSnapshot, failureAfterCleanup, ownClaimant } from "./worktree-creation.ts";
 import {
 	type FolderWorktree,
 	INHERITED,
@@ -57,6 +56,14 @@ const FALLBACK_REASONS: Partial<Record<ChildWorktreeErrorCode, string>> = {
 
 const NO_SESSION_FILE_REASON = "this session has no session file";
 
+export function worktreeFallbackWarning(running: Pick<RunningSubagent, "name" | "worktreeFallback">) {
+	const fallback = running.worktreeFallback;
+
+	if (!fallback) return undefined;
+
+	return `Warning: sub-agent "${running.name}" works directly in ${fallback.folder}, not in a child worktree: ${fallback.reason}. Its edits land there, and its result has no handoff to integrate.`;
+}
+
 async function describeLaunchCheckout(sourceCwd: string) {
 	try {
 		const checkout = await describeCheckout(sourceCwd);
@@ -72,22 +79,14 @@ async function describeLaunchCheckout(sourceCwd: string) {
 	}
 }
 
-async function failureAfterCleanup(cause: Error, cleanup: () => Promise<void>) {
-	try {
-		await cleanup();
-	} catch (error) {
-		const failure = error instanceof Error ? error.message : String(error);
-
-		return new Error(`${cause.message}; cleaning up the child worktree also failed: ${failure}`, { cause: error });
-	}
-
-	return cause;
-}
+const FAILED_CLEANUP = "cleaning up the child worktree";
 
 async function failureAfterEndingClaim(claim: Claim, cause: Error) {
 	const keepsRecords = cause instanceof ChildWorktreeError && cause.code === "rollback-incomplete";
 
-	return failureAfterCleanup(cause, () => (keepsRecords ? claim.release() : removeRecordsFolder(claim.folder)));
+	return failureAfterCleanup(cause, FAILED_CLEANUP, () =>
+		keepsRecords ? claim.release() : removeRecordsFolder(claim.folder),
+	);
 }
 
 export async function prepareChildWorktree(
@@ -129,33 +128,22 @@ async function createLaunchWorktree(
 	const childSessionId = subagentSessionFileId(prepared.subagentSessionFile);
 	const childId = shortChildId(childSessionId);
 
-	const claim = await acquireClaim(recordsFolder(checkout.commonDir, childId), {
-		pid: process.pid,
-		pgid: await readOwnProcessGroup(),
-		sessionId: ctx.sessionManager.getSessionId(),
-	});
+	const claim = await acquireClaim(
+		recordsFolder(checkout.commonDir, childId),
+		await ownClaimant(ctx.sessionManager.getSessionId()),
+	);
 
 	let created: CreatedWorktree;
 
 	try {
-		const snapshot = await snapshotCheckout(checkout, { message: "pi-subagents launch snapshot" });
-		const protectedRoots = [...(await listProtectedRoots(checkout.topLevel)), ...(await pathForms(root))];
-
-		created = await createChildWorktree({
+		created = await createFromLaunchSnapshot({
 			checkout,
-			snapshotCommit: snapshot.commit,
 			root,
+			relativeCwd: checkout.relativePath,
+			childSessionId,
 			childId,
 			agent: params.agent,
-			record: {
-				childSessionId,
-				childId,
-				agent: params.agent,
-				parentRoot: checkout.topLevel,
-				relativeCwd: checkout.relativePath,
-				owner: { kind: "session", sessionFile: parentSessionFile },
-			},
-			protectedRoots,
+			owner: { kind: "session", sessionFile: parentSessionFile },
 		});
 	} catch (error) {
 		throw await failureAfterEndingClaim(claim, error instanceof Error ? error : new Error(String(error)));
@@ -226,7 +214,7 @@ export async function runDiscardingOnFailure<T>(worktree: LaunchedChildWorktree 
 			);
 		}
 
-		throw await failureAfterCleanup(error instanceof Error ? error : new Error(String(error)), () =>
+		throw await failureAfterCleanup(error instanceof Error ? error : new Error(String(error)), FAILED_CLEANUP, () =>
 			discardLaunchedWorktree(worktree),
 		);
 	}
@@ -294,15 +282,9 @@ function physicalPath(path: string) {
 	return join(real ?? folder, ...rest);
 }
 
-function isWithin(folder: string, path: string) {
-	const rel = relative(folder, path);
-
-	return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
-}
-
 // WARNING: compare physical paths only: a cwd spelled inside the worktree can be a link to a folder outside it.
 function isInsideWorktree(worktreePath: string, cwd: string) {
-	return isWithin(physicalPath(worktreePath), physicalPath(cwd));
+	return isWithin(physicalPath(cwd), physicalPath(worktreePath));
 }
 
 export function childFolderWorktree(own: FolderWorktree | undefined, childCwd: string) {
