@@ -1,19 +1,18 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { afterEach, describe, it } from "node:test";
-import { retryVerifiedRunVerification, waitForVerifiedRunResult } from "../../src/vf/run/client.ts";
-import { acquireVerifiedRunDeliveryLease } from "../../src/vf/run/run-leases.ts";
-import { readVerifiedRunManifest, verifiedRunFilePaths, type VerifiedRunManifest } from "../../src/vf/run/types.ts";
-import { defaultVerifierCachePath } from "../../src/vf/verifier/bridge.ts";
-import { fakeVerifierRuntimeRoot } from "../support/fake-verifier-runtime.ts";
-import { assert, createTestDir, waitUntil } from "../support/index.ts";
-import { describeVerifierCapabilityContract } from "../support/verifier-runtime-contract.ts";
+import { retryVerifiedRunVerification, waitForVerifiedRunResult } from "../client.ts";
+import { acquireVerifiedRunDeliveryLease } from "../run-leases.ts";
+import { readVerifiedRunManifest, verifiedRunFilePaths, type VerifiedRunManifest } from "../types.ts";
+import { fakeVerifierRuntimeRoot } from "../../../../test/support/fake-verifier-runtime.ts";
+import { assert, createTestDir, waitUntil } from "../../../../test/support/index.ts";
+import { describeVerifierCapabilityContract } from "../../../../test/support/verifier-runtime-contract.ts";
 import {
 	buildSupervisedRun,
 	gitRun as run,
 	setupVerifiedRunFixture as setupFixture,
-} from "../support/verified-runs.ts";
-import { isolateGitForSuite } from "../support/git-repository.ts";
+} from "../../../../test/support/verified-runs.ts";
+import { isolateGitForSuite } from "../../../../test/support/git-repository.ts";
 
 const RUN_TIMEOUT = 120_000;
 
@@ -158,7 +157,7 @@ void describe("capability gate + degenerate halt (live supervisor)", () => {
 			run(repo, "show-ref", "--verify", `refs/heads/${manifest.request.candidates[0].internalBranch}`).length > 0,
 			"attempt branch retained",
 		);
-		assert.equal(existsSync(defaultVerifierCachePath(runDir)), true, "halted attempt wrote its cache");
+		assert.equal(existsSync(verifiedRunFilePaths(runDir).verifierCache), true, "halted attempt wrote its cache");
 		assert.equal(run(repo, "status", "--porcelain"), "");
 	});
 

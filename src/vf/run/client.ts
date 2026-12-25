@@ -1,13 +1,10 @@
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, openSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 import { getProjectCacheDir } from "../../cache-paths.ts";
 import { isPidAlive } from "../../process/pid-liveness.ts";
-import { resolveSupervisorRuntime } from "../supervisor/spawn.ts";
-import { defaultVerifierCachePath } from "../verifier/bridge.ts";
+import { spawnVerifiedSupervisor } from "./supervisor-spawn.ts";
 import { RETRYABLE_VERIFICATION_FAILURE_CODES } from "../verifier/bridge-contract.ts";
 import {
 	isLegacyVerifiedRun,
@@ -23,10 +20,6 @@ import { takeVerifiedRunCareLease } from "./run-leases.ts";
 import { isRetryableFailureCode, verifiedRunPhase } from "./run-finality.ts";
 
 const RUN_POLL_MS = 250;
-
-function getVerifiedSupervisorEntry() {
-	return fileURLToPath(new URL("../supervisor/verified-main.ts", import.meta.url));
-}
 
 export function verifiedRunsBaseDir(cwd: string) {
 	return getProjectCacheDir(cwd);
@@ -76,23 +69,6 @@ function startNextGeneration(runDir: string, manifest: VerifiedRunManifest) {
 
 	for (const path of [deliveryClaim, deliveryLease, deliveryReceipt]) rmSync(path, { force: true });
 	spawnVerifiedSupervisor(runDir, manifest.leaseId);
-}
-
-function spawnVerifiedSupervisor(runDir: string, leaseId: string) {
-	const runtime = resolveSupervisorRuntime();
-	const logFd = openSync(verifiedRunFilePaths(runDir).supervisorLog, "a");
-
-	const child = spawn(runtime.command, [...runtime.preArgs, getVerifiedSupervisorEntry(), runDir, leaseId], {
-		detached: true,
-		stdio: ["ignore", logFd, logFd],
-	});
-
-	child.unref();
-
-	if (child.pid === undefined)
-		throw new Error(`the verified-run supervisor for ${runDir} could not be started (${runtime.command})`);
-
-	return child.pid;
 }
 
 export class LegacyVerifiedRunError extends Error {
@@ -157,7 +133,7 @@ export function retryVerifiedRunVerification(
 	assertRetryArtifactsPresent(manifest);
 	applyRetryVerifierOverride(manifest, options.verifier);
 
-	rmSync(defaultVerifierCachePath(runDir), { force: true });
+	rmSync(verifiedRunFilePaths(runDir).verifierCache, { force: true });
 	manifest.state = "verifying";
 	manifest.result = null;
 	startNextGeneration(runDir, manifest);

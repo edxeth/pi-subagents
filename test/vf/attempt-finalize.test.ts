@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { after, describe, it } from "node:test";
 import { readOwnProcessGroup } from "../../src/process/process-table.ts";
+import { ownAttemptClaims, releaseAttemptClaims, supervisorClaimant } from "../../src/vf/run/attempt-claims.ts";
 import { discardAttemptsAndThrow } from "../../src/vf/run/attempt-provision.ts";
 import { isVerifiedRunOrphaned } from "../../src/vf/run/client.ts";
 import { handOverClaim } from "../../src/worktree/claim.ts";
@@ -14,10 +15,7 @@ import {
 	attemptLaunch,
 	captureStoppedAttempts,
 	finalizeAttempts,
-	ownAttemptClaims,
-	releaseAttemptClaims,
 	settleUnknownLaunches,
-	supervisorClaimant,
 	winnerHandoff,
 } from "../../src/vf/supervisor/attempt-worktrees.ts";
 import {

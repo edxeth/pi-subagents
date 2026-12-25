@@ -2,11 +2,11 @@ import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
-import { waitForVerifiedRunResult } from "../../src/vf/run/client.ts";
-import { resolveSupervisorRuntime } from "../../src/vf/supervisor/spawn.ts";
-import { assert, createTestDir } from "../support/index.ts";
-import { buildSupervisedRun, gitRun, setupVerifiedRunFixture } from "../support/verified-runs.ts";
-import { isolateGitForSuite } from "../support/git-repository.ts";
+import { waitForVerifiedRunResult } from "../client.ts";
+import { resolveSupervisorRuntime } from "../supervisor-spawn.ts";
+import { assert, createTestDir } from "../../../../test/support/index.ts";
+import { buildSupervisedRun, gitRun, setupVerifiedRunFixture } from "../../../../test/support/verified-runs.ts";
+import { isolateGitForSuite } from "../../../../test/support/git-repository.ts";
 
 const RUN_TIMEOUT = 120_000;
 

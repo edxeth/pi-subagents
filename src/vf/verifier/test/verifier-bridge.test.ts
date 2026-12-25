@@ -11,7 +11,8 @@ import {
 	readRuntimeMarker,
 } from "../../../../test/support/verifier-runtime-contract.ts";
 import { type MockVerifierConfig, VerifierBridgeError } from "../bridge-contract.ts";
-import { defaultVerifierCachePath, runVerifierSelect, verifierBridgeBaseEnv } from "../bridge.ts";
+import { runVerifierSelect, verifierBridgeBaseEnv } from "../bridge.ts";
+import { verifiedRunFilePaths } from "../../run/types.ts";
 import { ensureVerifierRuntime, LLM_VERIFIER_VERSION, VerifierRuntimeError } from "../venv.ts";
 
 isolateAmbientSpawnGrant();
@@ -249,6 +250,6 @@ void describe("verifier bridge protocol guards", () => {
 	});
 
 	void it("defaults the score cache to <run-dir>/cache.json", () => {
-		assert.strictEqual(defaultVerifierCachePath("/runs/r1"), join("/runs/r1", "cache.json"));
+		assert.strictEqual(verifiedRunFilePaths("/runs/r1").verifierCache, join("/runs/r1", "cache.json"));
 	});
 });

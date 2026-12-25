@@ -1,5 +1,4 @@
 import { type CaptureInput, captureWorktree } from "./capture.ts";
-import { readBranchTip } from "./git.ts";
 import { type WorktreeRecord, writeRecord } from "./record.ts";
 
 export interface RecordedCaptureInput {
@@ -37,7 +36,7 @@ export async function captureRecordedWorktree(input: RecordedCaptureInput) {
 
 	const { captureCommit, changed } = outcome;
 
-	if (captureCommit !== null && changed && (await readBranchTip(commonDir, record.branch)) === captureCommit) {
+	if (captureCommit !== null && changed) {
 		await writeRecord(folder, { ...record, lastCaptureCommit: captureCommit });
 	}
 

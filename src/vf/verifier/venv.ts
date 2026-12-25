@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { getCacheRoot } from "../../cache-paths.ts";
+import { getCacheRoot, VERIFIER_CACHE_FOLDER } from "../../cache-paths.ts";
 import { findOnPath } from "../../mux/runtime-probe.ts";
 import { parseJson } from "../../session/session-json.ts";
 
@@ -31,7 +31,7 @@ const INSTALL_TIMEOUT_MS = 300_000;
 const PROBE_TIMEOUT_MS = 30_000;
 
 function verifierVenvRoot() {
-	return process.env[VERIFIER_VENV_ENV]?.trim() || join(getCacheRoot(), "llm-verifier");
+	return process.env[VERIFIER_VENV_ENV]?.trim() || join(getCacheRoot(), VERIFIER_CACHE_FOLDER);
 }
 
 function venvPython(root: string) {

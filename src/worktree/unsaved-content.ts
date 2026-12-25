@@ -36,16 +36,20 @@ async function isEmptyOrMissing(path: string) {
 	}
 }
 
+export async function listGitlinks(gitCwd: string, tree: string) {
+	const records = splitNul(await git(gitCwd, ["ls-tree", "-r", "-z", "--full-tree", tree]));
+
+	return records.flatMap((record) =>
+		record.startsWith(`${GITLINK_MODE} `) ? [record.slice(record.indexOf("\t") + 1)] : [],
+	);
+}
+
 async function findFilledGitlinkFolders(gitCwd: string, topLevel: string, tree: string) {
 	const filled: string[] = [];
 
-	for (const record of splitNul(await git(gitCwd, ["ls-tree", "-r", "-z", tree]))) {
-		const tab = record.indexOf("\t");
-		const mode = record.slice(0, record.indexOf(" "));
-		const path = record.slice(tab + 1);
-
+	for (const path of await listGitlinks(gitCwd, tree)) {
 		// oxlint-disable-next-line no-await-in-loop -- gitlinks are few, and the reason lists them in tree order
-		if (mode === GITLINK_MODE && !(await isEmptyOrMissing(join(topLevel, path)))) filled.push(path);
+		if (!(await isEmptyOrMissing(join(topLevel, path)))) filled.push(path);
 	}
 
 	return filled;

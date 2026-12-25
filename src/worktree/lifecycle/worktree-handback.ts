@@ -1,15 +1,21 @@
 import { existsSync } from "node:fs";
-import { getWorktreeSidecarPath, pendingDelivery, recordCapture, type WorktreeSidecar } from "./worktree-sidecar.ts";
+import {
+	type ChangesDelivery,
+	getWorktreeSidecarPath,
+	pendingDelivery,
+	recordCapture,
+	type WorktreeSidecar,
+} from "./worktree-sidecar.ts";
 import type { RunningSubagent } from "../../types.ts";
 import { captureWorktree, type CaptureOutcome } from "../capture.ts";
-import { git, readBranchTip } from "../git.ts";
+import { git } from "../git.ts";
 import { type Handoff, renderHandoff } from "../handoff.ts";
 import { removeRecordsFolder } from "../records-removal.ts";
 import { setWorktreeState, type RunningChildWorktree } from "./worktree-record-writes.ts";
 
 export interface WorktreeRunEndReport {
 	note: string;
-	changesDelivery?: { sessionFile: string; lastCaptureCommit: string | null };
+	changesDelivery?: ChangesDelivery;
 }
 
 export interface HandBackContext {
@@ -186,26 +192,11 @@ async function handBackKept(context: HandBackContext, outcome: Extract<CaptureOu
 	const { worktree } = context;
 	const { captureCommit } = outcome;
 
-	const notLanded = {
-		note: keptFolderNote(worktree, `the capture did not reach the child branch: ${outcome.reason}`),
-	} satisfies WorktreeRunEndReport;
-
-	if (captureCommit === null) return notLanded;
-
-	let tipAfter: string | null;
-
-	try {
-		tipAfter = await readBranchTip(worktree.commonDir, worktree.record.branch);
-	} catch (error) {
+	if (captureCommit === null) {
 		return {
-			note: keptFolderNote(
-				worktree,
-				`${outcome.reason}; the capture commit \`${captureCommit}\` may be on the child branch, but reading the branch failed: ${error instanceof Error ? error.message : String(error)}`,
-			),
+			note: keptFolderNote(worktree, `the capture did not reach the child branch: ${outcome.reason}`),
 		} satisfies WorktreeRunEndReport;
 	}
-
-	if (tipAfter !== captureCommit) return notLanded;
 
 	const handoff = await renderRunHandoff(context, captureCommit, null);
 	const { failures, lastCaptureCommit } = await recordHandback(context, "stopped", captureCommit);

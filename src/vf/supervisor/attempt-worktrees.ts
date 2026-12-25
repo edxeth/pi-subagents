@@ -1,103 +1,26 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { readOwnProcessGroup } from "../../process/process-table.ts";
-import { adoptClaim, acquireClaim, type Claim, type Claimant } from "../../worktree/claim.ts";
+import type { Claim } from "../../worktree/claim.ts";
 import { readRecord } from "../../worktree/record.ts";
 import { pathExists } from "../../worktree/record-files.ts";
-import { ChildWorktreeError } from "../../worktree/errors.ts";
 import { git, readBranchTip, stripFinalNewline } from "../../worktree/git.ts";
 import { renderHandoff } from "../../worktree/handoff.ts";
 import { isProcessProvenGone, type ProcessIdentity } from "../../worktree/liveness.ts";
 import { captureRecordedWorktree } from "../../worktree/recorded-capture.ts";
-import type {
-	VerifiedAttemptCapture,
-	VerifiedCandidateRuntime,
-	VerifiedCandidateSpec,
-	VerifiedRunHandoff,
-	VerifiedRunManifest,
+import { attemptIdentity } from "../run/run-finality.ts";
+import {
+	requireLaunchSnapshot,
+	requireRecordsFolder,
+	type VerifiedAttemptCapture,
+	type VerifiedCandidateRuntime,
+	type VerifiedCandidateSpec,
+	type VerifiedRunHandoff,
+	type VerifiedRunManifest,
 } from "../run/types.ts";
-
-const CLAIM_POLL_MS = 100;
 
 const STOP_POLL_MS = 200;
 
-export function supervisorClaimant(runId: string, pid: number, pgid: number) {
-	return { pid, pgid, sessionId: `vf-supervisor-${runId}` } satisfies Claimant;
-}
-
-export function requireLaunchSnapshot(manifest: VerifiedRunManifest) {
-	const snapshot = manifest.request.launchSnapshot;
-
-	if (snapshot === undefined) {
-		throw new Error(`run ${manifest.runId} (version ${manifest.version}) records no launch snapshot`);
-	}
-
-	return snapshot;
-}
-
-function requireRecordsFolder(manifest: VerifiedRunManifest, spec: VerifiedCandidateSpec) {
-	if (spec.recordsFolder === undefined) {
-		throw new Error(`run ${manifest.runId} records no records folder for attempt w${spec.index}`);
-	}
-
-	return spec.recordsFolder;
-}
-
-async function ownClaim(folder: string, me: Claimant, deadline: number) {
-	for (;;) {
-		// oxlint-disable-next-line no-await-in-loop -- sequential: each round acts on what the previous one saw.
-		const adopted = await adoptClaim(folder, me);
-
-		if (adopted) return adopted;
-
-		try {
-			// oxlint-disable-next-line no-await-in-loop -- sequential: each round acts on what the previous one saw.
-			return await acquireClaim(folder, me);
-		} catch (error) {
-			const held = error instanceof ChildWorktreeError && error.code === "claim-held";
-
-			if (!held || Date.now() > deadline) throw error;
-		}
-
-		// oxlint-disable-next-line no-await-in-loop -- sequential: each round acts on what the previous one saw.
-		await sleep(CLAIM_POLL_MS);
-	}
-}
-
-export async function ownAttemptClaims(manifest: VerifiedRunManifest, claims: Map<number, Claim>, timeoutMs: number) {
-	const me = supervisorClaimant(manifest.runId, process.pid, await readOwnProcessGroup());
-	const deadline = Date.now() + timeoutMs;
-
-	for (const spec of manifest.request.candidates) {
-		if (claims.has(spec.index)) continue;
-
-		// oxlint-disable-next-line no-await-in-loop -- sequential: one claim at a time, in attempt order.
-		claims.set(spec.index, await ownClaim(requireRecordsFolder(manifest, spec), me, deadline));
-	}
-}
-
-export async function releaseAttemptClaims(claims: Map<number, Claim>) {
-	const failures: string[] = [];
-
-	for (const [index, claim] of claims) {
-		try {
-			// oxlint-disable-next-line no-await-in-loop -- one folder at a time keeps the failure list ordered.
-			await claim.release();
-		} catch (error) {
-			failures.push(`attempt w${index}: ${error instanceof Error ? error.message : String(error)}`);
-		}
-	}
-
-	claims.clear();
-
-	return failures;
-}
-
 export function attemptRuntime(manifest: VerifiedRunManifest, index: number) {
 	return manifest.candidates.find((candidate) => candidate.index === index);
-}
-
-function runtimeIdentity(runtime: VerifiedCandidateRuntime) {
-	return runtime.pgid > 0 ? { pid: runtime.pid ?? runtime.pgid, pgid: runtime.pgid } : null;
 }
 
 type AttemptLaunch = { kind: "never-started" } | { kind: "unknown" } | { kind: "spawned"; identity: ProcessIdentity };
@@ -106,7 +29,7 @@ export function attemptLaunch(manifest: VerifiedRunManifest, index: number) {
 	const runtime = attemptRuntime(manifest, index);
 
 	if (runtime !== undefined) {
-		const identity = runtimeIdentity(runtime);
+		const identity = attemptIdentity(runtime);
 
 		return (identity === null ? { kind: "unknown" } : { kind: "spawned", identity }) satisfies AttemptLaunch;
 	}
@@ -144,7 +67,7 @@ export function settleUnknownLaunches(manifest: VerifiedRunManifest) {
 }
 
 function isAttemptStopped(runtime: VerifiedCandidateRuntime) {
-	const identity = runtimeIdentity(runtime);
+	const identity = attemptIdentity(runtime);
 
 	return identity === null ? Promise.resolve(false) : isProcessProvenGone(identity);
 }
@@ -188,21 +111,17 @@ async function captureStoppedAttempt(manifest: VerifiedRunManifest, runtime: Ver
 			return;
 		}
 
-		const tip = await readBranchTip(snapshot.commonDir, spec.internalBranch);
-
-		if (tip === null || tip !== outcome.captureCommit) {
-			runtime.captureError =
-				outcome.kind === "kept"
-					? outcome.reason
-					: `the attempt branch ${spec.internalBranch} does not hold the capture`;
+		if (outcome.kind === "kept" && outcome.captureCommit === null) {
+			runtime.captureError = outcome.reason;
 
 			return;
 		}
 
-		const tree = await treeOf(snapshot.commonDir, tip);
+		const { captureCommit: commit } = outcome;
+		const tree = await treeOf(snapshot.commonDir, commit);
 		const changed = tree !== (await treeOf(snapshot.commonDir, snapshot.commit));
 
-		runtime.capture = { commit: tip, tree, changed };
+		runtime.capture = { commit, tree, changed };
 	} catch (error) {
 		runtime.captureError = `capturing attempt w${spec.index} failed: ${error instanceof Error ? error.message : String(error)}`;
 	}

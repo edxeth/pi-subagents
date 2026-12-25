@@ -12,14 +12,14 @@ import type { RunningSubagent, SubagentParamsInput } from "../../types.ts";
 import { trustedAgentProjectCwd } from "../../agents/project-agent-trust.ts";
 import { resolveVerifiedFanOutLaunch, VerifierCriteriaError } from "../criteria.ts";
 import { resolveVerifierModel, VerifierProfileError } from "../verifier-profile.ts";
-import { newRunId } from "../supervisor/run-id.ts";
+import { handOverAttemptClaims } from "./attempt-claims.ts";
+import { newRunId } from "./run-id.ts";
 import {
 	type AttemptLaunchSnapshot,
 	attemptWorktree,
 	createAttemptWorktrees,
 	describeAttemptSource,
 	discardAttemptsAndThrow,
-	handOverAttemptClaims,
 	type PlannedAttempt,
 	planAttempts,
 	resolveAttemptPaths,
@@ -325,7 +325,11 @@ export async function launchVerifiedFanOut(
 		return await discardAttemptsAndThrow(provisioned, error instanceof Error ? error : new Error(String(error)));
 	}
 
-	await handOverAttemptClaims(provisioned, runId, supervisorPid);
+	await handOverAttemptClaims(
+		provisioned.map(({ claim }) => claim),
+		runId,
+		supervisorPid,
+	);
 
 	const [firstSpec] = planned.specs;
 	const blocking = params.blocking ?? false;

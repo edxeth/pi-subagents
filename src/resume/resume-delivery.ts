@@ -15,7 +15,7 @@ import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from 
 import { closeSurface, createSurface, herdrPlacementSetting, sendShellCommand } from "../mux.ts";
 import { untilChildSpawns } from "../child-run/watch/child-start-wait.ts";
 import { resolveResumeHerdrPlacementPolicy } from "./resume-invocation.ts";
-import { ChildNotStartedError } from "./resume-worktree.ts";
+import { ChildNotStartedError } from "../worktree/lifecycle/worktree-resume.ts";
 import { getDoneSentinelFile } from "../session/session-files.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
 import type { BackgroundChildProcess, RunningSubagent } from "../types.ts";

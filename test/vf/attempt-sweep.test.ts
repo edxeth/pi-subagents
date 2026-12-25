@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { after, describe, it } from "node:test";
 import { writeVerifiedRunManifest, type VerifiedRunManifest } from "../../src/vf/run/types.ts";
 import { createChildWorktree, type CreatedWorktree } from "../../src/worktree/create.ts";
-import { describeCheckout, listProtectedRoots, vfAttemptBranchName } from "../../src/worktree/paths.ts";
+import { describeCheckout, vfAttemptBranchName } from "../../src/worktree/paths.ts";
 import { readRecord } from "../../src/worktree/record.ts";
 import { snapshotCheckout } from "../../src/worktree/snapshot.ts";
 import { sweepLeftoverWorktrees, type SweepNotice } from "../../src/worktree/lifecycle/sweep.ts";
@@ -46,19 +46,12 @@ async function startRun(count: number) {
 			checkout,
 			snapshotCommit: snapshot.commit,
 			root,
+			relativeCwd: "",
+			childSessionId: `${childId}-session`,
 			childId,
 			agent: AGENT,
 			branch: vfAttemptBranchName({ id: RUN_ID, title: "Sweep test" }, index),
-			record: {
-				childSessionId: `${childId}-session`,
-				childId,
-				agent: AGENT,
-				parentRoot: checkout.topLevel,
-				relativeCwd: "",
-				owner: { kind: "vf-run", runId: RUN_ID, runDir },
-			},
-			// oxlint-disable-next-line no-await-in-loop -- see above.
-			protectedRoots: await listProtectedRoots(checkout.topLevel),
+			owner: { kind: "vf-run", runId: RUN_ID, runDir },
 		});
 
 		writeFileSync(join(created.worktreePath, "change.txt"), `attempt ${index}\n`);

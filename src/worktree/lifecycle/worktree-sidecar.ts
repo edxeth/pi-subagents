@@ -1,14 +1,17 @@
-import type { WorktreeRunEndReport } from "./worktree-handback.ts";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { sessionSidecarPath } from "../../session/session-sidecars.ts";
+import { readSidecar, replaceSidecar, sessionSidecarPath } from "../../session/session-sidecars.ts";
 import type { RunningSubagent } from "../../types.ts";
 import type { WorktreeRecord } from "../record.ts";
 
 export interface WorktreeSidecar {
 	lastCaptureCommit: string | null;
 	handoffWithChangesDelivered: boolean;
+}
+
+export interface ChangesDelivery {
+	sessionFile: string;
+	lastCaptureCommit: string | null;
 }
 
 const SIDECAR_SCHEMA = Type.Object({
@@ -23,12 +26,14 @@ export function getWorktreeSidecarPath(sessionFile: string) {
 export function readWorktreeSidecar(sessionFile: string) {
 	const path = getWorktreeSidecarPath(sessionFile);
 
-	if (!existsSync(path)) return null;
-
 	let parsed: unknown;
 
 	try {
-		parsed = JSON.parse(readFileSync(path, "utf8"));
+		const text = readSidecar(path);
+
+		if (text === undefined) return null;
+
+		parsed = JSON.parse(text);
 	} catch (error) {
 		throw new Error(`the worktree sidecar ${path} cannot be read: ${String(error)}`, { cause: error });
 	}
@@ -48,14 +53,8 @@ export function writeWorktreeSidecar(sessionFile: string, value: WorktreeSidecar
 		throw new Error(`refusing to write an invalid worktree sidecar for ${sessionFile}: ${JSON.stringify(value)}`);
 	}
 
-	const path = getWorktreeSidecarPath(sessionFile);
-	const temporary = `${path}.${process.pid}.tmp`;
-
-	writeFileSync(temporary, `${JSON.stringify(value)}\n`, "utf8");
-	renameSync(temporary, path);
+	replaceSidecar(getWorktreeSidecarPath(sessionFile), `${JSON.stringify(value)}\n`);
 }
-
-type ChangesDelivery = NonNullable<WorktreeRunEndReport["changesDelivery"]>;
 
 type RunSession = Pick<RunningSubagent, "noSession" | "sessionFile">;
 

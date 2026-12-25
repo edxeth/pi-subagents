@@ -5,8 +5,10 @@ import { getAgentConfigDir } from "./agents/config-dir.ts";
 
 export const PROJECTS_CACHE_FOLDER = "projects";
 
+export const VERIFIER_CACHE_FOLDER = "llm-verifier";
+
 // WARNING: a worktree snapshot leaves these folders of the cache out, because they hold copies of prompts and verified-run environments; add every new top folder with such content.
-export const CACHE_CONTENT_FOLDERS = { projects: PROJECTS_CACHE_FOLDER, verifier: "llm-verifier" } as const;
+export const CACHE_CONTENT_FOLDERS = [PROJECTS_CACHE_FOLDER, VERIFIER_CACHE_FOLDER] as const;
 
 export function resolveProjectRoot(cwd: string) {
 	let dir = resolve(cwd);

@@ -1,11 +1,9 @@
 import { join } from "node:path";
 import { launchedWorktree } from "../../launch-contract/child-launch-env.ts";
 import { readOwnProcessGroup } from "../../process/process-table.ts";
-import { git, splitNul } from "../git.ts";
 import { CHILD_FILE } from "../record-files.ts";
 import { writeChildIdentity } from "../record.ts";
-
-const GITLINK_MODE = "160000";
+import { listGitlinks } from "../unsaved-content.ts";
 
 export interface WorktreeChild {
 	promptNote(): Promise<string>;
@@ -17,15 +15,7 @@ function errorText(cause: unknown) {
 }
 
 async function listUnsavedFolders(worktreePath: string) {
-	const folders: string[] = [];
-
-	for (const record of splitNul(await git(worktreePath, ["ls-tree", "-r", "-z", "--full-tree", "HEAD"]))) {
-		const mode = record.slice(0, record.indexOf(" "));
-
-		if (mode === GITLINK_MODE) folders.push(join(worktreePath, record.slice(record.indexOf("\t") + 1)));
-	}
-
-	return folders;
+	return (await listGitlinks(worktreePath, "HEAD")).map((path) => join(worktreePath, path));
 }
 
 function unsavedFoldersLines(folders: readonly string[] | Error) {

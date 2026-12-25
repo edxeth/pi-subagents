@@ -4,11 +4,11 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { JsonObject } from "../../src/session/session-json.ts";
 import { getPackagedCriteriaDir } from "../../src/vf/criteria.ts";
-import { newRunId } from "../../src/vf/supervisor/run-id.ts";
+import { handOverAttemptClaims } from "../../src/vf/run/attempt-claims.ts";
+import { newRunId } from "../../src/vf/run/run-id.ts";
 import {
 	createAttemptWorktrees,
 	describeAttemptSource,
-	handOverAttemptClaims,
 	planAttempts,
 	takeAttemptLaunchSnapshot,
 } from "../../src/vf/run/attempt-provision.ts";
@@ -248,7 +248,11 @@ export async function buildSupervisedRun(
 
 	const started = startVerifiedRun({ baseDir, runId, request });
 
-	await handOverAttemptClaims(provisioned, runId, started.supervisorPid);
+	await handOverAttemptClaims(
+		provisioned.map(({ claim }) => claim),
+		runId,
+		started.supervisorPid,
+	);
 
 	return { runDir: started.runDir, runId } satisfies SupervisedRunHandle;
 }

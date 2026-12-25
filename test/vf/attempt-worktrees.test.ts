@@ -15,7 +15,6 @@ import {
 	childWorktreePath,
 	describeCheckout,
 	isVfAttemptBranchOf,
-	listProtectedRoots,
 	repositoryKey,
 	vfAttemptBranchName,
 } from "../../src/worktree/paths.ts";
@@ -53,18 +52,12 @@ async function createAttempt(parent: Parent, index: number, childId = CHILD_ID) 
 		checkout,
 		snapshotCommit: snapshot.commit,
 		root: parent.root,
+		relativeCwd: "",
+		childSessionId: `${childId}-session`,
 		childId,
 		agent: AGENT,
 		branch: vfAttemptBranchName(RUN, index),
-		record: {
-			childSessionId: `${childId}-session`,
-			childId,
-			agent: AGENT,
-			parentRoot: checkout.topLevel,
-			relativeCwd: "",
-			owner: { kind: "vf-run", runId: RUN_ID, runDir: join(parent.outer, "verified-runs", RUN_ID) },
-		},
-		protectedRoots: await listProtectedRoots(checkout.topLevel),
+		owner: { kind: "vf-run", runId: RUN_ID, runDir: join(parent.outer, "verified-runs", RUN_ID) },
 	});
 }
 

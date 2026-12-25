@@ -1,7 +1,10 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { openSync } from "node:fs";
 import { basename } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseCommandWords } from "../../launch/process/child-command.ts";
 import { findOnPath } from "../../mux/runtime-probe.ts";
+import { verifiedRunFilePaths } from "./types.ts";
 
 class SupervisorRuntimeError extends Error {
 	constructor(message: string) {
@@ -69,4 +72,23 @@ function nodeSupportsTypeStripping(nodePath: string) {
 	const minor = Number(match[2]);
 
 	return major > 23 || (major === 23 && minor >= 6) || (major === 22 && minor >= 18);
+}
+
+const SUPERVISOR_ENTRY = fileURLToPath(new URL("../supervisor/verified-main.ts", import.meta.url));
+
+export function spawnVerifiedSupervisor(runDir: string, leaseId: string) {
+	const runtime = resolveSupervisorRuntime();
+	const logFd = openSync(verifiedRunFilePaths(runDir).supervisorLog, "a");
+
+	const child = spawn(runtime.command, [...runtime.preArgs, SUPERVISOR_ENTRY, runDir, leaseId], {
+		detached: true,
+		stdio: ["ignore", logFd, logFd],
+	});
+
+	child.unref();
+
+	if (child.pid === undefined)
+		throw new Error(`the verified-run supervisor for ${runDir} could not be started (${runtime.command})`);
+
+	return child.pid;
 }

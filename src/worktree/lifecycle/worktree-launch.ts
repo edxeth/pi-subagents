@@ -1,18 +1,13 @@
 import type { RunningChildWorktree } from "./worktree-record-writes.ts";
-import { realpathSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
+import { join } from "node:path";
 import { type PersistedWorktreeLaunchMetadata, subagentSessionFileId } from "../../session/session-files.ts";
-import type { ParentClosePolicy, RunningSubagent, SubagentParamsInput } from "../../types.ts";
-import { type CreatedWorktree, discardCreatedWorktree } from "../create.ts";
-import { ChildWorktreeError, type ChildWorktreeErrorCode } from "../errors.ts";
-import { type Checkout, describeCheckout, isWithin, launchWorktreeRoot, shortChildId } from "../paths.ts";
+import type { ParentClosePolicy, RunningSubagent } from "../../types.ts";
+import { type ClaimedWorktree, createClaimedWorktree, discardClaimedWorktree } from "../claimed-worktree.ts";
+import { ChildWorktreeError, type ChildWorktreeErrorCode, failureAfterCleanup } from "../errors.ts";
+import { type Checkout, describeCheckout, isPhysicallyWithin, launchWorktreeRoot, shortChildId } from "../paths.ts";
 import { recordContinuedChild } from "../keep-marker.ts";
-import { acquireClaim, type Claim } from "../claim.ts";
-import { recordsFolder } from "../record-files.ts";
-import { removeRecordsFolder } from "../records-removal.ts";
-import { resolveHead } from "../snapshot.ts";
-import { createFromLaunchSnapshot, failureAfterCleanup, ownClaimant } from "./worktree-creation.ts";
+import { resolveHead, snapshotCheckout } from "../snapshot.ts";
 import {
 	type FolderWorktree,
 	INHERITED,
@@ -20,18 +15,13 @@ import {
 	launchedRepositoryRoot,
 	type OwnWorktree,
 } from "../../launch-contract/child-launch-env.ts";
-import { resolveSubagentWorktree } from "../../launch/policy.ts";
-import type { PreparedSubagentLaunch, SubagentLaunchContext } from "../../launch/prep.ts";
-import { buildSourceSkillLaunchArgs } from "../../launch/skills/skills.ts";
 
 export interface WorktreeFallback {
 	folder: string;
 	reason: string;
 }
 
-export interface LaunchedChildWorktree {
-	claim: Claim;
-	created: CreatedWorktree;
+export interface LaunchedChildWorktree extends ClaimedWorktree {
 	childCwd: string;
 	metadata: PersistedWorktreeLaunchMetadata;
 }
@@ -75,26 +65,16 @@ async function describeLaunchCheckout(sourceCwd: string) {
 	}
 }
 
-const FAILED_CLEANUP = "cleaning up the child worktree";
-
-async function failureAfterEndingClaim(claim: Claim, cause: Error) {
-	const keepsRecords = cause instanceof ChildWorktreeError && cause.code === "rollback-incomplete";
-
-	return failureAfterCleanup(cause, FAILED_CLEANUP, () =>
-		keepsRecords ? claim.release() : removeRecordsFolder(claim.folder),
-	);
+export interface ChildWorktreeRequest {
+	agent: string;
+	sourceCwd: string;
+	childSessionFile: string;
+	parentSessionId: string;
+	parentSessionFile: string | null;
 }
 
-export async function prepareChildWorktree(
-	params: Pick<SubagentParamsInput, "agent" | "forcedCwd">,
-	prepared: PreparedSubagentLaunch,
-	ctx: Pick<SubagentLaunchContext, "sessionManager">,
-) {
-	if (!resolveSubagentWorktree(prepared.agentDefs) || params.forcedCwd)
-		return { worktree: undefined, fallback: undefined } satisfies ChildWorktreePlacement;
-
-	const sourceCwd = prepared.runtimePaths.targetCwdForSession;
-	const parentSessionFile = prepared.sessionFile;
+export async function prepareChildWorktree(request: ChildWorktreeRequest) {
+	const { sourceCwd, parentSessionFile } = request;
 
 	if (!parentSessionFile)
 		return {
@@ -108,42 +88,30 @@ export async function prepareChildWorktree(
 		return { worktree: undefined, fallback: located.fallback } satisfies ChildWorktreePlacement;
 
 	return {
-		worktree: await createLaunchWorktree(params, prepared, ctx, located.checkout, parentSessionFile),
+		worktree: await createLaunchWorktree(request, located.checkout, parentSessionFile),
 		fallback: undefined,
 	} satisfies ChildWorktreePlacement;
 }
 
-async function createLaunchWorktree(
-	params: Pick<SubagentParamsInput, "agent">,
-	prepared: PreparedSubagentLaunch,
-	ctx: Pick<SubagentLaunchContext, "sessionManager">,
-	checkout: Checkout,
-	parentSessionFile: string,
-) {
+async function createLaunchWorktree(request: ChildWorktreeRequest, checkout: Checkout, parentSessionFile: string) {
 	const root = launchWorktreeRoot();
-	const childSessionId = subagentSessionFileId(prepared.subagentSessionFile);
+	const childSessionId = subagentSessionFileId(request.childSessionFile);
 	const childId = shortChildId(childSessionId);
+	const snapshot = await snapshotCheckout(checkout, { message: "pi-subagents launch snapshot" });
 
-	const claim = await acquireClaim(
-		recordsFolder(checkout.commonDir, childId),
-		await ownClaimant(ctx.sessionManager.getSessionId()),
-	);
-
-	let created: CreatedWorktree;
-
-	try {
-		created = await createFromLaunchSnapshot({
+	const { claim, created } = await createClaimedWorktree(
+		{
 			checkout,
+			snapshotCommit: snapshot.commit,
 			root,
 			relativeCwd: checkout.relativePath,
 			childSessionId,
 			childId,
-			agent: params.agent,
+			agent: request.agent,
 			owner: { kind: "session", sessionFile: parentSessionFile },
-		});
-	} catch (error) {
-		throw await failureAfterEndingClaim(claim, error instanceof Error ? error : new Error(String(error)));
-	}
+		},
+		request.parentSessionId,
+	);
 
 	const repositoryRoot = launchRepositoryRoot(checkout.topLevel);
 
@@ -184,17 +152,6 @@ export function provisionedOwnWorktree(worktree: ProvisionedChildWorktree) {
 	return { ...worktree, repositoryRoot: launchRepositoryRoot(worktree.parentRoot) } satisfies OwnWorktree;
 }
 
-async function discardLaunchedWorktree(worktree: LaunchedChildWorktree) {
-	try {
-		await discardCreatedWorktree(worktree.created);
-	} catch (error) {
-		await worktree.claim.release();
-		throw error;
-	}
-
-	await removeRecordsFolder(worktree.claim.folder);
-}
-
 export class ChildMayHaveStartedError extends Error {}
 
 export async function runDiscardingOnFailure<T>(worktree: LaunchedChildWorktree | undefined, step: () => Promise<T>) {
@@ -210,8 +167,10 @@ export async function runDiscardingOnFailure<T>(worktree: LaunchedChildWorktree 
 			);
 		}
 
-		throw await failureAfterCleanup(error instanceof Error ? error : new Error(String(error)), FAILED_CLEANUP, () =>
-			discardLaunchedWorktree(worktree),
+		throw await failureAfterCleanup(
+			error instanceof Error ? error : new Error(String(error)),
+			"cleaning up the child worktree",
+			() => discardClaimedWorktree(worktree),
 		);
 	}
 }
@@ -225,20 +184,6 @@ export function noOwnWorktree() {
 		branch: "",
 		repositoryRoot: launchedRepositoryRoot() ?? INHERITED,
 	} satisfies OwnWorktree;
-}
-
-export async function childSkillLaunchArgs(
-	worktree: LaunchedChildWorktree | ProvisionedChildWorktree | undefined,
-	prepared: PreparedSubagentLaunch,
-) {
-	if (!worktree) return prepared.skillLaunchPlan.launchArgs;
-
-	return buildSourceSkillLaunchArgs(prepared.skillLaunchPlan, {
-		cwd: prepared.runtimePaths.targetCwdForSession,
-		agentDir: prepared.runtimePaths.effectiveAgentConfigDir,
-		extensionSpecs: prepared.effectiveExtensions,
-		projectTrusted: prepared.projectTrusted,
-	});
 }
 
 export function runningChildWorktree(
@@ -256,37 +201,10 @@ export function runningChildWorktree(
 	} satisfies RunningChildWorktree;
 }
 
-function realPathOrUndefined(path: string) {
-	try {
-		return realpathSync(path);
-	} catch {
-		return undefined;
-	}
-}
-
-function physicalPath(path: string) {
-	const rest: string[] = [];
-	let folder = resolve(path);
-	let real = realPathOrUndefined(folder);
-
-	while (real === undefined && dirname(folder) !== folder) {
-		rest.unshift(basename(folder));
-		folder = dirname(folder);
-		real = realPathOrUndefined(folder);
-	}
-
-	return join(real ?? folder, ...rest);
-}
-
-// WARNING: compare physical paths only: a cwd spelled inside the worktree can be a link to a folder outside it.
-function isInsideWorktree(worktreePath: string, cwd: string) {
-	return isWithin(physicalPath(cwd), physicalPath(worktreePath));
-}
-
 export function childFolderWorktree(own: FolderWorktree | undefined, childCwd: string) {
 	const inherited = launchedFolderWorktree();
 
-	return own ?? (inherited && isInsideWorktree(inherited.worktreePath, childCwd) ? inherited : undefined);
+	return own ?? (inherited && isPhysicallyWithin(childCwd, inherited.worktreePath) ? inherited : undefined);
 }
 
 export async function keepFolderWorktreeForContinuedChild(child: {
@@ -298,7 +216,7 @@ export async function keepFolderWorktreeForContinuedChild(child: {
 
 	if (child.parentClosePolicy !== "continue" || folder === undefined) return;
 
-	if (!isInsideWorktree(folder.worktreePath, child.cwd)) return;
+	if (!isPhysicallyWithin(child.cwd, folder.worktreePath)) return;
 
 	try {
 		await recordContinuedChild(folder.recordsFolder, { name: child.name, cwd: child.cwd });

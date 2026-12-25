@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { findLastSubagentOutputWithSource, getEntries } from "../../session/session.ts";
 import { flattenSessionTrace } from "../flatten.ts";
-import { defaultVerifierCachePath, runVerifierSelect } from "../verifier/bridge.ts";
+import { runVerifierSelect } from "../verifier/bridge.ts";
 import type { VerifierSelectResponse } from "../verifier/bridge-contract.ts";
 import {
 	verifiedRunFilePaths,
@@ -141,7 +141,7 @@ export async function selectWinner(
 			...manifest.request.verifier,
 			problem: manifest.request.taskPrompt,
 			candidates: distinct.map((candidate) => candidate.trace),
-			cachePath: defaultVerifierCachePath(runDir),
+			cachePath: verifiedRunFilePaths(runDir).verifierCache,
 		},
 		{ signal, cwd: runDir },
 	);

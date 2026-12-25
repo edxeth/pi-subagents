@@ -5,10 +5,9 @@ import { PI_SUBAGENT_CACHE_DIR } from "../launch-contract/child-launch-env.ts";
 import { ChildWorktreeError } from "../worktree/errors.ts";
 import {
 	describeCheckout,
+	findCheckoutHolding,
 	findUnrecognizedGitFolder,
-	isWithin,
 	listRepositoryCheckouts,
-	realpathOfNearestExisting,
 } from "../worktree/paths.ts";
 
 async function repositoryCheckouts(cwd: string) {
@@ -34,20 +33,9 @@ async function repositoryCheckouts(cwd: string) {
 	return listRepositoryCheckouts(cwd);
 }
 
-async function checkoutHolding(swarmRoot: string, cwd: string) {
-	const realRoot = await realpathOfNearestExisting(swarmRoot);
-
-	for (const checkout of await repositoryCheckouts(cwd)) {
-		// oxlint-disable-next-line no-await-in-loop -- one realpath at a time names the first checkout found
-		if (isWithin(realRoot, await realpathOfNearestExisting(checkout))) return checkout;
-	}
-
-	return undefined;
-}
-
 async function rootRefusal(swarmRoot: string, cwd: string) {
 	try {
-		const checkout = await checkoutHolding(swarmRoot, cwd);
+		const checkout = await findCheckoutHolding(swarmRoot, await repositoryCheckouts(cwd));
 
 		if (checkout === undefined) return undefined;
 

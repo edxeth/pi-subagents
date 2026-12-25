@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { createChildWorktree } from "../../src/worktree/create.ts";
-import { describeCheckout, listProtectedRoots, pathForms } from "../../src/worktree/paths.ts";
+import { describeCheckout } from "../../src/worktree/paths.ts";
 import { acquireClaim } from "../../src/worktree/claim.ts";
 import { recordsFolder } from "../../src/worktree/record-files.ts";
 import { snapshotCheckout } from "../../src/worktree/snapshot.ts";
@@ -40,17 +40,11 @@ export async function startWorktreeChild() {
 		checkout,
 		snapshotCommit: snapshot.commit,
 		root,
+		relativeCwd: "",
+		childSessionId: `${CHILD_ID}cdef0123`,
 		childId: CHILD_ID,
 		agent: AGENT,
-		record: {
-			childSessionId: `${CHILD_ID}cdef0123`,
-			childId: CHILD_ID,
-			agent: AGENT,
-			parentRoot: checkout.topLevel,
-			relativeCwd: "",
-			owner: { kind: "session", sessionFile: join(outer, "sessions", "parent.jsonl") },
-		},
-		protectedRoots: [...(await listProtectedRoots(parent)), ...(await pathForms(root))],
+		owner: { kind: "session", sessionFile: join(outer, "sessions", "parent.jsonl") },
 	});
 
 	return {

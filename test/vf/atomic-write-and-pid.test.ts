@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { assert, createTestDir } from "../support/index.ts";
-import { atomicWriteFileSync } from "../../src/vf/supervisor/atomic-write.ts";
+import { atomicWriteFileSync } from "../../src/vf/run/atomic-write.ts";
 import { isPidAlive } from "../../src/process/pid-liveness.ts";
 
 void describe("atomic file write", () => {

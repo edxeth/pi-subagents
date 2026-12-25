@@ -23,7 +23,7 @@ import {
 	writeVerifiedRunManifest,
 	type VerifiedRunManifest,
 } from "../../src/vf/run/types.ts";
-import { releaseAttemptClaims } from "../../src/vf/supervisor/attempt-worktrees.ts";
+import { releaseAttemptClaims } from "../../src/vf/run/attempt-claims.ts";
 import { isPidAlive } from "../../src/process/pid-liveness.ts";
 import { sweepLeftoverWorktrees } from "../../src/worktree/lifecycle/sweep.ts";
 import { assert, createTestDir } from "../support/index.ts";

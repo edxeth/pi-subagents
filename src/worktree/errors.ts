@@ -19,6 +19,18 @@ export type ChildWorktreeErrorCode =
 	| "rollback-incomplete"
 	| "branch-checked-out";
 
+export async function failureAfterCleanup(cause: Error, failedCleanup: string, cleanup: () => Promise<void>) {
+	try {
+		await cleanup();
+	} catch (error) {
+		const failure = error instanceof Error ? error.message : String(error);
+
+		return new Error(`${cause.message}; ${failedCleanup} also failed: ${failure}`, { cause: error });
+	}
+
+	return cause;
+}
+
 export class ChildWorktreeError extends Error {
 	readonly code: ChildWorktreeErrorCode;
 

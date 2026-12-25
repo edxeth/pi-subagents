@@ -30,8 +30,9 @@ export interface CaptureInput {
 
 export type CaptureOutcome =
 	| { kind: "removed"; captureCommit: string; changed: boolean }
-	// WARNING: with captureCommit null, nothing changed and changed means nothing; never read it as "no changes".
-	| { kind: "kept"; captureCommit: string | null; changed: boolean; reason: string }
+	| { kind: "kept"; captureCommit: string; changed: boolean; reason: string }
+	// WARNING: without a captureCommit the child branch holds no capture, and changed never means "no changes".
+	| { kind: "kept"; captureCommit: null; changed: false; reason: string }
 	| { kind: "rescued"; rescueBranch: string; rescueCommit: string; reason: string };
 
 async function headBranchRef(topLevel: string) {
@@ -47,11 +48,9 @@ async function headBranchRef(topLevel: string) {
 	throw gitFailure(topLevel, args, outcome);
 }
 
-async function storeAtRescueBranch(topLevel: string, input: CaptureInput, commit: string) {
+async function storeAtRescueBranch(topLevel: string, childBranch: string, commit: string) {
 	for (let n = 1; ; n += 1) {
-		const name = input.attempt
-			? `${input.attempt.branch}-rescue-${n}`
-			: rescueBranchName(input.agent, input.childId, n);
+		const name = rescueBranchName(childBranch, n);
 
 		// oxlint-disable-next-line no-await-in-loop -- each name is tried only when the previous one is taken
 		if ((await readBranchTip(topLevel, name)) !== null) continue;
@@ -229,7 +228,7 @@ export async function captureWorktree(input: CaptureInput) {
 	const capture = await snapshotCheckout(checkout, { message: "pi-subagents capture" });
 
 	if (headRef !== childRef || expectedTip === null) {
-		const rescueBranch = await storeAtRescueBranch(topLevel, input, capture.commit);
+		const rescueBranch = await storeAtRescueBranch(topLevel, input.branch, capture.commit);
 		const where = headRef === undefined ? `detached at ${capture.head}` : `on ${headRef}`;
 
 		return {
@@ -245,11 +244,12 @@ export async function captureWorktree(input: CaptureInput) {
 	const moved = await runGit(topLevel, ["update-ref", childRef, capture.commit, expectedTip]);
 
 	if (moved.status !== 0) {
-		return {
-			kind: "kept",
-			...result,
-			reason: `the child branch ${input.branch} is not at the expected commit ${expectedTip}, so it was not moved and the capture ${capture.commit} is only in the folder: ${moved.stderr.trim()}`,
-		} satisfies CaptureOutcome;
+		const reason = `the child branch ${input.branch} is not at the expected commit ${expectedTip}, so it was not moved and the capture ${capture.commit} is only in the folder: ${moved.stderr.trim()}`;
+		const branchHoldsCapture = (await readBranchTip(topLevel, input.branch)) === capture.commit;
+
+		return branchHoldsCapture
+			? ({ kind: "kept", ...result, reason } satisfies CaptureOutcome)
+			: nothingCaptured(reason);
 	}
 
 	let unsaved: string | undefined;

@@ -11,14 +11,7 @@ import {
 import { dirname } from "node:path";
 import { describe, it } from "node:test";
 import { createChildWorktree, type CreateWorktreeInput, discardCreatedWorktree } from "../create.ts";
-import {
-	childBranchName,
-	childWorktreePath,
-	type Checkout,
-	describeCheckout,
-	listProtectedRoots,
-	repositoryKey,
-} from "../paths.ts";
+import { childBranchName, childWorktreePath, type Checkout, describeCheckout, repositoryKey } from "../paths.ts";
 import { acquireClaim } from "../claim.ts";
 import { readRecord } from "../record.ts";
 import { recordsFolder } from "../record-files.ts";
@@ -79,17 +72,11 @@ async function createInput(parent: Parent, overrides: Partial<CreateWorktreeInpu
 		checkout: parent.checkout,
 		snapshotCommit: snapshot.commit,
 		root: parent.root,
+		relativeCwd: parent.checkout.relativePath,
+		childSessionId: "0123456789abcdef0123",
 		childId: CHILD_ID,
 		agent: AGENT,
-		record: {
-			childSessionId: "0123456789abcdef0123",
-			childId: CHILD_ID,
-			agent: AGENT,
-			parentRoot: parent.checkout.topLevel,
-			relativeCwd: parent.checkout.relativePath,
-			owner: { kind: "session", sessionFile: join(parent.outer, "sessions", "parent.jsonl") },
-		},
-		protectedRoots: await listProtectedRoots(parent.checkout.topLevel),
+		owner: { kind: "session", sessionFile: join(parent.outer, "sessions", "parent.jsonl") },
 		...overrides,
 	} satisfies CreateWorktreeInput;
 }
@@ -159,11 +146,16 @@ void describe("child worktree creation", () => {
 		assert.ok(registration.split("\n").includes("locked pi-subagents"), `locked with the reason: ${registration}`);
 
 		const expectedRecord = {
-			...input.record,
+			childSessionId: "0123456789abcdef0123",
+			childId: CHILD_ID,
+			agent: AGENT,
 			branch: BRANCH,
 			snapshotCommit: input.snapshotCommit,
 			lastCaptureCommit: null,
+			parentRoot: parent.checkout.topLevel,
+			relativeCwd: "src",
 			worktreePath: parent.expectedFolder,
+			owner: { kind: "session", sessionFile: join(parent.outer, "sessions", "parent.jsonl") },
 			state: "launching",
 		};
 

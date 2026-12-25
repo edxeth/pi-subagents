@@ -343,7 +343,7 @@ void describe("worktree paths: root and names", () => {
 		];
 
 		for (const [agent, n, expected] of cases) {
-			const branch = rescueBranchName(agent, "abcdef012345", n);
+			const branch = rescueBranchName(childBranchName(agent, "abcdef012345"), n);
 
 			assert.equal(branch, expected, `agent name ${JSON.stringify(agent)}, n = ${n}`);
 			gitOut(scratch, ["check-ref-format", "--branch", branch]);

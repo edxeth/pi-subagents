@@ -3,6 +3,7 @@ import { lstat, mkdir, readdir, readFile, rename, rmdir, unlink } from "node:fs/
 import { join } from "node:path";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
+import { readOwnProcessGroup } from "../process/process-table.ts";
 import { ChildWorktreeError } from "./errors.ts";
 import {
 	assertProcessIdentity,
@@ -30,6 +31,10 @@ import {
 
 export interface Claimant extends ProcessIdentity {
 	sessionId: string;
+}
+
+export async function ownClaimant(sessionId: string) {
+	return { pid: process.pid, pgid: await readOwnProcessGroup(), sessionId } satisfies Claimant;
 }
 
 export interface ClaimOwner extends Claimant {

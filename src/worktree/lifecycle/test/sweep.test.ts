@@ -604,7 +604,7 @@ void describe("leftover worktree sweep", () => {
 		const repository = startRepository();
 		const child = await leaveChild(repository, "c00000000091");
 		gitOut(child.worktree, ["switch", "--quiet", "--detach"]);
-		const rescue = rescueBranchName(AGENT, child.childId, 1);
+		const rescue = rescueBranchName(childBranchName(AGENT, child.childId), 1);
 
 		const first = await sweep(repository);
 
@@ -623,7 +623,11 @@ void describe("leftover worktree sweep", () => {
 		assert.equal(readFileSync(join(child.worktree, "a.txt"), "utf8"), "edited by c00000000091\n", "the folder stays");
 		assert.equal(isRegistered(repository, child.worktree), true);
 		assert.deepEqual(await readRecord(child.folder), { ...child.record, state: "captured" }, "resume keeps its record");
-		assert.equal(branchTip(repository, rescueBranchName(AGENT, child.childId, 2)), undefined, "no second rescue");
+		assert.equal(
+			branchTip(repository, rescueBranchName(childBranchName(AGENT, child.childId), 2)),
+			undefined,
+			"no second rescue",
+		);
 	});
 
 	void it("records the capture commit when the folder must stay, so the next sweep captures from it", async () => {
@@ -814,7 +818,7 @@ void describe("leftover worktree sweep", () => {
 		gitOut(repository.repo, ["branch", "-D", child.branch]);
 		const refs = () => gitOut(repository.repo, ["for-each-ref", "--format=%(refname) %(objectname)"]);
 		const refsBefore = refs();
-		const rescue = rescueBranchName(AGENT, child.childId, 1);
+		const rescue = rescueBranchName(childBranchName(AGENT, child.childId), 1);
 
 		const notice = await sweep(repository);
 

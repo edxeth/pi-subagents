@@ -154,7 +154,7 @@ function registration(parent: string, worktree: string) {
 	};
 }
 
-function assertKept(outcome: CaptureOutcome, child: Child, reasonNames: string) {
+function assertFolderKept(outcome: CaptureOutcome, child: Child, reasonNames: string) {
 	assert.equal(outcome.kind, "kept", JSON.stringify(outcome));
 	assert.ok(outcome.kind === "kept");
 	assert.ok(outcome.reason.includes(reasonNames), `expected the reason to name ${reasonNames}: ${outcome.reason}`);
@@ -164,9 +164,16 @@ function assertKept(outcome: CaptureOutcome, child: Child, reasonNames: string) 
 		{ registered: true, locked: true },
 		"still registered and locked",
 	);
-	assert.ok(outcome.captureCommit !== null, "a capture exists");
 
 	return outcome.captureCommit;
+}
+
+function assertKept(outcome: CaptureOutcome, child: Child, reasonNames: string) {
+	const captureCommit = assertFolderKept(outcome, child, reasonNames);
+
+	assert.ok(captureCommit !== null, "the child branch holds a capture");
+
+	return captureCommit;
 }
 
 void describe("worktree capture and removal", () => {
@@ -254,7 +261,8 @@ git -C '${child.parent}' update-ref 'refs/heads/${BRANCH}' ${movedTo}
 
 		const outcome = await captureWorktree(captureInput(child));
 
-		assertKept(outcome, child, `not at the expected commit ${child.launch}`);
+		const captureCommit = assertFolderKept(outcome, child, `not at the expected commit ${child.launch}`);
+		assert.equal(captureCommit, null, "the child branch did not get the capture");
 		assert.equal(branchTip(child.parent, BRANCH), movedTo, "the branch is not moved again");
 		assert.equal(readFileSync(join(child.worktree, "b.txt"), "utf8"), "left uncommitted\n");
 	});
@@ -468,7 +476,7 @@ git status --porcelain --untracked-files=all > '${statusAfterEdit}'`,
 
 		assert.equal(outcome.kind, "rescued", JSON.stringify(outcome));
 		assert.ok(outcome.kind === "rescued");
-		assert.equal(outcome.rescueBranch, rescueBranchName(AGENT, CHILD_ID, 1));
+		assert.equal(outcome.rescueBranch, rescueBranchName(BRANCH, 1));
 		assert.ok(outcome.reason.includes("user-branch"), outcome.reason);
 		assert.equal(branchTip(child.parent, outcome.rescueBranch), outcome.rescueCommit);
 		assert.equal(gitLine(child.parent, ["rev-parse", `${outcome.rescueCommit}^`]), userTip);
@@ -481,7 +489,7 @@ git status --porcelain --untracked-files=all > '${statusAfterEdit}'`,
 
 	void it("takes the first free rescue branch for a detached child", async () => {
 		const child = startChild({ "a.txt": "a\n" });
-		const taken = rescueBranchName(AGENT, CHILD_ID, 1);
+		const taken = rescueBranchName(BRANCH, 1);
 		gitOut(child.parent, ["branch", taken, child.launch]);
 		gitOut(child.worktree, ["switch", "--quiet", "--detach"]);
 		writeFileSync(join(child.worktree, "a.txt"), "edited while detached\n");
@@ -490,7 +498,7 @@ git status --porcelain --untracked-files=all > '${statusAfterEdit}'`,
 
 		assert.equal(outcome.kind, "rescued", JSON.stringify(outcome));
 		assert.ok(outcome.kind === "rescued");
-		assert.equal(outcome.rescueBranch, rescueBranchName(AGENT, CHILD_ID, 2));
+		assert.equal(outcome.rescueBranch, rescueBranchName(BRANCH, 2));
 		assert.match(outcome.reason, /detached/);
 		assert.equal(blob(child.parent, outcome.rescueCommit, "a.txt"), "edited while detached\n");
 		assert.equal(branchTip(child.parent, taken), child.launch, "the taken rescue branch is unchanged");

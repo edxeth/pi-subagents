@@ -71,6 +71,7 @@
 					"src/mux/runtime-probe.ts",
 					"src/process/pid-liveness.ts",
 					"src/process/process-group-liveness.ts",
+					"src/process/process-group-stop.ts",
 					"src/process/process-table.ts",
 					"src/session/session-json.ts",
 					"src/session/session.ts",
@@ -84,7 +85,8 @@
 				"patterns": [
 					"src/vf/supervisor/verified-main.ts",
 					"src/vf/supervisor/attempt-worktrees.ts",
-					"src/vf/supervisor/atomic-write.ts",
+					"src/vf/run/atomic-write.ts",
+					"src/vf/run/attempt-claims.ts",
 					"src/vf/supervisor/verified-settle.ts",
 					"src/vf/verifier/bridge-contract.ts",
 					"src/vf/verifier/bridge.ts",

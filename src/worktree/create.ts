@@ -10,22 +10,24 @@ import {
 	childWorktreePath,
 	listRegistrations,
 	listRepositoryCheckouts,
+	protectedRootsOf,
 	realpathOfNearestExisting,
 	repositoryKey,
 } from "./paths.ts";
 import { pathExists, recordsFolder } from "./record-files.ts";
-import { removeRecord, type WorktreeRecord, writeRecord } from "./record.ts";
+import { removeRecord, type WorktreeOwner, type WorktreeRecord, writeRecord } from "./record.ts";
 import { addLockedWorktree, removeRegisteredWorktree } from "./worktree-registration.ts";
 
 export interface CreateWorktreeInput {
 	checkout: Checkout;
 	snapshotCommit: string;
 	root: string;
+	relativeCwd: string;
+	childSessionId: string;
 	childId: string;
 	agent: string;
 	branch?: string;
-	record: Omit<WorktreeRecord, "branch" | "snapshotCommit" | "worktreePath" | "lastCaptureCommit" | "state">;
-	protectedRoots: readonly string[];
+	owner: WorktreeOwner;
 }
 
 export interface CreatedWorktree {
@@ -137,6 +139,7 @@ export async function createChildWorktree(input: CreateWorktreeInput) {
 	await rejectTakenTargets(checkout.topLevel, folder, branch);
 	await mkdir(dirname(folder), { recursive: true });
 	const realFolder = await realpathOfNearestExisting(folder);
+	const protectedRoots = await protectedRootsOf(checkout.topLevel, input.root);
 
 	const parts: CreatedParts = {
 		topLevel: checkout.topLevel,
@@ -144,11 +147,16 @@ export async function createChildWorktree(input: CreateWorktreeInput) {
 		branch,
 		recordsFolder: records,
 		record: {
-			...input.record,
+			childSessionId: input.childSessionId,
+			childId: input.childId,
+			agent: input.agent,
 			branch,
 			snapshotCommit: input.snapshotCommit,
 			lastCaptureCommit: null,
+			parentRoot: checkout.topLevel,
+			relativeCwd: input.relativeCwd,
 			worktreePath: folder,
+			owner: input.owner,
 			state: "launching",
 		},
 		recordWritten: false,
@@ -166,7 +174,7 @@ export async function createChildWorktree(input: CreateWorktreeInput) {
 		const copiedIncludes = await copyWorktreeIncludes({
 			parentRoot: checkout.topLevel,
 			worktreePath,
-			protectedRoots: input.protectedRoots,
+			protectedRoots,
 		});
 
 		return { worktreePath, branch, recordsFolder: records, record, copiedIncludes } satisfies CreatedWorktree;
@@ -177,10 +185,10 @@ export async function createChildWorktree(input: CreateWorktreeInput) {
 
 export interface RecreateWorktreeInput {
 	commonDir: string;
+	root: string;
 	worktreePath: string;
 	branch: string;
 	parentRoot: string;
-	protectedRoots: readonly string[];
 }
 
 export async function removeRecreatedWorktree(commonDir: string, worktreePath: string) {
@@ -226,6 +234,8 @@ export async function recreateChildWorktree(input: RecreateWorktreeInput) {
 		if (refusal !== undefined) throw refusal.error;
 	}
 
+	const protectedRoots = await protectedRootsOf(commonDir, input.root);
+
 	await mkdir(dirname(worktreePath), { recursive: true });
 
 	try {
@@ -234,7 +244,7 @@ export async function recreateChildWorktree(input: RecreateWorktreeInput) {
 		return await copyWorktreeIncludes({
 			parentRoot: input.parentRoot,
 			worktreePath,
-			protectedRoots: input.protectedRoots,
+			protectedRoots,
 		});
 	} catch (error) {
 		const cause = error instanceof Error ? error : new Error(String(error));

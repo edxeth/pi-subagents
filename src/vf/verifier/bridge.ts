@@ -1,6 +1,6 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { join } from "node:path";
+import { spawn } from "node:child_process";
 import { endChildInput } from "../../launch/process/child-input.ts";
+import { signalChildGroup, STOP_ESCALATION_MS } from "../../process/process-group-stop.ts";
 import { parseJson, readJsonObject, readJsonString, type JsonValue } from "../../session/session-json.ts";
 import {
 	buildProbePayload,
@@ -25,10 +25,6 @@ export function verifierBridgeBaseEnv(base: NodeJS.ProcessEnv) {
 	return env;
 }
 
-export function defaultVerifierCachePath(runDir: string) {
-	return join(runDir, "cache.json");
-}
-
 export interface RunBridgeOptions {
 	cwd?: string;
 	timeoutMs?: number;
@@ -37,21 +33,9 @@ export interface RunBridgeOptions {
 
 const DEFAULT_TIMEOUT_MS = 15 * 60 * 1000;
 
-const KILL_GRACE_MS = 5000;
-
 const STDOUT_CAP = 4 * 1024 * 1024;
 
 const STDERR_TAIL = 64 * 1024;
-
-function killProcessGroup(child: ChildProcess, signal: NodeJS.Signals) {
-	if (child.pid == null) return;
-
-	try {
-		process.kill(-child.pid, signal);
-	} catch {
-		child.kill(signal);
-	}
-}
 
 function resolveRunnerPython() {
 	try {
@@ -134,8 +118,8 @@ async function runRunnerProcess(payload: VerifierRunnerPayload, options: RunBrid
 	const stop = (reason: "timeout" | "cancelled") => {
 		if (progress.stopReason) return;
 		progress.stopReason = reason;
-		killProcessGroup(child, "SIGTERM");
-		progress.killTimer = setTimeout(() => killProcessGroup(child, "SIGKILL"), KILL_GRACE_MS);
+		signalChildGroup({ childProcess: child }, "SIGTERM");
+		progress.killTimer = setTimeout(() => signalChildGroup({ childProcess: child }, "SIGKILL"), STOP_ESCALATION_MS);
 	};
 
 	const cancel = () => stop("cancelled");

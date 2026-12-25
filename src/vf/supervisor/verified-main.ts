@@ -3,13 +3,13 @@ import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Claim } from "../../worktree/claim.ts";
 import { isPidAlive } from "../../process/pid-liveness.ts";
+import { createProcessGroupInspector } from "../../process/process-group-liveness.ts";
+import { STOP_ESCALATION_MS } from "../../process/process-group-stop.ts";
+import { ownAttemptClaims, releaseAttemptClaims } from "../run/attempt-claims.ts";
 import {
 	attemptRuntime,
 	captureStoppedAttempts,
 	finalizeAttempts,
-	ownAttemptClaims,
-	releaseAttemptClaims,
-	requireLaunchSnapshot,
 	settleUnknownLaunches,
 	winnerHandoff,
 } from "./attempt-worktrees.ts";
@@ -27,10 +27,10 @@ import {
 	SettleAbort,
 } from "./verified-settle.ts";
 import {
-	isCandidateGroupAlive,
 	isLegacyVerifiedRun,
 	isTerminalRunState,
 	readVerifiedRunManifest,
+	requireLaunchSnapshot,
 	verifiedRunFilePaths,
 	writeVerifiedRunManifest,
 	type VerifiedRunManifest,
@@ -41,8 +41,6 @@ import {
 const TICK_MS = 250;
 
 const HEARTBEAT_MS = 5000;
-
-const KILL_GRACE_MS = 5000;
 
 const CLAIM_TIMEOUT_MS = 60_000;
 
@@ -115,6 +113,12 @@ const exits = new Map<number, { code: number | null; signal: string | null }>();
 
 const claims = new Map<number, Claim>();
 
+const { groupExists } = createProcessGroupInspector();
+
+function isCandidateGroupAlive(pgid: number) {
+	return pgid > 0 && groupExists(pgid);
+}
+
 function killGroup(pgid: number, signal: NodeJS.Signals) {
 	try {
 		process.kill(-pgid, signal);
@@ -122,7 +126,7 @@ function killGroup(pgid: number, signal: NodeJS.Signals) {
 }
 
 async function killAllCandidates() {
-	const graceDeadline = Date.now() + KILL_GRACE_MS;
+	const graceDeadline = Date.now() + STOP_ESCALATION_MS;
 
 	for (const candidate of manifest.candidates) {
 		if (isCandidateGroupAlive(candidate.pgid)) killGroup(candidate.pgid, "SIGTERM");

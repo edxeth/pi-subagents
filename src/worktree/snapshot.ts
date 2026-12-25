@@ -108,7 +108,7 @@ async function cacheFoldersInside(topLevel: string) {
 	const cache = await realpathOfNearestExisting(getCacheRoot());
 	const top = await realpathOfNearestExisting(topLevel);
 
-	return Object.values(CACHE_CONTENT_FOLDERS).flatMap((name) => {
+	return CACHE_CONTENT_FOLDERS.flatMap((name) => {
 		const folder = join(cache, name);
 
 		return isWithin(folder, top) ? [relative(top, folder)] : [];

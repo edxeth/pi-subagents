@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { herdrPlacementSetting, isMuxAvailable, resolveHerdrPlacementPolicy } from "../mux.ts";
 import { getEntryCount } from "../session/session.ts";
-import { writeVerifierAttemptSidecar } from "../vf/run/verifier-attempt-sidecar.ts";
+import { writeVerifierAttemptSidecar } from "../session/verifier-attempt-sidecar.ts";
 import {
 	type PersistedSubagentLaunchMetadata,
 	type PersistedVerifierRunLaunchMetadata,
@@ -16,7 +16,7 @@ import { launchedAppendSystemPrompt } from "./append-system.ts";
 import { parseEnvString } from "./process/env.ts";
 import { buildPersistedSubagentLaunchMetadata } from "./launch-metadata.ts";
 import { freezeLaunchBlueprint, resolveForcedChildCwd } from "./launch-overrides.ts";
-import { resolveSubagentNoSession, resolveSubagentParentClosePolicy } from "./policy.ts";
+import { resolveSubagentNoSession, resolveSubagentParentClosePolicy, resolveSubagentWorktree } from "./policy.ts";
 import {
 	freshLaunchEnv,
 	type PreparedSubagentLaunch,
@@ -24,9 +24,9 @@ import {
 	type SubagentLaunchContext,
 } from "./prep.ts";
 import { seedPreparedSubagentSession } from "./seed-child-session.ts";
+import { buildSourceSkillLaunchArgs } from "./skills/skills.ts";
 import {
 	childFolderWorktree,
-	childSkillLaunchArgs,
 	keepFolderWorktreeForContinuedChild,
 	type LaunchedChildWorktree,
 	noOwnWorktree,
@@ -75,6 +75,32 @@ function persistLaunchMetadata(
 	}
 }
 
+async function placeInChildWorktree(
+	params: SubagentParamsInput,
+	ctx: SubagentLaunchContext,
+	prepared: PreparedSubagentLaunch,
+) {
+	if (!resolveSubagentWorktree(prepared.agentDefs) || params.forcedCwd)
+		return { worktree: undefined, fallback: undefined };
+
+	return prepareChildWorktree({
+		agent: params.agent,
+		sourceCwd: prepared.runtimePaths.targetCwdForSession,
+		childSessionFile: prepared.subagentSessionFile,
+		parentSessionId: ctx.sessionManager.getSessionId(),
+		parentSessionFile: prepared.sessionFile,
+	});
+}
+
+async function worktreeSkillLaunchArgs(prepared: PreparedSubagentLaunch) {
+	return buildSourceSkillLaunchArgs(prepared.skillLaunchPlan, {
+		cwd: prepared.runtimePaths.targetCwdForSession,
+		agentDir: prepared.runtimePaths.effectiveAgentConfigDir,
+		extensionSpecs: prepared.effectiveExtensions,
+		projectTrusted: prepared.projectTrusted,
+	});
+}
+
 export async function coordinateSubagentLaunch(
 	params: SubagentParamsInput,
 	ctx: SubagentLaunchContext,
@@ -82,7 +108,7 @@ export async function coordinateSubagentLaunch(
 ) {
 	const prepared = await prepareSubagentLaunch(params, ctx, options.mode);
 	freezeLaunchBlueprint(prepared);
-	const { worktree, fallback } = await prepareChildWorktree(params, prepared, ctx);
+	const { worktree, fallback } = await placeInChildWorktree(params, ctx, prepared);
 	const forcedCwd = worktree?.childCwd ?? resolveForcedChildCwd(params, ctx.cwd);
 
 	return runDiscardingOnFailure(worktree, () =>
@@ -164,7 +190,8 @@ async function finishCoordinatedLaunch(
 		folderWorktree: childFolderWorktree(worktree?.metadata ?? provisionedWorktree, childCwd),
 	});
 
-	const skillLaunchArgs = await childSkillLaunchArgs(worktree ?? provisionedWorktree, prepared);
+	const skillLaunchArgs =
+		worktree || provisionedWorktree ? await worktreeSkillLaunchArgs(prepared) : prepared.skillLaunchPlan.launchArgs;
 
 	const launchEntryCount = existsSync(prepared.subagentSessionFile) ? getEntryCount(prepared.subagentSessionFile) : 0;
 

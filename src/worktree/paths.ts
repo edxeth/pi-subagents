@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { lstat, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -130,6 +130,11 @@ export function launchWorktreeRoot() {
 	return resolve(launchedWorktreeRoot() ?? resolveWorktreeRoot(process.env));
 }
 
+// WARNING: a session that inherited its worktree root launched its children there, so both roots can hold worktrees of this session's repository.
+export function knownWorktreeRoots() {
+	return [...new Set([resolveWorktreeRoot(), launchWorktreeRoot()])];
+}
+
 function safeNameSegment(name: string, fallback: string) {
 	let segment = name.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/\.{2,}/g, ".");
 	let before = "";
@@ -196,8 +201,8 @@ export function isVfAttemptBranchOf(branch: string, runId: string, index: number
 	);
 }
 
-export function rescueBranchName(agent: string, childId: string, n: number) {
-	return `${childBranchName(agent, childId)}-rescue-${n}`;
+export function rescueBranchName(childBranch: string, n: number) {
+	return `${childBranch}-rescue-${n}`;
 }
 
 export function shortChildId(sessionId: string) {
@@ -210,24 +215,37 @@ export function shortChildId(sessionId: string) {
 	return hex.slice(0, SHORT_HEX_LENGTH);
 }
 
-export async function realpathOfNearestExisting(path: string) {
-	const absolute = resolve(path);
+function splitAtNearestExisting(path: string) {
 	const missing: string[] = [];
-	let existing = absolute;
+	let existing = resolve(path);
 
-	while (!existsSync(existing)) {
-		const parent = dirname(existing);
-
-		if (parent === existing) return absolute;
+	while (!existsSync(existing) && dirname(existing) !== existing) {
 		missing.unshift(basename(existing));
-		existing = parent;
+		existing = dirname(existing);
 	}
+
+	return { existing, missing };
+}
+
+export async function realpathOfNearestExisting(path: string) {
+	const { existing, missing } = splitAtNearestExisting(path);
 
 	return join(await realpath(existing), ...missing);
 }
 
+function realpathOfNearestExistingSync(path: string) {
+	const { existing, missing } = splitAtNearestExisting(path);
+
+	return join(realpathSync.native(existing), ...missing);
+}
+
 export function isWithin(path: string, folder: string) {
 	return path === folder || path.startsWith(folder.endsWith(sep) ? folder : folder + sep);
+}
+
+// WARNING: compare physical paths only: a cwd spelled inside the worktree can be a link to a folder outside it.
+export function isPhysicallyWithin(path: string, folder: string) {
+	return isWithin(realpathOfNearestExistingSync(path), realpathOfNearestExistingSync(folder));
 }
 
 interface Registration {
@@ -253,20 +271,26 @@ export async function listRepositoryCheckouts(cwd: string) {
 	return (await listRegistrations(cwd)).map((registration) => registration.path);
 }
 
-export async function assertWorktreeRootOutsideCheckouts(root: string, checkouts: readonly string[]) {
-	const realRoot = await realpathOfNearestExisting(root);
+export async function findCheckoutHolding(folder: string, checkouts: readonly string[]) {
+	const realFolder = await realpathOfNearestExisting(folder);
 
 	for (const checkout of checkouts) {
-		// oxlint-disable-next-line no-await-in-loop -- one realpath at a time keeps the error deterministic
-		const realCheckout = await realpathOfNearestExisting(checkout);
-
-		if (isWithin(realRoot, realCheckout)) {
-			throw new ChildWorktreeError(
-				"root-inside-checkout",
-				`the worktree root ${root} is inside the checkout ${checkout}; set ${WORKTREE_DIR_ENV} to a folder outside every checkout of the repository`,
-			);
-		}
+		// oxlint-disable-next-line no-await-in-loop -- one realpath at a time names the first checkout found
+		if (isWithin(realFolder, await realpathOfNearestExisting(checkout))) return checkout;
 	}
+
+	return undefined;
+}
+
+export async function assertWorktreeRootOutsideCheckouts(root: string, checkouts: readonly string[]) {
+	const checkout = await findCheckoutHolding(root, checkouts);
+
+	if (checkout === undefined) return;
+
+	throw new ChildWorktreeError(
+		"root-inside-checkout",
+		`the worktree root ${root} is inside the checkout ${checkout}; set ${WORKTREE_DIR_ENV} to a folder outside every checkout of the repository`,
+	);
 }
 
 export async function pathForms(path: string, home: string = homedir()) {
@@ -293,4 +317,8 @@ export async function listProtectedRoots(cwd: string, home: string = homedir()) 
 	}
 
 	return [...roots];
+}
+
+export async function protectedRootsOf(cwd: string, worktreeRoot: string) {
+	return [...(await listProtectedRoots(cwd)), ...(await pathForms(worktreeRoot))];
 }

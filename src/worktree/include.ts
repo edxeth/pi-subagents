@@ -91,7 +91,7 @@ async function rejectDestinationConflicts(worktreePath: string, plans: readonly 
 			if (folders.has(folder)) continue;
 
 			// oxlint-disable-next-line no-await-in-loop -- each check depends on the folder above it, and checked folders are cached
-			const stats = await lstatIfPresent(folder);
+			const stats = await lstatIfReachable(folder);
 
 			if (stats === undefined) reachable = false;
 			else if (stats.isDirectory()) folders.add(folder);
@@ -104,7 +104,7 @@ async function rejectDestinationConflicts(worktreePath: string, plans: readonly 
 		const target = join(worktreePath, relativePath);
 
 		// oxlint-disable-next-line no-await-in-loop
-		if (reachable && (await lstatIfPresent(target)) !== undefined) conflicts.add(`${target} (already exists)`);
+		if (reachable && (await lstatIfReachable(target)) !== undefined) conflicts.add(`${target} (already exists)`);
 	}
 
 	if (conflicts.size > 0) {
@@ -129,7 +129,7 @@ async function copyEntry(parentRoot: string, worktreePath: string, plan: Planned
 	await chmod(target, plan.mode);
 }
 
-async function lstatIfPresent(path: string) {
+async function lstatIfReachable(path: string) {
 	try {
 		return await lstat(path);
 	} catch (error) {
@@ -165,7 +165,7 @@ async function resolutionTrail(path: string) {
 
 		const candidate = join(current, part);
 		// oxlint-disable-next-line no-await-in-loop -- each step depends on the folder the previous one reached
-		const stats = await lstatIfPresent(candidate);
+		const stats = await lstatIfReachable(candidate);
 
 		if (stats === undefined) {
 			trail.push(resolve(candidate, ...pending));

@@ -2,9 +2,16 @@ import type { RunningChildWorktree } from "./worktree-record-writes.ts";
 import { mkdir } from "node:fs/promises";
 import { isAbsolute, join, normalize } from "node:path";
 import { type PersistedWorktreeLaunchMetadata, subagentSessionFileId } from "../../session/session-files.ts";
-import { createFromLaunchSnapshot, failureAfterCleanup, ownClaimant, protectedRootsOf } from "./worktree-creation.ts";
+import { ChildMayHaveStartedError } from "./worktree-launch.ts";
 import { assertMayStartNewBranch, resetSidecarForNewBranch } from "./worktree-sidecar.ts";
-import { discardCreatedWorktree, recreateChildWorktree, removeRecreatedWorktree } from "../create.ts";
+import { failureAfterCleanup } from "../errors.ts";
+import { snapshotCheckout } from "../snapshot.ts";
+import {
+	createChildWorktree,
+	discardCreatedWorktree,
+	recreateChildWorktree,
+	removeRecreatedWorktree,
+} from "../create.ts";
 import { readBranchTip, runGit, stripFinalNewline } from "../git.ts";
 import { isProcessProvenGone } from "../liveness.ts";
 import {
@@ -14,7 +21,7 @@ import {
 	realpathOfNearestExisting,
 	repositoryKey,
 } from "../paths.ts";
-import { acquireClaim, type Claim } from "../claim.ts";
+import { acquireClaim, type Claim, ownClaimant } from "../claim.ts";
 import {
 	readChildIdentity,
 	readRecord,
@@ -40,12 +47,14 @@ export interface WorktreeResumeInput {
 	parent: WorktreeResumeParent | undefined;
 }
 
+export class ChildNotStartedError extends Error {}
+
+export type DeliverChild = (deliver: () => Promise<void>) => Promise<void>;
+
 export interface PreparedWorktreeResume {
 	worktree: RunningChildWorktree;
 	metadata: PersistedWorktreeLaunchMetadata;
-	abandon(): Promise<void>;
-	releaseAfterUncertainStart(): Promise<void>;
-	invalidateChildIdentity(): Promise<void>;
+	start<T>(start: (deliverChild: DeliverChild) => Promise<T>): Promise<T>;
 }
 
 type UndoStep = () => Promise<void>;
@@ -216,8 +225,11 @@ async function createFromNewSnapshot(
 
 	resetSidecarForNewBranch(sessionFile);
 
-	const created = await createFromLaunchSnapshot({
+	const snapshot = await snapshotCheckout(checkout, { message: "pi-subagents launch snapshot" });
+
+	const created = await createChildWorktree({
 		checkout,
+		snapshotCommit: snapshot.commit,
 		root: metadata.root,
 		relativeCwd: metadata.relativeCwd,
 		childSessionId: record?.childSessionId ?? subagentSessionFileId(sessionFile),
@@ -263,10 +275,10 @@ async function readyWorktree(input: WorktreeResumeInput, parent: WorktreeResumeP
 
 	await recreateChildWorktree({
 		commonDir: metadata.commonDir,
+		root: metadata.root,
 		worktreePath: metadata.worktreePath,
 		branch: metadata.branch,
 		parentRoot: metadata.parentRoot,
-		protectedRoots: await protectedRootsOf(metadata.commonDir, metadata.root),
 	});
 
 	undo.push(() => removeRecreatedWorktree(metadata.commonDir, metadata.worktreePath));
@@ -292,6 +304,44 @@ async function rollBackResume(claim: Claim, undo: readonly UndoStep[], recordsEx
 	else await claim.release();
 }
 
+async function deliverIntoWorktree(worktree: RunningChildWorktree, deliver: () => Promise<void>) {
+	await removeChildIdentity(worktree.recordsFolder);
+
+	try {
+		await deliver();
+	} catch (error) {
+		if (error instanceof ChildNotStartedError) throw error;
+
+		const { worktreePath, branch } = worktree.record;
+		const reason = error instanceof Error ? error.message : String(error);
+
+		throw new ChildMayHaveStartedError(
+			`${reason}; the resumed child may have started, so its worktree ${worktreePath}, the branch ${branch}, and the records in ${worktree.recordsFolder} are kept, not proven stopped, until the child records its identity`,
+			{ cause: error },
+		);
+	}
+}
+
+async function startInWorktree<T>(
+	worktree: RunningChildWorktree,
+	abandon: () => Promise<void>,
+	start: (deliverChild: DeliverChild) => Promise<T>,
+) {
+	try {
+		return await start((deliver) => deliverIntoWorktree(worktree, deliver));
+	} catch (error) {
+		if (error instanceof ChildMayHaveStartedError) {
+			await worktree.claim.release();
+
+			throw error;
+		}
+
+		const cause = error instanceof Error ? error : new Error(String(error));
+
+		throw await failureAfterCleanup(cause, "giving the child worktree back", abandon);
+	}
+}
+
 async function takeWorktreeBack(input: WorktreeResumeInput) {
 	const { metadata, parent } = input;
 
@@ -309,12 +359,13 @@ async function takeWorktreeBack(input: WorktreeResumeInput) {
 
 		if (made) await mkdir(join(metadata.worktreePath, metadata.relativeCwd), { recursive: true });
 
+		const { recordsFolder: folder, commonDir } = metadata;
+		const worktree: RunningChildWorktree = { claim, record, recordsFolder: folder, commonDir };
+
 		return {
-			worktree: { claim, record, recordsFolder: metadata.recordsFolder, commonDir: metadata.commonDir },
+			worktree,
 			metadata: { ...metadata, snapshotCommit: record.snapshotCommit },
-			abandon,
-			releaseAfterUncertainStart: () => claim.release(),
-			invalidateChildIdentity: () => removeChildIdentity(metadata.recordsFolder),
+			start: (start) => startInWorktree(worktree, abandon, start),
 		} satisfies PreparedWorktreeResume;
 	} catch (error) {
 		const cause = error instanceof Error ? error : new Error(String(error));

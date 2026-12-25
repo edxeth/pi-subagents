@@ -9,7 +9,7 @@ import {
 	isJsonObject,
 	type JsonObject,
 } from "../../session/session-json.ts";
-import { atomicWriteFileSync } from "../supervisor/atomic-write.ts";
+import { atomicWriteFileSync } from "./atomic-write.ts";
 import { VERIFIED_RUN_MANIFEST_SCHEMA } from "./manifest-schema.ts";
 
 export const VERIFIED_RUN_MANIFEST_VERSION = 4;
@@ -64,7 +64,26 @@ export function verifiedRunFilePaths(runDir: string) {
 		report: join(runDir, "winner-report.md"),
 		ranking: join(runDir, "ranking.json"),
 		tracesDir: join(runDir, "traces"),
+		verifierCache: join(runDir, "cache.json"),
 	};
+}
+
+export function requireLaunchSnapshot(manifest: VerifiedRunManifest) {
+	const snapshot = manifest.request.launchSnapshot;
+
+	if (snapshot === undefined) {
+		throw new Error(`run ${manifest.runId} (version ${manifest.version}) records no launch snapshot`);
+	}
+
+	return snapshot;
+}
+
+export function requireRecordsFolder(manifest: VerifiedRunManifest, spec: VerifiedCandidateSpec) {
+	if (spec.recordsFolder === undefined) {
+		throw new Error(`run ${manifest.runId} records no records folder for attempt w${spec.index}`);
+	}
+
+	return spec.recordsFolder;
 }
 
 function applyLegacyWriterDefaults(record: JsonObject) {
@@ -142,16 +161,4 @@ export function writeVerifiedRunManifest(runDir: string, manifest: VerifiedRunMa
 
 export function verifiedRunResultGeneration(manifest: VerifiedRunManifest) {
 	return manifest.resultGeneration ?? 1;
-}
-
-export function isCandidateGroupAlive(pgid: number) {
-	if (!pgid || pgid <= 0) return false;
-
-	try {
-		process.kill(-pgid, 0);
-
-		return true;
-	} catch (error) {
-		return error instanceof Error && "code" in error && error.code === "EPERM";
-	}
 }

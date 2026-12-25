@@ -1,7 +1,6 @@
-import { launchedWorktreeRoot } from "../../launch-contract/child-launch-env.ts";
 import type { Dirent } from "node:fs";
 import { readdir } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { Value } from "typebox/value";
 import { readAttemptRunState, type RecordedAttempt } from "../../vf/run/run-finality.ts";
 import { ChildWorktreeError } from "../errors.ts";
@@ -10,9 +9,9 @@ import { isProcessProvenGone } from "../liveness.ts";
 import {
 	childWorktreePath,
 	describeCheckout,
+	knownWorktreeRoots,
 	realpathOfNearestExisting,
 	repositoryKey,
-	resolveWorktreeRoot,
 	WORKTREE_DIR_ENV,
 } from "../paths.ts";
 import { readBranchTip } from "../git.ts";
@@ -108,14 +107,8 @@ function keep(run: SweepRun, child: SweptChild, reason: string) {
 	run.notice.kept.push({ childId: child.childId, worktreePath: child.worktreePath, reason });
 }
 
-type AttemptRun = { final: false } | { final: true; attempt: RecordedAttempt | undefined; runId: string } | undefined;
-
-async function readAttemptRun(owner: WorktreeOwner, childId: string) {
-	if (owner.kind !== "vf-run") return undefined;
-
-	const state = readAttemptRunState(owner, childId);
-
-	return (state.final ? { ...state, runId: owner.runId } : state) satisfies AttemptRun;
+function readAttemptRun(owner: WorktreeOwner, childId: string) {
+	return owner.kind === "vf-run" ? readAttemptRunState(owner, childId) : undefined;
 }
 
 async function peekRecord(folder: string) {
@@ -172,12 +165,6 @@ async function findLayoutMismatch(run: SweepRun, record: WorktreeRecord) {
 	return undefined;
 }
 
-function knownWorktreeRoots() {
-	const passedRoot = launchedWorktreeRoot();
-
-	return [resolveWorktreeRoot(), ...(passedRoot ? [resolve(passedRoot)] : [])];
-}
-
 async function removeEmptyRepositoryFolders(commonDir: string) {
 	const key = repositoryKey(commonDir);
 
@@ -189,7 +176,7 @@ async function captureStoppedChild(
 	child: SweptChild,
 	folder: string,
 	record: WorktreeRecord,
-	attempt: { runId: string; index: number; branch: string } | undefined,
+	attempt: RecordedAttempt | undefined,
 ) {
 	const outcome = await captureRecordedWorktree({ commonDir: run.commonDir, folder, record, attempt });
 
@@ -216,7 +203,7 @@ async function sweepClaimedChild(run: SweepRun, child: SweptChild, folder: strin
 		return false;
 	}
 
-	const attemptRun = await readAttemptRun(record.owner, record.childId);
+	const attemptRun = readAttemptRun(record.owner, record.childId);
 
 	if (attemptRun?.final === false) return false;
 
@@ -286,11 +273,7 @@ async function sweepClaimedChild(run: SweepRun, child: SweptChild, folder: strin
 		return false;
 	}
 
-	const attempt = attemptRun?.attempt
-		? { runId: attemptRun.runId, index: attemptRun.attempt.index, branch: attemptRun.attempt.branch }
-		: undefined;
-
-	await captureStoppedChild(run, child, folder, record, attempt);
+	await captureStoppedChild(run, child, folder, record, attemptRun?.attempt);
 
 	return false;
 }
@@ -321,7 +304,7 @@ async function sweepChild(run: SweepRun, child: SweptChild) {
 		return;
 	}
 
-	if (early !== undefined && (await readAttemptRun(early.owner, early.childId))?.final === false) return;
+	if (early !== undefined && readAttemptRun(early.owner, early.childId)?.final === false) return;
 
 	const entries = await listEntries(folder);
 
