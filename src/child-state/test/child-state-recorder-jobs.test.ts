@@ -239,6 +239,24 @@ void describe("child state file: background jobs (jobs in subagent_status)", () 
 		);
 	});
 
+	void it("follows the child again once the state file can be written, after a write that failed", (t) => {
+		t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: T0 });
+		const { sessionFile, jobs } = setup();
+
+		t.mock.timers.tick(1000);
+		chmodSync(dirname(sessionFile), 0o500);
+		t.after(() => chmodSync(dirname(sessionFile), 0o700));
+		jobs.start("j-0001", "make", T0 + 1000);
+		chmodSync(dirname(sessionFile), 0o700);
+		t.mock.timers.tick(1000);
+		jobs.start("j-0002", "make test", T0 + 2000);
+
+		assert.deepEqual(
+			readState(sessionFile).jobs?.map((recorded) => recorded.id),
+			["j-0001", "j-0002"],
+		);
+	});
+
 	void it("records a job whose log cannot be read, without its output", (t) => {
 		t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: T0 });
 		const { sessionFile, jobs } = setup();

@@ -259,7 +259,7 @@ export function installChildStateRecorder(pi: ExtensionAPI, work: ChildWorkSourc
 
 	let failed = false;
 
-	// WARNING: never throws: job cleanup, the bash wrapper and a timer call it. A failure is reported once and ends the writes between two session events; the start, the end and a forced exit still try.
+	// WARNING: never throws: job cleanup, the bash wrapper and a timer call it. A failure is reported once; the next activity tries again, so the file follows the child once it can be written.
 	const writeNow = () => {
 		clearTimeout(pendingWrite);
 		pendingWrite = undefined;
@@ -282,7 +282,7 @@ export function installChildStateRecorder(pi: ExtensionAPI, work: ChildWorkSourc
 	};
 
 	const scheduleWrite = () => {
-		if (failed || pendingWrite) return;
+		if (pendingWrite) return;
 		const wait = lastWriteAt + STATE_WRITE_INTERVAL_MS - Date.now();
 
 		if (wait <= 0) {
