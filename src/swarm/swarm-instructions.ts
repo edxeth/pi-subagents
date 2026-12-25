@@ -109,9 +109,9 @@ export function registerSwarmInstructions(pi: ExtensionAPI, activeSwarm: () => S
 
 		restore(ctx: Pick<ExtensionContext, "sessionManager">) {
 			sentInRun = false;
-			const missing = conversationHoldsInstructions(ctx) ? undefined : reminder();
+			const due = reminder();
 
-			if (missing) send(missing);
+			if (due && !conversationHoldsInstructions(ctx)) send(due);
 		},
 	};
 }
