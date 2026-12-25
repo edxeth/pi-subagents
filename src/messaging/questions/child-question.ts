@@ -4,7 +4,7 @@ import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "../.
 import { createLetterId, type LetterSender } from "../inbox.ts";
 import type { MessageRecipient } from "../message-sender.ts";
 import { readReceiptState } from "../receipt-state.ts";
-import { refused } from "../refusal.ts";
+import { refused } from "../../text/refusal.ts";
 import type { AnswerWaits } from "./answer-wait.ts";
 import {
 	noteQueuedQuestion,

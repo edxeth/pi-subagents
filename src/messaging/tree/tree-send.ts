@@ -3,7 +3,7 @@ import { SUBAGENT_RESUME_TOOL_NAME } from "../../tools/tool-names.ts";
 import type { MessageKind } from "../inbox.ts";
 import { type ReceiverRuleFacts, ruleMatches } from "../message-rules.ts";
 import type { MessageRecipient } from "../message-sender.ts";
-import { type Refusal, refused } from "../refusal.ts";
+import { type Refusal, refused } from "../../text/refusal.ts";
 import { groupHint, type GroupRule, otherGroupSpellings, parseGroupAddress } from "./group-address.ts";
 import {
 	groupCollisionRefusal,

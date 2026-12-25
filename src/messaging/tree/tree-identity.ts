@@ -7,7 +7,7 @@ import { claimRootOwnership, holdsRootOwnership, releaseRootOwnership, type Root
 import { readMemberRecords } from "./tree-directory.ts";
 import { parentReceiverWanted, startParentReceiver } from "../parent-inbox.ts";
 import { PRIVATE_FOLDER_MODE, temporaryFolderPath } from "../private-files.ts";
-import { refused } from "../refusal.ts";
+import { refused } from "../../text/refusal.ts";
 import { isPidAlive } from "../../process/pid-liveness.ts";
 import { type OwnMember, ownRecord, ownTreeMember, writeOwnRecord } from "./tree-membership.ts";
 

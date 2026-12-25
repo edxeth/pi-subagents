@@ -4,7 +4,7 @@ import { childSessionFile } from "../../launch-contract/child-launch-env.ts";
 import { ownLetterAgent, parentFactsFromAgent, readOwnMessageRules, ruleMatches } from "../message-rules.ts";
 import { createSendLedger } from "../message-send-ledger.ts";
 import type { AskParent } from "../questions/child-question.ts";
-import type { Refusal } from "../refusal.ts";
+import type { Refusal } from "../../text/refusal.ts";
 import { advertisedGroups } from "../tree/group-address.ts";
 import { ROOT_MEMBER_ID } from "../tree/tree-directory.ts";
 import type { FamilyMember, TreeSources } from "../tree/tree-members.ts";

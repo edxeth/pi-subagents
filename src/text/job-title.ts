@@ -1,4 +1,4 @@
-// WARNING: imports only a leaf without imports: the child's state file decoder loads it, and the child graph loads no pi-tui or typebox.
+// WARNING: imports only leaves without imports: the child's state file decoder loads it, and the child graph loads no pi-tui or typebox.
 import {
 	escapeCodeUnit,
 	escapeLayout,
@@ -6,6 +6,7 @@ import {
 	LAYOUT_CHAR,
 	LONE_SURROGATE,
 } from "./hidden-characters.ts";
+import { refused } from "./refusal.ts";
 
 const TITLE_MAX_CHARS = 80;
 
@@ -33,28 +34,28 @@ function graphemeCount(text: string) {
 	return count;
 }
 
-function refused(problem: string) {
+function badTitle(problem: string) {
 	return { kind: "refused", problem } satisfies TitleCheck;
 }
 
 function titleCheck(raw: string) {
 	if (raw.length > TITLE_MAX_UNITS) {
-		return refused(`a title is too long: ${raw.length} UTF-16 units, at most ${TITLE_MAX_UNITS}`);
+		return badTitle(`a title is too long: ${raw.length} UTF-16 units, at most ${TITLE_MAX_UNITS}`);
 	}
 
-	if (CONTROLS.test(raw)) return refused("a title has no line break, tab or other control character");
+	if (CONTROLS.test(raw)) return badTitle("a title has no line break, tab or other control character");
 
-	if (LAYOUT_CHAR.test(raw)) return refused("a title has no direction mark, direction override or line separator");
+	if (LAYOUT_CHAR.test(raw)) return badTitle("a title has no direction mark, direction override or line separator");
 
-	if (LONE_SURROGATE.test(raw)) return refused("a title has no lone UTF-16 surrogate");
+	if (LONE_SURROGATE.test(raw)) return badTitle("a title has no lone UTF-16 surrogate");
 	const title = raw.replace(EDGE_SPACES, "");
 
 	if (title === "") return { kind: "missing" } satisfies TitleCheck;
 
-	if (!LETTER_OR_DIGIT.test(title)) return refused("a title needs at least one letter or digit");
+	if (!LETTER_OR_DIGIT.test(title)) return badTitle("a title needs at least one letter or digit");
 	const chars = graphemeCount(title);
 
-	if (chars > TITLE_MAX_CHARS) return refused(`a title is too long: ${chars} characters, at most ${TITLE_MAX_CHARS}`);
+	if (chars > TITLE_MAX_CHARS) return badTitle(`a title is too long: ${chars} characters, at most ${TITLE_MAX_CHARS}`);
 
 	return { kind: "ok", title } satisfies TitleCheck;
 }
@@ -62,9 +63,9 @@ function titleCheck(raw: string) {
 export function checkedTitle(title: string | undefined) {
 	const check = title === undefined ? ({ kind: "missing" } satisfies TitleCheck) : titleCheck(title);
 
-	if (check.kind === "missing") throw new Error("Refused: action start needs a title.");
+	if (check.kind === "missing") throw new Error(refused("action start needs a title."));
 
-	if (check.kind === "refused") throw new Error(`Refused: ${check.problem}.`);
+	if (check.kind === "refused") throw new Error(refused(`${check.problem}.`));
 
 	return check.title;
 }

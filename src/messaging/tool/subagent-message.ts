@@ -15,7 +15,7 @@ import type { MessageRule } from "../../agents/message-rule-syntax.ts";
 import { groupHint, groupKindRefusal, isGroupAddress } from "../tree/group-address.ts";
 import type { DeliverableAddress, GroupRecipients, MessageAddress } from "../tree/tree-send.ts";
 import type { MessageLogEntry } from "../tree/tree-directory.ts";
-import { refusalReason, refused } from "../refusal.ts";
+import { refusalReason, refused } from "../../text/refusal.ts";
 import { describeMessageReach, sendingRuleRefusal } from "../message-rules.ts";
 import type { SendLedger } from "../message-send-ledger.ts";
 import { lazyTypeboxSchemas } from "../../tools/optional-dependency.ts";

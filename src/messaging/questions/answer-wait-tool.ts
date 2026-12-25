@@ -5,7 +5,7 @@ import {
 	SUBAGENT_TOOL_EXPOSURE,
 	SUBAGENT_WAIT_ANSWER_TOOL_NAME,
 } from "../../tools/tool-names.ts";
-import { refused } from "../refusal.ts";
+import { refused } from "../../text/refusal.ts";
 import type { AnswerWaits, OwnWaitEnd } from "./answer-wait.ts";
 import {
 	onWakeLetter,

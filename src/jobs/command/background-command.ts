@@ -15,6 +15,7 @@ import { type JobShell, startJob } from "../started-jobs.ts";
 import { installJobWidget } from "../overlay/job-widget.ts";
 import { readProcessStart } from "../../process/process-table.ts";
 import { checkedTitle } from "../../text/job-title.ts";
+import { refused } from "../../text/refusal.ts";
 import {
 	DEFAULT_TAIL_LINES,
 	KILL_AFTER,
@@ -274,13 +275,13 @@ export function registerBackgroundCommandTool(
 	}
 
 	async function start(toolCallId: string, params: Params, signal: AbortSignal | undefined, ctx: ExtensionToolContext) {
-		if (!params.command) throw new Error("Refused: action start needs a command.");
+		if (!params.command) throw new Error(refused("action start needs a command."));
 		const title = checkedTitle(params.title);
 
 		refuseStoppedStart(signal);
 
 		if (!ctx.tools.some((tool) => tool.name === BASH_TOOL_NAME)) {
-			throw new Error("Refused: this session has no bash tool, so exec_command cannot run a shell command.");
+			throw new Error(refused("this session has no bash tool, so exec_command cannot run a shell command."));
 		}
 
 		const { command } = params;
@@ -376,7 +377,7 @@ export function registerBackgroundCommandTool(
 				);
 			}
 
-			if (params.id === undefined) throw new Error("Refused: action stop needs the id of a running job.");
+			if (params.id === undefined) throw new Error(refused("action stop needs the id of a running job."));
 			const job = findJob(params.id);
 
 			if (!job) throw new Error(unknownJobText(params.id, listJobs()));

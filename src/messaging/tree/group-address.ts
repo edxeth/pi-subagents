@@ -6,7 +6,7 @@ import {
 	type RelationKeyword,
 } from "../../agents/message-rule-syntax.ts";
 import { childFacts, type MemberFacts, ruleMatches } from "../message-rules.ts";
-import { type Refusal, refused } from "../refusal.ts";
+import { type Refusal, refused } from "../../text/refusal.ts";
 
 const GROUP_KEYWORDS: ReadonlySet<string> = new Set(["all", "children", "siblings", "ancestors", "descendants"]);
 

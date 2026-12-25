@@ -12,7 +12,7 @@ import {
 	type LaunchedMessageRules,
 	launchedMessageRules,
 } from "../launch-contract/child-launch-env.ts";
-import { refused } from "./refusal.ts";
+import { refused } from "../text/refusal.ts";
 
 export const AGENTLESS_SUBAGENT = "subagent";
 

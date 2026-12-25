@@ -1,4 +1,4 @@
-import { type Refusal, refused } from "../refusal.ts";
+import { type Refusal, refused } from "../../text/refusal.ts";
 import { parentIn, relationIn, treePath, type TreeMember } from "./tree-view.ts";
 
 const CANDIDATE_LIST_LIMIT = 20;

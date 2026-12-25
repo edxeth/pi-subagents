@@ -11,6 +11,7 @@ import {
 import { type MemberRecord, readMemberRecords } from "../messaging/tree/tree-directory.ts";
 import type { RunningSubagent } from "../types.ts";
 import type { ObservedChild } from "./child-state-health.ts";
+import { type Refusal, refused } from "../text/refusal.ts";
 import { directChildren } from "../child-run/outstanding-work.ts";
 import { ownTreeDirectory } from "../messaging/tree/tree-identity.ts";
 import { type FamilyMember, loadTreeMembers } from "../messaging/tree/tree-members.ts";
@@ -60,7 +61,9 @@ export function resolveObservedMember(view: ObserverView, who: string) {
 	if (resolved.member === undefined || addressing.reachable(resolved.member)) return resolved;
 
 	return {
-		refusal: `Refused: ${describeTreeMember(addressing.members, resolved.member)} is not below you in the tree: ${DESCENDANT_RULE}. You can observe: ${reachableList(addressing)}.`,
+		refusal: refused(
+			`${describeTreeMember(addressing.members, resolved.member)} is not below you in the tree: ${DESCENDANT_RULE}. You can observe: ${reachableList(addressing)}.`,
+		),
 	} satisfies TreeResolution;
 }
 
@@ -156,7 +159,7 @@ export function observableRoster(tree: ObserverTree) {
 
 type ObservedResolution =
 	| { child: ObservedChild; byName: string | undefined; memberId: string; refusal?: undefined }
-	| { refusal: string; child?: undefined; byName?: undefined; memberId?: undefined };
+	| { refusal: Refusal; child?: undefined; byName?: undefined; memberId?: undefined };
 
 export function resolveObserved(tree: ObserverTree, who: string) {
 	const resolved = resolveObservedMember(tree.view, who);
@@ -166,7 +169,7 @@ export function resolveObserved(tree: ObserverTree, who: string) {
 
 	if (!child) {
 		return {
-			refusal: `Refused: no state file is known for ${resolved.member.name}: its inbox is not beside a session path.`,
+			refusal: refused(`no state file is known for ${resolved.member.name}: its inbox is not beside a session path.`),
 		} satisfies ObservedResolution;
 	}
 

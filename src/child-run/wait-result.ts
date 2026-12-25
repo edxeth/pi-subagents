@@ -14,6 +14,7 @@ import {
 	widgetManager,
 } from "./state.ts";
 import { stopChildProcesses } from "./stop-running.ts";
+import { refused } from "../text/refusal.ts";
 
 interface WaitParams {
 	id: string;
@@ -66,7 +67,9 @@ function getWaitRejection(match: Exclude<TrackedSubagentMatch, { error: string }
 		const { questionId, replyState } = question;
 
 		return getSubagentWaitErrorResult(
-			`Refused: sub-agent "${running.name}" asked you question ${questionId} and may be waiting for your answer, so waiting for its result could wait until its reply deadline.${replyState ? ` ${replyState}` : ""} Answer it with subagent_message (to "${running.id}", reply_to "${questionId}"). This call does not wait for its result.`,
+			refused(
+				`sub-agent "${running.name}" asked you question ${questionId} and may be waiting for your answer, so waiting for its result could wait until its reply deadline.${replyState ? ` ${replyState}` : ""} Answer it with subagent_message (to "${running.id}", reply_to "${questionId}"). This call does not wait for its result.`,
+			),
 			"question_open",
 			{ id: running.id },
 		);
