@@ -1,7 +1,7 @@
 import { isSubagentChildEnvironment, launchedSpawnWidth } from "../launch-contract/child-launch-env.ts";
 import type { RunningSubagent } from "../types.ts";
 
-export const MAX_SPAWN_WIDTH = 16;
+const MAX_SPAWN_WIDTH = 16;
 
 const MAX_OPERATOR_SPAWN_WIDTH = 256;
 const OPERATOR_SPAWN_WIDTH_ENV = "PI_SUBAGENT_MAX_SPAWN_WIDTH";

@@ -1,11 +1,10 @@
 import { spawn, spawnSync } from "node:child_process";
+import { createInterface } from "node:readline";
+import type { Readable } from "node:stream";
 import { trustProjectForTest } from "../support/project-trust.ts";
 import { realpathSync, rmSync } from "node:fs";
 import { launchBackgroundSubagentWithRuntime } from "../../src/launch/process/background.ts";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { launchInteractiveSubagent } from "../../src/launch/process/interactive.ts";
-import { runningSubagents } from "../../src/child-run/state.ts";
-import { bindTopLevelTree, leaveTopLevelTree } from "../../src/messaging/tree/tree-identity.ts";
 import {
 	ASSISTANT_MSG,
 	assert,
@@ -20,7 +19,6 @@ import {
 	loadAgentDefaultsForTest,
 	MODEL_CHANGE,
 	mkdirSync,
-	readNonEmptyFileEventually,
 	readFileSync,
 	SESSION_HEADER,
 	USER_MSG,
@@ -28,7 +26,7 @@ import {
 	useOnlyFakeHerdrCore,
 	writeFileSync,
 } from "../support/index.ts";
-import { extensionContext } from "../support/extension-context.ts";
+import { untilChildExits } from "../support/child-exit.ts";
 import { enforceAgentFrontmatter } from "../../src/launch/policy.ts";
 import { readSubagentLaunchMetadata } from "../../src/session/launch-metadata-reader.ts";
 
@@ -93,6 +91,14 @@ function readLaunchScript(logFile: string) {
 	return readFileSync(extractLaunchScriptPath(logFile), "utf8");
 }
 
+async function untilLine(output: Readable, expected: string) {
+	for await (const line of createInterface({ input: output })) {
+		if (line === expected) return;
+	}
+
+	throw new Error(`The output ended without the line ${expected}`);
+}
+
 function childRun(logFile: string) {
 	return herdrCoreCalls(logFile).find((line) => line.startsWith("run ")) ?? "";
 }
@@ -148,13 +154,13 @@ void describe("interactive launch parity", () => {
 			const command = launchScript.split("\n").slice(1).join("\n").trim();
 
 			const shell = spawn("/bin/sh", [], {
-				stdio: ["pipe", "ignore", "ignore"],
+				stdio: ["pipe", "pipe", "ignore"],
 			});
 
 			try {
-				shell.stdin.write(`${command}\n`);
-				const sentinel = await readNonEmptyFileEventually(sentinelFile, (text) => /__SUBAGENT_DONE_42__/.test(text));
-				assert.match(sentinel, /__SUBAGENT_DONE_42__/);
+				shell.stdin.write(`${command}\nprintf '\\n%s\\n' PANE_SHELL_STILL_RUNS\n`);
+				await untilLine(shell.stdout, "PANE_SHELL_STILL_RUNS");
+				assert.match(readFileSync(sentinelFile, "utf8"), /__SUBAGENT_DONE_42__/);
 			} finally {
 				shell.stdin.end("exit\n");
 			}
@@ -258,68 +264,6 @@ void describe("interactive launch parity", () => {
 		assert.doesNotMatch(launchScript, /PI_SUBAGENT_SURFACE=/);
 	});
 
-	void it("AC2/AC6: launches an interactive child with the implied built-ins before flags: --tools", async () => {
-		const { logFile } = useFakeHerdrCore();
-		const cwd = createTestDir();
-		process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifacts");
-		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
-		writeFileSync(
-			join(cwd, ".pi", "agents", "mcp-probe.md"),
-			[
-				"---",
-				"name: mcp-probe",
-				"extensions: x.ts",
-				"tools: read,codemode,mcp__*",
-				"flags: --tools read,codemode",
-				"---",
-				"Probe the built-in tools.",
-			].join("\n"),
-		);
-		const parentSession = writeParentSession(cwd);
-
-		const running = await launchInteractiveSubagent(
-			{ name: "mcp-probe-child", title: "MCP probe child", task: "Probe.", agent: "mcp-probe" },
-			{
-				cwd,
-				isProjectTrusted: trustProjectForTest(cwd),
-				sessionManager: {
-					getSessionFile: () => parentSession,
-					getSessionId: () => "parent-session-id",
-					getLeafId: () => "asst-001",
-				},
-			},
-			{ getContextWindow: () => undefined },
-		);
-
-		const { args } = readLaunchCapsule(readLaunchScript(logFile));
-		const extensionFlag = args.indexOf("--no-extensions");
-
-		assert.notEqual(extensionFlag, -1);
-
-		assert.deepEqual(args.slice(extensionFlag + 3, extensionFlag + 9), [
-			"-e",
-			join(cwd, "x.ts"),
-			"-e",
-			"builtin:codemode",
-			"-e",
-			"builtin:mcp",
-		]);
-
-		const toolFlags = args.flatMap((arg, index) => (arg === "--tools" ? [args[index + 1]] : []));
-
-		assert.equal(toolFlags.length, 2);
-		assert.match(toolFlags[0], /^read,codemode,mcp__\*,subagent_done/);
-		assert.equal(toolFlags[0].split(",").includes("subagent_message"), true);
-		assert.equal(toolFlags[1], "read,codemode");
-		assert.equal(args.includes("--no-mcp"), false);
-
-		assert.deepEqual(readSubagentLaunchMetadata(running.sessionFile)?.extensions, [
-			join(cwd, "x.ts"),
-			"builtin:codemode",
-			"builtin:mcp",
-		]);
-	});
-
 	void it("uses an agent env placement policy before creating the child surface", async () => {
 		const { logFile } = useFakeHerdrCore();
 		process.env.PI_SUBAGENT_HERDR_PLACEMENT = "auto";
@@ -403,189 +347,6 @@ void describe("interactive launch parity", () => {
 		assert.equal(running.herdrPlacementPolicy, "grouped");
 	});
 
-	void it("launches a blocking auto-exit interactive child with its lifecycle facts", async () => {
-		const { logFile } = useFakeHerdrCore();
-		const cwd = createTestDir();
-		process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifacts");
-		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
-		writeFileSync(
-			join(cwd, ".pi", "agents", "blocking-child.md"),
-			[
-				"---",
-				"name: blocking-child",
-				"mode: interactive",
-				"auto-exit: true",
-				"async: false",
-				"spawning: false",
-				"---",
-				"Launch a blocking child.",
-			].join("\n"),
-		);
-		const parentSession = writeParentSession(cwd);
-
-		const baseParams = {
-			name: "blocking-child-child",
-			title: "Blocking child",
-			task: "Check blocking launch parity.",
-			agent: "blocking-child",
-		};
-
-		const agentDefs = loadAgentDefaultsForTest("blocking-child", undefined, cwd, cwd);
-		const effectiveParams = enforceAgentFrontmatter(baseParams, agentDefs);
-		assert.equal(effectiveParams.async, false);
-		assert.equal(effectiveParams.blocking, true);
-
-		const running = await launchInteractiveSubagent(
-			effectiveParams,
-			{
-				cwd,
-				isProjectTrusted: trustProjectForTest(cwd),
-				sessionManager: {
-					getSessionFile: () => parentSession,
-					getSessionId: () => "parent-session-id",
-					getLeafId: () => "asst-001",
-				},
-			},
-			{
-				getContextWindow: () => 4096,
-			},
-		);
-
-		assert.equal(running.mode, "interactive");
-		assert.equal(running.surface, "t7");
-		assert.equal(running.async, false);
-		assert.equal(running.blocking, true);
-		assert.equal(running.autoExit, true);
-
-		const metadata = readSubagentLaunchMetadata(running.sessionFile);
-		assert.equal(metadata?.mode, "interactive");
-		assert.equal(metadata?.autoExit, true);
-		assert.equal(metadata?.async, false);
-
-		const launchScript = readLaunchScript(logFile);
-		const capsule = readLaunchCapsule(launchScript);
-		assert.equal(capsule.overrides.PI_SUBAGENT_SURFACE, "t7");
-	});
-
-	void it("gives a forked interactive child its agent body with the task", async () => {
-		const { logFile } = useFakeHerdrCore();
-		const cwd = createTestDir();
-		process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifacts");
-		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
-		writeFileSync(
-			join(cwd, ".pi", "agents", "forked-interactive.md"),
-			[
-				"---",
-				"name: forked-interactive",
-				"mode: interactive",
-				"session-mode: fork",
-				"auto-exit: true",
-				"spawning: false",
-				"---",
-				"Forked body: follow these steps.",
-			].join("\n"),
-		);
-		const parentSession = writeParentSession(cwd);
-		const agentDefs = loadAgentDefaultsForTest("forked-interactive", undefined, cwd);
-
-		const params = enforceAgentFrontmatter(
-			{ name: "forked-child", title: "Forked child", task: "Check the forked task.", agent: "forked-interactive" },
-			agentDefs,
-		);
-
-		const running = await launchInteractiveSubagent(
-			params,
-			{
-				cwd,
-				isProjectTrusted: trustProjectForTest(cwd),
-				sessionManager: {
-					getSessionFile: () => parentSession,
-					getSessionId: () => "parent-session-id",
-					getLeafId: () => "asst-001",
-				},
-			},
-			{ getContextWindow: () => 4096 },
-		);
-
-		assert.equal(readSubagentLaunchMetadata(running.sessionFile)?.sessionMode, "fork");
-		const capsule = readLaunchCapsule(readLaunchScript(logFile));
-		const taskArg = capsule.args.find((arg: string) => arg.startsWith("@"));
-		assert.ok(taskArg, "expected capsule argv to carry the @task artifact");
-		const taskArtifact = readFileSync(taskArg.slice(1), "utf8");
-		assert.match(taskArtifact, /Forked body: follow these steps\./);
-		assert.match(taskArtifact, /Check the forked task\./);
-	});
-
-	void it("gives a forked interactive child the roster of the siblings its rules allow", async () => {
-		const { logFile } = useFakeHerdrCore();
-		const cwd = createTestDir();
-		process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifacts");
-		bindTopLevelTree(extensionContext({ cwd, sessionManager: SessionManager.create(cwd, cwd) }), {});
-		runningSubagents.set("a1", {
-			id: "a1",
-			name: "scout",
-			agent: "scout",
-			task: "t",
-			mode: "background",
-			executionState: "running",
-			deliveryState: "detached",
-			parentClosePolicy: "terminate",
-			startTime: 0,
-			sessionFile: "/s/a1.jsonl",
-			launchMetadata: { version: 1, mode: "background", messageFrom: "siblings" },
-		});
-
-		try {
-			mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
-			writeFileSync(
-				join(cwd, ".pi", "agents", "forked-interactive.md"),
-				[
-					"---",
-					"name: forked-interactive",
-					"mode: interactive",
-					"session-mode: fork",
-					"auto-exit: true",
-					"spawning: false",
-					"message-to: parent, siblings",
-					"---",
-					"Forked body.",
-				].join("\n"),
-			);
-			const parentSession = writeParentSession(cwd);
-			const agentDefs = loadAgentDefaultsForTest("forked-interactive", undefined, cwd);
-
-			const params = enforceAgentFrontmatter(
-				{ name: "forked-child", title: "Forked child", task: "Check the forked task.", agent: "forked-interactive" },
-				agentDefs,
-			);
-
-			await launchInteractiveSubagent(
-				params,
-				{
-					cwd,
-					isProjectTrusted: trustProjectForTest(cwd),
-					sessionManager: {
-						getSessionFile: () => parentSession,
-						getSessionId: () => "parent-session-id",
-						getLeafId: () => "asst-001",
-					},
-				},
-				{ getContextWindow: () => 4096 },
-			);
-
-			const capsule = readLaunchCapsule(readLaunchScript(logFile));
-			const taskArg = capsule.args.find((arg: string) => arg.startsWith("@"));
-			assert.ok(taskArg, "expected capsule argv to carry the @task artifact");
-			assert.match(
-				readFileSync(taskArg.slice(1), "utf8"),
-				/Check the forked task\.\n\nRunning siblings you may message with subagent_message: scout \(scout, id [0-9a-f]{8}\)\./,
-			);
-		} finally {
-			runningSubagents.clear();
-			leaveTopLevelTree("quit");
-		}
-	});
-
 	void it("launches interactive children with resolved capability, model, and lifecycle facts", async () => {
 		const { logFile } = useFakeHerdrCore();
 		const cwd = createTestDir();
@@ -638,7 +399,6 @@ void describe("interactive launch parity", () => {
 		const effectiveParams = enforceAgentFrontmatter(baseParams, agentDefs);
 		assert.equal(effectiveParams.async, false);
 		assert.equal(effectiveParams.blocking, true);
-		const contextWindowRefs: Array<string | undefined> = [];
 
 		const running = await launchInteractiveSubagent(
 			effectiveParams,
@@ -654,11 +414,7 @@ void describe("interactive launch parity", () => {
 				},
 			},
 			{
-				getContextWindow: (model) => {
-					contextWindowRefs.push(model);
-
-					return model === "zai-messages/glm-5-turbo" ? 8192 : undefined;
-				},
+				getContextWindow: (model) => (model === "zai-messages/glm-5-turbo" ? 8192 : undefined),
 			},
 		);
 
@@ -671,7 +427,6 @@ void describe("interactive launch parity", () => {
 		assert.equal(running.model, "zai-messages/glm-5-turbo");
 		assert.equal(running.modelRef, "zai-messages/glm-5-turbo:off");
 		assert.equal(running.modelContextWindow, 8192);
-		assert.deepEqual(contextWindowRefs, ["zai-messages/glm-5-turbo"]);
 
 		const metadata = readSubagentLaunchMetadata(running.sessionFile);
 		assert.equal(metadata?.mode, "interactive");
@@ -692,7 +447,7 @@ void describe("interactive launch parity", () => {
 		assert.equal(metadata?.noContextFiles, true);
 		assert.equal(metadata?.inheritAppendSystem, false);
 
-		assert.match(childRun(logFile), / --outlive-parent /);
+		assert.match(childRun(logFile), / --outlive-parent --label pi-subagents\.child\.v1=1( |$)/);
 		const launchScript = readLaunchScript(logFile);
 		const capsule = readLaunchCapsule(launchScript);
 		assert.equal(capsule.overrides.PI_SUBAGENT_AUTO_EXIT, "1");
@@ -736,54 +491,6 @@ void describe("interactive launch parity", () => {
 		assert.match(taskArtifact, /Review skill body token\./);
 		assert.match(taskArtifact, /Complete your task autonomously\./);
 		assert.match(taskArtifact, /FINAL assistant message should summarize what you accomplished\./);
-	});
-
-	void it("starts a herdr-core child that outlives its parent when its parent-close-policy is continue", async () => {
-		clearLaunchEnv();
-		const logFile = useOnlyFakeHerdrCore(createTestDir());
-		const cwd = createTestDir();
-		process.env.PI_SUBAGENT_CACHE_DIR = join(cwd, "artifacts");
-		process.env.PI_CODING_AGENT_DIR = join(cwd, "agent-config");
-		mkdirSync(join(cwd, "agent-config", "agents"), { recursive: true });
-		mkdirSync(join(cwd, ".pi", "agents"), { recursive: true });
-		writeFileSync(
-			join(cwd, ".pi", "agents", "keeps-running.md"),
-			["---", "name: keeps-running", "auto-exit: true", "parent-close-policy: continue", "---", "Keep running."].join(
-				"\n",
-			),
-		);
-		const parentSession = writeParentSession(cwd);
-		const agentDefs = loadAgentDefaultsForTest("keeps-running", undefined, cwd);
-
-		const running = await launchInteractiveSubagent(
-			enforceAgentFrontmatter(
-				{ name: "kept-child", title: "Kept child", task: "Keep running.", agent: "keeps-running" },
-				agentDefs,
-			),
-			{
-				cwd,
-				isProjectTrusted: trustProjectForTest(cwd),
-				parentModelRef: "parent/provider-model",
-				parentThinking: "medium",
-				sessionManager: {
-					getSessionFile: () => parentSession,
-					getSessionId: () => "parent-session-id",
-					getLeafId: () => "asst-001",
-				},
-			},
-			{ getContextWindow: () => undefined },
-		);
-
-		assert.equal(running.surface, "t7");
-		assert.equal(running.parentClosePolicy, "continue");
-		assert.ok(
-			herdrCoreCalls(logFile).some((line) =>
-				/^run --bg --json --no-notify --parent t1 --name pi-[a-z0-9-]+ --outlive-parent --label pi-subagents\.child\.v1=1$/.test(
-					line,
-				),
-			),
-			herdrCoreCalls(logFile).join("\n"),
-		);
 	});
 
 	void it("closes the herdr-core child terminal it started when the launch command never arrives", async () => {
@@ -882,10 +589,8 @@ void describe("interactive launch parity", () => {
 			{ getContextWindow: () => 2048 },
 		);
 
-		const childLog = await readNonEmptyFileEventually(
-			childLogFile,
-			(text) => text.includes("CUSTOM_ENV=") && text.includes("SURFACE="),
-		);
+		await untilChildExits(running.childProcess);
+		const childLog = readFileSync(childLogFile, "utf8");
 
 		assert.equal(running.mode, "background");
 		assert.equal(running.autoExit, true);

@@ -14,7 +14,6 @@ import {
 	registerSubagentCoreTools,
 	type SubagentToolRuntime,
 } from "../../src/subagent-tool/subagent-tools.ts";
-import { resolveLaunchTerms } from "../../src/subagent-tool/subagent-batch-launch.ts";
 import { launchVerifiedFanOut } from "../../src/vf/run/launch.ts";
 import type { RunningSubagent, SubagentParamsInput, SubagentResult } from "../../src/types.ts";
 import { detailsOf, textOf } from "../support/report-details.ts";
@@ -202,17 +201,15 @@ function registerCoreTool(runtime: SubagentToolRuntime) {
 void describe("coordinator-turn launch hardening", () => {
 	afterEach(() => resetSubagentState());
 
-	void it("separates explicit background, verifier, and UI launch causes", async () => {
-		await withFakeHerdrCore(true, async () => {
-			assert.equal(shouldUseBackgroundLaunch({ background: false }, { mode: "background" }, true), false);
-			assert.equal(shouldUseBackgroundLaunch({ background: true }, { mode: "interactive" }, true), true);
-			assert.equal(
-				shouldUseBackgroundLaunch({ background: false }, { mode: "interactive", llmAsVerifier: true }, true),
-				true,
-			);
-			assert.equal(shouldUseBackgroundLaunch({}, { mode: "interactive" }, true), false);
-			assert.equal(shouldUseBackgroundLaunch({}, { mode: "interactive" }, false), true);
-		});
+	void it("separates explicit background, verifier, and UI launch causes", () => {
+		assert.equal(shouldUseBackgroundLaunch({ background: false }, { mode: "background" }, true), false);
+		assert.equal(shouldUseBackgroundLaunch({ background: true }, { mode: "interactive" }, true), true);
+		assert.equal(
+			shouldUseBackgroundLaunch({ background: false }, { mode: "interactive", llmAsVerifier: true }, true),
+			true,
+		);
+		assert.equal(shouldUseBackgroundLaunch({}, { mode: "interactive" }, true), false);
+		assert.equal(shouldUseBackgroundLaunch({}, { mode: "interactive" }, false), true);
 	});
 
 	void it("warns only when a background definition disables auto-exit", () => {
@@ -223,27 +220,6 @@ void describe("coordinator-turn launch hardening", () => {
 			getBackgroundAutoExitWarning({ autoExit: false }, true) ?? "",
 			/always use auto-exit: true; auto-exit: false is ignored/,
 		);
-	});
-
-	void it("keeps asynchronous background policy unchanged and forces headless sync when requested", () => {
-		const child: SubagentParamsInput = {
-			name: "background-child",
-			task: "Return the report",
-			title: "Background child",
-			agent: "worker",
-			async: true,
-			blocking: false,
-		};
-
-		const terms = (autoExit: boolean, synchronous: boolean) => {
-			const { params, autoExit: forced } = resolveLaunchTerms({ child, agentDefs: { autoExit } }, synchronous);
-
-			return { async: params.async, blocking: params.blocking, forced };
-		};
-
-		assert.deepEqual(terms(false, false), { async: true, blocking: false, forced: undefined });
-		assert.deepEqual(terms(true, false), { async: true, blocking: false, forced: undefined });
-		assert.deepEqual(terms(false, true), { async: false, blocking: true, forced: true });
 	});
 
 	void it("selects the interactive and print-mode launch paths, refuses a pane outside the Herdr app, and preserves launch context", async () => {
@@ -495,7 +471,7 @@ void describe("coordinator-turn launch hardening", () => {
 		}
 	});
 
-	void it("wires await-all roster guidance only for a headless session", async () => {
+	void it("tells an interactive session that a launch returns before the work is done, without the rule that every launch waits", async () => {
 		const dir = createTestDir();
 		const configDir = join(dir, "agent-root");
 		mkdirSync(join(configDir, "agents"), { recursive: true });

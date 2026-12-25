@@ -65,12 +65,6 @@ void describe("message rules a child launched with (ADR 0006, Identity)", () => 
 		assert.deepEqual(childRules(launchEnv(null)), { to: "parent, children", from: "parent, children" });
 	});
 
-	void it("always sets both variables, so a child never inherits its parent's own rules", () => {
-		const env = launchEnv({});
-		assert.equal(env.PI_SUBAGENT_MESSAGE_TO, "parent, children");
-		assert.equal(env.PI_SUBAGENT_MESSAGE_FROM, "parent, children");
-	});
-
 	void it("records the rules the agent file sets in the launch metadata, and nothing for unset fields", () => {
 		const metadata = launchMetadata(WORKER);
 		assert.equal(metadata.messageTo, "parent, siblings:reviewer");

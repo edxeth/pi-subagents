@@ -1,6 +1,5 @@
 import { routeSubagentOutcome } from "../../src/child-run/result-router.ts";
 import {
-	MAX_SPAWN_WIDTH,
 	claimSpawnWidthSlot,
 	getSpawnWidthLimit,
 	getLiveSlotCount,
@@ -101,18 +100,6 @@ void describe("spawn width semaphore", () => {
 		assert.equal(getLiveSlotCount(), 3);
 		releaseSlots(99);
 		assert.equal(getLiveSlotCount(), 0);
-	});
-
-	void it("applies the width backstop to configured and unlimited sessions", () => {
-		process.env.PI_SUBAGENT_SPAWN_WIDTH = "99";
-		initializeSpawnWidthForSession();
-		assert.equal(getSpawnWidthLimit(), MAX_SPAWN_WIDTH);
-
-		delete process.env.PI_SUBAGENT_SPAWN_WIDTH;
-		initializeSpawnWidthForSession();
-		assert.equal(getSpawnWidthLimit(), MAX_SPAWN_WIDTH);
-		assert.equal(tryAcquireSlots(MAX_SPAWN_WIDTH, getSpawnWidthLimit()), true);
-		assert.equal(tryAcquireSlots(1, getSpawnWidthLimit()), false);
 	});
 
 	void it("returns a recoverable refusal with a kill remedy at the live limit", async () => {

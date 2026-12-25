@@ -80,7 +80,7 @@ function buildSubagentLaunchContext({ ctx, pi }: LaunchCall, autoExit: true | un
 	} satisfies SubagentLaunchContext;
 }
 
-export function resolveLaunchTerms(
+function resolveLaunchTerms(
 	{ child, agentDefs }: Pick<PreparedChildLaunch, "child" | "agentDefs">,
 	synchronous: boolean,
 ) {

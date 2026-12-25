@@ -4,12 +4,12 @@ import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/resu
 import { restartSubagentForTimeoutWrapUp } from "../../src/launch/process/timeout-wrap-up.ts";
 import type { PersistedSubagentLaunchMetadata } from "../../src/session/session-files.ts";
 import type { RunningSubagent } from "../../src/types.ts";
+import { untilChildExits } from "../support/child-exit.ts";
 import {
 	assert,
 	createTestDir,
 	afterEach,
 	describe,
-	existsSync,
 	it,
 	join,
 	readFileSync,
@@ -51,23 +51,6 @@ function createResumeRuntime() {
 }
 
 isolateAmbientSpawnGrant();
-
-async function readNonEmptyFileEventually(path: string) {
-	let lastText = "";
-
-	for (let attempt = 0; attempt < 50; attempt++) {
-		if (existsSync(path)) {
-			lastText = readFileSync(path, "utf8");
-
-			if (lastText.trim().length > 0) return lastText;
-		}
-
-		// oxlint-disable-next-line no-await-in-loop -- poll: each read must follow the previous delay so the 0.5s budget bounds the wait.
-		await new Promise((resolve) => setTimeout(resolve, 10));
-	}
-
-	throw new Error(`Timed out waiting for ${path}; last content: ${lastText}`);
-}
 
 function writeCapturePi(dir: string, envLog: string) {
 	return writeExecutable(
@@ -111,12 +94,15 @@ async function resumeAndCapture(dir: string, skills: string | undefined) {
 		if (skills) metadata.skills = skills;
 
 		await writeLaunchMetadataEntry(sessionFile, metadata);
-		await resumeSubagentSession(
+
+		const running = await resumeSubagentSession(
 			{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "Visibility env probe." },
 			createResumeRuntime(),
 		);
 
-		return (await readNonEmptyFileEventually(envLog)).trim();
+		await untilChildExits(running.childProcess);
+
+		return readFileSync(envLog, "utf8");
 	} finally {
 		if (originalCommand == null) delete process.env.PI_SUBAGENT_PI_COMMAND;
 		else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
@@ -207,16 +193,9 @@ void describe("skill visibility env on resume and timeout wrap-up", () => {
 			// oxlint-disable-next-line no-await-in-loop -- sequential skill-variant probes: each restart owns the PI command env.
 			await restartSubagentForTimeoutWrapUp(running);
 
-			const childProcess = running.childProcess;
-			assert.ok(childProcess);
-
-			// oxlint-disable-next-line no-await-in-loop -- the env log only exists after this child exits, before the next variant starts.
-			await new Promise((resolve) => childProcess.once("exit", resolve));
-			assert.match(
-				// oxlint-disable-next-line no-await-in-loop -- the env log only exists after this child exits, before the next variant starts.
-				(await readNonEmptyFileEventually(envLog)).trim(),
-				skills === "tdd" ? /^V=(|UNSET)$/ : /^V=context7=auto$/,
-			);
+			// oxlint-disable-next-line no-await-in-loop -- the env log is complete once this child exited, before the next variant starts.
+			await untilChildExits(running.childProcess);
+			assert.match(readFileSync(envLog, "utf8"), skills === "tdd" ? /^V=(|UNSET)$/ : /^V=context7=auto$/);
 		}
 	});
 });

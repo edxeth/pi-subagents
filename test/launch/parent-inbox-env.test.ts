@@ -1,4 +1,3 @@
-import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { launchBackgroundSubagentWithRuntime } from "../../src/launch/process/background.ts";
@@ -10,6 +9,7 @@ import { restartSubagentForTimeoutWrapUp } from "../../src/launch/process/timeou
 import type { SpawnPolicyResult } from "../../src/launch/spawn-policy.ts";
 import type { StoredSubagentLaunchMetadata } from "../../src/session/session-files.ts";
 import type { RunningSubagent } from "../../src/types.ts";
+import { untilChildExits } from "../support/child-exit.ts";
 import {
 	afterEach,
 	assert,
@@ -173,9 +173,7 @@ process.stdin.on("end", () => {});
 
 	try {
 		await restartSubagentForTimeoutWrapUp(record);
-		assert.ok(record.childProcess);
-		record.childProcess.ref();
-		await once(record.childProcess, "exit");
+		await untilChildExits(record.childProcess);
 		assert.ok(existsSync(captured), "the stand-in for pi ran");
 
 		const childEnv: Record<string, string> = JSON.parse(readFileSync(captured, "utf8"));
@@ -287,9 +285,7 @@ void describe("the parent's inbox in a child's environment (ADR 0006, Parent inb
 				{ getContextWindow: () => undefined },
 			);
 
-			running.childProcess?.ref();
-
-			if (running.childProcess && running.childProcess.exitCode === null) await once(running.childProcess, "exit");
+			await untilChildExits(running.childProcess);
 
 			assert.equal(running.parentInbox, `${parentSession}.inbox`);
 			assert.equal(readFileSync(captured, "utf8"), `${parentSession}.inbox`);
@@ -424,9 +420,7 @@ void describe("the run usage report file in a child's environment (ADR 0010)", (
 				{ getContextWindow: () => undefined },
 			);
 
-			running.childProcess?.ref();
-
-			if (running.childProcess && running.childProcess.exitCode === null) await once(running.childProcess, "exit");
+			await untilChildExits(running.childProcess);
 
 			const launched = readFileSync(captured, "utf8");
 			assert.ok(launched.startsWith(`${running.sessionFile}.run-usage-`), launched);

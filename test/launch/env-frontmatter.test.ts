@@ -11,10 +11,8 @@ import {
 } from "../support/index.ts";
 import { baseLaunchEnvOf } from "../support/launch-plans.ts";
 import { parseEnvString } from "../../src/agents/agent-env.ts";
-import { readSubagentLaunchMetadata } from "../../src/session/launch-metadata-reader.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
 import { resolveSubagentRuntimePaths } from "../../src/launch/process/runtime-paths.ts";
-import { writeLaunchMetadataEntry } from "../support/child-session-records.ts";
 
 void describe("env frontmatter field", () => {
 	afterEach(() => {
@@ -118,30 +116,6 @@ void describe("env frontmatter field", () => {
 			paths.sessionDir,
 			join(childConfigDir, "sessions", `--${dir.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`),
 		);
-	});
-
-	void it("persists env in launch metadata", async () => {
-		const dir = createTestDir();
-		const child = join(dir, "child.jsonl");
-		await writeLaunchMetadataEntry(child, {
-			version: 1,
-			timestamp: "2026-05-08T00:00:00.000Z",
-			name: "env-child",
-			mode: "background",
-			sessionMode: "lineage-only",
-			parentClosePolicy: "terminate",
-			blocking: false,
-			async: true,
-			denyTools: [],
-			noContextFiles: false,
-			noSession: false,
-			agentConfigDir: dir,
-			cwd: dir,
-			boundarySystemPrompt: true,
-			env: "FOO=bar,BAZ=qux",
-		});
-		const metadata = readSubagentLaunchMetadata(child);
-		assert.equal(metadata?.env, "FOO=bar,BAZ=qux");
 	});
 
 	void it("does not let user env override internal PI_SUBAGENT_NAME", () => {

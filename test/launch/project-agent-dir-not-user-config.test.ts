@@ -1,4 +1,3 @@
-import { once } from "node:events";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach } from "node:test";
@@ -7,6 +6,7 @@ import { buildResumeEnvVars } from "../../src/resume/resume-env.ts";
 import { restartSubagentForTimeoutWrapUp } from "../../src/launch/process/timeout-wrap-up.ts";
 import type { StoredSubagentLaunchMetadata } from "../../src/session/session-files.ts";
 import type { RunningSubagent } from "../../src/types.ts";
+import { untilChildExits } from "../support/child-exit.ts";
 import { assert, createTestDir, describe, it, writeExecutable } from "../support/index.ts";
 import { resolveSubagentRuntimePaths } from "../../src/launch/process/runtime-paths.ts";
 
@@ -106,9 +106,7 @@ process.stdin.resume();
 
 	try {
 		await restartSubagentForTimeoutWrapUp(record);
-		assert.ok(record.childProcess);
-		record.childProcess.ref();
-		await once(record.childProcess, "exit");
+		await untilChildExits(record.childProcess);
 	} finally {
 		if (savedCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
 		else process.env.PI_SUBAGENT_PI_COMMAND = savedCommand;

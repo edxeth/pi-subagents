@@ -1,4 +1,3 @@
-import { once } from "node:events";
 import { join } from "node:path";
 import { launchBackgroundSubagentWithRuntime } from "../../src/launch/process/background.ts";
 import { SUBAGENTS_EXTENSION_PATH } from "../../src/launch/extensions.ts";
@@ -6,6 +5,7 @@ import { resumeSubagentSession } from "../../src/resume/resume-service.ts";
 import { restartSubagentForTimeoutWrapUp } from "../../src/launch/process/timeout-wrap-up.ts";
 import type { JsonObject } from "../../src/session/session-json.ts";
 import type { RunningSubagent } from "../../src/types.ts";
+import { untilChildExits } from "../support/child-exit.ts";
 import {
 	afterEach,
 	assert,
@@ -65,13 +65,6 @@ fs.renameSync(${JSON.stringify(captured)} + ".tmp", ${JSON.stringify(captured)})
 	};
 }
 
-async function exited(child: RunningSubagent["childProcess"]) {
-	if (!child) return;
-	child.ref();
-
-	if (child.exitCode === null && child.signalCode === null) await once(child, "exit");
-}
-
 function loadsSubagentsExtension(argv: string[]) {
 	return argv.some((arg, index) => arg === SUBAGENTS_EXTENSION_PATH && argv[index - 1] === "-e");
 }
@@ -102,7 +95,7 @@ async function launchAgent(frontmatter: string) {
 		{ getContextWindow: () => undefined },
 	);
 
-	await exited(running.childProcess);
+	await untilChildExits(running.childProcess);
 
 	return read();
 }
@@ -133,7 +126,7 @@ void describe("exec_command opt-in for a child that cannot spawn (tools: names i
 		}
 	});
 
-	void it("leaves exec_command of a spawning child to pi-subagents itself, as before", async () => {
+	void it("leaves exec_command of a spawning child to pi-subagents itself", async () => {
 		const launch = await launchAgent(
 			"spawning: true\nextensions: ./some-extension.ts\ntools: read, bash, exec_command",
 		);
@@ -142,7 +135,7 @@ void describe("exec_command opt-in for a child that cannot spawn (tools: names i
 		assert.equal(loadsSubagentsExtension(launch.argv), true, launch.argv.join(" "));
 	});
 
-	void it("keeps today's launch when tools: does not name exec_command, also against an inherited opt-in", async () => {
+	void it("does not opt in when tools: does not name exec_command, also against an inherited opt-in", async () => {
 		setEnv(OPT_IN, "1");
 		const launch = await launchAgent(`${NON_SPAWNING}\ntools: read, bash, codemode`);
 
@@ -214,7 +207,7 @@ async function resumeWith(metadata: JsonObject) {
 		RESUME_RUNTIME,
 	);
 
-	await exited(running.childProcess);
+	await untilChildExits(running.childProcess);
 
 	return read();
 }
@@ -227,7 +220,7 @@ void describe("exec_command opt-in for a child that cannot spawn: resume", () =>
 		assert.equal(loadsSubagentsExtension(launch.argv), false, launch.argv.join(" "));
 	});
 
-	void it("keeps today's resume without the entry, and with exec_command denied", async () => {
+	void it("does not opt in on a resume without the entry, or with exec_command denied", async () => {
 		setEnv(OPT_IN, "1");
 
 		for (const metadata of [
@@ -285,7 +278,7 @@ void describe("exec_command opt-in for a child that cannot spawn: timeout wrap-u
 		};
 
 		await restartSubagentForTimeoutWrapUp(record);
-		await exited(record.childProcess);
+		await untilChildExits(record.childProcess);
 		const launch = read();
 
 		assert.equal(launch.optIn, "");

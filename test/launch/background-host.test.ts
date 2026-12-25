@@ -4,6 +4,7 @@ import { EventEmitter, once } from "node:events";
 import { hostname } from "node:os";
 import { existsSync, mkdirSync, mkdtempSync, renameSync } from "node:fs";
 import { mock } from "node:test";
+import { type HostedTerminalCore, sweepOrphanedHostedTerminals } from "../../src/mux/herdr-core-cleanup.ts";
 import { HerdrCoreTerminalProcess } from "../../src/mux/herdr-core-process.ts";
 import { startBackgroundChild } from "../../src/launch/process/background-child.ts";
 import { launchBackgroundSubagentWithRuntime } from "../../src/launch/process/background.ts";
@@ -128,6 +129,17 @@ function startChild(start: BackgroundStart[1], gate?: BackgroundStart[2]) {
 	return { child, running };
 }
 
+const noSweepInFlight = async () => {
+	throw new Error("the hosted start left no sweep in flight to join");
+};
+
+const REFUSING_CORE: HostedTerminalCore = {
+	listFinished: noSweepInFlight,
+	get: noSweepInFlight,
+	remove: noSweepInFlight,
+	startDetached: noSweepInFlight,
+};
+
 void describe("background children in herdr-core terminals", () => {
 	void it("runs the child in a terminal of its own under the parent's, with the launch environment and no input", async () => {
 		const { dir, logFile } = useHostedFakes();
@@ -205,12 +217,10 @@ void describe("background children in herdr-core terminals", () => {
 		});
 
 		assert.equal(running.hostedTerminal, "t7");
-		await exitOf(child);
-		await waitUntil(
-			() => herdrCoreCalls(logFile).includes("ls --all --json --label pi-subagents.background.v1=1"),
-			"the sweep's listing of hosted terminals",
-			3000,
-		);
+		const exited = exitOf(child);
+		await sweepOrphanedHostedTerminals(REFUSING_CORE);
+		assert.ok(herdrCoreCalls(logFile).includes("ls --all --json --label pi-subagents.background.v1=1"));
+		await exited;
 	});
 
 	void it("lets a continue child outlive the parent's terminal", async () => {
