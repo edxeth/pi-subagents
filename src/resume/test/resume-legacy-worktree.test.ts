@@ -7,16 +7,15 @@ import {
 	createTestDir,
 	describe,
 	existsSync,
-	hasNonWhitespace,
 	it,
 	join,
 	mkdirSync,
 	readFileSync,
-	readNonEmptyFileEventually,
 	SESSION_HEADER,
 	writeExecutable,
 	writeFileSync,
 } from "../../../test/support/index.ts";
+import { readWhenChildClosed } from "../../../test/support/child-process-end.ts";
 import { writeLaunchMetadataEntry } from "../../../test/support/child-session-records.ts";
 
 isolateAmbientSpawnGrant();
@@ -72,12 +71,12 @@ async function resumeLogged(sessionFile: string, childLog: string) {
 		].join("\n"),
 	);
 
-	await resumeSubagentSession(
+	const running = await resumeSubagentSession(
 		{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "Continue." },
 		createResumeRuntime(),
 	);
 
-	return readNonEmptyFileEventually(childLog, (text) => hasNonWhitespace(text) && text.includes("ARGV="));
+	return readWhenChildClosed(running, childLog);
 }
 
 void describe("resuming a session launched before child worktrees", () => {

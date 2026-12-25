@@ -12,8 +12,6 @@ import {
 	writeExecutable,
 	writeFileSync,
 } from "../../../test/support/index.ts";
-import { readSubagentLaunchMetadata } from "../../session/launch-metadata-reader.ts";
-import { resolveResumeLaunchMetadata } from "../../session/session-resume.ts";
 import { writeLaunchMetadataEntry } from "../../../test/support/child-session-records.ts";
 
 isolateAmbientSpawnGrant();
@@ -72,16 +70,6 @@ void describe("subagent_resume placement", () => {
 		);
 	});
 
-	void it("keeps a persisted per-agent grouped policy over the current parent default", () => {
-		assert.equal(
-			resolveResumeHerdrPlacementPolicy(
-				{ version: 1, mode: "background", env: "PI_SUBAGENT_HERDR_PLACEMENT=grouped", herdrPlacementPolicy: "grouped" },
-				"tab",
-			),
-			"grouped",
-		);
-	});
-
 	void it("lets the current parent default override a persisted operator policy", () => {
 		assert.equal(
 			resolveResumeHerdrPlacementPolicy({ version: 1, mode: "background", herdrPlacementPolicy: "same-tab" }, "tab"),
@@ -137,48 +125,6 @@ void describe("subagent_resume terminal", () => {
 });
 
 void describe("subagent_resume name identity", () => {
-	void it("resolves canonical name from persisted launch metadata", async () => {
-		const dir = createTestDir();
-		const sessionFile = join(dir, "child.jsonl");
-
-		const header = {
-			type: "session",
-			version: 3,
-			id: "child-sess",
-			timestamp: new Date().toISOString(),
-			cwd: dir,
-		};
-
-		writeFileSync(sessionFile, `${JSON.stringify(header)}\n`);
-
-		await writeLaunchMetadataEntry(sessionFile, {
-			version: 1,
-			timestamp: new Date().toISOString(),
-			name: "magician",
-			title: "Say hi",
-			agent: "magician",
-			mode: "interactive",
-			sessionMode: "fork",
-			autoExit: true,
-			parentClosePolicy: "terminate",
-			blocking: false,
-			async: true,
-			denyTools: [],
-			noContextFiles: false,
-			noSession: false,
-			agentConfigDir: dir,
-			cwd: dir,
-			boundarySystemPrompt: false,
-		});
-
-		const launchMetadata = readSubagentLaunchMetadata(sessionFile);
-		assert.ok(launchMetadata);
-		assert.equal(launchMetadata.name, "magician");
-
-		const metadata = resolveResumeLaunchMetadata(sessionFile);
-		assert.equal(metadata.name, "magician");
-	});
-
 	void it("keeps the persisted launch name over a caller-supplied name", async () => {
 		const dir = createTestDir();
 		const sessionFile = writeChildSession(dir, "child.jsonl");

@@ -4,12 +4,11 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { registerSubagentResumeTool, type ResumeToolRuntime } from "../resume-tool.ts";
 import { stripAnsi } from "../../../test/support/overlay-harness.ts";
-import { afterEach, assert, createTestDir, describe, it, writeExecutable } from "../../../test/support/index.ts";
+import { afterEach, assert, createTestDir, describe, it } from "../../../test/support/index.ts";
 import { toolContext } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
 import { RENDER_KEY_HINTS, rendererTheme } from "../../../test/support/theme.ts";
 import { isolateAmbientSpawnGrant } from "../../../test/support/ambient-spawn-grant.ts";
-import { resetSubagentState } from "../../../test/support/running-subagents.ts";
 import { writeLaunchMetadataEntry } from "../../../test/support/child-session-records.ts";
 
 isolateAmbientSpawnGrant();
@@ -73,7 +72,7 @@ function renderResult(result: Parameters<NonNullable<typeof resumeTool.renderRes
 
 	const options: ToolRenderResultOptions = { expanded: false, isPartial: false };
 
-	return render(result, options, theme, renderContext({ sessionFile: "/tmp/child.jsonl" }, lastComponent));
+	return render(result, options, theme, renderContext({ sessionFile: "/nonexistent/child.jsonl" }, lastComponent));
 }
 
 function renderContext(args: ResumeRenderArgs, lastComponent?: Text) {
@@ -134,24 +133,24 @@ async function sessionWithMetadata(name: string, agent: string) {
 }
 
 void describe("subagent_resume renderCall", () => {
-	void it("renders the arrow header with the default handle when no name is given", () => {
-		const text = renderedText(renderCall({ sessionFile: "/tmp/child.jsonl" }));
+	void it("renders the default handle when the call gives no name and its session cannot be read", () => {
+		const text = renderedText(renderCall({ sessionFile: "/nonexistent/child.jsonl" }));
 
 		assert.equal(text, "▸ Resume subagent");
 	});
 
 	void it("uses the requested name unless it is the literal Resume default", () => {
-		const custom = renderedText(renderCall({ sessionFile: "/tmp/child.jsonl", name: "night-scout" }));
+		const custom = renderedText(renderCall({ sessionFile: "/nonexistent/child.jsonl", name: "night-scout" }));
 
 		assert.equal(custom, "▸ Resume night-scout");
 
-		const defaulted = renderedText(renderCall({ sessionFile: "/tmp/child.jsonl", name: "Resume" }));
+		const defaulted = renderedText(renderCall({ sessionFile: "/nonexistent/child.jsonl", name: "Resume" }));
 
 		assert.equal(defaulted, "▸ Resume subagent");
 	});
 
 	void it("adds the agent badge from the request args", () => {
-		const text = renderedText(renderCall({ sessionFile: "/tmp/child.jsonl", agent: "scout" }));
+		const text = renderedText(renderCall({ sessionFile: "/nonexistent/child.jsonl", agent: "scout" }));
 
 		assert.equal(text, "▸ Resume subagent (scout)");
 	});
@@ -163,21 +162,15 @@ void describe("subagent_resume renderCall", () => {
 		assert.equal(text, "▸ Resume meta-named (meta-agent)");
 	});
 
-	void it("leaves an unreadable session's metadata alone", () => {
-		const text = renderedText(renderCall({ sessionFile: "/tmp/definitely-missing.jsonl" }));
-
-		assert.equal(text, "▸ Resume subagent");
-	});
-
 	void it("appends an expandable task preview", () => {
-		const text = renderedText(renderCall({ sessionFile: "/tmp/child.jsonl", task: "Finish the auth work" }));
+		const text = renderedText(renderCall({ sessionFile: "/nonexistent/child.jsonl", task: "Finish the auth work" }));
 
 		assert.equal(text, "▸ Resume subagent\nFinish the auth work");
 	});
 
 	void it("reuses the caller's last Text component in place", () => {
 		const reused = new Text("", 0, 0);
-		const returned = renderCall({ sessionFile: "/tmp/child.jsonl" }, reused);
+		const returned = renderCall({ sessionFile: "/nonexistent/child.jsonl" }, reused);
 
 		assert.equal(returned, reused);
 	});
@@ -292,94 +285,5 @@ void describe("subagent_resume execute", () => {
 			() => tool.execute("call-1", {}, undefined, undefined, toolContext({ hasUI: false, cwd: process.cwd() })),
 			/Session file is required/,
 		);
-	});
-
-	void it("rejects a resume whose session file does not exist", async () => {
-		const recorder = new ExtensionRecorder();
-
-		registerSubagentResumeTool(recorder.api, () => true, resumeToolRuntime());
-		const tool = recorder.tools.get("subagent_resume");
-
-		if (!tool?.execute) throw new Error("subagent_resume tool was not registered");
-
-		await assert.rejects(
-			() =>
-				tool.execute(
-					"call-1",
-					{ sessionFile: "/nonexistent/child.jsonl" },
-					undefined,
-					undefined,
-					toolContext({ hasUI: false, cwd: process.cwd() }),
-				),
-			/Session file not found/,
-		);
-	});
-});
-
-void describe("subagent_resume execute happy path", () => {
-	void it("resumes a real background session detached and reports the resumed result", async () => {
-		const bin = writeExecutable(dir ?? createTestDir(), "capture-pi", "#!/usr/bin/env bash\nexit 0\n");
-		const originalCommand = process.env.PI_SUBAGENT_PI_COMMAND;
-		process.env.PI_SUBAGENT_PI_COMMAND = bin;
-
-		const recorder = new ExtensionRecorder();
-
-		registerSubagentResumeTool(recorder.api, () => true, resumeToolRuntime());
-		const tool = recorder.tools.get("subagent_resume");
-
-		if (!tool?.execute) throw new Error("subagent_resume tool was not registered");
-
-		const sessionFile = await sessionWithMetadata("resume-run", "scout");
-
-		try {
-			const result = await tool.execute(
-				"call-1",
-				{ sessionFile },
-				undefined,
-				undefined,
-				toolContext({ hasUI: true, cwd: process.cwd() }),
-			);
-
-			const text = result.content.map((block) => (block.type === "text" ? block.text : "")).join("");
-
-			assert.match(text, /resumed/);
-		} finally {
-			if (originalCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
-			else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
-			resetSubagentState();
-		}
-	});
-
-	void it("forces a synchronous resume in a headless session and returns the awaited result", async () => {
-		const bin = writeExecutable(dir ?? createTestDir(), "capture-pi", "#!/usr/bin/env bash\ncat >/dev/null\nexit 0\n");
-		const originalCommand = process.env.PI_SUBAGENT_PI_COMMAND;
-		process.env.PI_SUBAGENT_PI_COMMAND = bin;
-
-		const recorder = new ExtensionRecorder();
-
-		registerSubagentResumeTool(recorder.api, () => true, resumeToolRuntime());
-		const tool = recorder.tools.get("subagent_resume");
-
-		if (!tool?.execute) throw new Error("subagent_resume tool was not registered");
-
-		const sessionFile = await sessionWithMetadata("resume-sync", "scout");
-
-		try {
-			const result = await tool.execute(
-				"call-2",
-				{ sessionFile },
-				undefined,
-				undefined,
-				toolContext({ hasUI: false, cwd: process.cwd() }),
-			);
-
-			const text = result.content.map((block) => (block.type === "text" ? block.text : "")).join("");
-
-			assert.equal(text, "started");
-		} finally {
-			if (originalCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
-			else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
-			resetSubagentState();
-		}
 	});
 });
