@@ -16,24 +16,12 @@ import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 
 export const SIGTERM_EXIT_CODE = 143;
 
-const RUN_MS = 60_000;
-
 // WARNING: compare the time the parent waited with nothing to do, never wall time: on a loaded machine its own last steps take longer than this.
 const PROMPT_EXIT_IDLE_MS = 5_000;
 
 const CHILD_TIMEOUT_SECONDS = 3;
 
 export const WATCHED_POLLS = 4;
-
-async function waitUntil(done: () => boolean, ms: number, what: string) {
-	const deadline = Date.now() + ms;
-
-	while (!done()) {
-		if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
-		// oxlint-disable-next-line no-await-in-loop -- polling: each attempt must follow the previous delay
-		await new Promise((resolve) => setTimeout(resolve, 50));
-	}
-}
 
 async function until(done: () => boolean) {
 	while (!done()) {
