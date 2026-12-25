@@ -5,6 +5,7 @@ import {
 	clearSubagentExitSidecar,
 	consumeSubagentExitSignal,
 	getSubagentExitSidecarPath,
+	type SubagentExitRecord,
 	writeSubagentExitSidecar,
 } from "../exit-sidecar.ts";
 import { assert, createTestDir } from "../../../test/support/index.ts";
@@ -34,8 +35,8 @@ void describe("subagent exit sidecars", () => {
 
 		for (const replacement of [
 			{ type: "done", outputTokens: 8 },
-			{ type: "ping", message: "help" },
-		]) {
+			{ type: "ping", name: "child", message: "help" },
+		] satisfies SubagentExitRecord[]) {
 			writeFileSync(exitFile, JSON.stringify({ type: "error", errorMessage: "transient" }));
 			writeSubagentExitSidecar(sessionFile, replacement, { supersede: true });
 			assert.deepEqual(JSON.parse(readFileSync(exitFile, "utf8")), replacement);
@@ -58,7 +59,7 @@ void describe("subagent exit sidecars", () => {
 		const dir = createTestDir();
 		const sessionFile = join(dir, "child.jsonl");
 		const exitFile = getSubagentExitSidecarPath(sessionFile);
-		const completion = { type: "done", outputTokens: 8 };
+		const completion: SubagentExitRecord = { type: "done", outputTokens: 8 };
 		writeFileSync(exitFile, "{truncated");
 
 		writeSubagentExitSidecar(sessionFile, completion, { supersede: true });

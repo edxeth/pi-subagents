@@ -8,9 +8,12 @@ import { type MockTimers, mock } from "node:test";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
 import { STOP_ESCALATION_MS } from "../../src/process/process-group-stop.ts";
 import { createProcessGroupInspector } from "../../src/process/process-group-liveness.ts";
-import { hasSubagentExitSidecar, writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
+import {
+	hasSubagentExitSidecar,
+	type SubagentExitRecord,
+	writeSubagentExitSidecar,
+} from "../../src/session/exit-sidecar.ts";
 import { writeSubagentProgressSidecar } from "../../src/session/progress-sidecar.ts";
-import type { JsonObject } from "../../src/session/session-json.ts";
 import { readSubagentTimeoutSidecar } from "../../src/child-run/timeout/timeout-sidecar.ts";
 import type { RunningSubagent, SubagentTimeoutBudget } from "../../src/types.ts";
 import {
@@ -170,7 +173,7 @@ function makeRuntime(
 	sessionFile: string,
 	options: {
 		exitCode?: number;
-		sidecar?: JsonObject | null;
+		sidecar?: SubagentExitRecord | null;
 		restartForTimeoutWrapUp?: (running: RunningSubagent) => Promise<void>;
 	} = {},
 ) {
@@ -183,7 +186,7 @@ function makeRuntime(
 			signals.push(signal);
 
 			if (signal !== "SIGTERM") return;
-			const sidecar = options.sidecar === undefined ? { type: "done" } : options.sidecar;
+			const sidecar = options.sidecar === undefined ? ({ type: "done" } as const) : options.sidecar;
 
 			if (sidecar) writeSubagentExitSidecar(sessionFile, sidecar);
 			child.emit("exit", options.exitCode ?? 0);

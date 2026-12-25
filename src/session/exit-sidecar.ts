@@ -2,7 +2,6 @@ import { existsSync, rmSync } from "node:fs";
 import { SUBAGENT_CONTEXT_PRESSURE_FAILURE_REASON, SUBAGENT_CONTEXT_PRESSURE_REASON } from "./completion-reason.ts";
 import {
 	isJsonObject,
-	type JsonObject,
 	type JsonValue,
 	parseJson,
 	readJsonNumber,
@@ -13,13 +12,27 @@ import { readSidecar, replaceSidecar, sessionSidecarPath } from "./session-sidec
 
 const COMPLETION_REASONS = [SUBAGENT_CONTEXT_PRESSURE_REASON, SUBAGENT_CONTEXT_PRESSURE_FAILURE_REASON] as const;
 
-export interface SubagentExitSignal {
-	reason: "done" | "ping" | "error";
-	exitCode: number;
+export type SubagentExitOutcome =
+	| { type: "done" }
+	| { type: "error"; errorMessage: string; stopReason?: "error" | "toolUse" }
+	| { type: "ping"; name: string; message: string };
+
+interface ExitFacts {
 	outputTokens?: number;
 	contextTokens?: number;
 	contextWindow?: number;
 	completionReason?: (typeof COMPLETION_REASONS)[number];
+}
+
+export type SubagentExitRecord = SubagentExitOutcome & ExitFacts;
+
+type FieldOf<Variant> = Variant extends unknown ? keyof Variant : never;
+
+type StoredExitRecord = { readonly [Field in FieldOf<SubagentExitRecord>]?: JsonValue };
+
+export interface SubagentExitSignal extends ExitFacts {
+	reason: SubagentExitOutcome["type"];
+	exitCode: number;
 	ping?: { name: string; message: string };
 	errorMessage?: string;
 }
@@ -45,21 +58,29 @@ function readExitRecord(sessionFile: string) {
 	}
 }
 
-export function writeSubagentExitSidecar(sessionFile: string, payload: JsonObject, opts?: { supersede?: boolean }) {
+function hasOutcome(record: StoredExitRecord, type: SubagentExitOutcome["type"]) {
+	return record.type === type;
+}
+
+export function writeSubagentExitSidecar(
+	sessionFile: string,
+	record: SubagentExitRecord,
+	opts?: { supersede?: boolean },
+) {
 	if (hasSubagentExitSidecar(sessionFile)) {
 		if (!opts?.supersede) return false;
 		const existing = readExitRecord(sessionFile);
 
-		if (existing !== null && (!isJsonObject(existing) || existing.type !== "error")) return false;
+		if (existing !== null && (!isJsonObject(existing) || !hasOutcome(existing, "error"))) return false;
 	}
 
-	replaceSidecar(getSubagentExitSidecarPath(sessionFile), JSON.stringify(payload));
+	replaceSidecar(getSubagentExitSidecarPath(sessionFile), JSON.stringify(record));
 
 	return true;
 }
 
-function decodeOutcome(data: JsonObject) {
-	if (data.type === "ping") {
+function decodeOutcome(data: StoredExitRecord) {
+	if (hasOutcome(data, "ping")) {
 		return {
 			reason: "ping",
 			exitCode: 0,
@@ -67,7 +88,7 @@ function decodeOutcome(data: JsonObject) {
 		} satisfies SubagentExitSignal;
 	}
 
-	if (data.type === "error") {
+	if (hasOutcome(data, "error")) {
 		const reported = readJsonString(data.errorMessage);
 
 		return {
@@ -80,7 +101,7 @@ function decodeOutcome(data: JsonObject) {
 	return { reason: "done", exitCode: 0 } satisfies SubagentExitSignal;
 }
 
-function decodeExitRecord(data: JsonObject) {
+function decodeExitRecord(data: StoredExitRecord) {
 	const signal: SubagentExitSignal = decodeOutcome(data);
 	const outputTokens = readJsonNumber(data.outputTokens);
 	const contextTokens = readJsonNumber(data.contextTokens);

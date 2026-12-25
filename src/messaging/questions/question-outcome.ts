@@ -1,5 +1,6 @@
 import { childName } from "../../launch-contract/child-launch-env.ts";
 import type { AgentSettledEvent, ExtensionAPI, MessageEndEvent } from "@earendil-works/pi-coding-agent";
+import type { SubagentExitOutcome } from "../../session/exit-sidecar.ts";
 import { createForcedExit, type ForcedExitDeps } from "./forced-exit.ts";
 import {
 	endAnswerWait,
@@ -14,7 +15,7 @@ const PARENT_READS_IT = "your parent reads it with your result and can resume yo
 
 export interface QuestionOutcomeDeps extends ForcedExitDeps {
 	writeExitSignal: (
-		outcome: { type: "ping"; name: string; message: string },
+		outcome: Extract<SubagentExitOutcome, { type: "ping" }>,
 		opts?: { supersede?: boolean },
 	) => "accepted" | "owned" | "no-session";
 	requestShutdown: (ctx: { shutdown: () => void }) => void;

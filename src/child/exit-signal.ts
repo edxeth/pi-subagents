@@ -5,8 +5,11 @@ import {
 	SUBAGENT_CONTEXT_PRESSURE_FAILURE_REASON,
 	SUBAGENT_CONTEXT_PRESSURE_REASON,
 } from "../session/completion-reason.ts";
-import { writeSubagentExitSidecar } from "../session/exit-sidecar.ts";
-import type { JsonObject } from "../session/session-json.ts";
+import {
+	type SubagentExitOutcome,
+	type SubagentExitRecord,
+	writeSubagentExitSidecar,
+} from "../session/exit-sidecar.ts";
 import { type SubagentContextUsage, usableContextUsage } from "./context-usage.ts";
 
 export type ShutdownContext = { shutdown: () => void };
@@ -16,22 +19,20 @@ export interface RunError {
 	stopReason: "error" | "toolUse";
 }
 
-type RunOutcome = { type: "done" } | ({ type: "error" } & RunError) | { type: "ping"; name: string; message: string };
-
 export interface ExitSignalDeps {
 	hasDeliveredFinalWarning(): boolean;
 	flushRunUsage(): void;
 }
 
 export interface ExitSignal {
-	write: (outcome: RunOutcome, opts?: { supersede?: boolean }) => "accepted" | "owned" | "no-session";
+	write: (outcome: SubagentExitOutcome, opts?: { supersede?: boolean }) => "accepted" | "owned" | "no-session";
 	finish: (ctx: ShutdownContext) => void;
 	fail: (ctx: ShutdownContext, error: RunError) => void;
 	recordShutdown: (unresolvedError: RunError | null) => void;
 }
 
 function errorOutcome({ errorMessage, stopReason }: RunError) {
-	return { type: "error", errorMessage, stopReason } satisfies RunOutcome;
+	return { type: "error", errorMessage, stopReason } satisfies SubagentExitOutcome;
 }
 
 export function requestShutdown(ctx: ShutdownContext) {
@@ -55,7 +56,7 @@ export function installExitSignal(pi: ExtensionAPI, deps: ExitSignalDeps) {
 		finalUsage = usableContextUsage(ctx) ?? finalUsage;
 	});
 
-	function completionReason(type: RunOutcome["type"], decidedByChild: boolean) {
+	function completionReason(type: SubagentExitOutcome["type"], decidedByChild: boolean) {
 		if (!deps.hasDeliveredFinalWarning()) return undefined;
 
 		if (type === "error") return SUBAGENT_CONTEXT_PRESSURE_FAILURE_REASON;
@@ -63,7 +64,7 @@ export function installExitSignal(pi: ExtensionAPI, deps: ExitSignalDeps) {
 		return type === "done" && decidedByChild ? SUBAGENT_CONTEXT_PRESSURE_REASON : undefined;
 	}
 
-	function record(outcome: RunOutcome, supersede: boolean, decidedByChild: boolean) {
+	function record(outcome: SubagentExitOutcome, supersede: boolean, decidedByChild: boolean) {
 		const sessionFile = childSessionFile();
 
 		if (!sessionFile) return "no-session" as const;
@@ -74,7 +75,7 @@ export function installExitSignal(pi: ExtensionAPI, deps: ExitSignalDeps) {
 			deps.flushRunUsage();
 		} catch {}
 
-		const sidecar: JsonObject = { ...outcome, outputTokens };
+		const sidecar: SubagentExitRecord = { ...outcome, outputTokens };
 
 		if (finalUsage) {
 			sidecar.contextTokens = finalUsage.tokens;

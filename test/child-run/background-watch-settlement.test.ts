@@ -171,7 +171,7 @@ void describe("background watch settlement", () => {
 		await advanceClock(2 * POLL_MS + 500);
 		assert.deepEqual(signals, ["SIGTERM"]);
 
-		writeSubagentExitSidecar(running.sessionFile, { type: "done", exitCode: 0 });
+		writeSubagentExitSidecar(running.sessionFile, { type: "done" });
 		child.emit("exit", 143);
 		const result = await watching;
 		assert.equal(result.summarySource, "watcher-reaped");

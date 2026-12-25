@@ -6,8 +6,7 @@ import { watchSubagentWithRuntime } from "../../src/child-run/watch/interactive-
 import { routeSubagentOutcome } from "../../src/child-run/result-router.ts";
 import { buildCompletedSubagentResult, cacheCompletedSubagentResult } from "../../src/child-run/state.ts";
 import type { PollResult } from "../../src/mux/poll.ts";
-import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
-import type { JsonObject } from "../../src/session/session-json.ts";
+import { type SubagentExitRecord, writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { ChildWithPid } from "../support/child-with-pid.ts";
 import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSync } from "../support/index.ts";
@@ -108,7 +107,7 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 		for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 	});
 
-	for (const sidecar of [{ type: "done" }, NEEDS_INPUT] satisfies JsonObject[]) {
+	for (const sidecar of [{ type: "done" }, NEEDS_INPUT] satisfies SubagentExitRecord[]) {
 		void it(`row 1: a background child the parent stops is cancelled, also when its sidecar says ${sidecar.type}`, async () => {
 			const sessionFile = makeSession();
 			const child = new ChildProcess();
@@ -137,7 +136,7 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 		});
 	}
 
-	for (const sidecar of [{ type: "done" }, NEEDS_INPUT] satisfies JsonObject[]) {
+	for (const sidecar of [{ type: "done" }, NEEDS_INPUT] satisfies SubagentExitRecord[]) {
 		void it(`row 1 over row 3: a background child stopped during its time-limit kill is cancelled, also when its sidecar says ${sidecar.type}`, async () => {
 			const sessionFile = makeSession();
 			const child = new ChildProcess();
@@ -356,7 +355,7 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 		});
 	}
 
-	const crashes: Array<{ recorded: JsonObject | null; winner: string }> = [
+	const crashes: Array<{ recorded: SubagentExitRecord | null; winner: string }> = [
 		{ recorded: NEEDS_INPUT, winner: "needs input" },
 		{ recorded: null, winner: "failed" },
 	];
@@ -384,7 +383,7 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 		});
 	}
 
-	const operatorCloses: Array<{ recorded: JsonObject; winner: string }> = [
+	const operatorCloses: Array<{ recorded: SubagentExitRecord; winner: string }> = [
 		{ recorded: NEEDS_INPUT, winner: "needs input" },
 		{ recorded: { type: "done" }, winner: "completed" },
 	];
