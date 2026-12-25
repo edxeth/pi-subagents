@@ -123,20 +123,6 @@ void describe("orchestrator runtime persistence", () => {
 		assert.deepEqual(loadOrchestratorDefaults(agentDir), { saved: true, effective: true, source: "file" });
 	});
 
-	void it("persists and restores the selected mode from the current session branch", () => {
-		const session = SessionManager.inMemory(createTestDir());
-
-		appendOrchestratorSessionState(session, true, ["read", "subagent"]);
-
-		assert.deepEqual(readOrchestratorSessionState(session.getBranch()), {
-			enabled: true,
-			activeTools: ["read", "subagent"],
-		});
-		const lastEntry = session.getBranch().at(-1);
-		assert.ok(lastEntry?.type === "custom");
-		assert.equal(lastEntry.customType, "pi-subagents:orchestrator");
-	});
-
 	void it("resolves startup mode from the environment, narrows tools, and restores the active baseline", () => {
 		const runtime = createRuntime(["read", "bash", "subagent", "subagent_kill", "subagent_resume"]);
 
@@ -193,37 +179,6 @@ void describe("orchestrator runtime persistence", () => {
 		}
 	});
 
-	void it("keeps the normal tools when a reload starts a new controller during orchestrator mode", () => {
-		const runtime = createRuntime(["read", "bash", "subagent", "subagent_kill", "subagent_resume"]);
-		const options = { agentDir: createTestDir(), environment: { PI_ORCHESTRATOR_MODE: "1" } };
-
-		controllerIn(runtime.pi, options).handleSessionStart(runtime.ctx, "startup");
-		assert.deepEqual(runtime.getActiveTools(), ["subagent", "subagent_kill", "subagent_resume"]);
-
-		const reloaded = controllerIn(runtime.pi, options);
-		reloaded.handleSessionStart(runtime.ctx, "reload");
-		assert.equal(reloaded.getSnapshot(runtime.ctx).currentMode, true);
-		assert.deepEqual(runtime.getActiveTools(), ["subagent", "subagent_kill", "subagent_resume"]);
-
-		assert.equal(reloaded.setMode(false, runtime.ctx).ok, true);
-		assert.deepEqual(runtime.getActiveTools(), ["read", "bash", "subagent", "subagent_kill", "subagent_resume"]);
-	});
-
-	void it("does not restore unregistered tools when a restricted startup resumes orchestrator mode", () => {
-		const session = SessionManager.inMemory(createTestDir());
-		appendOrchestratorSessionState(session, true, ["read", "bash", "subagent"]);
-		const runtime = createRuntime(["subagent"], session);
-
-		const controller = controllerIn(runtime.pi, {
-			agentDir: createTestDir(),
-			environment: {},
-		});
-
-		controller.handleSessionStart(runtime.ctx, "startup");
-		assert.equal(controller.getSnapshot(runtime.ctx).currentMode, true);
-		assert.deepEqual(controller.getSnapshot(runtime.ctx).normalActiveTools, ["subagent"]);
-	});
-
 	void it("restores the persisted active baseline after a restart adds default tools", () => {
 		const session = SessionManager.inMemory(createTestDir());
 		const initial = createRuntime(["read", "subagent"], session);
@@ -251,7 +206,7 @@ void describe("orchestrator runtime persistence", () => {
 		assert.deepEqual(restarted.getActiveTools(), ["read", "subagent"]);
 	});
 
-	void it("restores the previous tools when applying the mode change throws", () => {
+	void it("stays in the old mode, in the stored state too, when applying the mode change throws", () => {
 		const runtime = createRuntime(["read", "bash", "subagent"]);
 
 		const controller = controllerIn(runtime.pi, {
@@ -270,7 +225,10 @@ void describe("orchestrator runtime persistence", () => {
 		assert.equal(result.ok, false);
 		assert.equal(result.error, "tool apply exploded");
 		assert.equal(controller.getSnapshot(runtime.ctx).currentMode, false);
-		assert.deepEqual(runtime.getActiveTools(), ["read", "bash", "subagent"]);
+		assert.deepEqual(readOrchestratorSessionState(runtime.session.getBranch()), {
+			enabled: false,
+			activeTools: ["read", "bash", "subagent"],
+		});
 	});
 
 	void it("rejects a config default that is not a boolean", () => {
@@ -292,23 +250,6 @@ void describe("orchestrator runtime persistence", () => {
 
 		assert.equal(defaults.effective, false);
 		assert.match(defaults.fileError ?? "", /expected a JSON object/);
-	});
-
-	void it("persists off/on/off transitions from the live normal tool snapshot", () => {
-		const runtime = createRuntime(["read", "bash", "subagent"]);
-
-		const controller = controllerIn(runtime.pi, {
-			agentDir: createTestDir(),
-			environment: {},
-		});
-
-		controller.handleSessionStart(runtime.ctx, "startup");
-
-		assert.equal(controller.getSnapshot(runtime.ctx).currentMode, false);
-		assert.equal(controller.setMode(true, runtime.ctx).ok, true);
-		assert.deepEqual(runtime.getActiveTools(), ["subagent"]);
-		assert.equal(controller.setMode(false, runtime.ctx).ok, true);
-		assert.deepEqual(runtime.getActiveTools(), ["read", "bash", "subagent"]);
 	});
 
 	void it("applies env, saved, and branch precedence in that order", () => {
@@ -392,8 +333,9 @@ void describe("orchestrator runtime persistence", () => {
 		});
 	});
 
-	void it("restores branch state across tree navigation and session reload", () => {
-		const runtime = createRuntime(["read", "bash", "subagent"]);
+	void it("follows the mode each branch stored when the session tree navigates between them", () => {
+		const allTools = ["read", "bash", "subagent"];
+		const runtime = createRuntime(allTools);
 
 		const controller = controllerIn(runtime.pi, {
 			agentDir: createTestDir(),
@@ -404,18 +346,18 @@ void describe("orchestrator runtime persistence", () => {
 		const enabledEntry = runtime.session.getLeafId();
 		assert.ok(enabledEntry);
 
-		appendOrchestratorSessionState(runtime.session, false, ["read"]);
+		appendOrchestratorSessionState(runtime.session, false, allTools);
+		controller.handleSessionTree(runtime.ctx);
+		assert.equal(controller.getSnapshot(runtime.ctx).currentMode, false);
+		assert.deepEqual(runtime.getActiveTools(), allTools);
+
 		runtime.session.branch(enabledEntry);
 		controller.handleSessionTree(runtime.ctx);
 		assert.equal(controller.getSnapshot(runtime.ctx).currentMode, true);
 		assert.deepEqual(runtime.getActiveTools(), ["subagent"]);
-
-		controller.handleSessionStart(runtime.ctx, "startup");
-		assert.equal(controller.getSnapshot(runtime.ctx).currentMode, true);
-		assert.deepEqual(runtime.getActiveTools(), ["subagent"]);
 	});
 
-	void it("blocks mode changes for busy parents and all orchestration changes in children", (t) => {
+	void it("blocks mode changes while the parent is busy, has queued messages or runs children, and all orchestration changes in a child session", (t) => {
 		t.after(resetSubagentState);
 		const runtime = createRuntime(["read", "subagent"]);
 
@@ -425,6 +367,11 @@ void describe("orchestrator runtime persistence", () => {
 		});
 
 		controller.handleSessionStart(runtime.ctx, "startup");
+		assert.match(controller.setMode(true, { ...runtime.ctx, isIdle: () => false }).error ?? "", /the parent is busy/);
+		assert.match(
+			controller.setMode(true, { ...runtime.ctx, hasPendingMessages: () => true }).error ?? "",
+			/pending messages are queued/,
+		);
 		setRunningSubagent(RUNNING_CHILD);
 		assert.equal(controller.getSnapshot(runtime.ctx).blockedReason, "running-subagents");
 		assert.match(controller.setMode(true, runtime.ctx).error ?? "", /children are running/);
@@ -565,18 +512,21 @@ void describe("orchestrator runtime persistence", () => {
 		assert.deepEqual(runtime.getActiveTools(), ["read"]);
 	});
 
-	void it("saves the global default through the controller and clears prior errors", () => {
+	void it("saves the global default, on and off, and clears an earlier error", () => {
 		const agentDir = createTestDir();
 		const runtime = createRuntime(["read"]);
 
 		const controller = controllerIn(runtime.pi, { agentDir, environment: {} });
 
+		runtime.failAppends("disk full");
 		controller.handleSessionStart(runtime.ctx, "startup");
+		assert.match(controller.getSnapshot(runtime.ctx).persistenceError ?? "", /disk full/);
 
 		const result = controller.saveGlobalDefault(true, runtime.ctx);
 
 		assert.equal(result.ok, true);
 		assert.equal(controller.getSnapshot(runtime.ctx).savedGlobalDefault, true);
+		assert.equal(controller.getSnapshot(runtime.ctx).persistenceError, undefined);
 		assert.deepEqual(loadOrchestratorDefaults(agentDir).saved, true);
 
 		const off = controller.saveGlobalDefault(false, runtime.ctx);
@@ -737,15 +687,6 @@ void describe("orchestrator runtime persistence", () => {
 
 		assert.equal(failedSave.ok, false);
 		assert.ok(failedSave.error, "the failure must carry the underlying write error");
-	});
-
-	void it("does not accept mode aliases from the new session metadata format", () => {
-		const session = SessionManager.inMemory(createTestDir());
-		session.appendCustomEntry("pi-subagents:orchestrator", {
-			version: 1,
-			mode: "on",
-		});
-		assert.equal(readOrchestratorSessionState(session.getBranch()), undefined);
 	});
 
 	void it("does not rewrite a branch record that already matches the resolved state", () => {

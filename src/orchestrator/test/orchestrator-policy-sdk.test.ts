@@ -12,7 +12,6 @@ import {
 	createAgentSession,
 	DefaultResourceLoader,
 	type CreateAgentSessionOptions,
-	ModelRuntime,
 	SessionManager,
 	SettingsManager,
 	type ExtensionContext,
@@ -20,13 +19,14 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { createOrchestratorController, type OrchestratorController } from "../orchestrator-controller.ts";
 import { appendOrchestratorSessionState } from "../orchestrator-state.ts";
+import { createIsolatedModelRuntime } from "../../../test/support/model-runtime.ts";
+import { offlineEndpoint } from "../../../test/support/offline-endpoint.ts";
 
-const OFFLINE_MODEL: Model<Api> = {
+const OFFLINE_MODEL: Omit<Model<Api>, "baseUrl"> = {
 	id: "offline",
 	name: "Offline fixture",
 	provider: "offline",
 	api: "anthropic-messages",
-	baseUrl: "https://invalid.example",
 	reasoning: false,
 	input: ["text"],
 	contextWindow: 100_000,
@@ -58,13 +58,8 @@ async function createSdkHarness(
 
 	if (options.savedTools) appendOrchestratorSessionState(sessionManager, true, options.savedTools);
 
-	const modelRuntime = await ModelRuntime.create({
-		authPath: join(dir, "auth.json"),
-		modelsPath: null,
-		modelsStorePath: join(dir, "models-store.json"),
-		allowModelNetwork: false,
-		refreshOnCreate: false,
-	});
+	const { baseUrl } = await offlineEndpoint(t, "the orchestrator session");
+	const modelRuntime = await createIsolatedModelRuntime();
 
 	const reasons: SessionStartEvent["reason"][] = [];
 	let currentController: OrchestratorController | undefined;
@@ -108,7 +103,7 @@ async function createSdkHarness(
 		cwd: dir,
 		agentDir: dir,
 		modelRuntime,
-		model: OFFLINE_MODEL,
+		model: { ...OFFLINE_MODEL, baseUrl },
 		resourceLoader,
 		sessionManager,
 		settingsManager,

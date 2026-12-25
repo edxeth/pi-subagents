@@ -2,25 +2,6 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { rmSync } from "node:fs";
 import { visibleWidth } from "@earendil-works/pi-tui";
 
-type ReadonlySessionManagerLike = Pick<
-	SessionManager,
-	| "getCwd"
-	| "getSessionDir"
-	| "getSessionId"
-	| "getSessionFile"
-	| "getLeafId"
-	| "getLeafEntry"
-	| "getEntry"
-	| "getLabel"
-	| "getBranch"
-	| "buildContextEntries"
-	| "buildSessionProjection"
-	| "getHeader"
-	| "getEntries"
-	| "getTree"
-	| "getSessionName"
->;
-
 import type { OrchestratorController, OrchestratorSnapshot } from "../../src/orchestrator/orchestrator-controller.ts";
 import { readOrchestratorSessionState } from "../../src/orchestrator/orchestrator-state.ts";
 import {
@@ -28,7 +9,6 @@ import {
 	SubagentsOverlay,
 	type SubagentsOverlayResult,
 } from "../../src/manager/subagents-overlay.ts";
-import { getOrchestratorGuardMessage } from "../../src/orchestrator/orchestrator-guard.ts";
 import { renderOrchestrator } from "../../src/orchestrator/orchestrator-view.ts";
 import { registerSubagentsView } from "../../src/manager/subagents-view.ts";
 import { sessionShutdownEvent } from "../support/extension-events.ts";
@@ -55,10 +35,6 @@ const baseSnapshot: OrchestratorSnapshot = {
 	parentIdle: true,
 	blockedReason: null,
 };
-
-function guardSnapshot(blockedReason: OrchestratorSnapshot["blockedReason"]) {
-	return { ...baseSnapshot, blockedReason } satisfies OrchestratorSnapshot;
-}
 
 interface OrchestratorCalls {
 	setMode: boolean[];
@@ -294,7 +270,7 @@ void describe("orchestrator overlay", () => {
 			assert.match(renderText(overlay), /\[ Start \]/);
 			overlay.handleInput("\r");
 			assert.equal(getResult(), undefined);
-			assert.match(renderText(overlay), /parent.*busy|running|wait/i);
+			assert.match(renderText(overlay), /the parent is busy; wait or stop/);
 		} finally {
 			overlay.dispose();
 		}
@@ -361,53 +337,50 @@ void describe("orchestrator overlay", () => {
 		}
 	});
 
-	void it("renders the guard banner text for every blocked reason in every width band", () => {
-		const plainTheme = {
-			fg: (_tone: string, text: string) => text,
-			bg: (_color: string, text: string) => text,
-			bold: (text: string) => text,
-		};
+	void it("says why session changes are blocked, in the wording that fits each width and a short terminal", () => {
+		const cases = [
+			{
+				reason: "running-subagents",
+				narrow: "Busy: children",
+				mid: "Blocked: children running; wait or stop.",
+				wide: "Session changes unavailable: children are running; wait or stop explicitly.",
+				short: "Current session: Off · chi",
+			},
+			{
+				reason: "parent-busy",
+				narrow: "Busy: parent",
+				mid: "Blocked: parent busy; wait or stop.",
+				wide: "Session changes unavailable: the parent is busy; wait or stop explicitly.",
+				short: "Current session: Off · par",
+			},
+			{
+				reason: "pending-messages",
+				narrow: "Queued messages",
+				mid: "Blocked: pending messages; wait or stop.",
+				wide: "Session changes unavailable: pending messages are queued; wait or stop explicitly.",
+				short: "Current session: Off · mes",
+			},
+			{
+				reason: "child-session",
+				narrow: "Child session",
+				mid: "Blocked: child session; parent/global controls unavailable.",
+				wide: "Orchestrator controls unavailable: this is a child session; child sessions cannot change parent or global orchestration.",
+				short: "Current session: Off · chi",
+			},
+		] as const;
 
-		const reasons = ["running-subagents", "parent-busy", "pending-messages", "child-session"] as const;
+		const plainTheme = { fg: (_tone: string, text: string) => text, bg: (_color: string, text: string) => text };
 
-		const narrow = {
-			"running-subagents": "Busy: children",
-			"parent-busy": "Busy: parent",
-			"pending-messages": "Queued messages",
-			"child-session": "Child session",
-		};
+		for (const { reason, narrow, mid, wide, short } of cases) {
+			const shown = (width: number, height: number) =>
+				renderOrchestrator({ ...baseSnapshot, blockedReason: reason }, 0, 0, plainTheme, width, height)
+					.lines.map((line) => line.trim())
+					.join(" ");
 
-		const mid = {
-			"running-subagents": "children running",
-			"parent-busy": "parent busy; wait",
-			"pending-messages": "pending messages",
-			"child-session": "child session;",
-		};
-
-		for (const reason of reasons) {
-			const snap = guardSnapshot(reason);
-
-			const narrowOut = renderOrchestrator(snap, 0, 0, plainTheme, 18, 24).lines.join("\n");
-			assert.ok(narrowOut.includes(narrow[reason]), `narrow band must render the ${reason} banner`);
-
-			const midOut = renderOrchestrator(snap, 0, 0, plainTheme, 39, 24).lines.join("\n");
-			assert.ok(midOut.includes(mid[reason]), `mid band must render the ${reason} banner`);
-
-			const wideOut = renderOrchestrator(snap, 0, 0, plainTheme, 80, 24).lines.join("\n");
-			assert.ok(wideOut.length > 0, "wide band must render");
-
-			const compactOut = renderOrchestrator(snap, 0, 0, plainTheme, 31, 4).lines.join("\n");
-
-			const compactVisible = new Map([
-				["parent-busy", "par"],
-				["pending-messages", "mes"],
-			]);
-
-			const vis = compactVisible.get(reason);
-
-			if (vis !== undefined) {
-				assert.ok(compactOut.includes(vis), `compact status line must render the ${reason} guard text`);
-			}
+			assert.ok(shown(18, 24).includes(narrow), shown(18, 24));
+			assert.ok(shown(39, 24).includes(mid), shown(39, 24));
+			assert.ok(shown(80, 24).includes(wide), shown(80, 24));
+			assert.ok(shown(31, 4).startsWith(short), shown(31, 4));
 		}
 	});
 
@@ -560,7 +533,7 @@ void describe("subagents command bridge", () => {
 		mount.dispose();
 	});
 
-	void it("rechecks parent and child guards immediately before creating a fresh session", async () => {
+	void it("refuses a fresh session when the parent got busy or is a child session by the time the overlay closed", async () => {
 		const cases = [
 			{
 				blockedReason: "parent-busy" as const,
@@ -582,46 +555,23 @@ void describe("subagents command bridge", () => {
 			let newSessionCalls = 0;
 			const notifications: string[] = [];
 
+			const requestFreshSession = customResolving({ kind: "fresh-session", targetMode: true });
+
 			const ui = recordingUi({
 				notify: (message) => {
 					notifications.push(message);
 				},
-
-				custom: customResolving({
-					kind: "fresh-session",
-					targetMode: true,
-				}),
-			});
-
-			const delegate = SessionManager.inMemory();
-
-			const sessionManager: ReadonlySessionManagerLike = {
-				getCwd: () => delegate.getCwd(),
-				getSessionDir: () => delegate.getSessionDir(),
-				getSessionId: () => delegate.getSessionId(),
-				getSessionFile: () => {
+				custom: async () => {
 					setSnapshot(blocked);
 
-					return undefined;
+					return requestFreshSession();
 				},
-				getLeafId: () => delegate.getLeafId(),
-				getLeafEntry: () => delegate.getLeafEntry(),
-				getEntry: (id: string) => delegate.getEntry(id),
-				getLabel: (id: string) => delegate.getLabel(id),
-				getBranch: () => delegate.getBranch(),
-				buildContextEntries: () => delegate.buildContextEntries(),
-				buildSessionProjection: () => delegate.buildSessionProjection(),
-				getHeader: () => delegate.getHeader(),
-				getEntries: () => delegate.getEntries(),
-				getTree: () => delegate.getTree(),
-				getSessionName: () => delegate.getSessionName(),
-			};
+			});
 
 			await command.handler(
 				"",
 				commandContext({
 					ui,
-					sessionManager,
 					newSession: async () => {
 						newSessionCalls++;
 
@@ -683,71 +633,6 @@ void describe("subagents command bridge", () => {
 	});
 });
 
-void describe("orchestrator guard messages", () => {
-	void it("reads as available when nothing blocks session changes", () => {
-		assert.equal(getOrchestratorGuardMessage(guardSnapshot(null)), undefined);
-	});
-
-	void it("explains each blocked reason with the child-session special case", () => {
-		assert.equal(
-			getOrchestratorGuardMessage(guardSnapshot("running-subagents")),
-			"Session changes unavailable: children are running; wait or stop explicitly.",
-		);
-		assert.equal(
-			getOrchestratorGuardMessage(guardSnapshot("parent-busy")),
-			"Session changes unavailable: the parent is busy; wait or stop explicitly.",
-		);
-		assert.equal(
-			getOrchestratorGuardMessage(guardSnapshot("pending-messages")),
-			"Session changes unavailable: pending messages are queued; wait or stop explicitly.",
-		);
-		assert.equal(
-			getOrchestratorGuardMessage(guardSnapshot("child-session")),
-			"Orchestrator controls unavailable: this is a child session; child sessions cannot change parent or global orchestration.",
-		);
-		assert.equal(
-			getOrchestratorGuardMessage(guardSnapshot("context-unavailable")),
-			"Session changes unavailable: pending messages are queued; wait or stop explicitly.",
-		);
-	});
-});
-
-void describe("orchestrator confirm key actions", () => {
-	void it("moves focus, dismisses, and submits fresh-session confirmation", () => {
-		const off = createOverlay();
-
-		try {
-			openOrchestrator(off.overlay);
-			off.overlay.handleInput("\x1b[B");
-			off.overlay.handleInput("\r");
-			assert.match(renderText(off.overlay), /\[ Cancel \]/);
-
-			off.overlay.handleInput("\x1b[D");
-			off.overlay.handleInput("\r");
-			off.overlay.handleInput("\r");
-			off.overlay.handleInput("\x1b[C");
-			assert.match(renderText(off.overlay), /\[ Start \]/);
-			off.overlay.handleInput("\r");
-			assert.deepEqual(off.getResult(), { kind: "fresh-session", targetMode: true });
-		} finally {
-			off.overlay.dispose();
-		}
-	});
-
-	void it("escape closes the overlay from the orchestrator tab", () => {
-		const off = createOverlay();
-
-		try {
-			openOrchestrator(off.overlay);
-			off.overlay.handleInput("\x1b");
-
-			assert.equal(off.getResult(), null);
-		} finally {
-			off.overlay.dispose();
-		}
-	});
-});
-
 void describe("fresh-session failure reporting", () => {
 	void it("reports newSession failures with the target-mode wording", async () => {
 		const dir = createTestDir();
@@ -785,8 +670,8 @@ void describe("fresh-session failure reporting", () => {
 	});
 });
 
-void describe("fresh-session confirm key actions", () => {
-	void it("cancels with n and escape, ignores unbound keys, and focuses with arrows", () => {
+void describe("orchestrator tab keys", () => {
+	void it("cancels the fresh-session confirmation with n and Escape, ignores unbound keys, and moves the focus with the arrows and y", () => {
 		const off = createOverlay();
 
 		try {
@@ -802,18 +687,22 @@ void describe("fresh-session confirm key actions", () => {
 			off.overlay.handleInput("x");
 			assert.match(renderText(off.overlay), /\[ Cancel \]/);
 
-			off.overlay.handleInput("\x1b[A");
-			assert.match(renderText(off.overlay), /\[ Cancel \]/);
-
 			off.overlay.handleInput("\x1b");
 			assert.match(renderText(off.overlay), /Session actions/);
 
 			off.overlay.handleInput("\r");
-			off.overlay.handleInput("\x1b[B");
-			assert.match(renderText(off.overlay), /\[ Start \]/);
 
-			off.overlay.handleInput("y");
-			assert.match(renderText(off.overlay), /\[ Start \]/);
+			for (const [key, focused] of [
+				["\x1b[B", "Start"],
+				["\x1b[A", "Cancel"],
+				["\x1b[C", "Start"],
+				["\x1b[D", "Cancel"],
+				["y", "Start"],
+			] as const) {
+				off.overlay.handleInput(key);
+				assert.ok(renderText(off.overlay).includes(`[ ${focused} ]`), `${JSON.stringify(key)} focuses ${focused}`);
+			}
+
 			off.overlay.handleInput("\r");
 			assert.deepEqual(off.getResult(), { kind: "fresh-session", targetMode: true });
 		} finally {
@@ -821,27 +710,37 @@ void describe("fresh-session confirm key actions", () => {
 		}
 	});
 
-	void it("switches tabs with left from the orchestrator tab and moves selection with up", () => {
-		const off = createOverlay();
+	void it("moves the selected action with up and down, stopping at the first", () => {
+		const { overlay } = createOverlay();
+		const selected = () => overlay.render(80).find((line) => line.startsWith("["));
 
 		try {
-			openOrchestrator(off.overlay);
-
-			off.overlay.handleInput("\x1b[A");
-			assert.match(renderText(off.overlay), /Delegate-only/);
-
-			off.overlay.handleInput("\x1b[D");
-			assert.doesNotMatch(renderText(off.overlay), /Delegate-only/);
-
-			off.overlay.handleInput("\x1b[C");
-			off.overlay.handleInput("\x1b[C");
-			assert.match(renderText(off.overlay), /Delegate-only/);
-
-			off.overlay.handleInput("\x1b[B");
-			off.overlay.handleInput("\x1b[A");
-			assert.match(renderText(off.overlay), /Delegate-only/);
+			openOrchestrator(overlay);
+			assert.match(selected() ?? "", /Enable in this session/);
+			overlay.handleInput("\x1b[A");
+			assert.match(selected() ?? "", /Enable in this session/);
+			overlay.handleInput("\x1b[B");
+			assert.match(selected() ?? "", /Start a fresh orchestrator session/);
+			overlay.handleInput("\x1b[A");
+			assert.match(selected() ?? "", /Enable in this session/);
 		} finally {
-			off.overlay.dispose();
+			overlay.dispose();
+		}
+	});
+
+	void it("leaves the tab with left, comes back with right, and closes the overlay with Escape", () => {
+		const { overlay, getResult } = createOverlay();
+
+		try {
+			openOrchestrator(overlay);
+			overlay.handleInput("\x1b[D");
+			assert.doesNotMatch(renderText(overlay), /Delegate-only/);
+			overlay.handleInput("\x1b[C");
+			assert.match(renderText(overlay), /Delegate-only/);
+			overlay.handleInput("\x1b");
+			assert.equal(getResult(), null);
+		} finally {
+			overlay.dispose();
 		}
 	});
 });
