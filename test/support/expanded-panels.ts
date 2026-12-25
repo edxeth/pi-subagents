@@ -13,10 +13,10 @@ function expandedSettingsDir() {
 	return dir;
 }
 
-// WARNING: both panels start collapsed by default; a test that draws a panel's rows uses a store over a temp agent dir that saved both expanded.
+// WARNING: both panels start collapsed by default; a test that draws a panel's rows uses a store loaded from a temp agent dir that saved both expanded. PI_CODING_AGENT_DIR stays on that dir until env.ts restores it after the test, so a toggle never writes the developer's file.
 export function expandedPanels() {
-	const dir = expandedSettingsDir();
-	const collapse = createPanelCollapse(() => dir);
+	process.env.PI_CODING_AGENT_DIR = expandedSettingsDir();
+	const collapse = createPanelCollapse();
 
 	collapse.load("agents");
 	collapse.load("jobs");

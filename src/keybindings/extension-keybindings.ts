@@ -132,7 +132,8 @@ function withoutSharedKeys(bindings: Bindings, where: string, issues: string[]) 
 let loaded = parseKeybindings(undefined, "", []);
 
 // WARNING: read once when the extension loads, so a change applies after /reload or a restart. README (keybindings): a file that cannot be read, or a bad entry, gives the default without a notice; the issues explain each fallback to code and tests only.
-export function loadKeybindings(agentDir = getAgentDir()) {
+export function loadKeybindings() {
+	const agentDir = getAgentDir();
 	const read = readSubagentsSettings(agentDir);
 	const reserved = readReservedKeys(agentDir);
 	loaded = parseKeybindings(read.ok ? read.data[SETTINGS_KEY] : undefined, read.path, reserved);

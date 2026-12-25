@@ -8,6 +8,12 @@ function settingsFile(dir: string) {
 	return join(dir, "pi-subagents.json");
 }
 
+function collapseIn(agentDir: string) {
+	process.env.PI_CODING_AGENT_DIR = agentDir;
+
+	return createPanelCollapse();
+}
+
 function readSettings(dir: string) {
 	return JSON.parse(readFileSync(settingsFile(dir), "utf8"));
 }
@@ -17,7 +23,7 @@ void describe("panel collapse state in pi-subagents.json", () => {
 		const dir = createTestDir();
 		const ui = recordingUi();
 		writeFileSync(settingsFile(dir), JSON.stringify({ orchestratorDefault: true, other: { kept: [1, 2] } }));
-		const collapse = createPanelCollapse(() => dir);
+		const collapse = collapseIn(dir);
 
 		collapse.load("agents");
 		collapse.load("jobs");
@@ -49,8 +55,8 @@ void describe("panel collapse state in pi-subagents.json", () => {
 		const dir = join(createTestDir(), "agent");
 		const ui = recordingUi();
 
-		createPanelCollapse(() => dir).toggle("agents", ui);
-		const restarted = createPanelCollapse(() => dir);
+		collapseIn(dir).toggle("agents", ui);
+		const restarted = collapseIn(dir);
 
 		restarted.load("agents");
 		restarted.load("jobs");
@@ -64,7 +70,7 @@ void describe("panel collapse state in pi-subagents.json", () => {
 		const ui = recordingUi();
 		const broken = '{"orchestratorDefault": true,';
 		writeFileSync(settingsFile(dir), broken);
-		const collapse = createPanelCollapse(() => dir);
+		const collapse = collapseIn(dir);
 
 		collapse.load("agents");
 		collapse.load("jobs");
@@ -89,7 +95,7 @@ void describe("panel collapse state in pi-subagents.json", () => {
 	void it("shows a panel whose value is neither word collapsed, the default", () => {
 		const dir = createTestDir();
 		writeFileSync(settingsFile(dir), JSON.stringify({ panels: { agents: true, jobs: "expanded" } }));
-		const collapse = createPanelCollapse(() => dir);
+		const collapse = collapseIn(dir);
 
 		collapse.load("agents");
 		collapse.load("jobs");
@@ -104,7 +110,7 @@ void describe("panel collapse state in pi-subagents.json", () => {
 			const content = JSON.stringify({ panels: value });
 
 			writeFileSync(settingsFile(dir), content);
-			const collapse = createPanelCollapse(() => dir);
+			const collapse = collapseIn(dir);
 
 			collapse.load("agents");
 			collapse.load("jobs");
@@ -122,7 +128,7 @@ void describe("panel collapse state in pi-subagents.json", () => {
 	void it("toggles each panel from its own shortcut, and notifies only while that panel is off screen", async () => {
 		const dir = createTestDir();
 		const recorder = new ExtensionRecorder();
-		const collapse = createPanelCollapse(() => dir);
+		const collapse = collapseIn(dir);
 		const ui = recordingUi();
 		const ctx = extensionContext({ ui });
 		let agentsOnScreen = false;
@@ -147,7 +153,7 @@ void describe("panel collapse state in pi-subagents.json", () => {
 	void it("reads the saved state at session start and redraws the panel when it changed", async () => {
 		const dir = createTestDir();
 		const recorder = new ExtensionRecorder();
-		const collapse = createPanelCollapse(() => dir);
+		const collapse = collapseIn(dir);
 		let redraws = 0;
 		writeFileSync(settingsFile(dir), JSON.stringify({ panels: { agents: "expanded" } }));
 		installPanelCollapse(recorder.api, "agents", collapse);

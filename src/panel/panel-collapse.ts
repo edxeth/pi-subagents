@@ -30,7 +30,7 @@ type PanelRedraw = () => boolean;
 
 export type PanelCollapse = ReturnType<typeof createPanelCollapse>;
 
-export function createPanelCollapse(agentDir: () => string = getAgentDir) {
+export function createPanelCollapse() {
 	const collapsed: Record<PanelName, boolean> = { agents: DEFAULT_COLLAPSED, jobs: DEFAULT_COLLAPSED };
 	const redraws: Record<PanelName, Set<PanelRedraw>> = { agents: new Set(), jobs: new Set() };
 
@@ -56,7 +56,7 @@ export function createPanelCollapse(agentDir: () => string = getAgentDir) {
 		},
 		// WARNING: README (UI): no notice for the file; one that cannot be read keeps the state in memory and is never written, and a value that is not one of the two words reads as the default and stays as written.
 		load(panel: PanelName) {
-			const read = readSubagentsSettings(agentDir());
+			const read = readSubagentsSettings(getAgentDir());
 
 			if (!read.ok) return;
 
@@ -68,7 +68,7 @@ export function createPanelCollapse(agentDir: () => string = getAgentDir) {
 		toggle(panel: PanelName, ui: Notify) {
 			const next = !collapsed[panel];
 			const shown = set(panel, next);
-			const saved = savePanel(agentDir(), panel, next);
+			const saved = savePanel(getAgentDir(), panel, next);
 
 			if (!saved.ok) ui.notify(`${ISSUE_PREFIX}Could not save the panel collapse state: ${saved.error}`, "error");
 

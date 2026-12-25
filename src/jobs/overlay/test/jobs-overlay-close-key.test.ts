@@ -25,7 +25,7 @@ function closeWith(key: string) {
 
 	writeFileSync(join(dir, "keybindings.json"), JSON.stringify(PI_KEYS_MOVED));
 	writeFileSync(join(dir, "pi-subagents.json"), JSON.stringify({ keybindings: { "jobs.list.toggle": key } }));
-	assert.deepEqual(loadKeybindings(dir).issues, []);
+	assert.deepEqual(loadKeybindings().issues, []);
 }
 
 function longCommandView() {
@@ -37,7 +37,8 @@ function longCommandView() {
 // WARNING: review F10: a configured jobs.list.toggle key closes /jobs only when no control of the overlay and no focused text field used it.
 void describe("/jobs overlay: a configured jobs.list.toggle key and the overlay's own controls", () => {
 	afterEach(() => {
-		loadKeybindings(createTestDir());
+		process.env.PI_CODING_AGENT_DIR = createTestDir();
+		loadKeybindings();
 	});
 
 	void it("opens a job with Enter when jobs.list.toggle is enter, and closes on Enter only where Enter does nothing", () => {

@@ -35,11 +35,9 @@ function addMissingDefaults(agentDir: string, defaults: readonly SettingDefaults
 }
 
 // WARNING: only a top-level TUI session writes the operator's file: a child, a print, JSON or RPC run and a session without a UI leave it alone. Installed apart from the panels, so a gated Jobs panel still gets its default.
-export function installSettingsDefaults(
-	pi: ExtensionAPI,
-	defaults: readonly SettingDefaults[],
-	agentDir = getAgentDir(),
-) {
+export function installSettingsDefaults(pi: ExtensionAPI, defaults: readonly SettingDefaults[]) {
+	const agentDir = getAgentDir();
+
 	pi.on("session_start", (_event, ctx: ExtensionContext) => {
 		if (!ctx.hasUI || ctx.mode !== "tui" || isSubagentChildEnvironment()) return;
 		addMissingDefaults(agentDir, defaults);

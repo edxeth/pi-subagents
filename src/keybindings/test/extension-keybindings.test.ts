@@ -86,7 +86,8 @@ function overflowRows() {
 
 void describe("configurable keybindings in pi-subagents.json", () => {
 	afterEach(() => {
-		loadKeybindings(createTestDir());
+		process.env.PI_CODING_AGENT_DIR = createTestDir();
+		loadKeybindings();
 		resetSubagentState();
 	});
 
@@ -202,7 +203,8 @@ void describe("configurable keybindings in pi-subagents.json", () => {
 		setKeyTextPlatform("darwin");
 		assert.equal(shortcutLabel("jobs.list.toggle"), "Ctrl+Option+B", "Pi's name for alt on macOS");
 		setKeyTextPlatform("linux");
-		loadKeybindings(writeKeybindings({ "jobs.list.toggle": ["ctrl+shift+b", "alt+j"], "agents.list.toggle": [] }));
+		writeKeybindings({ "jobs.list.toggle": ["ctrl+shift+b", "alt+j"], "agents.list.toggle": [] });
+		loadKeybindings();
 		assert.equal(shortcutLabel("jobs.list.toggle"), "Ctrl+Shift+B");
 		assert.deepEqual(overflowRows(), {
 			jobs: "... (+1 more job — Ctrl+Shift+B to show all)",
@@ -274,7 +276,7 @@ void describe("configurable keybindings in pi-subagents.json", () => {
 
 		const where = join(dir, "pi-subagents.json");
 
-		assert.deepEqual(loadKeybindings(dir), {
+		assert.deepEqual(loadKeybindings(), {
 			bindings: { ...DEFAULTS, "jobs.panel.toggle": ["f6"] },
 			issues: [
 				`${where}: enter for agents.panel.toggle is a key Pi keeps for tui.input.submit; agents.panel.toggle does not use it`,
@@ -291,7 +293,7 @@ void describe("configurable keybindings in pi-subagents.json", () => {
 			join(dir, "keybindings.json"),
 			JSON.stringify({ selectModel: "alt+s", "app.tools.expand": ["ctrl+o", "ctrl+alt+b"] }),
 		);
-		const { bindings, issues } = loadKeybindings(dir);
+		const { bindings, issues } = loadKeybindings();
 
 		assert.deepEqual(bindings, {
 			...DEFAULTS,

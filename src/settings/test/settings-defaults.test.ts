@@ -20,7 +20,8 @@ function start(dir: string, ctx: Parameters<typeof extensionContext>[0] = {}) {
 	const recorder = new ExtensionRecorder();
 	const ui = recordingUi();
 
-	installSettingsDefaults(recorder.api, [KEYBINDING_DEFAULTS, PANEL_DEFAULTS], dir);
+	process.env.PI_CODING_AGENT_DIR = dir;
+	installSettingsDefaults(recorder.api, [KEYBINDING_DEFAULTS, PANEL_DEFAULTS]);
 	recorder.emit(
 		{ type: "session_start", reason: "startup" },
 		extensionContext({ hasUI: true, mode: "tui", ui, ...ctx }),

@@ -17,7 +17,7 @@ function closeWith(key: string) {
 	const dir = process.env.PI_CODING_AGENT_DIR ?? "";
 
 	writeFileSync(join(dir, "pi-subagents.json"), JSON.stringify({ keybindings: { "agents.list.toggle": key } }));
-	assert.deepEqual(loadKeybindings(dir).issues, []);
+	assert.deepEqual(loadKeybindings().issues, []);
 }
 
 function press(overlay: SubagentsOverlay, ...keys: string[]) {
@@ -38,7 +38,8 @@ void describe("/subagents overlay: a configured agents.list.toggle key and the o
 	afterEach(() => {
 		disposeCreatedOverlays();
 		completedSubagentResults.delete("c1");
-		loadKeybindings(createTestDir());
+		process.env.PI_CODING_AGENT_DIR = createTestDir();
+		loadKeybindings();
 	});
 
 	void it("switches tabs with Right when agents.list.toggle is right, and never closes with it, Right being the tab control on every tab", () => {

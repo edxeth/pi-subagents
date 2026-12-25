@@ -30,14 +30,14 @@ void describe("panel collapse state in pi-subagents.json (properties)", () => {
 					const ui = recordingUi();
 
 					writeFileSync(file, JSON.stringify({ ...rest, panels: start }));
-					const collapse = createPanelCollapse(() => dir);
+					const collapse = createPanelCollapse();
 
 					collapse.load("agents");
 					collapse.load("jobs");
 
 					for (const panel of toggles) collapse.toggle(panel, ui);
 
-					const restarted = createPanelCollapse(() => dir);
+					const restarted = createPanelCollapse();
 
 					restarted.load("agents");
 					restarted.load("jobs");
