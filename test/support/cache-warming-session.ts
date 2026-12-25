@@ -35,7 +35,6 @@ import { offlineEndpoint } from "./offline-endpoint.ts";
 
 interface CacheWarmingFixtureState {
 	toolExecutions: number;
-	legacyStop: boolean;
 	veto: boolean;
 	headerCalls: number;
 	payloadCalls: number;
@@ -163,7 +162,6 @@ export async function cacheWarmingSession(
 
 	const state: CacheWarmingFixtureState = {
 		toolExecutions: 0,
-		legacyStop: false,
 		veto: false,
 		headerCalls: 0,
 		payloadCalls: 0,
@@ -212,12 +210,7 @@ export async function cacheWarmingSession(
 
 				if (options.childIdentity) subagentsExtension(delegatedPi);
 				else
-					binding = registerDelegatedCacheWarming(
-						delegatedPi,
-						lifetime.signal,
-						() => state.legacyStop,
-						runtimeHosts(options.runtimePrototype),
-					);
+					binding = registerDelegatedCacheWarming(delegatedPi, lifetime.signal, runtimeHosts(options.runtimePrototype));
 				pi.on("before_provider_headers", (event) => {
 					if (state.hookFailure === "header") throw new Error("header hook failed");
 					event.headers["x-test-dynamic"] = String(++state.headerCalls);

@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import type { ExtensionEvent } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionEvent } from "@earendil-works/pi-coding-agent";
 import { cacheWarmingSession } from "../../../test/support/cache-warming-session.ts";
 // oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
 import "../../../test/support/index.ts";
 import { extensionContext } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
+import {
+	isCoordinatorOnlyTurnStop,
+	isSubagentBatchStopRequested,
+	requestSubagentBatchStop,
+	resetSubagentBatchStopRequest,
+} from "../../child-run/coordinator-turn-stop.ts";
 import { DelegatedCacheWarmer, type DelegatedWarmRequest } from "../delegated-cache-warmer.ts";
 import { registerCacheWarmingLifecycle } from "../cache-warming-lifecycle.ts";
 
@@ -239,7 +245,8 @@ for (const type of [
 for (const reason of ["quit", "reload", "new", "resume", "fork"] as const) {
 	void test(`${reason} shutdown cancels replay even with a stale coordinator stop mark`, async (t) => {
 		const h = await cacheWarmingSession(t);
-		h.state.legacyStop = true;
+		t.after(resetSubagentBatchStopRequest);
+		requestSubagentBatchStop();
 		await h.session.extensionRunner.emit({ type: "session_shutdown", reason });
 		await h.session.extensionRunner.emit({ type: "agent_settled", aborted: false });
 		await h.tick(270_000);
@@ -247,19 +254,31 @@ for (const reason of ["quit", "reload", "new", "resume", "fork"] as const) {
 	});
 }
 
-void test("legacy coordinator-only shutdown preserves the settled wait", async (t) => {
-	const h = await cacheWarmingSession(t);
-	h.state.legacyStop = true;
-	// WARNING: SAFETY: older Pi versions emit the coordinator-only session_shutdown without a reason, and the production handler accepts that shape.
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above; the legacy shape predates the required reason field.
-	await h.session.extensionRunner.emit({ type: "session_shutdown" } as Extract<
-		ExtensionEvent,
-		{ type: "session_shutdown" }
-	>);
-	await h.tick(270_000);
-	assert.equal(h.calls.length, 2);
-	assert.equal(h.state.legacyStop, true, "the main subagents handler owns consuming the stop mark");
-});
+function consumeStopMark(pi: ExtensionAPI) {
+	pi.on("session_shutdown", (event) => {
+		if (isCoordinatorOnlyTurnStop(event)) resetSubagentBatchStopRequest();
+	});
+}
+
+for (const { order, extension, markLeft } of [
+	{ order: "before the stop mark is consumed", extension: undefined, markLeft: true },
+	{ order: "after an earlier handler consumed the stop mark", extension: consumeStopMark, markLeft: false },
+]) {
+	void test(`legacy coordinator-only shutdown preserves the settled wait ${order}`, async (t) => {
+		const h = await cacheWarmingSession(t, { extension });
+		t.after(resetSubagentBatchStopRequest);
+		requestSubagentBatchStop();
+		// WARNING: SAFETY: older Pi versions emit the coordinator-only session_shutdown without a reason, and the production handler accepts that shape.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY above; the legacy shape predates the required reason field.
+		await h.session.extensionRunner.emit({ type: "session_shutdown" } as Extract<
+			ExtensionEvent,
+			{ type: "session_shutdown" }
+		>);
+		await h.tick(270_000);
+		assert.equal(h.calls.length, 2);
+		assert.equal(isSubagentBatchStopRequested(), markLeft, "the main subagents handler owns consuming the stop mark");
+	});
+}
 
 void test("module replacement cancels replay even without another lifecycle event", async (t) => {
 	const h = await cacheWarmingSession(t);

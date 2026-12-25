@@ -175,7 +175,7 @@ import { outstandingWork } from ${JSON.stringify(join(repo, "src/child-run/outst
 export default function(pi) {
  pi.registerFlag("cache-offline-smoke", {type:"boolean", description:"Run only the offline cache test"});
  const lifetime = new AbortController();
- registerDelegatedCacheWarming(pi, lifetime.signal, () => false);
+ registerDelegatedCacheWarming(pi, lifetime.signal);
  pi.events.on("cache-test:close", () => { lifetime.abort(); outstandingWork.running.clear(); });
  let generation = 0;
  pi.on("before_provider_headers", event => { event.headers["x-offline-nonce"] = String(++generation); pi.events.emit("cache-test:header", {}); });

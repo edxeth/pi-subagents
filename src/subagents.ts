@@ -91,7 +91,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: W
 	const workReporting = registerOutstandingWorkReporting(pi);
 	const cacheWarmingLifetime = new AbortController();
 	renewParentExit();
-	registerDelegatedCacheWarming(pi, cacheWarmingLifetime.signal, isSubagentBatchStopRequested);
+	registerDelegatedCacheWarming(pi, cacheWarmingLifetime.signal);
 
 	const orchestrator = createOrchestratorController(pi);
 

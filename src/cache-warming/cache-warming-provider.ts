@@ -11,6 +11,7 @@ import {
 import type { ExtensionAPI, ExtensionContext, ExtensionRunner } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
+import { isCoordinatorOnlyTurnStop } from "../child-run/coordinator-turn-stop.ts";
 import { subscribeReportingWork } from "../child-run/durable-turn.ts";
 import { traceSubagentLaunch } from "../trace.ts";
 import { registerCacheWarmingLifecycle } from "./cache-warming-lifecycle.ts";
@@ -61,7 +62,6 @@ interface Capture {
 export function registerDelegatedCacheWarming(
 	pi: ExtensionAPI,
 	lifetime: AbortSignal,
-	isLegacyCoordinatorStop: () => boolean,
 	runtimeHosts?: CacheRuntimeHosts,
 ) {
 	if (!Value.Check(REQUIRED_EXTENSION_API_SCHEMA, pi)) return undefined;
@@ -130,7 +130,7 @@ export function registerDelegatedCacheWarming(
 		}),
 		pi.on("agent_settled", dropCaptureWithoutWork),
 		pi.on("session_shutdown", (event) => {
-			if (!event.reason && isLegacyCoordinatorStop()) return;
+			if (isCoordinatorOnlyTurnStop(event)) return;
 			dispose();
 		}),
 	];
