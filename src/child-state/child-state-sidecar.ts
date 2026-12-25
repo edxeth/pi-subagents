@@ -1,8 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { storedTitle } from "../jobs/command/job-title.ts";
-import { INVOCATION } from "../jobs/foreground-bash-calls.ts";
-import { JOB_ID } from "../jobs/log/job-log-place.ts";
+import { storedTitle } from "../text/job-title.ts";
+import { INVOCATION, JOB_ID } from "./recorded-ids.ts";
 import {
 	isJsonObject,
 	type JsonObject,

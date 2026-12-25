@@ -1,6 +1,6 @@
 import { armDeadline } from "../../child-run/timeout/deadline-timer.ts";
-import { launchedParentGone, watchParentPresence } from "../../child/parent-presence.ts";
-import { replyDeadlineMs } from "../../launch/child-launch-env.ts";
+import { launchedParentGone, watchParentPresence } from "../tree/parent-presence.ts";
+import { replyDeadlineMs } from "../../launch-contract/child-launch-env.ts";
 import { createAnswerWaitDeclaration } from "./answer-wait-sidecar.ts";
 import {
 	type AnswerWaitEnd,

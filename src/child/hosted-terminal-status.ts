@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { traceSubagentLaunch } from "../launch/process/trace.ts";
+import { traceSubagentLaunch } from "../trace.ts";
 import { settledByInterrupt } from "../messaging/run-interrupt.ts";
-import { callerTerminal } from "./core.ts";
+import { callerTerminal } from "../mux/core.ts";
 
 const APP_NAME = "pi";
 
@@ -24,7 +24,7 @@ function firstLine(text: string | undefined) {
 }
 
 async function handOffWhenOwnerGone(terminal: string) {
-	const { handOffHostedTerminal } = await import("./herdr-core-cleanup.ts");
+	const { handOffHostedTerminal } = await import("../mux/herdr-core-cleanup.ts");
 
 	await handOffHostedTerminal(terminal);
 }

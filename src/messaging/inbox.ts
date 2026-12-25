@@ -21,7 +21,7 @@ import {
 	RECEIPTS_FOLDER,
 	temporaryFileName,
 	withdrawnFileName,
-} from "./inbox-names.ts";
+} from "../session/inbox-names.ts";
 
 const INBOX_FOLDER_MODE = 0o700;
 

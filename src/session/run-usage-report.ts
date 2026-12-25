@@ -1,9 +1,9 @@
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
-import { childSessionFile, launchedRunUsageFile } from "../launch/child-launch-env.ts";
+import { childSessionFile, launchedRunUsageFile } from "../launch-contract/child-launch-env.ts";
 import { type ModelUsage, sumPiCountedUsage } from "./run-usage.ts";
 import { parseJson } from "./session-json.ts";
 import { replaceSidecar } from "./session-sidecars.ts";
-import { isVerifierAttemptSession } from "../vf/run/verifier-attempt-marker.ts";
+import { isVerifierAttemptSession } from "./verifier-attempt-marker.ts";
 
 interface ChildRunUsage {
 	sessionId: string;

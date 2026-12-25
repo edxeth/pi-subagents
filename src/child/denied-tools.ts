@@ -1,4 +1,4 @@
-import { launchedDeniedTools } from "../launch/child-launch-env.ts";
+import { launchedDeniedTools } from "../launch-contract/child-launch-env.ts";
 import { SUBAGENT_DONE_TOOL_NAME } from "../tools/tool-names.ts";
 import { toolEntryMatches } from "../tools/tool-name-pattern.ts";
 

@@ -2,7 +2,7 @@ import type { AssistantMessage, Usage } from "@earendil-works/pi-ai";
 import { subscribeReportingWork } from "../child-run/durable-turn.ts";
 import { delegatedWorkCount } from "../child-run/outstanding-work.ts";
 import { runningJobCount } from "../jobs/background-jobs.ts";
-import { traceSubagentLaunch } from "../launch/process/trace.ts";
+import { traceSubagentLaunch } from "../trace.ts";
 import type { CacheWarmPlan, EligibleCacheWarmPlan } from "./cache-warming-policy.ts";
 import { type DelegatedWarmUsage, reportsTokens } from "./cache-warming-usage.ts";
 

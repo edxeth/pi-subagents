@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { CacheWarmingDecisionEvent, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { matchesKey } from "@earendil-works/pi-tui";
-import { traceSubagentLaunch } from "../launch/process/trace.ts";
+import { traceSubagentLaunch } from "../trace.ts";
 import type { DelegatedCacheWarmer, DelegatedWarmRequest } from "./delegated-cache-warmer.ts";
 
 export function registerCacheWarmingLifecycle(pi: Pick<ExtensionAPI, "on">, warmer: DelegatedCacheWarmer) {

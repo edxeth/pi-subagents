@@ -9,9 +9,9 @@ import type { ParentClosePolicy } from "../../types.ts";
 import type { PiInvocation } from "./child-command.ts";
 import { buildParentEnvSnapshot, HOSTED_TERMINAL_IDENTITY_KEYS } from "./child-env.ts";
 import { createCapsuleFolder, type EnvCapsule, removeCapsuleFolder, writeEnvCapsule } from "./env-capsule.ts";
-import { runChildArgv } from "./script-argv.ts";
+import { runChildArgv } from "./run-child-argv.ts";
 import { SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS } from "./spawn-acknowledgement.ts";
-import { traceSubagentLaunch } from "./trace.ts";
+import { traceSubagentLaunch } from "../../trace.ts";
 
 const START_GATE_TIMEOUT_MS = 30_000;
 

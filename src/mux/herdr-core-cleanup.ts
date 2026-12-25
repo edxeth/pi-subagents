@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
-import { isSubagentChildEnvironment } from "../launch/child-launch-env.ts";
-import { nodeScriptArgv } from "../launch/process/script-argv.ts";
-import { traceSubagentLaunch } from "../launch/process/trace.ts";
+import { isSubagentChildEnvironment } from "../launch-contract/child-launch-env.ts";
+import { nodeScriptArgv } from "../process/script-argv.ts";
+import { traceSubagentLaunch } from "../trace.ts";
 import { callerTerminal } from "./core.ts";
 import { isCliJsonObject, runCliJsonAsync, stringField } from "./herdr-cli.ts";
 import { isHerdrCoreTerminalMissing, removeHerdrCoreTerminalAsync } from "./herdr-core.ts";

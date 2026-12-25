@@ -1,16 +1,10 @@
 import { join, resolve } from "node:path";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { getEntries } from "../session/session.ts";
-import {
-	isJsonObject,
-	type JsonObject,
-	type JsonValue,
-	readJsonBoolean,
-	readJsonString,
-} from "../session/session-json.ts";
-import { readSubagentLaunchMetadata } from "../session/launch-metadata-reader.ts";
-import { isResumeMode, type StoredSubagentLaunchMetadata, type ResumeMode } from "../session/session-files.ts";
+import { getEntries } from "./session.ts";
+import { isJsonObject, type JsonObject, type JsonValue, readJsonBoolean, readJsonString } from "./session-json.ts";
+import { readSubagentLaunchMetadata } from "./launch-metadata-reader.ts";
+import { isResumeMode, type StoredSubagentLaunchMetadata, type ResumeMode } from "./session-files.ts";
 import type { ParentClosePolicy } from "../types.ts";
 
 export interface ResumeLaunchMetadata {

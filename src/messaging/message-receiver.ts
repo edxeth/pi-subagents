@@ -1,4 +1,9 @@
-import { childSessionFile, launchedParent, launchedTreeDirectory, messagingOff } from "../launch/child-launch-env.ts";
+import {
+	childSessionFile,
+	launchedParent,
+	launchedTreeDirectory,
+	messagingOff,
+} from "../launch-contract/child-launch-env.ts";
 import type {
 	AgentBeforeSettleEventResult,
 	CustomMessageEntryDraft,
@@ -7,7 +12,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { ensureInbox, inboxPathForSession, removeInbox, writeInterruptAck } from "./inbox.ts";
 import { letterIdOf, letterIdsInSession } from "./inbox-transcript.ts";
-import { isVerifierAttemptSession } from "../vf/run/verifier-attempt-marker.ts";
+import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
 import { installAttemptIntakeRefusal } from "./attempt-intake-refusal.ts";
 import type { IncomingMessageDetails } from "./claimed-letter-recovery.ts";
 import { endDuplicateWindow } from "./duplicate-letters.ts";

@@ -880,7 +880,7 @@ void describe("subagents extension wiring", () => {
 
 		void it("keeps the worktree sweep module out of every static import below src", () => {
 			const sourceRoot = join(import.meta.dirname, "..", "src");
-			const sweepModule = join(sourceRoot, "worktree", "sweep.ts");
+			const sweepModule = join(sourceRoot, "worktree", "lifecycle", "sweep.ts");
 
 			assert.deepEqual(
 				listSourceFiles(sourceRoot).filter((file) =>

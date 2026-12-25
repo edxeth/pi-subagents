@@ -8,7 +8,7 @@ import {
 import type { JsonObject, JsonValue } from "../session-json.ts";
 import { type PersistedSubagentLaunchMetadata, writeSubagentLaunchMetadataEntry } from "../session-files.ts";
 import { assert, createTestDir, rmSync, SESSION_HEADER, writeFileSync } from "../../../test/support/index.ts";
-import { resolveResumeLaunchMetadata } from "../../resume/resume.ts";
+import { resolveResumeLaunchMetadata } from "../session-resume.ts";
 
 const LAUNCH_METADATA_CUSTOM_TYPE = "pi-subagents_launch_metadata";
 

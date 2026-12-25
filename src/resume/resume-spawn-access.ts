@@ -1,5 +1,5 @@
 import { loadAgentDefaults } from "../agents/definitions.ts";
-import { parseSpawnEnv } from "../launch/child-launch-env.ts";
+import { parseSpawnEnv } from "../launch-contract/child-launch-env.ts";
 import { buildResumeSpawnEnv, narrowSpawnBudget, resolveSpawnPolicy } from "../launch/spawn-policy.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
 

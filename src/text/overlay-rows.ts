@@ -1,5 +1,7 @@
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import type { Theme } from "./overlay-state.ts";
+import type { Theme as PiTheme } from "@earendil-works/pi-coding-agent";
+
+type Theme = Pick<PiTheme, "fg" | "bg">;
 
 function padToWidth(text: string, width: number) {
 	return `${text}${" ".repeat(Math.max(0, width - visibleWidth(text)))}`;

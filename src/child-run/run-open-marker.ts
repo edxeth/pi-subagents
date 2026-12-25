@@ -1,4 +1,4 @@
-import { childSessionFile } from "../launch/child-launch-env.ts";
+import { childSessionFile } from "../launch-contract/child-launch-env.ts";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { settledByInterrupt } from "../messaging/run-interrupt.ts";

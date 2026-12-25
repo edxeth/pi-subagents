@@ -3,6 +3,7 @@ import { adoptJob } from "../../jobs/adopted-jobs.ts";
 import { type BackgroundJob, noteJobOutput, reopenJobAdmission, stopAllJobs } from "../../jobs/background-jobs.ts";
 import { readChildStateSidecar } from "../child-state-sidecar.ts";
 import { type ChildJobSource, flushChildState, installChildStateRecorder } from "../child-state-recorder.ts";
+import { RECORDED_SESSION_WORK } from "../../jobs/recorded-session-work.ts";
 import { assert, createTestDir, describe, it, join } from "../../../test/support/index.ts";
 import { extensionContext } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
@@ -15,11 +16,15 @@ function recorded(sessionFile: string) {
 	return read.kind === "ok" ? read.state.jobs : undefined;
 }
 
-function child(source?: ChildJobSource) {
+function child(source: ChildJobSource = RECORDED_SESSION_WORK.jobs) {
 	const dir = createTestDir();
 	const sessionFile = join(dir, "child.jsonl");
 	const recorder = new ExtensionRecorder();
-	installChildStateRecorder(recorder.api, { PI_SUBAGENT_SESSION: sessionFile }, source);
+	installChildStateRecorder(
+		recorder.api,
+		{ ...RECORDED_SESSION_WORK, jobs: source },
+		{ PI_SUBAGENT_SESSION: sessionFile },
+	);
 	recorder.emit({ type: "session_start", reason: "startup" }, extensionContext());
 	mkdirSync(join(dir, "background-command"));
 

@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import type { TestContext } from "node:test";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { collectChildRunUsage, recordChildRunUsage } from "../../src/observe/child-run-usage.ts";
+import { collectChildRunUsage, recordChildRunUsage } from "../../src/child-run/child-run-usage.ts";
 import { watchSubagentWithRuntime } from "../../src/child-run/watch/interactive-watch.ts";
 import { newRunUsageFile } from "../../src/session/run-usage.ts";
 import type { RunningSubagent } from "../../src/types.ts";

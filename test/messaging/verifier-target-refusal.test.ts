@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { runningSubagents } from "../../src/child-run/state.ts";
 import { inboxPathForSession, listPendingLetters } from "../../src/messaging/inbox.ts";
-import { getVerifierAttemptSidecarPath } from "../../src/vf/run/verifier-attempt-marker.ts";
+import { getVerifierAttemptSidecarPath } from "../../src/session/verifier-attempt-marker.ts";
 import { registerParentMessaging } from "../../src/messaging/tool/parent-messaging.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createTestDir, describe, it } from "../support/index.ts";

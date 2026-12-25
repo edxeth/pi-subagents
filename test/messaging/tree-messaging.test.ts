@@ -18,7 +18,7 @@ import {
 	readMessageLog,
 	writeMemberRecord,
 } from "../../src/messaging/tree/tree-directory.ts";
-import { getVerifierAttemptSidecarPath } from "../../src/vf/run/verifier-attempt-marker.ts";
+import { getVerifierAttemptSidecarPath } from "../../src/session/verifier-attempt-marker.ts";
 import { registerParentMessaging } from "../../src/messaging/tool/parent-messaging.ts";
 import { afterEach, assert, createTestDir, describe, it, join, waitUntil } from "../support/index.ts";
 import { extensionContext, toolContext } from "../support/extension-context.ts";

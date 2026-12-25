@@ -4,6 +4,7 @@ import { lstat, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { getCacheRoot } from "../cache-paths.ts";
+import { launchedWorktreeRoot } from "../launch-contract/child-launch-env.ts";
 import { ChildWorktreeError } from "./errors.ts";
 import { git, runGit, splitNul, stripFinalNewline } from "./git.ts";
 
@@ -123,6 +124,10 @@ export function resolveWorktreeRoot(env: NodeJS.ProcessEnv = process.env) {
 	const override = env[WORKTREE_DIR_ENV]?.trim();
 
 	return override ? resolve(override) : join(getCacheRoot(env), "worktrees");
+}
+
+export function launchWorktreeRoot() {
+	return resolve(launchedWorktreeRoot() ?? resolveWorktreeRoot(process.env));
 }
 
 function safeNameSegment(name: string, fallback: string) {

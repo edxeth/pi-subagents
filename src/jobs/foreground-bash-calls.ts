@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { INVOCATION_BYTES } from "../child-state/recorded-ids.ts";
 
 export type MoveActor = { by: "parent"; parent: string } | { by: "operator" };
 
@@ -37,10 +38,6 @@ export interface ForegroundBashCall {
 }
 
 export type ForegroundCallFacts = Omit<ForegroundBashCall, "invocation" | "registration">;
-
-const INVOCATION_BYTES = 16;
-
-export const INVOCATION = new RegExp(`^[0-9a-f]{${INVOCATION_BYTES * 2}}$`);
 
 export interface MoveCommitter {
 	prepare(): Promise<void>;

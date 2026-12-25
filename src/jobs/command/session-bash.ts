@@ -1,4 +1,4 @@
-import { PI_SUBAGENT_DISABLE_SESSION_BASH, sessionBashOff } from "../../launch/child-launch-env.ts";
+import { PI_SUBAGENT_DISABLE_SESSION_BASH, sessionBashOff } from "../../launch-contract/child-launch-env.ts";
 import {
 	type BashToolOptions,
 	createBashToolDefinition,

@@ -1,5 +1,5 @@
 import { type Static, Type } from "typebox";
-import { JOB_ID } from "../jobs/log/job-log-place.ts";
+import { JOB_ID } from "../child-state/recorded-ids.ts";
 import { type CursorPosition, decodeCursor } from "../text/history-cursor.ts";
 import { SUBAGENT_STATUS_TOOL_NAME } from "../tools/tool-names.ts";
 import { parseSteps, type StepRange } from "./history/child-history-list.ts";

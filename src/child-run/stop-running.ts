@@ -1,4 +1,4 @@
-import { traceSubagentLaunch } from "../launch/process/trace.ts";
+import { traceSubagentLaunch } from "../trace.ts";
 import { releaseSpawnWidthSlot } from "../launch/spawn-width.ts";
 import { closeSurface } from "../mux/io.ts";
 import { signalChildGroup } from "../process/process-group-stop.ts";

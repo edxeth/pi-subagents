@@ -1,4 +1,4 @@
-import { confineToVerifiedRun } from "../../launch/child-launch-env.ts";
+import { confineToVerifiedRun } from "../../launch-contract/child-launch-env.ts";
 import { isJsonObject, parseJson } from "../../session/session-json.ts";
 import type { AgentDefaults } from "../../agents/definitions.ts";
 import { buildParentEnvSnapshot } from "../../launch/process/child-env.ts";

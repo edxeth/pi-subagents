@@ -101,3 +101,32 @@ export function formatTimeoutOutcome(result: TimeoutNoticeInput, hasOutput: bool
 
 	return `${headline} A limit stop is not a failure.\n\n${body}\n\n${guidance}${killWarning}`;
 }
+
+export function formatTimeoutWarning(kind: SubagentTimeoutKind, budgetSeconds: number, spentSeconds: number) {
+	const remaining = Math.max(0, budgetSeconds - spentSeconds);
+
+	const clockOrigin =
+		"This clock belongs to the current logical sub-agent run. A process restart for wrap-up does not reset it. " +
+		"Conversation inherited or forked when the original child was launched consumed zero seconds of it. " +
+		"The elapsed and remaining values below are authoritative; do not infer time from the transcript. ";
+
+	if (kind === "idle-timeout") {
+		return (
+			clockOrigin +
+			`Idle limit: you have produced no output for ${spentSeconds}s, and your limit is ${budgetSeconds}s ` +
+			`without output. About ${remaining}s remain. ` +
+			"Output means a message from you or a completed tool result. Time spent inside one long tool call counts as silence until that result exists. " +
+			"At the limit the system stops you, and work you did not report is lost. " +
+			"If you wait for something that will not finish, stop waiting. " +
+			"Report what you have now, even if it is incomplete."
+		);
+	}
+
+	return (
+		clockOrigin +
+		`Time limit: you have been running for ${spentSeconds}s, and your limit is ${budgetSeconds}s ` +
+		`for this whole run. About ${remaining}s remain. ` +
+		"At the limit the system stops you, and work you did not report is lost. " +
+		"Stop taking on new work. Report your result now, even if it is incomplete."
+	);
+}

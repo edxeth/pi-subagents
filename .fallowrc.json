@@ -37,36 +37,29 @@
 		{ "implements": "TUI", "members": ["*"] },
 		{ "implements": "Component", "members": ["render", "handleInput", "invalidate"] }
 	],
-	// The detached verifier supervisor (src/vf/supervisor/verified-main.ts, spawned by path) runs
-	// outside Pi, so its runtime import closure loads no Pi package. The pi-free zone lists that closure; a
-	// pi-free file may value-import pi-free files only. Top-level `import type` / `export type` are erased at
-	// runtime and may reach anything; the inline `{ type X }` forms still load the module, and the oxlint rules
-	// for the same file list reject them (.oxlintrc.json: the override with the pi-free plugin). Zones match in
-	// order, so pi-free comes before the catch-all. test/tooling/pi-free-zone.test.ts keeps the two lists identical.
+	// Two rules share these zones; a file belongs to the first zone that matches it.
+	// Direction: imports point from volatile to stable. A stable folder value-imports stable files only, a new folder
+	// counts as a feature until the "stable" zone lists it, and only src/index.ts imports the composition root (a type
+	// import of it is a violation too). To let stable code use a feature, move the stable piece down, move the caller up,
+	// or pass the value in. test/tooling/folder-direction-zones.test.ts holds the rule to this config.
+	// Pi-free: the detached verifier supervisor (src/vf/supervisor/verified-main.ts, spawned by path) runs outside Pi, so
+	// its runtime import closure loads no Pi package. "pi-free" (its stable files) and "pi-free-features" (the others)
+	// list that closure; a pi-free file may value-import pi-free files only. Top-level `import type` / `export type` are
+	// erased at runtime and may reach anything but the composition root; the inline `{ type X }` forms still load the
+	// module, and the oxlint rules for the same file list reject them (.oxlintrc.json: the override with the pi-free
+	// plugin). test/tooling/pi-free-zone.test.ts keeps the two lists identical.
 	"boundaries": {
 		"zones": [
 			// Tests next to zone files load in the test runner, not in the supervisor.
 			{ "name": "tests", "patterns": ["src/**/test/**"] },
-			// Fallow's `*` also matches `/`, so `src/worktree/*.ts` below would take in this folder, which runs inside Pi.
+			// Fallow's `*` also matches `/`, so `src/worktree/*.ts` below would take in this folder, which is feature code and runs inside Pi.
 			{ "name": "worktree-lifecycle", "patterns": ["src/worktree/lifecycle/**"] },
 			{
 				"name": "pi-free",
 				"patterns": [
 					"src/worktree/*.ts",
-					"src/vf/supervisor/verified-main.ts",
-					"src/vf/supervisor/attempt-worktrees.ts",
-					"src/vf/supervisor/atomic-write.ts",
-					"src/vf/supervisor/verified-settle.ts",
-					"src/vf/verifier/bridge-contract.ts",
-					"src/vf/verifier/bridge.ts",
-					"src/vf/verifier/venv.ts",
-					"src/vf/run/manifest-schema.ts",
-					"src/vf/run/run-finality.ts",
-					"src/vf/run/types.ts",
-					"src/vf/flatten.ts",
-					"src/vf/model-ref.ts",
-					"src/launch/child-launch-env.ts",
-					"src/launch/process/child-input.ts",
+					"src/agents/verifier-model-ref.ts",
+					"src/launch-contract/child-launch-env.ts",
 					"src/agents/config-dir.ts",
 					"src/cache-paths.ts",
 					"src/agents/definitions.ts",
@@ -84,9 +77,71 @@
 					"src/tools/tool-names.ts"
 				]
 			},
-			{ "name": "pi-host", "patterns": ["**"] }
+			{
+				"name": "pi-free-features",
+				"patterns": [
+					"src/vf/supervisor/verified-main.ts",
+					"src/vf/supervisor/attempt-worktrees.ts",
+					"src/vf/supervisor/atomic-write.ts",
+					"src/vf/supervisor/verified-settle.ts",
+					"src/vf/verifier/bridge-contract.ts",
+					"src/vf/verifier/bridge.ts",
+					"src/vf/verifier/venv.ts",
+					"src/vf/run/manifest-schema.ts",
+					"src/vf/run/run-finality.ts",
+					"src/vf/run/types.ts",
+					"src/vf/flatten.ts",
+					"src/launch/process/child-input.ts"
+				]
+			},
+			{ "name": "composition-root", "patterns": ["src/index.ts", "src/subagents.ts"] },
+			{
+				"name": "stable",
+				"patterns": [
+					"src/agents/**",
+					"src/child-state/**",
+					"src/keybindings/**",
+					"src/launch-contract/**",
+					"src/mux/**",
+					"src/process/**",
+					"src/session/**",
+					"src/settings/**",
+					"src/text/**",
+					"src/tools/**",
+					"src/mux.ts",
+					"src/reload-slots.ts",
+					"src/trace.ts",
+					"src/types.ts"
+				]
+			},
+			{ "name": "features", "patterns": ["src/**"] },
+			{ "name": "outside-src", "patterns": ["**"] }
 		],
-		"rules": [{ "from": "pi-free", "allow": ["pi-free"], "allowTypeOnly": ["pi-host", "worktree-lifecycle"] }]
+		"rules": [
+			{
+				"from": "pi-free",
+				"allow": ["pi-free"],
+				"allowTypeOnly": ["pi-free-features", "stable", "features", "worktree-lifecycle"]
+			},
+			{
+				"from": "pi-free-features",
+				"allow": ["pi-free", "pi-free-features"],
+				"allowTypeOnly": ["stable", "features", "worktree-lifecycle"]
+			},
+			{
+				"from": "stable",
+				"allow": ["stable", "pi-free"],
+				"allowTypeOnly": ["pi-free-features", "features", "worktree-lifecycle"]
+			},
+			{
+				"from": "features",
+				"allow": ["features", "worktree-lifecycle", "stable", "pi-free", "pi-free-features"]
+			},
+			{
+				"from": "worktree-lifecycle",
+				"allow": ["features", "worktree-lifecycle", "stable", "pi-free", "pi-free-features"]
+			}
+		]
 	},
 	"rules": {
 		"unused-files": "error",

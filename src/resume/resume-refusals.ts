@@ -1,6 +1,6 @@
 import { agentTag } from "../agents/agent-tag.ts";
 import { readSubagentTimeoutSidecar } from "../child-run/timeout/timeout-sidecar.ts";
-import { verifiedRunDirectory } from "../launch/child-launch-env.ts";
+import { verifiedRunDirectory } from "../launch-contract/child-launch-env.ts";
 import { herdrAppRequiredMessage, muxSetupHint } from "../mux.ts";
 import { endedUnderContextPressure } from "../session/completion-reason.ts";
 import type { ResumeMode } from "../session/session-files.ts";

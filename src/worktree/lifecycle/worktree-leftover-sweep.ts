@@ -1,5 +1,5 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { isSubagentChildEnvironment } from "../../launch/child-launch-env.ts";
+import { isSubagentChildEnvironment } from "../../launch-contract/child-launch-env.ts";
 import { ownClaimant } from "./worktree-creation.ts";
 
 type SweepNoticeLevel = "info" | "warning" | "error";
@@ -8,7 +8,7 @@ export type SweepNotify = (message: string, level: SweepNoticeLevel) => void;
 
 async function runLeftoverWorktreeSweep(cwd: string, sessionId: string, notify: SweepNotify) {
 	try {
-		const { formatSweepNotice, sweepLeftoverWorktrees } = await import("../sweep.ts");
+		const { formatSweepNotice, sweepLeftoverWorktrees } = await import("./sweep.ts");
 		const notice = await sweepLeftoverWorktrees({ cwd, claimant: () => ownClaimant(sessionId) });
 
 		if (notice === null) return;

@@ -1,12 +1,12 @@
 import { existsSync } from "node:fs";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { shortcutLabel } from "../keybindings/extension-keybindings.ts";
-import { isSubagentChildEnvironment } from "../launch/child-launch-env.ts";
+import { isSubagentChildEnvironment } from "../launch-contract/child-launch-env.ts";
 import { getSpawnWidthConfigError } from "../launch/spawn-width.ts";
 import { isOneShot } from "../messaging/receiver-wake-rule.ts";
 import { createSwarmBoard, readBoardProgress, type SwarmPaths } from "./swarm-board.ts";
 import { registerSwarmAsks } from "./swarm-continuation.ts";
-import { SWARM_ENTRY_TYPE, SWARM_MESSAGE_TYPE } from "./swarm-entry-types.ts";
+import { SWARM_ENTRY_TYPE, SWARM_MESSAGE_TYPE } from "../session/swarm-entry-types.ts";
 import { claimSwarmFolder } from "./swarm-folder.ts";
 import { registerSwarmInstructions } from "./swarm-instructions.ts";
 import { readSwarmOnBranch, swarmOffState, swarmOnState } from "./swarm-state.ts";

@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { getSessionCacheDir } from "../cache-paths.ts";
-import { PI_SUBAGENT_CACHE_DIR } from "../launch/child-launch-env.ts";
+import { PI_SUBAGENT_CACHE_DIR } from "../launch-contract/child-launch-env.ts";
 import { ChildWorktreeError } from "../worktree/errors.ts";
 import {
 	describeCheckout,

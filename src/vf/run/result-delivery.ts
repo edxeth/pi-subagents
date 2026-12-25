@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { traceSubagentLaunch } from "../../launch/process/trace.ts";
+import { traceSubagentLaunch } from "../../trace.ts";
 import {
 	acquireVerifiedRunDeliveryLease,
 	releaseVerifiedRunDeliveryLease,

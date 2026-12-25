@@ -8,6 +8,7 @@ import {
 	setMoveRefusal,
 } from "../../jobs/foreground-bash-calls.ts";
 import { installChildStateRecorder } from "../child-state-recorder.ts";
+import { RECORDED_SESSION_WORK } from "../../jobs/recorded-session-work.ts";
 import { readChildStateSidecar, writeChildStateSidecar } from "../child-state-sidecar.ts";
 import { readFileSync } from "node:fs";
 import { afterEach, assert, createTestDir, describe, it, join, writeFileSync } from "../../../test/support/index.ts";
@@ -41,7 +42,7 @@ function recorded() {
 	writeFileSync(sessionFile, "");
 	const recorder = new ExtensionRecorder();
 
-	installChildStateRecorder(recorder.api, { PI_SUBAGENT_SESSION: sessionFile });
+	installChildStateRecorder(recorder.api, RECORDED_SESSION_WORK, { PI_SUBAGENT_SESSION: sessionFile });
 
 	const movable = () => {
 		const read = readChildStateSidecar(sessionFile);

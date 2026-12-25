@@ -1,5 +1,5 @@
-import { childLaunchName, childSurface } from "../launch/child-launch-env.ts";
-import { traceSubagentLaunch } from "../launch/process/trace.ts";
+import { childLaunchName, childSurface } from "../launch-contract/child-launch-env.ts";
+import { traceSubagentLaunch } from "../trace.ts";
 import { callerTerminal, isMuxAvailable } from "./core.ts";
 import { labelHerdrCoreTerminalAsync } from "./herdr-core.ts";
 

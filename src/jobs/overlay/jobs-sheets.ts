@@ -8,7 +8,7 @@ import {
 	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
 import { editorTakesKey } from "../../keybindings/editor-key-use.ts";
-import { fitLine } from "../../manager/render-helpers.ts";
+import { fitLine } from "../../text/overlay-rows.ts";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { inlinePlain, multilinePlain } from "../../text/jobs-plain-text.ts";
 import { cut, jobIcon, jobName } from "./jobs-render.ts";

@@ -1,4 +1,4 @@
-import { isThinkingLevel } from "../agents/model-refs.ts";
+import { isThinkingLevel } from "./model-refs.ts";
 
 const LIBRARY_REASONING_EFFORTS = ["off", "low", "high", "max"] as const;
 

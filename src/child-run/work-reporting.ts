@@ -1,7 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { backgroundWorkCount, outstandingWorkCount, subscribeRunning } from "../child-run/outstanding-work.ts";
+import { backgroundWorkCount, outstandingWorkCount, subscribeRunning } from "./outstanding-work.ts";
 import { runningJobCount, subscribeJobs } from "../jobs/background-jobs.ts";
-import { connectWorkReporter, type WorkReporter } from "./herdr-core-work.ts";
+import { connectWorkReporter, type WorkReporter } from "../mux.ts";
 
 export function registerOutstandingWorkReporting(
 	pi: ExtensionAPI,

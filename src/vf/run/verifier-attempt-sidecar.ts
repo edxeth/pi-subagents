@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import type { PersistedVerifierRunLaunchMetadata } from "../../session/session-files.ts";
-import { getVerifierAttemptSidecarPath } from "./verifier-attempt-marker.ts";
+import { getVerifierAttemptSidecarPath } from "../../session/verifier-attempt-marker.ts";
 
 const SIDECAR_SCHEMA = Type.Object({
 	runId: Type.String({ minLength: 1 }),

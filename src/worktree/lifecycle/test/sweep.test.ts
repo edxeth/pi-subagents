@@ -13,25 +13,25 @@ import {
 import { basename, dirname } from "node:path";
 import { after, describe, it } from "node:test";
 import * as fc from "fast-check";
-import { childBranchName, childWorktreePath, describeCheckout, repositoryKey, rescueBranchName } from "../paths.ts";
-import { acquireClaim, type Claimant } from "../claim.ts";
-import { readRecord, writeChildIdentity, writeRecord, type WorktreeRecord } from "../record.ts";
-import { recordsFolder } from "../record-files.ts";
+import { childBranchName, childWorktreePath, describeCheckout, repositoryKey, rescueBranchName } from "../../paths.ts";
+import { acquireClaim, type Claimant } from "../../claim.ts";
+import { readRecord, writeChildIdentity, writeRecord, type WorktreeRecord } from "../../record.ts";
+import { recordsFolder } from "../../record-files.ts";
 import { formatSweepNotice, type SweepNotice, sweepLeftoverWorktrees } from "../sweep.ts";
 import {
 	createCommittedRepository,
 	gitLine,
 	gitOut,
 	isolateGitForSuite,
-} from "../../../test/support/git-repository.ts";
+} from "../../../../test/support/git-repository.ts";
 import {
 	type FixtureIdentity,
 	killFixtureGroups,
 	reapedIdentity,
 	startSleeperGroup,
-} from "../../../test/support/process-groups.ts";
-import { liveClaimant, readOwnerFile, writeRawClaim } from "../../../test/support/worktree-records.ts";
-import { assert, createTestDir, join } from "../../../test/support/index.ts";
+} from "../../../../test/support/process-groups.ts";
+import { liveClaimant, readOwnerFile, writeRawClaim } from "../../../../test/support/worktree-records.ts";
+import { assert, createTestDir, join } from "../../../../test/support/index.ts";
 
 const AGENT = "writer";
 

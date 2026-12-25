@@ -5,7 +5,7 @@ import { createChildWorktree, type CreatedWorktree } from "../../src/worktree/cr
 import { describeCheckout, listProtectedRoots, vfAttemptBranchName } from "../../src/worktree/paths.ts";
 import { readRecord } from "../../src/worktree/record.ts";
 import { snapshotCheckout } from "../../src/worktree/snapshot.ts";
-import { sweepLeftoverWorktrees, type SweepNotice } from "../../src/worktree/sweep.ts";
+import { sweepLeftoverWorktrees, type SweepNotice } from "../../src/worktree/lifecycle/sweep.ts";
 import { createCommittedRepository, gitLine, isolateGitForSuite } from "../support/git-repository.ts";
 import { assert, createTestDir, join } from "../support/index.ts";
 import {

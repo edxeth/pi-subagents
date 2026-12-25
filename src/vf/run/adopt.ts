@@ -1,7 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { resolveProjectRoot } from "../../cache-paths.ts";
 import { moduleAbortController, runningSubagents, widgetManager } from "../../child-run/state.ts";
-import { traceSubagentLaunch } from "../../launch/process/trace.ts";
+import { traceSubagentLaunch } from "../../trace.ts";
 import { tryAcquireSlots } from "../../launch/spawn-width.ts";
 import { parentMessageSink } from "../../messaging/parent-delivery.ts";
 import { showSessionNotice, type Warn, warnOperator } from "../../session/session-notice.ts";

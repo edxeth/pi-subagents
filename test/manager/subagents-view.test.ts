@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { completedSubagentResults, runningSubagents } from "../../src/child-run/state.ts";
 import { buildCompletedItems } from "../../src/manager/completed-items.ts";
-import { wrapPlainText } from "../../src/manager/render-helpers.ts";
+import { wrapPlainText } from "../../src/text/overlay-rows.ts";
 import { SubagentsOverlay } from "../../src/manager/subagents-overlay.ts";
 import { registerSubagentsView } from "../../src/manager/subagents-view.ts";
 import { afterEach, assert, createTestDir, describe, it } from "../support/index.ts";

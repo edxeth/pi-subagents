@@ -1,6 +1,6 @@
 import { readFileSync, rmSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { traceSubagentLaunch } from "../launch/process/trace.ts";
+import { traceSubagentLaunch } from "../trace.ts";
 import { billedUsage, newRunUsageFile, sumPiCountedUsage } from "../session/run-usage.ts";
 import { isJsonObject, parseJson } from "../session/session-json.ts";
 import type { RunningSubagent } from "../types.ts";

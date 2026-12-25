@@ -20,7 +20,7 @@ import {
 	getExtensionLaunchArgs,
 	resolveSubagentExtensions,
 } from "../../src/launch/extensions.ts";
-import { renderAgentListSection } from "../../src/agents/agent-list-prompt.ts";
+import { renderAgentListSection } from "../../src/roster/agent-list-prompt.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
 import { resolveDenyTools } from "../../src/tools/policy.ts";
 import { resolveEffectiveSessionMode } from "../../src/session/session-files.ts";

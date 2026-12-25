@@ -12,7 +12,7 @@ import { getSubagentActivityStartIndex } from "../session/session-files.ts";
 import { isJsonObject, type JsonValue, parseJson, readJsonNumber, readJsonString } from "../session/session-json.ts";
 import type { SubagentCompletionStatus } from "../types.ts";
 import { buildDetailSection, type DetailRow } from "./detail-section.ts";
-import { compactCount, firstLine } from "./render-helpers.ts";
+import { compactCount, firstLine } from "../text/overlay-rows.ts";
 
 export interface CompletedSessionStats {
 	messages: number;

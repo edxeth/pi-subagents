@@ -1,9 +1,7 @@
-import { childSessionFile, observationOff } from "../launch/child-launch-env.ts";
+import { childSessionFile, observationOff } from "../launch-contract/child-launch-env.ts";
 import { createHash } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { type LogEnd, readLogEnd } from "../jobs/log/background-job-log.ts";
-import { type BackgroundJob, listJobs, subscribeJobOutput, subscribeJobs } from "../jobs/background-jobs.ts";
-import { movableInvocations, subscribeForegroundCalls } from "../jobs/foreground-bash-calls.ts";
+import type { BackgroundJob } from "../jobs/background-jobs.ts";
 import { EXEC_COMMAND_TOOL_NAME, PI_SUBAGENTS_TOOL_NAMES } from "../tools/tool-names.ts";
 import { createCallStreakCounter } from "./child-call-streak.ts";
 import { declaredCallLimitMs } from "./declared-call-limit.ts";
@@ -40,33 +38,32 @@ export interface ChildJobSource {
 	subscribe: (listener: () => void) => () => void;
 }
 
-const SESSION_JOBS: ChildJobSource = {
-	list: listJobs,
-	subscribe: (listener) => {
-		const stopStates = subscribeJobs(listener);
-		const stopOutput = subscribeJobOutput(listener);
+export interface JobLogEnd {
+	text: string;
+	cut: boolean;
+}
 
-		return () => {
-			stopStates();
-			stopOutput();
-		};
-	},
-};
+export interface ChildWorkSource {
+	jobs: ChildJobSource;
+	readLogEnd: (logPath: string, bytes: number, ended: boolean) => JobLogEnd | undefined;
+	movableInvocations: () => ReadonlyMap<string, string>;
+	subscribeForegroundCalls: (listener: () => void) => () => void;
+}
 
 interface JobOutputRead {
 	key: string;
-	output: LogEnd | undefined;
+	output: JobLogEnd | undefined;
 }
 
-function readJobLogEnd(job: BackgroundJob) {
-	try {
-		return readLogEnd(job.logPath, OUTPUT_TAIL_BYTES, job.state !== "running");
-	} catch {
-		return undefined;
-	}
-}
+function createJobRecorder(source: ChildJobSource, readLogEnd: ChildWorkSource["readLogEnd"]) {
+	const readJobLogEnd = (job: BackgroundJob) => {
+		try {
+			return readLogEnd(job.logPath, OUTPUT_TAIL_BYTES, job.state !== "running");
+		} catch {
+			return undefined;
+		}
+	};
 
-function createJobRecorder(source: ChildJobSource) {
 	const outputs = new Map<string, JobOutputRead>();
 	// WARNING: keep the jobs seen here: the registry forgets them at session end (stopAllJobs), before the last write.
 	const seen = new Map<string, BackgroundJob>();
@@ -235,8 +232,8 @@ function initialSnapshot(now: number) {
 
 export function installChildStateRecorder(
 	pi: ExtensionAPI,
+	work: ChildWorkSource,
 	env: NodeJS.ProcessEnv = process.env,
-	jobSource: ChildJobSource = SESSION_JOBS,
 ) {
 	const sessionFile = childSessionFile(env);
 
@@ -249,13 +246,13 @@ export function installChildStateRecorder(
 	let inRun = false;
 	let lastWriteAt = Number.NEGATIVE_INFINITY;
 	let pendingWrite: ReturnType<typeof setTimeout> | undefined;
-	const recordJobs = createJobRecorder(jobSource);
+	const recordJobs = createJobRecorder(work.jobs, work.readLogEnd);
 	let stopJobEvents: (() => void) | undefined;
 	let stopCallEvents: (() => void) | undefined;
 
 	const updateSnapshot = () => {
 		snapshot.updatedAt = lastWriteAt;
-		const movable = movableInvocations();
+		const movable = work.movableInvocations();
 
 		for (const tool of running.values()) {
 			const invocation = movable.get(tool.id);
@@ -357,14 +354,14 @@ export function installChildStateRecorder(
 		recordContext(ctx);
 		closed = false;
 		stopJobEvents?.();
-		stopJobEvents = jobSource.subscribe(() => {
+		stopJobEvents = work.jobs.subscribe(() => {
 			recordJobs.note();
 
 			if (closed) writeUnlessFailed();
 			else touch(undefined, false);
 		});
 		stopCallEvents?.();
-		stopCallEvents = subscribeForegroundCalls(() => {
+		stopCallEvents = work.subscribeForegroundCalls(() => {
 			if (!closed) touch(undefined, false);
 		});
 		writeNow();

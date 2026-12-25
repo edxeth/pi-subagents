@@ -1,5 +1,5 @@
 import { routeSubagentOutcome } from "../result-router.ts";
-import { formatSessionRef } from "../../observe/final-context-usage.ts";
+import { formatSessionRef } from "../final-context-usage.ts";
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import { recordingParent } from "../../../test/support/parent-messages.ts";
 import { afterEach, assert, describe, it } from "../../../test/support/index.ts";

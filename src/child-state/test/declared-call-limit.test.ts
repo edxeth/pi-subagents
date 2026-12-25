@@ -1,5 +1,6 @@
 import type { ToolExecutionStartEvent } from "@earendil-works/pi-coding-agent";
 import { installChildStateRecorder } from "../child-state-recorder.ts";
+import { RECORDED_SESSION_WORK } from "../../jobs/recorded-session-work.ts";
 import { readChildStateSidecar } from "../child-state-sidecar.ts";
 import { declaredCallLimitMs } from "../declared-call-limit.ts";
 import { assert, createTestDir, describe, it, join, writeFileSync } from "../../../test/support/index.ts";
@@ -61,7 +62,7 @@ void describe("the time limit a call declares (idle alert plan 3.3)", () => {
 		const sessionFile = join(createTestDir(), "child.jsonl");
 		writeFileSync(sessionFile, "");
 		const recorder = new ExtensionRecorder();
-		installChildStateRecorder(recorder.api, { PI_SUBAGENT_SESSION: sessionFile });
+		installChildStateRecorder(recorder.api, RECORDED_SESSION_WORK, { PI_SUBAGENT_SESSION: sessionFile });
 		const ctx = extensionContext();
 		recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 		recorder.emit({ type: "agent_start" }, ctx);

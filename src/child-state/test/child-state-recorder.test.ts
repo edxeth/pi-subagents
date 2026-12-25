@@ -13,9 +13,10 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { existsSync, mkdirSync, readFileSync, rmdirSync, statSync } from "node:fs";
 import { type ChildStateSnapshot, readChildStateSidecar } from "../child-state-sidecar.ts";
-import { PI_SUBAGENT_DISABLE_OBSERVATION } from "../../launch/child-launch-env.ts";
+import { PI_SUBAGENT_DISABLE_OBSERVATION } from "../../launch-contract/child-launch-env.ts";
 import type { JsonObject } from "../../session/session-json.ts";
 import { installChildStateRecorder } from "../child-state-recorder.ts";
+import { RECORDED_SESSION_WORK } from "../../jobs/recorded-session-work.ts";
 import { activeBranchLines, readHistoryIndex } from "../../observe/history/session-history-index.ts";
 import {
 	afterEach,
@@ -120,7 +121,7 @@ function childSessionFile() {
 
 function install(sessionFile: string, env: NodeJS.ProcessEnv = { PI_SUBAGENT_SESSION: sessionFile }) {
 	const recorder = new ExtensionRecorder();
-	installChildStateRecorder(recorder.api, env);
+	installChildStateRecorder(recorder.api, RECORDED_SESSION_WORK, env);
 
 	return recorder;
 }

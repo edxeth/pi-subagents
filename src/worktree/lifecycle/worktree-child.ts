@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { launchedWorktree } from "../../launch/child-launch-env.ts";
+import { launchedWorktree } from "../../launch-contract/child-launch-env.ts";
 import { readOwnProcessGroup } from "../../process/process-table.ts";
 import { git, splitNul } from "../git.ts";
 import { CHILD_FILE } from "../record-files.ts";

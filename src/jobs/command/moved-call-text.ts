@@ -2,7 +2,7 @@ import { formatElapsed } from "../../text/elapsed-format.ts";
 import type { MoveActor } from "../foreground-bash-calls.ts";
 import { terminalShownLine } from "../log/terminal-log-text.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../tools/tool-names.ts";
-import { escapeHidden } from "./job-title.ts";
+import { escapeHidden } from "../../text/job-title.ts";
 import { DEFAULT_TAIL_LINES } from "./job-wording.ts";
 
 const MS_PER_SECOND = 1000;

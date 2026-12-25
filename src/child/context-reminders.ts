@@ -1,4 +1,4 @@
-import { launchedContextWarning } from "../launch/child-launch-env.ts";
+import { launchedContextWarning } from "../launch-contract/child-launch-env.ts";
 import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { type SubagentContextUsage, usableContextUsage } from "./context-usage.ts";
 

@@ -1,7 +1,7 @@
 import { chmodSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { traceSubagentLaunch } from "../launch/process/trace.ts";
+import { traceSubagentLaunch } from "../trace.ts";
 import { isFishShell, requireMux, shellEscape } from "./core.ts";
 import { closeHerdrCoreTerminal, readHerdrCoreScreenAsync, sendHerdrCoreCommand } from "./herdr-core.ts";
 

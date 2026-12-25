@@ -40,20 +40,8 @@
 		{
 			"files": [
 				"src/worktree/*.ts",
-				"src/vf/supervisor/verified-main.ts",
-				"src/vf/supervisor/attempt-worktrees.ts",
-				"src/vf/supervisor/atomic-write.ts",
-				"src/vf/supervisor/verified-settle.ts",
-				"src/vf/verifier/bridge-contract.ts",
-				"src/vf/verifier/bridge.ts",
-				"src/vf/verifier/venv.ts",
-				"src/vf/run/manifest-schema.ts",
-				"src/vf/run/run-finality.ts",
-				"src/vf/run/types.ts",
-				"src/vf/flatten.ts",
-				"src/vf/model-ref.ts",
-				"src/launch/child-launch-env.ts",
-				"src/launch/process/child-input.ts",
+				"src/agents/verifier-model-ref.ts",
+				"src/launch-contract/child-launch-env.ts",
 				"src/agents/config-dir.ts",
 				"src/cache-paths.ts",
 				"src/agents/definitions.ts",
@@ -68,7 +56,19 @@
 				"src/session/session-json.ts",
 				"src/session/session.ts",
 				"src/tools/optional-dependency.ts",
-				"src/tools/tool-names.ts"
+				"src/tools/tool-names.ts",
+				"src/vf/supervisor/verified-main.ts",
+				"src/vf/supervisor/attempt-worktrees.ts",
+				"src/vf/supervisor/atomic-write.ts",
+				"src/vf/supervisor/verified-settle.ts",
+				"src/vf/verifier/bridge-contract.ts",
+				"src/vf/verifier/bridge.ts",
+				"src/vf/verifier/venv.ts",
+				"src/vf/run/manifest-schema.ts",
+				"src/vf/run/run-finality.ts",
+				"src/vf/run/types.ts",
+				"src/vf/flatten.ts",
+				"src/launch/process/child-input.ts"
 			],
 			"rules": {
 				"eslint/no-restricted-imports": [

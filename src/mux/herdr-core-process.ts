@@ -2,7 +2,7 @@ import { isPidAlive } from "../process/pid-liveness.ts";
 import { EventEmitter } from "node:events";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { constants } from "node:os";
-import { traceSubagentLaunch } from "../launch/process/trace.ts";
+import { traceSubagentLaunch } from "../trace.ts";
 import type { BackgroundChildProcess } from "../types.ts";
 import {
 	getHerdrCoreExitAsync,

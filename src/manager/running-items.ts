@@ -5,7 +5,7 @@ import type { RunningSubagent } from "../types.ts";
 import { buildDetailSection, type DetailRow } from "./detail-section.ts";
 import { launchPolicyReader } from "./launch-policy-sections.ts";
 import type { OverlayContext, OverlayItem } from "./overlay-state.ts";
-import { compactCount } from "./render-helpers.ts";
+import { compactCount } from "../text/overlay-rows.ts";
 
 function contextRatio(running: RunningSubagent) {
 	return running.contextTokens && running.modelContextWindow

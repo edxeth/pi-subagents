@@ -2,7 +2,7 @@ import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
-import { formatFinalContextUsage } from "../../observe/final-context-usage.ts";
+import { formatFinalContextUsage } from "../../child-run/final-context-usage.ts";
 import { formatElapsed } from "../../text/elapsed-format.ts";
 import { expandableLines, type RenderOptions, reuseText, subagentHeader, type ThemeLike } from "./message-box.ts";
 

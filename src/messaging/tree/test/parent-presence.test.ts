@@ -1,13 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { parentSessionGone } from "../../src/child/parent-presence.ts";
-import { claimRootOwnership } from "../../src/messaging/tree/root-owner.ts";
-import {
-	type MemberRecord,
-	memberIdForInbox,
-	ROOT_MEMBER_ID,
-	writeMemberRecord,
-} from "../../src/messaging/tree/tree-directory.ts";
-import { assert, createTestDir, describe, it } from "../support/index.ts";
+import { parentSessionGone } from "../parent-presence.ts";
+import { claimRootOwnership } from "../root-owner.ts";
+import { type MemberRecord, memberIdForInbox, ROOT_MEMBER_ID, writeMemberRecord } from "../tree-directory.ts";
+import { assert, createTestDir, describe, it } from "../../../../test/support/index.ts";
 
 const PARENT_INBOX = "/sessions/lead.jsonl.inbox";
 

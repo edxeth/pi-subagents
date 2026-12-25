@@ -44,7 +44,7 @@ import { buildResumedRunningRecord } from "./resume-running-record.ts";
 import { resolveResumeSpawnAccess } from "./resume-spawn-access.ts";
 import { claimResumeStart, seeRunningSession } from "./resume-starts.ts";
 import { prepareResumedWorktree, startInResumedWorktree } from "./resume-worktree.ts";
-import { getResumeCwd, resolveResumeLaunchMetadata, type ResumeLaunchMetadata } from "./resume.ts";
+import { getResumeCwd, resolveResumeLaunchMetadata, type ResumeLaunchMetadata } from "../session/session-resume.ts";
 
 export interface ResumeServiceRuntime
 	extends PaneAvailability, Pick<ChildRunRuntime, "watchBackgroundSubagent" | "watchSubagent" | "startWidgetRefresh"> {

@@ -12,7 +12,12 @@ import {
 } from "../session/session-files.ts";
 import { childHelperGetsExecCommand, getSubagentToolLaunchArgs } from "../tools/policy.ts";
 import { SPAWNING_TOOL_NAMES } from "../tools/tool-names.ts";
-import { type ChildLaunchFacts, childLaunchEnv, INHERITED, withoutSpawnVariables } from "./child-launch-env.ts";
+import {
+	type ChildLaunchFacts,
+	childLaunchEnv,
+	INHERITED,
+	withoutSpawnVariables,
+} from "../launch-contract/child-launch-env.ts";
 import { launcherFacts } from "./launcher-facts.ts";
 import { launchSpawnPolicy, type SpawnPolicyResult } from "./spawn-policy.ts";
 import type { RunningSubagent, SubagentParamsInput } from "../types.ts";
@@ -25,7 +30,7 @@ import { parseEnvString } from "./process/env.ts";
 import { getLaunchEnvCollisions } from "./launch-overrides.ts";
 import { openParentInbox } from "../messaging/parent-inbox.ts";
 import { openTreeDirectory } from "../messaging/tree/tree-identity.ts";
-import { removeEphemeralSession } from "../session/ephemeral-session.ts";
+import { removeEphemeralSession } from "../child-run/ephemeral-session.ts";
 import { newRunUsageFile } from "../session/run-usage.ts";
 import { completeMessageRules, launchMessageRules } from "../messaging/message-rules.ts";
 import { resolveSubagentAutoExit, resolveSubagentNoSession, shouldPersistNoSessionForTimeoutWrapUp } from "./policy.ts";

@@ -10,7 +10,7 @@ import type { AgentDefaults } from "../agents/definitions.ts";
 import { parseMessageRule } from "../agents/message-rule-syntax.ts";
 import { SUBAGENTS_SECTION } from "../agents/roster-section.ts";
 import { HERDR_PLACEMENT_POLICIES } from "../mux/herdr-placement-policy.ts";
-import { isSwarmLeadMessageType } from "../swarm/swarm-entry-types.ts";
+import { isSwarmLeadMessageType } from "./swarm-entry-types.ts";
 import {
 	isJsonObject,
 	type JsonObject,

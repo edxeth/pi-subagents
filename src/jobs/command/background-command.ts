@@ -15,7 +15,7 @@ import {
 } from "../background-jobs.ts";
 import { installJobWidget } from "../overlay/job-widget.ts";
 import { readProcessStart } from "../../process/process-table.ts";
-import { checkedTitle } from "./job-title.ts";
+import { checkedTitle } from "../../text/job-title.ts";
 import {
 	DEFAULT_TAIL_LINES,
 	KILL_AFTER,

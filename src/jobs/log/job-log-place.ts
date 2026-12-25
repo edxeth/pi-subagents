@@ -1,5 +1,6 @@
 import { closeSync, constants, openSync, readSync } from "node:fs";
 import { isAbsolute, join, normalize, relative, sep } from "node:path";
+import { JOB_ID } from "../../child-state/recorded-ids.ts";
 import { isJsonObject, parseJson, readJsonString } from "../../session/session-json.ts";
 import { isFsError } from "./fs-errors.ts";
 import {
@@ -10,8 +11,6 @@ import {
 	jobLogTempRoot,
 	subagentJobLogSession,
 } from "./job-log-folders.ts";
-
-export const JOB_ID = /^j-[0-9a-f]{1,16}$/;
 
 const HEADER_BYTES = 16 * 1024;
 

@@ -8,7 +8,7 @@ import {
 } from "../../src/observe/observation-ledger.ts";
 import type { StatusParams } from "../../src/observe/subagent-status-request.ts";
 import { writeChildStateSidecar } from "../../src/child-state/child-state-sidecar.ts";
-import { PI_SUBAGENT_DISABLE_OBSERVATION } from "../../src/launch/child-launch-env.ts";
+import { PI_SUBAGENT_DISABLE_OBSERVATION } from "../../src/launch-contract/child-launch-env.ts";
 import { readTaskBudgetSidecar } from "../../src/observe/task-budget-sidecar.ts";
 import { registerSubagentStatusTool } from "../../src/observe/subagent-status-tool.ts";
 import { encodeCursor } from "../../src/text/history-cursor.ts";

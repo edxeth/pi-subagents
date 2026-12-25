@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { traceSubagentLaunch } from "./trace.ts";
+import { traceSubagentLaunch } from "../../trace.ts";
 
 export type LauncherState = { kind: "waiting" } | { kind: "linked" } | { kind: "gone"; exitCode: number | undefined };
 

@@ -1,4 +1,4 @@
-import { launchedCacheRoot, launchedRepositoryRoot } from "./launch/child-launch-env.ts";
+import { launchedCacheRoot, launchedRepositoryRoot } from "./launch-contract/child-launch-env.ts";
 import { existsSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { getAgentConfigDir } from "./agents/config-dir.ts";

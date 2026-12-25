@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { resumeSubagentSession } from "../../src/resume/resume-service.ts";
-import { SUBAGENT_COMPLETION_ENTRY } from "../../src/child/exit-signal.ts";
+import { SUBAGENT_COMPLETION_ENTRY } from "../../src/session/completion-reason.ts";
 import { registerSubagentResumeTool, type ResumeToolRuntime } from "../../src/resume/resume-tool.ts";
 import { assert, createTestDir, existsSync, writeExecutable, writeFileSync } from "../support/index.ts";
 import { toolContext } from "../support/extension-context.ts";

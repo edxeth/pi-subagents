@@ -1,6 +1,6 @@
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { fitRow, wrapRows } from "./background-preview.ts";
-import { shownTitle } from "./job-title.ts";
+import { shownTitle } from "../../text/job-title.ts";
 import type { DisplayJob } from "../../observe/subagent-status-display.ts";
 import {
 	codeLines,

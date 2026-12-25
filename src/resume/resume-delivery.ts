@@ -1,11 +1,11 @@
-import { placeChildInSurface } from "../launch/child-launch-env.ts";
+import { placeChildInSurface } from "../launch-contract/child-launch-env.ts";
 import { spawn, type SpawnOptions } from "node:child_process";
 import { startHostedBackgroundChild } from "../launch/process/background-host.ts";
 import { endChildInput } from "../launch/process/child-input.ts";
 import { getPiInvocation, getSubagentChildProcessEnv, type PiInvocation } from "../launch/process/child-command.ts";
 import { resolveDenyEnvPatterns } from "../launch/process/child-env.ts";
 import { writeResumeTaskArtifact } from "../launch/prompt-artifacts.ts";
-import { buildResumePiArgs } from "./resume.ts";
+import { buildResumePiArgs } from "../session/session-resume.ts";
 import {
 	awaitSpawnAcknowledgement,
 	SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS,

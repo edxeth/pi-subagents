@@ -6,7 +6,7 @@ import { subscribeForegroundCalls } from "../foreground-bash-calls.ts";
 import { hideJobPanel, JOBS_COMMAND } from "./job-widget.ts";
 import { letterSender } from "../../messaging/letter-sender-bridge.ts";
 import { parentMessageSink } from "../../messaging/parent-delivery.ts";
-import { shownTitle } from "../command/job-title.ts";
+import { shownTitle } from "../../text/job-title.ts";
 import { moveForegroundRow } from "./foreground-move-route.ts";
 import {
 	type JobLetterSend,

@@ -6,7 +6,7 @@ import {
 	formatTaskPreview,
 } from "../../src/messaging/tool/completion-view.ts";
 import { registerSubagentMessageRenderers } from "../../src/messaging/tool/message-renderers.ts";
-import { formatSessionRef } from "../../src/observe/final-context-usage.ts";
+import { formatSessionRef } from "../../src/child-run/final-context-usage.ts";
 import { renderMessageEnvelope } from "../../src/messaging/message-envelope.ts";
 import type { MessageKind } from "../../src/messaging/inbox.ts";
 import { ExtensionRecorder, type CustomMessageLike } from "../support/extension-recorder.ts";

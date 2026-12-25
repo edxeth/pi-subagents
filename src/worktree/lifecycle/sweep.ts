@@ -1,12 +1,12 @@
-import { launchedWorktreeRoot } from "../launch/child-launch-env.ts";
+import { launchedWorktreeRoot } from "../../launch-contract/child-launch-env.ts";
 import type { Dirent } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { Value } from "typebox/value";
-import { readAttemptRunState, type RecordedAttempt } from "../vf/run/run-finality.ts";
-import { ChildWorktreeError } from "./errors.ts";
-import { acquireClaim, type Claim, type Claimant, findLeftoverTakeover } from "./claim.ts";
-import { isProcessProvenGone } from "./liveness.ts";
+import { readAttemptRunState, type RecordedAttempt } from "../../vf/run/run-finality.ts";
+import { ChildWorktreeError } from "../errors.ts";
+import { acquireClaim, type Claim, type Claimant, findLeftoverTakeover } from "../claim.ts";
+import { isProcessProvenGone } from "../liveness.ts";
 import {
 	childWorktreePath,
 	describeCheckout,
@@ -14,20 +14,26 @@ import {
 	repositoryKey,
 	resolveWorktreeRoot,
 	WORKTREE_DIR_ENV,
-} from "./paths.ts";
-import { readBranchTip } from "./git.ts";
-import { captureRecordedWorktree } from "./recorded-capture.ts";
-import { MISSING_ENTRY_SCHEMA, pathExists, recordsEntryKind, recordsFolder, recordsNamespace } from "./record-files.ts";
-import { readChildIdentity, readRecord, type WorktreeOwner, type WorktreeRecord } from "./record.ts";
+} from "../paths.ts";
+import { readBranchTip } from "../git.ts";
+import { captureRecordedWorktree } from "../recorded-capture.ts";
+import {
+	MISSING_ENTRY_SCHEMA,
+	pathExists,
+	recordsEntryKind,
+	recordsFolder,
+	recordsNamespace,
+} from "../record-files.ts";
+import { readChildIdentity, readRecord, type WorktreeOwner, type WorktreeRecord } from "../record.ts";
 import {
 	deleteRemovedRecords,
 	holdsOnlyClaim,
 	removeRecordsFolder,
 	type UnfinishedRemoval,
-} from "./records-removal.ts";
-import { keptForContinuedChildrenReason, readContinuedChildren } from "./keep-marker.ts";
-import { findLostRegistration, removeUnregisteredWorktree } from "./unregistered-worktree.ts";
-import { removeFolderIfEmpty } from "./worktree-registration.ts";
+} from "../records-removal.ts";
+import { keptForContinuedChildrenReason, readContinuedChildren } from "../keep-marker.ts";
+import { findLostRegistration, removeUnregisteredWorktree } from "../unregistered-worktree.ts";
+import { removeFolderIfEmpty } from "../worktree-registration.ts";
 
 export interface SweepNotice {
 	saved: Array<{ childId: string; branch: string; worktreePath: string; outcome: "removed" | "rescued" }>;

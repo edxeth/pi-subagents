@@ -8,6 +8,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { type ChildStateSnapshot, readChildStateSidecar } from "../child-state-sidecar.ts";
 import { installChildStateRecorder } from "../child-state-recorder.ts";
+import { RECORDED_SESSION_WORK } from "../../jobs/recorded-session-work.ts";
 import type { JsonObject } from "../../session/session-json.ts";
 import { assert, createTestDir, describe, it, join, writeFileSync } from "../../../test/support/index.ts";
 import { extensionContext } from "../../../test/support/extension-context.ts";
@@ -92,7 +93,7 @@ function startChild(t: TestContext) {
 	const sessionFile = join(createTestDir(), "child.jsonl");
 	writeFileSync(sessionFile, "");
 	const recorder = new ExtensionRecorder();
-	installChildStateRecorder(recorder.api, { PI_SUBAGENT_SESSION: sessionFile });
+	installChildStateRecorder(recorder.api, RECORDED_SESSION_WORK, { PI_SUBAGENT_SESSION: sessionFile });
 	recorder.emit(sessionStart(), extensionContext());
 
 	return {
@@ -271,7 +272,7 @@ void describe("repeated-call counters in the child state file", () => {
 		for (let index = 0; index < 3; index++) child.call("flaky_probe", {}, "timeout", true);
 		child.recorder.emit({ type: "session_shutdown", reason: "reload" }, extensionContext());
 		const next = new ExtensionRecorder();
-		installChildStateRecorder(next.api, { PI_SUBAGENT_SESSION: child.sessionFile });
+		installChildStateRecorder(next.api, RECORDED_SESSION_WORK, { PI_SUBAGENT_SESSION: child.sessionFile });
 		next.emit(sessionStart("reload"), extensionContext());
 
 		assert.equal(child.state().callStreak, undefined);

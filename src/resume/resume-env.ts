@@ -5,12 +5,12 @@ import {
 	launchedDeniedTools,
 	launchedExtensions,
 	withoutSpawnVariables,
-} from "../launch/child-launch-env.ts";
+} from "../launch-contract/child-launch-env.ts";
 import { launcherFacts } from "../launch/launcher-facts.ts";
 import { parseEnvString } from "../launch/process/env.ts";
 import { persistedUserAgentConfigDir } from "../launch/process/runtime-paths.ts";
 import { getSkillVisibilitySpec } from "../launch/skills/skill-visibility.ts";
-import { getResumeCwd } from "./resume.ts";
+import { getResumeCwd } from "../session/session-resume.ts";
 import { childFolderWorktree, noOwnWorktree } from "../worktree/lifecycle/worktree-launch.ts";
 import type { buildResumeSpawnEnv } from "../launch/spawn-policy.ts";
 import { childHelperGetsExecCommand } from "../tools/policy.ts";

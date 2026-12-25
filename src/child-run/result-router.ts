@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { type ChildUsageSink, recordChildRunUsage } from "../observe/child-run-usage.ts";
+import { type ChildUsageSink, recordChildRunUsage } from "./child-run-usage.ts";
 import type { CompletedSubagentResult, RunningSubagent, SubagentResult } from "../types.ts";
 import { reportCompletedRun, reportSteeredPing } from "./outcome-report.ts";
 import { steersReport } from "./outstanding-work.ts";

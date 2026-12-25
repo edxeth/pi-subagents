@@ -1,6 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { shownTitle } from "../command/job-title.ts";
+import { shownTitle } from "../../text/job-title.ts";
 import { type BackgroundJob, listJobs, subscribeJobs } from "../background-jobs.ts";
 import { cutStyledToCells, cutToCells } from "../../text/cell-fit.ts";
 import { isCoordinatorOnlyTurnStop } from "../../child-run/coordinator-turn-stop.ts";

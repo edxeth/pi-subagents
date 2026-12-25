@@ -26,7 +26,7 @@ import {
 	noteJobLogSession,
 	startInJobLogFolder,
 } from "../job-log-folders.ts";
-import { PI_SUBAGENT_JOB_LOG_DIR, PI_SUBAGENT_JOB_LOG_ERROR } from "../../../launch/child-launch-env.ts";
+import { PI_SUBAGENT_JOB_LOG_DIR, PI_SUBAGENT_JOB_LOG_ERROR } from "../../../launch-contract/child-launch-env.ts";
 import { type Birth, CREATOR_HOLDER, holderPathFor, type JobLogHolder } from "../job-log-holders.ts";
 import { childJobLogPlace } from "../job-log-place.ts";
 import { closeJobLog, openJobLog } from "../job-log-file.ts";

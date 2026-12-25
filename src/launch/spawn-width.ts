@@ -1,4 +1,4 @@
-import { isSubagentChildEnvironment, launchedSpawnWidth } from "./child-launch-env.ts";
+import { isSubagentChildEnvironment, launchedSpawnWidth } from "../launch-contract/child-launch-env.ts";
 import type { RunningSubagent } from "../types.ts";
 
 export const MAX_SPAWN_WIDTH = 16;

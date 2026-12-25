@@ -7,7 +7,7 @@ import {
 	readJsonObject,
 	readPositiveJsonNumber,
 } from "../../session/session-json.ts";
-import { traceSubagentLaunch } from "../../launch/process/trace.ts";
+import { traceSubagentLaunch } from "../../trace.ts";
 import type { RunningSubagent, SubagentTimeoutBudget, SubagentTimeoutKind } from "../../types.ts";
 import { sessionSidecarPath } from "../../session/session-sidecars.ts";
 

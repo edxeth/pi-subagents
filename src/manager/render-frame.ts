@@ -1,6 +1,6 @@
 import { visibleWidth } from "@earendil-works/pi-tui";
 import type { TabId, Theme } from "./overlay-state.ts";
-import { fitLine } from "./render-helpers.ts";
+import { fitLine } from "../text/overlay-rows.ts";
 
 export interface TabDef {
 	id: TabId;

@@ -8,7 +8,7 @@ import {
 	rmSync,
 	writeExecutable,
 } from "../../../../test/support/index.ts";
-import { runChildArgv } from "../script-argv.ts";
+import { runChildArgv } from "../run-child-argv.ts";
 import { buildInteractiveShellCommand } from "../shell-command.ts";
 
 const LAUNCHER_PATH = runChildArgv("/capsule.json").at(-2) ?? "";

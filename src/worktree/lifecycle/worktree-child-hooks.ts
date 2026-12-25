@@ -1,6 +1,6 @@
-import { isWorktreeChild } from "../../launch/child-launch-env.ts";
+import { isWorktreeChild } from "../../launch-contract/child-launch-env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { addPromptSection } from "../../child/prompt-sections.ts";
+import { addPromptSection } from "../../session/prompt-sections.ts";
 import type { WorktreeChild } from "./worktree-child.ts";
 
 export const WORKTREE_NOTE_SECTION = "subagent_worktree";

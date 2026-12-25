@@ -2,7 +2,7 @@ import { agentTag } from "../agents/agent-tag.ts";
 import { fitWithTail } from "../text/cell-fit.ts";
 import type { ListTab } from "./list-tabs.ts";
 import type { OverlayItem, Theme } from "./overlay-state.ts";
-import { fitLine, renderHighlightedLine, renderScrolledRows, wrapPlainText } from "./render-helpers.ts";
+import { fitLine, renderHighlightedLine, renderScrolledRows, wrapPlainText } from "../text/overlay-rows.ts";
 
 const PREVIEW_INDENT = "    ";
 

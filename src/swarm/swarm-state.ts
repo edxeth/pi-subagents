@@ -2,7 +2,7 @@ import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import type { SwarmPaths } from "./swarm-board.ts";
-import { SWARM_ENTRY_TYPE } from "./swarm-entry-types.ts";
+import { SWARM_ENTRY_TYPE } from "../session/swarm-entry-types.ts";
 
 const SWARM_STATE_VERSION = 1;
 

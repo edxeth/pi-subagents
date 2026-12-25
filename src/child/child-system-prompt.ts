@@ -1,6 +1,6 @@
-import { launchedPromptChanges } from "../launch/child-launch-env.ts";
+import { launchedPromptChanges } from "../launch-contract/child-launch-env.ts";
 import { applySkillVisibilityToSkills, applySkillVisibilityToSystemPrompt } from "../launch/skills/skill-visibility.ts";
-import { rendersFromPromptOptions, type SectionPromptEvent } from "./prompt-sections.ts";
+import { rendersFromPromptOptions, type SectionPromptEvent } from "../session/prompt-sections.ts";
 
 const SUBAGENT_ROLE_SECTION = "subagent_role";
 

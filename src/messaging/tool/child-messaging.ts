@@ -6,7 +6,7 @@ import {
 	isInteractiveChild,
 	isWrapUpRun,
 	launchedParent,
-} from "../../launch/child-launch-env.ts";
+} from "../../launch-contract/child-launch-env.ts";
 import { agentTag } from "../../agents/agent-tag.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { messageFamily } from "../message-family.ts";
@@ -19,7 +19,7 @@ import {
 	ruleMatches,
 } from "../message-rules.ts";
 import { createSendLedger } from "../message-send-ledger.ts";
-import { launchedParentGone } from "../../child/parent-presence.ts";
+import { launchedParentGone } from "../tree/parent-presence.ts";
 import { installChildTreeMembership } from "../tree/tree-membership.ts";
 import { type TreeSources } from "../tree/tree-members.ts";
 import { advertisedGroups } from "../tree/group-address.ts";

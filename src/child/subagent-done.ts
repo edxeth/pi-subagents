@@ -4,7 +4,7 @@ import {
 	childLaunchName,
 	isInteractiveChild,
 	launchedDeniedTools,
-} from "../launch/child-launch-env.ts";
+} from "../launch-contract/child-launch-env.ts";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
 import { installAttendedAnswerHold } from "./attended-answer-hold.ts";
@@ -17,7 +17,7 @@ import { installExitSignal, requestShutdown, type ShutdownContext } from "./exit
 import { installChildProgressStamp } from "./child-progress-stamp.ts";
 import { installChildStateRecorder } from "../child-state/child-state-recorder.ts";
 import { installRunOpenMarker } from "../child-run/run-open-marker.ts";
-import { installEphemeralSessionExit } from "../session/ephemeral-session.ts";
+import { installEphemeralSessionExit } from "../child-run/ephemeral-session.ts";
 import { installRunUsageReport } from "../session/run-usage-report.ts";
 import { installSubagentTimeoutReminders } from "./timeout-reminders.ts";
 import { installRunErrorRecovery } from "./run-error-recovery.ts";
@@ -25,11 +25,12 @@ import { installQuestionOutcome } from "../messaging/questions/question-outcome.
 import { installWorktreeChild } from "../worktree/lifecycle/worktree-child-hooks.ts";
 import { installChildMessaging } from "../messaging/tool/child-messaging.ts";
 import { createAnswerWaits } from "../messaging/questions/answer-wait.ts";
-import { registerHostedTerminalStatus } from "../mux/hosted-terminal-status.ts";
+import { registerHostedTerminalStatus } from "./hosted-terminal-status.ts";
 import {
 	childHelperOwnsSessionBash,
 	childHelperRegistersExecCommand,
 } from "../jobs/command/child-exec-command-owner.ts";
+import { RECORDED_SESSION_WORK } from "../jobs/recorded-session-work.ts";
 import { installChildJobLifecycle } from "../jobs/command/child-job-lifecycle.ts";
 import { paneIdentityLine } from "../mux/pane-identity.ts";
 
@@ -47,7 +48,7 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 	installSubagentTimeoutReminders(pi);
 	registerHostedTerminalStatus(pi);
 	installChildProgressStamp(pi);
-	installChildStateRecorder(pi);
+	installChildStateRecorder(pi, RECORDED_SESSION_WORK);
 	installRunOpenMarker(pi);
 	installEphemeralSessionExit();
 	const runUsage = installRunUsageReport(pi);

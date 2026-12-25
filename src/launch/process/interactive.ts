@@ -8,7 +8,7 @@ import {
 	type LaunchedChildWorktree,
 	runDiscardingOnFailure,
 } from "../../worktree/lifecycle/worktree-launch.ts";
-import { placeChildInSurface } from "../child-launch-env.ts";
+import { placeChildInSurface } from "../../launch-contract/child-launch-env.ts";
 import { type CoordinatedSubagentLaunch, coordinateSubagentLaunch } from "../launch-coordinator.ts";
 import type { SubagentLaunchContext } from "../prep.ts";
 import { buildChildPiArgs, writeChildTask } from "./child-pi-args.ts";
@@ -22,7 +22,7 @@ import {
 	SPAWN_ACKNOWLEDGEMENT_TIMEOUT_MS,
 	SYSTEM_LAUNCH_FILES,
 } from "./spawn-acknowledgement.ts";
-import { traceSubagentLaunch } from "./trace.ts";
+import { traceSubagentLaunch } from "../../trace.ts";
 
 export interface InteractiveLaunchRuntime extends LaunchRuntime {
 	getShellReadyDelayMs(): number;

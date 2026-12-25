@@ -1,6 +1,6 @@
 import { formatMessageRule, type MessageRule } from "../agents/message-rule-syntax.ts";
 import type { Letter } from "./inbox.ts";
-import { isLetterId } from "./inbox-names.ts";
+import { isLetterId } from "../session/inbox-names.ts";
 import { KIND_DIRECTIONS } from "./kind-direction.ts";
 import type { KnownSender } from "./letter-sender-identity.ts";
 import { ruleMatches } from "./message-rules.ts";

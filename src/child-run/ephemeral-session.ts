@@ -1,9 +1,9 @@
 import { rmSync } from "node:fs";
-import { parentProcessGone } from "../child/parent-presence.ts";
-import { childOwnsSessionFile, childSessionFile } from "../launch/child-launch-env.ts";
+import { parentProcessGone } from "../messaging/tree/parent-presence.ts";
+import { childOwnsSessionFile, childSessionFile } from "../launch-contract/child-launch-env.ts";
 import type { BackgroundChildProcess } from "../types.ts";
 import { inboxPathForSession, removeInbox } from "../messaging/inbox.ts";
-import { removeRunUsageFiles } from "./run-usage.ts";
+import { removeRunUsageFiles } from "../session/run-usage.ts";
 
 declare global {
 	var piSubagentsEphemeralSessionExitV1: Set<string> | undefined;

@@ -1,7 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getSpawnWidthConfigError, getSpawnWidthLimit } from "../launch/spawn-width.ts";
 import type { SwarmPaths } from "./swarm-board.ts";
-import { SWARM_MESSAGE_TYPE } from "./swarm-entry-types.ts";
+import { SWARM_MESSAGE_TYPE } from "../session/swarm-entry-types.ts";
 
 const LIMIT = "<limit>";
 

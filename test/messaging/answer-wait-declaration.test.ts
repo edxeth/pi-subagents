@@ -4,7 +4,10 @@ import {
 	createAnswerWaitDeclaration,
 	readAnswerWaitSidecar,
 } from "../../src/messaging/questions/answer-wait-sidecar.ts";
-import { PI_SUBAGENT_IDLE_TIMEOUT, PI_SUBAGENT_TIMEOUT_STARTED_AT } from "../../src/launch/child-launch-env.ts";
+import {
+	PI_SUBAGENT_IDLE_TIMEOUT,
+	PI_SUBAGENT_TIMEOUT_STARTED_AT,
+} from "../../src/launch-contract/child-launch-env.ts";
 import { afterEach, assert, createTestDir } from "../support/index.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { subagentDoneExtension } from "../support/project.ts";

@@ -1,8 +1,4 @@
-import {
-	formatFinalContextUsage,
-	formatResumableSessionRef,
-	formatSessionRef,
-} from "../observe/final-context-usage.ts";
+import { formatFinalContextUsage, formatResumableSessionRef, formatSessionRef } from "./final-context-usage.ts";
 import { formatElapsed } from "../text/elapsed-format.ts";
 import type { CompletedSubagentResult, RunningSubagent, SubagentResult, SubagentTimeoutKind } from "../types.ts";
 import { deliverWorktreeNote, withWorktreeNote } from "../worktree/lifecycle/worktree-delivery.ts";

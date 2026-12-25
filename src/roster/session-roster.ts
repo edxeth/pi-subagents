@@ -1,17 +1,17 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { durableTurnEnabled } from "../child-run/durable-turn.ts";
-import { isHeadlessLaunchSession } from "../child/startup-invocation.ts";
-import { parseSpawnEnv } from "../launch/child-launch-env.ts";
-import { isHerdrAppSetup } from "../mux/herdr-app-setup.ts";
+import { isHeadlessLaunchSession } from "../launch/startup-invocation.ts";
+import { parseSpawnEnv } from "../launch-contract/child-launch-env.ts";
+import { isHerdrAppSetup } from "../mux.ts";
 import { showSessionNotice, type Warn, warnOperator } from "../session/session-notice.ts";
 import { EXEC_COMMAND_TOOL_NAME, SUBAGENT_MESSAGE_TOOL_NAME } from "../tools/tool-names.ts";
 import { renderAgentListSection } from "./agent-list-prompt.ts";
 import { getAgentListEntries } from "./agent-list.ts";
-import { getEffectiveAgentDefinitions } from "./definitions.ts";
+import { getEffectiveAgentDefinitions } from "../agents/definitions.ts";
 import { noticeHiddenInteractiveAgents } from "./herdr-app-notice.ts";
-import { registeredModelCheck } from "./model-refs.ts";
-import { trustedAgentProjectCwd } from "./project-agent-trust.ts";
-import { agentListInTranscript } from "./roster-section.ts";
+import { registeredModelCheck } from "../agents/model-refs.ts";
+import { trustedAgentProjectCwd } from "../agents/project-agent-trust.ts";
+import { agentListInTranscript } from "../agents/roster-section.ts";
 
 function renderRoster(pi: ExtensionAPI, ctx: ExtensionContext) {
 	const trustedProjectCwd = trustedAgentProjectCwd(ctx);

@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import { assert, createTestDir, join } from "../../../test/support/index.ts";
 import type { JsonObject } from "../../session/session-json.ts";
-import { normalizeVerifierModelRef } from "../model-ref.ts";
+import { normalizeVerifierModelRef } from "../../agents/verifier-model-ref.ts";
 import { VERIFIER_INTERFACE_VARS } from "../verifier/bridge-contract.ts";
 import {
 	parseVerifierProfile,

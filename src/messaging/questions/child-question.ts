@@ -1,5 +1,5 @@
 import type { AgentToolResult, ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
-import { childAutoExits, isInteractiveChild } from "../../launch/child-launch-env.ts";
+import { childAutoExits, isInteractiveChild } from "../../launch-contract/child-launch-env.ts";
 import { isJsonObject, parseJson, readJsonString } from "../../session/session-json.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "../../tools/tool-names.ts";
 import { createLetterId, type LetterSender } from "../inbox.ts";

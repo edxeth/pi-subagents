@@ -9,7 +9,7 @@ import { restartSubagentForTimeoutWrapUp } from "../../src/child-run/timeout/tim
 import type { RunningSubagent } from "../../src/types.ts";
 import { isProcessProvenGone, type ProcessIdentity } from "../../src/worktree/liveness.ts";
 import { readChildIdentity, readRecord, writeChildIdentity } from "../../src/worktree/record.ts";
-import { sweepLeftoverWorktrees } from "../../src/worktree/sweep.ts";
+import { sweepLeftoverWorktrees } from "../../src/worktree/lifecycle/sweep.ts";
 import { gitLine, isolateGitForSuite } from "../support/git-repository.ts";
 import { assert, createTestDir, join, writeExecutable } from "../support/index.ts";
 import { killFixtureGroups, reapedIdentity, startSleeperGroup } from "../support/process-groups.ts";

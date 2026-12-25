@@ -1,9 +1,9 @@
 import type { AgentListEntry } from "./agent-list.ts";
-import { commaSeparated } from "./frontmatter.ts";
-import { buildModelRef, type IsKnownModel } from "./model-refs.ts";
+import { commaSeparated } from "../agents/frontmatter.ts";
+import { buildModelRef, type IsKnownModel } from "../agents/model-refs.ts";
 import { finalContextWarningThreshold } from "../child/context-reminders.ts";
 import { formatTimeoutSeconds } from "../child-run/timeout/timeout-messages.ts";
-import { parseContextWarnStep, parseContextWarnThreshold } from "../launch/child-launch-env.ts";
+import { parseContextWarnStep, parseContextWarnThreshold } from "../launch-contract/child-launch-env.ts";
 import { launchForcesAutoExit } from "../tools/policy.ts";
 import { resolveVerifierCandidateCount } from "../vf/criteria.ts";
 

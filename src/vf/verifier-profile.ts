@@ -6,7 +6,11 @@ import { getAgentConfigDir } from "../agents/config-dir.ts";
 import { parseEnvString } from "../launch/process/env.ts";
 import { isJsonObject, parseJson, readJsonObject, type JsonValue } from "../session/session-json.ts";
 import { findAgentAsset } from "./agent-asset-lookup.ts";
-import { normalizeVerifierModelRef, parseLibraryReasoningEffort, type LibraryReasoningEffort } from "./model-ref.ts";
+import {
+	normalizeVerifierModelRef,
+	parseLibraryReasoningEffort,
+	type LibraryReasoningEffort,
+} from "../agents/verifier-model-ref.ts";
 import { GENERIC_DOOR, PROVIDER_DOOR_KEY_VARS } from "./verifier/bridge-contract.ts";
 
 const { baseUrlVar: BASE_URL_VAR, apiKeyVar: API_KEY_VAR } = GENERIC_DOOR;

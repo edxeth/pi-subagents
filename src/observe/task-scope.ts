@@ -1,4 +1,4 @@
-import { childSessionFile, isWrapUpRun } from "../launch/child-launch-env.ts";
+import { childSessionFile, isWrapUpRun } from "../launch-contract/child-launch-env.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { restoreObservationTask, startObservationTask } from "./observation-ledger.ts";
 

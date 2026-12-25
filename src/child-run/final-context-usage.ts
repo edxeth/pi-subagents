@@ -8,7 +8,7 @@ import {
 	type AssistantContextSnapshot,
 } from "../session/session.ts";
 import { endedUnderContextPressure } from "../session/completion-reason.ts";
-import { traceSubagentLaunch } from "../launch/process/trace.ts";
+import { traceSubagentLaunch } from "../trace.ts";
 import type { RunningSubagent } from "../types.ts";
 
 export interface FinalContextUsage {

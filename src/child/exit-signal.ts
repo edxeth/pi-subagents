@@ -1,12 +1,9 @@
-import { childSessionFile } from "../launch/child-launch-env.ts";
+import { childSessionFile } from "../launch-contract/child-launch-env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { SUBAGENT_COMPLETION_ENTRY, SUBAGENT_CONTEXT_PRESSURE_REASON } from "../session/completion-reason.ts";
 import { writeSubagentExitSidecar } from "../session/exit-sidecar.ts";
 import type { JsonObject } from "../session/session-json.ts";
 import { type SubagentContextUsage, usableContextUsage } from "./context-usage.ts";
-
-export const SUBAGENT_COMPLETION_ENTRY = "pi-subagent-completion";
-
-export const SUBAGENT_CONTEXT_PRESSURE_REASON = "context-pressure";
 
 const SUBAGENT_CONTEXT_PRESSURE_FAILURE_REASON = "context-pressure-failure";
 

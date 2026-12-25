@@ -1,4 +1,4 @@
-import { traceSubagentLaunch } from "../launch/process/trace.ts";
+import { traceSubagentLaunch } from "../trace.ts";
 import { isCliJsonObject, runCliAsync, runCliJsonAsync, stringField } from "./herdr-cli.ts";
 import { findOnPath } from "./runtime-probe.ts";
 

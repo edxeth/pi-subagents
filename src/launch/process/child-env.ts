@@ -1,4 +1,4 @@
-import { LAUNCHER_ONLY_VARIABLES } from "../child-launch-env.ts";
+import { LAUNCHER_ONLY_VARIABLES } from "../../launch-contract/child-launch-env.ts";
 
 export const PANE_IDENTITY_ENV_PATTERNS = ["COLORTERM", "HC_*", "TERM"] as const;
 

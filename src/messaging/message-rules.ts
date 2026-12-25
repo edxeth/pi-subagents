@@ -11,7 +11,7 @@ import {
 	childSessionFile,
 	type LaunchedMessageRules,
 	launchedMessageRules,
-} from "../launch/child-launch-env.ts";
+} from "../launch-contract/child-launch-env.ts";
 
 export const AGENTLESS_SUBAGENT = "subagent";
 

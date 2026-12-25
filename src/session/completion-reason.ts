@@ -1,7 +1,10 @@
 import { existsSync } from "node:fs";
-import { SUBAGENT_COMPLETION_ENTRY, SUBAGENT_CONTEXT_PRESSURE_REASON } from "../child/exit-signal.ts";
 import { getEntries } from "./session.ts";
 import { isJsonObject, type JsonObject, type JsonValue, readJsonObject, readJsonString } from "./session-json.ts";
+
+export const SUBAGENT_COMPLETION_ENTRY = "pi-subagent-completion";
+
+export const SUBAGENT_CONTEXT_PRESSURE_REASON = "context-pressure";
 
 function isCompletionMarker(entry: JsonObject) {
 	return entry.type === "custom" && entry.customType === SUBAGENT_COMPLETION_ENTRY;

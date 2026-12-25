@@ -4,6 +4,7 @@ import type { TestContext } from "node:test";
 import type { AgentToolResult, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { installMessageReceiver } from "../../src/messaging/message-receiver.ts";
 import { installChildStateRecorder } from "../../src/child-state/child-state-recorder.ts";
+import { RECORDED_SESSION_WORK } from "../../src/jobs/recorded-session-work.ts";
 import { readReceiptState } from "../../src/messaging/receipt-state.ts";
 import {
 	inboxPathForSession,
@@ -66,7 +67,7 @@ export async function backgroundLetterChild(
 	};
 
 	const receiver: ExtensionFactory = (pi) => {
-		if (options.recordState === true) installChildStateRecorder(pi, env);
+		if (options.recordState === true) installChildStateRecorder(pi, RECORDED_SESSION_WORK, env);
 		installMessageReceiver(pi, env, {
 			pollIntervalMs: POLL_MS,
 			onPass: () => {

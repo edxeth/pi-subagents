@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import type { PollResult } from "../../mux/poll.ts";
-import { resolveFinalContextUsage } from "../../observe/final-context-usage.ts";
+import { resolveFinalContextUsage } from "../final-context-usage.ts";
 import { findLastSubagentOutputWithSource, getNewEntries, type SubagentOutput } from "../../session/session.ts";
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import type { ExpiredTimeoutBudget } from "../timeout/timeout-budget.ts";

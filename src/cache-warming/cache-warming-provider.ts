@@ -12,7 +12,7 @@ import type { ExtensionAPI, ExtensionContext, ExtensionRunner } from "@earendil-
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { subscribeReportingWork } from "../child-run/durable-turn.ts";
-import { traceSubagentLaunch } from "../launch/process/trace.ts";
+import { traceSubagentLaunch } from "../trace.ts";
 import { registerCacheWarmingLifecycle } from "./cache-warming-lifecycle.ts";
 import { DELEGATED_WAIT_CONTINUATION_PROBABILITY, planDelegatedCacheWarm } from "./cache-warming-policy.ts";
 import { encodesReadableRetention, outgoingCacheRetention, type OutgoingPayload } from "./cache-warming-retention.ts";

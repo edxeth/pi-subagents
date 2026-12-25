@@ -1,5 +1,5 @@
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { childSessionFile, launchedIdleTimeout, requiredRunStart } from "../../launch/child-launch-env.ts";
+import { childSessionFile, launchedIdleTimeout, requiredRunStart } from "../../launch-contract/child-launch-env.ts";
 import {
 	isJsonObject,
 	type JsonObject,

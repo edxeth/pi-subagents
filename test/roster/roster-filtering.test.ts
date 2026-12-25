@@ -1,5 +1,5 @@
-import { getAgentListEntries } from "../../src/agents/agent-list.ts";
-import { renderAgentListSection } from "../../src/agents/agent-list-prompt.ts";
+import { getAgentListEntries } from "../../src/roster/agent-list.ts";
+import { renderAgentListSection } from "../../src/roster/agent-list-prompt.ts";
 import subagentsExtension from "../../src/subagents.ts";
 import { type BeforeAgentStartEvent, SessionManager } from "@earendil-works/pi-coding-agent";
 import { afterEach, assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../support/index.ts";

@@ -3,7 +3,7 @@ import {
 	childSessionFile,
 	launchedDeniedTools,
 	optedIntoExecCommand,
-} from "../../launch/child-launch-env.ts";
+} from "../../launch-contract/child-launch-env.ts";
 import { toolEntryMatches } from "../../tools/tool-name-pattern.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../tools/tool-names.ts";
 

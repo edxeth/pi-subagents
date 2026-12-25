@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 import * as fc from "fast-check";
-import { isInboxFileName } from "../../messaging/inbox-names.ts";
+import { isInboxFileName } from "../inbox-names.ts";
 import {
 	claimLetter,
 	inboxPathForSession,

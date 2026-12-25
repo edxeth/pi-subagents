@@ -19,7 +19,7 @@ import {
 	resolveDesiredOrchestratorTools,
 	sameOrchestratorTools,
 } from "./orchestrator-policy.ts";
-import { isSubagentChildEnvironment } from "../launch/child-launch-env.ts";
+import { isSubagentChildEnvironment } from "../launch-contract/child-launch-env.ts";
 import { ORCHESTRATOR_BASE_PROMPT } from "./orchestrator-prompt.ts";
 import { runningSubagents } from "../child-run/state.ts";
 

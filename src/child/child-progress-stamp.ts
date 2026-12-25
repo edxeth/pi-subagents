@@ -1,4 +1,4 @@
-import { childSessionFile, launchedIdleTimeout } from "../launch/child-launch-env.ts";
+import { childSessionFile, launchedIdleTimeout } from "../launch-contract/child-launch-env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
 	clearSubagentProgressSidecar,

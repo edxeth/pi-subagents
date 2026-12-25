@@ -9,6 +9,7 @@ import {
 	writeChildStateSidecar,
 } from "../child-state-sidecar.ts";
 import { type ChildJobSource, installChildStateRecorder } from "../child-state-recorder.ts";
+import { RECORDED_SESSION_WORK } from "../../jobs/recorded-session-work.ts";
 import { assert, createTestDir, describe, it, join, writeFileSync } from "../../../test/support/index.ts";
 import { extensionContext } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
@@ -74,7 +75,7 @@ function setup() {
 	writeFileSync(sessionFile, "");
 	const jobs = new FakeJobs();
 	const recorder = new ExtensionRecorder();
-	installChildStateRecorder(recorder.api, { PI_SUBAGENT_SESSION: sessionFile }, jobs);
+	installChildStateRecorder(recorder.api, { ...RECORDED_SESSION_WORK, jobs }, { PI_SUBAGENT_SESSION: sessionFile });
 	const ctx = extensionContext();
 	recorder.emit(sessionStart(), ctx);
 

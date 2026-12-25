@@ -1,5 +1,5 @@
-import type { ResolvedAgentDefinition } from "./definitions.ts";
-import type { MessageRule } from "./message-rule-syntax.ts";
+import type { ResolvedAgentDefinition } from "../agents/definitions.ts";
+import type { MessageRule } from "../agents/message-rule-syntax.ts";
 import {
 	canAskParent,
 	childFacts,

@@ -1,7 +1,7 @@
 import { ORCHESTRATOR_MODE_VARIABLE } from "./orchestrator-config.ts";
 import type { OrchestratorSnapshot } from "./orchestrator-controller.ts";
 import { blockedStatusSuffix, blockedStatusText } from "./orchestrator-guard.ts";
-import { fitLine, renderScrollbar, wrapPlainText } from "../manager/render-helpers.ts";
+import { fitLine, renderScrollbar, wrapPlainText } from "../text/overlay-rows.ts";
 import type { Theme, ThemeTone } from "../manager/overlay-state.ts";
 
 type OrchestratorActionId = "session-toggle" | "session-fresh" | "default-toggle";

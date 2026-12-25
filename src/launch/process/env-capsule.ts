@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { LauncherLinkAddress } from "./launcher-link.ts";
 import type { LaunchFiles } from "./spawn-acknowledgement.ts";
-import { traceSubagentLaunch } from "./trace.ts";
+import { traceSubagentLaunch } from "../../trace.ts";
 
 // WARNING: run-child.mjs is read from disk at each launch, also by a parent that still runs older code: only add fields.
 export interface EnvCapsule {

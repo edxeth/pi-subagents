@@ -1,4 +1,4 @@
-import { childSessionFile, messagingOff } from "../../launch/child-launch-env.ts";
+import { childSessionFile, messagingOff } from "../../launch-contract/child-launch-env.ts";
 import type { ExtensionAPI, ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { type FamilyChild, publishMessageFamily } from "../message-family.ts";
 import { installInboxReceiver, type MessageReceiverOptions } from "../message-receiver.ts";
@@ -19,7 +19,7 @@ import { type FamilyMember } from "../tree/tree-members.ts";
 import { advertisedGroups } from "../tree/group-address.ts";
 import { resolveTreeGroup, resolveTreeRecipient, type TreeSendInput } from "../tree/tree-send.ts";
 import type { TreeMember } from "../tree/tree-view.ts";
-import { isVerifierRun } from "../../vf/verifier-children.ts";
+import { isVerifierRun } from "../../child-run/verifier-children.ts";
 import { recordedChildren } from "../../session/child-launch-records.ts";
 import { inboxPathForSession } from "../inbox.ts";
 import { ROOT_MEMBER_ID } from "../tree/tree-directory.ts";

@@ -1,5 +1,5 @@
-import { collectChildRunUsage } from "../../observe/child-run-usage.ts";
-import { removeEphemeralSessionWhenChildEnds } from "../../session/ephemeral-session.ts";
+import { collectChildRunUsage } from "../child-run-usage.ts";
+import { removeEphemeralSessionWhenChildEnds } from "../ephemeral-session.ts";
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import { discardDeclaredWait } from "../timeout/child-progress.ts";
 import { wrapUpRestartDue } from "../timeout/timeout-budget.ts";

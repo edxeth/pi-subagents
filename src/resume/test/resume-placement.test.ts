@@ -13,7 +13,7 @@ import {
 	writeFileSync,
 } from "../../../test/support/index.ts";
 import { readSubagentLaunchMetadata } from "../../session/launch-metadata-reader.ts";
-import { resolveResumeLaunchMetadata } from "../resume.ts";
+import { resolveResumeLaunchMetadata } from "../../session/session-resume.ts";
 import { writeLaunchMetadataEntry } from "../../../test/support/child-session-records.ts";
 
 isolateAmbientSpawnGrant();

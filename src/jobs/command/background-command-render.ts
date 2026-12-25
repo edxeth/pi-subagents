@@ -32,7 +32,7 @@ import {
 	warningRows,
 } from "./job-box-rows.ts";
 import { cutTitle, type JobHead, type JobHeadOptions, jobHeadParts, listHeads } from "./job-row-paint.ts";
-import { shownTitle } from "./job-title.ts";
+import { shownTitle } from "../../text/job-title.ts";
 import type { DisplayJob } from "../../observe/subagent-status-display.ts";
 import {
 	codeLines,

@@ -1,4 +1,8 @@
-import { type AgentDefaults, getEffectiveAgentDefinitions, type ResolvedAgentDefinition } from "./definitions.ts";
+import {
+	type AgentDefaults,
+	getEffectiveAgentDefinitions,
+	type ResolvedAgentDefinition,
+} from "../agents/definitions.ts";
 import { rosterMessaging } from "./roster-messaging.ts";
 import {
 	isInteractiveAgent,
@@ -7,7 +11,7 @@ import {
 	shouldUseBackgroundLaunch,
 } from "../launch/policy.ts";
 import { isCallerAllowedToSpawn, isVisibleToCaller } from "../launch/spawn-policy.ts";
-import { isHerdrAppSetup } from "../mux/herdr-app-setup.ts";
+import { isHerdrAppSetup } from "../mux.ts";
 import { resolveTaskSessionMode } from "../session/session-files.ts";
 
 export interface AgentListEntry extends ResolvedAgentDefinition {

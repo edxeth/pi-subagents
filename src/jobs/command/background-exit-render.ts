@@ -25,7 +25,7 @@ import { EXIT_MESSAGE_TYPE } from "./exit-message-type.ts";
 import { createSubagentMessageBox } from "../../messaging/tool/message-box.ts";
 import type { DisplayState } from "../../observe/subagent-status-display.ts";
 import { codeLines, type Highlight, icon, oneLine, type Paint } from "../../observe/subagent-status-paint.ts";
-import { shownTitle } from "./job-title.ts";
+import { shownTitle } from "../../text/job-title.ts";
 import { inlineText, untrustedText } from "../../observe/subagent-status-safe-display.ts";
 
 const OUTCOME_WITHOUT_DISPLAY = new Map([

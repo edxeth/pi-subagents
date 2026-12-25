@@ -1,6 +1,6 @@
 import { rmSync } from "node:fs";
 import { forgetLauncherLink } from "../../launch/process/launcher-link.ts";
-import { traceSubagentLaunch } from "../../launch/process/trace.ts";
+import { traceSubagentLaunch } from "../../trace.ts";
 import { consumeSubagentExitSignal } from "../../mux.ts";
 import type { PollResult } from "../../mux/poll.ts";
 import { getInteractiveProcessFile, getSpawnedMarkerFile } from "../../session/interactive-process.ts";

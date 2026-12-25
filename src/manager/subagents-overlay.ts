@@ -22,7 +22,7 @@ import { LIST_TABS } from "./list-tabs.ts";
 import type { ListTabId, OverlayItem, OverlayState, Theme, ViewState } from "./overlay-state.ts";
 import { getMaxScroll, renderDetail } from "./render-detail.ts";
 import { type FooterHint, renderFooter, renderHeader, type TabDef } from "./render-frame.ts";
-import { fitLine } from "./render-helpers.ts";
+import { fitLine } from "../text/overlay-rows.ts";
 import { type ItemList, renderList, scrollToSelection } from "./render-list.ts";
 
 export interface OverlayRuntime extends ResumeServiceRuntime, Pick<ChildRunRuntime, "wireSubagentSteerBack"> {

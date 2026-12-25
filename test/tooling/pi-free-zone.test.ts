@@ -1,19 +1,13 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { assert, createTestDir, describe, it, join, mkdirSync, readFileSync, writeFileSync } from "../support/index.ts";
+import { boundaryViolations, fallowConfig, readJsonWithFullLineComments, writeFiles } from "../support/fallow-zones.ts";
+import { assert, createTestDir, describe, it, join } from "../support/index.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
-
-const FALLOW_BIN = join(REPO_ROOT, "node_modules", ".bin", "fallow");
 
 const OXLINT_BIN = join(REPO_ROOT, "node_modules", ".bin", "oxlint");
 
 const DETACHED_ENTRIES = ["src/vf/supervisor/verified-main.ts"];
-
-type FallowConfig = {
-	boundaries: { zones: { name: string; patterns: string[] }[]; rules: { from: string }[] };
-	rules: Record<string, string>;
-};
 
 type RestrictedImportPattern = { group: string[]; allowTypeImports: boolean; message: string };
 
@@ -22,65 +16,18 @@ type OxlintConfig = {
 	overrides: { files: string[]; rules: Record<string, string | [string, { patterns: RestrictedImportPattern[] }]> }[];
 };
 
-type FallowReport = { boundary_violations: { from_path: string; to_path: string }[] };
-
 type OxlintReport = { diagnostics: { code: string; filename: string }[] };
-
-function readJsonWithFullLineComments(path: string) {
-	return readFileSync(path, "utf8").replace(/^\s*\/\/.*$/gm, "");
-}
-
-const fallowConfig: FallowConfig = JSON.parse(readJsonWithFullLineComments(join(REPO_ROOT, ".fallowrc.json")));
 
 const oxlintConfig: OxlintConfig = JSON.parse(readJsonWithFullLineComments(join(REPO_ROOT, ".oxlintrc.json")));
 
 function piFreeZonePatterns() {
-	const zone = fallowConfig.boundaries.zones.find((candidate) => candidate.name === "pi-free");
+	return ["pi-free", "pi-free-features"].flatMap((name) => {
+		const zone = fallowConfig.boundaries.zones.find((candidate) => candidate.name === name);
 
-	assert.ok(zone, ".fallowrc.json declares no pi-free zone");
+		assert.ok(zone, `.fallowrc.json declares no ${name} zone`);
 
-	return zone.patterns;
-}
-
-function writeFiles(root: string, files: Record<string, string>) {
-	for (const [relativePath, content] of Object.entries(files)) {
-		const file = join(root, relativePath);
-
-		mkdirSync(join(file, ".."), { recursive: true });
-		writeFileSync(file, content);
-	}
-}
-
-function boundaryViolations(files: Record<string, string>) {
-	const root = createTestDir();
-
-	const config = {
-		entry: ["src/index.ts"],
-		boundaries: fallowConfig.boundaries,
-		rules: { "boundary-violation": "error" },
-	};
-
-	writeFiles(root, {
-		"package.json": '{ "name": "pi-free-zone-fixture", "type": "module" }\n',
-		".fallowrc.json": JSON.stringify(config),
-		"src/index.ts": Object.keys(files)
-			.filter((relativePath) => relativePath.startsWith("src/"))
-			.map((relativePath) => `export * from "./${relativePath.slice("src/".length)}";`)
-			.join("\n"),
-		...files,
+		return zone.patterns;
 	});
-
-	const run = spawnSync(
-		FALLOW_BIN,
-		["dead-code", "--root", root, "-c", join(root, ".fallowrc.json"), "--format", "json"],
-		{
-			encoding: "utf8",
-		},
-	);
-
-	const report: FallowReport = JSON.parse(run.stdout);
-
-	return report.boundary_violations.map((violation) => `${violation.from_path} -> ${violation.to_path}`).toSorted();
 }
 
 function zoneLintCodes(files: Record<string, string>) {
@@ -114,7 +61,7 @@ function zoneLintCodes(files: Record<string, string>) {
 const LOADER = 'import { createRequire } from "node:module";\n\nconst require = createRequire(import.meta.url);\n';
 
 void describe("pi-free zone (detached verifier supervisors load no Pi package)", () => {
-	void it("lists the same files in the Fallow zone and the oxlint override, starting from the detached entries", () => {
+	void it("lists the same files in the Fallow zones and the oxlint override, starting from the detached entries", () => {
 		const zone = piFreeZonePatterns();
 
 		const override = oxlintConfig.overrides.find((candidate) => "pi-free/no-unseen-load" in candidate.rules);

@@ -28,7 +28,7 @@ import {
 	statusDisplay,
 	stoppingDisplay,
 } from "../background-command-display.ts";
-import { shownTitle } from "../job-title.ts";
+import { shownTitle } from "../../../text/job-title.ts";
 
 function assertOneHint(rows: readonly string[], what: string) {
 	assert.equal(expandHints(rows), 1, `one hint in ${what}: ${plain(rows).join("|")}`);

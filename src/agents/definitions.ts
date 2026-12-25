@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { normalizeVerifierModelRef } from "../vf/model-ref.ts";
+import { normalizeVerifierModelRef } from "./verifier-model-ref.ts";
 import { getAgentConfigDir, projectAgentsDir, trustedProjectAgentsDir } from "./config-dir.ts";
 import { commaSeparated, type Frontmatter, readFrontmatter, withFrontmatterField } from "./frontmatter.ts";
 import {

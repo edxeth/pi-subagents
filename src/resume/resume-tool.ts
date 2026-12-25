@@ -23,7 +23,7 @@ import {
 	getToolResultKind,
 	renderSubagentCompletionText,
 } from "../messaging/tool/completion-view.ts";
-import { isHeadlessLaunchSession, type LaunchSession } from "../child/startup-invocation.ts";
+import { isHeadlessLaunchSession, type LaunchSession } from "../launch/startup-invocation.ts";
 import { SUBAGENT_RESUME_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE } from "../tools/tool-names.ts";
 
 export type ResumeToolRuntime = ResumeServiceRuntime & ChildRunRuntime;

@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
-import { normalizeVerifierModelRef } from "../src/vf/model-ref.ts";
+import { normalizeVerifierModelRef } from "../src/agents/verifier-model-ref.ts";
 import { liveCredentialSourceDir } from "./live-test-common.mjs";
 import { copyLiveConfig, requireLiveTestModel, splitLiveTestModel } from "./live-test-config.mjs";
 import { GIT_ISOLATION_ENV } from "./live-worktree-repo.mjs";

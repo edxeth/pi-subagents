@@ -2,7 +2,7 @@ import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-wor
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { countOpenRows, readBoardProgress, type SwarmPaths } from "./swarm-board.ts";
-import { SWARM_ENTRY_TYPE, SWARM_MESSAGE_TYPE } from "./swarm-entry-types.ts";
+import { SWARM_ENTRY_TYPE, SWARM_MESSAGE_TYPE } from "../session/swarm-entry-types.ts";
 import { isSwarmStart } from "./swarm-state.ts";
 
 const ASK_VERSION = 1;

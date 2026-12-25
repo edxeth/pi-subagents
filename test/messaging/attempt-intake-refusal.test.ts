@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { installMessageReceiver } from "../../src/messaging/message-receiver.ts";
 import { inboxPathForSession, listPendingLetters, takeReceipt, writeLetter } from "../../src/messaging/inbox.ts";
-import { getVerifierAttemptSidecarPath } from "../../src/vf/run/verifier-attempt-marker.ts";
+import { getVerifierAttemptSidecarPath } from "../../src/session/verifier-attempt-marker.ts";
 import { assert, createTestDir, describe, it } from "../support/index.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { extensionContext } from "../support/extension-context.ts";

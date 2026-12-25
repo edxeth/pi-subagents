@@ -1,4 +1,5 @@
-import { formatTimeoutWarning, installSubagentTimeoutReminders, TIME_BUDGET_SECTION } from "../timeout-reminders.ts";
+import { formatTimeoutWarning } from "../../child-run/timeout/timeout-messages.ts";
+import { installSubagentTimeoutReminders, TIME_BUDGET_SECTION } from "../timeout-reminders.ts";
 import {
 	parsePositiveInteger,
 	parseTimeoutWarnThreshold,
@@ -7,7 +8,7 @@ import {
 	PI_SUBAGENT_TIMEOUT_STARTED_AT,
 	PI_SUBAGENT_TIMEOUT_WRAP_UP,
 	PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD,
-} from "../../launch/child-launch-env.ts";
+} from "../../launch-contract/child-launch-env.ts";
 import { afterEach, assert, describe, it } from "../../../test/support/index.ts";
 import { extensionContext } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";

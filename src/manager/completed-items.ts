@@ -11,7 +11,7 @@ import {
 } from "./completed-session.ts";
 import { launchPolicyReader, type LaunchPolicyReader } from "./launch-policy-sections.ts";
 import type { OverlayContext, OverlayItem, ThemeTone } from "./overlay-state.ts";
-import { firstLine } from "./render-helpers.ts";
+import { firstLine } from "../text/overlay-rows.ts";
 
 const STATUS_MARKS: Record<SubagentCompletionStatus, { icon: string; color: ThemeTone }> = {
 	completed: { icon: "✓", color: "success" },

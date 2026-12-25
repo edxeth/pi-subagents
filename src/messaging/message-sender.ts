@@ -10,7 +10,7 @@ import {
 	writeLetter,
 } from "./inbox.ts";
 import { noteReplySent } from "./questions/unanswered-child-questions.ts";
-import { isLetterId } from "./inbox-names.ts";
+import { isLetterId } from "../session/inbox-names.ts";
 import { KIND_DIRECTIONS } from "./kind-direction.ts";
 import { pollReceipt, type ReceiptWait } from "./receipt-wait.ts";
 import type { EnvelopeRelation } from "./tree/tree-view.ts";

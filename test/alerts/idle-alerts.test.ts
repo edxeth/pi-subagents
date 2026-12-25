@@ -10,6 +10,7 @@ import { takeDueAttentionAlerts, tickIdleClocks } from "../../src/alerts/child-a
 import { type IdleAlertSetting, parseIdleAlertSetting } from "../../src/alerts/idle-alerts.ts";
 import { startObservationTask } from "../../src/observe/observation-ledger.ts";
 import { installChildStateRecorder } from "../../src/child-state/child-state-recorder.ts";
+import { RECORDED_SESSION_WORK } from "../../src/jobs/recorded-session-work.ts";
 import type { ChildRunningTool } from "../../src/child-state/child-state-sidecar.ts";
 import type { JsonObject } from "../../src/session/session-json.ts";
 import { readTaskBudgetSidecar } from "../../src/observe/task-budget-sidecar.ts";
@@ -91,7 +92,7 @@ function recordedChild(t: TestContext) {
 	const child = runningChild();
 	writeFileSync(child.sessionFile, "");
 	const recorder = new ExtensionRecorder();
-	installChildStateRecorder(recorder.api, { PI_SUBAGENT_SESSION: child.sessionFile });
+	installChildStateRecorder(recorder.api, RECORDED_SESSION_WORK, { PI_SUBAGENT_SESSION: child.sessionFile });
 	const ctx = extensionContext();
 	recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 	recorder.emit({ type: "agent_start" }, ctx);

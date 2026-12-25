@@ -1,5 +1,5 @@
-import type { AgentListEntry } from "../../src/agents/agent-list.ts";
-import { renderAgentListSection } from "../../src/agents/agent-list-prompt.ts";
+import type { AgentListEntry } from "../../src/roster/agent-list.ts";
+import { renderAgentListSection } from "../../src/roster/agent-list-prompt.ts";
 import { registeredModelCheck } from "../../src/agents/model-refs.ts";
 import { buildChildLaunchPlan, normalizeModelRef } from "../../src/launch/child-launch-plan.ts";
 import type { StoredSubagentLaunchMetadata } from "../../src/session/session-files.ts";

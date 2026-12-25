@@ -1,4 +1,4 @@
-import { observationOff } from "../launch/child-launch-env.ts";
+import { observationOff } from "../launch-contract/child-launch-env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { OBSERVATION_CALL_BYTES, OBSERVATION_RUN_BYTES, startObservationRun } from "./observation-ledger.ts";
 import { installAttentionAlerts } from "../alerts/attention-alerts.ts";

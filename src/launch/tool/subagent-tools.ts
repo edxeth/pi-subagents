@@ -1,4 +1,4 @@
-import { parseSpawnEnv } from "../child-launch-env.ts";
+import { parseSpawnEnv } from "../../launch-contract/child-launch-env.ts";
 import { agentTag } from "../../agents/agent-tag.ts";
 import type { ExtensionAPI, ExtensionContext, KeybindingHints, Theme } from "@earendil-works/pi-coding-agent";
 import { type Component, Text } from "@earendil-works/pi-tui";
@@ -45,7 +45,7 @@ import {
 } from "./subagent-call-input.ts";
 import { getSubagentToolsError, resolveDenyTools } from "../../tools/policy.ts";
 import { getToolsValueWarnings } from "../../tools/tools-value-warnings.ts";
-import { hasDurableTurnInvocation, isOneShotPromptInvocation } from "../../child/startup-invocation.ts";
+import { hasDurableTurnInvocation, isOneShotPromptInvocation } from "../startup-invocation.ts";
 import { SUBAGENT_KILL_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE, SUBAGENT_TOOL_NAME } from "../../tools/tool-names.ts";
 import { backgroundHostFallbackWarning } from "../../child-run/background-host-note.ts";
 import { worktreeFallbackWarning } from "../../worktree/lifecycle/worktree-launch.ts";

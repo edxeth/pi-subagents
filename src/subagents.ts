@@ -1,9 +1,9 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { hasAgentDefinitionFiles } from "./agents/definitions.ts";
 import { SUBAGENTS_SECTION } from "./agents/roster-section.ts";
-import { createSessionRoster } from "./agents/session-roster.ts";
+import { createSessionRoster } from "./roster/session-roster.ts";
 import { registerDelegatedCacheWarming } from "./cache-warming/cache-warming-provider.ts";
-import { applyPromptSections } from "./child/prompt-sections.ts";
+import { applyPromptSections } from "./session/prompt-sections.ts";
 import { CHILD_RUN_RUNTIME } from "./child-run/child-run-runtime.ts";
 import {
 	isCoordinatorOnlyTurnStop,
@@ -36,10 +36,10 @@ import { removeSessionJobLogsAtEnd } from "./jobs/log/background-job-log-retenti
 import { noteJobLogSession } from "./jobs/log/job-log-folders.ts";
 import { registerJobsView } from "./jobs/overlay/jobs-view.ts";
 import { loadKeybindings, withKeyDefaults } from "./keybindings/extension-keybindings.ts";
-import { launchedDeniedTools } from "./launch/child-launch-env.ts";
+import { launchedDeniedTools } from "./launch-contract/child-launch-env.ts";
 import { loadLaunchAgentDefaults } from "./launch/prep.ts";
 import { getShellReadyDelayMs } from "./launch/process/shell-ready-delay.ts";
-import { traceSubagentLaunch } from "./launch/process/trace.ts";
+import { traceSubagentLaunch } from "./trace.ts";
 import { launchBackgroundSubagent, launchSubagent } from "./launch/process/tracked-launch.ts";
 import { getSpawnWidthConfigError, initializeSpawnWidthForSession } from "./launch/spawn-width.ts";
 import { classifyMixedBatchAtMessageEnd, classifySubagentToolCall } from "./launch/tool/batch-classifier.ts";
@@ -55,7 +55,7 @@ import { registerSubagentMessageToolRenderer } from "./messaging/tool/subagent-m
 import { topLevelTreeDirectory } from "./messaging/tree/tree-identity.ts";
 import { countLiveChildRecords } from "./messaging/tree/tree-members.ts";
 import { scheduleHostedTerminalSweep } from "./mux/herdr-core-cleanup.ts";
-import { registerOutstandingWorkReporting } from "./mux/work-reporting.ts";
+import { registerOutstandingWorkReporting } from "./child-run/work-reporting.ts";
 import { isHerdrAppSetup, isMuxAvailable, releaseGroupedPlacement } from "./mux.ts";
 import { registerSubagentStatusTool } from "./observe/subagent-status-tool.ts";
 import { createOrchestratorController } from "./orchestrator/orchestrator-controller.ts";

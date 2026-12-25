@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import { outstandingWork, outstandingWorkCount } from "../../src/child-run/outstanding-work.ts";
 import type { ExtensionContext, MessageRenderer, ToolResultEvent } from "@earendil-works/pi-coding-agent";
-import { registerOutstandingWorkReporting } from "../../src/mux/work-reporting.ts";
+import { registerOutstandingWorkReporting } from "../../src/child-run/work-reporting.ts";
 import { join } from "node:path";
 import { findJob, startJob, stopJob } from "../../src/jobs/background-jobs.ts";
 import { createTestDir, waitUntil } from "../support/index.ts";

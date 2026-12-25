@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 import { findJob } from "../../src/jobs/background-jobs.ts";
 import { installChildStateRecorder } from "../../src/child-state/child-state-recorder.ts";
+import { RECORDED_SESSION_WORK } from "../../src/jobs/recorded-session-work.ts";
 import { readChildStateSidecar } from "../../src/child-state/child-state-sidecar.ts";
 import { moveForegroundRow } from "../../src/jobs/overlay/foreground-move-route.ts";
 import { ownJobs } from "../../src/jobs/overlay/jobs-source.ts";
@@ -21,7 +22,7 @@ void describe("the /jobs overlay's move of this session's running bash call (pla
 			t,
 			(_request, index) => (index === 0 ? [bashCall("call-1", waitingCommand("go"))] : done()),
 			{
-				extra: [(pi) => installChildStateRecorder(pi, { PI_SUBAGENT_SESSION: stateSession })],
+				extra: [(pi) => installChildStateRecorder(pi, RECORDED_SESSION_WORK, { PI_SUBAGENT_SESSION: stateSession })],
 			},
 		);
 

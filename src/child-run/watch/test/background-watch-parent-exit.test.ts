@@ -7,7 +7,7 @@ import { mock } from "node:test";
 import { watchBackgroundSubagentWithRuntime } from "../background-watch.ts";
 import type { ProcessProbe } from "../../../process/process-group-liveness.ts";
 import { setRunningSubagent } from "../../../../test/support/running-subagents.ts";
-import { removeEphemeralSession } from "../../../session/ephemeral-session.ts";
+import { removeEphemeralSession } from "../../ephemeral-session.ts";
 import type { RunningSubagent, SubagentResult } from "../../../types.ts";
 import {
 	afterEach,

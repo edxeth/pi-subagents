@@ -1,4 +1,4 @@
-import { exitStatusVar, isFishShell, shellEscape } from "../../mux/core.ts";
+import { exitStatusVar, isFishShell, shellEscape } from "./core.ts";
 
 interface InteractiveSentinelShellCommands {
 	exitTrap: string;

@@ -1,4 +1,4 @@
-import { shellEscape } from "../../mux/core.ts";
+import { buildInteractiveSentinelShellCommands, shellEscape } from "../../mux.ts";
 import {
 	getInteractiveProcessFile,
 	getSpawnedMarkerFile,
@@ -7,9 +7,8 @@ import {
 import { getPiInvocation } from "./child-command.ts";
 import { buildParentEnvSnapshot, PANE_IDENTITY_ENV_PATTERNS, resolveDenyEnvPatterns } from "./child-env.ts";
 import { disposeEnvCapsule, type EnvCapsule, writeEnvCapsule } from "./env-capsule.ts";
-import { buildInteractiveSentinelShellCommands } from "./interactive-sentinel.ts";
 import { forgetLauncherLink, openLauncherLink } from "./launcher-link.ts";
-import { runChildArgv } from "./script-argv.ts";
+import { runChildArgv } from "./run-child-argv.ts";
 
 export interface InteractiveShellCommandInput {
 	cwd?: string;

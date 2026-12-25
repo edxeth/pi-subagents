@@ -1,4 +1,4 @@
-import { childSessionFile, launchedTreeDirectory, messagingOff } from "../../launch/child-launch-env.ts";
+import { childSessionFile, launchedTreeDirectory, messagingOff } from "../../launch-contract/child-launch-env.ts";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

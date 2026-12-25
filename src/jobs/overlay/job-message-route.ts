@@ -2,7 +2,7 @@ import { type Static, Type } from "typebox";
 import type { CheckedLetter } from "../../messaging/letter-sender-bridge.ts";
 import type { SendReceipt } from "../../messaging/message-sender.ts";
 import type { ParentMessageSink } from "../../messaging/parent-delivery.ts";
-import { shownTitle } from "../command/job-title.ts";
+import { shownTitle } from "../../text/job-title.ts";
 import { isoTime, jobStateLine } from "./job-facts.ts";
 import { inlinePlain, multilinePlain } from "../../text/jobs-plain-text.ts";
 import { LOG_VIEW_BYTES, type LogEvidence } from "./jobs-source.ts";

@@ -2,7 +2,7 @@ import { getEffectiveAgentDefinitions, setAgentEnabled } from "../agents/definit
 import { trustedAgentProjectCwd } from "../agents/project-agent-trust.ts";
 import { buildSections } from "./launch-policy-sections.ts";
 import type { OverlayContext, OverlayItem } from "./overlay-state.ts";
-import { firstLine } from "./render-helpers.ts";
+import { firstLine } from "../text/overlay-rows.ts";
 
 export function buildAgentItems(ctx: Pick<OverlayContext, "cwd" | "isProjectTrusted">) {
 	return getEffectiveAgentDefinitions(ctx.cwd, {

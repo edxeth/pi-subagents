@@ -1,4 +1,4 @@
-import { herdrAppRequiredMessage } from "../mux/herdr-app-setup.ts";
+import { herdrAppRequiredMessage } from "../mux.ts";
 
 // WARNING: keyed by session id in a globalThis slot, so a /reload does not show the notice again.
 declare global {

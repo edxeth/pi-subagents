@@ -4,13 +4,13 @@ import {
 	childSessionFile,
 	launchedParentInbox,
 	launchedTreeDirectory,
-} from "../../launch/child-launch-env.ts";
+} from "../../launch-contract/child-launch-env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { formatMessageRule } from "../../agents/message-rule-syntax.ts";
 import { ownInboxPath } from "../parent-inbox.ts";
 import { type MemberRecord, memberIdForInbox, ROOT_MEMBER_ID, writeMemberRecord } from "./tree-directory.ts";
 import type { TreeMember } from "./tree-view.ts";
-import { isVerifierAttemptSession } from "../../vf/run/verifier-attempt-marker.ts";
+import { isVerifierAttemptSession } from "../../session/verifier-attempt-marker.ts";
 import { readOwnMessageRules } from "../message-rules.ts";
 
 export type OwnMember = Omit<MemberRecord, "state" | "pid" | "updatedAt">;

@@ -1,4 +1,4 @@
-import { childName } from "../../launch/child-launch-env.ts";
+import { childName } from "../../launch-contract/child-launch-env.ts";
 import type { AgentSettledEvent, ExtensionAPI, MessageEndEvent } from "@earendil-works/pi-coding-agent";
 import { createForcedExit, type ForcedExitDeps } from "./forced-exit.ts";
 import {

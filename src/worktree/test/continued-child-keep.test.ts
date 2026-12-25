@@ -9,7 +9,7 @@ import { keptForContinuedChildrenReason, recordContinuedChild } from "../keep-ma
 import { childBranchName, childWorktreePath, repositoryKey } from "../paths.ts";
 import { writeChildIdentity, writeRecord } from "../record.ts";
 import { recordsFolder } from "../record-files.ts";
-import { sweepLeftoverWorktrees } from "../sweep.ts";
+import { sweepLeftoverWorktrees } from "../lifecycle/sweep.ts";
 import {
 	createCommittedRepository,
 	gitLine,

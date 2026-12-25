@@ -1,5 +1,5 @@
 import { escapeControl } from "../text/document-pages.ts";
-import { shownTitle } from "../jobs/command/job-title.ts";
+import { shownTitle } from "../text/job-title.ts";
 import type {
 	DisplayCall,
 	DisplayJob,

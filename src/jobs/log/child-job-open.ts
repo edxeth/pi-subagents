@@ -21,7 +21,8 @@ import {
 	plainRow,
 	renderLog,
 } from "./job-log-pages.ts";
-import { childJobLogPlace, JOB_ID } from "./job-log-place.ts";
+import { JOB_ID } from "../../child-state/recorded-ids.ts";
+import { childJobLogPlace } from "./job-log-place.ts";
 import { searchLogRows } from "./job-log-search.ts";
 import {
 	jobPreface,

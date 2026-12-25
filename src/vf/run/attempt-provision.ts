@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { AgentDefaults } from "../../agents/definitions.ts";
 import { resolveSubagentRuntimePaths } from "../../launch/process/runtime-paths.ts";
-import { launchWorktreeRoot, type ProvisionedChildWorktree } from "../../worktree/lifecycle/worktree-launch.ts";
+import type { ProvisionedChildWorktree } from "../../worktree/lifecycle/worktree-launch.ts";
 import { readOwnProcessGroup } from "../../process/process-table.ts";
 import { generateSubagentSessionFile, subagentSessionFileId } from "../../session/session-files.ts";
 import type { SubagentParamsInput } from "../../types.ts";
@@ -16,6 +16,7 @@ import {
 	type Checkout,
 	childWorktreePath,
 	describeCheckout,
+	launchWorktreeRoot,
 	listProtectedRoots,
 	listRepositoryCheckouts,
 	pathForms,

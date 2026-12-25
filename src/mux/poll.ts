@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import type { SubagentExitSignal } from "../session/exit-sidecar.ts";
-import { parseInteractiveSentinel } from "../launch/process/interactive-sentinel.ts";
+import { parseInteractiveSentinel } from "./interactive-sentinel.ts";
 import { getInteractiveProcessFile } from "../session/interactive-process.ts";
 import { isHerdrCoreTerminalMissing } from "./herdr-core.ts";
 import { readScreenAsync } from "./io.ts";

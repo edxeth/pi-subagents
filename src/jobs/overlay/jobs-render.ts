@@ -1,6 +1,6 @@
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { shownTitle } from "../command/job-title.ts";
-import { fitLine } from "../../manager/render-helpers.ts";
+import { shownTitle } from "../../text/job-title.ts";
+import { fitLine } from "../../text/overlay-rows.ts";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { type Highlight, icon } from "../../observe/subagent-status-paint.ts";
 import type { DisplayState } from "../../observe/subagent-status-display.ts";

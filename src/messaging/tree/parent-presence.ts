@@ -1,7 +1,11 @@
-import { launchedParentInbox, launchedParentPid, launchedTreeDirectory } from "../launch/child-launch-env.ts";
-import { rootOwnerPid } from "../messaging/tree/root-owner.ts";
-import { readMemberRecords, ROOT_MEMBER_ID } from "../messaging/tree/tree-directory.ts";
-import { isPidAlive } from "../process/pid-liveness.ts";
+import {
+	launchedParentInbox,
+	launchedParentPid,
+	launchedTreeDirectory,
+} from "../../launch-contract/child-launch-env.ts";
+import { rootOwnerPid } from "./root-owner.ts";
+import { readMemberRecords, ROOT_MEMBER_ID } from "./tree-directory.ts";
+import { isPidAlive } from "../../process/pid-liveness.ts";
 
 const PARENT_PRESENCE_POLL_MS = 2000;
 

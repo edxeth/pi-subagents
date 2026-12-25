@@ -1,4 +1,4 @@
-import { childSessionFile, type JobLogPlace, launchedJobLog } from "../../launch/child-launch-env.ts";
+import { childSessionFile, type JobLogPlace, launchedJobLog } from "../../launch-contract/child-launch-env.ts";
 import { randomBytes } from "node:crypto";
 import { lstatSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

@@ -1,6 +1,6 @@
-import { childSessionFile, messagingOff } from "../../launch/child-launch-env.ts";
+import { childSessionFile, messagingOff } from "../../launch-contract/child-launch-env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { applyPromptSections } from "../../child/prompt-sections.ts";
+import { applyPromptSections } from "../../session/prompt-sections.ts";
 
 export const MESSAGE_RULES_SECTION = "subagent_messages";
 

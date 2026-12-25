@@ -6,7 +6,7 @@ import { type PersistedWorktreeLaunchMetadata, subagentSessionFileId } from "../
 import type { ParentClosePolicy, RunningSubagent, SubagentParamsInput } from "../../types.ts";
 import { type CreatedWorktree, discardCreatedWorktree } from "../create.ts";
 import { ChildWorktreeError, type ChildWorktreeErrorCode } from "../errors.ts";
-import { type Checkout, describeCheckout, isWithin, resolveWorktreeRoot, shortChildId } from "../paths.ts";
+import { type Checkout, describeCheckout, isWithin, launchWorktreeRoot, shortChildId } from "../paths.ts";
 import { recordContinuedChild } from "../keep-marker.ts";
 import { acquireClaim, type Claim } from "../claim.ts";
 import { recordsFolder } from "../record-files.ts";
@@ -18,9 +18,8 @@ import {
 	INHERITED,
 	launchedFolderWorktree,
 	launchedRepositoryRoot,
-	launchedWorktreeRoot,
 	type OwnWorktree,
-} from "../../launch/child-launch-env.ts";
+} from "../../launch-contract/child-launch-env.ts";
 import { resolveSubagentWorktree } from "../../launch/policy.ts";
 import type { PreparedSubagentLaunch, SubagentLaunchContext } from "../../launch/prep.ts";
 import { buildSourceSkillLaunchArgs } from "../../launch/skills/skills.ts";
@@ -39,10 +38,6 @@ export interface LaunchedChildWorktree {
 
 function launchRepositoryRoot(parentRoot: string) {
 	return launchedRepositoryRoot() ?? parentRoot;
-}
-
-export function launchWorktreeRoot() {
-	return resolve(launchedWorktreeRoot() ?? resolveWorktreeRoot(process.env));
 }
 
 interface ChildWorktreePlacement {

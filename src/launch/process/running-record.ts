@@ -2,7 +2,7 @@ import type { RunningChildWorktree } from "../../worktree/lifecycle/worktree-rec
 import { getSubagentDisplayTitle } from "../../agents/titles.ts";
 import type { RunningSubagent, SubagentParamsInput } from "../../types.ts";
 import { runningChildWorktree } from "../../worktree/lifecycle/worktree-launch.ts";
-import { launchAddresses, stampRunStart } from "../child-launch-env.ts";
+import { launchAddresses, stampRunStart } from "../../launch-contract/child-launch-env.ts";
 import type { CoordinatedSubagentLaunch } from "../launch-coordinator.ts";
 import {
 	resolveSubagentIdleAlert,

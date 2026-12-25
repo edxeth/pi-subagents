@@ -1,7 +1,7 @@
 import { visibleWidth } from "@earendil-works/pi-tui";
 import type { DetailSection } from "./detail-section.ts";
 import type { OverlayItem, Theme } from "./overlay-state.ts";
-import { renderScrolledRows, wrapPlainText } from "./render-helpers.ts";
+import { renderScrolledRows, wrapPlainText } from "../text/overlay-rows.ts";
 
 function contentWidth(width: number) {
 	return Math.max(20, width - 2);

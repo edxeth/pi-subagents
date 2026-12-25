@@ -1,4 +1,4 @@
-import { parseTimeoutWarnThreshold } from "./child-launch-env.ts";
+import { parseTimeoutWarnThreshold } from "../launch-contract/child-launch-env.ts";
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
 import { join } from "node:path";
 import type { AgentDefaults } from "../agents/definitions.ts";

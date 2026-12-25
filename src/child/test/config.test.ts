@@ -14,9 +14,9 @@ import {
 	writeFileSync,
 } from "../../../test/support/index.ts";
 import { buildSkillLaunchPlanForTest, getFlagsLaunchArgs } from "../../../test/support/project.ts";
-import { isHeadlessLaunchSession, isOneShotPromptInvocation } from "../startup-invocation.ts";
+import { isHeadlessLaunchSession, isOneShotPromptInvocation } from "../../launch/startup-invocation.ts";
 import { buildPersistedSubagentLaunchMetadata } from "../../launch/launch-metadata.ts";
-import { buildResumePiArgs, getResumeCwd, resolveResumeLaunchMetadata } from "../../resume/resume.ts";
+import { buildResumePiArgs, getResumeCwd, resolveResumeLaunchMetadata } from "../../session/session-resume.ts";
 import {
 	enforceAgentFrontmatter,
 	resolveSubagentBlocking,

@@ -93,7 +93,7 @@ export function watchLogSize(logPath: string, watch: LogSizeWatch) {
 
 const CUT_MARK = "…";
 
-export interface LogEnd {
+interface LogEnd {
 	text: string;
 	cut: boolean;
 }
