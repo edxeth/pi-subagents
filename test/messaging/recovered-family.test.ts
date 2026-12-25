@@ -1,16 +1,9 @@
-import { setTimeout as delay } from "node:timers/promises";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { installMessageReceiver } from "../../src/messaging/message-receiver.ts";
 import { getStartedSubagentDetails } from "../../src/child-run/running-registry.ts";
 import { runningSubagents } from "../../src/child-run/state.ts";
-import {
-	createLetterId,
-	inboxPathForSession,
-	type LetterSender,
-	takeReceipt,
-	writeLetter,
-} from "../../src/messaging/inbox.ts";
+import { createLetterId, inboxPathForSession, type LetterSender, writeLetter } from "../../src/messaging/inbox.ts";
 import { seedSubagentSessionFile } from "../../src/session/session-files.ts";
 import { registerParentMessaging } from "../../src/messaging/tool/parent-messaging.ts";
 import type { RunningSubagent } from "../../src/types.ts";
@@ -18,12 +11,11 @@ import { afterEach, assert, createTestDir, describe, it } from "../support/index
 import { extensionContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { sessionShutdownEvent } from "../support/extension-events.ts";
+import { receiptOf } from "../support/poll-until.ts";
 
 const ALLOW_ALL = () => true;
 
 const FAST_POLL_MS = 20;
-
-const RECEIPT_WAIT_MS = 3000;
 
 const NEITHER_PARENT_NOR_CHILD =
 	"the sender is neither this agent's parent nor one of its children, and its message-from rule (parent, children) does not allow it";
@@ -84,20 +76,6 @@ function queueLetter(inbox: string, from: LetterSender, body: string) {
 	return id;
 }
 
-async function waitForReceipt(inbox: string, id: string) {
-	const deadline = Date.now() + RECEIPT_WAIT_MS;
-
-	for (;;) {
-		const receipt = takeReceipt(inbox, id);
-
-		if (receipt) return receipt;
-
-		if (Date.now() > deadline) throw new Error(`Timed out waiting for the receipt of ${id}`);
-		// oxlint-disable-next-line no-await-in-loop
-		await delay(FAST_POLL_MS);
-	}
-}
-
 function context(sessionManager: SessionManager) {
 	return extensionContext({ mode: "tui", hasUI: true, cwd: "/repo", sessionManager, isIdle: () => true });
 }
@@ -107,7 +85,7 @@ afterEach(() => {
 });
 
 void describe("a session recovers its children from its own launch records (ADR 0006, ticket 04)", () => {
-	void it("a fork child drops a letter from a sibling its transcript inherited, and accepts its own child's", async () => {
+	void it("a fork child drops a letter from a sibling its transcript inherited, and accepts its own child's", async (t) => {
 		const parent = savedSession();
 		const parentFile = parent.getSessionFile() ?? "";
 		const sibling = recordLaunch(parent, runningChild("sib1", inboxPathForSession(parentFile)));
@@ -128,11 +106,11 @@ void describe("a session recovers its children from its own launch records (ADR 
 		recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 
 		try {
-			const dropped = await waitForReceipt(forkInbox, fromSibling);
+			const dropped = await receiptOf(t, forkInbox, fromSibling);
 
 			assert.equal(dropped.verdict, "dropped");
 			assert.equal(dropped.detail, NEITHER_PARENT_NOR_CHILD);
-			assert.equal((await waitForReceipt(forkInbox, fromOwn)).verdict, "accepted");
+			assert.equal((await receiptOf(t, forkInbox, fromOwn)).verdict, "accepted");
 			assert.equal(recorder.sentMessages.length, 1);
 			assert.partialDeepStrictEqual(recorder.sentMessages[0].message.details, {
 				relation: "child",
@@ -143,7 +121,7 @@ void describe("a session recovers its children from its own launch records (ADR 
 		}
 	});
 
-	void it("a saved parent that resumes accepts a letter from its surviving no-session child", async () => {
+	void it("a saved parent that resumes accepts a letter from its surviving no-session child", async (t) => {
 		const parent = savedSession();
 		const parentFile = parent.getSessionFile() ?? "";
 		const parentInbox = inboxPathForSession(parentFile);
@@ -156,7 +134,7 @@ void describe("a session recovers its children from its own launch records (ADR 
 		recorder.emit({ type: "session_start", reason: "resume" }, ctx);
 
 		try {
-			const receipt = await waitForReceipt(parentInbox, queued);
+			const receipt = await receiptOf(t, parentInbox, queued);
 
 			assert.equal(receipt.verdict, "accepted", receipt.detail);
 			assert.partialDeepStrictEqual(recorder.sentMessages[0]?.message.details, {

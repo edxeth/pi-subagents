@@ -24,12 +24,13 @@ import {
 } from "../../src/messaging/tree/tree-directory.ts";
 import { registerParentMessaging } from "../../src/messaging/tool/parent-messaging.ts";
 import type { TestContext } from "node:test";
-import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../support/index.ts";
+import { afterEach, assert, createTestDir, describe, it } from "../support/index.ts";
 import { envWithoutSubagentIdentity } from "../support/env.ts";
 import { extensionContext, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { drive, exitedPid, loadChild, PAST_FORCED_EXIT_MS, textOf } from "../support/child-question.ts";
 import { sessionShutdownEvent } from "../support/extension-events.ts";
+import { pollUntil } from "../support/poll-until.ts";
 import { resetRuntimeSlots } from "../support/runtime-slots.ts";
 
 const REPOSITORY = join(import.meta.dirname, "..", "..");
@@ -37,8 +38,6 @@ const REPOSITORY = join(import.meta.dirname, "..", "..");
 const CWD = "/repo";
 
 const FAST_POLL_MS = 20;
-
-const SHOWN_WITHIN_MS = 5000;
 
 const OWNER_SCRIPT = `
 const [sessionFile, repository] = process.argv.slice(1);
@@ -113,14 +112,14 @@ async function pollOnce(t: TestContext) {
 }
 
 async function waitShown(t: TestContext, recorder: ExtensionRecorder, count: number) {
-	await waitUntil(
+	await pollUntil(
+		t,
 		() => {
 			t.mock.timers.tick(FAST_POLL_MS);
 
 			return recorder.sentMessages.length >= count;
 		},
 		`${count} shown letters`,
-		SHOWN_WITHIN_MS,
 	);
 }
 

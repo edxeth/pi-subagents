@@ -19,6 +19,7 @@ import { readJsonString } from "../../src/session/session-json.ts";
 import { answerLetters, drive, exitedPid, PAST_FORCED_EXIT_MS, QUESTION, sidecar } from "../support/child-question.ts";
 import { assert } from "../support/index.ts";
 import { offlineEndpoint } from "../support/offline-endpoint.ts";
+import { pollUntil } from "../support/poll-until.ts";
 import { subagentDoneExtension } from "../support/project.ts";
 
 const MODEL: Model<Api> = {
@@ -234,16 +235,6 @@ function resultText(
 		: "";
 }
 
-async function waitUntil(done: () => boolean, ms: number, what: string) {
-	const deadline = performance.now() + ms;
-
-	while (!done()) {
-		if (performance.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
-		// oxlint-disable-next-line no-await-in-loop -- Polling is sequential by nature; setTimeout is mocked here
-		await new Promise((resolve) => setImmediate(resolve));
-	}
-}
-
 void describe("a question batched with another tool in a real Pi session (ADR 0006, Questions)", () => {
 	void it("ask and end: the batch's other tool keeps the loop going, and the forced exit ends the run", async (t) => {
 		let exitsBeforeThirdRequest: number[] = [];
@@ -297,7 +288,7 @@ void describe("a question batched with another tool in a real Pi session (ADR 00
 		assert.match(resultText(run.requests[1], "ask"), /^Accepted by parent \(idle\)\. .*Your question is open/);
 		assert.equal(readFileSync(run.probe, "utf8"), "written in the batch\n");
 		assert.equal(run.requests.length, 2, "the model got both results and ended its turn");
-		await waitUntil(() => existsSync(`${run.sessionFile}.exit`), 2000, "the outcome at settle");
+		await pollUntil(t, () => existsSync(`${run.sessionFile}.exit`), "the outcome at settle");
 		const outcome = sidecar(run.sessionFile);
 		assert.equal(outcome?.type, "ping");
 		assert.equal(
@@ -499,7 +490,7 @@ void describe("a question batched with another tool in a real Pi session (ADR 00
 		const id = /Message id: (m-[0-9a-f]{8})\./.exec(texts[open])?.[1];
 		assert.match(texts[1 - open], new RegExp(`Refused: your question ${id} to your parent is still open`));
 		assert.deepEqual(sent, [id], "only the open question was written");
-		await waitUntil(() => existsSync(`${run.sessionFile}.exit`), 2000, "the outcome at settle");
+		await pollUntil(t, () => existsSync(`${run.sessionFile}.exit`), "the outcome at settle");
 		assert.ok(
 			readJsonString(sidecar(run.sessionFile)?.message)?.startsWith(questions[open]),
 			"the open question decides the outcome",

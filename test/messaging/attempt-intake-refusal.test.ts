@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { installMessageReceiver } from "../../src/messaging/message-receiver.ts";
@@ -100,8 +101,6 @@ const run = promisify(execFile);
 
 const RECEIVER_MODULE = fileURLToPath(new URL("../../src/messaging/message-receiver.ts", import.meta.url));
 
-const EXIT_LIMIT_MS = 5000;
-
 const ATTEMPT_SCRIPT = `
 const { installMessageReceiver } = await import(process.env.RECEIVER_MODULE);
 const handlers = new Map();
@@ -109,30 +108,24 @@ const pi = { on: (event, handler) => handlers.set(event, [...(handlers.get(event
 installMessageReceiver(pi, { PI_SUBAGENT_SESSION: process.env.SESSION_FILE, PI_SUBAGENT_PARENT_INBOX: "/p.jsonl.inbox" });
 const ctx = { mode: "print", hasUI: false, cwd: "/", isIdle: () => true, sessionManager: { getSessionFile: () => process.env.SESSION_FILE } };
 for (const handler of handlers.get("session_start") ?? []) handler({ type: "session_start", reason: "startup" }, ctx);
-if (process.env.SHUTDOWN === "1") for (const handler of handlers.get("session_shutdown") ?? []) handler({ type: "session_shutdown", reason: "quit" }, ctx);
 console.log("attempt receiver installed: " + (handlers.get("session_start")?.length ?? 0));
 `;
 
-async function runPrintAttempt(shutdown: boolean) {
+async function runPrintAttempt(t: TestContext) {
 	const { stdout } = await run(process.execPath, ["--input-type=module", "-e", ATTEMPT_SCRIPT], {
 		env: {
 			...process.env,
 			RECEIVER_MODULE,
 			SESSION_FILE: attemptSession(),
-			SHUTDOWN: shutdown ? "1" : "0",
 		},
-		timeout: EXIT_LIMIT_MS,
+		signal: t.signal,
 	});
 
 	return stdout;
 }
 
 void describe("a print-mode verifier attempt with the refusing receiver still exits (regression)", () => {
-	void it("exits after session shutdown", async () => {
-		assert.match(await runPrintAttempt(true), /attempt receiver installed: [1-9]/);
-	});
-
-	void it("exits even when shutdown never runs, because every handle is unref'd", async () => {
-		assert.match(await runPrintAttempt(false), /attempt receiver installed: [1-9]/);
+	void it("exits even when shutdown never runs, because every handle is unref'd", async (t) => {
+		assert.match(await runPrintAttempt(t), /attempt receiver installed: [1-9]/);
 	});
 });

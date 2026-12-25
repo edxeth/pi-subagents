@@ -111,7 +111,7 @@ export interface WaitChild {
 	sessionFile: string;
 	parentInbox: string;
 	startedAt: number;
-	exited: Promise<{ code: number | null; signal: NodeJS.Signals | null; at: number }>;
+	exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
 	requests(): string[];
 	waitsStarted(): string[];
 	sidecar(): JsonObject | undefined;
@@ -200,8 +200,8 @@ export function startWaitChild(replyDeadlineSeconds: number, options: WaitChildO
 	child.stdout?.on("data", (chunk) => (stdout += String(chunk)));
 	child.stderr?.on("data", (chunk) => (stderr += String(chunk)));
 
-	const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null; at: number }>((done) => {
-		child.once("exit", (code, signal) => done({ code, signal, at: Date.now() }));
+	const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((done) => {
+		child.once("exit", (code, signal) => done({ code, signal }));
 	});
 
 	return {
