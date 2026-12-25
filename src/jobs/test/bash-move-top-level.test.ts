@@ -2,10 +2,9 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { findJob } from "../background-jobs.ts";
 import { moveForegroundCall } from "../../child-state/foreground-bash-calls.ts";
-import { assert, waitUntil } from "../../../test/support/index.ts";
+import { assert } from "../../../test/support/index.ts";
+import { jobsReach } from "../../../test/support/job-waits.ts";
 import { bashCall, done, movableBashSession, waitingCommand } from "../../../test/support/movable-bash-session.ts";
-
-const WAIT_MS = 10_000;
 
 void describe("a top-level bash call moved to the background (ADR 0011)", () => {
 	void it("returns the approved text as a plain result, and the command goes on as a job whose exit message arrives later", async (t) => {
@@ -62,10 +61,10 @@ void describe("a top-level bash call moved to the background (ADR 0011)", () => 
 		assert.equal(job?.state, "running", "the command still runs after the call returned");
 		assert.equal(job?.startedAt, call.startedAt, "the job keeps the call's own start time");
 		h.release("go");
-		await waitUntil(() => job?.state === "exited", "the job's end", WAIT_MS);
+		await jobsReach(() => job?.state === "exited");
 		assert.equal(job?.exitCode, 3);
 		assert.match(readFileSync(moved.logPath, "utf8"), /started\nfinished/);
-		await waitUntil(() => h.customMessages("background_command_exit").length > 0, "the exit message", WAIT_MS);
+		await h.until(() => h.customMessages("background_command_exit").length > 0);
 		assert.match(h.customMessages("background_command_exit")[0] ?? "", /exited 3 after/);
 		h.assertOffline();
 	});

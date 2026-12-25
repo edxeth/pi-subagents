@@ -2,11 +2,10 @@ import { describe, it } from "node:test";
 import { listJobs } from "../background-jobs.ts";
 import { listForegroundCalls } from "../../child-state/foreground-bash-calls.ts";
 import { readChildStateSidecar } from "../../child-state/child-state-sidecar.ts";
-import { assert, waitUntil } from "../../../test/support/index.ts";
+import { assert } from "../../../test/support/index.ts";
+import { eventually, jobsReach } from "../../../test/support/job-waits.ts";
 import { backgroundLetterChild } from "../../../test/support/background-letter-child.ts";
 import { bashCall, done, type ModelScript, waitingCommand } from "../../../test/support/movable-bash-session.ts";
-
-const WAIT_MS = 10_000;
 
 const sameIdTwice: ModelScript = (_request, index) =>
 	index === 0
@@ -15,11 +14,9 @@ const sameIdTwice: ModelScript = (_request, index) =>
 			? [bashCall("call-1", waitingCommand("second"))]
 			: done();
 
-async function laterCall(first: { invocation: string }) {
-	await waitUntil(
-		() => listForegroundCalls().some((call) => call.callId === "call-1" && call.invocation !== first.invocation),
-		"the later call with the same id",
-		WAIT_MS,
+async function laterCall(h: Awaited<ReturnType<typeof backgroundLetterChild>>, first: { invocation: string }) {
+	await h.until(() =>
+		listForegroundCalls().some((call) => call.callId === "call-1" && call.invocation !== first.invocation),
 	);
 }
 
@@ -33,7 +30,7 @@ void describe("a background letter moves the invocation its sender saw, never a 
 		const sentAt = Date.now();
 
 		h.release("first");
-		await laterCall(first);
+		await laterCall(h, first);
 		const late = h.send({ body: "", sentAt });
 
 		assert.deepEqual(await h.notMoved(late.id), {
@@ -48,7 +45,7 @@ void describe("a background letter moves the invocation its sender saw, never a 
 		assert.equal((await h.moveReceipt(fresh.id)).kind, "moved", "a letter sent while it runs moves it");
 		h.release("second");
 		await prompting;
-		await waitUntil(() => listJobs().every((job) => job.state !== "running"), "the moved job's end", WAIT_MS);
+		await jobsReach(() => listJobs().every((job) => job.state !== "running"));
 	});
 
 	void it("moves nothing for a target whose recorded invocation belongs to the earlier call with that id", async (t) => {
@@ -66,14 +63,10 @@ void describe("a background letter moves the invocation its sender saw, never a 
 			return tool?.movable;
 		};
 
-		await waitUntil(
-			() => (recorded = recordedInvocation()) !== undefined,
-			"the overlay's row in the state file",
-			WAIT_MS,
-		);
+		await eventually(() => (recorded = recordedInvocation()) !== undefined, "the overlay's row in the state file");
 		assert.ok(recorded !== undefined);
 		h.release("first");
-		await laterCall(first);
+		await laterCall(h, first);
 		const stale = h.send({ body: "", origin: "operator", target: { callId: "call-1", invocation: recorded } });
 
 		assert.equal((await h.notMoved(stale.id)).reason, "that bash call is no longer running");
@@ -82,11 +75,7 @@ void describe("a background letter moves the invocation its sender saw, never a 
 
 		let later: string | undefined;
 
-		await waitUntil(
-			() => (later = recordedInvocation()) !== undefined && later !== recorded,
-			"the later call's row",
-			WAIT_MS,
-		);
+		await eventually(() => (later = recordedInvocation()) !== undefined && later !== recorded, "the later call's row");
 		assert.ok(later !== undefined);
 		const current = h.send({ body: "", origin: "operator", target: { callId: "call-1", invocation: later } });
 
@@ -97,6 +86,6 @@ void describe("a background letter moves the invocation its sender saw, never a 
 		);
 		h.release("second");
 		await prompting;
-		await waitUntil(() => listJobs().every((job) => job.state !== "running"), "the moved job's end", WAIT_MS);
+		await jobsReach(() => listJobs().every((job) => job.state !== "running"));
 	});
 });

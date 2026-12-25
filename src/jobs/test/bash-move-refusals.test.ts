@@ -1,10 +1,8 @@
 import { describe, it } from "node:test";
 import { closeJobAdmission, listJobs, reopenJobAdmission } from "../background-jobs.ts";
 import { listForegroundCalls, moveForegroundCall } from "../../child-state/foreground-bash-calls.ts";
-import { assert, waitUntil } from "../../../test/support/index.ts";
+import { assert } from "../../../test/support/index.ts";
 import { bashCall, done, movableBashSession, waitingCommand } from "../../../test/support/movable-bash-session.ts";
-
-const WAIT_MS = 10_000;
 
 const PARENT = { by: "parent" as const, parent: "root" };
 
@@ -50,7 +48,7 @@ void describe("a move that cannot commit leaves the call in the foreground (ADR 
 
 		assert.ok(first);
 		h.release("first");
-		await waitUntil(() => listForegroundCalls()[0]?.callId === "call-2", "the second call", WAIT_MS);
+		await h.until(() => listForegroundCalls()[0]?.callId === "call-2");
 
 		const stale = await moveForegroundCall({
 			callId: first.callId,

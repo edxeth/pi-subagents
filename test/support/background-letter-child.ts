@@ -12,12 +12,10 @@ import {
 	takeReceipt,
 	writeLetter,
 } from "../../src/messaging/inbox.ts";
-import { createTestDir, waitUntil } from "./index.ts";
+import { createTestDir } from "./index.ts";
 import { letter, PARENT_INBOX } from "./message-receiver-harness.ts";
 import { type ModelScript, type MovableBashOptions, movableBashSession } from "./movable-bash-session.ts";
 import { recordChildState } from "./recorded-child-state.ts";
-
-const WAIT_MS = 10_000;
 
 const POLL_MS = 20;
 
@@ -58,6 +56,7 @@ export async function backgroundLetterChild(
 	const inbox = inboxPathForSession(sessionFile);
 	let passes = 0;
 	let dir = "";
+	let changed: (() => void) | undefined;
 
 	const env: NodeJS.ProcessEnv = {
 		PI_SUBAGENT_SESSION: sessionFile,
@@ -71,6 +70,7 @@ export async function backgroundLetterChild(
 			pollIntervalMs: POLL_MS,
 			onPass: () => {
 				passes += 1;
+				changed?.();
 			},
 		});
 	};
@@ -81,6 +81,7 @@ export async function backgroundLetterChild(
 	});
 
 	dir = h.dir;
+	changed = h.changed;
 
 	return {
 		...h,
@@ -96,7 +97,7 @@ export async function backgroundLetterChild(
 		async receipt(id: string) {
 			let receipt: Receipt | undefined;
 
-			await waitUntil(() => (receipt = takeReceipt(inbox, id)) !== undefined, `the receipt of ${id}`, WAIT_MS);
+			await h.until(() => (receipt = takeReceipt(inbox, id)) !== undefined);
 
 			if (!receipt) throw new Error(`no receipt for ${id}`);
 
@@ -113,7 +114,7 @@ export async function backgroundLetterChild(
 		async moveReceipt(id: string) {
 			let moved: ReturnType<typeof takeMoveReceipt>;
 
-			await waitUntil(() => (moved = takeMoveReceipt(inbox, id)) !== undefined, `the move receipt of ${id}`, WAIT_MS);
+			await h.until(() => (moved = takeMoveReceipt(inbox, id)) !== undefined);
 
 			if (!moved) throw new Error(`no move receipt for ${id}`);
 
@@ -122,7 +123,7 @@ export async function backgroundLetterChild(
 		async passes(count: number) {
 			const target = passes + count;
 
-			await waitUntil(() => passes >= target, `${count} receiver passes`, WAIT_MS);
+			await h.until(() => passes >= target);
 		},
 		letterMessages() {
 			return h.customMessages("subagent_message");

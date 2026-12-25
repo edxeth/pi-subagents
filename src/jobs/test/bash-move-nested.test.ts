@@ -2,10 +2,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { findJob } from "../background-jobs.ts";
 import { moveForegroundCall } from "../../child-state/foreground-bash-calls.ts";
-import { assert, waitUntil } from "../../../test/support/index.ts";
+import { assert } from "../../../test/support/index.ts";
+import { eventually, jobsReach } from "../../../test/support/job-waits.ts";
 import { codemodeCall, done, movableBashSession, waitingCommand } from "../../../test/support/movable-bash-session.ts";
-
-const WAIT_MS = 10_000;
 
 function script(body: string) {
 	return codemodeCall("call-1", body);
@@ -70,14 +69,13 @@ void describe("a bash call nested in a codemode script, moved to the background 
 
 		assert.match(text, /Last 20 lines of the log so far:\n {2}started/);
 		h.release("more");
-		await waitUntil(
+		await eventually(
 			() => existsSync(moved.logPath) && readFileSync(moved.logPath, "utf8").includes("more output"),
 			"the later output in the job's log",
-			WAIT_MS,
 		);
 		assert.equal(findJob(moved.jobId)?.state, "running", "the log followed the output before the command ended");
 		h.release("go");
-		await waitUntil(() => findJob(moved.jobId)?.state === "exited", "the job's end", WAIT_MS);
+		await jobsReach(() => findJob(moved.jobId)?.state === "exited");
 	});
 
 	void it("fails the nested call with the approved text, so an uncaught script ends with it as its error", async (t) => {
@@ -90,7 +88,7 @@ void describe("a bash call nested in a codemode script, moved to the background 
 		assert.ok(!result.text.includes("Operator's note"), "no note, no note line");
 		assert.equal(findJob(moved.jobId)?.state, "running");
 		h.release("go");
-		await waitUntil(() => findJob(moved.jobId)?.state === "exited", "the job's end", WAIT_MS);
+		await jobsReach(() => findJob(moved.jobId)?.state === "exited");
 	});
 
 	void it("lets a script that catches the error go on with its next step, and the command still runs as the job", async (t) => {
@@ -102,7 +100,7 @@ void describe("a bash call nested in a codemode script, moved to the background 
 		assert.match(result.text, /went on/);
 		assert.equal(findJob(moved.jobId)?.state, "running", "the caught error did not stop the command");
 		h.release("go");
-		await waitUntil(() => findJob(moved.jobId)?.state === "exited", "the job's end", WAIT_MS);
+		await jobsReach(() => findJob(moved.jobId)?.state === "exited");
 		assert.equal(findJob(moved.jobId)?.exitCode, 0);
 	});
 });

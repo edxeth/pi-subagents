@@ -4,10 +4,9 @@ import { findJob } from "../background-jobs.ts";
 import { requestSubagentBatchStop, resetSubagentBatchStopRequest } from "../../child-run/coordinator-turn-stop.ts";
 import { moveForegroundCall } from "../../child-state/foreground-bash-calls.ts";
 import { installChildJobLifecycle } from "../../child/child-job-lifecycle.ts";
-import { assert, waitUntil } from "../../../test/support/index.ts";
+import { assert } from "../../../test/support/index.ts";
+import { jobsReach } from "../../../test/support/job-waits.ts";
 import { bashCall, done, movableBashSession, waitingCommand } from "../../../test/support/movable-bash-session.ts";
-
-const WAIT_MS = 10_000;
 
 void describe("moves after a coordinator-only turn stop (ADR 0011)", () => {
 	void it("keeps moves open: a later run's bash call still moves to the background", async (t) => {
@@ -49,6 +48,6 @@ void describe("moves after a coordinator-only turn stop (ADR 0011)", () => {
 
 		assert.ok(job);
 		h.release("go");
-		await waitUntil(() => job.state === "exited", "the moved job's end", WAIT_MS);
+		await jobsReach(() => job.state === "exited");
 	});
 });

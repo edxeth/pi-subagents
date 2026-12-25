@@ -14,10 +14,10 @@ import {
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { stopAllJobs } from "../../src/jobs/background-jobs.ts";
-import { type ForegroundBashCall, listForegroundCalls } from "../../src/child-state/foreground-bash-calls.ts";
+import { stopAllJobs, subscribeJobs } from "../../src/jobs/background-jobs.ts";
+import { listForegroundCalls, subscribeForegroundCalls } from "../../src/child-state/foreground-bash-calls.ts";
 import { installChildJobLifecycle } from "../../src/child/child-job-lifecycle.ts";
-import { assert, waitUntil } from "./index.ts";
+import { assert } from "./index.ts";
 import { offlineEndpoint } from "./offline-endpoint.ts";
 import { resetRuntimeSlots } from "./runtime-slots.ts";
 
@@ -32,8 +32,6 @@ const MODEL: Omit<Model<Api>, "baseUrl"> = {
 	maxTokens: 1000,
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 };
-
-const WAIT_MS = 10_000;
 
 export type ScriptedReply = AssistantMessage["content"];
 
@@ -120,6 +118,28 @@ export async function movableBashSession(t: TestContext, script: ModelScript, op
 	const requests: TranscriptContext[] = [];
 	const updates = new Map<string, string>();
 	const ends = new Map<string, unknown>();
+	const waiting = new Set<() => void>();
+
+	const lookAgain = () => {
+		for (const look of waiting) look();
+	};
+
+	const changed = () => {
+		lookAgain();
+		setImmediate(lookAgain);
+	};
+
+	const until = (condition: () => boolean) =>
+		new Promise<void>((resolve) => {
+			const look = () => {
+				if (!condition()) return;
+				waiting.delete(look);
+				resolve();
+			};
+
+			waiting.add(look);
+			look();
+		});
 
 	const loader = new DefaultResourceLoader({
 		cwd: dir,
@@ -145,6 +165,7 @@ export async function movableBashSession(t: TestContext, script: ModelScript, op
 						.join("\n");
 
 					updates.set(event.toolCallId, text);
+					changed();
 				});
 				pi.on("session_start", () => pi.setActiveTools([...new Set([...pi.getActiveTools(), "codemode"])]));
 				pi.registerProvider("offline", {
@@ -154,6 +175,7 @@ export async function movableBashSession(t: TestContext, script: ModelScript, op
 					models: [model],
 					streamSimple(_model, context) {
 						requests.push(context);
+						changed();
 
 						return assistantReply(script(context, requests.length - 1));
 					},
@@ -183,6 +205,7 @@ export async function movableBashSession(t: TestContext, script: ModelScript, op
 		settingsManager: settings,
 	});
 
+	const unsubscribe = [subscribeForegroundCalls(changed), subscribeJobs(changed), session.subscribe(changed)];
 	let stopped = false;
 
 	const stop = async () => {
@@ -196,6 +219,8 @@ export async function movableBashSession(t: TestContext, script: ModelScript, op
 		await stop();
 		await stopAllJobs();
 
+		for (const off of unsubscribe) off();
+
 		if (savedRoot === undefined) delete process.env.PI_JOB_LOG_TEMP_ROOT;
 		else process.env.PI_JOB_LOG_TEMP_ROOT = savedRoot;
 		resetRuntimeSlots("foregroundBash");
@@ -207,6 +232,8 @@ export async function movableBashSession(t: TestContext, script: ModelScript, op
 		session,
 		dir,
 		requests,
+		until,
+		changed,
 		stop,
 		release: (name: string) => writeFileSync(join(dir, name), ""),
 		structuredResult(callId: string) {
@@ -215,26 +242,12 @@ export async function movableBashSession(t: TestContext, script: ModelScript, op
 			return result instanceof Object && "structuredContent" in result ? result.structuredContent : undefined;
 		},
 		async running(count = 1) {
-			let calls: ForegroundBashCall[] = [];
+			await until(() => listForegroundCalls().length >= count);
 
-			await waitUntil(
-				() => {
-					calls = listForegroundCalls();
-
-					return calls.length >= count;
-				},
-				`${count} running foreground bash call(s)`,
-				WAIT_MS,
-			);
-
-			return calls;
+			return listForegroundCalls();
 		},
 		async output(callId: string, text: string) {
-			await waitUntil(
-				() => updates.get(callId)?.includes(text) === true,
-				`${text} in the output of ${callId}`,
-				WAIT_MS,
-			);
+			await until(() => updates.get(callId)?.includes(text) === true);
 		},
 		results() {
 			const last = requests.at(-1);

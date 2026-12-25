@@ -1,10 +1,9 @@
 import { describe, it } from "node:test";
 import { findJob } from "../background-jobs.ts";
 import { moveForegroundCall } from "../../child-state/foreground-bash-calls.ts";
-import { assert, waitUntil } from "../../../test/support/index.ts";
+import { assert } from "../../../test/support/index.ts";
+import { jobsReach } from "../../../test/support/job-waits.ts";
 import { bashCall, done, movableBashSession, waitingCommand } from "../../../test/support/movable-bash-session.ts";
-
-const WAIT_MS = 10_000;
 
 void describe("a moved command across /reload (ADR 0011, plan risk 3)", () => {
 	void it("keeps running through /reload, and its exit message reaches the reloaded session", async (t) => {
@@ -31,8 +30,8 @@ void describe("a moved command across /reload (ADR 0011, plan risk 3)", () => {
 
 		assert.equal(job?.state, "running", "the reload did not stop the command");
 		h.release("go");
-		await waitUntil(() => job?.state === "exited", "the job's end", WAIT_MS);
-		await waitUntil(() => h.customMessages("background_command_exit").length > 0, "the exit message", WAIT_MS);
+		await jobsReach(() => job?.state === "exited");
+		await h.until(() => h.customMessages("background_command_exit").length > 0);
 		assert.match(h.customMessages("background_command_exit")[0] ?? "", /exited 7 after/);
 	});
 });

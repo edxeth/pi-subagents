@@ -1,10 +1,9 @@
 import { describe, it } from "node:test";
 import { findJob } from "../background-jobs.ts";
-import { assert, waitUntil } from "../../../test/support/index.ts";
+import { assert } from "../../../test/support/index.ts";
+import { jobsReach } from "../../../test/support/job-waits.ts";
 import { backgroundLetterChild } from "../../../test/support/background-letter-child.ts";
 import { bashCall, done, waitingCommand } from "../../../test/support/movable-bash-session.ts";
-
-const WAIT_MS = 10_000;
 
 const stall = { type: "toolCall" as const, id: "call-2", name: "stall", arguments: {} };
 
@@ -24,17 +23,17 @@ void describe("an interrupt after a background move (ADR 0011, plan risk 6)", ()
 		const job = findJob(moved.jobId);
 
 		assert.ok(job, JSON.stringify(moved));
-		await waitUntil(() => h.requests.length === 2, "the stall call after the move", WAIT_MS);
+		await h.until(() => h.requests.length === 2);
 		const interrupt = h.send({ kind: "interrupt", body: "Stop waiting, report instead." });
 
 		assert.match((await h.receipt(interrupt.id)).detail, /^stopping its run to read this/);
-		await waitUntil(() => h.requests.length === 3, "the run the interrupt started", WAIT_MS);
+		await h.until(() => h.requests.length === 3);
 		await prompting;
 		await h.session.waitForIdle();
 		assert.equal(job.state, "running", "the interrupt did not stop the moved command");
 		h.release("go");
-		await waitUntil(() => job.state === "exited", "the job's end", WAIT_MS);
-		await waitUntil(() => h.customMessages("background_command_exit").length > 0, "the exit message", WAIT_MS);
+		await jobsReach(() => job.state === "exited");
+		await h.until(() => h.customMessages("background_command_exit").length > 0);
 		assert.match(h.customMessages("background_command_exit")[0] ?? "", /exited 5 after/);
 	});
 });

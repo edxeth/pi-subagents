@@ -2,9 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { stopAllJobs } from "../../src/jobs/background-jobs.ts";
 import { startBashJob } from "./bash-jobs.ts";
-import { waitUntil } from "./fixture-kit.ts";
-
-const PID_FILE_WAIT_MS = 5000;
+import { eventually } from "./job-waits.ts";
 
 const dir = process.argv[2];
 
@@ -19,7 +17,7 @@ startBashJob({
 	onEnd: () => {},
 });
 
-await waitUntil(() => existsSync(pidFile), "the grandchild's pid file", PID_FILE_WAIT_MS);
+await eventually(() => existsSync(pidFile), "the grandchild's pid file");
 
 console.log(`grandchild ${readFileSync(pidFile, "utf8").trim()}`);
 

@@ -1,11 +1,10 @@
 import { describe, it } from "node:test";
 import { findJob, listJobs } from "../background-jobs.ts";
 import { listForegroundCalls } from "../../child-state/foreground-bash-calls.ts";
-import { assert, waitUntil } from "../../../test/support/index.ts";
+import { assert } from "../../../test/support/index.ts";
+import { jobsReach } from "../../../test/support/job-waits.ts";
 import { backgroundLetterChild } from "../../../test/support/background-letter-child.ts";
 import { bashCall, codemodeCall, done, waitingCommand } from "../../../test/support/movable-bash-session.ts";
-
-const WAIT_MS = 10_000;
 
 const TRUST = "From your parent: this can change your task.";
 
@@ -45,7 +44,7 @@ void describe("a child's receiver acts on a background letter by its state (plan
 
 		assert.equal(findJob(jobId)?.state, "running");
 		h.release("go");
-		await waitUntil(() => findJob(jobId)?.state === "exited", "the job's end", WAIT_MS);
+		await jobsReach(() => findJob(jobId)?.state === "exited");
 	});
 
 	void it("moves nothing when several bash calls run, lists them, and delivers the note as a request", async (t) => {
@@ -74,7 +73,7 @@ void describe("a child's receiver acts on a background letter by its state (plan
 		const h = await backgroundLetterChild(t, (_request, index) => (index === 0 ? [stall] : done()));
 		const prompting = h.session.prompt("Stall.");
 
-		await waitUntil(() => h.session.isStreaming && h.requests.length === 1, "the stall call", WAIT_MS);
+		await h.until(() => h.session.isStreaming && h.requests.length === 1);
 		await h.passes(2);
 		const sent = h.send({ body: "move it" });
 		const { reason } = await h.notMoved(sent.id);
@@ -97,7 +96,7 @@ void describe("a child's receiver acts on a background letter by its state (plan
 			reason: "it was not running a call",
 			delivery: "idle; this request starts a turn",
 		});
-		await waitUntil(() => h.requests.length === before + 1, "the turn the note starts", WAIT_MS);
+		await h.until(() => h.requests.length === before + 1);
 		await h.session.waitForIdle();
 		assert.equal(h.letterMessages().length, 1);
 	});
@@ -115,7 +114,7 @@ void describe("a child's receiver acts on a background letter by its state (plan
 		const first = h.send({ body: "" });
 
 		assert.equal((await h.moveReceipt(first.id)).kind, "moved");
-		await waitUntil(() => h.requests.length === 2, "the model's answer after the move", WAIT_MS);
+		await h.until(() => h.requests.length === 2);
 		await h.passes(2);
 		const sent = h.send({ body: "when it ends, report the log" });
 		const { reason } = await h.notMoved(sent.id);
@@ -174,7 +173,7 @@ void describe("a child's receiver acts on a background letter by its state (plan
 		const sent = h.send({ body: "move the first" });
 
 		assert.equal((await h.moveReceipt(sent.id)).kind, "moved");
-		await waitUntil(() => listForegroundCalls()[0]?.callId === "call-2", "the second call", WAIT_MS);
+		await h.until(() => listForegroundCalls()[0]?.callId === "call-2");
 		await h.passes(3);
 		assert.equal(listForegroundCalls()[0]?.callId, "call-2", "the second call was not moved");
 		assert.equal(listJobs().length, 1);
@@ -203,7 +202,7 @@ void describe("a child's receiver acts on a background letter by its state (plan
 		const first = h.send({ body: "move it" });
 
 		assert.equal((await h.moveReceipt(first.id)).kind, "moved");
-		await waitUntil(() => listForegroundCalls()[0]?.callId === "call-2", "the second call", WAIT_MS);
+		await h.until(() => listForegroundCalls()[0]?.callId === "call-2");
 		const again = h.send({ body: "move it" });
 		const moved = await h.moveReceipt(again.id);
 
@@ -212,7 +211,7 @@ void describe("a child's receiver acts on a background letter by its state (plan
 		await prompting;
 		h.release("first");
 		h.release("second");
-		await waitUntil(() => listJobs().every((job) => job.state === "exited"), "both jobs' end", WAIT_MS);
+		await jobsReach(() => listJobs().every((job) => job.state === "exited"));
 	});
 
 	void it("delivers the note at the next boundary also when a script swallowed the moved call's error", async (t) => {
@@ -286,7 +285,7 @@ void describe("a child's receiver acts on a background letter by its state (plan
 
 		assert.ok(first);
 		h.release("first");
-		await waitUntil(() => listForegroundCalls()[0]?.callId === "call-2", "the second call", WAIT_MS);
+		await h.until(() => listForegroundCalls()[0]?.callId === "call-2");
 		const stale = h.send({ body: "", target: { callId: "call-1", invocation: first.invocation } });
 
 		assert.deepEqual(await h.notMoved(stale.id), {

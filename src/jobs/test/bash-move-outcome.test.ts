@@ -13,14 +13,13 @@ import { listDisplay, statusDisplay } from "../command/background-command-displa
 import { runMovableCall } from "../command/movable-bash-call.ts";
 import * as moveModule from "../command/moved-bash-job.ts";
 import { toolContext } from "../../../test/support/extension-context.ts";
-import { assert, createTestDir, waitUntil } from "../../../test/support/index.ts";
+import { assert, createTestDir } from "../../../test/support/index.ts";
+import { jobsReach } from "../../../test/support/job-waits.ts";
 import { resetRuntimeSlots } from "../../../test/support/runtime-slots.ts";
 
 type Details = BashToolDetails | undefined;
 
 type Result = AgentToolResult<Details>;
-
-const WAIT_MS = 5000;
 
 afterEach(async () => {
 	await stopAllJobs();
@@ -93,7 +92,7 @@ async function movedThenFailed(error: string, options: { timeout?: number; parti
 	const job = findJob(moved.jobId);
 
 	assert.ok(job);
-	await waitUntil(() => job.state !== "running" && exits.length > 0, "the moved job's end", WAIT_MS);
+	await jobsReach(() => job.state !== "running" && exits.length > 0);
 
 	return { job: job satisfies BackgroundJob, exit: exits[0] ?? "" };
 }

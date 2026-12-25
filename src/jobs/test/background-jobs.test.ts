@@ -3,7 +3,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { LOG_CUT_MARKER_PREFIX, LOG_SIZE_POLL_MS } from "../log/background-job-log.ts";
-import { type ProcessTools, type ProcessToolsLoader, JOB_STOP_ESCALATION_MS } from "../background-job-group.ts";
+import {
+	JOB_STOP_ESCALATION_MS,
+	type ProcessTools,
+	type ProcessToolsLoader,
+	STOP_VERDICT_MS,
+} from "../background-job-group.ts";
 import {
 	type BackgroundJob,
 	findJob,
@@ -20,26 +25,14 @@ import {
 import type { JobRecordStore, StartJobOptions } from "../started-jobs.ts";
 import { startBashJob } from "../../../test/support/bash-jobs.ts";
 import { createProcessGroupInspector } from "../../process/process-group-liveness.ts";
-import {
-	PS_IDENTITY_ARGS,
-	type ProcessTableReader,
-	readProcessRows,
-	readProcessTableWithPs,
-} from "../../process/process-table.ts";
-import { mock } from "node:test";
-import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../../../test/support/index.ts";
-
-const WAIT_MS = 5000;
+import { PS_IDENTITY_ARGS, type ProcessTableReader, readProcessRows } from "../../process/process-table.ts";
+import { mock, type TestContext } from "node:test";
+import { afterEach, assert, createTestDir, describe, it } from "../../../test/support/index.ts";
+import { eventually, isLive, jobsReach, psWithoutTimeLimit } from "../../../test/support/job-waits.ts";
 
 const LONG_COMMAND = "sleep 30";
 
 const TERM_IMMUNE_GRANDCHILD = "(trap '' TERM; exec sh -c 'echo $$ > child.pid; exec sleep 30') & true; wait";
-
-function isLive(pid: number) {
-	const stat = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim();
-
-	return stat !== "" && !stat.startsWith("Z");
-}
 
 interface StartedOptions {
 	timeLimitMs?: number;
@@ -68,7 +61,7 @@ function started(command: string, options: StartedOptions = {}) {
 		timeLimitMs: options.timeLimitMs,
 		logPathFor: (id) => join(dir, "logs", `${id}.log`),
 		onEnd: end,
-		processTools: options.processTools,
+		processTools: options.processTools ?? patientTools,
 		logSizeLimitBytes: options.logSizeLimitBytes,
 		records: options.records,
 		armTimeLimit: options.armTimeLimit,
@@ -91,6 +84,8 @@ function toolsReading(readProcessTable: ProcessTableReader) {
 	return processTools;
 }
 
+const patientTools: ProcessToolsLoader = async () => toolsReading(psWithoutTimeLimit);
+
 const stalledTools: ProcessToolsLoader = async () => ({
 	inspector: { groupExists: () => true, knownStopped: () => false, mayHaveLiveMembers: () => new Promise(() => {}) },
 	readRows: () => new Promise(() => {}),
@@ -111,7 +106,7 @@ function gatedTools() {
 			listings++;
 			await gate;
 
-			return readProcessTableWithPs(args);
+			return psWithoutTimeLimit(args);
 		});
 
 	return { loader, listings: () => listings, open: () => open() };
@@ -156,7 +151,7 @@ function heldTools(options: { scriptedStop?: boolean } = {}) {
 			const read = pending.shift();
 
 			assert.ok(read, "a listing is pending");
-			read.resolve(await readProcessTableWithPs(read.args));
+			read.resolve(await psWithoutTimeLimit(read.args));
 		},
 		fail: () => {
 			const read = pending.shift();
@@ -218,11 +213,37 @@ function heldTimeLimit() {
 	};
 }
 
+const STOP_POLL_MS = 25;
+
+function stopClock(t: TestContext) {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const tick = (ms: number) => t.mock.timers.tick(ms);
+
+	return {
+		tick,
+		async runUntilSettled<T>(stopping: Promise<T>) {
+			let settled = false;
+
+			const noted = stopping.finally(() => {
+				settled = true;
+			});
+
+			await eventually(() => {
+				if (!settled) tick(STOP_POLL_MS);
+
+				return settled;
+			}, "the stop to settle");
+
+			return noted;
+		},
+	};
+}
+
 async function grandchildPid(dir: string) {
 	const pidFile = join(dir, "child.pid");
 	const writtenPid = () => (existsSync(pidFile) ? readFileSync(pidFile, "utf8").trim() : "");
 
-	await waitUntil(() => writtenPid() !== "", "the grandchild's pid file", WAIT_MS);
+	await eventually(() => writtenPid() !== "", "the grandchild's pid file");
 
 	return Number(writtenPid());
 }
@@ -246,6 +267,7 @@ void describe("background jobs", () => {
 		assert.equal(end.exitCode, 3);
 		assert.ok(end.endedAt !== undefined && end.endedAt >= end.startedAt);
 		assert.equal(readFileSync(job.logPath, "utf8"), "out\nerr\n");
+		assert.equal(end.logCuts, 0);
 		assert.equal(runningJobCount(), 0);
 		assert.equal(findJob(job.id)?.state, "exited");
 	});
@@ -259,12 +281,12 @@ void describe("background jobs", () => {
 			"echo first; until [ -e go ]; do sleep 0.02; done; echo second; until [ -e end ]; do sleep 0.02; done",
 		);
 
-		await waitUntil(() => heard >= 1, "the first output to be noted", WAIT_MS);
+		await eventually(() => heard >= 1, "the first output to be noted");
 		const firstAt = job.outputAt;
 
 		assert.ok(firstAt !== undefined && firstAt >= job.startedAt);
 		writeFileSync(join(dir, "go"), "");
-		await waitUntil(() => heard >= 2, "the second output to be noted", WAIT_MS);
+		await eventually(() => heard >= 2, "the second output to be noted");
 		assert.ok((job.outputAt ?? 0) >= (firstAt ?? 0));
 		writeFileSync(join(dir, "end"), "");
 		await ended;
@@ -279,21 +301,25 @@ void describe("background jobs", () => {
 		const end = await ended;
 
 		assert.equal(end.state, "stopped");
-		await waitUntil(() => !isLive(grandchild), "the grandchild to end", WAIT_MS);
+		await eventually(() => !isLive(grandchild), "the grandchild to end");
 		assert.equal(stopJob(job.id)?.state, "stopped", "a second stop of an ended job changes nothing");
 		assert.equal(stopJob("j-0000"), undefined);
 	});
 
-	void it("the SIGKILL escalation reaches a grandchild that ignores SIGTERM after the shell has exited", async () => {
+	void it("the SIGKILL escalation reaches a grandchild that ignores SIGTERM after the shell has exited", async (t) => {
 		const { dir, job, ended } = started(TERM_IMMUNE_GRANDCHILD);
 		const grandchild = await grandchildPid(dir);
+		const clock = stopClock(t);
 
 		stopJob(job.id);
 		const end = await ended;
 
 		assert.equal(end.state, "stopped");
+		clock.tick(JOB_STOP_ESCALATION_MS - 1);
 		assert.ok(isLive(grandchild), "SIGTERM did not end the grandchild");
-		await waitUntil(() => !isLive(grandchild), "the escalation to end the grandchild", WAIT_MS);
+		clock.tick(1);
+		await eventually(() => !isLive(grandchild), "the escalation to end the grandchild");
+		await clock.runUntilSettled(stopAllJobs());
 	});
 
 	void it("a shell ended by a signal from outside reports the signal and no exit code", async () => {
@@ -308,38 +334,53 @@ void describe("background jobs", () => {
 		assert.equal(end.signal, "SIGKILL");
 	});
 
-	void it("a scan that cannot answer by the deadline delays neither the SIGKILL nor the return, and the job is reported as not seen stopped", async () => {
+	void it("a scan that never answers delays neither the SIGKILL nor the return, and the job is reported as not seen stopped", async (t) => {
 		const { dir, job } = started(TERM_IMMUNE_GRANDCHILD, { processTools: stalledTools });
 		const grandchild = await grandchildPid(dir);
-		const stoppedAt = Date.now();
+		const clock = stopClock(t);
 
 		stopJob(job.id);
-		await waitUntil(() => !isLive(grandchild), "the escalation to end the grandchild", JOB_STOP_ESCALATION_MS + 500);
-		const unproven = await stopAllJobs();
+		await drainQueuedCallbacks();
+		clock.tick(JOB_STOP_ESCALATION_MS - 1);
+		assert.ok(isLive(grandchild), "SIGTERM did not end the grandchild");
+		clock.tick(1);
+		await eventually(() => !isLive(grandchild), "the escalation to end the grandchild");
+		let returned = false;
 
+		const stopping = stopAllJobs().finally(() => {
+			returned = true;
+		});
+
+		clock.tick(STOP_VERDICT_MS - JOB_STOP_ESCALATION_MS - 1);
+		await drainQueuedCallbacks();
+		assert.equal(returned, false, "the stop waits for the scan until its deadline");
+		clock.tick(1);
 		assert.deepEqual(
-			unproven.map((entry) => entry.id),
+			(await stopping).map((entry) => entry.id),
 			[job.id],
 			"without a scan's answer the stop cannot confirm the group stopped",
 		);
-		assert.ok(
-			Date.now() - stoppedAt < JOB_STOP_ESCALATION_MS + 1000,
-			`the stop returned at its deadline: ${Date.now() - stoppedAt} ms`,
-		);
 	});
 
-	void it("an agent's own stop ends the job only after the group stop's verdict, and records whether the group was seen stopped", async () => {
+	void it("an agent's own stop ends the job only after the group stop's verdict, and records whether the group was seen stopped", async (t) => {
 		const clean = started(LONG_COMMAND);
 		const stalled = started(TERM_IMMUNE_GRANDCHILD, { processTools: stalledTools });
 		const grandchild = await grandchildPid(stalled.dir);
+		const clock = stopClock(t);
 
 		stopJob(clean.job.id, { by: "agent" });
-		stopJob(stalled.job.id, { by: "agent" });
-		const [cleanEnd, stalledEnd] = await Promise.all([clean.ended, stalled.ended]);
+		const cleanEnd = await clock.runUntilSettled(clean.ended);
 
 		assert.deepEqual([cleanEnd.state, cleanEnd.agentStop], ["stopped", "seen-stopped"]);
+		stopJob(stalled.job.id, { by: "agent" });
+		await eventually(() => stalled.job.exitCode !== undefined, "the shell's exit");
+		clock.tick(JOB_STOP_ESCALATION_MS);
+		await eventually(() => !isLive(grandchild), "the escalation to end the grandchild");
+		assert.equal(stalled.job.state, "running", "the verdict is still out");
+		clock.tick(STOP_VERDICT_MS - JOB_STOP_ESCALATION_MS);
+		const stalledEnd = await stalled.ended;
+
 		assert.deepEqual([stalledEnd.state, stalledEnd.agentStop], ["stopped", "not-seen-stopped"]);
-		assert.equal(isLive(grandchild), false);
 	});
 
 	void it("a time limit stops the job and reports it as timed out", async () => {
@@ -372,7 +413,7 @@ void describe("background jobs", () => {
 			onEnd: () => seen.push({ at: "end", running: runningJobCount() }),
 		});
 
-		await waitUntil(() => findJob(job.id)?.state === "exited", "the job to end", WAIT_MS);
+		await jobsReach(() => findJob(job.id)?.state === "exited");
 		unsubscribe();
 		assert.deepEqual(seen, [
 			{ at: "change", running: 1 },
@@ -421,39 +462,60 @@ void describe("background jobs", () => {
 		assert.equal(job.id, offered[1]);
 	});
 
-	void it("stopAllJobs stops every running job, returns once their process groups are gone, and forgets every job", async () => {
+	void it("stopAllJobs stops every running job, returns once their process groups are gone, and forgets every job", async (t) => {
 		const done = started("true");
 		const immune = started(TERM_IMMUNE_GRANDCHILD);
 		const grandchild = await grandchildPid(immune.dir);
 
 		await done.ended;
-		const unproven = await stopAllJobs();
+		const clock = stopClock(t);
+		let returned = false;
 
-		assert.deepEqual(unproven, []);
+		const stopping = stopAllJobs().finally(() => {
+			returned = true;
+		});
+
 		assert.equal((await immune.ended).state, "stopped");
-		assert.equal(isLive(grandchild), false, "the TERM-immune grandchild ended before the stop returned");
+		clock.tick(JOB_STOP_ESCALATION_MS - 1);
+		await drainQueuedCallbacks();
+		assert.ok(isLive(grandchild), "the grandchild ignores SIGTERM");
+		assert.equal(returned, false, "the stop waits for the TERM-immune grandchild");
+		clock.tick(1);
+		await eventually(() => !isLive(grandchild), "the escalation to end the grandchild");
+		assert.deepEqual(await clock.runUntilSettled(stopping), []);
 		assert.deepEqual(listJobs(), [], "a new session in this process starts without the old jobs");
 		assert.equal(runningJobCount(), 0);
 	});
 
-	void it("stopAllJobs also waits for the group of a job stopped earlier whose shell has already exited", async () => {
+	void it("stopAllJobs also waits for the group of a job stopped earlier whose shell has already exited", async (t) => {
 		const { dir, job, ended } = started(TERM_IMMUNE_GRANDCHILD);
 		const grandchild = await grandchildPid(dir);
+		const clock = stopClock(t);
 
 		stopJob(job.id);
 		assert.equal((await ended).state, "stopped", "the shell exited on SIGTERM");
+		let returned = false;
+
+		const stopping = stopAllJobs().finally(() => {
+			returned = true;
+		});
+
+		clock.tick(JOB_STOP_ESCALATION_MS - 1);
+		await drainQueuedCallbacks();
 		assert.ok(isLive(grandchild), "the grandchild ignored it");
-		await stopAllJobs();
-		assert.equal(isLive(grandchild), false, "the pending escalation was awaited");
+		assert.equal(returned, false, "the pending escalation is awaited");
+		clock.tick(1);
+		await eventually(() => !isLive(grandchild), "the escalation to end the grandchild");
+		assert.deepEqual(await clock.runUntilSettled(stopping), []);
 	});
 
-	void it("a parent that exits right after the awaited stop leaves no process behind (Pi exits after its shutdown handlers)", async () => {
+	void it("a parent that exits right after the awaited stop leaves no process behind (Pi exits after its shutdown handlers)", async (t) => {
 		const dir = createTestDir();
 
 		const { stdout } = await promisify(execFile)(
 			process.execPath,
 			[join(import.meta.dirname, "..", "..", "..", "test", "support", "background-jobs-exiting-parent.ts"), dir],
-			{ encoding: "utf8", timeout: WAIT_MS * 4 },
+			{ encoding: "utf8", signal: t.signal },
 		);
 
 		const grandchild = Number(/grandchild (\d+)/.exec(stdout)?.[1]);
@@ -466,18 +528,11 @@ void describe("background jobs", () => {
 	void it("cuts the log of a chatty job at the limit, keeps the job running, and counts the cuts", async () => {
 		const { job, ended } = started("while true; do echo line of output; done", { logSizeLimitBytes: 64 * 1024 });
 
-		await waitUntil(() => (findJob(job.id)?.logCuts ?? 0) >= 2, "two cuts", WAIT_MS);
+		await jobsReach(() => (findJob(job.id)?.logCuts ?? 0) >= 2);
 		assert.equal(job.state, "running", "the job runs on after a cut");
 		assert.ok(readFileSync(job.logPath, "utf8").includes(LOG_CUT_MARKER_PREFIX), "the log holds the cut marker");
 		stopJob(job.id);
 		assert.equal((await ended).state, "stopped");
-	});
-
-	void it("never cuts the log of a job that stays under the limit", async () => {
-		const { job, ended } = started("echo hello", { logSizeLimitBytes: 64 * 1024 });
-
-		assert.equal((await ended).logCuts, 0);
-		assert.equal(readFileSync(job.logPath, "utf8"), "hello\n");
 	});
 
 	void it("keeps capping the log of a writer the command left behind, until that writer is stopped", async (t) => {
@@ -504,9 +559,9 @@ void describe("background jobs", () => {
 		assert.equal(end.leftovers?.kind, "processes", "the writer is a leftover");
 		const cutsAtEnd = end.logCuts;
 
-		await waitUntil(() => pollCuts() > cutsAtEnd + 1, "cuts after the shell's exit", WAIT_MS);
+		await eventually(() => pollCuts() > cutsAtEnd + 1, "cuts after the shell's exit");
 		assert.equal(await stopLeftovers(job.id), "signaled");
-		await waitUntil(() => findJob(job.id)?.leftovers === undefined, "the leftover writer to be gone", WAIT_MS);
+		await eventually(() => findJob(job.id)?.leftovers === undefined, "the leftover writer to be gone");
 		const cutsAfterStop = findJob(job.id)?.logCuts ?? 0;
 
 		t.mock.timers.tick(LOG_SIZE_POLL_MS * 3);
@@ -529,8 +584,8 @@ void describe("background jobs", () => {
 		assert.equal(stopJob(job.id)?.state, "exited", "a plain stop of an exited job changes nothing");
 		assert.ok(isLive(sleeper));
 		assert.equal(await stopLeftovers(job.id), "signaled");
-		await waitUntil(() => !isLive(sleeper), "the leftover to end", WAIT_MS);
-		await waitUntil(() => findJob(job.id)?.leftovers === undefined, "the leftovers to be forgotten", WAIT_MS);
+		await eventually(() => !isLive(sleeper), "the leftover to end");
+		await eventually(() => findJob(job.id)?.leftovers === undefined, "the leftovers to be forgotten");
 		assert.equal(await stopLeftovers(job.id), "none");
 	});
 
@@ -541,7 +596,7 @@ void describe("background jobs", () => {
 
 		assert.equal(end.leftovers?.kind, "processes");
 		releaseLeftover(dir);
-		await waitUntil(() => !isLive(leftover), "the released leftover to end", WAIT_MS);
+		await eventually(() => !isLive(leftover), "the released leftover to end");
 		assert.equal(await stopLeftovers(job.id), "gone");
 		assert.equal(findJob(job.id)?.leftovers, undefined);
 		assert.equal(await refreshLeftovers(job.id), undefined);
@@ -596,7 +651,7 @@ void describe("background jobs", () => {
 		const sleeper = await grandchildPid(dir);
 
 		try {
-			await waitUntil(() => held.pending.length === 1, "the exit scan's listing", WAIT_MS);
+			await eventually(() => held.pending.length === 1, "the exit scan's listing");
 			limit.fireIfArmed();
 			await held.release();
 			const end = await ended;
@@ -612,23 +667,6 @@ void describe("background jobs", () => {
 		}
 
 		assert.equal(findJob(job.id)?.state, "exited");
-	});
-
-	void it("a stop during the exit scan reaches what the command left behind and keeps the command's own exit", async () => {
-		const gated = gatedTools();
-		const { dir, job, ended } = started(LEAVES_SLEEPER, { processTools: gated.loader });
-		const sleeper = await grandchildPid(dir);
-
-		await waitUntil(() => gated.listings() === 1, "the exit scan's listing", WAIT_MS);
-		assert.equal(findJob(job.id)?.exitCode, 0, "the shell's exit is recorded");
-		assert.equal(findJob(job.id)?.state, "running", "the exit scan is in progress");
-		stopJob(job.id);
-		gated.open();
-		await waitUntil(() => !isLive(sleeper), "the stop to reach the leftover", WAIT_MS);
-		const end = await ended;
-
-		assert.equal(end.state, "exited", "the command exited by itself; the stop ended only what it left behind");
-		assert.equal(end.exitCode, 0);
 	});
 
 	void it("an operator's stop during the exit scan whose cleanup report fails says so on stderr, rejects nothing and keeps the command's own exit", async () => {
@@ -653,11 +691,11 @@ void describe("background jobs", () => {
 		const sleeper = await grandchildPid(dir);
 
 		try {
-			await waitUntil(() => gated.listings() === 1, "the exit scan's listing", WAIT_MS);
+			await eventually(() => gated.listings() === 1, "the exit scan's listing");
 			stopJob(job.id, { by: "operator", wake: true });
 			gated.open();
-			await waitUntil(() => !isLive(sleeper), "the stop to reach the leftover", WAIT_MS);
-			await waitUntil(() => errors.mock.callCount() === 1, "the reported failure", WAIT_MS);
+			await eventually(() => !isLive(sleeper), "the stop to reach the leftover");
+			await eventually(() => errors.mock.callCount() === 1, "the reported failure");
 			await drainQueuedCallbacks();
 
 			assert.match(String(errors.mock.calls[0]?.arguments[0]), /could not be reported: the session's sink has closed/);
@@ -676,7 +714,7 @@ void describe("background jobs", () => {
 		const { dir, job, ended } = started(LEAVES_SLEEPER, { processTools: gated.loader });
 		const sleeper = await grandchildPid(dir);
 
-		await waitUntil(() => gated.listings() === 1, "the exit scan's listing", WAIT_MS);
+		await eventually(() => gated.listings() === 1, "the exit scan's listing");
 		assert.equal(findJob(job.id)?.exitCode, 0, "the shell's exit is recorded");
 		let stopped: BackgroundJob[] | undefined;
 
@@ -715,7 +753,7 @@ void describe("background jobs", () => {
 
 		stopJob(stopped.job.id);
 		await stopped.ended;
-		await waitUntil(() => !existsSync(written[1]), "the record to go once the group is seen gone", WAIT_MS);
+		await eventually(() => !existsSync(written[1]), "the record to go once the group is seen gone");
 		const leftovers = started(LEAVES_SLEEPER, { dir, records: store });
 		const sleeper = await grandchildPid(dir);
 
@@ -723,7 +761,7 @@ void describe("background jobs", () => {
 			await leftovers.ended;
 			assert.equal(existsSync(written[2]), true, "the record lives while a process of the job lives");
 			assert.equal(await stopLeftovers(leftovers.job.id), "signaled");
-			await waitUntil(() => !existsSync(written[2]), "the record to go with the leftover", WAIT_MS);
+			await eventually(() => !existsSync(written[2]), "the record to go with the leftover");
 		} finally {
 			if (isLive(sleeper)) process.kill(sleeper, "SIGKILL");
 		}
@@ -733,25 +771,27 @@ void describe("background jobs", () => {
 		await brief.ended;
 		assert.equal(existsSync(written[3]), true);
 		releaseLeftover(dir);
-		await waitUntil(
+		await eventually(
 			() => !isLive(Number(readFileSync(join(dir, "child.pid"), "utf8").trim())),
 			"the released leftover to end",
-			WAIT_MS,
 		);
 		assert.equal(await refreshLeftovers(brief.job.id), undefined);
 		assert.equal(existsSync(written[3]), false, "a look that finds the leftovers gone removes the record");
 	});
 
-	void it("keeps the crash record of a stop that was not seen complete, so the next session start can find the group", async () => {
+	void it("keeps the crash record of a stop that was not seen complete, so the next session start can find the group", async (t) => {
 		const dir = createTestDir();
 		const { store, written } = recordStore(dir);
 		const { job } = started(TERM_IMMUNE_GRANDCHILD, { dir, records: store, processTools: stalledTools });
 		const grandchild = await grandchildPid(dir);
+		const clock = stopClock(t);
 
 		stopJob(job.id);
-		await waitUntil(() => !isLive(grandchild), "the escalation to end the grandchild", WAIT_MS);
+		await drainQueuedCallbacks();
+		clock.tick(JOB_STOP_ESCALATION_MS);
+		await eventually(() => !isLive(grandchild), "the escalation to end the grandchild");
 		assert.deepEqual(
-			(await stopAllJobs()).map((entry) => entry.id),
+			(await clock.runUntilSettled(stopAllJobs())).map((entry) => entry.id),
 			[job.id],
 		);
 		assert.equal(existsSync(written[0]), true, "an unproven stop keeps its record");
@@ -801,19 +841,19 @@ void describe("background jobs", () => {
 		const grandchild = await grandchildPid(dir);
 
 		try {
-			await waitUntil(() => held.pending.length === 1, "the exit scan's listing", WAIT_MS);
+			await eventually(() => held.pending.length === 1, "the exit scan's listing");
 			await held.release();
 			assert.equal((await ended).leftovers?.kind, "processes");
 			const stopping = stopLeftovers(job.id);
 
-			await waitUntil(() => held.pending.length === 1, "the stop's listing", WAIT_MS);
+			await eventually(() => held.pending.length === 1, "the stop's listing");
 			await held.release();
 			assert.equal(await stopping, "signaled");
 			const refreshing = refreshLeftovers(job.id);
 
-			await waitUntil(() => held.pending.length === 1, "the status's listing", WAIT_MS);
+			await eventually(() => held.pending.length === 1, "the status's listing");
 			held.openStopGate();
-			await waitUntil(() => findJob(job.id)?.leftovers === undefined, "the cleanup to clear the leftovers", WAIT_MS);
+			await eventually(() => findJob(job.id)?.leftovers === undefined, "the cleanup to clear the leftovers");
 			await held.release();
 			assert.equal(await refreshing, undefined);
 		} finally {
@@ -832,13 +872,13 @@ void describe("background jobs", () => {
 
 		assert.ok(recorded.includes(a), `A among the recorded leftovers: ${recorded.join(", ")}`);
 		writeFileSync(join(dir, "go"), "");
-		await waitUntil(() => existsSync(join(dir, "successor.pid")), "the successor", WAIT_MS);
+		await eventually(() => existsSync(join(dir, "successor.pid")), "the successor");
 		const b = Number(readFileSync(join(dir, "successor.pid"), "utf8").trim());
 
 		assert.ok(!recorded.includes(b), "B was started after the scan");
 
 		try {
-			await waitUntil(() => recorded.every((pid) => !isLive(pid)), "the recorded leftovers to end", WAIT_MS);
+			await eventually(() => recorded.every((pid) => !isLive(pid)), "the recorded leftovers to end");
 			assert.ok(isLive(b));
 			assert.deepEqual(await refreshLeftovers(job.id), { kind: "unconfirmed" });
 			assert.equal(await stopLeftovers(job.id), "unconfirmed");
@@ -852,7 +892,7 @@ void describe("background jobs", () => {
 			process.kill(b, "SIGKILL");
 		}
 
-		await waitUntil(() => !isLive(b), "the successor to end", WAIT_MS);
+		await eventually(() => !isLive(b), "the successor to end");
 		assert.equal(await refreshLeftovers(job.id), undefined, "nothing runs there any more");
 	});
 
@@ -861,7 +901,7 @@ void describe("background jobs", () => {
 		const { dir, job, ended } = started(LEAVES_SLEEPER, { processTools: held.loader });
 		const sleeper = await grandchildPid(dir);
 
-		await waitUntil(() => held.pending.length === 1, "the exit scan's listing", WAIT_MS);
+		await eventually(() => held.pending.length === 1, "the exit scan's listing");
 		assert.equal(findJob(job.id)?.exitCode, 0, "the shell has exited");
 		stopJob(job.id);
 		await drainQueuedCallbacks();
@@ -870,11 +910,12 @@ void describe("background jobs", () => {
 		await held.release();
 		const end = await ended;
 
-		assert.equal(end.state, "exited");
+		assert.equal(end.state, "exited", "the command exited by itself; the stop ends only what it left behind");
+		assert.equal(end.exitCode, 0);
 		assert.equal(end.leftovers?.kind, "processes");
-		await waitUntil(() => held.pending.length === 1, "the deferred stop's listing", WAIT_MS);
+		await eventually(() => held.pending.length === 1, "the deferred stop's listing");
 		await held.release();
-		await waitUntil(() => !isLive(sleeper), "the proven leftover to be stopped", WAIT_MS);
+		await eventually(() => !isLive(sleeper), "the proven leftover to be stopped");
 	});
 
 	void it("a stop during an exit scan that cannot read the group signals nothing at all", async () => {
@@ -883,7 +924,7 @@ void describe("background jobs", () => {
 		const sleeper = await grandchildPid(dir);
 
 		try {
-			await waitUntil(() => held.pending.length === 1, "the exit scan's listing", WAIT_MS);
+			await eventually(() => held.pending.length === 1, "the exit scan's listing");
 			stopJob(job.id);
 			held.fail();
 			const end = await ended;
@@ -914,7 +955,7 @@ void describe("background jobs", () => {
 				},
 			});
 
-			await waitUntil(() => findJob(job.id)?.state === "exited", "the job to end", WAIT_MS);
+			await jobsReach(() => findJob(job.id)?.state === "exited");
 			assert.deepEqual(changes, [1, 0], "the subscribers heard the end");
 			assert.equal(errors.mock.callCount(), 1);
 			assert.match(

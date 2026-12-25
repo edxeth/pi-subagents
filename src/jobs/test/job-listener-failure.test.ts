@@ -6,19 +6,6 @@ import { startBashJob } from "../../../test/support/bash-jobs.ts";
 import { holderPathFor } from "../log/job-log-holders.ts";
 import { afterEach, assert, createTestDir, describe, it } from "../../../test/support/index.ts";
 
-const WAIT_MS = 5000;
-
-function endedOf(job: BackgroundJob) {
-	const ended = globalThis.piSubagentsBackgroundJobsV1?.entries.get(job.id)?.ended;
-
-	assert.ok(ended, `job ${job.id} is registered`);
-
-	return Promise.race([
-		ended,
-		new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error("the job never settled")), WAIT_MS)),
-	]);
-}
-
 void describe("a job listener that throws", () => {
 	let unsubscribe: (() => void)[] = [];
 
@@ -43,26 +30,31 @@ void describe("a job listener that throws", () => {
 		return () => calls;
 	}
 
-	void it("neither fails a spawned job's start nor keeps its end from settling, and the next listener still runs", async () => {
+	void it("neither fails a spawned job's start nor keeps its end from releasing its log's holder, and the next listener still runs", async () => {
 		const calls = listen();
 		const dir = createTestDir();
-		const ends: string[] = [];
+		let report!: (job: BackgroundJob) => void;
+
+		const reported = new Promise<BackgroundJob>((resolve) => {
+			report = resolve;
+		});
 
 		const job = startBashJob({
 			command: "exit 3",
 			cwd: dir,
 			logPathFor: (id) => join(dir, `${id}.log`),
-			onEnd: (ended) => ends.push(ended.state),
+			onEnd: (ended) => report(ended),
 		});
 
-		assert.ok(calls() >= 1, "the listener after the failing one saw the admission");
-		const ended = await endedOf(job);
+		assert.equal(calls(), 1, "the listener after the failing one saw the admission");
+		const ended = await reported;
 
-		assert.equal(ended.exitCode, 3);
-		assert.deepEqual(ends, ["exited"]);
+		assert.deepEqual([ended.state, ended.exitCode], ["exited", 3]);
+		assert.equal(calls(), 2, "the listener after the failing one saw the end");
+		assert.equal(existsSync(holderPathFor(job.logPath)), false, "the log's holder is released");
 	});
 
-	void it("does not keep an adopted job's settlement from resolving its end and releasing its log's holder", async () => {
+	void it("does not keep the session's end from seeing an adopted job stopped, nor its log's holder from being released", async () => {
 		const calls = listen();
 		const dir = createTestDir();
 
@@ -74,12 +66,13 @@ void describe("a job listener that throws", () => {
 			onEnd: () => {},
 		});
 
+		const stopping = stopAllJobs();
 		const before = calls();
 
-		adopted.settle({ exitCode: 0 });
-		const ended = await endedOf(adopted.job);
+		adopted.settle({ exitCode: null });
 
-		assert.equal(ended.state, "exited");
+		assert.deepEqual(await stopping, [], "the stop saw the job's end");
+		assert.equal(adopted.job.state, "stopped");
 		assert.equal(existsSync(holderPathFor(adopted.job.logPath)), false, "the holder is released");
 		assert.ok(calls() > before, "the listener after the failing one saw the end");
 	});

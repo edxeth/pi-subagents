@@ -10,7 +10,7 @@ import {
 	readExit,
 	type RecoveryChild,
 } from "../../../test/support/recovery-child.ts";
-import { waitFor } from "../../../test/support/message-receiver-harness.ts";
+import { jobsReach } from "../../../test/support/job-waits.ts";
 import { assistantMessage } from "../../../test/support/agent-loop-messages.ts";
 import {
 	agentEndEvent,
@@ -365,7 +365,7 @@ void describe("subagent-done.ts", () => {
 
 					mock.timers.reset();
 					stopJob(job.id);
-					await waitFor(() => runningJobCount() === 0, "the job's end");
+					await jobsReach(() => runningJobCount() === 0);
 
 					mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 					h.emit(turnStartEvent(2), h.ctx);
