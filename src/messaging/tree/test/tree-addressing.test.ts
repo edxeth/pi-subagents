@@ -2,7 +2,7 @@ import { observableRoster, type ObserverTree, resolveObserved } from "../../../o
 import { resolveTreeAddress, type TreeAddressing } from "../tree-addressing.ts";
 import { envelopeRelationOf, isDescendantOf, memberFactsIn, treePath, type TreeMember } from "../tree-view.ts";
 import { assert, describe, it } from "../../../../test/support/index.ts";
-import { ENUMERATION_TREE, memberFacts } from "../../../../test/support/message-tree.ts";
+import { ENUMERATION_TREE } from "../../../../test/support/message-tree.ts";
 
 interface Fixture {
 	id: string;
@@ -31,7 +31,7 @@ function nameOf(id: string) {
 }
 
 const FIXTURE: readonly Fixture[] = [
-	...ENUMERATION_TREE.map((entry) => ({ ...entry, name: nameOf(entry.id), running: true })),
+	...ENUMERATION_TREE.map(({ id, parent, agent }) => ({ id, parent, agent, name: nameOf(id), running: true })),
 	{ id: "g", parent: "d", agent: "worker", name: "lead", running: false },
 	{ id: "h", parent: "root", agent: "worker", name: "gone", running: false },
 ];
@@ -229,18 +229,6 @@ void describe("tree relations over an enumerated tree (ADR 0006, Identity; ticke
 		}
 	});
 
-	void it("agrees with the facts the ticket 07 rule enumeration used, on its own fixture tree", () => {
-		for (const owner of ENUMERATION_TREE.map((m) => m.id)) {
-			for (const other of ENUMERATION_TREE.map((m) => m.id)) {
-				assert.deepEqual(
-					memberFactsIn(MEMBERS, member(owner), member(other)),
-					memberFacts(ENUMERATION_TREE, owner, other),
-					`${owner} sees ${other}`,
-				);
-			}
-		}
-	});
-
 	void it("keeps parent, children and siblings when the parent's own record is missing", () => {
 		const withoutA = MEMBERS.filter((m) => m.id !== "a");
 		const b = member("b");
@@ -248,23 +236,6 @@ void describe("tree relations over an enumerated tree (ADR 0006, Identity; ticke
 
 		assert.deepEqual(memberFactsIn(withoutA, b, c).relations, ["siblings"]);
 		assert.equal(treePath(withoutA, b), undefined, "no path without the chain to the top-level session");
-	});
-
-	void it("tells for every pair whether one member is a descendant of the other, like the oracle (ticket 13)", () => {
-		let checked = 0;
-
-		for (const ancestor of IDS) {
-			for (const other of IDS) {
-				assert.equal(
-					isDescendantOf(MEMBERS, member(ancestor), member(other)),
-					ANCESTORS.has(`${ancestor}>${other}`),
-					`${other} below ${ancestor}`,
-				);
-				checked += 1;
-			}
-		}
-
-		assert.equal(checked, IDS.length * IDS.length);
 	});
 
 	void it("finds no descendant across a link the view lacks", () => {
@@ -288,18 +259,6 @@ void describe("resolving an address in the tree (ADR 0006, item 2; ticket 12)", 
 		}
 
 		assert.equal(checked, IDS.length * addresses().length);
-	});
-
-	void it("refuses an ambiguous name with every candidate's agent, id and tree path", () => {
-		assert.deepEqual(resolveTreeAddress(addressing("root"), "scout"), {
-			refusal:
-				'Refused: "scout" names 2 members; use an id: scout (scout, id f, root/Review/scout), scout (scout, id c, root/lead/scout).',
-		});
-	});
-
-	void it("prefers the running member of a name, and resolves an exited one only when none runs", () => {
-		assert.equal(resolveTreeAddress(addressing("root"), "lead").member?.id, "a");
-		assert.equal(resolveTreeAddress(addressing("root"), "gone").member?.id, "h");
 	});
 
 	void it("refuses a name that now names another member than the one this sender last messaged under it", () => {

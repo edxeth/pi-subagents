@@ -1,4 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
+import { createInterface } from "node:readline";
+import { Writable } from "node:stream";
+import type { TestContext } from "node:test";
 import { type MemberRecord, memberIdForInbox, ROOT_MEMBER_ID, writeMemberRecord } from "../tree-directory.ts";
 import { type ProcessLivenessRow, readProcessLivenessRows } from "../../../process/process-table.ts";
 import { countLiveChildRecords } from "../tree-members.ts";
@@ -35,6 +38,24 @@ function table(rows: ProcessLivenessRow[] | undefined) {
 	};
 
 	return { read, asked };
+}
+
+async function endedChildNobodyReaps(t: TestContext) {
+	const holder = spawn("sh", ["-c", "cat <&3 >/dev/null & echo $!; exec cat"], {
+		stdio: ["pipe", "pipe", "ignore", "pipe"],
+	});
+
+	t.after(() => holder.kill("SIGKILL"));
+	const [stdin, stdout, , childInput] = holder.stdio;
+	assert.ok(stdin && stdout && childInput instanceof Writable);
+	const lines = createInterface({ input: stdout })[Symbol.asyncIterator]();
+	const pid = Number((await lines.next()).value);
+
+	stdin.write("the shell is now cat, which reaps no child\n");
+	await lines.next();
+	childInput.end();
+
+	return pid;
 }
 
 void describe("children of a session that still run, read from their tree records, so a restarted lead neither calls a live child lost nor waits on a dead one", () => {
@@ -103,14 +124,7 @@ void describe("children of a session that still run, read from their tree record
 			spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout,
 		);
 
-		const holder = spawn("sh", ["-c", "sleep 0 & echo $!; exec sleep 30"], { stdio: ["ignore", "pipe", "ignore"] });
-		t.after(() => holder.kill("SIGKILL"));
-		let zombie = 0;
-
-		for await (const chunk of holder.stdout) {
-			zombie = Number(String(chunk).trim());
-			break;
-		}
+		const zombie = await endedChildNobodyReaps(t);
 
 		await waitUntil(
 			() =>
