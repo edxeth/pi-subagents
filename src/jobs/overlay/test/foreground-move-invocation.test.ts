@@ -8,13 +8,10 @@ import type { CheckedLetter } from "../../../messaging/letter-sender-bridge.ts";
 import type { ChildStateRead } from "../../../child-state/child-state-sidecar.ts";
 import { afterEach, assert, describe, it } from "../../../../test/support/index.ts";
 import { childStateFixture } from "../../../../test/support/observation-sessions.ts";
-import { rendererTheme } from "../../../../test/support/theme.ts";
-import { FixtureTui } from "../../../../test/support/index.ts";
 import { type MoveDeps, moveForegroundRow } from "../foreground-move-route.ts";
-import { refreshSheet, type Sheet, sheetEditor } from "../jobs-sheets.ts";
 import { ownJobs } from "../jobs-source.ts";
 import type { ListedJob } from "../jobs-tree.ts";
-import { job, owner } from "./jobs-overlay.fixture.ts";
+import { harness, job, KEYS, owner, settled } from "./jobs-overlay.fixture.ts";
 import { resetRuntimeSlots } from "../../../../test/support/runtime-slots.ts";
 
 const SAME_ID_FOR_EVERY_CALL = "call-1";
@@ -35,12 +32,18 @@ function committer(commits: string[], name: string) {
 	return prepareMove;
 }
 
+const WORKER = owner("worker", 1);
+
 function childRow(invocation: string) {
 	return {
-		...job(SAME_ID_FOR_EVERY_CALL, "running", SAME_MILLISECOND, { ...owner("worker", 1), inbox: "/inboxes/worker" }),
+		...job(SAME_ID_FOR_EVERY_CALL, "running", SAME_MILLISECOND, WORKER),
 		title: undefined,
 		foreground: { callId: SAME_ID_FOR_EVERY_CALL, runId: undefined, nested: false, invocation },
 	} satisfies ListedJob;
+}
+
+function listing(invocation: string) {
+	return [{ owner: WORKER, jobs: [childRow(invocation)] }];
 }
 
 function stateWithCall(invocation: string) {
@@ -102,19 +105,36 @@ void describe("a move from the /jobs overlay binds to the invocation the row sho
 		assert.deepEqual(targets, [{ callId: SAME_ID_FOR_EVERY_CALL, invocation: FIRST }]);
 	});
 
-	void it("keeps the move sheet on the invocation it opened on through refreshes: a later call with its id and start closes it", () => {
-		const opened = childRow(FIRST);
-		const editor = sheetEditor(new FixtureTui(80, 24), rendererTheme());
+	void it("keeps the move sheet open while its call is listed, and closes it as already ended when a later call has its id and start", () => {
+		const view = harness({ members: listing(FIRST) });
 
-		const sheet: Sheet = { kind: "move", serial: 1, job: opened, editor, sending: false };
+		view.press("b");
+		view.state.members = listing(FIRST);
+		view.advance(1000);
+		assert.match(view.text(), /Move to the background/);
+		view.state.members = listing(LATER);
+		view.advance(1000);
+		assert.doesNotMatch(view.text(), /Move to the background/);
+		assert.match(view.text(), /already ended/);
+		view.press(KEYS.enter);
+		assert.deepEqual(view.moves, []);
+	});
 
-		assert.equal(refreshSheet(sheet, [childRow(FIRST)]), undefined);
-		assert.equal(refreshSheet(sheet, [childRow(LATER)]), "already ended");
-		assert.equal(sheet.job.foreground?.invocation, FIRST);
+	void it("keeps the sheet of a move in flight when a later call takes its call's id and start, so its result still shows", async () => {
+		const view = harness({ members: listing(FIRST) });
 
-		const sending: Sheet = { ...sheet, sending: true };
-
-		assert.equal(refreshSheet(sending, [childRow(LATER)]), undefined);
-		assert.equal(sending.job.foreground?.invocation, FIRST, "a move in flight keeps the row it sent");
+		view.press("b");
+		view.text();
+		view.press(KEYS.enter);
+		view.state.members = listing(LATER);
+		view.advance(1000);
+		assert.match(view.text(), /moving…/);
+		assert.deepEqual(
+			view.moves.map((move) => move.job.foreground?.invocation),
+			[FIRST],
+		);
+		view.moves[0]?.resolve({ kind: "sent", text: "Moved worker's call to the background: job j-77", jobId: "j-77" });
+		await settled();
+		assert.match(view.text(), /job j-77/);
 	});
 });

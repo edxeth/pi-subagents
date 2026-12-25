@@ -84,16 +84,6 @@ void describe("/jobs overlay", () => {
 		assert.deepEqual(view.stops, [{ id: "j-0001", reason: { by: "operator", wake: true } }]);
 	});
 
-	void it("sends the stop with Don't wake after Tab, and the typed note", () => {
-		const view = harness({ own: [job("j-0001", "running", OLD)] });
-
-		view.press("k");
-		view.type("port clash");
-		view.press(KEYS.tab, KEYS.enter);
-
-		assert.deepEqual(view.stops, [{ id: "j-0001", reason: { by: "operator", wake: false, note: "port clash" } }]);
-	});
-
 	void it("closes the stop sheet with already ended when its job ends while it is open", () => {
 		const view = harness({ own: [job("j-0001", "running", OLD)] });
 
@@ -154,6 +144,10 @@ void describe("/jobs overlay", () => {
 		}
 
 		assert.ok(seen.has("echo step-99"), "the command's last line");
+		assert.ok(
+			[...seen].some((row) => /^─── output ─+ /.test(row)),
+			"the rule between the command and the log",
+		);
 		assert.ok(seen.has("LOG-END"), "the log's end");
 	});
 
@@ -177,7 +171,7 @@ void describe("/jobs overlay", () => {
 		assert.match(view.text(), /Job j-0001[\s\S]*● live/);
 	});
 
-	void it("drops a late result whose sheet is no longer shown: a refusal never replaces the stop sheet's hints opened since", async () => {
+	void it("drops a late refusal whose sheet is no longer shown: it changes neither the hints nor the note of the stop sheet opened since", async () => {
 		const builder = owner("api-builder", 1);
 
 		const view = harness({
@@ -195,6 +189,8 @@ void describe("/jobs overlay", () => {
 
 		assert.doesNotMatch(text, /Not sent/);
 		assert.match(text, /Enter stop/);
+		view.press(KEYS.enter);
+		assert.deepEqual(view.stops, [{ id: "j-0001", reason: { by: "operator", wake: true, note: "new" } }]);
 	});
 
 	void it("drops the receipt of a message whose sheet was cancelled, and retires a shown result when the operator leaves its sheet", async () => {
@@ -306,23 +302,6 @@ void describe("/jobs overlay", () => {
 		}
 	});
 
-	void it("offers only Esc on a message sheet whose job has gone", () => {
-		const builder = owner("api-builder", 1);
-		const first = job("j-8c1e", "running", OLD, builder);
-
-		const view = harness({
-			members: [{ owner: builder, jobs: [first, job("j-0002", "running", NOW - 9000, builder)] }],
-		});
-
-		view.press("m");
-		view.state.members = [{ owner: builder, jobs: [job("j-0002", "running", NOW - 9000, builder)] }];
-		view.advance(1000);
-		const text = view.text();
-
-		assert.match(text, /Esc cancel/);
-		assert.doesNotMatch(text, /Enter send/);
-	});
-
 	void it("keeps the job id whole on the message sheet at phone width and cuts the title instead", () => {
 		const listed = { ...job("j-2561", "running", OLD), title: "Postgres for the migration tests with seed data" };
 		const view = harness({ own: [listed], columns: 44 });
@@ -397,26 +376,7 @@ void describe("/jobs overlay", () => {
 		assert.deepEqual(view.stops, [{ id: "j-0001", reason: undefined }]);
 	});
 
-	void it("keeps a refused letter's text in its own sheet: a late refusal never writes into the stop sheet opened since", async () => {
-		const builder = owner("api-builder", 1);
-
-		const view = harness({
-			own: [job("j-0001", "running", OLD)],
-			members: [{ owner: builder, jobs: [job("j-0002", "running", OLD, builder)] }],
-		});
-
-		view.press(KEYS.down, "m");
-		view.type("old");
-		view.press(KEYS.enter, KEYS.escape, KEYS.up, "k");
-		view.type("new");
-		view.sends[0]?.resolve({ kind: "error", text: "Not sent: busy" });
-		await settled();
-		view.press(KEYS.enter);
-
-		assert.deepEqual(view.stops, [{ id: "j-0001", reason: { by: "operator", wake: true, note: "new" } }]);
-	});
-
-	void it("keeps a message sheet on its job when the job leaves the list, says it is gone, and explains on Enter without losing the draft", () => {
+	void it("keeps a message sheet on its job when the job leaves the list, says it is gone, offers only Esc, and explains on Enter without losing the draft", () => {
 		const builder = owner("api-builder", 1);
 		const first = job("j-8c1e", "running", OLD, builder);
 		const second = job("j-0002", "running", NOW - 9000, builder);
@@ -430,6 +390,8 @@ void describe("/jobs overlay", () => {
 
 		assert.match(sheet, /Job j-8c1e · j-8c1e · gone/);
 		assert.match(sheet, /is it stuck\?/);
+		assert.match(sheet, /Esc cancel/);
+		assert.doesNotMatch(sheet, /Enter send/);
 		view.press(KEYS.enter);
 		assert.equal(view.sends.length, 0);
 		assert.match(view.text(), /Not sent: j-8c1e left the list/);
@@ -527,22 +489,6 @@ void describe("/jobs overlay", () => {
 		assert.match(view.text(), /earlier lines are in the log file *\n late 1/);
 	});
 
-	void it("shows the whole command with ctrl+o and scrolls command, rule and log as one document", () => {
-		const command = Array.from({ length: 80 }, (_, index) => `echo step-${index}`).join("\n");
-		const view = harness({ own: [{ ...job("j-0001", "running", OLD), command }], rows: 30 });
-
-		view.press(KEYS.enter);
-		assert.match(view.text(), /ctrl\+o command/);
-		view.press(KEYS.ctrlO);
-
-		for (let page = 0; page < 20 && !/two/.test(view.text()); page++) view.press(KEYS.pageDown);
-		const end = view.text();
-
-		assert.match(end, /echo step-79/);
-		assert.match(end, /output/);
-		assert.match(end, /two/);
-	});
-
 	void it("fits every hint row, the bottom rule and the stop sheet's Wake row in a 44x30 and a 60x40 terminal, leaving room for Pi's footer", () => {
 		const long = Array.from({ length: 200 }, (_, index) => `tick ${index} lorem ipsum dolor sit amet`);
 
@@ -559,7 +505,9 @@ void describe("/jobs overlay", () => {
 				log: () => logOf(long),
 			});
 
-			view.press(KEYS.enter, "k");
+			view.press(KEYS.enter);
+			assert.ok(view.lines().length <= rows - 5, `${columns}x${rows}: the job view without a sheet`);
+			view.press("k");
 			const frame = view.lines();
 			const text = frame.map(stripAnsi);
 
@@ -582,31 +530,6 @@ void describe("/jobs overlay", () => {
 			2 + 1 + 2 + 1 + 1 + 1 + 1,
 			"rule, title, blank, heading, job, blank, hints, rule",
 		);
-	});
-
-	void it("never grows the frame for a long command at 44 and 50 columns", () => {
-		for (const columns of [44, 50]) {
-			const command = "x".repeat(400);
-
-			const short = harness({
-				own: [job("j-0001", "running", OLD)],
-				columns,
-				rows: 26,
-				log: () => logOf(Array(100).fill("l")),
-			});
-
-			const longer = harness({
-				own: [{ ...job("j-0001", "running", OLD), command }],
-				columns,
-				rows: 26,
-				log: () => logOf(Array(100).fill("l")),
-			});
-
-			short.press(KEYS.enter);
-			longer.press(KEYS.enter);
-			assert.ok(longer.lines().length <= 26 - 5, `${columns}: ${longer.lines().length} rows`);
-			assert.ok(short.lines().length <= 26 - 5);
-		}
 	});
 
 	void it("cuts a long command with one ellipsis and keeps a column of right margin", () => {

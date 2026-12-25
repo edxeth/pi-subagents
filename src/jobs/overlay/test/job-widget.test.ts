@@ -6,7 +6,7 @@ import { hideJobPanel, installJobWidget, jobWidgetLines } from "../job-widget.ts
 import { expandedPanels } from "../../../../test/support/expanded-panels.ts";
 import { requestSubagentBatchStop, resetSubagentBatchStopRequest } from "../../../child-run/coordinator-turn-stop.ts";
 import type { SessionShutdownEvent } from "@earendil-works/pi-coding-agent";
-import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../../../../test/support/index.ts";
+import { afterEach, assert, createTestDir, describe, it } from "../../../../test/support/index.ts";
 import { extensionContext, type RecordingUi, recordingUi } from "../../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../../test/support/extension-recorder.ts";
 import { RENDERER_THEME_BACKGROUND, RENDERER_THEME_FOREGROUND, rendererTheme } from "../../../../test/support/theme.ts";
@@ -18,8 +18,6 @@ import { setKeyTextPlatform } from "../../../keybindings/extension-keybindings.t
 
 // WARNING: Pi names alt "option" on macOS; these expectations are written for the other platforms, whatever machine runs them.
 setKeyTextPlatform("linux");
-
-const WAIT_MS = 5000;
 
 const plainTheme = { fg: (_tone: string, text: string) => text, bold: (text: string) => text };
 
@@ -72,8 +70,20 @@ function click(y: number, button: TuiMouseEvent["button"] = "left", x = 8) {
 	} satisfies TuiMouseEvent;
 }
 
-function sleepJob(cwd: string, command = "sleep 30") {
-	return startBashJob({ command, cwd, logPathFor: (id) => join(cwd, id + ".log"), onEnd: () => {} });
+// WARNING: a job's start and end tell the widget in the same turn, so a test asserts right after the start, or after `ended`, and never waits for a time.
+function sleepJob(cwd: string) {
+	let id = "";
+
+	const ended = new Promise<void>((resolve) => {
+		({ id } = startBashJob({
+			command: "sleep 30",
+			cwd,
+			logPathFor: (named) => join(cwd, named + ".log"),
+			onEnd: () => resolve(),
+		}));
+	});
+
+	return { id, ended };
 }
 
 void describe("background jobs widget", () => {
@@ -194,7 +204,6 @@ void describe("background jobs widget", () => {
 		const started = sleepJob(cwd);
 		const last = () => ui.widgets.findLast((entry) => entry.key === "background-jobs");
 
-		await waitUntil(() => last()?.content !== undefined, "the widget", WAIT_MS);
 		const shown = last();
 		const lines = drawn(shown?.content, 60);
 
@@ -208,11 +217,12 @@ void describe("background jobs widget", () => {
 		);
 		assert.equal(shown?.options?.placement, "aboveEditor");
 		stopJob(started.id);
-		await waitUntil(() => last()?.content === undefined, "the widget cleared", WAIT_MS);
+		await started.ended;
+		assert.equal(last()?.content, undefined, "the widget is cleared");
 	});
 
 	// WARNING: Pi moves a widget to the end of its list on each setWidget, so a panel set again each second swaps places with the agents panel.
-	void it("sets the panel once while jobs run and redraws it in place each second", async (t) => {
+	void it("sets the panel once while jobs run and redraws it in place each second", (t) => {
 		const recorder = new ExtensionRecorder();
 		const cwd = createTestDir();
 		const ui = recordingUi({ theme: rendererTheme() });
@@ -222,9 +232,8 @@ void describe("background jobs widget", () => {
 		installJobWidget(recorder.api, expandedPanels());
 		recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: true, ui }));
 		const first = sleepJob(cwd);
-
-		await waitUntil(() => sets().length > 0, "the widget", WAIT_MS);
 		const content = sets()[0]?.content;
+
 		assert.ok(content !== undefined && !Array.isArray(content));
 		const tui = new FixtureTui(80);
 		const panel = content(tui, rendererTheme());
@@ -238,7 +247,7 @@ void describe("background jobs widget", () => {
 		stopJob(first.id);
 	});
 
-	void it("draws no panel rows while the /jobs overlay is open, and draws them again once it closes", async () => {
+	void it("draws no panel rows while the /jobs overlay is open, and draws them again once it closes", () => {
 		const recorder = new ExtensionRecorder();
 		const cwd = createTestDir();
 		const ui = recordingUi({ theme: rendererTheme() });
@@ -248,7 +257,7 @@ void describe("background jobs widget", () => {
 		sleepJob(cwd);
 		const last = () => ui.widgets.findLast((entry) => entry.key === "background-jobs");
 
-		await waitUntil(() => last()?.content !== undefined, "the widget", WAIT_MS);
+		assert.notDeepEqual(drawn(last()?.content, 60), []);
 		const showPanel = hideJobPanel();
 
 		assert.deepEqual(drawn(last()?.content, 60), []);
@@ -268,10 +277,10 @@ void describe("background jobs widget", () => {
 			const started = sleepJob(cwd);
 			const later = sleepJob(cwd);
 
-			assert.equal(started.state, "running", "the job started");
-			assert.equal(later.state, "running", "a later job starts too");
+			assert.equal(findJob(started.id)?.state, "running", "the job started");
+			assert.equal(findJob(later.id)?.state, "running", "a later job starts too");
 			stopJob(started.id);
-			await waitUntil(() => findJob(started.id)?.state !== "running", "the first job's end", WAIT_MS);
+			await started.ended;
 			assert.equal(reported.mock.callCount(), 1);
 			assert.match(String(reported.mock.calls[0]?.arguments[0]), /background jobs widget could not be drawn/);
 			assert.deepEqual(ui.widgets, []);
@@ -302,17 +311,13 @@ void describe("background jobs widget", () => {
 			recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: true, ui }));
 			const first = sleepJob(cwd);
 
-			await waitUntil(() => last()?.content !== undefined, "the first job shown", WAIT_MS);
+			assert.ok(last()?.content, "the first job is shown");
 			themeAvailable = false;
 			const second = sleepJob(cwd);
 
 			stopJob(first.id);
 			stopJob(second.id);
-			await waitUntil(
-				() => findJob(first.id)?.state !== "running" && findJob(second.id)?.state !== "running",
-				"both jobs' ends",
-				WAIT_MS,
-			);
+			await Promise.all([first.ended, second.ended]);
 			assert.equal(reported.mock.callCount(), 1);
 			assert.equal(last()?.content, undefined, "no widget says a job runs");
 		} finally {
@@ -335,8 +340,6 @@ void describe("background jobs widget", () => {
 			installJobWidget(recorder.api, expandedPanels());
 			recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: true, ui }));
 			const running = sleepJob(cwd);
-
-			await waitUntil(() => last()?.content !== undefined, "the panel registered", WAIT_MS);
 			const content = last()?.content;
 
 			assert.ok(content !== undefined && !Array.isArray(content));
@@ -348,7 +351,7 @@ void describe("background jobs widget", () => {
 			assert.match(String(reported.mock.calls[0]?.arguments[0]), /could not be drawn: theme draw failed/);
 			assert.equal(last()?.content, undefined, "the panel is cleared");
 			stopJob(running.id);
-			await waitUntil(() => findJob(running.id)?.state !== "running", "the job's end", WAIT_MS);
+			await running.ended;
 			assert.equal(reported.mock.callCount(), 1, "reported once");
 		} finally {
 			reported.mock.restore();
@@ -376,7 +379,7 @@ void describe("background jobs widget", () => {
 		assert.deepEqual(jobWidgetLines(plainTheme, [], now, 80, true), []);
 	});
 
-	void it("collapses and expands in place on a click on the header's [-] or [+] mark, keeps counting while collapsed, and ignores a click anywhere else", async () => {
+	void it("collapses and expands in place on a click on the header's [-] or [+] mark, keeps counting while collapsed, and ignores a click anywhere else", () => {
 		const recorder = new ExtensionRecorder();
 		const cwd = createTestDir();
 		const ui = recordingUi({ theme: rendererTheme() });
@@ -386,9 +389,8 @@ void describe("background jobs widget", () => {
 		installJobWidget(recorder.api, collapse);
 		recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: true, ui }));
 		sleepJob(cwd);
-
-		await waitUntil(() => sets().length > 0, "the widget", WAIT_MS);
 		const content = sets()[0]?.content;
+
 		assert.ok(content !== undefined && !Array.isArray(content));
 		const tui = new FixtureTui(80);
 		const panel = content(tui, rendererTheme());
@@ -412,11 +414,7 @@ void describe("background jobs widget", () => {
 		assert.ok(tui.renderRequests > requests, "the toggle redraws");
 
 		sleepJob(cwd);
-		await waitUntil(
-			() => /^ \[\+\] Jobs · 2 running · \d+s$/.test(text()[0] ?? ""),
-			"the live count while collapsed",
-			WAIT_MS,
-		);
+		assert.match(text()[0] ?? "", /^ \[\+\] Jobs · 2 running · \d+s$/, "the live count while collapsed");
 
 		panel.handleMouse?.(click(0, "left", mark()));
 		assert.equal(text().length, 3, "expanded again: the header and both job rows");
@@ -433,7 +431,7 @@ void describe("background jobs widget", () => {
 		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, 5, true), ["[+] …"]);
 		assert.deepEqual(jobWidgetLines(plainTheme, jobs, now, header.length, true), [header]);
 	});
-	void it("keeps drawing and following the collapse toggle after a coordinator-only turn stop, which leaves the session running", async () => {
+	void it("keeps drawing and following the collapse toggle after a coordinator-only turn stop, which leaves the session running", () => {
 		const recorder = new ExtensionRecorder();
 		const cwd = createTestDir();
 		const ui = recordingUi({ theme: rendererTheme() });
@@ -444,7 +442,6 @@ void describe("background jobs widget", () => {
 		installJobWidget(recorder.api, collapse);
 		recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 		sleepJob(cwd);
-		await waitUntil(() => sets().length > 0, "the widget", WAIT_MS);
 		const content = sets()[0]?.content;
 		assert.ok(content !== undefined && !Array.isArray(content));
 		const tui = new FixtureTui(80);
@@ -465,10 +462,10 @@ void describe("background jobs widget", () => {
 		collapse.toggle("jobs", ui);
 		assert.ok(tui.renderRequests > requests, "the toggle still redraws the panel");
 		sleepJob(cwd);
-		await waitUntil(
-			() => /^ \[\+\] Jobs · 2 running · \d+s$/.test(panel.render(80).map(stripAnsi)[0] ?? ""),
+		assert.match(
+			panel.render(80).map(stripAnsi)[0] ?? "",
+			/^ \[\+\] Jobs · 2 running · \d+s$/,
 			"the panel follows new jobs",
-			WAIT_MS,
 		);
 		assert.equal(sets().length, 1);
 	});

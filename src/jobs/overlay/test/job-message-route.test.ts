@@ -241,34 +241,7 @@ void describe("a message about a job", () => {
 		assert.ok(letters[1]?.body.endsWith(`: ${"n".repeat(room)}\n\nThe log is empty.`));
 	});
 
-	void it("always says where the whole log is when its lines are left out: a note that would push that out is refused, for this session, a child and a relay", () => {
-		const shown = Array.from({ length: 20 }, (_, index) => `line ${index} ${"z".repeat(40)}`);
-
-		for (const listed of [
-			job("j-0001", "running", OLD),
-			job("j-0002", "running", OLD, owner("api-builder", 1)),
-			job("j-0003", "running", OLD, owner("seed-worker", 2, "api-builder")),
-		]) {
-			const most = JOB_LETTER_LIMIT_BYTES - coreBytes(listed, "", lines(...shown));
-
-			for (const size of [most, most - 1, most - 40, most - 120]) {
-				const body = bodyOf(listed, "n".repeat(size), lines(...shown));
-
-				assert.ok(bytes(body) <= JOB_LETTER_LIMIT_BYTES, `${listed.id}, note ${size}: ${bytes(body)} bytes`);
-				assert.ok(
-					body.includes(`the whole log is ${listed.logPath}`),
-					`${listed.id}, note ${size}: ${body.slice(-160)}`,
-				);
-			}
-
-			assert.equal(
-				bodyOf(listed, "n".repeat(most + 1), lines(...shown)),
-				"Not sent: shorten the message by 1 byte to fit the 2 KiB limit",
-			);
-		}
-	});
-
-	void it("stays within 2048 bytes at every note size up to the limit, and the checked sender takes the body of exactly 2048 bytes, for this session, a child and a relay", async () => {
+	void it("stays within 2048 bytes and says where the whole log is at every note size up to the limit, refuses one byte more, and the checked sender takes the body of exactly 2048 bytes, for this session, a child and a relay", async () => {
 		const shown = Array.from({ length: 20 }, (_, index) => `line ${index} ${"z".repeat(40)}`);
 
 		const routes = [
@@ -284,6 +257,10 @@ void describe("a message about a job", () => {
 				const body = bodyOf(listed, "n".repeat(size), lines(...shown));
 
 				assert.ok(bytes(body) <= JOB_LETTER_LIMIT_BYTES, `${listed.id}, note ${size}: ${bytes(body)} bytes`);
+				assert.ok(
+					body.includes(`the whole log is ${listed.logPath}`),
+					`${listed.id}, note ${size}: ${body.slice(-160)}`,
+				);
 			}
 
 			const over = bodyOf(listed, "n".repeat(most + 1), lines(...shown));
@@ -312,20 +289,6 @@ void describe("a message about a job", () => {
 			assert.equal(bytes(bodies[0] ?? ""), JOB_LETTER_LIMIT_BYTES, `${listed.id}: the largest note fills the letter`);
 			assert.ok(bodies.every((body) => bytes(body) <= JOB_LETTER_LIMIT_BYTES));
 		}
-	});
-
-	void it("builds an own job's message to the same budget", async () => {
-		const sent: string[] = [];
-		const own = { ...job("j-0001", "running", OLD), command: "z".repeat(5000) };
-
-		await sendJobMessage(
-			own,
-			"why?",
-			lines(...Array<string>(20).fill("w".repeat(200))),
-			deps({ sink: { sendMessage: ({ content }: { content: unknown }) => sent.push(String(content)) } }),
-		);
-
-		assert.ok(bytes(sent[0] ?? "") <= JOB_LETTER_LIMIT_BYTES);
 	});
 
 	void it("refuses only a note that cannot fit beside the job's id, and says how much to cut", async () => {

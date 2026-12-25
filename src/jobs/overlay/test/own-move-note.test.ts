@@ -24,11 +24,15 @@ const MOVED: MoveOutcome = {
 	stoppable: true,
 };
 
-function ownRow(outcome: MoveOutcome) {
+function ownRow(outcome: MoveOutcome, onCommit = () => {}) {
 	resetRuntimeSlots("foregroundBash");
 	setBashUnavailable(undefined);
 
-	const prepareMove: PrepareMove = async () => () => outcome;
+	const prepareMove: PrepareMove = async () => () => {
+		onCommit();
+
+		return outcome;
+	};
 
 	registerForegroundCall(
 		{ callId: "call-1", runId: currentRunId(), command: "npm test", startedAt: 0, parentId: undefined },
@@ -109,14 +113,10 @@ void describe("the operator's note with a move of this session's call reaches it
 
 	void it("moves nothing with a note when this session has no way to deliver it", async () => {
 		let commits = 0;
-		const row = ownRow(MOVED);
 
-		resetRuntimeSlots("foregroundBash");
-		setBashUnavailable(undefined);
-		registerForegroundCall(
-			{ callId: "call-1", runId: currentRunId(), command: "npm test", startedAt: 0, parentId: undefined },
-			async () => () => (commits++, MOVED),
-		);
+		const row = ownRow(MOVED, () => {
+			commits++;
+		});
 
 		assert.deepEqual(await moveForegroundRow(row, "note", { letters: undefined }), {
 			kind: "error",
