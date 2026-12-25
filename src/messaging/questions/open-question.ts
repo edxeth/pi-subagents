@@ -8,10 +8,15 @@ export interface OpenQuestion {
 	queuedAt?: MessageRecipient;
 	stopped?: boolean;
 	// WARNING: absent means the child may still wait for the answer; a slot written before this field existed reads that way, so the slot stays V2.
-	waitEnded?: AnswerWaitEnd;
+	waitEnded?: Extract<AnswerWaitEnd, "escape" | "deadline" | "parent-gone"> | "declined";
 }
 
-export type AnswerWaitEnd = "escape" | "deadline" | "parent-gone" | "declined";
+type Settlement =
+	| { as: "answered"; letterId: string }
+	| { as: "withdrawn"; reason: string | undefined }
+	| { as: "settled" };
+
+export type AnswerWaitEnd = Settlement["as"] | "woken" | "deadline" | "parent-gone" | "escape" | "stopped";
 
 interface OpenQuestionSlot {
 	open: OpenQuestion | undefined;
@@ -61,12 +66,15 @@ export function withdrawOpenQuestion(id: string, reason?: string) {
 	settle();
 }
 
-export function wasWithdrawn(id: string) {
-	return slot().withdrawn?.has(id) ?? false;
-}
+export function settlementOf(id: string) {
+	const { answered, withdrawn, ended } = slot();
+	const letterId = answered?.get(id);
 
-export function withdrawalReason(id: string) {
-	return slot().withdrawn?.get(id);
+	if (letterId !== undefined) return { as: "answered", letterId } satisfies Settlement;
+
+	if (withdrawn?.has(id)) return { as: "withdrawn", reason: withdrawn.get(id) } satisfies Settlement;
+
+	return ended?.has(id) ? ({ as: "settled" } satisfies Settlement) : undefined;
 }
 
 export function noteQueuedQuestion(id: string, recipient: MessageRecipient, stopped: boolean) {
@@ -79,13 +87,13 @@ export function noteQuestionTaken(id: string) {
 	const { open } = slot();
 
 	if (open?.id !== id) return;
-	const taken: OpenQuestion = { id: open.id, body: open.body, askedAt: open.askedAt };
-
-	if (open.waitEnded !== undefined) taken.waitEnded = open.waitEnded;
+	const taken = { ...open };
+	delete taken.queuedAt;
+	delete taken.stopped;
 	slot().open = taken;
 }
 
-export function endAnswerWait(id: string, reason: AnswerWaitEnd) {
+export function endAnswerWait(id: string, reason: NonNullable<OpenQuestion["waitEnded"]>) {
 	const { open } = slot();
 
 	if (open?.id === id && open.waitEnded === undefined) slot().open = { ...open, waitEnded: reason };
@@ -152,10 +160,6 @@ export function onWakeLetter(listener: (letter: WakeLetter) => void) {
 	return () => listeners.delete(listener);
 }
 
-export function answeredBy(id: string) {
-	return slot().answered?.get(id);
-}
-
 // WARNING: a fast parent's answer is shown, and closes the question, before the model sees it; a wait called in that gap learns it arrived, once.
 export function takeUnreportedAnswer() {
 	const current = slot();
@@ -163,10 +167,6 @@ export function takeUnreportedAnswer() {
 	current.unreportedAnswer = undefined;
 
 	return id;
-}
-
-export function endedUnanswered(id: string) {
-	return slot().ended?.has(id) ?? false;
 }
 
 export function onQuestionSettled(listener: () => void) {
@@ -184,10 +184,4 @@ export function awaitedQuestionId() {
 	const current = slot();
 
 	return current.waiting === true ? current.open?.id : undefined;
-}
-
-export function answersAwaitedQuestion(letter: { replyTo: string | undefined }, relation: EnvelopeRelation) {
-	const current = slot();
-
-	return current.waiting === true && relation === "parent" && letter.replyTo === current.open?.id;
 }

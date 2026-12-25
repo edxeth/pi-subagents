@@ -1,29 +1,22 @@
+import type { AgentToolResult, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { agentTag } from "../../agents/agent-tag.ts";
-import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { IncomingMessageDetails } from "../claimed-letter-recovery.ts";
-import { armDeadline } from "../../child-run/timeout/deadline-timer.ts";
-import { watchParentPresence } from "../../child/parent-presence-watch.ts";
 import {
-	answeredBy,
-	onQuestionSettled,
+	SUBAGENT_MESSAGE_TOOL_NAME,
+	SUBAGENT_TOOL_EXPOSURE,
+	SUBAGENT_WAIT_ANSWER_TOOL_NAME,
+} from "../../tools/tool-names.ts";
+import type { AnswerWaits, OwnWaitEnd } from "./answer-wait.ts";
+import {
 	onWakeLetter,
 	openQuestion,
-	setWaitingForAnswer,
-	type WakeLetter,
-	wasWithdrawn,
-	withdrawalReason,
+	type OpenQuestion,
+	settlementOf,
 	takeUnreportedAnswer,
+	type WakeLetter,
 } from "./open-question.ts";
-import type { AnswerWaitDeclaration } from "./answer-wait-declaration.ts";
 import type { QuestionOutcome } from "./question-outcome.ts";
-import { SUBAGENT_TOOL_EXPOSURE, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "../../tools/tool-names.ts";
 
-type WaitEnd =
-	| { end: "settled" }
-	| { end: "deadline" }
-	| { end: "parent-gone" }
-	| { end: "stopped" }
-	| { end: "woken"; letter: WakeLetter };
+type ToolWaitEnd = { end: OwnWaitEnd | "stopped" } | { end: "woken"; letter: WakeLetter; arrival: string };
 
 const MS_PER_SECOND = 1000;
 
@@ -31,40 +24,37 @@ function textResult(text: string, details: Record<string, string>) {
 	return { content: [{ type: "text", text }], details } satisfies AgentToolResult<Record<string, string>>;
 }
 
-function waitForAnswer(
-	question: { id: string; deadlineAt: number },
-	parentGone: () => boolean,
+async function waitForAnswer(
+	waits: AnswerWaits,
+	open: OpenQuestion,
 	signal: AbortSignal | undefined,
 	shutdowns: Set<() => void>,
-	declaration: AnswerWaitDeclaration,
 ) {
-	declaration.begin(question.id, question.deadlineAt);
+	const closers: Array<() => void> = [];
 
-	return new Promise<WaitEnd>((resolve) => {
-		const finish = (end: WaitEnd) => {
-			declaration.end();
-			timer.clear();
-			presence.stop();
-			stopListening();
-			stopWakes();
-			signal?.removeEventListener("abort", onAbort);
-			shutdowns.delete(onShutdown);
-			resolve(end);
-		};
+	try {
+		return await new Promise<ToolWaitEnd>((resolve) => {
+			const stop = () => resolve({ end: "stopped" });
 
-		const onAbort = () => finish({ end: "stopped" });
-		const onShutdown = () => finish({ end: "stopped" });
-		// WARNING: this timer stays referenced: nothing else keeps a `pi -p` child alive while the wait runs.
-		const timer = armDeadline(question.deadlineAt, () => finish({ end: "deadline" }), true);
-		const presence = watchParentPresence(parentGone, () => finish({ end: "parent-gone" }));
-		const stopListening = onQuestionSettled(() => finish({ end: "settled" }));
-		const stopWakes = onWakeLetter((letter) => finish({ end: "woken", letter }));
+			// WARNING: this wait's timer stays referenced: nothing else keeps a `pi -p` child alive while the wait runs.
+			closers.push(
+				waits.begin(
+					{ id: open.id, deadlineAt: waits.deadlineOf(open) },
+					{ keepsProcessAlive: true, onEnd: (end) => resolve({ end }) },
+				),
+				onWakeLetter((letter) => resolve({ end: "woken", letter, arrival: "arrived while you waited" })),
+				() => signal?.removeEventListener("abort", stop),
+				() => shutdowns.delete(stop),
+			);
+			shutdowns.add(stop);
+			signal?.addEventListener("abort", stop, { once: true });
 
-		shutdowns.add(onShutdown);
-		signal?.addEventListener("abort", onAbort, { once: true });
-
-		if (signal?.aborted) onAbort();
-	});
+			if (signal?.aborted) stop();
+		});
+	} finally {
+		for (const close of closers) close();
+		waits.end();
+	}
 }
 
 function senderName(letter: WakeLetter) {
@@ -84,17 +74,75 @@ function wokenText(letter: WakeLetter, questionId: string, arrival: string) {
 
 export interface AnswerWaitDeps {
 	outcome: QuestionOutcome;
-	deadlineMs: number;
-	unreadWake: () => IncomingMessageDetails | undefined;
-	parentGone: () => boolean;
+	waits: AnswerWaits;
+	unreadWake: () => WakeLetter | undefined;
 	reopenInbox: () => void;
-	declaration: AnswerWaitDeclaration;
+}
+
+function resultOf(id: string, ended: ToolWaitEnd, outcome: QuestionOutcome, ctx: ExtensionContext) {
+	const details = { questionId: id, end: ended.end };
+
+	switch (ended.end) {
+		case "deadline":
+			return { ...textResult(outcome.endAtReplyDeadline(ctx), details), terminate: true };
+		case "parent-gone":
+			return { ...textResult(outcome.endWithoutParent(ctx), details), terminate: true };
+		case "stopped":
+			throw new Error(`Stopped: the wait ended before the answer came. Your question ${id} stays open.`);
+		case "woken":
+			return textResult(wokenText(ended.letter, id, ended.arrival), details);
+		case "answered":
+			takeUnreportedAnswer();
+
+			return textResult(
+				`The answer to your question ${id} arrived: it follows as a message. Go on with your task.`,
+				details,
+			);
+		case "withdrawn": {
+			const settlement = settlementOf(id);
+			const reason = settlement?.as === "withdrawn" ? settlement.reason : undefined;
+			const why = reason ?? `the ${SUBAGENT_MESSAGE_TOOL_NAME} result that asked it says why.`;
+
+			return textResult(
+				`Your question ${id} was not delivered, so no answer will come: ${why} Go on with your task.`,
+				details,
+			);
+		}
+
+		default:
+			return {
+				...textResult(
+					`Your question ${id} is no longer open: your run is ending with it as "needs input". Make no more tool calls.`,
+					details,
+				),
+				terminate: true,
+			};
+	}
 }
 
 export function registerAnswerWaitTool(pi: ExtensionAPI, deps: AnswerWaitDeps) {
-	const { outcome, deadlineMs } = deps;
+	const { waits } = deps;
 	const shutdowns = new Set<() => void>();
-	const seconds = Math.round(deadlineMs / MS_PER_SECOND);
+	const seconds = Math.round(waits.deadlineMs / MS_PER_SECOND);
+
+	async function endOfWait(open: OpenQuestion, signal: AbortSignal | undefined) {
+		deps.reopenInbox();
+
+		if (openQuestion()?.id === open.id) {
+			const unread = deps.unreadWake();
+
+			if (unread) {
+				return { end: "woken", letter: unread, arrival: "is still queued for you" } satisfies ToolWaitEnd;
+			}
+
+			const ended = await waitForAnswer(waits, open, signal, shutdowns);
+
+			// WARNING: one pass of the receiver can show a request and then the answer: the answer counts.
+			if (ended.end !== "woken" || openQuestion()?.id === open.id) return ended;
+		}
+
+		return { end: settlementOf(open.id)?.as ?? "settled" } satisfies ToolWaitEnd;
+	}
 
 	pi.on("session_shutdown", () => {
 		for (const end of shutdowns) end();
@@ -105,7 +153,7 @@ export function registerAnswerWaitTool(pi: ExtensionAPI, deps: AnswerWaitDeps) {
 		label: "Wait For Answer",
 		exposure: SUBAGENT_TOOL_EXPOSURE,
 		description:
-			"Wait for your parent's answer to your open question (sent with subagent_message, kind question). " +
+			`Wait for your parent's answer to your open question (sent with ${SUBAGENT_MESSAGE_TOOL_NAME}, kind question). ` +
 			"Call it only when you cannot go on without the answer. It returns when the answer arrives; the answer follows as a message. " +
 			"It also returns when a request (or a question from your own child) arrives: read it, then call it again when you still need the answer. " +
 			`At your reply deadline (${seconds} s after you asked) it ends your run as "needs input" with your question, and your parent can resume you with the answer. ` +
@@ -115,99 +163,19 @@ export function registerAnswerWaitTool(pi: ExtensionAPI, deps: AnswerWaitDeps) {
 		async execute(_toolCallId, _params, signal, _onUpdate, ctx) {
 			const open = openQuestion();
 
-			if (!open) {
-				const answered = takeUnreportedAnswer();
+			if (open) return resultOf(open.id, await endOfWait(open, signal), deps.outcome, ctx);
+			const answered = takeUnreportedAnswer();
 
-				if (answered !== undefined) {
-					return textResult(
-						`The answer to your question ${answered} arrived: it follows as a message, or is already above. Go on with your task.`,
-						{ questionId: answered, end: "answered" },
-					);
-				}
-
-				throw new Error(
-					'Refused: you have no open question to wait for. Its answer already arrived as a message, your run is ending with it as "needs input" (your parent waits for your result and cannot answer while you run), or you asked none. Go on with your task.',
-				);
-			}
-
-			deps.reopenInbox();
-			let ended: WaitEnd;
-
-			if (openQuestion()?.id !== open.id) {
-				ended = { end: "settled" };
-			} else {
-				const unread = deps.unreadWake();
-
-				if (unread) {
-					return textResult(wokenText(unread, open.id, "is still queued for you"), {
-						questionId: open.id,
-						end: "woken",
-					});
-				}
-
-				const deadlineAt = open.askedAt + deadlineMs;
-				setWaitingForAnswer(true);
-
-				try {
-					ended = await waitForAnswer(
-						{ id: open.id, deadlineAt },
-						deps.parentGone,
-						signal,
-						shutdowns,
-						deps.declaration,
-					);
-				} finally {
-					setWaitingForAnswer(false);
-				}
-			}
-
-			const { end } = ended;
-			const details = { questionId: open.id, end };
-
-			if (end === "deadline") {
-				return { ...textResult(outcome.endAtReplyDeadline(ctx), details), terminate: true };
-			}
-
-			if (end === "parent-gone") {
-				return { ...textResult(outcome.endWithoutParent(ctx), details), terminate: true };
-			}
-
-			if (end === "stopped") {
-				throw new Error(`Stopped: the wait ended before the answer came. Your question ${open.id} stays open.`);
-			}
-
-			if (wasWithdrawn(open.id)) {
-				const why = withdrawalReason(open.id) ?? "the subagent_message result that asked it says why.";
-
+			if (answered !== undefined) {
 				return textResult(
-					`Your question ${open.id} was not delivered, so no answer will come: ${why} Go on with your task.`,
-					{
-						...details,
-						end: "withdrawn",
-					},
+					`The answer to your question ${answered} arrived: it follows as a message, or is already above. Go on with your task.`,
+					{ questionId: answered, end: "answered" },
 				);
 			}
 
-			if (answeredBy(open.id) !== undefined) {
-				takeUnreportedAnswer();
-
-				return textResult(
-					`The answer to your question ${open.id} arrived: it follows as a message. Go on with your task.`,
-					{ ...details, end: "answered" },
-				);
-			}
-
-			if (ended.end === "woken" && openQuestion()?.id === open.id) {
-				return textResult(wokenText(ended.letter, open.id, "arrived while you waited"), details);
-			}
-
-			return {
-				...textResult(
-					`Your question ${open.id} is no longer open: your run is ending with it as "needs input". Make no more tool calls.`,
-					details,
-				),
-				terminate: true,
-			};
+			throw new Error(
+				'Refused: you have no open question to wait for. Its answer already arrived as a message, your run is ending with it as "needs input" (your parent waits for your result and cannot answer while you run), or you asked none. Go on with your task.',
+			);
 		},
 	});
 }

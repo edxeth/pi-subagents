@@ -1,6 +1,5 @@
 import {
 	childAgent,
-	childAutoExits,
 	childMaySpawn,
 	childName,
 	childSessionFile,
@@ -31,44 +30,20 @@ import type { TreeMember } from "../tree/tree-view.ts";
 import { inboxPathForSession } from "../inbox.ts";
 import { memberIdForInbox } from "../tree/tree-directory.ts";
 import { isVerifierAttemptSession } from "../../vf/run/verifier-attempt-marker.ts";
-import { createAskParent, createLateReceiptCheck } from "../questions/child-question.ts";
+import { installAskParent } from "../questions/child-question.ts";
 import type { QuestionOutcome } from "../questions/question-outcome.ts";
 import { installChildMessageRulesSection } from "./message-rules-section.ts";
 import { registerSubagentMessageTool } from "./subagent-message.ts";
-import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "../../tools/tool-names.ts";
-import type { AnswerWaitDeclaration } from "../questions/answer-wait-declaration.ts";
+import { SUBAGENT_MESSAGE_TOOL_NAME } from "../../tools/tool-names.ts";
+import type { AnswerWaits } from "../questions/answer-wait.ts";
 import { registerAnswerWaitTool } from "../questions/answer-wait-tool.ts";
-import { installLateReceiptWatch } from "../questions/late-receipt-watch.ts";
-
-const MS_PER_SECOND = 1000;
-
-const LATE_DECLINE_TYPE = "pi-subagent-question-declined";
-
-function waitHint(env: NodeJS.ProcessEnv, waitTool: boolean, deadlineMs: number) {
-	const deadline = `at the reply deadline (${Math.round(deadlineMs / MS_PER_SECOND)} s after you asked)`;
-
-	if (waitTool) {
-		return `When you cannot go on without the answer, call ${SUBAGENT_WAIT_ANSWER_TOOL_NAME}: it returns when the answer arrives, and ${deadline} it ends your run as "needs input" with this question.`;
-	}
-
-	if (isInteractiveChild(env) && childAutoExits(env)) {
-		return `When you cannot go on without the answer, end your turn: this session stays open until the answer arrives and starts your next turn, and ${deadline} your run ends as "needs input" with this question.`;
-	}
-
-	if (isInteractiveChild(env)) {
-		return `When you cannot go on without the answer, end your turn: this session stays open, and the answer starts your next turn when it arrives. ${deadline[0].toUpperCase()}${deadline.slice(1)} you are told that no answer came; the question stays open, and a later answer still starts your next turn.`;
-	}
-
-	return 'If your run ends before it arrives, the run ends as "needs input" with this question.';
-}
 
 export function installChildMessaging(
 	pi: ExtensionAPI,
 	env: NodeJS.ProcessEnv,
 	deniedTools: readonly string[],
 	outcome: QuestionOutcome,
-	deadlineMs: number,
-	answerWait: AnswerWaitDeclaration,
+	waits: AnswerWaits,
 ) {
 	const directory = installChildTreeMembership(pi, env);
 	const receiver = installMessageReceiver(pi, env);
@@ -119,20 +94,13 @@ export function installChildMessaging(
 	if (waitTool) {
 		registerAnswerWaitTool(pi, {
 			outcome,
-			deadlineMs,
+			waits,
 			unreadWake: () => receiver?.unreadWake(),
-			parentGone,
 			reopenInbox: () => receiver?.reopenForWait(),
-			declaration: answerWait,
 		});
 	}
 
-	const lateReceipts = installLateReceiptWatch(
-		pi,
-		createLateReceiptCheck(outcome, (text) =>
-			pi.sendMessage({ customType: LATE_DECLINE_TYPE, content: text, display: true }, { triggerTurn: false }),
-		),
-	);
+	const askParent = installAskParent(pi, { env, outcome, deadlineMs: waits.deadlineMs, waitTool, parentGone });
 
 	const sources = () =>
 		({
@@ -160,8 +128,6 @@ export function installChildMessaging(
 		ledger,
 		resolveAddress: (to, _ctx, kind) => resolveTreeRecipient(treeInput(), to, kind),
 		resolveGroup: (to) => resolveTreeGroup(treeInput(), to),
-		askParent: createAskParent(outcome, parentGone, waitHint(env, waitTool, deadlineMs), (ctx) =>
-			lateReceipts.watch(ctx),
-		),
+		askParent,
 	});
 }

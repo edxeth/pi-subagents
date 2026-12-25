@@ -1,7 +1,10 @@
 import { createInteractiveDeadlineClock } from "../../src/child-run/watch/interactive-deadline-clock.ts";
-import { createAnswerWaitDeclaration } from "../../src/messaging/questions/answer-wait-declaration.ts";
 import { watchSubagentWithRuntime } from "../../src/child-run/watch/interactive-watch.ts";
-import { readAnswerWaitSidecar, writeAnswerWaitSidecar } from "../../src/messaging/questions/answer-wait-sidecar.ts";
+import {
+	createAnswerWaitDeclaration,
+	readAnswerWaitSidecar,
+	writeAnswerWaitSidecar,
+} from "../../src/messaging/questions/answer-wait-sidecar.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSync } from "../support/index.ts";

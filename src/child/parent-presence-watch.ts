@@ -2,7 +2,7 @@ const PARENT_PRESENCE_POLL_MS = 2000;
 
 const PARENT_GONE_READINGS = 2;
 
-export interface ParentPresenceWatch {
+interface ParentPresenceWatch {
 	stop(): void;
 }
 

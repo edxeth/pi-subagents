@@ -14,13 +14,9 @@ export type QuestionPath =
 	| { path: "unresolved"; messageId: string; error: unknown };
 
 export interface QuestionLog {
-	verdict: "accepted" | "queued" | "dropped" | "declined" | "refused";
+	verdict: SendReceipt["verdict"] | "refused";
 	id: string | undefined;
 	detail?: string;
-}
-
-function asQuestionPath(path: QuestionPath) {
-	return path;
 }
 
 const NO_PARENT_PROCESS = "your parent has no running process";
@@ -41,8 +37,17 @@ export function questionLog(path: QuestionPath) {
 	return { verdict: "queued", id: path.messageId } satisfies QuestionLog;
 }
 
-function fromReceipt(receipt: SendReceipt) {
+function fromReceipt(receipt: SendReceipt, stopped: boolean) {
 	if (receipt.verdict === "accepted") return { path: "live", receipt } satisfies QuestionPath;
+
+	if (receipt.verdict === "declined" && stopped) {
+		return {
+			path: "refused",
+			verdict: "declined",
+			id: receipt.messageId,
+			text: `Not sent: the call was stopped, and your parent declined the question (${receipt.text}).`,
+		} satisfies QuestionPath;
+	}
 
 	if (receipt.verdict === "declined") {
 		return {
@@ -72,16 +77,7 @@ async function afterStop(recipient: MessageRecipient, receipt: SendReceipt) {
 
 	const late = receipt.verdict === "queued" ? await awaitReceipt(recipient, receipt.messageId) : receipt;
 
-	if (late.verdict === "declined") {
-		return {
-			path: "refused",
-			verdict: "declined",
-			id: late.messageId,
-			text: `Not sent: the call was stopped, and your parent declined the question (${late.text}).`,
-		} satisfies QuestionPath;
-	}
-
-	return fromReceipt(late) ?? ({ path: "live", receipt: late } satisfies QuestionPath);
+	return fromReceipt(late, true) ?? ({ path: "live", receipt: late } satisfies QuestionPath);
 }
 
 export async function askParent(
@@ -119,19 +115,15 @@ export async function askParent(
 	}
 }
 
-export async function lateQuestionPath(recipient: MessageRecipient, id: string) {
-	const receipt = await awaitReceipt(recipient, id, { timeoutMs: 0 });
-
-	if (receipt.verdict === "queued") return undefined;
-
-	return asQuestionPath(fromReceipt(receipt) ?? { path: "live", receipt });
+export async function lateQuestionPath(recipient: MessageRecipient, id: string, stopped: boolean) {
+	return fromReceipt(await awaitReceipt(recipient, id, { timeoutMs: 0 }), stopped);
 }
 
 async function pathOfPublished(recipient: MessageRecipient, id: string, parentGone: () => boolean, wait: ReceiptWait) {
 	const receipt = await awaitReceipt(recipient, id, wait);
 
 	if (wait.signal?.aborted) return afterStop(recipient, receipt);
-	const decided = fromReceipt(receipt);
+	const decided = fromReceipt(receipt, false);
 
 	if (decided) return decided;
 

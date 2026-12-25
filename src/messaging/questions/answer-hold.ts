@@ -1,18 +1,14 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { armDeadline, type DeadlineTimer } from "../../child-run/timeout/deadline-timer.ts";
-import { onQuestionSettled, openQuestion, setWaitingForAnswer, wasWithdrawn } from "./open-question.ts";
-import { type ParentPresenceWatch, watchParentPresence } from "../../child/parent-presence-watch.ts";
-import type { AnswerWaitDeclaration } from "./answer-wait-declaration.ts";
+import type { AnswerWaits } from "./answer-wait.ts";
+import { type AnswerWaitEnd, openQuestion } from "./open-question.ts";
 
 export interface AnswerHoldOptions {
-	deadlineMs: number;
+	waits: AnswerWaits;
 	isInteractive: boolean;
-	parentGone(): boolean;
-	declaration: AnswerWaitDeclaration;
-	onEscape(ctx: ExtensionContext): void;
-	endRun(ctx: ExtensionContext): void;
-	endAtNormalEnd(ctx: ExtensionContext): void;
+	onUnanswered(ctx: ExtensionContext, end: UnansweredHoldEnd): void;
 }
+
+type UnansweredHoldEnd = Extract<AnswerWaitEnd, "escape" | "deadline" | "parent-gone" | "withdrawn">;
 
 type AnswerHoldAtEnd = "held" | "expired" | "none";
 
@@ -64,73 +60,59 @@ function holdSlot() {
 }
 
 export function installAnswerHold(pi: ExtensionAPI, options: AnswerHoldOptions) {
-	let timer: DeadlineTimer | undefined;
-	let presence: ParentPresenceWatch | undefined;
-	let stopListening: (() => void) | undefined;
-	let stopSettled: (() => void) | undefined;
-	let held: ExtensionContext | undefined;
+	const { waits } = options;
+	let closeHeld: (() => void) | undefined;
 
 	function closeHandles() {
-		timer?.clear();
-		timer = undefined;
-		presence?.stop();
-		presence = undefined;
-		stopListening?.();
-		stopListening = undefined;
-		stopSettled?.();
-		stopSettled = undefined;
-		const ctx = held;
-		held = undefined;
-
-		try {
-			ctx?.ui.setStatus(STATUS_KEY, undefined);
-		} catch {}
+		closeHeld?.();
+		closeHeld = undefined;
 	}
 
 	function release() {
 		closeHandles();
-		setWaitingForAnswer(false);
 		holdSlot().kept = undefined;
-		options.declaration.end();
+		waits.end();
 	}
 
 	function arm(ctx: ExtensionContext, questionId: string, deadlineAt: number) {
 		closeHandles();
-		options.declaration.begin(questionId, deadlineAt);
-		held = ctx;
-		holdSlot().kept = { questionId, deadlineAt };
-		setWaitingForAnswer(true);
-		stopSettled = onQuestionSettled(() => {
-			release();
 
-			if (wasWithdrawn(questionId)) options.endAtNormalEnd(ctx);
-		});
-
-		const endUnanswered = () => {
-			const current = openQuestion()?.id;
-			release();
-
-			if (current === questionId) options.endRun(ctx);
-		};
-
-		timer = armDeadline(deadlineAt, endUnanswered, false);
-		presence = watchParentPresence(() => options.parentGone(), endUnanswered);
-
-		if (ctx.mode === "tui") {
-			stopListening = ctx.ui.onTerminalInput((data) => {
-				if (held && isEscapeKey(data)) {
+		const closeWait = waits.begin(
+			{ id: questionId, deadlineAt },
+			{
+				keepsProcessAlive: false,
+				onEnd(end) {
 					release();
-					options.onEscape(ctx);
-				}
 
-				return undefined;
-			});
-		}
+					if (end !== "answered" && end !== "settled") options.onUnanswered(ctx, end);
+				},
+			},
+		);
+
+		const stopListening =
+			ctx.mode === "tui"
+				? ctx.ui.onTerminalInput((data) => {
+						if (isEscapeKey(data)) {
+							release();
+							options.onUnanswered(ctx, "escape");
+						}
+
+						return undefined;
+					})
+				: undefined;
+
+		holdSlot().kept = { questionId, deadlineAt };
 
 		ctx.ui.setStatus(
 			STATUS_KEY,
 			`Waiting for your parent's answer to ${questionId} until ${clockTime(deadlineAt)}; Escape stops waiting`,
 		);
+
+		closeHeld = () => {
+			closeWait();
+			stopListening?.();
+			ctx.ui.setStatus(STATUS_KEY, undefined);
+		};
 	}
 
 	pi.on("agent_start", () => release());
@@ -159,7 +141,7 @@ export function installAnswerHold(pi: ExtensionAPI, options: AnswerHoldOptions) 
 			const open = openQuestion();
 
 			if (!options.isInteractive || !open) return "none";
-			const deadlineAt = open.askedAt + options.deadlineMs;
+			const deadlineAt = waits.deadlineOf(open);
 
 			if (deadlineAt <= Date.now()) return "expired";
 			arm(ctx, open.id, deadlineAt);

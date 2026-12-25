@@ -1,10 +1,4 @@
-import {
-	childAgent,
-	childAutoExits,
-	childLaunchName,
-	isInteractiveChild,
-	replyDeadlineMs,
-} from "../launch/child-launch-env.ts";
+import { childAgent, childAutoExits, childLaunchName, isInteractiveChild } from "../launch/child-launch-env.ts";
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
 import {
@@ -38,11 +32,7 @@ import { SUBAGENT_DONE_TOOL_NAME, SUBAGENT_LAUNCH_TOOL_NAMES, SUBAGENT_TOOL_EXPO
 import { installWorktreeChild } from "../worktree/lifecycle/worktree-child-hooks.ts";
 import { installChildMessaging } from "../messaging/tool/child-messaging.ts";
 import { installAnswerHold } from "../messaging/questions/answer-hold.ts";
-import { launchedParentGone } from "./parent-presence.ts";
-import {
-	type AnswerWaitDeclaration,
-	createAnswerWaitDeclaration,
-} from "../messaging/questions/answer-wait-declaration.ts";
+import { type AnswerWaits, createAnswerWaits } from "../messaging/questions/answer-wait.ts";
 import { requestShutdown } from "./child-shutdown.ts";
 import { registerHostedTerminalStatus } from "../mux/hosted-terminal-status.ts";
 import {
@@ -119,9 +109,8 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 		{ autoExit, isInteractive },
 	);
 
-	const deadlineMs = replyDeadlineMs(process.env);
-	const answerWait = createAnswerWaitDeclaration(process.env);
-	installChildMessaging(pi, process.env, denied, questions, deadlineMs, answerWait);
+	const answerWaits = createAnswerWaits(process.env);
+	installChildMessaging(pi, process.env, denied, questions, answerWaits);
 
 	const subagentName = childLaunchName() ?? "";
 	const subagentAgent = childAgent() ?? "";
@@ -220,7 +209,7 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 
 	const AUTO_EXIT_STATUS_KEY = "pi-subagent-auto-exit";
 
-	if (!autoExit && isInteractive) installAttendedAnswerHold(pi, deadlineMs, answerWait);
+	if (!autoExit && isInteractive) installAttendedAnswerHold(pi, answerWaits);
 
 	if (autoExit) {
 		let operatorInputHoldCount = 0;
@@ -243,17 +232,17 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 		};
 
 		const answerHold = installAnswerHold(pi, {
-			deadlineMs,
+			waits: answerWaits,
 			isInteractive,
-			parentGone: launchedParentGone(process.env),
-			declaration: answerWait,
-			onEscape: (ctx) => {
-				stopInboxDelivery();
-				disableAutoExitByOperator(ctx);
-			},
-			endRun,
-			endAtNormalEnd: (ctx) => {
-				if (ownWorkRuns() || ctx.hasPendingMessages?.() || !ctx.isIdle()) return;
+			onUnanswered: (ctx, end) => {
+				if (end === "escape") {
+					stopInboxDelivery();
+					disableAutoExitByOperator(ctx);
+
+					return;
+				}
+
+				if (end === "withdrawn" && (ownWorkRuns() || ctx.hasPendingMessages?.() || !ctx.isIdle())) return;
 				endRun(ctx);
 			},
 		});
@@ -517,28 +506,26 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 const ANSWER_WAIT_ENDED_TYPE = "pi-subagent-answer-wait-ended";
 
 // WARNING: an interactive child without auto-exit waits for the answer like an auto-exit one (footer, declared wait, parent presence), but its pane stays open: at the deadline or when the parent is gone only the wait ends, and no outcome is written, because the parent's watcher closes the pane on any exit record. The question stays open; it is the outcome when the session ends (question-outcome.ts).
-function installAttendedAnswerHold(pi: ExtensionAPI, deadlineMs: number, declaration: AnswerWaitDeclaration) {
+function installAttendedAnswerHold(pi: ExtensionAPI, waits: AnswerWaits) {
 	const answerHold = installAnswerHold(pi, {
-		deadlineMs,
+		waits,
 		isInteractive: true,
-		parentGone: launchedParentGone(process.env),
-		declaration,
-		onEscape: () => {
+		onUnanswered: (_ctx, end) => {
 			const open = openQuestion();
 
-			if (open) endAnswerWait(open.id, "escape");
-			stopInboxDelivery();
-		},
-		endRun: () => {
-			const open = openQuestion();
+			if (!open || end === "withdrawn") return;
+			endAnswerWait(open.id, end);
 
-			if (!open) return;
-			const atDeadline = Date.now() >= open.askedAt + deadlineMs;
-			endAnswerWait(open.id, atDeadline ? "deadline" : "parent-gone");
+			if (end === "escape") {
+				stopInboxDelivery();
 
-			const cause = atDeadline
-				? "No answer to your question came by the reply deadline."
-				: "Your parent has no running process, so no answer can come now.";
+				return;
+			}
+
+			const cause =
+				end === "deadline"
+					? "No answer to your question came by the reply deadline."
+					: "Your parent has no running process, so no answer can come now.";
 
 			pi.sendMessage(
 				{
@@ -549,7 +536,6 @@ function installAttendedAnswerHold(pi: ExtensionAPI, deadlineMs: number, declara
 				{ triggerTurn: false },
 			);
 		},
-		endAtNormalEnd: () => {},
 	});
 
 	pi.on("agent_settled", (event, ctx) => {

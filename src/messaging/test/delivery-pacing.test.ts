@@ -2,7 +2,12 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, mock } from "node:test";
 import { type ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { installMessageReceiver } from "../message-receiver.ts";
-import { answeredBy, forgetOpenQuestion, recordOpenQuestion, setWaitingForAnswer } from "../questions/open-question.ts";
+import {
+	forgetOpenQuestion,
+	recordOpenQuestion,
+	setWaitingForAnswer,
+	settlementOf,
+} from "../questions/open-question.ts";
 import {
 	countUnreadFrom,
 	createLetterId,
@@ -225,7 +230,11 @@ void describe("flow control at the receiver (ADR 0006, Flow control)", () => {
 			const answer = letter({ body: "Use schema v2.", replyTo: question, sentAt: Date.now() + 100 });
 			writeLetter(h.inbox, answer);
 			assert.equal(waitForReceipt(h.inbox, answer.id).verdict, "accepted");
-			assert.equal(answeredBy(question), answer.id, "the wait is settled without another turn");
+			assert.deepEqual(
+				settlementOf(question),
+				{ as: "answered", letterId: answer.id },
+				"the wait is settled without another turn",
+			);
 			assert.deepEqual(
 				h.shownBodies(),
 				[...notes.map((note) => note.body), answer.body],

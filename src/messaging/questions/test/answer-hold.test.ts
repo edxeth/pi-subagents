@@ -3,7 +3,7 @@ import { once } from "node:events";
 import type { TestContext } from "node:test";
 import type { TerminalInputHandler } from "@earendil-works/pi-coding-agent";
 import { publishLetter } from "../../message-sender.ts";
-import { answersAwaitedQuestion, noteShownLetter, openQuestion } from "../open-question.ts";
+import { awaitedQuestionId, noteShownLetter, openQuestion, wakesAnswerWait } from "../open-question.ts";
 import { createLetterId, inboxPathForSession, takeReceipt } from "../../inbox.ts";
 import { isEscapeKey } from "../answer-hold.ts";
 import { readAnswerWaitSidecar } from "../answer-wait-sidecar.ts";
@@ -209,9 +209,17 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 		assert.equal(pane.shutdowns(), 0, "the pane stays open");
 		assert.equal(sidecar(pane.child.sessionFile), undefined, "no outcome while it waits");
 		assert.match(lastStatus(pane) ?? "", new RegExp(`Waiting for your parent's answer to ${pane.id}`));
-		assert.ok(answersAwaitedQuestion({ replyTo: pane.id }, "parent"), "the answer is a wake");
-		assert.equal(answersAwaitedQuestion({ replyTo: pane.id }, "child"), false);
-		assert.equal(answersAwaitedQuestion({ replyTo: "m-00000000" }, "parent"), false);
+		assert.equal(awaitedQuestionId(), pane.id, "the pane waits for the answer");
+		assert.equal(
+			wakesAnswerWait({ kind: "request", replyTo: pane.id }, "parent"),
+			false,
+			"the answer settles the wait",
+		);
+		assert.ok(wakesAnswerWait({ kind: "request", replyTo: pane.id }, "child"), "a child cannot answer");
+		assert.ok(
+			wakesAnswerWait({ kind: "request", replyTo: "m-00000000" }, "parent"),
+			"another question's answer is none",
+		);
 
 		noteShownLetter(answerLetter(pane.id), "parent");
 		pane.recorder.emit(agentStartEvent(), pane.ctx);
@@ -306,7 +314,7 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 		endTurn(t, pane);
 		const next = reload(t, pane);
 
-		assert.ok(answersAwaitedQuestion({ replyTo: pane.id }, "parent"), "the answer is still a wake");
+		assert.equal(awaitedQuestionId(), pane.id, "the answer is still a wake");
 		assert.match(lastStatus(next) ?? "", new RegExp(`Waiting for your parent's answer to ${pane.id}`));
 		assert.ok(next.input(), "the new runtime reads the terminal");
 		assert.equal(sidecar(pane.child.sessionFile), undefined, "a reload is not an end of the run");
@@ -396,7 +404,7 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 		pane.input()?.("\x1b");
 		const next = reload(t, pane);
 
-		assert.equal(answersAwaitedQuestion({ replyTo: pane.id }, "parent"), false);
+		assert.equal(awaitedQuestionId(), undefined);
 		assert.equal(next.input(), undefined);
 		t.mock.timers.tick(DEADLINE_SECONDS * 1000);
 		t.mock.timers.tick(1);
@@ -412,7 +420,7 @@ void describe("an interactive auto-exit child waits for its answer (ticket 14)",
 
 		assert.equal(lastStatus(pane), "Auto-exit disabled — close manually or /auto-exit to re-enable");
 		assert.equal(pane.input(), undefined, "the listener is gone with the hold");
-		assert.equal(answersAwaitedQuestion({ replyTo: pane.id }, "parent"), false, "the hold is gone");
+		assert.equal(awaitedQuestionId(), undefined, "the hold is gone");
 		t.mock.timers.tick(DEADLINE_SECONDS * 1000);
 		assert.equal(pane.shutdowns(), 0, "the operator holds the pane");
 		assert.equal(sidecar(pane.child.sessionFile), undefined);
@@ -770,7 +778,7 @@ void describe("an interactive child without auto-exit waits for its answer like 
 
 		assert.match(lastStatus(pane) ?? "", new RegExp(`Waiting for your parent's answer to ${pane.id}`));
 		assert.equal(readAnswerWaitSidecar(pane.child.sessionFile)?.questionId, pane.id, "the hold is declared");
-		assert.ok(answersAwaitedQuestion({ replyTo: pane.id }, "parent"), "the hold waits for this answer");
+		assert.equal(awaitedQuestionId(), pane.id, "the hold waits for this answer");
 
 		const answerId = publishLetterOf(pane, "note", pane.id);
 		assert.deepEqual((await nthShown(pane, 1)).options, { deliverAs: "steer", triggerTurn: true });
@@ -860,7 +868,7 @@ void describe("an interactive child without auto-exit waits for its answer like 
 		const pane = await paneWithOpenQuestion(t, ATTENDED);
 		endTurn(t, pane);
 		assert.equal(pane.shutdowns(), 0, "the pane stays open");
-		assert.ok(answersAwaitedQuestion({ replyTo: pane.id }, "parent"), "the child holds for the answer");
+		assert.equal(awaitedQuestionId(), pane.id, "the child holds for the answer");
 
 		let answerId = "";
 
@@ -892,7 +900,7 @@ void describe("an interactive child without auto-exit waits for its answer like 
 
 		assert.equal(lastStatus(next), undefined, "no footer for the escaped question");
 		assert.equal(readAnswerWaitSidecar(pane.child.sessionFile), undefined, "no wait declared again");
-		assert.equal(answersAwaitedQuestion({ replyTo: pane.id }, "parent"), false);
+		assert.equal(awaitedQuestionId(), undefined);
 	});
 
 	void it("after the parent is gone and a /reload, later ends of a turn neither hold nor repeat the notice (review F16)", async (t) => {

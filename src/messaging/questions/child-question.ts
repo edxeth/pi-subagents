@@ -1,10 +1,14 @@
-import type { AgentToolResult, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { AgentToolResult, ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
+import { childAutoExits, isInteractiveChild } from "../../launch/child-launch-env.ts";
+import { isJsonObject, parseJson, readJsonString } from "../../session/session-json.ts";
+import { SUBAGENT_MESSAGE_TOOL_NAME, SUBAGENT_WAIT_ANSWER_TOOL_NAME } from "../../tools/tool-names.ts";
 import { createLetterId, type LetterSender } from "../inbox.ts";
 import type { MessageRecipient } from "../message-sender.ts";
 import {
 	noteQueuedQuestion,
 	noteQuestionTaken,
 	openQuestion,
+	type OpenQuestion,
 	recordOpenQuestion,
 	withdrawOpenQuestion,
 } from "./open-question.ts";
@@ -19,8 +23,8 @@ export interface ParentQuestion {
 	log(entry: QuestionLog): void;
 }
 
-export interface QuestionResultDetails {
-	verdict: string;
+interface QuestionResultDetails {
+	verdict: QuestionLog["verdict"] | "needs-input";
 	messageId?: string;
 	to: string;
 	kind: "question";
@@ -32,6 +36,25 @@ export type AskParent = (
 	signal: AbortSignal | undefined,
 	ctx: ExtensionContext,
 ) => Promise<AgentToolResult<QuestionResultDetails>>;
+
+export function recordsAskedQuestion(entry: SessionEntry, questionId: string) {
+	if (
+		entry.type !== "message" ||
+		entry.message.role !== "toolResult" ||
+		entry.message.toolName !== SUBAGENT_MESSAGE_TOOL_NAME
+	) {
+		return false;
+	}
+
+	const details = parseJson(JSON.stringify(entry.message.details ?? null));
+
+	return (
+		isJsonObject(details) &&
+		readJsonString(details.kind) === "question" &&
+		readJsonString(details.messageId) === questionId &&
+		readJsonString(details.verdict) !== "refused"
+	);
+}
 
 function textResult(text: string, details: QuestionResultDetails) {
 	return { content: [{ type: "text", text }], details } satisfies AgentToolResult<QuestionResultDetails>;
@@ -45,12 +68,106 @@ function busyNote(receipt: { state?: string }) {
 		: "";
 }
 
-export function createAskParent(
-	outcome: QuestionOutcome,
-	parentGone: () => boolean,
-	waitHint: string,
-	watchLateReceipt: (ctx: ExtensionContext) => void,
-) {
+const MS_PER_SECOND = 1000;
+
+function waitHint({ env, waitTool, deadlineMs }: AskParentDeps) {
+	const deadline = `at the reply deadline (${Math.round(deadlineMs / MS_PER_SECOND)} s after you asked)`;
+
+	if (waitTool) {
+		return `When you cannot go on without the answer, call ${SUBAGENT_WAIT_ANSWER_TOOL_NAME}: it returns when the answer arrives, and ${deadline} it ends your run as "needs input" with this question.`;
+	}
+
+	if (isInteractiveChild(env) && childAutoExits(env)) {
+		return `When you cannot go on without the answer, end your turn: this session stays open until the answer arrives and starts your next turn, and ${deadline} your run ends as "needs input" with this question.`;
+	}
+
+	if (isInteractiveChild(env)) {
+		return `When you cannot go on without the answer, end your turn: this session stays open, and the answer starts your next turn when it arrives. ${deadline[0].toUpperCase()}${deadline.slice(1)} you are told that no answer came; the question stays open, and a later answer still starts your next turn.`;
+	}
+
+	return 'If your run ends before it arrives, the run ends as "needs input" with this question.';
+}
+
+const LATE_DECLINE_TYPE = "pi-subagent-question-declined";
+
+const LATE_RECEIPT_POLL_MS = 250;
+
+function installLateReceiptWatch(pi: ExtensionAPI, outcome: QuestionOutcome) {
+	let timer: ReturnType<typeof setInterval> | undefined;
+	let current: ExtensionContext | undefined;
+	let checking = false;
+
+	function stop() {
+		clearInterval(timer);
+		timer = undefined;
+		current = undefined;
+	}
+
+	async function settleLate(open: OpenQuestion, recipient: MessageRecipient, ctx: ExtensionContext) {
+		const path = await lateQuestionPath(recipient, open.id, open.stopped === true);
+
+		if (!path) return;
+
+		if (path.path === "live") noteQuestionTaken(open.id);
+		else if (path.path === "refused") withdrawOpenQuestion(open.id, path.text);
+		else {
+			const content = outcome.askAndEnd(open, path.reason, ctx);
+			pi.sendMessage({ customType: LATE_DECLINE_TYPE, content, display: true }, { triggerTurn: false });
+		}
+	}
+
+	async function read() {
+		if (checking) return;
+		const open = openQuestion();
+
+		if (!current || !open?.queuedAt) {
+			stop();
+
+			return;
+		}
+
+		checking = true;
+
+		try {
+			await settleLate(open, open.queuedAt, current);
+		} catch (error) {
+			console.error(`pi-subagents: reading the late receipt of question ${open.id} failed: ${String(error)}`);
+			stop();
+		} finally {
+			checking = false;
+		}
+	}
+
+	function watch(ctx: ExtensionContext) {
+		current = ctx;
+
+		if (timer) return;
+		timer = setInterval(() => void read(), LATE_RECEIPT_POLL_MS);
+		timer.unref();
+	}
+
+	pi.on("session_start", (_event, ctx) => {
+		if (openQuestion()?.queuedAt) watch(ctx);
+	});
+
+	pi.on("session_shutdown", () => stop());
+
+	return watch;
+}
+
+export interface AskParentDeps {
+	env: NodeJS.ProcessEnv;
+	outcome: QuestionOutcome;
+	deadlineMs: number;
+	waitTool: boolean;
+	parentGone: () => boolean;
+}
+
+export function installAskParent(pi: ExtensionAPI, deps: AskParentDeps) {
+	const { outcome, parentGone } = deps;
+	const hint = waitHint(deps);
+	const watchLateReceipt = installLateReceiptWatch(pi, outcome);
+
 	return (async (question, signal, ctx) => {
 		const open = openQuestion();
 
@@ -109,7 +226,7 @@ export function createAskParent(
 			if (receipt.state !== undefined) details.state = receipt.state;
 
 			return textResult(
-				`${receipt.text} ${busyNote(receipt)}Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to ${receipt.messageId}. ${waitHint}`,
+				`${receipt.text} ${busyNote(receipt)}Your question is open: keep working on what does not need the answer; it arrives as a message with reply_to ${receipt.messageId}. ${hint}`,
 				details,
 			);
 		}
@@ -121,26 +238,4 @@ export function createAskParent(
 			terminate: true,
 		};
 	}) satisfies AskParent;
-}
-
-export type LateReceiptCheck = (ctx: ExtensionContext) => Promise<void>;
-
-export function createLateReceiptCheck(outcome: QuestionOutcome, show: (text: string) => void) {
-	return (async (ctx) => {
-		const open = openQuestion();
-
-		if (!open?.queuedAt) return;
-		const path = await lateQuestionPath(open.queuedAt, open.id);
-
-		if (!path || path.path === "unresolved") return;
-
-		if (path.path === "live") noteQuestionTaken(open.id);
-		else if (path.path === "refused") withdrawOpenQuestion(open.id, path.text);
-		else if (open.stopped) {
-			withdrawOpenQuestion(
-				open.id,
-				`Not sent: the call was stopped, and your parent declined the question (${path.reason}).`,
-			);
-		} else show(outcome.askAndEnd(open, path.reason, ctx));
-	}) satisfies LateReceiptCheck;
 }

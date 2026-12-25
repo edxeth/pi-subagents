@@ -4,7 +4,7 @@ import { once } from "node:events";
 import type { TestContext } from "node:test";
 import { join } from "node:path";
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { openQuestion, withdrawalReason } from "../../src/messaging/questions/open-question.ts";
+import { openQuestion, settlementOf } from "../../src/messaging/questions/open-question.ts";
 import { openParentInbox } from "../../src/messaging/parent-inbox.ts";
 import { runningSubagents } from "../../src/child-run/state.ts";
 import {
@@ -604,8 +604,9 @@ void describe("a child's question to its own parent (ADR 0006, Questions)", () =
 		}
 
 		assert.equal(openQuestion(), undefined, "the decline withdrew the question");
+		const settlement = settlementOf(id ?? "");
 		assert.match(
-			withdrawalReason(id ?? "") ?? "",
+			settlement?.as === "withdrawn" ? (settlement.reason ?? "") : "",
 			/^Not sent: the call was stopped, and your parent declined the question/,
 		);
 		assert.equal(sidecar(child.sessionFile), undefined, "no outcome is recorded");

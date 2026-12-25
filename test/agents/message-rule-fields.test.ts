@@ -1,11 +1,7 @@
 import { formatMessageRule } from "../../src/agents/message-rule-syntax.ts";
 import { completeMessageRules, launchMessageRules } from "../../src/messaging/message-rules.ts";
 import { installChildMessaging } from "../../src/messaging/tool/child-messaging.ts";
-import {
-	UNUSED_ANSWER_WAIT_DECLARATION,
-	UNUSED_QUESTION_OUTCOME,
-	UNUSED_REPLY_DEADLINE_MS,
-} from "../support/question-outcome.ts";
+import { UNUSED_ANSWER_WAITS, UNUSED_QUESTION_OUTCOME } from "../support/question-outcome.ts";
 import { afterEach, assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../support/index.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { effectiveAgentsFor } from "../support/agent-catalog.ts";
@@ -49,14 +45,7 @@ function childTool(frontmatter: string) {
 	const childEnv = { PI_SUBAGENT_SESSION: "/s/child.jsonl", PI_SUBAGENT_NAME: "child", PI_SUBAGENT_AGENT: "worker" };
 	const { messageTo, messageFrom } = completeMessageRules(launchMessageRules(loadWorker(frontmatter) ?? null));
 	const ruleEnv = { PI_SUBAGENT_MESSAGE_TO: messageTo, PI_SUBAGENT_MESSAGE_FROM: messageFrom };
-	installChildMessaging(
-		recorder.api,
-		{ ...childEnv, ...ruleEnv },
-		[],
-		UNUSED_QUESTION_OUTCOME,
-		UNUSED_REPLY_DEADLINE_MS,
-		UNUSED_ANSWER_WAIT_DECLARATION,
-	);
+	installChildMessaging(recorder.api, { ...childEnv, ...ruleEnv }, [], UNUSED_QUESTION_OUTCOME, UNUSED_ANSWER_WAITS);
 
 	return recorder.tools.get("subagent_message");
 }

@@ -1,4 +1,5 @@
 import { takeReceipt } from "../inbox.ts";
+import type { SendReceipt } from "../message-sender.ts";
 
 interface ShownQuestion {
 	questionId: string;
@@ -11,8 +12,6 @@ interface UnansweredQuestion {
 	questionId: string;
 	replyState: string | undefined;
 }
-
-type ReplyVerdict = "accepted" | "queued" | "dropped" | "declined";
 
 declare global {
 	var piSubagentsUnansweredChildQuestionsV1: Map<string, ShownQuestion> | undefined;
@@ -34,7 +33,7 @@ export function noteChildQuestionShown(
 export function noteReplySent(
 	inbox: string,
 	replyTo: string | undefined,
-	reply: { verdict: ReplyVerdict; messageId: string },
+	reply: Pick<SendReceipt, "verdict" | "messageId">,
 ) {
 	const shown = ledger().get(inbox);
 

@@ -4,7 +4,8 @@ import type { TestContext } from "node:test";
 import { liveMembers } from "../../src/jobs/background-job-group.ts";
 import { findJob, reopenJobAdmission, startJob, stopAllJobs } from "../../src/jobs/background-jobs.ts";
 import type { ForcedExitJobs } from "../../src/jobs/background-jobs-session-end.ts";
-import { installQuestionOutcome, JOB_STOP_BACKSTOP_MS } from "../../src/messaging/questions/question-outcome.ts";
+import { JOB_STOP_BACKSTOP_MS } from "../../src/messaging/questions/forced-exit.ts";
+import { installQuestionOutcome } from "../../src/messaging/questions/question-outcome.ts";
 import { PS_IDENTITY_ARGS, readProcessRows, readProcessTableWithPs } from "../../src/process/process-group-liveness.ts";
 import {
 	claimLetter,

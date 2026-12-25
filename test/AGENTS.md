@@ -33,7 +33,7 @@
 
 ## Doubles and waits (ADR 0009)
 
-- A test that sends `kind: "question"` through the real child extension on the ask-and-end path arms the 750 ms forced exit of `src/messaging/questions/question-outcome.ts`. `loadChild` (`test/support/child-question.ts`) injects a fake exit through `subagentDoneExtension(pi, { exit })` and exposes it as `child.exit`; move the timers with `mockForcedExitTimer` and `drive`. Never replace `process.exit`.
+- A test that sends `kind: "question"` through the real child extension on the ask-and-end path arms the 750 ms forced exit of `src/messaging/questions/forced-exit.ts`. `loadChild` (`test/support/child-question.ts`) injects a fake exit through `subagentDoneExtension(pi, { exit })` and exposes it as `child.exit`; move the timers with `mockForcedExitTimer` and `drive`. Never replace `process.exit`.
 - Never patch a method or property on one real object instance (a session manager, a context, an agent, a `ChildProcess`): no lint rule sees it. Use `liveSignal` of `extensionContext` for a signal that follows the run state, `SessionManager.open(sessionFile, dirname(sessionFile), cwd)` for a child whose session has a file, `failNextReply` of `test/support/receiver-sdk-session.ts` to fail a model request, and `ChildWithPid` (`test/support/child-with-pid.ts`) or another `ChildProcess` subclass for a child process with a given pid or `kill`.
 - To fail a file operation or a process probe in a launch, pass a fake through the module's own seam (`runtime.launchFiles`, the hosted gate argument, `claimFolderReader`, the poll `probes`) instead of patching `node:fs` or `process`.
 - To hold or fail a worktree record write, launch with `RECORD_HOLDING_RUNTIME` from `test/support/worktree-run-end.ts` and use `holdRecordWrite`.

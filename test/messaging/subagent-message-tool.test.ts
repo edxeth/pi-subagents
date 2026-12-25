@@ -19,11 +19,7 @@ import { installChildMessaging } from "../../src/messaging/tool/child-messaging.
 import { registerParentMessaging } from "../../src/messaging/tool/parent-messaging.ts";
 import { registerSubagentMessageTool } from "../../src/messaging/tool/subagent-message.ts";
 import { childFacts, parentFactsFromAgent, TOP_LEVEL_MESSAGE_RULE } from "../../src/messaging/message-rules.ts";
-import {
-	UNUSED_ANSWER_WAIT_DECLARATION,
-	UNUSED_QUESTION_OUTCOME,
-	UNUSED_REPLY_DEADLINE_MS,
-} from "../support/question-outcome.ts";
+import { UNUSED_ANSWER_WAITS, UNUSED_QUESTION_OUTCOME } from "../support/question-outcome.ts";
 import { assert, createTestDir, describe, it } from "../support/index.ts";
 import { extensionContext, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
@@ -47,14 +43,7 @@ function loadSessionTool(env: NodeJS.ProcessEnv) {
 	registerParentMessaging(recorder.api, ALLOW_ALL, env);
 
 	if (env.PI_SUBAGENT_SESSION) {
-		installChildMessaging(
-			recorder.api,
-			env,
-			[],
-			UNUSED_QUESTION_OUTCOME,
-			UNUSED_REPLY_DEADLINE_MS,
-			UNUSED_ANSWER_WAIT_DECLARATION,
-		);
+		installChildMessaging(recorder.api, env, [], UNUSED_QUESTION_OUTCOME, UNUSED_ANSWER_WAITS);
 	}
 
 	return recorder.tools.get("subagent_message");
@@ -450,14 +439,7 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 		);
 		const leaf = new ExtensionRecorder();
 		const leafEnv = { ...child, PI_SUBAGENT_PARENT_INBOX: "/s/root.jsonl.inbox" };
-		installChildMessaging(
-			leaf.api,
-			leafEnv,
-			["subagent"],
-			UNUSED_QUESTION_OUTCOME,
-			UNUSED_REPLY_DEADLINE_MS,
-			UNUSED_ANSWER_WAIT_DECLARATION,
-		);
+		installChildMessaging(leaf.api, leafEnv, ["subagent"], UNUSED_QUESTION_OUTCOME, UNUSED_ANSWER_WAITS);
 		assert.match(
 			leaf.tools.get("subagent_message")?.description ?? "",
 			/No progress updates, acknowledgements or thanks\.$/,
@@ -483,8 +465,7 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 				{ ...child, PI_SUBAGENT_PARENT_INBOX: "/s/root.jsonl.inbox", PI_SUBAGENT_MESSAGE_TO: messageTo },
 				["subagent"],
 				UNUSED_QUESTION_OUTCOME,
-				UNUSED_REPLY_DEADLINE_MS,
-				UNUSED_ANSWER_WAIT_DECLARATION,
+				UNUSED_ANSWER_WAITS,
 			);
 
 			return hint.exec(leaf.tools.get("subagent_message")?.description ?? "")?.[1];
@@ -598,8 +579,7 @@ void describe("subagent_message tool (ADR 0006, Topology and the tool)", () => {
 				{ ...child, PI_SUBAGENT_PARENT_PID: parentPid },
 				["subagent"],
 				UNUSED_QUESTION_OUTCOME,
-				UNUSED_REPLY_DEADLINE_MS,
-				UNUSED_ANSWER_WAIT_DECLARATION,
+				UNUSED_ANSWER_WAITS,
 			);
 			const tool = recorder.tools.get("subagent_message");
 			assert.ok(tool);
