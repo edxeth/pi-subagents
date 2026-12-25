@@ -20,7 +20,7 @@ Every rule of `test-honesty` and every Landmines rule of 0.1.0 is on at `error`,
 
 ### Test layout
 
-- Enforced by `landmines/colocated-tests` and `landmines/test-file-names`: a test whose subject is one source directory lives in a `test/` folder inside it (`src/runtime/test/foo.test.ts` for `src/runtime/foo.ts`). A test helper or fixture file is named `<subject>.test-utils.ts` or `<subject>.fixture.ts`.
+- Enforced by `landmines/colocated-tests` and `landmines/test-file-names`: a test whose subject is one source directory lives in a `test/` folder inside it (`src/jobs/test/background-jobs.test.ts` for `src/jobs/background-jobs.ts`). A test helper or fixture file is named `<subject>.test-utils.ts` or `<subject>.fixture.ts`.
 - Beyond the rules: shared fixtures stay in the top-level `test/support/`, and a suite whose subject spans several source directories stays in the top-level `test/`, mirroring the source layout. The file-size limit for tests (1000 lines) applies to every test file, wherever it lives. A test under `src/worktree/` is not part of the pi-free zone.
 
 ### Test doubles

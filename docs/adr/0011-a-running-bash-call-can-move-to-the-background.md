@@ -9,7 +9,7 @@ Decision: a `bash` call that runs in the foreground can be moved into a backgrou
 - by a subagent's direct parent, with `subagent_message({ kind: "background" })`; the rules of `interrupt` apply (only the direct parent sends it, the child drops it from anyone else, an older child drops it as unreadable);
 - by the operator, from the `/jobs` overlay, for this session or a direct child; a deeper member is shown read-only.
 
-The call is handed over at the level of `execute`: pi-subagents' own `bash` (ADR 0008) wraps every ordinary call around Pi's built-in `execute` with an inner abort controller and a registry entry (`src/runtime/foreground-bash-calls.ts`, `src/tools/movable-bash-call.ts`). Unmoved calls run Pi's code unchanged; the wrapper adds no file, no timer and no update callback (Pi 1.8.0 gives every call it runs one: the agent loop and the nested-call runner of codemode).
+The call is handed over at the level of `execute`: pi-subagents' own `bash` (ADR 0008) wraps every ordinary call around Pi's built-in `execute` with an inner abort controller and a registry entry (`src/child-state/foreground-bash-calls.ts`, `src/jobs/command/movable-bash-call.ts`). Unmoved calls run Pi's code unchanged; the wrapper adds no file, no timer and no update callback (Pi 1.8.0 gives every call it runs one: the agent loop and the nested-call runner of codemode).
 
 ## The single owner, and the commit order
 

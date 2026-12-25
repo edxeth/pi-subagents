@@ -29,7 +29,7 @@ function assertModelMayResume(sessionFile: string) {
 }
 
 export function assertResumeAllowed(request: { sessionFile: string; requestedBy: ResumeRequester }) {
-	// WARNING: README lets the operator resume a spent or resume-blocked session; only the model is refused.
+	// WARNING: the operator may resume a spent or resume-blocked session; only the model is refused.
 	if (request.requestedBy === "model") assertModelMayResume(request.sessionFile);
 
 	assertNotVerifierAttemptSession(request.sessionFile, process.cwd());

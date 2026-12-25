@@ -33,7 +33,7 @@ export interface DrawnRows {
 	top: number;
 }
 
-// WARNING: README (/jobs overlay): the log follows its end until the operator scrolls up or expands the command; then the log as it was stays on its rows, and what arrives is only counted, until End or a scroll past the bottom.
+// WARNING: the log follows its end until the operator scrolls up or expands the command; then the log as it was stays on its rows, and what arrives is only counted, until End or a scroll past the bottom.
 export class LogScroll {
 	expanded = false;
 	private paused: { frozen: LogSnapshot; seen: LogSnapshot; fresh: NewOutput; top: number } | undefined;

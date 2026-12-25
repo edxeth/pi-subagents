@@ -74,7 +74,7 @@ export function hidingOf(draw: (expanded: boolean, keyHint: Paint["keyHint"]) =>
 	return { hidden: counted || readable(collapsed) !== readable(draw(true, keyHint)), counted } satisfies Hiding;
 }
 
-// WARNING: README (exec_command): one hint per view: a counted "… more lines" row already names the key.
+// WARNING: one hint per view: a counted "… more lines" row already names the key.
 export function needsExpandHint(...parts: Hiding[]) {
 	return parts.some((part) => part.hidden) && !parts.some((part) => part.counted);
 }

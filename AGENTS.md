@@ -9,8 +9,6 @@ pi-subagents is a Pi package extension (entry `src/index.ts`) that launches name
 - Tests live in `src/<area>/test/` beside their subject, or in `test/` when they span areas; read `test/AGENTS.md` before writing a test in either place.
 - Name files after the behavior they own, never after history or shape (shared, helpers2, part-1, utils). A barrel is a public entrypoint only.
 - State that must survive Pi's `/reload` lives in a versioned `globalThis.piSubagents…V<n>` slot; bump `<n>` when its structure changes, and add behavior as functions over the slot value, not as class members.
-- Add a timer, file watcher or socket to the child extension graph with `unref()` and close it in `session_shutdown`; the one exception is a wait's own deadline timer in a tool call (`src/messaging/questions/answer-wait-tool.ts`). Pi's print mode returns without `process.exit`, so a live handle keeps a `pi -p` child running, and its parent, which waits for the child's `exit` event (`src/child-run/watch/background-watch.ts`), never gets the result.
-- A message steered at session start in print mode does not trigger a turn (`triggerTurn: ctx.mode !== "print"` in `src/vf/run/adopt.ts`): the `-p` process has its own prompt, and a second turn at start crashes extensions that hold stale contexts.
 
 ## Commands
 
@@ -29,8 +27,6 @@ pi-subagents is a Pi package extension (entry `src/index.ts`) that launches name
 - A module-level import, `require` or `createRequire` in the startup graph (`src/index.ts` and what it imports) is loaded through Pi's jiti: a natively resolved `typebox`, pi-ai or pi-tui is a second copy of Pi's bundled one and slows every start. Use static imports, `lazyTypeboxSchemas` (`src/tools/optional-dependency.ts`), or load on first use; measure with the hyperfine command above. The child extension graph (`src/child/subagent-done.ts` and its imports) never imports them statically: a child must load without typebox.
 - To validate Pi compatibility, align the `@earendil-works/pi-*` devDependencies and `bun.lock` with the release under test; peer ranges alone test nothing.
 - `.gitignore` ignores `docs/adr/*` except files with their own `!docs/adr/<file>` line: add that line with a new ADR.
-- A wait that ends at `session_shutdown` (a hold, a synchronous launch) also ends on the exit signal (`src/process/exit-signals.ts`, pinned by `src/process/test/exit-signals.test.ts`): on SIGTERM or SIGHUP, Pi's print, JSON and RPC modes abort the run and wait until it is idle before they emit `session_shutdown`.
-- `ctx.shutdown()` does nothing in print mode. A `pi -p` child ends when its run settles or on a signal, such as the SIGTERM its caller's watcher sends; a watched child keeps `<session file>.durable-wait` (`src/child-run/run-open-marker.ts`) from `agent_start` until `agent_settled`, and its caller's watcher reaps only a settled run whose process did not exit.
 
 ## Live checks
 
