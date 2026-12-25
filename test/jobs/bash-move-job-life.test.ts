@@ -95,13 +95,18 @@ void describe("a moved command after its call returned (ADR 0011)", () => {
 
 		t.mock.timers.enable({ apis: ["setTimeout"] });
 		const prompting = h.session.prompt("Run it.");
-		const { job } = await moveTheCall(h);
+		let job: Awaited<ReturnType<typeof moveTheCall>>["job"];
 
-		await prompting;
-		t.mock.timers.tick(1999);
-		assert.equal(job.state, "running");
-		t.mock.timers.tick(1);
-		t.mock.timers.reset();
+		try {
+			({ job } = await moveTheCall(h));
+			await prompting;
+			t.mock.timers.tick(1999);
+			assert.equal(job.state, "running");
+			t.mock.timers.tick(1);
+		} finally {
+			t.mock.timers.reset();
+		}
+
 		assert.match(h.results()[0]?.text ?? "", /It ends by itself, at its 2 s timeout, or with this session;/);
 		await jobsReach(() => job.state !== "running");
 		assert.equal(job.state, "timed-out");

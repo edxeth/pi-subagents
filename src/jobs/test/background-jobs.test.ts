@@ -215,27 +215,42 @@ function heldTimeLimit() {
 
 const STOP_POLL_MS = 25;
 
-function stopClock(t: TestContext) {
-	t.mock.timers.enable({ apis: ["setTimeout"] });
-	const tick = (ms: number) => t.mock.timers.tick(ms);
+interface StopClock {
+	tick: (ms: number) => void;
+	runUntilSettled: <T>(stopping: Promise<T>) => Promise<T>;
+}
 
-	return {
-		tick,
-		async runUntilSettled<T>(stopping: Promise<T>) {
-			let settled = false;
+function onStopClock(body: (clock: StopClock) => Promise<void>) {
+	return async (t: TestContext) => {
+		const tick = (ms: number) => t.mock.timers.tick(ms);
 
-			const noted = stopping.finally(() => {
-				settled = true;
-			});
+		const clock: StopClock = {
+			tick,
+			async runUntilSettled(stopping) {
+				let settled = false;
 
-			await eventually(() => {
-				if (!settled) tick(STOP_POLL_MS);
+				const noted = stopping.finally(() => {
+					settled = true;
+				});
 
-				return settled;
-			}, "the stop to settle");
+				await eventually(() => {
+					if (!settled) tick(STOP_POLL_MS);
 
-			return noted;
-		},
+					return settled;
+				}, "the stop to settle");
+
+				return noted;
+			},
+		};
+
+		t.mock.timers.enable({ apis: ["setTimeout"] });
+
+		try {
+			await body(clock);
+		} finally {
+			await clock.runUntilSettled(stopAllJobs());
+			t.mock.timers.reset();
+		}
 	};
 }
 
@@ -306,21 +321,22 @@ void describe("background jobs", () => {
 		assert.equal(stopJob("j-0000"), undefined);
 	});
 
-	void it("the SIGKILL escalation reaches a grandchild that ignores SIGTERM after the shell has exited", async (t) => {
-		const { dir, job, ended } = started(TERM_IMMUNE_GRANDCHILD);
-		const grandchild = await grandchildPid(dir);
-		const clock = stopClock(t);
+	void it(
+		"the SIGKILL escalation reaches a grandchild that ignores SIGTERM after the shell has exited",
+		onStopClock(async (clock) => {
+			const { dir, job, ended } = started(TERM_IMMUNE_GRANDCHILD);
+			const grandchild = await grandchildPid(dir);
 
-		stopJob(job.id);
-		const end = await ended;
+			stopJob(job.id);
+			const end = await ended;
 
-		assert.equal(end.state, "stopped");
-		clock.tick(JOB_STOP_ESCALATION_MS - 1);
-		assert.ok(isLive(grandchild), "SIGTERM did not end the grandchild");
-		clock.tick(1);
-		await eventually(() => !isLive(grandchild), "the escalation to end the grandchild");
-		await clock.runUntilSettled(stopAllJobs());
-	});
+			assert.equal(end.state, "stopped");
+			clock.tick(JOB_STOP_ESCALATION_MS - 1);
+			assert.ok(isLive(grandchild), "SIGTERM did not end the grandchild");
+			clock.tick(1);
+			await eventually(() => !isLive(grandchild), "the escalation to end the grandchild");
+		}),
+	);
 
 	void it("a shell ended by a signal from outside reports the signal and no exit code", async () => {
 		const { job, ended } = started(LONG_COMMAND);
@@ -334,54 +350,58 @@ void describe("background jobs", () => {
 		assert.equal(end.signal, "SIGKILL");
 	});
 
-	void it("a scan that never answers delays neither the SIGKILL nor the return, and the job is reported as not seen stopped", async (t) => {
-		const { dir, job } = started(TERM_IMMUNE_GRANDCHILD, { processTools: stalledTools });
-		const grandchild = await grandchildPid(dir);
-		const clock = stopClock(t);
+	void it(
+		"a scan that never answers delays neither the SIGKILL nor the return, and the job is reported as not seen stopped",
+		onStopClock(async (clock) => {
+			const { dir, job } = started(TERM_IMMUNE_GRANDCHILD, { processTools: stalledTools });
+			const grandchild = await grandchildPid(dir);
 
-		stopJob(job.id);
-		await drainQueuedCallbacks();
-		clock.tick(JOB_STOP_ESCALATION_MS - 1);
-		assert.ok(isLive(grandchild), "SIGTERM did not end the grandchild");
-		clock.tick(1);
-		await eventually(() => !isLive(grandchild), "the escalation to end the grandchild");
-		let returned = false;
+			stopJob(job.id);
+			await drainQueuedCallbacks();
+			clock.tick(JOB_STOP_ESCALATION_MS - 1);
+			assert.ok(isLive(grandchild), "SIGTERM did not end the grandchild");
+			clock.tick(1);
+			await eventually(() => !isLive(grandchild), "the escalation to end the grandchild");
+			let returned = false;
 
-		const stopping = stopAllJobs().finally(() => {
-			returned = true;
-		});
+			const stopping = stopAllJobs().finally(() => {
+				returned = true;
+			});
 
-		clock.tick(STOP_VERDICT_MS - JOB_STOP_ESCALATION_MS - 1);
-		await drainQueuedCallbacks();
-		assert.equal(returned, false, "the stop waits for the scan until its deadline");
-		clock.tick(1);
-		assert.deepEqual(
-			(await stopping).map((entry) => entry.id),
-			[job.id],
-			"without a scan's answer the stop cannot confirm the group stopped",
-		);
-	});
+			clock.tick(STOP_VERDICT_MS - JOB_STOP_ESCALATION_MS - 1);
+			await drainQueuedCallbacks();
+			assert.equal(returned, false, "the stop waits for the scan until its deadline");
+			clock.tick(1);
+			assert.deepEqual(
+				(await stopping).map((entry) => entry.id),
+				[job.id],
+				"without a scan's answer the stop cannot confirm the group stopped",
+			);
+		}),
+	);
 
-	void it("an agent's own stop ends the job only after the group stop's verdict, and records whether the group was seen stopped", async (t) => {
-		const clean = started(LONG_COMMAND);
-		const stalled = started(TERM_IMMUNE_GRANDCHILD, { processTools: stalledTools });
-		const grandchild = await grandchildPid(stalled.dir);
-		const clock = stopClock(t);
+	void it(
+		"an agent's own stop ends the job only after the group stop's verdict, and records whether the group was seen stopped",
+		onStopClock(async (clock) => {
+			const clean = started(LONG_COMMAND);
+			const stalled = started(TERM_IMMUNE_GRANDCHILD, { processTools: stalledTools });
+			const grandchild = await grandchildPid(stalled.dir);
 
-		stopJob(clean.job.id, { by: "agent" });
-		const cleanEnd = await clock.runUntilSettled(clean.ended);
+			stopJob(clean.job.id, { by: "agent" });
+			const cleanEnd = await clock.runUntilSettled(clean.ended);
 
-		assert.deepEqual([cleanEnd.state, cleanEnd.agentStop], ["stopped", "seen-stopped"]);
-		stopJob(stalled.job.id, { by: "agent" });
-		await eventually(() => stalled.job.exitCode !== undefined, "the shell's exit");
-		clock.tick(JOB_STOP_ESCALATION_MS);
-		await eventually(() => !isLive(grandchild), "the escalation to end the grandchild");
-		assert.equal(stalled.job.state, "running", "the verdict is still out");
-		clock.tick(STOP_VERDICT_MS - JOB_STOP_ESCALATION_MS);
-		const stalledEnd = await stalled.ended;
+			assert.deepEqual([cleanEnd.state, cleanEnd.agentStop], ["stopped", "seen-stopped"]);
+			stopJob(stalled.job.id, { by: "agent" });
+			await eventually(() => stalled.job.exitCode !== undefined, "the shell's exit");
+			clock.tick(JOB_STOP_ESCALATION_MS);
+			await eventually(() => !isLive(grandchild), "the escalation to end the grandchild");
+			assert.equal(stalled.job.state, "running", "the verdict is still out");
+			clock.tick(STOP_VERDICT_MS - JOB_STOP_ESCALATION_MS);
+			const stalledEnd = await stalled.ended;
 
-		assert.deepEqual([stalledEnd.state, stalledEnd.agentStop], ["stopped", "not-seen-stopped"]);
-	});
+			assert.deepEqual([stalledEnd.state, stalledEnd.agentStop], ["stopped", "not-seen-stopped"]);
+		}),
+	);
 
 	void it("a time limit stops the job and reports it as timed out", async () => {
 		const { job, ended } = started(LONG_COMMAND, { timeLimitMs: 200 });
@@ -462,52 +482,56 @@ void describe("background jobs", () => {
 		assert.equal(job.id, offered[1]);
 	});
 
-	void it("stopAllJobs stops every running job, returns once their process groups are gone, and forgets every job", async (t) => {
-		const done = started("true");
-		const immune = started(TERM_IMMUNE_GRANDCHILD);
-		const grandchild = await grandchildPid(immune.dir);
+	void it(
+		"stopAllJobs stops every running job, returns once their process groups are gone, and forgets every job",
+		onStopClock(async (clock) => {
+			const done = started("true");
+			const immune = started(TERM_IMMUNE_GRANDCHILD);
+			const grandchild = await grandchildPid(immune.dir);
 
-		await done.ended;
-		const clock = stopClock(t);
-		let returned = false;
+			await done.ended;
+			let returned = false;
 
-		const stopping = stopAllJobs().finally(() => {
-			returned = true;
-		});
+			const stopping = stopAllJobs().finally(() => {
+				returned = true;
+			});
 
-		assert.equal((await immune.ended).state, "stopped");
-		clock.tick(JOB_STOP_ESCALATION_MS - 1);
-		await drainQueuedCallbacks();
-		assert.ok(isLive(grandchild), "the grandchild ignores SIGTERM");
-		assert.equal(returned, false, "the stop waits for the TERM-immune grandchild");
-		clock.tick(1);
-		await eventually(() => !isLive(grandchild), "the escalation to end the grandchild");
-		assert.deepEqual(await clock.runUntilSettled(stopping), []);
-		assert.deepEqual(listJobs(), [], "a new session in this process starts without the old jobs");
-		assert.equal(runningJobCount(), 0);
-	});
+			assert.equal((await immune.ended).state, "stopped");
+			clock.tick(JOB_STOP_ESCALATION_MS - 1);
+			await drainQueuedCallbacks();
+			assert.ok(isLive(grandchild), "the grandchild ignores SIGTERM");
+			assert.equal(returned, false, "the stop waits for the TERM-immune grandchild");
+			clock.tick(1);
+			await eventually(() => !isLive(grandchild), "the escalation to end the grandchild");
+			assert.deepEqual(await clock.runUntilSettled(stopping), []);
+			assert.deepEqual(listJobs(), [], "a new session in this process starts without the old jobs");
+			assert.equal(runningJobCount(), 0);
+		}),
+	);
 
-	void it("stopAllJobs also waits for the group of a job stopped earlier whose shell has already exited", async (t) => {
-		const { dir, job, ended } = started(TERM_IMMUNE_GRANDCHILD);
-		const grandchild = await grandchildPid(dir);
-		const clock = stopClock(t);
+	void it(
+		"stopAllJobs also waits for the group of a job stopped earlier whose shell has already exited",
+		onStopClock(async (clock) => {
+			const { dir, job, ended } = started(TERM_IMMUNE_GRANDCHILD);
+			const grandchild = await grandchildPid(dir);
 
-		stopJob(job.id);
-		assert.equal((await ended).state, "stopped", "the shell exited on SIGTERM");
-		let returned = false;
+			stopJob(job.id);
+			assert.equal((await ended).state, "stopped", "the shell exited on SIGTERM");
+			let returned = false;
 
-		const stopping = stopAllJobs().finally(() => {
-			returned = true;
-		});
+			const stopping = stopAllJobs().finally(() => {
+				returned = true;
+			});
 
-		clock.tick(JOB_STOP_ESCALATION_MS - 1);
-		await drainQueuedCallbacks();
-		assert.ok(isLive(grandchild), "the grandchild ignored it");
-		assert.equal(returned, false, "the pending escalation is awaited");
-		clock.tick(1);
-		await eventually(() => !isLive(grandchild), "the escalation to end the grandchild");
-		assert.deepEqual(await clock.runUntilSettled(stopping), []);
-	});
+			clock.tick(JOB_STOP_ESCALATION_MS - 1);
+			await drainQueuedCallbacks();
+			assert.ok(isLive(grandchild), "the grandchild ignored it");
+			assert.equal(returned, false, "the pending escalation is awaited");
+			clock.tick(1);
+			await eventually(() => !isLive(grandchild), "the escalation to end the grandchild");
+			assert.deepEqual(await clock.runUntilSettled(stopping), []);
+		}),
+	);
 
 	void it("a parent that exits right after the awaited stop leaves no process behind (Pi exits after its shutdown handlers)", async (t) => {
 		const dir = createTestDir();
@@ -779,23 +803,25 @@ void describe("background jobs", () => {
 		assert.equal(existsSync(written[3]), false, "a look that finds the leftovers gone removes the record");
 	});
 
-	void it("keeps the crash record of a stop that was not seen complete, so the next session start can find the group", async (t) => {
-		const dir = createTestDir();
-		const { store, written } = recordStore(dir);
-		const { job } = started(TERM_IMMUNE_GRANDCHILD, { dir, records: store, processTools: stalledTools });
-		const grandchild = await grandchildPid(dir);
-		const clock = stopClock(t);
+	void it(
+		"keeps the crash record of a stop that was not seen complete, so the next session start can find the group",
+		onStopClock(async (clock) => {
+			const dir = createTestDir();
+			const { store, written } = recordStore(dir);
+			const { job } = started(TERM_IMMUNE_GRANDCHILD, { dir, records: store, processTools: stalledTools });
+			const grandchild = await grandchildPid(dir);
 
-		stopJob(job.id);
-		await drainQueuedCallbacks();
-		clock.tick(JOB_STOP_ESCALATION_MS);
-		await eventually(() => !isLive(grandchild), "the escalation to end the grandchild");
-		assert.deepEqual(
-			(await clock.runUntilSettled(stopAllJobs())).map((entry) => entry.id),
-			[job.id],
-		);
-		assert.equal(existsSync(written[0]), true, "an unproven stop keeps its record");
-	});
+			stopJob(job.id);
+			await drainQueuedCallbacks();
+			clock.tick(JOB_STOP_ESCALATION_MS);
+			await eventually(() => !isLive(grandchild), "the escalation to end the grandchild");
+			assert.deepEqual(
+				(await clock.runUntilSettled(stopAllJobs())).map((entry) => entry.id),
+				[job.id],
+			);
+			assert.equal(existsSync(written[0]), true, "an unproven stop keeps its record");
+		}),
+	);
 
 	void it("a crash record that cannot be removed is noted on the job, which still ends for everyone", async () => {
 		const dir = createTestDir();
