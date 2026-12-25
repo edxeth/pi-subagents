@@ -142,7 +142,7 @@ const line = fc.oneof(
 );
 
 void describe("the incremental transcript fold", () => {
-	void it("shows what the whole-transcript reading showed, for any lines, run start and earlier read", () => {
+	void it("gives the stats of one reading of the whole transcript, for any lines, run start and earlier read", () => {
 		const dir = createTestDir();
 		let count = 0;
 

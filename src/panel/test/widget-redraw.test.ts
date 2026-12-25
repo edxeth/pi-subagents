@@ -1,9 +1,9 @@
 import { appendFileSync, mkdirSync, renameSync, utimesSync, writeFileSync } from "node:fs";
 import type { RunningSubagent } from "../../types.ts";
-import { assert, createTestDir, describe, it, join, waitUntil } from "../../../test/support/index.ts";
+import { assert, createTestDir, describe, it, join } from "../../../test/support/index.ts";
 import { extensionContext, recordingUi } from "../../../test/support/extension-context.ts";
 import { rendererTheme } from "../../../test/support/theme.ts";
-import { FixtureTui } from "../../../test/support/tui-stub.ts";
+import { RedrawTui } from "../../../test/support/redraw-tui.ts";
 import type { Component, TuiMouseEvent } from "@earendil-works/pi-tui";
 import { stripAnsi } from "../../../test/support/overlay-harness.ts";
 import { expandedPanels } from "../../../test/support/expanded-panels.ts";
@@ -48,7 +48,7 @@ function shown(ui: ReturnType<typeof recordingUi>) {
 	return ui.widgets.filter((entry) => entry.key === "subagent-status");
 }
 
-const tuis = new WeakMap<object, FixtureTui>();
+const tuis = new WeakMap<object, RedrawTui>();
 
 const panels = new WeakMap<object, Component>();
 
@@ -61,7 +61,7 @@ function lastText(ui: ReturnType<typeof recordingUi>) {
 	if (Array.isArray(content)) return String(content.map(stripAnsi));
 
 	if (!panels.has(content)) {
-		const tui = new FixtureTui(120);
+		const tui = new RedrawTui(120);
 		panels.set(content, content(tui, rendererTheme()));
 		tuis.set(content, tui);
 	}
@@ -73,6 +73,20 @@ function renderRequests(ui: ReturnType<typeof recordingUi>) {
 	const content = shown(ui).at(-1)?.content;
 
 	return content === undefined || Array.isArray(content) ? 0 : (tuis.get(content)?.renderRequests ?? 0);
+}
+
+function panelContent(ui: ReturnType<typeof recordingUi>) {
+	lastText(ui);
+	const content = shown(ui).at(-1)?.content;
+	assert.ok(content !== undefined && !Array.isArray(content), "the panel is a component");
+
+	return content;
+}
+
+async function redrawnTo(ui: ReturnType<typeof recordingUi>, text: RegExp) {
+	const content = panelContent(ui);
+	await tuis.get(content)?.redrawnUntil(() => text.test(lastText(ui)));
+	assert.match(lastText(ui), text);
 }
 
 function bound(agents: RunningSubagent[]) {
@@ -188,7 +202,7 @@ void describe("the status widget redraws only when its text changes", () => {
 
 		try {
 			appendFileSync(file, `${callEntry("bash")}\n`);
-			await waitUntil(() => /running command…/.test(lastText(ui)), "the widget shows the new step", 5000);
+			await redrawnTo(ui, /running command…/);
 			assert.equal(intervals.mock.callCount(), 0, "no interval runs");
 		} finally {
 			widget.reset();
@@ -204,7 +218,7 @@ void describe("the status widget redraws only when its text changes", () => {
 			assert.match(lastText(ui), /starting…/);
 			mkdirSync(dir);
 			writeFileSync(file, `${callEntry("read")}\n`);
-			await waitUntil(() => /reading…/.test(lastText(ui)), "the widget shows the first step", 5000);
+			await redrawnTo(ui, /reading…/);
 		} finally {
 			widget.reset();
 		}
@@ -222,7 +236,7 @@ void describe("the status widget redraws only when its text changes", () => {
 			renameSync(dir, `${dir}-old`);
 			mkdirSync(dir);
 			writeFileSync(file, `${reply("new", 10)}\n`);
-			await waitUntil(() => /new/.test(lastText(ui)), "the widget shows the reply in the new folder", 5000);
+			await redrawnTo(ui, /new/);
 		} finally {
 			widget.reset();
 		}
@@ -241,7 +255,7 @@ void describe("the status widget redraws only when its text changes", () => {
 			renameSync(root, `${root}-old`);
 			mkdirSync(dir, { recursive: true });
 			writeFileSync(file, `${reply("new", 10)}\n`);
-			await waitUntil(() => /new/.test(lastText(ui)), "the widget shows the reply in the new folder", 5000);
+			await redrawnTo(ui, /new/);
 		} finally {
 			widget.reset();
 		}
@@ -380,15 +394,6 @@ function leftClick(y: number, x = 8) {
 	} satisfies TuiMouseEvent;
 }
 
-function panelOf(ui: ReturnType<typeof recordingUi>) {
-	lastText(ui);
-	const content = shown(ui).at(-1)?.content;
-	const panel = content === undefined || Array.isArray(content) ? undefined : panels.get(content);
-	assert.ok(panel, "the panel is a component");
-
-	return panel;
-}
-
 void describe("the Agents panel collapses to its header", () => {
 	void it("collapses and expands in place on a click on the header's [-] or [+] mark, and keeps the header's time running while collapsed", (t) => {
 		t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: T0 });
@@ -400,7 +405,8 @@ void describe("the Agents panel collapses to its header", () => {
 		widget.attachContext(extensionContext({ ui }));
 
 		try {
-			const panel = panelOf(ui);
+			const panel = panels.get(panelContent(ui));
+			assert.ok(panel);
 			const expanded = lastText(ui);
 
 			assert.equal(expanded.split("\n").length, 4, "the header and the agent's three rows");

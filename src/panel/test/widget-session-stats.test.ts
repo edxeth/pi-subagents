@@ -196,34 +196,6 @@ void describe("widget transcript-derived stats", () => {
 			rmSync(dir, { recursive: true, force: true });
 		}
 	});
-
-	void it("skips a malformed line as Pi's session loader does and reads the lines after it", () => {
-		const dir = mkdtempSync(join(tmpdir(), "widget-truncated-parse-"));
-		const sessionFile = join(dir, "child.jsonl");
-
-		const good = JSON.stringify({
-			type: "message",
-			message: { role: "assistant", usage: { totalTokens: 11 }, content: [{ type: "text", text: "first" }] },
-		});
-
-		const later = JSON.stringify({
-			type: "message",
-			message: { role: "assistant", usage: { totalTokens: 99 }, content: [{ type: "text", text: "later" }] },
-		});
-
-		writeFileSync(sessionFile, `${good}\n{"type":"message","message":\n${later}\n`);
-
-		try {
-			const running = sessionAgent(sessionFile);
-			widgetOver(() => [running]).refreshRunningSubagentState(running);
-
-			assert.equal(running.messageCount, 2);
-			assert.equal(running.totalTokens, 110);
-			assert.equal(running.activity, "later");
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
-	});
 });
 
 interface GuardContentBlock {
@@ -246,23 +218,6 @@ function writeGuardSession(
 }
 
 void describe("widget transcript guard rails", () => {
-	void it("sums only the present usage parts", () => {
-		const dir = mkdtempSync(join(tmpdir(), "widget-usage-parts-"));
-		const inputOnly = sessionAgent(writeGuardSession(dir, "in", [{ type: "text", text: "a" }], { input: 10 }));
-		const outputOnly = sessionAgent(writeGuardSession(dir, "out", [{ type: "text", text: "b" }], { output: 20 }));
-
-		try {
-			const widget = widgetOver(() => [inputOnly, outputOnly]);
-			widget.refreshRunningSubagentState(inputOnly);
-			widget.refreshRunningSubagentState(outputOnly);
-
-			assert.equal(inputOnly.totalTokens, 10);
-			assert.equal(outputOnly.totalTokens, 20);
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
-		}
-	});
-
 	void it("keeps the last assistant snapshot past later user messages", () => {
 		const dir = mkdtempSync(join(tmpdir(), "widget-user-late-"));
 

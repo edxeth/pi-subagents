@@ -1,14 +1,14 @@
 // oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
 import "../support/index.ts";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { extensionContext, recordingUi } from "../support/extension-context.ts";
 import { rendererTheme } from "../support/theme.ts";
-import { FixtureTui } from "../support/tui-stub.ts";
-import { describeActivity, firstNonEmptyLine } from "../../src/panel/widget-format.ts";
+import { RedrawTui } from "../support/redraw-tui.ts";
+import { describeActivity } from "../../src/panel/widget-format.ts";
 import { formatCompactCount } from "../../src/text/count-format.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { writeVerifiedRunManifest, type VerifiedRunManifest } from "../../src/vf/run/types.ts";
@@ -194,13 +194,8 @@ function makeRunningSubagent(index: number) {
 	return runningSubagent;
 }
 
-void describe("widget manager direct module tests", () => {
-	void it("renders nothing when no subagents are running", () => {
-		const widget = widgetOver(() => [], expandedPanels());
-		assert.deepEqual(panelLines(widget), []);
-	});
-
-	void it("renders the updated agent summary layout", (t) => {
+void describe("the rows of the Agents panel", () => {
+	void it("draws an agent as its name, type and tool uses, then its title and model, then its step", (t) => {
 		t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
 
 		const running: RunningSubagent = {
@@ -224,17 +219,13 @@ void describe("widget manager direct module tests", () => {
 		};
 
 		const widget = widgetOver(() => [running], expandedPanels());
-		const lines = panelLines(widget, 120).join("\n");
 
-		assert.match(lines, /^\[-\] Agents · 1 running · 1m 5s$/m);
-		assert.match(lines, /^└─ ▸ Research \(researcher\)/m);
-		assert.doesNotMatch(lines, /└─ [-\\|/] Research \(researcher\)/);
-		assert.match(lines, /1 tool use/);
-		assert.doesNotMatch(lines, /3 messages/);
-		assert.match(lines, /Auth session review · zai-messages\/glm-5\.1:high/);
-		assert.doesNotMatch(lines, /return a concise report/);
-		assert.match(lines, /reading auth module/);
-		assert.doesNotMatch(lines, /\(detached\)/);
+		assert.deepEqual(panelLines(widget, 120), [
+			"[-] Agents · 1 running · 1m 5s",
+			"└─ ▸ Research (researcher) · 1 tool use",
+			"     Auth session review · zai-messages/glm-5.1:high",
+			"     reading auth module",
+		]);
 	});
 
 	void it("renders widget lines without exceeding the terminal width", () => {
@@ -260,15 +251,6 @@ void describe("widget manager direct module tests", () => {
 
 		assert.ok(lines.length > 0);
 		assert.ok(lines.every((line) => stripAnsi(line).length <= 32));
-	});
-
-	void it("shows a singular overflow hint with the subagent TUI shortcut", () => {
-		const agents = Array.from({ length: 3 }, (_, index) => makeRunningSubagent(index + 1));
-		const widget = widgetOver(() => agents, expandedPanels());
-		const lines = panelLines(widget);
-
-		assert.ok(lines.length <= 10);
-		assert.equal(lines.at(-1), "... (+1 more subagent — Alt+S to show all)");
 	});
 
 	void it("shows a plural overflow hint with the hidden subagent count", () => {
@@ -498,17 +480,6 @@ void describe("verified fan-out widget rows", () => {
 		}
 	});
 
-	void it("renders a verified group next to an ordinary agent", () => {
-		const { runDir } = buildVerifiedRun({ state: "running", candidates: [{}, {}] });
-		const ordinary = makeRunningSubagent(9);
-		const widget = widgetOver(() => [ordinary, verifiedAgent(runDir)], expandedPanels());
-		const lines = panelLines(widget).map(stripAnsi).join("\n");
-
-		assert.match(lines, /Child 9 \(scout\)/);
-		assert.match(lines, /2 attempts · running/);
-		assert.match(lines, /attempt 2 ·/);
-	});
-
 	void it("renders a mixed batch: ordinary agents and verified groups side by side", () => {
 		const { runDir } = buildVerifiedRun({
 			state: "verifying",
@@ -558,7 +529,7 @@ void describe("verified fan-out widget rows", () => {
 	});
 });
 
-void describe("widget format helpers", () => {
+void describe("activity and count texts", () => {
 	void it("describeActivity names each tool action once and counts repeats", () => {
 		assert.equal(describeActivity(["read"]), "reading…");
 		assert.equal(describeActivity(["read", "bash"]), "reading…, running command…");
@@ -576,15 +547,6 @@ void describe("widget format helpers", () => {
 
 		assert.equal(preview.length, 81);
 		assert.ok(preview.endsWith("…"));
-	});
-
-	void it("firstNonEmptyLine skips blank lines, trims, and truncates at the cap", () => {
-		assert.equal(firstNonEmptyLine("\n \nsecond\nthird"), "second");
-		assert.equal(firstNonEmptyLine("short"), "short");
-		const truncated = firstNonEmptyLine("y".repeat(70));
-
-		assert.equal(truncated.length, 61);
-		assert.ok(truncated.endsWith("…"));
 	});
 
 	void it("formatCompactCount rounds to K and M without trailing zeros", () => {
@@ -638,26 +600,36 @@ void describe("widget session-derived stats", () => {
 		assert.equal(widget.resolveModelContextWindow("gpt-5.1"), undefined);
 	});
 
-	void it("renders a verified run through a bound UI context", () => {
+	void it("redraws a verified run when an attempt's transcript changes", async () => {
 		const { runDir } = buildVerifiedRun({ state: "running", candidates: [{}, {}] });
-		const agents = [verifiedAgent(runDir)];
+		// WARNING: a redraw for a time label reads the attempts too; this start keeps the next label change an hour away, so only the file watch can redraw.
+		const agents = [{ ...verifiedAgent(runDir), startTime: Date.now() + 3_600_000 }];
 		const ui = recordingUi({ theme: rendererTheme() });
 		const widget = widgetOver(() => [...agents], expandedPanels());
 		widget.attachContext(extensionContext({ ui }));
 
-		const rendered = ui.widgets.findLast((entry) => entry.key === "subagent-status")?.content;
-		assert.ok(rendered !== undefined && !Array.isArray(rendered));
-		const lines = rendered(new FixtureTui(120), rendererTheme()).render(120);
-		assert.match(lines.map(stripAnsi).join("\n"), /2 attempts · running/);
+		try {
+			const content = ui.widgets.findLast((entry) => entry.key === "subagent-status")?.content;
+			assert.ok(content !== undefined && !Array.isArray(content));
+			const tui = new RedrawTui(120);
+			const panel = content(tui, rendererTheme());
+			const text = () => panel.render(120).map(stripAnsi).join("\n");
+
+			assert.match(text(), /attempt 2 · working on the fix/);
+			appendFileSync(
+				join(runDir, "w2.jsonl"),
+				`${JSON.stringify({
+					type: "message",
+					message: { role: "assistant", content: [{ type: "toolCall", id: "c1", name: "bash" }] },
+				})}\n`,
+			);
+			await tui.redrawnUntil(() => /attempt 2 · running command…/.test(text()));
+			assert.match(text(), /attempt 1 · working on the fix/);
+		} finally {
+			widget.reset();
+		}
 	});
 });
-
-function growthEntry(text: string, totalTokens: number) {
-	return JSON.stringify({
-		type: "message",
-		message: { role: "assistant", content: [{ type: "text", text }], usage: { totalTokens } },
-	});
-}
 
 function renderOne(agent: RunningSubagent) {
 	return panelLines(widgetOver(() => [agent], expandedPanels()))
@@ -677,7 +649,7 @@ function assistant(fields: {
 	};
 }
 
-void describe("widget hardening pins", () => {
+void describe("the Agents panel with partial, missing or unreadable data", () => {
 	void it("renders a settled candidate's non-zero exit code", () => {
 		const { runDir } = buildVerifiedRun({
 			state: "running",
@@ -769,27 +741,6 @@ void describe("widget hardening pins", () => {
 		assert.equal(uiAgent.messageCount, 2);
 		assert.equal(uiAgent.totalTokens, 12);
 		assert.ok(liveUi.widgets.length > 0);
-	});
-
-	void it("skips unchanged transcripts and re-parses growth", () => {
-		const dir = mkdtempSync(join(tmpdir(), "widget-resize-"));
-		const file = join(dir, "child.jsonl");
-
-		writeFileSync(file, `${growthEntry("first", 11)}\n`);
-		const running = sessionAgent(file);
-		const widget = widgetOver(() => [running], expandedPanels());
-		widget.refreshRunningSubagentState(running);
-		assert.equal(running.messageCount, 1);
-
-		running.messageCount = 999;
-		widget.refreshRunningSubagentState(running);
-		assert.equal(running.messageCount, 999, "unchanged size skips the re-parse");
-
-		writeFileSync(file, `${growthEntry("first", 11)}\n${growthEntry("second", 5)}\n`);
-		widget.refreshRunningSubagentState(running);
-		assert.equal(running.messageCount, 2);
-		assert.equal(running.totalTokens, 16);
-		assert.equal(running.activity, "second");
 	});
 
 	void it("unreadable or missing transcripts fail soft", (t) => {

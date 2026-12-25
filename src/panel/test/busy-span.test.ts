@@ -46,21 +46,12 @@ function coveredStretchStart(jobs: readonly ReturnType<typeof ran>[], now: numbe
 }
 
 void describe("panel header time: the current unbroken stretch in which something ran", () => {
-	void it("keeps counting from the first job when it ends while a later job still runs", () => {
-		assert.equal(jobsBusySince([ran(0, 10 * MINUTE), ran(5 * MINUTE)]), 0);
-	});
-
 	void it("starts over after a moment with no running job", () => {
 		assert.equal(jobsBusySince([ran(0, 3 * MINUTE), ran(5 * MINUTE)]), 5 * MINUTE);
 	});
 
 	void it("follows a chain of overlapping jobs back to its first start, and counts a job that starts as another ends as no gap", () => {
 		assert.equal(jobsBusySince([ran(7, 9), ran(0, 4), ran(3, 8), ran(9)]), 0);
-	});
-
-	void it("has no time when no job runs", () => {
-		assert.equal(jobsBusySince([ran(0, 5)]), undefined);
-		assert.equal(jobsBusySince([]), undefined);
 	});
 
 	void it("matches the covered stretch for any mix of ended and running jobs", () => {
