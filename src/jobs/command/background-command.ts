@@ -2,6 +2,7 @@ import type { AgentToolResult, ExtensionAPI, ExtensionToolContext } from "@earen
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { type Static, Type } from "typebox";
+import { STOP_ESCALATION_MS } from "../background-job-group.ts";
 import { jobRecordsDir, removeJobRecord, writeJobRecord } from "../background-job-records.ts";
 import {
 	type BackgroundJob,
@@ -10,7 +11,6 @@ import {
 	type JobState,
 	listJobs,
 	refreshLeftovers,
-	STOP_ESCALATION_MS,
 	startJob,
 	stopJob,
 	stopLeftovers,

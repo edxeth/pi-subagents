@@ -7,7 +7,8 @@ import {
 	type LogTail,
 } from "../log/background-job-log.ts";
 import { pruneAllJobLogs } from "../log/background-job-log-retention.ts";
-import type { BackgroundJob, JobState, Leftovers, OperatorCleanup } from "../background-jobs.ts";
+import type { Leftovers } from "../background-job-group.ts";
+import type { BackgroundJob, JobState, OperatorCleanup } from "../background-jobs.ts";
 import { GONE_LOG_REASON } from "../log/job-log-folders.ts";
 import { parentMessageSink } from "../../messaging/parent-delivery.ts";
 import { cleanupDetails, type ExitDisplay, exitDisplay } from "./background-command-display.ts";

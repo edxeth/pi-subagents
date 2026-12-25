@@ -14,7 +14,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import { jobRecordsDir, readJobRecords } from "../../src/jobs/background-job-records.ts";
 import { sweepLeftoverJobs } from "../../src/jobs/background-job-sweep.ts";
-import { findJob, runningJobCount, stopAllJobs } from "../../src/jobs/background-jobs.ts";
+import { admitJob, findJob, runningJobCount, stopAllJobs } from "../../src/jobs/background-jobs.ts";
 import { jobLogTempRoot } from "../../src/jobs/log/job-log-folders.ts";
 import { readProcessStart } from "../../src/process/process-group-liveness.ts";
 import { stopBackgroundJobsAtSessionEnd, unprovenStopWarning } from "../../src/jobs/background-jobs-session-end.ts";
@@ -549,10 +549,8 @@ void describe("exec_command", () => {
 			logCuts: 0,
 		};
 
-		await stopBackgroundJobsAtSessionEnd(
-			(message) => warnings.push(message),
-			async () => [job],
-		);
+		admitJob({ job, ended: Promise.resolve(job), stop: () => {}, cleanup: Promise.resolve(false) });
+		await stopBackgroundJobsAtSessionEnd((message) => warnings.push(message));
 		assert.deepEqual(warnings, [unprovenStopWarning(job)]);
 		assert.match(
 			warnings[0],

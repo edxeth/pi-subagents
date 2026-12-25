@@ -74,7 +74,6 @@ function admit(startedAt: number, timeLimitMs: number | undefined) {
 		stop: () => {},
 		ended: new Promise(() => {}),
 		shellExited: false,
-		stopAfterScan: false,
 		stopWatch: () => {},
 		processTools: loadProcessTools,
 		forgetRecord: () => {},

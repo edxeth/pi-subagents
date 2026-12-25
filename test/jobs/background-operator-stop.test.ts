@@ -305,7 +305,6 @@ void describe("a background job stopped by the operator", () => {
 			},
 			honorsOperatorStop: true,
 			shellExited: false,
-			stopAfterScan: false,
 			stopWatch: () => {},
 			processTools: () => Promise.reject(new Error("unused")),
 			forgetRecord: () => {},
@@ -336,7 +335,6 @@ void describe("a background job stopped by the operator", () => {
 				stops.push(args);
 			},
 			shellExited: false,
-			stopAfterScan: false,
 			stopWatch: () => {},
 			processTools: () => Promise.reject(new Error("unused")),
 			forgetRecord: () => {},

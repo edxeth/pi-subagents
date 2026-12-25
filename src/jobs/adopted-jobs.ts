@@ -1,17 +1,7 @@
 import { closeSync, rmSync, writeFileSync } from "node:fs";
-import { loadProcessTools, STOP_ESCALATION_MS } from "./background-job-group.ts";
-import {
-	admitJob,
-	type BackgroundJob,
-	createLog,
-	type JobEntry,
-	noteJobOutput,
-	notify,
-	startingHolder,
-} from "./background-jobs.ts";
-import { holderPathFor, releaseHolder } from "./log/job-log-holders.ts";
-
-const ABORT_GRACE_MS = STOP_ESCALATION_MS + 500;
+import { STOP_VERDICT_MS } from "./background-job-group.ts";
+import { admitJob, type BackgroundJob, noteJobOutput, openJob, releaseJobLog } from "./background-jobs.ts";
+import { holderPathFor, ownBirth, releaseHolder } from "./log/job-log-holders.ts";
 
 export interface AdoptedOutcome {
 	exitCode?: number | null;
@@ -58,60 +48,40 @@ export function adoptJob(options: AdoptJobOptions) {
 	}
 }
 
-// WARNING: nothing is published before admit: a failure before it leaves no job, and discard removes the log and its holder.
-export function prepareAdoptedJob(options: AdoptJobOptions) {
-	const { id, logPath, fd } = createLog(options.logPathFor, startingHolder(undefined, false));
+async function endsByVerdict(ended: Promise<BackgroundJob>) {
+	let giveUp: ReturnType<typeof setTimeout> | undefined;
 
-	closeSync(fd);
-
-	const job: BackgroundJob = {
-		id,
-		command: options.command,
-		cwd: options.cwd,
-		logPath,
-		startedAt: options.startedAt ?? Date.now(),
-		state: "running",
-		logCuts: 0,
-	};
-
-	if (options.title !== undefined) job.title = options.title;
-
-	if (options.timeLimitMs !== undefined) job.timeLimitMs = options.timeLimitMs;
-
-	let settleEnded!: (job: BackgroundJob) => void;
-
-	const ended = new Promise<BackgroundJob>((resolve) => {
-		settleEnded = resolve;
+	const deadline = new Promise<false>((resolve) => {
+		giveUp = setTimeout(() => resolve(false), STOP_VERDICT_MS);
 	});
 
-	let chosenEnd: "stopped" | "timed-out" | undefined;
+	try {
+		return await Promise.race([ended.then(() => true), deadline]);
+	} finally {
+		clearTimeout(giveUp);
+	}
+}
 
-	const entry: JobEntry = {
-		job,
-		ended,
-		stop: (state, by) => {
-			if (job.state !== "running" || chosenEnd) return;
-			chosenEnd = state;
-			job.stopRequested = state;
-
-			if (by?.by === "operator") job.operatorStop = by;
-
-			if (by?.by === "agent") job.agentStop = "stopping";
-			entry.cleanup = Promise.race([
-				ended.then(() => true),
-				new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ABORT_GRACE_MS)),
-			]);
+// WARNING: nothing is published before admit: a failure before it leaves no job, and discard removes the log and its holder.
+export function prepareAdoptedJob(options: AdoptJobOptions) {
+	const { job, fd, entry, end } = openJob({
+		title: options.title,
+		command: options.command,
+		cwd: options.cwd,
+		logPathFor: options.logPathFor,
+		holder: { version: 1, starter: ownBirth() },
+		startedAt: options.startedAt,
+		timeLimitMs: options.timeLimitMs,
+		startStop: (stopping) => {
+			stopping.cleanup = endsByVerdict(stopping.ended);
 			options.abort();
-			notify();
 		},
-		shellExited: false,
-		stopAfterScan: false,
-		stopWatch: () => {},
-		processTools: loadProcessTools,
-		honorsOperatorStop: true,
-		honorsAgentStop: true,
-		forgetRecord: () => {},
-	};
+		onEnd: options.onEnd,
+	});
+
+	const { logPath } = job;
+
+	closeSync(fd);
 
 	const adopted: AdoptedJob = {
 		job,
@@ -123,37 +93,22 @@ export function prepareAdoptedJob(options: AdoptJobOptions) {
 		},
 		settle: ({ exitCode, error, timedOut, failedWhileRunning, fullOutputPath }) => {
 			if (job.state !== "running") return;
-			job.state = chosenEnd ?? (timedOut ? "timed-out" : error === undefined ? "exited" : "failed");
+			const state = job.stopRequested ?? (timedOut ? "timed-out" : error === undefined ? "exited" : "failed");
 
 			if (job.agentStop === "stopping") job.agentStop = "seen-stopped";
 			job.exitCode = exitCode;
 
-			if (error !== undefined && job.state === "failed") job.error = error;
+			if (state === "failed") {
+				job.error = error;
 
-			if (failedWhileRunning && job.state === "failed") job.failedWhileRunning = true;
+				if (failedWhileRunning) job.failedWhileRunning = true;
+			}
 
 			if (fullOutputPath !== undefined) job.fullOutputPath = fullOutputPath;
-			job.endedAt = Date.now();
-
-			try {
-				options.onEnd(job);
-			} catch (reportError) {
-				console.error(
-					`[pi-subagents] the end of background job ${id} could not be reported: ${reportError instanceof Error ? reportError.message : String(reportError)}`,
-				);
-			}
-
-			settleEnded(job);
-
-			try {
-				releaseHolder(holderPathFor(logPath));
-			} catch (holderError) {
-				job.recordError = `the log's holder could not be removed, so its log is kept until removed by hand: ${holderError instanceof Error ? holderError.message : String(holderError)}`;
-			}
-
-			notify();
+			end(state);
+			releaseJobLog(job);
 		},
-		stop: (state) => entry.stop(state),
+		stop: entry.stop,
 	};
 
 	return {

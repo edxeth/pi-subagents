@@ -1,4 +1,5 @@
-import { type BackgroundJob, type OperatorCleanup, STOP_ESCALATION_MS } from "../background-jobs.ts";
+import { STOP_ESCALATION_MS } from "../background-job-group.ts";
+import type { BackgroundJob, OperatorCleanup } from "../background-jobs.ts";
 import { multilinePlain } from "../../text/jobs-plain-text.ts";
 
 const MS_PER_SECOND = 1000;

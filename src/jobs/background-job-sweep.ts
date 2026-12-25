@@ -1,4 +1,4 @@
-import { liveMembers, signalGroup, stopGroup } from "./background-job-group.ts";
+import { birthState, liveMembers, signalGroup, stopGroup } from "./background-job-group.ts";
 import { pruneAllJobLogs, recordsDirsUnderRoot, sweepJobLogFolders } from "./log/background-job-log-retention.ts";
 import { type JobRecord, jobRecordsDir, readJobRecords, removeJobRecord } from "./background-job-records.ts";
 import { formatBinaryBytes } from "./log/background-job-log.ts";
@@ -36,8 +36,6 @@ export interface JobSweepOptions {
 	readProcessTable?: ProcessTableReader;
 }
 
-const ZOMBIE_STAT_PREFIX = "Z";
-
 function swept(record: JobRecord) {
 	return {
 		jobId: record.jobId,
@@ -55,11 +53,7 @@ function ownerState(record: JobRecord, rows: ProcessRow[], ownPid: number, now: 
 		return held ? "alive" : "gone";
 	}
 
-	const owner = rows.find((row) => row.pid === record.owner.pid);
-
-	if (owner === undefined || owner.stat.startsWith(ZOMBIE_STAT_PREFIX)) return "gone";
-
-	return startedNear(owner, record.owner.startedAt, now) ? "alive" : "unproven";
+	return birthState(record.owner, rows, now);
 }
 
 interface SweepRun {
@@ -129,6 +123,16 @@ async function sweepRecord(run: SweepRun, path: string, record: JobRecord) {
 	return !seenStopped;
 }
 
+async function readRows(readProcessTable: ProcessTableReader) {
+	try {
+		const rows = readProcessRows(await readProcessTable(PS_IDENTITY_ARGS));
+
+		return rows === undefined ? { error: "(ps printed a row it does not know)" } : { rows };
+	} catch (error) {
+		return { error: `(ps): ${error instanceof Error ? error.message : String(error)}` };
+	}
+}
+
 export async function sweepLeftoverJobs(options: JobSweepOptions) {
 	const notice: JobSweepNotice = { stopped: [], ended: [], kept: [], keptLogFolders: [], prunedLogs: [] };
 	const dirs = [...new Set([jobRecordsDir(options.cwd), ...recordsDirsUnderRoot()])];
@@ -145,27 +149,17 @@ export async function sweepLeftoverJobs(options: JobSweepOptions) {
 
 	if (entries.length > 0) {
 		const readProcessTable = options.readProcessTable ?? readProcessTableWithPs;
-		let rows: ProcessRow[] | undefined;
+		const { rows, error: unread } = await readRows(readProcessTable);
 
-		try {
-			rows = readProcessRows(await readProcessTable(PS_IDENTITY_ARGS));
-		} catch (error) {
+		if (unread !== undefined) {
 			notice.kept.push({
 				path: jobRecordsDir(options.cwd),
-				reason: `the process table could not be read (ps): ${error instanceof Error ? error.message : String(error)}`,
-			});
-			rows = undefined;
-		}
-
-		if (rows === undefined && notice.kept.length === 0) {
-			notice.kept.push({
-				path: jobRecordsDir(options.cwd),
-				reason: "the process table could not be read (ps printed a row it does not know)",
+				reason: `the process table could not be read ${unread}`,
 			});
 		}
 
-		const run: SweepRun = {
-			rows: rows ?? [],
+		const run: SweepRun | undefined = rows && {
+			rows,
 			now: Date.now(),
 			ownPid: options.ownPid ?? process.pid,
 			readProcessTable,
@@ -180,7 +174,7 @@ export async function sweepLeftoverJobs(options: JobSweepOptions) {
 			}
 
 			// oxlint-disable-next-line no-await-in-loop -- One record at a time: a stop awaits its group, and the notice keeps the records' order.
-			if (rows !== undefined) await sweepRecord(run, entry.path, entry.record);
+			if (run !== undefined) await sweepRecord(run, entry.path, entry.record);
 		}
 	}
 

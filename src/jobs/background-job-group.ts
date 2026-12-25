@@ -1,12 +1,8 @@
 import type { ProcessGroupInspector } from "../process/process-group-liveness.ts";
-import { type ProcessRow, START_TIME_TOLERANCE_MS } from "../process/process-identity-rows.ts";
+import { type ProcessRow, startedNear } from "../process/process-identity-rows.ts";
+import type { Birth } from "./log/job-log-holders.ts";
 
-export interface LeftoverProcess {
-	pid: number;
-	startedAt: number;
-}
-
-export type Leftovers = { kind: "processes"; members: LeftoverProcess[] } | { kind: "unconfirmed" };
+export type Leftovers = { kind: "processes"; members: Birth[] } | { kind: "unconfirmed" };
 
 export interface ProcessTools {
 	inspector: ProcessGroupInspector;
@@ -17,7 +13,7 @@ export type ProcessToolsLoader = () => Promise<ProcessTools>;
 
 export const STOP_ESCALATION_MS = 2000;
 
-const STOP_CONFIRMATION_MS = 500;
+export const STOP_VERDICT_MS = STOP_ESCALATION_MS + 500;
 
 const GROUP_POLL_MS = 50;
 
@@ -53,7 +49,7 @@ export async function stopGroup(pid: number, inspector: ProcessGroupInspector) {
 		}, STOP_ESCALATION_MS);
 
 		const deadline = new Promise<"deadline">((resolve) => {
-			giveUp = setTimeout(() => resolve("deadline"), STOP_ESCALATION_MS + STOP_CONFIRMATION_MS);
+			giveUp = setTimeout(() => resolve("deadline"), STOP_VERDICT_MS);
 		});
 
 		while (true) {
@@ -88,11 +84,21 @@ export const loadProcessTools: ProcessToolsLoader = async () => {
 	};
 };
 
+function hasEnded(row: ProcessRow) {
+	return row.stat.startsWith(ZOMBIE_STAT_PREFIX);
+}
+
+export function birthState(birth: Birth, rows: ProcessRow[], now: number) {
+	const row = rows.find((candidate) => candidate.pid === birth.pid);
+
+	if (row === undefined || hasEnded(row)) return "gone";
+
+	return startedNear(row, birth.startedAt, now) ? "alive" : "unproven";
+}
+
 export function liveMembers(rows: ProcessRow[], pid: number, now: number) {
 	return rows.flatMap((row) =>
-		row.pgid === pid && !row.stat.startsWith(ZOMBIE_STAT_PREFIX)
-			? [{ pid: row.pid, startedAt: now - row.elapsedSeconds * MS_PER_SECOND }]
-			: [],
+		row.pgid === pid && !hasEnded(row) ? [{ pid: row.pid, startedAt: now - row.elapsedSeconds * MS_PER_SECOND }] : [],
 	);
 }
 
@@ -106,28 +112,14 @@ export async function scanLeftovers(pid: number, tools: ProcessTools) {
 	return (members.length === 0 ? undefined : { kind: "processes", members }) satisfies Leftovers | undefined;
 }
 
-function holdsRecordedMember(rows: ProcessRow[], pid: number, members: LeftoverProcess[], now: number) {
-	const live = liveMembers(rows, pid, now);
-
-	return members.some((member) =>
-		live.some((row) => row.pid === member.pid && Math.abs(row.startedAt - member.startedAt) <= START_TIME_TOLERANCE_MS),
-	);
-}
-
 // WARNING: the leftovers are read again after the scan: a stop or a forget during it wins.
-export async function currentLeftovers(
-	pid: number | undefined,
-	leftovers: () => Leftovers | undefined,
-	tools: ProcessTools,
-) {
-	const recorded = leftovers();
+export async function currentLeftovers(pid: number, job: { leftovers?: Leftovers }, tools: ProcessTools) {
+	const recorded = job.leftovers;
 
-	if (recorded === undefined || pid === undefined) return undefined;
-
-	if (!groupExists(pid)) return undefined;
+	if (recorded === undefined || !groupExists(pid)) return undefined;
 	const rows = await tools.readRows();
 
-	if (leftovers() === undefined) return undefined;
+	if (job.leftovers === undefined) return undefined;
 
 	if (rows === undefined) return "unreadable";
 	const now = Date.now();
@@ -135,7 +127,13 @@ export async function currentLeftovers(
 
 	if (live.length === 0) return undefined;
 
-	if (recorded.kind === "processes" && holdsRecordedMember(rows, pid, recorded.members, now)) {
+	const holdsRecordedMember =
+		recorded.kind === "processes" &&
+		recorded.members.some(
+			(member) => live.some((row) => row.pid === member.pid) && birthState(member, rows, now) === "alive",
+		);
+
+	if (holdsRecordedMember) {
 		return { kind: "processes", members: live } satisfies Leftovers | undefined | "unreadable";
 	}
 

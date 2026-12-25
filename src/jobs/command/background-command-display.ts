@@ -1,5 +1,6 @@
 import { formatBinaryBytes, LOG_SIZE_LIMIT_BYTES } from "../log/background-job-log.ts";
-import { type BackgroundJob, type Leftovers, type OperatorCleanup, STOP_ESCALATION_MS } from "../background-jobs.ts";
+import { type Leftovers, STOP_ESCALATION_MS } from "../background-job-group.ts";
+import type { BackgroundJob, OperatorCleanup } from "../background-jobs.ts";
 import { endText, type FailureReason, jobNote, type JobStateFacts, jobState } from "../log/child-jobs-view.ts";
 import { formatElapsed } from "../../text/elapsed-format.ts";
 import { type Static, Type } from "typebox";

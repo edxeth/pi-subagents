@@ -72,7 +72,6 @@ void describe("own-job alerts in a real Pi session: the operator's own ! command
 			stop: () => {},
 			ended: new Promise(() => {}),
 			shellExited: false,
-			stopAfterScan: false,
 			stopWatch: () => {},
 			processTools: loadProcessTools,
 			forgetRecord: () => {},

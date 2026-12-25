@@ -3,18 +3,16 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { LOG_CUT_MARKER_PREFIX, LOG_SIZE_POLL_MS } from "../log/background-job-log.ts";
+import { type ProcessTools, type ProcessToolsLoader, STOP_ESCALATION_MS } from "../background-job-group.ts";
 import {
 	type BackgroundJob,
 	findJob,
 	type JobRecordStore,
 	listJobs,
-	type ProcessTools,
-	type ProcessToolsLoader,
 	refreshLeftovers,
 	runningJobCount,
 	startJob,
 	type StartJobOptions,
-	STOP_ESCALATION_MS,
 	stopAllJobs,
 	stopJob,
 	stopLeftovers,

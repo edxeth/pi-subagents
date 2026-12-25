@@ -52,7 +52,6 @@ function ownJob(overrides: Partial<BackgroundJob> = {}, shellExited = false) {
 		stop: () => {},
 		ended: new Promise(() => {}),
 		shellExited,
-		stopAfterScan: false,
 		stopWatch: () => {},
 		processTools: loadProcessTools,
 		forgetRecord: () => {},
