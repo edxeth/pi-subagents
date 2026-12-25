@@ -6,6 +6,12 @@ import { finalContextWarningThreshold } from "../child/context-reminders.ts";
 import { formatTimeoutSeconds } from "../child-run/timeout/timeout-messages.ts";
 import { parseContextWarnStep, parseContextWarnThreshold } from "../launch-contract/child-launch-env.ts";
 import { resolveSubagentAutoExit } from "../launch/policy.ts";
+import {
+	EXEC_COMMAND_TOOL_NAME,
+	SUBAGENT_MESSAGE_TOOL_NAME,
+	SUBAGENT_TOOL_NAME,
+	SUBAGENT_WAIT_ANSWER_TOOL_NAME,
+} from "../tools/tool-names.ts";
 import { resolveVerifierCandidateCount } from "../vf/criteria.ts";
 
 export interface AgentListRenderOptions {
@@ -234,11 +240,11 @@ function renderQuestionRules(agents: ListedAgent[], options: AgentListRenderOpti
 	const cannotAsk = hidden.flatMap(({ entry }) => (entry.asksParent ? [] : [`\`${entry.name}\``]));
 
 	return [
-		"- For a back-and-forth with a hidden_process subagent while it runs, brief it to ask each step with subagent_message kind question and wait with subagent_wait_answer; answer with reply_to. A resume per turn restarts it." +
+		`- For a back-and-forth with a hidden_process subagent while it runs, brief it to ask each step with ${SUBAGENT_MESSAGE_TOOL_NAME} kind question and wait with ${SUBAGENT_WAIT_ANSWER_TOOL_NAME}; answer with reply_to. A resume per turn restarts it.` +
 			(cannotAsk.length > 0 ? ` These agents cannot ask you: ${cannotAsk.join(", ")}.` : ""),
 		...renderOptionalRule(
 			options.backgroundCommand === true,
-			"- A subagent's message reaches you only after your whole tool batch returns. While a subagent that can ask you runs, start a command expected to take over a minute with exec_command, do only independent work meanwhile, and rely on its result only after its exit message (exit status and log) arrives.",
+			`- A subagent's message reaches you only after your whole tool batch returns. While a subagent that can ask you runs, start a command expected to take over a minute with ${EXEC_COMMAND_TOOL_NAME}, do only independent work meanwhile, and rely on its result only after its exit message (exit status and log) arrives.`,
 		),
 	];
 }
@@ -287,7 +293,7 @@ function renderLimitsRules(agents: ListedAgent[]) {
 
 function renderRules(agents: ListedAgent[], options: AgentListRenderOptions) {
 	return [
-		"- Agent names are exact values for subagent.agent or children[].agent.",
+		`- Agent names are exact values for ${SUBAGENT_TOOL_NAME}.agent or children[].agent.`,
 		...renderLabelRules(agents, options.awaitAllLaunches === true),
 		...renderQuestionRules(agents, options),
 		...renderOptionalRule(
@@ -308,7 +314,7 @@ export function renderAgentListSection(entries: AgentListEntry[], options: Agent
 	const agents = entries.map((entry) => listedAgent(entry, options));
 
 	return [
-		"You can launch these agents as subagents with the subagent tool. Each entry gives the exact agent name and how its subagent behaves.",
+		`You can launch these agents as subagents with the ${SUBAGENT_TOOL_NAME} tool. Each entry gives the exact agent name and how its subagent behaves.`,
 		renderAgents(agents).join("\n\n"),
 		"",
 		"<rules>",

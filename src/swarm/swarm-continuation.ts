@@ -4,6 +4,7 @@ import { Value } from "typebox/value";
 import { countOpenRows, DROPPED_STATE, readBoardProgress, RUNNING_STATE, type SwarmPaths } from "./swarm-board.ts";
 import { SWARM_ENTRY_TYPE, SWARM_MESSAGE_TYPE } from "../session/swarm-entry-types.ts";
 import { isSwarmStart } from "./swarm-state.ts";
+import { SUBAGENT_RESUME_TOOL_NAME } from "../tools/tool-names.ts";
 
 const ASK_VERSION = 1;
 
@@ -55,7 +56,7 @@ function wasAsked(branch: readonly SessionEntry[], key: string) {
 // WARNING: never call a child lost: one that outlived a crash of the lead can run without any record this process can see.
 function askText(boardFile: string, states: readonly string[]) {
 	const runningRows = states.includes(RUNNING_STATE)
-		? ` No subagent that this Pi process started still runs: check that a ${RUNNING_STATE} row's child ended before you resume it with subagent_resume or relaunch it.`
+		? ` No subagent that this Pi process started still runs: check that a ${RUNNING_STATE} row's child ended before you resume it with ${SUBAGENT_RESUME_TOOL_NAME} or relaunch it.`
 		: "";
 
 	return `The swarm board ${boardFile} is not finished: ${countOpenRows(states).join(", ")}.${runningRows} Go on with the open rows, or mark a row ${DROPPED_STATE} with the reason. If you need the user, ask and end your turn.`;

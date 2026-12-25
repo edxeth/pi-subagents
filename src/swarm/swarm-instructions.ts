@@ -3,6 +3,7 @@ import { getSpawnWidthConfigError, getSpawnWidthLimit } from "../child-run/spawn
 import { DROPPED_STATE, RUNNING_STATE, type SwarmPaths } from "./swarm-board.ts";
 import { type RosterLabel, SUBAGENTS_SECTION } from "../agents/roster-section.ts";
 import { SWARM_MESSAGE_TYPE } from "../session/swarm-entry-types.ts";
+import { SUBAGENT_RESUME_TOOL_NAME } from "../tools/tool-names.ts";
 
 const LIMIT = "<limit>";
 
@@ -34,7 +35,7 @@ Resolve references like "go" from the conversation. If the intended work is uncl
 10. On each report: bring an ${ROSTER_LABEL.worktree} result in now with its command and update the row. Then, in your next message, launch the tasks it unblocks: calls in one message run at the same time, so a launch beside the command would start without the change. Relaunch a failed task once with a changed brief; if it fails again, mark it ${DROPPED_STATE} with the reason.
 11. Keep required review and repairs on the board. Before closing the final row, check the combined result against the user's goal. Run any required full check once. Report what passed, what failed, what was dropped and any unmet requirements.`;
 
-const SWARM_STILL_ACTIVE_LINE = `The swarm is still active. Read the board again before you act. A row marked ${RUNNING_STATE} whose child no longer runs needs subagent_resume or a relaunch.`;
+const SWARM_STILL_ACTIVE_LINE = `The swarm is still active. Read the board again before you act. A row marked ${RUNNING_STATE} whose child no longer runs needs ${SUBAGENT_RESUME_TOOL_NAME} or a relaunch.`;
 
 function swarmInstructions(limit: number, paths: SwarmPaths) {
 	// WARNING: replace through functions: a replacement string reads `$&` and the like in a path as patterns.
