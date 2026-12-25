@@ -219,7 +219,7 @@ async function restartBackgroundWrapUpProcess(
 	const spawnOptions: SpawnOptions = {
 		detached: true,
 		stdio: running.parentClosePolicy === "continue" ? ["pipe", "ignore", "ignore"] : ["pipe", "pipe", "pipe"],
-		env: getSubagentChildProcessEnv(invocation, launch.env, denyPatterns),
+		env: getSubagentChildProcessEnv(launch.env, denyPatterns),
 	};
 
 	if (launch.cwd) spawnOptions.cwd = launch.cwd;

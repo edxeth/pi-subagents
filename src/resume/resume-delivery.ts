@@ -109,11 +109,7 @@ function spawnResumedBackground(input: ResumeDeliveryInput, invocation: PiInvoca
 	const spawnOptions: SpawnOptions = {
 		detached: true,
 		stdio: input.running.parentClosePolicy === "continue" ? ["pipe", "ignore", "ignore"] : ["pipe", "pipe", "pipe"],
-		env: getSubagentChildProcessEnv(
-			invocation,
-			input.resumeEnvVars,
-			resolveDenyEnvPatterns(input.invocationMetadata?.denyEnv),
-		),
+		env: getSubagentChildProcessEnv(input.resumeEnvVars, resolveDenyEnvPatterns(input.invocationMetadata?.denyEnv)),
 	};
 
 	if (input.resumeCwd) spawnOptions.cwd = input.resumeCwd;

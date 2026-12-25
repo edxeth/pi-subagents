@@ -16,12 +16,7 @@ import {
 import { buildSkillLaunchPlanForTest, getFlagsLaunchArgs } from "../../../test/support/project.ts";
 import { isHeadlessLaunchSession, isOneShotPromptInvocation } from "../startup-invocation.ts";
 import { buildPersistedSubagentLaunchMetadata } from "../../launch/launch-metadata.ts";
-import {
-	buildResumePiArgs,
-	buildShellChangeDirectoryPrefix,
-	getResumeCwd,
-	resolveResumeLaunchMetadata,
-} from "../../resume/resume.ts";
+import { buildResumePiArgs, getResumeCwd, resolveResumeLaunchMetadata } from "../../resume/resume.ts";
 import {
 	enforceAgentFrontmatter,
 	resolveSubagentBlocking,
@@ -29,7 +24,8 @@ import {
 	resolveSubagentNoSession,
 	resolveSubagentReportContextUsage,
 } from "../../launch/policy.ts";
-import { getApprovalLaunchArgs, getPersistedApprovalLaunchArgs } from "../../launch/process/child-project-trust.ts";
+import { getApprovalLaunchArgs } from "../../launch/process/child-project-trust.ts";
+import { buildShellChangeDirectoryPrefix } from "../../launch/process/shell-command.ts";
 import { baseLaunchEnvOf, sessionLaunchArgsFor, toolLaunchArgsFor } from "../../../test/support/launch-plans.ts";
 import { getNoSessionSeedMode } from "../../launch/seed-child-session.ts";
 import { getPersistedSessionParityArgs } from "../../launch/prep.ts";
@@ -220,10 +216,28 @@ void describe("agent launch configuration", () => {
 		assert.deepEqual(getApprovalLaunchArgs({ trustProject: true }, "background"), ["--no-approve"]);
 	});
 
-	void it("restores persisted approval policy for resume with background safety", () => {
-		assert.deepEqual(getPersistedApprovalLaunchArgs({ trustProject: true }, "interactive"), ["--approve"]);
-		assert.deepEqual(getPersistedApprovalLaunchArgs({ trustProject: true }, "background"), ["--no-approve"]);
-		assert.deepEqual(getPersistedApprovalLaunchArgs(undefined, "interactive"), ["--no-approve"]);
+	void it("restores persisted approval policy for resume with background safety", async () => {
+		const metadata = {
+			version: 1 as const,
+			timestamp: "2026-05-08T00:00:00.000Z",
+			name: "trusted-child",
+			mode: "interactive" as const,
+			sessionMode: "lineage-only" as const,
+			parentClosePolicy: "terminate" as const,
+			async: true,
+			denyTools: [],
+			noContextFiles: false,
+			noSession: false,
+			agentConfigDir: "/tmp",
+			cwd: "/tmp",
+			boundarySystemPrompt: true,
+		};
+
+		const trusted = { ...metadata, trustProject: true };
+
+		assert.deepEqual(await getPersistedSessionParityArgs(trusted, "interactive"), ["--approve"]);
+		assert.deepEqual(await getPersistedSessionParityArgs(trusted, "background"), ["--no-approve"]);
+		assert.deepEqual(await getPersistedSessionParityArgs(metadata, "interactive"), ["--no-approve"]);
 	});
 
 	void it("keeps approval args before persisted flags so flags remain the escape hatch", async () => {
@@ -427,7 +441,7 @@ void describe("agent launch configuration", () => {
 	void it("preserves child process environment while applying launch vars", () => {
 		process.env.PI_PACKAGE_DIR = "/tmp/pi-package";
 		process.env.PI_CODING_AGENT_DIR = "/tmp/pi-agent";
-		const env = getSubagentChildProcessEnv({ command: "pi", args: [] }, { PI_SUBAGENT_NAME: "x" });
+		const env = getSubagentChildProcessEnv({ PI_SUBAGENT_NAME: "x" });
 		assert.equal(env.PI_PACKAGE_DIR, "/tmp/pi-package");
 		assert.equal(env.PI_CODING_AGENT_DIR, "/tmp/pi-agent");
 		assert.equal(env.PI_SUBAGENT_NAME, "x");
@@ -437,10 +451,7 @@ void describe("agent launch configuration", () => {
 		process.env.PI_PACKAGE_DIR = "/tmp/pi-package";
 		process.env.PI_CODING_AGENT_DIR = "/tmp/pi-agent";
 
-		const env = getSubagentChildProcessEnv(
-			{ command: "pi", args: [] },
-			{ PI_CODING_AGENT_DIR: "/tmp/project/.pi/agent", PI_SUBAGENT_NAME: "x" },
-		);
+		const env = getSubagentChildProcessEnv({ PI_CODING_AGENT_DIR: "/tmp/project/.pi/agent", PI_SUBAGENT_NAME: "x" });
 
 		assert.equal(env.PI_PACKAGE_DIR, "/tmp/pi-package");
 		assert.equal(env.PI_CODING_AGENT_DIR, "/tmp/project/.pi/agent");
@@ -457,7 +468,7 @@ void describe("agent launch configuration", () => {
 	void it("clears a parent child's generated append prompt before launching a nested child", () => {
 		process.env.PI_SUBAGENT_APPEND_SYSTEM_PROMPT = "parent identity";
 
-		const env = getSubagentChildProcessEnv({ command: "pi", args: [] }, { PI_SUBAGENT_APPEND_SYSTEM_PROMPT: "" });
+		const env = getSubagentChildProcessEnv({ PI_SUBAGENT_APPEND_SYSTEM_PROMPT: "" });
 
 		assert.equal(env.PI_SUBAGENT_APPEND_SYSTEM_PROMPT, "");
 	});

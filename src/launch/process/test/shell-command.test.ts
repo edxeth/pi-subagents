@@ -8,12 +8,15 @@ import {
 	rmSync,
 	writeExecutable,
 } from "../../../../test/support/index.ts";
-import { buildInteractiveShellCommand, getRunChildLauncherPath } from "../shell-command.ts";
+import { runChildArgv } from "../script-argv.ts";
+import { buildInteractiveShellCommand } from "../shell-command.ts";
+
+const LAUNCHER_PATH = runChildArgv("/capsule.json").at(-2) ?? "";
 
 void describe("interactive shell command builder", () => {
 	void it("exposes a packaged launcher path", () => {
-		assert.ok(getRunChildLauncherPath().endsWith("run-child.mjs"));
-		assert.equal(existsSync(getRunChildLauncherPath()), true);
+		assert.ok(LAUNCHER_PATH.endsWith("run-child.mjs"));
+		assert.equal(existsSync(LAUNCHER_PATH), true);
 	});
 
 	void it("builds a command that carries only paths, and a capsule that carries the launch", () => {
@@ -33,7 +36,7 @@ void describe("interactive shell command builder", () => {
 
 			assert.ok(command.startsWith("trap "));
 			assert.ok(command.includes("cd '/some/cwd' && "));
-			assert.ok(command.includes(getRunChildLauncherPath()));
+			assert.ok(command.includes(LAUNCHER_PATH));
 			assert.ok(command.includes(capsulePath));
 			assert.ok(!command.includes("leaky-secret-value"));
 			assert.ok(!command.includes("override-secret"));

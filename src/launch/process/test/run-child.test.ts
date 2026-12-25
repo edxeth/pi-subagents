@@ -239,7 +239,7 @@ void describe("run-child launcher", () => {
 			};
 
 			if (forwardSignals !== undefined) capsule.forwardSignals = forwardSignals;
-			const capsulePath = writeEnvCapsule(capsule, dir);
+			const capsulePath = writeEnvCapsule(capsule, createTestDir());
 
 			const launcher = spawn(process.execPath, [LAUNCHER_PATH, capsulePath], {
 				detached: true,
@@ -279,7 +279,7 @@ void describe("run-child launcher", () => {
 				startGateFile: gateFile,
 				startGateTimeoutMs: 10_000,
 			},
-			dir,
+			createTestDir(),
 		);
 
 		const launcher = spawn(process.execPath, [LAUNCHER_PATH, capsulePath], {
@@ -345,7 +345,7 @@ void describe("run-child launcher", () => {
 				startGateFile: gateFile,
 				startGateTimeoutMs: 10_000,
 			},
-			dir,
+			createTestDir(),
 		);
 
 		const launcher = spawn(process.execPath, [LAUNCHER_PATH, capsulePath], {
@@ -379,7 +379,7 @@ void describe("run-child launcher", () => {
 				overrides: {},
 				paneIdentityKeys: [],
 			},
-			dir,
+			createTestDir(),
 		);
 
 		chmodSync(dirname(capsulePath), 0o500);
@@ -733,7 +733,7 @@ void describe("run-child launcher", () => {
 				overrides: {},
 				paneIdentityKeys: [],
 			},
-			dir,
+			createTestDir(),
 		);
 
 		writeFileSync(join(dirname(capsulePath), "sibling.txt"), "blocks the dir removal");

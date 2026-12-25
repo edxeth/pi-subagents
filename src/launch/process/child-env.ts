@@ -2,6 +2,17 @@ import { LAUNCHER_ONLY_VARIABLES } from "../child-launch-env.ts";
 
 export const PANE_IDENTITY_ENV_PATTERNS = ["COLORTERM", "HC_*", "TERM"] as const;
 
+// WARNING: exact names, no pattern: a hosted terminal's environment is the herdr-core server's, and no deny-env filtered it.
+export const HOSTED_TERMINAL_IDENTITY_KEYS = [
+	"HC_TERMINAL_ID",
+	"HC_SCOPE",
+	"HC_SESSION",
+	"HC_TERMINAL_SOCKET",
+	"TERM",
+	"TERM_PROGRAM",
+	"COLORTERM",
+] as const;
+
 const ENV_DENY_ENV = "PI_SUBAGENT_ENV_DENY";
 
 const VOLATILE_SHELL_ENV_KEYS = ["OLDPWD", "PWD", "SHLVL", "_"] as const;

@@ -4,7 +4,7 @@ import { join } from "node:path";
 export function expandHomeDir(path: string) {
 	if (path === "~") return homedir();
 
-	if (path.startsWith("~/") || path.startsWith("~\\")) return join(homedir(), path.slice(2));
+	if (path.startsWith("~/")) return join(homedir(), path.slice(2));
 
 	return path;
 }

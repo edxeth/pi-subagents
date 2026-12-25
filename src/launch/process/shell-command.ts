@@ -1,6 +1,4 @@
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { shellEscape } from "../../mux.ts";
+import { shellEscape } from "../../mux/core.ts";
 import {
 	getInteractiveProcessFile,
 	getSpawnedMarkerFile,
@@ -11,7 +9,7 @@ import { buildParentEnvSnapshot, PANE_IDENTITY_ENV_PATTERNS, resolveDenyEnvPatte
 import { disposeEnvCapsule, type EnvCapsule, writeEnvCapsule } from "./env-capsule.ts";
 import { buildInteractiveSentinelShellCommands } from "./interactive-sentinel.ts";
 import { forgetLauncherLink, openLauncherLink } from "./launcher-link.ts";
-import { buildShellChangeDirectoryPrefix } from "../../resume/resume.ts";
+import { runChildArgv } from "./script-argv.ts";
 
 export interface InteractiveShellCommandInput {
 	cwd?: string;
@@ -22,14 +20,14 @@ export interface InteractiveShellCommandInput {
 	acknowledgeSpawn?: boolean;
 }
 
-interface InteractiveShellCommand {
+export interface InteractiveShellCommand {
 	command: string;
 	capsulePath: string;
 	dispose: () => void;
 }
 
-export function getRunChildLauncherPath() {
-	return join(dirname(fileURLToPath(import.meta.url)), "run-child.mjs");
+export function buildShellChangeDirectoryPrefix(cwd: string | undefined) {
+	return cwd ? `cd ${shellEscape(cwd)} && ` : "";
 }
 
 export function buildInteractiveShellCommand(input: InteractiveShellCommandInput) {
@@ -40,7 +38,7 @@ export function buildInteractiveShellCommand(input: InteractiveShellCommandInput
 		args: invocation.args,
 		parentEnv: buildParentEnvSnapshot(process.env, resolveDenyEnvPatterns(input.denyEnv)),
 		overrides: input.envOverrides,
-		paneIdentityKeys: [...PANE_IDENTITY_ENV_PATTERNS],
+		paneIdentityKeys: PANE_IDENTITY_ENV_PATTERNS,
 		processIdFile: getInteractiveProcessFile(input.doneSentinelFile),
 	};
 
@@ -65,8 +63,7 @@ export function buildInteractiveShellCommand(input: InteractiveShellCommandInput
 	}
 
 	const sentinel = buildInteractiveSentinelShellCommands(input.doneSentinelFile);
-	const bunRuntimeModePrefix = process.versions.bun ? "env BUN_BE_BUN=1 " : "";
-	const launcher = `${bunRuntimeModePrefix}${shellEscape(process.execPath)} ${shellEscape(getRunChildLauncherPath())} ${shellEscape(capsulePath)}`;
+	const launcher = runChildArgv(capsulePath).map(shellEscape).join(" ");
 
 	const command =
 		`trap ${shellEscape(sentinel.exitTrap)} EXIT; ` +

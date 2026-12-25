@@ -1,22 +1,32 @@
-import { isFishShell, shellEscape } from "../../mux.ts";
+import { exitStatusVar, isFishShell, shellEscape } from "../../mux/core.ts";
 
 interface InteractiveSentinelShellCommands {
 	exitTrap: string;
 	direct: string;
 }
 
+const PRINT_SENTINEL = `printf "__SUBAGENT_DONE_%s__\\n" "$pi_subagent_status"`;
+
+const SENTINEL = /__SUBAGENT_DONE_(\d+)__/;
+
+export function parseInteractiveSentinel(text: string) {
+	const match = SENTINEL.exec(text);
+
+	return match ? Number.parseInt(match[1], 10) : undefined;
+}
+
 export function buildInteractiveSentinelShellCommands(doneSentinelFile: string) {
 	const sentinelPath = shellEscape(doneSentinelFile);
+	const writeSentinel = `${PRINT_SENTINEL} > ${sentinelPath}`;
+	const fish = isFishShell();
+	const keepStatus = `${fish ? "set pi_subagent_status " : "pi_subagent_status="}${exitStatusVar()}`;
 
-	if (isFishShell()) {
-		return {
-			exitTrap: `set pi_subagent_status $status; if not test -f ${sentinelPath}; printf "__SUBAGENT_DONE_%s__\\n" "$pi_subagent_status" > ${sentinelPath}; end`,
-			direct: `set pi_subagent_status $status; trap - EXIT; printf "__SUBAGENT_DONE_%s__\\n" "$pi_subagent_status" > ${sentinelPath}`,
-		} satisfies InteractiveSentinelShellCommands;
-	}
+	const writeUnlessWritten = fish
+		? `if not test -f ${sentinelPath}; ${writeSentinel}; end`
+		: `if [ ! -f ${sentinelPath} ]; then ${writeSentinel}; fi`;
 
 	return {
-		exitTrap: `pi_subagent_status=$?; if [ ! -f ${sentinelPath} ]; then printf "__SUBAGENT_DONE_%s__\\n" "$pi_subagent_status" > ${sentinelPath}; fi`,
-		direct: `pi_subagent_status=$?; trap - EXIT; printf "__SUBAGENT_DONE_%s__\\n" "$pi_subagent_status" > ${sentinelPath}`,
+		exitTrap: `${keepStatus}; ${writeUnlessWritten}`,
+		direct: `${keepStatus}; trap - EXIT; ${writeSentinel}`,
 	} satisfies InteractiveSentinelShellCommands;
 }

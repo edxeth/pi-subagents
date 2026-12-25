@@ -1,9 +1,7 @@
 import { once } from "node:events";
-import {
-	type BackgroundLaunchRuntime,
-	launchBackgroundSubagentWithRuntime,
-} from "../../src/launch/process/background.ts";
+import { launchBackgroundSubagentWithRuntime } from "../../src/launch/process/background.ts";
 import { type InteractiveLaunchRuntime, launchInteractiveSubagent } from "../../src/launch/process/interactive.ts";
+import type { LaunchRuntime } from "../../src/launch/process/running-record.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { type WorktreeRecord, writeRecord } from "../../src/worktree/record.ts";
 import { assert, createTestDir, writeExecutable } from "./index.ts";
@@ -23,7 +21,7 @@ export function startWriter(mode: "background" | "interactive", extra = "") {
 	return fixture;
 }
 
-export const RECORD_HOLDING_RUNTIME: BackgroundLaunchRuntime = {
+export const RECORD_HOLDING_RUNTIME: LaunchRuntime = {
 	getContextWindow: () => undefined,
 	writeWorktreeRecord: (folder, record) => heldWrite(folder, record),
 };

@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { traceSubagentLaunch } from "./trace.ts";
 
 export type LauncherState = { kind: "waiting" } | { kind: "linked" } | { kind: "gone"; exitCode: number | undefined };
 
@@ -169,7 +170,12 @@ export function openLauncherLink(token: string, socketRoots: readonly string[] =
 
 	try {
 		links = launcherLinks(socketRoots);
-	} catch {
+	} catch (error) {
+		traceSubagentLaunch("launcher-link.unavailable", {
+			token,
+			error: error instanceof Error ? error.message : String(error),
+		});
+
 		return undefined;
 	}
 

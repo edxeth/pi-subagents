@@ -1,5 +1,4 @@
 import { join, resolve } from "node:path";
-import { shellEscape } from "../mux.ts";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { getEntries } from "../session/session.ts";
@@ -35,10 +34,6 @@ export function getResumeCwd(metadata: StoredSubagentLaunchMetadata | undefined)
 	if (worktree) return join(worktree.worktreePath, worktree.relativeCwd);
 
 	return metadata?.cwd || undefined;
-}
-
-export function buildShellChangeDirectoryPrefix(cwd: string | undefined) {
-	return cwd ? `cd ${shellEscape(cwd)} && ` : "";
 }
 
 const PARENT_CLOSE_POLICY_SCHEMA = Type.Union([Type.Literal("terminate"), Type.Literal("continue")]);

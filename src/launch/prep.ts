@@ -19,11 +19,7 @@ import { assertStoredPolicyValid } from "../session/launch-metadata-reader.ts";
 import { buildAppendSystemInheritancePlan } from "./append-system.ts";
 import { buildChildLaunchPlan, type ChildLaunchPlan, type ModelRegistryLike } from "./child-launch-plan.ts";
 import { getExtensionLaunchArgs } from "./extensions.ts";
-import {
-	getFlagsLaunchArgs,
-	getPersistedApprovalLaunchArgs,
-	persistedChildTrustsProject,
-} from "./process/child-project-trust.ts";
+import { childTrustsProject, getApprovalLaunchArgs, getFlagsLaunchArgs } from "./process/child-project-trust.ts";
 import { parseEnvString } from "./process/env.ts";
 import { getLaunchEnvCollisions } from "./launch-overrides.ts";
 import { openParentInbox } from "../messaging/parent-inbox.ts";
@@ -162,7 +158,7 @@ export async function getPersistedSessionParityArgs(
 	if (metadata.noContextFiles) args.push("--no-context-files");
 	args.push(...getSubagentToolLaunchArgs(metadata.tools, new Set(metadata.denyTools), spawningAllowed));
 	args.push(...(await getPersistedSkillLaunchArgs(metadata, modeOverride ?? metadata.mode)));
-	args.push(...getPersistedApprovalLaunchArgs(metadata, modeOverride ?? metadata.mode));
+	args.push(...getApprovalLaunchArgs(metadata, modeOverride ?? metadata.mode));
 	args.push(...getFlagsLaunchArgs(metadata.flags));
 
 	return args;
@@ -171,7 +167,7 @@ export async function getPersistedSessionParityArgs(
 async function getPersistedSkillLaunchArgs(metadata: StoredSubagentLaunchMetadata, mode: ResumeMode) {
 	const sourceCwd = metadata.cwd ?? process.cwd();
 	const agentDir = persistedUserAgentConfigDir(metadata) ?? getAgentConfigDir();
-	const projectTrusted = persistedChildTrustsProject(metadata, mode);
+	const projectTrusted = childTrustsProject(metadata, mode);
 
 	const plan = await buildSkillLaunchPlan(
 		metadata.skills,

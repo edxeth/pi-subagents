@@ -1,38 +1,20 @@
-import { launchAddresses, placeChildInSurface, stampRunStart } from "../child-launch-env.ts";
-import { renameSync } from "node:fs";
-import { getSubagentDisplayTitle } from "../../agents/titles.ts";
-import { createSurface, sendShellCommand, sendShellCommandToNewSurface } from "../../mux.ts";
+import { createSurface, sendShellCommandToNewSurface } from "../../mux.ts";
 import { clearSubagentExitSidecar } from "../../session/exit-sidecar.ts";
-import { buildPiPromptArgs, getDoneSentinelFile } from "../../session/session-files.ts";
-import type { PersistedSubagentLaunchMetadata } from "../../session/session-files.ts";
-import { getSubagentToolLaunchArgs } from "../../tools/policy.ts";
+import { getDoneSentinelFile } from "../../session/session-files.ts";
 import type { RunningSubagent, SubagentParamsInput, SurfaceOwner } from "../../types.ts";
-import { buildAppendSystemInheritancePlan, type AppendSystemInheritancePlan } from "../append-system.ts";
+import {
+	ChildMayHaveStartedError,
+	type LaunchedChildWorktree,
+	runDiscardingOnFailure,
+} from "../../worktree/lifecycle/worktree-launch.ts";
+import { placeChildInSurface } from "../child-launch-env.ts";
 import { type CoordinatedSubagentLaunch, coordinateSubagentLaunch } from "../launch-coordinator.ts";
-import { getApprovalLaunchArgs, getFlagsLaunchArgs } from "./child-project-trust.ts";
+import type { SubagentLaunchContext } from "../prep.ts";
+import { buildChildPiArgs, writeChildTask } from "./child-pi-args.ts";
+import { withdrawEnvCapsule } from "./env-capsule.ts";
 import { forgetLauncherLink } from "./launcher-link.ts";
-import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from "./shell-command.ts";
-import {
-	resolveSubagentNoContextFiles,
-	resolveSubagentParentClosePolicy,
-	resolveSubagentReportContextUsage,
-	resolveSubagentTimeoutState,
-	resolveSubagentIdleAlert,
-} from "../policy.ts";
-import {
-	getPreparedExtensionLaunchArgs,
-	getPreparedModelArgs,
-	getPreparedDirectTask,
-	getPreparedRoleBlock,
-	getPreparedSessionLaunchArgs,
-	getPreparedSkillInjection,
-	isPreparedChildSpawningAllowed,
-	type PreparedSubagentLaunch,
-	type SubagentLaunchContext,
-} from "../prep.ts";
-import { writeSystemPromptArtifact, writeTaskArtifact } from "../prompt-artifacts.ts";
-import { siblingRosterLine } from "../sibling-roster.ts";
-import { expandSubagentTask } from "../task-expansion.ts";
+import { type LaunchRuntime, newRunId, newRunningRecord, startRunClock } from "./running-record.ts";
+import { buildInteractiveShellCommand, type InteractiveShellCommand } from "./shell-command.ts";
 import {
 	awaitSpawnAcknowledgement,
 	type LaunchFiles,
@@ -40,281 +22,40 @@ import {
 	SYSTEM_LAUNCH_FILES,
 } from "./spawn-acknowledgement.ts";
 import { traceSubagentLaunch } from "./trace.ts";
-import {
-	ChildMayHaveStartedError,
-	type LaunchedChildWorktree,
-	runDiscardingOnFailure,
-	runningChildWorktree,
-} from "../../worktree/lifecycle/worktree-launch.ts";
 
-export interface InteractiveLaunchRuntime {
-	getContextWindow(model: string | undefined): number | undefined;
+export interface InteractiveLaunchRuntime extends LaunchRuntime {
 	getShellReadyDelayMs(): number;
 	getSpawnAcknowledgementTimeoutMs?(): number;
 	launchFiles?: LaunchFiles;
 }
 
-interface PanePromptInstructions {
-	modeHint: string;
-	summaryInstruction: string;
+interface PaneDelivery {
+	surface: string;
+	shell: InteractiveShellCommand;
+	worktree: LaunchedChildWorktree | undefined;
+	runtime: InteractiveLaunchRuntime;
 }
 
-function interactiveLifecycleInstructions(prepared: PreparedSubagentLaunch) {
-	if (prepared.autoExit) {
-		return {
-			modeHint: "Complete your task autonomously.",
-			summaryInstruction: "Your FINAL assistant message should summarize what you accomplished.",
-		} satisfies PanePromptInstructions;
-	}
-
-	return {
-		modeHint:
-			"Manual lifecycle: the operator must close this foreground pane when done. Stay in this pane and wait for the operator to interact with you. Do not exit on your own. The operator can interact with you at any time.",
-		summaryInstruction:
-			"After writing your response, stay in this pane for operator interaction. Do not exit. The operator will close the pane when finished.",
-	} satisfies PanePromptInstructions;
-}
-
-async function interactiveTask(
-	params: SubagentParamsInput,
-	prepared: PreparedSubagentLaunch,
-	ctx: SubagentLaunchContext,
-	directTask: boolean,
-	envVars: Record<string, string>,
-) {
-	const { modeHint, summaryInstruction } = interactiveLifecycleInstructions(prepared);
-	const roster = siblingRosterLine(prepared.agentDefs, params.agent, envVars, prepared.denySet);
-
-	const roleBlock = getPreparedRoleBlock(prepared);
-
-	const expandedTask = await expandSubagentTask(params.task, {
-		enabled: prepared.agentDefs?.taskExpansion === "shell",
-		cwd: prepared.runtimePaths.effectiveCwd ?? ctx.cwd,
-	});
-
-	let fullTask = directTask
-		? getPreparedDirectTask(prepared, `${expandedTask}${roster}`)
-		: `${roleBlock}\n\n${modeHint}\n\n${expandedTask}${roster}\n\n${summaryInstruction}`;
-
-	const skillInjection = getPreparedSkillInjection(prepared);
-
-	if (skillInjection) fullTask = `${skillInjection}\n\n${fullTask}`;
-
-	return fullTask;
-}
-
-function pushAppendSystemPromptArgs(
-	piArgs: string[],
-	plan: AppendSystemInheritancePlan,
-	params: SubagentParamsInput,
-	ctx: SubagentLaunchContext,
-) {
-	for (let i = 0; i < plan.promptArgs.length; i += 2) {
-		const flag = plan.promptArgs[i];
-		const text = plan.promptArgs[i + 1] ?? "";
-
-		const value =
-			flag === "--system-prompt" && plan.agentSystemPrompt !== undefined
-				? writeSystemPromptArtifact(params.name, plan.agentSystemPrompt, ctx)
-				: text;
-
-		piArgs.push(flag, value);
-	}
-}
-
-function interactivePiArgs(
-	prepared: PreparedSubagentLaunch,
-	params: SubagentParamsInput,
-	ctx: SubagentLaunchContext,
-	launch: Pick<CoordinatedSubagentLaunch, "launchMetadata" | "skillLaunchArgs">,
-) {
-	const piArgs = getPreparedSessionLaunchArgs(prepared);
-
-	piArgs.push(...getPreparedExtensionLaunchArgs(prepared));
-
-	piArgs.push(...getPreparedModelArgs(prepared));
-
-	if (resolveSubagentNoContextFiles(prepared.agentDefs)) piArgs.push("--no-context-files");
-
-	const appendSystemPlan = buildAppendSystemInheritancePlan(
-		prepared.runtimePaths.effectiveAgentConfigDir,
-		launch.launchMetadata,
-	);
-
-	pushAppendSystemPromptArgs(piArgs, appendSystemPlan, params, ctx);
-	piArgs.push(...getApprovalLaunchArgs(prepared.agentDefs, "interactive"));
-	piArgs.push(
-		...getSubagentToolLaunchArgs(prepared.effectiveTools, prepared.denySet, isPreparedChildSpawningAllowed(prepared)),
-	);
-	piArgs.push(...launch.skillLaunchArgs);
-	piArgs.push(...getFlagsLaunchArgs(prepared.agentDefs?.flags));
-
-	return piArgs;
-}
-
-function interactiveEnvVars(
-	launch: Awaited<ReturnType<typeof coordinateSubagentLaunch>>,
-	prepared: PreparedSubagentLaunch,
-	surface: string,
-	startTime: number,
-) {
-	const envVars = { ...launch.envVars };
-	placeChildInSurface(envVars, surface);
-
-	if (prepared.agentDefs?.timeout || prepared.agentDefs?.idleTimeout) {
-		stampRunStart(envVars, startTime);
-	}
-
-	return envVars;
-}
-
-type CapsuleWithdrawal = { withdrawn: false } | { withdrawn: true; leftover: string | undefined };
-
-function withdrawCapsule(capsulePath: string, files: LaunchFiles) {
-	const withdrawn = `${capsulePath}.withdrawn`;
-
+function sendLaunchCommand({ surface, shell, worktree, runtime }: PaneDelivery) {
 	try {
-		renameSync(capsulePath, withdrawn);
-	} catch {
-		return { withdrawn: false } satisfies CapsuleWithdrawal;
-	}
-
-	try {
-		files.remove(withdrawn);
-	} catch (error) {
-		return {
-			withdrawn: true,
-			leftover: `removing the withdrawn launch capsule ${withdrawn} also failed: ${error instanceof Error ? error.message : String(error)}`,
-		} satisfies CapsuleWithdrawal;
-	}
-
-	return { withdrawn: true, leftover: undefined } satisfies CapsuleWithdrawal;
-}
-
-function sendLaunchCommand(
-	surface: string,
-	command: string,
-	surfacePreCreated: boolean,
-	options: { worktreeLaunch: boolean; capsulePath: string; runtime: InteractiveLaunchRuntime },
-) {
-	try {
-		if (surfacePreCreated) sendShellCommand(surface, command);
-		else sendShellCommandToNewSurface(surface, command);
+		sendShellCommandToNewSurface(surface, shell.command);
 	} catch (error) {
 		const sendFailure = error instanceof Error ? error.message : String(error);
-		const withdrawal = withdrawCapsule(options.capsulePath, options.runtime.launchFiles ?? SYSTEM_LAUNCH_FILES);
+		const withdrawal = withdrawEnvCapsule(shell.capsulePath, runtime.launchFiles ?? SYSTEM_LAUNCH_FILES);
 
 		if (withdrawal.withdrawn && withdrawal.leftover !== undefined) {
 			throw new Error(`${sendFailure}; ${withdrawal.leftover}`, { cause: error });
 		}
 
-		if (withdrawal.withdrawn || !options.worktreeLaunch) throw error;
+		if (withdrawal.withdrawn || !worktree) throw error;
 
 		throw new ChildMayHaveStartedError(sendFailure, { cause: error });
 	}
 }
 
-async function openInteractiveSurface(options: {
-	surface: string;
-	command: string;
-	surfacePreCreated: boolean;
-	runtime: InteractiveLaunchRuntime;
-	id: string;
-	params: SubagentParamsInput;
-	sessionFile: string;
-	doneSentinelFile: string;
-	piArgs: string[];
-	capsulePath: string;
-	envKeys: string[];
-	dispose: () => void;
-	worktreeLaunch: boolean;
-}) {
-	const { surface, command, surfacePreCreated, runtime } = options;
-
-	try {
-		traceSubagentLaunch("interactive.surface", {
-			id: options.id,
-			name: options.params.name,
-			surface,
-			surfacePreCreated,
-		});
-
-		if (!surfacePreCreated) {
-			await new Promise<void>((resolve) => setTimeout(resolve, runtime.getShellReadyDelayMs()));
-		}
-
-		traceSubagentLaunch("interactive.send", {
-			id: options.id,
-			name: options.params.name,
-			surface,
-			sessionFile: options.sessionFile,
-			doneSentinelFile: options.doneSentinelFile,
-			piArgs: options.piArgs,
-			capsulePath: options.capsulePath,
-			envKeys: options.envKeys,
-		});
-
-		sendLaunchCommand(surface, command, surfacePreCreated, options);
-
-		return surface;
-	} catch (error) {
-		options.dispose();
-		throw error;
-	}
-}
-
-function isAsyncLaunch(params: SubagentParamsInput) {
-	return params.async ?? !(params.blocking ?? false);
-}
-
-function interactiveDeliveryFlags(params: SubagentParamsInput, prepared: PreparedSubagentLaunch) {
-	return {
-		blocking: params.blocking ?? false,
-		async: isAsyncLaunch(params),
-		autoExit: prepared.autoExit ?? false,
-	};
-}
-
-async function resolveSurface(
-	options: { surface?: string },
-	surfaceName: string,
-	launchMetadata: PersistedSubagentLaunchMetadata,
-	owner: SurfaceOwner,
-) {
-	if (options.surface) return { surfacePreCreated: true, surface: options.surface };
-
-	const surface = await createSurface(surfaceName, {
-		policy: launchMetadata.herdrPlacementPolicy,
-		parentClosePolicy: launchMetadata.parentClosePolicy,
-		owner,
-	});
-
-	return { surfacePreCreated: false, surface };
-}
-
-function interactiveShellCommandInput(
-	launch: Awaited<ReturnType<typeof coordinateSubagentLaunch>>,
-	prepared: PreparedSubagentLaunch,
-	piArgs: string[],
-	envVars: Record<string, string>,
-	doneSentinelFile: string,
-) {
-	const shellCommandInput: InteractiveShellCommandInput = {
-		cwd: launch.forcedCwd ?? prepared.runtimePaths.effectiveCwd ?? undefined,
-		piArgs,
-		envOverrides: envVars,
-		denyEnv: prepared.agentDefs?.denyEnv,
-		doneSentinelFile,
-	};
-
-	if (launch.worktree) shellCommandInput.acknowledgeSpawn = true;
-
-	return shellCommandInput;
-}
-
 async function confirmWorktreeChildStarted(
 	worktree: LaunchedChildWorktree,
-	params: SubagentParamsInput,
+	agent: string | undefined,
 	doneSentinelFile: string,
 	runtime: InteractiveLaunchRuntime,
 ) {
@@ -323,18 +64,18 @@ async function confirmWorktreeChildStarted(
 
 	if (acknowledgement.outcome === "unconfirmed") {
 		console.warn(
-			`[pi-subagents] could not confirm that the pane started the child of agent "${params.agent}" (${acknowledgement.reason}); its child worktree ${worktree.created.worktreePath}, branch ${worktree.created.branch}, records, and claim are kept`,
+			`[pi-subagents] could not confirm that the pane started the child of agent "${agent}" (${acknowledgement.reason}); its child worktree ${worktree.created.worktreePath}, branch ${worktree.created.branch}, records, and claim are kept`,
 		);
 
 		return;
 	}
 
 	if (acknowledgement.cleanupWarning) {
-		console.warn(`[pi-subagents] spawn acknowledgement of agent "${params.agent}": ${acknowledgement.cleanupWarning}`);
+		console.warn(`[pi-subagents] spawn acknowledgement of agent "${agent}": ${acknowledgement.cleanupWarning}`);
 	}
 
 	if (acknowledgement.outcome === "failed") {
-		throw new Error(`The pane could not start the child of agent "${params.agent}": ${acknowledgement.error}`);
+		throw new Error(`The pane could not start the child of agent "${agent}": ${acknowledgement.error}`);
 	}
 }
 
@@ -342,96 +83,85 @@ export async function launchInteractiveSubagent(
 	params: SubagentParamsInput,
 	ctx: SubagentLaunchContext,
 	runtime: InteractiveLaunchRuntime,
-	options?: { surface?: string },
 ) {
-	const id = Math.random().toString(16).slice(2, 10);
 	const surfaceOwner = { sessionId: ctx.sessionManager.getSessionId(), title: ctx.sessionManager.getSessionName?.() };
-
-	const launch = await coordinateSubagentLaunch(params, ctx, {
-		mode: "interactive",
-	});
+	const launch = await coordinateSubagentLaunch(params, ctx, { mode: "interactive" });
 
 	return runDiscardingOnFailure(launch.worktree, () =>
-		startInteractiveChild(launch, { id, params, ctx, runtime, options, surfaceOwner }),
+		startInteractiveChild(launch, params, ctx, runtime, surfaceOwner),
 	);
-}
-
-interface InteractiveStart {
-	id: string;
-	params: SubagentParamsInput;
-	ctx: SubagentLaunchContext;
-	runtime: InteractiveLaunchRuntime;
-	options: { surface?: string } | undefined;
-	surfaceOwner: SurfaceOwner;
 }
 
 async function startInteractiveChild(
 	launch: CoordinatedSubagentLaunch,
-	{ id, params, ctx, runtime, options, surfaceOwner }: InteractiveStart,
+	params: SubagentParamsInput,
+	ctx: SubagentLaunchContext,
+	runtime: InteractiveLaunchRuntime,
+	surfaceOwner: SurfaceOwner,
 ) {
-	const { prepared, sessionMode, noSession, directTask } = launch;
+	const { prepared, launchMetadata, directTask, envVars, worktree } = launch;
+	const sessionFile = prepared.subagentSessionFile;
+	const id = newRunId();
+	const trace = { id, name: params.name };
 	traceSubagentLaunch("interactive.prepared", {
-		id,
-		name: params.name,
+		...trace,
 		agent: params.agent,
-		sessionMode,
-		sessionFile: prepared.subagentSessionFile,
+		sessionMode: launch.sessionMode,
+		sessionFile,
 		cwd: prepared.runtimePaths.effectiveCwd,
 		model: prepared.effectiveModelRef,
 		skills: prepared.effectiveSkills,
 		injectSkills: prepared.effectiveInjectSkills,
 	});
-	const surfaceName = prepared.sessionTitle ?? params.name;
-	const doneSentinelFile = getDoneSentinelFile(prepared.subagentSessionFile, id);
-	const fullTask = await interactiveTask(params, prepared, ctx, directTask, launch.envVars);
-	const piArgs = interactivePiArgs(prepared, params, ctx, launch);
-	const startTime = Date.now();
 
-	const { surfacePreCreated, surface: resolvedSurface } = await resolveSurface(
-		options ?? {},
-		surfaceName,
-		launch.launchMetadata,
-		surfaceOwner,
-	);
+	const { taskArg } = await writeChildTask(launch, params, ctx);
+	const piArgs = buildChildPiArgs(launch, params, ctx, taskArg);
+	const startTime = startRunClock(launch);
 
-	const envVars = interactiveEnvVars(launch, prepared, resolvedSurface, startTime);
-	const taskArg = `@${writeTaskArtifact(params.name, fullTask, ctx)}`;
-	const promptArgs = buildPiPromptArgs([], taskArg, directTask);
-	traceSubagentLaunch("interactive.promptArgs", {
-		id,
-		name: params.name,
-		directTask,
-		taskArg,
-		promptArgs,
+	const surface = await createSurface(prepared.sessionTitle ?? params.name, {
+		policy: launchMetadata.herdrPlacementPolicy,
+		parentClosePolicy: launchMetadata.parentClosePolicy,
+		owner: surfaceOwner,
 	});
-	piArgs.push(...promptArgs);
 
-	const { launchEntryCount } = launch;
-	clearSubagentExitSidecar(prepared.subagentSessionFile);
+	placeChildInSurface(envVars, surface);
+	clearSubagentExitSidecar(sessionFile);
 
-	const shellCommandInput = interactiveShellCommandInput(launch, prepared, piArgs, envVars, doneSentinelFile);
+	const doneSentinelFile = getDoneSentinelFile(sessionFile, id);
 
-	const { command, capsulePath, dispose } = buildInteractiveShellCommand(shellCommandInput);
-
-	const surface = await openInteractiveSurface({
-		surface: resolvedSurface,
-		command,
-		surfacePreCreated,
-		runtime,
-		id,
-		params,
-		sessionFile: prepared.subagentSessionFile,
-		doneSentinelFile,
+	const shell = buildInteractiveShellCommand({
+		cwd: launch.forcedCwd ?? prepared.runtimePaths.effectiveCwd ?? undefined,
 		piArgs,
-		capsulePath,
-		envKeys: Object.keys(envVars).toSorted(),
-		dispose,
-		worktreeLaunch: launch.worktree !== undefined,
+		envOverrides: envVars,
+		denyEnv: prepared.agentDefs?.denyEnv,
+		doneSentinelFile,
+		acknowledgeSpawn: worktree !== undefined,
 	});
 
-	if (launch.worktree) {
+	try {
+		traceSubagentLaunch("interactive.surface", { ...trace, surface });
+		await new Promise<void>((resolve) => setTimeout(resolve, runtime.getShellReadyDelayMs()));
+
+		traceSubagentLaunch("interactive.send", {
+			...trace,
+			surface,
+			sessionFile,
+			doneSentinelFile,
+			directTask,
+			piArgs,
+			capsulePath: shell.capsulePath,
+			envKeys: Object.keys(envVars).toSorted(),
+		});
+
+		sendLaunchCommand({ surface, shell, worktree, runtime });
+	} catch (error) {
+		shell.dispose();
+		throw error;
+	}
+
+	if (worktree) {
 		try {
-			await confirmWorktreeChildStarted(launch.worktree, params, doneSentinelFile, runtime);
+			await confirmWorktreeChildStarted(worktree, params.agent, doneSentinelFile, runtime);
 		} catch (error) {
 			forgetLauncherLink(doneSentinelFile);
 			throw error;
@@ -439,34 +169,11 @@ async function startInteractiveChild(
 	}
 
 	const running: RunningSubagent = {
-		id,
-		name: params.name,
-		task: params.task,
-		title: getSubagentDisplayTitle(params),
-		agent: params.agent,
-		mode: "interactive",
-		executionState: "running",
-		deliveryState: "detached",
-		parentClosePolicy: resolveSubagentParentClosePolicy(prepared.agentDefs),
-		...interactiveDeliveryFlags(params, prepared),
-		noSession,
-		reportContextUsage: resolveSubagentReportContextUsage(prepared.agentDefs),
-		...resolveSubagentTimeoutState(prepared.agentDefs),
-		...resolveSubagentIdleAlert(prepared.agentDefs?.idleAlert),
+		...newRunningRecord(params, launch, { id, startTime }, runtime),
 		surface,
 		surfaceOwner,
-		herdrPlacementPolicy: launch.launchMetadata.herdrPlacementPolicy,
-		startTime,
-		sessionFile: prepared.subagentSessionFile,
-		launchEntryCount,
-		modelContextWindow: runtime.getContextWindow(prepared.effectiveModel),
-		model: prepared.effectiveModel,
-		modelRef: prepared.effectiveModelRef,
-		launchMetadata: launch.launchMetadata,
-		...launchAddresses(launch.envVars),
+		herdrPlacementPolicy: launchMetadata.herdrPlacementPolicy,
 		doneSentinelFile,
-		worktree: runningChildWorktree(launch.worktree),
-		worktreeFallback: launch.worktreeFallback,
 	};
 
 	return running;

@@ -1,15 +1,18 @@
-import { chmodSync, mkdtempSync, readdirSync, rmSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import type { LauncherLinkAddress } from "./launcher-link.ts";
+import type { LaunchFiles } from "./spawn-acknowledgement.ts";
+import { traceSubagentLaunch } from "./trace.ts";
 
+// WARNING: run-child.mjs is read from disk at each launch, also by a parent that still runs older code: only add fields.
 export interface EnvCapsule {
 	command: string;
 	args: string[];
 	cwd?: string;
 	parentEnv: Record<string, string>;
 	overrides: Record<string, string>;
-	paneIdentityKeys: string[];
+	paneIdentityKeys: readonly string[];
 	processIdFile?: string;
 	spawnedFile?: string;
 	spawnFailedFile?: string;
@@ -21,70 +24,96 @@ export interface EnvCapsule {
 	link?: LauncherLinkAddress;
 }
 
-export const ENV_CAPSULE_DIR_PREFIX = "pi-subagent-env-";
+const CAPSULE_FOLDER_PREFIX = "pi-subagent-env-";
 
-const ENV_CAPSULE_FILE_NAME = "capsule.json";
+const CAPSULE_FILE_NAME = "capsule.json";
 
-export const DEFAULT_ENV_CAPSULE_MAX_AGE_MS = 60 * 60 * 1000;
+const CAPSULE_MAX_AGE_MS = 60 * 60 * 1000;
 
-const ENV_CAPSULE_ROOT_ENV = "PI_SUBAGENT_ENV_CAPSULE_DIR";
+const CAPSULE_ROOT_ENV = "PI_SUBAGENT_ENV_CAPSULE_DIR";
 
-function resolveEnvCapsuleRoot() {
-	const redirect = process.env[ENV_CAPSULE_ROOT_ENV]?.trim();
-
-	return redirect || tmpdir();
+function traceCapsuleFailure(event: string, path: string, reason: string) {
+	traceSubagentLaunch(event, { path, error: reason });
 }
 
-export function sweepStaleEnvCapsules(maxAgeMs = DEFAULT_ENV_CAPSULE_MAX_AGE_MS, dir = tmpdir()) {
+function sweepStaleCapsuleFolders(root: string) {
 	let entries: string[];
 
 	try {
-		entries = readdirSync(dir);
-	} catch {
-		return 0;
+		entries = readdirSync(root);
+	} catch (error) {
+		traceCapsuleFailure("env-capsule.sweep-failed", root, error instanceof Error ? error.message : String(error));
+
+		return;
 	}
 
-	const cutoff = Date.now() - maxAgeMs;
-	let removed = 0;
+	const cutoff = Date.now() - CAPSULE_MAX_AGE_MS;
 
 	for (const entry of entries) {
-		if (!entry.startsWith(ENV_CAPSULE_DIR_PREFIX)) continue;
-		const path = join(dir, entry);
+		if (!entry.startsWith(CAPSULE_FOLDER_PREFIX)) continue;
+		const path = join(root, entry);
 
 		try {
 			const stats = statSync(path);
 
-			if (stats.isDirectory() && stats.mtimeMs < cutoff) {
-				rmSync(path, { recursive: true, force: true });
-				removed++;
-			}
-		} catch {}
+			if (stats.isDirectory() && stats.mtimeMs < cutoff) rmSync(path, { recursive: true, force: true });
+		} catch (error) {
+			traceCapsuleFailure("env-capsule.sweep-failed", path, error instanceof Error ? error.message : String(error));
+		}
+	}
+}
+
+export function createCapsuleFolder() {
+	const root = process.env[CAPSULE_ROOT_ENV]?.trim() || tmpdir();
+	sweepStaleCapsuleFolders(root);
+
+	return mkdtempSync(join(root, CAPSULE_FOLDER_PREFIX));
+}
+
+export function removeCapsuleFolder(folder: string) {
+	try {
+		rmSync(folder, { recursive: true, force: true });
+	} catch (error) {
+		traceCapsuleFailure("env-capsule.remove-failed", folder, error instanceof Error ? error.message : String(error));
+	}
+}
+
+export function writeEnvCapsule(capsule: EnvCapsule, folder = createCapsuleFolder()) {
+	const capsulePath = join(folder, CAPSULE_FILE_NAME);
+
+	try {
+		writeFileSync(capsulePath, `${JSON.stringify(capsule)}\n`, { mode: 0o600 });
+	} catch (error) {
+		removeCapsuleFolder(folder);
+		throw error;
 	}
 
-	return removed;
+	return capsulePath;
 }
 
 export function disposeEnvCapsule(capsulePath: string) {
-	try {
-		unlinkSync(capsulePath);
-	} catch {}
-
-	const dir = dirname(capsulePath);
-
-	if (!basename(dir).startsWith(ENV_CAPSULE_DIR_PREFIX)) return;
-
-	try {
-		rmdirSync(dir);
-	} catch {}
+	removeCapsuleFolder(dirname(capsulePath));
 }
 
-export function writeEnvCapsule(capsule: EnvCapsule, dir = tmpdir()) {
-	const root = dir === tmpdir() ? resolveEnvCapsuleRoot() : dir;
-	sweepStaleEnvCapsules(DEFAULT_ENV_CAPSULE_MAX_AGE_MS, root);
-	const capsuleDir = mkdtempSync(join(root, ENV_CAPSULE_DIR_PREFIX));
-	const capsulePath = join(capsuleDir, ENV_CAPSULE_FILE_NAME);
-	writeFileSync(capsulePath, `${JSON.stringify(capsule)}\n`, { mode: 0o600 });
-	chmodSync(capsulePath, 0o600);
+type CapsuleWithdrawal = { withdrawn: false } | { withdrawn: true; leftover: string | undefined };
 
-	return capsulePath;
+export function withdrawEnvCapsule(capsulePath: string, files: Pick<LaunchFiles, "remove">) {
+	const withdrawn = `${capsulePath}.withdrawn`;
+
+	try {
+		renameSync(capsulePath, withdrawn);
+	} catch {
+		return { withdrawn: false } satisfies CapsuleWithdrawal;
+	}
+
+	try {
+		files.remove(withdrawn);
+	} catch (error) {
+		return {
+			withdrawn: true,
+			leftover: `removing the withdrawn launch capsule ${withdrawn} also failed: ${error instanceof Error ? error.message : String(error)}`,
+		} satisfies CapsuleWithdrawal;
+	}
+
+	return { withdrawn: true, leftover: undefined } satisfies CapsuleWithdrawal;
 }

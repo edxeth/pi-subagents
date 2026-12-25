@@ -9,7 +9,7 @@ type PromptMetadata = Pick<
 	"inheritAppendSystem" | "systemPromptMode" | "systemPrompt" | "boundarySystemPrompt"
 >;
 
-export interface AppendSystemInheritancePlan {
+interface AppendSystemInheritancePlan {
 	promptArgs: string[];
 	agentSystemPrompt: string | undefined;
 }

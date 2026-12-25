@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { clearSubagentExitSidecar, getSubagentExitSidecarPath } from "../session/exit-sidecar.ts";
+import { parseInteractiveSentinel } from "../launch/process/interactive-sentinel.ts";
 import { getInteractiveProcessFile } from "../session/interactive-process.ts";
 import {
 	isJsonObject,
@@ -177,9 +178,9 @@ export function readDoneSentinel(doneSentinelFile: string) {
 		throw error;
 	}
 
-	const fileMatch = fileText.match(/__SUBAGENT_DONE_(\d+)__/);
+	const exitCode = parseInteractiveSentinel(fileText);
 
-	return fileMatch ? sentinelResult(parseInt(fileMatch[1], 10)) : null;
+	return exitCode === undefined ? null : sentinelResult(exitCode);
 }
 
 export interface PollProbes {
@@ -269,9 +270,9 @@ export async function pollForExit(
 		if (signal.aborted) throw abortedError();
 
 		if (screen !== undefined) {
-			const match = screen.match(/__SUBAGENT_DONE_(\d+)__/);
+			const exitCode = parseInteractiveSentinel(screen);
 
-			if (match) return sentinelResult(parseInt(match[1], 10));
+			if (exitCode !== undefined) return sentinelResult(exitCode);
 			readFailures = 0;
 		} else {
 			const error = readError;

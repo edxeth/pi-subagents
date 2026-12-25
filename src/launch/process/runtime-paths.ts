@@ -1,8 +1,8 @@
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { getAgentConfigDir } from "../../agents/config-dir.ts";
 import type { AgentDefaults } from "../../agents/definitions.ts";
-import { getAgentConfigDir } from "../../agents/definitions.ts";
 import type { SubagentParamsInput } from "../../types.ts";
 import type { StoredSubagentLaunchMetadata } from "../../session/session-files.ts";
 import { expandHomeDir, getEnvAgentConfigDir } from "./env.ts";
@@ -46,6 +46,7 @@ export interface ResolvedSubagentRuntimePaths {
 	sessionDir: string;
 }
 
+// WARNING: mirrors Pi's getDefaultSessionDir (core/session-manager), which it does not export: same name, and the folder exists afterwards.
 function getDefaultSessionDirFor(cwd: string, agentConfigDir: string) {
 	const safePath = `--${cwd.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
 	const sessionDir = join(agentConfigDir, "sessions", safePath);

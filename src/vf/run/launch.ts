@@ -5,6 +5,7 @@ import { isJsonObject, parseJson, readJsonString } from "../../session/session-j
 import type { AgentDefaults } from "../../agents/definitions.ts";
 import { buildParentEnvSnapshot } from "../../launch/process/child-env.ts";
 import { buildBackgroundLaunchPlan } from "../../launch/process/background.ts";
+import type { ChildTask } from "../../launch/process/child-pi-args.ts";
 import type { SubagentLaunchContext } from "../../launch/prep.ts";
 import { ChildWorktreeError } from "../../worktree/errors.ts";
 import type { Checkout } from "../../worktree/paths.ts";
@@ -281,8 +282,7 @@ async function planVerifiedCandidates(
 	source: AttemptSource,
 ) {
 	const specs: VerifiedCandidateSpec[] = [];
-	let frozenTaskArg: string | undefined;
-	let frozenFullTask: string | undefined;
+	let frozenTask: ChildTask | undefined;
 	let fullTask = "";
 	let piCommand = "";
 	let baseEnv: Record<string, string> | undefined;
@@ -301,9 +301,7 @@ async function planVerifiedCandidates(
 
 		// oxlint-disable-next-line no-await-in-loop -- sequential: each plan depends on candidate 1's frozen task.
 		const plan = await buildBackgroundLaunchPlan(candidateParams, candidateCtx, {
-			frozenTaskArg,
-			frozenFullTask,
-			spawningDenied: true,
+			frozenTask,
 			provisionedWorktree: attemptWorktree(attempt, source.snapshot.launchSnapshot, source.checkout.topLevel),
 			verifierRun: { runId: run.runId, index },
 		});
@@ -316,8 +314,7 @@ async function planVerifiedCandidates(
 		}
 
 		if (index === 1) {
-			frozenTaskArg = plan.taskArg;
-			frozenFullTask = plan.fullTask;
+			frozenTask = { fullTask: plan.fullTask, taskArg: plan.taskArg };
 			fullTask = plan.fullTask;
 			piCommand = plan.invocation.command;
 			piCommandArgs = deriveInvocationPrefix(plan);
@@ -345,7 +342,7 @@ async function planVerifiedCandidates(
 	}
 
 	return {
-		frozen: requireFanoutPlan(frozenTaskArg, baseEnv),
+		frozen: requireFanoutPlan(frozenTask?.taskArg, baseEnv),
 		specs,
 		modelRef,
 		fullTask,

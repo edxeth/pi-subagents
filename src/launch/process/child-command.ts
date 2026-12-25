@@ -101,10 +101,6 @@ export function childRunsParentPi(parent: ParentProcess = process) {
 	return !piCommandOverride() && getParentPiInvocation([], parent) !== undefined;
 }
 
-export function getSubagentChildProcessEnv(
-	_invocation: PiInvocation,
-	envVars: Record<string, string>,
-	denyPatterns: string[] = [],
-) {
+export function getSubagentChildProcessEnv(envVars: Record<string, string>, denyPatterns: string[] = []) {
 	return { ...buildParentEnvSnapshot(process.env, denyPatterns), ...envVars };
 }

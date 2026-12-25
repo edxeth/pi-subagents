@@ -1,6 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { type BackgroundLaunchRuntime, launchBackgroundSubagentWithRuntime } from "./launch/process/background.ts";
+import { launchBackgroundSubagentWithRuntime } from "./launch/process/background.ts";
 import { type InteractiveLaunchRuntime, launchInteractiveSubagent } from "./launch/process/interactive.ts";
+import type { LaunchRuntime } from "./launch/process/running-record.ts";
 import type { SubagentLaunchContext } from "./launch/prep.ts";
 import { cleanupNoSessionSessionFile } from "./launch/prep.ts";
 import { closeSurfaceAsync } from "./mux/io.ts";
@@ -153,7 +154,7 @@ export async function waitForSubagent(params: WaitParams, signal?: AbortSignal) 
 function getBackgroundLaunchRuntime() {
 	return {
 		getContextWindow: (modelRef) => widgetManager.resolveModelContextWindow(modelRef),
-	} satisfies BackgroundLaunchRuntime;
+	} satisfies LaunchRuntime;
 }
 
 export async function launchBackgroundSubagent(
@@ -189,12 +190,8 @@ function getInteractiveLaunchRuntime() {
 	} satisfies InteractiveLaunchRuntime;
 }
 
-export async function launchSubagent(
-	params: SubagentParamsInput,
-	ctx: SubagentLaunchContext,
-	options?: { surface?: string },
-) {
-	const running = await launchInteractiveSubagent(params, ctx, getInteractiveLaunchRuntime(), options);
+export async function launchSubagent(params: SubagentParamsInput, ctx: SubagentLaunchContext) {
+	const running = await launchInteractiveSubagent(params, ctx, getInteractiveLaunchRuntime());
 	runningSubagents.set(running.id, running);
 
 	return running;

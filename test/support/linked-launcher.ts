@@ -39,7 +39,7 @@ export function startLinkedLauncher(link: LauncherLinkAddress | undefined, child
 	};
 
 	if (link) capsule.link = link;
-	const capsulePath = writeEnvCapsule(capsule, root);
+	const capsulePath = writeEnvCapsule(capsule, createTestDir());
 
 	const launcher = spawn(process.execPath, [LAUNCHER_PATH, capsulePath], {
 		env: { PATH: process.env.PATH ?? "/usr/bin" },
