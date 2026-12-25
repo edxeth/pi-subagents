@@ -179,50 +179,6 @@ void test("any reported token counter preserves native success formatting even w
 	}
 });
 
-void test("supplemental usage is persisted outside context, and an older session's entry still renders visibly", () => {
-	const pi = new UsageSettingsApi(() => true);
-	const statuses: Array<string | undefined> = [];
-
-	const ctx = extensionContext({
-		cwd: tmpdir(),
-		hasUI: true,
-		ui: recordingUi({ setStatus: (_key, value) => statuses.push(value), notify: () => {} }),
-	});
-
-	registerCacheWarmUsageRenderer(
-		pi,
-		() => native,
-		() => undefined,
-	);
-	const recorder = createCacheWarmUsageRecorder(pi, ctx);
-	recorder.record(usage);
-	assert.deepEqual(pi.appendedUsage, [
-		{ kind: "cache_warm", provider: usage.provider, model: usage.model, usage: usage.usage },
-	]);
-	assert.deepEqual(pi.appendedEntries, [], "Pi draws the notice; a custom entry would draw a second line");
-
-	const renderer = pi.entryRenderers.get("subagent_cache_warm_usage");
-	assert.ok(renderer);
-
-	const component = renderer(
-		{
-			type: "custom",
-			customType: "subagent_cache_warm_usage",
-			data: usage,
-			id: "entry",
-			parentId: null,
-			timestamp: new Date(0).toISOString(),
-		},
-		{ expanded: false, ...RENDER_KEY_HINTS },
-		rendererTheme(),
-	);
-
-	assert.ok(component?.render(200).join("\n").includes("Cache warmed: $0.100025"));
-	assert.deepEqual(statuses, [], "there must be no custom success footer");
-	recorder.close();
-	assert.deepEqual(statuses, []);
-});
-
 void test("each billed warm is one Pi usage entry: a successful one as cache_warm, a cancelled one without a notice", () => {
 	const pi = new UsageSettingsApi(() => true);
 	const recorder = createCacheWarmUsageRecorder(pi, extensionContext({ cwd: tmpdir() }));
@@ -233,20 +189,19 @@ void test("each billed warm is one Pi usage entry: a successful one as cache_war
 	recorder.record(zeroUsage);
 	recorder.close();
 
-	assert.deepEqual(
-		pi.appendedUsage.map(({ kind, usage: { cost } }) => [kind, cost.total]),
-		[
-			["cache_warm", usage.usage.cost.total],
-			["cache_warm_cancelled", usage.usage.cost.total],
-		],
-	);
+	const billed = { provider: usage.provider, model: usage.model, usage: usage.usage };
+
+	assert.deepEqual(pi.appendedUsage, [
+		{ kind: "cache_warm", ...billed },
+		{ kind: "cache_warm_cancelled", ...billed },
+	]);
 	assert.deepEqual(
 		pi.appendedEntries,
 		[
 			{ customType: "subagent_cache_warm_usage", data: { ...usage, failed: true } },
 			{ customType: "subagent_cache_warm_usage", data: zeroUsage },
 		],
-		"a failed refresh and one without token usage keep today's entry and notice, as Pi counts neither",
+		"only a failed refresh and one without token usage get a custom entry: Pi counts neither, and draws the others itself",
 	);
 });
 

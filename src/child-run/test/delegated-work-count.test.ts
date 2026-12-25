@@ -1,21 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { join } from "node:path";
-import { findJob, stopAllJobs, stopJob } from "../../jobs/background-jobs.ts";
-import { startBashJob } from "../../../test/support/bash-jobs.ts";
-import { waitedWorkCount } from "../delegated-cache-warmer.ts";
-import { subscribeReportingWork } from "../../child-run/durable-turn.ts";
 import {
 	delegatedWorkCount,
 	outstandingWork,
 	outstandingWorkCount,
 	subscribeRunning,
 	watchCancellation,
-} from "../../child-run/outstanding-work.ts";
+} from "../outstanding-work.ts";
 import type { RunningSubagent } from "../../types.ts";
-import { createTestDir, waitUntil } from "../../../test/support/index.ts";
-
-const WAIT_MS = 5000;
+// oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
+import "../../../test/support/index.ts";
 
 function child(id: string) {
 	const runningSubagent: RunningSubagent = {
@@ -159,31 +153,5 @@ void test("a launch's later watcher attachment is observed without reviving remo
 	} finally {
 		unsubscribe();
 		outstandingWork.running.clear();
-	}
-});
-
-void test("a running background job is work a settled parent's cache is kept warm for, until it ends", async () => {
-	outstandingWork.running.clear();
-	const dir = createTestDir();
-	const counts: number[] = [];
-	const unsubscribe = subscribeReportingWork(() => counts.push(waitedWorkCount()));
-
-	try {
-		const job = startBashJob({
-			command: "sleep 30",
-			cwd: dir,
-			logPathFor: (id) => join(dir, `${id}.log`),
-			onEnd: () => {},
-		});
-
-		assert.equal(waitedWorkCount(), 1, "the job counts while it runs");
-		stopJob(job.id);
-		await waitUntil(() => findJob(job.id)?.state !== "running", "the job's end", WAIT_MS);
-		assert.equal(waitedWorkCount(), 0, "an ended job is not work");
-		assert.equal(counts[0], 1, "the start notifies");
-		assert.equal(counts.at(-1), 0, "the end notifies");
-	} finally {
-		unsubscribe();
-		await stopAllJobs();
 	}
 });

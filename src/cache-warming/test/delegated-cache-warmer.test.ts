@@ -283,37 +283,6 @@ void test("last-child cancellation aborts a dispatched refresh; a late response 
 	assert.equal(h.calls.length, 1);
 });
 
-void test("the age deadline aborts a stuck refresh even if a child never finishes", async (t) => {
-	const h = harness(t);
-	outstandingWork.running.set("one", child("one"));
-	let finish: (() => void) | undefined;
-
-	const waiting = new Promise<void>((resolve) => {
-		finish = resolve;
-	});
-
-	h.warmer.start({
-		...h.request,
-		replay: async (signal) => {
-			const result = await h.request.replay(signal);
-			await waiting;
-
-			return result;
-		},
-	});
-	await h.tick(270_000);
-	await h.tick(3_330_000);
-	assert.equal(h.calls[0].signal.aborted, true);
-	assert.deepEqual(h.warmer.status, {
-		state: "inactive",
-		reason: "horizon-reached",
-	});
-	assert.ok(finish);
-	finish();
-	await pump();
-	assert.equal(h.recorded[0].cancelled, true);
-});
-
 for (const [delay, dispatches] of [
 	[26_000, true],
 	[30_000, false],
@@ -495,7 +464,7 @@ for (const failure of ["error response", "rejection"] as const) {
 	});
 }
 
-void test("the horizon ends a late-settled wait at startedAt plus one hour even when settled late", async (t) => {
+void test("a stuck refresh is aborted one hour after the request started, not one hour after a late settlement", async (t) => {
 	const h = harness(t);
 	outstandingWork.running.set("one", child("one"));
 	let finish: (() => void) | undefined;
@@ -517,7 +486,9 @@ void test("the horizon ends a late-settled wait at startedAt plus one hour even 
 	await h.tick(70_000);
 	assert.equal(h.calls.length, 1);
 
-	await h.tick(3_530_000);
+	await h.tick(3_329_999);
+	assert.equal(h.calls[0].signal.aborted, false);
+	await h.tick(1);
 	assert.equal(h.calls[0].signal.aborted, true);
 	assert.deepEqual(h.warmer.status, { state: "inactive", reason: "horizon-reached" });
 	assert.ok(finish);

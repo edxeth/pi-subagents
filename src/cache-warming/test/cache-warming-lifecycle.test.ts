@@ -79,6 +79,7 @@ void test("SDK settlement with a reconstructed custom message warms without anot
 	assert.equal(h.session.isIdle, true);
 	assert.equal(h.state.toolExecutions, 1, "a warm-response tool call is never executed");
 	assert.deepEqual(h.recordedWarms(), { native: 0, delegated: 1, undrawn: 0 });
+	assert.deepEqual(h.notices, [], "a supported Pi gets no compatibility warning");
 });
 
 void test("editing an old custom message invalidates the semantic prefix", async (t) => {

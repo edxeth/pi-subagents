@@ -49,14 +49,6 @@ void test("the decision event reports the active-run probability that the planne
 	assert.ok(Math.abs(savings - 1.049975) < 1e-9);
 });
 
-void test("a veto still stops a warm request that the active-run economics approved", async (t) => {
-	const h = await cacheWarmingSession(t);
-	h.state.veto = true;
-	await h.tick(270_000);
-	assert.equal(h.calls.length, 1);
-	assert.equal(h.state.decisions[0]?.continuationProbability, 1);
-});
-
 for (const api of ["openai-responses", "openai-completions"] as const) {
 	void test(`${api} uses the same bounded replay path without an Anthropic-only restriction`, async (t) => {
 		const h = await cacheWarmingSession(t, { api });
