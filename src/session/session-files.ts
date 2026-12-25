@@ -9,7 +9,7 @@ import type { AgentDefaults } from "../agents/definitions.ts";
 import { parseMessageRule } from "../agents/message-rule-syntax.ts";
 import { SUBAGENTS_SECTION } from "../agents/roster-section.ts";
 import { HERDR_PLACEMENT_POLICIES } from "../mux/herdr-placement-policy.ts";
-import { isSwarmLeadMessageType } from "../swarm/swarm-message-types.ts";
+import { isSwarmLeadMessageType } from "../swarm/swarm-entry-types.ts";
 import type { SessionEntryLike } from "../types.ts";
 import {
 	isJsonObject,

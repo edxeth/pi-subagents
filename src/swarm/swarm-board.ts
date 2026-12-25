@@ -1,16 +1,24 @@
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { SwarmPaths } from "./swarm-instructions.ts";
 
 const BOARD_FILE_NAME = "board.md";
 
 const RESULTS_FOLDER_NAME = "results";
 
-const ROW_STATES = new Set(["todo", "running", "done", "failed", "dropped"]);
-
-const FINISHED_STATES = new Set(["done", "dropped"]);
+const ROW_STATES: ReadonlyMap<string, "open" | "finished"> = new Map([
+	["todo", "open"],
+	["running", "open"],
+	["done", "finished"],
+	["failed", "open"],
+	["dropped", "finished"],
+]);
 
 const MAX_REQUEST_LENGTH = 100;
+
+export interface SwarmPaths {
+	boardFile: string;
+	resultsFolder: string;
+}
 
 function boardTemplate(task: string) {
 	// WARNING: A pipe can turn the request into a table header for readBoardProgress.
@@ -19,7 +27,7 @@ function boardTemplate(task: string) {
 	return [
 		"# Swarm board",
 		...(includeRequest ? [`Request: ${task}`] : []),
-		"States: todo, running, done, failed, dropped. Only the lead edits this file, one row at a time.",
+		`States: ${[...ROW_STATES.keys()].join(", ")}. Only the lead edits this file, one row at a time.`,
 		"",
 		"| # | Task | Files | Waits for | Agent | Child | State | Result |",
 		"|---|------|-------|-----------|-------|-------|-------|--------|",
@@ -27,35 +35,7 @@ function boardTemplate(task: string) {
 	].join("\n");
 }
 
-function highestSwarmNumber(swarmRoot: string) {
-	let highest = 0;
-
-	for (const name of readdirSync(swarmRoot)) {
-		if (/^[1-9]\d*$/.test(name)) highest = Math.max(highest, Number(name));
-	}
-
-	return highest;
-}
-
-function claimSwarmFolder(swarmRoot: string) {
-	mkdirSync(swarmRoot, { recursive: true });
-
-	for (;;) {
-		const folder = join(swarmRoot, String(highestSwarmNumber(swarmRoot) + 1));
-
-		try {
-			mkdirSync(folder);
-
-			return folder;
-		} catch (error) {
-			if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
-		}
-	}
-}
-
-export function createSwarmBoard(swarmRoot: string, task: string) {
-	const folder = claimSwarmFolder(swarmRoot);
-
+export function createSwarmBoard(folder: string, task: string) {
 	const paths: SwarmPaths = {
 		boardFile: join(folder, BOARD_FILE_NAME),
 		resultsFolder: join(folder, RESULTS_FOLDER_NAME),
@@ -133,7 +113,7 @@ function readTable(lines: readonly string[]) {
 		states.push(state);
 	}
 
-	const finished = states.length > 0 && states.every((state) => FINISHED_STATES.has(state));
+	const finished = states.length > 0 && states.every((state) => ROW_STATES.get(state) === "finished");
 
 	return { parsed: true, rows: states.length, finished, states } satisfies BoardProgress;
 }
@@ -148,4 +128,12 @@ export function readBoardProgress(boardFile: string) {
 	}
 
 	return readTable(text.split(/\r?\n/)) satisfies BoardProgress;
+}
+
+export function countOpenRows(states: readonly string[]) {
+	return [...ROW_STATES].flatMap(([open, kind]) => {
+		const count = kind === "open" ? states.filter((state) => state === open).length : 0;
+
+		return count > 0 ? [`${count} ${open}`] : [];
+	});
 }

@@ -1,3 +1,8 @@
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { getSpawnWidthConfigError, getSpawnWidthLimit } from "../launch/spawn-width.ts";
+import type { SwarmPaths } from "./swarm-board.ts";
+import { SWARM_MESSAGE_TYPE } from "./swarm-entry-types.ts";
+
 const LIMIT = "<limit>";
 
 const BOARD_FILE = "<board file>";
@@ -20,28 +25,84 @@ Resolve references like "go" from the conversation. If the intended work is uncl
 10. On each report: bring an own_worktree result in now with its command and update the row. Then, in your next message, launch the tasks it unblocks: calls in one message run at the same time, so a launch beside the command would start without the change. Relaunch a failed task once with a changed brief; if it fails again, mark it dropped with the reason.
 11. Keep required review and repairs on the board. Before closing the final row, check the combined result against the user's goal. Run any required full check once. Report what passed, what failed, what was dropped and any unmet requirements.`;
 
-export const SWARM_STOP_INSTRUCTION =
-	"The user stopped the swarm. Start no new tasks for it. Subagents that are still running keep running.";
-
 const SWARM_STILL_ACTIVE_LINE =
 	"The swarm is still active. Read the board again before you act. A row marked running whose child no longer runs needs subagent_resume or a relaunch.";
 
-export interface SwarmPaths {
-	boardFile: string;
-	resultsFolder: string;
-}
-
-export function swarmInstructions(limit: number, paths: SwarmPaths) {
+function swarmInstructions(limit: number, paths: SwarmPaths) {
 	// WARNING: replace through functions: a replacement string reads `$&` and the like in a path as patterns.
 	return SWARM_INSTRUCTIONS_TEMPLATE.replaceAll(LIMIT, () => String(limit))
 		.replaceAll(BOARD_FILE, () => paths.boardFile)
 		.replaceAll(RESULTS_FOLDER, () => paths.resultsFolder);
 }
 
-export function swarmReminder(limit: number, paths: SwarmPaths) {
-	return `${swarmInstructions(limit, paths)}\n\n${SWARM_STILL_ACTIVE_LINE}`;
+function swarmRestart(limit: number, paths: SwarmPaths) {
+	return `Swarm mode is on again. The swarm rules above still apply, with these changes: the board is ${paths.boardFile}, results go to ${paths.resultsFolder}, and at most ${limit} subagents run at once.`;
 }
 
-export function swarmRestart(limit: number, paths: SwarmPaths) {
-	return `Swarm mode is on again. The swarm rules above still apply, with these changes: the board is ${paths.boardFile}, results go to ${paths.resultsFolder}, and at most ${limit} subagents run at once.`;
+function holdsInstructions(messages: readonly { role: string; customType?: string }[]) {
+	return messages.some(
+		(message) => message.role === "custom" && message.customType === SWARM_MESSAGE_TYPE.instructions,
+	);
+}
+
+function conversationHoldsInstructions(ctx: Pick<ExtensionContext, "sessionManager">) {
+	return holdsInstructions(ctx.sessionManager.buildSessionProjection().messages);
+}
+
+export function registerSwarmInstructions(pi: ExtensionAPI, activeSwarm: () => SwarmPaths | undefined) {
+	// WARNING: Pi stores a message sent during a run only when the turn ends, so until the run settles the conversation can lack instructions that are already on their way.
+	let sentInRun = false;
+
+	function reminder() {
+		const active = activeSwarm();
+
+		if (!active || getSpawnWidthConfigError() !== undefined) return undefined;
+
+		return {
+			customType: SWARM_MESSAGE_TYPE.instructions,
+			content: `${swarmInstructions(getSpawnWidthLimit(), active)}\n\n${SWARM_STILL_ACTIVE_LINE}`,
+			display: false,
+			details: { ...active, reminder: true },
+		};
+	}
+
+	// WARNING: triggerTurn false, never a steer: Pi steers one message per turn, so a busy lead would read the instructions in a turn without the task, and a restored copy would start a run. An idle session stores the message at once; a streaming one stores it when the turn ends, just before a steered task.
+	function send(message: Parameters<ExtensionAPI["sendMessage"]>[0]) {
+		pi.sendMessage(message, { triggerTurn: false });
+		sentInRun = true;
+	}
+
+	pi.on("agent_settled", () => {
+		sentInRun = false;
+	});
+
+	// WARNING: Pi can compact between two requests of one run, and the stored reminder lands only after the next one; a request that lacks the instructions carries the reminder unstored.
+	pi.on("context", (event) => {
+		const missing = holdsInstructions(event.messages) ? undefined : reminder();
+
+		if (!missing) return undefined;
+
+		return { messages: [...event.messages, { role: "custom" as const, ...missing, timestamp: Date.now() }] };
+	});
+
+	return {
+		sendAtStart(ctx: Pick<ExtensionContext, "sessionManager">, paths: SwarmPaths) {
+			const limit = getSpawnWidthLimit();
+			const restart = sentInRun || conversationHoldsInstructions(ctx);
+
+			send({
+				customType: restart ? SWARM_MESSAGE_TYPE.restart : SWARM_MESSAGE_TYPE.instructions,
+				content: restart ? swarmRestart(limit, paths) : swarmInstructions(limit, paths),
+				display: false,
+				details: { ...paths, limit },
+			});
+		},
+
+		restore(ctx: Pick<ExtensionContext, "sessionManager">) {
+			sentInRun = false;
+			const missing = conversationHoldsInstructions(ctx) ? undefined : reminder();
+
+			if (missing) send(missing);
+		},
+	};
 }

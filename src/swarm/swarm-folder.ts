@@ -1,5 +1,7 @@
+import { mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { getSessionCacheDir } from "../cache-paths.ts";
+import { PI_SUBAGENT_CACHE_DIR } from "../launch/child-launch-env.ts";
 import { ChildWorktreeError } from "../worktree/errors.ts";
 import {
 	describeCheckout,
@@ -8,10 +10,6 @@ import {
 	listRepositoryCheckouts,
 	realpathOfNearestExisting,
 } from "../worktree/paths.ts";
-
-export function swarmRootOf(cwd: string, sessionId: string) {
-	return join(getSessionCacheDir(cwd, sessionId), "swarm");
-}
 
 async function repositoryCheckouts(cwd: string) {
 	try {
@@ -36,7 +34,7 @@ async function repositoryCheckouts(cwd: string) {
 	return listRepositoryCheckouts(cwd);
 }
 
-export async function checkoutHoldingSwarmRoot(swarmRoot: string, cwd: string) {
+async function checkoutHolding(swarmRoot: string, cwd: string) {
 	const realRoot = await realpathOfNearestExisting(swarmRoot);
 
 	for (const checkout of await repositoryCheckouts(cwd)) {
@@ -45,4 +43,51 @@ export async function checkoutHoldingSwarmRoot(swarmRoot: string, cwd: string) {
 	}
 
 	return undefined;
+}
+
+async function rootRefusal(swarmRoot: string, cwd: string) {
+	try {
+		const checkout = await checkoutHolding(swarmRoot, cwd);
+
+		if (checkout === undefined) return undefined;
+
+		return `/swarm cannot keep its board in ${swarmRoot}: that folder is inside ${checkout}, a checkout of this repository, and a worktree child would use its own copy of that folder. Set ${PI_SUBAGENT_CACHE_DIR} to a folder outside every checkout of the repository, then run /swarm again.`;
+	} catch (error) {
+		return `/swarm cannot tell whether ${swarmRoot} is inside a checkout of this repository, so it keeps no board there: ${error instanceof Error ? error.message : String(error)}. Fix that, then run /swarm again.`;
+	}
+}
+
+function highestSwarmNumber(swarmRoot: string) {
+	let highest = 0;
+
+	for (const name of readdirSync(swarmRoot)) {
+		if (/^[1-9]\d*$/.test(name)) highest = Math.max(highest, Number(name));
+	}
+
+	return highest;
+}
+
+function createNextFolder(swarmRoot: string) {
+	mkdirSync(swarmRoot, { recursive: true });
+
+	for (;;) {
+		const folder = join(swarmRoot, String(highestSwarmNumber(swarmRoot) + 1));
+
+		try {
+			mkdirSync(folder);
+
+			return folder;
+		} catch (error) {
+			if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+		}
+	}
+}
+
+export async function claimSwarmFolder(cwd: string, sessionId: string) {
+	const swarmRoot = join(getSessionCacheDir(cwd, sessionId), "swarm");
+	const refusal = await rootRefusal(swarmRoot, cwd);
+
+	if (refusal !== undefined) return { claimed: false, refusal } as const;
+
+	return { claimed: true, folder: createNextFolder(swarmRoot) } as const;
 }
