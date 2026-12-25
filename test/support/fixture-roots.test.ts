@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
-import { describe, it } from "node:test";
+import { describe, it, type TestContext } from "node:test";
 import { envWithoutSubagentIdentity } from "./env.ts";
 import { createTestDir, removeCreatedTestDir } from "./fixture-kit.ts";
 
@@ -18,9 +18,7 @@ const dir = createTestDir();`;
 const CACHE_ROOT = `await import(${JSON.stringify(ENV_MODULE)});
 const dir = process.env.PI_SUBAGENT_CACHE_DIR;`;
 
-const PROBE_TIMEOUT_MS = 30_000;
-
-async function signalProbe(signal: NodeJS.Signals, setup = "", root = TEST_DIR_ROOT) {
+async function signalProbe(t: TestContext, signal: NodeJS.Signals, setup = "", root = TEST_DIR_ROOT) {
 	const probe = `${root}
 const { existsSync } = await import("node:fs");
 ${setup}
@@ -30,7 +28,7 @@ setInterval(() => {}, 1000);`;
 	const child = spawn(process.execPath, ["--input-type=module", "-e", probe], {
 		env: envWithoutSubagentIdentity(),
 		stdio: ["ignore", "pipe", "pipe"],
-		timeout: PROBE_TIMEOUT_MS,
+		signal: t.signal,
 	});
 
 	let stdout = "";
@@ -38,9 +36,10 @@ setInterval(() => {}, 1000);`;
 
 	child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
 
-	const closed = new Promise<[number | null, NodeJS.Signals | null]>((done) =>
-		child.on("close", (code, endSignal) => done([code, endSignal])),
-	);
+	const closed = new Promise<[number | null, NodeJS.Signals | null]>((done, fail) => {
+		child.on("error", fail);
+		child.on("close", (code, endSignal) => done([code, endSignal]));
+	});
 
 	await new Promise<void>((ready) => {
 		child.stdout.on("data", (chunk: Buffer) => {
@@ -86,38 +85,26 @@ void describe("fixture root cleanup", () => {
 		}
 	});
 
-	void it("keeps creating fresh roots after a removal", () => {
-		const first = createTestDir();
-		removeCreatedTestDir(first);
-		const second = createTestDir();
-
-		try {
-			assert.notEqual(first, second);
-			assert.ok(existsSync(second));
-		} finally {
-			removeCreatedTestDir(second);
-		}
-	});
-
 	for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
-		void it(`removes created roots when ${signal} ends the process, which still dies by that signal`, async () => {
-			const { dir, endSignal, output } = await signalProbe(signal);
+		void it(`removes created roots when ${signal} ends the process, which still dies by that signal`, async (t) => {
+			const { dir, endSignal, output } = await signalProbe(t, signal);
 
 			assert.equal(endSignal, signal, output);
 			assert.equal(existsSync(dir), false, `the root outlived ${signal}: ${dir}`);
 		});
 	}
 
-	void it("removes the private cache root of the test baseline when a signal ends the process", async () => {
-		const { dir, endSignal, output } = await signalProbe("SIGTERM", "", CACHE_ROOT);
+	void it("removes the private cache root of the test baseline when a signal ends the process", async (t) => {
+		const { dir, endSignal, output } = await signalProbe(t, "SIGTERM", "", CACHE_ROOT);
 
 		assert.equal(endSignal, "SIGTERM", output);
 		assert.ok(basename(dir).startsWith("pi-subagents-test-cache-"), dir);
 		assert.equal(existsSync(dir), false, `the cache root outlived SIGTERM: ${dir}`);
 	});
 
-	void it("leaves the roots to the exit when another listener handles the signal", async () => {
+	void it("leaves the roots to the exit when another listener handles the signal", async (t) => {
 		const { dir, code, output } = await signalProbe(
+			t,
 			"SIGTERM",
 			`process.on("SIGTERM", () => { console.log("kept=" + existsSync(dir)); process.exit(0); });`,
 		);

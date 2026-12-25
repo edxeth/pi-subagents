@@ -6,13 +6,11 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { describe, it } from "node:test";
+import { describe, it, type TestContext } from "node:test";
 
 const teardownUrl = pathToFileURL(resolve(import.meta.dirname, "..", "scripts", "live-test-teardown.mjs")).href;
 
-const RUN_TIMEOUT_MS = 60_000;
-
-async function signalTeardown(signal: NodeJS.Signals, { hangUp }: { hangUp: boolean }) {
+async function signalTeardown(t: TestContext, signal: NodeJS.Signals, { hangUp }: { hangUp: boolean }) {
 	const scratch = mkdtempSync(join(tmpdir(), "live-teardown-signal-"));
 	const tmpRoot = join(scratch, "root");
 	const removals = join(scratch, "removals.log");
@@ -48,15 +46,16 @@ setInterval(() => console.error("progress"), 20);
 	try {
 		const child = spawn(process.execPath, [driver], {
 			stdio: ["ignore", "pipe", "pipe"],
-			timeout: RUN_TIMEOUT_MS,
+			signal: t.signal,
 		});
 
 		let output = "";
 		child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
 
-		const ended = new Promise<[number | null, NodeJS.Signals | null]>((done) =>
-			child.on("exit", (code, sig) => done([code, sig])),
-		);
+		const ended = new Promise<[number | null, NodeJS.Signals | null]>((done, fail) => {
+			child.on("error", fail);
+			child.on("exit", (code, sig) => done([code, sig]));
+		});
 
 		child.stdout.once("data", () => {
 			if (!hangUp) {
@@ -92,8 +91,8 @@ setInterval(() => console.error("progress"), 20);
 }
 
 void describe("live-test root teardown on signals", { concurrency: true }, () => {
-	void it("runs the root teardown once on SIGHUP after the terminal is gone and still dies of SIGHUP", async () => {
-		const run = await signalTeardown("SIGHUP", { hangUp: true });
+	void it("runs the root teardown once on SIGHUP after the terminal is gone and still dies of SIGHUP", async (t) => {
+		const run = await signalTeardown(t, "SIGHUP", { hangUp: true });
 
 		assert.equal(run.signal, "SIGHUP", `status ${run.status}: ${run.output}`);
 		assert.equal(run.removals, 1, run.output);
@@ -104,8 +103,8 @@ void describe("live-test root teardown on signals", { concurrency: true }, () =>
 		["SIGINT", 130],
 		["SIGTERM", 143],
 	] as const) {
-		void it(`runs the root teardown once on ${signal} and exits ${code}`, async () => {
-			const run = await signalTeardown(signal, { hangUp: false });
+		void it(`runs the root teardown once on ${signal} and exits ${code}`, async (t) => {
+			const run = await signalTeardown(t, signal, { hangUp: false });
 
 			assert.equal(run.status, code, `signal ${run.signal}: ${run.output}`);
 			assert.equal(run.removals, 1, run.output);

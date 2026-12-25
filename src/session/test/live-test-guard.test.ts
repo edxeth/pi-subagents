@@ -1,7 +1,7 @@
 // oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
 import "../../../test/support/index.ts";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { type SpawnOptions, spawn } from "node:child_process";
 import {
 	chmodSync,
 	mkdirSync,
@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, beforeEach, describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it, type TestContext } from "node:test";
 import { footerOf, rootPiCommand } from "../../../scripts/live-test-herdr-app.mjs";
 import { isJsonObject, parseJson } from "../session-json.ts";
 
@@ -157,7 +157,26 @@ void describe("live-test-guard", () => {
 
 const scriptsDir = resolve(import.meta.dirname, "..", "..", "..", "scripts");
 
-const SPAWN_TIMEOUT_MS = 30_000;
+async function runToEnd(
+	t: TestContext,
+	command: string,
+	args: readonly string[],
+	options: Pick<SpawnOptions, "cwd" | "env">,
+) {
+	const child = spawn(command, args, { ...options, stdio: ["ignore", "pipe", "pipe"], signal: t.signal });
+	let stdout = "";
+	let stderr = "";
+
+	child.stdout.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
+	child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+
+	const status = await new Promise<number | null>((done, fail) => {
+		child.once("error", fail);
+		child.once("close", done);
+	});
+
+	return { status, stdout, stderr };
+}
 
 interface ScriptRun {
 	status: number | null;
@@ -165,7 +184,7 @@ interface ScriptRun {
 	leftovers: string[];
 }
 
-function runLiveScriptWithoutModel(script: string, extraEnv: Record<string, string> = {}) {
+async function runLiveScriptWithoutModel(t: TestContext, script: string, extraEnv: Record<string, string> = {}) {
 	const scratch = mkdtempSync(join(tmpdir(), "live-script-probe-"));
 	const emptyBin = join(scratch, "bin");
 	const scratchTmp = join(scratch, "tmp");
@@ -173,9 +192,7 @@ function runLiveScriptWithoutModel(script: string, extraEnv: Record<string, stri
 	mkdirSync(scratchTmp);
 
 	try {
-		const result = spawnSync(process.execPath, [join(scriptsDir, script)], {
-			encoding: "utf8",
-			timeout: SPAWN_TIMEOUT_MS,
+		const result = await runToEnd(t, process.execPath, [join(scriptsDir, script)], {
 			env: {
 				PATH: emptyBin,
 				HOME: scratch,
@@ -307,7 +324,7 @@ void describe("live script model contract", () => {
 		}
 	});
 
-	void it("fails on a missing model before creating any temp dir, lock, or process", () => {
+	void it("fails on a missing model before creating any temp dir, lock, or process", async (t) => {
 		const scripts = [
 			"test-e2e-live-builtin-tools.mjs",
 			"test-e2e-live-background-parent.mjs",
@@ -316,7 +333,8 @@ void describe("live script model contract", () => {
 		];
 
 		for (const script of scripts) {
-			const run = runLiveScriptWithoutModel(script);
+			// oxlint-disable-next-line no-await-in-loop -- one script process at a time
+			const run = await runLiveScriptWithoutModel(t, script);
 
 			assert.notEqual(run.status, 0, `${script} must fail without a model ref`);
 			assert.match(run.output, /PI_SUBAGENT_LIVE_MODEL/, script);
@@ -324,16 +342,19 @@ void describe("live script model contract", () => {
 		}
 	});
 
-	void it("skips cleanly without creating surfaces when opt-in or model is missing", () => {
+	void it("skips cleanly without creating surfaces when opt-in or model is missing", async (t) => {
 		for (const script of ["test-live-herdr-pi.mjs", "test-live-herdr-timeout-wrap-up.mjs"]) {
-			const run = runLiveScriptWithoutModel(script);
+			// oxlint-disable-next-line no-await-in-loop -- one script process at a time
+			const run = await runLiveScriptWithoutModel(t, script);
 
 			assert.equal(run.status, 0, script);
 			assert.match(run.output, /^SKIP /, script);
 			assert.deepEqual(run.leftovers, [], script);
 		}
 
-		const noModel = runLiveScriptWithoutModel("test-live-herdr-pi.mjs", { PI_SUBAGENT_ALLOW_LIVE_WINDOWS: "1" });
+		const noModel = await runLiveScriptWithoutModel(t, "test-live-herdr-pi.mjs", {
+			PI_SUBAGENT_ALLOW_LIVE_WINDOWS: "1",
+		});
 
 		assert.equal(noModel.status, 0);
 		assert.match(noModel.output, /^SKIP .*PI_SUBAGENT_LIVE_MODEL/);
@@ -394,7 +415,7 @@ void describe("live script model contract", () => {
 		assert.equal(optedIn.PI_SUBAGENT_SPAWNABLE, "other-agent");
 	});
 
-	void it("delivers a root-sanitized env to the pi process that the Herdr app harness types into a shell", () => {
+	void it("delivers a root-sanitized env to the pi process that the Herdr app harness types into a shell", async (t) => {
 		const scratch = mkdtempSync(join(tmpdir(), "herdr-app-shell-probe-"));
 
 		try {
@@ -420,9 +441,7 @@ void describe("live script model contract", () => {
 				print: "it's a prompt with 'quotes' and $HOME",
 			});
 
-			const result = spawnSync("/bin/sh", ["-c", command], {
-				encoding: "utf8",
-				timeout: SPAWN_TIMEOUT_MS,
+			const result = await runToEnd(t, "/bin/sh", ["-c", command], {
 				env: {
 					PATH: "/usr/bin:/bin",
 					HOME: scratch,
@@ -537,24 +556,31 @@ void describe("live script polling", () => {
 		({ pollUntil } = await import(`../../../scripts/live-test-poll.mjs?ts=${Date.now()}`));
 	});
 
-	void it("returns the first defined step result, including falsy values, sleeping the interval between attempts", async () => {
-		const attemptTimes: number[] = [];
+	void it("returns the first defined step result, including falsy values, waiting the interval between attempts", async (t) => {
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+		let attempts = 0;
 
-		const result = await pollUntil(
+		const polling = pollUntil(
 			() => {
-				attemptTimes.push(Date.now());
+				attempts += 1;
 
-				return attemptTimes.length < 3 ? undefined : 0;
+				return attempts < 3 ? undefined : 0;
 			},
 			{ timeoutMs: 5_000, intervalMs: 40 },
 		);
 
-		assert.equal(result, 0);
-		assert.equal(attemptTimes.length, 3);
-
-		for (let i = 1; i < attemptTimes.length; i++) {
-			assert.ok(attemptTimes[i] - attemptTimes[i - 1] >= 35, "attempts must be spaced by the interval");
+		for (const made of [1, 2]) {
+			// oxlint-disable-next-line no-await-in-loop -- the poll must reach its wait before the clock moves
+			await new Promise((done) => setImmediate(done));
+			t.mock.timers.tick(39);
+			// oxlint-disable-next-line no-await-in-loop -- lets an attempt that came too early run before it is counted
+			await new Promise((done) => setImmediate(done));
+			assert.equal(attempts, made, "no attempt before the interval is over");
+			t.mock.timers.tick(1);
 		}
+
+		assert.equal(await polling, 0);
+		assert.equal(attempts, 3);
 	});
 
 	void it("checks the deadline before each attempt, so a zero timeout never runs the step", async () => {
@@ -573,11 +599,11 @@ void describe("live script polling", () => {
 		assert.equal(calls, 0);
 	});
 
-	void it("stops after the timeout when the predicate never becomes ready", async () => {
+	void it("stops at the timeout when the predicate never becomes ready", async (t) => {
+		t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
 		let calls = 0;
-		const startedAt = Date.now();
 
-		const result = await pollUntil(
+		const polling = pollUntil(
 			() => {
 				calls += 1;
 
@@ -586,11 +612,14 @@ void describe("live script polling", () => {
 			{ timeoutMs: 120, intervalMs: 30 },
 		);
 
-		const elapsed = Date.now() - startedAt;
+		for (let waited = 0; waited < 120; waited += 30) {
+			// oxlint-disable-next-line no-await-in-loop -- the poll must reach its next wait before the clock moves
+			await new Promise((done) => setImmediate(done));
+			t.mock.timers.tick(30);
+		}
 
-		assert.equal(result, undefined);
-		assert.ok(calls >= 2 && calls <= 6, `unexpected attempt count ${calls}`);
-		assert.ok(elapsed >= 120 && elapsed < 1_000, `elapsed ${elapsed}ms is outside the bounded window`);
+		assert.equal(await polling, undefined);
+		assert.equal(calls, 4, "one attempt at 0, 30, 60 and 90 ms, none at the deadline");
 	});
 
 	void it("runs async steps one at a time", async (t) => {
@@ -699,7 +728,7 @@ void describe("live script observation windows", () => {
 });
 
 void describe("live verified fan-out verifier contract", () => {
-	void it("carries models-store.json into the isolated private config so store-only endpoints resolve", () => {
+	void it("carries models-store.json into the isolated private config so store-only endpoints resolve", async (t) => {
 		const scratch = mkdtempSync(join(tmpdir(), "vf-config-probe-"));
 
 		try {
@@ -725,9 +754,7 @@ void describe("live verified fan-out verifier contract", () => {
 				}),
 			);
 
-			const result = spawnSync(process.execPath, [join(scriptsDir, "test-e2e-live-verified-fanout.mjs")], {
-				encoding: "utf8",
-				timeout: SPAWN_TIMEOUT_MS,
+			const result = await runToEnd(t, process.execPath, [join(scriptsDir, "test-e2e-live-verified-fanout.mjs")], {
 				env: {
 					PATH: bin,
 					HOME: scratch,
@@ -762,7 +789,8 @@ void describe("live verified fan-out verifier contract", () => {
 
 			const resolverUrl = new URL("../../vf/verifier-profile.ts", import.meta.url).href;
 
-			const resolveProbe = spawnSync(
+			const resolveProbe = await runToEnd(
+				t,
 				process.execPath,
 				[
 					"--input-type=module",
@@ -773,8 +801,6 @@ process.stdout.write(JSON.stringify(resolved.env));`,
 				],
 				{
 					cwd: scratch,
-					encoding: "utf8",
-					timeout: SPAWN_TIMEOUT_MS,
 					env: { PATH: bin, HOME: scratch, TMPDIR: scratchTmp, PI_CODING_AGENT_DIR: configDir },
 				},
 			);
@@ -789,16 +815,16 @@ process.stdout.write(JSON.stringify(resolved.env));`,
 		}
 	});
 
-	void it("needs an explicit verifier model only once the live opt-in is present, and fails before creating resources", () => {
+	void it("needs an explicit verifier model only once the live opt-in is present, and fails before creating resources", async (t) => {
 		const script = "test-e2e-live-verified-fanout.mjs";
 
-		const noOptIn = runLiveScriptWithoutModel(script);
+		const noOptIn = await runLiveScriptWithoutModel(t, script);
 
 		assert.notEqual(noOptIn.status, 0);
 		assert.match(noOptIn.output, /PI_SUBAGENT_ALLOW_VERIFIED_E2E=1/);
 		assert.deepEqual(noOptIn.leftovers, []);
 
-		const optedIn = runLiveScriptWithoutModel(script, {
+		const optedIn = await runLiveScriptWithoutModel(t, script, {
 			PI_SUBAGENT_ALLOW_VERIFIED_E2E: "1",
 			PI_SUBAGENT_VF_E2E_MODEL: "vendor/candidate-x:high",
 		});
@@ -807,7 +833,7 @@ process.stdout.write(JSON.stringify(resolved.env));`,
 		assert.match(optedIn.output, /PI_SUBAGENT_VF_E2E_VERIFIER_MODEL/);
 		assert.deepEqual(optedIn.leftovers, []);
 
-		const noCandidate = runLiveScriptWithoutModel(script, {
+		const noCandidate = await runLiveScriptWithoutModel(t, script, {
 			PI_SUBAGENT_ALLOW_VERIFIED_E2E: "1",
 			PI_SUBAGENT_VF_E2E_VERIFIER_MODEL: "vendor/verifier-x",
 		});

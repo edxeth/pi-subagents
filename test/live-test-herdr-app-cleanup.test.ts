@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { describe, it } from "node:test";
+import { describe, it, type TestContext } from "node:test";
 import { writeExecutable } from "./support/fixture-kit.ts";
 
 const harnessUrl = pathToFileURL(resolve(import.meta.dirname, "..", "scripts", "live-test-herdr-app.mjs")).href;
@@ -20,8 +20,6 @@ function findPs() {
 
 	return join(dir, "ps");
 }
-
-const RUN_TIMEOUT_MS = 60_000;
 
 function fakeCli(cli: string, stateFile: string, logFile: string) {
 	return `#!${process.execPath}
@@ -76,6 +74,7 @@ const scenarios = {
 };
 
 async function runSpace(
+	t: TestContext,
 	scenario: keyof typeof scenarios,
 	env: Record<string, string> = {},
 	{
@@ -144,16 +143,17 @@ try {
 		const child = spawn(process.execPath, [driver], {
 			env: { PATH: bin, HOME: scratch, TMPDIR: scratch, PI_SUBAGENT_LIVE_LOCK_PATH: lockFile, ...env },
 			stdio: ["ignore", "pipe", "pipe"],
-			timeout: RUN_TIMEOUT_MS,
+			signal: t.signal,
 		});
 
 		let output = "";
 		child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
 		child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
 
-		const [status, signal] = await new Promise<[number | null, NodeJS.Signals | null]>((done) =>
-			child.on("close", (code, sig) => done([code, sig])),
-		);
+		const [status, signal] = await new Promise<[number | null, NodeJS.Signals | null]>((done, fail) => {
+			child.on("error", fail);
+			child.on("close", (code, sig) => done([code, sig]));
+		});
 
 		return {
 			status,
@@ -175,8 +175,8 @@ const lineCount = (file: string) => readFileSync(file, "utf8").split("\n").filte
 const CLOSE_CALL = "herdr-app do space.close --id spa9 --confirmed true";
 
 void describe("live Herdr app space cleanup", { concurrency: true }, () => {
-	void it("closes the space and releases the lock when the scenario throws and herdr-core cannot list terminals", async () => {
-		const run = await runSpace("throw", { FAKE_HC_LS_FAIL: "1" });
+	void it("closes the space and releases the lock when the scenario throws and herdr-core cannot list terminals", async (t) => {
+		const run = await runSpace(t, "throw", { FAKE_HC_LS_FAIL: "1" });
 
 		assert.equal(run.status, 1, run.output);
 		assert.match(run.output, /rejected: scenario failed/);
@@ -186,8 +186,8 @@ void describe("live Herdr app space cleanup", { concurrency: true }, () => {
 		assert.equal(run.lockLeft, false, "the live window lock was not released");
 	});
 
-	void it("fails the run naming the terminal it could not kill or remove, after closing the space", async () => {
-		const run = await runSpace("succeed", { FAKE_HC_KILL_FAIL: "1", FAKE_HC_RM_FAIL: "1" });
+	void it("fails the run naming the terminal it could not kill or remove, after closing the space", async (t) => {
+		const run = await runSpace(t, "succeed", { FAKE_HC_KILL_FAIL: "1", FAKE_HC_RM_FAIL: "1" });
 
 		assert.equal(run.status, 1, run.output);
 		assert.match(run.output, /rejected: Herdr app cleanup left: terminal t1 is still listed by herdr-core/);
@@ -198,8 +198,8 @@ void describe("live Herdr app space cleanup", { concurrency: true }, () => {
 		assert.equal(run.lockLeft, false, "the live window lock was not released");
 	});
 
-	void it("cleans up and still dies of SIGHUP when the terminal running the script hangs up", async () => {
-		const run = await runSpace("hangup");
+	void it("cleans up and still dies of SIGHUP when the terminal running the script hangs up", async (t) => {
+		const run = await runSpace(t, "hangup");
 
 		assert.equal(run.signal, "SIGHUP", run.output);
 		assert.ok(run.calls.includes(CLOSE_CALL), run.calls.join("\n"));
@@ -207,8 +207,8 @@ void describe("live Herdr app space cleanup", { concurrency: true }, () => {
 		assert.equal(run.ctxCleanups, 1, "the run's temp root was not cleaned up exactly once");
 	});
 
-	void it("runs the space cleanup and the root teardown once each on one SIGHUP and still dies of SIGHUP", async () => {
-		const run = await runSpace("hangup", {}, { rootTeardown: true });
+	void it("runs the space cleanup and the root teardown once each on one SIGHUP and still dies of SIGHUP", async (t) => {
+		const run = await runSpace(t, "hangup", {}, { rootTeardown: true });
 
 		assert.equal(run.signal, "SIGHUP", `status ${run.status}: ${run.output}`);
 		assert.equal(run.calls.filter((call) => call === CLOSE_CALL).length, 1, run.calls.join("\n"));
@@ -219,8 +219,8 @@ void describe("live Herdr app space cleanup", { concurrency: true }, () => {
 	});
 
 	for (const missing of ["herdr-core", "herdr-app"] as const) {
-		void it(`stops before the lock and any Herdr call when ${missing} is not on PATH`, async () => {
-			const run = await runSpace("succeed", {}, { missing, heldLock: true });
+		void it(`stops before the lock and any Herdr call when ${missing} is not on PATH`, async (t) => {
+			const run = await runSpace(t, "succeed", {}, { missing, heldLock: true });
 
 			assert.equal(run.status, 1, run.output);
 			assert.match(
@@ -237,8 +237,8 @@ void describe("live Herdr app space cleanup", { concurrency: true }, () => {
 		["uncaught", "uncaught boom"],
 		["rejection", "unhandled boom"],
 	] as const) {
-		void it(`cleans up and still crashes on an ${scenario === "uncaught" ? "uncaught exception" : "unhandled rejection"}`, async () => {
-			const run = await runSpace(scenario);
+		void it(`cleans up and still crashes on an ${scenario === "uncaught" ? "uncaught exception" : "unhandled rejection"}`, async (t) => {
+			const run = await runSpace(t, scenario);
 
 			assert.equal(run.status, 1, run.output);
 			assert.match(run.output, new RegExp(message));

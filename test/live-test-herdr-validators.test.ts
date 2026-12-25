@@ -41,7 +41,6 @@ type Scenario = {
 };
 
 let validators: {
-	parseStrictJsonl: (file: string) => unknown[];
 	validateParentOutcome: (scenario: Scenario, toolResult: ParentResult) => string;
 	validateChildSession: (
 		ctx: { workDir: string },

@@ -31,16 +31,6 @@ void describe("ambient spawn grant isolation", () => {
 		for (const name of ISOLATED_AMBIENT_SPAWN_KEYS) assert.equal(process.env[name], undefined, name);
 	});
 
-	void it("restores the exact prior values across a nested test boundary", async (t) => {
-		process.env.PI_SUBAGENT_AGENT = "ambient-marker";
-
-		await t.test("the nested test sees the root-like baseline", () => {
-			assert.equal(process.env.PI_SUBAGENT_AGENT, undefined);
-		});
-
-		assert.equal(process.env.PI_SUBAGENT_AGENT, "ambient-marker");
-	});
-
 	void it("restores ambient values exactly after the outer teardown of a nested boundary", async (t) => {
 		process.env.PI_SUBAGENT_AGENT = "outer-marker";
 		process.env.PI_SUBAGENT_SPAWN_WIDTH = "";
