@@ -4,7 +4,6 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { scheduleLeftoverJobSweep } from "../background-job-leftover-sweep.ts";
 import { type JobRecord, jobRecordsDir, readJobRecords, writeJobRecord } from "../background-job-records.ts";
-import { stopAllJobs } from "../background-jobs.ts";
 import { startBashJob } from "../../../test/support/bash-jobs.ts";
 import { createSessionFolder, jobLogTempRoot } from "../log/job-log-folders.ts";
 import { holderPathFor } from "../log/job-log-holders.ts";
@@ -17,7 +16,8 @@ import {
 	sweepLeftoverJobs,
 } from "../background-job-sweep.ts";
 import { afterEach, assert, createTestDir, describe, it } from "../../../test/support/index.ts";
-import { eventually, isLive, psWithoutTimeLimit } from "../../../test/support/job-waits.ts";
+import { eventually, isLive, LONG_COMMAND, psWithoutTimeLimit } from "../../../test/support/job-waits.ts";
+import { endStartedJobs, killGroupAtCleanup } from "../../../test/support/started-processes.ts";
 import { extensionContext } from "../../../test/support/extension-context.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -27,25 +27,10 @@ interface Birth {
 	startedAt: number;
 }
 
-const groups = new Set<number>();
-
-function killGroups() {
-	for (const pid of groups) {
-		try {
-			process.kill(-pid, "SIGKILL");
-		} catch (error) {
-			if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
-		}
-	}
-
-	groups.clear();
-}
-
 function group(command: string) {
 	const child = spawn("/bin/bash", ["-c", command], { detached: true, stdio: "ignore" });
 
 	assert.ok(child.pid !== undefined);
-	groups.add(child.pid);
 	const birth: Birth = { pid: child.pid, startedAt: Date.now() };
 	const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
 
@@ -90,7 +75,7 @@ function recordOf(cwd: string, overrides: Partial<JobRecord>, dir = jobRecordsDi
 		version: 1,
 		sessionId: "s-1",
 		jobId: "j-0001",
-		command: "sleep 30",
+		command: LONG_COMMAND,
 		cwd,
 		logPath: join(cwd, "j-0001.log"),
 		job: { pid: 1, startedAt: 0 },
@@ -131,7 +116,7 @@ async function crashableParent(t: TestContext, command: string, args: string[]) 
 		});
 	});
 
-	groups.add(pid);
+	killGroupAtCleanup(pid);
 	const [, recordPath = ""] = /^job \d+ (\S+)/m.exec(output) ?? [];
 
 	return {
@@ -160,8 +145,7 @@ function emptyExceptLogs(notice: JobSweepNotice) {
 
 void describe("background job sweep", () => {
 	afterEach(async () => {
-		killGroups();
-		await stopAllJobs();
+		await endStartedJobs();
 	});
 
 	void it("stops the job of a session whose process was killed, and removes its record", async (t) => {
@@ -194,7 +178,7 @@ void describe("background job sweep", () => {
 		assert.equal(existsSync(recordPath), false, "the record is gone with the job");
 		assert.match(
 			formatJobSweepNotice(notice),
-			/^Stopped background job j-[0-9a-f]{4} of session crashed-session \(pid \d+\), left running when that session's process ended: sleep 30\. Log: /,
+			/^Stopped background job j-[0-9a-f]{4} of session crashed-session \(pid \d+\), left running when that session's process ended: sleep 600\. Log: /,
 		);
 	});
 
@@ -216,8 +200,8 @@ void describe("background job sweep", () => {
 
 	void it("leaves the record of a job whose session's process runs, in silence", async () => {
 		const cwd = project();
-		const owner = group("sleep 30");
-		const job = group("sleep 30");
+		const owner = group(LONG_COMMAND);
+		const job = group(LONG_COMMAND);
 		const { path } = recordOf(cwd, { job: job.birth, owner: owner.birth });
 		const notice = await sweep({ cwd });
 
@@ -255,7 +239,7 @@ void describe("background job sweep", () => {
 
 	void it("a process with the shell's pid but another birth is reported, never signaled", async () => {
 		const cwd = project();
-		const other = group("sleep 30");
+		const other = group(LONG_COMMAND);
 
 		const { path } = recordOf(cwd, {
 			job: { pid: other.birth.pid, startedAt: other.birth.startedAt - DAY_MS },
@@ -277,7 +261,7 @@ void describe("background job sweep", () => {
 
 	void it("a group whose shell is gone is reported as possible leftovers, never signaled", async () => {
 		const cwd = project();
-		const shell = group("sleep 30 & exit 0");
+		const shell = group(`${LONG_COMMAND} & exit 0`);
 
 		await shell.exited;
 		const { path } = recordOf(cwd, { job: shell.birth, owner: await goneBirth() });
@@ -287,7 +271,7 @@ void describe("background job sweep", () => {
 		assert.equal(notice.kept.length, 1);
 		assert.match(
 			notice.kept[0].reason,
-			/^the shell of job j-0001 \(sleep 30\) has ended, and its process group \d+ still holds 1 process \(\d+\) that may be the command's leftovers; check them with ps before stopping them by hand$/,
+			/^the shell of job j-0001 \(sleep 600\) has ended, and its process group \d+ still holds 1 process \(\d+\) that may be the command's leftovers; check them with ps before stopping them by hand$/,
 		);
 		assert.equal(existsSync(path), true);
 		const member = Number(/holds 1 process \((\d+)\)/.exec(notice.kept[0].reason)?.[1]);
@@ -302,7 +286,7 @@ void describe("background job sweep", () => {
 		const dir = createTestDir();
 
 		const held = startBashJob({
-			command: "sleep 30",
+			command: LONG_COMMAND,
 			cwd: dir,
 			logPathFor: (id) => join(dir, `${id}.log`),
 			onEnd: () => {},
@@ -322,7 +306,7 @@ void describe("background job sweep", () => {
 			},
 		});
 
-		const orphan = group("sleep 30");
+		const orphan = group(LONG_COMMAND);
 		const { path: orphanRecord } = recordOf(cwd, { jobId: "j-0002", job: orphan.birth, owner: own });
 		const notice = await sweep({ cwd });
 
@@ -338,7 +322,7 @@ void describe("background job sweep", () => {
 
 	void it("keeps every record when the process table cannot be read, and names the reason", async () => {
 		const cwd = project();
-		const job = group("sleep 30");
+		const job = group(LONG_COMMAND);
 		const { path } = recordOf(cwd, { job: job.birth, owner: await goneBirth() });
 		const notice = await sweep({ cwd, readProcessTable: () => Promise.reject(new Error("ps: not found")) });
 
@@ -353,7 +337,7 @@ void describe("background job sweep", () => {
 		const other = project();
 		const cwd = createTestDir();
 		const owner = await goneBirth();
-		const job = group("sleep 30");
+		const job = group(LONG_COMMAND);
 
 		const folder = createSessionFolder(jobLogTempRoot(), "01a22dc9", {
 			version: 1,
@@ -380,7 +364,7 @@ void describe("background job sweep", () => {
 		const cwd = project();
 		const outside = join(createTestDir(), "history", "old-project", "background-jobs");
 		const owner = await goneBirth();
-		const job = group("sleep 30");
+		const job = group(LONG_COMMAND);
 
 		const folder = createSessionFolder(jobLogTempRoot(), "01a22dc9", {
 			version: 1,
@@ -404,7 +388,7 @@ void describe("background job sweep", () => {
 		const cwd = project();
 		const otherCache = join(createTestDir(), "other-cache", "projects", "other-project", "background-jobs");
 		const owner = await goneBirth();
-		const job = group("sleep 30");
+		const job = group(LONG_COMMAND);
 
 		const folder = createSessionFolder(jobLogTempRoot(), "01a22dc9", {
 			version: 1,
@@ -460,7 +444,7 @@ void describe("background job sweep", () => {
 			return path;
 		});
 
-		hold(logs[0], group("sleep 30").birth);
+		hold(logs[0], group(LONG_COMMAND).birth);
 		const notice = await sweep({ cwd });
 
 		assert.deepEqual(notice.prunedLogs, [logs[1]]);
@@ -498,7 +482,7 @@ void describe("background job sweep", () => {
 		const cwd = project();
 		const recordsDir = jobRecordsDir(cwd);
 		const artifacts = jobLogTempRoot();
-		const owner = group("sleep 30");
+		const owner = group(LONG_COMMAND);
 		const twoDaysAgo = (Date.now() - 2 * DAY_MS) / 1000;
 
 		const fillers = [1, 2, 3, 4].map((index) => {
@@ -510,7 +494,7 @@ void describe("background job sweep", () => {
 			writeFileSync(path, "");
 			truncateSync(path, 65 * 1024 * 1024);
 			utimesSync(path, twoDaysAgo, twoDaysAgo);
-			const job = group("sleep 30").birth;
+			const job = group(LONG_COMMAND).birth;
 
 			hold(path, job);
 			recordOf(cwd, {
@@ -535,7 +519,7 @@ void describe("background job sweep", () => {
 				mkdirSync(join(artifacts, "this-session"), { recursive: true });
 
 				const job = startBashJob({
-					command: "sleep 30",
+					command: LONG_COMMAND,
 					cwd: dir,
 					logPathFor: (id) => join(artifacts, "this-session", `${id}.log`),
 					onEnd: () => {},
@@ -570,8 +554,8 @@ void describe("background job sweep", () => {
 
 	void it("a clock stepped after the start makes both births unprovable: the job is reported, never signaled", async (t) => {
 		const cwd = project();
-		const owner = group("sleep 30");
-		const job = group("sleep 30");
+		const owner = group(LONG_COMMAND);
+		const job = group(LONG_COMMAND);
 
 		const { path } = recordOf(cwd, {
 			job: { pid: job.birth.pid, startedAt: await readProcessStart(job.birth.pid) },

@@ -28,11 +28,10 @@ import { createProcessGroupInspector } from "../../process/process-group-livenes
 import { PS_IDENTITY_ARGS, type ProcessTableReader, readProcessRows } from "../../process/process-table.ts";
 import { mock, type TestContext } from "node:test";
 import { afterEach, assert, createTestDir, describe, it } from "../../../test/support/index.ts";
-import { eventually, isLive, jobsReach, psWithoutTimeLimit } from "../../../test/support/job-waits.ts";
+import { eventually, isLive, jobsReach, LONG_COMMAND, psWithoutTimeLimit } from "../../../test/support/job-waits.ts";
+import { endStartedJobs, killGroupNamedIn } from "../../../test/support/started-processes.ts";
 
-const LONG_COMMAND = "sleep 30";
-
-const TERM_IMMUNE_GRANDCHILD = "(trap '' TERM; exec sh -c 'echo $$ > child.pid; exec sleep 30') & true; wait";
+const TERM_IMMUNE_GRANDCHILD = `(trap '' TERM; exec sh -c 'echo $$ > child.pid; exec ${LONG_COMMAND}') & true; wait`;
 
 interface StartedOptions {
 	timeLimitMs?: number;
@@ -265,7 +264,7 @@ async function grandchildPid(dir: string) {
 
 void describe("background jobs", () => {
 	afterEach(async () => {
-		await stopAllJobs();
+		await endStartedJobs();
 	});
 
 	void it("runs the command with both output streams in its log and reports the exit status", async () => {
@@ -536,6 +535,8 @@ void describe("background jobs", () => {
 	void it("a parent that exits right after the awaited stop leaves no process behind (Pi exits after its shutdown handlers)", async (t) => {
 		const dir = createTestDir();
 
+		killGroupNamedIn(join(dir, "group.pid"));
+
 		const { stdout } = await promisify(execFile)(
 			process.execPath,
 			[join(import.meta.dirname, "..", "..", "..", "test", "support", "background-jobs-exiting-parent.ts"), dir],
@@ -634,7 +635,7 @@ void describe("background jobs", () => {
 		const zombieOnly = started(
 			"perl -e 'my $c = fork; if ($c == 0) { select(undef, undef, undef, 0.05); exit 0 } setpgrp(0, 0); " +
 				"select(undef, undef, undef, 0.01) until `ps -o stat= -p $c` =~ /Z/; " +
-				'open(my $f, ">", "ready"); close $f; sleep 30\' & echo $! > perl.pid; ' +
+				'open(my $f, ">", "ready"); close $f; sleep 600\' & echo $! > perl.pid; ' +
 				"until [ -e ready ]; do sleep 0.01; done; exit 0",
 		);
 
@@ -889,7 +890,7 @@ void describe("background jobs", () => {
 
 	void it("a leftover that starts a successor in the group and exits leaves the group unconfirmed: kept, never signaled", async () => {
 		const { dir, job, ended } = started(
-			"bash -c 'until [ -e go ]; do sleep 0.01; done; sleep 30 & echo $! > successor.pid' & echo $! > child.pid; exit 0",
+			`bash -c 'until [ -e go ]; do sleep 0.01; done; ${LONG_COMMAND} & echo $! > successor.pid' & echo $! > child.pid; exit 0`,
 		);
 
 		const end = await ended;

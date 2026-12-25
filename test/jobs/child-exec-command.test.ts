@@ -5,14 +5,15 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { AgentSession, ExtensionEvent, ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { findJob, stopAllJobs } from "../../src/jobs/background-jobs.ts";
+import { findJob } from "../../src/jobs/background-jobs.ts";
 import { requestSubagentBatchStop, resetSubagentBatchStopRequest } from "../../src/child-run/coordinator-turn-stop.ts";
 import installChildExecCommand from "../../src/jobs/command/child-exec-command.ts";
 import { installChildJobLifecycle } from "../../src/child/child-job-lifecycle.ts";
 import childExtension from "../../src/child/subagent-done.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
 import { afterEach, assert, createTestDir, describe, it } from "../support/index.ts";
-import { eventually, isLive } from "../support/job-waits.ts";
+import { eventually, isLive, LONG_COMMAND } from "../support/job-waits.ts";
+import { endStartedJobs } from "../support/started-processes.ts";
 import { startRun, startSession, stopSession } from "../support/extension-load.ts";
 import { subagentsExtension } from "../support/project.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
@@ -22,7 +23,7 @@ const STARTED = Type.Object({ id: Type.String() });
 const CHILD_ENV_KEYS = ["PI_SUBAGENT_EXEC_COMMAND", "PI_DENY_TOOLS", "PI_CODING_AGENT_DIR", "PI_JOB_LOG_TEMP_ROOT"];
 
 afterEach(async () => {
-	await stopAllJobs();
+	await endStartedJobs();
 
 	for (const key of CHILD_ENV_KEYS) delete process.env[key];
 	resetSubagentState();
@@ -161,7 +162,7 @@ void describe("exec_command from the child helper on the launch's opt-in (no cat
 
 			try {
 				await startRun(live, dir);
-				const job = findJob(await startJob(live, "exec sleep 30"));
+				const job = findJob(await startJob(live, `exec ${LONG_COMMAND}`));
 
 				requestSubagentBatchStop();
 				// WARNING: SAFETY: older Pi versions emit the coordinator-only session_shutdown without a reason, and the handlers accept that shape.
@@ -193,7 +194,7 @@ void describe("exec_command from the child helper on the launch's opt-in (no cat
 
 		try {
 			await startRun(live, dir);
-			const id = await startJob(live, "echo $$ > shell.pid; exec sleep 30");
+			const id = await startJob(live, `echo $$ > shell.pid; exec ${LONG_COMMAND}`);
 			const job = findJob(id);
 
 			assert.equal(job?.state, "running");

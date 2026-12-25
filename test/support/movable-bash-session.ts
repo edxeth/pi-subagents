@@ -14,12 +14,13 @@ import {
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import { stopAllJobs, subscribeJobs } from "../../src/jobs/background-jobs.ts";
+import { subscribeJobs } from "../../src/jobs/background-jobs.ts";
 import { listForegroundCalls, subscribeForegroundCalls } from "../../src/child-state/foreground-bash-calls.ts";
 import { installChildJobLifecycle } from "../../src/child/child-job-lifecycle.ts";
 import { assert } from "./index.ts";
 import { offlineEndpoint } from "./offline-endpoint.ts";
 import { resetRuntimeSlots } from "./runtime-slots.ts";
+import { endStartedJobs } from "./started-processes.ts";
 
 const MODEL: Omit<Model<Api>, "baseUrl"> = {
 	id: "offline",
@@ -216,8 +217,11 @@ export async function movableBashSession(t: TestContext, script: ModelScript, op
 	};
 
 	t.after(async () => {
-		await stop();
-		await stopAllJobs();
+		try {
+			await stop();
+		} finally {
+			await endStartedJobs();
+		}
 
 		for (const off of unsubscribe) off();
 

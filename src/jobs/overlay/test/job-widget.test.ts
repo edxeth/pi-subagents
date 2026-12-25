@@ -1,7 +1,9 @@
 import { join } from "node:path";
 import { mock } from "node:test";
-import { findJob, stopAllJobs, stopJob } from "../../background-jobs.ts";
+import { findJob, stopJob } from "../../background-jobs.ts";
 import { startBashJob } from "../../../../test/support/bash-jobs.ts";
+import { LONG_COMMAND } from "../../../../test/support/job-waits.ts";
+import { endStartedJobs } from "../../../../test/support/started-processes.ts";
 import { hideJobPanel, installJobWidget, jobWidgetLines } from "../job-widget.ts";
 import { expandedPanels } from "../../../../test/support/expanded-panels.ts";
 import { requestSubagentBatchStop, resetSubagentBatchStopRequest } from "../../../child-run/coordinator-turn-stop.ts";
@@ -76,7 +78,7 @@ function sleepJob(cwd: string) {
 
 	const ended = new Promise<void>((resolve) => {
 		({ id } = startBashJob({
-			command: "sleep 30",
+			command: LONG_COMMAND,
 			cwd,
 			logPathFor: (named) => join(cwd, named + ".log"),
 			onEnd: () => resolve(),
@@ -88,7 +90,7 @@ function sleepJob(cwd: string) {
 
 void describe("background jobs widget", () => {
 	afterEach(async () => {
-		await stopAllJobs();
+		await endStartedJobs();
 	});
 
 	void it("shows a running job's time limit after its elapsed time, and a job without one as before", () => {
@@ -208,7 +210,7 @@ void describe("background jobs widget", () => {
 		const lines = drawn(shown?.content, 60);
 
 		assert.ok(
-			lines.some((line) => line.includes(started.id) && line.includes("sleep 30")),
+			lines.some((line) => line.includes(started.id) && line.includes(LONG_COMMAND)),
 			lines.join("|"),
 		);
 		assert.ok(

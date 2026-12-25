@@ -9,7 +9,6 @@ import {
 	type BackgroundJob,
 	findJob,
 	type JobEntry,
-	stopAllJobs,
 	stopJob,
 	subscribeJobs,
 } from "../../src/jobs/background-jobs.ts";
@@ -22,7 +21,8 @@ import { registerSessionBash } from "../../src/jobs/command/session-bash.ts";
 import { exitWakesAgent } from "../../src/jobs/command/background-exit-report.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
 import { afterEach, assert, createTestDir, describe, it, writeExecutable } from "../support/index.ts";
-import { eventually, jobsReach } from "../support/job-waits.ts";
+import { eventually, jobsReach, LONG_COMMAND } from "../support/job-waits.ts";
+import { endStartedJobs } from "../support/started-processes.ts";
 import { extensionContext, recordingUi, runStartEvent, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { callableTools, piExecuteTool } from "../support/pi-execute-tool.ts";
@@ -99,12 +99,12 @@ function stubborn(name: string) {
 
 void describe("a background job stopped by the operator", () => {
 	afterEach(async () => {
-		await stopAllJobs();
+		await endStartedJobs();
 	});
 
 	void it("tells the agent who stopped it and its note, quoted and closed with a period apart from the fixed sentence, and wakes it", async () => {
 		const { start, exits } = registeredTool();
-		const id = await start("sleep 30");
+		const id = await start(LONG_COMMAND);
 
 		stopJob(id, { by: "operator", note: "port clash with staging", wake: true });
 		await jobsReach(() => exits().length === 1);
@@ -115,7 +115,7 @@ void describe("a background job stopped by the operator", () => {
 		assert.match(
 			said(sent),
 			new RegExp(
-				`^Background job ${id} \\(Dev server\\) was stopped by the operator after \\d+s: sleep 30\\. Operator's note: "port clash with staging"\\. Do not restart it unless asked\\.`,
+				`^Background job ${id} \\(Dev server\\) was stopped by the operator after \\d+s: ${LONG_COMMAND}\\. Operator's note: "port clash with staging"\\. Do not restart it unless asked\\.`,
 			),
 		);
 		assert.ok(Value.Check(OUTCOME, sent.message.details));
@@ -124,7 +124,7 @@ void describe("a background job stopped by the operator", () => {
 
 	void it("escapes direction controls and line separators in the operator's note before it goes into the exit message", async () => {
 		const { start, exits } = registeredTool();
-		const id = await start("sleep 30");
+		const id = await start(LONG_COMMAND);
 
 		stopJob(id, { by: "operator", note: "port\u202e clash\u2028here", wake: true });
 		await jobsReach(() => exits().length === 1);
@@ -134,7 +134,7 @@ void describe("a background job stopped by the operator", () => {
 
 	void it("does not start a turn when the operator chose not to wake the agent", async () => {
 		const { start, exits } = registeredTool();
-		const id = await start("sleep 30");
+		const id = await start(LONG_COMMAND);
 
 		stopJob(id, { by: "operator", wake: false });
 		await jobsReach(() => exits().length === 1);
@@ -334,7 +334,7 @@ void describe("a background job stopped by the operator", () => {
 			`#!/bin/sh\n[ "$1" = -A ] || exec ${realPs} "$@"\nuntil [ -e '${listing}' ]; do sleep 0.01; done\nexec cat '${listing}'\n`,
 		);
 		process.env.PATH = `${bin}:${process.env.PATH ?? ""}`;
-		const id = await start("sleep 30 & echo $! > sleeper.pid; exit 0");
+		const id = await start(`${LONG_COMMAND} & echo $! > sleeper.pid; exit 0`);
 
 		await eventually(() => existsSync(join(cwd, "sleeper.pid")), "the leftover's pid");
 		const sleeper = Number(readFileSync(join(cwd, "sleeper.pid"), "utf8").trim());

@@ -1,19 +1,18 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { findJob, stopAllJobs } from "../../src/jobs/background-jobs.ts";
+import { findJob } from "../../src/jobs/background-jobs.ts";
 import { registerBackgroundCommandTool } from "../../src/jobs/command/background-command.ts";
 import { registerSessionBash } from "../../src/jobs/command/session-bash.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
 import { afterEach, assert, createTestDir, describe, it, usePrivateAgentDir } from "../support/index.ts";
-import { jobsReach } from "../support/job-waits.ts";
+import { jobsReach, LONG_COMMAND } from "../support/job-waits.ts";
+import { endStartedJobs } from "../support/started-processes.ts";
 import { extensionContext, recordingUi, runStartEvent, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { callableTools, piExecuteTool } from "../support/pi-execute-tool.ts";
 import { rendererTheme } from "../support/theme.ts";
 
 usePrivateAgentDir();
-
-const LONG_COMMAND = "sleep 30";
 
 function registered(shouldRegister: (name: string) => boolean = () => true) {
 	const recorder = new ExtensionRecorder();
@@ -84,7 +83,7 @@ function idOf(startText: string) {
 
 void describe("exec_command unknown jobs", () => {
 	afterEach(async () => {
-		await stopAllJobs();
+		await endStartedJobs();
 	});
 
 	void it("unknown status and stop list running jobs before ended jobs, or say there are none", async () => {

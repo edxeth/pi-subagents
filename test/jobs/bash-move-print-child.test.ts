@@ -5,10 +5,7 @@ void describe("a background move in a real pi -p subagent without exec_command (
 	void it("moves its bash call on the parent's letter, lets the child go on, and ends the child after the job's exit message", async (t) => {
 		const child = startBackgroundMoveChild();
 
-		t.after(() => {
-			child.release();
-			child.process.kill("SIGKILL");
-		});
+		t.after(() => child.end());
 		await child.shows(child.started, "the child's bash command");
 		const id = child.sendBackground();
 		let moved: ReturnType<typeof child.takeMoveReceipt>;

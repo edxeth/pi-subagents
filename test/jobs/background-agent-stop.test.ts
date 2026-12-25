@@ -1,11 +1,12 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { findJob, stopAllJobs } from "../../src/jobs/background-jobs.ts";
+import { findJob } from "../../src/jobs/background-jobs.ts";
 import { registerBackgroundCommandTool } from "../../src/jobs/command/background-command.ts";
 import { registerSessionBash } from "../../src/jobs/command/session-bash.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
 import { afterEach, assert, createTestDir, describe, it, usePrivateAgentDir } from "../support/index.ts";
-import { eventually, jobsReach } from "../support/job-waits.ts";
+import { eventually, jobsReach, LONG_COMMAND } from "../support/job-waits.ts";
+import { endStartedJobs } from "../support/started-processes.ts";
 import { extensionContext, recordingUi, runStartEvent, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { callableTools, piExecuteTool } from "../support/pi-execute-tool.ts";
@@ -14,7 +15,6 @@ import { rendererTheme } from "../support/theme.ts";
 usePrivateAgentDir();
 
 const QUIET = "No exit message will wake you unless the stop fails.";
-const LONG_COMMAND = "sleep 30";
 
 function registered(shouldRegister: (name: string) => boolean = () => true) {
 	const recorder = new ExtensionRecorder();
@@ -89,7 +89,7 @@ function exits(recorder: ReturnType<typeof registered>["recorder"]) {
 
 void describe("exec_command stop by the agent itself", () => {
 	afterEach(async () => {
-		await stopAllJobs();
+		await endStartedJobs();
 	});
 
 	void it("records the exit message of a stop the agent asked for without starting a turn, shows it, and says so in the stop result", async () => {
@@ -114,7 +114,7 @@ void describe("exec_command stop by the agent itself", () => {
 
 	void it("answers a second stop while the group still stops with already stopping", async () => {
 		const { cwd, ctx, tool } = registeredTool();
-		const command = "(trap '' TERM; echo held > held; sleep 30) & wait";
+		const command = `(trap '' TERM; echo held > held; ${LONG_COMMAND}) & wait`;
 		const id = idOf(text(await tool.execute("start", startArgs(command), undefined, undefined, ctx)));
 
 		await eventually(() => existsSync(join(cwd, "held")), "the TERM-proof child");

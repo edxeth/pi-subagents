@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { writeJobRecord } from "../../src/jobs/background-job-records.ts";
 import { startBashJob } from "./bash-jobs.ts";
+import { LONG_COMMAND } from "./job-waits.ts";
 import { readProcessStart } from "../../src/process/process-table.ts";
 
 const [recordsDir, dir] = process.argv.slice(2);
@@ -12,7 +13,7 @@ let recordPath = "";
 const owner = { pid: process.pid, startedAt: await readProcessStart(process.pid) };
 
 const job = startBashJob({
-	command: "sleep 30",
+	command: LONG_COMMAND,
 	cwd: dir,
 	logPathFor: (id) => join(dir, `${id}.log`),
 	onEnd: () => {},

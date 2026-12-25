@@ -2,19 +2,18 @@ import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { stopAllJobs } from "../../src/jobs/background-jobs.ts";
 import { registerBackgroundCommandTool } from "../../src/jobs/command/background-command.ts";
 import { registerSessionBash } from "../../src/jobs/command/session-bash.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
 import { afterEach, assert, createTestDir, describe, it, usePrivateAgentDir } from "../support/index.ts";
+import { LONG_COMMAND } from "../support/job-waits.ts";
+import { endStartedJobs } from "../support/started-processes.ts";
 import { extensionContext, recordingUi, runStartEvent, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { callableTools, piExecuteTool } from "../support/pi-execute-tool.ts";
 import { rendererTheme } from "../support/theme.ts";
 
 usePrivateAgentDir();
-
-const LONG_COMMAND = "sleep 30";
 
 function registered(shouldRegister: (name: string) => boolean = () => true) {
 	const recorder = new ExtensionRecorder();
@@ -87,7 +86,7 @@ const NOTE = Type.Object({ display: Type.Object({ job: Type.Object({ note: Type.
 
 void describe("exec_command time limit of a running job", () => {
 	afterEach(async () => {
-		await stopAllJobs();
+		await endStartedJobs();
 	});
 
 	void it("tells the model and the operator the limit beside the elapsed time in a status and the list, and a job without one as before", async () => {
@@ -113,7 +112,10 @@ void describe("exec_command time limit of a running job", () => {
 		assert.match(plainStatus.details.display.job.note, /^running \d+s · /);
 		const list = text(await tool.execute("list", { action: "status" }, undefined, undefined, ctx));
 
-		assert.match(list, new RegExp(`^${limited} \\(Test job\\) running for \\d+s of its 30m limit: sleep 30$`, "m"));
-		assert.match(list, new RegExp(`^${plain} \\(Test job\\) running for \\d+s: sleep 30$`, "m"));
+		assert.match(
+			list,
+			new RegExp(`^${limited} \\(Test job\\) running for \\d+s of its 30m limit: ${LONG_COMMAND}$`, "m"),
+		);
+		assert.match(list, new RegExp(`^${plain} \\(Test job\\) running for \\d+s: ${LONG_COMMAND}$`, "m"));
 	});
 });

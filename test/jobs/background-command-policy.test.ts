@@ -29,7 +29,8 @@ import {
 	writeExecutable,
 	usePrivateAgentDir,
 } from "../support/index.ts";
-import { eventually, isLive, jobsReach } from "../support/job-waits.ts";
+import { eventually, isLive, jobsReach, LONG_COMMAND } from "../support/job-waits.ts";
+import { endStartedJobs } from "../support/started-processes.ts";
 import { extensionContext, recordingUi, runStartEvent, toolContext } from "../support/extension-context.ts";
 import { startRun, startSession, stopSession } from "../support/extension-load.ts";
 import { type CustomMessageLike, ExtensionRecorder } from "../support/extension-recorder.ts";
@@ -218,7 +219,7 @@ function markerText(dir: string) {
 
 void describe("exec_command policy: a job starts as the session's bash call", () => {
 	afterEach(async () => {
-		await stopAllJobs();
+		await endStartedJobs();
 	});
 
 	void it("refuses a start in a session without bash, and nothing runs", async () => {
@@ -252,11 +253,11 @@ void describe("exec_command policy: a job starts as the session's bash call", ()
 
 	void it("runs an allowed start through Pi's built-in bash as a job with its own process group and crash record", async () => {
 		const { cwd, call, seenByGate } = session("builtin", () => undefined);
-		const result = await call("call-1", startArgs("sleep 30"));
+		const result = await call("call-1", startArgs(LONG_COMMAND));
 		const data = structured(result);
 
 		assert.match(text(result), /^Started job j-[0-9a-f]{4} \(pid \d+\)/);
-		assert.deepEqual(seenByGate, [{ toolName: "bash", command: "sleep 30" }]);
+		assert.deepEqual(seenByGate, [{ toolName: "bash", command: LONG_COMMAND }]);
 		assert.equal(data.action, "start");
 		assert.equal(data.state, "running");
 		assert.ok(Number.isInteger(data.pid), "a process id");
@@ -308,7 +309,7 @@ void describe("exec_command policy: a job starts as the session's bash call", ()
 
 	void it("stops a job that runs through a replaced bash without waking the agent who asked, and ends it with the session", async () => {
 		const { recorder, call } = session("replaced");
-		const stopped = structured(await call("call-1", startArgs("sleep 30")));
+		const stopped = structured(await call("call-1", startArgs(LONG_COMMAND)));
 
 		assert.ok(stopped.id);
 		assert.equal(
@@ -321,7 +322,7 @@ void describe("exec_command policy: a job starts as the session's bash call", ()
 			recorder.sentMessages.find((entry) => contentText(entry.message.content).includes(`job ${stopped.id}`))?.options,
 			{ deliverAs: "steer", triggerTurn: false },
 		);
-		const ended = structured(await call("call-3", startArgs("sleep 30")));
+		const ended = structured(await call("call-3", startArgs(LONG_COMMAND)));
 
 		assert.ok(ended.id);
 		assert.deepEqual(await stopAllJobs(), [], "the session's end saw it stop");
@@ -330,7 +331,7 @@ void describe("exec_command policy: a job starts as the session's bash call", ()
 
 	void it("answers status and stop with structured results", async () => {
 		const { call } = session("builtin");
-		const started = structured(await call("call-1", startArgs("echo first-line; sleep 30")));
+		const started = structured(await call("call-1", startArgs(`echo first-line; ${LONG_COMMAND}`)));
 
 		assert.ok(started.id);
 		await eventually(() => existsSync(started.log_path ?? ""), "the log");
@@ -350,7 +351,7 @@ void describe("exec_command policy: a job starts as the session's bash call", ()
 
 		assert.deepEqual(
 			list.jobs?.map((job) => [job.id, job.state, job.command]),
-			[[started.id, "running", "echo first-line; sleep 30"]],
+			[[started.id, "running", `echo first-line; ${LONG_COMMAND}`]],
 		);
 		const stop = structured(await call("call-4", { action: "stop", id: started.id }));
 
@@ -418,7 +419,7 @@ void describe("exec_command policy: a job starts as the session's bash call", ()
 
 void describe("exec_command policy in a Pi session with other extensions", () => {
 	afterEach(async () => {
-		await stopAllJobs();
+		await endStartedJobs();
 	});
 
 	void it("runs a start as a job of another extension's bash that takes effect while the start looks up its process", async () => {
@@ -441,7 +442,7 @@ void describe("exec_command policy in a Pi session with other extensions", () =>
 
 		try {
 			await startRun(live, dir);
-			const started = callStart(live, "bg-1", 'printf %s "$REPLACED_BASH" > marker; exec sleep 30');
+			const started = callStart(live, "bg-1", 'printf %s "$REPLACED_BASH" > marker; exec sleep 600');
 
 			earlier?.registerTool(markingBash(dir));
 
@@ -481,7 +482,7 @@ void describe("exec_command policy in a Pi session with other extensions", () =>
 
 		try {
 			await startRun(live, dir);
-			const command = 'echo $$ > shell.pid; printf %s "$REPLACED_BASH" >> marker; exec sleep 30';
+			const command = 'echo $$ > shell.pid; printf %s "$REPLACED_BASH" >> marker; exec sleep 600';
 			const data = structured(await callStart(live, "bg-1", command));
 
 			assert.equal(data.state, "running");
@@ -588,7 +589,7 @@ void describe("exec_command policy in a Pi session with other extensions", () =>
 
 		try {
 			await startRun(live, dir);
-			const started = callStart(live, "bg-1", 'printf %s "$REPLACED_BASH" >> marker; exec sleep 30');
+			const started = callStart(live, "bg-1", 'printf %s "$REPLACED_BASH" >> marker; exec sleep 600');
 
 			await gateWaits;
 			earlier?.registerTool(markingBash(dir));
@@ -648,7 +649,7 @@ void describe("exec_command policy in a Pi session with other extensions", () =>
 
 void describe("exec_command policy when the launcher opted out of the takeover", () => {
 	afterEach(async () => {
-		await stopAllJobs();
+		await endStartedJobs();
 	});
 
 	void it("keeps Pi's own bash in effect and starts a job through it as an adopted job", async () => {
@@ -671,7 +672,7 @@ void describe("exec_command policy when the launcher opted out of the takeover",
 			const bash = live.getAllTools().find((tool) => tool.name === "bash");
 
 			assert.equal(bash?.sourceInfo.source, "builtin", "Pi's own bash stays in effect");
-			const data = structured(await callStart(live, "bg-1", "echo ran > marker; exec sleep 30"));
+			const data = structured(await callStart(live, "bg-1", `echo ran > marker; exec ${LONG_COMMAND}`));
 
 			assert.equal(data.pid, undefined, "Pi's bash runs it: no process group of this session");
 			await eventually(() => existsSync(join(dir, "marker")), "the command's start");

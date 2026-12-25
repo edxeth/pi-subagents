@@ -2,20 +2,19 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { removeSessionJobLogFolder } from "../../src/jobs/log/background-job-log-retention.ts";
 import { jobRecordsDir, readJobRecords } from "../../src/jobs/background-job-records.ts";
-import { findJob, stopAllJobs } from "../../src/jobs/background-jobs.ts";
+import { findJob } from "../../src/jobs/background-jobs.ts";
 import { stopBackgroundJobsAtSessionEnd } from "../../src/jobs/background-jobs-session-end.ts";
 import { registerBackgroundCommandTool } from "../../src/jobs/command/background-command.ts";
 import { registerSessionBash } from "../../src/jobs/command/session-bash.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../src/tools/tool-names.ts";
 import { afterEach, assert, createTestDir, describe, it, usePrivateAgentDir } from "../support/index.ts";
-import { jobsReach } from "../support/job-waits.ts";
+import { jobsReach, LONG_COMMAND } from "../support/job-waits.ts";
+import { endStartedJobs } from "../support/started-processes.ts";
 import { extensionContext, runStartEvent, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { callableTools, piExecuteTool } from "../support/pi-execute-tool.ts";
 
 usePrivateAgentDir();
-
-const LONG_COMMAND = "sleep 30";
 
 function registeredTool() {
 	const recorder = new ExtensionRecorder();
@@ -75,7 +74,7 @@ function idOf(startText: string) {
 
 void describe("exec_command log lifetime", () => {
 	afterEach(async () => {
-		await stopAllJobs();
+		await endStartedJobs();
 	});
 
 	void it("the session's end stops its running job, then deletes the session's job log folder with the log", async () => {

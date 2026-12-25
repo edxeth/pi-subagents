@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { strict as assert } from "node:assert";
 
-const COMMAND = "sleep 30";
+const COMMAND = "sleep 600";
 
 interface LegacyJob {
 	id: string;
@@ -21,7 +21,7 @@ interface LegacyJob {
 // WARNING: the job an earlier build (no titles) left in the V1 slot, seeded before any module of this build loads.
 function seedLegacyJob(cwd: string) {
 	assert.equal(globalThis.piSubagentsBackgroundJobsV1, undefined, "the slot is seeded before the new code loads");
-	const child = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
+	const child = spawn("sleep", ["600"], { detached: true, stdio: "ignore" });
 	const listeners = new Set<() => void>();
 	const stops: string[] = [];
 

@@ -5,6 +5,7 @@ import { createLetterId, inboxPathForSession, takeMoveReceipt, writeLetter } fro
 import { createTestDir } from "./fixture-kit.ts";
 import { envWithoutSubagentIdentity } from "./env.ts";
 import { eventually } from "./job-waits.ts";
+import { killGroupNamedIn, killStartedGroups } from "./started-processes.ts";
 
 const repoRoot = resolve(import.meta.dirname, "..", "..");
 
@@ -70,7 +71,7 @@ export function startBackgroundMoveChild() {
 	mkdirSync(parentInbox, { recursive: true, mode: 0o700 });
 	const requests = join(dir, "requests.jsonl");
 	const fixture = join(dir, "move-fixture.mjs");
-	const command = "touch started; while [ ! -f release ]; do sleep 0.05; done; echo finished";
+	const command = "echo $$ > shell.pid; touch started; while [ ! -f release ]; do sleep 0.05; done; echo finished";
 
 	writeFileSync(fixture, fixtureSource(requests, command));
 	const env = envWithoutSubagentIdentity();
@@ -89,6 +90,7 @@ export function startBackgroundMoveChild() {
 		PI_DENY_TOOLS: "subagent,subagent_resume,subagent_wait,subagent_kill,subagent_status",
 	});
 	mkdirSync(join(dir, "job-logs"), { mode: 0o700 });
+	killGroupNamedIn(join(dir, "shell.pid"));
 
 	const child = spawn(
 		process.execPath,
@@ -136,7 +138,6 @@ export function startBackgroundMoveChild() {
 	const inbox = inboxPathForSession(sessionFile);
 
 	return {
-		process: child,
 		sessionFile,
 		inbox,
 		sendBackground() {
@@ -159,6 +160,10 @@ export function startBackgroundMoveChild() {
 		shows,
 		started: () => existsSync(join(dir, "started")),
 		release: () => writeFileSync(join(dir, "release"), ""),
+		end() {
+			child.kill("SIGKILL");
+			killStartedGroups();
+		},
 		requests: () => lines(requests),
 		sessionLines: () => lines(sessionFile),
 		stderr: () => stderr,

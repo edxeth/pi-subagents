@@ -1,5 +1,5 @@
 import { mock } from "node:test";
-import { runningJobCount, stopAllJobs, stopJob } from "../background-jobs.ts";
+import { runningJobCount, stopJob } from "../background-jobs.ts";
 import { startBashJob } from "../../../test/support/bash-jobs.ts";
 import { assert, createTestDir, describe, it, join, readFileSync, rmSync } from "../../../test/support/index.ts";
 import { commandContext } from "../../../test/support/extension-context.ts";
@@ -10,7 +10,8 @@ import {
 	readExit,
 	type RecoveryChild,
 } from "../../../test/support/recovery-child.ts";
-import { jobsReach } from "../../../test/support/job-waits.ts";
+import { jobsReach, LONG_COMMAND } from "../../../test/support/job-waits.ts";
+import { endStartedJobs } from "../../../test/support/started-processes.ts";
 import { assistantMessage } from "../../../test/support/agent-loop-messages.ts";
 import {
 	agentEndEvent,
@@ -343,7 +344,7 @@ void describe("subagent-done.ts", () => {
 				const jobDir = createTestDir();
 
 				const job = startBashJob({
-					command: "sleep 30",
+					command: LONG_COMMAND,
 					cwd: jobDir,
 					logPathFor: (id) => join(jobDir, `${id}.log`),
 					onEnd: () => {},
@@ -378,7 +379,7 @@ void describe("subagent-done.ts", () => {
 				} finally {
 					cleanup(h.dir);
 					mock.timers.reset();
-					await stopAllJobs();
+					await endStartedJobs();
 					rmSync(jobDir, { recursive: true, force: true });
 				}
 			});

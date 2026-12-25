@@ -14,7 +14,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import { jobRecordsDir, readJobRecords } from "../../src/jobs/background-job-records.ts";
 import { sweepLeftoverJobs } from "../../src/jobs/background-job-sweep.ts";
-import { admitJob, findJob, runningJobCount, stopAllJobs } from "../../src/jobs/background-jobs.ts";
+import { admitJob, findJob, runningJobCount } from "../../src/jobs/background-jobs.ts";
 import { jobLogTempRoot } from "../../src/jobs/log/job-log-folders.ts";
 import { START_TIME_TOLERANCE_MS } from "../../src/process/process-table.ts";
 import { stopBackgroundJobsAtSessionEnd } from "../../src/jobs/background-jobs-session-end.ts";
@@ -37,7 +37,8 @@ import {
 	writeExecutable,
 	usePrivateAgentDir,
 } from "../support/index.ts";
-import { eventually, isLive, jobsReach } from "../support/job-waits.ts";
+import { eventually, isLive, jobsReach, LONG_COMMAND } from "../support/job-waits.ts";
+import { endStartedJobs } from "../support/started-processes.ts";
 import { extensionContext, recordingUi, runStartEvent, toolContext } from "../support/extension-context.ts";
 import { ExtensionRecorder } from "../support/extension-recorder.ts";
 import { callableTools, piExecuteTool } from "../support/pi-execute-tool.ts";
@@ -46,8 +47,6 @@ import { rendererTheme } from "../support/theme.ts";
 usePrivateAgentDir();
 
 const ELAPSED_DETAILS = Type.Object({ display: Type.Object({ elapsedSeconds: Type.Number() }) });
-
-const LONG_COMMAND = "sleep 30";
 
 const LOG_COUNT = Type.Object({ display: Type.Object({ logLines: Type.Number(), logMore: Type.Boolean() }) });
 
@@ -209,7 +208,7 @@ function idOf(startText: string) {
 
 void describe("exec_command", () => {
 	afterEach(async () => {
-		await stopAllJobs();
+		await endStartedJobs();
 	});
 
 	void it("is registered as a direct tool outside the orchestrator allowlist and the list of pi-subagents' own tools", () => {
@@ -339,7 +338,7 @@ void describe("exec_command", () => {
 
 		const start = await tool.execute(
 			"c1",
-			{ action: "start", title: "PHP dev server", command: "echo hello; sleep 30" },
+			{ action: "start", title: "PHP dev server", command: `echo hello; ${LONG_COMMAND}` },
 			undefined,
 			undefined,
 			ctx,
@@ -398,7 +397,10 @@ void describe("exec_command", () => {
 
 		assert.equal(lines.length, 2);
 
-		assert.match(lines[0] ?? "", new RegExp(`^${first} \\(PHP dev server\\) running for \\d+s: echo hello; sleep 30$`));
+		assert.match(
+			lines[0] ?? "",
+			new RegExp(`^${first} \\(PHP dev server\\) running for \\d+s: echo hello; ${LONG_COMMAND}$`),
+		);
 		assert.match(lines[1] ?? "", new RegExp(`^${second} \\(Failing probe\\) exited 4 after \\d+s: echo bye; exit 4$`));
 		assert.equal(Value.Check(schema, list.structuredContent), true);
 		assert.ok(
@@ -435,7 +437,9 @@ void describe("exec_command", () => {
 
 		assert.match(
 			String(message.content),
-			new RegExp(`^Background job ${id} \\(Test job\\) timed out at its 1s limit: sleep 30\\. The log is empty\\.$`),
+			new RegExp(
+				`^Background job ${id} \\(Test job\\) timed out at its 1s limit: ${LONG_COMMAND}\\. The log is empty\\.$`,
+			),
 		);
 	});
 
@@ -562,7 +566,7 @@ void describe("exec_command", () => {
 		assert.match(
 			String(message.content),
 			new RegExp(
-				`^Background job ${id} \\(Test job\\) exited 0 after \\d+s: sleep 30 & echo \\$! > sleeper\\.pid; exit 0\\. ` +
+				`^Background job ${id} \\(Test job\\) exited 0 after \\d+s: ${LONG_COMMAND} & echo \\$! > sleeper\\.pid; exit 0\\. ` +
 					`1 process it started still runs in its group \\(pid ${sleeper}\\); ` +
 					`stopping this job ends it\\. The log is empty\\.$`,
 			),
