@@ -239,7 +239,7 @@ export class SubagentWidgetManager {
 		const collapsed = this.collapse.isCollapsed("agents");
 		const top = palette.heading("Agents", facts, collapsed, frame.lineWidth);
 
-		// WARNING: README (subagent widget): a collapsed panel keeps only its header and drops every other row, the overflow row too; a narrow width cuts the header, not the mark.
+		// WARNING: a collapsed panel keeps only its header and drops every other row, the overflow row too; a narrow width cuts the header, not the mark.
 		if (collapsed) return [top];
 
 		const lines: string[] = [];

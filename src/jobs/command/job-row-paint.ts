@@ -66,7 +66,7 @@ function columnRow(job: DisplayJob, shown: string, id: string, note: string, col
 	);
 }
 
-// WARNING: README (exec_command) gives this shape: the title on its own rows, then "(id)  note" under it, both indented past the icon.
+// WARNING: the stacked shape: the title on its own rows, then "(id)  note" under it, both indented past the icon.
 function stacked(job: DisplayJob, title: string, id: string, note: string, paint: Paint) {
 	const { theme, width } = paint;
 	const lead = leadOf(job, paint);
@@ -85,7 +85,7 @@ function stacked(job: DisplayJob, title: string, id: string, note: string, paint
 	return [...top, ...wrapRows(theme.fg("dim", below), room).map((row) => `${pad}${row}`)];
 }
 
-// WARNING: README (exec_command) gives the order: later note clauses, then the title to 12 cells, then the stacked shape; the id is never cut.
+// WARNING: the order in which a narrow row gives way: later note clauses, then the title to 12 cells, then the stacked shape; the id is never cut.
 function titledHead(job: DisplayJob, title: string, paint: Paint, options: JobHeadOptions) {
 	const { width } = paint;
 	const lead = leadOf(job, paint);
@@ -127,7 +127,7 @@ interface Titled {
 	note: string;
 }
 
-// WARNING: README (exec_command) gives the rule: one layout for every titled row of a list, so the notes line up, also after Ctrl+O.
+// WARNING: one layout for every titled row of a list, so the notes line up, also after Ctrl+O.
 function listLayout(titled: Titled[], paint: Paint) {
 	const { width } = paint;
 	const lead = widest(titled.map(({ job }) => leadOf(job, paint)));

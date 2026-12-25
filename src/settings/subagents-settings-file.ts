@@ -16,7 +16,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import { isJsonObject, type JsonObject, parseJson } from "../session/session-json.ts";
 
-// WARNING: README (pi-subagents.json) documents this file in Pi's agent dir and its keys; writeSubagentsSettings keeps every key a change does not name.
+// WARNING: docs/reference/settings.md documents this file in Pi's agent dir and its keys; writeSubagentsSettings keeps every key a change does not name.
 const SETTINGS_FILE_NAME = "pi-subagents.json";
 
 const NEW_FILE_MODE = 0o600;

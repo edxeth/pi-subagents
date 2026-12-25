@@ -262,7 +262,7 @@ function exitOutcome(job: BackgroundJob, reason: FailureReason) {
 	return job.state === "failed" && reason !== "none" ? `${ended}: ${job.error ?? "unknown error"}` : ended;
 }
 
-// WARNING: README (/jobs overlay): the chat's second box for an operator's cleanup heads with what really happened (only a signal reads "stopped by you") and draws neither the command nor the log, which the first box shows.
+// WARNING: the chat's second box for an operator's cleanup heads with what really happened (only a signal reads "stopped by you") and draws neither the command nor the log, which the first box shows.
 function cleanupDisplay(job: BackgroundJob, cleanup: OperatorCleanup) {
 	const what = `${processCount(cleanup.pids.length)} it left running`;
 	const pidText = pidList(cleanup.pids);

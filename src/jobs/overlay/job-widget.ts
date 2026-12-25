@@ -23,7 +23,7 @@ export const JOBS_COMMAND = "jobs";
 
 const REFRESH_MS = 1000;
 
-// WARNING: README (Jobs panel) promises at most this many job rows, the newest, as the subagent widget shows 2 agents.
+// WARNING: docs/background-jobs.md promises at most this many job rows, the newest, as the subagent widget shows 2 agents.
 const SHOWN_JOBS = 2;
 
 const MIN_TITLE_CELLS = 12;
@@ -37,7 +37,7 @@ function moreText(more: number) {
 
 const panelHolds = new Set<object>();
 
-// WARNING: README (/jobs overlay): the panel is hidden while the overlay is open; the returned function shows it again.
+// WARNING: the panel is hidden while the overlay is open; the returned function shows it again.
 export function hideJobPanel() {
 	const hold = {};
 
@@ -55,7 +55,7 @@ function labelOf(job: BackgroundJob) {
 		: { text: shownTitle(job.title), bold: true };
 }
 
-// WARNING: README (Jobs widget): the title takes what the id and the time leave; under 12 cells for a title, the id goes.
+// WARNING: the title takes what the id and the time leave; under 12 cells for a title, the id goes.
 function jobRows(palette: PanelPalette, shown: readonly BackgroundJob[], now: number, width: number) {
 	return shown.map((job, index) => {
 		const connector = index === shown.length - 1 ? "└─" : "├─";
@@ -93,7 +93,7 @@ export function jobWidgetLines(
 	const facts = [`${running.length} running`, formatElapsedSince(busySince, now)];
 	const top = palette.heading("Jobs", facts, collapsed, width);
 
-	// WARNING: README (Jobs widget): a collapsed panel keeps only its header and drops the rows and the row for the rest; a narrow width cuts the header, not the mark.
+	// WARNING: a collapsed panel keeps only its header and drops the rows and the row for the rest; a narrow width cuts the header, not the mark.
 	if (collapsed) return [top];
 
 	const rest = more === 0 ? [] : [palette.secondary(cutToCells(moreText(more), width))];

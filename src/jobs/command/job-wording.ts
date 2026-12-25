@@ -105,7 +105,7 @@ export function leftoversText(job: BackgroundJob) {
 	);
 }
 
-// WARNING: README (/jobs overlay) quotes the note and closes it with a period, so it never runs into the fixed sentence.
+// WARNING: the note is quoted and closed with a period, so it never runs into the fixed sentence.
 export function operatorText(job: BackgroundJob) {
 	const stop = job.operatorStop;
 

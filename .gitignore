@@ -16,5 +16,8 @@ docs/adr/*
 !docs/adr/0010-parents-count-their-childrens-usage.md
 !docs/adr/0011-a-running-bash-call-can-move-to-the-background.md
 !docs/agents/
+!docs/*.md
+!docs/reference/
+!docs/examples/
 .audit/
 .fallow/

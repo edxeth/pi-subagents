@@ -93,7 +93,7 @@ export function isLastKnown(job: ListedJob) {
 	return job.state === "running" && !isRunning(job);
 }
 
-// WARNING: README (/jobs overlay): as many ended jobs per member as a child state file keeps, for this session too.
+// WARNING: as many ended jobs per member as a child state file keeps, for this session too.
 function shownJobs(jobs: readonly ListedJob[]) {
 	const calls = jobs.filter(isForeground).toSorted((a, b) => a.startedAt - b.startedAt);
 
