@@ -1,3 +1,4 @@
+import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { waitForInteractiveExit } from "../../src/child-run/watch/interactive-exit-wait.ts";
 import { watchSubagentWithRuntime, type InteractiveWatchRuntime } from "../../src/child-run/watch/interactive-watch.ts";
 import { clearSubagentExitSidecar, writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
@@ -47,6 +48,7 @@ function closeWritesQuestion(sessionFile: string, overrides: Partial<Interactive
 	let closes = 0;
 
 	const runtime: InteractiveWatchRuntime = {
+		restartForTimeoutWrapUp: refuseWrapUpRestart,
 		cleanupNoSessionSessionFile() {},
 		async closeRunningSurface() {
 			closes += 1;

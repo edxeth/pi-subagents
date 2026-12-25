@@ -1,19 +1,6 @@
-import { execFile } from "node:child_process";
-import { Type } from "typebox";
-import { Value } from "typebox/value";
-import { parseElapsedSeconds } from "./process-identity-rows.ts";
-
-export {
-	PS_IDENTITY_ARGS,
-	type ProcessRow,
-	readProcessRows,
-	START_TIME_TOLERANCE_MS,
-	startedNear,
-} from "./process-identity-rows.ts";
+import { isZombieStat, type ProcessTableReader, readProcessTableWithPs } from "./process-table.ts";
 
 export type ProcessProbe = Pick<NodeJS.Process, "platform" | "kill">;
-
-export type ProcessTableReader = (args: readonly string[]) => Promise<string>;
 
 export interface ProcessGroupInspectorOptions {
 	processProbe?: ProcessProbe;
@@ -28,76 +15,16 @@ export interface ProcessGroupInspector {
 	mayHaveLiveMembers(pid: number): Promise<boolean>;
 }
 
-const MISSING_PROCESS_SCHEMA = Type.Object({ code: Type.Literal("ESRCH") });
-
-const MISSING_COMMAND_SCHEMA = Type.Object({ code: Type.Literal("ENOENT") });
-
 export const PS_ARGS = ["-A", "-o", "pgid=", "-o", "stat="] as const;
 
 const PS_ROW = /^\s*(\d+)\s+(\S+)\s*$/;
-
-const MS_PER_SECOND = 1000;
-
-const ZOMBIE_STAT_PREFIX = "Z";
 
 const PS_PLATFORMS: ReadonlySet<NodeJS.Platform> = new Set(["linux", "darwin"]);
 
 const PS_REFRESH_MS = 250;
 
-const PS_TIMEOUT_MS = 2000;
-
-const PS_MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
-
-export const readProcessTableWithPs: ProcessTableReader = (args) =>
-	new Promise((resolve, reject) => {
-		execFile(
-			"ps",
-			[...args],
-			{ encoding: "utf8", timeout: PS_TIMEOUT_MS, maxBuffer: PS_MAX_OUTPUT_BYTES, windowsHide: true },
-			(error, stdout) => {
-				if (error) reject(error);
-				else resolve(stdout);
-			},
-		);
-	});
-
-export async function readProcessGroup(pid: number, readProcessTable: ProcessTableReader = readProcessTableWithPs) {
-	const output = await readProcessTable(["-o", "pgid=", "-p", String(pid)]);
-	const text = output.trim();
-	const pgid = Number(text);
-
-	if (!/^\d+$/.test(text) || pgid <= 0) {
-		throw new Error(`ps -o pgid= -p ${pid} printed ${JSON.stringify(text)}, not a process group id`);
-	}
-
-	return pgid;
-}
-
-export function rememberProcessFact(read: () => Promise<number>) {
-	let remembered: Promise<number> | undefined;
-
-	return () => {
-		remembered ??= read().catch((error: Error) => {
-			remembered = undefined;
-			throw error;
-		});
-
-		return remembered;
-	};
-}
-
-export const readOwnProcessGroup = rememberProcessFact(() => readProcessGroup(process.pid));
-
-export async function readProcessStart(pid: number, readProcessTable: ProcessTableReader = readProcessTableWithPs) {
-	const output = await readProcessTable(["-o", "etime=", "-p", String(pid)]);
-	const text = output.trim();
-	const elapsedSeconds = parseElapsedSeconds(text);
-
-	if (elapsedSeconds === undefined) {
-		throw new Error(`ps -o etime= -p ${pid} printed ${JSON.stringify(text)}, not an elapsed time`);
-	}
-
-	return Date.now() - elapsedSeconds * MS_PER_SECOND;
+function hasErrorCode(error: Error, code: string) {
+	return "code" in error && error.code === code;
 }
 
 export function readGroupStats(table: string, groupId: number) {
@@ -118,7 +45,7 @@ export function readGroupStats(table: string, groupId: number) {
 function classifyGroupStats(stats: readonly string[]) {
 	if (stats.length === 0) return "unconfirmed";
 
-	return stats.every((stat) => stat.startsWith(ZOMBIE_STAT_PREFIX)) ? "zombies-only" : "live";
+	return stats.every(isZombieStat) ? "zombies-only" : "live";
 }
 
 export function createProcessGroupInspector(options: ProcessGroupInspectorOptions = {}) {
@@ -134,7 +61,7 @@ export function createProcessGroupInspector(options: ProcessGroupInspectorOption
 
 			return true;
 		} catch (error) {
-			return !Value.Check(MISSING_PROCESS_SCHEMA, error);
+			return !(error instanceof Error && hasErrorCode(error, "ESRCH"));
 		}
 	};
 
@@ -146,7 +73,7 @@ export function createProcessGroupInspector(options: ProcessGroupInspectorOption
 
 			return stats ? classifyGroupStats(stats) : "unconfirmed";
 		} catch (error) {
-			if (Value.Check(MISSING_COMMAND_SCHEMA, error)) psMissing = true;
+			if (error instanceof Error && hasErrorCode(error, "ENOENT")) psMissing = true;
 
 			return "unconfirmed";
 		}

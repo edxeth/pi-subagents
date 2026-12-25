@@ -1,3 +1,4 @@
+import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { ChildProcess, execFileSync, spawn } from "node:child_process";
 import { appendFileSync } from "node:fs";
@@ -324,6 +325,7 @@ void describe("background watcher over a process group that holds only zombies",
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_current, signal) {
 					signals.push(signal);

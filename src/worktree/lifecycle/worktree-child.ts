@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { launchedWorktree } from "../../launch/child-launch-env.ts";
-import { readOwnProcessGroup } from "../../process/process-group-liveness.ts";
+import { readOwnProcessGroup } from "../../process/process-table.ts";
 import { git, splitNul } from "../git.ts";
 import { writeChildIdentity } from "../record.ts";
 

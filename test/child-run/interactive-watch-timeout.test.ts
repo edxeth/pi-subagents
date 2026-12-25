@@ -1,6 +1,7 @@
+import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { createInteractiveDeadlineClock } from "../../src/child-run/watch/interactive-deadline-clock.ts";
+import { createDeadlineClock } from "../../src/child-run/watch/deadline-clock.ts";
 import { watchSubagentWithRuntime } from "../../src/child-run/watch/interactive-watch.ts";
 import { stopRunningSubagentWithDeps } from "../../src/child-run/running-registry.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
@@ -77,6 +78,7 @@ void describe("interactive watcher timeout outcome", () => {
 		const result = await watchSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				async closeRunningSurface() {
 					closed += 1;
@@ -112,6 +114,7 @@ void describe("interactive watcher timeout outcome", () => {
 			watchSubagentWithRuntime(
 				running,
 				{
+					restartForTimeoutWrapUp: refuseWrapUpRestart,
 					cleanupNoSessionSessionFile() {},
 					async closeRunningSurface() {},
 					waitForExit: async (_surface, _signal, options) => {
@@ -149,7 +152,11 @@ void describe("interactive watcher timeout outcome", () => {
 
 		const result = await watchSubagentWithRuntime(
 			running,
-			{ cleanupNoSessionSessionFile() {}, async closeRunningSurface() {} },
+			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
+				cleanupNoSessionSessionFile() {},
+				async closeRunningSurface() {},
+			},
 			new AbortController().signal,
 		);
 
@@ -173,7 +180,11 @@ void describe("interactive watcher timeout outcome", () => {
 
 		const result = await watchSubagentWithRuntime(
 			running,
-			{ cleanupNoSessionSessionFile() {}, async closeRunningSurface() {} },
+			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
+				cleanupNoSessionSessionFile() {},
+				async closeRunningSurface() {},
+			},
 			new AbortController().signal,
 		);
 
@@ -197,7 +208,11 @@ void describe("interactive watcher timeout outcome", () => {
 
 		const result = await watchSubagentWithRuntime(
 			running,
-			{ cleanupNoSessionSessionFile() {}, async closeRunningSurface() {} },
+			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
+				cleanupNoSessionSessionFile() {},
+				async closeRunningSurface() {},
+			},
 			new AbortController().signal,
 		);
 
@@ -212,7 +227,11 @@ void describe("interactive watcher timeout outcome", () => {
 
 		const result = await watchSubagentWithRuntime(
 			running,
-			{ cleanupNoSessionSessionFile() {}, async closeRunningSurface() {} },
+			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
+				cleanupNoSessionSessionFile() {},
+				async closeRunningSurface() {},
+			},
 			new AbortController().signal,
 		);
 
@@ -301,6 +320,7 @@ void describe("interactive watcher timeout outcome", () => {
 			watchSubagentWithRuntime(
 				running,
 				{
+					restartForTimeoutWrapUp: refuseWrapUpRestart,
 					cleanupNoSessionSessionFile() {},
 					async closeRunningSurface() {},
 					waitForExit: async () => ({ reason: "sentinel", exitCode: 0 }),
@@ -387,7 +407,7 @@ void describe("interactive watcher timeout outcome", () => {
 
 		const armed = t.mock.method(globalThis, "setTimeout");
 
-		const clock = createInteractiveDeadlineClock(
+		const clock = createDeadlineClock(
 			running,
 			() => {},
 			() => {},
@@ -416,7 +436,7 @@ void describe("interactive watcher timeout outcome", () => {
 
 		const expirations: Array<{ kind: string; seconds?: number }> = [];
 
-		const clock = createInteractiveDeadlineClock(
+		const clock = createDeadlineClock(
 			running,
 			(e) => {
 				expirations.push({ kind: e.kind, seconds: e.seconds });
@@ -443,7 +463,7 @@ void describe("interactive watcher timeout outcome", () => {
 		const wrapUps: unknown[] = [];
 		const armed = t.mock.method(globalThis, "setTimeout");
 
-		const clock = createInteractiveDeadlineClock(
+		const clock = createDeadlineClock(
 			running,
 			(e) => {
 				expirations.push({ kind: e.kind, seconds: e.seconds });
@@ -475,7 +495,7 @@ void describe("interactive watcher timeout outcome", () => {
 
 		const expirations: unknown[] = [];
 
-		const clock = createInteractiveDeadlineClock(
+		const clock = createDeadlineClock(
 			running,
 			() => {
 				expirations.push("expire");
@@ -499,7 +519,7 @@ void describe("interactive watcher timeout outcome", () => {
 
 		const expirations: unknown[] = [];
 
-		const clock = createInteractiveDeadlineClock(
+		const clock = createDeadlineClock(
 			running,
 			() => {
 				expirations.push("expire");
@@ -521,7 +541,7 @@ void describe("interactive watcher timeout outcome", () => {
 			startTime: Date.now() - 5000,
 		});
 
-		const clock = createInteractiveDeadlineClock(
+		const clock = createDeadlineClock(
 			running,
 			() => {},
 			() => {},
@@ -544,7 +564,7 @@ void describe("interactive watcher timeout outcome", () => {
 		const sessionFile = createSessionFile(dir, [{ type: "session", id: "sess", version: 3 }]);
 		const running = makeRunning(sessionFile, { timeoutBudget: { timeoutSeconds: 60 } });
 
-		const clock = createInteractiveDeadlineClock(
+		const clock = createDeadlineClock(
 			running,
 			() => {},
 			() => {},
@@ -568,7 +588,7 @@ void describe("interactive watcher timeout outcome", () => {
 
 		const running = makeRunning(sessionFile, { timeoutBudget: { timeoutSeconds: 60, idleTimeoutSeconds: 60 } });
 
-		const clock = createInteractiveDeadlineClock(
+		const clock = createDeadlineClock(
 			running,
 			() => {},
 			() => {},
@@ -607,7 +627,7 @@ void describe("interactive watcher timeout outcome", () => {
 
 		assert.equal(existsSync(sessionFile), false, "an ephemeral standalone child has no JSONL transcript");
 
-		const clock = createInteractiveDeadlineClock(
+		const clock = createDeadlineClock(
 			running,
 			() => {},
 			() => {},
@@ -627,7 +647,7 @@ void describe("interactive watcher timeout outcome", () => {
 		const sessionFile = makeSession();
 		const running = makeRunning(sessionFile, { timeoutBudget: { idleTimeoutSeconds: 60 } });
 
-		const clock = createInteractiveDeadlineClock(
+		const clock = createDeadlineClock(
 			running,
 			() => {},
 			() => {},
@@ -662,6 +682,7 @@ void describe("interactive watcher timeout outcome", () => {
 			watchSubagentWithRuntime(
 				running,
 				{
+					restartForTimeoutWrapUp: refuseWrapUpRestart,
 					cleanupNoSessionSessionFile() {},
 					async closeRunningSurface() {
 						throw new Error("pane refuses to die");

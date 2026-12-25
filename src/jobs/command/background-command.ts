@@ -18,7 +18,7 @@ import {
 import { listJobText, stateText, unknownJobText } from "./background-command-text.ts";
 import { installJobWidget } from "../overlay/job-widget.ts";
 import { jobLogFileName, jobLogFolderForJobs, startInJobLogFolder } from "../log/job-log-folders.ts";
-import { readProcessStart } from "../../process/process-group-liveness.ts";
+import { readProcessStart } from "../../process/process-table.ts";
 import { checkedTitle } from "./job-title.ts";
 import { leftoversText, named, pidList } from "./background-exit-text.ts";
 import { DEFAULT_TAIL_LINES, jobExitReporter, logExcerpt, shownLogTail } from "./background-exit-report.ts";

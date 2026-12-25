@@ -1,10 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
-import {
-	shutdownSubagentsForParentExitWithRuntime,
-	terminateBackgroundChildProcess,
-} from "../../src/child-run/shutdown.ts";
+import { shutdownSubagentsForParentExitWithRuntime } from "../../src/child-run/shutdown.ts";
+import { signalChildGroup as terminateBackgroundChildProcess } from "../../src/process/process-group-stop.ts";
 import { restartSubagentForTimeoutWrapUp } from "../../src/child-run/timeout/timeout-wrap-up.ts";
 import { launchBackgroundSubagent, watchBackgroundSubagent, shutdownSubagentsForParentExit } from "../../src/wiring.ts";
 import {

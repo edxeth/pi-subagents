@@ -4,10 +4,6 @@ const START_HOLD_MS = 1000;
 
 function ignoreLateError() {}
 
-function abortReason(signal: AbortSignal) {
-	return signal.reason instanceof Error ? signal.reason : new Error("The wait for the child's start was aborted.");
-}
-
 // WARNING: a hosted child reports its start from timers that do not hold the event loop; without this hold a pi -p parent exits here.
 export function untilChildSpawns(child: EventEmitter, signal?: AbortSignal) {
 	return new Promise<void>((resolve, reject) => {
@@ -34,7 +30,9 @@ export function untilChildSpawns(child: EventEmitter, signal?: AbortSignal) {
 		const onAbort = () => {
 			child.on("error", ignoreLateError);
 			settle();
-			reject(signal ? abortReason(signal) : new Error("The wait for the child's start was aborted."));
+			reject(
+				signal?.reason instanceof Error ? signal.reason : new Error("The wait for the child's start was aborted."),
+			);
 		};
 
 		child.once("spawn", onSpawn);

@@ -1,3 +1,4 @@
+import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { execFileSync } from "node:child_process";
 import { EventEmitter, once } from "node:events";
 import { hostname } from "node:os";
@@ -8,7 +9,7 @@ import { startHostedBackgroundChild } from "../../src/launch/process/background-
 import { launchBackgroundSubagentWithRuntime } from "../../src/launch/process/background.ts";
 import { formatBackgroundHostFallbackNote } from "../../src/child-run/background-host-note.ts";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
-import { terminateBackgroundChildProcess } from "../../src/child-run/shutdown.ts";
+import { signalChildGroup as terminateBackgroundChildProcess } from "../../src/process/process-group-stop.ts";
 import { restartSubagentForTimeoutWrapUp } from "../../src/child-run/timeout/timeout-wrap-up.ts";
 import type { BackgroundChildProcess, RunningSubagent } from "../../src/types.ts";
 import {
@@ -388,7 +389,11 @@ void describe("background children in herdr-core terminals", () => {
 
 			const result = await watchBackgroundSubagentWithRuntime(
 				running,
-				{ cleanupNoSessionSessionFile: () => {}, terminateBackgroundChildProcess },
+				{
+					restartForTimeoutWrapUp: refuseWrapUpRestart,
+					cleanupNoSessionSessionFile: () => {},
+					terminateBackgroundChildProcess,
+				},
 				new AbortController().signal,
 			);
 
@@ -453,7 +458,11 @@ void describe("background children in herdr-core terminals", () => {
 
 			const result = await watchBackgroundSubagentWithRuntime(
 				running,
-				{ cleanupNoSessionSessionFile: () => {}, terminateBackgroundChildProcess },
+				{
+					restartForTimeoutWrapUp: refuseWrapUpRestart,
+					cleanupNoSessionSessionFile: () => {},
+					terminateBackgroundChildProcess,
+				},
 				new AbortController().signal,
 			);
 
@@ -596,7 +605,11 @@ void describe("background children in herdr-core terminals", () => {
 
 		const watching = watchBackgroundSubagentWithRuntime(
 			{ ...runningWith(child), hostedTerminal: run.address },
-			{ cleanupNoSessionSessionFile: () => {}, terminateBackgroundChildProcess },
+			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
+				cleanupNoSessionSessionFile: () => {},
+				terminateBackgroundChildProcess,
+			},
 			controller.signal,
 		);
 

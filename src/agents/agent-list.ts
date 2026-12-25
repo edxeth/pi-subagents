@@ -6,7 +6,7 @@ import { isHerdrAppSetup } from "../mux/herdr-app-setup.ts";
 import { describeRosterMessaging, type MessagingParty, rosterReader, type RosterReader } from "./roster-messaging.ts";
 import { canAskParent, DEFAULT_MESSAGE_RULE } from "../messaging/message-rules.ts";
 import { SUBAGENT_MESSAGE_TOOL_NAME } from "../tools/tool-names.ts";
-import { formatTimeoutSeconds } from "../child-run/timeout/timeout-budget.ts";
+import { formatTimeoutSeconds } from "../child-run/timeout/timeout-messages.ts";
 import { launchForcesAutoExit, resolveDenyTools } from "../tools/policy.ts";
 import { resolveVerifierCandidateCount } from "../vf/criteria.ts";
 import { getContextReminderThresholds } from "../child/context-reminders.ts";

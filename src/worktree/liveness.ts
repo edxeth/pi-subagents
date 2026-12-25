@@ -1,11 +1,7 @@
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import {
-	type ProcessGroupInspectorOptions,
-	PS_ARGS,
-	readGroupStats,
-	readProcessTableWithPs,
-} from "../process/process-group-liveness.ts";
+import { type ProcessGroupInspectorOptions, PS_ARGS, readGroupStats } from "../process/process-group-liveness.ts";
+import { readProcessTableWithPs } from "../process/process-table.ts";
 
 export interface ProcessIdentity {
 	pid: number;

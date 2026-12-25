@@ -16,7 +16,7 @@ import {
 	formatUnconfirmedResumeCaution,
 	formatUnconfirmedStopWarning,
 	getTimeoutResultDetails,
-} from "./timeout/timeout-budget.ts";
+} from "./timeout/timeout-messages.ts";
 import { formatElapsed } from "../text/elapsed-format.ts";
 import { inboxPathForSession } from "../messaging/inbox.ts";
 import { unansweredChildQuestion } from "../messaging/questions/unanswered-child-questions.ts";
@@ -199,7 +199,6 @@ function formatWaitSuccessText(cached: CompletedSubagentResult, worktreeNote: st
 		return `${formatTimeoutOutcome(
 			{ ...cached, timedOut: cached.timedOut },
 			hasRealSubagentOutput(cached),
-			formatElapsed,
 		)}${noteAndSessionRef}${contextRef}`;
 	}
 
@@ -212,10 +211,10 @@ function formatWaitSuccessText(cached: CompletedSubagentResult, worktreeNote: st
 	}
 
 	if (cached.exitCode === 0 && cached.timeoutWrapUp) {
-		return `${formatTimeoutWrapUpOutcome(
-			{ ...cached, timeoutWrapUp: cached.timeoutWrapUp },
-			formatElapsed,
-		)}${noteAndSessionRef}${contextRef}`;
+		return `${formatTimeoutWrapUpOutcome({
+			...cached,
+			timeoutWrapUp: cached.timeoutWrapUp,
+		})}${noteAndSessionRef}${contextRef}`;
 	}
 
 	return formatWaitPlainOutcome(cached, `${noteAndSessionRef}${contextRef}`);

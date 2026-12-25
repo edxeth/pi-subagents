@@ -6,7 +6,7 @@ import { findJob, reopenJobAdmission, startJob, stopAllJobs } from "../../src/jo
 import type { ForcedExitJobs } from "../../src/jobs/background-jobs-session-end.ts";
 import { JOB_STOP_BACKSTOP_MS } from "../../src/messaging/questions/forced-exit.ts";
 import { installQuestionOutcome } from "../../src/messaging/questions/question-outcome.ts";
-import { PS_IDENTITY_ARGS, readProcessRows, readProcessTableWithPs } from "../../src/process/process-group-liveness.ts";
+import { PS_IDENTITY_ARGS, readProcessRows, readProcessTableWithPs } from "../../src/process/process-table.ts";
 import {
 	claimLetter,
 	createLetterId,

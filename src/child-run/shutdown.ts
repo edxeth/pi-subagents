@@ -1,6 +1,7 @@
 import type { CompletedSubagentResult, ParentClosePolicy, ParentShutdownAction, RunningSubagent } from "../types.ts";
 import { clearSubagentShutdownTimer } from "./state.ts";
-import { TIMEOUT_KILL_CONFIRM_MS, TIMEOUT_KILL_ESCALATION_MS } from "./timeout/timeout-budget.ts";
+import { createProcessGroupInspector } from "../process/process-group-liveness.ts";
+import { armGroupKill, signalChildGroup, STOP_CONFIRM_MS, STOP_ESCALATION_MS } from "../process/process-group-stop.ts";
 import {
 	abandonWorktreeRun,
 	handOverWorktreeRun,
@@ -12,7 +13,7 @@ export type ShutdownSubagentsOptions = {
 	worktreeCaptureBudgetMs?: number;
 };
 
-const WORKTREE_CAPTURE_BUDGET_MS = TIMEOUT_KILL_ESCALATION_MS + TIMEOUT_KILL_CONFIRM_MS + 4000;
+const WORKTREE_CAPTURE_BUDGET_MS = STOP_ESCALATION_MS + STOP_CONFIRM_MS + 4000;
 
 async function settleWorktreeRuns(runs: RunningSubagent[], continued: RunningSubagent[], budgetMs: number) {
 	const failures: string[] = [];
@@ -78,16 +79,6 @@ export function releaseVerifiedRunsForReload(runningSubagents: Map<string, Runni
 	}
 }
 
-export function terminateBackgroundChildProcess(running: RunningSubagent, signal: NodeJS.Signals) {
-	if (!running.childProcess?.pid) return;
-
-	try {
-		process.kill(-running.childProcess.pid, signal);
-	} catch {
-		running.childProcess.kill(signal);
-	}
-}
-
 function abortBackgroundSubagent(running: RunningSubagent, escalationMs: number) {
 	if (running.abortController) {
 		running.abortController.abort();
@@ -95,15 +86,14 @@ function abortBackgroundSubagent(running: RunningSubagent, escalationMs: number)
 		return;
 	}
 
-	terminateBackgroundChildProcess(running, "SIGTERM");
+	const pid = running.childProcess?.pid;
+	const send = (signal: NodeJS.Signals) => signalChildGroup(running, signal);
+	send("SIGTERM");
 
-	if (!running.childProcess?.pid) return;
+	if (!pid) return;
 	clearSubagentShutdownTimer(running);
-	running.shutdownTimer = setTimeout(() => {
-		running.shutdownTimer = undefined;
-		terminateBackgroundChildProcess(running, "SIGKILL");
-	}, escalationMs);
-	running.shutdownTimer.unref?.();
+	running.shutdownTimer = armGroupKill(pid, createProcessGroupInspector(), send, escalationMs);
+	running.shutdownTimer.unref();
 }
 
 async function terminateInteractiveSubagent(running: RunningSubagent, runtime: ShutdownRuntime) {

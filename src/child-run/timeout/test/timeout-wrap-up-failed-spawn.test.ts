@@ -1,7 +1,7 @@
 import { ChildProcess } from "node:child_process";
 import { mock } from "node:test";
 import { watchBackgroundSubagentWithRuntime } from "../../watch/background-watch.ts";
-import { terminateBackgroundChildProcess } from "../../shutdown.ts";
+import { signalChildGroup as terminateBackgroundChildProcess } from "../../../process/process-group-stop.ts";
 import { restartSubagentForTimeoutWrapUp } from "../timeout-wrap-up.ts";
 import type { PersistedSubagentLaunchMetadata } from "../../../session/session-files.ts";
 import type { RunningSubagent } from "../../../types.ts";

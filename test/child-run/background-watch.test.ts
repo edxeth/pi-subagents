@@ -1,3 +1,4 @@
+import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
@@ -70,6 +71,7 @@ void describe("background watcher final context usage", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			makeRunning(sessionFile, child),
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
@@ -91,6 +93,7 @@ void describe("background watcher final context usage", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			makeRunning(sessionFile, child),
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
@@ -114,6 +117,7 @@ void describe("background watcher final context usage", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
@@ -138,6 +142,7 @@ void describe("background watcher final context usage", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},

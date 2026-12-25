@@ -58,7 +58,7 @@ void describe("timeout result delivery", () => {
 	void it("explains the kill instead of reporting a bare non-zero exit", () => {
 		const content = deliver(makeRunning(), makeResult({ timedOut: "timeout", timedOutAfter: 900 }));
 
-		assert.match(content, /ran out of time, so the system stopped it after 900s/);
+		assert.match(content, /ran out of time, so the system stopped it after 15m/);
 		assert.match(content, /It produced no output before it stopped/);
 		assert.doesNotMatch(content, /failed after .+ \(exit 143\)/);
 		assert.doesNotMatch(content, /Background agent exited with code 143/);

@@ -146,7 +146,6 @@ export interface RunningSubagent {
 	lastProgressAt?: number;
 	progressStamp?: string;
 	timeoutExpiry?: { kind: SubagentTimeoutKind; seconds: number };
-	timeoutKillTimer?: ReturnType<typeof setTimeout>;
 	timeoutKillFailed?: boolean;
 	resultOwner?: { kind: CompletedDelivery; ownerId: string };
 	completionPromise?: Promise<SubagentResult>;

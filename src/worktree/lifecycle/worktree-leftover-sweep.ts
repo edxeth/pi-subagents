@@ -1,6 +1,6 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { isSubagentChildEnvironment } from "../../launch/child-launch-env.ts";
-import { readOwnProcessGroup } from "../../process/process-group-liveness.ts";
+import { readOwnProcessGroup } from "../../process/process-table.ts";
 
 export type SweepNoticeLevel = "info" | "warning" | "error";
 

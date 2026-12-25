@@ -2,7 +2,7 @@ import { ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { watchBackgroundSubagentWithRuntime } from "../../watch/background-watch.ts";
 import type { ProcessProbe } from "../../../process/process-group-liveness.ts";
-import { terminateBackgroundChildProcess } from "../../shutdown.ts";
+import { signalChildGroup as terminateBackgroundChildProcess } from "../../../process/process-group-stop.ts";
 import { restartSubagentForTimeoutWrapUp } from "../timeout-wrap-up.ts";
 import type { BackgroundChildProcess, RunningSubagent, SubagentResult } from "../../../types.ts";
 import {

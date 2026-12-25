@@ -104,7 +104,7 @@ import { createOrchestratorController } from "./orchestrator/orchestrator-contro
 import { registerSwarmMode } from "./swarm/swarm-mode.ts";
 import { outstandingWork } from "./child-run/outstanding-work.ts";
 import { countLiveChildRecords } from "./messaging/tree/tree-members.ts";
-import { readProcessLivenessRows } from "./process/process-liveness-rows.ts";
+import { readProcessLivenessRows } from "./process/process-table.ts";
 import { topLevelTreeDirectory } from "./messaging/tree/tree-identity.ts";
 
 function loadAgentDefaults(agentName: string, cwdHint: string | null | undefined, trustSource: ProjectTrustSource) {

@@ -27,8 +27,8 @@ import {
 	type ShutdownRuntime,
 	type ShutdownSubagentsOptions,
 	shutdownSubagentsForParentExitWithRuntime,
-	terminateBackgroundChildProcess,
 } from "./child-run/shutdown.ts";
+import { signalChildGroup } from "./process/process-group-stop.ts";
 import {
 	cacheCompletedSubagentResult,
 	completedSubagentResults,
@@ -170,7 +170,7 @@ export async function launchBackgroundSubagent(
 function getBackgroundWatchRuntime() {
 	return {
 		cleanupNoSessionSessionFile,
-		terminateBackgroundChildProcess,
+		terminateBackgroundChildProcess: signalChildGroup,
 		restartForTimeoutWrapUp: (running, signal) =>
 			restartSubagentForTimeoutWrapUp(running, { getShellReadyDelayMs }, signal),
 	} satisfies BackgroundWatchRuntime;

@@ -1,15 +1,14 @@
 import { ChildProcess } from "node:child_process";
 import { constants } from "node:os";
 import { mock } from "node:test";
-import { terminateBackgroundGeneration } from "../../../process/background-shutdown.ts";
 import { watchBackgroundSubagentWithRuntime } from "../background-watch.ts";
+import { createProcessGroupInspector, type ProcessProbe } from "../../../process/process-group-liveness.ts";
+import { type ProcessTableReader } from "../../../process/process-table.ts";
 import {
-	createProcessGroupInspector,
-	type ProcessProbe,
-	type ProcessTableReader,
-} from "../../../process/process-group-liveness.ts";
-import { terminateBackgroundChildProcess } from "../../shutdown.ts";
-import { TIMEOUT_KILL_CONFIRM_MS } from "../../timeout/timeout-budget.ts";
+	signalChildGroup as terminateBackgroundChildProcess,
+	STOP_CONFIRM_MS,
+	stopChildGroup,
+} from "../../../process/process-group-stop.ts";
 import type { RunningSubagent, SubagentResult } from "../../../types.ts";
 import {
 	afterEach,
@@ -127,7 +126,7 @@ function enableFakeClock() {
 	return Date.now();
 }
 
-const CLEANUP_DEADLINE_MS = ESCALATION_MS + TIMEOUT_KILL_CONFIRM_MS;
+const CLEANUP_DEADLINE_MS = ESCALATION_MS + STOP_CONFIRM_MS;
 
 interface DeniedWatch {
 	child: ChildProcess;
@@ -351,19 +350,17 @@ void describe("background watch when the operating system denies the kill signal
 });
 
 function stopReplacement(child: ChildProcess, probe: ProcessProbe) {
-	const running = makeRunning(child);
 	let settled = false;
 
-	const stopping = terminateBackgroundGeneration(
-		running,
-		{ terminateBackgroundChildProcess },
-		ESCALATION_MS,
-		createProcessGroupInspector({ processProbe: probe, readProcessTable: psIsMissing }),
-	).finally(() => {
+	const stopping = stopChildGroup(child, {
+		inspector: createProcessGroupInspector({ processProbe: probe, readProcessTable: psIsMissing }),
+		send: (signal) => terminateBackgroundChildProcess({ childProcess: child }, signal),
+		escalationMs: ESCALATION_MS,
+	}).finally(() => {
 		settled = true;
 	});
 
-	return { running, stopping, settled: () => settled };
+	return { stopping, settled: () => settled };
 }
 
 void describe("replacement shutdown when the operating system denies the kill signal", () => {
@@ -384,10 +381,10 @@ void describe("replacement shutdown when the operating system denies the kill si
 
 		await advanceClock(CLEANUP_DEADLINE_MS - ESCALATION_MS + 100);
 		assert.equal(stop.settled(), true, "the verdict is due at the cleanup deadline");
-		await stop.stopping;
+		const stopped = await stop.stopping;
 
 		assert.deepEqual(attempts, ["SIGTERM", "SIGKILL"]);
-		assert.equal(stop.running.timeoutKillFailed, true);
+		assert.equal(stopped, false);
 		assert.equal(child.listenerCount("error"), 0, "the helper left its error listener on the child");
 	});
 
@@ -397,11 +394,11 @@ void describe("replacement shutdown when the operating system denies the kill si
 		const stop = stopReplacement(child, groupGoneAt(startedAt));
 
 		await advanceClock(POLL_MS);
-		await stop.stopping;
+		const stopped = await stop.stopping;
 
 		await advanceClock(PAST_CLEANUP_DEADLINE_MS);
 		assert.deepEqual(attempts, ["SIGTERM"]);
-		assert.equal(stop.running.timeoutKillFailed, undefined);
+		assert.equal(stopped, true);
 		assert.equal(child.listenerCount("error"), 0);
 	});
 
@@ -410,10 +407,10 @@ void describe("replacement shutdown when the operating system denies the kill si
 		const child = new PidlessChild();
 		const stop = stopReplacement(child, alwaysExists);
 
-		await stop.stopping;
+		const stopped = await stop.stopping;
 
 		assert.equal(child.kills, 0);
-		assert.equal(stop.running.timeoutKillFailed, undefined);
+		assert.equal(stopped, true);
 		assert.equal(child.listenerCount("error"), 0);
 	});
 
@@ -426,11 +423,11 @@ void describe("replacement shutdown when the operating system denies the kill si
 		const stop = stopReplacement(child, alwaysExists);
 
 		await advanceClock(CLEANUP_DEADLINE_MS + 100);
-		await stop.stopping;
+		const stopped = await stop.stopping;
 
 		assert.equal(heard.length, 2, "the caller's listener must still see the denied SIGTERM and SIGKILL");
 		assert.deepEqual(child.listeners("error"), [callerListener]);
-		assert.equal(stop.running.timeoutKillFailed, true);
+		assert.equal(stopped, false);
 	});
 
 	void it("fails with an error that is not a refused signal instead of hiding it", async () => {

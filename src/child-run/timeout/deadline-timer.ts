@@ -1,6 +1,6 @@
 const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
 
-interface DeadlineTimer {
+export interface DeadlineTimer {
 	clear(): void;
 }
 

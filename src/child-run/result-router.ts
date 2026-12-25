@@ -22,7 +22,7 @@ import {
 	formatUnconfirmedStopWarning,
 	getTimeoutResultDetails,
 	getUnconfirmedStopDetails,
-} from "./timeout/timeout-budget.ts";
+} from "./timeout/timeout-messages.ts";
 import { formatBackgroundHostFallbackNote } from "./background-host-note.ts";
 import { deliverWorktreeNote, withWorktreeNote } from "../worktree/lifecycle/worktree-delivery.ts";
 
@@ -238,7 +238,6 @@ function getCompletedSubagentContent(
 		return `${formatTimeoutOutcome(
 			{ ...completed, timedOut: completed.timedOut },
 			hasRealSubagentOutput(completed),
-			formatElapsed,
 		)}${sessionRef}`;
 	}
 
@@ -247,10 +246,7 @@ function getCompletedSubagentContent(
 	}
 
 	if (completed.exitCode === 0 && completed.timeoutWrapUp) {
-		return `${formatTimeoutWrapUpOutcome(
-			{ ...completed, timeoutWrapUp: completed.timeoutWrapUp },
-			formatElapsed,
-		)}${sessionRef}`;
+		return `${formatTimeoutWrapUpOutcome({ ...completed, timeoutWrapUp: completed.timeoutWrapUp })}${sessionRef}`;
 	}
 
 	return getNormalCompletionContent(completed, formatElapsed, sessionRef);

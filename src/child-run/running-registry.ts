@@ -14,6 +14,7 @@ import {
 	runningSubagents,
 } from "./state.ts";
 import { releaseSpawnWidthSlot } from "../launch/spawn-width.ts";
+import { signalChildGroup } from "../process/process-group-stop.ts";
 
 export interface RunningRegistryRuntime {
 	formatElapsed(elapsed: number): string;
@@ -133,13 +134,7 @@ export async function stopRunningSubagentWithDeps(
 	clearSubagentShutdownTimer(running);
 	running.abortController?.abort();
 
-	if (running.childProcess?.pid) {
-		try {
-			process.kill(-running.childProcess.pid, "SIGTERM");
-		} catch {
-			running.childProcess.kill("SIGTERM");
-		}
-	}
+	signalChildGroup(running, "SIGTERM");
 
 	try {
 		await closeSurface(running);

@@ -20,13 +20,13 @@ import {
 	subscribeJobs,
 	type TimeLimitArmer,
 } from "../background-jobs.ts";
+import { createProcessGroupInspector } from "../../process/process-group-liveness.ts";
 import {
-	createProcessGroupInspector,
 	PS_IDENTITY_ARGS,
 	type ProcessTableReader,
 	readProcessRows,
 	readProcessTableWithPs,
-} from "../../process/process-group-liveness.ts";
+} from "../../process/process-table.ts";
 import { mock } from "node:test";
 import { afterEach, assert, createTestDir, describe, it, waitUntil } from "../../../test/support/index.ts";
 

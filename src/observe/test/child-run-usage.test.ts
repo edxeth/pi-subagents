@@ -1,3 +1,4 @@
+import { refuseWrapUpRestart } from "../../../test/support/wrap-up-restart.ts";
 import { ChildProcess } from "node:child_process";
 import { readdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -7,7 +8,7 @@ import { watchBackgroundSubagentWithRuntime } from "../../child-run/watch/backgr
 import { openRunUsageGeneration } from "../child-run-usage.ts";
 import { watchSubagentWithRuntime } from "../../child-run/watch/interactive-watch.ts";
 import { routeSubagentOutcome } from "../../child-run/result-router.ts";
-import { terminateBackgroundChildProcess } from "../../child-run/shutdown.ts";
+import { signalChildGroup as terminateBackgroundChildProcess } from "../../process/process-group-stop.ts";
 import { writeSubagentExitSidecar } from "../../session/exit-sidecar.ts";
 import { newRunUsageFile } from "../../session/run-usage.ts";
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
@@ -112,6 +113,7 @@ async function watchExitedBackgroundChild(running: RunningSubagent) {
 	const watching = watchBackgroundSubagentWithRuntime(
 		running,
 		{
+			restartForTimeoutWrapUp: refuseWrapUpRestart,
 			cleanupNoSessionSessionFile: (current) => {
 				if (current.noSession) rmSync(current.sessionFile, { force: true });
 			},
@@ -162,6 +164,7 @@ void describe("a child run's model usage in its parent's totals", () => {
 		const result = await watchSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				async closeRunningSurface() {},
 				waitForExit: async () => ({ reason: "sentinel", exitCode: 0 }) satisfies PollResult,

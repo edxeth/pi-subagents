@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { type MemberRecord, memberIdForInbox, ROOT_MEMBER_ID, writeMemberRecord } from "../tree-directory.ts";
-import { type ProcessLivenessRow, readProcessLivenessRows } from "../../../process/process-liveness-rows.ts";
+import { type ProcessLivenessRow, readProcessLivenessRows } from "../../../process/process-table.ts";
 import { countLiveChildRecords } from "../tree-members.ts";
 import { assert, createTestDir, describe, it, waitUntil } from "../../../../test/support/index.ts";
 

@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { readOwnProcessGroup } from "../../process/process-group-liveness.ts";
+import { readOwnProcessGroup } from "../../process/process-table.ts";
 import {
 	type PersistedWorktreeLaunchMetadata,
 	type ResumeMode,

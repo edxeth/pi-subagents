@@ -1,4 +1,6 @@
+import { traceSubagentLaunch } from "../../launch/process/trace.ts";
 import type { RunningSubagent } from "../../types.ts";
+import { armDeadline } from "./deadline-timer.ts";
 import { checkSubagentTimeout, getSubagentHardDeadlineAt, type ExpiredTimeoutBudget } from "./timeout-budget.ts";
 
 type TimeoutRestartOutcome =
@@ -7,97 +9,71 @@ type TimeoutRestartOutcome =
 	| { kind: "timedOut"; expiry: ExpiredTimeoutBudget };
 
 export interface TimeoutRestartRuntime {
-	restart(running: RunningSubagent, signal: AbortSignal): Promise<void>;
-	stopStarted(running: RunningSubagent): Promise<void>;
+	restart: (running: RunningSubagent, signal: AbortSignal) => Promise<void>;
+	stopStarted: (running: RunningSubagent) => Promise<void>;
 	// WARNING: after this aborts, the parent no longer owns the deadline: nothing stops or aborts the restart for it.
-	handedOff?: AbortSignal;
+	handedOff: AbortSignal;
 }
 
 export async function startTimeoutWrapUpWithinDeadline(
 	running: RunningSubagent,
 	parentSignal: AbortSignal,
-	runtime: TimeoutRestartRuntime,
+	{ restart, stopStarted, handedOff }: TimeoutRestartRuntime,
 ) {
-	const hardDeadlineAt = getSubagentHardDeadlineAt(running);
 	const restartAbort = new AbortController();
-	let deadlineReached = false;
-	let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+	const hardDeadlineAt = getSubagentHardDeadlineAt(running);
+
+	const abortAtDeadline = () =>
+		restartAbort.abort(new Error("The original sub-agent hard deadline was reached during wrap-up restart."));
+
+	const deadline =
+		hardDeadlineAt === undefined || hardDeadlineAt <= Date.now()
+			? undefined
+			: armDeadline(hardDeadlineAt, abortAtDeadline, false);
+
 	const abortFromParent = () => restartAbort.abort(parentSignal.reason);
+	const handOff = () => deadline?.clear();
 	parentSignal.addEventListener("abort", abortFromParent, { once: true });
+	handedOff.addEventListener("abort", handOff, { once: true });
 
-	if (parentSignal.aborted) restartAbort.abort(parentSignal.reason);
+	if (parentSignal.aborted) abortFromParent();
 
-	const handOff = () => {
-		if (deadlineTimer) clearTimeout(deadlineTimer);
-		deadlineTimer = undefined;
-	};
+	const interruption = async () => {
+		if (handedOff.aborted) return undefined;
+		const expiry = parentSignal.aborted ? null : checkSubagentTimeout(running, Date.now());
 
-	runtime.handedOff?.addEventListener("abort", handOff, { once: true });
+		if (!parentSignal.aborted && !expiry) return undefined;
 
-	if (hardDeadlineAt !== undefined) {
-		const delay = hardDeadlineAt - Date.now();
+		if (expiry) running.timeoutExpiry = expiry;
 
-		if (delay <= 0) {
-			deadlineReached = true;
-			restartAbort.abort(new Error("The original sub-agent hard deadline was reached during wrap-up restart."));
-		} else {
-			deadlineTimer = setTimeout(() => {
-				if (runtime.handedOff?.aborted) return;
-				deadlineReached = true;
-				restartAbort.abort(new Error("The original sub-agent hard deadline was reached during wrap-up restart."));
-			}, delay);
-			deadlineTimer.unref?.();
-		}
-	}
-
-	const stopStarted = async () => {
 		try {
-			await runtime.stopStarted(running);
-		} catch {}
-	};
-
-	const resolveInterruptedOutcome = async () => {
-		if (runtime.handedOff?.aborted) return null;
-
-		if (parentSignal.aborted) {
-			await stopStarted();
-
-			return { kind: "cancelled" } satisfies TimeoutRestartOutcome;
+			await stopStarted(running);
+		} catch (error) {
+			traceSubagentLaunch("timeout.restart.stopFailed", {
+				name: running.name,
+				sessionFile: running.sessionFile,
+				errorMessage: error instanceof Error ? error.message : String(error),
+			});
 		}
 
-		const expiry = checkSubagentTimeout(
-			running,
-			deadlineReached && hardDeadlineAt !== undefined ? Math.max(Date.now(), hardDeadlineAt) : Date.now(),
-		);
-
-		if (deadlineReached || expiry) {
-			const resolvedExpiry = expiry ?? checkSubagentTimeout(running, hardDeadlineAt ?? Date.now());
-
-			if (!resolvedExpiry) return null;
-			running.timeoutExpiry = resolvedExpiry;
-			await stopStarted();
-
-			return { kind: "timedOut", expiry: resolvedExpiry } satisfies TimeoutRestartOutcome;
-		}
-
-		return null;
+		return (expiry ? { kind: "timedOut", expiry } : { kind: "cancelled" }) satisfies TimeoutRestartOutcome;
 	};
 
 	try {
-		const beforeStart = await resolveInterruptedOutcome();
+		const beforeStart = await interruption();
 
 		if (beforeStart) return beforeStart;
-		await runtime.restart(running, restartAbort.signal);
+		await restart(running, restartAbort.signal);
 
-		return (await resolveInterruptedOutcome()) ?? ({ kind: "started" } satisfies TimeoutRestartOutcome);
+		return (await interruption()) ?? ({ kind: "started" } satisfies TimeoutRestartOutcome);
 	} catch (error) {
-		const interrupted = await resolveInterruptedOutcome();
+		const interrupted = await interruption();
 
 		if (interrupted) return interrupted;
 		throw error;
 	} finally {
-		if (deadlineTimer) clearTimeout(deadlineTimer);
+		deadline?.clear();
 		parentSignal.removeEventListener("abort", abortFromParent);
-		runtime.handedOff?.removeEventListener("abort", handOff);
+		handedOff.removeEventListener("abort", handOff);
 	}
 }

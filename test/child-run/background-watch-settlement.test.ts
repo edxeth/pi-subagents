@@ -1,11 +1,13 @@
+import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { appendFileSync, existsSync } from "node:fs";
 import { ChildProcess } from "node:child_process";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import { mock } from "node:test";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
-import type { ProcessProbe, ProcessTableReader } from "../../src/process/process-group-liveness.ts";
+import type { ProcessProbe } from "../../src/process/process-group-liveness.ts";
+import type { ProcessTableReader } from "../../src/process/process-table.ts";
 import { clearRunOpenMarker, writeRunOpenMarker } from "../../src/child-run/run-open-marker.ts";
-import { TIMEOUT_KILL_CONFIRM_MS } from "../../src/child-run/timeout/timeout-budget.ts";
+import { STOP_CONFIRM_MS } from "../../src/process/process-group-stop.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import {
 	afterEach,
@@ -126,7 +128,11 @@ function watchAbortedChild(probe: ProcessProbe, readProcessTable: ProcessTableRe
 
 	const watching = watchBackgroundSubagentWithRuntime(
 		running,
-		{ cleanupNoSessionSessionFile() {}, terminateBackgroundChildProcess() {} },
+		{
+			restartForTimeoutWrapUp: refuseWrapUpRestart,
+			cleanupNoSessionSessionFile() {},
+			terminateBackgroundChildProcess() {},
+		},
 		controller.signal,
 		{ timeoutKillEscalationMs: 700, processProbe: probe, readProcessTable },
 	);
@@ -154,6 +160,7 @@ void describe("background watch settlement", () => {
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_current, signal) {
 					signals.push(signal);
@@ -188,6 +195,7 @@ void describe("background watch settlement", () => {
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_current, signal) {
 					signals.push(signal);
@@ -218,6 +226,7 @@ void describe("background watch settlement", () => {
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_current, signal) {
 					signals.push(signal);
@@ -244,6 +253,7 @@ void describe("background watch settlement", () => {
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_current, signal) {
 					signals.push(signal);
@@ -272,6 +282,7 @@ void describe("background watch settlement", () => {
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_current, signal) {
 					signals.push(signal);
@@ -285,7 +296,11 @@ void describe("background watch settlement", () => {
 		child.emit("exit", 143);
 		await advanceClock(2 * POLL_MS + 500);
 
-		assert.deepEqual(signals, [], "a signal now could reach a process that reused the group id");
+		assert.deepEqual(
+			signals,
+			["SIGTERM"],
+			"a signal after the cancellation's own could reach a process that reused the group id",
+		);
 
 		scan.resolve("");
 		await advanceClock(100);
@@ -301,7 +316,11 @@ void describe("background watch settlement", () => {
 
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
-			{ cleanupNoSessionSessionFile() {}, terminateBackgroundChildProcess() {} },
+			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
+				cleanupNoSessionSessionFile() {},
+				terminateBackgroundChildProcess() {},
+			},
 			controller.signal,
 			{ timeoutKillEscalationMs: 700, processProbe: alwaysExists, readProcessTable: psIsMissing },
 		).then((result) => {
@@ -311,7 +330,7 @@ void describe("background watch settlement", () => {
 		});
 
 		controller.abort();
-		await advanceClock(700 + TIMEOUT_KILL_CONFIRM_MS + 500);
+		await advanceClock(700 + STOP_CONFIRM_MS + 500);
 		assert.equal(settled, false, "the watcher gave a verdict before the child exited");
 
 		child.emit("exit", 143);
@@ -419,6 +438,7 @@ void describe("background watch settlement", () => {
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_current, signal) {
 					if (signal === "SIGTERM") child.emit("exit", 143);
@@ -428,7 +448,7 @@ void describe("background watch settlement", () => {
 			{ timeoutKillEscalationMs: escalationMs, processProbe: alwaysExists, readProcessTable: () => scan.promise },
 		);
 
-		await advanceClock(POLL_MS + escalationMs + TIMEOUT_KILL_CONFIRM_MS + 100);
+		await advanceClock(POLL_MS + escalationMs + STOP_CONFIRM_MS + 100);
 		const result = await watching;
 		const verdictFile = `${running.sessionFile}.timeout`;
 

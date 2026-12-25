@@ -31,7 +31,7 @@ import {
 	readProcessRows,
 	readProcessTableWithPs,
 	startedNear,
-} from "../../process/process-group-liveness.ts";
+} from "../../process/process-table.ts";
 
 export const JOB_LOG_PRUNE_GRACE_MS = 60 * 1000;
 

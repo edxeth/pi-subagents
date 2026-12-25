@@ -1,3 +1,4 @@
+import { refuseWrapUpRestart } from "../../../../test/support/wrap-up-restart.ts";
 import { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -87,6 +88,7 @@ void describe("background watch at parent exit", () => {
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess: (_running, signal) => {
 					signals.push(signal);
@@ -187,6 +189,7 @@ void describe("background watch at parent exit", () => {
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile: (current) => removeEphemeralSession(current.sessionFile),
 				terminateBackgroundChildProcess() {},
 			},

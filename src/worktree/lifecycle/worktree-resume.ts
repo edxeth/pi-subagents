@@ -37,7 +37,7 @@ import {
 } from "../record.ts";
 import { removeRecordsFolder } from "../records-removal.ts";
 import { snapshotCheckout } from "../snapshot.ts";
-import { readOwnProcessGroup } from "../../process/process-group-liveness.ts";
+import { readOwnProcessGroup } from "../../process/process-table.ts";
 
 export interface WorktreeResumeParent {
 	sessionId: string;

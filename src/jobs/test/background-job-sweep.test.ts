@@ -6,7 +6,7 @@ import { type JobRecord, jobRecordsDir, readJobRecords, writeJobRecord } from ".
 import { startJob, stopAllJobs } from "../background-jobs.ts";
 import { createSessionFolder, jobLogTempRoot } from "../log/job-log-folders.ts";
 import { holderPathFor } from "../log/job-log-holders.ts";
-import { readProcessStart, readProcessTableWithPs } from "../../process/process-group-liveness.ts";
+import { readProcessStart, readProcessTableWithPs } from "../../process/process-table.ts";
 import {
 	formatJobSweepNotice,
 	isEmptyJobSweepNotice,

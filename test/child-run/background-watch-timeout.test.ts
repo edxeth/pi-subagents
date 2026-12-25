@@ -1,9 +1,11 @@
+import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 import { appendFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { type MockTimers, mock } from "node:test";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
+import { STOP_ESCALATION_MS } from "../../src/process/process-group-stop.ts";
 import { createProcessGroupInspector } from "../../src/process/process-group-liveness.ts";
 import { stopRunningSubagentWithDeps } from "../../src/child-run/running-registry.ts";
 import { hasSubagentExitSidecar, writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
@@ -217,6 +219,7 @@ async function runExitSidecarRace(timerOrder: "group" | "poll") {
 	const resultPromise = watchBackgroundSubagentWithRuntime(
 		running,
 		{
+			restartForTimeoutWrapUp: refuseWrapUpRestart,
 			cleanupNoSessionSessionFile() {},
 			terminateBackgroundChildProcess() {},
 		},
@@ -263,6 +266,7 @@ void describe("background watcher timeout budgets", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
@@ -380,6 +384,7 @@ void describe("background watcher timeout budgets", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
@@ -865,11 +870,12 @@ void describe("background watcher timeout budgets", () => {
 		writeSubagentExitSidecar(sessionFile, { type: "done" });
 		child.emit("exit", 0);
 		const result = await resultPromise;
+		advance(t.mock.timers, 2 * STOP_ESCALATION_MS);
 
 		assert.deepEqual(signalsWhileWorking, []);
 		assert.equal(result.timedOut, undefined);
 		assert.equal(running.timeoutExpiry, undefined);
-		assert.equal(running.timeoutKillTimer, undefined);
+		assert.deepEqual(signals, [], "a settled watch leaves no kill timer armed");
 		assert.equal(readSubagentTimeoutSidecar(sessionFile), null);
 	});
 	void it("leaves no sidecar behind for an ephemeral child", async () => {
@@ -898,6 +904,7 @@ void describe("background watcher timeout budgets", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_running: RunningSubagent, signal: NodeJS.Signals) {
 					signals.push(signal);
@@ -932,6 +939,7 @@ void describe("background watcher timeout budgets", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_running: RunningSubagent, signal: NodeJS.Signals) {
 					signals.push(signal);
@@ -971,6 +979,7 @@ void describe("background watcher timeout budgets", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_running: RunningSubagent, signal: NodeJS.Signals) {
 					signals.push(signal);

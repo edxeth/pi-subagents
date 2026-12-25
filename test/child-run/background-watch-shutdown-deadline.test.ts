@@ -1,6 +1,7 @@
+import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { ChildProcess } from "node:child_process";
 import { mock } from "node:test";
-import { terminateBackgroundGeneration } from "../../src/process/background-shutdown.ts";
+import { stopChildGroup } from "../../src/process/process-group-stop.ts";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
 import { createProcessGroupInspector, type ProcessProbe } from "../../src/process/process-group-liveness.ts";
 import { buildCompletedSubagentResult } from "../../src/child-run/state.ts";
@@ -105,6 +106,7 @@ async function watchWrapUpWithoutRestartCapability(noSession: boolean) {
 		watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_current, signal) {
 					signals.push(signal);
@@ -168,6 +170,7 @@ void describe("background shutdown deadlines", () => {
 			watchBackgroundSubagentWithRuntime(
 				running,
 				{
+					restartForTimeoutWrapUp: refuseWrapUpRestart,
 					cleanupNoSessionSessionFile() {},
 					terminateBackgroundChildProcess(_current, signal) {
 						signals.push({ signal, at: Date.now() - startedAt });
@@ -213,6 +216,7 @@ void describe("background shutdown deadlines", () => {
 			watchBackgroundSubagentWithRuntime(
 				running,
 				{
+					restartForTimeoutWrapUp: refuseWrapUpRestart,
 					cleanupNoSessionSessionFile() {},
 					terminateBackgroundChildProcess(_current, signal) {
 						signals.push(signal);
@@ -263,25 +267,19 @@ void describe("background shutdown deadlines", () => {
 		const startedAt = Date.now();
 		const child = childWithPid();
 		const signals: Array<{ signal: NodeJS.Signals; at: number }> = [];
-		const running = makeRunning(child, undefined, {});
 		const inspector = createProcessGroupInspector({ processProbe: alwaysExists, readProcessTable: psFailsSlowly });
 
 		const stopping = trackSettled(
-			terminateBackgroundGeneration(
-				running,
-				{
-					terminateBackgroundChildProcess(_current, signal) {
-						signals.push({ signal, at: Date.now() - startedAt });
-					},
-				},
-				PRODUCTION_ESCALATION_MS,
+			stopChildGroup(child, {
 				inspector,
-			),
+				send: (signal) => signals.push({ signal, at: Date.now() - startedAt }),
+				escalationMs: PRODUCTION_ESCALATION_MS,
+			}),
 		);
 
 		await advanceClock(PRODUCTION_ESCALATION_MS + CONFIRMATION_MS + 500);
 		assert.notEqual(stopping.settledAt(), undefined, "no verdict was reached by the cleanup deadline");
-		await stopping.value;
+		const stopped = await stopping.value;
 		const kill = signals.find((entry) => entry.signal === "SIGKILL");
 
 		assert.deepEqual(
@@ -293,7 +291,7 @@ void describe("background shutdown deadlines", () => {
 			(stopping.settledAt() ?? Number.POSITIVE_INFINITY) - startedAt <=
 				PRODUCTION_ESCALATION_MS + CONFIRMATION_MS + 100,
 		);
-		assert.equal(running.timeoutKillFailed, true);
+		assert.equal(stopped, false);
 	});
 
 	void it("keeps the unconfirmed cleanup in the cancellation when a wrap-up replacement cannot be stopped", async () => {
@@ -340,7 +338,11 @@ void describe("background shutdown deadlines", () => {
 
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
-			{ cleanupNoSessionSessionFile() {}, terminateBackgroundChildProcess() {} },
+			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
+				cleanupNoSessionSessionFile() {},
+				terminateBackgroundChildProcess() {},
+			},
 			controller.signal,
 			{ timeoutKillEscalationMs: 100, processProbe: alwaysExists, readProcessTable: psIsMissing },
 		);
@@ -364,7 +366,11 @@ void describe("background shutdown deadlines", () => {
 
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
-			{ cleanupNoSessionSessionFile() {}, terminateBackgroundChildProcess() {} },
+			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
+				cleanupNoSessionSessionFile() {},
+				terminateBackgroundChildProcess() {},
+			},
 			controller.signal,
 			{ timeoutKillEscalationMs: 100, processProbe: alwaysExists, readProcessTable: psIsMissing },
 		);
@@ -398,6 +404,7 @@ void describe("background shutdown deadlines", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_current, signal) {
 					if (signal !== "SIGTERM") return;
@@ -438,6 +445,7 @@ void describe("background shutdown deadlines", () => {
 			watchBackgroundSubagentWithRuntime(
 				running,
 				{
+					restartForTimeoutWrapUp: refuseWrapUpRestart,
 					cleanupNoSessionSessionFile() {},
 					terminateBackgroundChildProcess(_current, signal) {
 						if (signal === "SIGTERM") child.emit("exit", 143);
@@ -470,7 +478,11 @@ void describe("background shutdown deadlines", () => {
 		const watching = trackSettled(
 			watchBackgroundSubagentWithRuntime(
 				running,
-				{ cleanupNoSessionSessionFile() {}, terminateBackgroundChildProcess() {} },
+				{
+					restartForTimeoutWrapUp: refuseWrapUpRestart,
+					cleanupNoSessionSessionFile() {},
+					terminateBackgroundChildProcess() {},
+				},
 				new AbortController().signal,
 				{ timeoutKillEscalationMs: escalationMs, processProbe: groupGoneAt(stopsAt), readProcessTable: psIsMissing },
 			),
@@ -507,7 +519,6 @@ void describe("background shutdown deadlines", () => {
 	void it("stops after SIGTERM, with no SIGKILL and no failure record, once the group is gone", async () => {
 		const child = childWithPid();
 		const signals: NodeJS.Signals[] = [];
-		const running = makeRunning(child, undefined, {});
 		let exists = true;
 
 		const inspector = createProcessGroupInspector({
@@ -522,24 +533,21 @@ void describe("background shutdown deadlines", () => {
 			readProcessTable: psIsMissing,
 		});
 
-		await settleWithin(
-			terminateBackgroundGeneration(
-				running,
-				{
-					terminateBackgroundChildProcess(_current, signal) {
-						signals.push(signal);
-						exists = false;
-					},
-				},
-				PRODUCTION_ESCALATION_MS,
+		const stopped = await settleWithin(
+			stopChildGroup(child, {
 				inspector,
-			),
+				send(signal) {
+					signals.push(signal);
+					exists = false;
+				},
+				escalationMs: PRODUCTION_ESCALATION_MS,
+			}),
 			1000,
 			"group already gone",
 		);
 
 		assert.deepEqual(signals, ["SIGTERM"]);
-		assert.equal(running.timeoutKillFailed, undefined);
+		assert.equal(stopped, true);
 	});
 
 	void it("refuses to watch a child that was never launched", async () => {
@@ -548,7 +556,11 @@ void describe("background shutdown deadlines", () => {
 		await assert.rejects(
 			watchBackgroundSubagentWithRuntime(
 				running,
-				{ cleanupNoSessionSessionFile() {}, terminateBackgroundChildProcess() {} },
+				{
+					restartForTimeoutWrapUp: refuseWrapUpRestart,
+					cleanupNoSessionSessionFile() {},
+					terminateBackgroundChildProcess() {},
+				},
 				new AbortController().signal,
 			),
 			/A background watch needs a launched child process\./,
@@ -563,7 +575,11 @@ void describe("background shutdown deadlines", () => {
 
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
-			{ cleanupNoSessionSessionFile() {}, terminateBackgroundChildProcess() {} },
+			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
+				cleanupNoSessionSessionFile() {},
+				terminateBackgroundChildProcess() {},
+			},
 			controller.signal,
 		);
 

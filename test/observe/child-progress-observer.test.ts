@@ -3,7 +3,7 @@ import {
 	observeAnswerWait,
 	observeProgressSidecar,
 	observeSessionGrowth,
-} from "../../src/observe/child-progress-observer.ts";
+} from "../../src/child-run/timeout/child-progress.ts";
 import { readEntriesAfter } from "../../src/session/session.ts";
 import { writeAnswerWaitSidecar } from "../../src/messaging/questions/answer-wait-sidecar.ts";
 import { writeSubagentProgressSidecar } from "../../src/session/progress-sidecar.ts";

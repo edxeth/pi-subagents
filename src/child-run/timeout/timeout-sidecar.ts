@@ -7,7 +7,8 @@ import {
 	readJsonObject,
 	readPositiveJsonNumber,
 } from "../../session/session-json.ts";
-import type { SubagentTimeoutBudget, SubagentTimeoutKind } from "../../types.ts";
+import { traceSubagentLaunch } from "../../launch/process/trace.ts";
+import type { RunningSubagent, SubagentTimeoutBudget, SubagentTimeoutKind } from "../../types.ts";
 import { sessionSidecarPath } from "../../session/session-sidecars.ts";
 
 export interface SubagentTimeoutVerdict {
@@ -26,10 +27,28 @@ function getSubagentTimeoutSidecarPath(sessionFile: string) {
 	return sessionSidecarPath(sessionFile, "timeout");
 }
 
+function traceFailure(operation: string, sessionFile: string, errorMessage: string) {
+	traceSubagentLaunch("timeout.sidecar.failed", {
+		operation,
+		sessionFile,
+		errorMessage,
+	});
+}
+
+// WARNING: never throws: the watch writes the verdict while it builds the child's result, which must still be delivered.
 export function writeSubagentTimeoutSidecar(sessionFile: string, verdict: SubagentTimeoutVerdict) {
 	try {
 		writeFileSync(getSubagentTimeoutSidecarPath(sessionFile), JSON.stringify(verdict), "utf8");
-	} catch {}
+	} catch (error) {
+		traceFailure("write", sessionFile, error instanceof Error ? error.message : String(error));
+	}
+}
+
+export function recordTimeoutVerdict(running: RunningSubagent, kind: SubagentTimeoutKind) {
+	const verdict: SubagentTimeoutVerdict = { kind, blocksResume: running.timeoutBlocksResume === true };
+
+	if (running.timeoutBudget) verdict.budget = running.timeoutBudget;
+	writeSubagentTimeoutSidecar(running.sessionFile, verdict);
 }
 
 function readSidecarBudget(record: JsonObject) {
@@ -75,7 +94,9 @@ export function readSubagentTimeoutSidecar(sessionFile: string) {
 		if (budget) verdict.budget = budget;
 
 		return verdict satisfies SubagentTimeoutVerdict | null;
-	} catch {
+	} catch (error) {
+		traceFailure("read", sessionFile, error instanceof Error ? error.message : String(error));
+
 		return null;
 	}
 }
@@ -83,5 +104,7 @@ export function readSubagentTimeoutSidecar(sessionFile: string) {
 export function clearSubagentTimeoutSidecar(sessionFile: string) {
 	try {
 		rmSync(getSubagentTimeoutSidecarPath(sessionFile), { force: true });
-	} catch {}
+	} catch (error) {
+		traceFailure("clear", sessionFile, error instanceof Error ? error.message : String(error));
+	}
 }

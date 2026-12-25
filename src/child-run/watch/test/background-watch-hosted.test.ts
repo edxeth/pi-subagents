@@ -1,8 +1,18 @@
+import { refuseWrapUpRestart } from "../../../../test/support/wrap-up-restart.ts";
 import { EventEmitter } from "node:events";
 import { watchBackgroundSubagentWithRuntime } from "../background-watch.ts";
 import type { ProcessProbe } from "../../../process/process-group-liveness.ts";
 import type { BackgroundChildProcess, RunningSubagent } from "../../../types.ts";
-import { assert, createSessionFile, createTestDir, it } from "../../../../test/support/index.ts";
+import { mock } from "node:test";
+import {
+	afterEach,
+	assert,
+	beforeEach,
+	createSessionFile,
+	createTestDir,
+	describe,
+	it,
+} from "../../../../test/support/index.ts";
 
 const GROUP_PID = 4242;
 
@@ -63,38 +73,61 @@ function hostedRunning(child: BackgroundChildProcess) {
 	return runningSubagent;
 }
 
-const runtime = { cleanupNoSessionSessionFile: () => {}, terminateBackgroundChildProcess: () => {} };
+const runtime = {
+	restartForTimeoutWrapUp: refuseWrapUpRestart,
+	cleanupNoSessionSessionFile: () => {},
+	terminateBackgroundChildProcess: () => {},
+};
 
-void it("waits for a hosted child's exit report that follows the end of its group, with its code and output", async () => {
-	const child = new HostedChildStandIn();
-	const running = hostedRunning(child);
+async function advanceClock(ms: number) {
+	for (let elapsed = 0; elapsed < ms; elapsed += 100) {
+		mock.timers.tick(100);
+		// oxlint-disable-next-line eslint/no-await-in-loop -- Each step must let the promise callbacks it released run first.
+		await new Promise((resolve) => setImmediate(resolve));
+	}
+}
+
+function watchHostedChild(running: RunningSubagent) {
+	let settled = false;
 
 	const watching = watchBackgroundSubagentWithRuntime(running, runtime, new AbortController().signal, {
 		processProbe: goneGroupProbe,
-		hostedExitReportGraceMs: 10_000,
+	}).finally(() => {
+		settled = true;
 	});
 
-	setTimeout(() => {
+	return { watching, settled: () => settled };
+}
+
+void describe("background watch of a hosted child whose group ended", () => {
+	beforeEach(() => mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 }));
+
+	afterEach(() => mock.timers.reset());
+
+	void it("waits for a hosted child's exit report that follows the end of its group, with its code and output", async () => {
+		const child = new HostedChildStandIn();
+		const running = hostedRunning(child);
+		const watch = watchHostedChild(running);
+
+		await advanceClock(2500);
+		assert.equal(watch.settled(), false, "the group's end alone is not the report");
 		running.stdoutTail = "error: no API key for provider";
 		running.stderrTail = running.stdoutTail;
 		child.report(1);
-	}, 2500).unref();
-	const result = await watching;
+		const result = await watch.watching;
 
-	assert.equal(result.exitCode, 1);
-	assert.equal(result.summary, "Background agent exited with code 1\n\nerror: no API key for provider");
-});
-
-void it("ends the watch without the report once the grace after the group's end runs out", async () => {
-	const child = new HostedChildStandIn();
-	const running = hostedRunning(child);
-	const started = Date.now();
-
-	const result = await watchBackgroundSubagentWithRuntime(running, runtime, new AbortController().signal, {
-		processProbe: goneGroupProbe,
-		hostedExitReportGraceMs: 1500,
+		assert.equal(result.exitCode, 1);
+		assert.equal(result.summary, "Background agent exited with code 1\n\nerror: no API key for provider");
 	});
 
-	assert.equal(result.exitCode, 1);
-	assert.ok(Date.now() - started >= 1500, "the watch waited for the grace");
+	void it("ends the watch without the report once the grace after the group's end runs out", async () => {
+		const watch = watchHostedChild(hostedRunning(new HostedChildStandIn()));
+
+		await advanceClock(5000);
+		assert.equal(watch.settled(), false, "the watch waited for the grace");
+		await advanceClock(2000);
+
+		assert.equal(watch.settled(), true);
+		assert.equal((await watch.watching).exitCode, 1);
+	});
 });

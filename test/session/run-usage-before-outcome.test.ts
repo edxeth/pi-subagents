@@ -1,3 +1,4 @@
+import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { existsSync } from "node:fs";
 import type { TestContext } from "node:test";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
@@ -95,7 +96,11 @@ void describe("a child's usage report before it publishes its outcome", () => {
 
 		const watched = watchSubagentWithRuntime(
 			running,
-			{ cleanupNoSessionSessionFile() {}, async closeRunningSurface() {} },
+			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
+				cleanupNoSessionSessionFile() {},
+				async closeRunningSurface() {},
+			},
 			new AbortController().signal,
 		);
 
@@ -115,7 +120,11 @@ void describe("a child's usage report before it publishes its outcome", () => {
 
 		const watched = watchSubagentWithRuntime(
 			running,
-			{ cleanupNoSessionSessionFile() {}, async closeRunningSurface() {} },
+			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
+				cleanupNoSessionSessionFile() {},
+				async closeRunningSurface() {},
+			},
 			new AbortController().signal,
 		);
 

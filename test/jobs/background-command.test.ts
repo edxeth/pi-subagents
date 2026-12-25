@@ -16,7 +16,7 @@ import { jobRecordsDir, readJobRecords } from "../../src/jobs/background-job-rec
 import { sweepLeftoverJobs } from "../../src/jobs/background-job-sweep.ts";
 import { admitJob, findJob, runningJobCount, stopAllJobs } from "../../src/jobs/background-jobs.ts";
 import { jobLogTempRoot } from "../../src/jobs/log/job-log-folders.ts";
-import { readProcessStart } from "../../src/process/process-group-liveness.ts";
+import { readProcessStart } from "../../src/process/process-table.ts";
 import { stopBackgroundJobsAtSessionEnd, unprovenStopWarning } from "../../src/jobs/background-jobs-session-end.ts";
 import { Type } from "typebox";
 import { Value } from "typebox/value";

@@ -122,7 +122,7 @@ export function readSubagentExitSignal(sessionFile: string) {
 }
 
 // WARNING: never throws: exit listeners call this, and a throw there crashes the parent. The verdict counts even when its record stays.
-export function discardConsumedExitRecord(sessionFile: string) {
+function discardConsumedExitRecord(sessionFile: string) {
 	try {
 		clearSubagentExitSidecar(sessionFile);
 	} catch (error) {

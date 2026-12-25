@@ -2,7 +2,7 @@ import { parseMessageRule } from "../../agents/message-rule-syntax.ts";
 import { launchedRule, parentFactsFromAgent } from "../message-rules.ts";
 import { type MemberRecord, memberIdForInbox, readMemberRecords, ROOT_MEMBER_ID } from "./tree-directory.ts";
 import { isPidAlive } from "../../process/pid-liveness.ts";
-import type { ProcessLivenessReader } from "../../process/process-liveness-rows.ts";
+import type { ProcessLivenessReader } from "../../process/process-table.ts";
 import type { TreeMember } from "./tree-view.ts";
 
 export interface FamilyMember {

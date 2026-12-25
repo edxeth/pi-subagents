@@ -4,15 +4,15 @@ import { type JobRecord, jobRecordsDir, readJobRecords, removeJobRecord } from "
 import { formatBinaryBytes } from "./log/background-job-log.ts";
 import { listJobs } from "./background-jobs.ts";
 import { JOB_LOGS_MAX_BYTES } from "./log/job-log-folders.ts";
+import { createProcessGroupInspector } from "../process/process-group-liveness.ts";
 import {
-	createProcessGroupInspector,
 	PS_IDENTITY_ARGS,
 	type ProcessRow,
 	type ProcessTableReader,
 	readProcessRows,
 	readProcessTableWithPs,
 	startedNear,
-} from "../process/process-group-liveness.ts";
+} from "../process/process-table.ts";
 
 export interface SweptJob {
 	jobId: string;

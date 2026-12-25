@@ -1,3 +1,4 @@
+import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -34,6 +35,7 @@ function makeRunning(sessionFile: string, child: ChildProcess, idleTimeoutSecond
 
 function makeRuntime(child: ChildProcess, sessionFile: string, signals: NodeJS.Signals[]) {
 	const backgroundWatchRuntime: BackgroundWatchRuntime = {
+		restartForTimeoutWrapUp: refuseWrapUpRestart,
 		cleanupNoSessionSessionFile() {},
 		terminateBackgroundChildProcess(_running, signal) {
 			signals.push(signal);

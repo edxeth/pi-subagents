@@ -17,11 +17,7 @@ import {
 	waitUntil,
 } from "../../../../test/support/index.ts";
 import { readChildPid, RUN_UNTIL_KILLED, startLinkedLauncher } from "../../../../test/support/linked-launcher.ts";
-import {
-	InteractiveWatchDetachedError,
-	LAUNCHER_LINK_GRACE_MS,
-	waitForInteractiveExit,
-} from "../interactive-exit-wait.ts";
+import { InteractiveWatchDetachedError, waitForInteractiveExit } from "../interactive-exit-wait.ts";
 
 const dirs: string[] = [];
 
@@ -219,8 +215,11 @@ void describe("interactive exit wait", () => {
 		const poll = recordingPoll();
 		t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 
+		const linkGraceMs = 5000;
+
 		const waiting = waitForInteractiveExit("t1", watchSignal(), {
 			...launch,
+			linkGraceMs,
 			pollForExit: poll.pollForExit,
 		});
 
@@ -229,7 +228,7 @@ void describe("interactive exit wait", () => {
 		socket.write(`${launch.doneSentinelFile}\n`);
 		await linked;
 
-		t.mock.timers.tick(LAUNCHER_LINK_GRACE_MS * 20);
+		t.mock.timers.tick(20 * linkGraceMs);
 		assert.equal(poll.polls.length, 0, "the grace timer was cleared when the launcher linked");
 
 		socket.end("exit 0\n");

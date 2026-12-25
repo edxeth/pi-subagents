@@ -1,5 +1,5 @@
 import type { ProcessGroupInspector } from "../process/process-group-liveness.ts";
-import { type ProcessRow, startedNear } from "../process/process-identity-rows.ts";
+import { type ProcessRow, startedNear } from "../process/process-table.ts";
 import type { Birth } from "./log/job-log-holders.ts";
 
 export type Leftovers = { kind: "processes"; members: Birth[] } | { kind: "unconfirmed" };
@@ -70,13 +70,14 @@ export async function stopGroup(pid: number, inspector: ProcessGroupInspector) {
 }
 
 export const loadProcessTools: ProcessToolsLoader = async () => {
-	const liveness = await import("../process/process-group-liveness.ts");
+	const { createProcessGroupInspector } = await import("../process/process-group-liveness.ts");
+	const table = await import("../process/process-table.ts");
 
 	return {
-		inspector: liveness.createProcessGroupInspector(),
+		inspector: createProcessGroupInspector(),
 		readRows: async () => {
 			try {
-				return liveness.readProcessRows(await liveness.readProcessTableWithPs(liveness.PS_IDENTITY_ARGS));
+				return table.readProcessRows(await table.readProcessTableWithPs(table.PS_IDENTITY_ARGS));
 			} catch {
 				return undefined;
 			}

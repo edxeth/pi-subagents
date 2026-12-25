@@ -1,4 +1,5 @@
-import { createInteractiveDeadlineClock } from "../../src/child-run/watch/interactive-deadline-clock.ts";
+import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
+import { createDeadlineClock } from "../../src/child-run/watch/deadline-clock.ts";
 import { watchSubagentWithRuntime } from "../../src/child-run/watch/interactive-watch.ts";
 import {
 	createAnswerWaitDeclaration,
@@ -52,7 +53,7 @@ void describe("interactive watcher idle clock during a declared wait", () => {
 
 		const deadlineAt = running.startTime + 30_000;
 
-		const clock = createInteractiveDeadlineClock(
+		const clock = createDeadlineClock(
 			running,
 			() => {},
 			() => {},
@@ -77,7 +78,7 @@ void describe("interactive watcher idle clock during a declared wait", () => {
 			timeoutBudget: { idleTimeoutSeconds: 3600 },
 		});
 
-		const clock = createInteractiveDeadlineClock(
+		const clock = createDeadlineClock(
 			running,
 			() => {},
 			() => {},
@@ -108,7 +109,7 @@ void describe("interactive watcher idle clock during a declared wait", () => {
 
 		let expired = 0;
 
-		const clock = createInteractiveDeadlineClock(
+		const clock = createDeadlineClock(
 			running,
 			() => {
 				expired += 1;
@@ -140,7 +141,11 @@ void describe("interactive watcher idle clock during a declared wait", () => {
 
 		await watchSubagentWithRuntime(
 			running,
-			{ cleanupNoSessionSessionFile() {}, async closeRunningSurface() {} },
+			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
+				cleanupNoSessionSessionFile() {},
+				async closeRunningSurface() {},
+			},
 			new AbortController().signal,
 		);
 

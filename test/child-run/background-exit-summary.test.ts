@@ -1,14 +1,13 @@
+import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { appendFileSync } from "node:fs";
 import { ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mock } from "node:test";
-import {
-	buildBackgroundCancellationResult,
-	buildBackgroundWrapUpStartupFailure,
-} from "../../src/child-run/background-exit-summary.ts";
+import { cancelledResult, wrapUpStartupFailureResult } from "../../src/child-run/watch/run-result.ts";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import { readSubagentTimeoutSidecar } from "../../src/child-run/timeout/timeout-sidecar.ts";
+import { signalChildGroup } from "../../src/process/process-group-stop.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import {
 	afterEach,
@@ -114,6 +113,7 @@ void describe("background exit summary and reap", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess(_r: RunningSubagent, signal: NodeJS.Signals) {
 					signals.push(signal);
@@ -140,6 +140,7 @@ void describe("background exit summary and reap", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
@@ -164,6 +165,7 @@ void describe("background exit summary and reap", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
@@ -186,6 +188,7 @@ void describe("background exit summary and reap", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
@@ -208,6 +211,7 @@ void describe("background exit summary and reap", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
@@ -329,6 +333,7 @@ void describe("background exit summary and reap", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
@@ -352,6 +357,7 @@ void describe("background exit summary and reap", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
@@ -374,6 +380,7 @@ void describe("background exit summary and reap", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				terminateBackgroundChildProcess() {},
 			},
@@ -399,8 +406,9 @@ void describe("background exit summary and reap", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
-				terminateBackgroundChildProcess() {},
+				terminateBackgroundChildProcess: signalChildGroup,
 			},
 			controller.signal,
 		);
@@ -424,7 +432,11 @@ void describe("background exit summary and reap", () => {
 
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
-			{ cleanupNoSessionSessionFile() {}, terminateBackgroundChildProcess() {} },
+			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
+				cleanupNoSessionSessionFile() {},
+				terminateBackgroundChildProcess() {},
+			},
 			new AbortController().signal,
 		);
 
@@ -439,15 +451,13 @@ void describe("background exit summary and reap", () => {
 
 	void it("names the session in a cancellation unless the child had none", () => {
 		const sessionFile = makeSession();
-		const withSession = buildBackgroundCancellationResult(makeRunning(sessionFile, new ChildProcess(), {}));
+		const withSession = cancelledResult(makeRunning(sessionFile, new ChildProcess(), {}));
 
 		assert.equal(withSession.sessionFile, sessionFile);
 		assert.equal(withSession.error, "cancelled");
 		assert.equal(withSession.exitCode, 1);
 
-		const noSession = buildBackgroundCancellationResult(
-			makeRunning(sessionFile, new ChildProcess(), {}, { noSession: true }),
-		);
+		const noSession = cancelledResult(makeRunning(sessionFile, new ChildProcess(), {}, { noSession: true }));
 
 		assert.equal(noSession.sessionFile, undefined);
 		assert.equal(noSession.error, "cancelled");
@@ -459,8 +469,8 @@ void describe("background exit summary and reap", () => {
 		try {
 			const running = makeRunning(makeSession(), new ChildProcess(), {}, { startTime: 1_000_000 - 90_900 });
 
-			assert.equal(buildBackgroundCancellationResult(running).elapsed, 90);
-			assert.equal(buildBackgroundWrapUpStartupFailure(running, "no capacity").elapsed, 90);
+			assert.equal(cancelledResult(running).elapsed, 90);
+			assert.equal(wrapUpStartupFailureResult(running, "no capacity").elapsed, 90);
 		} finally {
 			mock.timers.reset();
 		}

@@ -1,3 +1,4 @@
+import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { ChildProcess } from "node:child_process";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
 import { watchSubagentWithRuntime } from "../../src/child-run/watch/interactive-watch.ts";
@@ -133,7 +134,11 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 
 			const watching = watchBackgroundSubagentWithRuntime(
 				running,
-				{ cleanupNoSessionSessionFile() {}, terminateBackgroundChildProcess() {} },
+				{
+					restartForTimeoutWrapUp: refuseWrapUpRestart,
+					cleanupNoSessionSessionFile() {},
+					terminateBackgroundChildProcess() {},
+				},
 				controller.signal,
 			);
 
@@ -163,7 +168,11 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 
 			const watching = watchBackgroundSubagentWithRuntime(
 				running,
-				{ cleanupNoSessionSessionFile() {}, terminateBackgroundChildProcess() {} },
+				{
+					restartForTimeoutWrapUp: refuseWrapUpRestart,
+					cleanupNoSessionSessionFile() {},
+					terminateBackgroundChildProcess() {},
+				},
 				controller.signal,
 			);
 
@@ -191,7 +200,11 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 
 			const watching = watchBackgroundSubagentWithRuntime(
 				running,
-				{ cleanupNoSessionSessionFile() {}, terminateBackgroundChildProcess() {} },
+				{
+					restartForTimeoutWrapUp: refuseWrapUpRestart,
+					cleanupNoSessionSessionFile() {},
+					terminateBackgroundChildProcess() {},
+				},
 				controller.signal,
 				{
 					timeoutKillEscalationMs: 100,
@@ -224,6 +237,7 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 		const watching = watchSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile() {},
 				async closeRunningSurface() {},
 				waitForExit(_surface: string, signal: AbortSignal) {
@@ -292,7 +306,11 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
-			{ cleanupNoSessionSessionFile() {}, terminateBackgroundChildProcess: () => assert.fail("no time limit fired") },
+			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
+				cleanupNoSessionSessionFile() {},
+				terminateBackgroundChildProcess: () => assert.fail("no time limit fired"),
+			},
 			new AbortController().signal,
 		);
 
@@ -375,7 +393,11 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 
 			const watching = watchBackgroundSubagentWithRuntime(
 				running,
-				{ cleanupNoSessionSessionFile() {}, terminateBackgroundChildProcess() {} },
+				{
+					restartForTimeoutWrapUp: refuseWrapUpRestart,
+					cleanupNoSessionSessionFile() {},
+					terminateBackgroundChildProcess() {},
+				},
 				new AbortController().signal,
 			);
 
@@ -406,6 +428,7 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 				watchSubagentWithRuntime(
 					running,
 					{
+						restartForTimeoutWrapUp: refuseWrapUpRestart,
 						cleanupNoSessionSessionFile() {},
 						async closeRunningSurface() {},
 						async waitForExit() {

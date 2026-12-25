@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { closeSync, openSync, readdirSync, type Stats, statSync } from "node:fs";
-import { parseElapsedSeconds } from "../../process/process-identity-rows.ts";
+import { parseElapsedSeconds } from "../../process/process-table.ts";
 import { hasFsCode, isFsError } from "./fs-errors.ts";
 import { currentUid } from "./job-log-folders.ts";
 

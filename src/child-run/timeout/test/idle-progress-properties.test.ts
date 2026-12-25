@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import type { RunningSubagent } from "../../../types.ts";
-import { childProgressAt, creditDeclaredWait, observeProgressStamp, recordProgressAt } from "../timeout-budget.ts";
+import { childProgressAt, creditDeclaredWait, observeProgressStamp, recordProgressAt } from "../child-progress.ts";
 import { assert, describe, it } from "../../../../test/support/index.ts";
 
 const START = 1_000_000;

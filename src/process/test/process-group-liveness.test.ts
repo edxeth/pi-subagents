@@ -1,8 +1,7 @@
 import { mock } from "node:test";
+import { createProcessGroupInspector, type ProcessProbe } from "../process-group-liveness.ts";
 import {
-	createProcessGroupInspector,
 	PS_IDENTITY_ARGS,
-	type ProcessProbe,
 	readOwnProcessGroup,
 	readProcessGroup,
 	readProcessRows,
@@ -11,7 +10,7 @@ import {
 	rememberProcessFact,
 	START_TIME_TOLERANCE_MS,
 	startedNear,
-} from "../process-group-liveness.ts";
+} from "../process-table.ts";
 import { killFixtureGroups, startSleeperGroup } from "../../../test/support/process-groups.ts";
 import {
 	after,

@@ -1,3 +1,4 @@
+import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
@@ -169,6 +170,7 @@ void describe("the end of a worktree child's run", () => {
 		const watched = await watchSubagentWithRuntime(
 			running,
 			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				cleanupNoSessionSessionFile: () => {},
 				closeRunningSurface: () => Promise.reject(new Error("pane busy")),
 				waitForExit: () => Promise.resolve({ reason: "sentinel", exitCode: 0 }),
@@ -191,7 +193,11 @@ void describe("the end of a worktree child's run", () => {
 
 		const watched = await watchBackgroundSubagentWithRuntime(
 			running,
-			{ cleanupNoSessionSessionFile: () => {}, terminateBackgroundChildProcess: () => {} },
+			{
+				restartForTimeoutWrapUp: refuseWrapUpRestart,
+				cleanupNoSessionSessionFile: () => {},
+				terminateBackgroundChildProcess: () => {},
+			},
 			new AbortController().signal,
 		);
 

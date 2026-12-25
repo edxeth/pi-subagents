@@ -1,6 +1,7 @@
 import { spawn, type SpawnOptions } from "node:child_process";
 import { once } from "node:events";
 import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { launchedAppendSystemPrompt } from "../../launch/append-system.ts";
 import { childLaunchEnv, INHERITED, placeChildInSurface } from "../../launch/child-launch-env.ts";
@@ -29,6 +30,7 @@ import { formatTimeoutWarning } from "../../child/timeout-reminders.ts";
 import { SPAWNING_TOOL_NAMES } from "../../tools/tool-names.ts";
 import type { RunningSubagent } from "../../types.ts";
 import { untilChildSpawns } from "../watch/child-start-wait.ts";
+import { limitStartedAt } from "./timeout-budget.ts";
 import { completeMessageRules } from "../../messaging/message-rules.ts";
 import { openRunUsageGeneration } from "../../observe/child-run-usage.ts";
 import { setWorktreeState } from "../../worktree/lifecycle/worktree-record-writes.ts";
@@ -44,27 +46,13 @@ function throwIfAborted(signal?: AbortSignal) {
 	throw signal.reason instanceof Error ? signal.reason : new Error("Timeout wrap-up restart aborted.");
 }
 
-function waitForDelay(ms: number, signal?: AbortSignal) {
-	if (ms <= 0) {
+async function waitForDelay(ms: number, signal?: AbortSignal) {
+	try {
+		await delay(ms, undefined, { signal });
+	} catch (error) {
 		throwIfAborted(signal);
-
-		return Promise.resolve();
+		throw error;
 	}
-
-	return new Promise<void>((resolve, reject) => {
-		const onAbort = () => {
-			clearTimeout(timer);
-			reject(signal?.reason instanceof Error ? signal.reason : new Error("Timeout wrap-up restart aborted."));
-		};
-
-		const timer = setTimeout(() => {
-			signal?.removeEventListener("abort", onAbort);
-			resolve();
-		}, ms);
-
-		if (signal?.aborted) onAbort();
-		else signal?.addEventListener("abort", onAbort, { once: true });
-	});
 }
 
 function rememberTail(current: string | undefined, chunk: Buffer | string) {
@@ -75,8 +63,7 @@ function getWrapUpPrompt(running: RunningSubagent) {
 	const wrapUp = running.timeoutWrapUp;
 
 	if (!wrapUp) throw new Error("Cannot restart timeout wrap-up before a soft deadline is recorded.");
-	const baseline = wrapUp.kind === "timeout" ? running.startTime : (running.lastProgressAt ?? running.startTime);
-	const spentSeconds = Math.max(0, Math.round((Date.now() - baseline) / 1000));
+	const spentSeconds = Math.max(0, Math.round((Date.now() - limitStartedAt(running, wrapUp.kind)) / 1000));
 
 	return (
 		`${formatTimeoutWarning(wrapUp.kind, wrapUp.seconds, spentSeconds)}\n\n` +
@@ -87,6 +74,7 @@ function getWrapUpPrompt(running: RunningSubagent) {
 }
 
 interface WrapUpLaunchParts {
+	metadata: StoredSubagentLaunchMetadata;
 	args: string[];
 	env: Record<string, string>;
 	cwd: string | undefined;
@@ -150,6 +138,7 @@ async function getWrapUpLaunchParts(running: RunningSubagent, signal?: AbortSign
 	const env = buildWrapUpEnv(invocationMetadata, running);
 
 	return {
+		metadata,
 		args: [...extensionArgs, ...parityArgs],
 		env,
 		cwd: getResumeCwd(invocationMetadata),
@@ -198,21 +187,24 @@ async function startWrapUpGeneration(running: RunningSubagent, runtime: TimeoutW
 	await restartInteractiveWrapUpSurface(running, launch, runtime, signal);
 }
 
+function wrapUpTitle(running: RunningSubagent, metadata: StoredSubagentLaunchMetadata) {
+	return metadata.sessionTitle ?? running.title ?? running.name;
+}
+
 async function restartBackgroundWrapUpProcess(
 	running: RunningSubagent,
 	launch: WrapUpLaunchParts,
 	signal?: AbortSignal,
 ) {
 	const invocation = getPiInvocation([...buildResumePiArgs(running.sessionFile, "background"), ...launch.args]);
-
-	throwIfAborted(signal);
+	const denyPatterns = resolveDenyEnvPatterns(launch.metadata.denyEnv);
 
 	const hosted = startHostedBackgroundChild({
-		name: running.launchMetadata?.sessionTitle ?? running.title ?? running.name,
+		name: wrapUpTitle(running, launch.metadata),
 		invocation,
 		cwd: launch.cwd,
 		envOverrides: launch.env,
-		denyPatterns: resolveDenyEnvPatterns(running.launchMetadata?.denyEnv),
+		denyPatterns,
 		parentClosePolicy: running.parentClosePolicy,
 		stdinText: launch.prompt,
 		onOutput: (tail) => {
@@ -234,7 +226,7 @@ async function restartBackgroundWrapUpProcess(
 	const spawnOptions: SpawnOptions = {
 		detached: true,
 		stdio: running.parentClosePolicy === "continue" ? ["pipe", "ignore", "ignore"] : ["pipe", "pipe", "pipe"],
-		env: getSubagentChildProcessEnv(invocation, launch.env, resolveDenyEnvPatterns(running.launchMetadata?.denyEnv)),
+		env: getSubagentChildProcessEnv(invocation, launch.env, denyPatterns),
 	};
 
 	if (launch.cwd) spawnOptions.cwd = launch.cwd;
@@ -256,7 +248,7 @@ async function restartBackgroundWrapUpProcess(
 }
 
 async function openWrapUpSurface(running: RunningSubagent, metadata: StoredSubagentLaunchMetadata) {
-	const surface = await createSurface(metadata.sessionTitle ?? running.title ?? running.name, {
+	const surface = await createSurface(wrapUpTitle(running, metadata), {
 		policy: running.herdrPlacementPolicy ?? metadata.herdrPlacementPolicy,
 		parentClosePolicy: running.parentClosePolicy,
 		owner: running.surfaceOwner,
@@ -269,7 +261,6 @@ async function openWrapUpSurface(running: RunningSubagent, metadata: StoredSubag
 
 function buildWrapUpShellInput(
 	running: RunningSubagent,
-	metadata: StoredSubagentLaunchMetadata,
 	launch: WrapUpLaunchParts,
 	doneSentinelFile: string,
 	surface: string,
@@ -291,7 +282,7 @@ function buildWrapUpShellInput(
 		cwd: launch.cwd ?? undefined,
 		piArgs,
 		envOverrides: launch.env,
-		denyEnv: metadata.denyEnv,
+		denyEnv: launch.metadata.denyEnv,
 		doneSentinelFile,
 	};
 }
@@ -317,17 +308,12 @@ async function restartInteractiveWrapUpSurface(
 	runtime: TimeoutWrapUpRuntime,
 	signal?: AbortSignal,
 ) {
-	const metadata = running.launchMetadata;
-
-	if (!metadata) throw new Error("The original launch metadata is unavailable.");
-	throwIfAborted(signal);
-
-	const surface = await openWrapUpSurface(running, metadata);
+	const surface = await openWrapUpSurface(running, launch.metadata);
 	let disposeCapsule: (() => void) | undefined;
 
 	try {
 		const doneSentinelFile = getDoneSentinelFile(running.sessionFile, `${running.id}-wrap-up`);
-		const shellInput = buildWrapUpShellInput(running, metadata, launch, doneSentinelFile, surface);
+		const shellInput = buildWrapUpShellInput(running, launch, doneSentinelFile, surface);
 		const { command, dispose } = buildInteractiveShellCommand(shellInput);
 
 		disposeCapsule = dispose;
