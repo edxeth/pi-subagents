@@ -232,7 +232,7 @@ const NEAR_KEYS = [
 
 // WARNING: every input that matchesKey takes for two or more of NEAR_KEYS in some terminal mode, found by brute force.
 function sharedInputGroups() {
-	const inputs = [...LEGACY, ...NEAR_KEYS.flatMap(xtermSequences)];
+	const inputs = new Set([...LEGACY, ...NEAR_KEYS.flatMap(xtermSequences)]);
 	const groups: string[][] = [];
 
 	for (const mode of MODES) {

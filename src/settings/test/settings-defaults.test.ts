@@ -67,7 +67,7 @@ void describe("defaults written into pi-subagents.json at a top-level TUI sessio
 		assert.equal(readFileSync(file, "utf8"), written);
 	});
 
-	void it("creates the file with every default when there is none, the Jobs panel included whether or not its tool is registered", () => {
+	void it("creates the file with every default when there is none", () => {
 		const dir = createTestDir();
 
 		start(dir);
