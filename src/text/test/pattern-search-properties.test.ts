@@ -3,6 +3,9 @@ import type { DocPosition } from "../document-pages.ts";
 import { documentItems, itemPosition, mayReachBeyondContext, scanItems, startSearchClock } from "../pattern-search.ts";
 import { compileSearch } from "../search-pattern.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
+import { searchedWhole } from "../../../test/support/unskipped-search.ts";
+
+const FROZEN_CLOCK = { now: () => 0 };
 
 const BOUNDED = ["a\\nb", "ab", "^b", "a$", "b\\n\\na", "^$", "😀a", "a\\n😀", "(?<=b)a"];
 
@@ -58,10 +61,11 @@ void describe("search pieces of a document (plan 3.4, F5)", () => {
 					const start = { line: startLine, char: startChar };
 					const items = [...documentItems(lines, start)];
 
-					const scan = await scanItems(
-						compiled.pattern,
-						{ items, groups: items.map((_, item) => item), firstPerGroup: false, maxHits: 100_000 },
-						startSearchClock({ callMs: 60_000 }),
+					const request = { items, groups: items.map((_, item) => item), firstPerGroup: false, maxHits: 100_000 };
+
+					const scan = await searchedWhole(
+						() => scanItems(compiled.pattern, request, startSearchClock(FROZEN_CLOCK)),
+						(outcome) => outcome.skipped.length > 0,
 					);
 
 					assert.equal(scan.reached.item, items.length, "the search ran to the end");

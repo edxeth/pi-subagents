@@ -4,6 +4,9 @@ import type { DocPosition } from "../../../text/document-pages.ts";
 import { itemPosition, scanItems, startSearchClock } from "../../../text/pattern-search.ts";
 import { compileSearch } from "../../../text/search-pattern.ts";
 import { assert, describe, it } from "../../../../test/support/index.ts";
+import { searchedWhole } from "../../../../test/support/unskipped-search.ts";
+
+const FROZEN_CLOCK = { now: () => 0 };
 
 const PATTERNS = ["^$", "a\\nb", "^b", "a$", "b\\n\\na", "^", "rguments", "output"];
 
@@ -13,10 +16,11 @@ async function hits(document: EntryDocument, search: string, start: DocPosition)
 	if (compiled.kind !== "ok") throw new Error(compiled.message);
 	const items = [...searchItems(document, start)];
 
-	const scan = await scanItems(
-		compiled.pattern,
-		{ items, groups: items.map((_, item) => item), firstPerGroup: false, maxHits: 100_000 },
-		startSearchClock({ callMs: 60_000 }),
+	const request = { items, groups: items.map((_, item) => item), firstPerGroup: false, maxHits: 100_000 };
+
+	const scan = await searchedWhole(
+		() => scanItems(compiled.pattern, request, startSearchClock(FROZEN_CLOCK)),
+		(outcome) => outcome.skipped.length > 0,
 	);
 
 	assert.equal(scan.reached.item, items.length, "the search ran to the end");
@@ -79,20 +83,6 @@ const entryDocument = fc.array(part, { minLength: 1, maxLength: 12 }).map((parts
 });
 
 void describe("search of an entry document skips its labels (review F2)", () => {
-	void it("does not report an empty-line match on the arguments: and output: labels", async () => {
-		const document: EntryDocument = {
-			lines: ["arguments:", "command: echo ok", "output:", "before after"],
-			labels: [0, 2],
-			arguments: [],
-		};
-
-		assert.deepEqual(await hits(document, "^$", { line: 0, char: 0 }), []);
-		assert.deepEqual(await hits(document, "^", { line: 0, char: 0 }), [
-			{ line: 1, char: 0 },
-			{ line: 3, char: 0 },
-		]);
-	});
-
 	void it("finds exactly the matches in the content runs, at their original positions, from any start", async () => {
 		await fc.assert(
 			fc.asyncProperty(

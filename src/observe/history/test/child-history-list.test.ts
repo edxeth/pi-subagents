@@ -1,8 +1,10 @@
 import { listPage, parseSteps } from "../child-history-list.ts";
+import type { HistoryScope } from "../child-history-entries.ts";
 import { openPage } from "../child-history-open.ts";
 import { compileSearch, type SearchPattern } from "../../../text/search-pattern.ts";
 import { assert, describe, it } from "../../../../test/support/index.ts";
 import { historyScope } from "../../../../test/support/history-scope.ts";
+import { searchedWhole } from "../../../../test/support/unskipped-search.ts";
 import {
 	codemodeNestedSession,
 	longStreamingReplySession,
@@ -25,11 +27,20 @@ function pattern(search: string) {
 }
 
 function listed(session: ObservationSession, steps = "1-", state = {}, search?: string) {
-	return listPage(
-		historyScope(session, state),
-		{ range: parseSteps(steps), pattern: search ? pattern(search) : undefined },
-		PAGE,
+	return listedWhole(historyScope(session, state), steps, search);
+}
+
+function listedWhole(scope: HistoryScope, steps: string, search: string | undefined) {
+	const request = { range: parseSteps(steps), pattern: search ? pattern(search) : undefined };
+
+	return searchedWhole(
+		() => listPage(scope, request, PAGE, { now: () => 0 }),
+		(page) => page.shown.some((step) => step.note?.includes("partly searched")),
 	);
+}
+
+function listedUnderRealClock(session: ObservationSession, search: string) {
+	return listPage(historyScope(session), { range: parseSteps("1-"), pattern: pattern(search) }, PAGE);
 }
 
 void describe("step lists along the active branch (plan 3.1, 3.2)", () => {
@@ -311,25 +322,14 @@ void describe("step search (plan 3.4)", () => {
 		assert.equal(page.shown[0]?.match, "E   AssertionError: pill still visible");
 	});
 
-	void it("continues a search that ran out of time at the step it reached", async () => {
-		const session = new ObservationSession();
-		const evil = `${"a".repeat(40)}!`;
-
-		for (let n = 1; n <= 12; n++) session.user(evil);
-		const page = await listed(session, "1-", {}, "^(a+)+$");
-
-		assert.match(page.more ?? "", /^\d+-$/);
-		assert.ok(Number.parseInt(page.more ?? "", 10) > 1, "it searched at least one step");
-		assert.match(page.lines[0], /^1 .* partly searched: the pattern took over 50 ms on one 8 KB piece of it$/);
-	});
-
-	void it("returns a search page after about 50 ms of search work, with the next call (F11, plan 3.5)", async () => {
+	void it("ends a search page after about 50 ms of search work and continues at the step it reached (F11, plan 3.5)", async () => {
 		const session = new ObservationSession();
 
 		for (let n = 1; n <= 12; n++) session.user(`${"a".repeat(40)}!`);
-		const page = await listed(session, "1-", {}, "^(a+)+$");
+		const page = await listedUnderRealClock(session, "^(a+)+$");
 
 		assert.equal(page.more, "2-");
+		assert.match(page.lines[0], /^1 .* partly searched: the pattern took over 50 ms on one 8 KB piece of it$/);
 	});
 
 	void it("continues a search inside a large group of nested calls, at a sub-number, until it ends", async () => {
@@ -354,7 +354,7 @@ void describe("step search (plan 3.4)", () => {
 		for (let pages = 0; steps !== undefined; pages++) {
 			assert.ok(pages < 100, "the search continuation ends");
 			// oxlint-disable-next-line no-await-in-loop -- each page names the next range
-			const page = await listPage(scope, { range: parseSteps(steps), pattern: pattern("eee") }, PAGE);
+			const page = await listedWhole(scope, steps, "eee");
 			found.push(...page.lines.filter((line) => line.includes("match line")).map((line) => line.trim().split(" ")[0]));
 			assert.notEqual(page.more, steps, "the continuation moves on");
 			steps = page.more;
@@ -370,7 +370,7 @@ void describe("step search (plan 3.4)", () => {
 		const session = new ObservationSession();
 		session.user(Array.from({ length: 12 }, () => `${"a".repeat(40)}!\n${"b".repeat(8160)}`).join("\n"));
 		session.user("second");
-		const page = await listed(session, "1-", {}, "^(a+)+$");
+		const page = await listedUnderRealClock(session, "^(a+)+$");
 
 		assert.match(
 			page.lines[0],

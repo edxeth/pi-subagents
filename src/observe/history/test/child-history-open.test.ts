@@ -8,6 +8,9 @@ import { activeBranchLines, readHistoryIndex } from "../session-history-index.ts
 import { assert, createTestDir, describe, it } from "../../../../test/support/index.ts";
 import { historyScope } from "../../../../test/support/history-scope.ts";
 import { ObservationSession, toolCallBlock } from "../../../../test/support/observation-sessions.ts";
+import { searchedWhole } from "../../../../test/support/unskipped-search.ts";
+
+const FROZEN_CLOCK = { now: () => 0 };
 
 function pattern(search: string) {
 	const compiled = compileSearch(search);
@@ -25,15 +28,16 @@ function oneLine(text: string) {
 }
 
 async function opened(scope: HistoryScope, search?: string, cursor?: string, budget = 40_000) {
-	const result = await openPage(
-		scope,
-		{
-			number: "1",
-			cursor: cursor === undefined ? undefined : decodeCursor(cursor),
-			pattern: search === undefined ? undefined : pattern(search),
-			context: 0,
-		},
-		budget,
+	const request = {
+		number: "1",
+		cursor: cursor === undefined ? undefined : decodeCursor(cursor),
+		pattern: search === undefined ? undefined : pattern(search),
+		context: 0,
+	};
+
+	const result = await searchedWhole(
+		() => openPage(scope, request, budget, FROZEN_CLOCK),
+		(outcome) => outcome.kind === "ok" && outcome.page.notes.some((note) => note.includes("piece was skipped")),
 	);
 
 	if (result.kind !== "ok") throw new Error(result.message);

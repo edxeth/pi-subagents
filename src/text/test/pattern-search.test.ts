@@ -9,6 +9,9 @@ import {
 } from "../pattern-search.ts";
 import { compileSearch, type SearchPattern } from "../search-pattern.ts";
 import { assert, describe, it } from "../../../test/support/index.ts";
+import { searchedWhole } from "../../../test/support/unskipped-search.ts";
+
+const FROZEN_CLOCK = { now: () => 0 };
 
 const CHUNK_CHARS = firstPieceChars("x".repeat(100_000));
 
@@ -29,10 +32,11 @@ function pattern(search: string) {
 async function allHits(search: string, lines: string[]) {
 	const items = [...documentItems(lines, { line: 0, char: 0 })];
 
-	const scan = await scanItems(
-		pattern(search),
-		{ items, groups: items.map((_, item) => item), firstPerGroup: false, maxHits: 1000 },
-		startSearchClock(),
+	const request = { items, groups: items.map((_, item) => item), firstPerGroup: false, maxHits: 1000 };
+
+	const scan = await searchedWhole(
+		() => scanItems(pattern(search), request, startSearchClock(FROZEN_CLOCK)),
+		(outcome) => outcome.skipped.length > 0,
 	);
 
 	return scan.hits.map((hit) => itemPosition(items[hit.item], hit.index));
@@ -126,10 +130,11 @@ void describe("history search patterns (plan 3.4)", () => {
 	void it("steps over a whole emoji after an empty match under the u flag", async () => {
 		const items = plainItems(["😀x", "later"]);
 
-		const scan = await scanItems(
-			pattern("(?:)"),
-			{ items, groups: [0, 1], firstPerGroup: false, maxHits: 200 },
-			startSearchClock(),
+		const request = { items, groups: [0, 1], firstPerGroup: false, maxHits: 200 };
+
+		const scan = await searchedWhole(
+			() => scanItems(pattern("(?:)"), request, startSearchClock(FROZEN_CLOCK)),
+			(outcome) => outcome.skipped.length > 0,
 		);
 
 		assert.deepEqual(
@@ -152,10 +157,11 @@ void describe("history search patterns (plan 3.4)", () => {
 		const evil = `${"a".repeat(40)}!`;
 		const items = plainItems(["aaa", evil, "aaa"]);
 
-		const scan = await scanItems(
-			pattern("^(a+)+$"),
-			{ items, groups: [0, 1, 2], firstPerGroup: false, maxHits: 10 },
-			startSearchClock({ callMs: 1000 }),
+		const request = { items, groups: [0, 1, 2], firstPerGroup: false, maxHits: 10 };
+
+		const scan = await searchedWhole(
+			() => scanItems(pattern("^(a+)+$"), request, startSearchClock(FROZEN_CLOCK)),
+			(outcome) => outcome.skipped.some((piece) => items[piece.item].text !== evil),
 		);
 
 		assert.deepEqual(
@@ -171,18 +177,18 @@ void describe("history search patterns (plan 3.4)", () => {
 
 	void it("yields to the event loop between search slices of one call (plan 3.5)", async () => {
 		const evil = `${"a".repeat(40)}!`;
-		const items = plainItems([evil, evil, "aaa"]);
+		const items = plainItems(["aaa", evil, "aaa", evil, "aaa"]);
 		let ticks = 0;
 		const tick = setInterval(() => ticks++, 1);
 
 		try {
 			const scan = await scanItems(
 				pattern("^(a+)+$"),
-				{ items, groups: [0, 1, 2], firstPerGroup: false, maxHits: 10 },
-				startSearchClock({ callMs: 1000 }),
+				{ items, groups: items.map((_, item) => item), firstPerGroup: false, maxHits: 10 },
+				startSearchClock(FROZEN_CLOCK),
 			);
 
-			assert.equal(scan.reached.item, 3);
+			assert.equal(scan.reached.item, items.length);
 			assert.ok(ticks > 0, "a timer ran while the search went on");
 		} finally {
 			clearInterval(tick);
@@ -228,10 +234,11 @@ void describe("history search patterns (plan 3.4)", () => {
 	void it("stops at the first match of a group when asked", async () => {
 		const items = plainItems(["a a", "a", "b", "a"]);
 
-		const scan = await scanItems(
-			pattern("a"),
-			{ items, groups: [0, 0, 1, 2], firstPerGroup: true, maxHits: 10 },
-			startSearchClock(),
+		const request = { items, groups: [0, 0, 1, 2], firstPerGroup: true, maxHits: 10 };
+
+		const scan = await searchedWhole(
+			() => scanItems(pattern("a"), request, startSearchClock(FROZEN_CLOCK)),
+			(outcome) => outcome.skipped.length > 0,
 		);
 
 		assert.deepEqual(
@@ -270,8 +277,12 @@ void describe("recognizing a stopped search on every runtime", () => {
 	void it("throws an error that is no timeout", async () => {
 		const broken = { search: "(", source: "(", flags: "gm" } satisfies SearchPattern;
 
-		await assert.rejects(searchDocument(documentItems(["text"], { line: 0, char: 0 }), broken, 10, {}), {
-			name: "SyntaxError",
-		});
+		await assert.rejects(
+			searchedWhole(
+				() => searchDocument(documentItems(["text"], { line: 0, char: 0 }), broken, 10, FROZEN_CLOCK),
+				(found) => found.skipped.length > 0,
+			),
+			{ name: "SyntaxError" },
+		);
 	});
 });
