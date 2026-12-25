@@ -361,7 +361,10 @@ void describe("operator spawn width ceiling", () => {
 			);
 			// oxlint-disable-next-line no-await-in-loop -- each value is one session configuration, set process-wide in turn.
 			await assert.rejects(
-				resumeSubagentSession({ hasUI: false, trustedProjectCwd: null, sessionFile }, emptyResumeRuntime()),
+				resumeSubagentSession(
+					{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile },
+					emptyResumeRuntime(),
+				),
 				expected,
 				`resume with ${JSON.stringify(bad)}`,
 			);
@@ -440,7 +443,7 @@ void describe("operator spawn width ceiling", () => {
 
 		await assert.rejects(
 			resumeSubagentSession(
-				{ hasUI: false, trustedProjectCwd: null, sessionFile: headerOnlySession() },
+				{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile: headerOnlySession() },
 				emptyResumeRuntime(),
 			),
 			{

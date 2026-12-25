@@ -546,12 +546,10 @@ void describe("resume metadata inferred from historical records", () => {
 
 			assert.deepEqual(resolveResumeLaunchMetadata(file), {
 				mode: "background",
-				modeSource: "metadata",
 				agent: "scout",
 				name: "n",
 				autoExit: true,
 				parentClosePolicy: undefined,
-				blocking: undefined,
 				async: false,
 			});
 		} finally {
@@ -567,9 +565,8 @@ void describe("resume metadata inferred from historical records", () => {
 
 			assert.deepEqual(resolveResumeLaunchMetadata(file, "background"), {
 				mode: "background",
-				modeSource: "explicit",
 			});
-			assert.deepEqual(resolveResumeLaunchMetadata(file), { mode: "interactive", modeSource: "fallback" });
+			assert.deepEqual(resolveResumeLaunchMetadata(file), { mode: "interactive" });
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

@@ -7,6 +7,8 @@ import {
 	describe,
 	it,
 	join,
+	readFileSync,
+	useOnlyFakeHerdrCore,
 	writeExecutable,
 	writeFileSync,
 } from "../../../test/support/index.ts";
@@ -30,12 +32,12 @@ async function emptyWatch() {
 	return { name: "", task: "", summary: "", exitCode: 0, elapsed: 0 };
 }
 
-async function resumeWithFakePi(dir: string, input: ResumeSessionInput) {
+async function resumeWithPiCommand(command: string, input: ResumeSessionInput, isMuxAvailable = false) {
 	const originalCommand = process.env.PI_SUBAGENT_PI_COMMAND;
-	process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(dir, "fake-pi", "#!/usr/bin/env bash\nexit 0\n");
+	process.env.PI_SUBAGENT_PI_COMMAND = command;
 
 	const runtime: ResumeServiceRuntime = {
-		isMuxAvailable: () => false,
+		isMuxAvailable: () => isMuxAvailable,
 		isHerdrAppSetup: () => false,
 		getShellReadyDelayMs: () => 0,
 		watchBackgroundSubagent: emptyWatch,
@@ -55,6 +57,10 @@ async function resumeWithFakePi(dir: string, input: ResumeSessionInput) {
 		if (originalCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
 		else process.env.PI_SUBAGENT_PI_COMMAND = originalCommand;
 	}
+}
+
+function resumeWithFakePi(dir: string, input: ResumeSessionInput) {
+	return resumeWithPiCommand(writeExecutable(dir, "fake-pi", "#!/usr/bin/env bash\nexit 0\n"), input);
 }
 
 void describe("subagent_resume placement", () => {
@@ -104,6 +110,31 @@ void describe("subagent_resume placement", () => {
 			resolveResumeHerdrPlacementPolicy({ version: 1, mode: "background", herdrPlacementPolicy: "tab" }, ""),
 			"auto",
 		);
+	});
+});
+
+void describe("subagent_resume terminal", () => {
+	void it("closes the terminal it created when the launch command for it cannot be built", async () => {
+		const dir = createTestDir();
+		const herdrCoreLog = useOnlyFakeHerdrCore(dir);
+
+		await assert.rejects(
+			resumeWithPiCommand(
+				"'unterminated",
+				{
+					requestedBy: "operator",
+					hasUI: false,
+					trustedProjectCwd: null,
+					sessionFile: writeChildSession(dir, "child.jsonl"),
+					mode: "interactive",
+				},
+				true,
+			),
+			/unterminated quote/,
+		);
+
+		const calls = readFileSync(herdrCoreLog, "utf8").trim().split("\n");
+		assert.deepEqual(calls.slice(-2), ["kill t7", "rm t7"], calls.join("\n"));
 	});
 });
 
@@ -174,6 +205,7 @@ void describe("subagent_resume name identity", () => {
 		});
 
 		const running = await resumeWithFakePi(dir, {
+			requestedBy: "operator",
 			hasUI: false,
 			trustedProjectCwd: null,
 			sessionFile,
@@ -189,6 +221,7 @@ void describe("subagent_resume name identity", () => {
 		const sessionFile = writeChildSession(dir, "empty-child.jsonl");
 
 		const running = await resumeWithFakePi(dir, {
+			requestedBy: "operator",
 			hasUI: false,
 			trustedProjectCwd: null,
 			sessionFile,

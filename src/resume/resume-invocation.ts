@@ -16,11 +16,7 @@ export function resolveResumeHerdrPlacementPolicy(
 ) {
 	const agentPolicy = herdrPlacementSetting(parseEnvString(launchMetadata?.env));
 
-	if (agentPolicy !== undefined) return resolveHerdrPlacementPolicy(agentPolicy);
-
-	if (parentPolicy !== undefined) return resolveHerdrPlacementPolicy(parentPolicy);
-
-	return launchMetadata?.herdrPlacementPolicy;
+	return resolveHerdrPlacementPolicy(agentPolicy ?? parentPolicy ?? launchMetadata?.herdrPlacementPolicy);
 }
 
 function deniedModelOverride(
@@ -54,17 +50,13 @@ function implicitAllowedModels(launchMetadata: StoredSubagentLaunchMetadata, isK
 	return parentParts ? [parentParts] : [];
 }
 
-function orDefault<T>(value: T | undefined, fallback: T | undefined) {
-	return value ?? fallback;
-}
-
 function requestedModelParts(
 	launchMetadata: StoredSubagentLaunchMetadata,
 	requestedModel: string | undefined,
 	requestedThinking: string | undefined,
 	isKnownModel: IsKnownModel | undefined,
 ) {
-	const thinking = orDefault(requestedThinking, launchMetadata.thinking);
+	const thinking = requestedThinking ?? launchMetadata.thinking;
 
 	if (requestedModel) return splitModelRefThinking(requestedModel, thinking, isKnownModel);
 

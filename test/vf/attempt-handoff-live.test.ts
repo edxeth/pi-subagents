@@ -600,7 +600,7 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 		try {
 			await assert.rejects(
 				resumeSubagentSession(
-					{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "continue" },
+					{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "continue" },
 					failFastResumeRuntime,
 				),
 				(error: Error) => {

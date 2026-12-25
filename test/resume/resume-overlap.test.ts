@@ -531,7 +531,7 @@ void describe("overlapping resumes of one saved session start at most one child,
 
 			if (waits) assert.match(text, /completed/);
 			await assert.rejects(
-				resumeSubagentSession({ hasUI: false, trustedProjectCwd: null, sessionFile }, runtime),
+				resumeSubagentSession({ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile }, runtime),
 				/is already running with id/,
 			);
 			await childrenExited(wired);
@@ -560,12 +560,15 @@ void describe("overlapping resumes of one saved session start at most one child,
 		const runtime = serviceRuntime();
 
 		const running = await resumeSubagentSession(
-			{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "go" },
+			{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "go" },
 			runtime,
 		);
 
 		await assert.rejects(
-			resumeSubagentSession({ hasUI: false, trustedProjectCwd: null, sessionFile, task: "go" }, runtime),
+			resumeSubagentSession(
+				{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "go" },
+				runtime,
+			),
 			/is already running with id/,
 		);
 
@@ -585,7 +588,10 @@ void describe("overlapping resumes of one saved session start at most one child,
 		const runtime = serviceRuntime();
 
 		const resume = () =>
-			resumeSubagentSession({ hasUI: false, trustedProjectCwd: null, sessionFile, task: "go" }, runtime);
+			resumeSubagentSession(
+				{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "go" },
+				runtime,
+			);
 
 		await assert.rejects(resume(), /send refused/);
 		await assert.rejects(resume(), /send refused/);
@@ -665,7 +671,13 @@ void describe("overlapping resumes of one saved session start at most one child,
 							if (entry === "tool") return resumeTool(runtime, runnings)(sessions[attempt.session]);
 
 							return resumeSubagentSession(
-								{ hasUI: false, trustedProjectCwd: null, sessionFile: sessions[attempt.session], task: "go" },
+								{
+									requestedBy: "operator",
+									hasUI: false,
+									trustedProjectCwd: null,
+									sessionFile: sessions[attempt.session],
+									task: "go",
+								},
 								runtime,
 							).then((running) => runnings.push(running));
 						}),
@@ -689,7 +701,7 @@ void describe("overlapping resumes of one saved session start at most one child,
 					for (const sessionFile of sessions) {
 						// oxlint-disable-next-line no-await-in-loop -- one retry after the other
 						const running = await resumeSubagentSession(
-							{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "again" },
+							{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "again" },
 							serviceRuntime(runningSubagents),
 						);
 

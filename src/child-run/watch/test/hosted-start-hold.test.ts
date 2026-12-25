@@ -28,9 +28,9 @@ const RUNNING = `{
 const FIXTURES = {
 	resume: `
 import { deliverResumedBackground } from "${SOURCE}/resume/resume-delivery.ts";
-const running = { parentClosePolicy: "terminate" };
+const running = { parentClosePolicy: "terminate", worktree: {} };
 await deliverResumedBackground({ running, sessionFile: \`\${process.env.TMPDIR}/example.jsonl\`, name: "example", invocationMetadata: undefined,
-	resumeEnvVars: {}, resumeCwd: undefined, expandedTask: "hello", extensionArgs: [], parityArgs: [], confirmStart: true });
+	resumeEnvVars: {}, resumeCwd: undefined, expandedTask: "hello", extensionArgs: [], parityArgs: [] });
 console.log("CONFIRMED", running.hostedTerminal);
 running.childProcess.stopWatching();
 `,

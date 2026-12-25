@@ -2,8 +2,6 @@ import { agentTag } from "../agents/agent-tag.ts";
 import type { AgentToolResult, ExtensionAPI, Theme, ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { endedUnderContextPressure } from "../session/completion-reason.ts";
-import { readSubagentTimeoutSidecar } from "../child-run/timeout/timeout-sidecar.ts";
 import { type ResumeServiceRuntime, resumeSubagentSession } from "./resume-service.ts";
 import { trustedAgentProjectCwd } from "../agents/project-agent-trust.ts";
 import {
@@ -17,6 +15,7 @@ import {
 	requestSubagentBatchStop,
 } from "../child-run/state.ts";
 import { readSubagentLaunchMetadata } from "../session/launch-metadata-reader.ts";
+import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
 import type { RunningSubagent, SubagentResult } from "../types.ts";
 import {
 	formatTaskPreview,
@@ -29,24 +28,6 @@ import { SUBAGENT_RESUME_TOOL_NAME, SUBAGENT_TOOL_EXPOSURE } from "../tools/tool
 export interface ResumeToolRuntime extends ResumeServiceRuntime {
 	wireSubagentSteerBack(pi: ExtensionAPI, running: RunningSubagent, promise: Promise<SubagentResult>): void;
 	getLaunchedSubagentResult(running: RunningSubagent, signal?: AbortSignal): Promise<AgentToolResult<unknown>>;
-}
-
-function assertResumeAllowed(sessionFile: string) {
-	if (endedUnderContextPressure(sessionFile)) {
-		throw new Error(
-			"This sub-agent stopped early as instructed by its context-warning policy, and its context window is spent. " +
-				"Resuming gives it no room to work. Launch a fresh sub-agent with the remaining work instead.",
-		);
-	}
-
-	const timedOut = readSubagentTimeoutSidecar(sessionFile);
-
-	if (!timedOut?.blocksResume) return;
-	const limitDescription = timedOut.kind === "idle-timeout" ? "limit for time without output" : "time limit";
-	throw new Error(
-		`The system stopped this sub-agent because it went past its ${limitDescription}. ` +
-			"Its agent file does not allow a resume after that. Start a new sub-agent with a smaller task instead.",
-	);
 }
 
 function forceSynchronousResumeIfNeeded(running: RunningSubagent, session: LaunchSession) {
@@ -65,24 +46,14 @@ interface ResumeCallArgs {
 
 type ResumeRenderContext = Parameters<NonNullable<Parameters<ExtensionAPI["registerTool"]>[0]["renderCall"]>>[2];
 
-function readResumeLaunchMetadata(sessionFile: string | undefined) {
-	if (!sessionFile) return undefined;
-
-	try {
-		return readSubagentLaunchMetadata(sessionFile);
-	} catch {
-		return undefined;
-	}
-}
-
-function resumeDisplayName(args: ResumeCallArgs, stored: ReturnType<typeof readResumeLaunchMetadata>) {
+function resumeDisplayName(args: ResumeCallArgs, stored: StoredSubagentLaunchMetadata | undefined) {
 	const requested = args.name && args.name !== "Resume" ? args.name : "subagent";
 
 	return stored?.name || requested;
 }
 
 function resumeCallIdentity(args: ResumeCallArgs) {
-	const stored = readResumeLaunchMetadata(args.sessionFile);
+	const stored = args.sessionFile ? readSubagentLaunchMetadata(args.sessionFile) : undefined;
 
 	return {
 		name: resumeDisplayName(args, stored),
@@ -173,10 +144,10 @@ export function registerSubagentResumeTool(
 			const sessionFile = params.sessionFile;
 
 			if (!sessionFile) throw new Error("Session file is required.");
-			assertResumeAllowed(sessionFile);
 
 			const running = await resumeSubagentSession(
 				{
+					requestedBy: "model",
 					sessionFile,
 					trustedProjectCwd: trustedAgentProjectCwd(ctx),
 					hasUI: ctx.hasUI,
@@ -190,7 +161,6 @@ export function registerSubagentResumeTool(
 				runtime,
 			);
 
-			if (!running.completionPromise) throw new Error("Resumed session has no completion promise to wire.");
 			runtime.wireSubagentSteerBack(pi, running, running.completionPromise);
 
 			forceSynchronousResumeIfNeeded(running, ctx);

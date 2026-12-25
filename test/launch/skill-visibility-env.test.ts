@@ -114,7 +114,7 @@ async function resumeAndCapture(dir: string, skills: string | undefined) {
 
 		await writeLaunchMetadataEntry(sessionFile, metadata);
 		await resumeSubagentSession(
-			{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "Visibility env probe." },
+			{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "Visibility env probe." },
 			createResumeRuntime(),
 		);
 

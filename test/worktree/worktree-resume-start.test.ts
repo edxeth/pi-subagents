@@ -86,7 +86,13 @@ function breakHerdrCore(fixture: Fixture, command: "run" | "send") {
 
 function resume(fixture: Fixture, running: RunningSubagent) {
 	return resumeSubagentSession(
-		{ hasUI: false, trustedProjectCwd: null, sessionFile: running.sessionFile, task: "Continue." },
+		{
+			requestedBy: "operator",
+			hasUI: false,
+			trustedProjectCwd: null,
+			sessionFile: running.sessionFile,
+			task: "Continue.",
+		},
 		resumeRuntime(fixture),
 	);
 }
@@ -235,6 +241,7 @@ void describe("resuming a worktree child whose start fails", () => {
 		await assert.rejects(
 			resumeSubagentSession(
 				{
+					requestedBy: "operator",
 					hasUI: false,
 					trustedProjectCwd: null,
 					sessionFile: running.sessionFile,

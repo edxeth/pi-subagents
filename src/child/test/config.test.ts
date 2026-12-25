@@ -710,22 +710,18 @@ void describe("agent launch configuration", () => {
 
 		assert.deepEqual(resolveResumeLaunchMetadata(child), {
 			mode: "background",
-			modeSource: "metadata",
 			agent: "bg-mode",
 			name: "Worker",
 			autoExit: true,
 			parentClosePolicy: "continue",
-			blocking: undefined,
 			async: undefined,
 		});
 		assert.deepEqual(resolveResumeLaunchMetadata(child, "interactive"), {
 			mode: "background",
-			modeSource: "metadata",
 			agent: "bg-mode",
 			name: "Worker",
 			autoExit: true,
 			parentClosePolicy: "continue",
-			blocking: undefined,
 			async: undefined,
 		});
 	});
@@ -752,22 +748,18 @@ void describe("agent launch configuration", () => {
 
 		assert.deepEqual(resolveResumeLaunchMetadata(child), {
 			mode: "interactive",
-			modeSource: "metadata",
 			agent: undefined,
 			name: "interactive-child",
 			autoExit: true,
 			parentClosePolicy: "terminate",
-			blocking: undefined,
 			async: false,
 		});
 		assert.deepEqual(resolveResumeLaunchMetadata(child, "background"), {
 			mode: "interactive",
-			modeSource: "metadata",
 			agent: undefined,
 			name: "interactive-child",
 			autoExit: true,
 			parentClosePolicy: "terminate",
-			blocking: undefined,
 			async: false,
 		});
 	});
@@ -777,7 +769,6 @@ void describe("agent launch configuration", () => {
 		const child = createSessionFile(dir, [{ type: "session", timestamp: new Date().toISOString(), cwd: dir }]);
 		assert.deepEqual(resolveResumeLaunchMetadata(child), {
 			mode: "interactive",
-			modeSource: "fallback",
 		});
 	});
 
@@ -804,12 +795,10 @@ void describe("agent launch configuration", () => {
 
 		assert.deepEqual(resolveResumeLaunchMetadata(child), {
 			mode: "background",
-			modeSource: "metadata",
 			agent: undefined,
 			name: "direct-child",
 			autoExit: true,
 			parentClosePolicy: "continue",
-			blocking: false,
 			async: true,
 		});
 	});

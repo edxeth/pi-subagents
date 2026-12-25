@@ -12,15 +12,10 @@ import {
 } from "../launch/process/spawn-acknowledgement.ts";
 import { forgetLauncherLink } from "../launch/process/launcher-link.ts";
 import { buildInteractiveShellCommand, type InteractiveShellCommandInput } from "../launch/process/shell-command.ts";
-import {
-	closeSurface,
-	createSurface,
-	herdrPlacementSetting,
-	resolveHerdrPlacementPolicy,
-	sendShellCommand,
-} from "../mux.ts";
+import { closeSurface, createSurface, herdrPlacementSetting, sendShellCommand } from "../mux.ts";
 import { untilChildSpawns } from "../child-run/watch/child-start-wait.ts";
 import { resolveResumeHerdrPlacementPolicy } from "./resume-invocation.ts";
+import { ChildNotStartedError } from "./resume-worktree.ts";
 import { getDoneSentinelFile } from "../session/session-files.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
 import type { BackgroundChildProcess, RunningSubagent } from "../types.ts";
@@ -35,13 +30,15 @@ export interface ResumeDeliveryInput {
 	expandedTask: string | undefined;
 	extensionArgs: string[];
 	parityArgs: string[];
-	confirmStart?: boolean;
 }
 
-export class ChildNotStartedError extends Error {}
+function notStarted(cause: unknown) {
+	return new ChildNotStartedError(cause instanceof Error ? cause.message : String(cause), { cause });
+}
 
-function notStarted(error: Error) {
-	return new ChildNotStartedError(error.message, { cause: error });
+// WARNING: a child worktree may be given back only when its child provably never started, so that start is awaited.
+function mustConfirmStart(input: ResumeDeliveryInput) {
+	return input.running.worktree !== undefined;
 }
 
 export interface ResumeInteractiveDeliveryInput extends ResumeDeliveryInput {
@@ -56,7 +53,7 @@ export async function deliverResumedBackground(input: ResumeDeliveryInput) {
 		const invocation = resumedBackgroundInvocation(input);
 		child = hostResumedBackground(input, invocation) ?? spawnResumedBackground(input, invocation);
 	} catch (error) {
-		throw notStarted(error instanceof Error ? error : new Error(String(error)));
+		throw notStarted(error);
 	}
 
 	endChildInput(child.stdin, input.expandedTask);
@@ -70,12 +67,12 @@ export async function deliverResumedBackground(input: ResumeDeliveryInput) {
 		input.running.stderrTail = rememberTail(input.running.stderrTail, chunk);
 	});
 
-	if (!input.confirmStart) return;
+	if (!mustConfirmStart(input)) return;
 
 	try {
 		await untilChildSpawns(child);
 	} catch (error) {
-		throw notStarted(error instanceof Error ? error : new Error(String(error)));
+		throw notStarted(error);
 	}
 }
 
@@ -130,12 +127,12 @@ export async function deliverResumedInteractive(input: ResumeInteractiveDelivery
 	try {
 		shell = await prepareResumeShell(input);
 	} catch (error) {
-		throw notStarted(error instanceof Error ? error : new Error(String(error)));
+		throw notStarted(error);
 	}
 
 	await deliverResumeShellCommand(input, shell);
 
-	if (!input.confirmStart) return;
+	if (!mustConfirmStart(input)) return;
 
 	try {
 		await confirmResumedChildStarted(input, shell.doneSentinelFile);
@@ -148,9 +145,7 @@ export async function deliverResumedInteractive(input: ResumeInteractiveDelivery
 async function prepareResumeShell(input: ResumeInteractiveDeliveryInput) {
 	const surfaceName = input.invocationMetadata?.sessionTitle ?? input.displayName;
 
-	const policy = resolveHerdrPlacementPolicy(
-		resolveResumeHerdrPlacementPolicy(input.invocationMetadata, herdrPlacementSetting()),
-	);
+	const policy = resolveResumeHerdrPlacementPolicy(input.invocationMetadata, herdrPlacementSetting());
 
 	input.running.herdrPlacementPolicy = policy;
 
@@ -160,6 +155,23 @@ async function prepareResumeShell(input: ResumeInteractiveDeliveryInput) {
 		owner: input.running.surfaceOwner,
 	});
 
+	try {
+		return resumeShellCommand(input, surface);
+	} catch (error) {
+		try {
+			closeSurface(surface);
+		} catch (closeError) {
+			throw new Error(
+				`${error instanceof Error ? error.message : String(error)}; closing the terminal ${surface} also failed: ${closeError instanceof Error ? closeError.message : String(closeError)}`,
+				{ cause: closeError },
+			);
+		}
+
+		throw error;
+	}
+}
+
+function resumeShellCommand(input: ResumeInteractiveDeliveryInput, surface: string) {
 	const doneSentinelFile = getDoneSentinelFile(input.sessionFile, input.running.id);
 	const piArgs = buildResumeInteractivePiArgs(input);
 	placeChildInSurface(input.resumeEnvVars, surface);
@@ -172,11 +184,11 @@ async function prepareResumeShell(input: ResumeInteractiveDeliveryInput) {
 		doneSentinelFile,
 	};
 
-	if (input.confirmStart) shellCommandInput.acknowledgeSpawn = true;
+	if (mustConfirmStart(input)) shellCommandInput.acknowledgeSpawn = true;
 
 	const { command, dispose } = buildInteractiveShellCommand(shellCommandInput);
 
-	return { surface, command, dispose, doneSentinelFile };
+	return { surface, command, dispose, doneSentinelFile } satisfies ResumeShellDelivery;
 }
 
 async function confirmResumedChildStarted(input: ResumeInteractiveDeliveryInput, doneSentinelFile: string) {

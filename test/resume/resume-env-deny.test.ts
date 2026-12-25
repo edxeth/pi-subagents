@@ -123,6 +123,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 
 			await resumeSubagentSession(
 				{
+					requestedBy: "operator",
 					hasUI: false,
 					trustedProjectCwd: null,
 					sessionFile,
@@ -204,7 +205,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 			});
 
 			const running = await resumeSubagentSession(
-				{ hasUI: false, trustedProjectCwd: null, sessionFile },
+				{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile },
 				createResumeRuntime(),
 			);
 
@@ -265,7 +266,13 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 			});
 
 			const running = await resumeSubagentSession(
-				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "Interactive deny-env probe." },
+				{
+					requestedBy: "operator",
+					hasUI: false,
+					trustedProjectCwd: null,
+					sessionFile,
+					task: "Interactive deny-env probe.",
+				},
 				createResumeRuntime(),
 			);
 
@@ -342,7 +349,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 
 			await assert.rejects(
 				resumeSubagentSession(
-					{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "Failure probe." },
+					{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "Failure probe." },
 					createResumeRuntime(),
 				),
 				/herdr-core send t7 failed/,
@@ -407,7 +414,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 			});
 
 			await resumeSubagentSession(
-				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "Deny re-arm probe." },
+				{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "Deny re-arm probe." },
 				createResumeRuntime(),
 			);
 
@@ -500,7 +507,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 			});
 
 			await resumeSubagentSession(
-				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "env restore probe" },
+				{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "env restore probe" },
 				createResumeRuntime(),
 			);
 
@@ -592,7 +599,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 			});
 
 			await resumeSubagentSession(
-				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "budget reset probe" },
+				{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "budget reset probe" },
 				createResumeRuntime(),
 			);
 
@@ -681,7 +688,13 @@ if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESS
 		try {
 			const granted = await writeSession("granted-single-deny", ["read"]);
 			await resumeSubagentSession(
-				{ hasUI: false, trustedProjectCwd: null, sessionFile: granted, task: "granted deny probe" },
+				{
+					requestedBy: "operator",
+					hasUI: false,
+					trustedProjectCwd: null,
+					sessionFile: granted,
+					task: "granted deny probe",
+				},
 				createResumeRuntime(),
 			);
 			const env = await readNonEmptyFileEventually(`${join(dir, "granted-single-deny.jsonl")}.env`);
@@ -691,7 +704,13 @@ if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESS
 
 			const empty = await writeSession("granted-empty-deny", []);
 			await resumeSubagentSession(
-				{ hasUI: false, trustedProjectCwd: null, sessionFile: empty, task: "empty deny probe" },
+				{
+					requestedBy: "operator",
+					hasUI: false,
+					trustedProjectCwd: null,
+					sessionFile: empty,
+					task: "empty deny probe",
+				},
 				createResumeRuntime(),
 			);
 			const emptyEnv = await readNonEmptyFileEventually(`${join(dir, "granted-empty-deny.jsonl")}.env`);
@@ -763,7 +782,7 @@ printenv | sort > '${envLog}.tmp' && mv '${envLog}.tmp' '${envLog}'
 			});
 
 			await resumeSubagentSession(
-				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "sidecar budget probe" },
+				{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "sidecar budget probe" },
 				createResumeRuntime(),
 			);
 
@@ -817,6 +836,7 @@ if [ -n "\${PI_SUBAGENT_SESSION}" ]; then printenv | sort > "\${PI_SUBAGENT_SESS
 			process.env.PI_DENY_TOOLS = " write , , edit ";
 			await resumeSubagentSession(
 				{
+					requestedBy: "operator",
 					hasUI: false,
 					trustedProjectCwd: null,
 					sessionFile: fallbackSession,

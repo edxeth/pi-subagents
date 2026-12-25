@@ -34,7 +34,7 @@ export interface ResumeEnvInput {
 	parentSessionFile: string | undefined;
 }
 
-interface ResumeEnvPlan {
+export interface ResumeEnvPlan {
 	envVars: Record<string, string>;
 	resumeStartTime: number;
 	resumedTimeout: number | undefined;

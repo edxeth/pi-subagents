@@ -130,7 +130,7 @@ void describe("context-exhausted resume guard", () => {
 
 			const running = await withoutAmbientSpawnGrant(() =>
 				resumeSubagentSession(
-					{ hasUI: false, trustedProjectCwd: null, sessionFile, mode: "background" },
+					{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, mode: "background" },
 					createResumeRuntime(),
 				),
 			);

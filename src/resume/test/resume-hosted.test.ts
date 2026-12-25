@@ -82,6 +82,7 @@ void describe("resuming a background child of a herdr-core parent", () => {
 		try {
 			const running = await resumeSubagentSession(
 				{
+					requestedBy: "operator",
 					hasUI: false,
 					trustedProjectCwd: null,
 					sessionFile: await backgroundSession(dir),
@@ -111,7 +112,13 @@ void describe("resuming a background child of a herdr-core parent", () => {
 
 		try {
 			const running = await resumeSubagentSession(
-				{ hasUI: false, trustedProjectCwd: null, sessionFile: await backgroundSession(dir), task: "Continue." },
+				{
+					requestedBy: "operator",
+					hasUI: false,
+					trustedProjectCwd: null,
+					sessionFile: await backgroundSession(dir),
+					task: "Continue.",
+				},
 				resumeRuntime(),
 			);
 

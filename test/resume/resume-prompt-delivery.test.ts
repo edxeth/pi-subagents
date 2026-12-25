@@ -125,7 +125,7 @@ void describe("subagent_resume prompt delivery", () => {
 			});
 
 			const running = await resumeSubagentSession(
-				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "resume sentinel check" },
+				{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "resume sentinel check" },
 				createResumeRuntime(),
 			);
 
@@ -183,7 +183,7 @@ void describe("subagent_resume prompt delivery", () => {
 		});
 
 		const running = await resumeSubagentSession(
-			{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "resume outlive check" },
+			{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "resume outlive check" },
 			createResumeRuntime(),
 		);
 
@@ -234,7 +234,7 @@ void describe("subagent_resume prompt delivery", () => {
 		});
 
 		const running = await resumeSubagentSession(
-			{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "resume grouped check" },
+			{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "resume grouped check" },
 			{
 				...createResumeRuntime(),
 				getParentSession: () => ({ sessionId: "resuming-parent", sessionFile: undefined, sessionTitle: "Release" }),
@@ -322,7 +322,13 @@ void describe("subagent_resume prompt delivery", () => {
 		});
 
 		await resumeSubagentSession(
-			{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "Follow-up marker: !`printf resume-marker`" },
+			{
+				requestedBy: "operator",
+				hasUI: false,
+				trustedProjectCwd: null,
+				sessionFile,
+				task: "Follow-up marker: !`printf resume-marker`",
+			},
 			createResumeRuntime(),
 		);
 
@@ -381,7 +387,13 @@ cat > '${stdinLog}'
 			});
 
 			await resumeSubagentSession(
-				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "Background marker: !`printf background-marker`" },
+				{
+					requestedBy: "operator",
+					hasUI: false,
+					trustedProjectCwd: null,
+					sessionFile,
+					task: "Background marker: !`printf background-marker`",
+				},
 				createResumeRuntime(),
 			);
 
@@ -444,7 +456,7 @@ awk 'BEGIN{for(i=0;i<1000;i++)printf "H"; for(i=0;i<4000;i++)printf "T"}' 1>&2
 			});
 
 			const running = await resumeSubagentSession(
-				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "tail capture check" },
+				{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "tail capture check" },
 				createResumeRuntime(),
 			);
 
@@ -517,7 +529,7 @@ cat > '${stdinLog}'
 			});
 
 			const running = await resumeSubagentSession(
-				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "discard check" },
+				{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "discard check" },
 				createResumeRuntime(),
 			);
 
@@ -572,7 +584,7 @@ cat > '${stdinLog}'
 			});
 
 			const running = await resumeSubagentSession(
-				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "capsule contract probe" },
+				{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "capsule contract probe" },
 				createResumeRuntime(),
 			);
 
@@ -634,7 +646,7 @@ cat > '${stdinLog}'
 		});
 
 		await resumeSubagentSession(
-			{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "follow up\nwith newline" },
+			{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "follow up\nwith newline" },
 			createResumeRuntime(),
 		);
 
@@ -696,7 +708,7 @@ cat > '${stdinLog}'
 			});
 
 			const running = await resumeSubagentSession(
-				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "display-name probe" },
+				{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "display-name probe" },
 				createResumeRuntime(),
 			);
 
@@ -751,7 +763,13 @@ cat > '${stdinLog}'
 			});
 
 			const running = await resumeSubagentSession(
-				{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "resume cwd anchor probe" },
+				{
+					requestedBy: "operator",
+					hasUI: false,
+					trustedProjectCwd: null,
+					sessionFile,
+					task: "resume cwd anchor probe",
+				},
 				createResumeRuntime(),
 			);
 

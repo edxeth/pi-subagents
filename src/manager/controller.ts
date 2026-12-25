@@ -539,6 +539,7 @@ export class SubagentsOverlayController implements Component {
 		try {
 			const running = await resumeSubagentSession(
 				{
+					requestedBy: "operator",
 					sessionFile,
 					trustedProjectCwd: trustedAgentProjectCwd(this.ctx),
 					hasUI: this.ctx.hasUI,
@@ -549,9 +550,7 @@ export class SubagentsOverlayController implements Component {
 				this.runtime,
 			);
 
-			if (running.completionPromise) {
-				this.runtime.wireSubagentSteerBack(this.runtime.pi, running, running.completionPromise);
-			}
+			this.runtime.wireSubagentSteerBack(this.runtime.pi, running, running.completionPromise);
 
 			completedSubagentResults.delete(item.id);
 

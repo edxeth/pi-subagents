@@ -195,7 +195,13 @@ void describe("verifier attempt sessions are not resumable", () => {
 		try {
 			await assert.rejects(
 				resumeSubagentSession(
-					{ hasUI: false, trustedProjectCwd: null, sessionFile: spec.sessionFile, task: "continue" },
+					{
+						requestedBy: "operator",
+						hasUI: false,
+						trustedProjectCwd: null,
+						sessionFile: spec.sessionFile,
+						task: "continue",
+					},
 					failFastResumeRuntime,
 				),
 				(error: Error) => {
@@ -236,7 +242,13 @@ void describe("verifier attempt sessions are not resumable", () => {
 
 			await assert.rejects(
 				resumeSubagentSession(
-					{ hasUI: false, trustedProjectCwd: null, sessionFile: spec.sessionFile, task: "continue" },
+					{
+						requestedBy: "operator",
+						hasUI: false,
+						trustedProjectCwd: null,
+						sessionFile: spec.sessionFile,
+						task: "continue",
+					},
 					failFastResumeRuntime,
 				),
 				(error: Error) => {
@@ -281,7 +293,13 @@ void describe("verifier attempt sessions are not resumable", () => {
 
 		await assert.rejects(
 			resumeSubagentSession(
-				{ hasUI: false, trustedProjectCwd: null, sessionFile: spec.sessionFile, task: "continue" },
+				{
+					requestedBy: "operator",
+					hasUI: false,
+					trustedProjectCwd: null,
+					sessionFile: spec.sessionFile,
+					task: "continue",
+				},
 				failFastResumeRuntime,
 			),
 			(error: Error) => {

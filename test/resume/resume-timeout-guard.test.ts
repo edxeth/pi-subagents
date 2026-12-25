@@ -158,7 +158,7 @@ void describe("timeout resume guard", () => {
 
 			const running = await withoutAmbientSpawnGrant(() =>
 				resumeSubagentSession(
-					{ hasUI: false, trustedProjectCwd: null, sessionFile, mode: "background" },
+					{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, mode: "background" },
 					createResumeRuntime(),
 				),
 			);
@@ -191,7 +191,7 @@ void describe("timeout resume guard", () => {
 
 			const running = await withoutAmbientSpawnGrant(() =>
 				resumeSubagentSession(
-					{ hasUI: false, trustedProjectCwd: null, sessionFile, mode: "background" },
+					{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, mode: "background" },
 					createResumeRuntime(),
 				),
 			);
@@ -220,7 +220,7 @@ void describe("timeout resume guard", () => {
 
 			const running = await withoutAmbientSpawnGrant(() =>
 				resumeSubagentSession(
-					{ hasUI: false, trustedProjectCwd: null, sessionFile, mode: "background" },
+					{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, mode: "background" },
 					createResumeRuntime(),
 				),
 			);

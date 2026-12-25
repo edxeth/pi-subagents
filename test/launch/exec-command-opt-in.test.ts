@@ -212,7 +212,7 @@ async function resumeWith(metadata: JsonObject) {
 	const sessionFile = writeResumableSession(dir, metadata);
 
 	const running = await resumeSubagentSession(
-		{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "go" },
+		{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "go" },
 		RESUME_RUNTIME,
 	);
 

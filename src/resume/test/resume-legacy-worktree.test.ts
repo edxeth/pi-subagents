@@ -75,7 +75,7 @@ async function resumeLogged(sessionFile: string, childLog: string) {
 	);
 
 	await resumeSubagentSession(
-		{ hasUI: false, trustedProjectCwd: null, sessionFile, task: "Continue." },
+		{ requestedBy: "operator", hasUI: false, trustedProjectCwd: null, sessionFile, task: "Continue." },
 		createResumeRuntime(),
 	);
 
