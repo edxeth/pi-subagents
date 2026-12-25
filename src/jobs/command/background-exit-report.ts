@@ -1,26 +1,18 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { formatBinaryBytes, LOG_TAIL_BYTES, readLogTail, type LogTail } from "../log/background-job-log.ts";
+import { emptyLogText, logCutTexts, type LogTail, noCompleteLineText, readLogTail } from "../log/background-job-log.ts";
 import { pruneAllJobLogs } from "../log/background-job-log-retention.ts";
 import type { BackgroundJob, OperatorCleanup } from "../background-jobs.ts";
 import { GONE_LOG_REASON } from "../log/job-log-folders.ts";
 import { parentMessageSink } from "../../messaging/parent-delivery.ts";
 import { cleanupDetails, type ExitMessageDetails, exitDisplay } from "./background-command-display.ts";
 import { EXIT_MESSAGE_TYPE } from "./exit-message-type.ts";
-import {
-	cleanupText,
-	DEFAULT_TAIL_LINES,
-	leftoversText,
-	logCutText,
-	named,
-	operatorText,
-	stateText,
-} from "./job-wording.ts";
+import { cleanupText, DEFAULT_TAIL_LINES, leftoversText, named, operatorText, stateText } from "./job-wording.ts";
 import { terminalShownLine } from "../log/terminal-log-text.ts";
 
 function cutText(job: BackgroundJob) {
-	const cut = logCutText(job);
+	const cut = logCutTexts(job.logCuts);
 
-	return cut === undefined ? "" : ` (${cut})`;
+	return cut === undefined ? "" : ` (${cut.short})`;
 }
 
 export function shownLogTail(logPath: string, lines: number) {
@@ -32,13 +24,12 @@ export function shownLogTail(logPath: string, lines: number) {
 export function logExcerpt(job: BackgroundJob, tail: LogTail, pathWhenMore: boolean) {
 	if (tail.gone) return `Its log ${job.logPath} is gone: ${GONE_LOG_REASON}.`;
 
-	if (tail.lines.length === 0 && tail.more) {
-		const where = pathWhenMore ? job.logPath : "the log";
-
-		return `No complete line in the last ${formatBinaryBytes(LOG_TAIL_BYTES)} of ${where}${cutText(job)}.`;
+	if (tail.lines.length === 0) {
+		return tail.more
+			? noCompleteLineText(pathWhenMore ? job.logPath : "the log", cutText(job))
+			: emptyLogText(cutText(job));
 	}
 
-	if (tail.lines.length === 0) return `The log is empty${cutText(job)}.`;
 	const count = `${tail.lines.length} ${tail.lines.length === 1 ? "line" : "lines"}`;
 
 	const head = !tail.more

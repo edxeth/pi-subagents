@@ -3,7 +3,7 @@ import type { SearchPattern } from "../../text/search-pattern.ts";
 import { type ChildJob, RECORDED_COMMAND_BYTES } from "../../child-state/child-state-sidecar.ts";
 import { escapeControl } from "../../text/document-pages.ts";
 import { CONTEXT_LINE_CHARS, MATCH_WINDOW_CHARS, MAX_HITS } from "../../text/open-page.ts";
-import { formatBinaryBytes, LOG_SIZE_LIMIT_BYTES } from "./background-job-log.ts";
+import { logCutTexts } from "./background-job-log.ts";
 import type { JobLogOpen } from "./job-log-file.ts";
 import { GONE_LOG_REASON } from "./job-log-folders.ts";
 import {
@@ -39,12 +39,6 @@ interface PrefaceRows {
 
 const FIRST_COMMAND_ROW = 1;
 
-export function logCutText(job: ChildJob) {
-	if (!job.logCuts) return undefined;
-
-	return `log cut ${job.logCuts} time${job.logCuts === 1 ? "" : "s"} at ${formatBinaryBytes(LOG_SIZE_LIMIT_BYTES)}: earlier output was dropped`;
-}
-
 function outputLabel(job: ChildJob, opened: JobLogOpen) {
 	if (opened.kind === "gone") {
 		return `output: its log is gone: ${GONE_LOG_REASON}`;
@@ -53,7 +47,7 @@ function outputLabel(job: ChildJob, opened: JobLogOpen) {
 	if (opened.kind === "unavailable") return `output: log unavailable: ${opened.reason}`;
 
 	if (opened.log.size === 0) return "output: none yet";
-	const cut = logCutText(job);
+	const cut = logCutTexts(job.logCuts)?.full;
 
 	return cut === undefined ? "output:" : `output (${cut}):`;
 }

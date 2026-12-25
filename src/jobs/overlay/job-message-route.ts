@@ -3,10 +3,10 @@ import type { CheckedLetter, LetterSendResult } from "../../messaging/letter-sen
 import type { SendReceipt } from "../../messaging/message-sender.ts";
 import type { ParentMessageSink } from "../../messaging/parent-delivery.ts";
 import { shownTitle } from "../../text/job-title.ts";
-import { formatBinaryBytes } from "../log/background-job-log.ts";
+import { emptyLogText, formatBinaryBytes, noCompleteLineText } from "../log/background-job-log.ts";
 import { isoTime, jobStateLine } from "./job-facts.ts";
 import { inlinePlain, multilinePlain } from "../../text/plain-text.ts";
-import { LOG_VIEW_BYTES, type LogEvidence } from "./jobs-source.ts";
+import type { LogEvidence } from "./jobs-source.ts";
 import { type JobRoute, jobRoute, type ListedJob } from "./jobs-tree.ts";
 
 export const OPERATOR_MESSAGE_TYPE = "jobs_operator_message";
@@ -113,9 +113,9 @@ function linesSection(lines: readonly string[], kept: number, logPath: string) {
 function evidenceText(evidence: LogEvidence, logPath: string) {
 	switch (evidence.kind) {
 		case "empty":
-			return "The log is empty.";
+			return emptyLogText();
 		case "no-line":
-			return `No complete line in the last ${formatBinaryBytes(LOG_VIEW_BYTES)} of ${logPath}.`;
+			return noCompleteLineText(logPath);
 		case "unavailable":
 			return `The log could not be read: ${inlinePlain(evidence.reason)}.`;
 		default:

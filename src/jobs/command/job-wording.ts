@@ -1,6 +1,5 @@
 import { JOB_STOP_ESCALATION_MS } from "../background-job-group.ts";
 import type { BackgroundJob, OperatorCleanup } from "../background-jobs.ts";
-import { formatBinaryBytes, LOG_SIZE_LIMIT_BYTES } from "../log/background-job-log.ts";
 import { formatElapsed, formatElapsedSince } from "../../text/elapsed-format.ts";
 import { multilinePlain } from "../../text/plain-text.ts";
 
@@ -26,25 +25,21 @@ export function processCount(count: number) {
 	return `${count} ${count === 1 ? "process" : "processes"}`;
 }
 
-export function logCutText(job: BackgroundJob) {
-	if (job.logCuts === 0) return undefined;
-
-	return `cut ${job.logCuts === 1 ? "once" : `${job.logCuts} times`} at ${formatBinaryBytes(LOG_SIZE_LIMIT_BYTES)}`;
-}
-
 function elapsed(job: BackgroundJob) {
 	return job.endedAt === undefined
 		? formatElapsedSince(job.startedAt, Date.now())
 		: formatElapsed((job.endedAt - job.startedAt) / MS_PER_SECOND);
 }
 
-export function stateText(job: BackgroundJob) {
-	if (job.state === "running") {
-		const limit =
-			job.timeLimitMs === undefined ? "" : ` of its ${formatElapsed(job.timeLimitMs / MS_PER_SECOND)} limit`;
+// WARNING: a job without a limit has none to name; one that timed out always has one, because only its limit ends it that way.
+export function timeLimitText({ timeLimitMs }: BackgroundJob) {
+	return timeLimitMs === undefined ? undefined : `its ${formatElapsed(timeLimitMs / MS_PER_SECOND)} limit`;
+}
 
-		return `running for ${elapsed(job)}${limit}`;
-	}
+export function stateText(job: BackgroundJob) {
+	const limit = timeLimitText(job);
+
+	if (job.state === "running") return `running for ${elapsed(job)}${limit === undefined ? "" : ` of ${limit}`}`;
 
 	if (job.state === "exited") {
 		const how = job.exitCode === null ? `ended by ${job.signal}` : `exited ${job.exitCode}`;
@@ -55,11 +50,7 @@ export function stateText(job: BackgroundJob) {
 	if (job.state === "stopped")
 		return `${job.operatorStop ? "was stopped by the operator" : "stopped"} after ${elapsed(job)}`;
 
-	if (job.state === "timed-out") {
-		const limit = job.timeLimitMs === undefined ? (job.endedAt ?? job.startedAt) - job.startedAt : job.timeLimitMs;
-
-		return `timed out at its ${formatElapsed(limit / MS_PER_SECOND)} limit`;
-	}
+	if (job.state === "timed-out") return `timed out at ${limit}`;
 
 	if (job.failedWhileRunning) return `failed after ${elapsed(job)}: ${job.error}`;
 

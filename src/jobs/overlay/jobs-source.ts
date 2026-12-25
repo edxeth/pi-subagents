@@ -1,5 +1,6 @@
 import { closeSync, fstatSync, openSync } from "node:fs";
 import { type BackgroundJob, honorsOperatorStop, listJobs } from "../background-jobs.ts";
+import { LOG_TAIL_BYTES } from "../log/background-job-log.ts";
 import { closeJobLog, type OpenJobLog, openJobLog, readLogBytes } from "../log/job-log-file.ts";
 import { NEWLINE, unfinishedTail } from "../log/job-log-text.ts";
 import { childJobLogPlace } from "../log/job-log-place.ts";
@@ -7,9 +8,6 @@ import { listForegroundCalls } from "../../child-state/foreground-bash-calls.ts"
 import type { ChildJob, ChildRunningTool, ChildStateSnapshot } from "../../child-state/child-state-sidecar.ts";
 import { isJsonObject, parseJson, readJsonString } from "../../session/session-json.ts";
 import type { JobOwner, ListedJob, MemberJobs, MemberOwner, MemberState } from "./jobs-tree.ts";
-
-// WARNING: the job view reads at most this much of a log's end; it says so when earlier lines exist.
-export const LOG_VIEW_BYTES = 64 * 1024;
 
 const CR = 0x0d;
 
@@ -207,8 +205,8 @@ function windowLines(window: Buffer, from: number, size: number, ended: boolean)
 }
 
 function readWindow(log: OpenJobLog, ended: boolean) {
-	const from = Math.max(0, log.size - LOG_VIEW_BYTES);
-	const window = readLogBytes(log, from, LOG_VIEW_BYTES);
+	const from = Math.max(0, log.size - LOG_TAIL_BYTES);
+	const window = readLogBytes(log, from, LOG_TAIL_BYTES);
 
 	return windowLines(window, from, from + window.length, ended);
 }

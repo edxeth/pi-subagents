@@ -4,7 +4,7 @@ import type { SearchPattern } from "../../text/search-pattern.ts";
 import { formatSize } from "../../text/size-format.ts";
 import { OPEN_PAGE_BYTES, type OpenRequest } from "../../text/open-page.ts";
 import { subagentStatusCall } from "../../text/subagent-call-text.ts";
-import { formatBinaryBytes, LOG_SIZE_LIMIT_BYTES } from "./background-job-log.ts";
+import { formatBinaryBytes, LOG_SIZE_LIMIT_BYTES, logCutTexts } from "./background-job-log.ts";
 import { jobNote } from "../job-note.ts";
 import { escapeControl } from "../../text/document-pages.ts";
 import { type CursorPosition, encodeCursor } from "../../text/history-cursor.ts";
@@ -23,14 +23,7 @@ import {
 import { JOB_ID } from "../../child-state/recorded-ids.ts";
 import { childJobLogPlace } from "./job-log-place.ts";
 import { searchLogRows } from "./job-log-search.ts";
-import {
-	jobPreface,
-	type JobPreface,
-	logCutText,
-	type PrefacePosition,
-	prefaceRows,
-	searchCommand,
-} from "./job-preface.ts";
+import { jobPreface, type JobPreface, type PrefacePosition, prefaceRows, searchCommand } from "./job-preface.ts";
 import { NEWLINE, textCharStart, unfinishedTail } from "./job-log-text.ts";
 
 const DISPLAY_LINES = 400;
@@ -86,7 +79,7 @@ function tailOutput(job: ChildJob, opened: JobLogOpen, who: string) {
 	const earlier = from > 0 || lines.length > DISPLAY_LINES;
 
 	const notes = [
-		logCutText(job),
+		logCutTexts(job.logCuts)?.full,
 		earlier ? `the log has earlier lines: open it in pages, or search it: ${searchForm(who, job)}` : undefined,
 	];
 
@@ -279,7 +272,7 @@ async function openedPage(
 
 	if (page.prefaceNext) next = encodeCursor({ entry: job.id, line: page.prefaceNext.row, char: page.prefaceNext.char });
 	else if (page.next && opened.kind === "ok") next = logCursor(job.id, opened.log, page.next);
-	const output = paged ? { lines: body, more: logCutText(job) } : tailOutput(job, opened, target.who);
+	const output = paged ? { lines: body, more: logCutTexts(job.logCuts)?.full } : tailOutput(job, opened, target.who);
 
 	const searchNote =
 		!paged && next !== undefined ? [`to find a line without paging: ${searchForm(target.who, job)}`] : [];

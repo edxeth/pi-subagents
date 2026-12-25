@@ -4,7 +4,8 @@ import { endText, type FailureReason, jobNote, type JobStateFacts, jobState, NOT
 import { formatElapsed } from "../../text/elapsed-format.ts";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
-import { KILL_AFTER_SHOWN, logCutText, pidList, processCount } from "./job-wording.ts";
+import { logCutTexts } from "../log/background-job-log.ts";
+import { KILL_AFTER_SHOWN, pidList, processCount, timeLimitText } from "./job-wording.ts";
 
 const MS_PER_SECOND = 1000;
 
@@ -146,9 +147,9 @@ function leftoverWarnings(leftovers: Leftovers | undefined, pgid: number | undef
 }
 
 function cutNotes(job: BackgroundJob) {
-	const cut = logCutText(job);
+	const cut = logCutTexts(job.logCuts);
 
-	return cut === undefined ? [] : [`log ${cut}`];
+	return cut === undefined ? [] : [`log ${cut.short}`];
 }
 
 export function startDisplay(job: BackgroundJob, now: number) {
@@ -246,9 +247,7 @@ function exitOutcome(job: BackgroundJob, reason: FailureReason) {
 		return `stopped by you after ${formatElapsed(ranSeconds(job))}`;
 	}
 
-	if (job.state === "timed-out" && job.timeLimitMs !== undefined) {
-		return `timed out after its ${formatElapsed(job.timeLimitMs / MS_PER_SECOND)} limit`;
-	}
+	if (job.state === "timed-out") return `timed out after ${timeLimitText(job)}`;
 
 	const ended = endText(stateFacts(job), "none");
 

@@ -6,6 +6,7 @@ export const LOG_SIZE_LIMIT_BYTES = 64 * 1024 * 1024;
 
 export const LOG_SIZE_POLL_MS = 100;
 
+// WARNING: every view of a log's end reads at most this much of it, and says so when earlier lines exist.
 export const LOG_TAIL_BYTES = 64 * 1024;
 
 export const LOG_CUT_MARKER_PREFIX = "[pi-subagents] log cut at ";
@@ -20,6 +21,26 @@ export function formatBinaryBytes(bytes: number) {
 	if (bytes >= BYTES_PER_KIB * BYTES_PER_KIB) return `${bytes / (BYTES_PER_KIB * BYTES_PER_KIB)} MiB`;
 
 	return `${bytes / BYTES_PER_KIB} KiB`;
+}
+
+// WARNING: the exit message and the operator's message about a job tell an empty log from one without a line break in its end in the same words (README, exec_command).
+export function emptyLogText(cut = "") {
+	return `The log is empty${cut}.`;
+}
+
+export function noCompleteLineText(log: string, cut = "") {
+	return `No complete line in the last ${formatBinaryBytes(LOG_TAIL_BYTES)} of ${log}${cut}.`;
+}
+
+// WARNING: a model reads both forms: `short` in exec_command and the exit message, `full` in subagent_status.
+export function logCutTexts(cuts = 0) {
+	if (cuts === 0) return undefined;
+	const limit = formatBinaryBytes(LOG_SIZE_LIMIT_BYTES);
+
+	return {
+		short: `cut ${cuts === 1 ? "once" : `${cuts} times`} at ${limit}`,
+		full: `log cut ${cuts} time${cuts === 1 ? "" : "s"} at ${limit}: earlier output was dropped`,
+	};
 }
 
 export function openNewLog(logPath: string) {
