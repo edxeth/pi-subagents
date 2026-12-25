@@ -2,6 +2,7 @@ import { formatElapsed } from "../../text/elapsed-format.ts";
 import type { MoveActor } from "../../child-state/foreground-bash-calls.ts";
 import { terminalShownLine } from "../log/terminal-log-text.ts";
 import { EXEC_COMMAND_TOOL_NAME } from "../../tools/tool-names.ts";
+import { headWithinBytes } from "../../text/cut-text.ts";
 import { escapeHidden } from "../../text/job-title.ts";
 import { DEFAULT_TAIL_LINES } from "./job-wording.ts";
 
@@ -20,26 +21,10 @@ export interface MovedCallFacts {
 	timeoutSeconds: number | undefined;
 }
 
-function headUtf8(text: string, bytes: number) {
-	let used = 0;
-	let end = 0;
-
-	for (const character of text) {
-		const size = Buffer.byteLength(character, "utf8");
-
-		if (used + size > bytes) break;
-		used += size;
-		end += character.length;
-	}
-
-	return text.slice(0, end);
-}
-
 // WARNING: the note is text from another agent: every character that could end the quote, start a line or turn the text's direction is escaped.
 export function quotedNote(note: string) {
-	const capped = Buffer.byteLength(note, "utf8") > NOTE_BYTES;
-	const head = capped ? headUtf8(note, NOTE_BYTES) : note;
-	const cut = capped ? ` (cut at ${NOTE_BYTES} bytes; the whole note follows as a message)` : "";
+	const head = headWithinBytes(note, NOTE_BYTES);
+	const cut = head.length < note.length ? ` (cut at ${NOTE_BYTES} bytes; the whole note follows as a message)` : "";
 
 	return `"${escapeHidden(head.replace(/[\\"]/g, "\\$&"))}"${cut}`;
 }

@@ -1,5 +1,5 @@
 import { formatSize } from "../../text/size-format.ts";
-import { escapeControl } from "../../text/document-pages.ts";
+import { escapeControl, isHighSurrogate } from "../../text/document-pages.ts";
 import { encodeCursor } from "../../text/history-cursor.ts";
 import { CONTEXT_LINE_CHARS, CUT_LINE_BYTES, OPEN_DEFAULT_BYTES } from "../../text/open-page.ts";
 import { logIdentity, type OpenJobLog, readLogBytes } from "./job-log-file.ts";
@@ -77,9 +77,7 @@ export function fitChars(text: string, from: number, avail: number) {
 		else high = middle - 1;
 	}
 
-	const code = text.charCodeAt(low - 1);
-
-	return low < text.length && low > from && code >= 0xd800 && code <= 0xdbff ? low - 1 : low;
+	return low < text.length && low > from && isHighSurrogate(text.charCodeAt(low - 1)) ? low - 1 : low;
 }
 
 export function logCursor(entry: string, log: OpenJobLog, position: LogPosition) {

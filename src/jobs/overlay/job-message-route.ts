@@ -2,6 +2,7 @@ import { type Static, Type } from "typebox";
 import type { CheckedLetter, LetterSendResult } from "../../messaging/letter-sender-bridge.ts";
 import type { SendReceipt } from "../../messaging/message-sender.ts";
 import type { ParentMessageSink } from "../../messaging/parent-delivery.ts";
+import { cutToBytes } from "../../text/cut-text.ts";
 import { shownTitle } from "../../text/job-title.ts";
 import { emptyLogText, formatBinaryBytes, noCompleteLineText } from "../log/background-job-log.ts";
 import { isoTime, jobStateLine } from "./job-facts.ts";
@@ -15,8 +16,6 @@ function bytes(text: string) {
 	return Buffer.byteLength(text, "utf8");
 }
 
-const CUT = "…";
-
 // WARNING: a command is cut to this many bytes in a message, so that a long one leaves room for the log lines.
 const COMMAND_BYTES_MAX = 512;
 
@@ -28,23 +27,6 @@ const STATE_BYTES_MAX = 240;
 
 // WARNING: a clipped fact shorter than this says nothing: it is left out instead.
 const CLIP_BYTES_MIN = 16;
-
-function clipToBytes(text: string, room: number) {
-	if (bytes(text) <= room) return text;
-	let kept = "";
-	let used = 0;
-	const cut = bytes(CUT);
-
-	for (const char of text) {
-		const size = bytes(char);
-
-		if (used + size + cut > room) break;
-		kept += char;
-		used += size;
-	}
-
-	return `${kept}${CUT}`;
-}
 
 interface BodyParts {
 	address: string;
@@ -92,7 +74,7 @@ function addPiece(parts: BodyParts, key: Clippable, text: string, limit: number,
 	const room = limit - bytes(assemble(parts)) - overhead;
 
 	if (room < CLIP_BYTES_MIN) return parts;
-	const clipped = { ...parts, [key]: clipToBytes(text, room) };
+	const clipped = { ...parts, [key]: cutToBytes(text, room) };
 
 	return bytes(assemble(clipped)) <= limit ? clipped : parts;
 }
@@ -141,10 +123,10 @@ export function operatorMessageBody(
 
 	const core: BodyParts = {
 		address: route.kind === "relay" ? route.member.address : "",
-		id: clipToBytes(inlinePlain(job.id), ID_BYTES_MAX),
+		id: cutToBytes(inlinePlain(job.id), ID_BYTES_MAX),
 		note: multilinePlain(note),
 		relay: route.kind === "relay",
-		evidence: evidence.kind === "unavailable" ? clipToBytes(logState, STATE_BYTES_MAX) : logState,
+		evidence: evidence.kind === "unavailable" ? cutToBytes(logState, STATE_BYTES_MAX) : logState,
 	};
 
 	const over = bytes(assemble(core)) - limit;
@@ -159,14 +141,14 @@ export function operatorMessageBody(
 	const ended = job.endedAt === undefined ? "" : `, ended ${isoTime(job.endedAt)}`;
 	let parts = job.title === undefined ? core : addPiece(core, "title", shownTitle(job.title), limit, true);
 
-	parts = addPiece(parts, "state", clipToBytes(inlinePlain(jobStateLine(job, now)), STATE_BYTES_MAX), limit, true);
+	parts = addPiece(parts, "state", cutToBytes(inlinePlain(jobStateLine(job, now)), STATE_BYTES_MAX), limit, true);
 
 	if (route.kind === "relay") parts = addPiece(parts, "label", route.member.name, limit, true);
 	parts = addPiece(parts, "log", logPath, limit, false);
 	parts = addPiece(parts, "started", `Started ${isoTime(job.startedAt)}${ended}`, limit, false);
 	const command = multilinePlain(job.command.replace(/\n+$/, ""));
 
-	parts = addPiece(parts, "command", clipToBytes(command, COMMAND_BYTES_MAX), limit, true);
+	parts = addPiece(parts, "command", cutToBytes(command, COMMAND_BYTES_MAX), limit, true);
 
 	if (evidence.kind === "lines") {
 		const lines = evidence.lines.map(inlinePlain);

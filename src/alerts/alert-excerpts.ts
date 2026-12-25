@@ -1,4 +1,5 @@
-import { escapeControl } from "../text/document-pages.ts";
+import { cutChars } from "../text/cut-text.ts";
+import { untrustedText } from "../text/plain-text.ts";
 
 const COMMAND_LINES = 3;
 
@@ -11,11 +12,11 @@ function filledLines(text: string) {
 }
 
 export function cutLine(line: string) {
-	return line.length > LINE_CHARS ? `${line.slice(0, LINE_CHARS - 1)}…` : line;
+	return cutChars(line, LINE_CHARS);
 }
 
 export function oneLine(text: string) {
-	return cutLine(escapeControl(text.replace(/\r(?=\n)/g, "")));
+	return cutLine(untrustedText(text));
 }
 
 export function commandExcerpt(label: string, command: string) {

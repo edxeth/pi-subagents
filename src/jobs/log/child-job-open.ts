@@ -6,6 +6,7 @@ import { OPEN_PAGE_BYTES, type OpenRequest } from "../../text/open-page.ts";
 import { subagentStatusCall } from "../../text/subagent-call-text.ts";
 import { formatBinaryBytes, LOG_SIZE_LIMIT_BYTES, logCutTexts } from "./background-job-log.ts";
 import { jobNote } from "../job-note.ts";
+import { cutChars } from "../../text/cut-text.ts";
 import { escapeControl } from "../../text/document-pages.ts";
 import { type CursorPosition, encodeCursor } from "../../text/history-cursor.ts";
 import { closeJobLog, type JobLogOpen, logIdentity, openJobLog, readLogBytes } from "./job-log-file.ts";
@@ -47,9 +48,7 @@ export interface JobOutput {
 }
 
 function clipLine(line: string) {
-	const text = escapeControl(line);
-
-	return text.length > DISPLAY_LINE_CHARS ? `${text.slice(0, DISPLAY_LINE_CHARS - 1)}…` : text;
+	return cutChars(escapeControl(line), DISPLAY_LINE_CHARS);
 }
 
 function clipLastLine(line: string) {

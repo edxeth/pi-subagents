@@ -1,4 +1,6 @@
 import { isAscii, isUtf8 } from "node:buffer";
+import { isUtf8Continuation } from "../../text/cut-text.ts";
+import { isHighSurrogate, isLowSurrogate } from "../../text/document-pages.ts";
 
 export const NEWLINE = 0x0a;
 
@@ -8,14 +10,10 @@ export interface DecodedBytes {
 	indexAt: (byte: number) => number;
 }
 
-function isContinuation(byte: number | undefined) {
-	return byte !== undefined && (byte & 0xc0) === 0x80;
-}
-
 export function charStartAtOrAfter(bytes: Buffer, at: number) {
 	let start = at;
 
-	while (start < bytes.length && start - at < 3 && isContinuation(bytes[start])) start++;
+	while (start < bytes.length && start - at < 3 && isUtf8Continuation(bytes[start])) start++;
 
 	return start;
 }
@@ -23,13 +21,13 @@ export function charStartAtOrAfter(bytes: Buffer, at: number) {
 export function charStartAtOrBefore(bytes: Buffer, at: number) {
 	let start = at;
 
-	while (start > 0 && at - start < 3 && isContinuation(bytes[start])) start--;
+	while (start > 0 && at - start < 3 && isUtf8Continuation(bytes[start])) start--;
 
 	return start;
 }
 
 export function textCharStart(text: string, at: number) {
-	return (text.charCodeAt(at) & 0xfc00) === 0xdc00 ? at + 1 : at;
+	return isLowSurrogate(text.charCodeAt(at)) ? at + 1 : at;
 }
 
 function sequenceLength(lead: number) {
@@ -54,7 +52,7 @@ export function unfinishedTail(bytes: Buffer) {
 	for (let back = 1; back <= 3 && back <= bytes.length; back++) {
 		const lead = bytes[bytes.length - back];
 
-		if (isContinuation(lead)) continue;
+		if (isUtf8Continuation(lead)) continue;
 		const length = sequenceLength(lead);
 
 		return length > back && (back < 2 || secondByteFits(lead, bytes[bytes.length - back + 1])) ? back : 0;
@@ -69,7 +67,7 @@ function validLength(bytes: Buffer, at: number) {
 
 	if (length === 0 || at + length > bytes.length || !secondByteFits(lead, bytes[at + 1])) return 0;
 
-	for (let next = 1; next < length; next++) if (!isContinuation(bytes[at + next])) return 0;
+	for (let next = 1; next < length; next++) if (!isUtf8Continuation(bytes[at + next])) return 0;
 
 	return length;
 }
@@ -118,7 +116,7 @@ function utf8Starts(text: string, total: number) {
 		starts[index] = at;
 		const code = text.charCodeAt(index);
 
-		if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length) {
+		if (isHighSurrogate(code) && index + 1 < text.length) {
 			starts[index + 1] = at;
 			at += 4;
 			index++;

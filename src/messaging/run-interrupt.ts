@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { IncomingMessage } from "./message-envelope.ts";
+import { cutChars } from "../text/cut-text.ts";
 import { formatRan } from "../text/elapsed-format.ts";
 
 const ARGS_CHARS = 2048;
@@ -67,13 +68,9 @@ export function interruptOnlySignal(signal: AbortSignal | undefined) {
 	return interrupted.signal;
 }
 
-function cap(text: string, chars: number) {
-	return text.length > chars ? `${text.slice(0, chars - 1)}…` : text;
-}
-
 export function describeStoppedCalls(stopped: readonly StoppedCall[]) {
 	return stopped
-		.map((call) => `${call.name} ${cap(call.args, LINE_ARGS_CHARS)} after ${formatRan(call.ranMs)}`)
+		.map((call) => `${call.name} ${cutChars(call.args, LINE_ARGS_CHARS)} after ${formatRan(call.ranMs)}`)
 		.join("; ");
 }
 
@@ -92,7 +89,7 @@ export function trackRunningCalls(pi: Pick<ExtensionAPI, "on">) {
 	pi.on("tool_execution_start", (event) => {
 		running.set(event.toolCallId, {
 			name: event.toolName,
-			args: cap(JSON.stringify(event.args ?? {}), ARGS_CHARS),
+			args: cutChars(JSON.stringify(event.args ?? {}), ARGS_CHARS),
 			startedAt: Date.now(),
 			nested: Boolean(event.parentToolCallId),
 		});

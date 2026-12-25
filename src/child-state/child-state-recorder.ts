@@ -17,6 +17,7 @@ import {
 	writeChildStateSidecar,
 } from "./child-state-sidecar.ts";
 import { isJsonObject, type JsonValue, readJsonString } from "../session/session-json.ts";
+import { cutChars, utf8Head, utf8Tail } from "../text/cut-text.ts";
 
 const STATE_WRITE_INTERVAL_MS = 500;
 
@@ -31,6 +32,8 @@ const RUNNING_ARGS_BYTES = 2048;
 const OUTPUT_TAIL_BYTES = 2048;
 
 const CUT_MARK = "…";
+
+const CUT_MARK_BYTES = Buffer.byteLength(CUT_MARK);
 
 const OWN_TOOL_NAMES: ReadonlySet<string> = new Set([...PI_SUBAGENTS_TOOL_NAMES, EXEC_COMMAND_TOOL_NAME]);
 
@@ -166,31 +169,23 @@ export function flushChildState(pi: ExtensionAPI) {
 }
 
 function preview(text: string) {
-	const line = text.replace(/\s+/g, " ").trim();
-
-	return line.length > PREVIEW_CHARS ? `${line.slice(0, PREVIEW_CHARS - 1)}…` : line;
+	return cutChars(text.replace(/\s+/g, " ").trim(), PREVIEW_CHARS);
 }
 
 function headBytes(text: string, bytes: number) {
 	const encoded = Buffer.from(text);
 
 	if (encoded.length <= bytes) return text;
-	let end = bytes - Buffer.byteLength(CUT_MARK);
 
-	while (end > 0 && (encoded[end] & 0xc0) === 0x80) end--;
-
-	return `${encoded.subarray(0, end).toString()}${CUT_MARK}`;
+	return `${utf8Head(encoded, bytes - CUT_MARK_BYTES)}${CUT_MARK}`;
 }
 
 function tailBytes(text: string, bytes: number) {
 	const encoded = Buffer.from(text);
 
 	if (encoded.length <= bytes) return text;
-	let start = encoded.length - (bytes - Buffer.byteLength(CUT_MARK));
 
-	while (start < encoded.length && (encoded[start] & 0xc0) === 0x80) start++;
-
-	return `${CUT_MARK}${encoded.subarray(start).toString()}`;
+	return `${CUT_MARK}${utf8Tail(encoded, bytes - CUT_MARK_BYTES)}`;
 }
 
 function resultText(result: JsonValue | undefined) {

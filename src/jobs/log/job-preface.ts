@@ -1,7 +1,7 @@
 import { documentItems, searchDocument, type SearchLimits } from "../../text/pattern-search.ts";
 import type { SearchPattern } from "../../text/search-pattern.ts";
 import { type ChildJob, RECORDED_COMMAND_BYTES } from "../../child-state/child-state-sidecar.ts";
-import { escapeControl } from "../../text/document-pages.ts";
+import { escapeControl, isHighSurrogate } from "../../text/document-pages.ts";
 import { CONTEXT_LINE_CHARS, MATCH_WINDOW_CHARS, MAX_HITS } from "../../text/open-page.ts";
 import { logCutTexts } from "./background-job-log.ts";
 import type { JobLogOpen } from "./job-log-file.ts";
@@ -67,9 +67,7 @@ export function jobPreface(job: ChildJob, opened: JobLogOpen) {
 }
 
 function charEnd(text: string, at: number) {
-	const code = text.charCodeAt(at);
-
-	return code >= 0xd800 && code <= 0xdbff && at + 1 < text.length ? at + 2 : at + 1;
+	return isHighSurrogate(text.charCodeAt(at)) && at + 1 < text.length ? at + 2 : at + 1;
 }
 
 // WARNING: take at least one character, or a page too small for one never moves on.
