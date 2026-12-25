@@ -3,16 +3,7 @@ import "../../../test/support/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { createCacheWarmPlanner } from "../cache-warming-policy.ts";
-import { loadNativeCacheSupport } from "../cache-warming-runtime.ts";
-
-const compatibility = loadNativeCacheSupport();
-
-assert.ok(compatibility.kind === "supported", "the test SDK must support native cache policy reuse");
-
-const nativePolicy = compatibility.native;
-
-const planDelegatedCacheWarm = createCacheWarmPlanner(nativePolicy);
+import { planDelegatedCacheWarm } from "../cache-warming-policy.ts";
 
 const model: Model<Api> = {
 	id: "offline",
@@ -29,7 +20,7 @@ const model: Model<Api> = {
 };
 
 void test("five-minute metadata produces a 270-second interval and uses the active-run continuation economics", () => {
-	const plan = planDelegatedCacheWarm(model, { retention: "short", replay: "supported" }, 200_000);
+	const plan = planDelegatedCacheWarm(model, { retention: "short" }, 200_000);
 
 	assert.equal(plan.kind, "eligible");
 
@@ -47,11 +38,7 @@ for (const [seconds, intervalMs] of [
 	[3600, 3_240_000],
 ]) {
 	void test(`${seconds}-second metadata changes the deadline instead of assuming five minutes`, () => {
-		const plan = planDelegatedCacheWarm(
-			{ ...model, promptCache: { short: seconds } },
-			{ retention: "short", replay: "supported" },
-			200_000,
-		);
+		const plan = planDelegatedCacheWarm({ ...model, promptCache: { short: seconds } }, { retention: "short" }, 200_000);
 
 		assert.equal(plan.kind, "eligible");
 
@@ -60,20 +47,16 @@ for (const [seconds, intervalMs] of [
 }
 
 void test("effective retention selects only the declared tier, including a provider's long override", () => {
-	const long = planDelegatedCacheWarm(model, { retention: "long", replay: "supported" }, 200_000);
+	const long = planDelegatedCacheWarm(model, { retention: "long" }, 200_000);
 
 	assert.equal(long.kind, "eligible");
 
 	if (long.kind === "eligible") assert.equal(long.intervalMs, 3_240_000);
-	assert.deepEqual(
-		planDelegatedCacheWarm(
-			{ ...model, promptCache: { short: 300 } },
-			{ retention: "long", replay: "supported" },
-			200_000,
-		),
-		{ kind: "ineligible", reason: "lifetime-unavailable" },
-	);
-	assert.deepEqual(planDelegatedCacheWarm(model, { retention: "none", replay: "supported" }, 200_000), {
+	assert.deepEqual(planDelegatedCacheWarm({ ...model, promptCache: { short: 300 } }, { retention: "long" }, 200_000), {
+		kind: "ineligible",
+		reason: "lifetime-unavailable",
+	});
+	assert.deepEqual(planDelegatedCacheWarm(model, { retention: "none" }, 200_000), {
 		kind: "ineligible",
 		reason: "retention-disabled",
 	});
@@ -82,69 +65,54 @@ void test("effective retention selects only the declared tier, including a provi
 void test("missing, unsafe and malformed lifetimes fail closed", () => {
 	for (const seconds of [undefined, -1, 0, 10, NaN, Infinity]) {
 		assert.deepEqual(
-			planDelegatedCacheWarm(
-				{ ...model, promptCache: { short: seconds } },
-				{ retention: "short", replay: "supported" },
-				200_000,
-			),
+			planDelegatedCacheWarm({ ...model, promptCache: { short: seconds } }, { retention: "short" }, 200_000),
 			{ kind: "ineligible", reason: "lifetime-unavailable" },
 		);
 	}
 });
 
-void test("unsupported routes and budget-derived Anthropic thinking cannot replay", () => {
-	assert.deepEqual(planDelegatedCacheWarm(model, { retention: "short", replay: "unsupported" }, 200_000), {
+void test("budget-derived Anthropic thinking cannot replay", () => {
+	assert.deepEqual(planDelegatedCacheWarm(model, { retention: "short", reasoning: "high" }, 200_000), {
 		kind: "ineligible",
 		reason: "unsupported-replay",
 	});
-	assert.deepEqual(
-		planDelegatedCacheWarm(model, { retention: "short", replay: "supported", reasoning: "high" }, 200_000),
-		{ kind: "ineligible", reason: "unsupported-replay" },
-	);
 	assert.equal(
 		planDelegatedCacheWarm(
 			{ ...model, compat: { forceAdaptiveThinking: true } },
-			{ retention: "short", replay: "supported", reasoning: "high" },
+			{ retention: "short", reasoning: "high" },
 			200_000,
 		).kind,
 		"eligible",
 	);
 	assert.equal(
-		planDelegatedCacheWarm(
-			{ ...model, api: "openai-responses" },
-			{ retention: "short", replay: "supported", reasoning: "high" },
-			200_000,
-		).kind,
+		planDelegatedCacheWarm({ ...model, api: "openai-responses" }, { retention: "short", reasoning: "high" }, 200_000)
+			.kind,
 		"eligible",
 	);
 });
 
 void test("owned work does not override missing economics or insufficient expected savings", () => {
 	for (const tokens of [0, -1, NaN, Infinity]) {
-		assert.deepEqual(planDelegatedCacheWarm(model, { retention: "short", replay: "supported" }, tokens), {
+		assert.deepEqual(planDelegatedCacheWarm(model, { retention: "short" }, tokens), {
 			kind: "ineligible",
 			reason: "economics-unavailable",
 		});
 	}
 
-	assert.deepEqual(planDelegatedCacheWarm(model, { retention: "short", replay: "supported" }, 9_000), {
+	assert.deepEqual(planDelegatedCacheWarm(model, { retention: "short" }, 9_000), {
 		kind: "ineligible",
 		reason: "insufficient-savings",
 	});
 	assert.deepEqual(
 		planDelegatedCacheWarm(
 			{ ...model, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
-			{ retention: "short", replay: "supported" },
+			{ retention: "short" },
 			200_000,
 		),
 		{ kind: "ineligible", reason: "economics-unavailable" },
 	);
 	assert.deepEqual(
-		planDelegatedCacheWarm(
-			{ ...model, cost: { ...model.cost, cacheRead: NaN } },
-			{ retention: "short", replay: "supported" },
-			200_000,
-		),
+		planDelegatedCacheWarm({ ...model, cost: { ...model.cost, cacheRead: NaN } }, { retention: "short" }, 200_000),
 		{ kind: "ineligible", reason: "economics-unavailable" },
 	);
 });
@@ -154,7 +122,7 @@ void test("a 100,000-token prompt qualifies only under the approved active-run p
 		[100_000, 0.524975],
 		[10_000, 0.052475],
 	]) {
-		const plan = planDelegatedCacheWarm(model, { retention: "short", replay: "supported" }, tokens);
+		const plan = planDelegatedCacheWarm(model, { retention: "short" }, tokens);
 
 		assert.equal(plan.kind, "eligible");
 
@@ -182,13 +150,13 @@ void test("request-wide price tiers apply to the full prompt, and no-write prici
 		},
 	};
 
-	const atThreshold = planDelegatedCacheWarm(tiered, { retention: "short", replay: "supported" }, 100_000);
+	const atThreshold = planDelegatedCacheWarm(tiered, { retention: "short" }, 100_000);
 
 	assert.equal(atThreshold.kind, "eligible");
 
 	if (atThreshold.kind === "eligible") assert.equal(atThreshold.warmCost, 0);
 
-	const plan = planDelegatedCacheWarm(tiered, { retention: "short", replay: "supported" }, 200_000);
+	const plan = planDelegatedCacheWarm(tiered, { retention: "short" }, 200_000);
 
 	assert.equal(plan.kind, "eligible");
 
@@ -196,7 +164,7 @@ void test("request-wide price tiers apply to the full prompt, and no-write prici
 
 	const noWrite = planDelegatedCacheWarm(
 		{ ...model, cost: { ...model.cost, input: 6.25, cacheWrite: 0 } },
-		{ retention: "short", replay: "supported" },
+		{ retention: "short" },
 		200_000,
 	);
 

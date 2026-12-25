@@ -11,9 +11,9 @@ import { resolveSessionCachePath } from "../../src/cache-paths.ts";
 import { loadNativeCacheSupport } from "../../src/cache-warming/cache-warming-runtime.ts";
 import {
 	createCacheWarmUsageRecorder,
+	type DelegatedWarmUsage,
 	registerCacheWarmUsageRenderer,
 } from "../../src/cache-warming/cache-warming-usage.ts";
-import type { DelegatedWarmUsage } from "../../src/cache-warming/delegated-cache-warmer.ts";
 // oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
 import "../support/index.ts";
 import { extensionContext, recordingUi } from "../support/extension-context.ts";

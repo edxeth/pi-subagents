@@ -2,12 +2,13 @@ import {
 	type Api,
 	CACHE_WARMING_MINIMUM_EXPECTED_SAVINGS,
 	type CacheRetention,
-	calculateCost,
+	evaluateCacheWarming,
+	getCacheWarmingDelayMs,
+	getPromptCacheTtlMs,
+	isCacheWarmingReplayable,
 	type Model,
 	type SimpleStreamOptions,
-	type Usage,
 } from "@earendil-works/pi-ai";
-import type { NativeCachePolicy } from "./cache-warming-runtime.ts";
 
 export const DELEGATED_WAIT_CONTINUATION_PROBABILITY = 1;
 
@@ -15,123 +16,63 @@ const MINIMUM_EXPECTED_SAVINGS_USD = CACHE_WARMING_MINIMUM_EXPECTED_SAVINGS;
 
 interface CacheWarmRequestPolicy {
 	readonly retention: CacheRetention;
-	readonly replay: "supported" | "unsupported";
 	readonly reasoning?: SimpleStreamOptions["reasoning"];
 }
 
-export type CacheWarmPlan =
-	| {
-			readonly kind: "eligible";
-			readonly ttlMs: number;
-			readonly intervalMs: number;
-			readonly warmCost: number;
-			readonly missCost: number;
-			readonly expectedSavings: number;
-	  }
-	| {
-			readonly kind: "ineligible";
-			readonly reason:
-				| "unsupported-replay"
-				| "retention-disabled"
-				| "lifetime-unavailable"
-				| "economics-unavailable"
-				| "insufficient-savings";
-	  };
+export interface EligibleCacheWarmPlan {
+	readonly kind: "eligible";
+	readonly ttlMs: number;
+	readonly intervalMs: number;
+	readonly warmCost: number;
+	readonly missCost: number;
+	readonly expectedSavings: number;
+}
 
-type IneligibleReason = Extract<CacheWarmPlan, { kind: "ineligible" }>["reason"];
+interface IneligibleCacheWarmPlan {
+	readonly kind: "ineligible";
+	readonly reason:
+		| "unsupported-replay"
+		| "retention-disabled"
+		| "lifetime-unavailable"
+		| "economics-unavailable"
+		| "insufficient-savings";
+}
 
-function ineligible(reason: IneligibleReason) {
+export type CacheWarmPlan = EligibleCacheWarmPlan | IneligibleCacheWarmPlan;
+
+function ineligible(reason: IneligibleCacheWarmPlan["reason"]) {
 	return { kind: "ineligible", reason } satisfies CacheWarmPlan;
 }
 
-function replaySupported(native: NativeCachePolicy, model: Model<Api>, request: CacheWarmRequestPolicy) {
-	return request.replay === "supported" && native.isReplayable(model, { reasoning: request.reasoning });
+function cacheLifetime(model: Model<Api>, retention: CacheRetention) {
+	const ttlMs = getPromptCacheTtlMs(model, { cacheRetention: retention });
+
+	if (ttlMs === undefined || !Number.isFinite(ttlMs)) return undefined;
+	const intervalMs = getCacheWarmingDelayMs(ttlMs);
+
+	return intervalMs === undefined ? undefined : { ttlMs, intervalMs };
 }
 
-function cacheLifetime(native: NativeCachePolicy, model: Model<Api>, request: CacheWarmRequestPolicy) {
-	const ttlMs = native.getPromptCacheTtlMs(model, {
-		cacheRetention: request.retention,
-	});
+function warmPrices(model: Model<Api>, promptTokens: number) {
+	const { warmCost, missCost, economicsAvailable } = evaluateCacheWarming(model, promptTokens, "streaming");
+	const priced = economicsAvailable && Number.isFinite(warmCost) && Number.isFinite(missCost) && warmCost >= 0;
 
-	const intervalMs = ttlMs === undefined ? undefined : native.getCacheWarmingDelayMs(ttlMs);
-
-	if (
-		ttlMs === undefined ||
-		intervalMs === undefined ||
-		!Number.isFinite(ttlMs) ||
-		!Number.isFinite(intervalMs) ||
-		intervalMs <= 0
-	) {
-		return { valid: false } satisfies { valid: true; ttlMs: number; intervalMs: number } | { valid: false };
-	}
-
-	return { valid: true, ttlMs, intervalMs } satisfies
-		| { valid: true; ttlMs: number; intervalMs: number }
-		| { valid: false };
+	return priced ? { warmCost, missCost } : undefined;
 }
 
-function costsArePriced(hitCost: number, missPrice: number, warmCost: number) {
-	const finiteCosts = [hitCost, missPrice, warmCost].every((cost) => Number.isFinite(cost) && cost >= 0);
-	const degenerateZeroPricing = hitCost === 0 && missPrice === 0;
+export function planDelegatedCacheWarm(model: Model<Api>, request: CacheWarmRequestPolicy, promptTokens: number) {
+	if (!isCacheWarmingReplayable(model, { reasoning: request.reasoning })) return ineligible("unsupported-replay");
 
-	return finiteCosts && !degenerateZeroPricing;
-}
+	if (request.retention === "none") return ineligible("retention-disabled");
+	const lifetime = cacheLifetime(model, request.retention);
 
-function warmEconomics(model: Model<Api>, promptTokens: number) {
-	const hitCost = price(model, { cacheRead: promptTokens });
+	if (!lifetime) return ineligible("lifetime-unavailable");
+	const prices = warmPrices(model, promptTokens);
 
-	const missPrice = price(model, model.cost.cacheWrite > 0 ? { cacheWrite: promptTokens } : { input: promptTokens });
+	if (!prices) return ineligible("economics-unavailable");
+	const expectedSavings = DELEGATED_WAIT_CONTINUATION_PROBABILITY * prices.missCost - prices.warmCost;
 
-	const warmCost = price(model, { cacheRead: promptTokens, output: 1 });
+	if (expectedSavings < MINIMUM_EXPECTED_SAVINGS_USD) return ineligible("insufficient-savings");
 
-	return { hitCost, missPrice, warmCost, priced: costsArePriced(hitCost, missPrice, warmCost) };
-}
-
-export function createCacheWarmPlanner(native: NativeCachePolicy) {
-	return function planDelegatedCacheWarm(model: Model<Api>, request: CacheWarmRequestPolicy, promptTokens: number) {
-		if (!replaySupported(native, model, request)) return ineligible("unsupported-replay");
-
-		if (request.retention === "none") return ineligible("retention-disabled");
-
-		const lifetime = cacheLifetime(native, model, request);
-
-		if (!lifetime.valid) return ineligible("lifetime-unavailable");
-
-		if (!Number.isFinite(promptTokens) || promptTokens <= 0) {
-			return ineligible("economics-unavailable");
-		}
-
-		const economics = warmEconomics(model, promptTokens);
-
-		if (!economics.priced) return ineligible("economics-unavailable");
-
-		const missCost = Math.max(0, economics.missPrice - economics.hitCost);
-
-		const expectedSavings = DELEGATED_WAIT_CONTINUATION_PROBABILITY * missCost - economics.warmCost;
-
-		if (expectedSavings < MINIMUM_EXPECTED_SAVINGS_USD) {
-			return ineligible("insufficient-savings");
-		}
-
-		return {
-			kind: "eligible",
-			ttlMs: lifetime.ttlMs,
-			intervalMs: lifetime.intervalMs,
-			warmCost: economics.warmCost,
-			missCost,
-			expectedSavings,
-		} satisfies CacheWarmPlan;
-	};
-}
-
-function price(model: Model<Api>, tokens: Partial<Pick<Usage, "input" | "output" | "cacheRead" | "cacheWrite">>) {
-	return calculateCost(model, {
-		input: 0,
-		output: 0,
-		cacheRead: 0,
-		cacheWrite: 0,
-		totalTokens: 0,
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-		...tokens,
-	}).total;
+	return { kind: "eligible", ...lifetime, ...prices, expectedSavings } satisfies CacheWarmPlan;
 }

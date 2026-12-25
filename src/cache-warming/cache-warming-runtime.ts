@@ -10,7 +10,6 @@ import {
 	isCacheWarmingReplayable,
 	type Model,
 	type ModelsSimpleStreamOptions,
-	type SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
 import {
 	type ExtensionAPI,
@@ -29,17 +28,10 @@ const BRIDGES = Symbol.for("pi-subagents/cache-runtime-bridges/v1");
 
 type Settings = ReturnType<ExtensionAPI["getSettings"]>;
 
-export interface NativeCachePolicy {
-	getCacheWarmingDelayMs: (ttlMs: number) => number | undefined;
-	getPromptCacheTtlMs: (model: Model<Api>, options: SimpleStreamOptions) => number | undefined;
-	isReplayable: (model: Model<Api>, options: SimpleStreamOptions) => boolean;
-}
-
-export interface NativeCacheSupport extends NativeCachePolicy {
+export interface NativeCacheSupport {
 	formatCacheWarmingUsage: (totalCost: number) => string;
 	getProviderEnvValue: (name: string, env?: Record<string, string>) => string | undefined;
 	ThemedText: new (build: () => string, paddingX?: number, paddingY?: number) => Component;
-	getCacheWarmingMode: (settings: Settings) => "off" | "streaming" | "idle";
 	showCacheWarmingNotices: (settings: Settings) => boolean;
 }
 
@@ -47,7 +39,7 @@ export type NativeCacheCompatibility =
 	| { kind: "supported"; native: NativeCacheSupport }
 	| { kind: "unsupported"; reason: string };
 
-const CALLABLE_SCHEMA = Type.Function([], Type.Unknown());
+export const CALLABLE_SCHEMA = Type.Function([], Type.Unknown());
 
 const OPTIONAL_NUMBER_SCHEMA = Type.Union([Type.Number(), Type.Undefined()]);
 
@@ -210,7 +202,11 @@ function warmingNoticeSetting() {
 	return undefined;
 }
 
-function nativeSettingsAdapters() {
+export function cacheWarmingMode(settings: Settings) {
+	return SettingsManager.inMemory(settings).getCacheWarmingMode();
+}
+
+function loadNoticeSetting() {
 	const notice =
 		Value.Check(CALLABLE_SCHEMA, SettingsManager) &&
 		Value.Check(CALLABLE_SCHEMA, Object.getOwnPropertyDescriptor(SettingsManager, "inMemory")?.value) &&
@@ -220,19 +216,7 @@ function nativeSettingsAdapters() {
 
 	if (!notice) return unavailable("Pi's cache settings accessors are unavailable.");
 
-	return {
-		kind: "loaded",
-		value: {
-			adapters: {
-				getCacheWarmingMode: (settings: Settings) => SettingsManager.inMemory(settings).getCacheWarmingMode(),
-				showCacheWarmingNotices: notice.showCacheWarmingNotices,
-			},
-			noticeProbe: notice.probe,
-		},
-	} satisfies HelperModule<{
-		adapters: Pick<NativeCacheSupport, "getCacheWarmingMode" | "showCacheWarmingNotices">;
-		noticeProbe: NoticeProbeSettings;
-	}>;
+	return { kind: "loaded", value: notice } satisfies HelperModule<WarmingNoticeSetting>;
 }
 
 export function loadNativeCacheSupport() {
@@ -251,23 +235,20 @@ export function loadNativeCacheSupport() {
 		if (envHelper.kind === "unavailable")
 			return { kind: "unsupported", reason: envHelper.reason } satisfies NativeCacheCompatibility;
 
-		const settings = nativeSettingsAdapters();
+		const notice = loadNoticeSetting();
 
-		if (settings.kind === "unavailable")
-			return { kind: "unsupported", reason: settings.reason } satisfies NativeCacheCompatibility;
+		if (notice.kind === "unavailable")
+			return { kind: "unsupported", reason: notice.reason } satisfies NativeCacheCompatibility;
 
 		const native: NativeCacheSupport = {
-			getCacheWarmingDelayMs,
-			getPromptCacheTtlMs,
-			isReplayable: isCacheWarmingReplayable,
 			formatCacheWarmingUsage: (totalCost) => modules.value.cache.formatCacheWarmingUsage(totalCost),
 			ThemedText: modules.value.ui.ThemedText,
 			getProviderEnvValue: envHelper.value.getProviderEnvValue,
-			...settings.value.adapters,
+			showCacheWarmingNotices: notice.value.showCacheWarmingNotices,
 		};
 
 		return (
-			probeNativeCacheSupport(native, settings.value.noticeProbe)
+			probeNativeCacheSupport(native, notice.value.probe)
 				? { kind: "supported", native }
 				: { kind: "unsupported", reason: "Pi's cache helper contracts changed." }
 		) satisfies NativeCacheCompatibility;
@@ -311,32 +292,32 @@ function probeHarness(native: NativeCacheSupport, notices: NoticeProbeSettings) 
 const NATIVE_CACHE_PROBES: readonly NativeCacheProbe[] = [
 	{
 		name: "cache warming delay is 90% of the window",
-		holds: (native) => native.getCacheWarmingDelayMs(300_000) === 270_000,
+		holds: () => getCacheWarmingDelayMs(300_000) === 270_000,
 	},
 	{
 		name: "short windows get no warming delay",
-		holds: (native) => native.getCacheWarmingDelayMs(10_000) === undefined,
+		holds: () => getCacheWarmingDelayMs(10_000) === undefined,
 	},
 	{
 		name: "short retention maps to the short TTL",
-		holds: (native, { model }) => native.getPromptCacheTtlMs(model, { cacheRetention: "short" }) === 300_000,
+		holds: (_native, { model }) => getPromptCacheTtlMs(model, { cacheRetention: "short" }) === 300_000,
 	},
 	{
 		name: "long retention maps to the long TTL",
-		holds: (native, { model }) => native.getPromptCacheTtlMs(model, { cacheRetention: "long" }) === 3_600_000,
+		holds: (_native, { model }) => getPromptCacheTtlMs(model, { cacheRetention: "long" }) === 3_600_000,
 	},
 	{
 		name: "none retention disables the cache",
-		holds: (native, { model }) => native.getPromptCacheTtlMs(model, { cacheRetention: "none" }) === undefined,
+		holds: (_native, { model }) => getPromptCacheTtlMs(model, { cacheRetention: "none" }) === undefined,
 	},
 	{
 		name: "high reasoning is not replayable by default",
-		holds: (native, { model }) => !native.isReplayable(model, { reasoning: "high" }),
+		holds: (_native, { model }) => !isCacheWarmingReplayable(model, { reasoning: "high" }),
 	},
 	{
 		name: "adaptive thinking makes high reasoning replayable",
-		holds: (native, { model }) =>
-			native.isReplayable({ ...model, compat: { forceAdaptiveThinking: true } }, { reasoning: "high" }),
+		holds: (_native, { model }) =>
+			isCacheWarmingReplayable({ ...model, compat: { forceAdaptiveThinking: true } }, { reasoning: "high" }),
 	},
 	{
 		name: "environment values are surfaced",
@@ -353,11 +334,11 @@ const NATIVE_CACHE_PROBES: readonly NativeCacheProbe[] = [
 	},
 	{
 		name: "streaming mode is reported",
-		holds: (native) => native.getCacheWarmingMode({ cacheWarming: "streaming" }) === "streaming",
+		holds: () => cacheWarmingMode({ cacheWarming: "streaming" }) === "streaming",
 	},
 	{
 		name: "off mode is reported",
-		holds: (native) => native.getCacheWarmingMode({ cacheWarming: "off" }) === "off",
+		holds: () => cacheWarmingMode({ cacheWarming: "off" }) === "off",
 	},
 	{
 		name: "cache warming notices follow their setting",
@@ -433,7 +414,9 @@ function installBridge(hosts: CacheRuntimeHosts, { emit: originalEmit, streamSim
 		if (event.type === "session_start") {
 			try {
 				runners.set(this.createContext().sessionManager, this);
-			} catch {}
+			} catch {
+				// WARNING: never throw into Pi's emit; a session whose runner is not mapped here falls back to native warming and says so.
+			}
 		}
 
 		return originalEmit.bind(this)(event);
@@ -458,7 +441,9 @@ function installBridge(hosts: CacheRuntimeHosts, { emit: originalEmit, streamSim
 function stopObserver(observer: CacheRuntimeObserver) {
 	try {
 		observer.fail();
-	} catch {}
+	} catch {
+		// WARNING: this runs inside Pi's model request, which a failing observer must not break.
+	}
 }
 
 interface ObservedRequest {

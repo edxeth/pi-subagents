@@ -205,6 +205,9 @@ export async function cacheWarmingSession(
 							pi.appendUsage(record);
 						},
 					},
+					getSettings: {
+						value: () => (options.piWarmsWaits ? { ...pi.getSettings(), cacheWarming: "streaming" } : pi.getSettings()),
+					},
 				});
 
 				if (options.childIdentity) subagentsExtension(delegatedPi);
@@ -213,7 +216,6 @@ export async function cacheWarmingSession(
 						delegatedPi,
 						lifetime.signal,
 						() => state.legacyStop,
-						options.piWarmsWaits ? () => ({ ...pi.getSettings(), cacheWarming: "streaming" }) : undefined,
 						runtimeHosts(options.runtimePrototype),
 					);
 				pi.on("before_provider_headers", (event) => {

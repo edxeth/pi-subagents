@@ -97,6 +97,7 @@ void test("the provider's encoded one-hour override selects the long lifetime", 
 	await h.tick(2_970_000);
 	assert.equal(h.calls.length, 2);
 	assert.equal(h.calls[1].options.maxTokens, 1);
+	assert.equal(h.calls[1].options.maxRetries, 0);
 });
 
 void test("a changed outgoing retention stops before the provider dispatches a warm request", async (t) => {

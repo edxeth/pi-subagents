@@ -28,8 +28,6 @@ void test("one settled parent schedules one refresh at 270s regardless of child 
 	await h.tick(1000);
 	assert.equal(h.calls.length, 1);
 	assert.equal(h.calls[0].at, 270_000);
-	assert.equal(h.calls[0].maxTokens, 1);
-	assert.equal(h.calls[0].maxRetries, 0);
 	assert.equal(h.recorded.length, 1);
 	assert.deepEqual(h.recorded[0].usage, usage);
 	assert.equal(h.control.idle, true, "no parent turn is started to warm a request");
@@ -71,11 +69,7 @@ void test("a different cache lifetime changes actual dispatch timing", async (t)
 	outstandingWork.running.set("one", child("one"));
 	h.warmer.start({
 		...h.request,
-		plan: planDelegatedCacheWarm(
-			{ ...model, promptCache: { short: 60 } },
-			{ retention: "short", replay: "supported" },
-			200_000,
-		),
+		plan: planDelegatedCacheWarm({ ...model, promptCache: { short: 60 } }, { retention: "short" }, 200_000),
 	});
 	await h.tick(49_000);
 	assert.equal(h.calls.length, 0);
@@ -141,8 +135,8 @@ for (const usageAvailable of [true, false]) {
 
 		h.warmer.start({
 			...h.request,
-			plan: planDelegatedCacheWarm(wideBudgetModel, { retention: "short", replay: "supported" }, 200_000),
-			replay: async (options) => ({ ...(await h.request.replay(options)), usage: returnedUsage }),
+			plan: planDelegatedCacheWarm(wideBudgetModel, { retention: "short" }, 200_000),
+			replay: async (signal) => ({ ...(await h.request.replay(signal)), usage: returnedUsage }),
 		});
 
 		for (let n = 0; n < 13; n++) {
@@ -277,8 +271,8 @@ void test("last-child cancellation aborts a dispatched refresh; a late response 
 
 	h.warmer.start({
 		...h.request,
-		replay: async (options) => {
-			const result = await h.request.replay(options);
+		replay: async (signal) => {
+			const result = await h.request.replay(signal);
 			await waiting;
 
 			return result;
@@ -309,8 +303,8 @@ void test("the age deadline aborts a stuck refresh even if a child never finishe
 
 	h.warmer.start({
 		...h.request,
-		replay: async (options) => {
-			const result = await h.request.replay(options);
+		replay: async (signal) => {
+			const result = await h.request.replay(signal);
 			await waiting;
 
 			return result;
@@ -409,8 +403,8 @@ for (const failure of [
 
 				return failure === "veto" ? "stop" : "warm";
 			},
-			replay: async (options) => {
-				const response = await h.request.replay(options);
+			replay: async (signal) => {
+				const response = await h.request.replay(signal);
 
 				if (failure === "provider-error") throw new Error("network failed");
 
@@ -445,8 +439,8 @@ void test("a late old generation cannot cancel or reschedule a replacement reque
 
 	h.warmer.start({
 		...h.request,
-		replay: async (options) => {
-			const result = await h.request.replay(options);
+		replay: async (signal) => {
+			const result = await h.request.replay(signal);
 			await waiting;
 
 			return result;
@@ -469,6 +463,47 @@ void test("a late old generation cannot cancel or reschedule a replacement reque
 	assert.equal(h.recorded[1].cancelled, false);
 });
 
+for (const failure of ["error response", "rejection"] as const) {
+	void test(`a wait parked behind an unresolved replay warms as soon as that replay ends in ${failure === "rejection" ? "a rejection" : "an error response"}`, async (t) => {
+		const h = harness(t);
+		outstandingWork.running.set("one", child("one"));
+		let finish: (() => void) | undefined;
+
+		const pending = new Promise<void>((resolve) => {
+			finish = resolve;
+		});
+
+		const request: DelegatedWarmRequest = {
+			...h.request,
+			replay: async (signal) => {
+				const response = await h.request.replay(signal);
+
+				if (h.calls.length > 1) return response;
+				await pending;
+
+				if (failure === "rejection") throw new Error("network failed");
+
+				return { ...response, stopReason: "error" };
+			},
+		};
+
+		h.warmer.start(request);
+		await h.tick(270_000);
+		h.warmer.cancel("parent-active");
+		h.warmer.start(request);
+		await h.tick(10_000);
+		assert.equal(h.calls.length, 1, "no second replay while the first is unresolved");
+		assert.ok(finish);
+		finish();
+		await pump();
+		await h.tick(0);
+		assert.deepEqual(
+			h.calls.map((call) => call.at),
+			[270_000, 280_000],
+		);
+	});
+}
+
 void test("the horizon ends a late-settled wait at startedAt plus one hour even when settled late", async (t) => {
 	const h = harness(t);
 	outstandingWork.running.set("one", child("one"));
@@ -481,8 +516,8 @@ void test("the horizon ends a late-settled wait at startedAt plus one hour even 
 	await h.tick(200_000);
 	h.warmer.start({
 		...h.request,
-		replay: async (options) => {
-			const result = await h.request.replay(options);
+		replay: async (signal) => {
+			const result = await h.request.replay(signal);
 			await waiting;
 
 			return result;
@@ -500,7 +535,9 @@ void test("the horizon ends a late-settled wait at startedAt plus one hour even 
 	assert.equal(h.recorded[0].cancelled, true);
 });
 
-void test("a backward clock step during the warming decision defers the dispatch to its scheduled time", async () => {
+void test("a backward clock step during the warming decision defers the dispatch to its scheduled time", async (t) => {
+	outstandingWork.running.set("one", child("one"));
+	t.after(() => outstandingWork.running.clear());
 	let now = 0;
 
 	const timers: Array<{ at: number; fire: () => void; cancelled: boolean }> = [];
@@ -521,7 +558,6 @@ void test("a backward clock step during the warming decision defers the dispatch
 		{
 			getMode: () => "streaming",
 			isIdle: () => true,
-			work: { delegatedRunningCount: 1, subscribeRunning: () => () => {} },
 		},
 		clock,
 	);

@@ -31,7 +31,6 @@ class RecordingWarmer extends DelegatedCacheWarmer {
 		super({
 			getMode: () => "off",
 			isIdle: () => true,
-			work: { delegatedRunningCount: 0, subscribeRunning: () => () => {} },
 		});
 	}
 
@@ -141,7 +140,7 @@ void test("an abort reported only by agent_settled cancels the wait without Esca
 	const recorder = new ExtensionRecorder();
 	const ctx = extensionContext({ model: lifecycleModel });
 	const warmer = new RecordingWarmer();
-	const lifecycle = registerCacheWarmingLifecycle(recorder, warmer, new AbortController().signal, () => false);
+	const lifecycle = registerCacheWarmingLifecycle(recorder, warmer);
 	recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 	recorder.emit({ type: "agent_start" }, ctx);
 	lifecycle.capture(stubRequest());
@@ -155,7 +154,7 @@ void test("a request that arrives after the run settled is not captured for a la
 	const recorder = new ExtensionRecorder();
 	const ctx = extensionContext({ model: lifecycleModel });
 	const warmer = new RecordingWarmer();
-	const lifecycle = registerCacheWarmingLifecycle(recorder, warmer, new AbortController().signal, () => false);
+	const lifecycle = registerCacheWarmingLifecycle(recorder, warmer);
 	recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 	recorder.emit({ type: "agent_start" }, ctx);
 	recorder.emit({ type: "agent_settled", aborted: false }, ctx);
@@ -328,7 +327,7 @@ void test("republishing a capture through the lifecycle carries the same wait id
 	const ctx = extensionContext({ model: lifecycleModel });
 
 	const warmer = new RecordingWarmer();
-	const lifecycle = registerCacheWarmingLifecycle(recorder, warmer, new AbortController().signal, () => false);
+	const lifecycle = registerCacheWarmingLifecycle(recorder, warmer);
 
 	const sessionStart = { type: "session_start", reason: "startup" } as const;
 	const agentStart = { type: "agent_start" } as const;
@@ -367,7 +366,7 @@ void test("the idle prompt at settlement, not the run's prompt, is what a later 
 	let prompt = "base + run-local section";
 	const ctx = extensionContext({ model: lifecycleModel, getSystemPrompt: () => prompt });
 	const warmer = new RecordingWarmer();
-	const lifecycle = registerCacheWarmingLifecycle(recorder, warmer, new AbortController().signal, () => false);
+	const lifecycle = registerCacheWarmingLifecycle(recorder, warmer);
 	recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 	recorder.emit({ type: "agent_start" }, ctx);
 	lifecycle.capture(stubRequest());
@@ -384,7 +383,7 @@ void test("a fresh request reopens capture after in-run input, and never after s
 	const recorder = new ExtensionRecorder();
 	const ctx = extensionContext({ model: lifecycleModel });
 	const warmer = new RecordingWarmer();
-	const lifecycle = registerCacheWarmingLifecycle(recorder, warmer, new AbortController().signal, () => false);
+	const lifecycle = registerCacheWarmingLifecycle(recorder, warmer);
 	recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 	recorder.emit({ type: "agent_start" }, ctx);
 	lifecycle.capture(stubRequest());
@@ -413,7 +412,7 @@ void test("a repeated settlement keeps the first idle prompt, so an in-between p
 	let prompt = "base";
 	const ctx = extensionContext({ model: lifecycleModel, getSystemPrompt: () => prompt });
 	const warmer = new RecordingWarmer();
-	const lifecycle = registerCacheWarmingLifecycle(recorder, warmer, new AbortController().signal, () => false);
+	const lifecycle = registerCacheWarmingLifecycle(recorder, warmer);
 	recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 	recorder.emit({ type: "agent_start" }, ctx);
 	lifecycle.capture(stubRequest());
@@ -438,7 +437,7 @@ void test("an unreadable prompt at settlement cancels warming instead of throwin
 	});
 
 	const warmer = new RecordingWarmer();
-	const lifecycle = registerCacheWarmingLifecycle(recorder, warmer, new AbortController().signal, () => false);
+	const lifecycle = registerCacheWarmingLifecycle(recorder, warmer);
 	recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 	recorder.emit({ type: "agent_start" }, ctx);
 	lifecycle.capture(stubRequest());
@@ -452,7 +451,7 @@ void test("a replacement session does not inherit the old session's active run",
 	const recorder = new ExtensionRecorder();
 	const ctx = extensionContext({ model: lifecycleModel });
 	const warmer = new RecordingWarmer();
-	const lifecycle = registerCacheWarmingLifecycle(recorder, warmer, new AbortController().signal, () => false);
+	const lifecycle = registerCacheWarmingLifecycle(recorder, warmer);
 	recorder.emit({ type: "session_start", reason: "startup" }, ctx);
 	recorder.emit({ type: "agent_start" }, ctx);
 	recorder.emit({ type: "session_start", reason: "new" }, ctx);

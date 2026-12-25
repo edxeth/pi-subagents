@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { join } from "node:path";
 import { findJob, startJob, stopAllJobs, stopJob } from "../../jobs/background-jobs.ts";
-import { cacheWarmingWork } from "../cache-warming-work.ts";
+import { waitedWorkCount } from "../delegated-cache-warmer.ts";
+import { subscribeReportingWork } from "../../child-run/durable-turn.ts";
 import {
 	delegatedWorkCount,
 	outstandingWork,
@@ -164,7 +165,7 @@ void test("a running background job is work a settled parent's cache is kept war
 	outstandingWork.running.clear();
 	const dir = createTestDir();
 	const counts: number[] = [];
-	const unsubscribe = cacheWarmingWork.subscribeRunning(() => counts.push(cacheWarmingWork.delegatedRunningCount));
+	const unsubscribe = subscribeReportingWork(() => counts.push(waitedWorkCount()));
 
 	try {
 		const job = startJob({
@@ -174,10 +175,10 @@ void test("a running background job is work a settled parent's cache is kept war
 			onEnd: () => {},
 		});
 
-		assert.equal(cacheWarmingWork.delegatedRunningCount, 1, "the job counts while it runs");
+		assert.equal(waitedWorkCount(), 1, "the job counts while it runs");
 		stopJob(job.id);
 		await waitUntil(() => findJob(job.id)?.state !== "running", "the job's end", WAIT_MS);
-		assert.equal(cacheWarmingWork.delegatedRunningCount, 0, "an ended job is not work");
+		assert.equal(waitedWorkCount(), 0, "an ended job is not work");
 		assert.equal(counts[0], 1, "the start notifies");
 		assert.equal(counts.at(-1), 0, "the end notifies");
 	} finally {

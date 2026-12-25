@@ -1,20 +1,12 @@
 import type { AssistantMessage, Usage } from "@earendil-works/pi-ai";
+import { subscribeReportingWork } from "../child-run/durable-turn.ts";
+import { delegatedWorkCount } from "../child-run/outstanding-work.ts";
+import { runningJobCount } from "../jobs/background-jobs.ts";
 import { traceSubagentLaunch } from "../launch/process/trace.ts";
-import type { CacheWarmPlan } from "./cache-warming-policy.ts";
+import type { CacheWarmPlan, EligibleCacheWarmPlan } from "./cache-warming-policy.ts";
+import { type DelegatedWarmUsage, reportsTokens } from "./cache-warming-usage.ts";
 
 const MAX_DELEGATED_WARMING_AGE_MS = 60 * 60_000;
-
-const UNRESOLVED_RETRY_MS = 1_000;
-
-export interface DelegatedWarmUsage {
-	readonly provider: string;
-	readonly model: string;
-	readonly usage: Usage;
-	readonly requestStartedAt: number;
-	readonly attemptedAt: number;
-	readonly cancelled: boolean;
-	readonly failed?: true;
-}
 
 export interface DelegatedWarmRequest {
 	readonly captureId: symbol;
@@ -22,22 +14,16 @@ export interface DelegatedWarmRequest {
 	readonly cacheWrittenAt: number;
 	readonly plan: CacheWarmPlan;
 	isCurrent(): boolean;
-	decide(signal: AbortSignal): Promise<"warm" | "stop">;
-	replay(options: {
-		signal: AbortSignal;
-		maxTokens: 1;
-		maxRetries: 0;
-	}): Promise<Pick<AssistantMessage, "provider" | "model" | "responseModel" | "usage" | "stopReason">>;
+	decide(plan: EligibleCacheWarmPlan): Promise<"warm" | "stop">;
+	replay(
+		signal: AbortSignal,
+	): Promise<Pick<AssistantMessage, "provider" | "model" | "responseModel" | "usage" | "stopReason">>;
 	recordUsage(entry: DelegatedWarmUsage): void;
 }
 
 export interface DelegatedWarmOwner {
 	getMode(): "off" | "streaming" | "idle";
 	isIdle(): boolean;
-	readonly work: {
-		readonly delegatedRunningCount: number;
-		subscribeRunning(listener: () => void): () => void;
-	};
 }
 
 export interface CacheWarmClock {
@@ -63,25 +49,29 @@ const systemClock: CacheWarmClock = {
 	},
 };
 
-type AdmittedWarmRequest = DelegatedWarmRequest & { plan: WarmRun["plan"] };
+interface WaitLedger {
+	readonly captureId: symbol;
+	spentUsd: number;
+	pendingUsd?: number;
+	lastWarmAttemptAt?: number;
+}
 
 interface WarmRun {
-	source: DelegatedWarmRequest;
-	request: DelegatedWarmRequest;
-	plan: Extract<CacheWarmPlan, { kind: "eligible" }>;
-	controller: AbortController;
-	expiresAt: number;
+	readonly request: DelegatedWarmRequest;
+	readonly plan: EligibleCacheWarmPlan;
+	readonly wait: WaitLedger;
+	readonly controller: AbortController;
+	readonly expiresAt: number;
 	nextWarmAt: number;
 	cacheExpiresAt: number;
+	refreshing: boolean;
 	timer?: () => void;
 	expiryTimer?: () => void;
 	unsubscribe?: () => void;
 }
 
-interface WaitLedger {
-	spentUsd: number;
-	pendingUsd?: number;
-	lastWarmAttemptAt?: number;
+export function waitedWorkCount() {
+	return delegatedWorkCount() + runningJobCount();
 }
 
 function warmTimesValid(request: DelegatedWarmRequest, now: number) {
@@ -93,27 +83,18 @@ function warmTimesValid(request: DelegatedWarmRequest, now: number) {
 	);
 }
 
-function usageIsReported(usage: Usage) {
-	return [usage.input, usage.output, usage.cacheRead, usage.cacheWrite, usage.reasoning ?? 0, usage.totalTokens].some(
-		(tokens) => Number.isFinite(tokens) && tokens > 0,
-	);
-}
-
-function replayCharge(plan: { warmCost: number }, usage: Usage) {
+function replayCharge(plan: EligibleCacheWarmPlan, usage: Usage) {
 	const total = usage.cost?.total;
 
-	return usageIsReported(usage) && Number.isFinite(total) ? total : plan.warmCost;
+	return reportsTokens(usage) && Number.isFinite(total) ? total : plan.warmCost;
 }
 
 export class DelegatedCacheWarmer {
 	private owner: DelegatedWarmOwner;
 	private clock: CacheWarmClock;
 	private run?: WarmRun;
-	private waits = new Map<symbol, WaitLedger>();
-	private currentStatus: DelegatedWarmStatus = {
-		state: "inactive",
-		reason: "no-request",
-	};
+	private wait?: WaitLedger;
+	private inactiveReason = "no-request";
 
 	constructor(owner: DelegatedWarmOwner, clock: CacheWarmClock = systemClock) {
 		this.owner = owner;
@@ -121,11 +102,19 @@ export class DelegatedCacheWarmer {
 	}
 
 	get status() {
-		return this.currentStatus;
+		const { run } = this;
+
+		if (!run) return { state: "inactive", reason: this.inactiveReason } satisfies DelegatedWarmStatus;
+
+		return {
+			state: run.refreshing ? "refreshing" : "scheduled",
+			nextWarmAt: run.nextWarmAt,
+			expiresAt: run.expiresAt,
+		} satisfies DelegatedWarmStatus;
 	}
 
 	start(request: DelegatedWarmRequest) {
-		if (this.run?.source === request) {
+		if (this.run?.request === request) {
 			this.reconcile();
 
 			return;
@@ -133,65 +122,41 @@ export class DelegatedCacheWarmer {
 
 		this.cancel("replaced");
 
+		const { plan } = request;
 		const now = this.clock.now();
 
-		if (!this.admit(request, now)) return;
+		if (plan.kind === "ineligible") {
+			this.cancel(plan.reason);
 
-		const ledger = this.ledgerFor(request.captureId);
-
-		const run: WarmRun = {
-			source: request,
-			request: { ...request },
-			plan: { ...request.plan },
-			controller: new AbortController(),
-			expiresAt: request.startedAt + MAX_DELEGATED_WARMING_AGE_MS,
-			nextWarmAt: 0,
-			cacheExpiresAt: 0,
-		};
-
-		this.run = run;
-
-		if (!this.valid(run)) return;
-		run.unsubscribe = this.owner.work.subscribeRunning(() => this.reconcile());
-
-		this.schedule(run, Math.max(request.cacheWrittenAt, ledger.lastWarmAttemptAt ?? request.cacheWrittenAt));
-		this.armHorizon(run, now);
-	}
-
-	private admit(request: DelegatedWarmRequest, now: number): request is AdmittedWarmRequest {
-		if (request.plan.kind === "ineligible") {
-			this.cancel(request.plan.reason);
-
-			return false;
+			return;
 		}
 
 		if (!warmTimesValid(request, now)) {
 			this.cancel("invalid-request-time");
 
-			return false;
+			return;
 		}
 
-		return true;
-	}
+		if (this.wait?.captureId !== request.captureId) this.wait = { captureId: request.captureId, spentUsd: 0 };
 
-	private ledgerFor(captureId: symbol) {
-		const existing = this.waits.get(captureId);
+		const run: WarmRun = {
+			request,
+			plan,
+			wait: this.wait,
+			controller: new AbortController(),
+			expiresAt: request.startedAt + MAX_DELEGATED_WARMING_AGE_MS,
+			nextWarmAt: 0,
+			cacheExpiresAt: 0,
+			refreshing: false,
+		};
 
-		if (existing) return existing;
+		this.run = run;
 
-		this.waits.clear();
-		const ledger: WaitLedger = { spentUsd: 0 };
-		this.waits.set(captureId, ledger);
+		if (!this.valid(run)) return;
+		run.unsubscribe = subscribeReportingWork(() => this.reconcile());
+		this.schedule(run, Math.max(request.cacheWrittenAt, run.wait.lastWarmAttemptAt ?? request.cacheWrittenAt));
 
-		return ledger;
-	}
-
-	private armHorizon(run: WarmRun, now: number) {
-		if (this.run === run) {
-			run.expiryTimer = this.clock.after(run.expiresAt - now, () => {
-				if (this.run === run) this.cancel("horizon-reached");
-			});
-		}
+		if (this.run === run) run.expiryTimer = this.clock.after(run.expiresAt - now, () => this.cancel("horizon-reached"));
 	}
 
 	reconcile() {
@@ -202,7 +167,7 @@ export class DelegatedCacheWarmer {
 		const run = this.run;
 		traceSubagentLaunch("cache-warming.cancel", { reason, hadRun: run !== undefined });
 		this.run = undefined;
-		this.currentStatus = { state: "inactive", reason };
+		this.inactiveReason = reason;
 		run?.timer?.();
 		run?.expiryTimer?.();
 		run?.unsubscribe?.();
@@ -210,17 +175,15 @@ export class DelegatedCacheWarmer {
 	}
 
 	private invalidReason(run: WarmRun) {
-		return this.owner.getMode() !== "streaming"
-			? "not-streaming-mode"
-			: !this.owner.isIdle()
-				? "parent-active"
-				: this.owner.work.delegatedRunningCount === 0
-					? "no-owned-work"
-					: this.clock.now() >= run.expiresAt
-						? "horizon-reached"
-						: !run.request.isCurrent()
-							? "request-changed"
-							: undefined;
+		if (this.owner.getMode() !== "streaming") return "not-streaming-mode";
+
+		if (!this.owner.isIdle()) return "parent-active";
+
+		if (waitedWorkCount() === 0) return "no-owned-work";
+
+		if (this.clock.now() >= run.expiresAt) return "horizon-reached";
+
+		return run.request.isCurrent() ? undefined : "request-changed";
 	}
 
 	private valid(run: WarmRun) {
@@ -229,13 +192,9 @@ export class DelegatedCacheWarmer {
 		try {
 			const reason = this.invalidReason(run);
 
-			if (reason) {
-				this.cancel(reason);
+			if (reason) this.cancel(reason);
 
-				return false;
-			}
-
-			return true;
+			return !reason;
 		} catch {
 			this.cancel("extension-error");
 
@@ -250,6 +209,33 @@ export class DelegatedCacheWarmer {
 		return false;
 	}
 
+	private admitsDispatch(run: WarmRun) {
+		const { spentUsd, pendingUsd } = run.wait;
+
+		if (spentUsd + (pendingUsd ?? 0) + run.plan.warmCost > run.plan.missCost) {
+			this.cancel("budget-reached");
+
+			return false;
+		}
+
+		// WARNING: an earlier run's replay is unresolved; this run has no timer until settleReplay resumes it, so every replay outcome must settle.
+		if (pendingUsd !== undefined) {
+			run.refreshing = false;
+
+			return false;
+		}
+
+		return this.withinCacheLifetime(run);
+	}
+
+	private arm(run: WarmRun) {
+		run.refreshing = false;
+		run.timer?.();
+		run.timer = this.clock.after(Math.max(0, run.nextWarmAt - this.clock.now()), () => {
+			void this.refresh(run);
+		});
+	}
+
 	private schedule(run: WarmRun, cacheWrittenAt: number) {
 		if (!this.valid(run)) return;
 		run.nextWarmAt = cacheWrittenAt + run.plan.intervalMs;
@@ -261,88 +247,19 @@ export class DelegatedCacheWarmer {
 			return;
 		}
 
-		if (this.budgetExceeded(run)) {
-			this.cancel("budget-reached");
-
-			return;
-		}
-
-		if (this.hasUnresolvedReplay(run)) {
-			this.deferDispatch(run);
-
-			return;
-		}
-
-		if (!this.withinCacheLifetime(run)) return;
-		this.currentStatus = {
-			state: "scheduled",
-			nextWarmAt: run.nextWarmAt,
-			expiresAt: run.expiresAt,
-		};
-		run.timer = this.clock.after(Math.max(0, run.nextWarmAt - this.clock.now()), () => {
-			void this.refresh(run);
-		});
-	}
-
-	private settled(run: WarmRun) {
-		return this.valid(run) && this.withinCacheLifetime(run);
-	}
-
-	private budgetExceeded(run: WarmRun) {
-		const wait = this.waits.get(run.source.captureId);
-
-		return !!wait && wait.spentUsd + (wait.pendingUsd ?? 0) + run.plan.warmCost > run.plan.missCost;
-	}
-
-	private hasUnresolvedReplay(run: WarmRun) {
-		return this.waits.get(run.source.captureId)?.pendingUsd !== undefined;
-	}
-
-	private deferDispatch(run: WarmRun) {
-		const retryAt = this.hasUnresolvedReplay(run)
-			? Math.max(run.nextWarmAt, this.clock.now() + UNRESOLVED_RETRY_MS)
-			: run.nextWarmAt;
-
-		this.currentStatus = {
-			state: "scheduled",
-			nextWarmAt: run.nextWarmAt,
-			expiresAt: run.expiresAt,
-		};
-		run.timer?.();
-		run.timer = this.clock.after(Math.max(0, retryAt - this.clock.now()), () => {
-			void this.refresh(run);
-		});
+		if (this.admitsDispatch(run)) this.arm(run);
 	}
 
 	private async refresh(run: WarmRun) {
 		run.timer = undefined;
 
-		if (!this.valid(run)) return;
-
-		if (this.budgetExceeded(run)) {
-			this.cancel("budget-reached");
-
-			return;
-		}
-
-		if (this.hasUnresolvedReplay(run)) {
-			this.deferDispatch(run);
-
-			return;
-		}
-
-		if (!this.withinCacheLifetime(run)) return;
-
-		this.currentStatus = {
-			state: "refreshing",
-			nextWarmAt: run.nextWarmAt,
-			expiresAt: run.expiresAt,
-		};
+		if (!this.valid(run) || !this.admitsDispatch(run)) return;
+		run.refreshing = true;
 
 		try {
-			const decision = await run.request.decide(run.controller.signal);
+			const decision = await run.request.decide(run.plan);
 
-			if (!this.settled(run)) return;
+			if (!this.valid(run) || !this.withinCacheLifetime(run)) return;
 
 			if (decision !== "warm") {
 				this.cancel("provider-veto");
@@ -350,14 +267,10 @@ export class DelegatedCacheWarmer {
 				return;
 			}
 
-			if (this.budgetExceeded(run)) {
-				this.cancel("budget-reached");
+			if (!this.admitsDispatch(run)) return;
 
-				return;
-			}
-
-			if (this.hasUnresolvedReplay(run) || this.clock.now() < run.nextWarmAt) {
-				this.deferDispatch(run);
+			if (this.clock.now() < run.nextWarmAt) {
+				this.arm(run);
 
 				return;
 			}
@@ -369,102 +282,59 @@ export class DelegatedCacheWarmer {
 	}
 
 	private async replayWarm(run: WarmRun) {
+		const { request, plan, wait } = run;
 		const attemptedAt = this.clock.now();
-
-		const wait = this.waits.get(run.source.captureId);
-
-		if (wait) wait.pendingUsd = run.plan.warmCost;
+		wait.pendingUsd = plan.warmCost;
 
 		let response: Awaited<ReturnType<DelegatedWarmRequest["replay"]>>;
 
 		try {
-			response = await run.request.replay({
-				signal: run.controller.signal,
-				maxTokens: 1,
-				maxRetries: 0,
-			});
+			response = await request.replay(run.controller.signal);
 		} catch (error) {
-			this.settlePending(run, run.plan.warmCost);
+			this.settleReplay(wait, plan.warmCost);
 			throw error;
 		}
 
 		const failed = response.stopReason === "error" || response.stopReason === "aborted";
+		const cancelled = !this.valid(run);
+		this.settleReplay(wait, replayCharge(plan, response.usage), failed ? undefined : attemptedAt);
 
-		this.settleReplay(run, response, attemptedAt, failed);
-
-		if (!this.valid(run)) {
-			if (!failed) this.reconcileLateFreshness(run, attemptedAt);
-
-			return;
-		}
-
-		if (failed) {
-			this.cancel("replay-failed");
-
-			return;
-		}
-
-		this.schedule(run, attemptedAt);
-	}
-
-	private settleReplay(
-		run: WarmRun,
-		response: Awaited<ReturnType<DelegatedWarmRequest["replay"]>>,
-		attemptedAt: number,
-		failed: boolean,
-	) {
-		const current = this.valid(run);
-
-		const warmUsage = {
+		const warmUsage: DelegatedWarmUsage = {
 			provider: response.provider,
 			model: response.responseModel ?? response.model,
 			usage: response.usage,
-			requestStartedAt: run.request.startedAt,
+			requestStartedAt: request.startedAt,
 			attemptedAt,
-			cancelled: !current || run.controller.signal.aborted,
+			cancelled,
 		};
 
-		this.settlePending(run, replayCharge(run.plan, response.usage));
+		request.recordUsage(failed ? { ...warmUsage, failed: true } : warmUsage);
 
-		const wait = this.waits.get(run.source.captureId);
+		if (!this.valid(run)) return;
 
-		if (wait && !failed) wait.lastWarmAttemptAt = Math.max(wait.lastWarmAttemptAt ?? attemptedAt, attemptedAt);
-
-		run.request.recordUsage(failed ? { ...warmUsage, failed: true } : warmUsage);
-
-		if (!current && !failed && this.run && this.run.source.captureId === run.source.captureId) {
-			this.reconcileFreshness(this.run, attemptedAt);
-		}
+		if (failed) this.cancel("replay-failed");
+		else this.schedule(run, attemptedAt);
 	}
 
-	private settlePending(run: WarmRun, costUsd: number) {
-		const wait = this.waits.get(run.source.captureId);
-
-		if (!wait) return;
+	private settleReplay(wait: WaitLedger, chargeUsd: number, warmedAt?: number) {
 		delete wait.pendingUsd;
-		wait.spentUsd += costUsd;
+		wait.spentUsd += chargeUsd;
+
+		if (warmedAt !== undefined) wait.lastWarmAttemptAt = Math.max(wait.lastWarmAttemptAt ?? warmedAt, warmedAt);
+		this.resumeParked(wait);
 	}
 
-	private reconcileFreshness(current: WarmRun, attemptedAt: number) {
-		if (this.run !== current) return;
-		current.nextWarmAt = Math.max(current.nextWarmAt, attemptedAt + current.plan.intervalMs);
-		current.cacheExpiresAt = Math.max(current.cacheExpiresAt, attemptedAt + current.plan.ttlMs);
+	private resumeParked(wait: WaitLedger) {
+		const { run } = this;
 
-		if (!current.timer) return;
-		current.timer();
-		this.currentStatus = {
-			state: "scheduled",
-			nextWarmAt: current.nextWarmAt,
-			expiresAt: current.expiresAt,
-		};
-		current.timer = this.clock.after(Math.max(0, current.nextWarmAt - this.clock.now()), () => {
-			void this.refresh(current);
-		});
-	}
+		if (run?.wait !== wait || run.refreshing) return;
+		const warmedAt = wait.lastWarmAttemptAt;
 
-	private reconcileLateFreshness(run: WarmRun, attemptedAt: number) {
-		if (this.run && this.run !== run && this.run.source.captureId === run.source.captureId) {
-			this.reconcileFreshness(this.run, attemptedAt);
+		if (warmedAt !== undefined) {
+			run.nextWarmAt = Math.max(run.nextWarmAt, warmedAt + run.plan.intervalMs);
+			run.cacheExpiresAt = Math.max(run.cacheExpiresAt, warmedAt + run.plan.ttlMs);
 		}
+
+		this.arm(run);
 	}
 }

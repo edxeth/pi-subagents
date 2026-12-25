@@ -4,21 +4,7 @@ import { matchesKey } from "@earendil-works/pi-tui";
 import { traceSubagentLaunch } from "../launch/process/trace.ts";
 import type { DelegatedCacheWarmer, DelegatedWarmRequest } from "./delegated-cache-warmer.ts";
 
-interface SettledEvent {
-	type: "agent_settled";
-	aborted?: unknown;
-}
-
-function reportsAbort(event: SettledEvent) {
-	return Boolean(event.aborted);
-}
-
-export function registerCacheWarmingLifecycle(
-	pi: Pick<ExtensionAPI, "on">,
-	warmer: DelegatedCacheWarmer,
-	lifetime: AbortSignal,
-	isLegacyCoordinatorStop: () => boolean,
-) {
+export function registerCacheWarmingLifecycle(pi: Pick<ExtensionAPI, "on">, warmer: DelegatedCacheWarmer) {
 	let captured: DelegatedWarmRequest | undefined;
 	let acceptingRequests = false;
 	let runActive = false;
@@ -61,7 +47,6 @@ export function registerCacheWarmingLifecycle(
 
 		for (const unsubscribe of unsubscribeEvents) unsubscribe();
 		unsubscribeEvents.length = 0;
-		lifetime.removeEventListener("abort", dispose);
 	}
 
 	unsubscribeEvents.push(
@@ -92,7 +77,7 @@ export function registerCacheWarmingLifecycle(
 			acceptingRequests = false;
 			runActive = false;
 
-			if (reportsAbort(event)) {
+			if (event.aborted) {
 				invalidate("aborted");
 
 				return;
@@ -129,14 +114,7 @@ export function registerCacheWarmingLifecycle(
 		pi.on("session_tree", invalidateOn("session_tree")),
 		pi.on("session_before_switch", invalidateOn("session_before_switch")),
 		pi.on("session_before_fork", invalidateOn("session_before_fork")),
-		pi.on("session_shutdown", (event) => {
-			if (!event.reason && isLegacyCoordinatorStop()) return;
-			dispose();
-		}),
 	);
-	lifetime.addEventListener("abort", dispose, { once: true });
-
-	if (lifetime.aborted) dispose();
 
 	return {
 		invalidate,
@@ -163,10 +141,10 @@ export function registerCacheWarmingLifecycle(
 				warmSent = false;
 				captured = {
 					...request,
-					replay: (limits) => {
+					replay: (signal) => {
 						warmSent = true;
 
-						return request.replay(limits);
+						return request.replay(signal);
 					},
 					isCurrent: () => {
 						if (

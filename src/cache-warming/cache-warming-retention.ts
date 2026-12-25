@@ -17,11 +17,7 @@ const CACHE_BLOCK_SCHEMA = Type.Object({ cache_control: Type.Optional(Type.Unkno
 
 const CACHE_CONTROL_SCHEMA = Type.Object({ type: Type.Optional(Type.Unknown()), ttl: Type.Optional(Type.Unknown()) });
 
-export type ProviderPayload = Static<typeof PROVIDER_PAYLOAD_SCHEMA>;
-
-export function isProviderPayload(value: unknown): value is ProviderPayload {
-	return Value.Check(PROVIDER_PAYLOAD_SCHEMA, value);
-}
+type ProviderPayload = Static<typeof PROVIDER_PAYLOAD_SCHEMA>;
 
 function collectAnthropicBlocks(body: ProviderPayload) {
 	const blocks: ProviderPayload[] = [body];
@@ -79,19 +75,18 @@ function anthropicRetention(body: ProviderPayload) {
 	return tiers.size === 0 ? "none" : tiers.size === 1 ? [...tiers][0] : undefined;
 }
 
-function configuredCacheRetention(
-	getProviderEnvValue: NativeCacheSupport["getProviderEnvValue"],
-	options: ModelsSimpleStreamOptions,
-) {
+type ProviderEnvReader = NativeCacheSupport["getProviderEnvValue"];
+
+function configuredCacheRetention(options: ModelsSimpleStreamOptions, getProviderEnvValue: ProviderEnvReader) {
 	const configured = getProviderEnvValue("PI_CACHE_RETENTION", options.env);
 
 	return options.cacheRetention ?? (configured === "long" ? "long" : "short");
 }
 
 function openaiRetention(
-	getProviderEnvValue: NativeCacheSupport["getProviderEnvValue"],
-	options: ModelsSimpleStreamOptions,
 	body: ProviderPayload,
+	options: ModelsSimpleStreamOptions,
+	getProviderEnvValue: ProviderEnvReader,
 ) {
 	if (body.prompt_cache_retention === "24h") return "long";
 
@@ -99,22 +94,36 @@ function openaiRetention(
 
 	if (body.prompt_cache_retention !== undefined) return undefined;
 
-	return configuredCacheRetention(getProviderEnvValue, options);
+	return configuredCacheRetention(options, getProviderEnvValue);
+}
+
+export type OutgoingPayload = Parameters<NonNullable<ModelsSimpleStreamOptions["onPayload"]>>[0];
+
+type RetentionReader = (
+	body: ProviderPayload,
+	options: ModelsSimpleStreamOptions,
+	getProviderEnvValue: ProviderEnvReader,
+) => CacheRetention | undefined;
+
+const RETENTION_READERS: ReadonlyMap<Api, RetentionReader> = new Map<Api, RetentionReader>([
+	["anthropic-messages", anthropicRetention],
+	["openai-responses", openaiRetention],
+	["openai-completions", openaiRetention],
+]);
+
+export function encodesReadableRetention(api: Api) {
+	return RETENTION_READERS.has(api);
 }
 
 export function outgoingCacheRetention(
-	getProviderEnvValue: NativeCacheSupport["getProviderEnvValue"],
+	getProviderEnvValue: ProviderEnvReader,
 	model: Model<Api>,
 	options: ModelsSimpleStreamOptions,
-	body: ProviderPayload | undefined,
+	payload: OutgoingPayload,
 ) {
 	if (options.cacheRetention === "none") return "none";
 
-	if (!body) return undefined;
+	if (!Value.Check(PROVIDER_PAYLOAD_SCHEMA, payload)) return undefined;
 
-	if (model.api === "anthropic-messages") return anthropicRetention(body);
-
-	if (model.api !== "openai-responses" && model.api !== "openai-completions") return undefined;
-
-	return openaiRetention(getProviderEnvValue, options, body);
+	return RETENTION_READERS.get(model.api)?.(payload, options, getProviderEnvValue);
 }

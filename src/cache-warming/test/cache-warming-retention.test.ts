@@ -3,7 +3,7 @@ import "../../../test/support/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { isProviderPayload, outgoingCacheRetention as resolveRetention } from "../cache-warming-retention.ts";
+import { outgoingCacheRetention as resolveRetention } from "../cache-warming-retention.ts";
 import { loadNativeCacheSupport } from "../cache-warming-runtime.ts";
 
 const compatibility = loadNativeCacheSupport();
@@ -61,8 +61,8 @@ void test("mixed or unrecognized cache controls do not guess a lifetime", () => 
 	);
 	assert.equal(outgoingCacheRetention(model, {}, { cache_control: { type: "ephemeral", ttl: "10m" } }), undefined);
 	assert.equal(outgoingCacheRetention(model, {}, { cache_control: { type: "unknown" } }), undefined);
-	assert.equal(isProviderPayload(null), false);
-	assert.equal(isProviderPayload([]), false);
+	assert.equal(outgoingCacheRetention(model, {}, null), undefined);
+	assert.equal(outgoingCacheRetention(model, {}, []), undefined);
 	assert.equal(outgoingCacheRetention(model, {}, undefined), undefined);
 	assert.equal(
 		outgoingCacheRetention(

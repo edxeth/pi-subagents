@@ -1,21 +1,10 @@
-import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import type { Api, Model, Usage } from "@earendil-works/pi-ai";
-import { createCacheWarmPlanner } from "../../src/cache-warming/cache-warming-policy.ts";
-import { loadNativeCacheSupport } from "../../src/cache-warming/cache-warming-runtime.ts";
-import {
-	DelegatedCacheWarmer,
-	type DelegatedWarmRequest,
-	type DelegatedWarmUsage,
-} from "../../src/cache-warming/delegated-cache-warmer.ts";
-import { delegatedWorkCount, outstandingWork, subscribeRunning } from "../../src/child-run/outstanding-work.ts";
+import { planDelegatedCacheWarm } from "../../src/cache-warming/cache-warming-policy.ts";
+import type { DelegatedWarmUsage } from "../../src/cache-warming/cache-warming-usage.ts";
+import { DelegatedCacheWarmer, type DelegatedWarmRequest } from "../../src/cache-warming/delegated-cache-warmer.ts";
+import { outstandingWork } from "../../src/child-run/outstanding-work.ts";
 import type { RunningSubagent } from "../../src/types.ts";
-
-const compatibility = loadNativeCacheSupport();
-
-assert.ok(compatibility.kind === "supported", "the test SDK must support native cache policy reuse");
-
-const planDelegatedCacheWarm = createCacheWarmPlanner(compatibility.native);
 
 const model: Model<Api> = {
 	id: "offline",
@@ -37,8 +26,7 @@ const tightBudgetModel: Model<Api> = { ...model, cost: { ...model.cost, cacheWri
 
 const midBudgetModel: Model<Api> = { ...model, cost: { ...model.cost, cacheWrite: 1.75 } };
 
-const shortPlan = (costModel: Model<Api>) =>
-	planDelegatedCacheWarm(costModel, { retention: "short", replay: "supported" }, 200_000);
+const shortPlan = (costModel: Model<Api>) => planDelegatedCacheWarm(costModel, { retention: "short" }, 200_000);
 
 const zeroUsage: Usage = {
 	input: 0,
@@ -106,8 +94,6 @@ function harness(t: TestContext) {
 	const calls: Array<{
 		at: number;
 		signal: AbortSignal;
-		maxTokens: number;
-		maxRetries: number;
 	}> = [];
 
 	const recorded: DelegatedWarmUsage[] = [];
@@ -115,12 +101,6 @@ function harness(t: TestContext) {
 	const warmer = new DelegatedCacheWarmer({
 		getMode: () => control.mode,
 		isIdle: () => control.idle,
-		work: {
-			get delegatedRunningCount() {
-				return delegatedWorkCount();
-			},
-			subscribeRunning,
-		},
 	});
 
 	const request: DelegatedWarmRequest = {
@@ -130,8 +110,8 @@ function harness(t: TestContext) {
 		plan: shortPlan(model),
 		isCurrent: () => control.current,
 		decide: async () => "warm",
-		replay: async (options) => {
-			calls.push({ at: Date.now(), ...options });
+		replay: async (signal) => {
+			calls.push({ at: Date.now(), signal });
 
 			return {
 				provider: model.provider,

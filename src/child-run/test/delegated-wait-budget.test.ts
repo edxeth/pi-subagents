@@ -86,8 +86,8 @@ void test("a late charged response is accounted and cannot rearm past the wait b
 	const request: DelegatedWarmRequest = {
 		...h.request,
 		plan: shortPlan(tightBudgetModel),
-		replay: async (options) => {
-			const result = await h.request.replay(options);
+		replay: async (signal) => {
+			const result = await h.request.replay(signal);
 			await waiting;
 
 			return result;
@@ -117,8 +117,8 @@ void test("an actual charge above the estimate overshoots the budget once and th
 	outstandingWork.running.set("one", child("one"));
 	h.warmer.start({
 		...h.request,
-		replay: async (options) => {
-			const result = await h.request.replay(options);
+		replay: async (signal) => {
+			const result = await h.request.replay(signal);
 
 			return { ...result, usage: { ...usage, cost: { ...usage.cost, total: 1.2 } } };
 		},
@@ -143,8 +143,8 @@ void test("an unresolved replay reserves its estimate across cancellation", asyn
 	const request: DelegatedWarmRequest = {
 		...h.request,
 		plan: shortPlan(tightBudgetModel),
-		replay: async (options) => {
-			const result = await h.request.replay(options);
+		replay: async (signal) => {
+			const result = await h.request.replay(signal);
 			await waiting;
 
 			return result;
@@ -190,8 +190,8 @@ for (const free of [false, true]) {
 
 				return "warm";
 			},
-			replay: async (options) => {
-				const result = await h.request.replay(options);
+			replay: async (signal) => {
+				const result = await h.request.replay(signal);
 				await waiting;
 
 				return result;
@@ -234,8 +234,8 @@ void test("a late charge landing while a re-armed wait waits stops its dispatch"
 	const request: DelegatedWarmRequest = {
 		...h.request,
 		plan: shortPlan(midBudgetModel),
-		replay: async (options) => {
-			const result = await h.request.replay(options);
+		replay: async (signal) => {
+			const result = await h.request.replay(signal);
 
 			if (h.calls.length === 1) await warm1;
 
@@ -269,8 +269,8 @@ void test("an all-zero usage response charges the estimate but keeps the returne
 	const request: DelegatedWarmRequest = {
 		...h.request,
 		plan: shortPlan(tightBudgetModel),
-		replay: async (options) => {
-			const result = await h.request.replay(options);
+		replay: async (signal) => {
+			const result = await h.request.replay(signal);
 
 			return { ...result, usage: zeroUsage };
 		},
@@ -301,8 +301,8 @@ for (const rearmDelay of [0, 40_000]) {
 
 		const request: DelegatedWarmRequest = {
 			...h.request,
-			replay: async (options) => {
-				const result = await h.request.replay(options);
+			replay: async (signal) => {
+				const result = await h.request.replay(signal);
 
 				if (h.calls.length === 1) await warm1;
 
@@ -385,8 +385,8 @@ void test("a one-token response is reported usage priced at its returned cost, n
 	const request: DelegatedWarmRequest = {
 		...h.request,
 		plan: shortPlan(tightBudgetModel),
-		replay: async (options) => {
-			const result = await h.request.replay(options);
+		replay: async (signal) => {
+			const result = await h.request.replay(signal);
 
 			return {
 				...result,
@@ -426,8 +426,8 @@ void test("a replay that settles after the replacement's window catches up immed
 
 	const request: DelegatedWarmRequest = {
 		...h.request,
-		replay: async (options) => {
-			const result = await h.request.replay(options);
+		replay: async (signal) => {
+			const result = await h.request.replay(signal);
 			await warm1;
 
 			return result;
@@ -483,8 +483,8 @@ void test("a rejected replay keeps its estimated exposure against the budget", a
 	const request: DelegatedWarmRequest = {
 		...h.request,
 		plan: shortPlan(tightBudgetModel),
-		replay: async (options) => {
-			h.calls.push({ at: Date.now(), ...options });
+		replay: async (signal) => {
+			h.calls.push({ at: Date.now(), signal });
 			throw new Error("network failed");
 		},
 	};
@@ -525,8 +525,8 @@ for (const reason of [
 
 		const request: DelegatedWarmRequest = {
 			...h.request,
-			replay: async (options) => {
-				const response = await h.request.replay(options);
+			replay: async (signal) => {
+				const response = await h.request.replay(signal);
 				await pending;
 
 				return reason === "failed-response" ? { ...response, stopReason: "error" } : response;

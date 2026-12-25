@@ -7,16 +7,26 @@ import type {
 	ExtensionRunner,
 	SessionEntry,
 } from "@earendil-works/pi-coding-agent";
+import type { Usage } from "@earendil-works/pi-ai";
 import type { Component } from "@earendil-works/pi-tui";
-import { Type } from "typebox";
+import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import { resolveSessionCachePath } from "../cache-paths.ts";
 import type { NativeCacheSupport } from "./cache-warming-runtime.ts";
-import type { DelegatedWarmUsage } from "./delegated-cache-warmer.ts";
 
 const USAGE_ENTRY = "subagent_cache_warm_usage";
 
 const BILLED_AFTER_WAIT_ENDED_KIND = "cache_warm_cancelled";
+
+export interface DelegatedWarmUsage {
+	readonly provider: string;
+	readonly model: string;
+	readonly usage: Usage;
+	readonly requestStartedAt: number;
+	readonly attemptedAt: number;
+	readonly cancelled: boolean;
+	readonly failed?: true;
+}
 
 export interface CacheWarmTranscript {
 	getBranch(): readonly SessionEntry[];
@@ -34,25 +44,23 @@ type WarmNotice = { kind: "warmed"; cost: number } | { kind: "unknown" } | undef
 
 const COUNTER_SCHEMA = Type.Optional(Type.Union([Type.Number(), Type.Null()]));
 
+const STORED_USAGE_SCHEMA = Type.Object({
+	input: COUNTER_SCHEMA,
+	output: COUNTER_SCHEMA,
+	cacheRead: COUNTER_SCHEMA,
+	cacheWrite: COUNTER_SCHEMA,
+	reasoning: COUNTER_SCHEMA,
+	totalTokens: COUNTER_SCHEMA,
+	cost: Type.Object({ total: Type.Number() }),
+});
+
 const WARM_USAGE_SCHEMA = Type.Object({
 	cancelled: Type.Optional(Type.Boolean()),
 	failed: Type.Optional(Type.Boolean()),
-	usage: Type.Object({
-		input: COUNTER_SCHEMA,
-		output: COUNTER_SCHEMA,
-		cacheRead: COUNTER_SCHEMA,
-		cacheWrite: COUNTER_SCHEMA,
-		reasoning: COUNTER_SCHEMA,
-		totalTokens: COUNTER_SCHEMA,
-		cost: Type.Object({ total: Type.Number() }),
-	}),
+	usage: STORED_USAGE_SCHEMA,
 });
 
-type TokenCounters = Partial<
-	Record<"input" | "output" | "cacheRead" | "cacheWrite" | "reasoning" | "totalTokens", number | null>
->;
-
-function reportsTokens(usage: TokenCounters) {
+export function reportsTokens(usage: Static<typeof STORED_USAGE_SCHEMA>) {
 	return [usage.input, usage.output, usage.cacheRead, usage.cacheWrite, usage.reasoning, usage.totalTokens].some(
 		(tokens) => Number.isFinite(tokens) && (tokens ?? 0) > 0,
 	);
@@ -206,27 +214,19 @@ export function createCacheWarmUsageRecorder(
 
 	return {
 		record(entry: DelegatedWarmUsage) {
-			let persisted = false;
-
 			if (!closed && ctx.sessionManager.getSessionId() === sessionId) {
 				try {
 					persistWarm(pi, entry);
-					persisted = true;
+
+					return;
 				} catch {}
 			}
 
-			if (!persisted) {
-				mkdirSync(dirname(lateUsagePath), { recursive: true, mode: 0o700 });
-				appendFileSync(lateUsagePath, `${JSON.stringify(entry)}\n`, {
-					mode: 0o600,
-				});
-				writeNotice(`Cache refresh usage saved to ${lateUsagePath}\n`);
-
-				return;
-			}
+			mkdirSync(dirname(lateUsagePath), { recursive: true, mode: 0o700 });
+			appendFileSync(lateUsagePath, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
+			writeNotice(`Cache refresh usage saved to ${lateUsagePath}\n`);
 		},
 		close() {
-			if (closed) return;
 			closed = true;
 		},
 	};
