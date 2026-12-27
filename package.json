@@ -22,7 +22,7 @@
 		"check:dead-code": "fallow dead-code --fail-on-issues",
 		"size": "node scripts/check-file-sizes.mjs",
 		"prepare": "node scripts/install-git-hooks.mjs",
-		"verify": "npm run lint && npm run format:check && npm run check:dead-code && npm run size && npm test",
+		"verify": "npm run lint && npm run format:check && npm run check:dead-code && npm run size && npm test && bun test src/cache-warming/test/cache-warming-compatibility.test.ts",
 		"verify:fast": "npm run lint && npm run format:check && npm run check:dead-code && npm run size && npm run test:fast",
 		"test:cache-warming-sdk": "node scripts/test-cache-warming-sdk.mjs",
 		"test:e2e-live-builtin-tools": "node scripts/test-e2e-live-builtin-tools.mjs",

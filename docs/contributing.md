@@ -12,7 +12,7 @@ Run `npm test` once first, because it records which test files are fast. Before 
 
 | Command | What it runs |
 | --- | --- |
-| `npm run verify` | All static checks, then all tests. It stops at the first step that fails. |
+| `npm run verify` | All static checks, then all tests on Node and the cache-warming compatibility tests on Bun. It stops at the first step that fails. |
 | `npm run verify:fast` | All static checks, then the fast tests. Use it while you work. |
 | `npm test` | Every `*.test.ts` file under `test`, and those in the `test` folders under `src` |
 | `npm run test:fast` | The test files that took under 4 seconds in the last `npm test` |

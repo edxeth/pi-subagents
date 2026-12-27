@@ -61,7 +61,9 @@ const PROVIDER_ENV_MODULE_SCHEMA = Type.Object({
 	getProviderEnvValue: Type.Function([Type.String(), Type.Unknown()], Type.Union([Type.String(), Type.Undefined()])),
 });
 
-const NODE_MODULE_SCHEMA = Type.Object({ findPackageJSON: CALLABLE_SCHEMA });
+const BUN_RESOLVER_SCHEMA = Type.Object({
+	resolveSync: Type.Function([Type.String(), Type.String()], Type.String()),
+});
 
 const PACKAGE_MANIFEST_SCHEMA = Type.Object({ version: Type.Literal(VERSION) });
 
@@ -134,19 +136,27 @@ function loadCacheHelperModules(packageDir: string, nativeRequire: ReturnType<ty
 	return loaded;
 }
 
-function loadProviderEnvHelper(packageDir: string, nativeRequire: ReturnType<typeof nodeModule.createRequire>) {
-	if (!Value.Check(NODE_MODULE_SCHEMA, nodeModule)) {
-		return unavailable("The Node package resolver is unavailable.");
+function providerDistDir(packageDir: string) {
+	const ai = "@earendil-works/pi-ai";
+
+	// WARNING: require.resolve misses pi-ai's import-only entry. Resolve from Pi, not the extension.
+	if (process.versions.bun) {
+		const bun = Object.getOwnPropertyDescriptor(globalThis, "Bun")?.value;
+
+		return Value.Check(BUN_RESOLVER_SCHEMA, bun) ? dirname(bun.resolveSync(ai, packageDir)) : undefined;
 	}
 
-	const aiManifest = nodeModule.findPackageJSON(
-		"@earendil-works/pi-ai",
-		pathToFileURL(join(packageDir, "package.json")),
-	);
+	const manifest = nodeModule.findPackageJSON(ai, pathToFileURL(join(packageDir, "package.json")));
 
-	if (!aiManifest) return unavailable("Pi's provider helpers could not be located.");
+	return manifest && join(dirname(manifest), "dist");
+}
 
-	const env = nativeRequire(join(dirname(aiManifest), "dist/utils/provider-env.js"));
+function loadProviderEnvHelper(packageDir: string, nativeRequire: ReturnType<typeof nodeModule.createRequire>) {
+	const dist = providerDistDir(packageDir);
+
+	if (!dist) return unavailable("Pi's provider helpers could not be located.");
+
+	const env = nativeRequire(join(dist, "utils/provider-env.js"));
 
 	if (!Value.Check(PROVIDER_ENV_MODULE_SCHEMA, env)) {
 		return unavailable("Pi's provider environment helper is unavailable.");

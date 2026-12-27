@@ -85,6 +85,8 @@ A launch on any other model fails. To ignore every request for another model, se
 
 With Pi 1.8.0 or later, the cost in the footer and in `/session` includes your children, except for the agents described in [Run several attempts and keep the best one](llm-as-a-verifier.md).
 
+Cache warming works whether you start Pi with Node or Bun. No runtime setting is needed.
+
 After a long wait for a child, the parent's next answer can cost more. With `"cacheWarming": "streaming"` in `~/.pi/agent/settings.json`, Pi sends paid requests while children or background jobs run, for up to an hour, to keep that answer cheaper.
 
 ## Use agents in a script
