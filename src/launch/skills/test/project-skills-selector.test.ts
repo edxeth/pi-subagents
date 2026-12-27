@@ -1,4 +1,14 @@
-import { assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../../../../test/support/index.ts";
+import {
+	afterEach,
+	assert,
+	beforeEach,
+	createTestDir,
+	describe,
+	it,
+	join,
+	mkdirSync,
+	writeFileSync,
+} from "../../../../test/support/index.ts";
 import { buildSkillLaunchPlanForTest } from "../../../../test/support/project.ts";
 import { buildSourceSkillLaunchArgs } from "../skills.ts";
 import { getPersistedSessionParityArgs } from "../../prep.ts";
@@ -55,6 +65,15 @@ function writeInertProjectSettings(f: ReturnType<typeof fixture>) {
 }
 
 void describe("skills: @project selector", () => {
+	const savedHome = process.env.HOME;
+	beforeEach(() => {
+		process.env.HOME = createTestDir();
+	});
+	afterEach(() => {
+		if (savedHome === undefined) delete process.env.HOME;
+		else process.env.HOME = savedHome;
+	});
+
 	void it("adds the project-scope skills from .pi/skills and .agents/skills to named skills, without global ones", async () => {
 		const f = fixture();
 		const torpathy = f.global("torpathy");
