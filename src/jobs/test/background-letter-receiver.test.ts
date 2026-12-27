@@ -110,8 +110,7 @@ void describe("a child's receiver acts on a background letter by its state (plan
 
 		const prompting = h.session.prompt("Run it.");
 
-		await h.running();
-		const first = h.send({ body: "" });
+		const first = await h.sendMove("");
 
 		assert.equal((await h.moveReceipt(first.id)).kind, "moved");
 		await h.until(() => h.requests.length === 2);
@@ -148,8 +147,7 @@ void describe("a child's receiver acts on a background letter by its state (plan
 
 		const prompting = h.session.prompt("Run it.");
 
-		await h.running();
-		const sent = h.send({ body: "" });
+		const sent = await h.sendMove("");
 		const moved = await h.moveReceipt(sent.id);
 
 		assert.ok(moved.kind === "moved");
@@ -169,8 +167,7 @@ void describe("a child's receiver acts on a background letter by its state (plan
 
 		const prompting = h.session.prompt("Run them.");
 
-		await h.running();
-		const sent = h.send({ body: "move the first" });
+		const sent = await h.sendMove("move the first");
 
 		assert.equal((await h.moveReceipt(sent.id)).kind, "moved");
 		await h.until(() => listForegroundCalls()[0]?.callId === "call-2");
@@ -198,12 +195,11 @@ void describe("a child's receiver acts on a background letter by its state (plan
 
 		const prompting = h.session.prompt("Run them.");
 
-		await h.running();
-		const first = h.send({ body: "move it" });
+		const first = await h.sendMove("move it");
 
 		assert.equal((await h.moveReceipt(first.id)).kind, "moved");
 		await h.until(() => listForegroundCalls()[0]?.callId === "call-2");
-		const again = h.send({ body: "move it" });
+		const again = await h.sendMove("move it");
 		const moved = await h.moveReceipt(again.id);
 
 		assert.ok(moved.kind === "moved", JSON.stringify(moved));
@@ -330,8 +326,7 @@ void describe("a child's receiver acts on a background letter by its state (plan
 
 		const prompting = h.session.prompt("Run it.");
 
-		await h.running();
-		const sent = h.send({ body: "from the overlay", origin: "operator" });
+		const sent = await h.sendMove("from the overlay", "operator");
 
 		assert.equal((await h.moveReceipt(sent.id)).kind, "moved");
 		await prompting;

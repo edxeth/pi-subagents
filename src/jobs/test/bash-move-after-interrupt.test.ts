@@ -15,8 +15,7 @@ void describe("an interrupt after a background move (ADR 0011, plan risk 6)", ()
 
 		const prompting = h.session.prompt("Run it.");
 
-		await h.running();
-		const move = h.send({ body: "" });
+		const move = await h.sendMove("");
 		const moved = await h.moveReceipt(move.id);
 
 		assert.ok(moved.kind === "moved", JSON.stringify(moved));

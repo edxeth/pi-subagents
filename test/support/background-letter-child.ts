@@ -94,6 +94,14 @@ export async function backgroundLetterChild(
 
 			return sent;
 		},
+		async sendMove(body: string, origin?: Letter["origin"]) {
+			const [call] = await h.running();
+
+			if (!call) throw new Error("Cannot send a move without a running call.");
+			await h.until(() => Date.now() > call.startedAt);
+
+			return this.send({ body, origin });
+		},
 		async receipt(id: string) {
 			let receipt: Receipt | undefined;
 
