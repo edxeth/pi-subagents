@@ -1,4 +1,4 @@
-import { reportPhaseStartsAt } from "../../launch-contract/limit-instants.ts";
+import { reportPhaseStartsAt, timeLimitAt } from "../../launch-contract/limit-instants.ts";
 import { armDeadline, type DeadlineTimer } from "../../process/deadline-timer.ts";
 import { hasSubagentExitSidecar } from "../../session/exit-sidecar.ts";
 import type { RunningSubagent } from "../../types.ts";
@@ -37,7 +37,14 @@ function createReportPhaseLook(running: RunningSubagent) {
 
 			return now - lateLookAt >= SECOND_LOOK_MS;
 		},
-		earliestNextLook: () => (lateLookAt === undefined || running.reportPhaseOpen ? 0 : lateLookAt + SECOND_LOOK_MS),
+		// WARNING: never later than the time limit itself, which nothing extends.
+		earliestNextLook() {
+			const timeoutSeconds = running.timeoutBudget?.timeoutSeconds;
+
+			if (!timeoutSeconds || lateLookAt === undefined || running.reportPhaseOpen) return 0;
+
+			return Math.min(lateLookAt + SECOND_LOOK_MS, timeLimitAt(running.startTime, timeoutSeconds));
+		},
 	};
 }
 

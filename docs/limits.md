@@ -25,7 +25,7 @@ With `idle-timeout`, a child that hangs gets a message that says what was silent
 | A `bash` command | It moves to the background and keeps running. The child gets its result when it ends. |
 | Another action, or a command that cannot move | It is cancelled, together with the actions that run beside it. |
 | The model, which sends no answer | The request is cancelled, and the child continues with the message. |
-| Pi, while it summarizes the conversation or waits to repeat a failed request | Nothing until the limit has passed three times. Then it is cancelled, and the child continues with the message. |
+| Pi, while it summarizes the conversation or waits to repeat a failed request | Nothing until this has lasted three times the limit, and at least 15 minutes. Then it is cancelled, and the child continues with the message. |
 | Nothing but background jobs is left | The jobs keep running, and the child is woken. |
 
 If the command was one step of a script that the child runs through the `codemode` tool, the rest of that script does not run. The message says so, and the child has to do the remaining steps itself.
@@ -43,6 +43,8 @@ A slow command survives the limit, so `idle-timeout` can be shorter than your sl
 ### When a child is frozen
 
 A child whose process no longer reacts cannot act on its own limit. Its parent then gets an alert, at most a minute after the limit. If the child shows no sign of life for one more full limit, it is stopped. In the example, the alert comes after 11 minutes and the stop after 21.
+
+The same happens to a child that cannot go on although its process runs: its model gave no answer three times in a row, or something that it runs ignores being cancelled. If the model answers before the stop, the child continues.
 
 The alert comes even if you turned off [alerts about silent children](observing.md#get-an-alert-about-a-stuck-child). A parent that waits for the child (`async: false`) gets no alert, but it does get the result after the stop.
 
@@ -64,7 +66,7 @@ To send the message earlier, set `timeout-warn-threshold: 60%`. To turn it off, 
 | --- | --- |
 | `completed`, `but its time limit ended it` | The child wrote its report in the last minutes. The report can be partial, so check what is left. |
 | `ran out of time` | The child was stopped at its `timeout`. |
-| `gave no sign of life` | The child was frozen and was stopped. |
+| `gave no sign of life` | The child was frozen, or its model no longer answered, and it was stopped. |
 
 A child that was stopped returns at most its last text, and the result names what was still running. If there is no text, `/subagents` shows the path of the file that holds the child's whole conversation.
 

@@ -20,7 +20,7 @@ import { createIdleLimit } from "./idle-limit.ts";
 import { type LimitClock, SYSTEM_LIMIT_CLOCK } from "./limit-clock.ts";
 import { isLimitMessage, type LimitMessage } from "./limit-message.ts";
 import { childLimitsState, startSessionState } from "./limits-state.ts";
-import { SILENT_REQUESTS_WITH_SIGNS, STILL_LIMITS_BEFORE_CANCEL, trackRunActivity } from "./run-activity.ts";
+import { SILENT_REQUESTS_WITH_SIGNS, stillLimitsBeforeCancel, trackRunActivity } from "./run-activity.ts";
 import { createWholeRunLimit } from "./whole-run-limit.ts";
 
 export interface ChildLimitsDeps {
@@ -203,7 +203,10 @@ export function installChildLimits(pi: ExtensionAPI, deps: ChildLimitsDeps) {
 		const interrupt = settledByInterrupt(event);
 
 		if (interrupt?.by === "limit") {
-			if (state.silentRequests < SILENT_REQUESTS_WITH_SIGNS && state.stillLimits <= STILL_LIMITS_BEFORE_CANCEL) {
+			const cameBack =
+				idleTimeoutSeconds !== null && state.stillLimits > stillLimitsBeforeCancel(idleTimeoutSeconds * MS_PER_SECOND);
+
+			if (state.silentRequests < SILENT_REQUESTS_WITH_SIGNS && !cameBack) {
 				state.signsWithheld = false;
 				signOfLife.sign();
 			}

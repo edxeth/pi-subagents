@@ -1,6 +1,5 @@
 import { rmSync } from "node:fs";
-import { forgetLauncherLink } from "../../process/launcher-link.ts";
-import { STOP_ESCALATION_MS } from "../../process/process-group-stop.ts";
+import { forgetLauncherLink, LAUNCHER_KILL_GRACE_MS } from "../../process/launcher-link.ts";
 import { traceSubagentLaunch } from "../../trace.ts";
 import { consumeSubagentExitSignal } from "../../session/exit-sidecar.ts";
 import type { PollResult } from "../../mux/poll.ts";
@@ -74,7 +73,7 @@ function createLimitStop(running: RunningSubagent, runtime: InteractiveWatchRunt
 
 			if (ended) return;
 
-			if (closed) reportTimer = setTimeout(settleUnconfirmed, STOP_ESCALATION_MS + LAUNCHER_REPORT_MARGIN_MS);
+			if (closed) reportTimer = setTimeout(settleUnconfirmed, LAUNCHER_KILL_GRACE_MS + LAUNCHER_REPORT_MARGIN_MS);
 			else settleUnconfirmed();
 		},
 		dispose() {

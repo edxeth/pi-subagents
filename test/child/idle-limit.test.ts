@@ -401,6 +401,34 @@ void describe("a subagent whose session stands still at its idle limit (ADR 0012
 		);
 	});
 
+	void it("gives a compaction 15 minutes at a short idle limit, because it can be slow and healthy", async (t) => {
+		const minute = 60;
+
+		const h = await limitedChildSession(t, (_request, index) => (index === 1 ? SILENT : done("went on")), {
+			idleSeconds: minute,
+			recovery: { contextTokens: (index) => (index === 0 ? FULL_CONTEXT : 1) },
+		});
+
+		const prompting = h.session.prompt("Work.");
+
+		await h.until(() => h.session.isCompacting && h.requests.length === 2);
+
+		for (let passed = 1; passed < 15; passed++) {
+			const before = h.stamp();
+
+			h.clock.skip(minute);
+			// oxlint-disable-next-line eslint/no-await-in-loop -- Each limit passes after the one before it.
+			await h.until(() => h.stamp() !== before);
+		}
+
+		assert.equal(h.session.isCompacting, true);
+		assert.equal(h.limitMessages().length, 0);
+		h.clock.skip(minute);
+		await prompting;
+		await eventually(() => h.limitMessages().length === 1, "the message about the compaction");
+		assert.match(h.limitMessages()[0] ?? "", /did not finish within 15m/);
+	});
+
 	void it("cancels a compaction that starts again and hangs too, but signs no more until a request completes", async (t) => {
 		const h = await limitedChildSession(
 			t,
@@ -494,6 +522,77 @@ void describe("a subagent whose session stands still at its idle limit (ADR 0012
 		await prompting;
 		await eventually(() => h.shutdowns() === 2, "the pane's own end after the run that went on");
 		assert.equal(h.limitMessages().length, 1);
+	});
+
+	void it("counts a /compact that the operator repeats after stopping it from the start", async (t) => {
+		const h = await limitedChildSession(t, (_request, index) => (index === 0 ? done("Ready.") : SILENT), {
+			...IDLE,
+			pane: { autoExit: false },
+		});
+
+		await h.session.prompt("Hello.");
+		const first = h.session.compact().catch((error: Error) => error);
+
+		await h.until(() => h.requests.length === 2);
+		await passesTwoLimits(h);
+		h.session.abortCompaction();
+		await first;
+		const second = h.session.compact().catch((error: Error) => error);
+
+		await h.until(() => h.requests.length === 3);
+		await passesTwoLimits(h);
+		assert.equal(h.session.isCompacting, true);
+		assert.equal(h.limitMessages().length, 0);
+		h.session.abortCompaction();
+		await second;
+	});
+
+	void it("wakes the agent after a slow handler, also when the operator stopped the summary of a /tree jump before", async (t) => {
+		const reached = createDeferred<void>();
+		const released = createDeferred<void>();
+		let slow = false;
+
+		const slowStart: ExtensionFactory = (pi) => {
+			pi.on("before_agent_start", async () => {
+				if (!slow) return undefined;
+				slow = false;
+				reached.resolve();
+				await released.promise;
+
+				return undefined;
+			});
+		};
+
+		const h = await limitedChildSession(t, (_request, index) => (index === 1 ? SILENT : done("Ready.")), {
+			...IDLE,
+			pane: { autoExit: false },
+			extra: [slowStart],
+		});
+
+		await h.session.prompt("Hello.");
+		const target = h.session.sessionManager.getEntries()[0]?.id;
+
+		assert.ok(target);
+		const jumping = h.session.navigateTree(target, { summarize: true });
+
+		await h.until(() => h.requests.length === 2);
+		h.session.abortBranchSummary();
+		await jumping;
+		slow = true;
+		const prompting = h.session.prompt("Go on.");
+
+		await reached.promise;
+
+		for (let limit = 0; limit < 3; limit++) {
+			h.clock.skip(IDLE_SECONDS);
+			// oxlint-disable-next-line eslint/no-await-in-loop -- Each limit passes after the one before it.
+			await new Promise((resolve) => setImmediate(resolve));
+		}
+
+		assert.equal(interruptPending(), true, "the cancel is the runtime's own, with a message for the agent");
+		released.resolve();
+		await prompting;
+		await eventually(() => h.limitMessages().length === 1, "the message about the standstill");
 	});
 
 	void it("cancels the summary of a /tree jump, which is no run whose end could take a message", async (t) => {

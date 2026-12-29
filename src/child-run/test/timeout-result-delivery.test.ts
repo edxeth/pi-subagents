@@ -62,7 +62,7 @@ void describe("timeout result delivery", () => {
 		assert.doesNotMatch(content, /Background agent exited with code 143/);
 	});
 
-	void it("hands the parent the partial work of a frozen child, which says little about the task", () => {
+	void it("hands the parent the partial work of a child without a sign of life, and does not call every such child frozen", () => {
 		const content = deliver(
 			makeRunning(),
 			makeResult({
@@ -75,7 +75,8 @@ void describe("timeout result delivery", () => {
 
 		assert.match(content, /limit of 3m without activity/);
 		assert.match(content, /Mapped the auth flow; the session layer is untouched\./);
-		assert.match(content, /You can resume it or start a new sub-agent/);
+		assert.match(content, /its process was frozen, its model gave no answer, or/);
+		assert.match(content, /You can resume the sub-agent or start a new one/);
 		assert.doesNotMatch(content, /better to finish the work yourself/);
 	});
 

@@ -19,7 +19,7 @@ interface ShutdownSubagentsOptions {
 	closeSurface?: CloseRunningSurface;
 }
 
-const WORKTREE_CAPTURE_BUDGET_MS = STOP_ESCALATION_MS + STOP_CONFIRM_MS + 4000;
+export const WORKTREE_CAPTURE_BUDGET_MS = STOP_ESCALATION_MS + STOP_CONFIRM_MS + 4000;
 
 async function settleWorktreeRuns(runs: RunningSubagent[], continued: RunningSubagent[], budgetMs: number) {
 	const failures: string[] = [];

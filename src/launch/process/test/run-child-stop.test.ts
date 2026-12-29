@@ -1,5 +1,5 @@
 import type { TestContext } from "node:test";
-import { STOP_VERDICT_MS } from "../../../jobs/background-job-group.ts";
+import { WORKTREE_CAPTURE_BUDGET_MS } from "../../../child-run/shutdown.ts";
 import {
 	followLauncher,
 	forgetLauncherLink,
@@ -54,10 +54,10 @@ void describe("run-child launcher ending its child", { concurrency: true }, () =
 		});
 	}
 
-	void it("lets a child that first stops a stubborn background job quit by itself", async (t) => {
+	void it("lets a child that first ends its own subagents and captures their worktrees quit by itself", async (t) => {
 		const healthy = await startChild(
 			t,
-			`setTimeout(() => process.exit(0), ${STOP_VERDICT_MS})`,
+			`setTimeout(() => process.exit(0), ${WORKTREE_CAPTURE_BUDGET_MS})`,
 			"setInterval(() => {}, 1000);",
 		);
 

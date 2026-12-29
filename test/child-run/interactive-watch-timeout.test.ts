@@ -3,8 +3,12 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { createDeadlineClock } from "../../src/child-run/watch/deadline-clock.ts";
 import { watchSubagentWithRuntime } from "../../src/child-run/watch/interactive-watch.ts";
-import { followLauncher, forgetLauncherLink, openLauncherLink } from "../../src/process/launcher-link.ts";
-import { STOP_ESCALATION_MS } from "../../src/process/process-group-stop.ts";
+import {
+	followLauncher,
+	forgetLauncherLink,
+	LAUNCHER_KILL_GRACE_MS,
+	openLauncherLink,
+} from "../../src/process/launcher-link.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import { writeSubagentProgressSidecar } from "../../src/session/progress-sidecar.ts";
 import { readSubagentTimeoutSidecar } from "../../src/child-run/timeout/timeout-sidecar.ts";
@@ -467,7 +471,7 @@ void describe("interactive watcher timeout outcome", () => {
 	void it("reports an unconfirmed stop when the launcher of a pane closed at its limit never reports an end", async (t) => {
 		const { clock, watching } = await watchLinkedPane(t);
 
-		const result = await clock.settle(watching, 2 * STOP_ESCALATION_MS, "the watch of a silent launcher");
+		const result = await clock.settle(watching, 2 * LAUNCHER_KILL_GRACE_MS, "the watch of a silent launcher");
 
 		assert.equal(result.timedOut, "timeout");
 		assert.equal(result.timeoutKillFailed, true);
@@ -477,7 +481,7 @@ void describe("interactive watcher timeout outcome", () => {
 	void it("reports a confirmed stop when the launcher had to kill the frozen child of a closed pane", async (t) => {
 		const { clock, watching, reportExit } = await watchLinkedPane(t);
 
-		await clock.advance(STOP_ESCALATION_MS);
+		await clock.advance(LAUNCHER_KILL_GRACE_MS);
 		await reportExit(137);
 
 		const result = await clock.settle(watching, 1000, "the watch of an ended launcher");

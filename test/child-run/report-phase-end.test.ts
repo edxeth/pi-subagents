@@ -119,6 +119,16 @@ for (const mode of CHILD_MODES) {
 			assert.equal(readSubagentTimeoutSidecar(child.sessionFile), null);
 		});
 
+		void it("stops a child at its time limit, also when the computer woke up in the last second before it", async (t) => {
+			const child = watchLimitedChild(t, mode, HUNDRED_SECONDS);
+
+			await child.runUntil(70);
+			child.sleepComputer(29.5);
+			await child.settle(5);
+
+			assert.deepEqual(child.stopSeconds, [100]);
+		});
+
 		void it("fails a run that crashes in its report phase, and still writes the verdict", async (t) => {
 			const child = watchLimitedChild(t, mode, BLOCKED);
 

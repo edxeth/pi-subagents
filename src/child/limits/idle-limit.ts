@@ -16,7 +16,7 @@ import { EXEC_COMMAND_TOOL_NAME, SUBAGENT_LAUNCH_TOOL_NAMES } from "../../tools/
 import type { SignOfLife } from "../child-progress-stamp.ts";
 import type { LimitMessage } from "./limit-message.ts";
 import type { ChildLimitsState } from "./limits-state.ts";
-import { STILL_LIMITS_BEFORE_CANCEL } from "./run-activity.ts";
+import { stillLimitsBeforeCancel } from "./run-activity.ts";
 import {
 	type IdleFacts,
 	jobsMessage,
@@ -253,18 +253,28 @@ export function createIdleLimit(deps: IdleLimitDeps) {
 		signOfLife.sign();
 	}
 
-	// WARNING: what still counts here can be Pi at work, such as a long compaction, so it gets three limits before its cancel (ADR 0012).
+	// WARNING: what still counts here can be Pi at work, such as a long compaction, so it gets time before its cancel (ADR 0012).
 	function standStill(ctx: ExtensionContext) {
 		state.stillLimits += 1;
 
-		if (state.stillLimits < STILL_LIMITS_BEFORE_CANCEL) {
+		const cancelAfter = stillLimitsBeforeCancel(limitMs);
+
+		if (state.stillLimits < cancelAfter) {
 			if (!state.signsWithheld) signOfLife.sign();
 
 			return;
 		}
 
 		if (ctx.isIdle()) return;
-		const message = stillnessMessage(state.phase === "compacting", state.stillLimits, factsNow(ctx));
+
+		const message = stillnessMessage(
+			{
+				compacting: state.phase === "compacting",
+				lastedMs: state.stillLimits > cancelAfter ? limitMs : cancelAfter * limitMs,
+				cameBack: state.stillLimits > cancelAfter,
+			},
+			factsNow(ctx),
+		);
 
 		if (state.outsideRun === undefined) {
 			abortRunForLimit(state, ctx, message, now());

@@ -167,8 +167,14 @@ export function silentRequestMessage(silentMs: number, wakeUp: number, facts: Id
 	);
 }
 
-export function stillnessMessage(compacting: boolean, limits: number, facts: IdleFacts) {
-	const lasted = duration(limits * facts.limitMs);
+export interface Standstill {
+	compacting: boolean;
+	lastedMs: number;
+	cameBack: boolean;
+}
+
+export function stillnessMessage({ compacting, lastedMs, cameBack }: Standstill, facts: IdleFacts) {
+	const lasted = duration(lastedMs);
 
 	const what = compacting
 		? `Pi's summary of your conversation did not finish within ${lasted}, so the runtime cancelled it. Your conversation is unchanged.`
@@ -178,7 +184,7 @@ export function stillnessMessage(compacting: boolean, limits: number, facts: Idl
 		[
 			head(facts.limitMs),
 			`${what} Go on where you were.`,
-			...(limits > WAKE_UPS_BEFORE_STOP
+			...(cameBack
 				? ["Until a model request completes, your parent gets no sign of life from you and can stop this run."]
 				: []),
 		].join("\n"),

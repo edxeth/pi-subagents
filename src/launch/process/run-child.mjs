@@ -10,8 +10,8 @@ const START_GATE_POLL_MS = 25;
 
 const EXIT_REPORT_TIMEOUT_MS = 1000;
 
-// WARNING: keep equal to STOP_ESCALATION_MS (src/process/process-group-stop.ts), which this file cannot import: the parent's pane watch waits that long, plus a margin, for the end this launcher reports.
-const STOP_ESCALATION_MS = 5000;
+// WARNING: keep equal to LAUNCHER_KILL_GRACE_MS (src/process/launcher-link.ts), which this file cannot import: the parent's pane watch waits that long, plus a margin, for the end this launcher reports. A healthy child needs up to 10 s to end its own subagents and capture their worktrees.
+const CHILD_QUIT_GRACE_MS = 12_000;
 
 if (!capsulePath) {
 	process.stderr.write("run-child: missing capsule path\n");
@@ -178,7 +178,7 @@ let killTimer;
 function forwardSignal(signal) {
 	child.kill(signal);
 
-	if (signal !== "SIGINT") killTimer ??= setTimeout(() => child.kill("SIGKILL"), STOP_ESCALATION_MS);
+	if (signal !== "SIGINT") killTimer ??= setTimeout(() => child.kill("SIGKILL"), CHILD_QUIT_GRACE_MS);
 }
 
 for (const [signal, number] of [

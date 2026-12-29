@@ -105,7 +105,7 @@ function limitStopHeadline({ name, elapsed, timedOut, timedOutAfter }: TimeoutNo
 
 	return timedOut === "idle-timeout"
 		? `Sub-agent "${name}" gave no sign of life, ${stopped}. Its agent file sets a limit of ${budget} without activity. ` +
-				"The sub-agent acts on that limit itself; this one did not, so its process was probably frozen."
+				"A sub-agent acts on that limit itself, and this one could not: its process was frozen, its model gave no answer, or something it ran could not be cancelled."
 		: `Sub-agent "${name}" ran out of time, ${stopped}. Its agent file sets a limit of ${budget} for the whole run.`;
 }
 
@@ -121,7 +121,7 @@ function limitStopGuidance({ timedOut, timeoutBlocksResume }: TimeoutNoticeInput
 
 	if (timedOut === "idle-timeout") {
 		return (
-			"A frozen process says little about the task itself. You can resume it or start a new sub-agent. " +
+			"This says little about the task itself. You can resume the sub-agent or start a new one. " +
 			"If a command hung, tell the sub-agent to avoid it or to give it a time limit."
 		);
 	}
@@ -136,7 +136,7 @@ function limitStopGuidance({ timedOut, timeoutBlocksResume }: TimeoutNoticeInput
 export function formatTimeoutOutcome(result: TimeoutNoticeInput, hasOutput: boolean) {
 	const canStillRun =
 		result.timedOut === "idle-timeout"
-			? " A frozen sub-agent cannot stop what it started, so it can still run now: look for it, and stop it if you do not need it."
+			? " The sub-agent may not have stopped what it started, so that can still run now: look for it, and stop it if you do not need it."
 			: "";
 
 	const during = result.timedOutDuring

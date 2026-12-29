@@ -12,7 +12,14 @@ const LIMITS_OF_OUTPUT_ALONE = 3;
 
 export const SILENT_REQUESTS_WITH_SIGNS = 3;
 
-export const STILL_LIMITS_BEFORE_CANCEL = 3;
+const STILL_LIMITS_BEFORE_CANCEL = 3;
+
+const SHORTEST_STANDSTILL_MS = 15 * 60_000;
+
+// WARNING: a standstill can be Pi at work, such as a long summary that is slow and healthy, so a short idle limit never cancels it early (ADR 0012).
+export function stillLimitsBeforeCancel(idleLimitMs: number) {
+	return Math.max(STILL_LIMITS_BEFORE_CANCEL, Math.ceil(SHORTEST_STANDSTILL_MS / idleLimitMs));
+}
 
 export interface RunActivityDeps {
 	now: () => number;
@@ -40,8 +47,10 @@ export function creditOutput(state: ChildLimitsState, call: TrackedCall, now: nu
 }
 
 // WARNING: a failed request ends no stillness: Pi pauses after each one, and a cancelled pause would start the count again for ever.
-function endStillness(state: ChildLimitsState) {
-	if (state.stillLimits >= STILL_LIMITS_BEFORE_CANCEL && !interruptPending()) state.signsWithheld = false;
+function endStillness(state: ChildLimitsState, idleLimitMs: number | undefined) {
+	const cancelled = idleLimitMs !== undefined && state.stillLimits >= stillLimitsBeforeCancel(idleLimitMs);
+
+	if (cancelled && !interruptPending()) state.signsWithheld = false;
 	state.stillLimits = 0;
 	state.cancelledCompaction = undefined;
 }
@@ -62,6 +71,11 @@ export function trackRunActivity(pi: ExtensionAPI, state: ChildLimitsState, deps
 		state.requestQuietSince = deps.now();
 		restart();
 	};
+
+	// WARNING: Pi reports no end of a branch summary that the operator stopped.
+	pi.on("before_agent_start", () => {
+		state.outsideRun = undefined;
+	});
 
 	pi.on("agent_start", () => {
 		state.outsideRun = undefined;
@@ -94,7 +108,7 @@ export function trackRunActivity(pi: ExtensionAPI, state: ChildLimitsState, deps
 		if (state.silentRequests >= SILENT_REQUESTS_WITH_SIGNS) state.signsWithheld = false;
 		state.silentRequests = 0;
 
-		if (message.stopReason !== "error") endStillness(state);
+		if (message.stopReason !== "error") endStillness(state, deps.idleLimitMs);
 		restart();
 	});
 
@@ -145,10 +159,13 @@ export function trackRunActivity(pi: ExtensionAPI, state: ChildLimitsState, deps
 	};
 
 	pi.on("session_compact", () => {
-		endStillness(state);
+		endStillness(state, deps.idleLimitMs);
 		endCompaction();
 	});
-	pi.on("session_compact_failed", endCompaction);
+	pi.on("session_compact_failed", () => {
+		if (state.outsideRun === "compaction") state.stillLimits = 0;
+		endCompaction();
+	});
 
 	pi.on("session_before_tree", () => {
 		state.outsideRun = "branch-summary";

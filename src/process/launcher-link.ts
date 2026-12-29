@@ -30,6 +30,9 @@ export interface LauncherLinkAddress {
 	token: string;
 }
 
+// WARNING: equal to CHILD_QUIT_GRACE_MS in src/launch/process/run-child.mjs, which can import nothing. A healthy child ends its own subagents and captures their worktrees first (WORKTREE_CAPTURE_BUDGET_MS in src/child-run/shutdown.ts), so it is longer than that.
+export const LAUNCHER_KILL_GRACE_MS = 12_000;
+
 const MAX_SOCKET_PATH_BYTES = 100;
 
 const MAX_LINE_LENGTH = 4096;

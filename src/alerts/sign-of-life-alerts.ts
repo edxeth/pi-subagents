@@ -53,11 +53,11 @@ function signOfLifeAlertText(
 
 	return [
 		`${childTitle(child)}: no sign of life for ${silence}.`,
-		`Its idle-timeout is ${formatTimeoutSeconds(details.idleTimeoutSeconds)}. It acts on that limit itself, but it did not this time, so its process is probably frozen.`,
+		`Its idle-timeout is ${formatTimeoutSeconds(details.idleTimeoutSeconds)}. It acts on that limit itself, but it could not this time: its process is frozen, its model gives no answer, or something it runs cannot be cancelled.`,
 		...lastSeenLines(state, now),
 		`Nothing was stopped yet. If it stays silent, the system stops it in ${stopsIn} and its result arrives by itself. A new sign of life calls the stop off.`,
 		"- To give it that time: do nothing. Do not poll, and do not report a result of your own before it arrives.",
-		`- If you do not want to wait: ${STOP_AND_RESUME}. A message does not reach a frozen process.`,
+		`- If you do not want to wait: ${STOP_AND_RESUME}. A message may not reach it.`,
 		`- ${subagentStatusCall({ who: child.id })} shows its last known state.`,
 	].join("\n");
 }
