@@ -76,6 +76,8 @@ const PI_SUBAGENT_SURFACE = "PI_SUBAGENT_SURFACE";
 
 export const PI_SUBAGENT_TIMEOUT = "PI_SUBAGENT_TIMEOUT";
 
+const PI_SUBAGENT_TIMEOUT_BLOCKS_RESUME = "PI_SUBAGENT_TIMEOUT_BLOCKS_RESUME";
+
 export const PI_SUBAGENT_TIMEOUT_STARTED_AT = "PI_SUBAGENT_TIMEOUT_STARTED_AT";
 
 export const PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD = "PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD";
@@ -151,6 +153,8 @@ export interface ChildLaunchFacts {
 	timeout: number | undefined;
 	idleTimeout: number | undefined;
 	timeoutWarnThreshold: number | undefined;
+	// WARNING: the child records it with its own report phase, and it cannot read it from its session: a standalone session holds no launch metadata.
+	timeoutBlocksResume: boolean;
 	runStartedAt: OrInherited<number>;
 	contextWarnThreshold: string | undefined;
 	contextWarnStep: string | undefined;
@@ -203,6 +207,7 @@ function launchVariables(facts: ChildLaunchFacts) {
 		[PI_SUBAGENT_TIMEOUT]: positive(facts.timeout),
 		[PI_SUBAGENT_IDLE_TIMEOUT]: positive(facts.idleTimeout),
 		[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD]: positive(facts.timeoutWarnThreshold),
+		[PI_SUBAGENT_TIMEOUT_BLOCKS_RESUME]: flag(facts.timeoutBlocksResume),
 		[PI_SUBAGENT_TIMEOUT_STARTED_AT]: runStartedAt === INHERITED ? INHERITED : String(runStartedAt),
 		[PI_SUBAGENT_CONTEXT_WARN_THRESHOLD]: facts.contextWarnThreshold ?? "",
 		[PI_SUBAGENT_CONTEXT_WARN_STEP]: facts.contextWarnStep ?? "",
@@ -459,6 +464,7 @@ export function launchedTimeouts(env: ReadableEnv = process.env) {
 		timeoutSeconds: parsePositiveInteger(env[PI_SUBAGENT_TIMEOUT]),
 		idleTimeoutSeconds: launchedIdleTimeout(env),
 		warnThreshold: parseTimeoutWarnThreshold(env[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD]),
+		blocksResume: env[PI_SUBAGENT_TIMEOUT_BLOCKS_RESUME] === "1",
 	};
 }
 

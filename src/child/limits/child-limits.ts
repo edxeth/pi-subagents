@@ -1,6 +1,12 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { onDurableHoldStart, wakeDurableTurn } from "../../child-run/durable-turn.ts";
-import { childSessionFile, launchedRunStart, launchedTimeouts } from "../../launch-contract/child-launch-env.ts";
+import {
+	childOwnsSessionFile,
+	childSessionFile,
+	launchedRunStart,
+	launchedTimeouts,
+} from "../../launch-contract/child-launch-env.ts";
+import { writeSubagentTimeoutSidecar } from "../../child-run/timeout/timeout-sidecar.ts";
 import { childClockStepMs, idleLimitAt } from "../../launch-contract/limit-instants.ts";
 import { parentMessageSink } from "../../messaging/parent-delivery.ts";
 import type { AnswerWaits } from "../../messaging/questions/answer-wait.ts";
@@ -32,7 +38,7 @@ const MS_PER_SECOND = 1000;
 // WARNING: ADR 0012: the subagent acts on its own limits here, in its own process; it uses neither the inbox nor the state file, so it also works with messaging and observation turned off.
 export function installChildLimits(pi: ExtensionAPI, deps: ChildLimitsDeps) {
 	const sessionFile = childSessionFile();
-	const { timeoutSeconds, idleTimeoutSeconds, warnThreshold } = launchedTimeouts();
+	const { timeoutSeconds, idleTimeoutSeconds, warnThreshold, blocksResume } = launchedTimeouts();
 
 	if (!sessionFile || (timeoutSeconds === null && idleTimeoutSeconds === null)) return;
 
@@ -86,6 +92,15 @@ export function installChildLimits(pi: ExtensionAPI, deps: ChildLimitsDeps) {
 					timeoutSeconds,
 					warnThreshold,
 					now,
+					recordVerdict() {
+						if (childOwnsSessionFile()) return;
+
+						writeSubagentTimeoutSidecar(sessionFile, {
+							kind: "timeout",
+							blocksResume,
+							budget: { timeoutSeconds, idleTimeoutSeconds: idleTimeoutSeconds ?? undefined },
+						});
+					},
 					exitSignal: deps.exitSignal,
 					closesWhenDone: deps.closesWhenDone,
 					recoversErrors: deps.recoversErrors,

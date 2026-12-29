@@ -297,7 +297,6 @@ async function resumeClaimedSession(
 			metadata,
 			invocationMetadata,
 			autoExit,
-			previousTimeout,
 			entryCountBefore,
 			envPlan,
 			modelContextWindow: runtime.getContextWindow(invocationMetadata?.model),

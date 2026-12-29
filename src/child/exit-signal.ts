@@ -1,4 +1,4 @@
-import { childName, childSessionFile } from "../launch-contract/child-launch-env.ts";
+import { childName, childSessionFile, launchedTimeouts } from "../launch-contract/child-launch-env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
 	SUBAGENT_COMPLETION_ENTRY,
@@ -81,6 +81,9 @@ export function installExitSignal(pi: ExtensionAPI, deps: ExitSignalDeps) {
 		} catch {}
 
 		const sidecar: SubagentExitRecord = { ...outcome, outputTokens };
+
+		// WARNING: only the end of a run with a time limit is judged by its time (decideReportPhase in run-result.ts).
+		if (launchedTimeouts().timeoutSeconds !== null) sidecar.endedAt = Date.now();
 
 		if (finalUsage) {
 			sidecar.contextTokens = finalUsage.tokens;

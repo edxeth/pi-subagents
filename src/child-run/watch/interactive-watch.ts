@@ -12,6 +12,7 @@ import { InteractiveWatchDetachedError, waitForInteractiveExit } from "./interac
 import {
 	cancelledResult,
 	childAsked,
+	decideReportPhase,
 	exitResult,
 	limitStopResult,
 	type RunExit,
@@ -167,6 +168,8 @@ async function watchPane(
 		tracePaneExit(running, surface, seen);
 		const record = seen.reason === "sentinel" ? consumeSubagentExitSignal(sessionFile) : seen;
 
+		decideReportPhase(running, record);
+
 		const exit: RunExit = {
 			code: seen.exitCode,
 			record,
@@ -191,6 +194,7 @@ async function watchPane(
 			return { kind: "detached" } satisfies RunEnd;
 		}
 
+		decideReportPhase(running, null);
 		const errorMessage = error instanceof Error ? error.message : String(error);
 		traceSubagentLaunch("interactive.watch.error", {
 			name: running.name,

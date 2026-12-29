@@ -1,10 +1,11 @@
 import { existsSync } from "node:fs";
+import { reportPhaseStartsAt } from "../../launch-contract/limit-instants.ts";
 import type { PollResult } from "../../mux/poll.ts";
 import { resolveFinalContextUsage } from "../final-context-usage.ts";
 import { findLastSubagentOutputWithSource, getNewEntries, type SubagentOutput } from "../../session/session.ts";
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import type { ExpiredTimeoutBudget } from "../timeout/timeout-budget.ts";
-import { recordTimeoutVerdict } from "../timeout/timeout-sidecar.ts";
+import { readSubagentTimeoutSidecar, recordTimeoutVerdict } from "../timeout/timeout-sidecar.ts";
 
 export interface RunExit {
 	code: number | null;
@@ -44,6 +45,17 @@ function runResult(running: RunningSubagent, outcome: OutcomeFields) {
 
 export function hasTranscript(running: RunningSubagent) {
 	return !running.noSession && existsSync(running.sessionFile);
+}
+
+// WARNING: decide at the end, by the child's own clock: a parent that was busy or asleep looked too late, and its look alone would miss a report phase. A crash leaves no exit record, but the child wrote its verdict when the phase began (ADR 0012).
+export function decideReportPhase(running: RunningSubagent, record: PollResult | null) {
+	const timeoutSeconds = running.timeoutBudget?.timeoutSeconds;
+
+	if (timeoutSeconds === undefined) return;
+
+	if (readSubagentTimeoutSidecar(running.sessionFile)?.kind === "timeout") running.reportPhaseOpen = true;
+	else if (record?.endedAt !== undefined)
+		running.reportPhaseOpen = record.endedAt >= reportPhaseStartsAt(running.startTime, timeoutSeconds);
 }
 
 // WARNING: a question the child records in its report phase was left open when its time ran out; that run ends with its report, not as needs input (ADR 0006).

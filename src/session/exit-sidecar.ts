@@ -22,6 +22,8 @@ interface ExitFacts {
 	contextTokens?: number;
 	contextWindow?: number;
 	completionReason?: (typeof COMPLETION_REASONS)[number];
+	// WARNING: only for a run with a time limit, and absent in the record of an earlier version; the parent then judges the report phase without it.
+	endedAt?: number;
 }
 
 export type SubagentExitRecord = SubagentExitOutcome & ExitFacts;
@@ -115,6 +117,10 @@ function decodeExitRecord(data: StoredExitRecord) {
 	}
 
 	const completionReason = COMPLETION_REASONS.find((reason) => reason === data.completionReason);
+
+	const endedAt = readJsonNumber(data.endedAt);
+
+	if (endedAt !== undefined) signal.endedAt = endedAt;
 
 	if (completionReason !== undefined) signal.completionReason = completionReason;
 

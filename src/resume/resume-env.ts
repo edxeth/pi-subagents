@@ -9,6 +9,7 @@ import {
 } from "../launch-contract/child-launch-env.ts";
 import { launcherFacts } from "../launch/launcher-facts.ts";
 import { resolveTimeoutWarnThreshold } from "../launch/policy.ts";
+import type { AgentDefaults } from "../agents/definitions.ts";
 import { parseEnvString } from "../agents/agent-env.ts";
 import { persistedUserAgentConfigDir } from "../launch/process/runtime-paths.ts";
 import { getSkillVisibilitySpec } from "../launch/skills/skill-visibility.ts";
@@ -40,6 +41,7 @@ export interface ResumeEnvPlan {
 	resumeStartTime: number;
 	resumedTimeout: number | undefined;
 	resumedIdleTimeout: number | undefined;
+	resumedOnTimeout: AgentDefaults["onTimeout"];
 }
 
 export function buildResumeEnvVars(input: ResumeEnvInput) {
@@ -47,6 +49,10 @@ export function buildResumeEnvVars(input: ResumeEnvInput) {
 	const resumeStartTime = Date.now();
 	const resumedTimeout = invocationMetadata?.timeout ?? previousTimeout?.budget?.timeoutSeconds;
 	const resumedIdleTimeout = invocationMetadata?.idleTimeout ?? previousTimeout?.budget?.idleTimeoutSeconds;
+
+	const resumedOnTimeout =
+		invocationMetadata?.onTimeout ?? (previousTimeout?.blocksResume ? "block-resume" : undefined);
+
 	const savedExtensions = input.savedExtensions ?? launchedExtensions();
 	const parentInbox = openParentInbox(input.parentSessionFile);
 	const treeDirectory = openTreeDirectory();
@@ -69,6 +75,7 @@ export function buildResumeEnvVars(input: ResumeEnvInput) {
 			timeout: resumedTimeout,
 			timeoutWarnThreshold: invocationMetadata?.timeoutWarnThreshold,
 		}),
+		timeoutBlocksResume: resumedOnTimeout === "block-resume",
 		runStartedAt: resumedTimeout || resumedIdleTimeout ? resumeStartTime : INHERITED,
 		contextWarnThreshold: invocationMetadata?.contextWarnThreshold,
 		contextWarnStep: invocationMetadata?.contextWarnStep,
@@ -93,5 +100,5 @@ export function buildResumeEnvVars(input: ResumeEnvInput) {
 		),
 	});
 
-	return { envVars, resumeStartTime, resumedTimeout, resumedIdleTimeout } satisfies ResumeEnvPlan;
+	return { envVars, resumeStartTime, resumedTimeout, resumedIdleTimeout, resumedOnTimeout } satisfies ResumeEnvPlan;
 }

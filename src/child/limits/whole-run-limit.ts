@@ -24,6 +24,7 @@ export interface WholeRunLimitDeps {
 	timeoutSeconds: number;
 	warnThreshold: number | null;
 	now: () => number;
+	recordVerdict: () => void;
 	exitSignal: Pick<ExitSignal, "finish" | "fail">;
 	closesWhenDone: () => boolean;
 	recoversErrors: () => boolean;
@@ -91,6 +92,8 @@ export function createWholeRunLimit(pi: ExtensionAPI, deps: WholeRunLimitDeps) {
 		const subagents = stopOwnSubagents();
 
 		if (subagents.length > 0) state.report.message = request(subagents);
+		// WARNING: a parent that has exited cannot record that a limit ended this run, and a resume reads only this record (ADR 0012).
+		deps.recordVerdict();
 		// WARNING: ask before the jobs stop: the end of the last one ends a held run, which must find the request then.
 		ask(ctx);
 		void stopOwnJobs();

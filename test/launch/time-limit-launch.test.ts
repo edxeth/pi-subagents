@@ -47,6 +47,45 @@ function resumedEnvOf(agentDefs: AgentDefaults | null) {
 	}).envVars;
 }
 
+void describe("the policy on a resume after a limit, which the child records itself (ADR 0012)", () => {
+	const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
+
+	afterEach(() => {
+		if (savedAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = savedAgentDir;
+	});
+
+	for (const [policy, value] of [
+		["block-resume", "1"],
+		["report", ""],
+	]) {
+		void it(`reaches the child at launch and resume with on-timeout: ${policy}`, () => {
+			const agentDefs = loadDefinition(`timeout: 900
+on-timeout: ${policy}`);
+
+			assert.equal(baseLaunchEnvOf(agentDefs).PI_SUBAGENT_TIMEOUT_BLOCKS_RESUME, value);
+			assert.equal(resumedEnvOf(agentDefs).PI_SUBAGENT_TIMEOUT_BLOCKS_RESUME, value);
+		});
+	}
+
+	void it("comes from the verdict of the run before for a session without stored launch metadata", () => {
+		const { envVars } = buildResumeEnvVars({
+			sessionFile: "/s/child.jsonl",
+			name: "child",
+			invocationMetadata: undefined,
+			launchMetadata: undefined,
+			savedExtensions: undefined,
+			spawnGrant: { budget: 0, spawnable: [], width: null },
+			previousTimeout: { kind: "timeout", blocksResume: true, budget: { timeoutSeconds: 900 } },
+			resumedAgent: "tester",
+			resumedAutoExit: false,
+			parentSessionFile: "/s/parent.jsonl",
+		});
+
+		assert.equal(envVars.PI_SUBAGENT_TIMEOUT_BLOCKS_RESUME, "1");
+	});
+});
+
 void describe("the warning before the whole-run limit (ADR 0012, The whole-run limit)", () => {
 	const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
 

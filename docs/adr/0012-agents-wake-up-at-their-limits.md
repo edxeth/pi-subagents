@@ -37,6 +37,8 @@ Limits are times of day, and Node's timers stand still while a Linux computer sl
 - The report phase starts at `timeout` minus the smaller of 120 s and 20% of `timeout`. The subagent cancels its running calls, stops its jobs and its own subagents, refuses further tool calls, asks for the final report, and exits after it. The process is the same one; nothing restarts. A question to the parent that is still open can get no answer any more: the request names it, and the parent adds it to the result when the report leaves it out.
 - At `timeout` the parent stops the process if it still runs. No output extends this instant.
 - A run that ends in its report phase is completed, with a note that its time limit ended it. `on-timeout: block-resume` applies to it as to a stopped run.
+- The subagent records that verdict itself when its report phase starts, because a `parent-close-policy: continue` subagent can outlive its parent. It gets the policy from its launch environment: a `standalone` session holds no launch metadata. A run that ended before the phase has no verdict.
+- The parent judges the end by the subagent's own evidence, the time in the exit record or that verdict, and not by when it looked: a busy parent or a computer that slept looks late. Without evidence, a first look more than 4 s after the start of the phase waits one second, so that the end of a run that crashed earlier arrives first.
 
 By the time the parent stops a process, the subagent has already tried to cancel its running calls, so its worktree can usually be captured. A stop that cannot be confirmed still says so.
 

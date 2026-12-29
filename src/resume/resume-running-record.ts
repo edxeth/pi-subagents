@@ -11,7 +11,6 @@ import { newRunId } from "../launch/process/running-record.ts";
 import type { ResumeEnvPlan } from "./resume-env.ts";
 import type { ResumeLaunchMetadata } from "../session/session-resume.ts";
 import type { StoredSubagentLaunchMetadata } from "../session/session-files.ts";
-import type { SubagentTimeoutVerdict } from "../child-run/timeout/timeout-sidecar.ts";
 import type { RunningSubagent } from "../types.ts";
 
 export function buildResumedRunningRecord(options: {
@@ -22,7 +21,6 @@ export function buildResumedRunningRecord(options: {
 	metadata: ResumeLaunchMetadata;
 	invocationMetadata: StoredSubagentLaunchMetadata | undefined;
 	autoExit: boolean;
-	previousTimeout: SubagentTimeoutVerdict | null;
 	entryCountBefore: number;
 	envPlan: ResumeEnvPlan;
 	modelContextWindow: number | undefined;
@@ -50,7 +48,7 @@ export function buildResumedRunningRecord(options: {
 		...resolveSubagentTimeoutState({
 			timeout: envPlan.resumedTimeout,
 			idleTimeout: envPlan.resumedIdleTimeout,
-			onTimeout: invocationMetadata?.onTimeout ?? (options.previousTimeout?.blocksResume ? "block-resume" : undefined),
+			onTimeout: envPlan.resumedOnTimeout,
 		}),
 		...resolveSubagentIdleAlert(invocationMetadata?.idleAlert),
 		startTime: envPlan.resumeStartTime,

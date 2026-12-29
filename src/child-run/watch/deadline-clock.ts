@@ -1,3 +1,4 @@
+import { reportPhaseStartsAt } from "../../launch-contract/limit-instants.ts";
 import { armDeadline, type DeadlineTimer } from "../../process/deadline-timer.ts";
 import { hasSubagentExitSidecar } from "../../session/exit-sidecar.ts";
 import type { RunningSubagent } from "../../types.ts";
@@ -17,15 +18,42 @@ function withRunningWork(running: RunningSubagent, expired: ExpiredTimeoutBudget
 	return (runningWork === undefined ? expired : { ...expired, runningWork }) satisfies ExpiredTimeoutBudget;
 }
 
+const LATE_LOOK_MS = 4000;
+
+const SECOND_LOOK_MS = 1000;
+
+// WARNING: after a pause of this process, the end of a child that crashed meanwhile is still to be delivered; only a child that still runs a second later is in its report phase.
+function createReportPhaseLook(running: RunningSubagent) {
+	let lateLookAt: number | undefined;
+
+	return {
+		begun(now: number) {
+			const timeoutSeconds = running.timeoutBudget?.timeoutSeconds;
+
+			if (!timeoutSeconds || !reportPhaseDue(running, now)) return false;
+
+			if (now - reportPhaseStartsAt(running.startTime, timeoutSeconds) <= LATE_LOOK_MS) return true;
+			lateLookAt ??= now;
+
+			return now - lateLookAt >= SECOND_LOOK_MS;
+		},
+		earliestNextLook: () => (lateLookAt === undefined || running.reportPhaseOpen ? 0 : lateLookAt + SECOND_LOOK_MS),
+	};
+}
+
 export function createDeadlineClock(running: RunningSubagent, onExpire: (expired: ExpiredTimeoutBudget) => void) {
 	let timer: DeadlineTimer | undefined;
 	let disposed = false;
+	const reportPhase = createReportPhaseLook(running);
 	const watchOverdueSign = createOverdueSignWatch(running);
 
 	const arm = () => {
 		timer?.clear();
 		const deadlineAt = disposed ? undefined : getSubagentNextDeadlineAt(running, Date.now());
-		timer = deadlineAt === undefined ? undefined : armDeadline(deadlineAt, tick, false);
+		timer =
+			deadlineAt === undefined
+				? undefined
+				: armDeadline(Math.max(deadlineAt, reportPhase.earliestNextLook()), tick, false);
 	};
 
 	const tick = () => {
@@ -35,7 +63,7 @@ export function createDeadlineClock(running: RunningSubagent, onExpire: (expired
 		watchOverdueSign(now);
 
 		const expired = checkSubagentTimeout(running, now);
-		const opensReportPhase = reportPhaseDue(running, now);
+		const opensReportPhase = reportPhase.begun(now);
 		const overdue = running.signOfLifeOverdueMs !== undefined;
 
 		// WARNING: the child's own exit record outranks a limit; re-arming on a deadline in the past would spin until the child exits.

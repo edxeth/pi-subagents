@@ -6,6 +6,7 @@ import { installChildJobLifecycle } from "../../src/child/child-job-lifecycle.ts
 import { onDurableHoldStart } from "../../src/child-run/durable-turn.ts";
 import type { LimitClock } from "../../src/child/limits/limit-clock.ts";
 import { LIMIT_MESSAGE_TYPE } from "../../src/child/limits/limit-message.ts";
+import { readSubagentTimeoutSidecar } from "../../src/child-run/timeout/timeout-sidecar.ts";
 import { installSubagentDone } from "../../src/child/subagent-done.ts";
 import { reopenJobAdmission } from "../../src/jobs/background-jobs.ts";
 import { consumeSubagentExitSignal } from "../../src/session/exit-sidecar.ts";
@@ -64,6 +65,8 @@ export interface LimitedChildOptions {
 	idleSeconds?: number;
 	timeoutSeconds?: number;
 	warnThreshold?: string;
+	blocksResume?: boolean;
+	noSession?: boolean;
 	pane?: { autoExit: boolean };
 	extra?: ExtensionFactory[];
 	recovery?: MovableBashOptions["recovery"];
@@ -78,6 +81,8 @@ function childEnvironment(sessionFile: string, options: LimitedChildOptions, sta
 		PI_SUBAGENT_IDLE_TIMEOUT: String(options.idleSeconds ?? ""),
 		PI_SUBAGENT_TIMEOUT: String(options.timeoutSeconds ?? ""),
 		PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD: options.warnThreshold ?? "",
+		PI_SUBAGENT_TIMEOUT_BLOCKS_RESUME: options.blocksResume ? "1" : "",
+		PI_SUBAGENT_NO_SESSION: options.noSession ? "1" : "",
 		PI_SUBAGENT_TIMEOUT_STARTED_AT: String(startedAt),
 		// WARNING: the limits must not depend on the inbox or the state file, so every session here runs without both.
 		PI_SUBAGENT_DISABLE_MESSAGING: "1",
@@ -130,6 +135,7 @@ export async function limitedChildSession(t: TestContext, script: ModelScript, o
 		sessionFile,
 		stamp: () => readSubagentProgressSidecar(sessionFile),
 		exitRecord: () => (existsSync(`${sessionFile}.exit`) ? consumeSubagentExitSignal(sessionFile) : undefined),
+		verdict: () => readSubagentTimeoutSidecar(sessionFile),
 		shutdowns: () => shutdowns,
 		held: (count: number) => h.until(() => holds >= count),
 		limitMessages: () => h.customMessages(LIMIT_MESSAGE_TYPE),

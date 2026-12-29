@@ -222,7 +222,44 @@ void describe("the report phase of a subagent (ADR 0012)", () => {
 		await prompting;
 		assert.match(h.limitMessages()[0] ?? "", /got no answer.*May I drop the table\?/);
 		assert.deepEqual(settlementOf("m-1"), { as: "settled" });
-		assert.equal(h.exitRecord()?.ping?.message, "May I drop the table?");
+		const record = h.exitRecord();
+
+		assert.equal(record?.ping?.message, "May I drop the table?");
+		assert.ok((record?.endedAt ?? 0) > 0, "a parent that looks late judges the end by this time");
+	});
+
+	for (const blocksResume of [true, false]) {
+		void it(`records the verdict of the limit itself, for a parent that has exited (${blocksResume ? "block-resume" : "report"})`, async (t) => {
+			const h = await limitedChildSession(t, reportThen(done("Ready.")), {
+				...TIMED,
+				blocksResume,
+				pane: { autoExit: false },
+			});
+
+			await h.session.prompt("Hello.");
+			assert.equal(h.verdict(), null, "nothing before the report phase");
+			h.clock.skip(TO_REPORT_PHASE);
+			await eventually(() => h.shutdowns() === 1, "the end of the report phase");
+			assert.deepEqual(h.verdict(), {
+				kind: "timeout",
+				blocksResume,
+				budget: { timeoutSeconds: TIMEOUT_SECONDS },
+			});
+		});
+	}
+
+	void it("records no verdict beside a session that is deleted with its run", async (t) => {
+		const h = await limitedChildSession(t, reportThen([bashCall("call-1", waitingCommand("go"))]), {
+			...TIMED,
+			noSession: true,
+		});
+
+		const prompting = h.session.prompt("Run it.");
+
+		await h.running();
+		h.clock.skip(TO_REPORT_PHASE);
+		await prompting;
+		assert.equal(h.verdict(), null);
 	});
 
 	void it("goes on after a /reload: tools stay refused and the report is not asked again", async (t) => {

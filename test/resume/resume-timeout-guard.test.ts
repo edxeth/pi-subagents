@@ -233,7 +233,8 @@ void describe("timeout resume guard", () => {
 				);
 
 			const running = await resume("operator");
-			running.startTime = Date.now() - 90_000;
+			// WARNING: just after the report phase began at 80 s: a parent that first looks long after it needs the child's own evidence, and this fake child leaves none.
+			running.startTime = Date.now() - 81_000;
 
 			const result = await watchBackgroundSubagentWithRuntime(
 				running,

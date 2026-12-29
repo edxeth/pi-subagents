@@ -11,6 +11,7 @@ import { createDeadlineClock } from "./deadline-clock.ts";
 import {
 	cancelledExitResult,
 	childAsked,
+	decideReportPhase,
 	exitResult,
 	hasTranscript,
 	type RunExit,
@@ -122,6 +123,8 @@ function watchProcess(
 		const takeExit = (code: number | null) => {
 			const record = consumeSubagentExitSignal(running.sessionFile);
 
+			decideReportPhase(running, record);
+
 			return {
 				code,
 				record,
@@ -156,7 +159,7 @@ function watchProcess(
 
 		const onCancel = () => stop.terminate();
 
-		// WARNING: the referenced poll keeps a `pi -p` parent alive; at its exit a `continue` child is let go, unpolled and unlimited.
+		// WARNING: the referenced poll keeps a `pi -p` parent alive; at its exit a `continue` child is let go. That child still acts on its own limits and records its verdict (ADR 0012), but nothing stops it when it is frozen.
 		const onDetach = () => finish({ kind: "detached" });
 
 		const stopForLimit = () => {

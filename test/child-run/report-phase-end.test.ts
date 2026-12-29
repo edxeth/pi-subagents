@@ -1,5 +1,8 @@
 import { routeSubagentOutcome } from "../../src/child-run/result-router.ts";
-import { readSubagentTimeoutSidecar } from "../../src/child-run/timeout/timeout-sidecar.ts";
+import {
+	readSubagentTimeoutSidecar,
+	writeSubagentTimeoutSidecar,
+} from "../../src/child-run/timeout/timeout-sidecar.ts";
 import { type ChildStateSnapshot, writeChildStateSidecar } from "../../src/child-state/child-state-sidecar.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { CHILD_MODES, childStateAt, runningCall, watchLimitedChild } from "../support/limited-child.ts";
@@ -57,6 +60,62 @@ for (const mode of CHILD_MODES) {
 
 			assert.equal(result.endedInReportPhase, undefined);
 			assert.equal(result.timeoutBlocksResume, undefined);
+			assert.equal(readSubagentTimeoutSidecar(child.sessionFile), null);
+		});
+
+		void it("knows from the exit record that a run ended in its report phase while the parent could not look", async (t) => {
+			const child = watchLimitedChild(t, mode, BLOCKED);
+			const { startTime } = child.running;
+
+			await child.runUntil(70);
+			child.sleepComputer(20);
+			child.say("Imported 3 of 5 tables.");
+			child.exit(0, { type: "done", endedAt: startTime + 85_000 });
+			const result = await child.settle(5);
+
+			assert.match(delivered(child.running, result).text, /its time limit ended it/);
+			assert.deepEqual(readSubagentTimeoutSidecar(child.sessionFile), VERDICT);
+		});
+
+		void it("takes a question asked before the report phase as needs input, also when the parent looks later", async (t) => {
+			const child = watchLimitedChild(t, mode, BLOCKED);
+			const { startTime } = child.running;
+
+			await child.runUntil(85);
+			child.exit(0, {
+				type: "ping",
+				name: "limited-child",
+				message: "Drop the old rows?",
+				endedAt: startTime + 79_000,
+			});
+			const result = await child.settle(5);
+
+			assert.equal(delivered(child.running, result).status, "needs input");
+			assert.equal(readSubagentTimeoutSidecar(child.sessionFile), null);
+		});
+
+		void it("knows a crash in the report phase, which leaves no exit record, from the child's own verdict", async (t) => {
+			const child = watchLimitedChild(t, mode, BLOCKED);
+
+			await child.runUntil(70);
+			child.sleepComputer(20);
+			writeSubagentTimeoutSidecar(child.sessionFile, VERDICT);
+			child.exit(1);
+			const result = await child.settle(5);
+
+			assert.match(delivered(child.running, result).text, /does not allow a resume/);
+		});
+
+		void it("does not take a crash before the report phase for one in it because the parent looked late", async (t) => {
+			const child = watchLimitedChild(t, mode, BLOCKED);
+
+			await child.runUntil(70);
+			child.sleepComputer(20);
+			await child.runUntil(90.1);
+			child.exit(1);
+			const result = await child.settle(5);
+
+			assert.equal(delivered(child.running, result).status, "failed");
 			assert.equal(readSubagentTimeoutSidecar(child.sessionFile), null);
 		});
 

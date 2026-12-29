@@ -267,6 +267,7 @@ export function freshLaunchEnv(
 		timeout: limits?.timeout,
 		idleTimeout: limits?.idleTimeout,
 		timeoutWarnThreshold: limits ? resolveTimeoutWarnThreshold(limits) : undefined,
+		timeoutBlocksResume: limits?.onTimeout === "block-resume",
 		runStartedAt: INHERITED,
 		contextWarnThreshold: agentDefs?.contextWarnThreshold,
 		contextWarnStep: agentDefs?.contextWarnStep,
