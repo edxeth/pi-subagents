@@ -1,10 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 
-import { resumeSubagentSession, type ResumeServiceRuntime } from "../../src/resume/resume-service.ts";
-import { restartSubagentForTimeoutWrapUp } from "../../src/launch/process/timeout-wrap-up.ts";
-import type { PersistedSubagentLaunchMetadata } from "../../src/session/session-files.ts";
-import type { RunningSubagent } from "../../src/types.ts";
-import { untilChildExits } from "../support/child-exit.ts";
+import { resumeSubagentSession, type ResumeServiceRuntime } from "../resume-service.ts";
+import type { PersistedSubagentLaunchMetadata } from "../../session/session-files.ts";
+import { untilChildExits } from "../../../test/support/child-exit.ts";
 import {
 	assert,
 	createTestDir,
@@ -14,9 +12,9 @@ import {
 	join,
 	readFileSync,
 	writeExecutable,
-} from "../support/index.ts";
-import { isolateAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
-import { writeLaunchMetadataEntry } from "../support/child-session-records.ts";
+} from "../../../test/support/index.ts";
+import { isolateAmbientSpawnGrant } from "../../../test/support/ambient-spawn-grant.ts";
+import { writeLaunchMetadataEntry } from "../../../test/support/child-session-records.ts";
 
 function createSkillFixtureDir() {
 	const dir = createTestDir();
@@ -109,7 +107,7 @@ async function resumeAndCapture(dir: string, skills: string | undefined) {
 	}
 }
 
-void describe("skill visibility env on resume and timeout wrap-up", () => {
+void describe("skill visibility env on resume", () => {
 	const savedVisibility = process.env.PI_SUBAGENT_SKILL_VISIBILITY;
 	const savedPiCommand = process.env.PI_SUBAGENT_PI_COMMAND;
 	afterEach(() => {
@@ -129,73 +127,5 @@ void describe("skill visibility env on resume and timeout wrap-up", () => {
 		const dir = createSkillFixtureDir();
 		process.env.PI_SUBAGENT_SKILL_VISIBILITY = "context7=auto";
 		assert.match(await resumeAndCapture(dir, "tdd"), /^V=(|UNSET)$/);
-	});
-
-	void it("restarts timeout wrap-up with the original annotation spec, and clears it without one", async () => {
-		const dir = createSkillFixtureDir();
-
-		for (const skills of ["context7=auto, tdd", "tdd"]) {
-			const envLog = join(dir, `wrapup-${Math.random().toString(36).slice(2)}.log`);
-			process.env.PI_SUBAGENT_PI_COMMAND = writeCapturePi(dir, envLog);
-			process.env.PI_SUBAGENT_SKILL_VISIBILITY = skills === "tdd" ? "context7=auto" : "";
-
-			const metadata: PersistedSubagentLaunchMetadata = {
-				version: 1,
-				timestamp: new Date().toISOString(),
-				name: "wrapup-child",
-				agent: "scout",
-				mode: "background",
-				sessionMode: "fork",
-				autoExit: false,
-				parentClosePolicy: "terminate",
-				async: true,
-				modelRef: "test/model:off",
-				denyTools: [],
-				spawnBudget: 2,
-				spawnableAgents: true,
-				noContextFiles: false,
-				noSession: true,
-				agentConfigDir: dir,
-				cwd: dir,
-				boundarySystemPrompt: true,
-				timeout: 10,
-				timeoutWarnThreshold: "80%",
-				skills,
-			};
-
-			const sessionFile = join(dir, `wrapup-${Math.random().toString(36).slice(2)}.jsonl`);
-			writeFileSync(
-				sessionFile,
-				`${JSON.stringify({ type: "session", version: 3, id: "child", timestamp: new Date().toISOString(), cwd: dir })}\n`,
-			);
-
-			const running: RunningSubagent = {
-				id: "wrapup-child",
-				name: "wrapup-child",
-				task: "Do the long task",
-				agent: "scout",
-				mode: "background",
-				executionState: "running",
-				deliveryState: "detached",
-				parentClosePolicy: "terminate",
-				async: true,
-				autoExit: false,
-				noSession: true,
-				startTime: Date.now() - 8_000,
-				sessionFile,
-				timeoutBudget: { timeoutSeconds: 10 },
-				timeoutWarnThreshold: 80,
-				timeoutWrapUp: { kind: "timeout", seconds: 10, threshold: 80 },
-				modelRef: "test/model:off",
-				launchMetadata: metadata,
-			};
-
-			// oxlint-disable-next-line no-await-in-loop -- sequential skill-variant probes: each restart owns the PI command env.
-			await restartSubagentForTimeoutWrapUp(running);
-
-			// oxlint-disable-next-line no-await-in-loop -- the env log is complete once this child exited, before the next variant starts.
-			await untilChildExits(running.childProcess);
-			assert.match(readFileSync(envLog, "utf8"), skills === "tdd" ? /^V=(|UNSET)$/ : /^V=context7=auto$/);
-		}
 	});
 });

@@ -9,6 +9,12 @@ type Step =
 	| { kind: "settle"; aborted: boolean; handlers: number }
 	| { kind: "ask-again"; event: number };
 
+function settledLetter(event: { aborted: boolean }) {
+	const interrupt = settledByInterrupt(event);
+
+	return interrupt?.by === "parent" ? interrupt.letterId : undefined;
+}
+
 const step = fc.oneof(
 	fc.record({
 		kind: fc.constant("hold" as const),
@@ -38,11 +44,11 @@ void describe("the interrupt-pending fact (plan section 4)", () => {
 						settles.push({ event, answer });
 
 						for (let handler = 0; handler < next.handlers; handler += 1) {
-							assert.equal(settledByInterrupt(event)?.letterId, answer);
+							assert.equal(settledLetter(event), answer);
 						}
 					} else if (settles.length > 0) {
 						const earlier = settles[next.event % settles.length];
-						assert.equal(settledByInterrupt(earlier.event)?.letterId, earlier.answer);
+						assert.equal(settledLetter(earlier.event), earlier.answer);
 					}
 
 					assert.equal(interruptPending(), pending !== undefined);

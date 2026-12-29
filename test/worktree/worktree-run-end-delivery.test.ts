@@ -113,7 +113,7 @@ void describe("delivering the end of a worktree child's run", () => {
 		const text = routedText(running, result);
 
 		assertHandoffDelivered(text, running);
-		assert.match(text, /It produced no output before it stopped\./);
+		assert.match(text, /It wrote no text before it stopped, but it changed files in its worktree/);
 		assert.doesNotMatch(text, /exited with code 143/, "the runtime diagnostic is not shown as the child's work");
 	});
 
@@ -142,7 +142,7 @@ void describe("delivering the end of a worktree child's run", () => {
 		const text = await waitedText(running);
 
 		assertHandoffDelivered(text, running);
-		assert.match(text, /It produced no output before it stopped\./);
+		assert.match(text, /It wrote no text before it stopped, but it changed files in its worktree/);
 	});
 
 	void it("counts a handoff with changes returned to a wait as delivered, so a later run without changes keeps the branch", async () => {
@@ -213,13 +213,13 @@ void describe("delivering the end of a worktree child's run", () => {
 		assert.match(text, /The subagent did not produce a result\./);
 	});
 
-	void it("returns the handoff of a waited time-limit wrap-up", async () => {
-		const running = await waitableRun({ timeoutWrapUp: { kind: "timeout", seconds: 120, threshold: 80 } });
+	void it("returns the handoff of a waited run that its time limit ended", async () => {
+		const running = await waitableRun({ endedInReportPhase: { seconds: 120 } });
 
 		const text = await waitedText(running);
 
 		assertHandoffDelivered(text, running);
-		assert.match(text, /completed its time-limit wrap-up/);
+		assert.match(text, /its time limit ended it/);
 	});
 
 	void it("shows the handoff in the expanded view of a waited result and of a batch", async () => {

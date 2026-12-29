@@ -561,6 +561,10 @@ void describe("idle alerts: a child silent in a foreground call wakes its parent
 	});
 });
 
+function scriptBashCall(id: string, overrides: Partial<ChildRunningTool> = {}) {
+	return bashCall({ id, parentId: "script", ...overrides });
+}
+
 function alertTextFor(overrides: Partial<IdleAlertOptions> = {}) {
 	const taken = pollsFrom(T0, T0 + 10 * MINUTE, overrides);
 	assert.equal(taken.length, 1);
@@ -635,6 +639,28 @@ void describe("idle alerts: text and delivery", () => {
 
 		assert.match(text, /An interrupt to it is already pending/);
 		assert.doesNotMatch(text, /kind: "interrupt"/);
+	});
+
+	void it("offers the background move for a script that waits for exactly one movable bash call", () => {
+		const movable = { movable: "0123456789abcdef0123456789abcdef" };
+		const script = bashCall({ id: "script", name: "codemode", args: '{"code":"await tools.bash()"}' });
+
+		const offersMove = (...calls: ChildRunningTool[]) => {
+			resetSubagentState();
+			startObservationTask(undefined);
+			writeState(runningChild(), { runningTools: [script, ...calls] });
+
+			return alertTextFor().includes('kind: "background"');
+		};
+
+		assert.equal(offersMove(scriptBashCall("a", movable)), true);
+		assert.equal(offersMove(scriptBashCall("a", movable), scriptBashCall("b")), true, "only one of the two can move");
+		assert.equal(
+			offersMove(scriptBashCall("a", movable), scriptBashCall("b", movable)),
+			false,
+			"a letter names no call",
+		);
+		assert.equal(offersMove(scriptBashCall("a")), false, "a call without the marker cannot move");
 	});
 
 	void it("names the declared limit beside the alert limit", () => {

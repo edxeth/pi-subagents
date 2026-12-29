@@ -26,7 +26,7 @@ import { openParentInbox } from "../messaging/parent-inbox.ts";
 import { openTreeDirectory } from "../messaging/tree/tree-identity.ts";
 import { newRunUsageFile } from "../session/run-usage.ts";
 import { completeMessageRules, launchMessageRules } from "../messaging/message-rules.ts";
-import { resolveSubagentAutoExit, resolveSubagentNoSession, shouldPersistNoSessionForTimeoutWrapUp } from "./policy.ts";
+import { resolveSubagentAutoExit, resolveSubagentNoSession, resolveTimeoutWarnThreshold } from "./policy.ts";
 import {
 	persistedUserAgentConfigDir,
 	type ResolvedSubagentRuntimePaths,
@@ -134,10 +134,7 @@ export function getPreparedExtensionLaunchArgs(prepared: PreparedSubagentLaunch)
 export function getPreparedSessionLaunchArgs(
 	prepared: Pick<PreparedSubagentLaunch, "agentDefs" | "subagentSessionFile" | "sessionTitle">,
 ) {
-	const useInMemorySession =
-		resolveSubagentNoSession(prepared.agentDefs) && !shouldPersistNoSessionForTimeoutWrapUp(prepared.agentDefs);
-
-	const args = useInMemorySession
+	const args = resolveSubagentNoSession(prepared.agentDefs)
 		? ["--session", prepared.subagentSessionFile, "--no-session"]
 		: ["--session", prepared.subagentSessionFile];
 
@@ -252,6 +249,8 @@ export function freshLaunchEnv(
 	const parentInbox = openParentInbox(sessionFile);
 	// WARNING: open the tree for a verifier attempt too: opening it is what makes the launching session a member.
 	const treeDirectory = openTreeDirectory();
+	// WARNING: a child acts on the limits it is given, and nothing limits a verifier attempt: it must see none.
+	const limits = verifierAttempt ? undefined : agentDefs;
 
 	return childLaunchEnv(configuredEnv, {
 		...launcherFacts(),
@@ -265,11 +264,10 @@ export function freshLaunchEnv(
 		treeDirectory: verifierAttempt ? undefined : treeDirectory,
 		messageRules: completeMessageRules(launchMessageRules(agentDefs)),
 		replyDeadline: agentDefs?.replyDeadline,
-		timeout: agentDefs?.timeout,
-		idleTimeout: agentDefs?.idleTimeout,
-		timeoutWarnThreshold: agentDefs?.timeoutWarnThreshold,
+		timeout: limits?.timeout,
+		idleTimeout: limits?.idleTimeout,
+		timeoutWarnThreshold: limits ? resolveTimeoutWarnThreshold(limits) : undefined,
 		runStartedAt: INHERITED,
-		wrapUp: INHERITED,
 		contextWarnThreshold: agentDefs?.contextWarnThreshold,
 		contextWarnStep: agentDefs?.contextWarnStep,
 		spawnGrant: {

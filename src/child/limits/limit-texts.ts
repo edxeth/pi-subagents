@@ -1,0 +1,241 @@
+import type { BackgroundJob } from "../../jobs/background-jobs.ts";
+import { describeStoppedCalls, type StoppedCall } from "../../messaging/run-interrupt.ts";
+import { commandPreview } from "../../text/command-preview.ts";
+import { formatElapsed } from "../../text/elapsed-format.ts";
+import { EXEC_COMMAND_TOOL_NAME } from "../../tools/tool-names.ts";
+import { type LimitMessage, limitMessage } from "./limit-message.ts";
+
+const MS_PER_SECOND = 1000;
+
+const COMMAND_CHARS = 160;
+
+export const WAKE_UPS_BEFORE_STOP = 3;
+
+export interface IdleFacts {
+	limitMs: number;
+	execCommand: boolean;
+}
+
+export interface MovedCommand {
+	command: string;
+	// WARNING: undefined for a command that still prints: only its output alone no longer counts as activity.
+	silentMs: number | undefined;
+	ranMs: number;
+	jobId: string;
+	logPath: string;
+	nested: boolean;
+	timeLimitMs: number | undefined;
+}
+
+export interface UnmovedCommand {
+	command: string;
+	reason: string;
+}
+
+export interface QuietJob {
+	job: BackgroundJob;
+	silentMs: number;
+	silent: boolean;
+	wakeUp: number;
+	stopped: boolean;
+}
+
+function duration(ms: number) {
+	return formatElapsed(ms / MS_PER_SECOND);
+}
+
+function command(text: string) {
+	return commandPreview(text, COMMAND_CHARS);
+}
+
+function lookOrStop(jobId: string, execCommand: boolean, stopped = false) {
+	const look = `${EXEC_COMMAND_TOOL_NAME}({ action: "status", id: "${jobId}" })`;
+
+	if (stopped) return execCommand ? `To look at its log: ${look}.` : undefined;
+
+	return execCommand
+		? `To look at it: ${look}. To end it: action "stop".`
+		: "You have no tool to look at it or to stop it; its log is a file you can read.";
+}
+
+function countLine(wakeUp: number, timeLimitMs: number | undefined) {
+	if (timeLimitMs !== undefined) {
+		return `This is wake-up ${wakeUp} about it. Its own time limit of ${duration(timeLimitMs)} ends it, not the runtime.`;
+	}
+
+	return `This is wake-up ${wakeUp} of ${WAKE_UPS_BEFORE_STOP} about it: at the third without output, the runtime stops it.`;
+}
+
+function movedLines(moved: MovedCommand, { execCommand }: IdleFacts) {
+	const what =
+		moved.silentMs === undefined
+			? `Your bash command ran for ${duration(moved.ranMs)} and still prints, but nothing else happened, and output alone does not count as activity for ever`
+			: `Your bash command gave no output for ${duration(moved.silentMs)}`;
+
+	return [
+		`${what}: ${command(moved.command)}`,
+		`The runtime moved it to background job ${moved.jobId}, where it still runs. Its exit status and the end of its log arrive later as a message by themselves.`,
+		...(moved.nested
+			? [
+					"The call failed in the script that made it, so the script's later steps did not run unless it caught that error.",
+				]
+			: []),
+		`${lookOrStop(moved.jobId, execCommand)} Log: ${moved.logPath}`,
+		countLine(1, moved.timeLimitMs),
+	];
+}
+
+function head(limitMs: number) {
+	return `Idle limit: ${duration(limitMs)} passed without activity.`;
+}
+
+export function movedMessage(moved: readonly MovedCommand[], facts: IdleFacts) {
+	const [only] = moved;
+
+	const headline =
+		moved.length === 1 && only
+			? `command moved to the background after ${duration(only.ranMs)}`
+			: `${moved.length} commands moved to the background`;
+
+	return limitMessage([head(facts.limitMs), ...moved.flatMap((each) => movedLines(each, facts))].join("\n"), {
+		limit: "idle",
+		headline,
+		commands: moved.map((each) => command(each.command)),
+	});
+}
+
+export function stoppedCallMessage(
+	stopped: readonly StoppedCall[],
+	silentMs: number,
+	unmoved: readonly UnmovedCommand[],
+	moved: readonly MovedCommand[],
+	facts: IdleFacts,
+) {
+	const names = [...new Set(stopped.map((call) => call.name))].join(", ");
+
+	const lines = [
+		head(facts.limitMs),
+		`Nothing came from your running calls for ${duration(silentMs)}, so the runtime stopped them: ${describeStoppedCalls(stopped)}.`,
+		...unmoved.map(
+			(each) => `This command could not move to the background (${each.reason}): ${command(each.command)}`,
+		),
+		"Calls that ran beside them ended too, and later steps of a stopped script did not run. What they already changed stays.",
+		"The count of three wake-ups ends with a stopped call: a new call starts its own.",
+		...moved.flatMap((each) => movedLines(each, facts)),
+	];
+
+	return limitMessage(lines.join("\n"), {
+		limit: "idle",
+		headline: `${names} stopped after ${duration(silentMs)} of silence`,
+		commands: unmoved.map((each) => command(each.command)),
+	});
+}
+
+export function silentRequestMessage(silentMs: number, wakeUp: number, facts: IdleFacts) {
+	const count =
+		wakeUp < WAKE_UPS_BEFORE_STOP
+			? `This is wake-up ${wakeUp} of ${WAKE_UPS_BEFORE_STOP} about silent model requests in a row.`
+			: `This is silent model request ${wakeUp} in a row. Until one completes, your parent gets no sign of life from you and can stop this run.`;
+
+	return limitMessage(
+		[
+			head(facts.limitMs),
+			`Your model request gave nothing for ${duration(silentMs)}, so the runtime cancelled it. No tool call was running. Go on where you were.`,
+			count,
+		].join("\n"),
+		{ limit: "idle", headline: `model request cancelled after ${duration(silentMs)} of silence`, commands: [] },
+	);
+}
+
+function jobLines(quiet: QuietJob, { execCommand }: IdleFacts) {
+	const { job, silentMs, silent, wakeUp, stopped } = quiet;
+	const title = job.title === undefined ? "" : ` (${job.title})`;
+	const state = silent ? `no output for ${duration(silentMs)}` : `last output ${duration(silentMs)} ago`;
+	const lines = [`Job ${job.id}${title}, ${state}: ${command(job.command)}`];
+
+	if (stopped) {
+		lines.push(
+			`The runtime stops it now: this is wake-up ${wakeUp} of ${WAKE_UPS_BEFORE_STOP} about it without output, and it has no time limit of its own.`,
+		);
+	} else {
+		lines.push(
+			silent
+				? `It still runs. ${countLine(wakeUp, job.timeLimitMs)}`
+				: "It still runs and prints, so this wake-up does not count towards a stop.",
+		);
+	}
+
+	const look = lookOrStop(job.id, execCommand, stopped);
+
+	lines.push(`${look === undefined ? "" : `${look} `}Log: ${job.logPath}`);
+
+	return lines;
+}
+
+export function jobsMessage(jobs: readonly QuietJob[], facts: IdleFacts) {
+	const stopped = jobs.filter((each) => each.stopped).length;
+	const count = `${jobs.length} background ${jobs.length === 1 ? "job" : "jobs"}`;
+
+	return limitMessage(
+		[
+			head(facts.limitMs),
+			`Your run is finished except for ${count}. The exit message of a job arrives by itself, so waiting on is fine when it should take this long.`,
+			...jobs.flatMap((each) => jobLines(each, facts)),
+		].join("\n"),
+		{
+			limit: "idle",
+			headline:
+				stopped > 0 ? `${stopped} of ${count} stopped after ${WAKE_UPS_BEFORE_STOP} wake-ups` : `waiting for ${count}`,
+			commands: jobs.map((each) => command(each.job.command)),
+		},
+	);
+}
+
+export interface WholeRunFacts {
+	now: number;
+	startedAt: number;
+	reportAt: number;
+	endAt: number;
+}
+
+function clockTime(at: number) {
+	return new Date(at).toISOString();
+}
+
+export function warningMessage({ now, startedAt, reportAt, endAt }: WholeRunFacts) {
+	return limitMessage(
+		[
+			`Time limit: ${duration(now - startedAt)} of this run's ${duration(endAt - startedAt)} are used. Nothing was stopped, and every tool still works.`,
+			`The report phase starts in ${duration(reportAt - now)}, at ${clockTime(reportAt)}. Then the runtime stops your running calls, background jobs and subagents, refuses further tool calls, and asks for your final report.`,
+			"Save or commit what must not be lost before that.",
+		].join("\n"),
+		{ limit: "warning", headline: `report phase starts in ${duration(reportAt - now)}`, commands: [] },
+	);
+}
+
+export interface StoppedWork {
+	calls: readonly StoppedCall[];
+	jobs: readonly BackgroundJob[];
+	subagents: readonly string[];
+}
+
+export function reportRequest({ now, startedAt, endAt }: WholeRunFacts, { calls, jobs, subagents }: StoppedWork) {
+	const stopped = [
+		...(calls.length > 0 ? [`your running calls (${describeStoppedCalls(calls)})`] : []),
+		...jobs.map((job) => `background job ${job.id} (${command(job.command)})`),
+		...subagents.map((name) => `subagent ${name}`),
+	];
+
+	return limitMessage(
+		[
+			`Time limit: the report phase of this run started after ${duration(now - startedAt)}. The run ends at ${clockTime(endAt)} at the latest.`,
+			...(stopped.length > 0 ? [`The runtime stopped ${stopped.join("; ")}.`] : []),
+			"Tool calls are refused from now on. Write your final report now: what is done, what is not, and where the work is. This session ends after it.",
+		].join("\n"),
+		{
+			limit: "report",
+			headline: "tools are off, the final report is due",
+			commands: jobs.map((job) => command(job.command)),
+		},
+	) satisfies LimitMessage;
+}

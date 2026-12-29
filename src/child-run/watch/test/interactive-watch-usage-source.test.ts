@@ -3,7 +3,6 @@ import type { PollResult } from "../../../mux/poll.ts";
 import { writeSubagentExitSidecar } from "../../../session/exit-sidecar.ts";
 import type { RunningSubagent } from "../../../types.ts";
 import { assert, createSessionFile, createTestDir, describe, it } from "../../../../test/support/index.ts";
-import { refuseWrapUpRestart } from "../../../../test/support/wrap-up-restart.ts";
 
 function watchPane(seen: PollResult, prepare: (sessionFile: string) => void = () => {}) {
 	const sessionFile = createSessionFile(createTestDir(), [{ type: "session", id: "sess", version: 3 }]);
@@ -24,7 +23,6 @@ function watchPane(seen: PollResult, prepare: (sessionFile: string) => void = ()
 	return watchSubagentWithRuntime(
 		running,
 		{
-			restartForTimeoutWrapUp: refuseWrapUpRestart,
 			async closeRunningSurface() {},
 			async waitForExit() {
 				prepare(sessionFile);

@@ -25,22 +25,24 @@ interface RunEnd {
 	phase: RunEndPhase;
 	startFailure?: string;
 	deadline?: { at: number; reason: string };
-	work: Set<Promise<void>>;
 	onTakeOver?: (phase: RunEndPhaseKind) => void;
 }
 
 declare global {
+	var piSubagentsWorktreeRunEndsV2: WeakMap<RunningChildWorktree, RunEnd> | undefined;
+	// WARNING: a release before V2 kept one more field in each run end; a /reload into this version takes its runs over.
 	var piSubagentsWorktreeRunEndsV1: WeakMap<RunningChildWorktree, RunEnd> | undefined;
 }
 
-const runEnds = (globalThis.piSubagentsWorktreeRunEndsV1 ??= new WeakMap());
+const runEnds = (globalThis.piSubagentsWorktreeRunEndsV2 ??=
+	globalThis.piSubagentsWorktreeRunEndsV1 ?? new WeakMap<RunningChildWorktree, RunEnd>());
 
 function runEndOf(worktree: RunningChildWorktree) {
 	const existing = runEnds.get(worktree);
 
 	if (existing) return existing;
 
-	const created: RunEnd = { phase: { kind: "watching" }, work: new Set() };
+	const created: RunEnd = { phase: { kind: "watching" } };
 
 	runEnds.set(worktree, created);
 
@@ -54,10 +56,9 @@ function givenUpReport({ phase }: RunEnd) {
 	return phase.relinquished.then((failure) => ({ note: `${phase.note}${failure}` }) satisfies WorktreeRunEndReport);
 }
 
-async function relinquishRecords(runEnd: RunEnd, worktree: RunningChildWorktree, writeStopping: boolean) {
+async function relinquishRecords(worktree: RunningChildWorktree, writeStopping: boolean) {
 	const failures: string[] = [];
 
-	await Promise.allSettled(runEnd.work);
 	await recordWritesSettled(worktree);
 
 	if (writeStopping) {
@@ -80,7 +81,7 @@ async function relinquishRecords(runEnd: RunEnd, worktree: RunningChildWorktree,
 }
 
 function giveUp(runEnd: RunEnd, worktree: RunningChildWorktree, note: string, writeStopping: boolean) {
-	const relinquished = Promise.resolve().then(() => relinquishRecords(runEnd, worktree, writeStopping));
+	const relinquished = Promise.resolve().then(() => relinquishRecords(worktree, writeStopping));
 
 	runEnd.phase = { kind: "given-up", note, relinquished };
 
@@ -245,7 +246,7 @@ export async function watchWorktreeRun(
 
 	if (!worktree) return watch();
 
-	const runEnd: RunEnd = { phase: { kind: "watching" }, work: new Set(), onTakeOver: options.onTakeOver };
+	const runEnd: RunEnd = { phase: { kind: "watching" }, onTakeOver: options.onTakeOver };
 
 	runEnds.set(worktree, runEnd);
 
@@ -290,30 +291,6 @@ async function takeOver(worktree: RunningChildWorktree, note: string, writeStopp
 	if (phase.kind === "done") return "";
 
 	return giveUp(runEnd, worktree, note, writeStopping);
-}
-
-export async function withinWorktreeRun(running: RunningSubagent, work: () => Promise<void>) {
-	const { worktree } = running;
-
-	if (!worktree) return work();
-
-	const runEnd = runEndOf(worktree);
-
-	if (runEnd.phase.kind !== "watching") {
-		throw new Error(
-			`the parent no longer owns the child worktree ${worktree.record.worktreePath} (its run was given up or ended), so nothing more runs in it`,
-		);
-	}
-
-	const pending = work();
-
-	runEnd.work.add(pending);
-
-	try {
-		await pending;
-	} finally {
-		runEnd.work.delete(pending);
-	}
 }
 
 export async function abandonWorktreeRun(running: RunningSubagent, reason: string) {

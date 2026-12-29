@@ -1,5 +1,4 @@
 import { shutdownSubagentsForParentExit } from "../../shutdown.ts";
-import { refuseWrapUpRestart } from "../../../../test/support/wrap-up-restart.ts";
 import { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -84,7 +83,6 @@ void describe("background watch at parent exit", () => {
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				terminateBackgroundChildProcess: (_running, signal) => {
 					signals.push(signal);
 				},
@@ -113,64 +111,6 @@ void describe("background watch at parent exit", () => {
 		await watching;
 	});
 
-	void it("settles at once when the parent exits during a wrap-up restart, and lets the restart finish starting, unwatched and unlimited", async () => {
-		mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
-		const dir = createTestDir();
-		dirs.push(dir);
-		const first = new ChildProcess();
-		const replacement = new ChildProcess();
-		const signals: NodeJS.Signals[] = [];
-		let restartEntered!: () => void;
-		const entered = new Promise<void>((resolve) => (restartEntered = resolve));
-		let allowRestart!: () => void;
-		const gate = new Promise<void>((resolve) => (allowRestart = resolve));
-
-		const running = continuingChild(dir, first, {
-			timeoutWrapUp: { kind: "timeout", seconds: TIMEOUT_SECONDS, threshold: 80 },
-		});
-
-		let settled: SubagentResult | undefined;
-
-		const watching = watchBackgroundSubagentWithRuntime(
-			running,
-			{
-				terminateBackgroundChildProcess: (_running, signal) => {
-					signals.push(signal);
-				},
-				async restartForTimeoutWrapUp(current, restartSignal) {
-					restartEntered();
-					await gate;
-
-					if (restartSignal.aborted) throw new Error("the restart was aborted");
-					current.childProcess = replacement;
-				},
-			},
-			new AbortController().signal,
-			{ processProbe: groupAlive },
-		).then((result) => {
-			settled = result;
-
-			return result;
-		});
-
-		first.emit("exit", 0);
-		await entered;
-		await exitParent(running);
-		await advanceClock(250);
-
-		assert.ok(settled, "the watch waited for the restart in flight instead of settling at parent exit");
-		assert.equal(settled.error, undefined, "a detached continue child is not a failure");
-
-		await advanceClock((TIMEOUT_SECONDS + 10) * 1000);
-		allowRestart();
-		await advanceClock(1000);
-
-		assert.equal(running.childProcess, replacement, "the old deadline stopped the restart after the parent exited");
-		assert.deepEqual(signals, [], "a replacement watch armed after the parent exited enforced the timeout");
-		assert.equal(replacement.listenerCount("exit"), 0, "a replacement watch was armed after the parent exited");
-		await watching;
-	});
-
 	void it("hands a no-session continue child's session file over at parent exit: kept while it runs, removed when it ends", async () => {
 		const dir = createTestDir();
 		dirs.push(dir);
@@ -183,7 +123,6 @@ void describe("background watch at parent exit", () => {
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				terminateBackgroundChildProcess() {},
 			},
 			new AbortController().signal,

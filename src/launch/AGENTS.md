@@ -2,7 +2,7 @@
 
 - Pass a child's thinking level in its own `--thinking` flag: Pi reads `--model id:high` as a registered model whose id is `id:high`.
 - When `extensions:` replaces a granted child's extension set, `getExtensionLaunchArgs` (`src/launch/extensions.ts`) loads pi-subagents after the listed extensions, so a later extension cannot drop the spawning tools.
-- Implied built-in extensions are expanded once, in `buildChildLaunchPlan` (`src/launch/child-launch-plan.ts`); launch metadata, the session entry, the env var, resume and timeout wrap-up replay that list and never derive it again.
+- Implied built-in extensions are expanded once, in `buildChildLaunchPlan` (`src/launch/child-launch-plan.ts`); launch metadata, the session entry, the env var and resume replay that list and never derive it again.
 - The seeded session header's cwd becomes the child's project root, so a forced-cwd child (`src/launch/seed-child-session.ts`) records where it actually runs, not the blueprint cwd.
 - The launch params `forcedCwd`, `launchEnv` and `sessionFile` are runtime-only: the model-callable `subagent` tool strips them at its boundary (`stripInternalLaunchOverrides` in `src/launch/launch-overrides.ts`) and its schema never advertises them.
 - Auto-exit, project trust and the model with its source are decided once, while a launch is prepared, and read from `PreparedSubagentLaunch` (`autoExit`, `projectTrusted`, `modelSource`); nothing writes into the loaded agent definition, which is frozen with the plan.

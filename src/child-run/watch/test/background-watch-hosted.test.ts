@@ -1,4 +1,3 @@
-import { refuseWrapUpRestart } from "../../../../test/support/wrap-up-restart.ts";
 import { EventEmitter } from "node:events";
 import { watchBackgroundSubagentWithRuntime } from "../background-watch.ts";
 import type { ProcessProbe } from "../../../process/process-group-liveness.ts";
@@ -74,7 +73,6 @@ function hostedRunning(child: BackgroundChildProcess) {
 }
 
 const runtime = {
-	restartForTimeoutWrapUp: refuseWrapUpRestart,
 	terminateBackgroundChildProcess: () => {},
 };
 

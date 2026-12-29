@@ -47,8 +47,9 @@ You and the parent get an alert in your session when a child does one of these t
 - It repeats the same step and gets the same result, or an error, every time.
 - It runs a command that prints nothing for 10 minutes.
 - It waits for 10 minutes with only background jobs left. This alert says `parked`.
+- It has an `idle-timeout` and no longer reacts to it. This alert says `no sign of life`.
 
-An alert does not stop the child. The parent decides whether to wait, redirect the child, or stop it. To redirect it yourself, use [Talk to a running child](messaging.md).
+An alert does not stop the child. After `no sign of life`, the child is stopped later if it stays silent ([When a child is frozen](limits.md#when-a-child-is-frozen)). In the other cases, the parent decides whether to wait, redirect the child, or stop it. To redirect it yourself, use [Talk to a running child](messaging.md).
 
 A parent that waits for its child (`async: false`) gets no alerts during the wait. Use [Limit a child's time and context](limits.md) so that a stuck child cannot hold up the parent forever.
 
@@ -60,4 +61,4 @@ A long build can print nothing and still be fine. If an agent runs such commands
 idle-alert: 1800
 ```
 
-Write `off` to get no alerts about silence or waiting from that agent.
+Write `off` to get no alerts about silence or waiting from that agent. The alert `no sign of life` still comes, because it announces that the child will be stopped.

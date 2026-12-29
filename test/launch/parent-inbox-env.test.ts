@@ -5,10 +5,8 @@ import { getBaseSubagentEnvVars } from "../support/launch-plans.ts";
 import { getSkillVisibilitySpec } from "../../src/launch/skills/skill-visibility.ts";
 import { forgetSessionJobLogFolder, jobLogTempRoot, noteJobLogSession } from "../../src/jobs/log/job-log-folders.ts";
 import { buildResumeEnvVars } from "../../src/resume/resume-env.ts";
-import { restartSubagentForTimeoutWrapUp } from "../../src/launch/process/timeout-wrap-up.ts";
 import type { SpawnPolicyResult } from "../../src/launch/spawn-policy.ts";
 import type { StoredSubagentLaunchMetadata } from "../../src/session/session-files.ts";
-import type { RunningSubagent } from "../../src/types.ts";
 import { untilChildExits } from "../support/child-exit.ts";
 import {
 	afterEach,
@@ -107,96 +105,13 @@ function leakedWorktree(env: Record<string, string | undefined>) {
 	return WORKTREE_IDENTITY_KEYS.filter((key) => !cleared(env[key]));
 }
 
-const PARENT_MESSAGING_KEYS = [
-	"PI_SUBAGENT_PARENT_INBOX",
-	"PI_SUBAGENT_PARENT_AGENT",
-	"PI_SUBAGENT_PARENT_PID",
-	"PI_SUBAGENT_MESSAGE_TO",
-	"PI_SUBAGENT_MESSAGE_FROM",
-] as const;
-
-async function wrapUpParentMessagingEnv(
-	running: Partial<RunningSubagent>,
-	capturedKeys: readonly string[] = PARENT_MESSAGING_KEYS,
-) {
-	const dir = createTestDir();
-	const captured = join(dir, "parent-messaging-env.json");
-	const savedCommand = process.env.PI_SUBAGENT_PI_COMMAND;
-	const saved = PARENT_MESSAGING_KEYS.map((key) => [key, process.env[key]] as const);
-	process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
-		dir,
-		"capture-pi.cjs",
-		`#!/usr/bin/env node
-const keys = ${JSON.stringify(capturedKeys)};
-require("node:fs").writeFileSync(${JSON.stringify(captured)}, JSON.stringify(Object.fromEntries(keys.map((key) => [key, process.env[key] ?? "<unset>"]))));
-process.stdin.resume();
-process.stdin.on("end", () => {});
-`,
-	);
-
-	for (const key of PARENT_MESSAGING_KEYS) process.env[key] = `grandparent-${key}`;
-
-	const sessionFile = join(dir, "child.jsonl");
-	writeFileSync(
-		sessionFile,
-		`${JSON.stringify({ type: "session", version: 3, id: "child", timestamp: "", cwd: dir })}\n`,
-	);
-
-	const record: RunningSubagent = {
-		id: "wrap-child",
-		name: "wrap-child",
-		task: "Long task",
-		mode: "background",
-		executionState: "running",
-		deliveryState: "detached",
-		parentClosePolicy: "terminate",
-		startTime: Date.now(),
-		sessionFile,
-		timeoutBudget: { timeoutSeconds: 10 },
-		timeoutWrapUp: { kind: "timeout", seconds: 10, threshold: 80 },
-		launchMetadata: {
-			version: 1,
-			timestamp: new Date().toISOString(),
-			name: "wrap-child",
-			mode: "background",
-			sessionMode: "standalone",
-			autoExit: false,
-			parentClosePolicy: "terminate",
-			async: true,
-			denyTools: [],
-			noContextFiles: false,
-			noSession: false,
-			cwd: dir,
-		},
-		...running,
-	};
-
-	try {
-		await restartSubagentForTimeoutWrapUp(record);
-		await untilChildExits(record.childProcess);
-		assert.ok(existsSync(captured), "the stand-in for pi ran");
-
-		const childEnv: Record<string, string> = JSON.parse(readFileSync(captured, "utf8"));
-
-		return childEnv;
-	} finally {
-		if (savedCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
-		else process.env.PI_SUBAGENT_PI_COMMAND = savedCommand;
-
-		for (const [key, value] of saved) {
-			if (value === undefined) delete process.env[key];
-			else process.env[key] = value;
-		}
-	}
-}
-
 void describe("the parent's inbox in a child's environment (ADR 0006, Parent inbox)", () => {
 	void it("names the launching parent's inbox in every session mode, standalone included", () => {
 		assert.equal(launchEnv("/s/parent.jsonl", "lineage-only").PI_SUBAGENT_PARENT_INBOX, "/s/parent.jsonl.inbox");
 		assert.equal(launchEnv("/s/parent.jsonl", "standalone").PI_SUBAGENT_PARENT_INBOX, "/s/parent.jsonl.inbox");
 	});
 
-	void it("keeps the calling subagent's own terminal, tool denials, parent link and worktree out of every launch, resume and wrap-up", async () => {
+	void it("keeps the calling subagent's own terminal, tool denials, parent link and worktree out of every launch and resume", () => {
 		const callerOwn = {
 			PI_SUBAGENT_SURFACE: "t-caller-pane",
 			PI_DENY_TOOLS: "subagent_status",
@@ -221,12 +136,9 @@ void describe("the parent's inbox in a child's environment (ADR 0006, Parent inb
 			assert.deepEqual(leaked(launchEnv("/s/mid.jsonl", "standalone")), nothingLeaked);
 			assert.deepEqual(leaked(launchEnv("/s/mid.jsonl", "standalone", spawning)), nothingLeaked);
 			const resumed = resumeEnv("/s/mid.jsonl", { denyTools: [] });
-			const wrapUp = await wrapUpParentMessagingEnv({}, keys);
 
 			assert.deepEqual(leaked(resumed), nothingLeaked);
-			assert.deepEqual(leaked(wrapUp), nothingLeaked);
 			assert.deepEqual(leakedWorktree(resumed), []);
-			assert.deepEqual(leakedWorktree(wrapUp), []);
 		} finally {
 			for (const [key, value] of saved) {
 				if (value === undefined) delete process.env[key];
@@ -255,7 +167,7 @@ void describe("the parent's inbox in a child's environment (ADR 0006, Parent inb
 		assert.equal(resumeEnv(undefined).PI_SUBAGENT_PARENT_INBOX, launched);
 	});
 
-	void it("records on the running child the inbox its launch passed, for the wrap-up restart", async () => {
+	void it("records on the running child the inbox its launch passed", async () => {
 		const dir = createTestDir();
 		const captured = join(dir, "parent-inbox.txt");
 		const parentSession = join(dir, "parent.jsonl");
@@ -298,7 +210,7 @@ void describe("the parent's inbox in a child's environment (ADR 0006, Parent inb
 		}
 	});
 
-	void it("names the child's launch rules, its parent's agent and process at every launch, resume and wrap-up, standalone included", async () => {
+	void it("names the child's launch rules, its parent's agent and process at every launch and resume, standalone included", () => {
 		const DEFAULT_RULE = "parent, children";
 
 		for (const env of [
@@ -315,16 +227,6 @@ void describe("the parent's inbox in a child's environment (ADR 0006, Parent inb
 		asSubagentProcess("/s/mid.jsonl", () => {
 			assert.equal(launchEnv("/s/mid.jsonl", "standalone").PI_SUBAGENT_PARENT_AGENT, "subagent");
 			assert.equal(resumeEnv(undefined).PI_SUBAGENT_PARENT_AGENT, "subagent");
-		});
-
-		const wrapUp = await wrapUpParentMessagingEnv({ parentInbox: "/s/parent.jsonl.inbox" });
-
-		assert.deepEqual(wrapUp, {
-			PI_SUBAGENT_PARENT_INBOX: "/s/parent.jsonl.inbox",
-			PI_SUBAGENT_PARENT_AGENT: "",
-			PI_SUBAGENT_PARENT_PID: String(process.pid),
-			PI_SUBAGENT_MESSAGE_TO: DEFAULT_RULE,
-			PI_SUBAGENT_MESSAGE_FROM: DEFAULT_RULE,
 		});
 	});
 });
@@ -344,7 +246,7 @@ function noSessionLaunchEnv(noSession: boolean) {
 }
 
 void describe("a no-session child's ownership of its session file in its environment", () => {
-	void it("tells a no-session child at launch and wrap-up that it owns its session file, and blanks the inherited value for every other child", async () => {
+	void it("tells a no-session child at launch that it owns its session file, and blanks the inherited value for every other child", () => {
 		const saved = process.env.PI_SUBAGENT_NO_SESSION;
 		process.env.PI_SUBAGENT_NO_SESSION = "1";
 
@@ -352,10 +254,6 @@ void describe("a no-session child's ownership of its session file in its environ
 			assert.equal(noSessionLaunchEnv(true).PI_SUBAGENT_NO_SESSION, "1");
 			assert.equal(noSessionLaunchEnv(false).PI_SUBAGENT_NO_SESSION, "");
 			assert.equal(resumeEnv("/s/resumer.jsonl").PI_SUBAGENT_NO_SESSION, "");
-
-			const keys = ["PI_SUBAGENT_NO_SESSION"];
-			assert.deepEqual(await wrapUpParentMessagingEnv({ noSession: true }, keys), { PI_SUBAGENT_NO_SESSION: "1" });
-			assert.deepEqual(await wrapUpParentMessagingEnv({ noSession: false }, keys), { PI_SUBAGENT_NO_SESSION: "" });
 		} finally {
 			if (saved === undefined) delete process.env.PI_SUBAGENT_NO_SESSION;
 			else process.env.PI_SUBAGENT_NO_SESSION = saved;
@@ -368,14 +266,13 @@ void describe("the top-level session's job log folder in a child's environment",
 		forgetSessionJobLogFolder();
 	});
 
-	void it("passes the top-level session's folder at every launch, resume and wrap-up, and a child passes it on", async () => {
+	void it("passes the top-level session's folder at every launch and resume, and a child passes it on", () => {
 		noteJobLogSession("01a22dc9-0000-7000-8000-00000000000a", join(createTestDir(), "background-jobs"));
 		const top = launchEnv("/s/parent.jsonl", "standalone").PI_SUBAGENT_JOB_LOG_DIR;
 
 		assert.equal(dirname(top), jobLogTempRoot());
 		assert.ok(existsSync(top), top);
 		assert.equal(resumeEnv("/s/parent.jsonl").PI_SUBAGENT_JOB_LOG_DIR, top);
-		assert.equal((await wrapUpParentMessagingEnv({}, ["PI_SUBAGENT_JOB_LOG_DIR"])).PI_SUBAGENT_JOB_LOG_DIR, top);
 
 		forgetSessionJobLogFolder();
 		process.env.PI_SUBAGENT_JOB_LOG_DIR = top;
@@ -389,7 +286,7 @@ void describe("the top-level session's job log folder in a child's environment",
 });
 
 void describe("the run usage report file in a child's environment (ADR 0010)", () => {
-	void it("names a fresh file at every launch, resume and wrap-up, and records it on the running child", async () => {
+	void it("names a fresh file at every launch and resume, and records it on the running child", async () => {
 		const dir = createTestDir();
 		const captured = join(dir, "run-usage-file.txt");
 		const parentSession = join(dir, "parent.jsonl");
@@ -435,11 +332,6 @@ void describe("the run usage report file in a child's environment (ADR 0010)", (
 				resumed.join(),
 			);
 			assert.notEqual(resumed[0], resumed[1]);
-
-			const generations = ["/s/first-generation"];
-			const wrapUp = await wrapUpParentMessagingEnv({ runUsageFiles: generations }, ["PI_SUBAGENT_RUN_USAGE_FILE"]);
-			assert.match(wrapUp.PI_SUBAGENT_RUN_USAGE_FILE, /child\.jsonl\.run-usage-/);
-			assert.deepEqual(generations, ["/s/first-generation", wrapUp.PI_SUBAGENT_RUN_USAGE_FILE]);
 		} finally {
 			delete process.env.PI_SUBAGENT_RUN_USAGE_FILE;
 

@@ -133,7 +133,6 @@ interface DeniedWatch {
 	attempts: Array<NodeJS.Signals | number | undefined>;
 	running: RunningSubagent;
 	controller: AbortController;
-	restarts: () => number;
 	settled: () => boolean;
 	result: () => Promise<SubagentResult>;
 }
@@ -146,18 +145,12 @@ function watchDeniedChild(
 	const { child, attempts } = childDeniedSignals();
 	const controller = new AbortController();
 	const running = makeRunning(child, overrides);
-	let restarts = 0;
 	let settled = false;
 
 	const watching = watchBackgroundSubagentWithRuntime(
 		running,
 		{
 			terminateBackgroundChildProcess,
-			restartForTimeoutWrapUp() {
-				restarts += 1;
-
-				return Promise.reject(new Error("a replacement was started beside a live group"));
-			},
 		},
 		controller.signal,
 		{ timeoutKillEscalationMs: ESCALATION_MS, processProbe: probe, readProcessTable },
@@ -172,7 +165,6 @@ function watchDeniedChild(
 		attempts,
 		running,
 		controller,
-		restarts: () => restarts,
 		settled: () => settled,
 		result: () => watching,
 	};
@@ -246,7 +238,7 @@ void describe("background watch when the operating system denies the kill signal
 	});
 
 	void describe("a group that stays live after both signals are denied", () => {
-		void it("fails the hard timeout without a replacement after SIGKILL is also denied", async () => {
+		void it("reports an unconfirmed time-limit stop after SIGKILL is also denied", async () => {
 			const startedAt = enableFakeClock();
 			const watch = watchDeniedChild({ timeoutBudget: { timeoutSeconds: 1 }, startTime: startedAt }, alwaysExists);
 
@@ -265,31 +257,6 @@ void describe("background watch when the operating system denies the kill signal
 			assert.deepEqual(watch.attempts, ["SIGTERM", "SIGKILL"], "the force kill must follow the denied SIGTERM");
 			assert.equal(result.timedOut, "timeout");
 			assert.equal(result.timeoutKillFailed, true);
-			assert.equal(watch.restarts(), 0);
-			assertSupervisionEnded(watch);
-		});
-
-		void it("fails the soft wrap-up without starting a replacement beside the live group", async () => {
-			const startedAt = enableFakeClock();
-
-			const watch = watchDeniedChild(
-				{ timeoutBudget: { timeoutSeconds: 10 }, timeoutWarnThreshold: 10, startTime: startedAt },
-				alwaysExists,
-			);
-
-			await advanceClock(POLL_MS + 100);
-			assert.equal(watch.restarts(), 0, "a replacement started after only a denied SIGTERM");
-			assert.equal(watch.settled(), false);
-
-			await advanceClock(CLEANUP_DEADLINE_MS);
-			assert.equal(watch.settled(), true, "the watch must give a verdict by the cleanup deadline");
-			const result = await watch.result();
-
-			assert.deepEqual(watch.attempts, ["SIGTERM", "SIGKILL"]);
-			assert.equal(watch.restarts(), 0);
-			assert.equal(result.exitCode, 1);
-			assert.equal(result.timeoutKillFailed, true);
-			assert.match(result.error ?? "", /could not be confirmed stopped/);
 			assertSupervisionEnded(watch);
 		});
 
@@ -317,21 +284,15 @@ void describe("background watch when the operating system denies the kill signal
 		});
 	});
 
-	void it("ends a generation whose child could not be spawned, with no group to supervise", async () => {
+	void it("ends the watch of a child that could not be spawned, with no group to supervise", async () => {
 		enableFakeClock();
 		const child = new ChildProcess();
 		const running = makeRunning(child);
-		let restarts = 0;
 
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
 				terminateBackgroundChildProcess,
-				restartForTimeoutWrapUp() {
-					restarts += 1;
-
-					return Promise.resolve();
-				},
 			},
 			new AbortController().signal,
 			{ timeoutKillEscalationMs: ESCALATION_MS, processProbe: alwaysExists, readProcessTable: psIsMissing },
@@ -342,12 +303,11 @@ void describe("background watch when the operating system denies the kill signal
 
 		assert.equal(result.summary, "Background agent failed to start: spawn pi ENOENT");
 		assert.equal(result.exitCode, 1);
-		assert.equal(restarts, 0);
 		assert.equal(child.listenerCount("error"), 0);
 	});
 });
 
-function stopReplacement(child: ChildProcess, probe: ProcessProbe) {
+function stopGroup(child: ChildProcess, probe: ProcessProbe) {
 	let settled = false;
 
 	const stopping = stopChildGroup(child, {
@@ -361,7 +321,7 @@ function stopReplacement(child: ChildProcess, probe: ProcessProbe) {
 	return { stopping, settled: () => settled };
 }
 
-void describe("replacement shutdown when the operating system denies the kill signal", () => {
+void describe("a child group stop when the operating system denies the kill signal", () => {
 	afterEach(() => {
 		mock.timers.reset();
 
@@ -371,7 +331,7 @@ void describe("replacement shutdown when the operating system denies the kill si
 	void it("escalates after a denied SIGTERM and records an unconfirmed stop at the cleanup deadline", async () => {
 		enableFakeClock();
 		const { child, attempts } = childDeniedSignals();
-		const stop = stopReplacement(child, alwaysExists);
+		const stop = stopGroup(child, alwaysExists);
 
 		await advanceClock(ESCALATION_MS - 100);
 		assert.equal(stop.settled(), false, "a denied SIGTERM is not a stopped group");
@@ -389,7 +349,7 @@ void describe("replacement shutdown when the operating system denies the kill si
 	void it("stops after the denied SIGTERM, with no SIGKILL and no failure record, once the group is gone", async () => {
 		const startedAt = enableFakeClock();
 		const { child, attempts } = childDeniedSignals();
-		const stop = stopReplacement(child, groupGoneAt(startedAt));
+		const stop = stopGroup(child, groupGoneAt(startedAt));
 
 		await advanceClock(POLL_MS);
 		const stopped = await stop.stopping;
@@ -403,7 +363,7 @@ void describe("replacement shutdown when the operating system denies the kill si
 	void it("signals nothing and leaves no listener for a child without a pid", async () => {
 		enableFakeClock();
 		const child = new PidlessChild();
-		const stop = stopReplacement(child, alwaysExists);
+		const stop = stopGroup(child, alwaysExists);
 
 		const stopped = await stop.stopping;
 
@@ -418,7 +378,7 @@ void describe("replacement shutdown when the operating system denies the kill si
 		const heard: Error[] = [];
 		const callerListener = (error: Error) => heard.push(error);
 		child.on("error", callerListener);
-		const stop = stopReplacement(child, alwaysExists);
+		const stop = stopGroup(child, alwaysExists);
 
 		await advanceClock(CLEANUP_DEADLINE_MS + 100);
 		const stopped = await stop.stopping;
@@ -431,7 +391,7 @@ void describe("replacement shutdown when the operating system denies the kill si
 	void it("fails with an error that is not a refused signal instead of hiding it", async () => {
 		enableFakeClock();
 		const { child } = childDeniedSignals();
-		const stop = stopReplacement(child, alwaysExists);
+		const stop = stopGroup(child, alwaysExists);
 		const failure = assert.rejects(stop.stopping, /channel closed/);
 
 		child.emit("error", Object.assign(new Error("channel closed"), { code: "ERR_IPC_CHANNEL_CLOSED" }));
@@ -439,83 +399,5 @@ void describe("replacement shutdown when the operating system denies the kill si
 		await failure;
 
 		assert.equal(child.listenerCount("error"), 0);
-	});
-
-	void it("carries the unconfirmed stop into the cancellation of a wrap-up whose replacement refuses both signals", async () => {
-		enableFakeClock();
-		const first = new ChildProcess();
-		const { child: replacement, attempts } = childDeniedSignals();
-		const controller = new AbortController();
-
-		const running = makeRunning(first, {
-			timeoutBudget: { timeoutSeconds: 4 },
-			timeoutWarnThreshold: 25,
-			abortController: controller,
-		});
-
-		let restarts = 0;
-
-		const watching = watchBackgroundSubagentWithRuntime(
-			running,
-			{
-				terminateBackgroundChildProcess(current, signal) {
-					if (current.childProcess === first) first.emit("exit", 0);
-					else terminateBackgroundChildProcess(current, signal);
-				},
-				restartForTimeoutWrapUp(current) {
-					restarts += 1;
-					current.childProcess = replacement;
-					controller.abort();
-
-					return Promise.resolve();
-				},
-			},
-			controller.signal,
-			{ timeoutKillEscalationMs: ESCALATION_MS, processProbe: alwaysExists, readProcessTable: psIsMissing },
-		);
-
-		await advanceClock(POLL_MS + CLEANUP_DEADLINE_MS + 200);
-		const result = await watching;
-
-		assert.equal(result.error, "cancelled");
-		assert.equal(result.timeoutKillFailed, true);
-		assert.equal(restarts, 1, "a second replacement was started");
-		assert.deepEqual(attempts, ["SIGTERM", "SIGKILL"]);
-		assert.equal(replacement.listenerCount("error"), 0);
-	});
-
-	void it("carries the unconfirmed stop into the hard-timeout result of a wrap-up whose replacement refuses both signals", async () => {
-		enableFakeClock();
-		const first = new ChildProcess();
-		const { child: replacement, attempts } = childDeniedSignals();
-		const running = makeRunning(first, { timeoutBudget: { timeoutSeconds: 4 }, timeoutWarnThreshold: 25 });
-		let restarts = 0;
-
-		const watching = watchBackgroundSubagentWithRuntime(
-			running,
-			{
-				terminateBackgroundChildProcess(current, signal) {
-					if (current.childProcess === first) first.emit("exit", 0);
-					else terminateBackgroundChildProcess(current, signal);
-				},
-				restartForTimeoutWrapUp(current, restartSignal) {
-					restarts += 1;
-					current.childProcess = replacement;
-
-					return new Promise((resolve) => restartSignal.addEventListener("abort", () => resolve(), { once: true }));
-				},
-			},
-			new AbortController().signal,
-			{ timeoutKillEscalationMs: ESCALATION_MS, processProbe: alwaysExists, readProcessTable: psIsMissing },
-		);
-
-		await advanceClock(4 * POLL_MS + CLEANUP_DEADLINE_MS + 200);
-		const result = await watching;
-
-		assert.equal(result.timedOut, "timeout");
-		assert.equal(result.timeoutKillFailed, true);
-		assert.equal(restarts, 1, "a second replacement was started");
-		assert.deepEqual(attempts, ["SIGTERM", "SIGKILL"]);
-		assert.equal(replacement.listenerCount("error"), 0);
 	});
 });

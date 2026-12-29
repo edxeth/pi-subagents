@@ -1,5 +1,4 @@
-import { ChildProcess, execFile, spawn } from "node:child_process";
-import { appendFileSync } from "node:fs";
+import { execFile, spawn } from "node:child_process";
 import type { TestContext } from "node:test";
 import { promisify } from "node:util";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
@@ -8,7 +7,7 @@ import type { ProcessTableReader } from "../../src/process/process-table.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { ChildWithPid } from "../support/child-with-pid.ts";
-import { FAKE_GROUP_PID, GROUP_NEVER_ENDS, PS_IS_MISSING, ZOMBIES_ONLY_TABLE } from "../support/fake-process-group.ts";
+import { FAKE_GROUP_PID, GROUP_NEVER_ENDS, ZOMBIES_ONLY_TABLE } from "../support/fake-process-group.ts";
 import { afterEach, assert, createDeferred, createSessionFile, createTestDir, describe, it } from "../support/index.ts";
 import { killFixtureGroups, startSleeperGroup } from "../support/process-groups.ts";
 import { mockWatchClock } from "../support/watch-clock.ts";
@@ -54,23 +53,16 @@ async function startZombieOnlyGroup(t: TestContext) {
 
 interface KilledChildOptions {
 	groupPid?: number;
-	timeoutWarnThreshold?: number;
 	processProbe?: ProcessProbe;
 	readProcessTable: ProcessTableReader;
 	onSignal?: (signal: NodeJS.Signals) => void;
 }
 
-function watchTimedOutChild({
-	groupPid = FAKE_GROUP_PID,
-	timeoutWarnThreshold,
-	onSignal,
-	...group
-}: KilledChildOptions) {
+function watchTimedOutChild({ groupPid = FAKE_GROUP_PID, onSignal, ...group }: KilledChildOptions) {
 	const sessionFile = createSessionFile(createTestDir(), [{ type: "session", id: "sess", version: 3 }]);
 	const child = new ChildWithPid(groupPid);
-	const wrapUpChild = new ChildProcess();
 	const signals: NodeJS.Signals[] = [];
-	const run = { signals, restarts: 0 };
+	const run = { signals };
 
 	const running: RunningSubagent = {
 		id: "zombie-child",
@@ -84,31 +76,20 @@ function watchTimedOutChild({
 		startTime: Date.now(),
 		sessionFile,
 		timeoutBudget: { timeoutSeconds: 4 },
-		timeoutWarnThreshold,
 		childProcess: child,
 	};
 
 	const watching = watchBackgroundSubagentWithRuntime(
 		running,
 		{
-			terminateBackgroundChildProcess(current, signal) {
+			terminateBackgroundChildProcess(_current, signal) {
 				signals.push(signal);
 				onSignal?.(signal);
 
-				if (current.childProcess === child && signal === "SIGTERM") {
+				if (signal === "SIGTERM") {
 					writeSubagentExitSidecar(sessionFile, { type: "done" });
 					child.emit("exit", 143);
 				}
-			},
-			async restartForTimeoutWrapUp(current) {
-				run.restarts += 1;
-				current.childProcess = wrapUpChild;
-				appendFileSync(
-					sessionFile,
-					`${JSON.stringify({ type: "message", id: "wrap-up", message: { role: "assistant", content: [{ type: "text", text: "Wrap-up report." }] } })}\n`,
-				);
-				writeSubagentExitSidecar(sessionFile, { type: "done" });
-				setTimeout(() => wrapUpChild.emit("exit", 0), 10);
 			},
 		},
 		new AbortController().signal,
@@ -170,40 +151,6 @@ void describe("background watcher over a process group that holds only zombies",
 		assert.equal(result.timedOut, "timeout");
 		assert.equal(result.exitCode, 143);
 		assert.equal(result.timeoutKillFailed, undefined, "the late scan still confirms the stop");
-	});
-
-	void it("starts the wrap-up continuation after the interrupted child leaves a defunct kernel", async (t) => {
-		const clock = mockWatchClock(t);
-
-		const { run, watching } = watchTimedOutChild({
-			timeoutWarnThreshold: 25,
-			processProbe: GROUP_NEVER_ENDS,
-			readProcessTable: async () => ZOMBIES_ONLY_TABLE,
-		});
-
-		const result = await clock.settle(watching, 4000, "the wrap-up");
-
-		assert.equal(run.restarts, 1);
-		assert.equal(result.timedOut, undefined);
-		assert.equal(result.summary, "Wrap-up report.");
-		assert.deepEqual(result.timeoutWrapUp, { kind: "timeout", seconds: 4, threshold: 25 });
-	});
-
-	void it("starts no wrap-up beside a group it could not confirm stopped", async (t) => {
-		const clock = mockWatchClock(t);
-
-		const { run, watching } = watchTimedOutChild({
-			timeoutWarnThreshold: 25,
-			processProbe: GROUP_NEVER_ENDS,
-			readProcessTable: PS_IS_MISSING,
-		});
-
-		const result = await clock.settle(watching, 6000, "the interrupted child");
-
-		assert.equal(run.restarts, 0);
-		assert.equal(result.timeoutKillFailed, true);
-		assert.equal(result.exitCode, 1);
-		assert.match(result.error ?? "", /could not be confirmed stopped/);
 	});
 
 	void it("keeps waiting while a live member shares the group, then reports the failed kill", async (t) => {

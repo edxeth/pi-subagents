@@ -47,12 +47,24 @@ function stopLine(facts: MovedCallFacts) {
 	return `It ends by itself${timeout} or with this session; you have no tool to stop it.`;
 }
 
+function moverOf(actor: MoveActor) {
+	if (actor.by === "operator") return { who: "the operator", why: "", noteOf: "Operator's note" };
+
+	if (actor.by === "parent") return { who: `your parent (${actor.parent})`, why: "", noteOf: "Your parent's note" };
+
+	return {
+		who: "the runtime",
+		why: `, because your idle limit of ${formatElapsed(actor.idleLimitSeconds)} passed`,
+		noteOf: "Note",
+	};
+}
+
 export function movedCallText(facts: MovedCallFacts) {
-	const who = facts.actor.by === "operator" ? "the operator" : `your parent (${facts.actor.parent})`;
+	const { who, why, noteOf } = moverOf(facts.actor);
 	const after = formatElapsed(facts.ranMs / MS_PER_SECOND);
 
 	const lines = [
-		`bash: ${who} moved this command to the background after ${after}.`,
+		`bash: ${who} moved this command to the background after ${after}${why}.`,
 		`It still runs as job ${facts.jobId} and has not finished. Do not rely on its result and do not start it again.`,
 		"Its exit status and the end of its log arrive later as a message by themselves.",
 		stopLine(facts),
@@ -60,9 +72,7 @@ export function movedCallText(facts: MovedCallFacts) {
 	];
 
 	if (facts.note !== undefined && facts.note.trim() !== "") {
-		lines.push(
-			`${facts.actor.by === "operator" ? "Operator's note" : "Your parent's note"}: ${quotedNote(facts.note)}`,
-		);
+		lines.push(`${noteOf}: ${quotedNote(facts.note)}`);
 	}
 
 	const tail = outputTail(facts.output);

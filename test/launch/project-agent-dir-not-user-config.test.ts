@@ -1,13 +1,10 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach } from "node:test";
 import { getPersistedPromptLaunchArgs, getPersistedSessionParityArgs } from "../../src/launch/prep.ts";
 import { buildResumeEnvVars } from "../../src/resume/resume-env.ts";
-import { restartSubagentForTimeoutWrapUp } from "../../src/launch/process/timeout-wrap-up.ts";
 import type { StoredSubagentLaunchMetadata } from "../../src/session/session-files.ts";
-import type { RunningSubagent } from "../../src/types.ts";
-import { untilChildExits } from "../support/child-exit.ts";
-import { assert, createTestDir, describe, it, writeExecutable } from "../support/index.ts";
+import { assert, createTestDir, describe, it } from "../support/index.ts";
 import { resolveSubagentRuntimePaths } from "../../src/launch/process/runtime-paths.ts";
 
 const INERT_MARKER = "marker:";
@@ -59,67 +56,6 @@ function resumedAgentDirEnv(metadata: StoredSubagentLaunchMetadata) {
 		resumedAutoExit: false,
 		parentSessionFile: undefined,
 	}).envVars.PI_CODING_AGENT_DIR;
-}
-
-async function wrapUpSources(f: ReturnType<typeof fixture>) {
-	const captured = join(f.project, "wrap-up-child.json");
-	const savedCommand = process.env.PI_SUBAGENT_PI_COMMAND;
-	process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
-		f.project,
-		"capture-pi.cjs",
-		`#!/usr/bin/env node
-require("node:fs").writeFileSync(${JSON.stringify(captured)}, JSON.stringify({ agentDir: process.env.PI_CODING_AGENT_DIR ?? "<unset>", args: process.argv.slice(2) }));
-process.stdin.resume();
-`,
-	);
-
-	const sessionFile = join(f.project, "child.jsonl");
-	writeFileSync(
-		sessionFile,
-		`${JSON.stringify({ type: "session", version: 3, id: "child", timestamp: "", cwd: f.project })}\n`,
-	);
-
-	const record: RunningSubagent = {
-		id: "wrap-child",
-		name: "wrap-child",
-		task: "Long task",
-		mode: "background",
-		executionState: "running",
-		deliveryState: "detached",
-		parentClosePolicy: "terminate",
-		startTime: Date.now(),
-		sessionFile,
-		timeoutBudget: { timeoutSeconds: 10 },
-		timeoutWrapUp: { kind: "timeout", seconds: 10, threshold: 80 },
-		launchMetadata: {
-			...storedMetadata(f),
-			timestamp: new Date().toISOString(),
-			name: "wrap-child",
-			sessionMode: "standalone",
-			autoExit: false,
-			parentClosePolicy: "terminate",
-			async: true,
-			noContextFiles: false,
-			noSession: false,
-		},
-	};
-
-	try {
-		await restartSubagentForTimeoutWrapUp(record);
-		await untilChildExits(record.childProcess);
-	} finally {
-		if (savedCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
-		else process.env.PI_SUBAGENT_PI_COMMAND = savedCommand;
-	}
-
-	const child: { agentDir: string; args: string[] } = JSON.parse(readFileSync(captured, "utf8"));
-
-	return {
-		agentDir: child.agentDir,
-		system: argAfter(child.args, "--system-prompt"),
-		append: argAfter(child.args, "--append-system-prompt"),
-		skills: argAfter(child.args, "--skill"),
-	};
 }
 
 function argAfter(args: readonly string[], flag: string) {
@@ -188,12 +124,6 @@ void describe("a project-owned .pi/agent dir is never a child's user configurati
 		const f = fixture();
 
 		assert.deepEqual(await resumedSources(storedMetadata(f)), sourcesIn(f.globalAgentDir));
-	});
-
-	void it("restarts a timed-out child whose launch auto-selected the project's .pi/agent on the parent's agent dir, prompts and skills", async () => {
-		const f = fixture();
-
-		assert.deepEqual(await wrapUpSources(f), sourcesIn(f.globalAgentDir));
 	});
 
 	void it("resumes a child on a project .pi/agent dir that its frontmatter env names", async () => {

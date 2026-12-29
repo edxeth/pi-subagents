@@ -1,15 +1,12 @@
-import { refuseWrapUpRestart } from "../../../test/support/wrap-up-restart.ts";
 import { ChildProcess } from "node:child_process";
 import { readdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { PollResult } from "../../mux/poll.ts";
 import { watchBackgroundSubagentWithRuntime } from "../watch/background-watch.ts";
-import { openRunUsageGeneration } from "../child-run-usage.ts";
 import { watchSubagentWithRuntime } from "../watch/interactive-watch.ts";
 import { routeSubagentOutcome } from "../result-router.ts";
 import { signalChildGroup as terminateBackgroundChildProcess } from "../../process/process-group-stop.ts";
-import { writeSubagentExitSidecar } from "../../session/exit-sidecar.ts";
 import { newRunUsageFile } from "../../session/run-usage.ts";
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import {
@@ -113,7 +110,6 @@ async function watchExitedBackgroundChild(running: RunningSubagent) {
 	const watching = watchBackgroundSubagentWithRuntime(
 		running,
 		{
-			restartForTimeoutWrapUp: refuseWrapUpRestart,
 			terminateBackgroundChildProcess,
 		},
 		new AbortController().signal,
@@ -161,7 +157,6 @@ void describe("a child run's model usage in its parent's totals", () => {
 		const result = await watchSubagentWithRuntime(
 			running,
 			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				async closeRunningSurface() {},
 				waitForExit: async () => ({ reason: "sentinel", exitCode: 0 }) satisfies PollResult,
 			},
@@ -191,82 +186,6 @@ void describe("a child run's model usage in its parent's totals", () => {
 			["m1", 10],
 			["m1", 3],
 		]);
-	});
-
-	void it("sums a timed-out run and its wrap-up continuation into one record per model", async () => {
-		const sessionFile = childSession();
-		const firstChild = new ChildProcess();
-		const wrapUpChild = new ChildProcess();
-		const parent = recordingParent();
-
-		const running = makeRunning(sessionFile, {
-			childProcess: firstChild,
-			timeoutBudget: { timeoutSeconds: 100 },
-			timeoutWarnThreshold: 1,
-		});
-
-		const result = await watchBackgroundSubagentWithRuntime(
-			running,
-			{
-				terminateBackgroundChildProcess(_current, signal) {
-					if (signal !== "SIGTERM") return;
-					childReports(launched(running), [record("m1", 10, 0.5), record("m2", 4, 0.25)]);
-					writeSubagentExitSidecar(sessionFile, { type: "done" });
-					firstChild.emit("exit", 0);
-				},
-				async restartForTimeoutWrapUp(current) {
-					const wrapUpReport = openRunUsageGeneration(current);
-					current.childProcess = wrapUpChild;
-					childReports(wrapUpReport, [record("m1", 3, 0.25)]);
-					writeSubagentExitSidecar(sessionFile, { type: "done" });
-					setTimeout(() => wrapUpChild.emit("exit", 0), 50);
-				},
-			},
-			new AbortController().signal,
-		);
-
-		route(parent.pi, running, result);
-
-		assert.deepEqual(inputs(parent.recorded), [
-			["m1", 13],
-			["m2", 4],
-		]);
-		assert.deepEqual(reportFilesLeft(sessionFile), []);
-	});
-
-	void it("counts both interactive generations when the old pane writes after its wrap-up", async () => {
-		const sessionFile = childSession();
-		const parent = recordingParent();
-
-		const running = makeRunning(sessionFile, {
-			mode: "interactive",
-			surface: "pane",
-			timeoutWrapUp: { kind: "timeout", seconds: 120, threshold: 80 },
-		});
-
-		const original = launched(running);
-		childReports(original, [record("m1", 10, 10)]);
-
-		const result = await watchSubagentWithRuntime(
-			running,
-			{
-				async closeRunningSurface() {
-					throw new Error("close failed, original still alive");
-				},
-				async restartForTimeoutWrapUp(current) {
-					const wrapUpReport = openRunUsageGeneration(current);
-					childReports(wrapUpReport, [record("m1", 3, 3)]);
-					childReports(original, [record("m1", 11, 11)]);
-				},
-				waitForExit: async () => ({ reason: "sentinel", exitCode: 0 }) satisfies PollResult,
-			},
-			new AbortController().signal,
-		);
-
-		route(parent.pi, running, result);
-
-		assert.deepEqual(inputs(parent.recorded), [["m1", 14]]);
-		assert.deepEqual(reportFilesLeft(sessionFile), []);
 	});
 
 	void it("records nothing for a run that failed to start, whatever reports earlier processes left", async () => {

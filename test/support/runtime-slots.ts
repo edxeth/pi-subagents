@@ -3,6 +3,7 @@ import { getLiveSlotCount, releaseSlots, releaseSpawnWidthSlot } from "../../src
 import { clearReloadSlot } from "../../src/reload-slots.ts";
 
 const SLOT_RESETS = {
+	childLimits: () => clearReloadSlot("piSubagentsChildLimitsV1"),
 	foregroundBash: () => clearReloadSlot("piSubagentsForegroundBashV3"),
 	messageFamily: () => clearReloadSlot("piSubagentsMessageFamilyV1"),
 	messageReceiver() {
@@ -17,7 +18,7 @@ const SLOT_RESETS = {
 		globalThis.piSubagentsHeldParentUsageV1?.splice(0);
 	},
 	parentInbox: () => clearReloadSlot("piSubagentsParentInboxV1"),
-	runInterrupt: () => clearReloadSlot("piSubagentsRunInterruptV1"),
+	runInterrupt: () => clearReloadSlot("piSubagentsRunInterruptV2"),
 	runningSubagentCount: () => publishRunningSubagentCount(() => 0),
 	runUsageReport: () => clearReloadSlot("piSubagentsChildRunUsageV2"),
 	// WARNING: src/child-run/spawn-width.ts holds the slot counter from its load on: empty it, never replace it.

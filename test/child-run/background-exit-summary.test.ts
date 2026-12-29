@@ -1,8 +1,6 @@
-import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { ChildProcess } from "node:child_process";
-import { once } from "node:events";
 import { mock } from "node:test";
-import { cancelledResult, wrapUpStartupFailureResult } from "../../src/child-run/watch/run-result.ts";
+import { cancelledResult } from "../../src/child-run/watch/run-result.ts";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import { readSubagentTimeoutSidecar } from "../../src/child-run/timeout/timeout-sidecar.ts";
@@ -10,7 +8,6 @@ import { signalChildGroup } from "../../src/process/process-group-stop.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSync } from "../support/index.ts";
 import { ChildWithPid } from "../support/child-with-pid.ts";
-import { FAKE_GROUP_PID, GROUP_NEVER_ENDS, PS_IS_MISSING } from "../support/fake-process-group.ts";
 import { mockWatchClock } from "../support/watch-clock.ts";
 
 const dirs: string[] = [];
@@ -133,7 +130,6 @@ void describe("background exit summary", () => {
 			const watching = watchBackgroundSubagentWithRuntime(
 				makeRunning(makeSession(), child, {}, output),
 				{
-					restartForTimeoutWrapUp: refuseWrapUpRestart,
 					terminateBackgroundChildProcess() {},
 				},
 				new AbortController().signal,
@@ -148,102 +144,36 @@ void describe("background exit summary", () => {
 		});
 	}
 
-	void it("carries no-session and block-resume verdicts into a restart reserve timeout", async (t) => {
+	void it("carries the resume block of a no-session child its time limit stopped, and writes no verdict", async (t) => {
 		const clock = mockWatchClock(t);
 		const sessionFile = `${createTestDir()}/never-written.jsonl`;
-		const firstChild = new ChildProcess();
-		const wrapUpChild = new ChildProcess();
-		const signals: Array<NodeJS.Signals> = [];
+		const child = new ChildProcess();
 
 		const running = makeRunning(
 			sessionFile,
-			firstChild,
+			child,
 			{ timeoutSeconds: 1 },
-			{
-				timeoutWarnThreshold: 50,
-				noSession: true,
-				timeoutBlocksResume: true,
-			},
+			{ noSession: true, timeoutBlocksResume: true },
 		);
 
 		const result = await clock.settle(
 			watchBackgroundSubagentWithRuntime(
 				running,
 				{
-					terminateBackgroundChildProcess(current, signal) {
-						signals.push(signal);
-
-						if (current.childProcess === firstChild) {
-							firstChild.emit("exit", 0);
-
-							return;
-						}
-
-						wrapUpChild.emit("exit", signal === "SIGKILL" ? 137 : 143);
-					},
-					async restartForTimeoutWrapUp(current, restartSignal) {
-						await once(restartSignal, "abort");
-						current.childProcess = wrapUpChild;
-						setTimeout(() => wrapUpChild.emit("exit", 0), 20);
+					terminateBackgroundChildProcess() {
+						child.emit("exit", 143);
 					},
 				},
 				new AbortController().signal,
 			),
-			5000,
-			"no-session restart reserve timeout",
+			2000,
+			"no-session time limit",
 		);
 
 		assert.equal(result.timedOut, "timeout");
 		assert.equal(result.sessionFile, undefined);
 		assert.equal(result.timeoutBlocksResume, true);
 		assert.equal(readSubagentTimeoutSidecar(sessionFile), null, "a no-session child has nowhere to write a verdict");
-	});
-
-	void it("records the kill failure when a timed-out replacement group survives escalation", async (t) => {
-		const clock = mockWatchClock(t);
-		const sessionFile = makeSession();
-		const firstChild = new ChildProcess();
-		const wrapUpChild = new ChildWithPid(FAKE_GROUP_PID);
-		const signals: Array<NodeJS.Signals> = [];
-
-		const running = makeRunning(
-			sessionFile,
-			firstChild,
-			{ timeoutSeconds: 1 },
-			{
-				timeoutWarnThreshold: 50,
-			},
-		);
-
-		const result = await clock.settle(
-			watchBackgroundSubagentWithRuntime(
-				running,
-				{
-					terminateBackgroundChildProcess(current, signal) {
-						signals.push(signal);
-
-						if (current.childProcess === firstChild) {
-							writeSubagentExitSidecar(sessionFile, { type: "done" });
-							firstChild.emit("exit", 0);
-
-							return;
-						}
-					},
-					async restartForTimeoutWrapUp(current, restartSignal) {
-						await once(restartSignal, "abort");
-						current.childProcess = wrapUpChild;
-					},
-				},
-				new AbortController().signal,
-				{ timeoutKillEscalationMs: 200, processProbe: GROUP_NEVER_ENDS, readProcessTable: PS_IS_MISSING },
-			),
-			8000,
-			"surviving replacement escalation",
-		);
-
-		assert.equal(result.timedOut, "timeout");
-		assert.equal(result.timeoutKillFailed, true, "a group that survives SIGTERM and SIGKILL must be recorded");
-		assert.deepEqual(signals, ["SIGTERM", "SIGTERM", "SIGKILL"]);
 	});
 
 	void it("falls back to killing the child directly when abort cannot signal the group", async () => {
@@ -256,7 +186,6 @@ void describe("background exit summary", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				terminateBackgroundChildProcess: signalChildGroup,
 			},
 			controller.signal,
@@ -277,7 +206,6 @@ void describe("background exit summary", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				terminateBackgroundChildProcess() {},
 			},
 			new AbortController().signal,
@@ -306,14 +234,13 @@ void describe("background exit summary", () => {
 		assert.equal(noSession.error, "cancelled");
 	});
 
-	void it("reports whole elapsed seconds since the launch in cancellation and wrap-up failure results", () => {
+	void it("reports whole elapsed seconds since the launch in a cancellation result", () => {
 		mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
 
 		try {
 			const running = makeRunning(makeSession(), new ChildProcess(), {}, { startTime: 1_000_000 - 90_900 });
 
 			assert.equal(cancelledResult(running).elapsed, 90);
-			assert.equal(wrapUpStartupFailureResult(running, "no capacity").elapsed, 90);
 		} finally {
 			mock.timers.reset();
 		}

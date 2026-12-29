@@ -29,7 +29,7 @@ Use the scout agent to find where this project reads its configuration.
 
 ## Make one change with `worker`
 
-[`worker`](agents/worker.md) makes one change in its own copy of the code and returns a branch. It has 30 minutes and gets a warning in time to write its report.
+[`worker`](agents/worker.md) makes one change in its own copy of the code and returns a branch. It has 30 minutes, and the last 2 are kept for its report.
 
 Use it in a Git repository with at least one commit. Anywhere else, it edits your files directly. If your tests need ignored files such as `node_modules/`, first list them in a `.worktreeinclude` file (see [Give a child its own copy of the code](../worktrees.md)).
 

@@ -425,6 +425,9 @@ export function installChildStateRecorder(pi: ExtensionAPI, work: ChildWorkSourc
 
 		if (!ranByTool) snapshot.toolCalls += 1;
 		touch("tools");
+
+		// WARNING: a call can block this process at once, and a write held back then never happens: the parent would name the model request before it as what hung (ADR 0012).
+		if (event.parentToolCallId === undefined) writeUnlessFailed();
 	});
 
 	pi.on("tool_execution_update", (event) => {

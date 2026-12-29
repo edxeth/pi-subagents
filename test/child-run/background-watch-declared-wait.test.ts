@@ -1,4 +1,3 @@
-import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { ChildProcess } from "node:child_process";
 import {
 	type BackgroundWatchRuntime,
@@ -40,7 +39,6 @@ function makeRunning(sessionFile: string, child: ChildProcess, idleTimeoutSecond
 
 function makeRuntime(child: ChildProcess, sessionFile: string, signals: NodeJS.Signals[]) {
 	const backgroundWatchRuntime: BackgroundWatchRuntime = {
-		restartForTimeoutWrapUp: refuseWrapUpRestart,
 		terminateBackgroundChildProcess(_running, signal) {
 			signals.push(signal);
 
@@ -56,32 +54,6 @@ function makeRuntime(child: ChildProcess, sessionFile: string, signals: NodeJS.S
 void describe("background watcher idle clock during a declared wait", () => {
 	afterEach(() => {
 		for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-	});
-
-	void it("counts a declared wait for the parent's answer as progress until its deadline, then idle again", async (t) => {
-		const clock = mockWatchClock(t);
-		const sessionFile = makeSession();
-		const child = new ChildProcess();
-		const signals: NodeJS.Signals[] = [];
-		const running = makeRunning(sessionFile, child, 1);
-		const waitSeconds = 3;
-		writeAnswerWaitSidecar(sessionFile, {
-			questionId: "m-1a2b3c4d",
-			deadlineAt: running.startTime + waitSeconds * 1000,
-			runStartedAt: running.startTime,
-		});
-
-		const watching = watchBackgroundSubagentWithRuntime(
-			running,
-			makeRuntime(child, sessionFile, signals),
-			new AbortController().signal,
-		);
-
-		await clock.advance((waitSeconds + 1) * 1000 - 50);
-		assert.deepEqual(signals, [], "stopped inside the declared wait or its idle grace");
-		const result = await clock.settle(watching, 2000, "declared wait then silence");
-
-		assert.equal(result.timedOut, "idle-timeout", "silence after the declared deadline still spends the idle budget");
 	});
 
 	void it("discards the declaration a stopped run left behind, so no later run inherits it", async () => {

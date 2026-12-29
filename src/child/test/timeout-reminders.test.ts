@@ -1,4 +1,3 @@
-import { formatTimeoutWarning } from "../../child-run/timeout/timeout-messages.ts";
 import { installSubagentTimeoutReminders, TIME_BUDGET_SECTION } from "../timeout-reminders.ts";
 import {
 	parsePositiveInteger,
@@ -6,24 +5,20 @@ import {
 	PI_SUBAGENT_IDLE_TIMEOUT,
 	PI_SUBAGENT_TIMEOUT,
 	PI_SUBAGENT_TIMEOUT_STARTED_AT,
-	PI_SUBAGENT_TIMEOUT_WRAP_UP,
 	PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD,
 } from "../../launch-contract/child-launch-env.ts";
-import { afterEach, assert, describe, it } from "../../../test/support/index.ts";
+import { getVerifierAttemptSidecarPath } from "../../session/verifier-attempt-marker.ts";
+import { afterEach, assert, createTestDir, describe, it, join, writeFileSync } from "../../../test/support/index.ts";
 import { extensionContext } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
-import {
-	beforeAgentStartEvent,
-	legacyBeforeAgentStartEvent,
-	toolCallEvent,
-} from "../../../test/support/extension-events.ts";
+import { beforeAgentStartEvent, legacyBeforeAgentStartEvent } from "../../../test/support/extension-events.ts";
 
 const TIMEOUT_ENV = [
 	PI_SUBAGENT_TIMEOUT,
 	PI_SUBAGENT_IDLE_TIMEOUT,
 	PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD,
 	PI_SUBAGENT_TIMEOUT_STARTED_AT,
-	PI_SUBAGENT_TIMEOUT_WRAP_UP,
+	"PI_SUBAGENT_SESSION",
 ] as const;
 
 function clearTimeoutEnv() {
@@ -74,138 +69,61 @@ void describe("timeout budget env parsing", () => {
 	});
 });
 
-void describe("timeout warning text", () => {
-	void it("states time spent and time left for the wall clock", () => {
-		const text = formatTimeoutWarning("timeout", 900, 720);
-		assert.match(text, /Time limit: you have been running for 720s, and your limit is 900s/);
-		assert.match(text, /About 180s remain/);
-		assert.match(text, /process restart.*does not reset/i);
-		assert.match(text, /conversation inherited or forked.*consumed zero seconds/i);
-		assert.match(text, /elapsed and remaining values.*authoritative/i);
-		assert.match(text, /Report your result now, even if it is incomplete/);
-		assert.match(text, /the system stops you/);
-	});
+async function promptOf(env: Record<string, string>) {
+	clearTimeoutEnv();
+	Object.assign(process.env, env);
+	const recorder = new ExtensionRecorder();
 
-	void it("states time spent and time left for the idle budget", () => {
-		const text = formatTimeoutWarning("idle-timeout", 300, 240);
-		assert.match(text, /Idle limit: you have produced no output for 240s, and your limit is 300s without output/);
-		assert.match(text, /Output means a message from you or a completed tool result/);
-		assert.match(text, /long tool call counts as silence/i);
-		assert.match(text, /About 60s remain/);
-	});
+	installSubagentTimeoutReminders(recorder.api);
+	const event = beforeAgentStartEvent("base");
 
-	void it("never promises negative time on a late timer", () => {
-		assert.match(formatTimeoutWarning("timeout", 60, 75), /About 0s remain/);
-	});
-});
+	await recorder.emitAndCollect(event, extensionContext());
 
-void describe("timeout reminder installation", () => {
+	return event.systemPromptOptions.sections[TIME_BUDGET_SECTION];
+}
+
+void describe("the time limits in a subagent's prompt", () => {
 	afterEach(clearTimeoutEnv);
 
-	void it("adds no contract when the agent set no warn threshold", () => {
-		clearTimeoutEnv();
-		process.env[PI_SUBAGENT_TIMEOUT] = "1";
-		const recorder = new ExtensionRecorder();
-		installSubagentTimeoutReminders(recorder.api);
-		assert.equal(recorder.handlers.size, 0);
+	void it("says nothing without a limit, and nothing to a verifier attempt, which ignores limits", async () => {
+		assert.equal(await promptOf({ [PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD]: "80" }), undefined);
+		const sessionFile = join(createTestDir(), "attempt.jsonl");
+
+		writeFileSync(getVerifierAttemptSidecarPath(sessionFile), "{}");
+		assert.equal(await promptOf({ [PI_SUBAGENT_TIMEOUT]: "100", PI_SUBAGENT_SESSION: sessionFile }), undefined);
 	});
 
-	void it("adds no contract when a threshold is set but no budget is", () => {
-		clearTimeoutEnv();
-		process.env[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD] = "80%";
-		const recorder = new ExtensionRecorder();
-		installSubagentTimeoutReminders(recorder.api);
-		assert.equal(recorder.handlers.size, 0);
-	});
-
-	void it("injects an authoritative launch-time budget contract from the parent's clock", async () => {
-		clearTimeoutEnv();
-		process.env[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD] = "50%";
-		process.env[PI_SUBAGENT_TIMEOUT] = "2";
-		const startedAt = Date.now() - 900;
-		process.env[PI_SUBAGENT_TIMEOUT_STARTED_AT] = String(startedAt);
-		const recorder = new ExtensionRecorder();
-		installSubagentTimeoutReminders(recorder.api);
-		const event = beforeAgentStartEvent("base");
-
-		const results = await recorder.emitAndCollect(event, extensionContext());
-		assert.deepEqual(results, [undefined], "Pi renders the contract; the prompt is not forced");
-		const contract = event.systemPromptOptions.sections[TIME_BUDGET_SECTION];
-		assert.ok(contract, "the child must know its clock before it starts work");
-		assert.match(contract, new RegExp(new Date(startedAt).toISOString().slice(0, 19)));
-		assert.match(contract, /process restart.*will not reset/i);
-		assert.match(contract, /conversation inherited or forked.*consumed zero seconds/i);
-		assert.match(contract, /parent runtime will interrupt.*50%/i);
-		assert.doesNotMatch(contract, /wrap-up mode is active/);
-	});
-
-	for (const [label, env, expected, absent] of [
-		[
-			"a whole-run budget",
-			{ [PI_SUBAGENT_TIMEOUT]: "100" },
-			[
-				"The whole-run limit is 100s.",
-				"interrupt active work at 50% (2026-01-01T00:00:50.000Z)",
-				"hard-stop this invocation at 2026-01-01T00:01:40.000Z.",
-			],
-			/no-output limit/,
-		],
-		[
-			"an idle budget",
-			{ [PI_SUBAGENT_IDLE_TIMEOUT]: "30" },
-			["The no-output limit is 30s.", "interrupt active work at 50% of any quiet interval."],
-			/whole-run limit|hard-stop/,
-		],
-	] as const) {
-		void it(`states ${label} with its warning and stop times in the launch contract`, async () => {
-			clearTimeoutEnv();
-			process.env[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD] = "50%";
-			process.env[PI_SUBAGENT_TIMEOUT_STARTED_AT] = String(Date.UTC(2026, 0, 1));
-
-			for (const [key, value] of Object.entries(env)) process.env[key] = value;
-			const recorder = new ExtensionRecorder();
-			installSubagentTimeoutReminders(recorder.api);
-			const event = beforeAgentStartEvent("base");
-
-			await recorder.emitAndCollect(event, extensionContext());
-			const contract = event.systemPromptOptions.sections[TIME_BUDGET_SECTION];
-			assert.ok(contract, "the child must know its clock before it starts work");
-			assert.match(contract, /clock started at 2026-01-01T00:00:00\.000Z/);
-
-			for (const sentence of expected) assert.ok(contract.includes(sentence), `missing: ${sentence}`);
-			assert.doesNotMatch(contract, absent);
+	void it("names the end of the whole run and the start of the report phase from the parent's clock, also without a warning", async () => {
+		const text = await promptOf({
+			[PI_SUBAGENT_TIMEOUT]: "100",
+			[PI_SUBAGENT_TIMEOUT_STARTED_AT]: String(Date.UTC(2026, 0, 1)),
 		});
-	}
 
-	void it("appends the contract to a pre-assembled Pi < 0.86 prompt", async () => {
+		assert.match(text ?? "", /from 2026-01-01T00:00:00\.000Z to 2026-01-01T00:01:40\.000Z/);
+		assert.match(text ?? "", /Every tool works until the report phase starts at 2026-01-01T00:01:20\.000Z/);
+		assert.doesNotMatch(text ?? "", /Without activity|restart/);
+	});
+
+	void it("says what happens at the idle limit", async () => {
+		const text = await promptOf({ [PI_SUBAGENT_IDLE_TIMEOUT]: "30" });
+
+		assert.match(text ?? "", /Without activity: 30s/);
+		assert.match(text ?? "", /does not end you\. It moves a silent bash command to a background job/);
+		assert.doesNotMatch(text ?? "", /Whole run/);
+	});
+
+	void it("appends the limits to a pre-assembled Pi < 0.86 prompt", async () => {
 		clearTimeoutEnv();
-		process.env[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD] = "50%";
-		process.env[PI_SUBAGENT_TIMEOUT] = "2";
-		process.env[PI_SUBAGENT_TIMEOUT_WRAP_UP] = "1";
+		process.env[PI_SUBAGENT_TIMEOUT] = "100";
 		const recorder = new ExtensionRecorder();
-		installSubagentTimeoutReminders(recorder.api);
 
+		installSubagentTimeoutReminders(recorder.api);
 		const results = await recorder.emitAndCollect(legacyBeforeAgentStartEvent("base"), extensionContext());
 		const result = results.at(-1);
-		const prompt = result && "systemPrompt" in result ? result.systemPrompt : undefined;
-		assert.match(prompt ?? "", /^base\n\nTime-budget contract for this child sub-agent invocation:/);
-		assert.match(prompt ?? "", /\n\nTime-limit wrap-up mode is active\. .*return the best final report now\.$/);
-	});
 
-	void it("blocks new tools in a forced wrap-up continuation", async () => {
-		clearTimeoutEnv();
-		process.env[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD] = "50%";
-		process.env[PI_SUBAGENT_TIMEOUT] = "1";
-		process.env[PI_SUBAGENT_TIMEOUT_WRAP_UP] = "1";
-		const recorder = new ExtensionRecorder();
-		installSubagentTimeoutReminders(recorder.api);
-
-		const results = await recorder.emitAndCollect(toolCallEvent("bash", {}), extensionContext());
-		const result = results.at(-1);
-		assert.ok(result, "wrap-up mode must install a tool gate");
-		assert.deepEqual(
-			{ block: "block" in result ? result.block : undefined, reason: "reason" in result ? result.reason : undefined },
-			{ block: true, reason: "Time-limit wrap-up mode only allows the final report; do not start or retry tools." },
+		assert.match(
+			result && "systemPrompt" in result ? (result.systemPrompt ?? "") : "",
+			/^base\n\nTime limits of this run:/,
 		);
 	});
 });

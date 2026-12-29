@@ -1,4 +1,3 @@
-import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { execFileSync } from "node:child_process";
 import { EventEmitter, once } from "node:events";
 import { hostname } from "node:os";
@@ -11,7 +10,6 @@ import { launchBackgroundSubagentWithRuntime } from "../../src/launch/process/ba
 import { formatBackgroundHostFallbackNote } from "../../src/child-run/background-host-note.ts";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
 import { signalChildGroup as terminateBackgroundChildProcess } from "../../src/process/process-group-stop.ts";
-import { restartSubagentForTimeoutWrapUp } from "../../src/launch/process/timeout-wrap-up.ts";
 import type { BackgroundChildProcess, RunningSubagent } from "../../src/types.ts";
 import {
 	assert,
@@ -401,7 +399,6 @@ void describe("background children in herdr-core terminals", () => {
 			const result = await watchBackgroundSubagentWithRuntime(
 				running,
 				{
-					restartForTimeoutWrapUp: refuseWrapUpRestart,
 					terminateBackgroundChildProcess,
 				},
 				new AbortController().signal,
@@ -470,7 +467,6 @@ void describe("background children in herdr-core terminals", () => {
 			const result = await watchBackgroundSubagentWithRuntime(
 				running,
 				{
-					restartForTimeoutWrapUp: refuseWrapUpRestart,
 					terminateBackgroundChildProcess,
 				},
 				new AbortController().signal,
@@ -480,63 +476,6 @@ void describe("background children in herdr-core terminals", () => {
 			assert.match(running.stdoutTail ?? "", /hosted child ran/);
 			assert.equal(running.stderrTail, running.stdoutTail, "the terminal's merged output stands for both tails");
 			assert.ok(herdrCoreCalls(logFile).includes("rm t7"));
-		} finally {
-			if (savedCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
-			else process.env.PI_SUBAGENT_PI_COMMAND = savedCommand;
-		}
-	});
-	void it("runs a timeout wrap-up's report-only run in a terminal of its own, with its prompt as input", async () => {
-		const { dir, logFile } = useHostedFakes();
-		const captured = join(dir, "wrap-up-stdin.txt");
-		const savedCommand = process.env.PI_SUBAGENT_PI_COMMAND;
-		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
-			dir,
-			"fake-pi",
-			`#!/bin/sh\ncat > ${JSON.stringify(captured)}\necho 'report written'\n`,
-		);
-		const sessionFile = join(dir, "child.jsonl");
-		writeFileSync(
-			sessionFile,
-			`${JSON.stringify({ type: "session", version: 3, id: "child", timestamp: "", cwd: dir })}\n`,
-		);
-
-		const running: RunningSubagent = {
-			...runningWith(new HerdrCoreStandInForSpawnedChild()),
-			id: "wrap-child",
-			name: "wrap-child",
-			sessionFile,
-			timeoutBudget: { timeoutSeconds: 10 },
-			timeoutWrapUp: { kind: "timeout", seconds: 10, threshold: 80 },
-			launchMetadata: {
-				version: 1,
-				timestamp: new Date().toISOString(),
-				name: "wrap-child",
-				mode: "background",
-				sessionMode: "standalone",
-				autoExit: false,
-				parentClosePolicy: "terminate",
-				async: true,
-				denyTools: [],
-				noContextFiles: false,
-				noSession: false,
-				cwd: dir,
-			},
-		};
-
-		try {
-			await restartSubagentForTimeoutWrapUp(running);
-
-			assert.equal(running.hostedTerminal, "t7");
-			assert.ok(running.childProcess);
-			const [code] = await exitOf(running.childProcess);
-
-			assert.equal(code, 0);
-			assert.match(readFileSync(captured, "utf8"), /\S/);
-			assert.match(running.stdoutTail ?? "", /report written/);
-			assert.match(
-				herdrCoreCalls(logFile).find((line) => line.startsWith("run ")) ?? "",
-				/^run --bg --json --no-notify --parent t1 /,
-			);
 		} finally {
 			if (savedCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
 			else process.env.PI_SUBAGENT_PI_COMMAND = savedCommand;
@@ -615,7 +554,6 @@ void describe("background children in herdr-core terminals", () => {
 		const watching = watchBackgroundSubagentWithRuntime(
 			{ ...runningWith(child), hostedTerminal: run.address },
 			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				terminateBackgroundChildProcess,
 			},
 			controller.signal,

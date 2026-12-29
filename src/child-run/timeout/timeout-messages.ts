@@ -17,16 +17,21 @@ export function getUnconfirmedStopDetails(result: Pick<SubagentResult, "timeoutK
 	return details;
 }
 
-export function getTimeoutResultDetails(
-	result: Pick<SubagentResult, "timedOut" | "timedOutAfter" | "timeoutBlocksResume" | "timeoutKillFailed">,
-) {
-	const details: Pick<SubagentResult, "timedOut" | "timedOutAfter" | "timeoutBlocksResume" | "timeoutKillFailed"> =
-		getUnconfirmedStopDetails(result);
+type TimeoutResultDetails = Pick<
+	SubagentResult,
+	"timedOut" | "timedOutAfter" | "timedOutDuring" | "timeoutBlocksResume" | "timeoutKillFailed" | "endedInReportPhase"
+>;
 
-	if (!result.timedOut) return details;
-	details.timedOut = result.timedOut;
+export function getTimeoutResultDetails(result: TimeoutResultDetails) {
+	const details: TimeoutResultDetails = getUnconfirmedStopDetails(result);
+
+	if (result.endedInReportPhase) details.endedInReportPhase = result.endedInReportPhase;
+
+	if (result.timedOut) details.timedOut = result.timedOut;
 
 	if (result.timedOutAfter !== undefined) details.timedOutAfter = result.timedOutAfter;
+
+	if (result.timedOutDuring) details.timedOutDuring = result.timedOutDuring;
 
 	if (result.timeoutBlocksResume) details.timeoutBlocksResume = true;
 
@@ -48,85 +53,97 @@ export function formatUnconfirmedResumeCaution(result: Pick<SubagentResult, "tim
 		: "";
 }
 
-export function formatTimeoutWrapUpOutcome(
-	result: Pick<SubagentResult, "name" | "elapsed" | "summary"> & {
-		timeoutWrapUp: NonNullable<SubagentResult["timeoutWrapUp"]>;
-	},
-) {
-	const limit = result.timeoutWrapUp.kind === "timeout" ? "whole-run limit" : "no-output limit";
+const NO_RESUME_AFTER_A_LIMIT =
+	"This agent does not allow a resume after a limit ends it. Start a new sub-agent with a smaller task instead.";
+
+export interface ReportPhaseFacts extends Pick<SubagentResult, "name" | "elapsed" | "summary" | "timeoutBlocksResume"> {
+	endedInReportPhase: NonNullable<SubagentResult["endedInReportPhase"]>;
+}
+
+export function formatReportPhaseOutcome(result: ReportPhaseFacts) {
+	const guidance = result.timeoutBlocksResume
+		? " This agent does not allow a resume after a limit ends it. If you still need something that is missing, give only that to a new sub-agent."
+		: "";
 
 	return (
-		`Sub-agent "${result.name}" completed its time-limit wrap-up (${formatElapsed(result.elapsed)}). ` +
-		`The parent interrupted its active operation at ${result.timeoutWrapUp.threshold}% of its ${limit} ` +
-		`so the remaining time was reserved for this report. A short or partial report is expected; check what remains unfinished.\n\n` +
+		`Sub-agent "${result.name}" completed (${formatElapsed(result.elapsed)}), but its time limit ended it. ` +
+		`Its agent file sets a limit of ${formatTimeoutSeconds(result.endedInReportPhase.seconds)} for the whole run, ` +
+		`and shortly before that its work was stopped so that it could write this report. ` +
+		`The report can be short or partial, so check what remains unfinished.${guidance}\n\n` +
 		result.summary
 	);
 }
 
-export interface TimeoutNoticeInput {
-	name: string;
-	summary: string;
-	elapsed: number;
+export function formatReportPhaseFailureNote(
+	result: Pick<SubagentResult, "endedInReportPhase" | "timeoutBlocksResume">,
+) {
+	if (!result.endedInReportPhase) return "";
+
+	return (
+		`\n\nIts time limit of ${formatTimeoutSeconds(result.endedInReportPhase.seconds)} was almost used up, ` +
+		`so its work had already been stopped for the final report.${result.timeoutBlocksResume ? ` ${NO_RESUME_AFTER_A_LIMIT}` : ""}`
+	);
+}
+
+export interface TimeoutNoticeInput extends Pick<
+	SubagentResult,
+	| "name"
+	| "summary"
+	| "elapsed"
+	| "timedOutAfter"
+	| "timedOutDuring"
+	| "timeoutBlocksResume"
+	| "timeoutKillFailed"
+	| "worktreeRunEnd"
+> {
 	timedOut: SubagentTimeoutKind;
-	timedOutAfter?: number;
-	timeoutBlocksResume?: boolean;
-	timeoutKillFailed?: boolean;
+}
+
+function limitStopHeadline({ name, elapsed, timedOut, timedOutAfter }: TimeoutNoticeInput) {
+	const budget = timedOutAfter !== undefined ? formatTimeoutSeconds(timedOutAfter) : "its time";
+	const stopped = `so the system stopped it after ${formatElapsed(elapsed)}`;
+
+	return timedOut === "idle-timeout"
+		? `Sub-agent "${name}" gave no sign of life, ${stopped}. Its agent file sets a limit of ${budget} without activity. ` +
+				"The sub-agent acts on that limit itself; this one did not, so its process was probably frozen."
+		: `Sub-agent "${name}" ran out of time, ${stopped}. Its agent file sets a limit of ${budget} for the whole run.`;
+}
+
+// WARNING: never say that the child produced nothing: it can have changed files without writing text.
+function missingTextNote({ worktreeRunEnd }: TimeoutNoticeInput) {
+	return worktreeRunEnd?.changesDelivery
+		? "It wrote no text before it stopped, but it changed files in its worktree: see the handoff below."
+		: "It wrote no text before it stopped. It can still have changed files, so check them before you start over.";
+}
+
+function limitStopGuidance({ timedOut, timeoutBlocksResume }: TimeoutNoticeInput) {
+	if (timeoutBlocksResume) return NO_RESUME_AFTER_A_LIMIT;
+
+	if (timedOut === "idle-timeout") {
+		return (
+			"A frozen process says little about the task itself. You can resume it or start a new sub-agent. " +
+			"If a command hung, tell the sub-agent to avoid it or to give it a time limit."
+		);
+	}
+
+	return (
+		"A sub-agent that used its whole limit once usually does it again. " +
+		"A resume gets the same limit, so it can stop at the same point. " +
+		"It is usually better to finish the work yourself, or to start a new sub-agent with a smaller task."
+	);
 }
 
 export function formatTimeoutOutcome(result: TimeoutNoticeInput, hasOutput: boolean) {
-	const budget = result.timedOutAfter !== undefined ? formatTimeoutSeconds(result.timedOutAfter) : "its";
-
-	const headline =
-		result.timedOut === "idle-timeout"
-			? `Sub-agent "${result.name}" stopped producing output, so the system stopped it ` +
-				`after ${formatElapsed(result.elapsed)}. Its agent file sets a limit of ${budget} without output; messages you sent it do not count as its output.`
-			: `Sub-agent "${result.name}" ran out of time, so the system stopped it ` +
-				`after ${formatElapsed(result.elapsed)}. Its agent file sets a limit of ${budget} for the whole run.`;
+	const during = result.timedOutDuring ? ` When it was stopped, this was still running: ${result.timedOutDuring}.` : "";
 
 	const body = hasOutput
 		? `Partial work from before it stopped. It is incomplete, so check it before you trust it:\n\n${result.summary}`
-		: "It produced no output before it stopped.";
-
-	const guidance = result.timeoutBlocksResume
-		? "This agent does not allow a resume after a limit stops it. " +
-			"Start a new sub-agent with a smaller task instead."
-		: "A sub-agent that used its whole limit once usually does it again. " +
-			"A resume gets the same limit, so it can stop at the same point. " +
-			"It is usually better to finish the work yourself, or to start a new sub-agent with a smaller task.";
+		: missingTextNote(result);
 
 	const killWarning = result.timeoutKillFailed
 		? "\n\nWarning: the system could not confirm that this sub-agent stopped. " +
 			"Its pane can still be running. Check it and close it before you trust this result."
 		: "";
 
-	return `${headline} A limit stop is not a failure.\n\n${body}\n\n${guidance}${killWarning}`;
-}
-
-export function formatTimeoutWarning(kind: SubagentTimeoutKind, budgetSeconds: number, spentSeconds: number) {
-	const remaining = Math.max(0, budgetSeconds - spentSeconds);
-
-	const clockOrigin =
-		"This clock belongs to the current logical sub-agent run. A process restart for wrap-up does not reset it. " +
-		"Conversation inherited or forked when the original child was launched consumed zero seconds of it. " +
-		"The elapsed and remaining values below are authoritative; do not infer time from the transcript. ";
-
-	if (kind === "idle-timeout") {
-		return (
-			clockOrigin +
-			`Idle limit: you have produced no output for ${spentSeconds}s, and your limit is ${budgetSeconds}s ` +
-			`without output. About ${remaining}s remain. ` +
-			"Output means a message from you or a completed tool result. Time spent inside one long tool call counts as silence until that result exists. " +
-			"At the limit the system stops you, and work you did not report is lost. " +
-			"If you wait for something that will not finish, stop waiting. " +
-			"Report what you have now, even if it is incomplete."
-		);
-	}
-
-	return (
-		clockOrigin +
-		`Time limit: you have been running for ${spentSeconds}s, and your limit is ${budgetSeconds}s ` +
-		`for this whole run. About ${remaining}s remain. ` +
-		"At the limit the system stops you, and work you did not report is lost. " +
-		"Stop taking on new work. Report your result now, even if it is incomplete."
-	);
+	return `${limitStopHeadline(result)}${during} A limit stop is not a failure.\n\n${body}\n\n${limitStopGuidance(result)}${killWarning}`;
 }

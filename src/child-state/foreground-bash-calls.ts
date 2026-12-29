@@ -1,7 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { INVOCATION_BYTES } from "./recorded-ids.ts";
 
-export type MoveActor = { by: "parent"; parent: string } | { by: "operator" };
+export type MoveActor =
+	| { by: "parent"; parent: string }
+	| { by: "operator" }
+	| { by: "runtime"; idleLimitSeconds: number };
 
 export interface MoveRequest {
 	callId: string;

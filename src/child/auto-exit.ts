@@ -9,6 +9,7 @@ import { resumeInboxDelivery, stopInboxDelivery } from "../messaging/receiver-de
 import { interruptPending, settledByInterrupt } from "../messaging/run-interrupt.ts";
 import { SUBAGENT_LAUNCH_TOOL_NAMES } from "../tools/tool-names.ts";
 import type { ExitSignal } from "./exit-signal.ts";
+import { reportPhaseStarted } from "./limits/limits-state.ts";
 import type { CompactionAbortTakeover } from "./pi-native-recovery.ts";
 import { RECOVERY_NUDGE } from "./provider-error-recovery.ts";
 import {
@@ -228,6 +229,9 @@ export function installAutoExit(pi: ExtensionAPI, deps: AutoExitDeps) {
 			return;
 		}
 
+		// WARNING: in the report phase the whole-run limit ends the session itself (limits/whole-run-limit.ts), also while jobs and subagents are still stopping; a second end here would record the outcome twice.
+		if (reportPhaseStarted()) return;
+
 		if (!endAtSettle || disabledByOperator) return;
 		const { expiredQuestionId } = endAtSettle;
 		const expiredQuestionStillOpen = expiredQuestionId !== undefined && openQuestion()?.id === expiredQuestionId;
@@ -256,4 +260,6 @@ export function installAutoExit(pi: ExtensionAPI, deps: AutoExitDeps) {
 			ctx.ui.notify("Auto-exit re-enabled — will close after next response.", "info");
 		},
 	});
+
+	return { operatorHolds: () => disabledByOperator && isInteractive };
 }

@@ -13,12 +13,23 @@ export interface StoppedCall {
 	ranMs: number;
 }
 
-export interface PendingInterrupt {
+export interface LetterInterrupt {
+	by: "parent";
 	letterId: string;
 	at: number;
 	stopped: StoppedCall[];
 	message: IncomingMessage;
 }
+
+// WARNING: the child's own runtime aborted the run at a time limit (ADR 0012); src/child/limits sends its message at the settle, so it needs no inbox.
+export interface LimitInterrupt {
+	by: "limit";
+	at: number;
+	stopped: StoppedCall[];
+	message: Parameters<ExtensionAPI["sendMessage"]>[0];
+}
+
+export type PendingInterrupt = LetterInterrupt | LimitInterrupt;
 
 interface RunInterruptSlot {
 	pending: PendingInterrupt | undefined;
@@ -26,11 +37,11 @@ interface RunInterruptSlot {
 }
 
 declare global {
-	var piSubagentsRunInterruptV1: RunInterruptSlot | undefined;
+	var piSubagentsRunInterruptV2: RunInterruptSlot | undefined;
 }
 
 function slot() {
-	return (globalThis.piSubagentsRunInterruptV1 ??= { pending: undefined, settles: new WeakMap() });
+	return (globalThis.piSubagentsRunInterruptV2 ??= { pending: undefined, settles: new WeakMap() });
 }
 
 // WARNING: no deadline clears the fact; a cleared fact turns the late settle of a stuck call into the operator's Escape.

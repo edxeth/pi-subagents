@@ -4,7 +4,6 @@ description: Makes one small code change in its own Git worktree, tests it, and 
 mode: background
 worktree: true
 timeout: 1800
-timeout-warn-threshold: 80%
 context-warn-threshold: 70%
 ---
 

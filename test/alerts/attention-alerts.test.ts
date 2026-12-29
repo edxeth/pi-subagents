@@ -67,7 +67,7 @@ function alertsOf(recorder: ExtensionRecorder) {
 
 type Sent = Pick<ExtensionRecorder["sentMessages"][number], "message">;
 
-function isAlertDetails(value: unknown): value is ChildAlertDetails {
+function isAlertDetails(value: unknown): value is Extract<ChildAlertDetails, { generation: string }> {
 	return value instanceof Object && "generation" in value && "reason" in value;
 }
 
@@ -610,6 +610,40 @@ void describe("needs-attention alerts to the direct parent", () => {
 		assert.equal(clock.armed(), 0, "the shutdown cancels it");
 		writeState(child, { callStreak: FAILING });
 		assert.equal(alertsOf(recorder).length, 0, "no pass after shutdown");
+	});
+
+	void it("polls for a sign of life while a child with an idle-timeout runs, wakes an idle parent once the sign is missing, and stops polling when no such child runs", () => {
+		startObservationTask(undefined);
+		const clock = fakePassClock();
+		const recorder = new ExtensionRecorder();
+		installAttentionAlerts(recorder.api, 10, clock);
+		const ctx = extensionContext();
+		const child = runningChild({ timeoutBudget: { idleTimeoutSeconds: 180 }, idleAlertSeconds: 0 });
+		recorder.emit({ type: "session_start", reason: "startup" }, ctx);
+
+		try {
+			for (let poll = 0; poll < 3; poll++) {
+				clock.fire();
+				assert.equal(clock.armed(), 1, "a missing sign changes no file, so only a poll finds it");
+			}
+
+			assert.equal(alertsOf(recorder).length, 0);
+
+			child.signOfLifeMissingSince = Date.now() - 216_000;
+			clock.fire();
+			assert.deepEqual(
+				alertsOf(recorder).map((sent) => sent.options),
+				[{ triggerTurn: true }],
+			);
+			assert.match(textOf(alertsOf(recorder)[0]), /no sign of life for 3m 36s/);
+
+			resetSubagentState();
+			runningChild({ timeoutBudget: { timeoutSeconds: 600 } });
+			clock.fire();
+			assert.equal(clock.armed(), 0, "a child without an idle-timeout needs no poll");
+		} finally {
+			recorder.emit({ type: "session_shutdown", reason: "quit" }, ctx);
+		}
 	});
 
 	void it("alerts on a state file change through a watch on the child's session folder, with no poll", async () => {

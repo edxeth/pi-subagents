@@ -271,7 +271,9 @@ function renderLimitsRules(agents: ListedAgent[]) {
 
 	const parts = [
 		hasTimeout ? "timeout stops the subagent when its whole run reaches that time" : undefined,
-		hasIdleTimeout ? "idle-timeout stops it after that long without output of its own" : undefined,
+		hasIdleTimeout
+			? "idle-timeout wakes it after that long without activity and stops it only if it no longer reacts"
+			: undefined,
 		contextWarned.length > 0
 			? "context-warn makes it wrap up and report at that share of its context window, before compaction can lose its work (never resume a subagent that stopped this way: start a new one for the unfinished work)"
 			: undefined,
@@ -280,7 +282,7 @@ function renderLimitsRules(agents: ListedAgent[]) {
 			: undefined,
 	].filter((part): part is string => part !== undefined);
 
-	const sizing = hasTimeout || hasIdleTimeout || contextWarned.length > 0 ? " Size each task to fit." : "";
+	const sizing = hasTimeout || contextWarned.length > 0 ? " Size each task to fit." : "";
 
 	return [
 		...renderOptionalRule(parts.length > 0, `- limits: ${parts.join("; ")}.${sizing}`),

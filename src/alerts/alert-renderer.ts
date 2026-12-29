@@ -11,12 +11,15 @@ import {
 } from "../messaging/tool/message-box.ts";
 import { untrustedText } from "../text/plain-text.ts";
 import { ATTENTION_ALERT_MESSAGE_TYPE } from "./alert-message.ts";
+import { formatElapsed } from "../text/elapsed-format.ts";
 import { formatAlertSilence } from "./idle-alerts.ts";
 import type { OwnJobsAlertDetails } from "./own-job-alerts.ts";
 import type { ParkedAlertDetails } from "./parked-child-alerts.ts";
 import { jobCount } from "./parked-job-facts.ts";
 import type { StreakAlertDetails } from "./repeated-call-alerts.ts";
-import { recordedCallText, type SilentCallAlertDetails } from "./silent-call-alerts.ts";
+import { recordedCallText } from "../child-run/recorded-call-text.ts";
+import type { SilentCallAlertDetails } from "./silent-call-alerts.ts";
+import type { SignOfLifeAlertDetails } from "./sign-of-life-alerts.ts";
 
 const STREAK_ALERT_DETAILS_SCHEMA = Type.Object({
 	name: Type.String(),
@@ -50,6 +53,14 @@ const OWN_JOBS_ALERT_DETAILS_SCHEMA = Type.Object({
 	silenceMs: Type.Number(),
 	thresholdMs: Type.Number(),
 	jobIds: Type.Array(Type.String()),
+});
+
+const SIGN_OF_LIFE_ALERT_DETAILS_SCHEMA = Type.Object({
+	name: Type.String(),
+	agent: Type.Optional(Type.String()),
+	reason: Type.Literal("no-sign-of-life"),
+	silenceMs: Type.Number(),
+	stopsInMs: Type.Number(),
 });
 
 const STREAK_PREVIEW_LINES = 1;
@@ -89,6 +100,15 @@ function parkedLine(
 	return alertHeader(theme, name, agent, `parked ${parked}, waiting for ${jobCount(details.jobIds.length)}`);
 }
 
+function signOfLifeLine(
+	{ name, agent, silenceMs, stopsInMs }: Pick<SignOfLifeAlertDetails, "name" | "agent" | "silenceMs" | "stopsInMs">,
+	theme: ThemeLike,
+) {
+	const silence = formatElapsed(silenceMs / 1000);
+
+	return alertHeader(theme, name, agent, `no sign of life ${silence}, stops in ${formatElapsed(stopsInMs / 1000)}`);
+}
+
 function streakLine(
 	{ name, agent, reason, tool, count }: Pick<StreakAlertDetails, "name" | "agent" | "reason" | "tool" | "count">,
 	theme: ThemeLike,
@@ -114,6 +134,10 @@ export function registerAlertRenderer(pi: ExtensionAPI, highlight: Highlight = h
 
 		if (Value.Check(PARKED_ALERT_DETAILS_SCHEMA, details)) {
 			return silenceBox(() => [parkedLine(details.name, details.agent, details, theme)]);
+		}
+
+		if (Value.Check(SIGN_OF_LIFE_ALERT_DETAILS_SCHEMA, details)) {
+			return silenceBox(() => [signOfLifeLine(details, theme)]);
 		}
 
 		if (Value.Check(OWN_JOBS_ALERT_DETAILS_SCHEMA, details)) {

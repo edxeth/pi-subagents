@@ -1,72 +1,49 @@
-import { isWrapUpRun, launchedRunStart, launchedTimeouts } from "../launch-contract/child-launch-env.ts";
+import { childSessionFile, launchedRunStart, launchedTimeouts } from "../launch-contract/child-launch-env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { limitSpentAt } from "../child-run/timeout/timeout-budget.ts";
+import { reportPhaseStartsAt, timeLimitAt } from "../launch-contract/limit-instants.ts";
 import { addPromptSection } from "../session/prompt-sections.ts";
+import { isVerifierAttemptSession } from "../session/verifier-attempt-marker.ts";
+import { formatElapsed } from "../text/elapsed-format.ts";
 
 export const TIME_BUDGET_SECTION = "subagent_time_budget";
 
-const TIMEOUT_WRAP_UP_NOTICE =
-	"Time-limit wrap-up mode is active. The parent interrupted the previous operation. Do not start or retry tools; return the best final report now.";
-
-function formatTimeoutLaunchInstruction(
-	timeoutSeconds: number | null,
-	idleTimeoutSeconds: number | null,
-	threshold: number,
-	startedAt: number,
-) {
-	const started = new Date(startedAt).toISOString();
-	const limits: string[] = [];
-
-	if (timeoutSeconds) {
-		const warningAt = new Date(limitSpentAt(startedAt, timeoutSeconds, threshold)).toISOString();
-		const hardStopAt = new Date(limitSpentAt(startedAt, timeoutSeconds, 100)).toISOString();
-		limits.push(
-			`The whole-run limit is ${timeoutSeconds}s. The parent runtime will interrupt active work at ${threshold}% ` +
-				`(${warningAt}) and hard-stop this invocation at ${hardStopAt}.`,
-		);
-	}
-
-	if (idleTimeoutSeconds) {
-		limits.push(
-			`The no-output limit is ${idleTimeoutSeconds}s. Each message from you or completed tool result restarts it. ` +
-				`The parent runtime will interrupt active work at ${threshold}% of any quiet interval.`,
-		);
-	}
-
-	return [
-		"Time-budget contract for this child sub-agent invocation:",
-		`This logical run's clock started at ${started}. A process restart for wrap-up will not reset it.`,
-		"Conversation inherited or forked when this child was launched consumed zero seconds of this run.",
-		"The runtime timestamps and remaining-time messages are authoritative; do not infer elapsed time from transcript length.",
-		...limits,
-		"An interrupt at the warning threshold can cancel an active tool and restart this same session only to report committed work. Plan to finish executable work before that point.",
-	].join(" ");
+function clockTime(at: number) {
+	return new Date(at).toISOString();
 }
 
-function readLaunchTimeoutContract() {
-	const { timeoutSeconds, idleTimeoutSeconds, warnThreshold: threshold } = launchedTimeouts();
+function wholeRunLines(startedAt: number, timeoutSeconds: number) {
+	return [
+		`- Whole run: ${formatElapsed(timeoutSeconds)}, from ${clockTime(startedAt)} to ${clockTime(timeLimitAt(startedAt, timeoutSeconds))}. Conversation from before this run used none of it.`,
+		`- Every tool works until the report phase starts at ${clockTime(reportPhaseStartsAt(startedAt, timeoutSeconds))}. Then the runtime stops your running calls, background jobs and subagents, refuses further tool calls, and asks for your final report. This session ends after the report. Save or commit work before that time.`,
+	];
+}
 
-	if (threshold === null) return null;
+function idleLines(idleTimeoutSeconds: number) {
+	return [
+		`- Without activity: ${formatElapsed(idleTimeoutSeconds)}. Your messages, the start and end of a tool call, and output of a running call count as activity; output of a background job does not.`,
+		"- When it passes, the runtime does not end you. It moves a silent bash command to a background job, or stops another silent call, and tells you what it did; you decide how to go on. It also wakes you when only background jobs are left, and stops a job without a time limit of its own at the third wake-up without output. A long command is fine: start it as a background job or let it move.",
+		"- Waiting for a person, for your parent's answer or for your own subagents is never cut short by this limit.",
+	];
+}
 
-	if (!timeoutSeconds && !idleTimeoutSeconds) return null;
-	const startedAt = launchedRunStart() ?? Date.now();
+function readTimeLimits() {
+	const { timeoutSeconds, idleTimeoutSeconds } = launchedTimeouts();
+	const sessionFile = childSessionFile();
 
-	return formatTimeoutLaunchInstruction(timeoutSeconds, idleTimeoutSeconds, threshold, startedAt);
+	if (sessionFile !== undefined && isVerifierAttemptSession(sessionFile)) return undefined;
+
+	const lines = [
+		...(timeoutSeconds === null ? [] : wholeRunLines(launchedRunStart() ?? Date.now(), timeoutSeconds)),
+		...(idleTimeoutSeconds === null ? [] : idleLines(idleTimeoutSeconds)),
+	];
+
+	return lines.length === 0 ? undefined : ["Time limits of this run:", ...lines].join("\n");
 }
 
 export function installSubagentTimeoutReminders(pi: ExtensionAPI) {
-	const contract = readLaunchTimeoutContract();
+	const limits = readTimeLimits();
 
-	if (contract === null) return;
-	const wrapUpMode = isWrapUpRun();
+	if (limits === undefined) return;
 
-	const instructions = wrapUpMode ? `${contract}\n\n${TIMEOUT_WRAP_UP_NOTICE}` : contract;
-
-	pi.on("before_agent_start", (event) => addPromptSection(event, TIME_BUDGET_SECTION, instructions));
-
-	if (!wrapUpMode) return;
-	pi.on("tool_call", () => ({
-		block: true,
-		reason: "Time-limit wrap-up mode only allows the final report; do not start or retry tools.",
-	}));
+	pi.on("before_agent_start", (event) => addPromptSection(event, TIME_BUDGET_SECTION, limits));
 }

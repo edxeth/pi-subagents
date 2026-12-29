@@ -7,6 +7,8 @@ import {
 	readSubagentTimeoutSidecar,
 	writeSubagentTimeoutSidecar,
 } from "../../src/child-run/timeout/timeout-sidecar.ts";
+import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
+import { signalChildGroup } from "../../src/process/process-group-stop.ts";
 import { registerSubagentResumeTool, type ResumeToolRuntime } from "../../src/resume/resume-tool.ts";
 import { assert, createTestDir, existsSync, writeExecutable, writeFileSync } from "../support/index.ts";
 import { withoutAmbientSpawnGrant } from "../support/ambient-spawn-grant.ts";
@@ -107,13 +109,13 @@ void describe("timeout resume guard", () => {
 
 			await assert.rejects(
 				() => tool.execute("call-1", { sessionFile }, undefined, undefined, toolContext()),
-				/stopped this sub-agent because it went past its time limit[\s\S]*does not allow a resume[\s\S]*smaller task/,
+				/run was ended by its time limit[\s\S]*does not allow a resume[\s\S]*smaller task/,
 			);
 			assert.equal(existsSync(spawnMarker), false, "the guard must refuse before any child is started");
 		});
 	});
 
-	void it("names the no-output limit when an idle-timeout blocks resume", async () => {
+	void it("names the idle limit when an idle-timeout blocks resume", async () => {
 		const dir = createTestDir();
 		const bin = writeExecutable(dir, "marker-pi", "#!/usr/bin/env bash\nexit 0\n");
 		await withFakePi(bin, async () => {
@@ -123,7 +125,7 @@ void describe("timeout resume guard", () => {
 
 			await assert.rejects(
 				() => tool.execute("call-idle", { sessionFile }, undefined, undefined, toolContext()),
-				/stopped this sub-agent because it went past its limit for time without output/,
+				/run was ended by its limit for time without activity/,
 			);
 		});
 	});
@@ -181,8 +183,70 @@ void describe("timeout resume guard", () => {
 			const childEnv = await readWhenChildClosed(running, envDump);
 			assert.match(childEnv, /^PI_SUBAGENT_IDLE_TIMEOUT=20$/m);
 			assert.match(childEnv, /^PI_SUBAGENT_TIMEOUT=45$/m);
-			assert.match(childEnv, /^PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD=80%$/m);
+			assert.match(childEnv, /^PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD=80$/m);
 			assert.match(childEnv, /^PI_SUBAGENT_TIMEOUT_STARTED_AT=\d+$/m);
+		});
+	});
+
+	void it("starts a session of an older version whose stored warn threshold cannot be read, with the default warning", async () => {
+		const dir = createTestDir();
+		const envDump = join(dir, "child-env.txt");
+
+		const bin = writeExecutable(
+			dir,
+			"env-pi",
+			`#!/usr/bin/env bash\nenv | grep '^PI_SUBAGENT_TIMEOUT_WARN' > ${JSON.stringify(envDump)}\n`,
+		);
+
+		await withFakePi(bin, async () => {
+			const sessionFile = writeTimedOutSession(dir, "older-child.jsonl", {
+				blocksResume: false,
+				budget: { timeout: 45, timeoutWarnThreshold: "eighty" },
+			});
+
+			const running = await withoutAmbientSpawnGrant(() =>
+				resumeSubagentSession(
+					{ requestedBy: "model", hasUI: false, trustedProjectCwd: null, sessionFile, mode: "background" },
+					createResumeRuntime(),
+				),
+			);
+
+			assert.equal(await readWhenChildClosed(running, envDump), "PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD=80\n");
+		});
+	});
+
+	void it("refuses the model, not the operator, after a run that completed in its report phase under block-resume", async () => {
+		const dir = createTestDir();
+		const bin = writeExecutable(dir, "quiet-pi", "#!/usr/bin/env bash\nexit 0\n");
+		await withFakePi(bin, async () => {
+			const sessionFile = writeTimedOutSession(dir, "reported-child.jsonl", {
+				blocksResume: false,
+				budget: { timeout: 100, onTimeout: "block-resume" },
+			});
+
+			const resume = (requestedBy: "model" | "operator") =>
+				withoutAmbientSpawnGrant(() =>
+					resumeSubagentSession(
+						{ requestedBy, hasUI: false, trustedProjectCwd: null, sessionFile, mode: "background" },
+						createResumeRuntime(),
+					),
+				);
+
+			const running = await resume("operator");
+			running.startTime = Date.now() - 90_000;
+
+			const result = await watchBackgroundSubagentWithRuntime(
+				running,
+				{ terminateBackgroundChildProcess: signalChildGroup },
+				new AbortController().signal,
+			);
+
+			assert.equal(result.exitCode, 0);
+			assert.deepEqual(result.endedInReportPhase, { seconds: 100 });
+			assert.equal(result.timedOut, undefined, "the run completed; nothing stopped it");
+
+			await assert.rejects(resume("model"), /run was ended by its time limit[\s\S]*does not allow a resume/);
+			assert.ok((await resume("operator")).childProcess);
 		});
 	});
 

@@ -134,14 +134,14 @@ Guides: [Limit a child's time and context](../limits.md), [See what your childre
 
 | Field | Values | Default | Effect |
 | --- | --- | --- | --- |
-| `timeout` | Whole seconds, 1 or more | No limit | Stops the child when it has run for this long. |
-| `idle-timeout` | Whole seconds, 1 or more | No limit | Stops the child when it has written no message and finished no action for this long. Waiting for its parent's answer does not count. |
-| `timeout-warn-threshold` | `true`, `false`, or `1%` to `99%` | `false` | Needs `timeout` or `idle-timeout`. At this share of the limit, interrupts the child so that it writes its report. `true` means `80%`. |
-| `on-timeout` | `report`, `block-resume` | `report` | `block-resume` refuses to resume a child that a time limit stopped. |
+| `timeout` | Whole seconds, 1 or more | No limit | Ends the child's run after this long, waits included. For the last 2 minutes, or the last fifth of a limit under 10 minutes, the child can only write its report. |
+| `idle-timeout` | Whole seconds, 1 or more | No limit | Wakes the child after this long without activity. A silent `bash` command moves to the background, and any other silent action is cancelled. The child is stopped only when it no longer reacts. Does not limit how long a busy child works. |
+| `timeout-warn-threshold` | `true`, `false`, or `1%` to `99%` | `80%` | Needs `timeout`. At this share of it, tells the child how much time is left. Stops nothing. `true` means `80%`, and `false` turns the message off. |
+| `on-timeout` | `report`, `block-resume` | `report` | With `block-resume`, the parent cannot resume a child that a limit stopped, or one that wrote its report in the time that `timeout` keeps for it. |
 | `context-warn-threshold` | `off`, or `1%` to `99%` | `off` | Tells the child to finish and report when its conversation fills this share of what the model can read at once. Up to two more warnings follow. |
 | `context-warn-step` | `1%` to `99%` | `5%` | Percentage points between two of these warnings. |
 | `report-context-usage` | `true`, `false` | `true` | `false` leaves the child's final context usage out of the report. |
-| `idle-alert` | Whole seconds, 1 or more, or `off` | `600`. [Environment variables](environment-variables.md) can change it. | Alerts the parent when a command or other action gives no output for this long, or when the child only waits for its background jobs for this long. The child keeps running. |
+| `idle-alert` | Whole seconds, 1 or more, or `off` | `600`. [Environment variables](environment-variables.md) can change it. | Alerts the parent when a command or other action gives no output for this long, or when the child only waits for its background jobs for this long. The child keeps running. `off` does not turn off the alert about a child that no longer reacts to its `idle-timeout`. |
 
 ## Folder, trust, and environment
 
@@ -169,7 +169,7 @@ With these fields, one launch makes several attempts at the same task, and a sec
 
 The attempts run in the background, each in its own worktree. They keep running when the parent closes, and time limits do not stop them. An agent with `no-session: true` does not launch.
 
-Ignored fields: `mode`, `worktree`, `auto-exit`, `parent-close-policy`, `timeout`, `idle-timeout`, `spawning`, `message-to`, `message-from`
+Ignored fields: `mode`, `worktree`, `auto-exit`, `parent-close-policy`, `timeout`, `idle-timeout`, `timeout-warn-threshold`, `spawning`, `message-to`, `message-from`
 
 | Field | Values | Default | Effect |
 | --- | --- | --- | --- |
@@ -182,9 +182,9 @@ Ignored fields: `mode`, `worktree`, `auto-exit`, `parent-close-policy`, `timeout
 
 | Effect | Fields |
 | --- | --- |
-| Blocks new launches of every agent, until you fix the file that the error names | `name`, `visible-to`, `spawning`, `spawn-depth`, `spawn-width`, `message-to`, `message-from`, `reply-deadline`, `timeout`, `idle-timeout`, `on-timeout`, `idle-alert`, `worktree`, and the `llm-as-a-verifier` fields |
+| Blocks new launches of every agent, until you fix the file that the error names | `name`, `visible-to`, `spawning`, `spawn-depth`, `spawn-width`, `message-to`, `message-from`, `reply-deadline`, `timeout`, `idle-timeout`, `timeout-warn-threshold`, `on-timeout`, `idle-alert`, `worktree`, and the `llm-as-a-verifier` fields |
 | Blocks only this agent's launches, and the error says why | `tools`, `extensions`, `skills`, `inject-skills`, `env`, `flags`, and a verifier profile or criteria file that does not exist |
-| Pi ignores the field without a message | `mode`, `session-mode`, `system-prompt`, `parent-close-policy`, `task-expansion`, `timeout-warn-threshold`, `context-warn-threshold`, `context-warn-step` |
+| Pi ignores the field without a message | `mode`, `session-mode`, `system-prompt`, `parent-close-policy`, `task-expansion`, `context-warn-threshold`, `context-warn-step` |
 
 `spawning` and `visible-to` take a misspelled word as an agent name, and `tools` takes it as a tool name, without a message.
 

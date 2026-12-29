@@ -1,4 +1,3 @@
-import { refuseWrapUpRestart } from "./wrap-up-restart.ts";
 import { spawnSync } from "node:child_process";
 import { it, type TestContext } from "node:test";
 import {
@@ -96,7 +95,6 @@ export function watchAsCaller(run: ParentRun) {
 	const watching = watchBackgroundSubagentWithRuntime(
 		watched,
 		{
-			restartForTimeoutWrapUp: refuseWrapUpRestart,
 			terminateBackgroundChildProcess(_running, signal) {
 				signals.push({ signal, at: Date.now() });
 				run.process.kill(signal);

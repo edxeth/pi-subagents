@@ -1,5 +1,5 @@
+import { readSubagentTimeoutSidecar } from "../../src/child-run/timeout/timeout-sidecar.ts";
 import { waitForSubagent } from "../../src/child-run/wait-result.ts";
-import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { ChildProcess } from "node:child_process";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
 import { watchSubagentWithRuntime } from "../../src/child-run/watch/interactive-watch.ts";
@@ -11,6 +11,7 @@ import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { ChildWithPid } from "../support/child-with-pid.ts";
 import { FAKE_GROUP_PID, GROUP_NEVER_ENDS, PS_IS_MISSING } from "../support/fake-process-group.ts";
 import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSync } from "../support/index.ts";
+import { CHILD_MODES, watchLimitedChild } from "../support/limited-child.ts";
 import { mockWatchClock } from "../support/watch-clock.ts";
 
 const dirs: string[] = [];
@@ -108,7 +109,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 			const watching = watchBackgroundSubagentWithRuntime(
 				running,
 				{
-					restartForTimeoutWrapUp: refuseWrapUpRestart,
 					terminateBackgroundChildProcess() {},
 				},
 				controller.signal,
@@ -142,7 +142,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 			const watching = watchBackgroundSubagentWithRuntime(
 				running,
 				{
-					restartForTimeoutWrapUp: refuseWrapUpRestart,
 					terminateBackgroundChildProcess() {},
 				},
 				controller.signal,
@@ -174,7 +173,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 			const watching = watchBackgroundSubagentWithRuntime(
 				running,
 				{
-					restartForTimeoutWrapUp: refuseWrapUpRestart,
 					terminateBackgroundChildProcess() {},
 				},
 				controller.signal,
@@ -210,7 +208,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 		const watching = watchSubagentWithRuntime(
 			running,
 			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				async closeRunningSurface() {},
 				waitForExit(_surface: string, signal: AbortSignal) {
 					return new Promise<PollResult>((_resolve, reject) => {
@@ -228,44 +225,21 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 		assert.equal(routedKind(running, result), "cancelled");
 	});
 
-	void it("row 2: a needs input recorded before the soft threshold skips the background wrap-up restart", async (t) => {
-		const clock = mockWatchClock(t);
-		const sessionFile = makeSession();
-		const child = new ChildProcess();
-		let restarts = 0;
-		const signals: NodeJS.Signals[] = [];
+	for (const mode of CHILD_MODES) {
+		void it(`row 2: a question the ${mode} child recorded before its report phase stays needs input, also when it exits in that phase`, async (t) => {
+			const child = watchLimitedChild(t, mode, { timeoutBudget: { timeoutSeconds: 100 } });
 
-		const running = makeRunning(sessionFile, {
-			childProcess: child,
-			timeoutBudget: { timeoutSeconds: 2 },
-			timeoutWarnThreshold: 50,
+			await child.runUntil(75);
+			writeSubagentExitSidecar(child.sessionFile, NEEDS_INPUT);
+			await child.runUntil(85);
+			child.exit(0);
+			const result = await child.settle(5);
+
+			assert.deepEqual(result.ping, { name: "child", message: NEEDS_INPUT.message });
+			assert.equal(routedKind(child.running, result), "needs input");
+			assert.equal(readSubagentTimeoutSidecar(child.sessionFile), null, "no limit ended this run");
 		});
-
-		const watching = watchBackgroundSubagentWithRuntime(
-			running,
-			{
-				async restartForTimeoutWrapUp() {
-					restarts += 1;
-				},
-				terminateBackgroundChildProcess(_running, signal) {
-					signals.push(signal);
-
-					if (signal !== "SIGTERM") return;
-					writeSubagentExitSidecar(sessionFile, NEEDS_INPUT);
-					child.emit("exit", 0);
-				},
-			},
-			new AbortController().signal,
-		);
-
-		const result = await clock.settle(watching, 4000, "background child with a question at the soft threshold");
-
-		assert.deepEqual(signals, ["SIGTERM"], "the soft threshold still interrupts the child");
-		assert.equal(restarts, 0, "no report-only wrap-up run starts");
-		assert.deepEqual(result.ping, { name: "child", message: "Which branch should I use?" });
-		assert.equal(result.timedOut, undefined);
-		assert.equal(routedKind(running, result), "needs input");
-	});
+	}
 
 	void it("row 2: a background child that reached its reply deadline under an unexpired timeout ends as needs input, not a timeout", async (t) => {
 		const clock = mockWatchClock(t);
@@ -280,7 +254,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				terminateBackgroundChildProcess: () => assert.fail("no time limit fired"),
 			},
 			new AbortController().signal,
@@ -294,63 +267,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 		assert.deepEqual(result.ping, { name: "child", message: "Which branch should I use?" });
 		assert.equal(routedKind(running, result), "needs input");
 	});
-
-	const paneReads: Array<{ label: string; read: () => PollResult; sidecar: boolean }> = [
-		{ label: "the exit sidecar", read: () => ({ reason: "sentinel", exitCode: 0 }), sidecar: true },
-		{
-			label: "the pane's own poll",
-			read: () => ({ reason: "ping", exitCode: 0, ping: { name: "child", message: NEEDS_INPUT.message } }),
-			sidecar: false,
-		},
-	];
-
-	for (const { label, read, sidecar } of paneReads) {
-		void it(`row 2: a needs input recorded before the soft threshold skips the pane wrap-up restart (read from ${label})`, async (t) => {
-			const clock = mockWatchClock(t);
-			const sessionFile = makeSession();
-			let restarts = 0;
-			let surfaceClosed = false;
-
-			const running = makeRunning(sessionFile, {
-				mode: "interactive",
-				surface: "pi-subagents-nonexistent-surface",
-				startTime: Date.now() - 1500,
-				timeoutBudget: { timeoutSeconds: 2 },
-				timeoutWarnThreshold: 50,
-			});
-
-			const result = await clock.settle(
-				watchSubagentWithRuntime(
-					running,
-					{
-						async closeRunningSurface() {
-							surfaceClosed = true;
-						},
-						async restartForTimeoutWrapUp() {
-							restarts += 1;
-						},
-						async waitForExit(_surface: string, _signal: AbortSignal, options: { onTick?: (elapsed: number) => void }) {
-							if (sidecar) {
-								writeSubagentExitSidecar(sessionFile, NEEDS_INPUT);
-								options.onTick?.(0);
-							}
-
-							return read();
-						},
-					},
-					new AbortController().signal,
-				),
-				4000,
-				`pane child with a question at the soft threshold (${label})`,
-			);
-
-			assert.equal(surfaceClosed, true, "the watch closes the pane of the child that asked");
-			assert.equal(running.timeoutWrapUp, undefined, "the soft threshold opens no wrap-up window");
-			assert.equal(restarts, 0, "no report-only wrap-up run starts");
-			assert.equal(result.ping?.message, NEEDS_INPUT.message);
-			assert.equal(result.timedOut, undefined);
-		});
-	}
 
 	const crashes: Array<{ recorded: SubagentExitRecord | null; winner: string }> = [
 		{ recorded: NEEDS_INPUT, winner: "needs input" },
@@ -367,7 +283,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 			const watching = watchBackgroundSubagentWithRuntime(
 				running,
 				{
-					restartForTimeoutWrapUp: refuseWrapUpRestart,
 					terminateBackgroundChildProcess() {},
 				},
 				new AbortController().signal,
@@ -401,7 +316,6 @@ void describe("terminal outcome precedence on the parent side (ADR 0006)", () =>
 				watchSubagentWithRuntime(
 					running,
 					{
-						restartForTimeoutWrapUp: refuseWrapUpRestart,
 						async closeRunningSurface() {},
 						async waitForExit() {
 							writeSubagentExitSidecar(sessionFile, recorded);

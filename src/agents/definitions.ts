@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { parseTimeoutWarnThreshold, timeoutWarningOff } from "../launch-contract/child-launch-env.ts";
 import { MIN_VERIFIER_CANDIDATES } from "./verifier-candidates.ts";
 import { normalizeVerifierModelRef } from "./verifier-model-ref.ts";
 import { getAgentConfigDir, projectAgentsDir, trustedProjectAgentsDir } from "./config-dir.ts";
@@ -218,6 +219,11 @@ function parseAgentDefinition(file: DefinitionFile, frontmatter: Frontmatter) {
 		),
 		replyDeadline: positiveInteger("reply-deadline"),
 		onTimeout: strict("on-timeout", oneOf(["report", "block-resume"]), '"report" or "block-resume"'),
+		timeoutWarnThreshold: strict(
+			"timeout-warn-threshold",
+			(raw) => (timeoutWarningOff(raw) || parseTimeoutWarnThreshold(raw) !== null ? raw : undefined),
+			'"true", "false" or a percentage from 1% to 99%',
+		),
 		visibleTo: parseVisibleTo(value("visible-to"), path),
 		worktree: strictFlag("worktree"),
 
@@ -248,7 +254,6 @@ function parseAgentDefinition(file: DefinitionFile, frontmatter: Frontmatter) {
 		model: value("model"),
 		skills: value("skills"),
 		thinking: value("thinking"),
-		timeoutWarnThreshold: value("timeout-warn-threshold"),
 		tools: value("tools"),
 	} satisfies ResolvedAgentDefinition;
 }

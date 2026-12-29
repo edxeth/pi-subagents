@@ -56,12 +56,13 @@ void describe("timeout result delivery", () => {
 		const content = deliver(makeRunning(), makeResult({ timedOut: "timeout", timedOutAfter: 900 }));
 
 		assert.match(content, /ran out of time, so the system stopped it after 15m/);
-		assert.match(content, /It produced no output before it stopped/);
+		assert.match(content, /It wrote no text before it stopped/);
+		assert.doesNotMatch(content, /produced no/);
 		assert.doesNotMatch(content, /failed after .+ \(exit 143\)/);
 		assert.doesNotMatch(content, /Background agent exited with code 143/);
 	});
 
-	void it("hands the parent the partial work a warned child managed to deliver", () => {
+	void it("hands the parent the partial work of a frozen child, which says little about the task", () => {
 		const content = deliver(
 			makeRunning(),
 			makeResult({
@@ -72,9 +73,10 @@ void describe("timeout result delivery", () => {
 			}),
 		);
 
-		assert.match(content, /limit of 3m without output/);
+		assert.match(content, /limit of 3m without activity/);
 		assert.match(content, /Mapped the auth flow; the session layer is untouched\./);
-		assert.match(content, /better to finish the work yourself/);
+		assert.match(content, /You can resume it or start a new sub-agent/);
+		assert.doesNotMatch(content, /better to finish the work yourself/);
 	});
 
 	void it("names the session but never hands out an unbounded raw resume command", () => {
@@ -91,7 +93,7 @@ void describe("timeout result delivery", () => {
 			makeResult({ timedOut: "timeout", timedOutAfter: 900, timeoutBlocksResume: true }),
 		);
 
-		assert.match(content, /does not allow a resume after a limit stops it/);
+		assert.match(content, /does not allow a resume after a limit ends it/);
 		assert.doesNotMatch(content, /Session:|Resume:/);
 	});
 
@@ -105,22 +107,30 @@ void describe("timeout result delivery", () => {
 		assert.doesNotMatch(content, /the system stopped it/);
 	});
 
-	void it("explains that a completed report followed a forced warning-threshold interruption", () => {
-		const content = deliver(
-			makeRunning(),
-			makeResult({
-				summary: "Reported the committed findings; the final integration check remains unfinished.",
-				summarySource: "subagent",
-				exitCode: 0,
-				elapsed: 81,
-				timeoutWrapUp: { kind: "timeout", seconds: 100, threshold: 80 },
-			}),
+	void it("hands out a run that ended in its report phase as completed, and withholds the resume its agent blocks", () => {
+		const ended = {
+			summary: "Reported the committed findings; the final integration check remains unfinished.",
+			summarySource: "subagent",
+			exitCode: 0,
+			elapsed: 81,
+			endedInReportPhase: { seconds: 100 },
+		} as const;
+
+		const open = deliver(makeRunning(), makeResult(ended));
+
+		const blocked = deliver(
+			makeRunning({ timeoutBlocksResume: true }),
+			makeResult({ ...ended, timeoutBlocksResume: true }),
 		);
 
-		assert.match(content, /interrupted its active operation at 80%/i);
-		assert.match(content, /remaining time.*report/i);
-		assert.match(content, /short or partial report.*expected/i);
-		assert.match(content, /Reported the committed findings/);
-		assert.doesNotMatch(content, /ran out of time/);
+		for (const content of [open, blocked]) {
+			assert.match(content, /completed \(1m 21s\), but its time limit ended it/);
+			assert.match(content, /Reported the committed findings/);
+			assert.doesNotMatch(content, /ran out of time/);
+		}
+
+		assert.match(open, /Resume: subagent_resume/);
+		assert.match(blocked, /does not allow a resume after a limit ends it/);
+		assert.doesNotMatch(blocked, /Session:|Resume:/);
 	});
 });

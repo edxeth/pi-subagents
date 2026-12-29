@@ -10,18 +10,14 @@ import { assert, createSessionFile, createTestDir, describe, it, rmSync } from "
 
 const TIMEOUT_SECONDS = 50;
 
-type DetachPoint = "first generation" | "wrap-up restart" | "replacement generation";
-
 interface Scenario {
 	noSession: boolean;
-	detachAt: DetachPoint;
 	beforeDetachMs: number;
 }
 
 const scenario = fc.record({
 	noSession: fc.boolean(),
-	detachAt: fc.constantFrom<DetachPoint>("first generation", "wrap-up restart", "replacement generation"),
-	beforeDetachMs: fc.integer({ min: 0, max: (TIMEOUT_SECONDS - 10) * 1000 }),
+	beforeDetachMs: fc.integer({ min: 0, max: (TIMEOUT_SECONDS - 1) * 1000 }),
 });
 
 async function advanceClock(ms: number) {
@@ -38,19 +34,13 @@ function exitParent(running: RunningSubagent) {
 	return shutdownSubagentsForParentExit({ closeSurface: () => Promise.resolve(), escalationMs: 1000 });
 }
 
-async function runScenario({ noSession, detachAt, beforeDetachMs }: Scenario) {
+async function runScenario({ noSession, beforeDetachMs }: Scenario) {
 	const dir = createTestDir();
 	mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
 
 	try {
-		const first = new ChildProcess();
-		const replacement = new ChildProcess();
+		const child = new ChildProcess();
 		const signals: NodeJS.Signals[] = [];
-		let restartEntered!: () => void;
-		const entered = new Promise<void>((resolve) => (restartEntered = resolve));
-		let allowRestart!: () => void;
-		const gate = new Promise<void>((resolve) => (allowRestart = resolve));
-		const wrapsUp = detachAt !== "first generation";
 
 		const running: RunningSubagent = {
 			id: "continuing-background",
@@ -65,10 +55,8 @@ async function runScenario({ noSession, detachAt, beforeDetachMs }: Scenario) {
 			startTime: Date.now(),
 			timeoutBudget: { timeoutSeconds: TIMEOUT_SECONDS },
 			sessionFile: createSessionFile(dir, [{ type: "session", id: "sess", version: 3 }]),
-			childProcess: first,
+			childProcess: child,
 		};
-
-		if (wrapsUp) running.timeoutWrapUp = { kind: "timeout", seconds: TIMEOUT_SECONDS, threshold: 80 };
 
 		mkdirSync(`${running.sessionFile}.inbox`);
 		let settled: SubagentResult | undefined;
@@ -78,11 +66,6 @@ async function runScenario({ noSession, detachAt, beforeDetachMs }: Scenario) {
 			{
 				terminateBackgroundChildProcess: (_running, signal) => {
 					signals.push(signal);
-				},
-				async restartForTimeoutWrapUp(current) {
-					restartEntered();
-					await gate;
-					current.childProcess = replacement;
 				},
 			},
 			new AbortController().signal,
@@ -94,24 +77,9 @@ async function runScenario({ noSession, detachAt, beforeDetachMs }: Scenario) {
 
 		await advanceClock(beforeDetachMs);
 
-		if (detachAt === "first generation") {
-			await exitParent(running);
-		} else {
-			first.emit("exit", 0);
-			await entered;
-
-			if (detachAt === "wrap-up restart") {
-				await exitParent(running);
-				allowRestart();
-			} else {
-				allowRestart();
-				await advanceClock(1000);
-				await exitParent(running);
-			}
-		}
+		await exitParent(running);
 
 		const signalsAtDetach = signals.length;
-		const live = wrapsUp ? replacement : first;
 		await advanceClock((TIMEOUT_SECONDS + 10) * 1000);
 
 		assert.deepEqual(signals.slice(signalsAtDetach), [], "the watch enforced a limit after the parent exited");
@@ -119,7 +87,7 @@ async function runScenario({ noSession, detachAt, beforeDetachMs }: Scenario) {
 		assert.equal(settled.error, undefined, "a detached continue child is not a failure");
 		assert.equal(existsSync(running.sessionFile), true, "the session file of a running child was removed");
 
-		live.emit("exit", 0);
+		child.emit("exit", 0);
 		assert.equal(
 			existsSync(running.sessionFile),
 			!noSession,

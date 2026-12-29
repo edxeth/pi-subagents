@@ -178,27 +178,24 @@ void describe("subagent wait behavior", () => {
 		assert.equal(detailsOf(waited).contextWindow, 200_000);
 	});
 
-	void it("classifies an awaited enforced timeout wrap-up", async () => {
+	void it("tells an awaiting parent that the time limit ended a completed run", async () => {
 		const waited = await waitForResult({
-			name: "Wrap-up child",
+			name: "Limited child",
 			task: "Finish work",
 			summary: "Reported the committed portion.",
 			summarySource: "subagent",
-			sessionFile: "/tmp/wrap-up-child.jsonl",
+			sessionFile: "/tmp/limited-child.jsonl",
 			exitCode: 0,
 			elapsed: 36,
-			timeoutWrapUp: { kind: "timeout", seconds: 60, threshold: 50 },
+			endedInReportPhase: { seconds: 60 },
 		});
 
 		const text = textOf(waited);
-		assert.match(text, /completed its time-limit wrap-up/);
-		assert.match(text, /interrupted its active operation at 50% of its whole-run limit/);
+		assert.match(text, /completed \(36s\), but its time limit ended it/);
+		assert.match(text, /limit of 1m for the whole run/);
 		assert.match(text, /Reported the committed portion/);
-		assert.deepEqual(detailsOf(waited).timeoutWrapUp, {
-			kind: "timeout",
-			seconds: 60,
-			threshold: 50,
-		});
+		assert.equal(detailsOf(waited).status, "completed");
+		assert.deepEqual(detailsOf(waited).endedInReportPhase, { seconds: 60 });
 	});
 
 	void it("warns an awaiting parent that processes may still run when no budget expired", async () => {
@@ -696,7 +693,7 @@ void describe("subagent wait behavior", () => {
 
 	for (const [label, timedOut, headline] of [
 		["whole-run budget", "timeout", /ran out of time[^]*for the whole run/],
-		["idle budget", "idle-timeout", /stopped producing output[^]*without output/],
+		["idle budget", "idle-timeout", /gave no sign of life[^]*limit of 15m without activity/],
 	] as const) {
 		void it(`reports an awaited ${label} kill as a stop, not as a completion`, async () => {
 			const waited = await waitForResult({

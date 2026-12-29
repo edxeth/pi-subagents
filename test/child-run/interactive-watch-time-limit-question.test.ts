@@ -1,7 +1,6 @@
-import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { waitForInteractiveExit } from "../../src/child-run/watch/interactive-exit-wait.ts";
 import { watchSubagentWithRuntime, type InteractiveWatchRuntime } from "../../src/child-run/watch/interactive-watch.ts";
-import { clearSubagentExitSidecar, writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
+import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import { readSubagentTimeoutSidecar } from "../../src/child-run/timeout/timeout-sidecar.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { afterEach, assert, createSessionFile, createTestDir, describe, it, rmSync } from "../support/index.ts";
@@ -34,11 +33,10 @@ function makeRunning(sessionFile: string, overrides: Partial<RunningSubagent>) {
 	return runningSubagent;
 }
 
-function closeWritesQuestion(sessionFile: string, overrides: Partial<InteractiveWatchRuntime> = {}) {
+function closeWritesQuestion(sessionFile: string) {
 	let closes = 0;
 
 	const runtime: InteractiveWatchRuntime = {
-		restartForTimeoutWrapUp: refuseWrapUpRestart,
 		async closeRunningSurface() {
 			closes += 1;
 
@@ -47,7 +45,6 @@ function closeWritesQuestion(sessionFile: string, overrides: Partial<Interactive
 		},
 		waitForExit: (surface, signal, options) =>
 			waitForInteractiveExit(surface, signal, { ...options, pollForExit: () => new Promise(() => {}) }),
-		...overrides,
 	};
 
 	return runtime;
@@ -78,40 +75,4 @@ void describe("a time limit that closes a held pane (ADR 0006 row 3)", () => {
 			assert.equal(readSubagentTimeoutSidecar(sessionFile)?.kind, kind);
 		});
 	}
-
-	void it("runs the wrap-up when the question was written by the shutdown the wrap-up window caused", async () => {
-		const sessionFile = makeSession();
-
-		const running = makeRunning(sessionFile, {
-			startTime: Date.now() - 6000,
-			timeoutBudget: { timeoutSeconds: 10 },
-			timeoutWarnThreshold: 50,
-		});
-
-		let restarts = 0;
-		let generation = 0;
-
-		const result = await watchSubagentWithRuntime(
-			running,
-			closeWritesQuestion(sessionFile, {
-				async restartForTimeoutWrapUp(current: RunningSubagent) {
-					restarts += 1;
-					current.surface = "wrap-up-surface";
-					clearSubagentExitSidecar(sessionFile);
-				},
-				waitForExit: (surface, signal, options) => {
-					generation += 1;
-
-					if (generation > 1) return Promise.resolve({ reason: "done", exitCode: 0 });
-
-					return waitForInteractiveExit(surface, signal, { ...options, pollForExit: () => new Promise(() => {}) });
-				},
-			}),
-			new AbortController().signal,
-		);
-
-		assert.equal(restarts, 1, "the question written on the parent's close must not skip the wrap-up");
-		assert.deepEqual(result.timeoutWrapUp, { kind: "timeout", seconds: 10, threshold: 50 });
-		assert.equal(result.ping, undefined);
-	});
 });

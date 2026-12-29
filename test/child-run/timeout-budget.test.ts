@@ -1,11 +1,8 @@
 import { creditDeclaredWait, observeProgressStamp } from "../../src/child-run/timeout/child-progress.ts";
-import {
-	checkSubagentTimeout,
-	checkSubagentTimeoutWrapUp,
-	getSubagentNextDeadlineAt,
-} from "../../src/child-run/timeout/timeout-budget.ts";
+import { createOverdueSignWatch } from "../../src/child-run/timeout/overdue-sign-watch.ts";
+import { checkSubagentTimeout, reportPhaseDue } from "../../src/child-run/timeout/timeout-budget.ts";
 import { formatTimeoutOutcome, formatTimeoutSeconds } from "../../src/child-run/timeout/timeout-messages.ts";
-import { resolveSubagentTimeoutState } from "../../src/launch/policy.ts";
+import { resolveSubagentTimeoutState, resolveTimeoutWarnThreshold } from "../../src/launch/policy.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { assert, describe, it } from "../support/index.ts";
 
@@ -26,6 +23,14 @@ function makeRunning(overrides: Partial<RunningSubagent> = {}) {
 	return runningSubagent;
 }
 
+function watchEverySecond(running: RunningSubagent, seconds: number) {
+	const look = createOverdueSignWatch(running);
+
+	for (let second = 0; second <= seconds; second++) look(running.startTime + second * 1000);
+
+	return checkSubagentTimeout(running, running.startTime + seconds * 1000);
+}
+
 void describe("timeout budget math", () => {
 	void it("leaves a child with no configured budget unbounded", () => {
 		const running = makeRunning();
@@ -44,19 +49,24 @@ void describe("timeout budget math", () => {
 		);
 	});
 
-	void it("expires the idle budget from the last progress, not from launch", () => {
-		const budget = { idleTimeoutSeconds: 10 };
-		assert.equal(
-			checkSubagentTimeout(makeRunning({ timeoutBudget: budget, startTime: 0, lastProgressAt: 57_000 }), 60_000),
-			null,
-		);
-		assert.deepEqual(
-			checkSubagentTimeout(makeRunning({ timeoutBudget: budget, startTime: 0, lastProgressAt: 50_000 }), 60_000),
-			{
-				kind: "idle-timeout",
-				seconds: 10,
-			},
-		);
+	void it("stops a child without a sign of life one full idle limit after the sign was due, counted from the last sign", () => {
+		const child = makeRunning({ timeoutBudget: { idleTimeoutSeconds: 10 }, startTime: 0, lastProgressAt: 50_000 });
+
+		watchEverySecond(child, 61);
+		assert.equal(child.signOfLifeMissingSince, undefined);
+		watchEverySecond(child, 62);
+		assert.equal(child.signOfLifeMissingSince, 50_000, "due at the limit plus 20% of it");
+		assert.equal(watchEverySecond(child, 71), null);
+		assert.deepEqual(watchEverySecond(child, 72), { kind: "idle-timeout", seconds: 10 });
+	});
+
+	void it("gives a child with a long idle limit at most a minute to act before its sign of life is overdue", () => {
+		const child = makeRunning({ timeoutBudget: { idleTimeoutSeconds: 1000 }, startTime: 0 });
+
+		watchEverySecond(child, 1059);
+		assert.equal(child.signOfLifeMissingSince, undefined);
+		watchEverySecond(child, 1060);
+		assert.equal(child.signOfLifeMissingSince, 0);
 	});
 
 	void it("reports the wall clock when both budgets expire in the same tick", () => {
@@ -68,83 +78,21 @@ void describe("timeout budget math", () => {
 		assert.deepEqual(expired, { kind: "timeout", seconds: 30 });
 	});
 
-	void it("reserves the configured remainder before either hard limit", () => {
-		assert.equal(
-			checkSubagentTimeoutWrapUp(
-				makeRunning({
-					timeoutBudget: { timeoutSeconds: 100 },
-					timeoutWarnThreshold: 80,
-					startTime: 0,
-					lastProgressAt: 0,
-				}),
-				79_999,
-			),
-			null,
-		);
-		assert.deepEqual(
-			checkSubagentTimeoutWrapUp(
-				makeRunning({
-					timeoutBudget: { timeoutSeconds: 100 },
-					timeoutWarnThreshold: 80,
-					startTime: 0,
-					lastProgressAt: 0,
-				}),
-				80_000,
-			),
-			{
-				kind: "timeout",
-				seconds: 100,
-				threshold: 80,
-			},
-		);
-		assert.deepEqual(
-			checkSubagentTimeoutWrapUp(
-				makeRunning({
-					timeoutBudget: { timeoutSeconds: 200, idleTimeoutSeconds: 20 },
-					timeoutWarnThreshold: 80,
-					startTime: 0,
-					lastProgressAt: 70_000,
-				}),
-				86_000,
-			),
-			{
-				kind: "idle-timeout",
-				seconds: 20,
-				threshold: 80,
-			},
-		);
+	void it("opens the report phase once, before the time limit by 20% of it and at most two minutes", () => {
+		const short = makeRunning({ timeoutBudget: { timeoutSeconds: 100 }, startTime: 0 });
+		const long = makeRunning({ timeoutBudget: { timeoutSeconds: 1000 }, startTime: 0 });
+
+		assert.equal(reportPhaseDue(short, 79_999), false);
+		assert.equal(reportPhaseDue(short, 80_000), true);
+		assert.equal(reportPhaseDue(long, 879_999), false);
+		assert.equal(reportPhaseDue(long, 880_000), true);
+		assert.equal(reportPhaseDue({ ...short, reportPhaseOpen: true }, 90_000), false, "it opens only once");
 	});
 
-	void it("does not let wrap-up output reset the idle hard deadline", () => {
-		const running = makeRunning({
-			timeoutBudget: { idleTimeoutSeconds: 10 },
-			timeoutWarnThreshold: 80,
-			lastProgressAt: 1_000_000,
-			timeoutWrapUp: { kind: "idle-timeout", seconds: 10, threshold: 80 },
-			timeoutWrapUpMode: true,
-			timeoutWrapUpDeadlineAt: 1_010_000,
-		});
+	void it("opens no report phase for an idle limit", () => {
+		const child = makeRunning({ timeoutBudget: { idleTimeoutSeconds: 10 }, startTime: 0 });
 
-		running.lastProgressAt = 1_009_000;
-		assert.deepEqual(checkSubagentTimeout(running, 1_010_000), {
-			kind: "idle-timeout",
-			seconds: 10,
-		});
-	});
-
-	void it("requests only one wrap-up phase for a run", () => {
-		const running = makeRunning({
-			timeoutBudget: { timeoutSeconds: 10 },
-			timeoutWarnThreshold: 80,
-		});
-
-		assert.deepEqual(checkSubagentTimeoutWrapUp(running, running.startTime + 8_000), {
-			kind: "timeout",
-			seconds: 10,
-			threshold: 80,
-		});
-		running.timeoutWrapUp = { kind: "timeout", seconds: 10, threshold: 80 };
-		assert.equal(checkSubagentTimeoutWrapUp(running, running.startTime + 9_000), null);
+		assert.equal(reportPhaseDue(child, 1_000_000), false);
 	});
 
 	void it("restarts the idle clock when the nested-tool stamp changes, after a baseline", () => {
@@ -161,10 +109,7 @@ void describe("timeout budget math", () => {
 
 		observeProgressStamp(running, undefined, running.startTime + 4_000);
 		assert.equal(running.lastProgressAt, running.startTime + 3_000);
-		assert.deepEqual(checkSubagentTimeout(running, running.startTime + 13_000), {
-			kind: "idle-timeout",
-			seconds: 10,
-		});
+		assert.deepEqual(watchEverySecond(running, 25), { kind: "idle-timeout", seconds: 10 });
 	});
 
 	void it("credits the first stamp a child writes when no stamp existed at the baseline", () => {
@@ -180,16 +125,13 @@ void describe("timeout budget math", () => {
 
 		creditDeclaredWait(running, wait, running.startTime + 15_000);
 		assert.equal(running.lastProgressAt, running.startTime + 15_000);
-		assert.equal(checkSubagentTimeout(running, running.startTime + 15_000), null);
-		assert.equal(
-			checkSubagentTimeoutWrapUp({ ...running, timeoutWarnThreshold: 80 }, running.startTime + 22_000),
-			null,
-		);
+		assert.equal(watchEverySecond(running, 26), null);
+		assert.equal(running.signOfLifeMissingSince, undefined);
 
 		creditDeclaredWait(running, wait, running.startTime + 65_000);
 		assert.equal(running.lastProgressAt, running.startTime + 60_000);
-		assert.equal(checkSubagentTimeout(running, running.startTime + 69_000), null);
-		assert.deepEqual(checkSubagentTimeout(running, running.startTime + 70_000), { kind: "idle-timeout", seconds: 10 });
+		assert.equal(watchEverySecond(running, 81), null);
+		assert.deepEqual(watchEverySecond(running, 82), { kind: "idle-timeout", seconds: 10 });
 	});
 
 	void it("never moves the idle clock backwards for a declared wait", () => {
@@ -212,7 +154,7 @@ void describe("timeout budget math", () => {
 			running.startTime + 15_000,
 		);
 		assert.equal(running.lastProgressAt, undefined);
-		assert.deepEqual(checkSubagentTimeout(running, running.startTime + 15_000), { kind: "idle-timeout", seconds: 10 });
+		assert.deepEqual(watchEverySecond(running, 22), { kind: "idle-timeout", seconds: 10 });
 	});
 
 	void it("stops reporting an expiry once a kill is already underway", () => {
@@ -239,36 +181,6 @@ void describe("timeout budget math", () => {
 	});
 });
 
-void it("warns against the last child progress while an idle budget is armed", () => {
-	const running = makeRunning({
-		timeoutBudget: { idleTimeoutSeconds: 60 },
-		timeoutWarnThreshold: 50,
-		lastProgressAt: 1_030_000,
-	});
-
-	assert.equal(getSubagentNextDeadlineAt(running), 1_030_000 + 30_000);
-});
-
-void it("warns from the start time when an idle budget has seen no progress yet", () => {
-	const running = makeRunning({
-		timeoutBudget: { idleTimeoutSeconds: 60 },
-		timeoutWarnThreshold: 50,
-	});
-
-	assert.equal(getSubagentNextDeadlineAt(running), 1_000_000 + 30_000);
-});
-
-void it("keeps warning deadlines out once a wrap-up phase is running", () => {
-	const running = makeRunning({
-		timeoutBudget: { idleTimeoutSeconds: 60 },
-		timeoutWarnThreshold: 50,
-		timeoutWrapUp: { kind: "idle-timeout", seconds: 60, threshold: 50 },
-		lastProgressAt: 1_030_000,
-	});
-
-	assert.equal(getSubagentNextDeadlineAt(running), 1_090_000);
-});
-
 void describe("timeout launch state", () => {
 	void it("carries nothing for an agent with no budget", () => {
 		assert.deepEqual(resolveSubagentTimeoutState({ onTimeout: "block-resume" }), {});
@@ -290,15 +202,15 @@ void describe("timeout launch state", () => {
 		});
 	});
 
-	void it("carries a valid wrap-up threshold only when a budget exists", () => {
-		assert.deepEqual(resolveSubagentTimeoutState({ timeoutWarnThreshold: "80%" }), {});
-		assert.deepEqual(resolveSubagentTimeoutState({ timeout: 60, timeoutWarnThreshold: "80.9%" }), {
-			timeoutBudget: { timeoutSeconds: 60 },
-			timeoutWarnThreshold: 80,
-		});
-		assert.deepEqual(resolveSubagentTimeoutState({ timeout: 60, timeoutWarnThreshold: "bogus" }), {
-			timeoutBudget: { timeoutSeconds: 60 },
-		});
+	void it("warns at 80% whenever a time limit is set, unless the agent sets another share or turns the warning off", () => {
+		assert.equal(resolveTimeoutWarnThreshold({ timeout: 60 }), 80);
+		assert.equal(resolveTimeoutWarnThreshold({ timeout: 60, timeoutWarnThreshold: "50.9%" }), 50);
+		assert.equal(resolveTimeoutWarnThreshold({ timeout: 60, timeoutWarnThreshold: "false" }), undefined);
+		assert.equal(resolveTimeoutWarnThreshold({ timeoutWarnThreshold: "50%" }), undefined, "no time limit, no warning");
+	});
+
+	void it("falls back to 80% for an unreadable threshold in stored launch metadata", () => {
+		assert.equal(resolveTimeoutWarnThreshold({ timeout: 60, timeoutWarnThreshold: "bogus" }), 80);
 	});
 });
 
@@ -314,12 +226,21 @@ void describe("timeout outcome text", () => {
 		assert.match(text, /smaller task/);
 	});
 
-	void it("says plainly that a silent child produced nothing", () => {
-		const text = formatTimeoutOutcome({ ...base, timedOut: "idle-timeout", timedOutAfter: 180 }, false);
+	void it("never says that a child without text produced nothing, because it can have changed files", () => {
+		const silent = { ...base, timedOut: "idle-timeout", timedOutAfter: 180 } as const;
 
-		assert.match(text, /limit of 3m without output/);
-		assert.match(text, /It produced no output before it stopped/);
-		assert.doesNotMatch(text, /Mapped the auth flow/);
+		const changesDelivery = { sessionFile: "/s.jsonl", lastCaptureCommit: null };
+		const unknown = formatTimeoutOutcome(silent, false);
+		const changed = formatTimeoutOutcome({ ...silent, worktreeRunEnd: { note: "", changesDelivery } }, false);
+
+		assert.match(unknown, /limit of 3m without activity/);
+		assert.match(unknown, /It can still have changed files/);
+		assert.match(changed, /it changed files in its worktree/);
+
+		for (const text of [unknown, changed]) {
+			assert.doesNotMatch(text, /produced (nothing|no )/);
+			assert.doesNotMatch(text, /Mapped the auth flow/);
+		}
 	});
 
 	void it("says that a stop by either limit is not a failure", () => {
@@ -331,12 +252,6 @@ void describe("timeout outcome text", () => {
 				);
 			}
 		}
-	});
-
-	void it("says that the parent's messages do not count as output only for an idle-limit stop", () => {
-		const steerNote = /messages you sent it do not count as its output/;
-		assert.match(formatTimeoutOutcome({ ...base, timedOut: "idle-timeout", timedOutAfter: 180 }, false), steerNote);
-		assert.doesNotMatch(formatTimeoutOutcome({ ...base, timedOut: "timeout", timedOutAfter: 900 }, false), steerNote);
 	});
 
 	void it("offers a resume under the same limit only when the agent allows a resume", () => {

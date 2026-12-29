@@ -24,7 +24,7 @@ import { readOwnMessageRules } from "./message-rules.ts";
 import { ensurePrivateFolder } from "./private-files.ts";
 import type { DrainPhase } from "./receiver-wake-rule.ts";
 import { durableTurnEnabled, reportingWork, subscribeReportingWork } from "../child-run/durable-turn.ts";
-import { type PendingInterrupt, settledByInterrupt } from "./run-interrupt.ts";
+import { type LetterInterrupt, settledByInterrupt } from "./run-interrupt.ts";
 import { recordChildInterrupt } from "../child-state/child-state-recorder.ts";
 import { INBOX_POLL_INTERVAL_MS, type InboxWatch, watchInboxFolder } from "./inbox-watch.ts";
 
@@ -60,7 +60,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 	const slot: ReceiverSlot = (globalThis.piSubagentsMessageReceiverV1 ??= { active: undefined });
 
 	const letters = trackLetterDelivery(pi, slot, options.messageFrom);
-	let resuming: PendingInterrupt | undefined;
+	let resuming: LetterInterrupt | undefined;
 	let ctx: ExtensionContext | undefined;
 	let place: ReceiverPlace | undefined;
 	let watching: InboxWatch | undefined;
@@ -203,7 +203,7 @@ export function installInboxReceiver(pi: ExtensionAPI, options: InboxReceiverOpt
 		const interrupt = settledByInterrupt(event);
 
 		// WARNING: send inside this handler. Steered right after the abort, or sent after the settle, the message is lost and a print-mode child exits.
-		if (interrupt) {
+		if (interrupt?.by === "parent") {
 			resuming = interrupt;
 			pi.sendMessage(interrupt.message, { triggerTurn: true });
 		}

@@ -122,7 +122,7 @@ The work a tree member receives in one piece of new input: its launch task, the 
 _Avoid_: Job, turn.
 
 **Run**:
-One stretch of a child session's work, from its launch, resume, or restart until it ends with one child outcome. One task can span several runs, for example a run stopped by a time limit and its wrap-up run.
+One stretch of a child session's work, from its launch or resume until it ends with one child outcome. One task can span several runs, for example a run that ended with a question and the resume that brings the answer.
 _Avoid_: Turn, generation.
 
 **Question**:
@@ -166,8 +166,20 @@ The open run of a print-mode (`pi -p` or `--mode json`) parent while children it
 _Avoid_: Settle hold, keep-alive.
 
 **Moved job**:
-A background job made from a `bash` call that already ran in the foreground, when the session's direct parent (`subagent_message` kind `background`) or the operator (`/jobs`) asked for it: the command Pi's `bash` started goes on, the call returns, and the exit message comes later. It has no process id, no crash record, no leftover report and no log cap; its log is Pi's latest output snapshot; a graceful end of its session stops it, while any forced end of the Pi process (a SIGKILL, also the one pi-subagents itself sends when a subagent it stops or the timeout wrap-up replaces does not exit within its grace period, a crash, the OOM killer) can leave the command running, with no crash record (ADR 0011).
+A background job made from a `bash` call that already ran in the foreground, when the session's direct parent (`subagent_message` kind `background`) or the operator (`/jobs`) asked for it, or when the subagent's own idle limit passed while the call was silent (ADR 0012): the command Pi's `bash` started goes on, the call returns, and the exit message comes later. It has no process id, no crash record, no leftover report and no log cap; its log is Pi's latest output snapshot; a graceful end of its session stops it, while any forced end of the Pi process (a SIGKILL, also the one pi-subagents itself sends when a subagent it stops does not exit within its grace period, a crash, the OOM killer) can leave the command running, with no crash record (ADR 0011).
 _Avoid_: Yield (ADR 0008's rejected automatic move).
+
+**Wake-up**:
+The message a child session's own runtime gives its agent when the idle limit passes, after it moved or cancelled what was silent. It names what was silent, for how long, and what was done. Wake-ups are counted per silent command, job or model request.
+_Avoid_: Nudge, timeout warning.
+
+**Sign of life**:
+The mark a child session leaves each time it handled its idle limit or found that it waits for something legitimate. A parent session stops an idle child only when these marks stop.
+_Avoid_: Heartbeat, progress.
+
+**Report phase**:
+The last part of a run with a `timeout`: the child's calls are cancelled, further tool calls are refused, and only the final report is left to write. It ends at the time limit at the latest.
+_Avoid_: Wrap-up run.
 
 **Background job**:
 A shell command a session runs with `exec_command` as its own `bash` call, so its tool call returns at once: its output goes to a log file, and its exit status and the end of its log come back as a message, the way a child's result does. A job ends with its command's end, a stop, its time limit, or the session's end. It keeps a session's tool calls short while another tree member can message it, so those messages reach it. When the session's `bash` is Pi's built-in one, the job runs detached in its own process group and keeps a crash record while it runs, so the next session start in the project finds it when its session's process crashed; when another extension replaced `bash`, that `bash` runs it, without either.

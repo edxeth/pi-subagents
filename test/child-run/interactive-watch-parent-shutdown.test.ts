@@ -1,5 +1,4 @@
 import { shutdownSubagentsForParentExit } from "../../src/child-run/shutdown.ts";
-import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { connect } from "node:net";
 import { followLauncher, forgetLauncherLink, openLauncherLink } from "../../src/process/launcher-link.ts";
 import { watchSubagentWithRuntime } from "../../src/child-run/watch/interactive-watch.ts";
@@ -92,7 +91,6 @@ void describe("interactive watch at parent shutdown", () => {
 			watchSubagentWithRuntime(
 				running,
 				{
-					restartForTimeoutWrapUp: refuseWrapUpRestart,
 					closeRunningSurface: async (child) => {
 						closed.push(child.id);
 					},

@@ -1,4 +1,3 @@
-import { refuseWrapUpRestart } from "../../../../test/support/wrap-up-restart.ts";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { PollResult } from "../../../mux/poll.ts";
@@ -66,7 +65,6 @@ void describe("interactive watcher sentinel cleanup", () => {
 		const result = await watchSubagentWithRuntime(
 			running,
 			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				async closeRunningSurface() {},
 				waitForExit,
 			},

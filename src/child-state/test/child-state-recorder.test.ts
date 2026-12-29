@@ -501,11 +501,27 @@ void describe("child state file for observation", () => {
 		const ctx = extensionContext();
 
 		recorder.emit(sessionStart(), ctx);
-		recorder.emit(toolStart("call-1", "bash", { command: "sleep 60" }), ctx);
+		recorder.emit(toolStart("call-1/1", "bash", { command: "sleep 60" }, "call-1"), ctx);
 		t.mock.timers.tick(499);
 		assert.equal(readState(sessionFile).state, "starting", "the change inside the interval is not written yet");
 		t.mock.timers.tick(1);
 		assert.equal(readState(sessionFile).state, "tools");
+	});
+
+	void it("writes a call the model makes at once, so that a process this call freezes still names it", (t) => {
+		t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: T0 });
+		const sessionFile = childSessionFile();
+		const recorder = install(sessionFile);
+		const ctx = extensionContext();
+
+		recorder.emit(sessionStart(), ctx);
+		t.mock.timers.tick(100);
+		recorder.emit(toolStart("call-1", "freeze_step", {}), ctx);
+
+		assert.deepEqual(
+			readState(sessionFile).runningTools.map((tool) => tool.name),
+			["freeze_step"],
+		);
 	});
 
 	void it("keeps no process alive for a write it holds back", (t) => {
@@ -516,7 +532,7 @@ void describe("child state file for observation", () => {
 		const timeoutsBefore = activeTimeouts();
 
 		recorder.emit(sessionStart(), ctx);
-		recorder.emit(toolStart("call-1", "bash", { command: "sleep 60" }), ctx);
+		recorder.emit(toolStart("call-1/1", "bash", { command: "sleep 60" }, "call-1"), ctx);
 
 		assert.equal(readState(sessionFile).state, "starting", "a write is held back");
 		assert.equal(activeTimeouts(), timeoutsBefore);

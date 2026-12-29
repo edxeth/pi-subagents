@@ -1,4 +1,3 @@
-import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { describe, it, type TestContext } from "node:test";
@@ -273,7 +272,6 @@ void describe("subagent_wait_answer in a real pi -p child (ticket 14)", () => {
 		const watched = watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				terminateBackgroundChildProcess(_running, signal) {
 					signals.push(signal);
 					child.process.kill(signal);

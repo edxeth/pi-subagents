@@ -2,7 +2,6 @@ import { join } from "node:path";
 import { launchBackgroundSubagentWithRuntime } from "../../src/launch/process/background.ts";
 import { SUBAGENTS_EXTENSION_PATH } from "../../src/launch/extensions.ts";
 import { resumeSubagentSession } from "../../src/resume/resume-service.ts";
-import { restartSubagentForTimeoutWrapUp } from "../../src/launch/process/timeout-wrap-up.ts";
 import type { JsonObject } from "../../src/session/session-json.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 import { untilChildExits } from "../support/child-exit.ts";
@@ -233,55 +232,5 @@ void describe("exec_command opt-in for a child that cannot spawn: resume", () =>
 			assert.equal(launch.optIn, "", JSON.stringify(metadata));
 			assert.equal(loadsSubagentsExtension(launch.argv), false, launch.argv.join(" "));
 		}
-	});
-});
-
-void describe("exec_command opt-in for a child that cannot spawn: timeout wrap-up", () => {
-	void it("gives the wrap-up run no exec_command, as for a spawning child, whose wrap-up denies the spawning tools", async () => {
-		const dir = createTestDir();
-		const read = captureLaunches(dir);
-		setEnv(OPT_IN, "1");
-		const sessionFile = join(dir, "child.jsonl");
-		writeFileSync(
-			sessionFile,
-			`${JSON.stringify({ type: "session", version: 3, id: "child", timestamp: "", cwd: dir })}\n`,
-		);
-
-		const record: RunningSubagent = {
-			id: "wrap-child",
-			name: "wrap-child",
-			task: "Long task",
-			mode: "background",
-			executionState: "running",
-			deliveryState: "detached",
-			parentClosePolicy: "terminate",
-			startTime: Date.now(),
-			sessionFile,
-			timeoutBudget: { timeoutSeconds: 10 },
-			timeoutWrapUp: { kind: "timeout", seconds: 10, threshold: 80 },
-			launchMetadata: {
-				version: 1,
-				timestamp: new Date().toISOString(),
-				name: "wrap-child",
-				mode: "background",
-				sessionMode: "standalone",
-				autoExit: false,
-				parentClosePolicy: "terminate",
-				async: true,
-				tools: "read, bash, exec_command",
-				denyTools: ["subagent", "subagent_resume", "subagent_kill"],
-				extensions: ["./some-extension.ts"],
-				noContextFiles: false,
-				noSession: false,
-				cwd: dir,
-			},
-		};
-
-		await restartSubagentForTimeoutWrapUp(record);
-		await untilChildExits(record.childProcess);
-		const launch = read();
-
-		assert.equal(launch.optIn, "");
-		assert.equal(loadsSubagentsExtension(launch.argv), false, launch.argv.join(" "));
 	});
 });

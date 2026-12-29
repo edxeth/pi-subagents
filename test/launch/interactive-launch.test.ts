@@ -38,6 +38,8 @@ function clearLaunchEnv() {
 	delete process.env.PI_SUBAGENT_NAME;
 	delete process.env.PI_SUBAGENT_SESSION;
 	delete process.env.PI_SUBAGENT_SURFACE;
+	delete process.env.LAUNCH_TEST_DENIED;
+	delete process.env.LAUNCH_TEST_KEPT;
 }
 
 interface FakeHerdrCore {
@@ -376,6 +378,7 @@ void describe("interactive launch parity", () => {
 				"parent-close-policy: continue",
 				"tools: read,grep",
 				"deny-tools: grep,find",
+				"deny-env: LAUNCH_TEST_DENIED",
 				"extensions: none",
 				"skills: review",
 				"inject-skills: review",
@@ -387,6 +390,8 @@ void describe("interactive launch parity", () => {
 			].join("\n"),
 		);
 		const parentSession = writeParentSession(cwd);
+		process.env.LAUNCH_TEST_DENIED = "secret";
+		process.env.LAUNCH_TEST_KEPT = "kept";
 
 		const baseParams = {
 			name: "capability-child",
@@ -452,6 +457,8 @@ void describe("interactive launch parity", () => {
 		const capsule = readLaunchCapsule(launchScript);
 		assert.equal(capsule.overrides.PI_SUBAGENT_AUTO_EXIT, "1");
 		assert.equal(capsule.overrides.PI_DENY_TOOLS, "subagent,subagent_resume,subagent_kill,grep,find");
+		assert.equal(capsule.parentEnv.LAUNCH_TEST_DENIED, undefined, "deny-env filters the launched child's environment");
+		assert.equal(capsule.parentEnv.LAUNCH_TEST_KEPT, "kept");
 		assert.equal(capsule.overrides.PI_SUBAGENT_EXTENSIONS, "");
 		const modelIndex = capsule.args.indexOf("--model");
 		assert.notEqual(modelIndex, -1);

@@ -1,4 +1,3 @@
-import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { createDeadlineClock } from "../../src/child-run/watch/deadline-clock.ts";
 import { watchSubagentWithRuntime } from "../../src/child-run/watch/interactive-watch.ts";
 import {
@@ -43,33 +42,6 @@ void describe("interactive watcher idle clock during a declared wait", () => {
 		for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 	});
 
-	void it("counts a pane child's declared wait for the parent's answer as progress, up to its deadline", () => {
-		const sessionFile = makeSession();
-
-		const running = makeRunning(sessionFile, {
-			timeoutBudget: { idleTimeoutSeconds: 60 },
-			startTime: Date.now() - 5_000,
-		});
-
-		const deadlineAt = running.startTime + 30_000;
-
-		const clock = createDeadlineClock(
-			running,
-			() => {},
-			() => {},
-		);
-
-		clock.tick();
-		assert.equal(running.lastProgressAt, undefined, "no declaration, no progress");
-
-		writeAnswerWaitSidecar(sessionFile, { questionId: "m-1a2b3c4d", deadlineAt, runStartedAt: running.startTime });
-		clock.tick();
-		clock.dispose();
-
-		const credited = running.lastProgressAt ?? 0;
-		assert.ok(credited > running.startTime && credited <= deadlineAt, `the hold counts as progress (${credited})`);
-	});
-
 	void it("counts a hold that began and ended between two looks of the idle clock as progress up to its end", () => {
 		const sessionFile = makeSession();
 
@@ -78,11 +50,7 @@ void describe("interactive watcher idle clock during a declared wait", () => {
 			timeoutBudget: { idleTimeoutSeconds: 3600 },
 		});
 
-		const clock = createDeadlineClock(
-			running,
-			() => {},
-			() => {},
-		);
+		const clock = createDeadlineClock(running, () => {});
 
 		const declaration = createAnswerWaitDeclaration({
 			PI_SUBAGENT_SESSION: sessionFile,
@@ -119,7 +87,6 @@ void describe("interactive watcher idle clock during a declared wait", () => {
 		await watchSubagentWithRuntime(
 			running,
 			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				async closeRunningSurface() {},
 			},
 			new AbortController().signal,

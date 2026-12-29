@@ -2,10 +2,9 @@ import { readFileSync, rmSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { hasErrorCode } from "../error-code.ts";
 import { traceSubagentLaunch } from "../trace.ts";
-import { billedUsage, newRunUsageFile, sumPiCountedUsage } from "../session/run-usage.ts";
+import { billedUsage, sumPiCountedUsage } from "../session/run-usage.ts";
 import { isJsonObject, parseJson } from "../session/session-json.ts";
 import type { RunningSubagent } from "../types.ts";
-import { isVerifiedRun } from "./outstanding-work.ts";
 
 export interface ChildUsageSink {
 	appendUsage?(record: Parameters<ExtensionAPI["appendUsage"]>[0]): void;
@@ -18,15 +17,6 @@ function readReport(path: string) {
 		if (hasErrorCode(error, "ENOENT")) return undefined;
 		throw error;
 	}
-}
-
-export function openRunUsageGeneration(running: RunningSubagent) {
-	// WARNING: a verified run's record names only its first candidate's session, not the run's other candidates.
-	if (isVerifiedRun(running)) return "";
-	const file = newRunUsageFile(running.sessionFile);
-	(running.runUsageFiles ??= []).push(file);
-
-	return file;
 }
 
 function takeReport(running: RunningSubagent, path: string) {

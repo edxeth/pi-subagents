@@ -42,8 +42,8 @@ Children inherit the variables, unless a table says otherwise. To change them fo
 | Variable | Values | Default | Effect |
 | --- | --- | --- | --- |
 | `PI_SUBAGENT_DISABLE_MESSAGING` | `1` | Off | Turns off messages between a parent and its running children. |
-| `PI_SUBAGENT_DISABLE_OBSERVATION` | `1` | Off | Turns off a parent's checks on its running children, and the alerts about silent ones. |
-| `PI_SUBAGENT_IDLE_ALERT` | Whole seconds, or `off` | `600` | How long a child can show no activity before its parent gets an alert. An invalid value such as `10m` also turns the alerts off. An agent's `idle-alert` field takes precedence. |
+| `PI_SUBAGENT_DISABLE_OBSERVATION` | `1` | Off | Turns off a parent's checks on its running children, and all alerts about them. Time limits still work. |
+| `PI_SUBAGENT_IDLE_ALERT` | Whole seconds, or `off` | `600` | How long a child can show no activity before its parent gets an alert. An invalid value such as `10m` also turns the alerts off. An agent's `idle-alert` field takes precedence. The alert about a child that no longer reacts to its `idle-timeout` always comes. |
 | `PI_SUBAGENT_DISABLE_SESSION_BASH` | `1` | Off | A command that runs in your session can no longer move to the background. Children ignore it. |
 
 ## Herdr

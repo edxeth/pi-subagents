@@ -54,7 +54,7 @@ To create or change an agent, start with [Write an agent](docs/agent-definitions
 | [See what your children are doing](docs/observing.md) | Progress, alerts, and how to stop a child |
 | [Watch children in the Herdr app](docs/herdr.md) | Children in terminals that you can type in |
 | [Choose what a child can use](docs/child-capabilities.md) | Tools, extensions, MCP servers, skills, other agents, and how many children run at once |
-| [Limit a child's time and context](docs/limits.md) | Stop a child that runs too long, and still get a report |
+| [Limit a child's time and context](docs/limits.md) | Wake a stuck child, and end a long run with a report |
 | [Give a child its own copy of the code](docs/worktrees.md) | Edits on a separate Git branch |
 | [Run commands in the background](docs/background-jobs.md) | Test suites and servers that run while you keep working |
 | [Split a large task with `/swarm`](docs/swarm-mode.md) | One large task, divided among several children |

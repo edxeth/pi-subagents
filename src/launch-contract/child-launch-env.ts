@@ -80,8 +80,6 @@ export const PI_SUBAGENT_TIMEOUT_STARTED_AT = "PI_SUBAGENT_TIMEOUT_STARTED_AT";
 
 export const PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD = "PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD";
 
-export const PI_SUBAGENT_TIMEOUT_WRAP_UP = "PI_SUBAGENT_TIMEOUT_WRAP_UP";
-
 const PI_SUBAGENT_TREE_DIR = "PI_SUBAGENT_TREE_DIR";
 
 const PI_SUBAGENT_VF_RUN_DIR = "PI_SUBAGENT_VF_RUN_DIR";
@@ -152,9 +150,8 @@ export interface ChildLaunchFacts {
 	replyDeadline: OrInherited<number | undefined>;
 	timeout: number | undefined;
 	idleTimeout: number | undefined;
-	timeoutWarnThreshold: string | number | undefined;
+	timeoutWarnThreshold: number | undefined;
 	runStartedAt: OrInherited<number>;
-	wrapUp: OrInherited<true>;
 	contextWarnThreshold: string | undefined;
 	contextWarnStep: string | undefined;
 	spawnGrant: SpawnGrant;
@@ -207,7 +204,6 @@ function launchVariables(facts: ChildLaunchFacts) {
 		[PI_SUBAGENT_IDLE_TIMEOUT]: positive(facts.idleTimeout),
 		[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD]: positive(facts.timeoutWarnThreshold),
 		[PI_SUBAGENT_TIMEOUT_STARTED_AT]: runStartedAt === INHERITED ? INHERITED : String(runStartedAt),
-		[PI_SUBAGENT_TIMEOUT_WRAP_UP]: facts.wrapUp === INHERITED ? INHERITED : flag(facts.wrapUp),
 		[PI_SUBAGENT_CONTEXT_WARN_THRESHOLD]: facts.contextWarnThreshold ?? "",
 		[PI_SUBAGENT_CONTEXT_WARN_STEP]: facts.contextWarnStep ?? "",
 		[PI_SUBAGENT_SPAWN_BUDGET]: String(spawnGrant.budget),
@@ -333,10 +329,6 @@ export function childOwnsSessionFile(env: ReadableEnv = process.env) {
 	return env[PI_SUBAGENT_NO_SESSION] === "1";
 }
 
-export function isWrapUpRun(env: ReadableEnv = process.env) {
-	return env[PI_SUBAGENT_TIMEOUT_WRAP_UP] === "1";
-}
-
 export function messagingOff(env: ReadableEnv = process.env) {
 	return env[PI_SUBAGENT_DISABLE_MESSAGING] === "1";
 }
@@ -429,12 +421,16 @@ function parsePercentThreshold(normalized: string) {
 	return threshold >= 1 && threshold <= 99 ? threshold : null;
 }
 
-const DEFAULT_TIMEOUT_WARN_THRESHOLD = 80;
+export const DEFAULT_TIMEOUT_WARN_THRESHOLD = 80;
 
 export function parseTimeoutWarnThreshold(raw: string | undefined) {
 	const normalized = raw?.trim().toLowerCase() ?? "";
 
 	return normalized === "true" ? DEFAULT_TIMEOUT_WARN_THRESHOLD : parsePercentThreshold(normalized);
+}
+
+export function timeoutWarningOff(raw: string | undefined) {
+	return raw?.trim().toLowerCase() === "false";
 }
 
 export function parseContextWarnThreshold(raw: string | undefined) {

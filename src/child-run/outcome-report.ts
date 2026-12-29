@@ -16,8 +16,9 @@ import { formatBackgroundHostFallbackNote } from "./background-host-note.ts";
 import { isAsyncRun } from "./outstanding-work.ts";
 import { hasRealSubagentOutput } from "./state.ts";
 import {
+	formatReportPhaseFailureNote,
+	formatReportPhaseOutcome,
 	formatTimeoutOutcome,
-	formatTimeoutWrapUpOutcome,
 	formatUnconfirmedResumeCaution,
 	formatUnconfirmedStopWarning,
 	getTimeoutResultDetails,
@@ -47,7 +48,6 @@ type CompletedRunDetails = Pick<
 	| "contextWindow"
 	| "sessionFile"
 	| "deliveryId"
-	| "timeoutWrapUp"
 	| "errorMessage"
 	| "summarySource"
 > &
@@ -116,17 +116,21 @@ function hasTimedOut(
 }
 
 function formatOutcome(completed: CompletedSubagentResult, verdict: OutcomeVerdict) {
-	const { name, elapsed, exitCode, summary, timeoutWrapUp } = completed;
+	const { endedInReportPhase, summary } = completed;
 
 	if (hasTimedOut(completed)) return formatTimeoutOutcome(completed, hasRealSubagentOutput(completed));
 
-	if (completed.errorMessage) return formatProviderFailure(completed);
+	const limitNote = formatReportPhaseFailureNote(completed);
 
-	if (exitCode === 0 && timeoutWrapUp) return formatTimeoutWrapUpOutcome({ name, elapsed, summary, timeoutWrapUp });
+	if (completed.errorMessage) return formatProviderFailure(completed) + limitNote;
+
+	if (completed.status === "completed" && endedInReportPhase) {
+		return formatReportPhaseOutcome({ ...completed, endedInReportPhase });
+	}
 
 	const facts = headerFacts(completed);
 
-	return (verdict === "completed" ? completedHeader(facts) : endedHeader(facts, verdict)) + summary;
+	return (verdict === "completed" ? completedHeader(facts) : endedHeader(facts, verdict)) + summary + limitNote;
 }
 
 function completedRunDetails(completed: CompletedSubagentResult) {
@@ -151,8 +155,6 @@ function completedRunDetails(completed: CompletedSubagentResult) {
 	if (completed.summarySource === "watcher-reaped") details.summarySource = completed.summarySource;
 
 	if (completed.deliveryId) details.deliveryId = completed.deliveryId;
-
-	if (completed.timeoutWrapUp) details.timeoutWrapUp = completed.timeoutWrapUp;
 
 	if (completed.errorMessage) details.errorMessage = completed.errorMessage;
 

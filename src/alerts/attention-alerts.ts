@@ -13,6 +13,7 @@ import { alertEntryDraft, type AlertMessage, ATTENTION_ALERT_MESSAGE_TYPE, recor
 import {
 	type ChildAlertDetails,
 	childSilenceCounts,
+	signsOfLifeWatched,
 	takeDueAttentionAlerts,
 	tickIdleClocks,
 	watchChildStates,
@@ -179,7 +180,9 @@ export function installAttentionAlerts(pi: ExtensionAPI, pollMs = ATTENTION_POLL
 	};
 
 	const silenceCounts = () =>
-		childSilenceCounts(setting) || (ownJobsClockRunning() && sessionIdleLimitMs(setting) !== undefined);
+		signsOfLifeWatched() ||
+		childSilenceCounts(setting) ||
+		(ownJobsClockRunning() && sessionIdleLimitMs(setting) !== undefined);
 
 	const passSoon = () => {
 		if (stopped || !ctx || cancelChange) return;

@@ -16,13 +16,11 @@ export interface RunExit {
 const MODE_FACTS = {
 	background: {
 		detached: "The parent session ended while this subagent kept running (parent-close-policy: continue).",
-		stoppedWithoutReport: "The report-only continuation could not start before the original hard deadline.",
 		unknownTokens: undefined,
 		reportsUnconfirmedStop: true,
 	},
 	interactive: {
 		detached: "The parent session ended while this subagent kept running in its pane (parent-close-policy: continue).",
-		stoppedWithoutReport: "Sub-agent exited with code 1",
 		unknownTokens: 0,
 		reportsUnconfirmedStop: false,
 	},
@@ -39,19 +37,18 @@ function runResult(running: RunningSubagent, outcome: OutcomeFields) {
 		...outcome,
 	};
 
-	if (running.timeoutWrapUp) result.timeoutWrapUp = running.timeoutWrapUp;
-
 	if (running.backgroundHostFallback) result.backgroundHostFallback = running.backgroundHostFallback;
 
 	return result;
 }
 
-export function keepsTranscript(running: RunningSubagent) {
-	return !running.noSession || running.timeoutWarnThreshold !== undefined;
+export function hasTranscript(running: RunningSubagent) {
+	return !running.noSession && existsSync(running.sessionFile);
 }
 
-export function hasTranscript(running: RunningSubagent) {
-	return keepsTranscript(running) && existsSync(running.sessionFile);
+// WARNING: a question the child records in its report phase was left open when its time ran out; that run ends with its report, not as needs input (ADR 0006).
+export function childAsked(running: RunningSubagent, record: PollResult | null) {
+	return record?.reason === "ping" && !running.reportPhaseOpen;
 }
 
 function lastReport(running: RunningSubagent) {
@@ -70,10 +67,15 @@ function unconfirmedStop(running: RunningSubagent) {
 function recordLimitStop(running: RunningSubagent, expiry: ExpiredTimeoutBudget) {
 	if (!running.noSession) recordTimeoutVerdict(running, expiry.kind);
 
-	const fields: Pick<SubagentResult, "timedOut" | "timedOutAfter" | "timeoutBlocksResume" | "timeoutKillFailed"> = {
+	const fields: Pick<
+		SubagentResult,
+		"timedOut" | "timedOutAfter" | "timedOutDuring" | "timeoutBlocksResume" | "timeoutKillFailed"
+	> = {
 		timedOut: expiry.kind,
 		timedOutAfter: expiry.seconds,
 	};
+
+	if (expiry.runningWork) fields.timedOutDuring = expiry.runningWork;
 
 	if (running.timeoutBlocksResume) fields.timeoutBlocksResume = true;
 
@@ -82,12 +84,44 @@ function recordLimitStop(running: RunningSubagent, expiry: ExpiredTimeoutBudget)
 	return fields;
 }
 
+function recordReportPhaseEnd(running: RunningSubagent) {
+	const seconds = running.timeoutBudget?.timeoutSeconds;
+
+	if (!running.reportPhaseOpen || seconds === undefined) return {};
+
+	if (!running.noSession) recordTimeoutVerdict(running, "timeout");
+
+	const fields: Pick<SubagentResult, "endedInReportPhase" | "timeoutBlocksResume"> = {
+		endedInReportPhase: { seconds },
+	};
+
+	if (running.timeoutBlocksResume) fields.timeoutBlocksResume = true;
+
+	return fields;
+}
+
+function limitFields(running: RunningSubagent, expiry: ExpiredTimeoutBudget | undefined, asked: boolean) {
+	if (expiry) return recordLimitStop(running, expiry);
+
+	if (asked) return unconfirmedStop(running);
+
+	return { ...unconfirmedStop(running), ...recordReportPhaseEnd(running) };
+}
+
+function withOpenQuestion(summary: string, question: string) {
+	const asked = `It ended with a question to you:\n\n${question}`;
+
+	return question.includes(summary.trim()) ? asked : `${summary}\n\n${asked}`;
+}
+
 export function exitResult(running: RunningSubagent, exit: RunExit) {
 	const { code, record } = exit;
 	const expiry = exit.childAsked ? undefined : running.timeoutExpiry;
+	const openQuestion = exit.childAsked || expiry ? undefined : record?.ping;
 	const exitCode = expiry ? code || 1 : (record?.exitCode ?? code ?? 1);
 	const output: SubagentOutput = lastReport(running) ?? exit.withoutReport(exitCode);
-	const { summary, summarySource, stoppedBeforeResult } = output;
+	const { summarySource, stoppedBeforeResult } = output;
+	const summary = openQuestion ? withOpenQuestion(output.summary, openQuestion.message) : output.summary;
 
 	return runResult(running, {
 		summary: running.terminalSummaryReaped
@@ -98,9 +132,9 @@ export function exitResult(running: RunningSubagent, exit: RunExit) {
 		exitCode,
 		outputTokens: record?.outputTokens,
 		...resolveFinalContextUsage(running, record),
-		ping: expiry ? undefined : record?.ping,
+		ping: exit.childAsked ? record?.ping : undefined,
 		errorMessage: record?.reason === "error" ? record.errorMessage : undefined,
-		...(expiry ? recordLimitStop(running, expiry) : unconfirmedStop(running)),
+		...limitFields(running, expiry, exit.childAsked),
 	});
 }
 
@@ -118,18 +152,18 @@ export function cancelledExitResult(running: RunningSubagent, exit: RunExit, gro
 		ping: undefined,
 		timedOut: undefined,
 		timedOutAfter: undefined,
+		timedOutDuring: undefined,
+		endedInReportPhase: undefined,
 	};
 
 	return result;
 }
 
 export function limitStopResult(running: RunningSubagent, expiry: ExpiredTimeoutBudget) {
-	const { stoppedWithoutReport, unknownTokens } = MODE_FACTS[running.mode];
-
 	return runResult(running, {
-		...(lastReport(running) ?? { summary: stoppedWithoutReport, summarySource: "runtime" }),
+		...(lastReport(running) ?? { summary: "Sub-agent exited with code 1", summarySource: "runtime" }),
 		exitCode: 1,
-		outputTokens: unknownTokens,
+		outputTokens: MODE_FACTS[running.mode].unknownTokens,
 		...recordLimitStop(running, expiry),
 	});
 }
@@ -142,6 +176,8 @@ export function cancelledResult(running: RunningSubagent) {
 		outputTokens: MODE_FACTS[running.mode].unknownTokens,
 		error: "cancelled",
 		...unconfirmedStop(running),
+		...recordReportPhaseEnd(running),
+		endedInReportPhase: undefined,
 	});
 }
 
@@ -151,16 +187,6 @@ export function detachedResult(running: RunningSubagent) {
 		summarySource: "runtime",
 		exitCode: 0,
 		outputTokens: 0,
-	});
-}
-
-export function wrapUpStartupFailureResult(running: RunningSubagent, message: string) {
-	return runResult(running, {
-		summary: `The system interrupted this sub-agent for its time-limit wrap-up, but the wrap-up continuation failed to start: ${message}`,
-		summarySource: "runtime",
-		exitCode: 1,
-		error: message,
-		...unconfirmedStop(running),
 	});
 }
 
@@ -181,5 +207,6 @@ export function watchErrorResult(running: RunningSubagent, message: string) {
 		exitCode: 1,
 		outputTokens: 0,
 		error: message,
+		...recordReportPhaseEnd(running),
 	});
 }

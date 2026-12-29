@@ -49,7 +49,10 @@ void describe("roster limit fields", () => {
 		const reminder = renderAgentListSection(listEntries(dir));
 		assert.match(reminder, /^ {2}limits: timeout 15m, idle-timeout 3m, context-warn 80%, report-context-usage false$/m);
 		assert.match(reminder, /timeout stops the subagent when its whole run reaches that time/);
-		assert.match(reminder, /idle-timeout stops it after that long without output of its own/);
+		assert.match(
+			reminder,
+			/idle-timeout wakes it after that long without activity and stops it only if it no longer reacts/,
+		);
 		assert.match(reminder, /context-warn makes it wrap up and report at that share of its context window/);
 		assert.match(reminder, /never resume a subagent that stopped this way: start a new one for the unfinished work/);
 		assert.match(
@@ -111,17 +114,23 @@ void describe("roster limit fields", () => {
 		assert.doesNotMatch(renderAgentListSection(listEntries(dir)), /context-warn/);
 	});
 
-	void it("explains only the time limit an agent sets, and that only the child's own output feeds the idle clock", () => {
+	void it("explains only the time limit an agent sets, and sizes tasks only for a limit on the whole run", () => {
 		const dir = createTestDir();
 		writeLimitedAgent(dir, "idle-timeout: 240");
 		const reminder = renderAgentListSection(listEntries(dir));
 		assert.match(reminder, /^ {2}limits: idle-timeout 4m$/m);
 		assert.doesNotMatch(reminder, /(?<!idle-)timeout \d/);
-		assert.match(reminder, /idle-timeout stops it after that long without output of its own/);
+		assert.match(
+			reminder,
+			/idle-timeout wakes it after that long without activity and stops it only if it no longer reacts/,
+		);
 		assert.doesNotMatch(reminder, /whole run/);
+		assert.doesNotMatch(reminder, /Size each task to fit/);
 
 		writeLimitedAgent(dir, "timeout: 240");
-		assert.doesNotMatch(renderAgentListSection(listEntries(dir)), /output of its own/);
+		const wholeRun = renderAgentListSection(listEntries(dir));
+		assert.doesNotMatch(wholeRun, /without activity/);
+		assert.match(wholeRun, /Size each task to fit/);
 	});
 
 	void it("warns that a forked context-warn agent starts with a partly full window", () => {

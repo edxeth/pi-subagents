@@ -1,0 +1,49 @@
+# Agents wake up at their limits instead of being killed
+
+Status: accepted (2026-12-29)
+
+A time limit used to stop the subagent's process. In the week of 22 to 29 December 2026, `idle-timeout` stopped 13 of 674 `worker` sessions, every one inside a `bash` call nested in a codemode script. About six of those commands were slow but working, three were stuck or pointless, four were unclear. `timeout` stopped none of 129 `ui-implementer` sessions, but its early wrap-up took the tools away at 80%, and some agents cut checks to beat it. Parents interrupted 45 subagents in the same week: all 45 went on within 33 s.
+
+Decision: a subagent acts on its own limits inside its own process. The runtime moves or cancels what hangs and wakes the agent, which draws its own conclusions. The parent stops the process only when the subagent gives no sign of life, or when `timeout` is reached.
+
+## The idle limit, in the subagent
+
+The clock restarts at a finished assistant message, a model stream update, a tool call's start or end, and output of a running foreground call. Output alone counts for at most three limits per call, so an endless printer is not active for ever. Output of a background job never restarts it.
+
+When the limit passes, the runtime does the first of these that applies, and sends the agent a message, drawn as a card, that names what was silent, for how long, and what the runtime did:
+
+1. The subagent waits for a person (an idle pane, an open form), for its parent's answer up to the reply deadline, or for its own running subagents: nothing is done and no message is sent.
+2. A foreground `bash` call runs: it moves to a background job (ADR 0011), addressed by its invocation. The rest of a codemode script does not run, and the message says so.
+3. Another tool call runs, or a `bash` call that cannot be moved: the run is aborted and goes on with the message. Sibling calls end with it.
+4. The model request is silent (state `waiting-model` or `streaming`): it is aborted and the run goes on with the message.
+5. Only background jobs are left: the agent is woken.
+
+Wake-ups are counted per subject: the call, the job or the model request. Assistant text and job status polls never reset the count; only the end of the subject does. At the third wake-up about a silent job without a time limit of its own, the runtime stops that job. A job is silent when it printed nothing since the wake-up before. A job that keeps printing is not stopped: the agent is woken at each limit and decides. A job with its own time limit is left to it.
+
+## Signs of life
+
+Each time the idle limit passes and the subagent has acted, or has found that it waits for something legitimate, it writes a new progress stamp. It writes none when an aborted call or request did not end, or after three aborted model requests in a row.
+
+The parent's idle clock is only a watchdog on that stamp. `src/launch-contract/limit-instants.ts` holds every instant that both processes use. At the limit plus a margin (the smaller of 60 s and 20% of the limit) without a new stamp, it alerts the parent agent. The alert does not draw on the idle alert allowance and does not depend on `idle-alert`. When a second full limit passes without a stamp, it stops the process as an idle-timeout. That limit counts only time in which the parent itself ran, so a computer that slept does not end healthy subagents. That stop does not depend on the alert reaching anyone: a parent in a sync wait, one without alerts, and one the operator stopped with Escape all get the result.
+
+## The whole-run limit
+
+- At `timeout-warn-threshold`, now 80% by default whenever `timeout` is set, the agent gets a message. Nothing is cancelled and no tool is taken away. The field no longer applies to `idle-timeout`; `false` turns the message off.
+- The report phase starts at `timeout` minus the smaller of 120 s and 20% of `timeout`. The subagent cancels its running calls, stops its jobs and its own subagents, refuses further tool calls, asks for the final report, and exits after it. The process is the same one; nothing restarts.
+- At `timeout` the parent stops the process if it still runs. No output extends this instant.
+- A run that ends in its report phase is completed, with a note that its time limit ended it. `on-timeout: block-resume` applies to it as to a stopped run.
+
+By the time the parent stops a process, the subagent has already tried to cancel its running calls, so its worktree can usually be captured. A stop that cannot be confirmed still says so.
+
+## Considered
+
+- Cancelling the silent command. Simpler, but it loses the slow commands that work, which were the most frequent case.
+- Waking the subagent with a letter from its parent. A frozen subagent reads no letter, and letters inherit the limit of unread messages, the sender's name and the switch that turns messaging off.
+- Never stopping an idle subagent. A frozen process would keep a waiting parent waiting for ever.
+- Keeping the report-only restart. It needs proof that the old process stopped, which failed in 3 of 15 cases.
+
+## What this changes
+
+- ADR 0011: a call also moves at the idle limit, not only on request. Its other rules hold.
+- ADR 0006: the timeout wrap-up run no longer exists. The outcome rows for it describe the report phase.
+- A subagent without a limit is unchanged. Attempts of the verifier keep ignoring limits.

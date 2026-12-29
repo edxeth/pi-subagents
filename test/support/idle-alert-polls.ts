@@ -69,7 +69,9 @@ export function writeState(child: RunningSubagent, overrides: Partial<ChildState
 	writeChildStateSidecar(child.sessionFile, childStateFixture({ updatedAt: T0, lastActivityAt: T0, ...overrides }));
 }
 
-function isAlertDetails(value: unknown): value is ChildAlertDetails {
+type StateAlertDetails = Extract<ChildAlertDetails, { generation: string }>;
+
+function isAlertDetails(value: unknown): value is StateAlertDetails {
 	return value instanceof Object && "reason" in value && "generation" in value;
 }
 

@@ -1,0 +1,200 @@
+import { outstandingWork } from "../../src/child-run/outstanding-work.ts";
+import { listJobs } from "../../src/jobs/background-jobs.ts";
+import { recordOpenQuestion } from "../../src/messaging/questions/open-question.ts";
+import { assert, describe, it } from "../support/index.ts";
+import { eventually } from "../support/job-waits.ts";
+import { limitedChildSession, TIMEOUT_SECONDS } from "../support/limited-child-session.ts";
+import { bashCall, done, type ModelScript, SILENT, waitingCommand } from "../support/movable-bash-session.ts";
+import type { RunningSubagent } from "../../src/types.ts";
+
+const REPORT_PHASE_SECONDS = 120;
+
+const TO_REPORT_PHASE = TIMEOUT_SECONDS - REPORT_PHASE_SECONDS + 1;
+
+const TIMED = { timeoutSeconds: TIMEOUT_SECONDS };
+
+function ownSubagent(name: string, parentClosePolicy: RunningSubagent["parentClosePolicy"]) {
+	const running: RunningSubagent = {
+		id: name,
+		name,
+		task: "test",
+		mode: "background",
+		executionState: "running",
+		deliveryState: "detached",
+		parentClosePolicy,
+		async: true,
+		sessionFile: "child.jsonl",
+		startTime: Date.now(),
+		abortController: new AbortController(),
+	};
+
+	return running;
+}
+
+function reportThen(first: ReturnType<ModelScript>) {
+	const script: ModelScript = (_request, index) =>
+		index === 0 ? first : index === 1 ? [bashCall("late", "touch late")] : done("FINAL REPORT");
+
+	return script;
+}
+
+void describe("the message at the warn threshold (ADR 0012)", () => {
+	void it("reaches the agent and cancels nothing", async (t) => {
+		const h = await limitedChildSession(
+			t,
+			(_request, index) =>
+				index === 0
+					? [bashCall("call-1", waitingCommand("go"))]
+					: index === 1
+						? [bashCall("call-2", "touch later")]
+						: done(),
+			{ ...TIMED, warnThreshold: "80" },
+		);
+
+		const prompting = h.session.prompt("Run it.");
+		const [running] = await h.running();
+
+		assert.ok(running);
+		await h.output(running.callId, "started");
+		h.clock.skip(TIMEOUT_SECONDS * 0.8 + 1);
+		h.release("go");
+		await prompting;
+		assert.equal(h.limitMessages().length, 1);
+		assert.match(h.limitMessages()[0] ?? "", /Nothing was stopped, and every tool still works/);
+		assert.match(h.results()[0]?.text ?? "", /finished/, "the running call ended by itself");
+		assert.equal(h.exists("later"), true, "tools still work");
+		assert.equal(h.aborts(), 0);
+	});
+
+	void it("does not come without a threshold", async (t) => {
+		const h = await limitedChildSession(
+			t,
+			(_request, index) => (index === 0 ? [bashCall("call-1", waitingCommand("go"))] : done()),
+			TIMED,
+		);
+
+		const prompting = h.session.prompt("Run it.");
+
+		await h.running();
+		h.clock.skip(TIMEOUT_SECONDS * 0.9);
+		h.release("go");
+		await prompting;
+		assert.equal(h.limitMessages().length, 0);
+	});
+});
+
+void describe("the report phase of a subagent (ADR 0012)", () => {
+	void it("cancels the running call, refuses further ones, and ends a pi -p run with the report", async (t) => {
+		const h = await limitedChildSession(t, reportThen([bashCall("call-1", waitingCommand("go"))]), TIMED);
+		const prompting = h.session.prompt("Run it.");
+
+		await h.running();
+		h.clock.skip(TO_REPORT_PHASE);
+		await prompting;
+		assert.match(h.limitMessages()[0] ?? "", /The runtime stopped your running calls \(bash/);
+		assert.equal(h.results().find((result) => result.id === "late")?.isError, true);
+		assert.match(
+			h.results().find((result) => result.id === "late")?.text ?? "",
+			/Refused: this run is in its report phase/,
+		);
+		assert.equal(h.exists("late"), false);
+		assert.equal(h.limitMessages().length, 1);
+		assert.equal(h.exitRecord()?.reason, "done");
+	});
+
+	void it("asks a run that waits for its model without cancelling the request", async (t) => {
+		const h = await limitedChildSession(t, (_request, index) => (index === 0 ? SILENT : done("FINAL REPORT")), {
+			...TIMED,
+			idleSeconds: 10 * TIMEOUT_SECONDS,
+		});
+
+		const prompting = h.session.prompt("Think.");
+
+		await h.until(() => h.requests.length === 1);
+		h.clock.skip(TO_REPORT_PHASE);
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.equal(h.aborts(), 0);
+		await h.session.abort();
+		await prompting;
+	});
+
+	void it("stops the jobs of a held run and does not hold the run after the report", async (t) => {
+		const h = await limitedChildSession(
+			t,
+			(_request, index) => (index === 0 ? [bashCall("call-1", "sleep 600")] : done("FINAL REPORT")),
+			{ ...TIMED, idleSeconds: 600 },
+		);
+
+		const prompting = h.session.prompt("Run it.");
+
+		await h.running();
+		h.clock.skip(600);
+		await h.held(1);
+		const [job] = listJobs();
+
+		assert.equal(job?.state, "running");
+		h.clock.skip(TO_REPORT_PHASE);
+		await prompting;
+		await eventually(() => job?.state === "stopped", "the job's stop");
+		assert.equal(h.exitRecord()?.reason, "done");
+		assert.equal(h.customMessages("background_command_exit").length, 0, "no exit message starts another turn");
+	});
+
+	void it("stops its own subagents without waiting for their reports", async (t) => {
+		const child = ownSubagent("helper", "terminate");
+		const survivor = ownSubagent("survivor", "continue");
+
+		const h = await limitedChildSession(
+			t,
+			(_request, index) => (index === 0 ? done("Waiting.") : done("FINAL REPORT")),
+			TIMED,
+		);
+
+		t.after(() => outstandingWork.running.clear());
+		outstandingWork.running.set(child.id, child);
+		outstandingWork.running.set(survivor.id, survivor);
+		const prompting = h.session.prompt("Delegate.");
+
+		await h.held(1);
+		h.clock.skip(TO_REPORT_PHASE);
+		await prompting;
+		assert.equal(child.abortController?.signal.aborted, true);
+		assert.equal(child.allowSteerDelivery, false);
+		assert.equal(
+			survivor.abortController?.signal.aborted,
+			false,
+			"parent-close-policy: continue outlives this session",
+		);
+		assert.match(h.limitMessages()[0] ?? "", /subagent helper/);
+	});
+
+	void it("wakes an idle pane without auto-exit for the report, then closes it", async (t) => {
+		const h = await limitedChildSession(t, (_request, index) => (index === 0 ? done("Ready.") : done("FINAL REPORT")), {
+			...TIMED,
+			pane: { autoExit: false },
+		});
+
+		await h.session.prompt("Hello.");
+		assert.equal(h.shutdowns(), 0);
+		recordOpenQuestion({ id: "m-1", body: "Which one?", askedAt: Date.now() });
+		h.clock.skip(TO_REPORT_PHASE);
+		await eventually(() => h.shutdowns() === 1, "the pane's shutdown after the report");
+		assert.equal(h.requests.length, 2);
+		assert.equal(h.exitRecord()?.reason, "done", "a question left open does not turn the report into needs input");
+	});
+
+	void it("goes on after a /reload: tools stay refused and the report is not asked again", async (t) => {
+		const h = await limitedChildSession(t, reportThen(done("Ready.")), {
+			...TIMED,
+			pane: { autoExit: false },
+		});
+
+		await h.session.prompt("Hello.");
+		h.clock.skip(TO_REPORT_PHASE);
+		await eventually(() => h.shutdowns() === 1, "the first shutdown request");
+		await h.session.reload();
+		await h.session.prompt("One more thing.");
+		assert.equal(h.exists("late"), false);
+		assert.equal(h.limitMessages().length, 1);
+	});
+});

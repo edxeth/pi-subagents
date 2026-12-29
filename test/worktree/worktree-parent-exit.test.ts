@@ -5,13 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
 import { signalChildGroup as terminateBackgroundChildProcess } from "../../src/process/process-group-stop.ts";
-import { restartSubagentForTimeoutWrapUp } from "../../src/launch/process/timeout-wrap-up.ts";
-import {
-	handOverWorktreeRun,
-	limitWorktreeRunEnd,
-	watchWorktreeRun,
-} from "../../src/worktree/lifecycle/worktree-run-end.ts";
-import { recordWritesSettled } from "../../src/worktree/lifecycle/worktree-record-writes.ts";
+import { limitWorktreeRunEnd, watchWorktreeRun } from "../../src/worktree/lifecycle/worktree-run-end.ts";
 import { readWorktreeSidecar } from "../../src/worktree/lifecycle/worktree-sidecar.ts";
 import type { RunningSubagent, SubagentResult } from "../../src/types.ts";
 import { acquireClaim } from "../../src/worktree/claim.ts";
@@ -79,20 +73,6 @@ async function launchExited(fixture: Fixture, body = CHANGE_FILES) {
 	await childExited(running);
 
 	return running;
-}
-
-function openWrapUp(running: RunningSubagent) {
-	running.timeoutBudget = { timeoutSeconds: 120 };
-	running.timeoutWarnThreshold = 80;
-	running.timeoutWrapUp = { kind: "timeout", seconds: 120, threshold: 80 };
-	running.timeoutWrapUpDeadlineAt = running.startTime + 120_000;
-}
-
-async function releaseAnotherClaim(fixture: Fixture) {
-	const claimant = { pid: process.pid, pgid: process.pid, sessionId: "another-session" };
-	const another = await acquireClaim(join(fixture.outer, "another-records"), claimant);
-
-	await another.release();
 }
 
 function endParentOf(running: RunningSubagent, worktreeCaptureBudgetMs: number) {
@@ -279,7 +259,7 @@ void describe("worktree children at parent exit", () => {
 		assert.ok(!existsSync(join(recordsFolder, "claim")), "the claim is released for the sweep");
 		assert.match(runEndNote(await running.completionPromise), /closing its pane at parent exit failed: pane busy/);
 	});
-	void it("hands a continued child over before its timeout restart: the old watcher starts no replacement and leaves the sweep's records alone", async () => {
+	void it("leaves the sweep's records alone when the watch of a continued child ends after the hand-over", async () => {
 		const fixture = startWriter("background", "\nparent-close-policy: continue");
 		const running = await launchExited(fixture);
 		const { recordsFolder } = worktreeOf(running);
@@ -290,78 +270,20 @@ void describe("worktree children at parent exit", () => {
 		running.completionPromise = watchWorktreeRun(running, async () => {
 			await startWatch.promise;
 
-			return watchBackgroundSubagentWithRuntime(
-				running,
-				{
-					terminateBackgroundChildProcess,
-					restartForTimeoutWrapUp: restartSubagentForTimeoutWrapUp,
-				},
-				controller.signal,
-			);
+			return watchBackgroundSubagentWithRuntime(running, { terminateBackgroundChildProcess }, controller.signal);
 		});
 
 		await endParentOf(running, 20);
 		const sweep = await acquireClaim(recordsFolder, { pid: process.pid, pgid: process.pid, sessionId: "sweep" });
 		const sweepRecord = { ...(await readRecord(recordsFolder)), state: "stopped" as const };
 		await writeRecord(recordsFolder, sweepRecord);
-		const marker = join(fixture.outer, "replacement-started");
-		useFakePi(`cat > /dev/null\ntouch '${marker}'`);
-		openWrapUp(running);
 		startWatch.resolve(undefined);
 		const note = runEndNote(await running.completionPromise);
 
-		assert.ok(!existsSync(marker), "no replacement child was started");
 		assert.deepEqual(await readRecord(recordsFolder), sweepRecord, "the sweep's record is intact");
 		assert.equal(readOwnerFile(recordsFolder).nonce, sweep.owner.nonce, "the sweep's claim is intact");
 		assert.match(note, /left to the leftover sweep/);
 		await sweep.release();
-	});
-
-	void it("waits for a timeout restart in flight before it hands the claim over", async () => {
-		const fixture = startWriter("background", "\nparent-close-policy: continue");
-		const running = await launchExited(fixture);
-		const { recordsFolder } = worktreeOf(running);
-		const takenOver = deferred<string>();
-		running.completionPromise = watchWorktreeRun(running, () => new Promise<SubagentResult>(() => {}), {
-			onTakeOver: (phase) => takenOver.resolve(phase),
-		});
-		await recordWritesSettled(worktreeOf(running));
-		assert.equal((await readRecord(recordsFolder)).state, "running");
-		openWrapUp(running);
-		useFakePi("cat > /dev/null");
-		const restarting = holdRecordWrite(recordsFolder, "restarting");
-		const started = holdRecordWrite(recordsFolder, "running");
-
-		try {
-			const restart = restartSubagentForTimeoutWrapUp(running);
-			await restarting.reached;
-			let handedOver = false;
-
-			const handOver = (async () => {
-				await handOverWorktreeRun(running);
-				handedOver = true;
-			})();
-
-			assert.equal(await takenOver.promise, "watching", "the hand-over takes the run over while it still runs");
-			restarting.release();
-			await started.reached;
-			await releaseAnotherClaim(fixture);
-
-			assert.equal(handedOver, false, "the hand-over waits for the restart in flight");
-			assert.ok(existsSync(join(recordsFolder, "claim")), "the claim is held while the restart runs");
-			started.release();
-			await restart;
-			await handOver;
-			assert.equal(
-				(await readRecord(recordsFolder)).state,
-				"running",
-				"the restart's writes landed before the hand-over",
-			);
-			assert.ok(!existsSync(join(recordsFolder, "claim")), "the claim is released after the restart");
-		} finally {
-			started.restore();
-			restarting.restore();
-		}
 	});
 
 	void it("returns from shutdown only after a give-up in flight wrote stopping and released the claim", async () => {

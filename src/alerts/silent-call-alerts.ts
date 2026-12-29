@@ -1,6 +1,6 @@
 import type { ChildRunningTool, ChildStateSnapshot } from "../child-state/child-state-sidecar.ts";
 import { subagentStatusCall } from "../text/subagent-call-text.ts";
-import { isJsonObject, parseJson, readJsonString } from "../session/session-json.ts";
+import { recordedCallText } from "../child-run/recorded-call-text.ts";
 import { formatElapsedSince } from "../text/elapsed-format.ts";
 import { EXEC_COMMAND_TOOL_NAME, PI_SUBAGENTS_TOOL_NAMES } from "../tools/tool-names.ts";
 import { commandExcerpt, outputExcerpt } from "./alert-excerpts.ts";
@@ -76,27 +76,6 @@ const NEXT_ALERT: NextAlertWording = {
 	"last-of-task": "This is the last idle alert of this task: no more come for this call or any other.",
 };
 
-// WARNING: the child's recorder cuts long arguments, so they can be cut JSON: those are shown as they are.
-function recordedArgs(args: string) {
-	try {
-		return parseJson(args);
-	} catch (error) {
-		if (error instanceof SyntaxError) return undefined;
-
-		throw error;
-	}
-}
-
-export function recordedCallText(args: string) {
-	const fields = recordedArgs(args);
-	const command = isJsonObject(fields) ? readJsonString(fields.command) : undefined;
-
-	if (command !== undefined) return { text: command, language: "bash" };
-	const code = isJsonObject(fields) ? readJsonString(fields.code) : undefined;
-
-	return code === undefined ? { text: args, language: undefined } : { text: code, language: "javascript" };
-}
-
 function latestOutput(call: ChildRunningTool, running: ChildRunningTool[]) {
 	return [call, ...descendantsOf(call, running)]
 		.filter((each) => each.output !== undefined && each.outputAt !== undefined)
@@ -110,6 +89,17 @@ function outputText({ state, now }: SilentChild, call: ChildRunningTool) {
 	if (latest?.output === undefined || latest.outputAt === undefined) return [`  ${ran}; no output yet.`];
 
 	return [`  ${ran}; last output ${formatElapsedSince(latest.outputAt, now)} ago:`, ...outputExcerpt(latest.output)];
+}
+
+function moveEffect(call: ChildRunningTool, running: ChildRunningTool[]) {
+	if (call.name === "bash") return "moves the command into a background job of the child.";
+	const movable = running.filter((other) => other.movable !== undefined);
+	const [nested] = movable;
+
+	// WARNING: a move letter names no call, so the child refuses it when several calls can move.
+	if (movable.length !== 1 || !descendantsOf(call, running).includes(nested)) return undefined;
+
+	return "moves the bash command that the script waits for into a background job of the child. The script fails at that call, and the rest of it does not run.";
 }
 
 function actionLines({ child, state, canMessage }: SilentChild, call: ChildRunningTool) {
@@ -126,12 +116,14 @@ function actionLines({ child, state, canMessage }: SilentChild, call: ChildRunni
 
 	const scope = call.name === "codemode" ? " An interrupt stops the whole script with its nested calls." : "";
 
+	const effect = moveEffect(call, state.runningTools);
+
 	const background =
-		call.name === "bash"
-			? [
-					`- If it may take this long but the child should go on: ${messageCall(child, "background", "what to do meanwhile")} moves the command into a background job of the child.`,
-				]
-			: [];
+		effect === undefined
+			? []
+			: [
+					`- If it may take this long but the child should go on: ${messageCall(child, "background", "what to do meanwhile")} ${effect}`,
+				];
 
 	return [
 		`- If it should not take this long: ${messageCall(child, "interrupt", "what to do instead")}.${scope}`,

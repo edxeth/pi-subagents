@@ -25,6 +25,14 @@ import { beforeAgentStartEvent } from "../support/extension-events.ts";
 import { resetRuntimeSlots } from "../support/runtime-slots.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
 
+const LAUNCHER_LIMITS = {
+	PI_SUBAGENT_TIMEOUT: "600",
+	PI_SUBAGENT_IDLE_TIMEOUT: "120",
+	PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD: "80",
+};
+
+const NO_LIMITS = Object.fromEntries(Object.keys(LAUNCHER_LIMITS).map((key) => [key, ""]));
+
 const WORKTREE_ENV_KEYS = [
 	"PI_SUBAGENT_WORKTREE_ROOT",
 	"PI_SUBAGENT_WORKTREE_PATH",
@@ -41,6 +49,8 @@ afterEach(() => {
 	resetRuntimeSlots("spawnWidth");
 	delete process.env.TEST_CAPTURE_DIR;
 	delete process.env.TEST_HOLD_FILE;
+
+	for (const key of Object.keys(LAUNCHER_LIMITS)) delete process.env[key];
 
 	if (fixtureRoot) {
 		rmSync(fixtureRoot, { recursive: true, force: true });
@@ -71,7 +81,7 @@ function setupProject() {
 	mkdirSync(join(agents, "verifiers"), { recursive: true });
 	writeFileSync(
 		join(agents, "vf-worker.md"),
-		"---\ndescription: vf test agent\nllm-as-a-verifier: true\nflags: --approve\n---\nAgent body.\n",
+		"---\ndescription: vf test agent\nllm-as-a-verifier: true\nflags: --approve\ntimeout: 900\nidle-timeout: 180\ntimeout-warn-threshold: 50%\n---\nAgent body.\n",
 	);
 	writeFileSync(
 		join(agents, "verifiers", "default.md"),
@@ -100,7 +110,7 @@ function setupProject() {
 void describe("verified fan-out attempts get the worktree child contract", () => {
 	isolateGitForSuite();
 
-	void it("gives every attempt its worktree env, the repository root, and the source skills, and the attempt's child extension gets the worktree note", async () => {
+	void it("gives every attempt its worktree env, the repository root, the source skills and no limits, and the attempt's child extension gets the worktree note", async () => {
 		const { repo, parent, fakePi, captureDir, probe, ctx } = setupProject();
 		const agentDefs = loadAgentDefaults("vf-worker", repo, repo);
 		assert.ok(agentDefs, "the vf-worker agent loads");
@@ -109,6 +119,7 @@ void describe("verified fan-out attempts get the worktree child contract", () =>
 		process.env.PI_SUBAGENT_CACHE_DIR = createTestDir();
 		process.env.TEST_CAPTURE_DIR = captureDir;
 		process.env.TEST_HOLD_FILE = holdAttempts(parent);
+		Object.assign(process.env, LAUNCHER_LIMITS);
 
 		const { running, runDir } = await launchVerifiedFanOut(
 			{ name: "vf-run", title: "VF run", task: "do the thing", agent: "vf-worker" },
@@ -124,6 +135,11 @@ void describe("verified fan-out attempts get the worktree child contract", () =>
 
 			for (const spec of specs) {
 				assert.deepEqual(worktreeEnvOf(spec.env), expectedWorktreeEnv(spec, root, repoRoot), `w${spec.index}`);
+				assert.deepEqual(
+					Object.fromEntries(Object.keys(NO_LIMITS).map((key) => [key, spec.env[key]])),
+					NO_LIMITS,
+					`nothing limits attempt w${spec.index}, though its agent and its launcher have limits`,
+				);
 				assert.ok(
 					spec.args.includes("--no-skills"),
 					`the worktree's own skill discovery is off: ${spec.args.join(" ")}`,

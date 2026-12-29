@@ -1,4 +1,4 @@
-import { childSessionFile, isWrapUpRun } from "../launch-contract/child-launch-env.ts";
+import { childSessionFile } from "../launch-contract/child-launch-env.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { restoreObservationTask, startObservationTask } from "./observation-ledger.ts";
 
@@ -19,7 +19,6 @@ function taskSessionFile(ctx: ExtensionContext, env: NodeJS.ProcessEnv) {
 
 export function installTaskScope(pi: ExtensionAPI, env: NodeJS.ProcessEnv) {
 	const installer = {};
-	const wrapUp = isWrapUpRun(env);
 
 	pi.on("session_start", (event, ctx) => {
 		if (slot.electedAt === event) return;
@@ -28,7 +27,7 @@ export function installTaskScope(pi: ExtensionAPI, env: NodeJS.ProcessEnv) {
 		restoreObservationTask(taskSessionFile(ctx, env));
 	});
 	pi.on("input", (event, ctx) => {
-		if (slot.owner === installer && event.source !== "extension" && !wrapUp) {
+		if (slot.owner === installer && event.source !== "extension") {
 			startObservationTask(taskSessionFile(ctx, env));
 		}
 

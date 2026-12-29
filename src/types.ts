@@ -1,5 +1,5 @@
 import type { Readable, Writable } from "node:stream";
-import type { DueTimeoutWrapUp, ExpiredTimeoutBudget } from "./child-run/timeout/timeout-budget.ts";
+import type { ExpiredTimeoutBudget } from "./child-run/timeout/timeout-budget.ts";
 import type { ModelUsage } from "./session/run-usage.ts";
 import type { StoredSubagentLaunchMetadata } from "./session/session-files.ts";
 import type { SurfaceOwner } from "./mux/herdr-core-placement.ts";
@@ -80,9 +80,10 @@ export interface SubagentResult {
 	contextExhausted?: boolean;
 	timedOut?: SubagentTimeoutKind;
 	timedOutAfter?: number;
+	timedOutDuring?: string;
 	timeoutBlocksResume?: boolean;
 	timeoutKillFailed?: boolean;
-	timeoutWrapUp?: DueTimeoutWrapUp;
+	endedInReportPhase?: { seconds: number };
 	error?: string;
 	errorMessage?: string;
 	ping?: SubagentPing;
@@ -123,11 +124,10 @@ export interface RunningSubagent {
 	timeoutBudget?: SubagentTimeoutBudget;
 	idleAlertSeconds?: number;
 	timeoutBlocksResume?: boolean;
-	timeoutWarnThreshold?: number;
-	timeoutWrapUp?: DueTimeoutWrapUp;
-	timeoutWrapUpMode?: boolean;
-	timeoutWrapUpDeadlineAt?: number;
+	reportPhaseOpen?: boolean;
 	lastProgressAt?: number;
+	signOfLifeMissingSince?: number;
+	signOfLifeOverdueMs?: number;
 	progressStamp?: string;
 	timeoutExpiry?: ExpiredTimeoutBudget;
 	timeoutKillFailed?: boolean;

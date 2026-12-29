@@ -238,7 +238,7 @@ void describe("result router", () => {
 				timedOut: "timeout",
 				timedOutAfter: 10,
 				timeoutBlocksResume: true,
-				timeoutWrapUp: { kind: "timeout", seconds: 20, threshold: 80 },
+				timedOutDuring: "bash `make` (for 2m)",
 				errorMessage: "provider unavailable",
 			}),
 		});
@@ -248,7 +248,7 @@ void describe("result router", () => {
 		assert.equal(sent[0].details.timedOut, "timeout");
 		assert.equal(sent[0].details.timedOutAfter, 10);
 		assert.equal(sent[0].details.timeoutBlocksResume, true);
-		assert.deepEqual(sent[0].details.timeoutWrapUp, { kind: "timeout", seconds: 20, threshold: 80 });
+		assert.equal(sent[0].details.timedOutDuring, "bash `make` (for 2m)");
 		assert.equal(sent[0].details.errorMessage, "provider unavailable");
 	});
 

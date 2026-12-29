@@ -36,12 +36,12 @@ const MODEL: Omit<Model<Api>, "baseUrl"> = {
 
 export type ScriptedReply = AssistantMessage["content"];
 
-export type ModelScript = (request: TranscriptContext, index: number) => ScriptedReply;
+export const SILENT = "silent";
 
-function assistantReply(content: ScriptedReply) {
-	const stopReason = content.some((block) => block.type === "toolCall") ? "toolUse" : "stop";
+export type ModelScript = (request: TranscriptContext, index: number) => ScriptedReply | typeof SILENT;
 
-	const message: AssistantMessage = {
+function assistantMessage(content: ScriptedReply, stopReason: AssistantMessage["stopReason"]) {
+	return {
 		role: "assistant",
 		api: MODEL.api,
 		provider: MODEL.provider,
@@ -57,8 +57,28 @@ function assistantReply(content: ScriptedReply) {
 			totalTokens: 1,
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 		},
+	} satisfies AssistantMessage;
+}
+
+function silentUntilAborted(signal: AbortSignal | undefined) {
+	const stream = new AssistantMessageEventStream();
+
+	const abort = () => {
+		const error = assistantMessage([], "aborted");
+
+		stream.push({ type: "error", reason: "aborted", error });
+		stream.end(error);
 	};
 
+	if (signal?.aborted) abort();
+	else signal?.addEventListener("abort", abort, { once: true });
+
+	return stream;
+}
+
+function assistantReply(content: ScriptedReply) {
+	const stopReason = content.some((block) => block.type === "toolCall") ? "toolUse" : "stop";
+	const message = assistantMessage(content, stopReason);
 	const stream = new AssistantMessageEventStream();
 
 	queueMicrotask(() => {
@@ -90,6 +110,7 @@ export interface MovableBashOptions {
 	lifecycle?: (pi: Parameters<ExtensionFactory>[0]) => void;
 	extra?: ExtensionFactory[];
 	before?: ExtensionFactory[];
+	onShutdown?: () => void;
 }
 
 interface ToolResultSeen {
@@ -118,6 +139,7 @@ export async function movableBashSession(t: TestContext, script: ModelScript, op
 
 	const requests: TranscriptContext[] = [];
 	const updates = new Map<string, string>();
+	const updateCounts = new Map<string, number>();
 	const ends = new Map<string, unknown>();
 	const waiting = new Set<() => void>();
 
@@ -166,6 +188,7 @@ export async function movableBashSession(t: TestContext, script: ModelScript, op
 						.join("\n");
 
 					updates.set(event.toolCallId, text);
+					updateCounts.set(event.toolCallId, (updateCounts.get(event.toolCallId) ?? 0) + 1);
 					changed();
 				});
 				pi.on("session_start", () => pi.setActiveTools([...new Set([...pi.getActiveTools(), "codemode"])]));
@@ -174,11 +197,12 @@ export async function movableBashSession(t: TestContext, script: ModelScript, op
 					baseUrl: model.baseUrl,
 					apiKey: "offline-key",
 					models: [model],
-					streamSimple(_model, context) {
+					streamSimple(_model, context, streamOptions) {
 						requests.push(context);
 						changed();
+						const reply = script(context, requests.length - 1);
 
-						return assistantReply(script(context, requests.length - 1));
+						return reply === SILENT ? silentUntilAborted(streamOptions?.signal) : assistantReply(reply);
 					},
 				});
 			},
@@ -230,7 +254,7 @@ export async function movableBashSession(t: TestContext, script: ModelScript, op
 		resetRuntimeSlots("foregroundBash");
 		await rm(dir, { recursive: true, force: true });
 	});
-	await session.bindExtensions({ mode: options.mode ?? "tui" });
+	await session.bindExtensions({ mode: options.mode ?? "tui", shutdownHandler: options.onShutdown });
 
 	return {
 		session,
@@ -253,6 +277,7 @@ export async function movableBashSession(t: TestContext, script: ModelScript, op
 		async output(callId: string, text: string) {
 			await until(() => updates.get(callId)?.includes(text) === true);
 		},
+		updateCount: (callId: string) => updateCounts.get(callId) ?? 0,
 		results() {
 			const last = requests.at(-1);
 

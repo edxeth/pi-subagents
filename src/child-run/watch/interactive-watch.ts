@@ -8,17 +8,24 @@ import type { SubagentOutput } from "../../session/session.ts";
 import type { RunningSubagent } from "../../types.ts";
 import { createDeadlineClock } from "./deadline-clock.ts";
 import { InteractiveWatchDetachedError, waitForInteractiveExit } from "./interactive-exit-wait.ts";
-import { cancelledResult, exitResult, limitStopResult, type RunExit, watchErrorResult } from "./run-result.ts";
-import { type Generation, type RunWatchRuntime, watchRun } from "./run-watch.ts";
+import {
+	cancelledResult,
+	childAsked,
+	exitResult,
+	limitStopResult,
+	type RunExit,
+	watchErrorResult,
+} from "./run-result.ts";
+import { type RunEnd, watchRun } from "./run-watch.ts";
 
-export interface InteractiveWatchRuntime extends RunWatchRuntime {
+export interface InteractiveWatchRuntime {
 	closeRunningSurface(running: RunningSubagent): Promise<void>;
 	waitForExit?: typeof waitForInteractiveExit;
 }
 
 const LIMIT_CLOSE_DELAYS_MS = [0, 250, 1000];
 
-async function closePaneForLimit(running: RunningSubagent, runtime: InteractiveWatchRuntime, onFailure?: () => void) {
+async function closePaneForLimit(running: RunningSubagent, runtime: InteractiveWatchRuntime, onFailure: () => void) {
 	const surface = running.surface;
 
 	if (!surface) return;
@@ -46,7 +53,7 @@ async function closePaneForLimit(running: RunningSubagent, runtime: InteractiveW
 	}
 
 	running.timeoutKillFailed = true;
-	onFailure?.();
+	onFailure();
 }
 
 function removeDoneSentinel(running: RunningSubagent) {
@@ -98,27 +105,21 @@ function tracePaneExit(running: RunningSubagent, surface: string, seen: PollResu
 	});
 }
 
-async function watchPaneGeneration(
+async function watchPane(
 	running: RunningSubagent,
 	runtime: InteractiveWatchRuntime,
-	{ cancelled, detached, end }: Generation,
+	cancelled: AbortSignal,
+	detached: AbortSignal,
 ) {
 	const { surface, sessionFile, doneSentinelFile } = running;
 
 	if (!surface) throw new Error("watchSubagent called on a background agent (no surface)");
 	let limitClosedPane = false;
 
-	const clock = createDeadlineClock(
-		running,
-		() => {
-			limitClosedPane = true;
-			void closePaneForLimit(running, runtime, () => running.abortController?.abort());
-		},
-		() => {
-			limitClosedPane = true;
-			void closePaneForLimit(running, runtime);
-		},
-	);
+	const clock = createDeadlineClock(running, () => {
+		limitClosedPane = true;
+		void closePaneForLimit(running, runtime, () => running.abortController?.abort());
+	});
 
 	try {
 		traceSubagentLaunch("interactive.watch.start", {
@@ -141,7 +142,7 @@ async function watchPaneGeneration(
 		const exit: RunExit = {
 			code: seen.exitCode,
 			record,
-			childAsked: !limitClosedPane && record?.reason === "ping",
+			childAsked: !limitClosedPane && childAsked(running, record),
 			withoutReport: () =>
 				({
 					summary:
@@ -150,20 +151,16 @@ async function watchPaneGeneration(
 				}) satisfies SubagentOutput,
 		};
 
-		const outcome = end({
-			childAsked: exit.childAsked,
-			processesMayRun: false,
-			result: () => exitResult(running, exit),
-		});
+		const result = exitResult(running, exit);
 
 		await closeEndedPane(running, runtime);
 
-		return outcome;
+		return { kind: "result", result } satisfies RunEnd;
 	} catch (error) {
 		if (error instanceof InteractiveWatchDetachedError) {
 			if (doneSentinelFile) forgetLauncherLink(doneSentinelFile);
 
-			return { kind: "detached" } as const;
+			return { kind: "detached" } satisfies RunEnd;
 		}
 
 		const errorMessage = error instanceof Error ? error.message : String(error);
@@ -177,15 +174,14 @@ async function watchPaneGeneration(
 
 		await closeEndedPane(running, runtime);
 
-		return end({
-			childAsked: false,
-			processesMayRun: false,
-			result() {
-				if (running.timeoutExpiry) return limitStopResult(running, running.timeoutExpiry);
+		if (running.timeoutExpiry) {
+			return { kind: "result", result: limitStopResult(running, running.timeoutExpiry) } satisfies RunEnd;
+		}
 
-				return cancelled.aborted ? cancelledResult(running) : watchErrorResult(running, errorMessage);
-			},
-		});
+		return {
+			kind: "result",
+			result: cancelled.aborted ? cancelledResult(running) : watchErrorResult(running, errorMessage),
+		} satisfies RunEnd;
 	} finally {
 		clock.dispose();
 	}
@@ -196,15 +192,5 @@ export function watchSubagentWithRuntime(
 	runtime: InteractiveWatchRuntime,
 	signal: AbortSignal,
 ) {
-	return watchRun(running, runtime, signal, {
-		detachesDuringRestart: false,
-		watchGeneration: (generation) => watchPaneGeneration(running, runtime, generation),
-		async stopStarted() {
-			try {
-				await runtime.closeRunningSurface(running);
-			} catch {
-				running.timeoutKillFailed = true;
-			}
-		},
-	});
+	return watchRun(running, (detached) => watchPane(running, runtime, signal, detached));
 }

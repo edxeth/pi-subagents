@@ -1,4 +1,3 @@
-import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { appendFileSync, existsSync } from "node:fs";
 import { ChildProcess } from "node:child_process";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
@@ -23,7 +22,6 @@ import {
 	FAKE_GROUP_PID,
 	groupGoneAt,
 	GROUP_NEVER_ENDS,
-	groupThatExists,
 	PS_IS_MISSING,
 	ZOMBIES_ONLY_TABLE,
 } from "../support/fake-process-group.ts";
@@ -94,7 +92,6 @@ function watchAbortedChild(probe: ProcessProbe, readProcessTable: ProcessTableRe
 	const watching = watchBackgroundSubagentWithRuntime(
 		running,
 		{
-			restartForTimeoutWrapUp: refuseWrapUpRestart,
 			terminateBackgroundChildProcess() {},
 		},
 		controller.signal,
@@ -123,7 +120,6 @@ void describe("background watch settlement", () => {
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				terminateBackgroundChildProcess(_current, signal) {
 					signals.push(signal);
 				},
@@ -158,7 +154,6 @@ void describe("background watch settlement", () => {
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				terminateBackgroundChildProcess(_current, signal) {
 					signals.push(signal);
 				},
@@ -189,7 +184,6 @@ void describe("background watch settlement", () => {
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				terminateBackgroundChildProcess(_current, signal) {
 					signals.push(signal);
 				},
@@ -216,7 +210,6 @@ void describe("background watch settlement", () => {
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				terminateBackgroundChildProcess(_current, signal) {
 					signals.push(signal);
 				},
@@ -245,7 +238,6 @@ void describe("background watch settlement", () => {
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				terminateBackgroundChildProcess(_current, signal) {
 					signals.push(signal);
 				},
@@ -280,7 +272,6 @@ void describe("background watch settlement", () => {
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				terminateBackgroundChildProcess(_current, signal) {
 					signals.push(signal);
 				},
@@ -337,55 +328,6 @@ void describe("background watch settlement", () => {
 		assert.equal(probe.calls(), callsAtSettlement, "a settled watch kept polling the group");
 	});
 
-	void it("stops a wrap-up replacement at its first check after the hard budget, not after the previous escalation", async (t) => {
-		const clock = mockWatchClock(t);
-		const startedAt = Date.now();
-		const firstChild = new ChildWithPid(FAKE_GROUP_PID);
-		const replacement = new ChildWithPid(FAKE_GROUP_PID);
-		let groupExists = true;
-		const signals: Array<{ generation: "first" | "replacement"; signal: NodeJS.Signals }> = [];
-
-		const running = makeRunning(firstChild, {
-			timeoutBudget: { timeoutSeconds: 4 },
-			timeoutWarnThreshold: 50,
-			startTime: startedAt,
-		});
-
-		const watching = watchBackgroundSubagentWithRuntime(
-			running,
-			{
-				terminateBackgroundChildProcess(current, signal) {
-					const child = current.childProcess;
-					signals.push({ generation: child === firstChild ? "first" : "replacement", signal });
-
-					if (signal !== "SIGTERM") return;
-					groupExists = false;
-					child?.emit("exit", 143);
-				},
-				async restartForTimeoutWrapUp(current) {
-					current.childProcess = replacement;
-					groupExists = true;
-				},
-			},
-			new AbortController().signal,
-			{
-				processProbe: groupThatExists(() => groupExists),
-				readProcessTable: PS_IS_MISSING,
-			},
-		);
-
-		await clock.advance(4000 + POLL_MS + 100);
-
-		assert.deepEqual(
-			signals.map(({ generation, signal }) => [generation, signal]),
-			[
-				["first", "SIGTERM"],
-				["replacement", "SIGTERM"],
-			],
-		);
-		assert.equal((await watching).timedOut, "timeout");
-	});
-
 	void it("does not rewrite a consumed timeout verdict when a late scan answer arrives", async (t) => {
 		const clock = mockWatchClock(t);
 		const startedAt = Date.now();
@@ -397,7 +339,6 @@ void describe("background watch settlement", () => {
 		const watching = watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				terminateBackgroundChildProcess(_current, signal) {
 					if (signal === "SIGTERM") child.emit("exit", 143);
 				},

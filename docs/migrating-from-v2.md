@@ -104,7 +104,7 @@ One bad value in one enabled definition stops every agent from loading. List all
 
 ```bash
 ls "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"/agents/*.md .pi/agents/*.md
-grep -nEi "^[\"']?(name|message|observ|idle-alert|reply-deadline|worktree|skills|inject-skills|extensions|spawning|trust-project|inherit-append-system|flags|cwd)|caller_ping|set_tab_title|PI_SUBAGENT_HERDR_PLACEMENT" "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"/agents/*.md .pi/agents/*.md
+grep -nEi "^[\"']?(name|message|observ|idle-alert|idle-timeout|timeout|reply-deadline|worktree|skills|inject-skills|extensions|spawning|trust-project|inherit-append-system|flags|cwd)|caller_ping|set_tab_title|PI_SUBAGENT_HERDR_PLACEMENT" "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"/agents/*.md .pi/agents/*.md
 ls -d .pi/agent .pi/SYSTEM.md .pi/APPEND_SYSTEM.md .pi/skills/* .agents/skills/*
 ```
 
@@ -119,6 +119,7 @@ Compare each hit with these tables. Most hits need no change.
 | An agent named `none`, `all`, `root`, `parent`, `children`, `siblings`, `ancestors`, or `descendants`. Without `name`, the file name counts. | Rename the agent, also in `spawning`, `visible-to`, prompts, and context files. | **Ask** for the new name |
 | A field that starts with `message` or `observ`, except `message-to` and `message-from` | Put `# ` in front of the line. Version 2 ignored it. | **You** |
 | `message-to`, `message-from`, `idle-alert`, `reply-deadline`, or `worktree`. Every such line is from version 2, unless your notes say that you added it or the owner says so. Do not ask. | Put `# ` in front of the line. The line then does nothing, as in version 2. Without the `#`, version 3 would start to use it. | **You** |
+| `timeout-warn-threshold` with a value other than `true`, `false`, or `1%` to `99%` | Write `false`. Version 2 ignored the wrong value and gave no warning. | **You** |
 
 ### Values that stop a launch
 
@@ -132,6 +133,8 @@ Compare each hit with these tables. Most hits need no change.
 
 | Find | Change | Who |
 | --- | --- | --- |
+| `idle-timeout` without `timeout` | It no longer stops a child that still reacts. It wakes the child instead ([Wake a stuck child](limits.md#wake-a-stuck-child)). To limit the whole run, add a `timeout`. | **Ask** |
+| `timeout-warn-threshold` | It now applies only to `timeout`, sends a message, and interrupts nothing. With a `timeout`, it is on at `80%` unless you write `false`. Leave the line. | **You** |
 | `caller_ping` in `deny-tools` | If the agent has `spawning`, set `message-to: children`, so that it can answer its own children. Otherwise set `message-to: none`. Neither value lets it ask its parent. | **You** |
 | `caller_ping` in `tools` | Replace it with `subagent_message`. Other `tools` lists need no change, because pi-subagents adds the message tools to them. Never leave `tools` empty, because an empty field allows every tool. | **You** |
 | `set_tab_title` in `tools` or `deny-tools` | Leave it. It has no effect. | **You** |

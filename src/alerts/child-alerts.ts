@@ -19,9 +19,14 @@ import {
 } from "./idle-alerts.ts";
 import { type ParkedAlertDetails, parkedMark, takeParkedAlert } from "./parked-child-alerts.ts";
 import { type StreakAlertDetails, takeRepeatedCallAlert } from "./repeated-call-alerts.ts";
+import { type SignOfLifeAlertDetails, takeSignOfLifeAlert, watchedForSignsOfLife } from "./sign-of-life-alerts.ts";
 import { type SilentCallAlertDetails, silentCallMark, takeSilentCallAlert } from "./silent-call-alerts.ts";
 
-export type ChildAlertDetails = StreakAlertDetails | SilentCallAlertDetails | ParkedAlertDetails;
+export type ChildAlertDetails =
+	| StreakAlertDetails
+	| SilentCallAlertDetails
+	| ParkedAlertDetails
+	| SignOfLifeAlertDetails;
 
 interface ChildAlertsSlot {
 	alerted: Set<string>;
@@ -59,6 +64,10 @@ export function tickIdleClocks(probe: ProcessProbe, now: number) {
 	}
 
 	for (const sessionFile of slot.silence.keys()) if (!seen.has(sessionFile)) slot.silence.delete(sessionFile);
+}
+
+export function signsOfLifeWatched() {
+	return directChildren().some(watchedForSignsOfLife);
 }
 
 export function childSilenceCounts(setting: IdleAlertSetting) {
@@ -105,7 +114,13 @@ export function takeDueAttentionAlerts(
 		if (!steersReport(child)) continue;
 		const state = currentChildState(child, readChildStateSidecar(child.sessionFile), probe);
 
+		const frozen = takeSignOfLifeAlert(child, state, slot.alerted, options.now);
+
+		if (frozen) taken.push(frozen);
+
 		if (!state) continue;
+
+		if (taken.length >= most) break;
 		const streak = takeRepeatedCallAlert(child, state, slot.alerted);
 
 		if (streak) taken.push(streak);

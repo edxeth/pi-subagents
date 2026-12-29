@@ -1,4 +1,8 @@
-import { parseTimeoutWarnThreshold } from "../launch-contract/child-launch-env.ts";
+import {
+	DEFAULT_TIMEOUT_WARN_THRESHOLD,
+	parseTimeoutWarnThreshold,
+	timeoutWarningOff,
+} from "../launch-contract/child-launch-env.ts";
 import { join } from "node:path";
 import type { AgentDefaults } from "../agents/definitions.ts";
 import { getAgentConfigDir } from "../agents/config-dir.ts";
@@ -109,12 +113,9 @@ function resolveSubagentTimeoutBudget(source: SubagentTimeoutSource | null | und
 	return budget;
 }
 
-export type SubagentTimeoutSource = Pick<
-	AgentDefaults,
-	"timeout" | "idleTimeout" | "timeoutWarnThreshold" | "onTimeout"
->;
+export type SubagentTimeoutSource = Pick<AgentDefaults, "timeout" | "idleTimeout" | "onTimeout">;
 
-type ChildTimeoutState = Pick<RunningSubagent, "timeoutBudget" | "timeoutBlocksResume" | "timeoutWarnThreshold">;
+type ChildTimeoutState = Pick<RunningSubagent, "timeoutBudget" | "timeoutBlocksResume">;
 
 export function resolveSubagentTimeoutState(source: SubagentTimeoutSource | null | undefined) {
 	const timeoutBudget = resolveSubagentTimeoutBudget(source);
@@ -123,24 +124,20 @@ export function resolveSubagentTimeoutState(source: SubagentTimeoutSource | null
 
 	const state: ChildTimeoutState = { timeoutBudget };
 
-	applyTimeoutWarnThreshold(state, source);
 	applyTimeoutResumePolicy(state, source);
 
 	return state;
 }
 
-function applyTimeoutWarnThreshold(state: ChildTimeoutState, source: SubagentTimeoutSource | null | undefined) {
-	const timeoutWarnThreshold = parseTimeoutWarnThreshold(source?.timeoutWarnThreshold);
+// WARNING: sessions stored before the agent load checked this field can hold any text: only "false" turns the warning off, so an unreadable value gets the default.
+export function resolveTimeoutWarnThreshold(source: Pick<AgentDefaults, "timeout" | "timeoutWarnThreshold">) {
+	if (!source.timeout || timeoutWarningOff(source.timeoutWarnThreshold)) return undefined;
 
-	if (timeoutWarnThreshold !== null) state.timeoutWarnThreshold = timeoutWarnThreshold;
+	return parseTimeoutWarnThreshold(source.timeoutWarnThreshold) ?? DEFAULT_TIMEOUT_WARN_THRESHOLD;
 }
 
 function applyTimeoutResumePolicy(state: ChildTimeoutState, source: SubagentTimeoutSource | null | undefined) {
 	if (source?.onTimeout === "block-resume") state.timeoutBlocksResume = true;
-}
-
-export function shouldPersistNoSessionForTimeoutWrapUp(source: SubagentTimeoutSource | null | undefined) {
-	return resolveSubagentTimeoutState(source).timeoutWarnThreshold !== undefined;
 }
 
 export function resolveSubagentParentClosePolicy(agentDefs: Pick<AgentDefaults, "parentClosePolicy"> | null) {

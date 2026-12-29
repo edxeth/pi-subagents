@@ -19,7 +19,6 @@ import {
 	PI_SUBAGENT_TIMEOUT,
 	PI_SUBAGENT_TIMEOUT_STARTED_AT,
 	PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD,
-	PI_SUBAGENT_TIMEOUT_WRAP_UP,
 } from "../../src/launch-contract/child-launch-env.ts";
 import { stripRootOnlyBlocks } from "../../src/child/child-system-prompt.ts";
 // oxlint-disable-next-line import/no-unassigned-import -- side-effect-only: the test baseline (environment reset)
@@ -33,7 +32,6 @@ const CHILD_ENV = [
 	PI_SUBAGENT_TIMEOUT,
 	PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD,
 	PI_SUBAGENT_TIMEOUT_STARTED_AT,
-	PI_SUBAGENT_TIMEOUT_WRAP_UP,
 	"PI_SUBAGENT_SESSION",
 	"PI_SUBAGENT_PARENT_INBOX",
 	"PI_SUBAGENT_NAME",
@@ -217,7 +215,7 @@ void test("skill annotations, inherited text, and the time contract reach the re
 	assert.match(request, /<name>alpha<\/name>/);
 	assert.match(request, /<name>beta<\/name>/, "beta=auto advertises a manual skill");
 	assert.match(request, /Child boundary instructions\./);
-	assert.match(request, /Time-budget contract for this child sub-agent invocation/);
+	assert.match(request, /Time limits of this run:/);
 	assert.ok(request.includes(LATER_SECTION_TEXT), "a later extension's section is not dropped");
 });
 
@@ -227,19 +225,6 @@ void test("every child request carries the role note once, in its own section, b
 	assert.equal(count(request, ROLE_NOTE), 1, "one role note");
 	assert.ok(request.includes(`<subagent_role>\\n${ROLE_NOTE}\\n</subagent_role>`), "the note is its own section");
 	assert.ok(request.includes(LATER_SECTION_TEXT), "a later extension's section is not dropped");
-});
-
-void test("wrap-up mode adds its notice to the time contract without dropping later sections", async (t) => {
-	const request = await childRequest(t, {
-		[PI_SUBAGENT_TIMEOUT]: "600",
-		[PI_SUBAGENT_TIMEOUT_WARN_THRESHOLD]: "80%",
-		[PI_SUBAGENT_TIMEOUT_STARTED_AT]: String(Date.now()),
-		[PI_SUBAGENT_TIMEOUT_WRAP_UP]: "1",
-	});
-
-	assert.match(request, /Time-limit wrap-up mode is active/);
-	assert.ok(request.includes(LATER_SECTION_TEXT), "a later extension's section is not dropped");
-	assert.equal(count(request, "Time-budget contract for this child sub-agent invocation"), 1);
 });
 
 void test("a child that replaces its system prompt still gets the message rules section, though Pi drops its tool list", async (t) => {

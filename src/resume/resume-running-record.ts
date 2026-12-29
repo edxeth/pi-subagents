@@ -50,7 +50,6 @@ export function buildResumedRunningRecord(options: {
 		...resolveSubagentTimeoutState({
 			timeout: envPlan.resumedTimeout,
 			idleTimeout: envPlan.resumedIdleTimeout,
-			timeoutWarnThreshold: invocationMetadata?.timeoutWarnThreshold,
 			onTimeout: invocationMetadata?.onTimeout ?? (options.previousTimeout?.blocksResume ? "block-resume" : undefined),
 		}),
 		...resolveSubagentIdleAlert(invocationMetadata?.idleAlert),

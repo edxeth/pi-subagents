@@ -1,39 +1,75 @@
 # Limit a child's time and context
 
-Set a time limit for a child that might get stuck, and leave it enough time and room to write a report. A child has no time limit until you set one.
+Set a time limit for a child that might run too long or get stuck. A child has no time limit until you set one.
 
-Set the limits in the agent definition, as [`worker`](examples/agents/worker.md) does. A prompt cannot change them.
+Set the limits in the agent definition. A prompt cannot change them.
 
 ```yaml
 timeout: 1800
 idle-timeout: 600
-timeout-warn-threshold: 80%
 context-warn-threshold: 60%
 ```
 
-This child gets 30 minutes in total, and 10 minutes without a finished step. At 80% of either limit, it is interrupted to write its report. When its context window, the text that its model can read at once, is 60% full, it is told to finish. [Agent definition fields](reference/frontmatter.md) lists the accepted values.
+- `timeout` ends the whole run. This child gets 30 minutes in total, waits included.
+- `idle-timeout` wakes a child that is stuck, here after 10 minutes without activity.
+- `context-warn-threshold` tells the child to finish when its context window, the text that its model can read at once, is 60% full.
 
-## Choose a time limit
+`idle-timeout` alone does not limit how long a busy child works. Only `timeout` does. [Agent definition fields](reference/frontmatter.md) lists the accepted values.
 
-`timeout` limits the whole run, waits included.
+## Wake a stuck child
 
-`idle-timeout` catches a child that hangs. Its clock restarts each time the child finishes a message or an action, such as a command. Output from a command that still runs does not count, so set this limit well above your slowest command. In the example, even a busy build is cut off after 8 minutes, which is 80% of the limit.
+With `idle-timeout`, a child that hangs gets a message that says what was silent, for how long, and what was done about it. The child then decides how to go on.
 
-Give only a `timeout` to a child that waits for you, for its own children, or for background jobs.
+| What was silent | What happens to it |
+| --- | --- |
+| A `bash` command | It moves to the background and keeps running. The child gets its result when it ends. |
+| Another action, or a command that cannot move | It is cancelled, together with the actions that run beside it. |
+| The model, which sends no answer | The request is cancelled, and the child continues with the message. |
+| Nothing but background jobs is left | The jobs keep running, and the child is woken. |
 
-## Get a report before the time runs out
+If the command was one step of a script that the child runs through the `codemode` tool, the rest of that script does not run. The message says so, and the child has to do the remaining steps itself.
 
-`timeout-warn-threshold` needs one of these time limits. Without this field, a time limit stops the child in the middle of its work. With `80%`, the child is interrupted earlier, even during a command, and uses the remaining time to write its report, without tools.
+If a background command stays silent, the child can be woken about it again. At the third message about the same command, the command is stopped, unless it has a time limit of its own. A background command that keeps printing is not stopped: the child is woken each time and decides.
 
-The result then says `completed its time-limit wrap-up`. The report can be partial, so check what is left.
+A child is not woken while it waits for you, for its own children, or for its parent's answer. The wait for an answer ends at the [reply deadline](messaging.md#let-a-child-ask-its-parent).
 
-## Continue after a stop
+### Choose the time
+
+The clock restarts when the child writes something, or starts or finishes an action. Output of a running command also restarts it, but for one command only up to three times the limit. Output of a background job does not count.
+
+A slow command survives the limit, so `idle-timeout` can be shorter than your slowest command. A very short limit has a cost: it cuts off scripts, and it cancels requests to a model that is slow to answer. Start with 10 minutes.
+
+### When a child is frozen
+
+A child whose process no longer reacts cannot act on its own limit. Its parent then gets an alert, at most a minute after the limit. If the child shows no sign of life for one more full limit, it is stopped. In the example, the alert comes after 11 minutes and the stop after 21.
+
+The alert comes even if you turned off [alerts about silent children](observing.md#get-an-alert-about-a-stuck-child). A parent that waits for the child (`async: false`) gets no alert, but it does get the result after the stop.
+
+## End a run in time
+
+A child with a `timeout` learns about its limit in three steps:
+
+1. At 80% of the time, a message tells it how much time is left. Nothing is stopped. A child inside a long command reads the message only after that command ends.
+2. For the last 2 minutes, it can only write its report. Its running actions are cancelled, its background jobs and its own children are stopped, and it can start nothing new.
+3. At the limit, it is stopped if it still runs.
+
+With a `timeout` of less than 10 minutes, the time for the report is the last fifth of the limit. It then starts together with the message at 80%.
+
+To send the message earlier, set `timeout-warn-threshold: 60%`. To turn it off, write `false`. The child still gets the time for its report.
+
+## Read the result
+
+| The result says | What happened |
+| --- | --- |
+| `completed`, `but its time limit ended it` | The child wrote its report in the last minutes. The report can be partial, so check what is left. |
+| `ran out of time` | The child was stopped at its `timeout`. |
+| `gave no sign of life` | The child was frozen and was stopped. |
+
+A child that was stopped returns at most its last text, and the result names what was still running. If there is no text, `/subagents` shows the path of the file that holds the child's whole conversation.
+
+## Continue after a limit
 
 The child's file changes stay, so check them before you continue. If the result says that the stop could not be confirmed, the child may still be working. Close its terminal, or ask the parent to find and stop what still runs, before you launch another child.
-
-A child that is stopped without an early report returns at most its last text. If there is none, `/subagents` shows the path of the file that holds the child's whole conversation.
-
-Repeating a task can also repeat what it did outside your files, such as a payment. For an agent with such tasks, set `on-timeout: block-resume` before you launch it. The parent then cannot resume a child that a time limit stopped. It can still resume a child that reported in time.
 
 Ask for a new child with a smaller task:
 
@@ -42,6 +78,8 @@ Launch a new worker to write the parser tests for empty input. The last one ran 
 ```
 
 You can also ask the parent to resume the old child. Its clock starts again, with the limits from its launch.
+
+Repeating a task can also repeat what it did outside your files, such as a payment. For an agent with such tasks, set `on-timeout: block-resume` before you launch it. The parent then cannot resume a child that a limit stopped, or one that wrote its report in the last minutes. It can still resume a child that finished before that, also one that was woken on the way.
 
 ## Get a report before the context window fills up
 

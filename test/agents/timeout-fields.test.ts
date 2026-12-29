@@ -87,6 +87,21 @@ void describe("timeout agent fields", () => {
 		assert.equal(loadDefinition("model: provider/model")?.timeoutWarnThreshold, undefined);
 	});
 
+	void it("rejects a malformed warn threshold, naming the file, the field and the value", () => {
+		for (const bad of ["0%", "100%", "-5", "eighty", "80 percent", "off", ""]) {
+			assert.throws(
+				() => loadDefinition(`timeout: 900\ntimeout-warn-threshold: ${bad}`),
+				(error: Error) => {
+					assert.match(error.message, /tester\.md/);
+					assert.match(error.message, /timeout-warn-threshold must be "true", "false" or a percentage from 1% to 99%/);
+					assert.ok(error.message.includes(JSON.stringify(bad)), error.message);
+
+					return true;
+				},
+			);
+		}
+	});
+
 	void it("reads on-timeout only for the two policies it defines", () => {
 		assert.equal(loadDefinition("on-timeout: block-resume")?.onTimeout, "block-resume");
 		assert.equal(loadDefinition("on-timeout: report")?.onTimeout, "report");

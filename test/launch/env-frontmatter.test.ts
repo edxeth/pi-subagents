@@ -7,8 +7,12 @@ import {
 	join,
 	loadAgentDefaultsForTest,
 	mkdirSync,
+	readFileSync,
+	writeExecutable,
 	writeFileSync,
 } from "../support/index.ts";
+import { launchBackgroundSubagentWithRuntime } from "../../src/launch/process/background.ts";
+import { untilChildExits } from "../support/child-exit.ts";
 import { baseLaunchEnvOf } from "../support/launch-plans.ts";
 import { parseEnvString } from "../../src/agents/agent-env.ts";
 import { resetSubagentState } from "../support/running-subagents.ts";
@@ -84,6 +88,51 @@ void describe("env frontmatter field", () => {
 		assert.equal(defs?.denyEnv, "AWS_*\nOPENCODE_API_KEY");
 
 		process.env.PI_CODING_AGENT_DIR = "/tmp";
+	});
+
+	void it("keeps the launcher's variables that deny-env names out of a background child", async () => {
+		const dir = createTestDir();
+		const agentRoot = join(dir, "agent-root");
+		const captured = join(dir, "child-env.txt");
+		const parentSession = join(dir, "parent.jsonl");
+		mkdirSync(join(agentRoot, "agents"), { recursive: true });
+		writeFileSync(
+			join(agentRoot, "agents", "sealed.md"),
+			"---\nname: sealed\ndeny-env: LAUNCH_TEST_DENIED\n---\n\nBody.",
+		);
+		writeFileSync(
+			parentSession,
+			`${JSON.stringify({ type: "session", version: 3, id: "p", timestamp: "", cwd: dir })}\n`,
+		);
+		const savedCommand = process.env.PI_SUBAGENT_PI_COMMAND;
+		process.env.PI_CODING_AGENT_DIR = agentRoot;
+		process.env.LAUNCH_TEST_DENIED = "secret";
+		process.env.LAUNCH_TEST_KEPT = "kept";
+		process.env.PI_SUBAGENT_PI_COMMAND = writeExecutable(
+			dir,
+			"capture-pi",
+			`#!/bin/sh\nenv | grep '^LAUNCH_TEST_' > '${captured}'\n`,
+		);
+
+		try {
+			const running = await launchBackgroundSubagentWithRuntime(
+				{ name: "child", title: "Child", task: "Task", agent: "sealed" },
+				{
+					cwd: dir,
+					sessionManager: { getSessionFile: () => parentSession, getSessionId: () => "p", getLeafId: () => null },
+				},
+				{ getContextWindow: () => undefined },
+			);
+
+			await untilChildExits(running.childProcess);
+			assert.equal(readFileSync(captured, "utf8"), "LAUNCH_TEST_KEPT=kept\n");
+		} finally {
+			delete process.env.LAUNCH_TEST_DENIED;
+			delete process.env.LAUNCH_TEST_KEPT;
+
+			if (savedCommand === undefined) delete process.env.PI_SUBAGENT_PI_COMMAND;
+			else process.env.PI_SUBAGENT_PI_COMMAND = savedCommand;
+		}
 	});
 
 	void it("merges env vars into base subagent env vars", () => {

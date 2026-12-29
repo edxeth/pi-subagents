@@ -1,4 +1,3 @@
-import { refuseWrapUpRestart } from "../support/wrap-up-restart.ts";
 import { ChildProcess } from "node:child_process";
 import { stopChildGroup } from "../../src/process/process-group-stop.ts";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
@@ -63,29 +62,6 @@ function makeRunning(
 	return runningSubagent;
 }
 
-async function watchWrapUpWithoutRestartCapability(noSession: boolean) {
-	const child = new ChildProcess();
-	const signals: Array<NodeJS.Signals> = [];
-	const running = makeRunning(child, { timeoutSeconds: 2 }, { timeoutWarnThreshold: 50, noSession });
-
-	const result = await watchBackgroundSubagentWithRuntime(
-		running,
-		{
-			restartForTimeoutWrapUp: refuseWrapUpRestart,
-			terminateBackgroundChildProcess(_current, signal) {
-				signals.push(signal);
-
-				if (signal !== "SIGTERM") return;
-				writeSubagentExitSidecar(running.sessionFile, { type: "done" });
-				child.emit("exit", 0);
-			},
-		},
-		new AbortController().signal,
-	);
-
-	return { signals, result, sessionFile: running.sessionFile };
-}
-
 interface TrackedPromise<T> {
 	settledAt: () => number | undefined;
 	value: Promise<T>;
@@ -121,7 +97,6 @@ void describe("background shutdown deadlines", () => {
 			watchBackgroundSubagentWithRuntime(
 				running,
 				{
-					restartForTimeoutWrapUp: refuseWrapUpRestart,
 					terminateBackgroundChildProcess(_current, signal) {
 						signals.push({ signal, at: Date.now() - startedAt });
 
@@ -167,7 +142,6 @@ void describe("background shutdown deadlines", () => {
 			watchBackgroundSubagentWithRuntime(
 				running,
 				{
-					restartForTimeoutWrapUp: refuseWrapUpRestart,
 					terminateBackgroundChildProcess(_current, signal) {
 						signals.push(signal);
 					},
@@ -185,34 +159,7 @@ void describe("background shutdown deadlines", () => {
 		assert.notEqual(result.exitCode, 0);
 	});
 
-	void it("starts no replacement after a leader that never exits during a wrap-up", async (t) => {
-		const clock = mockWatchClock(t);
-		const child = new ChildWithPid(FAKE_GROUP_PID);
-		let restarts = 0;
-		const running = makeRunning(child, { timeoutSeconds: 4 }, { timeoutWarnThreshold: 25 });
-
-		const result = await clock.settle(
-			watchBackgroundSubagentWithRuntime(
-				running,
-				{
-					terminateBackgroundChildProcess() {},
-					async restartForTimeoutWrapUp() {
-						restarts += 1;
-					},
-				},
-				new AbortController().signal,
-				{ timeoutKillEscalationMs: 100, processProbe: GROUP_NEVER_ENDS, readProcessTable: PS_IS_MISSING },
-			),
-			4000,
-			"wrap-up with a leader that never exits",
-		);
-
-		assert.equal(restarts, 0);
-		assert.equal(result.timeoutKillFailed, true);
-		assert.match(result.error ?? "", /could not be confirmed stopped/);
-	});
-
-	void it("keeps a failing scan from delaying SIGKILL or the verdict when stopping a replacement", async (t) => {
+	void it("keeps a failing scan from delaying SIGKILL or the verdict when stopping a child group", async (t) => {
 		const clock = mockWatchClock(t);
 		const startedAt = Date.now();
 		const child = new ChildWithPid(FAKE_GROUP_PID);
@@ -244,43 +191,6 @@ void describe("background shutdown deadlines", () => {
 		assert.equal(stopped, false);
 	});
 
-	void it("keeps the unconfirmed cleanup in the cancellation when a wrap-up replacement cannot be stopped", async (t) => {
-		const clock = mockWatchClock(t);
-		const first = new ChildProcess();
-		const replacement = new ChildWithPid(FAKE_GROUP_PID);
-		const controller = new AbortController();
-
-		const running = makeRunning(
-			first,
-			{ timeoutSeconds: 4 },
-			{ timeoutWarnThreshold: 25, abortController: controller },
-		);
-
-		const result = await clock.settle(
-			watchBackgroundSubagentWithRuntime(
-				running,
-				{
-					terminateBackgroundChildProcess(current) {
-						if (current.childProcess === first) first.emit("exit", 0);
-					},
-					async restartForTimeoutWrapUp(current) {
-						current.childProcess = replacement;
-						controller.abort();
-					},
-				},
-				controller.signal,
-				{ timeoutKillEscalationMs: 100, processProbe: GROUP_NEVER_ENDS, readProcessTable: PS_IS_MISSING },
-			),
-			5000,
-			"aborted wrap-up replacement",
-		);
-
-		assert.equal(result.error, "cancelled");
-		assert.equal(result.timeoutKillFailed, true);
-		assert.notEqual(result.exitCode, 0);
-		assert.equal(buildCompletedSubagentResult(running, result).status, "cancelled");
-	});
-
 	void it("reports an aborted child with a captured ping as cancelled when its group cannot be confirmed stopped", async (t) => {
 		const clock = mockWatchClock(t);
 		const child = new ChildWithPid(FAKE_GROUP_PID);
@@ -290,7 +200,6 @@ void describe("background shutdown deadlines", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				terminateBackgroundChildProcess() {},
 			},
 			controller.signal,
@@ -328,7 +237,6 @@ void describe("background shutdown deadlines", () => {
 		const resultPromise = watchBackgroundSubagentWithRuntime(
 			running,
 			{
-				restartForTimeoutWrapUp: refuseWrapUpRestart,
 				terminateBackgroundChildProcess(_current, signal) {
 					if (signal !== "SIGTERM") return;
 					exists = false;
@@ -359,7 +267,6 @@ void describe("background shutdown deadlines", () => {
 			watchBackgroundSubagentWithRuntime(
 				running,
 				{
-					restartForTimeoutWrapUp: refuseWrapUpRestart,
 					terminateBackgroundChildProcess(_current, signal) {
 						if (signal === "SIGTERM") child.emit("exit", 143);
 					},
@@ -392,7 +299,6 @@ void describe("background shutdown deadlines", () => {
 			watchBackgroundSubagentWithRuntime(
 				running,
 				{
-					restartForTimeoutWrapUp: refuseWrapUpRestart,
 					terminateBackgroundChildProcess() {},
 				},
 				new AbortController().signal,
@@ -408,27 +314,6 @@ void describe("background shutdown deadlines", () => {
 
 		assert.equal(result.timedOut, "timeout");
 		assert.equal(result.timeoutKillFailed, undefined);
-	});
-
-	void it("files a wrap-up that cannot start as a failure that keeps the original deadline", async (t) => {
-		const clock = mockWatchClock(t);
-
-		const [withSession, standalone] = await clock.settle(
-			Promise.all([watchWrapUpWithoutRestartCapability(false), watchWrapUpWithoutRestartCapability(true)]),
-			4000,
-			"wrap-up restart unavailable",
-		);
-
-		for (const { signals, result } of [withSession, standalone]) {
-			assert.deepEqual(signals, ["SIGTERM"]);
-			assert.equal(result.exitCode, 1);
-			assert.equal(result.error, "Timeout wrap-up restart is unavailable.");
-			assert.match(result.summary, /wrap-up continuation failed to start: Timeout wrap-up restart is unavailable\./);
-			assert.deepEqual(result.timeoutWrapUp, { kind: "timeout", seconds: 2, threshold: 50 });
-		}
-
-		assert.equal(withSession.result.sessionFile, withSession.sessionFile);
-		assert.equal(standalone.result.sessionFile, undefined, "a no-session child has no session to name");
 	});
 
 	void it("stops after SIGTERM, with no SIGKILL and no failure record, once the group is gone", async (t) => {
@@ -466,7 +351,6 @@ void describe("background shutdown deadlines", () => {
 			watchBackgroundSubagentWithRuntime(
 				running,
 				{
-					restartForTimeoutWrapUp: refuseWrapUpRestart,
 					terminateBackgroundChildProcess() {},
 				},
 				new AbortController().signal,

@@ -8,6 +8,7 @@ import {
 	withoutSpawnVariables,
 } from "../launch-contract/child-launch-env.ts";
 import { launcherFacts } from "../launch/launcher-facts.ts";
+import { resolveTimeoutWarnThreshold } from "../launch/policy.ts";
 import { parseEnvString } from "../agents/agent-env.ts";
 import { persistedUserAgentConfigDir } from "../launch/process/runtime-paths.ts";
 import { getSkillVisibilitySpec } from "../launch/skills/skill-visibility.ts";
@@ -64,9 +65,11 @@ export function buildResumeEnvVars(input: ResumeEnvInput) {
 		replyDeadline: launchMetadata?.replyDeadline,
 		timeout: resumedTimeout,
 		idleTimeout: resumedIdleTimeout,
-		timeoutWarnThreshold: invocationMetadata?.timeoutWarnThreshold,
+		timeoutWarnThreshold: resolveTimeoutWarnThreshold({
+			timeout: resumedTimeout,
+			timeoutWarnThreshold: invocationMetadata?.timeoutWarnThreshold,
+		}),
 		runStartedAt: resumedTimeout || resumedIdleTimeout ? resumeStartTime : INHERITED,
-		wrapUp: INHERITED,
 		contextWarnThreshold: invocationMetadata?.contextWarnThreshold,
 		contextWarnStep: invocationMetadata?.contextWarnStep,
 		// WARNING: never fall back to process.env for the grant; that would launder the parent's grant into the child.

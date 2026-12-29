@@ -101,7 +101,7 @@ export function trackLetterDelivery(pi: ExtensionAPI, slot: LetterDeliverySlot, 
 		const stopped = runningCalls.stopped(at);
 		const held = { ...message, content: `${message.content}\n\n${interruptLine(stopped)}` };
 
-		holdInterrupt({ letterId, at, stopped, message: held });
+		holdInterrupt({ by: "parent", letterId, at, stopped, message: held });
 		recordChildInterrupt(pi, { letterId, at, stopped });
 		ctx.abort();
 

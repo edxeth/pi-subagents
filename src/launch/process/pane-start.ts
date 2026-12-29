@@ -18,7 +18,6 @@ export interface PaneChildStart {
 	beforeSend?(surface: string, shell: InteractiveShellCommand): void;
 	keepsUnbuiltPane?: true;
 	launchFiles?: LaunchFiles;
-	signal?: AbortSignal;
 }
 
 export interface FailedPaneStart {
@@ -58,7 +57,7 @@ export async function startChildInPane(start: PaneChildStart) {
 		const input = start.shellInput(surface);
 		placeChildInSurface(input.envOverrides, surface);
 		shell = buildInteractiveShellCommand(input);
-		await delay(getShellReadyDelayMs(), undefined, { signal: start.signal });
+		await delay(getShellReadyDelayMs());
 		start.beforeSend?.(surface, shell);
 		sendShellCommand(surface, shell.command);
 	} catch (error) {
@@ -77,8 +76,8 @@ export async function startChildInPane(start: PaneChildStart) {
 	return { kind: "started", surface } satisfies PaneStartOutcome;
 }
 
-export function paneStartError({ error, surface, closeFailure }: FailedPaneStart, pane: string, cause = error) {
-	if (closeFailure === undefined) return cause;
+export function paneStartError({ error, surface, closeFailure }: FailedPaneStart, pane: string) {
+	if (closeFailure === undefined) return error;
 
-	return new Error(`${cause.message}; closing the ${pane} ${surface} also failed: ${closeFailure}`, { cause });
+	return new Error(`${error.message}; closing the ${pane} ${surface} also failed: ${closeFailure}`, { cause: error });
 }

@@ -42,7 +42,7 @@ export interface SessionEntryLike {
 	message?: SessionMessageLike;
 }
 
-function getNonEmptyLines(sessionFile: string | number) {
+function getNonEmptyLines(sessionFile: string) {
 	return readFileSync(sessionFile, "utf8")
 		.split("\n")
 		.filter((line) => line.trim());
@@ -68,16 +68,9 @@ export function getEntryCount(sessionFile: string) {
 }
 
 export function getNewEntries(sessionFile: string, afterLine: number) {
-	return readEntriesAfter(sessionFile, afterLine).newEntries satisfies JsonValue[];
-}
-
-export function readEntriesAfter(sessionFile: string, afterLine: number, fd?: number) {
-	const lines = getNonEmptyLines(fd ?? sessionFile);
-
-	return {
-		entryCount: lines.length,
-		newEntries: lines.slice(afterLine).map((line, index) => parseEntryLine(sessionFile, line, afterLine + index + 1)),
-	};
+	return getNonEmptyLines(sessionFile)
+		.slice(afterLine)
+		.map((line, index) => parseEntryLine(sessionFile, line, afterLine + index + 1)) satisfies JsonValue[];
 }
 
 function readMessageOf(entry: JsonValue) {

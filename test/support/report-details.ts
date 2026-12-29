@@ -20,11 +20,10 @@ export const REPORT_DETAILS_SCHEMA = Type.Object({
 	),
 	timedOut: Type.Optional(TIMEOUT_KIND_SCHEMA),
 	timedOutAfter: Type.Optional(Type.Number()),
+	timedOutDuring: Type.Optional(Type.String()),
 	timeoutBlocksResume: Type.Optional(Type.Boolean()),
 	timeoutKillFailed: Type.Optional(Type.Boolean()),
-	timeoutWrapUp: Type.Optional(
-		Type.Object({ kind: TIMEOUT_KIND_SCHEMA, seconds: Type.Number(), threshold: Type.Number() }),
-	),
+	endedInReportPhase: Type.Optional(Type.Object({ seconds: Type.Number() })),
 	error: Type.Optional(Type.String()),
 	errorMessage: Type.Optional(Type.String()),
 	contextTokens: Type.Optional(Type.Number()),

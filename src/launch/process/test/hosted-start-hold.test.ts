@@ -1,9 +1,7 @@
 import { spawn } from "node:child_process";
-import { EventEmitter } from "node:events";
 import { chmodSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { untilChildSpawns } from "../child-start-wait.ts";
 import { assert, createTestDir, describe, it, join, mkdirSync, writeFileSync } from "../../../../test/support/index.ts";
 
 const SOURCE = pathToFileURL(resolve(import.meta.dirname, "..", "..", "..")).href;
@@ -17,57 +15,25 @@ ls) printf '{"terminals":[]}\\n';;
 esac
 `;
 
-const RUNNING = `{
-	id: "demo", name: "demo", task: "demo", mode: "background", executionState: "running", deliveryState: "detached",
-	parentClosePolicy: "terminate", async: false, autoExit: true, noSession: true, startTime: Date.now(), sessionFile: SESSION_FILE,
-	timeoutBudget: { timeoutSeconds: 30 }, timeoutWarnThreshold: 80, timeoutWrapUp: { kind: "timeout", seconds: 30, threshold: 80 },
-	launchMetadata: { version: 1, timestamp: new Date().toISOString(), name: "demo", mode: "background", sessionMode: "fork", autoExit: true,
-		parentClosePolicy: "terminate", async: false, denyTools: [], spawnBudget: 0, noContextFiles: true, boundarySystemPrompt: true, noSession: true },
-}`;
-
-const FIXTURES = {
-	resume: `
+const RESUME_FIXTURE = `
 import { deliverResumedBackground } from "${SOURCE}/resume/resume-delivery.ts";
 const running = { parentClosePolicy: "terminate", worktree: {} };
 await deliverResumedBackground({ running, sessionFile: \`\${process.env.TMPDIR}/example.jsonl\`, name: "example", invocationMetadata: undefined,
 	resumeEnvVars: {}, resumeCwd: undefined, expandedTask: "hello", extensionArgs: [], parityArgs: [] });
 console.log("CONFIRMED", running.hostedTerminal);
 running.childProcess.stopWatching();
-`,
-	restart: `
-import { restartSubagentForTimeoutWrapUp } from "${SOURCE}/launch/process/timeout-wrap-up.ts";
-import { startTimeoutWrapUpWithinDeadline } from "${SOURCE}/child-run/timeout/timeout-restart.ts";
-const SESSION_FILE = \`\${process.env.TMPDIR}/example.jsonl\`;
-const running = ${RUNNING};
-const parent = new AbortController();
-if (process.argv[2] === "abort") {
-	const starting = setInterval(() => {
-		if (!running.childProcess) return;
-		clearInterval(starting);
-		running.childProcess.once("spawn", () => console.log("START_WAIT_OVER"));
-		parent.abort();
-	}, 10);
-}
-const result = await startTimeoutWrapUpWithinDeadline(running, parent.signal, {
-	restart: (current, signal) => restartSubagentForTimeoutWrapUp(current, signal),
-	stopStarted: async (current) => { console.log("STOPPED", current.hostedTerminal); current.childProcess?.stopWatching(); },
-	handedOff: new AbortController().signal,
-});
-console.log("RESULT", result.kind);
-running.childProcess?.stopWatching();
-`,
-};
+`;
 
-function runUnheldParent(testSignal: AbortSignal, fixture: keyof typeof FIXTURES, argument = "") {
+function runUnheldParent(testSignal: AbortSignal) {
 	const dir = createTestDir();
 	const bin = join(dir, "bin");
-	const script = join(dir, `${fixture}.mjs`);
+	const script = join(dir, "resume.mjs");
 	mkdirSync(bin);
 	writeFileSync(join(bin, "herdr-core"), FAKE_HERDR_CORE);
 	chmodSync(join(bin, "herdr-core"), 0o755);
-	writeFileSync(script, FIXTURES[fixture]);
+	writeFileSync(script, RESUME_FIXTURE);
 
-	const child = spawn(process.execPath, [script, argument], {
+	const child = spawn(process.execPath, [script], {
 		env: { HOME: dir, TMPDIR: dir, HC_TERMINAL_ID: "t1", PATH: `${bin}:${process.env.PATH ?? ""}` },
 		stdio: ["ignore", "pipe", "pipe"],
 		signal: testSignal,
@@ -86,34 +52,9 @@ function runUnheldParent(testSignal: AbortSignal, fixture: keyof typeof FIXTURES
 
 void describe("a parent process that nothing else keeps alive, while a hosted child starts", () => {
 	void it("stays alive until a resumed hosted child confirms its start", async (t) => {
-		const run = await runUnheldParent(t.signal, "resume");
+		const run = await runUnheldParent(t.signal);
 
 		assert.match(run.output, /CONFIRMED t7/, run.output);
 		assert.equal(run.code, 0);
-	});
-
-	void it("stays alive until the report-only restart of a hosted child has started", async (t) => {
-		const run = await runUnheldParent(t.signal, "restart");
-
-		assert.match(run.output, /RESULT started/, run.output);
-		assert.equal(run.code, 0);
-	});
-
-	void it("stops a starting hosted restart as soon as the parent cancels, not at the start timeout", async (t) => {
-		const run = await runUnheldParent(t.signal, "restart", "abort");
-
-		assert.match(run.output, /RESULT cancelled/, run.output);
-		assert.match(run.output, /STOPPED t7/, run.output);
-		assert.doesNotMatch(run.output, /START_WAIT_OVER/, "the stop came before the start timeout ended the wait");
-	});
-
-	void it("keeps hearing a hosted child's error after the caller cancelled the wait, so a failed stop cannot crash the parent", async () => {
-		const hostedChild = new EventEmitter();
-		const cancel = new AbortController();
-		const waiting = untilChildSpawns(hostedChild, cancel.signal);
-
-		cancel.abort(new Error("cancelled"));
-		await assert.rejects(waiting, /cancelled/);
-		assert.doesNotThrow(() => hostedChild.emit("error", new Error("kill ESRCH")));
 	});
 });

@@ -2,7 +2,7 @@ import type { RunningChildWorktree } from "./worktree-record-writes.ts";
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import { isProcessProvenGone, type ProcessIdentity } from "../liveness.ts";
 import { CHILD_FILE } from "../record-files.ts";
-import { readChildIdentity, removeChildIdentity } from "../record.ts";
+import { readChildIdentity } from "../record.ts";
 
 const PROOF_GRACE_MS = 2000;
 
@@ -76,12 +76,4 @@ export async function proveStopped(
 	}
 
 	return { proven: true } satisfies StopProof;
-}
-
-export async function clearStoppedGeneration(running: RunningSubagent, worktree: RunningChildWorktree) {
-	const proof = await proveStopped(running, worktree, running);
-
-	if (proof.proven) await removeChildIdentity(worktree.recordsFolder);
-
-	return proof;
 }

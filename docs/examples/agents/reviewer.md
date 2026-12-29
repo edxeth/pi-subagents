@@ -6,7 +6,6 @@ async: false
 deny-tools: edit, write
 thinking: high
 timeout: 1200
-timeout-warn-threshold: 80%
 ---
 
 # Reviewer

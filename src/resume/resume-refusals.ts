@@ -21,9 +21,9 @@ function assertModelMayResume(sessionFile: string) {
 	const timedOut = readSubagentTimeoutSidecar(sessionFile);
 
 	if (!timedOut?.blocksResume) return;
-	const limitDescription = timedOut.kind === "idle-timeout" ? "limit for time without output" : "time limit";
+	const limitDescription = timedOut.kind === "idle-timeout" ? "limit for time without activity" : "time limit";
 	throw new Error(
-		`The system stopped this sub-agent because it went past its ${limitDescription}. ` +
+		`This sub-agent's run was ended by its ${limitDescription}. ` +
 			"Its agent file does not allow a resume after that. Start a new sub-agent with a smaller task instead.",
 	);
 }

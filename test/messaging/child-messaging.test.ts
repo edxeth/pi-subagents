@@ -23,7 +23,6 @@ const CHILD_KEYS = [
 	"PI_SUBAGENT_AGENT",
 	"PI_DENY_TOOLS",
 	"PI_SUBAGENT_AUTO_EXIT",
-	"PI_SUBAGENT_TIMEOUT_WRAP_UP",
 	"PI_SUBAGENT_DISABLE_MESSAGING",
 	"PI_SUBAGENT_MESSAGE_TO",
 	"PI_SUBAGENT_MESSAGE_FROM",
@@ -161,7 +160,7 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 		assert.equal(noParent.tool?.promptSnippet, "Send a short note or request to a running subagent.");
 	});
 
-	void it("is absent with messaging off, when denied, under message-to: none, in the wrap-up run, in a verifier attempt, and with nobody to reach", () => {
+	void it("is absent with messaging off, when denied, under message-to: none, in a verifier attempt, and with nobody to reach", () => {
 		const sessionFile = childSessionFile();
 		const parent = "/s/parent.jsonl.inbox";
 		const attempt = childSessionFile();
@@ -171,7 +170,6 @@ void describe("a child messages its parent (ADR 0006, ticket 04)", () => {
 			childEnv(sessionFile, parent, { PI_SUBAGENT_DISABLE_MESSAGING: "1" }),
 			childEnv(sessionFile, parent, { PI_DENY_TOOLS: "subagent,subagent_message" }),
 			childEnv(sessionFile, parent, { PI_SUBAGENT_MESSAGE_TO: "none", PI_DENY_TOOLS: "" }),
-			childEnv(sessionFile, parent, { PI_SUBAGENT_TIMEOUT_WRAP_UP: "1" }),
 			childEnv(attempt, parent),
 			childEnv(sessionFile, ""),
 		]) {

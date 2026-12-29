@@ -538,17 +538,6 @@ void describe("agent launch configuration", () => {
 		assert.deepEqual(sessionLaunchArgsFor(defaults), ["--session", "child.jsonl"]);
 	});
 
-	void it("keeps an ephemeral timeout-warned child persisted only for its internal wrap-up", () => {
-		assert.deepEqual(
-			sessionLaunchArgsFor({
-				noSession: true,
-				timeout: 60,
-				timeoutWarnThreshold: "80%",
-			}),
-			["--session", "child.jsonl"],
-		);
-	});
-
 	void it("passes an agent's flags frontmatter to the child's command line, and nothing for an agent without it", () => {
 		const dir = createTestDir();
 		mkdirSync(join(dir, "agents"));

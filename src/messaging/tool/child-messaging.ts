@@ -1,9 +1,4 @@
-import {
-	childMaySpawn,
-	isInteractiveChild,
-	isWrapUpRun,
-	launchedParent,
-} from "../../launch-contract/child-launch-env.ts";
+import { childMaySpawn, isInteractiveChild, launchedParent } from "../../launch-contract/child-launch-env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { messageFamily } from "../message-family.ts";
 import { installMessageReceiver } from "../message-receiver.ts";
@@ -34,10 +29,7 @@ export function installChildMessaging(
 	const spawns = childMaySpawn(deniedTools);
 
 	const sends =
-		!isWrapUpRun(env) &&
-		!deniedTools.includes(SUBAGENT_MESSAGE_TOOL_NAME) &&
-		messageTo !== "none" &&
-		(parent !== undefined || spawns);
+		!deniedTools.includes(SUBAGENT_MESSAGE_TOOL_NAME) && messageTo !== "none" && (parent !== undefined || spawns);
 
 	if (sends || messageFrom !== "none") installChildMessageRulesSection(pi);
 

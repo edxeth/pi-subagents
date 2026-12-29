@@ -1,32 +1,25 @@
-import { existsSync } from "node:fs";
 import { consumeSubagentExitSignal } from "../../session/exit-sidecar.ts";
 import {
 	createProcessGroupInspector,
 	type ProcessGroupInspectorOptions,
 } from "../../process/process-group-liveness.ts";
-import {
-	createGroupStop,
-	isRefusedSignalError,
-	STOP_ESCALATION_MS,
-	stopChildGroup,
-} from "../../process/process-group-stop.ts";
-import { getEntries, getEntryCount, readSessionEntryLike, type SubagentOutput } from "../../session/session.ts";
+import { createGroupStop, isRefusedSignalError, STOP_ESCALATION_MS } from "../../process/process-group-stop.ts";
+import { getEntries, readSessionEntryLike, type SubagentOutput } from "../../session/session.ts";
 import type { RunningSubagent } from "../../types.ts";
 import { hasRunOpenMarker } from "../run-open-marker.ts";
-import { limitStopsProcess } from "../timeout/timeout-budget.ts";
 import { createDeadlineClock } from "./deadline-clock.ts";
 import {
 	cancelledExitResult,
+	childAsked,
 	exitResult,
 	hasTranscript,
-	keepsTranscript,
 	type RunExit,
 	spawnFailureResult,
 } from "./run-result.ts";
-import { type Generation, type GenerationOutcome, type RunWatchRuntime, watchRun } from "./run-watch.ts";
+import { type RunEnd, watchRun } from "./run-watch.ts";
 import { getTerminalAssistantSummary, shouldReapStableTerminalSummary } from "./terminal-summary.ts";
 
-export interface BackgroundWatchRuntime extends RunWatchRuntime {
+export interface BackgroundWatchRuntime {
 	terminateBackgroundChildProcess(running: RunningSubagent, signal: NodeJS.Signals): void;
 }
 
@@ -42,9 +35,11 @@ const STABLE_REPORT_MS = 1000;
 // WARNING: herdr-core reports a hosted child's exit a moment after its process group ended (src/mux/herdr-core-process.ts), and the exit code and output tail come only with that report: settling at the dead group loses both.
 const HOSTED_EXIT_REPORT_GRACE_MS = 5000;
 
-function readTerminalSummary(running: RunningSubagent, generationEntryCount: number) {
+function readTerminalSummary(running: RunningSubagent) {
 	try {
-		const entries = getEntries(running.sessionFile).slice(generationEntryCount).map(readSessionEntryLike);
+		const entries = getEntries(running.sessionFile)
+			.slice(running.launchEntryCount ?? 0)
+			.map(readSessionEntryLike);
 
 		return getTerminalAssistantSummary(entries) || null;
 	} catch {
@@ -53,14 +48,14 @@ function readTerminalSummary(running: RunningSubagent, generationEntryCount: num
 	}
 }
 
-function createStableReportCheck(running: RunningSubagent, generationEntryCount: number) {
+function createStableReportCheck(running: RunningSubagent) {
 	let report: string | null = null;
 	let seenAt = 0;
 
 	return () => {
-		if (!shouldReapStableTerminalSummary(running) || !keepsTranscript(running)) return false;
+		if (!shouldReapStableTerminalSummary(running) || running.noSession) return false;
 
-		const current = hasRunOpenMarker(running.sessionFile) ? null : readTerminalSummary(running, generationEntryCount);
+		const current = hasRunOpenMarker(running.sessionFile) ? null : readTerminalSummary(running);
 
 		if (current === undefined) return false;
 
@@ -92,28 +87,27 @@ function streamOutput(running: RunningSubagent, exitCode: number) {
 	return { summary, summarySource: "runtime" } satisfies SubagentOutput;
 }
 
-function watchProcessGeneration(
+function watchProcess(
 	running: RunningSubagent,
 	runtime: BackgroundWatchRuntime,
 	options: BackgroundWatchOptions,
-	generation: Generation,
-	generationEntryCount: number,
+	cancelled: AbortSignal,
+	detached: AbortSignal,
 ) {
 	const child = running.childProcess;
 
 	if (!child) throw new Error("A background watch needs a launched child process.");
-	const { cancelled, detached } = generation;
 	const groupPid = child.pid;
 	const inspector = createProcessGroupInspector(options);
-	const reportIsStable = createStableReportCheck(running, generationEntryCount);
+	const reportIsStable = createStableReportCheck(running);
 	running.terminalSummaryReaped = false;
 
-	return new Promise<GenerationOutcome>((resolve) => {
+	return new Promise<RunEnd>((resolve) => {
 		let settled = false;
 		let exited: RunExit | undefined;
 		let deadGroupSeenAt: number | undefined;
 
-		const finish = (outcome: GenerationOutcome) => {
+		const finish = (end: RunEnd) => {
 			settled = true;
 			clearInterval(poll);
 			clock.dispose();
@@ -122,7 +116,7 @@ function watchProcessGeneration(
 			detached.removeEventListener("abort", onDetach);
 			child.removeListener("exit", onExit);
 			child.removeListener("error", onError);
-			resolve(outcome);
+			resolve(end);
 		};
 
 		const takeExit = (code: number | null) => {
@@ -131,7 +125,7 @@ function watchProcessGeneration(
 			return {
 				code,
 				record,
-				childAsked: record?.reason === "ping",
+				childAsked: childAsked(running, record),
 				withoutReport: (exitCode: number) => streamOutput(running, exitCode),
 			} satisfies RunExit;
 		};
@@ -141,14 +135,10 @@ function watchProcessGeneration(
 
 			if (!groupStopped) running.timeoutKillFailed = true;
 
-			finish(
-				generation.end({
-					childAsked: exit.childAsked,
-					processesMayRun: !groupStopped,
-					result: () =>
-						cancelled.aborted ? cancelledExitResult(running, exit, groupStopped) : exitResult(running, exit),
-				}),
-			);
+			finish({
+				kind: "result",
+				result: cancelled.aborted ? cancelledExitResult(running, exit, groupStopped) : exitResult(running, exit),
+			});
 		};
 
 		const groupKnownStopped = () => !groupPid || inspector.knownStopped(groupPid);
@@ -173,7 +163,7 @@ function watchProcessGeneration(
 			if (!stop.started()) stop.terminate();
 		};
 
-		const clock = createDeadlineClock(running, stopForLimit, stopForLimit);
+		const clock = createDeadlineClock(running, stopForLimit);
 
 		const awaitsHostedExitReport = () => {
 			if (!running.hostedTerminal || child.exitCode !== null || child.signalCode !== null) return false;
@@ -193,7 +183,7 @@ function watchProcessGeneration(
 		const poll = setInterval(() => {
 			clock.tick();
 
-			if (!settled && !settleIfGroupIsGone() && !limitStopsProcess(running) && reportIsStable()) {
+			if (!settled && !settleIfGroupIsGone() && !running.timeoutExpiry && reportIsStable()) {
 				// WARNING: record before signalling: the exit callback may run synchronously.
 				running.terminalSummaryReaped = true;
 				runtime.terminateBackgroundChildProcess(running, "SIGTERM");
@@ -205,7 +195,7 @@ function watchProcessGeneration(
 		const onExit = (code: number | null) => {
 			const exit = takeExit(code);
 
-			if ((!limitStopsProcess(running) && !cancelled.aborted) || groupKnownStopped()) {
+			if ((!running.timeoutExpiry && !cancelled.aborted) || groupKnownStopped()) {
 				settle(exit, true);
 
 				return;
@@ -234,27 +224,5 @@ export function watchBackgroundSubagentWithRuntime(
 	signal: AbortSignal,
 	options: BackgroundWatchOptions = {},
 ) {
-	let generationEntryCount = running.launchEntryCount ?? 0;
-
-	return watchRun(running, runtime, signal, {
-		detachesDuringRestart: true,
-		async watchGeneration(generation) {
-			const outcome = await watchProcessGeneration(running, runtime, options, generation, generationEntryCount);
-
-			if (outcome.kind === "restart") {
-				generationEntryCount = existsSync(running.sessionFile) ? getEntryCount(running.sessionFile) : 0;
-			}
-
-			return outcome;
-		},
-		async stopStarted() {
-			const stopped = await stopChildGroup(running.childProcess, {
-				inspector: createProcessGroupInspector(options),
-				send: (stopSignal) => runtime.terminateBackgroundChildProcess(running, stopSignal),
-				escalationMs: options.timeoutKillEscalationMs ?? STOP_ESCALATION_MS,
-			});
-
-			if (!stopped) running.timeoutKillFailed = true;
-		},
-	});
+	return watchRun(running, (detached) => watchProcess(running, runtime, options, signal, detached));
 }

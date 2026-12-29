@@ -14,7 +14,8 @@ import { filterToolNames, getDeniedToolNames, shouldRegisterSubagentDone } from 
 import { installSubagentContextReminders } from "./context-reminders.ts";
 import { registerDoneTool } from "./done-tool.ts";
 import { installExitSignal, requestShutdown, type ShutdownContext } from "./exit-signal.ts";
-import { installChildProgressStamp } from "./child-progress-stamp.ts";
+import { installChildLimits } from "./limits/child-limits.ts";
+import type { LimitClock } from "./limits/limit-clock.ts";
 import { installChildStateRecorder } from "../child-state/child-state-recorder.ts";
 import { installRunOpenMarker } from "../child-run/run-open-marker.ts";
 import { installEphemeralSessionExit } from "../child-run/ephemeral-session.ts";
@@ -37,6 +38,7 @@ import { paneIdentityLine } from "./pane-identity.ts";
 
 export interface SubagentDoneRuntime {
 	exit?: (code: number) => void;
+	limitClock?: LimitClock;
 }
 
 export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRuntime = {}) {
@@ -48,7 +50,6 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 	const contextReminders = installSubagentContextReminders(pi);
 	installSubagentTimeoutReminders(pi);
 	registerHostedTerminalStatus(pi);
-	installChildProgressStamp(pi);
 	installChildStateRecorder(pi, RECORDED_SESSION_WORK);
 	installRunOpenMarker(pi);
 	installEphemeralSessionExit();
@@ -112,8 +113,18 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 		return { needsInput };
 	};
 
-	if (autoExit) installAutoExit(pi, { exitSignal, recovery, questions, waits, isInteractive, endRun });
-	else if (isInteractive) installAttendedAnswerHold(pi, waits);
+	const autoExiting = autoExit
+		? installAutoExit(pi, { exitSignal, recovery, questions, waits, isInteractive, endRun })
+		: undefined;
+
+	if (!autoExiting && isInteractive) installAttendedAnswerHold(pi, waits);
+
+	installChildLimits(pi, {
+		exitSignal,
+		waits,
+		closesWhenDone: () => autoExiting !== undefined && !autoExiting.operatorHolds(),
+		clock: runtime.limitClock,
+	});
 
 	if (shouldRegisterSubagentDone(denied, isInteractive)) registerDoneTool(pi, endRun);
 }
