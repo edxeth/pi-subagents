@@ -3,6 +3,7 @@ import { publishRunningSubagentCount } from "../../src/child-run/nested-lifecycl
 import { listForegroundCalls } from "../../src/child-state/foreground-bash-calls.ts";
 import { LIMIT_MESSAGE_TYPE } from "../../src/child/limits/limit-message.ts";
 import { type BackgroundJob, listJobs, stopJob } from "../../src/jobs/background-jobs.ts";
+import { interruptPending } from "../../src/messaging/run-interrupt.ts";
 import { recordOpenQuestion, setWaitingForAnswer } from "../../src/messaging/questions/open-question.ts";
 import { assert, createDeferred, describe, it } from "../support/index.ts";
 import { eventually, jobsReach } from "../support/job-waits.ts";
@@ -493,6 +494,27 @@ void describe("a subagent whose session stands still at its idle limit (ADR 0012
 		await prompting;
 		await eventually(() => h.shutdowns() === 2, "the pane's own end after the run that went on");
 		assert.equal(h.limitMessages().length, 1);
+	});
+
+	void it("cancels the summary of a /tree jump, which is no run whose end could take a message", async (t) => {
+		const h = await limitedChildSession(t, (_request, index) => (index === 2 ? SILENT : done("Ready.")), {
+			...IDLE,
+			pane: { autoExit: false },
+		});
+
+		await h.session.prompt("Hello.");
+		const target = h.session.sessionManager.getLeafId();
+
+		assert.ok(target);
+		await h.session.prompt("Try it the other way.");
+		const jumping = h.session.navigateTree(target, { summarize: true });
+
+		await h.until(() => h.requests.length === 3);
+		await passesTwoLimits(h);
+		h.clock.skip(IDLE_SECONDS);
+		assert.equal((await jumping).cancelled, true);
+		assert.equal(interruptPending(), false, "the operator's next Escape is not taken for the runtime's");
+		assert.equal(await signs(h), true);
 	});
 
 	for (const { autoExit, requests, what } of [
