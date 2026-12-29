@@ -166,7 +166,7 @@ The open run of a print-mode (`pi -p` or `--mode json`) parent while children it
 _Avoid_: Settle hold, keep-alive.
 
 **Moved job**:
-A background job made from a `bash` call that already ran in the foreground, when the session's direct parent (`subagent_message` kind `background`) or the operator (`/jobs`) asked for it, or when the subagent's own idle limit passed while the call was silent (ADR 0012): the command Pi's `bash` started goes on, the call returns, and the exit message comes later. It has no process id, no crash record, no leftover report and no log cap; its log is Pi's latest output snapshot; a graceful end of its session stops it, while any forced end of the Pi process (a SIGKILL, also the one pi-subagents itself sends when a subagent it stops does not exit within its grace period, a crash, the OOM killer) can leave the command running, with no crash record (ADR 0011).
+A background job made from a `bash` call that already ran in the foreground, when the session's direct parent (`subagent_message` kind `background`) or the operator (`/jobs`) asked for it, or when the subagent's own idle limit passed while the call ran (ADR 0012): the command Pi's `bash` started goes on, the call returns, and the exit message comes later. It has no process id, no crash record, no leftover report and no log cap; its log is Pi's latest output snapshot; a graceful end of its session stops it, while any forced end of the Pi process (a SIGKILL, also the one pi-subagents itself sends when a subagent it stops does not exit within its grace period, a crash, the OOM killer) can leave the command running, with no crash record (ADR 0011).
 _Avoid_: Yield (ADR 0008's rejected automatic move).
 
 **Wake-up**:
@@ -174,7 +174,7 @@ The message a child session's own runtime gives its agent when the idle limit pa
 _Avoid_: Nudge, timeout warning.
 
 **Sign of life**:
-The mark a child session leaves each time it handled its idle limit or found that it waits for something legitimate. A parent session stops an idle child only when these marks stop.
+The mark a child session leaves while it is active, and each time it handled its idle limit or found that it waits for something legitimate. A parent session stops an idle child only when these marks stop.
 _Avoid_: Heartbeat, progress.
 
 **Report phase**:

@@ -8,7 +8,7 @@ Decision: a subagent acts on its own limits inside its own process. The runtime 
 
 ## The idle limit, in the subagent
 
-The clock restarts at a finished assistant message, a model stream update, a tool call's start or end, and output of a running foreground call. Output alone counts for at most three limits per call, so an endless printer is not active for ever. Output of a background job never restarts it.
+The clock restarts at a finished assistant message, a model stream update, a tool call's start or end, and output of a running foreground call. It also restarts at the start of a run or a model request, the end of a compaction and a closed dialog, so that a request after a long wait gets its full limit. Output alone counts for at most three limits per call, so an endless printer is not active for ever. Output of a background job never restarts it.
 
 When the limit passes, the runtime does the first of these that applies, and sends the agent a message, drawn as a card, that names what was silent, for how long, and what the runtime did:
 
@@ -23,7 +23,7 @@ Wake-ups are counted per subject: the call, the job or the model request. Assist
 
 ## Signs of life
 
-Each time the idle limit passes and the subagent has acted, or has found that it waits for something legitimate, it writes a new progress stamp. It also writes one at each limit of a standstill before its abort (6). It writes none when an abort ended nothing, after three aborted model requests in a row, or when a standstill comes back after its abort before a model request completed.
+Whatever restarts the clock also writes a progress stamp, at most one per second. Without that, a model that streams for longer than the limit would look frozen. Each time the idle limit passes and the subagent has acted, or has found that it waits for something legitimate, it writes a new progress stamp. It also writes one at each limit of a standstill before its abort (6). It writes none when an abort ended nothing, after three aborted model requests in a row, or when a standstill comes back after its abort before a model request completed.
 
 The parent's idle clock is only a watchdog on that stamp. `src/launch-contract/limit-instants.ts` holds every instant that both processes use. At the limit plus a margin (the smaller of 60 s and 20% of the limit) without a new stamp, it alerts the parent agent. The alert does not draw on the idle alert allowance and does not depend on `idle-alert`. When a second full limit passes without a stamp, it stops the process as an idle-timeout. That limit counts only time in which the parent itself ran, so a computer that slept does not end healthy subagents. That stop does not depend on the alert reaching anyone: a parent in a sync wait, one without alerts, and one the operator stopped with Escape all get the result.
 

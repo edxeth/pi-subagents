@@ -135,9 +135,9 @@ Guides: [Limit a child's time and context](../limits.md), [See what your childre
 | Field | Values | Default | Effect |
 | --- | --- | --- | --- |
 | `timeout` | Whole seconds, 1 or more | No limit | Ends the child's run after this long, waits included. For the last 2 minutes, or the last fifth of a limit under 10 minutes, the child can only write its report. |
-| `idle-timeout` | Whole seconds, 1 or more | No limit | Wakes the child after this long without activity. A silent `bash` command moves to the background, and any other silent action is cancelled. The child is stopped only when it no longer reacts. Does not limit how long a busy child works. |
-| `timeout-warn-threshold` | `true`, `false`, or `1%` to `99%` | `80%` | Needs `timeout`. At this share of it, tells the child how much time is left. Stops nothing. `true` means `80%`, and `false` turns the message off. |
-| `on-timeout` | `report`, `block-resume` | `report` | With `block-resume`, the parent cannot resume a child that a limit stopped, or one that wrote its report in the time that `timeout` keeps for it. |
+| `idle-timeout` | Whole seconds, 1 or more | No limit | Wakes the child after this long without activity. A silent `bash` command moves to the background, and any other silent action is cancelled. The child is stopped only if it then shows [no sign of life](../limits.md#when-a-child-is-frozen) for a second limit. Does not limit how long a busy child works. |
+| `timeout-warn-threshold` | `true`, `false`, or `1%` to `99%` | `80%` | Needs `timeout`. At this share of it, tells the child how much time is left. Stops nothing. No message comes if the time for the report starts first, as it does at `80%` of a limit of 10 minutes or less. `true` means `80%`, and `false` turns the message off. |
+| `on-timeout` | `report`, `block-resume` | `report` | With `block-resume`, the parent cannot resume a child that a limit stopped, or one that ended in the time that `timeout` keeps for its report. |
 | `context-warn-threshold` | `off`, or `1%` to `99%` | `off` | Tells the child to finish and report when its conversation fills this share of what the model can read at once. Up to two more warnings follow. |
 | `context-warn-step` | `1%` to `99%` | `5%` | Percentage points between two of these warnings. |
 | `report-context-usage` | `true`, `false` | `true` | `false` leaves the child's final context usage out of the report. |
@@ -169,7 +169,7 @@ With these fields, one launch makes several attempts at the same task, and a sec
 
 The attempts run in the background, each in its own worktree. They keep running when the parent closes, and time limits do not stop them. An agent with `no-session: true` does not launch.
 
-Ignored fields: `mode`, `worktree`, `auto-exit`, `parent-close-policy`, `timeout`, `idle-timeout`, `timeout-warn-threshold`, `spawning`, `message-to`, `message-from`
+Ignored fields: `mode`, `worktree`, `auto-exit`, `parent-close-policy`, `timeout`, `idle-timeout`, `timeout-warn-threshold`, `on-timeout`, `spawning`, `message-to`, `message-from`
 
 | Field | Values | Default | Effect |
 | --- | --- | --- | --- |

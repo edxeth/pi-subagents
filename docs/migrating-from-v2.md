@@ -119,7 +119,7 @@ Compare each hit with these tables. Most hits need no change.
 | An agent named `none`, `all`, `root`, `parent`, `children`, `siblings`, `ancestors`, or `descendants`. Without `name`, the file name counts. | Rename the agent, also in `spawning`, `visible-to`, prompts, and context files. | **Ask** for the new name |
 | A field that starts with `message` or `observ`, except `message-to` and `message-from` | Put `# ` in front of the line. Version 2 ignored it. | **You** |
 | `message-to`, `message-from`, `idle-alert`, `reply-deadline`, or `worktree`. Every such line is from version 2, unless your notes say that you added it or the owner says so. Do not ask. | Put `# ` in front of the line. The line then does nothing, as in version 2. Without the `#`, version 3 would start to use it. | **You** |
-| `timeout-warn-threshold` with a value other than `true`, `false`, or `1%` to `99%` | Write `false`. Version 2 ignored the wrong value and gave no warning. | **You** |
+| `timeout-warn-threshold` with a value other than `true`, `false`, or a number from 1 to 99, with or without `%` | Write `false`. Version 2 ignored the wrong value and gave no warning. | **You** |
 
 ### Values that stop a launch
 
