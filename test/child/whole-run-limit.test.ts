@@ -1,10 +1,16 @@
 import { outstandingWork } from "../../src/child-run/outstanding-work.ts";
 import { listJobs } from "../../src/jobs/background-jobs.ts";
 import { recordOpenQuestion, settlementOf } from "../../src/messaging/questions/open-question.ts";
-import { assert, describe, it } from "../support/index.ts";
+import { assert, createDeferred, describe, it } from "../support/index.ts";
 import { eventually } from "../support/job-waits.ts";
 import { limitedChildSession, TIMEOUT_SECONDS } from "../support/limited-child-session.ts";
-import { bashCall, done, type ModelScript, SILENT, waitingCommand } from "../support/movable-bash-session.ts";
+import {
+	bashCall,
+	done,
+	type ModelScript,
+	type ScriptedReply,
+	waitingCommand,
+} from "../support/movable-bash-session.ts";
 import type { RunningSubagent } from "../../src/types.ts";
 
 const REPORT_PHASE_SECONDS = 120;
@@ -129,19 +135,27 @@ void describe("the report phase of a subagent (ADR 0012)", () => {
 	});
 
 	void it("asks a run that waits for its model without cancelling the request", async (t) => {
-		const h = await limitedChildSession(t, (_request, index) => (index === 0 ? SILENT : done("FINAL REPORT")), {
-			...TIMED,
-			idleSeconds: 10 * TIMEOUT_SECONDS,
-		});
+		const answer = createDeferred<ScriptedReply>();
+
+		const h = await limitedChildSession(
+			t,
+			(_request, index) => (index === 0 ? answer.promise : done("FINAL REPORT")),
+			TIMED,
+		);
 
 		const prompting = h.session.prompt("Think.");
 
 		await h.until(() => h.requests.length === 1);
 		h.clock.skip(TO_REPORT_PHASE);
 		await new Promise((resolve) => setImmediate(resolve));
-		assert.equal(h.aborts(), 0);
-		await h.session.abort();
+		answer.resolve([bashCall("late", "touch late")]);
 		await prompting;
+		assert.equal(h.aborts(), 0);
+		assert.equal(h.limitMessages().length, 1);
+		assert.equal(h.exists("late"), false);
+		assert.equal(h.requests.length, 2);
+		assert.match(JSON.stringify(h.requests[1]?.messages), /Tool calls are refused from now on/);
+		assert.equal(h.exitRecord()?.reason, "done");
 	});
 
 	void it("stops the jobs of a held run and does not hold the run after the report", async (t) => {

@@ -228,6 +228,17 @@ void describe("a subagent at its idle limit (ADR 0012)", () => {
 		assert.notEqual(h.stamp(), withheld, "the completed request is a sign of life again");
 	});
 
+	void it("leaves an attempt of the verifier alone, which ignores limits", async (t) => {
+		const h = await limitedChildSession(t, () => SILENT, { ...IDLE, verifierAttempt: true });
+		const prompting = h.session.prompt("Think.");
+
+		await h.until(() => h.requests.length === 1);
+		assert.equal(await signs(h), false);
+		assert.equal(h.aborts(), 0);
+		await h.session.abort();
+		await prompting;
+	});
+
 	void it("does not take an abort by the runtime for an operator takeover: the pane still closes itself", async (t) => {
 		const h = await limitedChildSession(t, (_request, index) => (index === 0 ? SILENT : done("went on")), {
 			...IDLE,

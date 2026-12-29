@@ -42,7 +42,10 @@ export interface FailedReply {
 	errorMessage: string;
 }
 
-export type ModelScript = (request: TranscriptContext, index: number) => ScriptedReply | FailedReply | typeof SILENT;
+export type ModelScript = (
+	request: TranscriptContext,
+	index: number,
+) => ScriptedReply | FailedReply | typeof SILENT | Promise<ScriptedReply>;
 
 function assistantMessage(content: ScriptedReply, stopReason: AssistantMessage["stopReason"], contextTokens = 1) {
 	return {
@@ -93,14 +96,22 @@ function failedReply({ errorMessage }: FailedReply) {
 }
 
 function assistantReply(content: ScriptedReply, contextTokens: number | undefined) {
-	const stopReason = content.some((block) => block.type === "toolCall") ? "toolUse" : "stop";
-	const message = assistantMessage(content, stopReason, contextTokens);
+	return replyLater(Promise.resolve(content), contextTokens);
+}
+
+function replyLater(reply: Promise<ScriptedReply>, contextTokens?: number) {
 	const stream = new AssistantMessageEventStream();
 
-	queueMicrotask(() => {
+	const send = async () => {
+		const content = await reply;
+		const stopReason = content.some((block) => block.type === "toolCall") ? "toolUse" : "stop";
+		const message = assistantMessage(content, stopReason, contextTokens);
+
 		stream.push({ type: "done", reason: stopReason === "toolUse" ? "toolUse" : "stop", message });
 		stream.end(message);
-	});
+	};
+
+	void send();
 
 	return stream;
 }
@@ -220,6 +231,8 @@ export async function movableBashSession(t: TestContext, script: ModelScript, op
 						changed();
 						const index = requests.length - 1;
 						const reply = script(context, index);
+
+						if (reply instanceof Promise) return replyLater(reply);
 
 						if (reply === SILENT) return silentUntilAborted(streamOptions?.signal);
 

@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
@@ -11,6 +11,7 @@ import { installSubagentDone } from "../../src/child/subagent-done.ts";
 import { reopenJobAdmission } from "../../src/jobs/background-jobs.ts";
 import { consumeSubagentExitSignal } from "../../src/session/exit-sidecar.ts";
 import { readSubagentProgressSidecar } from "../../src/session/progress-sidecar.ts";
+import { getVerifierAttemptSidecarPath } from "../../src/session/verifier-attempt-marker.ts";
 import { createTestDir } from "./fixture-kit.ts";
 import { type ModelScript, type MovableBashOptions, movableBashSession } from "./movable-bash-session.ts";
 import { resetRuntimeSlots } from "./runtime-slots.ts";
@@ -67,6 +68,7 @@ export interface LimitedChildOptions {
 	warnThreshold?: string;
 	blocksResume?: boolean;
 	noSession?: boolean;
+	verifierAttempt?: boolean;
 	pane?: { autoExit: boolean };
 	extra?: ExtensionFactory[];
 	recovery?: MovableBashOptions["recovery"];
@@ -97,6 +99,8 @@ export async function limitedChildSession(t: TestContext, script: ModelScript, o
 	const clock = new SkippingClock();
 	const env = childEnvironment(sessionFile, options, clock.now());
 	let shutdowns = 0;
+
+	if (options.verifierAttempt) writeFileSync(getVerifierAttemptSidecarPath(sessionFile), "{}");
 
 	Object.assign(process.env, env);
 
