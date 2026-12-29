@@ -15,6 +15,7 @@ import { installSubagentContextReminders } from "./context-reminders.ts";
 import { registerDoneTool } from "./done-tool.ts";
 import { installExitSignal, requestShutdown, type ShutdownContext } from "./exit-signal.ts";
 import { installChildLimits } from "./limits/child-limits.ts";
+import { operatorHoldsPane } from "./limits/limits-state.ts";
 import type { LimitClock } from "./limits/limit-clock.ts";
 import { installChildStateRecorder } from "../child-state/child-state-recorder.ts";
 import { installRunOpenMarker } from "../child-run/run-open-marker.ts";
@@ -122,7 +123,9 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 	installChildLimits(pi, {
 		exitSignal,
 		waits,
-		closesWhenDone: () => autoExiting !== undefined && !autoExiting.operatorHolds(),
+		closesWhenDone: () => autoExiting !== undefined && !operatorHoldsPane(),
+		// WARNING: auto-exit itself, which recovers a failed request, forgets the operator's hold at a /reload; the limits do not.
+		recoversErrors: () => autoExiting !== undefined && !autoExiting.operatorHolds(),
 		clock: runtime.limitClock,
 	});
 

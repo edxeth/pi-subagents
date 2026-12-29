@@ -783,6 +783,33 @@ void describe("a subagent that waits for something legitimate at its idle limit 
 		await prompting;
 	});
 
+	void it("leaves a pane that the operator holds alone after a /reload too, until /auto-exit gives it back", async (t) => {
+		const h = await limitedChildSession(
+			t,
+			(_request, index) => (index === 0 ? [bashCall("call-1", waitingCommand("go"))] : done()),
+			{ ...IDLE, pane: { autoExit: true } },
+		);
+
+		const prompting = h.session.prompt("Run it.", { source: "extension" });
+
+		await h.running();
+		await nextWakeUp(h, 1);
+		await prompting;
+		await h.session.prompt("I look at it myself.");
+		await h.session.reload();
+
+		for (const limit of ["first", "second", "third"]) {
+			// oxlint-disable-next-line no-await-in-loop -- each limit follows the one before it
+			assert.equal(await signs(h), true, `the ${limit} limit after the /reload`);
+		}
+
+		assert.equal(h.limitMessages().length, 1, "only the message of the move");
+		assert.equal(listJobs()[0]?.state, "running");
+		await h.session.prompt("/auto-exit");
+		assert.match(await nextWakeUp(h, 2), /wake-up 2 of 3/);
+		h.release("go");
+	});
+
 	void it("leaves an idle pane without auto-exit to its operator, also while a job runs", async (t) => {
 		const h = await limitedChildSession(
 			t,

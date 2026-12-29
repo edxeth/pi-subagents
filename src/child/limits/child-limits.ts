@@ -21,6 +21,7 @@ export interface ChildLimitsDeps {
 	exitSignal: Pick<ExitSignal, "finish" | "fail">;
 	waits: Pick<AnswerWaits, "deadlineOf">;
 	closesWhenDone: () => boolean;
+	recoversErrors: () => boolean;
 	clock?: LimitClock;
 }
 
@@ -86,7 +87,8 @@ export function installChildLimits(pi: ExtensionAPI, deps: ChildLimitsDeps) {
 					warnThreshold,
 					now,
 					exitSignal: deps.exitSignal,
-					recoversErrors: deps.closesWhenDone,
+					closesWhenDone: deps.closesWhenDone,
+					recoversErrors: deps.recoversErrors,
 					wake,
 					note,
 				});

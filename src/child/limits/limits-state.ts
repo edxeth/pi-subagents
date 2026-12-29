@@ -23,6 +23,7 @@ export interface ChildLimitsState {
 	inRun: boolean;
 	inLoop: boolean;
 	promptOpen: boolean;
+	operatorHolds: boolean;
 	calls: Map<string, TrackedCall>;
 	requestQuietSince: number;
 	silentRequests: number;
@@ -48,6 +49,7 @@ function emptyState(now: number) {
 		inRun: false,
 		inLoop: false,
 		promptOpen: false,
+		operatorHolds: false,
 		calls: new Map(),
 		requestQuietSince: now,
 		silentRequests: 0,
@@ -68,6 +70,17 @@ export function reportPhaseStarted() {
 	return globalThis.piSubagentsChildLimitsV2?.report !== undefined;
 }
 
+// WARNING: auto-exit reports each takeover and release here, because its own flag does not survive a /reload.
+export function noteOperatorHold(holds: boolean) {
+	const state = globalThis.piSubagentsChildLimitsV2;
+
+	if (state) state.operatorHolds = holds;
+}
+
+export function operatorHoldsPane() {
+	return globalThis.piSubagentsChildLimitsV2?.operatorHolds === true;
+}
+
 // WARNING: another session of this process (/new, /resume) keeps the wake-up counts and the report phase: the jobs and the whole-run limit belong to the process.
 export function startSessionState(state: ChildLimitsState, now: number) {
 	state.clockFrom = now;
@@ -75,6 +88,7 @@ export function startSessionState(state: ChildLimitsState, now: number) {
 	state.inRun = false;
 	state.inLoop = false;
 	state.promptOpen = false;
+	state.operatorHolds = false;
 	state.calls.clear();
 	state.requestQuietSince = now;
 	state.silentRequests = 0;

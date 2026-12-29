@@ -25,6 +25,7 @@ export interface WholeRunLimitDeps {
 	warnThreshold: number | null;
 	now: () => number;
 	exitSignal: Pick<ExitSignal, "finish" | "fail">;
+	closesWhenDone: () => boolean;
 	recoversErrors: () => boolean;
 	wake: (message: LimitMessage) => void;
 	note: (message: LimitMessage) => void;
@@ -93,12 +94,12 @@ export function createWholeRunLimit(pi: ExtensionAPI, deps: WholeRunLimitDeps) {
 		void stopOwnJobs();
 	}
 
-	function warn(ctx: ExtensionContext) {
+	function warn() {
 		state.warned = true;
-		const parkedForPerson = !state.inRun && runningJobCount() === 0 && getPublishedRunningSubagentCount() === 0;
+		const ownWorkRuns = runningJobCount() > 0 || getPublishedRunningSubagentCount() > 0;
 		const message = warningMessage(factsNow());
 
-		if (parkedForPerson && ctx.isIdle()) deps.note(message);
+		if (!state.inRun && !(deps.closesWhenDone() && ownWorkRuns)) deps.note(message);
 		else deps.wake(message);
 	}
 
@@ -121,7 +122,7 @@ export function createWholeRunLimit(pi: ExtensionAPI, deps: WholeRunLimitDeps) {
 
 			const due = warnDueAt();
 
-			if (due !== undefined && now() >= due) warn(ctx);
+			if (due !== undefined && now() >= due) warn();
 		},
 		runStarted(ctx: ExtensionContext) {
 			if (state.report?.asked === false) ask(ctx);

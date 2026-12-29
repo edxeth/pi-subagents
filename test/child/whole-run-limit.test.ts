@@ -66,6 +66,32 @@ void describe("the message at the warn threshold (ADR 0012)", () => {
 		assert.equal(h.aborts(), 0);
 	});
 
+	for (const { autoExit, turns, what } of [
+		{ autoExit: false, turns: 0, what: "starts no turn in a pane that waits for a person" },
+		{ autoExit: true, turns: 1, what: "wakes the agent of a pane that ends by itself" },
+	]) {
+		void it(`${what}, while a job runs`, async (t) => {
+			const h = await limitedChildSession(
+				t,
+				(_request, index) => (index === 0 ? [bashCall("call-1", waitingCommand("go"))] : done()),
+				{ ...TIMED, idleSeconds: TIMEOUT_SECONDS * 0.8 - 60, warnThreshold: "80", pane: { autoExit } },
+			);
+
+			const prompting = h.session.prompt("Run it.");
+
+			await h.running();
+			h.clock.skip(TIMEOUT_SECONDS * 0.8 - 60);
+			await prompting;
+			const requests = h.requests.length;
+
+			h.clock.skip(61);
+			await eventually(() => h.limitMessages().some((text) => text.includes("Nothing was stopped")), "the message");
+			await h.session.waitForIdle();
+			assert.equal(h.requests.length - requests, turns);
+			h.release("go");
+		});
+	}
+
 	void it("does not come without a threshold", async (t) => {
 		const h = await limitedChildSession(
 			t,

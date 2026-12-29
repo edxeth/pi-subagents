@@ -12,7 +12,7 @@ The clock restarts at a finished assistant message, a model stream update, a too
 
 When the limit passes, the runtime does the first of these that applies, and sends the agent a message, drawn as a card, that names what was silent, for how long, and what the runtime did:
 
-1. The subagent waits for a person (an idle pane, an open form), for its parent's answer up to the reply deadline, or for its own running subagents: nothing is done and no message is sent.
+1. The subagent waits for a person (an idle pane, also one that the operator took over before a `/reload`, or an open form), for its parent's answer up to the reply deadline, or for its own running subagents: nothing is done and no message is sent.
 2. A foreground `bash` call runs: it moves to a background job (ADR 0011), addressed by its invocation. The rest of a codemode script does not run, and the message says so.
 3. Another tool call runs, or a `bash` call that cannot be moved: the run is aborted and goes on with the message. Sibling calls end with it.
 4. The model request is silent (state `waiting-model` or `streaming`): it is aborted and the run goes on with the message.
@@ -33,7 +33,7 @@ Limits are times of day, and Node's timers stand still while a Linux computer sl
 
 ## The whole-run limit
 
-- At `timeout-warn-threshold`, now 80% by default whenever `timeout` is set, the agent gets a message. Nothing is cancelled and no tool is taken away. The field no longer applies to `idle-timeout`; `false` turns the message off.
+- At `timeout-warn-threshold`, now 80% by default whenever `timeout` is set, the agent gets a message. Nothing is cancelled and no tool is taken away. In a pane that waits for a person, the message starts no turn, also while a job or a subagent runs. The field no longer applies to `idle-timeout`; `false` turns the message off.
 - The report phase starts at `timeout` minus the smaller of 120 s and 20% of `timeout`. The subagent cancels its running calls, stops its jobs and its own subagents, refuses further tool calls, asks for the final report, and exits after it. The process is the same one; nothing restarts.
 - At `timeout` the parent stops the process if it still runs. No output extends this instant.
 - A run that ends in its report phase is completed, with a note that its time limit ended it. `on-timeout: block-resume` applies to it as to a stopped run.

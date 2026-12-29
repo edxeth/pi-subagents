@@ -9,7 +9,7 @@ import { resumeInboxDelivery, stopInboxDelivery } from "../messaging/receiver-de
 import { interruptPending, settledByInterrupt } from "../messaging/run-interrupt.ts";
 import { SUBAGENT_LAUNCH_TOOL_NAMES } from "../tools/tool-names.ts";
 import type { ExitSignal } from "./exit-signal.ts";
-import { reportPhaseStarted } from "./limits/limits-state.ts";
+import { noteOperatorHold, reportPhaseStarted } from "./limits/limits-state.ts";
 import type { CompactionAbortTakeover } from "./pi-native-recovery.ts";
 import { RECOVERY_NUDGE } from "./provider-error-recovery.ts";
 import {
@@ -98,6 +98,8 @@ export function installAutoExit(pi: ExtensionAPI, deps: AutoExitDeps) {
 	function disableByOperator(ctx: ExtensionContext) {
 		const alreadyDisabled = disabledByOperator;
 		disabledByOperator = true;
+
+		if (isInteractive) noteOperatorHold(true);
 		questions.suppressForcedExit();
 		answerHold.release();
 
@@ -246,6 +248,7 @@ export function installAutoExit(pi: ExtensionAPI, deps: AutoExitDeps) {
 		handler: async (_args, ctx) => {
 			// WARNING: before the guard: the Escape stop survives a /reload, the closure flag below does not.
 			resumeInboxDelivery();
+			noteOperatorHold(false);
 
 			if (!disabledByOperator) {
 				ctx.ui.notify("Auto-exit is already enabled.", "info");
