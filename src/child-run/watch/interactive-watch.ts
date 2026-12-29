@@ -1,5 +1,6 @@
 import { rmSync } from "node:fs";
 import { forgetLauncherLink } from "../../process/launcher-link.ts";
+import { STOP_ESCALATION_MS } from "../../process/process-group-stop.ts";
 import { traceSubagentLaunch } from "../../trace.ts";
 import { consumeSubagentExitSignal } from "../../session/exit-sidecar.ts";
 import type { PollResult } from "../../mux/poll.ts";
@@ -25,23 +26,24 @@ export interface InteractiveWatchRuntime {
 
 const LIMIT_CLOSE_DELAYS_MS = [0, 250, 1000];
 
-async function closePaneForLimit(running: RunningSubagent, runtime: InteractiveWatchRuntime, onFailure: () => void) {
+const LAUNCHER_REPORT_MARGIN_MS = 3000;
+
+async function closePaneForLimit(running: RunningSubagent, runtime: InteractiveWatchRuntime) {
 	const surface = running.surface;
 
-	if (!surface) return;
+	if (!surface) return true;
 
 	for (const [index, delayMs] of LIMIT_CLOSE_DELAYS_MS.entries()) {
 		// oxlint-disable-next-line eslint/no-await-in-loop -- Retry with backoff: each attempt follows the previous delay and failure.
 		if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
 
-		if (running.surface !== surface) return;
+		if (running.surface !== surface) return true;
 
 		try {
 			// oxlint-disable-next-line eslint/no-await-in-loop -- Retry: a new close attempt only follows a failed one.
 			await runtime.closeRunningSurface(running);
-			running.timeoutKillFailed = false;
 
-			return;
+			return true;
 		} catch (error) {
 			traceSubagentLaunch("interactive.timeout.closeFailed", {
 				name: running.name,
@@ -52,8 +54,33 @@ async function closePaneForLimit(running: RunningSubagent, runtime: InteractiveW
 		}
 	}
 
-	running.timeoutKillFailed = true;
-	onFailure();
+	return false;
+}
+
+// WARNING: a closed pane proves no stop: a linked launcher that never reports its child's end would keep the watch, and a parent that waits for it, open for ever.
+function createLimitStop(running: RunningSubagent, runtime: InteractiveWatchRuntime) {
+	let reportTimer: ReturnType<typeof setTimeout> | undefined;
+	let ended = false;
+
+	const settleUnconfirmed = () => {
+		running.timeoutKillFailed = true;
+		running.abortController?.abort();
+	};
+
+	return {
+		async stop() {
+			const closed = await closePaneForLimit(running, runtime);
+
+			if (ended) return;
+
+			if (closed) reportTimer = setTimeout(settleUnconfirmed, STOP_ESCALATION_MS + LAUNCHER_REPORT_MARGIN_MS);
+			else settleUnconfirmed();
+		},
+		dispose() {
+			ended = true;
+			clearTimeout(reportTimer);
+		},
+	};
 }
 
 function removeDoneSentinel(running: RunningSubagent) {
@@ -115,10 +142,11 @@ async function watchPane(
 
 	if (!surface) throw new Error("watchSubagent called on a background agent (no surface)");
 	let limitClosedPane = false;
+	const limitStop = createLimitStop(running, runtime);
 
 	const clock = createDeadlineClock(running, () => {
 		limitClosedPane = true;
-		void closePaneForLimit(running, runtime, () => running.abortController?.abort());
+		void limitStop.stop();
 	});
 
 	try {
@@ -184,6 +212,7 @@ async function watchPane(
 		} satisfies RunEnd;
 	} finally {
 		clock.dispose();
+		limitStop.dispose();
 	}
 }
 

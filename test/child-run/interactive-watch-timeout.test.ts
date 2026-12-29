@@ -1,7 +1,10 @@
 import { existsSync } from "node:fs";
+import { connect } from "node:net";
 import { join } from "node:path";
 import { createDeadlineClock } from "../../src/child-run/watch/deadline-clock.ts";
 import { watchSubagentWithRuntime } from "../../src/child-run/watch/interactive-watch.ts";
+import { followLauncher, forgetLauncherLink, openLauncherLink } from "../../src/process/launcher-link.ts";
+import { STOP_ESCALATION_MS } from "../../src/process/process-group-stop.ts";
 import { writeSubagentExitSidecar } from "../../src/session/exit-sidecar.ts";
 import { writeSubagentProgressSidecar } from "../../src/session/progress-sidecar.ts";
 import { readSubagentTimeoutSidecar } from "../../src/child-run/timeout/timeout-sidecar.ts";
@@ -56,6 +59,58 @@ function makeRunning(sessionFile: string, overrides: Partial<RunningSubagent> = 
 	};
 
 	return runningSubagent;
+}
+
+function launcherReaches(token: string, kind: "linked" | "gone") {
+	return new Promise<void>((resolve) => {
+		const follow = followLauncher(token, (state) => {
+			if (state.kind !== kind) return;
+			follow?.stop();
+			resolve();
+		});
+	});
+}
+
+async function watchLinkedPane(t: TestContext) {
+	const sessionFile = makeSession();
+	const doneSentinelFile = `${sessionFile}.done.txt`;
+	const link = openLauncherLink(doneSentinelFile);
+	assert.ok(link, "the parent opens a launcher link");
+	const linked = launcherReaches(doneSentinelFile, "linked");
+	const launcher = connect(link.socketPath);
+	launcher.write(`${doneSentinelFile}\n`);
+	await linked;
+	t.after(() => {
+		launcher.destroy();
+		forgetLauncherLink(doneSentinelFile);
+	});
+
+	const clock = mockWatchClock(t);
+	const abortController = new AbortController();
+	const closed = createDeferred<void>();
+
+	const watching = watchSubagentWithRuntime(
+		makeRunning(sessionFile, { doneSentinelFile, abortController, timeoutBudget: { timeoutSeconds: 1 } }),
+		{
+			async closeRunningSurface(running) {
+				running.surface = undefined;
+				closed.resolve();
+			},
+		},
+		abortController.signal,
+	);
+
+	await clock.settle(closed.promise, 2000, "the close at the limit");
+
+	return {
+		clock,
+		watching,
+		reportExit: async (status: number) => {
+			const gone = launcherReaches(doneSentinelFile, "gone");
+			launcher.end(`exit ${status}\n`);
+			await gone;
+		},
+	};
 }
 
 void describe("interactive watcher timeout outcome", () => {
@@ -407,6 +462,29 @@ void describe("interactive watcher timeout outcome", () => {
 		assert.equal(result.timedOut, "timeout");
 		assert.equal(result.timeoutKillFailed, true);
 		assert.equal(aborted, true, "an unclosable pane must abort the wait so the poll cannot outlive it");
+	});
+
+	void it("reports an unconfirmed stop when the launcher of a pane closed at its limit never reports an end", async (t) => {
+		const { clock, watching } = await watchLinkedPane(t);
+
+		const result = await clock.settle(watching, 2 * STOP_ESCALATION_MS, "the watch of a silent launcher");
+
+		assert.equal(result.timedOut, "timeout");
+		assert.equal(result.timeoutKillFailed, true);
+		assert.match(result.summary, /Halfway through the sweep\./);
+	});
+
+	void it("reports a confirmed stop when the launcher had to kill the frozen child of a closed pane", async (t) => {
+		const { clock, watching, reportExit } = await watchLinkedPane(t);
+
+		await clock.advance(STOP_ESCALATION_MS);
+		await reportExit(137);
+
+		const result = await clock.settle(watching, 1000, "the watch of an ended launcher");
+
+		assert.equal(result.timedOut, "timeout");
+		assert.equal(result.exitCode, 137);
+		assert.equal(result.timeoutKillFailed, undefined);
 	});
 
 	void it("retries a pane close that failed once, and then reports a confirmed stop", async (t) => {

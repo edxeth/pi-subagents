@@ -10,6 +10,9 @@ const START_GATE_POLL_MS = 25;
 
 const EXIT_REPORT_TIMEOUT_MS = 1000;
 
+// WARNING: keep equal to STOP_ESCALATION_MS (src/process/process-group-stop.ts), which this file cannot import: the parent's pane watch waits that long, plus a margin, for the end this launcher reports.
+const STOP_ESCALATION_MS = 5000;
+
 if (!capsulePath) {
 	process.stderr.write("run-child: missing capsule path\n");
 	process.exit(2);
@@ -169,6 +172,15 @@ const forwardSignals = capsule.forwardSignals !== false;
 
 let child;
 
+let killTimer;
+
+// WARNING: a child with a blocked event loop never handles the signal, and once its pane is closed only this launcher can still end it. Not after SIGINT, which asks for no exit, and not without forwarding: there the parent signals and kills the whole group itself.
+function forwardSignal(signal) {
+	child.kill(signal);
+
+	if (signal !== "SIGINT") killTimer ??= setTimeout(() => child.kill("SIGKILL"), STOP_ESCALATION_MS);
+}
+
 for (const [signal, number] of [
 	["SIGINT", 2],
 	["SIGTERM", 15],
@@ -177,7 +189,7 @@ for (const [signal, number] of [
 	process.on(signal, () => {
 		if (!child) return reportExit(128 + number, () => process.exit(128 + number));
 
-		if (forwardSignals) child.kill(signal);
+		if (forwardSignals) forwardSignal(signal);
 	});
 }
 
@@ -209,6 +221,7 @@ function startChild() {
 	});
 
 	child.on("exit", (code, signal) => {
+		clearTimeout(killTimer);
 		clearProcessId();
 
 		if (signal) {

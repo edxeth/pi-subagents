@@ -26,6 +26,8 @@ Each time the idle limit passes and the subagent has acted, or has found that it
 
 The parent's idle clock is only a watchdog on that stamp. `src/launch-contract/limit-instants.ts` holds every instant that both processes use. At the limit plus a margin (the smaller of 60 s and 20% of the limit) without a new stamp, it alerts the parent agent. The alert does not draw on the idle alert allowance and does not depend on `idle-alert`. When a second full limit passes without a stamp, it stops the process as an idle-timeout. That limit counts only time in which the parent itself ran, so a computer that slept does not end healthy subagents. That stop does not depend on the alert reaching anyone: a parent in a sync wait, one without alerts, and one the operator stopped with Escape all get the result.
 
+A frozen process handles no hangup, so closing its pane does not end it. The pane's launcher (`src/launch/process/run-child.mjs`) passes SIGHUP or SIGTERM on and sends SIGKILL when the subagent has not exited 5 s later, the grace period of a background subagent. This holds however the pane was closed, also when the parent is gone. When the launcher reports no end within that time plus 3 s after a close at a limit, the parent reports a stop that it could not confirm.
+
 ## The whole-run limit
 
 - At `timeout-warn-threshold`, now 80% by default whenever `timeout` is set, the agent gets a message. Nothing is cancelled and no tool is taken away. The field no longer applies to `idle-timeout`; `false` turns the message off.
