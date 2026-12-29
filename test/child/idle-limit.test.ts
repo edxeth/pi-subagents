@@ -334,6 +334,183 @@ void describe("a subagent at its idle limit (ADR 0012)", () => {
 	});
 });
 
+const FULL_CONTEXT = 999_000;
+
+const LONG_PAUSE_MS = 50_000;
+
+async function passesTwoLimits(h: LimitedChild) {
+	assert.equal(await signs(h), true, "a sign of life at the first limit");
+	assert.equal(await signs(h), true, "and at the second");
+	assert.equal(h.limitMessages().length, 0);
+	assert.equal(h.aborts(), 0);
+}
+
+function slowHandler(event: "agent_before_settle" | "before_agent_start") {
+	const entered = createDeferred<void>();
+	const released = createDeferred<void>();
+	let first = true;
+
+	const wait = async () => {
+		if (!first) return undefined;
+		first = false;
+		entered.resolve();
+		await released.promise;
+
+		return undefined;
+	};
+
+	const extension: ExtensionFactory = (pi) => {
+		if (event === "agent_before_settle") pi.on("agent_before_settle", wait);
+		else pi.on("before_agent_start", wait);
+	};
+
+	return { extension, entered: entered.promise, release: () => released.resolve() };
+}
+
+void describe("a subagent whose session stands still at its idle limit (ADR 0012)", () => {
+	void it("signs during a compaction, and after three limits cancels it and wakes the agent", async (t) => {
+		const h = await limitedChildSession(t, (_request, index) => (index === 1 ? SILENT : done("went on")), {
+			...IDLE,
+			recovery: { contextTokens: (index) => (index === 0 ? FULL_CONTEXT : 1) },
+		});
+
+		const prompting = h.session.prompt("Work.");
+
+		await h.until(() => h.session.isCompacting && h.requests.length === 2);
+		await passesTwoLimits(h);
+		h.clock.skip(IDLE_SECONDS);
+		await prompting;
+		await eventually(() => h.limitMessages().length === 1, "the message about the compaction");
+		assert.match(h.limitMessages()[0] ?? "", /summary of your conversation did not finish within 30m/);
+		await h.session.waitForIdle();
+		assert.equal(
+			h.requests.at(-1)?.messages.some((message) => JSON.stringify(message).includes("did not finish")),
+			true,
+		);
+	});
+
+	void it("cancels a compaction that starts again and hangs too, but signs no more until a request completes", async (t) => {
+		const h = await limitedChildSession(
+			t,
+			(_request, index) => (index === 1 || index === 2 ? SILENT : done("went on")),
+			{ ...IDLE, recovery: { contextTokens: (index) => (index === 0 ? FULL_CONTEXT : 1) } },
+		);
+
+		const prompting = h.session.prompt("Work.");
+
+		await h.until(() => h.session.isCompacting && h.requests.length === 2);
+		await passesTwoLimits(h);
+		h.clock.skip(IDLE_SECONDS);
+		await h.until(() => h.session.isCompacting && h.requests.length === 3);
+		const withheld = h.stamp();
+
+		h.clock.skip(IDLE_SECONDS);
+		await h.until(() => h.requests.length === 4);
+		assert.equal(h.stamp(), withheld);
+		await prompting;
+		await h.session.waitForIdle();
+		assert.notEqual(h.stamp(), withheld, "the completed request is a sign of life again");
+	});
+
+	void it("cancels Pi's pause before it repeats a failed request, and signs no more when the next request fails too", async (t) => {
+		const h = await limitedChildSession(
+			t,
+			(_request, index) => (index < 2 ? { errorMessage: "overloaded_error" } : done("went on")),
+			{ ...IDLE, pane: { autoExit: true }, recovery: { retryPauseMs: LONG_PAUSE_MS } },
+		);
+
+		const prompting = h.session.prompt("Work.");
+
+		await h.until(() => h.session.isRetrying);
+		await passesTwoLimits(h);
+		h.clock.skip(IDLE_SECONDS);
+		await h.until(() => h.session.isRetrying && h.requests.length === 2);
+		const withheld = h.stamp();
+
+		h.clock.skip(IDLE_SECONDS);
+		await h.until(() => h.requests.length === 3);
+		assert.equal(h.stamp(), withheld);
+		await prompting;
+		await eventually(() => h.shutdowns() === 1, "the end of the run that went on");
+		assert.equal(h.requests.length, 3);
+		assert.match(h.limitMessages()[0] ?? "", /neither a tool call nor a model request ran for 30m/);
+	});
+
+	for (const { event, options, what } of [
+		{ event: "agent_before_settle", options: IDLE, what: "at the end of a pi -p run" },
+		{ event: "before_agent_start", options: { ...IDLE, pane: { autoExit: true } }, what: "before the run of a pane" },
+	] as const) {
+		void it(`signs no more when a handler of another extension outlasts the cancel, ${what}`, async (t) => {
+			const slow = slowHandler(event);
+			const h = await limitedChildSession(t, () => done(), { ...options, extra: [slow.extension] });
+			const prompting = h.session.prompt("Work on ticket 7.");
+
+			await slow.entered;
+			await passesTwoLimits(h);
+			assert.equal(await signs(h), false, "the cancel is requested, but the handler goes on");
+			assert.equal(await signs(h), false);
+			slow.release();
+			await prompting;
+			await h.until(() => h.limitMessages().length === 1);
+			await h.session.waitForIdle();
+			assert.match(
+				JSON.stringify(h.requests.at(-1)?.messages),
+				/ticket 7.*neither a tool call nor a model request ran/,
+			);
+		});
+	}
+
+	void it("does not take the cancel of a compaction after a context overflow for an operator takeover", async (t) => {
+		const h = await limitedChildSession(
+			t,
+			(_request, index) =>
+				index === 1
+					? { errorMessage: "prompt is too long: 1000001 tokens > 1000000 maximum" }
+					: index === 2
+						? SILENT
+						: done(),
+			{ ...IDLE, pane: { autoExit: true }, recovery: { contextTokens: () => 1 } },
+		);
+
+		await h.session.prompt("Start.", { source: "extension" });
+		await eventually(() => h.shutdowns() === 1, "the end of the first run");
+		const prompting = h.session.prompt("Work.", { source: "extension" });
+
+		await h.until(() => h.session.isCompacting && h.requests.length === 3);
+		await passesTwoLimits(h);
+		h.clock.skip(IDLE_SECONDS);
+		await prompting;
+		await eventually(() => h.shutdowns() === 2, "the pane's own end after the run that went on");
+		assert.equal(h.limitMessages().length, 1);
+	});
+
+	for (const { autoExit, requests, what } of [
+		{ autoExit: false, requests: 2, what: "tells a pane that waits for a person without a turn" },
+		{ autoExit: true, requests: 3, what: "wakes the agent of a pane that ends by itself" },
+	]) {
+		void it(`cancels a compaction outside a run, also while a subagent of its own runs, and ${what}`, async (t) => {
+			const h = await limitedChildSession(t, (_request, index) => (index === 1 ? SILENT : done("Ready.")), {
+				...IDLE,
+				pane: { autoExit },
+			});
+
+			await h.session.prompt("Hello.");
+			publishRunningSubagentCount(() => 1);
+			t.after(() => publishRunningSubagentCount(() => 0));
+			const compacting = h.session.compact().catch((error: Error) => error.message);
+
+			await h.until(() => h.requests.length === 2);
+			await passesTwoLimits(h);
+			h.clock.skip(IDLE_SECONDS);
+			assert.equal(await compacting, "Compaction cancelled");
+			await eventually(() => h.limitMessages().length === 1, "the message about the compaction");
+			await h.session.waitForIdle();
+			assert.equal(h.requests.length, requests);
+			assert.equal(await signs(h), true, "the session is not stuck in the cancel");
+		});
+	}
+});
+
 void describe("the limits of a subagent after its computer slept (ADR 0012)", () => {
 	const HOUR = 3600;
 

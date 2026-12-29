@@ -1,4 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { interruptPending } from "../messaging/run-interrupt.ts";
 import type { ExitSignal, RunError, ShutdownContext } from "./exit-signal.ts";
 
 const NO_COMPACTION_GRACE_MS = 180_000;
@@ -40,6 +41,13 @@ export function installPiNativeRecovery(pi: ExtensionAPI, fail: ExitSignal["fail
 
 	function onCompactionAbort(current: PendingPiRecovery, ctx: ExtensionContext) {
 		if (pending !== current) return;
+
+		// WARNING: an abort by the parent or by the child's own limit starts the next run itself; it is neither the operator's nor a failure.
+		if (interruptPending()) {
+			cancel();
+
+			return;
+		}
 
 		if (current.takeOverAbortedCompaction(ctx)) cancel();
 		else giveUp(current);

@@ -167,6 +167,29 @@ export function silentRequestMessage(silentMs: number, wakeUp: number, facts: Id
 	);
 }
 
+export function stillnessMessage(compacting: boolean, limits: number, facts: IdleFacts) {
+	const lasted = duration(limits * facts.limitMs);
+
+	const what = compacting
+		? `Pi's summary of your conversation did not finish within ${lasted}, so the runtime cancelled it. Your conversation is unchanged.`
+		: `In this session, neither a tool call nor a model request ran for ${lasted}: Pi paused before it repeated a failed request, or an extension was busy. The runtime cancelled that.`;
+
+	return limitMessage(
+		[
+			head(facts.limitMs),
+			`${what} Go on where you were.`,
+			...(limits > WAKE_UPS_BEFORE_STOP
+				? ["Until a model request completes, your parent gets no sign of life from you and can stop this run."]
+				: []),
+		].join("\n"),
+		{
+			limit: "idle",
+			headline: `${compacting ? "compaction" : "standstill"} cancelled after ${lasted}`,
+			commands: [],
+		},
+	);
+}
+
 function jobLines(quiet: QuietJob, facts: IdleFacts) {
 	const { job, silentMs, silent, counts, wakeUp, stopped } = quiet;
 	const title = job.title === undefined ? "" : ` (${job.title})`;

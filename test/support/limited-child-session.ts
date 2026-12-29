@@ -11,7 +11,7 @@ import { reopenJobAdmission } from "../../src/jobs/background-jobs.ts";
 import { consumeSubagentExitSignal } from "../../src/session/exit-sidecar.ts";
 import { readSubagentProgressSidecar } from "../../src/session/progress-sidecar.ts";
 import { createTestDir } from "./fixture-kit.ts";
-import { type ModelScript, movableBashSession } from "./movable-bash-session.ts";
+import { type ModelScript, type MovableBashOptions, movableBashSession } from "./movable-bash-session.ts";
 import { resetRuntimeSlots } from "./runtime-slots.ts";
 
 export const IDLE_SECONDS = 600;
@@ -66,6 +66,7 @@ export interface LimitedChildOptions {
 	warnThreshold?: string;
 	pane?: { autoExit: boolean };
 	extra?: ExtensionFactory[];
+	recovery?: MovableBashOptions["recovery"];
 }
 
 function childEnvironment(sessionFile: string, options: LimitedChildOptions, startedAt: number) {
@@ -101,6 +102,7 @@ export async function limitedChildSession(t: TestContext, script: ModelScript, o
 			installChildJobLifecycle(pi);
 		},
 		extra: options.extra,
+		recovery: options.recovery,
 		onShutdown: () => {
 			shutdowns += 1;
 		},

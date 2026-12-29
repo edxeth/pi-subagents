@@ -6,6 +6,7 @@ import { parentMessageSink } from "../../messaging/parent-delivery.ts";
 import type { AnswerWaits } from "../../messaging/questions/answer-wait.ts";
 import { settledByInterrupt } from "../../messaging/run-interrupt.ts";
 import { clearSubagentProgressSidecar } from "../../session/progress-sidecar.ts";
+import { isOneShotMode } from "../../session/one-shot-mode.ts";
 import { isVerifierAttemptSession } from "../../session/verifier-attempt-marker.ts";
 import { createSignOfLife, type SignOfLife } from "../child-progress-stamp.ts";
 import type { ExitSignal } from "../exit-signal.ts";
@@ -13,7 +14,7 @@ import { createIdleLimit } from "./idle-limit.ts";
 import { type LimitClock, SYSTEM_LIMIT_CLOCK } from "./limit-clock.ts";
 import { isLimitMessage, type LimitMessage } from "./limit-message.ts";
 import { childLimitsState, startSessionState } from "./limits-state.ts";
-import { SILENT_REQUESTS_WITH_SIGNS, trackRunActivity } from "./run-activity.ts";
+import { SILENT_REQUESTS_WITH_SIGNS, STILL_LIMITS_BEFORE_CANCEL, trackRunActivity } from "./run-activity.ts";
 import { createWholeRunLimit } from "./whole-run-limit.ts";
 
 export interface ChildLimitsDeps {
@@ -50,6 +51,7 @@ export function installChildLimits(pi: ExtensionAPI, deps: ChildLimitsDeps) {
 		idleTimeoutSeconds === null ? NO_SIGNS : createSignOfLife(sessionFile, now, () => state.signsWithheld);
 
 	const wake = (message: LimitMessage) => sink.sendMessage(message, { triggerTurn: true, deliverAs: "steer" });
+	const note = (message: LimitMessage) => pi.sendMessage(message, { triggerTurn: false });
 
 	trackRunActivity(pi, state, {
 		now,
@@ -86,7 +88,7 @@ export function installChildLimits(pi: ExtensionAPI, deps: ChildLimitsDeps) {
 					exitSignal: deps.exitSignal,
 					recoversErrors: deps.closesWhenDone,
 					wake,
-					note: (message) => pi.sendMessage(message, { triggerTurn: false }),
+					note,
 				});
 
 	// WARNING: the renderer loads pi-tui, which the child's start must not pay for; without it Pi draws the message as plain text.
@@ -184,7 +186,7 @@ export function installChildLimits(pi: ExtensionAPI, deps: ChildLimitsDeps) {
 		const interrupt = settledByInterrupt(event);
 
 		if (interrupt?.by === "limit") {
-			if (state.silentRequests < SILENT_REQUESTS_WITH_SIGNS) {
+			if (state.silentRequests < SILENT_REQUESTS_WITH_SIGNS && state.stillLimits <= STILL_LIMITS_BEFORE_CANCEL) {
 				state.signsWithheld = false;
 				signOfLife.sign();
 			}
@@ -195,6 +197,18 @@ export function installChildLimits(pi: ExtensionAPI, deps: ChildLimitsDeps) {
 		}
 
 		wholeRun?.settled(settledCtx, { aborted: event.aborted, interrupted: interrupt !== undefined });
+	});
+
+	// WARNING: a compaction outside a run has no settle that could send the message.
+	pi.on("session_compact_failed", (_event, failedCtx) => {
+		const message = state.cancelledCompaction;
+
+		if (!message) return;
+		state.cancelledCompaction = undefined;
+		signOfLife.sign();
+
+		if (isOneShotMode(failedCtx.mode) || deps.closesWhenDone()) wake(message);
+		else note(message);
 	});
 
 	pi.on("session_shutdown", () => {

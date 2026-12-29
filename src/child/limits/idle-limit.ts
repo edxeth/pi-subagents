@@ -16,6 +16,7 @@ import { EXEC_COMMAND_TOOL_NAME, SUBAGENT_LAUNCH_TOOL_NAMES } from "../../tools/
 import type { SignOfLife } from "../child-progress-stamp.ts";
 import type { LimitMessage } from "./limit-message.ts";
 import type { ChildLimitsState } from "./limits-state.ts";
+import { STILL_LIMITS_BEFORE_CANCEL } from "./run-activity.ts";
 import {
 	type IdleFacts,
 	jobsMessage,
@@ -23,6 +24,7 @@ import {
 	movedMessage,
 	type QuietJob,
 	silentRequestMessage,
+	stillnessMessage,
 	stoppedCallMessage,
 	WAKE_UPS_BEFORE_STOP,
 } from "./limit-texts.ts";
@@ -46,6 +48,7 @@ export interface IdleLimitDeps {
 type Standing =
 	| { kind: "waits" }
 	| { kind: "stuck" }
+	| { kind: "still" }
 	| { kind: "bash"; calls: ForegroundBashCall[] }
 	| { kind: "calls" }
 	| { kind: "request" }
@@ -54,6 +57,8 @@ type Standing =
 const WAITS = { kind: "waits" } satisfies Standing;
 
 const STUCK = { kind: "stuck" } satisfies Standing;
+
+const STILL = { kind: "still" } satisfies Standing;
 
 const CALLS = { kind: "calls" } satisfies Standing;
 
@@ -92,6 +97,9 @@ function standingOf(deps: IdleLimitDeps, ctx: ExtensionContext) {
 
 	if (waitsForAnswer(deps)) return WAITS;
 
+	// WARNING: before the run and the subagents: Pi also compacts before a run starts and between runs.
+	if (state.phase === "compacting") return interruptPending() ? STUCK : STILL;
+
 	if (getPublishedRunningSubagentCount() > 0) {
 		if (parked || runsTool(state, (name) => SUBAGENT_LAUNCH_TOOL_NAMES.has(name))) return WAITS;
 	}
@@ -99,7 +107,7 @@ function standingOf(deps: IdleLimitDeps, ctx: ExtensionContext) {
 	if (interruptPending()) return STUCK;
 
 	if (!parked) {
-		if (ctx.isIdle()) return STUCK;
+		if (ctx.isIdle()) return STILL;
 		const calls = listForegroundCalls();
 
 		if (calls.length > 0) return { kind: "bash", calls } satisfies Standing;
@@ -108,7 +116,7 @@ function standingOf(deps: IdleLimitDeps, ctx: ExtensionContext) {
 
 		const requesting = state.phase === "waiting-model" || state.phase === "streaming";
 
-		return requesting ? REQUEST : STUCK;
+		return requesting ? REQUEST : STILL;
 	}
 
 	const jobs = runningJobsNotEnding();
@@ -117,7 +125,7 @@ function standingOf(deps: IdleLimitDeps, ctx: ExtensionContext) {
 	if (jobs.length > 0 && (held || (!oneShot && deps.closesWhenDone())))
 		return { kind: "jobs", jobs } satisfies Standing;
 
-	return held || oneShot ? STUCK : WAITS;
+	return held || oneShot || !ctx.isIdle() ? STILL : WAITS;
 }
 
 function movedCommand(call: ForegroundBashCall, quietSince: number, moved: MovedCall, facts: IdleFacts, now: number) {
@@ -245,6 +253,29 @@ export function createIdleLimit(deps: IdleLimitDeps) {
 		signOfLife.sign();
 	}
 
+	// WARNING: what still counts here can be Pi at work, such as a long compaction, so it gets three limits before its cancel (ADR 0012).
+	function standStill(ctx: ExtensionContext) {
+		state.stillLimits += 1;
+
+		if (state.stillLimits < STILL_LIMITS_BEFORE_CANCEL) {
+			if (!state.signsWithheld) signOfLife.sign();
+
+			return;
+		}
+
+		if (ctx.isIdle()) return;
+		const message = stillnessMessage(state.phase === "compacting", state.stillLimits, factsNow(ctx));
+
+		if (state.outsideRun === undefined) {
+			abortRunForLimit(state, ctx, message, now());
+
+			return;
+		}
+
+		if (state.outsideRun === "compaction") state.cancelledCompaction = message;
+		ctx.abort();
+	}
+
 	function forgetEndedJobs() {
 		const running = new Set(listJobs().flatMap((job) => (job.state === "running" ? [job.id] : [])));
 
@@ -259,6 +290,7 @@ export function createIdleLimit(deps: IdleLimitDeps) {
 			switch (standing.kind) {
 				case "waits":
 					state.signsWithheld = false;
+					state.stillLimits = 0;
 					signOfLife.sign();
 
 					return;
@@ -276,6 +308,10 @@ export function createIdleLimit(deps: IdleLimitDeps) {
 					return;
 				case "jobs":
 					wakeForJobs(ctx, standing.jobs);
+
+					return;
+				case "still":
+					standStill(ctx);
 
 					return;
 				case "stuck":

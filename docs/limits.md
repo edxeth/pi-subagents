@@ -25,6 +25,7 @@ With `idle-timeout`, a child that hangs gets a message that says what was silent
 | A `bash` command | It moves to the background and keeps running. The child gets its result when it ends. |
 | Another action, or a command that cannot move | It is cancelled, together with the actions that run beside it. |
 | The model, which sends no answer | The request is cancelled, and the child continues with the message. |
+| Pi, while it summarizes the conversation or waits to repeat a failed request | Nothing until the limit has passed three times. Then it is cancelled, and the child continues with the message. |
 | Nothing but background jobs is left | The jobs keep running, and the child is woken. |
 
 If the command was one step of a script that the child runs through the `codemode` tool, the rest of that script does not run. The message says so, and the child has to do the remaining steps itself.

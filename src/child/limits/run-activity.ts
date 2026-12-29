@@ -2,6 +2,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { contentBlocks } from "../../session/content-blocks.ts";
 import { isJsonObject, type JsonValue } from "../../session/session-json.ts";
+import { interruptPending } from "../../messaging/run-interrupt.ts";
 import { cutChars } from "../../text/cut-text.ts";
 import type { ChildLimitsState, TrackedCall } from "./limits-state.ts";
 
@@ -10,6 +11,8 @@ const ARGS_CHARS = 2048;
 const LIMITS_OF_OUTPUT_ALONE = 3;
 
 export const SILENT_REQUESTS_WITH_SIGNS = 3;
+
+export const STILL_LIMITS_BEFORE_CANCEL = 3;
 
 export interface RunActivityDeps {
 	now: () => number;
@@ -36,6 +39,13 @@ export function creditOutput(state: ChildLimitsState, call: TrackedCall, now: nu
 	return true;
 }
 
+// WARNING: a failed request ends no stillness: Pi pauses after each one, and a cancelled pause would start the count again for ever.
+function endStillness(state: ChildLimitsState) {
+	if (state.stillLimits >= STILL_LIMITS_BEFORE_CANCEL && !interruptPending()) state.signsWithheld = false;
+	state.stillLimits = 0;
+	state.cancelledCompaction = undefined;
+}
+
 function phaseAfter(message: AssistantMessage) {
 	return message.content.some((block) => block.type === "toolCall") ? "tools" : "idle";
 }
@@ -54,6 +64,7 @@ export function trackRunActivity(pi: ExtensionAPI, state: ChildLimitsState, deps
 	};
 
 	pi.on("agent_start", () => {
+		state.outsideRun = undefined;
 		state.inRun = true;
 		state.inLoop = true;
 		state.calls.clear();
@@ -82,6 +93,8 @@ export function trackRunActivity(pi: ExtensionAPI, state: ChildLimitsState, deps
 
 		if (state.silentRequests >= SILENT_REQUESTS_WITH_SIGNS) state.signsWithheld = false;
 		state.silentRequests = 0;
+
+		if (message.stopReason !== "error") endStillness(state);
 		restart();
 	});
 
@@ -119,17 +132,30 @@ export function trackRunActivity(pi: ExtensionAPI, state: ChildLimitsState, deps
 		state.phase = "idle";
 	});
 
-	pi.on("session_before_compact", () => {
+	pi.on("session_before_compact", ({ reason }) => {
 		state.phase = "compacting";
+		state.outsideRun = reason === "manual" ? "compaction" : undefined;
 	});
 
 	const endCompaction = () => {
+		state.outsideRun = undefined;
+
 		if (state.inLoop) requestStarts();
 		else state.phase = "idle";
 	};
 
-	pi.on("session_compact", endCompaction);
+	pi.on("session_compact", () => {
+		endStillness(state);
+		endCompaction();
+	});
 	pi.on("session_compact_failed", endCompaction);
+
+	pi.on("session_before_tree", () => {
+		state.outsideRun = "branch-summary";
+	});
+	pi.on("session_tree", () => {
+		state.outsideRun = undefined;
+	});
 
 	pi.on("ui_prompt_start", () => {
 		state.promptOpen = true;

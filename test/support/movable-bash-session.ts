@@ -38,9 +38,13 @@ export type ScriptedReply = AssistantMessage["content"];
 
 export const SILENT = "silent";
 
-export type ModelScript = (request: TranscriptContext, index: number) => ScriptedReply | typeof SILENT;
+export interface FailedReply {
+	errorMessage: string;
+}
 
-function assistantMessage(content: ScriptedReply, stopReason: AssistantMessage["stopReason"]) {
+export type ModelScript = (request: TranscriptContext, index: number) => ScriptedReply | FailedReply | typeof SILENT;
+
+function assistantMessage(content: ScriptedReply, stopReason: AssistantMessage["stopReason"], contextTokens = 1) {
 	return {
 		role: "assistant",
 		api: MODEL.api,
@@ -50,11 +54,11 @@ function assistantMessage(content: ScriptedReply, stopReason: AssistantMessage["
 		stopReason,
 		content,
 		usage: {
-			input: 0,
+			input: contextTokens - 1,
 			output: 1,
 			cacheRead: 0,
 			cacheWrite: 0,
-			totalTokens: 1,
+			totalTokens: contextTokens,
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 		},
 	} satisfies AssistantMessage;
@@ -76,9 +80,21 @@ function silentUntilAborted(signal: AbortSignal | undefined) {
 	return stream;
 }
 
-function assistantReply(content: ScriptedReply) {
+function failedReply({ errorMessage }: FailedReply) {
+	const stream = new AssistantMessageEventStream();
+	const error: AssistantMessage = { ...assistantMessage([], "error"), errorMessage };
+
+	queueMicrotask(() => {
+		stream.push({ type: "error", reason: "error", error });
+		stream.end(error);
+	});
+
+	return stream;
+}
+
+function assistantReply(content: ScriptedReply, contextTokens: number | undefined) {
 	const stopReason = content.some((block) => block.type === "toolCall") ? "toolUse" : "stop";
-	const message = assistantMessage(content, stopReason);
+	const message = assistantMessage(content, stopReason, contextTokens);
 	const stream = new AssistantMessageEventStream();
 
 	queueMicrotask(() => {
@@ -111,6 +127,8 @@ export interface MovableBashOptions {
 	extra?: ExtensionFactory[];
 	before?: ExtensionFactory[];
 	onShutdown?: () => void;
+	// WARNING: without it Pi neither compacts nor repeats a failed request, so that a session does only what its script says.
+	recovery?: { contextTokens?: (index: number) => number; retryPauseMs?: number };
 }
 
 interface ToolResultSeen {
@@ -133,8 +151,8 @@ export async function movableBashSession(t: TestContext, script: ModelScript, op
 
 	const settings = SettingsManager.inMemory({
 		cacheWarming: "off",
-		compaction: { enabled: false },
-		retry: { enabled: false },
+		compaction: { enabled: options.recovery !== undefined, keepRecentTokens: 1 },
+		retry: { enabled: options.recovery?.retryPauseMs !== undefined, baseDelayMs: options.recovery?.retryPauseMs },
 	});
 
 	const requests: TranscriptContext[] = [];
@@ -200,9 +218,14 @@ export async function movableBashSession(t: TestContext, script: ModelScript, op
 					streamSimple(_model, context, streamOptions) {
 						requests.push(context);
 						changed();
-						const reply = script(context, requests.length - 1);
+						const index = requests.length - 1;
+						const reply = script(context, index);
 
-						return reply === SILENT ? silentUntilAborted(streamOptions?.signal) : assistantReply(reply);
+						if (reply === SILENT) return silentUntilAborted(streamOptions?.signal);
+
+						return "errorMessage" in reply
+							? failedReply(reply)
+							: assistantReply(reply, options.recovery?.contextTokens?.(index));
 					},
 				});
 			},
