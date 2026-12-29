@@ -1,4 +1,4 @@
-import { childSessionFile } from "../launch-contract/child-launch-env.ts";
+import { childName, childSessionFile } from "../launch-contract/child-launch-env.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
 	SUBAGENT_COMPLETION_ENTRY,
@@ -26,7 +26,7 @@ export interface ExitSignalDeps {
 
 export interface ExitSignal {
 	write: (outcome: SubagentExitOutcome, opts?: { supersede?: boolean }) => "accepted" | "owned" | "no-session";
-	finish: (ctx: ShutdownContext) => void;
+	finish: (ctx: ShutdownContext, openQuestion?: string) => void;
 	fail: (ctx: ShutdownContext, error: RunError) => void;
 	recordShutdown: (unresolvedError: RunError | null) => void;
 }
@@ -64,11 +64,16 @@ export function installExitSignal(pi: ExtensionAPI, deps: ExitSignalDeps) {
 		return type === "done" && decidedByChild ? SUBAGENT_CONTEXT_PRESSURE_REASON : undefined;
 	}
 
-	function record(outcome: SubagentExitOutcome, supersede: boolean, decidedByChild: boolean) {
+	function record(
+		outcome: SubagentExitOutcome,
+		supersede: boolean,
+		decidedByChild: boolean,
+		completed = outcome.type === "done",
+	) {
 		const sessionFile = childSessionFile();
 
 		if (!sessionFile) return "no-session" as const;
-		const reason = completionReason(outcome.type, decidedByChild);
+		const reason = completionReason(completed ? "done" : outcome.type, decidedByChild);
 
 		// WARNING: the usage report first, and its failure never stops the outcome: a parent that sees the outcome collects at once (ADR 0010).
 		try {
@@ -86,7 +91,7 @@ export function installExitSignal(pi: ExtensionAPI, deps: ExitSignalDeps) {
 
 		if (!writeSubagentExitSidecar(sessionFile, sidecar, { supersede })) return "owned" as const;
 
-		if (outcome.type === "done") {
+		if (completed) {
 			// WARNING: the outcome is published by now: a marker that cannot be written must not keep the session from closing.
 			try {
 				pi.appendEntry(SUBAGENT_COMPLETION_ENTRY, { reason: reason ?? "normal" });
@@ -98,8 +103,10 @@ export function installExitSignal(pi: ExtensionAPI, deps: ExitSignalDeps) {
 
 	return {
 		write: (outcome, opts?) => record(outcome, opts?.supersede === true, true),
-		finish(ctx) {
-			record({ type: "done" }, true, true);
+		// WARNING: a question that a report phase left open travels in the record of a question; the parent adds it to the completed report (ADR 0006), so the session is marked as completed here too.
+		finish: (ctx: ShutdownContext, openQuestion?: string) => {
+			if (openQuestion === undefined) record({ type: "done" }, true, true);
+			else record({ type: "ping", name: childName(), message: openQuestion }, true, true, true);
 			requestShutdown(ctx);
 		},
 		fail(ctx, error) {

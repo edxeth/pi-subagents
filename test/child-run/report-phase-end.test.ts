@@ -99,6 +99,17 @@ for (const mode of CHILD_MODES) {
 			assert.equal(readSubagentTimeoutSidecar(child.sessionFile)?.kind, "timeout");
 		});
 
+		void it("does not repeat an open question that the report names itself", async (t) => {
+			const child = watchLimitedChild(t, mode, HUNDRED_SECONDS);
+
+			await child.runUntil(85);
+			child.say("Imported 3 of 5 tables. Still open: Drop the old rows?");
+			child.exit(0, { type: "ping", name: "limited-child", message: "Drop the old rows?" });
+			const { text } = delivered(child.running, await child.settle(5));
+
+			assert.equal(text.split("Drop the old rows?").length - 1, 1);
+		});
+
 		void it("stops and fails a child that still runs at its time limit, however recent its output is", async (t) => {
 			const child = watchLimitedChild(t, mode, { timeoutBudget: { timeoutSeconds: 100, idleTimeoutSeconds: 60 } });
 

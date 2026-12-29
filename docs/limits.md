@@ -51,7 +51,7 @@ The alert comes even if you turned off [alerts about silent children](observing.
 A child with a `timeout` learns about its limit in three steps:
 
 1. At 80% of the time, a message tells it how much time is left. Nothing is stopped. A child inside a long command reads the message only after that command ends, and a child that waits for you reads it with your next message.
-2. For the last 2 minutes, it can only write its report. Its running actions are cancelled, its background jobs and its own children are stopped, and it can start nothing new.
+2. For the last 2 minutes, it can only write its report. Its running actions are cancelled, its background jobs and its own children are stopped, and it can start nothing new. A question to its parent that got no answer becomes part of the report.
 3. At the limit, it is stopped if it still runs.
 
 With a `timeout` of less than 10 minutes, the time for the report is the last fifth of the limit. It then starts together with the message at 80%.

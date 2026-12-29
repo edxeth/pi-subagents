@@ -109,6 +109,7 @@ function limitFields(running: RunningSubagent, expiry: ExpiredTimeoutBudget | un
 }
 
 function withOpenQuestion(summary: string, question: string) {
+	if (summary.includes(question)) return summary;
 	const asked = `It ended with a question to you:\n\n${question}`;
 
 	return question.includes(summary.trim()) ? asked : `${summary}\n\n${asked}`;

@@ -1,6 +1,6 @@
 import { outstandingWork } from "../../src/child-run/outstanding-work.ts";
 import { listJobs } from "../../src/jobs/background-jobs.ts";
-import { recordOpenQuestion } from "../../src/messaging/questions/open-question.ts";
+import { recordOpenQuestion, settlementOf } from "../../src/messaging/questions/open-question.ts";
 import { assert, describe, it } from "../support/index.ts";
 import { eventually } from "../support/job-waits.ts";
 import { limitedChildSession, TIMEOUT_SECONDS } from "../support/limited-child-session.ts";
@@ -202,11 +202,27 @@ void describe("the report phase of a subagent (ADR 0012)", () => {
 
 		await h.session.prompt("Hello.");
 		assert.equal(h.shutdowns(), 0);
-		recordOpenQuestion({ id: "m-1", body: "Which one?", askedAt: Date.now() });
 		h.clock.skip(TO_REPORT_PHASE);
 		await eventually(() => h.shutdowns() === 1, "the pane's shutdown after the report");
 		assert.equal(h.requests.length, 2);
-		assert.equal(h.exitRecord()?.reason, "done", "a question left open does not turn the report into needs input");
+	});
+
+	void it("names a question that is still open in the request, ends the wait for its answer, and hands it to the parent", async (t) => {
+		const h = await limitedChildSession(
+			t,
+			(_request, index) => (index === 0 ? [bashCall("call-1", waitingCommand("go"))] : done("FINAL REPORT")),
+			TIMED,
+		);
+
+		const prompting = h.session.prompt("Run it.");
+
+		await h.running();
+		recordOpenQuestion({ id: "m-1", body: "May I drop the table?", askedAt: Date.now() });
+		h.clock.skip(TO_REPORT_PHASE);
+		await prompting;
+		assert.match(h.limitMessages()[0] ?? "", /got no answer.*May I drop the table\?/);
+		assert.deepEqual(settlementOf("m-1"), { as: "settled" });
+		assert.equal(h.exitRecord()?.ping?.message, "May I drop the table?");
 	});
 
 	void it("goes on after a /reload: tools stay refused and the report is not asked again", async (t) => {

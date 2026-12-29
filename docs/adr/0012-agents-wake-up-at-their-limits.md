@@ -34,7 +34,7 @@ Limits are times of day, and Node's timers stand still while a Linux computer sl
 ## The whole-run limit
 
 - At `timeout-warn-threshold`, now 80% by default whenever `timeout` is set, the agent gets a message. Nothing is cancelled and no tool is taken away. In a pane that waits for a person, the message starts no turn, also while a job or a subagent runs. The field no longer applies to `idle-timeout`; `false` turns the message off.
-- The report phase starts at `timeout` minus the smaller of 120 s and 20% of `timeout`. The subagent cancels its running calls, stops its jobs and its own subagents, refuses further tool calls, asks for the final report, and exits after it. The process is the same one; nothing restarts.
+- The report phase starts at `timeout` minus the smaller of 120 s and 20% of `timeout`. The subagent cancels its running calls, stops its jobs and its own subagents, refuses further tool calls, asks for the final report, and exits after it. The process is the same one; nothing restarts. A question to the parent that is still open can get no answer any more: the request names it, and the parent adds it to the result when the report leaves it out.
 - At `timeout` the parent stops the process if it still runs. No output extends this instant.
 - A run that ends in its report phase is completed, with a note that its time limit ended it. `on-timeout: block-resume` applies to it as to a stopped run.
 

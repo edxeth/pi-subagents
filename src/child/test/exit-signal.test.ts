@@ -10,7 +10,11 @@ function setup(flushRunUsage: () => void = () => {}) {
 	writeFileSync(sessionFile, "");
 	const recorder = new ExtensionRecorder();
 
-	const { write: writeExitSignal, recordShutdown } = installExitSignal(recorder.api, {
+	const {
+		write: writeExitSignal,
+		recordShutdown,
+		finish,
+	} = installExitSignal(recorder.api, {
 		hasDeliveredFinalWarning: () => true,
 		flushRunUsage,
 	});
@@ -18,7 +22,7 @@ function setup(flushRunUsage: () => void = () => {}) {
 	const entries = recorder.appendedEntries;
 	const readSidecar = () => JSON.parse(readFileSync(`${sessionFile}.exit`, "utf8"));
 
-	return { dir, sessionFile, entries, writeExitSignal, recordShutdown, readSidecar };
+	return { dir, sessionFile, entries, writeExitSignal, recordShutdown, finish, readSidecar };
 }
 
 void describe("child exit signal", () => {
@@ -94,6 +98,23 @@ void describe("child exit signal", () => {
 				customType: "pi-subagent-completion",
 				data: { reason: "context-pressure" },
 			});
+		} finally {
+			if (originalSession == null) delete process.env.PI_SUBAGENT_SESSION;
+			else process.env.PI_SUBAGENT_SESSION = originalSession;
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	void it("marks a report with an open question as a completion too, so that a spent context still blocks a resume", () => {
+		const { dir, sessionFile, entries, finish, readSidecar } = setup();
+		const originalSession = process.env.PI_SUBAGENT_SESSION;
+		process.env.PI_SUBAGENT_SESSION = sessionFile;
+
+		try {
+			finish({ shutdown() {} }, "Which table?");
+
+			assert.equal(readSidecar().message, "Which table?");
+			assert.deepEqual(entries.at(-1)?.data, { reason: "context-pressure" });
 		} finally {
 			if (originalSession == null) delete process.env.PI_SUBAGENT_SESSION;
 			else process.env.PI_SUBAGENT_SESSION = originalSession;

@@ -262,7 +262,11 @@ export interface StoppedWork {
 	subagents: readonly string[];
 }
 
-export function reportRequest({ now, startedAt, endAt }: WholeRunFacts, { calls, jobs, subagents }: StoppedWork) {
+export function reportRequest(
+	{ now, startedAt, endAt }: WholeRunFacts,
+	{ calls, jobs, subagents }: StoppedWork,
+	openQuestion: string | undefined,
+) {
 	const stopped = [
 		...(calls.length > 0 ? [`your running calls (${describeStoppedCalls(calls)})`] : []),
 		...jobs.map((job) => `background job ${job.id} (${command(job.command)})`),
@@ -274,6 +278,11 @@ export function reportRequest({ now, startedAt, endAt }: WholeRunFacts, { calls,
 			`Time limit: the report phase of this run started after ${duration(now - startedAt)}. The run ends at ${clockTime(endAt)} at the latest.`,
 			...(stopped.length > 0 ? [`The runtime stopped ${stopped.join("; ")}.`] : []),
 			"Tool calls are refused from now on. Write your final report now: what is done, what is not, and where the work is. This session ends after it.",
+			...(openQuestion === undefined
+				? []
+				: [
+						`Your question to your parent got no answer, and none can arrive any more. Put it into the report: ${openQuestion}`,
+					]),
 		].join("\n"),
 		{
 			limit: "report",

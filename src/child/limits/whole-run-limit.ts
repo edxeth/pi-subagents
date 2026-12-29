@@ -5,7 +5,7 @@ import { outstandingWork } from "../../child-run/outstanding-work.ts";
 import { runningJobCount, runningJobsNotEnding } from "../../jobs/background-jobs.ts";
 import { SESSION_JOBS } from "../../jobs/background-jobs-session-end.ts";
 import { reportPhaseStartsAt, timeLimitAt } from "../../launch-contract/limit-instants.ts";
-import { endOpenQuestion } from "../../messaging/questions/open-question.ts";
+import { endOpenQuestion, openQuestion } from "../../messaging/questions/open-question.ts";
 import { interruptPending } from "../../messaging/run-interrupt.ts";
 import { isOneShotMode } from "../../session/one-shot-mode.ts";
 import type { ExitSignal } from "../exit-signal.ts";
@@ -82,13 +82,15 @@ export function createWholeRunLimit(pi: ExtensionAPI, deps: WholeRunLimitDeps) {
 	function startReportPhase(ctx: ExtensionContext) {
 		const jobs = runningJobsNotEnding();
 		const calls = runningCalls(state, now());
+		const question = openQuestion()?.body;
+		const request = (subagents: string[]) => reportRequest(factsNow(), { calls, jobs, subagents }, question);
 
-		// WARNING: a question left open must not turn the report into "needs input" (ADR 0006, the outcome rows of the report phase).
+		// WARNING: a question left open must not turn the report into "needs input", nor hold it for an answer (ADR 0006, the outcome rows of the report phase).
 		endOpenQuestion();
-		state.report = { message: reportRequest(factsNow(), { calls, jobs, subagents: [] }), asked: false };
+		state.report = { message: request([]), asked: false, openQuestion: question };
 		const subagents = stopOwnSubagents();
 
-		if (subagents.length > 0) state.report.message = reportRequest(factsNow(), { calls, jobs, subagents });
+		if (subagents.length > 0) state.report.message = request(subagents);
 		// WARNING: ask before the jobs stop: the end of the last one ends a held run, which must find the request then.
 		ask(ctx);
 		void stopOwnJobs();
@@ -148,7 +150,7 @@ export function createWholeRunLimit(pi: ExtensionAPI, deps: WholeRunLimitDeps) {
 				branch.slice(asked).flatMap((entry) => (entry.type === "message" ? [entry.message] : [])),
 			);
 
-			if (!error) deps.exitSignal.finish(ctx);
+			if (!error) deps.exitSignal.finish(ctx, report.openQuestion);
 			else if (!deps.recoversErrors()) deps.exitSignal.fail(ctx, error);
 		},
 	};

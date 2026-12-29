@@ -35,7 +35,7 @@ export interface ChildLimitsState {
 	jobs: Map<string, JobWakeUps>;
 	signsWithheld: boolean;
 	warned: boolean;
-	report?: { message: LimitMessage; asked: boolean };
+	report?: { message: LimitMessage; asked: boolean; openQuestion: string | undefined };
 }
 
 declare global {
