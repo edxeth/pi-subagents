@@ -14,6 +14,8 @@ export const WAKE_UPS_BEFORE_STOP = 3;
 export interface IdleFacts {
 	limitMs: number;
 	execCommand: boolean;
+	// WARNING: false in a pane that stays open for a person: the runtime never wakes it about a job, so no text may announce that.
+	wakesForJobs: boolean;
 }
 
 export interface MovedCommand {
@@ -36,6 +38,7 @@ export interface QuietJob {
 	job: BackgroundJob;
 	silentMs: number;
 	silent: boolean;
+	counts: boolean;
 	wakeUp: number;
 	stopped: boolean;
 }
@@ -58,18 +61,27 @@ function lookOrStop(jobId: string, execCommand: boolean, stopped = false) {
 		: "You have no tool to look at it or to stop it; its log is a file you can read.";
 }
 
-function countLine(wakeUp: number, timeLimitMs: number | undefined) {
-	if (timeLimitMs !== undefined) {
-		return `This is wake-up ${wakeUp} about it. Its own time limit of ${duration(timeLimitMs)} ends it, not the runtime.`;
+function countLine(wakeUp: number, timeLimitMs: number | undefined, { execCommand, wakesForJobs }: IdleFacts) {
+	const ownLimit = timeLimitMs === undefined ? undefined : `Its own time limit of ${duration(timeLimitMs)} ends it`;
+
+	if (!wakesForJobs) {
+		return `This session stays open for a person, so the runtime does not wake you about it again and does not stop it.${ownLimit ? ` ${ownLimit}.` : ""}`;
 	}
 
-	return `This is wake-up ${wakeUp} of ${WAKE_UPS_BEFORE_STOP} about it: at the third without output, the runtime stops it.`;
+	if (ownLimit) return `This is wake-up ${wakeUp} about it. ${ownLimit}, not the runtime.`;
+	const count = `This is wake-up ${wakeUp} of ${WAKE_UPS_BEFORE_STOP} about it`;
+
+	return execCommand
+		? `${count}: at the third without output, the runtime stops it.`
+		: `${count}: at the third, the runtime stops it, also when it still prints.`;
 }
 
-function movedLines(moved: MovedCommand, { execCommand }: IdleFacts) {
+const ONLY_OUTPUT = "nothing else happened, and output alone does not count as activity for ever";
+
+function movedLines(moved: MovedCommand, facts: IdleFacts) {
 	const what =
 		moved.silentMs === undefined
-			? `Your bash command ran for ${duration(moved.ranMs)} and still prints, but nothing else happened, and output alone does not count as activity for ever`
+			? `Your bash command ran for ${duration(moved.ranMs)} and still prints, but ${ONLY_OUTPUT}`
 			: `Your bash command gave no output for ${duration(moved.silentMs)}`;
 
 	return [
@@ -80,8 +92,8 @@ function movedLines(moved: MovedCommand, { execCommand }: IdleFacts) {
 					"The call failed in the script that made it, so the script's later steps did not run unless it caught that error.",
 				]
 			: []),
-		`${lookOrStop(moved.jobId, execCommand)} Log: ${moved.logPath}`,
-		countLine(1, moved.timeLimitMs),
+		`${lookOrStop(moved.jobId, facts.execCommand)} Log: ${moved.logPath}`,
+		countLine(1, moved.timeLimitMs, facts),
 	];
 }
 
@@ -106,16 +118,21 @@ export function movedMessage(moved: readonly MovedCommand[], facts: IdleFacts) {
 
 export function stoppedCallMessage(
 	stopped: readonly StoppedCall[],
-	silentMs: number,
+	silentMs: number | undefined,
 	unmoved: readonly UnmovedCommand[],
 	moved: readonly MovedCommand[],
 	facts: IdleFacts,
 ) {
 	const names = [...new Set(stopped.map((call) => call.name))].join(", ");
 
+	const why =
+		silentMs === undefined
+			? `Your running calls still gave output, but ${ONLY_OUTPUT}`
+			: `Nothing came from your running calls for ${duration(silentMs)}`;
+
 	const lines = [
 		head(facts.limitMs),
-		`Nothing came from your running calls for ${duration(silentMs)}, so the runtime stopped them: ${describeStoppedCalls(stopped)}.`,
+		`${why}, so the runtime stopped them: ${describeStoppedCalls(stopped)}.`,
 		...unmoved.map(
 			(each) => `This command could not move to the background (${each.reason}): ${command(each.command)}`,
 		),
@@ -126,7 +143,10 @@ export function stoppedCallMessage(
 
 	return limitMessage(lines.join("\n"), {
 		limit: "idle",
-		headline: `${names} stopped after ${duration(silentMs)} of silence`,
+		headline:
+			silentMs === undefined
+				? `${names} stopped: only output, no other activity`
+				: `${names} stopped after ${duration(silentMs)} of silence`,
 		commands: unmoved.map((each) => command(each.command)),
 	});
 }
@@ -147,25 +167,25 @@ export function silentRequestMessage(silentMs: number, wakeUp: number, facts: Id
 	);
 }
 
-function jobLines(quiet: QuietJob, { execCommand }: IdleFacts) {
-	const { job, silentMs, silent, wakeUp, stopped } = quiet;
+function jobLines(quiet: QuietJob, facts: IdleFacts) {
+	const { job, silentMs, silent, counts, wakeUp, stopped } = quiet;
 	const title = job.title === undefined ? "" : ` (${job.title})`;
 	const state = silent ? `no output for ${duration(silentMs)}` : `last output ${duration(silentMs)} ago`;
 	const lines = [`Job ${job.id}${title}, ${state}: ${command(job.command)}`];
 
 	if (stopped) {
 		lines.push(
-			`The runtime stops it now: this is wake-up ${wakeUp} of ${WAKE_UPS_BEFORE_STOP} about it without output, and it has no time limit of its own.`,
+			`The runtime stops it now: this is wake-up ${wakeUp} of ${WAKE_UPS_BEFORE_STOP} about it${silent ? " without output" : " and you have no tool to stop it"}, and it has no time limit of its own.`,
 		);
 	} else {
 		lines.push(
-			silent
-				? `It still runs. ${countLine(wakeUp, job.timeLimitMs)}`
+			counts
+				? `It still runs${silent ? "" : " and prints"}. ${countLine(wakeUp, job.timeLimitMs, facts)}`
 				: "It still runs and prints, so this wake-up does not count towards a stop.",
 		);
 	}
 
-	const look = lookOrStop(job.id, execCommand, stopped);
+	const look = lookOrStop(job.id, facts.execCommand, stopped);
 
 	lines.push(`${look === undefined ? "" : `${look} `}Log: ${job.logPath}`);
 

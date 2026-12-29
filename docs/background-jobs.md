@@ -56,7 +56,7 @@ Move docs-worker's build to the background and tell it to go on with the docs.
 
 The jobs of your session keep running when you press **Escape** or type `/reload`. They stop when you quit Pi or use `/new`, `/resume`, or `/fork`.
 
-- A job has no time limit by default. If a command can hang, ask for one, such as "stop it after 15 minutes". In a child with an `idle-timeout`, a silent job without its own limit is stopped at the third message that wakes the child about it.
+- A job has no time limit by default. If a command can hang, ask for one, such as "stop it after 15 minutes". In a child with an `idle-timeout`, a job without its own limit can be stopped at the third message that [wakes the child](limits.md#wake-a-stuck-child) about it.
 - A child or a `pi -p` session does not finish on its own while one of its jobs runs. Tell it to stop its servers when the work is done.
 - The saved output of a job is deleted when the session ends, and output over 64 MiB loses its beginning. Write output that you want to keep to a file of your own.
 - If Pi cannot check which processes remain after a command exits, it still reports the exit and does not stop unconfirmed processes.

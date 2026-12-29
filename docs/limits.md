@@ -29,7 +29,7 @@ With `idle-timeout`, a child that hangs gets a message that says what was silent
 
 If the command was one step of a script that the child runs through the `codemode` tool, the rest of that script does not run. The message says so, and the child has to do the remaining steps itself.
 
-If a background command stays silent, the child can be woken about it again. At the third message about the same command, the command is stopped, unless it has a time limit of its own. A background command that keeps printing is not stopped: the child is woken each time and decides.
+If a background command stays silent, the child can be woken about it again. At the third message about the same command, the command is stopped, unless it has a time limit of its own. A background command that keeps printing is stopped in the same way only if the child has no [`exec_command` tool](background-jobs.md#let-a-child-start-jobs). A child with that tool is woken each time and decides.
 
 A child is not woken while it waits for you, for its own children, or for its parent's answer. The wait for an answer ends at the [reply deadline](messaging.md#let-a-child-ask-its-parent).
 

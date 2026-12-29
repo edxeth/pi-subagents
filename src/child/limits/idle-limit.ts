@@ -139,27 +139,33 @@ export function createIdleLimit(deps: IdleLimitDeps) {
 	const { state, signOfLife, now } = deps;
 	const limitMs = deps.idleLimitSeconds * MS_PER_SECOND;
 
-	const factsNow = () =>
-		({ limitMs, execCommand: deps.pi.getActiveTools().includes(EXEC_COMMAND_TOOL_NAME) }) satisfies IdleFacts;
+	const factsNow = (ctx: ExtensionContext) =>
+		({
+			limitMs,
+			execCommand: deps.pi.getActiveTools().includes(EXEC_COMMAND_TOOL_NAME),
+			wakesForJobs: isOneShotMode(ctx.mode) || deps.closesWhenDone(),
+		}) satisfies IdleFacts;
 
 	function silenceOfCalls() {
 		const latest = Math.max(...[...state.calls.values()].map((call) => call.outputAt ?? call.startedAt));
 
-		return now() - latest;
+		const silentMs = now() - latest;
+
+		return silentMs < limitMs ? undefined : silentMs;
 	}
 
 	function stopCalls(ctx: ExtensionContext, unmoved: { command: string; reason: string }[], moved: MovedCommand[]) {
 		const at = now();
 		const silentMs = state.calls.size > 0 ? silenceOfCalls() : limitMs;
 
-		const message = stoppedCallMessage(runningCalls(state, at), silentMs, unmoved, moved, factsNow());
+		const message = stoppedCallMessage(runningCalls(state, at), silentMs, unmoved, moved, factsNow(ctx));
 
 		abortRunForLimit(state, ctx, message, at);
 	}
 
 	async function moveCalls(ctx: ExtensionContext, calls: ForegroundBashCall[]) {
 		const at = now();
-		const facts = factsNow();
+		const facts = factsNow(ctx);
 		const moved: MovedCommand[] = [];
 		const unmoved: { command: string; reason: string }[] = [];
 
@@ -209,28 +215,31 @@ export function createIdleLimit(deps: IdleLimitDeps) {
 		abortRunForLimit(
 			state,
 			ctx,
-			silentRequestMessage(at - state.requestQuietSince, state.silentRequests, factsNow()),
+			silentRequestMessage(at - state.requestQuietSince, state.silentRequests, factsNow(ctx)),
 			at,
 		);
 	}
 
-	function wakeForJobs(running: BackgroundJob[]) {
+	function wakeForJobs(ctx: ExtensionContext, running: BackgroundJob[]) {
 		const at = now();
+		const facts = factsNow(ctx);
 
 		const jobs = running.map((job) => {
 			const known = state.jobs.get(job.id) ?? { count: 0 };
 			const silentMs = at - Math.max(job.outputAt ?? 0, known.outputAt ?? 0, job.startedAt);
 			const silent = silentMs >= limitMs;
-			const wakeUp = known.count + (silent ? 1 : 0);
+			// WARNING: an agent without exec_command cannot end a job that prints for ever, and the job holds its run (ADR 0012).
+			const counts = silent || !facts.execCommand;
+			const wakeUp = known.count + (counts ? 1 : 0);
 
 			state.jobs.set(job.id, { ...known, count: wakeUp });
-			const stopped = silent && wakeUp >= WAKE_UPS_BEFORE_STOP && job.timeLimitMs === undefined;
+			const stopped = counts && wakeUp >= WAKE_UPS_BEFORE_STOP && job.timeLimitMs === undefined;
 
-			return { job, silentMs, silent, wakeUp, stopped } satisfies QuietJob;
+			return { job, silentMs, silent, counts, wakeUp, stopped } satisfies QuietJob;
 		});
 
 		// WARNING: the wake goes first: the end of the last job ends the held run, which must find the message then.
-		deps.wake(jobsMessage(jobs, factsNow()));
+		deps.wake(jobsMessage(jobs, facts));
 
 		for (const { job, stopped } of jobs) if (stopped) stopJob(job.id, { by: "agent" });
 		signOfLife.sign();
@@ -266,7 +275,7 @@ export function createIdleLimit(deps: IdleLimitDeps) {
 
 					return;
 				case "jobs":
-					wakeForJobs(standing.jobs);
+					wakeForJobs(ctx, standing.jobs);
 
 					return;
 				case "stuck":

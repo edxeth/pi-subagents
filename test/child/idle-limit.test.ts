@@ -2,7 +2,7 @@ import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { publishRunningSubagentCount } from "../../src/child-run/nested-lifecycle.ts";
 import { listForegroundCalls } from "../../src/child-state/foreground-bash-calls.ts";
 import { LIMIT_MESSAGE_TYPE } from "../../src/child/limits/limit-message.ts";
-import { listJobs, stopJob } from "../../src/jobs/background-jobs.ts";
+import { type BackgroundJob, listJobs, stopJob } from "../../src/jobs/background-jobs.ts";
 import { recordOpenQuestion, setWaitingForAnswer } from "../../src/messaging/questions/open-question.ts";
 import { assert, createDeferred, describe, it } from "../support/index.ts";
 import { eventually, jobsReach } from "../support/job-waits.ts";
@@ -58,6 +58,13 @@ async function nextWakeUp(h: LimitedChild, count: number) {
 	await h.until(() => h.limitMessages().length >= count);
 
 	return h.limitMessages()[count - 1] ?? "";
+}
+
+// WARNING: a job's output is dated by the real clock, which the skipped one runs ahead of: this is output in the middle of the limit that passes next.
+async function nextWakeUpAfterOutput(h: LimitedChild, job: BackgroundJob, count: number) {
+	job.outputAt = h.clock.now() + (IDLE_SECONDS / 2) * 1000;
+
+	return nextWakeUp(h, count);
 }
 
 async function signs(h: LimitedChild) {
@@ -283,6 +290,48 @@ void describe("a subagent at its idle limit (ADR 0012)", () => {
 		h.release("go");
 		await prompting;
 	});
+
+	void it("does not call a tool silent that it stops because it only prints", async (t) => {
+		const started = createDeferred<() => void>();
+
+		const printer: ExtensionFactory = (pi) => {
+			pi.registerTool({
+				name: "printer",
+				label: "printer",
+				description: "Prints.",
+				parameters: NO_PARAMETERS,
+				async execute(_id, _params, signal, onUpdate) {
+					started.resolve(() => onUpdate?.({ content: [{ type: "text", text: "tick" }], details: {} }));
+					await new Promise((resolve) => signal?.addEventListener("abort", resolve, { once: true }));
+
+					return { content: [{ type: "text", text: "ended" }], details: {} };
+				},
+			});
+		};
+
+		const h = await limitedChildSession(t, (_request, index) => (index === 0 ? [call("call-1", "printer")] : done()), {
+			...IDLE,
+			extra: [printer],
+		});
+
+		const prompting = h.session.prompt("Watch it.");
+		const print = await started.promise;
+
+		for (let halves = 0; halves < 20 && h.aborts() + h.limitMessages().length === 0; halves += 1) {
+			const updates = h.updateCount("call-1");
+
+			print();
+			// oxlint-disable-next-line no-await-in-loop -- the output must arrive before time jumps on
+			await h.until(() => h.updateCount("call-1") > updates || h.limitMessages().length > 0);
+			h.clock.skip(IDLE_SECONDS / 2);
+			// oxlint-disable-next-line no-await-in-loop -- as above, for the abort
+			await new Promise((resolve) => setImmediate(resolve));
+		}
+
+		await prompting;
+		assert.match(h.limitMessages()[0] ?? "", /still gave output, but nothing else happened.*stopped them: printer/);
+		assert.doesNotMatch(h.limitMessages()[0] ?? "", /Nothing came/);
+	});
 });
 
 void describe("the limits of a subagent after its computer slept (ADR 0012)", () => {
@@ -387,11 +436,11 @@ void describe("background jobs at the idle limit (ADR 0012)", () => {
 		await prompting;
 	});
 
-	void it("wakes the agent about a job that keeps printing at each limit, and never stops it", async (t) => {
+	void it("wakes an agent that has exec_command about a printing job at each limit, and never stops the job", async (t) => {
 		const h = await limitedChildSession(
 			t,
 			(_request, index) => (index === 0 ? [bashCall("call-1", waitingCommand("go"))] : done("Waiting.")),
-			IDLE,
+			{ ...IDLE, extra: [stallingTool("exec_command").extension] },
 		);
 
 		const prompting = h.session.prompt("Run it.");
@@ -404,10 +453,8 @@ void describe("background jobs at the idle limit (ADR 0012)", () => {
 		assert.ok(job);
 
 		for (const wakeUp of [2, 3, 4, 5]) {
-			// WARNING: a job's output is dated by the real clock, which the skipped one runs ahead of: this is the output of the middle of the limit that passes next.
-			job.outputAt = h.clock.now() + (IDLE_SECONDS / 2) * 1000;
 			// oxlint-disable-next-line no-await-in-loop -- each wake-up follows the hold of the one before it
-			assert.match(await nextWakeUp(h, wakeUp), /still runs and prints, so this wake-up does not count/);
+			assert.match(await nextWakeUpAfterOutput(h, job, wakeUp), /prints, so this wake-up does not count/);
 			// oxlint-disable-next-line no-await-in-loop -- as above
 			await h.held(wakeUp);
 		}
@@ -416,6 +463,31 @@ void describe("background jobs at the idle limit (ADR 0012)", () => {
 		assert.equal(job.stopRequested, undefined);
 		h.release("go");
 		await prompting;
+	});
+
+	void it("stops a printing job at the third wake-up when the agent has no exec_command to stop it", async (t) => {
+		const h = await limitedChildSession(
+			t,
+			(_request, index) => (index === 0 ? [bashCall("call-1", waitingCommand("go"))] : done("Waiting.")),
+			IDLE,
+		);
+
+		const prompting = h.session.prompt("Watch it.");
+
+		await h.running();
+		assert.match(await nextWakeUp(h, 1), /wake-up 1 of 3 .*also when it still prints/);
+		await h.held(1);
+		const [job] = listJobs();
+
+		assert.ok(job);
+		assert.match(
+			await nextWakeUpAfterOutput(h, job, 2),
+			/last output 5m ago.*wake-up 2 of 3 .*also when it still prints/,
+		);
+		await h.held(2);
+		assert.match(await nextWakeUpAfterOutput(h, job, 3), /The runtime stops it now: this is wake-up 3 of 3/);
+		await prompting;
+		assert.equal(job.state, "stopped");
 	});
 
 	void it("keeps the count over a /reload", async (t) => {
@@ -544,8 +616,11 @@ void describe("a subagent that waits for something legitimate at its idle limit 
 		const prompting = h.session.prompt("Run it.");
 
 		await h.running();
-		await nextWakeUp(h, 1);
+		const text = await nextWakeUp(h, 1);
+
 		await prompting;
+		assert.match(text, /does not wake you about it again/);
+		assert.doesNotMatch(text, /at the third/);
 		assert.equal(await signs(h), true);
 		assert.equal(h.limitMessages().length, 1, "only the message of the move");
 		h.release("go");

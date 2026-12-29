@@ -18,7 +18,7 @@ When the limit passes, the runtime does the first of these that applies, and sen
 4. The model request is silent (state `waiting-model` or `streaming`): it is aborted and the run goes on with the message.
 5. Only background jobs are left: the agent is woken.
 
-Wake-ups are counted per subject: the call, the job or the model request. Assistant text and job status polls never reset the count; only the end of the subject does. At the third wake-up about a silent job without a time limit of its own, the runtime stops that job. A job is silent when it printed nothing since the wake-up before. A job that keeps printing is not stopped: the agent is woken at each limit and decides. A job with its own time limit is left to it.
+Wake-ups are counted per subject: the call, the job or the model request. Assistant text and job status polls never reset the count; only the end of the subject does. At the third wake-up about a silent job without a time limit of its own, the runtime stops that job. A job is silent when it printed nothing since the wake-up before. A job that keeps printing does not count when the agent has `exec_command`: it is woken at each limit and decides. Without that tool it cannot end the job, which would hold its run for ever, so a printing job counts like a silent one. A job with its own time limit is left to it. The messages name the rule that applies; a pane that stays open for a person is not woken about a job, and its message says so.
 
 ## Signs of life
 
