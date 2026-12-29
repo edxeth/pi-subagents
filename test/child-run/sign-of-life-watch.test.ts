@@ -11,6 +11,8 @@ const SIGN_DUE_AFTER_S = 10 + 0.2 * 10;
 
 const FROZEN_STOP_AFTER_S = SIGN_DUE_AFTER_S + 10;
 
+const CHILD_CLOCK_STEP_S = 15;
+
 const IDLE_TEN = { timeoutBudget: { idleTimeoutSeconds: 10 } };
 
 for (const mode of CHILD_MODES) {
@@ -87,6 +89,20 @@ for (const mode of CHILD_MODES) {
 				assert.deepEqual(child.stopSeconds, []);
 			});
 		}
+
+		void it("gives a child longer than one step of its clock to sign after the computer slept, then marks it", async (t) => {
+			const child = watchLimitedChild(t, mode, { timeoutBudget: { idleTimeoutSeconds: 600 } });
+			const wokeAt = 60 + 3600;
+
+			await child.runUntil(60);
+			child.sleepComputer(3600);
+			await child.runUntil(wokeAt + CHILD_CLOCK_STEP_S + 1);
+			assert.equal(child.running.signOfLifeMissingSince, undefined);
+			await child.runUntil(wokeAt + 2 * CHILD_CLOCK_STEP_S);
+			assert.equal(child.running.signOfLifeMissingSince, child.running.startTime);
+			child.exit(0, { type: "done" });
+			await child.settle(5);
+		});
 
 		void it("still stops a child that stays frozen after the computer slept", async (t) => {
 			const child = watchLimitedChild(t, mode, IDLE_TEN);

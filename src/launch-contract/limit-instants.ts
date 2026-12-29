@@ -1,3 +1,5 @@
+import { LONGEST_CLOCK_STEP_MS } from "../process/deadline-timer.ts";
+
 const MS_PER_SECOND = 1000;
 
 const LONGEST_REPORT_PHASE_MS = 120_000;
@@ -17,6 +19,13 @@ export function timeLimitAt(startedAt: number, timeoutSeconds: number) {
 // WARNING: the child enters its report phase and the parent judges the run's end by this one instant (ADR 0012): never compute it a second way.
 export function reportPhaseStartsAt(startedAt: number, timeoutSeconds: number) {
 	return timeLimitAt(startedAt, timeoutSeconds) - shareOfLimit(timeoutSeconds, LONGEST_REPORT_PHASE_MS);
+}
+
+// WARNING: the child looks at the time of day at least this often, and after a computer slept the parent gives it longer than one step to sign (ADR 0012); half the limit keeps a short limit's step before the parent's stop.
+export function childClockStepMs(idleTimeoutSeconds: number | null) {
+	return idleTimeoutSeconds === null
+		? LONGEST_CLOCK_STEP_MS
+		: Math.min(LONGEST_CLOCK_STEP_MS, (idleTimeoutSeconds * MS_PER_SECOND) / 2);
 }
 
 export function idleLimitAt(quietSince: number, idleTimeoutSeconds: number) {

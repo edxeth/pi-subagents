@@ -28,6 +28,8 @@ The parent's idle clock is only a watchdog on that stamp. `src/launch-contract/l
 
 A frozen process handles no hangup, so closing its pane does not end it. The pane's launcher (`src/launch/process/run-child.mjs`) passes SIGHUP or SIGTERM on and sends SIGKILL when the subagent has not exited 5 s later, the grace period of a background subagent. This holds however the pane was closed, also when the parent is gone. When the launcher reports no end within that time plus 3 s after a close at a limit, the parent reports a stop that it could not confirm.
 
+Limits are times of day, and Node's timers stand still while a Linux computer sleeps. Both processes therefore look at the clock in steps of at most 15 s, or half of a shorter `idle-timeout`. After a sleep, the parent waits for one and a half steps before it marks a sign as missing.
+
 ## The whole-run limit
 
 - At `timeout-warn-threshold`, now 80% by default whenever `timeout` is set, the agent gets a message. Nothing is cancelled and no tool is taken away. The field no longer applies to `idle-timeout`; `false` turns the message off.

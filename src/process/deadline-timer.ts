@@ -1,30 +1,31 @@
-const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
+// WARNING: Node's timers stand still while a Linux computer sleeps, and a deadline is a time of day: a long wait looks at the clock again at this step.
+export const LONGEST_CLOCK_STEP_MS = 15_000;
 
 export interface DeadlineTimer {
 	clear(): void;
 }
 
-export function armDeadline(deadlineAt: number, onDue: () => void, referenced: boolean) {
+export function armDeadline(deadlineAt: number, onDue: () => void, referenced: boolean, now = () => Date.now()) {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
-	function arm() {
-		const remaining = deadlineAt - Date.now();
+	const wait = () => {
+		timer = setTimeout(look, Math.min(Math.max(0, deadlineAt - now()), LONGEST_CLOCK_STEP_MS));
 
-		if (remaining <= 0) {
-			timer = undefined;
-			onDue();
+		if (!referenced) timer.unref();
+	};
+
+	function look() {
+		if (deadlineAt > now()) {
+			wait();
 
 			return;
 		}
 
-		timer = setTimeout(arm, Math.min(remaining, MAX_TIMER_DELAY_MS));
-
-		if (!referenced) timer.unref();
+		timer = undefined;
+		onDue();
 	}
 
-	timer = setTimeout(arm, Math.max(0, Math.min(deadlineAt - Date.now(), MAX_TIMER_DELAY_MS)));
-
-	if (!referenced) timer.unref();
+	wait();
 
 	return {
 		clear() {

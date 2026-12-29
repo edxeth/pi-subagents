@@ -1,7 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { onDurableHoldStart, wakeDurableTurn } from "../../child-run/durable-turn.ts";
 import { childSessionFile, launchedRunStart, launchedTimeouts } from "../../launch-contract/child-launch-env.ts";
-import { idleLimitAt } from "../../launch-contract/limit-instants.ts";
+import { childClockStepMs, idleLimitAt } from "../../launch-contract/limit-instants.ts";
 import { parentMessageSink } from "../../messaging/parent-delivery.ts";
 import type { AnswerWaits } from "../../messaging/questions/answer-wait.ts";
 import { settledByInterrupt } from "../../messaging/run-interrupt.ts";
@@ -112,7 +112,13 @@ export function installChildLimits(pi: ExtensionAPI, deps: ChildLimitsDeps) {
 		if (!ctx) return;
 		const nextAt = Math.min(idle?.dueAt() ?? Infinity, wholeRun?.nextAt(ctx) ?? Infinity);
 
-		if (Number.isFinite(nextAt)) cancelTimer = clock.arm(() => void pass(), Math.max(0, nextAt - now()));
+		// WARNING: a pass that finds nothing due only arms the next step.
+		if (Number.isFinite(nextAt)) {
+			cancelTimer = clock.arm(
+				() => void pass(),
+				Math.min(Math.max(0, nextAt - now()), childClockStepMs(idleTimeoutSeconds)),
+			);
+		}
 	}
 
 	const idleDue = () => idle !== undefined && now() >= idle.dueAt();

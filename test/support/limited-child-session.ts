@@ -43,6 +43,13 @@ class SkippingClock implements LimitClock {
 		this.skip(Math.max(0, nextAt - this.now()) / MS_PER_SECOND);
 	}
 
+	// WARNING: a Node timer stands still while a Linux computer sleeps, and the time of day goes on.
+	sleepComputer(seconds: number) {
+		this.skippedMs += seconds * MS_PER_SECOND;
+
+		for (const timer of this.timers) timer.at += seconds * MS_PER_SECOND;
+	}
+
 	skip(seconds: number) {
 		this.skippedMs += seconds * MS_PER_SECOND;
 		const due = [...this.timers].filter((timer) => timer.at <= this.now()).toSorted((a, b) => a.at - b.at);

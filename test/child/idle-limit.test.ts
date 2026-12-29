@@ -15,6 +15,8 @@ const NO_PARAMETERS = { type: "object", properties: {} } as const;
 
 const IDLE = { idleSeconds: IDLE_SECONDS };
 
+const CLOCK_STEP_SECONDS = 15;
+
 function stallingTool(name: string, ends: "on-abort" | "never" = "on-abort") {
 	const started = createDeferred<void>();
 	const released = createDeferred<void>();
@@ -129,9 +131,13 @@ void describe("a subagent at its idle limit (ADR 0012)", () => {
 		const prompting = h.session.prompt("Run it.");
 
 		await h.running();
-		h.clock.skipToNextTimer();
-		await new Promise((resolve) => setImmediate(resolve));
-		h.clock.skipToNextTimer();
+
+		while (listJobs().length === 0) {
+			h.clock.skipToNextTimer();
+			// oxlint-disable-next-line no-await-in-loop -- each timer is armed by the one before it
+			await new Promise((resolve) => setImmediate(resolve));
+		}
+
 		await h.until(() => h.limitMessages().length > 0);
 		const [text] = h.limitMessages();
 		const [job] = listJobs();
@@ -276,6 +282,57 @@ void describe("a subagent at its idle limit (ADR 0012)", () => {
 		assert.match(h.limitMessages()[0] ?? "", /still prints, but nothing else happened/);
 		h.release("go");
 		await prompting;
+	});
+});
+
+void describe("the limits of a subagent after its computer slept (ADR 0012)", () => {
+	const HOUR = 3600;
+
+	void it("acts on an idle limit that passed during the sleep within one step of the clock", async (t) => {
+		const h = await limitedChildSession(
+			t,
+			(_request, index) => (index === 0 ? [bashCall("call-1", waitingCommand("go"))] : done()),
+			IDLE,
+		);
+
+		const prompting = h.session.prompt("Run it.");
+
+		await h.running();
+		h.clock.sleepComputer(HOUR);
+		h.clock.skip(CLOCK_STEP_SECONDS);
+		await eventually(() => h.limitMessages().length === 1, "the message of the idle limit");
+		h.release("go");
+		await prompting;
+	});
+
+	void it("starts a report phase that became due during the sleep within one step of the clock", async (t) => {
+		const h = await limitedChildSession(
+			t,
+			(_request, index) => (index === 0 ? [bashCall("call-1", waitingCommand("go"))] : done("FINAL REPORT")),
+			{ timeoutSeconds: 2 * HOUR },
+		);
+
+		const prompting = h.session.prompt("Run it.");
+
+		await h.running();
+		h.clock.sleepComputer(2 * HOUR - 60);
+		h.clock.skip(CLOCK_STEP_SECONDS);
+		await eventually(() => h.exitRecord()?.reason === "done", "the end of the report phase");
+		await prompting;
+	});
+
+	void it("signs for a pane that waits for a person within one step, and writes nothing while no limit is due", async (t) => {
+		const h = await limitedChildSession(t, () => done("Ready."), { ...IDLE, pane: { autoExit: false } });
+
+		await h.session.prompt("Hello.");
+		const before = h.stamp();
+
+		h.clock.skip(CLOCK_STEP_SECONDS);
+		h.clock.skip(CLOCK_STEP_SECONDS);
+		assert.equal(h.stamp(), before, "nothing is due yet");
+		h.clock.sleepComputer(HOUR);
+		h.clock.skip(CLOCK_STEP_SECONDS);
+		await eventually(() => h.stamp() !== before, "the sign of life after the sleep");
 	});
 });
 
