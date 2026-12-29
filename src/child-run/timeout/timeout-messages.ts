@@ -134,7 +134,14 @@ function limitStopGuidance({ timedOut, timeoutBlocksResume }: TimeoutNoticeInput
 }
 
 export function formatTimeoutOutcome(result: TimeoutNoticeInput, hasOutput: boolean) {
-	const during = result.timedOutDuring ? ` When it was stopped, this was still running: ${result.timedOutDuring}.` : "";
+	const canStillRun =
+		result.timedOut === "idle-timeout"
+			? " A frozen sub-agent cannot stop what it started, so it can still run now: look for it, and stop it if you do not need it."
+			: "";
+
+	const during = result.timedOutDuring
+		? ` When it was stopped, this was still running: ${result.timedOutDuring}.${canStillRun}`
+		: "";
 
 	const body = hasOutput
 		? `Partial work from before it stopped. It is incomplete, so check it before you trust it:\n\n${result.summary}`
@@ -142,7 +149,7 @@ export function formatTimeoutOutcome(result: TimeoutNoticeInput, hasOutput: bool
 
 	const killWarning = result.timeoutKillFailed
 		? "\n\nWarning: the system could not confirm that this sub-agent stopped. " +
-			"Its pane can still be running. Check it and close it before you trust this result."
+			"Its process can still be running. Find it and stop it before you trust this result."
 		: "";
 
 	return `${limitStopHeadline(result)}${during} A limit stop is not a failure.\n\n${body}\n\n${limitStopGuidance(result)}${killWarning}`;

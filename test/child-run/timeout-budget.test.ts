@@ -243,6 +243,16 @@ void describe("timeout outcome text", () => {
 		}
 	});
 
+	void it("warns after a frozen child that what it ran can still be running, because it could not stop it", () => {
+		const stopped = { ...base, timedOutAfter: 180, timedOutDuring: "bash `make all` (for 6m)" } as const;
+
+		assert.match(
+			formatTimeoutOutcome({ ...stopped, timedOut: "idle-timeout" }, true),
+			/still running: bash `make all` \(for 6m\)\. [^.]*can still run now/,
+		);
+		assert.doesNotMatch(formatTimeoutOutcome({ ...stopped, timedOut: "timeout" }, true), /can still run now/);
+	});
+
 	void it("says that a stop by either limit is not a failure", () => {
 		for (const timedOut of ["timeout", "idle-timeout"] as const) {
 			for (const hasOutput of [true, false]) {

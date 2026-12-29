@@ -100,7 +100,7 @@ A `SKIP` line means that nothing was tested, although the script exits with 0. C
 | --- | --- |
 | `test:live-herdr-pi` | A child opens in the right pane, tab, or hidden terminal, gets its `cwd` and `env`, and closes. |
 | `test:live-herdr-core-pi` | Several children open in the right places, also when space runs out. Covers resume, the final report at the time limit, children of children, and a child that outlives its parent. Exit code 2 means that some checks could not run, for example in a small window. |
-| `test:live-herdr-limits` | An interactive child that waits for a person is left alone at its idle limit. One that is busy near its time limit stops its command, reports, and closes. A frozen one is stopped after an alert. |
+| `test:live-herdr-limits` | An interactive child that waits for a person is left alone at its idle limit. One that is busy near its time limit stops its command, reports, and closes. A frozen one is stopped after an alert, or when its parent stops it. |
 | `test:live-herdr-wait-answer` | An interactive child waits for its parent's answer. Covers a reload, **Escape** in the child, a missed deadline, and a killed parent. |
 | `test:live-herdr-interrupt` | A parent interrupts an interactive child that is stuck in a tool call, and wakes one that waits for input. |
 | `test:live-herdr-status` | The `subagent_status` results display correctly, collapsed and expanded. |
