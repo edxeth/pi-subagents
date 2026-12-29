@@ -75,12 +75,13 @@ PI_SUBAGENT_LIVE_MODEL=provider/model:high npm run test:e2e-live-interrupt
 
 | Script | What it checks |
 | --- | --- |
-| `test:e2e-live-builtin-tools` | Children get the built-in extensions, MCP servers, and project skills that their agent selects, also after a resume and for the final report at the time limit. |
+| `test:e2e-live-builtin-tools` | Children get the built-in extensions, MCP servers, and project skills that their agent selects, also after a resume. |
 | `test:e2e-live-background-parent` | A `pi -p` parent and its children exchange notes, questions, and answers. A child waits for the reports of its own children. |
 | `test:e2e-live-interrupt` | A `pi -p` parent interrupts a child that is stuck in a tool call or a `codemode` script. |
 | `test:e2e-live-bash-move` | A `pi -p` parent moves a child's running command to the background, and the child gets a message when it ends. |
 | `test:e2e-live-status` | A parent can see what a child's background jobs printed and which command a child is stuck in. |
 | `test:e2e-live-idle-alert` | Alerts arrive for a silent command and for a long wait on a background job. None arrives when the command prints or the alert is off. |
+| `test:e2e-live-limits` | A child of a `pi -p` parent acts on its own limits: a slow command moves to the background, an endless one is stopped, and the child reports before its time limit. The parent stops a frozen child. |
 | `test:live-swarm` | A `/swarm` parent runs children in parallel, completes its task list, and leaves passing tests. |
 | `test:e2e-live-busy-parent` | Measures how long a child waits for an answer while its parent runs a command. |
 | `test:e2e-live-child-role` | Measures how a child handles open decisions, approvals that its parent passes on, and its final report. |
@@ -99,7 +100,7 @@ A `SKIP` line means that nothing was tested, although the script exits with 0. C
 | --- | --- |
 | `test:live-herdr-pi` | A child opens in the right pane, tab, or hidden terminal, gets its `cwd` and `env`, and closes. |
 | `test:live-herdr-core-pi` | Several children open in the right places, also when space runs out. Covers resume, the final report at the time limit, children of children, and a child that outlives its parent. Exit code 2 means that some checks could not run, for example in a small window. |
-| `test:live-herdr-timeout-wrap-up` | When an interactive child is stuck near its time limit, a new run of its session writes the final report in the time left. |
+| `test:live-herdr-limits` | An interactive child that waits for a person is left alone at its idle limit. One that is busy near its time limit stops its command, reports, and closes. A frozen one is stopped after an alert. |
 | `test:live-herdr-wait-answer` | An interactive child waits for its parent's answer. Covers a reload, **Escape** in the child, a missed deadline, and a killed parent. |
 | `test:live-herdr-interrupt` | A parent interrupts an interactive child that is stuck in a tool call, and wakes one that waits for input. |
 | `test:live-herdr-status` | The `subagent_status` results display correctly, collapsed and expanded. |
@@ -131,7 +132,7 @@ A `SKIP` line means that nothing was tested, although the script exits with 0. C
 
 ### Choose scenarios
 
-To run only some scenarios, name them after `--`, as in `npm run test:e2e-live-status -- stuck`. An unknown name prints the valid ones. This works for `test:e2e-live-background-parent`, `test:e2e-live-interrupt`, `test:e2e-live-status`, `test:e2e-live-idle-alert`, `test:live-herdr-wait-answer`, and `test:live-herdr-interrupt`.
+To run only some scenarios, name them after `--`, as in `npm run test:e2e-live-status -- stuck`. An unknown name prints the valid ones. This works for `test:e2e-live-background-parent`, `test:e2e-live-interrupt`, `test:e2e-live-status`, `test:e2e-live-idle-alert`, `test:e2e-live-limits`, `test:live-herdr-wait-answer`, `test:live-herdr-interrupt`, and `test:live-herdr-limits`.
 
 ### Variables of the live scripts
 
@@ -143,11 +144,11 @@ The first three apply to every script that runs a model.
 | `PI_CODING_AGENT_DIR` | All | The folder whose credentials and settings the run copies, if it has an `auth.json`. Default: `~/.pi/agent`. |
 | `PI_SUBAGENT_KEEP_E2E_TMP` | All | The temporary folder of a run can hold your credentials. If you keep it with `1`, delete it after use. |
 | `PI_SUBAGENT_LIVE_LOCK_PATH` | Scripts that need the Herdr app | The file that stops two scripts from running at once. Default: one per user in the temporary folder. |
-| `PI_SUBAGENT_LIVE_EVIDENCE_DIR` | `test:e2e-live-background-parent`, `test:e2e-live-interrupt`, `test:e2e-live-bash-move`, `test:e2e-live-status`, `test:e2e-live-idle-alert`, `test:live-herdr-wait-answer`, `test:live-herdr-interrupt`, `test:live-herdr-status` | A folder for the session files and a `summary.json` per scenario |
+| `PI_SUBAGENT_LIVE_EVIDENCE_DIR` | `test:e2e-live-background-parent`, `test:e2e-live-interrupt`, `test:e2e-live-bash-move`, `test:e2e-live-status`, `test:e2e-live-idle-alert`, `test:e2e-live-limits`, `test:live-herdr-wait-answer`, `test:live-herdr-interrupt`, `test:live-herdr-limits`, `test:live-herdr-status` | A folder for the session files and a `summary.json` per scenario |
 | `PI_SUBAGENT_LIVE_HOLD_LIMIT_MS` | `test:e2e-live-background-parent`, `test:e2e-live-interrupt`, `test:e2e-live-status` | How long a child's test tool waits before it gives up. Default: 150000 milliseconds. |
 | `PI_SUBAGENT_LIVE_STATUS_JOB_SECONDS` | `test:e2e-live-status`, `test:live-herdr-status` | How long the child's first job prints. Default: 90 seconds. |
 | `PI_SUBAGENT_LIVE_IDLE_LIMIT_SECONDS` | `test:e2e-live-idle-alert` | The time until an alert. Default: 60 seconds. |
-| `PI_SUBAGENT_LIVE_BUILTIN_SCENARIOS` | `test:e2e-live-builtin-tools` | Scenarios, separated by commas: `V1`, `V2`, `V3`, `V4`, `V5a`, `V5b`, `V6`, `V7`, `V8`, `S1`, `S2`. Default: all. |
+| `PI_SUBAGENT_LIVE_BUILTIN_SCENARIOS` | `test:e2e-live-builtin-tools` | Scenarios, separated by commas: `V1`, `V2`, `V3`, `V4`, `V5a`, `V5b`, `V6`, `V7`, `S1`, `S2`. Default: all. |
 | `PI_SUBAGENT_LIVE_CACHE_PROMPT_TOKENS` | `test:live-herdr-cache-warming` | The approximate size of the prompt in tokens. Default: 200000. Raise it for a cheap model, or nothing is kept cached. |
 | `PI_SUBAGENT_LIVE_PI_WARMS_WAITS` | `test:live-herdr-cache-warming` | `1` checks instead that Pi and pi-subagents do not both pay to refresh the same prompt. |
 | `PI_SUBAGENT_LIVE_REPO` | `test:e2e-live-busy-parent`, `test:e2e-live-child-role` | The checkout to measure. Default: this one. |

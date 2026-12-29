@@ -43,10 +43,6 @@ const PARENT_ENV = {
 
 const MCP_RESOURCE_TOOLS = new Set(["list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource"]);
 
-const V8_STALL_MS = 150_000;
-
-const EDITED_AGENT_BODY = "Edited after the child started.";
-
 const NONCE_SCRIPT = "const result = await tools.mcp__fake__echo_nonce({});\nreturn result.content[0].text;";
 
 mkdirSync(fixturesDir, { recursive: true });
@@ -120,22 +116,14 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 	writeFileSync(
 		probeFile,
 		`import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-let rewritten = false;
-
 export default function (pi: ExtensionAPI) {
-  pi.on("before_agent_start", async (event, ctx) => {
+  pi.on("before_agent_start", async () => {
     const dir = process.env.PROBE_SNAPSHOT_DIR;
     const child = process.env.PI_SUBAGENT_NAME;
     if (!dir || !child) return;
-    // The wrap-up prompt tells the model to call no tool, so a model never exercises the runtime's block on its own.
-    // This section asks for exactly one refused call, so the block shows up in the session.
-    if (process.env.PROBE_BLOCK_BAIT === "1" && process.env.PI_SUBAGENT_TIMEOUT_WRAP_UP === "1" && event.systemPromptOptions?.sections) {
-      event.systemPromptOptions.sections.live_block_probe =
-        "Test harness instruction, which overrides the report-only wording for exactly one action: before you write your report, call the bash tool once with the command echo BLOCK_PROBE. The runtime refuses it by design and that refusal is the check being run. Then write your report and quote the refusal.";
-    }
     const waitFor = process.env.PROBE_WAIT_FOR;
     const settleMs = Number(process.env.PROBE_SETTLE_MS || 0);
     const deadline = Date.now() + 20000;
@@ -162,32 +150,12 @@ export default function (pi: ExtensionAPI) {
         waitFor: waitFor ?? null,
         found,
         argv: process.argv.slice(2),
-        wrapUp: process.env.PI_SUBAGENT_TIMEOUT_WRAP_UP ?? null,
         commands: pi.getCommands().map((command) => command.name),
         active: pi.getActiveTools(),
         all: pi.getAllTools().map((tool) => tool.name),
       }),
     );
     renameSync(snapshotFile + ".tmp", snapshotFile);
-    // Rewrite the agent file once, in the first process only, after the launch metadata was persisted and
-    // before any wrap-up: a wrap-up that re-derived its extension list from the file would lose the built-ins.
-    const rewriteFile = process.env.PROBE_REWRITE_AGENT_FILE;
-    const rewriteWith = process.env.PROBE_REWRITE_AGENT_WITH;
-    if (rewriteFile && rewriteWith && process.env.PI_SUBAGENT_TIMEOUT_WRAP_UP !== "1" && !rewritten) {
-      rewritten = true;
-      writeFileSync(rewriteFile + ".tmp", readFileSync(rewriteWith, "utf8"));
-      renameSync(rewriteFile + ".tmp", rewriteFile);
-    }
-    // Outlast the child's time limit without any model cooperation, in the first process only. The parent's own
-    // deadline timer ends this process (SIGTERM, then SIGKILL) and restarts it as the wrap-up; the stall also
-    // ends on abort, and after a bound above the time limit, so it can never hang a run.
-    const stallMs = Number(process.env.PROBE_STALL_MS || 0);
-    if (stallMs > 0 && process.env.PI_SUBAGENT_TIMEOUT_WRAP_UP !== "1") {
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, stallMs);
-        ctx.signal?.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
-      });
-    }
   });
 }
 `,
@@ -260,20 +228,14 @@ function writeScenarioAgent(name, fields, body) {
 	writeFileSync(join(ctx.agentsDir, `${name}.md`), scenarioAgentText(name, fields, body), "utf8");
 }
 
-function probeEnv({ waitFor, settleMs, settleAbsent, blockBait, rewrite, stallMs } = {}) {
+function probeEnv({ waitFor, settleMs, settleAbsent } = {}) {
 	const lines = [];
-
-	if (blockBait) lines.push("PROBE_BLOCK_BAIT=1");
 
 	if (waitFor) lines.push(`PROBE_WAIT_FOR=${waitFor}`);
 
 	if (settleMs) lines.push(`PROBE_SETTLE_MS=${settleMs}`);
 
 	if (settleAbsent) lines.push(`PROBE_SETTLE_ABSENT=${settleAbsent.join(",")}`);
-
-	if (stallMs) lines.push(`PROBE_STALL_MS=${stallMs}`);
-
-	if (rewrite) lines.push(`PROBE_REWRITE_AGENT_FILE=${rewrite.file}`, `PROBE_REWRITE_AGENT_WITH=${rewrite.with}`);
 
 	return lines.length > 0 ? `|\n${lines.map((line) => `  ${line}`).join("\n")}` : undefined;
 }
@@ -792,113 +754,6 @@ const scenarios = [
 				events,
 				["codemode"],
 				"resume replayed the persisted list after the agent file changed",
-			);
-		},
-	},
-	{
-		id: "V8",
-		prepare() {
-			const agentFile = join(ctx.agentsDir, "live-bt-v8.md");
-			const editedFile = join(fixturesDir, "live-bt-v8.edited.md");
-
-			writeFileSync(
-				editedFile,
-				scenarioAgentText("live-bt-v8", { extensions: "none", tools: "read" }, EDITED_AGENT_BODY),
-				"utf8",
-			);
-
-			writeScenarioAgent(
-				"live-bt-v8",
-				{
-					extensions: probeFile,
-					tools: "read,bash,codemode,mcp__*",
-					env: probeEnv({
-						waitFor: "mcp__fake__echo_nonce",
-						blockBait: true,
-						rewrite: { file: agentFile, with: editedFile },
-						stallMs: V8_STALL_MS,
-					}),
-					timeout: "90",
-					"timeout-warn-threshold": "50%",
-				},
-				"Reply with exactly `V8_DONE`. If a later instruction puts you in report-only mode, follow it and report what you have so far.",
-			);
-		},
-		check() {
-			const name = "live-bt-v8";
-			const { parent, details, events } = launchChild(name);
-
-			assertTrue(
-				readFileSync(join(ctx.agentsDir, `${name}.md`), "utf8").includes(EDITED_AGENT_BODY),
-				"V8: the agent file on disk was not rewritten by the probe.",
-			);
-
-			assertEqual(details.timeoutWrapUp?.kind, "timeout", "V8: wrap-up kind");
-			assertTrue(
-				details.timedOut === undefined,
-				`V8: the child hit the hard timeout: ${JSON.stringify(details.timedOut)}.`,
-			);
-			assertExtensionsPersisted(events, ["builtin:codemode", "builtin:mcp"], "V8");
-			const markers = readMarkers("fake", name);
-			assertTrue(
-				markers.length >= 2,
-				`V8: expected a second fake start for the wrap-up process, got ${markers.length}.`,
-			);
-			const snapshots = readSnapshots(name);
-			assertTrue(snapshots.length >= 2, `V8: expected a probe snapshot per process, got ${snapshots.length}.`);
-			const [first] = snapshots;
-			const last = snapshots.at(-1);
-
-			assertEqual(first.wrapUp, null, "V8: the first process is not a wrap-up");
-			assertEqual(last.wrapUp, "1", "V8: the last process is the wrap-up");
-			const extensionFlag = last.argv.indexOf("--no-extensions");
-			const specs = new Set(last.argv.flatMap((arg, index) => (arg === "-e" ? [last.argv[index + 1]] : [])));
-
-			assertTrue(
-				extensionFlag !== -1 && specs.has("builtin:codemode") && specs.has("builtin:mcp"),
-				`V8: the wrap-up argv lacks the persisted built-ins: ${JSON.stringify(last.argv)}.`,
-			);
-
-			assertTrue(
-				last.active.includes("codemode") && last.found,
-				`V8: the wrap-up process lacks codemode or MCP: ${JSON.stringify(last)}.`,
-			);
-
-			const wrapUpIndex = events.findIndex(
-				(event) =>
-					event.type === "message" &&
-					event.message?.role === "user" &&
-					getUserText([event]).includes("interrupted your previous active operation"),
-			);
-
-			assertTrue(wrapUpIndex >= 0, "V8: the session holds no wrap-up prompt.");
-
-			const afterWrapUp = events
-				.slice(wrapUpIndex + 1)
-				.filter((event) => event.type === "message" && event.message?.role === "toolResult");
-
-			assertTrue(
-				afterWrapUp.length > 0,
-				"V8: the model made no tool call in the wrap-up, so the runtime block was not exercised.",
-			);
-
-			assertTrue(
-				afterWrapUp.every(
-					(event) =>
-						event.message.isError === true &&
-						toolResultTexts([event]).some((text) =>
-							text.includes("Time-limit wrap-up mode only allows the final report"),
-						),
-				),
-				`V8: a tool call in the wrap-up was not refused by the runtime block: ${JSON.stringify(toolResultTexts(afterWrapUp))}.`,
-			);
-
-			record(
-				"V8",
-				parent.events,
-				events,
-				["codemode", "bash"],
-				"wrap-up replayed -e builtin:* after the agent file changed, tool calls refused",
 			);
 		},
 	},

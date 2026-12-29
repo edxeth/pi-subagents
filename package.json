@@ -30,7 +30,7 @@
 		"test:live-herdr-pi": "node scripts/test-live-herdr-pi.mjs",
 		"test:live-herdr-core-pi": "node scripts/test-live-herdr-core-pi.mjs",
 		"test:live-test-teardown": "node scripts/test-live-test-teardown.mjs",
-		"test:live-herdr-timeout-wrap-up": "node scripts/test-live-herdr-timeout-wrap-up.mjs",
+		"test:live-herdr-limits": "node scripts/test-live-herdr-limits.mjs",
 		"test:live-herdr-cache-warming": "node scripts/test-live-herdr-cache-warming.mjs",
 		"test:live-herdr-wait-answer": "node scripts/test-live-herdr-wait-answer.mjs",
 		"test:e2e-live-background-parent": "node scripts/test-e2e-live-background-parent.mjs",

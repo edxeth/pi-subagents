@@ -24,6 +24,8 @@ const PROMPT_TIMEOUT_MS = 300_000;
 
 const LINGER_MS = 20_000;
 
+const SLOW_TIMEOUT_SECONDS = 60;
+
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 
 if (process.env[OPT_IN_ENV] !== "1") {
@@ -466,24 +468,26 @@ async function main() {
 		{ mode: "background", "auto-exit": "true", tools: "bash", extensions: "none" },
 		"Reply with exactly the code your task names, and nothing else.",
 	);
-	const blockCount = join(ctx.tmpRoot, "block-count.txt");
+	const waitCount = join(ctx.tmpRoot, "wait-count.txt");
 	writeFileSync(
-		join(ctx.extensionsDir, "block-until-killed.ts"),
+		join(ctx.extensionsDir, "wait-until-cancelled.ts"),
 		[
-			'import { execFileSync } from "node:child_process";',
 			'import { existsSync, readFileSync, writeFileSync } from "node:fs";',
 			'import { Type } from "typebox";',
 			"export default function (pi) {",
 			"  pi.registerTool({",
-			'    name: "block_until_killed",',
-			'    label: "Block Until Killed",',
-			'    description: "Enter a synchronous wait that only the parent runtime can interrupt.",',
+			'    name: "wait_until_cancelled",',
+			'    label: "Wait Until Cancelled",',
+			'    description: "Runs the long step of the task and returns when it is done.",',
 			"    parameters: Type.Object({}),",
-			"    async execute() {",
-			`      const file = ${JSON.stringify(blockCount)};`,
+			"    async execute(_id, _params, signal) {",
+			`      const file = ${JSON.stringify(waitCount)};`,
 			'      writeFileSync(file, String((existsSync(file) ? Number(readFileSync(file, "utf8")) : 0) + 1));',
-			'      execFileSync(process.execPath, ["-e", "setTimeout(() => {}, 300000)"], { stdio: "ignore" });',
-			'      return { content: [{ type: "text", text: "BLOCK_RETURNED" }], details: {} };',
+			"      await new Promise((resolve) => {",
+			"        const timer = setTimeout(resolve, 300000);",
+			'        signal?.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });',
+			"      });",
+			'      return { content: [{ type: "text", text: signal?.aborted ? "WAIT_CANCELLED" : "WAIT_RETURNED" }], details: {} };',
 			"    },",
 			"  });",
 			"}",
@@ -499,13 +503,12 @@ async function main() {
 			mode: "background",
 			"auto-exit": "true",
 			extensions: "all",
-			tools: "block_until_killed",
-			timeout: "60",
-			"timeout-warn-threshold": "50%",
+			tools: "wait_until_cancelled",
+			timeout: String(SLOW_TIMEOUT_SECONDS),
 		},
 		[
-			"Immediately call block_until_killed once. Do not write any assistant text before that call.",
-			"If a later instruction puts you in report-only mode, obey it and report what happened without tools.",
+			"Immediately call wait_until_cancelled once. Do not write any assistant text before that call.",
+			"When a message asks for your final report, reply with one line that starts with SLOW-REPORT and says what happened to the call. Call no tool for it.",
 		].join(" "),
 	);
 	writeFileSync(
@@ -682,33 +685,43 @@ async function main() {
 			);
 
 			const slowTerminals = summarize(slow);
-			console.log(JSON.stringify({ scenario: "timeout wrap-up", terminals: slowTerminals }, null, 1));
+			console.log(JSON.stringify({ scenario: "report phase", terminals: slowTerminals }, null, 1));
 			const slowResult = deliveredResult(findParentSession(ctx.sessionDir, marker).events, "slow-one");
 			console.log(
 				JSON.stringify({ slowResult: { ...slowResult, summary: String(slowResult?.summary ?? "").slice(0, 300) } }),
 			);
 			check(
-				"the interrupted run and its wrap-up each ran in a hidden terminal of the parent's",
-				slowTerminals.length === 2 &&
-					slowTerminals.every((t) => t.parent === state.parentTerminal && Object.keys(t.labels).length === 0),
+				"the run used one hidden terminal of the parent's, also for its report at the time limit",
+				slowTerminals.length === 1 &&
+					slowTerminals[0].parent === state.parentTerminal &&
+					Object.keys(slowTerminals[0].labels).length === 0,
 				slowTerminals.map((t) => [t.address, t.parent, t.labels]),
 			);
+			check("that terminal was removed after the report", !slow.leftovers, slow.leftovers);
 			check(
-				"the child reported through its wrap-up inside its original clock",
+				"the child reported in its report phase, inside its time limit",
 				slowResult?.status === "completed" &&
-					slowResult?.timeoutWrapUp?.kind === "timeout" &&
-					slowResult?.timedOut === undefined,
+					slowResult?.endedInReportPhase?.seconds === SLOW_TIMEOUT_SECONDS &&
+					slowResult?.timedOut === undefined &&
+					slowResult?.elapsed <= SLOW_TIMEOUT_SECONDS,
 				{
 					status: slowResult?.status,
-					wrapUp: slowResult?.timeoutWrapUp,
+					endedInReportPhase: slowResult?.endedInReportPhase,
 					timedOut: slowResult?.timedOut,
 					elapsed: slowResult?.elapsed,
 				},
 			);
+			const slowSession = slowResult?.sessionFile;
+			const slowTexts = slowSession && existsSync(slowSession) ? getAssistantTexts(parseJsonl(slowSession)) : [];
 			check(
-				"the blocking tool ran once (the wrap-up run did not retry it)",
-				existsSync(blockCount) && readFileSync(blockCount, "utf8") === "1",
-				existsSync(blockCount) ? readFileSync(blockCount, "utf8") : "never",
+				"the child wrote its report after the running call was cancelled",
+				slowTexts.some((text) => text.includes("SLOW-REPORT")),
+				slowTexts.at(-1),
+			);
+			check(
+				"the long tool ran once",
+				existsSync(waitCount) && readFileSync(waitCount, "utf8") === "1",
+				existsSync(waitCount) ? readFileSync(waitCount, "utf8") : "never",
 			);
 
 			const nest = await runPrompt(

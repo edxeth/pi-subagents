@@ -343,7 +343,7 @@ void describe("live script model contract", () => {
 	});
 
 	void it("skips cleanly without creating surfaces when opt-in or model is missing", async (t) => {
-		for (const script of ["test-live-herdr-pi.mjs", "test-live-herdr-timeout-wrap-up.mjs"]) {
+		for (const script of ["test-live-herdr-pi.mjs", "test-live-herdr-limits.mjs"]) {
 			// oxlint-disable-next-line no-await-in-loop -- one script process at a time
 			const run = await runLiveScriptWithoutModel(t, script);
 
