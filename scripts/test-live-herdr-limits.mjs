@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -161,6 +162,25 @@ function results(run) {
 
 function alerts(run) {
 	return customEntries(findParent(run).events, "subagent_attention");
+}
+
+function parentPidOf(pid) {
+	return Number(spawnSync("ps", ["-o", "ppid=", "-p", String(pid)], { encoding: "utf8" }).stdout) || undefined;
+}
+
+function waitForEnd(probe) {
+	return waitUntil(() => (probe() ? Date.now() : undefined), undefined, FROZEN_STOP_TIMEOUT_MS);
+}
+
+async function watchFrozenEnd(run, launcherPid) {
+	const [paneRemovedAt, processGoneAt, launcherGoneAt, result] = await Promise.all([
+		waitForEnd(() => childTerminalsRemoved(run)),
+		waitForEnd(() => !childPids(run).some((pid) => isPidAlive(pid))),
+		waitForEnd(() => !isPidAlive(launcherPid)),
+		waitUntil(() => results(run)[0], undefined, FROZEN_STOP_TIMEOUT_MS),
+	]);
+
+	return { paneRemovedAt, processGoneAt, launcherGoneAt, result };
 }
 
 async function waitForStep(run, what, step, timeoutMs = STEP_TIMEOUT_MS) {
@@ -411,20 +431,13 @@ const SCENARIOS = {
 		task: () => "Call the freeze_step tool exactly once. When it returns, reply with one line: STEP DONE.",
 		async run(run, checks) {
 			const frozen = await waitForStep(run, "the child to freeze", () => fixtureEvent(run, "frozen"));
+			const launcherPid = parentPidOf(childPids(run)[0]);
 			const alert = await waitForStep(run, "the parent's alert", () => alerts(run)[0]);
 			const alertedMs = Date.parse(alert.timestamp);
 			const openAtAlert = terminalFacts(childTerminal(run).address)?.state === "live";
 			const sinceAlert = (ms) => (ms === undefined ? undefined : seconds(ms - alertedMs));
 
-			const [paneRemovedAt, processGoneAt, result] = await Promise.all([
-				waitUntil(() => (childTerminalsRemoved(run) ? Date.now() : undefined), undefined, FROZEN_STOP_TIMEOUT_MS),
-				waitUntil(
-					() => (childPids(run).some((pid) => isPidAlive(pid)) ? undefined : Date.now()),
-					undefined,
-					FROZEN_STOP_TIMEOUT_MS,
-				),
-				waitUntil(() => results(run)[0], undefined, FROZEN_STOP_TIMEOUT_MS),
-			]);
+			const { paneRemovedAt, processGoneAt, launcherGoneAt, result } = await watchFrozenEnd(run, launcherPid);
 
 			const details = result?.details ?? {};
 			const stoppedMs = result === undefined ? undefined : Date.parse(result.timestamp);
@@ -433,6 +446,7 @@ const SCENARIOS = {
 				alertAfterFreezeSeconds: seconds(alertedMs - frozen.at),
 				paneRemovedAfterAlertSeconds: sinceAlert(paneRemovedAt),
 				processGoneAfterAlertSeconds: sinceAlert(processGoneAt),
+				launcherGoneAfterAlertSeconds: sinceAlert(launcherGoneAt),
 				resultAfterAlertSeconds: sinceAlert(stoppedMs),
 			});
 			checks.check("the pane was closed", paneRemovedAt !== undefined, run.times);
@@ -451,19 +465,65 @@ const SCENARIOS = {
 			);
 			checks.check("the child never wrote a limit message", limitMessages(childSession(run).events).length === 0);
 			checks.check(
-				"the frozen process ended with its pane",
-				childPids(run).length === 1 && processGoneAt !== undefined,
-				{ pids: childPids(run), ...run.times },
+				"the frozen process and its launcher ended after their pane",
+				childPids(run).length === 1 && processGoneAt !== undefined && launcherGoneAt !== undefined,
+				{ pids: childPids(run), launcherPid, ...run.times },
 			);
 			checks.check(
-				"the result is a failed idle limit stop",
-				details.status === "failed" && details.timedOut === "idle-timeout" && details.mode === "interactive",
-				{ status: details.status, timedOut: details.timedOut, mode: details.mode },
+				"the result is a failed idle limit stop, confirmed",
+				details.status === "failed" &&
+					details.timedOut === "idle-timeout" &&
+					details.timeoutKillFailed === undefined &&
+					details.mode === "interactive",
+				{
+					status: details.status,
+					timedOut: details.timedOut,
+					timeoutKillFailed: details.timeoutKillFailed,
+					mode: details.mode,
+				},
 			);
 			checks.check(
 				"the result names the tool that was running",
 				String(result?.content).includes("freeze_step"),
 				String(result?.content).slice(0, 400),
+			);
+		},
+	},
+	"kill-frozen": {
+		fields: { "auto-exit": "false", tools: "freeze_step" },
+		task: () => "Call the freeze_step tool exactly once. When it returns, reply with one line: STEP DONE.",
+		async run(run, checks) {
+			await waitForStep(run, "the child to freeze", () => fixtureEvent(run, "frozen"));
+			const launcherPid = parentPidOf(childPids(run)[0]);
+			const prompt = `Now stop it: call the subagent_kill tool once with id "${run.childName}", then reply with one line: KILLED.`;
+
+			await typeInto(run.parentTerminal, prompt, () => getUserText(findParent(run).events).includes(prompt));
+
+			const killed = await waitForStep(
+				run,
+				"the parent's subagent_kill call",
+				() => toolResults(findParent(run).events, "subagent_kill")[0]?.entry,
+			);
+
+			const { paneRemovedAt, processGoneAt, launcherGoneAt, result } = await watchFrozenEnd(run, launcherPid);
+			const sinceKill = (ms) => (ms === undefined ? undefined : seconds(ms - Date.parse(killed.timestamp)));
+
+			Object.assign(run.times, {
+				paneRemovedAfterKillSeconds: sinceKill(paneRemovedAt),
+				processGoneAfterKillSeconds: sinceKill(processGoneAt),
+				launcherGoneAfterKillSeconds: sinceKill(launcherGoneAt),
+				resultAfterKillSeconds: result && sinceKill(Date.parse(result.timestamp)),
+			});
+			checks.check("the pane was closed", paneRemovedAt !== undefined, run.times);
+			checks.check(
+				"the frozen process and its launcher ended after their pane",
+				childPids(run).length === 1 && processGoneAt !== undefined && launcherGoneAt !== undefined,
+				{ pids: childPids(run), launcherPid, ...run.times },
+			);
+			checks.check(
+				"the parent got the result of a cancelled run",
+				result?.details?.status === "cancelled",
+				result?.details?.status,
 			);
 		},
 	},
