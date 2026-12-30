@@ -68,6 +68,8 @@ skills: tdd, @project
 
 For no personal or project skills, write `skills: none`. The launch fails when Pi cannot find a skill that you name. A child with neither `read` nor `bash` sees no skills, because it cannot open them.
 
+The parent can also tell a child to use a skill that is not in the child's list. The agent list tells the parent to give the path of the skill's `SKILL.md`, so that a child with `read` or `bash` can open it without searching for it.
+
 To put a skill's full text before the task, instead of waiting for the child to read it, write:
 
 ```yaml

@@ -296,6 +296,7 @@ function renderLimitsRules(agents: ListedAgent[]) {
 function renderRules(agents: ListedAgent[], options: AgentListRenderOptions) {
 	return [
 		`- Agent names are exact values for ${SUBAGENT_TOOL_NAME}.agent or children[].agent.`,
+		"- Beside every skill you name in a task or message, write the full path of its SKILL.md from your skill list: the subagent may not have that skill and cannot find it by name.",
 		...renderLabelRules(agents, options.awaitAllLaunches === true),
 		...renderQuestionRules(agents, options),
 		...renderOptionalRule(
