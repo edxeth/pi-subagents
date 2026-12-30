@@ -20,10 +20,14 @@ export function showSessionNotice(
 
 		return true;
 	} catch (error) {
-		traceSubagentLaunch(`${source}.notice-undelivered`, { message, level, error: String(error) });
+		traceUndelivered(message, level, source, String(error));
 
 		return false;
 	}
+}
+
+function traceUndelivered(message: string, level: NoticeLevel, source: string, reason: string) {
+	traceSubagentLaunch(`${source}.notice-undelivered`, { message, level, error: reason });
 }
 
 function warnOnConsole(warn: Warn, message: string) {
@@ -31,14 +35,24 @@ function warnOnConsole(warn: Warn, message: string) {
 }
 
 export function warnOperator(ctx: NoticeContext, warn: Warn, message: string, source: string) {
-	if (!ctx.hasUI || !showSessionNotice(ctx, message, "warning", source)) warnOnConsole(warn, message);
+	try {
+		if (ctx.hasUI && showSessionNotice(ctx, message, "warning", source)) return;
+	} catch (error) {
+		traceUndelivered(message, "warning", source, String(error));
+	}
+
+	warnOnConsole(warn, message);
 }
 
-// WARNING: a sweep can end after its session did, and Pi refuses that session's context: such a notice goes to the trace log only.
+// WARNING: a sweep can end after its session did, and Pi then refuses every read of that session's context, `hasUI` too: such a notice goes to the trace log only.
 export function sweepNotifier(ctx: NoticeContext, warn: Warn, source: string) {
 	const notify: SweepNotify = (message, level) => {
-		if (ctx.hasUI) showSessionNotice(ctx, message, level, source);
-		else warnOnConsole(warn, message);
+		try {
+			if (ctx.hasUI) showSessionNotice(ctx, message, level, source);
+			else warnOnConsole(warn, message);
+		} catch (error) {
+			traceUndelivered(message, level, source, String(error));
+		}
 	};
 
 	return notify;
