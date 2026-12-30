@@ -47,12 +47,18 @@ export function warnOperator(ctx: NoticeContext, warn: Warn, message: string, so
 // WARNING: a sweep can end after its session did, and Pi then refuses every read of that session's context, `hasUI` too: such a notice goes to the trace log only.
 export function sweepNotifier(ctx: NoticeContext, warn: Warn, source: string) {
 	const notify: SweepNotify = (message, level) => {
+		let hasUI: boolean;
+
 		try {
-			if (ctx.hasUI) showSessionNotice(ctx, message, level, source);
-			else warnOnConsole(warn, message);
+			hasUI = ctx.hasUI;
 		} catch (error) {
 			traceUndelivered(message, level, source, String(error));
+
+			return;
 		}
+
+		if (hasUI) showSessionNotice(ctx, message, level, source);
+		else warnOnConsole(warn, message);
 	};
 
 	return notify;

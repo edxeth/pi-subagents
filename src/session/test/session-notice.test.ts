@@ -5,6 +5,10 @@ const refuse = () => {
 	throw new Error("This extension ctx is stale after session replacement or reload.");
 };
 
+const failToWarn = () => {
+	throw new Error("console is closed");
+};
+
 const endedSession = {
 	get hasUI() {
 		return refuse();
@@ -37,5 +41,21 @@ void describe("notices after the session has ended", () => {
 
 		warnOperator(endedSession, (message) => warnings.push(message), "Could not adopt verified runs", "verified-run");
 		assert.deepEqual(warnings, ["[pi-subagents] Could not adopt verified runs"]);
+	});
+});
+
+void describe("notices of a session without a UI", () => {
+	void it("lets a failed console warning of a sweep reach the caller", () => {
+		const headlessSession = {
+			hasUI: false,
+			get ui() {
+				return refuse();
+			},
+		};
+
+		assert.throws(
+			() => sweepNotifier(headlessSession, failToWarn, "background-job-sweep")("j-0001 ended", "info"),
+			/console is closed/,
+		);
 	});
 });
