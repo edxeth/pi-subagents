@@ -1,4 +1,4 @@
-import { childAutoExits, isInteractiveChild, launchedPromptChanges } from "../launch-contract/child-launch-env.ts";
+import { launchedPromptChanges } from "../launch-contract/child-launch-env.ts";
 import { applySkillVisibilityToSkills, applySkillVisibilityToSystemPrompt } from "../launch/skills/skill-visibility.ts";
 import { rendersFromPromptOptions, type SectionPromptEvent } from "../session/prompt-sections.ts";
 
@@ -7,19 +7,42 @@ const SUBAGENT_ROLE_SECTION = "subagent_role";
 const ROLE =
 	"You are a subagent. Your parent, an LLM agent session acting for the user, wrote your task. Your final assistant message is your result, so make it complete on its own.";
 
-const BACKGROUND =
-	"You run in the background: no user watches you or can answer you. Put every question, clarification or choice to your parent, also where your instructions tell you to ask the user.";
+const BACKGROUND = "You run in the background, where the user cannot see you or answer you.";
 
-const INTERACTIVE =
-	"You run interactively, in a terminal where the user can watch you and type to you. You can ask both: the user directly, and your parent about the task it wrote.";
+const BACKGROUND_ASKS =
+	"When you need to ask something, be it a question, a clarification or a decision, ask your parent, also where your instructions tell you to ask the user.";
 
-const INTERACTIVE_AUTO_EXIT =
-	"This terminal closes when your turn ends, so ask the user only with a tool that waits for the answer. Without such a tool, ask your parent.";
+const BACKGROUND_CANNOT_ASK =
+	"You cannot ask anyone while you work: put an open question in your final message, also where your instructions tell you to ask the user.";
 
-export function subagentRoleNote(env: NodeJS.ProcessEnv = process.env) {
-	if (!isInteractiveChild(env)) return `${ROLE} ${BACKGROUND}`;
+const INTERACTIVE = "You run interactively, in a terminal where the user can watch you and type to you.";
 
-	return childAutoExits(env) ? `${ROLE} ${INTERACTIVE} ${INTERACTIVE_AUTO_EXIT}` : `${ROLE} ${INTERACTIVE}`;
+const INTERACTIVE_ASKS_BOTH =
+	"When you need to ask something, you can ask both: the user directly, and your parent about the task it wrote.";
+
+const INTERACTIVE_ASKS_USER = "When you need to ask something, ask the user directly; you cannot message your parent.";
+
+const AUTO_EXIT =
+	"This terminal closes when your turn ends, unless the user has typed in it, so ask the user with a tool that waits for the answer.";
+
+const AUTO_EXIT_ASKS_PARENT = "Without such a tool, ask your parent.";
+
+const AUTO_EXIT_CANNOT_ASK = "Without such a tool, put the question in your final message.";
+
+export interface ChildRole {
+	interactive: boolean;
+	autoExit: boolean;
+	reachesParent: boolean;
+}
+
+export function subagentRoleNote({ interactive, autoExit, reachesParent }: ChildRole) {
+	if (!interactive) return [ROLE, BACKGROUND, reachesParent ? BACKGROUND_ASKS : BACKGROUND_CANNOT_ASK].join(" ");
+
+	const asking = [ROLE, INTERACTIVE, reachesParent ? INTERACTIVE_ASKS_BOTH : INTERACTIVE_ASKS_USER];
+
+	return (
+		autoExit ? [...asking, AUTO_EXIT, reachesParent ? AUTO_EXIT_ASKS_PARENT : AUTO_EXIT_CANNOT_ASK] : asking
+	).join(" ");
 }
 
 const ROOT_ONLY_OPEN = "<!-- pi-subagents:root-only -->";
@@ -71,8 +94,8 @@ function getSkillFileTool(selectedTools: readonly string[] | undefined) {
 	return (["read", "bash"] as const).find((tool) => selectedTools.includes(tool));
 }
 
-function composeChildSystemPrompt(systemPrompt: string, appendSystemPrompt: string | undefined) {
-	const parts = [systemPrompt, appendSystemPrompt, subagentRoleNote()].filter((part): part is string => !!part);
+function composeChildSystemPrompt(systemPrompt: string, appendSystemPrompt: string | undefined, role: ChildRole) {
+	const parts = [systemPrompt, appendSystemPrompt, subagentRoleNote(role)].filter((part): part is string => !!part);
 
 	return { systemPrompt: parts.join("\n\n") };
 }
@@ -81,6 +104,7 @@ function applyRenderedPromptOverrides(
 	event: SectionPromptEvent,
 	visibilitySpec: string | undefined,
 	appendSystemPrompt: string | undefined,
+	role: ChildRole,
 ) {
 	let systemPrompt = event.systemPrompt;
 
@@ -93,13 +117,14 @@ function applyRenderedPromptOverrides(
 		);
 	}
 
-	return composeChildSystemPrompt(systemPrompt, appendSystemPrompt);
+	return composeChildSystemPrompt(systemPrompt, appendSystemPrompt, role);
 }
 
 function applyStructuredPromptOverrides(
 	options: SectionPromptEvent["systemPromptOptions"],
 	visibilitySpec: string | undefined,
 	appendSystemPrompt: string | undefined,
+	role: ChildRole,
 	warn: (message: string) => void,
 ) {
 	if (visibilitySpec) applySkillVisibilityToSkills(options.skills, visibilitySpec);
@@ -112,7 +137,7 @@ function applyStructuredPromptOverrides(
 		return { ...file, content: stripped.text };
 	});
 
-	options.sections[SUBAGENT_ROLE_SECTION] = subagentRoleNote();
+	options.sections[SUBAGENT_ROLE_SECTION] = subagentRoleNote(role);
 
 	if (appendSystemPrompt) {
 		options.appendSystemPrompt = options.appendSystemPrompt
@@ -121,14 +146,18 @@ function applyStructuredPromptOverrides(
 	}
 }
 
-export function applyChildSystemPromptOverrides(event: SectionPromptEvent, warn: (message: string) => void) {
+export function applyChildSystemPromptOverrides(
+	event: SectionPromptEvent,
+	role: ChildRole,
+	warn: (message: string) => void,
+) {
 	const { skillVisibility: visibilitySpec, appendSystemPrompt } = launchedPromptChanges();
 
 	if (!rendersFromPromptOptions(event)) {
-		return applyRenderedPromptOverrides(event, visibilitySpec, appendSystemPrompt);
+		return applyRenderedPromptOverrides(event, visibilitySpec, appendSystemPrompt, role);
 	}
 
-	applyStructuredPromptOverrides(event.systemPromptOptions, visibilitySpec, appendSystemPrompt, warn);
+	applyStructuredPromptOverrides(event.systemPromptOptions, visibilitySpec, appendSystemPrompt, role, warn);
 
 	return undefined;
 }

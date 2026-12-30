@@ -28,7 +28,7 @@ The command stops, and the child continues with your message. If the command doe
 
 ## Let a child ask its parent
 
-Every child is told whom it can ask. A background child asks its parent, because you cannot answer it there. An interactive child can ask you in its terminal, and it can ask its parent too.
+Every child is told whom it can ask. A background child asks its parent, because you cannot answer it there. An interactive child can ask you in its terminal, and it can ask its parent too. If `message-to` or `deny-tools` keeps a child from messaging its parent, a background child puts its open questions in its report, and an interactive child asks only you.
 
 Do not set `async: false` for an agent that asks questions. The parent then waits for the child's result and cannot answer.
 

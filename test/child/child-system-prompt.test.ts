@@ -38,12 +38,30 @@ const CHILD_ENV = [
 	"PI_SUBAGENT_AGENT",
 	"PI_SUBAGENT_SURFACE",
 	"PI_SUBAGENT_AUTO_EXIT",
+	"PI_SUBAGENT_PARENT_AGENT",
+	"PI_SUBAGENT_MESSAGE_TO",
+	"PI_DENY_TOOLS",
 ] as const;
 
 const LATER_SECTION_TEXT = "Section added by an extension that loads after the child helper.";
 
-const ROLE_NOTE =
-	"You are a subagent. Your parent, an LLM agent session acting for the user, wrote your task. Your final assistant message is your result, so make it complete on its own. You run in the background: no user watches you or can answer you. Put every question, clarification or choice to your parent, also where your instructions tell you to ask the user.";
+const ROLE =
+	"You are a subagent. Your parent, an LLM agent session acting for the user, wrote your task. Your final assistant message is your result, so make it complete on its own.";
+
+const BACKGROUND = "You run in the background, where the user cannot see you or answer you.";
+
+const ASKS_PARENT = `${ROLE} ${BACKGROUND} When you need to ask something, be it a question, a clarification or a decision, ask your parent, also where your instructions tell you to ask the user.`;
+
+const ASKS_NOBODY = `${ROLE} ${BACKGROUND} You cannot ask anyone while you work: put an open question in your final message, also where your instructions tell you to ask the user.`;
+
+const INTERACTIVE = "You run interactively, in a terminal where the user can watch you and type to you.";
+
+const ASKS_BOTH = `${ROLE} ${INTERACTIVE} When you need to ask something, you can ask both: the user directly, and your parent about the task it wrote.`;
+
+const ASKS_USER = `${ROLE} ${INTERACTIVE} When you need to ask something, ask the user directly; you cannot message your parent.`;
+
+const AUTO_EXIT =
+	"This terminal closes when your turn ends, unless the user has typed in it, so ask the user with a tool that waits for the answer.";
 
 async function writeSkill(dir: string, name: string, manual: boolean) {
 	const skillDir = join(dir, "skills", name);
@@ -221,24 +239,60 @@ void test("skill annotations, inherited text, and the time contract reach the re
 	assert.ok(request.includes(LATER_SECTION_TEXT), "a later extension's section is not dropped");
 });
 
-void test("every child request carries the role note once, in its own section, beside later sections", async (t) => {
-	const request = await childRequest(t, {});
-
-	assert.equal(count(request, ROLE_NOTE), 1, "one role note");
-	assert.ok(request.includes(`<subagent_role>\\n${ROLE_NOTE}\\n</subagent_role>`), "the note is its own section");
-	assert.ok(request.includes(LATER_SECTION_TEXT), "a later extension's section is not dropped");
-});
-
-for (const { child, autoExit, closes } of [
-	{ child: "an interactive child", autoExit: "", closes: false },
-	{ child: "an interactive child that closes by itself", autoExit: "1", closes: true },
+for (const { child, env, note } of [
+	{ child: "a background child asks its parent", env: { PI_SUBAGENT_AUTO_EXIT: "1" }, note: ASKS_PARENT },
+	{
+		child: "a background child with message-to none asks nobody",
+		env: { PI_SUBAGENT_AUTO_EXIT: "1", PI_SUBAGENT_MESSAGE_TO: "none" },
+		note: ASKS_NOBODY,
+	},
+	{
+		child: "a background child denied the message tool asks nobody",
+		env: { PI_SUBAGENT_AUTO_EXIT: "1", PI_DENY_TOOLS: "subagent_message" },
+		note: ASKS_NOBODY,
+	},
+	{
+		child: "a nested background child that may message only the root asks nobody",
+		env: { PI_SUBAGENT_AUTO_EXIT: "1", PI_SUBAGENT_PARENT_AGENT: "planner", PI_SUBAGENT_MESSAGE_TO: "root" },
+		note: ASKS_NOBODY,
+	},
+	{
+		child: "an interactive child asks the user and its parent",
+		env: { PI_SUBAGENT_SURFACE: "pane-1" },
+		note: ASKS_BOTH,
+	},
+	{
+		child: "an interactive child with message-to none asks the user",
+		env: { PI_SUBAGENT_SURFACE: "pane-1", PI_SUBAGENT_MESSAGE_TO: "none" },
+		note: ASKS_USER,
+	},
+	{
+		child: "an interactive child that closes by itself asks the user only with a waiting tool, else its parent",
+		env: { PI_SUBAGENT_SURFACE: "pane-1", PI_SUBAGENT_AUTO_EXIT: "1" },
+		note: `${ASKS_BOTH} ${AUTO_EXIT} Without such a tool, ask your parent.`,
+	},
+	{
+		child: "an interactive child that closes by itself and has message-to none falls back to its final message",
+		env: { PI_SUBAGENT_SURFACE: "pane-1", PI_SUBAGENT_AUTO_EXIT: "1", PI_SUBAGENT_MESSAGE_TO: "none" },
+		note: `${ASKS_USER} ${AUTO_EXIT} Without such a tool, put the question in your final message.`,
+	},
 ]) {
-	void test(`${child} is told it can ask the user and its parent${closes ? ", and that its turn's end closes it" : ""}`, async (t) => {
-		const request = await childRequest(t, { PI_SUBAGENT_SURFACE: "pane-1", PI_SUBAGENT_AUTO_EXIT: autoExit });
+	void test(`role note: ${child}`, async (t) => {
+		const dir = await mkdtemp(join(tmpdir(), "pi-child-role-note-"));
+		t.after(() => rm(dir, { recursive: true, force: true }));
 
-		assert.match(request, /<subagent_role>[^<]*You can ask both: the user directly, and your parent/);
-		assert.ok(!request.includes("no user watches you"), "the background text is absent");
-		assert.equal(request.includes("This terminal closes when your turn ends"), closes);
+		const request = await childRequest(t, {
+			PI_SUBAGENT_SESSION: join(dir, "scout.jsonl"),
+			PI_SUBAGENT_PARENT_INBOX: join(dir, "parent.jsonl.inbox"),
+			PI_SUBAGENT_PARENT_AGENT: "",
+			PI_SUBAGENT_NAME: "scout",
+			PI_SUBAGENT_AGENT: "worker",
+			...env,
+		});
+
+		assert.equal(count(request, "<subagent_role>"), 1, "one role note");
+		assert.ok(request.includes(`<subagent_role>\\n${note}\\n</subagent_role>`), "the note is its own section");
+		assert.ok(request.includes(LATER_SECTION_TEXT), "a later extension's section is not dropped");
 	});
 }
 
@@ -341,5 +395,5 @@ void test("the pre-rendered prompt path of Pi before 0.86 keeps a root-only bloc
 	assert.ok(request.includes("Shared rule for every session."));
 	assert.ok(request.includes("Only the root session follows this."), "the block stays");
 	assert.ok(request.includes("Tail rule for every session."));
-	assert.ok(request.includes(ROLE_NOTE), "the helper still ran on this path");
+	assert.ok(request.includes(ASKS_NOBODY), "the helper still ran on this path");
 });

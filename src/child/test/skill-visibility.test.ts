@@ -63,7 +63,11 @@ function run(
 }
 
 function withRoleNote(systemPrompt: string) {
-	return [{ systemPrompt: `${systemPrompt}\n\n${subagentRoleNote()}` }];
+	return [
+		{
+			systemPrompt: `${systemPrompt}\n\n${subagentRoleNote({ interactive: false, autoExit: false, reachesParent: false })}`,
+		},
+	];
 }
 
 function promptOf(result: Awaited<ReturnType<typeof run>>) {
@@ -248,7 +252,11 @@ void describe("child skill visibility rewrite (Pi < 0.86 pre-assembled prompt)",
 		});
 
 		assert.ok(promptOf(result)?.includes("<name>context7</name>"));
-		assert.ok(promptOf(result)?.endsWith(`Extra instructions.\n\n${subagentRoleNote()}`));
+		assert.ok(
+			promptOf(result)?.endsWith(
+				`Extra instructions.\n\n${subagentRoleNote({ interactive: false, autoExit: false, reachesParent: false })}`,
+			),
+		);
 	});
 
 	void it("inserts a bash-worded block for a bash-only child", async () => {

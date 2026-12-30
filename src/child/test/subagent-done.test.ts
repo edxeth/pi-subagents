@@ -360,7 +360,7 @@ void describe("subagent-done.ts", () => {
 
 				assert.equal(
 					result && "systemPrompt" in result ? result.systemPrompt : undefined,
-					`Pi default.\n\nNative APPEND_SYSTEM.\n\nReviewer identity.\n\nChild boundary instructions.\n\n${subagentRoleNote()}`,
+					`Pi default.\n\nNative APPEND_SYSTEM.\n\nReviewer identity.\n\nChild boundary instructions.\n\n${subagentRoleNote({ interactive: false, autoExit: false, reachesParent: false })}`,
 				);
 			} finally {
 				restoreEnv({ PI_SUBAGENT_APPEND_SYSTEM_PROMPT: original });

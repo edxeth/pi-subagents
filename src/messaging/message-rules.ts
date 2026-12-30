@@ -78,6 +78,10 @@ export function parentFactsFromAgent(agent: string | undefined) {
 	return parentFacts({ root: agent === "", agent: agent || undefined });
 }
 
+export function ruleReachesParent(messageTo: MessageRule, parent: { agent: string | undefined } | undefined) {
+	return parent !== undefined && ruleMatches(messageTo, parentFactsFromAgent(parent.agent));
+}
+
 export function ownLetterAgent(env: NodeJS.ProcessEnv = process.env) {
 	return childSessionFile(env) ? (childAgent(env) ?? AGENTLESS_SUBAGENT) : "";
 }

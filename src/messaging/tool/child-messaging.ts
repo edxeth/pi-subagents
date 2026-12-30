@@ -2,7 +2,7 @@ import { childMaySpawn, isInteractiveChild, launchedParent } from "../../launch-
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { messageFamily } from "../message-family.ts";
 import { installMessageReceiver } from "../message-receiver.ts";
-import { canAskParent, parentFactsFromAgent, readOwnMessageRules } from "../message-rules.ts";
+import { canAskParent, parentFactsFromAgent, readOwnMessageRules, ruleReachesParent } from "../message-rules.ts";
 import { installChildTreeMembership } from "../tree/tree-membership.ts";
 import { installAskParent } from "../questions/child-question.ts";
 import type { QuestionOutcome } from "../questions/question-outcome.ts";
@@ -22,7 +22,7 @@ export function installChildMessaging(
 	const directory = installChildTreeMembership(pi, env);
 	const receiver = installMessageReceiver(pi, env);
 
-	if (!receiver) return;
+	if (!receiver) return { reachesParent: false };
 
 	const { messageTo, messageFrom } = readOwnMessageRules(env);
 	const parent = launchedParent(env);
@@ -33,7 +33,7 @@ export function installChildMessaging(
 
 	if (sends || messageFrom !== "none") installChildMessageRulesSection(pi);
 
-	if (!sends) return;
+	if (!sends) return { reachesParent: false };
 
 	const waitTool =
 		parent !== undefined &&
@@ -57,4 +57,6 @@ export function installChildMessaging(
 		parentGone: waits.parentGone,
 		askParent: installAskParent(pi, { env, outcome, waits, waitTool }),
 	});
+
+	return { reachesParent: ruleReachesParent(messageTo, parent) };
 }

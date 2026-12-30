@@ -1,7 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { agentTag } from "../../agents/agent-tag.ts";
 import { childSessionFile } from "../../launch-contract/child-launch-env.ts";
-import { ownLetterAgent, parentFactsFromAgent, readOwnMessageRules, ruleMatches } from "../message-rules.ts";
+import { ownLetterAgent, readOwnMessageRules, ruleReachesParent } from "../message-rules.ts";
 import { createSendLedger } from "../message-send-ledger.ts";
 import type { AskParent } from "../questions/child-question.ts";
 import type { Refusal } from "../../text/refusal.ts";
@@ -62,7 +62,7 @@ export function registerOwnMessageTool(pi: ExtensionAPI, env: NodeJS.ProcessEnv,
 		ownInbox: (ctx) => self(ctx).inbox,
 		messageTo,
 		launchesChildren,
-		reachesParent: parent !== undefined && ruleMatches(messageTo, parentFactsFromAgent(parent.agent)),
+		reachesParent: ruleReachesParent(messageTo, parent),
 		groups,
 		ledger,
 		resolveAddress: (to, ctx, kind) => claimed(() => resolveTreeRecipient(input(ctx), to, kind)),

@@ -74,7 +74,7 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 	);
 
 	const waits = createAnswerWaits(process.env);
-	installChildMessaging(pi, process.env, denied, questions, waits);
+	const { reachesParent } = installChildMessaging(pi, process.env, denied, questions, waits);
 	const recovery = installRunErrorRecovery(pi, exitSignal, isInteractive);
 
 	const enforceDeniedTools = () => pi.setActiveTools(filterToolNames(pi.getActiveTools(), denied));
@@ -94,10 +94,14 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 	pi.on("before_agent_start", (event, ctx) => {
 		enforceDeniedTools();
 
-		return applyChildSystemPromptOverrides(event, (message) => {
-			if (ctx.hasUI) ctx.ui.notify(message, "warning");
-			else console.error(`[pi-subagents] ${message}`);
-		});
+		return applyChildSystemPromptOverrides(
+			event,
+			{ interactive: isInteractive, autoExit, reachesParent },
+			(message) => {
+				if (ctx.hasUI) ctx.ui.notify(message, "warning");
+				else console.error(`[pi-subagents] ${message}`);
+			},
+		);
 	});
 
 	// WARNING: after installQuestionOutcome, whose session_shutdown handler records an open question first; this plain outcome then finds that record and leaves it.
