@@ -36,12 +36,14 @@ const CHILD_ENV = [
 	"PI_SUBAGENT_PARENT_INBOX",
 	"PI_SUBAGENT_NAME",
 	"PI_SUBAGENT_AGENT",
+	"PI_SUBAGENT_SURFACE",
+	"PI_SUBAGENT_AUTO_EXIT",
 ] as const;
 
 const LATER_SECTION_TEXT = "Section added by an extension that loads after the child helper.";
 
 const ROLE_NOTE =
-	"You are a subagent. Your parent, an LLM agent session acting for the user, wrote your task. Your final assistant message is your result, so make it complete on its own. Where your instructions tell you to ask the user, ask your parent instead.";
+	"You are a subagent. Your parent, an LLM agent session acting for the user, wrote your task. Your final assistant message is your result, so make it complete on its own. You run in the background: no user watches you or can answer you. Put every question, clarification or choice to your parent, also where your instructions tell you to ask the user.";
 
 async function writeSkill(dir: string, name: string, manual: boolean) {
 	const skillDir = join(dir, "skills", name);
@@ -226,6 +228,19 @@ void test("every child request carries the role note once, in its own section, b
 	assert.ok(request.includes(`<subagent_role>\\n${ROLE_NOTE}\\n</subagent_role>`), "the note is its own section");
 	assert.ok(request.includes(LATER_SECTION_TEXT), "a later extension's section is not dropped");
 });
+
+for (const { child, autoExit, closes } of [
+	{ child: "an interactive child", autoExit: "", closes: false },
+	{ child: "an interactive child that closes by itself", autoExit: "1", closes: true },
+]) {
+	void test(`${child} is told it can ask the user and its parent${closes ? ", and that its turn's end closes it" : ""}`, async (t) => {
+		const request = await childRequest(t, { PI_SUBAGENT_SURFACE: "pane-1", PI_SUBAGENT_AUTO_EXIT: autoExit });
+
+		assert.match(request, /<subagent_role>[^<]*You can ask both: the user directly, and your parent/);
+		assert.ok(!request.includes("no user watches you"), "the background text is absent");
+		assert.equal(request.includes("This terminal closes when your turn ends"), closes);
+	});
+}
 
 void test("a child that replaces its system prompt still gets the message rules section, though Pi drops its tool list", async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "pi-child-message-rules-"));

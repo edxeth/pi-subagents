@@ -4,7 +4,7 @@ import { extensionContext } from "../../../test/support/extension-context.ts";
 import { ExtensionRecorder } from "../../../test/support/extension-recorder.ts";
 import { subagentDoneExtension } from "../../../test/support/project.ts";
 import { beforeAgentStartEvent, legacyBeforeAgentStartEvent } from "../../../test/support/extension-events.ts";
-import { SUBAGENT_ROLE_NOTE } from "../child-system-prompt.ts";
+import { subagentRoleNote } from "../child-system-prompt.ts";
 
 function skill(name: string, disableModelInvocation = false) {
 	return {
@@ -63,7 +63,7 @@ function run(
 }
 
 function withRoleNote(systemPrompt: string) {
-	return [{ systemPrompt: `${systemPrompt}\n\n${SUBAGENT_ROLE_NOTE}` }];
+	return [{ systemPrompt: `${systemPrompt}\n\n${subagentRoleNote()}` }];
 }
 
 function promptOf(result: Awaited<ReturnType<typeof run>>) {
@@ -248,7 +248,7 @@ void describe("child skill visibility rewrite (Pi < 0.86 pre-assembled prompt)",
 		});
 
 		assert.ok(promptOf(result)?.includes("<name>context7</name>"));
-		assert.ok(promptOf(result)?.endsWith(`Extra instructions.\n\n${SUBAGENT_ROLE_NOTE}`));
+		assert.ok(promptOf(result)?.endsWith(`Extra instructions.\n\n${subagentRoleNote()}`));
 	});
 
 	void it("inserts a bash-worded block for a bash-only child", async () => {

@@ -28,6 +28,8 @@ The command stops, and the child continues with your message. If the command doe
 
 ## Let a child ask its parent
 
+Every child is told whom it can ask. A background child asks its parent, because you cannot answer it there. An interactive child can ask you in its terminal, and it can ask its parent too.
+
 Do not set `async: false` for an agent that asks questions. The parent then waits for the child's result and cannot answer.
 
 Say in the agent's body when it should ask:

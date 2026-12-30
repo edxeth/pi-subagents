@@ -1,11 +1,26 @@
-import { launchedPromptChanges } from "../launch-contract/child-launch-env.ts";
+import { childAutoExits, isInteractiveChild, launchedPromptChanges } from "../launch-contract/child-launch-env.ts";
 import { applySkillVisibilityToSkills, applySkillVisibilityToSystemPrompt } from "../launch/skills/skill-visibility.ts";
 import { rendersFromPromptOptions, type SectionPromptEvent } from "../session/prompt-sections.ts";
 
 const SUBAGENT_ROLE_SECTION = "subagent_role";
 
-export const SUBAGENT_ROLE_NOTE =
-	"You are a subagent. Your parent, an LLM agent session acting for the user, wrote your task. Your final assistant message is your result, so make it complete on its own. Where your instructions tell you to ask the user, ask your parent instead.";
+const ROLE =
+	"You are a subagent. Your parent, an LLM agent session acting for the user, wrote your task. Your final assistant message is your result, so make it complete on its own.";
+
+const BACKGROUND =
+	"You run in the background: no user watches you or can answer you. Put every question, clarification or choice to your parent, also where your instructions tell you to ask the user.";
+
+const INTERACTIVE =
+	"You run interactively, in a terminal where the user can watch you and type to you. You can ask both: the user directly, and your parent about the task it wrote.";
+
+const INTERACTIVE_AUTO_EXIT =
+	"This terminal closes when your turn ends, so ask the user only with a tool that waits for the answer. Without such a tool, ask your parent.";
+
+export function subagentRoleNote(env: NodeJS.ProcessEnv = process.env) {
+	if (!isInteractiveChild(env)) return `${ROLE} ${BACKGROUND}`;
+
+	return childAutoExits(env) ? `${ROLE} ${INTERACTIVE} ${INTERACTIVE_AUTO_EXIT}` : `${ROLE} ${INTERACTIVE}`;
+}
 
 const ROOT_ONLY_OPEN = "<!-- pi-subagents:root-only -->";
 
@@ -57,7 +72,7 @@ function getSkillFileTool(selectedTools: readonly string[] | undefined) {
 }
 
 function composeChildSystemPrompt(systemPrompt: string, appendSystemPrompt: string | undefined) {
-	const parts = [systemPrompt, appendSystemPrompt, SUBAGENT_ROLE_NOTE].filter((part): part is string => !!part);
+	const parts = [systemPrompt, appendSystemPrompt, subagentRoleNote()].filter((part): part is string => !!part);
 
 	return { systemPrompt: parts.join("\n\n") };
 }
@@ -97,7 +112,7 @@ function applyStructuredPromptOverrides(
 		return { ...file, content: stripped.text };
 	});
 
-	options.sections[SUBAGENT_ROLE_SECTION] = SUBAGENT_ROLE_NOTE;
+	options.sections[SUBAGENT_ROLE_SECTION] = subagentRoleNote();
 
 	if (appendSystemPrompt) {
 		options.appendSystemPrompt = options.appendSystemPrompt
