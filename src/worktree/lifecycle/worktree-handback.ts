@@ -73,7 +73,7 @@ async function renderRunHandoff(
 			branch: record.branch,
 			snapshotCommit: record.snapshotCommit,
 			captureCommit,
-			previousCaptureCommit: context.sidecar?.lastCaptureCommit ?? null,
+			previousCaptureCommit: context.sidecar?.lastCaptureCommit ?? record.lastCaptureCommit,
 			rescue,
 			priorHandoffWithChanges: context.sidecar?.handoffWithChangesDelivered ?? false,
 		});

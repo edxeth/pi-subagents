@@ -339,7 +339,7 @@ void describe("worktree handoff", () => {
 			priorHandoffWithChanges: true,
 		});
 
-		assert.equal(handoff.hasChanges, false);
+		assert.equal(handoff.hasChanges, true, "the handoff hands over the earlier run's changes");
 		assert.equal(handoff.mayDeleteBranch, false, "an earlier handoff delivered changes");
 		assert.match(handoff.text, /no changes in this run/i);
 		assert.deepEqual(

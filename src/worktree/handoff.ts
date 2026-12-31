@@ -234,7 +234,6 @@ export async function renderHandoff(input: HandoffInput) {
 	commitFacts.push([input.rescue ? "Rescue commit" : "Capture commit", input.captureCommit]);
 	let sections: string[];
 	let hasChanges: boolean;
-	let branchHoldsWork = true;
 
 	if (input.rescue) {
 		const stat = await readDiffstat(root, ownStart, input.captureCommit);
@@ -248,12 +247,13 @@ export async function renderHandoff(input: HandoffInput) {
 
 		sections =
 			input.previousCaptureCommit === null ? firstRunSections(root, own) : resumedRunSections(root, whole, own);
-		hasChanges = own.stat !== null;
-		branchHoldsWork = hasChanges || whole.stat !== null;
+		hasChanges = own.stat !== null || whole.stat !== null;
 	}
 
 	const reach = sections.some((section) => section.startsWith(COMMAND_FENCE)) ? [PARENT_CHECKOUT_REACH] : [];
 	const text = [header, facts(commitFacts), ...sections, ...reach, notes(input.branch)].join("\n\n");
 
-	return { text, hasChanges, mayDeleteBranch: !input.priorHandoffWithChanges && !branchHoldsWork } satisfies Handoff;
+	const mayDeleteBranch = !input.rescue && !input.priorHandoffWithChanges && !hasChanges;
+
+	return { text, hasChanges, mayDeleteBranch } satisfies Handoff;
 }

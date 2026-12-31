@@ -306,6 +306,29 @@ void describe("resuming a worktree child", () => {
 		assert.equal(gitOut(fixture.repo, ["show", `${record.branch}:top.txt`]), "first run\n");
 		assert.match(resumed.delivered, /top\.txt/, "the report lists the undelivered work");
 		assert.doesNotMatch(resumed.delivered, /were removed/);
+		assert.equal(
+			readWorktreeSidecar(first.running.sessionFile)?.handoffWithChangesDelivered,
+			true,
+			"handing over the earlier work counts as a delivery",
+		);
+	});
+
+	void it("keeps the branch and names the work a sweep saved when the resumed child puts the launch files back", async () => {
+		const fixture = startWriter();
+		const running = await launchKept(fixture, CHANGE_TOP, await reapedIdentity());
+		const { record } = worktreeOf(running);
+		await sweepLeftoverWorktrees({
+			cwd: fixture.repo,
+			claimant: () => Promise.resolve({ pid: process.pid, pgid: process.pid, sessionId: "sweeping-session" }),
+		});
+		const swept = gitLine(fixture.repo, ["rev-parse", record.branch]);
+		assert.notEqual(swept, record.snapshotCommit, "the sweep saved the work");
+
+		useFakePi('git checkout --quiet main -- "$PI_SUBAGENT_WORKTREE_PATH/top.txt"');
+		const resumed = await resumeToEnd(fixture, running.sessionFile);
+
+		assert.ok(resumed.delivered.includes(`- Previous capture: \`${swept}\``), resumed.delivered);
+		gitOut(fixture.repo, ["merge-base", "--is-ancestor", swept, record.branch]);
 	});
 
 	void it("unlocks and prunes a missing locked registration at the stored path before it recreates the folder", async () => {
