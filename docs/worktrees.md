@@ -68,7 +68,7 @@ If the section says that the child changed the history of its branch, for exampl
 
 Ask the parent to resume the child to build on the child's earlier changes. Launch a new child to use newer changes in your files.
 
-The next report can give two commands, or fewer if the child changed the history of its branch. Run only one: "All runs" if you applied none of the child's earlier changes, or "This run" if you applied all of them. If you applied only some, compare the files and make the edits by hand.
+The next report can give two commands, or fewer if the child changed the history of its branch. Run only one: "All runs" if you applied none of the child's earlier changes, or "This run" if you applied all of them. If the report leaves out the one you need, or if you applied only some of the changes, compare the files and make the edits by hand.
 
 ## Recover work after Pi closed
 
@@ -78,11 +78,7 @@ If Pi closed or you switched sessions before the report arrived, start Pi in the
 git branch --list 'pi-subagents/*'
 ```
 
-Resuming such a child to get its report can delete its branch. First save the work under a second branch name, and do not push that branch either. Replace `<child branch>` with the name from the list:
-
-```sh
-git branch saved-work '<child branch>'
-```
+Resume such a child to get its report. Its branch stays as long as its files differ from the ones it started with.
 
 The restarted parent no longer knows the child. Give it the first eight characters of the id at the end of the branch name. For the branch `pi-subagents/worker/11abf2d829fe`, type:
 

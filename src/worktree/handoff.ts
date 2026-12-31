@@ -67,18 +67,24 @@ async function isAncestor(root: string, ancestor: string, commit: string) {
 	throw gitFailure(root, args, outcome);
 }
 
-// WARNING: a diff is the child's work only when `to` descends from `from`. After a reset it also undoes what `from` holds, such as the parent's uncommitted files, and applies without a conflict.
-async function describeRange(root: string, from: string, to: string) {
+async function readDiffstat(root: string, from: string, to: string) {
 	const args = ["diff", "--quiet", ...NEUTRAL_DIFF_OPTIONS, from, to];
 	const outcome = await runGit(root, args);
 
-	if (outcome.status === 0) return { from, to, stat: null, hasCommand: false };
+	if (outcome.status === 0) return null;
 
 	if (outcome.status !== DIFF_QUIET_DIFFERS) throw gitFailure(root, args, outcome);
 
 	const stat = await git(root, ["diff", `--stat=${STAT_WIDTH}`, ...NEUTRAL_DIFF_OPTIONS, from, to]);
 
-	return { from, to, stat: stripFinalNewline(stat), hasCommand: await isAncestor(root, from, to) };
+	return stripFinalNewline(stat);
+}
+
+// WARNING: a diff is the child's work only when `to` descends from `from`. After a reset it also undoes what `from` holds, such as the parent's uncommitted files, and applies without a conflict.
+async function describeRange(root: string, from: string, to: string) {
+	const stat = await readDiffstat(root, from, to);
+
+	return { from, to, stat, hasCommand: stat !== null && (await isAncestor(root, from, to)) } satisfies Range;
 }
 
 function statBlock(stat: string) {
@@ -168,23 +174,32 @@ function commandUsage(whole: Range, own: Range) {
 		return ["Run each command exactly as written (it works from any folder), and run only one of them."];
 	}
 
-	return whole.hasCommand || own.hasCommand ? ["Run the command exactly as written (it works from any folder)."] : [];
+	if (!whole.hasCommand && !own.hasCommand) return [];
+
+	const usage = "Run the command exactly as written (it works from any folder).";
+	const otherRangeWithheld = whole.stat !== null && own.stat !== null;
+
+	return otherRangeWithheld
+		? [
+				`${usage} Run it only in the case it names; in any other case no command fits, so take the changes you want by hand.`,
+			]
+		: [usage];
 }
 
 function resumedRunSections(root: string, whole: Range, own: Range) {
 	return [...allRunsSections(root, whole, own), ...ownRunSections(root, own), ...commandUsage(whole, own)];
 }
 
-function rescueSections(input: HandoffInput, rescue: { branch: string; keptFolder: string }, own: Range) {
+function rescueSections(input: HandoffInput, rescue: { branch: string; keptFolder: string }, stat: string | null) {
 	const lastCapture =
 		input.previousCaptureCommit === null
 			? `\`${input.snapshotCommit}\`, the launch snapshot`
 			: `\`${input.previousCaptureCommit}\``;
 
 	const changes =
-		own.stat === null
+		stat === null
 			? ["No changes from the last capture on the child branch to the rescue commit."]
-			: ["Changes from the last capture on the child branch to the rescue commit:", statBlock(own.stat)];
+			: ["Changes from the last capture on the child branch to the rescue commit:", statBlock(stat)];
 
 	return [
 		`The child left its branch: at capture, its worktree was not on \`${input.branch}\`. The work was saved on the rescue branch \`${rescue.branch}\`, the child branch did not move, and the folder was kept: \`${rescue.keptFolder}\`.`,
@@ -201,8 +216,7 @@ export async function renderHandoff(input: HandoffInput) {
 	if (input.previousCaptureCommit !== null) requireObjectId("previous capture commit", input.previousCaptureCommit);
 
 	const root = input.parentRoot;
-	const own = await describeRange(root, input.previousCaptureCommit ?? input.snapshotCommit, input.captureCommit);
-	const hasChanges = own.stat !== null;
+	const ownStart = input.previousCaptureCommit ?? input.snapshotCommit;
 	const header = input.rescue ? "## Worktree handoff: rescue" : "## Worktree handoff";
 
 	const commitFacts: [string, string][] = [
@@ -219,13 +233,27 @@ export async function renderHandoff(input: HandoffInput) {
 
 	commitFacts.push([input.rescue ? "Rescue commit" : "Capture commit", input.captureCommit]);
 	let sections: string[];
+	let hasChanges: boolean;
+	let branchHoldsWork = true;
 
-	if (input.rescue) sections = rescueSections(input, input.rescue, own);
-	else if (input.previousCaptureCommit === null) sections = firstRunSections(root, own);
-	else sections = resumedRunSections(root, await describeRange(root, input.snapshotCommit, input.captureCommit), own);
+	if (input.rescue) {
+		const stat = await readDiffstat(root, ownStart, input.captureCommit);
+		sections = rescueSections(input, input.rescue, stat);
+		hasChanges = stat !== null;
+	} else {
+		const own = await describeRange(root, ownStart, input.captureCommit);
+
+		const whole =
+			input.previousCaptureCommit === null ? own : await describeRange(root, input.snapshotCommit, input.captureCommit);
+
+		sections =
+			input.previousCaptureCommit === null ? firstRunSections(root, own) : resumedRunSections(root, whole, own);
+		hasChanges = own.stat !== null;
+		branchHoldsWork = hasChanges || whole.stat !== null;
+	}
 
 	const reach = sections.some((section) => section.startsWith(COMMAND_FENCE)) ? [PARENT_CHECKOUT_REACH] : [];
 	const text = [header, facts(commitFacts), ...sections, ...reach, notes(input.branch)].join("\n\n");
 
-	return { text, hasChanges, mayDeleteBranch: !input.priorHandoffWithChanges && !hasChanges } satisfies Handoff;
+	return { text, hasChanges, mayDeleteBranch: !input.priorHandoffWithChanges && !branchHoldsWork } satisfies Handoff;
 }

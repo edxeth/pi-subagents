@@ -117,7 +117,7 @@ function deliver(running: RunningSubagent, result: SubagentResult) {
 	return parent.sent[0].content;
 }
 
-async function firstRun(fixture: Fixture, body: string) {
+async function undeliveredFirstRun(fixture: Fixture, body: string) {
 	useFakePi(body);
 
 	const running = await launchBackgroundSubagentWithRuntime(
@@ -126,8 +126,11 @@ async function firstRun(fixture: Fixture, body: string) {
 		{ getContextWindow: () => undefined },
 	);
 
-	const result = await watchBackgroundSubagent(running);
+	return { running, result: await watchBackgroundSubagent(running) };
+}
 
+async function firstRun(fixture: Fixture, body: string) {
+	const { running, result } = await undeliveredFirstRun(fixture, body);
 	const endedRun: EndedRun = { running, result, delivered: deliver(running, result) };
 
 	return endedRun;
@@ -290,6 +293,19 @@ void describe("resuming a worktree child", () => {
 		assert.ok(!existsSync(record.worktreePath), "the resumed run end removed the folder again");
 		assert.equal((await readRecord(recordsFolder)).state, "captured");
 		assert.equal(readWorktreeSidecar(first.running.sessionFile)?.lastCaptureCommit, secondCapture);
+	});
+
+	void it("keeps the branch with an earlier run's undelivered work when the resumed run changes nothing", async () => {
+		const fixture = startWriter();
+		const first = await undeliveredFirstRun(fixture, `git reset --quiet --hard main\n${CHANGE_TOP}`);
+		const { record } = worktreeOf(first.running);
+
+		useFakePi(":");
+		const resumed = await resumeToEnd(fixture, first.running.sessionFile);
+
+		assert.equal(gitOut(fixture.repo, ["show", `${record.branch}:top.txt`]), "first run\n");
+		assert.match(resumed.delivered, /top\.txt/, "the report lists the undelivered work");
+		assert.doesNotMatch(resumed.delivered, /were removed/);
 	});
 
 	void it("unlocks and prunes a missing locked registration at the stored path before it recreates the folder", async () => {

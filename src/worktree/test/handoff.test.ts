@@ -382,6 +382,7 @@ void describe("worktree handoff", () => {
 
 		assert.deepEqual(commandsIn(text).map(rangeOf), [[fixture.snapshotCommit, second]]);
 		assert.match(text, /no longer descends from the previous capture/);
+		assert.match(text, /only in the case it names/, "a parent that holds the first run's changes has no command");
 		assert.doesNotMatch(text, /run only one of them/, "one command needs no choice");
 		assertCommonNotes(text);
 	});
@@ -475,6 +476,24 @@ void describe("worktree handoff", () => {
 			),
 		);
 		assertCommonNotes(handoff.text);
+	});
+
+	void it("names the rescue branch and the kept folder even when Git cannot read the history before the rescue", async () => {
+		const fixture = await launchChild(join(createTestDir(), "repo"), { "a.txt": "a\n" });
+		gitOut(fixture.child, ["checkout", "--quiet", "--detach"]);
+		const between = captureChild(fixture.child);
+		writeFileSync(join(fixture.child, "a.txt"), "a, on a detached HEAD\n");
+		const rescueCommit = captureChild(fixture.child);
+		rmSync(join(fixture.parentRoot, ".git", "objects", between.slice(0, 2), between.slice(2)));
+		const rescueBranch = `${BRANCH}-rescue-1`;
+
+		const { text } = await renderHandoff({
+			...firstRun(fixture, rescueCommit),
+			rescue: { branch: rescueBranch, keptFolder: fixture.child },
+		});
+
+		assert.ok(text.includes(`\`${rescueBranch}\``), text);
+		assert.ok(text.includes(fixture.child), text);
 	});
 
 	void it("starts the next own range of a first-run rescue at the launch snapshot", async () => {
