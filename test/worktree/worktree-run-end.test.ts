@@ -1,4 +1,5 @@
 import { watchBackgroundSubagent, watchSubagent } from "../../src/launch/child-run-runtime.ts";
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { afterEach, describe, it } from "node:test";
 import { watchBackgroundSubagentWithRuntime } from "../../src/child-run/watch/background-watch.ts";
@@ -16,6 +17,7 @@ import {
 	type Fixture,
 	registeredWorktrees,
 	useFakeHerdrCoreTerminal,
+	write,
 } from "../support/worktree-launch.ts";
 import {
 	CHANGE_FILES,
@@ -111,6 +113,37 @@ void describe("the end of a worktree child's run", () => {
 		const result = await watchSubagent(running);
 
 		await assertHandedBack(fixture, running, result);
+	});
+
+	void it("delivers nothing that removes the parent's uncommitted work when a child reset its branch to another commit", async () => {
+		const fixture = startWriter("background");
+		write(fixture.repo, "top.txt", "top\nparent edit\n");
+		write(fixture.repo, "todo.txt", "parent task\n");
+		useFakePi(
+			"git reset --quiet --hard main\nprintf 'child\\n' > pkg/sub/file.txt\ngit -c user.name=child -c user.email=child@localhost commit --quiet --no-gpg-sign -am 'update file'",
+		);
+		const running = await launchBackground(fixture);
+
+		const result = await watchBackgroundSubagent(running);
+
+		const { record } = worktreeOf(running);
+		const text = routedText(running, result);
+		const commands = text.split("\n").filter((line) => line.startsWith("git -C "));
+
+		for (const command of commands) {
+			const applied = spawnSync("bash", ["-c", command], { encoding: "utf8" });
+			assert.equal(applied.status, 0, applied.stderr);
+		}
+
+		assert.equal(readFileSync(join(fixture.repo, "top.txt"), "utf8"), "top\nparent edit\n", "the edit survives");
+		assert.ok(existsSync(join(fixture.repo, "todo.txt")), "the untracked file survives");
+		assert.deepEqual(commands, [], "the report gives no integration command");
+		assert.match(text, /no longer descends from the launch snapshot/);
+		assert.equal(
+			gitOut(fixture.repo, ["show", `${record.branch}:pkg/sub/file.txt`]),
+			"child\n",
+			"the child branch keeps the work for a manual look",
+		);
 	});
 
 	void it('delivers "no changes" for a child that changed nothing and leaves no folder, branch, or records', async () => {

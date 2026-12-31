@@ -35,6 +35,8 @@ const FULL_OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 const DIFF_QUIET_DIFFERS = 1;
 
+const NOT_AN_ANCESTOR = 1;
+
 function requireObjectId(label: string, value: string) {
 	if (!FULL_OBJECT_ID.test(value)) {
 		throw new TypeError(`renderHandoff needs the ${label} as a full commit id, got ${JSON.stringify(value)}`);
@@ -51,19 +53,32 @@ interface Range {
 	from: string;
 	to: string;
 	stat: string | null;
+	hasCommand: boolean;
 }
 
+async function isAncestor(root: string, ancestor: string, commit: string) {
+	const args = ["merge-base", "--is-ancestor", ancestor, commit];
+	const outcome = await runGit(root, args);
+
+	if (outcome.status === 0) return true;
+
+	if (outcome.status === NOT_AN_ANCESTOR) return false;
+
+	throw gitFailure(root, args, outcome);
+}
+
+// WARNING: a diff is the child's work only when `to` descends from `from`. After a reset it also undoes what `from` holds, such as the parent's uncommitted files, and applies without a conflict.
 async function describeRange(root: string, from: string, to: string) {
 	const args = ["diff", "--quiet", ...NEUTRAL_DIFF_OPTIONS, from, to];
 	const outcome = await runGit(root, args);
 
-	if (outcome.status === 0) return { from, to, stat: null };
+	if (outcome.status === 0) return { from, to, stat: null, hasCommand: false };
 
 	if (outcome.status !== DIFF_QUIET_DIFFERS) throw gitFailure(root, args, outcome);
 
 	const stat = await git(root, ["diff", `--stat=${STAT_WIDTH}`, ...NEUTRAL_DIFF_OPTIONS, from, to]);
 
-	return { from, to, stat: stripFinalNewline(stat) };
+	return { from, to, stat: stripFinalNewline(stat), hasCommand: await isAncestor(root, from, to) };
 }
 
 function statBlock(stat: string) {
@@ -92,10 +107,20 @@ function facts(lines: readonly (readonly [string, string])[]) {
 	return lines.map(([label, value]) => `- ${label}: \`${value}\``).join("\n");
 }
 
+function withheldSections(start: "launch snapshot" | "previous capture", stat: string) {
+	return [
+		`The child changed the history of its branch: the capture commit no longer descends from the ${start}, for example after \`git reset\` or a rebase. Differences from the ${start} to the capture commit:`,
+		statBlock(stat),
+		`There is no integration command for these differences: they can undo work that the child never touched, such as the parent's uncommitted files from launch. Do not apply this diff. Inspect the commits on the child branch, and take only the changes you want by hand.`,
+	];
+}
+
 function firstRunSections(root: string, own: Range) {
 	if (own.stat === null) {
 		return ["No changes: this run changed nothing since the launch snapshot, so there is nothing to integrate."];
 	}
+
+	if (!own.hasCommand) return withheldSections("launch snapshot", own.stat);
 
 	return [
 		"Changes from the launch snapshot to the capture commit:",
@@ -105,37 +130,49 @@ function firstRunSections(root: string, own: Range) {
 	];
 }
 
-function resumedRunSections(root: string, whole: Range, own: Range) {
-	const ownSections =
-		own.stat === null
-			? [
-					"No changes in this run: the capture commit holds the same files as the previous capture, so there is nothing new to integrate.",
-				]
-			: [
-					"This run, from the previous capture to the capture commit. Run this command when the parent checkout already holds the earlier handoffs' changes:",
-					statBlock(own.stat),
-					commandBlock(root, own),
-				];
+function ownRunSections(root: string, own: Range) {
+	if (own.stat === null) {
+		return [
+			"No changes in this run: the capture commit holds the same files as the previous capture, so there is nothing new to integrate.",
+		];
+	}
 
+	if (!own.hasCommand) return withheldSections("previous capture", own.stat);
+
+	return [
+		"This run, from the previous capture to the capture commit. Run this command when the parent checkout already holds the earlier handoffs' changes:",
+		statBlock(own.stat),
+		commandBlock(root, own),
+	];
+}
+
+function allRunsSections(root: string, whole: Range, own: Range) {
 	if (whole.stat === null) {
 		const reverted = own.stat === null ? "" : " (this run reverted the earlier runs' work)";
 
-		const usage = own.stat === null ? [] : ["Run the command exactly as written (it works from any folder)."];
-
-		return [`All runs: no changes since the launch snapshot${reverted}.`, ...ownSections, ...usage];
+		return [`All runs: no changes since the launch snapshot${reverted}.`];
 	}
 
-	const wholeIntro =
+	if (!whole.hasCommand) return withheldSections("launch snapshot", whole.stat);
+
+	const intro =
 		own.stat === null
 			? "All runs, from the launch snapshot to the capture commit. Run this command only when the parent checkout holds none of the earlier handoffs' changes; when it holds them, there is nothing to integrate:"
 			: "All runs, from the launch snapshot to the capture commit. Run this command when the parent checkout holds none of the earlier handoffs' changes:";
 
-	const usage =
-		own.stat === null
-			? "Run the command exactly as written (it works from any folder)."
-			: "Run each command exactly as written (it works from any folder), and run only one of them.";
+	return [intro, statBlock(whole.stat), commandBlock(root, whole)];
+}
 
-	return [wholeIntro, statBlock(whole.stat), commandBlock(root, whole), ...ownSections, usage];
+function commandUsage(whole: Range, own: Range) {
+	if (whole.hasCommand && own.hasCommand) {
+		return ["Run each command exactly as written (it works from any folder), and run only one of them."];
+	}
+
+	return whole.hasCommand || own.hasCommand ? ["Run the command exactly as written (it works from any folder)."] : [];
+}
+
+function resumedRunSections(root: string, whole: Range, own: Range) {
+	return [...allRunsSections(root, whole, own), ...ownRunSections(root, own), ...commandUsage(whole, own)];
 }
 
 function rescueSections(input: HandoffInput, rescue: { branch: string; keptFolder: string }, own: Range) {

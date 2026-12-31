@@ -62,11 +62,13 @@ You can also run the command yourself, exactly as written. The changes arrive un
 
 If the title is `Worktree handoff: rescue`, the child switched away from its branch. The section names a second branch with the child's files and gives no command. Look at both branches before you take anything from them.
 
+If the section says that the child changed the history of its branch, for example with `git reset`, it gives no command for those differences: applying them could delete your own uncommitted work. Look at the commits on the child's branch and take the changes you want by hand.
+
 ## Resume the child
 
 Ask the parent to resume the child to build on the child's earlier changes. Launch a new child to use newer changes in your files.
 
-The next report can give two commands. Run only one: "All runs" if you applied none of the child's earlier changes, or "This run" if you applied all of them. If you applied only some, compare the files and make the edits by hand.
+The next report can give two commands, or fewer if the child changed the history of its branch. Run only one: "All runs" if you applied none of the child's earlier changes, or "This run" if you applied all of them. If you applied only some, compare the files and make the edits by hand.
 
 ## Recover work after Pi closed
 

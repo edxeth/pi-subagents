@@ -366,6 +366,83 @@ void describe("worktree handoff", () => {
 		assertCommonNotes(handoff.text);
 	});
 
+	void it("gives no command from the previous capture when a resumed run reset its branch to the launch snapshot", async () => {
+		const fixture = await launchChild(join(createTestDir(), "repo"), { "a.txt": "a\n", "b.txt": "b\n" });
+		writeFileSync(join(fixture.child, "a.txt"), "a, first run\n");
+		const first = captureChild(fixture.child);
+		gitOut(fixture.child, ["reset", "--quiet", "--hard", fixture.snapshotCommit]);
+		writeFileSync(join(fixture.child, "b.txt"), "b, second run\n");
+		const second = captureChild(fixture.child);
+
+		const { text } = await renderHandoff({
+			...firstRun(fixture, second),
+			previousCaptureCommit: first,
+			priorHandoffWithChanges: true,
+		});
+
+		assert.deepEqual(commandsIn(text).map(rangeOf), [[fixture.snapshotCommit, second]]);
+		assert.match(text, /no longer descends from the previous capture/);
+		assert.doesNotMatch(text, /run only one of them/, "one command needs no choice");
+		assertCommonNotes(text);
+	});
+
+	void it("gives a resumed run only its own command when an earlier run had left the launch snapshot's history", async () => {
+		const fixture = await launchChild(join(createTestDir(), "repo"), { "a.txt": "a\n" }, (parent) => {
+			writeFileSync(join(parent, "todo.txt"), "parent task\n");
+		});
+
+		gitOut(fixture.child, ["reset", "--quiet", "--hard", "main"]);
+		writeFileSync(join(fixture.child, "a.txt"), "a, first run\n");
+		const first = captureChild(fixture.child);
+		writeFileSync(join(fixture.child, "b.txt"), "b, second run\n");
+		const second = captureChild(fixture.child);
+
+		const { text } = await renderHandoff({
+			...firstRun(fixture, second),
+			previousCaptureCommit: first,
+			priorHandoffWithChanges: true,
+		});
+
+		assert.deepEqual(commandsIn(text).map(rangeOf), [[first, second]]);
+		assert.match(text, /no longer descends from the launch snapshot/);
+		assertCommonNotes(text);
+	});
+
+	void it("gives no command when a resumed run left the history of both the launch snapshot and the previous capture", async () => {
+		const fixture = await launchChild(join(createTestDir(), "repo"), { "a.txt": "a\n" }, (parent) => {
+			writeFileSync(join(parent, "todo.txt"), "parent task\n");
+		});
+
+		writeFileSync(join(fixture.child, "a.txt"), "a, first run\n");
+		const first = captureChild(fixture.child);
+		gitOut(fixture.child, ["reset", "--quiet", "--hard", "main"]);
+		const second = captureChild(fixture.child);
+
+		const handoff = await renderHandoff({
+			...firstRun(fixture, second),
+			previousCaptureCommit: first,
+			priorHandoffWithChanges: true,
+		});
+
+		assert.deepEqual(commandsIn(handoff.text), []);
+		assert.equal(handoff.mayDeleteBranch, false);
+		assert.doesNotMatch(handoff.text, /exactly as written|run a command above/, "nothing refers to a missing command");
+		assertCommonNotes(handoff.text);
+	});
+
+	void it("gives no command when Git cannot read the history between the launch snapshot and the capture", async () => {
+		const fixture = await launchChild(join(createTestDir(), "repo"), { "a.txt": "a\n" });
+		writeFileSync(join(fixture.child, "a.txt"), "a, first commit\n");
+		const between = captureChild(fixture.child);
+		writeFileSync(join(fixture.child, "a.txt"), "a, second commit\n");
+		const capture = captureChild(fixture.child);
+		rmSync(join(fixture.parentRoot, ".git", "objects", between.slice(0, 2), between.slice(2)));
+
+		const [outcome] = await Promise.allSettled([renderHandoff(firstRun(fixture, capture))]);
+
+		assert.deepEqual(outcome.status === "fulfilled" ? commandsIn(outcome.value.text) : [], []);
+	});
+
 	void it("gives a rescue block without a command that names the rescue branch, the kept folder, and the next own range", async () => {
 		const fixture = await launchChild(join(createTestDir(), "repo"), { "a.txt": "a\n" });
 		writeFileSync(join(fixture.child, "a.txt"), "a, first run\n");
