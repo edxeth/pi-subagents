@@ -14,6 +14,7 @@ import {
 import { type JobShell, startJob } from "../started-jobs.ts";
 import { installJobWidget } from "../overlay/job-widget.ts";
 import { readProcessStart } from "../../process/process-table.ts";
+import { childAutoExits } from "../../launch-contract/child-launch-env.ts";
 import { checkedTitle } from "../../text/job-title.ts";
 import { refused } from "../../text/refusal.ts";
 import {
@@ -170,6 +171,12 @@ function listedJob(job: BackgroundJob) {
 
 	return entry;
 }
+
+const ENDS_WITH_SESSION = "Jobs end with this session.";
+
+// WARNING: only for a subagent that closes itself: its run waits for its jobs, so "jobs end with this session" would read as a cleanup that never comes. Say nothing here about the run staying open: one model then spent extra turns on every wait.
+const STOP_BEFORE_REPORT =
+	"A server or watcher does not end by itself: stop it when you no longer need it, before your final report.";
 
 function startedText(job: BackgroundJob) {
 	const process = job.pid === undefined ? "" : ` (pid ${job.pid})`;
@@ -331,7 +338,7 @@ export function registerBackgroundCommandTool(
 			"- a command you act on while it runs: one that waits for your input in a GUI, or a server or watcher you probe;\n" +
 			"- a wake-up when another process ends.\n" +
 			"Otherwise use bash and wait, even for minutes: a job you only wait for adds a turn. When asked for a background job, start one.\n" +
-			"A start runs as this session's bash call (its permission rules apply) and logs its output. Use status only for a job that seems stuck. Jobs end with this session.",
+			`A start runs as this session's bash call (its permission rules apply) and logs its output. Use status only for a job that seems stuck. ${childAutoExits() ? STOP_BEFORE_REPORT : ENDS_WITH_SESSION}`,
 		promptSnippet:
 			"Start a command as a background job that returns at once, without waiting for its output; its exit status and log tail arrive later as a message. Use it when the command may run over a minute while another agent can message you or you do other independent work, when you act on it while it runs, for a wake-up when another process ends, or when asked for one; otherwise use bash and wait.",
 		parameters: Params,

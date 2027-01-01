@@ -23,6 +23,7 @@ import { installEphemeralSessionExit } from "../child-run/ephemeral-session.ts";
 import { installRunUsageReport } from "../session/run-usage-report.ts";
 import { installSubagentTimeoutReminders } from "./timeout-reminders.ts";
 import { installRunErrorRecovery } from "./run-error-recovery.ts";
+import { installOpenJobsReminder } from "./open-jobs-reminder.ts";
 import { installQuestionOutcome } from "../messaging/questions/question-outcome.ts";
 import { installWorktreeChild } from "../worktree/lifecycle/worktree-child-hooks.ts";
 import { installChildMessaging } from "../messaging/tool/child-messaging.ts";
@@ -123,6 +124,10 @@ export function installSubagentDone(pi: ExtensionAPI, runtime: SubagentDoneRunti
 		: undefined;
 
 	if (!autoExiting && isInteractive) installAttendedAnswerHold(pi, waits);
+
+	if (autoExiting) {
+		installOpenJobsReminder(pi, { closesWhenDone: () => !autoExiting.operatorHolds() && !operatorHoldsPane() });
+	}
 
 	installChildLimits(pi, {
 		exitSignal,

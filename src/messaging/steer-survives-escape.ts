@@ -31,6 +31,18 @@ const session = (globalThis.piSubagentsSteerEscapeHoldsV1 ??= {
 	heldOutsideRun: [],
 });
 
+declare global {
+	// WARNING: shared by every loaded copy of this module, like the holds above: the child helper asks about steers that pi-subagents' own copy holds.
+	var piSubagentsHeldSteersV1: Set<object> | undefined;
+}
+
+const heldInRun = (globalThis.piSubagentsHeldSteersV1 ??= new Set());
+
+// WARNING: Pi reads idle while its agent_settled handlers run, also when one of these is about to start a turn.
+export function steerStartsTurnSoon() {
+	return session.wakePending || session.heldOutsideRun.length > 0 || heldInRun.size > 0;
+}
+
 // WARNING: such a message waits in the queue of the running run, which Escape clears; the other two forms are recorded without a run.
 export function entersRunQueue(options: SteerOptions) {
 	return options?.deliverAs !== "nextTurn" && options?.triggerTurn !== false;
@@ -56,6 +68,17 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 	const kept: Steer[] = [];
 	const held: Steer[] = [];
 	let idlePoll: ReturnType<typeof setInterval> | undefined;
+
+	const hold = (steer: Steer) => {
+		held.push(steer);
+		heldInRun.add(steer);
+	};
+
+	const takeHeld = () => {
+		for (const steer of held) heldInRun.delete(steer);
+
+		return held.splice(0);
+	};
 
 	const stopIdlePoll = () => {
 		clearInterval(idlePoll);
@@ -103,7 +126,7 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 		const signal = ctx.signal;
 
 		if (!signal) {
-			held.push({ message, options });
+			hold({ message, options });
 
 			return;
 		}
@@ -135,7 +158,7 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 	pi.on("agent_start", () => {
 		inRun = true;
 
-		for (const { message, options } of [...session.heldOutsideRun.splice(0), ...held.splice(0)]) send(message, options);
+		for (const { message, options } of [...session.heldOutsideRun.splice(0), ...takeHeld()]) send(message, options);
 	});
 
 	pi.on("message_start", (event) => {
@@ -158,20 +181,20 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 
 		// WARNING: an interrupt aborts like Escape but the work goes on; its cleared steers must keep their turn.
 		if (event.aborted && settledByInterrupt(event)) {
-			for (const { message, options } of [...kept.splice(0), ...held.splice(0)]) pi.sendMessage(message, options);
+			for (const { message, options } of [...kept.splice(0), ...takeHeld()]) pi.sendMessage(message, options);
 
 			return;
 		}
 
 		if (event.aborted) {
-			for (const { message, options } of [...kept.splice(0), ...held.splice(0)]) {
+			for (const { message, options } of [...kept.splice(0), ...takeHeld()]) {
 				pi.sendMessage(message, { ...options, triggerTurn: false });
 			}
 
 			return;
 		}
 
-		for (const { message, options } of held.splice(0)) send(message, options);
+		for (const { message, options } of takeHeld()) send(message, options);
 	});
 
 	pi.on("session_shutdown", (event) => {
@@ -179,8 +202,8 @@ export function watchEscapeForSteers(pi: Pick<ExtensionAPI, "on" | "sendMessage"
 
 		const recorded =
 			event.reason === "reload"
-				? [...kept.splice(0), ...held.splice(0)]
-				: [...session.heldOutsideRun.splice(0), ...held.splice(0)];
+				? [...kept.splice(0), ...takeHeld()]
+				: [...session.heldOutsideRun.splice(0), ...takeHeld()];
 
 		for (const { message, options } of recorded) pi.sendMessage(message, { ...options, triggerTurn: false });
 	});

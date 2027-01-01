@@ -1,12 +1,14 @@
 import type { ExtensionAPI, ExtensionContext, InputSource } from "@earendil-works/pi-coding-agent";
 import { getPublishedRunningSubagentCount } from "../child-run/nested-lifecycle.ts";
-import { runningJobCount } from "../jobs/background-jobs.ts";
+import { subscribeRunning } from "../child-run/outstanding-work.ts";
+import { runningJobCount, subscribeJobs } from "../jobs/background-jobs.ts";
 import { installAnswerHold } from "../messaging/questions/answer-hold.ts";
 import type { AnswerWaits } from "../messaging/questions/answer-wait.ts";
 import { openQuestion } from "../messaging/questions/open-question.ts";
 import type { QuestionOutcome } from "../messaging/questions/question-outcome.ts";
 import { resumeInboxDelivery, stopInboxDelivery } from "../messaging/receiver-delivery-state.ts";
 import { interruptPending, settledByInterrupt } from "../messaging/run-interrupt.ts";
+import { steerStartsTurnSoon } from "../messaging/steer-survives-escape.ts";
 import { SUBAGENT_LAUNCH_TOOL_NAMES } from "../tools/tool-names.ts";
 import type { ExitSignal } from "./exit-signal.ts";
 import { noteOperatorHold, reportPhaseStarted } from "./limits/limits-state.ts";
@@ -69,6 +71,9 @@ export function installAutoExit(pi: ExtensionAPI, deps: AutoExitDeps) {
 	let endAtSettle: { expiredQuestionId: string | undefined } | undefined;
 	let consecutiveToolBoundaryEnds = 0;
 	let turnTools = { ended: 0, terminating: 0, terminatingLaunches: 0 };
+	let sessionCtx: ExtensionContext | undefined;
+	let endAfterWork = false;
+	let stopWatches: Array<() => void> = [];
 
 	const answerHold = installAnswerHold(pi, {
 		waits,
@@ -133,6 +138,7 @@ export function installAutoExit(pi: ExtensionAPI, deps: AutoExitDeps) {
 	pi.on("agent_start", () => {
 		agentStarted = true;
 		endAtSettle = undefined;
+		endAfterWork = false;
 		operatorInputHoldCount = 0;
 	});
 
@@ -217,13 +223,51 @@ export function installAutoExit(pi: ExtensionAPI, deps: AutoExitDeps) {
 
 		if (ctx.hasPendingMessages()) return;
 
-		if (disabledByOperator || settleOpenQuestionAtEnd(ctx) || ownWorkRuns()) return;
+		if (disabledByOperator || settleOpenQuestionAtEnd(ctx)) return;
+
+		if (ownWorkRuns()) {
+			// WARNING: a pi -p run is held open while its work runs and ends by itself; only a pane stays idle beside it.
+			endAfterWork = isInteractive;
+
+			return;
+		}
+
 		endAtSettle = { expiredQuestionId: undefined };
+	});
+
+	// WARNING: a job that the agent stopped ends after the call, often after the agent's last turn, and wakes nobody: without this look the pane would stay open for ever.
+	function lookAfterWorkEnded() {
+		const ctx = sessionCtx;
+
+		if (!endAfterWork || !ctx || disabledByOperator || reportPhaseStarted() || ownWorkRuns()) return;
+
+		if (!ctx.isIdle() || ctx.hasPendingMessages() || steerStartsTurnSoon()) return;
+		endAfterWork = false;
+		endRun(ctx);
+	}
+
+	// WARNING: a subagent leaves the running list just before its report starts a turn: look after that.
+	function lookSoon() {
+		setImmediate(lookAfterWorkEnded);
+	}
+
+	pi.on("session_start", (_event, ctx) => {
+		sessionCtx = ctx;
+
+		for (const stop of stopWatches.splice(0)) stop();
+		stopWatches = [subscribeJobs(lookSoon), subscribeRunning(lookSoon)];
+	});
+
+	pi.on("session_shutdown", () => {
+		sessionCtx = undefined;
+
+		for (const stop of stopWatches.splice(0)) stop();
 	});
 
 	pi.on("agent_settled", (event, ctx) => {
 		if (event.aborted) {
 			endAtSettle = undefined;
+			endAfterWork = false;
 			recovery.cancel();
 
 			if (isInteractive && !settledByInterrupt(event)) disableByOperator(ctx);
@@ -233,6 +277,8 @@ export function installAutoExit(pi: ExtensionAPI, deps: AutoExitDeps) {
 
 		// WARNING: in the report phase the whole-run limit ends the session itself (limits/whole-run-limit.ts), also while jobs and subagents are still stopping; a second end here would record the outcome twice.
 		if (reportPhaseStarted()) return;
+
+		if (endAfterWork) lookSoon();
 
 		if (!endAtSettle || disabledByOperator) return;
 		const { expiredQuestionId } = endAtSettle;

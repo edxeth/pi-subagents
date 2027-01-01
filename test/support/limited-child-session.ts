@@ -8,6 +8,7 @@ import type { LimitClock } from "../../src/child/limits/limit-clock.ts";
 import { LIMIT_MESSAGE_TYPE } from "../../src/child/limits/limit-message.ts";
 import { readSubagentTimeoutSidecar } from "../../src/child-run/timeout/timeout-sidecar.ts";
 import { installSubagentDone } from "../../src/child/subagent-done.ts";
+import installChildExecCommand from "../../src/jobs/command/child-exec-command.ts";
 import { reopenJobAdmission } from "../../src/jobs/background-jobs.ts";
 import { consumeSubagentExitSignal } from "../../src/session/exit-sidecar.ts";
 import { readSubagentProgressSidecar } from "../../src/session/progress-sidecar.ts";
@@ -70,6 +71,7 @@ export interface LimitedChildOptions {
 	noSession?: boolean;
 	verifierAttempt?: boolean;
 	pane?: { autoExit: boolean };
+	execCommand?: boolean;
 	extra?: ExtensionFactory[];
 	recovery?: MovableBashOptions["recovery"];
 }
@@ -108,7 +110,9 @@ export async function limitedChildSession(t: TestContext, script: ModelScript, o
 		mode: options.pane ? "tui" : "print",
 		lifecycle: (pi) => {
 			installSubagentDone(pi, { limitClock: clock });
-			installChildJobLifecycle(pi);
+			const sessionBash = installChildJobLifecycle(pi);
+
+			if (options.execCommand) installChildExecCommand(pi, sessionBash);
 		},
 		extra: options.extra,
 		recovery: options.recovery,

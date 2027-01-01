@@ -222,6 +222,15 @@ void describe("exec_command", () => {
 		assert.equal(registered(() => false).tool, undefined, "deny-tools removes it");
 	});
 
+	void it("tells only a subagent that closes itself to stop its servers before its final report", (t) => {
+		const rule = /stop it when you no longer need it, before your final report/;
+
+		assert.doesNotMatch(registered().tool?.description ?? "", rule);
+		process.env.PI_SUBAGENT_AUTO_EXIT = "1";
+		t.after(() => delete process.env.PI_SUBAGENT_AUTO_EXIT);
+		assert.match(registered().tool?.description ?? "", rule);
+	});
+
 	void it("start returns at once with only the id, pid and log path, and the exit status, command and log arrive as a steer that starts a turn", async () => {
 		const { recorder, cwd, ctx, tool } = registeredTool();
 		const command = `${UNTIL_RELEASED}; echo one; echo two; echo three 1>&2; exit 2`;

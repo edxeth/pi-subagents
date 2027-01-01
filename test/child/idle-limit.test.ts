@@ -756,7 +756,8 @@ void describe("background jobs at the idle limit (ADR 0012)", () => {
 
 		await h.running();
 		await nextWakeUp(h, 1);
-		await h.held(1);
+		// WARNING: the first hold brings the one reminder about open jobs (src/child/open-jobs-reminder.ts), so each later hold is one further.
+		await h.held(2);
 		const [job] = listJobs();
 
 		assert.ok(job);
@@ -765,7 +766,7 @@ void describe("background jobs at the idle limit (ADR 0012)", () => {
 			// oxlint-disable-next-line no-await-in-loop -- each wake-up follows the hold of the one before it
 			assert.match(await nextWakeUpAfterOutput(h, job, wakeUp), /prints, so this wake-up does not count/);
 			// oxlint-disable-next-line no-await-in-loop -- as above
-			await h.held(wakeUp);
+			await h.held(wakeUp + 1);
 		}
 
 		assert.equal(job.state, "running");
