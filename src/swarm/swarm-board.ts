@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { clip } from "../text/search-pattern.ts";
 
 const BOARD_FILE_NAME = "board.md";
 
@@ -17,7 +18,13 @@ const ROW_STATES: ReadonlyMap<string, "open" | "finished"> = new Map([
 	[DROPPED_STATE, "finished"],
 ]);
 
+export const ROW_STATE_WORDS = [...ROW_STATES.keys()].join(", ");
+
+const TABLE_HEADER = "| # | Task | Files | Waits for | Agent | Child | State | Result |";
+
 const MAX_REQUEST_LENGTH = 100;
+
+const MAX_QUOTED_CHARS = 80;
 
 export interface SwarmPaths {
 	boardFile: string;
@@ -31,9 +38,9 @@ function boardTemplate(task: string) {
 	return [
 		"# Swarm board",
 		...(includeRequest ? [`Request: ${task}`] : []),
-		`States: ${[...ROW_STATES.keys()].join(", ")}. Only the lead edits this file, one row at a time.`,
+		`States: ${ROW_STATE_WORDS}. Only the lead edits this file, one row at a time.`,
 		"",
-		"| # | Task | Files | Waits for | Agent | Child | State | Result |",
+		TABLE_HEADER,
 		"|---|------|-------|-----------|-------|-------|-------|--------|",
 		"",
 	].join("\n");
@@ -79,8 +86,12 @@ function rowState(cell: string) {
 	return ROW_STATES.has(word) ? word : undefined;
 }
 
+function quoted(text: string) {
+	return `"${clip(text, MAX_QUOTED_CHARS)}"`;
+}
+
 type BoardProgress =
-	| { parsed: false; reason: string }
+	| { parsed: false; problems: string[] }
 	| { parsed: true; rows: number; finished: boolean; states: string[] };
 
 function readTable(lines: readonly string[]) {
@@ -91,31 +102,43 @@ function readTable(lines: readonly string[]) {
 		return cells.has("state");
 	});
 
-	if (headerIndex === -1) return { parsed: false, reason: "no table with a State column" } satisfies BoardProgress;
+	if (headerIndex === -1) {
+		return {
+			parsed: false,
+			problems: [`no table with a State column; the header of a new board is ${TABLE_HEADER}`],
+		} satisfies BoardProgress;
+	}
+
 	const header = tableCells(lines[headerIndex] ?? "");
 	const stateColumn = header.findIndex((cell) => cell.toLowerCase() === "state");
+	const numberColumn = header.indexOf("#");
 
 	const states: string[] = [];
+	const problems: string[] = [];
 
 	// WARNING: Markdown makes the leading pipe optional, so every later line with an unescaped pipe is a row; a skipped row could end the swarm early.
-	for (const line of lines.slice(headerIndex + 1)) {
-		if (!holdsUnescapedPipe(line)) continue;
+	for (const [index, line] of lines.entries()) {
+		if (index <= headerIndex || !holdsUnescapedPipe(line)) continue;
 		const cells = tableCells(line);
 
 		if (isSeparatorRow(cells)) continue;
 
+		const number = cells[numberColumn];
+		const row = number ? `row ${clip(number, MAX_QUOTED_CHARS)}` : `line ${index + 1}`;
+
 		if (cells.length !== header.length) {
-			return {
-				parsed: false,
-				reason: `a row has ${cells.length} cells, not ${header.length}`,
-			} satisfies BoardProgress;
+			problems.push(`${row} has ${cells.length} cells, not ${header.length}: ${quoted(line.trim())}`);
+			continue;
 		}
 
-		const state = rowState(cells[stateColumn] ?? "");
+		const stateCell = cells[stateColumn] ?? "";
+		const state = rowState(stateCell);
 
-		if (!state) return { parsed: false, reason: "a row has an unknown state" } satisfies BoardProgress;
-		states.push(state);
+		if (state) states.push(state);
+		else problems.push(`${row} has the unknown state ${quoted(stateCell)}`);
 	}
+
+	if (problems.length > 0) return { parsed: false, problems } satisfies BoardProgress;
 
 	const finished = states.length > 0 && states.every((state) => ROW_STATES.get(state) === "finished");
 
@@ -128,7 +151,10 @@ export function readBoardProgress(boardFile: string) {
 	try {
 		text = readFileSync(boardFile, "utf8");
 	} catch (error) {
-		return { parsed: false, reason: error instanceof Error ? error.message : String(error) } satisfies BoardProgress;
+		return {
+			parsed: false,
+			problems: [error instanceof Error ? error.message : String(error)],
+		} satisfies BoardProgress;
 	}
 
 	return readTable(text.split(/\r?\n/)) satisfies BoardProgress;

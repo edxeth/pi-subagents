@@ -1,8 +1,11 @@
-import { rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { TestContext } from "node:test";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { initializeSpawnWidthForSession } from "../../child-run/spawn-width.ts";
-import { assert, describe, it, waitUntil } from "../../../test/support/index.ts";
+import { readBoardProgress } from "../swarm-board.ts";
+import { isJsonObject, parseJson } from "../../session/session-json.ts";
+import { assert, createTestDir, describe, it, waitUntil } from "../../../test/support/index.ts";
 import { createDeferred } from "../../../test/support/fixture-kit.ts";
 import { isolateGitForSuite } from "../../../test/support/git-repository.ts";
 import {
@@ -135,7 +138,7 @@ void describe("keeping the lead at work until the board is finished", () => {
 		assert.equal(messagesOfType(h, CONTINUE).length, 2);
 	});
 
-	void it("does not ask while a child runs, nor for an empty, unreadable or finished board, nor while the spawn width is invalid", async (t) => {
+	void it("does not ask while a child runs, nor for an empty or finished board, nor while the spawn width is invalid", async (t) => {
 		const h = await swarmSession(t);
 		await startSwarm(h);
 		const boardFile = boardPathOf(h);
@@ -153,7 +156,6 @@ void describe("keeping the lead at work until the board is finished", () => {
 				resetRuntimeSlots("spawnWidth");
 				writeBoardRows(boardFile, []);
 			},
-			() => writeFileSync(boardFile, "# Swarm board\nThe lead rewrote this as prose.\n"),
 			() => writeBoardRows(boardFile, ["done", "dropped"]),
 		];
 
@@ -168,7 +170,7 @@ void describe("keeping the lead at work until the board is finished", () => {
 		}
 
 		assert.deepEqual(messagesOfType(h, CONTINUE), []);
-		assert.equal(h.receiver.replies, 6, "no extra model request after any of these runs");
+		assert.equal(h.receiver.replies, 5, "no extra model request after any of these runs");
 		assert.deepEqual(stateEntries(h).at(-1), { version: 1, active: false }, "the finished board ended the swarm");
 	});
 
@@ -473,5 +475,219 @@ void describe("keeping the lead at work until the board is finished", () => {
 		await resumed.session.prompt("Go on.");
 		await resumed.settle(3);
 		assert.equal(messagesOfType(resumed, CONTINUE).length, 2);
+	});
+});
+
+function onAsk(act: (round: number) => void) {
+	let round = 0;
+
+	const extension: ExtensionFactory = (pi) => {
+		pi.on("context", (event) => {
+			const last = event.messages.at(-1);
+
+			if (last?.role !== "custom" || last.customType !== CONTINUE) return;
+			round += 1;
+			act(round);
+		});
+	};
+
+	return extension;
+}
+
+function traceLog(t: TestContext) {
+	const log = join(createTestDir(), "trace.log");
+	process.env.PI_SUBAGENT_TRACE_LOG = log;
+	t.after(() => delete process.env.PI_SUBAGENT_TRACE_LOG);
+
+	return () =>
+		readFileSync(log, "utf8")
+			.split("\n")
+			.flatMap((line) => {
+				const entry = line === "" ? undefined : parseJson(line);
+
+				return isJsonObject(entry) && entry.event === "swarm.board-not-repaired"
+					? [{ reason: entry.reason, problems: entry.problems, repairAsks: entry.repairAsks }]
+					: [];
+			});
+}
+
+void describe("having the lead repair a board Pi cannot read", () => {
+	void it("names every wrong row to the lead and warns no user, then asks to go on or ends the swarm as the repaired board says", async (t) => {
+		const repairs = [
+			["done", "todo", "running"],
+			["done", "done", "dropped"],
+		];
+
+		let boardFile = "";
+
+		const h = await swarmSession(t, {
+			afterSwarm: [
+				onAsk(() => {
+					const repaired = readBoardProgress(boardFile).parsed ? undefined : repairs.shift();
+
+					if (repaired) writeBoardRows(boardFile, repaired);
+				}),
+			],
+		});
+
+		await startSwarm(h);
+		boardFile = boardPathOf(h);
+		const noticesAtStart = h.notices.length;
+
+		const unexpectedNotices = () =>
+			h.notices.slice(noticesAtStart).filter((notice) => !notice.includes("Pi already asked it to go on"));
+
+		const breakBoard = () => {
+			writeBoardRows(boardFile, ["done, MERGED 1a2b3c", "done", `split into 26a and 26b ${"x".repeat(200)}`]);
+			writeFileSync(
+				boardFile,
+				`${readFileSync(boardFile, "utf8")}| 4 | run a | b | a.ts | - | worker | piece-4 | done | ok |\n`,
+			);
+		};
+
+		breakBoard();
+		await h.session.prompt("Report");
+		await waitUntil(
+			() => unexpectedNotices().length > 0 || messagesOfType(h, CONTINUE).length === 2,
+			"a warning or both requests",
+			WAIT_MS,
+		);
+
+		const asks = messagesOfType(h, CONTINUE).map((message) => message.text);
+		assert.deepEqual(
+			{ toUser: unexpectedNotices(), toLead: asks.length },
+			{ toUser: [], toLead: 2 },
+			"the lead gets the repair request and, after the repair, the request to go on; the user gets no warning",
+		);
+
+		const [repair = "", goOn = ""] = asks;
+		assert.ok(repair.includes(boardFile));
+		assert.match(repair, /row 1 has the unknown state "done, MERGED 1a2b3c"/);
+		assert.match(repair, /row 3 has the unknown state "split into 26a and 26b x+…/);
+		assert.match(repair, /row 4 has 9 cells, not 8: "\| 4 \| run a \| b /);
+		assert.doesNotMatch(repair, /row 2 |x{100}/);
+		assert.match(repair, /exactly one of these words: todo, running, done, failed, dropped\./);
+		assert.match(goOn, /is not finished: 1 todo, 1 running\./);
+		await h.settle(4);
+
+		breakBoard();
+		await h.session.prompt("Report again");
+		await waitUntil(() => h.notices.some((notice) => notice.startsWith("The swarm is finished")), "the end", WAIT_MS);
+		assert.equal(messagesOfType(h, CONTINUE).length, 3, "the same damage after a repair is a new problem");
+		assert.deepEqual(stateEntries(h).at(-1), { version: 1, active: false });
+		assert.equal(unexpectedNotices().length, 1, "the user sees no warning about the damage, only the end");
+	});
+
+	void it("asks once about a board without a State column, and writes only to the trace log when the lead stops without a repair", async (t) => {
+		const traced = traceLog(t);
+		const h = await swarmSession(t);
+		await startSwarm(h);
+		const noticesAtStart = h.notices.length;
+		writeFileSync(boardPathOf(h), "# Swarm board\nThe lead rewrote this as prose.\n");
+
+		await h.session.prompt("Report");
+		await h.settle(3);
+		await h.session.prompt("Report again");
+		await h.settle(4);
+
+		const asks = messagesOfType(h, CONTINUE);
+		assert.equal(asks.length, 1);
+		assert.match(asks[0]?.text ?? "", /no table with a State column/);
+		assert.equal(h.receiver.replies, 4);
+		assert.equal(h.notices.length, noticesAtStart);
+		const unchanged = { reason: "unchanged", problems: 1, repairAsks: 1 };
+		assert.deepEqual(traced(), [unchanged, unchanged]);
+	});
+
+	void it("stops asking after ten repair requests to a lead that keeps writing new bad states", async (t) => {
+		const traced = traceLog(t);
+		let boardFile = "";
+
+		const h = await swarmSession(t, {
+			afterSwarm: [onAsk((round) => writeBoardRows(boardFile, [`done: PASS ${round}`]))],
+		});
+
+		await startSwarm(h);
+		boardFile = boardPathOf(h);
+		const noticesAtStart = h.notices.length;
+		writeBoardRows(boardFile, ["done: PASS"]);
+
+		await h.session.prompt("Report");
+		await h.settle(12);
+
+		assert.equal(messagesOfType(h, CONTINUE).length, 10);
+		assert.equal(h.receiver.replies, 12);
+		assert.equal(h.notices.length, noticesAtStart);
+		assert.deepEqual(traced(), [{ reason: "limit", problems: 1, repairAsks: 10 }]);
+	});
+
+	void it("shortens a very long list of wrong rows and says how many more there are", async (t) => {
+		const h = await swarmSession(t);
+		await startSwarm(h);
+		writeBoardRows(
+			boardPathOf(h),
+			Array.from({ length: 120 }, (_, index) => `item ${index + 1} MERGED`),
+		);
+
+		await h.session.prompt("Report");
+		await h.settle(3);
+
+		const text = messagesOfType(h, CONTINUE)[0]?.text ?? "";
+		assert.match(text, /- row 40 has .*\n- and 80 more rows\n/);
+	});
+
+	void it("asks nothing and shows nothing after Escape, and asks after the next completed run", async (t) => {
+		let abortAtSettle = false;
+
+		const pressEscape: ExtensionFactory = (pi) => {
+			pi.on("agent_before_settle", (_event, ctx) => {
+				if (!abortAtSettle) return;
+				abortAtSettle = false;
+				ctx.abort();
+			});
+		};
+
+		const h = await swarmSession(t, { afterSwarm: [pressEscape] });
+		await startSwarm(h);
+		const noticesAtStart = h.notices.length;
+		writeBoardRows(boardPathOf(h), ["rechecks running"]);
+		abortAtSettle = true;
+
+		await h.session.prompt("Report");
+		await h.session.waitForIdle();
+		assert.deepEqual(messagesOfType(h, CONTINUE), []);
+		assert.equal(h.notices.length, noticesAtStart);
+
+		await h.session.prompt("Go on");
+		await h.settle(4);
+		assert.equal(messagesOfType(h, CONTINUE).length, 1);
+	});
+
+	void it("follows a repair request with the stale note when the board was repaired before the lead read it, then asks to go on", async (t) => {
+		const request = requestLog();
+		const verdicts: string[] = [];
+
+		const recordVerdict: ExtensionFactory = (pi) => {
+			pi.on("context", () => {
+				verdicts.push(request.lastAsk());
+			});
+		};
+
+		let boardFile = "";
+
+		const h = await swarmSession(t, {
+			before: [onAsk(() => writeBoardRows(boardFile, ["todo"]))],
+			afterSwarm: [request.observer, recordVerdict],
+		});
+
+		await startSwarm(h);
+		boardFile = boardPathOf(h);
+		writeBoardRows(boardFile, ["item 1 MERGED"]);
+
+		await h.session.prompt("Report");
+		await h.settle(4);
+
+		assert.match(messagesOfType(h, CONTINUE)[1]?.text ?? "", /is not finished: 1 todo\./);
+		assert.deepEqual(verdicts, ["none", "none", "noted", "plain"]);
 	});
 });

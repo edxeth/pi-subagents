@@ -50,7 +50,7 @@ If tasks are left and nothing runs, Pi asks the parent to go on. If the parent s
 
 A swarm stays on when you press **Escape** or close Pi. If you closed Pi, run `pi -r` and select the session. Send `go on` to continue.
 
-If Pi warns that it cannot read the board, ask the parent to repair the table.
+If Pi cannot read the board, it asks the parent to repair it. If nothing runs and the swarm does not finish, tell the parent to check the board, or type `/swarm stop`.
 
 ## If a swarm does not start
 
