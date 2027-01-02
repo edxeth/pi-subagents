@@ -1,6 +1,8 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { completedSubagentResults, runningSubagents } from "../child-run/state.ts";
+import { completedSubagentResults, runningSubagents, widgetManager } from "../child-run/state.ts";
+import { isStopping } from "../child-run/stop-running.ts";
 import { registerActionShortcuts } from "../keybindings/extension-keybindings.ts";
+import type { RunningSubagent } from "../types.ts";
 import { startFreshSession } from "../orchestrator/fresh-session.ts";
 import { buildAgentItems } from "./agent-items.ts";
 import { type OverlayRuntime, SubagentsOverlay, type SubagentsOverlayResult } from "./subagents-overlay.ts";
@@ -12,8 +14,18 @@ interface OpenedOverlay {
 export function registerSubagentsView(pi: ExtensionAPI, runtime: OverlayRuntime) {
 	let active: OpenedOverlay | undefined;
 
-	async function open(ctx: ExtensionContext) {
-		if (active) return null;
+	async function open(ctx: ExtensionContext, stopOnly?: RunningSubagent) {
+		if (active) {
+			if (stopOnly) ctx.ui.notify("Close /subagents, or stop the agent there with k.", "info");
+
+			return null;
+		}
+
+		if (stopOnly && (runningSubagents.get(stopOnly.id) !== stopOnly || isStopping(stopOnly))) {
+			ctx.ui.notify(`${stopOnly.name} already ended or is stopping.`, "info");
+
+			return null;
+		}
 
 		if (
 			!runningSubagents.size &&
@@ -33,12 +45,16 @@ export function registerSubagentsView(pi: ExtensionAPI, runtime: OverlayRuntime)
 			return await ctx.ui.custom<SubagentsOverlayResult>((tui, theme, _keybindings, done) => {
 				opened.overlay = new SubagentsOverlay(done, ctx, theme, runtime, tui);
 
+				if (stopOnly) opened.overlay.openOnlyStop(stopOnly.id);
+
 				return opened.overlay;
 			});
 		} finally {
 			if (active === opened) active = undefined;
 		}
 	}
+
+	widgetManager.openStopWith((ctx, agent) => void open(ctx, agent));
 
 	pi.registerCommand("subagents", {
 		description: "Open subagent manager",

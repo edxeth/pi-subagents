@@ -418,6 +418,7 @@ void describe("subagent wait behavior", () => {
 		assert.equal(detailsOf(waited).status, "pending");
 		assert.equal(detailsOf(waited).deliveryState, "detached");
 		assert.equal(running.deliveryState, "detached");
+		assert.equal(running.honorsOperatorStop, undefined, "the wait does not vouch for the reporter it hands back to");
 
 		resolveCompletion({
 			name: running.name,

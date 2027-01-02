@@ -8,17 +8,12 @@ import {
 	signalGroup,
 	stopGroup,
 } from "./background-job-group.ts";
+import type { OperatorStop } from "../types.ts";
 import { openNewLog } from "./log/background-job-log.ts";
 import { removeStaleExitKill } from "./stale-exit-kill-handler.ts";
 import { holderPathFor, type JobLogHolder, publishHolder, releaseHolder } from "./log/job-log-holders.ts";
 
 export type JobState = "running" | "exited" | "stopped" | "timed-out" | "failed";
-
-export interface OperatorStop {
-	by: "operator";
-	note?: string;
-	wake: boolean;
-}
 
 export interface AgentStop {
 	by: "agent";

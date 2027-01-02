@@ -2,12 +2,15 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { type Component, Editor, type EditorTheme, Key, matchesKey, type TUI } from "@earendil-works/pi-tui";
 import { trustedAgentProjectCwd } from "../agents/project-agent-trust.ts";
 import type { ChildRunRuntime } from "../launch/child-run-runtime.ts";
-import { completedSubagentResults } from "../child-run/state.ts";
+import { completedSubagentResults, runningSubagents } from "../child-run/state.ts";
+import { isStopping } from "../child-run/stop-running.ts";
 import { editorTakesKey } from "../keybindings/editor-key-use.ts";
 import { pressesActionKey, shortcutKeyText } from "../keybindings/extension-keybindings.ts";
 import { CHILD_SESSION_CONTROLLER, type OrchestratorController } from "../orchestrator/orchestrator-controller.ts";
 import { createOrchestratorTab, type OrchestratorTab } from "../orchestrator/orchestrator-tab.ts";
 import { type ResumeServiceRuntime, resumeSubagentSession } from "../resume/resume-service.ts";
+import { feedNoteEditor, noteEditor } from "../operator-stop/note-editor.ts";
+import { stopFormHints, stopFormKeyAction, stopFormLines, stopReason } from "../operator-stop/stop-form.ts";
 import { LIST_TABS } from "./list-tabs.ts";
 import type { ListTabId, OverlayItem, OverlayState, Theme, ViewState } from "./overlay-state.ts";
 import { getMaxScroll, renderDetail } from "./render-detail.ts";
@@ -52,6 +55,7 @@ export class SubagentsOverlay implements Component {
 	private tui: TUI;
 	private readonly orchestratorTab: OrchestratorTab;
 	private finished = false;
+	private onlyStops = false;
 	private state: OverlayState = {
 		activeTab: "running",
 		selectedIndex: 0,
@@ -132,8 +136,8 @@ export class SubagentsOverlay implements Component {
 			case "detail":
 				opened = this.detailView(view);
 				break;
-			case "confirm":
-				opened = this.killConfirmView(view);
+			case "stop":
+				opened = this.stopView(view);
 				break;
 			case "editor":
 				opened = this.resumeEditorView(view);
@@ -199,7 +203,7 @@ export class SubagentsOverlay implements Component {
 		if (matchesKey(data, Key.enter) || matchesKey(data, "i")) {
 			this.state.view = { kind: "detail", item, scroll: 0 };
 		} else if (action.kind === "kill" && matchesKey(data, "k")) {
-			this.state.view = { kind: "confirm", name: item.name, kill: action.kill, confirmed: true };
+			this.openStop(item);
 		} else if (action.kind === "resume" && matchesKey(data, "m")) {
 			this.editor.setText("");
 			this.state.view = { kind: "editor", item, sessionFile: action.sessionFile };
@@ -255,46 +259,57 @@ export class SubagentsOverlay implements Component {
 		this.state.view = { ...view, scroll };
 	}
 
-	private killConfirmView(view: OpenView<"confirm">) {
+	private stopView(view: OpenView<"stop">) {
 		return {
-			hints: [
-				{ key: "←→", action: "choose" },
-				{ key: "Enter", action: "confirm" },
-				{ key: "Esc", action: "cancel" },
-			],
+			hints: stopFormHints(view.asks),
 			handleInput: (data) => {
-				if (matchesKey(data, Key.escape) || matchesKey(data, "n")) {
-					this.state.view = { kind: "list" };
-				} else if (matchesKey(data, Key.left) || matchesKey(data, Key.up) || matchesKey(data, "y")) {
-					this.state.view = { ...view, confirmed: true };
-				} else if (matchesKey(data, Key.right) || matchesKey(data, Key.down)) {
-					this.state.view = { ...view, confirmed: false };
-				} else if (matchesKey(data, Key.enter)) {
-					this.state.view = { kind: "list" };
+				const action = stopFormKeyAction(view.asks, data);
 
-					if (view.confirmed) this.killItem(view.kill);
-				} else {
-					return false;
-				}
+				if (action === "cancel") this.leaveStop();
+				else if (action === "wake") this.state.view = { ...view, wake: !view.wake };
+				else if (action === "submit") this.submitStop(view);
+				else if (action === "edit") feedNoteEditor(view.editor, data);
 
-				return true;
+				return action !== undefined;
 			},
-			render: () => {
-				const button = (text: string, active: boolean) =>
-					active ? this.theme.bg("selectedBg", ` ${text} `) : ` ${text} `;
-
-				return [
-					` ${this.theme.fg("warning", "Kill subagent?")}`,
-					` Stop ${this.theme.bold(view.name)}?`,
-					"",
-					` ${button("Yes", view.confirmed)}  ${button("No", !view.confirmed)}`,
-				];
-			},
+			render: (width) => stopFormLines(view.name, view.asks, view, width, this.theme),
 		} satisfies OverlayView;
 	}
 
-	private killItem(kill: () => Promise<void>) {
-		void kill().finally(() => {
+	private openStop(item: OverlayItem) {
+		const { id, name, action } = item;
+		const running = runningSubagents.get(id);
+
+		if (action.kind !== "kill" || !running) return;
+
+		if (isStopping(running)) {
+			this.ctx.ui.notify(`${name} is already stopping.`, "info");
+
+			return;
+		}
+
+		const { asks, kill } = action;
+		this.state.view = { kind: "stop", id, name, asks, kill, editor: noteEditor(this.tui, this.theme), wake: true };
+	}
+
+	// WARNING: for a click on an agent's [x]: an overlay opened for one stop ends with that form, because the operator came from the panel, not from the list.
+	openOnlyStop(id: string) {
+		const item = this.state.items.find((listed) => listed.id === id);
+
+		if (item) this.openStop(item);
+		this.onlyStops = this.state.view.kind === "stop";
+	}
+
+	private leaveStop() {
+		this.state.view = { kind: "list" };
+
+		if (this.onlyStops) this.dispose();
+	}
+
+	private submitStop(view: OpenView<"stop">) {
+		this.leaveStop();
+		void view.kill(stopReason(view)).finally(() => {
+			if (this.finished) return;
 			this.refreshItems();
 			this.tui.requestRender();
 		});
@@ -397,6 +412,15 @@ export class SubagentsOverlay implements Component {
 		const { activeTab } = this.state;
 		this.state.items = activeTab === "orchestrator" ? [] : LIST_TABS[activeTab].items(this.ctx);
 		this.select(this.state.selectedIndex);
+		this.leaveEndedStop();
+	}
+
+	private leaveEndedStop() {
+		const { view } = this.state;
+
+		if (view.kind !== "stop" || runningSubagents.has(view.id)) return;
+		this.leaveStop();
+		this.ctx.ui.notify(`${view.name} already ended.`, "info");
 	}
 
 	private select(index: number) {

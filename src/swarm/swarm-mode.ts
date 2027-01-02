@@ -4,6 +4,7 @@ import { shortcutLabel } from "../keybindings/extension-keybindings.ts";
 import { isSubagentChildEnvironment } from "../launch-contract/child-launch-env.ts";
 import { getSpawnWidthConfigError } from "../child-run/spawn-width.ts";
 import { isOneShotMode } from "../session/one-shot-mode.ts";
+import { endQuietStop, stoppedQuietly } from "../operator-stop/quiet-stop.ts";
 import { createSwarmBoard, readBoardProgress, type SwarmPaths } from "./swarm-board.ts";
 import { registerSwarmAsks } from "./swarm-continuation.ts";
 import { SWARM_ENTRY_TYPE, SWARM_MESSAGE_TYPE } from "../session/swarm-entry-types.ts";
@@ -234,6 +235,7 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 
 	pi.on("agent_start", () => {
 		runCompleted = false;
+		endQuietStop();
 		onRunStart?.();
 	});
 
@@ -281,6 +283,12 @@ export function registerSwarmMode(pi: ExtensionAPI, options: SwarmModeOptions) {
 
 		if (!progress.finished) {
 			if (event.aborted || !runCompleted || getSpawnWidthConfigError() !== undefined) return;
+
+			if (stoppedQuietly()) {
+				ctx.ui.notify('You chose not to wake the agent, so the swarm waits. Send "go on" to continue it.', "info");
+
+				return;
+			}
 
 			if (!progress.parsed) asks.askToRepair(ctx, boardFile, progress.problems);
 			else if (progress.rows > 0) asks.askToGoOn(ctx, boardFile, progress.states);

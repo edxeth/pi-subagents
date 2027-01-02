@@ -27,7 +27,14 @@ The Jobs panel above the editor counts the running jobs of your session. Press *
 
 ## Stop a job
 
-Ask Pi to stop the job, or select it in `/jobs` and press **k**. Type a note if Pi should know why. If you want no reply from Pi, press **Tab** to choose **Don't wake**. Then press **Enter**.
+Ask Pi to stop the job, or do it yourself:
+
+1. Click **[x]** at the end of the job's row in the Jobs panel. You can also select the job in `/jobs` and press **k**.
+2. If you like, type the reason, such as "wrong port".
+3. To keep Pi from replying now, press **Tab** to choose **Don't wake**.
+4. Press **Enter**. To keep the job running, press **Escape** instead.
+
+Pi always learns that you stopped the job. If you see no **[x]**, press **Alt+Shift+J** to open the panel. Pi's `regular` terminal mode has no **[x]**, because it takes no clicks.
 
 You cannot stop a child's job from your session. Press **m** and ask the child to stop it.
 

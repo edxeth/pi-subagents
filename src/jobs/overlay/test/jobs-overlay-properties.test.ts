@@ -2,7 +2,7 @@ import * as fc from "fast-check";
 import { Editor } from "@earendil-works/pi-tui";
 import { FixtureTui } from "../../../../test/support/index.ts";
 import { assert, describe, it } from "../../../../test/support/index.ts";
-import type { OperatorStop } from "../../background-jobs.ts";
+import type { OperatorStop } from "../../../types.ts";
 import type { ListedJob } from "../jobs-tree.ts";
 import { harness, job, KEYS, NOW, owner, settled } from "./jobs-overlay.fixture.ts";
 

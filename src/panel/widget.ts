@@ -6,6 +6,7 @@ import { rosterChanged } from "../agents/roster-change.ts";
 import type { PanelCollapse } from "./panel-collapse.ts";
 import { type PanelPalette, panelPalette, SEPARATOR, type WidgetThemeLike } from "./panel-palette.ts";
 import { createWidgetRefresh } from "./widget-refresh.ts";
+import { withStopMark } from "./stop-mark.ts";
 import { createWidgetSlot, PANEL_KEYS, textPanel } from "./widget-slot.ts";
 import { registeredContextWindow } from "./model-context-window.ts";
 import {
@@ -29,7 +30,10 @@ interface WidgetFrame {
 	now: number;
 	lineWidth: number;
 	nextLabelChangeAt: number;
+	headerRows: Map<number, RunningSubagent>;
 }
+
+type OpenAgentStop = (ctx: ExtensionContext, agent: RunningSubagent) => void;
 
 type VerifiedRunDisplay = NonNullable<ReturnType<typeof readVerifiedRunDisplay>>;
 
@@ -86,10 +90,18 @@ export class SubagentWidgetManager {
 	private readonly collapse: PanelCollapse;
 	private readonly busySpan: BusySpan;
 	private unwatchCollapse: (() => void) | undefined;
+	private openStop: OpenAgentStop | undefined;
+	// WARNING: the agent whose first row is at each index: of the newest lines, and of the lines Pi drew last. They hold the run itself, as ids are short and can repeat. A click means what was on screen, never a frame that is still to be drawn.
+	private headerRows: ReadonlyMap<number, RunningSubagent> = new Map();
+	private drawnHeaderRows: ReadonlyMap<number, RunningSubagent> = new Map();
 
-	private readonly slot = createWidgetSlot("agents", {
+	private readonly slot = createWidgetSlot<RunningSubagent>("agents", {
 		onToggleClick: () => {
 			if (this.latestCtx) this.collapse.toggle("agents", this.latestCtx.ui);
+		},
+		stopAt: (row) => this.drawnHeaderRows.get(row),
+		onStopClick: (agent) => {
+			if (this.latestCtx) this.openStop?.(this.latestCtx, agent);
 		},
 	});
 
@@ -106,6 +118,11 @@ export class SubagentWidgetManager {
 		this.slot.forget();
 		this.unwatchCollapse?.();
 		this.unwatchCollapse = undefined;
+	}
+
+	// WARNING: the rows show [x] only once /subagents, which owns the stop form, has registered here.
+	openStopWith(open: OpenAgentStop) {
+		this.openStop = open;
 	}
 
 	attachContext(ctx: ExtensionContext) {
@@ -217,7 +234,9 @@ export class SubagentWidgetManager {
 		const starts = agents.map((agent) => agent.startTime);
 		const busySince = followBusySpan(this.busySpan, starts);
 
-		if (busySince === undefined) return { lines: [], nextLabelChangeAt: Number.POSITIVE_INFINITY };
+		const headerRows = new Map<number, RunningSubagent>();
+
+		if (busySince === undefined) return { lines: [], nextLabelChangeAt: Number.POSITIVE_INFINITY, headerRows };
 
 		const lineWidth = Math.max(1, width - 4);
 
@@ -226,11 +245,12 @@ export class SubagentWidgetManager {
 			now: Date.now(),
 			lineWidth,
 			nextLabelChangeAt: Number.POSITIVE_INFINITY,
+			headerRows,
 		};
 
 		const lines = this.renderAgentRows(agents, busySince, frame).map((line) => truncateToWidth(line, lineWidth, "…"));
 
-		return { lines, nextLabelChangeAt: frame.nextLabelChangeAt };
+		return { lines, nextLabelChangeAt: frame.nextLabelChangeAt, headerRows };
 	}
 
 	private renderAgentRows(agents: RunningSubagent[], busySince: number, frame: WidgetFrame) {
@@ -267,6 +287,8 @@ export class SubagentWidgetManager {
 		for (const [i, agent] of visibleAgents.entries()) {
 			const { connector, childConnector } = agentConnectors(i, visibleAgents.length);
 			const display = displays[i];
+
+			frame.headerRows.set(lines.length, agent);
 
 			if (display && agent.verifiedRunDir) {
 				const groupBudget = Math.max(
@@ -390,7 +412,9 @@ export class SubagentWidgetManager {
 		// WARNING: SAFETY: the SDK theme's fg and style take ThemeColor and ThemeBg names; this widget colors only through panel-palette.ts, which passes the Pi theme tokens it lists (toneTokens, TINT_BASE) and colors mixed from them.
 		const theme = this.latestCtx.ui.theme as WidgetThemeLike;
 
-		const { lines, nextLabelChangeAt } = this.renderSubagentWidget(getTerminalColumns(), theme);
+		const { lines, nextLabelChangeAt, headerRows } = this.renderSubagentWidget(getTerminalColumns(), theme);
+
+		this.headerRows = headerRows;
 
 		this.refresh.armLabelChange(nextLabelChangeAt);
 
@@ -403,6 +427,19 @@ export class SubagentWidgetManager {
 		if (this.latestCtx.mode !== "tui") {
 			this.latestCtx.ui.setWidget(PANEL_KEYS.agents, lines.length ? lines : undefined, { placement: "aboveEditor" });
 		} else if (lines.length === 0) this.slot.clear();
-		else this.slot.show(this.latestCtx.ui, textPanel(lines));
+		else {
+			this.slot.show(this.latestCtx.ui, (width, clickable) => {
+				this.drawnHeaderRows = this.headerRows;
+
+				return textPanel(clickable && this.openStop ? this.stoppableLines(lines, width, theme) : lines)(width);
+			});
+		}
+	}
+
+	// WARNING: marks go on at the width Pi draws with, which a scrollbar can make narrower than the terminal; textPanel pads one cell on each side.
+	private stoppableLines(lines: readonly string[], width: number, theme: WidgetThemeLike) {
+		const palette = panelPalette(theme, "agents");
+
+		return lines.map((line, row) => (this.headerRows.has(row) ? withStopMark(line, width - 2, palette) : line));
 	}
 }

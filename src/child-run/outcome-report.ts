@@ -4,8 +4,10 @@ import { Value } from "typebox/value";
 import { formatFinalContextUsage, formatResumableSessionRef, formatSessionRef } from "./final-context-usage.ts";
 import { isJsonObject, type JsonValue, parseJson, readJsonNumber, readJsonString } from "../session/session-json.ts";
 import { formatElapsed } from "../text/elapsed-format.ts";
+import { quotedOperatorNote } from "../text/operator-note.ts";
 import type {
 	CompletedSubagentResult,
+	OperatorStop,
 	RunningSubagent,
 	SubagentCompletionStatus,
 	SubagentResult,
@@ -29,7 +31,7 @@ export const SUBAGENT_RESULT_MESSAGE_TYPE = "subagent_result";
 
 export const SUBAGENT_PING_MESSAGE_TYPE = "subagent_ping";
 
-type OutcomeVerdict = "completed" | "failed" | "was cancelled";
+type OutcomeVerdict = "completed" | "failed" | "was cancelled" | "was stopped by the operator";
 
 type CompletedRunDetails = Pick<
 	CompletedSubagentResult,
@@ -51,7 +53,7 @@ type CompletedRunDetails = Pick<
 	| "errorMessage"
 	| "summarySource"
 > &
-	ReturnType<typeof getTimeoutResultDetails>;
+	ReturnType<typeof getTimeoutResultDetails> & { stoppedByOperator?: true };
 
 export function isCompletionStatus(status: string | undefined): status is SubagentCompletionStatus {
 	return status === "completed" || status === "failed" || status === "cancelled";
@@ -83,6 +85,7 @@ export function stripRunHeader(text: string, facts: RunHeaderFacts) {
 		completedHeader(facts),
 		firstReleaseHeader,
 		endedHeader(facts, "failed"),
+		endedHeader(facts, "was stopped by the operator"),
 		providerFailureHeader(facts),
 	].reduce((rest, header) => rest.replace(header, ""), text);
 }
@@ -115,8 +118,31 @@ function hasTimedOut(
 	return completed.timedOut !== undefined;
 }
 
+function stoppedByOperator({ operatorStop, status }: CompletedSubagentResult) {
+	return operatorStop !== undefined && status === "cancelled";
+}
+
+// WARNING: always said, also without a note: a parent that only reads "cancelled" takes the stop for a fault and launches the child again.
+export function operatorStopText(
+	stop: OperatorStop | undefined,
+	when: "said-in-header" | "stopped" | "requested" | "as-it-ended",
+) {
+	if (stop === undefined) return "";
+
+	const what = {
+		"said-in-header": "",
+		stopped: " The operator stopped it.",
+		requested: " The operator asked to stop it.",
+		"as-it-ended": " The operator asked to stop it as it ended.",
+	}[when];
+
+	return `${what}${quotedOperatorNote(stop.note)} Do not launch or resume it again unless asked.`;
+}
+
 function formatOutcome(completed: CompletedSubagentResult, verdict: OutcomeVerdict) {
 	const { endedInReportPhase, summary } = completed;
+
+	if (stoppedByOperator(completed)) return endedHeader(headerFacts(completed), "was stopped by the operator") + summary;
 
 	if (hasTimedOut(completed)) return formatTimeoutOutcome(completed, hasRealSubagentOutput(completed));
 
@@ -154,6 +180,8 @@ function completedRunDetails(completed: CompletedSubagentResult) {
 
 	if (completed.summarySource === "watcher-reaped") details.summarySource = completed.summarySource;
 
+	if (stoppedByOperator(completed)) details.stoppedByOperator = true;
+
 	if (completed.deliveryId) details.deliveryId = completed.deliveryId;
 
 	if (completed.errorMessage) details.errorMessage = completed.errorMessage;
@@ -171,6 +199,7 @@ export function reportCompletedRun(completed: CompletedSubagentResult, verdict: 
 	return {
 		text:
 			formatOutcome(completed, verdict) +
+			operatorStopText(completed.operatorStop, stoppedByOperator(completed) ? "said-in-header" : "as-it-ended") +
 			worktreeNote +
 			formatSessionRef(completed) +
 			contextNote +
@@ -220,6 +249,7 @@ export function reportSteeredPing(running: RunningSubagent, result: SubagentPing
 	return {
 		text:
 			`Sub-agent "${ping.name}" needs help (${formatElapsed(elapsed)}).\n\n${ping.message}` +
+			operatorStopText(running.operatorStop, "as-it-ended") +
 			notes.worktree +
 			(sessionFile ? formatResumableSessionRef(sessionFile) : "") +
 			notes.stopWarning +
@@ -249,6 +279,7 @@ export function reportAwaitedPing(running: RunningSubagent, result: SubagentPing
 		text:
 			`Sub-agent "${running.name}" requested help and exited after ${formatElapsed(elapsed)}. ${resume}` +
 			`\n\nMessage from the subagent:\n${ping.message}` +
+			operatorStopText(running.operatorStop, "as-it-ended") +
 			notes.worktree +
 			notes.stopWarning +
 			notes.fallback,
@@ -268,6 +299,7 @@ const RUN_DETAILS_SCHEMA = Type.Object({
 	sessionFile: Type.Optional(Type.String()),
 	contextTokens: Type.Optional(Type.Number()),
 	contextWindow: Type.Optional(Type.Number()),
+	stoppedByOperator: Type.Optional(Type.Boolean()),
 } satisfies Partial<Record<keyof CompletedRunDetails | "summary", TSchema>>);
 
 export type ReadRunDetails = Static<typeof RUN_DETAILS_SCHEMA>;

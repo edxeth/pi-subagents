@@ -1,8 +1,10 @@
 import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { Container, Text, type TUI, type TuiMouseEvent, visibleWidth } from "@earendil-works/pi-tui";
 import { PANEL_TOGGLE_MARKS, type PanelName } from "./panel-collapse.ts";
+import { onStopMark } from "./stop-mark.ts";
 
-type Draw = (width: number) => readonly string[];
+// WARNING: clickable is true only in Pi's fullscreen mode, the one that sends mouse events; a mark that only a click uses is drawn only then.
+type Draw = (width: number, clickable: boolean) => readonly string[];
 
 const drawNothing: Draw = () => [];
 
@@ -41,14 +43,25 @@ function onToggleMark(line: string | undefined, column: number) {
 }
 
 // WARNING: Pi's setWidget deletes the key and adds it back last, so a panel set again on each refresh swaps places with the other panels above the editor. A slot sets its panel once and then redraws it in place.
-// WARNING: a left click on the [-] or [+] mark of the panel's first row calls onToggleClick. Pi routes mouse events to components only in its fullscreen mode; an older Pi ignores handleMouse. A click anywhere else stays unhandled, so text selection keeps working.
-export function createWidgetSlot(panel: PanelName, options: { onToggleClick?: () => void } = {}) {
+// WARNING: a left click on the [-] or [+] mark of the panel's first row calls onToggleClick, and one on the [x] of a later row calls onStopClick with what stopAt names for that row. stopAt answers for the rows as last drawn, and a redraw between press and release that puts another row there opens nothing. Pi routes mouse events to components only in its fullscreen mode; an older Pi ignores handleMouse. A click anywhere else stays unhandled, so text selection keeps working.
+export function createWidgetSlot<Target extends object | string = string>(
+	panel: PanelName,
+	options: {
+		onToggleClick?: () => void;
+		stopAt?: (row: number) => Target | undefined;
+		onStopClick?: (target: Target) => void;
+	} = {},
+) {
 	const key = PANEL_KEYS[panel];
 	const rank = PANEL_ORDER.indexOf(key);
 	let draw = drawNothing;
 	let current: Placed | undefined;
 	let tui: TUI | undefined;
 	let drawn: readonly string[] = [];
+	let pressed: Target | undefined;
+
+	const stopUnder = (event: TuiMouseEvent) =>
+		event.y > 0 && onStopMark(drawn[event.y], event.x) ? options.stopAt?.(event.y) : undefined;
 
 	const drop = () => {
 		if (current) placed.delete(current);
@@ -77,16 +90,29 @@ export function createWidgetSlot(panel: PanelName, options: { onToggleClick?: ()
 
 						return {
 							render: (width: number) => {
-								drawn = [...draw(width)];
+								drawn = [...draw(width, owner.mode === "fullscreen")];
 
 								return drawn;
 							},
 							invalidate() {},
 							handleMouse(event: TuiMouseEvent) {
-								if (!options.onToggleClick || event.type !== "click" || event.button !== "left" || event.y !== 0)
-									return undefined;
+								if (event.button !== "left") return undefined;
 
-								if (!onToggleMark(drawn[0], event.x)) return undefined;
+								if (event.type === "press") pressed = stopUnder(event);
+
+								if (event.type !== "click") return undefined;
+
+								if (event.y > 0) {
+									const target = stopUnder(event);
+
+									if (target === undefined || target !== pressed) return undefined;
+									pressed = undefined;
+									options.onStopClick?.(target);
+
+									return { handled: true };
+								}
+
+								if (!options.onToggleClick || !onToggleMark(drawn[0], event.x)) return undefined;
 								options.onToggleClick();
 
 								return { handled: true };

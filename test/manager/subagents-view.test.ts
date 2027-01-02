@@ -50,6 +50,7 @@ function runningScout(id: string, name: string, fields: Partial<RunningSubagent>
 		deliveryState: "detached",
 		parentClosePolicy: "terminate",
 		startTime: Date.now(),
+		honorsOperatorStop: true,
 		sessionFile: `/tmp/${id}.jsonl`,
 		...fields,
 	};
@@ -116,8 +117,7 @@ void describe("subagents-view overlay", () => {
 			const { overlay } = createOverlay();
 
 			simulateKey(overlay, "k");
-			const confirmText = renderText(overlay);
-			assert.ok(confirmText.includes("Kill subagent?"));
+			assert.match(renderText(overlay), /Stop first-scout/);
 			assert.equal(firstAbort.signal.aborted, false);
 
 			simulateKey(overlay, "\r");
@@ -127,7 +127,83 @@ void describe("subagents-view overlay", () => {
 			assert.equal(secondAbort.signal.aborted, false);
 		});
 
-		void it("cancels the built-in kill confirmation with Escape", async () => {
+		void it("gives the stop the operator's note and wake choice, which the run keeps for its report", async () => {
+			const running = runningScout("test-1", "scout", { abortController: new AbortController() });
+			setRunningSubagent(running);
+
+			const { overlay } = createOverlay();
+			simulateKey(overlay, "k");
+
+			for (const key of "wrong branch") simulateKey(overlay, key);
+			simulateKey(overlay, "\t");
+			simulateKey(overlay, "\r");
+			await new Promise((resolve) => setImmediate(resolve));
+
+			assert.deepEqual(running.operatorStop, { by: "operator", note: "wrong branch", wake: false });
+		});
+
+		void it("offers no wake choice for a child the parent waits on, which goes on with the result anyway", () => {
+			setRunningSubagent(runningScout("test-1", "scout", { allowSteerDelivery: false }));
+
+			const { overlay } = createOverlay();
+			simulateKey(overlay, "k");
+			assert.doesNotMatch(renderText(overlay), /Don't wake/);
+		});
+
+		void it("stops neither an ended child nor the one that took its id when Enter comes before the list reloads", async () => {
+			const ended = new AbortController();
+			const successor = new AbortController();
+			setRunningSubagent(runningScout("test-1", "scout", { abortController: ended }));
+
+			const { overlay, ui } = createOverlay();
+			simulateKey(overlay, "k");
+			setRunningSubagent(runningScout("test-1", "scout", { abortController: successor }));
+			simulateKey(overlay, "\r");
+			await new Promise((resolve) => setImmediate(resolve));
+
+			assert.deepEqual([ended.signal.aborted, successor.signal.aborted], [false, false]);
+			assert.match(ui.notifications[0]?.message ?? "", /already ended/);
+		});
+
+		void it("asks a child of an earlier build, whose report knows neither, for no note and no wake choice", () => {
+			setRunningSubagent(runningScout("test-1", "scout", { honorsOperatorStop: undefined }));
+
+			const { overlay } = createOverlay();
+			simulateKey(overlay, "k");
+			assert.match(renderText(overlay), /Stop scout/);
+			assert.doesNotMatch(renderText(overlay), /note for the agent|Don't wake/);
+		});
+
+		void it("leaves the stop form when its child ends by itself, and stops nothing else", (t) => {
+			t.mock.timers.enable({ apis: ["setInterval"] });
+			const other = new AbortController();
+			setRunningSubagent(runningScout("test-1", "scout"));
+			setRunningSubagent(runningScout("test-2", "reviewer", { abortController: other }));
+
+			const { overlay, ui } = createOverlay();
+			simulateKey(overlay, "k");
+			runningSubagents.delete("test-1");
+			t.mock.timers.tick(1000);
+			simulateKey(overlay, "\r");
+
+			assert.equal(other.signal.aborted, false);
+			assert.match(ui.notifications[0]?.message ?? "", /scout already ended/);
+		});
+
+		void it("opened for one stop, closes with the form, both after a stop and after Escape", () => {
+			for (const key of ["\r", "\x1b"]) {
+				setRunningSubagent(runningScout("test-1", "first"));
+				setRunningSubagent(runningScout("test-2", "second"));
+				const { overlay, closed } = createOverlay();
+
+				overlay.openOnlyStop("test-2");
+				assert.match(renderText(overlay), /Stop second/);
+				simulateKey(overlay, key);
+				assert.equal(closed(), true);
+			}
+		});
+
+		void it("cancels the stop form with Escape", async () => {
 			const abortController = new AbortController();
 			setRunningSubagent(runningScout("test-1", "scout", { abortController }));
 
@@ -139,7 +215,7 @@ void describe("subagents-view overlay", () => {
 			assert.equal(abortController.signal.aborted, false);
 			const text = renderText(overlay);
 			assert.ok(text.includes("scout"));
-			assert.ok(!text.includes("Kill subagent?"));
+			assert.ok(!text.includes("Stop scout"));
 		});
 
 		void it("uses the per-message context snapshot, not cumulative totalTokens, for the ctx ratio", () => {

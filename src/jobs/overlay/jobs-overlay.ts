@@ -1,5 +1,6 @@
 import { type Component, Key, matchesKey } from "@earendil-works/pi-tui";
-import type { OperatorStop } from "../background-jobs.ts";
+import { feedNoteEditor, noteEditor } from "../../operator-stop/note-editor.ts";
+import { stopReason } from "../../operator-stop/stop-form.ts";
 import { pressesActionKey } from "../../keybindings/extension-keybindings.ts";
 import { fitLine } from "../../text/overlay-rows.ts";
 import type { MoveResult } from "./foreground-move-route.ts";
@@ -15,15 +16,7 @@ import {
 	resultRows,
 	treeRows,
 } from "./jobs-render.ts";
-import {
-	feedEditor,
-	fittedSheet,
-	refreshSheet,
-	type Sheet,
-	sheetEditor,
-	sheetHints,
-	sheetKeyAction,
-} from "./jobs-sheets.ts";
+import { fittedSheet, refreshSheet, type Sheet, sheetHints, sheetKeyAction } from "./jobs-sheets.ts";
 import { logEvidence, type LogSnapshot } from "./jobs-source.ts";
 import {
 	canStop,
@@ -91,6 +84,7 @@ export class JobsOverlay implements Component {
 	private readonly stops: Array<() => void> = [];
 	private width: number | undefined;
 	private finished = false;
+	private onlyStops = false;
 
 	private readonly data: JobsData;
 	private readonly ui: JobsUi;
@@ -105,6 +99,18 @@ export class JobsOverlay implements Component {
 			ui.schedule.every(TICK_MS, () => this.tick()),
 			data.subscribe({ jobs: () => this.ownChanged(), output: () => this.ownOutput() }),
 		);
+	}
+
+	// WARNING: for a click on a job's [x], whose view has just checked that the job can be stopped.
+	openOnlyStop(id: string) {
+		const key = ownJobKey(id);
+		const job = this.jobs().find((listed) => jobKey(listed) === key);
+
+		if (!job || !canStop(job)) return;
+		this.select(job);
+		this.reconcile();
+		this.openStopSheet();
+		this.onlyStops = true;
 	}
 
 	// WARNING: closing cancels every receipt wait (a letter already published stays sent), the result timer, the tick and the subscriptions.
@@ -183,8 +189,16 @@ export class JobsOverlay implements Component {
 	}
 
 	private closeSheetWith(text: string) {
+		this.leaveSheet(text);
+
+		if (!this.finished) this.showResult({ kind: "info", text });
+	}
+
+	// WARNING: an overlay opened for one stop ends with that form: the operator came from the panel, not from the list.
+	private leaveSheet(notice?: string) {
 		this.sheet = undefined;
-		this.showResult({ kind: "info", text });
+
+		if (this.onlyStops && this.tearDown()) this.ui.done(notice);
 	}
 
 	private current() {
@@ -260,7 +274,7 @@ export class JobsOverlay implements Component {
 	private newDraft() {
 		this.clearResult();
 
-		return { serial: ++this.sheets, editor: sheetEditor(this.ui.tui, this.ui.theme) };
+		return { serial: ++this.sheets, editor: noteEditor(this.ui.tui, this.ui.theme) };
 	}
 
 	private openStopSheet() {
@@ -354,15 +368,12 @@ export class JobsOverlay implements Component {
 	}
 
 	private submitStop(sheet: Sheet & { kind: "stop" }) {
-		const note = multilinePlain(sheet.editor.getExpandedText()).trim();
-		const reason: OperatorStop = { by: "operator", wake: sheet.wake };
-
-		if (note !== "") reason.note = note;
+		// WARNING: a stop tells its listeners before it returns; a form still open then would close as "already stopping".
 		this.sheet = undefined;
+		const outcome = this.data.stop(sheet.job, sheet.job.plainStop ? undefined : stopReason(sheet));
 
-		if (this.data.stop(sheet.job, sheet.job.plainStop ? undefined : reason) === "ended") {
-			this.showResult({ kind: "info", text: "already ended" });
-		}
+		if (outcome === "ended") this.closeSheetWith("already ended");
+		else this.leaveSheet();
 
 		this.ownChanged();
 	}
@@ -405,14 +416,14 @@ export class JobsOverlay implements Component {
 	private handleSheetInput(sheet: Sheet, data: string) {
 		const action = sheetKeyAction(sheet, data);
 
-		if (action === "cancel") this.sheet = undefined;
+		if (action === "cancel") this.leaveSheet();
 		else if (action === "wake" && sheet.kind === "stop") sheet.wake = !sheet.wake;
 		else if (action === "submit" && sheet.kind === "move") this.submitMove(sheet);
 		else if (action === "submit" && sheet.kind === "stop") this.submitStop(sheet);
 		else if (action === "submit" && sheet.kind === "message") this.submitMessage(sheet);
 		else if (action === "edit") {
 			this.limitDrawn = undefined;
-			feedEditor(sheet.editor, data);
+			feedNoteEditor(sheet.editor, data);
 		}
 
 		return action !== undefined;
@@ -568,7 +579,7 @@ export class JobsOverlay implements Component {
 
 		const sheet = fitted?.lines ?? [];
 		const room = cap - sheet.length;
-		const base = room > 0 ? this.body(width, room, job) : [];
+		const base = room > 0 && !this.onlyStops ? this.body(width, room, job) : [];
 
 		return frameLines(width, this.titleRight(job), [...base, ...sheet], footer, this.ui.theme);
 	}

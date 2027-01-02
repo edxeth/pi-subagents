@@ -338,6 +338,8 @@ void describe("verified fan-out handoff on attempt worktrees (live processes)", 
 
 		for (const spec of halted.request.candidates) assert.equal(existsSync(spec.worktree), true, spec.worktree);
 
+		// WARNING: a stop that came as the verification failed must not cancel the retry.
+		writeFileSync(verifiedRunFilePaths(runDir).cancelSentinel, "");
 		retryVerifiedRunVerification(runDir, {
 			verifier: { mockVerifier: { goodMarker: "VF-GOOD", midMarker: "VF-MID" } },
 		});

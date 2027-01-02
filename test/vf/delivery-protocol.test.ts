@@ -5,7 +5,14 @@ import { basename, join } from "node:path";
 import { after, afterEach, describe, it, type TestContext } from "node:test";
 import type { JsonObject } from "../../src/session/session-json.ts";
 import { adoptVerifiedRuns } from "../../src/vf/run/adopt.ts";
-import { cancelVerifiedRun, respawnVerifiedSupervisor, verifiedRunsBaseDir } from "../../src/vf/run/client.ts";
+import { waitForSubagent } from "../../src/child-run/wait-result.ts";
+import {
+	acceptedOperatorStop,
+	cancelVerifiedRun,
+	requestVerifiedRunCancel,
+	respawnVerifiedSupervisor,
+	verifiedRunsBaseDir,
+} from "../../src/vf/run/client.ts";
 import { acquireVerifiedRunDeliveryLease, writeVerifiedRunDeliveryReceipt } from "../../src/vf/run/run-leases.ts";
 import { resolveAuthorizedRecipients } from "../../src/vf/run/run-recipients.ts";
 import {
@@ -247,10 +254,64 @@ void describe("verified fan-out reattach", () => {
 		assert.equal(existsSync(paths.cancelSentinel), false, "no cancel sentinel written");
 		assert.equal(isPidAlive(supervisor.pid), true, "the supervisor was not signalled");
 
-		await stopRunningSubagent(running, { operator: true });
+		await stopRunningSubagent(running, { by: "operator", wake: true });
 		assert.equal(existsSync(paths.cancelSentinel), true, "operator cancel writes the sentinel");
 		await waitUntil(() => !isPidAlive(supervisor.pid), "the signalled supervisor's exit", RUN_TIMEOUT);
 		await stopWatching();
+	});
+
+	for (const state of ["cancelled", "failed"] as const) {
+		void it(`carries the operator's note and wake choice to the origin session's report of a run that ${state}, also when another session asked for the stop`, async () => {
+			const supervisor = startSleeperGroup();
+			const { repo, runDir } = storeLiveRun(supervisor.pid);
+
+			await adoptOne(recordingParent().pi, repo, "session-stranger");
+			await stopRunningSubagent(watchedRun(runDir).running, { by: "operator", note: "wrong branch", wake: false });
+			await waitUntil(() => !isPidAlive(supervisor.pid), "the signalled supervisor's exit", RUN_TIMEOUT);
+			await stopWatching();
+			runningSubagents.clear();
+			writeVerifiedRunManifest(runDir, { ...readVerifiedRunManifest(runDir), state, lease: null, result: null });
+
+			const { pi, sent } = recordingParent();
+
+			await adoptOne(pi, repo, "session-origin");
+			assert.equal(sent.length, 1);
+			assert.match(sent[0]?.content ?? "", /"wrong branch"\. Do not launch or resume it again unless asked\./);
+			assert.equal(sent[0]?.options?.triggerTurn, false);
+			assert.equal(sent[0]?.details.status, state);
+		});
+	}
+
+	void it("gives a wait on an adopted run the same end as the report when the operator stops it", async () => {
+		const supervisor = startSleeperGroup();
+		const { repo, runDir } = storeLiveRun(supervisor.pid);
+
+		await adoptOne(recordingParent().pi, repo, "session-origin");
+		const { running } = watchedRun(runDir);
+		const waiting = waitForSubagent({ id: running.id });
+
+		requestVerifiedRunCancel(runDir, { by: "operator", note: "wrong branch", wake: true });
+		writeVerifiedRunManifest(runDir, {
+			...readVerifiedRunManifest(runDir),
+			state: "cancelled",
+			lease: null,
+			result: null,
+		});
+		const answer = JSON.stringify((await waiting).content);
+
+		assert.match(answer, /was stopped by the operator/);
+		assert.match(answer, /wrong branch/);
+		assert.doesNotMatch(answer, /provider/);
+	});
+
+	void it("still reports a run whose cancel file was torn while it was written", async () => {
+		const { repo, runDir, paths } = storeFinishedRun();
+		writeFileSync(paths.cancelSentinel, '{"requestedAt":');
+		const { pi, sent } = recordingParent();
+
+		assert.equal(await adoptOne(pi, repo, "session-origin"), "delivered");
+		assert.equal(sent.length, 1);
+		assert.equal(acceptedOperatorStop(runDir), undefined);
 	});
 
 	void it("lets the origin session cancel its own adopted run", async () => {

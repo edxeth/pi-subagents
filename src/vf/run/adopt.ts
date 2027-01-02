@@ -1,13 +1,15 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { resolveProjectRoot } from "../../cache-paths.ts";
-import { SUBAGENT_RESULT_MESSAGE_TYPE } from "../../child-run/outcome-report.ts";
+import { operatorStopText, SUBAGENT_RESULT_MESSAGE_TYPE } from "../../child-run/outcome-report.ts";
 import { moduleEvaluation, runningSubagents, widgetManager } from "../../child-run/state.ts";
 import { traceSubagentLaunch } from "../../trace.ts";
+import { noteQuietStop } from "../../operator-stop/quiet-stop.ts";
 import { tryAcquireSlots } from "../../child-run/spawn-width.ts";
 import { parentMessageSink } from "../../messaging/parent-delivery.ts";
 import { showSessionNotice, type Warn, warnOperator } from "../../session/session-notice.ts";
-import type { SubagentResult } from "../../types.ts";
+import type { RunningSubagent, SubagentResult } from "../../types.ts";
 import {
+	acceptedOperatorStop,
 	isVerifiedRunOrphaned,
 	LegacyVerifiedRunError,
 	listVerifiedRuns,
@@ -180,7 +182,7 @@ function watchAdoptedRun(adoption: Adoption, manifest: VerifiedRunManifest) {
 	// WARNING: running candidates are a fact, not a request: they take their slots even above a limit lowered since their launch.
 	tryAcquireSlots(heldSlots, null);
 
-	const watch = awaitAdoptedRun(adoption, manifest, running.startTime).finally(() => {
+	const watch = awaitAdoptedRun(adoption, manifest, running).finally(() => {
 		runningSubagents.delete(running.id);
 		options.updateWidget?.();
 	});
@@ -189,7 +191,7 @@ function watchAdoptedRun(adoption: Adoption, manifest: VerifiedRunManifest) {
 	options.updateWidget?.();
 }
 
-async function awaitAdoptedRun(adoption: Adoption, manifest: VerifiedRunManifest, startTime: number) {
+async function awaitAdoptedRun(adoption: Adoption, manifest: VerifiedRunManifest, running: RunningSubagent) {
 	const { runDir } = adoption;
 	const { request, runId } = manifest;
 	const { signal } = moduleEvaluation.polls;
@@ -208,12 +210,16 @@ async function awaitAdoptedRun(adoption: Adoption, manifest: VerifiedRunManifest
 				`[llm-as-a-verifier ${runId}: this session stopped watching; ` +
 				`the detached run continues and its report stays with the run (${runDir})]`,
 			exitCode: 0,
-			elapsed: (Date.now() - startTime) / 1000,
+			elapsed: (Date.now() - running.startTime) / 1000,
 			sessionFile: request.candidates[0]?.sessionFile,
 		} satisfies SubagentResult;
 	}
 
-	const result: SubagentResult = verifiedRunToSubagentResult(final, runDir, launched, startTime);
+	const result: SubagentResult = verifiedRunToSubagentResult(final, runDir, launched, running.startTime);
+
+	// WARNING: a subagent_wait on this run builds its own answer from these two, and must name the same end as the report.
+	if (final.state === "cancelled") result.verifiedRunCancelled = true;
+	running.operatorStop = acceptedOperatorStop(runDir, running.operatorStop);
 
 	if (adoption.authorized) await deliverReport(adoption, final);
 	else noticeOnce(adoption, final);
@@ -236,18 +242,24 @@ function sendReport({ pi, options, runDir }: Adoption, manifest: VerifiedRunMani
 	const { request, runId } = manifest;
 	const launched = { name: request.name, task: request.taskPrompt };
 	const result: SubagentResult = verifiedRunToSubagentResult(manifest, runDir, launched, startTimeOf(manifest));
+	const id = verifiedRunChildId(runId);
+	const operatorStop = acceptedOperatorStop(runDir);
+	const stopped = operatorStop !== undefined && manifest.state === "cancelled";
+
+	if (operatorStop?.wake === false) noteQuietStop();
 
 	pi.sendMessage(
 		{
 			customType: SUBAGENT_RESULT_MESSAGE_TYPE,
-			content: result.summary,
+			content: result.summary + operatorStopText(operatorStop, stopped ? "stopped" : "as-it-ended"),
 			display: true,
 			details: {
 				...launched,
-				id: verifiedRunChildId(runId),
+				id,
 				agent: request.agent,
 				mode: "background",
-				status: manifest.state === "completed" ? "completed" : "failed",
+				status: manifest.state === "completed" ? "completed" : stopped ? "cancelled" : "failed",
+				stoppedByOperator: stopped || undefined,
 				deliveryState: "detached",
 				parentClosePolicy: "continue",
 				async: true,
@@ -259,7 +271,7 @@ function sendReport({ pi, options, runDir }: Adoption, manifest: VerifiedRunMani
 				errorMessage: result.errorMessage,
 			},
 		},
-		{ triggerTurn: options.triggerTurn ?? true, deliverAs: "steer" },
+		{ triggerTurn: (options.triggerTurn ?? true) && operatorStop?.wake !== false, deliverAs: "steer" },
 	);
 }
 

@@ -1,8 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 import { getProjectCacheDir } from "../../cache-paths.ts";
+import { hasErrorCode } from "../../error-code.ts";
+import type { OperatorStop } from "../../types.ts";
+import { parseJson } from "../../session/session-json.ts";
 import { isPidAlive } from "../../process/pid-liveness.ts";
 import { spawnVerifiedSupervisor } from "./supervisor-spawn.ts";
 import { RETRYABLE_VERIFICATION_FAILURE_CODES } from "../verifier/bridge-contract.ts";
@@ -136,6 +141,8 @@ export function retryVerifiedRunVerification(
 	rmSync(verifiedRunFilePaths(runDir).verifierCache, { force: true });
 	manifest.state = "verifying";
 	manifest.result = null;
+	// WARNING: a stop asked for as the last verification failed belongs to that one; its file would cancel the retry and mark its report.
+	rmSync(verifiedRunFilePaths(runDir).cancelSentinel, { force: true });
 	startNextGeneration(runDir, manifest);
 }
 
@@ -231,8 +238,53 @@ export async function waitForVerifiedRunResult(
 	}
 }
 
-export function requestVerifiedRunCancel(runDir: string) {
-	writeFileSync(verifiedRunFilePaths(runDir).cancelSentinel, `${new Date().toISOString()}\n`);
+const OPERATOR_STOP_SCHEMA = Type.Object({
+	operatorStop: Type.Object({
+		by: Type.Literal("operator"),
+		note: Type.Optional(Type.String()),
+		wake: Type.Boolean(),
+	}),
+});
+
+// WARNING: the run outlives this process, and another session may report its end, so the operator's note and wake choice travel in the cancel file. The supervisor looks only at whether the file exists, and the first request keeps its place.
+function writeCancelRequest(runDir: string, operatorStop: OperatorStop | undefined) {
+	const request = JSON.stringify({ requestedAt: new Date().toISOString(), operatorStop });
+
+	try {
+		writeFileSync(verifiedRunFilePaths(runDir).cancelSentinel, `${request}\n`, { flag: "wx" });
+	} catch (error) {
+		if (!hasErrorCode(error, "EEXIST")) throw error;
+	}
+}
+
+function parsedCancelRequest(request: string) {
+	try {
+		return parseJson(request);
+	} catch {
+		// WARNING: earlier builds wrote a bare timestamp, and a writer that died leaves a torn line; the cancel stands, and losing its note must not hold back the run's report.
+		return undefined;
+	}
+}
+
+// WARNING: the cancel file decides for every reporter, whichever session or process asked first: no operatorStop there means that an agent asked. Only a run without the file falls back on what this process knows.
+export function acceptedOperatorStop(runDir: string, known?: OperatorStop) {
+	let request: string;
+
+	try {
+		request = readFileSync(verifiedRunFilePaths(runDir).cancelSentinel, "utf8");
+	} catch (error) {
+		if (hasErrorCode(error, "ENOENT")) return known;
+
+		throw error;
+	}
+
+	const parsed = parsedCancelRequest(request);
+
+	return Value.Check(OPERATOR_STOP_SCHEMA, parsed) ? parsed.operatorStop : undefined;
+}
+
+export function requestVerifiedRunCancel(runDir: string, operatorStop?: OperatorStop) {
+	writeCancelRequest(runDir, operatorStop);
 	const { lease } = readVerifiedRunManifest(runDir);
 
 	if (!lease || !isPidAlive(lease.pid)) return;

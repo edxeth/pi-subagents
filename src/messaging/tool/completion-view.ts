@@ -76,7 +76,9 @@ function completionSummary(text: string, details: ReadRunDetails) {
 	});
 }
 
-function completionStatus({ status, errorMessage, exitCode = 0 }: ReadRunDetails) {
+function completionStatus({ status, errorMessage, exitCode = 0, stoppedByOperator }: ReadRunDetails) {
+	if (stoppedByOperator) return "stopped by you";
+
 	if (status === "cancelled") return "cancelled";
 
 	if (errorMessage) return "failed (provider/agent error)";

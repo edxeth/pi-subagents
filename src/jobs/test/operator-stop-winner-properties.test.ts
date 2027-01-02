@@ -1,7 +1,8 @@
 import * as fc from "fast-check";
 import { join } from "node:path";
 import { adoptJob } from "../adopted-jobs.ts";
-import { type BackgroundJob, type OperatorStop, stopAllJobs, stopJob } from "../background-jobs.ts";
+import { type BackgroundJob, stopAllJobs, stopJob } from "../background-jobs.ts";
+import type { OperatorStop } from "../../types.ts";
 import { afterEach, assert, createTestDir, describe, it } from "../../../test/support/index.ts";
 
 type Cause = { by: "agent" } | { by: "timeout" } | { by: "operator"; stop: OperatorStop };

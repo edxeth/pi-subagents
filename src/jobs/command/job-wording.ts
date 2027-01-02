@@ -1,7 +1,7 @@
 import { JOB_STOP_ESCALATION_MS } from "../background-job-group.ts";
 import type { BackgroundJob, OperatorCleanup } from "../background-jobs.ts";
 import { formatElapsed, formatElapsedSince } from "../../text/elapsed-format.ts";
-import { multilinePlain } from "../../text/plain-text.ts";
+import { quotedOperatorNote } from "../../text/operator-note.ts";
 
 const MS_PER_SECOND = 1000;
 
@@ -96,15 +96,13 @@ export function leftoversText(job: BackgroundJob) {
 	);
 }
 
-// WARNING: the note is quoted and closed with a period, so it never runs into the fixed sentence.
 export function operatorText(job: BackgroundJob) {
 	const stop = job.operatorStop;
 
 	if (stop === undefined) return "";
 	const what = job.state === "stopped" ? "" : " The operator asked to stop it as it ended.";
-	const note = stop.note === undefined ? "" : ` Operator's note: "${multilinePlain(stop.note)}".`;
 
-	return `${what}${note} Do not restart it unless asked.`;
+	return `${what}${quotedOperatorNote(stop.note)} Do not restart it unless asked.`;
 }
 
 export function cleanupText(job: BackgroundJob, cleanup: OperatorCleanup) {

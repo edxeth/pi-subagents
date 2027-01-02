@@ -1,4 +1,6 @@
 import type { ExtensionContext, Theme as PiTheme } from "@earendil-works/pi-coding-agent";
+import type { StopAsks, StopForm } from "../operator-stop/stop-form.ts";
+import type { OperatorStop } from "../types.ts";
 import type { DetailSection } from "./detail-section.ts";
 
 export type ThemeTone = Parameters<PiTheme["fg"]>[0];
@@ -10,7 +12,7 @@ export type ListTabId = "running" | "completed" | "agents";
 export type TabId = ListTabId | "orchestrator";
 
 type ItemAction =
-	| { kind: "kill"; kill: () => Promise<void> }
+	| { kind: "kill"; asks: StopAsks; kill: (reason: OperatorStop) => Promise<void> }
 	| { kind: "resume"; sessionFile: string | undefined }
 	| { kind: "toggle"; enabled: boolean; toggle: () => void };
 
@@ -33,7 +35,7 @@ export interface OverlayItem {
 export type ViewState =
 	| { kind: "list" }
 	| { kind: "detail"; item: OverlayItem; scroll: number }
-	| { kind: "confirm"; name: string; kill: () => Promise<void>; confirmed: boolean }
+	| ({ kind: "stop"; id: string; name: string } & StopForm & Omit<Extract<ItemAction, { kind: "kill" }>, "kind">)
 	| { kind: "editor"; item: OverlayItem; sessionFile: string | undefined };
 
 export interface OverlayState {

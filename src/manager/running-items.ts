@@ -1,5 +1,6 @@
 import { runningSubagents } from "../child-run/state.ts";
-import { stopRunningSubagent } from "../child-run/stop-running.ts";
+import { steersReport } from "../child-run/outstanding-work.ts";
+import { isStopping, stopRunningSubagent } from "../child-run/stop-running.ts";
 import { formatElapsedSince } from "../text/elapsed-format.ts";
 import type { RunningSubagent } from "../types.ts";
 import { buildDetailSection, type DetailRow } from "./detail-section.ts";
@@ -60,6 +61,12 @@ function activityElapsed(running: RunningSubagent, now: number) {
 		: formatElapsedSince(running.activityStartedAt, now);
 }
 
+function stopAsks(running: RunningSubagent) {
+	if (!running.honorsOperatorStop) return "confirm";
+
+	return steersReport(running) ? "note-and-wake" : "note";
+}
+
 export function buildRunningItems(ctx: OverlayContext) {
 	const now = Date.now();
 	const policyOf = launchPolicyReader(ctx);
@@ -81,8 +88,16 @@ export function buildRunningItems(ctx: OverlayContext) {
 			detailSections: [...sections, buildRuntimeSection(running)],
 			action: {
 				kind: "kill",
-				kill: async () => {
-					await stopRunningSubagent(running, { operator: true });
+				asks: stopAsks(running),
+				kill: async (reason) => {
+					// WARNING: checked at the keypress: the form holds the run it was opened for, and a run that ended can leave its process id to another program.
+					if (runningSubagents.get(running.id) !== running || isStopping(running)) {
+						ui.notify(`${running.name} already ended or is stopping.`, "info");
+
+						return;
+					}
+
+					await stopRunningSubagent(running, reason);
 					ui.notify(`Stopped ${running.name}`, "info");
 				},
 			},

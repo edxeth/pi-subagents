@@ -46,7 +46,7 @@ The `results` folder beside the board holds the full reports of children that ca
 
 Pi tells you that the swarm is finished when every task is `done` or `dropped` and nothing runs.
 
-If tasks are left and nothing runs, Pi asks the parent to go on. If the parent stops again without progress, Pi warns you. Tell the parent what to do, or type `/swarm stop`.
+If tasks are left and nothing runs, Pi asks the parent to go on. If you [stopped a child](observing.md#stop-a-child) with **Don't wake**, the swarm can wait for you instead. Send `go on` to continue it. If the parent stops again without progress, Pi warns you. Tell the parent what to do, or type `/swarm stop`.
 
 A swarm stays on when you press **Escape** or close Pi. If you closed Pi, run `pi -r` and select the session. Send `go on` to continue.
 

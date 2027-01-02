@@ -1,6 +1,6 @@
 import type { TUI } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import type { OperatorStop } from "../background-jobs.ts";
+import type { OperatorStop } from "../../types.ts";
 import type { Highlight } from "../../text/preview-rows.ts";
 import type { MoveResult } from "./foreground-move-route.ts";
 import type { SendResult } from "./job-message-route.ts";
@@ -34,5 +34,6 @@ export interface JobsUi {
 	theme: Theme;
 	highlight: Highlight;
 	schedule: JobsScheduler;
-	done: () => void;
+	// WARNING: the notice says why an overlay opened for one stop closed without it.
+	done: (notice?: string) => void;
 }

@@ -6,6 +6,7 @@ import type {
 	TerminalColors,
 	TUI,
 	TuiInputListener,
+	TuiMode,
 	TuiStopOptions,
 } from "@earendil-works/pi-tui";
 
@@ -81,7 +82,7 @@ class FixtureTerminal implements Terminal {
 }
 
 export class FixtureTui implements TUI {
-	readonly mode = "regular" as const;
+	readonly mode: TuiMode;
 
 	children: Component[] = [];
 
@@ -91,7 +92,8 @@ export class FixtureTui implements TUI {
 
 	renderRequests = 0;
 
-	constructor(columns = 80, rows = 24) {
+	constructor(columns = 80, rows = 24, mode: TuiMode = "regular") {
+		this.mode = mode;
 		this.terminal = new FixtureTerminal(columns, rows);
 	}
 

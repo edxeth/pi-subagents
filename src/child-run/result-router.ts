@@ -1,7 +1,9 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type ChildUsageSink, recordChildRunUsage } from "./child-run-usage.ts";
 import type { CompletedSubagentResult, RunningSubagent, SubagentResult } from "../types.ts";
+import { noteQuietStop } from "../operator-stop/quiet-stop.ts";
 import {
+	operatorStopText,
 	reportCompletedRun,
 	reportSteeredPing,
 	SUBAGENT_PING_MESSAGE_TYPE,
@@ -38,7 +40,11 @@ export function routeSubagentOutcome({ pi, running, result }: RouteSubagentOutco
 
 		if (steers) {
 			const { text, details } = reportSteeredPing(running, { ...result, ping });
-			sendSteerReport(pi, { customType: SUBAGENT_PING_MESSAGE_TYPE, content: text, display: true, details });
+			sendSteerReport(
+				pi,
+				{ customType: SUBAGENT_PING_MESSAGE_TYPE, content: text, display: true, details },
+				running.operatorStop?.wake,
+			);
 		}
 
 		return { kind: "ping", delivered: steers } satisfies RoutedSubagentOutcome;
@@ -62,16 +68,22 @@ export function deliverCompletedSubagentResult(pi: ParentMessageSink, completed:
 	completed.deliveredTo = "steer";
 	const { text, details } = reportCompletedRun(completed, completed.exitCode === 0 ? "completed" : "failed");
 
-	sendSteerReport(pi, {
-		customType: SUBAGENT_RESULT_MESSAGE_TYPE,
-		content: text,
-		display: true,
-		details: { ...details, task: completed.task },
-	});
+	sendSteerReport(
+		pi,
+		{
+			customType: SUBAGENT_RESULT_MESSAGE_TYPE,
+			content: text,
+			display: true,
+			details: { ...details, task: completed.task },
+		},
+		completed.operatorStop?.wake,
+	);
 }
 
-function sendSteerReport(pi: ParentMessageSink, message: Parameters<ParentMessageSink["sendMessage"]>[0]) {
-	pi.sendMessage(message, { triggerTurn: true, deliverAs: "steer" });
+// WARNING: wake is false only when the operator stopped the child and chose "Don't wake"; the parent still gets the message, without a turn.
+function sendSteerReport(pi: ParentMessageSink, message: Parameters<ParentMessageSink["sendMessage"]>[0], wake = true) {
+	if (!wake) noteQuietStop();
+	pi.sendMessage(message, { triggerTurn: wake, deliverAs: "steer" });
 }
 
 export function steerOutcomeWhenDone(
@@ -79,24 +91,31 @@ export function steerOutcomeWhenDone(
 	running: RunningSubagent,
 	watchPromise: Promise<SubagentResult>,
 ) {
+	running.honorsOperatorStop = true;
 	watchPromise
 		.then((result) => routeSubagentOutcome({ pi, running, result }))
 		.catch((err) => {
 			const message = err instanceof Error ? err.message : undefined;
 
 			removeRunningSubagent(running);
-			sendSteerReport(pi, {
-				customType: SUBAGENT_RESULT_MESSAGE_TYPE,
-				content: `Sub-agent "${running.name}" error: ${message ?? String(err)}`,
-				display: true,
-				details: {
-					id: running.id,
-					name: running.name,
-					task: running.task,
-					deliveryState: running.deliveryState,
-					parentClosePolicy: running.parentClosePolicy,
-					error: message,
+			const content = `Sub-agent "${running.name}" error: ${message ?? String(err)}`;
+
+			sendSteerReport(
+				pi,
+				{
+					customType: SUBAGENT_RESULT_MESSAGE_TYPE,
+					content: content + operatorStopText(running.operatorStop, "requested"),
+					display: true,
+					details: {
+						id: running.id,
+						name: running.name,
+						task: running.task,
+						deliveryState: running.deliveryState,
+						parentClosePolicy: running.parentClosePolicy,
+						error: message,
+					},
 				},
-			});
+				running.operatorStop?.wake,
+			);
 		});
 }

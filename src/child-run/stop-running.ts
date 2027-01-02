@@ -2,7 +2,7 @@ import { traceSubagentLaunch } from "../trace.ts";
 import { releaseSpawnWidthSlot } from "./spawn-width.ts";
 import { closeSurface } from "../mux/io.ts";
 import { signalChildGroup } from "../process/process-group-stop.ts";
-import type { RunningSubagent } from "../types.ts";
+import type { OperatorStop, RunningSubagent } from "../types.ts";
 import { clearSubagentShutdownTimer, widgetManager } from "./state.ts";
 
 export type CloseRunningSurface = (running: RunningSubagent) => Promise<void>;
@@ -31,8 +31,12 @@ export async function stopChildProcesses(
 	releaseSpawnWidthSlot(running);
 }
 
-function cancelVerifiedRun(running: RunningSubagent, requestCancel: () => void, operator: boolean) {
-	if (running.verifiedRunCancelDenied && !operator) {
+function cancelVerifiedRun(
+	running: RunningSubagent,
+	requestCancel: NonNullable<RunningSubagent["requestVerifiedRunCancel"]>,
+	operatorStop: OperatorStop | undefined,
+) {
+	if (running.verifiedRunCancelDenied && !operatorStop) {
 		throw new Error(
 			`Subagent "${running.name}" is a verified fan-out this session observes but is not an authorized ` +
 				`recipient of (${running.verifiedRunId}). Cancel it from the /subagents overlay as the operator, ` +
@@ -41,7 +45,7 @@ function cancelVerifiedRun(running: RunningSubagent, requestCancel: () => void, 
 	}
 
 	try {
-		requestCancel();
+		requestCancel(operatorStop);
 	} catch (error) {
 		traceSubagentLaunch("subagent.stop.verified-run-cancel-failed", {
 			id: running.id,
@@ -51,10 +55,17 @@ function cancelVerifiedRun(running: RunningSubagent, requestCancel: () => void, 
 	}
 }
 
-export async function stopRunningSubagent(running: RunningSubagent, options: { operator?: boolean } = {}) {
+export function isStopping(running: Pick<RunningSubagent, "abortController">) {
+	return running.abortController?.signal.aborted === true;
+}
+
+export async function stopRunningSubagent(running: RunningSubagent, operatorStop?: OperatorStop) {
 	const { requestVerifiedRunCancel } = running;
 
-	if (requestVerifiedRunCancel) cancelVerifiedRun(running, requestVerifiedRunCancel, options.operator === true);
+	if (requestVerifiedRunCancel) cancelVerifiedRun(running, requestVerifiedRunCancel, operatorStop);
+
+	// WARNING: the first stop wins: an operator who stops a child that is already stopping did not stop it.
+	if (operatorStop && !isStopping(running)) running.operatorStop ??= operatorStop;
 
 	await stopChildProcesses(running);
 	widgetManager.update();

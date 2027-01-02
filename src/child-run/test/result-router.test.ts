@@ -1,5 +1,5 @@
 import { recordingParent } from "../../../test/support/parent-messages.ts";
-import { deliverCompletedSubagentResult, routeSubagentOutcome } from "../result-router.ts";
+import { deliverCompletedSubagentResult, routeSubagentOutcome, steerOutcomeWhenDone } from "../result-router.ts";
 import { buildCompletedSubagentResult, widgetManager } from "../state.ts";
 import { onRosterChange } from "../../agents/roster-change.ts";
 import type { RunningSubagent, SubagentResult } from "../../types.ts";
@@ -56,6 +56,113 @@ void describe("result router", () => {
 		assert.equal(sent[0]?.details?.summarySource, "watcher-reaped");
 		assert.equal(sent[0]?.details?.status, "completed");
 		assert.match(sent[0]?.content ?? "", /Finished the delegated work/);
+	});
+
+	const cancelled = {
+		summary: "Subagent cancelled.",
+		summarySource: "runtime",
+		error: "cancelled",
+		exitCode: 1,
+	} as const;
+
+	void it("tells the parent that the operator stopped the child, why, and not to launch it again", () => {
+		const { pi, sent } = recordingParent();
+		const running = makeRunning({ operatorStop: { by: "operator", note: "wrong branch", wake: true } });
+
+		routeSubagentOutcome({ pi, running, result: makeResult(cancelled) });
+		assert.match(sent[0]?.content ?? "", /^Sub-agent "Result child" was stopped by the operator after 3s/);
+		assert.match(
+			sent[0]?.content ?? "",
+			/Operator's note: "wrong branch"\. Do not launch or resume it again unless asked\./,
+		);
+	});
+
+	void it("still tells the parent about a stop without a note and without a wake, but starts no turn", () => {
+		const options: unknown[] = [];
+		const contents: string[] = [];
+
+		routeSubagentOutcome({
+			pi: {
+				sendMessage(message, sentOptions) {
+					contents.push(JSON.stringify(message.content));
+					options.push(sentOptions);
+				},
+			},
+			running: makeRunning({ operatorStop: { by: "operator", wake: false } }),
+			result: makeResult(cancelled),
+		});
+		assert.deepEqual(options, [{ triggerTurn: false, deliverAs: "steer" }]);
+		assert.match(contents[0] ?? "", /stopped by the operator[^]*Do not launch or resume it again unless asked\./);
+		assert.doesNotMatch(contents[0] ?? "", /Operator's note/);
+	});
+
+	void it("keeps the report of a child that finished as the operator stopped it", () => {
+		const { pi, sent } = recordingParent();
+
+		routeSubagentOutcome({
+			pi,
+			running: makeRunning({ operatorStop: { by: "operator", wake: true } }),
+			result: makeResult(),
+		});
+		assert.match(sent[0]?.content ?? "", /completed[^]*Finished the delegated work\.[^]*asked to stop it as it ended/);
+	});
+
+	void it("reports a verified run that the operator cancelled as stopped, not as a provider failure to retry", () => {
+		const { pi, sent } = recordingParent();
+
+		routeSubagentOutcome({
+			pi,
+			running: makeRunning({ verifiedRunDir: "/tmp/run", operatorStop: { by: "operator", wake: true } }),
+			result: makeResult({
+				summary: "run cancelled",
+				exitCode: 1,
+				verifiedRunCancelled: true,
+				errorMessage: "cancelled: run cancelled",
+			}),
+		});
+		assert.match(sent[0]?.content ?? "", /was stopped by the operator/);
+		assert.doesNotMatch(sent[0]?.content ?? "", /provider\/agent error/);
+	});
+
+	void it("keeps a verified run's own failure when the operator's stop came after it", () => {
+		const { pi, sent } = recordingParent();
+
+		routeSubagentOutcome({
+			pi,
+			running: makeRunning({ verifiedRunDir: "/tmp/run", operatorStop: { by: "operator", wake: true } }),
+			result: makeResult({
+				summary: "no candidate passed",
+				exitCode: 1,
+				errorMessage: "run-failed: no candidate passed",
+			}),
+		});
+		assert.equal(sent[0]?.details.status, "failed");
+		assert.match(sent[0]?.content ?? "", /run-failed: no candidate passed[^]*asked to stop it as it ended/);
+	});
+
+	void it("adds the operator's stop to a question and to a failed watch, and wakes the parent for neither when told not to", async () => {
+		const { pi, sent } = recordingParent();
+		const operatorStop = { by: "operator", note: "wrong branch", wake: false } as const;
+
+		routeSubagentOutcome({
+			pi,
+			running: makeRunning({ operatorStop }),
+			result: makeResult({ ping: { name: "Result child", message: "Which port?" } }),
+		});
+		steerOutcomeWhenDone(
+			{ ...pi, appendUsage() {} },
+			makeRunning({ operatorStop }),
+			Promise.reject(new Error("verified-run wait aborted")),
+		);
+		await new Promise((resolve) => setImmediate(resolve));
+
+		assert.match(sent[0]?.content ?? "", /Which port\?/);
+		assert.match(sent[1]?.content ?? "", /wait aborted/);
+
+		for (const message of sent) {
+			assert.equal(message.options?.triggerTurn, false);
+			assert.match(message.content, /"wrong branch"\. Do not launch or resume it again unless asked\./);
+		}
 	});
 
 	void it("tells the parent an early stop was instructed and not to resume it", () => {

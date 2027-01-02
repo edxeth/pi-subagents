@@ -17,6 +17,7 @@ import {
 	type WidgetThemeLike,
 } from "../../panel/panel-palette.ts";
 import { formatElapsedSince } from "../../text/elapsed-format.ts";
+import { cellsBesideStopMark, withStopMark } from "../../panel/stop-mark.ts";
 import { createWidgetSlot } from "../../panel/widget-slot.ts";
 
 export const JOBS_COMMAND = "jobs";
@@ -33,6 +34,15 @@ const PADDING_X = 1;
 
 function moreText(more: number) {
 	return `... (+${more} more ${more === 1 ? "job" : "jobs"} — ${shortcutLabel("jobs.list.toggle") ?? `/${JOBS_COMMAND}`} to show all)`;
+}
+
+type OpenJobStop = (ctx: ExtensionContext, id: string) => void;
+
+let openJobStop: OpenJobStop | undefined;
+
+// WARNING: the rows show [x] only once /jobs, which owns the stop form, has registered here.
+export function openJobStopWith(open: OpenJobStop) {
+	openJobStop = open;
 }
 
 const panelHolds = new Set<object>();
@@ -75,18 +85,23 @@ function jobRows(palette: PanelPalette, shown: readonly BackgroundJob[], now: nu
 	});
 }
 
+function shownJobs(jobs: readonly BackgroundJob[]) {
+	return jobs.filter((job) => job.state === "running").slice(-SHOWN_JOBS);
+}
+
 export function jobWidgetLines(
 	theme: WidgetThemeLike,
 	jobs: readonly BackgroundJob[],
 	now: number,
 	width: number,
 	collapsed = false,
+	stoppable = false,
 ) {
 	const running = jobs.filter((job) => job.state === "running");
 	const busySince = jobsBusySince(jobs);
 
 	if (busySince === undefined) return [];
-	const shown = running.slice(-SHOWN_JOBS);
+	const shown = shownJobs(jobs);
 	const more = running.length - shown.length;
 
 	const palette = panelPalette(theme, "jobs");
@@ -98,7 +113,11 @@ export function jobWidgetLines(
 
 	const rest = more === 0 ? [] : [palette.secondary(cutToCells(moreText(more), width))];
 
-	return [top, ...jobRows(palette, shown, now, width), ...rest];
+	const rows = stoppable
+		? jobRows(palette, shown, now, cellsBesideStopMark(width)).map((row) => withStopMark(row, width, palette))
+		: jobRows(palette, shown, now, width);
+
+	return [top, ...rows, ...rest];
 }
 
 export function installJobWidget(pi: ExtensionAPI, collapse: PanelCollapse = panelCollapse) {
@@ -106,10 +125,16 @@ export function installJobWidget(pi: ExtensionAPI, collapse: PanelCollapse = pan
 	let timer: ReturnType<typeof setInterval> | undefined;
 	let unsubscribe: (() => void) | undefined;
 	let unwatchCollapse: (() => void) | undefined;
+	// WARNING: the job of each row under the heading as last drawn, so a click stops what the operator saw.
+	let drawnJobs: string[] = [];
 
 	const slot = createWidgetSlot("jobs", {
 		onToggleClick: () => {
 			if (ctx) collapse.toggle("jobs", ctx.ui);
+		},
+		stopAt: (row) => drawnJobs[row - 1],
+		onStopClick: (id) => {
+			if (ctx) openJobStop?.(ctx, id);
 		},
 	});
 
@@ -146,7 +171,9 @@ export function installJobWidget(pi: ExtensionAPI, collapse: PanelCollapse = pan
 		const now = Date.now();
 		const pad = " ".repeat(PADDING_X);
 
-		const panel = (width: number) => {
+		const panel = (width: number, clickable: boolean) => {
+			drawnJobs = [];
+
 			if (failed || panelHolds.size > 0) return [];
 
 			try {
@@ -156,7 +183,10 @@ export function installJobWidget(pi: ExtensionAPI, collapse: PanelCollapse = pan
 					now,
 					Math.max(1, width - 2 * PADDING_X),
 					collapse.isCollapsed("jobs"),
+					clickable && openJobStop !== undefined,
 				);
+
+				if (!collapse.isCollapsed("jobs")) drawnJobs = shownJobs(jobs).map((job) => job.id);
 
 				return lines.map((line) => `${pad}${line}`);
 			} catch (error) {

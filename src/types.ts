@@ -63,6 +63,12 @@ interface SubagentPing {
 	message: string;
 }
 
+export interface OperatorStop {
+	by: "operator";
+	note?: string;
+	wake: boolean;
+}
+
 export interface SubagentResult {
 	name: string;
 	task: string;
@@ -85,6 +91,7 @@ export interface SubagentResult {
 	timeoutKillFailed?: boolean;
 	endedInReportPhase?: { seconds: number };
 	error?: string;
+	verifiedRunCancelled?: true;
 	errorMessage?: string;
 	ping?: SubagentPing;
 	worktreeRunEnd?: WorktreeRunEndReport;
@@ -102,6 +109,7 @@ export interface CompletedSubagentResult extends SubagentResult {
 	autoExit?: boolean;
 	noSession?: boolean;
 	reportContextUsage?: boolean;
+	operatorStop?: OperatorStop;
 	deliveredTo: CompletedDelivery | null;
 }
 
@@ -162,6 +170,9 @@ export interface RunningSubagent {
 	activityStartedAt?: number;
 	taskPreview?: string;
 	abortController?: AbortController;
+	operatorStop?: OperatorStop;
+	// WARNING: unset on a child an earlier build launched and /reload kept: its report goes out through that build's code, which knows neither note nor wake choice.
+	honorsOperatorStop?: true;
 	detachWatch?: () => void;
 	allowSteerDelivery?: boolean;
 	shutdownTimer?: ReturnType<typeof setTimeout>;
@@ -169,7 +180,7 @@ export interface RunningSubagent {
 	verifiedRunDir?: string;
 	verifiedRunId?: string;
 	verifiedRunCancelDenied?: boolean;
-	requestVerifiedRunCancel?: () => void;
+	requestVerifiedRunCancel?: (operatorStop?: OperatorStop) => void;
 	worktree?: RunningChildWorktree;
 	worktreeFallback?: WorktreeFallback;
 	stopUnprovenReason?: string;

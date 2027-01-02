@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import type { JsonObject } from "../../../session/session-json.ts";
+import { requestVerifiedRunCancel } from "../client.ts";
 import { awaitLaunchedRun } from "../launched-run-watch.ts";
 import { acquireVerifiedRunDeliveryLease } from "../run-leases.ts";
 import { verifiedRunToSubagentResult } from "../run-report.ts";
@@ -131,6 +132,25 @@ void describe("launched run abort grace", () => {
 		assert.equal(result.exitCode, 1);
 		assert.match(result.summary, /is completed with no recorded result\./);
 	});
+
+	for (const first of ["operator", "agent"] as const) {
+		void it(`gives the launching session the stop that was accepted first, here the ${first}'s, whatever its own record says`, async () => {
+			root = createTestDir();
+			const runDir = join(root, "vf-abort");
+			lastRunDir = runDir;
+			mkdirSync(runDir, { recursive: true });
+			writeVerifiedRunManifest(runDir, minimalManifest("vf-abort", { state: "cancelled" }));
+			const accepted = { by: "operator", note: "wrong branch", wake: false } as const;
+			const late = { by: "operator", note: "too late", wake: false } as const;
+			const launched: Parameters<typeof awaitLaunchedRun>[0] = { name: "vf-run", task: "t", startTime: Date.now() };
+
+			requestVerifiedRunCancel(runDir, first === "operator" ? accepted : undefined);
+			requestVerifiedRunCancel(runDir, late);
+			launched.operatorStop = late;
+			await awaitLaunchedRun(launched, runDir, { sessionId: "", sessionFile: undefined }, new AbortController().signal);
+			assert.deepEqual(launched.operatorStop, first === "operator" ? accepted : undefined);
+		});
+	}
 
 	void it("rethrows the abort, not the later read error, when the run's record is gone in the grace window", async () => {
 		root = createTestDir();

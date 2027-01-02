@@ -84,6 +84,54 @@ void describe("/jobs overlay", () => {
 		assert.deepEqual(view.stops, [{ id: "j-0001", reason: { by: "operator", wake: true } }]);
 	});
 
+	void it("opened for one stop, shows that job's form and closes with it after a stop, after Escape and when the job ends", () => {
+		const own = () => [job("j-0001", "running", OLD), job("j-0002", "running", NOW)];
+
+		const opened = () => {
+			const view = harness({ own: own() });
+
+			view.overlay.openOnlyStop("j-0001");
+			assert.match(view.text(), /Stop Job j-0001/);
+
+			return view;
+		};
+
+		const stopped = opened();
+		stopped.press(KEYS.enter);
+		assert.deepEqual(stopped.stops, [{ id: "j-0001", reason: { by: "operator", wake: true } }]);
+		assert.equal(stopped.doneCalls(), 1);
+
+		const cancelled = opened();
+		cancelled.press(KEYS.escape);
+		assert.deepEqual(cancelled.stops, []);
+		assert.equal(cancelled.doneCalls(), 1);
+
+		const ended = opened();
+		ended.state.own = [job("j-0001", "exited", OLD), job("j-0002", "running", NOW)];
+		ended.signals()[0]?.jobs();
+		assert.equal(ended.doneCalls(), 1);
+		assert.deepEqual(ended.stops, []);
+	});
+
+	void it("opened for one stop, closes without a notice when the job reports that it is stopping before the stop returns", () => {
+		const listed = job("j-0001", "running", OLD);
+
+		const view = harness({
+			own: [listed],
+			stop: () => {
+				view.state.own = [{ ...listed, stopping: true }];
+				view.signals()[0]?.jobs();
+
+				return "stopping";
+			},
+		});
+
+		view.overlay.openOnlyStop("j-0001");
+		view.press(KEYS.enter);
+		assert.equal(view.doneCalls(), 1);
+		assert.deepEqual(view.notices, []);
+	});
+
 	void it("closes the stop sheet with already ended when its job ends while it is open", () => {
 		const view = harness({ own: [job("j-0001", "running", OLD)] });
 

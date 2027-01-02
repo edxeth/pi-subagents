@@ -27,8 +27,15 @@ function closedByOperator(result: SubagentResult, running: Pick<RunningSubagent,
 	return running.mode === "interactive" && running.autoExit === false && !result.error && hasRealSubagentOutput(result);
 }
 
-function getSubagentCompletionStatus(result: SubagentResult, running: Pick<RunningSubagent, "mode" | "autoExit">) {
-	if (result.error === "cancelled") return "cancelled";
+type EndedRun = Pick<RunningSubagent, "mode" | "autoExit" | "operatorStop">;
+
+// WARNING: the run's own verdict decides: a verified run that failed before the operator's stop reached it stays a failure.
+function operatorCancelledVerifiedRun(result: SubagentResult, running: EndedRun) {
+	return running.operatorStop !== undefined && result.verifiedRunCancelled === true;
+}
+
+function getSubagentCompletionStatus(result: SubagentResult, running: EndedRun) {
+	if (result.error === "cancelled" || operatorCancelledVerifiedRun(result, running)) return "cancelled";
 
 	if (result.timedOut) return "failed";
 
@@ -62,6 +69,7 @@ export function buildCompletedSubagentResult(running: RunningSubagent, result: S
 		autoExit: running.autoExit,
 		noSession: running.noSession,
 		reportContextUsage: running.reportContextUsage,
+		operatorStop: running.operatorStop,
 		deliveredTo: null,
 	};
 

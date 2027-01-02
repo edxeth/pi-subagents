@@ -1,16 +1,10 @@
-import {
-	Editor,
-	type EditorTheme,
-	Key,
-	matchesKey,
-	type TUI,
-	visibleWidth,
-	wrapTextWithAnsi,
-} from "@earendil-works/pi-tui";
+import { type Editor, Key, matchesKey, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { editorTakesKey } from "../../keybindings/editor-key-use.ts";
 import { fitLine } from "../../text/overlay-rows.ts";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { inlinePlain, multilinePlain } from "../../text/plain-text.ts";
+import { inlinePlain } from "../../text/plain-text.ts";
+import { noteEditorRows } from "../../operator-stop/note-editor.ts";
+import { stopFormHints, stopFormKeyAction, stopFormLines } from "../../operator-stop/stop-form.ts";
 import { cut, jobIcon, jobName } from "./jobs-render.ts";
 import {
 	jobKey,
@@ -51,13 +45,8 @@ export function refreshSheet(sheet: Sheet, jobs: readonly ListedJob[]) {
 }
 
 export function sheetHints(sheet: Sheet) {
+	if (sheet.kind === "stop") return stopFormHints(jobStopAsks(sheet.job)) satisfies KeyHint[];
 	const cancel = { key: "Esc", action: "cancel" };
-
-	if (sheet.kind === "stop") {
-		const toggle = sheet.job.plainStop ? [] : [{ key: "Tab", action: "toggle" }];
-
-		return [{ key: "Enter", action: "stop" }, ...toggle, cancel] satisfies KeyHint[];
-	}
 
 	if (sheet.kind === "move") {
 		return [
@@ -68,8 +57,6 @@ export function sheetHints(sheet: Sheet) {
 
 	return [...(sheet.gone ? [] : [{ key: "Enter", action: "send" }]), cancel] satisfies KeyHint[];
 }
-
-const STOP_PLACEHOLDER = "note for the agent";
 
 const MESSAGE_PLACEHOLDER = "what's wrong with this job?";
 
@@ -101,7 +88,7 @@ function moveSheetParts(
 	return {
 		head: fit(["", title]),
 		limit: fit(limit),
-		editor: fit(editorRows(editor, MOVE_PLACEHOLDER, width, theme)),
+		editor: fit(noteEditorRows(editor, MOVE_PLACEHOLDER, width, theme)),
 	};
 }
 
@@ -123,7 +110,7 @@ function fittedMoveSheet(parts: ReturnType<typeof moveSheetParts>, cap: number) 
 // WARNING: a short terminal cuts a stop or message sheet from its top, so its editor, its Wake choice and its hints stay.
 export function fittedSheet(sheet: Sheet, width: number, theme: Theme, cap: number) {
 	if (sheet.kind === "stop") {
-		const lines = stopSheetLines(sheet.job, sheet.editor, sheet.wake, width, theme);
+		const lines = stopFormLines(jobName(sheet.job), jobStopAsks(sheet.job), sheet, width, theme);
 
 		return { lines: lines.slice(-cap), disclosed: true };
 	}
@@ -141,74 +128,20 @@ export function fittedSheet(sheet: Sheet, width: number, theme: Theme, cap: numb
 		: fittedMoveSheet(moveSheetParts(sheet.job, route, sheet.editor, width, theme), cap);
 }
 
-export function sheetEditor(tui: TUI, theme: Theme) {
-	const editorTheme = {
-		borderColor: (text) => theme.fg("borderMuted", text),
-		selectList: {
-			description: (text) => theme.fg("muted", text),
-			noMatch: (text) => theme.fg("warning", text),
-			scrollInfo: (text) => theme.fg("dim", text),
-			selectedPrefix: (text) => theme.fg("accent", text),
-			selectedText: (text) => theme.fg("accent", text),
-		},
-	} satisfies EditorTheme;
-
-	const editor = new Editor(tui, editorTheme, { paddingX: 1 });
-
-	editor.focused = true;
-
-	return editor;
-}
-
-// WARNING: the plain-text boundary runs before the editor paints: a key or a paste that leaves a character the boundary would escape is replaced by its escaped form at once.
 // WARNING: a sheet's editor takes only the keys it uses (undefined for any other), so a configured jobs.list.toggle key it leaves alone still closes the overlay.
 export function sheetKeyAction(sheet: Sheet, data: string) {
+	if (sheet.kind === "stop") return stopFormKeyAction(jobStopAsks(sheet.job), data);
+
 	if (matchesKey(data, Key.escape)) return "cancel";
 
-	if (sheet.kind === "stop" && matchesKey(data, Key.tab) && !sheet.job.plainStop) return "wake";
-
 	if (matchesKey(data, Key.enter)) return "submit";
-	const editable = sheet.kind === "stop" ? !sheet.job.plainStop : !sheet.sending;
 
-	return editable && editorTakesKey(data) ? "edit" : undefined;
-}
-
-export function feedEditor(editor: Editor, data: string) {
-	editor.handleInput(data);
-	const shown = editor.getText();
-
-	if (multilinePlain(shown) !== shown) editor.setText(multilinePlain(editor.getExpandedText()));
-}
-
-function editorRows(editor: Editor, placeholder: string, width: number, theme: Theme) {
-	const rows = editor.render(width);
-
-	if (editor.getText() === "" && rows[1] !== undefined)
-		rows[1] = fitLine(`${rows[1].trimEnd()}${theme.fg("dim", placeholder)}`, width);
-
-	return rows;
-}
-
-function segmented(options: readonly string[], active: number, theme: Theme) {
-	return options
-		.map((option, index) =>
-			index === active ? theme.bg("selectedBg", theme.fg("text", ` ${option} `)) : theme.fg("muted", ` ${option} `),
-		)
-		.join(" ");
+	return !sheet.sending && editorTakesKey(data) ? "edit" : undefined;
 }
 
 // WARNING: a job from a build before the operator's stop (`plainStop`) is stopped as a plain stop: no note and no wake choice it cannot honor.
-function stopSheetLines(job: ListedJob, editor: Editor, wake: boolean, width: number, theme: Theme) {
-	const title = ` ${theme.fg("warning", "Stop ")}${theme.bold(theme.fg("text", cut(jobName(job), width - 8)))}`;
-
-	if (job.plainStop) return ["", title].map((line) => fitLine(line, width));
-
-	return [
-		"",
-		title,
-		...editorRows(editor, STOP_PLACEHOLDER, width, theme),
-		` ${segmented(["Wake the agent", "Don't wake"], wake ? 0 : 1, theme)}`,
-	].map((line) => fitLine(line, width));
+function jobStopAsks(job: ListedJob) {
+	return job.plainStop ? "confirm" : "note-and-wake";
 }
 
 function messageSheetLines(
@@ -228,7 +161,7 @@ function messageSheetLines(
 		"",
 		` ${theme.fg("accent", "Message ")}${theme.bold(theme.fg("text", route.label))}${relay}`,
 		`   ${jobIcon(job, theme)} ${theme.fg("muted", about)}${left}`,
-		...editorRows(editor, MESSAGE_PLACEHOLDER, width, theme),
+		...noteEditorRows(editor, MESSAGE_PLACEHOLDER, width, theme),
 		` ${theme.fg("dim", "+ job facts and its newest log lines")}`,
 	].map((line) => fitLine(line, width));
 }

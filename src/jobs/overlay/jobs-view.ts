@@ -3,7 +3,7 @@ import { Text } from "@earendil-works/pi-tui";
 import { Value } from "typebox/value";
 import { findJob, stopJob, subscribeJobOutput, subscribeJobs } from "../background-jobs.ts";
 import { subscribeForegroundCalls } from "../../child-state/foreground-bash-calls.ts";
-import { hideJobPanel, JOBS_COMMAND } from "./job-widget.ts";
+import { hideJobPanel, JOBS_COMMAND, openJobStopWith } from "./job-widget.ts";
 import { letterSender } from "../../messaging/letter-sender-bridge.ts";
 import { parentMessageSink } from "../../messaging/parent-delivery.ts";
 import { shownTitle } from "../../text/job-title.ts";
@@ -19,7 +19,7 @@ import { JobsOverlay } from "./jobs-overlay.ts";
 import { inlinePlain, multilinePlain } from "../../text/plain-text.ts";
 import { jobLog, memberJobs, ownJobs } from "./jobs-source.ts";
 import { registerActionShortcuts } from "../../keybindings/extension-keybindings.ts";
-import { jobGroups, type ReadMemberStates } from "./jobs-tree.ts";
+import { canStop, jobGroups, type ReadMemberStates } from "./jobs-tree.ts";
 
 // WARNING: the overlay reaches the letter sender only through the bridge's slot (src/messaging/letter-sender-bridge.ts), read at each send.
 export function jobsData(pi: ExtensionAPI, ctx: ExtensionContext, readMemberStates: ReadMemberStates) {
@@ -108,7 +108,7 @@ export function registerJobsView(pi: ExtensionAPI, readMemberStates: ReadMemberS
 
 	registerOperatorMessageRenderer(pi);
 
-	async function open(ctx: ExtensionContext) {
+	async function open(ctx: ExtensionContext, stopId?: string) {
 		if (mount.active || opening) return;
 		const data = jobsData(pi, ctx, readMemberStates);
 
@@ -118,20 +118,34 @@ export function registerJobsView(pi: ExtensionAPI, readMemberStates: ReadMemberS
 			return;
 		}
 
+		if (stopId !== undefined && !data.own().some((job) => job.id === stopId && canStop(job))) {
+			ctx.ui.notify(`${stopId} already ended or is stopping.`, "info");
+
+			return;
+		}
+
 		opening = true;
 		const showPanel = hideJobPanel();
 
 		try {
 			await ctx.ui.custom<null>((tui, theme, _keybindings, done) => {
-				mount.active = new JobsOverlay(data, {
+				const overlay = new JobsOverlay(data, {
 					tui,
 					theme,
 					highlight: highlightCode,
 					schedule: UNREF_TIMERS,
-					done: () => done(null),
+					done: (notice) => {
+						done(null);
+
+						if (notice !== undefined) ctx.ui.notify(`${stopId}: ${notice}`, "info");
+					},
 				});
 
-				return mount.active;
+				mount.active = overlay;
+
+				if (stopId !== undefined) overlay.openOnlyStop(stopId);
+
+				return overlay;
 			});
 		} finally {
 			unmount(mount)?.close();
@@ -139,6 +153,8 @@ export function registerJobsView(pi: ExtensionAPI, readMemberStates: ReadMemberS
 			showPanel();
 		}
 	}
+
+	openJobStopWith((ctx, id) => void open(ctx, id));
 
 	pi.registerCommand(JOBS_COMMAND, {
 		description: "Show the background jobs of this session and its subagents",

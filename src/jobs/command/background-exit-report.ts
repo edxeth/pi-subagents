@@ -4,6 +4,7 @@ import { pruneAllJobLogs } from "../log/background-job-log-retention.ts";
 import type { BackgroundJob, OperatorCleanup } from "../background-jobs.ts";
 import { GONE_LOG_REASON } from "../log/job-log-folders.ts";
 import { parentMessageSink } from "../../messaging/parent-delivery.ts";
+import { noteQuietStop } from "../../operator-stop/quiet-stop.ts";
 import { cleanupDetails, type ExitMessageDetails, exitDisplay } from "./background-command-display.ts";
 import { EXIT_MESSAGE_TYPE } from "./exit-message-type.ts";
 import { cleanupText, DEFAULT_TAIL_LINES, leftoversText, named, operatorText, stateText } from "./job-wording.ts";
@@ -97,6 +98,8 @@ export function jobExitReporter(pi: Pick<ExtensionAPI, "sendMessage">) {
 
 		if (job.leftovers !== undefined) details.leftovers = job.leftovers;
 		details.display = exitDisplay(job, { tail, readError });
+
+		if (job.operatorStop?.wake === false) noteQuietStop();
 		sink.sendMessage(
 			{ customType: EXIT_MESSAGE_TYPE, content: text, display: true, details },
 			{ deliverAs: "steer", triggerTurn: exitWakesAgent(job) },

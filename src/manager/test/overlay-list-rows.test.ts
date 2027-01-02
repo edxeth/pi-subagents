@@ -16,7 +16,7 @@ function listItem(activity: string, fields: Partial<OverlayItem> = {}) {
 		stats: [],
 		activity,
 		detailSections: [],
-		action: { kind: "kill", kill: async () => {} },
+		action: { kind: "kill", asks: "note-and-wake", kill: async () => {} },
 		...fields,
 	};
 

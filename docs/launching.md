@@ -28,7 +28,7 @@ By default, children work on your files and can overwrite each other's edits. Be
 
 The report is the child's last message. The line above it names the child and says how it ended. In `retry-scout (scout)`, `scout` is the agent and `retry-scout` is the name that the parent chose. Use that name in later prompts.
 
-If that line says `failed` or `cancelled`, the report can be incomplete. If you see `needs help` or `requested help`, the child stopped with a question. Give the parent the answer and ask it to resume the child.
+If that line says `failed`, `cancelled`, or `stopped by you`, the report can be incomplete. If you see `needs help` or `requested help`, the child stopped with a question. Give the parent the answer and ask it to resume the child.
 
 To keep a long result out of your conversation, use an agent that can write files. Ask it to save the result and report only the file's path.
 
@@ -56,7 +56,7 @@ An interactive child stays open after its answer. Quit Pi there to send its repo
 
 By default, you can keep working with the parent while a child runs. Set `async: false` for an agent whose report must come first, such as a reviewer. The parent then waits for every child that it launches together with that agent.
 
-To stop a child, use the **Running** tab of `/subagents`, described in [See what your children are doing](observing.md).
+You can [stop a child](observing.md#stop-a-child) at any time.
 
 ## Choose what the child knows
 

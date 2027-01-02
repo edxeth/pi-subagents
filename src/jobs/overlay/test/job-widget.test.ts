@@ -4,7 +4,7 @@ import { findJob, stopJob } from "../../background-jobs.ts";
 import { startBashJob } from "../../../../test/support/bash-jobs.ts";
 import { LONG_COMMAND } from "../../../../test/support/job-waits.ts";
 import { endStartedJobs } from "../../../../test/support/started-processes.ts";
-import { hideJobPanel, installJobWidget, jobWidgetLines } from "../job-widget.ts";
+import { hideJobPanel, installJobWidget, jobWidgetLines, openJobStopWith } from "../job-widget.ts";
 import { expandedPanels } from "../../../../test/support/expanded-panels.ts";
 import { requestSubagentBatchStop, resetSubagentBatchStopRequest } from "../../../child-run/coordinator-turn-stop.ts";
 import type { SessionShutdownEvent } from "@earendil-works/pi-coding-agent";
@@ -372,6 +372,39 @@ void describe("background jobs widget", () => {
 		assert.equal(findJob(started.id)?.state, "running", "the job's start has notified the widget");
 		assert.deepEqual(ui.widgets, []);
 	});
+
+	void it("ends each job row with [x] in fullscreen mode, its time kept beside the mark at 44 columns, and a click opens that job's stop", () => {
+		const recorder = new ExtensionRecorder();
+		const cwd = createTestDir();
+		const ui = recordingUi({ theme: rendererTheme() });
+		const stopped: string[] = [];
+
+		openJobStopWith((_ctx, id) => stopped.push(id));
+		installJobWidget(recorder.api, expandedPanels());
+		recorder.emit({ type: "session_start", reason: "startup" }, extensionContext({ cwd, hasUI: true, ui }));
+		const first = sleepJob(cwd);
+		const second = sleepJob(cwd);
+		const content = ui.widgets.findLast((entry) => entry.key === "background-jobs")?.content;
+
+		assert.ok(content !== undefined && !Array.isArray(content));
+		const panel = content(new FixtureTui(44, 24, "fullscreen"), rendererTheme());
+		const lines = panel.render(44).map(stripAnsi);
+
+		assert.match(lines[1] ?? "", / · \d+s +\[x\]$/);
+		assert.ok(lines.every((line) => visibleWidth(line) <= 43));
+		const at = lines[2]?.indexOf("[x]") ?? -1;
+
+		for (const row of [2, 1]) {
+			panel.handleMouse?.({ ...click(row, "left", at), type: "press" });
+			assert.deepEqual(panel.handleMouse?.(click(row, "left", at)), { handled: true });
+		}
+
+		assert.deepEqual(stopped, [second.id, first.id]);
+		const regular = content(new FixtureTui(44), rendererTheme());
+
+		assert.doesNotMatch(regular.render(44).join("\n"), /\[x\]/, "regular mode sends no clicks");
+	});
+
 	void it("draws only the header with the [+] mark when collapsed, the overflow row gone too", () => {
 		const now = Date.parse("2026-10-30T12:00:00Z");
 		const jobs = Array.from({ length: 3 }, (_, index) => titledJob(`j-000${index}`, now - 1000, `Job ${index}`));

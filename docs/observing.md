@@ -12,12 +12,23 @@ Type `/subagents` or press **Alt+S** to see the children that your session launc
 
 | Tab | What you can do |
 | --- | --- |
-| **Running** | See a child's current step and settings, or stop it |
+| **Running** | See a child's current step and settings, or [stop it](#stop-a-child) |
 | **Completed** | See how a child ended, or send it a follow-up message |
 | **Agents** | Read an agent, or switch it off or on in its file |
 | **Orchestrator** | [Make the parent delegate everything](orchestrator-mode.md), or turn that off |
 
-To stop a child, select it on the **Running** tab, press **k**, and confirm with **Enter**. The parent is told that it was cancelled. Do not rely on **Escape** in the parent, because it can leave children running.
+## Stop a child
+
+Stop a child when it is on the wrong track or you no longer need its report. Do not use **Escape** in the parent for this, because it can leave children running.
+
+1. Click **[x]** at the end of the child's row in the Agents panel. You can also select the child on the **Running** tab of `/subagents` and press **k**.
+2. If you like, type the reason, such as "wrong branch".
+3. To keep the parent from replying now, press **Tab** to choose **Don't wake**.
+4. Press **Enter**. To keep the child running, press **Escape** instead.
+
+The parent always learns that you stopped the child, and is told not to launch it again unless you ask. With **Don't wake**, it reads this when you send your next message. If the parent is waiting for the child, you cannot choose: it continues right away.
+
+If you see no **[x]**, press **Alt+Shift+S** to open the panel. Pi's `regular` terminal mode has no **[x]**, because it takes no clicks.
 
 ## Ask the parent
 

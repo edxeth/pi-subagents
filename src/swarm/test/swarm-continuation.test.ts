@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { initializeSpawnWidthForSession } from "../../child-run/spawn-width.ts";
+import { noteQuietStop } from "../../operator-stop/quiet-stop.ts";
 import { readBoardProgress } from "../swarm-board.ts";
 import { isJsonObject, parseJson } from "../../session/session-json.ts";
 import { assert, createTestDir, describe, it, waitUntil } from "../../../test/support/index.ts";
@@ -96,6 +97,34 @@ void describe("keeping the lead at work until the board is finished", () => {
 		const changed = messagesOfType(h, CONTINUE);
 		assert.equal(changed.length, 2, "a board whose row states changed gets a new continuation");
 		assert.doesNotMatch(changed[1]?.text ?? "", /child ended/);
+	});
+
+	void it("starts no turn of its own after the operator stopped a child without waking the lead, until the lead runs again", async (t) => {
+		const stopsQuietly: ExtensionFactory = (pi) => {
+			let stopped = false;
+
+			pi.on("agent_before_settle", () => {
+				if (!stopped && quiet) noteQuietStop();
+				stopped ||= quiet;
+
+				return undefined;
+			});
+		};
+
+		let quiet = false;
+		const h = await swarmSession(t, { before: [stopsQuietly] });
+		await startSwarm(h);
+		writeBoardRows(boardPathOf(h), ["done", "todo"]);
+		quiet = true;
+		await h.session.prompt("Report");
+		await h.settle(2);
+		assert.equal(messagesOfType(h, CONTINUE).length, 0);
+		assert.equal(h.receiver.replies, 2);
+		assert.ok(h.notices.some((notice) => notice.includes("the swarm waits")));
+
+		await h.session.prompt("go on");
+		await h.settle(4);
+		assert.equal(messagesOfType(h, CONTINUE).length, 1, "the next run is asked as usual");
 	});
 
 	void it("asks once per board state even when the lead moves rows back and forth between states", async (t) => {

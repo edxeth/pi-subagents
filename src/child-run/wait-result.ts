@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { inboxPathForSession } from "../messaging/inbox.ts";
 import { unansweredChildQuestion } from "../messaging/questions/unanswered-child-questions.ts";
 import type { CompletedSubagentResult, RunningSubagent, SubagentResult } from "../types.ts";
-import { reportAwaitedPing, reportCompletedRun } from "./outcome-report.ts";
+import { operatorStopText, reportAwaitedPing, reportCompletedRun } from "./outcome-report.ts";
 import { findTrackedSubagent, launchedSubagentResult, type TrackedSubagentMatch } from "./running-registry.ts";
 import {
 	cacheCompletedSubagentResult,
@@ -161,6 +161,12 @@ function releaseResult(running: RunningSubagent, ownerId: string) {
 	widgetManager.update();
 }
 
+function rethrowWithOperatorStop(running: RunningSubagent, failure: Error): never {
+	if (running.operatorStop === undefined) throw failure;
+
+	throw new Error(failure.message + operatorStopText(running.operatorStop, "requested"), { cause: failure });
+}
+
 async function raceSubagentCompletion(
 	params: WaitParams,
 	running: RunningSubagent,
@@ -185,7 +191,9 @@ async function raceSubagentCompletion(
 	const outcome = await new Promise<WaitRaceOutcome>((resolve, reject) => {
 		const listening = { once: true, signal: raceOver.signal };
 
-		completionPromise.then((result) => resolve({ kind: "completed", result }), reject);
+		completionPromise
+			.catch((failure: Error) => rethrowWithOperatorStop(running, failure))
+			.then((result) => resolve({ kind: "completed", result }), reject);
 		parentExit.addEventListener("abort", () => resolve({ kind: "parent-exit" }), listening);
 		signal?.addEventListener("abort", () => resolve({ kind: "interrupted" }), listening);
 
@@ -227,6 +235,9 @@ export async function waitForSubagent(params: WaitParams, signal?: AbortSignal) 
 	return raceSubagentCompletion(params, running, running.completionPromise, signal);
 }
 
+// WARNING: only a launch marks its run here: a later wait can time out and hand a child of an earlier build back to that build's reporter.
 export async function getLaunchedSubagentResult(running: RunningSubagent, signal?: AbortSignal) {
+	running.honorsOperatorStop = true;
+
 	return launchedSubagentResult(running, (id) => waitForSubagent({ id }, signal));
 }

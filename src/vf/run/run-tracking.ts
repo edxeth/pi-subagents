@@ -14,6 +14,7 @@ type RunFacts = Omit<
 	| "verifiedRunDir"
 	| "verifiedRunId"
 	| "requestVerifiedRunCancel"
+	| "honorsOperatorStop"
 >;
 
 export function verifiedRunChildId(runId: string) {
@@ -31,7 +32,8 @@ export function verifiedRunRecord(runId: string, runDir: string, facts: RunFacts
 		noSession: false,
 		verifiedRunDir: runDir,
 		verifiedRunId: runId,
-		requestVerifiedRunCancel: () => requestVerifiedRunCancel(runDir),
+		requestVerifiedRunCancel: (operatorStop) => requestVerifiedRunCancel(runDir, operatorStop),
+		honorsOperatorStop: true,
 	};
 
 	return running;

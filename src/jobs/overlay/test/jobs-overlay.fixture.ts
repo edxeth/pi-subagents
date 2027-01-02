@@ -1,7 +1,7 @@
 import { FixtureTui } from "../../../../test/support/index.ts";
 import { rendererTheme } from "../../../../test/support/theme.ts";
 import { stripAnsi } from "../../../../test/support/overlay-harness.ts";
-import type { OperatorStop } from "../../background-jobs.ts";
+import type { OperatorStop } from "../../../types.ts";
 import type { SendResult } from "../job-message-route.ts";
 import type { MoveResult } from "../foreground-move-route.ts";
 import type { JobsData, JobsSignals } from "../jobs-data.ts";
@@ -131,6 +131,7 @@ export function harness(options: HarnessOptions = {}) {
 	let clock = 0;
 	let nextTimer = 0;
 	let done = 0;
+	const notices: string[] = [];
 
 	const schedule = {
 		every: (ms: number, run: () => void) => {
@@ -191,8 +192,10 @@ export function harness(options: HarnessOptions = {}) {
 		theme: rendererTheme(),
 		highlight: (code) => code.split("\n"),
 		schedule,
-		done: () => {
+		done: (notice) => {
 			done++;
+
+			if (notice !== undefined) notices.push(notice);
 		},
 	});
 
@@ -230,6 +233,7 @@ export function harness(options: HarnessOptions = {}) {
 		signals: () => subscribers,
 		unsubscribed: () => unsubscribed,
 		doneCalls: () => done,
+		notices,
 		press: (...keys: string[]) => {
 			for (const key of keys) overlay.handleInput(key);
 		},
