@@ -69,7 +69,7 @@ export const armTimeLimit: TimeLimitArmer = (onLimit, ms) => {
 
 export type OperatorCleanup = { outcome: Awaited<ReturnType<typeof stopLeftovers>>; pids: number[] };
 
-// WARNING: the fields stay flat and the last four optional: a job started by another build stays in the V1 slot across /reload. An entry from a build before the operator's stop has no `honorsOperatorStop`, and one from before the agent's quiet stop no `honorsAgentStop`: its end reporter cannot honor them.
+// WARNING: the fields stay flat and the last five optional: a job started by another build stays in the V1 slot across /reload. An entry from a build before the job guard has no `guardHoldsGroup`, one from before the operator's stop has no `honorsOperatorStop`, and one from before the agent's quiet stop no `honorsAgentStop`: its end reporter cannot honor them.
 export interface JobEntry {
 	job: BackgroundJob;
 	stop: (state: "stopped" | "timed-out", by?: StopBy) => void;
@@ -81,6 +81,7 @@ export interface JobEntry {
 	stopWatch?: () => void;
 	processTools?: ProcessToolsLoader;
 	forgetRecord?: () => void;
+	guardHoldsGroup?: () => boolean;
 }
 
 interface JobRegistry {
@@ -227,10 +228,10 @@ export function openJob(options: OpenJobOptions) {
 		honorsAgentStop: true,
 	};
 
-	const end = (state: Exclude<JobState, "running">) => {
+	const end = (state: Exclude<JobState, "running">, endedAt = Date.now()) => {
 		if (job.state !== "running") return;
 		job.state = state;
-		job.endedAt = Date.now();
+		job.endedAt = endedAt;
 
 		try {
 			options.onEnd(job);
@@ -295,7 +296,7 @@ function forgetLeftovers(entry: JobEntry) {
 }
 
 async function recheckLeftovers(entry: JobEntry, pid: number, tools: ProcessTools) {
-	const current = await currentLeftovers(pid, entry.job, tools);
+	const current = await currentLeftovers(pid, entry.job, tools, () => entry.guardHoldsGroup?.() === true);
 
 	if (current === "unreadable") return "unconfirmed";
 
@@ -319,6 +320,13 @@ export async function refreshLeftovers(id: string) {
 	return entry.job.leftovers;
 }
 
+// WARNING: the caller has proven the group to be the job's.
+function endGroup(entry: JobEntry, pid: number, tools: Promise<ProcessTools>) {
+	signalGroup(pid, "SIGTERM");
+	entry.cleanup = tools.then(({ inspector }) => stopGroup(pid, inspector));
+	void entry.cleanup.then((gone) => (gone ? forgetLeftovers(entry) : undefined));
+}
+
 export async function stopLeftovers(id: string) {
 	const entry = registry.entries.get(id);
 
@@ -332,9 +340,7 @@ export async function stopLeftovers(id: string) {
 
 	if (found !== "processes") return found;
 
-	signalGroup(pid, "SIGTERM");
-	entry.cleanup = stopGroup(pid, tools.inspector);
-	void entry.cleanup.then((gone) => (gone ? forgetLeftovers(entry) : undefined));
+	endGroup(entry, pid, Promise.resolve(tools));
 
 	return "signaled";
 }
@@ -370,17 +376,26 @@ export function subscribeJobs(listener: () => void) {
 	};
 }
 
-export async function stopAllJobs() {
-	const entries = [...registry.entries.values()];
+async function stopAtSessionEnd(entry: JobEntry) {
+	const { job, processTools } = entry;
 
-	for (const entry of entries) {
-		entry.job.stoppedBySessionEnd = true;
-		entry.stopWatch?.();
+	job.stoppedBySessionEnd = true;
+	entry.stopWatch?.();
 
-		if (entry.job.state === "running" && !entry.shellExited) entry.stop("stopped");
+	if (job.state === "running" && !entry.shellExited) entry.stop("stopped");
+	else if (entry.cleanup === undefined && job.pid !== undefined && processTools !== undefined) {
+		// WARNING: the guard proves the group, so neither a scan in progress nor a `ps` that fails leaves the command's processes behind.
+		if (entry.guardHoldsGroup?.()) endGroup(entry, job.pid, processTools());
+		else if (job.leftovers !== undefined && (await stopLeftovers(job.id)) === "unconfirmed") return false;
 	}
 
-	const gone = await Promise.all(entries.map((entry) => entry.cleanup ?? Promise.resolve(true)));
+	return (await entry.cleanup) ?? true;
+}
+
+// WARNING: what a command left in its group ends with the session too; only a job whose guard was killed, or that an earlier build started, still needs the proof of its recorded leftovers.
+export async function stopAllJobs() {
+	const entries = [...registry.entries.values()];
+	const gone = await Promise.all(entries.map(stopAtSessionEnd));
 
 	registry.entries.clear();
 

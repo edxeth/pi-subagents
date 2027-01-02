@@ -313,7 +313,7 @@ export function logIsUnknown(warnings: readonly { text: string }[]) {
 
 export function exitDisplay(
 	job: BackgroundJob,
-	end: { tail: { lines: string[]; more: boolean; gone?: true }; pruneError: string | undefined; readError?: string },
+	end: { tail: { lines: string[]; more: boolean; gone?: true }; readError?: string },
 ) {
 	const warnings = leftoverWarnings(job.leftovers, job.pid);
 
@@ -322,8 +322,6 @@ export function exitDisplay(
 	if (end.tail.gone === true) warnings.push({ text: LOG_GONE_WARNING, detail: job.logPath });
 
 	if (job.logError !== undefined) warnings.push({ text: LOG_UNWRITTEN_WARNING, detail: job.logError });
-
-	if (end.pruneError !== undefined) warnings.push({ text: "the prune of old job logs failed", detail: end.pruneError });
 
 	const display: ExitDisplay = {
 		command: job.command,

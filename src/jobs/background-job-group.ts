@@ -118,8 +118,13 @@ export async function scanLeftovers(pid: number, tools: ProcessTools) {
 	return (members.length === 0 ? undefined : { kind: "processes", members }) satisfies Leftovers | undefined;
 }
 
-// WARNING: the leftovers are read again after the scan: a stop or a forget during it wins.
-export async function currentLeftovers(pid: number, job: { leftovers?: Leftovers }, tools: ProcessTools) {
+// WARNING: the leftovers are read again after the scan: a stop or a forget during it wins. A group is the job's while its guard lives in it or, for a job without one, while a recorded member does.
+export async function currentLeftovers(
+	pid: number,
+	job: { leftovers?: Leftovers },
+	tools: ProcessTools,
+	guardHoldsGroup: () => boolean,
+) {
 	const recorded = job.leftovers;
 
 	if (recorded === undefined || !groupExists(pid)) return undefined;
@@ -139,7 +144,7 @@ export async function currentLeftovers(pid: number, job: { leftovers?: Leftovers
 			(member) => live.some((row) => row.pid === member.pid) && birthState(member, rows, now) === "alive",
 		);
 
-	if (holdsRecordedMember) {
+	if (holdsRecordedMember || guardHoldsGroup()) {
 		return { kind: "processes", members: live } satisfies Leftovers | undefined | "unreadable";
 	}
 

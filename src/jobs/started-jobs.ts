@@ -21,19 +21,13 @@ import {
 	stopLeftovers,
 	type TimeLimitArmer,
 } from "./background-jobs.ts";
+import { guardedCommand, type JobGuard, type JobShell, toolsBeyondGuard, watchJobGuard } from "./job-guard.ts";
 import { LOG_SIZE_LIMIT_BYTES, watchLogSize } from "./log/background-job-log.ts";
 import { holderPathFor, type JobLogHolder, ownBirth, releaseHolder, replaceHolder } from "./log/job-log-holders.ts";
 
 export interface JobRecordStore {
 	write: (job: BackgroundJob) => string;
 	remove: (path: string) => void;
-}
-
-export interface JobShell {
-	shell: string;
-	args: readonly string[];
-	command: string;
-	env: NodeJS.ProcessEnv;
 }
 
 export interface StartJobOptions {
@@ -77,19 +71,20 @@ export function startJob(options: StartJobOptions) {
 
 	const { id, logPath } = job;
 	const load = options.processTools ?? loadProcessTools;
-	const processTools = () => jobProcessTools(load);
+	let guard: JobGuard | undefined;
+	const processTools = async () => toolsBeyondGuard(await jobProcessTools(load), await guard?.pid);
 	let timeout: { clear: () => void } | undefined;
 	let recordPath: string | undefined;
 	let child: ChildProcess;
-	const { shell } = options;
+	const launch = guardedCommand(options.shell);
 
 	try {
 		// WARNING: keep this process handle referenced: it keeps a `pi -p` parent alive while the job runs (`durable-turn.ts`).
-		child = spawn(shell.shell, [...shell.args, shell.command], {
+		child = spawn(launch.file, launch.args, {
 			cwd: options.cwd,
 			detached: true,
-			stdio: ["ignore", fd, fd],
-			env: shell.env,
+			stdio: ["ignore", fd, fd, "pipe"],
+			env: launch.env,
 		});
 	} catch (error) {
 		releaseHolder(holderPathFor(logPath));
@@ -103,7 +98,13 @@ export function startJob(options: StartJobOptions) {
 
 	job.pid = pid;
 
+	if (pid !== undefined) guard = watchJobGuard(child.stdio[3]);
+
+	let over = false;
+
 	const forgetRecord = () => {
+		over = true;
+		guard?.release();
 		releaseJobLog(job);
 
 		if (recordPath === undefined) return;
@@ -136,11 +137,11 @@ export function startJob(options: StartJobOptions) {
 		end(state);
 	};
 
-	const endExited = async (group: number) => {
+	const endExited = async (group: number, exitedAt: number) => {
 		const leftovers = await scanLeftovers(group, await processTools());
 
 		if (leftovers !== undefined) job.leftovers = leftovers;
-		end("exited");
+		end("exited", exitedAt);
 
 		if (leftovers === undefined) forgetRecord();
 
@@ -180,12 +181,14 @@ export function startJob(options: StartJobOptions) {
 			if (signal !== null) job.signal = signal;
 			entry.shellExited = true;
 			timeout?.clear();
-			void (job.stopRequested === undefined ? endExited(pid) : endStopped(job.stopRequested));
+			void (job.stopRequested === undefined ? endExited(pid, Date.now()) : endStopped(job.stopRequested));
 		});
 
 		entry.stopWatch = watchLogSize(logPath, {
 			limitBytes: options.logSizeLimitBytes ?? LOG_SIZE_LIMIT_BYTES,
-			isWriterAlive: () => groupExists(pid),
+			// WARNING: the guard keeps the group in existence until it has left, a moment after the job is over.
+			isWriterAlive: () => !over && groupExists(pid),
+			holdsCut: () => entry.shellExited === true && job.state === "running",
 			onCut: (cut) => {
 				job.logCuts = cut;
 			},
@@ -196,6 +199,7 @@ export function startJob(options: StartJobOptions) {
 	entry.shellExited = false;
 	entry.processTools = processTools;
 	entry.forgetRecord = forgetRecord;
+	entry.guardHoldsGroup = () => guard?.holdsGroup() === true;
 
 	if (options.timeLimitMs !== undefined) {
 		timeout = (options.armTimeLimit ?? armTimeLimit)(() => entry.stop("timed-out"), options.timeLimitMs);

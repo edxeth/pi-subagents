@@ -1,6 +1,13 @@
 import { hasErrorCode } from "../error-code.ts";
 import { isProvenGone } from "./pid-liveness.ts";
-import { isZombieStat, parseTableRows, type ProcessTableReader, readProcessTableWithPs } from "./process-table.ts";
+import {
+	isZombieStat,
+	parseTableRows,
+	type ProcessTableReader,
+	PS_IDENTITY_ARGS,
+	readProcessRows,
+	readProcessTableWithPs,
+} from "./process-table.ts";
 
 export type ProcessProbe = Pick<NodeJS.Process, "platform" | "kill">;
 
@@ -14,7 +21,8 @@ type ExistingGroupState = "zombies-only" | "live" | "unconfirmed";
 export interface ProcessGroupInspector {
 	groupExists(pid: number): boolean;
 	knownStopped(pid: number): boolean;
-	mayHaveLiveMembers(pid: number): Promise<boolean>;
+	// WARNING: `guardPid` is a member that only watches the group and does not count; the caller names the same one in every call for a group.
+	mayHaveLiveMembers(pid: number, guardPid?: number): Promise<boolean>;
 }
 
 export const PS_ARGS = ["-A", "-o", "pgid=", "-o", "stat="] as const;
@@ -50,11 +58,19 @@ export function createProcessGroupInspector(options: ProcessGroupInspectorOption
 
 	const groupExists = (pid: number) => !isProvenGone(processProbe.platform === "win32" ? pid : -pid, processProbe);
 
-	const scanGroup = async (pid: number) => {
+	const readStats = async (pid: number, guardPid: number | undefined) => {
+		if (guardPid === undefined) return readGroupStats(await readProcessTable(PS_ARGS), pid);
+		const members = readProcessRows(await readProcessTable(PS_IDENTITY_ARGS))?.filter((row) => row.pgid === pid);
+
+		// WARNING: a guard alone counts as a stopped group, as zombies alone do.
+		return members?.map((row) => (row.pid === guardPid ? "Z" : row.stat));
+	};
+
+	const scanGroup = async (pid: number, guardPid: number | undefined) => {
 		if (psMissing || !PS_PLATFORMS.has(processProbe.platform)) return "unconfirmed";
 
 		try {
-			const stats = readGroupStats(await readProcessTable(PS_ARGS), pid);
+			const stats = await readStats(pid, guardPid);
 
 			return stats ? classifyGroupStats(stats) : "unconfirmed";
 		} catch (error) {
@@ -64,14 +80,14 @@ export function createProcessGroupInspector(options: ProcessGroupInspectorOption
 		}
 	};
 
-	const classifyExistingGroup = (pid: number) => {
+	const classifyExistingGroup = (pid: number, guardPid: number | undefined) => {
 		if (cached?.pid === pid && (cached.state === "zombies-only" || Date.now() - cached.at < PS_REFRESH_MS)) {
 			return Promise.resolve(cached.state);
 		}
 
 		if (inFlight?.pid === pid) return inFlight.scan;
 
-		const scan = scanGroup(pid).then((state) => {
+		const scan = scanGroup(pid, guardPid).then((state) => {
 			cached = { pid, at: Date.now(), state };
 			inFlight = undefined;
 
@@ -90,10 +106,10 @@ export function createProcessGroupInspector(options: ProcessGroupInspectorOption
 
 			return cached?.pid === pid && cached.state === "zombies-only";
 		},
-		async mayHaveLiveMembers(pid) {
+		async mayHaveLiveMembers(pid, guardPid?: number) {
 			if (!groupExists(pid)) return false;
 
-			return (await classifyExistingGroup(pid)) !== "zombies-only";
+			return (await classifyExistingGroup(pid, guardPid)) !== "zombies-only";
 		},
 	} satisfies ProcessGroupInspector;
 }

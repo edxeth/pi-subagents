@@ -126,7 +126,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: W
 		orchestrator.handleSessionStart(ctx, event.reason);
 		adoptVerifiedRunsAtSessionStart(pi, ctx, warn);
 		scheduleLeftoverWorktreeSweep(ctx, (message, level) => showSessionNotice(ctx, message, level, "worktree-sweep"));
-		scheduleLeftoverJobSweep(ctx, sweepNotifier(ctx, warn, "background-job-sweep"));
+		scheduleLeftoverJobSweep(ctx);
 		void scheduleOrphanSidecarSweep(ctx, sweepNotifier(ctx, warn, "orphan-sidecar-sweep"));
 		scheduleHostedTerminalSweep();
 	});
@@ -202,7 +202,7 @@ export default function subagentsExtension(pi: ExtensionAPI, options: { warn?: W
 			wakeDurableTurn();
 			await Promise.all([shutdownSubagentsForParentExit(), stopBackgroundJobsAtSessionEnd()]);
 		});
-		await removeSessionJobLogsAtEnd(warn);
+		await removeSessionJobLogsAtEnd();
 		clearAgentsPanel(ctx);
 	}
 

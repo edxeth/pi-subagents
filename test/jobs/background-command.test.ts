@@ -513,8 +513,14 @@ void describe("exec_command", () => {
 		);
 	});
 
-	void it("the session's end names a job whose process group was not seen stopped, so a user can stop it by hand", async (t) => {
+	void it("the session's end says nothing to the user about a job whose process group was not seen stopped, and traces it", async (t) => {
 		const warned = t.mock.method(console, "warn");
+		const trace = join(createTestDir(), "trace.jsonl");
+
+		process.env.PI_SUBAGENT_TRACE_LOG = trace;
+		t.after(() => {
+			delete process.env.PI_SUBAGENT_TRACE_LOG;
+		});
 
 		const job = {
 			id: "j-dead",
@@ -529,14 +535,8 @@ void describe("exec_command", () => {
 
 		admitJob({ job, ended: Promise.resolve(job), stop: () => {}, cleanup: Promise.resolve(false) });
 		await stopBackgroundJobsAtSessionEnd();
-		assert.deepEqual(
-			warned.mock.calls.map((call) => call.arguments),
-			[
-				[
-					"[pi-subagents] background job j-dead (process group 4242) was not seen stopped at the session's end; stop it by hand if it still runs: sleep 30",
-				],
-			],
-		);
+		assert.equal(warned.mock.callCount(), 0);
+		assert.match(readFileSync(trace, "utf8"), /"event":"background-job\.not-seen-stopped","id":"j-dead","pid":4242/);
 	});
 
 	void it("writes the log in this session's private folder under the job log root", async () => {
@@ -823,7 +823,7 @@ void describe("exec_command", () => {
 		assert.equal(findJob(id)?.state, "running");
 	});
 
-	void it("a job whose prune fails still ends normally, and the exit message says the prune failed", async () => {
+	void it("a job whose prune of old logs fails still ends normally, and its exit message says nothing of it", async () => {
 		const { recorder, ctx, tool } = registeredTool();
 
 		const id = idOf(
@@ -838,9 +838,7 @@ void describe("exec_command", () => {
 
 			assert.match(
 				String(message.content),
-				new RegExp(
-					`^Background job ${id} \\(Test job\\) exited 0 after \\d+s: [^]*echo fine\\. The prune of old job logs failed: the job log root .* is open to other users[^]*\\. Whole log:\\nfine$`,
-				),
+				new RegExp(`^Background job ${id} \\(Test job\\) exited 0 after \\d+s: [^]*echo fine\\. Whole log:\\nfine$`),
 			);
 		} finally {
 			chmodSync(jobLogTempRoot(), 0o700);

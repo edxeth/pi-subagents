@@ -93,7 +93,7 @@ void describe("the exit message of a job whose log cannot be read or written", (
 			logPath: "/gone",
 		};
 
-		const display = exitDisplay(ended, { tail: { lines: [], more: false, gone: true }, pruneError: undefined });
+		const display = exitDisplay(ended, { tail: { lines: [], more: false, gone: true } });
 		const content = "Background job j-66 exited 0 after 0s: make. Its log /gone is gone.";
 		const rows = plain(exitRenderer()({ ...ended, display }, content)).join("\n");
 
@@ -115,7 +115,7 @@ void describe("the exit message of a job whose log cannot be read or written", (
 			logError: "ENOSPC: no space left on device",
 		};
 
-		const display = exitDisplay(ended, { tail: { lines: [], more: false }, pruneError: undefined });
+		const display = exitDisplay(ended, { tail: { lines: [], more: false } });
 
 		const rows = plain(exitRenderer()({ ...ended, display }, "Background job j-67 exited 0 after 0s: make.")).join(
 			"\n",

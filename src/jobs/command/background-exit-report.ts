@@ -8,6 +8,7 @@ import { cleanupDetails, type ExitMessageDetails, exitDisplay } from "./backgrou
 import { EXIT_MESSAGE_TYPE } from "./exit-message-type.ts";
 import { cleanupText, DEFAULT_TAIL_LINES, leftoversText, named, operatorText, stateText } from "./job-wording.ts";
 import { terminalShownLine } from "../log/terminal-log-text.ts";
+import { traceSubagentLaunch } from "../../trace.ts";
 
 function cutText(job: BackgroundJob) {
 	const cut = logCutTexts(job.logCuts);
@@ -44,10 +45,10 @@ export function logExcerpt(job: BackgroundJob, tail: LogTail, pathWhenMore: bool
 function pruneAtJobEnd(job: BackgroundJob) {
 	try {
 		pruneAllJobLogs([job.logPath]);
-
-		return undefined;
 	} catch (error) {
-		return error instanceof Error ? error.message : String(error);
+		traceSubagentLaunch("background-job.log-prune-failed", {
+			error: error instanceof Error ? error.message : String(error),
+		});
 	}
 }
 
@@ -80,8 +81,7 @@ export function jobExitReporter(pi: Pick<ExtensionAPI, "sendMessage">) {
 	function report(job: BackgroundJob) {
 		if (job.stoppedBySessionEnd) return;
 
-		const pruneError = pruneAtJobEnd(job);
-		const prune = pruneError === undefined ? "" : ` The prune of old job logs failed: ${pruneError}.`;
+		pruneAtJobEnd(job);
 		const { tail, readError } = readExitTail(job.logPath);
 
 		const excerpt =
@@ -89,14 +89,14 @@ export function jobExitReporter(pi: Pick<ExtensionAPI, "sendMessage">) {
 
 		const text =
 			`Background job ${named(job)} ${stateText(job)}: ${job.command}.` +
-			`${leftoversText(job)}${operatorText(job)}${savedOutputText(job)}${prune} ${excerpt}`;
+			`${leftoversText(job)}${operatorText(job)}${savedOutputText(job)} ${excerpt}`;
 
 		const details: ExitMessageDetails = { id: job.id, state: job.state, exitCode: job.exitCode, logPath: job.logPath };
 
 		if (job.logCuts > 0) details.logCuts = job.logCuts;
 
 		if (job.leftovers !== undefined) details.leftovers = job.leftovers;
-		details.display = exitDisplay(job, { tail, pruneError, readError });
+		details.display = exitDisplay(job, { tail, readError });
 		sink.sendMessage(
 			{ customType: EXIT_MESSAGE_TYPE, content: text, display: true, details },
 			{ deliverAs: "steer", triggerTurn: exitWakesAgent(job) },

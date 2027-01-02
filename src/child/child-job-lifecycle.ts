@@ -32,7 +32,7 @@ export function installChildJobLifecycle(pi: ExtensionAPI) {
 			if (!jobsSeen) return;
 			const { removeSessionJobLogsAtEnd } = await import("../jobs/log/background-job-log-retention.ts");
 
-			await removeSessionJobLogsAtEnd(console.warn);
+			await removeSessionJobLogsAtEnd();
 		})());
 
 	pi.on("session_start", (_event, ctx) => {

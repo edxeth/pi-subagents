@@ -9,7 +9,7 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { listJobs } from "../background-jobs.ts";
-import type { JobShell } from "../started-jobs.ts";
+import type { JobShell } from "../job-guard.ts";
 import { DISABLE_DURABLE_TURN_ENV, durableTurnEnabled } from "../../child-run/durable-turn.ts";
 import {
 	noteRunStart,

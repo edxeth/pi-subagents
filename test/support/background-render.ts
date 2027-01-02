@@ -153,7 +153,6 @@ export function exitOf(done: BackgroundJob, log: string[], more = false) {
 			logPath: done.logPath,
 			display: exitDisplay(done, {
 				tail: { lines: log, more },
-				pruneError: undefined,
 			}),
 		},
 		content: `Background job ${done.id} ended. Log: /x.log (last lines):\n${log.join("\n")}`,

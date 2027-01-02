@@ -11,7 +11,8 @@ import {
 	stopJob,
 	stopLeftovers,
 } from "../background-jobs.ts";
-import { type JobShell, startJob } from "../started-jobs.ts";
+import type { JobShell } from "../job-guard.ts";
+import { startJob } from "../started-jobs.ts";
 import { installJobWidget } from "../overlay/job-widget.ts";
 import { readProcessStart } from "../../process/process-table.ts";
 import { childAutoExits } from "../../launch-contract/child-launch-env.ts";

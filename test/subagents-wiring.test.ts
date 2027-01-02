@@ -878,7 +878,7 @@ void describe("subagents extension wiring", () => {
 			await host.shutdownSession(ctx);
 		});
 
-		void it("shows the background job sweep's notice on the session's screen, or on stderr when the session has no screen", async () => {
+		void it("sweeps old background jobs without a word on the session's screen or on stderr", async (t) => {
 			const dir = createTestDir();
 			const warnings: string[] = [];
 
@@ -888,6 +888,15 @@ void describe("subagents extension wiring", () => {
 
 			process.env.PI_SUBAGENT_CACHE_DIR = join(dir, "artifacts");
 			const gone = await goneProcessBirth();
+			const trace = join(dir, "trace.jsonl");
+
+			process.env.PI_SUBAGENT_TRACE_LOG = trace;
+			t.after(() => {
+				delete process.env.PI_SUBAGENT_TRACE_LOG;
+			});
+
+			const sweeps = () =>
+				existsSync(trace) ? readFileSync(trace, "utf8").split('"event":"background-job.sweep"').length - 1 : 0;
 
 			const record = () =>
 				writeJobRecord(jobRecordsDir(dir), {
@@ -902,6 +911,7 @@ void describe("subagents extension wiring", () => {
 				});
 
 			record();
+			writeFileSync(join(jobRecordsDir(dir), "unreadable.json"), "{ not json");
 
 			const screen = extensionContext({
 				cwd: dir,
@@ -911,22 +921,18 @@ void describe("subagents extension wiring", () => {
 			});
 
 			await host.emitAndCollect({ type: "session_start", reason: "startup" }, screen);
-			const sweepNotice = () => screen.ui.notifications.find((item) => item.message.includes("j-0001"));
-
-			await waitUntil(() => sweepNotice() !== undefined, "the job sweep's notice arrives", UNTIL_MS);
-			assert.equal(sweepNotice()?.type, "info", JSON.stringify(screen.ui.notifications));
+			await waitUntil(() => sweeps() === 1 || screen.ui.notifications.length > 0, "the job sweep ends", UNTIL_MS);
+			assert.deepEqual(screen.ui.notifications, []);
 			await host.shutdownSession(screen);
 
 			record();
 			const headless = makeCtx(dir);
 
 			await host.emitAndCollect({ type: "session_start", reason: "startup" }, headless);
-			await waitUntil(() => warnings.length > 0, "the notice reaches stderr", UNTIL_MS);
-			assert.ok(warnings[0].startsWith("[pi-subagents] "), warnings[0]);
-			assert.ok(warnings[0].includes("j-0001"), warnings[0]);
-			assert.deepEqual(headless.ui.notifications, []);
-
+			await waitUntil(() => sweeps() === 2 || warnings.length > 0, "the later sweep ends", UNTIL_MS);
 			await host.shutdownSession(headless);
+			assert.deepEqual(headless.ui.notifications, []);
+			assert.deepEqual(warnings, []);
 		});
 
 		for (const [sweep, path] of [

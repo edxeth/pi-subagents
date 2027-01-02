@@ -1,21 +1,20 @@
 import type { ForcedExitJobs } from "../messaging/questions/forced-exit.ts";
 import { closeBashMoves } from "../child-state/foreground-bash-calls.ts";
 import { JOB_STOP_ESCALATION_MS } from "./background-job-group.ts";
-import { type BackgroundJob, closeJobAdmission, listJobs, reopenJobAdmission, stopAllJobs } from "./background-jobs.ts";
+import { closeJobAdmission, listJobs, reopenJobAdmission, stopAllJobs } from "./background-jobs.ts";
+import { traceSubagentLaunch } from "../trace.ts";
 
-function unprovenStopWarning(job: BackgroundJob) {
-	return `[pi-subagents] background job ${job.id} (process group ${job.pid}) was not seen stopped at the session's end; stop it by hand if it still runs: ${job.command}`;
-}
-
-async function stopAndWarn() {
-	for (const job of await stopAllJobs()) console.warn(unprovenStopWarning(job));
+async function stopAndTrace() {
+	for (const { id, pid, logPath } of await stopAllJobs()) {
+		traceSubagentLaunch("background-job.not-seen-stopped", { id, pid, logPath });
+	}
 }
 
 // WARNING: the moves close in the same step as the stop starts: a bash call moved later would be a job that nobody stops.
 export function stopBackgroundJobsAtSessionEnd() {
 	closeBashMoves();
 
-	return stopAndWarn();
+	return stopAndTrace();
 }
 
 const STOP_CONFIRMATION_MARGIN_MS = 3000;
@@ -27,7 +26,7 @@ export const SESSION_JOBS: ForcedExitJobs = {
 	stopForExit: () => {
 		closeJobAdmission();
 
-		return stopAndWarn();
+		return stopAndTrace();
 	},
 	reopen: reopenJobAdmission,
 	stopBackstopMs: JOB_STOP_BACKSTOP_MS,

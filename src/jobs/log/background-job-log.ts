@@ -77,6 +77,8 @@ export function cutLog(logPath: string, limitBytes: number, cut: number) {
 export interface LogSizeWatch {
 	limitBytes: number;
 	isWriterAlive: () => boolean;
+	// WARNING: true while nobody knows whether a writer is left: a cut then could drop the last output of a command that has ended.
+	holdsCut?: () => boolean;
 	onCut: (cut: number) => void;
 	onGrow?: () => void;
 }
@@ -101,7 +103,7 @@ export function watchLogSize(logPath: string, watch: LogSizeWatch) {
 			watch.onGrow?.();
 		}
 
-		if (size <= watch.limitBytes) return;
+		if (size <= watch.limitBytes || watch.holdsCut?.()) return;
 		cuts++;
 		cutLog(logPath, watch.limitBytes, cuts);
 		watch.onCut(cuts);

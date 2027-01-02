@@ -1,9 +1,7 @@
 import { birthState, liveMembers, readAllProcessRows, signalGroup, stopGroup } from "./background-job-group.ts";
 import { pruneAllJobLogs, recordsDirsUnderRoot, sweepJobLogFolders } from "./log/background-job-log-retention.ts";
 import { type JobRecord, jobRecordsDir, readJobRecords, removeJobRecord } from "./background-job-records.ts";
-import { formatBinaryBytes } from "./log/background-job-log.ts";
 import { listJobs } from "./background-jobs.ts";
-import { JOB_LOGS_MAX_BYTES } from "./log/job-log-folders.ts";
 import { createProcessGroupInspector } from "../process/process-group-liveness.ts";
 import {
 	type ProcessRow,
@@ -12,21 +10,16 @@ import {
 	startedNear,
 } from "../process/process-table.ts";
 
-export interface SweptJob {
-	jobId: string;
-	sessionId: string;
-	command: string;
-	pid: number;
-	logPath: string;
-}
+type SweptJob = { jobId: string; sessionId: string; pid: number; logPath: string };
 
-export interface JobSweepNotice {
+// WARNING: a type, not an interface, so that the whole result fits the trace log's JSON.
+export type JobSweepResult = {
 	stopped: Array<SweptJob & { seenStopped: boolean }>;
 	ended: SweptJob[];
 	kept: Array<{ path: string; reason: string }>;
 	keptLogFolders: Array<{ path: string; reason: string }>;
 	prunedLogs: string[];
-}
+};
 
 export interface JobSweepOptions {
 	cwd: string;
@@ -38,7 +31,6 @@ function swept(record: JobRecord) {
 	return {
 		jobId: record.jobId,
 		sessionId: record.sessionId,
-		command: record.command,
 		pid: record.job.pid,
 		logPath: record.logPath,
 	} satisfies SweptJob;
@@ -59,7 +51,7 @@ interface SweepRun {
 	now: number;
 	ownPid: number;
 	readProcessTable: ProcessTableReader;
-	notice: JobSweepNotice;
+	result: JobSweepResult;
 }
 
 async function sweepRecord(run: SweepRun, path: string, record: JobRecord) {
@@ -68,7 +60,7 @@ async function sweepRecord(run: SweepRun, path: string, record: JobRecord) {
 	if (owner === "alive") return true;
 
 	if (owner === "unproven") {
-		run.notice.kept.push({
+		run.result.kept.push({
 			path,
 			reason:
 				`the process ${record.owner.pid} that started job ${record.jobId} in session ${record.sessionId} is listed with ` +
@@ -83,7 +75,7 @@ async function sweepRecord(run: SweepRun, path: string, record: JobRecord) {
 	const members = liveMembers(run.rows, pid, run.now);
 
 	if (leader !== undefined && !startedNear(leader, record.job.startedAt, run.now)) {
-		run.notice.kept.push({
+		run.result.kept.push({
 			path,
 			reason:
 				`a process with pid ${pid} runs, but it is not the shell of job ${record.jobId} (it started at another time); ` +
@@ -94,10 +86,10 @@ async function sweepRecord(run: SweepRun, path: string, record: JobRecord) {
 	}
 
 	if (leader === undefined && members.length > 0) {
-		run.notice.kept.push({
+		run.result.kept.push({
 			path,
 			reason:
-				`the shell of job ${record.jobId} (${record.command}) has ended, and its process group ${pid} still holds ` +
+				`the shell of job ${record.jobId} has ended, and its process group ${pid} still holds ` +
 				`${members.length} ${members.length === 1 ? "process" : "processes"} (${members.map((member) => member.pid).join(", ")}) ` +
 				`that may be the command's leftovers; check them with ps before stopping them by hand`,
 		});
@@ -107,7 +99,7 @@ async function sweepRecord(run: SweepRun, path: string, record: JobRecord) {
 
 	if (members.length === 0) {
 		removeJobRecord(path);
-		run.notice.ended.push(swept(record));
+		run.result.ended.push(swept(record));
 
 		return false;
 	}
@@ -116,13 +108,13 @@ async function sweepRecord(run: SweepRun, path: string, record: JobRecord) {
 	const seenStopped = await stopGroup(pid, createProcessGroupInspector({ readProcessTable: run.readProcessTable }));
 
 	if (seenStopped) removeJobRecord(path);
-	run.notice.stopped.push({ ...swept(record), seenStopped });
+	run.result.stopped.push({ ...swept(record), seenStopped });
 
 	return !seenStopped;
 }
 
 export async function sweepLeftoverJobs(options: JobSweepOptions) {
-	const notice: JobSweepNotice = { stopped: [], ended: [], kept: [], keptLogFolders: [], prunedLogs: [] };
+	const result: JobSweepResult = { stopped: [], ended: [], kept: [], keptLogFolders: [], prunedLogs: [] };
 	const dirs = [...new Set([jobRecordsDir(options.cwd), ...recordsDirsUnderRoot()])];
 
 	const entries = dirs.flatMap((dir) => {
@@ -140,7 +132,7 @@ export async function sweepLeftoverJobs(options: JobSweepOptions) {
 		const { rows, error: unread } = await readAllProcessRows(readProcessTable);
 
 		if (unread !== undefined) {
-			notice.kept.push({
+			result.kept.push({
 				path: jobRecordsDir(options.cwd),
 				reason: `the process table could not be read ${unread}`,
 			});
@@ -151,17 +143,17 @@ export async function sweepLeftoverJobs(options: JobSweepOptions) {
 			now: Date.now(),
 			ownPid: options.ownPid ?? process.pid,
 			readProcessTable,
-			notice,
+			result,
 		};
 
 		for (const entry of entries) {
 			if ("error" in entry) {
-				notice.kept.push({ path: entry.path, reason: `the record could not be read: ${entry.error}` });
+				result.kept.push({ path: entry.path, reason: `the record could not be read: ${entry.error}` });
 
 				continue;
 			}
 
-			// oxlint-disable-next-line no-await-in-loop -- One record at a time: a stop awaits its group, and the notice keeps the records' order.
+			// oxlint-disable-next-line no-await-in-loop -- One record at a time: a stop awaits its group, and the result keeps the records' order.
 			if (run !== undefined) await sweepRecord(run, entry.path, entry.record);
 		}
 	}
@@ -169,40 +161,9 @@ export async function sweepLeftoverJobs(options: JobSweepOptions) {
 	await sweepJobLogFolders({
 		ownPid: options.ownPid,
 		readProcessTable: options.readProcessTable,
-		onKept: (path, reason) => notice.keptLogFolders.push({ path, reason }),
+		onKept: (path, reason) => result.keptLogFolders.push({ path, reason }),
 	});
-	notice.prunedLogs = pruneAllJobLogs();
+	result.prunedLogs = pruneAllJobLogs();
 
-	return notice;
-}
-
-export function isEmptyJobSweepNotice(notice: JobSweepNotice) {
-	return [notice.stopped, notice.ended, notice.kept, notice.keptLogFolders, notice.prunedLogs].every(
-		(items) => items.length === 0,
-	);
-}
-
-export function formatJobSweepNotice(notice: JobSweepNotice) {
-	const stopped = notice.stopped.map((item) =>
-		item.seenStopped
-			? `Stopped background job ${item.jobId} of session ${item.sessionId} (pid ${item.pid}), left running when that session's process ended: ${item.command}. Log: ${item.logPath}`
-			: `Sent SIGTERM and SIGKILL to background job ${item.jobId} of session ${item.sessionId} (process group ${item.pid}), left running when that session's process ended, but its group was not seen stopped; stop it by hand if it still runs: ${item.command}`,
-	);
-
-	const ended = notice.ended.map(
-		(item) =>
-			`Background job ${item.jobId} of session ${item.sessionId} has ended, and nothing it ran is left; its record is removed. Log: ${item.logPath}`,
-	);
-
-	const kept = notice.kept.map((item) => `Kept the background job record ${item.path}: ${item.reason}`);
-	const keptFolders = notice.keptLogFolders.map((item) => `Kept the job log folder ${item.path}: ${item.reason}`);
-
-	const pruned =
-		notice.prunedLogs.length === 0
-			? []
-			: [
-					`Removed ${notice.prunedLogs.length} old background job ${notice.prunedLogs.length === 1 ? "log" : "logs"}: all job logs together are kept under ${formatBinaryBytes(JOB_LOGS_MAX_BYTES)}.`,
-				];
-
-	return [...stopped, ...ended, ...kept, ...keptFolders, ...pruned].join("\n");
+	return result;
 }

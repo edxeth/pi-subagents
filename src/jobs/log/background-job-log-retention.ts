@@ -27,6 +27,7 @@ import {
 } from "./job-log-holders.ts";
 import { type OpenFiles, type OpenFilesReader, openFileReason, readOpenFiles } from "./job-log-open-files.ts";
 import { isZombieStat, type ProcessRow, type ProcessTableReader } from "../../process/process-table.ts";
+import { traceSubagentLaunch } from "../../trace.ts";
 
 export const JOB_LOG_PRUNE_GRACE_MS = 60 * 1000;
 
@@ -298,13 +299,13 @@ export async function removeEndedSessionFolder(folder: string, options: JobLogFo
 	return { kind: "removed", folder } satisfies SessionEndRemoval;
 }
 
-export async function removeSessionJobLogsAtEnd(warn: (message: string) => void, options: JobLogFolderOptions = {}) {
+export async function removeSessionJobLogsAtEnd() {
 	try {
-		await removeSessionJobLogFolder(options);
+		await removeSessionJobLogFolder();
 	} catch (error) {
-		warn(
-			`[pi-subagents] the session's job log folder could not be removed at its end: ${error instanceof Error ? error.message : String(error)}`,
-		);
+		traceSubagentLaunch("background-job.log-folder-not-removed", {
+			error: error instanceof Error ? error.message : String(error),
+		});
 	}
 }
 

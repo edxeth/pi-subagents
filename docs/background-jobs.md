@@ -31,7 +31,7 @@ Ask Pi to stop the job, or select it in `/jobs` and press **k**. Type a note if 
 
 You cannot stop a child's job from your session. Press **m** and ask the child to stop it.
 
-A command can end and leave a process behind, such as a server that it started. If Pi's message about the finished job lists processes that still run, ask Pi to stop them before you quit, because quitting does not.
+A command can end and leave a process behind, such as a server that it started. If Pi's message about the finished job lists processes that still run, ask Pi to stop them when you no longer need them. They also stop when your session ends.
 
 ## Move a running command to the background
 
@@ -59,8 +59,9 @@ The jobs of your session keep running when you press **Escape** or type `/reload
 - A job has no time limit by default. If a command can hang, ask for one, such as "stop it after 15 minutes". In a child with an `idle-timeout`, a job without its own limit can be stopped at the third message that [wakes the child](limits.md#wake-a-stuck-child) about it.
 - A child or a `pi -p` session does not finish on its own while one of its jobs runs. A child that closes itself is told to stop a server or watcher before its final report. If it ends its turn with a job still running, it gets one reminder about that job. It gets none about a job with a time limit, or if it has no `exec_command` tool. Nothing is stopped for it.
 - The saved output of a job is deleted when the session ends, and output over 64 MiB loses its beginning. Write output that you want to keep to a file of your own.
-- If Pi cannot check which processes remain after a command exits, it still reports the exit and does not stop unconfirmed processes.
-- If Pi crashes, a command can keep running. Check with `ps` before you start it again.
+- If Pi cannot check which processes remain after a command exits, it still reports the exit. Those processes run until your session ends.
+- If Pi crashes or is killed, its jobs stop a few seconds later. A command that you moved to the background can keep running. Check with `ps` before you start it again.
+- A program that detaches itself, such as a database that runs as a service, keeps running after your session. Stop it yourself.
 
 ## Let a child start jobs
 

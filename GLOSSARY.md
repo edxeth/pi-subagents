@@ -182,12 +182,16 @@ The last part of a run with a `timeout`: the child's calls are cancelled, furthe
 _Avoid_: Wrap-up run.
 
 **Background job**:
-A shell command a session runs with `exec_command` as its own `bash` call, so its tool call returns at once: its output goes to a log file, and its exit status and the end of its log come back as a message, the way a child's result does. A job ends with its command's end, a stop, its time limit, or the session's end. It keeps a session's tool calls short while another tree member can message it, so those messages reach it. When the session's `bash` is Pi's built-in one, the job runs detached in its own process group and keeps a crash record while it runs, so the next session start in the project finds it when its session's process crashed; when another extension replaced `bash`, that `bash` runs it, without either.
+A shell command a session runs with `exec_command` as its own `bash` call, so its tool call returns at once: its output goes to a log file, and its exit status and the end of its log come back as a message, the way a child's result does. A job ends with its command's end, a stop, its time limit, or the session's end. It keeps a session's tool calls short while another tree member can message it, so those messages reach it. When the session's `bash` is Pi's built-in one, the job runs detached in its own process group with a job guard, and keeps a crash record while it runs; when another extension replaced `bash`, that `bash` runs it, without either.
 _Avoid_: Background task, async command, detached process.
 
 **Leftover**:
-A process a background job's command left running in the job's process group when its shell exited by itself. The exit message names the leftovers with their pids; `stop` of the ended job ends them while one of the named processes is still there; the session's end leaves them, as they are the command's own, and the job's crash record stays while one lives.
+A process a background job's command left running in the job's process group when its shell exited by itself. The exit message names the leftovers with their pids; `stop` of the ended job ends them, and so does the end of the session, however Pi ends. The job's crash record stays while one lives.
 _Avoid_: Orphan (that is a job whose session's process crashed), zombie (a process that has exited and waits to be reaped; never a leftover).
+
+**Job guard**:
+A small shell process in a background job's process group that ends the whole group when the session's Pi process is gone, by any cause. While it lives, the group is proven to be the job's. It is never a leftover, and a moved job has none.
+_Avoid_: Supervisor (the detached verifier process), watcher.
 
 **Observation**:
 A view of a descendant's state and recent steps that the runtime computes without a model call and that an ancestor reads without asking the descendant. A tree member observes only its own descendants, at any depth: members below its children are found through the tree directory. Only the direct parent receives a descendant's needs-attention alerts.

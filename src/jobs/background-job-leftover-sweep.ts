@@ -1,32 +1,26 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { isSubagentChildEnvironment } from "../launch-contract/child-launch-env.ts";
-import type { SweepNotify } from "../session/session-notice.ts";
+import { traceSubagentLaunch } from "../trace.ts";
 
-async function runLeftoverJobSweep(cwd: string, notify: SweepNotify) {
+// WARNING: the owner's rule: the cleanup of old jobs never shows anything to the user, so its result and its failure go to the trace log only.
+async function runLeftoverJobSweep(cwd: string) {
 	try {
-		const { formatJobSweepNotice, isEmptyJobSweepNotice, sweepLeftoverJobs } =
-			await import("./background-job-sweep.ts");
+		const { sweepLeftoverJobs } = await import("./background-job-sweep.ts");
 
-		const notice = await sweepLeftoverJobs({ cwd });
-
-		if (isEmptyJobSweepNotice(notice)) return;
-
-		const unsettled = notice.kept.length > 0 || notice.stopped.some((item) => !item.seenStopped);
-
-		notify(formatJobSweepNotice(notice), unsettled ? "warning" : "info");
+		traceSubagentLaunch("background-job.sweep", await sweepLeftoverJobs({ cwd }));
 	} catch (error) {
-		notify(
-			`The background job sweep in ${cwd} failed: ${error instanceof Error ? error.message : String(error)}`,
-			"error",
-		);
+		traceSubagentLaunch("background-job.sweep-failed", {
+			cwd,
+			error: error instanceof Error ? error.message : String(error),
+		});
 	}
 }
 
-export function scheduleLeftoverJobSweep(ctx: ExtensionContext, notify: SweepNotify) {
+export function scheduleLeftoverJobSweep(ctx: Pick<ExtensionContext, "cwd">) {
 	if (isSubagentChildEnvironment()) return;
 	const { cwd } = ctx;
 
 	setTimeout(() => {
-		void runLeftoverJobSweep(cwd, notify);
+		void runLeftoverJobSweep(cwd);
 	}, 0);
 }
